@@ -85,10 +85,16 @@ TEST(ChelpgCharges, GridRejectsEmptyGeometry)
     EXPECT_THROW(ChelpgCharges{}.grid(ATV::cpu::Frame(0)), std::invalid_argument);
 }
 
-TEST(ChelpgCharges, GridRejectsInvalidSpacingAndPadding)
+TEST(MKCharges, ConstructorRejectsInvalidShells)
 {
-    const auto frame = h2o_frame();
-    EXPECT_THROW(ChelpgCharges{0.0}.grid(frame), std::invalid_argument);
-    EXPECT_THROW((ChelpgCharges{0.3, -1.0}.grid(frame)), std::invalid_argument);
-    EXPECT_THROW(ChelpgCharges{std::numeric_limits<double>::infinity()}.grid(frame), std::invalid_argument);
+    EXPECT_THROW(MKCharges(std::vector<double>{}), std::invalid_argument);
+    EXPECT_THROW(MKCharges({1.4, 0.0}), std::invalid_argument);
+    EXPECT_THROW(MKCharges({1.4}, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+}
+
+TEST(ChelpgCharges, ConstructorRejectsInvalidSpacingAndPadding)
+{
+    EXPECT_THROW(ChelpgCharges(0.0), std::invalid_argument);
+    EXPECT_THROW(ChelpgCharges(0.3, -1.0), std::invalid_argument);
+    EXPECT_THROW(ChelpgCharges(std::numeric_limits<double>::infinity()), std::invalid_argument);
 }

@@ -6,6 +6,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
@@ -14,9 +15,38 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace ATV::cpu::minimizer
 {
+
+void FIRE::set_timestep(double dt0, std::optional<double> dt_max)
+{
+    ATV::minimizer::internal::require_fire_timestep(dt0, dt_max.value_or(10 * dt0));
+    dt0_ = dt0;
+    dt_max_ = dt_max;
+}
+
+void FIRE::set_acceleration(int n_min, double f_inc, double f_dec)
+{
+    ATV::minimizer::internal::require_fire_acceleration(n_min, f_inc, f_dec);
+    n_min_ = n_min;
+    f_inc_ = f_inc;
+    f_dec_ = f_dec;
+}
+
+void FIRE::set_velocity_mixing(double alpha0, double f_alpha)
+{
+    ATV::minimizer::internal::require_fire_mixing(alpha0, f_alpha);
+    alpha0_ = alpha0;
+    f_alpha_ = f_alpha;
+}
+
+void FIRE::set_max_step(std::optional<double> max_step)
+{
+    ATV::minimizer::internal::require_max_step("FIRE", max_step);
+    max_step_ = max_step;
+}
 
 void FIRE::build(const cpu::BuildContext& ctx)
 {
@@ -24,8 +54,8 @@ void FIRE::build(const cpu::BuildContext& ctx)
     const int dim = ctx.frame.nlocal() * 3;
     v_.assign(dim, 0.0);
     x_prev_.assign(dim, 0.0);
-    dt_ = dt0;
-    alpha_ = alpha0;
+    dt_ = dt0_;
+    alpha_ = alpha0_;
     n_pos_ = 0;
     step_ = 0;
     has_prev_ = false;
@@ -68,8 +98,8 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
 #pragma omp parallel for simd if (parallel : dim >= kParallelMinElements) schedule(static)
                 for (int k = 0; k < dim; ++k)
                     v_[k] = 0.0;
-                dt_ = dt0;
-                alpha_ = alpha0;
+                dt_ = dt0_;
+                alpha_ = alpha0_;
                 n_pos_ = 0;
                 has_prev_ = false;
                 x_prev_valid_ = false;
@@ -194,10 +224,10 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
                 v_[i * 3 + 2] = (1.0 - alpha_) * v_[i * 3 + 2] + scale * sp_fz[i];
             }
         }
-        if (n_pos_ > n_min)
+        if (n_pos_ > n_min_)
         {
-            dt_ = std::min(dt_ * f_inc, dt_max);
-            alpha_ *= f_alpha;
+            dt_ = std::min(dt_ * f_inc_, dt_max());
+            alpha_ *= f_alpha_;
         }
     }
     else if (v_norm > kVeps)
@@ -207,17 +237,18 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
 #pragma omp parallel for simd if (parallel : dim >= kParallelMinElements) schedule(static)
         for (int k = 0; k < dim; ++k)
             v_[k] = 0.0;
-        dt_ *= f_dec;
-        alpha_ = alpha0;
+        dt_ *= f_dec_;
+        alpha_ = alpha0_;
     }
     else
     {
         // |v|≈0: keep α, keep Δt; symplectic Euler below builds the first kick.
         n_pos_ = 0;
-        alpha_ = alpha0;
+        alpha_ = alpha0_;
     }
 
     // Symplectic Euler, unit mass: v += dt F; Δx = dt v; clamp; x += Δx.
+    const double cap = max_step_.value_or(std::numeric_limits<double>::infinity());
 #pragma omp parallel for simd if (parallel : n >= kParallelMinElements) schedule(static)
     for (int i = 0; i < n; ++i)
     {
@@ -231,9 +262,9 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
         double dy = dt_ * v_[i * 3 + 1];
         double dz = dt_ * v_[i * 3 + 2];
         const double dmag = std::sqrt(dx * dx + dy * dy + dz * dz);
-        if (max_step > 0.0 && dmag > max_step)
+        if (dmag > cap)
         {
-            const double s = max_step / dmag;
+            const double s = cap / dmag;
             dx *= s;
             dy *= s;
             dz *= s;

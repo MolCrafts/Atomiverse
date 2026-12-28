@@ -62,7 +62,7 @@ TEST(CG, LaunchDistinguishesFletcherReevesFromDefaultPolakRibierePlus)
         cpu::Context context;
         cpu::Frame f(1);
         f.box = cpu::Box::cubic(10);
-        cg->line_search(cpu::minimizer::LineSearchMode::Fixed);
+        cg->set_line_search(cpu::minimizer::LineSearchMode::Fixed);
         cg->build({context, f});
         f.span(kAtom_fx)[0] = -1;
         f.span(kAtom_fy)[0] = -1;

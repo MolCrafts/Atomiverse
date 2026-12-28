@@ -131,17 +131,35 @@ double solve_induced_dipoles(int n, const double* pos, const double* alpha, cons
 QmmmPolarizable::QmmmPolarizable(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff, double embed_cutoff)
     : vdw_(std::move(cross_lj), lj_cutoff)
 {
-    sub_.embed_cutoff() = embed_cutoff;
+    sub_.set_embed_cutoff(embed_cutoff);
+}
+
+void QmmmPolarizable::set_polarization(double alpha, double thole_a)
+{
+    if (!(alpha >= 0.0) || !std::isfinite(alpha))
+        throw std::invalid_argument("QmmmPolarizable: alpha must be finite and >= 0");
+    if (!(thole_a >= 0.0) || !std::isfinite(thole_a))
+        throw std::invalid_argument("QmmmPolarizable: thole_a must be finite and >= 0");
+    alpha_ = alpha;
+    thole_a_ = thole_a;
+}
+
+void QmmmPolarizable::set_convergence(double tol)
+{
+    if (!(tol > 0.0) || !std::isfinite(tol))
+        throw std::invalid_argument("QmmmPolarizable: tol must be finite and > 0");
+    tol_ = tol;
+}
+
+void QmmmPolarizable::set_max_iter(int max_iter)
+{
+    if (max_iter < 1)
+        throw std::invalid_argument("QmmmPolarizable: max_iter must be >= 1");
+    max_iter_ = max_iter;
 }
 
 void QmmmPolarizable::build(const BuildContext& ctx)
 {
-    if (!(alpha >= 0.0))
-        throw std::invalid_argument("QmmmPolarizable: alpha must be >= 0");
-    if (!(thole_a >= 0.0))
-        throw std::invalid_argument("QmmmPolarizable: thole_a must be >= 0");
-    if (!(pol_tol > 0.0) || pol_max_iter < 1)
-        throw std::invalid_argument("QmmmPolarizable: invalid pol SCC params");
     sub_.build(ctx, cpu::multi_rank_dd(ctx.runtime) ? ctx.runtime.mpi_size : 1,
                /*require_embedding=*/true);
 }
@@ -188,7 +206,7 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
 
     const int n_mm = static_cast<int>(mm_rows.size());
     std::vector<double> pos(static_cast<std::size_t>(3 * n_mm), 0.0);
-    std::vector<double> alpha_v(static_cast<std::size_t>(n_mm), alpha);
+    std::vector<double> alpha_v(static_cast<std::size_t>(n_mm), alpha_);
     std::vector<double> e_perm(static_cast<std::size_t>(3 * n_mm), 0.0);
     for (int a = 0; a < n_mm; ++a)
     {
@@ -248,12 +266,12 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
 
     e_pol_ = 0.0;
     last_pol_iters_ = 0;
-    if (alpha > 0.0 && n_mm > 0)
+    if (alpha_ > 0.0 && n_mm > 0)
     {
         std::vector<double> mu;
         e_pol_ = ctx.runtime.units.coulomb_constant() * solve_induced_dipoles(n_mm, pos.data(), alpha_v.data(),
-                                                                              e_perm.data(), thole_a, pol_tol,
-                                                                              pol_max_iter, mu, &last_pol_iters_);
+                                                                              e_perm.data(), thole_a_, tol_, max_iter_,
+                                                                              mu, &last_pol_iters_);
         f.meta.get(kEnergy) += e_pol_;
     }
 

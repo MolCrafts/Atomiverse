@@ -68,10 +68,22 @@ void validate_endpoints(const Frame& start, const Frame& end)
 }
 } // namespace internal
 
-StringMethod::StringMethod(int n_images_, double step_, BigInt max_iter_, double f_tol_)
-    : n_images(n_images_), step(step_), max_iter(max_iter_), f_tol(f_tol_)
+StringMethod::StringMethod(int n_images, double step, BigInt max_iter, double f_tol)
+    : n_images_(n_images), step_(step), max_iter_(max_iter), f_tol_(f_tol)
 {
     internal::validate_string(n_images, step, max_iter, f_tol);
+}
+
+void StringMethod::set_convergence(double f_tol)
+{
+    internal::validate_string(n_images_, step_, max_iter_, f_tol);
+    f_tol_ = f_tol;
+}
+
+void StringMethod::set_max_iter(BigInt max_iter)
+{
+    internal::validate_string(n_images_, step_, max_iter, f_tol_);
+    max_iter_ = max_iter;
 }
 
 void StringMethod::install_defaults()
@@ -116,7 +128,7 @@ void StringMethod::image(int i, cpu::Frame& out) const
 
 void StringMethod::reparameterize_()
 {
-    const int N = n_images;
+    const int N = n_images_;
     auto& s = arc_;
     CompensatedSum length{};
     for (int i = 1; i < N; ++i)
@@ -170,7 +182,7 @@ void StringMethod::evaluate_band_()
 
 void StringMethod::evolve_once_()
 {
-    const int N = n_images;
+    const int N = n_images_;
     double max_fperp = 0;
     int below = 0;
     evaluate_band_();
@@ -234,9 +246,9 @@ void StringMethod::evolve_once_()
         if (!std::isfinite(norm) || !std::isfinite(tnorm))
             invalid = true;
         max_fperp = std::max(max_fperp, norm);
-        below += static_cast<int>(norm < f_tol);
+        below += static_cast<int>(norm < f_tol_);
         // Bound a steep step to half the local spacing (a quarter chord).
-        const double scale = norm > 0 && tnorm > 0 ? std::min(step, 0.25 * tnorm / norm) : step;
+        const double scale = norm > 0 && tnorm > 0 ? std::min(step_, 0.25 * tnorm / norm) : step_;
         for (int a = 0; a < n; ++a)
         {
             evolved_[i][a] = std::fma(scale, tau[3 * a], pos_x[a]);
@@ -254,32 +266,31 @@ void StringMethod::evolve_once_()
 BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
 {
     ready_ = false;
-    internal::validate_string(n_images, step, max_iter, f_tol);
     internal::validate_endpoints(start, end);
-    images_.assign(n_images, start);
+    images_.assign(n_images_, start);
     images_.back() = end;
     const int n = start.nlocal();
-    for (int i = 1; i < n_images - 1; ++i)
-        interpolate(images_[i], start, end, static_cast<double>(i) / (n_images - 1));
+    for (int i = 1; i < n_images_ - 1; ++i)
+        interpolate(images_[i], start, end, static_cast<double>(i) / (n_images_ - 1));
     // Redistribution needs only the evolved coordinates, never a second
     // copy of the topology and all other Frame columns.
-    positions_.resize(n_images);
-    evolved_.resize(n_images);
+    positions_.resize(n_images_);
+    evolved_.resize(n_images_);
     for (auto& xyz : evolved_)
         xyz.resize(3 * n);
-    for (int i : {0, n_images - 1})
+    for (int i : {0, n_images_ - 1})
     {
         auto out = evolved_[i].begin();
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             out = std::copy_n(images_[i].span(key).data(), n, out);
     }
-    arc_.assign(n_images, 0.);
-    projections_.resize(n_images - 2);
+    arc_.assign(n_images_, 0.);
+    projections_.resize(n_images_ - 2);
     for (auto& values : projections_)
         values.resize(3 * n);
     Session session(*this, start);
     BigInt updates = 0;
-    while (updates < max_iter)
+    while (updates < max_iter_)
     {
         evolve_once_();
         // Criteria that read a Frame see the highest image.

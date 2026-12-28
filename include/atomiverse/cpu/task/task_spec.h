@@ -1128,7 +1128,7 @@ inline bool operator==(const LBFGSParams& a, const LBFGSParams& b)
 /// criterion (`ForceConvergedParams` and friends), which is exactly what lets
 /// one stop policy judge `LBFGS`, `CG` and `FIRE` alike.
 ///
-/// Not mirrored: `CG::line_search(mode, c1, c2, max_step, min_alpha)`. It is a
+/// Not mirrored: `CG::set_line_search(mode, c1, c2, max_step, min_alpha)`. It is a
 /// post-construction selector rather than a constructor argument, so a
 /// launcher-dispatched CG run gets the C++ defaults (StrongWolfe, c1 = 1e-4,
 /// c2 = 0.1, max_step = 0.2 Å, min_alpha = 1e-8) — the documented-omission
@@ -1141,7 +1141,7 @@ struct CGParams
 };
 inline bool operator==(const CGParams& a, const CGParams& b) { return a.alpha0 == b.alpha0; }
 
-/// @brief Wire mirror of the eight public members of `cpu::minimizer::FIRE`.
+/// @brief Wire mirror of the parameters of `cpu::minimizer::FIRE`.
 ///
 /// The Fast Inertial Relaxation Engine (Bitzek et al., Phys. Rev. Lett. 97,
 /// 170201 (2006)) is damped dynamics rather than a line-search method: it
@@ -1149,10 +1149,8 @@ inline bool operator==(const CGParams& a, const CGParams& b) { return a.alpha0 =
 /// the force direction by α, grows the pseudo-timestep while the power `F·v`
 /// stays positive, and zeroes the velocity outright when it turns negative.
 ///
-/// `FIRE` has NO constructor arguments — every knob is a public member with a
-/// FIRE-1.0 default — so the field order here is the member DECLARATION order
-/// of `cpu/minimize/fire.h`, which is also what `task_codec` writes and what
-/// `task_materializer` assigns.
+/// The field order is the order of the setters in `cpu/minimize/fire.h` and of the bytes that
+/// `task_codec` writes.
 struct FIREParams
 {
     /// @brief Initial pseudo-timestep [time].
@@ -1171,8 +1169,8 @@ struct FIREParams
     double alpha0 = 0.1;
     /// @brief Decay factor applied to α while accelerating (dimensionless).
     double f_alpha = 0.99;
-    /// @brief Cap on the per-atom displacement of one step [length].
-    double max_step = 0.2;
+    /// @brief Cap on the per-atom displacement of one step [length]; empty is no cap.
+    std::optional<double> max_step = 0.2;
 };
 inline bool operator==(const FIREParams& a, const FIREParams& b)
 {
@@ -1180,7 +1178,7 @@ inline bool operator==(const FIREParams& a, const FIREParams& b)
            a.alpha0 == b.alpha0 && a.f_alpha == b.f_alpha && a.max_step == b.max_step;
 }
 
-/// @brief Wire mirror of the four public members of
+/// @brief Wire mirror of the parameters of
 ///        `cpu::minimizer::IsotropicCellRelax`.
 ///
 /// A *variable-cell* optimizer: it reads the Voigt virial from `kStress`,
@@ -1193,10 +1191,8 @@ inline bool operator==(const FIREParams& a, const FIREParams& b)
 /// `PressureConvergedParams` (the extensive-virial convention every classical
 /// evaluator writes) or `StressConvergedParams` as the task's criterion.
 ///
-/// Two of the four fields are constructor arguments (`P_target`, `alpha0`) and
-/// two are member-only knobs, so the field order here is the member
-/// DECLARATION order — what `task_codec` writes and what `task_materializer`
-/// replays as construct-then-assign.
+/// `P_target` is the constructor argument, the other three go to
+/// `set_cell_step`. `task_codec` writes them in this order.
 struct IsotropicCellRelaxParams
 {
     /// @brief Target pressure [style pressure]; 0 is a relaxed (zero-stress) cell.
@@ -1209,14 +1205,14 @@ struct IsotropicCellRelaxParams
     double max_scale = 0.05;
     /// @brief Soft bulk modulus [style pressure] dividing the step; larger means a
     ///        gentler cell change per iteration.
-    double bulk_mod = units::kStyleDefault; ///< 1 eV/Å³ in the run's style
+    std::optional<double> bulk_mod; ///< Empty is 1 eV/Å³ in the run's style.
 };
 inline bool operator==(const IsotropicCellRelaxParams& a, const IsotropicCellRelaxParams& b)
 {
     return a.P_target == b.P_target && a.alpha0 == b.alpha0 && a.max_scale == b.max_scale && a.bulk_mod == b.bulk_mod;
 }
 
-/// @brief Wire mirror of the seven public members of
+/// @brief Wire mirror of the parameters of
 ///        `cpu::minimizer::AnisotropicCellRelax`.
 ///
 /// The orthorhombic variant of `IsotropicCellRelaxParams`: the three box edges
@@ -1236,7 +1232,7 @@ struct AnisotropicCellRelaxParams
     /// @brief Cap on `|s−1|` per axis per step (dimensionless).
     double max_scale = 0.05;
     /// @brief Soft bulk modulus [style pressure] dividing the step.
-    double bulk_mod = units::kStyleDefault; ///< 1 eV/Å³ in the run's style
+    std::optional<double> bulk_mod; ///< Empty is 1 eV/Å³ in the run's style.
     /// @brief Relax the x box edge; `false` freezes it.
     bool relax_x = true;
     /// @brief Relax the y box edge; `false` freezes it.
@@ -1250,7 +1246,7 @@ inline bool operator==(const AnisotropicCellRelaxParams& a, const AnisotropicCel
            a.relax_x == b.relax_x && a.relax_y == b.relax_y && a.relax_z == b.relax_z;
 }
 
-/// @brief Wire mirror of the three public members of
+/// @brief Wire mirror of the parameters of
 ///        `cpu::minimizer::TriclinicCellRelax`.
 ///
 /// The full-cell variant: a Voigt strain tensor ε ∝ σ is formed from the whole
@@ -1270,14 +1266,14 @@ struct TriclinicCellRelaxParams
     /// @brief Cap on `|ε_αβ|` per step (dimensionless).
     double max_strain = 0.05;
     /// @brief Soft modulus [style pressure] dividing the step.
-    double bulk_mod = units::kStyleDefault; ///< 1 eV/Å³ in the run's style
+    std::optional<double> bulk_mod; ///< Empty is 1 eV/Å³ in the run's style.
 };
 inline bool operator==(const TriclinicCellRelaxParams& a, const TriclinicCellRelaxParams& b)
 {
     return a.alpha0 == b.alpha0 && a.max_strain == b.max_strain && a.bulk_mod == b.bulk_mod;
 }
 
-/// @brief Wire mirror of the five public members of
+/// @brief Wire mirror of the parameters of
 ///        `cpu::minimizer::JointIsotropicRelax`.
 ///
 /// *Joint* means each iteration does both halves of a variable-cell
@@ -1299,7 +1295,7 @@ struct JointIsotropicRelaxParams
     /// @brief Cap on `|s−1|` per step (dimensionless).
     double max_scale = 0.05;
     /// @brief Soft bulk modulus [style pressure] dividing the cell step.
-    double bulk_mod = units::kStyleDefault; ///< 1 eV/Å³ in the run's style
+    std::optional<double> bulk_mod; ///< Empty is 1 eV/Å³ in the run's style.
 };
 inline bool operator==(const JointIsotropicRelaxParams& a, const JointIsotropicRelaxParams& b)
 {

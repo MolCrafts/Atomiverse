@@ -281,7 +281,7 @@ if hasattr(_cpp, "_CudaMinimize"):
 
     def test_cuda_joint_rejection_preserves_state():
         opt = Minimize(device="cuda", units="lj")
-        with pytest.raises(ValueError, match="positive finite step"):
+        with pytest.raises(ValueError, match="atom_step"):
             opt.set_optimizer(atv.minimizer.JointIsotropicRelax(atom_step=0))
         opt.set_optimizer(atv.minimizer.JointIsotropicRelax())
         opt.set_evaluator(BondHarmonic([2], [2.25]))
@@ -303,10 +303,8 @@ if hasattr(_cpp, "_CudaMinimize"):
         with pytest.raises(ValueError, match="at least one axis"):
             opt.add_criterion(atv.minimizer.StressConverged(check_x=False, check_y=False, check_z=False))
         opt.add_criterion(atv.minimizer.StressConverged())
-        opt.set_optimizer(atv.minimizer.AnisotropicCellRelax(relax_x=False, relax_y=False, relax_z=False))
-        opt.set_evaluator(BondHarmonic([2.0], [2.25]))
-        with pytest.raises(ValueError, match="active axis"):
-            opt.run(_periodic_bond(), 1)
+        with pytest.raises(ValueError, match="at least one axis"):
+            opt.set_optimizer(atv.minimizer.AnisotropicCellRelax(relax_x=False, relax_y=False, relax_z=False))
 
 
 def _periodic_bond(axis="x") -> molpy.Frame:

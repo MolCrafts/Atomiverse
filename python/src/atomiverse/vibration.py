@@ -147,8 +147,8 @@ Scope
 -----
 For crystals, use ``Phonon(na, nb, nc)`` with LJCut and NeighborList.
 Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
-including translations. Assign unit reciprocal coordinates to
-``PhononDispersion().qfrac`` and call ``compute(result, frame)`` on that
+including translations. Pass unit reciprocal coordinates to
+``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
 
 These names exist on an extension built with the ``vib`` module

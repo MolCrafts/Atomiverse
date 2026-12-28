@@ -23,21 +23,6 @@ namespace ATV::cpu::path
 class Pimd
 {
   public:
-    /// @brief Trotter number P (≥ 2).
-    int n_beads = 4;
-    /// @brief Temperature in run units (> 0).
-    double temperature = 300.0;
-    /// @brief Unit style (default lj).
-    units::UnitSystem units = units::UnitSystem::lj();
-    /// @brief Timestep in run units (> 0).
-    double dt = 0.5;
-    /// @brief MD steps between outer bookkeeping.
-    int steps_per_block = 10;
-    /// @brief Thermal seeds.
-    std::uint64_t seed = 1;
-    /// @brief Optional external harmonic trap k |r|²/2 in run units; 0 = free.
-    double k_external = 0.0;
-
     /// @brief Set the parameters for one polymer trajectory.
     /// @param n_beads Trotter number P (≥ 2).
     /// @param temperature Temperature [run units] (> 0).
@@ -47,6 +32,11 @@ class Pimd
     /// @param k_external Per-bead trap [energy/length²]; 0 = free particle.
     explicit Pimd(int n_beads = 4, double temperature = 300.0, double dt = 0.5, int steps_per_block = 10,
                   std::uint64_t seed = 1, double k_external = 0.0);
+
+    /// @brief Choose the unit style of the run (default lj).
+    /// @param style Unit style name.
+    /// @throws std::logic_error after the first run.
+    void set_units(std::string_view style);
 
     /// @brief Enable local PILE for free or trapped modes before the first run.
     /// Each step brackets the harmonic rotation with independent Gaussian
@@ -60,8 +50,20 @@ class Pimd
     /// @param n_blocks Positive number of blocks to advance.
     void run(cpu::Frame& frame, int n_blocks);
 
-    /// @return Actual replica count after expansion, requested count before.
-    [[nodiscard]] int n_beads_count() const { return modes_ ? modes_->beads_ : n_beads; }
+    /// @return Trotter number P.
+    [[nodiscard]] int n_beads() const { return n_beads_; }
+    /// @return Temperature [run units].
+    [[nodiscard]] double temperature() const { return temperature_; }
+    /// @return Unit style of the run.
+    [[nodiscard]] const units::UnitSystem& units() const { return units_; }
+    /// @return Timestep [run time units].
+    [[nodiscard]] double dt() const { return dt_; }
+    /// @return Steps in one block.
+    [[nodiscard]] int steps_per_block() const { return steps_per_block_; }
+    /// @return Thermal seed.
+    [[nodiscard]] std::uint64_t seed() const { return seed_; }
+    /// @return Stiffness of the trap on each bead [energy/length²], 0 for a free particle.
+    [[nodiscard]] double k_external() const { return k_external_; }
     /// @return Link stiffness [energy/length²].
     [[nodiscard]] double spring_constant() const { return k_spring_; }
     /// @return Mean squared bead displacement from the centroid [length²].
@@ -75,11 +77,18 @@ class Pimd
     void ensure_built_(cpu::Frame& frame);
     void collapse_centroid_(cpu::Frame& out);
 
+    int n_beads_;
+    double temperature_;
+    double dt_;
+    int steps_per_block_;
+    std::uint64_t seed_;
+    double k_external_;
+    units::UnitSystem units_ = units::UnitSystem::lj();
+
     std::unique_ptr<internal::PimdModes> modes_;
     double tau_centroid_ = 0;
     std::unique_ptr<internal::LocalPile> pile_;
     const Frame* owner_ = nullptr;
-    double trap_ = 0;
     double k_spring_ = 0;
     std::vector<TagInt> mode_tags_;
     double rg2_ = 0;

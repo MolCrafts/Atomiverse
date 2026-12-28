@@ -13,10 +13,15 @@
 namespace ATV::cpu::minimizer
 {
 
-TriclinicCellRelax::TriclinicCellRelax(double alpha, double bulk) : alpha0(alpha), bulk_mod(bulk)
+TriclinicCellRelax::TriclinicCellRelax(double alpha0, double max_strain, std::optional<double> bulk_mod)
+    : alpha0_(alpha0), max_strain_(max_strain), bulk_mod_(bulk_mod)
 {
-    if (!(alpha0 > 0.0) || !(bulk_mod > 0.0 || bulk_mod == units::kStyleDefault) || !(max_strain > 0.0))
-        throw std::invalid_argument("TriclinicCellRelax: invalid parameters");
+    if (!(alpha0 > 0.0) || !std::isfinite(alpha0))
+        throw std::invalid_argument("TriclinicCellRelax: alpha0 must be finite and > 0");
+    if (!(max_strain > 0.0))
+        throw std::invalid_argument("TriclinicCellRelax: max_strain must be > 0");
+    if (bulk_mod && (!(*bulk_mod > 0.0) || !std::isfinite(*bulk_mod)))
+        throw std::invalid_argument("TriclinicCellRelax: bulk_mod must be finite and > 0");
 }
 
 void TriclinicCellRelax::build(const BuildContext& ctx)
@@ -38,14 +43,14 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx)
     // kStress is the extensive Voigt virial W_ab [eV] (core/frame_schema.h),
     // Voigt order xx, yy, zz, xy, xz, yz. The intensive stress is σ = W/V.
     const auto& s = f.meta.get(kStress);
-    auto clamp = [&](double e) { return std::max(-max_strain, std::min(max_strain, e)); };
+    auto clamp = [&](double e) { return std::max(-max_strain_, std::min(max_strain_, e)); };
 
     if (ctx.at(ATV::minimizer::Phase::search_direction))
     {
         // ε_αβ = α σ_αβ / B  with σ = s/V · nktv2p (the run's pressure
         // unit, like B).
-        const double B = units::resolve_style_default(bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom());
-        const double invVB = alpha0 * ctx.runtime.units.pressure.scale() / (B * V);
+        const double B = bulk_mod_.value_or(ctx.runtime.units.ev_per_cubic_angstrom());
+        const double invVB = alpha0_ * ctx.runtime.units.pressure.scale() / (B * V);
         // Full symmetric strain from Voigt
         eps_(0, 0) = clamp(invVB * s[0]);
         eps_(1, 1) = clamp(invVB * s[1]);

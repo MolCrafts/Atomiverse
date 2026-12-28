@@ -268,7 +268,7 @@ struct Relaxation
     /// Fills @p host with the planes x, force, projection and the energies.
     Control run(const StringMethod& method, const cpu::Frame (&ends)[2], std::vector<double>& host)
     {
-        const int n = ends[0].nlocal(), m = method.n_images;
+        const int n = ends[0].nlocal(), m = method.n_images();
         const int size = n * m, tiles = (n + width - 1) / width, blocks = tiles * m, flat = (size + width - 1) / width,
                   images = (m + width - 1) / width;
         const size_t plane = 3ULL * size;
@@ -342,21 +342,21 @@ struct Relaxation
                     tangents<<<blocks, width, 0, lane>>>(b);
                     project<<<blocks, width, 0, lane>>>(b);
                     ATV_CUDA_CHECK(cub::DeviceReduce::Max(scratch, reduce, b.norm, b.maximum, m, lane));
-                    advance<<<flat, width, 0, lane>>>(b, method.step);
+                    advance<<<flat, width, 0, lane>>>(b, method.step());
                     distances<<<blocks, width, 0, lane>>>(b);
                     lengths<<<images, width, 0, lane>>>(b);
                     ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(scratch, scan, b.prefix, b.prefix, m, lane));
                     brackets<<<images, width, 0, lane>>>(b);
                     redistribute<<<flat, width, 0, lane>>>(b);
                     evaluate_band(lane);
-                    finish<<<1, 1, 0, lane>>>(b, h, method.max_iter, method.f_tol);
+                    finish<<<1, 1, 0, lane>>>(b, h, method.max_iter(), method.f_tol());
                 });
             cudaGraph_t graph;
             ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
             return graph;
         });
         ATV_CUDA_CHECK(cudaGetLastError());
-        for (BigInt remaining = method.max_iter; remaining > 0;)
+        for (BigInt remaining = method.max_iter(); remaining > 0;)
         {
             const auto count = batch.next_chunk(remaining);
             if (!count)
@@ -379,12 +379,24 @@ struct Relaxation
 } // namespace
 
 StringMethod::StringMethod(int images, double length, BigInt budget, double tolerance)
-    : n_images(images), step(length), max_iter(budget), f_tol(tolerance)
+    : n_images_(images), step_(length), max_iter_(budget), f_tol_(tolerance)
 {
-    cpu::path::internal::validate_string(n_images, step, max_iter, f_tol);
+    cpu::path::internal::validate_string(images, length, budget, tolerance);
     on(Phase::prepare).add(ZeroForces{}, -1000);
     on(Phase::prepare).add(ZeroEnergy{}, -999);
     on(Phase::prepare).add(ZeroStress{}, -998);
+}
+
+void StringMethod::set_convergence(double f_tol)
+{
+    cpu::path::internal::validate_string(n_images_, step_, max_iter_, f_tol);
+    f_tol_ = f_tol;
+}
+
+void StringMethod::set_max_iter(BigInt max_iter)
+{
+    cpu::path::internal::validate_string(n_images_, step_, max_iter, f_tol_);
+    max_iter_ = max_iter;
 }
 
 void StringMethod::install_defaults()
@@ -406,9 +418,8 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
 {
     ready_ = false;
     mutable_outer_status().reset();
-    cpu::path::internal::validate_string(n_images, step, max_iter, f_tol);
     cpu::path::internal::validate_endpoints(start, end);
-    if (n_images > INT_MAX / 3 / start.nlocal())
+    if (n_images_ > INT_MAX / 3 / start.nlocal())
         throw std::invalid_argument("StringMethod: band too large");
     build();
     internal::require_static_schedule(plan(), "StringMethod");
@@ -428,7 +439,7 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
         metrics_ = control.metrics;
         publish_verdict_(control.decision);
         teardown_pass(work, false);
-        count_ = n_images;
+        count_ = n_images_;
         ready_ = true;
         return control.completed;
     }

@@ -763,10 +763,9 @@ void bind_scf(nb::module_& m)
             "set_evaluator",
             [](QmmmMechanical& self, MethodHandle<RHF>& engine) { self.set_evaluator_ref(engine.method); },
             nb::arg("engine"), nb::keep_alive<1, 2>(), "Borrow an RHF method and retain it for the coupling lifetime.")
-        .def_prop_rw(
-            "link_scale", [](QmmmMechanical& self) { return self.link_scale(); },
-            [](QmmmMechanical& self, double g) { self.link_scale() = g; },
-            "Fraction along each cut from QM to MM, between zero and one.")
+        .def_prop_ro("link_scale", &QmmmMechanical::link_scale)
+        .def("set_link_scale", &QmmmMechanical::set_link_scale, nb::arg("g"),
+             "Place each link hydrogen the fraction g (0 < g < 1) from its QM atom to its MM partner.")
         .def("last_qm_energy", &QmmmMechanical::last_qm_energy, "Vacuum energy of the capped QM region.")
         .def("last_mm_energy", &QmmmMechanical::last_mm_energy, "Sum of classical cross energies.")
         .def("last_coul_energy", &QmmmMechanical::last_coul_energy, "Classical cross Coulomb energy.")
@@ -1775,11 +1774,9 @@ void bind_scf(nb::module_& m)
             "set_evaluator",
             [](QmmmElectrostatic& self, NuclearSiteEvaluator& engine) { self.set_evaluator_ref(engine); },
             nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain a nuclear-only cross interaction engine.")
-        .def_prop_rw(
-            "link_scale", [](QmmmElectrostatic& self) { return self.link_scale(); },
-            [](QmmmElectrostatic& self, double g) { self.link_scale() = g; },
-            "Fraction of the cut bond from QM to MM, strictly between zero and "
-            "one.")
+        .def_prop_ro("link_scale", &QmmmElectrostatic::link_scale)
+        .def("set_link_scale", &QmmmElectrostatic::set_link_scale, nb::arg("g"),
+             "Place each link hydrogen the fraction g (0 < g < 1) from its QM atom to its MM partner.")
         .def("last_qm_energy", &QmmmElectrostatic::last_qm_energy, "Engine energy in run units.")
         .def("last_vdw_energy", &QmmmElectrostatic::last_vdw_energy, "Cross LJ energy in run units.")
         .def("last_n_links", &QmmmElectrostatic::last_n_links, "Number of link hydrogens.")

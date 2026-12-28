@@ -46,8 +46,8 @@ TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift)
         for (int j = 1; j < p; ++j)
         {
             const double projection = j > p / 2 ? 0 : std::sqrt((2 * j == p ? 1. : 2.) / p);
-            modes.q[3 * j] = 0.4 * projection;
-            modes.v[3 * j] = -0.35 * projection;
+            modes.positions()[3 * j] = 0.4 * projection;
+            modes.velocities()[3 * j] = -0.35 * projection;
         }
         modes.advance(pin.time);
         for (int s = 0; s < p; ++s)
@@ -57,8 +57,8 @@ TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift)
             for (int j = 0; j < p; ++j)
             {
                 const double b = modes.basis(s, j);
-                x += b * modes.q[3 * j];
-                vx += b * modes.v[3 * j];
+                x += b * modes.positions()[3 * j];
+                vx += b * modes.velocities()[3 * j];
             }
             EXPECT_NEAR(x, pin.x[s], 1e-12);
             EXPECT_NEAR(vx, pin.vx[s], 1e-12);
@@ -70,19 +70,21 @@ TEST(PimdModes, AdvanceConservesTrappedEnergyAndReverses)
 {
     cpu::Frame f(1);
     PimdModes modes(f, 4, 2, 1, 3, 4, 1);
-    const auto q = modes.q;
-    const auto v = modes.v;
+    const std::vector<double> q(modes.positions().begin(), modes.positions().end());
+    const std::vector<double> v(modes.velocities().begin(), modes.velocities().end());
     modes.advance(.37);
     for (int i = 0; i < 12; ++i)
     {
         const double a[] = {4, 10, 16, 10};
         EXPECT_NEAR(a[i / 3] * q[i] * q[i] + 2 * v[i] * v[i],
-                    a[i / 3] * modes.q[i] * modes.q[i] + 2 * modes.v[i] * modes.v[i], 1e-12);
+                    a[i / 3] * modes.positions()[i] * modes.positions()[i] +
+                        2 * modes.velocities()[i] * modes.velocities()[i],
+                    1e-12);
     }
     modes.advance(-.37);
     for (int i = 0; i < 12; ++i)
     {
-        EXPECT_NEAR(modes.q[i], q[i], 1e-13);
-        EXPECT_NEAR(modes.v[i], v[i], 1e-13);
+        EXPECT_NEAR(modes.positions()[i], q[i], 1e-13);
+        EXPECT_NEAR(modes.velocities()[i], v[i], 1e-13);
     }
 }

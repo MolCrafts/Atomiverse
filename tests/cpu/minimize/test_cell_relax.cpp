@@ -20,39 +20,34 @@
 
 using namespace ATV;
 
-TEST(IsotropicCellRelax, LaunchRejectsNonfinitePressureOrParameterBeforeGeometryChange)
+TEST(IsotropicCellRelax, SetCellStepRejectsValuesOutOfRange)
 {
-    for (bool bad_pressure : {false, true})
+    atv_test::minimize::expect_cell_step_rejects_bad_values<cpu::minimizer::IsotropicCellRelax>();
+}
+
+TEST(IsotropicCellRelax, LaunchRejectsNonfinitePressureBeforeGeometryChange)
+{
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
     {
-        for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+        cpu::Frame frame(1);
+        frame.box = cpu::Box::cubic(10);
+        frame.span(kAtom_x)[0] = 2;
+        cpu::Context context;
+        ConvergenceMetrics metrics;
+        metrics.max_displacement = 123;
+        context.loop.metrics = &metrics;
+        cpu::minimizer::IsotropicCellRelax cell;
+        cell.build({context, frame});
+        cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
+        frame.meta.get(kStress)[0] = bad;
+        for (auto phase :
+             {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
         {
-            cpu::Frame frame(1);
-            frame.box = cpu::Box::cubic(10);
-            frame.span(kAtom_x)[0] = 2;
-            cpu::Context context;
-            ConvergenceMetrics metrics;
-            metrics.max_displacement = 123;
-            context.loop.metrics = &metrics;
-            cpu::minimizer::IsotropicCellRelax cell;
-            cell.build({context, frame});
-            cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
-            if (bad_pressure)
-            {
-                frame.meta.get(kStress)[0] = bad;
-            }
-            else
-            {
-                cell.bulk_mod = bad;
-            }
-            for (auto phase : {minimizer::Phase::search_direction, minimizer::Phase::line_search,
-                               minimizer::Phase::convergence_check})
-            {
-                EXPECT_THROW(cell.launch({context, frame, slot_of(phase), 0}), std::runtime_error);
-                EXPECT_EQ(frame.span(kAtom_x)[0], 2);
-                EXPECT_EQ(frame.box.volume(), 1000);
-                EXPECT_EQ(metrics.max_displacement, 123);
-                EXPECT_EQ(cell.pressure(), 0);
-            }
+            EXPECT_THROW(cell.launch({context, frame, slot_of(phase), 0}), std::runtime_error);
+            EXPECT_EQ(frame.span(kAtom_x)[0], 2);
+            EXPECT_EQ(frame.box.volume(), 1000);
+            EXPECT_EQ(metrics.max_displacement, 123);
+            EXPECT_EQ(cell.pressure(), 0);
         }
     }
 }

@@ -176,6 +176,25 @@ void expect_invalid_cell_state_rejected()
     }
 }
 
+/// @brief The setter of the cell step rejects each bad value and keeps the
+///        parameters that it had.
+template <class CellOptimizer>
+void expect_cell_step_rejects_bad_values()
+{
+    CellOptimizer cell;
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -1.0})
+    {
+        EXPECT_THROW(cell.set_cell_step(bad), std::invalid_argument);
+        EXPECT_THROW(cell.set_cell_step(0.1, bad), std::invalid_argument);
+        EXPECT_THROW(cell.set_cell_step(0.1, 0.1, bad), std::invalid_argument);
+        EXPECT_THROW(CellOptimizer{std::copysign(std::numeric_limits<double>::infinity(), bad)}, std::invalid_argument);
+    }
+    EXPECT_THROW(cell.set_cell_step(0.1, 1.0), std::invalid_argument);
+    EXPECT_EQ(cell.alpha0(), 0.05);
+    EXPECT_EQ(cell.max_scale(), 0.05);
+    EXPECT_FALSE(cell.bulk_mod());
+}
+
 template <class Optimizer>
 void expect_cell_rejects_fixed()
 {

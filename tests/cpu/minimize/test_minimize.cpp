@@ -533,7 +533,7 @@ TEST(Minimize, RunReentersNestedForceNodeOnStrongWolfeTrials)
 TEST(Minimize, RunEntersNestedForceNodeOncePerIterationWithFixedStep)
 {
     cpu::minimizer::LBFGS fixed;
-    fixed.line_search(cpu::minimizer::LineSearchMode::Fixed);
+    fixed.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
     const NestedRun run = run_on_nested_node(std::move(fixed), 4);
 
     ASSERT_EQ(run.iterations, 4);
@@ -583,7 +583,7 @@ TEST(Minimize, RunRestoresOriginWithoutCommitWhenTrialsFailOrAreRejected)
         HarmonicMethodNode method;
         cpu::minimizer::Minimize opt;
         cpu::minimizer::LBFGS optimizer;
-        optimizer.line_search(cpu::minimizer::LineSearchMode::Armijo);
+        optimizer.set_line_search(cpu::minimizer::LineSearchMode::Armijo);
         opt.set_optimizer(std::move(optimizer));
         opt.on(ATV::minimizer::Phase::force).add_ref(method);
         opt.on(ATV::minimizer::Phase::force).add(TrialFailure{mode}, 10);

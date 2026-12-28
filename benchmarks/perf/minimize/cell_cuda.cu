@@ -34,7 +34,7 @@ ATV_PERF_CASE(s, {"minimize.cell-cuda",
         if (s.variant() == "joint")
         {
             gpu::minimizer::JointIsotropicRelax joint(0, 0.002);
-            joint.alpha0 = gain;
+            joint.set_cell_step(gain);
             opt.set_optimizer(std::move(joint));
             opt.add_criterion(gpu::ForceConverged{});
         }

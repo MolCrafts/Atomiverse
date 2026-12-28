@@ -9,7 +9,7 @@ using namespace ATV;
 TEST(FIRE, LaunchWrapsAtomAndCountsImageCrossing)
 {
     ATV::cuda::minimizer::FIRE fire;
-    fire.dt0 = 0.5;
+    fire.set_timestep(0.5);
     atv_test::minimize::expect_step_counts_crossing(fire, 0.2);
 }
 
@@ -28,12 +28,14 @@ TEST(FIRE, LaunchMatchesCpuMixAcrossBlocksAndPowerReversal)
     cpu::Context context;
     cpu::minimizer::FIRE cpu_fire;
     ATV::cuda::minimizer::FIRE gpu_fire;
-    cpu_fire.dt0 = gpu_fire.dt0 = 0.25;
-    cpu_fire.n_min = gpu_fire.n_min = 0;
-    cpu_fire.alpha0 = gpu_fire.alpha0 = 0.5;
-    cpu_fire.f_alpha = gpu_fire.f_alpha = 0.5;
-    cpu_fire.f_inc = gpu_fire.f_inc = 1.5;
-    cpu_fire.max_step = gpu_fire.max_step = 0;
+    const auto configure = [](auto& fire) {
+        fire.set_timestep(0.25, 1.0);
+        fire.set_acceleration(0, 1.5);
+        fire.set_velocity_mixing(0.5, 0.5);
+        fire.set_max_step({});
+    };
+    configure(cpu_fire);
+    configure(gpu_fire);
     cpu_fire.build({context, host});
     gpu_fire.build({dev.context, dev.frame});
     constexpr auto move = minimizer::Phase::search_direction;

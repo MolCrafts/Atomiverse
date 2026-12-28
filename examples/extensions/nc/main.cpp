@@ -317,7 +317,7 @@ int main(int argc, char** argv)
                 // Deliberately overlong first trial compresses the Si bond.
                 // Armijo must backtrack; the accepted state is checked fresh.
                 cpu::minimizer::LBFGS search{5, 1.0, 4};
-                search.line_search(cpu::minimizer::LineSearchMode::Armijo, 1e-4, .9, .35);
+                search.set_line_search(cpu::minimizer::LineSearchMode::Armijo, 1e-4, .9, .35);
                 cpu::minimizer::Minimize optimizer;
                 optimizer.set_units("metal");
                 optimizer.set_optimizer_ref(search);

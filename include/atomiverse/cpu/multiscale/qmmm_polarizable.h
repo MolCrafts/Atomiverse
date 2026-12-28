@@ -47,16 +47,40 @@ class QmmmPolarizable : public Potential
 
     std::string name() const override { return "qmmm_polarizable"; }
 
-    /// @brief Isotropic polarizability applied to every MM site [Å³].
-    double alpha = 1.0;
-    /// @brief Thole damping factor (dimensionless).
-    double thole_a = 0.39;
-    double pol_tol = 1e-8; ///< [e·Å]
-    int pol_max_iter = 50;
+    /// @brief Choose the induced dipoles of the MM sites.
+    /// @param alpha Isotropic polarizability of every MM site [Å³] (≥ 0, 0 turns the dipoles off).
+    /// @param thole_a Thole damping factor (≥ 0, 0 turns the damping off).
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_polarization(double alpha, double thole_a = 0.39);
+    /// @brief Choose when the dipoles have converged.
+    /// @param tol Largest change of a dipole component [e·Å] (> 0).
+    /// @throws std::invalid_argument when the value is out of range.
+    void set_convergence(double tol);
+    /// @brief Choose the largest number of dipole iterations.
+    /// @param max_iter Iteration budget (≥ 1).
+    /// @throws std::invalid_argument when the value is out of range.
+    void set_max_iter(int max_iter);
 
-    /// @brief Link-H scale g ∈ (0,1). Region cuts come from Frame bonds×mask.
-    double& link_scale() { return sub_.link_scale; }
-    bool& reset_history_each_launch() { return sub_.reset_history_each_launch(); }
+    /// @return Isotropic polarizability of every MM site [Å³].
+    [[nodiscard]] double alpha() const { return alpha_; }
+    /// @return Thole damping factor.
+    [[nodiscard]] double thole_a() const { return thole_a_; }
+    /// @return Largest change of a converged dipole component [e·Å].
+    [[nodiscard]] double tol() const { return tol_; }
+    /// @return Iteration budget of the dipoles.
+    [[nodiscard]] int max_iter() const { return max_iter_; }
+
+    /// @brief Choose where the hydrogen of each cut bond sits.
+    /// @param g Fraction from the QM atom to its MM partner, 0 < g < 1.
+    /// @throws std::invalid_argument when `g` is out of range.
+    void set_link_scale(double g) { sub_.set_link_scale(g); }
+    /// @return Fraction from the QM atom to its MM partner.
+    [[nodiscard]] double link_scale() const { return sub_.link_scale(); }
+    /// @brief Choose whether every ordinary launch starts from a fresh guess.
+    /// @param reset True drops the electronic history before each launch.
+    void set_reset_history_each_launch(bool reset) { sub_.set_reset_history_each_launch(reset); }
+    /// @return Whether each launch drops the electronic history.
+    [[nodiscard]] bool reset_history_each_launch() const { return sub_.reset_history_each_launch(); }
 
     template <typename E>
     QmmmPolarizable& set_evaluator(E&& e)
@@ -83,6 +107,10 @@ class QmmmPolarizable : public Potential
     int last_pol_iters() const { return last_pol_iters_; }
 
   private:
+    double alpha_ = 1.0;
+    double thole_a_ = 0.39;
+    double tol_ = 1e-8;
+    int max_iter_ = 50;
     multiscale::internal::QmSubsystem sub_;
     multiscale::internal::QmMmVdw vdw_;
     double e_qm_ = 0, e_vdw_ = 0, e_pol_ = 0;

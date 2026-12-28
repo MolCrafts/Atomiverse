@@ -83,13 +83,16 @@ TEST(Remd, ConstructorRejectsNonMonotoneTemperatures)
     EXPECT_THROW(cpu::path::Remd({300.0, 200.0}, 1.0, 1, 1), std::invalid_argument);
 }
 
-TEST(Remd, RunRejectsNonPositiveThermostatTau)
+TEST(Remd, SetThermostatTauRejectsNonPositiveTimeAndLateCalls)
 {
     cpu::Frame f = lj_block(2, 4.0);
     cpu::path::Remd remd({100.0, 200.0}, 1.0, 1, 1);
     remd.set_program_builder(&build_lj, nullptr);
-    remd.thermostat_tau = -1.0;
-    EXPECT_THROW(remd.run(f, 1), std::invalid_argument);
+    EXPECT_THROW(remd.set_thermostat_tau(-1.0), std::invalid_argument);
+    EXPECT_EQ(remd.thermostat_tau(), 100.0);
+    remd.run(f, 1);
+    EXPECT_THROW(remd.set_thermostat_tau(50.0), std::logic_error);
+    EXPECT_THROW(remd.set_units("metal"), std::logic_error);
 }
 
 namespace exchange = cpu::path::internal;

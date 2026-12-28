@@ -1,9 +1,7 @@
 /// @file tests/mpi/minimize/test_anisotropic_cell_relax.cpp
 /// @brief Multi-rank tests of `cpu::minimizer::AnisotropicCellRelax`: a bad
-///        rank (bad pressure / parameter, fully masked axes) fails every
+///        rank (bad pressure) fails every
 ///        rank, and a cell step scales owned rows only. Runs at N=2 and N=4.
-
-#include <stdexcept>
 
 #include <gtest/gtest.h>
 
@@ -12,21 +10,9 @@
 
 using namespace ATV;
 
-TEST(AnisotropicCellRelax, BuildFailsEveryRankWhenOneRankMasksEveryAxis)
+TEST(AnisotropicCellRelax, LaunchRejectsCellStepOnOneRanksBadPressure)
 {
-    atv_test::minimize::WorldContext w;
-    auto& context = w.context;
-    cpu::Frame frame(1);
-    frame.box = cpu::Box::cubic(10);
-    cpu::minimizer::AnisotropicCellRelax optimizer;
-    if (context.mpi_rank == 0)
-        optimizer.relax_x = optimizer.relax_y = optimizer.relax_z = false;
-    EXPECT_THROW(optimizer.build({context, frame}), std::invalid_argument);
-}
-
-TEST(AnisotropicCellRelax, LaunchRejectsCellStepOnOneRanksBadPressureOrParameter)
-{
-    atv_test::minimize::expect_one_bad_pressure_or_parameter_rejects_cell_step<cpu::minimizer::AnisotropicCellRelax>();
+    atv_test::minimize::expect_one_bad_pressure_rejects_cell_step<cpu::minimizer::AnisotropicCellRelax>();
 }
 
 TEST(AnisotropicCellRelax, LaunchScalesOwnedRowsAndInvalidatesHalo)

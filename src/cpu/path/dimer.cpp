@@ -90,12 +90,20 @@ class Dimer::Saddle final : public Criterion
     std::shared_ptr<const Sample> sample_;
 };
 
-Dimer::Dimer(double delta_, double dR_, int max_rotations_, double rot_tol_, double f_tol_, std::uint64_t seed_)
-    : delta(delta_), dR(dR_), max_rotations(max_rotations_), rot_tol(rot_tol_), f_tol(f_tol_), seed(seed_),
+Dimer::Dimer(double delta, double dR, int max_rotations, double rot_tol, double f_tol, std::uint64_t seed)
+    : delta_(delta), dR_(dR), max_rotations_(max_rotations), rot_tol_(rot_tol), f_tol_(f_tol), seed_(seed),
       sample_(std::make_shared<Sample>())
 {
-    ATV::path::internal::validate_search(*this);
+    ATV::path::internal::validate_steps(delta, dR, max_rotations);
+    ATV::path::internal::validate_tolerances(f_tol, rot_tol);
     add_criterion(Saddle{sample_});
+}
+
+void Dimer::set_convergence(double f_tol, double rot_tol)
+{
+    ATV::path::internal::validate_tolerances(f_tol, rot_tol);
+    f_tol_ = f_tol;
+    rot_tol_ = rot_tol;
 }
 
 void Dimer::end_force_difference_(const Frame& mid, Frame& end, std::span<const double> mode,
@@ -108,7 +116,7 @@ void Dimer::end_force_difference_(const Frame& mid, Frame& end, std::span<const 
         for (int axis = 0; axis < 3; ++axis)
         {
             for (int i = 0; i < mid.nlocal(); ++i)
-                x[axis][i] = r[axis][i] + sign * delta * mode[3 * i + axis];
+                x[axis][i] = r[axis][i] + sign * delta_ * mode[3 * i + axis];
         }
         evaluate(end);
         auto force = forces(end);
@@ -127,7 +135,6 @@ double Dimer::max_force() const { return sample_->force; }
 
 int Dimer::run(Frame& frame, int max_iter)
 {
-    ATV::path::internal::validate_search(*this);
     const int n = frame.nlocal();
     if (max_iter < 1 || n < 1)
         throw std::invalid_argument("Dimer: need atoms and a positive iteration budget");
@@ -141,7 +148,7 @@ int Dimer::run(Frame& frame, int max_iter)
     std::vector<double> perpendicular(mode.size());
     std::vector<double> trial(mode.size());
     std::vector<double> work(mode.size());
-    ATV::path::internal::initial_mode(mode, seed, false);
+    ATV::path::internal::initial_mode(mode, seed_, false);
     const auto modified_force = [&] {
         const auto force = forces(frame);
         for (int axis = 0; axis < 3; ++axis)
@@ -161,29 +168,29 @@ int Dimer::run(Frame& frame, int max_iter)
         // Henkelman & Jónsson, JCP 111, 7010 (1999). Always measure
         // the accepted mode, including after the last allowed rotation.
         end_force_difference_(frame, end, mode, perpendicular);
-        internal::DimerRotation rotation(mode, perpendicular, delta);
-        for (int rot = 0; rot < max_rotations && rotation.residual >= rot_tol; ++rot)
+        internal::DimerRotation rotation(mode, perpendicular, delta_);
+        for (int rot = 0; rot < max_rotations_ && rotation.residual >= rot_tol_; ++rot)
         {
             const double angle = rotation.trial_angle();
             if (angle == 0)
                 break;
             internal::rotate_mode(trial, mode, perpendicular, angle, rotation.residual);
             end_force_difference_(frame, end, trial, work);
-            const double c1 = -dot(work, trial) / (2 * delta);
+            const double c1 = -dot(work, trial) / (2 * delta_);
             internal::rotate_mode(mode, mode, perpendicular, rotation.minimum_angle(angle, c1), rotation.residual);
             end_force_difference_(frame, end, mode, perpendicular);
-            rotation = internal::DimerRotation(mode, perpendicular, delta);
+            rotation = internal::DimerRotation(mode, perpendicular, delta_);
         }
 
         // Observed before the translation, at the midpoint of this mode.
         const double force = modified_force();
-        *sample_ = {rotation, force, f_tol, rot_tol};
+        *sample_ = {rotation, force, f_tol_, rot_tol_};
         measure(frame, it == 0);
         if (judge(it, frame) != Verdict::Continue)
             break;
         if (force == 0)
             continue;
-        const double step = ATV::path::internal::translation(dR, force);
+        const double step = ATV::path::internal::translation(dR_, force);
         auto r = positions(frame);
         for (int axis = 0; axis < 3; ++axis)
         {

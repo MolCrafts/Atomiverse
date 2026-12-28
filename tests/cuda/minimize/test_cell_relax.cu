@@ -5,21 +5,26 @@ using namespace ATV;
 
 TEST(IsotropicCellRelax, LaunchScalesAllEdges)
 {
-    cuda::minimizer::IsotropicCellRelax cell(-1, 1);
+    cuda::minimizer::IsotropicCellRelax cell(-1);
     atv_test::minimize::expect_cell_update(cell, 1.125, 11.25);
 }
 
 TEST(AnisotropicCellRelax, LaunchPreservesMaskedEdge)
 {
     cuda::minimizer::AnisotropicCellRelax cell(-1, 1);
-    cell.relax_z = false;
+    cell.set_relaxed_axes(true, true, false);
     atv_test::minimize::expect_cell_update(cell, 1.125, 10);
+}
+
+TEST(AnisotropicCellRelax, SetRelaxedAxesRejectsFrozenCell)
+{
+    cuda::minimizer::AnisotropicCellRelax cell;
+    EXPECT_THROW(cell.set_relaxed_axes(false, false, false), std::invalid_argument);
 }
 
 TEST(JointIsotropicRelax, LaunchScalesDisplacedAtom)
 {
     cuda::minimizer::JointIsotropicRelax cell(-1, 0.125);
-    cell.alpha0 = 1;
     atv_test::minimize::expect_cell_update(cell, (1 + 0.125) * 1.125, 11.25);
 }
 

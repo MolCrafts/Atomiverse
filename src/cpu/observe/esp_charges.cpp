@@ -222,6 +222,12 @@ std::vector<double> fit_supplied(std::vector<double> values, std::vector<std::ar
 
 } // namespace
 
+MKCharges::MKCharges(std::vector<double> shell_scales, double density_per_ang2)
+    : shell_scales_(std::move(shell_scales)), density_per_ang2_(density_per_ang2)
+{
+    internal::check_mk(shell_scales_, density_per_ang2);
+}
+
 std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const
 {
     const EspSites sites{frame};
@@ -230,10 +236,10 @@ std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const
     std::vector<std::array<double, 3>> pts;
     for (int a = 0; a < natm; ++a)
     {
-        for (const double s : shell_scales)
+        for (const double s : shell_scales_)
         {
             const double r = s * bondi_radius(sites.z[static_cast<std::size_t>(a)]);
-            const int n = internal::mk_count(density_per_ang2, r);
+            const int n = internal::mk_count(density_per_ang2_, r);
             for (int k = 0; k < n; ++k)
             {
                 const auto dir = internal::mk_direction(k, n);
@@ -270,12 +276,17 @@ std::vector<double> MKCharges::fit_potential(const std::vector<double>& V,
     return fit_supplied(V, grid_ang, frame, q_tot, potential_unit, grid_unit);
 }
 
+ChelpgCharges::ChelpgCharges(double spacing_ang, double band_ang) : spacing_ang_(spacing_ang), band_ang_(band_ang)
+{
+    internal::check_chelpg(spacing_ang, band_ang);
+}
+
 std::vector<std::array<double, 3>> ChelpgCharges::grid(const Frame& frame) const
 {
     const EspSites sites{frame};
     const int natm = static_cast<int>(sites.z.size());
 
-    internal::check_chelpg(natm, spacing_ang, band_ang);
+    internal::check_chelpg_sites(natm);
     std::array<double, 3> lo = sites.pos_ang[0];
     std::array<double, 3> hi = sites.pos_ang[0];
     for (int a = 1; a < natm; ++a)
@@ -299,11 +310,11 @@ std::vector<std::array<double, 3>> ChelpgCharges::grid(const Frame& frame) const
     std::array<std::vector<double>, 3> axes;
     for (int d = 0; d < 3; ++d)
     {
-        const double start = lo[static_cast<std::size_t>(d)] - band_ang;
-        const double stop = hi[static_cast<std::size_t>(d)] + band_ang;
+        const double start = lo[static_cast<std::size_t>(d)] - band_ang_;
+        const double stop = hi[static_cast<std::size_t>(d)] + band_ang_;
         for (int i = 0;; ++i)
         {
-            const double c = std::fma(static_cast<double>(i), spacing_ang, start);
+            const double c = std::fma(static_cast<double>(i), spacing_ang_, start);
             if (c > stop + 1e-9)
                 break;
             axes[static_cast<std::size_t>(d)].push_back(c);
@@ -328,7 +339,7 @@ std::vector<std::array<double, 3>> ChelpgCharges::grid(const Frame& frame) const
                         outside_all = false;
                         break;
                     }
-                    if (d <= rvdw[static_cast<std::size_t>(a)] + band_ang)
+                    if (d <= rvdw[static_cast<std::size_t>(a)] + band_ang_)
                         near_one = true;
                 }
                 if (outside_all && near_one)

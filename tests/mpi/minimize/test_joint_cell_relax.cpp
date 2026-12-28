@@ -49,9 +49,9 @@ TEST(JointIsotropicRelax, LaunchFailsEveryRankOnOneRanksNonfiniteForce)
     atv_test::minimize::expect_one_bad_force_fails_every_rank<cpu::minimizer::JointIsotropicRelax>();
 }
 
-TEST(JointIsotropicRelax, LaunchRejectsCellStepOnOneRanksBadPressureOrParameter)
+TEST(JointIsotropicRelax, LaunchRejectsCellStepOnOneRanksBadPressure)
 {
-    atv_test::minimize::expect_one_bad_pressure_or_parameter_rejects_cell_step<cpu::minimizer::JointIsotropicRelax>();
+    atv_test::minimize::expect_one_bad_pressure_rejects_cell_step<cpu::minimizer::JointIsotropicRelax>();
 }
 
 TEST(JointIsotropicRelax, LaunchScalesOwnedRowsAndInvalidatesHalo)

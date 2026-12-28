@@ -54,19 +54,19 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
     /// @brief Select the physical outputs of this evaluation.
     /// @param forces Request nuclear forces and initialize their accumulators.
     /// @param stress Request stress and initialize its accumulator.
-    explicit Evaluate(bool forces = true, bool stress = true) : compute_force(forces), compute_stress(stress)
+    explicit Evaluate(bool forces = true, bool stress = true) : compute_force_(forces), compute_stress_(stress)
     {
-        if (compute_force)
+        if (compute_force_)
             this->on(ATV::evaluate::Phase::prepare).add(ZeroForces{}, -1000);
         this->on(ATV::evaluate::Phase::prepare).add(ZeroEnergy{}, -999);
-        if (compute_stress)
+        if (compute_stress_)
             this->on(ATV::evaluate::Phase::prepare).add(ZeroStress{}, -998);
     }
 
     /// @brief Whether this evaluation requests nuclear forces.
-    const bool compute_force;
+    [[nodiscard]] bool compute_force() const { return compute_force_; }
     /// @brief Whether this evaluation requests system stress.
-    const bool compute_stress;
+    [[nodiscard]] bool compute_stress() const { return compute_stress_; }
 
     /// @brief Run a single evaluation pass through the compiled Plan.
     /// @param frame Host-resident system state; transferred H2D, evaluated
@@ -93,11 +93,11 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
                                               ATV::units::Conversion(source.length(), native.length()).scale());
                 }
             }
-            this->backend_->context().exec.forces_requested = compute_force;
-            this->backend_->context().exec.stress_requested = compute_stress;
+            this->backend_->context().exec.forces_requested = compute_force_;
+            this->backend_->context().exec.stress_requested = compute_stress_;
             EvaluationTransaction::Scope evaluation(this->backend_->evaluation_transaction());
             step_once(0);
-            teardown_pass(frame, compute_force);
+            teardown_pass(frame, compute_force_);
             evaluation.accept();
         }
         catch (...)
@@ -135,6 +135,10 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
     {
         ATV::evaluate::internal::require_output(this->scan_pending_infra_(), this->throw_missing);
     }
+
+  private:
+    bool compute_force_;
+    bool compute_stress_;
 };
 
 } // namespace cuda

@@ -8,28 +8,37 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
 
 namespace ATV::cpu::minimizer
 {
 
-AnisotropicCellRelax::AnisotropicCellRelax(double P_target_ev_a3, double alpha)
-    : P_target(P_target_ev_a3), alpha0(alpha)
+AnisotropicCellRelax::AnisotropicCellRelax(double P_target, double alpha) : P_target_(P_target)
 {
-    if (!(alpha > 0.0) || !std::isfinite(alpha) || !std::isfinite(P_target))
-        throw std::invalid_argument("AnisotropicCellRelax: invalid parameters");
+    ATV::minimizer::internal::require_target_pressure("AnisotropicCellRelax", P_target);
+    set_cell_step(alpha);
+}
+
+void AnisotropicCellRelax::set_cell_step(double alpha0, double max_scale, std::optional<double> bulk_mod)
+{
+    ATV::minimizer::internal::require_cell_step("AnisotropicCellRelax", alpha0, max_scale, bulk_mod);
+    alpha0_ = alpha0;
+    max_scale_ = max_scale;
+    bulk_mod_ = bulk_mod;
+}
+
+void AnisotropicCellRelax::set_relaxed_axes(bool x, bool y, bool z)
+{
+    if (!x && !y && !z)
+        throw std::invalid_argument("AnisotropicCellRelax: relax at least one axis");
+    relaxed_axes_ = {x, y, z};
 }
 
 void AnisotropicCellRelax::build(const BuildContext& ctx)
 {
     internal::require_unconstrained_cell(ctx.frame);
-    const LaunchContext reduction{ctx.runtime, ctx.frame, 0, 0};
-    if (global_max(reduction, (!relax_x && !relax_y && !relax_z) ? 1.0 : 0.0) != 0)
-    {
-        throw std::invalid_argument("AnisotropicCellRelax: every axis is masked (relax_x/y/z all "
-                                    "false)");
-    }
     pressure_ = p_residual_ = 0;
     sx_ = sy_ = sz_ = 1;
     max_disp_ = rms_disp_ = 0;
@@ -41,16 +50,12 @@ void AnisotropicCellRelax::build(const BuildContext& ctx)
 void AnisotropicCellRelax::launch(const LaunchContext& ctx)
 {
     // 1 eV/Å³ in the run's style unless the caller chose a modulus.
-    const double bulk = units::resolve_style_default(bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom());
+    const double bulk = bulk_mod_.value_or(ctx.runtime.units.ev_per_cubic_angstrom());
     require_finite_forces(ctx);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const double V = f.box.volume();
-    const bool relaxed[3] = {relax_x, relax_y, relax_z};
-    double invalid = static_cast<double>(!std::isfinite(P_target) || !(alpha0 > 0.0) || !std::isfinite(alpha0) ||
-                                         !(max_scale >= 0.0 && max_scale < 1.0) || !(bulk > 0.0) ||
-                                         !std::isfinite(bulk) || internal::invalid_cell_state(ctx) ||
-                                         !f.box.is_orthorhombic() || (!relax_x && !relax_y && !relax_z));
+    double invalid = static_cast<double>(internal::invalid_cell_state(ctx) || !f.box.is_orthorhombic());
     const auto& stress = f.meta.get(kStress);
     for (double value : stress)
     {
@@ -64,10 +69,10 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx)
     {
         // In the run's pressure unit (× nktv2p).
         pressures[d] = (invalid != 0.0) ? 0.0 : stress[d] / V * ctx.runtime.units.pressure.scale();
-        if (relaxed[d])
+        if (relaxed_axes_[d])
         {
-            const double delta = pressures[d] - P_target;
-            ds[d] = (invalid != 0.0) ? 0.0 : alpha0 * delta / bulk;
+            const double delta = pressures[d] - P_target_;
+            ds[d] = (invalid != 0.0) ? 0.0 : alpha0_ * delta / bulk;
             if (!std::isfinite(delta) || !std::isfinite(ds[d]))
                 invalid = 1;
             residual = std::max(residual, std::fabs(delta));
@@ -82,7 +87,7 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx)
     // Every rank rejects before private history or coordinates are changed.
     if (global_max(ctx, invalid) != 0)
     {
-        throw std::runtime_error("AnisotropicCellRelax: invalid parameters, "
+        throw std::runtime_error("AnisotropicCellRelax: invalid state, "
                                  "orthorhombic cell, or pressure");
     }
 
@@ -90,9 +95,9 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx)
     {
         pressure_ = pressure;
         p_residual_ = residual;
-        sx_ = 1 + std::clamp(ds[0], -max_scale, max_scale);
-        sy_ = 1 + std::clamp(ds[1], -max_scale, max_scale);
-        sz_ = 1 + std::clamp(ds[2], -max_scale, max_scale);
+        sx_ = 1 + std::clamp(ds[0], -max_scale_, max_scale_);
+        sy_ = 1 + std::clamp(ds[1], -max_scale_, max_scale_);
+        sz_ = 1 + std::clamp(ds[2], -max_scale_, max_scale_);
         ++step_;
         return;
     }

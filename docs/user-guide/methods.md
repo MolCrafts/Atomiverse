@@ -289,7 +289,7 @@ ATV::BigInt relax(ATV::cpu::Frame& frame) {
     opt.set_neighbor(ATV::cuda::NeighborList{8.5});
     opt.set_evaluator(ATV::cuda::PairLJCut{0.0103, 3.4, 8.5});
     ATV::cuda::minimizer::LBFGS method{5, 0.01, 10};
-    method.line_search();
+    method.set_line_search();
     opt.set_optimizer_ref(method);
     opt.add_criterion(ATV::cuda::ForceConverged{0.01});
     opt.add_criterion(ATV::cuda::StopOnNaN{});

@@ -11,7 +11,7 @@ from atomiverse.potentials.bond import Harmonic
 # binary fractions on CPU so both sets of reference values are checked.
 fp64 = [
     ("capped-drift", 1 / 8, 1, 1, 3 / 8, [1], [7 / 8]),
-    ("first-reset", 0, 4, 4, 3 / 8, [1], [-7315 / 16384]),
+    ("first-reset", None, 4, 4, 3 / 8, [1], [-7315 / 16384]),
     (
         "global-mixing",
         15 / 16,
@@ -25,10 +25,10 @@ fp64 = [
 exact = [
     ("binary-cap", 1 / 16, 1, 1, 3 / 8, [1], [15 / 16]),
     # M(1/4)^3 gives q = -13/64, then the reset multiplies by 15/16.
-    ("binary-reset", 0, 4, 4, 1 / 4, [1], [-195 / 1024]),
+    ("binary-reset", None, 4, 4, 1 / 4, [1], [-195 / 1024]),
     # Only the stiff bond clips. u=(-1,-6), F=(-3,-1/2) give |u|/|F|=2.
     ("binary-mixing", 47 / 32, 2, 2, 3 / 8, [1, 3 / 2], [-5 / 16, -7 / 8]),
-    ("early-stop", 0, 2**40, 2, 3 / 8, [1], [5 / 16]),
+    ("early-stop", None, 2**40, 2, 3 / 8, [1], [5 / 16]),
 ]
 cases = {"cpu": fp64 + exact}
 if hasattr(_cpp, "_CudaMinimize"):

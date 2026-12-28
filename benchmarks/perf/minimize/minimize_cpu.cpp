@@ -382,8 +382,8 @@ ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
         opt.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
         cpu::minimizer::LBFGS lbfgs{5, 0.01, 10};
         using cpu::minimizer::LineSearchMode;
-        lbfgs.line_search(s.variant() == "lbfgs-ls" ? LineSearchMode::Armijo : LineSearchMode::Fixed, 1e-4, 0.9, 0.1,
-                          1e-6);
+        lbfgs.set_line_search(s.variant() == "lbfgs-ls" ? LineSearchMode::Armijo : LineSearchMode::Fixed, 1e-4, 0.9,
+                              0.1, 1e-6);
         opt.set_optimizer(std::move(lbfgs));
         counts = {};
         opt.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
@@ -529,7 +529,7 @@ ATV_PERF_CASE(s, {"minimize.cell-cpu",
         if (s.variant() == "joint")
         {
             cpu::minimizer::JointIsotropicRelax joint(0, 0.002);
-            joint.alpha0 = gain;
+            joint.set_cell_step(gain);
             opt.set_optimizer(std::move(joint));
             opt.add_criterion(cpu::ForceConverged{});
         }

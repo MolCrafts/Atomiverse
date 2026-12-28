@@ -140,7 +140,7 @@ TEST(LBFGS, LaunchLeavesAcceptedTrialForcesForReuse)
 TEST(LBFGS, LaunchWithFixedStepEvaluatesNoTrial)
 {
     cpu::minimizer::LBFGS fixed;
-    fixed.line_search(cpu::minimizer::LineSearchMode::Fixed);
+    fixed.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
     const opt_test::ReuseRun run = opt_test::run_on_counting_well(std::move(fixed), true, false);
     EXPECT_EQ(run.trials, 0);
     EXPECT_EQ(run.committed, opt_test::kReuseIterations);

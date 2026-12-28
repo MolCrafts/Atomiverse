@@ -44,29 +44,22 @@ namespace ATV::cpu::vib
 /// @brief Finite-displacement Γ-point phonon preset (supercell-aware).
 ///
 /// Termination is a fixed \(6N_\mathrm{sc}\) displacement budget + one finalize
-/// pass (same budget shape as `Hessian`). Parameters are constructor args and
-/// public members — no `PhononConfig` bag.
+/// pass (same budget shape as `Hessian`).
 class Phonon : public Driver<ATV::vib::Phase>
 {
   public:
     /// @brief Finite displacements require the complete supercell on each rank.
     bool requires_full_frame() const override { return true; }
 
-    /// @brief Supercell repeats along lattice vector a (≥1).
-    int na = 1;
-    /// @brief Supercell repeats along lattice vector b (≥1).
-    int nb = 1;
-    /// @brief Supercell repeats along lattice vector c (≥1).
-    int nc = 1;
-
     /// @brief Construct with 1×1×1 (phonons of the given cell at Γ).
     Phonon() : Phonon(1, 1, 1) {}
 
     /// @brief Construct with explicit supercell factors.
-    /// @param na_ Repeats along a [dimensionless].
-    /// @param nb_ Repeats along b [dimensionless].
-    /// @param nc_ Repeats along c [dimensionless].
-    Phonon(int na_, int nb_, int nc_) : na(na_), nb(nb_), nc(nc_)
+    /// @param na Repeats along lattice vector a (≥ 1).
+    /// @param nb Repeats along lattice vector b (≥ 1).
+    /// @param nc Repeats along lattice vector c (≥ 1).
+    /// @throws std::invalid_argument when a factor is below 1.
+    Phonon(int na, int nb, int nc) : na_(na), nb_(nb), nc_(nc)
     {
         this->set_units("metal");
         if (na < 1 || nb < 1 || nc < 1)
@@ -82,6 +75,13 @@ class Phonon : public Driver<ATV::vib::Phase>
         this->on(ATV::vib::Phase::force).add(cpu::ZeroForces{}, -1000);
         this->on(ATV::vib::Phase::force).add(cpu::ZeroEnergy{}, -999);
     }
+
+    /// @return Supercell repeats along lattice vector a.
+    [[nodiscard]] int na() const { return na_; }
+    /// @return Supercell repeats along lattice vector b.
+    [[nodiscard]] int nb() const { return nb_; }
+    /// @return Supercell repeats along lattice vector c.
+    [[nodiscard]] int nc() const { return nc_; }
 
     /// @brief Run FD phonons on `unit` (expanded by `na×nb×nc` internally).
     ///
@@ -120,6 +120,9 @@ class Phonon : public Driver<ATV::vib::Phase>
     }
 
   private:
+    int na_;
+    int nb_;
+    int nc_;
     std::unique_ptr<HessianWorkspace> workspace_{std::make_unique<HessianWorkspace>()};
     PhononResult last_result_;
 };

@@ -84,8 +84,8 @@ struct RemdHandle
 
         // A built native driver retains its band. Each Python call starts fresh.
         cpu::path::Remd driver(temperatures, dt, steps, seed);
-        driver.units = system;
-        driver.thermostat_tau = tau;
+        driver.set_units(system.name());
+        driver.set_thermostat_tau(tau);
         auto params = *spring;
         driver.set_program_builder(
             [](cpu::md::MD& md, double, void* user) {

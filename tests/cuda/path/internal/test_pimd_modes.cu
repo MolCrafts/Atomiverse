@@ -6,6 +6,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <numeric>
+#include <vector>
 
 namespace
 {
@@ -23,24 +24,26 @@ TEST(PimdModes, AdvanceMatchesPinnedImpulseAndReversesMatchedState)
         for (int j = 1; j < p; ++j)
         {
             const double b = ref.basis(0, j);
-            ref.q[3 * j] = .4 * b;
-            ref.v[3 * j] = -.35 * b;
+            ref.positions()[3 * j] = .4 * b;
+            ref.velocities()[3 * j] = -.35 * b;
         }
         // y and z also exercise the paired sine modes.
         // Finish private-stream initialization before default-stream writes.
         ATV_CUDA_CHECK(cudaDeviceSynchronize());
-        auto q = ref.q, v = ref.v;
+        const std::vector<double> q(ref.positions().begin(), ref.positions().end()),
+            v(ref.velocities().begin(), ref.velocities().end());
         const auto bytes = q.size() * sizeof(double);
-        ATV_CUDA_CHECK(cudaMemcpy(gpu.q, q.data(), bytes, cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(gpu.v, v.data(), bytes, cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(gpu.positions(), q.data(), bytes, cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(gpu.velocities(), v.data(), bytes, cudaMemcpyHostToDevice));
         ref.advance(pin.time);
         gpu.advance(pin.time);
-        const double rg = std::inner_product(ref.q.begin() + 3, ref.q.end(), ref.q.begin() + 3, 0.) / p;
+        const auto modal = ref.positions();
+        const double rg = std::inner_product(modal.begin() + 3, modal.end(), modal.begin() + 3, 0.) / p;
         EXPECT_NEAR(gpu.retrieve(f), rg, 1e-9 * rg);
         std::vector<double> x(q.size()), u(q.size());
         auto read = [&]() {
-            ATV_CUDA_CHECK(cudaMemcpy(x.data(), gpu.q, bytes, cudaMemcpyDeviceToHost));
-            ATV_CUDA_CHECK(cudaMemcpy(u.data(), gpu.v, bytes, cudaMemcpyDeviceToHost));
+            ATV_CUDA_CHECK(cudaMemcpy(x.data(), gpu.positions(), bytes, cudaMemcpyDeviceToHost));
+            ATV_CUDA_CHECK(cudaMemcpy(u.data(), gpu.velocities(), bytes, cudaMemcpyDeviceToHost));
         };
         read();
         for (int s = 0; s < p; ++s)

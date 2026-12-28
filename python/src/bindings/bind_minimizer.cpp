@@ -667,11 +667,12 @@ static void bind_minimizer(nb::module_& m)
         .def(
             "__init__",
             [](cpu::task::FIREParams* p, double dt0, double dt_max, int n_min, double f_inc, double f_dec,
-               double alpha0, double f_alpha, double max_step) {
+               double alpha0, double f_alpha, std::optional<double> max_step) {
                 new (p) cpu::task::FIREParams{dt0, dt_max, n_min, f_inc, f_dec, alpha0, f_alpha, max_step};
             },
             nb::arg("dt0") = 0.1, nb::arg("dt_max") = 1.0, nb::arg("n_min") = 5, nb::arg("f_inc") = 1.1,
-            nb::arg("f_dec") = 0.5, nb::arg("alpha0") = 0.1, nb::arg("f_alpha") = 0.99, nb::arg("max_step") = 0.2,
+            nb::arg("f_dec") = 0.5, nb::arg("alpha0") = 0.1, nb::arg("f_alpha") = 0.99,
+            nb::arg("max_step").none() = 0.2,
             "Construct with the FIRE 1.0 knobs, all defaulted to the C++ "
             "values. Note alpha0 here is a mixing FRACTION, not the step size "
             "LBFGS and CG call alpha0:\n"
@@ -688,7 +689,7 @@ static void bind_minimizer(nb::module_& m)
             "  f_alpha   decay factor applied to alpha while accelerating "
             "(dimensionless, < 1).\n"
             "  max_step  cap on the per-atom displacement of one step "
-            "[length].");
+            "[length], or None for no cap.");
 
     nb::class_<cpu::task::IsotropicCellRelaxParams>(
         m, "IsotropicCellRelax",
@@ -720,7 +721,7 @@ static void bind_minimizer(nb::module_& m)
             "__init__",
             [](cpu::task::IsotropicCellRelaxParams* p, double P_target, double alpha0, double max_scale,
                std::optional<double> bulk_mod) {
-                new (p) cpu::task::IsotropicCellRelaxParams{P_target, alpha0, max_scale, style_default(bulk_mod)};
+                new (p) cpu::task::IsotropicCellRelaxParams{P_target, alpha0, max_scale, bulk_mod};
             },
             nb::arg("P_target") = 0.0, nb::arg("alpha0") = 0.05, nb::arg("max_scale") = 0.05,
             nb::arg("bulk_mod") = nb::none(),
@@ -750,7 +751,7 @@ static void bind_minimizer(nb::module_& m)
             "__init__",
             [](cpu::task::AnisotropicCellRelaxParams* p, double P_target, double alpha0, double max_scale,
                std::optional<double> bulk_mod, bool relax_x, bool relax_y, bool relax_z) {
-                new (p) cpu::task::AnisotropicCellRelaxParams{P_target, alpha0,  max_scale, style_default(bulk_mod),
+                new (p) cpu::task::AnisotropicCellRelaxParams{P_target, alpha0,  max_scale, bulk_mod,
                                                               relax_x,  relax_y, relax_z};
             },
             nb::arg("P_target") = 0.0, nb::arg("alpha0") = 0.05, nb::arg("max_scale") = 0.05,
@@ -782,7 +783,7 @@ static void bind_minimizer(nb::module_& m)
             "__init__",
             [](cpu::task::TriclinicCellRelaxParams* p, double alpha0, double max_strain,
                std::optional<double> bulk_mod) {
-                new (p) cpu::task::TriclinicCellRelaxParams{alpha0, max_strain, style_default(bulk_mod)};
+                new (p) cpu::task::TriclinicCellRelaxParams{alpha0, max_strain, bulk_mod};
             },
             nb::arg("alpha0") = 0.02, nb::arg("max_strain") = 0.05, nb::arg("bulk_mod") = nb::none(),
             "Construct with the strain gain alpha0, the per-step cap "
@@ -802,8 +803,7 @@ static void bind_minimizer(nb::module_& m)
             "__init__",
             [](cpu::task::JointIsotropicRelaxParams* p, double P_target, double atom_step, double alpha0,
                double max_scale, std::optional<double> bulk_mod) {
-                new (p) cpu::task::JointIsotropicRelaxParams{P_target, atom_step, alpha0, max_scale,
-                                                             style_default(bulk_mod)};
+                new (p) cpu::task::JointIsotropicRelaxParams{P_target, atom_step, alpha0, max_scale, bulk_mod};
             },
             nb::arg("P_target") = 0.0, nb::arg("atom_step") = 0.01, nb::arg("alpha0") = 0.05,
             nb::arg("max_scale") = 0.05, nb::arg("bulk_mod") = nb::none(),
@@ -959,7 +959,7 @@ static void bind_minimizer(nb::module_& m)
                     return;
                 }
                 cpu::minimizer::CG cg{p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves};
-                cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
+                cg.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
                 self.set_categorical("set_optimizer", p, std::move(cg));
             },
             nb::arg("comp"), "Set the optimizer (CG).")

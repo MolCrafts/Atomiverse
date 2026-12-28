@@ -109,9 +109,9 @@ class LBFGS : public cpu::Optimizer
     /// @param c2        Wolfe curvature constant, c1<c2<1 (default 0.9).
     /// @param max_step  Max trial displacement [Å]; caps alpha (default 0.2).
     /// @param min_alpha Alpha floor before giving up (default 1e-8).
-    /// @return Reference to self for chaining.
-    LBFGS& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.9,
-                       double max_step = 0.2, double min_alpha = 1e-8);
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.9,
+                         double max_step = 0.2, double min_alpha = 1e-8);
 
     [[nodiscard]] std::string name() const override { return "lbfgs"; }
     /* role via Optimizer base */
@@ -177,7 +177,7 @@ class LBFGS : public cpu::Optimizer
     double energy_prev_ = 0;
     BigInt step_ = 0;
 
-    // Line search. Default StrongWolfe; `line_search()` overrides.
+    // Line search. Default StrongWolfe; `set_line_search()` overrides.
     LineSearchMode ls_mode_ = LineSearchMode::StrongWolfe;
     double ls_c1_ = 1e-4;        // Sufficient-decrease constant (3.6a/3.7a).
     double ls_c2_ = 0.9;         // Wolfe curvature constant (3.7b); 0.9 for QN.

@@ -25,13 +25,13 @@ struct PimdHandle
                const std::optional<std::string>& style)
         : driver(beads, temperature, dt, steps, seed, trap)
     {
-        driver.units = units::from_style(python::resolve_units(style));
+        driver.set_units(python::resolve_units(style));
     }
 
     void run(nb::object frame, int blocks)
     {
         auto ref = borrow_molpy_frame(frame);
-        const auto style = driver.units.name();
+        const auto style = driver.units().name();
         auto incoming = cpu::from_molpy_for_run(*ref, style);
         if (owner.is_valid() &&
             (!owner.is(frame) || written.changes(incoming, cpu::FrameInputSnapshot::state_input) != InputChange::None))
@@ -63,8 +63,8 @@ void register_pimd(nb::module_& m, const char* name)
     cls.def("run", &Handle::run, nb::arg("frame"), nb::arg("n_blocks"),
             "Advance n_blocks and write centroid positions to the same molpy "
             "Frame. Continue with unchanged inputs.")
-        .def(
-            "n_beads_count", [](const Handle& h) { return h.driver.n_beads_count(); }, "Number of beads.")
+        .def_prop_ro(
+            "n_beads", [](const Handle& h) { return h.driver.n_beads(); }, "Number of beads.")
         .def(
             "spring_constant", [](const Handle& h) { return h.driver.spring_constant(); },
             "Link stiffness after run in energy per length squared.")

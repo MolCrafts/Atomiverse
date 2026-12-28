@@ -7,6 +7,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/iteration_status.h"
 #include "atomiverse/core/log.h"
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
@@ -49,14 +50,15 @@ double LBFGS::reduce_(double v) const
     return ls_ctx_ ? global_sum(*ls_ctx_, v) : v;
 }
 
-LBFGS& LBFGS::line_search(LineSearchMode mode, double c1, double c2, double max_step, double min_alpha)
+void LBFGS::set_line_search(LineSearchMode mode, double c1, double c2, double max_step, double min_alpha)
 {
+    ATV::minimizer::internal::require_line_search(
+        "LBFGS", c1, mode == LineSearchMode::StrongWolfe ? std::optional(c2) : std::nullopt, max_step, min_alpha);
     ls_mode_ = mode;
     ls_c1_ = c1;
     ls_c2_ = c2;
     ls_max_step_ = max_step;
     ls_min_alpha_ = min_alpha;
-    return *this;
 }
 
 void LBFGS::build(const cpu::BuildContext& ctx)

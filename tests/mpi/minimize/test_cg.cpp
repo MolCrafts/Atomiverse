@@ -20,7 +20,7 @@ TEST(CG, LaunchUsesGlobalFletcherReevesNormRatio)
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(10);
     cpu::minimizer::CG cg(1, minimizer::CGFormula::FletcherReeves);
-    cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
+    cg.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
     cg.build({w.context, f});
     // Each pair contributes 1² + 2² then 2² + 1², so global β = 1.
     const double first = 1 + w.context.mpi_rank % 2;

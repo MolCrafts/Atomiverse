@@ -36,12 +36,17 @@ class QmmmMechanical : public Potential
 
     std::string name() const override { return "qmmm_mechanical"; }
 
-    /// @brief Link-H scale g ∈ (0,1). Region cuts come from Frame bonds×mask.
-    /// @return Mutable dimensionless scale, initially 0.709.
-    double& link_scale() { return sub_.link_scale; }
-    /// @brief Control guess reuse on ordinary launches.
-    /// @return Mutable history reset flag.
-    bool& reset_history_each_launch() { return sub_.reset_history_each_launch(); }
+    /// @brief Choose where the hydrogen of each cut bond sits.
+    /// @param g Fraction from the QM atom to its MM partner, 0 < g < 1.
+    /// @throws std::invalid_argument when `g` is out of range.
+    void set_link_scale(double g) { sub_.set_link_scale(g); }
+    /// @return Fraction from the QM atom to its MM partner.
+    [[nodiscard]] double link_scale() const { return sub_.link_scale(); }
+    /// @brief Choose whether every ordinary launch starts from a fresh guess.
+    /// @param reset True drops the electronic history before each launch.
+    void set_reset_history_each_launch(bool reset) { sub_.set_reset_history_each_launch(reset); }
+    /// @return Whether each launch drops the electronic history.
+    [[nodiscard]] bool reset_history_each_launch() const { return sub_.reset_history_each_launch(); }
 
     /// @brief Transfer the vacuum method to this coupling.
     /// @param e QM engine to own.

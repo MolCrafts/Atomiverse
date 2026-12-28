@@ -15,7 +15,7 @@ def test_run_centroid_and_continuation(argon_frame):
     for n in (1, 2):
         polymer.run(argon_frame, n_blocks=1)
         np.testing.assert_allclose(argon_frame["atoms"]["x"], x * np.cos(0.1 * n), atol=1e-14)
-        assert polymer.n_beads_count() == 5
+        assert polymer.n_beads == 5
         assert polymer.radius_of_gyration_sq() == polymer.mean_bead_spread() > 0
         assert polymer.spring_constant() == pytest.approx(39.948 * 5 * (3 * np.pi) ** 2)
         assert polymer.free_particle_rg2_analytic() > 0

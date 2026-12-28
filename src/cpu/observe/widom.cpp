@@ -35,16 +35,16 @@ double lj_pair(double r2, double eps, double sig6, double v_shift, double rc_sq)
 
 Widom::Widom(double temperature_K, double epsilon_ev, double sigma_a, double cutoff_a, int n_trials_in,
              std::uint64_t seed_in)
-    : temperature(temperature_K), n_trials(n_trials_in), seed(seed_in), potential(WidomPotential::lj_cut),
-      epsilon(epsilon_ev), sigma(sigma_a), cutoff(cutoff_a)
+    : temperature_(temperature_K), n_trials_(n_trials_in), seed_(seed_in), potential_(WidomPotential::lj_cut),
+      epsilon_(epsilon_ev), sigma_(sigma_a), cutoff_(cutoff_a)
 {
     validate_params_();
     reset();
 }
 
 Widom::Widom(double temperature_K, double diameter_a, int n_trials_in, std::uint64_t seed_in, WidomPotential tag)
-    : temperature(temperature_K), n_trials(n_trials_in), seed(seed_in), potential(tag), epsilon(0.0), sigma(diameter_a),
-      cutoff(diameter_a)
+    : temperature_(temperature_K), n_trials_(n_trials_in), seed_(seed_in), potential_(tag), epsilon_(0.0),
+      sigma_(diameter_a), cutoff_(diameter_a)
 {
     if (tag != WidomPotential::hard_sphere)
         throw std::invalid_argument("Widom HS ctor: potential tag must be hard_sphere");
@@ -54,33 +54,33 @@ Widom::Widom(double temperature_K, double diameter_a, int n_trials_in, std::uint
 
 void Widom::validate_params_() const
 {
-    if (!(temperature > 0.0))
+    if (!(temperature_ > 0.0))
         throw std::invalid_argument("Widom: temperature must be > 0");
-    if (n_trials <= 0)
+    if (n_trials_ <= 0)
         throw std::invalid_argument("Widom: n_trials must be > 0");
-    if (!(sigma > 0.0))
+    if (!(sigma_ > 0.0))
         throw std::invalid_argument("Widom: sigma must be > 0");
-    if (potential == WidomPotential::lj_cut)
+    if (potential_ == WidomPotential::lj_cut)
     {
-        if (!(epsilon > 0.0))
+        if (!(epsilon_ > 0.0))
             throw std::invalid_argument("Widom: epsilon must be > 0 for lj_cut");
-        if (!(cutoff > 0.0))
+        if (!(cutoff_ > 0.0))
             throw std::invalid_argument("Widom: cutoff must be > 0 for lj_cut");
     }
 }
 
 void Widom::reset()
 {
-    rng_.seed(seed);
+    rng_.seed(seed_);
     n_insertions_ = 0;
     weights_ = {};
-    if (potential == WidomPotential::lj_cut)
+    if (potential_ == WidomPotential::lj_cut)
     {
-        const double sig6 = sigma * sigma * sigma * sigma * sigma * sigma;
-        const double rc_sq = cutoff * cutoff;
+        const double sig6 = sigma_ * sigma_ * sigma_ * sigma_ * sigma_ * sigma_;
+        const double rc_sq = cutoff_ * cutoff_;
         const double r2inv = 1.0 / rc_sq;
         const double r6inv = r2inv * r2inv * r2inv * sig6;
-        v_shift_ = 4.0 * epsilon * (r6inv * r6inv - r6inv);
+        v_shift_ = 4.0 * epsilon_ * (r6inv * r6inv - r6inv);
     }
     else
     {
@@ -91,7 +91,6 @@ void Widom::reset()
 void Widom::build(const BuildContext& ctx)
 {
     boltz_ = ctx.runtime.units.boltzmann_constant();
-    validate_params_();
     reset();
 }
 
@@ -99,7 +98,6 @@ void Widom::launch(const LaunchContext& ctx) { accumulate_frame_(ctx.frame, fals
 
 void Widom::validate_snapshot_(const Frame& frame) const
 {
-    validate_params_();
     if (!frame.box.is_orthorhombic())
         throw std::invalid_argument("Widom requires an orthorhombic box");
 
@@ -136,17 +134,17 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot)
     if (!(Lx > 0.0 && Ly > 0.0 && Lz > 0.0))
         throw std::invalid_argument("Widom: box edges must be > 0");
 
-    const observe::internal::MergeWidomWeights merge{boltz_ * temperature};
+    const observe::internal::MergeWidomWeights merge{boltz_ * temperature_};
     std::uniform_real_distribution<double> U01(0.0, 1.0);
 
     const int n = frame.nlocal();
     const auto x = frame.span(kAtom_x);
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);
-    const bool hard = potential == WidomPotential::hard_sphere;
-    const double reach = hard ? sigma : cutoff;
+    const bool hard = potential_ == WidomPotential::hard_sphere;
+    const double reach = hard ? sigma_ : cutoff_;
     const double rc_sq = reach * reach;
-    const double sig6 = sigma * sigma * sigma * sigma * sigma * sigma;
+    const double sig6 = sigma_ * sigma_ * sigma_ * sigma_ * sigma_ * sigma_;
 
     // The driver launch must stay allocation-free. A direct scan also wins
     // when the stencil covers the entire box or there is only one trial.
@@ -158,7 +156,7 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot)
     const int cells = gx.cells * gy.cells * gz.cells;
     std::vector<int> head;
     std::vector<int> next;
-    if (n_trials > 1 && cells > nx * ny * nz)
+    if (n_trials_ > 1 && cells > nx * ny * nz)
     {
         head.assign(cells, -1);
         next.resize(n);
@@ -180,7 +178,7 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot)
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (hard)
                 return r2 < rc_sq;
-            du += lj_pair(r2, epsilon, sig6, v_shift_, rc_sq);
+            du += lj_pair(r2, epsilon_, sig6, v_shift_, rc_sq);
             return false;
         };
         constexpr double excluded = std::numeric_limits<double>::infinity();
@@ -214,7 +212,7 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot)
         return du;
     };
 
-    for (int t = 0; t < n_trials; ++t)
+    for (int t = 0; t < n_trials_; ++t)
     {
         const double tx = U01(rng_) * Lx;
         const double ty = U01(rng_) * Ly;
@@ -233,7 +231,7 @@ double Widom::boltzmann_avg() const
     const double mean = weights_.sum / static_cast<double>(n_insertions_);
     if (weights_.minimum == 0.0)
         return mean;
-    return std::exp(std::log(mean) - weights_.minimum / (boltz_ * temperature));
+    return std::exp(std::log(mean) - weights_.minimum / (boltz_ * temperature_));
 }
 
 double Widom::mu_ex() const
@@ -241,7 +239,7 @@ double Widom::mu_ex() const
     if (weights_.sum == 0.0)
         return std::numeric_limits<double>::quiet_NaN();
     const double mean = weights_.sum / static_cast<double>(n_insertions_);
-    return weights_.minimum - boltz_ * temperature * std::log(mean);
+    return weights_.minimum - boltz_ * temperature_ * std::log(mean);
 }
 
 } // namespace ATV::cpu

@@ -113,7 +113,7 @@ auto bind_string(nb::module_& m, const char* name)
                          s.require_idle();
                          return s.method.converged();
                      })
-        .def_prop_ro("n_images", [](const PythonString& s) { return s.method.n_images; });
+        .def_prop_ro("n_images", [](const PythonString& s) { return s.method.n_images(); });
     return cls;
 }
 

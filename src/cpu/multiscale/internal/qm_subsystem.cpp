@@ -118,6 +118,20 @@ void QmSubsystem::allocate_private_frame_()
     qm_frame_->block("atoms").erase(kAtom_type.key);
 }
 
+void QmSubsystem::set_link_scale(double g)
+{
+    if (!(g > 0.0) || !(g < 1.0))
+        throw std::invalid_argument("QmSubsystem: link_scale must be in (0,1)");
+    link_scale_ = g;
+}
+
+void QmSubsystem::set_embed_cutoff(double cutoff)
+{
+    if (!(cutoff > 0.0))
+        throw std::invalid_argument("QmSubsystem: embed_cutoff must be > 0");
+    embed_cutoff_ = cutoff;
+}
+
 void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embedding)
 {
     built_ = false;
@@ -153,11 +167,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
                                      "Use a mean-field method (RHF/RKS/…) or another "
                                      "EmbeddingEvaluator.");
         }
-        if (!(embed_cutoff_ > 0.0))
-            throw std::invalid_argument("QmSubsystem: embed_cutoff must be > 0");
     }
-    if (!(link_scale > 0.0) || !(link_scale < 1.0))
-        throw std::invalid_argument("QmSubsystem: link_scale must be in (0,1)");
 
     require_finite_inputs(frame);
     resolve_mask_(frame);
@@ -324,7 +334,7 @@ void QmSubsystem::refresh_(Frame& frame)
     // Keep the vacuum molecule together without changing the parent Frame.
     // Each MM partner uses its own reconstructed host as the image origin.
     using Position = std::array<double, 3>;
-    const bool periodic = image_molecule && frame.box.volume() > 0.;
+    const bool periodic = image_molecule_ && frame.box.volume() > 0.;
     const auto image = [&](int i, const Position& origin) -> Position {
         if (!periodic)
             return {x[i], y[i], z[i]};
@@ -368,7 +378,7 @@ void QmSubsystem::refresh_(Frame& frame)
         }
         const Position m =
             periodic ? Position{q[0] + dx, q[1] + dy, q[2] + dz} : Position{x[rl.mm_row], y[rl.mm_row], z[rl.mm_row]};
-        place_link_hydrogen(q[0], q[1], q[2], m[0], m[1], m[2], link_scale, hx, hy, hz);
+        place_link_hydrogen(q[0], q[1], q[2], m[0], m[1], m[2], link_scale_, hx, hy, hz);
         qx[h] = hx;
         qy[h] = hy;
         qz[h] = hz;
@@ -481,7 +491,7 @@ void QmSubsystem::scatter_(Frame& frame, bool forces_requested, double e_qm)
     for (const auto& rl : resolved_links_)
     {
         const int h = rl.fqm_h_row;
-        project_link_force(link_scale, sign_ * force_from_qm_(qfx[h]), sign_ * force_from_qm_(qfy[h]),
+        project_link_force(link_scale_, sign_ * force_from_qm_(qfx[h]), sign_ * force_from_qm_(qfy[h]),
                            sign_ * force_from_qm_(qfz[h]), fx[rl.qm_row], fy[rl.qm_row], fz[rl.qm_row], fx[rl.mm_row],
                            fy[rl.mm_row], fz[rl.mm_row]);
     }

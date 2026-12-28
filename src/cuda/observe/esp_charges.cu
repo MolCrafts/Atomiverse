@@ -306,6 +306,12 @@ double EspFit::solve(const SCFWorkspace* ws, const double* energy)
 namespace ATV::cuda
 {
 
+MKCharges::MKCharges(std::vector<double> shell_scales, double density_per_ang2)
+    : shell_scales_(std::move(shell_scales)), density_per_ang2_(density_per_ang2)
+{
+    cpu::internal::check_mk(shell_scales_, density_per_ang2);
+}
+
 scf::internal::Points MKCharges::grid(const cpu::Frame& frame) const
 {
     return scf::internal::EspGrid(frame, *this).retrieve(frame);
@@ -324,6 +330,11 @@ std::vector<double> MKCharges::fit_potential(const std::vector<double>& V, const
                                              std::optional<units::Unit> grid_unit) const
 {
     return scf::internal::EspFit(frame, points, grid_unit).supplied(V, total, potential_unit);
+}
+
+ChelpgCharges::ChelpgCharges(double spacing_ang, double band_ang) : spacing_ang_(spacing_ang), band_ang_(band_ang)
+{
+    cpu::internal::check_chelpg(spacing_ang, band_ang);
 }
 
 scf::internal::Points ChelpgCharges::grid(const cpu::Frame& frame) const

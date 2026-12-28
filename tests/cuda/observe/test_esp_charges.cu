@@ -34,7 +34,7 @@ TEST(MKCharges, GridMatchesCpuForRepeatedSamplingPatterns)
 {
     auto f = h2o_frame();
     const MKCharges model{{1.25, 1.75, 1.25}, 1.7};
-    const ATV::cpu::MKCharges host{model.shell_scales, model.density_per_ang2};
+    const ATV::cpu::MKCharges host{model.shell_scales(), model.density_per_ang2()};
     EXPECT_EQ(model.grid(f), host.grid(f));
 }
 
@@ -64,7 +64,7 @@ TEST(ChelpgCharges, GridMatchesCpuAtInclusiveEndpoint)
 {
     auto f = h2o_frame();
     const ChelpgCharges model{0.4, 2.4};
-    const ATV::cpu::ChelpgCharges host{model.spacing_ang, model.band_ang};
+    const ATV::cpu::ChelpgCharges host{model.spacing_ang(), model.band_ang()};
     EXPECT_EQ(model.grid(f), host.grid(f));
 }
 
@@ -74,7 +74,7 @@ TEST(ChelpgCharges, GridRetainsHydrogenBondiBoundary)
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_x)[0] = f.span(kAtom_y)[0] = f.span(kAtom_z)[0] = 0.0;
     const ChelpgCharges model{0.4, 2.4};
-    const ATV::cpu::ChelpgCharges host{model.spacing_ang, model.band_ang};
+    const ATV::cpu::ChelpgCharges host{model.spacing_ang(), model.band_ang()};
     const auto grid = host.grid(f);
     // Lattice index (7, 4, 4) lies at the 1.2 Å hydrogen radius.
     const std::array<double, 3> probe{std::fma(7., 0.4, -2.4), std::fma(4., 0.4, -2.4), std::fma(4., 0.4, -2.4)};

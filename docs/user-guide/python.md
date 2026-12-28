@@ -3946,7 +3946,7 @@ polymer = Pimd(
 polymer.run(frame, n_blocks=2)
 print(frame["atoms"]["x"], polymer.radius_of_gyration_sq())
 polymer.run(frame, n_blocks=2)
-print(polymer.n_beads_count(), polymer.free_particle_rg2_analytic())
+print(polymer.n_beads, polymer.free_particle_rg2_analytic())
 ```
 
 Use `device="cuda"` in the same example to keep the modes on the GPU.

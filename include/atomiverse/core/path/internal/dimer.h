@@ -8,15 +8,16 @@
 
 namespace ATV::path::internal
 {
-inline void validate_search(const auto& d)
+inline void validate_tolerances(double f_tol, double rot_tol)
 {
-    const double values[] = {d.delta, d.dR, d.rot_tol, d.f_tol};
-    for (double value : values)
-    {
-        if (!(value > 0) || !std::isfinite(value))
-            throw std::invalid_argument("Dimer: steps and tolerances must be positive and finite");
-    }
-    if (d.max_rotations < 1)
+    if (!(f_tol > 0) || !std::isfinite(f_tol) || !(rot_tol > 0) || !std::isfinite(rot_tol))
+        throw std::invalid_argument("Dimer: f_tol and rot_tol must be positive and finite");
+}
+inline void validate_steps(double delta, double dR, int max_rotations)
+{
+    if (!(delta > 0) || !std::isfinite(delta) || !(dR > 0) || !std::isfinite(dR))
+        throw std::invalid_argument("Dimer: delta and dR must be positive and finite");
+    if (max_rotations < 1)
         throw std::invalid_argument("Dimer: max_rotations must be ≥ 1");
 }
 inline void validate_springs(double kx, double ky)

@@ -516,7 +516,7 @@ ATV_PERF_CASE(s, {"minimize.lbfgs",
         min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
         cuda::minimizer::LBFGS lbfgs{5, 0.01, 10};
         if (line_search)
-            lbfgs.line_search();
+            lbfgs.set_line_search();
         min.set_optimizer(std::move(lbfgs));
         min.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
         min.build();

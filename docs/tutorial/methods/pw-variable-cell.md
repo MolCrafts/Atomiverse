@@ -64,7 +64,7 @@ zero). The conventional cubic lattice constant is \(a = 2\,\mathrm{cell}_{01}\)
 | Piece | Role |
 | ----- | ---- |
 | `IsotropicCellRelax(P_target, alpha)` | steepest-descent scale toward \(P_\mathrm{target}\) |
-| `bulk_mod`, `max_scale` | soft \(B\) and per-step \(\lvert s-1\rvert\) cap (damp flat incomplete-basis EOS) |
+| `set_cell_step(alpha0, max_scale, bulk_mod)` | gain, soft \(B\) and per-step \(\lvert s-1\rvert\) cap (damp flat incomplete-basis EOS) |
 | `StressConverged{0, stol}` | stop when \(\max_d\lvert\sigma_{dd}-\sigma^\*\rvert \le \mathrm{stol}\) |
 
 **XC / spin / occupations.** `XCType::LSDA`; restricted closed shell; no metallic
@@ -96,9 +96,9 @@ method.tol = 1e-6;
 method.max_iter = 40;
 
 cpu::minimizer::Minimize opt;
-cpu::minimizer::IsotropicCellRelax cell(/*P_target*/ 0.0, /*alpha*/ 1.0);
-cell.bulk_mod = 3.5;           // eV/Å³ — soft B damps incomplete-basis EOS
-cell.max_scale = 0.012;        // |s−1| cap per step
+cpu::minimizer::IsotropicCellRelax cell(/*P_target*/ 0.0);
+cell.set_cell_step(/*alpha0*/ 1.0, /*max_scale*/ 0.012,  // |s−1| cap per step
+                   /*bulk_mod*/ 3.5);  // eV/Å³ — soft B damps incomplete-basis EOS
 opt.set_optimizer_ref(cell);
 opt.add_criterion(cpu::StressConverged{0.0, kStol});
 opt.on(minimizer::Phase::force).add(std::move(method));  // stress: the plan consumes it
