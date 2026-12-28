@@ -1,5 +1,6 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/polar_response.cuh"
@@ -14,17 +15,6 @@ namespace ATV::cuda::scf::internal
 {
 namespace
 {
-void check_blas(cublasStatus_t status)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA CPHF: cuBLAS failure");
-}
-void check_solver(cusolverStatus_t status)
-{
-    if (status != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA CPHF: cuSOLVER failure");
-}
-
 // tile[p,a,q] = (i p | a q), p and q span all orbitals. Each occupied
 // tile writes its disjoint columns of the singlet Hessian, i fastest.
 __global__ void assemble(double* h, const double* tile, const double* eps, int i, int no, int nv)

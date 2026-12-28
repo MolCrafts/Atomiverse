@@ -15,3 +15,5 @@ CheckOptions:
   cppcoreguidelines-narrowing-conversions.IgnoreConversionFromTypes: 'unsigned int'
   # Kernels take the workspace, a set of device pointers, by value.
   performance-unnecessary-value-param.AllowedTypes: 'SCFWorkspace'
+  # The runtime reports a full card only through the result. (Freeing cannot be handled, so it may stay unchecked.)
+  bugprone-unused-return-value.CheckedFunctions: '^::cudaMalloc.*$;^::cudaMem(cpy|set).*$;^::cudaStream(Create|BeginCapture).*$;^::cudaGraph(Launch|Add|Instantiate|ExecLaunch).*$;^::cu(blas|solver|fft)(Create|Set|Plan|Exec|Dn).*$'

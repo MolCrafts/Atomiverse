@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/minimum_image.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include <cub/device/device_scan.cuh>
 #include <cusolverDn.h>
@@ -589,16 +590,11 @@ struct IterationGraph
     IterationGraph(const IterationGraph&) = delete;
     IterationGraph& operator=(const IterationGraph&) = delete;
 };
-void solver_check(cusolverStatus_t status)
-{
-    if (status != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("QEq: cuSOLVER status " + std::to_string(status));
-}
 void direct(Work w, Geometry g)
 {
     int n = w.n;
     cusolverDnHandle_t handle = nullptr;
-    solver_check(cusolverDnCreate(&handle));
+    check_solver(cusolverDnCreate(&handle));
     std::unique_ptr<std::remove_pointer_t<cusolverDnHandle_t>, decltype(&cusolverDnDestroy)> owner(handle,
                                                                                                    cusolverDnDestroy);
     thrust::device_vector<double> matrix(static_cast<size_t>(n) * n);
@@ -607,14 +603,14 @@ void direct(Work w, Geometry g)
     auto* a = matrix.data().get();
     auto* b = rhs.data().get();
     int size = 0;
-    solver_check(cusolverDnDpotrf_bufferSize(handle, CUBLAS_FILL_MODE_LOWER, n, a, n, &size));
+    check_solver(cusolverDnDpotrf_bufferSize(handle, CUBLAS_FILL_MODE_LOWER, n, a, n, &size));
     thrust::device_vector<double> scratch(size);
     assemble<<<dim3(grid_size(n, 32), grid_size(n, 8)), dim3(32, 8)>>>(w, g, a, b);
-    solver_check(
+    check_solver(
         cusolverDnDpotrf(handle, CUBLAS_FILL_MODE_LOWER, n, a, n, scratch.data().get(), size, info.data().get()));
     if (info[0] != 0)
         throw std::runtime_error("QEq: hardness matrix is not positive definite");
-    solver_check(cusolverDnDpotrs(handle, CUBLAS_FILL_MODE_LOWER, n, 2, a, n, b, n, info.data().get()));
+    check_solver(cusolverDnDpotrs(handle, CUBLAS_FILL_MODE_LOWER, n, 2, a, n, b, n, info.data().get()));
     if (info[0] != 0)
         throw std::runtime_error("QEq: Cholesky solve failed");
     unpack<<<grid_size(n), B>>>(w, b);

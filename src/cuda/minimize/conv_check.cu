@@ -191,7 +191,7 @@ void ConvCheck::publish(const LaunchContext& ctx, const mixed_t* x_prev, BigInt 
     // iteration counter.
     const bool has_disp = (x_prev != nullptr) && (step > 0);
 
-    cudaMemsetAsync(d_metrics_, 0, 4 * sizeof(acc_t), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_metrics_, 0, 4 * sizeof(acc_t), stream));
     const auto& a = frame.atoms;
     conv_metrics<<<grid, block, shmem, stream>>>(a.fx, a.fy, a.fz, a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr,
                                                  has_disp ? x_prev : nullptr, ctx.runtime.host_box, d_metrics_,

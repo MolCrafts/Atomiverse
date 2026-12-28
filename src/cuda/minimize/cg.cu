@@ -2,6 +2,7 @@
 /// @brief CG kernels: device-resident β + fused step.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -142,17 +143,17 @@ void CG::build(const BuildContext& ctx)
 {
     n_ = ctx.frame.n_atoms();
     const size_t bytes3n = static_cast<size_t>(3) * n_ * sizeof(mixed_t);
-    ATV::cuda::device_malloc(&d_xprev_, bytes3n);
-    ATV::cuda::device_malloc(&d_gprev_, bytes3n);
-    ATV::cuda::device_malloc(&d_dprev_, bytes3n);
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_xprev_, bytes3n));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_gprev_, bytes3n));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_dprev_, bytes3n));
     const size_t bytes = (formula_ == ATV::minimizer::CGFormula::FletcherReeves ? 4 : 3) * sizeof(acc_t);
-    ATV::cuda::device_malloc(&d_pr_, bytes);
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_pr_, bytes));
     // Zeroed g_prev/d_prev reproduce the CPU step-0 path: den = 0 → β = 0
     // → d = −g (steepest descent on the first moving step).
     cudaMemset(d_xprev_, 0, bytes3n);
-    cudaMemset(d_gprev_, 0, bytes3n);
-    cudaMemset(d_dprev_, 0, bytes3n);
-    cudaMemset(d_pr_, 0, bytes);
+    ATV_CUDA_CHECK(cudaMemset(d_gprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_dprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_pr_, 0, bytes));
 
     step_ = 0;
     trace_.clear();
@@ -178,7 +179,7 @@ void CG::launch(const LaunchContext& ctx)
 
     const auto& a = frame.atoms;
     auto update = [&]<bool FR> {
-        cudaMemsetAsync(d_pr_, 0, (FR ? 4 : 2) * sizeof(acc_t), stream);
+        ATV_CUDA_CHECK(cudaMemsetAsync(d_pr_, 0, (FR ? 4 : 2) * sizeof(acc_t), stream));
         cg_dots<FR><<<grid, block, shmem, stream>>>(a.fx, a.fy, a.fz, d_gprev_, d_dprev_, d_pr_, ctx.runtime.opt.fixed,
                                                     n, ctx.runtime.opt.enabled);
         if constexpr (FR)

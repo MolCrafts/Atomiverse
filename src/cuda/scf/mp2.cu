@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/mp2_device.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
@@ -134,15 +135,6 @@ std::size_t multiply(std::size_t a, std::size_t b)
     if (b && a > std::numeric_limits<std::size_t>::max() / b)
         throw std::length_error("cuda::scf::MP2: workspace size overflow");
     return a * b;
-}
-
-void check_blas(cublasStatus_t status)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-    {
-        throw std::runtime_error("cuda::scf::MP2: cuBLAS failed (status " + std::to_string(static_cast<int>(status)) +
-                                 ")");
-    }
 }
 
 } // namespace

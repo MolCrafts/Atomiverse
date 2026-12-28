@@ -542,8 +542,8 @@ class MdHandle
         else if constexpr (std::is_same_v<P, cpu::task::ThermoParams>)
         {
             driver_.set_thermo(static_cast<const cpu::task::ThermoParams&>(p).freq);
-#ifdef ATV_HAS_IO
         }
+#ifdef ATV_HAS_IO
         else if constexpr (std::is_same_v<P, cpu::task::MrecRecorderParams>)
         {
             // Borrowed: `run()` commits it before returning.

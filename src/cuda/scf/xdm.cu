@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/scf/internal/xdm.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/xdm.cuh"
@@ -389,12 +390,6 @@ __global__ void pairs(int n, const Center* centers, const Atom* atoms, const dou
         scatter(a, row);
         scatter(b, col);
     }
-}
-
-void check_blas(cublasStatus_t s)
-{
-    if (s != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("XDM cuBLAS error " + std::to_string(s));
 }
 
 struct Workspace

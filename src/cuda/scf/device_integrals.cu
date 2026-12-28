@@ -879,9 +879,10 @@ void launch_eri(prec_t* ERI, const prec_t* shell_alpha, const prec_t* shell_coef
     constexpr int threads = cuda::kDefaultBlock;
     // Occupancy-capped grid + grid-stride in the kernel (skill: choose-launch).
     int blocks_per_sm = 0;
-    cudaOccupancyMaxActiveBlocksPerMultiprocessor(&blocks_per_sm, compute_eri_kernel, threads, /*dynSmem=*/0);
+    ATV_CUDA_CHECK(
+        cudaOccupancyMaxActiveBlocksPerMultiprocessor(&blocks_per_sm, compute_eri_kernel, threads, /*dynSmem=*/0));
     int sm_count = 0;
-    cudaDeviceGetAttribute(&sm_count, cudaDevAttrMultiProcessorCount, 0);
+    ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sm_count, cudaDevAttrMultiProcessorCount, 0));
     const int cover = cuda::grid_size(n4, threads);
     const int occ_cap = (blocks_per_sm > 0 && sm_count > 0) ? blocks_per_sm * sm_count : cover;
     // Prefer full cover for small tensors; cap to a few waves over occupancy
@@ -3460,8 +3461,8 @@ void launch_eri_lgt1(double* ERI, const double* prim_alpha, const double* prim_c
         constexpr int kWorkers = 128;
         const int rdim = kFDim * kFDim * kFDim * kFDim;
         work_t* scratch = nullptr;
-        ATV::cuda::device_malloc(&scratch, static_cast<std::size_t>(kWorkers) * static_cast<std::size_t>(rdim + kFOut) *
-                                               sizeof(work_t));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scratch, static_cast<std::size_t>(kWorkers) *
+                                                              static_cast<std::size_t>(rdim + kFOut) * sizeof(work_t)));
         compute_eri_f_kernel<<<4, 32, 0, s>>>(ERI, prim_alpha, prim_coeff, shell_nprim, shell_prim_off, shell_centers,
                                               shell_L, shell_ao_start, n_shells, n_ao, scratch, kWorkers);
         cudaStreamSynchronize(s);

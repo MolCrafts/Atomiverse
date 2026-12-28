@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/fci.cuh"
 #include "atomiverse/cuda/scf/internal/fci_device.cuh"
@@ -24,18 +25,6 @@ struct FciPacket
 namespace
 {
 constexpr int threads = 256;
-
-void check_solver(cusolverStatus_t status)
-{
-    if (status != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA FCI: cuSOLVER failed: " + std::to_string(status));
-}
-
-void check_blas(cublasStatus_t status)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA FCI: cuBLAS failed: " + std::to_string(status));
-}
 
 // Join the two spin strings into one ordered list of spin orbitals.
 // A substitution crosses exactly the occupied bits strictly between its ends.

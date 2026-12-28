@@ -4,6 +4,7 @@
 /// Periodic path: sphere-window collocate as on the CPU: evaluate at **unwrapped** r near the product center, wrap
 /// the storage index into the primary cell.
 /// Non-periodic: full-grid raw continuous formula (tests / foothold).
+#include "atomiverse/cuda/device/error.cuh"
 #include "product_window.cuh"
 #include "scatter_sum.cuh"
 
@@ -143,7 +144,7 @@ void collocate_product(const CollocateGridDesc& grid, const DeviceProduct* d_pro
 
 void collocate_integrate_rho(const double* d_rho, long nr, double w, double* d_sum, cudaStream_t stream)
 {
-    cudaMemsetAsync(d_sum, 0, sizeof(double), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_sum, 0, sizeof(double), stream));
     if (nr <= 0)
         return;
     constexpr int kBlock = 256;

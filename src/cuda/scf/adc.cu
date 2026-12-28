@@ -1,5 +1,6 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
@@ -36,12 +37,6 @@ using Space = ATV::scf::internal::IpAdcSpace;
 constexpr int threads = 256;
 constexpr int panel = 64;
 using Reduce = cub::BlockReduce<double, threads>;
-
-void check_blas(cublasStatus_t status)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("IP-ADC cuBLAS failure " + std::to_string(status));
-}
 
 // Layout [a,j,b,i] with a fast. X_i=(2g_iajb-g_ibja)/denom. Half of X^T g plus
 // its transpose is the second-order correction.

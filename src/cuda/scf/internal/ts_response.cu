@@ -130,6 +130,13 @@ __global__ void weight(int v, int o, const double* e, double* z)
 } // namespace
 TsResponse::~TsResponse()
 {
+    // A solve that threw may leave host callbacks on the stream, which use this object.
+    std::unique_lock lock(mutex);
+    if (outstanding)
+    {
+        lock.unlock();
+        cudaStreamSynchronize(stream);
+    }
     if (published)
     {
         cudaFreeHost(published);

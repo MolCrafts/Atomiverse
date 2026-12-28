@@ -15,6 +15,7 @@
 #include "atomiverse/cuda/scf/internal/dense_eri.h"
 #include "cublas_dispatch.cuh"
 
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
@@ -115,8 +116,8 @@ void UHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& be
 {
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     auto* handle = static_cast<cublasHandle_t>(cublas_handle_);
-    cublasSetStream(handle, stream);
-    cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
+    check_blas(cublasSetStream(handle, stream));
+    check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
     const int n = ws.n;
     const int nn = n * n;
     const int threads = cuda::kDefaultBlock;
@@ -126,9 +127,10 @@ void UHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& be
     const auto one = static_cast<work_t>(1);
     const auto zero = static_cast<work_t>(0);
     auto to_prime = [&](prec_t* F, prec_t* Fp, prec_t* Hslot) {
-        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, F, n, ws.X, n, &zero, d_temp_, n);
-        detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, ws.X, n, d_temp_, n, &zero, Fp, n);
-        cudaMemcpyAsync(Hslot, Fp, static_cast<size_t>(nn) * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream);
+        check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, F, n, ws.X, n, &zero, d_temp_, n));
+        check_blas(detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, ws.X, n, d_temp_, n, &zero, Fp, n));
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(Hslot, Fp, static_cast<size_t>(nn) * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream));
     };
     to_prime(ws.work, ws.F_prime, ws.H);
     to_prime(beta.work, beta.F_prime, beta.H);

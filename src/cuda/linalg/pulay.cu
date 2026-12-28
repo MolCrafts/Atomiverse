@@ -3,6 +3,7 @@
 
 #include "atomiverse/cuda/linalg/pulay.cuh"
 
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 
@@ -57,12 +58,6 @@ __global__ void validate_pulay_kernel(const prec_t* lu, prec_t* c, const int* in
         for (int i = 0; i < m; ++i)
             c[i] = i == latest ? static_cast<prec_t>(1) : static_cast<prec_t>(0);
     }
-}
-
-void check_solver(cusolverStatus_t status)
-{
-    if (status != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("cuda::linalg Pulay cuSOLVER status " + std::to_string(static_cast<int>(status)));
 }
 
 } // namespace

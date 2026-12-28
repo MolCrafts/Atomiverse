@@ -13,6 +13,8 @@
 #include "cublas_dispatch.cuh"
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/blas_error.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
@@ -37,26 +39,27 @@ void rebuild_spin(cublasHandle_t handle, cudaStream_t stream, int n, int n_occ, 
 {
     const int nn = n * n;
     const size_t bytes = static_cast<size_t>(nn) * sizeof(prec_t);
-    cudaMemcpyAsync(C_prime, C, bytes, cudaMemcpyDeviceToDevice, stream);
-    cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(C_prime, C, bytes, cudaMemcpyDeviceToDevice, stream));
+    check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
     const auto one = static_cast<prec_t>(1);
     const auto zero = static_cast<prec_t>(0);
-    detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, X, n, C_prime, n, &zero, C, n);
-    cudaMemcpyAsync(P_old, P, bytes, cudaMemcpyDeviceToDevice, stream);
+    check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, X, n, C_prime, n, &zero, C, n));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(P_old, P, bytes, cudaMemcpyDeviceToDevice, stream));
     if (n_occ <= 0)
     {
-        cudaMemsetAsync(P, 0, bytes, stream);
+        ATV_CUDA_CHECK(cudaMemsetAsync(P, 0, bytes, stream));
     }
     else
     {
         const auto* occupied = delta && delta->excited() ? delta->select(spin, handle, C, C_prime, S) : C;
-        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ, &one, occupied, n, occupied, n, &zero, P, n);
+        check_blas(
+            detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ, &one, occupied, n, occupied, n, &zero, P, n));
     }
-    cudaMemcpyAsync(HplusF, Hcore, bytes, cudaMemcpyDeviceToDevice, stream);
-    detail::axpy(handle, nn, &one, F, 1, HplusF, 1);
-    cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE);
-    detail::dot(handle, nn, HplusF, 1, P, 1, dot_out);
-    cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(HplusF, Hcore, bytes, cudaMemcpyDeviceToDevice, stream));
+    check_blas(detail::axpy(handle, nn, &one, F, 1, HplusF, 1));
+    check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE));
+    check_blas(detail::dot(handle, nn, HplusF, 1, P, 1, dot_out));
+    check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
 }
 
 } // namespace
@@ -64,10 +67,10 @@ void rebuild_spin(cublasHandle_t handle, cudaStream_t stream, int n, int n_occ, 
 void UHFDensity::build(const SolverContext& ctx, SCFWorkspace& ws)
 {
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
-    ATV::cuda::device_malloc(&d_HplusF_, static_cast<size_t>(ws.n * ws.n) * sizeof(prec_t));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_HplusF_, static_cast<size_t>(ws.n * ws.n) * sizeof(prec_t)));
     cublasHandle_t handle = nullptr;
-    cublasCreate(&handle);
-    cublasSetStream(handle, stream);
+    check_blas(cublasCreate(&handle));
+    check_blas(cublasSetStream(handle, stream));
     cublas_handle_ = handle;
 }
 
@@ -75,7 +78,7 @@ void UHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta,
 {
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     auto* handle = static_cast<cublasHandle_t>(cublas_handle_);
-    cublasSetStream(handle, stream);
+    check_blas(cublasSetStream(handle, stream));
     rebuild_spin(handle, stream, ws.n, ws.n_occ, ws.X, ws.C, ws.C_prime, ws.P, ws.P_old, ws.Hcore, ws.work, d_HplusF_,
                  ws.d_scalar_scratch, delta, 0, ws.S);
     rebuild_spin(handle, stream, ws.n, beta.n_occ, ws.X, beta.C, beta.C_prime, beta.P, beta.P_old, ws.Hcore, beta.work,

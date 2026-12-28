@@ -6,6 +6,7 @@
 #include "cublas_dispatch.cuh"
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include <algorithm>
@@ -21,12 +22,6 @@ namespace ATV::cuda::scf::internal
 
 namespace
 {
-
-void check_blas(cublasStatus_t status)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA SCF convergence cuBLAS status " + std::to_string(static_cast<int>(status)));
-}
 
 constexpr prec_t kRounding = std::numeric_limits<prec_t>::epsilon();
 

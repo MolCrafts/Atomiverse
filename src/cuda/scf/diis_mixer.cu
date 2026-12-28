@@ -14,6 +14,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "cublas_dispatch.cuh"
 
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 #include <algorithm>
@@ -80,18 +81,6 @@ __global__ void copy_if_polishing(const int* polishing, const prec_t* from, prec
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (*polishing && i < count)
         to[i] = from[i];
-}
-
-void check_blas(cublasStatus_t status)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA DIIS cuBLAS status " + std::to_string(static_cast<int>(status)));
-}
-
-void check_solver(cusolverStatus_t status)
-{
-    if (status != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA DIIS cuSOLVER status " + std::to_string(static_cast<int>(status)));
 }
 
 } // namespace

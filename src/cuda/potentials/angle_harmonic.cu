@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/internal/angle_harmonic.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "internal/harmonic_angle.cuh"
 #include "internal/topology_types.cuh"
@@ -35,10 +36,10 @@ void AngleHarmonic::build(const BuildContext& ctx)
     const std::vector<force_t> theta0_dev(theta0_.begin(), theta0_.end());
     const std::vector<force_t> K_dev(K_.begin(), K_.end());
 
-    ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));
-    ATV::cuda::device_malloc(&state_->d_theta0, nt * sizeof(force_t));
-    cudaMemcpy(state_->d_K, K_dev.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice);
-    cudaMemcpy(state_->d_theta0, theta0_dev.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice);
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_theta0, nt * sizeof(force_t)));
+    ATV_CUDA_CHECK(cudaMemcpy(state_->d_K, K_dev.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(state_->d_theta0, theta0_dev.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice));
 }
 
 void AngleHarmonic::compute(const LaunchContext& ctx)

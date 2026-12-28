@@ -824,8 +824,8 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src)
             p = nullptr; // stride 0 (bonded-free): no wide array to allocate
             return;
         }
-        ATV::cuda::device_malloc(&p, rows * sizeof(int));
-        cudaMemset(p, 0, rows * sizeof(int));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, rows * sizeof(int)));
+        ATV_CUDA_CHECK(cudaMemset(p, 0, rows * sizeof(int)));
     };
     auto alloc_t = [](std::int64_t*& p, std::size_t rows) {
         if (rows == 0)
@@ -833,8 +833,8 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src)
             p = nullptr;
             return;
         }
-        ATV::cuda::device_malloc(&p, rows * sizeof(std::int64_t));
-        cudaMemset(p, 0, rows * sizeof(std::int64_t));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, rows * sizeof(std::int64_t)));
+        ATV_CUDA_CHECK(cudaMemset(p, 0, rows * sizeof(std::int64_t)));
     };
     // Allocate to capacity (+ zero) so ghost/headroom rows are inert (num_*=0)
     // until a halo/migrate fills them. Per-atom storage is row-major [cap, cols].
@@ -865,7 +865,7 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src)
     // (num_*=0), so the GPU never reads them — handled by the guard above.
     const auto un = static_cast<std::size_t>(n);
     auto h2d_i = [](int* dst, const int* s, std::size_t cnt) {
-        cudaMemcpy(dst, s, cnt * sizeof(int), cudaMemcpyHostToDevice);
+        ATV_CUDA_CHECK(cudaMemcpy(dst, s, cnt * sizeof(int), cudaMemcpyHostToDevice));
     };
     auto h2d_t = [](std::int64_t* dst, const TagInt* s, std::size_t cnt) {
         if (cnt)

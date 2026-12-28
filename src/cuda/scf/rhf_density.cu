@@ -10,6 +10,8 @@
 #include "cublas_dispatch.cuh"
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/blas_error.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -58,13 +60,13 @@ void RHFDensity::build(const SolverContext& ctx, SCFWorkspace& ws)
 
     scf.n_occ = n_occ_;
 
-    ATV::cuda::device_malloc(&d_HplusF_, n * n * sizeof(prec_t));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_HplusF_, n * n * sizeof(prec_t)));
 
     cublasHandle_t handle = nullptr;
-    cublasCreate(&handle);
-    cublasSetStream(handle, stream);
+    check_blas(cublasCreate(&handle));
+    check_blas(cublasSetStream(handle, stream));
     // Device pointer mode: dot result stays on GPU (no implicit D2H).
-    cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE);
+    check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE));
     cublas_handle_ = handle;
 }
 
@@ -77,7 +79,7 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws)
     int n = scf.n;
     int nn = n * n;
 
-    cudaMemcpyAsync(scf.C_prime, scf.C, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(scf.C_prime, scf.C, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream));
 
     // gemm needs host-side alpha/beta scalars — cublas device pointer mode
     // only applies to result of reductions; alpha/beta stay host for gemm.
@@ -92,28 +94,31 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws)
         // squares the orthogonality defect without changing the eigenspace.
         const prec_t half_neg = -0.5;
         const prec_t three_halves = 1.5;
-        detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, scf.C, n, scf.C, n, &zero, d_HplusF_, n);
-        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &half_neg, scf.C, n, d_HplusF_, n, &three_halves,
-                     scf.C_prime, n);
+        check_blas(
+            detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, scf.C, n, scf.C, n, &zero, d_HplusF_, n));
+        check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &half_neg, scf.C, n, d_HplusF_, n,
+                                &three_halves, scf.C_prime, n));
         if (n_occ_ > 0 && n_occ_ < n)
         {
             // H is the same (possibly DIIS-extrapolated) matrix just
             // diagonalized. Reuse the outgoing eigenvector storage for H C_o.
             const int v = n - n_occ_;
             const double* cv = scf.C_prime + n * n_occ_;
-            detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n_occ_, n, &one, scf.H, n, scf.C_prime, n, &zero, scf.C,
-                         n);
-            detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, v, n_occ_, n, &one, cv, n, scf.C, n, &zero, d_HplusF_, v);
+            check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n_occ_, n, &one, scf.H, n, scf.C_prime, n,
+                                    &zero, scf.C, n));
+            check_blas(detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, v, n_occ_, n, &one, cv, n, scf.C, n, &zero,
+                                    d_HplusF_, v));
             orbital_rotation<<<(v * n_occ_ + 127) / 128, 128, 0, stream>>>(d_HplusF_, scf.eig, n_occ_, v);
-            detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n_occ_, v, &one, cv, n, d_HplusF_, v, &one, scf.C_prime,
-                         n);
+            check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n_occ_, v, &one, cv, n, d_HplusF_, v, &one,
+                                    scf.C_prime, n));
         }
     }
-    detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, scf.X, n, scf.C_prime, n, &zero, scf.C, n);
+    check_blas(
+        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, scf.X, n, scf.C_prime, n, &zero, scf.C, n));
 
-    cudaMemcpyAsync(scf.P_old, scf.P, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(scf.P_old, scf.P, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream));
     auto two = static_cast<prec_t>(2);
-    detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_, &two, scf.C, n, scf.C, n, &zero, scf.P, n);
+    check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_, &two, scf.C, n, scf.C, n, &zero, scf.P, n));
 
     if (scf.polar_response && ctx.step > 0)
     {
@@ -122,20 +127,20 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws)
     }
 
     // Hcore + F → d_HplusF_
-    cudaMemcpyAsync(d_HplusF_, scf.Hcore, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream);
-    detail::axpy(handle, nn, &one, scf.work, 1, d_HplusF_, 1);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_HplusF_, scf.Hcore, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream));
+    check_blas(detail::axpy(handle, nn, &one, scf.work, 1, d_HplusF_, 1));
 
     // E = 0.5 Tr[(Hcore+F)P] + V_nuc -> frame energy [eV], all on the device.
     if (ctx.frame.scalars)
     {
-        cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE);
+        check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE));
         // Orthonormal CDIIS keeps F(P_old) intact. Evaluate the physical
         // trace at that same density, before the extrapolated update.
         const auto* density = scf.orthonormal_diis() ? scf.P_old : scf.P;
-        detail::dot(handle, nn, d_HplusF_, 1, density, 1, scf.d_scalar_scratch);
+        check_blas(detail::dot(handle, nn, d_HplusF_, 1, density, 1, scf.d_scalar_scratch));
         write_rhf_energy_ev_kernel<<<1, 1, 0, stream>>>(&ctx.frame.scalars->energy, scf.d_scalar_scratch, scf.d_V_nuc,
                                                         static_cast<prec_t>(units::kHartreeInEv));
-        cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
+        check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
     }
 }
 

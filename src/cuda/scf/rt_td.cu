@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/compat/cub/device/device_reduce.cuh"
 #include "atomiverse/cuda/device/compat/cublas_v2.h"
@@ -180,12 +181,6 @@ __global__ void record(const Invariants* result, const double* nuclear, BigInt c
             control->fault = 1;
     }
     ++control->index;
-}
-
-void check_blas(cublasStatus_t status)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("RTTDHF cuBLAS error " + std::to_string(static_cast<int>(status)));
 }
 
 // Advance and sample together so each physical step replays one graph.

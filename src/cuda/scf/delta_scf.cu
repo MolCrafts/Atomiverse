@@ -2,6 +2,7 @@
 /// @brief Device MOM/IMOM selection of a vertically promoted UHF state.
 #include "atomiverse/cpu/scf/mean_field_method.h"
 #include "atomiverse/cpu/scf/spin_analysis.h"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/delta_scf.cuh"
 #include "cublas_dispatch.cuh"
@@ -12,12 +13,6 @@ namespace ATV::cuda::scf::internal
 namespace
 {
 constexpr int threads = 128;
-
-void check_blas(cublasStatus_t code)
-{
-    if (code != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA delta-SCF matrix operation failed");
-}
 
 __global__ void score(const double* projection, int k, double* scores, int* indices)
 {

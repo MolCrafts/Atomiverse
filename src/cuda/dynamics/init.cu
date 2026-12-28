@@ -163,14 +163,14 @@ void InitVelocity::build(const BuildContext& ctx)
     acc_t* d_py = nullptr;
     acc_t* d_pz = nullptr;
     acc_t* d_M = nullptr;
-    ATV::cuda::device_malloc(&d_px, sizeof(acc_t));
-    ATV::cuda::device_malloc(&d_py, sizeof(acc_t));
-    ATV::cuda::device_malloc(&d_pz, sizeof(acc_t));
-    ATV::cuda::device_malloc(&d_M, sizeof(acc_t));
-    cudaMemsetAsync(d_px, 0, sizeof(acc_t), stream);
-    cudaMemsetAsync(d_py, 0, sizeof(acc_t), stream);
-    cudaMemsetAsync(d_pz, 0, sizeof(acc_t), stream);
-    cudaMemsetAsync(d_M, 0, sizeof(acc_t), stream);
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_px, sizeof(acc_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_py, sizeof(acc_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_pz, sizeof(acc_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_M, sizeof(acc_t)));
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_px, 0, sizeof(acc_t), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_py, 0, sizeof(acc_t), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_pz, 0, sizeof(acc_t), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_M, 0, sizeof(acc_t), stream));
 
     accumulate_momentum<<<grid, block, 0, stream>>>(frame.atoms.vx, frame.atoms.vy, frame.atoms.vz, frame.atoms.mass,
                                                     d_px, d_py, d_pz, d_M, frame.atoms.d_size);
@@ -181,10 +181,10 @@ void InitVelocity::build(const BuildContext& ctx)
     acc_t pz = 0;
     acc_t M = 0;
     cudaStreamSynchronize(stream);
-    cudaMemcpy(&px, d_px, sizeof(acc_t), cudaMemcpyDeviceToHost);
-    cudaMemcpy(&py, d_py, sizeof(acc_t), cudaMemcpyDeviceToHost);
-    cudaMemcpy(&pz, d_pz, sizeof(acc_t), cudaMemcpyDeviceToHost);
-    cudaMemcpy(&M, d_M, sizeof(acc_t), cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(&px, d_px, sizeof(acc_t), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(&py, d_py, sizeof(acc_t), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(&pz, d_pz, sizeof(acc_t), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(&M, d_M, sizeof(acc_t), cudaMemcpyDeviceToHost));
 
     cudaFree(d_px);
     cudaFree(d_py);
@@ -267,7 +267,7 @@ void ZeroMomentum::build(const BuildContext& /*ctx*/)
     // 4 contiguous acc_t = {Σ mv_x, Σ mv_y, Σ mv_z, Σ m}. One alloc per
     // component instance; preserved across launches.
     acc_t* scratch = nullptr;
-    ATV::cuda::device_malloc(&scratch, 4 * sizeof(acc_t));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scratch, 4 * sizeof(acc_t)));
     d_scratch_ = scratch;
 }
 
@@ -296,7 +296,7 @@ void ZeroMomentum::launch(const LaunchContext& ctx)
     acc_t* d_M = scratch + 3;
 
     // 1. Zero the 4 accumulator words on the compute stream.
-    cudaMemsetAsync(scratch, 0, 4 * sizeof(acc_t), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(scratch, 0, 4 * sizeof(acc_t), stream));
 
     // 2. CUB sums of m_i v_i (3 axes) + m_i. Reusing the
     //    same kernel as InitVelocity::build (anonymous-namespace helper

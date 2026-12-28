@@ -58,8 +58,8 @@ void ZeroEnergy::launch(const LaunchContext& ctx)
             offsetof(SystemScalars, kinetic) - offsetof(SystemScalars, energy), enabled);
         return;
     }
-    cudaMemsetAsync(&frame.scalars->energy, 0, offsetof(SystemScalars, kinetic) - offsetof(SystemScalars, energy),
-                    stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(&frame.scalars->energy, 0,
+                                   offsetof(SystemScalars, kinetic) - offsetof(SystemScalars, energy), stream));
 }
 
 void ZeroStress::launch(const LaunchContext& ctx)
@@ -75,7 +75,7 @@ void ZeroStress::launch(const LaunchContext& ctx)
                                                        6 * sizeof(double), enabled);
         return;
     }
-    cudaMemsetAsync(&frame.scalars->stress[0], 0, 6 * sizeof(double), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(&frame.scalars->stress[0], 0, 6 * sizeof(double), stream));
 }
 
 void ZeroScalars::launch(const LaunchContext& ctx)
@@ -83,7 +83,7 @@ void ZeroScalars::launch(const LaunchContext& ctx)
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     // Every per-step scalar; the persistent thermostat bath energy is the
     // last member and is kept (it accumulates over the whole trajectory).
-    cudaMemsetAsync(ctx.frame.scalars, 0, offsetof(SystemScalars, thermostat_energy), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(ctx.frame.scalars, 0, offsetof(SystemScalars, thermostat_energy), stream));
 }
 
 } // namespace ATV::cuda

@@ -2,6 +2,7 @@
 /// @brief CUDA BondHarmonic — V = K(r − r₀)² (kernel + class).
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
@@ -141,10 +142,10 @@ void BondHarmonic::build(const BuildContext& ctx)
     internal::require_topology_types(name().c_str(), ctx.frame.bonds.type, ctx.frame.n_bonds(), nt);
     const std::vector<force_t> device_K(K_.begin(), K_.end());
     const std::vector<force_t> device_r0(r0_.begin(), r0_.end());
-    ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));
-    ATV::cuda::device_malloc(&state_->d_r0, nt * sizeof(force_t));
-    cudaMemcpy(state_->d_K, device_K.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice);
-    cudaMemcpy(state_->d_r0, device_r0.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice);
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_r0, nt * sizeof(force_t)));
+    ATV_CUDA_CHECK(cudaMemcpy(state_->d_K, device_K.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(state_->d_r0, device_r0.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice));
 }
 
 void BondHarmonic::compute(const LaunchContext& ctx)

@@ -16,6 +16,7 @@
 
 #include "atomiverse/core/plan.h"
 #include "atomiverse/cuda/component/criterion.cuh"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
@@ -63,8 +64,6 @@ struct NddoMetrics
     }
 };
 
-void check_solver(cusolverStatus_t status);
-void check_blas(cublasStatus_t status);
 std::size_t density_residual_workspace_bytes(int n);
 /// Maximum absolute full-matrix density change. Nonfinite input yields infinity.
 void density_residual(int n, const double* current, const double* next, double* result, void* scratch,

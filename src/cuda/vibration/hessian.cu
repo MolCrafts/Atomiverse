@@ -10,6 +10,7 @@
 #include "atomiverse/cuda/component/observer.cuh"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -191,12 +192,6 @@ __global__ void wavenumbers(double* values, int m, double scale, int* count, dou
 
 __global__ void rrho(Rrho model, const double* sum, double* out) { model.totals(sum, out); }
 
-void solver_check(cusolverStatus_t code)
-{
-    if (code != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("Hessian: cuSOLVER status " + std::to_string(code));
-}
-
 void check_size(size_t atoms)
 {
     if (atoms < 1 || atoms > 15446)
@@ -284,21 +279,21 @@ struct Workspace
             ATV_CUDA_CHECK(
                 cudaMemcpyAsync(qr + j * n, rigid.columns[j].data(), n * sizeof(double), cudaMemcpyHostToDevice, s));
         }
-        solver_check(cusolverDnCreate(&solver));
-        solver_check(cusolverDnSetStream(solver, s));
+        check_solver(cusolverDnCreate(&solver));
+        check_solver(cusolverDnSetStream(solver, s));
         int sizes[5];
-        solver_check(cusolverDnDgeqrf_bufferSize(solver, n, r, qr, n, sizes));
-        solver_check(cusolverDnDormqr_bufferSize(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_T, n, n, r, qr, n, tau, weighted,
+        check_solver(cusolverDnDgeqrf_bufferSize(solver, n, r, qr, n, sizes));
+        check_solver(cusolverDnDormqr_bufferSize(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_T, n, n, r, qr, n, tau, weighted,
                                                  n, sizes + 1));
-        solver_check(cusolverDnDormqr_bufferSize(solver, CUBLAS_SIDE_RIGHT, CUBLAS_OP_N, n, n, r, qr, n, tau, weighted,
+        check_solver(cusolverDnDormqr_bufferSize(solver, CUBLAS_SIDE_RIGHT, CUBLAS_OP_N, n, n, r, qr, n, tau, weighted,
                                                  n, sizes + 2));
-        solver_check(cusolverDnDsyevd_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, small, m,
+        check_solver(cusolverDnDsyevd_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, small, m,
                                                  freq, sizes + 3));
-        solver_check(cusolverDnDormqr_bufferSize(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_N, n, m, r, qr, n, tau, modes, n,
+        check_solver(cusolverDnDormqr_bufferSize(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_N, n, m, r, qr, n, tau, modes, n,
                                                  sizes + 4));
         lwork = *std::max_element(sizes, sizes + 5);
         ATV_CUDA_CHECK(device_malloc(&scratch, lwork * sizeof(double)));
-        solver_check(cusolverDnDgeqrf(solver, n, r, qr, n, tau, scratch, lwork, info));
+        check_solver(cusolverDnDgeqrf(solver, n, r, qr, n, tau, scratch, lwork, info));
     }
 
     void finish() const
@@ -310,20 +305,20 @@ struct Workspace
         if (m)
         {
             // Q^T Hmw Q. The trailing principal block excludes all rigid motion.
-            solver_check(cusolverDnDormqr(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_T, n, n, r, qr, n, tau, weighted, n,
+            check_solver(cusolverDnDormqr(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_T, n, n, r, qr, n, tau, weighted, n,
                                           scratch, lwork, info + 1));
-            solver_check(cusolverDnDormqr(solver, CUBLAS_SIDE_RIGHT, CUBLAS_OP_N, n, n, r, qr, n, tau, weighted, n,
+            check_solver(cusolverDnDormqr(solver, CUBLAS_SIDE_RIGHT, CUBLAS_OP_N, n, n, r, qr, n, tau, weighted, n,
                                           scratch, lwork, info + 2));
             size_t pitch = n * sizeof(double);
             size_t width = m * sizeof(double);
             ATV_CUDA_CHECK(cudaMemcpy2DAsync(small, width, weighted + r * n + r, pitch, width, m,
                                              cudaMemcpyDeviceToDevice, stream));
-            solver_check(cusolverDnDsyevd(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, small, m, freq,
+            check_solver(cusolverDnDsyevd(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, small, m, freq,
                                           scratch, lwork, info + 3));
             ATV_CUDA_CHECK(cudaMemsetAsync(modes, 0, n * width, stream));
             ATV_CUDA_CHECK(
                 cudaMemcpy2DAsync(modes + r, pitch, small, width, width, m, cudaMemcpyDeviceToDevice, stream));
-            solver_check(cusolverDnDormqr(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_N, n, m, r, qr, n, tau, modes, n, scratch,
+            check_solver(cusolverDnDormqr(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_N, n, m, r, qr, n, tau, modes, n, scratch,
                                           lwork, info + 4));
             internal::refine_soft_modes(matrix, modes, inv, freq, n, m, weighted, stream);
         }

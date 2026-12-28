@@ -16,6 +16,7 @@
 #include <string>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -28,17 +29,6 @@
 
 namespace ATV::cuda::semiempirical::internal
 {
-void check_solver(cusolverStatus_t status)
-{
-    if (status != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("NDDO cuSOLVER failure: " + std::to_string(status));
-}
-
-void check_blas(cublasStatus_t status)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("NDDO cuBLAS failure: " + std::to_string(status));
-}
 namespace
 {
 int matrix_size(int n)

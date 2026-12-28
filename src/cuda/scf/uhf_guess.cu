@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_guess.cuh"
 
+#include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
@@ -17,18 +18,6 @@ namespace ATV::cuda::scf::internal
 {
 namespace
 {
-
-void check_solver(cusolverStatus_t status)
-{
-    if (status != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA UHF MINAO: cuSOLVER status " + std::to_string(static_cast<int>(status)));
-}
-
-void check_blas(cublasStatus_t status)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("CUDA UHF MINAO: cuBLAS status " + std::to_string(static_cast<int>(status)));
-}
 
 __global__ void weight_minao_columns(double* scaled, const double* projected, const double* occupation, int n, int m)
 {
