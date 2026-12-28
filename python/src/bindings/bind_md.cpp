@@ -17,6 +17,7 @@
 /// launcher TaskSpec path stays byte-compatible. ``MdHandle`` materializes the
 /// real C++ components on each setter and records the mirror entry.
 
+#include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #include "capture_stats.h"
 #include "deform_setter.h"
@@ -1174,6 +1175,30 @@ void bind_md(nb::module_& m) {
             "potential_drop", &PotentialProfile::potential_drop,
             "Right minus left edge potential, also in Frame metadata.");
 
+    using ASPC = cpu::electrodes::ChargeASPC;
+    nb::class_<ASPC>(
+        m, "ChargeASPC",
+        "Standalone electrode charge predictor with independent history.")
+        .def(nb::init<int>(), nb::arg("order") = 2)
+        .def_prop_ro("order", &ASPC::order, "K, requiring K+1 samples.")
+        .def_prop_ro("history_size", &ASPC::history_size,
+                     "Stored samples, including the spare slot (up to K+2).")
+        .def("coefficient", &ASPC::coefficient, nb::arg("k"),
+             "Weight at index k, from oldest (0) to newest (K).")
+        .def("record", &ASPC::record, nb::arg("charges"),
+             "Append one charge vector [e] in consistent site order.")
+        .def("reset", &ASPC::reset, "Clear history and forget the site count.")
+        .def(
+            "predict",
+            [](const ASPC& history) -> std::optional<std::vector<double>> {
+                std::vector<double> charges;
+                if (!history.predict(charges))
+                    return std::nullopt;
+                return charges;
+            },
+            "Return predicted charges [e] or None until K+1 samples are "
+            "available.");
+
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
@@ -1231,6 +1256,19 @@ void bind_md(nb::module_& m) {
         .def_prop_ro("solve_residual", &BO::solve_residual,
                      "Infinity norm of the last AQ + b - Psi in run energy per "
                      "charge units.")
+        .def_rw("use_cg", &BO::use_cg,
+                "Use conjugate gradients instead of Cholesky (default False).")
+        .def_rw("cg_tol", &BO::cg_tol,
+                "Relative residual tolerance (default 1e-10).")
+        .def_rw("max_cg_iters", &BO::max_cg_iters,
+                "Iteration cap per solve (default 500).")
+        .def_rw("predictor_order", &BO::predictor_order,
+                "ASPC order K for CG (0 disables prediction).")
+        .def_prop_ro("last_iters", &BO::last_iters,
+                     "Primary CG iterations only, zero for an already "
+                     "converged guess or dense solve.")
+        .def_prop_ro("last_used_predictor", &BO::last_used_predictor,
+                     "Whether ASPC seeded the last primary CG solve.")
         .def_rw("electroneutrality", &BO::electroneutrality,
                 "Project total electrode charge to zero by default.")
         .def_rw("global_electroneutrality", &BO::global_electroneutrality,

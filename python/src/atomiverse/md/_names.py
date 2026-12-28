@@ -13,6 +13,7 @@ from ._sites import VirtualSites as VirtualSites
 from ._spring_self import FixSpringSelf as FixSpringSelf
 
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
+ChargeASPC = _cpp.ChargeASPC
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ConstPotBO = _cpp.ConstPotBO
 ElastanceObserver = _cpp.ElastanceObserver
