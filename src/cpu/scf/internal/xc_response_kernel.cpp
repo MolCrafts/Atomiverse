@@ -216,27 +216,32 @@ RealVector XcResponseKernel::apply(const RealVector& v) const {
                     // QX = sum_a U_a V_a and its product-rule derivatives.
                     gemm('N', 'N', rows, nv_, no_, 1, occ, rows, v.data(), no_,
                          0, tmp.data(), rows);
-                    for (int g = 0; g < ng; ++g) {
-                        Fields q{}, w{};
-                        for (int a = 0; a < nv_; ++a) {
-                            const auto* u = tmp.data() + a * rows + g;
-                            const auto* y = virt + a * rows + g;
-                            q[0] += u[0] * y[0];
+                    // Keep grid points contiguous through the product rule
+                    // and its adjoint, as in the scalar-density path below.
+                    std::array<decltype(rho), 4> q{}, w{};
+                    for (int a = 0; a < nv_; ++a) {
+                        const auto* u = tmp.data() + a * rows;
+                        const auto* y = virt + a * rows;
+                        for (int g = 0; g < ng; ++g) {
+                            q[0][g] += u[g] * y[g];
                             for (int d = 1; d < 4; ++d)
-                                q[d] += u[0] * y[d * ng] + u[d * ng] * y[0];
+                                q[d][g] +=
+                                    u[g] * y[d * ng + g] + u[d * ng + g] * y[g];
                         }
-                        for (int c = 0; c < 4; ++c)
-                            for (int d = 0; d < 4; ++d)
-                                w[c] +=
-                                    block.hessian[(4 * c + d) * ng + g] * q[d];
-                        // Adjoint product rule, followed by Oᵀ.
-                        for (int a = 0; a < nv_; ++a) {
-                            auto* u = tmp.data() + a * rows + g;
-                            const auto* y = virt + a * rows + g;
-                            u[0] = w[0] * y[0];
+                    }
+                    for (int c = 0; c < 4; ++c)
+                        for (int d = 0; d < 4; ++d)
+                            for (int g = 0; g < ng; ++g)
+                                w[c][g] += block.hessian[(4 * c + d) * ng + g]
+                                           * q[d][g];
+                    for (int a = 0; a < nv_; ++a) {
+                        auto* u = tmp.data() + a * rows;
+                        const auto* y = virt + a * rows;
+                        for (int g = 0; g < ng; ++g) {
+                            u[g] = w[0][g] * y[g];
                             for (int d = 1; d < 4; ++d) {
-                                u[0] += w[d] * y[d * ng];
-                                u[d * ng] = w[d] * y[0];
+                                u[g] += w[d][g] * y[d * ng + g];
+                                u[d * ng + g] = w[d][g] * y[g];
                             }
                         }
                     }
