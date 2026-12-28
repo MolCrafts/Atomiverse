@@ -383,7 +383,7 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon) {
 template <typename Visit>
 void for_each_method(Visit&& visit) {
     constexpr auto basis = BasisSet::STO3G;
-    using xc::XCType;
+    using cpu::xc::XCType;
     visit(RHF{basis});
     visit(UHF{basis, 6, 4});
     visit(ROHF{basis, 6, 4});
@@ -427,6 +427,7 @@ TEST(MeanFieldMethod, RunNestedRejectsUnconvergedScf) {
             method.max_iter = 2;
             method.with_gradient(gradient);
             cpu::Evaluate eval;
+            eval.set_units("metal");
             eval.on(evaluate::Phase::evaluate).add_ref(method);
             eval.build();
             EXPECT_THROW(eval.run(frame), std::runtime_error);
@@ -440,6 +441,7 @@ TEST(MeanFieldMethod, RunNestedAcceptsSmallerBudget) {
     RHF rhf{BasisSet::STO3G};
     rhf.with_gradient(false);
     cpu::Evaluate eval;
+    eval.set_units("metal");
     eval.on(evaluate::Phase::evaluate).add_ref(rhf, /*order=*/0, /*budget=*/2);
     eval.build();
     EXPECT_NO_THROW(eval.run(frame));
