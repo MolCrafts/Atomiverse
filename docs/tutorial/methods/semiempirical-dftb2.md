@@ -173,7 +173,7 @@ Hellmann–Feynman on \(\partial H^0\), Pulay energy-weighted density on
 \(\partial S\) plus the SCC (and spin) shift on \(\partial S\), the
 fixed-\(\Delta q\) \(\gamma\) gradient, and the repulsive derivative — in one
 spin-resolved assembly (`analytic_forces_stress` in
-`src/cpu/semiempirical/dftb2.cpp`) that also emits the pair virial. A
+`src/cpu/semiempirical/dftb2_forces.cpp`) that also emits the pair virial. A
 converged SCC-DFTB2 density is stationary, so no coupled-perturbed term is
 needed and analytic vs re-SCC central FD is exact up to truncation. This is
 the DFTB+ force-module boundary (Hourahine et al., *J. Chem. Phys.* **152**,

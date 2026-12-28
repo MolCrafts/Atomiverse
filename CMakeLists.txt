@@ -393,6 +393,14 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/mndo.cpp
         src/cpu/semiempirical/pm3.cpp
         src/cpu/semiempirical/dftb2.cpp
+        src/cpu/semiempirical/dftb2_3ob.cpp
+        src/cpu/semiempirical/dftb2_dispersion.cpp
+        src/cpu/semiempirical/dftb2_forces.cpp
+        src/cpu/semiempirical/dftb2_hamiltonian.cpp
+        src/cpu/semiempirical/dftb2_hubbard.cpp
+        src/cpu/semiempirical/dftb2_scc.cpp
+        src/cpu/semiempirical/dftb2_scc_kmesh.cpp
+        src/cpu/semiempirical/td_dftb2.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
