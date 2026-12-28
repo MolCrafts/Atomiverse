@@ -162,16 +162,18 @@ void PairSDK::launch(const LaunchContext& ctx) {
                     const int i = rows.ilist[ii];
                     const auto* ri = row(i);
                     const double xi = x[i], yi = y[i], zi = z[i];
-                    double ax = 0, ay = 0, az = 0;
                     const int off = rows.firstneigh[i];
                     const int last = off + rows.numneigh[i];
                     int k = off;
                     // Uniform coefficients broadcast across the half row.
-                    // Keep Newton updates and energy in neighbor order.
+                    // Keep scatter and energy in neighbor order. Reduce the
+                    // central force once per row (1e-9 absolute in the
+                    // force-request test, 1e-8 relative on the liquid).
                     using B = xsimd::batch<double>;
                     constexpr int lanes = B::size;
                     if (!type && ri->a == 0)
                         continue;
+                    B sx(0.), sy(0.), sz(0.);
                     for (; !type && last - k >= lanes; k += lanes) {
                         alignas(B) double u[lanes], v[lanes], w[lanes],
                             en[lanes];
@@ -199,20 +201,23 @@ void PairSDK::launch(const LaunchContext& ctx) {
                                           - B(ri->offset),
                                       B(0.))
                             .store_unaligned(en);
+                        sx += dx * factor;
+                        sy += dy * factor;
+                        sz += dz * factor;
                         (dx * factor).store_unaligned(u);
                         (dy * factor).store_unaligned(v);
                         (dz * factor).store_unaligned(w);
                         for (int l = 0; l < lanes; ++l) {
                             const int j = rows.neighbors[k + l];
-                            ax += u[l];
-                            ay += v[l];
-                            az += w[l];
                             fx[j] -= u[l];
                             fy[j] -= v[l];
                             fz[j] -= w[l];
                             energy += en[l];
                         }
                     }
+                    double ax = xsimd::reduce_add(sx);
+                    double ay = xsimd::reduce_add(sy);
+                    double az = xsimd::reduce_add(sz);
                     for (; k < last; ++k) {
                         const int j = rows.neighbors[k];
                         const double dx = xi - x[j], dy = yi - y[j],
