@@ -19,6 +19,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 namespace ATV::cuda::pw::internal {
 namespace dev = ::ATV::cuda::pw::internal;
 namespace host = ::ATV::cpu::pw::internal;
@@ -231,10 +232,12 @@ struct DerivativePacket {
 };
 // Device acceptance of the whole candidate: certificate, final bands (Gamma),
 // filling and SCF status, and for spin the charge packet and XC domain. The
-// stress lanes are formed only for an approved candidate.
-__global__ void qualify_candidate(DerivativePacket* packet, bool spin,
-                                  bool fixed, FixedSpinOccupations expected,
-                                  int electrons, bool final_bands,
+// stress lanes are formed only for an approved candidate. `resident` marks an
+// SCF whose convergence the host has not read yet.
+__global__ void qualify_candidate(DerivativePacket* packet, bool resident,
+                                  bool spin, bool fixed,
+                                  FixedSpinOccupations expected, int electrons,
+                                  bool final_bands,
                                   const FrozenOperatorVirial* terms,
                                   double hartree_ev, double volume) {
     const auto& cert = packet->certificate;
@@ -244,7 +247,8 @@ __global__ void qualify_candidate(DerivativePacket* packet, bool spin,
     valid &=
         (!final_bands
          || (packet->bands[0].complete && (!spin || packet->bands[1].complete)))
-        && !packet->filling.failure && !packet->scf.failure;
+        && !packet->filling.failure && !packet->scf.failure
+        && (!resident || packet->scf.converged);
     if (spin) {
         const auto& charge = packet->charge;
         valid &=
@@ -404,7 +408,15 @@ struct FrozenFunctionalWorkspace::Impl {
     FrozenSpinDomainStatus* device_domain = nullptr;
     bool unsupported_domain = false;
     SpinChargePacket* device_spin_charge = nullptr;
-    std::vector<void*> memory;
+    // Buffers in allocation order. A workspace that replaces another one
+    // takes them over and allocates only where a request outgrew its slot.
+    struct Slot {
+        void* data = nullptr;
+        std::size_t capacity = 0;
+    };
+    std::vector<Slot> memory;
+    std::size_t next_slot = 0;
+    std::size_t host_capacity = 0;
     std::unique_ptr<dev::FFTPlan3D> base, quad;
     cublasHandle_t blas = nullptr;
     dev::FrozenReciprocalView Gview{};
@@ -424,18 +436,20 @@ struct FrozenFunctionalWorkspace::Impl {
     FrozenPbeWorkspaceView gga{};
     template <class T>
     T* allocate(std::size_t n) {
-        T* p = nullptr;
         if (!n)
-            return p;
-        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, n * sizeof(T)));
-        try {
-            memory.push_back(p);
-        } catch (...) {
-            cudaFree(p);
-            throw;
+            return nullptr;
+        if (next_slot == memory.size())
+            memory.push_back({});
+        auto& slot = memory[next_slot++];
+        const auto size = n * sizeof(T);
+        if (slot.capacity < size) {
+            cudaFree(slot.data);
+            slot = {};
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&slot.data, size));
+            slot.capacity = size;
         }
-        bytes += n * sizeof(T);
-        return p;
+        bytes += size;
+        return static_cast<T*>(slot.data);
     }
     template <class T>
     T* upload(const std::vector<T>& v) {
@@ -453,12 +467,29 @@ struct FrozenFunctionalWorkspace::Impl {
         if (blas)
             cublasDestroy(blas);
         blas = nullptr;
-        for (auto* p : memory)
-            cudaFree(p);
+        for (auto& slot : memory)
+            cudaFree(slot.data);
         memory.clear();
         if (host_packet)
             cudaFreeHost(host_packet);
         host_packet = nullptr;
+    }
+    // Take over the buffers, plans and BLAS handle of a finished workspace on
+    // the same stream.
+    void adopt(Impl& previous) {
+        ATV_CUDA_CHECK(cudaStreamSynchronize(previous.stream));
+        if (previous.stream != stream)
+            return;
+        memory = std::exchange(previous.memory, {});
+        base = std::move(previous.base);
+        quad = std::move(previous.quad);
+        blas = std::exchange(previous.blas, nullptr);
+        host_packet = std::exchange(previous.host_packet, nullptr);
+        host_capacity = std::exchange(previous.host_capacity, 0);
+    }
+    void plan(std::unique_ptr<dev::FFTPlan3D>& fft, int nx, int ny, int nz) {
+        if (!fft || fft->nx() != nx || fft->ny() != ny || fft->nz() != nz)
+            fft = std::make_unique<dev::FFTPlan3D>(nx, ny, nz, stream);
     }
     // Ionic positions [Bohr], Ewald energy, virial and forces (host, cold).
     void prepare_ionic(const cpu::Frame& f, const host::PWIons& ions) {
@@ -585,18 +616,17 @@ struct FrozenFunctionalWorkspace::Impl {
     void allocate_device(const host::GVectorList& density_modes,
                          const host::PWKMesh& mesh, std::size_t radial_count,
                          std::size_t species, AccReal vol_bohr) {
-        base = std::make_unique<dev::FFTPlan3D>(
-            density_modes.nx, density_modes.ny, density_modes.nz, stream);
+        plan(base, density_modes.nx, density_modes.ny, density_modes.nz);
         if (need_stress) {
             const bool gga = cpu::xc::is_gga(functional);
             const auto extent = [&](int size) {
                 return host::xc_quadrature_dimension(size, gga, density_modes);
             };
-            quad = std::make_unique<dev::FFTPlan3D>(
-                extent(density_modes.nx), extent(density_modes.ny),
-                extent(density_modes.nz), stream);
+            plan(quad, extent(density_modes.nx), extent(density_modes.ny),
+                 extent(density_modes.nz));
         }
-        blas_check(cublasCreate(&blas));
+        if (!blas)
+            blas_check(cublasCreate(&blas));
         blas_check(cublasSetStream(blas, stream));
         blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
         Gview = {upload(G[0]), upload(G[1]), upload(G[2]), ng0};
@@ -670,7 +700,14 @@ struct FrozenFunctionalWorkspace::Impl {
             + (need_force ? force_values.size() * sizeof(double) : 0);
         device_packet = reinterpret_cast<DerivativePacket*>(
             allocate<unsigned char>(packet_bytes));
-        ATV_CUDA_CHECK(cudaMallocHost(&host_packet, packet_bytes));
+        if (host_capacity < packet_bytes) {
+            if (host_packet)
+                cudaFreeHost(host_packet);
+            host_packet = nullptr;
+            host_capacity = 0;
+            ATV_CUDA_CHECK(cudaMallocHost(&host_packet, packet_bytes));
+            host_capacity = packet_bytes;
+        }
         ATV_CUDA_CHECK(cudaMemsetAsync(device_packet, 0, packet_bytes, stream));
         device_certificate = &device_packet->certificate;
         device_spin_charge = &device_packet->charge;
@@ -742,7 +779,7 @@ struct FrozenFunctionalWorkspace::Impl {
          const host::GVectorList& density_modes, const host::PWKMesh& mesh,
          int nb, cpu::xc::XCType type, electronic::Smearing kind, double width,
          std::optional<CollinearSpin> spin, cudaStream_t s, bool want_force,
-         bool want_stress, double band_target)
+         bool want_stress, double band_target, Impl* previous)
         : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s),
           bands(nb), ng(0), ng0(density_modes.count()), natoms(f.nlocal()),
           polarized(spin.has_value()),
@@ -750,6 +787,8 @@ struct FrozenFunctionalWorkspace::Impl {
           filling(kind), width_ha(width), need_force(want_force),
           need_stress(want_stress), band_tolerance(band_target) {
         try {
+            if (previous)
+                adopt(*previous);
             weights = mesh.kg.weights;
             require(!weights.empty() && weights.size() == mesh.gv_k.size(),
                     "frozen k-point shape");
@@ -829,17 +868,22 @@ struct FrozenFunctionalWorkspace::Impl {
     // fresh device-certified sweep per channel, device Fermi-Dirac filling
     // with one chemical potential and the device band density; nothing is
     // read back before finish()'s single packet fence. General meshes use
-    // the SCF Ritz cache and the host's global occupations.
+    // the SCF Ritz cache and its global occupations, which a resident SCF left
+    // on the device.
     void final_orbital_density(DeviceDensity& den, DeviceBandSolver& solver,
                                const std::optional<SpinDensityDeviceView>& view,
                                std::span<const AccReal> occupations) {
         value.auxiliary_electron_count = n_elec;
         if (weights.size() > 1) {
-            require(occupations.size() == weights.size() * bands,
+            const std::size_t count = weights.size() * bands;
+            require(resident ? solver.device_occupations() != nullptr
+                             : occupations.size() == count,
                     "invalid k occupations");
-            ATV_CUDA_CHECK(cudaMemcpyAsync(df, occupations.data(),
-                                           occupations.size_bytes(),
-                                           cudaMemcpyHostToDevice, stream));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(
+                df, resident ? solver.device_occupations() : occupations.data(),
+                count * sizeof(double),
+                resident ? cudaMemcpyDeviceToDevice : cudaMemcpyHostToDevice,
+                stream));
             base->r2c(den.density_accumulator(), half);
             gather_halfcomplex_to_g(half, dh, dk, dl, ng0, rho_orb, base->nx(),
                                     base->ny(), base->nz(), 1. / base->nr(),
@@ -871,7 +915,10 @@ struct FrozenFunctionalWorkspace::Impl {
                  {}},
                 d_spectrum + std::size_t(channel) * bands,
                 device_packet->bands + channel, band_tolerance,
-                resident && !polarized ? solver.cached_ritz(0, 0) : nullptr,
+                resident && !polarized
+                        && filling == electronic::Smearing::fermi_dirac
+                    ? solver.cached_ritz(0, 0)
+                    : nullptr,
                 !polarized && filling == electronic::Smearing::none);
         }
         if (filling == electronic::Smearing::fermi_dirac)
@@ -1082,7 +1129,7 @@ struct FrozenFunctionalWorkspace::Impl {
         // only fence of the analytic branch.
         const bool final_bands = weights.size() == 1;
         qualify_candidate<<<1, 1, 0, stream>>>(
-            device_packet, polarized, fixed_spin.has_value(),
+            device_packet, resident, polarized, fixed_spin.has_value(),
             fixed_spin.value_or(FixedSpinOccupations{}), n_elec, final_bands,
             need_stress ? terms : nullptr, units::kHartreeInEv, volume);
         ATV_CUDA_CHECK(cudaGetLastError());
@@ -1102,7 +1149,9 @@ struct FrozenFunctionalWorkspace::Impl {
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         const auto& host_certificate = host_packet->certificate;
         const auto& host_domain = host_packet->domain;
-        require(!host_packet->scf.failure, "Gamma FD SCF failed");
+        require(!host_packet->scf.failure, "resident SCF failed");
+        if (resident && !host_packet->scf.converged)
+            return FrozenFinishResult::unconverged;
         require(host_certificate.finite && host_certificate.reference_unchanged
                     && std::isfinite(host_certificate.density_mismatch_squared),
                 "accepted density/reference certificate failed");
@@ -1260,10 +1309,12 @@ FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const host::GVectorList& density_modes, const host::PWKMesh& mesh, int b,
     cpu::xc::XCType type, electronic::Smearing kind, double width,
     std::optional<CollinearSpin> spin, cudaStream_t stream, bool force,
-    bool stress, double band_tolerance)
-    : impl_(std::make_unique<Impl>(f, ions, density_modes, mesh, b, type, kind,
-                                   width, spin, stream, force, stress,
-                                   band_tolerance)) {}
+    bool stress, double band_tolerance,
+    std::unique_ptr<FrozenFunctionalWorkspace> previous)
+    : impl_(std::make_unique<Impl>(
+          f, ions, density_modes, mesh, b, type, kind, width, spin, stream,
+          force, stress, band_tolerance,
+          previous ? previous->impl_.get() : nullptr)) {}
 FrozenFunctionalWorkspace::~FrozenFunctionalWorkspace() = default;
 FermiState* FrozenFunctionalWorkspace::scf_destination() {
     impl_->resident = true;

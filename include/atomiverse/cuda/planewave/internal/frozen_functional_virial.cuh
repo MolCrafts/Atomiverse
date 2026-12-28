@@ -19,7 +19,9 @@ void certify_frozen_derivatives(
     const cufftDoubleComplex* orbital, int ng0, int atoms, bool force,
     bool stress, FrozenDerivativeCertificate* out, double force_scale,
     double hartree_ev, double volume, cudaStream_t);
-enum class FrozenFinishResult { complete, unsupported_domain };
+// `unconverged`: the resident SCF of this packet stopped at its iteration
+// limit. No derivative was published, to the host or to the parent frame.
+enum class FrozenFinishResult { complete, unsupported_domain, unconverged };
 struct FrozenSpinDomainInput {
     const double* rho[2]{};
     const double* gradient[2][3]{};
@@ -84,12 +86,15 @@ class FrozenFunctionalWorkspace {
     std::unique_ptr<Impl> impl_;
 
   public:
+    // `previous` is a finished workspace of an earlier geometry. Its buffers,
+    // FFT plans and BLAS handle are taken over where they still fit.
     FrozenFunctionalWorkspace(
         const cpu::Frame&, const cpu::pw::internal::PWIons&,
         const cpu::pw::internal::GVectorList& density_modes,
         const cpu::pw::internal::PWKMesh&, int bands, cpu::xc::XCType,
         electronic::Smearing, double width_ha, std::optional<CollinearSpin>,
-        cudaStream_t, bool forces, bool stress, double band_tolerance);
+        cudaStream_t, bool forces, bool stress, double band_tolerance,
+        std::unique_ptr<FrozenFunctionalWorkspace> previous = nullptr);
     ~FrozenFunctionalWorkspace();
     FermiState* scf_destination();
     FermiState scf_result() const;

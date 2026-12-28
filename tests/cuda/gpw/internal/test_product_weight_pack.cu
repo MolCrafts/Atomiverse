@@ -199,7 +199,11 @@ TEST(ProductWeightPackDevice, ScatterAccMatchesHostScatter) {
 
     pack.scatter_acc(d_geom, d_acc, static_cast<int>(geom.size()), w_grid);
     std::vector<double> V_dev(8);
-    pack.download_V(V_dev.data());
+    check_cuda(cudaMemcpyAsync(V_dev.data(), pack.d_V(),
+                               V_dev.size() * sizeof(double),
+                               cudaMemcpyDeviceToHost, stream),
+               "D2H V");
+    check_cuda(cudaStreamSynchronize(stream), "sync V");
 
     for (int i = 0; i < 4; ++i)
         EXPECT_EQ(V_dev[i], 0.0);
@@ -209,6 +213,37 @@ TEST(ProductWeightPackDevice, ScatterAccMatchesHostScatter) {
     cudaFree(d_geom);
     cudaFree(d_acc);
     cudaStreamDestroy(stream);
+}
+
+TEST(ProductWeightPackDevice, BuildKeepsBufferAndBindsNewTables) {
+    const PrimitiveTables first({{0, 1}}, {{0, 1.0}});
+    const PrimitiveTables second({{0, 1}}, {{0, 3.0}});
+    ProductWeightPackDevice pack;
+    pack.build(nullptr, 1, first.prims, first.contribs);
+    const double* buffer = pack.d_V();
+    pack.build(nullptr, 1, second.prims, second.contribs);
+    EXPECT_EQ(pack.d_V(), buffer);
+
+    DeviceProductGeom geom{};
+    geom.k = 2.0;
+    const double integral = 0.5;
+    DeviceProductGeom* d_geom = nullptr;
+    double* d_integral = nullptr;
+    check_cuda(cudaMalloc(&d_geom, sizeof(geom)), "geom");
+    check_cuda(cudaMalloc(&d_integral, sizeof(integral)), "integral");
+    check_cuda(cudaMemcpy(d_geom, &geom, sizeof(geom), cudaMemcpyHostToDevice),
+               "H2D geom");
+    check_cuda(cudaMemcpy(d_integral, &integral, sizeof(integral),
+                          cudaMemcpyHostToDevice),
+               "H2D integral");
+    pack.scatter_acc(d_geom, d_integral, 1, 1.0);
+    double value = 0;
+    check_cuda(
+        cudaMemcpy(&value, pack.d_V(), sizeof(value), cudaMemcpyDeviceToHost),
+        "D2H V");
+    cudaFree(d_geom);
+    cudaFree(d_integral);
+    EXPECT_DOUBLE_EQ(value, 9.0); // k * integral * 3 * 3
 }
 
 TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct) {

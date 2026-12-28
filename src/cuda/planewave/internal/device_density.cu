@@ -442,12 +442,6 @@ DeviceDensity::DeviceDensity(
         throw std::invalid_argument(
             "PW device density: FFT plan disagrees with the density grid");
 
-    // Cold host upload sources also outlive failure-path stream draining in
-    // catch. Each Cartesian axis has distinct storage until the final fence.
-    std::vector<double> g2;
-    std::array<std::vector<double>, 3> gcart;
-    std::vector<int> offsets;
-    std::vector<std::complex<double>> rho_tot, rho_a, rho_b;
     try {
         // One non-default stream for the whole density side. The band solver
         // borrows it so SCF stages stay ordered without events.
@@ -495,7 +489,6 @@ DeviceDensity::DeviceDensity(
         const size_t order = static_cast<size_t>(depth_) + 1;
         d_bordered_ = device_alloc<double>(order * (order + 1));
         d_retained_ = device_alloc<int>(1);
-        ATV_CUDA_CHECK(cudaMemsetAsync(d_retained_, 0, sizeof(int), stream_));
         d_coeff_ = device_alloc<double>(static_cast<size_t>(depth_));
         d_half_ = device_alloc<cufftDoubleComplex>((gga_ ? 4 : 1) * xc_nc);
         d_rho_r_in_ = device_alloc<double>(xc_nr);
@@ -547,6 +540,52 @@ DeviceDensity::DeviceDensity(
             }
         }
 
+        reset(grid, initial_density, mix_beta, n_alpha, n_beta, n_elec);
+    } catch (...) {
+        free_all();
+        throw;
+    }
+}
+
+bool DeviceDensity::fits(const cpu::pw::internal::PWGridView& grid,
+                         int pulay_depth, cpu::xc::XCType xc,
+                         bool spin_polarized, cudaStream_t stream) const {
+    const auto& modes = grid.modes;
+    const auto quadrature = [&](int size) {
+        return cpu::pw::internal::xc_quadrature_dimension(size, gga_, modes);
+    };
+    return stream_ == stream && ng0_ == modes.count() && fft_.nx() == modes.nx
+           && fft_.ny() == modes.ny && fft_.nz() == modes.nz && xc_ == xc
+           && spin_ == spin_polarized && depth_ == pulay_depth
+           && xc_fft_.nx() == quadrature(modes.nx)
+           && xc_fft_.ny() == quadrature(modes.ny)
+           && xc_fft_.nz() == quadrature(modes.nz)
+           && has_core() == !grid.core_density.empty();
+}
+
+void DeviceDensity::reset(
+    cpu::pw::internal::PWGridView grid,
+    std::span<const std::complex<AccReal>> initial_density, double mix_beta,
+    int n_alpha, int n_beta, int n_elec) {
+    if (!fits(grid, depth_, xc_, spin_, stream_)
+        || grid.local_potential.size() != std::size_t(ng0_)
+        || (has_core() && grid.core_density.size() != std::size_t(ng0_))
+        || initial_density.size() != std::size_t(ng0_))
+        throw std::invalid_argument(
+            "PW device density: the new problem has another shape");
+    mix_beta_ = mix_beta;
+    omega_ = static_cast<double>(grid.volume);
+    ts = nullptr;
+    const size_t ng = static_cast<size_t>(ng0_);
+    const size_t ring = static_cast<size_t>(depth_) * ng * (spin_ ? 2 : 1);
+    // Cold host upload sources also outlive failure-path stream draining in
+    // catch. Each Cartesian axis has distinct storage until the final fence.
+    std::vector<double> g2;
+    std::array<std::vector<double>, 3> gcart;
+    std::vector<int> offsets;
+    std::vector<std::complex<double>> rho_tot, rho_a, rho_b;
+    try {
+        ATV_CUDA_CHECK(cudaMemsetAsync(d_retained_, 0, sizeof(int), stream_));
         // Zero the Pulay ring: unfilled slots then contribute finite zeros to
         // the Gram matrix instead of whatever the allocator handed back. The
         // corresponding rows/columns are discarded on the host, but a NaN
@@ -658,7 +697,7 @@ DeviceDensity::DeviceDensity(
         // the host g2 vector goes out of scope here.
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
     } catch (...) {
-        free_all();
+        cudaStreamSynchronize(stream_);
         throw;
     }
 }

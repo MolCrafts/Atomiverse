@@ -1,10 +1,11 @@
 /// @file cuda/gpw/internal/gpw_forces.cuh
-/// @brief Device grid force product for CUDA GPW (Γ RKS first slice).
+/// @brief Device forces of a Γ RKS GPW ground state.
 ///
-/// Gamma RKS single-grid cold geometry provides compact AO Pulay coefficients;
-/// Canonical final-H P and W supply their device contraction.
-/// Device Hellmann–Feynman / grid-Pulay terms consume resident V_eff / V_es:
-///   * grid V_eff term −2 Σ_μ∈A Σ_g w V_eff χ_{dμ} (Pχ)_μ
+/// The geometry provides sparse AO derivative integrals; the canonical P and W
+/// of the final Hamiltonian contract them on the device.
+/// Hellmann–Feynman and grid Pulay terms consume the resident V_eff and V_es:
+///   * grid V_eff term, −2 Σ_μ∈A Σ_g w V_eff χ_{dμ} (Pχ)_μ on a single grid or
+///     the product-center term of `accumulate_product_center_forces` per level
 ///   * ionic HF +∫ V_es ∂n_c^A/∂R
 ///   * local-PP HF +∫ ρ ∂V_loc^SR/∂R  (when local PP is on the grid)
 ///   * Gaussian-core overlap pair forces, from immutable cold pair geometry
@@ -17,6 +18,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -137,6 +139,12 @@ class GpwForceWorkspace {
                const std::vector<AoForceEntry>& ao_entries,
                const std::vector<gaussian_core::Pair>& core_pairs,
                cudaStream_t stream);
+    /// Multigrid geometry: the caller owns the density and the grid term.
+    void build(const CollocateGridDesc& grid, const std::vector<int>& owner,
+               const std::vector<DeviceForceAtom>& atoms,
+               const std::vector<AoForceEntry>& ao_entries,
+               const std::vector<gaussian_core::Pair>& core_pairs,
+               cudaStream_t stream);
     /// Upload only the compact basis for energy and stress requests.
     void build_grid(const cpu::gpw::CompactBasisGrid& cbg, int nb,
                     cudaStream_t stream);
@@ -146,6 +154,14 @@ class GpwForceWorkspace {
     void integrate(const double* d_veff, double* d_V) const;
     void evaluate(const double* d_P, const double* d_W, const double* d_veff,
                   const double* d_v_es, bool local_pp_on_grid);
+    /// Adds the basis-derivative part of w Σ V_eff ρ to `d_forces` with its
+    /// residual words `d_fraction`; `d_owner` maps an AO to its atom.
+    using GridTerm = std::function<void(const int* d_owner, double* d_forces,
+                                        unsigned long long* d_fraction)>;
+    /// Same forces with the caller's grid term. `d_rho` is the density of P on
+    /// the fine grid, or null when the local potential is not on the grid.
+    void evaluate(const double* d_P, const double* d_W, const double* d_v_es,
+                  const double* d_rho, const GridTerm& grid_term);
     const double* d_forces() const;
     const double* d_rho() const;
     std::size_t geometry_bytes() const;

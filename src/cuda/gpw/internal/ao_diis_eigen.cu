@@ -68,17 +68,26 @@ void AoDiisEigenDevice::ensure_built_() const {
 void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m,
                               int max_vectors, int n_occ, double occ_factor,
                               double level_shift) {
-    destroy();
     if (n <= 0 || m <= 0 || m > n)
         throw std::invalid_argument(
             "AoDiisEigenDevice::build: need n>=1, 1<=m<=n");
     if (n_occ < 0 || n_occ > m)
         throw std::invalid_argument(
             "AoDiisEigenDevice::build: n_occ out of range");
+    if (built_ && stream_ == stream && n_ == n && m_ == m
+        && max_vectors_ == std::max(max_vectors, 0)) {
+        n_occ_ = n_occ;
+        occ_factor_ = occ_factor;
+        level_shift_ = level_shift;
+        have_C_ = false;
+        reset();
+        return;
+    }
+    destroy();
     stream_ = stream;
     n_ = n;
     m_ = m;
-    max_vectors_ = max_vectors > 0 ? max_vectors : 0;
+    max_vectors_ = std::max(max_vectors, 0);
     use_diis_ = max_vectors_ >= 1;
     n_occ_ = n_occ;
     occ_factor_ = occ_factor;
@@ -464,21 +473,6 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control,
     check_cuda(cudaGetLastError(), "commit eigenspace");
 }
 
-double AoDiisEigenDevice::residual(const double* H_host) {
-    ensure_built_();
-    check_cuda(cudaMemcpyAsync(d_H_, H_host,
-                               static_cast<size_t>(n_) * n_ * sizeof(double),
-                               cudaMemcpyHostToDevice, stream_),
-               "H2D H");
-    const double* d_nrm = residual_device(d_H_);
-    double nrm = 0.0;
-    check_cuda(cudaMemcpyAsync(&nrm, d_nrm, sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H residual scalar");
-    check_cuda(cudaStreamSynchronize(stream_), "sync residual scalar");
-    return nrm;
-}
-
 const double* AoDiisEigenDevice::residual_device(const double* d_H) {
     ensure_built_();
     if (d_H == nullptr)
@@ -522,36 +516,6 @@ void AoDiisEigenDevice::advance_paired(AoDiisEigenDevice& other,
     diis_extrapolate_(control, &other, 0.);
     diagonalize_and_density_(control, d_P_);
     other.diagonalize_and_density_(control, other.d_P_);
-}
-
-double AoDiisEigenDevice::step(const double* H_host) {
-    const double err_norm = residual(H_host);
-    advance();
-    return err_norm;
-}
-
-void AoDiisEigenDevice::error_to_host(const double* H_host, double* e_host_mm) {
-    ensure_built_();
-    check_cuda(cudaMemcpyAsync(d_H_, H_host,
-                               static_cast<size_t>(n_) * n_ * sizeof(double),
-                               cudaMemcpyHostToDevice, stream_),
-               "H2D H err");
-    form_error_();
-    check_cuda(cudaMemcpyAsync(e_host_mm, d_err_,
-                               static_cast<size_t>(m_) * m_ * sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H e");
-    check_cuda(cudaStreamSynchronize(stream_), "sync e");
-}
-
-void AoDiisEigenDevice::eigen_to_host(const double* H_host, double* eig_host,
-                                      double* C_host) {
-    ensure_built_();
-    check_cuda(cudaMemcpyAsync(d_H_, H_host,
-                               static_cast<size_t>(n_) * n_ * sizeof(double),
-                               cudaMemcpyHostToDevice, stream_),
-               "H2D H eigen");
-    eigen_from_device(d_H_, eig_host, C_host);
 }
 
 void AoDiisEigenDevice::reserve_force_state() {

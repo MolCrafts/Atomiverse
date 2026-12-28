@@ -25,6 +25,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include <array>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
@@ -103,6 +104,11 @@ class DeviceBandSolver {
     DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz, int n_bands,
                      cudaStream_t stream = nullptr, double tolerance = 1e-6);
     ~DeviceBandSolver();
+    /// @brief Whether this solver already has the given construction values.
+    ///        If so a mounted method reuses it: `bind_grids`, then
+    ///        `build_kpoints` with the new geometry.
+    bool fits(int fft_nx, int fft_ny, int fft_nz, int n_bands,
+              cudaStream_t stream, double tolerance) const;
     DeviceBandSolver(const DeviceBandSolver&) = delete;
     DeviceBandSolver& operator=(const DeviceBandSolver&) = delete;
 
@@ -121,6 +127,10 @@ class DeviceBandSolver {
     void bind_grids(double* d_rho_accum, const double* d_veff_r);
 
     /// @brief Build every per-k-point table on device, once per run.
+    ///
+    /// A further call loads another geometry. Tables of an equal layout (the
+    /// usual case for moving atoms in a fixed cell) are overwritten in place
+    /// and the captured Davidson sweeps stay valid.
     ///
     /// Everything this uploads is a pure function of the geometry — the
     /// G→FFT index map, T(G), q = k+G, the KB projector descriptors and
@@ -175,20 +185,63 @@ class DeviceBandSolver {
     /// @brief `solve` at the constructor's residual threshold, without
     ///        warm-start guesses.
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
+    /// @brief Fill a device spectrum and reduce charge, spin, band energy and
+    ///        entropy into `state`, without a host read.
+    /// @param spectrum Eigenvalues [Ha], ordered spin, k-point, band.
+    /// @param occupations Output band occupations in the same order, in
+    ///        [0, 2/channels] and without the k-point weight.
+    /// @param state Device packet; an invalid filling sets `failure`.
+    /// @param bands Bands per k-point and spin.
+    /// @param channels 1 restricted, 2 collinear.
+    /// @param electrons Valence electrons in the cell.
+    /// @param width Fermi–Dirac width [Ha], unused for fixed occupations.
+    /// @param stream CUDA stream of every launch.
+    /// @param fixed_alpha Occupied bands of the first channel for fixed
+    ///        occupations (electrons/2 for closed shells); −1 fills by
+    ///        Fermi–Dirac.
+    /// @param weights Device k-point weights summing to 1; null at one point.
+    /// @param kpoints k-point count.
     static void fill_fermi(const double* spectrum, double* occupations,
                            FermiState* state, int bands, int channels,
                            int electrons, double width, cudaStream_t stream,
-                           int fixed_alpha = -1);
+                           int fixed_alpha = -1,
+                           const double* weights = nullptr, int kpoints = 1);
+    /// @brief Launch a whole SCF run as one device graph (CUDA 12.4).
+    ///
+    /// The outer loop body builds the potentials, runs one conditional
+    /// Davidson loop per spin and k-point, fills all bands together,
+    /// accumulates and mixes the density and tests convergence. The host reads
+    /// nothing until `retrieve_fermi()` or the owner of `destination` does.
+    /// A further call replaces the graph of the previous run, whose result the
+    /// host must have read.
+    /// @param density Density owner on the same stream.
+    /// @param channels 1 restricted, 2 collinear.
+    /// @param electrons Valence electrons in the cell.
+    /// @param width Fermi–Dirac width [Ha].
+    /// @param volume Cell volume [Bohr³].
+    /// @param ewald Ion–ion energy [Ha].
+    /// @param tolerance Unmixed density residual norm to reach.
+    /// @param budget Maximum SCF iterations.
+    /// @param weights k-point weights, one per built k-point.
+    /// @param destination Device packet to fill, or null for the solver's own.
+    /// @param fixed_alpha As in `fill_fermi`.
     void enqueue_scf(DeviceDensity& density, int channels, int electrons,
                      double width, double volume, double ewald,
-                     double tolerance, int budget, FermiState* destination,
+                     double tolerance, int budget,
+                     std::span<const AccReal> weights, FermiState* destination,
                      int fixed_alpha);
     FermiState retrieve_fermi();
+    /// @brief Occupations of the last graph sweep on the device, ordered spin,
+    ///        k-point, band; null before `enqueue_scf`.
+    const double* device_occupations() const { return d_occupations_; }
 
-    /// Last spin FD occupations, valid after standalone or frozen retrieval.
+    /// Last spin FD occupations (spin, k-point, band), valid after standalone
+    /// or frozen retrieval.
     std::span<const double> spin_occupations() const {
-        return h_spin_occ_ ? std::span<const double>(h_spin_occ_, 2 * n_bands_)
-                           : std::span<const double>{};
+        return h_spin_occ_
+                   ? std::span<const double>(
+                         h_spin_occ_, std::size_t(2) * n_kpts_ * n_bands_)
+                   : std::span<const double>{};
     }
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
@@ -331,8 +384,11 @@ class DeviceBandSolver {
                              FinalBandStatus* status, double tolerance,
                              const cufftDoubleComplex* trial = nullptr,
                              bool restricted_fixed = false);
+    /// @brief rho_accum += weight·Σ_b f_b|ψ_b|²/Ω from a device band panel of
+    ///        the bound k-point and device occupations.
     void accumulate_device_density(const cufftDoubleComplex* panel,
-                                   const double* occupations, double volume);
+                                   const double* occupations, double volume,
+                                   double weight = 1);
 
   private:
     void initialize_panel(int rounds, double tolerance,
@@ -344,6 +400,7 @@ class DeviceBandSolver {
     void capture_sweep();
     void enqueue_sweep();
     std::vector<cudaGraphExec_t> sweeps_;
+    const double* swept_veff_ = nullptr; ///< Potential grid the sweeps read.
     double tolerance_;
     unsigned char* d_blas_work_ = nullptr;
     FinalBandStatus copy_final_bands(FinalBandDestination,
@@ -355,6 +412,9 @@ class DeviceBandSolver {
                  int columns);
     void inverse_panel(const cufftDoubleComplex* psi, int columns);
     void ensure_subspace_capacity(int ng, int cap);
+    void free_sweeps() noexcept;
+    void free_scf_graph() noexcept;
+    void free_levels() noexcept;
     /// Release the packed per-k tables and null the views into them.
     void free_tables();
     /// Destroy every owned handle, buffer and stream; safe on a partially
@@ -419,6 +479,9 @@ class DeviceBandSolver {
     int n_kpts_ = 0;
     double pref_ = 0; ///< 4π/√Ω, constant over k.
     std::vector<int> k_ng_, k_ncol_, k_nsub_;
+    /// Extents of the allocated tables: G modes, β columns, radial values,
+    /// seeds, β storage and widest column block. Zero without tables.
+    std::array<std::size_t, 6> table_shape_{};
     std::vector<std::size_t> k_goff_, k_coff_, k_fgoff_, k_soff_;
     int* d_idx_all_ = nullptr;
     double* d_tg_all_ = nullptr;
@@ -459,10 +522,13 @@ class DeviceBandSolver {
     // Keep both handles until release, after derivative publication.
     cudaGraph_t run_ = nullptr;
     cudaGraphExec_t scf_graph_ = nullptr;
-    double* d_levels_ = nullptr;
+    std::size_t level_count_ = 0;     ///< Allocated levels in d_levels_.
+    double* d_levels_ = nullptr;      ///< Levels, occupations, k-point weights.
+    double* d_occupations_ = nullptr; ///< View into d_levels_.
     FermiState* d_fermi_ = nullptr;
     double* h_spin_occ_ = nullptr;
     FermiState* h_fermi_ = nullptr;
+    bool owns_result_ = false; ///< The last graph wrote d_fermi_.
     cufftDoubleComplex* d_trial_ = nullptr;
     cufftDoubleComplex* d_hdelta_ = nullptr;
     cufftDoubleComplex* d_ovlp_ = nullptr; ///< cap scratch (⟨V|δ⟩).
