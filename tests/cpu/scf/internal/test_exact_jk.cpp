@@ -904,10 +904,10 @@ TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator)
     internal::ExactJK streamed;
     for (double omega : {0., .3})
     {
-        engine.prepare(ints.view(), 1024., false, omega);
+        engine.prepare(ints.view(), 4096., false, omega);
         ASSERT_FALSE(engine.cached());
         EXPECT_GT(engine.cache_bytes(), 0u);
-        EXPECT_LE(engine.cache_bytes(), .95 * 1024e6);
+        EXPECT_LE(engine.cache_bytes(), .95 * 4096e6);
         streamed.prepare(ints.view(), 0., false, omega);
         RealMatrix p = xt::zeros<double>({n, n});
         p(0, 0) = 1.;
