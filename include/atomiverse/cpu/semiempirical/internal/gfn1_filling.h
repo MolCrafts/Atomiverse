@@ -17,20 +17,30 @@ class Gfn1Filling {
     struct HartreeWidth {
         double value;
     };
-    Gfn1Filling(int orbitals, int pairs, double kelvin)
+    Gfn1Filling(int orbitals, int pairs, double kelvin, int unpaired = 0)
         : Gfn1Filling(
               orbitals, pairs,
-              HartreeWidth{electronic::internal::Gfn1Fermi::width(kelvin)}) {}
-    Gfn1Filling(int orbitals, int pairs, HartreeWidth width)
-        : pairs_(pairs), width_(width.value) {
+              HartreeWidth{electronic::internal::Gfn1Fermi::width(kelvin)},
+              unpaired) {
+        // xtb 6.8.0 fermismear uses xtb_mctc_constants::kB [Eh/K].
+        // Preserve the existing paired GFN1 and DFTB width convention.
+        if (unpaired && width_ > 0)
+            width_ = kelvin * 3.166808578545117e-6;
+    }
+    Gfn1Filling(int orbitals, int pairs, HartreeWidth width, int unpaired = 0)
+        : pairs_(pairs), unpaired_(unpaired), width_(width.value) {
         if (!std::isfinite(width_) || width_ < 0)
             throw std::invalid_argument("Invalid Fermi width");
-        if (orbitals <= 0 || pairs < 0 || pairs > orbitals)
+        if (orbitals <= 0 || pairs < 0 || pairs > orbitals || unpaired < 0
+            || unpaired > orbitals - pairs)
             throw std::invalid_argument(
                 "GFN1: electron count outside orbital capacity");
+        if (unpaired && width_ > 0)
+            alpha_.resize(orbitals);
         eps_.resize(orbitals);
         occ.assign(orbitals, 0.);
         std::fill_n(occ.begin(), pairs, 2.);
+        std::fill_n(occ.begin() + pairs, unpaired, 1.);
         scaled_.resize({occ.size(), occ.size()});
     }
 
@@ -45,35 +55,17 @@ class Gfn1Filling {
                     "GFN1: expected a finite sorted spectrum");
             eps_[i] = spectrum[i] * to_ha;
         }
-        if (width_ == 0 || pairs_ == 0
-            || pairs_ == static_cast<int>(occ.size()))
+        entropy = 0;
+        if (width_ == 0)
             return;
-        constexpr auto fd = electronic::Smearing::fermi_dirac;
-        // Sum deviations from integer filling so the residual retains its
-        // precision even when one ulp of the total exceeds the SCC gate.
-        electronic::internal::Gfn1Fermi fermi(
-            eps_.data(), static_cast<int>(eps_.size()), pairs_, width_);
-        for (int step = 0; step < 64; ++step) {
-            long double residual = 0;
-            double slope = 0;
-            entropy = 0;
-            for (std::size_t i = 0; i < occ.size(); ++i) {
-                const double x = (eps_[i] - fermi.ref) / width_ - fermi.mu;
-                const double tail =
-                    std::abs(x) > 50
-                        ? 0
-                        : electronic::smear_f_spinless(std::abs(x), fd);
-                occ[i] = 2 * (x < 0 ? 1 - tail : tail);
-                residual +=
-                    occ[i] - (i < static_cast<std::size_t>(pairs_) ? 2. : 0.);
-                slope += 2 * tail * (1 - tail);
-                entropy += electronic::smear_entropy_band(x, 0, 1, fd);
-            }
-            if (std::abs(residual) <= 1e-13)
-                return;
-            fermi.advance(static_cast<double>(residual), slope);
+        if (!unpaired_) {
+            entropy = channel(pairs_, 2, occ);
+            return;
         }
-        throw std::runtime_error("GFN1: Fermi electron count did not converge");
+        entropy = channel(pairs_ + unpaired_, 1, alpha_);
+        entropy += channel(pairs_, 1, occ);
+        for (std::size_t i = 0; i < occ.size(); ++i)
+            occ[i] += alpha_[i];
     }
 
     int active_columns() const {
@@ -85,7 +77,7 @@ class Gfn1Filling {
 
     // P is a Gram matrix. W can be indefinite and needs signed scaling.
     void density(const linalg::RealMatrix& C, linalg::RealMatrix& result,
-                 bool energy_weighted) {
+                 bool energy_weighted, int half_band = -1) {
         const int n = static_cast<int>(occ.size());
         const int active = active_columns();
         for (int j = 0; j < active; ++j) {
@@ -95,6 +87,23 @@ class Gfn1Filling {
                 scaled_(i, j) = w * C(i, j);
         }
         result.resize(C.shape());
+        // During SCC only entries within the overlap band are read.
+        // Form lower panels with the original leading dimension, including
+        // all occupied columns. Entries outside the band are unspecified.
+        if (!energy_weighted && half_band >= 0 && half_band < n - 1) {
+            constexpr int block = 128;
+            for (int j = 0; j < n; j += block) {
+                const int width = std::min(block, n - j);
+                const int rows = std::min(n - j, width + half_band);
+                const auto* panel = scaled_.data() + j;
+                linalg::internal::gemm('N', 'T', rows, width, active, 1., panel,
+                                       n, panel, n, 0., &result(j, j), n);
+                for (int k = j; k < j + width; ++k)
+                    for (int i = k + 1; i < std::min(n, k + half_band + 1); ++i)
+                        result(k, i) = result(i, k);
+            }
+            return;
+        }
         if (!energy_weighted) {
             linalg::internal::syrk_lower('N', n, active, 1., scaled_.data(), n,
                                          0., result.data(), n);
@@ -112,7 +121,45 @@ class Gfn1Filling {
     double entropy = 0;
 
   private:
-    int pairs_;
+    double channel(int count, int degeneracy, std::vector<double>& out) const {
+        if (count == 0 || count == static_cast<int>(out.size())) {
+            std::fill(out.begin(), out.end(), count ? degeneracy : 0);
+            return 0;
+        }
+        constexpr auto fd = electronic::Smearing::fermi_dirac;
+        // Sum deviations from integer filling so the residual retains its
+        // precision even when one ulp of the total exceeds the SCC gate.
+        electronic::internal::Gfn1Fermi fermi(
+            eps_.data(), static_cast<int>(eps_.size()), count, width_);
+        for (int step = 0; step < 64; ++step) {
+            long double residual = 0;
+            double slope = 0;
+            double spin_entropy = 0;
+            for (std::size_t i = 0; i < occ.size(); ++i) {
+                const double x = (eps_[i] - fermi.ref) / width_ - fermi.mu;
+                const double tail =
+                    std::abs(x) > 50
+                        ? 0
+                        : electronic::smear_f_spinless(std::abs(x), fd);
+                out[i] = degeneracy * (x < 0 ? 1 - tail : tail);
+                residual +=
+                    out[i]
+                    - (i < static_cast<std::size_t>(count) ? degeneracy : 0.);
+                slope += degeneracy * tail * (1 - tail);
+                spin_entropy +=
+                    degeneracy == 2
+                        ? electronic::smear_entropy_band(x, 0, 1, fd)
+                        : electronic::smear_entropy_spinor(x, 0, 1, fd);
+            }
+            if (std::abs(residual) <= 1e-13)
+                return spin_entropy;
+            fermi.advance(static_cast<double>(residual), slope);
+        }
+        throw std::runtime_error("GFN1: Fermi electron count did not converge");
+    }
+
+    int pairs_, unpaired_;
+    std::vector<double> alpha_;
     double width_;
     std::vector<double> eps_;
     linalg::RealMatrix scaled_;

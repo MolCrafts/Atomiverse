@@ -1,7 +1,7 @@
 /// @file tests/cpu/semiempirical/test_gfn1.cpp
 /// @brief Unit tests of `cpu::semiempirical::GFN1` (cpu/semiempirical/gfn1.h):
 ///        capability flags, the refusals of `launch()` (unsupported element,
-///        open shell), its published energy and its analytic forces.
+///        incompatible spin), its published energy and its analytic forces.
 ///        Pins live in regressions/semiempirical/gfn1-xtb and gfn1-xtb-forces;
 ///        table pins in basis_data/test_gfn1_tables.cpp.
 
@@ -55,12 +55,16 @@ TEST(GFN1, LaunchRejectsUnsupportedElement) {
     qm::expect_launch_rejects_fluorine(g, {"Z=9", "H/C/N/O"});
 }
 
-TEST(GFN1, LaunchRejectsOpenShell) {
+TEST(GFN1, LaunchRejectsIncompatibleSpin) {
     auto f = qm::make_h2();
     cpu::Context ctx;
-    GFN1 g{/*charge=*/0, /*multiplicity=*/3};
-    g.build({ctx, f});
-    EXPECT_THROW(g.launch({ctx, f, 0, 0}), std::runtime_error);
+    // H2 has four spatial orbitals. Seven electrons cannot form a quartet.
+    for (auto [charge, mult] :
+         {std::pair{0, -1}, {0, 0}, {0, 2}, {0, 5}, {-5, 4}, {1, 1}}) {
+        GFN1 g(charge, mult);
+        g.build({ctx, f});
+        EXPECT_THROW(g.launch({ctx, f, 0, 0}), std::invalid_argument);
+    }
 }
 
 TEST(GFN1, LaunchPublishesFiniteNegativeEnergy) {
@@ -107,7 +111,7 @@ TEST(Gfn1, UpdateGeometryRefreshesMatricesInPlace) {
     auto f = qm::make_water();
     cpu::semiempirical::internal::Gfn1System sys;
     const int* z = f.span(kAtom_atomic_number);
-    cpu::semiempirical::internal::prepare_basis(sys, z, f.nlocal(), 0);
+    cpu::semiempirical::internal::prepare_basis(sys, z, f.nlocal(), 0, 1);
     StorageReal* x = f.span(kAtom_x);
     const auto saved = x[1];
     const auto* overlap = sys.S.data();
@@ -132,4 +136,20 @@ TEST(Gfn1, UpdateGeometryRefreshesMatricesInPlace) {
         EXPECT_NE(displaced[i], initial[i]);
         EXPECT_NEAR(restored[i], initial[i], 1e-12);
     }
+}
+
+TEST(Gfn1, UpdateGeometryLimitsCoordinationButRetainsCoulombTail) {
+    namespace detail = cpu::semiempirical::internal;
+    detail::Gfn1System sys;
+    const int z[] = {1, 1};
+    StorageReal x[] = {0, 13};
+    const StorageReal zero[] = {0, 0};
+    detail::prepare_basis(sys, z, 2, 0, 3);
+    detail::update_geometry(sys, x, zero, zero, z, 1.);
+    EXPECT_GT(sys.cn[0], 0);
+    x[1] = 14;
+    detail::update_geometry(sys, x, zero, zero, z, 1.);
+    EXPECT_EQ(sys.cn[0], 0);
+    EXPECT_EQ(sys.cn[1], 0);
+    EXPECT_GT(sys.gamma[sys.atom_sh0[1]], 0);
 }

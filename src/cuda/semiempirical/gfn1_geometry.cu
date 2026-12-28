@@ -4,11 +4,15 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
+#include "atomiverse/electronic/internal/gfn1_range.h"
 #include <cmath>
 #include <numbers>
 
 namespace ATV::cuda::semiempirical::internal {
 namespace {
+using ATV::electronic::internal::kShortRangeBohr;
+using ATV::electronic::internal::screen_primitive;
+
 using G = Gfn1Geometry;
 using namespace ATV::cpu::semiempirical::basis_data;
 static_assert(kGfn1GExp == 2 && kGfn1RepKExp == 1.5);
@@ -40,6 +44,8 @@ __global__ void onsite_terms(G g, int nat) {
             continue;
         G::Vector d;
         const double r = sqrt(separation(g, a, b, d));
+        if (r > kShortRangeBohr)
+            continue;
         cn += coordination(r, g.atoms[a].rcov + g.atoms[b].rcov);
         double exponent;
         rep += repulsive(g.atoms[a], g.atoms[b], r, exponent);
@@ -89,6 +95,8 @@ __global__ void matrices(G g, int m, int n) {
                 const auto p = g.primitives[l];
                 for (int z = v.first; z < v.first + v.count; ++z) {
                     const auto q = g.primitives[z];
+                    if (screen_primitive(p.exponent, q.exponent, rr))
+                        continue;
                     const double invsum = 1 / (p.exponent + q.exponent);
                     const double mu = p.exponent * q.exponent * invsum;
                     const double norm = std::numbers::pi * invsum;
@@ -160,14 +168,17 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p,
         const auto B = g.atoms[b];
         G::Vector d;
         const double rr = separation(g, a, b, d), r = sqrt(rr);
-        const double rcov = A.rcov + B.rcov;
-        const double f = coordination(r, rcov);
-        double exponent;
-        const double rep = repulsive(A, B, r, exponent);
-        // Radial derivatives divided by r, multiplied by A-B below.
-        double radial = -(response[a] + response[b]) * f * (1 - f) * kGfn1D3k1
-                            * rcov / (rr * r)
-                        - rep * (1 + kGfn1RepKExp * exponent) / rr;
+        double radial = 0;
+        if (r <= kShortRangeBohr) {
+            const double rcov = A.rcov + B.rcov;
+            const double f = coordination(r, rcov);
+            double exponent;
+            const double rep = repulsive(A, B, r, exponent);
+            // Radial derivatives divided by r, multiplied by A-B below.
+            radial = -(response[a] + response[b]) * f * (1 - f) * kGfn1D3k1
+                         * rcov / (rr * r)
+                     - rep * (1 + kGfn1RepKExp * exponent) / rr;
+        }
         const double t = sqrt(r / (A.radius + B.radius));
         for (int i = 2 * a; i < 2 * a + 2; ++i)
             for (int j = 2 * b; j < 2 * b + 2; ++j) {

@@ -4,8 +4,10 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/electronic/internal/gfn1_range.h"
 #include "gfn1_geometry.h"
 #include "gfn1_mixing.h"
+#include "gfn1_predictor.h"
 #include "gfn1_single_point.h"
 #include "gfn1_symmetry.h"
 
@@ -31,6 +33,10 @@ namespace ATV {
 namespace cpu {
 namespace semiempirical {
 namespace {
+using ATV::electronic::internal::kPairRangeBohr;
+using ATV::electronic::internal::kShortRangeBohr;
+using ATV::electronic::internal::kSwitchWidthBohr;
+using ATV::electronic::internal::screen_primitive;
 
 using basis_data::kGfn1D3a1;
 using basis_data::kGfn1D3a2;
@@ -95,19 +101,13 @@ void ov3d_grad(int lxa, int lya, int lza, double alpha, const double A[3],
     ds_dA[2] = Ix * Iy * dIz;
 }
 
-// Beyond this separation one Cartesian exp(-mu * dx²) rounds to zero
-// even in the subnormal range. Its derivative has the same factor.
-bool primitive_underflows(double alpha, double beta, double max_delta2) {
-    return alpha * beta * max_delta2 > 746. * (alpha + beta);
-}
-
 void add_shell_block(const Shell& a, const double A[3], const Shell& b,
                      const double B[3], linalg::RealMatrix& S,
                      linalg::RealMatrix& H, double hij) {
-    double max_delta2 = 0;
+    double r2 = 0;
     for (int k = 0; k < 3; ++k) {
         const double delta = A[k] - B[k];
-        max_delta2 = std::max(max_delta2, delta * delta);
+        r2 += delta * delta;
     }
     int pa[3][3] = {}, pb[3][3] = {};
     for (int ia = 0; ia < a.nao; ++ia)
@@ -119,7 +119,7 @@ void add_shell_block(const Shell& a, const double A[3], const Shell& b,
             double sij = 0;
             for (const auto& p : a.prim)
                 for (const auto& q : b.prim) {
-                    if (primitive_underflows(p.a, q.a, max_delta2))
+                    if (screen_primitive(p.a, q.a, r2))
                         continue;
                     sij += p.c * q.c
                            * ov3d(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,
@@ -141,7 +141,7 @@ double gamma_ko(double r, double eta_a, double eta_b) {
 }
 
 double d3_cn(double r, double rcovab) {
-    if (r < 1e-14)
+    if (r < 1e-14 || r > kShortRangeBohr)
         return 0;
     const double ee = std::exp(-kGfn1D3k1 * (rcovab / r - 1.0));
     return 1.0 / (1.0 + ee);
@@ -172,7 +172,8 @@ double pair_hscale(const Gfn1System& sys, int i, int j) {
 } // namespace
 
 namespace internal {
-void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge) {
+void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge,
+                   int multiplicity) {
     sys.n_at = n_at;
     sys.el.resize(static_cast<std::size_t>(n_at));
     sys.xyz.resize(static_cast<std::size_t>(n_at));
@@ -186,10 +187,14 @@ void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge) {
     if (n_elec < 0 || n_elec > capacity)
         throw std::invalid_argument(
             "GFN1: charge puts electron count outside orbital capacity");
-    if (n_elec % 2 != 0)
-        throw std::runtime_error(
-            "GFN1: closed shell requires an even electron count");
-    sys.n_occ = static_cast<int>(n_elec / 2);
+    if (multiplicity < 1)
+        throw std::invalid_argument("GFN1: multiplicity must be positive");
+    sys.unpaired = multiplicity - 1;
+    if (sys.unpaired > n_elec || (n_elec - sys.unpaired) % 2 != 0
+        || sys.unpaired > capacity - n_elec)
+        throw std::invalid_argument("GFN1: multiplicity incompatible with "
+                                    "electron count or orbital capacity");
+    sys.n_occ = static_cast<int>((n_elec - sys.unpaired) / 2);
 
     sys.atom_sh0.resize(static_cast<std::size_t>(n_at) + 1, 0);
     sys.sh.reserve(2 * static_cast<std::size_t>(n_at));
@@ -309,7 +314,7 @@ double repulsive_e(const Gfn1System& sys) {
             const double dy = A[1] - B[1];
             const double dz = A[2] - B[2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (r < 1e-12)
+            if (r < 1e-12 || r > kShortRangeBohr)
                 continue;
             const double kexp =
                 std::sqrt(ea.alpha * eb.alpha) * std::pow(r, kGfn1RepKExp);
@@ -339,18 +344,20 @@ struct ThermalScc {
     linalg::RealVector energies;
     std::optional<internal::FactoredOrbitals> orbitals;
     std::optional<internal::Gfn1Filling> filling;
-    double tolerance = 0;
-    double shell_boost = 0;
+    internal::Gfn1Predictor predictor;
+    int overlap_band = 0;
+    double target = 0, tolerance = 0;
+    double shell_boost = 0, relaxation = 0;
     internal::SccResidual criterion{out.residual, tolerance};
     SccDriver scc;
 
-    void prepare(double kelvin) {
+    void prepare() {
         const int n = sys.n_ao;
+        predictor.resize(n);
         orbitals.emplace(n);
         energies.resize({static_cast<std::size_t>(n)});
         for (auto* matrix : {&H, &out.P, &out.W})
             matrix->resize(sys.S.shape());
-        filling.emplace(n, sys.n_occ, kelvin);
         ao_shift.resize(n);
         q_out.resize(sys.n_sh);
         q_at.resize(sys.n_at);
@@ -395,11 +402,21 @@ struct ThermalScc {
                 }});
         scc.on(Phase::diagonalize)
             .add(SccStep{Phase::diagonalize, "scc_diagonalize", [this] {
-                             orbitals->diagonalize(H, energies);
-                             filling->fill(energies);
+                             // A predictor iteration can never satisfy SccResidual.
+                             tolerance = predictor.active() ? 0. : target;
+                             if (predictor.active()) {
+                                 predictor.density(sys.S, H, energies, *filling,
+                                                   out.P, out.W);
+                                 return;
+                             }
+                             orbitals->diagonalize(
+                                 H, energies, [this](const auto& spectrum) {
+                                     filling->fill(spectrum);
+                                     return filling->active_columns();
+                                 });
                              orbitals->backtransform(H,
                                                      filling->active_columns());
-                             filling->density(H, out.P, false);
+                             filling->density(H, out.P, false, overlap_band);
                          }});
         scc.on(Phase::charges)
             .add(SccStep{
@@ -409,10 +426,14 @@ struct ThermalScc {
                     for (int i = 0; i < sys.n_sh; ++i) {
                         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
                         double pop = 0;
-                        for (int ia = 0; ia < si.nao; ++ia)
-                            for (int nu = 0; nu < sys.n_ao; ++nu)
-                                pop += out.P(nu, si.ao0 + ia)
-                                       * sys.S(nu, si.ao0 + ia);
+                        for (int ia = 0; ia < si.nao; ++ia) {
+                            const int mu = si.ao0 + ia;
+                            const int end =
+                                std::min(sys.n_ao, mu + overlap_band + 1);
+                            for (int nu = std::max(0, mu - overlap_band);
+                                 nu < end; ++nu)
+                                pop += out.P(nu, mu) * sys.S(nu, mu);
+                        }
                         out.electron_count += pop;
                         // Electron excess Δn = pop − n0 (DFTB2 / GFN2 / tblite SCC).
                         q_out[static_cast<std::size_t>(i)] = pop - si.n0;
@@ -453,19 +474,36 @@ struct ThermalScc {
                 q_out[i] += shell_boost * (q_out[i] - out.q[i] - mean);
         }
         out.q = mixer->next(out.q, q_out);
+        if (predictor.active()) {
+            predictor.advance(out.residual);
+            if (!predictor.active())
+                mixer->reset(sys.n_sh, relaxation);
+        }
     }
     void solve(Runtime& host, int max_scc, double scc_tol, double mix_beta,
                bool want_grad) {
         if (max_scc < 0 || !std::isfinite(scc_tol) || !(scc_tol > 0))
             throw std::invalid_argument(
                 "GFN1: invalid SCC budget or tolerance");
-        tolerance = scc_tol;
+        target = scc_tol;
+        relaxation = mix_beta;
+        predictor.start(sys, max_scc);
         auto& q = out.q;
         std::fill(q.begin(), q.end(), 0.);
         mixer->reset(sys.n_sh, mix_beta);
         shell_boost = 1 - mix_beta; // Neutral relaxation 1 - (1 - β)².
         // S = L L^T is independent of the SCC charge shifts.
         orbitals->factor(sys.S);
+        // Measure exact support once. Wide panels cost more than dense SYRK.
+        overlap_band = 0;
+        for (int j = 0; j < sys.n_ao; ++j)
+            for (int i = sys.n_ao - 1; i > j + overlap_band; --i)
+                if (sys.S(i, j) != 0.) {
+                    overlap_band = i - j;
+                    break;
+                }
+        if (overlap_band + 128 >= sys.n_ao / 2)
+            overlap_band = sys.n_ao - 1;
         out.residual = 0;
         out.iterations = scc.run_nested(host.context(), host.frame(), max_scc);
         if (!scc.converged())
@@ -474,6 +512,9 @@ struct ThermalScc {
                 "e >= scc_tol {:.12e}); raise max_scc or lower mix_beta",
                 max_scc, out.residual, scc_tol));
 
+        // H0 and its derivatives can extend beyond nonzero overlaps.
+        if (overlap_band < sys.n_ao - 1)
+            filling->density(H, out.P, false);
         // At fixed N the occupation derivative cancels against -T dS.
         if (want_grad)
             filling->density(H, out.W, true);
@@ -587,7 +628,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
             const double qg = q[static_cast<std::size_t>(i)]
                               * q[static_cast<std::size_t>(j)] * dgdR;
 
-            const double max_delta2 = std::max({dx * dx, dy * dy, dz * dz});
+            const double r2 = dx * dx + dy * dy + dz * dz;
             int pb[3][3] = {};
             for (int ib = 0; ib < sj.nao; ++ib)
                 cart_pow(sj.l, ib, pb);
@@ -597,7 +638,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
                     double ds[3] = {0, 0, 0};
                     for (const auto& p : si.prim) {
                         for (const auto& qq : sj.prim) {
-                            if (primitive_underflows(p.a, qq.a, max_delta2))
+                            if (screen_primitive(p.a, qq.a, r2))
                                 continue;
                             double sp = 0;
                             double dsp[3];
@@ -647,7 +688,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
             const double dy = A[1] - B[1];
             const double dz = A[2] - B[2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (r < 1e-14)
+            if (r < 1e-14 || r > kShortRangeBohr)
                 continue;
             const double dir[3] = {dx / r, dy / r, dz / r};
             const double rcov = ra + rb;
@@ -716,9 +757,9 @@ struct GFN1::Workspace {
         // The CP2K subset lacks C and N. Use the full molecular BJ references.
         d3.pos = sys.xyz;
         double e_disp = 0;
-        std::fill(forces.begin(), forces.end(), std::array<double, 3>{});
         d3.evaluate(gpw::d3_molecular_reference(), kGfn1D3s6, kGfn1D3s8,
-                    kGfn1D3a1, kGfn1D3a2, 40., 94.2, e_disp, forces);
+                    kGfn1D3a1, kGfn1D3a2, kShortRangeBohr, kPairRangeBohr,
+                    e_disp, forces, nullptr, kSwitchWidthBohr);
         if (want_grad) {
             nuclear_gradient(sys, thermal.out, type, grad_ha_bohr, dEdh, dEdcn);
             internal::Gfn1Symmetry symmetry;
@@ -772,7 +813,10 @@ void GFN1::build(const BuildContext& ctx) {
         return;
     const int* type = f.span(kAtom_atomic_number);
     try {
-        prepare_basis(w.thermal.sys, type, n, charge);
+        auto& sys = w.thermal.sys;
+        prepare_basis(sys, type, n, charge, multiplicity);
+        w.thermal.filling.emplace(sys.n_ao, sys.n_occ, electronic_temperature,
+                                  sys.unpaired);
     } catch (const std::logic_error&) {
         w.invalid_basis = std::current_exception();
         return;
@@ -788,7 +832,7 @@ void GFN1::build(const BuildContext& ctx) {
         w.energy = units::convert(1., to.energy(), from.energy());
         w.force = units::convert(1., to.force(), from.force());
     }
-    w.thermal.prepare(electronic_temperature);
+    w.thermal.prepare();
     w.d3.resize(n);
     std::copy_n(type, n, w.d3.z.begin());
     w.grad_ha_bohr.resize(n);
@@ -822,10 +866,6 @@ void GFN1::launch(const LaunchContext& ctx) {
         throw std::invalid_argument("GFN1: empty frame");
     if (!(mix_beta > 0.0) || mix_beta > 1.0)
         throw std::invalid_argument("GFN1: mix_beta must be in (0, 1]");
-    if (multiplicity != 1)
-        throw std::runtime_error(
-            "GFN1: open shell (multiplicity!=1) is not a product path; "
-            "closed-shell only (see queue spin-gfn-xtb)");
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);
@@ -841,8 +881,7 @@ void GFN1::launch(const LaunchContext& ctx) {
     electron_count_ = out.electron_count;
     entropy_ = out.entropy;
 
-    energy_ = internal_energy_
-              - units::kB_ev_per_k * electronic_temperature * entropy_;
+    energy_ = internal_energy_ - thermal.filling->ts_eh() * units::kHartreeInEv;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
     f.meta.get(kEnergy) += energy_ * work_->energy;

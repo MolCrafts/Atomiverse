@@ -9,6 +9,7 @@
 /// (the dC6/dCN chain). Energies are in Hartree, forces in Hartree/Bohr.
 
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/core/dispersion/internal/d3_switch.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -1015,7 +1016,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
                                     double cn_cutoff, double pair_cutoff,
                                     double& energy,
                                     std::vector<std::array<double, 3>>& forces,
-                                    const D3ZeroDamping* zero) {
+                                    const D3ZeroDamping* zero, double width) {
     const auto n = z.size();
     energy = 0;
     std::fill(forces.begin(), forces.end(), std::array<double, 3>{});
@@ -1115,6 +1116,8 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
                 gdisp =
                     -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
             }
+            ATV::dispersion::internal::switch_d3_pair(r2, pair_cutoff, width,
+                                                      edisp, gdisp);
             energy -= c6 * edisp;
             dedcn[i] -= di * edisp;
             dedcn[j] -= dj * edisp;

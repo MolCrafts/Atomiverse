@@ -352,8 +352,8 @@ largest exponent. The derivative of a weight is the weight times its
 logarithmic slope minus the weighted mean slope inside the same product.
 Contract the ordered pairs at half weight for energy and full weight
 for the gradient on each center. The final pass adds both centers’
-coordination responses. The independent cutoffs are 40 Bohr for CN and
-94.2 Bohr for pairs. Work is quadratic in atoms with linear extra storage.
+coordination responses. The independent cutoffs are 25 Bohr for CN and
+50 Bohr for pairs. Work is quadratic in atoms with linear extra storage.
 This implements the two-body observable of xtb 6.8.0
 `src/disp/dftd3.f90::d3_gradient` with the GFN1 damping parameters.
 
@@ -403,3 +403,155 @@ first order. Diagonalizing Xᵀ H X and back-transforming with X solves the
 same generalized eigenproblem H C = S C ε in the full orbital space.
 The correction costs three O(N³) matrix products and reuses the existing
 O(N²) scratch. The Jacobi and SCC stopping criteria stay unchanged.
+
+## Integer open shells
+
+`spin-pins.jsonl` contains native xtb 6.8.0 (103e542) API 20000 results.
+Run from the repository root with xtb on PATH and XTB_LIB set to the
+absolute path of libxtb.so.6.8.0. Keep the native iteration log separate
+from the JSON output.
+
+```bash
+set -eu
+out=regressions/semiempirical/gfn1-xtb/spin-pins.jsonl
+group=$(mktemp)
+trap 'rm -f "$group"' EXIT
+: > "$out"
+for spec in neutral-doublet:0:1 cation-doublet:1:1 neutral-triplet:0:2; do
+    IFS=: read -r deck charge uhf <<< "$spec"
+    python tools/tb_oracle/pin_gfn1_fermi.py --library "$XTB_LIB" \
+        --inputs "tools/tb_oracle/inputs/xtb/gfn1_spin/$deck" \
+        --temperatures-k 0 --charge "$charge" --uhf "$uhf" \
+        --accuracy 0.0001 --max-iter 500 --output "$group"
+    cat "$group" >> "$out"
+done
+python regressions/semiempirical/gfn1-xtb/check_spin.py
+```
+
+Following xtb src/scf_module.F90 (scf) and src/scc_core.f90 (occu,
+scc and dmat), u = multiplicity − 1 is the native unpaired count.
+The first (N − u)/2 orbitals have occupation two and the next u have
+occupation one. Both spins share C, so the total density is
+P = C diag(f) Cᵀ and the energy-weighted density is W = C diag(f ε) Cᵀ.
+One diagonalization per iteration suffices. The contractions cost
+O(A² k) for A basis functions and k occupied orbitals. Fixed occupations
+give zero entropy and no occupation derivative in the gradient.
+
+NO has a degenerate singly occupied and empty π pair even off axis.
+Compare spin-summed observables, never the orientation of an eigenvector.
+Bent NH₂ and distorted H₂O⁺ give independent gapped doublets. Both
+degenerate O₂ frontier orbitals are singly occupied. Bent CH₂ tests
+promotion and H₂ has no beta electrons.
+
+Both calculations request 0 K and allow 500 iterations. Native accuracy
+0.0001 gives thresholds of 1e-10 Eh and 2e-9 e. Atomiverse requires
+maximum shell residual below 1e-11 e. The replay checks energy within
+1e-4 eV, every signed force (negative gradient) within 1e-4 eV/Å,
+each charge and occupation within 1e-5 e and electron totals within
+1e-9 e. Integer occupations and zero entropy must also match exactly.
+The same command replays the thermal archive including the methane gate.
+
+### Molecular range conventions and cluster replay
+
+For spin and singlet calculations use xtb 6.8.0
+`src/scf_module.F90::scf` at accuracy 0.0001. Screen Gaussian products
+when αβR²/(α+β) exceeds 25 in both overlap and gradient. Truncate
+repulsion and both coordination numbers at 25 Bohr. Keep the full
+Klopman–Ohno interaction.
+Following `src/disp/cutoff.f90::smooth_cutoff`, multiply the pair energy by
+s = x³(10 − 15x + 6x²), with x = clamp((50 − R)/0.05, 0, 1) in Bohr.
+The radial force is sF − E ds/dR. The coordination response scales by s.
+This adds constant work per pair and no extra workspace.
+
+To reproduce the 381-atom doublet, place the six atoms in
+`gfn1_formamide.h` at each translation 9(i,j,k) Å for i,j,k from 0 to 3,
+i varying fastest. Replace the final molecule by the neutral NH₂ doublet
+deck at (27,27,27) Å. Use the pin command above with charge 0, uhf 1 and
+the same 0 K limits. For the 288-atom singlet control place 48 formamides
+at (12i,0,0) Å with uhf 0. Adding the same NH₂ at (576,0,0) Å gives the
+291-atom doublet control. Compare all three through `GFN1.forces(frame)`
+with the same vector checks as the small cases.
+
+### CPU charge predictor and size sweep
+
+The CPU predictor reduces early diagonalization work for weakly coupled
+groups. It cuts the AO matrix at atom boundaries where every crossing
+overlap has magnitude at most 0.01. It uses the partition only when no
+block exceeds half the AO dimension and the LAPACK work array fits in
+the density buffer.
+
+For each block solve \(H_b C_b = S_b C_b \epsilon_b\) with LAPACK DSYGVD.
+The shell shifts in \(H_b\) include all atoms. Sort the combined spectrum,
+fill once for the whole molecule and scatter the occupations back to form
+\(P_b=C_b\,\mathrm{diag}(f_b)C_b^T\). This costs
+\(O(n^2 + \sum_b n_b^3)\) per estimate for \(n\) AOs and block sizes
+\(n_b\). The predictor ends below a shell residual of 1e-9 e or after
+half the iteration budget, capped at one maximum mixer history. Clear the
+mixer history at the transition. Only the full Hamiltonian and overlap
+can pass the original SCC test and supply the energy and gradient.
+The approximation affects the starting charges for refinement.
+
+With Atomiverse installed, xtb 6.8.0 on PATH and its matching libxtb.so
+on the library path, run from the repository root.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 GFORTRAN_UNBUFFERED_ALL=y \
+  python benchmarks/compare/gfn1-spin/compare.py
+```
+
+The speed case is a bonded zigzag CₙH₂ₙ₊₁ doublet at 300 K. Start with
+64, 128 and 256 carbons and increase by 128 until either force call
+takes at least 120 seconds. Use the last size below that limit for
+alternating measurements. Check the public energy call against the
+force call and compare both with the xtb single point. The xtb time
+includes XYZ parsing and result extraction. The two programs use
+different SCC residual definitions as printed in the settings.
+
+For separate controls the script uses the archived formamide and NH₂ coordinates at 0 K.
+It adds the radical after 12, 24, 48 and 96 formamides spaced 12 Å
+apart, then runs the compact doublet above. Each pair of force calls
+uses the spin replay gates above. Discard the warmup pair for each size.
+
+### Thermal open shells
+
+Reproduce `thermal-spin-pins.jsonl` with xtb 6.8.0 (103e542) on PATH
+and LIBXTB pointing to its libxtb.so.6.8.0. Run from the repository root.
+
+```sh
+for spec in 'doublet 1 0' 'triplet 2 0' 'cation 1 1'
+do
+    set -- $spec
+    python tools/tb_oracle/pin_gfn1_fermi.py --library "$LIBXTB" \
+        --inputs "tools/tb_oracle/inputs/xtb/gfn1_spin/$1" \
+        --temperatures-k 0 300 10000 20000 --charge "$3" --uhf "$2" \
+        --accuracy 0.0001 --max-iter 500 --output "$1.jsonl"
+done
+cat doublet.jsonl triplet.jsonl cation.jsonl > thermal-spin-pins.jsonl
+python regressions/semiempirical/gfn1-xtb/check_spin.py
+```
+
+In xtb 6.8.0 `src/scc_core.f90::fermismear` uses
+`xtb_mctc_constants::kB`. Its value in Eh/K can also be checked from
+the two lowest H₂⁺ levels with nonzero occupations at 20000 K using
+(ε₂ − ε₁) / [T log((1/f₂ − 1)/(1/f₁ − 1))] = 3.166808578545117e-6.
+Use this width for both open-shell Fermi levels and the entropy term.
+The singlet convention is unchanged. At fixed spin counts the two
+chemical potential terms μσ dNσ vanish and the entropy derivative
+cancels the change of occupations. Thus the same P and signed W
+contractions give free-energy forces. Each additional chemical potential
+iteration costs O(A) with one extra vector for the alpha occupations.
+The predictor fills the sorted union of all blocks before scattering.
+
+Require absolute errors at most 1e-7 Eh in free energy, 1e-6 Eh/Bohr
+per signed force and 1e-6 e per charge. Retain the occupation, trace
+and SCC gates above. The C API returns spin sums, so test the individual
+entropy contributions on degenerate spectra and check U = A + TS on
+the public results. A paired singlet on the triplet CH₂ deck must fail.
+
+For intermediate Mulliken populations, let b be the largest |i−j| with
+nonzero overlap Sᵢⱼ. Only those entries within the band contribute to
+Σⱼ Pᵢⱼ Sⱼᵢ. For narrow bands, multiply panels of C√f against their
+neighbouring rows, retaining all active columns k. This costs
+O(n k (b + panel width)) per iteration. Wide bands retain dense SYRK.
+The converged density is always complete because derivatives can be
+nonzero even where the overlap vanishes.

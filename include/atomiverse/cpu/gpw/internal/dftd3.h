@@ -156,10 +156,11 @@ struct D3MolecularWorkspace {
     /// @param energy Output energy [Hartree].
     /// @param forces Output forces [Hartree/Bohr], presized by the caller.
     /// @param zero Select zero damping instead of BJ (a1 and a2 unused).
+    /// @param width Smooth pair cutoff width [Bohr], zero for a hard cutoff.
     void evaluate(const D3MolecularReference& ref, double s6, double s8,
                   double a1, double a2, double cn_cutoff, double pair_cutoff,
                   double& energy, std::vector<std::array<double, 3>>& forces,
-                  const D3ZeroDamping* zero = nullptr);
+                  const D3ZeroDamping* zero = nullptr, double width = 0);
 };
 
 /// @brief PBE-D3 (zero damping) dispersion energy and forces.
