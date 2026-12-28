@@ -126,7 +126,6 @@ def replay(row, pins, geometries):
             ("wrapped", seed[1] + image[1], seed[2]),
             ("restored", 0, row),
         ]
-    if pbesol:
         frame["atoms"]["x"][0] += seed[1][0]
     method.build(frame)
     energy_atol = 1e-6 if pbesol else ENERGY_ATOL_HA

@@ -182,6 +182,9 @@ def test_forces_publishes_and_owns_array(h):
         np.testing.assert_allclose(frame["atoms"]["f" + axis], displaced[:, i])
     frame["atoms"]["x"][0] = 2.8
     np.testing.assert_allclose(method.forces(frame), saved, atol=1e-12, rtol=1e-12)
+    replacement = method.forces(hydrogen(shift=0.1))
+    assert not np.allclose(replacement, saved)
+    np.testing.assert_allclose(replacement, snapshot, atol=1e-12, rtol=1e-12)
     np.testing.assert_array_equal(displaced, snapshot)
     np.testing.assert_array_equal(forces, saved)
 
