@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -213,7 +214,10 @@ void PairSDK::launch(const LaunchContext& ctx) {
                                 (dx * factor).store_unaligned(u);
                                 (dy * factor).store_unaligned(v);
                                 (dz * factor).store_unaligned(w);
-                                for (int l = 0; l < lanes; ++l) {
+                                // Visit only interacting lanes, in row order.
+                                for (auto bits = active.mask(); bits;
+                                     bits &= bits - 1) {
+                                    const int l = std::countr_zero(bits);
                                     const int j = rows.neighbors[k + l];
                                     fx[j] -= u[l];
                                     fy[j] -= v[l];
