@@ -829,10 +829,8 @@ reason — before it, the periodic sum could not be pinned against any external
 engine. Default behaviour is bit-identical to the previous hard-coded 94.2
 Bohr (gated in `test_dftb2_dispersion_d3.cpp`).
 
-The residual 2.2e−7 eV is the **coordination-number** cutoff: ATV drives CN
-and the pair sum from one radius, simple-dftd3 uses a separate 40 Bohr CN
-cutoff. CN enters only through the interpolated \(C_6(\mathrm{CN})\), so the
-effect is third-order small. See Gaps.
+The historical 2.2e−7 eV residual used a common radius for CN and pairs.
+The current Grimme path caps CN at 40 Bohr and retains every increment.
 
 ### Oracle
 
@@ -908,15 +906,8 @@ The oracle pin fixes the number; these fix the *structure* of the sum:
 
 1. **Orthorhombic only.** `d3_periodic` reads `box.length(d)` and throws on a
    triclinic cell. General-lattice image enumeration is owed.
-2. **One CN cutoff.** ATV drives the coordination number from the same radius
-   as the pair sum; simple-dftd3 uses a separate (40 Bohr) CN cutoff. Worth
-   2.2e-7 eV here. Splitting the two would close the pin to ~1e-12 like the
-   molecular case.
-3. **No ATM.** Three-body \(C_9\) is off on both sides (`s9 = 0`), so this
-   pins the two-body lattice sum only.
-4. **Not gated against a periodic DFTB+ run.** The dispersion model is pinned
-   against the engine DFTB+ itself calls, but no end-to-end DFTB+ periodic
-   DFTB2+D3 total energy is pinned — no `dftb+` binary exists on this host.
+The historical comparison isolates pairs. The ATM section below adds
+periodic total energies, forces and stress against DFTB+ 26.1.
 
 ### Perf
 
@@ -1514,3 +1505,114 @@ The client checks total energy within 1e-6 eV, each force within
 1e-5 eV/Å and all nine mechanical stress entries within 1e-5 eV/Å³.
 It checks the neutral populations and SCC residual within 1e-11 e and
 requires the unscaled control to miss the energy bound.
+
+## Restricted molecular Fermi filling
+
+Reproduce `fermi.jsonl` with DFTB+ 26.1 and the original licensed mio-1-1
+and 3ob-3-1 directories. The pin records SHA-256 digests for each ordered
+pair and the HSD template. Positions in the record are Å. The deck supplies
+Bohr directly using 0.529177210903 Å per Bohr to avoid the independent
+GenFormat conversion. The width is kBT in Ha, with SCC tolerance 1e-12 e
+and a 200 iteration limit.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python tools/tb_oracle/pin_dftb2_fermi.py --executable "$(command -v dftb+)" \
+  --mio-dir "$SK_MIO" --threeob-dir "$SK_3OB" --scratch "$TMPDIR" \
+  --output regressions/semiempirical/dftb2/fermi.jsonl
+python regressions/semiempirical/dftb2/fermi.py
+PYTHONPATH=. python benchmarks/compare/dftb2-fermi/time_forces.py --mio-dir "$SK_MIO"
+```
+
+DFTB+ `dftb/etemp.F90` (`Efilling`, `electronCount`, `electronFill`) and
+`dftbplus/main.F90` (`getFillingsAndBandEnergies`, `getMullikenPopulation`)
+define the spin factors. Each SCC diagonalization uses the same factored
+overlap. A bracketed Newton solve enforces Σn = N with n = 2f, summing
+deviations from integer filling. P = C diag(n) Cᵀ supplies diag(PS) in
+quadratic time. As in `dftb/densitymatrix.F90`, the gradient also uses
+W = C diag(nε) Cᵀ. The density products cost O(M²a) for M basis functions
+and a active columns. W uses signed weights and is formed once after SCC.
+At fixed N, the occupation term in dU cancels T dS. The Frame publishes
+F = Tr(PH⁰) + ΔqᵀγΔq/2 + Erep − TS, plus optional molecular dispersion.
+
+The stretched H₂ and asymmetric water pins exercise fractional occupations.
+Ethylene checks the carbon p shell used in the timing deck. That deck
+builds a planar all-trans C₂₅₆H₂₅₈ chain with alternating 1.34 and 1.46 Å
+bonds, 1.09 Å C–H distances and 120° angles. Adjust its length with
+`--double-bonds`. Both programs use the same coordinates and kBT = 0.01 Ha.
+The short H₂ bond controls zero temperature. Compare `results.tag` Mermin
+energy and `detailed.out` total energy and TS to 1e-8 Ha each, S/kB to
+1e-8 divided by the positive width (exact zero at 0 K), every tagged
+occupation, gross charge and electron count to 1e-8 e and every signed
+force component to 1e-7 Ha/Bohr. Substituting U for F must fail on stretched H₂.
+
+## DFTB2 Axilrod–Teller–Muto dispersion
+
+Use DFTB+ 26.1 with simple-dftd3 1.7.0 and set `MIO` to the mio-1-1
+directory. Generate the paired reference from the repository root with
+
+```sh
+python tools/tb_oracle/pin_dftb2_atm.py --executable "$(command -v dftb+)" \
+  --sk-dir "$MIO" --input tools/tb_oracle/inputs/dftbplus/dftb2-atm \
+  --scratch "${TMPDIR:-/tmp}" --output regressions/semiempirical/dftb2/atm.jsonl
+python regressions/semiempirical/dftb2/atm.py
+```
+
+The water dimer, nonplanar trimer and two orthorhombic cells use
+`Dispersion = DftD3`, rational BJ damping and matched `Cutoff` and
+`CutoffCN` of 40 Bohr. The dimer also checks the default pair cutoff.
+The GEN writer corrects for the DFTB+ length constant as in the diamond
+case. Each record pairs `Threebody = No` and `Yes` with input hashes,
+SCC results, tagged Mermin energy at zero temperature, Cartesian forces
+and periodic stress (Fortran order), and the printed dispersion energy
+from `detailed.out`. Units are eV and Å.
+
+DFTB+ `src/dftbp/extlibs/sdftd3.F90` (`TSDFTD3_init`, `updateCoords`,
+`addGradients`, `getStress`) selects the simple-dftd3 `get_dispersion`
+path. For each ordered triple, use `damping/atm.f90`'s `triple_scale`
+weights 1, 1/2 and 1/6 for three, two and one distinct atom indices.
+Keep different images of a repeated index. With squared edges x,y,z,
+P = xyz and R the product of the three reference radii, the energy is
+
+\[
+ w\sqrt{C_{6,ij} C_{6,ik} C_{6,jk}}
+ \frac{1+3(y+z-x)(x+z-y)(x+y-z)/(8P)}
+ {P^{3/2}[1+6((4/3)^6 R^2/P)^{8/3}]} .
+\]
+
+Each edge contributes its squared-distance derivative to the image
+virial and forces, and its logarithmic derivative of √C6 to the existing
+coordination chain. CP2K uses a different coordination function and
+ties s9 to s6. DFTB2 keeps s9 at one independently of BJ scaling.
+For N atoms and T threads, setup reserves O(N² M + TN)
+storage, where M bounds the images per pair in the 80 Bohr bounding box.
+Testing closing edges costs O(Σ mᵢ²) for mᵢ actual images at anchor i.
+
+Absolute gates for totals and on-minus-off differences are 1e-6 eV
+for energy and dispersion, 1e-8 eV for additive accounting, 1e-5 and
+1e-6 eV/Å for total and difference forces, and 1e-5 and 1e-8 eV/Å³ for
+total and difference stress on all nine entries. Tagged stress has
+sufficient digits to use the analytic strain gate of 1e-8 eV/Å³ on
+the difference. The client also differentiates the ATM energy under
+xx strain at that tolerance and requires SCC residual at most 1e-11 e.
+
+For the 24-atom water cell the nearest image crosses the cutoff at
+9.85e-7 xx strain. Use ±2e-7 so the finite difference keeps the same
+neighbors. The analytic comparison checks every tensor component.
+
+The independent simple-dftd3 1.7.0 check uses the original water dimer
+decks and an idealized benzene lattice constructed for this case. Each
+planar regular hexagon has a 1.40 Å C–C side and radial 1.08 Å C–H bonds,
+with one ring per 8 × 8.5 × 4.2 Å cell. This is a synthetic geometry,
+not a measured crystal structure.
+
+```sh
+bash tools/tb_oracle/pin_atm.sh regressions/semiempirical/dftb2/atm-d3.jsonl
+python regressions/semiempirical/dftb2/atm_d3.py
+```
+
+The JSON records retain the printed gradient and virial. At 60 Bohr
+pair and 40 Bohr CN and ATM cutoffs, compare the dispersion energy,
+negative force increment and −V times the mechanical stress increment
+with 1e-7 Ha, 1e-6 Ha/Bohr and 1e-5 Ha absolute limits. Apply the same
+checks to the difference between enabled and disabled triples.

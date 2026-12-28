@@ -25,6 +25,13 @@ class AngleCosineSquared : public Potential {
     /// @throws std::invalid_argument for empty, unequal or nonfinite tables.
     AngleCosineSquared(std::vector<double> K, std::vector<double> theta0);
 
+    /// @brief Read the stiffness table.
+    /// @return Per-type energies in run units.
+    const std::vector<double>& K() const { return K_; }
+    /// @brief Read the original angles before cosine projection.
+    /// @return Per-type equilibrium angles in radians.
+    const std::vector<double>& theta0() const { return theta0_; }
+
     /// @brief Identify the angle style.
     /// @return Component name.
     std::string name() const override { return "cosine_squared_angle"; }
@@ -55,7 +62,7 @@ class AngleCosineSquared : public Potential {
     void launch(const LaunchContext& ctx) final;
 
   private:
-    std::vector<double> K_, cos0_;
+    std::vector<double> K_, theta0_, cos0_;
     md::DropTally drops_;
     md::BondedTupleCache cache_;
 };

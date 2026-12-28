@@ -1,6 +1,6 @@
 chapter = "excited-states.md"
 label = "RHF TDHF / RPA"
-scope = "Singlet and triplet energies, length-gauge transition dipoles, oscillator strengths and coupled residuals for formaldehyde, methane and a water trimer."
+scope = "Singlet and triplet energies, length-gauge transition dipoles, oscillator strengths and coupled residuals for formaldehyde, methane and a water trimer. Lowest singlet on 20- and 24-water STO-3G chains with restarted CPU Davidson."
 rows = []
 cpu = "implemented"
 cuda = "implemented"

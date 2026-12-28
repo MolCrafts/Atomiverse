@@ -108,6 +108,15 @@ TEST(GthPotential, ConstructorLoadsCarbonPbeQ4) {
     EXPECT_DOUBLE_EQ(channel.hij(0, 0), 9.62248665);
 }
 
+TEST(GthPotential, ConstructorLoadsAluminiumPbeQ3) {
+    const GthPotential p(molrs::Element::Al, "GTH-PBE-q3");
+    EXPECT_EQ(p.zion, 3);
+    ASSERT_EQ(p.channels.size(), 2u);
+    ASSERT_EQ(p.channels[0].nproj, 2);
+    EXPECT_DOUBLE_EQ(p.channels[0].hij(1, 0), -1.88883584);
+    EXPECT_DOUBLE_EQ(p.channels[1].hij(0, 0), 1.86529857);
+}
+
 // Si GTH-PBE-q4 (gpw-pbesol-si table row).
 TEST(GthPotential, ConstructorLoadsSiliconPbeQ4) {
     const GthPotential si = GthPotential(molrs::Element::Si, "GTH-PBE-q4");

@@ -122,9 +122,9 @@ enum class DftbBoundary {
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
 /// damping set (s6, s8, a1, a2) as used by DFTB+ / simple-dftd3 `--bj dftb3`.
 /// It is added on top of **either** `sk_set` path, with its own analytic
-/// gradient and (when requested) pair-virial / strain-FD stress, so
+/// gradient and (when requested) image-aware virial stress, so
 /// \(F = -\nabla E\) and \(\sigma = -(1/\Omega)\partial E/\partial\varepsilon\)
-/// hold for the total. Three-body ATM is off.
+/// hold for the total. Three-body ATM is opt-in via `d3_atm`.
 /// Default (`d3_periodic = false`): isolated-cluster D3 (no lattice images) —
 /// correct for molecules / large boxes and the water-dimer pin. Set
 /// `d3_periodic = true` for an orthorhombic lattice-image D3 sum.
@@ -209,20 +209,24 @@ class DFTB2 : public cpu::Semiempirical,
     const int charge;
     /// @brief Spin multiplicity 2S+1 (dimensionless). Default 1 = closed shell.
     const int multiplicity;
+    /// @brief Electronic temperature [K].
+    const double electronic_temperature;
+
     /// @brief Opt-in Grimme DFT-D3 with Becke–Johnson damping (two-body).
     bool d3 = false;
     /// @brief When true with `d3`, lattice-sum D3 over the orthorhombic box.
     ///        Default false preserves the molecular water-dimer pin.
     bool d3_periodic = false;
-    /// @brief D3 real-space pair cutoff [Å]. Default 49.8485 Å = 94.2 Bohr,
-    ///        the legacy `dftd3` `rthr` convention.
+    /// @brief Include Axilrod–Teller–Muto triples (s9 = 1) when d3 is enabled.
+    bool d3_atm = false;
+    /// @brief D3 pair cutoff [Å] for both isolated clusters and periodic sums.
     ///
-    /// Irrelevant for an isolated cluster (every pair is inside it), but it
-    /// **defines** the value of a `d3_periodic` lattice sum: the tail beyond
-    /// the cutoff is discarded, and different D3 engines truncate differently
-    /// (simple-dftd3 defaults to 60 Bohr = 31.75 Å for the two-body term).
-    /// Set it to the oracle's cutoff when pinning a periodic dispersion
-    /// energy — see `regressions/semiempirical/dftb2/`.
+    /// A cluster retains every two-body term only when the cutoff covers
+    /// all pair distances. Coordination numbers and each of the three
+    /// Axilrod–Teller–Muto edges use the smaller of this cutoff and 40 Bohr.
+    /// The default is 49.8485 Å (94.2 Bohr, the legacy dftd3 convention).
+    /// Match the reference cutoff when comparing lattice sums. For example,
+    /// simple-dftd3 defaults to 60 Bohr for the two-body term.
     double d3_cutoff = 49.84849326866401;
     /// @brief D3 C6 scale (dimensionless). DFTB3-D3(BJ) default = 1.
     double d3_s6 = 1.0;
@@ -289,15 +293,31 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Use full symmetric W [Ha] for open-shell mio clusters.
     /// Each atom contributes half the quadratic form of its Mulliken shell
-    /// spins [e] with W converted to eV. Closed shells ignore this flag.
-    /// Periodic open shells and triplet TD require the default false.
+    /// spins [e] with W converted to eV. Closed shells ignore this flag at 0 K.
+    /// Positive electronic temperatures, periodic open shells and triplet TD
+    /// require the default false.
     bool shell_resolved_spin = false;
 
     /// @brief SCC-DFTB2.
     /// @param sk_set Slater–Koster parameter set.
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
-    explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1);
+    /// @param electronic_temperature Restricted molecular Fermi temperature [K].
+    /// @param d3_atm Include ATM triples (requires d3 when evaluating).
+    explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1,
+                   double electronic_temperature = 0, bool d3_atm = false);
+    /// @brief Restricted Gamma occupations.
+    /// @return Electrons per orbital, empty outside restricted Gamma.
+    const std::vector<double>& occupations() const { return occupations_; }
+    /// @brief Sum of restricted occupations.
+    /// @return Electron count [e].
+    double electron_count() const;
+    /// @brief Electronic entropy.
+    /// @return Entropy in units of kB.
+    double entropy() const { return entropy_; }
+    /// @brief Total energy before entropy subtraction.
+    /// @return Internal energy [eV].
+    double internal_energy() const { return internal_energy_; }
     /// @brief Release the SCC plan before its private stage storage.
     ~DFTB2() override;
     /// @brief Transfer an unmounted method and its persistent SCC stages.
@@ -414,7 +434,7 @@ class DFTB2 : public cpu::Semiempirical,
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
     // as_embedding() default nullptr
 
-    /// @brief Last total energy E_elec+rep+disp [eV].
+    /// @brief Last Mermin free energy including repulsion and dispersion [eV].
     double last_energy() const { return energy_; }
 
     /// @brief Last D3(BJ) dispersion energy [eV] (0 when `d3` is false).
@@ -436,8 +456,8 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Last pair repulsive energy [eV] — DFTB+ `Repulsive energy`.
     ///
-    /// `last_energy() - last_e_rep()` is DFTB+'s `Total Electronic energy`
-    /// (before any D3 / +U add-on).
+    /// Without +U, DFTB+'s `Total Electronic energy` is
+    /// `internal_energy() - last_e_rep() - last_e_disp()`.
     double last_e_rep() const { return e_rep_; }
 
     /// @brief Last DFTB+U Dudarev correction [eV] (0 when all `u_eff` are 0).
@@ -535,6 +555,8 @@ class DFTB2 : public cpu::Semiempirical,
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
+    std::vector<double> occupations_;
+    double entropy_ = 0, internal_energy_ = 0;
     double energy_ = 0;
     double e_band_ = 0;
     double e_scc_ = 0;

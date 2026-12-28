@@ -308,9 +308,9 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
         if (!spin && method.smearing == electronic::Smearing::fermi_dirac)
             result.auxiliary_mu_ha = RestrictedBands::refine_mu(
                 spectrum, weights, ions.n_elec, width, result.auxiliary_mu_ha);
-        const auto fill = fill_pw_spectrum(
-            spectrum, weights, result.auxiliary_mu_ha, width, method.smearing,
-            method.mp_order, degeneracy, ions.n_elec);
+        auto fill = fill_pw_spectrum(spectrum, weights, result.auxiliary_mu_ha,
+                                     width, method.smearing, method.mp_order,
+                                     degeneracy, ions.n_elec);
         result.auxiliary_entropy = fill.entropy;
         result.auxiliary_electron_count = fill.n_occ;
         for (auto& block : result.local_blocks) {
@@ -326,6 +326,10 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                     result.auxiliary_magnetization +=
                         mesh.kg.weights[ik] * (fill.occ[ik * bands + b] - beta);
                 }
+        if (spin) {
+            result.eigenvalues_ha = std::move(spectrum);
+            result.occupations = std::move(fill.occ);
+        }
     } else {
         if (spin && nb > 0)
             result.minority.observe(1);

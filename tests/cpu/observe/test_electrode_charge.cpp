@@ -6,6 +6,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
+#include <numeric>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -81,6 +83,14 @@ TEST(ElectrodeChargeObserver, LaunchSumsChargePerElectrodeType) {
     cpu::LaunchContext lc{ctx, frame, 0, 0};
     obs.launch(lc);
 
+    std::vector<int> reversed(100);
+    std::iota(reversed.rbegin(), reversed.rend(), 2);
+    ElectrodeChargeObserver large(reversed);
+    large.launch(lc);
+    EXPECT_EQ(large.total_charge(99), -0.5);
+    EXPECT_EQ(large.total_charge(98), 2.);
+    EXPECT_EQ(large.total_charge(0), 0.);
+    obs.launch(lc);
     EXPECT_EQ(obs.n_electrodes(), 2u);
     EXPECT_NEAR(obs.total_charge(0), 0.5, 1e-12);
     EXPECT_NEAR(obs.total_charge(1), -0.5, 1e-12);
@@ -105,6 +115,36 @@ TEST(ElectrodeChargeObserver, LaunchSumsChargePerElectrodeType) {
 }
 
 TEST(ElectrodeChargeObserver, ConstructorRejectsEmptyTypes) {
+    EXPECT_THROW(ElectrodeChargeObserver({1, 1}), std::invalid_argument);
+    EXPECT_THROW(ElectrodeChargeObserver({1}, -1), std::invalid_argument);
     EXPECT_THROW(ElectrodeChargeObserver(std::vector<int>{}),
                  std::invalid_argument);
+}
+
+TEST(ElectrodeChargeObserver, LaunchRetainsOnlyOrderedCadenceRows) {
+    auto frame = parallel_plate_toy();
+    cpu::Context ctx;
+    ElectrodeChargeObserver obs({3, 2, 7, 1}, 2);
+    obs.prepare(3, false);
+    obs.launch({ctx, frame, 0, 0});
+    frame.span(kAtom_charge)[0] = 0.625;
+    obs.launch({ctx, frame, 0, 1});
+    EXPECT_EQ(obs.total_charge(3), 1.);
+    obs.launch({ctx, frame, 0, 2});
+    EXPECT_EQ(obs.sample_steps(), (std::vector<BigInt>{0, 2}));
+    EXPECT_EQ(obs.sample_charges(),
+              (std::vector<double>{2, -.5, 0, .5, 2, -.5, 0, 1}));
+}
+
+TEST(ElectrodeChargeObserver, PrepareRejectsOversizedHistory) {
+    ElectrodeChargeObserver obs({1, 2}, 1);
+    EXPECT_THROW(obs.prepare(std::numeric_limits<BigInt>::max(), false),
+                 std::length_error);
+}
+
+TEST(ElectrodeChargeObserver, LaunchRejectsUnreservedSample) {
+    auto frame = parallel_plate_toy();
+    cpu::Context ctx;
+    ElectrodeChargeObserver obs({1}, 1);
+    EXPECT_THROW(obs.launch({ctx, frame, 0, 0}), std::length_error);
 }

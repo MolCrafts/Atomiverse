@@ -24,7 +24,7 @@ xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao,
                                    const xt::xtensor<double, 2>& C3);
 } // namespace internal
 
-/// @brief Transform an admitted bare cache to (ia|pq) with independent ket blocks.
+/// @brief Transform an admitted bare or validated erf cache to (ia|pq) with independent ket blocks.
 xt::xtensor<double, 4> ao2mo_cached_ov(const internal::ExactJK& cache,
                                        const xt::xtensor<double, 2>& Co,
                                        const xt::xtensor<double, 2>& Cv,

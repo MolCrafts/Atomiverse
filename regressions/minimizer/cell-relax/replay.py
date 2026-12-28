@@ -1,5 +1,6 @@
-"""Emit the public CPU Minimize results in check.py's tag-ordered format."""
+"""Emit the public Minimize results in check.py's tag-ordered format."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -38,7 +39,7 @@ def atom_frame(start, edge, units):
     return frame
 
 
-def replay(name, budget):
+def replay(name, budget, device="cpu", pressure_target=0):
     combined = name == "combined"
     units = "lj" if combined or name == "reduced" else "metal"
     conversion = 1 if units == "lj" else 1602176.634
@@ -46,7 +47,7 @@ def replay(name, budget):
     frame = atom_frame(start, initial["box_A"][0], units)
     frame["atoms"].insert("type_id", np.zeros(2, dtype=np.uint32))
 
-    opt = Minimize(device="cpu", units=units)
+    opt = Minimize(device=device, units=units)
     if name in ("lj", "outside", "inside"):
         pair = cases[name]
         cutoff = pair["cutoff_A"]
@@ -66,7 +67,7 @@ def replay(name, budget):
 
     masked = name in ("aniso", "reduced")
     joint = name in ("joint", "zero", "uphill", "combined")
-    target = 0
+    target = pressure_target
     if masked:
         target = conversion / 4096
         opt.set_optimizer(AnisotropicCellRelax(target, alpha0=12, relax_z=False))
@@ -127,16 +128,18 @@ def replay(name, budget):
         np.testing.assert_array_equal(box, initial["box_A"])
     if name in ("zero", "minimum"):
         terminal = 2 if name == "zero" else 1
-        assert result.iterations == min(budget, terminal)
-        assert result.converged == (budget >= terminal)
-        if budget != wide:
-            return
+        if pressure_target:
+            assert result.iterations == budget and not result.converged
+        else:
+            assert result.iterations == min(budget, terminal)
+            assert result.converged == (budget >= terminal)
     if not budget:
         pressure = residual = 0
-    print(
+    return (
         name,
         result.iterations,
         int(result.converged),
+        result.stop_reason,
         energy,
         pressure,
         residual,
@@ -172,22 +175,30 @@ def masked_equilibrium(budget):
         np.testing.assert_array_equal(frame.meta["stress"], [0, 0, 4, 0, 0, 0])
 
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--joint", choices=("cpu", "cuda"), help="only joint relaxation")
+args = parser.parse_args()
+runs = []
 for limit in (0, 1, 8, 31, 32, 33, 64, 65, wide):
-    masked_equilibrium(limit)
-    replay("zero", limit)
-    replay("minimum", limit)
-for case in ("initial", "lj"):
-    replay(case, 0)
-for case in (
-    "iso",
-    "aniso",
-    "reduced",
-    "joint",
-    "uphill",
-    "outside",
-    "inside",
-    "combined",
-):
-    replay(case, 1)
-replay("two", 2)
-replay("four", 4)
+    runs.append(("zero", limit))
+    if not args.joint:
+        masked_equilibrium(limit)
+        runs.append(("minimum", limit))
+if not args.joint:
+    runs.extend([("initial", 0), ("lj", 0), ("two", 2), ("four", 4)])
+    runs.extend((name, 1) for name in ("iso", "aniso", "reduced", "outside", "inside"))
+runs.extend((name, 1) for name in ("joint", "uphill", "combined"))
+# At equilibrium pressure passes alone on step one. With a mismatched
+# pressure criterion the force vote passes alone from step two.
+replay("zero", 8, args.joint or "cpu", pressure_target=1)
+for case, limit in runs:
+    row = replay(case, limit, args.joint or "cpu")
+    if args.joint == "cuda":
+        cpu = replay(case, limit)
+        if case != "combined":
+            assert row[:4] == cpu[:4], (case, row[:4], cpu[:4])
+            np.testing.assert_allclose(
+                row[4:], cpu[4:], rtol=1e-9, atol=0, err_msg=case
+            )
+    if row and (case not in ("zero", "minimum") or limit == wide):
+        print(*row[:3], *row[4:], flush=True)

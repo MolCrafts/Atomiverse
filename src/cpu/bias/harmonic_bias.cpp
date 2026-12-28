@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/bias/rmsd_cv.h"
@@ -84,7 +85,9 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx) {
         if (need_gradient && grad_.size() < 3ULL * f.nlocal())
             throw std::runtime_error(
                 "HarmonicBias: rebuild after Frame capacity growth");
-        last_cv_ = cv_->evaluate(f, need_gradient ? grad_.data() : nullptr);
+        auto* output = need_gradient ? grad_.data() : nullptr;
+        last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true)
+                         : cv_->evaluate(f, output);
     }
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;
@@ -92,39 +95,110 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx) {
         out = {f.row_revision(), f.meta.ref(kEnergy), {}};
     out.energy.get() += last_u_;
     const double scale = -k_ * d;
-    if (stress) {
-        md::Voigt6 virial;
-        if constexpr (dense) {
-            // The fit is stationary and net force vanishes. Use a nearby
-            // origin and only this restraint's contribution to each force.
+    if (!need_gradient)
+        return;
+    if (force) {
+        auto& atoms = block ? *block : f.block(kAtom_fx.block);
+        if (out.owner != &atoms || out.generation != atoms.generation()) {
+            out.owner = nullptr;
+            out.fx = atoms.span(kAtom_fx).data();
+            out.fy = atoms.span(kAtom_fy).data();
+            out.fz = atoms.span(kAtom_fz).data();
+            out.generation = atoms.generation();
+            out.owner = &atoms;
+        }
+    }
+    if (stress && !out.stress.data())
+        out.stress = f.meta.ref(kStress);
+    if constexpr (dense) {
+        if (rmsd_) {
+            // Fold normalization into the one selected-row traversal shared
+            // by forces and virial. A rigid fit has zero force even at a
+            // nonzero restraint center.
+            const auto& rows = rmsd_->rows_;
+            const double factor =
+                last_cv_ == 0 ? 0 : scale / (rows.size() * last_cv_);
             const auto x = f.span(kAtom_x), y = f.span(kAtom_y),
                        z = f.span(kAtom_z);
-            const int first = rmsd_->rows_.front();
-            for (int i : rmsd_->rows_) {
-                const auto* g = grad_.data() + 3 * i;
-                virial.add_pair(x[i] - x[first], y[i] - y[first],
-                                z[i] - z[first], scale * g[0], scale * g[1],
-                                scale * g[2]);
-            }
-        } else {
-            tuple.geometry.virial(internal::BuiltinCV::count<CV>, scale,
-                                  virial.v);
+            const int first = rows.front();
+            auto contract = [&]<bool Force, bool Stress>() {
+                md::Voigt6 virial;
+                std::size_t a = 0;
+                using B = xsimd::batch<double>;
+                const auto n = rows.size();
+                if (rmsd_->contiguous_ && n >= B::size) {
+                    B sums[6];
+                    if constexpr (Stress)
+                        for (auto& v : sums)
+                            v = B(0.);
+                    for (; a + B::size <= n; a += B::size) {
+                        const auto i = first + a;
+                        const auto fx =
+                            factor * B::load_unaligned(grad_.data() + a);
+                        const auto fy =
+                            factor * B::load_unaligned(grad_.data() + n + a);
+                        const auto fz =
+                            factor
+                            * B::load_unaligned(grad_.data() + 2 * n + a);
+                        if constexpr (Stress) {
+                            const auto dx =
+                                B::load_unaligned(x.data() + i) - x[first];
+                            const auto dy =
+                                B::load_unaligned(y.data() + i) - y[first];
+                            const auto dz =
+                                B::load_unaligned(z.data() + i) - z[first];
+                            sums[0] += dx * fx;
+                            sums[1] += dy * fy;
+                            sums[2] += dz * fz;
+                            sums[3] += dx * fy;
+                            sums[4] += dx * fz;
+                            sums[5] += dy * fz;
+                        }
+                        if constexpr (Force) {
+                            (B::load_unaligned(out.fx + i) + fx)
+                                .store_unaligned(out.fx + i);
+                            (B::load_unaligned(out.fy + i) + fy)
+                                .store_unaligned(out.fy + i);
+                            (B::load_unaligned(out.fz + i) + fz)
+                                .store_unaligned(out.fz + i);
+                        }
+                    }
+                    if constexpr (Stress)
+                        for (int j = 0; j < 6; ++j)
+                            virial.v[j] = xsimd::reduce_add(sums[j]);
+                }
+                for (; a < n; ++a) {
+                    const int i = rows[a];
+                    const double fx = factor * grad_[a],
+                                 fy = factor * grad_[n + a],
+                                 fz = factor * grad_[2 * n + a];
+                    if constexpr (Stress)
+                        virial.add_pair(x[i] - x[first], y[i] - y[first],
+                                        z[i] - z[first], fx, fy, fz);
+                    if constexpr (Force) {
+                        out.fx[i] += fx;
+                        out.fy[i] += fy;
+                        out.fz[i] += fz;
+                    }
+                }
+                if constexpr (Stress)
+                    virial.flush_to(out.stress.get());
+            };
+            if (!stress)
+                contract.template operator()<true, false>();
+            else if (force)
+                contract.template operator()<true, true>();
+            else
+                contract.template operator()<false, true>();
+            return;
         }
-        if (!out.stress.data())
-            out.stress = f.meta.ref(kStress);
+    } else if (stress) {
+        md::Voigt6 virial;
+        tuple.geometry.virial(internal::BuiltinCV::count<CV>, scale, virial.v);
         virial.flush_to(out.stress.get());
     }
     if (!force)
         return;
-    auto& atoms = block ? *block : f.block(kAtom_fx.block);
-    if (out.owner != &atoms || out.generation != atoms.generation()) {
-        out.owner = nullptr;
-        out.fx = atoms.span(kAtom_fx).data();
-        out.fy = atoms.span(kAtom_fy).data();
-        out.fz = atoms.span(kAtom_fz).data();
-        out.generation = atoms.generation();
-        out.owner = &atoms;
-    }
     auto* fx = out.fx;
     auto* fy = out.fy;
     auto* fz = out.fz;

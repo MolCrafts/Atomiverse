@@ -87,8 +87,9 @@ RealVector trial_vector() {
 
 TEST(XcResponseKernel, ApplyMatchesDenseColumns) {
     const Water& w = water();
-    for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,
-                      cpu::xc::XCType::B3LYP, cpu::xc::XCType::OptB88VdW}) {
+    for (auto type :
+         {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::B3LYP,
+          cpu::xc::XCType::CAMB3LYP, cpu::xc::XCType::OptB88VdW}) {
         for (Channel ch : {Channel::singlet, Channel::triplet}) {
             const XcResponseKernel K{w.det, w.pack.view(), type, w.grid, ch};
             ASSERT_EQ(K.n_ov(), 10);
@@ -152,7 +153,8 @@ TEST(XcResponseKernel, ApplyMatchesDirectionalDerivativeOfVxc) {
                     D(mu, nu) +=
                         0.5 * v(a * no + i)
                         * (C(mu, i) * C(nu, no + a) + C(mu, no + a) * C(nu, i));
-    for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE}) {
+    for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,
+                      cpu::xc::XCType::CAMB3LYP}) {
         const cpu::xc::BuiltinXc functional(type);
         for (Channel ch : {Channel::singlet, Channel::triplet}) {
             const double sb = ch == Channel::singlet ? 1.0 : -1.0;

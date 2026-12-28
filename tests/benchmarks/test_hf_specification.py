@@ -523,3 +523,10 @@ def test_polarizability_rows_preserve_scf_thresholds():
     for row in POLARIZABILITY.rows:
         assert row.model["conv_tol"] == 1e-14
         assert row.model["conv_tol_grad"] == 1e-11
+
+
+def test_chain_selects_stable_diis_driver_only_for_its_oracle():
+    from benchmarks.scf.bench_rhf_cdiis_chain import SPEC
+
+    assert all(row.model["pyscf_diis_driver"] == "evd" for row in SPEC.rows)
+    assert all("pyscf_diis_driver" not in row.model for row in RHF.rows)

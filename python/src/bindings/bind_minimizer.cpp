@@ -17,6 +17,9 @@
 /// method NAME. A force source is a force source: whatever drives MD drives a
 /// geometry optimization.
 
+#ifdef ATV_HAS_PATH
+#include "bind_eigenvector_following.h"
+#endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
     && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
@@ -50,6 +53,7 @@
 #include "atomiverse/cpu/minimize/minima_hopping.h"
 #endif
 #include "atomiverse/cpu/minimize/cg.h"
+#include "atomiverse/cpu/minimize/internal_coordinates.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/minimize/sd.h"
@@ -107,6 +111,32 @@ struct MinimizeHandle {
     std::vector<MinimizeComponentEntry> mirror;
     MinimizeCriterionParams convergence{};
     bool user_criterion = false;
+#ifdef ATV_HAS_PATH
+    bool following = false;
+    bool saddle = false;
+    TaskResult saddle_result;
+
+    void require_saddle_slot() const {
+        require_configurable_("saddle");
+        if (fixed_cg_ || !mirror.empty() || !unmirrored_.empty()
+            || user_criterion)
+            throw std::invalid_argument(
+                "EigenvectorFollowing uses set_force_fn and SaddleConverged "
+                "only");
+    }
+#endif
+
+    void build() {
+#ifdef ATV_HAS_PATH
+        if (following || saddle) {
+            if (!following || !saddle)
+                throw std::invalid_argument(
+                    "Pair EigenvectorFollowing with SaddleConverged");
+            return;
+        }
+#endif
+        driver.build();
+    }
 
     /// @brief Refuse a configuration change once the driver has run.
     ///
@@ -129,6 +159,13 @@ struct MinimizeHandle {
                 std::string(setter)
                 + ": Minimize has already run; construct a new Minimize to "
                   "change the configuration.");
+#ifdef ATV_HAS_PATH
+        if ((following || saddle) && std::string_view(setter) != "saddle"
+            && std::string_view(setter) != "set_units")
+            throw std::invalid_argument(
+                "EigenvectorFollowing uses set_force_fn and SaddleConverged "
+                "only");
+#endif
     }
 
     // Borrow a live component/node; nanobind keeps its Python owner alive.
@@ -160,6 +197,11 @@ struct MinimizeHandle {
             unmirrored_coulomb_ = true;
         unmirrored_.push_back(name);
         driver.set_evaluator(std::move(comp));
+    }
+    void install_internal(cpu::minimizer::InternalCoordinates& optimizer) {
+        require_configurable_("set_optimizer");
+        driver.set_optimizer_ref(optimizer);
+        unmirrored_.push_back("InternalCoordinates");
     }
 
     void set_optimizer(cpu::minimizer::SteepestDescent sd) {
@@ -348,6 +390,32 @@ struct MinimizeHandle {
 
     TaskResult run(nb::object frame_obj, std::int64_t max_iter) {
         const cpu::task::LauncherGate gate;
+#ifdef ATV_HAS_PATH
+        if (following || saddle) {
+            build();
+            if (gate.active())
+                throw std::runtime_error(
+                    "EigenvectorFollowing requires a single rank");
+            auto self = nb::cast(this, nb::rv_policy::reference);
+            nb::object owner = self.attr("_following");
+            nb::object policy = self.attr("_saddle");
+            if (!policy.attr("_search").is(owner))
+                throw std::invalid_argument(
+                    "SaddleConverged must observe this optimizer");
+            auto& search = nb::cast<ATV::python::PythonFollowing&>(owner);
+            auto& criterion = nb::cast<cpu::path::SaddleConverged&>(policy);
+            if (!nb::hasattr(owner, "_force_fn"))
+                throw std::invalid_argument("Call set_force_fn before run");
+            auto moves =
+                search.search(frame_obj, max_iter,
+                              nb::cast<nb::callable>(owner.attr("_force_fn")),
+                              &criterion, driver.units().name());
+            saddle_result = {moves, search.converged(),
+                             search.converged() ? criterion.name() : ""};
+            ran_ = true;
+            return saddle_result;
+        }
+#endif
         if (!gate.active()) {
             auto frame = borrow_molpy_frame(frame_obj);
             require_charge_column(*frame);
@@ -430,6 +498,11 @@ struct BasinHandle {
           search(local.driver, temperature, displacement, seed, max_iter) {}
 
     BigInt run(nb::object frame_obj, BigInt hops) {
+#ifdef ATV_HAS_PATH
+        if (local.following || local.saddle)
+            throw std::invalid_argument(
+                "BasinHopping requires a minimum search");
+#endif
         if (cpu::task::LauncherGate{}.active())
             throw std::runtime_error("BasinHopping requires a single rank");
         auto frame = borrow_molpy_frame(frame_obj);
@@ -516,6 +589,17 @@ void bind_minimizer(nb::module_& m) {
         "per-atom displacement limit in length units.")
         .def(nb::init<double, std::optional<double>>(), nb::arg("alpha"),
              nb::arg("max_step") = nb::none());
+
+    using InternalCoordinates = cpu::minimizer::InternalCoordinates;
+    nb::class_<InternalCoordinates>(
+        m, "InternalCoordinates",
+        "Local fixed-cell Wilson descent with optional atoms.fixed anchors. "
+        "Use one instance per driver. Inverse curvature has units of length "
+        "squared per energy and max_step is a length.")
+        .def(nb::init<double, double>(), nb::arg("inverse_curvature") = 0.01,
+             nb::arg("max_step") = 0.2)
+        .def_prop_ro("inner_iterations", &InternalCoordinates::inner_iterations,
+                     "Total LSQR iterations since the last build.");
 
     nb::class_<cpu::task::LBFGSParams>(
         m, "LBFGS",
@@ -856,7 +940,7 @@ void bind_minimizer(nb::module_& m) {
     // ── Minimize driver (categorical setters) ──
 
     nb::class_<MinimizeHandle> minimize(
-        m, "Minimize",
+        m, "Minimize", nb::dynamic_attr(),
         "CPU geometry-minimization driver.\n\n"
         "Configure it fully before the first run(): the execution plan is "
         "compiled exactly once, so every setter — and on(phase) — raises "
@@ -873,6 +957,30 @@ void bind_minimizer(nb::module_& m) {
         .def(nb::init<>(),
              "Default construct; ForceConverged is auto-installed at build "
              "unless add_criterion is called.")
+#ifdef ATV_HAS_PATH
+        .def(
+            "set_optimizer",
+            [](MinimizeHandle& self, ATV::python::PythonFollowing& search) {
+                self.require_saddle_slot();
+                nb::cast(&self, nb::rv_policy::reference).attr("_following") =
+                    nb::cast(&search, nb::rv_policy::reference);
+                self.following = true;
+            },
+            nb::arg("comp"))
+        .def(
+            "add_criterion",
+            [](MinimizeHandle& self, cpu::path::SaddleConverged& criterion) {
+                self.require_saddle_slot();
+                if (self.saddle)
+                    throw std::invalid_argument("SaddleConverged already set");
+                nb::cast(&self, nb::rv_policy::reference).attr("_saddle") =
+                    nb::cast(&criterion, nb::rv_policy::reference);
+                self.saddle = true;
+            },
+            nb::arg("criterion"))
+#endif
+        .def("set_optimizer", &MinimizeHandle::install_internal,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(
             "set_optimizer",
@@ -1010,11 +1118,10 @@ void bind_minimizer(nb::module_& m) {
             nb::arg("phase"),
             "Escape hatch: explicit phase binding (prefer categorical "
             "setters).")
-        .def(
-            "build", [](MinimizeHandle& self) { self.driver.build(); },
-            "Compile the execution plan from the registrations made so far. "
-            "The `atomiverse.minimizer.Minimize` facade calls this for you "
-            "before the first run(); at this level it is explicit.")
+        .def("build", &MinimizeHandle::build,
+             "Compile the execution plan from the registrations made so far. "
+             "The `atomiverse.minimizer.Minimize` facade calls this for you "
+             "before the first run(); at this level it is explicit.")
         .def("run", &MinimizeHandle::run, nb::arg("frame"), nb::arg("max_iter"),
              "Optimize a molpy.Frame for at most max_iter iterations. GIL "
              "released during compute.\n\n"
@@ -1036,12 +1143,22 @@ void bind_minimizer(nb::module_& m) {
              "Unsupported registrations raise RuntimeError.")
         .def(
             "converged",
-            [](const MinimizeHandle& self) { return self.driver.converged(); },
+            [](const MinimizeHandle& self) {
+#ifdef ATV_HAS_PATH
+                if (self.following)
+                    return self.saddle_result.converged;
+#endif
+                return self.driver.converged();
+            },
             "True when a criterion ended the last run, False when the "
             "iteration budget did.")
         .def(
             "stop_reason",
             [](const MinimizeHandle& self) {
+#ifdef ATV_HAS_PATH
+                if (self.following)
+                    return self.saddle_result.stop_reason;
+#endif
                 return self.driver.stop_reason();
             },
             "Name of the criterion that ended the last run (e.g. "

@@ -1508,3 +1508,79 @@ factories.
   serial bit-identical when nprocs=1 / MPI not initialized.
 - **Not shipped:** Γ-only MPI work sharing; grid/AO domain decomposition;
   k-UKS; k-point forces under MPI.
+
+## Isolated Gaussian product boundaries
+
+From the source root with the GPW Python extension installed, use CP2K
+2026.2 (revision 9e9476) and set `CP2K_DATA_DIR` to its data directory.
+
+```sh
+python tools/cp2k_oracle/pin_gpw_mt_product_boundary.py --executable cp2k.psmp \
+  tools/cp2k_oracle/inputs/h2o_forces_mt.inp \
+  tools/cp2k_oracle/inputs/gpw-mt-product-boundary/*.inp | jq -c 'del(.seconds)'
+PYTHONPATH=. python regressions/gpw/rks/mt_water.py
+```
+
+`mt-water.jsonl` preserves the printed grid bounds, convergence, energy and
+ordered forces. Pass `cluster.inp` to the replay for the 12-atom tetramer.
+All cases use PBE, DZVP-MOLOPT-GTH, GTH-PBE, MT, four levels, 400/60 Ry,
+EPS_DEFAULT 1e-12 and SCF tolerance 1e-7. Require convergence, energy
+within 1e-3 Ha and every force within 1e-3 Ha/Bohr. The centered water
+also retains the original energy and 5e-4 Ha/Bohr absolute net-force bound.
+The padded and cluster controls use the same net bound. On translating
+water, even CP2K gives a nonzero net (0.00471533 Ha/Bohr at the corner).
+Record both norms and check the net vector difference within 5e-4 Ha/Bohr
+on every deck. Across the six decks the largest energy and component errors
+were 3.08e-5 Ha and 1.28e-4 Ha/Bohr respectively.
+
+CP2K's `src/grid/cpu/grid_cpu_collint.h` uses modulo storage in
+`ortho_cxyz_to_grid` independently of the MT kernel in `src/pw/mt_util.F`.
+The isolated default uses physical points only. For grid origin O and spacing h,
+evaluate the Cartesian product polynomial times
+`K exp(-p |O + i h - P|²)` on the cached sphere intersected with
+`0 <= i[d] < n[d]`. Reverse integration sums those same values times
+the potential and cell weight. Clipping each contiguous interval and
+omitting invalid reflected rows costs linear work in the visited window
+at fixed angular momentum. The reciprocal transfer stays unchanged.
+The ProductCollint test uses a fully covering sphere and direct point values
+and integrals at 1e-12 absolute tolerance. Forcing modulo indexing changes
+the corner energy by 2.25e-5 Ha and fails the pointwise check.
+
+## Weighted aluminium free-energy forces
+
+CP2K 2026.2 Quickstep, one complex full mesh, 3000 K, PBE via LibXC
+GGA_X_PBE and GGA_C_PBE. Use the Al q3 DZVP-MOLOPT-SR-GTH entry
+distributed in BASIS_MOLOPT and GTH-PBE-q3 from GTH_POTENTIALS.
+The displaced FCC cells use 300 Ry on one grid (45³, 45×45×90 and
+90³ for Al4, Al8 and Al32), EPS_DEFAULT 1e-13 and analytic local GTH.
+CP2K EPS_SCF is 1e-8. The Python call uses residual_tol 1e-8 and
+tol 1e-10 Ha. Both use mixing fraction 0.3 and all 13 bands per atom.
+
+From the repository root with CP2K data and the Python extension available,
+use fresh output paths and compare the resulting JSON lines with
+`al-forces.jsonl` (the final ENERGY| in Ha, every FORCES| component in
+Ha/Bohr and occupation diagnostics).
+
+```bash
+export PYTHONPATH="$PWD:${PYTHONPATH:-}"
+for n in 4 8 32; do
+    cp2k.psmp -i tools/cp2k_oracle/inputs/gpw-metallic-forces/al${n}_fd.inp -o al${n}.out
+    python tools/cp2k_oracle/pin_gpw_metallic_forces.py al${n}.out --atoms "$n"
+done
+python regressions/gpw/rks/al_forces.py
+```
+
+Absolute limits are 1e-6 Ha per cell and 1e-5 Ha/Bohr per component.
+For a negative control append `--atoms 4 --temperature 6000` to the replay.
+At 3000 K the Al4 SCF prints Total energy −8.12852638031352 Ha and
+Electronic entropic energy −0.00255774134809 Ha. Subtracting half this
+entropy term gives the printed zero-temperature extrapolation
+−8.12724750963947 Ha. Use the final free energy −8.128526366881564 Ha.
+
+See CP2K v2026.1 qs_force.F (qs_calc_energy_force and qs_forces),
+qs_scf_diagonalization.F (do_general_diag_kp), kpoint_methods.F
+(kpoint_set_mo_occupation and kpoint_density_matrices) and fermi_utils.F
+(Fermikp). With a common chemical potential and fixed electron count,
+the occupation variation in the free energy is μ dN = 0. Use the analytic
+forces including the energy-weighted overlap contribution directly.
+The independent finite-difference checks above remain separate.

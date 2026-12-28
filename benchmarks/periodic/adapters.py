@@ -360,7 +360,8 @@ def cp2k_observables(
         # Unstrained companion deck for the H3 UKS orbital pins.
         data = _observables(energy, forces, [], n, 0)
         del data["stress"]
-        data.update(cp2k_uks_levels(output))
+        if system.spin:
+            data.update(cp2k_uks_levels(output))
         return version, data
     stress_header = _required(
         rf"STRESS\|\s+{stress_kind} stress tensor \[bar\]", final, "CP2K stress"
@@ -764,6 +765,56 @@ def oracle_adapter(
                 "archived_input_sha256": model["oracle_input_sha256"],
                 "executed_input_sha256": hashlib.sha256(deck.encode()).hexdigest(),
                 "asset_sha256": {path.name: sha for path, sha in assets.items()},
+            },
+        }
+
+    return run
+
+
+def mt_water_adapter(row: Row, system: System, participant: Participant, threads: int):
+    """Run a fresh isolated mixed-species GPW calculation through the public binding."""
+    import molpy
+    import numpy as np
+    from atomiverse import gpw
+
+    model = row.model
+    binary = Path(sys.modules[gpw.GpwDft.__module__].__file__)
+    identity = file_hash(binary)
+
+    def run():
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.ortho(np.diag(model["cell_vectors_angstrom"]).tolist())
+        atoms = molpy.Block()
+        atoms.insert("atomic_number", np.array(system.atomic_numbers, dtype=np.uint32))
+        atoms.insert("mass", np.array(model["atomic_masses_amu"]))
+        for axis, values in zip("xyz", zip(*system.positions_angstrom), strict=True):
+            atoms.insert(axis, np.array(values))
+        frame["atoms"] = atoms
+        method = gpw.GpwDft(
+            [gpw.Kind(z, model["basis"], pp) for z, pp in model["potentials"]],
+            model["cutoff_ry"], model["xc"], nonperiodic=model["nonperiodic"],
+            ngrids=model["ngrids"], rel_cutoff=model["rel_cutoff"],
+            eps_default=model["eps_default"], tol=model["tol"], residual_tol=model["tol"],
+            max_iter=model["max_iter"], mix=model["mix"],
+        )
+        method.build(frame)
+        forces = method.forces(frame) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
+        result = method.last_result
+        if not result.converged:
+            raise NotConverged("Isolated water GPW SCF did not converge")
+        if "centered_energy" in model and abs(result.e_total - model["centered_energy"]) > 1e-3:
+            raise ScientificFailure("Isolated water energy differs from the original centered CP2K pin")
+        net = forces.sum(axis=0)
+        error = math.dist(net, model["reference_net"])
+        if error > 5e-4 or (model["bound_net"] and math.hypot(*net) > 5e-4):
+            raise ScientificFailure(f"Isolated water net force {net} differs from CP2K by {error} Ha/Bohr")
+        return {
+            "observables": {"energy_hartree": result.e_total, "forces_hartree_per_bohr": forces.tolist()},
+            "metadata": {
+                "binary_path": str(binary), "binary_sha256": identity,
+                "engine": participant.engine, "requested_threads": threads,
+                "iterations": result.iters, "net_force_error": error,
             },
         }
 

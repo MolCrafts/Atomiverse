@@ -46,6 +46,35 @@ to OpenMM at 1e-8 relative error (FP64 backend parity target 1e-9).
 For a zero reference use 1e-12 absolute in the indicated units. No
 denominator floor applies to nonzero values.
 
+For consecutive selected rows the CPU streams the centered reference
+and the unnormalized harmonic residuals in three separate coordinate
+arrays. SIMD lanes accumulate independent covariance, squared residual
+and virial terms before horizontal addition. The tail and nonconsecutive
+rows use scalar arithmetic. Both orders of summation use the bounds
+above. Work and storage remain linear in the selection size after mapping.
+
+## Python replay
+
+With PATH, EVALUATE and MD enabled, run from the repository root
+
+```sh
+python regressions/sampling/rmsd/rmsd_python.py
+```
+
+The replay constructs the selection from the reference Frame alone and
+checks both row orders through `Evaluate.run(frame)` and `MD.run(frame, 0)`.
+It matches forces by returned tag, checks the window and Frame energies
+separately and applies the bounds above to every component, including
+the six virial entries. The last two records use the saved moving
+geometries. The continuation test below also integrates the trajectory.
+
+As a negative control, exchange the first two reference tags of `deformed`
+without moving their positions. The original pin must then fail. For a
+4096-site energy and force comparison, run
+`python benchmarks/compare/rmsd-openmm/compare.py /path/to/openmm/python`
+with one thread. Both interpreters use the same seeded geometry. The first
+pair checks energy and every force component before timing.
+
 ## Fit and derivative
 
 OpenMM's `platforms/reference/src/ReferenceKernels.cpp`,

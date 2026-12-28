@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "Python harmonic window for aligned RMSD"
+scope = "Single-rank Python RmsdCV and HarmonicBias with a tagged reference in Evaluate and MD."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM Reference replay in regressions/sampling/rmsd/rmsd_python.py. No live benchmark row."

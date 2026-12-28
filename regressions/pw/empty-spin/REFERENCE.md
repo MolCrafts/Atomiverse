@@ -165,17 +165,27 @@ presence of each occupation sign against the pin. The separate Python
 client checks public observables only. A passing public energy cannot
 certify the sign of an exponentially small occupation.
 
-## Signed MP1 forces and frozen bands
+## Extreme MP1 tails
 
-For x = (ε−μ)/σ, QE 7.6 `Modules/wgauss.f90` and `Modules/w1gauss.f90`
-use g = exp(−min(x², 200))/√π. The spin weight is ½ erfc(x) − xg/2
-and the entropy contribution to −σS uses S = (1−2x²)g/4. At x ≥ √200
-the erfc term is zero. At x ≤ −√200 it contributes one. The shared
-electronic search finds μ for both spin spectra. The collinear PW MP1
-fill corrects the remote occupations and weighted entropy in one linear
-pass and checks the weighted count to 1e−7 electrons. The correction is
-far below the search tolerance on these decks. The shared law used by
-other methods and higher MP orders is unchanged.
+Collapsed H₂ solutions do not qualify. At .002 Ry on the mesh, QE 7.6
+gives minority populations of −6.33629430860281e−85 for PBE H,
+−6.7404011627099e−85 for PBEsol H and −8.80836972966704e−85 for PBE H₂.
+Use `replay.py` for the direct SCF population, electron count, entropy energy
+and unweighted occupations. The printed QE entropy contribution rounds to
+zero here. The absolute entropy-energy limit is 2e−5 Ry (the free-energy
+limit in Ry). Check every minority occupation sign alongside the absolute
+occupation gate. The independent final-band witness remains `check.py`.
+
+For x = (ε − μ)/σ, QE 7.6 `wgauss(-x,1)` and `-w1gauss(-x,1)` reduce to
+f = G − xg/2 and s = (1/4 − x²/2)g, with g = exp(−min(200,x²))/√π.
+G is erfc(x)/2 strictly below √200 and zero otherwise. One linear pass
+computes both terms after the shared chemical-potential search, weighting
+each spin orbital once for N and −σΣws. The count must agree within 1e−10.
+Only collinear PW MP1 uses this convention. The shared mathematical law
+keeps its exact empty tail. See the [routine pins](../../../tools/qe_oracle/inputs/pw-smearing/README.md)
+for comparisons at identical x, independent of SCF and μ differences.
+
+## Signed MP1 forces and frozen bands
 
 As in QE's `PW/src/c_bands.f90` and `KS_Solvers/Davidson/cegterg.f90`,
 each spin and k point has its own trial space. The frozen solve rebuilds
@@ -212,6 +222,10 @@ do
 done
 ```
 
+After `PW.forces(frame)`, compare `last_result.scf_occupations` and
+`last_result.n_dn` directly with the QE XML. Require minority signs to
+match even below the 1e−4 absolute occupation and population limits.
+The separate frozen solve checks the recomputed bands independently.
 The public Python forces and energy must agree with the independent
 `bands` invocation within 1e−9 in atomic units. All ten polarized pins
 pass the limits above, including every occupation sign and the weighted
@@ -329,3 +343,50 @@ This agrees with QE's ionic plus local terms before the SCF correction
 (−0.07876211 + 0.04854429, −0.05299874 + 0.03233053,
 −0.03803982 + 0.02136750) Ry/Bohr after division by two. The discrepancy
 does not justify changing the analytic force or spin-XC endpoint law.
+
+## Post-force minority levels
+
+Use the seven `certified/*/input.in` decks with the capture command above,
+substituting the archived input for the generated deck. Each adjacent
+record includes all QE 7.6 XML eigenvalues in Ha, including levels with
+zero filling. The replay clients require one finite eigenvalue per occupation
+for every k point under `certified/`. Older captures outside that directory
+may omit spectra. Run from the repository root with the PW Python package
+and the standalone probe described above.
+
+```sh
+case_dir=regressions/pw/empty-spin
+for pin in "$case_dir"/certified/*/pin.json; do
+    python3 "$case_dir/replay.py" "$pin"
+    python3 "$case_dir/forces.py" ./empty_probe "$pin"
+    python3 "$case_dir/check.py" ./empty_probe "$pin"
+done
+```
+
+QE 7.6 PW/src/electrons.f90 iterates the spin densities. PW/src/c_bands.f90
+uses Davidson, PW/src/weights.f90 solves for the shared chemical potential
+and PW/src/pw_restart_new.f90 writes the last SCF bands. Match crystal
+coordinates modulo integers. Compare every minority level within 1e−5 Ha,
+every signed occupation within 1e−4 and each minority sign exactly, including
+zero. Populations sum the unweighted occupations with one k weight each.
+The force calculation already solves the Hamiltonian at the accepted density
+and checks orbital norms and residuals. Transferring the global eigenvalues
+and filling takes two vector moves without another solve or reduction.
+Read the result before requesting stress. The existing force, energy, entropy,
+stress and strain tolerances still apply.
+
+The original `spectra` inputs use 1e−12 Ry convergence with default
+empty-state accuracy. They miss the level gate by absolute errors of
+1.37e−5 Ha for H Γ, 1.84e−5 Ha for H₂ at .04 Ry and 7.72e−3 Ha for H₂
+at .002 Ry. Tightening the Atomiverse density threshold to 1e−11 does
+not resolve those discrepancies. For the level comparison use
+`diago_full_acc=.true.` and `conv_thr=1d-16` so that unoccupied states
+also converge. The maximum minority error across the matched solutions
+is 2.55e−7 Ha. The Gaussian .002 Ry control uses `qe_pw92=True` to
+evaluate QE spin potentials even for an exactly empty minority.
+
+For H on the mesh at .025 Ry retain the original `diago_thr_init=1d-12`.
+Changing this initial threshold to 1d-16 leads QE to another polarized
+solution (`alternate`, minority −5.79e−86 instead of −8.83e−10 electrons,
+energy −0.44892785 Ha). Its levels differ by up to 0.344 Ha. The other
+six full-accuracy decks use 1d-16 for the initial threshold.

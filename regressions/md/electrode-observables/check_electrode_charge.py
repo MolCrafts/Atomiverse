@@ -11,28 +11,33 @@ from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 
 
+def experiment(device, pin, every=0):
+    n = len(pin["types"])
+    atoms = molpy.Block()
+    for axis in "xy":
+        atoms.insert(axis, np.full(n, 20.0))
+    atoms.insert("z", np.arange(n, dtype=float) + 10)
+    atoms.insert("mass", np.ones(n))
+    atoms.insert("type_id", np.array(pin["types"], dtype=np.uint32))
+    atoms.insert("charge", np.array(pin["charges"]))
+    frame = molpy.Frame()
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(40.0)
+    units.annotate(frame, "metal")
+    obs = ElectrodeChargeObserver(pin["electrodes"], capture_every=every, device=device)
+    sim = MD(device=device, units="metal").set_observer(obs)
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    return frame, sim, obs
+
+
 def replay(device, pins):
     samples = []
     previous = None
     for count, pin in enumerate(pins, 1):
         order = pin["electrodes"]
         if order != previous:
-            n = len(pin["types"])
-            atoms = molpy.Block()
-            for axis in "xy":
-                atoms.insert(axis, np.full(n, 20.0))
-            atoms.insert("z", np.arange(n, dtype=float) + 10)
-            atoms.insert("mass", np.ones(n))
-            atoms.insert("type_id", np.array(pin["types"], dtype=np.uint32))
-            atoms.insert("charge", np.array(pin["charges"]))
-            frame = molpy.Frame()
-            frame["atoms"] = atoms
-            frame.box = molpy.Box.cube(40.0)
-            units.annotate(frame, "metal")
-            obs = ElectrodeChargeObserver(order, device=device)
-            sim = MD(device=device, units="metal").set_observer(obs)
-            sim.set_integrator(VelocityVerlet(0.1))
-            sim.set_evaluator(FixEfield(0, 0, 0))
+            frame, sim, obs = experiment(device, pin)
             previous = order
         else:
             frame["atoms"].insert("charge", np.array(pin["charges"]))

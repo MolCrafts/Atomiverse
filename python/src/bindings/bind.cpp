@@ -8,6 +8,9 @@
 /// Per-domain init functions are compiled only when the matching
 /// ATV_BUILD_* product module is ON (see cmake/AtvProductModules.cmake).
 
+#ifdef ATV_HAS_PATH
+#include "atomiverse/cpu/bias/harmonic_bias.h"
+#endif
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/driver/driver_node.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
@@ -80,8 +83,10 @@ void bind_potentials(nb::module_& m);
 void bind_md(nb::module_& m);
 #ifdef ATV_HAS_PATH
 void bind_hremd(nb::module_& m);
+void bind_rest2(nb::module_& m);
 void bind_remd(nb::module_& m);
 void bind_pimd(nb::module_& m);
+void bind_rpmd(nb::module_& m);
 #endif
 #endif
 #ifdef ATV_HAS_MC
@@ -260,6 +265,7 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_MD
         bool charging_work = false;
 #endif
+        ATV::cpu::internal::GeometryStorage geometry;
         ATV::cpu::internal::EvaluationIndex previous_index;
         ATV::cpu::Evaluate driver;
     };
@@ -324,6 +330,13 @@ NB_MODULE(_atomiverse, m) {
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::Tersoff& method) {
                 self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::PbSphere& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
@@ -466,39 +479,77 @@ NB_MODULE(_atomiverse, m) {
                 }
                 using ATV::cpu::internal::SpecialList;
                 auto special = SpecialList::build;
-#ifdef ATV_HAS_POTENTIALS
-                // Bond and angle terms consume topology directly. Keep
-                // exclusion shells for every unrecognized component,
-                // including torsions that evaluate 1-4 interactions.
                 const auto components = self.driver.plan().components();
+                views.defer_tag_index =
+                    std::none_of(components.begin(), components.end(),
+                                 [](const ATV::cpu::Component* c) {
+                                     return c->requires_tag_index();
+                                 });
+#if defined(ATV_HAS_POTENTIALS)                                                \
+    || (defined(ATV_HAS_PATH) && !defined(ATV_HAS_MPI))
+                const auto standard_stage = [](const ATV::cpu::Component* c) {
+                    using namespace ATV::cpu;
+                    return dynamic_cast<const ZeroForces*>(c)
+                           || dynamic_cast<const ZeroEnergy*>(c)
+                           || dynamic_cast<const ZeroStress*>(c)
+                           || dynamic_cast<const md::mpi::Reduce*>(c);
+                };
+#endif
+#ifdef ATV_HAS_POTENTIALS
+        // Bond and angle terms consume topology directly. Keep
+        // exclusion shells for every unrecognized component,
+        // including torsions that evaluate 1-4 interactions.
+#ifdef ATV_HAS_NEIGHBOR
+                // A single pass cannot amortize sorting and restoring molpy
+                // rows. OBC exposes its spatial order through radius_tags.
+                const bool spatial = std::any_of(
+                    components.begin(), components.end(),
+                    [](const ATV::cpu::Component* c) {
+                        return dynamic_cast<const ATV::cpu::GbObc1*>(c)
+                               || dynamic_cast<const ATV::cpu::GbObc2*>(c);
+                    });
+                for (auto* c : components)
+                    if (auto* list =
+                            dynamic_cast<ATV::cpu::md::NeighborList<>*>(c))
+                        list->set_atom_sort(1, 0.0, spatial);
+#endif
                 if (!components.empty()
                     && std::all_of(
                         components.begin(), components.end(),
-                        [](const ATV::cpu::Component* c) {
+                        [&](const ATV::cpu::Component* c) {
                             using namespace ATV::cpu;
                             return dynamic_cast<const Bond*>(c)
                                    || dynamic_cast<const BondMorse*>(c)
                                    || dynamic_cast<const BondTable*>(c)
                                    || dynamic_cast<const Angle*>(c)
                                    || dynamic_cast<const AngleSDK*>(c)
+                                   || dynamic_cast<const AngleTable*>(c)
                                    || c->as_neighbor_provider()
-                                   || dynamic_cast<const ZeroForces*>(c)
-                                   || dynamic_cast<const ZeroEnergy*>(c)
-                                   || dynamic_cast<const ZeroStress*>(c)
-                                   || dynamic_cast<const md::mpi::Reduce*>(c);
-                        })) {
-                    // Bonded terms follow topology, so a spatial sort buys no
-                    // pair traversal and is undone immediately on writeback.
-                    for (auto* component : components)
-                        if (auto* provider = component->neighbor_provider())
-                            provider->forbid_row_reordering();
+                                   || standard_stage(c);
+                        }))
                     special = SpecialList::omit;
-                }
 #ifndef ATV_HAS_MPI
                 views.direct_bonded =
                     special == SpecialList::omit
                     && std::is_same_v<ATV::StorageReal, double>;
 #endif
+#endif
+#if defined(ATV_HAS_PATH) && !defined(ATV_HAS_MPI)
+                // Only built-in Python harmonic windows consume geometry
+                // and tags alone. Recheck the plan after each registration.
+                if (std::is_same_v<ATV::StorageReal, double>
+                    && !components.empty()
+                    && std::all_of(
+                        components.begin(), components.end(),
+                        [&](const ATV::cpu::Component* c) {
+                            using namespace ATV::cpu;
+                            return dynamic_cast<const bias::HarmonicBias*>(c)
+                                   || standard_stage(c);
+                        })) {
+                    special = SpecialList::omit;
+                    views.direct_bonded = true;
+                    views.storage = &self.geometry;
+                }
 #endif
                 ATV::cpu::internal::evaluate_molpy(
                     *frame, self.driver.units().name(),
@@ -563,6 +614,12 @@ NB_MODULE(_atomiverse, m) {
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairZBL& pair) {
+            self.driver.set_evaluator_ref(pair);
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::PairSDK& pair) {
             self.driver.set_evaluator_ref(pair);
         },
@@ -574,6 +631,22 @@ NB_MODULE(_atomiverse, m) {
             self.requires_charge = true;
         },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pLong& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+#ifdef ATV_HAS_KSPACE
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::KSpacePPPM& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+#endif
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::PairLJCutParams& p) {
@@ -599,6 +672,13 @@ NB_MODULE(_atomiverse, m) {
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::Ewald2D& slab) {
             self.driver.set_evaluator_ref(slab);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PeriodicFMM& fmm) {
+            self.driver.set_evaluator_ref(fmm);
             self.requires_charge = true;
         },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
@@ -702,8 +782,10 @@ NB_MODULE(_atomiverse, m) {
     bind_wall.operator()<ATV::cpu::md::FixWallMorse>();
 #ifdef ATV_HAS_PATH
     bind_hremd(m);
+    bind_rest2(m);
     bind_remd(m);
     bind_pimd(m);
+    bind_rpmd(m);
 #endif
     evaluate.def(
         "set_evaluator",

@@ -8,7 +8,10 @@
 /// Parameters are ctor args / public members (no Config bag).
 #pragma once
 
+#include "atomiverse/cpu/longrange/ewald_sum.h"
+#include <complex>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,6 +50,20 @@ class DipoleElectrodeJoint : public cpu::Component {
     ///        index. Electrode types should have \(\alpha=0\). Types outside
     ///        the vector → \(\alpha=0\).
     DipoleElectrodeJoint(double eta, std::vector<double> alpha_by_type);
+    /// @brief Fully periodic conducting-boundary solve including forces and charging work.
+    /// @param eta Gaussian width [1/Å].
+    /// @param alpha_by_type Polarizabilities [Å³], zero for electrodes.
+    /// @param beta Ewald split [1/Å].
+    /// @param cutoff Real image radius [Å].
+    /// @param accuracy Reciprocal Gaussian truncation factor.
+    DipoleElectrodeJoint(double eta, std::vector<double> alpha_by_type,
+                         double beta, double cutoff, double accuracy);
+    /// @brief Does this mode tally electrostatic forces?
+    /// @return True for the periodic constructor.
+    bool provides_force() const override { return waves_.has_value(); }
+    /// @brief Last applied potential work.
+    /// @return Minus potential times charge in run energy units (periodic mode).
+    double charging_work() const { return work_; }
 
     /// @brief Register one electrode group (type + applied potential).
     /// @param type Atom type of electrode sites.
@@ -75,13 +92,13 @@ class DipoleElectrodeJoint : public cpu::Component {
     /// @brief Total charge on electrode group `ie` [e] after last launch.
     double total_charge(std::size_t ie) const;
 
-    /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over electrode sites.
+    /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over electrode sites, including permanent ions in periodic mode.
     double neutrality_residual() const;
 
-    /// @brief \(\lVert A Q - (\Psi - b)\rVert_\infty\) after last outer iter.
+    /// @brief \(\lVert A Q - (\Psi - b)\rVert_\infty\) after last outer iter. Periodic mode reports projected potential error.
     double charge_residual() const { return charge_residual_; }
 
-    /// @brief Max \(|\Delta\mu|\) [e·Å] of the last outer iteration.
+    /// @brief Max \(|\Delta\mu|\) [e·Å] of the last outer iteration. Periodic mode reports stationarity error in field units.
     double dipole_residual() const { return dipole_residual_; }
 
     /// @brief Outer joint iterations used on the last launch.
@@ -110,6 +127,15 @@ class DipoleElectrodeJoint : public cpu::Component {
     std::vector<double> alpha_by_type; ///< \(\alpha\) [Å³] by type index.
 
   private:
+    std::optional<longrange::EwaldSum> waves_;
+    double beta_ = 0, cutoff_ = 0, permanent_ = 0, work_ = 0;
+    std::array<double, 3> cell_{};
+    std::vector<int> qi_, mi_;
+    std::vector<double> state_, batch_;
+    std::vector<std::complex<double>> phases_;
+    int dimension_ = 0;
+    void prepare_periodic_(const BuildContext&);
+    void periodic_(const LaunchContext&);
     units::Conversion potential_units_;
     units::Conversion field_units_;
     double qqrd2e_ = 1.0; ///< The run's qqrd2e, cached at build().

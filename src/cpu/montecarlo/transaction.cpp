@@ -13,6 +13,11 @@ namespace ATV {
 namespace cpu {
 namespace mc {
 
+void Transaction::reserve_rows(const cpu::Frame& source, int rows) {
+    prepare_patch_(source, rows);
+    touched_.reserve(rows);
+}
+
 void Transaction::begin(Verb v, const cpu::Frame& f, int displacement_rows) {
     clear();
     verb = v;
@@ -20,7 +25,7 @@ void Transaction::begin(Verb v, const cpu::Frame& f, int displacement_rows) {
     source_frame_ = &f;
 
     // A volume move records every owned row. Reserve here, once, before its
-    // particle loop. A displacement records one row and a deletion two (the
+    // particle loop. A displacement announces its rows and a deletion two (the
     // victim and the compaction survivor's end row); Insert and None carry no
     // pre-mutation row.
     if (v == Verb::Box)

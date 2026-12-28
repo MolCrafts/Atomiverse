@@ -43,11 +43,12 @@ struct CasscfIntegrals {
 /// @param integrals Scratch with one packed row per MO.
 /// @param density Scratch with one packed row per active orbital.
 /// @param F Output [Ha] on the diagonal and between different orbital subspaces.
-///         Unused within-subspace off-diagonal entries are zero.
+///         Unused within-subspace off-diagonal entries default to zero.
+/// @param complete Include occupied off-diagonals for the Pulay term.
 void casscf_fock(const CasscfIntegrals& mo, const xt::xtensor<double, 2>& one,
                  const xt::xtensor<double, 4>& two, int core,
                  std::span<double> integrals, std::span<double> density,
-                 xt::xtensor<double, 2>& F);
+                 xt::xtensor<double, 2>& F, bool complete = false);
 
 /// @brief Fixed-CI diagonal orbital Hessian at the starting orbitals.
 /// @param mo Inactive and active-pair MO blocks [Ha].

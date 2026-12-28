@@ -30,6 +30,7 @@ using NcProviders = std::span<
 
 void validate_nc_providers(NcProviders potentials, const char* solver);
 
+/// Resolve zero-based atoms.pw_species slots, or infer unique providers by Z.
 NcComposition assign_nc_species(const cpu::Frame& frame,
                                 NcProviders potentials);
 
@@ -82,7 +83,7 @@ struct NcPotentialData {
     AccReal integrate_radial(std::span<const AccReal> values) const;
 };
 
-/// Resolve a new geometry against already admitted radial data.
+/// Resolve the same slot or unique-Z mapping against admitted radial data.
 NcComposition assign_nc_species(
     const cpu::Frame& frame,
     std::span<const std::shared_ptr<const NcPotentialData>> species);

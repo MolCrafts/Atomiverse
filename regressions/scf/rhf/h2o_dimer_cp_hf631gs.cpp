@@ -34,7 +34,12 @@ int run() {
     const int Z[6] = {8, 1, 1, 8, 1, 1};
 
     cpu::Frame dimer(6);
+    dimer.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                cpu::ColumnSpec{ColDType::Int, 1,
+                                                ColGroup::Core, 0, kColNone,
+                                                kDynamicFieldId});
     for (int i = 0; i < 6; ++i) {
+        dimer.span(cpu::kAtomGroupMask)[i] = i < 3 ? 1 : 2;
         dimer.span(kAtom_atomic_number)[i] = Z[i];
         dimer.span(kAtom_x)[i] = coords[i][0];
         dimer.span(kAtom_y)[i] = coords[i][1];
@@ -46,7 +51,7 @@ int run() {
     rhf.tol = 1e-10;
     rhf.max_iter = 100;
 
-    cpu::scf::Counterpoise cp({0, 1, 2}, {3, 4, 5});
+    cpu::scf::Counterpoise cp;
     const auto r = cp.run(dimer, rhf);
 
     // PySCF 2.14.0 HF/6-31G* cart=True + ghost: prefix — REFERENCE.md.

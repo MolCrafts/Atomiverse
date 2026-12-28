@@ -174,6 +174,14 @@ For example, on a larger molecule with at least eight pairs, use
 `cis.run(8, av.ExcitationChannel.triplet)` for the eight lowest triplets.
 In large spaces, CIS keeps the lowest states and nearby roots when it
 restarts Davidson. Each requested residual must fall below 1e-9 Ha.
+For a partial TDHF spectrum, `response.run(1, av.ExcitationChannel.singlet)`
+requests the lowest singlet. In large spaces, TDHF restarts with both
+excitation and de-excitation amplitudes and nearby states. For one requested
+root, the solver expands up to four modes and retains up to 16 at restart
+to allow more iterations between restarts. Both coupled
+residual norms must fall below 1e-9 Ha. The trial space holds at most
+`max(128, 12 * n_states)` vectors. A frontier seed block larger than that
+raises `RuntimeError` to avoid splitting a near-degenerate group.
 A stalled expansion or failure to converge in 300 iterations raises
 `RuntimeError`.
 Each `ExcitedStatesResult` returns independent NumPy arrays of ascending energies

@@ -302,7 +302,37 @@ inspection is required.
 This is "swap the evaluator, keep the driver" ([Comparing Models](ch15-cross-method.md))
 paying off for a *third* electronic-structure family.
 
-## Scope and Status
+## Isolated water with Martyna–Tuckerman electrostatics
+
+Use a positive orthorhombic box and Γ sampling for an isolated molecule.
+Keep each nucleus at least 15% of the corresponding edge length from both
+faces. This minimum padding is a geometry check. Increase the box until
+energies and forces are insensitive to the Gaussian tails at the faces.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.gpw import GpwDft, Kind
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([5.0, 5.7586, 4.2414]))
+atoms.insert("y", np.full(3, 5.0))
+atoms.insert("z", np.array([5.0, 5.5043, 5.5043]))
+frame["atoms"] = atoms
+kinds = [Kind(8, "DZVP-MOLOPT-GTH", "GTH-PBE-q6"),
+         Kind(1, "DZVP-MOLOPT-GTH", "GTH-PBE-q1")]
+dft = GpwDft(kinds, 400, "PBE", nonperiodic=True, ngrids=4,
+             rel_cutoff=60, eps_default=1e-12, tol=1e-7, max_iter=200, mix=0.3)
+dft.build(frame)
+forces = dft.forces(frame)
+assert dft.last_result.converged
+print(dft.last_result.e_total, forces)  # Ha and eV/Å
+```
 
 The example uses a closed-shell Γ calculation. For an unrestricted
 calculation set `n_alpha` and `n_beta` to the valence populations of the
@@ -313,16 +343,13 @@ For the periodic plane-wave method GPW builds on, see
 [Plane Waves](ch08-plane-wave.md); for the molecular Gaussian DFT it shares a basis with,
 see [Density Functional Theory](ch05-kohn-sham-dft.md).
 
-## Reference results for isolated water
-
-With the geometry and settings above, the example converged in nine
-iterations. The CP2K Quickstep energy comes from the isolated water
-record in `regressions/gpw/rks/REFERENCE.md`.
-
-| Quantity | Atomiverse | CP2K reference |
-|---|---:|---:|
-| Total energy (Ha) | −17.21234123 | −17.21233714 |
-| Absolute difference (Ha) | 0.00000409 | — |
+The example gives −17.21234134 Ha against CP2K 2026.2 at −17.21233715 Ha.
+By default, isolated calculations clip Gaussian products at each grid face.
+For a comparison with CP2K Quickstep in a small cell, set
+`mt_wrap_products=True` alongside `nonperiodic=True`. This sums tails
+across faces while retaining only home-cell orbital pairs and the isolated
+Poisson kernel. The default periodic solver sums tails and includes image
+pairs. The Python grid defaults are `ngrids=1` and `rel_cutoff=40` Ry.
 
 Analytic forces must match finite differences; a known pitfall is
 `local_pp_on_grid` (member on `GpwDft`) — energy and gradient both read it

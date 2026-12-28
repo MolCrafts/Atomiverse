@@ -424,8 +424,9 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
   Read free energy from the Frame and internal energy
   in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
-  Existing xtb cases pass; GFN2 still needs
-  tight external full-force-vector validation before its CUDA migration.
+  GFN2 also accepts fluorine in isolated, closed-shell molecules with
+  integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
+  for energy, charges and signed forces in input order.
 
 Mount CPU AM1/RM1 directly in the parent phase; their SCF uses the parent's
 Runtime. Standalone `run(Frame&)` overwrites E/q and preserves forces;
@@ -494,6 +495,40 @@ distribution functions, virial stress, Mulliken populations, and electron
 densities. Writing them out is a separate **Recorder** component (XYZ, cube,
 thermo). See [Chapter 13](../tutorial/ch13-observables.md).
 
+## Following an intrinsic reaction coordinate
+
+Start at the first Müller–Brown saddle and supply a direction in the xy
+plane. `Irc` normalizes the direction, displaces a copy of the saddle each
+way and follows the force downhill. The model uses one unit-mass particle.
+The Frame unit label is for exchange only. All model values are dimensionless.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import Irc
+
+saddle = molpy.Frame()
+saddle.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, value in zip("xyz", (-0.822, 0.624, 0.0)):
+    atoms.insert(key, np.array([value]))
+saddle["atoms"] = atoms
+
+irc = Irc(step=0.02, max_steps=300, f_tol=0.05, kick=0.15)
+irc.use_muller_brown()
+irc.run(saddle, mode_x=0.0, mode_y=1.0)
+print(irc.forward_final_energy, irc.backward_final_energy)
+print(irc.forward_converged, irc.backward_converged)
+end = irc.forward_image(irc.forward_updates)
+print(end["atoms"]["x"], end["atoms"]["fx"])
+```
+
+The forward branch enters well A and the backward branch enters well C.
+Both converge in fewer than 50 accepted updates. The solver halves trial
+steps that overshoot. Check each convergence flag and read the residuals
+with `forward_final_force_norm` and `backward_final_force_norm`. Reverse the mode to exchange
+the two paths. Use `forward_image(0)` to inspect the first kicked point.
+
 ## Following a fixed-image string
 
 Use `StringMethod` to relax a fixed number of Cartesian images between
@@ -502,6 +537,13 @@ Match tags, species and force-field types when present. Unwrap periodic
 coordinates first. This example follows the dimensionless Müller–Brown
 surface between two wells. The Frame unit label serves only for exchange.
 The model uses x and y and sets the z force to zero.
+
+For CUDA, replace the import below with
+`from atomiverse.path import CudaStringMethod as StringMethod`. Both native
+surfaces use FP64 path arithmetic. Müller–Brown requires one particle.
+The double well accepts multiple particles. Python force callbacks require
+the CPU class. The product of image and particle counts must fit within
+715827882 entries on CUDA.
 
 ```python
 import molpy
@@ -524,6 +566,18 @@ path.use_muller_brown()
 updates = path.run(well(-0.558, 1.442), well(0.623, 0.028))
 peak = max(range(path.n_images), key=path.energy)
 print(updates, path.converged, path.max_energy(), path.image(peak)["atoms"]["x"])
+```
+
+To see the difference between a search direction and the final physical
+force, reuse `well` above with a transverse displacement. The double well
+adds $(x^2-1)^2+(y^2+z^2)/2$ for each particle.
+
+```python
+path = StringMethod(n_images=5, step=0.125, max_iter=1, f_tol=1.0)
+path.use_double_well()
+path.run(well(-1.0, 1.0), well(1.0, 1.0))
+print(path.projected_force(2))       # [0, -1, 0] before the update
+print(path.image(2)["atoms"]["fy"])  # [-0.875] after redistribution
 ```
 
 Each update moves interior images along the perpendicular physical force,
