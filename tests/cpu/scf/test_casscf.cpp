@@ -119,13 +119,6 @@ TEST(CasscfCycle, CasciAccumulatesIndependentRootDensitiesInPlace) {
     EXPECT_EQ(cycle.active_pair_density(0, 0, 0, 0), 1.5);
     EXPECT_EQ(cycle.active_pair_density(0, 0, 1, 1), 0.25);
     EXPECT_EQ(std::abs(cycle.ci.ground.c(0)), 1.);
-    auto ao = cycle.ao_density();
-    EXPECT_EQ(ao(0, 0), 1.75);
-    EXPECT_EQ(ao(1, 1), 0.25);
-    EXPECT_EQ(ao(0, 1), 0.);
-    constexpr std::array excess{1., 0., 0., 0., 0.};
-    EXPECT_THROW(CasscfCycle(ints.view(), det, 0., 2, 2, nullptr, excess),
-                 std::invalid_argument);
 }
 
 TEST(CasscfCycle, GradientPacksEnsembleFockAndPreservesAcceptedHistory) {
@@ -324,6 +317,14 @@ struct OrbitalInput {
     }
 };
 
+TEST(CasscfCycle, ConstructorRejectsMoreWeightsThanDeterminants) {
+    OrbitalInput input;
+    constexpr std::array excess{1., 0., 0., 0., 0.};
+    EXPECT_THROW(
+        CasscfCycle(input.ints.view(), input.det, 0., 2, 2, nullptr, excess),
+        std::invalid_argument);
+}
+
 TEST(CasscfCycle, UnpackPairsRestoresEachSymmetricRow) {
     std::array<double, 36> packed;
     std::array<double, 54> expanded{};
@@ -370,6 +371,15 @@ TEST(CasscfCycle, AoDensityCombinesCoreAndCorrelatedActiveColumns) {
     EXPECT_NEAR(P(1, 2), 0.2, 1e-14);
     EXPECT_NEAR(P(2, 0), 0.72, 1e-14);
     EXPECT_NEAR(P(0, 0) + P(1, 1) + P(2, 2), 4, 1e-14);
+
+    constexpr std::array weights{0.75, 0.25};
+    CasscfCycle ensemble(input.ints.view(), input.det, 0., 2, 2, nullptr,
+                         weights);
+    ensemble.casci();
+    const auto ao = ensemble.ao_density();
+    EXPECT_EQ(ao(0, 0), 1.75);
+    EXPECT_EQ(ao(1, 1), 0.25);
+    EXPECT_EQ(ao(0, 1), 0.);
 }
 
 TEST(CasscfCycle, GradientFollowsResolvedNegativeSecantWithinLocalLimit) {

@@ -1356,7 +1356,9 @@ void bind_scf(nb::module_& m) {
     nb::class_<CasscfHandle>(
         m, "CASSCF",
         "Closed-shell orbital-optimized active-space energy. Keeps rhf alive. "
-        "Defaults to max(rhf.tol, 1e-8) Hartree and 50 macroiterations.")
+        "Without weights, orb_tol defaults to max(rhf.tol, 1e-8) Hartree and "
+        "max_macro to 50. With weights, orb_tol defaults to 1e-8 Hartree "
+        "and max_macro to 500.")
         .def(nb::init<MethodHandle<RHF>&, int, int>(), nb::arg("rhf"),
              nb::arg("ncas"), nb::arg("nelecas"), nb::keep_alive<1, 2>())
         .def(nb::init<MethodHandle<RHF>&, int, int, double, int>(),
