@@ -65,6 +65,11 @@ repos:
         entry: .github/check_program_names.py
         language: script
         files: ^(src|include|python/src)/
+      - id: read-only-bindings
+        name: no writable attribute in the Python bindings (use a set_* method)
+        entry: '\.def_(prop_)?rw(_static)?\('
+        language: pygrep
+        files: ^python/src/bindings/
       - id: roadmap
         name: roadmap
         entry: molci roadmap verify
