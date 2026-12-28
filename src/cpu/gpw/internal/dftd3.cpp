@@ -606,6 +606,7 @@ std::size_t pair_slot(int i, int j) {
 
 // simple-dftd3 1.7.0 damping/atm.f90, get_atm_dispersion_derivs.
 // The BJ traversal already visits each forward image within the common cutoff.
+template <bool Derivatives>
 void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, double& energy,
                            D3Result& result, std::vector<double>& adjoint) {
     const auto& images = work.images;
@@ -674,6 +675,8 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, double& energy,
                         ab.radius * ac.radius * bc.radius);
                     const double e = c9 * term.energy;
                     local.energy += e;
+                    if constexpr (!Derivatives)
+                        continue;
                     edge(i, j, ab, ij.displacement, 2 * c9 * term.derivative[0],
                          e);
                     edge(i, k, ac, it->displacement,
@@ -730,7 +733,8 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const double cell_bohr[3], bool periodic,
                       const dispersion::D3Params& params, double rcut_bohr,
                       double s6, double s8, double a1, double a2, bool cp2k_cn,
-                      bool calculate_c9, AtmWorkspace* workspace) {
+                      bool calculate_c9, AtmWorkspace* workspace,
+                      bool energy_only) {
     const int n = static_cast<int>(Z.size());
     D3Result res;
     res.forces.assign(n, {0.0, 0.0, 0.0});
@@ -903,7 +907,10 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
     }
 
     if (grimme_atm) {
-        accumulate_grimme_atm(*workspace, cn2, energy, res, dEdCN);
+        if (energy_only)
+            accumulate_grimme_atm<false>(*workspace, cn2, energy, res, dEdCN);
+        else
+            accumulate_grimme_atm<true>(*workspace, cn2, energy, res, dEdCN);
     } else if (calculate_c9) {
         // D3 ATM uses s9 = s6 (CP2K qs_dispersion_d3), independent of BJ s8.
         accumulate_atm_c9(Z, pos_bohr, cell_bohr, periodic, params, cn, rcut,

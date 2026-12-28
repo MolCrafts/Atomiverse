@@ -207,6 +207,7 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
 /// @param calculate_c9 Include ATM with s9 = s6 for CP2K or s9 = 1 and
 ///        a 40 Bohr cap on coordination and triple edges for Grimme CN.
 /// @param workspace Prepared Grimme ATM storage for mounted calculations.
+/// @param energy_only Allow omission of derivatives when only energy is read.
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
 D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const std::vector<std::array<double, 3>>& pos_bohr,
@@ -216,7 +217,8 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       double s8 = 0.7875, double a1 = 0.4289,
                       double a2 = 4.4407, bool cp2k_cn = false,
                       bool calculate_c9 = false,
-                      AtmWorkspace* workspace = nullptr);
+                      AtmWorkspace* workspace = nullptr,
+                      bool energy_only = false);
 
 } // namespace gpw
 } // namespace cpu

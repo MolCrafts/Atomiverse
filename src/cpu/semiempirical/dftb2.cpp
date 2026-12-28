@@ -3258,7 +3258,8 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         const gpw::D3Result res = gpw::dftd3_pbe_bj(
             Z, pos, cell, periodic, *workspace_->dispersion_params,
             d3_cutoff * units::kAngstromInBohr, d3_s6, d3_s8, d3_a1, d3_a2,
-            /*cp2k_cn=*/false, d3_atm, &workspace_->atm);
+            /*cp2k_cn=*/false, d3_atm, &workspace_->atm,
+            /*energy_only=*/!want_forces && !want_stress);
 
         e_disp_ = res.energy * units::kHartreeInEv;
         energy_ += e_disp_;
