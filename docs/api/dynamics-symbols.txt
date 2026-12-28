@@ -65,6 +65,7 @@
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cpu::PairLJCut
 ::: ATV::cpu::PairLJCutTip4pCut
+::: ATV::cpu::PairLJCutTip4pLong
 ::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairMieCut

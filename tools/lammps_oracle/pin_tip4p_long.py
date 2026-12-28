@@ -30,7 +30,13 @@ def snapshot(m, s13, eps, compute):
                 eps=eps,
             )
         )
-        row = dict(version=sim.version(), mesh=m, s13=s13, epsilon=eps, compute=compute)
+        row = {
+            "version": sim.version(),
+            "mesh": m,
+            "s13": s13,
+            "epsilon": eps,
+            "compute": compute,
+        }
         for key in ("pe", "evdwl", "ecoul", "elong"):
             row[key] = sim.get_thermo(key)
         for key in ("pv", "pp", "pk"):

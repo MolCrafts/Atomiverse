@@ -1,0 +1,48 @@
+#pragma once
+#include "atomiverse/core/ghost_contract.h"
+#include "atomiverse/cpu/component/pair_evaluator.h"
+#include "atomiverse/cpu/potentials/internal/tip4p_sites.h"
+#include "atomiverse/cpu/potentials/special_scale.h"
+
+namespace ATV::cpu {
+/// @brief Shiftable O-O LJ and screened M-site Coulomb for local periodic water.
+class PairLJCutTip4pLong final : public PairPotential {
+  public:
+    /// @brief Construct the real part of lj/cut/tip4p/long.
+    /// @param oxygen Oxygen type ID.
+    /// @param hydrogen Hydrogen type ID (tags O+1 and O+2).
+    /// @param d Equilibrium OM length in run units.
+    /// @param oh Equilibrium OH length in run units.
+    /// @param angle Equilibrium HOH angle in radians.
+    /// @param epsilon OO well depth in run energy units.
+    /// @param sigma OO zero crossing in run length units.
+    /// @param lj LJ cutoff in run length units.
+    /// @param coul Site cutoff in run length units.
+    /// @param g Ewald splitting in inverse run length.
+    /// @param shift Subtract LJ energy at its cutoff.
+    /// @param lj_weights LJ 1-2, 1-3, 1-4 fractions.
+    /// @param coul_weights Coulomb 1-2, 1-3, 1-4 fractions.
+    PairLJCutTip4pLong(int oxygen, int hydrogen, double d, double oh,
+                       double angle, double epsilon, double sigma, double lj,
+                       double coul, double g, bool shift = true,
+                       std::array<double, 3> lj_weights = {1, 1, 1},
+                       std::array<double, 3> coul_weights = {1, 1, 1});
+    std::string name() const override { return "lj/cut/tip4p/long"; }
+    bool requires_tag_index() const override { return true; }
+    std::span<const GhostField> declare_ghosts() const override {
+        static constexpr std::array fields = {
+            GhostField::read_stable(kAtom_charge, "PairLJCutTip4pLong"),
+            GhostField::read_stable(kAtom_type, "PairLJCutTip4pLong")};
+        return fields;
+    }
+    void build(const BuildContext&) override;
+
+  private:
+    friend class KSpacePPPM;
+    void compute(const LaunchContext&) override;
+    int oxygen_, hydrogen_;
+    double b_, epsilon_, sigma6_, lj2_, coul2_, g_, shift_;
+    md::SpecialScaleTable lj_scale_, coul_scale_;
+    internal::Tip4pSites sites_;
+};
+} // namespace ATV::cpu

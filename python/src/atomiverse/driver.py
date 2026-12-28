@@ -214,12 +214,13 @@ class Evaluate:
                         (
                             _cpp.PairLJCutCoulLong,
                             _cpp.PairLJCutTip4pCut,
+                            _cpp.PairLJCutTip4pLong,
                             _cpp.PairCoulCut,
                             _cpp.CoulLong,
                         ),
                     )
                 )
-                or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
+                or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM, _cpp.KSpacePPPMTip4p)))
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
             ):
                 self._charge_source = type(method).__name__

@@ -22,6 +22,7 @@
 /// complex transform and real part.
 /// Copyright (2003) Sandia Corporation. GPL-2.0-only.
 #include "atomiverse/cpu/longrange/pppm.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_long.h"
 #include "internal/periodicity.h"
 
 #include "atomiverse/cpu/device/chunked_range.h"
@@ -143,11 +144,22 @@ KSpacePPPM::KSpacePPPM(double alpha, std::array<int, 3> mesh, int order,
     }
 }
 
+KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh,
+                       int order)
+    : KSpacePPPM(pair.g_, mesh, order) {
+    sites_ = std::make_unique<internal::Tip4pSites>();
+    oxygen_ = pair.oxygen_;
+    hydrogen_ = pair.hydrogen_;
+    b_ = pair.b_;
+}
+
 KSpacePPPM::~KSpacePPPM() { release_storage(); }
 
 KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
-    : KSpace(std::move(other)), alpha_(other.alpha_), spacing_(other.spacing_),
-      order_(other.order_), fft_ranks_requested_(other.fft_ranks_requested_),
+    : KSpace(std::move(other)), sites_(std::move(other.sites_)),
+      oxygen_(other.oxygen_), hydrogen_(other.hydrogen_), b_(other.b_),
+      alpha_(other.alpha_), spacing_(other.spacing_), order_(other.order_),
+      fft_ranks_requested_(other.fft_ranks_requested_),
       part_skin_(other.part_skin_), box_identity_(other.box_identity_),
       cell_revision_(other.cell_revision_), have_grid_(other.have_grid_),
       nxlo_in_(other.nxlo_in_), nxhi_in_(other.nxhi_in_),
@@ -701,6 +713,13 @@ void KSpacePPPM::run_grid_plan_(const GridPlan& plan, MPI_Comm comm,
 void KSpacePPPM::build(const BuildContext& ctx) {
     longrange::internal::require_periodicity(ctx.frame.box);
     require_supported_mesh_partition(ctx.runtime);
+    if (sites_) {
+#ifdef ATV_HAS_MPI
+        if (multi_rank_dd(ctx.runtime))
+            throw std::invalid_argument("TIP4P PPPM requires local execution");
+#endif
+        sites_->reserve(ctx.frame.capacity());
+    }
     note_build();
     ensure_grid(ctx.frame, true);
     ensure_atom_capacity(ctx.frame.capacity(), true);
@@ -741,6 +760,19 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
     const int K0 = K_[0], K1 = K_[1], K2 = K_[2];
     const int n = order_;
 
+    if (sites_) {
+        auto& s = *sites_;
+        s.refresh(f, n_local, oxygen_, hydrogen_, b_, nullptr);
+        x = s.mx_.data();
+        y = s.my_.data();
+        z = s.mz_.data();
+        if (ctx.forces_requested) {
+            s.clear_forces(n_local);
+            fx = s.fx.data();
+            fy = s.fy.data();
+            fz = s.fz.data();
+        }
+    }
     fill_stencils_(x, y, z, n_local, ic);
 
     double e_recip = 0;
@@ -1284,6 +1316,8 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
         (void)0; // serial handled above
     }
 
+    if (sites_ && ctx.forces_requested)
+        sites_->scatter(f, n_local, b_);
     double qsq_local = 0, q_local = 0;
     for (int i = 0; i < n_local; ++i) {
         qsq_local += q[i] * q[i];
