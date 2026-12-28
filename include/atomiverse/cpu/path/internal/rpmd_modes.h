@@ -8,6 +8,8 @@ class RpmdModes {
   public:
     RpmdModes(ReplicaSet& band, double omega, double time, double trap,
               double mass_scale);
+    void kick(double half_dt);
+    /// Kick, unless half_dt is zero, then rotate the free or trapped ring.
     void advance(double half_dt);
 
   private:

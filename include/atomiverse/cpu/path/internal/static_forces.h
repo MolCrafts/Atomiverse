@@ -44,6 +44,9 @@ class StaticForces : public Evaluate {
     Verdict judge(BigInt iteration, const Frame& at);
 
     using Evaluate::metrics;
+    bool has_neighbor_list() const {
+        return this->scan_pending_infra_().has_neighbor_list;
+    }
 
   protected:
     void install_defaults() override;

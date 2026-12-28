@@ -1,24 +1,108 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/rpmd.h"
-#include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include "path_evaluator.h"
 #include "units_binding.h"
+#include <memory>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
+#include <vector>
 using namespace ATV;
 namespace {
+/// The evaluator slots of one bead. Every bead builds its own components.
+struct RpmdBead : python::PathHandle<cpu::Evaluate&> {
+    bool shared = false; ///< The value came for all beads at once.
+    explicit RpmdBead(cpu::Evaluate& slots) : PathHandle(std::ref(slots)) {}
+    template <class Evaluator>
+    void set_local_evaluator(Evaluator& evaluator, const char* name) {
+        if (shared)
+            throw std::invalid_argument(
+                std::string("Rpmd: ") + name
+                + " keeps the state of its last geometry. Supply a list with "
+                  "one evaluator per bead");
+        PathHandle::set_local_evaluator(evaluator, name);
+    }
+};
 struct RpmdHandle {
     units::Style style;
+    /// Methods the beads borrow until the driver is destroyed.
+    std::vector<nb::object> mounted;
     cpu::path::Rpmd driver;
     cpu::Frame work;
     cpu::FrameInputSnapshot written;
     nb::object owner, bead_template;
+    std::vector<std::unique_ptr<RpmdBead>> fast, slow;
+    bool running = false;
     RpmdHandle(int p, double temperature, double dt, double trap,
                const std::optional<std::string>& name)
         : style(units::parse_style(python::resolve_units(name))),
           driver(p, temperature, dt, trap, units::from_style(style)) {}
     bool complete = true;
+    void require_idle() const {
+        if (running)
+            throw std::runtime_error("Rpmd is already running");
+    }
+    /// Give every bead the value, or its own item of a list.
+    void mount(std::vector<std::unique_ptr<RpmdBead>>& beads,
+               const char* setter, nb::object value) {
+        const bool list =
+            nb::isinstance<nb::list>(value) || nb::isinstance<nb::tuple>(value);
+        if (list) {
+            if (nb::len(value) != beads.size())
+                throw std::invalid_argument(
+                    "Rpmd: supply one evaluator per bead");
+            for (size_t i = 0; i < beads.size(); ++i)
+                for (size_t j = 0; j < i; ++j)
+                    if (value[i].is(value[j]))
+                        throw std::invalid_argument(
+                            "Rpmd: supply distinct evaluators in a list");
+        }
+        for (size_t b = 0; b < beads.size(); ++b) {
+            beads[b]->shared = !list;
+            nb::cast(beads[b].get(), nb::rv_policy::reference)
+                .attr(setter)(list ? nb::object(value[b]) : value);
+        }
+        mounted.push_back(std::move(value));
+    }
+    void set_fast(const char* setter, nb::object value) {
+        require_idle();
+        const int p = driver.beads();
+        for (int b = 0; b < p; ++b) {
+            auto& slots = driver.evaluators(b);
+            if (fast.size() < size_t(p))
+                fast.push_back(std::make_unique<RpmdBead>(slots));
+        }
+        mount(fast, setter, std::move(value));
+    }
+    void set_slow(const char* setter, nb::object value, int contracted) {
+        require_idle();
+        for (int a = 0; a < std::max(contracted, 1); ++a) {
+            auto& slots = driver.slow_evaluators(a, contracted);
+            if (slow.size() < size_t(contracted))
+                slow.push_back(std::make_unique<RpmdBead>(slots));
+        }
+        mount(slow, setter, std::move(value));
+    }
+    int traverse(visitproc visit, void* arg) const {
+        Py_VISIT(owner.ptr());
+        Py_VISIT(bead_template.ptr());
+        for (const auto& value : mounted)
+            Py_VISIT(value.ptr());
+        for (const auto* beads : {&fast, &slow})
+            for (const auto& bead : *beads)
+                if (int stop = bead->traverse(visit, arg))
+                    return stop;
+        return 0;
+    }
+    void clear() {
+        owner.reset();
+        bead_template.reset();
+        for (auto* beads : {&fast, &slow})
+            for (auto& bead : *beads)
+                bead->clear();
+    }
     void initialize(nb::iterable beads) {
         std::vector<cpu::Frame> frames;
         std::optional<bool> images;
@@ -46,6 +130,7 @@ struct RpmdHandle {
         complete = supplied;
     }
     void run(nb::object frame, BigInt steps) {
+        require_idle();
         auto ref = borrow_molpy_frame(frame);
         auto incoming = cpu::from_molpy(*ref);
         if (!owner.is_valid()
@@ -70,7 +155,14 @@ struct RpmdHandle {
             bead_template = frame.attr("copy")();
             work = std::move(incoming);
         }
-        driver.run(work, steps);
+        for (auto* beads : {&fast, &slow})
+            for (auto& bead : *beads)
+                bead->prototype = bead_template;
+        {
+            RpmdBead::Running guard(running);
+            nb::gil_scoped_release release;
+            driver.run(work, steps);
+        }
         cpu::to_molpy(work, *ref);
         owner = frame;
         written.capture(cpu::from_molpy(*ref),
@@ -80,7 +172,9 @@ struct RpmdHandle {
 } // namespace
 void bind_rpmd(nb::module_& m) {
     using H = RpmdHandle;
-    nb::class_<H>(m, "Rpmd",
+    nb::class_<RpmdBead> bead(m, "_RpmdBead");
+    python::bind_path_evaluators(bead);
+    nb::class_<H>(m, "Rpmd", nb::type_slots(python::path_gc_slots<H>()),
                   "Physical-mass microcanonical dynamics of a "
                   "ring. Temperature sets spring frequencies. k_external "
                   "selects an exact isotropic trap.")
@@ -92,38 +186,44 @@ void bind_rpmd(nb::module_& m) {
              "Copy distinct initial bead Frames. For periodic rings supply ix, "
              "iy, iz on every bead or omit all three for shortest links.")
         .def(
-            "set_slow_evaluator",
-            [](H& h, const cpu::task::BondHarmonicParams& p, int m) {
-                h.driver.set_slow_evaluator(p.K, p.r0, m);
-            },
-            nb::arg("evaluator"), nb::arg("contracted_beads"),
-            "Evaluate nonperiodic harmonic bonds on an odd subset of Fourier "
-            "modes or the full ring. Set once before run.")
-        .def(
             "set_evaluator",
-            [](H& h, const cpu::task::BondHarmonicParams& p) {
-                h.driver.set_evaluator(p.K, p.r0);
-            },
-            nb::arg("evaluator"), "Select BondHarmonic instead of a free ring.")
-        .def(
-            "set_evaluator",
-            [](H& h, const cpu::task::PairLJCutParams& p) {
-                if (p.typed() || !p.r4.empty() || p.tail || p.s12 != 1
-                    || p.s13 != 1 || p.s14 != 1)
-                    throw std::invalid_argument(
-                        "Rpmd: use single-type PairLJCut without tails or "
-                        "special bonds");
-                h.driver.set_evaluator(p.epsilon, p.sigma, p.cutoff,
-                                       p.energy_shift);
+            [](H& h, nb::object value) {
+                h.set_fast("set_evaluator", std::move(value));
             },
             nb::arg("evaluator"),
-            "Select single-type PairLJCut in a periodic orthorhombic cell.")
+            "Append an evaluator, set up once per bead. An electronic method "
+            "keeps the state of its last geometry: supply a list with one "
+            "method per bead. A function fills meta['energy'] and atoms fx, "
+            "fy, fz of the Frame it is given.")
+        .def(
+            "set_neighbor",
+            [](H& h, nb::object value) {
+                h.set_fast("set_neighbor", std::move(value));
+            },
+            nb::arg("comp"),
+            "Install the neighbor list of the pair evaluators on every bead.")
+        .def(
+            "set_slow_evaluator",
+            [](H& h, nb::object value, int contracted) {
+                h.set_slow("set_evaluator", std::move(value), contracted);
+            },
+            nb::arg("evaluator"), nb::arg("contracted_beads"),
+            "Append an evaluator on an odd subset of Fourier modes or the full "
+            "ring. Use one bead count in all calls.")
+        .def(
+            "set_slow_neighbor",
+            [](H& h, nb::object value, int contracted) {
+                h.set_slow("set_neighbor", std::move(value), contracted);
+            },
+            nb::arg("comp"), nb::arg("contracted_beads"),
+            "Install the neighbor list of the slow pair evaluators.")
         .def("run", &H::run, nb::arg("frame"), nb::arg("steps"),
              "Write centroid positions, velocities and mean forces. Continue "
              "on the same unchanged Frame.")
         .def(
             "bead",
             [](H& h, int index) {
+                h.require_idle();
                 auto& f = h.driver.bead(index);
                 auto copy = h.bead_template.attr("copy")();
                 cpu::to_molpy(f, *borrow_molpy_frame(copy));
