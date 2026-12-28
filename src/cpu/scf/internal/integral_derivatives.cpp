@@ -401,17 +401,14 @@ void pvp_prim_deriv(const int i[3], const int j[3], double a, const double* A, d
 }
 } // namespace
 
-IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack)
+// Build the Cartesian derivative blocks in the engine's Cartesian AO count
+// (== shells.size()); for a spherical pack these are sandwiched down to the
+// spherical AO count at the end of the constructor. Equals ipack.n_basis
+// for a Cartesian-convention pack (no sandwich).
+IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) : n_basis(ipack.n_ao_cart())
 {
     const int natm = static_cast<int>(ipack.atoms.size());
-    // Build the Cartesian derivative blocks in the engine's Cartesian AO count
-    // (== shells.size()); for a spherical pack these are sandwiched down to the
-    // spherical AO count at the end of the constructor. Equals ipack.n_basis
-    // for a Cartesian-convention pack (no sandwich).
-    const int n_basis = ipack.n_ao_cart();
-
     this->n_atoms = natm;
-    this->n_basis = n_basis;
     dS = xt::zeros<double>({natm, 3, n_basis, n_basis});
     dT = xt::zeros<double>({natm, 3, n_basis, n_basis});
     dV = xt::zeros<double>({natm, 3, n_basis, n_basis});
@@ -728,7 +725,7 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
 
     // Scatter helper: one (μν) value into the rank-6 tensor at
     // [(X,i),(Y,j)] and, when μ ≠ ν, into the mirrored (νμ) element.
-    const auto scatter = [n](xt::xtensor<double, 6>& t, int X, int di, int Y, int dj, int mu, int nu, double v) {
+    const auto scatter = [](xt::xtensor<double, 6>& t, int X, int di, int Y, int dj, int mu, int nu, double v) {
         t(X, di, Y, dj, mu, nu) += v;
         if (mu != nu)
             t(X, di, Y, dj, nu, mu) += v;

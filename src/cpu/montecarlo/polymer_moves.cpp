@@ -721,8 +721,8 @@ void apply_torsion(std::vector<Vec3>& points, std::size_t axis_index, double ang
 
 struct Closure
 {
-    Closure(const std::vector<Vec3>& original, bool parallel)
-        : parallel(parallel), anchor(original[original.size() - 2]), scale((original[1] - original[0]).norm()),
+    Closure(const std::vector<Vec3>& original, bool parallel_rotation)
+        : parallel(parallel_rotation), anchor(original[original.size() - 2]), scale((original[1] - original[0]).norm()),
           direction(tail_direction(original)), normal(tail_normal(original)), tangent(direction.cross(normal))
     {
     }

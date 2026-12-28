@@ -45,7 +45,7 @@ inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame)
 /// @param method Borrowed method; its `last_*()` accessors are populated.
 /// @param frame_obj A `molpy.Frame`, unchanged when the evaluation fails.
 template <class Method>
-void method_energy(Method& method, nb::object frame_obj)
+void method_energy(Method& method, const nb::object& frame_obj)
 {
     require_no_launcher();
     auto frame = borrow_molpy_frame(frame_obj);
@@ -62,7 +62,7 @@ void method_energy(Method& method, nb::object frame_obj)
 /// @param method Borrowed method; its `last_*()` accessors are populated.
 /// @param frame_obj A `molpy.Frame`, unchanged when the evaluation fails.
 template <class Method>
-ForceArray method_forces(Method& method, nb::object frame_obj)
+ForceArray method_forces(Method& method, const nb::object& frame_obj)
 {
     auto frame = borrow_molpy_frame(frame_obj);
     auto work = ATV::cpu::from_molpy(*frame);
@@ -71,13 +71,13 @@ ForceArray method_forces(Method& method, nb::object frame_obj)
         method.calc_forces(work);
     }
     const int n = work.nlocal();
-    std::vector<double> flat(static_cast<std::size_t>(3 * n));
+    std::vector<double> flat(3 * static_cast<std::size_t>(n));
     int axis = 0;
     for (auto key : {ATV::kAtom_fx, ATV::kAtom_fy, ATV::kAtom_fz})
     {
         const auto* column = work.span(key).data();
         for (int i = 0; i < n; ++i)
-            flat[static_cast<std::size_t>(3 * i + axis)] = column[i];
+            flat[3 * static_cast<std::size_t>(i) + axis] = column[i];
         ++axis;
     }
     ATV::cpu::to_molpy(work, *frame);
@@ -86,7 +86,7 @@ ForceArray method_forces(Method& method, nb::object frame_obj)
 
 /// @brief `method_forces` for a method without an MPI task payload.
 template <class Method>
-ForceArray local_forces(Method& method, nb::object frame_obj)
+ForceArray local_forces(Method& method, const nb::object& frame_obj)
 {
     require_no_launcher();
     return method_forces(method, frame_obj);

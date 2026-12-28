@@ -46,9 +46,9 @@ struct WidomGrid
         double length, inverse;
         int cells;
 
-        ATV_WIDOM_HD [[nodiscard]] int bin(double x) const
+        ATV_WIDOM_HD [[nodiscard]] int bin(double coordinate) const
         {
-            const double f = x * inverse;
+            const double f = coordinate * inverse;
             const int i = static_cast<int>((f - std::floor(f)) * cells);
             return i < cells ? i : cells - 1;
         }

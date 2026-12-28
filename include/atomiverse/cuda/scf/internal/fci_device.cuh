@@ -10,7 +10,7 @@
 
 namespace ATV::cuda
 {
-class Context;
+struct Context;
 }
 
 namespace ATV::cuda::scf::internal

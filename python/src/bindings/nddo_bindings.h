@@ -10,7 +10,7 @@
 // The binding cannot adjust that cast; mount them through concrete typed setters.
 template <class Method>
 void bind_nddo_method(nb::module_& m, const char* name, const char* device, bool local_forces_in_launcher = false,
-                      void (*energy)(Method&, nb::object) = &method_energy<Method>)
+                      void (*energy)(Method&, const nb::object&) = &method_energy<Method>)
 {
     nb::class_<Method> cls(m, name);
     if constexpr (requires { &Method::sto6g; })

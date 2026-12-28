@@ -282,7 +282,7 @@ MP4Result mp4_energy(const internal::IntegralView& ints, const SlaterDeterminant
                             const int B = v_so[static_cast<std::size_t>(b)];
                             for (int c = 0; c < nv; ++c)
                             {
-                                const int C = v_so[static_cast<std::size_t>(c)];
+                                const int C_so = v_so[static_cast<std::size_t>(c)];
                                 // Build W3 with explicit P(i/jk)P(a/bc):
                                 // P(i/jk) X_ijk = X_ijk - X_jik - X_kji
                                 // (three terms; full antisym uses all 6 but
@@ -318,7 +318,7 @@ MP4Result mp4_energy(const internal::IntegralView& ints, const SlaterDeterminant
                                 const double W =
                                     Pocc(i, j, k, a, b, c) - Pocc(i, j, k, b, a, c) - Pocc(i, j, k, c, b, a);
                                 const double denom =
-                                    eps_so(I) + eps_so(J) + eps_so(K) - eps_so(A) - eps_so(B) - eps_so(C);
+                                    eps_so(I) + eps_so(J) + eps_so(K) - eps_so(A) - eps_so(B) - eps_so(C_so);
                                 if (std::fabs(W) < 1e-18)
                                     continue;
                                 if (denom >= 0.0)

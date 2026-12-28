@@ -78,7 +78,7 @@ std::vector<Vec3> pos_to_bohr(const cpu::Frame& frame)
     const StorageReal* __restrict sp_y = frame.span(kAtom_y);
     const StorageReal* __restrict sp_z = frame.span(kAtom_z);
     pos.reserve(frame.nlocal());
-    for (size_t i = 0; i < frame.nlocal(); ++i)
+    for (int i = 0; i < frame.nlocal(); ++i)
     {
         pos.emplace_back(static_cast<AccReal>(sp_x[i]) * a2b, static_cast<AccReal>(sp_y[i]) * a2b,
                          static_cast<AccReal>(sp_z[i]) * a2b);

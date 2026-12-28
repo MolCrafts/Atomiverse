@@ -42,7 +42,7 @@ void D3BJ::prepare_(const Frame& frame)
 void D3BJ::evaluate_(const Frame& frame, double to_bohr)
 {
     auto& ws = impl_->workspace;
-    if (ws.z.size() != frame.nlocal())
+    if (ws.z.size() != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error("D3BJ: population changed; rebuild the mounted Potential");
     if (frame.nlocal())
     {

@@ -15,7 +15,7 @@
 namespace ATV::cpu
 {
 
-class Context;
+struct Context;
 class Frame;
 
 namespace md::mpi

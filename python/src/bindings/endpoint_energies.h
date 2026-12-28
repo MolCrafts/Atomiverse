@@ -11,13 +11,13 @@ namespace ATV::python
 // The iterator checks unit identity and complete topology before every call.
 // Keep the imported topology private to this iterator. Neither endpoint
 // reads special-neighbor shells or writes forces.
-template <class Handle>
+template <class EndpointWork, class Handle>
 void bind_endpoint_energies(nb::module_& m, nb::class_<Handle>& cls, const char* name)
 {
     struct Workspace
     {
         std::optional<cpu::Frame> frame;
-        Handle::EndpointWork work;
+        EndpointWork work;
     };
     nb::class_<Workspace>(m, name).def(nb::init<>());
     cls.def(

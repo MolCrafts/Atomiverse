@@ -69,7 +69,7 @@ NcComposition assign_species(const cpu::Frame& frame, const Potentials& potentia
     if (explicit_slots)
     {
         const auto slots = frame.span(kAtomPwSpecies);
-        for (std::size_t i = 0; i < frame.nlocal(); ++i)
+        for (int i = 0; i < frame.nlocal(); ++i)
         {
             const int slot = slots[i];
             if (slot < 0 || static_cast<std::size_t>(slot) >= potentials.size())
@@ -82,7 +82,7 @@ NcComposition assign_species(const cpu::Frame& frame, const Potentials& potentia
     }
     else
     {
-        for (std::size_t i = 0; i < frame.nlocal(); ++i)
+        for (int i = 0; i < frame.nlocal(); ++i)
         {
             const int z = types[i];
             if (z < 1 || z > 118 || index[z] < 0)

@@ -21,8 +21,8 @@ using Matrix = xt::xtensor<double, 2>;
 
 struct Pattern
 {
-    std::array<int, 3> orbitals;
-    double shift;
+    std::array<int, 3> orbitals{};
+    double shift = 0;
     double norm = 0, moment = 0;
 };
 
@@ -239,24 +239,25 @@ std::vector<Pattern> enumerate_patterns(const std::vector<double>& eps, int core
 {
     const int n = static_cast<int>(eps.size());
     const int count = holes + particles;
-    std::vector<Pattern> patterns;
-    auto enumerate = [&](auto&& self, int k, Pattern pattern) -> void {
-        if (k == count)
-        {
-            patterns.push_back(pattern);
-            return;
-        }
+    // Each pass appends one orbital to every pattern, so the order stays lexicographic.
+    std::vector<Pattern> patterns(1);
+    for (int k = 0; k < count; ++k)
+    {
         const bool hole = k < holes;
-        const int first = (k == 0 || k == holes) ? (hole ? 0 : virt) : pattern.orbitals[k - 1];
-        for (int p = first; p < (hole ? core : n); ++p)
+        std::vector<Pattern> longer;
+        for (const Pattern& pattern : patterns)
         {
-            auto next = pattern;
-            next.orbitals[k] = p;
-            next.shift += hole ? -eps[p] : eps[p];
-            self(self, k + 1, next);
+            const int first = (k == 0 || k == holes) ? (hole ? 0 : virt) : pattern.orbitals[k - 1];
+            for (int p = first; p < (hole ? core : n); ++p)
+            {
+                auto next = pattern;
+                next.orbitals[k] = p;
+                next.shift += hole ? -eps[p] : eps[p];
+                longer.push_back(next);
+            }
         }
-    };
-    enumerate(enumerate, 0, {});
+        patterns = std::move(longer);
+    }
     return patterns;
 }
 

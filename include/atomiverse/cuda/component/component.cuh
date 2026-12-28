@@ -327,7 +327,7 @@ class Component
     /// All persistent GPU resources for repeated launch() must be created here.
     ///
     /// @param ctx Build context with Runtime and DeviceFrame references.
-    virtual void build(const BuildContext& ctx) {}
+    virtual void build(const BuildContext& /*ctx*/) {}
 
     /// Whether a boundary input edit can preserve this component's lifecycle.
     /// Unknown components reject structural changes before any device mutation.
@@ -365,7 +365,7 @@ class Component
     virtual void before_launch(const LaunchContext& ctx) { (void)ctx; }
 
     /// Opt in to the force-preparation schedule without advancing history.
-    virtual void initialize_forces(const LaunchContext& ctx) {}
+    virtual void initialize_forces(const LaunchContext& /*ctx*/) {}
 
     /// @brief Output of the current state at the start of a run.
     ///
@@ -378,7 +378,7 @@ class Component
     /// override it to write the initial state; their in-loop end_of_step writes
     /// are labelled with the completed-step count `ctx.step + 1`, so a frame
     /// labelled `s` is always the state after `s` steps.
-    virtual void setup_output(const LaunchContext& ctx) {}
+    virtual void setup_output(const LaunchContext& /*ctx*/) {}
 
     /// @brief Forced output of the final state when a minimization stops before
     ///        its iteration budget (on any stop condition but the iteration
@@ -389,7 +389,7 @@ class Component
     /// with `ctx.step` = iterations completed and `ctx.forced_final` set.
     /// Recorders write the current state unless that step was already written.
     /// Same purity rule as `launch()`. Default: nothing.
-    virtual void final_output(const LaunchContext& ctx) {}
+    virtual void final_output(const LaunchContext& /*ctx*/) {}
 
     /// @brief Event: the end-of-run retrieve has synchronized the device and
     ///        written the host Frame back.
@@ -400,7 +400,7 @@ class Component
     /// the retrieved state. Default: nothing.
     ///
     /// @param ctx Runtime and device Frame of the finished run.
-    virtual void on_retrieve(const BuildContext& ctx) {}
+    virtual void on_retrieve(const BuildContext& /*ctx*/) {}
 
     /// @brief Resource cleanup.
     ///
@@ -409,7 +409,7 @@ class Component
     /// Executed in reverse Plan order.
     ///
     /// @param ctx Destroy context with Runtime and DeviceFrame references.
-    virtual void destroy(const DestroyContext& ctx) {}
+    virtual void destroy(const DestroyContext& /*ctx*/) {}
 
     /// @brief Heap/device bytes this component owns (workspaces, rings,
     ///        comm buffers). Mirrors `cpu::Component::memory_bytes()`

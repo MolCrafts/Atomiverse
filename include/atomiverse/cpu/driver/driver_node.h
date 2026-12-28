@@ -21,7 +21,7 @@ namespace cpu
 
 class Component;
 class Runtime;
-class Context;
+struct Context;
 class Frame;
 class TimestepConsumer;
 

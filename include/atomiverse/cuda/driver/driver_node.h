@@ -13,7 +13,7 @@ namespace ATV
 namespace cuda
 {
 
-class Context;
+struct Context;
 class Frame;
 
 /// @brief Erased base for a nestable CUDA loop node.

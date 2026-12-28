@@ -14,7 +14,7 @@ struct DistanceThresholds
 {
     double force, tolerance;
 
-    DistanceThresholds(double force, double tolerance) : force(force), tolerance(tolerance)
+    DistanceThresholds(double force_limit, double fraction) : force(force_limit), tolerance(fraction)
     {
         if (!(force > 0 && std::isfinite(force) && tolerance > 0 && tolerance < 1))
             throw std::invalid_argument("Use positive force and fractional distance thresholds");

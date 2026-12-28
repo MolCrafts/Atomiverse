@@ -44,7 +44,7 @@ void D3Zero::launch(const LaunchContext& ctx)
     const cpu::internal::OpenPositions open(ctx.frame);
     auto& frame = ctx.frame;
     auto& ws = impl_->workspace;
-    const auto n = frame.nlocal();
+    const auto n = static_cast<std::size_t>(frame.nlocal());
     if (ws.z.size() != n)
         throw std::runtime_error("D3Zero: population changed, rebuild the Potential");
     if (!n)

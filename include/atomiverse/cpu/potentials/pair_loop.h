@@ -498,10 +498,10 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& rows, const K
                         fi_z += fzp;
                         if (do_force)
                         {
-                            const int js = owner != nullptr ? owner[j] : j;
-                            tf.fx[js] -= fxp;
-                            tf.fy[js] -= fyp;
-                            tf.fz[js] -= fzp;
+                            const int target = owner != nullptr ? owner[j] : j;
+                            tf.fx[target] -= fxp;
+                            tf.fy[target] -= fyp;
+                            tf.fz[target] -= fzp;
                         }
                         energy += term.energy;
                         if (do_virial)

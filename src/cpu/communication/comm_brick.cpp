@@ -931,7 +931,7 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx)
     }
 }
 
-void CommBrick::exchange(const cpu::LaunchContext& ctx)
+void CommBrick::exchange([[maybe_unused]] const cpu::LaunchContext& ctx)
 {
 #ifdef ATV_HAS_MPI
     if (ctx.runtime.mpi_size <= 1)

@@ -101,7 +101,7 @@ class InitVelocity : public cpu::Component
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -999)};
     }
     void build(const cpu::BuildContext& ctx) override;
-    void launch(const cpu::LaunchContext& ctx) override {}
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 
     /// @brief Velocity-draw distribution.
     [[nodiscard]] ATV::md::VelocityDist dist() const { return dist_; }

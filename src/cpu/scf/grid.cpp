@@ -977,12 +977,13 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
 // `level` selects the radial scheme and the per-shell angular order; for
 // GridLevel::SG0 the legacy uniform-order Treutler-Ahlrichs path is
 // reproduced verbatim.
-MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int n_radial, int n_angular)
-    : n_radial(radial_count(level, natm > 0 ? atoms[0].Z : 1, n_radial)), n_angular(n_angular)
+MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int radial_points,
+                             int angular_points)
+    : n_radial(radial_count(level, natm > 0 ? atoms[0].Z : 1, radial_points)), n_angular(angular_points)
 {
     if (level == GridLevel::Fine)
     {
-        points = internal::BeckeGrid(atoms, natm, level).raw_points(n_radial, n_angular);
+        points = internal::BeckeGrid(atoms, natm, level).raw_points(radial_points, angular_points);
         points.erase(
             std::ranges::remove_if(points, [](const auto& p) { return !(std::abs(p.weight) > 1e-30); }).begin(),
             points.end());
@@ -993,7 +994,7 @@ MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm, GridLevel leve
 
     for (int a = 0; a < natm; ++a)
     {
-        for (auto p : atomic_points(level, atoms[a].Z, n_radial, n_angular))
+        for (auto p : atomic_points(level, atoms[a].Z, radial_points, angular_points))
         {
             p.x += atoms[a].pos[0];
             p.y += atoms[a].pos[1];

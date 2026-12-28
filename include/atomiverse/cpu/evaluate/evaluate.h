@@ -139,6 +139,7 @@ void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass, b
 /// Driver.
 ///
 /// **No criterion.** One pass is not a termination policy — there is no loop to terminate.
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver bound to a Runtime throws, as in the base
 class Evaluate : public Driver<ATV::evaluate::Phase>
 {
   public:

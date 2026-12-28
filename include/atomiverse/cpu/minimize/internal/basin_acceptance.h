@@ -9,7 +9,7 @@ namespace ATV::cpu::minimizer::internal
 // fail, and the caller owns isolated Frames until the decision is final.
 struct BasinAcceptance final : OutcomePolicy
 {
-    explicit BasinAcceptance(double temperature) : temperature(temperature) {}
+    explicit BasinAcceptance(double walk_temperature) : temperature(walk_temperature) {}
     [[nodiscard]] const char* name() const override { return "basin_metropolis"; }
     void on_start(const LoopState& state) override;
     Outcome after_stages(const LoopState& state) override;

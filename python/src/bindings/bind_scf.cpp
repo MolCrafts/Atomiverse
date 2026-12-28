@@ -763,12 +763,12 @@ void bind_scf(nb::module_& m)
         .def(nb::init<>())
         .def(
             "run",
-            [](const Counterpoise& cp, const nb::object& frame, MethodHandle<RHF>& rhf) {
-                rhf.completed = false;
+            [](const Counterpoise& cp, const nb::object& frame, MethodHandle<RHF>& reference) {
+                reference.completed = false;
                 auto ref = borrow_molpy_frame(frame);
                 const auto work = ATV::cpu::from_molpy(*ref);
                 nb::gil_scoped_release release;
-                return cp.run(work, rhf.method);
+                return cp.run(work, reference.method);
             },
             nb::arg("frame"), nb::arg("rhf"),
             "Set atoms.group_mask to 1 for A or 2 for B. Return Hartree "
@@ -880,14 +880,14 @@ void bind_scf(nb::module_& m)
                 "ValueError.")
             .def(
                 "fit",
-                [](const Model& model, const MethodHandle<RHF>& rhf, const nb::object& frame) {
-                    if (!rhf.completed || !rhf.method.converged() || !rhf.method.has_result())
+                [](const Model& model, const MethodHandle<RHF>& reference, const nb::object& frame) {
+                    if (!reference.completed || !reference.method.converged() || !reference.method.has_result())
                         throw std::runtime_error("ESP fit requires a completed, converged RHF run");
-                    if (!rhf.method.ghost_atoms().empty())
+                    if (!reference.method.ghost_atoms().empty())
                         throw std::invalid_argument("ESP fits do not support ghost atoms");
                     auto ref = borrow_molpy_frame(frame);
                     auto work = ATV::cpu::from_molpy(*ref);
-                    auto outputs = rhf.method.result_handle();
+                    auto outputs = reference.method.result_handle();
                     nb::gil_scoped_release release;
                     return model.fit(outputs, work);
                 },
@@ -1136,8 +1136,8 @@ void bind_scf(nb::module_& m)
                     "ADC using the latest run of a retained closed-shell "
                     "RHF reference.")
         .def(
-            "__init__", [](Adc* self, MethodHandle<RHF>& rhf) { new (self) Adc(rhf.method); }, nb::arg("rhf"),
-            nb::keep_alive<1, 2>())
+            "__init__", [](Adc* self, MethodHandle<RHF>& reference) { new (self) Adc(reference.method); },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def("adc2", &Adc::adc2, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states ADC(2) singlet excitations.")
         .def("adc2x", &Adc::adc2x, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
@@ -1417,7 +1417,7 @@ void bind_scf(nb::module_& m)
         .def_ro("ea_ev", &G0W0Result::ea_ev);
     nb::class_<SpectralGW>(m, "G0W0", "Spectral G0W0 with direct-RPA screening on RHF.")
         .def(
-            "__init__", [](SpectralGW* self, MethodHandle<RHF>& rhf) { new (self) SpectralGW(rhf.method); },
+            "__init__", [](SpectralGW* self, MethodHandle<RHF>& reference) { new (self) SpectralGW(reference.method); },
             nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def("run", &SpectralGW::run, nb::call_guard<nb::gil_scoped_release>(),
              "Reuse the converged RHF determinant without changing the Frame. "
@@ -1990,8 +1990,8 @@ void bind_scf(nb::module_& m)
         .def(
             "solve",
             [](const Response& self, int n_states, ExcitationChannel channel) {
-                if (const auto* rks = std::get_if<MethodHandle<RKS>*>(&self.reference))
-                    return ATV::cpu::scf::TDDFT<RKS>((*rks)->method).solve(n_states, channel);
+                if (const auto* restricted = std::get_if<MethodHandle<RKS>*>(&self.reference))
+                    return ATV::cpu::scf::TDDFT<RKS>((*restricted)->method).solve(n_states, channel);
                 const auto& mf = *std::get<MethodHandle<UKS>*>(self.reference);
                 if (!mf.completed || !mf.method.converged())
                     throw std::runtime_error("TDDFT::solve requires a converged UKS solve");

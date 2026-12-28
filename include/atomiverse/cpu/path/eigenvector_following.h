@@ -78,7 +78,7 @@ class SaddleConverged final : public Criterion
     /// @brief Require this test for convergence. @return True.
     [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     /// @brief No phase work. @param ctx Driver launch context.
-    void launch(const LaunchContext& ctx) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
     /// @brief Check the accepted geometry. @param state Loop state.
     /// @return Converged, stop at a wrong stationary point, or continue.
     Verdict verdict(const LoopState& state) override;

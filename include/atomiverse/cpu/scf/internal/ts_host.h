@@ -22,7 +22,7 @@ inline void apply_ts_correction(Frame& frame, GradientResult& result, const Grad
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
         auto column = frame.span(key);
-        for (size_t i = 0; i < frame.nlocal(); i++)
+        for (int i = 0; i < frame.nlocal(); ++i)
             column[i] = result.forces(i, d);
         ++d;
     }

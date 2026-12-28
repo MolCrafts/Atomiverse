@@ -136,9 +136,9 @@ void GearPC::rates_(const cpu::LaunchContext& ctx)
         const ConfigurationalSample sample = assembly_.evaluate(ctx);
         t_c1_ = sample.temperature;
         const double kT0 = ctx.runtime.units.boltzmann_constant() * configurational_->temperature;
-        const std::vector<double>& force = assembly_.force();
+        const std::vector<double>& interaction_force = assembly_.force();
         for (int k = 0; k < 3 * n_; ++k)
-            rate_[k] += xi_[0] * force[k];
+            rate_[k] += xi_[0] * interaction_force[k];
         xi_rate_ = (sample.force_sq - kT0 * sample.laplacian) / configurational_->Q;
     }
     if (!gauss_)

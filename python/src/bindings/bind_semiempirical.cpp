@@ -65,7 +65,7 @@ namespace
 ///
 /// The task solves on the worker ranks, so only the Frame receives results
 /// there and the `last_*()` accessors read as empty.
-void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj)
+void run_am1(cpu::semiempirical::AM1& method, const nb::object& frame_obj)
 {
 #ifdef ATV_HAS_MPI
     if (cpu::task::LauncherGate{}.active())
@@ -104,7 +104,7 @@ void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj)
         return;
     }
 #endif
-    method_energy(method, std::move(frame_obj));
+    method_energy(method, frame_obj);
 }
 
 /// @brief Convergence, iteration cap and mixing of an SCC method.

@@ -162,7 +162,7 @@ struct PythonMECP
             for (auto key : cpu::path::internal::axis_columns)
             {
                 auto values = molrs::frame_column_i32(*ref, key.block, key.key);
-                if (values.size() != count)
+                if (values.size() != static_cast<std::size_t>(count))
                     throw std::invalid_argument("Supply scalar fixed_axes columns");
                 point.block("fixed_axes").insert(key.key, {.dtype = key.dtype});
                 std::ranges::copy(values, point.span(key).data());

@@ -583,7 +583,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
         throw std::runtime_error("DHF::calc_energy: shell count does not match the AO basis");
 
     const auto blocks = blocks_from_shells(pack.shells);
-    int n2 = 0;
+    n2 = 0;
     for (const auto& b : blocks)
         n2 += 4 * b.l + 2;
     CMat ca = zeros(nao, n2);
@@ -612,12 +612,12 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
     const CMat Wso = sigma_dot(q.x, q.y, q.z, q.s);
     const CMat Ws = spinor_so(Wso, ca, cb);
 
-    const double c = kLightSpeedAU;
+    c = kLightSpeedAU;
     const double inv_4c2 = 0.25 / (c * c);
     const double inv_2c2 = 0.5 / (c * c);
     const int n4 = n2 * 2;
-    CMat H = zeros(n4, n4);
-    CMat S4 = zeros(n4, n4);
+    H = zeros(n4, n4);
+    S4 = zeros(n4, n4);
     for (int i = 0; i < n2; ++i)
     {
         for (int j = 0; j < n2; ++j)
@@ -671,24 +671,16 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
             sandwich4(c9, nao, pack.c2s);
     }
 
-    const std::vector<Cplx> ell = eri_llll(pack.ERI, ca, cb);
-    const std::vector<Cplx> ess = eri_ssll(comp, nao, ca, cb);
-    const double scale = (0.5 / c) * (0.5 / c);
-    const int n_elec = pack.n_electrons;
+    ell = eri_llll(pack.ERI, ca, cb);
+    ess = eri_ssll(comp, nao, ca, cb);
+    scale = (0.5 / c) * (0.5 / c);
+    n_elec = pack.n_electrons;
     if (n_elec <= 0)
         throw std::invalid_argument("DHF::calc_energy: electron count must be positive");
     // Members outlive the Cartesian workspace. The density is the
     // core Hamiltonian (dhf.init_guess_by_1e).
-    this->H = H;
-    this->S4 = S4;
-    this->ell = ell;
-    this->ess = ess;
-    this->n2 = n2;
-    this->n_elec = n_elec;
-    this->c = c;
-    this->scale = scale;
-    this->v_nuc = pack.V_nuc;
-    this->F = this->H;
+    v_nuc = pack.V_nuc;
+    F = H;
     diagonalize();
     density();
 }

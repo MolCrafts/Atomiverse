@@ -169,7 +169,7 @@ ATV::cpu::Frame periodic_frame(const molrs::FrameRef& src)
 // Python always uses the built-in plan. Check the filling at each solve so
 // that no later `set_smearing` can select the host-stepped SCF.
 template <class Method>
-void validate_execution(const Method& solver)
+void validate_execution([[maybe_unused]] const Method& solver)
 {
 #ifdef ATV_HAS_CUDA
     if constexpr (std::is_same_v<Method, ATV::cuda::pw::PW>)

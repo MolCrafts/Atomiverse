@@ -12,7 +12,7 @@
 namespace ATV::cpu
 {
 
-class Context;
+struct Context;
 
 namespace device
 {

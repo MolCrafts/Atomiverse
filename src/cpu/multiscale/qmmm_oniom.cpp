@@ -63,7 +63,7 @@ void QmmmOniom::build(const BuildContext& ctx)
         const auto s = ctx.frame.span(kAtomQm);
         const auto region = ctx.frame.span(kAtomQmIntermediate);
         bool any = false;
-        for (std::size_t i = 0; i < ctx.frame.nlocal(); ++i)
+        for (int i = 0; i < ctx.frame.nlocal(); ++i)
         {
             if ((s[i] != 0 && s[i] != 1) || (region[i] != 0 && region[i] != 1) || s[i] > region[i])
             {

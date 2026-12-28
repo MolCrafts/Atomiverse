@@ -540,8 +540,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             // Resolve only the operator's output orientations. Tile bases and
             // widths do not change within a macroblock task; do not rediscover
             // them for every quartet.
-            TileView j_base[4][4];
-            TileView k_base[4][4];
+            TileView j_base[4][4]{};
+            TileView k_base[4][4]{};
             const auto bases = [&](auto& views, auto& tiles, auto& output, const auto& orientations) {
                 if (!tiles.channels)
                     return;

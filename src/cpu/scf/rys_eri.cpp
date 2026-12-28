@@ -1257,12 +1257,12 @@ void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const Shell
     const bool l_side = (deriv_center == 3);
     const int nabla_stride = bra_deriv ? (j_side ? env.dj : env.di) : (l_side ? env.dl : env.dk);
     // Store the powers needed by each lowering term alongside the offsets.
-    struct AngIdxDeriv
+    struct DerivComponent
     {
         int ox, oy, oz, out_idx;
         CartComp powers[ThreeCenters ? 3 : 1];
     };
-    std::vector<AngIdxDeriv> ang_idx(static_cast<size_t>(n_out));
+    std::vector<DerivComponent> ang_idx(static_cast<size_t>(n_out));
     {
         int c = 0;
         for (int ia = 0; ia < env.nfi; ++ia)
@@ -1273,7 +1273,7 @@ void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const Shell
                 {
                     for (int id = 0; id < nd; ++id)
                     {
-                        AngIdxDeriv& a = ang_idx[c];
+                        DerivComponent& a = ang_idx[c];
                         a.ox = ci[ia].nx * env.di + cj[ib].nx * env.dj + ck[ic].nx * env.dk + cl[id].nx * env.dl;
                         a.oy = ci[ia].ny * env.di + cj[ib].ny * env.dj + ck[ic].ny * env.dk + cl[id].ny * env.dl;
                         a.oz = ci[ia].nz * env.di + cj[ib].nz * env.dj + ck[ic].nz * env.dk + cl[id].nz * env.dl;
@@ -1451,7 +1451,7 @@ void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const Shell
                 const int gs = env.g_size;
                 for (int c = 0; c < n_out; ++c)
                 {
-                    const AngIdxDeriv& a = ang_idx[c];
+                    const DerivComponent& a = ang_idx[c];
                     const double* gx = g + a.ox;
                     const double* gy = g + gs + a.oy;
                     const double* gz = g + std::ptrdiff_t{2} * gs + a.oz;

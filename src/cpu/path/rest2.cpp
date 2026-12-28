@@ -71,7 +71,7 @@ struct alignas(64) Trial
 struct NextReplica final : Integrator
 {
     Frame* next;
-    explicit NextReplica(Frame* next) : next(next) {}
+    explicit NextReplica(Frame* replica) : next(replica) {}
     [[nodiscard]] std::string name() const override { return "rest2_next_replica"; }
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
@@ -158,8 +158,8 @@ struct Rest2::Pairs final : PairPotential
     };
     Buffers& first;
     Buffers* second;
-    Pairs(const Rest2& h, Buffers& first, Buffers* second)
-        : PairPotential(h.cutoff_), h(h), first(first), second(second)
+    Pairs(const Rest2& hamiltonian, Buffers& current, Buffers* replica)
+        : PairPotential(hamiltonian.cutoff_), h(hamiltonian), first(current), second(replica)
     {
     }
     [[nodiscard]] std::string name() const override { return "rest2"; }
