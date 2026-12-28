@@ -28,6 +28,10 @@ AngleTable::AngleTable(
     constexpr double degrees = 180 / units::pi;
     const double step = units::pi / (points - 1);
     step_ = step;
+    // Form the fraction first to preserve the exact midpoint on odd grids.
+    knots_.resize(points);
+    for (int k = 0; k < points; ++k)
+        knots_[k] = (double(k) / (points - 1)) * units::pi;
     for (std::size_t t = 0; t < types; ++t) {
         auto x = angles_deg[t], q = forces_per_degree[t];
         const auto& e = energies[t];
@@ -56,19 +60,16 @@ AngleTable::AngleTable(
                              (q.back() - q[n - 2]) / (x.back() - x[n - 2])};
         auto de = internal::curvature(x, e, -q.front(), -q.back());
         auto dq = internal::curvature(x, q, slopes[0], slopes[1]);
-        std::vector<double> theta(points), energy(points), force(points);
+        std::vector<double> energy(points), force(points);
         std::size_t i = 0;
         for (int k = 0; k < points; ++k) {
-            // Form the fraction first so the midpoint is exactly pi/2
-            // even when the rounded step does not divide pi evenly.
-            theta[k] = (double(k) / (points - 1)) * units::pi;
             std::tie(energy[k], force[k]) =
-                internal::sample_spline(x, e, q, de, dq, theta[k], i);
+                internal::sample_spline(x, e, q, de, dq, knots_[k], i);
         }
         if (spline_) {
-            de = internal::curvature(theta, energy, -force.front(),
+            de = internal::curvature(knots_, energy, -force.front(),
                                      -force.back());
-            dq = internal::curvature(theta, force, slopes[0], slopes[1]);
+            dq = internal::curvature(knots_, force, slopes[0], slopes[1]);
         }
         auto& grid = grids_.emplace_back(points);
         // A constant final entry avoids cancellation at the straight angle.
@@ -108,7 +109,7 @@ void AngleTable::launch(const LaunchContext& ctx) {
                 // Measure from the nearest knot in radians. Scaling theta
                 // directly can round a nearby angle onto the knot.
                 const double nearest = std::floor(theta * inv_step + 0.5);
-                const double knot = (nearest / (grid.size() - 1)) * units::pi;
+                const double knot = knots_[static_cast<std::size_t>(nearest)];
                 const double offset = (theta - knot) * inv_step;
                 const auto i = static_cast<std::size_t>(nearest) - (offset < 0);
                 const double b = offset < 0 ? 1 + offset : offset;

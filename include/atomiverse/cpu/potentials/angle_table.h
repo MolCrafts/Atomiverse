@@ -57,6 +57,7 @@ class AngleTable final : public Potential {
         std::array<double, 4> energy, force;
     };
     std::vector<std::vector<Interval>> grids_;
+    std::vector<double> knots_;
     double step_;
     bool spline_;
     md::BondedTupleCache cache_;
