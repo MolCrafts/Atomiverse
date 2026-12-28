@@ -289,6 +289,25 @@ TEST(CC2, ConvergedIsFalseBeforeRun) {
     EXPECT_FALSE(cc2.converged());
 }
 
+// Singles vanish by symmetry in H2, so only a larger molecule tests the T1
+// terms of the CC2 doubles under the excitation energies.
+TEST(CC2, EomCc2RestsOnCc2EnergyWithSingles) {
+    // PySCF 2.15.1, rccsd.RCCSD with cc2 = True, H2O / STO-3G at this
+    // geometry, conv_tol 1e-12.
+    constexpr double pyscf_cc2 = -74.99869190887257; // [Hartree]
+    cpu::Frame frame(3);
+    const double y[3] = {0.0, 0.7572, -0.7572};
+    const double z[3] = {0.1173, -0.4692, -0.4692};
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+        frame.span(kAtom_y)[i] = y[i];
+        frame.span(kAtom_z)[i] = z[i];
+    }
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    rhf.tol = 1e-12;
+    EXPECT_NEAR(Cc2{rhf}.eom_cc2(frame).e_cc2_ha, pyscf_cc2, 1e-8);
+}
+
 TEST(CC2, PlanHoldsOneStagePerCcPhaseAndAmplitudeCriterion) {
     static_assert(std::is_base_of_v<cpu::Driver<ATV::cc::Phase>, Cc2>,
                   "cpu::scf::CC2 must be cpu::Driver<cc::Phase>");
