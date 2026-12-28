@@ -17,6 +17,7 @@ How to read a section:
   notices were moved here (commit `9eaf215ed636`). "not stated" means that the comments
   did not say. A relation such as "follows", "reference" or "cites" does not
   claim that the file is free of derived code.
+- "was" gives the path of a file that has been renamed since that commit.
 - *Notices* gives the numbers of the texts below the table. They are the original
   comments, word for word, without the comment markers.
 - The licence texts are at the end of this file.
@@ -94,7 +95,7 @@ How to read a section:
 | `include/atomiverse/cpu/dynamics/nvt_sllod.h` | cites | `fix_nvt_sllod.cpp` | not stated | not stated | 55 |
 | `include/atomiverse/cpu/dynamics/velocity_verlet.h` | mirrors | `lammps/src/fix_nve.cpp`, `fix_nve.cpp` | not stated | not stated | 56 |
 | `include/atomiverse/cpu/frame/box.h` | derived from | not stated | not stated | not stated | 57 |
-| `include/atomiverse/cpu/io/lammps_coeffs.h` | cites | not stated | not stated | not stated | 58 |
+| `include/atomiverse/cpu/io/forcefield_coeffs.h` (was `include/atomiverse/cpu/io/lammps_coeffs.h`) | cites | not stated | not stated | not stated | 58 |
 | `include/atomiverse/cpu/longrange/grid_remap.h` | ported from, ported | `src/KSPACE/remap.cpp` | e8c4c278a8 | GPL-2.0-only | 59, 60 |
 | `include/atomiverse/cpu/longrange/pencil_fft.h` | ported from | `src/KSPACE/fft3d.cpp` | e8c4c278a8 | GPL-2.0-only | 61 |
 | `include/atomiverse/cpu/longrange/pppm.h` | after, port | not stated | not stated | not stated | 62, 63, 64, 65 |
@@ -123,7 +124,7 @@ How to read a section:
 | `include/atomiverse/cuda/potentials/angle_charmm.cuh` | port of | `src/MOLECULE/angle_charmm.cpp`, `src/angle.cpp` | e8c4c278a8 | GPL (version not stated) | 5 |
 | `include/atomiverse/cuda/potentials/angle_cosine.cuh` | port of | `src/MOLECULE/angle_cosine.cpp` | e8c4c278a8 | GPL (version not stated) | 89 |
 | `include/atomiverse/cuda/potentials/angle_cosine_squared.cuh` | port of | `src/MOLECULE/angle_cosine_squared.cpp`, `src/angle.cpp` | c7ae612a9497437412cb787b78769570f48653dd | GPL (version not stated) | 90 |
-| `include/atomiverse/kokkos/potentials/pair_lj_cut.h` | transplanted | `src/KOKKOS/pair_lj_cut_kokkos.cpp`, `src/pair_lj_cut.cpp` | e8c4c278 | GPL-2.0-only | 91 |
+| `include/atomiverse/portable/potentials/pair_lj_cut.h` (was `include/atomiverse/kokkos/potentials/pair_lj_cut.h`) | transplanted | `src/KOKKOS/pair_lj_cut_kokkos.cpp`, `src/pair_lj_cut.cpp` | e8c4c278 | GPL-2.0-only | 91 |
 | `include/atomiverse/potentials/class2/terms.h` | ports of | `improper}_class2.cpp` | e8c4c278a8 | GPL (version not stated) | 92 |
 | `python/src/atomiverse/montecarlo.py` | cites | not stated | not stated | not stated | 93 |
 | `src/core/lj_type_table.cpp` | ported from | `src/pair_lj_cut.cpp`, `src/KSPACE/pair_lj_cut_coul_long.cpp`, `src/pair.cpp` | e8c4c278a8 | GPL (version not stated) | 94 |
@@ -206,7 +207,7 @@ How to read a section:
 | `src/cuda/potentials/internal/screened_pair.cuh` | cites | `src/KSPACE/pair_lj_cut_coul_long.cpp`, `src/CLASS2/pair_lj_class2_coul_long.cpp` | e8c4c278a8 | not stated | 200 |
 | `src/cuda/potentials/pair_lj_cut.cu` | follow | `src/pair_lj_cut.cpp`, `src/compute_pe.cpp`, `src/compute_pressure.cpp` | e8c4c278a8 | GPL (version not stated) | 201 |
 | `src/cuda/potentials/pair_lj_cut_coul_long.cu` | reference | `src/compute_pe.cpp`, `src/compute_pressure.cpp` | e8c4c278a8 | GPL (version not stated) | 202 |
-| `src/kokkos/potentials/pair_lj_cut.cpp` | port of | not stated | not stated | not stated | 203 |
+| `src/portable/potentials/pair_lj_cut.cpp` (was `src/kokkos/potentials/pair_lj_cut.cpp`) | port of | not stated | not stated | not stated | 203 |
 | `src/potentials/class2/lj_class2_table.cpp` | port of | `src/CLASS2/pair_lj_class2.cpp` | e8c4c278a8 | GPL (version not stated) | 204 |
 
 **[1]** `include/atomiverse/core/angle_cosine.h`
@@ -900,7 +901,7 @@ Derived from the eight corners, as in LAMMPS Domain::bbox.
 @return Cartesian lower and upper bounds [Angstrom].
 ~~~~
 
-**[58]** `include/atomiverse/cpu/io/lammps_coeffs.h`
+**[58]** `include/atomiverse/cpu/io/forcefield_coeffs.h` (was `include/atomiverse/cpu/io/lammps_coeffs.h`)
 
 ~~~~text
 Reads the style/coefficient command subset that a data-file companion
@@ -1318,7 +1319,7 @@ Port of LAMMPS src/MOLECULE/angle_cosine_squared.cpp and src/angle.cpp
 (c7ae612a9497437412cb787b78769570f48653dd). Copyright (2003) Sandia Corporation. GNU GPL.
 ~~~~
 
-**[91]** `include/atomiverse/kokkos/potentials/pair_lj_cut.h`
+**[91]** `include/atomiverse/portable/potentials/pair_lj_cut.h` (was `include/atomiverse/kokkos/potentials/pair_lj_cut.h`)
 
 ~~~~text
 Algorithm and launch transplanted from LAMMPS
@@ -2608,7 +2609,7 @@ correction only for r² < cut_coulsq. The LJ tail correction is the LAMMPS
   the GNU General Public License.
 ~~~~
 
-**[203]** `src/kokkos/potentials/pair_lj_cut.cpp`
+**[203]** `src/portable/potentials/pair_lj_cut.cpp` (was `src/kokkos/potentials/pair_lj_cut.cpp`)
 
 ~~~~text
 @file kokkos/potentials/pair_lj_cut.cpp
@@ -5130,8 +5131,8 @@ Paramagnetic set.
 | `include/atomiverse/cpu/planewave/internal/pw_forces.h` | cites | `PW/src/force_us.f90` | not stated | not stated | 448 |
 | `include/atomiverse/cpu/planewave/internal/pw_radial_derivatives.h` | cites | `upflib/vloc_mod.f90` | QE 7.6 | not stated | 449, 450 |
 | `include/atomiverse/cpu/planewave/internal/pw_setup.h` | cites | `vloc_mod.f90` | not stated | not stated | 451 |
-| `include/atomiverse/cpu/planewave/internal/qe_mp1.h` | after | `Modules/{wgauss,w1gauss}.f90` | QE 7.6 | not stated | 452 |
-| `include/atomiverse/cpu/planewave/internal/qe_spin_gga.h` | from libxc | `XClib/qe_funct_corr_lda_lsda.f90`, `XClib/qe_funct_corr_gga.f90` | QE 7.6 | not stated | 453, 454 |
+| `include/atomiverse/cpu/planewave/internal/mp1_fill.h` (was `include/atomiverse/cpu/planewave/internal/qe_mp1.h`) | after | `Modules/{wgauss,w1gauss}.f90` | QE 7.6 | not stated | 452 |
+| `include/atomiverse/cpu/planewave/internal/signed_spin_gga.h` (was `include/atomiverse/cpu/planewave/internal/qe_spin_gga.h`) | from libxc | `XClib/qe_funct_corr_lda_lsda.f90`, `XClib/qe_funct_corr_gga.f90` | QE 7.6 | not stated | 453, 454 |
 | `include/atomiverse/cpu/planewave/internal/radial_table.h` | cites | `upflib/uspp_data.f90`, `upflib/beta_mod.f90`, `upflib/vloc_mod.f90` | QE 7.6 | not stated | 455, 456 |
 | `include/atomiverse/electronic/pbe_parameters.h` | cites | `XClib/qe_funct_exch_gga.f90` | QE 7.6 | not stated | 457 |
 | `include/atomiverse/electronic/pz81.h` | as in | `XClib/qe_funct_corr_lda_lsda.f90` | QE 7.6 | not stated | 458 |
@@ -5344,7 +5345,7 @@ part is evaluated once exactly. Not thread-safe.
        the G = 0 entry carries the finite "αZ" part only).
 ~~~~
 
-**[452]** `include/atomiverse/cpu/planewave/internal/qe_mp1.h`
+**[452]** `include/atomiverse/cpu/planewave/internal/mp1_fill.h` (was `include/atomiverse/cpu/planewave/internal/qe_mp1.h`)
 
 ~~~~text
 QE 7.6 Modules/{wgauss,w1gauss}.f90 clip the exponential argument,
@@ -5352,7 +5353,7 @@ but keep the Hermite polynomials at the actual energy difference.
 Apply this convention only to collinear PW MP1, after the shared μ search.
 ~~~~
 
-**[453]** `include/atomiverse/cpu/planewave/internal/qe_spin_gga.h`
+**[453]** `include/atomiverse/cpu/planewave/internal/signed_spin_gga.h` (was `include/atomiverse/cpu/planewave/internal/qe_spin_gga.h`)
 
 ~~~~text
 QE 7.6 XClib/qe_funct_corr_lda_lsda.f90, pw_spin. These rounded
@@ -5360,7 +5361,7 @@ PW92 coefficients and the exact endpoint differ from libxc's PW_MOD.
 Compute all radial terms once, even when gcc_spin caps the polarization.
 ~~~~
 
-**[454]** `include/atomiverse/cpu/planewave/internal/qe_spin_gga.h`
+**[454]** `include/atomiverse/cpu/planewave/internal/signed_spin_gga.h` (was `include/atomiverse/cpu/planewave/internal/qe_spin_gga.h`)
 
 ~~~~text
 gcc_spin rejects exterior points before pbec_spin regularizes
@@ -5508,11 +5509,11 @@ QE PW/src/forces.f90 removes drift from the combined force.
 
 | File | Relation | Their source | Version or commit | Licence stated | Notices |
 |---|---|---|---|---|---|
-| `include/atomiverse/cpu/planewave/internal/qe_spin_gga.h` | from libxc | not stated | not stated | not stated | 453 |
+| `include/atomiverse/cpu/planewave/internal/signed_spin_gga.h` (was `include/atomiverse/cpu/planewave/internal/qe_spin_gga.h`) | from libxc | not stated | not stated | not stated | 453 |
 | `include/atomiverse/cpu/xc/internal/pade.h` | ported | not stated | not stated | not stated | 408 |
 | `include/atomiverse/cuda/xc/xc_pade.cuh` | mirror | not stated | not stated | not stated | 409 |
 | `include/atomiverse/electronic/gpw_pbe_spin_density.h` | follow | not stated | not stated | not stated | 410 |
-| `include/atomiverse/electronic/internal/pbe_libxc722.h` | cites | `gga.c` | 7.2.2 | not stated | 471 |
+| `include/atomiverse/electronic/internal/pbe_low_density.h` (was `include/atomiverse/electronic/internal/pbe_libxc722.h`) | cites | `gga.c` | 7.2.2 | not stated | 471 |
 | `include/atomiverse/electronic/vwn5_endpoint.h` | cites | `maple/lda_exc/lda_c_vwn.mpl`, `maple/vwn.mpl` | not stated | not stated | 472 |
 | `src/cpu/xc/wb97m/generated_helpers.inc` | from libxc | `src/maple2c/mgga_exc/hyb_mgga_xc_wb97mv.c`, `python/mgga_exc/hyb_mgga_xc_wb97mv.py` | 7.1.2 | MPL-2.0 | 473 |
 | `src/cpu/xc/wb97m/generated_point.inc` | from libxc | `src/maple2c/mgga_exc/hyb_mgga_xc_wb97mv.c`, `python/mgga_exc/hyb_mgga_xc_wb97mv.py` | 7.1.2 | MPL-2.0 | 474 |
@@ -5522,7 +5523,7 @@ QE PW/src/forces.f90 removes drift from the combined force.
 | `src/cpu/xc/xc_functional.cpp` | cites | `maple/vwn.mpl`, `libxc/maple/lda_c_pw.mpl`, `libxc/src/work_lda.c` | not stated | not stated | 479, 480 |
 | `src/cpu/xc/xc_gga.cpp` | as in | `maple/{gga_exc/gga_x_ityh,attenuation}.mpl` | 7.0.0 | not stated | 481 |
 
-**[471]** `include/atomiverse/electronic/internal/pbe_libxc722.h`
+**[471]** `include/atomiverse/electronic/internal/pbe_low_density.h` (was `include/atomiverse/electronic/internal/pbe_libxc722.h`)
 
 ~~~~text
 See LibXC 7.2.2 gga.c and work_gga_vxc_pol for IDs 101 and 130.
@@ -6095,9 +6096,9 @@ Algorithm reference: OpenMM findInteractingBlocks.cu, commit
 
 | File | Relation | Their source | Version or commit | Licence stated | Notices |
 |---|---|---|---|---|---|
-| `include/atomiverse/electronic/internal/pbe_libxc722.h` | adapted from | `sysdeps/ieee754/dbl-64/s_cbrt.c`, `sysdeps/ieee754/dbl-64/s_log1p.c`, `s_expm1.c` | not stated | GPL-2.0-only, LGPL-2.1, Sun Microsystems permission notice | 523, 524 |
+| `include/atomiverse/electronic/internal/pbe_low_density.h` (was `include/atomiverse/electronic/internal/pbe_libxc722.h`) | adapted from | `sysdeps/ieee754/dbl-64/s_cbrt.c`, `sysdeps/ieee754/dbl-64/s_log1p.c`, `s_expm1.c` | not stated | GPL-2.0-only, LGPL-2.1, Sun Microsystems permission notice | 523, 524 |
 
-**[523]** `include/atomiverse/electronic/internal/pbe_libxc722.h`
+**[523]** `include/atomiverse/electronic/internal/pbe_low_density.h` (was `include/atomiverse/electronic/internal/pbe_libxc722.h`)
 
 ~~~~text
 Positive finite arguments only. Use the oracle's root rounding even
@@ -6108,7 +6109,7 @@ Copyright (C) 1997-2024 Free Software Foundation, Inc.
 Distributed here under GPL-2.0-only per LGPL-2.1 section 3.
 ~~~~
 
-**[524]** `include/atomiverse/electronic/internal/pbe_libxc722.h`
+**[524]** `include/atomiverse/electronic/internal/pbe_low_density.h` (was `include/atomiverse/electronic/internal/pbe_libxc722.h`)
 
 ~~~~text
 Adapted from glibc 2.39 sysdeps/ieee754/dbl-64/s_log1p.c and s_expm1.c.
@@ -6124,7 +6125,7 @@ is preserved.
 | File | Relation | Their source | Version or commit | Licence stated | Notices |
 |---|---|---|---|---|---|
 | `include/atomiverse/cpu/potentials/ewald_erfc.h` | port of | `s_erf.c` | 0.2.16 | Sun Microsystems permission notice | 525 |
-| `include/atomiverse/electronic/internal/pbe_libxc722.h` | adapted from | not stated | not stated | Sun Microsystems permission notice | 524 |
+| `include/atomiverse/electronic/internal/pbe_low_density.h` (was `include/atomiverse/electronic/internal/pbe_libxc722.h`) | adapted from | not stated | not stated | Sun Microsystems permission notice | 524 |
 
 **[525]** `include/atomiverse/cpu/potentials/ewald_erfc.h`
 
@@ -6238,6 +6239,1726 @@ Multicharge ewald.f90 helpers for optimal α.
        from src/cpu/xc/pade.cpp so device results match the CPU oracle to
        ~1e-12. All scientific loops are device kernels — no host loops over
        grid points.
+~~~~
+
+## Further origin remarks
+
+These comments of our sources name a function, module or file of another program, or
+say that a function follows it. They stated no licence. The texts are word for word.
+
+### LAMMPS, further remarks
+
+**[534]** `include/atomiverse/core/lj_type_coeff.h`
+
+~~~~text
+Mirrors LAMMPS `pair_coeff i j epsilon sigma [cut_lj]`. A row given for
+`(i, i)` is a diagonal; a row for `(i, j)`, `i != j`, is an explicit
+cross term that overrides mixing. Rows are symmetric in `(i, j)`.
+~~~~
+
+**[535]** `include/atomiverse/core/lj_type_table.h`
+
+~~~~text
+The default 12-6 table follows LAMMPS: with r6inv = r⁻⁶,
+F·r̂/r = r⁻² r6inv (lj1 r6inv − lj2) and
+E = r6inv (lj3 r6inv − lj4) − offset, both for r² < cut_ljsq.
+Class2 uses inverse ninth powers for the repulsive terms and the 9-6
+prefactors (18, 18, 2, 3) in place of (48, 24, 4, 4).
+The r⁻⁴ term is evaluated by `r4_attraction` for r² < r4_cutsq.
+~~~~
+
+**[536]** `include/atomiverse/core/pppm_accuracy.h`
+
+~~~~text
+The request mirrors `kspace_style pppm <accuracy>` with the
+`kspace_modify gewald / mesh / order` overrides, for the ik
+differentiation (`differentiation_flag = 0`, no `stagger`), a 3-d periodic
+cell (`slab_volfactor = 1`) and point charges (`qdist = 0`).
+`two_charge_force` and `q2 = Σq² · qqrd2e` come from `request.unit_system`
+(LAMMPS `KSpace::two_charge` and `PPPM::qsum_qsq`). The default system is
+lj, where both factors are 1. The mesh this returns is `PPPM::init`.
+A later cell change refreshes the Green's function at those counts
+(`PPPM::setup`) and does not re-run `set_grid_global`.
+~~~~
+
+**[537]** `include/atomiverse/core/precision.h`
+
+~~~~text
+`ImageInt` is fixed at int32 regardless of `ATV_ID_SIZE`. LAMMPS packs all
+three image counters into one `imageint` (10 bits each in an int32 under
+SMALLBIG, 21 bits each in an int64 under `-DLAMMPS_BIGBIG`;
+`src/lmptype.h`), so its reach is ±512 or ±2^20 crossings. Atomiverse
+stores the three counters unpacked (`kAtom_image`, stride 3); one signed
+32-bit counter per component reaches ±2^31 crossings, beyond the BIGBIG
+packed range, with no pack/unpack step. A stable run moves an atom by less
+than one cell per step, so ±2^31 exceeds any step budget a run can afford;
+int64 would double the column for no reachable gain. (The former int8
+counter overflowed after ±127 crossings — reached by long diffusive,
+transport and NEMD-drift runs.) int32 is also molpy's `ix/iy/iz` dtype, so
+the molpy boundary copies images with no narrowing.
+~~~~
+
+**[538]** `include/atomiverse/core/system_scalars.h`
+
+~~~~text
+Accumulated by `cpu::PairLJCut` (and any future pair evaluator)
+alongside `energy`; cleared by `ZeroEnergy` each step. Mirrors
+LAMMPS `thermo_style epair` (`thermo.cpp`, keyword `epair`).
+~~~~
+
+**[539]** `include/atomiverse/core/system_scalars.h`
+
+~~~~text
+Accumulated by `cpu::BondHarmonic` (and any future bond evaluator)
+alongside `energy`. Mirrors LAMMPS `thermo_style ebond`.
+~~~~
+
+**[540]** `include/atomiverse/core/system_scalars.h`
+
+~~~~text
+Accumulated by `cpu::AngleHarmonic` (and any future angle evaluator)
+alongside `energy`. Mirrors LAMMPS `thermo_style eangle`.
+~~~~
+
+**[541]** `include/atomiverse/core/system_scalars.h`
+
+~~~~text
+Accumulated by `cpu::DihedralMultiHarmonic` (and any future dihedral
+evaluator) alongside `energy`. Mirrors LAMMPS `thermo_style edihed`.
+~~~~
+
+**[542]** `include/atomiverse/core/system_scalars.h`
+
+~~~~text
+Accumulated by `cpu::ImproperHarmonic` alongside `energy`. Mirrors
+LAMMPS `thermo_style eimp`.
+~~~~
+
+**[543]** `include/atomiverse/cpu/communication/comm.h`
+
+~~~~text
+Extra-field reverse protocol follows LAMMPS `src/comm.h`, checkout
+`a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
+~~~~
+
+**[544]** `include/atomiverse/cpu/communication/comm_brick.h`
+
+~~~~text
+Extra-field reverse protocol follows LAMMPS `src/comm_brick.h`, checkout
+`a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
+~~~~
+
+**[545]** `include/atomiverse/cpu/dynamics/deform.h`
+
+~~~~text
+**Reference length `L0` (load-bearing).** LAMMPS `fix deform`
+snapshots the deformed box edge length at the time the fix is *issued*
+-- `set[i].lo_start` / `set[i].hi_start` are captured in
+`FixDeform::init()` from `domain->boxlo/boxhi`, NOT from the
+simulation-initial box. `Deform` mirrors this: it snapshots `L0` for
+the deformed axis on the *first* `launch()` (Deform activation) and
+records that step as the time origin. Strain is therefore referenced
+to the box at Deform activation, even if earlier MD stages (e.g. an
+NPT compression) changed the box edge first.
+~~~~
+
+**[546]** `include/atomiverse/cpu/dynamics/deform.h`
+
+~~~~text
+| Aspect              | LAMMPS `fix deform`                              | `cpu::md::Deform`                         | Verdict  |
+|---------------------|--------------------------------------------------|-------------------------------------------|----------|
+| Strain mode         | `erate` = engineering, `trate` = true strain     | `Mode::erate` / `Mode::trate` enum        | aligned  |
+| `erate` formula     | `L(t) = L0*(1 + R*t_elapsed)` (engineering)      | `L = L0*(1 + R*t_elapsed)`                | aligned  |
+| `trate` formula     | `L(t) = L0*exp(R*t_elapsed)` (true / log strain) | `L = L0*exp(R*t_elapsed)`                 | aligned  |
+| Reference length L0 | snapshotted at fix issue (`init()`)              | snapshotted at first `launch()`           | aligned  |
+| Time origin         | elapsed from fix-issue step                      | elapsed from activation step              | aligned  |
+| Sign convention     | `+R` = stretch, `-R` = compress                  | `+rate` = stretch, `-rate` = compress     | aligned  |
+| Axis selection      | per-axis `x`/`y`/`z` keywords                    | `int axis` (0 = x, 1 = y, 2 = z)          | aligned  |
+| Remap               | `remap x` (default) -- affine atom remap         | always affine remap (= `remap x`)         | aligned  |
+| `remap none` / `v`  | optional non-affine remap modes                  | not here; `NvtSllod` owns `remap v`       | gap      |
+| `vel`/`final`/`delta` modes | absolute-velocity / target-length modes  | not supported (deferred, out of scope)    | gap      |
+~~~~
+
+**[547]** `include/atomiverse/cpu/dynamics/deform.h`
+
+~~~~text
+@brief Per-axis strain mode -- mirrors LAMMPS `fix deform` keywords.
+~~~~
+
+**[548]** `include/atomiverse/cpu/dynamics/fix_efield.h`
+
+~~~~text
+Field, charge, force and energy follow the run's unit profile (field:
+V/Å for `real` and `metal`, V/m for `si`, statvolt/cm for `cgs`, V/cm for
+`electron`, V/µm for `micro`, V/nm for `nano`, reduced for `lj`). `qe2f`
+is the run's `units.electric_field` conversion, prepared in `build()`.
+Unwrapped coordinates use the image flags on Frame,
+\(\mathbf{r}^{\mathrm{u}} = \mathbf{r} + H\mathbf{n}\) with the lattice
+vectors in the columns of \(H\) (LAMMPS `Domain::unmap`), so orthorhombic
+and triclinic cells are both supported.
+~~~~
+
+**[549]** `include/atomiverse/cpu/dynamics/fix_langevin.h`
+
+~~~~text
+  | Aspect            | LAMMPS `fix langevin`              | This class                          | Verdict |
+  |-------------------|-----------------------------------|-------------------------------------|---------|
+  | Argument order    | `Tstart Tstop damp seed`          | ctor `(T_start, T_stop, damp, dt, seed)` | aligned (fixed) |
+  | Temperature spec  | `Tstart`/`Tstop` linear ramp      | `T_start`/`T_stop` + `set_run_span` ramp | aligned (fixed) |
+  | `damp` meaning    | friction *time constant* [time]; γ = 1/damp; `gfactor1 = -m/t_period/ftm2v` (`fix_langevin.cpp:306`) | `damp` [fs], `gfactor1 = -m/(damp·ftm2v)` | aligned |
+  | Ramp formula      | `compute_target()`: `delta = (ntimestep-beginstep)/(endstep-beginstep)`, `t_target = t_start + delta·(t_stop-t_start)`, random force ∝ `sqrt(t_target)` (`fix_langevin.cpp:794-802,661`) | identical; `delta` clamped to `[0,1]`; random force ∝ `sqrt(T_live)` | aligned |
+  | `seed`            | seeds Marsaglia `RanMars`; positive int (`fix_langevin.cpp:78,84`) | `std::uint32_t` splitmix stream | divergence (RNG by design — see below) |
+  | Force formula     | drag + FDT-consistent random kick | Schneider-Stoll drag + random, FDT-consistent | aligned |
+  | `scale` keyword   | optional per-type friction scaling | not supported | deferred (spec out-of-scope) |
+  | `tally` keyword   | reservoir energy tally             | not supported | deferred (spec out-of-scope) |
+  | `zero` keyword    | COM-drift removal                  | not supported | deferred — overlaps `ZeroMomentum` |
+  | `angmom`/`omega`  | rotational-DOF thermostatting      | not supported | deferred (spec out-of-scope) |
+~~~~
+
+**[550]** `include/atomiverse/cpu/dynamics/fix_langevin.h`
+
+~~~~text
+`T_stop` (ctor arg 2, default sentinel `< 0` ⇒ folds to `T_start`)
+enables a linear thermostat-setpoint ramp. With the run span
+`[nfirst, nlast]` supplied via `set_run_span()` (mirrors LAMMPS
+capturing `update->beginstep` / `endstep` at run setup), the live
+setpoint each step is
+~~~~
+
+**[551]** `include/atomiverse/cpu/dynamics/nose_hoover.h`
+
+~~~~text
+`T_stop` (set via `set_T_stop()`, default `= T_start`) enables a
+linear thermostat-setpoint ramp. With the run span `[nfirst, nlast]`
+supplied via `set_run_span()` (mirrors LAMMPS capturing
+`update->beginstep` / `endstep`), the live setpoint each step is
+~~~~
+
+**[552]** `include/atomiverse/cpu/dynamics/nose_hoover.h`
+
+~~~~text
+Enables a continuous linear ramp from `T_start` to `T_stop` over
+the run span set by `set_run_span()`. With `T_stop == T_start`
+(the default) there is no ramp. Mirrors the second temperature
+argument of LAMMPS `fix nvt temp Tstart Tstop Tdamp`.
+~~~~
+
+**[553]** `include/atomiverse/cpu/dynamics/nose_hoover_nh.h`
+
+~~~~text
+With `tau_T > 0` mirrors LAMMPS `fix npt temp T_target T_stop tau_T iso
+P_target P_target tau_P`. With `tau_T == 0` there is no atom thermostat
+and it mirrors `fix nph iso P_target P_target tau_P` (FixNH with
+`tstat_flag = 0`): the barostat and its chain run unchanged, and their
+masses use the reference temperature t0 — `T_target` when positive
+(LAMMPS `ptemp`), otherwise the temperature at the first build (LAMMPS
+default). t0 is fixed at the first build and kept across runs, as in
+`FixNH::setup`; without a thermostat `T_stop` must stay unset. With
+`tau_P == 0` there is no barostat and it mirrors `fix nvt temp T_target
+T_stop tau_T` (FixNH with `pstat_flag = 0`): the atom chain, kicks and
+drift run unchanged; the box, the barostat chain and the virial are not
+touched.
+Each of the two NHC objects (one for the atom
+KE, one for the barostat KE) is a **Nosé-Hoover chain of length M**
+(default `M = 3`, matching LAMMPS `mtchain`/`mpchain`). The chain
+provides natural damping of the innermost thermostat-momentum
+oscillation that a single-chain integrator cannot absorb, which is
+what keeps an over-compressed start-state (large `P_target − P_int`)
+from producing the 8000 K-then-freeze ringing an amorphous-polyethylene
+LAMMPS comparison exhibited under length-1 chains.
+~~~~
+
+**[554]** `include/atomiverse/cpu/dynamics/nose_hoover_nh.h`
+
+~~~~text
+`set_couple_xy(true)` mirrors LAMMPS `fix npt … couple xy`: average
+the lateral stresses \f$(P_{xx}+P_{yy})/2\f$, keep
+\f$\dot\varepsilon_x=\dot\varepsilon_y\f$, and leave \f$z\f$ independent
+(no full-ISO three-axis pressure average).
+~~~~
+
+**[555]** `include/atomiverse/cpu/dynamics/nose_hoover_nh.h`
+
+~~~~text
+`T_stop` (default folds to `T_target` when < 0) enables a linear thermostat
+setpoint ramp. With the run span `[nfirst, nlast]` supplied via
+`set_run_span()` (mirrors LAMMPS capturing `update->beginstep` /
+`endstep` at run setup), the live setpoint each step is
+~~~~
+
+**[556]** `include/atomiverse/cpu/dynamics/nve_limit.h`
+
+~~~~text
+@brief Construct a capped integrator with positive finite parameters.
+@param dt   Timestep [run time units]. Mirrors the global LAMMPS `timestep`.
+@param xmax Maximum distance an atom may move in one step [run distance units]
+            (LAMMPS `fix nve/limit xmax`). The cap enforces
+            `|v|·dt <= xmax` using the Euclidean speed, i.e.
+            `|v| <= xmax/dt`.
+~~~~
+
+**[557]** `include/atomiverse/cpu/dynamics/nvt.h`
+
+~~~~text
+In LAMMPS, `fix nvt` is a single user-facing fix that performs NVE time
+integration AND thermostatting, instead of requiring a separate `fix nve`
++ thermostat fix. `NVT` mirrors that ergonomic: one call,
+`sim.set_nvt(cpu::md::NVT{dt, T, tau, NVT::Thermostat::CSVR})`, configures
+the canonical ensemble — the user no longer wires `set_integrator` +
+`set_thermostat` separately, and CSVR is selected *under* NVT rather than as
+a free-floating component.
+~~~~
+
+**[558]** `include/atomiverse/cpu/dynamics/nvt_sllod.h`
+
+~~~~text
+@brief NVT SLLOD with one ERATE direction and `remap v`.
+Supply peculiar velocities on input. After integration the Frame holds
+laboratory velocities. Shear follows LAMMPS stable_22Jul2025.
+Extension uses the reversible split drift.
+~~~~
+
+**[559]** `include/atomiverse/cpu/dynamics/nvt_sllod.h`
+
+~~~~text
+The step follows LAMMPS `FixNH` + `FixNVTSllod` + `FixDeform`:
+`initial_integrate` thermostats with the peculiar KE carried from the
+previous `final_integrate` (fresh only on the first step after `build()`,
+as `FixNH::setup`), kicks and moves; `final_integrate` kicks, measures
+the peculiar KE and thermostats; `end_of_step` deforms the cell and
+decides a box flip when a tilt passes half its box length (`flip yes`).
+A decided flip forces the next step to reneighbor; its `pre_exchange`
+installs the flipped tilts, flips the image flags and remaps.
+Ordinary rebuilds wrap with a velocity jump at `pre_exchange`. On a
+pending flip, the drift first accounts for crossings deferred during
+list reuse in the old basis. Crossings during that drift get only the
+position remap in the new basis. Between rebuilds coordinates remain
+continuous for the Verlet displacement check.
+~~~~
+
+**[560]** `include/atomiverse/cpu/dynamics/velocity_verlet.h`
+
+~~~~text
+@param dt Timestep [fs]. Mirrors the global LAMMPS `timestep`
+          consumed by `fix nve` via `update->dt`.
+~~~~
+
+**[561]** `include/atomiverse/cpu/io/forcefield_coeffs.h` (was `include/atomiverse/cpu/io/lammps_coeffs.h`)
+
+~~~~text
+@param path file to parse (any LAMMPS `units` style; angles in degree)
+@return typed tables in the file's units, angles in rad
+@throws std::runtime_error on unreadable file or malformed rows
+@throws std::invalid_argument on unsupported styles (e.g. a hybrid
+        member other than charmm / multi/harmonic / fourier, charmm
+        weight ≠ 0, an improper style other than cvff, a mixing rule
+        other than arithmetic)
+~~~~
+
+**[562]** `include/atomiverse/cpu/io/molecular_data.h` (was `include/atomiverse/cpu/io/lammps_data.h`)
+
+~~~~text
+@param path Filesystem path to the LAMMPS data file.
+@return A populated `cpu::Frame` with topology and (for full) charges.
+@throws std::runtime_error if the file cannot be opened, the header is
+        inconsistent, a section is unsupported, or a row is malformed.
+~~~~
+
+**[563]** `include/atomiverse/cpu/longrange/kspace.h`
+
+~~~~text
+A first-class force *family*, sibling to `cpu::Pair` / `cpu::Bond` /
+`cpu::Angle` / `cpu::Dihedral`: the force engine composes one KSpace
+alongside them (LAMMPS `Force::kspace`, `src/force.h:95`). Concrete styles
+(`KSpaceEwald`, `KSpacePME`) implement only the reciprocal-space
+`compute()`; the short-range real-space coulomb is a separate evaluator
+(`cpu::CoulLong`). The two share the Ewald splitting parameter α.
+~~~~
+
+**[564]** `include/atomiverse/cpu/potentials/pair_lj_cut.h`
+
+~~~~text
+The pair virial (6 Voigt components) feeds the pressure / barostat
+path only; a plain NVE run never consumes it. Disabling it when no
+stress consumer is active mirrors LAMMPS's per-step `vflag` gating and
+skips both SIMD and scalar virial products. Forces and energy are
+unaffected. Enabled by default.
+~~~~
+
+**[565]** `include/atomiverse/cpu/record/density_cube_writer.h`
+
+~~~~text
+Default stride = 1 (every iteration); 0 is clamped to 1. Bound in a
+minimization it follows the LAMMPS `minimize` + `dump` step convention:
+the initial state at setup (step 0), the state after every `stride`-th
+completed iteration, and the final state when a criterion stops the run
+early — the file is overwritten each time, so it ends as the final
+state's. `last_step_written()` names the state in the file.
+~~~~
+
+**[566]** `include/atomiverse/cpu/task/task_spec.h`
+
+~~~~text
+Empty `coeffs`: the single-type `PairLJCut(epsilon, sigma, cutoff)`.
+Non-empty `coeffs`: the per-type `PairLJCut(coeffs, cutoff)` (LAMMPS
+`init_one` mixing and per-pair cutoffs, `core/lj_type_table.h`); then
+`epsilon` and `sigma` must both be 0 — the materializer refuses a payload
+that states both a system-wide pair and a table. `r4` mirrors
+`set_r4_attraction` and needs `coeffs`. The codec writes the six scalars,
+then the LJ rows, then the r⁻⁴ rows, then the tail and energy-shift
+bytes.
+~~~~
+
+**[567]** `include/atomiverse/cpu/task/task_spec.h`
+
+~~~~text
+`s12` / `s13` / `s14` mirror `set_special_bonds` (the per-pair scale
+factors LAMMPS applies to atoms one, two or three bonds apart) and
+`coulomb` mirrors `set_coulomb_constant`.
+~~~~
+
+**[568]** `include/atomiverse/cuda/component/constraint_protocol.cuh`
+
+~~~~text
+@brief Add the constraints to `by_type`, keyed by the force-field
+       type of the atom owning each one (bond owner row, angle
+       centre, water oxygen) — LAMMPS `FixShake::dof(igroup)`: a
+       constraint belongs to a group when its central atom does.
+       Mirrors `cpu::ConstraintProvider::count_constraints_by_type`.
+@param frame The host frame being materialized.
+@param by_type Per-type counts, indexed by type id; grown as needed.
+~~~~
+
+**[569]** `include/atomiverse/cuda/dynamics/fix_langevin.cuh`
+
+~~~~text
+@brief CUDA sibling of `cpu::md::FixLangevin` — Schneider-Stoll
+       Langevin thermostat applied as an additive `post_force` kick.
+       Mirrors LAMMPS `fix langevin Tstart Tstop damp seed`.
+~~~~
+
+**[570]** `include/atomiverse/cuda/dynamics/md.cuh`
+
+~~~~text
+@brief CUDA MD preset — a `cuda::Driver<md::Phase>` with the LAMMPS-style
+       phase sequence and the 11-method categorical setter API that mirrors
+       `cpu::md::MD`.
+~~~~
+
+**[571]** `include/atomiverse/cuda/dynamics/nose_hoover_nh.cuh`
+
+~~~~text
+Single-GPU scope (`msu-pe-validation` fixed-scope #1). Pressure-sign
+is LAMMPS-standard (same as `frame.scalars->stress` and Berendsen). Trotter ordering across the three
+MD phases mirrors `cpu::md::NoseHooverNH::launch`:
+~~~~
+
+**[572]** `include/atomiverse/cuda/dynamics/nvt_sllod.cuh`
+
+~~~~text
+@brief NVT SLLOD with one ERATE direction and `remap v`.
+Supply peculiar velocities on input. After integration the Frame holds
+laboratory velocities. Shear follows LAMMPS stable_22Jul2025.
+Extension uses the reversible split drift.
+~~~~
+
+**[573]** `include/atomiverse/cuda/longrange/kspace.cuh`
+
+~~~~text
+Mirror of `cpu::KSpace`. A first-class force *family*, sibling to
+`cuda::Pair` / `cuda::Bond` / `cuda::Angle` / `cuda::Dihedral`: the force
+engine composes one KSpace alongside them (LAMMPS `Force::kspace`,
+`src/force.h:95`). Concrete styles (`KSpaceEwald`, `KSpacePME`) implement
+only the reciprocal-space `compute()`; the short-range real-space coulomb is
+a `Pair` (`cuda::CoulLong`). The two share the Ewald splitting parameter α.
+~~~~
+
+**[574]** `include/atomiverse/cuda/potentials/pair_lj_cut.cuh`
+
+~~~~text
+The table is completed with LAMMPS `PairLJCut::init_one` semantics
+(`core/lj_type_table.h`): unlisted pairs mix from the diagonals
+(geometric ε, arithmetic σ and cutoff), a row's own `cutoff` is that
+pair's cutoff (unset = `cutoff`), a type with no diagonal has no LJ
+site. By default each pair is shifted at its own cutoff. It reads its
+record from a read-only device table; the reported neighbor cutoff
+is the largest per-pair cutoff.
+~~~~
+
+**[575]** `include/atomiverse/cuda/potentials/pair_lj_cut.cuh`
+
+~~~~text
+Mirrors LAMMPS `special_bonds lj/coul s12 s13 s14` semantics, with
+the same fractional weights as `cpu::PairLJCut` (e.g. Amber
+`(0, 0, 0.5)`). The nearest shell wins when one pair has two
+topological distances. Every pair whose shell weight is not 1 leaves
+the tiles (the neighbor list bakes it out of the masks); a weight
+other than 0 and 1 is then restored by a sparse exception pass
+(minimum image) as
+w · (LJ − offset) inside the pair's own cutoff plus w · r⁻⁴ inside
+its r⁻⁴ cutoff — the CPU `factor_lj` result. Fractional weights need
+a single GPU (`build()` throws `std::invalid_argument` on ghost rows).
+~~~~
+
+**[576]** `python/src/atomiverse/_units.py`
+
+~~~~text
+A run's unit style belongs to its driver (``Driver::set_units``): every
+parameter, the timestep, temperatures, pressures and the frame are in that
+style. A Frame carrying ``meta["units_style"]`` is adapted at the run
+boundary and written back in its original units. A Python script mirrors a LAMMPS input
+script: :func:`set_units` near the top is its ``units`` command, and every
+``MD`` / ``Minimize`` / ``Evaluate`` constructed afterwards without an
+explicit ``units=`` runs in that style. A driver keeps the style it was
+constructed with, so changing the default later never alters a driver that
+already exists.
+"""
+~~~~
+
+**[577]** `python/src/atomiverse/md/__init__.py`
+
+~~~~text
+        ``loop`` is ``[n1, ..., n(N-1)]``: level k runs ``loop[k-1]`` times
+        per step of level k+1, and the outermost level steps with ``dt``.
+        ``levels`` maps ``bond``, ``angle``, ``dihedral``, ``improper``,
+        ``pair`` or ``kspace`` to a level counted from 1 (innermost). Unset
+        terms follow LAMMPS: bond innermost, angle with bond, dihedral with
+        angle, improper with dihedral, pair outermost, kspace with pair.
+        On one rank or one GPU, Langevin acts at the outermost ``post_force``
+        with the outer timestep. Use ``set_run_span`` to ramp across runs.
+        The first ``run`` rejects unsupported fixes such as standalone
+        ``NoseHoover``.
+        """
+~~~~
+
+**[578]** `python/src/atomiverse/md/__init__.py`
+
+~~~~text
+        ``NvtSllod`` restarts its strain clock when the driver is built
+        again, and a chunked ``run`` builds again. The series is written
+        from inside the single deform ``run``. ``direction`` is 0..5.
+        Rows follow the LAMMPS ``dump`` step convention: the initial state
+        (step 0, strain 0), then the state after every ``every``-th
+        completed step; the ``step`` column counts completed steps.
+        """
+~~~~
+
+**[579]** `python/src/atomiverse/md/__init__.py`
+
+~~~~text
+        Recorders bind at ``end_of_step`` and own their stride gate. They
+        follow the LAMMPS ``dump``/``thermo`` step convention: a record's
+        ``step`` is the number of completed MD steps and it holds the state
+        after exactly that many steps (``time = step · dt``). A run of ``n``
+        steps at cadence ``k`` records the initial state and the states
+        after steps ``k, 2k, …`` up to and including ``n`` (``0, k, …, n``
+        when ``k`` divides ``n``); a step is never recorded twice.
+~~~~
+
+**[580]** `python/src/atomiverse/recorder.py`
+
+~~~~text
+All recorders follow the LAMMPS ``dump``/``thermo`` step convention: a
+record's ``step`` is the number of completed MD steps and holds the state
+after exactly that many steps (``time = step · dt``). A run of ``n`` steps
+at cadence ``k`` records the initial state (step 0) and the states after
+steps ``k, 2k, …`` up to and including ``n``; ``Thermo`` also prints the
+last step of every run. A step is never recorded twice, so continued CUDA
+``run()`` calls on one frame extend one step axis (``run(f, 4); run(f, 4)``
+at ``every=2`` records steps 0, 2, 4, 6, 8).
+~~~~
+
+**[581]** `python/src/bindings/bind_cuda.cu`
+
+~~~~text
+NoseHooverNH (LAMMPS FixNH: `fix npt`, or `fix nph` with tau_T = 0): integrator, optional thermostat and barostat in one Trotter step; replaces VelocityVerlet.
+~~~~
+
+**[582]** `python/src/bindings/bind_md.cpp`
+
+~~~~text
+LAMMPS FixNH with a barostat: `fix npt` (tau_T > 0) or `fix nph` (tau_T = 0, no atom thermostat).
+~~~~
+
+**[583]** `python/src/bindings/bind_potentials.cpp`
+
+~~~~text
+Per-type form: a list of LJTypeCoeff rows (types are the frame's force-field type, molpy atoms.type_id) and the global cutoff [length]. Unlisted pairs mix Lorentz-Berthelot (geometric epsilon, arithmetic sigma and cutoff, LAMMPS init_one); a type with no diagonal row has no LJ site. With energy_shift (default on) every pair is shifted at its own cutoff.
+~~~~
+
+**[584]** `python/src/bindings/bind_potentials.cpp`
+
+~~~~text
+Construct from LJTypeCoeff rows, the Ewald alpha [1/length] and the Coulomb (and global LJ) cutoff [length]. Unlisted pairs mix Lorentz-Berthelot with arithmetic cutoffs (LAMMPS init_one).
+~~~~
+
+**[585]** `python/src/bindings/bind_potentials.cpp`
+
+~~~~text
+LAMMPS `kspace_style pppm <accuracy>` for this frame: alpha and mesh from the relative RMS force accuracy, the real-space Coulomb cutoff, the cell and the charges (PPPM::init: set_grid_global + adjust_gewald). two_charge and qqrd2e come from `units`, the LAMMPS style of the run that will use the result (pass the driver's units_style; None takes atomiverse.units_style(), the style a driver built without units= adopts). The mesh counts stay fixed after this call. A later cell change rebuilds the Green's function only (PPPM::setup), and does not call set_grid_global. `alpha` / `mesh` fix one of them (kspace_modify gewald / mesh). Install CoulLong(p.alpha, cutoff) with the result; the same parameters run on CPU and CUDA.
+~~~~
+
+**[586]** `src/cpu/dynamics/deform.cpp`
+
+~~~~text
+Ghost rows must track the box transform too. Without this, force
+evaluators between this deform call and the next skin-gated
+CommBrick see owner→ghost separations corrupted by
+`(scale-1)*pos` on the deformed axis (mirrors the NPT case;
+LAMMPS `fix deform`'s `remap` also operates on nlocal+nghost).
+Velocity drift is intentionally omitted — the owner rank applies
+it; the next forward halo propagates the result.
+~~~~
+
+**[587]** `src/cpu/dynamics/fix_wall_lj1043.cpp`
+
+~~~~text
+Lowest owned index found on or behind the wall; `n` means "none". A throw
+cannot leave an OpenMP region, so the condition is collected with a `min`
+reduction (LAMMPS's `onflag` shape) and raised after the loop. `min` makes
+the reported atom independent of the thread count.
+~~~~
+
+**[588]** `src/cpu/dynamics/piston_electrode.cpp`
+
+~~~~text
+Instantaneous pressure from atom forces only (external load is the target).
+Reported in the run's pressure unit (LAMMPS: × nktv2p).
+~~~~
+
+**[589]** `src/cpu/longrange/pppm.cpp`
+
+~~~~text
+Owned cells: LAMMPS Grid3d::partition_grid with shift_grid = 0.5 —
+grid point i belongs to the rank whose fractional slab holds i + 0.5.
+Uniform spatial cuts only (require_supported_mesh_partition), so the
+slab of coordinate c is [c/p, (c+1)/p).
+~~~~
+
+**[590]** `src/cpu/neighbor/cell_list.cpp`
+
+~~~~text
+CRITICAL: the local window is a slice of the GLOBAL bin lattice —
+the cell size comes from the global box edge and the origin snaps
+to an integer multiple of it (LAMMPS Neighbor::setup_bins does the
+same). The owner-ghost Newton dedup in refresh_half classifies a
+pair as home-cell (tag tie-break on both ranks) or forward-cell
+(exactly one rank scans it) from CELL INDices; that classification
+is only rank-symmetric when cell boundaries coincide across ranks.
+A free-floating origin (sublo - cutoff_skin, not lattice-aligned)
+lets the same boundary pair land home-cell on one rank and
+forward-cell on the other → double-counted or dropped pair forces
+(measured: +2.5% step-1 pressure error on the 8-rank NPT gate).
+Compute the global bin FIRST and subtract an integer window offset.
+Subtracting a rank-dependent floating origin before division can round
+an exact boundary into different bins on the owner and ghost ranks.
+This follows LAMMPS NBin::coord2bin's global-to-local indexing.
+~~~~
+
+**[591]** `src/cpu/neighbor/cell_list.cpp`
+
+~~~~text
+The NPT barostat (or Deform) may have rescaled the box since the
+cell grid was last sized. `compute_grid()` derives the per-axis
+cell counts (`ncx_/ncy_/ncz_`) and cell sizes (`csx_/csy_/csz_`)
+from the current box edge; the stencil depends on the cell
+counts. If we re-bin into a grid sized for the *old* box, atoms
+past the stale grid extent get their cell index clamped into the
+boundary row (`bin_atoms` clamps to `[0, ncx_-1]`), so real
+neighbour pairs land in cells the stale stencil never visits and
+are silently dropped — the pair virial then decays toward zero
+and an NPT run inflates without bound (see
+tests/cpu/md/test_lammps_npt_parity.cpp). Resize the grid
+whenever the box edge has moved since the last build — and, for the
+subdomain-local multi-rank grid, whenever this rank's sublo/subhi
+moved (RCB rebalance, or NPT rescale propagated through
+compute_sublo_subhi).
+~~~~
+
+**[592]** `src/cpu/neighbor/cell_list.cpp`
+
+~~~~text
+Ghost ownership follows LAMMPS Newton-on, independent of rank count.
+~~~~
+
+**[593]** `src/cpu/potentials/pair_zbl.cpp`
+
+~~~~text
+LAMMPS stable_22Jul2025 pair_zbl.cpp (set_coeff, compute) and pair_zbl_const.h.
+~~~~
+
+**[594]** `src/cuda/driver/driver.cu`
+
+~~~~text
+LAMMPS Integrate::ev_set: a quantity is evaluated on a step when some
+consumer's cadence falls on it; the reported final step always evaluates
+the energy, and the virial when anyone uses it.
+~~~~
+
+**[595]** `src/cuda/potentials/pair_born.cu`
+
+~~~~text
+@file cuda/potentials/pair_born.cu
+@brief CUDA PairBorn — per-type Born–Mayer–Huggins on the cluster-tile
+       engine (`internal/cluster_tile.cuh`, term `tile::TypedBorn`), with
+       the LAMMPS `pair_modify tail` correction and the curvature walk
+       of the configurational temperature. Mirrors `cpu::PairBorn`.
+~~~~
+
+### PySCF, further remarks
+
+**[596]** `include/atomiverse/cpu/gpw/mp2.h`
+
+~~~~text
+Spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
+opposite-spin and same-spin pieces of the doubles sum (same convention as
+molecular `cpu::scf::MP2Result` / PySCF). The reported `e_corr` applies the
+optional Grimme scales from the method members `mp2_os_scale` /
+`mp2_ss_scale` (defaults 1.0 recover plain MP2).
+~~~~
+
+**[597]** `include/atomiverse/cpu/scf/adc.h`
+
+~~~~text
+User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
+`cvs_ip_adc2` / `ea_adc2` after
+`mf.run` (not a member of `RHF`). Mirrors `pyscf.adc.ADC(mf)`:
+EE is `method_type='ee'` (`adc(2)` or `adc(2)-x`); IP and EA are
+`method_type='ip'` / `'ea'`.
+~~~~
+
+**[598]** `include/atomiverse/cpu/scf/bse.h`
+
+~~~~text
+User path: `BSE<RHF>{mf}.run(n_states, tda)` after `mf.run` (not a member
+of `RHF`). Spectral G0W0 quasiparticle poles replace the mean-field
+orbital energies in the ph/hp Casida matrices; the particle–hole
+attraction is the **static direct-RPA** screened Coulomb \(W\) (exact
+4-centre form, no density fitting). Matches the PySCF
+`pyscf.gw.bse.BSE` working equations (Hillenbrand, Li & Zhu, JCP 162,
+174117 (2025); J. Comput. Chem. 38, 383 (2017)) evaluated with
+frequency-exact G0W0 poles (`G0W0<RHF>::run` / `gw.gw_exact.GWExact`) and
+non-DF ERIs.
+~~~~
+
+**[599]** `include/atomiverse/cpu/scf/bse.h`
+
+~~~~text
+Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
+Instantiated for `RHF`. Mirrors `pyscf.gw.bse.BSE`.
+@tparam Method Concrete mean-field type.
+~~~~
+
+**[600]** `include/atomiverse/cpu/scf/cisd.h`
+
+~~~~text
+User path: `CISD<RHF>{mf}.run(n_states)` after `mf.run`
+(not a member of `RHF`). Head-Gordon, Rico, Oumi & Lee, Chem. Phys.
+Lett. **219**, 21 (1994), DOI 10.1016/0009-2614(94)00070-0 —
+spin-orbital second-order doubles correction on a CIS zeroth-order
+root (size-consistent, O(N⁵) per state). PySCF has no CIS(D) class;
+`pyscf.ci.cisd.CISD` is ground-state CI and is not this type.
+~~~~
+
+**[601]** `include/atomiverse/cpu/scf/dhf.h`
+
+~~~~text
+`run(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
+Analytic nuclear gradients are not this product — `forces` throws
+`dhf_nuclear_forces` (`pyscf.grad.dhf` is outside this product).
+~~~~
+
+**[602]** `include/atomiverse/cpu/scf/g0w0.h`
+
+~~~~text
+User path: `G0W0<RHF>{mf}.run()` after `mf.run` (not a member of
+`RHF`). Spectral (frequency-exact) G0W0 with direct-RPA (dRPA)
+screening of W — `pyscf.gw.gw_exact.GWExact(mf).kernel`, which builds
+`tdscf.dRPA` inside the kernel when no TD object was supplied. HF
+reference (the `xc='hf'` density `GWExact` requires). Quasiparticle
+equation solved orbit-by-orbit (nonlinear secant iteration, not linearized).
+~~~~
+
+**[603]** `include/atomiverse/cpu/scf/g0w0.h`
+
+~~~~text
+Mirrors `pyscf.gw.gw_exact.GWExact`. `run` is `kernel`: dRPA screening
+is built inside the call (`GWExact.kernel` constructs `tdscf.dRPA` when
+`tdmf` is None). Not a method of `RHF` or `MeanFieldMethod`. Call
+`mf.run` first.
+@tparam Method Concrete mean-field type. Instantiated for `RHF`.
+~~~~
+
+**[604]** `include/atomiverse/cpu/scf/gf2.h`
+
+~~~~text
+Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
+Instantiated for `RHF`. Mirrors one-shot PySCF `agf2.RAGF2`.
+@tparam Method Concrete mean-field type.
+~~~~
+
+**[605]** `include/atomiverse/cpu/scf/internal/cart2sph.h`
+
+~~~~text
+  - `matrix(l)` — the PySCF/libcint convention coefficients, identical to
+    `pyscf.gto.mole.cart2sph(l, normalized='sp')`: s/p are identities,
+    d/f carry the real-Y_lm normalization. These are the community-standard
+    constants (real solid harmonics in the m = −l..+l ordering of libcint;
+    Schlegel & Frisch, Int. J. Quantum Chem. 54, 83 (1995), DOI
+    10.1002/qua.560540202; Helgaker–Jørgensen–Olsen ch. 6) and are pinned
+    to 1e-12 by tests/cpu/scf/test_cart2sph.cpp.
+~~~~
+
+**[606]** `include/atomiverse/cpu/scf/internal/cart2sph.h`
+
+~~~~text
+@brief PySCF-convention coefficients, (l+1)(l+2)/2 × (2l+1).
+@param l Angular momentum (0..4); throws std::out_of_range above.
+@return Coefficient matrix identical to
+        `pyscf.gto.mole.cart2sph(l, normalized='sp')` [dimensionless].
+~~~~
+
+**[607]** `include/atomiverse/cpu/scf/internal/cartesian_shell_pack.h`
+
+~~~~text
+Setup only: exponents, raw contraction coefficients, and AO maps. No
+integrals. Device Hermite tiles evaluate shells through g.
+PySCF `scf.hf.get_jk` / `scf.hf.get_veff` consume
+Cartesian `int2e` (`pyscf.scf._vhf.direct` with `intor='int2e_cart'`).
+Spherical bases then apply the same CartToSph sandwich as the CPU pack.
+~~~~
+
+**[608]** `include/atomiverse/cpu/scf/internal/integral_derivatives.h`
+
+~~~~text
+Layout matches `IntegralDerivPack::dV`: [n_atoms, 3, n_basis, n_basis]
+in the working AO basis. A spherical pack is sandwiched with the stored
+`c2s`, the same transform the undifferentiated W received. This is the
+symmetrized `w1cc` block of `pyscf.x2c.sfx2c1e_grad._gen_h1_s1`
+(`int1e_ippnucp` bra derivative plus the per-nucleus `int1e_ipprinvp`
+operator derivative).
+~~~~
+
+**[609]** `include/atomiverse/cpu/scf/internal/minao.h`
+
+~~~~text
+Mirrors `pyscf.scf.hf.init_guess_by_minao`: projects atomic fragment
+densities given in an ANO-derived minimal basis onto the target AO basis
+via cross-overlap integrals. The direct solve assumes full target rank.
+Real centers H through Cl have data. Ghosts contribute target AOs only.
+Callers select Hcore for unsupported packs.
+~~~~
+
+**[610]** `include/atomiverse/cpu/scf/internal/mp2_pack.h`
+
+~~~~text
+@brief Closed-shell canonical MP2 energy from a converged reference.
+@param ints     Integral pack with the ERI tensor or shells for a dense fallback.
+@param det      Converged closed-shell reference determinant (MO
+                coefficients, orbital energies, electron counts).
+@param e_scf_ha Converged SCF total energy [Hartree] (reported as the
+                reference part of `MP2Result::e_tot`).
+@param n_frozen Number of lowest occupied spatial MOs excluded from the
+                correlation sum (frozen core). 0 = all occupied correlated.
+                Matches PySCF `mp.MP2(mf, frozen=n_frozen)`.
+@param os_scale Opposite-spin scale \(c_{\mathrm{OS}}\) (1 = plain MP2;
+                1.2 = SCS-MP2). Dimensionless.
+@param ss_scale Same-spin scale \(c_{\mathrm{SS}}\) (1 = plain MP2;
+                1/3 = SCS-MP2). Dimensionless.
+@param cached_jk Optional RHF or RKS cache for the same geometry and AO basis.
+@return MP2 correlation and total energies [Hartree]; unscaled OS/SS on
+        `e_corr_os` / `e_corr_ss`.
+~~~~
+
+**[611]** `include/atomiverse/cpu/scf/internal/pcm.h`
+
+~~~~text
+@brief Bondi van der Waals radius [Å] (Bondi, J. Phys. Chem. 68, 441
+       (1964)), with the common PCM **modified Bondi** hydrogen radius
+       of 1.1 Å (PySCF / Q-Chem). Unsupported Z throws — no fallback.
+@param Z Atomic number (dimensionless).
+@return Radius [Å].
+@throws std::invalid_argument when Z is outside the table.
+~~~~
+
+**[612]** `include/atomiverse/cpu/scf/internal/pcm.h`
+
+~~~~text
+@brief Build the cavity from nuclear geometry and solvent parameters.
+@param atoms         Nuclei (Z, positions [Bohr]).
+@param eps           Solvent dielectric constant ε (dimensionless);
+                     must be > 0 when the model is active.
+@param radii_scale   Multiplier on Bondi radii (dimensionless;
+                     default 1.2, Q-Chem / PySCF convention).
+@param x             Dielectric scaling in f(ε)=(ε−1)/(ε+x) for
+                     conductor models (0 → C-PCM, 0.5 → COSMO).
+                     Ignored for `SolventModel::IEFPCM`.
+@param lebedev_n     Lebedev points per sphere before bury-delete
+                     (default 302, algebraic degree 29).
+@param model         Continuum model (default C-PCM).
+@throws std::invalid_argument on empty atoms, non-positive ε, unknown
+        Lebedev order, or unsupported element.
+~~~~
+
+**[613]** `include/atomiverse/cpu/scf/krhf.h`
+
+~~~~text
+@brief Mesh charge [e]. Total electrons = nk ΣZ − charge;
+       the k-mesh total follows PySCF `tot_electrons(nk)`.
+~~~~
+
+**[614]** `include/atomiverse/cpu/scf/mean_field_method.h`
+
+~~~~text
+Combining x2c with an ECP-carrying atom throws at run(): relativistic
+ECPs already bake scalar relativity into their parameterization, so
+stacking x2c on top would double-count it (per-element gate).
+Analytic forces replace Tr[P·(dT+dV)] by Tr[P·dh^X2C]
+(`pyscf.x2c.sfx2c1e_grad`, contracted basis). Property operators
+are not picture-change transformed. Car–Parrinello with x2c throws.
+~~~~
+
+**[615]** `include/atomiverse/cpu/scf/mp2.h`
+
+~~~~text
+Spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
+opposite-spin and same-spin pieces of the doubles sum (PySCF
+`e_corr_os` / `e_corr_ss`).  The reported `e_corr` applies optional
+Grimme scales from the method members `os_scale` / `ss_scale`:
+~~~~
+
+**[616]** `include/atomiverse/cpu/scf/mp3.h`
+
+~~~~text
+The reported correlation energy is the sum of the second- and third-order
+Møller–Plesset corrections:
+\f[
+  E_{\mathrm{corr}}^{\mathrm{MP3}} = E^{(2)} + E^{(3)}.
+\f]
+Matches the spin-orbital / Szabo–Ostlund diagram sum used by Psi4
+(`energy('mp3')`) and the Psi4NumPy reference (spatial reduction of the
+same diagrams). PySCF 2.x does not ship `mp.MP3`; the offline pin rebuilds
+the same formula on PySCF RHF orbitals + MO ERIs.
+~~~~
+
+**[617]** `include/atomiverse/cpu/scf/nuclear_hessian.h`
+
+~~~~text
+`pyscf.scf.cphf.solve` is a free function: the coupled-perturbed response
+is not a method of `scf.hf.RHF`. `pyscf.hessian.rhf.hess_elec` is a
+function of a Hessian object (`hessobj.base` is the mean field), not of
+the SCF class. The finite-difference skeleton that RKS/UKS/ROHF share
+follows that split: it differentiates a caller's forces and does not live
+on `MeanFieldMethod`.
+~~~~
+
+**[618]** `include/atomiverse/cpu/scf/post_hf.h`
+
+~~~~text
+Mirrors `pyscf.mp.mp2.MP2(mf)`: `frozen` and the Grimme OS/SS scales are
+parameters of this object (`kernel` → `run`). Closed-shell `RHF`/`RKS` →
+RMP2 or RI-MP2; `UHF` → UMP2; `ROHF` → ROMP2. `forces` is the nuclear
+gradient of E_HF + E_corr (PySCF `nuc_grad_method().kernel()`).
+@tparam Method Concrete mean-field type (`RHF`, `UHF`, `ROHF`, `RKS`, …).
+~~~~
+
+**[619]** `include/atomiverse/cpu/scf/post_hf.h`
+
+~~~~text
+@brief Closed-shell MP3. Mirrors a post-HF object on an RHF reference
+       (PySCF 2.x has no `mp.MP3`; the energy kernel is unchanged).
+~~~~
+
+**[620]** `include/atomiverse/cpu/scf/post_hf.h`
+
+~~~~text
+@brief Tiny full CI on an RHF reference (`pyscf.fci.FCI(mf)` shape).
+~~~~
+
+**[621]** `include/atomiverse/cpu/scf/post_hf.h`
+
+~~~~text
+@brief Closed-shell CASCI. Mirrors `pyscf.mcscf.CASCI(mf, ncas, nelecas)`.
+~~~~
+
+**[622]** `include/atomiverse/cpu/scf/post_hf.h`
+
+~~~~text
+@brief Closed-shell CASSCF. Mirrors `pyscf.mcscf.CASSCF(mf, ncas, nelecas)`.
+~~~~
+
+**[623]** `include/atomiverse/cpu/scf/post_hf.h`
+
+~~~~text
+@brief Singlet EOM-CC2. Mirrors PySCF `cc.RCCSD` with `cc2=True`
+       followed by `eomee_ccsd_singlet`. Not a member of `RHF`.
+@param frame Geometry [Å]. Drives a fresh SCF, then CC2, then EOM.
+@param n_states Number of lowest singlet roots (≥ 1).
+@return Singlet ω [eV] plus CC2 energetics [Hartree].
+@throws std::invalid_argument on a non-restricted reference, a
+        non-converged SCF or CC2, or n_states out of range.
+~~~~
+
+**[624]** `include/atomiverse/cpu/scf/response.h`
+
+~~~~text
+Mirrors `pyscf.hessian.rhf.Hessian(mf).kernel` and
+`pyscf.hessian.uhf.Hessian(mf).kernel`: `run` drives a fresh SCF.
+RHF and UHF solve nuclear CPHF (`pyscf.scf.cphf.solve` is not an SCF
+method). RKS, UKS, and ROHF differentiate analytic `forces` with
+`central_difference_nuclear_hessian` — PySCF has no `hessian.ROHF`, and
+the KS closed form is not this path.
+For `MP2<RHF>`, central differences of all-electron Cartesian MP2
+forces use a fresh vacuum reference at each displacement (±1e-4 Bohr).
+Active continuum solvation is rejected before the reference SCF.
+The bound method retains the undisplaced solution and publishes its
+correlated energy in Frame units. No mass weighting is applied.
+@tparam Method `RHF`, `UHF`, `RKS`, `UKS`, `ROHF`, or `MP2<RHF>`.
+~~~~
+
+**[625]** `include/atomiverse/cpu/scf/response.h`
+
+~~~~text
+Internal = RHF→RHF (singlet channel of the orbital Hessian); external =
+RHF→UHF spin-symmetry breaking (triplet channel). The solution is stable
+in a channel iff the lowest eigenvalue of that channel's (A + B) block is
+non-negative. Produced by `Stability<RHF>::run`, the twin of
+`pyscf.scf.stability.rhf_stability` — not a member of `RHF`.
+~~~~
+
+**[626]** `include/atomiverse/cpu/scf/response.h`
+
+~~~~text
+Mirrors `pyscf.scf.stability.rhf_stability(mf)`: call `mf.run` first,
+then `run`. Not a method of `RHF` or `MeanFieldMethod`.
+@tparam Method Concrete mean-field type. Instantiated for `RHF`.
+~~~~
+
+**[627]** `include/atomiverse/cpu/scf/rohf.h`
+
+~~~~text
+Not yet supported for ROHF (throws, no fallback): `soscf` and
+`level_shift`. Analytic nuclear forces (`forces`) are on this method.
+The nuclear Hessian is `Hessian<ROHF>` (finite difference of those
+forces), not a member — PySCF has no `hessian.ROHF`.
+~~~~
+
+**[628]** `include/atomiverse/cpu/scf/roks.h`
+
+~~~~text
+Analytic nuclear forces are supported (`forces()`): ROHF-style
+energy-weighted density W = O_a F_a O_a + O_b F_b O_b on the KS spin
+Focks, plus the unrestricted KS J/K and XC grid gradient path (PySCF
+`dft.ROKS.nuc_grad_method`). Not yet supported (throws, no fallback):
+`mp2()`, `fci()`, `soscf`, `level_shift`, density fitting.
+~~~~
+
+**[629]** `include/atomiverse/cpu/scf/rpa.h`
+
+~~~~text
+Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
+Instantiated for `RHF`. Mirrors PySCF `gw.rpa.RPA` in the non-DF limit.
+@tparam Method Concrete mean-field type.
+~~~~
+
+**[630]** `include/atomiverse/cpu/scf/solvent.h`
+
+~~~~text
+`pyscf.df.df_jk.density_fit(mf)` is the same kind of wrapper for the JK
+build. Density fitting stays an SCF Fock selector (`MeanFieldMethod::ri`),
+not a post-HF type.
+~~~~
+
+**[631]** `include/atomiverse/cpu/scf/stages/density_stage.h`
+
+~~~~text
+@brief Construct the density stage from method flags and wired state.
+@param restricted        True for closed-shell (α mirrors β).
+@param is_hf             True for Hartree-Fock, false for Kohn-Sham.
+                         Both evaluate energy at the incoming density.
+@param damping           Fraction of the OLD density retained when DIIS
+                         is inactive (PySCF convention), dimensionless.
+@param C_alpha           α MO coefficients (read).
+@param C_beta            β MO coefficients (read).
+@param F_alpha           α Fock matrix, Hartree (read; HF energy only).
+@param F_beta            β Fock matrix, Hartree (read; HF energy only).
+@param Hcore             Core Hamiltonian, Hartree (read).
+@param J                 Coulomb matrix, Hartree (read; KS energy only).
+@param n_alpha           Occupied α orbital count (read).
+@param n_beta            Occupied β orbital count (read).
+@param n_basis           Basis dimension (read).
+@param diis_active       True once DIIS is extrapolating (suppresses
+                         damping) (read).
+@param e_xc_grid         Grid XC energy, Hartree (read; KS energy only).
+@param e_exact_exchange  Hybrid exact-exchange energy, Hartree (read;
+                         KS energy only).
+@param v_nuc             Nuclear-repulsion energy, Hartree (read).
+@param P_alpha           α density: OLD in / NEW out (read then write).
+@param P_beta            β density: OLD in / NEW out (read then write).
+@param e_total           Total SCF energy, Hartree (write).
+@param e_one             One-electron energy, Hartree (write).
+@param e_coulomb         Coulomb (J) energy, Hartree (write).
+@param generalized       True for the GHF spinor path: `C_alpha` is
+                         the 2n×2n_mo spinor coefficient matrix,
+                         `n_alpha` the total spinor occupation N,
+                         `P_alpha` the 2n×2n spinor density, `Hcore`
+                         the spinor core Hamiltonian h⊗1₂ [Hartree];
+                         the energy is the single-channel
+                         E = ½Tr[P(H+F)] + E_nn on the OLD density.
+@param e_solvent         C-PCM free energy ΔG_el [Hartree] (read; 0
+                         when solvent is off). Added to every energy
+                         branch; for HF the half-trace of V_pcm on F
+                         is subtracted first via `e_pcm_fock_half`.
+@param e_pcm_fock_half   ½ Tr[V_pcm P_total] [Hartree] already inside
+                         the HF ½ Tr[(H+F)P] formula (read; 0 off).
+@param S                 AO overlap (dimensionless); used only when
+                         `mom_style != Off` for projection scores.
+@param mom_style         Maximum-overlap occupation selector (read).
+@param mom_ref_C_alpha   Reference occupied α MO columns [n × n_α]
+                         (read/write: updated each step under MOM).
+@param mom_ref_C_beta    Reference occupied β MO columns [n × n_β].
+~~~~
+
+**[632]** `include/atomiverse/cpu/scf/stages/fock_stage.h`
+
+~~~~text
+@brief Construct the Fock stage from method parameters and wired state.
+@param restricted   True for closed-shell (α mirrors β).
+@param is_hf        True for Hartree-Fock; false for Kohn-Sham.
+@param xc_type      Exchange-correlation functional (KS only).
+@param grid_level   Named DFT integration-grid quality level (KS only).
+@param n_radial     Radial grid points per atom (SG0 only).
+@param n_angular    Angular grid points per atom (SG0 only).
+@param hybrid_alpha_override Regression override for the exact-exchange
+                    fraction; `< 0` uses the functional's own α_hf.
+@param fixed_grid   Optional externally supplied XC grid (KS only; not
+                    owned, must outlive this stage).
+@param integrals    Non-owning view of method integral fields
+                    (S / Hcore / ERI / shells / grid inputs).
+@param P_alpha      α density (full closed-shell density when
+                    restricted) (read).
+@param P_beta       β density; alias of P_alpha when restricted (read).
+@param F_alpha      α Fock matrix, Hartree (write).
+@param F_beta       β Fock matrix, Hartree (write).
+@param J            Coulomb matrix built from the total density,
+                    Hartree (write).
+@param e_xc_grid    Grid-integrated E_xc (KS only), Hartree (write).
+@param e_exact_exchange Hybrid exact-exchange energy, Hartree (write).
+@param int_n_alpha  Grid-integrated α electron count (KS only) (write).
+@param int_n_beta   Grid-integrated β electron count (KS only) (write).
+@param ri           Density-fitting mode (RI::None = exact ERIs,
+                    bit-identical shipping path). Combining a
+                    non-None mode with `generalized` throws — the
+                    GHF spinor build uses exact J/K and has no RI wiring.
+@param aux_basis    Auxiliary basis for the fit (ignored when
+                    `ri == RI::None`).
+@param generalized  True for the GHF spinor build: `P_alpha` then
+                    carries the 2n×2n spinor density and `F_alpha`
+                    receives the 2n×2n spinor Fock
+                    F^{σσ'} = δ_{σσ'}(h + J[P^αα+P^ββ]) − K[P^{σσ'}]
+                    [Hartree], contracted per n×n spin block from the
+                    automatic exact J/K engine (HF only).
+@param pcm          Optional non-owning C-PCM workspace (null = off).
+                    When set, each fock iteration updates the reaction
+                    field from the total density and adds V_pcm to both
+                    spin Focks.
+@param e_solvent    Electrostatic free energy ΔG_el = ½ q·V [Hartree]
+                    (write; 0 when pcm is null).
+@param e_pcm_fock_half Half-trace ½ Tr[V_pcm P_total] [Hartree] already
+                    folded into the HF energy ½ Tr[(H+F)P] when V_pcm
+                    sits on F — DensityStage subtracts it and adds
+                    `e_solvent` so the free-energy convention matches
+                    PySCF (write; 0 when pcm is null).
+@param coulomb      J-matrix algorithm (`Coulomb::Direct` default).
+                    `Coulomb::CFMM` with `ri != RI::None` throws.
+@param cfmm_order   Multipole truncation order p for CFMM [dimensionless].
+@param cfmm_threshold Extent threshold ε_thr for CFMM (dimensionless).
+~~~~
+
+**[633]** `include/atomiverse/cpu/scf/tdhf.h`
+
+~~~~text
+User path: `TDA<RHF>{mf}.run` and `TDHF<RHF>{mf}.run` after `mf.run`
+(`pyscf.tdscf.rhf.TDA` / `TDHF`). Neither is a member of `RHF`.
+KS linear response is `TDA<RKS>` / `TDDFT<RKS>` / `TDA<UKS>` /
+`TDDFT<UKS>` (`pyscf.tdscf.rks` / `uks`). Spin-flip is `SfTDA<UHF>` /
+`SfTDHF<UHF>`. The eigenproblem machinery is private
+(`internal::TDHFPack` over the link-08 `internal::OrbitalHessian` A/B
+kernel) and is not part of this header.
+~~~~
+
+**[634]** `include/atomiverse/cpu/scf/tdhf.h`
+
+~~~~text
+Mirrors `pyscf.tdscf.rhf.TDA(mf)`: `run` is `kernel`. Call `mf.run`
+first. Not a method of `RHF` or `MeanFieldMethod`. RKS / UKS use the
+same type with their own kernel (`TDA<RKS>` / `TDA<UKS>`).
+@tparam Method Concrete mean-field type. Instantiated for `RHF`.
+~~~~
+
+**[635]** `include/atomiverse/cpu/scf/tdhf.h`
+
+~~~~text
+Mirrors `pyscf.tdscf.rhf.TDHF(mf).kernel`. Call `mf.run` first. Not a
+method of `RHF`. An unstable (A+B) block throws (`pyscf.scf.cphf` is
+not involved; the check is `pyscf.scf.stability` on that channel).
+@tparam Method Concrete mean-field type. Instantiated for `RHF`.
+~~~~
+
+**[636]** `include/atomiverse/cpu/scf/tdhf.h`
+
+~~~~text
+Mirrors `pyscf.tdscf.rks.TDDFT` / `pyscf.tdscf.uks.TDDFT`. Not a method
+of `RKS` or `UKS`. Call `mf.run` first. Instantiated for `RKS` and `UKS`.
+@tparam Method Concrete mean-field type.
+~~~~
+
+**[637]** `include/atomiverse/cpu/scf/tdhf.h`
+
+~~~~text
+Not `pyscf.tdscf.uhf.TDA` (that kernel is spin-conserving) and not a
+method of `UHF`. Shao, Head-Gordon & Krylov, J. Chem. Phys. 118, 4807
+(2003). Call `mf.run` first.
+@tparam Method Concrete mean-field type. Instantiated for `UHF`.
+~~~~
+
+**[638]** `include/atomiverse/cpu/vibration/thermochem.h`
+
+~~~~text
+All thermodynamic quantities are reported in Hartree (Eh) and Eh/K,
+consistent with PySCF `thermo()`. The acceptance compares the
+electronic-energy-independent thermal Gibbs correction `G_tot - E0`,
+so the component reports U/H/G with the electronic energy set to
+zero — `g_thermal` is exactly that correction.
+~~~~
+
+**[639]** `include/atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh`
+
+~~~~text
+Not this type: `pyscf.scf.dhf` (Dirac), `pyscf.pbc.scf.khf` (k-point),
+`pyscf.x2c.sfx2c1e_grad` (x2c-1e forces), `pyscf.df.df_jk.density_fit`
+(RI JK selector), `pyscf.hessian.rhf.Hessian` (CPHF; `Hessian<UHF>`).
+~~~~
+
+**[640]** `python/src/bindings/bind_vib.cpp`
+
+~~~~text
+Units: frequencies [cm^-1]; Hessian [eV/A^2]; energies [Hartree]; entropies [Hartree/K]. The energies are Hartree because the thermochemistry is a faithful port of PySCF's `thermo()`, which reports in atomic units; 1 Hartree = 27.211386 eV.
+~~~~
+
+**[641]** `src/cpu/scf/adc.cpp`
+
+~~~~text
+Formulas follow PySCF `pyscf.adc.radc_ee` (get_imds / matvec for
+`method='adc(2)'` and `method='adc(2)-x'`) and `radc_amplitudes`
+first-order doubles t2: t_ij^ab = (ia|bj) / (ε_i + ε_j − ε_a − ε_b).
+Non-symmetric Davidson on the singles+doubles ISR matrix.
+~~~~
+
+**[642]** `src/cpu/scf/bse.cpp`
+
+~~~~text
+Builds the singlet Casida A/B matrices with G0W0 quasiparticle energy
+differences and the static direct-RPA screened interaction W from the
+exact MO ERI tensor (no density fitting). Full BSE uses the Hermitian
+RPA reduction of tdhf.cpp / g0w0.cpp; TDA diagonalizes A alone.
+Working equations: PySCF `pyscf.gw.bse` (Hillenbrand, Li & Zhu 2025).
+~~~~
+
+**[643]** `src/cpu/scf/eom_ee_ccsd.cpp`
+
+~~~~text
+Intermediates follow PySCF `cc.gintermediates` (Gauss & Stanton 1995 Table
+III, EOM section (b)); the right-hand σ equations are Wang, Tu & Wang,
+JCTC 10, 5567 (2014) Eqs. (9)–(10) as implemented in `eom_gccsd.eeccsd_matvec`.
+Packed s4 vector basis: r1 + tril(i>j)×tril(a>b) r2. Singlet roots are
+selected by α↔β symmetry of the R1 block (closed-shell reference).
+~~~~
+
+**[644]** `src/cpu/scf/g0w0.cpp`
+
+~~~~text
+Screening is direct RPA (dRPA): Casida A/B with α_hf = 0 (Coulomb-only
+coupling). Transition densities ρ_s,pq = Σ_ia √2 (X+Y)_ia^s (ia|pq) follow
+the PySCF `gw.gw_exact` convention (ATV RPA norms XᵀX−YᵀY = 1 ⇒ factor √2
+replaces PySCF's 2× on a ½-normed closed-shell amplitude). Diagonal
+self-energy Σ_c(ω) is the spectral sum over RPA poles; the QP equation
+  ω = ε_p + Re Σ_c(ω) + v_x,p − v_mf,p
+is solved by secant iteration (for pure HF, v_x − v_mf cancels to ~0).
+~~~~
+
+**[645]** `src/cpu/scf/grid.cpp`
+
+~~~~text
+Radii for Z = 1..86 (H through Rn). Values for Z = 1..36 match PySCF's
+`pyscf.dft.radi.BRAGG_RADII` table (used by PySCF's default Mura-Knowles
+radial grid). For Z = 37..86 we fall back to Slater (1964) crystal radii
+converted from Angstrom.
+~~~~
+
+**[646]** `src/cpu/scf/internal/complex_ghf.cpp`
+
+~~~~text
+i σx, i σy, i σz, I — pyscf.x2c.x2c._sigma_dot.
+~~~~
+
+**[647]** `src/cpu/scf/internal/density_fitting.cpp`
+
+~~~~text
+── Spherical transform per aux block, self-normalized in the aux
+   Cartesian overlap metric (mirrors internal::IntegralWorkspace::c2s: the engine
+   primitive-normalizes but does not unit-normalize contractions).
+   def2-universal-jkfit is a spherical basis family — fitting in
+   the raw Cartesian aux span would span extra lower-l functions
+   and NOT reproduce PySCF's numbers (see density_fitting.h).
+~~~~
+
+**[648]** `src/cpu/scf/internal/dhf.cpp`
+
+~~~~text
+@file cpu/scf/internal/dhf.cpp
+@brief Dirac–Hartree–Fock (pyscf.scf.dhf) for l ≤ 1.
+~~~~
+
+**[649]** `src/cpu/scf/internal/gradient.cpp`
+
+~~~~text
+grad(A,d) = Tr[P · dH] − Tr[W · dS] + dV_nuc.
+dH is dT+dV, or dh^X2C when `d_hcore` is set (x2c-1e). One
+contraction — the relativistic core replaces dT+dV, it is not
+added on top (pyscf.grad.rhf.grad_elec + sfx2c1e_grad).
+~~~~
+
+**[650]** `src/cpu/scf/internal/gradient.cpp`
+
+~~~~text
+ROKS (RestrictedOpen + KS) is supported: same ROHF W construction with
+KS spin Focks (F_σ = H + J + Vxc_σ ± hybrid K), plus the KS XC grid
+gradient below. PySCF: dft.roks.Gradients → uks_grad.grad_elec +
+rohf.make_rdm1e on the KS spin Fock pair.
+~~~~
+
+**[651]** `src/cpu/scf/internal/kpoint_hf.cpp`
+
+~~~~text
+pyscf.pbc.gto.cell._estimate_rcut
+~~~~
+
+**[652]** `src/cpu/scf/internal/kpoint_hf.cpp`
+
+~~~~text
+pyscf.pbc.gto.cell._estimate_ke_cutoff, omega = 0.
+~~~~
+
+**[653]** `src/cpu/scf/internal/kpoint_hf.cpp`
+
+~~~~text
+pyscf.pbc.tools.pbc.get_coulG, dimension 3, exxdiv 'ewald' or None.
+~~~~
+
+**[654]** `src/cpu/scf/internal/minao.cpp`
+
+~~~~text
+Algorithm (full-rank pyscf.scf.hf.init_guess_by_minao):
+  1. For each atom, emit the MINAO basis shells at that atom's center.
+     Each contraction is renormalized so <phi|phi>=1 in the target
+     conventions (physical-normalization primitives).
+  2. Compute cross-overlap S_cross[i, j] = <target_i | minao_j>.
+  3. Solve the square projection:
+       mo = solve(S_target, S_cross)
+     (S_target is square [n_t, n_t], S_cross is [n_t, n_m]).
+     Equivalent to PySCF's metric projection when no directions are dropped.
+  4. Assemble density:
+       P = mo * diag(occ) * mo^T
+     where occ is the per-atom fractional-occupation vector appended
+     in AO order.
+~~~~
+
+**[655]** `src/cpu/scf/internal/mp2_gradient.cpp`
+
+~~~~text
+Algorithm mirrors pyscf.grad.mp2.grad_elec (no frozen orbitals):
+  T₂ → unrelaxed 1-RDM (doo,dvv) + non-separable 2-RDM
+  I-matrix + L_vo Lagrangian → Z-vector on ¹(A+B)
+  contract relaxed densities with skeleton integral derivatives.
+~~~~
+
+**[656]** `src/cpu/scf/internal/mp2_gradient.cpp`
+
+~~~~text
+First-index dERI loop (int2e_ip1 analogue): non-separable 2-RDM
+contribution + PySCF-style vhf1 = G-like skeleton from P_HF.
+vhf1[A,d] is n×n, built exactly as pyscf.grad.mp2 (both index blocks).
+~~~~
+
+**[657]** `src/cpu/scf/internal/pcm.cpp`
+
+~~~~text
+Classical Bondi (J. Phys. Chem. 68, 441 (1964)) with the common PCM
+"modified Bondi" hydrogen radius of 1.1 Å (PySCF / Q-Chem default;
+classic Bondi H is 1.20 Å). Unsupported Z throws — no fallback.
+~~~~
+
+**[658]** `src/cpu/scf/nevpt2.cpp`
+
+~~~~text
+The eight SC perturber classes are:
+  Sr, Si, Sij, Srs, Sir, Sijr, Srsi, Sijrs
+(see PySCF `pyscf.mrpt.nevpt2`). Each class contracts ERIs with active-space
+RDMs and Dyall denominators. When the inactive core and external virtual
+spaces are both empty (full-valence CAS spanning all MOs), every class has
+a vanishing index range and the PT2 correction is identically zero.
+~~~~
+
+**[659]** `src/cpu/scf/response.cpp`
+
+~~~~text
+@file cpu/scf/response.cpp
+@brief CPHF nuclear Hessian and static polarizability. The kernels moved
+       off `RHF`; the algebra is unchanged (`pyscf.hessian.rhf.Hessian`
+       and electric-field `pyscf.scf.cphf.solve`).
+~~~~
+
+**[660]** `src/cpu/scf/response.cpp`
+
+~~~~text
+pyscf.hessian.uhf.Hessian.kernel: fresh UHF, then UCPHF.
+~~~~
+
+**[661]** `src/cpu/scf/tdhf.cpp`
+
+~~~~text
+@file cpu/scf/tdhf.cpp
+@brief TDHFPack plus the response objects that are not mean-field
+       methods: `TDA` (`pyscf.tdscf.rhf.TDA` / `rks.TDA` / `uks.TDA`),
+       `TDHF` (`pyscf.tdscf.rhf.TDHF`), `TDDFT` (`rks.TDDFT` /
+       `uks.TDDFT`), `SfTDA` / `SfTDHF`. @see internal/tdhf_pack.h, tdhf.h.
+~~~~
+
+**[662]** `src/cpu/scf/tdhf.cpp`
+
+~~~~text
+Casida TDA on the KS reference (Hirata & Head-Gordon 1999; Dreuw &
+Head-Gordon 2005; pyscf.tdscf.rks.TDA):
+Both channels additionally subtract β(ij|ab)μ for CAM-B3LYP.
+  ¹A = δε + 2(ia|jb) − α_hf (ij|ab) + (ia|f_αα+f_αβ|jb)
+  ³A = δε            − α_hf (ij|ab) + (ia|f_αα−f_αβ|jb)
+~~~~
+
+**[663]** `src/cpu/scf/tdhf.cpp`
+
+~~~~text
+Full Casida A/B with exact-exchange fraction α_hf and the adiabatic
+kernel on both A and B (pyscf.tdscf.rks.TDDFT).
+~~~~
+
+**[664]** `src/cpu/scf/uhf.cpp`
+
+~~~~text
+@file cpu/scf/uhf.cpp
+@brief UHF constructor defaults and occupation resolution. The nuclear
+       Hessian is `Hessian<UHF>` (`pyscf.hessian.uhf.Hessian`). The
+       shared driver loop lives in mean_field_method.cpp.
+~~~~
+
+**[665]** `src/cuda/scf/uhf_density.cu`
+
+~~~~text
+`pyscf.scf.uhf.make_rdm1`: P^σ = C_occ^σ (C_occ^σ)^T.
+`pyscf.scf.uhf.energy_elec`: E = e1 + e2 + V_nuc with
+e1 + e2 = ½ Σ_σ Tr[(H + F^σ) P^σ].
+~~~~
+
+### libcint, further remarks
+
+**[666]** `src/cpu/scf/internal/nuclear_recurrence.h`
+
+~~~~text
+grad1.c g2=D_J(g0), g3=D_J(g2), evaluated lazily from the
+shared g0 table, with exactly the source derivative operator twice.
+~~~~
+
+### CP2K, further remarks
+
+**[667]** `include/atomiverse/core/dispersion/dftd3_parameters.h`
+
+~~~~text
+@file core/dispersion/dftd3_parameters.h
+@brief Grimme DFT-D3 reference parameters, processed as CP2K's
+       `qs_dispersion_*` does. All data is in-tree static tables
+       (core/dispersion/dftd3_tables.h) — nothing is parsed at build, test
+       or run time. Shared by GPW, molecular D3(BJ), DFTB/xTB and PW D3.
+~~~~
+
+**[668]** `include/atomiverse/core/dispersion/dftd3_parameters.h`
+
+~~~~text
+Three tables feed the D3 model (Grimme, Antony, Ehrlich, Krieg,
+J. Chem. Phys. 132, 154104 (2010)):
+  1. The tabulated, coordination-number-resolved reference C6 coefficients
+     for the supported element set (same encoding as
+     `qs_dispersion_d3::dftd3_c6_param`).
+  2. The element covalent radii `rcov` (Pyykkö & Atsumi, Chem. Eur. J. 15,
+     2009, 188; metals reduced 10%), pre-scaled by k2 = 4/3 and converted to
+     Bohr — exactly the `dispersion_env%rcov = k2*rcov*bohr` of CP2K.
+  3. The `r2r4` values (PBE0/def2-QZVP) post-processed to
+     `sqrt(0.5*r2r4_raw*sqrt(Z))` so that C8 = 3*C6*r2r4_A*r2r4_B, and the
+     packed lower-triangular `r0ab(za,zb)` cutoff-radius table [Bohr].
+~~~~
+
+**[669]** `include/atomiverse/cpu/gpw/gpw_solver.h`
+
+~~~~text
+@brief Monkhorst–Pack k mesh (CP2K `&KPOINTS SCHEME MONKHORST-PACK`
+       convention: κ_d = (2r − N_d − 1)/(2N_d), so even N is a
+       Γ-avoiding shifted mesh). `{1,1,1}` keeps the Γ-point path.
+       The k-point path supports periodic RKS (`n_occ`) or collinear UKS (`n_alpha`/`n_beta`);
+       multi-k Dudarev DFT+U (`plus_u`) is supported for SCF energy
+       (DIIS and OT, RKS and UKS; with or without metallic smear).
+       Multi-k RKS/UKS OT (`use_ot`) is product including all
+       OT+DFT+U and OT+DFT+U+smear combos; Γ-UKS OT+DFT+U is
+       product on the Γ path. Nonperiodic k-point calculations throw at `build()`.
+~~~~
+
+**[670]** `include/atomiverse/cpu/gpw/internal/kpoints.h`
+
+~~~~text
+Monkhorst-Pack follows CP2K `&KPOINTS SCHEME MONKHORST-PACK`:
+κ_d = (2r − N_d − 1)/(2N_d), r = 1..N_d (even N ⇒ Γ-avoiding mesh, e.g.
+N=2 → ±1/4). Optional time-reversal folding keeps one of each ±κ pair with
+doubled weight (exact for RKS: the density uses only Re P_k).
+~~~~
+
+**[671]** `include/atomiverse/cpu/gpw/internal/multigrid.h`
+
+~~~~text
+@brief A UNIQUE cartesian primitive (α, center, Cartesian powers l) shared by
+       every spherical basis function whose expansion contains it. Collocating
+       the product between two of these once — then scattering to all (μ,ν)
+       contributor pairs — removes the spherical→cartesian redundancy (the same
+       monomial recurs across d_z²/d_x²-y², etc.) and the per-monomial window
+       recompute. Mirrors CP2K's primitive-cartesian collocation.
+~~~~
+
+**[672]** `include/atomiverse/cpu/gpw/internal/multigrid.h`
+
+~~~~text
+@brief Build the geometry-fixed primitive-pair product list (the product-based
+       density expansion), assigning each product to the coarsest grid level
+       whose cutoff resolves its combined exponent p (mirrors `assign_levels`
+       with the exponent = p). Periodic image pairs are expanded so the
+       collocated density reproduces the Γ-point cross-image product.
+@param mg The multigrid (levels finest-first).
+@param basis Global contracted-Gaussian basis.
+@param L Box lengths [Bohr].
+@param rel_cutoff CP2K REL_CUTOFF [Ry] — exponent→level calibration.
+@param eps Gaussian-tail screening tolerance (drops negligible product
+       prefactors and bounds the per-product collocation window).
+@param periodic When true, expand lattice images of both factors; false
+       (isolated) uses the single in-box pair.
+@param screen_orbitals Use primitive orbital radii and common density/potential windows.
+@param mt_wrap_products Wrap home-pair support independently of image enumeration.
+~~~~
+
+**[673]** `include/atomiverse/cpu/semiempirical/dftb2.h`
+
+~~~~text
+- `sk_set = MioSketch`: full mio-1-1 H/C/N/O SK + repulsive
+  (`basis_data/dftb_mio_sk_tables.h`; DFTB+ pins
+  `regressions/semiempirical/{dftb2-dftbplus-energy-pin,h2o_dftb2_mio}/`).
+  **Γ-point PBC** (`boundary = lattice`): lattice-summed H⁰/S and
+  repulsive within the SK cutoffs, and an **Ewald-summed** γ — the 1/R
+  half of the SCC kernel is only conditionally convergent, so truncating it
+  at a sphere is not an approximation but a different (non-positive-definite)
+  operator. Set `boundary = cluster` for an isolated molecule; a large box
+  is **not** a substitute, because Ewald has no cutoff to hide behind.
+  **k-mesh beyond Γ:** set
+  `k_mesh = {n1,n2,n3}` (Monkhorst–Pack, CP2K/DFTB+ convention) for
+  Bloch-phased complex \(H^0(\mathbf{k})\), \(S(\mathbf{k})\), and
+  k-weighted SCC energy (`reg_dftb2-kpoints`). Default `{1,1,1}` keeps the
+  real Γ solver (pin-safe). Multi-k also carries **analytic nuclear forces
+  and cell stress** (restricted MioSketch): the Bloch-sum gradient contracts
+  the image-resolved densities
+  \(\tilde P(\mathbf T)=\sum_k w_k\,\mathrm{Re}[P(k)e^{-2\pi i\kappa\cdot n}]\)
+  (and the energy-weighted \(\tilde W\)) with the same lattice-image walk
+  the energy used, so \(F=-\nabla E\) of the sampled functional and
+  \(\sigma\) is its pair virial (`reg_dftb2-multi-k-forces`). Collinear
+  open-shell multi-k ships (`scc_energy_unrestricted_kmesh`,
+  `dftb2-multi-k-open-shell`). **ThreeOb still throws** on `k_mesh≠{1,1,1}`
+  (no lattice sum / no Bloch H0(k)/S(k) — `dftb2-threeob-periodic` then
+  `dftb2-threeob-multi-k`).
+  **Analytic** nuclear forces for closed shell **and** collinear open shell
+  (HF + Pulay + SCC γ + repulsive; spin shifts on ∂S) use the **same
+  lattice-image walk** as the energy — not min-image only — so
+  \(F=-\nabla E\) under Γ-PBC (`reg_dftb2-periodic-forces`,
+  `reg_dftb2-analytic-forces`, `reg_dftb2-spin-analytic-forces`). Both spin
+  cases also offer an **analytic** intensive cell stress through `last_stress()`
+  [eV/Å³], with extensive virial on `kStress` [eV] — the pair virial of those same image bond terms, spin-resolved
+  over the α/β channels (`reg_dftb2-analytic-stress`,
+  `reg_dftb2-spin-analytic-stress`). No strain-FD is left on the MioSketch
+  product path.
+- `sk_set = ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
+  repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed shell: **analytic**
+  nuclear forces (same HF + Pulay + γ + repulsive assembly as MioSketch, on
+  the Ha/Bohr 3ob tables; `reg_dftb2-analytic-forces-threeob`) **and** an
+  analytic intensive cell stress through `last_stress()` [eV/Å³] — the pair virial of
+  those same bond terms, same sign and Voigt order as the MioSketch path
+  (`reg_dftb2-analytic-stress-threeob`). The 3ob path is a **molecular
+  cluster** sum (no lattice images), so its virial is the isolated-molecule
+  virial and the cell enters only through Ω. Spin / nonzero charge are not
+  supported on the ThreeOb path.
+~~~~
+
+**[674]** `include/atomiverse/cuda/gpw/internal/product_collocate.cuh`
+
+~~~~text
+Mirrors the continuous product density that CPU `collint_collocate_product`
+(CP2K collint) samples on `UniformGrid`:
+  shape(r) = weight · (r−ra)^{la} (r−rb)^{lb} · exp(−p |r−pc|²)
+Periodic orthorhombic cells use a **sphere-window** collocate matching CPU
+`collocate_one` / collint wrap: evaluate at unwrapped r near the product
+center, wrap the storage index (cuda-gpw-product-collocate-pbc). Device
+kernels; non-periodic foothold still walks the full primary grid. Not a
+full GPW SCF product: no multigrid, no P-scatter, no geometry batching.
+~~~~
+
+**[675]** `include/atomiverse/cuda/gpw/internal/product_integrate.cuh`
+
+~~~~text
+Transpose of product collocation. Mirrors the continuous product that CPU
+`collint_integrate_product` (CP2K collint) contracts against a real-space
+potential on `UniformGrid`:
+  shape(r) = (r−ra)^{la} (r−rb)^{lb} · exp(−p |r−pc|²)
+  acc_q    = Σ_g V_g · shape_q(r_g)
+(no `DeviceProduct.weight`, no grid weight — matches collint; caller folds
+k · w_cell later). Device kernels evaluate the formula at every grid point
+(z-fast layout matching `cpu::gpw::UniformGrid::point`). Not a full GPW
+SCF product: no multigrid, no P-scatter, no geometry batching.
+~~~~
+
+**[676]** `src/core/dispersion/dftd3_parameters.cpp`
+
+~~~~text
+@brief Decode a CP2K-encoded element index (Z + 1000*(ref-1)) -> (Z, ref).
+Reference stride 1000, the encoding of `tables::kC6RefSupported`.
+~~~~
+
+**[677]** `src/cpu/gpw/internal/dftd3.cpp`
+
+~~~~text
+@brief One stored CN-derivative contribution dCN_i/dR towards neighbour k.
+Mirrors CP2K's dcnum_type entries: `dval` = dCN/dR along the unit vector to
+neighbour `k`, `rik` = R_i - R_k (the displacement used for the direction).
+~~~~
+
+**[678]** `src/cpu/gpw/internal/dftd3.cpp`
+
+~~~~text
+@brief Axilrod–Teller–Muto three-body C9 (CP2K qs_dispersion_d3 doabc).
+~~~~
+
+**[679]** `src/cpu/gpw/internal/dftd3.cpp`
+
+~~~~text
+D3 ATM uses s9 = s6 (CP2K qs_dispersion_d3), independent of BJ s8.
+~~~~
+
+### Quantum ESPRESSO, further remarks
+
+**[680]** `include/atomiverse/core/planewave/dispersion.h`
+
+~~~~text
+Grimme, Antony, Ehrlich and Krieg, J. Chem. Phys. 132, 154104 (2010);
+Becke–Johnson damping: Grimme, Ehrlich and Goerigk, J. Comput. Chem. 32,
+1456 (2011). Periodic lattice sums follow QE's `pbcedisp`,
+`pbcthreebody` and `pbcgdisp`. Requires `XCType::PBE` and atomic numbers
+covered by the shared D3 tables (`dispersion::D3Params::supports_element`).
+~~~~
+
+**[681]** `include/atomiverse/cpu/planewave/internal/periodic_d2.h`
+
+~~~~text
+Every pair and periodic image within `model.cutoff_bohr` (QE
+`energy_london`, `force_london`, `stres_london`). Each pair i < j is one
+translation orbit over all images; a self pair uses the positive half of
+its images, which equals QE's ½ Σ_ij over the full sum.
+@param frame Atoms [Å], atomic numbers and the periodic cell.
+@param model Scale, cutoff and per-element parameters.
+@return The term in atomic units, forces for every local atom.
+@throws std::invalid_argument for coincident atoms or unsupported
+        species; as `DispersionGeometry`.
+~~~~
+
+**[682]** `include/atomiverse/cpu/planewave/internal/periodic_d3.h`
+
+~~~~text
+Two-body sum over pairs within √9000 Bohr, coordination numbers and the
+optional ATM triangles within 40 Bohr, then the C6 chain rule through the
+coordination numbers (QE `pbcgdisp`). Each pair and each triangle is one
+translation orbit: the least site sits at translation zero, a self pair
+uses only the positive half of its images.
+@param frame Atoms [Å], atomic numbers and the periodic cell.
+@param model Damping and the three-body switch.
+@return The term in atomic units, forces for every local atom.
+@throws std::invalid_argument for coincident atoms or unsupported
+        species; as `DispersionGeometry`.
+~~~~
+
+### DFTB+, further remarks
+
+**[683]** `include/atomiverse/cpu/semiempirical/dftb3.h`
+
+~~~~text
+Third-order self-consistent-charge DFTB (Gaus et al., J. Chem. Theory
+Comput. **7**, 931 (2011), DOI 10.1021/ct100684s) on top of the
+Elstner DFTB2 skeleton: electronic tight-binding + second-order SCC +
+third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
+pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
+static 3ob-3-1 or mio-style tables (no runtime
+`.skf` parser, no public factory). Third-order Hubbard derivatives
+\(U^{\mathrm d}=dU/dq\) are **not** in that table — they are explicit
+`hubbard_du_ha` input
+[Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV).
+Supported Z: 1, 6, 7, 8; any other element or missing pair throws.
+~~~~
+
+### xtb, further remarks
+
+**[684]** `include/atomiverse/cpu/semiempirical/basis_data/gfn0_tables.h`
+
+~~~~text
+Archived xTB 6.7.1 gradient and Hessian pin conversion [Å/bohr].
+~~~~
+
+**[685]** `include/atomiverse/cuda/semiempirical/internal/gfn1_scc.cuh`
+
+~~~~text
+Each supported atom has two consecutive shells. Gamma3 is per atom,
+already negated from xtb for electron excess q. All matrices are symmetric.
+~~~~
+
+**[686]** `src/cpu/semiempirical/gfn0.cpp`
+
+~~~~text
+Match the XYZ coordinates in the xTB 6.8.0 gradient file. The fitted
+Hamiltonian still uses its own kGfn0EvToAu energy scale.
+~~~~
+
+### Amber, further remarks
+
+**[687]** `src/cpu/observe/resp_charges.cpp`
+
+~~~~text
+Amber resp.F matbld/rstran/charge_opt, with an exact zero in the
+multiplier corner. Keep the unmodified lower triangle across solves.
+~~~~
+
+### Sun Microsystems fdlibm, further remarks
+
+**[688]** `include/atomiverse/cpu/potentials/ewald_erfc.h`
+
+~~~~text
+fdlibm coefficients (s_erf.c).
 ~~~~
 
 ## Licence texts
