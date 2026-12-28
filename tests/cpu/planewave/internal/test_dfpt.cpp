@@ -2,7 +2,8 @@
 /// @brief Unit tests of the free functions of cpu/planewave/internal/dfpt.h:
 ///        the projected Sternheimer solver `sternheimer_cg` and the ionic
 ///        (Ewald) dynamical matrices `ewald_dynamical_matrix` and
-///        `ewald_dynamical_matrix_q`. No ground-state or response SCF.
+///        `ewald_dynamical_matrix_q`, and the parameter check of
+///        `dfpt_q_force_constants`. No ground-state or response SCF.
 #include "atomiverse/cpu/planewave/internal/dfpt.h"
 
 #include "atomiverse/core/units.h"
@@ -10,6 +11,7 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
+#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 
 #include "cpu/planewave/nc_gauge_fixture.h"
 
@@ -19,6 +21,8 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <span>
+#include <stdexcept>
+#include <string>
 #include <vector>
 #include <xtensor/generators/xbuilder.hpp>
 
@@ -195,6 +199,29 @@ TEST(Dfpt, EwaldDynamicalMatrixQHasRawAtomicImageGaugeCovariance)
         {
             const auto expected = phase[row / 3] * std::conj(phase[column / 3]) * reference[row * 6 + column];
             EXPECT_NEAR(std::abs(shifted[row * 6 + column] - expected), 0, 1e-11);
+        }
+    }
+}
+
+TEST(Dfpt, ForceConstantsAtQCheckTheResponseParametersForEverySpin)
+{
+    for (bool spin : {false, true})
+    {
+        SCOPED_TRACE(spin);
+        cpu::pw::PW method{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
+                           6.,
+                           1,
+                           cpu::xc::XCType::PBE};
+        method.set_spin(spin);
+        try
+        {
+            // The empty frame proves that the check precedes the ground state.
+            (void)dfpt_q_force_constants(cpu::Frame{}, method, {.13, .21, .05}, 1e-6, 20, 0, 100, .5);
+            ADD_FAILURE() << "a zero CG tolerance was admitted";
+        }
+        catch (const std::invalid_argument& error)
+        {
+            EXPECT_NE(std::string(error.what()).find("invalid response/CG parameters"), std::string::npos);
         }
     }
 }
