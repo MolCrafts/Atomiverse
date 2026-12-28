@@ -47,7 +47,7 @@ struct AtomList
     ///                    Z → 0 for nuclear/electron terms). Empty = none.
     /// @throws std::out_of_range when a ghost index is outside
     ///         `[0, nlocal)`.
-    AtomList(const Frame& frame, int charge = 0, const std::vector<int>& ghost_atoms = {});
+    explicit AtomList(const Frame& frame, int charge = 0, const std::vector<int>& ghost_atoms = {});
 };
 
 /// @brief Private: shells + owned coefficient storage for one basis.
@@ -60,6 +60,7 @@ struct ShellList
     BasisSet basis = BasisSet::STO3G;
 
     ShellList() = default;
+    ~ShellList() = default;
     /// @brief Orbital shell list. Basis-table lookup uses `basis_z[a]`
     ///        when non-empty, else `atoms[a].Z` (manual AtomList builders).
     /// @param atoms Atom list (Bohr positions + Z / basis_z).

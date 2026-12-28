@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 #include "atomiverse/cpu/frame/group_mask.h"
@@ -128,17 +129,10 @@ class Counterpoise
                                         "fragments with even electron counts");
         }
 
-        // RAII restore of the caller's ghost_atoms.
-        struct Restore
-        {
-            Method& m;
-            std::vector<int> ghost;
-            ~Restore()
-            {
-                m.set_ghost_atoms(std::move(ghost));
-                m.reset_history();
-            }
-        } restore{m, m.ghost_atoms()};
+        const ATV::detail::ScopeExit restore([&m, ghost = m.ghost_atoms()] {
+            m.set_ghost_atoms(ghost);
+            m.reset_history();
+        });
 
         CounterpoiseResult r;
 

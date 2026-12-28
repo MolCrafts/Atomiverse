@@ -62,7 +62,7 @@ void build_minao_ao_list(const internal::IntegralView& integrals, std::vector<Mi
             {
                 // One contraction -> (2l+1) Cartesian AOs sharing the same radial part.
                 // Compute the normalized-primitive coefficients once per contraction.
-                std::vector<double> base(2 * np);
+                std::vector<double> base(std::size_t{2} * np);
                 for (int p = 0; p < np; ++p)
                 {
                     base[p] = mshell.alpha[p];
@@ -96,7 +96,7 @@ void build_minao_ao_list(const internal::IntegralView& integrals, std::vector<Mi
                 {
                     MinaoAO ao;
                     if (cart == 0)
-                        ao.data = std::move(base); // Keeps probe pointers.
+                        ao.data = std::move(base); // NOLINT(bugprone-use-after-move): once; keeps the probe pointers
                     ao.shell = probe;
                     ao.shell.cart = cart;
                     ao.occupation = basis->occupations[ao_in_elem];
@@ -121,16 +121,13 @@ bool minao_supported(const internal::IntegralView& integrals, int* missing_z, bo
     // them onto a valence-only pack would over-count the (removed) core.
     if (integrals.has_ecp)
         return false;
-    for (const auto& atom : integrals.atoms)
-    {
-        if (atom.Z != 0 && !minao::has_minao(atom.Z))
-        {
-            if (missing_z)
-                *missing_z = atom.Z;
-            return false;
-        }
-    }
-    return true;
+    const auto missing = std::ranges::find_if(
+        integrals.atoms, [](const native::Atom& atom) { return atom.Z != 0 && !minao::has_minao(atom.Z); });
+    if (missing == std::end(integrals.atoms))
+        return true;
+    if (missing_z)
+        *missing_z = missing->Z;
+    return false;
 }
 
 RealMatrix build_minao_density(const internal::IntegralView& integrals)

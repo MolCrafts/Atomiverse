@@ -18,17 +18,17 @@
 namespace ATV::cpu::scf
 {
 
-UHF::UHF(BasisSet basis_in, int na, int nb, int charge_in, double tol_in, int max_iter_in)
-    : MeanFieldMethod<UHF>(basis_in, charge_in)
+UHF::UHF(BasisSet basis, int n_alpha, int n_beta, int charge, double tol, int max_iter)
+    : MeanFieldMethod<UHF>(basis, charge)
 {
     spin_ = SpinType::Unrestricted;
     method_ = MeanFieldType::HF;
-    set_electrons_("UHF", na, nb);
+    set_electrons_("UHF", n_alpha, n_beta);
     set_init_guess(InitGuess::Hcore);
     set_damping(0.7);
     set_diis(6, 5);
-    set_convergence(tol_in);
-    set_max_iter(max_iter_in);
+    set_convergence(tol);
+    set_max_iter(max_iter);
 }
 
 SCFInitialGuess UHF::initial_density(const Frame& frame, RealMatrix* overlap) const
@@ -60,7 +60,8 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style, co
         throw std::invalid_argument("UHF::delta_scf: the promotion needs an alpha electron (n_alpha = 0)");
 
     using Spin = SlaterDeterminant::Spin;
-    PromotionScope restore{*this, mom_, std::move(mom_ref_C_alpha_), std::move(mom_ref_C_beta_), frame};
+    bool accepted = false;
+    const auto restore = promotion_scope_(frame, accepted);
     mom_ = MomStyle::Off;
 
     // Closed-shell counts: warm-start UHF from a fresh RHF density so the
@@ -107,7 +108,8 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style, co
     out.delta_e_ev = (out.e_excited - out.e_ground) * units::kHartreeInEv;
     out.converged = true;
     out.iterations = iterations();
-    restore.accepted = true;
+    // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): the scope guard reads it
+    accepted = true;
     return out;
 }
 

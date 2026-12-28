@@ -6,6 +6,7 @@
 #include <string>
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
+#include <string_view>
 
 namespace ATV::cpu::scf
 {
@@ -65,7 +66,7 @@ class GHF : public MeanFieldMethod<GHF>
     /// @param n_electrons Total electrons N (dimensionless, > 0).
     /// @throws std::invalid_argument when n_electrons is not positive.
     GHF(BasisSet basis, int n_electrons);
-    std::string name() const { return "ghf"; }
+    [[nodiscard]] std::string_view name() const { return "ghf"; }
 
   private:
     double guess_spin_rotation_ = 0.2;

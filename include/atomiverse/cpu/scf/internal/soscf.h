@@ -164,6 +164,20 @@ class SOSCFStepper
     static RealMatrix exp_antisymmetric(const RealMatrix& K);
 
   private:
+    /// Gradient, Hessian product and Hessian diagonal over the independent rotations.
+    struct RotationProblem
+    {
+        RealVector gradient;
+        std::function<RealVector(const RealVector&)> product;
+        RealVector diagonal;
+    };
+
+    [[nodiscard]] RotationProblem restricted_problem_(const RealMatrix& gblk) const;
+    [[nodiscard]] RotationProblem unrestricted_problem_(const RealMatrix& gblk_a, const RealMatrix& gblk_b) const;
+    /// Rotation of the root within the trust radius; empty for a stationary root.
+    [[nodiscard]] RealVector bounded_step_(const AugmentedRoot& root);
+    void restore_accepted_();
+    void save_accepted_(double energy);
     /// @brief Validate the wired dimensions (AO dimension of C/F/Hcore per
     ///        channel, α/β consistency, occupation bounds).
     void validate_() const;

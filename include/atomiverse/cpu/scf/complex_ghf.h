@@ -57,7 +57,8 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
     /// @param x2c_in True: `GHF.x2c1e`. False: non-relativistic `GHF`.
-    ComplexGHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80, bool x2c_in = true);
+    explicit ComplexGHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80,
+                        bool x2c_in = true);
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.

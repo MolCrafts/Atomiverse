@@ -75,7 +75,7 @@ class SlaterDeterminant
     ///         [0, 1], or |Σf − N^σ| > 1e-12·max(1, N^σ).
     SlaterDeterminant(RealMatrix C, RealVector epsilon, RealVector occupation, int n_electrons_per_spin)
         : alpha_{std::move(C), std::move(epsilon), std::move(occupation)}, n_alpha_(n_electrons_per_spin),
-          n_beta_(n_electrons_per_spin), restricted_(true)
+          n_beta_(n_electrons_per_spin)
     {
         check_channel_("alpha(restricted)", alpha_, n_alpha_);
     }
@@ -120,8 +120,8 @@ class SlaterDeterminant
     /// @throws std::invalid_argument on dimension mismatch, odd spinor row
     ///         count, f_i outside [0, 1], or |Σf − N| > 1e-12·max(1, N).
     SlaterDeterminant(Generalized tag, RealMatrix C, RealVector epsilon, RealVector occupation, int n_electrons)
-        : alpha_{std::move(C), std::move(epsilon), std::move(occupation)}, n_alpha_(n_electrons), n_beta_(0),
-          restricted_(false), generalized_(true)
+        : alpha_{std::move(C), std::move(epsilon), std::move(occupation)}, n_alpha_(n_electrons), restricted_(false),
+          generalized_(true)
     {
         (void)tag;
         check_channel_("spinor", alpha_, n_alpha_);

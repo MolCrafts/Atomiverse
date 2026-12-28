@@ -7,6 +7,7 @@
 #include <string>
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
+#include <string_view>
 
 namespace ATV::cpu::scf
 {
@@ -56,7 +57,7 @@ class ROKS : public MeanFieldMethod<ROKS>
     /// @param charge  Molecular charge [e].
     /// @throws std::invalid_argument for electron counts out of range.
     ROKS(BasisSet basis, int n_alpha, int n_beta, xc::XCType xc = xc::XCType::LSDA, int charge = 0);
-    std::string name() const { return "roks"; }
+    [[nodiscard]] std::string_view name() const { return "roks"; }
 };
 
 } // namespace ATV::cpu::scf

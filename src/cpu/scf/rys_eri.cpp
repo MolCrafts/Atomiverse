@@ -174,7 +174,7 @@ constexpr void init_env(RysEnv& env, const ShellBlock& A, const ShellBlock& B, c
 }
 
 template <int Shape>
-static constexpr RysEnv fixed_sp_layout = [] {
+constexpr RysEnv fixed_sp_layout = [] {
     RysEnv env; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     ShellBlock shell{};
     init_env<Shape>(env, shell, shell, shell, shell);
@@ -207,7 +207,7 @@ void g0_2e_2d(double* g, const Rys2eCoeff& bc, const RysEnv& runtime_env)
 
     double* gx = g;
     double* gy = g + g_size;
-    double* gz = g + g_size * 2;
+    double* gz = g + static_cast<std::ptrdiff_t>(g_size) * 2;
 
     for (int i = 0; i < nroots; ++i)
     {
@@ -500,8 +500,8 @@ constexpr auto angular_layouts = [] {
     }();
     struct Table
     {
-        std::array<std::size_t, kinds * kinds * kinds * kinds> offset{};
-        std::array<AngIdx, pair_width * pair_width> indices{};
+        std::array<std::size_t, static_cast<std::size_t>(kinds) * kinds * kinds * kinds> offset{};
+        std::array<AngIdx, static_cast<std::size_t>(pair_width) * pair_width> indices{};
     };
     Table table;
     std::size_t offset = 0;
@@ -523,7 +523,7 @@ constexpr auto angular_layouts = [] {
                     init_env(env, swap_ab ? B : A, swap_ab ? A : B, swap_cd ? D : C, swap_cd ? C : D);
                     table.offset[angular_key(A.l, B.l, C.l, D.l)] = offset;
                     fill_ang_indices(env, table.indices.data() + offset, swap_ab, swap_cd);
-                    offset += env.nfi * env.nfj * env.nfk * env.nfl;
+                    offset += static_cast<std::size_t>(env.nfi) * env.nfj * env.nfk * env.nfl;
                 }
             }
         }
@@ -582,6 +582,7 @@ enum class SingleP
 };
 
 template <bool Attenuated, int Roots, SingleP P = SingleP::none, int Shape = -1>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
 void rys_eri_block_canonical(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
                              double omega, double* out, Products products, int output_key = -1)
 {
@@ -727,12 +728,12 @@ void rys_eri_block_canonical(const ShellBlock& A, const ShellBlock& B, const She
             if (env.ll)
             {
                 for (int ax = 0; ax < 3; ++ax)
-                    g_shift_kl<Shape>(g + ax * env.g_size, env, env.rkrl[ax]);
+                    g_shift_kl<Shape>(g + static_cast<std::ptrdiff_t>(ax) * env.g_size, env, env.rkrl[ax]);
             }
             if (env.lj)
             {
                 for (int ax = 0; ax < 3; ++ax)
-                    g_shift_ij<Shape>(g + ax * env.g_size, env, env.rirj[ax]);
+                    g_shift_ij<Shape>(g + static_cast<std::ptrdiff_t>(ax) * env.g_size, env, env.rirj[ax]);
             }
 
             // Contract to ERI(a,b,c,d) using precomputed angular indices.
@@ -956,6 +957,7 @@ size_t derivative_shape(const ShellBlock& a, const ShellBlock& b, const ShellBlo
 // Output layout: out_axes[axis * n_out + ia*nbcd + ib*ncd + ic*nd + id]
 // for axis ∈ {0,1,2} = {x,y,z}.
 template <int Roots>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
 void rys_eri_block_deriv_canonical_impl(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
                                         const ShellBlock& D, int deriv_center, double omega, double* out_axes,
                                         const DerivLayout& layout, const std::vector<PrimitivePair>& bra_pairs,
@@ -1061,7 +1063,7 @@ void rys_eri_block_deriv_canonical_impl(const ShellBlock& A, const ShellBlock& B
             // lives on the corresponding side).
             for (int ax = 0; ax < 3; ++ax)
             {
-                double* ga = g + ax * env.g_size;
+                double* ga = g + static_cast<std::ptrdiff_t>(ax) * env.g_size;
                 g_shift_kl_to(ga, env, env.rkrl[ax], hrr_max_l);
                 g_shift_ij_to(ga, env, env.rirj[ax], hrr_max_j, hrr_ij_max_k, hrr_ij_max_l);
             }
@@ -1215,6 +1217,7 @@ void enlarge_env_for_three_center_deriv(RysEnv& env, int deriv_center, bool thre
 // For three centers, deriv_center identifies the original C after swapping.
 // out_i and out_j receive the two canonical bra derivatives.
 template <int Roots, bool ThreeCenters = false>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
 void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
                                                 const ShellBlock& D, int deriv_center, double omega, double* out_axes,
                                                 double* out_i = nullptr, double* out_j = nullptr, bool swap_ab = false,
@@ -1435,7 +1438,7 @@ void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const Shell
                 // lives on the corresponding side).
                 for (int ax = 0; ax < 3; ++ax)
                 {
-                    double* ga = g + ax * env.g_size;
+                    double* ga = g + static_cast<std::ptrdiff_t>(ax) * env.g_size;
                     g_shift_kl_to(ga, env, env.rkrl[ax], hrr_max_l);
                     g_shift_ij_to(ga, env, env.rirj[ax], hrr_max_j, hrr_ij_max_k, hrr_ij_max_l);
                 }
@@ -1451,7 +1454,7 @@ void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const Shell
                     const AngIdxDeriv& a = ang_idx[c];
                     const double* gx = g + a.ox;
                     const double* gy = g + gs + a.oy;
-                    const double* gz = g + 2 * gs + a.oz;
+                    const double* gz = g + std::ptrdiff_t{2} * gs + a.oz;
 
                     // Each center retains its own increasing-root reductions.
                     const auto contract = [&](int stride, double scale, const CartComp& power, double* out) {
@@ -1505,11 +1508,14 @@ void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const Shell
 
 // ── Public API: rys_eri_block_deriv ──────────────────────────────────
 
+namespace
+{
+
 // Helper: map `deriv_center` under a bra-swap (A↔B) or ket-swap (C↔D)
 // to the equivalent center in the swapped-shell frame.
 //   swap_ab: 0↔1 (A↔B); 2 and 3 unchanged
 //   swap_cd: 2↔3 (C↔D); 0 and 1 unchanged
-static inline int remap_deriv_center(int dc, bool swap_ab, bool swap_cd)
+inline int remap_deriv_center(int dc, bool swap_ab, bool swap_cd)
 {
     if (swap_ab && (dc == 0 || dc == 1))
         dc ^= 1;
@@ -1517,6 +1523,8 @@ static inline int remap_deriv_center(int dc, bool swap_ab, bool swap_cd)
         dc ^= 1;
     return dc;
 }
+
+} // namespace
 
 void internal::rys_eri_block_deriv_abc(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
                                        const ShellBlock& D, double* out_a, double* out_b, double* out_c)
@@ -1551,8 +1559,11 @@ void internal::rys_eri_block_deriv_abc(const ShellBlock& A, const ShellBlock& B,
     }
 }
 
-static void rys_eri_deriv_dispatch(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
-                                   int deriv_center, double omega, double* out_axes)
+namespace
+{
+
+void rys_eri_deriv_dispatch(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
+                            int deriv_center, double omega, double* out_axes)
 {
     check_root_budget(A, B, C, D, /*extra_l=*/1);
     const bool swap_ab = A.l < B.l;
@@ -1634,6 +1645,8 @@ static void rys_eri_deriv_dispatch(const ShellBlock& A, const ShellBlock& B, con
     }
 }
 
+} // namespace
+
 void rys_eri_block_deriv(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
                          int deriv_center, double* out_axes)
 {
@@ -1652,9 +1665,13 @@ void rys_eri_erf_block_deriv(const ShellBlock& A, const ShellBlock& B, const She
 
 // ── Public API ───────────────────────────────────────────────────────
 
+namespace
+{
+
 template <bool Attenuated, int Roots = 0>
-static void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
-                             double omega, double* out, Products products = {})
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a dispatch table
+void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double omega,
+                      double* out, Products products = {})
 {
     check_root_budget(A, B, C, D, /*extra_l=*/0);
     const bool swap_ab = A.l < B.l;
@@ -1666,13 +1683,15 @@ static void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B, const She
         // canonicalizing either shell pair.
         if (A.l + B.l == 1 && C.l == 0 && D.l == 0)
         {
-            return rys_eri_block_canonical<false, 1, SingleP::bra>(swap_ab ? B : A, swap_ab ? A : B, C, D, omega, out,
-                                                                   products);
+            rys_eri_block_canonical<false, 1, SingleP::bra>(swap_ab ? B : A, swap_ab ? A : B, C, D, omega, out,
+                                                            products);
+            return;
         }
         if (C.l + D.l == 1 && A.l == 0 && B.l == 0)
         {
-            return rys_eri_block_canonical<false, 1, SingleP::ket>(A, B, swap_cd ? D : C, swap_cd ? C : D, omega, out,
-                                                                   products);
+            rys_eri_block_canonical<false, 1, SingleP::ket>(A, B, swap_cd ? D : C, swap_cd ? C : D, omega, out,
+                                                            products);
+            return;
         }
     }
 
@@ -1718,6 +1737,8 @@ static void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B, const She
                                                                          output_key);
                 return;
             }
+            default: // the general kernel below
+                break;
             }
         }
     }
@@ -1786,8 +1807,8 @@ static void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B, const She
     }
 }
 
-static void coulomb_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
-                          double* out, Products products)
+void coulomb_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double* out,
+                   Products products)
 {
     // A fixed root count lets the compiler unroll the short recurrence
     // and contraction loops without changing quadrature or summation order.
@@ -1811,6 +1832,8 @@ static void coulomb_block(const ShellBlock& A, const ShellBlock& B, const ShellB
     }
     }
 }
+
+} // namespace
 
 void rys_eri_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double* out)
 {
@@ -1923,39 +1946,8 @@ struct ERIDerivatives::Impl
         shells.reserve(input.size());
         CartToSph table;
         for (const auto& sh : input)
-        {
-            if (sh.l < 0 || sh.l > kMaxLOrbital || sh.n_cart != (sh.l + 1) * (sh.l + 2) / 2 || sh.n_prim <= 0 ||
-                !sh.alpha || !sh.coeff)
-                throw std::invalid_argument("ERIDerivatives: requires contracted s/p/d/f/g shells");
-            for (double d : sh.center)
-            {
-                if (!std::isfinite(d))
-                    throw std::invalid_argument("ERIDerivatives: nonfinite center");
-            }
-            for (int k = 0; k < sh.n_prim; ++k)
-            {
-                if (!std::isfinite(sh.alpha[k]) || sh.alpha[k] <= 0. || !std::isfinite(sh.coeff[k]))
-                    throw std::invalid_argument("ERIDerivatives: invalid primitive");
-            }
-            alpha.emplace_back(sh.alpha, sh.alpha + sh.n_prim);
-            coeff.emplace_back(sh.coeff, sh.coeff + sh.n_prim);
-            auto owned = sh;
-            owned.alpha = alpha.back().data();
-            owned.coeff = coeff.back().data();
-            owned.ao_start = cs.back();
-            shells.push_back(owned);
-            cs.push_back(cs.back() + sh.n_cart);
-            int n = spherical ? 2 * sh.l + 1 : sh.n_cart;
-            ws.push_back(ws.back() + n);
-            std::vector<double> t;
-            for (int i = 0; i < sh.n_cart; ++i)
-            {
-                for (int j = 0; j < n; ++j)
-                    t.push_back(spherical ? table.matrix(sh.l)(i, j) : static_cast<double>(i == j));
-            }
-            transforms.push_back(std::move(t));
-        }
-        const int ns = shells.size();
+            add_shell(sh, spherical, table);
+        const int ns = static_cast<int>(shells.size());
         for (int a = 0; a < ns; ++a)
         {
             for (int b = 0; b <= a; ++b)
@@ -1970,55 +1962,99 @@ struct ERIDerivatives::Impl
                 pairs.push_back(std::move(pair));
             }
         }
-        // A squared derivative bound raises both copies of a shell.
-        // Keep the quartet if this would require h or ten roots (gg).
 #pragma omp parallel for schedule(dynamic)
         for (auto& p : pairs)
-        {
-            auto a = shells[std::max(p.a, p.b)];
-            auto b = shells[std::min(p.a, p.b)];
-            // Retain the existing unscreened ff contract as well.
-            if (std::max(a.l, b.l) == kMaxL || (a.l == 3 && b.l == 3) || a.l + b.l + 2 > native::kRysMaxRoots)
-            {
-                p.bound = std::numeric_limits<double>::infinity();
-                continue;
-            }
-            auto norm = [](Shell x, Shell y) {
-                int n = x.n_cart * y.n_cart;
-                std::vector<double> v(static_cast<size_t>(n) * n);
-                native::rys_eri_erf_block(x, y, x, y, 0., v.data());
-                double bound = 0.;
-                for (int i = 0; i < n; ++i)
-                    bound = std::max(bound, std::abs(v[static_cast<size_t>(i) * n + i]));
-                return std::sqrt(bound);
-            };
-            double v = norm(a, b);
-            for (int center = 0; center < 2; ++center)
-            {
-                auto x = center ? b : a;
-                auto y = center ? a : b;
-                std::vector<double> raised_coeff(x.n_prim);
-                for (int k = 0; k < x.n_prim; ++k)
-                    raised_coeff[k] = 2 * x.alpha[k] * x.coeff[k];
-                auto raised = x;
-                raised.l++;
-                raised.n_cart = (raised.l + 1) * (raised.l + 2) / 2;
-                raised.coeff = raised_coeff.data();
-                double derivative = norm(raised, y);
-                if (x.l)
-                {
-                    auto lowered = x;
-                    lowered.l--;
-                    lowered.n_cart = (lowered.l + 1) * (lowered.l + 2) / 2;
-                    derivative += x.l * norm(lowered, y);
-                }
-                v = std::max(v, derivative);
-            }
-            p.bound =
-                std::isfinite(v) ? v * a.n_cart * b.n_cart * (1. + 1e-12) : std::numeric_limits<double>::infinity();
+        { // NOLINT(openmp-exception-escape): the shells are valid, a failed allocation ends the program
+            p.bound = derivative_bound(shells[std::max(p.a, p.b)], shells[std::min(p.a, p.b)]);
         }
         pairs.erase(std::ranges::remove_if(pairs, [](const Pair& p) { return p.bound == 0.; }).begin(), pairs.end());
         std::ranges::stable_sort(pairs, [](const Pair& a, const Pair& b) { return a.bound > b.bound; });
+        build_layouts();
+        const size_t nn = static_cast<size_t>(cs.back()) * cs.back();
+        pa.resize(nn);
+        pb.resize(nn);
+        result.resize(std::size_t{15} * ns);
+        prefix.resize(pairs.size() + 1);
+        prepare_threads();
+    }
+    /// @brief Validate one contracted shell and store its own copy.
+    void add_shell(const Shell& sh, bool spherical, const CartToSph& table)
+    {
+        if (sh.l < 0 || sh.l > kMaxLOrbital || sh.n_cart != (sh.l + 1) * (sh.l + 2) / 2 || sh.n_prim <= 0 ||
+            !sh.alpha || !sh.coeff)
+            throw std::invalid_argument("ERIDerivatives: requires contracted s/p/d/f/g shells");
+        for (double d : sh.center)
+        {
+            if (!std::isfinite(d))
+                throw std::invalid_argument("ERIDerivatives: nonfinite center");
+        }
+        for (int k = 0; k < sh.n_prim; ++k)
+        {
+            if (!std::isfinite(sh.alpha[k]) || sh.alpha[k] <= 0. || !std::isfinite(sh.coeff[k]))
+                throw std::invalid_argument("ERIDerivatives: invalid primitive");
+        }
+        alpha.emplace_back(sh.alpha, sh.alpha + sh.n_prim);
+        coeff.emplace_back(sh.coeff, sh.coeff + sh.n_prim);
+        auto owned = sh;
+        owned.alpha = alpha.back().data();
+        owned.coeff = coeff.back().data();
+        owned.ao_start = cs.back();
+        shells.push_back(owned);
+        cs.push_back(cs.back() + sh.n_cart);
+        int n = spherical ? 2 * sh.l + 1 : sh.n_cart;
+        ws.push_back(ws.back() + n);
+        std::vector<double> t;
+        for (int i = 0; i < sh.n_cart; ++i)
+        {
+            for (int j = 0; j < n; ++j)
+                t.push_back(spherical ? table.matrix(sh.l)(i, j) : static_cast<double>(i == j));
+        }
+        transforms.push_back(std::move(t));
+    }
+    /// @brief Schwarz bound of one pair. A squared derivative bound raises both copies of a shell.
+    ///        Infinite, so always kept, where this would require h or ten roots (gg).
+    [[nodiscard]] static double derivative_bound(const Shell& a, const Shell& b)
+    {
+        // Retain the existing unscreened ff contract as well.
+        if (std::max(a.l, b.l) == kMaxL || (a.l == 3 && b.l == 3) || a.l + b.l + 2 > native::kRysMaxRoots)
+        {
+            return std::numeric_limits<double>::infinity();
+        }
+        auto norm = [](Shell x, Shell y) {
+            int n = x.n_cart * y.n_cart;
+            std::vector<double> v(static_cast<size_t>(n) * n);
+            native::rys_eri_erf_block(x, y, x, y, 0., v.data());
+            double bound = 0.;
+            for (int i = 0; i < n; ++i)
+                bound = std::max(bound, std::abs(v[static_cast<size_t>(i) * n + i]));
+            return std::sqrt(bound);
+        };
+        double v = norm(a, b);
+        for (int center = 0; center < 2; ++center)
+        {
+            auto x = center ? b : a;
+            auto y = center ? a : b;
+            std::vector<double> raised_coeff(x.n_prim);
+            for (int k = 0; k < x.n_prim; ++k)
+                raised_coeff[k] = 2 * x.alpha[k] * x.coeff[k];
+            auto raised = x;
+            raised.l++;
+            raised.n_cart = (raised.l + 1) * (raised.l + 2) / 2;
+            raised.coeff = raised_coeff.data();
+            double derivative = norm(raised, y);
+            if (x.l)
+            {
+                auto lowered = x;
+                lowered.l--;
+                lowered.n_cart = (lowered.l + 1) * (lowered.l + 2) / 2;
+                derivative += x.l * norm(lowered, y);
+            }
+            v = std::max(v, derivative);
+        }
+        return std::isfinite(v) ? v * a.n_cart * b.n_cart * (1. + 1e-12) : std::numeric_limits<double>::infinity();
+    }
+    void build_layouts()
+    {
         // Generate only angular shapes present in the geometry, once. No
         // angular-index allocation or pair preparation in the direct loop.
         std::array<const Pair*, native::kPairKinds> shapes{};
@@ -2026,35 +2062,25 @@ struct ERIDerivatives::Impl
             shapes[shells[p.a].l * native::kShellKinds + shells[p.b].l] = &p;
         for (const auto* ab : shapes)
         {
-            if (ab)
+            for (const auto* cd : shapes)
             {
-                for (const auto* cd : shapes)
+                if (!ab || !cd)
+                    continue;
+                for (int dc = 0; dc < 2; ++dc)
                 {
-                    if (cd)
-                    {
-                        for (int dc = 0; dc < 2; ++dc)
-                        {
-                            const auto& a = shells[ab->a];
-                            const auto& b = shells[ab->b];
-                            const auto& c = shells[cd->a];
-                            const auto& d = shells[cd->b];
-                            if (dc == 1 && a.l == b.l)
-                                continue;
-                            auto layout = std::make_unique<Layout>(a, b, c, d, dc);
-                            max_block = std::max(max_block, layout->ang_idx.size());
-                            max_g = std::max(max_g, static_cast<size_t>(layout->env.g_size) * 3);
-                            layouts[native::derivative_shape(a, b, c, d, dc)] = std::move(layout);
-                        }
-                    }
+                    const auto& a = shells[ab->a];
+                    const auto& b = shells[ab->b];
+                    const auto& c = shells[cd->a];
+                    const auto& d = shells[cd->b];
+                    if (dc == 1 && a.l == b.l)
+                        continue;
+                    auto layout = std::make_unique<Layout>(a, b, c, d, dc);
+                    max_block = std::max(max_block, layout->ang_idx.size());
+                    max_g = std::max(max_g, static_cast<size_t>(layout->env.g_size) * 3);
+                    layouts[native::derivative_shape(a, b, c, d, dc)] = std::move(layout);
                 }
             }
         }
-        const size_t nn = static_cast<size_t>(cs.back()) * cs.back();
-        pa.resize(nn);
-        pb.resize(nn);
-        result.resize(15 * ns);
-        prefix.resize(pairs.size() + 1);
-        prepare_threads();
     }
     void prepare_threads()
     {
@@ -2067,18 +2093,12 @@ struct ERIDerivatives::Impl
             w.response.resize(result.size());
         }
     }
-    const std::vector<double>& contract(const double* input_a, const double* input_b, double omega, double threshold)
+    /// @brief Cartesian densities from the caller's. @return The largest element of either spin or their sum.
+    double load_densities(const double* input_a, const double* input_b)
     {
-        if (!input_a || !input_b || !std::isfinite(omega) || omega < 0. || !std::isfinite(threshold) || threshold < 0.)
-            throw std::invalid_argument("ERIDerivatives: invalid density/operator/screening threshold");
         const int nc = cs.back();
-        const int ns = shells.size();
+        const int ns = static_cast<int>(shells.size());
         const int nw = ws.back();
-        for (size_t i = 0; i < static_cast<size_t>(nw) * nw; ++i)
-        {
-            if (!std::isfinite(input_a[i]) || !std::isfinite(input_b[i]))
-                throw std::invalid_argument("ERIDerivatives: nonfinite density");
-        }
         // Refresh every input, including shared pointers, signed densities,
         // exact empty spins and changes made in place at a fixed address.
         double maximum = 0.;
@@ -2112,6 +2132,10 @@ struct ERIDerivatives::Impl
                 }
             }
         }
+        return maximum;
+    }
+    void schedule_batches(double maximum, double threshold)
+    {
         // Compacted bounded shell batches. Sorted bounds make the predicate
         // monotone; unsupported infinite bounds are always retained, even
         // for a zero density. No screened quartet is materialized or visited.
@@ -2128,11 +2152,133 @@ struct ERIDerivatives::Impl
             prefix[left + 1] = prefix[left] + (count + batch_size - 1) / batch_size;
         }
         stats.batches = prefix.back();
+    }
+    /// @brief Density products of one quartet; the reversed bra order follows where it is needed.
+    void form_weights(Scratch& w, const Pair& ab, const Pair& cd, bool reverse_bra) const
+    {
+        const auto& A = shells[ab.a];
+        const auto& B = shells[ab.b];
+        const auto& C = shells[cd.a];
+        const auto& D = shells[cd.b];
+        const size_t count = static_cast<size_t>(A.n_cart) * B.n_cart * C.n_cart * D.n_cart;
+        const int nc = cs.back();
+        // The real symmetric density products are invariant under
+        // bra swaps (ket symmetry is included here). Form once
+        // for both derivative centers and both Coulomb operators.
+        size_t t = 0;
+        for (int ia = 0; ia < A.n_cart; ++ia)
+        {
+            for (int ib = 0; ib < B.n_cart; ++ib)
+            {
+                for (int ic = 0; ic < C.n_cart; ++ic)
+                {
+                    for (int id = 0; id < D.n_cart; ++id, ++t)
+                    {
+                        const int i = cs[ab.a] + ia;
+                        const int j = cs[ab.b] + ib;
+                        const int k = cs[cd.a] + ic;
+                        const int l = cs[cd.b] + id;
+                        double ja = pa[static_cast<std::size_t>(i) * nc + j] + pb[static_cast<std::size_t>(i) * nc + j];
+                        double jb = pa[static_cast<std::size_t>(k) * nc + l] + pb[static_cast<std::size_t>(k) * nc + l];
+                        w.weights[t] = ja * jb * (cd.a == cd.b ? 1. : 2.);
+                        w.weights[count + t] =
+                            pa[static_cast<size_t>(i) * nc + k] * pa[static_cast<size_t>(j) * nc + l];
+                        w.weights[2 * count + t] =
+                            pb[static_cast<size_t>(i) * nc + k] * pb[static_cast<size_t>(j) * nc + l];
+                        if (cd.a != cd.b)
+                        {
+                            w.weights[count + t] +=
+                                pa[static_cast<size_t>(i) * nc + l] * pa[static_cast<size_t>(j) * nc + k];
+                            w.weights[2 * count + t] +=
+                                pb[static_cast<size_t>(i) * nc + l] * pb[static_cast<size_t>(j) * nc + k];
+                        }
+                    }
+                }
+            }
+        }
+        if (reverse_bra && A.n_cart > 1)
+        {
+            const size_t ket_size = static_cast<std::size_t>(C.n_cart) * D.n_cart;
+            for (int leg = 0; leg < 3; ++leg)
+            {
+                for (int ia = 0; ia < A.n_cart; ++ia)
+                {
+                    for (int ib = 0; ib < B.n_cart; ++ib)
+                    {
+                        std::copy_n(w.weights.data() + leg * count + (ia * B.n_cart + ib) * ket_size, ket_size,
+                                    w.weights.data() + (leg + 3) * count + (ib * A.n_cart + ia) * ket_size);
+                    }
+                }
+            }
+        }
+    }
+    /// @brief Contract one derivative block with the weights that start at `first_leg`.
+    void add_block(Scratch& w, int op, int shell, size_t count, int first_leg) const
+    {
+        const int ns = static_cast<int>(shells.size());
+        for (int leg = op ? 1 : 0; leg < 3; ++leg)
+        {
+            for (int ax = 0; ax < 3; ++ax)
+            {
+                double sum = 0.;
+                const auto* values = w.block.data() + ax * count;
+                const auto* weights = w.weights.data() + (leg + first_leg) * count;
+                for (size_t t = 0; t < count; ++t)
+                    sum += values[t] * weights[t];
+                w.response[((op ? leg + 2 : leg) * ns + shell) * 3 + ax] += 4. * sum;
+            }
+        }
+    }
+    /// @brief Add one quartet's derivatives to the response of this worker.
+    void add_quartet(Scratch& w, const Pair& ab, const Pair& cd, double omega) const
+    {
+        const auto& A = shells[ab.a];
+        const auto& B = shells[ab.b];
+        const auto& C = shells[cd.a];
+        const auto& D = shells[cd.b];
+        const size_t count = static_cast<size_t>(A.n_cart) * B.n_cart * C.n_cart * D.n_cart;
+        const int orientations = ab.a == ab.b ? 1 : 2;
+        // Equal-l pairs can exchange their centers without an
+        // angular canonicalization. Use the first-center nabla
+        // layout on the reversed geometry: a j-side derivative
+        // would add unnecessary HRR.
+        const bool reverse_bra = orientations == 2 && A.l == B.l;
+        form_weights(w, ab, cd, reverse_bra);
+        for (int dc = 0; dc < orientations; ++dc)
+        {
+            for (int op = 0; op < 2; ++op)
+            {
+                std::fill_n(w.block.data(), 3 * count, 0.);
+                const bool flip = dc == 1 && reverse_bra;
+                const auto& bra_a = flip ? B : A;
+                const auto& bra_b = flip ? A : B;
+                const int center = flip ? 0 : dc;
+                const auto* layout = layouts[native::derivative_shape(bra_a, bra_b, C, D, center)].get();
+                const auto& primitive_pairs = flip ? ab.reversed_primitives : ab.primitives;
+                native::rys_eri_block_deriv_canonical(bra_a, bra_b, C, D, center, op ? omega : 0., w.block.data(),
+                                                      *layout, primitive_pairs, cd.primitives, w.g.data());
+                add_block(w, op, dc ? ab.b : ab.a, count, flip && A.n_cart > 1 ? 3 : 0);
+            }
+        }
+    }
+    const std::vector<double>& contract(const double* input_a, const double* input_b, double omega, double threshold)
+    {
+        if (!input_a || !input_b || !std::isfinite(omega) || omega < 0. || !std::isfinite(threshold) || threshold < 0.)
+            throw std::invalid_argument("ERIDerivatives: invalid density/operator/screening threshold");
+        const int nw = ws.back();
+        for (size_t i = 0; i < static_cast<size_t>(nw) * nw; ++i)
+        {
+            if (!std::isfinite(input_a[i]) || !std::isfinite(input_b[i]))
+                throw std::invalid_argument("ERIDerivatives: nonfinite density");
+        }
+        const double maximum = load_densities(input_a, input_b);
+        schedule_batches(maximum, threshold);
         prepare_threads();
         std::ranges::fill(result, 0.);
         for (auto& w : scratch)
             std::ranges::fill(w.response, 0.);
-        unsigned long long ordered = 0, primitives = 0;
+        unsigned long long ordered = 0;
+        unsigned long long primitives = 0;
 #pragma omp parallel reduction(+ : ordered, primitives)
         {
             auto& w = scratch[omp_get_thread_num()];
@@ -2141,8 +2287,6 @@ struct ERIDerivatives::Impl
             {
                 const size_t left = std::ranges::upper_bound(prefix, batch) - prefix.begin() - 1;
                 const auto& ab = pairs[left];
-                const auto& A = shells[ab.a];
-                const auto& B = shells[ab.b];
                 const size_t begin = (batch - prefix[left]) * batch_size;
                 const size_t end = std::min(begin + batch_size, pairs.size());
                 for (size_t right = begin; right < end; ++right)
@@ -2151,97 +2295,10 @@ struct ERIDerivatives::Impl
                     double bound = ab.bound * cd.bound;
                     if (std::isfinite(bound) && bound * maximum * maximum * 16. < threshold)
                         break;
-                    const auto& C = shells[cd.a];
-                    const auto& D = shells[cd.b];
-                    const size_t count = static_cast<size_t>(A.n_cart) * B.n_cart * C.n_cart * D.n_cart;
                     const int orientations = ab.a == ab.b ? 1 : 2;
                     ordered += orientations;
-                    primitives += 2 * orientations * ab.primitives.size() * cd.primitives.size();
-                    // The real symmetric density products are invariant under
-                    // bra swaps (ket symmetry is included here). Form once
-                    // for both derivative centers and both Coulomb operators.
-                    size_t t = 0;
-                    for (int ia = 0; ia < A.n_cart; ++ia)
-                    {
-                        for (int ib = 0; ib < B.n_cart; ++ib)
-                        {
-                            for (int ic = 0; ic < C.n_cart; ++ic)
-                            {
-                                for (int id = 0; id < D.n_cart; ++id, ++t)
-                                {
-                                    const int i = cs[ab.a] + ia;
-                                    const int j = cs[ab.b] + ib;
-                                    const int k = cs[cd.a] + ic;
-                                    const int l = cs[cd.b] + id;
-                                    double ja = pa[size_t(i) * nc + j] + pb[size_t(i) * nc + j];
-                                    double jb = pa[size_t(k) * nc + l] + pb[size_t(k) * nc + l];
-                                    w.weights[t] = ja * jb * (cd.a == cd.b ? 1. : 2.);
-                                    w.weights[count + t] =
-                                        pa[static_cast<size_t>(i) * nc + k] * pa[static_cast<size_t>(j) * nc + l];
-                                    w.weights[2 * count + t] =
-                                        pb[static_cast<size_t>(i) * nc + k] * pb[static_cast<size_t>(j) * nc + l];
-                                    if (cd.a != cd.b)
-                                    {
-                                        w.weights[count + t] +=
-                                            pa[static_cast<size_t>(i) * nc + l] * pa[static_cast<size_t>(j) * nc + k];
-                                        w.weights[2 * count + t] +=
-                                            pb[static_cast<size_t>(i) * nc + l] * pb[static_cast<size_t>(j) * nc + k];
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // Equal-l pairs can exchange their centers without an
-                    // angular canonicalization. Use the first-center nabla
-                    // layout on the reversed geometry: a j-side derivative
-                    // would add unnecessary HRR.
-                    const bool reverse_bra = orientations == 2 && A.l == B.l;
-                    if (reverse_bra && A.n_cart > 1)
-                    {
-                        const size_t ket_size = C.n_cart * D.n_cart;
-                        for (int leg = 0; leg < 3; ++leg)
-                        {
-                            for (int ia = 0; ia < A.n_cart; ++ia)
-                            {
-                                for (int ib = 0; ib < B.n_cart; ++ib)
-                                {
-                                    std::copy_n(w.weights.data() + leg * count + (ia * B.n_cart + ib) * ket_size,
-                                                ket_size,
-                                                w.weights.data() + (leg + 3) * count + (ib * A.n_cart + ia) * ket_size);
-                                }
-                            }
-                        }
-                    }
-                    for (int dc = 0; dc < orientations; ++dc)
-                    {
-                        for (int op = 0; op < 2; ++op)
-                        {
-                            std::fill_n(w.block.data(), 3 * count, 0.);
-                            const bool flip = dc == 1 && reverse_bra;
-                            const auto& bra_a = flip ? B : A;
-                            const auto& bra_b = flip ? A : B;
-                            const int center = flip ? 0 : dc;
-                            const auto* layout = layouts[native::derivative_shape(bra_a, bra_b, C, D, center)].get();
-                            const auto& primitive_pairs = flip ? ab.reversed_primitives : ab.primitives;
-                            native::rys_eri_block_deriv_canonical(bra_a, bra_b, C, D, center, op ? omega : 0.,
-                                                                  w.block.data(), *layout, primitive_pairs,
-                                                                  cd.primitives, w.g.data());
-                            const int shell = dc ? ab.b : ab.a;
-                            for (int leg = op ? 1 : 0; leg < 3; ++leg)
-                            {
-                                for (int ax = 0; ax < 3; ++ax)
-                                {
-                                    double sum = 0.;
-                                    const auto* values = w.block.data() + ax * count;
-                                    const auto* weights =
-                                        w.weights.data() + (leg + (flip && A.n_cart > 1 ? 3 : 0)) * count;
-                                    for (size_t t = 0; t < count; ++t)
-                                        sum += values[t] * weights[t];
-                                    w.response[((op ? leg + 2 : leg) * ns + shell) * 3 + ax] += 4. * sum;
-                                }
-                            }
-                        }
-                    }
+                    primitives += std::size_t{2} * orientations * ab.primitives.size() * cd.primitives.size();
+                    add_quartet(w, ab, cd, omega);
                 }
             }
         }

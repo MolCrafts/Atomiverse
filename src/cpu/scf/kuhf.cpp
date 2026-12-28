@@ -1,3 +1,4 @@
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 /// @file cpu/scf/kuhf.cpp
 /// @brief cpu::scf::KUHF — Driver<scf::Phase> over the FFTDF kernel.
@@ -177,6 +178,7 @@ KUHF::KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in, int 
     this->build();
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
 KUHF::~KUHF()
 {
     if (loop_)
@@ -185,6 +187,7 @@ KUHF::~KUHF()
     this->shutdown();
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver bound to a Runtime has to end the program
 KUHF::KUHF(KUHF&&) noexcept = default;
 
 void KUHF::destroy_on(cpu::Runtime& rt)
@@ -231,15 +234,7 @@ void KUHF::solve(Frame& frame, Write write)
     {
         const int mesh[3] = {k_mesh_[0], k_mesh_[1], k_mesh_[2]};
         loop_->cycle = internal::kuhf_cycle_open(frame, basis_, mesh, n_alpha_, n_beta_, charge_);
-        struct Release
-        {
-            Loop* loop = nullptr;
-            ~Release()
-            {
-                if (loop)
-                    loop->cycle.reset();
-            }
-        } release{loop_.get()};
+        const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
         int executed = 0;
@@ -283,15 +278,7 @@ int KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
         throw std::runtime_error("cpu::scf::KUHF: nested run has no Runtime");
     const int mesh[3] = {k_mesh_[0], k_mesh_[1], k_mesh_[2]};
     loop_->cycle = internal::kuhf_cycle_open(frame, basis_, mesh, n_alpha_, n_beta_, charge_);
-    struct Release
-    {
-        Loop* loop = nullptr;
-        ~Release()
-        {
-            if (loop)
-                loop->cycle.reset();
-        }
-    } release{loop_.get()};
+    const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
     const int cap = budget > 0 ? budget : max_iter_;
     const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
     commit(frame, executed, cap, Write::Accumulate);

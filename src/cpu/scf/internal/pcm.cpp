@@ -196,6 +196,22 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
         f_eps_ = (eps_ - 1.0) / (eps_ + x_);
     }
 
+    place_tesserae_(radii_scale, lebedev_n);
+    set_nuclear_potential_();
+    const xt::xtensor<double, 2> D = surface_matrices_();
+    if (model_ == SolventModel::IEFPCM)
+    {
+        set_iefpcm_kernel_(D);
+    }
+    else
+    {
+        // Conductor (C-PCM / COSMO): cache S^{-1} once.
+        S_inv_ = xt::linalg::inv(S_);
+    }
+}
+
+void Pcm::place_tesserae_(double radii_scale, int lebedev_n)
+{
     const int nat = static_cast<int>(atoms_.size());
     std::vector<double> R(static_cast<std::size_t>(nat));
     for (int a = 0; a < nat; ++a)
@@ -262,7 +278,11 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
     }
     if (pos_.empty())
         throw std::runtime_error("Pcm: cavity has zero exposed tesserae (check radii / geometry)");
+}
 
+void Pcm::set_nuclear_potential_()
+{
+    const int nat = static_cast<int>(atoms_.size());
     const int nt = static_cast<int>(pos_.size());
     v_nuc_.assign(static_cast<std::size_t>(nt), 0.0);
     for (int k = 0; k < nt; ++k)
@@ -281,7 +301,11 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
         }
         v_nuc_[static_cast<std::size_t>(k)] = vn;
     }
+}
 
+xt::xtensor<double, 2> Pcm::surface_matrices_()
+{
+    const int nt = static_cast<int>(pos_.size());
     // S (and optionally D) matrices. Prefer Lange–Herbert Gaussian-smeared
     // Coulomb (erf(ξr)/r) when ξ is tabulated; else classical point-charge S
     // with Klamt–Schüürmann diagonal.
@@ -290,7 +314,7 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
     const bool need_D = (model_ == SolventModel::IEFPCM);
     if (need_D)
         D = xt::zeros<double>({static_cast<std::size_t>(nt), static_cast<std::size_t>(nt)});
-    const bool use_gauss = (xi_tab > 0.0);
+    const bool use_gauss = xi_.front() > 0.0;
     for (int k = 0; k < nt; ++k)
     {
         if (use_gauss)
@@ -367,34 +391,32 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
         }
     }
 
-    if (model_ == SolventModel::IEFPCM)
+    return D;
+}
+
+void Pcm::set_iefpcm_kernel_(const xt::xtensor<double, 2>& D)
+{
+    const int nt = static_cast<int>(pos_.size());
+    // DA[i,j] = D[i,j] * A[j] (column-scale by tessera areas).
+    // K = S − f/(2π) DA S
+    // R = −f (I − DA/(2π)) This is IEF-PCM.
+    xt::xtensor<double, 2> DA = xt::zeros<double>({static_cast<std::size_t>(nt), static_cast<std::size_t>(nt)});
+    for (int i = 0; i < nt; ++i)
     {
-        // DA[i,j] = D[i,j] * A[j] (column-scale by tessera areas).
-        // K = S − f/(2π) DA S
-        // R = −f (I − DA/(2π)) This is IEF-PCM.
-        xt::xtensor<double, 2> DA = xt::zeros<double>({static_cast<std::size_t>(nt), static_cast<std::size_t>(nt)});
-        for (int i = 0; i < nt; ++i)
-        {
-            for (int j = 0; j < nt; ++j)
-                DA(i, j) = D(i, j) * area_[static_cast<std::size_t>(j)];
-        }
-        const auto DAS = xt::linalg::dot(DA, S_);
-        const double fac = f_eps_ / (2.0 * units::pi);
-        K_ = S_ - fac * DAS;
-        R_ = xt::zeros<double>({static_cast<std::size_t>(nt), static_cast<std::size_t>(nt)});
-        for (int i = 0; i < nt; ++i)
-        {
-            for (int j = 0; j < nt; ++j)
-            {
-                const double eye = (i == j) ? 1.0 : 0.0;
-                R_(i, j) = -f_eps_ * (eye - DA(i, j) / (2.0 * units::pi));
-            }
-        }
+        for (int j = 0; j < nt; ++j)
+            DA(i, j) = D(i, j) * area_[static_cast<std::size_t>(j)];
     }
-    else
+    const auto DAS = xt::linalg::dot(DA, S_);
+    const double fac = f_eps_ / (2.0 * units::pi);
+    K_ = S_ - fac * DAS;
+    R_ = xt::zeros<double>({static_cast<std::size_t>(nt), static_cast<std::size_t>(nt)});
+    for (int i = 0; i < nt; ++i)
     {
-        // Conductor (C-PCM / COSMO): cache S^{-1} once.
-        S_inv_ = xt::linalg::inv(S_);
+        for (int j = 0; j < nt; ++j)
+        {
+            const double eye = (i == j) ? 1.0 : 0.0;
+            R_(i, j) = -f_eps_ * (eye - DA(i, j) / (2.0 * units::pi));
+        }
     }
 }
 

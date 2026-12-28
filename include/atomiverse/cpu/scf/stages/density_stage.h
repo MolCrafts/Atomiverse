@@ -140,7 +140,7 @@ class DensityStage : public cpu::Component
         RealVector mask;
     };
     Selection alpha_, beta_;
-    void select_(const RealMatrix& C, RealMatrix& reference, int n_occ, Selection& selected);
+    void select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ, Selection& selected);
 
     bool restricted_;
     bool is_hf_;

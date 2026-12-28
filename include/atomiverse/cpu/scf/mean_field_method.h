@@ -39,6 +39,7 @@
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
@@ -190,6 +191,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Set OpenMP threads for both integral setup and SCF stages.
     /// @param n Positive thread count; zero keeps the runtime default.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): forwards to the base after it notes the count
     void set_threads(int n);
     bool requires_full_frame() const override { return true; }
     bool provides_energy() const override { return true; }
@@ -538,6 +540,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param basis Gaussian basis set.
     /// @param charge Molecular charge [e].
     MeanFieldMethod(BasisSet basis, int charge);
+    MeanFieldMethod(MeanFieldMethod&&) noexcept;
 
     int requested_threads_ = 0;
     // ── Car–Parrinello molecular dynamics (esmm-cpmd-04) ──────────────
@@ -651,7 +654,6 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void set_timestep(double dt_fs) override;
 
     ~MeanFieldMethod() override;
-    MeanFieldMethod(MeanFieldMethod&&);
     MeanFieldMethod& operator=(MeanFieldMethod&&) = delete;
     MeanFieldMethod(const MeanFieldMethod&) = delete;
     MeanFieldMethod& operator=(const MeanFieldMethod&) = delete;
@@ -934,29 +936,24 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
         return promoted;
     }
 
-    // Both promotion paths borrow the solver and publish only an accepted root.
-    struct PromotionScope
+    /// @brief Undo a promotion when the scope ends: restore the occupation rule, and withdraw the
+    ///        result unless the caller accepted the root.
+    [[nodiscard]] auto promotion_scope_(Frame& frame, const bool& accepted)
     {
-        MeanFieldMethod& method;
-        MomStyle style;
-        RealMatrix alpha, beta;
-        Frame& frame;
-        double energy = frame.meta.get(kEnergy);
-        double electronic = frame.meta.get(kEnergyElectronic);
-        bool accepted = false;
-        ~PromotionScope()
-        {
+        return ATV::detail::ScopeExit([this, &frame, &accepted, style = mom_, alpha = std::move(mom_ref_C_alpha_),
+                                       beta = std::move(mom_ref_C_beta_), energy = frame.meta.get(kEnergy),
+                                       electronic = frame.meta.get(kEnergyElectronic)]() mutable {
             if (!accepted)
             {
-                *method.has_result_sp_ = false;
+                *has_result_sp_ = false;
                 frame.meta.get(kEnergy) = energy;
                 frame.meta.get(kEnergyElectronic) = electronic;
             }
-            method.mom_ = style;
-            method.mom_ref_C_alpha_ = std::move(alpha);
-            method.mom_ref_C_beta_ = std::move(beta);
-        }
-    };
+            mom_ = style;
+            mom_ref_C_alpha_ = std::move(alpha);
+            mom_ref_C_beta_ = std::move(beta);
+        });
+    }
 
     void store_mom_reference_(const SlaterDeterminant& det);
     /// MOM/IMOM reference occupied MO columns (n × n_σ). Empty when
@@ -1020,9 +1017,41 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param opts  Which shared behaviors apply on this entry.
     void drive_scf_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts);
 
+    /// @brief The guess ladder of drive_scf_: the highest rung that is available wins.
+    /// @param storage Receives a density that comes from this method's history.
+    /// @param predicted Set when the predictor made the guess, which asks for a corrector.
+    /// @return `guess`, `&storage`, or null for a cold start.
+    [[nodiscard]] const SCFInitialGuess* resolve_guess_(const SCFInitialGuess* guess, const DriveOpts& opts,
+                                                        SCFInitialGuess& storage, bool& predicted) const;
+
     /// @brief Core SCF (no ASPC wrapper) — used by drive_scf_ after ASPC
     ///        front-end resolves the density guess.
     void drive_scf_core_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts);
+
+    // The steps of drive_scf_core_, in the order in which it calls them.
+
+    /// @brief Seed-only runs: overlap and shells for a projected guess instead of all integrals.
+    /// @return False when the full integrals are needed.
+    bool prepare_projection_(const Frame& frame);
+    /// @brief Throw for the option combinations and occupations this method cannot run.
+    void refuse_unsupported_(const internal::IntegralView& ints) const;
+    /// @brief Fold point charges and the external field into the core Hamiltonian and nuclear energy.
+    void apply_environment_(const internal::IntegralView& ints);
+    void prepare_solvent_(const internal::IntegralView& ints);
+    /// @param dropped Optional count of the linearly dependent columns that were removed.
+    [[nodiscard]] RealMatrix orthogonalizer_(const RealMatrix& S, int* dropped) const;
+    [[nodiscard]] std::pair<RealVector, RealMatrix> diagonalize_(const RealMatrix& F) const;
+    void seed_spinor_density_(const internal::IntegralView& ints, const SCFInitialGuess* guess);
+    void seed_density_(const internal::IntegralView& ints, const SCFInitialGuess* guess, bool seed_only);
+    /// @param host Parent runtime of a nested solve, null for a standalone one.
+    /// @return Number of iterations.
+    int run_loop_(Frame& frame, cpu::Runtime* host, int budget);
+    [[nodiscard]] bool level_shift_active_() const;
+    /// @brief Orbitals and energies that diagonalize the unshifted, unmixed Fock matrix.
+    void canonicalize_converged_(const internal::IntegralView& ints);
+    void publish_determinant_();
+    void compute_gradient_(const Frame& frame, bool did_converge);
+    void publish_forces_(Frame& frame, bool accumulate) const;
 
     /// @brief Rebuild private integral **members** at the current geometry
     ///        and resolve occupation — shared by `drive_scf_core_` and

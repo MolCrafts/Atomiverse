@@ -97,8 +97,8 @@ namespace
 // ── Closed-form Rys roots/weights for nroots=1..5 ─────────────────────
 int rys_root1(double X, double* roots, double* weights)
 {
-    double Y;
-    double F1;
+    double Y = 0.0;
+    double F1 = 0.0;
 
     if (X > 33.)
     {
@@ -216,16 +216,16 @@ int rys_root1(double X, double* roots, double* weights)
 int rys_root2(double X, double* roots, double* weights)
 {
 
-    double R12;
-    double R22;
-    double W22;
-    double RT1;
-    double RT2;
-    double WW1;
-    double WW2;
-    double F1;
-    double E;
-    double Y;
+    double R12 = 0.0;
+    double R22 = 0.0;
+    double W22 = 0.0;
+    double RT1 = 0.0;
+    double RT2 = 0.0;
+    double WW1 = 0.0;
+    double WW2 = 0.0;
+    double F1 = 0.0;
+    double E = 0.0;
+    double Y = 0.0;
 
     R12 = 2.75255128608411E-01;
     R22 = 2.72474487139158E+00;
@@ -529,26 +529,26 @@ int rys_root2(double X, double* roots, double* weights)
 int rys_root3(double X, double* roots, double* weights)
 {
 
-    double R13;
-    double R23;
-    double W23;
-    double R33;
-    double W33;
-    double RT1;
-    double RT2;
-    double RT3;
-    double WW1;
-    double WW2;
-    double WW3;
-    double F1;
-    double F2;
-    double E;
-    double T1;
-    double T2;
-    double T3;
-    double A1;
-    double A2;
-    double Y;
+    double R13 = 0.0;
+    double R23 = 0.0;
+    double W23 = 0.0;
+    double R33 = 0.0;
+    double W33 = 0.0;
+    double RT1 = 0.0;
+    double RT2 = 0.0;
+    double RT3 = 0.0;
+    double WW1 = 0.0;
+    double WW2 = 0.0;
+    double WW3 = 0.0;
+    double F1 = 0.0;
+    double F2 = 0.0;
+    double E = 0.0;
+    double T1 = 0.0;
+    double T2 = 0.0;
+    double T3 = 0.0;
+    double A1 = 0.0;
+    double A2 = 0.0;
+    double Y = 0.0;
 
     R13 = 1.90163509193487E-01;
     R23 = 1.78449274854325E+00;
@@ -1037,23 +1037,23 @@ int rys_root3(double X, double* roots, double* weights)
 
 int rys_root4(double X, double* roots, double* weights)
 {
-    double R14;
-    double R24;
-    double W24;
-    double R34;
-    double W34;
-    double R44;
-    double W44;
-    double RT1;
-    double RT2;
-    double RT3;
-    double RT4;
-    double WW1;
-    double WW2;
-    double WW3;
-    double WW4;
-    double Y;
-    double E;
+    double R14 = 0.0;
+    double R24 = 0.0;
+    double W24 = 0.0;
+    double R34 = 0.0;
+    double W34 = 0.0;
+    double R44 = 0.0;
+    double W44 = 0.0;
+    double RT1 = 0.0;
+    double RT2 = 0.0;
+    double RT3 = 0.0;
+    double RT4 = 0.0;
+    double WW1 = 0.0;
+    double WW2 = 0.0;
+    double WW3 = 0.0;
+    double WW4 = 0.0;
+    double Y = 0.0;
+    double E = 0.0;
 
     R14 = 1.45303521503316E-01;
     R24 = 1.33909728812636E+00;
@@ -1918,28 +1918,28 @@ int rys_root4(double X, double* roots, double* weights)
 
 int rys_root5(double X, double* roots, double* weights)
 {
-    double R15;
-    double R25;
-    double W25;
-    double R35;
-    double W35;
-    double R45;
-    double W45;
-    double R55;
-    double W55;
-    double RT1;
-    double RT2;
-    double RT3;
-    double RT4;
-    double RT5;
-    double WW1;
-    double WW2;
-    double WW3;
-    double WW4;
-    double WW5;
-    double Y;
-    double E;
-    double XXX;
+    double R15 = 0.0;
+    double R25 = 0.0;
+    double W25 = 0.0;
+    double R35 = 0.0;
+    double W35 = 0.0;
+    double R45 = 0.0;
+    double W45 = 0.0;
+    double R55 = 0.0;
+    double W55 = 0.0;
+    double RT1 = 0.0;
+    double RT2 = 0.0;
+    double RT3 = 0.0;
+    double RT4 = 0.0;
+    double RT5 = 0.0;
+    double WW1 = 0.0;
+    double WW2 = 0.0;
+    double WW3 = 0.0;
+    double WW4 = 0.0;
+    double WW5 = 0.0;
+    double Y = 0.0;
+    double E = 0.0;
+    double XXX = 0.0;
 
     R15 = 1.17581320211778E-01;
     R25 = 1.07456201243690E+00;

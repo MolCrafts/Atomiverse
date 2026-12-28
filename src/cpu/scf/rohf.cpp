@@ -11,11 +11,11 @@
 namespace ATV::cpu::scf
 {
 
-ROHF::ROHF(BasisSet basis_in, int na, int nb, int charge_in) : MeanFieldMethod<ROHF>(basis_in, charge_in)
+ROHF::ROHF(BasisSet basis, int n_alpha, int n_beta, int charge) : MeanFieldMethod<ROHF>(basis, charge)
 {
     spin_ = SpinType::RestrictedOpen;
     method_ = MeanFieldType::HF;
-    set_electrons_("ROHF", na, nb, /*excess_alpha=*/true);
+    set_electrons_("ROHF", n_alpha, n_beta, /*excess_alpha=*/true);
     set_init_guess(InitGuess::Hcore);
     set_damping(0.7);
     set_diis(6, 5);

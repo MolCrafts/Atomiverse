@@ -197,6 +197,7 @@ DHF::DHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in)
     this->build();
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
 DHF::~DHF()
 {
     if (loop_)
@@ -205,6 +206,7 @@ DHF::~DHF()
     this->shutdown();
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver bound to a Runtime has to end the program
 DHF::DHF(DHF&&) noexcept = default;
 
 void DHF::destroy_on(cpu::Runtime& rt)

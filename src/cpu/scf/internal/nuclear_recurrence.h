@@ -13,6 +13,7 @@ struct Recurrence
     double g[3][levels][levels];
     std::array<double, 3> moments(const int* i, const int* j) const
     {
+        // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.ArraySubscript): callers pass rows of fill_cart_comps
         return {g[0][i[0]][j[0]], g[1][i[1]][j[1]], g[2][i[2]][j[2]]};
     }
 

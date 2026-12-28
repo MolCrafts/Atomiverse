@@ -90,11 +90,11 @@ CfmmJ::CfmmJ(const std::vector<native::Shell>& shells, int order, double thresho
     {
         const auto& sh = shells[static_cast<std::size_t>(i)];
         const int np = sh.n_prim;
-        shell_data_[static_cast<std::size_t>(i)].resize(static_cast<std::size_t>(2 * np));
+        shell_data_[static_cast<std::size_t>(i)].resize(std::size_t{2} * np);
         for (int p = 0; p < np; ++p)
         {
             shell_data_[static_cast<std::size_t>(i)][static_cast<std::size_t>(p)] = sh.alpha[p];
-            shell_data_[static_cast<std::size_t>(i)][static_cast<std::size_t>(np + p)] = sh.coeff[p];
+            shell_data_[static_cast<std::size_t>(i)][static_cast<std::size_t>(np) + p] = sh.coeff[p];
         }
         shells_[static_cast<std::size_t>(i)] = sh;
         shells_[static_cast<std::size_t>(i)].alpha = shell_data_[static_cast<std::size_t>(i)].data();

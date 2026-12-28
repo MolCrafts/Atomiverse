@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/scf/delta_scf.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
+#include <string_view>
 
 namespace ATV::cpu::scf
 {
@@ -30,16 +31,15 @@ class UHF : public MeanFieldMethod<UHF>
     /// `n_alpha + n_beta` must equal ΣZ − charge; the integral build checks it.
     /// Post-HF, solvent, and the analytic Hessian stay off this class.
     ///
-    /// @param basis_in Basis set (e.g. `BasisSet::STO3G`).
-    /// @param n_alpha_in Spin-up electrons.
-    /// @param n_beta_in Spin-down electrons.
-    /// @param charge_in Molecular charge [e].
-    /// @param tol_in Energy tolerance [Ha].
-    /// @param max_iter_in Maximum SCF iterations [dimensionless].
-    UHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in = 0, double tol_in = 1e-8,
-        int max_iter_in = 100);
+    /// @param basis Basis set (e.g. `BasisSet::STO3G`).
+    /// @param n_alpha Spin-up electrons.
+    /// @param n_beta Spin-down electrons.
+    /// @param charge Molecular charge [e].
+    /// @param tol Energy tolerance [Ha].
+    /// @param max_iter Maximum SCF iterations [dimensionless].
+    UHF(BasisSet basis, int n_alpha, int n_beta, int charge = 0, double tol = 1e-8, int max_iter = 100);
 
-    std::string name() const { return "uhf"; }
+    [[nodiscard]] std::string_view name() const { return "uhf"; }
 
     /// @brief Inspect the cold-start density before the first Fock build.
     /// Ignores history and leaves the last SCF result unchanged.

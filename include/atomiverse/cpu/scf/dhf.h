@@ -48,7 +48,7 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @param charge_in Molecular charge [e].
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
-    DHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80);
+    explicit DHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80);
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.

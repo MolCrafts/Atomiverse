@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
+#include <string_view>
 
 namespace ATV::cpu::scf
 {
@@ -26,7 +27,7 @@ class RHF : public MeanFieldMethod<RHF>
     /// @param max_iter Maximum SCF iterations [dimensionless].
     explicit RHF(BasisSet basis, int charge = 0, double tol = 1e-9, int max_iter = 100);
 
-    std::string name() const { return "rhf"; }
+    [[nodiscard]] std::string_view name() const { return "rhf"; }
 
     /// @brief Γ-point periodic RHF.
     ///

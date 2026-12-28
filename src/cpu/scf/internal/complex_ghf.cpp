@@ -35,10 +35,10 @@ bool solve_dense(std::vector<double>& A, std::vector<double>& b, int n)
     for (int k = 0; k < n; ++k)
     {
         int piv = k;
-        double best = std::abs(A[static_cast<std::size_t>(k * n + k)]);
+        double best = std::abs(A[static_cast<std::size_t>(k) * n + k]);
         for (int i = k + 1; i < n; ++i)
         {
-            const double v = std::abs(A[static_cast<std::size_t>(i * n + k)]);
+            const double v = std::abs(A[static_cast<std::size_t>(i) * n + k]);
             if (v > best)
             {
                 best = v;
@@ -50,15 +50,15 @@ bool solve_dense(std::vector<double>& A, std::vector<double>& b, int n)
         if (piv != k)
         {
             for (int j = k; j < n; ++j)
-                std::swap(A[static_cast<std::size_t>(k * n + j)], A[static_cast<std::size_t>(piv * n + j)]);
+                std::swap(A[static_cast<std::size_t>(k) * n + j], A[static_cast<std::size_t>(piv) * n + j]);
             std::swap(b[static_cast<std::size_t>(k)], b[static_cast<std::size_t>(piv)]);
         }
-        const double diag = A[static_cast<std::size_t>(k * n + k)];
+        const double diag = A[static_cast<std::size_t>(k) * n + k];
         for (int i = k + 1; i < n; ++i)
         {
-            const double f = A[static_cast<std::size_t>(i * n + k)] / diag;
+            const double f = A[static_cast<std::size_t>(i) * n + k] / diag;
             for (int j = k + 1; j < n; ++j)
-                A[static_cast<std::size_t>(i * n + j)] -= f * A[static_cast<std::size_t>(k * n + j)];
+                A[static_cast<std::size_t>(i) * n + j] -= f * A[static_cast<std::size_t>(k) * n + j];
             b[static_cast<std::size_t>(i)] -= f * b[static_cast<std::size_t>(k)];
         }
     }
@@ -66,8 +66,8 @@ bool solve_dense(std::vector<double>& A, std::vector<double>& b, int n)
     {
         double s = b[static_cast<std::size_t>(i)];
         for (int j = i + 1; j < n; ++j)
-            s -= A[static_cast<std::size_t>(i * n + j)] * b[static_cast<std::size_t>(j)];
-        b[static_cast<std::size_t>(i)] = s / A[static_cast<std::size_t>(i * n + i)];
+            s -= A[static_cast<std::size_t>(i) * n + j] * b[static_cast<std::size_t>(j)];
+        b[static_cast<std::size_t>(i)] = s / A[static_cast<std::size_t>(i) * n + i];
     }
     return true;
 }
@@ -92,7 +92,9 @@ double pvp_prim_pair(const int a_ang[3], const int b_ang[3], double aa, double a
 {
     int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
     int b_plus[3] = {b_ang[0], b_ang[1], b_ang[2]};
+    // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): callers pass rows of fill_cart_comps
     a_plus[d] += 1;
+    // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): callers pass rows of fill_cart_comps
     b_plus[e] += 1;
     double acc = 4.0 * aa * ab * native::nuclear_prim(a_plus, b_plus, gamma, PA, PB, PC, K_AB);
     if (b_ang[e] > 0)
@@ -423,9 +425,9 @@ CMat pulay(const std::vector<CMat>& F, const std::vector<CMat>& E)
     for (int i = 0; i < m; ++i)
     {
         for (int j = 0; j < m; ++j)
-            A[static_cast<std::size_t>(i * n + j)] = frobenius_re(E[i], E[j]);
-        A[static_cast<std::size_t>(i * n + m)] = 1.0;
-        A[static_cast<std::size_t>(m * n + i)] = 1.0;
+            A[static_cast<std::size_t>(i) * n + j] = frobenius_re(E[i], E[j]);
+        A[static_cast<std::size_t>(i) * n + m] = 1.0;
+        A[static_cast<std::size_t>(m) * n + i] = 1.0;
     }
     rhs[static_cast<std::size_t>(m)] = 1.0;
     if (!solve_dense(A, rhs, n))
@@ -522,7 +524,7 @@ Spnucsp int1e_spnucsp(const ShellList& shells, const AtomList& atoms)
                     for (int ib = 0; ib < B.n_cart; ++ib)
                     {
                         M[static_cast<std::size_t>(comp)](A.ao_start + ia, B.ao_start + ib) =
-                            buf[static_cast<std::size_t>(comp * nab + ia * B.n_cart + ib)];
+                            buf[static_cast<std::size_t>(comp) * nab + static_cast<std::size_t>(ia) * B.n_cart + ib];
                     }
                 }
             }
@@ -620,7 +622,7 @@ ComplexMatrix x2c1e_get_hcore(const ComplexMatrix& t, const ComplexMatrix& v, co
     std::vector<double> epos(static_cast<std::size_t>(nso));
     for (int k = 0; k < nso; ++k)
     {
-        epos[static_cast<std::size_t>(k)] = dirac.w[static_cast<std::size_t>(nso + k)];
+        epos[static_cast<std::size_t>(k)] = dirac.w[static_cast<std::size_t>(nso) + k];
         for (int i = 0; i < nso; ++i)
             cl(i, k) = dirac.V(i, nso + k);
     }
@@ -723,7 +725,7 @@ struct ComplexGhfCycle
     }
 };
 
-void complex_ghf_cycle_delete(ComplexGhfCycle* cycle) { delete cycle; }
+void complex_ghf_cycle_delete(ComplexGhfCycle* cycle) { std::default_delete<ComplexGhfCycle>{}(cycle); }
 
 void complex_ghf_cycle_fock(ComplexGhfCycle& c)
 {

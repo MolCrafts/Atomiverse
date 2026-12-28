@@ -114,6 +114,7 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel over the packed integrals
 bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std::span<const double> eri,
                                                 const double* pj, const double* pk, const double* sk,
                                                 std::vector<std::vector<double>>& js,
@@ -162,10 +163,10 @@ bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std:
             const auto& runs = groups[group];
             const double p_ab = p[ab];
             double j_ab = 0.0;
-            double* const ka = k + a * n;
-            double* const kb = k + b * n;
-            const double* const pa = exchange.data() + a * n;
-            const double* const pb = exchange.data() + b * n;
+            double* const ka = k + static_cast<std::ptrdiff_t>(a) * n;
+            double* const kb = k + static_cast<std::ptrdiff_t>(b) * n;
+            const double* const pa = exchange.data() + static_cast<std::ptrdiff_t>(a) * n;
+            const double* const pb = exchange.data() + static_cast<std::ptrdiff_t>(b) * n;
             // Lane reductions regroup sums within the literal J/K test's
             // 2e-10 absolute tolerance. Dispatch equal bra indices once.
             const auto contract = [&]<bool distinct> {

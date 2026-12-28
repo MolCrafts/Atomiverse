@@ -54,11 +54,13 @@ class RohfOccupationStage final : public Component
         if (alpha_ == beta_ || alpha_ >= rank)
             return;
         const int count = rank - beta_;
-        const double* c = ca_.data() + beta_ * n_;
+        const double* c = ca_.data() + static_cast<std::ptrdiff_t>(beta_) * n_;
         linalg::internal::gemm('N', 'N', n_, count, n_, 1., f_.data(), n_, c, n_, 0., product_.data(), n_);
         for (int j = 0; j < count; ++j)
         {
-            scores_[j] = std::inner_product(c + j * n_, c + (j + 1) * n_, product_.data() + j * n_, 0.);
+            scores_[j] = std::inner_product(c + static_cast<std::ptrdiff_t>(j) * n_,
+                                            c + (static_cast<std::ptrdiff_t>(j) + 1) * n_,
+                                            product_.data() + static_cast<std::ptrdiff_t>(j) * n_, 0.);
         }
         // Resolve equal scores by effective energy order, then preserve that
         // order within each space.
@@ -75,10 +77,12 @@ class RohfOccupationStage final : public Component
         // The beta mirror is disposable until both copies are aligned again.
         for (int j = 0; j < count; ++j)
         {
-            std::copy_n(c + indices_[j] * n_, n_, cb_.data() + (beta_ + j) * n_);
+            std::copy_n(c + static_cast<std::ptrdiff_t>(indices_[j]) * n_, n_,
+                        cb_.data() + (static_cast<std::ptrdiff_t>(beta_) + j) * n_);
             eb_(beta_ + j) = ea_(beta_ + indices_[j]);
         }
-        std::copy_n(cb_.data() + beta_ * n_, count * n_, ca_.data() + beta_ * n_);
+        std::copy_n(cb_.data() + static_cast<std::ptrdiff_t>(beta_) * n_, count * n_,
+                    ca_.data() + static_cast<std::ptrdiff_t>(beta_) * n_);
         std::copy_n(eb_.data() + beta_, count, ea_.data() + beta_);
     }
 

@@ -41,6 +41,7 @@ double trace_dot(const RealMatrix& A, const RealMatrix& B) { return xt::sum(A * 
 /// @param g Linear coefficients [Hartree], size m.
 /// @param Q Symmetric quadratic form [Hartree], m × m.
 /// @return Simplex coefficients, size m (Σ = 1, c ≥ 0).
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one active-set enumeration with its closed-form solves
 std::vector<double> minimize_simplex(const std::vector<double>& g, const RealMatrix& Q)
 {
     const int m = static_cast<int>(g.size());

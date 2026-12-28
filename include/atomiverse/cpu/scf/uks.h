@@ -6,6 +6,7 @@
 
 #include "atomiverse/cpu/scf/delta_scf.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
+#include <string_view>
 
 namespace ATV::cpu::scf
 {
@@ -37,7 +38,7 @@ class UKS : public MeanFieldMethod<UKS>
     /// @param n_alpha Alpha electrons. @param n_beta Beta electrons.
     UKS(BasisSet basis, int n_alpha, int n_beta, std::shared_ptr<const ATV::electronic::XcFunctional> functional,
         int charge = 0);
-    std::string name() const { return "uks"; }
+    [[nodiscard]] std::string_view name() const { return "uks"; }
 
     /// @brief Solve a vertical alpha excitation with a frozen IMOM reference.
     /// @param frame Molecular geometry, receives accepted excited energy.

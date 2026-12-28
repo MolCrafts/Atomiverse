@@ -38,11 +38,14 @@
 namespace ATV::cpu::scf
 {
 
+namespace
+{
+
 /// @brief Get Cartesian angular momentum exponents for a shell.
 /// @details Decodes `sh.cart` (the per-shell-block index 0..n_cart_of(l)-1)
 ///   into `(l_x, l_y, l_z)` using the canonical enumeration in
 ///   `fill_cart_comps`. Supports any l ≤ kMaxL.
-static inline void cart_exponents(const native::Shell& sh, int a_out[3])
+inline void cart_exponents(const native::Shell& sh, int a_out[3])
 {
     int comps[kMaxNCart][3];
     fill_cart_comps(sh.l, comps);
@@ -50,6 +53,8 @@ static inline void cart_exponents(const native::Shell& sh, int a_out[3])
     a_out[1] = comps[sh.cart][1];
     a_out[2] = comps[sh.cart][2];
 }
+
+} // namespace
 
 // ── Primitive-level derivative helpers ───────────────────────────────
 
@@ -237,7 +242,10 @@ void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3], doub
     }
 }
 
-static std::vector<int> build_shell_to_atom_from_integrals(const internal::IntegralView& integrals)
+namespace
+{
+
+std::vector<int> build_shell_to_atom_from_integrals(const internal::IntegralView& integrals)
 {
     const int n = integrals.n_basis;
     const int natm = static_cast<int>(integrals.atoms.size());
@@ -264,8 +272,8 @@ static std::vector<int> build_shell_to_atom_from_integrals(const internal::Integ
 
 /// @brief Shell-center → atom index. Centers are Bohr and come from the
 ///        same Frame, so equality is bit-exact.
-static std::vector<int> shell_owner(const std::vector<native::Shell>& shells, const std::vector<native::Atom>& atoms,
-                                    int n_shell, const char* who)
+std::vector<int> shell_owner(const std::vector<native::Shell>& shells, const std::vector<native::Atom>& atoms,
+                             int n_shell, const char* who)
 {
     const int natm = static_cast<int>(atoms.size());
     std::vector<int> owner(static_cast<std::size_t>(n_shell), -1);
@@ -291,8 +299,7 @@ static std::vector<int> shell_owner(const std::vector<native::Shell>& shells, co
 }
 
 /// @brief dO^sph[A,d] = c2sᵀ · dO^cart[A,d] · c2s. `c2s` is (n_cart, n_sph).
-static xt::xtensor<double, 4> deriv_to_spherical(const xt::xtensor<double, 4>& d_cart,
-                                                 const xt::xtensor<double, 2>& c2s)
+xt::xtensor<double, 4> deriv_to_spherical(const xt::xtensor<double, 4>& d_cart, const xt::xtensor<double, 2>& c2s)
 {
     // Each spherical AO has support only on its own Cartesian shell.
     // Keep every nonzero coefficient of the stored transform, including
@@ -342,6 +349,8 @@ static xt::xtensor<double, 4> deriv_to_spherical(const xt::xtensor<double, 4>& d
     }
     return d_sph;
 }
+
+} // namespace
 
 // ── Main entry point ─────────────────────────────────────────────────
 
@@ -403,10 +412,10 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack)
 
     this->n_atoms = natm;
     this->n_basis = n_basis;
-    dS = xt::zeros<double>({natm, (int)3, n_basis, n_basis});
-    dT = xt::zeros<double>({natm, (int)3, n_basis, n_basis});
-    dV = xt::zeros<double>({natm, (int)3, n_basis, n_basis});
-    dV_nuc = xt::zeros<double>({natm, (int)3});
+    dS = xt::zeros<double>({natm, 3, n_basis, n_basis});
+    dT = xt::zeros<double>({natm, 3, n_basis, n_basis});
+    dV = xt::zeros<double>({natm, 3, n_basis, n_basis});
+    dV_nuc = xt::zeros<double>({natm, 3});
 
     // Reuse the shell list already resolved in the internal::IntegralWorkspace — same
     // normalization, same ordering as the SCF path, works for any l.
@@ -427,7 +436,8 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack)
     const int count = static_cast<int>(blocks.size());
 #pragma omp parallel
     {
-        std::vector<double> core, overlap;
+        std::vector<double> core;
+        std::vector<double> overlap;
 #pragma omp for schedule(dynamic)
         for (int a = 0; a < count; ++a)
         {
@@ -436,8 +446,8 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack)
             {
                 const auto& B = blocks[b];
                 const int n = A.n_cart * B.n_cart;
-                core.resize((14 + 3 * natm) * n);
-                overlap.resize(3 * n);
+                core.resize((14 + std::size_t{3} * natm) * n);
+                overlap.resize(std::size_t{3} * n);
                 internal::CoreDerivatives::cartesian_pair(A, B, atoms, core.data(), overlap.data());
                 for (int u = 0; u < A.n_cart; ++u)
                 {
@@ -685,6 +695,7 @@ double d2_cross_center(const Eval2& eval, const int a_ang[3], const int b_ang[3]
 
 } // namespace
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over shell pairs and center pairs
 IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& ipack)
 {
     if (ipack.spherical())

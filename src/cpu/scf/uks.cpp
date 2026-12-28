@@ -21,19 +21,19 @@
 namespace ATV::cpu::scf
 {
 
-UKS::UKS(BasisSet basis_in, int na, int nb, xc::XCType xc_in, int charge_in)
-    : UKS(basis_in, na, nb, std::make_shared<xc::BuiltinXc>(xc_in), charge_in)
+UKS::UKS(BasisSet basis, int n_alpha, int n_beta, xc::XCType xc, int charge)
+    : UKS(basis, n_alpha, n_beta, std::make_shared<xc::BuiltinXc>(xc), charge)
 {
 }
 
-UKS::UKS(BasisSet basis_in, int na, int nb, std::shared_ptr<const ATV::electronic::XcFunctional> functional,
-         int charge_in)
-    : MeanFieldMethod<UKS>(basis_in, charge_in)
+UKS::UKS(BasisSet basis, int n_alpha, int n_beta, std::shared_ptr<const ATV::electronic::XcFunctional> functional,
+         int charge)
+    : MeanFieldMethod<UKS>(basis, charge)
 {
     select_functional_(std::move(functional), ATV::electronic::XcSpin::Collinear);
     spin_ = SpinType::Unrestricted;
     method_ = MeanFieldType::KS;
-    set_electrons_("UKS", na, nb);
+    set_electrons_("UKS", n_alpha, n_beta);
     set_init_guess(InitGuess::Hcore);
     // Take the first density update undamped. Damping can stabilize a higher
     // SCF solution for the water radical cation.
@@ -49,7 +49,8 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to)
         throw std::invalid_argument("UKS::delta_scf requires an occupied to virtual alpha promotion");
 
     using Spin = SlaterDeterminant::Spin;
-    PromotionScope restore{*this, mom_, std::move(mom_ref_C_alpha_), std::move(mom_ref_C_beta_), frame};
+    bool accepted = false;
+    const auto restore = promotion_scope_(frame, accepted);
     mom_ = MomStyle::Off;
 
     SCFInitialGuess ground_seed;
@@ -94,7 +95,8 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to)
     if (!std::isfinite(out.delta_e_ev) || out.delta_e_ev <= 0 || !std::isfinite(*out.particle_character) ||
         !std::isfinite(*out.hole_character) || !(*out.particle_character > *out.hole_character))
         throw std::runtime_error("UKS::delta_scf: collapsed or ambiguous excited root");
-    restore.accepted = true;
+    // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): the scope guard reads it
+    accepted = true;
     return out;
 }
 

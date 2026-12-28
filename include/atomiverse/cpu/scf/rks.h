@@ -5,6 +5,7 @@
 #include <string>
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
+#include <string_view>
 
 namespace ATV::cpu::scf
 {
@@ -34,7 +35,7 @@ class RKS : public MeanFieldMethod<RKS>
     /// @param basis Gaussian basis. @param functional Batched XC provider.
     /// @param charge Molecular charge [e].
     RKS(BasisSet basis, std::shared_ptr<const ATV::electronic::XcFunctional> functional, int charge = 0);
-    std::string name() const { return "rks"; }
+    [[nodiscard]] std::string_view name() const { return "rks"; }
 
     /// @brief Electron count integrated on the last physical XC grid.
     /// @return Numerical count [electrons]. Requires a converged result.

@@ -55,6 +55,7 @@ double resident_mb()
 // order, so only a diagonal block quartet needs the ab >= cd filter.
 // The cache and its complement use opposite selections on the same bounds.
 template <typename Consume, typename Select>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the quartet loops of the integral engine
 void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume, Select&& select, double omega,
                     const std::vector<RealMatrix>* transforms = nullptr, const std::vector<int>* starts = nullptr,
                     const double* central = nullptr, std::span<const char> stationary = {},
@@ -107,7 +108,7 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
                 if (!T.size())
                     continue;
                 const int old_dim = dims[axis];
-                const int new_dim = T.shape()[1];
+                const int new_dim = static_cast<int>(T.shape()[1]);
                 if (reuse)
                 {
                     dims[axis] = new_dim;
@@ -208,6 +209,84 @@ inline void contract_k(int n, int m, const double* p, double* k, const double* s
     }
 }
 
+/// Unique elements of a dense (ab|cd) into the packed eightfold layout.
+void compress_eri(const xt::xtensor<double, 4>& eri, int n, double* values)
+{
+#pragma omp parallel for schedule(dynamic)
+    for (int a = 0; a < n; ++a)
+    {
+        for (int b = 0; b <= a; ++b)
+        {
+            const auto ab = pair_index(a, b);
+            for (int c = 0; c <= a; ++c)
+            {
+                for (int d = 0; d <= c; ++d)
+                {
+                    const auto cd = pair_index(c, d);
+                    if (cd <= ab)
+                        values[pair_index(ab, cd)] = eri(a, b, c, d);
+                }
+            }
+        }
+    }
+}
+
+#ifdef ATV_HAS_MPI
+void sum_over_ranks(double* values, std::size_t size)
+{
+    // Only the calling thread enters MPI; OpenMP regions have
+    // completed. Chunk counts to stay within the portable MPI
+    // int-count interface.
+    for (std::size_t offset = 0; offset < size;)
+    {
+        const int count =
+            static_cast<int>(std::min(size - offset, static_cast<std::size_t>(std::numeric_limits<int>::max())));
+        MPI_Allreduce(MPI_IN_PLACE, values + offset, count, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        offset += count;
+    }
+}
+#endif
+
+/// Contract every stored integral, one canonical AO-pair row at a time.
+void contract_packed_rows(int n, int rank, int ranks, const double* eri, int mj, int mk, const double* pj,
+                          const double* pk, const double* sk, std::vector<std::vector<double>>& js,
+                          std::vector<std::vector<double>>& ks)
+{
+    const std::size_t nn = static_cast<std::size_t>(n) * n;
+#pragma omp parallel
+    {
+        const int tid = omp_get_thread_num();
+        js[tid].assign(nn * mj, 0.0);
+        ks[tid].assign(nn * mk, 0.0);
+        double* jt = js[tid].data();
+        double* kt = ks[tid].data();
+        const auto consume = [=](int a, int b, int c, int d, double v) {
+            if (v == 0.0)
+                return;
+            if (mj)
+                contract_j(n, mj, pj, jt, a, b, c, d, v);
+            if (mk)
+                contract_k(n, mk, pk, kt, sk, a, b, c, d, v);
+        };
+
+        // Schedule canonical AO-pair rows in small dynamic chunks, keeping
+        // heavy rows balanced across threads.
+#pragma omp for schedule(dynamic, 4)
+        for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(n) * (n + 1) / 2; ab += ranks)
+        {
+            const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
+            const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
+            const double* row = eri + ab * (ab + 1) / 2;
+            std::size_t cd = 0;
+            for (int c = 0; c <= a; ++c)
+            {
+                for (int d = 0; d <= (c == a ? b : c); ++d, ++cd)
+                    consume(a, b, c, d, row[cd]);
+            }
+        }
+    }
+}
+
 } // namespace
 
 void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, double omega, double threshold)
@@ -296,29 +375,14 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         // Screened quartets must read as zero. Let calloc supply zero
         // pages lazily instead of touching the entire S8 cache serially.
         static_assert(std::numeric_limits<double>::is_iec559);
+        // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): lazy zero pages, see above
         std::unique_ptr<double[], decltype(&std::free)> values(static_cast<double*>(std::calloc(count, sizeof(double))),
                                                                &std::free);
         if (!values)
             throw std::bad_alloc{};
         if (from_dense)
         {
-#pragma omp parallel for schedule(dynamic)
-            for (int a = 0; a < n_; ++a)
-            {
-                for (int b = 0; b <= a; ++b)
-                {
-                    const auto ab = pair_index(a, b);
-                    for (int c = 0; c <= a; ++c)
-                    {
-                        for (int d = 0; d <= c; ++d)
-                        {
-                            const auto cd = pair_index(c, d);
-                            if (cd <= ab)
-                                values[pair_index(ab, cd)] = ints.ERI(a, b, c, d);
-                        }
-                    }
-                }
-            }
+            compress_eri(ints.ERI, n_, values.get());
         }
         else
         {
@@ -466,7 +530,7 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spheri
             const auto ab = pair_index(i, j);
             std::copy_n(eri_.get() + pair_index(ab, 0), ab + 1, row);
             for (auto cd = ab + 1; cd < pairs; ++cd)
-                row[cd] = eri_[pair_index(cd, ab)];
+                row[cd] = eri_.get()[pair_index(cd, ab)];
             if (i != j)
                 std::copy_n(row, pairs, &eri(j, i, 0));
         }
@@ -545,12 +609,13 @@ std::optional<double> ExactJK::coulomb_cache_frobenius_bound() const
 void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const
 {
     const auto n = static_cast<std::size_t>(n_);
+    const double* const eri = eri_.get();
     std::size_t other = 0;
     for (std::size_t a = 0; a < n; ++a)
     {
         for (std::size_t b = 0; b <= a; ++b, ++other)
         {
-            const double value = eri_[pair_index(pair, other)];
+            const double value = eri[pair_index(pair, other)];
             ao[a * n + b] = value;
             ao[b * n + a] = value;
         }
@@ -592,8 +657,7 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
         compute_direct(requests, j_densities, k_densities, profile);
         return;
     }
-    int nt = 1;
-    nt = omp_get_max_threads();
+    const int nt = omp_get_max_threads();
     const std::size_t nn = static_cast<std::size_t>(n_) * n_;
     // Interleaved J and K densities (element-major) and their requests.
     std::vector<std::size_t> jr;
@@ -607,22 +671,22 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
     }
     const int mj = static_cast<int>(jr.size());
     const int mk = static_cast<int>(kr.size());
-    std::vector<double> dj_in(nn * mj);
-    std::vector<double> dk_in(nn * mk);
+    const auto interleave = [&](const std::vector<std::size_t>& rows) {
+        const std::size_t m = rows.size();
+        std::vector<double> packed(nn * m);
+        for (std::size_t t = 0; t < m; ++t)
+        {
+            const double* p = density(rows[t]);
+            for (std::size_t i = 0; i < nn; ++i)
+                packed[i * m + t] = p[i];
+        }
+        return packed;
+    };
+    const std::vector<double> dj_in = interleave(jr);
+    const std::vector<double> dk_in = interleave(kr);
     std::vector<double> scale(mk);
-    for (int t = 0; t < mj; ++t)
-    {
-        const double* p = density(jr[t]);
-        for (std::size_t i = 0; i < nn; ++i)
-            dj_in[i * mj + t] = p[i];
-    }
     for (int t = 0; t < mk; ++t)
-    {
-        const double* p = density(kr[t]);
-        for (std::size_t i = 0; i < nn; ++i)
-            dk_in[i * mk + t] = p[i];
         scale[t] = requests[kr[t]].k_scale;
-    }
     std::vector<std::vector<double>> js(nt);
     std::vector<std::vector<double>> ks(nt);
     if (!screened_.contract(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(), dk_in.data(),
@@ -630,43 +694,7 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
         !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(),
                                                    dk_in.data(), scale.data(), js, ks))
     {
-#pragma omp parallel
-        {
-            int tid = 0;
-            tid = omp_get_thread_num();
-            js[tid].assign(nn * mj, 0.0);
-            ks[tid].assign(nn * mk, 0.0);
-            double* jt = js[tid].data();
-            double* kt = ks[tid].data();
-            const double* pj = dj_in.data();
-            const double* pk = dk_in.data();
-            const double* sk = scale.data();
-            const int n = n_;
-            const auto consume = [=](int a, int b, int c, int d, double v) {
-                if (v == 0.0)
-                    return;
-                if (mj)
-                    contract_j(n, mj, pj, jt, a, b, c, d, v);
-                if (mk)
-                    contract_k(n, mk, pk, kt, sk, a, b, c, d, v);
-            };
-
-            // Schedule canonical AO-pair rows in small dynamic chunks, keeping
-            // heavy rows balanced across threads.
-#pragma omp for schedule(dynamic, 4)
-            for (std::int64_t ab = rank_; ab < static_cast<std::int64_t>(n_) * (n_ + 1) / 2; ab += ranks_)
-            {
-                const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
-                const int b = ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
-                const double* row = eri_.get() + ab * (ab + 1) / 2;
-                std::size_t cd = 0;
-                for (int c = 0; c <= a; ++c)
-                {
-                    for (int d = 0; d <= (c == a ? b : c); ++d, ++cd)
-                        consume(a, b, c, d, row[cd]);
-                }
-            }
-        }
+        contract_packed_rows(n_, rank_, ranks_, eri_.get(), mj, mk, dj_in.data(), dk_in.data(), scale.data(), js, ks);
     }
     const auto emit = [&](const std::vector<std::vector<double>>& parts, int m, int t, RealMatrix* out) {
         RealMatrix M = xt::zeros<double>({n_, n_});
@@ -677,18 +705,7 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
         }
 #ifdef ATV_HAS_MPI
         if (ranks_ > 1)
-        {
-            // Only the calling thread enters MPI; OpenMP regions have
-            // completed. Chunk counts to stay within the portable MPI
-            // int-count interface.
-            for (std::size_t offset = 0; offset < nn;)
-            {
-                const int count =
-                    static_cast<int>(std::min(nn - offset, static_cast<std::size_t>(std::numeric_limits<int>::max())));
-                MPI_Allreduce(MPI_IN_PLACE, M.data() + offset, count, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-                offset += count;
-            }
-        }
+            sum_over_ranks(M.data(), nn);
 #endif
         if (c2s_.size())
             M = transform_ao_matrix(M, xt::transpose(c2s_));

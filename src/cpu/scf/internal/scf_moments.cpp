@@ -45,7 +45,7 @@ void moment_block(const native::ShellBlock& A, const native::ShellBlock& B, doub
         B.n_cart != n_cart_of(B.l))
         throw std::invalid_argument("moment_block requires complete orbital shells through f");
     const int count = A.n_cart * B.n_cart;
-    std::fill(out, out + 10 * count, 0.0);
+    std::fill(out, out + std::ptrdiff_t{10} * count, 0.0);
     int ac[kMaxNCartOrbital][3];
     int bc[kMaxNCartOrbital][3];
     fill_cart_comps(A.l, ac);
@@ -146,7 +146,7 @@ ScfMoments::ScfMoments(const std::vector<native::Atom>& atoms, const std::vector
     const int nb = static_cast<int>(blocks.size());
 #pragma omp parallel for schedule(dynamic) reduction(+ : sum[ : 9])
     for (int a = 0; a < nb; ++a)
-    {
+    { // NOLINT(openmp-exception-escape): blocks_from_shells makes complete orbital shells
         double buf[10 * block_size];
         const auto& A = blocks[a];
         for (int b = 0; b <= a; ++b)

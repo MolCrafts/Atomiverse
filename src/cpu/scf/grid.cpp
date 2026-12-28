@@ -6,7 +6,6 @@
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 
-#include <algorithm>
 #include <type_traits>
 #include <xsimd/xsimd.hpp>
 
@@ -150,8 +149,11 @@ double bragg_slater_radius(int Z)
 // been removed -- they produced wrong weight distributions for spherical
 // harmonics. See the `MolecularGrid` constructor below for the dispatch.
 
+namespace
+{
+
 // Treutler-Ahlrichs ξ (H through Rn).
-static double treutler_ahlrichs_xi(int Z, GridLevel level)
+double treutler_ahlrichs_xi(int Z, GridLevel level)
 {
     static constexpr double xi[] = {1.0,  0.8, 0.9, 1.8, 1.4, 1.3, 1.1, 0.9,  0.9,  0.9,  0.9, 1.4,  1.3,  1.3,  1.2,
                                     1.1,  1.0, 1.0, 1.0, 1.5, 1.4, 1.3, 1.2,  1.2,  1.2,  1.2, 1.2,  1.2,  1.1,  1.1,
@@ -167,7 +169,7 @@ static double treutler_ahlrichs_xi(int Z, GridLevel level)
 // Entries not listed here use the same Angstrom values as the table above. The
 // Bohr conversion of this table is fixed, because the absolute radius sets the
 // pruning boundaries.
-static double bragg_radius(int Z)
+double bragg_radius(int Z)
 {
     constexpr double angstrom_in_bohr = 1.0 / 0.52917721092;
     switch (Z)
@@ -196,7 +198,7 @@ static double bragg_radius(int Z)
 // 3D-space integral of f(r) over the radial axis is sum_i w_i * f(r_i) after
 // inserting the solid angle. Fine includes 4*pi here, and keeps the
 // multiplication order.
-static std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z, GridLevel level)
+std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z, GridLevel level)
 {
     std::vector<RadialPoint> pts(n);
     double xi = treutler_ahlrichs_xi(Z, level);
@@ -227,6 +229,8 @@ static std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z, Grid
     }
     return pts;
 }
+
+} // namespace
 
 // ── Mura-Knowles radial quadrature ─────────────────────────────────────
 // Reference: Mura & Knowles, JCP 104, 9848 (1996), equation (5).
@@ -296,15 +300,18 @@ std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R)
 //     rad_i/rad_j), clamped to |a| <= 1/2.
 // In all cases the adjustment is nu = mu + a (1 - mu^2).
 
+namespace
+{
+
 // Becke step function: f(μ) = 1.5μ - 0.5μ³ (one iteration).
 template <class V>
-static V becke_step(V mu)
+V becke_step(V mu)
 {
     return (3.0 - mu * mu) * mu * 0.5;
 }
 
 // Both partition and response use the same level-dependent size adjustment.
-static double becke_size_adjust(int Z_a, int Z_b, GridLevel level)
+double becke_size_adjust(int Z_a, int Z_b, GridLevel level)
 {
     double a = 0.0;
     if (level == GridLevel::Fine)
@@ -327,8 +334,8 @@ static double becke_size_adjust(int Z_a, int Z_b, GridLevel level)
 // Becke cell weights at r. Fine returns the raw cell products and
 // reciprocal sum separately to preserve the rounding of the weights. The legacy
 // grids normalize in place and return 1.
-static double becke_raw_weights(const native::Atom* atoms, int natm, double rx, double ry, double rz, double* weights,
-                                GridLevel level = GridLevel::SG0)
+double becke_raw_weights(const native::Atom* atoms, int natm, double rx, double ry, double rz, double* weights,
+                         GridLevel level = GridLevel::SG0)
 {
     if (natm == 1)
     {
@@ -408,7 +415,7 @@ static double becke_raw_weights(const native::Atom* atoms, int natm, double rx, 
 // Resolve a requested Lebedev order to the tabulated grid pointer and its
 // point count. Recognizes {6, 38, 50, 86, 110, 194, 266, 302, 350, 434,
 // 590, 770}; non-tabulated values round DOWN to the next supported order.
-static void resolve_lebedev_grid(int order, const lebedev::Point*& pts, int& n_pts)
+void resolve_lebedev_grid(int order, const lebedev::Point*& pts, int& n_pts)
 {
     if (order >= 770)
     {
@@ -480,7 +487,7 @@ struct SG1Alpha
     double a1, a2, a3, a4;
 };
 
-static SG1Alpha sg1_alpha(int Z)
+SG1Alpha sg1_alpha(int Z)
 {
     if (Z <= 2)
         return {0.25, 0.5, 1.0, 4.5}; // H, He
@@ -491,11 +498,13 @@ static SG1Alpha sg1_alpha(int Z)
 
 // SG-1 atom-size radius: R = 1/2 * Bragg-Slater radius, EXCEPT hydrogen,
 // which keeps the full Bragg-Slater radius (no 1/2 factor).
-static double sg1_atom_radius(int Z)
+double sg1_atom_radius(int Z)
 {
     double R = bragg_slater_radius(Z);
     return (Z == 1) ? R : 0.5 * R;
 }
+
+} // namespace
 
 // ── lebedev_order_for_shell ─────────────────────────────────────────────
 
@@ -591,7 +600,7 @@ std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial, int n
     const auto radial =
         level == GridLevel::SG1 ? radial_grid_euler_maclaurin(nr, radius) : radial_grid_treutler_ahlrichs(nr, z, level);
     std::vector<GridPoint> points;
-    points.reserve(nr * (level == GridLevel::Fine ? 434 : n_angular));
+    points.reserve(static_cast<std::size_t>(nr) * (level == GridLevel::Fine ? 434 : n_angular));
     for (int ir = 0; ir < nr; ++ir)
     {
         const auto& r = radial[ir];
@@ -819,13 +828,14 @@ std::vector<GridPoint> internal::BeckeGrid::raw_points(int n_radial, int n_angul
         std::vector<double> weights(atoms_.size());
         for (auto& p : result)
         {
-            becke_raw_weights(atoms_.data(), atoms_.size(), p.x, p.y, p.z, weights.data(), level_);
+            becke_raw_weights(atoms_.data(), static_cast<int>(atoms_.size()), p.x, p.y, p.z, weights.data(), level_);
             p.weight = p.volume * weights[p.parent_atom];
         }
     }
     return result;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one tile loop over atom pairs, in vector lanes
 void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, double* dw,
                                    double* normalized_weights) const
 {
@@ -841,9 +851,9 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
         double* xyz = scratch.data();
         double* dist = xyz + 3 * stride;
         double* norm = dist + natm * stride;
-        double* raw = norm + 3 * natm * stride;
+        double* raw = norm + std::size_t{3} * natm * stride;
         double* dp = raw + natm * stride;
-        std::fill(dp, dp + 3 * natm * natm * stride, 0.0);
+        std::fill(dp, dp + std::size_t{3} * natm * natm * stride, 0.0);
         const auto DP = [&](int a, int b, int d, std::size_t i) { return dp + ((a * natm + b) * 3 + d) * stride + i; };
         for (std::size_t i = 0; i < n; ++i)
         {
@@ -861,7 +871,7 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
                 const auto r = sqrt(x * x + y * y + z * z);
                 const auto inv = response_inverse(r);
                 lanes.store(dist + a * stride + i, r);
-                lanes.store(norm + (a * 3) * stride + i, x * inv);
+                lanes.store(norm + (static_cast<std::size_t>(a) * 3) * stride + i, x * inv);
                 lanes.store(norm + (a * 3 + 1) * stride + i, y * inv);
                 lanes.store(norm + (a * 3 + 2) * stride + i, z * inv);
                 lanes.store(raw + a * stride + i, V(1.0));
@@ -936,7 +946,10 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
                     lanes.store(xyz + i, value);
                 });
                 for (std::size_t i = 0; i < n; ++i)
-                    dw[(tile.start + i) * natm * 3 + a * 3 + d] = xyz[i] * points[tile.start + i].volume;
+                {
+                    dw[(tile.start + i) * natm * 3 + static_cast<std::size_t>(a) * 3 + d] =
+                        xyz[i] * points[tile.start + i].volume;
+                }
             }
         }
     };
@@ -965,11 +978,8 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
 // GridLevel::SG0 the legacy uniform-order Treutler-Ahlrichs path is
 // reproduced verbatim.
 MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int n_radial, int n_angular)
+    : n_radial(radial_count(level, natm > 0 ? atoms[0].Z : 1, n_radial)), n_angular(n_angular)
 {
-
-    this->n_radial = radial_count(level, natm > 0 ? atoms[0].Z : 1, n_radial);
-    this->n_angular = n_angular;
-
     if (level == GridLevel::Fine)
     {
         points = internal::BeckeGrid(atoms, natm, level).raw_points(n_radial, n_angular);
@@ -1007,7 +1017,7 @@ double becke_weight_derivative(const native::Atom* atoms, int natm, double rx, d
 {
     if (natm <= 1)
     {
-        std::fill(dw_out, dw_out + 3 * natm, 0.0);
+        std::fill(dw_out, dw_out + std::ptrdiff_t{3} * natm, 0.0);
         return 1.0;
     }
     const GridPoint point{rx, ry, rz, 0.0, parent, 1.0};

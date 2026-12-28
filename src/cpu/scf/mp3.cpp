@@ -131,7 +131,8 @@ MP3Evaluation evaluate_mp3(const xt::xtensor<double, 4>& g, const xt::xtensor<do
     }
 
     double e3_error = 0.0;
-    const auto screened_gram = [&](const RealMatrix& t, bool transpose, const auto& interaction, double dt, double dv, double weight) {
+    const auto screened_gram = [&](const RealMatrix& t, bool transpose, const auto& interaction, double dt, double dv,
+                                   double weight) {
         double v_squared = 0.0;
         const double energy = gram_energy(t, transpose, scratch, [&](int row, int col) {
             const double v = interaction(row, col);

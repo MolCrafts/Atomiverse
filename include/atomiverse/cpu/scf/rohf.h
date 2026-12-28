@@ -6,6 +6,7 @@
 #include <string>
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
+#include <string_view>
 
 namespace ATV::cpu::scf
 {
@@ -56,7 +57,7 @@ class ROHF : public MeanFieldMethod<ROHF>
     /// @param charge  Molecular charge [e].
     /// @throws std::invalid_argument for electron counts out of range.
     ROHF(BasisSet basis, int n_alpha, int n_beta, int charge = 0);
-    std::string name() const { return "rohf"; }
+    [[nodiscard]] std::string_view name() const { return "rohf"; }
 };
 
 } // namespace ATV::cpu::scf

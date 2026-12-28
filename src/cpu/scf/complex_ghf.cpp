@@ -197,6 +197,7 @@ ComplexGHF::ComplexGHF(BasisSet basis_in, int charge_in, double tol_in, int max_
     this->build();
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
 ComplexGHF::~ComplexGHF()
 {
     if (loop_)
@@ -205,6 +206,7 @@ ComplexGHF::~ComplexGHF()
     this->shutdown();
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver bound to a Runtime has to end the program
 ComplexGHF::ComplexGHF(ComplexGHF&&) noexcept = default;
 
 void ComplexGHF::destroy_on(cpu::Runtime& rt)

@@ -141,8 +141,8 @@ class ScfGradient
     ///        needs all four spin blocks; null for every other spin treatment.
     /// @return Forces [eV/Å] + energy [eV].
     GradientResult assemble_(const Frame& frame, const internal::IntegralView& integrals,
-                             const xt::xtensor<double, 2>& P_total, const xt::xtensor<double, 2>& P_alpha,
-                             const xt::xtensor<double, 2>& P_beta, const xt::xtensor<double, 2>& W, double e_ha,
+                             const xt::xtensor<double, 2>& P, const xt::xtensor<double, 2>& Pa,
+                             const xt::xtensor<double, 2>& Pb, const xt::xtensor<double, 2>& W, double e_scf_ha,
                              const SlaterDeterminant* generalized_det) const;
 
     MeanFieldType method_; ///< HF or KS mean field.
