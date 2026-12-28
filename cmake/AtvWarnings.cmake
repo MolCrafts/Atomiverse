@@ -9,7 +9,10 @@ option(
 set(ATV_SANITIZE "" CACHE STRING "Sanitizers of the C++ code, e.g. address,undefined")
 
 if(NOT MSVC)
-    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wshadow>")
+    # missing-field-initializers: a value type gives every member a default, and a caller names only what differs.
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wshadow;-Wno-missing-field-initializers>"
+    )
     if(ATV_WARNINGS_AS_ERRORS)
         add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Werror>")
     endif()
