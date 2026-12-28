@@ -1385,7 +1385,7 @@ def main() -> int:
                 td_conv_tol=td.conv_tol,
                 td_max_cycle=td.max_cycle,
             )
-        if m == "rks-tda":
+        if m == "rks-tda" or chain:
             # Davidson tests squared norms. Keep independent corrections
             # through the requested residual tolerance.
             td.lindep = min(td.lindep, (td.conv_tol * 1e-3) ** 2)
