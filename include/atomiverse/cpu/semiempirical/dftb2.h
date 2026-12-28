@@ -219,7 +219,7 @@ class DFTB2 : public cpu::Semiempirical,
     bool d3_periodic = false;
     /// @brief Include Axilrod–Teller–Muto triples (s9 = 1) when d3 is enabled.
     bool d3_atm = false;
-    /// @brief Common pair, coordination and ATM edge cutoff [Å]. Default 49.8485 Å = 94.2 Bohr,
+    /// @brief Pair cutoff (coordination and ATM capped at 40 Bohr) [Å]. Default 49.8485 Å = 94.2 Bohr,
     ///        the legacy `dftd3` `rthr` convention.
     ///
     /// Irrelevant for an isolated cluster (every pair is inside it), but it
@@ -304,8 +304,9 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
     /// @param electronic_temperature Restricted molecular Fermi temperature [K].
+    /// @param d3_atm Include ATM triples (requires d3 when evaluating).
     explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1,
-                   double electronic_temperature = 0);
+                   double electronic_temperature = 0, bool d3_atm = false);
     /// @brief Restricted Gamma occupations.
     /// @return Electrons per orbital, empty outside restricted Gamma.
     const std::vector<double>& occupations() const { return occupations_; }

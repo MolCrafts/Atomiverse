@@ -711,6 +711,8 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
 
     const double rcut = rcut_bohr;
     const double rcut2 = rcut * rcut;
+    // simple-dftd3 limits coordination and ATM edges to 40 Bohr.
+    const double cn2 = cp2k_cn ? rcut2 : std::min(rcut2, 1600.0);
 
     // Pair lattice sum: extra image shell so |R_i−R_j−T| ≤ rcut is complete.
     int m[3] = {0, 0, 0};
@@ -736,7 +738,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                         const double dz =
                             pos_bohr[i][2] - pos_bohr[j][2] - tz * cell_bohr[2];
                         const double r2 = dx * dx + dy * dy + dz * dz;
-                        if (r2 > rcut2 || r2 < 1.0e-12)
+                        if (r2 > cn2 || r2 < 1.0e-12)
                             continue;
                         const double rab = std::sqrt(r2);
                         double cnab, dcnab;
@@ -798,7 +800,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                         const double r2 = rx * rx + ry * ry + rz * rz;
                         if (r2 > rcut2 || r2 <= 1.0e-6)
                             continue;
-                        if (grimme_atm)
+                        if (grimme_atm && r2 <= cn2)
                             images[i].push_back({j, r2, {-rx, -ry, -rz}});
                         const double dr = std::sqrt(r2);
                         const double r6 = r2 * r2 * r2;
@@ -857,7 +859,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
     }
 
     if (grimme_atm) {
-        accumulate_grimme_atm(images, pairs, rcut2, energy, res, dEdCN);
+        accumulate_grimme_atm(images, pairs, cn2, energy, res, dEdCN);
     } else if (calculate_c9) {
         // D3 ATM uses s9 = s6 (CP2K qs_dispersion_d3), independent of BJ s8.
         accumulate_atm_c9(Z, pos_bohr, cell_bohr, periodic, params, cn, rcut,

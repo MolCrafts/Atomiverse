@@ -601,9 +601,9 @@ void bind_semiempirical(nb::module_& m) {
         "for the gradient; the same object is a force source for MD and "
         "geometry optimisation.")
         .def(
-            nb::init<DftbSkSet, int, int, double>(), nb::arg("sk_set"),
+            nb::init<DftbSkSet, int, int, double, bool>(), nb::arg("sk_set"),
             nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
-            nb::arg("electronic_temperature") = 0.,
+            nb::arg("electronic_temperature") = 0., nb::arg("d3_atm") = false,
             "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
             "or DftbSkSet.threeob), net molecular charge [e] and spin "
             "multiplicity 2S+1 and electronic_temperature [K]. "
@@ -676,7 +676,7 @@ void bind_semiempirical(nb::module_& m) {
         .def_rw("d3_atm", &DFTB2::d3_atm,
                 "Include Axilrod-Teller-Muto triples (s9=1) when d3 is on.")
         .def_rw("d3_cutoff", &DFTB2::d3_cutoff,
-                "Common D3 pair, coordination and triple edge cutoff [Å].")
+                "D3 pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
         .def_rw("d3_s6", &DFTB2::d3_s6, "D3 C6 scale (dimensionless).")
         .def_rw("d3_s8", &DFTB2::d3_s8, "D3 C8 scale (dimensionless).")
         .def_rw("d3_a1", &DFTB2::d3_a1, "BJ radius scale (dimensionless).")

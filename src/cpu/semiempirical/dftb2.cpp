@@ -2677,9 +2677,9 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
 }
 
 DFTB2::DFTB2(DftbSkSet set, int net_charge, int spin_multiplicity,
-             double temperature)
+             double temperature, bool atm)
     : sk_set(set), charge(net_charge), multiplicity(spin_multiplicity),
-      electronic_temperature(temperature),
+      electronic_temperature(temperature), d3_atm(atm),
       workspace_(std::make_unique<Workspace>(*this)) {
     if (!std::isfinite(temperature) || temperature < 0
         || (temperature > 0 && multiplicity != 1))
@@ -2886,6 +2886,8 @@ void DFTB2::publish(Frame& frame, bool forces, bool stress,
 
 void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
                     bool history_step, Runtime* host) {
+    if (d3_atm && !d3)
+        throw std::invalid_argument("DFTB2: d3_atm requires d3=true");
     if (units::needs_conversion(f, "electronic")) {
         auto native = units::convert(f, "electronic");
         std::optional<Runtime::ScopedFrame> binding;

@@ -43,7 +43,7 @@ def main():
                 d.boundary = av.DftbBoundary.cluster
             d.d3_periodic = periodic
             d.d3 = flag != "off"
-            d.d3_atm = flag != "No"
+            d.d3_atm = flag == "Yes"
             if pin["cutoff_bohr"] == 40:
                 d.d3_cutoff = 40 * pin["angstrom_per_bohr"]
             av.Evaluate(units="metal").set_evaluator(d).run(frame)
@@ -81,7 +81,8 @@ def main():
                 )
         if periodic:
             # Differentiate the isolated ATM contribution under xx strain.
-            step = 1e-5
+            # The nearest water image crosses the cutoff at 9.85e-7 strain.
+            step = 2e-7
             energies = []
             for stretch in (1 - step, 1 + step):
                 scaled = xyz.copy()

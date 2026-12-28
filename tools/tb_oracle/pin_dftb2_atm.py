@@ -20,6 +20,8 @@ def main():
     files = [template, *(sk / f"{a}-{b}.skf" for a in "OH" for b in "OH")]
     records = []
     for path in sorted(args.input.glob("*.gen")):
+        if path.stem == "benzene":  # Carbon uses the standalone dispersion pin.
+            continue
         geometry = path.read_text()
         n, kind = geometry.splitlines()[0].split()
         deck = template.read_text().replace("PLACEHOLDER_SK_DIR", str(sk))

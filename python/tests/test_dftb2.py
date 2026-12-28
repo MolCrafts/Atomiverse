@@ -117,3 +117,9 @@ def test_d3_options():
     d.d3_cutoff = 20.0
     d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2 = 0, 1, 2, 3
     assert (d.d3_cutoff, d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2) == (20, 0, 1, 2, 3)
+
+
+def test_atm_requires_dispersion(hydrogen):
+    d = av.DFTB2(av.DftbSkSet.mio, d3_atm=True)
+    with pytest.raises(ValueError, match="d3_atm requires d3"):
+        d.run(hydrogen)

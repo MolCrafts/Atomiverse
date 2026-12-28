@@ -70,10 +70,9 @@ frame = molpy.Frame({"atoms": {
 }})
 frame.box = molpy.Box.cube(20.)
 frame.meta["units_style"] = "electronic"
-d = av.DFTB2(av.DftbSkSet.mio)
+d = av.DFTB2(av.DftbSkSet.mio, d3_atm=True)
 d.boundary = av.DftbBoundary.cluster
 d.d3 = True
-d.d3_atm = True
 d.d3_cutoff = 40 * 0.529177210903
 forces = d.forces(frame)
 print(d.last_e_disp())  # BJ plus ATM, eV
@@ -81,9 +80,9 @@ print(d.last_e_disp())  # BJ plus ATM, eV
 
 For periodic water set `d.boundary = av.DftbBoundary.lattice` and
 `d.d3_periodic = True` before the solve. The image sum requires an
-orthorhombic box. The common cutoff in Å applies to coordination numbers,
-pairs and all three triangle edges. Match both `Cutoff` and `CutoffCN` in
-DFTB+ to this same distance in Bohr. The default is about 49.85 Å.
+orthorhombic box. The pair cutoff in Å also bounds coordination numbers,
+and all three triangle edges. These have an additional 40 Bohr cap. Match `Cutoff` in
+DFTB+ to the pair distance in Bohr and set `CutoffCN` to the capped value. The default is about 49.85 Å.
 Check cutoff convergence carefully because the number of candidate triples
 grows quadratically with the number of images inside the cutoff.
 
@@ -713,7 +712,7 @@ frame = molpy.Frame({"atoms": atoms})
 frame.box = molpy.Box.cube(7.0)
 frame.meta["units_style"] = "electronic"
 
-d = av.DFTB2(av.DftbSkSet.mio)
+d = av.DFTB2(av.DftbSkSet.mio, d3_atm=True)
 d.boundary = av.DftbBoundary.lattice
 d.k_mesh = (3, 1, 1)
 d.k_time_reversal = True
