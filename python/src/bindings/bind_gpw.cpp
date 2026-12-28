@@ -62,15 +62,15 @@ struct PeriodicGpw {
 
     PeriodicGpw(std::vector<Kind> kinds, double cutoff, const std::string& xc,
                 double tol, int max_iter, int depth, double eps,
-                std::optional<ATV::pw::D2> dispersion, std::array<bool, 3> axes,
-                std::array<int, 3> mesh = {1, 1, 1},
+                double residual, std::optional<ATV::pw::D2> dispersion,
+                std::array<bool, 3> axes, std::array<int, 3> mesh = {1, 1, 1},
                 std::vector<std::array<double, 3>> points = {},
                 std::vector<double> weights = {}, int alpha = 0, int beta = 0,
                 double width = 0, int extra = 0, double mix = 0.5,
-                double residual = 1e-5, bool grid_local = true,
-                bool gamma_centered = false, bool time_reversal = true,
-                bool nonperiodic = false, int ngrids = 1,
-                double rel_cutoff = 40., bool mt_wrap_products = false)
+                bool grid_local = true, bool gamma_centered = false,
+                bool time_reversal = true, bool nonperiodic = false,
+                int ngrids = 1, double rel_cutoff = 40.,
+                bool mt_wrap_products = false)
         : solver(std::move(kinds), cutoff, xc_from_name(xc), {},
                  std::move(dispersion)) {
         require_gpw_xc(solver.xc);
@@ -86,6 +86,9 @@ struct PeriodicGpw {
             throw std::invalid_argument(
                 "Require positive finite cutoff_ry, tol and max_iter, "
                 "diis_depth >= 0 and 0 < eps_default < 1");
+        if (!std::isfinite(residual) || residual <= 0)
+            throw std::invalid_argument("Require positive finite residual_tol");
+        solver.residual_tol = residual;
         solver.stress_axes = axes;
         if constexpr (std::is_same_v<Method, GpwDft>) {
             if (std::any_of(mesh.begin(), mesh.end(),
@@ -103,10 +106,6 @@ struct PeriodicGpw {
                 throw std::invalid_argument(
                     "n_alpha + n_beta exceeds the supported electron count");
             std::copy(mesh.begin(), mesh.end(), solver.k_mesh);
-            if (!std::isfinite(residual) || residual <= 0)
-                throw std::invalid_argument(
-                    "Require positive finite residual_tol");
-            solver.residual_tol = residual;
             solver.k_gamma_centered = gamma_centered;
             solver.k_time_reversal = time_reversal;
             solver.k_points = std::move(points);
@@ -144,7 +143,8 @@ struct PeriodicGpw {
             const int* z = work.span(ATV::kAtom_atomic_number);
             if (species.empty())
                 throw std::logic_error(
-                    "Call build(frame) before run or forces");
+                    "Call build(frame) before calc_energy, calc_forces or "
+                    "calc_stress");
             if (!std::equal(species.begin(), species.end(), z,
                             z + work.nlocal()))
                 throw std::invalid_argument(
@@ -190,7 +190,9 @@ void bind_method(nb::module_& m, const char* name) {
               "one "
               "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is "
               "the "
-              "Gaussian screening threshold. dispersion accepts "
+              "Gaussian screening threshold. residual_tol bounds the SCF "
+              "commutator residual in Ha; tighten it with tol for precise "
+              "forces. dispersion accepts "
               "atomiverse.pw.D2 "
               "with an inclusive cutoff in Bohr. stress_axes selects x, y and "
               "z.");
@@ -212,23 +214,22 @@ void bind_method(nb::module_& m, const char* name) {
             "exchange.");
         method.def(
             nb::init<std::vector<Kind>, double, const std::string&, double, int,
-                     int, double, std::optional<ATV::pw::D2>,
+                     int, double, double, std::optional<ATV::pw::D2>,
                      std::array<bool, 3>, std::array<int, 3>,
                      std::vector<std::array<double, 3>>, std::vector<double>,
-                     int, int, double, int, double, double, bool, bool, bool,
-                     bool, int, double, bool>(),
+                     int, int, double, int, double, bool, bool, bool, bool, int,
+                     double, bool>(),
             nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
             nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
             nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
-            nb::arg("dispersion") = nb::none(),
+            nb::arg("residual_tol") = 1e-5, nb::arg("dispersion") = nb::none(),
             nb::arg("stress_axes") = std::array<bool, 3>{true, true, true},
             nb::arg("k_mesh") = std::array<int, 3>{1, 1, 1},
             nb::arg("k_points") = std::vector<std::array<double, 3>>{},
             nb::arg("k_point_weights") = std::vector<double>{},
             nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
             nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
-            nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5,
-            nb::arg("local_pp_on_grid") = true,
+            nb::arg("mix") = 0.5, nb::arg("local_pp_on_grid") = true,
             nb::arg("k_gamma_centered") = false,
             nb::arg("k_time_reversal") = true, nb::arg("nonperiodic") = false,
             nb::arg("ngrids") = 1, nb::arg("rel_cutoff") = 40.,
@@ -236,12 +237,12 @@ void bind_method(nb::module_& m, const char* name) {
     } else {
         method.def(
             nb::init<std::vector<Kind>, double, const std::string&, double, int,
-                     int, double, std::optional<ATV::pw::D2>,
+                     int, double, double, std::optional<ATV::pw::D2>,
                      std::array<bool, 3>>(),
             nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
             nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
             nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
-            nb::arg("dispersion") = nb::none(),
+            nb::arg("residual_tol") = 1e-5, nb::arg("dispersion") = nb::none(),
             nb::arg("stress_axes") = std::array<bool, 3>{true, true, true});
     }
     method

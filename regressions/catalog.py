@@ -235,7 +235,7 @@ def _pw(frame, want):
 
 def _gpw(**options):
     kind = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
-    return atv.gpw.GpwDft([kind], 400, "PBE", tol=1e-9, **options)
+    return atv.gpw.GpwDft([kind], 400, "PBE", tol=1e-9, residual_tol=1e-8, **options)
 
 
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.

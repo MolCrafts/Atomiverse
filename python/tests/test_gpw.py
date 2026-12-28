@@ -393,6 +393,19 @@ def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     assert method.last_result.e_disp == result.e_disp
 
 
+@pytest.mark.skipif(not hasattr(gpw, "CudaGpwDft"), reason="CPU build")
+def test_devices_agree_on_forces_at_a_tight_residual(h):
+    with pytest.raises(ValueError, match="residual_tol"):
+        gpw.CudaGpwDft([h], 80, "PBE", residual_tol=0)
+    forces = []
+    for method_type in (GpwDft, gpw.CudaGpwDft):
+        frame = hydrogen()
+        method = method_type([h], 80, "PBE", tol=1e-10, residual_tol=1e-9)
+        method.build(frame)
+        forces.append(method.calc_forces(frame))
+    np.testing.assert_allclose(forces[1], forces[0], rtol=0, atol=1e-7)
+
+
 def test_spectral_inputs(h):
     from atomiverse.gpw import Bands, Dos, integrate_dos_to
 
