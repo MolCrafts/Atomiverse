@@ -15,6 +15,8 @@ class GFN0 final : public Semiempirical
     /// @param charge Net molecular charge [e].
     explicit GFN0(int charge = 0);
     GFN0(GFN0&&) noexcept;
+    GFN0(const GFN0&) = delete;
+    GFN0& operator=(const GFN0&) = delete;
     ~GFN0() override;
 
     /// @brief Net molecular charge, the constraint of the charge equilibration.

@@ -135,7 +135,7 @@ template <class Result>
 void Polarization<Result>::retrieve(const BuildContext& ctx)
 {
     auto* device = records_.at(&ctx.runtime).get();
-    Record<Result> record;
+    Record<Result> record{};
     ATV_CUDA_CHECK(cudaMemcpy(&record, device, sizeof(record), cudaMemcpyDeviceToHost));
     if (record.invalid_volume || record.triclinic)
     {

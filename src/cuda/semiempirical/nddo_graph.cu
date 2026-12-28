@@ -142,20 +142,13 @@ struct BlockJacobi
     int *info, *round, *more, *order;
 
     BlockJacobi(int n, double* storage)
+        : size(((n + width - 1) / width) * width), a(storage), vectors(a + square(size)),
+          packed(vectors + square(size)), product(packed + 2 * square(size)), pivots(product + 2 * square(size)),
+          levels(pivots + width * size), info(reinterpret_cast<int*>(levels + size)), round(info + size / width),
+          more(round + 1), order(more + 1)
     {
-        size = ((n + width - 1) / width) * width;
-        const std::size_t square = static_cast<std::size_t>(size) * size;
-        a = storage;
-        vectors = a + square;
-        packed = vectors + square;
-        product = packed + 2 * square;
-        pivots = product + 2 * square;
-        levels = pivots + width * size;
-        info = reinterpret_cast<int*>(levels + size);
-        round = info + size / width;
-        more = round + 1;
-        order = more + 1;
     }
+    static std::size_t square(std::size_t size) { return size * size; }
     static std::size_t bytes(std::size_t size)
     {
         return (6 * size * size + (width + 1) * size) * sizeof(double) +
@@ -336,7 +329,7 @@ __global__ void repeat_jacobi(BlockJacobi b, NddoMetrics* m, cudaGraphConditiona
     ++*b.round;
     if (*b.more && *b.round >= 32 * (2 * b.size / width - 1))
         m->eigen_info = 1;
-    cudaGraphSetConditional(loop, ((*b.more) != 0) && (m->eigen_info == 0));
+    cudaGraphSetConditional(loop, static_cast<unsigned int>(*b.more != 0 && m->eigen_info == 0));
     *b.more = 0;
 }
 
@@ -379,8 +372,10 @@ __global__ void gather_vectors(BlockJacobi b, int n, double* c, const NddoMetric
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     int j = blockIdx.y;
     if (i < n)
+    {
         c[i + j * n] =
             m->eigen_info ? static_cast<double>(i == j) : b.vectors[i + static_cast<std::size_t>(b.order[j]) * b.size];
+    }
 }
 
 } // namespace
@@ -421,7 +416,7 @@ void NddoWorkspace::setup_solver()
         ATV_CUDA_CHECK(device_malloc(&eigen_work, total));
 }
 
-void NddoWorkspace::diagonalize_restricted(cudaStream_t stream)
+void NddoWorkspace::diagonalize_restricted(cudaStream_t stream) const
 {
     if (n <= capture_limit)
     {
@@ -431,9 +426,10 @@ void NddoWorkspace::diagonalize_restricted(cudaStream_t stream)
                                             eigen_bytes, nullptr, 0, &metrics->eigen_info, 1));
         return;
     }
-    BlockJacobi b(n, eigen_work + eigen_bytes / sizeof(double));
+    const std::size_t eigen_size = eigen_bytes / sizeof(double);
+    BlockJacobi b(n, eigen_work + eigen_size);
     const dim3 grid(grid_size(b.size), b.size);
-    cudaStreamCaptureStatus status;
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     cudaGraph_t body = nullptr;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &body));
     cudaGraphConditionalHandle inner = 0;
@@ -526,8 +522,7 @@ void NddoWorkspace::setup_observers(const Plan<cuda::Component>& plan, int cap)
         if (slot.ops.size() > 1 && (slot.ops.front().component != &stages[check]))
             throw std::invalid_argument("CUDA NDDO components must follow the Check stage");
     }
-    const bool observed =
-        std::any_of(plan.slots.begin(), plan.slots.end(), [](const auto& slot) { return slot.ops.size() > 1; });
+    const bool observed = std::ranges::any_of(plan.slots, [](const auto& slot) { return slot.ops.size() > 1; });
     if (observed ? check_capacity >= cap : !checks)
         return;
     invalidate_graph();
@@ -584,8 +579,8 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
     // Gram product scratch after that reset and before entering capture.
     if (n > capture_limit)
     {
-        check_blas(cublasSetWorkspace(blas, eigen_work + BlockJacobi::blas_offset(n, eigen_bytes) / sizeof(double),
-                                      BlockJacobi::blas_bytes));
+        const std::size_t offset = BlockJacobi::blas_offset(n, eigen_bytes) / sizeof(double);
+        check_blas(cublasSetWorkspace(blas, eigen_work + offset, BlockJacobi::blas_bytes));
     }
     auto capture_loop = [&](cudaGraphExec_t& executable, bool response) {
         cudaGraph_t definition = nullptr;
@@ -630,9 +625,11 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
                     {
                         // Only the large block Jacobi path needs acceleration.
                         // Its temporary matrices are idle until diagonalization.
-                        auto* storage = eigen_work + eigen_bytes / sizeof(double);
+                        const std::size_t eigen_size = eigen_bytes / sizeof(double);
+                        auto* storage = eigen_work + eigen_size;
                         BlockJacobi b(n, storage);
-                        auto* errors = storage + BlockJacobi::bytes(b.size) / sizeof(double);
+                        const std::size_t jacobi_size = BlockJacobi::bytes(b.size) / sizeof(double);
+                        auto* errors = storage + jacobi_size;
                         const int nn = n * n;
                         auto* focks = errors + static_cast<std::size_t>(history) * nn;
                         const double one = 1;
@@ -736,7 +733,7 @@ void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap)
                 stream,
                 [](void* data) {
                     auto& w = *static_cast<NddoWorkspace*>(data);
-                    std::lock_guard lock(w.mutex);
+                    std::scoped_lock lock(w.mutex);
                     ++w.retired;
                     if (!w.host_metrics->enabled)
                         w.terminal = w.retired;

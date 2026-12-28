@@ -72,6 +72,7 @@ __global__ void onsite_terms(G g, int nat)
 // One thread per lower triangular shell pair. Each AO pair shares its
 // Gaussian factor across the overlap and all three derivatives.
 template <bool deriv>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a pair of shells
 __global__ void matrices(G g, int m, int n)
 {
     const int ij = blockIdx.x * blockDim.x + threadIdx.x;

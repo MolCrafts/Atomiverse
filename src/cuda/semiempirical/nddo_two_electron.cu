@@ -26,6 +26,7 @@ __device__ void add_symmetric(double* fock, int n, int i, int j, double v)
 }
 
 template <bool Contract, bool Cached = false>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a pair; its phases share the integrals
 __global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
                             const double* density, const double* spin_density, double* output, int* status,
                             double spin_scale, bool both_spins, const double* tiles)
@@ -51,14 +52,14 @@ __global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x, const
             const double dz = z[j] - z[i];
             const double r = sqrt(dx * dx + dy * dy + dz * dz);
             invalid = !isfinite(r) || r < 1e-12;
-            for (int k = 0; k < 22; ++k)
-                ri[k] = 0.0;
+            for (double& integral : ri)
+                integral = 0.0;
             if (!invalid)
             {
                 detail::pair_axes(dx, dy, dz, r, axes);
                 detail::radial_integrals<true>(atoms[i], atoms[j], r, ri);
-                for (int k = 0; k < 22; ++k)
-                    invalid |= !isfinite(ri[k]);
+                for (const double integral : ri)
+                    invalid |= !isfinite(integral);
             }
             if (invalid)
                 atomicExch(status, 1);

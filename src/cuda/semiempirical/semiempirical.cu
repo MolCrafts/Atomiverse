@@ -72,7 +72,7 @@ void Semiempirical::evaluate_alone_(cpu::Frame& frame, bool forces)
     }
     frame.meta.get(kEnergy) = last_energy();
     frame.meta.get(kEnergyElectronic) = last_energy();
-    std::copy(charges_.begin(), charges_.end(), frame.span(kAtom_charge).data());
+    std::ranges::copy(charges_, frame.span(kAtom_charge).data());
     if (forces)
     {
         for (auto key : columns)

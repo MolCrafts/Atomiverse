@@ -20,7 +20,7 @@ class AM1BCCCharges
     /// the parameters are used. The device SCF uses the stricter of
     /// the requested density tolerance and 1e-13 for charge accuracy.
     /// @param correction "bcc" or "abcg2".
-    explicit AM1BCCCharges(const cpu::semiempirical::AM1& method = cpu::semiempirical::AM1{},
+    explicit AM1BCCCharges(cpu::semiempirical::AM1 method = cpu::semiempirical::AM1{},
                            std::string_view correction = "bcc");
 
     /// @brief Evaluate charges without changing the molecule.

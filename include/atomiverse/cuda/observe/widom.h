@@ -37,13 +37,13 @@ class Widom
     void reset() { state_.reset(); }
     /// @brief Count attempted insertions.
     /// @return Attempts including exclusions.
-    long long n_insertions() const { return state_.n_insertions(); }
+    [[nodiscard]] long long n_insertions() const { return state_.n_insertions(); }
     /// @brief Read the mean Boltzmann weight.
     /// @return Dimensionless mean, zero before sampling.
-    double boltzmann_avg() const { return state_.boltzmann_avg(); }
+    [[nodiscard]] double boltzmann_avg() const { return state_.boltzmann_avg(); }
     /// @brief Read the excess chemical potential.
     /// @return Reduced energy, NaN until a finite trial occurs.
-    double mu_ex() const { return state_.mu_ex(); }
+    [[nodiscard]] double mu_ex() const { return state_.mu_ex(); }
 
   private:
     struct Workspace;

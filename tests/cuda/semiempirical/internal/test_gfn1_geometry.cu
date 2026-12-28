@@ -10,7 +10,7 @@ namespace
 using G = ATV::cuda::semiempirical::internal::Gfn1Geometry;
 class Gfn1Geometry : public ::testing::Test
 {
-  protected:
+  public:
     struct Data
     {
         G::Atom atoms[2] = {{1, 0.5, 1, 0}, {1, 0.5, 1, 0}};

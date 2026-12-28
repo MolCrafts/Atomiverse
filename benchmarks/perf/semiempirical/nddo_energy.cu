@@ -199,7 +199,7 @@ class ResidentEvaluate final : public cuda::Evaluate
             {
                 this->backend_->shutdown();
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
             {
             }
             throw;

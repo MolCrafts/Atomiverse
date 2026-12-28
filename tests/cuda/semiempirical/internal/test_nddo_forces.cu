@@ -21,6 +21,7 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture
   protected:
     // Canonical CPU analytic pair derivatives contracted at the same fixed P;
     // no SCF and no displaced-coordinate production reference.
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one sum over the pairs, one-electron terms then repulsion
     [[nodiscard]] std::array<double, 3 * na> reference_forces(double alpha) const
     {
         std::array<double, 3 * na> force{};

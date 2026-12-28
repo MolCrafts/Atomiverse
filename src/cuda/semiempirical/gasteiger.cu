@@ -21,6 +21,7 @@ __constant__ ATV::semiempirical::internal::GasTable parameters = ATV::semiempiri
 constexpr int threads = 128;
 
 using Key = unsigned long long;
+// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class): the codes go through an integer that the kernels write
 enum Error
 {
     disconnected = 1,
@@ -137,7 +138,7 @@ void prepare(cudaStream_t stream, std::size_t n, const Id* ids, std::size_t m, c
     sorted.resize(2 * m);
     auto* error = status.data().get();
     ATV_CUDA_CHECK(cudaMemsetAsync(error, 0, sizeof(int), stream));
-    const int count = 2 * m;
+    const int count = static_cast<int>(2 * m);
     std::size_t bytes = 0;
     ATV_CUDA_CHECK(
         cub::DeviceRadixSort::SortKeys(nullptr, bytes, keys.data().get(), sorted.data().get(), count, 0, 64, stream));
@@ -165,6 +166,8 @@ void prepare(cudaStream_t stream, std::size_t n, const Id* ids, std::size_t m, c
         throw std::invalid_argument("Duplicate GAS bond");
     case disconnected:
         throw std::invalid_argument("Gasteiger requires one connected graph");
+    default:
+        break;
     }
 }
 
@@ -183,8 +186,8 @@ __global__ void peoe(std::size_t n, const unsigned char* types, const std::size_
     using Reduction = cub::BlockReduce<double, threads>;
     __shared__ Reduction::TempStorage reduction;
     const auto grid = cooperative_groups::this_grid();
-    const auto rank = cooperative_groups::__v1::grid_group::thread_rank();
-    const auto stride = cooperative_groups::__v1::grid_group::size();
+    const auto rank = grid.thread_rank();
+    const auto stride = grid.size();
     double* q = workspace;
     double* chi = q + n;
     double* next_chi = chi + n;
@@ -244,10 +247,10 @@ __global__ void peoe(std::size_t n, const unsigned char* types, const std::size_
 template <class Output>
 int resident_blocks(std::size_t n)
 {
-    int device;
-    int sms;
-    int per_sm;
-    int cooperative;
+    int device = 0;
+    int sms = 0;
+    int per_sm = 0;
+    int cooperative = 0;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(cudaDeviceGetAttribute(&cooperative, cudaDevAttrCooperativeLaunch, device));
     if (!cooperative)
@@ -256,7 +259,7 @@ int resident_blocks(std::size_t n)
     ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per_sm, peoe<Output>, threads, 0));
     if (!per_sm)
         throw std::runtime_error("No resident CUDA blocks available for Gasteiger");
-    return std::min<std::size_t>((n + threads - 1) / threads, sms * per_sm);
+    return static_cast<int>(std::min<std::size_t>((n + threads - 1) / threads, sms * per_sm));
 }
 
 template <class Output>

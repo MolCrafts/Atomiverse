@@ -117,12 +117,13 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cold",
 
 __global__ void moving_geometry_kernel(cuda::Frame frame, int waters, int step)
 {
-    const int w = blockIdx.x * blockDim.x + threadIdx.x;
+    const int w = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (w >= waters)
         return;
     frame.atoms.x[3 * w + 1] = .96 + 4 * (w % 4) + .002 * sin(.2 * step);
     frame.atoms.y[3 * w + 2] = .93 + 4 * ((w / 4) % 4) + .002 * sin(.17 * step);
-    frame.atoms.z[3 * w + 2] = .1 + 4 * (w / 16) + .001 * sin(.11 * step);
+    const int layer = w / 16;
+    frame.atoms.z[3 * w + 2] = .1 + 4 * layer + .001 * sin(.11 * step);
 }
 
 /// Writes the geometry of step `step` of the moving sequence on the device;
@@ -174,7 +175,7 @@ class ResidentEvaluate final : public cuda::Evaluate
             {
                 this->backend_->shutdown();
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
             {
             }
             throw;

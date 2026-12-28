@@ -19,7 +19,7 @@ namespace sei = ATV::cuda::semiempirical::internal;
 // struct sei::NddoWorkspace); every test of the file uses it.
 class NddoWorkspace : public ::testing::Test
 {
-  protected:
+  public:
     sei::NddoWorkspace work{ATV::semiempirical::SemiEmpiricalMethod::AM1};
     void prepare_trimer()
     {
@@ -67,7 +67,7 @@ class NddoWorkspace : public ::testing::Test
         cudaFree(data);
         cudaStreamDestroy(stream);
     }
-    double reduce(const std::array<double, 9>& a, const std::array<double, 9>& b)
+    [[nodiscard]] double reduce(const std::array<double, 9>& a, const std::array<double, 9>& b) const
     {
         EXPECT_EQ(cudaMemcpyAsync(data, a.data(), sizeof(a), cudaMemcpyHostToDevice, stream), cudaSuccess);
         EXPECT_EQ(cudaMemcpyAsync(data + 9, b.data(), sizeof(b), cudaMemcpyHostToDevice, stream), cudaSuccess);
@@ -220,7 +220,7 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
         // the orbitals must follow the new matrix.
         for (double coupling : {-1., 1., 0.})
         {
-            std::fill(a.begin(), a.end(), 0.);
+            std::ranges::fill(a, 0.);
             for (int i = 0; i < n; ++i)
             {
                 a[i * n + i] = 2.;
@@ -243,7 +243,7 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
             ASSERT_EQ(cudaMemcpyAsync(a.data(), work.f, bytes, cudaMemcpyDeviceToHost, stream), cudaSuccess);
             ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
             ASSERT_EQ(status.eigen_info, 0);
-            ASSERT_TRUE(std::is_sorted(values.begin(), values.end()));
+            ASSERT_TRUE(std::ranges::is_sorted(values));
             double orthogonal = 0.;
             double residual = 0.;
             for (int j = 0; j < n; ++j)
@@ -269,8 +269,8 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
 
         // A weak occupied-virtual coupling has a known projector even
         // though rotations within either degenerate space are arbitrary.
-        std::fill(a.begin(), a.end(), 0.);
-        std::fill(vectors.begin(), vectors.end(), 0.);
+        std::ranges::fill(a, 0.);
+        std::ranges::fill(vectors, 0.);
         for (int i = 0; i < n; ++i)
         {
             vectors[i * n + i] = 1.;
@@ -342,7 +342,7 @@ TEST(NddoMetrics, MeasureRejectsInvalidIteratesBeforeConvergence)
         case 4:
             m.energy_delta = HUGE_VAL;
             break;
-        case 5:
+        default:
             m.iterations = 0;
             m.energy_delta = NAN;
             break;

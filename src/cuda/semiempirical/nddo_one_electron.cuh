@@ -79,6 +79,7 @@ __device__ void sto_overlap(const NDDOAtom& pi, const NDDOAtom& pj, Scalar r, Sc
     const int zb = pj.atomic_number;
     const int ii = za == 1 && zb == 1 ? 1 : (za == 1 || zb == 1 ? 2 : 4);
     const Scalar rab = r / kA0;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): set() writes every field that is read
     OverlapSet<Scalar> st;
     st.set(pi.zs, pj.zs, za, zb, rab, ii);
     if (ii == 1)
@@ -179,22 +180,12 @@ __device__ Scalar resonance(const NDDOAtom& ai, const NDDOAtom& aj, int a, int b
 template <class Scalar>
 __device__ Scalar attraction(int side, int mu, int nu, const Scalar* radial, const Scalar* axes)
 {
-    Scalar value;
     if (mu == 0 && nu == 0)
-    {
-        value = radial[0];
-    }
-    else if (mu == 0 || nu == 0)
-    {
-        value = radial[side == 0 ? 1 : 4] * axes[(mu == 0 ? nu : mu) - 1];
-    }
-    else
-    {
-        const Scalar direction = axes[mu - 1] * axes[nu - 1];
-        value =
-            radial[side == 0 ? 2 : 10] * direction + radial[side == 0 ? 3 : 11] * ((mu == nu ? 1.0 : 0.0) - direction);
-    }
-    return value;
+        return radial[0];
+    if (mu == 0 || nu == 0)
+        return radial[side == 0 ? 1 : 4] * axes[(mu == 0 ? nu : mu) - 1];
+    const Scalar direction = axes[mu - 1] * axes[nu - 1];
+    return radial[side == 0 ? 2 : 10] * direction + radial[side == 0 ? 3 : 11] * ((mu == nu ? 1.0 : 0.0) - direction);
 }
 
 } // namespace ATV::cuda::semiempirical::internal::detail

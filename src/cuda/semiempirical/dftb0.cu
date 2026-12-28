@@ -122,6 +122,7 @@ __device__ double repulsion(Table t, const double* data, double r, bool derivati
 // Sixteen lanes own the AO products. Replaying with P,W contracts the gradient
 // immediately, without storing any derivative matrices.
 template <bool Gradient>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a pair of atoms
 __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites, const Table* tables,
                       const double* data, int n, double* h, double* s, double* terms, Bond* bonds, int* error)
 {
@@ -136,9 +137,9 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
         return;
     Site A = sites[a];
     Site B = sites[b];
-    auto x = atoms.x;
-    auto y = atoms.y;
-    auto z = atoms.z;
+    auto* x = atoms.x;
+    auto* y = atoms.y;
+    auto* z = atoms.z;
     double dx = load_position(x, atoms.x_corr, b) - load_position(x, atoms.x_corr, a);
     double dy = load_position(y, atoms.y_corr, b) - load_position(y, atoms.y_corr, a);
     double dz = load_position(z, atoms.z_corr, b) - load_position(z, atoms.z_corr, a);
@@ -360,8 +361,11 @@ struct DFTB0::Workspace
     thrust::device_vector<int> status;
     thrust::device_vector<Bond> bonds, force;
     thrust::device_vector<unsigned char> scratch, blas_work;
-    double *h, *s, *l, *a, *c, *p, *w, *scaled, *eps, *terms, *energy, *q;
+    double *h{}, *s{}, *l{}, *a{}, *c{}, *p{}, *w{}, *scaled{}, *eps{}, *terms{}, *energy{}, *q{};
 
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
     ~Workspace()
     {
         if (solver)
@@ -385,8 +389,7 @@ struct DFTB0::Workspace
         std::vector<Site> host;
         for (int z : species)
         {
-            const auto* row =
-                std::find_if(std::begin(kDftbElements), std::end(kDftbElements), [z](auto& e) { return e.z == z; });
+            const auto* row = std::ranges::find_if(kDftbElements, [z](auto& e) { return e.z == z; });
             if (row == std::end(kDftbElements))
                 throw std::runtime_error("CUDA DFTB0 supports H/C/N/O only");
             host.push_back({z, n, row->n_ao, row->n_val, row->e_s, row->e_p});

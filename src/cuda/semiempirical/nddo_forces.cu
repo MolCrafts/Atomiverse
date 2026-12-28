@@ -37,6 +37,7 @@ __global__ void validate_force_inputs(int na, int n, const NDDOAtom* atoms, cons
 // 100 ERIs. Bounded shared derivatives are reused; no derivative tile is stored.
 // Three CUB reductions produce one pair gradient, then six FP64 atomics enforce
 // equal/opposite force contributions. Atom type divergence is warp uniform.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a pair; its phases share the derivatives
 __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
                             const double* p, double* force, int* status, const double* spins)
 {
@@ -68,17 +69,20 @@ __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x, const
             invalid = static_cast<int>(!finite(r) || r.value < 1e-12);
             if (!invalid)
             {
-                for (int k = 0; k < 22; ++k)
-                    ri[k] = 0.0;
+                for (auto& integral : ri)
+                    integral = 0.0;
                 pair_axes(dx, dy, dz, r, axes);
                 radial_integrals<true>(atoms[i], atoms[aj_index], r, ri);
                 sto_overlap(atoms[i], atoms[aj_index], r, r2, overlap);
                 core = core_repulsion(atoms[i], atoms[aj_index], r, ri[0]);
                 invalid = static_cast<int>(!finite(core));
+                // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
                 for (int k = 0; k < 22; ++k)
                     invalid |= static_cast<int>(!finite(ri[k]));
+                // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
                 for (int k = 0; k < 9; ++k)
                     invalid |= static_cast<int>(!finite(axes[k]));
+                // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
                 for (int k = 0; k < 5; ++k)
                     invalid |= static_cast<int>(!finite(overlap[k]));
             }
@@ -169,24 +173,25 @@ __global__ void validate_force_output(int count, const double* force, int* statu
 }
 } // namespace
 
-void pair_forces(int na, int n, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
+void pair_forces(int n_atoms, int n_orbitals, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
                  const double* density, double* forces, int* status, cudaStream_t stream, const double* spins)
 {
-    const long long pairs = static_cast<long long>(na) * (na - 1) / 2;
-    if (na < 1 || n < na || n > std::numeric_limits<int>::max() / n || pairs > std::numeric_limits<int>::max() ||
-        !atoms || !x || !y || !z || !density || !forces || !status || forces == density || forces == x || forces == y ||
-        forces == z)
+    const long long pairs = static_cast<long long>(n_atoms) * (n_atoms - 1) / 2;
+    if (n_atoms < 1 || n_orbitals < n_atoms || n_orbitals > std::numeric_limits<int>::max() / n_orbitals ||
+        pairs > std::numeric_limits<int>::max() || !atoms || !x || !y || !z || !density || !forces || !status ||
+        forces == density || forces == x || forces == y || forces == z)
         throw std::invalid_argument("NDDO pair forces require valid separate device storage");
     ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, sizeof(int), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(forces, 0, 3 * static_cast<std::size_t>(na) * sizeof(double), stream));
-    validate_force_inputs<<<grid_size(n * n), kDefaultBlock, 0, stream>>>(na, n, atoms, x, y, z, density, status);
+    ATV_CUDA_CHECK(cudaMemsetAsync(forces, 0, 3 * static_cast<std::size_t>(n_atoms) * sizeof(double), stream));
+    validate_force_inputs<<<grid_size(n_orbitals * n_orbitals), kDefaultBlock, 0, stream>>>(n_atoms, n_orbitals, atoms,
+                                                                                            x, y, z, density, status);
     ATV_CUDA_CHECK(cudaGetLastError());
     if (pairs > 0)
     {
-        force_pairs<<<static_cast<int>(pairs), warp::kSubgroupSize, 0, stream>>>(n, atoms, x, y, z, density, forces,
-                                                                                 status, spins);
+        force_pairs<<<static_cast<int>(pairs), warp::kSubgroupSize, 0, stream>>>(n_orbitals, atoms, x, y, z, density,
+                                                                                 forces, status, spins);
         ATV_CUDA_CHECK(cudaGetLastError());
-        validate_force_output<<<grid_size(3 * na), kDefaultBlock, 0, stream>>>(3 * na, forces, status);
+        validate_force_output<<<grid_size(3 * n_atoms), kDefaultBlock, 0, stream>>>(3 * n_atoms, forces, status);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 }

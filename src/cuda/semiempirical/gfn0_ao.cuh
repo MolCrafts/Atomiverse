@@ -157,7 +157,7 @@ __global__ void ao_pairs(System s, const Orbital* ao)
 
     const double km = basis::hamiltonian_scale(u, v, u.en - v.en);
     const double hav = 0.5 * km * (u.level(s) + v.level(s));
-    double poly;
+    double poly = 0.0;
     double dpoly[3];
     basis::dshell_poly(u.poly, v.poly, u.radius, v.radius, ri, rj, poly, dpoly);
     if constexpr (Grad)

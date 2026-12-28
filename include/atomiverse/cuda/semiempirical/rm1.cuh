@@ -2,6 +2,7 @@
 /// @brief CUDA RM1: `NddoMethod` with the RM1 parameters.
 #pragma once
 #include "atomiverse/cuda/semiempirical/nddo_method.cuh"
+#include <string_view>
 
 namespace ATV::cuda::semiempirical
 {
@@ -16,6 +17,6 @@ class RM1 : public NddoMethod
         : NddoMethod(ATV::semiempirical::SemiEmpiricalMethod::RM1, charge, multiplicity)
     {
     }
-    std::string name() const { return "rm1"; }
+    [[nodiscard]] std::string_view name() const { return "rm1"; }
 };
 } // namespace ATV::cuda::semiempirical

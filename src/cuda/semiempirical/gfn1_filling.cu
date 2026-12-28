@@ -22,8 +22,8 @@ __global__ void occupations(int n, int pairs, double width, const double* eps, d
                             double* stats)
 {
     auto grid = cooperative_groups::this_grid();
-    const int t = grid.thread_rank();
-    const int stride = grid.size();
+    const int t = static_cast<int>(grid.thread_rank());
+    const int stride = static_cast<int>(grid.size());
     if (!t)
     {
         *entropy = 0;
@@ -112,9 +112,9 @@ Gfn1Filling::Gfn1Filling(int n, int pairs, double kelvin)
 {
     if (n <= 0 || n > std::numeric_limits<int>::max() / n || pairs < 0 || pairs > n)
         throw std::invalid_argument("GFN1: invalid orbital count or filling");
-    int device;
-    int sms;
-    int resident;
+    int device = 0;
+    int sms = 0;
+    int resident = 0;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
     ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&resident, occupations, threads, 0));

@@ -2,6 +2,7 @@
 /// @brief CUDA PM3: `NddoMethod` with the PM3 parameters.
 #pragma once
 #include "atomiverse/cuda/semiempirical/nddo_method.cuh"
+#include <string_view>
 
 namespace ATV::cuda::semiempirical
 {
@@ -16,6 +17,6 @@ class PM3 : public NddoMethod
         : NddoMethod(ATV::semiempirical::SemiEmpiricalMethod::PM3, charge, multiplicity)
     {
     }
-    std::string name() const { return "pm3"; }
+    [[nodiscard]] std::string_view name() const { return "pm3"; }
 };
 } // namespace ATV::cuda::semiempirical

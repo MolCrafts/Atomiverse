@@ -31,8 +31,8 @@ struct NddoMetrics
     double energy = 0, previous_energy = 0, energy_delta = 0;
     double density_delta = 0, nuclear_energy = 0;
     // Independent primitive outputs. The criterion owns the convergence flag.
-    double trial_delta, spectral_bound[2];
-    int spin_info[2], failed, converged;
+    double trial_delta = 0, spectral_bound[2]{};
+    int spin_info[2]{}, failed = 0, converged = 0;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
     int rotations = 0;
@@ -132,7 +132,7 @@ struct NddoWorkspace
     // Larger batches can trigger host norm reads inside cuSOLVER.
     static constexpr int kMaxUhfOrbitals = 32;
 
-    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method, int charge = 0);
+    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod identity, int q = 0);
     ~NddoWorkspace();
     NddoWorkspace(const NddoWorkspace&) = delete;
     NddoWorkspace& operator=(const NddoWorkspace&) = delete;
@@ -143,14 +143,14 @@ struct NddoWorkspace
     void form_spin_projectors(cudaStream_t stream);
     void density(cudaStream_t stream);
     void fock(const cuda::Frame& frame, cudaStream_t stream, const double* projector = nullptr);
-    void check(cudaStream_t stream);
+    void check(cudaStream_t stream) const;
     void compute_forces(const cuda::Frame& frame, cudaStream_t stream);
-    void retrieve_metrics(const cuda::Context& ctx);
+    void retrieve_metrics(const cuda::Context& ctx) const;
     void record_energy(double energy);
     void stage(cudaStream_t stream);
 #ifndef ATV_GPU_HIP
     void setup_solver();
-    void diagonalize_restricted(cudaStream_t stream);
+    void diagonalize_restricted(cudaStream_t stream) const;
     void setup_observers(const Plan<cuda::Component>& plan, int cap);
     // A completed submission exposes its mapped record to Check components.
     NddoMetrics *checks = nullptr, *device_checks = nullptr;

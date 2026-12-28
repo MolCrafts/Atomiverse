@@ -55,7 +55,8 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp)
             f.span(kAtom_tag)[i] = i + 1;
             f.span(kAtom_x)[i] = water.span(kAtom_x)[i % 3];
             f.span(kAtom_y)[i] = water.span(kAtom_y)[i % 3];
-            f.span(kAtom_z)[i] = 3.1 * (i / 3);
+            const int layer = i / 3;
+            f.span(kAtom_z)[i] = 3.1 * layer;
         }
         compare(f);
     }

@@ -59,14 +59,14 @@ struct Weights
 };
 struct State
 {
-    cpu::semiempirical::internal::Gfn1Symmetry symmetry;
-    unsigned rejected;
-    int error, iterations, count, first;
-    bool more;
+    cpu::semiempirical::internal::Gfn1Symmetry symmetry{};
+    unsigned rejected = 0;
+    int error = 0, iterations = 0, count = 0, first = 0;
+    bool more = false;
     ConvergenceMetrics metrics;
-    Verdict vote;
-    double entropy, trace, internal, energy, nuclear;
-    double gram[gfn1_max_history][gfn1_max_history], coef[gfn1_max_history + 1];
+    Verdict vote{};
+    double entropy = 0, trace = 0, internal = 0, energy = 0, nuclear = 0;
+    double gram[gfn1_max_history][gfn1_max_history]{}, coef[gfn1_max_history + 1]{};
 };
 struct System
 {
@@ -391,12 +391,15 @@ __device__ bool coefficients(State& st, int depth)
 } // namespace
 namespace internal
 {
+namespace
+{
 __global__ void vote_residual(ResidualThreshold threshold, const ConvergenceMetrics* metrics, const int* active,
                               Verdict* vote)
 {
     if (!active || *active)
         *vote = threshold(metrics->residual);
 }
+} // namespace
 
 Verdict SccResidual::verdict(const LoopState& state)
 {
@@ -573,6 +576,9 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase>
     }
 
   public:
+    SccDriver() = default;
+    SccDriver(const SccDriver&) = delete;
+    SccDriver& operator=(const SccDriver&) = delete;
     ~SccDriver() override
     {
         if (exec)
@@ -643,8 +649,11 @@ struct GFN1::Workspace
     std::optional<internal::Gfn1Scc> scc;
     cublasHandle_t blas{};
     SccDriver loop;
-    int* info;
-    double *u, *x, *h, *tmp, *p, *w, *c, *orth, *scratch;
+    int* info{};
+    double *u{}, *x{}, *h{}, *tmp{}, *p{}, *w{}, *c{}, *orth{}, *scratch{};
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
     ~Workspace()
     {
         if (blas)
@@ -663,7 +672,7 @@ struct GFN1::Workspace
         return ptr;
     }
     void product(const double* a, const double* b, double* result, cublasOperation_t left = CUBLAS_OP_N,
-                 cublasOperation_t right = CUBLAS_OP_N, double alpha = 1, double beta = 0)
+                 cublasOperation_t right = CUBLAS_OP_N, double alpha = 1, double beta = 0) const
     {
         const int n = s.n;
         check(cublasDgemm(blas, left, right, n, n, n, &alpha, a, n, b, n, &beta, result, n));
@@ -822,6 +831,8 @@ struct GFN1::Workspace
     }
     void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces, double kelvin)
     {
+        if (!scc || !filling)
+            throw std::logic_error("GFN1: evaluate before the loop is captured");
         ATV_CUDA_CHECK(cudaMemsetAsync(s.state, 0, sizeof(State), stream));
         ATV_CUDA_CHECK(cudaMemsetAsync(s.q, 0, 2 * s.atoms * sizeof(double), stream));
         coordinates<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame, box);
@@ -847,12 +858,13 @@ struct GFN1::Workspace
     }
 };
 
-GFN1::GFN1(int charge, int multiplicity, double kelvin)
-    : SccControls("GFN1", 250, 0.4), charge_(charge), multiplicity_(multiplicity), electronic_temperature_(kelvin)
+GFN1::GFN1(int charge, int multiplicity, double electronic_temperature)
+    : SccControls("GFN1", 250, 0.4), charge_(charge), multiplicity_(multiplicity),
+      electronic_temperature_(electronic_temperature)
 {
     if (multiplicity != 1)
         throw std::invalid_argument("GFN1: the CUDA method needs multiplicity 1");
-    electronic::internal::Gfn1Fermi::width(kelvin);
+    electronic::internal::Gfn1Fermi::width(electronic_temperature);
 }
 GFN1::GFN1(GFN1&&) noexcept = default;
 GFN1::~GFN1() = default;

@@ -65,7 +65,8 @@ __global__ void normalize(HirshfeldGrid::Geometry grid, const Atom* atoms, int n
     Point p{};
     const auto index = offset + i;
     const auto row = index / grid.nz;
-    p.x = grid.origin[0] + (row / grid.ny) * grid.step[0];
+    const auto layer = row / grid.ny;
+    p.x = grid.origin[0] + layer * grid.step[0];
     p.y = grid.origin[1] + (row % grid.ny) * grid.step[1];
     p.z = grid.origin[2] + (index % grid.nz) * grid.step[2];
     double density = rho[index];
@@ -159,7 +160,7 @@ std::vector<double> hirshfeld_charge(const cpu::Frame& frame, const cpu::Density
     const auto n = host.atoms.size();
     const auto size = g.rho.size();
     const auto capacity = std::min<std::size_t>(size, batch_size);
-    const int tiles_per_point = (n + atom_tile - 1) / atom_tile;
+    const int tiles_per_point = static_cast<int>((n + atom_tile - 1) / atom_tile);
     auto parts = buffer<Partition>(tiles_per_point > 1 ? capacity * tiles_per_point : 0);
     auto atoms = buffer<Atom>(n);
     auto density = buffer<double>(size);
@@ -178,10 +179,11 @@ std::vector<double> hirshfeld_charge(const cpu::Frame& frame, const cpu::Density
 
     for (std::size_t offset = 0; offset < size; offset += capacity)
     {
-        const int count = std::min(capacity, size - offset);
+        const int count = static_cast<int>(std::min(capacity, size - offset));
         const int tiles = (count + threads - 1) / threads;
-        normalize<<<dim3(tiles_per_point, tiles), threads>>>(host.geometry, atoms.get(), n, density.get(), offset,
-                                                             count, points.get(), parts.get(), invalid.get());
+        normalize<<<dim3(tiles_per_point, tiles), threads>>>(host.geometry, atoms.get(), static_cast<int>(n),
+                                                             density.get(), offset, count, points.get(), parts.get(),
+                                                             invalid.get());
         ATV_CUDA_CHECK(cudaGetLastError());
         if (tiles_per_point > 1)
         {

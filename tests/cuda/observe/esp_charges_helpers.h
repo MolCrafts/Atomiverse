@@ -1,10 +1,8 @@
 #pragma once
 #include "cpu/observe/esp_charges_helpers.h"
 
-namespace
+namespace atv_test::esp
 {
-using namespace ATV;
-using namespace atv_test::esp;
 template <class Device, class Host>
 void compare_potential(const Device& device, const Host& host)
 {
@@ -26,4 +24,4 @@ void compare_potential(const Device& device, const Host& host)
     f.span(kAtom_y)[2] = f.span(kAtom_y)[1];
     compare({-0.2, 0.4, 0.8}, 1);
 }
-} // namespace
+} // namespace atv_test::esp

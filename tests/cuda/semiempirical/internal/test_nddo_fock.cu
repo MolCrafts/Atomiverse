@@ -25,7 +25,7 @@ namespace cpu = ATV::cpu::semiempirical;
 
 class NddoFock : public ::testing::TestWithParam<bool>
 {
-  protected:
+  public:
     static constexpr int n = 13;
     static constexpr int nn = n * n;
     cpu::NDDOSystem system;

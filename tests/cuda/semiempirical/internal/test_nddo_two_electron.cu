@@ -4,6 +4,7 @@
 ///        (two_center_integrals, two_center_fock); never an SCF solve.
 #include "cuda/semiempirical/internal/nddo_two_center_helpers.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -146,7 +147,7 @@ TEST_P(NddoTwoElectron, TwoCenterFockContractsBothSpinPlanes)
               cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
     auto zero = packed_h;
-    std::fill(zero.begin(), zero.end(), 0.);
+    std::ranges::fill(zero, 0.);
     for (int k = 0; k < 2; ++k)
     {
         const auto expected = cpu::NDDOFockBuilder{}.add_two_center(system, hx.data(), hy.data(), hz.data(), zero,

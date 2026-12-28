@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <utility>
 
 namespace ATV::cuda::md::internal
 {
@@ -23,6 +24,7 @@ class Polarization
     Polarization() = default;
     Polarization(const Polarization& other) : host_(other.host_) {}
     Polarization(Polarization&&) noexcept = default;
+    ~Polarization() = default;
 
     // A captured graph retains the destination address. Assignment from
     // either an lvalue or a temporary replaces only the retrieved sample.
@@ -31,6 +33,7 @@ class Polarization
         host_ = other.host_;
         return *this;
     }
+    Polarization& operator=(Polarization&& other) noexcept { return *this = std::as_const(other); }
 
     void prepare(const BuildContext& ctx, bool require_volume);
     template <class Finish, class Apply = std::nullptr_t>

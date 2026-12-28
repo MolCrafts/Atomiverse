@@ -46,7 +46,7 @@ __global__ void hcore_kernel(int n_atoms, int n, const NDDOAtom* atoms, double* 
     const auto& a = atoms[i];
     for (int mu = 0; mu < a.n_orbitals; ++mu)
     {
-        const auto ao = static_cast<std::size_t>(a.first_ao + mu);
+        const std::size_t ao = a.first_ao + mu;
         hcore[ao * n + ao] = mu == 0 ? a.uss : a.upp;
     }
 }
@@ -93,7 +93,7 @@ __global__ void charges_kernel(int n_atoms, int n, const NDDOAtom* atoms, const 
     double q = a.core_charge;
     for (int mu = 0; mu < a.n_orbitals; ++mu)
     {
-        const auto ao = static_cast<std::size_t>(a.first_ao + mu);
+        const std::size_t ao = a.first_ao + mu;
         q -= density[ao * n + ao];
     }
     charges[i] = q;

@@ -10,6 +10,7 @@
 
 namespace ATV::cuda::scf::internal
 {
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): each file that includes these kernels needs its own
 namespace
 {
 struct Site
@@ -232,12 +233,13 @@ struct EspGrid
                 box.start[d] = range.lo[d] - box.band;
                 double end = range.hi[d] + box.band + 1e-9;
                 double steps = (end - box.start[d]) / box.spacing;
-                if (!std::isfinite(steps) || steps >= limit / count)
+                const auto room = limit / count;
+                if (!std::isfinite(steps) || steps >= room)
                     throw std::invalid_argument("CHELPG grid exceeds index range");
                 int n = static_cast<int>(steps) + 1;
                 while (std::fma(static_cast<double>(n - 1), box.spacing, box.start[d]) > end)
                     --n;
-                while (n <= limit / count && std::fma(static_cast<double>(n), box.spacing, box.start[d]) <= end)
+                while (n <= room && std::fma(static_cast<double>(n), box.spacing, box.start[d]) <= end)
                     ++n;
                 if (n > limit / count)
                     throw std::invalid_argument("CHELPG grid exceeds index range");
@@ -254,8 +256,8 @@ struct EspGrid
         auto* keep = flags.data().get();
         auto* num = selected.data().get();
         candidates<<<dim3(grid_size(count), std::min(65535, grid_size(atoms, 32))), kDefaultBlock>>>(
-            sites.data().get(), atoms, box, shells.data().get(), offsets.data().get(), shells.size(), scales,
-            directions.data().get(), count, src, keep);
+            sites.data().get(), atoms, box, shells.data().get(), offsets.data().get(), static_cast<int>(shells.size()),
+            scales, directions.data().get(), count, src, keep);
         outside<<<grid_size(count), kDefaultBlock>>>(keep, count);
         ATV_CUDA_CHECK(cudaGetLastError());
         ATV_CUDA_CHECK(cub::DeviceSelect::Flagged(nullptr, bytes, src, keep, dst, num, count));

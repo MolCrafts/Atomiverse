@@ -91,7 +91,8 @@ TEST(Widom, SampleMatchesDenseCpuAcrossBufferReuseAndTail)
     {
         host.span(ATV::kAtom_x)[i] = 1.25 * (i % 4);
         host.span(ATV::kAtom_y)[i] = 1.25 * (i / 4 % 4);
-        host.span(ATV::kAtom_z)[i] = 1.25 * (i / 16);
+        const int layer = i / 16;
+        host.span(ATV::kAtom_z)[i] = 1.25 * layer;
     }
     constexpr int trials = 32781;
     Widom gpu(3., 1., 1., 2.5, trials, 42);

@@ -41,6 +41,8 @@ class GFN1 final : public Semiempirical,
     void launch(const LaunchContext& ctx) override;
 
     GFN1(GFN1&&) noexcept;
+    GFN1(const GFN1&) = delete;
+    GFN1& operator=(const GFN1&) = delete;
     ~GFN1() override;
     [[nodiscard]] bool graph_capturable() const override { return false; }
     void on_retrieve(const BuildContext& /*ctx*/) override;

@@ -16,6 +16,7 @@ struct PairDerivative
     double value;
     double gradient[3];
     __device__ PairDerivative() = default;
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): a number is a constant
     __device__ PairDerivative(double v) : value(v), gradient{} {}
     __device__ PairDerivative& operator+=(const PairDerivative& b)
     {

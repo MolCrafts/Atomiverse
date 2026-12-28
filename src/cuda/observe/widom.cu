@@ -108,7 +108,7 @@ __global__ void insert(WidomGrid grid, Coordinates r, const int2* ranges, const 
     {
         using Reduce = cub::BlockReduce<int, kDefaultBlock>;
         __shared__ typename Reduce::TempStorage storage;
-        int accepted = Reduce(storage).Sum(int(site < size && !lane && !excluded));
+        int accepted = Reduce(storage).Sum(static_cast<int>(site < size && !lane && !excluded));
         if (threadIdx.x == 0)
             atomicAdd(successes, accepted);
     }
@@ -155,6 +155,9 @@ struct Widom::Workspace
         ATV_CUDA_CHECK(cudaMallocHost(&sites, 2 * capacity * sizeof(double3)));
         trials.resize(2 * capacity);
     }
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
     ~Workspace()
     {
         if (upload)

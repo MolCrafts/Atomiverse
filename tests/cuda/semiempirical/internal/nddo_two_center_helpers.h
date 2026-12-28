@@ -33,7 +33,7 @@ namespace cpu = ATV::cpu::semiempirical;
 
 class NddoTwoCenterFixture : public ::testing::TestWithParam<bool>
 {
-  protected:
+  public:
     static constexpr int na = 8, n = 26, nn = n * n, np = na * (na - 1) / 2;
     cpu::NDDOSystem system;
     std::array<double, na> x{0.0, 1.1, 0.0, 0.0, 0.2, 2.7, -0.8, 1.6};

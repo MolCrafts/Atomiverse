@@ -52,7 +52,8 @@ void fluorinated_alkane(Session& s)
             run();
     });
     const auto q = frame.span(kAtom_charge);
-    s.check_invariant("net_charge", std::accumulate(q.data(), q.data() + n, 0.0L), 1e-10, "e", "neutral fluoroalkane");
+    s.check_invariant("net_charge", static_cast<double>(std::accumulate(q.data(), q.data() + n, 0.0L)), 1e-10, "e",
+                      "neutral fluoroalkane");
 }
 
 ATV_PERF_CASE(s, {"semiempirical.gasteiger.cpu",

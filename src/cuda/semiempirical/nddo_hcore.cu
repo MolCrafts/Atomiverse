@@ -61,8 +61,8 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
         const double r2 = dx * dx + dy * dy + dz * dz;
         const double r = sqrt(r2);
         invalid = static_cast<int>(!isfinite(r) || r < 1e-12);
-        for (int k = 0; k < 22; ++k)
-            radial[k] = 0;
+        for (double& integral : radial)
+            integral = 0;
         if (!invalid)
         {
             detail::pair_axes(dx, dy, dz, r, axes);
@@ -70,10 +70,10 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
             detail::sto_overlap(atoms[ia], atoms[ja], r, r2, overlap);
             const double core = detail::core_repulsion(atoms[ia], atoms[ja], r, radial[0]);
             invalid = static_cast<int>(!isfinite(core));
-            for (int k = 0; k < 22; ++k)
-                invalid |= static_cast<int>(!isfinite(radial[k]));
-            for (int k = 0; k < 5; ++k)
-                invalid |= static_cast<int>(!isfinite(overlap[k]));
+            for (const double value : radial)
+                invalid |= static_cast<int>(!isfinite(value));
+            for (const double value : overlap)
+                invalid |= static_cast<int>(!isfinite(value));
             if (!invalid)
                 atomicAdd(core_energy, core);
         }
@@ -110,20 +110,21 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
 }
 } // namespace
 
-void hcore(int n_atoms, int n, const NDDOAtom* atoms, const double* x, const double* y, const double* z, double* matrix,
-           double* core_energy, int* status, cudaStream_t stream)
+void hcore(int n_atoms, int n_orbitals, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
+           double* matrix, double* core_repulsion, int* status, cudaStream_t stream)
 {
-    if (!x || !y || !z || !core_energy || !status || matrix == core_energy)
+    if (!x || !y || !z || !core_repulsion || !status || matrix == core_repulsion)
         throw std::invalid_argument("NDDO Hcore requires separate device arrays and scalars");
-    one_center_hcore(n_atoms, n, atoms, matrix, stream);
+    one_center_hcore(n_atoms, n_orbitals, atoms, matrix, stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, sizeof(int), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(core_energy, 0, sizeof(double), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(core_repulsion, 0, sizeof(double), stream));
     validate_atoms<<<grid_size(n_atoms), kDefaultBlock, 0, stream>>>(n_atoms, atoms, x, y, z, status);
     ATV_CUDA_CHECK(cudaGetLastError());
     const int pairs = static_cast<int>(static_cast<long long>(n_atoms) * (n_atoms - 1) / 2);
     if (pairs > 0)
     {
-        hcore_pairs<<<pairs, warp::kSubgroupSize, 0, stream>>>(n, atoms, x, y, z, matrix, core_energy, status);
+        hcore_pairs<<<pairs, warp::kSubgroupSize, 0, stream>>>(n_orbitals, atoms, x, y, z, matrix, core_repulsion,
+                                                               status);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 }

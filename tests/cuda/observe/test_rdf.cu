@@ -99,8 +99,8 @@ std::vector<double> host_reference_gr(const cpu::Frame& frame, int n, double box
     for (int i = 0; i < n; ++i)
     {
         positions[static_cast<std::size_t>(i)] = static_cast<double>(frame.span(kAtom_x)[i]);
-        positions[static_cast<std::size_t>(n + i)] = static_cast<double>(frame.span(kAtom_y)[i]);
-        positions[static_cast<std::size_t>(2 * n + i)] = static_cast<double>(frame.span(kAtom_z)[i]);
+        positions[n + i] = static_cast<double>(frame.span(kAtom_y)[i]);
+        positions[2 * n + i] = static_cast<double>(frame.span(kAtom_z)[i]);
     }
     const std::array<double, 9> cell = {box_len, 0.0, 0.0, 0.0, box_len, 0.0, 0.0, 0.0, box_len};
     auto acc = cpu::compute::RDF{kNBins, kRMax, /*r_min=*/0.0}.accumulator();
@@ -198,7 +198,8 @@ cpu::Frame make_moving_frame()
     for (int i = 0; i < 10; ++i)
     {
         frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
-        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
+        const int row = i / 5;
+        frame.span(kAtom_y)[i] = 10.0 + 3.5 * row;
         frame.span(kAtom_z)[i] = 15.0;
         frame.span(kAtom_vx)[i] = 0.002 * static_cast<double>(i % 3 - 1);
         frame.span(kAtom_vy)[i] = 0.001 * static_cast<double>(i % 2);

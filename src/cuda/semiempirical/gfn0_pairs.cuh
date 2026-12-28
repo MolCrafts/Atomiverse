@@ -64,8 +64,8 @@ __device__ void add_pair_gradient(const System& s, int i, const double* g)
 
 struct PairDistance
 {
-    double d[3], r2;
-    __device__ PairDistance(const System& s, int i, int j) : r2(0)
+    double d[3], r2 = 0;
+    __device__ PairDistance(const System& s, int i, int j)
     {
         for (int k = 0; k < 3; ++k)
         {

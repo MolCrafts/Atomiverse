@@ -8,7 +8,7 @@ namespace ATV::cuda::semiempirical::internal
 class Gfn1Filling
 {
   public:
-    Gfn1Filling(int orbitals, int pairs, double kelvin);
+    Gfn1Filling(int n, int pairs, double kelvin);
 
     ~Gfn1Filling();
     Gfn1Filling(const Gfn1Filling&) = delete;

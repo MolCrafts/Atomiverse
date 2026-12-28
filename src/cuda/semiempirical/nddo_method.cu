@@ -1,6 +1,7 @@
 /// @file cuda/semiempirical/nddo_method.cu
 /// @brief The SCF loop shared by the CUDA AM1, RM1, MNDO and PM3 drivers.
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -27,7 +28,7 @@ namespace
 __global__ void continue_spin_scf(const internal::NddoMetrics* metrics, int cap, cudaGraphConditionalHandle loop)
 {
     cudaGraphSetConditional(
-        loop, static_cast<unsigned int>(!metrics->failed && (metrics->converged == 0) && metrics->iterations < cap));
+        loop, static_cast<unsigned int>(metrics->failed == 0 && metrics->converged == 0 && metrics->iterations < cap));
 }
 #endif
 constexpr bool kStandaloneFp64 =
@@ -71,8 +72,9 @@ NddoMethod::NddoMethod(const NddoMethod& o)
       }())
 {
 }
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 NddoMethod::NddoMethod(NddoMethod&& o) noexcept
-    : cuda::Driver<ATV::nddo::Phase>([&]() -> NddoMethod&& {
+    : cuda::Driver<ATV::nddo::Phase>([&]() -> cuda::Driver<ATV::nddo::Phase>&& {
           if (o.active_ || o.attached_)
               throw std::logic_error("Cannot move an attached CUDA NDDO");
           // Detach the idle host boundary before core moves its borrowed plan.
@@ -94,10 +96,8 @@ NddoMethod::~NddoMethod()
     {
         release_backend_();
     }
-    catch (...)
+    catch (...) // NOLINT(bugprone-empty-catch): release_backend_ frees everything before it throws
     {
-        // release_backend_ attempts all cleanup before reporting an error.
-        // Destruction cannot propagate it; explicit shutdown remains observable.
     }
 }
 void NddoMethod::start_()
@@ -197,9 +197,8 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
             {
                 release_backend_();
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
             {
-                // Keep the original initialization/materialization failure.
             }
             throw;
         }
@@ -260,20 +259,12 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
         throw std::invalid_argument("CUDA NDDO does not provide system stress");
     if (cap == 0)
         throw std::runtime_error("CUDA NDDO zero SCF iteration budget");
-    struct Restore
-    {
-        NddoMethod& method;
-        cuda::Context& ctx;
-        cuda::LoopServices loop;
-        const bool* lock;
-        ~Restore()
-        {
-            ctx.loop = loop;
-            method.active_ = false;
-            method.launching_ = false;
-            method.mutation_lock_ = lock;
-        }
-    } restore{*this, ctx, ctx.loop, this->mutation_lock_};
+    const ATV::detail::ScopeExit restore([this, &ctx, loop = ctx.loop, lock = this->mutation_lock_] {
+        ctx.loop = loop;
+        active_ = false;
+        this->launching_ = false;
+        this->mutation_lock_ = lock;
+    });
     active_ = true;
     this->launching_ = true;
     this->mutation_lock_ = &this->launching_;
@@ -352,6 +343,9 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
         {
             cudaGraph_t graph = nullptr;
             cudaGraphExec_t exec = nullptr;
+            SpinLoop() = default;
+            SpinLoop(const SpinLoop&) = delete;
+            SpinLoop& operator=(const SpinLoop&) = delete;
             ~SpinLoop()
             {
                 if (exec)
@@ -538,12 +532,8 @@ bool NddoMethod::has_density() const noexcept { return workspace_ && workspace_-
 bool NddoMethod::built() const noexcept { return workspace_ && (workspace_->matrices != nullptr); }
 bool NddoMethod::supports_input_changes(InputChange changes) const
 {
-    for (auto* component : this->plan_.components())
-    {
-        if (!component->supports_input_changes(changes))
-            return false;
-    }
-    return true;
+    return std::ranges::all_of(this->plan_.components(),
+                               [&](const auto* component) { return component->supports_input_changes(changes); });
 }
 void NddoMethod::invalidate_inputs(InputChange changes, cuda::Context& ctx, cuda::Frame& frame)
 {
@@ -581,15 +571,10 @@ void NddoMethod::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
         return;
     if (attached_ != &ctx)
         throw std::logic_error("CUDA NDDO parent mismatch");
-    struct Detach
-    {
-        NddoMethod& method;
-        ~Detach()
-        {
-            method.attached_ = nullptr;
-            method.last_stream_ = nullptr;
-        }
-    } detach{*this};
+    const ATV::detail::ScopeExit detach([this] {
+        attached_ = nullptr;
+        last_stream_ = nullptr;
+    });
 #ifndef ATV_GPU_HIP
     workspace_->invalidate_graph();
 #endif

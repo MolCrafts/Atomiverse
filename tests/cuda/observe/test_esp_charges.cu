@@ -5,6 +5,7 @@
 
 using ATV::cuda::ChelpgCharges;
 using ATV::cuda::MKCharges;
+using namespace atv_test::esp;
 
 TEST(MKCharges, FitPotentialMatchesCpu) { compare_potential(MKCharges{}, ATV::cpu::MKCharges{}); }
 TEST(MKCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) { check_inconsistent_samples(MKCharges{}); }
@@ -78,6 +79,6 @@ TEST(ChelpgCharges, GridRetainsHydrogenBondiBoundary)
     const auto grid = host.grid(f);
     // Lattice index (7, 4, 4) lies at the 1.2 Å hydrogen radius.
     const std::array<double, 3> probe{std::fma(7., 0.4, -2.4), std::fma(4., 0.4, -2.4), std::fma(4., 0.4, -2.4)};
-    EXPECT_NE(std::find(grid.begin(), grid.end(), probe), grid.end());
+    EXPECT_NE(std::ranges::find(grid, probe), grid.end());
     EXPECT_EQ(model.grid(f), grid);
 }

@@ -9,7 +9,7 @@ namespace
 using Scc = ATV::cuda::semiempirical::internal::Gfn1Scc;
 class Gfn1Scc : public ::testing::Test
 {
-  protected:
+  public:
     struct Data
     {
         int shell[4] = {0, 1, 1, 1};

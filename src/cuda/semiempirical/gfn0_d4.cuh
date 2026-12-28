@@ -198,8 +198,8 @@ __global__ void d4_weights(System s, D4Atom* a)
     }
     for (int r = 0; r < ai.nref; ++r)
     {
-        double w;
-        double dw;
+        double w = 0.0;
+        double dw = 0.0;
         if (norm > 1.e-150)
         {
             w = ai.weight[r] / norm;

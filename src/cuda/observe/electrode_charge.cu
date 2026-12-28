@@ -87,8 +87,8 @@ ElectrodeChargeObserver::ElectrodeChargeObserver(std::vector<int> types, BigInt 
     if (types_.empty())
         throw std::invalid_argument("ElectrodeChargeObserver needs at least one electrode type");
     auto sorted = types_;
-    std::sort(sorted.begin(), sorted.end());
-    if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end())
+    std::ranges::sort(sorted);
+    if (std::ranges::adjacent_find(sorted) != sorted.end())
         throw std::invalid_argument("ElectrodeChargeObserver requires distinct electrode types");
 }
 
@@ -111,7 +111,7 @@ void ElectrodeChargeObserver::build(const BuildContext& ctx)
     entries.reserve(static_cast<int>(types_.size()));
     for (int i = 0; i < static_cast<int>(types_.size()); ++i)
         entries.push_back({types_[i], i});
-    std::sort(entries.begin(), entries.end(), [](int2 a, int2 b) { return a.x < b.x; });
+    std::ranges::sort(entries, [](int2 a, int2 b) { return a.x < b.x; });
     lookup_.assign(entries.begin(), entries.end());
     sums_.assign(totals_.begin(), totals_.end());
 }

@@ -14,7 +14,7 @@ namespace
 using Filling = ATV::cuda::semiempirical::internal::Gfn1Filling;
 class Gfn1Filling : public ::testing::Test
 {
-  protected:
+  public:
     double* d = nullptr;
     cublasHandle_t blas = nullptr;
     double h[21]{};

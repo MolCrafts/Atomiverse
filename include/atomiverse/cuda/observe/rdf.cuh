@@ -58,6 +58,8 @@ class RDF : public AsyncObserver
             throw std::invalid_argument("cuda::RDF: every must be >= 1 step, got " + std::to_string(every_));
     }
 
+    RDF(const RDF&) = delete;
+    RDF& operator=(const RDF&) = delete;
     ~RDF() override = default;
     RDF(RDF&&) noexcept = default;
     RDF& operator=(RDF&&) noexcept = default;

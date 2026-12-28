@@ -8,6 +8,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <cmath>
+#include <utility>
 
 namespace ATV::cuda::semiempirical
 {
@@ -27,6 +28,8 @@ struct PopulationSolve
     {
     }
 
+    PopulationSolve(const PopulationSolve&) = delete;
+    PopulationSolve& operator=(const PopulationSolve&) = delete;
     ~PopulationSolve()
     {
         w.invalidate_graph();
@@ -64,8 +67,8 @@ struct PopulationSolve
 };
 } // namespace
 
-AM1BCCCharges::AM1BCCCharges(const cpu::semiempirical::AM1& method, std::string_view correction)
-    : method_(method), correction_(correction)
+AM1BCCCharges::AM1BCCCharges(cpu::semiempirical::AM1 method, std::string_view correction)
+    : method_(std::move(method)), correction_(correction)
 {
     ATV::semiempirical::internal::configure_am1_bcc(method_, correction_);
 }

@@ -112,13 +112,16 @@ struct GFN0::Workspace
     cublasHandle_t blas{};
     cusolverDnHandle_t solver{};
     linalg::EigenSolver eigen;
-    int *pivots, *info, *species;
-    double** batch;
-    Orbital* ao;
-    PairAtom* pair;
-    D4Atom* d4;
-    D4Table* table;
+    int *pivots{}, *info{}, *species{};
+    double** batch{};
+    Orbital* ao{};
+    PairAtom* pair{};
+    D4Atom* d4{};
+    D4Table* table{};
 
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
     ~Workspace()
     {
         if (solver)
@@ -161,12 +164,12 @@ struct GFN0::Workspace
         }
         if (basis_set.size() > std::numeric_limits<int>::max() / basis_set.size())
             throw std::length_error("GFN0 dense matrix index overflow");
-        const int m = basis_set.size();
+        const int m = static_cast<int>(basis_set.size());
         const int d = n + 1;
         s.n = n;
         s.m = m;
         s.charge = charge;
-        s.occupied = electrons / 2;
+        s.occupied = static_cast<int>(electrons / 2);
         native.configure(ctx.runtime, ctx.frame, true);
         allocations.reserve(32);
         species = allocate(n, z.data());
@@ -209,7 +212,7 @@ struct GFN0::Workspace
 
     // Two independent indefinite bordered systems in a single pivoted batch.
     // getrs returns only argument validation on host. LU status stays on device.
-    void solve(bool response, cudaStream_t stream)
+    void solve(bool response, cudaStream_t stream) const
     {
         int d = s.n + 1;
         if (!response)

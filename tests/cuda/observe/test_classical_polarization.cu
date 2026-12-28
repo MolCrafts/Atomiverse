@@ -15,7 +15,7 @@ namespace
 {
 class ClassicalPolarization : public ::testing::Test
 {
-  protected:
+  public:
     ATV::cuda::Context runtime;
     ATV::cuda::Frame empty{};
     ATV::cuda::md::ClassicalPolarization observer;
@@ -115,6 +115,7 @@ TEST_F(ClassicalPolarization, ConstructorMoveTransfersPendingSample)
     copy.build({runtime, empty});
     copy.launch({runtime, empty, 0, 0});
     auto moved = std::move(copy);
+    // NOLINTNEXTLINE(bugprone-use-after-move): a moved-from observer must still accept this call
     copy.destroy({runtime, empty});
     moved.on_retrieve({runtime, empty});
     for (double v : moved.P())
