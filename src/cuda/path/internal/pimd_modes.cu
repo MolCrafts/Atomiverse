@@ -109,21 +109,22 @@ PimdModes::PimdModes(const cpu::Frame& frame, int beads, double mass, double the
             host[index++] = column[i];
         }
     }
-    ATV_CUDA_CHECK(device_malloc(&q, (2ULL * count_ + width_ + 1 + 4ULL * beads + grid_size(count_)) * sizeof(double)));
-    storage_.reset(q);
-    v = q + count_;
-    observation_ = v + count_;
+    ATV_CUDA_CHECK(
+        device_malloc(&q_, (2ULL * count_ + width_ + 1 + 4ULL * beads + grid_size(count_)) * sizeof(double)));
+    storage_.reset(q_);
+    v_ = q_ + count_;
+    observation_ = v_ + count_;
     coefficients_ = observation_ + width_ + 1;
     partials_ = coefficients_ + 4ULL * beads;
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, scratch_bytes_, partials_, observation_, grid_size(count_), stream));
     void* scratch;
     ATV_CUDA_CHECK(device_malloc(&scratch, scratch_bytes_));
     scratch_.reset(scratch);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(q, host + 1, width_ * sizeof(double), cudaMemcpyHostToDevice, stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(v, host + 1 + width_, width_ * sizeof(double), cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(q_, host + 1, width_ * sizeof(double), cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(v_, host + 1 + width_, width_ * sizeof(double), cudaMemcpyHostToDevice, stream));
     prepare<<<grid_size(beads), kDefaultBlock, 0, stream>>>(coefficients_, beads, mass, spring, trap, 0, thermal);
     ATV_CUDA_CHECK(cudaGetLastError());
-    initialize<<<grid_size(count_), kDefaultBlock, 0, stream>>>(q, v, coefficients_, width_, count_, root,
+    initialize<<<grid_size(count_), kDefaultBlock, 0, stream>>>(q_, v_, coefficients_, width_, count_, root,
                                                                 std::sqrt(thermal / mass), seed);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -155,7 +156,7 @@ void PimdModes::advance(double time)
         ATV_CUDA_CHECK(cudaGetLastError());
         interval_ = time;
     }
-    rotate<<<grid_size(count_), kDefaultBlock, 0, stream>>>(q, v, coefficients_, width_, count_,
+    rotate<<<grid_size(count_), kDefaultBlock, 0, stream>>>(q_, v_, coefficients_, width_, count_,
                                                             1 / std::sqrt(double(beads_)), observation_, partials_);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(

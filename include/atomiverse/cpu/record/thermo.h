@@ -40,7 +40,7 @@ class Thermo : public cpu::Recorder
     ///        each run only.
     /// @param keywords column keywords; empty selects the default
     ///        `step temp pe ke etotal`.
-    explicit Thermo(int freq, std::vector<std::string> keywords = {});
+    explicit Thermo(int freq, const std::vector<std::string>& keywords = {});
 
     [[nodiscard]] std::string name() const override { return "thermo"; }
     /* role via Recorder base */

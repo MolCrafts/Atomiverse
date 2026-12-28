@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
+#include "atomiverse/cpu/minimize/internal/optimizer_step.h"
 
 #include <cmath>
 #include <cstdio>
@@ -28,7 +29,7 @@ void OptLog::build(const cpu::BuildContext& ctx)
     has_prev_ = false;
     n_rows_ = 0;
     last_step_ = -1;
-    last_generation_ = ~std::uint64_t{0};
+    last_generation_ = internal::kNoGeneration;
 
     if (ctx.runtime.mpi_rank != 0)
         return;
@@ -81,16 +82,8 @@ void OptLog::row_(const cpu::LaunchContext& ctx, BigInt step)
     const AccReal* __restrict sp_fz = f.span(kAtom_fz);
 
     // Migration reshuffles local rows: the position reference is stale.
-    {
-        const auto* dd = ctx.runtime.md.dd;
-        const std::uint64_t gen = cpu::multi_rank_dd(ctx.runtime) ? dd->neighbor_generation : 0;
-        if (gen != last_generation_)
-        {
-            if (last_generation_ != ~std::uint64_t{0})
-                has_prev_ = false;
-            last_generation_ = gen;
-        }
-    }
+    if (internal::rows_migrated(ctx, last_generation_))
+        has_prev_ = false;
 
     if (n > static_cast<int>(x_prev_.size()))
     {
@@ -99,7 +92,8 @@ void OptLog::row_(const cpu::LaunchContext& ctx, BigInt step)
         z_prev_.resize(n, 0.0);
     }
 
-    double sumsq = 0, maxsq = 0;
+    double sumsq = 0;
+    double maxsq = 0;
 #pragma omp parallel for schedule(static) reduction(+ : sumsq) reduction(max : maxsq)
     for (int i = 0; i < n; ++i)
     {

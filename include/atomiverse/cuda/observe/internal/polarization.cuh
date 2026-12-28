@@ -21,14 +21,14 @@ class Polarization
 {
   public:
     Polarization() = default;
-    Polarization(const Polarization& other) : host(other.host) {}
+    Polarization(const Polarization& other) : host_(other.host_) {}
     Polarization(Polarization&&) noexcept = default;
 
     // A captured graph retains the destination address. Assignment from
     // either an lvalue or a temporary replaces only the retrieved sample.
     Polarization& operator=(const Polarization& other) noexcept
     {
-        host = other.host;
+        host_ = other.host_;
         return *this;
     }
 
@@ -38,9 +38,11 @@ class Polarization
     void retrieve(const BuildContext& ctx);
     void release(const DestroyContext& ctx);
 
-    Result host{};
+    /// @brief The last retrieved sample.
+    [[nodiscard]] const Result& host() const { return host_; }
 
   private:
+    Result host_{};
     // Each driver captures a stable address and may have a pending sample.
     std::map<const Context*, std::unique_ptr<Record<Result>, FreeDevice>> records_;
 };

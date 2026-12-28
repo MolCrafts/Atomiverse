@@ -72,10 +72,10 @@ class DisplaceStep : public cpu::Component
             sp_z[i] = ws_->r0[3 * i + 2];
         }
 
-        const int s = ctx.step;
-        if (s >= 2 * dim)
+        if (ctx.step >= BigInt{2} * dim)
             return; // finalize pass: leave the frame at R0.
 
+        const int s = static_cast<int>(ctx.step);
         const int coord = s / 2;
         const double sign = (s % 2 == 0) ? +1.0 : -1.0;
         const int atom = coord / 3;

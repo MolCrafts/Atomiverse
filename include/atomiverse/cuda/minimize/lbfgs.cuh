@@ -43,6 +43,7 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
@@ -78,14 +79,16 @@ class LBFGS : public cuda::Optimizer
     /// @param contract   Backtracking contraction factor (default 0.5).
     /// @param min_alpha  Smallest trial alpha; failure at the floor or budget
     ///                   restores the origin and throws (default 1e-6).
-    /// @return Reference to self for chaining.
-    LBFGS& line_search(double c1 = 1e-4, double contract = 0.5, double min_alpha = 1e-6)
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_line_search(double c1 = 1e-4, double contract = 0.5, double min_alpha = 1e-6)
     {
+        ATV::minimizer::internal::require_line_search("LBFGS", c1, {}, 1, min_alpha);
+        if (!(contract > 0 && contract < 1))
+            throw std::invalid_argument("LBFGS: contract must be in (0, 1)");
         ls_enabled_ = true;
         ls_c1_ = c1;
         ls_contract_ = contract;
         ls_min_alpha_ = min_alpha;
-        return *this;
     }
 
     /// @brief Component name.

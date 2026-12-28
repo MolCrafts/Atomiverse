@@ -29,11 +29,11 @@ inline void validate_distance_parameters(const std::map<int, double>& targets, d
     }
 }
 
-// Resolve Frame tags once, in the same component and edge order for both solvers.
-template <class Edge>
-void distance_components(Frame& f, const std::map<int, double>& targets, double tol, std::vector<int>& mobile,
-                         std::vector<Vec3>& coords, std::vector<Edge>& edges, std::vector<int>& ends,
-                         double& fixed_residual)
+using DistanceGraph = std::vector<std::map<int, double>>;
+
+// Bonds of the selected types as local rows. Fills mobile and coords too.
+inline DistanceGraph distance_graph(Frame& f, const std::map<int, double>& targets, std::vector<int>& mobile,
+                                    std::vector<Vec3>& coords)
 {
     if (!f.has_bonded())
         throw std::invalid_argument("Add Frame bonds for the selected constraint types");
@@ -49,11 +49,11 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
     const auto nb = f.span(kAtom_num_bond);
     const auto type = f.span(kAtom_bond_type);
     const auto partner = f.span(kAtom_bond_atom);
-    std::vector<std::map<int, double>> adj(n);
+    DistanceGraph adj(n);
     auto unused = targets;
     for (int i = 0; i < n; ++i)
     {
-        mobile[i] = !fixed || !fixed[i];
+        mobile[i] = !fixed || !fixed[i] ? 1 : 0;
         coords[i] = {x[i], y[i], z[i]};
         if (!std::isfinite(coords[i].norm_squared()))
             throw std::invalid_argument("Nonfinite initial coordinates");
@@ -81,6 +81,30 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
     }
     if (!unused.empty())
         throw std::invalid_argument("Add Frame bonds for each requested type");
+    return adj;
+}
+
+// Three constrained lengths of a triangle with a mobile corner must close.
+inline void require_triangles(const DistanceGraph& adj, const std::vector<int>& mobile, int i, int j, double d)
+{
+    for (auto [l, a] : adj[j])
+    {
+        if (l <= j || !adj[i].contains(l) || (!mobile[i] && !mobile[j] && !mobile[l]))
+            continue;
+        const double b = adj[i].at(l);
+        if (d + a <= b || d + b <= a || a + b <= d)
+            throw std::invalid_argument("Inconsistent or degenerate distance triangle");
+    }
+}
+
+// Resolve Frame tags once, in the same component and edge order for both solvers.
+template <class Edge>
+void distance_components(Frame& f, const std::map<int, double>& targets, double tol, std::vector<int>& mobile,
+                         std::vector<Vec3>& coords, std::vector<Edge>& edges, std::vector<int>& ends,
+                         double& fixed_residual)
+{
+    const auto adj = distance_graph(f, targets, mobile, coords);
+    const int n = f.nlocal();
     fixed_residual = 0;
     edges.clear();
     ends.clear();
@@ -90,7 +114,7 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
     {
         if (seen[root] || adj[root].empty())
             continue;
-        const int start = edges.size();
+        const int start = static_cast<int>(edges.size());
         queue.clear();
         queue.push_back(root);
         seen[root] = true;
@@ -98,7 +122,7 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
         for (size_t k = 0; k < queue.size(); ++k)
         {
             const int i = queue[k];
-            anchors += !mobile[i];
+            anchors += mobile[i] ? 0 : 1;
             for (auto [j, d] : adj[i])
             {
                 if (!seen[j])
@@ -108,14 +132,7 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
                 }
                 if (i >= j)
                     continue;
-                for (auto [l, a] : adj[j])
-                {
-                    if (l <= j || !adj[i].contains(l) || (!mobile[i] && !mobile[j] && !mobile[l]))
-                        continue;
-                    double b = adj[i].at(l);
-                    if (d + a <= b || d + b <= a || a + b <= d)
-                        throw std::invalid_argument("Inconsistent or degenerate distance triangle");
-                }
+                require_triangles(adj, mobile, i, j, d);
                 if (!mobile[i] && !mobile[j])
                 {
                     auto r = coords[i] - coords[j];
@@ -128,7 +145,7 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
                 edges.push_back({i, j, d, {}});
             }
         }
-        const int count = int(edges.size()) - start;
+        const int count = static_cast<int>(edges.size()) - start;
         // Trees rooted at at most one fixed atom have independent rows by leaf
         // elimination. Other graphs need an explicit numerical rank check.
         if (count > dense_limit && (anchors > 1 || count + 1 != static_cast<int>(queue.size())))
@@ -137,12 +154,11 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
                                         "tree with at most one fixed atom");
         }
         if (count)
-            ends.push_back(edges.size());
+            ends.push_back(static_cast<int>(edges.size()));
     }
     for (auto key : {kDistanceReaction, kProjectedGradient})
     {
-        if ((f.has(key.block, key.key)) && (f.span(key).cols() != 3))
-
+        if (f.has(key.block, key.key) && f.span(key).cols() != 3)
             throw std::invalid_argument("Use three-component distance output columns");
     }
 }

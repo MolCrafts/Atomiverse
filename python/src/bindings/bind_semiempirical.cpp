@@ -591,14 +591,12 @@ void bind_semiempirical(nb::module_& m)
              nb::arg("with_coulomb") = false)
         .def_prop_ro("device", [](const QmmmOniom&) { return "cpu"; })
         .def_prop_ro("with_coulomb", &QmmmOniom::with_coulomb)
-        .def_prop_rw(
-            "link_scale", [](QmmmOniom& self) { return self.link_scale(); },
-            [](QmmmOniom& self, double g) { self.link_scale() = g; },
-            "Fraction along each cut from QM to MM (0 < g < 1).")
-        .def_prop_rw(
-            "reset_history_each_launch", [](QmmmOniom& self) { return self.reset_history_each_launch(); },
-            [](QmmmOniom& self, bool reset) { self.reset_history_each_launch() = reset; },
-            "Reset electronic history before each normal evaluation.")
+        .def_prop_ro("link_scale", &QmmmOniom::link_scale)
+        .def("set_link_scale", &QmmmOniom::set_link_scale, nb::arg("g"),
+             "Place each link hydrogen the fraction g (0 < g < 1) from its QM atom to its MM partner.")
+        .def_prop_ro("reset_history_each_launch", &QmmmOniom::reset_history_each_launch)
+        .def("set_reset_history_each_launch", &QmmmOniom::set_reset_history_each_launch, nb::arg("reset"),
+             "Drop the electronic history before each normal evaluation.")
         .def("last_high_energy", &QmmmOniom::last_high_energy, "Vacuum model energy in run units.")
         .def("last_low_real_energy", &QmmmOniom::last_low_real_energy, "Full classical energy in run units.")
         .def("last_low_model_energy", &QmmmOniom::last_low_model_energy, "Classical energy subtracted in run units.")

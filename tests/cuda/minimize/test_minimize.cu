@@ -661,18 +661,20 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu)
             }
         };
         cpu::minimizer::CG cg(0.125);
-        cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
+        cg.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
         compare(cg, cuda::minimizer::CG{0.125}, 1);
         // Fresh CG has beta zero. SD scales the force by alpha / mass.
         compare(cg, cuda::minimizer::SteepestDescent{1.5}, 1);
         cpu::minimizer::LBFGS lbfgs(5, 0.0625);
-        lbfgs.line_search(cpu::minimizer::LineSearchMode::Fixed);
+        lbfgs.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
         compare(lbfgs, cuda::minimizer::LBFGS{5, 0.0625}, 1);
         // The second move also detects an anchor in the FIRE mixing norm.
         cpu::minimizer::FIRE fire;
         cuda::minimizer::FIRE gpu_fire;
-        fire.dt0 = gpu_fire.dt0 = 0.25;
-        fire.alpha0 = gpu_fire.alpha0 = 0.5;
+        fire.set_timestep(0.25, 1.0);
+        fire.set_velocity_mixing(0.5);
+        gpu_fire.set_timestep(0.25, 1.0);
+        gpu_fire.set_velocity_mixing(0.5);
         compare(fire, gpu_fire, 2);
     }
 }

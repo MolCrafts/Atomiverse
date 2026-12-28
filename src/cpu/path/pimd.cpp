@@ -15,11 +15,18 @@
 namespace ATV::cpu::path
 {
 
-Pimd::Pimd(int n_beads_, double temperature_, double dt_, int steps_per_block_, std::uint64_t seed_, double k_external_)
-    : n_beads(n_beads_), temperature(temperature_), dt(dt_), steps_per_block(steps_per_block_), seed(seed_),
-      k_external(k_external_)
+Pimd::Pimd(int n_beads, double temperature, double dt, int steps_per_block, std::uint64_t seed, double k_external)
+    : n_beads_(n_beads), temperature_(temperature), dt_(dt), steps_per_block_(steps_per_block), seed_(seed),
+      k_external_(k_external)
 {
     ATV::path::internal::validate_pimd(n_beads, temperature, dt, steps_per_block, k_external);
+}
+
+void Pimd::set_units(std::string_view style)
+{
+    if (built_)
+        throw std::logic_error("Pimd: set the units before the first run");
+    units_ = units::from_style(style);
 }
 
 void Pimd::set_local_pile(double tau_centroid)
@@ -33,50 +40,42 @@ void Pimd::set_local_pile(double tau_centroid)
 
 void Pimd::ensure_built_(cpu::Frame& frame)
 {
-    ATV::path::internal::validate_pimd(n_beads, temperature, dt, steps_per_block, k_external);
     const auto n = frame.nlocal();
     const double mass = ATV::path::internal::pimd_mass(frame.span(kAtom_mass), n);
-    const double spring = ATV::path::internal::pimd_spring(temperature, n_beads, mass, units);
+    const double spring = ATV::path::internal::pimd_spring(temperature_, n_beads_, mass, units_);
     if (!(spring > 0) || !std::isfinite(spring))
         throw std::invalid_argument("Pimd: spring must be finite and positive");
-    const double modal_mass = units.kinetic_energy.scale() * mass;
-    const double thermal_energy = units.thermal_energy(temperature);
+    const double modal_mass = units_.kinetic_energy.scale() * mass;
+    const double thermal_energy = units_.thermal_energy(temperature_);
     const auto* const tags = std::as_const(frame).span(kAtom_tag).data();
     if (built_)
     {
-        if (owner_ != &frame || static_cast<std::size_t>(n) != mode_tags_.size() || n_beads != n_beads_count() ||
-            mass != mass_amu_ || spring != k_spring_ || k_external != trap_ ||
-            (pile_ && (dt != pile_->dt || seed != pile_->seed || thermal_energy != pile_->thermal_energy ||
-                       modal_mass != pile_->mass)) ||
+        if (owner_ != &frame || static_cast<std::size_t>(n) != mode_tags_.size() || mass != mass_amu_ ||
             !std::equal(tags, tags + n, mode_tags_.data()))
-        {
-            throw std::invalid_argument("Pimd: continue with the same Frame, "
-                                        "atom order and parameters");
-        }
+            throw std::invalid_argument("Pimd: continue with the same Frame, atom order and masses");
         return;
     }
     owner_ = &frame;
-    trap_ = k_external;
     mass_amu_ = mass;
     k_spring_ = spring;
     mode_tags_.assign(tags, tags + n);
     modes_ =
-        std::make_unique<internal::PimdModes>(frame, n_beads, modal_mass, thermal_energy, spring, k_external, seed);
+        std::make_unique<internal::PimdModes>(frame, n_beads_, modal_mass, thermal_energy, spring, k_external_, seed_);
     if (tau_centroid_ != 0.0)
     {
-        pile_ = std::make_unique<internal::LocalPile>(n_beads, 3ULL * n, modal_mass, thermal_energy, spring, dt,
-                                                      tau_centroid_, seed);
+        pile_ = std::make_unique<internal::LocalPile>(n_beads_, 3ULL * n, modal_mass, thermal_energy, spring, dt_,
+                                                      tau_centroid_, seed_);
     }
     built_ = true;
 }
 
 void Pimd::collapse_centroid_(cpu::Frame& out)
 {
-    const int P = n_beads_count();
+    const int P = n_beads_;
     const int n = out.nlocal();
     // The orthonormal transform preserves the squared norm. Skip the
     // centroid row before small displacements round away in bead space.
-    const auto& q = modes_->q;
+    const auto q = std::as_const(*modes_).positions();
     // Only the constant column survives averaging over beads.
     const double scale = modes_->basis(0, 0);
     std::size_t offset = 0;
@@ -103,7 +102,7 @@ void Pimd::collapse_centroid_(cpu::Frame& out)
 
 double Pimd::free_particle_rg2_analytic() const
 {
-    return ATV::path::internal::free_rg2(n_beads, temperature, mass_amu_, units);
+    return ATV::path::internal::free_rg2(n_beads_, temperature_, mass_amu_, units_);
 }
 
 void Pimd::run(cpu::Frame& frame, int n_blocks)
@@ -113,17 +112,17 @@ void Pimd::run(cpu::Frame& frame, int n_blocks)
     ensure_built_(frame);
     if (pile_)
     {
-        const auto steps = static_cast<BigInt>(steps_per_block) * n_blocks;
+        const auto steps = static_cast<BigInt>(steps_per_block_) * n_blocks;
         for (BigInt step = 0; step < steps; ++step)
         {
-            pile_->half_step(modes_->v);
-            modes_->advance(dt);
-            pile_->half_step(modes_->v);
+            pile_->half_step(modes_->velocities());
+            modes_->advance(dt_);
+            pile_->half_step(modes_->velocities());
         }
     }
     else
     {
-        modes_->advance(dt * steps_per_block * n_blocks);
+        modes_->advance(dt_ * steps_per_block_ * n_blocks);
     }
     collapse_centroid_(frame);
 }

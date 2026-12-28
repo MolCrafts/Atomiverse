@@ -13,7 +13,7 @@ constexpr double b = units::kBohrInAngstrom;
 
 class Hirshfeld : public testing::Test
 {
-  protected:
+  public:
     cpu::Frame frame{2};
     cpu::DensityGrid grid{1, 1, 1, 0, 0, 0, b, b, b, {1}};
     double beta[3] = {0, 1, 2};

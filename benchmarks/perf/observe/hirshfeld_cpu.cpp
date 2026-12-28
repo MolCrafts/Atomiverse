@@ -37,10 +37,11 @@ void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& charges)
     for (int i = 0; i < 3 * waters; ++i)
     {
         const int water = i / 3;
+        const int layer = water / (edge * edge);
         species[i] = i % 3 == 0 ? 8 : 1;
         x[i] = side * (water % edge - (edge - 1) * .5);
         y[i] = side * (water / edge % edge - (edge - 1) * .5) + (i % 3 == 0 ? 0 : i % 3 == 1 ? 0.7572 : -0.7572);
-        z[i] = side * (water / (edge * edge) - (edge - 1) * .5) + (i % 3 == 0 ? 0 : -0.5865);
+        z[i] = side * (layer - (edge - 1) * .5) + (i % 3 == 0 ? 0 : -0.5865);
     }
     // At fixed 0.3 Å spacing the compact grid grows with the molecule.
     const double step = 0.3;
@@ -90,8 +91,8 @@ void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& charges)
     s.measure(count, "cluster", run);
     s.metric("atoms", 3. * waters * count, "count");
     s.metric("points_per_cluster", grid.rho.size(), "count");
-    const double electrons =
-        std::accumulate(grid.rho.begin(), grid.rho.end(), 0.L) * std::pow(step * units::kAngstromInBohr, 3);
+    const double electrons = static_cast<double>(std::accumulate(grid.rho.begin(), grid.rho.end(), 0.L)) *
+                             std::pow(step * units::kAngstromInBohr, 3);
     s.check_invariant("charge conservation",
                       std::abs(std::accumulate(q.begin(), q.end(), 0.) + electrons - 10. * waters), 1e-9, "e",
                       "Nuclear charge minus the sampled electron count");

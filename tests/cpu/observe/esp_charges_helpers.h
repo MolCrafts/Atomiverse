@@ -12,12 +12,12 @@
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/units/frame.h"
 
-namespace
+namespace atv_test::esp
 {
 using namespace ATV;
 
 /// H2O geometry [Å]: O(0,0,0.1173), H(0,±0.7572,−0.4692).
-cpu::Frame h2o_frame()
+inline cpu::Frame h2o_frame()
 {
     cpu::Frame f(3);
     const double pos[3][3] = {{0.0, 0.0, 0.1173}, {0.0, 0.7572, -0.4692}, {0.0, -0.7572, -0.4692}};
@@ -35,8 +35,8 @@ cpu::Frame h2o_frame()
 
 /// Analytic Coulomb potential [Hartree/e] of point charges q at the frame's
 /// atom positions, evaluated at grid points [Å].
-std::vector<double> point_charge_potential(const cpu::Frame& f, const std::vector<double>& q,
-                                           const std::vector<std::array<double, 3>>& grid)
+inline std::vector<double> point_charge_potential(const cpu::Frame& f, const std::vector<double>& q,
+                                                  const std::vector<std::array<double, 3>>& grid)
 {
     std::vector<double> V(grid.size(), 0.0);
     for (std::size_t k = 0; k < grid.size(); ++k)
@@ -53,10 +53,10 @@ std::vector<double> point_charge_potential(const cpu::Frame& f, const std::vecto
     return V;
 }
 
-const std::vector<double> kTrueQ = {-0.8, 0.4, 0.4}; // O, H, H [e]
+inline const std::vector<double> kTrueQ = {-0.8, 0.4, 0.4}; // O, H, H [e]
 
 /// One Au atom — not in the Bondi table.
-cpu::Frame gold_atom()
+inline cpu::Frame gold_atom()
 {
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = 0.0;
@@ -193,6 +193,6 @@ void check_mismatch(const Model& model)
 {
     const auto frame = h2o_frame();
     const auto grid = model.grid(frame);
-    EXPECT_THROW(model.fit_potential({0.0}, grid, frame, 0.0), std::invalid_argument);
+    EXPECT_THROW((void)model.fit_potential({0.0}, grid, frame, 0.0), std::invalid_argument);
 }
-} // namespace
+} // namespace atv_test::esp

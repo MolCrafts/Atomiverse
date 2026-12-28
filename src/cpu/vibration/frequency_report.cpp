@@ -21,7 +21,7 @@ void FrequencyReport::launch(const cpu::LaunchContext& ctx)
     if (path_.empty())
         return;
     const int dim = 3 * ws_->n_atoms;
-    if (ctx.step < 2 * dim)
+    if (ctx.step < BigInt{2} * dim)
         return; // not the finalize pass yet.
 
     std::ofstream os(path_);

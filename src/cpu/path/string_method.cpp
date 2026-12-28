@@ -68,10 +68,22 @@ void validate_endpoints(const Frame& start, const Frame& end)
 }
 } // namespace internal
 
-StringMethod::StringMethod(int n_images_, double step_, BigInt max_iter_, double f_tol_)
-    : n_images(n_images_), step(step_), max_iter(max_iter_), f_tol(f_tol_)
+StringMethod::StringMethod(int n_images, double step, BigInt max_iter, double f_tol)
+    : n_images_(n_images), step_(step), max_iter_(max_iter), f_tol_(f_tol)
 {
     internal::validate_string(n_images, step, max_iter, f_tol);
+}
+
+void StringMethod::set_convergence(double f_tol)
+{
+    internal::validate_string(n_images_, step_, max_iter_, f_tol);
+    f_tol_ = f_tol;
+}
+
+void StringMethod::set_max_iter(BigInt max_iter)
+{
+    internal::validate_string(n_images_, step_, max_iter, f_tol_);
+    max_iter_ = max_iter;
 }
 
 void StringMethod::install_defaults()
@@ -116,7 +128,7 @@ void StringMethod::image(int i, cpu::Frame& out) const
 
 void StringMethod::reparameterize_()
 {
-    const int N = n_images;
+    const int N = n_images_;
     auto& s = arc_;
     CompensatedSum length{};
     for (int i = 1; i < N; ++i)
@@ -139,17 +151,17 @@ void StringMethod::reparameterize_()
     if (!std::isfinite(L))
         throw std::runtime_error("StringMethod: nonfinite arc length");
     const int n = images_[0].nlocal();
-    int j = 0;
+    size_t j = 0;
     for (int i = 1; i < N - 1; ++i)
     {
         const double target = L * (static_cast<double>(i) / (N - 1));
-        while (j < N - 1 && s[static_cast<size_t>(j + 1)] < target)
+        while (j + 1 < s.size() && s[j + 1] < target)
             ++j;
-        const double s0 = s[static_cast<size_t>(j)];
-        const double s1 = s[static_cast<size_t>(j + 1)];
+        const double s0 = s[j];
+        const double s1 = s[j + 1];
         const double t = (s1 > s0) ? (target - s0) / (s1 - s0) : 0.0;
         // On a collapsed band keep the evolved positions.
-        const auto& left = evolved_[L > 0 ? j : i];
+        const auto& left = evolved_[L > 0 ? j : static_cast<size_t>(i)];
         const auto& right = evolved_[j + 1];
         int offset = 0;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
@@ -170,18 +182,19 @@ void StringMethod::evaluate_band_()
 
 void StringMethod::evolve_once_()
 {
-    const int N = n_images;
+    const int N = n_images_;
     double max_fperp = 0;
     int below = 0;
     evaluate_band_();
 
     // Frame::block binds resolution state even on a const lookup. Resolve
-    // shared neighbor columns once before workers read the same image.
-    const int n = images_.front().nlocal();
+    // the columns once before workers read the same image.
+    const size_t n = images_.front().nlocal();
     for (int i = 0; i < N; ++i)
     {
         const auto& image = images_[i];
         positions_[i] = {image.span(kAtom_x).data(), image.span(kAtom_y).data(), image.span(kAtom_z).data()};
+        forces_[i] = {image.span(kAtom_fx).data(), image.span(kAtom_fy).data(), image.span(kAtom_fz).data()};
     }
     bool invalid = false;
 #ifdef _OPENMP
@@ -195,24 +208,21 @@ void StringMethod::evolve_once_()
         const auto [next_x, next_y, next_z] = positions_[i + 1];
         const auto [prev_x, prev_y, prev_z] = positions_[i - 1];
         CompensatedSum chord2{};
-        for (int a = 0; a < n; ++a)
+        for (size_t a = 0; a < n; ++a)
         {
             const double tx = next_x[a] - prev_x[a];
             const double ty = next_y[a] - prev_y[a];
             const double tz = next_z[a] - prev_z[a];
-            tau[static_cast<size_t>(3 * a + 0)] = tx;
-            tau[static_cast<size_t>(3 * a + 1)] = ty;
-            tau[static_cast<size_t>(3 * a + 2)] = tz;
+            tau[3 * a] = tx;
+            tau[3 * a + 1] = ty;
+            tau[3 * a + 2] = tz;
             chord2 += std::fma(tz, tz, std::fma(ty, ty, std::fma(tx, tx, 0.0)));
         }
         // Project against the same evaluated band for every image.
-        auto& im = images_[static_cast<size_t>(i)];
-        auto force_fx = im.span(kAtom_fx);
-        auto force_fy = im.span(kAtom_fy);
-        auto force_fz = im.span(kAtom_fz);
+        const auto [force_fx, force_fy, force_fz] = forces_[i];
         const auto [pos_x, pos_y, pos_z] = positions_[i];
         CompensatedSum dot{};
-        for (int a = 0; a < n; ++a)
+        for (size_t a = 0; a < n; ++a)
         {
             dot += std::fma(force_fz[a], tau[3 * a + 2],
                             std::fma(force_fy[a], tau[3 * a + 1], std::fma(force_fx[a], tau[3 * a], 0.0)));
@@ -220,7 +230,7 @@ void StringMethod::evolve_once_()
         const double fdot = chord2.high > 0 ? dot.high / chord2.high : 0;
         const double tnorm = std::sqrt(chord2.high);
         double fperp2 = 0;
-        for (int a = 0; a < n; ++a)
+        for (size_t a = 0; a < n; ++a)
         {
             const double fpx = std::fma(-fdot, tau[3 * a + 0], force_fx[a]);
             const double fpy = std::fma(-fdot, tau[3 * a + 1], force_fy[a]);
@@ -234,10 +244,10 @@ void StringMethod::evolve_once_()
         if (!std::isfinite(norm) || !std::isfinite(tnorm))
             invalid = true;
         max_fperp = std::max(max_fperp, norm);
-        below += static_cast<int>(norm < f_tol);
+        below += static_cast<int>(norm < f_tol_);
         // Bound a steep step to half the local spacing (a quarter chord).
-        const double scale = norm > 0 && tnorm > 0 ? std::min(step, 0.25 * tnorm / norm) : step;
-        for (int a = 0; a < n; ++a)
+        const double scale = norm > 0 && tnorm > 0 ? std::min(step_, 0.25 * tnorm / norm) : step_;
+        for (size_t a = 0; a < n; ++a)
         {
             evolved_[i][a] = std::fma(scale, tau[3 * a], pos_x[a]);
             evolved_[i][n + a] = std::fma(scale, tau[3 * a + 1], pos_y[a]);
@@ -254,32 +264,32 @@ void StringMethod::evolve_once_()
 BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
 {
     ready_ = false;
-    internal::validate_string(n_images, step, max_iter, f_tol);
     internal::validate_endpoints(start, end);
-    images_.assign(n_images, start);
+    images_.assign(n_images_, start);
     images_.back() = end;
     const int n = start.nlocal();
-    for (int i = 1; i < n_images - 1; ++i)
-        interpolate(images_[i], start, end, static_cast<double>(i) / (n_images - 1));
+    for (int i = 1; i < n_images_ - 1; ++i)
+        interpolate(images_[i], start, end, static_cast<double>(i) / (n_images_ - 1));
     // Redistribution needs only the evolved coordinates, never a second
     // copy of the topology and all other Frame columns.
-    positions_.resize(n_images);
-    evolved_.resize(n_images);
+    positions_.resize(n_images_);
+    forces_.resize(n_images_);
+    evolved_.resize(n_images_);
     for (auto& xyz : evolved_)
-        xyz.resize(3 * n);
-    for (int i : {0, n_images - 1})
+        xyz.resize(size_t{3} * n);
+    for (int i : {0, n_images_ - 1})
     {
         auto out = evolved_[i].begin();
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             out = std::copy_n(images_[i].span(key).data(), n, out);
     }
-    arc_.assign(n_images, 0.);
-    projections_.resize(n_images - 2);
+    arc_.assign(n_images_, 0.);
+    projections_.resize(n_images_ - 2);
     for (auto& values : projections_)
-        values.resize(3 * n);
+        values.resize(size_t{3} * n);
     Session session(*this, start);
     BigInt updates = 0;
-    while (updates < max_iter)
+    while (updates < max_iter_)
     {
         evolve_once_();
         // Criteria that read a Frame see the highest image.

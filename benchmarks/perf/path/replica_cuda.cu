@@ -6,6 +6,7 @@
 namespace
 {
 using namespace ATV;
+using namespace atv_perf::replica;
 namespace gpu = ATV::cuda;
 __global__ void advance(gpu::ReplicaBand band, const long long* step, int n, int budget)
 {

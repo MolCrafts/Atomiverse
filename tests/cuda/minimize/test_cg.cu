@@ -38,7 +38,7 @@ TEST(CG, LaunchMatchesCpuFletcherReevesAcrossBlocksAndRestart)
     constexpr double scale = 4096;
     constexpr double alpha = 0.25 / scale;
     cpu::minimizer::CG reference(alpha, formula);
-    reference.line_search(cpu::minimizer::LineSearchMode::Fixed);
+    reference.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
     reference.build({context, host});
     ATV::cuda::minimizer::CG cg(alpha, formula);
     cg.build({dev.context, dev.frame});

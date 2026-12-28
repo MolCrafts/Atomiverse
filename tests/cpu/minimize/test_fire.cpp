@@ -19,7 +19,7 @@ namespace
 {
 class FIRE : public ::testing::Test
 {
-  protected:
+  public:
     cpu::Frame frame{2};
     cpu::Context context;
     ConvergenceMetrics metrics;
@@ -29,13 +29,10 @@ class FIRE : public ::testing::Test
     {
         frame.box = cpu::Box::cubic(40);
         context.loop.metrics = &metrics;
-        fire.dt0 = 1;
-        fire.dt_max = 1.5;
-        fire.n_min = 1;
-        fire.f_inc = 2;
-        fire.alpha0 = 0.5;
-        fire.f_alpha = 0.5;
-        fire.max_step = 0;
+        fire.set_timestep(1, 1.5);
+        fire.set_acceleration(1, 2);
+        fire.set_velocity_mixing(0.5, 0.5);
+        fire.set_max_step({});
         fire.build({context, frame});
     }
 
@@ -48,6 +45,29 @@ class FIRE : public ::testing::Test
     }
 };
 } // namespace
+
+TEST_F(FIRE, SetTimestepDerivesTheCeilingUnlessGiven)
+{
+    cpu::minimizer::FIRE fresh;
+    EXPECT_EQ(fresh.dt_max(), 1.0);
+    fresh.set_timestep(0.5);
+    EXPECT_EQ(fresh.dt_max(), 5.0);
+    fresh.set_timestep(0.5, 0.75);
+    EXPECT_EQ(fresh.dt_max(), 0.75);
+}
+
+TEST_F(FIRE, SettersRejectValuesOutOfRange)
+{
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(fire.set_timestep(nan), std::invalid_argument);
+    EXPECT_THROW(fire.set_timestep(1, 0.5), std::invalid_argument);
+    EXPECT_THROW(fire.set_acceleration(-1), std::invalid_argument);
+    EXPECT_THROW(fire.set_acceleration(5, 0.9), std::invalid_argument);
+    EXPECT_THROW(fire.set_acceleration(5, 1.1, 1), std::invalid_argument);
+    EXPECT_THROW(fire.set_velocity_mixing(1.5), std::invalid_argument);
+    EXPECT_THROW(fire.set_velocity_mixing(0.1, nan), std::invalid_argument);
+    EXPECT_THROW(fire.set_max_step(0), std::invalid_argument);
+}
 
 TEST_F(FIRE, LaunchGrowsOnlyAfterThresholdAndSaturatesTimestep)
 {
@@ -65,7 +85,7 @@ TEST_F(FIRE, LaunchGrowsOnlyAfterThresholdAndSaturatesTimestep)
 
 TEST_F(FIRE, LaunchMixesAcrossAtomsBeforeDecayingAlpha)
 {
-    fire.n_min = 0;
+    fire.set_acceleration(0, 2);
     frame.span(kAtom_fx)[0] = 5;
     move();
     frame.span(kAtom_fx)[0] = 3;
@@ -95,7 +115,7 @@ TEST_F(FIRE, LaunchResetsMovingStateAtExactlyZeroPower)
 
 TEST_F(FIRE, LaunchCapsEachVectorWithoutClippingInertiaOrFrameVelocity)
 {
-    fire.max_step = 2.5;
+    fire.set_max_step(2.5);
     frame.span(kAtom_vx)[0] = 9;
     frame.span(kAtom_fx)[0] = 3;
     frame.span(kAtom_fy)[0] = 4;
@@ -104,7 +124,7 @@ TEST_F(FIRE, LaunchCapsEachVectorWithoutClippingInertiaOrFrameVelocity)
     EXPECT_EQ(frame.span(kAtom_x)[0], 1.5);
     EXPECT_EQ(frame.span(kAtom_y)[0], 2);
     EXPECT_EQ(frame.span(kAtom_z)[1], 1);
-    fire.max_step = 0;
+    fire.set_max_step({});
     move();
     EXPECT_EQ(frame.span(kAtom_x)[0], 7.5);
     EXPECT_EQ(frame.span(kAtom_y)[0], 10);
@@ -142,7 +162,7 @@ TEST_F(FIRE, LaunchReportsNoEnergyDifferenceOnFirstMeasurement)
 
 TEST_F(FIRE, LaunchTreatsThresholdSpeedAsColdEvenWithPositivePower)
 {
-    fire.n_min = 0;
+    fire.set_acceleration(0, 2);
     frame.span(kAtom_fx)[0] = 1e-30;
     move();
     frame.span(kAtom_fx)[0] = 1;
@@ -172,7 +192,7 @@ TEST_F(FIRE, LaunchExcludesAnchorReactionFromSecondMix)
     frame.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     frame.span(minimizer::kAtomFixed)[0] = 1;
     frame.span(minimizer::kAtomFixed)[1] = 0;
-    fire.dt0 = 0.5;
+    fire.set_timestep(0.5, 1.5);
     fire.build({context, frame});
     frame.span(kAtom_x)[1] = 2;
     frame.span(kAtom_fx)[0] = 2;

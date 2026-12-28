@@ -96,17 +96,12 @@ TEST(Pimd, SetLocalPileRejectsInvalidTimeAndLateCalls)
     EXPECT_THROW(pimd.set_local_pile(2), std::logic_error);
 }
 
-TEST(Pimd, RunRejectsChangedPileStepOrSeed)
+TEST(Pimd, SetUnitsRejectsLateCalls)
 {
     cpu::path::Pimd pimd(3, 1, .01);
-    pimd.set_local_pile(.1);
     auto f = free_particle();
     pimd.run(f, 1);
-    pimd.dt = .02;
-    EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
-    pimd.dt = .01;
-    ++pimd.seed;
-    EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
+    EXPECT_THROW(pimd.set_units("metal"), std::logic_error);
 }
 
 TEST(Pimd, RunPreservesPileTrajectoryAcrossBlockBoundaries)

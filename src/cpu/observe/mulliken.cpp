@@ -60,7 +60,8 @@ auto populations(const IntegralView& pack, const Matrix& alpha, const Matrix& be
     std::vector<double> b(paired ? pack.atoms.size() : 0);
     for (std::size_t mu = 0; mu < n; ++mu)
     {
-        double pa = 0, pb = 0;
+        double pa = 0;
+        double pb = 0;
 #pragma omp simd reduction(+ : pa, pb)
         for (std::size_t nu = 0; nu < n; ++nu)
         {
@@ -79,31 +80,31 @@ auto populations(const IntegralView& pack, const Matrix& alpha, const Matrix& be
 
 } // namespace
 
-std::vector<double> mulliken_charge(const IntegralView& pack, const xt::xtensor<double, 2>& P)
+std::vector<double> mulliken_charge(const IntegralView& ints, const xt::xtensor<double, 2>& P)
 {
-    auto q = populations<false>(pack, P, P).first;
+    auto q = populations<false>(ints, P, P).first;
     for (std::size_t i = 0; i < q.size(); ++i)
-        q[i] = pack.atoms[i].Z - q[i];
+        q[i] = ints.atoms[i].Z - q[i];
     return q;
 }
 
-std::vector<double> mulliken_spin(const IntegralView& pack, const xt::xtensor<double, 2>& P_alpha,
+std::vector<double> mulliken_spin(const IntegralView& ints, const xt::xtensor<double, 2>& P_alpha,
                                   const xt::xtensor<double, 2>& P_beta)
 {
-    auto [a, b] = populations<true>(pack, P_alpha, P_beta);
+    auto [a, b] = populations<true>(ints, P_alpha, P_beta);
     for (std::size_t i = 0; i < a.size(); ++i)
         a[i] -= b[i];
     return a;
 }
 
-std::vector<double> internal::mulliken_ao(const IntegralView& pack, const scf::SlaterDeterminant& det,
+std::vector<double> internal::mulliken_ao(const IntegralView& ints, const scf::SlaterDeterminant& det,
                                           scf::SlaterDeterminant::Spin spin)
 {
     const auto& c = det.coefficients(spin);
     const auto& f = det.occupations(spin);
-    const int n = pack.n_basis;
-    if (n <= 0 || c.shape()[0] != static_cast<std::size_t>(n) || pack.S.shape()[0] != c.shape()[0] ||
-        pack.S.shape()[1] != c.shape()[0])
+    const int n = ints.n_basis;
+    if (n <= 0 || c.shape()[0] != static_cast<std::size_t>(n) || ints.S.shape()[0] != c.shape()[0] ||
+        ints.S.shape()[1] != c.shape()[0])
         throw std::invalid_argument("Mulliken: incompatible orbitals or overlap");
 
     // Equal occupations give a single GEMM for Aufbau and disjoint panels
@@ -139,7 +140,7 @@ std::vector<double> internal::mulliken_ao(const IntegralView& pack, const scf::S
         for (int col = 0; col < n; col += tile)
         {
             const int width = std::min(tile, n - col);
-            const double* overlap = pack.S.data() + static_cast<std::size_t>(row) * n + col;
+            const double* overlap = ints.S.data() + static_cast<std::size_t>(row) * n + col;
             bool nonzero = false;
             for (int i = 0; i < height && !nonzero; ++i)
             {
@@ -173,13 +174,13 @@ internal::Mulliken::Mulliken(const Method& method)
 {
     if (!method.has_result() || !method.converged() || !std::isfinite(method.energy()))
         throw std::runtime_error("Mulliken analysis requires a converged solve");
-    const auto pack = method.integral_view_();
+    const auto ints = method.integral_view_();
     const auto& det = method.determinant();
     using Spin = scf::SlaterDeterminant::Spin;
-    const auto owners = working_owners(pack);
-    const auto alpha = mulliken_ao(pack, det, Spin::alpha);
-    const auto beta = det.restricted() ? std::vector<double>{} : mulliken_ao(pack, det, Spin::beta);
-    for (const auto& atom : pack.atoms)
+    const auto owners = working_owners(ints);
+    const auto alpha = mulliken_ao(ints, det, Spin::alpha);
+    const auto beta = det.restricted() ? std::vector<double>{} : mulliken_ao(ints, det, Spin::beta);
+    for (const auto& atom : ints.atoms)
         charges.push_back(atom.Z);
     spins.resize(charges.size());
     for (std::size_t i = 0; i < owners.size(); ++i)

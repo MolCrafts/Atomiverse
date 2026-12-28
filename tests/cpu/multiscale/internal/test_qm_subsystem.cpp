@@ -167,7 +167,7 @@ TEST(QmSubsystem, LaunchForwardsParentRequestsToEngine)
     ProbeEngine engine;
     QmSubsystem sub;
     sub.set_evaluator_ref(engine);
-    sub.reset_history_each_launch() = true;
+    sub.set_reset_history_each_launch(true);
     sub.build({context, frame}, 1, false);
     double energy = 0;
     for (int mode = 0; mode < 3; ++mode)
@@ -316,7 +316,7 @@ TEST(QmSubsystem, BuildAllocatesPrivateFrame)
     QmSubsystem sub;
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     sub.set_evaluator(std::move(rhf));
-    sub.embed_cutoff() = 20.0;
+    sub.set_embed_cutoff(20.0);
     sub.build({ctx, f}, 1);
     ASSERT_NE(sub.private_frame(), nullptr);
     EXPECT_GE(sub.private_frame()->nlocal(), 1);
@@ -348,7 +348,7 @@ TEST(QmSubsystem, BuildDerivesNoLinksWithoutBonds)
 
     cpu::Context ctx;
     QmSubsystem sub;
-    sub.embed_cutoff() = 12.0;
+    sub.set_embed_cutoff(12.0);
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     sub.set_evaluator(std::move(rhf));
     sub.build({ctx, f}, 1);
@@ -385,8 +385,8 @@ TEST(QmSubsystem, BuildDerivesLinkFromQmMmBond)
 
     cpu::Context ctx;
     QmSubsystem sub;
-    sub.embed_cutoff() = 12.0;
-    sub.link_scale = 0.709;
+    sub.set_embed_cutoff(12.0);
+    sub.set_link_scale(0.709);
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     sub.set_evaluator(std::move(rhf));
     sub.build({ctx, f}, 1);
@@ -425,7 +425,7 @@ TEST(QmSubsystem, BuildDerivesNoLinkFromQmQmBond)
 
     cpu::Context ctx;
     QmSubsystem sub;
-    sub.embed_cutoff() = 12.0;
+    sub.set_embed_cutoff(12.0);
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     sub.set_evaluator(std::move(rhf));
     sub.build({ctx, f}, 1);

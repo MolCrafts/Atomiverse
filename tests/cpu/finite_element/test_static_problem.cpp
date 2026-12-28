@@ -95,7 +95,7 @@ TEST(StaticProblem, SettersRejectNull)
 
 TEST(StaticProblem, UnknownsRequireWeakForm)
 {
-    EXPECT_THROW(StaticProblem{}.unknowns(), std::logic_error);
+    EXPECT_THROW((void)StaticProblem{}.unknowns(), std::logic_error);
     EXPECT_EQ(elasticity(kElements[0]).unknowns().size(), 3u);
 }
 

@@ -76,8 +76,13 @@ struct PhononDispersionResult
 class PhononDispersion
 {
   public:
-    /// @brief Fractional q-list. Empty → `set_diamond_path(4)` inside `compute`.
-    std::vector<std::array<double, 3>> qfrac;
+    /// @brief Choose the q-points.
+    /// @param qfrac Fractional reciprocal coordinates (finite). An empty list
+    ///        selects `set_diamond_path(4)` inside `compute`.
+    /// @throws std::invalid_argument when a coordinate is not finite.
+    void set_qfrac(std::vector<std::array<double, 3>> qfrac);
+    /// @return Chosen q-points, empty for the default path.
+    [[nodiscard]] const std::vector<std::array<double, 3>>& qfrac() const { return qfrac_; }
 
     /// @brief FCC/diamond high-symmetry path Γ–X–W–L–Γ–K.
     ///
@@ -131,6 +136,9 @@ class PhononDispersion
     [[nodiscard]] std::vector<double> frequencies_at_q(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
                                                        int na, int nb, int nc,
                                                        const std::array<double, 3>& q_frac) const;
+
+  private:
+    std::vector<std::array<double, 3>> qfrac_;
 };
 
 } // namespace ATV::cpu::vib

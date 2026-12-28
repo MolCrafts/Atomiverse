@@ -57,7 +57,7 @@ void LbfgsHistory::grow(int max_dim)
     q_ws_.resize(max_dim_, 0.0);
 }
 
-void LbfgsHistory::reset()
+void LbfgsHistory::clear()
 {
     n_stored_ = 0;
     oldest_ = 0;
@@ -73,7 +73,9 @@ void LbfgsHistory::push(const double* x, const double* g, int dim)
     double* __restrict y = y_spare_.data();
     const double* __restrict xp = x_prev_.data();
     const double* __restrict gp = g_prev_.data();
-    double ys = 0, ss = 0, yy = 0;
+    double ys = 0;
+    double ss = 0;
+    double yy = 0;
 #pragma omp parallel for simd schedule(static) reduction(+ : ys, ss, yy) if (parallel : dim >= kParallelMinElements)
     for (int j = 0; j < dim; ++j)
     {

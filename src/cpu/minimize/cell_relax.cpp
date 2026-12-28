@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
@@ -15,13 +16,18 @@
 namespace ATV::cpu::minimizer
 {
 
-IsotropicCellRelax::IsotropicCellRelax(double target, double alpha) : P_target(target), alpha0(alpha)
+IsotropicCellRelax::IsotropicCellRelax(double P_target, double alpha) : P_target_(P_target)
 {
-    if (!(alpha > 0.0) || !std::isfinite(alpha) || !std::isfinite(P_target))
-    {
-        throw std::invalid_argument("IsotropicCellRelax: finite target pressure and positive finite "
-                                    "alpha required");
-    }
+    ATV::minimizer::internal::require_target_pressure("IsotropicCellRelax", P_target);
+    set_cell_step(alpha);
+}
+
+void IsotropicCellRelax::set_cell_step(double alpha0, double max_scale, std::optional<double> bulk_mod)
+{
+    ATV::minimizer::internal::require_cell_step("IsotropicCellRelax", alpha0, max_scale, bulk_mod);
+    alpha0_ = alpha0;
+    max_scale_ = max_scale;
+    bulk_mod_ = bulk_mod;
 }
 
 double IsotropicCellRelax::pressure_from_frame_(const Frame& f) const
@@ -50,15 +56,13 @@ void IsotropicCellRelax::build(const BuildContext& ctx)
 void IsotropicCellRelax::launch(const LaunchContext& ctx)
 {
     // 1 eV/Å³ in the run's style unless the caller chose a modulus.
-    const double bulk = units::resolve_style_default(bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom());
+    const double bulk = bulk_mod_.value_or(ctx.runtime.units.ev_per_cubic_angstrom());
     require_finite_forces(ctx);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     // Reject bad input collectively before changing the cell or any private
     // history. In particular, min/max must never hide a NaN pressure as a cap.
-    double invalid = static_cast<double>(!std::isfinite(P_target) || !(alpha0 > 0.0) || !std::isfinite(alpha0) ||
-                                         !(max_scale >= 0.0 && max_scale < 1.0) || !(bulk > 0.0) ||
-                                         !std::isfinite(bulk) || internal::invalid_cell_state(ctx));
+    auto invalid = static_cast<double>(internal::invalid_cell_state(ctx));
     for (double stress : f.meta.get(kStress))
     {
         if (!std::isfinite(stress))
@@ -66,19 +70,19 @@ void IsotropicCellRelax::launch(const LaunchContext& ctx)
     }
     // In the run's pressure unit (× nktv2p).
     const double pressure = (invalid != 0.0) ? 0.0 : pressure_from_frame_(f) * ctx.runtime.units.pressure.scale();
-    const double residual = pressure - P_target;
-    const double ds_unclamped = (invalid != 0.0) ? 0.0 : alpha0 * residual / bulk;
+    const double residual = pressure - P_target_;
+    const double ds_unclamped = (invalid != 0.0) ? 0.0 : alpha0_ * residual / bulk;
     if (!std::isfinite(pressure) || !std::isfinite(residual) || !std::isfinite(ds_unclamped))
         invalid = 1;
     if (global_max(ctx, invalid) != 0)
-        throw std::runtime_error("IsotropicCellRelax: invalid parameters, volume, or pressure");
+        throw std::runtime_error("IsotropicCellRelax: invalid state, volume, or pressure");
 
     if (ctx.at(ATV::minimizer::Phase::search_direction))
     {
         pressure_ = pressure;
         p_residual_ = std::fabs(residual);
         // Positive pressure (compressed) → expand: s > 1 when P > P_target.
-        const double ds = std::max(-max_scale, std::min(max_scale, ds_unclamped));
+        const double ds = std::max(-max_scale_, std::min(max_scale_, ds_unclamped));
         scale_step_ = 1.0 + ds;
         ++step_;
         return;

@@ -28,6 +28,7 @@ struct PathHandle
     }
     PathHandle(const PathHandle&) = delete;
     PathHandle& operator=(const PathHandle&) = delete;
+    ~PathHandle() = default;
 
     void require_idle() const
     {
@@ -39,6 +40,8 @@ struct PathHandle
         bool& flag;
         explicit Running(bool& f) : flag(f) { flag = true; }
         ~Running() { flag = false; }
+        Running(const Running&) = delete;
+        Running& operator=(const Running&) = delete;
     };
 
     template <class Params, class Evaluator>
@@ -89,6 +92,7 @@ PyType_Slot* path_gc_slots()
 {
     static PyType_Slot slots[] = {
         {Py_tp_traverse, reinterpret_cast<void*>(+[](PyObject* self, visitproc visit, void* arg) {
+             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast): the cast is inside the CPython macro.
              Py_VISIT(Py_TYPE(self));
              return nb::inst_ready(self) ? nb::inst_ptr<Handle>(self)->traverse(visit, arg) : 0;
          })},

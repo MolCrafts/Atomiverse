@@ -27,15 +27,18 @@ void ClassicalPolarization::launch(const cpu::LaunchContext& ctx)
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
-    const auto image = std::as_const(f).span(kAtom_image);
+    const int* __restrict image = std::as_const(f).span(kAtom_image);
 
-    double mx = 0.0, my = 0.0, mz = 0.0;
+    double mx = 0.0;
+    double my = 0.0;
+    double mz = 0.0;
 #pragma omp parallel for reduction(+ : mx, my, mz) schedule(static)
     for (int i = 0; i < n; ++i)
     {
         const auto qi = static_cast<double>(q[i]);
+        const auto* shifts = image + std::ptrdiff_t{3} * i;
         const auto shift = f.box.to_cartesian(
-            {static_cast<double>(image(i, 0)), static_cast<double>(image(i, 1)), static_cast<double>(image(i, 2))});
+            {static_cast<double>(shifts[0]), static_cast<double>(shifts[1]), static_cast<double>(shifts[2])});
         mx += qi * (x[i] + shift[0]);
         my += qi * (y[i] + shift[1]);
         mz += qi * (z[i] + shift[2]);

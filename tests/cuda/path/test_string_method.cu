@@ -66,8 +66,8 @@ TEST(StringMethod, RunStopsAfterFirstCollapsedUpdate)
     ASSERT_EQ(device.run(a, a), 1);
     EXPECT_TRUE(device.converged());
     EXPECT_NEAR(device.projected_force(2)[1], -0.25, kTol);
-    device.f_tol = 0;
-    device.max_iter = 2;
+    device.set_convergence(0);
+    device.set_max_iter(2);
     EXPECT_EQ(device.run(a, a), 2);
     EXPECT_FALSE(device.converged());
 }

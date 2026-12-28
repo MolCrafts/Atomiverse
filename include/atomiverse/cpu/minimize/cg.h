@@ -61,9 +61,9 @@ class CG : public cpu::Optimizer
     /// @param c2        Wolfe curvature constant (default 0.1 for CG).
     /// @param max_step  Max trial displacement [Å]; caps alpha (default 0.2).
     /// @param min_alpha Alpha floor (default 1e-8).
-    /// @return Reference to self for chaining.
-    CG& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.1,
-                    double max_step = 0.2, double min_alpha = 1e-8);
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.1,
+                         double max_step = 0.2, double min_alpha = 1e-8);
 
     [[nodiscard]] std::string name() const override { return "cg"; }
     /* role via Optimizer base */
@@ -90,7 +90,7 @@ class CG : public cpu::Optimizer
     /// @brief `d = -g` over `[0, dim)`; returns the local partial `gᵀg`.
     static double steepest_descent_(const std::vector<double>& g, std::vector<double>& d, int dim);
 
-    // Line search. Default StrongWolfe (c2=0.1 for CG); `line_search()` overrides.
+    // Line search. Default StrongWolfe (c2=0.1 for CG); `set_line_search()` overrides.
     LineSearchMode ls_mode_ = LineSearchMode::StrongWolfe;
     double ls_c1_ = 1e-4;        // Sufficient-decrease constant.
     double ls_c2_ = 0.1;         // Wolfe curvature constant (small for CG).
@@ -123,6 +123,9 @@ class CG : public cpu::Optimizer
     std::uint64_t last_generation_ = ~std::uint64_t{0};
 
     std::vector<ATV::minimizer::OptRecord> trace_;
+
+    /// @brief Choose the step length along the stored direction and move.
+    void line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& rows);
 };
 
 } // namespace ATV::cpu::minimizer

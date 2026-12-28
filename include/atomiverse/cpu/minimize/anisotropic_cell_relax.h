@@ -2,11 +2,12 @@
 /// @brief Orthorhombic anisotropic cell relax (independent s_x,s_y,s_z).
 #pragma once
 
+#include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "atomiverse/core/stage.h"
-#include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
 namespace ATV::cpu::minimizer
@@ -19,7 +20,7 @@ namespace ATV::cpu::minimizer
 ///
 /// `kStress` is the **extensive Voigt virial [eV]** for every producer
 /// (core/frame_schema.h), so the per-axis pressure is σ_dd/V
-/// unconditionally. Axes may be masked out (`relax_x/y/z`) for constrained
+/// unconditionally. Axes may be masked out (`set_relaxed_axes`) for constrained
 /// variable-cell runs: a masked axis is never scaled and never enters the
 /// residual. Use StressConverged with the same axis mask for termination.
 /// Published force/displacement metrics retain eV/Å and Å units; this optimizer
@@ -27,18 +28,41 @@ namespace ATV::cpu::minimizer
 class AnisotropicCellRelax : public Optimizer
 {
   public:
-    double P_target = 0.0;                  ///< Target pressure [style pressure].
-    double alpha0 = 0.05;                   ///< Scale gain (dimensionless).
-    double max_scale = 0.05;                ///< Cap on |s−1| per axis.
-    double bulk_mod = units::kStyleDefault; ///< Soft bulk modulus [style pressure]; `units::kStyleDefault`
-    ///< (the default) is 1 eV/Å³ in the run's style (1.6e6 bar, 1.58e6 atm;
-    ///< 1 in lj).
-    bool relax_x = true; ///< Relax the x box edge.
-    bool relax_y = true; ///< Relax the y box edge.
-    bool relax_z = true; ///< Relax the z box edge.
-
+    /// @brief Construct with zero target pressure and default step gains.
     AnisotropicCellRelax() = default;
-    explicit AnisotropicCellRelax(double P_target_ev_a3, double alpha = 0.05);
+    /// @param P_target Target pressure [style pressure], the same on every axis.
+    /// @param alpha Relative scale gain (dimensionless).
+    explicit AnisotropicCellRelax(double P_target, double alpha = 0.05);
+
+    /// @brief Choose the cell step s − 1 = alpha0 (P − P_target) / bulk_mod, capped at max_scale.
+    /// @param alpha0 Relative scale gain (dimensionless, > 0).
+    /// @param max_scale Cap on |s − 1| per axis (dimensionless, in [0, 1)).
+    /// @param bulk_mod Soft bulk modulus [style pressure] (> 0); empty is 1 eV/Å³ in the run's
+    ///        style (1.6e6 bar, 1.58e6 atm, 1 in lj).
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_cell_step(double alpha0, double max_scale = 0.05, std::optional<double> bulk_mod = {});
+    /// @brief Choose the box edges that may change.
+    /// @param x Relax the x edge.
+    /// @param y Relax the y edge.
+    /// @param z Relax the z edge.
+    /// @throws std::invalid_argument when every edge is frozen.
+    void set_relaxed_axes(bool x, bool y, bool z);
+
+    /// @brief Target pressure.
+    /// @return Target [style pressure].
+    [[nodiscard]] double P_target() const { return P_target_; }
+    /// @brief Dimensionless gain of one cell step.
+    /// @return Relative change per unit of pressure residual over bulk modulus.
+    [[nodiscard]] double alpha0() const { return alpha0_; }
+    /// @brief Largest cell change of one step.
+    /// @return Cap on |s − 1| per axis (dimensionless).
+    [[nodiscard]] double max_scale() const { return max_scale_; }
+    /// @brief Soft bulk modulus chosen by the caller.
+    /// @return Modulus [style pressure]; empty means 1 eV/Å³ in the run's style.
+    [[nodiscard]] std::optional<double> bulk_mod() const { return bulk_mod_; }
+    /// @brief Box edges that may change.
+    /// @return Flags in x, y, z order.
+    [[nodiscard]] const std::array<bool, 3>& relaxed_axes() const { return relaxed_axes_; }
 
     [[nodiscard]] std::string name() const override { return "anisotropic_cell_relax"; }
     /// @brief Reads the system stress (kStress) every iteration.
@@ -59,6 +83,12 @@ class AnisotropicCellRelax : public Optimizer
     [[nodiscard]] double pressure() const { return pressure_; }
 
   private:
+    double P_target_ = 0.0;
+    double alpha0_ = 0.05;
+    double max_scale_ = 0.05;
+    std::optional<double> bulk_mod_;
+    std::array<bool, 3> relaxed_axes_{true, true, true};
+
     double pressure_ = 0;
     double p_residual_ = 0;
     double sx_ = 1, sy_ = 1, sz_ = 1;

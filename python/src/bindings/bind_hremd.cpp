@@ -28,19 +28,15 @@ struct HRemdHandle
                 std::uint64_t seed, double tau, const std::optional<std::string>& style)
         : distance(i, j), center(r0), driver(std::move(ladder), temperature, dt, steps, seed)
     {
-        if (!(center >= 0 && std::isfinite(center) && dt > 0 && std::isfinite(dt) && tau > 0 && std::isfinite(tau) &&
-              std::isfinite(temperature)))
-        {
-            throw std::invalid_argument("HRemd: require finite nonnegative center and finite positive "
-                                        "temperature, dt and thermostat_tau");
-        }
-        for (double k : driver.lambdas)
+        if (!(center >= 0 && std::isfinite(center)))
+            throw std::invalid_argument("HRemd: require finite nonnegative center");
+        for (double k : driver.lambdas())
         {
             if (!(k > 0 && std::isfinite(k)))
                 throw std::invalid_argument("HRemd: require finite positive stiffnesses");
         }
-        driver.units = units::from_style(python::resolve_units(style));
-        driver.thermostat_tau = tau;
+        driver.set_units(python::resolve_units(style));
+        driver.set_thermostat_tau(tau);
         driver.set_program_builder(
             [](cpu::md::MD& md, double k, void* data) {
                 const auto& h = *static_cast<HRemdHandle*>(data);
@@ -62,7 +58,7 @@ struct HRemdHandle
     void run(nb::object frame, int rounds)
     {
         auto ref = borrow_molpy_frame(frame);
-        const auto* const style = driver.units.name();
+        const auto* const style = driver.units().name();
         auto incoming = cpu::from_molpy(*ref);
         const auto source = units::has_frame_units(incoming) ? units::frame_profile(incoming) : style;
         if (owner.is_valid() &&

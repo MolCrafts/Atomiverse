@@ -66,38 +66,29 @@ void expect_one_bad_force_fails_every_rank()
     EXPECT_EQ(frame.span(kAtom_x)[0], 7);
 }
 
-/// @brief A nonfinite stress or a zero bulk modulus on rank 0 alone makes
-///        every phase of the cell step throw on every rank, with positions
-///        and volume untouched.
+/// @brief A nonfinite stress on rank 0 alone makes every phase of the cell
+///        step throw on every rank, with positions and volume untouched.
 template <class CellOptimizer>
-void expect_one_bad_pressure_or_parameter_rejects_cell_step()
+void expect_one_bad_pressure_rejects_cell_step()
 {
     using namespace ATV;
     CellOptimizer joint;
-    for (bool bad_pressure : {true, false})
+    WorldContext w;
+    auto& context = w.context;
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(10);
+    frame.span(kAtom_x)[0] = 2;
+    frame.span(kAtom_fx)[0] = 1;
+    joint.build({context, frame});
+    joint.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    if (context.mpi_rank == 0)
+        frame.meta.get(kStress)[0] = std::numeric_limits<double>::quiet_NaN();
+    for (auto phase :
+         {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
     {
-        WorldContext w;
-        auto& context = w.context;
-        cpu::Frame frame(1);
-        frame.box = cpu::Box::cubic(10);
-        frame.span(kAtom_x)[0] = 2;
-        frame.span(kAtom_fx)[0] = 1;
-        joint.build({context, frame});
-        joint.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
-        if (context.mpi_rank == 0)
-        {
-            if (bad_pressure)
-                frame.meta.get(kStress)[0] = std::numeric_limits<double>::quiet_NaN();
-            else
-                joint.bulk_mod = 0;
-        }
-        for (auto phase :
-             {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
-        {
-            EXPECT_THROW(joint.launch({context, frame, slot_of(phase), 0}), std::runtime_error);
-            EXPECT_EQ(frame.span(kAtom_x)[0], 2);
-            EXPECT_EQ(frame.box.volume(), 1000);
-        }
+        EXPECT_THROW(joint.launch({context, frame, slot_of(phase), 0}), std::runtime_error);
+        EXPECT_EQ(frame.span(kAtom_x)[0], 2);
+        EXPECT_EQ(frame.box.volume(), 1000);
     }
 }
 

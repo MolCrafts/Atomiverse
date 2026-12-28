@@ -83,6 +83,7 @@ namespace ATV::cpu::minimizer
 /// attaches in `install_defaults()`, and the user can replace it without touching a
 /// driver class or an optimizer.
 /// Driver provides the shared categorical setters and slot variables.
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver that is bound to a Runtime has to throw.
 class Minimize : public Driver<ATV::minimizer::Phase>
 {
   public:

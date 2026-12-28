@@ -901,14 +901,10 @@ std::vector<MinimizeCase> minimize_cases()
                      tight, [=](cpu::minimizer::Minimize& direct) {
                          add_tight(direct);
                          cpu::minimizer::FIRE fire;
-                         fire.dt0 = 1.0;
-                         fire.dt_max = 20.0;
-                         fire.n_min = 0;
-                         fire.f_inc = 1.2;
-                         fire.f_dec = 0.4;
-                         fire.alpha0 = 0.2;
-                         fire.f_alpha = 0.9;
-                         fire.max_step = 0.3;
+                         fire.set_timestep(1.0, 20.0);
+                         fire.set_acceleration(0, 1.2, 0.4);
+                         fire.set_velocity_mixing(0.2, 0.9);
+                         fire.set_max_step(0.3);
                          direct.set_optimizer(std::move(fire));
                      }});
     // A variable-cell run ends on the pressure, not on the forces.
@@ -918,9 +914,8 @@ std::vector<MinimizeCase> minimize_cases()
                                               /*bulk_mod=*/0.5},
                      PressureConvergedParams{0.0, 5e-4}, [](cpu::minimizer::Minimize& direct) {
                          direct.add_criterion(cpu::PressureConverged{0.0, 5e-4});
-                         cpu::minimizer::IsotropicCellRelax cell(0.0, 0.08);
-                         cell.max_scale = 0.08;
-                         cell.bulk_mod = 0.5;
+                         cpu::minimizer::IsotropicCellRelax cell(0.0);
+                         cell.set_cell_step(0.08, 0.08, 0.5);
                          direct.set_optimizer(std::move(cell));
                      }});
     return cases;

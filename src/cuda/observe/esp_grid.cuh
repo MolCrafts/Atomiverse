@@ -144,7 +144,7 @@ struct EspGrid
         int atoms = frame.nlocal();
         constexpr bool mk = std::is_same_v<Model, MKCharges>;
         if constexpr (!mk)
-            cpu::internal::check_chelpg(atoms, model.spacing_ang, model.band_ang);
+            cpu::internal::check_chelpg_sites(atoms);
         std::vector<Site> host;
         for (int i = 0; i < atoms; ++i)
         {
@@ -166,12 +166,12 @@ struct EspGrid
             std::vector<cpu::internal::MkDirection> dirs;
             std::map<int, int> patterns;
             std::vector<int> lengths;
-            scales = model.shell_scales.size();
+            scales = model.shell_scales().size();
             for (auto site : host)
-                for (double scale : model.shell_scales)
+                for (double scale : model.shell_scales())
                 {
                     double r = site.radius * scale;
-                    int n = cpu::internal::mk_count(model.density_per_ang2, r);
+                    int n = cpu::internal::mk_count(model.density_per_ang2(), r);
                     if (n > limit - count)
                         throw std::invalid_argument("MK grid exceeds index range");
                     auto [it, added] = patterns.emplace(n, dirs.size());
@@ -206,8 +206,8 @@ struct EspGrid
             ATV_CUDA_CHECK(
                 cub::DeviceReduce::Reduce(temp.data().get(), bytes, ptr, ptr + atoms, atoms, CombineBounds{}, init));
             Bounds range = bounds[atoms];
-            box.spacing = model.spacing_ang;
-            box.band = model.band_ang;
+            box.spacing = model.spacing_ang();
+            box.band = model.band_ang();
             count = 1;
             for (int d = 0; d < 3; ++d)
             {

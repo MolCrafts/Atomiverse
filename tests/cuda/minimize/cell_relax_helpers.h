@@ -20,8 +20,7 @@ void expect_cell_update(Cell& cell, double x, double z_length)
     ATV_CUDA_CHECK(cudaMemcpy(batch.device, &state, sizeof(state), cudaMemcpyHostToDevice));
     dev.context.opt.batch = &batch;
     // Zero virial and target -1 give a positive strain capped at 1/8.
-    cell.bulk_mod = 1;
-    cell.max_scale = 0.125;
+    cell.set_cell_step(1, 0.125, 1);
     cell.build({dev.context, dev.frame});
     cell.launch(dev.at(minimizer::Phase::search_direction));
     cell.launch(dev.at(minimizer::Phase::line_search));

@@ -20,6 +20,11 @@
 
 using namespace ATV;
 
+TEST(JointIsotropicRelax, SetCellStepRejectsValuesOutOfRange)
+{
+    atv_test::minimize::expect_cell_step_rejects_bad_values<cpu::minimizer::JointIsotropicRelax>();
+}
+
 TEST(JointIsotropicRelax, LaunchRejectsNonfiniteForceBeforeCoordinatesOrMetricsChange)
 {
     cpu::minimizer::JointIsotropicRelax joint;
@@ -101,25 +106,11 @@ TEST(JointIsotropicRelax, LaunchRejectsNonfinitePressureBeforeGeometryOrMetricsC
     }
 }
 
-TEST(JointIsotropicRelax, LaunchRejectsNonfiniteParameterBeforeGeometryChange)
+TEST(JointIsotropicRelax, ConstructorRejectsNonpositiveAtomStep)
 {
-    using Joint = cpu::minimizer::JointIsotropicRelax;
-    for (double Joint::* member :
-         {&Joint::P_target, &Joint::atom_step, &Joint::alpha0, &Joint::max_scale, &Joint::bulk_mod})
-    {
-        cpu::Frame frame(1);
-        frame.box = cpu::Box::cubic(10);
-        frame.span(kAtom_x)[0] = 2;
-        frame.span(kAtom_fx)[0] = 1;
-        cpu::Context context;
-        Joint joint;
-        joint.build({context, frame});
-        joint.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
-        joint.*member = std::numeric_limits<double>::quiet_NaN();
-        EXPECT_THROW(joint.launch({context, frame, slot_of(minimizer::Phase::line_search), 0}), std::runtime_error);
-        EXPECT_EQ(frame.span(kAtom_x)[0], 2);
-        EXPECT_EQ(frame.box.volume(), 1000);
-    }
+    EXPECT_THROW(cpu::minimizer::JointIsotropicRelax(0, 0), std::invalid_argument);
+    EXPECT_THROW(cpu::minimizer::JointIsotropicRelax(0, std::numeric_limits<double>::quiet_NaN()),
+                 std::invalid_argument);
 }
 
 TEST(JointIsotropicRelax, BuildRejectsFixedCartesianAtoms)

@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
@@ -16,14 +17,18 @@
 namespace ATV::cpu::minimizer
 {
 
-JointIsotropicRelax::JointIsotropicRelax(double P_target_ev_a3, double atom_step_a)
-    : P_target(P_target_ev_a3), atom_step(atom_step_a)
+JointIsotropicRelax::JointIsotropicRelax(double P_target, double atom_step) : P_target_(P_target), atom_step_(atom_step)
 {
-    if (!(atom_step > 0.0) || !std::isfinite(atom_step) || !std::isfinite(P_target))
-    {
-        throw std::invalid_argument("JointIsotropicRelax: finite target pressure and positive finite "
-                                    "atom_step required");
-    }
+    ATV::minimizer::internal::require_target_pressure("JointIsotropicRelax", P_target);
+    ATV::minimizer::internal::require_atom_step("JointIsotropicRelax", atom_step);
+}
+
+void JointIsotropicRelax::set_cell_step(double alpha0, double max_scale, std::optional<double> bulk_mod)
+{
+    ATV::minimizer::internal::require_cell_step("JointIsotropicRelax", alpha0, max_scale, bulk_mod, true);
+    alpha0_ = alpha0;
+    max_scale_ = max_scale;
+    bulk_mod_ = bulk_mod;
 }
 
 double JointIsotropicRelax::pressure_from_frame_(const Frame& f)
@@ -49,17 +54,14 @@ void JointIsotropicRelax::build(const BuildContext& ctx)
 void JointIsotropicRelax::launch(const LaunchContext& ctx)
 {
     // 1 eV/Å³ in the run's style unless the caller chose a modulus.
-    const double bulk = units::resolve_style_default(bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom());
+    const double bulk = bulk_mod_.value_or(ctx.runtime.units.ev_per_cubic_angstrom());
     require_finite_forces(ctx);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    // Public parameters may change after build. Validate before any state or
-    // geometry writes, and reduce the error flag before throwing on any rank.
-    double invalid =
-        static_cast<double>(!std::isfinite(P_target) || !(atom_step > 0.0) || !std::isfinite(atom_step) ||
-                            !(alpha0 >= 0.0) || !std::isfinite(alpha0) || !(max_scale >= 0.0 && max_scale < 1.0) ||
-                            !(bulk > 0.0) || !std::isfinite(bulk) || internal::invalid_cell_state(ctx));
+    // Validate before any state or geometry writes, and reduce the error flag
+    // before throwing on any rank.
+    auto invalid = static_cast<double>(internal::invalid_cell_state(ctx));
     for (double stress : f.meta.get(kStress))
     {
         if (!std::isfinite(stress))
@@ -67,25 +69,25 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx)
     }
     // In the run's pressure unit (× nktv2p).
     const double pressure = (invalid != 0.0) ? 0.0 : pressure_from_frame_(f) * ctx.runtime.units.pressure.scale();
-    const double residual = pressure - P_target;
-    const double ds_unclamped = (invalid != 0.0) ? 0.0 : alpha0 * residual / bulk;
+    const double residual = pressure - P_target_;
+    const double ds_unclamped = (invalid != 0.0) ? 0.0 : alpha0_ * residual / bulk;
     if (!std::isfinite(pressure) || !std::isfinite(residual) || !std::isfinite(ds_unclamped))
         invalid = 1;
     if (global_max(ctx, invalid) != 0)
-        throw std::runtime_error("JointIsotropicRelax: invalid parameters, volume, or pressure");
+        throw std::runtime_error("JointIsotropicRelax: invalid state, volume, or pressure");
 
     if (ctx.at(ATV::minimizer::Phase::search_direction))
     {
         pressure_ = pressure;
         p_residual_ = std::fabs(residual);
-        const double ds = std::max(-max_scale, std::min(max_scale, ds_unclamped));
+        const double ds = std::max(-max_scale_, std::min(max_scale_, ds_unclamped));
         scale_step_ = 1.0 + ds;
 
         // The maximum commutes with sqrt. Only the winning norm needs it.
         double max_f2 = 0;
-        const auto fx = f.span(kAtom_fx);
-        const auto fy = f.span(kAtom_fy);
-        const auto fz = f.span(kAtom_fz);
+        const AccReal* fx = f.span(kAtom_fx);
+        const AccReal* fy = f.span(kAtom_fy);
+        const AccReal* fz = f.span(kAtom_fz);
 #pragma omp parallel for simd schedule(static) reduction(max : max_f2) if (parallel : n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
         {
@@ -100,26 +102,27 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx)
     if (ctx.at(ATV::minimizer::Phase::line_search))
     {
         // Atom SD: x += atom_step * F / |F|_max (or unit per-atom).
-        auto x = f.span(kAtom_x);
-        auto y = f.span(kAtom_y);
-        auto z = f.span(kAtom_z);
-        const auto fx = f.span(kAtom_fx);
-        const auto fy = f.span(kAtom_fy);
-        const auto fz = f.span(kAtom_fz);
-        const double inv = (max_force_ > 1e-30) ? (atom_step / max_force_) : 0.0;
+        StorageReal* x = f.span(kAtom_x);
+        StorageReal* y = f.span(kAtom_y);
+        StorageReal* z = f.span(kAtom_z);
+        const AccReal* fx = f.span(kAtom_fx);
+        const AccReal* fy = f.span(kAtom_fy);
+        const AccReal* fz = f.span(kAtom_fz);
+        const double inv = (max_force_ > 1e-30) ? (atom_step_ / max_force_) : 0.0;
         const double scale = step_ > 0 ? scale_step_ : 1.0;
         if (global_max(ctx, (!(scale > 0.0) || !std::isfinite(scale)) ? 1.0 : 0.0) != 0)
             throw std::runtime_error("JointIsotropicRelax: invalid scale");
-        double max_disp = 0, sum_d2 = 0;
+        double max_disp = 0;
+        double sum_d2 = 0;
         // Lane-wise sums may reassociate. Allow 1e-9 relative error in
         // RMS displacement and force, with exact zeros.
 #pragma omp parallel for simd schedule(static) reduction(max : max_disp)                                               \
     reduction(+ : sum_d2) if (parallel : n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
         {
-            const double dx = (scale - 1) * x[i] + scale * inv * fx[i];
-            const double dy = (scale - 1) * y[i] + scale * inv * fy[i];
-            const double dz = (scale - 1) * z[i] + scale * inv * fz[i];
+            const double dx = scale * inv * fx[i] + (scale - 1) * x[i];
+            const double dy = scale * inv * fy[i] + (scale - 1) * y[i];
+            const double dz = scale * inv * fz[i] + (scale - 1) * z[i];
             x[i] += dx;
             y[i] += dy;
             z[i] += dz;

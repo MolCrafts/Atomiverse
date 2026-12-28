@@ -5,6 +5,7 @@
 namespace ATV::cpu::minimizer
 {
 /// @brief Single-rank Goedecker search for isolated classical systems.
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver that is bound to a Runtime has to throw.
 class MinimaHopping final : private Driver<ATV::sampling::Phase>
 {
   public:
@@ -57,6 +58,7 @@ class MinimaHopping final : private Driver<ATV::sampling::Phase>
   private:
     BigInt last_steps_ = 0;
     void validate_components() const override;
+    BigInt escape(Frame& trial, const Context& context, Criterion& stop);
     Minimize& local_;
     double dt_;
     BigInt count_, steps_, iterations_;

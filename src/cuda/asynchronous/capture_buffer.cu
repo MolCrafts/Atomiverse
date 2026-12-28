@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <numeric>
 #include <stdexcept>
@@ -310,6 +311,7 @@ void CaptureBuffer::stop() noexcept
     }
     catch (...)
     {
+        std::fputs("CaptureBuffer: the drain failed, captures that are not consumed are lost\n", stderr);
     }
     ledger_.stop();
 }

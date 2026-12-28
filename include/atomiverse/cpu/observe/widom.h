@@ -52,17 +52,6 @@ enum class WidomPotential
 class Widom : public Observer
 {
   public:
-    double temperature = 300.0; ///< Host temperature [temperature] (must be > 0).
-    int n_trials = 1000;        ///< Ghost insertions per sample call (must be > 0).
-    std::uint64_t seed = 1;     ///< RNG seed for insertion positions.
-    WidomPotential potential = WidomPotential::lj_cut;
-    double epsilon = 0.0104; ///< LJ well depth [energy] (lj_cut only).
-    double sigma = 3.4;      ///< LJ σ or HS diameter [length] (must be > 0).
-    double cutoff = 8.5;     ///< LJ cutoff [length]; ignored for hard_sphere.
-
-    /// @brief Construct with default LJ parameters.
-    Widom() = default;
-
     /// @brief Construct a cut-and-shifted LJ Widom estimator.
     /// @param temperature_K Host temperature [temperature].
     /// @param epsilon_ev LJ ε [energy].
@@ -80,6 +69,21 @@ class Widom : public Observer
     /// @param seed RNG seed.
     /// @param tag Must be WidomPotential::hard_sphere.
     Widom(double temperature_K, double diameter_a, int n_trials, std::uint64_t seed, WidomPotential tag);
+
+    /// @return Host temperature [temperature].
+    [[nodiscard]] double temperature() const { return temperature_; }
+    /// @return Ghost insertions per sample.
+    [[nodiscard]] int n_trials() const { return n_trials_; }
+    /// @return Seed of the insertion positions.
+    [[nodiscard]] std::uint64_t seed() const { return seed_; }
+    /// @return Interaction of the ghost particle.
+    [[nodiscard]] WidomPotential potential() const { return potential_; }
+    /// @return LJ well depth [energy], 0 for a hard sphere.
+    [[nodiscard]] double epsilon() const { return epsilon_; }
+    /// @return LJ σ or hard-sphere diameter [length].
+    [[nodiscard]] double sigma() const { return sigma_; }
+    /// @return LJ cutoff or hard-sphere diameter [length].
+    [[nodiscard]] double cutoff() const { return cutoff_; }
 
     /// @brief This analysis consumes a complete system, not a spatial shard.
     [[nodiscard]] bool requires_full_frame() const override { return true; }
@@ -123,6 +127,13 @@ class Widom : public Observer
     void validate_snapshot_(const Frame& frame) const;
     void accumulate_frame_(const Frame& frame, bool snapshot);
 
+    double temperature_;
+    int n_trials_;
+    std::uint64_t seed_;
+    WidomPotential potential_;
+    double epsilon_;
+    double sigma_;
+    double cutoff_;
     double v_shift_ = 0; ///< Hard LJ at cutoff [energy].
     std::mt19937_64 rng_{1};
     long long n_insertions_ = 0;

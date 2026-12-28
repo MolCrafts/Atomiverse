@@ -51,14 +51,15 @@ inline cpu::Frame make_frame()
     cpu::Frame frame(kN);
     for (int i = 0; i < kN; ++i)
     {
+        const int row = i / 5;
         frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
-        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
+        frame.span(kAtom_y)[i] = 10.0 + 3.5 * row;
         frame.span(kAtom_z)[i] = 15.0;
         frame.span(kAtom_vx)[i] = 0.002 * static_cast<double>(i % 3 - 1);
         frame.span(kAtom_vy)[i] = 0.001 * static_cast<double>(i % 2);
         frame.span(kAtom_vz)[i] = 0.0005 * static_cast<double>(i % 4 - 2);
         frame.span(kAtom_mass)[i] = 39.948;
-        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+        frame.span(kAtom_tag)[i] = i + 1;
     }
     frame.box = cpu::Box::cubic(kBox);
     return frame;
@@ -127,18 +128,22 @@ class Probe : public cpu::md::AsyncObserver
             s.x[snap.tag[i]] = snap.x[i];
             s.vx[snap.tag[i]] = snap.vx[i];
         }
-        std::scoped_lock lk(mtx);
-        steps.push_back(snap.step);
-        states.push_back(std::move(s));
+        std::scoped_lock lk(mtx_);
+        steps_.push_back(snap.step);
+        states_.push_back(std::move(s));
     }
-    void finalize() override { ++finalized; }
+    void finalize() override { ++finalized_; }
 
-    std::mutex mtx;
-    std::vector<BigInt> steps;
-    std::vector<State> states;
-    int finalized = 0;
+    /// Read the results after the run: the consumer thread is idle then.
+    [[nodiscard]] const std::vector<BigInt>& steps() const { return steps_; }
+    [[nodiscard]] const std::vector<State>& states() const { return states_; }
+    [[nodiscard]] int finalized() const { return finalized_; }
 
   private:
+    std::mutex mtx_;
+    std::vector<BigInt> steps_;
+    std::vector<State> states_;
+    int finalized_ = 0;
     std::string name_;
     int every_;
     std::chrono::milliseconds delay_;
@@ -149,16 +154,16 @@ class Probe : public cpu::md::AsyncObserver
 ///        many steps.
 inline void expect_oracle_states(Probe& probe)
 {
-    ASSERT_EQ(probe.steps.size(), probe.states.size());
-    for (std::size_t f = 0; f < probe.steps.size(); ++f)
+    ASSERT_EQ(probe.steps().size(), probe.states().size());
+    for (std::size_t f = 0; f < probe.steps().size(); ++f)
     {
-        SCOPED_TRACE(probe.name() + " step " + std::to_string(probe.steps[f]));
-        const State want = state_after(static_cast<int>(probe.steps[f]));
-        ASSERT_EQ(probe.states[f].x.size(), want.x.size());
+        SCOPED_TRACE(probe.name() + " step " + std::to_string(probe.steps()[f]));
+        const State want = state_after(static_cast<int>(probe.steps()[f]));
+        ASSERT_EQ(probe.states()[f].x.size(), want.x.size());
         for (const auto& [tag, x] : want.x)
         {
-            EXPECT_NEAR(probe.states[f].x.at(tag), x, 1e-12) << "tag " << tag;
-            EXPECT_NEAR(probe.states[f].vx.at(tag), want.vx.at(tag), 1e-14) << "tag " << tag;
+            EXPECT_NEAR(probe.states()[f].x.at(tag), x, 1e-12) << "tag " << tag;
+            EXPECT_NEAR(probe.states()[f].vx.at(tag), want.vx.at(tag), 1e-14) << "tag " << tag;
         }
     }
 }

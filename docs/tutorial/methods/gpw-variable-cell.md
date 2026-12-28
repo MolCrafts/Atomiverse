@@ -151,11 +151,10 @@ eval.method().stress_strain_h = 2e-3;
 eval.method().stress_axes = {true, false, false};   // chain axis only
 
 cpu::minimizer::Minimize opt;
-cpu::minimizer::AnisotropicCellRelax cell(/*P_target*/ 0.0, /*alpha*/ 1.0);
-cell.bulk_mod = 0.20;          // offline E(a) curvature [eV/Å³]
-cell.max_scale = 0.05;
-cell.relax_y = false;
-cell.relax_z = false;
+cpu::minimizer::AnisotropicCellRelax cell(/*P_target*/ 0.0);
+cell.set_cell_step(/*alpha0*/ 1.0, /*max_scale*/ 0.05,
+                   /*bulk_mod*/ 0.20);      // offline E(a) curvature [eV/Å³]
+cell.set_relaxed_axes(true, false, false);
 opt.set_optimizer_ref(cell);
 opt.add_criterion(cpu::StressConverged{0.0, /*stol=*/5e-4,
                                        /*x*/ true, /*y*/ false, /*z*/ false});

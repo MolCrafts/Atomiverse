@@ -118,12 +118,8 @@ cpu::Frame make_identity_frame(Identity which)
 
 bool has_atoms_column(const molrs::FrameRef& fr, const char* col)
 {
-    for (const auto& c : molrs::frame_block_columns(fr, "atoms"))
-    {
-        if (std::string(c.data(), c.size()) == col)
-            return true;
-    }
-    return false;
+    const auto columns = molrs::frame_block_columns(fr, "atoms");
+    return std::ranges::any_of(columns, [col](const auto& c) { return std::string(c.data(), c.size()) == col; });
 }
 
 /// @brief Record two free-flight steps of `which` and check frame 0: the
@@ -180,7 +176,7 @@ void check_identity_round_trip(Identity which, const char* store)
 std::string read_status(const std::string& path)
 {
     std::ifstream in(std::filesystem::path(path) / "status" / "zarr.json");
-    return std::string(std::istreambuf_iterator<char>(in), {});
+    return {std::istreambuf_iterator<char>(in), {}};
 }
 
 } // namespace

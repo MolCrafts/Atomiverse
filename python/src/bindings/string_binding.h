@@ -48,7 +48,7 @@ struct StringBinding : PathHandle<Method>
     using Base = PathHandle<Method>;
     using Base::Base;
 
-    BigInt run(nb::object start, nb::object end)
+    BigInt run(const nb::object& start, const nb::object& end)
     {
         this->require_idle();
         auto a = cpu::from_molpy(*borrow_molpy_frame(start));
@@ -113,7 +113,7 @@ auto bind_string(nb::module_& m, const char* name)
                          s.require_idle();
                          return s.method.converged();
                      })
-        .def_prop_ro("n_images", [](const PythonString& s) { return s.method.n_images; });
+        .def_prop_ro("n_images", [](const PythonString& s) { return s.method.n_images(); });
     return cls;
 }
 

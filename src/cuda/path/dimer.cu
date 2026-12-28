@@ -400,7 +400,7 @@ struct Search
         ATV_CUDA_CHECK(device_malloc(&temp, bytes));
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking));
         std::vector<double> host(size), planes(size);
-        initial_mode(host, d.seed, kx != 0);
+        initial_mode(host, d.seed(), kx != 0);
         for (int j = 0; j < size; ++j)
             planes[(j % 3) * n + j / 3] = host[j];
         ATV_CUDA_CHECK(cudaMemcpyAsync(mode, planes.data(), size * sizeof(double), cudaMemcpyHostToDevice, stream));
@@ -423,7 +423,7 @@ struct Search
         auto endpoints = [&](cudaStream_t lane, double* direction, double* diff) {
             for (int sign : {1, -1})
             {
-                displace<<<atoms, 256, 0, lane>>>(f, n, r, direction, sign * d.delta, s);
+                displace<<<atoms, 256, 0, lane>>>(f, n, r, direction, sign * d.delta(), s);
                 evaluate(lane);
                 difference<<<atoms, 256, 0, lane>>>(f, n, diff, sign == 1);
             }
@@ -452,18 +452,18 @@ struct Search
         reset<<<1, 1, 0, stream>>>(s, inner);
         begin(loop(body, inner, inner_node));
         endpoints(stream, mode, p);
-        curvature<<<1, 1, 0, stream>>>(s, d.delta, false);
+        curvature<<<1, 1, 0, stream>>>(s, d.delta(), false);
         project<<<blocks, 256, 0, stream>>>(size, p, mode, p, s, 1);
         dot(stream, p, p);
         graph_capture::splice_conditional(
             stream, side, cudaGraphCondTypeIf,
             [&](Handle gate) {
-                decide_rotation<<<1, 1, 0, stream>>>(s, d.delta, d.rot_tol, d.max_rotations, inner, gate);
+                decide_rotation<<<1, 1, 0, stream>>>(s, d.delta(), d.rot_tol(), d.max_rotations(), inner, gate);
             },
             [&](cudaStream_t lane, Handle) {
                 turn(lane, trial);
                 endpoints(lane, trial, work);
-                curvature<<<1, 1, 0, lane>>>(s, d.delta, true);
+                curvature<<<1, 1, 0, lane>>>(s, d.delta(), true);
                 turn(lane, mode);
             });
         end();
@@ -482,7 +482,7 @@ struct Search
         graph_capture::splice_conditional(
             stream, side, cudaGraphCondTypeIf,
             [&](Handle gate) {
-                decide_translation<<<1, 1, 0, stream>>>(s, d.dR, d.f_tol, d.rot_tol, gate, enabled, batch.votes,
+                decide_translation<<<1, 1, 0, stream>>>(s, d.dR(), d.f_tol(), d.rot_tol(), gate, enabled, batch.votes,
                                                         batch.requirements, count, saddle);
             },
             [&](cudaStream_t lane, Handle) {
@@ -535,12 +535,20 @@ struct Search
 
 Dimer::Dimer(double separation, double step, int rotations, double rotation_tol, double force_tol,
              std::uint64_t initial_seed)
-    : delta(separation), dR(step), max_rotations(rotations), rot_tol(rotation_tol), f_tol(force_tol), seed(initial_seed)
+    : delta_(separation), dR_(step), max_rotations_(rotations), rot_tol_(rotation_tol), f_tol_(force_tol),
+      seed_(initial_seed)
 {
-    validate_search(*this);
+    validate_steps(delta_, dR_, max_rotations_);
+    validate_tolerances(f_tol_, rot_tol_);
     on(Phase::prepare).add(ZeroForces{}, -1000);
     on(Phase::prepare).add(ZeroEnergy{}, -999);
     on(Phase::prepare).add(ZeroStress{}, -998);
+}
+void Dimer::set_convergence(double f_tol, double rot_tol)
+{
+    validate_tolerances(f_tol, rot_tol);
+    f_tol_ = f_tol;
+    rot_tol_ = rot_tol;
 }
 void Dimer::use_inverted_harmonic(double kx, double ky)
 {
@@ -567,7 +575,6 @@ void Dimer::validate_components() const
 BigInt Dimer::run(cpu::Frame& frame, BigInt max_iter)
 {
     mutable_outer_status().reset();
-    validate_search(*this);
     if (max_iter < 1 || frame.nlocal() < 1 || frame.nlocal() > (INT_MAX - 255) / 3)
         throw std::invalid_argument("Dimer: invalid atom count or iteration budget");
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})

@@ -27,9 +27,9 @@ TEST(AsyncConsumer, DestroyFinalizesConsumerOnceAfterLastDelivery)
         sim.set_observer_ref(probe);
         sim.build();
         sim.run(f, 6);
-        EXPECT_EQ(probe.finalized, 0);
+        EXPECT_EQ(probe.finalized(), 0);
     }
-    EXPECT_EQ(probe.finalized, 1);
+    EXPECT_EQ(probe.finalized(), 1);
 }
 
 // Continued runs extend one series: the boundary step is delivered once
@@ -44,6 +44,6 @@ TEST(AsyncConsumer, SetupOutputSkipsBoundaryStepAlreadyCaptured)
     sim.build();
     sim.run(f, 4);
     sim.run(f, 4);
-    EXPECT_EQ(probe.steps, every_k(2, 8));
+    EXPECT_EQ(probe.steps(), every_k(2, 8));
     expect_oracle_states(probe);
 }

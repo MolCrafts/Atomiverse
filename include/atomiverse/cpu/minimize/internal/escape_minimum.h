@@ -7,7 +7,7 @@ namespace ATV::cpu::minimizer::internal
 struct EscapeMinimum final : Criterion
 {
     explicit EscapeMinimum(BigInt count, const Frame& start)
-        : remaining(count), previous(start.meta.get(kEnergy)), valley(3 * start.nlocal())
+        : remaining(count), previous(start.meta.get(kEnergy)), valley(std::size_t{3} * start.nlocal())
     {
     }
     [[nodiscard]] std::string name() const override { return "escape_minimum"; }

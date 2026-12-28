@@ -9,7 +9,7 @@
 namespace ATV::cpu
 {
 
-Thermo::Thermo(int freq, std::vector<std::string> keywords)
+Thermo::Thermo(int freq, const std::vector<std::string>& keywords)
     : freq_(freq), style_(keywords.empty() ? ThermoStyle{} : ThermoStyle{keywords})
 {
 }

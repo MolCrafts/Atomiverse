@@ -35,13 +35,13 @@ class ClassicalPolarization : public cuda::Observer
 
     /// @brief Read the x polarization.
     /// @return Charge per area in run units.
-    double Px() const noexcept { return moments_.host.p[0]; }
+    double Px() const noexcept { return moments_.host().p[0]; }
     /// @brief Read the y polarization.
     /// @return Charge per area in run units.
-    double Py() const noexcept { return moments_.host.p[1]; }
+    double Py() const noexcept { return moments_.host().p[1]; }
     /// @brief Read the z polarization.
     /// @return Charge per area in run units.
-    double Pz() const noexcept { return moments_.host.p[2]; }
+    double Pz() const noexcept { return moments_.host().p[2]; }
     /// @brief Read the polarization vector.
     /// @return Charge per area in run units.
     std::array<double, 3> P() const noexcept { return {Px(), Py(), Pz()}; }
@@ -49,7 +49,7 @@ class ClassicalPolarization : public cuda::Observer
     /// @return Charge times unwrapped distance in run units.
     std::array<double, 3> dipole() const noexcept
     {
-        const auto& m = moments_.host.mu;
+        const auto& m = moments_.host().mu;
         return {m[0], m[1], m[2]};
     }
 

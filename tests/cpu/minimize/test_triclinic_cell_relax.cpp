@@ -8,8 +8,16 @@
 using namespace ATV;
 TEST(TriclinicCellRelax, NameReturnsTriclinicCellRelax)
 {
-    cpu::minimizer::TriclinicCellRelax t(0.02, 1.0);
+    cpu::minimizer::TriclinicCellRelax t(0.02);
     EXPECT_EQ(t.name(), "triclinic_cell_relax");
+}
+
+TEST(TriclinicCellRelax, ConstructorRejectsValuesOutOfRange)
+{
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(cpu::minimizer::TriclinicCellRelax{nan}, std::invalid_argument);
+    EXPECT_THROW(cpu::minimizer::TriclinicCellRelax(0.02, 0), std::invalid_argument);
+    EXPECT_THROW(cpu::minimizer::TriclinicCellRelax(0.02, 0.05, nan), std::invalid_argument);
 }
 
 TEST(TriclinicCellRelax, BuildRejectsFixedCartesianAtoms)
@@ -34,8 +42,7 @@ TEST(TriclinicCellRelax, LaunchHalvesShearBeforeClampingAndMapsAffinely)
         // halving, yz exceeds it even after halving.
         auto& w = frame.meta.get(kStress);
         w = {1, -2, 3, 12 * sign, -8 * sign, 20 * sign};
-        cpu::minimizer::TriclinicCellRelax cell(4, 1);
-        cell.max_strain = 0.0625;
+        cpu::minimizer::TriclinicCellRelax cell(4, 0.0625, 1);
         cell.build({ctx, frame});
         cell.launch({ctx, frame, slot_of(minimizer::Phase::search_direction), 0});
         EXPECT_EQ(cell.stress_residual(), 0.0625);

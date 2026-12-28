@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/minimize/projected_gradient.h"
 #include "atomiverse/core/iteration_status.h"
 #include "atomiverse/cpu/minimize/internal/distance_components.h"
+#include "atomiverse/cpu/minimize/internal/optimizer_step.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include <algorithm>
@@ -62,14 +63,27 @@ void ProjectedGradient::build(const BuildContext& ctx)
     internal::declare_distance_outputs(f);
 }
 
+namespace
+{
 // Preserve the low bits of the bond projection near stationarity.
-static double dot(const Vec3& a, const Vec3& b) { return std::fma(a[2], b[2], std::fma(a[1], b[1], a[0] * b[0])); }
+double dot(const Vec3& a, const Vec3& b) { return std::fma(a[2], b[2], std::fma(a[1], b[1], a[0] * b[0])); }
+
+// The evaluator reads coordinates in the storage precision.
+void store(Vec3& x)
+{
+    if constexpr (sizeof(StorageReal) < sizeof(double))
+    {
+        for (int a = 0; a < 3; ++a)
+            x[a] = static_cast<StorageReal>(x[a]);
+    }
+}
+} // namespace
 
 // Solve JWJ^T lambda = residual. The small component factorization also
 // detects dependent constraints when the right-hand side happens to vanish.
 bool ProjectedGradient::solve(std::span<Edge> edges)
 {
-    const int n = edges.size();
+    const int n = static_cast<int>(edges.size());
     if (n == 1)
     {
         auto& e = edges.front();
@@ -156,19 +170,60 @@ bool ProjectedGradient::solve(std::span<Edge> edges)
     return std::isfinite(rr) && rr <= threshold;
 }
 
+// Bond vectors, diagonal and residuals of one component. Returns whether every
+// length is within the tolerance.
+bool ProjectedGradient::measure(std::span<Edge> group, const Box& box, bool tangent)
+{
+    bool feasible = true;
+    for (auto& e : group)
+    {
+        auto& r = e.r;
+        r = x_[e.i] - x_[e.j];
+        box.min_image(r[0], r[1], r[2]);
+        const double q = dot(r, r);
+        const double d2 = e.target * e.target;
+        e.diag = (mobile_[e.i] + mobile_[e.j]) * q;
+        if (!positive(e.diag))
+            throw std::domain_error("Singular distance constraint direction");
+        feasible &= q >= d2 * (1 - tol_) * (1 - tol_) && q <= d2 * (1 + tol_) * (1 + tol_);
+        e.residual = tangent ? dot(r, force_[e.i] * mobile_[e.i] - force_[e.j] * mobile_[e.j]) : 0.5 * (q - d2);
+    }
+    return feasible;
+}
+
+// Accumulate the Newton displacement before adding it to a potentially much
+// larger absolute coordinate.
+void ProjectedGradient::correct(std::span<const Edge> group)
+{
+    for (const auto& e : group)
+        work_[e.i] = work_[e.j] = {0, 0, 0};
+    for (const auto& e : group)
+    {
+        for (int a = 0; a < 3; ++a)
+        {
+            work_[e.i][a] = std::fma(e.r[a], e.lambda, work_[e.i][a]);
+            work_[e.j][a] = std::fma(e.r[a], -e.lambda, work_[e.j][a]);
+        }
+    }
+    for (const auto& e : group)
+    {
+        for (int i : {e.i, e.j})
+        {
+            if (mobile_[i])
+                x_[i] = x_[i] - work_[i];
+            work_[i] = {0, 0, 0};
+            store(x_[i]);
+        }
+    }
+}
+
 bool ProjectedGradient::project(const Box& box, bool tangent)
 {
     // The geometry judged feasible must be the one the evaluator reads.
-    if constexpr (sizeof(StorageReal) < sizeof(double))
+    if (!tangent)
     {
-        if (!tangent)
-        {
-            for (auto& v : x_)
-            {
-                for (int a = 0; a < 3; ++a)
-                    v[a] = static_cast<StorageReal>(v[a]);
-            }
-        }
+        for (auto& v : x_)
+            store(v);
     }
     int start = 0;
     for (int end : ends_)
@@ -177,20 +232,7 @@ bool ProjectedGradient::project(const Box& box, bool tangent)
         start = end;
         for (int iter = 0;; ++iter)
         {
-            bool feasible = true;
-            for (auto& e : group)
-            {
-                auto& r = e.r;
-                r = x_[e.i] - x_[e.j];
-                box.min_image(r[0], r[1], r[2]);
-                const double q = dot(r, r);
-                const double d2 = e.target * e.target;
-                e.diag = (mobile_[e.i] + mobile_[e.j]) * q;
-                if (!positive(e.diag))
-                    throw std::domain_error("Singular distance constraint direction");
-                feasible &= q >= d2 * (1 - tol_) * (1 - tol_) && q <= d2 * (1 + tol_) * (1 + tol_);
-                e.residual = tangent ? dot(r, force_[e.i] * mobile_[e.i] - force_[e.j] * mobile_[e.j]) : 0.5 * (q - d2);
-            }
+            const bool feasible = measure(group, box, tangent);
             if (tangent && !feasible)
                 throw std::domain_error("Force evaluation changed a constrained length");
             if (!tangent && group.size() == 1)
@@ -211,38 +253,7 @@ bool ProjectedGradient::project(const Box& box, bool tangent)
                 if (iter == projections_)
                     return false;
             }
-            // Accumulate the Newton displacement before adding it to a
-            // potentially much larger absolute coordinate.
-            for (const auto& e : group)
-                work_[e.i] = work_[e.j] = {0, 0, 0};
-            for (const auto& e : group)
-            {
-                for (int a = 0; a < 3; ++a)
-                {
-                    work_[e.i][a] = std::fma(e.r[a], e.lambda, work_[e.i][a]);
-                    work_[e.j][a] = std::fma(e.r[a], -e.lambda, work_[e.j][a]);
-                }
-            }
-            for (const auto& e : group)
-            {
-                for (int i : {e.i, e.j})
-                {
-                    if (mobile_[i])
-                        x_[i] = x_[i] - work_[i];
-                    work_[i] = {0, 0, 0};
-                }
-            }
-            if constexpr (sizeof(StorageReal) < sizeof(double))
-            {
-                for (const auto& e : group)
-                {
-                    for (int i : {e.i, e.j})
-                    {
-                        for (int a = 0; a < 3; ++a)
-                            x_[i][a] = static_cast<StorageReal>(x_[i][a]);
-                    }
-                }
-            }
+            correct(group);
         }
     }
     return true;
@@ -394,14 +405,7 @@ void ProjectedGradient::search(const LaunchContext& ctx)
         f.meta.get(kEnergy) = base;
         f.meta.get(kStress) = stress;
     };
-    struct Trial
-    {
-        bool& active;
-        bool saved;
-        ~Trial() { active = saved; }
-    } line{opt.line_search_trial, opt.line_search_trial},
-        evaluation{ctx.runtime.exec.trial_evaluation, ctx.runtime.exec.trial_evaluation};
-    line.active = evaluation.active = true;
+    const internal::TrialScope scope(ctx.runtime);
     const auto trial = [&](double alpha, bool) -> LsSample {
         for (int i = 0; i < f.nlocal(); ++i)
         {

@@ -59,13 +59,13 @@ class FixDfield : public cuda::Potential
 
     /// @brief Read the last retrieved field contribution.
     /// @return Energy in run units.
-    double last_energy() const noexcept { return moments_.host.energy; }
+    double last_energy() const noexcept { return moments_.host().energy; }
     /// @brief Read the last retrieved z polarization.
     /// @return Charge per area in run units.
-    double last_Pz() const noexcept { return moments_.host.pz; }
+    double last_Pz() const noexcept { return moments_.host().pz; }
     /// @brief Read the last retrieved Maxwell field.
     /// @return z field in run units.
-    double last_Ez() const noexcept { return moments_.host.reported_ez; }
+    double last_Ez() const noexcept { return moments_.host().reported_ez; }
 
   private:
     mutable ATV::internal::ForceArgumentRevision revision_;

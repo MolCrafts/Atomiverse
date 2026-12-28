@@ -114,8 +114,8 @@ int main() {
     frame.rebuild_tag_index(0, 2);
     frame.add_bond(1, 2, 0);
     frame.build_special_list();
-    cuda::minimizer::IsotropicCellRelax cell(0, 1024);
-    cell.max_scale = 0.125;
+    cuda::minimizer::IsotropicCellRelax cell(0);
+    cell.set_cell_step(1024, 0.125);
     cuda::minimizer::Minimize opt;
     opt.set_units("lj");
     opt.set_optimizer_ref(cell);
@@ -230,7 +230,7 @@ shows the fixed displacement per unit force in metal units.
 `ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
 uses a fixed step and restarts along the force on a non-descent direction.
 Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
-`ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
+`ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.set_line_search(...)`.
 
 ## Harmonic RMSD restraint
 

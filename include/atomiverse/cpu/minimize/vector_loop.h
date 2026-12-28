@@ -17,6 +17,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 
 namespace ATV::cpu::minimizer
 {
@@ -58,7 +59,8 @@ inline void force_norms_local(const T* __restrict fx, const T* __restrict fy, co
 {
     if (fixed)
     {
-        double sum = 0, peak = 0;
+        double sum = 0;
+        double peak = 0;
 #pragma omp parallel for simd schedule(static) reduction(+ : sum)                                                      \
     reduction(max : peak) if (parallel : n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
@@ -76,7 +78,8 @@ inline void force_norms_local(const T* __restrict fx, const T* __restrict fy, co
         max_f2 = peak;
         return;
     }
-    double s = 0, m = 0;
+    double s = 0;
+    double m = 0;
 #pragma omp parallel for simd schedule(static) reduction(+ : s) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
     {
@@ -106,16 +109,17 @@ inline void displacement_norms_local(const T* __restrict x, const T* __restrict 
 {
     if (fixed)
     {
-        double sum = 0, peak = 0;
+        double sum = 0;
+        double peak = 0;
 #pragma omp parallel for simd schedule(static) reduction(+ : sum)                                                      \
     reduction(max : peak) if (parallel : n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
         {
             if (fixed[i])
                 continue;
-            const double dx = x[i] - prev[3 * i];
-            const double dy = y[i] - prev[3 * i + 1];
-            const double dz = z[i] - prev[3 * i + 2];
+            const double dx = x[i] - prev[std::ptrdiff_t{3} * i];
+            const double dy = y[i] - prev[std::ptrdiff_t{3} * i + 1];
+            const double dz = z[i] - prev[std::ptrdiff_t{3} * i + 2];
             sum += dx * dx + dy * dy + dz * dz;
             peak = std::fmax(peak, std::fmax(std::abs(dx), std::fmax(std::abs(dy), std::abs(dz))));
         }
@@ -123,21 +127,22 @@ inline void displacement_norms_local(const T* __restrict x, const T* __restrict 
         max_d = peak;
         return;
     }
-    double s = 0, m = 0;
+    double s = 0;
+    double m = 0;
 #pragma omp parallel for simd schedule(static) reduction(+ : s) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
     {
-        const double dx = x[i] - prev[i * 3 + 0];
-        const double dy = y[i] - prev[i * 3 + 1];
-        const double dz = z[i] - prev[i * 3 + 2];
+        const double dx = x[i] - prev[std::ptrdiff_t{3} * i];
+        const double dy = y[i] - prev[std::ptrdiff_t{3} * i + 1];
+        const double dz = z[i] - prev[std::ptrdiff_t{3} * i + 2];
         s += dx * dx + dy * dy + dz * dz;
     }
 #pragma omp parallel for simd schedule(static) reduction(max : m) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
     {
-        const double dx = x[i] - prev[i * 3 + 0];
-        const double dy = y[i] - prev[i * 3 + 1];
-        const double dz = z[i] - prev[i * 3 + 2];
+        const double dx = x[i] - prev[std::ptrdiff_t{3} * i];
+        const double dy = y[i] - prev[std::ptrdiff_t{3} * i + 1];
+        const double dz = z[i] - prev[std::ptrdiff_t{3} * i + 2];
         m = std::fmax(m, std::fmax(std::abs(dx), std::fmax(std::abs(dy), std::abs(dz))));
     }
     sum_d2 = s;

@@ -58,9 +58,11 @@ TEST(BasinSnapshots, PromoteKeepsIndependentLowestSnapshot)
     EXPECT_EQ(snapshots.best.meta.get(kEnergy), -1);
 }
 
+namespace
+{
 class BasinAcceptance : public ::testing::Test
 {
-  protected:
+  public:
     Frame frame{1};
     Context context{};
     ConvergenceMetrics metrics{};
@@ -73,6 +75,7 @@ class BasinAcceptance : public ::testing::Test
         rule.on_start(state);
     }
 };
+} // namespace
 
 TEST_F(BasinAcceptance, OnStartRequiresSuccessfulQuench)
 {

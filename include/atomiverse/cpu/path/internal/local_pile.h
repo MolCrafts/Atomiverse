@@ -25,11 +25,10 @@ class LocalPile
               std::uint64_t seed);
     void half_step(std::span<double> velocities);
 
-    const double dt, mass, thermal_energy;
-    const std::uint64_t seed;
-    std::vector<Transition> modes;
+    [[nodiscard]] const std::vector<Transition>& modes() const { return modes_; }
 
   private:
+    std::vector<Transition> modes_;
     static constexpr std::size_t batch = 1024;
     std::size_t width_, batches_;
     std::vector<md::internal::GaussStream> streams_;

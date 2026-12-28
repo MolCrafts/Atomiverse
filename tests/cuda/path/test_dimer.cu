@@ -45,7 +45,7 @@ TEST(Dimer, RunRestoresPhysicalPlanarSaddle)
     EXPECT_NEAR(f.span(kAtom_fy)[0], .352, tol);
     EXPECT_NEAR(f.meta.get(kEnergy), -.013552, tol);
     EXPECT_NEAR(d.max_force(), .44, tol);
-    d.f_tol = .45;
+    d.set_convergence(.45);
     EXPECT_EQ(d.run(f, BigInt{1} << 40), 1);
     EXPECT_TRUE(d.converged());
     EXPECT_EQ(d.stop_reason(), "dimer_saddle");

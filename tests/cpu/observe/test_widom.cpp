@@ -95,9 +95,10 @@ TEST(Widom, SampleBatchedPeriodicSitesMatchIndividualInsertions)
     host.box = cpu::Box::cubic(8.0);
     for (int i = 0; i < 64; ++i)
     {
+        const int layer = i / 16;
         host.span(kAtom_x)[i] = 2 * (i % 4) - 8 * (i % 2);
         host.span(kAtom_y)[i] = 2 * (i / 4 % 4);
-        host.span(kAtom_z)[i] = 2 * (i / 16);
+        host.span(kAtom_z)[i] = 2 * layer;
     }
     cpu::Widom batch(1., 1., 1., 2., 128, 42);
     cpu::Widom direct(1., 1., 1., 2., 1, 42);

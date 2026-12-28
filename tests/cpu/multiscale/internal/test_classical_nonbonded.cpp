@@ -27,7 +27,7 @@ TEST(ClassicalNonbonded, LaunchReturnsShiftedLjForTwoAtoms)
 
     cpu::multiscale::internal::ClassicalNonbonded nb{{{1, 1, eps, sigma}}, cutoff};
     f.meta.get(kEnergy) = 0;
-    const double e = nb.launch(f, {}, /*forces=*/false, /*qqrd2e=*/1.0);
+    const double e = nb.launch(f, {}, /*forces_requested=*/false, /*qqrd2e=*/1.0);
     const double s6 = std::pow(sigma / r, 6.0);
     const double s6c = std::pow(sigma / cutoff, 6.0);
     const double e_expect = 4.0 * eps * (s6 * s6 - s6) - 4.0 * eps * (s6c * s6c - s6c);

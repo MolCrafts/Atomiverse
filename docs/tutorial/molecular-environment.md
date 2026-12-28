@@ -248,7 +248,7 @@ and uses the nearest image of each MM bond partner relative to its QM host.
 Extended regions that span multiple images are unsupported.
 
 Each bond crossing the mask adds a hydrogen at fraction `term.link_scale`
-(default 0.709, strictly between 0 and 1) from QM to MM. Supply zero-based
+(`term.set_link_scale(g)`, default 0.709, strictly between 0 and 1) from QM to MM. Supply zero-based
 atom rows in `bonds.atomi` and `bonds.atomj` plus `bonds.type_id`.
 Read the count with `term.last_n_links()`. The hydrogen force is divided
 between the endpoints with weights 1 − g and g. The real cut pair still
@@ -335,7 +335,7 @@ cpu::QmmmElectrostatic qmmm{{{2, 2, 0.0065, 3.15}}, 10.0, 12.0};
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.predictor(3);
 qmmm.set_evaluator(std::move(rhf));
-// Optional MC posture: qmmm.reset_history_each_launch() = true;
+// Optional MC posture: qmmm.set_reset_history_each_launch(true);
 
 sim.set_evaluator(cpu::PairLJCut{...}); // MM–MM
 sim.set_evaluator(std::move(qmmm));     // QM + cross (+ auto links)

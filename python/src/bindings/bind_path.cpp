@@ -5,7 +5,6 @@
 #include "molpy_frame_bridge.h"
 #include "path_evaluator.h"
 #include "string_binding.h"
-#include <algorithm>
 #include <type_traits>
 
 #include <nanobind/ndarray.h>
@@ -16,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/irc.h"
@@ -90,7 +90,7 @@ class EvaluatedBand final : public Component
 
 namespace
 {
-cpu::Frame endpoint(nb::object obj)
+cpu::Frame endpoint(const nb::object& obj)
 {
     auto ref = borrow_molpy_frame(obj);
     if (!has_molpy_column(*ref, "atoms", "tag") || !molrs::frame_has_block(*ref, "bonds") ||
@@ -140,7 +140,7 @@ struct PythonIrc : python::PathHandle<cpu::path::Irc>
     }
 
     template <class Mode>
-    void run(nb::object saddle, const Mode& mode)
+    void run(const nb::object& saddle, const Mode& mode)
     {
         require_idle();
         auto copy = saddle.attr("copy")();
@@ -193,7 +193,7 @@ struct NEB
     int climbing_image = -1;
     nb::tuple images;
 
-    NEB(nb::object end, int n, double k, bool climbing, int after, double tol, double step, int m)
+    NEB(const nb::object& end, int n, double k, bool climbing, int after, double tol, double step, int m)
         : final(endpoint(end)), count(n), spring(k), climb(climbing), warmup(after), ftol(tol), max_step(step),
           memory(m)
     {
@@ -220,7 +220,7 @@ struct NEB
         evaluator = std::move(value);
     }
 
-    int run(nb::object start, int budget)
+    int run(const nb::object& start, int budget)
     {
         if (!evaluator || budget < 1)
             throw std::invalid_argument("NEB requires set_evaluator and max_iter >= 1");
@@ -288,7 +288,7 @@ struct NEB
 
 void bind_path(nb::module_& m)
 {
-    bind_mecp(m);
+    ATV::python::bind_mecp(m);
     ATV::python::bind_eigenvector_following(m);
     auto string = python::bind_string<cpu::path::StringMethod>(m, "StringMethod");
     python::bind_path_evaluators(string);
@@ -305,8 +305,9 @@ void bind_path(nb::module_& m)
             nb::arg("f_tol") = 0.001, nb::arg("kick") = 0.05)
         .def(
             "run",
-            [](PythonIrc& s, nb::object saddle, nb::ndarray<nb::ro, double, nb::c_contig, nb::device::cpu> mode) {
-                s.run(std::move(saddle), std::span<const double>(mode.data(), mode.size()));
+            [](PythonIrc& s, const nb::object& saddle,
+               const nb::ndarray<nb::ro, double, nb::c_contig, nb::device::cpu>& mode) {
+                s.run(saddle, std::span<const double>(mode.data(), mode.size()));
             },
             nb::arg("saddle"), nb::arg("mode"),
             "Follow both signs of a mass-weighted mode, such as the first "
@@ -316,8 +317,8 @@ void bind_path(nb::module_& m)
 #ifdef ATV_HAS_VIB
         .def(
             "run",
-            [](PythonIrc& s, nb::object saddle, const cpu::vib::HessianResult& hessian) {
-                s.run(std::move(saddle), hessian);
+            [](PythonIrc& s, const nb::object& saddle, const cpu::vib::HessianResult& hessian) {
+                s.run(saddle, hessian);
             },
             nb::arg("saddle"), nb::arg("hessian"), "Follow the one imaginary mode of a HessianResult.")
 #endif

@@ -107,8 +107,8 @@ class Hessian : public Driver<ATV::vib::Phase>
     /// @param frequency_tsv Path for the `FrequencyReport` TSV.
     /// @param mode_xyz_prefix Prefix for `NormalModeWriter` XYZ files
     ///        (mode `k` → `"<prefix>_mode<k>.xyz"`).
-    Hessian(double temperature, double pressure, int multiplicity, int symmetry_number, std::string frequency_tsv,
-            std::string mode_xyz_prefix);
+    Hessian(double temperature, double pressure, int multiplicity, int symmetry_number,
+            const std::string& frequency_tsv, const std::string& mode_xyz_prefix);
 
     /// @brief Construct a driver WITHOUT the HessianAccumulator (test-only).
     ///

@@ -148,7 +148,7 @@ TEST(LbfgsHistory, DirectionMatchesTextbookRecursionOverARollingWindow)
             s_all.push_back(s);
             y_all.push_back(y);
         }
-        const std::size_t keep = std::min<std::size_t>(3, s_all.size());
+        const auto keep = std::min<std::ptrdiff_t>(3, std::ssize(s_all));
         const std::vector<Vec> s_win(s_all.end() - keep, s_all.end());
         const std::vector<Vec> y_win(y_all.end() - keep, y_all.end());
         ASSERT_EQ(h.stored(), static_cast<int>(keep));

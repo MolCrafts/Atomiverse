@@ -9,7 +9,7 @@ using namespace ATV;
 
 class MECP : public testing::Test
 {
-  protected:
+  public:
     cpu::Frame frame{2};
     cpu::path::MECP method{1e-8, 1e-8, 2};
     double tangent = 0, normal = 1;

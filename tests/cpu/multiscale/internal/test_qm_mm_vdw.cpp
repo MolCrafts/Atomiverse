@@ -30,7 +30,7 @@ TEST(QmMmVdw, LaunchMixesCrossTermByLorentzBerthelot)
     // 4ε[(σ/r)¹² − (σ/r)⁶] less its value at the cutoff.
     const double inner = std::pow(3.0 / 4.0, 6);
     const double cut = std::pow(3.0 / 10.0, 6);
-    const double e = vdw.launch(f, /*qm_rows=*/{0}, /*forces=*/true);
+    const double e = vdw.launch(f, /*qm_rows=*/{0}, /*forces_requested=*/true);
     EXPECT_NEAR(e, 8.0 * (inner * inner - inner) - 8.0 * (cut * cut - cut), 1e-13);
     EXPECT_NEAR(f.span(kAtom_fx)[1], 48.0 * (2.0 * inner * inner - inner) / 4.0, 1e-13);
 }

@@ -42,8 +42,7 @@ TEST(Pimd, RunRejectsInvalidInputAndChangedPolymer)
     f.span(kAtom_vx)[0] = 1;
     EXPECT_THROW(d.run(f, 1), std::invalid_argument);
     f.span(kAtom_vx)[0] = 0;
-    d.units = units::from_style(units::Style::metal);
-    EXPECT_THROW(d.run(f, 1), std::invalid_argument);
+    EXPECT_THROW(d.set_units("metal"), std::logic_error);
 }
 TEST(Pimd, RunContinuesFreeCentroid)
 {

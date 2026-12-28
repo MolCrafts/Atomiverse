@@ -42,12 +42,27 @@ void internal::validate_thermostat_tau(double thermostat_tau)
         throw std::invalid_argument("Remd: thermostat_tau must be finite and positive");
 }
 
-Remd::Remd(std::vector<double> temperatures_, double dt_, int steps_per_exchange_, std::uint64_t seed_)
-    : temperatures(std::move(temperatures_)), dt(dt_), steps_per_exchange(steps_per_exchange_), seed(seed_)
+Remd::Remd(std::vector<double> temperatures, double dt, int steps_per_exchange, std::uint64_t seed)
+    : temperatures_(std::move(temperatures)), dt_(dt), steps_per_exchange_(steps_per_exchange), seed_(seed)
 {
-    internal::validate_ladder(temperatures, dt, steps_per_exchange);
-    expansion_ = std::make_unique<IdentityReplication>(temperatures);
+    internal::validate_ladder(temperatures_, dt, steps_per_exchange);
+    expansion_ = std::make_unique<IdentityReplication>(temperatures_);
     exchange_rng_.seed(seed);
+}
+
+void Remd::set_units(std::string_view style)
+{
+    if (built_)
+        throw std::logic_error("Remd: set the units before the first run");
+    units_ = units::from_style(style);
+}
+
+void Remd::set_thermostat_tau(double tau)
+{
+    if (built_)
+        throw std::logic_error("Remd: set thermostat_tau before the first run");
+    internal::validate_thermostat_tau(tau);
+    thermostat_tau_ = tau;
 }
 
 void Remd::set_program_builder(ProgramBuilder builder, void* user)
@@ -75,22 +90,21 @@ void Remd::ensure_built_(cpu::Frame& frame)
     const int n = band_->size();
     programs_.clear();
     programs_.reserve(static_cast<std::size_t>(n));
-    internal::validate_thermostat_tau(thermostat_tau);
     for (int i = 0; i < n; ++i)
     {
-        const double t_i = temperatures[static_cast<std::size_t>(i)];
+        const double t_i = temperatures_[static_cast<std::size_t>(i)];
         auto md = std::make_unique<cpu::md::MD>();
-        md->set_units(units.name());
-        md->set_integrator(cpu::md::VelocityVerlet{dt});
+        md->set_units(units_.name());
+        md->set_integrator(cpu::md::VelocityVerlet{dt_});
         // Independent InitVelocity stream per replica (seed ^ (i+1)).
-        md->set_observer(cpu::md::InitVelocity{t_i, static_cast<unsigned>(seed ^ (i + 1u))});
+        md->set_observer(cpu::md::InitVelocity{t_i, static_cast<unsigned>(seed_ ^ (i + 1u))});
         // The exchange test is the Metropolis rule for swapping between two
         // CANONICAL ensembles. Without a thermostat each replica is an NVE
         // trajectory carrying whatever its velocity draw gave it, β_i is a
         // label rather than a distribution, and the accept ratio measures
         // nothing.
         md->set_thermostat(
-            cpu::md::FixCSVR{t_i, thermostat_tau, dt, static_cast<std::uint32_t>((seed * 2654435761u) ^ (i + 1u))});
+            cpu::md::FixCSVR{t_i, thermostat_tau_, dt_, static_cast<std::uint32_t>((seed_ * 2654435761u) ^ (i + 1u))});
         // MD samples kinetic observables before CSVR (+100). Exchanges
         // and cold-slot export need the velocities after its rescaling.
         md->on(ATV::md::Phase::end_of_step).add(cpu::md::KineticEnergy{}, 101);
@@ -109,7 +123,7 @@ void Remd::propagate_()
 {
     const int n = band_->size();
     for (int i = 0; i < n; ++i)
-        programs_[static_cast<std::size_t>(i)]->run(band_->frame(i), steps_per_exchange);
+        programs_[static_cast<std::size_t>(i)]->run(band_->frame(i), steps_per_exchange_);
 }
 
 namespace internal
@@ -207,7 +221,7 @@ void Remd::exchange_round_(bool even_edges)
 {
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     internal::exchange_round(
-        *band_, units.boltzmann_constant(), even_edges, [&](int) { return u01(exchange_rng_); }, attempts_, accepts_);
+        *band_, units_.boltzmann_constant(), even_edges, [&](int) { return u01(exchange_rng_); }, attempts_, accepts_);
 }
 
 void Remd::run(cpu::Frame& frame, int n_exchanges)

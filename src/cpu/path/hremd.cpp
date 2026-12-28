@@ -16,26 +16,41 @@
 namespace ATV::cpu::path
 {
 
-HRemd::HRemd(std::vector<double> lambdas_, double temperature_, double dt_, int steps_per_exchange_,
-             std::uint64_t seed_)
-    : lambdas(std::move(lambdas_)), temperature(temperature_), dt(dt_), steps_per_exchange(steps_per_exchange_),
-      seed(seed_)
+HRemd::HRemd(std::vector<double> lambdas, double temperature, double dt, int steps_per_exchange, std::uint64_t seed)
+    : lambdas_(std::move(lambdas)), temperature_(temperature), dt_(dt), steps_per_exchange_(steps_per_exchange),
+      seed_(seed)
 {
-    if (lambdas.size() < 2)
+    if (lambdas_.size() < 2)
         throw std::invalid_argument("HRemd: need ≥ 2 lambdas");
-    for (std::size_t i = 1; i < lambdas.size(); ++i)
+    for (std::size_t i = 1; i < lambdas_.size(); ++i)
     {
-        if (lambdas[i] == lambdas[i - 1])
+        if (lambdas_[i] == lambdas_[i - 1])
             throw std::invalid_argument("HRemd: lambdas must be distinct");
     }
-    if (!(temperature > 0.0))
-        throw std::invalid_argument("HRemd: temperature must be > 0");
+    if (!(temperature > 0.0) || !std::isfinite(temperature))
+        throw std::invalid_argument("HRemd: temperature must be finite and > 0");
+    if (!(dt > 0.0) || !std::isfinite(dt))
+        throw std::invalid_argument("HRemd: dt must be finite and > 0");
     if (steps_per_exchange < 1)
         throw std::invalid_argument("HRemd: steps_per_exchange must be ≥ 1");
-    if (!(thermostat_tau > 0.0))
-        throw std::invalid_argument("HRemd: thermostat_tau must be > 0");
-    expansion_ = std::make_unique<IdentityReplication>(lambdas);
+    expansion_ = std::make_unique<IdentityReplication>(lambdas_);
     exchange_rng_.seed(seed);
+}
+
+void HRemd::set_units(std::string_view style)
+{
+    if (built_)
+        throw std::logic_error("HRemd: set the units before the first run");
+    units_ = units::from_style(style);
+}
+
+void HRemd::set_thermostat_tau(double tau)
+{
+    if (built_)
+        throw std::logic_error("HRemd: set thermostat_tau before the first run");
+    if (!(tau > 0.0) || !std::isfinite(tau))
+        throw std::invalid_argument("HRemd: thermostat_tau must be finite and > 0");
+    thermostat_tau_ = tau;
 }
 
 void HRemd::set_program_builder(ProgramBuilder builder, void* user)
@@ -71,26 +86,24 @@ void HRemd::ensure_built_(cpu::Frame& frame)
     band_ = std::make_unique<ReplicaSet>(frame, *expansion_);
     const int n = band_->size();
     programs_.reserve(static_cast<std::size_t>(n));
-    if (!(thermostat_tau > 0.0))
-        throw std::invalid_argument("HRemd: thermostat_tau must be > 0");
     for (int i = 0; i < n; ++i)
     {
         auto md = std::make_unique<cpu::md::MD>();
-        md->set_units(units.name());
-        md->set_integrator(cpu::md::VelocityVerlet{dt});
-        md->set_observer(cpu::md::InitVelocity{temperature, static_cast<unsigned>(seed ^ (i + 1u))});
+        md->set_units(units_.name());
+        md->set_integrator(cpu::md::VelocityVerlet{dt_});
+        md->set_observer(cpu::md::InitVelocity{temperature_, static_cast<unsigned>(seed_ ^ (i + 1u))});
         // The exchange test is the Metropolis rule for swapping between two
         // CANONICAL ensembles that differ only in their Hamiltonian. Without a
         // thermostat each replica is an NVE trajectory carrying whatever its
         // velocity draw gave it, β is a constant rather than a distribution,
         // and the accept ratio measures nothing.
-        md->set_thermostat(cpu::md::FixCSVR{temperature, thermostat_tau, dt,
-                                            static_cast<std::uint32_t>((seed * 2654435761u) ^ (i + 1u))});
+        md->set_thermostat(cpu::md::FixCSVR{temperature_, thermostat_tau_, dt_,
+                                            static_cast<std::uint32_t>((seed_ * 2654435761u) ^ (i + 1u))});
         // Slot zero is exported even when it skips or rejects the final swap.
         // Measure its velocities after CSVR (+100), as in Remd.
         if (i == 0)
             md->on(ATV::md::Phase::end_of_step).add(cpu::md::KineticEnergy{}, 101);
-        builder_(*md, lambdas[static_cast<std::size_t>(i)], builder_user_);
+        builder_(*md, lambdas_[static_cast<std::size_t>(i)], builder_user_);
         // A replica run is one exchange interval: its end-of-run summary would print
         // once per replica per exchange interval. (The summary's reduction is over the
         // driver's domain communicator, so recording here would be safe.)
@@ -104,7 +117,7 @@ void HRemd::propagate_()
 {
     const int n = band_->size();
     for (int i = 0; i < n; ++i)
-        programs_[static_cast<std::size_t>(i)]->run(band_->frame(i), steps_per_exchange);
+        programs_[static_cast<std::size_t>(i)]->run(band_->frame(i), steps_per_exchange_);
 }
 
 void internal::swap_configurations(Frame& fi, Frame& fj)
@@ -177,7 +190,7 @@ void HRemd::run(cpu::Frame& frame, int n_exchanges)
     if (built_)
         internal::ordered_output(*band_, frame);
     ensure_built_(frame);
-    const double beta = 1.0 / (units.boltzmann_constant() * temperature);
+    const double beta = 1.0 / (units_.boltzmann_constant() * temperature_);
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     for (int r = 0; r < n_exchanges; ++r)
     {

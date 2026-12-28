@@ -4,11 +4,11 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "cell_lj.h"
 #include <cmath>
-namespace
+namespace atv_perf::minimize
 {
 using namespace ATV;
 using namespace atv_perf;
-double lj_energy(cpu::Frame f)
+inline double lj_energy(cpu::Frame f)
 {
     cpu::Evaluate eval;
     eval.set_evaluator(cpu::PairLJCut{1.0, 1.0, kLjCutoff});
@@ -77,10 +77,11 @@ void measure_distance(auto& s, auto& opt)
         residual = std::max(residual, std::abs(std::hypot(dx, dy, dz) / distance - 1));
     }
     s.metric("atoms", n, "count");
-    s.metric("constraints", n - n / length, "count");
+    const int groups = n / length;
+    s.metric("constraints", n - groups, "count");
     s.check_invariant("distance_residual", residual, 1e-12, "1", "Maximum relative bond length error");
     s.check_cpu_twin("final_energy", f.meta.get(kEnergy), lj_energy(f), 1e-10, 1e-10, "epsilon",
                      "Fresh Evaluate with rebuilt neighbors");
 }
 
-} // namespace
+} // namespace atv_perf::minimize

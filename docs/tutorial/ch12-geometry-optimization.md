@@ -406,14 +406,14 @@ Python `Minimize(device="cuda")` enables Armijo backtracking for `LBFGS`.
 The first trial uses `alpha0` with the 0.1 Å component cap. Each rejection
 halves the step. Exhausting `max_ls` or reaching the step floor without
 acceptance restores the origin and raises `RuntimeError`. Electronic
-evaluators require `SteepestDescent`. In C++, call `line_search()` on
+evaluators require `SteepestDescent`. In C++, call `set_line_search()` on
 the CUDA optimizer before installation to opt into this policy.
 
 The first argument is the **mode**, not a tolerance:
 
 ```cpp
 cpu::minimizer::LBFGS step{/*memory=*/5, /*alpha0=*/0.01, /*max_ls=*/10};
-step.line_search(cpu::minimizer::LineSearchMode::Armijo,
+step.set_line_search(cpu::minimizer::LineSearchMode::Armijo,
                  /*c1=*/1e-4,        // sufficient-decrease constant, in (0,1)
                  /*c2=*/0.9,         // Wolfe curvature constant, c1 < c2 < 1
                  /*max_step=*/0.2,   // max trial displacement [Å]; caps alpha
@@ -421,12 +421,10 @@ step.line_search(cpu::minimizer::LineSearchMode::Armijo,
 opt.set_optimizer(std::move(step));
 ```
 
-Two API details that bite: `line_search()` must be called **before**
-`opt.build()`, and it returns `LBFGS&` — an lvalue reference — while `LBFGS`
-itself is move-only (it owns the curvature history). So `auto step = LBFGS{…}
-.line_search(…)` does **not** compile; declare the optimizer, configure it as
-a statement, then `set_optimizer(std::move(step))` (or `set_optimizer_ref(step)`
-to keep it alive and read `step.trace()` afterwards).
+`set_line_search()` acts from the next `opt.build()`. `LBFGS` is move-only (it owns
+the curvature history): declare the optimizer, configure it, then
+`set_optimizer(std::move(step))` (or `set_optimizer_ref(step)` to keep it alive and
+read `step.trace()` afterwards).
 
 Every trial that fails the sufficient-decrease condition
 

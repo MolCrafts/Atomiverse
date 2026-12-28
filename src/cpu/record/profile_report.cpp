@@ -7,6 +7,8 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -192,18 +194,16 @@ void emit_profile_table(const Profile& reduced, std::string_view stage)
 
 std::size_t read_peak_rss_kb()
 {
-    std::FILE* f = std::fopen("/proc/self/status", "r");
-    if (!f)
-        return 0;
-    char line[256];
-    std::size_t kb = 0;
-    while (std::fgets(line, sizeof(line), f))
+    std::ifstream status("/proc/self/status");
+    std::string key;
+    while (status >> key)
     {
-        if (std::sscanf(line, "VmHWM: %zu kB", &kb) == 1)
-            break;
+        std::size_t kb = 0;
+        if (key == "VmHWM:")
+            return status >> kb ? kb : 0;
+        status.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
     }
-    std::fclose(f);
-    return kb;
+    return 0;
 }
 
 namespace

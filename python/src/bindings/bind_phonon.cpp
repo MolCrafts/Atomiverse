@@ -48,7 +48,7 @@ struct PhononHandle
         return driver;
     }
 
-    PhononResult run(nb::object frame)
+    PhononResult run(const nb::object& frame)
     {
         std::unique_lock lock(running, std::try_to_lock);
         if (!lock)
@@ -145,30 +145,17 @@ void bind_phonon(nb::module_& m)
     using Path = PhononDispersion;
     nb::class_<Path>(m, "PhononDispersion", "Interpolate a supercell Hessian using shortest periodic images.")
         .def(nb::init<>())
-        .def_prop_rw(
-            "qfrac", [](const Path& p) { return rows_array(p.qfrac, 3); },
-            [](Path& p, std::vector<std::array<double, 3>> points) {
-                for (const auto& q : points)
-                {
-                    for (double x : q)
-                    {
-                        if (!std::isfinite(x))
-                        {
-                            throw std::invalid_argument("qfrac must contain finite fractional "
-                                                        "coordinates");
-                        }
-                    }
-                }
-                p.qfrac = std::move(points);
-            },
-            nb::rv_policy::move,
-            "Assign (Q, 3) fractional reciprocal coordinates. Empty selects "
-            "the diamond path.")
+        .def_prop_ro(
+            "qfrac", [](const Path& p) { return rows_array(p.qfrac(), 3); }, nb::rv_policy::move,
+            "Chosen (Q, 3) fractional reciprocal coordinates, empty for the default path.")
+        .def("set_qfrac", &Path::set_qfrac, nb::arg("qfrac"),
+             "Choose (Q, 3) finite fractional reciprocal coordinates. An empty "
+             "list selects the diamond path.")
         .def("set_diamond_path", &Path::set_diamond_path, nb::arg("n_seg") = 4,
              "Sample Gamma-X-W-L-Gamma-K with n_seg points per segment.")
         .def(
             "compute",
-            [](const Path& path, const R& result, nb::object unit) {
+            [](const Path& path, const R& result, const nb::object& unit) {
                 auto ref = borrow_molpy_frame(unit);
                 auto frame = cpu::from_molpy_for_run(*ref, "metal");
                 if (frame.nlocal() != result.n_unit)

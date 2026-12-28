@@ -75,7 +75,7 @@ class Irc : private internal::StaticForces
     double forward_final_max_force() const { return result_().forward.max_force; }
     /// @brief Count forward updates.
     /// @return Completed moves excluding the kick.
-    BigInt forward_updates() const { return forward_energies().size() - 1; }
+    BigInt forward_updates() const { return std::ssize(forward_energies()) - 1; }
     /// @brief Check the forward stop condition.
     /// @return True for force convergence, false for budget exhaustion.
     bool forward_converged() const { return result_().forward.converged; }
@@ -98,7 +98,7 @@ class Irc : private internal::StaticForces
     double backward_final_max_force() const { return result_().backward.max_force; }
     /// @brief Count backward updates.
     /// @return Completed moves excluding the kick.
-    BigInt backward_updates() const { return backward_energies().size() - 1; }
+    BigInt backward_updates() const { return std::ssize(backward_energies()) - 1; }
     /// @brief Check the backward stop condition.
     /// @return True for force convergence, false for budget exhaustion.
     bool backward_converged() const { return result_().backward.converged; }

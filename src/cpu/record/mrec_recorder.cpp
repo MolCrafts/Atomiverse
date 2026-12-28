@@ -91,17 +91,17 @@ void MrecRecorder::write_(const cpu::LaunchContext& ctx, BigInt step)
     // present only when an integrator pushed a dt.
     const bool has_time = dt_fs_ > 0.0;
     const double time = has_time ? static_cast<double>(step) * dt_fs_ : 0.0;
-    append_frame(tag_ordered_(*src), static_cast<std::int64_t>(step), time, has_time);
+    append_frame(*tag_ordered_(src), static_cast<std::int64_t>(step), time, has_time);
     ++n_written_;
 }
 
-const cpu::Frame& MrecRecorder::tag_ordered_(const cpu::Frame& src)
+const cpu::Frame* MrecRecorder::tag_ordered_(const cpu::Frame* src)
 {
     // The multi-rank gather is tag-ordered already.
-    if (&src == &gathered_)
-        return gathered_;
-    const int n = src.nlocal();
-    const TagInt* tags = std::as_const(src).span(kAtom_tag).data();
+    if (src == &gathered_)
+        return src;
+    const int n = src->nlocal();
+    const TagInt* tags = std::as_const(*src).span(kAtom_tag).data();
     if (std::is_sorted(tags, tags + n))
         return src;
     // Single rank: the live rows are spatially sorted. Write a tag-ordered
@@ -109,12 +109,12 @@ const cpu::Frame& MrecRecorder::tag_ordered_(const cpu::Frame& src)
     order_.resize(static_cast<std::size_t>(n));
     std::iota(order_.begin(), order_.end(), 0);
     std::ranges::stable_sort(order_, [&](int a, int b) { return tags[a] < tags[b]; });
-    ordered_ = src.clone_structure(n);
+    ordered_ = src->clone_structure(n);
     for (int row = 0; row < n; ++row)
-        ordered_.copy_row_from(src, row, order_[static_cast<std::size_t>(row)]);
-    ordered_.box = src.box;
-    ordered_.meta.copy_serializable_from(src.meta);
-    return ordered_;
+        ordered_.copy_row_from(*src, row, order_[static_cast<std::size_t>(row)]);
+    ordered_.box = src->box;
+    ordered_.meta.copy_serializable_from(src->meta);
+    return &ordered_;
 }
 
 void MrecRecorder::destroy(const cpu::DestroyContext& ctx)

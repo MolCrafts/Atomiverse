@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include <exception>
 #include <numeric>
+#include <utility>
 
 namespace ATV::cpu::path
 {
@@ -71,16 +72,17 @@ class RingForces final : public Potential
             open(*(*fast_)[b], band_->frame(static_cast<int>(b)));
         if (!contraction_)
             return;
-        contraction_->project();
+        auto& contraction = *contraction_;
+        contraction.project();
         for (size_t a = 0; a < slow_->size(); ++a)
-            open(*(*slow_)[a], contraction_->copy(static_cast<int>(a)));
+            open(*(*slow_)[a], contraction.copy(static_cast<int>(a)));
     }
     void launch(const LaunchContext& /*ctx*/) override
     {
         complete_ = false;
         evaluate_fast();
         if (contraction_)
-            evaluate_slow();
+            evaluate_slow(*contraction_);
         ++evaluations_;
         complete_ = true;
     }
@@ -125,17 +127,17 @@ class RingForces final : public Potential
         if (failure)
             std::rethrow_exception(failure);
     }
-    void evaluate_slow()
+    void evaluate_slow(internal::RpmdContraction& contraction)
     {
-        contraction_->project();
+        contraction.project();
         double energy = 0;
         for (size_t a = 0; a < slow_->size(); ++a)
         {
-            auto& copy = contraction_->copy(static_cast<int>(a));
+            auto& copy = contraction.copy(static_cast<int>(a));
             (*slow_)[a]->evaluate(copy, evaluations_);
             energy += copy.meta.get(kEnergy);
         }
-        contraction_->expand(!fast_->empty());
+        contraction.expand(!fast_->empty());
         for (int b = 0; b < band_->size(); ++b)
         {
             auto& e = band_->frame(b).meta.get(kEnergy);
@@ -156,9 +158,99 @@ bool fixed_input(std::string_view block, const ColumnRef& col)
            !(block == "atoms" && (col.key == "image" || col.key == "x" || col.key == "y" || col.key == "z" ||
                                   col.key == "vx" || col.key == "vy" || col.key == "vz"));
 }
+
+void require_ring_state(const Frame& f, int n, bool trapped, units::Style style)
+{
+    if (units::has_frame_units(f))
+        units::require_frame_units(f, style);
+    for (bool wraps : f.box.periodic())
+    {
+        if (wraps && trapped)
+            throw std::invalid_argument("Rpmd: use a nonperiodic Frame for traps");
+    }
+    const auto masses = f.span(kAtom_mass);
+    for (int i = 0; i < n; ++i)
+    {
+        double m = masses[i];
+        if (!(m > 0 && std::isfinite(m)))
+            throw std::invalid_argument("Rpmd: supply positive finite masses");
+    }
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+    {
+        auto values = f.span(key);
+        for (int i = 0; i < n; ++i)
+        {
+            if (!std::isfinite(values[i]))
+                throw std::invalid_argument("Rpmd: nonfinite initial state");
+        }
+    }
+}
+
+// Move every bead by its image flags. infer instead places each bead next to
+// its predecessor, which is unique only for links shorter than half the box.
+void lift_ring(ReplicaSet& band, bool infer)
+{
+    const int p = band.size();
+    const int n = band.frame(0).nlocal();
+    const auto axes = band.frame(0).box.periodic();
+    for (int b = 0; b < p; ++b)
+    {
+        auto& f = band.frame(b);
+        auto image = f.span(kAtom_image);
+        for (int d = 0; d < 3; ++d)
+        {
+            if (!axes[d])
+                continue;
+            auto q = f.span(position[d]);
+            const double length = f.box.length(d);
+            auto prev = band.frame(b ? b - 1 : 0).span(position[d]);
+            auto first = band.frame(0).span(position[d]);
+            for (int i = 0; i < n; ++i)
+            {
+                auto& offset = image[3 * i + d];
+                if (infer)
+                {
+                    double delta = std::remainder(q[i] - prev[i], length);
+                    if (std::abs(delta) == length / 2 ||
+                        (b == p - 1 && std::abs(prev[i] + delta - first[i]) >= length / 2))
+                    {
+                        throw std::invalid_argument("Rpmd: ambiguous or winding ring requires "
+                                                    "explicit images");
+                    }
+                    q[i] = prev[i] + delta;
+                }
+                else
+                {
+                    q[i] += length * offset;
+                }
+                offset = 0;
+            }
+        }
+    }
+}
+
+void wrap(Frame& f)
+{
+    const int n = f.nlocal();
+    auto x = f.span(kAtom_x);
+    auto y = f.span(kAtom_y);
+    auto z = f.span(kAtom_z);
+    auto* image = f.span(kAtom_image).data();
+    std::fill_n(image, 3 * n, 0);
+    for (int i = 0; i < n; ++i, image += 3)
+    {
+        double px = x[i];
+        double py = y[i];
+        double pz = z[i];
+        f.box.wrap_into(px, py, pz, image);
+        x[i] = px;
+        y[i] = py;
+        z[i] = pz;
+    }
+}
 } // namespace
 Rpmd::Rpmd(int beads, double temperature, double dt, double trap, units::UnitSystem system)
-    : p_(beads), temperature_(temperature), dt_(dt), trap_(trap), units_(system)
+    : p_(beads), temperature_(temperature), dt_(dt), trap_(trap), units_(std::move(system))
 {
     ATV::path::internal::validate_pimd(p_, temperature_, dt_, 1, trap_);
     if (p_ > std::numeric_limits<int>::max() / 3)
@@ -218,129 +310,35 @@ const Frame& Rpmd::bead(int index) const
         throw std::out_of_range("Rpmd: invalid bead or run not started");
     return band_->frame(index);
 }
-void Rpmd::run(Frame& frame, BigInt steps)
+void Rpmd::start_ring(const Frame& frame)
 {
-    if (failed_)
-        throw std::logic_error("Rpmd: an evaluation failed during the last run. Start a new ring");
-    if (steps < 0 || steps > std::numeric_limits<BigInt>::max() - steps_)
-        throw std::invalid_argument("Rpmd: invalid step count");
-    if (owner_ && (owner_ != &frame || written_.changes(frame, FrameInputSnapshot::state_input) != InputChange::None))
-        throw std::invalid_argument("Rpmd: continue on the same unchanged Frame");
+    const int n = frame.nlocal();
+    const bool periodic = frame.box.periodic() != std::array<bool, 3>{};
     const auto reference = units::reduced_reference(frame);
-    if (owner_ && units::reduced_reference(band_->frame(0)) != reference)
-        throw std::invalid_argument("Rpmd: continue with unchanged LJ reference");
-    int n = frame.nlocal();
-    if (n <= 0)
-        throw std::invalid_argument("Rpmd: supply atoms");
-    const auto axes = frame.box.periodic();
-    const bool periodic = axes != std::array<bool, 3>{};
-    if (periodic && !frame.box.is_orthorhombic())
-        throw std::invalid_argument("Rpmd: use an orthorhombic periodic box");
-    auto validate = [&](const Frame& f) {
-        if (units::has_frame_units(f))
-            units::require_frame_units(f, units_.style);
-        for (int d = 0; d < 3; ++d)
-        {
-            if (f.box.periodic()[d] && trap_)
-                throw std::invalid_argument("Rpmd: use a nonperiodic Frame for traps");
-        }
-        const auto masses = f.span(kAtom_mass);
-        for (int i = 0; i < n; ++i)
-        {
-            double m = masses[i];
-            if (!(m > 0 && std::isfinite(m)))
-                throw std::invalid_argument("Rpmd: supply positive finite masses");
-        }
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
-        {
-            auto values = f.span(key);
-            for (int i = 0; i < n; ++i)
-            {
-                if (!std::isfinite(values[i]))
-                    throw std::invalid_argument("Rpmd: nonfinite initial state");
-            }
-        }
-    };
-    validate(frame);
-    if (!owner_)
+    FrameInputSnapshot fixed;
+    fixed.capture(frame, fixed_input);
+    for (auto& f : initial_)
     {
-        FrameInputSnapshot fixed;
-        fixed.capture(frame, fixed_input);
-        for (auto& f : initial_)
-        {
-            if (periodic && n > 1 && !f.restore_import_order(frame.span(kAtom_tag).data(), n))
-                throw std::invalid_argument("Rpmd: match unique tags on all beads");
-            if (fixed.changes(f, fixed_input) != InputChange::None)
-                throw std::invalid_argument("Rpmd: match bead tags, masses, topology and box");
-            validate(f);
-            if (units::reduced_reference(f) != reference)
-                throw std::invalid_argument("Rpmd: match the centroid LJ reference on every bead");
-        }
-        std::vector<double> ids(p_);
-        std::iota(ids.begin(), ids.end(), 0.);
-        band_ = std::make_unique<ReplicaSet>(frame, IdentityReplication(std::move(ids)));
-        if (!initial_.empty())
-        {
-            for (int b = 0; b < p_; ++b)
-                band_->frame(b) = initial_[b];
-        }
+        if (periodic && n > 1 && !f.restore_import_order(frame.span(kAtom_tag).data(), n))
+            throw std::invalid_argument("Rpmd: match unique tags on all beads");
+        if (fixed.changes(f, fixed_input) != InputChange::None)
+            throw std::invalid_argument("Rpmd: match bead tags, masses, topology and box");
+        require_ring_state(f, n, trap_ != 0, units_.style);
+        if (units::reduced_reference(f) != reference)
+            throw std::invalid_argument("Rpmd: match the centroid LJ reference on every bead");
     }
-    // Only the force evaluator sees wrapped positions during propagation.
-    // At run boundaries Frame images carry the exact lift, including long links.
-    if (periodic)
+    std::vector<double> ids(p_);
+    std::iota(ids.begin(), ids.end(), 0.);
+    band_ = std::make_unique<ReplicaSet>(frame, IdentityReplication(std::move(ids)));
+    if (!initial_.empty())
     {
-        const bool infer = (owner_ == nullptr) && !initial_.empty() && infer_images_;
         for (int b = 0; b < p_; ++b)
-        {
-            auto& f = band_->frame(b);
-            auto image = f.span(kAtom_image);
-            for (int d = 0; d < 3; ++d)
-            {
-                if (!axes[d])
-                    continue;
-                auto q = f.span(position[d]);
-                const double length = f.box.length(d);
-                auto prev = band_->frame(b ? b - 1 : 0).span(position[d]);
-                auto first = band_->frame(0).span(position[d]);
-                for (int i = 0; i < n; ++i)
-                {
-                    auto& offset = image[3 * i + d];
-                    if (infer)
-                    {
-                        double delta = std::remainder(q[i] - prev[i], length);
-                        if (std::abs(delta) == length / 2 ||
-                            (b == p_ - 1 && std::abs(prev[i] + delta - first[i]) >= length / 2))
-                        {
-                            throw std::invalid_argument("Rpmd: ambiguous or winding ring requires "
-                                                        "explicit images");
-                        }
-                        q[i] = prev[i] + delta;
-                    }
-                    else
-                    {
-                        q[i] += length * offset;
-                    }
-                    offset = 0;
-                }
-            }
-        }
+            band_->frame(b) = initial_[b];
     }
-    const auto system = units::for_frame(units_, frame);
-    const double scale = system.kinetic_energy.scale();
-    const double omega2 = p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., system) / scale;
-    const bool interacting = !fast_.empty() || !slow_.empty();
-    if (interacting)
-    {
-        if (!md_)
-            assemble(system, std::sqrt(omega2), scale);
-        failed_ = true;
-        md_->run(*centroid_, steps);
-        failed_ = false;
-    }
-    else if (steps)
-    {
-        internal::RpmdModes(*band_, std::sqrt(omega2), dt_ * steps, trap_, scale).advance(0);
-    }
+}
+void Rpmd::collect_centroid(Frame& frame, double omega2, double scale, bool interacting)
+{
+    const int n = frame.nlocal();
     potential_ = spring_ = kinetic_ = 0;
     auto mass = frame.span(kAtom_mass);
     for (int d = 0; d < 3; ++d)
@@ -379,29 +377,55 @@ void Rpmd::run(Frame& frame, BigInt steps)
                 potential_ += energy;
         }
     }
+}
+void Rpmd::run(Frame& frame, BigInt steps)
+{
+    if (failed_)
+        throw std::logic_error("Rpmd: an evaluation failed during the last run. Start a new ring");
+    if (steps < 0 || steps > std::numeric_limits<BigInt>::max() - steps_)
+        throw std::invalid_argument("Rpmd: invalid step count");
+    if (owner_ && (owner_ != &frame || written_.changes(frame, FrameInputSnapshot::state_input) != InputChange::None))
+        throw std::invalid_argument("Rpmd: continue on the same unchanged Frame");
+    const auto reference = units::reduced_reference(frame);
+    if (owner_ && units::reduced_reference(band_->frame(0)) != reference)
+        throw std::invalid_argument("Rpmd: continue with unchanged LJ reference");
+    const int n = frame.nlocal();
+    if (n <= 0)
+        throw std::invalid_argument("Rpmd: supply atoms");
+    const bool periodic = frame.box.periodic() != std::array<bool, 3>{};
+    if (periodic && !frame.box.is_orthorhombic())
+        throw std::invalid_argument("Rpmd: use an orthorhombic periodic box");
+    require_ring_state(frame, n, trap_ != 0, units_.style);
+    if (!owner_)
+        start_ring(frame);
+    // Only the force evaluator sees wrapped positions during propagation.
+    // At run boundaries Frame images carry the exact lift, including long links.
+    if (periodic)
+        lift_ring(*band_, owner_ == nullptr && !initial_.empty() && infer_images_);
+    const auto system = units::for_frame(units_, frame);
+    const double scale = system.kinetic_energy.scale();
+    const double omega2 = p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., system) / scale;
+    const bool interacting = !fast_.empty() || !slow_.empty();
+    if (interacting)
+    {
+        if (!md_)
+            assemble(system, std::sqrt(omega2), scale);
+        failed_ = true;
+        md_->run(*centroid_, steps);
+        failed_ = false;
+    }
+    else if (steps)
+    {
+        internal::RpmdModes(*band_, std::sqrt(omega2), dt_ * steps, trap_, scale).advance(0);
+    }
+    collect_centroid(frame, omega2, scale, interacting);
     if (!std::isfinite(total_energy()))
         throw std::runtime_error("Rpmd: nonfinite Hamiltonian");
     if (periodic)
     {
-        for (int b = 0; b <= p_; ++b)
-        {
-            auto& f = b == p_ ? frame : band_->frame(b);
-            auto x = f.span(kAtom_x);
-            auto y = f.span(kAtom_y);
-            auto z = f.span(kAtom_z);
-            auto images = f.span(kAtom_image);
-            std::fill_n(images.data(), 3 * n, 0);
-            for (int i = 0; i < n; ++i)
-            {
-                double px = x[i];
-                double py = y[i];
-                double pz = z[i];
-                f.box.wrap_into(px, py, pz, images.data() + 3 * i);
-                x[i] = px;
-                y[i] = py;
-                z[i] = pz;
-            }
-        }
+        for (int b = 0; b < p_; ++b)
+            wrap(band_->frame(b));
+        wrap(frame);
     }
     frame.meta.get(kEnergy) = potential_ / p_;
     steps_ += steps;

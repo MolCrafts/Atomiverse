@@ -12,8 +12,8 @@
 namespace ATV::cpu
 {
 
-QmmmOniom::QmmmOniom(std::vector<LJTypeCoeff> low_lj, double cutoff, bool with_coulomb)
-    : low_(std::move(low_lj), cutoff, with_coulomb)
+QmmmOniom::QmmmOniom(const std::vector<LJTypeCoeff>& low_lj, double cutoff, bool with_coulomb)
+    : low_(low_lj, cutoff, with_coulomb)
 {
 }
 
@@ -83,8 +83,8 @@ void QmmmOniom::build(const BuildContext& ctx)
         {
             if (middle_->cancel && layer == &middle_->model)
                 continue;
-            layer->link_scale = sub_.link_scale;
-            layer->reset_history_each_launch() = sub_.reset_history_each_launch();
+            layer->set_link_scale(sub_.link_scale());
+            layer->set_reset_history_each_launch(sub_.reset_history_each_launch());
             layer->build(ctx, 1, false);
         }
     }

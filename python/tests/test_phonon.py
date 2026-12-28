@@ -91,7 +91,7 @@ def test_crystal_spectrum(n, expected):
     # Gamma of four repeats folds q = 0, ±1/4, 1/2.
     check_spectrum(result.frequencies, sorted(expected[0] + 2 * expected[2] + expected[3]))
     path = atv.vibration.PhononDispersion()
-    path.qfrac = Q
+    path.set_qfrac(Q)
     result.hessian[:] = 0  # exported arrays are independent copies
     bands = path.compute(result, unit)
     assert isinstance(bands, atv.vibration.PhononDispersionResult)
@@ -120,9 +120,9 @@ def test_configuration_and_path_errors():
         p.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
     path = atv.vibration.PhononDispersion()
     with pytest.raises(TypeError):
-        path.qfrac = [[0, 1]]
+        path.set_qfrac([[0, 1]])
     with pytest.raises(ValueError, match="finite"):
-        path.qfrac = [[0, np.inf, 0]]
+        path.set_qfrac([[0, np.inf, 0]])
     path.set_diamond_path(3)
     assert path.qfrac.shape == (11, 3)
     with pytest.raises(ValueError, match="atom count"):

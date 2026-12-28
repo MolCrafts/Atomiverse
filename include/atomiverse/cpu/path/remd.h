@@ -11,6 +11,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/dynamics/md.h"
@@ -24,8 +25,8 @@ namespace ATV::cpu::path
 /// @brief Simple REMD driver: outer exchange loop + per-replica MD programs.
 ///
 /// Not a new Driver category — a method preset that owns N `cpu::md::MD`
-/// instances and a `ReplicaSet`. Parameters are constructor arguments /
-/// public members — no `RemdConfig` bag.
+/// instances and a `ReplicaSet`. The constructor takes the
+/// ladder and its schedule.
 ///
 /// ## Every replica is thermostatted, and that is not optional
 ///
@@ -43,25 +44,10 @@ namespace ATV::cpu::path
 /// So `Remd` attaches a CSVR thermostat (Bussi–Donadio–Parrinello, *J. Chem.
 /// Phys.* **126**, 014101 (2007)) at `temperatures[i]` to replica `i` — the
 /// standard REMD choice, canonical-correct and gentle on the dynamics.
-/// `thermostat_tau` is its coupling time.
+/// `set_thermostat_tau` sets its coupling time.
 class Remd
 {
   public:
-    /// @brief Strictly increasing temperature ladder [style temperature], size ≥ 2.
-    std::vector<double> temperatures;
-    /// @brief Unit style of every replica program (default lj); the
-    ///        temperatures, `dt` and the exchange test are in this style.
-    units::UnitSystem units = units::UnitSystem::lj();
-    /// @brief Nested MD timestep [style time].
-    double dt = 1.0;
-    /// @brief Nested MD steps between exchange rounds.
-    int steps_per_exchange = 10;
-    /// @brief Master seed (deterministic streams).
-    std::uint64_t seed = 1;
-    /// @brief CSVR coupling time [style time] for the per-replica thermostat.
-    ///        Must be > 0; the canonical ensemble at each slot depends on it.
-    double thermostat_tau = 100.0;
-
     /// @brief Construct a temperature ladder with independent replica streams.
     /// @param temperatures Strictly increasing T [style temperature], size ≥ 2.
     /// @param dt Nested MD timestep [style time].
@@ -69,6 +55,30 @@ class Remd
     /// @param seed Master RNG seed.
     explicit Remd(std::vector<double> temperatures, double dt = 1.0, int steps_per_exchange = 10,
                   std::uint64_t seed = 1);
+
+    /// @brief Choose the unit style of every replica program (default lj). The
+    ///        temperatures, `dt` and the exchange test are in this style.
+    /// @param style Unit style name.
+    /// @throws std::logic_error after the first run.
+    void set_units(std::string_view style);
+    /// @brief Choose the CSVR coupling time of the thermostat of each replica.
+    /// @param tau Coupling time [style time] (> 0, default 100).
+    /// @throws std::invalid_argument when tau is out of range.
+    /// @throws std::logic_error after the first run.
+    void set_thermostat_tau(double tau);
+
+    /// @return Temperature ladder [style temperature].
+    [[nodiscard]] const std::vector<double>& temperatures() const { return temperatures_; }
+    /// @return Unit style of the replica programs.
+    [[nodiscard]] const units::UnitSystem& units() const { return units_; }
+    /// @return MD timestep [style time].
+    [[nodiscard]] double dt() const { return dt_; }
+    /// @return MD steps between exchange rounds.
+    [[nodiscard]] int steps_per_exchange() const { return steps_per_exchange_; }
+    /// @return Master seed.
+    [[nodiscard]] std::uint64_t seed() const { return seed_; }
+    /// @return CSVR coupling time [style time].
+    [[nodiscard]] double thermostat_tau() const { return thermostat_tau_; }
 
     /// @brief Install the force program builder: called once per replica at setup
     /// with the replica temperature. Must register pair/neighbor/etc. on `md`.
@@ -94,6 +104,13 @@ class Remd
     void ensure_built_(cpu::Frame& frame);
     void propagate_();
     void exchange_round_(bool even_edges);
+
+    std::vector<double> temperatures_;
+    double dt_;
+    int steps_per_exchange_;
+    std::uint64_t seed_;
+    double thermostat_tau_ = 100.0;
+    units::UnitSystem units_ = units::UnitSystem::lj();
 
     ProgramBuilder builder_ = nullptr;
     void* builder_user_ = nullptr;

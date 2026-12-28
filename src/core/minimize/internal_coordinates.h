@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <numeric>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace ATV::minimizer::internal
@@ -25,7 +26,7 @@ struct Primitive
     {
         double r[N][3];
         for (int i = 0; i < N; ++i)
-            std::copy_n(x + 3 * atom[i], 3, r[i]);
+            std::copy_n(x + std::ptrdiff_t{3} * atom[i], 3, r[i]);
         bias::internal::Geometry g{};
         if (!bias::internal::evaluate(r, image, true, g) || !std::isfinite(g.value) ||
             (N == 3 && std::sin(g.value) < 1e-12))
@@ -100,11 +101,11 @@ class WilsonMatrix
         }
     }
 
-    bool factor(double cutoff, std::span<double> check)
+    // Upper band of B^T B.
+    void assemble()
     {
-        const size_t n = null_.size();
         std::ranges::fill(band_, 0.);
-        for (const auto& row : rows)
+        for (const auto& row : rows_)
         {
             for (int a = 0; a < row.count; ++a)
             {
@@ -114,8 +115,8 @@ class WilsonMatrix
                         continue;
                     // Each atom pair contributes a 3x3 outer product. In band
                     // storage successive Cartesian rows start width_ - 1 apart.
-                    const size_t i = 3 * row.atom[a];
-                    const size_t j = 3 * row.atom[b];
+                    const size_t i = size_t{3} * row.atom[a];
+                    const size_t j = size_t{3} * row.atom[b];
                     double* block = band_.data() + i * width_ + (j - i);
                     const auto& left = row.gradient[a];
                     const auto& right = row.gradient[b];
@@ -139,6 +140,12 @@ class WilsonMatrix
                 }
             }
         }
+    }
+
+    bool factor(double cutoff, std::span<double> check)
+    {
+        const size_t n = null_.size();
+        assemble();
         size_t missing = n;
         for (size_t i = 0; i < n; ++i)
         {
@@ -184,14 +191,19 @@ class WilsonMatrix
         return true;
     }
 
-  public:
-    std::vector<Primitive> rows;
-    std::int64_t iterations = 0;
+    std::vector<Primitive> rows_;
+    std::int64_t iterations_ = 0;
 
-    void prepare(std::span<const int> fixed)
+  public:
+    [[nodiscard]] const std::vector<Primitive>& rows() const { return rows_; }
+    /// LSQR iterations of all solves.
+    [[nodiscard]] std::int64_t iterations() const { return iterations_; }
+
+    void prepare(std::vector<Primitive> rows, std::span<const int> fixed)
     {
+        rows_ = std::move(rows);
         offsets_.assign(fixed.size() + 1, 0);
-        for (const auto& row : rows)
+        for (const auto& row : rows_)
         {
             for (int j = 0; j < row.count; ++j)
             {
@@ -202,11 +214,11 @@ class WilsonMatrix
         std::partial_sum(offsets_.begin(), offsets_.end(), offsets_.begin());
         incidence_.resize(offsets_.back());
         auto next = offsets_;
-        for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+        for (int i = 0; i < static_cast<int>(rows_.size()); ++i)
         {
-            for (int j = 0; j < rows[i].count; ++j)
+            for (int j = 0; j < rows_[i].count; ++j)
             {
-                int a = rows[i].atom[j];
+                int a = rows_[i].atom[j];
                 if (!fixed[a])
                     incidence_[next[a]++] = {i, j};
             }
@@ -219,9 +231,9 @@ class WilsonMatrix
                 mobile += 3;
         }
         width_ = 0;
-        if (rows.size() + 1 >= mobile && mobile > 0)
+        if (rows_.size() + 1 >= mobile && mobile > 0)
         {
-            for (const auto& row : rows)
+            for (const auto& row : rows_)
             {
                 auto [lo, hi] = std::minmax_element(row.atom.begin(), row.atom.begin() + row.count);
                 width_ = std::max(width_, static_cast<size_t>(3 * (*hi - *lo + 1)));
@@ -232,7 +244,7 @@ class WilsonMatrix
         }
         band_.resize(width_ * 3 * fixed.size());
         null_.resize(width_ ? 3 * fixed.size() : 0);
-        workspace_.resize(wilson_workspace(3 * fixed.size(), rows.size()));
+        workspace_.resize(wilson_workspace(3 * fixed.size(), rows_.size()));
     }
 
     template <class Image>
@@ -240,9 +252,9 @@ class WilsonMatrix
     {
         factored_ = false;
         scale_ = 0;
-        for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+        for (int i = 0; i < static_cast<int>(rows_.size()); ++i)
         {
-            auto& row = rows[i];
+            auto& row = rows_[i];
             bool valid = row.count == 2   ? row.evaluate<2>(x.data(), image, q[i])
                          : row.count == 3 ? row.evaluate<3>(x.data(), image, q[i])
                                           : row.evaluate<4>(x.data(), image, q[i]);
@@ -277,7 +289,7 @@ class WilsonMatrix
                 {
                     auto [i, j] = incidence_[k];
                     for (int d = 0; d < 3; ++d)
-                        sum[d] += rows[i].gradient[j][d] * x[i];
+                        sum[d] += rows_[i].gradient[j][d] * x[i];
                 }
                 for (int d = 0; d < 3; ++d)
                     store(3 * a + d, sum[d]);
@@ -285,11 +297,11 @@ class WilsonMatrix
         }
         else
         {
-            for (size_t i = 0; i < rows.size(); ++i)
+            for (size_t i = 0; i < rows_.size(); ++i)
             {
                 double sum = 0;
-                for (int j = 0; j < rows[i].count; ++j)
-                    sum += bias::internal::dot(rows[i].gradient[j], x.data() + 3 * rows[i].atom[j]);
+                for (int j = 0; j < rows_[i].count; ++j)
+                    sum += bias::internal::dot(rows_[i].gradient[j], x.data() + size_t{3} * rows_[i].atom[j]);
                 store(i, sum);
             }
         }
@@ -365,7 +377,7 @@ class WilsonMatrix
         constexpr int limit = 256;
         for (int k = 0; k < limit; ++k)
         {
-            ++iterations;
+            ++iterations_;
             auto advance = [&](bool t, auto from, auto to, double a) {
                 apply(t, from, to, to, a);
                 double length = norm(to);

@@ -342,6 +342,16 @@ xt::xtensor<std::complex<double>, 2> PhononDispersion::force_constants_at_q(cons
     return C;
 }
 
+void PhononDispersion::set_qfrac(std::vector<std::array<double, 3>> qfrac)
+{
+    for (const auto& q : qfrac)
+    {
+        if (!std::ranges::all_of(q, [](double x) { return std::isfinite(x); }))
+            throw std::invalid_argument("PhononDispersion: qfrac must contain finite fractional coordinates");
+    }
+    qfrac_ = std::move(qfrac);
+}
+
 void PhononDispersion::set_diamond_path(int n_seg)
 {
     // FCC/diamond primitive-cell path (fractional), same as Bands.
@@ -351,10 +361,10 @@ void PhononDispersion::set_diamond_path(int n_seg)
     const std::array<double, 3> L = {0.5, 0.5, 0.5};
     const std::array<double, 3> K = {0.375, 0.375, 0.75};
 
-    qfrac.clear();
+    qfrac_.clear();
     auto append = [&](const std::array<double, 3>& a, const std::array<double, 3>& b, bool include_start) {
         auto seg = lerp_segment(a, b, n_seg, include_start);
-        qfrac.insert(qfrac.end(), seg.begin(), seg.end());
+        qfrac_.insert(qfrac_.end(), seg.begin(), seg.end());
     };
     append(G, X, true);
     append(X, W, false);
@@ -371,15 +381,15 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
     const auto mass = masses_from_frame(unit);
 
     PhononDispersionResult out;
-    if (qfrac.empty())
+    if (qfrac_.empty())
     {
         PhononDispersion path;
         path.set_diamond_path();
-        out.qfrac = std::move(path.qfrac);
+        out.qfrac = std::move(path.qfrac_);
     }
     else
     {
-        out.qfrac = qfrac;
+        out.qfrac = qfrac_;
     }
     out.n_atoms_unit = n_unit;
     out.n_branches = 3 * n_unit;

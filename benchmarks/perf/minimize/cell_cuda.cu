@@ -9,6 +9,7 @@ namespace
 {
 namespace gpu = ATV::cuda;
 using namespace ATV;
+using namespace atv_perf::minimize;
 using namespace atv_perf;
 
 ATV_PERF_CASE(s, {"minimize.cell-cuda",
@@ -34,7 +35,7 @@ ATV_PERF_CASE(s, {"minimize.cell-cuda",
         if (s.variant() == "joint")
         {
             gpu::minimizer::JointIsotropicRelax joint(0, 0.002);
-            joint.alpha0 = gain;
+            joint.set_cell_step(gain);
             opt.set_optimizer(std::move(joint));
             opt.add_criterion(gpu::ForceConverged{});
         }

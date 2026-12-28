@@ -30,10 +30,11 @@ void measure(Session& s, Driver& driver)
     frame.box = cpu::Box::cubic(4 * side);
     for (int i = 0; i < n; ++i)
     {
+        const int layer = i / (side * side);
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_x)[i] = i % side;
         frame.span(kAtom_y)[i] = (i / side) % side;
-        frame.span(kAtom_z)[i] = i / (side * side);
+        frame.span(kAtom_z)[i] = layer;
         frame.span(kAtom_atomic_number)[i] = 6;
         frame.span(kAtom_mass)[i] = 12.011;
     }

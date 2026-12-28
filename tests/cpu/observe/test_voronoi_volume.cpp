@@ -106,7 +106,7 @@ TEST(VoronoiVolume, VolumesTileBoxForPerturbedLattice)
 TEST(VoronoiVolume, VolumesRejectsEmptyFrame)
 {
     cpu::Frame f(0);
-    EXPECT_THROW(cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
+    EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
 }
 
 TEST(VoronoiVolume, VolumesRejectsTriclinicBox)
@@ -115,11 +115,11 @@ TEST(VoronoiVolume, VolumesRejectsTriclinicBox)
     Mat3 cell = Mat3::diagonal(10.0, 10.0, 10.0);
     cell(0, 1) = 2.0; // shear -> triclinic
     f.box = cpu::Box(cell);
-    EXPECT_THROW(cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
+    EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
 }
 
 TEST(VoronoiVolume, VolumesRejectsCoincidentSites)
 {
     auto f = frame_at({{1.0, 1.0, 1.0}, {1.0, 1.0, 1.0}}, 10.0, 10.0, 10.0);
-    EXPECT_THROW(cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
+    EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
 }

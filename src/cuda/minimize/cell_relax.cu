@@ -241,21 +241,8 @@ Criterion::DevicePolicy internal::CellRule::bind(const CellState* state) const
 template <CellMode mode>
 void CellRelax<mode>::build(const BuildContext& ctx)
 {
-    double bulk = units::resolve_style_default(bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom());
-    if (!std::isfinite(P_target) || !std::isfinite(alpha0) || alpha0 < 0 || (mode != Mode::joint && alpha0 == 0) ||
-        !(max_scale >= 0 && max_scale < 1) || !(bulk > 0) || !std::isfinite(bulk))
-        throw std::invalid_argument("Invalid cell relaxation parameters");
-    if constexpr (mode == Mode::aniso)
-    {
-        if (!(this->relax_x || this->relax_y || this->relax_z) || !ctx.runtime.host_box.ortho)
-            throw std::invalid_argument("Anisotropic relaxation requires "
-                                        "orthorhombic cell and active axis");
-    }
-    if constexpr (mode == Mode::joint)
-    {
-        if (!(this->atom_step > 0) || !std::isfinite(this->atom_step))
-            throw std::invalid_argument("Invalid joint atom step");
-    }
+    if (mode == Mode::aniso && !ctx.runtime.host_box.ortho)
+        throw std::invalid_argument("AnisotropicCellRelax: the cell must be orthorhombic");
     ATV_CUDA_CHECK(device_malloc(&run_.device, sizeof(CellState)));
     ATV_CUDA_CHECK(cudaMemset(run_.device, 0, sizeof(CellState)));
 }
@@ -272,23 +259,15 @@ void CellRelax<mode>::launch(const LaunchContext& ctx)
         throw std::logic_error("Cell relaxation requires CUDA Minimize");
     auto* batch = ctx.runtime.opt.batch->device;
     auto* fault = f.force_fault;
-    Parameters p{P_target,
-                 alpha0,
-                 max_scale,
-                 units::resolve_style_default(bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom()),
+    Parameters p{P_target_,
+                 alpha0_,
+                 max_scale_,
+                 bulk_mod_.value_or(ctx.runtime.units.ev_per_cubic_angstrom()),
                  ctx.runtime.units.pressure.scale(),
-                 0,
+                 atom_step_,
                  run_.stop_on_nan,
                  mode == Mode::aniso,
-                 {true, true, true}};
-    if constexpr (mode == Mode::joint)
-        p.atom_step = this->atom_step;
-    if constexpr (mode == Mode::aniso)
-    {
-        p.active[0] = this->relax_x;
-        p.active[1] = this->relax_y;
-        p.active[2] = this->relax_z;
-    }
+                 {relaxed_axes_[0], relaxed_axes_[1], relaxed_axes_[2]}};
     if (ctx.at(Phase::line_search))
     {
         atoms_k<Pass::trial><<<grid, kDefaultBlock, 0, stream>>>(f.atoms, n, state, batch, p.atom_step, fault);

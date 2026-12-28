@@ -81,7 +81,7 @@ TEST(LinearInterpolation, ExpandRejectsAtomCountMismatch)
     cpu::Frame final_state(3);
     final_state.box = ATV::cpu::Box::cubic(20.0);
     cpu::LinearInterpolation expand{final_state, 4};
-    EXPECT_THROW(expand.expand(initial), std::invalid_argument);
+    EXPECT_THROW((void)expand.expand(initial), std::invalid_argument);
 }
 
 /// IdentityReplication is the PIMD/REMD shape: N copies, each with its own parameter.

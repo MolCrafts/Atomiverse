@@ -138,7 +138,7 @@ void Polarization<Result>::retrieve(const BuildContext& ctx)
             throw std::runtime_error("Itinerant polarization requires an orthorhombic cell");
         throw std::runtime_error("Itinerant polarization requires positive cell volume");
     }
-    host = record.sample;
+    host_ = record.sample;
 }
 
 template <class Result>

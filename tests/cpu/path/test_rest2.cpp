@@ -8,7 +8,7 @@ namespace
 {
 class Rest2 : public ::testing::Test
 {
-  protected:
+  public:
     cpu::Frame f{2};
     cpu::path::Rest2 h{300, 0, 1, 5, 1, 2, 1};
     void SetUp() override

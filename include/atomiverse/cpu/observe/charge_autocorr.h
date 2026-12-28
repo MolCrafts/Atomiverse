@@ -29,7 +29,7 @@ class ChargeChargeAutocorr : public cpu::Observer
     /// @param conp Non-owning pointer to const-pot solver (must outlive this).
     /// @param every Sample stride in MD steps (≥1).
     /// @param max_lag Maximum lag in samples (≥1).
-    ChargeChargeAutocorr(md::ConstPotBO* conp, int every = 1, int max_lag = 50);
+    explicit ChargeChargeAutocorr(md::ConstPotBO* conp, int every = 1, int max_lag = 50);
 
     std::string name() const override { return "charge_charge_autocorr"; }
 

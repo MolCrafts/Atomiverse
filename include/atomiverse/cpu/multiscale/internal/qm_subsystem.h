@@ -58,16 +58,20 @@ class QmSubsystem
     template <typename E>
     void set_evaluator(E&) = delete;
 
-    /// @brief Link-H scale g ∈ (0,1). Parameter, not a region list.
-    double link_scale = 0.709;
-
+    /// @brief Place each link hydrogen the fraction `g` (0 < g < 1) from its
+    ///        QM atom to its MM partner.
+    void set_link_scale(double g);
+    /// @brief Collect embedding sites within `cutoff` [run length] (> 0) of a QM atom.
+    void set_embed_cutoff(double cutoff);
     /// @brief Reconstruct a compact mechanical QM region across cell faces.
-    bool image_molecule = false;
+    void set_image_molecule(bool image) { image_molecule_ = image; }
+    /// @brief Drop the electronic history before each ordinary launch.
+    void set_reset_history_each_launch(bool reset) { reset_history_each_launch_ = reset; }
 
-    double& embed_cutoff() { return embed_cutoff_; }
-    double embed_cutoff() const { return embed_cutoff_; }
-
-    bool& reset_history_each_launch() { return reset_history_each_launch_; }
+    [[nodiscard]] double link_scale() const { return link_scale_; }
+    [[nodiscard]] double embed_cutoff() const { return embed_cutoff_; }
+    [[nodiscard]] bool image_molecule() const { return image_molecule_; }
+    [[nodiscard]] bool reset_history_each_launch() const { return reset_history_each_launch_; }
 
     /// @brief Resolve mask, derive links from bond topology, allocate private
     ///        frame, prepare engine.
@@ -105,6 +109,9 @@ class QmSubsystem
   private:
     ColKey<int> mask_ = kAtomQm;
     double sign_ = 1.0;
+    void set_conversions_(units::Style style, const Frame& frame);
+    void require_neutral_rows_(const Frame& frame) const;
+    void find_links_(const Frame& frame);
     void resolve_mask_(const Frame& frame);
     void allocate_private_frame_();
     void refresh_(Frame& frame);
@@ -115,7 +122,9 @@ class QmSubsystem
     QmEvaluator* engine_ = nullptr;
     EmbeddingEvaluator* embedding_ = nullptr;
 
+    double link_scale_ = 0.709;
     double embed_cutoff_ = 12.0;
+    bool image_molecule_ = false;
     bool reset_history_each_launch_ = false;
 
     std::vector<int> qm_rows_; ///< User-frame rows of real QM atoms.

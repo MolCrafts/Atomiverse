@@ -181,7 +181,7 @@ struct Point
     Frame frame;
     std::vector<double> x, g, n;
     double ea = 0, eb = 0;
-    Point(const Frame& input, int dim) : frame(input), x(dim), g(dim), n(dim) {}
+    Point(Frame input, int dim) : frame(std::move(input)), x(dim), g(dim), n(dim) {}
     [[nodiscard]] double gap() const { return ea - eb; }
     [[nodiscard]] double merit(double rho) const { return std::midpoint(ea, eb) + rho * std::abs(gap()); }
 };
@@ -221,24 +221,28 @@ class CrossingStep final : public Optimizer
     const double max_step_;
     const int dim, trials;
     const std::vector<size_t>& axes;
-    Point points[2];
+    std::array<Point, 2> points;
     int accepted = 0;
     Frame a, b;
     minimizer::LbfgsHistory history;
     std::vector<double> projected, step, next;
     double nn{}, lambda{};
+    CrossingResiduals residuals_{};
+    std::exception_ptr trial_error_;
+    BigInt updates_ = 0, rejected_ = 0;
 
   public:
     Point& result() { return points[accepted]; }
-    CrossingResiduals residuals{};
-    std::exception_ptr trial_error;
-    BigInt updates = 0, rejected = 0;
+    [[nodiscard]] const CrossingResiduals& residuals() const { return residuals_; }
+    [[nodiscard]] const std::exception_ptr& trial_error() const { return trial_error_; }
+    [[nodiscard]] BigInt updates() const { return updates_; }
+    [[nodiscard]] BigInt rejected() const { return rejected_; }
 
     CrossingStep(const Frame& frame, const std::vector<size_t>& free, double cap, int memory, int retries,
                  const std::function<void(Frame&)>& first, const std::function<void(Frame&)>& second)
         : a_(first), b_(second), max_step_(cap), dim(static_cast<int>(free.size())), trials(retries + 1), axes(free),
-          points{{frame, dim}, {frame, dim}}, a(frame), b(frame), history(memory, dim, [](double v) { return v; }),
-          projected(dim), step(dim), next(dim)
+          points{Point(frame, dim), Point(frame, dim)}, a(frame), b(frame),
+          history(memory, dim, [](double v) { return v; }), projected(dim), step(dim), next(dim)
     {
 
         for (int i = 0; i < frame.nlocal(); ++i)
@@ -273,13 +277,13 @@ class CrossingStep final : public Optimizer
                 }
                 else
                 {
-                    residuals.failure = "line_search_failed";
+                    residuals_.failure = "line_search_failed";
                 }
             }
             catch (...)
             {
-                trial_error = std::current_exception();
-                residuals.failure = "trial_error";
+                trial_error_ = std::current_exception();
+                residuals_.failure = "trial_error";
             }
         }
         const auto& current = points[accepted];
@@ -327,21 +331,21 @@ class CrossingStep final : public Optimizer
     void project()
     {
         const auto& current = points[accepted];
-        residuals.gap = current.gap();
+        residuals_.gap = current.gap();
         const auto& n = current.n;
         nn = dot(n, n);
         constexpr double resolution = 16 * std::numeric_limits<double>::epsilon();
         if (!std::isfinite(nn) || nn <= resolution * resolution * dot(current.g, current.g))
         {
-            residuals.failure = "singular";
-            residuals.norm = std::numeric_limits<double>::quiet_NaN();
+            residuals_.failure = "singular";
+            residuals_.norm = std::numeric_limits<double>::quiet_NaN();
             return;
         }
         lambda = -dot(current.g, n) / nn;
 #pragma omp parallel for simd if (parallel : dim >= kParallelMinElements)
         for (int j = 0; j < dim; ++j)
             projected[j] = current.g[j] + lambda * n[j];
-        residuals.norm = std::sqrt(dot(projected, projected));
+        residuals_.norm = std::sqrt(dot(projected, projected));
     }
     bool advance()
     {
@@ -388,7 +392,7 @@ class CrossingStep final : public Optimizer
             };
             const auto result =
                 minimizer::armijo_backtrack(phi, 0., slope, std::min(1., max_step_ / length), 1e-4, .5, trials, 0.);
-            rejected += result.n_value_evals - result.ok;
+            rejected_ += result.n_value_evals - result.ok;
             return result.ok;
         };
 
@@ -396,7 +400,7 @@ class CrossingStep final : public Optimizer
         {
             if (!history.stored())
                 return false;
-            history.reset();
+            history.clear();
             if (!search())
                 return false;
         }
@@ -406,16 +410,16 @@ class CrossingStep final : public Optimizer
             next[j] = trial.g[j] + lambda * trial.n[j];
         history.push(trial.x.data(), next.data(), dim);
         accepted = 1 - accepted;
-        ++updates;
+        ++updates_;
         return true;
     }
 };
 } // namespace
 
-MECP::MECP(double gap_tol, double force_tol, double max_step, int memory, int retries)
-    : gap_tol_(gap_tol), force_tol_(force_tol), max_step_(max_step), memory_(memory), max_backtracks_(retries)
+MECP::MECP(double gap_tol, double force_tol, double max_step, int memory, int max_backtracks)
+    : gap_tol_(gap_tol), force_tol_(force_tol), max_step_(max_step), memory_(memory), max_backtracks_(max_backtracks)
 {
-    if (retries < 0 || retries == std::numeric_limits<int>::max())
+    if (max_backtracks < 0 || max_backtracks == std::numeric_limits<int>::max())
         throw std::invalid_argument("MECP: supply a representable nonnegative retry budget");
     for (double x : {gap_tol, force_tol, max_step})
     {
@@ -448,19 +452,19 @@ BigInt MECP::run(Frame& frame, BigInt max_iter)
         loop.set_units(units::frame_profile(work));
     }
     loop.on(ATV::minimizer::Phase::force).add_ref(step);
-    loop.add_criterion(CrossingCriterion(step.residuals, gap_tol_, force_tol_));
+    loop.add_criterion(CrossingCriterion(step.residuals(), gap_tol_, force_tol_));
     if (max_iter == std::numeric_limits<BigInt>::max())
         throw std::invalid_argument("MECP: reserve one iteration for the initial evaluation");
     loop.build();
     loop.run(work, max_iter + 1);
-    reason_ = loop.converged() ? "converged" : step.residuals.failure.empty() ? "max_iter" : step.residuals.failure;
-    rejected_ = step.rejected;
+    reason_ = loop.converged() ? "converged" : step.residuals().failure.empty() ? "max_iter" : step.residuals().failure;
+    rejected_ = step.rejected();
     ea_ = step.result().ea;
     eb_ = step.result().eb;
-    norm_ = step.residuals.norm;
+    norm_ = step.residuals().norm;
     frame = std::move(step.result().frame);
-    if (step.trial_error)
-        std::rethrow_exception(step.trial_error);
-    return step.updates;
+    if (step.trial_error())
+        std::rethrow_exception(step.trial_error());
+    return step.updates();
 }
 } // namespace ATV::cpu::path

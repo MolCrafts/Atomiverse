@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -58,9 +59,10 @@ void write_cube(const std::string& filename, const std::string& title1, const st
     if (static_cast<long>(values.size()) != grid.n_points())
         throw std::invalid_argument("write_cube: values.size() != grid.n_points()");
 
-    std::FILE* fp = std::fopen(filename.c_str(), "w");
-    if (!fp)
+    std::unique_ptr<std::FILE, int (*)(std::FILE*)> file(std::fopen(filename.c_str(), "w"), &std::fclose);
+    if (!file)
         throw std::runtime_error("write_cube: cannot open " + filename);
+    std::FILE* fp = file.get();
 
     const int natm = frame.nlocal();
     std::fprintf(fp, "%s\n", title1.c_str());
@@ -121,7 +123,8 @@ void write_cube(const std::string& filename, const std::string& title1, const st
         }
     }
     const bool failed = std::ferror(fp) != 0;
-    const int close_status = std::fclose(fp);
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the last write error is only known from an explicit close.
+    const int close_status = std::fclose(file.release());
     if (failed || close_status != 0)
         throw std::runtime_error("write_cube: could not finish " + filename);
 }

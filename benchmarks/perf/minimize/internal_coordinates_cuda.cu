@@ -11,6 +11,7 @@ namespace
 {
 namespace gpu = ATV::cuda;
 using namespace ATV;
+using namespace atv_perf::minimize;
 using namespace atv_perf;
 
 void interactions(gpu::minimizer::Minimize& driver)

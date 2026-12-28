@@ -30,7 +30,7 @@ class Rpmd
     /// @return This ring.
     /// @throws std::invalid_argument With a trap.
     template <std::copy_constructible Evaluator>
-    Rpmd& set_evaluator(Evaluator evaluator)
+    Rpmd& set_evaluator(const Evaluator& evaluator)
     {
         for (int b = 0; b < p_; ++b)
             evaluators(b).set_evaluator(Evaluator(evaluator));
@@ -40,7 +40,7 @@ class Rpmd
     /// @param list Neighbor list, copied for every bead.
     /// @return This ring.
     template <std::copy_constructible List>
-    Rpmd& set_neighbor(List list)
+    Rpmd& set_neighbor(const List& list)
     {
         for (int b = 0; b < p_; ++b)
             evaluators(b).set_neighbor(List(list));
@@ -53,7 +53,7 @@ class Rpmd
     /// @return This ring.
     /// @throws std::invalid_argument With a trap.
     template <std::copy_constructible Evaluator>
-    Rpmd& set_slow_evaluator(Evaluator evaluator, int contracted_beads)
+    Rpmd& set_slow_evaluator(const Evaluator& evaluator, int contracted_beads)
     {
         for (int a = 0; a < contracted_beads || a == 0; ++a)
             slow_evaluators(a, contracted_beads).set_evaluator(Evaluator(evaluator));
@@ -110,6 +110,8 @@ class Rpmd
     using Passes = std::vector<std::unique_ptr<internal::StaticForces>>;
     Evaluate& slot(Passes& passes, int count, int index);
     void assemble(const units::UnitSystem& system, double omega, double scale);
+    void start_ring(const Frame& frame);
+    void collect_centroid(Frame& frame, double omega2, double scale, bool interacting);
 
     Passes fast_, slow_;
     bool infer_images_ = false, failed_ = false;

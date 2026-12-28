@@ -18,8 +18,8 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass, double therma
     if (beads < 2 || !width_ || !(mass > 0) || !(thermal_energy > 0) || !(spring > 0) || !(trap >= 0) ||
         !std::isfinite(mass) || !std::isfinite(thermal_energy) || !std::isfinite(spring) || !std::isfinite(trap))
         throw std::invalid_argument("Pimd: invalid harmonic parameters");
-    q.resize(width_ * beads);
-    v.resize(q.size());
+    q_.resize(width_ * beads);
+    v_.resize(q_.size());
     frequency_.resize(beads);
     std::mt19937_64 rng(seed);
     std::normal_distribution<double> normal;
@@ -39,17 +39,17 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass, double therma
             for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             {
                 for (int a = 0; a < n; ++a)
-                    q[i++] = root * initial.span(key)[a];
+                    q_[i++] = root * initial.span(key)[a];
             }
             i = 0;
             for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
             {
                 for (int a = 0; a < n; ++a)
-                    v[i++] = root * initial.span(key)[a];
+                    v_[i++] = root * initial.span(key)[a];
             }
             for (i = 0; i < width_; ++i)
             {
-                if (!std::isfinite(q[i]) || !std::isfinite(v[i]))
+                if (!std::isfinite(q_[i]) || !std::isfinite(v_[i]))
                     throw std::invalid_argument("Pimd: supply finite coordinates and velocities");
             }
         }
@@ -58,8 +58,8 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass, double therma
             const double sigma_q = std::sqrt(thermal_energy / a);
             for (std::size_t i = j * width_; i < (j + 1) * width_; ++i)
             {
-                q[i] = sigma_q * normal(rng);
-                v[i] = sigma_v * normal(rng);
+                q_[i] = sigma_q * normal(rng);
+                v_[i] = sigma_v * normal(rng);
             }
         }
     }
@@ -76,7 +76,7 @@ void PimdModes::advance(double time)
     if (!std::isfinite(time) || !std::isfinite(time * frequency_[beads_ / 2]))
         throw std::invalid_argument("Pimd: invalid elapsed time");
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) if (q.size() >= 16384)
+#pragma omp parallel for schedule(static) if (q_.size() >= 16384)
 #endif
     for (int j = 0; j < beads_; ++j)
     {
@@ -88,9 +88,9 @@ void PimdModes::advance(double time)
         const double kick = -w * sine;
         for (std::size_t i = j * width_; i < (j + 1) * width_; ++i)
         {
-            const double old = q[i];
-            q[i] = c * old + drift * v[i];
-            v[i] = kick * old + c * v[i];
+            const double old = q_[i];
+            q_[i] = c * old + drift * v_[i];
+            v_[i] = kick * old + c * v_[i];
         }
     }
 }

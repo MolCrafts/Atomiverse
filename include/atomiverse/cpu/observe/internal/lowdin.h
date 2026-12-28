@@ -11,8 +11,7 @@ namespace ATV::cpu::internal
 class LowdinAnalysis
 {
   public:
-    explicit LowdinAnalysis(const scf::MeanFieldOutputs& outputs,
-                            const std::vector<scf::basis_data::AtomEcp>* ecp = nullptr);
+    explicit LowdinAnalysis(scf::MeanFieldOutputs handle, const std::vector<scf::basis_data::AtomEcp>* ecp = nullptr);
     [[nodiscard]] std::vector<double> charge(const Frame& frame) const;
     [[nodiscard]] std::vector<double> spin(const Frame& frame) const;
 
@@ -20,7 +19,7 @@ class LowdinAnalysis
     scf::MeanFieldOutputs outputs;
     const std::vector<scf::basis_data::AtomEcp>* table;
     scf::RealMatrix transform_;
-    [[nodiscard]] std::vector<double> populations(const Frame& frame, const scf::RealMatrix& density) const;
+    [[nodiscard]] std::vector<double> populations(const Frame& frame, const scf::RealMatrix& P) const;
 };
 
 } // namespace ATV::cpu::internal

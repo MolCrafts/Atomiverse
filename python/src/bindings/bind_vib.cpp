@@ -429,7 +429,7 @@ void bind_vib(nb::module_& m)
 
     hessian
         .def(
-            "run", [](VibHandle& self, nb::object frame) { return self.run(frame); }, nb::arg("frame"),
+            "run", [](VibHandle& self, const nb::object& frame) { return self.run(frame); }, nb::arg("frame"),
             "Assemble the Hessian at the frame's current geometry and return "
             "a HessianResult. GIL released during the 6N force loop.\n\n"
             "Displacements and force evaluations use a private copy. "

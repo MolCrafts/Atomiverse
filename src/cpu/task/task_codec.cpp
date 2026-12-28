@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -37,6 +38,11 @@ struct Writer
     void u64(std::uint64_t v) { raw(v); }
     void i64(std::int64_t v) { raw(v); }
     void f64(double v) { raw(v); }
+    void opt_f64(std::optional<double> v)
+    {
+        u8(v ? 1 : 0);
+        f64(v.value_or(0));
+    }
     void vec(const std::vector<double>& values)
     {
         u64(values.size());
@@ -120,6 +126,12 @@ struct Reader
     std::uint64_t u64() { return raw<std::uint64_t>(); }
     std::int64_t i64() { return raw<std::int64_t>(); }
     double f64() { return raw<double>(); }
+    std::optional<double> opt_f64()
+    {
+        const bool given = u8() != 0;
+        const double value = f64();
+        return given ? std::optional(value) : std::nullopt;
+    }
     std::vector<double> vec()
     {
         const std::uint64_t n = u64();
@@ -589,21 +601,21 @@ void write(Writer& w, const FIREParams& p)
     w.f64(p.f_dec);
     w.f64(p.alpha0);
     w.f64(p.f_alpha);
-    w.f64(p.max_step);
+    w.opt_f64(p.max_step);
 }
 void write(Writer& w, const IsotropicCellRelaxParams& p)
 {
     w.f64(p.P_target);
     w.f64(p.alpha0);
     w.f64(p.max_scale);
-    w.f64(p.bulk_mod);
+    w.opt_f64(p.bulk_mod);
 }
 void write(Writer& w, const AnisotropicCellRelaxParams& p)
 {
     w.f64(p.P_target);
     w.f64(p.alpha0);
     w.f64(p.max_scale);
-    w.f64(p.bulk_mod);
+    w.opt_f64(p.bulk_mod);
     // One byte per axis, in x/y/z order — the `NoseHooverNhParams` couple
     // mask precedent. A single byte for all three would survive a symmetric
     // payload and silently mangle an asymmetric one.
@@ -615,7 +627,7 @@ void write(Writer& w, const TriclinicCellRelaxParams& p)
 {
     w.f64(p.alpha0);
     w.f64(p.max_strain);
-    w.f64(p.bulk_mod);
+    w.opt_f64(p.bulk_mod);
 }
 void write(Writer& w, const JointIsotropicRelaxParams& p)
 {
@@ -623,7 +635,7 @@ void write(Writer& w, const JointIsotropicRelaxParams& p)
     w.f64(p.atom_step);
     w.f64(p.alpha0);
     w.f64(p.max_scale);
-    w.f64(p.bulk_mod);
+    w.opt_f64(p.bulk_mod);
 }
 void write(Writer& w, const ForceConvergedParams& p)
 {
@@ -1038,15 +1050,16 @@ MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
     case ComponentId::CG:
         return CGParams{r.f64()};
     case ComponentId::FIRE:
-        return FIREParams{r.f64(), r.f64(), r.i32(), r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
+        return FIREParams{r.f64(), r.f64(), r.i32(), r.f64(), r.f64(), r.f64(), r.f64(), r.opt_f64()};
     case ComponentId::IsotropicCellRelax:
-        return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.f64()};
+        return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt_f64()};
     case ComponentId::AnisotropicCellRelax:
-        return AnisotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.f64(), r.u8() != 0, r.u8() != 0, r.u8() != 0};
+        return AnisotropicCellRelaxParams{r.f64(),     r.f64(),     r.f64(),    r.opt_f64(),
+                                          r.u8() != 0, r.u8() != 0, r.u8() != 0};
     case ComponentId::TriclinicCellRelax:
-        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.f64()};
+        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt_f64()};
     case ComponentId::JointIsotropicRelax:
-        return JointIsotropicRelaxParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
+        return JointIsotropicRelaxParams{r.f64(), r.f64(), r.f64(), r.f64(), r.opt_f64()};
     default:
         wrong_task(id, TaskKind::Minimize);
     }

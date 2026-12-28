@@ -30,7 +30,7 @@ class XYZ
   public:
     /// @brief Construct.
     /// @param filename Output XYZ path.
-    explicit XYZ(const std::string& filename);
+    explicit XYZ(std::string filename);
 
     /// @brief Truncate/create the file and write one frame.
     /// @param frame source of Z (`kAtom_atomic_number`), x/y/z [Å], box and meta.

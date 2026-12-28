@@ -154,12 +154,12 @@ TEST(CorrelatorAccumulator, FinishRejectsFewerThanMaxLagPlusOneFrames)
 
     auto one = VACF{1}.accumulator();
     one.push({1.0, 2.0, 3.0}, 1.0); // 1 frame, 3 dof
-    EXPECT_THROW(one.finish(), std::runtime_error);
+    EXPECT_THROW((void)one.finish(), std::runtime_error);
     auto two = VACF{2}.accumulator();
     two.push({1.0, 2.0, 3.0}, 1.0);
     two.push({4.0, 5.0, 6.0}, 1.0); // 2 frames
-    EXPECT_THROW(two.finish(), std::runtime_error);
-    EXPECT_THROW(VACF{1}.accumulator().finish(), std::runtime_error);
+    EXPECT_THROW((void)two.finish(), std::runtime_error);
+    EXPECT_THROW((void)VACF{1}.accumulator().finish(), std::runtime_error);
 }
 
 TEST(CorrelatorAccumulator, PushRejectsRaggedPositionFrame)
@@ -261,7 +261,7 @@ TEST(RDFAccumulator, FinishNormalizesOnePairInOneBin)
 TEST(RDFAccumulator, FinishRejectsEmptyAccumulator)
 {
     auto acc = RDF(/*n_bins=*/4, /*r_max=*/4.0, /*r_min=*/0.0).accumulator();
-    EXPECT_THROW(acc.finish(), std::runtime_error); // no frame yet
+    EXPECT_THROW((void)acc.finish(), std::runtime_error); // no frame yet
     const std::array<double, 9> cell = {20, 0, 0, 0, 20, 0, 0, 0, 20};
     acc.push({0, 1.0, 0, 0, 0, 0}, cell);
     EXPECT_EQ(acc.n_frames(), 1);

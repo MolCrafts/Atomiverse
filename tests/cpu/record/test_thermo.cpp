@@ -49,8 +49,9 @@ cpu::Frame make_frame()
     cpu::Frame frame(kN);
     for (int i = 0; i < kN; ++i)
     {
+        const int row = i / 5;
         frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
-        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
+        frame.span(kAtom_y)[i] = 10.0 + 3.5 * row;
         frame.span(kAtom_z)[i] = 15.0;
         frame.span(kAtom_vx)[i] = 0.002 * static_cast<double>(i % 3 - 1);
         frame.span(kAtom_vy)[i] = 0.001 * static_cast<double>(i % 2);
@@ -94,6 +95,8 @@ class LogCapture
         sink_->set_pattern("%v");
         ATV::logger().sinks().push_back(sink_);
     }
+    LogCapture(const LogCapture&) = delete;
+    LogCapture& operator=(const LogCapture&) = delete;
     ~LogCapture()
     {
         auto& sinks = ATV::logger().sinks();

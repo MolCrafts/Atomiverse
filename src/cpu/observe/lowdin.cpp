@@ -33,9 +33,8 @@ constexpr double kCenterTol = 1e-8;
 
 } // namespace
 
-internal::LowdinAnalysis::LowdinAnalysis(const MeanFieldOutputs& handle,
-                                         const std::vector<scf::basis_data::AtomEcp>* ecp)
-    : outputs(handle), table(ecp)
+internal::LowdinAnalysis::LowdinAnalysis(MeanFieldOutputs handle, const std::vector<scf::basis_data::AtomEcp>* ecp)
+    : outputs(std::move(handle)), table(ecp)
 {
     if (!outputs.result || !outputs.shells || !outputs.ready)
     {
@@ -58,7 +57,7 @@ internal::LowdinAnalysis::LowdinAnalysis(const MeanFieldOutputs& handle,
         {
             const ShellBlock& A = blocks[static_cast<std::size_t>(i)];
             const ShellBlock& B = blocks[static_cast<std::size_t>(j)];
-            buf.assign(static_cast<std::size_t>(A.n_cart * B.n_cart), 0.0);
+            buf.assign(static_cast<std::size_t>(A.n_cart) * B.n_cart, 0.0);
             scf::native::overlap_block(A, B, buf.data());
             for (int ia = 0; ia < A.n_cart; ++ia)
             {
@@ -182,7 +181,7 @@ std::vector<double> internal::LowdinAnalysis::populations(const Frame& frame, co
         }
         const int n_fn = sph ? (2 * blk.l + 1) : blk.n_cart;
         for (int k = 0; k < n_fn; ++k)
-            ao_to_atom[static_cast<std::size_t>(ao + k)] = atom;
+            ao_to_atom[ao + k] = atom;
         ao += n_fn;
     }
     if (ao != n_ao)

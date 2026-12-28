@@ -11,7 +11,7 @@ void swap_configurations(Frame& fi, Frame& fj, const TagIndex& row_of_j);
 
 // Empty for aligned rows. Otherwise validate the permutation on a copy,
 // keeping the live replica's MD row layout intact.
-std::vector<Replica> ordered_output(const ReplicaSet& band, const Frame& out);
+std::vector<Replica> ordered_output(const ReplicaSet& band, const Frame& frame);
 
 inline double exchange_probability(double beta, double delta)
 {

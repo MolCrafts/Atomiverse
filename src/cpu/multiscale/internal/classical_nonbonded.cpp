@@ -13,7 +13,7 @@
 namespace ATV::cpu::multiscale::internal
 {
 
-ClassicalNonbonded::ClassicalNonbonded(std::vector<LJTypeCoeff> lj, double cutoff, bool with_coulomb)
+ClassicalNonbonded::ClassicalNonbonded(const std::vector<LJTypeCoeff>& lj, double cutoff, bool with_coulomb)
     : cutoff_(cutoff), cutoff2_(cutoff * cutoff), with_coulomb_(with_coulomb)
 {
     if (!(cutoff > 0.0))

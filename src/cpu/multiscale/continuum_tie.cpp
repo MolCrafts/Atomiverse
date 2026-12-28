@@ -97,10 +97,11 @@ void add_ties(Frame& frame, const fem::Element& element, std::span<const TagInt>
             if (!at)
                 continue;
             element.values(*at, value);
+            const int row = static_cast<int>(t);
             for (int a = 0; a < size; ++a)
             {
-                nodes(t, a) = node[a];
-                weights(t, a) = value[a];
+                nodes(row, a) = node[a];
+                weights(row, a) = value[a];
             }
             found[t] = true;
         }

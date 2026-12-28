@@ -208,8 +208,8 @@ try
     auto& w = state_;
     w.validate_snapshot_(frame);
     const int n = frame.nlocal();
-    const WidomGrid grid(n, w.cutoff, frame.box.length(0), frame.box.length(1), frame.box.length(2));
-    const int capacity = std::min(batch_size, w.n_trials);
+    const WidomGrid grid(n, w.cutoff(), frame.box.length(0), frame.box.length(1), frame.box.length(2));
+    const int capacity = std::min(batch_size, w.n_trials());
     if (!workspace_)
     {
         workspace_ = std::make_unique<Workspace>();
@@ -218,13 +218,13 @@ try
     auto& a = *workspace_;
     a.grid = grid;
     a.rng = w.rng_;
-    a.remaining = w.n_trials;
+    a.remaining = w.n_trials();
     // Start the first fill while the host prepares the cell grid.
     ATV_CUDA_CHECK(cudaLaunchHostFunc(a.generate, Workspace::fill<0>, &a));
     const auto stream = a.compute;
     const int cells = grid.x.cells * grid.y.cells * grid.z.cells;
-    const bool hard = w.potential == cpu::WidomPotential::hard_sphere;
-    const MergeWidomWeights merge{w.temperature};
+    const bool hard = w.potential() == cpu::WidomPotential::hard_sphere;
+    const MergeWidomWeights merge{w.temperature()};
     a.indices.resize(4ULL * n);
     a.data.resize(6ULL * n);
     a.ranges.resize(cells);
@@ -272,17 +272,17 @@ try
         gather<<<grid_size(n), kDefaultBlock, 0, stream>>>(src, sorted, n, keys + n, keys + 3ULL * n, ranges);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    const double s = w.sigma;
+    const double s = w.sigma();
     const int neighbors = std::min(3, grid.x.cells) * std::min(3, grid.y.cells) * std::min(3, grid.z.cells);
     const bool dense = 1LL * n * neighbors >= 1LL * warp::kSubgroupSize * cells;
     int slot = 0;
-    for (int left = w.n_trials; left > 0; left -= capacity)
+    for (int left = w.n_trials(); left > 0; left -= capacity)
     {
         const int count = std::min(capacity, left);
         auto* sites = a.trials.data().get() + slot * capacity;
         // Reuse a pinned slot as soon as its own copy finishes. The other
         // slot may still be uploading while we draw the next batch.
-        if (left != w.n_trials)
+        if (left != w.n_trials())
         {
             ATV_CUDA_CHECK(cudaStreamWaitEvent(a.generate, a.ready[slot]));
             ATV_CUDA_CHECK(cudaLaunchHostFunc(a.generate, slot ? Workspace::fill<1> : Workspace::fill<0>, &a));
@@ -296,8 +296,8 @@ try
         ATV_CUDA_CHECK(cudaStreamWaitEvent(stream, a.ready[slot]));
         auto launch = [&]<bool sphere, int lanes>() {
             insert<sphere, lanes><<<grid_size(count * lanes), kDefaultBlock, 0, stream>>>(
-                grid, sorted, ranges, sites, count, w.cutoff * w.cutoff, s * s * s * s * s * s, w.epsilon, w.v_shift_,
-                weights, successes);
+                grid, sorted, ranges, sites, count, w.cutoff() * w.cutoff(), s * s * s * s * s * s, w.epsilon(),
+                w.v_shift_, weights, successes);
             ATV_CUDA_CHECK(cudaGetLastError());
         };
         if (hard)
@@ -333,7 +333,7 @@ try
     if (hard)
         result.sum = accepted;
     w.weights_ = merge(w.weights_, result);
-    w.n_insertions_ += w.n_trials;
+    w.n_insertions_ += w.n_trials();
     w.rng_ = a.rng;
 }
 catch (...)

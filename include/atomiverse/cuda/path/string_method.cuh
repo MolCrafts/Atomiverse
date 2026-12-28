@@ -14,16 +14,29 @@ namespace ATV::cuda::path
 class StringMethod : public Driver<ATV::evaluate::Phase>
 {
   public:
-    int n_images;    ///< Interior + endpoints count (≥ 3).
-    double step;     ///< Maximum steepest-descent step [length/force].
-    BigInt max_iter; ///< Update budget.
-    double f_tol;    ///< Perpendicular force threshold [energy/length].
     /// @brief Configure a fixed number of images.
     /// @param n_images Image count (≥ 3).
     /// @param step Maximum steepest-descent step [length/force].
     /// @param max_iter Update budget.
     /// @param f_tol Perpendicular force threshold [energy/length].
     explicit StringMethod(int n_images = 12, double step = .01, BigInt max_iter = 200, double f_tol = .05);
+    /// @brief Choose when the band has converged.
+    /// @param f_tol Largest perpendicular force of an image [energy/length] (≥ 0).
+    /// @throws std::invalid_argument when the value is out of range.
+    void set_convergence(double f_tol);
+    /// @brief Choose the largest number of updates.
+    /// @param max_iter Update budget (≥ 1).
+    /// @throws std::invalid_argument when the value is out of range.
+    void set_max_iter(BigInt max_iter);
+
+    /// @return Images with both end points.
+    [[nodiscard]] int n_images() const { return n_images_; }
+    /// @return Largest steepest-descent step [length/force].
+    [[nodiscard]] double step() const { return step_; }
+    /// @return Update budget.
+    [[nodiscard]] BigInt max_iter() const { return max_iter_; }
+    /// @return Perpendicular force threshold [energy/length].
+    [[nodiscard]] double f_tol() const { return f_tol_; }
     /// @brief Relax the complete band.
     /// @param start Fixed first image and template.
     /// @param end Fixed last image in matching atom order and units.
@@ -51,6 +64,11 @@ class StringMethod : public Driver<ATV::evaluate::Phase>
   private:
     void install_defaults() override;
     void validate_components() const override;
+
+    int n_images_;
+    double step_;
+    BigInt max_iter_;
+    double f_tol_;
 
     // Keep the retrieved planes intact. Only image() copies the topology.
     cpu::Frame ends_[2];

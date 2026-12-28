@@ -82,7 +82,7 @@ class LBFGS : public cpu::Optimizer
     /// @param memory    Number of correction pairs to store (default 5).
     /// @param alpha0    Initial step size [Angstrom^2/eV] (default 0.01).
     /// @param max_ls    Maximum backtracking attempts per step (default 10).
-    LBFGS(int memory = 5, double alpha0 = 0.01, int max_ls = 10);
+    explicit LBFGS(int memory = 5, double alpha0 = 0.01, int max_ls = 10);
 
     /// @brief Select the line-search policy used at the `line_search` phase.
     ///
@@ -109,9 +109,9 @@ class LBFGS : public cpu::Optimizer
     /// @param c2        Wolfe curvature constant, c1<c2<1 (default 0.9).
     /// @param max_step  Max trial displacement [Å]; caps alpha (default 0.2).
     /// @param min_alpha Alpha floor before giving up (default 1e-8).
-    /// @return Reference to self for chaining.
-    LBFGS& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.9,
-                       double max_step = 0.2, double min_alpha = 1e-8);
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.9,
+                         double max_step = 0.2, double min_alpha = 1e-8);
 
     [[nodiscard]] std::string name() const override { return "lbfgs"; }
     /* role via Optimizer base */
@@ -145,9 +145,8 @@ class LBFGS : public cpu::Optimizer
 
     /// @brief Curvature history + the two-loop recursion.
     ///
-    /// The algorithm itself, on a plain vector, knowing nothing about atoms. It used to
-    /// be inlined in `launch()` against `ctx.frame`; the band optimizer in `cpu/path/`
-    /// is its second caller, which is when extraction is due — not before.
+    /// Works on a plain vector and knows nothing about atoms: the band
+    /// optimizer in `cpu/path/` uses it too.
     std::unique_ptr<LbfgsHistory> hist_;
 
     std::vector<double> direction_; ///< Search direction (this component's own).
@@ -163,6 +162,9 @@ class LBFGS : public cpu::Optimizer
     /// must not know what a Context is. Never outlives the launch that set it.
     const cpu::LaunchContext* ls_ctx_ = nullptr;
 
+    /// @brief Choose the step length along `direction_` and move.
+    void line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& rows);
+
     /// @brief The all-reduce handed to `LbfgsHistory` — MPI under DD, identity serial.
     [[nodiscard]] double reduce_(double v) const;
 
@@ -177,7 +179,7 @@ class LBFGS : public cpu::Optimizer
     double energy_prev_ = 0;
     BigInt step_ = 0;
 
-    // Line search. Default StrongWolfe; `line_search()` overrides.
+    // Line search. Default StrongWolfe; `set_line_search()` overrides.
     LineSearchMode ls_mode_ = LineSearchMode::StrongWolfe;
     double ls_c1_ = 1e-4;        // Sufficient-decrease constant (3.6a/3.7a).
     double ls_c2_ = 0.9;         // Wolfe curvature constant (3.7b); 0.9 for QN.

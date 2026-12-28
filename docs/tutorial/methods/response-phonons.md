@@ -4,10 +4,10 @@ Finite-displacement (FD) crystal phonons assemble Cartesian interatomic force
 constants (IFCs) \(\Phi\) on a periodic supercell by central differences of
 forces, mass-weight them into a dynamical matrix, and diagonalize it to
 phonon wavenumbers in cm⁻¹. Two public products share the FD loop:
-`cpu::vib::Phonon` (a preset over `Driver<vib::Phase>`, ctor `Phonon(na, nb, nc)`
-or public members `na`/`nb`/`nc`) returns the full \(3N\) spectrum at the
+`cpu::vib::Phonon` (a preset over `Driver<vib::Phase>`, ctor `Phonon(na, nb, nc)`)
+returns the full \(3N\) spectrum at the
 **supercell Γ point** on a `cpu::vib::PhononResult`; `cpu::vib::PhononDispersion`
-(public `qfrac` member, `compute(hessian, unit, na, nb, nc)`) Fourier-transforms
+(`set_qfrac(points)`, `compute(hessian, unit, na, nb, nc)`) Fourier-transforms
 those supercell IFCs onto the **unit-cell** dynamical matrix at arbitrary
 fractional \(\mathbf{q}\) and returns a `cpu::vib::PhononDispersionResult`
 (phonopy-style IFC Fourier, not a second force loop and not finite-\(q\) DFPT).
@@ -55,7 +55,7 @@ driver.set_neighbor(NeighborList(96.0, 0.3))
 result = driver.run(unit)
 
 path = atv.vibration.PhononDispersion()
-path.qfrac = [[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)]
+path.set_qfrac([[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)])
 bands = path.compute(result, unit)
 print(bands.frequencies_cm)
 ```
@@ -72,7 +72,7 @@ holds `frequencies` of shape `(3*N,)` in cm⁻¹, `hessian` in eV/Å² and
 in the spectrum. `PhononDispersionResult` holds `qfrac` of shape `(Q, 3)`
 and `frequencies_cm` of shape `(Q, 3*n)`. Arrays are independent copies.
 The example prints six branches per point, including three near-zero
-translations at Γ. Assign a new `qfrac` to change the path, or use
+translations at Γ. Call `set_qfrac` to change the path, or use
 `path.set_diamond_path(4)` for Γ–X–W–L–Γ–K, the default for an empty path.
 
 Each q is fractional in the unit reciprocal lattice. Between supercell grid
@@ -275,13 +275,13 @@ eigensolve). After the shared FD sequence on
 
 ```cpp
 cpu::vib::PhononDispersion path;
-path.qfrac = {
+path.set_qfrac({
     {0.0, 0.0, 0.0},   // Γ
     {0.25, 0.0, 0.0},
     {0.5, 0.0, 0.0},   // X
     {0.5, 0.25, 0.25},
     {0.5, 0.5, 0.5},   // L
-};
+});
 // or: path.set_diamond_path(/*n_seg=*/4);
 
 const cpu::vib::PhononDispersionResult r =
@@ -385,8 +385,8 @@ Headers `phonon.h`, `phonon_result.h`, `supercell.h`, `phonon_diagonalizer.h`;
 implementation `src/cpu/vibration/phonon.cpp` (`run()` / expand + FD loop).
 The Frame passed to the shared FD sequence already is the 2×2×2 conventional
 supercell (`diamond_conventional(5.431, 2)`, \(N = 64\)), so `Phonon(1,1,1)`
-takes Γ of that cell. To expand a true unit cell instead, set
-`phonon.na = phonon.nb = phonon.nc = 2` or call
+takes Γ of that cell. To expand a true unit cell instead, construct
+`Phonon(2, 2, 2)` or call
 `cpu::vib::expand_supercell(unit, 2, 2, 2)`.
 
 ### Accuracy

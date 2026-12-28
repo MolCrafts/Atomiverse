@@ -25,10 +25,12 @@ linalg::RealVector ConjugateGradient::solve(const SparseMatrix& matrix, const li
 {
     linalg::RealVector diagonal = xt::zeros<double>({load.size()});
     for (int row = 0; row < matrix.size(); ++row)
+    {
         matrix.for_row(row, [&](int column, double value) {
             if (column == row)
                 diagonal(row) = value;
         });
+    }
     return linalg::solve_pcg([&](const linalg::RealVector& p) { return matrix.multiply(p); }, diagonal, load, tol_,
                              max_iter_);
 }
@@ -39,19 +41,25 @@ linalg::RealVector BandCholesky::solve(const SparseMatrix& matrix, const linalg:
     int band = 0;
     for (int row = 0; row < n; ++row)
         matrix.for_row(row, [&](int column, double) { band = std::max(band, row - column); });
-    const int stride = band + 1, one = 1, leading = std::max(n, 1);
+    const int stride = band + 1;
+    const int one = 1;
+    const int leading = std::max(n, 1);
     std::vector<double> lower(static_cast<std::size_t>(stride) * n);
     for (int row = 0; row < n; ++row)
+    {
         matrix.for_row(row, [&](int column, double value) {
             if (column <= row)
                 lower[static_cast<std::size_t>(column) * stride + row - column] = value;
         });
+    }
     linalg::RealVector solution = load;
     int info = 0;
     dpbsv_("L", &n, &band, &one, lower.data(), &stride, solution.data(), &leading, &info);
     if (info != 0)
+    {
         throw std::runtime_error("BandCholesky: the matrix is not positive definite (dpbsv info " +
                                  std::to_string(info) + ")");
+    }
     return solution;
 }
 

@@ -50,7 +50,7 @@ std::pair<std::string, double> one_trial(Trial trial)
     auto& device = backend.frame();
     cuda::store_forces(device, d_force, d_force + 1, d_force + 2, 1, ctx.stream);
     cuda::minimizer::LBFGS optimizer(5, .01, 3);
-    optimizer.line_search();
+    optimizer.set_line_search();
     optimizer.build({ctx, device});
     optimizer.launch({ctx, device, slot_of(minimizer::Phase::search_direction), 0});
     ctx.opt.reeval_forces = [&] { trial(device, ctx); };
@@ -95,7 +95,7 @@ TEST(LBFGS, LaunchLineSearchComparesFirstTrialWithPreparedOriginEnergy)
     ASSERT_EQ(cudaMemcpy(d_force, host_force, sizeof(host_force), cudaMemcpyHostToDevice), cudaSuccess);
     cuda::store_forces(backend.frame(), d_force, d_force + 1, d_force + 2, 1, backend.context().stream);
     cuda::minimizer::LBFGS optimizer;
-    optimizer.line_search();
+    optimizer.set_line_search();
     optimizer.build({backend.context(), backend.frame()});
     auto& ctx = backend.context();
     auto& device = backend.frame();
@@ -141,7 +141,7 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginAndClearsTrialFlag)
     auto& device = backend.frame();
     cuda::store_forces(device, d_force, d_force + 1, d_force + 2, 1, ctx.stream);
     cuda::minimizer::LBFGS optimizer(5, .01, 3);
-    optimizer.line_search();
+    optimizer.set_line_search();
     optimizer.build({ctx, device});
     optimizer.launch({ctx, device, slot_of(minimizer::Phase::search_direction), 0});
     int trials = 0;
@@ -209,7 +209,7 @@ TEST(LBFGS, LaunchLineSearchRestoresImageOfRejectedTrial)
     {
         EdgeDevice dev(host);
         ATV::cuda::minimizer::LBFGS lbfgs(5, 1.0);
-        lbfgs.line_search(1e-4, 0.5, 1e-6);
+        lbfgs.set_line_search(1e-4, 0.5, 1e-6);
         lbfgs.build({dev.context, dev.frame});
         lbfgs.launch(dev.at(minimizer::Phase::search_direction));
         int trials = 0;
@@ -235,7 +235,7 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginImage)
     {
         EdgeDevice dev(host);
         ATV::cuda::minimizer::LBFGS lbfgs(5, 1.0, /*max_ls=*/3);
-        lbfgs.line_search(1e-4, 0.5, 1e-6);
+        lbfgs.set_line_search(1e-4, 0.5, 1e-6);
         lbfgs.build({dev.context, dev.frame});
         lbfgs.launch(dev.at(minimizer::Phase::search_direction));
         dev.context.opt.reeval_forces = [&] { dev.set_energy(1.0e3); };
@@ -294,7 +294,7 @@ TEST(LBFGS, LaunchResidentTrialsFreezeAcceptanceOrRestoreExactOrigin)
         dev.context.opt.batch = &batch;
         dev.context.opt.enabled = &batch.device->enabled;
         cuda::minimizer::LBFGS opt(5, 1, 3);
-        opt.line_search();
+        opt.set_line_search();
         opt.build({dev.context, f});
         opt.launch(dev.at(minimizer::Phase::search_direction));
         int index = 0;
@@ -373,7 +373,7 @@ TEST(LBFGS, LaunchLimitsRoundoffHoldToTwoUnmovedMeasurements)
         dev.context.opt.batch = &batch;
         dev.context.opt.enabled = &batch.device->enabled;
         cuda::minimizer::LBFGS opt(5, 1, 1);
-        opt.line_search();
+        opt.set_line_search();
         opt.build({dev.context, f});
         opt.launch(dev.at(minimizer::Phase::search_direction));
         // Any active trial faults, exposing an accidental replay even if

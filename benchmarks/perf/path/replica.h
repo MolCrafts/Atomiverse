@@ -3,7 +3,7 @@
 #include "atomiverse/cpu/replica/replica_expansion.h"
 #include <limits>
 
-namespace
+namespace atv_perf::replica
 {
 using namespace ATV;
 using namespace atv_perf;
@@ -24,12 +24,13 @@ void measure_band(Session& s, Driver& driver)
     for (int i = 0; i < n; ++i)
     {
         const int j = i / 2;
+        const int layer = j / side / side;
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_mass)[i] = 16;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_x)[i] = 1 + 4 * (j % side) + 1.5 * (i % 2);
         f.span(kAtom_y)[i] = 2 + 4 * (j / side % side);
-        f.span(kAtom_z)[i] = 2 + 4 * (j / side / side);
+        f.span(kAtom_z)[i] = 2 + 4 * layer;
     }
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
@@ -56,4 +57,4 @@ void measure_band(Session& s, Driver& driver)
     s.check_invariant("energy", f.meta.get(kEnergy) - .125 * bonds, 1e-9 * bonds, "eV",
                       "Stretched endpoint has K=0.5 and displacement 0.5");
 }
-} // namespace
+} // namespace atv_perf::replica

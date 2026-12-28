@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/minimize/internal/optimizer_step.h"
 #include <algorithm>
 #include <limits>
 #include <unordered_map>
@@ -20,6 +21,7 @@ using ATV::minimizer::Phase;
 struct Molecule
 {
     std::vector<int> atoms;
+    std::vector<Primitive> rows;
     WilsonMatrix matrix;
     Vector origin, x, g, dx, correction, q, q0, dq, r;
 
@@ -28,20 +30,20 @@ struct Molecule
         std::vector<int> fixed;
         fixed.reserve(atoms.size());
         for (int i : atoms)
-            fixed.push_back((mask != nullptr) && (mask[i] != 0));
-        matrix.prepare(fixed);
+            fixed.push_back(mask != nullptr && mask[i] != 0 ? 1 : 0);
+        matrix.prepare(std::move(rows), fixed);
         for (auto* v : {&origin, &x, &g, &dx, &correction})
             v->resize(3 * atoms.size());
         for (auto* v : {&q, &q0, &dq, &r})
-            v->resize(matrix.rows.size());
+            v->resize(matrix.rows().size());
     }
 
     bool direction(const Box& box, const Vector& position, const Vector& gradient)
     {
         for (size_t i = 0; i < atoms.size(); ++i)
         {
-            std::copy_n(position.data() + 3 * atoms[i], 3, origin.data() + 3 * i);
-            std::copy_n(gradient.data() + 3 * atoms[i], 3, g.data() + 3 * i);
+            std::copy_n(position.data() + size_t{3} * atoms[i], 3, origin.data() + 3 * i);
+            std::copy_n(gradient.data() + size_t{3} * atoms[i], 3, g.data() + 3 * i);
         }
         auto image = [&](double& a, double& b, double& c) { box.min_image(a, b, c); };
         if (!matrix.update(origin, image, q0) || !matrix.solve(true, g, r) || !matrix.solve(false, r, dx))
@@ -65,7 +67,7 @@ struct Molecule
             if (!matrix.update(x, image, q))
                 return false;
             for (size_t i = 0; i < q.size(); ++i)
-                r[i] = matrix.rows[i].residual(q0[i] - step * dq[i] - q[i]);
+                r[i] = matrix.rows()[i].residual(q0[i] - step * dq[i] - q[i]);
             double error = norm(r);
             if (error > 1e-12)
             {
@@ -87,7 +89,7 @@ struct Molecule
             }
             for (size_t i = 0; i < atoms.size(); ++i)
             {
-                double* d = delta.data() + 3 * atoms[i];
+                double* d = delta.data() + size_t{3} * atoms[i];
                 for (int j = 0; j < 3; ++j)
                     d[j] = x[3 * i + j] - origin[3 * i + j];
                 if (std::hypot(d[0], d[1], d[2]) > cap)
@@ -110,11 +112,17 @@ struct InternalCoordinates::State
     std::optional<int> mobile;
     double energy = 0, step = 0;
     bool measured = false;
+
+    void measure(const LaunchContext& ctx, const internal::TrialRows& rows);
+    void aim(const LaunchContext& ctx, const internal::TrialRows& rows, double inverse, double cap);
+    bool displace(const Box& box, double length, double cap);
+    void search(const LaunchContext& ctx, const internal::TrialRows& rows, double cap);
 };
 
-InternalCoordinates::InternalCoordinates(double inverse, double cap) : inverse_(inverse), cap_(cap)
+InternalCoordinates::InternalCoordinates(double inverse_curvature, double max_step)
+    : inverse_(inverse_curvature), cap_(max_step)
 {
-    ATV::minimizer::internal::validate_wilson_step(inverse, cap);
+    ATV::minimizer::internal::validate_wilson_step(inverse_curvature, max_step);
 }
 InternalCoordinates::~InternalCoordinates() = default;
 InternalCoordinates::InternalCoordinates(InternalCoordinates&&) noexcept = default;
@@ -131,7 +139,7 @@ BigInt InternalCoordinates::inner_iterations() const
     if (state_)
     {
         for (const auto& block : state_->blocks)
-            total += block.matrix.iterations;
+            total += block.matrix.iterations();
     }
     return total;
 }
@@ -146,12 +154,13 @@ void InternalCoordinates::build(const BuildContext& ctx)
     auto& s = *state_;
     s.mobile = internal::mobile_count(f, false);
     const int* mask = s.mobile ? f.span(internal::kAtomFixed).data() : nullptr;
-    s.images.resize(3 * n);
-    s.position.resize(3 * n);
-    s.gradient.resize(3 * n);
-    s.delta.resize(3 * n);
+    const size_t dim = size_t{3} * n;
+    s.images.resize(dim);
+    s.position.resize(dim);
+    s.gradient.resize(dim);
+    s.delta.resize(dim);
     if (mask)
-        s.reactions.force.resize(3 * n);
+        s.reactions.force.resize(dim);
     if (!f.has_bonded())
         return;
     auto tags = std::as_const(f).span(kAtom_tag);
@@ -197,7 +206,7 @@ void InternalCoordinates::build(const BuildContext& ctx)
         int& id = block[roots[row.atom[0]]];
         if (id < 0)
         {
-            id = s.blocks.size();
+            id = static_cast<int>(s.blocks.size());
             s.blocks.emplace_back();
         }
     }
@@ -207,7 +216,7 @@ void InternalCoordinates::build(const BuildContext& ctx)
         if (id < 0)
             continue;
         auto& a = s.blocks[id].atoms;
-        local[i] = a.size();
+        local[i] = static_cast<int>(a.size());
         a.push_back(i);
     }
     for (auto& row : rows)
@@ -215,7 +224,7 @@ void InternalCoordinates::build(const BuildContext& ctx)
         int id = block[roots[row.atom[0]]];
         for (int j = 0; j < row.count; ++j)
             row.atom[j] = local[row.atom[j]];
-        s.blocks[id].matrix.rows.push_back(row);
+        s.blocks[id].rows.push_back(row);
     }
     for (auto& b : s.blocks)
         b.prepare(mask);
@@ -226,7 +235,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
     auto& s = *state_;
     auto& f = ctx.frame;
     const int n = f.nlocal();
-    if (s.position.size() != static_cast<size_t>(3 * n) ||
+    if (s.position.size() != size_t{3} * n ||
         (!s.tags.empty() && !std::equal(s.tags.begin(), s.tags.end(), std::as_const(f).span(kAtom_tag).data())))
         throw std::runtime_error("InternalCoordinates cannot migrate or reorder atoms");
     const int* mask = s.mobile ? f.span(internal::kAtomFixed).data() : nullptr;
@@ -239,118 +248,150 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
                                    f.span(kAtom_fy),
                                    f.span(kAtom_fz)};
     require_finite_forces(ctx, rows.fx, rows.fy, rows.fz);
-    auto& energy = f.meta.get(kEnergy);
     if (ctx.at(Phase::convergence_check))
     {
-        double sum;
-        double max;
-        double ds;
-        double dm;
-        force_norms_local(rows.fx, rows.fy, rows.fz, n, sum, max, mask);
-        // Express the origin in the same image as the accepted position.
-        const auto image = std::as_const(f).span(kAtom_image);
-        const auto& cell = f.box.cell();
-        for (int i = 0; i < n; ++i)
-        {
-            for (int j = 0; j < 3; ++j)
-            {
-                int k = 3 * i + j;
-                if (image[k] == s.images[k])
-                    continue;
-                double shift = static_cast<double>(image[k]) - s.images[k];
-                for (int d = 0; d < 3; ++d)
-                    s.position[3 * i + d] -= cell(d, j) * shift;
-                s.images[k] = image[k];
-            }
-        }
-        displacement_norms_local(rows.x, rows.y, rows.z, s.position.data(), n, ds, dm, mask);
-        double dim = 3. * std::max(1, s.mobile.value_or(n));
-        if (auto* m = ctx.runtime.loop.metrics)
-        {
-            m->energy = energy;
-            m->energy_change = s.measured ? std::abs(energy - s.energy) : 1e30;
-            m->max_force = std::sqrt(max);
-            m->rms_force = std::sqrt(sum / dim);
-            m->max_displacement = dm;
-            m->rms_displacement = std::sqrt(ds / dim);
-            m->has_displacement = true;
-        }
-        s.measured = true;
-        return;
+        s.measure(ctx, rows);
     }
-    if (ctx.at(Phase::search_direction))
+    else if (ctx.at(Phase::search_direction))
     {
-        rows.capture(s.position.data(), s.gradient.data(), s.reactions, f);
-        s.reactions.stress = f.meta.get(kStress);
-        std::copy_n(std::as_const(f).span(kAtom_image).data(), 3 * n, s.images.data());
-        s.energy = energy;
-        s.step = 0;
-        double peak = 0;
-        for (int i = 0; i < 3 * n; i += 3)
-            peak = std::max(peak, std::hypot(s.gradient[i], s.gradient[i + 1], s.gradient[i + 2]));
-        if (peak == 0)
-            return;
-        int failed = 0;
-#pragma omp parallel for schedule(dynamic, 32) reduction(max : peak, failed) if (s.blocks.size() > 128)
-        for (int i = 0; i < static_cast<int>(s.blocks.size()); ++i)
-        {
-            auto& b = s.blocks[i];
-            if (!b.direction(f.box, s.position, s.gradient))
-            {
-                failed = 1;
-                continue;
-            }
-            peak = std::max(peak, max_abs_local(b.dq.data(), b.dq.size()));
-            for (size_t j = 0; j < b.dx.size(); j += 3)
-                peak = std::max(peak, std::hypot(b.dx[j], b.dx[j + 1], b.dx[j + 2]));
-        }
-        if (failed)
-            throw std::runtime_error("Singular internal geometry or unresolved Wilson gradient");
-        s.step = std::min(inverse_, cap_ / peak);
-        return;
+        s.aim(ctx, rows, inverse_, cap_);
     }
-    if (s.step == 0)
+    else if (s.step != 0)
+    {
+        s.search(ctx, rows, cap_);
+    }
+}
+
+void InternalCoordinates::State::measure(const LaunchContext& ctx, const internal::TrialRows& rows)
+{
+    const auto& f = ctx.frame;
+    const int n = rows.n;
+    double sum = 0;
+    double max = 0;
+    double ds = 0;
+    double dm = 0;
+    force_norms_local(rows.fx, rows.fy, rows.fz, n, sum, max, rows.fixed);
+    // Express the origin in the same image as the accepted position.
+    const auto image = f.span(kAtom_image);
+    const auto& cell = f.box.cell();
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+        {
+            int k = 3 * i + j;
+            if (image[k] == images[k])
+                continue;
+            double shift = static_cast<double>(image[k]) - images[k];
+            for (int d = 0; d < 3; ++d)
+                position[3 * i + d] -= cell(d, j) * shift;
+            images[k] = image[k];
+        }
+    }
+    displacement_norms_local(rows.x, rows.y, rows.z, position.data(), n, ds, dm, rows.fixed);
+    double dim = 3. * std::max(1, mobile.value_or(n));
+    if (auto* m = ctx.runtime.loop.metrics)
+    {
+        m->energy = f.meta.get(kEnergy);
+        m->energy_change = measured ? std::abs(m->energy - energy) : 1e30;
+        m->max_force = std::sqrt(max);
+        m->rms_force = std::sqrt(sum / dim);
+        m->max_displacement = dm;
+        m->rms_displacement = std::sqrt(ds / dim);
+        m->has_displacement = true;
+    }
+    measured = true;
+}
+
+void InternalCoordinates::State::aim(const LaunchContext& ctx, const internal::TrialRows& rows, double inverse,
+                                     double cap)
+{
+    const auto& f = ctx.frame;
+    rows.capture(position.data(), gradient.data(), reactions, f);
+    reactions.stress = f.meta.get(kStress);
+    std::copy_n(f.span(kAtom_image).data(), images.size(), images.data());
+    energy = f.meta.get(kEnergy);
+    step = 0;
+    double peak = 0;
+    for (size_t i = 0; i < gradient.size(); i += 3)
+        peak = std::max(peak, std::hypot(gradient[i], gradient[i + 1], gradient[i + 2]));
+    if (peak == 0)
         return;
+    int failed = 0;
+    const int count = static_cast<int>(blocks.size());
+#pragma omp parallel for schedule(dynamic, 32) reduction(max : peak, failed) if (count > 128)
+    for (int i = 0; i < count; ++i)
+    {
+        auto& b = blocks[i];
+        if (!b.direction(f.box, position, gradient))
+        {
+            failed = 1;
+            continue;
+        }
+        peak = std::max(peak, max_abs_local(b.dq.data(), static_cast<int>(b.dq.size())));
+        for (size_t j = 0; j < b.dx.size(); j += 3)
+            peak = std::max(peak, std::hypot(b.dx[j], b.dx[j + 1], b.dx[j + 2]));
+    }
+    if (failed)
+        throw std::runtime_error("Singular internal geometry or unresolved Wilson gradient");
+    step = std::min(inverse, cap / peak);
+}
+
+// False when a molecule has no geometry with these internal coordinates.
+bool InternalCoordinates::State::displace(const Box& box, double length, double cap)
+{
+    for (size_t i = 0; i < delta.size(); ++i)
+        delta[i] = -length * gradient[i];
+    int failed = 0;
+    const int count = static_cast<int>(blocks.size());
+#pragma omp parallel for schedule(dynamic, 32) reduction(max : failed) if (count > 128)
+    for (int i = 0; i < count; ++i)
+    {
+        if (!blocks[i].transform(box, length, cap, delta))
+            failed = 1;
+    }
+    return failed == 0;
+}
+
+void InternalCoordinates::State::search(const LaunchContext& ctx, const internal::TrialRows& rows, double cap)
+{
+    auto& f = ctx.frame;
     auto& opt = ctx.runtime.opt;
-    auto& exec = ctx.runtime.exec;
-    auto* images = f.span(kAtom_image).data();
+    auto* image = f.span(kAtom_image).data();
+    const auto& now = f.meta.get(kEnergy);
     double saved[std::size(kEnergyAccumulators)];
     for (size_t i = 0; i < std::size(saved); ++i)
         saved[i] = f.meta.get(*kEnergyAccumulators[i]);
     auto restore = [&] {
-        rows.restore(s.position.data(), s.gradient.data(), s.reactions, f);
-        f.meta.get(kStress) = s.reactions.stress;
-        std::ranges::copy(s.images, images);
+        rows.restore(position.data(), gradient.data(), reactions, f);
+        f.meta.get(kStress) = reactions.stress;
+        std::ranges::copy(images, image);
         for (size_t i = 0; i < std::size(saved); ++i)
             f.meta.get(*kEnergyAccumulators[i]) = saved[i];
     };
-    struct Trial
-    {
-        Context& ctx;
-        bool migration, evaluation;
-        ~Trial()
+    // Cancellation in periodic energies can obscure a sub-ulp
+    // decrease. Require descent at both ends in this regime.
+    auto lowered = [&](double slope) {
+        const double noise = 8 * std::numeric_limits<double>::epsilon() * std::max(1., std::abs(energy));
+        if (now - energy <= 1e-4 * slope)
+            return true;
+        if (-slope > noise || std::abs(now - energy) > noise)
+            return false;
+        double end = 0;
+        for (size_t i = 0; i < delta.size(); i += 3)
         {
-            ctx.opt.line_search_trial = migration;
-            ctx.exec.trial_evaluation = evaluation;
+            const size_t atom = i / 3;
+            end -= delta[i] * rows.fx[atom] + delta[i + 1] * rows.fy[atom] + delta[i + 2] * rows.fz[atom];
         }
-    } guard{ctx.runtime, opt.line_search_trial, exec.trial_evaluation};
-    opt.line_search_trial = exec.trial_evaluation = true;
-    double step = s.step;
-    for (int trial = 0; trial < 24; ++trial, step *= 0.5)
+        return end <= 0;
+    };
+    const internal::TrialScope scope(ctx.runtime);
+    double length = step;
+    for (int trial = 0; trial < 24; ++trial, length *= 0.5)
     {
-        for (size_t i = 0; i < s.delta.size(); ++i)
-            s.delta[i] = -step * s.gradient[i];
-        int failed = 0;
-#pragma omp parallel for schedule(dynamic, 32) reduction(max : failed) if (s.blocks.size() > 128)
-        for (int i = 0; i < static_cast<int>(s.blocks.size()); ++i)
-        {
-            if (!s.blocks[i].transform(f.box, step, cap_, s.delta))
-                failed = 1;
-        }
-        if (failed)
+        if (!displace(f.box, length, cap))
             continue;
-        double slope = std::inner_product(s.gradient.begin(), s.gradient.end(), s.delta.begin(), 0.);
-        if (slope == 0 && norm(s.delta) == 0)
+        double slope = std::inner_product(gradient.begin(), gradient.end(), delta.begin(), 0.);
+        if (slope == 0 && norm(delta) == 0)
         {
             // No representable motion. Let the Cartesian criterion judge.
             restore();
@@ -358,29 +399,15 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
         }
         if (!(slope < 0))
             continue;
-        std::ranges::copy(s.images, images);
-        rows.move(s.position.data(), s.delta.data(), 1.);
+        std::ranges::copy(images, image);
+        rows.move(position.data(), delta.data(), 1.);
         if (!opt.reeval_forces)
             return;
         try
         {
             opt.reeval_forces(true);
             require_finite_forces(ctx, rows.fx, rows.fy, rows.fz);
-            // Cancellation in periodic energies can obscure a sub-ulp
-            // decrease. Require descent at both ends in this regime.
-            const double noise = 8 * std::numeric_limits<double>::epsilon() * std::max(1., std::abs(s.energy));
-            bool accepted = energy - s.energy <= 1e-4 * slope;
-            if (-slope <= noise && std::abs(energy - s.energy) <= noise)
-            {
-                double end = 0;
-                for (int i = 0; i < n; ++i)
-                {
-                    end -=
-                        s.delta[3 * i] * rows.fx[i] + s.delta[3 * i + 1] * rows.fy[i] + s.delta[3 * i + 2] * rows.fz[i];
-                }
-                accepted = end <= 0 || accepted;
-            }
-            if (std::isfinite(energy) && accepted)
+            if (std::isfinite(now) && lowered(slope))
             {
                 opt.forces_current = opt.trial_forces_reusable;
                 return;

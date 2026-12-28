@@ -34,6 +34,8 @@ struct CubeFile
         std::error_code ec;
         std::filesystem::remove(path, ec);
     }
+    CubeFile(const CubeFile&) = delete;
+    CubeFile& operator=(const CubeFile&) = delete;
     ~CubeFile()
     {
         std::error_code ec;

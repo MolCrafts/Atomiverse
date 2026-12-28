@@ -17,10 +17,12 @@ class PimdModes
     void advance(double time);
     double retrieve(cpu::Frame& frame);
 
-    // Mode-major device rows, also used for prescribed-state impulse checks.
-    double *q, *v;
+    // Mode-major device rows.
+    double* positions() const { return q_; }
+    double* velocities() const { return v_; }
 
   private:
+    double *q_, *v_;
     std::vector<TagInt> tags;
     std::unique_ptr<double, decltype(&cudaFree)> storage_{nullptr, cudaFree};
     int beads_, width_, count_;

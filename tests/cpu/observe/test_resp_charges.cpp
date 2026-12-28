@@ -2,6 +2,8 @@
 #include "esp_charges_helpers.h"
 #include <limits>
 
+using namespace ATV;
+using namespace atv_test::esp;
 using ATV::cpu::RESPCharges;
 
 TEST(RESPCharges, ConstructorRejectsInvalidWeights)
@@ -65,14 +67,14 @@ TEST(RESPCharges, FitPotentialRejectsInvalidInputs)
     const RESPCharges fit;
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<std::array<double, 3>> grid = {{0, 0, 0}};
-    EXPECT_THROW(fit.fit_potential({}, grid, f, 0.), std::invalid_argument);
-    EXPECT_THROW(fit.fit_potential({}, {}, f, 0.), std::invalid_argument);
-    EXPECT_THROW(fit.fit_potential({nan}, grid, f, 0.), std::invalid_argument);
-    EXPECT_THROW(fit.fit_potential({1}, grid, f, nan), std::invalid_argument);
-    EXPECT_THROW(fit.fit_potential({1}, {{0, 0, nan}}, f, 0.), std::invalid_argument);
-    EXPECT_THROW(fit.fit_potential({1}, grid, cpu::Frame(0), 0.), std::invalid_argument);
+    EXPECT_THROW((void)fit.fit_potential({}, grid, f, 0.), std::invalid_argument);
+    EXPECT_THROW((void)fit.fit_potential({}, {}, f, 0.), std::invalid_argument);
+    EXPECT_THROW((void)fit.fit_potential({nan}, grid, f, 0.), std::invalid_argument);
+    EXPECT_THROW((void)fit.fit_potential({1}, grid, f, nan), std::invalid_argument);
+    EXPECT_THROW((void)fit.fit_potential({1}, {{0, 0, nan}}, f, 0.), std::invalid_argument);
+    EXPECT_THROW((void)fit.fit_potential({1}, grid, cpu::Frame(0), 0.), std::invalid_argument);
     f.span(kAtom_z)[0] = 0;
-    EXPECT_THROW(RESPCharges{0.}.fit_potential({1}, grid, f, 0.), std::invalid_argument);
+    EXPECT_THROW((void)RESPCharges{0.}.fit_potential({1}, grid, f, 0.), std::invalid_argument);
     // A coincident site within a full SIMD batch invalidates the whole fit.
     cpu::Frame chain(16);
     for (int i = 0; i < chain.nlocal(); ++i)
@@ -80,10 +82,10 @@ TEST(RESPCharges, FitPotentialRejectsInvalidInputs)
         chain.span(kAtom_atomic_number)[i] = 6;
         chain.span(kAtom_x)[i] = i;
     }
-    EXPECT_THROW(fit.fit_potential({1}, {{3, 0, 0}}, chain, 0.), std::invalid_argument);
+    EXPECT_THROW((void)fit.fit_potential({1}, {{3, 0, 0}}, chain, 0.), std::invalid_argument);
 
     f.span(kAtom_atomic_number)[0] = 0;
-    EXPECT_THROW(fit.fit_potential({1}, {{1, 0, 0}}, f, 0.), std::invalid_argument);
+    EXPECT_THROW((void)fit.fit_potential({1}, {{1, 0, 0}}, f, 0.), std::invalid_argument);
 }
 
 TEST(RESPCharges, FitPotentialReportsSingularExemptSites)
@@ -96,12 +98,12 @@ TEST(RESPCharges, FitPotentialReportsSingularExemptSites)
         ammonia.span(kAtom_atomic_number)[i] = 1;
     ammonia.span(kAtom_x)[1] = ammonia.span(kAtom_y)[2] = ammonia.span(kAtom_z)[3] = 1.;
     const std::array<double, 3> probe{2., 3., 4.};
-    EXPECT_THROW(RESPCharges{}.fit_potential({0.}, {probe}, ammonia, 0.), std::runtime_error);
-    EXPECT_THROW(RESPCharges{}.fit_potential({0., 0.}, {probe, probe}, ammonia, 0.), std::runtime_error);
+    EXPECT_THROW((void)RESPCharges{}.fit_potential({0.}, {probe}, ammonia, 0.), std::runtime_error);
+    EXPECT_THROW((void)RESPCharges{}.fit_potential({0., 0.}, {probe, probe}, ammonia, 0.), std::runtime_error);
 
     auto f = h2o_frame();
     f.span(kAtom_y)[2] = f.span(kAtom_y)[1];
-    EXPECT_THROW(RESPCharges{}.fit_potential({0.}, {{3, 0, 0}}, f, 0.), std::runtime_error);
+    EXPECT_THROW((void)RESPCharges{}.fit_potential({0.}, {{3, 0, 0}}, f, 0.), std::runtime_error);
 }
 
 TEST(RESPCharges, FitPotentialReportsIterationLimit)
@@ -113,6 +115,6 @@ TEST(RESPCharges, FitPotentialReportsIterationLimit)
     frame.span(kAtom_x)[1] = 1.;
     // Near the linear tail of the restraint, d*V = qwt for
     // d = 1/14 - 1/15. Fixed point updates converge too slowly.
-    EXPECT_THROW(RESPCharges{}.fit_potential({.0005 * 210 * units::kHartreeInEv}, {{-14, 0, 0}}, frame, 0.),
+    EXPECT_THROW((void)RESPCharges{}.fit_potential({.0005 * 210 * units::kHartreeInEv}, {{-14, 0, 0}}, frame, 0.),
                  std::runtime_error);
 }

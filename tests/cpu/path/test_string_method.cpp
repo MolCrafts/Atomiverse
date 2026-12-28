@@ -43,7 +43,7 @@ TEST(StringMethod, RunReparameterizesImagesToEqualArcLength)
     sm.run(at(0, 0), at(4, 0));
     // Arc lengths between consecutive images should be nearly equal
     std::vector<double> s;
-    for (int i = 1; i < sm.n_images; ++i)
+    for (int i = 1; i < sm.n_images(); ++i)
     {
         cpu::Frame a(1);
         cpu::Frame b(1);
@@ -98,7 +98,7 @@ TEST(StringMethod, RunCountsUpdatesAndReevaluatesRedistributedImages)
     EXPECT_DOUBLE_EQ(middle.span(kAtom_y)[0], 0.5);
     EXPECT_DOUBLE_EQ(sm.energy(1), -0.5);
     EXPECT_DOUBLE_EQ(sm.max_energy(), 0.);
-    sm.f_tol = 2;
+    sm.set_convergence(2);
     EXPECT_EQ(sm.run(at(0, 0), at(1, 0)), 1);
     EXPECT_TRUE(sm.converged());
 }

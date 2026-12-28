@@ -127,14 +127,20 @@ struct MkDirection
 // Compile the spiral once so host contraction flags in CUDA translation
 // units cannot change the last bit of the radial component.
 MkDirection mk_direction(int k, int n);
-inline void check_chelpg(int atoms, double spacing_ang, double band_ang)
+inline void check_mk(const std::vector<double>& shell_scales, double density_per_ang2)
+{
+    const auto positive = [](double value) { return value > 0.0 && std::isfinite(value); };
+    if (shell_scales.empty() || !std::ranges::all_of(shell_scales, positive) || !positive(density_per_ang2))
+        throw std::invalid_argument("MKCharges: shell_scales and density_per_ang2 must be positive and finite");
+}
+inline void check_chelpg(double spacing_ang, double band_ang)
+{
+    if (!(spacing_ang > 0.0) || !std::isfinite(spacing_ang) || !(band_ang >= 0.0) || !std::isfinite(band_ang))
+        throw std::invalid_argument("ChelpgCharges: spacing_ang must be > 0 and band_ang >= 0, both finite");
+}
+inline void check_chelpg_sites(int atoms)
 {
     if (!atoms)
         throw std::invalid_argument("CHELPG grid requires at least one atom");
-    if (!std::isfinite(spacing_ang) || spacing_ang <= 0.0 || !std::isfinite(band_ang) || band_ang < 0.0)
-    {
-        throw std::invalid_argument("CHELPG grid requires finite positive spacing and finite "
-                                    "nonnegative padding");
-    }
 }
 } // namespace ATV::cpu::internal

@@ -30,26 +30,26 @@ std::vector<EmbeddingSite>& NuclearSiteEvaluator::embedding_sites(std::size_t ca
 void NuclearSiteEvaluator::prepare(const BuildContext& ctx)
 {
     threads_ = omp_get_max_threads();
-    partial_.resize(threads_ * ctx.frame.nlocal());
+    partial_.resize(static_cast<std::size_t>(threads_) * ctx.frame.nlocal());
 }
 
 void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
-    const auto species = f.span(kAtom_atomic_number);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
+    const int* species = f.span(kAtom_atomic_number);
     const int n = f.nlocal();
     const bool forces = ctx.forces_requested;
     using Batch = xsimd::batch<double>;
     constexpr auto width = Batch::size;
     const auto batches = (sites_.size() + width - 1) / width;
-    const int workers = std::min<std::size_t>(threads_, std::max<std::size_t>(1, batches));
+    const auto workers = static_cast<int>(std::min<std::size_t>(threads_, std::max<std::size_t>(1, batches)));
     if (forces)
     {
         forces_.resize(sites_.size());
-        std::fill_n(partial_.begin(), workers * n, EmbeddingForce{});
+        std::fill_n(partial_.begin(), static_cast<std::size_t>(workers) * n, EmbeddingForce{});
     }
     constexpr double k = units::kHartreeInEv * units::kBohrInAngstrom;
     double energy = 0;
@@ -78,7 +78,7 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
         const auto Y = Batch::load_unaligned(sy);
         const auto Z = Batch::load_unaligned(sz);
         const auto charge = Batch::load_unaligned(q);
-        auto* local = partial_.data() + omp_get_thread_num() * n;
+        auto* local = partial_.data() + static_cast<std::size_t>(omp_get_thread_num()) * n;
         Batch sum(0.);
         Batch rx(0.);
         Batch ry(0.);
@@ -136,7 +136,7 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
     {
         for (int i = 0; i < n; ++i)
         {
-            const auto& a = partial_[t * n + i];
+            const auto& a = partial_[static_cast<std::size_t>(t) * n + i];
             fx[i] += a.fx;
             fy[i] += a.fy;
             fz[i] += a.fz;

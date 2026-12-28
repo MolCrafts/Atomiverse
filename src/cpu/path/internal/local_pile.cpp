@@ -11,8 +11,7 @@ namespace ATV::cpu::path::internal
 
 LocalPile::LocalPile(int beads, std::size_t width, double mass, double thermal_energy, double spring, double dt,
                      double tau, std::uint64_t seed)
-    : dt(dt), mass(mass), thermal_energy(thermal_energy), seed(seed), width_(width),
-      batches_(width / batch + static_cast<std::size_t>(width % batch != 0))
+    : width_(width), batches_(width / batch + static_cast<std::size_t>(width % batch != 0))
 {
     if (beads < 2 || !width)
         throw std::invalid_argument("PILE: invalid modal dimensions");
@@ -22,7 +21,7 @@ LocalPile::LocalPile(int beads, std::size_t width, double mass, double thermal_e
             throw std::invalid_argument("PILE: expected finite positive parameters");
     }
 
-    modes.reserve(beads);
+    modes_.reserve(beads);
     for (int j = 0; j < beads; ++j)
     {
         // The external trap affects rotation only.
@@ -33,7 +32,7 @@ LocalPile::LocalPile(int beads, std::size_t width, double mass, double thermal_e
         const double b = std::sqrt(thermal_energy / mass * -std::expm1(-decay));
         if (!std::isfinite(b) || !(b > 0))
             throw std::invalid_argument("PILE: invalid noise scale");
-        modes.push_back({a, b});
+        modes_.push_back({a, b});
     }
 
     // Each fixed part of a modal row owns its stream, including the cached
@@ -46,7 +45,7 @@ LocalPile::LocalPile(int beads, std::size_t width, double mass, double thermal_e
 
 void LocalPile::half_step(std::span<double> velocities)
 {
-    if (velocities.size() != width_ * modes.size())
+    if (velocities.size() != width_ * modes_.size())
         throw std::invalid_argument("PILE: wrong modal velocity count");
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (velocities.size() >= 16384)
@@ -56,7 +55,7 @@ void LocalPile::half_step(std::span<double> velocities)
         const auto row = i / batches_;
         const auto offset = (i % batches_) * batch;
         auto& stream = streams_[i];
-        const auto transition = modes[row];
+        const auto transition = modes_[row];
         for (double& v : velocities.subspan(row * width_ + offset, std::min(batch, width_ - offset)))
             v = transition.apply(v, stream.next());
     }

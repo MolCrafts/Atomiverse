@@ -176,6 +176,25 @@ void expect_invalid_cell_state_rejected()
     }
 }
 
+/// @brief The setter of the cell step rejects each bad value and keeps the
+///        parameters that it had.
+template <class CellOptimizer>
+void expect_cell_step_rejects_bad_values()
+{
+    CellOptimizer cell;
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -1.0})
+    {
+        EXPECT_THROW(cell.set_cell_step(bad), std::invalid_argument);
+        EXPECT_THROW(cell.set_cell_step(0.1, bad), std::invalid_argument);
+        EXPECT_THROW(cell.set_cell_step(0.1, 0.1, bad), std::invalid_argument);
+        EXPECT_THROW(CellOptimizer{std::copysign(std::numeric_limits<double>::infinity(), bad)}, std::invalid_argument);
+    }
+    EXPECT_THROW(cell.set_cell_step(0.1, 1.0), std::invalid_argument);
+    EXPECT_EQ(cell.alpha0(), 0.05);
+    EXPECT_EQ(cell.max_scale(), 0.05);
+    EXPECT_FALSE(cell.bulk_mod());
+}
+
 template <class Optimizer>
 void expect_cell_rejects_fixed()
 {
@@ -338,7 +357,9 @@ class CountingWell : public ATV::cpu::Potential
 {
   public:
     explicit CountingWell(bool invariant) : invariant_(invariant) {}
-    int trials = 0, committed = 0, initial = 0;
+    [[nodiscard]] int trials() const { return trials_; }
+    [[nodiscard]] int committed() const { return committed_; }
+    [[nodiscard]] int initial() const { return initial_; }
     [[nodiscard]] std::string name() const override { return "counting_well"; }
     [[nodiscard]] bool trial_invariant() const override { return invariant_; }
     void launch(const ATV::cpu::LaunchContext& ctx) override
@@ -347,15 +368,15 @@ class CountingWell : public ATV::cpu::Potential
         auto& f = ctx.frame;
         if (ctx.runtime.exec.initializing_forces)
         {
-            ++initial;
+            ++initial_;
         }
         else if (ctx.runtime.exec.trial_evaluation)
         {
-            ++trials;
+            ++trials_;
         }
         else
         {
-            ++committed;
+            ++committed_;
         }
         const StorageReal* x = f.span(kAtom_x);
         const StorageReal* y = f.span(kAtom_y);
@@ -377,6 +398,9 @@ class CountingWell : public ATV::cpu::Potential
 
   private:
     bool invariant_;
+    int trials_ = 0;
+    int committed_ = 0;
+    int initial_ = 0;
 };
 
 /// A force-phase component with no physics that does NOT declare itself
@@ -434,9 +458,9 @@ ReuseRun run_on_counting_well(Optimizer optimizer, bool invariant, bool with_hoo
     opt.add_criterion(cpu::ForceConverged{1e-14, 1e-14, 1e-14, 1e-14, 1e-16});
     opt.build();
     EXPECT_EQ(opt.run(r.frame, kReuseIterations), kReuseIterations);
-    r.trials = well.trials;
-    r.committed = well.committed;
-    r.initial = well.initial;
+    r.trials = well.trials();
+    r.committed = well.committed();
+    r.initial = well.initial();
     return r;
 }
 

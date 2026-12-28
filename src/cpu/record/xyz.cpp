@@ -49,14 +49,14 @@ void extract(const Frame& frame, std::vector<std::uint64_t>& atomic_number, std:
     for (int i = 0; i < 3; ++i)
     {
         for (int j = 0; j < 3; ++j)
-            box[static_cast<std::size_t>(i * 3 + j)] = static_cast<double>(cell(i, j));
+            box[i * 3 + j] = static_cast<double>(cell(i, j));
     }
 }
 } // namespace
 
 // ── XYZ ──────────────────────────────────────────────────────────────────────
 
-XYZ::XYZ(const std::string& filename) : filename_(filename) {}
+XYZ::XYZ(std::string filename) : filename_(std::move(filename)) {}
 
 void XYZ::write(const Frame& frame) { write_impl(frame, /*append=*/false); }
 void XYZ::append(const Frame& frame) { write_impl(frame, /*append=*/true); }

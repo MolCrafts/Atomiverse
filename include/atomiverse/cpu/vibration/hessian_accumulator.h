@@ -57,9 +57,9 @@ class HessianAccumulator : public cpu::Component
     {
         const int n = ws_->n_atoms;
         const int dim = 3 * n;
-        const int s = ctx.step;
-        if (s >= 2 * dim)
+        if (ctx.step >= BigInt{2} * dim)
             return; // finalize pass carries no force data.
+        const int s = static_cast<int>(ctx.step);
 
         // Hoisted once, dominating both mutually-exclusive branches below.
         const AccReal* __restrict sp_fx = ctx.frame.span(kAtom_fx);

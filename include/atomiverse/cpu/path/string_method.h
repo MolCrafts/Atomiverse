@@ -19,21 +19,30 @@ namespace ATV::cpu::path
 class StringMethod : private internal::StaticForces
 {
   public:
-    /// @brief Interior + endpoints count (≥ 3).
-    int n_images = 12;
-    /// @brief Maximum steepest-descent step [length/force].
-    double step = 0.01;
-    /// @brief Outer iterations.
-    BigInt max_iter = 200;
-    /// @brief Stop when max |F_perp| < f_tol.
-    double f_tol = 0.05;
-
     /// @brief Configure a fixed number of images.
     /// @param n_images Image count (≥ 3).
     /// @param step Maximum steepest-descent step [length/force].
     /// @param max_iter Outer iterations.
     /// @param f_tol Perpendicular force threshold [energy/length].
     explicit StringMethod(int n_images = 12, double step = 0.01, BigInt max_iter = 200, double f_tol = 0.05);
+
+    /// @brief Choose when the band has converged.
+    /// @param f_tol Largest perpendicular force of an image [energy/length] (≥ 0).
+    /// @throws std::invalid_argument when the value is out of range.
+    void set_convergence(double f_tol);
+    /// @brief Choose the largest number of updates.
+    /// @param max_iter Update budget (≥ 1).
+    /// @throws std::invalid_argument when the value is out of range.
+    void set_max_iter(BigInt max_iter);
+
+    /// @return Images with both end points.
+    [[nodiscard]] int n_images() const { return n_images_; }
+    /// @return Largest steepest-descent step [length/force].
+    [[nodiscard]] double step() const { return step_; }
+    /// @return Update budget.
+    [[nodiscard]] BigInt max_iter() const { return max_iter_; }
+    /// @return Perpendicular force threshold [energy/length].
+    [[nodiscard]] double f_tol() const { return f_tol_; }
 
     using StaticForces::add_criterion;
     using StaticForces::set_evaluator;
@@ -74,8 +83,14 @@ class StringMethod : private internal::StaticForces
     void reparameterize_();
     void evolve_once_();
 
+    int n_images_;
+    double step_;
+    BigInt max_iter_;
+    double f_tol_;
+
     std::vector<cpu::Frame> images_;
     std::vector<std::array<const StorageReal*, 3>> positions_;
+    std::vector<std::array<const AccReal*, 3>> forces_;
     std::vector<std::vector<StorageReal>> evolved_;
     std::vector<double> arc_;
     std::vector<std::vector<double>> projections_;

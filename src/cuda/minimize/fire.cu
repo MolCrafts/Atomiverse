@@ -1,5 +1,6 @@
 /// @file cuda/minimize/fire.cu
 /// @brief Bitzek et al., PRL 97, 170201 (2006), with the CPU FIRE cold start.
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -130,6 +131,34 @@ __global__ void fire_step(Frame::Atoms a, ForceFault* fault, BigInt step, Box bo
 }
 } // namespace
 
+void FIRE::set_timestep(double dt0, std::optional<double> dt_max)
+{
+    ATV::minimizer::internal::require_fire_timestep(dt0, dt_max.value_or(10 * dt0));
+    dt0_ = dt0;
+    dt_max_ = dt_max;
+}
+
+void FIRE::set_acceleration(int n_min, double f_inc, double f_dec)
+{
+    ATV::minimizer::internal::require_fire_acceleration(n_min, f_inc, f_dec);
+    n_min_ = n_min;
+    f_inc_ = f_inc;
+    f_dec_ = f_dec;
+}
+
+void FIRE::set_velocity_mixing(double alpha0, double f_alpha)
+{
+    ATV::minimizer::internal::require_fire_mixing(alpha0, f_alpha);
+    alpha0_ = alpha0;
+    f_alpha_ = f_alpha;
+}
+
+void FIRE::set_max_step(std::optional<double> max_step)
+{
+    ATV::minimizer::internal::require_max_step("FIRE", max_step);
+    max_step_ = max_step;
+}
+
 void FIRE::build(const BuildContext& ctx)
 {
     const int n = ctx.frame.n_atoms();
@@ -141,7 +170,7 @@ void FIRE::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(device_malloc(&previous_, bytes));
     ATV_CUDA_CHECK(device_malloc(&state_, sizeof(FireState)));
     ATV_CUDA_CHECK(cudaMemset(velocity_, 0, bytes));
-    const FireState initial{.dt = mixed_t(dt0), .alpha = mixed_t(alpha0)};
+    const FireState initial{.dt = mixed_t(dt0_), .alpha = mixed_t(alpha0_)};
     ATV_CUDA_CHECK(cudaMemcpy(state_, &initial, sizeof(initial), cudaMemcpyHostToDevice));
     conv_.build(n);
 }
@@ -166,10 +195,10 @@ void FIRE::launch(const LaunchContext& ctx)
     const int grid = grid_size(n);
     fire_dots<<<grid, kDefaultBlock, 0, stream>>>(frame.atoms, velocity_, state_, ctx.runtime.opt.fixed, n,
                                                   ctx.runtime.opt.enabled);
-    adapt<<<1, 1, 0, stream>>>(state_, n_min, dt_max, f_inc, f_dec, alpha0, f_alpha, ctx.runtime.opt.enabled);
+    adapt<<<1, 1, 0, stream>>>(state_, n_min_, dt_max(), f_inc_, f_dec_, alpha0_, f_alpha_, ctx.runtime.opt.enabled);
     fire_step<<<grid, kDefaultBlock, 0, stream>>>(frame.atoms, frame.force_fault, ctx.step, ctx.runtime.host_box,
-                                                  velocity_, previous_, state_, max_step, ctx.runtime.opt.fixed, n,
-                                                  ctx.runtime.opt.enabled);
+                                                  velocity_, previous_, state_, max_step_.value_or(0),
+                                                  ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled);
     ++step_;
 }
 

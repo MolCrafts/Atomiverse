@@ -71,10 +71,17 @@ TEST(PhononDispersion, SetDiamondPathSamplesEverySegmentFromGamma)
     PhononDispersion path;
     path.set_diamond_path(3);
     // 5 segments × (3-1) + 1 start = 5*2 + 1 = 11 points
-    EXPECT_EQ(path.qfrac.size(), 11u);
-    EXPECT_NEAR(path.qfrac.front()[0], 0.0, 1e-15);
-    EXPECT_NEAR(path.qfrac.front()[1], 0.0, 1e-15);
-    EXPECT_NEAR(path.qfrac.front()[2], 0.0, 1e-15);
+    EXPECT_EQ(path.qfrac().size(), 11u);
+    EXPECT_NEAR(path.qfrac().front()[0], 0.0, 1e-15);
+    EXPECT_NEAR(path.qfrac().front()[1], 0.0, 1e-15);
+    EXPECT_NEAR(path.qfrac().front()[2], 0.0, 1e-15);
+}
+
+TEST(PhononDispersion, SetQfracRejectsNonfiniteCoordinates)
+{
+    PhononDispersion path;
+    EXPECT_THROW(path.set_qfrac({{0.0, std::numeric_limits<double>::infinity(), 0.0}}), std::invalid_argument);
+    EXPECT_TRUE(path.qfrac().empty());
 }
 
 TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell)
@@ -82,8 +89,8 @@ TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell)
     cpu::Frame unit = mono_cubic(5.0);
     xt::xtensor<double, 2> bad = xt::zeros<double>({3, 3});
     PhononDispersion path;
-    EXPECT_THROW(path.compute(bad, unit, 2, 1, 1), std::invalid_argument);
-    EXPECT_THROW(path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute(bad, unit, 2, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
 }
 
 TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary)

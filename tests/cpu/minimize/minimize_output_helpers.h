@@ -60,12 +60,13 @@ inline ATV::cpu::Frame make_frame()
     cpu::Frame frame(kN);
     for (int i = 0; i < kN; ++i)
     {
-        frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5) + 0.05 * (i / 5);
-        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
+        const int row = i / 5;
+        frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5) + 0.05 * row;
+        frame.span(kAtom_y)[i] = 10.0 + 3.5 * row;
         frame.span(kAtom_z)[i] = 15.0 + 0.1 * static_cast<double>(i % 3);
         frame.span(kAtom_mass)[i] = 39.948;
         frame.span(kAtom_atomic_number)[i] = 18;
-        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+        frame.span(kAtom_tag)[i] = i + 1;
     }
     frame.box = cpu::Box::cubic(30.0);
     return frame;
@@ -222,6 +223,8 @@ class LogCapture
         sink_->set_pattern("%v");
         ATV::logger().sinks().push_back(sink_);
     }
+    LogCapture(const LogCapture&) = delete;
+    LogCapture& operator=(const LogCapture&) = delete;
     ~LogCapture()
     {
         auto& sinks = ATV::logger().sinks();

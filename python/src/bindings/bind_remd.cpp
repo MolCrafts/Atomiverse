@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <nanobind/stl/vector.h>
+#include <utility>
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/internal/remd_exchange.h"
@@ -37,7 +38,7 @@ struct RemdHandle
     {
     }
 
-    void run(nb::object obj, int rounds)
+    void run(const nb::object& obj, int rounds)
     {
         if (!spring)
             throw std::invalid_argument("Remd: call set_evaluator(BondHarmonic(...)) before run");
@@ -85,8 +86,8 @@ struct RemdHandle
 
         // A built native driver retains its band. Each Python call starts fresh.
         cpu::path::Remd driver(temperatures, dt, steps, seed);
-        driver.units = system;
-        driver.thermostat_tau = tau;
+        driver.set_units(system.name());
+        driver.set_thermostat_tau(tau);
         auto params = *spring;
         driver.set_program_builder(
             [](cpu::md::MD& md, double, void* user) {

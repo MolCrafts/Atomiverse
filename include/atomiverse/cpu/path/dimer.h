@@ -19,20 +19,6 @@ namespace ATV::cpu::path
 class Dimer : private internal::StaticForces
 {
   public:
-    /// @brief Half-separation δ [Å] (dimer length = 2δ).
-    double delta = 0.01;
-    /// @brief Translation step [Å] along modified force.
-    double dR = 0.05;
-    /// @brief Rotation iterations per translation step.
-    int max_rotations = 8;
-    /// @brief Stop rotating when the rotational force |(F1 − F2)_⊥| <
-    ///        rot_tol [eV/Å].
-    double rot_tol = 1e-3;
-    /// @brief Require |F_mod| < f_tol [eV/Å].
-    double f_tol = 0.05;
-    /// @brief RNG seed for initial mode N.
-    std::uint64_t seed = 1;
-
     /// @brief Configure rotation and translation limits.
     /// @param delta Half-separation δ [Å] (> 0).
     /// @param dR Translation step [Å] (> 0).
@@ -42,6 +28,25 @@ class Dimer : private internal::StaticForces
     /// @param seed Initial mode RNG seed.
     explicit Dimer(double delta = 0.01, double dR = 0.05, int max_rotations = 8, double rot_tol = 1e-3,
                    double f_tol = 0.05, std::uint64_t seed = 1);
+
+    /// @brief Choose when the search ends.
+    /// @param f_tol Largest reflected midpoint force [eV/Å] (> 0).
+    /// @param rot_tol Largest rotational force |(F1 − F2)_⊥| [eV/Å] (> 0). A rotation stops there.
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_convergence(double f_tol, double rot_tol = 1e-3);
+
+    /// @return Half-separation δ [Å] (dimer length = 2δ).
+    [[nodiscard]] double delta() const { return delta_; }
+    /// @return Largest translation along the modified force [Å].
+    [[nodiscard]] double dR() const { return dR_; }
+    /// @return Rotations per translation.
+    [[nodiscard]] int max_rotations() const { return max_rotations_; }
+    /// @return Rotational force tolerance [eV/Å].
+    [[nodiscard]] double rot_tol() const { return rot_tol_; }
+    /// @return Reflected force tolerance [eV/Å].
+    [[nodiscard]] double f_tol() const { return f_tol_; }
+    /// @return Seed of the initial mode.
+    [[nodiscard]] std::uint64_t seed() const { return seed_; }
 
     using StaticForces::add_criterion;
     using StaticForces::converged;
@@ -65,6 +70,13 @@ class Dimer : private internal::StaticForces
     class Saddle;
     void end_force_difference_(const cpu::Frame& mid, cpu::Frame& end, std::span<const double> mode,
                                std::span<double> difference);
+
+    double delta_;
+    double dR_;
+    int max_rotations_;
+    double rot_tol_;
+    double f_tol_;
+    std::uint64_t seed_;
 
     std::shared_ptr<Sample> sample_; ///< Shared with the saddle criterion.
 };

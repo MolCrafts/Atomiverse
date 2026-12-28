@@ -251,7 +251,7 @@ struct Workspace
             x = 1 / std::sqrt(x);
         freq_offset = size_t(n) * n + n * m;
         thermal_offset = freq_offset + m;
-        outputs = thermal_offset + (thermal ? Rrho::FieldCount : 0);
+        outputs = thermal_offset + (thermal ? Rrho::kThermalFields : 0);
         // Supplied curvature already belongs to the result. Stage only the
         // modes and frequencies in pinned host memory in that case.
         supplied_elements = output.hessian.size();

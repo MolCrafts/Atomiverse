@@ -64,15 +64,15 @@ class AccumulatingHarmonic : public ATV::cpu::Potential
     /// @brief Construct with a spring constant.
     /// @param k Spring constant [eV/Angstrom^2].
     explicit AccumulatingHarmonic(double k) : k_(k) {}
-    bool fail = false;
-    double final_x = 0;
+    void set_fail(bool fail) { fail_ = fail; }
+    [[nodiscard]] double final_x() const { return final_x_; }
 
     [[nodiscard]] std::string name() const override { return "accumulating_harmonic"; }
 
     void launch(const ATV::cpu::LaunchContext& ctx) override
     {
         auto& f = ctx.frame;
-        final_x = f.span(ATV::kAtom_x)[0];
+        final_x_ = f.span(ATV::kAtom_x)[0];
         const int n = f.nlocal();
         double e = 0.0;
         for (int i = 0; i < n; ++i)
@@ -86,12 +86,14 @@ class AccumulatingHarmonic : public ATV::cpu::Potential
             f.span(ATV::kAtom_fz)[i] += -k_ * dz;
         }
         f.meta.get(ATV::kEnergy) += e;
-        if (fail)
+        if (fail_)
             throw std::runtime_error("force evaluation failed");
     }
 
   private:
     double k_; ///< Spring constant [eV/Angstrom^2].
+    bool fail_ = false;
+    double final_x_ = 0;
 };
 
 /// @brief One atom sitting exactly at the harmonic minimum (the origin).
@@ -256,14 +258,14 @@ TEST(Hessian, RunPreservesInputAcrossFailureAndRetry)
     driver.on(vib::Phase::force).add_ref(force);
     driver.build();
 
-    force.fail = true;
+    force.set_fail(true);
     EXPECT_THROW(driver.run(frame), std::runtime_error);
     EXPECT_EQ(frame.span(kAtom_x)[0], 0);
     EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
     EXPECT_EQ(frame.meta.get(kEnergy), 42);
     EXPECT_FALSE(units::has_frame_units(frame));
 
-    force.fail = false;
+    force.set_fail(false);
     frame.span(kAtom_atomic_number)[0] = 0;
     EXPECT_THROW(driver.run(frame), std::invalid_argument);
     EXPECT_EQ(frame.meta.get(kEnergy), 42);
@@ -279,7 +281,7 @@ TEST(Hessian, RunPreservesInputAcrossFailureAndRetry)
         EXPECT_EQ(result.normal_modes.shape(1), 0u);
         EXPECT_NEAR(result.hessian(0, 0), kSpring, 1e-10);
         EXPECT_EQ(frame.span(kAtom_x)[0], x);
-        EXPECT_EQ(force.final_x, x);
+        EXPECT_EQ(force.final_x(), x);
         EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
         EXPECT_EQ(frame.span(kAtom_vy)[0], 3);
         EXPECT_EQ(frame.meta.get(kEnergy), 42);

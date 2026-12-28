@@ -61,7 +61,7 @@ TEST(ConjugateGradient, SolveMatchesPoissonSolution) { expect_solves(ConjugateGr
 
 TEST(ConjugateGradient, SolveThrowsWithoutConvergence)
 {
-    EXPECT_THROW(ConjugateGradient(1e-13, 1).solve(chains(1), xt::ones<double>({kSize})), std::runtime_error);
+    EXPECT_THROW((void)ConjugateGradient(1e-13, 1).solve(chains(1), xt::ones<double>({kSize})), std::runtime_error);
 }
 
 TEST(BandCholesky, SolveMatchesPoissonSolution) { expect_solves(BandCholesky{}); }
@@ -69,5 +69,5 @@ TEST(BandCholesky, SolveMatchesPoissonSolution) { expect_solves(BandCholesky{});
 TEST(BandCholesky, SolveRejectsIndefiniteMatrix)
 {
     const SparseMatrix indefinite({{{0, 1.0}, {1, 2.0}}, {{0, 2.0}, {1, 1.0}}});
-    EXPECT_THROW(BandCholesky{}.solve(indefinite, RealVector{1, 1}), std::runtime_error);
+    EXPECT_THROW((void)BandCholesky{}.solve(indefinite, RealVector{1, 1}), std::runtime_error);
 }

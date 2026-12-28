@@ -16,7 +16,7 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing
 {
     using EigenvectorFollowing::EigenvectorFollowing;
     bool running = false;
-    ATV::BigInt search(nb::object input, ATV::BigInt budget, nb::callable fn,
+    ATV::BigInt search(const nb::object& input, ATV::BigInt budget, const nb::callable& fn,
                        cpu::path::SaddleConverged* criterion = nullptr, std::string_view units = {})
     {
         using namespace ATV;
@@ -31,7 +31,7 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing
             if (!has_molpy_column(*src, "atoms", "tag"))
                 throw std::invalid_argument("Supply atoms.tag when using fixed_axes");
             const auto count = molrs::frame_block_n_rows(*src, "fixed_axes");
-            frame.blocks.emplace("fixed_axes", cpu::Block(count));
+            frame.blocks.emplace("fixed_axes", cpu::Block(static_cast<int>(count)));
             for (auto key : cpu::path::internal::fixed_axes)
             {
                 auto values = molrs::frame_column_i32(*src, key.block, key.key);
@@ -109,6 +109,9 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing
         struct Guard
         {
             PythonFollowing& self;
+            explicit Guard(PythonFollowing& owner) : self(owner) {}
+            Guard(const Guard&) = delete;
+            Guard& operator=(const Guard&) = delete;
             ~Guard()
             {
                 self.set_force_fn({});
@@ -132,13 +135,13 @@ inline void bind_eigenvector_following(nb::module_& m)
              nb::arg("radius") = .1, nb::arg("max_radius") = .5, nb::arg("gradient_tol") = 1e-8,
              nb::arg("curvature_tol") = 1e-8, nb::arg("initial_mode") = 0)
         .def(
-            "set_force_fn", [](nb::object self, nb::callable fn) { self.attr("_force_fn") = std::move(fn); },
+            "set_force_fn", [](const nb::object& self, nb::callable fn) { self.attr("_force_fn") = std::move(fn); },
             nb::arg("fn"),
             "Write energy and physical fx, fy, fz on every call. The private "
             "Frame is reused within a run.")
         .def(
             "run",
-            [](nb::object self, nb::object frame, ATV::BigInt budget) {
+            [](const nb::object& self, const nb::object& frame, ATV::BigInt budget) {
                 if (!nb::hasattr(self, "_force_fn"))
                     throw std::invalid_argument("Call set_force_fn before run");
                 return nb::cast<E&>(self).search(frame, budget, nb::cast<nb::callable>(self.attr("_force_fn")));
