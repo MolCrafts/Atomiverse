@@ -27,37 +27,31 @@ class Rpmd
     Rpmd(int beads, double temperature, double dt, double trap = 0, units::UnitSystem system = units::UnitSystem::lj());
     /// @brief Append an evaluator before the first run. Every bead gets a copy.
     /// @param evaluator Component, or a method that carries its own loop.
-    /// @return This ring.
     /// @throws std::invalid_argument With a trap.
     template <std::copy_constructible Evaluator>
-    Rpmd& set_evaluator(const Evaluator& evaluator)
+    void set_evaluator(const Evaluator& evaluator)
     {
         for (int b = 0; b < p_; ++b)
             evaluators(b).set_evaluator(Evaluator(evaluator));
-        return *this;
     }
     /// @brief Install the neighbor list of the pair evaluators on every bead.
     /// @param list Neighbor list, copied for every bead.
-    /// @return This ring.
     template <std::copy_constructible List>
-    Rpmd& set_neighbor(const List& list)
+    void set_neighbor(const List& list)
     {
         for (int b = 0; b < p_; ++b)
             evaluators(b).set_neighbor(List(list));
-        return *this;
     }
     /// @brief Append an evaluator of the slow forces on projected beads.
     /// @param evaluator Component, copied for every projected bead.
     /// @param contracted_beads Odd count below P or P for identity, the same
     ///        in every call.
-    /// @return This ring.
     /// @throws std::invalid_argument With a trap.
     template <std::copy_constructible Evaluator>
-    Rpmd& set_slow_evaluator(const Evaluator& evaluator, int contracted_beads)
+    void set_slow_evaluator(const Evaluator& evaluator, int contracted_beads)
     {
         for (int a = 0; a < contracted_beads || a == 0; ++a)
             slow_evaluators(a, contracted_beads).set_evaluator(Evaluator(evaluator));
-        return *this;
     }
     /// @brief Mount evaluators and a neighbor list on one bead, for components
     ///        that cannot be copied. Give all beads the same ones.

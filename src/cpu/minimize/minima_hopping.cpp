@@ -159,8 +159,8 @@ MinimaHopping::MinimaHopping(Minimize& local, double timestep, double escape_ene
                              BigInt max_md_steps, BigInt max_iter, std::uint64_t seed, double beta1, double beta2,
                              double beta3, double alpha1, double alpha2, double energy_tol, double distance_tol)
     : local_(local), dt_(timestep), count_(mdmin), steps_(max_md_steps), iterations_(max_iter), seed_(seed),
-      policy_(set_outcome(internal::HoppingPolicy{escape_energy, threshold, beta1, beta2, beta3, alpha1, alpha2,
-                                                  energy_tol, distance_tol}))
+      policy_(install_outcome_(internal::HoppingPolicy{escape_energy, threshold, beta1, beta2, beta3, alpha1, alpha2,
+                                                       energy_tol, distance_tol}))
 {
     for (double p : {timestep, escape_energy, threshold, beta1, beta2, beta3, alpha1, alpha2, energy_tol, distance_tol})
     {

@@ -191,53 +191,48 @@ class MD : public Driver<ATV::md::Phase>
     /// @brief Configure the time integrator.
     template <typename I>
         requires(!std::is_lvalue_reference_v<I>)
-    MD& set_integrator(I&& integ)
+    void set_integrator(I&& integ)
     {
         this->set_singular_default_owned_(std::forward<I>(integ), integrator_set_, "set_integrator");
-        return *this;
     }
 
     template <typename I>
-    MD& set_integrator_ref(I& integ)
+    void set_integrator_ref(I& integ)
     {
         this->set_singular_default_ref_(integ, integrator_set_, "set_integrator_ref");
-        return *this;
     }
 
     template <typename I>
-    MD& set_integrator(I&) = delete;
+    void set_integrator(I&) = delete;
 
     /// @brief Add a thermostat. Plural: each call appends; insertion order
     /// preserved.
     template <typename T>
         requires(!std::is_lvalue_reference_v<T>)
-    MD& set_thermostat(T&& t)
+    void set_thermostat(T&& t)
     {
         this->bind_defaults(std::forward<T>(t));
-        return *this;
     }
 
     template <typename T>
-    MD& set_thermostat_ref(T& t)
+    void set_thermostat_ref(T& t)
     {
         this->bind_defaults_ref(t);
-        return *this;
     }
 
     template <typename T>
-    MD& set_thermostat(T&) = delete;
+    void set_thermostat(T&) = delete;
 
     /// @brief Add a barostat. Plural.
     template <typename Bs>
         requires(!std::is_lvalue_reference_v<Bs>)
-    MD& set_barostat(Bs&& b)
+    void set_barostat(Bs&& b)
     {
         this->bind_defaults(std::forward<Bs>(b));
-        return *this;
     }
 
     template <typename Bs>
-    MD& set_barostat(Bs&) = delete;
+    void set_barostat(Bs&) = delete;
 
     /// @brief Configure a canonical (NVT) ensemble in one call: velocity-Verlet
     /// integration bundled with a selectable thermostat (Nose-Hoover or CSVR),

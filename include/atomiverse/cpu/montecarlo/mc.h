@@ -37,11 +37,10 @@ class MC : public Driver<ATV::sampling::Phase>
     const WangLandau& wang_landau() const;
 
     template <typename P>
-    std::decay_t<P>& set_outcome(P&& policy)
+    void set_outcome(P&& policy)
     {
-        auto& installed = Driver<ATV::sampling::Phase>::set_outcome(std::forward<P>(policy));
+        Driver<ATV::sampling::Phase>::set_outcome(std::forward<P>(policy));
         bootstrapped_ = false;
-        return installed;
     }
 
     /// Advance up to budget trials or kinetic events. Consecutive calls on
@@ -53,21 +52,19 @@ class MC : public Driver<ATV::sampling::Phase>
     /// Install one proposal generator. Use MoveSelector to mix moves.
     template <typename M>
         requires(!std::is_lvalue_reference_v<M>)
-    MC& set_mover(M&& mover)
+    void set_mover(M&& mover)
     {
         this->set_singular_default_owned_(std::forward<M>(mover), mover_set_, "set_mover");
-        return *this;
     }
 
     template <typename M>
-    MC& set_mover_ref(M& mover)
+    void set_mover_ref(M& mover)
     {
         this->set_singular_default_ref_(mover, mover_set_, "set_mover_ref");
-        return *this;
     }
 
     template <typename M>
-    MC& set_mover(M&) = delete;
+    void set_mover(M&) = delete;
 
     bool changed_connectivity() const noexcept { return changed_connectivity_; }
 
