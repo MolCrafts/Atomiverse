@@ -26,12 +26,12 @@ struct RadialPin
 TEST(XDMNeutral, DensityMatchesNeutralKnotsAndMidpoints)
 {
     const auto pins = atv_test::Reference::load<std::array<RadialPin, 2>>("xdm_neutral");
-    const auto& refs = xdm_neutral();
-    ASSERT_EQ(refs.size(), pins.size());
+    const auto refs = xdm_neutral();
+    ASSERT_EQ(refs->size(), pins.size());
     for (std::size_t j = 0; j < pins.size(); ++j)
     {
         const auto& pin = pins[j];
-        const auto& ref = refs[j];
+        const auto& ref = refs->at(j);
         ASSERT_EQ(ref.z, pin.z);
         EXPECT_DOUBLE_EQ(ref.volume, pin.volume);
         EXPECT_DOUBLE_EQ(ref.alpha, pin.alpha);

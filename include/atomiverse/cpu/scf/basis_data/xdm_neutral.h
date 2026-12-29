@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace ATV::cpu::scf::internal
 {
@@ -11,7 +12,7 @@ namespace ATV::cpu::scf::internal
 // Shell populations [e] = 4π h s r²ρ⁰(r)/(1-q)², q=i h, h=1/(N+1),
 // r=s q/(1-q) in Bohr, s=Z^(-1/3). The tabulated ordinates were
 // recorded in single precision. See test_xdm_neutral.cpp for provenance.
-inline const std::vector<XDM::Reference>& xdm_neutral()
+inline std::shared_ptr<const std::vector<XDM::Reference>> xdm_neutral()
 {
     static constexpr std::array<double, 200> hydrogen = {
         4.7252772610504545e-07, 1.9089980968342247e-06, 4.3381422105029263e-06, 7.7892289633136606e-06,
@@ -168,7 +169,7 @@ inline const std::vector<XDM::Reference>& xdm_neutral()
 
     // CRC Handbook, 88th ed., Å³ converted with the tabulation's Bohr.
     // Free volumes [Bohr³] are separate PBE data, independent of these knots.
-    static const std::vector<XDM::Reference> references = [] {
+    static const auto references = [] {
         constexpr double bohr = 0.52917720859;
         std::vector<XDM::Reference> data{{1, 8.7017290470668396, 0.6668 / (bohr * bohr * bohr), {}},
                                          {8, 23.504820577931341, 0.8020 / (bohr * bohr * bohr), {}}};
@@ -204,7 +205,7 @@ inline const std::vector<XDM::Reference>& xdm_neutral()
                 ref.spline[i] = {f[i], (f[i + 1] - f[i]) / h - h * (2 * a + b) / 6, a / 2, (b - a) / (6 * h)};
             }
         }
-        return data;
+        return std::make_shared<const std::vector<XDM::Reference>>(std::move(data));
     }();
     return references;
 }

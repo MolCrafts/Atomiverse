@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 #include <array>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -72,7 +73,7 @@ class XDM
 
     BasisSet basis_;
     double a1_, a2_;
-    std::vector<Reference> references_;
+    std::shared_ptr<const std::vector<Reference>> references_;
     std::vector<Atom> atoms_;
     std::vector<std::array<double, 3>> forces_;
 };
