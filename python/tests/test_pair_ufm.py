@@ -143,3 +143,51 @@ def test_evaluate_matches_reference(case):
     assert np.isfinite(actual).all()
     np.testing.assert_array_equal(actual[expected == 0], 0)
     np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0, equal_nan=False)
+
+
+@pytest.mark.parametrize("radius", [None, 2.9])
+def test_evaluate_requires_covering_neighbor_list(radius):
+    driver = atv.Evaluate(device="cpu", units="lj")
+    if radius is not None:
+        driver.set_neighbor(atv.neighbor.NeighborList(radius, 0.3))
+    driver.set_evaluator(atv.potentials.pair.UhlenbeckFord(1, 1, 3))
+    with pytest.raises(RuntimeError, match=r"(?i)neighbor"):
+        driver.run(frame_for(WEAK, [0, 0]))
+
+
+@pytest.mark.parametrize("types", [None, [0, 1]])
+def test_evaluate_requires_covered_types(types):
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
+    driver.set_evaluator(atv.potentials.pair.UhlenbeckFord({(0, 0): [1, 1]}, 3))
+    with pytest.raises(ValueError, match="type_id"):
+        driver.run(frame_for(WEAK, types))
+
+
+def test_scalar_parameters_are_read_only():
+    term = atv.potentials.pair.UhlenbeckFord(1.25, 0.97, 3, shift=True, special=[0, 0.5, 1])
+    assert (term.epsilon, term.sigma, term.shift, term.special) == (1.25, 0.97, True, [0, 0.5, 1])
+    assert term.coeffs == {(0, 0): [1.25, 0.97]}
+    assert term.cutoff == term.default_cutoff == 3
+    for name in ("epsilon", "sigma", "shift", "special", "coeffs", "default_cutoff", "cutoff"):
+        with pytest.raises(AttributeError):
+            setattr(term, name, getattr(term, name))
+
+
+def test_typed_parameters_report_largest_resolved_cutoff():
+    rows = {(0, 0): [1, 1, 2.75], (1, 1): [2, 1.1, 2.5], (1, 0): [3, 1.2, 3.5]}
+    term = atv.potentials.pair.UhlenbeckFord(coeffs=rows, cutoff=4.0)
+    assert term.cutoff == 3.5
+    assert term.default_cutoff == 4
+    assert term.epsilon is term.sigma is None
+    rows[0, 1] = rows.pop((1, 0))
+    assert term.coeffs == rows
+    term.coeffs[1, 1][0] = 0
+    assert term.coeffs[1, 1][0] == 2
+
+
+def test_md_registration():
+    term = atv.potentials.pair.UhlenbeckFord(1, 1, 3)
+    md = atv.md.MD(device="cpu", units="lj")
+    md.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
+    md.set_evaluator(term)

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 
@@ -15,6 +16,10 @@ md::PairTerm PairUhlenbeckFord::Entry::radial(double r2, double weight) const
     const double x = r2 * inv_sigma2;
     if (x <= std::numbers::ln2)
     {
+        // When the product underflows, corrections to the x → 0 limit
+        // are smaller than one ulp. Keep the separate logarithms finite.
+        if (x < std::numeric_limits<double>::min())
+            return {2 * (weight * epsilon / r2), weight * (-epsilon * (std::log(r2) + std::log(inv_sigma2)) - offset)};
         const double h = -std::expm1(-x);
         return {weight * prefactor * (1 - h) / h, weight * (-epsilon * std::log(h) - offset)};
     }
@@ -35,8 +40,10 @@ PairUhlenbeckFord::PairUhlenbeckFord(const Coeffs& coeffs, double cutoff, bool s
     if (!(cutoff > 0 && std::isfinite(cutoff)) || coeffs.empty())
         throw std::invalid_argument("ufm needs coefficients and a positive finite cutoff");
     for (double w : special)
+    {
         if (!(w >= 0 && w <= 1))
             throw std::invalid_argument("ufm special weights must be in [0,1]");
+    }
 
     const auto radius = [cutoff](const auto& row) { return row.size() == 3 ? row[2] : cutoff; };
     for (const auto& [key, v] : coeffs)
@@ -46,15 +53,25 @@ PairUhlenbeckFord::PairUhlenbeckFord(const Coeffs& coeffs, double cutoff, bool s
             throw std::invalid_argument("ufm requires unique unordered nonnegative type pairs");
         if ((v.size() != 2 && v.size() != 3) || !(v[0] >= 0 && v[1] > 0 && radius(v) > 0) ||
             !std::ranges::all_of(v, [](double x) { return std::isfinite(x); }))
+        {
             throw std::invalid_argument("ufm expects finite epsilon >= 0, sigma > 0 and optional cutoff > 0");
+        }
         width_ = std::max(width_, static_cast<std::size_t>(j) + 1);
         set_pair_cutoff_(std::max(pair_cutoff(), radius(v)));
     }
     for (std::size_t i = 0; i < width_; ++i)
+    {
         if (!coeffs_.contains({i, i}))
             throw std::invalid_argument("ufm needs a diagonal for every type starting at zero");
+    }
 
-    const auto geometric = [](double x, double y) { return x == y ? x : std::sqrt(x) * std::sqrt(y); };
+    const auto geometric = [](double x, double y) {
+        if (x == y)
+            return x;
+        // Round once for exact mixed cutoffs. Split the roots only for extreme products.
+        const double product = x * y;
+        return std::isnormal(product) ? std::sqrt(product) : std::sqrt(x) * std::sqrt(y);
+    };
     table_.resize(width_ * width_);
     for (std::size_t i = 0; i < width_; ++i)
     {
@@ -68,10 +85,12 @@ PairUhlenbeckFord::PairUhlenbeckFord(const Coeffs& coeffs, double cutoff, bool s
             const double sigma = mix ? geometric(x[1], y[1]) : it->second[1];
             const double rc = mix ? geometric(radius(x), radius(y)) : radius(it->second);
             const double a = 1 / (sigma * sigma);
-            Entry e{rc * rc, a, 2 * a * eps, eps, 0};
+            Entry e{rc * rc, a, 2 * (a * eps), eps, 0};
             if (!(e.rc2 > 0 && std::isfinite(e.rc2) && a > 0 && std::isfinite(a) && std::isfinite(e.prefactor) &&
                   (eps == 0 || e.prefactor > 0) && e.rc2 * a > 0))
+            {
                 throw std::invalid_argument("ufm derived coefficients are out of range");
+            }
             if (shift && eps > 0)
             {
                 e.offset = e.radial(e.rc2, 1).energy;
@@ -107,8 +126,10 @@ void PairUhlenbeckFord::compute(const LaunchContext& ctx)
             throw std::invalid_argument("ufm requires atoms.type_id for typed coefficients");
         types = frame.span(kAtom_type).data();
         for (int i = 0; i < frame.n_total(); ++i)
+        {
             if (static_cast<std::size_t>(types[i]) >= width_)
                 throw std::invalid_argument("ufm needs coefficients for every atoms.type_id");
+        }
     }
     const double rc2 = pair_cutoff() * pair_cutoff();
     const auto& list = md::PairLoop::covering_list(ctx, rc2, "ufm");
@@ -137,8 +158,12 @@ void PairUhlenbeckFord::compute(const LaunchContext& ctx)
     };
     const Kernel kernel{table_.data(), width_, types, rc2, view.scales};
     if (view.direct)
+    {
         loop_.run(ctx, view.rows, internal::SpecialPairRows::Direct{kernel, special_.topology(frame)}).flush_to(ctx);
+    }
     else
+    {
         loop_.run(ctx, view.rows, kernel).flush_to(ctx);
+    }
 }
 } // namespace ATV::cpu
