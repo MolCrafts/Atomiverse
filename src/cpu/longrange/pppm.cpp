@@ -332,7 +332,7 @@ void KSpacePPPM::fill_stencils_(const StorageReal* x, const StorageReal* y, cons
     // [0, K)); the brick path image-maps the stencil back next to the owner in
     // map_stencils_. θ is the centred cardinal B-spline: θ[a] belongs to grid
     // point nx + nlower + a.
-    with_stencil_order(order_, [&]<int n>() {
+    with_stencil_order(order_, [&]<int n> {
         const int nlower = longrange::pppm_stencil_lower(n);
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n_local; ++i)
@@ -384,7 +384,9 @@ void KSpacePPPM::stagger_modes_()
     const auto n = green_.size();
     std::size_t u = 0;
     for (int i = 0; i < width[0]; ++i)
+    {
         for (int j = 0; j < width[1]; ++j)
+        {
             for (int k = 0; k < width[2]; ++k, ++u)
             {
                 const double factor = 2 / (1 + ratio[0][i] * ratio[1][j] * ratio[2][k]);
@@ -394,6 +396,8 @@ void KSpacePPPM::stagger_modes_()
                 for (int a = 0; a < 6; ++a)
                     virial_coef_[a * n + u] *= factor;
             }
+        }
+    }
 }
 
 void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
@@ -812,7 +816,7 @@ void KSpacePPPM::spread_full_mesh_(const StorageReal* q, int n_local)
     const int K0 = K_[0];
     const int K1 = K_[1];
     const int K2 = K_[2];
-    with_stencil_order(order_, [&]<int n>() {
+    with_stencil_order(order_, [&]<int n> {
         std::ranges::fill(dens_full_, 0.0);
         // Charge spreading on the periodic full mesh: θ[a] lands on grid
         // point base + a (base = nx + nlower), folded into [0, K).
@@ -963,7 +967,7 @@ void KSpacePPPM::interpolate_full_mesh_(const StorageReal* q, int n_local, doubl
     const int K0 = K_[0];
     const int K1 = K_[1];
     const int K2 = K_[2];
-    with_stencil_order(order_, [&]<int n>() {
+    with_stencil_order(order_, [&]<int n> {
         const std::size_t ntot = dens_full_.size();
         const double* __restrict ex = field_full_.data();
         const double* __restrict ey = ex + ntot;
