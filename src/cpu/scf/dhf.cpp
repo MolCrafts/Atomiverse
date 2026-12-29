@@ -2,8 +2,8 @@
 /// @file cpu/scf/dhf.cpp
 /// @brief cpu::scf::DHF — Driver<scf::Phase> over the Dirac–Coulomb kernel.
 ///
-/// CDIIS is the mix stage. The residual is
-/// |ΔE|; two successive steps inside `tol` is the convergence requirement.
+/// The criterion checks two successive energy changes and, if requested,
+/// the current occupied–virtual Fock norm before CDIIS mixing.
 /// The method does not assign convergence.
 
 #include "atomiverse/cpu/scf/dhf.h"

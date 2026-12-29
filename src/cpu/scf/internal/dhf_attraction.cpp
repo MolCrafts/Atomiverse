@@ -181,9 +181,12 @@ std::pair<ComplexMatrix, ComplexMatrix> dhf_attraction(const IntegralView& ints,
                     const int r = a.ao_start + i, c = b.ao_start + j;
                     v(r, c) = v(c, r) = val.v;
                     w.s(r, c) = w.s(c, r) = val.s;
-                    w.x(r, c) = -(w.x(c, r) = -val.cross[0]);
-                    w.y(r, c) = -(w.y(c, r) = -val.cross[1]);
-                    w.z(r, c) = -(w.z(c, r) = -val.cross[2]);
+                    w.x(r, c) = val.cross[0];
+                    w.x(c, r) = -val.cross[0];
+                    w.y(r, c) = val.cross[1];
+                    w.y(c, r) = -val.cross[1];
+                    w.z(r, c) = val.cross[2];
+                    w.z(c, r) = -val.cross[2];
                 }
             }
         }

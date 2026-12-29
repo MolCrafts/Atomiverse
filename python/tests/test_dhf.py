@@ -52,3 +52,19 @@ if has_domain("hf"):
         v[:] = 0
         assert not np.shares_memory(v, w)
         np.testing.assert_allclose(point.nuclear_attraction(hcl)[0], other_v, atol=1e-8, rtol=0)
+
+    def test_attraction_converts_frame_lengths(hcl):
+        method = atv.scf.DHF("6-31G", nuclear_exponents={17: 4e8})
+        expected = method.nuclear_attraction(hcl)
+        for axis in "xyz":
+            hcl["atoms"][axis] = np.asarray(hcl["atoms"][axis]) / 10
+        hcl.meta["units_style"] = "nano"
+        got = method.nuclear_attraction(hcl)
+        np.testing.assert_allclose(got, expected, atol=1e-8, rtol=0)
+        assert hcl.meta["units_style"] == "nano"
+
+    def test_residual_prevents_early_energy_exit(hcl):
+        # The loose energy criterion alone accepts the third iterate.
+        method = atv.scf.DHF("6-31G", tol=100.0, max_iter=3, residual=1e-8)
+        with pytest.raises(RuntimeError, match="did not converge"):
+            method.calc_energy(hcl)

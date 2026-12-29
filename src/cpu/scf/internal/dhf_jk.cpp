@@ -53,6 +53,20 @@ struct GradientPair
     }
 };
 
+// Coulomb norm of the largest shifted AO product. Sum the four
+// raised/lowered bounds by the triangle inequality before screening.
+double product_bound(const native::ShellBlock& a, const native::ShellBlock& b)
+{
+    constexpr int largest = n_cart_of(2) * n_cart_of(2);
+    double values[largest * largest]{};
+    native::rys_eri_block(a, b, a, b, values);
+    double maximum = 0;
+    const int width = a.n_cart * b.n_cart;
+    for (int i = 0; i < width; ++i)
+        maximum = std::max(maximum, std::abs(values[i * (width + 1)]));
+    return std::sqrt(maximum);
+}
+
 void large_pair(const ExactJK& ll, const Matrix& density, Matrix& j, Matrix& k)
 {
     const int n = static_cast<int>(density.shape(0)) / 2;
@@ -113,10 +127,30 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints
             d.lowered.n_cart = 1;
         }
     }
+    // A differentiated pair can be large even if its ordinary overlap
+    // is tiny. Only the undifferentiated ket uses the ordinary Schwarz list.
+    const int count = static_cast<int>(derivatives_.size());
+    for (int i = 0; i < count; ++i)
+    {
+        for (int j = 0; j <= i; ++j)
+        {
+            const auto& a = derivatives_[i];
+            const auto& b = derivatives_[j];
+            double bound = product_bound(a.raised, b.raised);
+            if (pairs_.blocks[i].l)
+                bound += product_bound(a.lowered, b.raised);
+            if (pairs_.blocks[j].l)
+                bound += product_bound(a.raised, b.lowered);
+            if (pairs_.blocks[i].l && pairs_.blocks[j].l)
+                bound += product_bound(a.lowered, b.lowered);
+            // Three dot products plus six cross products.
+            bra_.push_back({i, j, 9 * scale * bound});
+        }
+    }
     // Cache canonical bra rows up to a fixed budget. Remaining rows
     // are contracted directly with the same quadrature.
     std::size_t bytes = 0;
-    for (const auto& pair : pairs_.pairs)
+    for (const auto& pair : bra_)
     {
         if (bytes >= 512ULL * 1024 * 1024)
             break;
@@ -136,6 +170,8 @@ void DhfJK::mixed_row(const ShellBlockPair& pair, std::vector<Mixed>& row) const
     row.clear();
     for (const auto& ket : pairs_.pairs)
     {
+        if (pair.schwarz * ket.schwarz <= 1e-16)
+            continue;
         const auto& c = pairs_.blocks[ket.si];
         const auto& d = pairs_.blocks[ket.sj];
         const int stride = c.n_cart * d.n_cart;
@@ -209,10 +245,10 @@ std::pair<Matrix, Matrix> DhfJK::compute(const Matrix& density) const
         }
     };
     std::vector<Mixed> scratch;
-    for (std::size_t r = 0; r < pairs_.pairs.size(); ++r)
+    for (std::size_t r = 0; r < bra_.size(); ++r)
     {
         if (r >= cache_.size())
-            mixed_row(pairs_.pairs[r], scratch);
+            mixed_row(bra_[r], scratch);
         for (const auto& q : r < cache_.size() ? cache_[r] : scratch)
         {
             const C aa(q.s, q.z), ab(q.y, q.x);

@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/scf/internal/dhf_attraction.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
+#include "energy_sum.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -115,7 +116,13 @@ void DhfCycle::fock()
 {
     const auto [j, k] = jk->compute(P);
     const CMat v = j - k;
-    energy = real_trace_ji(H, P) + .5 * real_trace_ji(v, P) + v_nuc;
+    // A long naive trace can lose more than the energy gate between
+    // successive iterates. Hermiticity makes P_ji = conj(P_ij).
+    EnergySum total;
+    total.add(v_nuc);
+    for (std::size_t i = 0; i < P.size(); ++i)
+        total.add(std::real((H.data()[i] + .5 * v.data()[i]) * std::conj(P.data()[i])));
+    energy = total.value();
     F = H + v;
     hermitize(F);
     if (measure_gradient)

@@ -29,6 +29,7 @@ class DhfJK
     ExactJK ll_;
     ShellBlockPairList pairs_;
     std::vector<Derivative> derivatives_;
+    std::vector<ShellBlockPair> bra_;
     std::vector<std::vector<Mixed>> cache_;
 };
 } // namespace ATV::cpu::scf::internal
