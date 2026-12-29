@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -41,8 +42,9 @@ class StaticForces : public Evaluate
 
     /// Publish the geometry-optimization metrics of an accepted point: its
     /// energy and forces on the free atoms, and the change since the last
-    /// point unless this is the first one.
-    void measure(const Frame& at, bool first);
+    /// point unless this is the first one. Pass sorted free_axes offsets to
+    /// restrict the metrics to free Cartesian components.
+    void measure(const Frame& at, bool first, std::optional<std::span<const std::size_t>> free = std::nullopt);
     /// Let the criteria decide on the published metrics.
     Verdict judge(BigInt iteration, const Frame& at);
 

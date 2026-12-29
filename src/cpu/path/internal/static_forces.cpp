@@ -85,10 +85,10 @@ void StaticForces::evaluate(Frame& at, BigInt step)
         units::annotate(at, units::frame_profile(work));
 }
 
-void StaticForces::measure(const Frame& at, bool first)
+void StaticForces::measure(const Frame& at, bool first, std::optional<std::span<const std::size_t>> free)
 {
     const int n = at.nlocal();
-    const auto mobile = cpu::minimizer::internal::mobile_count(at, false);
+    const auto mobile = free ? std::nullopt : cpu::minimizer::internal::mobile_count(at, false);
     const int* fixed = mobile ? at.span(ATV::minimizer::kAtomFixed).data() : nullptr;
     double force_max = 0;
     double force_sum = 0;
@@ -102,24 +102,34 @@ void StaticForces::measure(const Frame& at, bool first)
         f[d] = at.span(kForce[d]).data();
         last_[d].resize(n);
     }
+    std::size_t j = 0;
     for (int i = 0; i < n; ++i)
     {
         if (fixed && fixed[i])
             continue;
         double force2 = 0;
         double move2 = 0;
-        for (int d = 0; d < 3; ++d)
-        {
+        const auto accumulate = [&](std::size_t d) {
             const double move = x[d][i] - last_[d][i];
             force2 += f[d][i] * f[d][i];
             move2 += move * move;
+        };
+        if (free)
+        {
+            while (j < free->size() && (*free)[j] / 3 == static_cast<std::size_t>(i))
+                accumulate((*free)[j++] % 3);
+        }
+        else
+        {
+            for (int d = 0; d < 3; ++d)
+                accumulate(d);
         }
         force_max = std::max(force_max, force2);
         force_sum += force2;
         move_max = std::max(move_max, move2);
         move_sum += move2;
     }
-    const double axes = std::max(1, 3 * mobile.value_or(n));
+    const double axes = free ? std::max<std::size_t>(1, free->size()) : std::max(1, 3 * mobile.value_or(n));
     auto& m = metrics();
     const double energy = at.meta.get(kEnergy);
     m.energy_change = first ? std::numeric_limits<double>::max() : std::abs(energy - m.energy);

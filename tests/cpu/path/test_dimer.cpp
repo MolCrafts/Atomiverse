@@ -5,6 +5,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/path/dimer.h"
@@ -178,7 +179,7 @@ TEST(Dimer, RunRequiresAgreementWithAddedCriterion)
     EXPECT_FALSE(strict.converged());
 }
 
-TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndFixedAtoms)
+TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndNoFreeAxes)
 {
     cpu::Frame f(1);
     Dimer d;
@@ -188,6 +189,7 @@ TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndFixedAtoms)
     EXPECT_THROW(d.run(f, 1), std::domain_error);
     f.span(kAtom_y)[0] = 0;
     f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.span(minimizer::kAtomFixed)[0] = 1;
     EXPECT_THROW(d.run(f, 1), std::invalid_argument);
 }
 } // namespace
