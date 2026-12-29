@@ -318,6 +318,12 @@ void bind_method(nb::module_& m, const char* name)
 
     if constexpr (std::is_same_v<Method, GpwDft>)
     {
+        method.def("mp2", &correlate<&GpwDft::mp2, Handle, std::optional<int>, bool, double, double>,
+                   nb::arg("max_virt") = nb::none(), nb::arg("ri") = true, nb::arg("os_scale") = 1.0,
+                   nb::arg("ss_scale") = 1.0,
+                   "Return a GpwMp2Result snapshot after converged diagonalization with fixed occupations. "
+                   "max_virt caps virtuals per spin and k point. Explicit meshes require RI. "
+                   "Finite os_scale and ss_scale weight the unscaled spin components in e_corr.");
         method.def("direct_rpa", &correlate<&GpwDft::direct_rpa, Handle, std::optional<int>, bool>,
                    nb::arg("max_virt") = nb::none(), nb::arg("ri") = true,
                    "After a converged canonical calc_energy(frame) with fixed occupations, "
@@ -703,6 +709,16 @@ void bind_gpw(nb::module_& m)
         .def_ro("fixed_rks_columns", &Summary::fixed_rks_columns,
                 "Doubly occupied columns per fixed RKS mesh point. Empty for "
                 "Gamma-only, UKS or smeared calculations.");
+    nb::class_<Mp2Result>(m, "GpwMp2Result", "MP2 doubles on KS orbitals. Energies in Hartree per cell.")
+        .def_ro("e_corr_os", &Mp2Result::e_corr_os)
+        .def_ro("e_corr_ss", &Mp2Result::e_corr_ss)
+        .def_ro("e_corr", &Mp2Result::e_corr)
+        .def_ro("e_scf", &Mp2Result::e_scf)
+        .def_ro("e_total", &Mp2Result::e_total)
+        .def_ro("n_occ", &Mp2Result::n_occ)
+        .def_ro("n_virt", &Mp2Result::n_virt)
+        .def_ro("n_kpts", &Mp2Result::n_kpts)
+        .def_ro("ri", &Mp2Result::ri);
     nb::class_<RpaResult>(m, "GpwRpaResult", "Direct RPA snapshot. Energies and roots in Hartree.")
         .def_ro("e_corr", &RpaResult::e_corr)
         .def_ro("e_scf", &RpaResult::e_scf)

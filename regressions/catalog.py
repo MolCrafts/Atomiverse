@@ -1558,6 +1558,27 @@ def _sdk_mixture():
     return replace(system, types=np.arange(len(system.numbers)) % 3)
 
 
+def _hydrogen_cluster(n):
+    xyz = np.array([[1, 1, 1], [1.7, 1.2, 1.1], [2.7, 2.6, 2.5], [3.3, 2.9, 2.7]])
+    return System(np.ones(n, dtype=int), xyz[:n], cell=4.2 * np.eye(3))
+
+
+def _gpw_scs_mp2(frame):
+    method = _gpw()
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    return method.mp2(os_scale=1.2, ss_scale=1 / 3).e_corr * HARTREE
+
+
+def _gpw_ump2(frame):
+    method = _gpw()
+    method.set_spin(2, 1)
+    method.set_k_points(atv.gpw.MonkhorstPack((3, 1, 1), time_reversal=False))
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    return method.mp2().e_corr * HARTREE
+
+
 def _gpw_rpa(frame):
     method = _gpw()
     method.build(frame)
@@ -1985,6 +2006,8 @@ METHODS = [
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("gpw-scs-mp2", lambda: _hydrogen_cluster(4), energy_only(_gpw_scs_mp2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("gpw-ump2", lambda: _hydrogen_cluster(3), energy_only(_gpw_ump2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),

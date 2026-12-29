@@ -342,7 +342,17 @@ For the eight-atom case on one AMD EPYC 9655 core, the best of five alternating 
 | `gpw.water-cpu` | `gpw/gpw_cpu.cpp` | GPW | `energy forces` | one PBE `calc_energy` or `calc_forces` of an isolated water molecule in a 10 Å box at 400 Ry. `--param tol` (1e-7), `max_iter` (100). Checks: energy and forces against CP2K. |
 | `gpw.si-kpoints-cpu` | `gpw/gpw_cpu.cpp` | GPW | `multigrid single-grid` | one PBE `calc_energy` of the four-atom silicon cell on a 2×2×2 mesh at 150 Ry, on four density grids or one. `--param tol` (1e-8), `max_iter` (60). Check: energy against CP2K with the same number of grids. |
 | `gpw.products-cpu` | `gpw/gpw_cpu.cpp` | GPW | `collocate integrate` | `--steps` (200) passes over 36 groups of Gaussian products of s, p and d shells and one 48³ grid, on one thread. Check: the integrals over all space in closed form. |
+| `gpw.mp2-cpu` | `gpw/mp2_cpu.cpp` | GPW | `full-mesh` | one `mp2()` call after PBE convergence on six periodic hydrogen dimers, 320 Ry, 6 occupied and 18 virtual orbitals at each of three k points. Checks both spin contributions against PySCF KMP2. |
 | `gpw.rpa-cpu` | `gpw/correlation_cpu.cpp` | GPW | `gamma` | one `direct_rpa()` call after PBE convergence on eight periodic hydrogen dimers, 320 Ry, all 192 transitions. Checks the correlation energy against CP2K RI-RPA. |
+
+For 12 H atoms (3 × 2 × 1 dimers, 5 Bohr spacing), alternate
+`atv_perf run --case gpw.mp2-cpu --threads 1 --warmup 0 --repeats 1`
+with PySCF 2.15.1 `kmp2.kernel(..., with_t2=False)` on one thread.
+Use PBE, DZV-GTH-PADE, GTH-PBE-q1, a 90 × 60 × 30 FFT grid, Γ and
+±⅓ along the first reciprocal axis, SCF energy and residual tolerances
+of 1e-10 and no exchange-divergence correction. After a warm-up pair,
+the best of five pairs on AMD EPYC 9655 took 9.05177 s for Atomiverse
+and 48.3078 s for PySCF, excluding SCF.
 
 For the 16-atom row in [results.csv](../results.csv), run
 `OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 atv_perf run --case gpw.rpa-cpu --warmup 0 --repeats 1`
