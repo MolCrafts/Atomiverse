@@ -2876,7 +2876,7 @@ Active repulsion with positive ε requires distinct endpoint positions in
 that molecular image. Violating either condition raises `RuntimeError`.
 
 Ordinary pair cutoffs and exclusions leave the bonded repulsion active.
-When adding a 9–6 `potentials.pair.SDK`, supply the bonds and set `special=(0, 0, 1)`
+When adding `potentials.pair.SDK`, supply the bonds and set `special=(0, 0, 1)`
 to exclude ordinary 1–2 and 1–3 interactions. Keeping the ordinary 1–3
 weight at one adds its pair energy separately.
 
@@ -3180,20 +3180,33 @@ unsupported.
 
 #### SDK pairs
 
-Use `atomiverse.potentials.pair.SDK(epsilon, sigma, cutoff)` for the SPICA `lj9_6` interaction.
-The unshifted energy is 6.75 ε [(σ/r)⁹ − (σ/r)⁶]. The well depth ε is
-nonnegative in run energy units. The zero crossing σ and cutoff are
-positive lengths in run units. At or beyond the cutoff the pair contributes
-zero. Set `shift=True` to subtract the cutoff energy without changing forces.
-The default is unshifted. There is no tail correction. Register `potentials.angle.SDK` separately for bonded repulsion.
+Use `atv.potentials.pair.SDK(epsilon, sigma, cutoff)` for a uniform 9–6 well.
+For a mixture, pass a dictionary and a default cutoff. Give every unordered
+pair of zero-based `atoms.type_id` values once, including the diagonals.
+There is no mixing rule. A row holds `(label, epsilon, sigma)` and may end
+with a cutoff override. Choose `lj9_6`, `lj12_4`, `lj12_5` or `lj12_6` per
+row. Omitting the label selects 9–6.
 
-For local MD or Evaluate, give every unordered pair of zero-based
-`atoms.type_id` values once, including the diagonals. There is no mixing.
-Each entry holds `[epsilon, sigma]` and an optional third value overriding
-the cutoff. Cover the largest radius with the neighbor list. For bonded
-systems, `special=(0, 0.25, 0.75)` excludes 1–2 neighbors and scales
-1–3 and 1–4 interactions. Each weight ranges from zero to one and defaults
-to one. Supply the frame's `bonds` block for these relationships.
+For powers $n,m$ in the label, the unshifted potential inside the cutoff is
+
+$$
+U(r) = \frac{n}{n-m}\left(\frac{n}{m}\right)^{m/(n-m)}
+\epsilon\left[(\sigma/r)^n-(\sigma/r)^m\right].
+$$
+
+The minimum is $-\epsilon$ at $r=\sigma(n/m)^{1/(n-m)}$. Supply finite
+values in run units, with nonnegative well depth and positive zero crossing
+and cutoff. The pair contributes zero at and beyond its cutoff. By default
+the energy is unshifted. Set `shift=True` to subtract each pair's cutoff
+energy without changing its force. There is no tail correction.
+
+With `MD` or `Evaluate`, cover the largest radius with the neighbor list.
+For bonded systems, supply the frame's `bonds` block. Each `special` weight
+is in [0, 1] and defaults to one. For example, `special=(0, 0.25, 0.75)`
+excludes 1–2 pairs and scales the shifted energy, force and virial of 1–3
+and 1–4 pairs by 0.25 and 0.75. Active pairs require distinct positions.
+Register `potentials.angle.SDK` separately for bonded repulsion. Its endpoint
+cutoff stays at the minimum regardless of the pair cutoff.
 
 ```python
 import atomiverse as atv
@@ -3214,7 +3227,11 @@ atoms.insert("z", np.array([4.0, 4.0]))
 frame["atoms"] = atoms
 
 pair = atv.potentials.pair.SDK(
-    {(0, 0): [1, 1], (0, 1): [1.2, 0.95, 2.5], (1, 1): [0.8, 1.1]},
+    {
+        (0, 0): [1, 1],
+        (1, 0): ("lj12_5", 1.2, 0.95, 2.5),
+        (1, 1): ("lj12_4", 0.8, 1.1),
+    },
     cutoff=3.0,
     shift=True,
 )

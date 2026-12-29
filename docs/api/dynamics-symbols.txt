@@ -78,6 +78,7 @@
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairMieCut
 ::: ATV::cpu::PairSDK
+::: ATV::cpu::PairSDK::Coefficient
 ::: ATV::cpu::PairTable
 ::: ATV::cpu::PairZBL
 ::: ATV::cpu::PeriodicFMM

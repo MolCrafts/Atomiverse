@@ -15,10 +15,13 @@
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include <stdexcept>
+#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/internal/lj_force_switch.h"
@@ -106,16 +109,30 @@ void bind_potentials(nb::module_& m)
              nb::arg("special") = Weights{1, 1, 1})
         .def_prop_ro(
             "cutoff", [](const Mie& p) { return p.pair_cutoff(); }, "Largest interaction radius in run length units.");
+    using SDKRow =
+        std::variant<std::tuple<double, double>, std::tuple<double, double, double>,
+                     std::tuple<std::string, double, double>, std::tuple<std::string, double, double, double>>;
     nb::class_<cpu::PairSDK>(m, "PairSDK",
-                             "SDK 9-6 in run units. Supply epsilon, sigma, cutoff or a complete "
-                             "zero-based {(i,j): [epsilon, sigma, optional cutoff]} table and "
-                             "cutoff. "
-                             "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and "
-                             "1-4 pairs.")
+                             "SDK wells in run units. Supply epsilon, sigma, cutoff for 9-6 or a complete "
+                             "zero-based {(i,j): (label, epsilon, sigma[, cutoff])} table and default cutoff. "
+                             "Choose lj9_6, lj12_4, lj12_5 or lj12_6 per row. Omitting the label selects lj9_6. "
+                             "Shift subtracts the cutoff energy. Special weights scale energy, force and virial "
+                             "for bonded 1-2, 1-3 and 1-4 pairs.")
         .def(nb::init<double, double, double, bool, Weights>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
              nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
-        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, bool, Weights>(),
-             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(
+            "__init__",
+            [](cpu::PairSDK* self, const std::map<std::pair<int, int>, SDKRow>& coeffs, double cutoff, bool shift,
+               Weights special) {
+                using Coefficient = cpu::PairSDK::Coefficient;
+                std::map<std::pair<int, int>, Coefficient> table;
+                for (const auto& [key, row] : coeffs)
+                    table.emplace(
+                        key,
+                        std::visit([](const auto& values) { return std::make_from_tuple<Coefficient>(values); }, row));
+                new (self) cpu::PairSDK(table, cutoff, shift, special);
+            },
+            nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
         .def_prop_ro(
             "cutoff", [](const cpu::PairSDK& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
