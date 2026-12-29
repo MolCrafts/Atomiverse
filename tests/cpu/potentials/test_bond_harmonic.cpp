@@ -30,6 +30,20 @@ TEST(BondHarmonic, ConstructorRequiresEqualTableLengths)
     EXPECT_NO_THROW(cpu::BondHarmonic({}, {}));
 }
 
+TEST(BondHarmonic, LaunchRejectsCountsOutsideBondStorage)
+{
+    auto frame = pot_test::jittered_chain(2, 1., 12.);
+    cpu::Context ctx;
+    cpu::BondHarmonic bond({1.}, {1.});
+    for (int count : {-1, static_cast<int>(frame.meta.get(kBondPerAtom)) + 1})
+    {
+        frame.span(kAtom_num_bond)[0] = count;
+        bond.build({ctx, frame});
+        EXPECT_THROW(bond.launch({ctx, frame}), std::runtime_error);
+        bond.destroy({ctx, frame});
+    }
+}
+
 TEST(BondHarmonic, LaunchRejectsUnrepresentedTypesBeforeAccumulation)
 {
     for (int type : {-1, 1, 17, 0})

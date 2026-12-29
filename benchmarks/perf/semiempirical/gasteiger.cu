@@ -56,7 +56,7 @@ void fluorinated_alkane(Session& s)
                       "neutral fluoroalkane");
 }
 
-ATV_PERF_CASE(s, {"semiempirical.gasteiger.cpu",
+ATV_PERF_CASE(s, {"semiempirical.gasteiger-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "PEOE on a fluoroalkane, size in carbons",
@@ -66,7 +66,7 @@ ATV_PERF_CASE(s, {"semiempirical.gasteiger.cpu",
 {
     fluorinated_alkane<cpu::Evaluate, cpu::semiempirical::GasteigerCharges>(s);
 }
-ATV_PERF_CASE(s, {"semiempirical.gasteiger.cuda",
+ATV_PERF_CASE(s, {"semiempirical.gasteiger-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "PEOE on a fluoroalkane, size in carbons",

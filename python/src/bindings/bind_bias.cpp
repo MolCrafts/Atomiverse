@@ -7,6 +7,10 @@
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 
+#ifdef ATV_HAS_MD
+#include "atomiverse/cpu/bias/abf.h"
+#include <nanobind/stl/vector.h>
+#endif
 #include "atomiverse/cpu/bias/angle_cv.h"
 #include "atomiverse/cpu/bias/dihedral_cv.h"
 #include "atomiverse/cpu/bias/distance_cv.h"
@@ -53,6 +57,27 @@ void bind_bias(nb::module_& m)
                 new (self) RmsdCV(ATV::cpu::from_molpy_for_run(*frame, "metal"));
             },
             "reference"_a);
+#ifdef ATV_HAS_MD
+    nb::class_<ABF, ATV::cpu::Component>(m, "ABF",
+                                         "Adaptive biasing force for an unconstrained distance in top-level Verlet MD. "
+                                         "Sample [lower, upper) in run length units at positive run temperature. "
+                                         "Keep upper within the minimum-image inradius throughout the run. "
+                                         "The shell term ignores periodic clipping. "
+                                         "Ramp from half to full_samples per bin. Potential energy stays physical.")
+        .def(nb::init<DistanceCV, double, double, int, double, ATV::BigInt>(), "cv"_a, "lower"_a, "upper"_a, "bins"_a,
+             "temperature"_a, "full_samples"_a)
+        .def_prop_ro("cv", &ABF::cv, "Independent copy of the tagged distance.")
+        .def_prop_ro("lower", &ABF::lower, "Inclusive lower bound in run length units.")
+        .def_prop_ro("upper", &ABF::upper, "Exclusive upper bound in run length units.")
+        .def_prop_ro("bins", &ABF::bins, "Number of uniform bins.")
+        .def_prop_ro("temperature", &ABF::temperature, "Temperature in run units for the shell term.")
+        .def_prop_ro("full_samples", &ABF::full_samples, "Samples per bin needed for full feedback.")
+        .def("counts", &ABF::counts, "Return a snapshot of production sample counts.")
+        .def("mean_forces", &ABF::mean_forces, "Return a snapshot of radial mean forces including 2 kBT/r.")
+        .def("last_cv", &ABF::last_cv, "Return the last distance in run length units.")
+        .def("last_bias_force", &ABF::last_bias_force, "Return the signed radial correction in run force units.")
+        .def_prop_ro("device", [](const ABF&) { return "cpu"; });
+#endif
     nb::class_<HarmonicBias, ATV::cpu::Component>(m, "HarmonicBias",
                                                   "Own a copy of cv and add k*(cv-center)**2/2. Use positive k in run "
                                                   "energy per squared CV unit. Torsion differences are unwrapped.")
