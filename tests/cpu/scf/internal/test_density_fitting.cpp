@@ -367,6 +367,8 @@ TEST(DensityFitting, JkGradientUnequalSpinsH3)
                                       {-0.3082838941394624, 0.04059705600318119, -0.14438359397172013},
                                       {0.014059314428410219, -0.18225528531471424, -0.09444292113433402}};
     for (int i = 0; i < 3; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             expect_pin(g(i, d), expected[i][d], "H3 doublet");
+    }
 }

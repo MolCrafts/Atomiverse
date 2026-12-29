@@ -52,9 +52,13 @@ ATV_PERF_CASE(s, {"scf.hf-ri-jk-cpu",
     };
     auto call = [&] {
         if (radical)
+        {
             solve(UHF{BasisSet::Def2SVP, 5 * count, 5 * count - 1});
+        }
         else
+        {
             solve(RHF{BasisSet::Def2SVP});
+        }
     };
     s.warmup(call);
     s.measure(1, "call", call);

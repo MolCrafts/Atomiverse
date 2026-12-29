@@ -134,8 +134,10 @@ void MeanFieldMethod<D>::compute_gradient_(const Frame& frame, bool did_converge
     if constexpr (std::is_same_v<D, RHF>)
         molecular_hf = !static_cast<const D*>(this)->periodic();
     if (fitted && (ri_ != RI::JK || !molecular_hf))
+    {
         throw std::runtime_error(
             "MeanFieldMethod: analytic forces with density fitting require molecular RHF or UHF and RI::JK.");
+    }
     // The D4 flag carries into the gradient: `e_total_` above
     // already includes E_disp, so the force must include −∂E_disp/∂R.
     internal::ScfGradient gradient{method_,   spin_,      xc_type_,    grid_level_,

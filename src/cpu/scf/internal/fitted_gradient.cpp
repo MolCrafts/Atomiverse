@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <exception>
 #include <numbers>
 #include <stdexcept>
 #include <vector>
@@ -60,16 +61,153 @@ OccupiedPairs transform_pairs(const IntegralView& ints, const RealMatrix& occupi
             gemm('T', 'N', o, k * o, n, 1.0, C.data(), n, half.data(), n, 0.0, h.data(), o);
             int pair = 0;
             for (int i = 0; i < o; ++i)
+            {
                 for (int j = 0; j <= i; ++j, ++pair)
+                {
                     for (int u = 0; u < k; ++u)
+                    {
                         X(p + u, pair) =
                             (i == j ? 1.0 : std::numbers::sqrt2) * h[(static_cast<std::size_t>(i) * k + u) * o + j];
+                    }
+                }
+            }
         }
     }
     const double one = 1.0;
     dtrmm_("L", "L", "T", "N", &m, &count, &one, W.data(), &m, X.data(), &m);
     return {std::move(C), std::move(X)};
 }
+// One worker owns the transient weights and the Rys derivative buffers.
+class ShellPanel
+{
+    std::vector<double> spherical;
+    std::vector<double> weights;
+    std::vector<double> block;
+    std::vector<double> half;
+    std::vector<double> deriv;
+
+  public:
+    void metric(std::size_t ip, const std::vector<native::ShellBlock>& aux, const std::vector<int>& atom_of,
+                const std::vector<int>& offsets, const std::vector<RealMatrix>& transforms,
+                const RealMatrix& metric_weight, xt::xtensor<double, 2>& grad)
+    {
+        const DummyS dummy;
+        const auto& P = aux[ip];
+        const auto unit = dummy.block(P.center);
+        const int atom = atom_of[P.ao_start];
+        const int p0 = offsets[ip];
+        const int ns = 2 * P.l + 1;
+        const int nc = P.n_cart;
+        const auto& U = transforms[ip];
+        const int m = static_cast<int>(metric_weight.shape(0));
+        // Only off-atom blocks move. The reflected half cancels 1/2.
+        for (std::size_t iq = 0; iq < ip; ++iq)
+        {
+            const auto& Q = aux[iq];
+            const int other = atom_of[Q.ao_start];
+            if (atom == other)
+                continue;
+            const int nq = 2 * Q.l + 1;
+            const int size = nc * Q.n_cart;
+            half.resize(static_cast<std::size_t>(nc) * nq);
+            weights.resize(size);
+            gemm('N', 'N', nc, nq, ns, 1.0, U.data(), nc, &metric_weight(p0, offsets[iq]), m, 0.0, half.data(), nc);
+            gemm('N', 'T', Q.n_cart, nc, nq, 1.0, transforms[iq].data(), Q.n_cart, half.data(), nc, 0.0, weights.data(),
+                 Q.n_cart);
+            deriv.assign(static_cast<std::size_t>(3) * size, 0.0);
+            native::rys_eri_block_deriv(P, unit, Q, dummy.block(Q.center), 0, deriv.data());
+            for (int d = 0; d < 3; ++d)
+            {
+                double value = 0;
+                for (int i = 0; i < size; ++i)
+                    value += weights[i] * deriv[d * size + i];
+                grad(atom, d) += value;
+                grad(other, d) -= value;
+            }
+        }
+    }
+
+    void ao_weights(const std::vector<OccupiedPairs>& spins, const std::vector<double>& q, double multiplicity, int n,
+                    int p0, const RealMatrix& U)
+    {
+        const int ns = static_cast<int>(U.shape(1));
+        const int nc = static_cast<int>(U.shape(0));
+        // dE₂/dT_P = Σσ Cσ (q_P I − Xσ,P) Cσᵀ. Transform one
+        // auxiliary shell at a time to the Cartesian kernel order.
+        const int nn = n * n;
+        spherical.assign(static_cast<std::size_t>(nn) * ns, 0.0);
+        for (const auto& [C, X] : spins)
+        {
+            const int o = static_cast<int>(C.shape(1));
+            block.resize(static_cast<std::size_t>(o) * o);
+            half.resize(static_cast<std::size_t>(n) * o);
+            for (int u = 0; u < ns; ++u)
+            {
+                int pair = 0;
+                for (int i = 0; i < o; ++i)
+                {
+                    for (int j = 0; j <= i; ++j, ++pair)
+                    {
+                        block[i * o + j] = block[j * o + i] =
+                            i == j ? q[p0 + u] - X(p0 + u, pair) : -X(p0 + u, pair) / std::numbers::sqrt2;
+                    }
+                }
+                gemm('N', 'N', n, o, o, multiplicity, C.data(), n, block.data(), o, 0.0, half.data(), n);
+                gemm('N', 'T', n, n, o, 1.0, half.data(), n, C.data(), n, 1.0,
+                     spherical.data() + static_cast<std::size_t>(u) * nn, n);
+            }
+        }
+        weights.resize(static_cast<std::size_t>(nn) * nc);
+        gemm('N', 'T', nc, nn, ns, 1.0, U.data(), nc, spherical.data(), nn, 0.0, weights.data(), nc);
+    }
+
+    void contract(const native::ShellBlock& A, const native::ShellBlock& B, const native::ShellBlock& P,
+                  const native::ShellBlock& unit, int a, int b, int atom, double factor, int n,
+                  xt::xtensor<double, 2>& grad)
+    {
+        const int nc = P.n_cart;
+        const int width = B.n_cart * nc;
+        const int size = A.n_cart * width;
+        // If two centers move together, translation invariance leaves
+        // only the derivative on the lone center.
+        const int lone = a == b ? 2 : a == atom ? 1 : b == atom ? 0 : -1;
+        const int axes = lone < 0 ? 9 : 3;
+        deriv.assign(static_cast<std::size_t>(axes) * size, 0.0);
+        if (lone < 0)
+        {
+            native::internal::rys_eri_block_deriv_abc(A, B, P, unit, deriv.data(),
+                                                      deriv.data() + static_cast<std::size_t>(3) * size,
+                                                      deriv.data() + static_cast<std::size_t>(6) * size);
+        }
+        else
+        {
+            native::rys_eri_block_deriv(A, B, P, unit, lone, deriv.data());
+        }
+        const int owners[] = {a, b, atom};
+        for (int axis = 0; axis < axes; ++axis)
+        {
+            double sum = 0;
+            for (int ia = 0; ia < A.n_cart; ++ia)
+            {
+                const auto* w = weights.data() + (static_cast<std::size_t>(A.ao_start + ia) * n + B.ao_start) * nc;
+                const auto* row =
+                    deriv.data() + static_cast<std::size_t>(axis) * size + static_cast<std::size_t>(ia) * width;
+                for (int t = 0; t < width; ++t)
+                    sum += w[t] * row[t];
+            }
+            sum *= factor;
+            if (lone < 0)
+            {
+                grad(owners[axis / 3], axis % 3) += sum;
+            }
+            else
+            {
+                grad(owners[lone], axis) += sum;
+                grad(owners[(lone + 1) % 3], axis) -= sum;
+            }
+        }
+    }
+};
 } // namespace
 
 xt::xtensor<double, 2> DensityFitting::jk_gradient(const IntegralView& ints, const RealMatrix& alpha,
@@ -97,8 +235,10 @@ xt::xtensor<double, 2> DensityFitting::jk_gradient(const IntegralView& ints, con
     {
         const int o = static_cast<int>(C.shape(1));
         for (int i = 0; i < o; ++i)
+        {
             for (int p = 0; p < m; ++p)
                 q[p] += multiplicity * X(p, i * (i + 3) / 2);
+        }
         linalg::internal::syrk_lower('N', m, static_cast<int>(X.shape(1)), multiplicity, X.data(), m, 1.0,
                                      metric_weight.data(), m);
     }
@@ -110,122 +250,53 @@ xt::xtensor<double, 2> DensityFitting::jk_gradient(const IntegralView& ints, con
     const DummyS dummy;
     const auto natoms = ints.atoms.size();
     std::vector<xt::xtensor<double, 2>> partial(omp_get_max_threads());
+    for (auto& g : partial)
+        g = xt::zeros<double>({natoms, std::size_t{3}});
+    std::vector<std::exception_ptr> failures(partial.size());
 #pragma omp parallel
     {
         auto& grad = partial[omp_get_thread_num()];
-        grad = xt::zeros<double>({natoms, std::size_t{3}});
-        std::vector<double> spherical, weights, block, half, deriv;
+
+        ShellPanel panel;
 #pragma omp for schedule(dynamic)
         for (std::size_t ip = 0; ip < aux.size(); ++ip)
         {
-            const auto& P = aux[ip];
-            const auto unit = dummy.block(P.center);
-            const int atom = aux_list_.atom_of[P.ao_start];
-            const int p0 = aux_sph_start_[ip];
-            const int ns = 2 * P.l + 1;
-            const int nc = P.n_cart;
-            const auto& U = aux_c2s_[ip];
-            // Only off-atom blocks move. The reflected half cancels 1/2.
-            for (std::size_t iq = 0; iq < ip; ++iq)
+            try
             {
-                const auto& Q = aux[iq];
-                const int other = aux_list_.atom_of[Q.ao_start];
-                if (atom == other)
-                    continue;
-                const int nq = 2 * Q.l + 1;
-                const int size = nc * Q.n_cart;
-                half.resize(nc * nq);
-                weights.resize(size);
-                gemm('N', 'N', nc, nq, ns, 1.0, U.data(), nc, &metric_weight(p0, aux_sph_start_[iq]), m, 0.0,
-                     half.data(), nc);
-                gemm('N', 'T', Q.n_cart, nc, nq, 1.0, aux_c2s_[iq].data(), Q.n_cart, half.data(), nc, 0.0,
-                     weights.data(), Q.n_cart);
-                deriv.assign(3 * size, 0.0);
-                native::rys_eri_block_deriv(P, unit, Q, dummy.block(Q.center), 0, deriv.data());
-                for (int d = 0; d < 3; ++d)
+                const auto& P = aux[ip];
+                const auto unit = dummy.block(P.center);
+                const int atom = aux_list_.atom_of[P.ao_start];
+                const int p0 = aux_sph_start_[ip];
+                const auto& U = aux_c2s_[ip];
+                panel.metric(ip, aux, aux_list_.atom_of, aux_sph_start_, aux_c2s_, metric_weight, grad);
+                panel.ao_weights(spins, q, multiplicity, n, p0, U);
+                for (std::size_t k = 0; k < pairs_.size(); ++k)
                 {
-                    double value = 0;
-                    for (int i = 0; i < size; ++i)
-                        value += weights[i] * deriv[d * size + i];
-                    grad(atom, d) += value;
-                    grad(other, d) -= value;
+                    if (q_pair_[k] * q_aux_[ip] < kSchwarzThr)
+                        continue;
+                    const auto [i, j] = pairs_[k];
+                    const auto& A = orb[i];
+                    const auto& B = orb[j];
+                    const int a = ints.shell_atom[A.ao_start];
+                    const int b = ints.shell_atom[B.ao_start];
+                    if (a == b && b == atom)
+                        continue;
+                    panel.contract(A, B, P, unit, a, b, atom, i == j ? 1.0 : 2.0, n, grad);
                 }
             }
-
-            // dE₂/dT_P = Σσ Cσ (q_P I − Xσ,P) Cσᵀ. Transform one
-            // auxiliary shell at a time to the Cartesian kernel order.
-            const int nn = n * n;
-            spherical.assign(static_cast<std::size_t>(nn) * ns, 0.0);
-            for (const auto& [C, X] : spins)
+            catch (...)
             {
-                const int o = static_cast<int>(C.shape(1));
-                block.resize(o * o);
-                half.resize(n * o);
-                for (int u = 0; u < ns; ++u)
-                {
-                    int pair = 0;
-                    for (int i = 0; i < o; ++i)
-                        for (int j = 0; j <= i; ++j, ++pair)
-                            block[i * o + j] = block[j * o + i] =
-                                i == j ? q[p0 + u] - X(p0 + u, pair) : -X(p0 + u, pair) / std::numbers::sqrt2;
-                    gemm('N', 'N', n, o, o, multiplicity, C.data(), n, block.data(), o, 0.0, half.data(), n);
-                    gemm('N', 'T', n, n, o, 1.0, half.data(), n, C.data(), n, 1.0,
-                         spherical.data() + static_cast<std::size_t>(u) * nn, n);
-                }
-            }
-            weights.resize(static_cast<std::size_t>(nn) * nc);
-            gemm('N', 'T', nc, nn, ns, 1.0, U.data(), nc, spherical.data(), nn, 0.0, weights.data(), nc);
-            for (std::size_t k = 0; k < pairs_.size(); ++k)
-            {
-                if (q_pair_[k] * q_aux_[ip] < kSchwarzThr)
-                    continue;
-                const auto [i, j] = pairs_[k];
-                const auto& A = orb[i];
-                const auto& B = orb[j];
-                const int a = ints.shell_atom[A.ao_start];
-                const int b = ints.shell_atom[B.ao_start];
-                if (a == b && b == atom)
-                    continue;
-                const int width = B.n_cart * nc;
-                const int size = A.n_cart * width;
-                // If two centers move together, translation invariance leaves
-                // only the derivative on the lone center.
-                const int lone = a == b ? 2 : a == atom ? 1 : b == atom ? 0 : -1;
-                const int axes = lone < 0 ? 9 : 3;
-                deriv.assign(axes * size, 0.0);
-                if (lone < 0)
-                    native::internal::rys_eri_block_deriv_abc(A, B, P, unit, deriv.data(), deriv.data() + 3 * size,
-                                                              deriv.data() + 6 * size);
-                else
-                    native::rys_eri_block_deriv(A, B, P, unit, lone, deriv.data());
-                const int owners[] = {a, b, atom};
-                for (int axis = 0; axis < axes; ++axis)
-                {
-                    double sum = 0;
-                    for (int ia = 0; ia < A.n_cart; ++ia)
-                    {
-                        const auto* w =
-                            weights.data() + (static_cast<std::size_t>(A.ao_start + ia) * n + B.ao_start) * nc;
-                        const auto* row = deriv.data() + axis * size + ia * width;
-                        for (int t = 0; t < width; ++t)
-                            sum += w[t] * row[t];
-                    }
-                    sum *= i == j ? 1.0 : 2.0;
-                    if (lone < 0)
-                        grad(owners[axis / 3], axis % 3) += sum;
-                    else
-                    {
-                        grad(owners[lone], axis) += sum;
-                        grad(owners[(lone + 1) % 3], axis) -= sum;
-                    }
-                }
+                failures[omp_get_thread_num()] = std::current_exception();
             }
         }
     }
     xt::xtensor<double, 2> result = xt::zeros<double>({natoms, std::size_t{3}});
-    for (const auto& g : partial)
-        if (g.size())
-            result += g;
+    for (std::size_t i = 0; i < partial.size(); ++i)
+    {
+        if (failures[i])
+            std::rethrow_exception(failures[i]);
+        result += partial[i];
+    }
     ATV_DEBUG("[df] gradient derivative contractions ms={:.1f}", elapsed_ms(t_integrals));
     return result;
 }

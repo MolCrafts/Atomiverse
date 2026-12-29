@@ -1030,7 +1030,9 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     const auto t_two_e = LogClock::now();
     xt::xtensor<double, 2> grad_two_e = xt::zeros<double>({natm, 3});
     if (fitted)
+    {
         grad_two_e = *fitted;
+    }
     else if (generalized)
     {
         accumulate_two_electron_gradient(grad_two_e, integrals, P, *generalized_det, method_, spin_, xc_type_);
