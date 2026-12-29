@@ -457,20 +457,20 @@ class SubspaceHamiltonian
         size_ = size;
     }
 
-    /// Combine rows with @p bands eigenvectors c starting at @p first. H is fixed during
+    /// Combine rows with @p count eigenvectors c starting at @p first. H is fixed during
     /// the solve, so H(Vc) = (HV)c. The ordinary transpose keeps Bloch phases.
-    void rotate(const std::vector<Complex>& rows_in, int bands, Complex* output, int first = 0) const
+    void rotate(const std::vector<Complex>& rows_in, int count, Complex* output, int first = 0) const
     {
         const auto* in = reinterpret_cast<const double*>(rows_in.data());
         auto* out = reinterpret_cast<double*>(output);
         if (real_)
         {
             const int rows = 2 * ng_;
-            dgemm_("N", "N", &rows, &bands, &size_, one, in, &rows,
+            dgemm_("N", "N", &rows, &count, &size_, one, in, &rows,
                    real_vectors_.data() + static_cast<std::size_t>(first) * size_, &size_, zero, out, &rows);
             return;
         }
-        zgemm_("N", "T", &ng_, &bands, &size_, one, in, &ng_, reinterpret_cast<const double*>(vectors_.data() + first),
+        zgemm_("N", "T", &ng_, &count, &size_, one, in, &ng_, reinterpret_cast<const double*>(vectors_.data() + first),
                &size_, zero, out, &ng_);
     }
 
@@ -799,13 +799,12 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
                 subspace.restart(n_sub);
             }
         }
-        if (n_sub < capacity)
-        {
-            const int start = n_sub;
-            n_sub = append_corrections_(ws, subspace.eigenvalues(), n_sub, capacity, partner);
-            if (n_sub == start)
-                break; // all bands converged / spanned — done
-        }
+        if (n_sub >= capacity)
+            continue;
+        const int start = n_sub;
+        n_sub = append_corrections_(ws, subspace.eigenvalues(), n_sub, capacity, partner);
+        if (n_sub == start)
+            break; // all bands converged / spanned — done
     }
     if (warm)
         step(ws, seeds, false, panel);
