@@ -60,17 +60,17 @@ Frame diatomic(int number, double bond, int count)
     return frame;
 }
 
-Frame hydrogen_and_waters(int count)
+Frame hydroxyl(int count)
 {
-    const Frame chain = waters(count);
-    Frame frame(1 + chain.nlocal());
-    frame.box = chain.box;
-    frame.span(kAtom_atomic_number)[0] = 1;
-    frame.span(kAtom_mass)[0] = 1.008;
-    frame.span(kAtom_x)[0] = -6.;
-    frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0.;
-    for (int i = 0; i < chain.nlocal(); ++i)
-        frame.copy_row_from(chain, i + 1, i);
+    Frame frame = diatomic(8, 0.97, count);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_x)[i] = -2.1;
+        frame.span(kAtom_z)[i] += 0.1;
+    }
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_mass)[0] = 15.999;
+    frame.span(kAtom_mass)[1] = 1.008;
     return frame;
 }
 
@@ -220,17 +220,14 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
-// atv_perf run --case scf.ump2-hessian-cpu --size 4 --threads 1
-// H + four waters (13 atoms), doublet STO-3G, ±1e-4 Bohr, best of five alternating calls.
-// AMD EPYC 9655, one thread each. Native 36.6226 s, Python 41.0077 s, PySCF 2.15.1 31.2960 s.
-ATV_CALL("ump2-hessian", hydrogen_and_waters, 3, {
-    const int pairs = 5 * ((frame.nlocal() - 1) / 3);
-    UHF hf{BasisSet::STO3G, pairs + 1, pairs};
+ATV_CALL("ump2-hessian", hydroxyl, 4, {
+    const int waters = (frame.nlocal() - 2) / 3;
+    UHF hf{BasisSet::STO3G, 5 * waters + 5, 5 * waters + 4};
     hf.set_init_guess(InitGuess::MINAO);
-    hf.set_convergence(1e-12, 1e-11);
-    hf.set_diis(4, 1);
+    hf.set_convergence(1e-12, 1e-12);
+    hf.set_diis(2, 1);
     hf.set_damping(0);
-    hf.set_max_iter(200);
+    hf.set_max_iter(1300);
     MP2 mp{hf};
     return magnitude(Hessian{mp}.run(frame).hessian);
 });
