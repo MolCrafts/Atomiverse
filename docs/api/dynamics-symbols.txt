@@ -46,6 +46,7 @@
 ::: ATV::cpu::mc::TransmutationMove
 ::: ATV::cpu::mc::WangLandau
 ::: ATV::cpu::mc::GeneralizedReptationMove
+::: ATV::cpu::md::Berendsen
 ::: ATV::cpu::md::AdaptiveTimestep
 ::: ATV::cpu::md::Brownian
 ::: ATV::cpu::md::ClassicalPolarization
