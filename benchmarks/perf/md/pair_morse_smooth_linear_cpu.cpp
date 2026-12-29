@@ -2,8 +2,7 @@
 // 50,653 atoms at 0.0177 Å⁻³, seed 20261029, 100 untimed 5 fs steps, types by tag parity.
 // Compare the same metal-unit snapshot with LAMMPS 22 Jul 2025 Update 4,
 // morse/smooth/linear 8.5, skin 0.3, run 0 pre yes post no with pair pressure.
-// AMD EPYC 9655, one thread, best of five alternating calls per comparison on 50,653 atoms.
-// Native 29.299 ms vs 57.483 ms. Python Evaluate.run 43.476 ms vs 55.859 ms.
+// Each sample covers four complete force evaluations.
 
 #include <map>
 #include <vector>
@@ -51,7 +50,7 @@ ATV_PERF_CASE(s, {"md.pair-morse-smooth-linear-cpu",
     eval.set_neighbor(cpu::NeighborList<>{liquid::kCutoff, 0.3});
     eval.set_evaluator(cpu::PairMorseSmoothLinear{coeffs, liquid::kCutoff});
     eval.build();
-    Timer timer(s, eval, frame, 1);
+    Timer timer(s, eval, frame, 4);
     timer.warmup();
     timer.measure();
     s.artifact("snapshot.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
