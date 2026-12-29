@@ -449,7 +449,11 @@ ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();
 });
-ATV_CALL("eom-ee-ccsd", waters, 6, {
+// atv_perf run --case scf.eom-ee-ccsd-cpu --size 9 --threads 1
+// Nine waters, Cartesian STO-3G, fresh RHF + CCSD + three singlets, AMD EPYC 9655.
+// Best of five alternating calls on one thread: native 33.018 s, Python 31.113 s,
+// PySCF 2.15.1 EOMEESinglet.kernel 52.772 s. Right residuals <= 1e-9 Ha.
+ATV_CALL("eom-ee-ccsd", waters, 9, {
     auto hf = rhf();
     hf.set_convergence(1e-11, 1e-9);
     const auto result = CCSD{hf}.eom_ee_ccsd(frame, 3);

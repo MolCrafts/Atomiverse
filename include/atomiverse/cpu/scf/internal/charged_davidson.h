@@ -35,7 +35,9 @@ class DavidsonBasis
     {
         const int m = size();
         linalg::RealMatrix rotation = xt::zeros<double>({m, count});
-        std::vector<Vector> columns, retained, products;
+        std::vector<Vector> columns;
+        std::vector<Vector> retained;
+        std::vector<Vector> products;
         for (int col = 0; col < count; ++col)
         {
             Vector x(m);
