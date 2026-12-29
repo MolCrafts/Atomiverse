@@ -126,7 +126,7 @@ scf.ghf,cpu,73 atoms,8,,,PySCF 2.15.1,,1.15,,2026-12-27
 scf.hf-damping,cpu,16 waters,,,,PySCF 2.15.1,,1.54,,2026-12-27
 scf.hf-diis,cpu,16 waters,,,,PySCF,,2.20,,2026-12-27
 scf.hf-ecp,cpu,12 atoms,,,,PySCF 2.15.1,,1.40,,2026-12-27
-scf.hf-guess,cpu,"Cl-(H2O)120, 2898 AOs, def2-SVP RHF MINAO seed",1,AMD EPYC 9655 96-Core Processor,0.823755,PySCF 2.15.1,6.99966,8.50,fa2520af0,2026-12-29
+scf.hf-guess,cpu,"Cl-(H2O)120, 2898 AOs, def2-SVP RHF MINAO seed",1,AMD EPYC 9655 96-Core Processor,0.88955,PySCF 2.15.1,7.8348,8.81,07467d5dc,2026-12-29
 scf.hf-level-shift,cpu,30 atoms,,,,PySCF,,1.13,,2026-12-27
 scf.hf-stability,cpu,32 waters,,,,PySCF,,4.12,,2026-12-27
 scf.hf-x2c,cpu,"16, 32 atoms",8,,,PySCF 11.918,,1.63,,2026-12-27
