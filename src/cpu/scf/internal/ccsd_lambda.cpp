@@ -105,6 +105,7 @@ void CcsdLambda::dress()
                 for (int b = 0; b < v; ++b)
                 {
                     direct_(i, a, j, b) = g_(i, o + a, j, o + b);
+                    integral_(i, j, a, b) = direct_(i, a, j, b);
                     crossed_(i, a, j, b) = g_(i, o + b, j, o + a);
                     pair_(i, a, j, b) = t(i, j, a, b);
                     swap_(i, a, j, b) = t(i, j, b, a);
@@ -173,20 +174,6 @@ void CcsdLambda::dress_ladders()
                 for (int j = 0; j < o; ++j)
                 {
                     hole_(k, l, i, j) = g_(k, i, l, j);
-                }
-            }
-        }
-    }
-#pragma omp parallel for
-    for (int k = 0; k < o; ++k)
-    {
-        for (int l = 0; l < o; ++l)
-        {
-            for (int c = 0; c < v; ++c)
-            {
-                for (int d = 0; d < v; ++d)
-                {
-                    integral_(k, l, c, d) = direct_(k, c, l, d);
                 }
             }
         }
