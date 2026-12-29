@@ -1,10 +1,14 @@
 /// @brief NVE steps of a binary liquid with mixed LJ sizes and cutoffs.
 // atv_perf run --case md.lj-mixing-cpu --variant sixthpower --size 36 --steps 100 --threads 1
 // Use md.lj-mixing-long-cpu for charges ±0.25 and ik PPPM (order 5, 64³, alpha 0.9).
-// --artifacts saves the initial positions and velocities in tag order for both Python drivers.
+// Repeat with --warmup 1 --repeats 1 --artifacts snapshots for five alternating trials.
+// The snapshot gives both Python drivers identical starting positions and velocities.
 // Alternate MD.run and LAMMPS 22 Jul 2025 Update 4 run 100 pre no post no after 100 warm-up
 // steps. Use lj/cut or lj/cut/coul/long 2.75, pair_modify shift yes, table 12 tabinner 0.75 for long,
 // neighbor skin 0.3, fix nve, dt 0.002 and thermo pe press every step.
+// AMD EPYC 9655, one thread, 46,656 atoms at density 0.8. Best times in seconds
+// (native, Python MD.run, LAMMPS) were (1.11980, 1.09916, 2.49422) for LJ
+// and (3.49002, 3.81360, 8.81894) for LJ with screened Coulomb and PPPM.
 #include "../components/host.h"
 #include "atomiverse/cpu/longrange/pppm.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"

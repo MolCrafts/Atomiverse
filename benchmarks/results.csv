@@ -71,6 +71,8 @@ md.gb-n,cpu,"50,653 atoms, periodic GBn with ACE, 10 Å cutoff",1,AMD EPYC 9655 
 md.gb-obc1,cpu,,,,,OpenMM,,3.53,,2026-12-27
 md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27
 md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
+md.lj-mixing,cpu,"46,656 atoms, sixthpower, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,1.1198,LAMMPS 22 Jul 2025 Update 4,2.49422,2.23,1a5e96972,2026-12-29
+md.lj-mixing-long,cpu,"46,656 atoms, sixthpower, PPPM 64³, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,3.49002,LAMMPS 22 Jul 2025 Update 4,8.81894,2.53,1a5e96972,2026-12-29
 md.lj-pme,cpu,"50,653 atoms",,,,LAMMPS 20250722,,7.48,,2026-12-27
 md.nanotube-stretch,cpu,"46,656 sites, four-bead chains, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.424087,LAMMPS 22 Jul 2025 Update 4,1.24801,2.94,c33979f19,2026-12-29
 md.pair-colloid,cpu,"50653 atoms, ternary colloid liquid, 8.5 Å cutoff, 4 force evaluations",1,AMD EPYC 9655 96-Core Processor,0.129911,LAMMPS 2025.7.22.4.0,0.287076,2.21,c9572a65c,2026-12-29
