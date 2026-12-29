@@ -73,8 +73,8 @@ void measure(Session& s, const Site (&sites)[N], std::array<double, 3> box, std:
     s.check_oracle("max_force_error", error, 0., 2e-6, 0., "Ha/Bohr", "PySCF 2.15.1 FFTDF");
 }
 
-// Two distorted waters (6 atoms), load 115–167. Native 7.00904 s,
-// Python 7.38832 s, PySCF 2.15.1 63.9073 s.
+// Two distorted waters (6 atoms), load 137–340. Native 7.62909 s,
+// Python 6.68326 s, PySCF 2.15.1 60.313 s.
 ATV_PERF_CASE(s, {"scf.krhf-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -103,8 +103,8 @@ ATV_PERF_CASE(s, {"scf.krhf-cpu",
     measure(s, sites, {5.5, 5.5, 11}, {35, 35, 75}, 0, -143.2052045079076, forces);
 }
 
-// Two OH radicals (4 atoms, 20 alpha and 16 beta), load 126–172.
-// Native 5.47584 s, Python 5.53431 s, PySCF 2.15.1 58.8253 s.
+// Two OH radicals (4 atoms, 20 alpha and 16 beta), load 156–338.
+// Native 4.91990 s, Python 4.77620 s, PySCF 2.15.1 73.3057 s.
 ATV_PERF_CASE(s, {"scf.kuhf-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
