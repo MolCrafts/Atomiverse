@@ -11,6 +11,10 @@ namespace ATV::cpu
 class Observer : public Component
 {
   public:
+    /// @brief Identify a measurement that can be run alone in Evaluate.
+    /// @return Primary metadata key, empty for observers requiring other terms.
+    [[nodiscard]] virtual std::string_view standalone_output() const { return {}; }
+
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
