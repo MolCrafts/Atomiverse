@@ -209,6 +209,13 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    nb::class_<cpu::REBO>(m, "REBO",
+                          "Second-generation reactive C/H bond order in metal units. Supply atomic_number "
+                          "and a neighbor list. Includes the internal dihedral, without dispersion.")
+        .def(nb::init<>())
+        .def_prop_ro("neighbor_cutoff", &cpu::REBO::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::REBO&) { return "cpu"; });
     nb::class_<cpu::Tersoff>(m, "Tersoff",
                              "Original Tersoff in metal units. File units must be metal if "
                              "declared. "

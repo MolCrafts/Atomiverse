@@ -947,6 +947,7 @@ _MD_EVALUATORS = (
     _cpp.PairMieCut,
     _cpp.PairZBL,
     _cpp.PairSDK,
+    _cpp.REBO,
     _cpp.StillingerWeber,
     _cpp.Tersoff,
 )

@@ -109,6 +109,7 @@
 ::: ATV::cpu::PbSphere
 ::: ATV::cpu::path::Rpmd
 ::: ATV::cpu::PimInducedDipole
+::: ATV::cpu::REBO
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
