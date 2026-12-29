@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <tuple>
 
 #include <xtensor-blas/xlinalg.hpp>
@@ -18,7 +19,7 @@ namespace
 using ATV::Vec3;
 using namespace ATV::cpu::fem;
 using Cell = std::array<Vec3, 8>;
-using Matrix = std::array<double, 24U * 24U>;
+using Matrix = std::array<double, std::size_t{24} * 24>;
 
 Vec3 rotate(const Vec3& v)
 {
