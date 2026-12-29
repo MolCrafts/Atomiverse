@@ -4,7 +4,10 @@
 /// Pulay + repulsive). There is no SCC shift and no γ term.
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "dftb0_lattice.h"
+#include "result_units.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -53,14 +56,14 @@ const DftbElementRow& element_row(int z)
 
 struct DFTB0::Workspace
 {
-    explicit Workspace(const Frame& f);
-    [[nodiscard]] bool matches(const Frame& f) const;
+    explicit Workspace(const Frame& f, const DFTB0& method);
+    [[nodiscard]] int update_basis(const Frame& f);
     void solve(const Frame& f, bool want_forces);
     void assemble(const Frame& f);
     void analytic_forces(const Frame& f);
 
     int n_at = 0, n_ao = 0, n_occ = 0;
-    std::vector<int> species, ao0;
+    std::vector<int> ao0;
     std::vector<const DftbElementRow*> el;
     linalg::RealMatrix H0, S, P, W;
     struct Derivatives
@@ -70,29 +73,29 @@ struct DFTB0::Workspace
     std::vector<Derivatives> derivatives;
     std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
     std::vector<double> scratch, charges, fx, fy, fz;
+    std::unique_ptr<internal::Dftb0Lattice> lattice;
     double energy = 0;
+    double length = 1, force_scale = 1, charge_scale = 1;
 };
 
-DFTB0::Workspace::Workspace(const Frame& f)
+DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
 {
     if (f.nlocal() < 1 || f.nlocal() > std::numeric_limits<int>::max() / 8)
         throw std::invalid_argument("DFTB0: invalid atom count");
     n_at = f.nlocal();
-    const auto type = f.span(kAtom_atomic_number);
-    species.assign(type.data(), type.data() + n_at);
     el.resize(n_at);
     ao0.resize(n_at + 1, 0);
-    int n_elec = 0;
-    for (int a = 0; a < n_at; ++a)
-    {
-        el[a] = &element_row(type[a]);
-        n_elec += static_cast<int>(el[a]->n_val);
-        ao0[a + 1] = ao0[a] + el[a]->n_ao;
-    }
-    if (n_elec % 2)
-        throw std::invalid_argument("DFTB0: odd valence electron count not supported");
+    n_occ = update_basis(f);
     n_ao = ao0.back();
-    n_occ = n_elec / 2;
+    charges.resize(n_at);
+    fx.resize(n_at);
+    fy.resize(n_at);
+    fz.resize(n_at);
+    if (method.boundary() == DftbBoundary::lattice)
+    {
+        lattice = std::make_unique<internal::Dftb0Lattice>(el, ao0, n_occ, method.k_points());
+        return;
+    }
     eigen = std::make_unique<linalg::GeneralizedEigenSolver>(n_ao);
     const auto n = static_cast<std::size_t>(n_ao);
     H0.resize({n, n});
@@ -113,18 +116,23 @@ DFTB0::Workspace::Workspace(const Frame& f)
         }
     }
     scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
-    charges.resize(n_at);
-    fx.resize(n_at);
-    fy.resize(n_at);
-    fz.resize(n_at);
 }
 
-bool DFTB0::Workspace::matches(const Frame& f) const
+// A neighbour rebuild can reorder rows after build. The lattice solver
+// references these vectors, so refresh them in place and retain its storage.
+int DFTB0::Workspace::update_basis(const Frame& f)
 {
-    if (f.nlocal() != n_at)
-        return false;
     const auto type = f.span(kAtom_atomic_number);
-    return std::equal(species.begin(), species.end(), type.data());
+    int n_elec = 0;
+    for (int a = 0; a < n_at; ++a)
+    {
+        el[a] = &element_row(type[a]);
+        n_elec += static_cast<int>(el[a]->n_val);
+        ao0[a + 1] = ao0[a] + el[a]->n_ao;
+    }
+    if (n_elec % 2)
+        throw std::invalid_argument("DFTB0: odd valence electron count not supported");
+    return n_elec / 2;
 }
 
 /// Non-SCC total energy and occupied eigenvectors at the current geometry.
@@ -406,43 +414,165 @@ void DFTB0::Workspace::analytic_forces(const Frame& f)
     }
 }
 
-DFTB0::DFTB0() = default;
+DFTB0::DFTB0(DftbBoundary boundary) : boundary_(boundary)
+{
+    if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
+        throw std::invalid_argument("DFTB0: invalid boundary");
+}
+
+void DFTB0::set_k_points(const ATV::electronic::MonkhorstPack& points)
+{
+    clear_results_();
+    stress_.fill(0.);
+    for (int n : points.mesh)
+    {
+        if (n < 1)
+            throw std::invalid_argument("DFTB0: k mesh dimensions must be positive");
+        if (n != 1 && boundary_ == DftbBoundary::cluster)
+            throw std::invalid_argument("DFTB0: k mesh requires boundary=lattice");
+    }
+    mesh_ = points;
+    workspace_.reset();
+}
+
+const NeighborConsumer* DFTB0::as_neighbor_consumer() const
+{
+    return boundary_ == DftbBoundary::lattice ? this : nullptr;
+}
+
+AccReal DFTB0::neighbor_cutoff() const
+{
+    return workspace_ && workspace_->lattice ? internal::Dftb0Lattice::cutoff() / workspace_->length : 0.;
+}
+
+std::span<const GhostField> DFTB0::declare_ghosts() const
+{
+    if (boundary_ == DftbBoundary::cluster)
+        return {};
+    static constexpr std::array positions = {GhostField::read_each_step(kAtom_x, "DFTB0"),
+                                             GhostField::read_each_step(kAtom_y, "DFTB0"),
+                                             GhostField::read_each_step(kAtom_z, "DFTB0")};
+    return positions;
+}
+
+std::vector<std::vector<double>> DFTB0::last_eigenvalues() const
+{
+    if (!workspace_ || !std::isfinite(last_energy()))
+        return {};
+    std::vector<std::vector<double>> bands;
+    if (workspace_->lattice)
+    {
+        bands = workspace_->lattice->bands();
+    }
+    else
+    {
+        const auto& eps = workspace_->eigen->eigenvalues();
+        bands.emplace_back(eps.begin(), eps.end());
+    }
+    for (auto& row : bands)
+    {
+        for (double& e : row)
+            e = in_frame_units_(e);
+    }
+    return bands;
+}
+
 DFTB0::~DFTB0() = default;
 DFTB0::DFTB0(DFTB0&&) noexcept = default;
 DFTB0& DFTB0::operator=(DFTB0&&) noexcept = default;
 
-void DFTB0::prepare_(const Frame& frame)
+void DFTB0::prepare_(const Frame& frame, bool allow_resize)
 {
-    if (units::needs_conversion(frame, "electronic"))
+    if (!workspace_ || frame.nlocal() != workspace_->n_at || workspace_->update_basis(frame) != workspace_->n_occ ||
+        workspace_->ao0.back() != workspace_->n_ao)
     {
-        auto native = units::convert(frame, "electronic");
-        prepare_(native);
-        return;
+        if (!allow_resize)
+            throw std::invalid_argument("DFTB0: basis dimensions changed, rebuild the driver before launch");
+        workspace_ = std::make_unique<Workspace>(frame, *this);
     }
-    if (!workspace_ || !workspace_->matches(frame))
-        workspace_ = std::make_unique<Workspace>(frame);
+    if (!workspace_->lattice)
+        return;
+    if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()) ||
+        frame.box.periodic() != std::array{true, true, true})
+        throw std::invalid_argument("DFTB0: lattice requires a three-dimensional periodic cell");
+    for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        const auto values = frame.span(key);
+        for (int a = 0; a < frame.nlocal(); ++a)
+        {
+            if (!std::isfinite(values[a]))
+                throw std::invalid_argument("DFTB0: non-finite position");
+        }
+    }
+    const auto native = units::PhysicalUnits::from_style("electronic");
+    const auto run = units::has_frame_units(frame) ? units::PhysicalUnits::from_style(units::frame_profile(frame),
+                                                                                      units::reduced_reference(frame))
+                                                   : native;
+    workspace_->length = units::convert(1., run.length(), native.length());
+    workspace_->force_scale = units::convert(1., native.force(), run.force());
+    workspace_->charge_scale = units::convert(1., native.charge(), run.charge());
 }
 
-void DFTB0::build(const BuildContext& ctx) { prepare_(ctx.frame); }
-
-void DFTB0::evaluate_(const Frame& frame, bool want_forces)
+void DFTB0::build(const BuildContext& ctx)
 {
-    if (units::needs_conversion(frame, "electronic"))
+    clear_results_();
+    stress_.fill(0.);
+    prepare_(ctx.frame, /*allow_resize=*/true);
+    mutable_charges_().reserve(workspace_->n_at);
+    if (workspace_->lattice)
+    {
+        workspace_->lattice->reserve(ctx.frame, neighbor_cutoff());
+    }
+}
+
+void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const LaunchContext* run)
+{
+    clear_results_();
+    stress_.fill(0.);
+    if (stress && boundary_ == DftbBoundary::cluster)
+        throw std::invalid_argument("DFTB0: stress requires boundary=lattice");
+    if (boundary_ == DftbBoundary::cluster && units::needs_conversion(frame, "electronic"))
     {
         auto native = units::convert(frame, "electronic");
         evaluate_(native, want_forces);
         accept_results_(frame);
         return;
     }
-    clear_results_();
-    prepare_(frame);
-    workspace_->solve(frame, want_forces);
+    prepare_(frame, run == nullptr);
+    auto& work = *workspace_;
+    if (work.lattice)
+    {
+        auto solve = [&](const LaunchContext& ctx) {
+            work.energy =
+                work.lattice->solve(ctx, work.length, want_forces || stress, work.charges, work.fx, work.fy, work.fz);
+        };
+        if (run)
+        {
+            solve(*run);
+        }
+        else
+        {
+            FramePairs pairs(frame, neighbor_cutoff(), NeighborListMode::Full);
+            solve(pairs.context());
+        }
+        if (stress)
+        {
+            const double scale =
+                internal::pressure_per_ev_a3(frame) / (frame.box.volume() * work.length * work.length * work.length);
+            for (std::size_t k = 0; k < stress_.size(); ++k)
+                stress_[k] = work.lattice->virial()[k] * scale;
+        }
+    }
+    else
+    {
+        work.solve(frame, want_forces);
+    }
     set_energy_ev_(workspace_->energy);
     mutable_charges_() = workspace_->charges;
     accept_results_(frame);
 }
 
-void DFTB0::publish_(Frame& frame, bool want_forces, bool accumulate) const
+void DFTB0::publish_(Frame& frame, bool want_forces, bool accumulate, bool stress) const
 {
     auto q = frame.span(kAtom_charge);
     auto fx = frame.span(kAtom_fx);
@@ -450,16 +580,22 @@ void DFTB0::publish_(Frame& frame, bool want_forces, bool accumulate) const
     auto fz = frame.span(kAtom_fz);
     for (int a = 0; a < workspace_->n_at; ++a)
     {
-        q[a] = last_charges()[static_cast<std::size_t>(a)];
+        q[a] = workspace_->charge_scale * last_charges()[static_cast<std::size_t>(a)];
         if (want_forces)
         {
-            fx[a] = (accumulate ? fx[a] : 0.0) + workspace_->fx[a];
-            fy[a] = (accumulate ? fy[a] : 0.0) + workspace_->fy[a];
-            fz[a] = (accumulate ? fz[a] : 0.0) + workspace_->fz[a];
+            fx[a] = (accumulate ? fx[a] : 0.0) + workspace_->force_scale * workspace_->fx[a];
+            fy[a] = (accumulate ? fy[a] : 0.0) + workspace_->force_scale * workspace_->fy[a];
+            fz[a] = (accumulate ? fz[a] : 0.0) + workspace_->force_scale * workspace_->fz[a];
         }
     }
-    frame.meta.get(kEnergy) = (accumulate ? frame.meta.get(kEnergy) : 0.0) + energy_ev_();
-    frame.meta.get(kEnergyElectronic) = (accumulate ? frame.meta.get(kEnergyElectronic) : 0.0) + energy_ev_();
+    if (stress)
+    {
+        auto& virial = frame.meta.get(kStress);
+        for (std::size_t k = 0; k < stress_.size(); ++k)
+            virial[k] = (accumulate ? virial[k] : 0.) + in_frame_units_(workspace_->lattice->virial()[k]);
+    }
+    frame.meta.get(kEnergy) = (accumulate ? frame.meta.get(kEnergy) : 0.0) + last_energy();
+    frame.meta.get(kEnergyElectronic) = (accumulate ? frame.meta.get(kEnergyElectronic) : 0.0) + last_energy();
 }
 
 ATV::electronic::EnergyResult DFTB0::calc_energy(const Frame& frame)
@@ -470,7 +606,7 @@ ATV::electronic::EnergyResult DFTB0::calc_energy(const Frame& frame)
 
 ATV::electronic::EnergyResult DFTB0::calc_energy(Frame& frame)
 {
-    if (units::needs_conversion(frame, "electronic"))
+    if (boundary_ == DftbBoundary::cluster && units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_energy(native); });
         accept_results_(frame);
@@ -483,7 +619,7 @@ ATV::electronic::EnergyResult DFTB0::calc_energy(Frame& frame)
 
 void DFTB0::calc_forces(Frame& frame)
 {
-    if (units::needs_conversion(frame, "electronic"))
+    if (boundary_ == DftbBoundary::cluster && units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_forces(native); });
         accept_results_(frame);
@@ -493,9 +629,16 @@ void DFTB0::calc_forces(Frame& frame)
     publish_(frame, true, false);
 }
 
+std::array<double, 6> DFTB0::calc_stress(Frame& frame)
+{
+    evaluate_(frame, false, true);
+    publish_(frame, false, false, true);
+    return stress_;
+}
+
 void DFTB0::launch(const LaunchContext& ctx)
 {
-    if (units::needs_conversion(ctx.frame, "electronic"))
+    if (boundary_ == DftbBoundary::cluster && units::needs_conversion(ctx.frame, "electronic"))
     {
         units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
@@ -507,8 +650,9 @@ void DFTB0::launch(const LaunchContext& ctx)
         return;
     }
 
-    evaluate_(ctx.frame, ctx.forces_requested);
-    publish_(ctx.frame, ctx.forces_requested, true);
+    const bool stress = ctx.stress_requested && boundary_ == DftbBoundary::lattice;
+    evaluate_(ctx.frame, ctx.forces_requested, stress, &ctx);
+    publish_(ctx.frame, ctx.forces_requested, true, stress);
 }
 
 } // namespace ATV::cpu::semiempirical

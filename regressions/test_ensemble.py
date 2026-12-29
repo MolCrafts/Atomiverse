@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 import atomiverse as atv
+import catalog
 import numpy as np
 from catalog import Case, cases
 from systems import System, argon
@@ -204,6 +205,33 @@ def _ring_polymer():
         yield polymer.radius_of_gyration_sq() / exact
 
 
+def _rpmd_pile():
+    """Normalized pair COM kinetic energies follow chi-square(3) / 3 in both centroid and Nyquist modes."""
+    count = 32
+    xyz = np.tile([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], (count, 1))
+    frame = System(
+        np.tile([1, 8], count), xyz, units="lj", topology={"bonds": np.arange(2 * count).reshape(count, 2)}
+    ).frame()
+    mass = np.array(frame["atoms"]["mass"]).reshape(count, 2)
+    ring = atv.path.Rpmd(RING, 1.0, 0.005, units="lj")
+    ring.set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
+    ring.set_slow_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]), 1)
+    ring.set_local_pile(0.02, seed=41)
+    ring.run(frame, 100)
+    # Bond forces cancel within each pair. Alternating signs select the Nyquist
+    # mode, which the one-bead contraction omits.
+    signs = (-1.0) ** np.arange(RING)
+    while True:
+        ring.run(frame, 20)
+        atoms = [frame["atoms"], *(ring.bead(b)["atoms"] for b in range(RING))]
+        v = np.array([[a["v" + axis] for axis in "xyz"] for a in atoms])
+        centroid = v[0]
+        nyquist = (v[1:] * signs[:, None, None]).mean(axis=0)
+        for mode in (centroid, nyquist):
+            momentum = (mode.reshape(3, count, 2) * mass).sum(axis=2)
+            yield from (momentum**2).sum(axis=0) / (3 * mass.sum(axis=1))
+
+
 STIFFNESS = 5.0
 _STRETCH = np.linspace(-1, 5, 60001)
 _WEIGHT = (1 + _STRETCH) ** 2 * np.exp(-STIFFNESS * _STRETCH**2)
@@ -229,6 +257,21 @@ def _exchange():
         yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
 
 
+def _semigrand():
+    """Independent labels at Δμ = ln 3 have binomial B counts with p = 3/4."""
+    n = 16
+    frame = _gas(n, 8.0)
+    chain = atv.montecarlo.MC(seed=7, units="lj")
+    chain.set_semigrand(1.0, np.log(3.0))
+    chain.set_mover(atv.montecarlo.TransmutationMove(1, 2))
+    chain.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    chain.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    chain.run(frame, 30 * n)
+    while True:
+        chain.run(frame, 4 * n)
+        yield np.mean(np.asarray(frame["atoms"]["type_id"]) == 2)
+
+
 def _soft_box():
     """Volume of an ideal gas at P = 0.1."""
     frame = _gas(10, 5.0)
@@ -239,6 +282,42 @@ def _soft_box():
     while True:
         chain.run(frame, 10)
         yield chain.current_volume()
+
+
+def _interphase():
+    """Probability that the first labelled P is bonded to the second Q."""
+    path = np.array(
+        [
+            [0, 0, 1],
+            [0, 0, 0],
+            [5 / 12, 0.909059342886309, 0],
+            [13 / 12, 0.60349317721024, -0.679841800678349],
+            [1.5, 0, 0],
+            [3.5, 0, 1],
+        ]
+    )
+    chains = np.arange(12).reshape(2, 6)
+    topology = {
+        name: np.lib.stride_tricks.sliding_window_view(chains, width, axis=1).reshape(-1, width)
+        for name, width in (("bonds", 2), ("angles", 3))
+    }
+    frame = System(
+        np.ones(12, dtype=int),
+        8 + np.vstack([path, path - [0.3, 0, 0]]),
+        30 * np.eye(3),
+        "lj",
+        columns={"group_mask": np.tile(np.array([0, 0, 1, 2, 0, 0], dtype=np.uint64), 2)},
+        topology=topology,
+    ).frame()
+    mc = atv.montecarlo.MC(1.0, 42, units="lj")
+    mc.set_neighbor(atv.neighbor.NeighborList(0.5, 0.1))
+    mc.set_evaluator(atv.potentials.bond.Harmonic([0.0, 0.5], [0.0, 0.0]))
+    mc.set_evaluator(atv.potentials.angle.Harmonic([0.0, 1.0], [0.0, np.pi / 2]))
+    mc.set_mover(atv.montecarlo.InterchainBridgeMove(0.5, np.pi / 2))
+    while True:
+        mc.run(frame, 1)
+        bonds = frame["bonds"]
+        yield float(any({i, j} == {2, 9} for i, j in zip(bonds["atomi"], bonds["atomj"], strict=True)))
 
 
 @dataclass(frozen=True)
@@ -260,13 +339,21 @@ ROWS = [
     # Eight constraints and the momentum of the group take 11 of its 48 degrees of freedom.
     Sampler("csvr-group-constraints", _rigid_group, 37 / 2, 37 / 2, (_MD,)),
     Sampler("nose-hoover", _dense_argon, (3 * 27 - 3) / 2, (3 * 27 - 3) / 2, (_MD,)),
+    # The baths include all three translations per body, even with total momentum zero.
+    Sampler("rigid-nvt-translation", lambda: catalog.rigid_nvt_samples(False), 3 * 72 / 2, None, (_MD,), 100),
+    Sampler("rigid-nvt-rotation", lambda: catalog.rigid_nvt_samples(True), (2 + 3) * 36 / 2, None, (_MD,), 100),
     Sampler("configurational", _configurational, 1.0, None, (_MD,), 100),
     Sampler("brownian", _diffusion, 1.5, 1.5, (_MD,)),
     Sampler("barostat", _barostat, 32.0, 32.0, (_MD,), 100),
     Sampler("ring-polymer", _ring_polymer, 1.0, 2 / 3 / 16 * (_MODES**2).sum() / _MODES.sum() ** 2, (_MD, _PATH)),
+    Sampler("rpmd-pile", _rpmd_pile, 1.0, 2 / 3, (_MD, _PATH), 640),
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    # Sum exp(-U)/D over axial signs per path. The products of these sums
+    # are 0.000762271184560268 (straight) and 0.000511302313488706 (crossed).
+    Sampler("interphase-interchain", _interphase, 0.4014705977095044, 0.2402919568842777, (_MC,)),
+    Sampler("semigrand-transmutation", _semigrand, 0.75, 0.75 * 0.25 / 16, (_MC,)),
     Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2, (_MC,)),
 ]
 

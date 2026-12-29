@@ -245,6 +245,7 @@ class Runtime
     struct VerletComm
     {
         cpu::NeighborProvider* neighbor = nullptr;
+        std::vector<const NeighborConsumer*> consumers;
         cpu::Component* neighbor_comp = nullptr;
         int neighbor_slot = -1;
         int neighbor_op = -1;
