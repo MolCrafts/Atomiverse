@@ -107,7 +107,7 @@ TEST(FixWallRegion, LaunchReadsCurrentMembershipAndRejectsBadMasks)
     EXPECT_EQ(f.span(kAtom_fx)[0], 0);
     mask[1] = 4;
     EXPECT_THROW(wall.launch({ctx, f, 0, 0}), std::runtime_error);
-    x[1] = 2;
+    f.span(kAtom_x)[1] = 2;
     EXPECT_THROW(wall.launch({ctx, f, 0, 0}), std::runtime_error);
     mask[1] = 1;
     wall.launch({ctx, f, 0, 0, true, true});
