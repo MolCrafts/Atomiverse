@@ -10,6 +10,7 @@
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -27,6 +29,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/gpw/bands_dos.h"
+#include "atomiverse/cpu/gpw/gapw_augmentation.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 
@@ -410,6 +413,64 @@ void bind_values(nb::module_& m)
 void bind_gpw(nb::module_& m)
 {
     bind_values(m);
+    using Gapw = GapwAugmentation;
+    nb::class_<GapwKind>(m, "GapwKind",
+                         "One-center (l, exponent) shells with unnormalized radial factors. Exponents in bohr^-2.")
+        .def(nb::init<int, std::vector<std::pair<int, double>>, double, double, double, int>(),
+             nb::arg("atomic_number"), nb::arg("shells"), nb::arg("core_charge"), nb::arg("core_exponent"),
+             nb::arg("compensation_exponent"), nb::arg("compensation_lmax"))
+        .def_ro("atomic_number", &GapwKind::atomic_number)
+        .def_ro("shells", &GapwKind::shells)
+        .def_ro("core_charge", &GapwKind::core_charge)
+        .def_ro("core_exponent", &GapwKind::core_exponent)
+        .def_ro("compensation_exponent", &GapwKind::compensation_exponent)
+        .def_ro("compensation_lmax", &GapwKind::compensation_lmax);
+    nb::class_<GapwCenter>(m, "GapwCenter", "Electronic populations in electrons and local Hartree terms in Ha.")
+        .def_ro("hard", &GapwCenter::hard)
+        .def_ro("soft", &GapwCenter::soft)
+        .def_ro("monopole", &GapwCenter::monopole)
+        .def_ro("e_h", &GapwCenter::e_h)
+        .def_ro("e_z", &GapwCenter::e_z)
+        .def_ro("e_s", &GapwCenter::e_s)
+        .def_ro("e_0", &GapwCenter::e_0);
+    nb::class_<Gapw>(m, "GapwAugmentation", "Frozen one-center GAPW Hartree correction.")
+        .def(nb::init<std::vector<GapwKind>, int>(), nb::arg("kinds"), nb::arg("radial_points") = 160)
+        .def_prop_ro("kinds", &Gapw::kinds)
+        .def_prop_ro("radial_points", &Gapw::radial_points)
+        .def_prop_ro(
+            "centers", [](const Gapw& self) { return self.centers(); }, "Snapshot in atom row order.")
+        .def(
+            "calc_energy",
+            [](Gapw& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                constexpr std::array<std::string_view, 1> blocks{"gapw"};
+                auto work = ATV::cpu::from_molpy(*ref, blocks);
+                if (!molrs::frame_has_block(*ref, "gapw") || molrs::frame_block_columns(*ref, "gapw").size() != 5)
+                    throw std::invalid_argument("Supply a gapw block with tag, i, j, hard and soft");
+                const auto n = molrs::frame_block_n_rows(*ref, "gapw");
+                if (n <= 0 || n > std::numeric_limits<int>::max())
+                    throw std::invalid_argument("Supply a nonempty gapw block with an int32 row count");
+                auto& block = work.blocks.emplace("gapw", ATV::cpu::Block(static_cast<int>(n))).first->second;
+                const auto insert = [&](auto key, const auto& data) {
+                    if (data.size() != static_cast<std::size_t>(n))
+                        throw std::invalid_argument("Supply scalar gapw columns");
+                    block.insert(key.key, {.dtype = key.dtype});
+                    std::copy(data.begin(), data.end(), work.span(key).data());
+                };
+                for (const auto& key : {Gapw::row, Gapw::column})
+                    insert(key, molrs::frame_column_i32(*ref, "gapw", key.key));
+                insert(Gapw::tag, molrs::frame_column_i32(*ref, "gapw", "tag"));
+                for (const auto& key : {Gapw::hard, Gapw::soft})
+                    insert(key, molrs::frame_column_f64(*ref, "gapw", key.key));
+                const auto energy = self.calc_energy(work);
+                auto meta = frame.attr("meta");
+                if (!nb::cast<bool>(meta.attr("__contains__")("energy")))
+                    meta["energy"] = work.meta.get(ATV::kEnergy);
+                return energy;
+            },
+            nb::arg("frame"),
+            "Return the correction in Ha from lower triangular gapw rows (tag, i, j, hard, soft). Publish energy in "
+            "Frame units only if absent.");
     nb::class_<Kind>(m, "Kind", "One species with a named Gaussian basis and GTH potential.")
         .def(
             "__init__",

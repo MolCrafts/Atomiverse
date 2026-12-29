@@ -1130,6 +1130,7 @@ if(ATV_BUILD_GPW)
         atomiverse
         PRIVATE
             src/cpu/gpw/internal/local_pp.cpp
+            src/cpu/gpw/gapw_augmentation.cpp
             src/cpu/gpw/gaussian_basis.cpp
             src/cpu/gpw/internal/gth_integrals.cpp
             src/cpu/gpw/internal/ot.cpp
