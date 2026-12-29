@@ -293,6 +293,7 @@ thread).
 | `semiempirical.nddo-energy-cold-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |
 | `semiempirical.nddo-energy-warm-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) `run()` calls on one CUDA method; same checks |
 | `semiempirical.nddo-energy-resident-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) resident Evaluate steps requesting energy only; same checks |
+| `semiempirical.dftb0-periodic-cpu` | `semiempirical/dftb0_periodic_cpu.cpp` | SEMIEMPIRICAL | `forces diamond` | Neutral mio-1-1 forces and net charge check. Default `forces` uses `--size` waters (128) on a 3×1×1 mesh. For `--variant diamond --size 4`, the size is the number of conventional cells per axis and must divide 8. The mesh has 8/size points per axis before time-reversal folding. |
 | `semiempirical.nddo-forces-cold-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1 mndo pm3` | fresh CPU method, `forces()`; net force, finite-difference force, monomer pins |
 | `semiempirical.nddo-forces-warm-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `<method>-fixed|moving` | `--steps` (20) calls on one CPU method; cold restart at the final geometry |
 | `semiempirical.nddo-energy-cold-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | fresh CPU method, `run()`; net charge, monomer pins |
