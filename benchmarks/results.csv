@@ -160,6 +160,7 @@ scf.rks-tddft,cpu,,,,,PySCF,,1.06,,2026-12-27
 scf.rks-wb97m,cpu,4 atoms,,,,PySCF,,1.15,,2026-12-27
 scf.rohf,cpu,,,,,PySCF,,3.18,,2026-12-28
 scf.roks,cpu,50 atoms,,,,PySCF,,22.45,,2026-12-27
+scf.romp2,cpu,"OH + 28 waters, 86 atoms, STO-3G, semicanonical ROMP2",1,AMD EPYC 9655 96-Core Processor,12.048,PySCF 2.15.1,106.292,8.82,f28ae3964,2026-12-29
 scf.rpa,cpu,,,,,PySCF,,2.77,,2026-12-27
 scf.rt-tdhf,cpu,30 waters,,,,PySCF,,3.74,,2026-12-27
 scf.rt-tdhf,cuda,30 waters,,,,PySCF,,4.72,,2026-12-27
