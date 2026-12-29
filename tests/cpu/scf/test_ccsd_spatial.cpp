@@ -65,6 +65,20 @@ TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles)
     EXPECT_DOUBLE_EQ(cycle.t1new(0, 0), 4. / cycle.eia(0, 0));
 }
 
+TEST(CcsdSpatialCycle, UpdateRemovesDoublesForAnEmptyPair)
+{
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::ones<double>({2, 2, 2, 2});
+    SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
+    // M = -1/4 gives occupation 1/16. With P = 0 the bare doubles
+    // numerator is projected out and canonical singles have zero driving term.
+    CcsdSpatialCycle cycle(ints.view(), det, 0., 0, false, 0, 0.1);
+    cycle.update();
+    EXPECT_DOUBLE_EQ(cycle.t2new(0, 0, 0, 0), 0.);
+    EXPECT_DOUBLE_EQ(cycle.projected_residual[1], 0.);
+    EXPECT_DOUBLE_EQ(cycle.residual(), 0.);
+}
+
 TEST(CcsdSpatialCycle, EnergyRejectsNonfiniteCorrelationBeforeCaching)
 {
     internal::IntegralWorkspace ints;

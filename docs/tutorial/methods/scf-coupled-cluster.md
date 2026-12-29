@@ -189,7 +189,7 @@ limit, use a smaller basis or system.
 - **Build:** a CPU build with `-DATV_BUILD_HF=ON`.
 - **Timing:** \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) on one thread, median
   of three or more runs. Startup dominates these minimal systems.
-- **Scope of these examples:** single-reference, closed-shell RHF, canonical MO integrals; no DF/CD/F12/local CC;
+- **Scope of these examples:** single-reference, closed-shell RHF, canonical MO integrals without DF/CD/F12. For pair domains,
   see the [post-HF](../../roadmap/post-hf.md) and
   [excited states](../../roadmap/excited-states.md) roadmaps.
 

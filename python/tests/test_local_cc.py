@@ -68,3 +68,53 @@ def test_projected_energy(n, cutoff, ranks, first, ecorr, etot):
     assert result.e_corr == pytest.approx(ecorr, abs=1e-8, rel=0)
     assert result.e_tot == pytest.approx(etot, abs=1e-8, rel=0)
     assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8, rel=0)
+
+
+@pytest.mark.parametrize("threshold", [-1.0, np.inf, np.nan])
+def test_invalid_threshold(threshold):
+    method = atv.scf.CCSD(atv.scf.RHF("STO-3G"))
+    with pytest.raises(ValueError, match="PNO"):
+        method.set_pno_threshold(threshold)
+    assert method.pno_threshold is None
+
+
+def test_repeated_energy_and_controls():
+    frame = cluster(2)
+    rhf = atv.scf.RHF("STO-3G")
+    rhf.set_convergence(1e-12, 1e-10)
+    method = atv.scf.CCSD(rhf)
+    method.set_pno_threshold(1e-5)
+    method.set_diis(0)
+    method.set_max_iter(200)
+    for _ in range(2):
+        result = method.calc_energy(frame)
+        assert result.e_corr == pytest.approx(-0.09895965911173771, abs=1e-8, rel=0)
+        assert max(method.pno_residual) <= 1e-10
+    for name in ("pno_threshold", "pno_ranks", "pno_residual", "pno_first_residual"):
+        with pytest.raises(AttributeError):
+            setattr(method, name, None)
+    method.set_frozen(2)
+    assert not method.pno_ranks and method.pno_first_residual is None
+    method.calc_energy(frame)
+    assert len(method.pno_ranks) == 36
+    method.set_pno_threshold(None)
+    assert method.pno_threshold is None and method.pno_residual is None
+    method.set_frozen(0)
+    assert method.calc_energy(frame).e_corr == pytest.approx(-0.09921688158107093, abs=1e-8, rel=0)
+
+
+@pytest.mark.parametrize("operation", ["ccsd_t", "eom_ip_ccsd", "eom_ea_ccsd"])
+def test_unsupported_operations(operation):
+    method = atv.scf.CCSD(atv.scf.RHF("STO-3G"))
+    method.set_pno_threshold(0.0)
+    with pytest.raises(ValueError, match="PNO"):
+        getattr(method, operation)(cluster(2))
+
+
+def test_exact_reference_required():
+    rhf = atv.scf.RHF("STO-3G")
+    rhf.set_density_fitting("JK")
+    method = atv.scf.CCSD(rhf)
+    method.set_pno_threshold(1e-5)
+    with pytest.raises(ValueError, match="exact"):
+        method.calc_energy(cluster(2))

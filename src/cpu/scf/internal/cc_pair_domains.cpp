@@ -18,6 +18,8 @@ CcPairDomains::CcPairDomains(const Doubles& mp2, double threshold) : nv_(static_
     const auto nv = mp2.shape(2);
     if (!std::isfinite(threshold) || threshold < 0 || mp2.shape(1) != no || mp2.shape(3) != nv)
         throw std::invalid_argument("PNO: expected a finite nonnegative threshold and square pair blocks");
+    if (!std::all_of(mp2.begin(), mp2.end(), [](double x) { return std::isfinite(x); }))
+        throw std::invalid_argument("PNO: nonfinite MP2 amplitudes");
     xt::xtensor<double, 2> density({nv, nv});
     xt::xtensor<double, 2> spin({nv, nv});
     using linalg::internal::gemm;

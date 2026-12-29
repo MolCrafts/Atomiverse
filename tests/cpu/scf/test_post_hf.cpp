@@ -152,6 +152,21 @@ TEST(CCSD, SetFrozenRejectsNegativeCounts)
     EXPECT_THROW(ccsd.set_frozen(-1), std::invalid_argument);
 }
 
+TEST(CCSD, SetPnoThresholdRestrictsTheEvaluatorToEnergy)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    Ccsd cc{rhf};
+    EXPECT_FALSE(cc.pno_threshold());
+    EXPECT_THROW(cc.set_pno_threshold(-1.), std::invalid_argument);
+    cc.set_pno_threshold(0.);
+    EXPECT_FALSE(cc.provides_force());
+    cpu::Frame frame(2);
+    EXPECT_THROW(cc.calc_forces(frame), std::invalid_argument);
+    EXPECT_THROW(cc.eom_ee_ccsd(frame), std::invalid_argument);
+    cc.set_pno_threshold(std::nullopt);
+    EXPECT_TRUE(cc.provides_force());
+}
+
 TEST(CCSD, DefaultBudgetIsIterationCap)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
