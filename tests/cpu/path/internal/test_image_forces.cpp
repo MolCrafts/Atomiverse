@@ -51,15 +51,19 @@ TEST(ImageForces, LaunchReusesOnlyInvariantFrozenEndpointsWithinOneRun)
               })
         {
         }
-        bool trial_invariant() const override { return true; }
-        std::optional<md::RespaTerm> respa_term() const override { return md::RespaTerm::bond; }
+        [[nodiscard]] bool trial_invariant() const override { return true; }
+        [[nodiscard]] std::optional<md::RespaTerm> respa_term() const override { return md::RespaTerm::bond; }
     };
     cpu::Frame initial(1);
     cpu::ReplicaSet band(initial, cpu::IdentityReplication({0., 1., 2.}));
     cpu::Context ctx;
     ctx.path.replicas = &band;
-    int left = 0, middle = 0, right = 0;
-    StaticForces a, b, c;
+    int left = 0;
+    int middle = 0;
+    int right = 0;
+    StaticForces a;
+    StaticForces b;
+    StaticForces c;
     a.set_evaluator(Quadratic(left));
     b.set_evaluator(Quadratic(middle));
     c.set_evaluator(atv_test::FrameFunction{[&right](cpu::Frame& f) { f.meta.get(kEnergy) = ++right; }});

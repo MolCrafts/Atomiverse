@@ -32,11 +32,12 @@ ATV_PERF_CASE(s, {"path.neb-evaluators-cpu", Backend::cpu, Scope::warm_e2e, "Cli
     for (int i = 0; i < start.nlocal(); ++i)
     {
         const int cell = i / 4;
+        const int layer = cell / (side * side);
         const auto& site = kFccBasis[i % 4];
         start.span(kAtom_tag)[i] = i + 1;
         start.span(kAtom_type)[i] = 1;
         start.span(kAtom_mass)[i] = 1.;
-        start.span(kAtom_x)[i] = (cell / (side * side) + site[0] + .25) * a;
+        start.span(kAtom_x)[i] = (layer + site[0] + .25) * a;
         start.span(kAtom_y)[i] = ((cell / side) % side + site[1] + .25) * a;
         start.span(kAtom_z)[i] = (cell % side + site[2] + .25) * a;
     }

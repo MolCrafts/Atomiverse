@@ -75,6 +75,8 @@ void StaticForces::evaluate(Frame& at, BigInt step)
 
 void StaticForces::write_result(Frame& at) const
 {
+    if (!frame_ || at.nlocal() != static_cast<int>(tags_.size()))
+        throw std::logic_error("Path: result requires matching atom count and active session");
     const Frame& work = *frame_;
     const int n = static_cast<int>(tags_.size());
     if (!std::isfinite(work.meta.get(kEnergy)))

@@ -45,14 +45,14 @@ class ImageForces final : public Potential
         const bool endpoint = i == 0 || i == ctx.runtime.path.replicas->size() - 1;
         // NEB never moves the endpoints. Their private working Frames retain
         // the physical results even after the band projects the forces away.
-        if (endpoint && reusable_[i != 0])
+        if (endpoint && reusable_[i == 0 ? 0 : 1])
         {
             pass.write_result(ctx.frame);
             return;
         }
         pass.evaluate(ctx.frame, ctx.step);
         if (endpoint && ctx.step == 0)
-            reusable_[i != 0] = reusable_endpoint(pass);
+            reusable_[i == 0 ? 0 : 1] = reusable_endpoint(pass);
     }
 
     void destroy(const DestroyContext& /*ctx*/) override
