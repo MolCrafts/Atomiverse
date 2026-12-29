@@ -106,8 +106,10 @@ TEST(CasscfCycle, CasciFillsUnequalSpinStringsForDiagonalOneBodyLevels)
         EXPECT_DOUBLE_EQ(cycle.e_cas, -10.5);
         const auto density = cycle.ao_density();
         for (int i = 0; i < 4; ++i)
+        {
             for (int j = 0; j < 4; ++j)
                 EXPECT_DOUBLE_EQ(density(i, j), i == j ? occupations[i] : 0.);
+        }
     }
 }
 
