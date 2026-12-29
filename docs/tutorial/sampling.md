@@ -709,11 +709,14 @@ masses, charges and bonds stay on their original rows. Each terminal must
 have exactly one bond to the same third atom, with matching bond types.
 Two unbonded atoms qualify if neither appears in a higher-order term.
 
-For bonded terminals, substitute the two tags for each other in every
-angle, proper dihedral and improper. Each resulting term must already exist
-with the same type and number of occurrences. Terminals can only be endpoints
-of angles and proper dihedrals. Reading either path backwards counts as the
-same connectivity. Improper slots keep their exact order. For example,
+Each affected angle must contain three distinct owned atoms. Each affected
+proper dihedral or improper must contain four. Repeated copies of a valid
+term are allowed if exchanging the two tags preserves the type and number
+of copies of every term.
+
+Terminals can only be endpoints of angles and proper dihedrals. Reading
+either path backwards counts as the same connectivity. Improper slots
+keep their exact order. For example,
 `(17, 41, 5, 6)` needs `(83, 41, 5, 6)` in the same improper list.
 An invalid selection raises an error before either row changes.
 

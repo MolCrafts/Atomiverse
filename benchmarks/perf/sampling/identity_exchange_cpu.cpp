@@ -1,8 +1,6 @@
 /// @brief Fixed-composition MC on seven-site cells at liquid density.
 // atv_perf run --case sampling.identity-exchange-cpu --threads 1 --repeats 1 --warmup 0
-// 48,013 atoms, two warm-up trials then 100 uphill returns. Best of five alternating runs on
-// AMD EPYC 9655 with one thread each. Atomiverse 6.1433 s, OpenMM 8.6.1.dev-b399af4 CPU 22.217 s
-// using setPositions and getState(energy=True) on both the trial and the restored state.
+// 48,013 atoms, 6.75 Å cutoff, 2.5 Å skin, two warm-up trials then 100 distinct terminal pairs.
 #include "../core/perf.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
@@ -13,7 +11,10 @@
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
+#include <array>
+#include <optional>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -48,8 +49,19 @@ ATV_PERF_CASE(s, {"sampling.identity-exchange-cpu",
         frame.span(kAtom_z)[i] = (2 * (cell % side) + basis[atom][2] + .25) * spacing;
     }
     frame.rebuild_tag_index(0, n);
+    std::vector<std::array<TagInt, 2>> pairs;
     for (int h = 1; h <= n; h += 7)
     {
+        // Separate candidate cells by two periods in x and y. In z one period
+        // already exceeds the cutoff. Start each pair in its lower-energy order.
+        const int x = (h - 1) / 7 / side / side;
+        const int y = (h - 1) / 7 / side % side;
+        if (x % 2 == 0 && y % 2 == 0 && x < side - 1 && y < side - 1)
+        {
+            pairs.push_back({h, h + 1});
+            std::swap(frame.span(kAtom_x)[h - 1], frame.span(kAtom_x)[h]);
+            std::swap(frame.span(kAtom_y)[h - 1], frame.span(kAtom_y)[h]);
+        }
         frame.add_bond(h, h + 2, 0);
         frame.add_bond(h + 2, h + 1, 0);
         frame.add_bond(h + 2, h + 3, 0);
@@ -63,39 +75,55 @@ ATV_PERF_CASE(s, {"sampling.identity-exchange-cpu",
         }
         frame.add_angle(h, h + 2, h + 1, 0);
     }
-    cpu::mc::MC chain(1.e-4, 42);
-    chain.set_units("real");
-    chain.set_mover(cpu::mc::AtomIdentityExchangeMove({{1, 2}}));
-    chain.set_neighbor(cpu::NeighborList<>{10, 2.5, 1, 0, true});
+    constexpr double sigma = 2.7;
+    constexpr double cutoff = 2.5 * sigma;
     constexpr double kj = 1 / 4.184;
-    chain.set_evaluator(cpu::BondHarmonic{{2 * kj}, {3.4}});
-    chain.set_evaluator(cpu::AngleHarmonic{{27.5 * kj}, {1.87}});
-    chain.set_evaluator(cpu::DihedralCharmm{{2.3 * kj}, {3}, {.37}});
-    chain.set_evaluator(cpu::ImproperCvff{{1.7 * kj}, {-1}, {2}});
-    cpu::PairLJCut pair({{0, 0, .2 * kj, 2.7}, {1, 1, 1.2 * kj, 2.7}, {2, 2, .55 * kj, 2.7}}, 10);
-    pair.set_energy_shift(false);
-    chain.set_evaluator(std::move(pair));
-    if (s.threads() > 0)
-        chain.set_threads(s.threads());
-    chain.build();
-    chain.run(frame, 2);
     const auto trials = s.steps(100);
-    auto run = [&] { chain.run(frame, trials); };
-    s.warmup(run);
-    const auto before = chain.attempts();
-    const auto energy = chain.current_energy();
-    s.measure(static_cast<double>(trials), "trial", run);
+    std::optional<cpu::mc::MC> chain;
+    double energy = 0;
+    const auto reset = [&] {
+        // Restart the shared proposal and Metropolis stream for every sample.
+        // Seed 44 draws 102 different pairs from the 1,539 candidates at side 19.
+        auto& mc = chain.emplace(1.e-4, 44);
+        mc.set_units("real");
+        mc.set_mover(cpu::mc::AtomIdentityExchangeMove(pairs));
+        mc.set_neighbor(cpu::NeighborList<>{cutoff, 2.5});
+        mc.set_evaluator(cpu::BondHarmonic{{2 * kj}, {spacing}});
+        mc.set_evaluator(cpu::AngleHarmonic{{27.5 * kj}, {1.87}});
+        mc.set_evaluator(cpu::DihedralCharmm{{2.3 * kj}, {3}, {.37}});
+        mc.set_evaluator(cpu::ImproperCvff{{1.7 * kj}, {-1}, {2}});
+        cpu::PairLJCut pair({{0, 0, .2 * kj, sigma}, {1, 1, 1.2 * kj, sigma}, {2, 2, .55 * kj, sigma}}, cutoff);
+        pair.set_energy_shift(false);
+        mc.set_evaluator(std::move(pair));
+        if (s.threads() > 0)
+            mc.set_threads(s.threads());
+        mc.build();
+        mc.run(frame, 2);
+        energy = mc.current_energy();
+    };
+    const auto run = [&] { chain->run(frame, trials); };
+    s.warmup([&] {
+        reset();
+        run();
+    });
+    s.measure({.units = static_cast<double>(trials),
+               .unit = "trial",
+               .run = run,
+               .reset = reset,
+               .subtract = {},
+               .recorded = {}});
     s.metric("atoms", n, "count");
-    s.metric("potential", chain.current_energy(), "kcal/mol");
-    // The initial energy is extensive. Only one pair swaps and its periodic
-    // copies are beyond the cutoff for every allowed cell size.
-    constexpr double initial = 15507.361851056332;
-    constexpr double swapped = 15507.335577227363;
-    s.check_oracle("potential", chain.current_energy(), initial * (n / 48013.0) + (swapped - initial), 0, 1e-8,
-                   "kcal/mol", "OpenMM 8.6.1.dev-b399af4 Reference, 19^3 cells as above, swap sites 1 and 2");
-    s.check_invariant("attempts", chain.attempts() - before - trials * s.repeats(), 0, "count",
-                      "One proposal per trial");
-    s.check_invariant("retained energy", chain.current_energy() - energy, 1e-8, "kcal/mol",
-                      "Uphill swaps freeze out after equilibration");
+    s.metric("potential", chain->current_energy(), "kcal/mol");
+    // Candidate terminals cannot interact with one another across cells.
+    // Scale the periodic background by volume and the energy change by pair count.
+    constexpr double base = 16741.197472751097;
+    constexpr double prepared = 16688.790415393087;
+    const double expected = base * (n / 48013.0) + (prepared - base) * (pairs.size() / 1539.0);
+    s.check_oracle("potential", chain->current_energy(), expected, 0, 1e-8, "kcal/mol",
+                   "OpenMM 8.6.1.dev-b399af4 Reference, 19^3 cells before and after preparing the 1539 pairs");
+    s.check_invariant("attempts", chain->attempts() - 2 - trials, 0, "count", "One proposal per trial");
+    s.check_invariant("accepts", chain->accepts(), 0, "count", "All exchanges are uphill at 0.0001 K");
+    s.check_invariant("retained energy", chain->current_energy() - energy, 1e-8, "kcal/mol",
+                      "Rejection restores the initial energy");
 }
 } // namespace

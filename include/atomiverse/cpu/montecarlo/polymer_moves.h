@@ -173,9 +173,10 @@ class ParallelRotationMove : public PolymerClosureMove
 /// @brief Swap positions and periodic images while preserving identity and topology.
 /// Both atoms must be unbonded or each have one bond of the same type to a
 /// common third atom. For bonded sites the tag swap must preserve each typed
-/// term and its multiplicity. Angles and proper dihedrals may reverse at
-/// terminal endpoints. Improper slots are ordered. Unbonded sites must
-/// have no higher-order terms.
+/// term and its multiplicity. Each affected term must use distinct owned
+/// atoms. Only endpoints of angles and proper dihedrals may participate,
+/// and either path may reverse. Improper slots are ordered. Unbonded
+/// sites must have no higher-order terms.
 class AtomIdentityExchangeMove : public Mover
 {
   public:
