@@ -74,6 +74,11 @@ struct CcsdSpatialCycle
     /// @return Amplitude residual. Zero before the first update.
     [[nodiscard]] double residual() const { return std::max(dt1, dt2); }
 
+    [[nodiscard]] bool has_domains() const { return domains_.has_value(); }
+    [[nodiscard]] const std::vector<int>& pno_ranks() const { return domains_.value().ranks(); }
+    [[nodiscard]] std::optional<std::array<double, 2>> first_residual() const { return first_residual_; }
+    [[nodiscard]] std::array<double, 2> projected_residual() const { return projected_residual_; }
+
     xt::xtensor<double, 4> eri;
     xt::xtensor<double, 2> t1;
     xt::xtensor<double, 4> t2;
@@ -82,9 +87,6 @@ struct CcsdSpatialCycle
     xt::xtensor<double, 2> eia;
     xt::xtensor<double, 4> eijab;
     std::optional<internal::CcAmplitudeDiis> diis; ///< Empty for plain Jacobi updates.
-    std::optional<internal::CcPairDomains> domains;
-    std::optional<std::array<double, 2>> first_residual;
-    std::array<double, 2> projected_residual{};
     std::vector<double> amp;
     std::vector<double> err;
     int no = 0;
@@ -109,9 +111,18 @@ struct CcsdSpatialCycle
     xt::xtensor<double, 3> virtual_panel, occupied_panel;
 
   private:
+    std::optional<internal::CcPairDomains> domains_;
+    std::optional<std::array<double, 2>> first_residual_;
+    std::array<double, 2> projected_residual_{};
+
+    // Fock blocks become Lvv and Loo after the singles contraction.
+    xt::xtensor<double, 2> fvv_, foo_, fov_;
+    xt::xtensor<double, 4> woooo_, wvvvv_, singles_, a_, b_;
+    xt::xtensor<double, 4> w_, v_, ring_, exchange_, t_, x_, dressed_;
+
     void allocate_residuals();
     void update_cc2_doubles();
-    void update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv, const xt::xtensor<double, 2>& Foo);
+    void update_ccsd_doubles();
 
     [[nodiscard]] double OO(int i, int j, int k, int l) const { return eri(i, j, k, l); }
     [[nodiscard]] double OVOV(int i, int a, int j, int b) const { return eri(i, no + a, j, no + b); }

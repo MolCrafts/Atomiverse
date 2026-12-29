@@ -75,8 +75,31 @@ TEST(CcsdSpatialCycle, UpdateRemovesDoublesForAnEmptyPair)
     CcsdSpatialCycle cycle(ints.view(), det, 0., 0, false, 0, 0.1);
     cycle.update();
     EXPECT_DOUBLE_EQ(cycle.t2new(0, 0, 0, 0), 0.);
-    EXPECT_DOUBLE_EQ(cycle.projected_residual[1], 0.);
+    EXPECT_DOUBLE_EQ(cycle.projected_residual()[1], 0.);
     EXPECT_DOUBLE_EQ(cycle.residual(), 0.);
+}
+
+TEST(CcsdSpatialCycle, UpdateKeepsTheFirstEquationNormAndReusesTheProposals)
+{
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::ones<double>({2, 2, 2, 2});
+    SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
+    CcsdSpatialCycle cycle(ints.view(), det, 0., 0, false, 0, 0.);
+    const auto* singles = cycle.t1new.data();
+    const auto* doubles = cycle.t2new.data();
+    // One pair, all ERIs unity. With t1 = 0 the T2 numerator is
+    // 1 - t² and D = -4. At MP2 (t = -1/4), |R2| = 1/16.
+    cycle.update();
+    ASSERT_TRUE(cycle.first_residual());
+    EXPECT_DOUBLE_EQ((*cycle.first_residual())[1], 1. / 16.);
+    EXPECT_DOUBLE_EQ(cycle.residual(), 1. / 64.);
+    cycle.mix();
+    cycle.update();
+    EXPECT_EQ(cycle.t1new.data(), singles);
+    EXPECT_EQ(cycle.t2new.data(), doubles);
+    EXPECT_DOUBLE_EQ((*cycle.first_residual())[1], 1. / 16.);
+    constexpr double t = -15. / 64.;
+    EXPECT_DOUBLE_EQ(cycle.projected_residual()[1], 1. + 4. * t - t * t);
 }
 
 TEST(CcsdSpatialCycle, EnergyRejectsNonfiniteCorrelationBeforeCaching)

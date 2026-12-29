@@ -148,17 +148,10 @@ class AmpStage : public cpu::Component
         ctx.runtime.loop.metrics->residual = cycle.residual();
         if constexpr (std::is_same_v<Cycle, CcsdSpatialCycle>)
         {
-            if (cycle.domains)
-            {
-                // Pulay may move a small incoming step away from the root.
-                const double incoming = cycle.residual();
-                if (incoming < controls_.tol())
-                    cycle.update();
-                // Express the equation norm in units of the amplitude criterion.
-                const auto [r1, r2] = cycle.projected_residual;
-                ctx.runtime.loop.metrics->residual =
-                    std::max({incoming, cycle.residual(), (std::max(r1, r2) / 1e-10) * controls_.tol()});
-            }
+            // Re-evaluate the mixed amplitudes only for a candidate final step.
+            // The published increment still describes the step entering the mix.
+            if (cycle.has_domains() && cycle.residual() < controls_.tol())
+                cycle.update();
         }
         if constexpr (std::is_same_v<Cycle, internal::UccsdCycle>)
         {
@@ -182,12 +175,14 @@ class AmpStage : public cpu::Component
     const char* who_ = "cpu::scf::CCSD";
 };
 
-/// @brief Judge the amplitude norm and, for UHF, the change in energy.
+/// @brief Judge the increment and the method-specific convergence requirements.
+template <class Cycle>
 class AmplitudeConverged : public cpu::Criterion
 {
   public:
-    AmplitudeConverged(const internal::AmplitudeIteration& controls, const char* name, bool unrestricted = false)
-        : controls_(controls), name_(name), unrestricted_(unrestricted)
+    AmplitudeConverged(const internal::AmplitudeIteration& controls, const char* name,
+                       const std::unique_ptr<Cycle>& cycle)
+        : controls_(controls), name_(name), cycle_(cycle)
     {
     }
 
@@ -199,16 +194,26 @@ class AmplitudeConverged : public cpu::Criterion
 
     ATV::Verdict verdict(const cpu::LoopState& state) override
     {
-        if (state.metrics.residual < controls_.tol() &&
-            (!unrestricted_ || state.metrics.energy_change < 1e-12 * units::kHartreeInEv))
-            return ATV::Verdict::Converged;
-        return ATV::Verdict::Continue;
+        if (!(state.metrics.residual < controls_.tol()))
+            return ATV::Verdict::Continue;
+        if constexpr (std::is_same_v<Cycle, internal::UccsdCycle>)
+        {
+            if (!(state.metrics.energy_change < 1e-12 * units::kHartreeInEv))
+                return ATV::Verdict::Continue;
+        }
+        else if (cycle_ && cycle_->has_domains())
+        {
+            const auto [r1, r2] = cycle_->projected_residual();
+            if (!(cycle_->residual() < controls_.tol() && r1 < 1e-10 && r2 < 1e-10))
+                return ATV::Verdict::Continue;
+        }
+        return ATV::Verdict::Converged;
     }
 
   private:
     const internal::AmplitudeIteration& controls_;
     const char* name_ = "ccsd_amplitude";
-    bool unrestricted_;
+    const std::unique_ptr<Cycle>& cycle_;
 };
 
 /// One plan op per CASSCF macro phase. Math is `CasscfCycle`.
@@ -1008,14 +1013,14 @@ struct CCSD<Method>::Loop
     AmpStage mix;
     AmpStage energy;
     AmpStage check;
-    AmplitudeConverged criterion;
+    AmplitudeConverged<Cycle> criterion;
 
     explicit Loop(const internal::AmplitudeIteration& controls)
         : update(&cycle, controls, AmpStage::Kind::Update, "ccsd", "cpu::scf::CCSD"),
           mix(&cycle, controls, AmpStage::Kind::Mix, "ccsd", "cpu::scf::CCSD"),
           energy(&cycle, controls, AmpStage::Kind::Energy, "ccsd", "cpu::scf::CCSD"),
           check(&cycle, controls, AmpStage::Kind::Check, "ccsd", "cpu::scf::CCSD"),
-          criterion(controls, "ccsd_amplitude", std::is_same_v<Method, UHF>)
+          criterion(controls, "ccsd_amplitude", cycle)
     {
     }
 };
@@ -1097,11 +1102,11 @@ CCSDResult CCSD<Method>::finish(Frame& frame, int executed, int cap, Write write
         l2_ = cycle.residual();
         maximum_ = cycle.maximum;
     }
-    else if (cycle.domains)
+    else if (cycle.has_domains())
     {
-        pno_ranks_ = cycle.domains->ranks();
-        pno_first_ = cycle.first_residual;
-        pno_final_ = cycle.projected_residual;
+        pno_ranks_ = cycle.pno_ranks();
+        pno_first_ = cycle.first_residual();
+        pno_final_ = cycle.projected_residual();
     }
     const double e_corr = cycle.e_corr;
     const double e_scf = cycle.e_scf;
@@ -1535,13 +1540,14 @@ struct CC2<Method>::Loop
     AmpStage mix;
     AmpStage energy;
     AmpStage check;
-    AmplitudeConverged criterion;
+    AmplitudeConverged<CcsdSpatialCycle> criterion;
 
     explicit Loop(const internal::AmplitudeIteration& controls)
         : update(&cycle, controls, AmpStage::Kind::Update, "cc2", "cpu::scf::CC2"),
           mix(&cycle, controls, AmpStage::Kind::Mix, "cc2", "cpu::scf::CC2"),
           energy(&cycle, controls, AmpStage::Kind::Energy, "cc2", "cpu::scf::CC2"),
-          check(&cycle, controls, AmpStage::Kind::Check, "cc2", "cpu::scf::CC2"), criterion(controls, "cc2_amplitude")
+          check(&cycle, controls, AmpStage::Kind::Check, "cc2", "cpu::scf::CC2"),
+          criterion(controls, "cc2_amplitude", cycle)
     {
     }
 };
