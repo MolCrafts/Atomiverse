@@ -3141,11 +3141,19 @@ pair = atv.potentials.pair.LJClass2Soft(
     cutoff=3.0,
     shift=True,
 )
+print(pair.coeffs[1, 1], pair.default_cutoff, pair.cutoff)
 driver = atv.Evaluate(device="cpu", units="lj")
 driver.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
 driver.set_evaluator(pair).run(frame)
 print(frame.meta["energy_pair"], frame.meta["stress"])
 ```
+
+Read the original well parameters through `epsilon`, `sigma` and `lambda_`,
+even at zero coupling. For typed wells those three properties are `None`.
+`coeffs` returns a copy of the supplied rows before mixing, with the smaller
+type first in each key. A uniform well uses the key `(0, 0)`.
+`default_cutoff` holds the input radius and `cutoff` the largest resolved
+radius. Both forms expose `alpha`, `n`, `shift` and `special` as read-only properties.
 
 Missing cross terms require equal diagonal couplings. With
 $S=\sigma_i^6+\sigma_j^6$, the mixed distance is $(S/2)^{1/6}$ and the

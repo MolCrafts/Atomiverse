@@ -332,10 +332,19 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<double, double, double, double, double, double, bool, Weights>(), nb::arg("epsilon"),
              nb::arg("sigma"), nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 2., nb::arg("lambda_") = 1.,
              nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
-        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, double, double, bool,
-                      Weights>(),
-             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 2., nb::arg("shift") = false,
+        .def(nb::init<const Soft::Coeffs&, double, double, double, bool, Weights>(), nb::arg("coeffs"),
+             nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 2., nb::arg("shift") = false,
              nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("epsilon", &Soft::epsilon, "Uniform depth in energy units, or None for typed wells.")
+        .def_prop_ro("sigma", &Soft::sigma, "Uniform minimum distance in length units, or None for typed wells.")
+        .def_prop_ro("lambda_", &Soft::lambda, "Uniform coupling, or None for typed wells.")
+        .def_prop_ro("coeffs", &Soft::coeffs,
+                     "Input rows keyed by (min type, max type), with (0, 0) for a uniform well.")
+        .def_prop_ro("default_cutoff", &Soft::default_cutoff, "Input cutoff in length units before per-pair overrides.")
+        .def_prop_ro("alpha", &Soft::alpha, "Dimensionless softness.")
+        .def_prop_ro("n", &Soft::n, "Coupling exponent.")
+        .def_prop_ro("shift", &Soft::shift, "Whether to subtract each well's cutoff energy.")
+        .def_prop_ro("special", &Soft::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
         .def_prop_ro(
             "cutoff", [](const Soft& p) { return p.pair_cutoff(); }, "Largest interaction radius in run length units.");
 #endif

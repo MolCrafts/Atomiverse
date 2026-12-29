@@ -3,6 +3,7 @@
 
 #include <array>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -15,6 +16,9 @@ namespace ATV::cpu
 class PairLJClass2Soft final : public PairPotential
 {
   public:
+    /// @brief Type pairs mapped to ε, σ, λ and an optional cutoff.
+    using Coeffs = std::map<std::pair<int, int>, std::vector<double>>;
+
     /// @brief Apply one well to all pairs, independent of atom type.
     /// @param epsilon Full-coupling well depth [energy].
     /// @param sigma Full-coupling minimum distance [length].
@@ -36,8 +40,36 @@ class PairLJClass2Soft final : public PairPotential
     /// @param n Positive dimensionless power of the coupling.
     /// @param shift Subtract each pair's energy at its cutoff.
     /// @param special Dimensionless 1-2, 1-3 and 1-4 weights in [0,1].
-    PairLJClass2Soft(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
-                     double alpha = 0.5, double n = 2, bool shift = false, std::array<double, 3> special = {1, 1, 1});
+    PairLJClass2Soft(const Coeffs& coeffs, double cutoff, double alpha = 0.5, double n = 2, bool shift = false,
+                     std::array<double, 3> special = {1, 1, 1});
+
+    /// @brief Inspect the uniform well depth.
+    /// @return Full-coupling depth [energy] or no value for typed pairs.
+    [[nodiscard]] std::optional<double> epsilon() const { return scalar(0); }
+    /// @brief Inspect the uniform minimum distance.
+    /// @return Full-coupling distance [length] or no value for typed pairs.
+    [[nodiscard]] std::optional<double> sigma() const { return scalar(1); }
+    /// @brief Inspect the uniform coupling.
+    /// @return Dimensionless coupling or no value for typed pairs.
+    [[nodiscard]] std::optional<double> lambda() const { return scalar(2); }
+    /// @brief Inspect the input wells before mixing or scaling.
+    /// @return Supplied rows keyed by increasing type pair, or (0,0) for a uniform well.
+    [[nodiscard]] const Coeffs& coeffs() const { return coeffs_; }
+    /// @brief Inspect the default radius before resolving per-pair cutoffs.
+    /// @return Constructor cutoff [length].
+    [[nodiscard]] double default_cutoff() const { return default_cutoff_; }
+    /// @brief Inspect the soft-core term.
+    /// @return Dimensionless softness.
+    [[nodiscard]] double alpha() const { return alpha_; }
+    /// @brief Inspect the coupling exponent.
+    /// @return Dimensionless power.
+    [[nodiscard]] double n() const { return n_; }
+    /// @brief Inspect energy shifting.
+    /// @return True if each well is shifted to zero at its cutoff.
+    [[nodiscard]] bool shift() const { return shift_; }
+    /// @brief Inspect bonded-neighbor scaling.
+    /// @return Dimensionless 1-2, 1-3 and 1-4 weights.
+    [[nodiscard]] std::array<double, 3> special() const { return weights_; }
 
     /// @brief Identify the evaluator.
     /// @return Pair style name.
@@ -56,7 +88,17 @@ class PairLJClass2Soft final : public PairPotential
         [[nodiscard]] md::PairTerm radial(double q, double weight) const;
     };
 
+    [[nodiscard]] std::optional<double> scalar(std::size_t column) const
+    {
+        if (width_)
+            return std::nullopt;
+        return coeffs_.begin()->second[column];
+    }
+
     void compute(const LaunchContext& ctx) override;
+    Coeffs coeffs_;
+    double default_cutoff_, alpha_, n_;
+    bool shift_;
     std::size_t width_{};
     std::vector<Entry> table_;
     std::array<double, 3> weights_;

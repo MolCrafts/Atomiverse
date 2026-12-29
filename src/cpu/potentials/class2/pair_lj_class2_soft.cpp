@@ -31,9 +31,9 @@ PairLJClass2Soft::PairLJClass2Soft(double epsilon, double sigma, double cutoff, 
     width_ = 0;
 }
 
-PairLJClass2Soft::PairLJClass2Soft(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
-                                   double alpha, double n, bool shift, std::array<double, 3> special)
-    : PairPotential(0), weights_(special)
+PairLJClass2Soft::PairLJClass2Soft(const Coeffs& coeffs, double cutoff, double alpha, double n, bool shift,
+                                   std::array<double, 3> special)
+    : PairPotential(0), default_cutoff_(cutoff), alpha_(alpha), n_(n), shift_(shift), weights_(special)
 {
     if (!(alpha > 0 && std::isfinite(alpha) && n > 0 && std::isfinite(n)))
         throw std::invalid_argument("lj/class2/soft requires finite positive alpha and n");
@@ -44,13 +44,13 @@ PairLJClass2Soft::PairLJClass2Soft(const std::map<std::pair<int, int>, std::vect
     }
 
     std::vector<LJTypeCoeff> rows;
-    std::map<std::pair<int, int>, double> coupling;
+    rows.reserve(coeffs.size());
     for (const auto& [key, v] : coeffs)
     {
         const auto [i, j] = key;
         if ((v.size() != 3 && v.size() != 4) || !(v[2] >= 0 && v[2] <= 1))
             throw std::invalid_argument("lj/class2/soft needs epsilon, sigma, lambda in [0,1] and optional cutoff");
-        if (!coupling.emplace(std::minmax(i, j), v[2]).second)
+        if (!coeffs_.emplace(std::minmax(i, j), v).second)
             throw std::invalid_argument("lj/class2/soft needs unique unordered type pairs");
         rows.push_back({i, j, v[0], v[1], v.size() == 4 ? v[3] : cutoff});
     }
@@ -58,7 +58,7 @@ PairLJClass2Soft::PairLJClass2Soft(const std::map<std::pair<int, int>, std::vect
     const int count = wells.named_types();
     for (int i = 0; i < count; ++i)
     {
-        if (!coupling.contains({i, i}))
+        if (!coeffs_.contains({i, i}))
             throw std::invalid_argument("lj/class2/soft needs diagonal coefficients starting at type zero");
     }
     wells.build(count);
@@ -69,9 +69,9 @@ PairLJClass2Soft::PairLJClass2Soft(const std::map<std::pair<int, int>, std::vect
     {
         for (int j = i; j < count; ++j)
         {
-            const auto it = coupling.find({i, j});
-            const double lambda = it == coupling.end() ? coupling.at({i, i}) : it->second;
-            if (it == coupling.end() && lambda != coupling.at({j, j}))
+            const auto it = coeffs_.find({i, j});
+            const double lambda = it == coeffs_.end() ? coeffs_.at({i, i})[2] : it->second[2];
+            if (it == coeffs_.end() && lambda != coeffs_.at({j, j})[2])
                 throw std::invalid_argument("lj/class2/soft needs explicit cross coefficients for unequal lambdas");
             const auto& p = wells(i, j);
             Entry e{p.cut_ljsq, p.epsilon * std::pow(lambda, n), 1 / std::pow(p.sigma, 6),

@@ -30,6 +30,25 @@ TEST(PairLJClass2Soft, LaunchAllowsSoftOverlap)
     EXPECT_EQ(stress.trace(), 0);
 }
 
+TEST(PairLJClass2Soft, ConstructorPreservesUnscaledWells)
+{
+    const PairLJClass2Soft uniform(2, 1.25, 3, 0.7, 1.5, 0, true, {0, 0, 0.5});
+    EXPECT_EQ(uniform.epsilon(), 2);
+    EXPECT_EQ(uniform.sigma(), 1.25);
+    EXPECT_EQ(uniform.lambda(), 0);
+    EXPECT_EQ(uniform.alpha(), 0.7);
+    EXPECT_EQ(uniform.n(), 1.5);
+    EXPECT_TRUE(uniform.shift());
+    EXPECT_EQ(uniform.special()[2], 0.5);
+
+    const PairLJClass2Soft::Coeffs rows{{{0, 0}, {2, 1.25, 0}}, {{1, 1}, {3, 1, 0, 4}}};
+    const PairLJClass2Soft typed(rows, 3);
+    EXPECT_EQ(typed.coeffs(), rows);
+    EXPECT_EQ(typed.default_cutoff(), 3);
+    EXPECT_EQ(typed.pair_cutoff(), 4);
+    EXPECT_FALSE(typed.lambda().has_value());
+}
+
 TEST(PairLJClass2Soft, ConstructorRejectsInvalidInputs)
 {
     const double inf = std::numeric_limits<double>::infinity();
