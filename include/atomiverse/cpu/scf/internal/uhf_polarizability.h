@@ -16,7 +16,7 @@ class UhfPolarizability
     /// Apply the orbital Hessian [Ha] to packed directions (spin, virtual, occupied).
     [[nodiscard]] RealVector apply(const RealVector& rotations) const;
     /// Dipole by field tensor [a.u.] for Cartesian first moments [Bohr].
-    [[nodiscard]] RealMatrix solve(const MultipoleIntegrals& moments) const;
+    [[nodiscard]] xt::xtensor<double, 2> solve(const MultipoleIntegrals& moments) const;
 
   private:
     IntegralView pack_;

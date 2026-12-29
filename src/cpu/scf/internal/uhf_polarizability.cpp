@@ -147,10 +147,10 @@ RealVector UhfPolarizability::apply(const RealVector& rotations) const
     return result;
 }
 
-RealMatrix UhfPolarizability::solve(const MultipoleIntegrals& moments) const
+xt::xtensor<double, 2> UhfPolarizability::solve(const MultipoleIntegrals& moments) const
 {
     const auto n = gaps_.size();
-    RealMatrix rhs = RealMatrix::from_shape({3, n});
+    xt::xtensor<double, 2> rhs = xt::xtensor<double, 2>::from_shape({3, n});
     for (int q = 0; q < 3; ++q)
     {
         RealMatrix r = moments.dipole(q);
@@ -175,7 +175,7 @@ RealMatrix UhfPolarizability::solve(const MultipoleIntegrals& moments) const
     for (std::size_t k = 0; k < diag.size(); ++k)
         diag(k) = gaps_(k % n);
     const double min_gap = *std::min_element(gaps_.begin(), gaps_.end());
-    RealMatrix u = xt::zeros<double>(rhs.shape());
+    xt::xtensor<double, 2> u = xt::zeros<double>(rhs.shape());
     constexpr double tolerance = 1e-10;
     for (std::size_t q = 0; q < 3; q += batch)
     {
@@ -197,7 +197,7 @@ RealMatrix UhfPolarizability::solve(const MultipoleIntegrals& moments) const
     }
 
     // rhs = -B. The two terms in W + W^T give the factor two for each spin.
-    const RealMatrix alpha = 2.0 * dot(rhs, xt::transpose(u));
+    const xt::xtensor<double, 2> alpha = 2.0 * dot(rhs, xt::transpose(u));
     if (!xt::all(xt::isfinite(alpha)) || xt::amax(xt::abs(alpha - xt::transpose(alpha)))() > 1e-8)
         throw std::runtime_error("Polarizability: nonfinite or asymmetric UHF response");
     return alpha;

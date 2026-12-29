@@ -295,7 +295,7 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const
 }
 
 template <>
-RealMatrix Polarizability<UHF>::run() const
+xt::xtensor<double, 2> Polarizability<UHF>::run() const
 {
     const UHF& mf = *mf_;
     if (!mf.has_result() || !mf.converged())

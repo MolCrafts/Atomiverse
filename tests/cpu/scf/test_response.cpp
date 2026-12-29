@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/solvent.h"
+#include "atomiverse/cpu/scf/uhf.h"
 
 using namespace ATV;
 
@@ -22,6 +23,8 @@ TEST(Polarizability, RunRejectsReferenceThatHasNotRun)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     EXPECT_THROW(static_cast<void>(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run()), std::runtime_error);
+    cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, 5, 4, 1};
+    EXPECT_THROW(static_cast<void>(cpu::scf::Polarizability{uhf}.run()), std::runtime_error);
 }
 
 TEST(Stability, RunRejectsReferenceThatHasNotRun)
