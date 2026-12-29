@@ -71,11 +71,15 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-stress-cpu",
     for (std::size_t i = 0; i < stress.size(); ++i)
     {
         if (n == 5)
+        {
             s.check_oracle(names[i], stress[i], reference[i], 1e-5, 0., "eV/A^3", "tblite 0.8.0, -virial per volume");
+        }
         else
+        {
             s.check_invariant(names[i], stress[i] * frame.box.volume() - virial[i],
                               1e-12 * std::max(1., std::abs(virial[i])), "eV",
                               "Stress times cell volume equals the extensive virial");
+        }
     }
     s.check_invariant("scc", residual, 1e-9, "e", "Largest shell or multipole residual");
 }

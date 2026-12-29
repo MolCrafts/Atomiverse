@@ -2166,9 +2166,9 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     if (n_at != ctx.frame.nlocal())
         throw std::logic_error("GFN2: rebuild after a basis size change");
     std::copy_n(ctx.frame.span(kAtom_atomic_number).data(), n_at, Z.begin());
-    const auto xA = ctx.frame.span(kAtom_x).data();
-    const auto yA = ctx.frame.span(kAtom_y).data();
-    const auto zA = ctx.frame.span(kAtom_z).data();
+    const auto xA = ctx.frame.span(kAtom_x);
+    const auto yA = ctx.frame.span(kAtom_y);
+    const auto zA = ctx.frame.span(kAtom_z);
     for (int a = 0; a < n_at; ++a)
     {
         xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * angstrom * kBohr,

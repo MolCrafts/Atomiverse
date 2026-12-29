@@ -74,11 +74,13 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
     const double cutoff = 10.5 * alpha;
     const auto lengths = box.lengths();
     using Limits = std::array<int, 3>;
-    Limits charge{}, moments{}, n{};
+    Limits charge{};
+    Limits moments{};
+    Limits n{};
     std::size_t images = n_;
-    const int padding = reserve ? 1 : 0;
+    const std::size_t padding = reserve ? 1U : 0U;
     const auto shells = [](double x) {
-        if (!(x >= 0 && x < std::numeric_limits<int>::max() / 2 - 2))
+        if (!(x >= 0 && x < std::numeric_limits<int>::max() / 2. - 2))
             throw std::length_error("GFN2: invalid lattice extent");
         return static_cast<int>(std::ceil(x));
     };
@@ -102,7 +104,7 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
         std::size_t size = 1;
         for (int extent : limit)
         {
-            const auto width = static_cast<std::size_t>(2 * (extent + padding) + 1);
+            const auto width = 2 * (static_cast<std::size_t>(extent) + padding) + 1;
             if (size > std::numeric_limits<std::size_t>::max() / width)
                 throw std::length_error("GFN2: lattice grid overflow");
             size *= width;
@@ -111,9 +113,13 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
     };
     const auto ensure = [reserve](auto& buffer, std::size_t size) {
         if (reserve)
+        {
             buffer.reserve(size);
+        }
         else if (size > buffer.capacity())
+        {
             throw std::length_error("GFN2: cell exceeds prepared lattice capacity, restart the run with this cell");
+        }
     };
     ensure(origins_, 27);
     ensure(charge_, grid(charge));
