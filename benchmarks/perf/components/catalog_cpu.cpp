@@ -125,6 +125,10 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+// 46,656 atoms, density 0.8, skin 0.3, one thread on AMD EPYC 9655.
+// atv_perf run --case component.pair.gauss-cpu --size 36 --steps 100 --threads 1 --repeats 1
+// Best of five alternating warmed samples, 2.61786 s here and 2.5285 s for
+// LAMMPS 20250722 pair time (gauss, NVE, dt 0.002, run 100 after 100 warm-up steps).
 ATV_COMPONENT("pair.gauss", kSdkLiquid,
               backend::PairGauss{{{{0, 0}, {1.7, 0.49}},
                                   {{0, 1}, {1.1, 0.72, 2.7}},
