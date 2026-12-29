@@ -12,15 +12,22 @@ pytestmark = pytest.mark.skipif(not has_domain("pw"), reason="requires PW")
 DATA = Path(__file__).resolve().parents[2] / "tests/data"
 
 
-def cell(case):
+def cell(case, *, translated_swap=False):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
-    frame.box = molpy.Box(molpy.core.Cell.matrix(((1 - np.eye(3)) * 2.715).tolist()))
+    half = 2.18 if case == "sic" else 2.715
+    frame.box = molpy.Box(molpy.core.Cell.matrix(((1 - np.eye(3)) * half).tolist()))
     atoms = molpy.Block()
-    second = [1.3575] * 3 if case == "si" else [1.4375, 1.3575, 1.3075]
-    for axis, coordinate in zip("xyz", second, strict=True):
-        atoms.insert(axis, np.array([0.0, coordinate]))
-    atoms.insert("atomic_number", np.array([14, 13 if case == "spin" else 14], dtype=np.uint32))
+    second = [half / 2] * 3 if case in ("si", "sic") else [1.4375, 1.3575, 1.3075]
+    positions = np.array([[0.0] * 3, second])
+    numbers = np.array([14, {"spin": 13, "sic": 6}.get(case, 14)], dtype=np.uint32)
+    if translated_swap:
+        # An exact FFT-grid translation avoids aliasing the sampled XC potential.
+        positions = positions[::-1] + np.array([1, 2, 3]) * half / 16
+        numbers = numbers[::-1].copy()
+    for axis, column in zip("xyz", positions.T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("atomic_number", numbers)
     frame["atoms"] = atoms
     return frame
 
@@ -90,6 +97,26 @@ def test_compute(case, offset, energy, populations):
     np.testing.assert_allclose(result.populations, populations, atol=1e-4, rtol=0)
     totals = np.einsum("skba,skb,k->sa", weights, result.occupations, result.k_weights)
     np.testing.assert_allclose(result.populations, totals.reshape(ns, 2, 4).sum(axis=-1), atol=1e-12, rtol=0)
+
+
+def test_compute_translated_atom_permutation():
+    providers = [atv.pw.UpfPseudopotential(str(DATA / "pw" / name)) for name in ("Si_no_f.upf", "C.pbe-hgh.UPF")]
+    pw = atv.pw.PW(potentials=providers, ecut_ry=20, xc="PBE", rounded_pw92=True)
+    pw.set_grid([32] * 3)
+    pw.set_mixing(0.4)
+    pw.set_convergence(1e-9)
+    pw.set_max_iter(100)
+    projection = atv.pw.ProjectedBands()
+    original = projection.compute(pw, cell("sic"))
+    moved = projection.compute(pw, cell("sic", translated_swap=True))
+    assert moved.atomic_numbers == [6] * 4 + [14] * 4
+    np.testing.assert_allclose(moved.populations, original.populations[:, ::-1], atol=1e-4, rtol=0)
+    # The Gamma valence triplet can rotate. Sum its weights at fixed site and harmonic.
+    for result in (original, moved):
+        assert np.ptp(result.eigenvalues_ha[0, 0, 1:]) < 5e-7
+    expected = np.add.reduceat(original.weights[0, 0], [0, 1], axis=0).reshape(2, 2, 4)
+    actual = np.add.reduceat(moved.weights[0, 0], [0, 1], axis=0).reshape(2, 2, 4)
+    np.testing.assert_allclose(actual, expected[:, ::-1], atol=1e-4, rtol=0)
 
 
 def test_compute_requires_atomic_orbitals():
