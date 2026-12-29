@@ -109,11 +109,9 @@ void QmmmOniom::launch(const LaunchContext& ctx)
     }
     const auto& region = middle_ ? middle_->intermediate : sub_;
     const bool forces = ctx.forces_requested && ctx.runtime.exec.forces_requested;
-    const double qqrd2e = ctx.runtime.units.coulomb_constant();
-    e_low_real_ = low_.launch(ctx.frame, /*rows=*/{}, forces, qqrd2e,
-                              /*force_sign=*/+1.0);
-    e_low_model_ = low_.launch(ctx.frame, region.qm_rows(), forces, qqrd2e,
-                               /*force_sign=*/-1.0);
+    const auto low = low_.launch(ctx, region.qm_rows(), forces);
+    e_low_real_ = low.real;
+    e_low_model_ = low.model;
 
     ctx.frame.meta.get(kEnergy) += e_low_real_ - e_low_model_;
 }

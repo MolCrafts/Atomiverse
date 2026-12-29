@@ -37,7 +37,7 @@ def test_set_evaluator_rejects_repeated_low_interaction(first, pair):
 
 
 def test_set_evaluator_keeps_independent_coulomb_and_rejects_second_oniom():
-    driver = atv.Evaluate(units="metal").set_evaluator(coupling())
+    driver = evaluate(coupling())
     driver.set_evaluator(atv.potentials.pair.CoulCut(6))
     with pytest.raises(ValueError, match="only once"):
         driver.set_evaluator(coupling())
@@ -49,6 +49,11 @@ def test_set_evaluator_rejects_device_mismatch():
 
     with pytest.raises(ValueError, match="same device"):
         atv.Evaluate().set_evaluator(OtherDevice())
+
+
+def evaluate(term):
+    driver = atv.Evaluate(units="metal").set_evaluator(term)
+    return driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
 
 
 def hydrogen(mask=None):
@@ -67,14 +72,14 @@ def hydrogen(mask=None):
 
 
 def test_run_requires_low_charges():
-    driver = atv.Evaluate(units="metal").set_evaluator(coupling(True).set_evaluator(atv.semiempirical.AM1()))
+    driver = evaluate(coupling(True).set_evaluator(atv.semiempirical.AM1()))
     with pytest.raises(RuntimeError, match="charge column"):
         driver.run(hydrogen())
 
 
 def test_run_requires_engine():
     with pytest.raises(RuntimeError, match="set_evaluator"):
-        atv.Evaluate(units="metal").set_evaluator(coupling()).run(hydrogen())
+        evaluate(coupling()).run(hydrogen())
 
 
 @pytest.mark.parametrize(
@@ -87,7 +92,7 @@ def test_run_requires_engine():
     ],
 )
 def test_run_requires_valid_mask(mask, reason):
-    driver = atv.Evaluate(units="metal").set_evaluator(coupling().set_evaluator(atv.semiempirical.AM1()))
+    driver = evaluate(coupling().set_evaluator(atv.semiempirical.AM1()))
     with pytest.raises((RuntimeError, ValueError), match=reason):
         driver.run(hydrogen(mask))
 
@@ -95,7 +100,7 @@ def test_run_requires_valid_mask(mask, reason):
 @needs("ATV_BUILD_HF")
 def test_run_keeps_rhf_and_evaluator_alive():
     frame = hydrogen(np.ones(2, np.uint64))
-    driver = atv.Evaluate(units="metal").set_evaluator(coupling().set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12)))
+    driver = evaluate(coupling().set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12)))
     gc.collect()
     driver.run(frame)
     energy = frame.meta["energy"]
@@ -134,7 +139,7 @@ def test_run_validates_intermediate_before_preparing_engines(mask, reason):
     if mask is not None:
         frame["atoms"].insert("qm_intermediate", np.array(mask, np.uint64))
     term = coupling().set_evaluator(atv.scf.RHF("6-31G"))
-    driver = atv.Evaluate(units="metal").set_evaluator(term)
+    driver = evaluate(term)
     term.set_middle_evaluators(atv.scf.RHF("STO-3G"), atv.scf.RHF("STO-3G"))
     gc.collect()
     with pytest.raises((ValueError, RuntimeError), match=reason):
@@ -145,7 +150,7 @@ def test_run_rejects_intermediate_without_middle_engines():
     frame = hydrogen(np.ones(2, np.uint64))
     frame["atoms"].insert("qm_intermediate", np.ones(2, np.uint64))
     with pytest.raises(RuntimeError, match="unsupported column"):
-        atv.Evaluate(units="metal").set_evaluator(coupling().set_evaluator(atv.semiempirical.AM1())).run(frame)
+        evaluate(coupling().set_evaluator(atv.semiempirical.AM1())).run(frame)
 
 
 @needs("ATV_BUILD_HF")
