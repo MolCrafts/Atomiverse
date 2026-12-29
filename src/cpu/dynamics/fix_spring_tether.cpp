@@ -105,14 +105,15 @@ void FixSpringTether::launch(const LaunchContext& ctx)
     }
     // Regularize only the radius. Inside the guard the force magnitude
     // still scales with the actual displacement, reaching zero at the anchor.
-    const double r = std::max(std::sqrt(squared), 1e-10);
+    const double distance = std::sqrt(squared);
+    const double r = std::max(distance, 1e-10);
     const double extension = r - r0_;
     energy_ = 0.5 * k_ * extension * extension;
     frame.meta.get(kEnergy) += energy_;
     const double scale = -k_ * extension / r;
     for (int j = 0; j < 3; ++j)
         force_[j] = scale * d[j];
-    signed_force_ = std::copysign(std::abs(scale) * std::sqrt(squared), extension);
+    signed_force_ = std::copysign(std::abs(scale) * distance, extension);
     if (!ctx.forces_requested)
         return;
 

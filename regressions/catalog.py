@@ -214,6 +214,12 @@ def _displacement_field(frame, want):
     _start(frame, field)
 
 
+def _spring_tether(frame, want):
+    tags = frame["atoms"]["tag"]
+    frame["atoms"].insert("group_mask", np.where(tags % 3 == 0, 3, 1).astype(np.uint64))
+    _start(frame, atv.md.FixSpringTether(2.0, (1.0, None, 2.0), r0=0.75, group_mask=2))
+
+
 def _tied_atoms(frame, want):
     """Springs from the atoms to points of a stretched bar along x."""
     nodes, elements = molpy.Block(), molpy.Block()
@@ -318,6 +324,7 @@ METHODS = [
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("md.spring-tether", salt, _spring_tether, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

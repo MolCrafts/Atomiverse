@@ -507,6 +507,65 @@ forget specials when topology is present, bonded atoms clash through the
 nonbonded wall and the trajectory will explode. `cpu::DihedralFourier` holds the
 multi-term torsions of Amber and GAFF.
 
+## Restrain a group at a fixed point
+
+Use `FixSpringTether` to hold the center of mass near a point, a line or a
+plane while the atoms move relative to one another. This example restrains
+the first two atoms in the xz plane. The second atom has crossed the x face,
+so its unwrapped x coordinate is 10.25. The third atom feels no spring.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("mass", np.array([1.0, 3.0, 1.0]))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("group_mask", np.array([2, 3, 1], dtype=np.uint64))
+atoms.insert("x", np.array([9.75, 0.25, 5.0]))
+atoms.insert("y", np.array([1.0, 3.0, 7.0]))
+atoms.insert("z", np.array([2.0, 4.0, 5.0]))
+for axis in "xyz":
+    atoms.insert("i" + axis, np.array([0, int(axis == "x"), 0], dtype=np.int32))
+    atoms.insert("v" + axis, np.zeros(3))
+frame["atoms"] = atoms
+
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.02))
+md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.01))
+spring = atv.md.FixSpringTether(K=2.0, anchor=(4.0, None, 1.5), r0=2.0, group_mask=2)
+md.set_evaluator(spring)
+md.run(frame, 0)
+print(spring.com, spring.last_energy, spring.force, spring.reaction)
+md.run(frame, 4)
+print(spring.signed_force)
+```
+
+Use single-rank Verlet and positive finite masses. Omit `group_mask` to
+include all atoms. A positive selector matches any shared bit of the current
+`atoms.group_mask` (unsigned integers from 0 through 2³¹−1). Select at least
+one atom. The signed image counts `ix`, `iy`, `iz` keep `com` continuous across
+periodic boundaries, including in tilted cells. Choose the anchor in that
+same unwrapped coordinate system. The displacement never folds to the
+nearest image.
+
+Set positive `K` in run energy per squared length, and `anchor` and nonnegative
+`r0` (default zero) in run lengths. Set a coordinate to `None` to zero that
+component of the displacement $d$ from the anchor to the center. Enable at
+least one axis. With $r=\max(\lVert d\rVert,10^{-10})$, the spring adds
+$K(r-r_0)^2/2$ to potential energy and no virial. The group force is
+$-K(r-r_0)d/r$. Each atom receives its mass fraction of this force from
+the first kick onward. At coincidence the force vanishes and the radius
+floor still enters the energy.
+
+`force` acts on the group and `reaction` is its opposite on the support.
+`signed_force` gives the actual force magnitude, positive in extension
+and negative in compression. All three use run energy per length.
+
 ## Pull a group with a moving spring
 
 `FixSMD` steers the unwrapped center of mass of atoms whose initial
