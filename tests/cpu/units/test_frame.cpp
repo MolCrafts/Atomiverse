@@ -123,6 +123,19 @@ TEST(Frame, ConvertDistinguishesElectronicFromElectron)
     EXPECT_NEAR(electron.meta.get(kEnergy), 1. / units::kHartreeInEv, 1e-12);
 }
 
+// Å stays the length unit from `real` to `metal`; nano lengths are in nm.
+TEST(Frame, ConvertScalesMomentsOfTheElectronicMethods)
+{
+    auto original = physical_frame();
+    original.meta.insert(kScfDipole, {1., 2., 3.});
+    original.meta.insert(kScfQuadrupoleRaw, {1., 0., 0., 0., 2., 0., 0., 0., 3.});
+    const auto metal = ATV::units::convert(original, "metal");
+    EXPECT_NEAR(metal.meta.get(kScfDipole)[2], 3., 1e-14);
+    const auto nano = ATV::units::convert(original, "nano");
+    EXPECT_NEAR(nano.meta.get(kScfDipole)[1], .2, 1e-14);
+    EXPECT_NEAR(nano.meta.get(kScfQuadrupoleRaw)[8], .03, 1e-14);
+}
+
 TEST(Frame, ConvertRejectsUnknownFloatingFieldsWithoutChangingSource)
 {
     auto f = physical_frame();
