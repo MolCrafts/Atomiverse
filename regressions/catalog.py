@@ -256,6 +256,19 @@ def _rhf_cdiis(frame, want):
     assert method.converged() and 0 <= method.diis_error < method.residual_tol
 
 
+def _methylene():
+    return System(np.array([6, 1, 1]), np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.4], [-1.0, 0.0, 0.4]]))
+
+
+def _spin_flip(frame, solver, count):
+    mf = atv.scf.UHF("STO-3G", 5, 3, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, residual=1e-10)
+    mf.calc_energy(frame)
+    # Follow the same isolated root. Only TDA counts the multiplet partner.
+    return solver(mf).solve(count).energy_ev[-1]
+
+
 def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
@@ -852,6 +865,8 @@ METHODS = [
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),
     Method("romp2", lambda: System(np.array([8, 8]), np.array([[0., 0., 0.], [0., 0., 1.2075]])), energy_only(_romp2), frozenset({SYMMETRY}), (_HF,)),
+    Method("sf-tda", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDA, 3)), frozenset({SYMMETRY}), (_HF,)),
+    Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),

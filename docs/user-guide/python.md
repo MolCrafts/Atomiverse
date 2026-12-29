@@ -1725,6 +1725,32 @@ The dense solver accepts up to 512 singles across both spins and returns
 only roots above 0.001 Ha. The `channel` field is a placeholder for an
 unrestricted reference. It does not indicate spin purity.
 
+### Spin-flip UHF excitations
+
+Use the converged high-spin determinant in the
+[oxygen example](../api/electronic.md#spin-conserving-uhf-excitations).
+Both solvers retain `mf` and require integer occupations. A flip moves a
+majority-spin electron to a minority-spin virtual orbital. Alpha is the
+starting spin on ties.
+
+```python
+signed = atv.scf.SfTDA(mf).solve(n_states=5)
+poles = atv.scf.SfTDHF(mf).solve(n_states=5)
+print(signed.energy_ev, poles.energy_ev)
+```
+
+`SfTDA` keeps negative and near-zero roots. `SfTDHF` couples the reverse
+amplitudes and returns positive real poles of positive norm above
+1e-8 Hartree. The spin rotation at zero drops out, so a given index can
+refer to a different state. Both spectra are sorted in eV. The
+`ExcitationChannel.triplet` tag indicates zero dipoles and oscillator
+strengths. It says nothing about spin purity or the flip direction.
+
+The dense limits are 512 forward pairs for TDA and 256 for TDHF, even
+when requesting one root. Counts outside the forward space raise
+`ValueError`. An unconverged reference or too few physical poles raises
+`RuntimeError`.
+
 ### Spin-conserving UKS excitations
 
 To compute the lowest five Tamm–Dancoff excitations of triplet oxygen, use

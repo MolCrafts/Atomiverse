@@ -205,7 +205,8 @@ Call `td.solve(n_states)` for energies and length-gauge properties, then
 In Python, `UHFTDA` retains the UHF reference. The dense calculation
 allows at most 512 occupied–virtual pairs across both spins, even when
 requesting just one root. The following example requests the lowest three
-roots above 0.001 Ha for triplet oxygen.
+roots above 0.001 Ha for triplet oxygen, then uses the same reference
+for both spin-flip spectra.
 
 ```python
 import atomiverse as atv
@@ -228,7 +229,21 @@ mf.set_convergence(mf.tol, residual=1e-12)
 mf.calc_energy(frame)
 roots = atv.scf.UHFTDA(mf).solve(n_states=3)
 print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
+for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
+    flips = solver(mf).solve(n_states=5)
+    print(solver.__name__, flips.energy_ev)
 ```
+
+## Spin-flip UHF excitations
+
+Both solvers retain `mf`. On this oxygen reference, flipping an alpha
+electron to beta lowers the spin projection by one. Reversing the populations
+reverses the flip. See the [spin-flip equations](../tutorial/methods/scf-tddft.md#sf-tddft-o2)
+for the root selection rules and reference energies.
+
+::: ATV::cpu::scf::SfTDA
+
+::: ATV::cpu::scf::SfTDHF
 
 ## Excited-state results and methods
 
