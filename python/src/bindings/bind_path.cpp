@@ -238,7 +238,7 @@ struct NEB
         // final mask by its original tags into the private copy.
         if (final.has("atoms", "fixed") && n == final.nlocal())
         {
-            const auto& index = std::as_const(final).meta.get(kTagIndex);
+            const auto& index = std::as_const(final).meta.get(cpu::kTagIndex);
             const auto flags = std::as_const(final).span(minimizer::kAtomFixed);
             auto sorted = end.span(minimizer::kAtomFixed);
             for (int i = 0; i < n; ++i)
