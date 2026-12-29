@@ -444,6 +444,7 @@ endif()
 if(ATV_BUILD_MC)
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/montecarlo/gibbs.cpp
         src/cpu/montecarlo/mc.cpp
         src/cpu/montecarlo/kmc.cpp
         src/cpu/montecarlo/kinetic.cpp

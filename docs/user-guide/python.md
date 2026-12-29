@@ -2927,7 +2927,7 @@ only through its nearest periodic copy. The snippet above sits at 8.5 + 1.0 = 9.
 L/2 = 13.15 Å. Under `NptMC` the cell moves, so the margin has to hold at
 the smallest volume the chain visits, not just at the starting cell.
 
-After every `run()` the frame holds the current positions, the box and the
+After a single-box `MC.run()`, the frame holds the current positions, the box and the
 last accepted energy in `frame.meta["energy"]`. Semigrand MC returns
 physical forces in `fx`, `fy` and `fz`. NVT, NPT and μVT return zeroed
 force columns. Existing velocities stay unchanged.
@@ -3026,6 +3026,36 @@ including `mass` and whichever identity columns the frame carried
 (`atomic_number`, `type_id`). `InsertDeleteMove(type, atomic_number, mass)`
 stamps each identity on an inserted atom only where the frame carries that
 column.
+
+### Gibbs transfers
+
+Use `atv.montecarlo.Gibbs(temperature, seed, units="lj")` for two periodic
+boxes at fixed volumes and a common temperature. Register a separate
+`set_neighbor(i, list)` and `set_evaluator(i, pair)` for each box index 0
+and 1, even when one is empty. Each list must cover its `LJCut` cutoff.
+Use one rank and the same unit style and reduced reference for both Frames.
+Configuration freezes at the first run.
+
+Pass two distinct Frames with only an `atoms` block. Supply floating
+`x`, `y`, `z` and positive `mass`, and globally unique int32 `tag` columns,
+even at zero rows. The largest tag must leave room for the next tag in
+the native `TagInt` type, even on a zero-trial call. With 32-bit native
+tags (`ATV_ID_SIZE=smallbig`), the largest allowed tag is 2,147,483,646.
+With 64-bit native tags (`bigbig`, the CMake default), all int32 tags fit.
+
+Use matching identity columns (`type_id` and/or
+`atomic_number`) and the same optional charge, velocity and image fields.
+Absent optional fields stay absent. When supplied, image counters reset
+to zero for the transferred particle. Bonds, additional annotations and
+volume moves are unsupported.
+
+`a, b = chain.run(a, b, n_trials)` returns two new Frames with energies and
+forces and leaves both inputs unchanged. Pass the returned pair to the same chain to
+continue its seeded stream. Zero trials score both boxes without a draw.
+Read cumulative `attempts` and `accepts`, and `last` for the donor index,
+tag, proposed position, joint energy change, log ratio and decision.
+An empty donor leaves the tag, position and both energy-related fields
+unset. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
 
 ### Semigrand transmutation
 
