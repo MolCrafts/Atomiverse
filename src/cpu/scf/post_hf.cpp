@@ -623,7 +623,7 @@ GradientResult CASCI<Method>::calc_forces(Frame& frame, int ncas, int nelecas)
         if (mf.periodic() || mf.solvent_eps_ > 0 || mf.x2c() || !mf.ghost_atoms().empty() || !mf.ecp().empty() ||
             mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || mf.mom() != MomStyle::Off ||
             !mf.point_charges().empty() || mf.dispersion() || mf.external_field() != std::array<double, 3>{} ||
-            mf.is_cpmd() || mf.is_xl_bomd() ||
+            mf.is_cpmd() || mf.is_xl_bomd() || mf.exact_exchange().value_or(1.0) != 1.0 ||
             angular_convention(mf.basis()) != basis_data::AngularConvention::Cartesian)
             throw std::invalid_argument("CASCI forces require canonical isolated all-electron Cartesian RHF");
         drive_converged(mf, frame, nullptr, "CASCI::calc_forces");

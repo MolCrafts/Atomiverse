@@ -59,3 +59,4 @@ CIS excitation energies live under
 | State-averaged CAS / RAS / GAS / DMRG | ◐ | ○ | State-averaged CASSCF on closed-shell RHF with weighted lowest Ms=0 roots, root totals and ensemble density. RAS, GAS and DMRG remain open. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/multireference) |
 | CASPT2 / PC-NEVPT2 / QD-NEVPT2 | ○ | ○ | |
 | CASSCF analytic gradient | ✓ | ○ | Standalone single-root Cartesian RHF forces. PySCF 2.15.1 checks every component for H₂, water and H₁₂ within 1e-6 Ha/Bohr. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/multireference) |
+| CASCI analytic gradient | ✓ | ○ | Ground-state forces including canonical RHF response for isolated all-electron Cartesian bases. [evidence](../../python/tests/test_casci_gradient.py) |

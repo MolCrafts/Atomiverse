@@ -67,6 +67,7 @@ potentials.zbl,force-fields/zbl-screened-nuclear-repulsion
 pw.cutoff,dft/plane-wave-dft
 pw.pw,dft/plane-wave-dft
 scf.basis,hartree-fock/rhf-molecular-energy
+scf.casci-gradient,post-hf/casci-analytic-gradient
 scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,

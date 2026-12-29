@@ -361,6 +361,11 @@ ATV_CALL("casci", waters, 8, {
     auto hf = rhf();
     return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
 });
+ATV_CALL("casci-gradient", waters, 26, {
+    auto hf = rhf();
+    hf.set_convergence(1e-12, 1e-10);
+    return magnitude(CASCI{hf}.calc_forces(frame, 2, 2).forces);
+});
 ATV_CALL("casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive}.calc_energy(frame).e_casscf;

@@ -58,7 +58,7 @@ struct CasscfCycle
     /// @param ncas_in Active spatial orbitals (dimensionless).
     /// @param nelecas_in Active electrons at the reference spin projection.
     /// @param fractions Root fractions in energy order, empty for ordinary CASSCF.
-    /// @param source Borrowed Coulomb cache or NEVPT2 pair rows [Ha].
+    /// @param source Coulomb cache for optimized or fixed orbitals, or NEVPT2 pair rows [Ha].
     /// @throws std::invalid_argument on missing ERI, or an
     ///         active space that does not fit the reference.
     CasscfCycle(const internal::IntegralView& view, const SlaterDeterminant& det, double e_scf_ha, int ncas_in,

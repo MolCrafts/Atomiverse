@@ -90,6 +90,7 @@ sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,
 sampling.umbrella-rmsd,sampling/umbrella-aligned-rmsd,OpenMM,
 sampling.widom,sampling/widom-insertion,OpenMM,
 scf.casci,post-hf/casci,PySCF,
+scf.casci-gradient,post-hf/casci-analytic-gradient,PySCF,--size 26 --threads 1
 scf.casscf,post-hf/casscf,PySCF,
 scf.casscf-gradient,post-hf/casscf-analytic-gradient,PySCF,
 scf.cc2,post-hf/cc2,PySCF,

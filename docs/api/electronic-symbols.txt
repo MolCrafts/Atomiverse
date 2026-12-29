@@ -63,6 +63,7 @@
 ::: ATV::cpu::scf::CC2
 ::: ATV::cpu::scf::CC2Result
 ::: ATV::cpu::scf::CASCI
+::: ATV::cpu::scf::CASCI::calc_forces
 ::: ATV::cpu::scf::CASCIResult
 ::: ATV::cpu::scf::CASSCF
 ::: ATV::cpu::scf::CASSCF::calc_forces
