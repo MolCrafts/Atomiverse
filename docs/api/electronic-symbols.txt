@@ -21,6 +21,9 @@
 ::: ATV::electronic::MonkhorstPack
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
+::: ATV::cpu::gpw::GpwResult::vv10_density
+::: ATV::cpu::gpw::GpwResult::vv10_potential
+::: ATV::cpu::gpw::GpwResult::vv10_shape
 ::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU
@@ -58,6 +61,7 @@
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::ADC2Result
+::: ATV::cpu::scf::ADC3Result
 ::: ATV::cpu::scf::BasisSet
 ::: ATV::cpu::scf::BSE
 ::: ATV::cpu::scf::CC2

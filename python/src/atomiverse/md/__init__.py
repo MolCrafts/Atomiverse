@@ -1074,6 +1074,7 @@ _MD_EVALUATORS = (
     _cpp.AGNI,
     _cpp.ReaxFFBonds,
     _cpp.Tersoff,
+    _cpp.UF3,
 )
 if has_domain("kspace"):
     _MD_EVALUATORS += (_cpp.KSpacePPPMTip4p, _cpp.PairLJPME)

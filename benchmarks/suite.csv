@@ -99,7 +99,6 @@ scf.ccsd,post-hf/ccsd,PySCF,
 scf.ccsd-t,post-hf/ccsd-t,PySCF,
 scf.cis,excited-states/cis-tda-rhf,PySCF,
 scf.cis-gradient,excited-states/cis-tda-analytic-forces,PySCF,
-scf.counterpoise,multiscale/counterpoise-correction,PySCF,
 scf.cpcm,multiscale/c-pcm-cosmo-ief-pcm,PySCF,
 scf.cvs-eom-ip-ccsd,excited-states/cvs-eom-ip-ccsd,PySCF,
 scf.delta-scf,hartree-fock/delta-scf-mom-imom,PySCF,
@@ -129,7 +128,6 @@ scf.rhf-high-l,hartree-fock/native-rys-eri,PySCF,
 scf.rhf-multipole,hartree-fock/rhf-dipole-and-traceless-quadrupole-via-python-evaluate,PySCF,
 scf.rhf-polarizability,hartree-fock/rhf-static-polarizability,PySCF,
 scf.ri-mp2,post-hf/ri-mp2,PySCF,
-scf.rks,dft/rks-molecular-energy,PySCF,
 scf.rks-b2plyp,dft/b2plyp,PySCF,
 scf.rks-optb88,dft/optb88,PySCF,
 scf.rks-pbe0,dft/pbe0,PySCF,
@@ -233,3 +231,10 @@ scf.uks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
 md.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,--size 36 --steps 100 --threads 1
 scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,--variant cfmm-631g --size 16 --threads 1 --param cache_mb=0
 vibration.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity,Closed-form harmonic oscillator,--threads 1
+scf.rks,dft/rks-molecular-energy,PySCF,--variant def2-msvp --size 32
+component.pair.uf3,force-fields/uf3,LAMMPS,--threads 1
+gpw.vv10,dft/vv10-stock,PySCF,
+scf.counterpoise,multiscale/counterpoise-correction,PySCF,--variant ions --size 42 --threads 1
+scf.rhf-ri-jk,hartree-fock/ri-jk,PySCF,--size 12 --threads 1
+scf.uhf-ri-jk,hartree-fock/ri-jk,PySCF,--size 11 --threads 1
+scf.uadc3-ee,excited-states/unrestricted-adc-3-neutral-excitations,PySCF,--size 28 --threads 1

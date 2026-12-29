@@ -96,7 +96,13 @@ struct GpwResult : ATV::electronic::EnergyResult
     double e_nonlocal = 0.0;              ///< Tr(P V_nl).
     double e_es = 0.0;                    ///< total electrostatic (Hartree + e-ion-lr + ion-ion).
     double e_xc = 0.0;                    ///< XC energy.
-    double e_disp = 0.0; ///< DFT-D2/D3/D4/TS/MBD/XDM/vdW-DF/DF2/rVV10 dispersion [Hartree] (0 when off).
+    double e_disp = 0.0; ///< DFT-D2/D3/D4/TS/MBD/XDM/vdW-DF/DF2/rVV10/VV10 dispersion [Hartree] (0 when off).
+    /// @brief Fine mesh dimensions (x,y,z), absent unless original VV10 was requested.
+    std::optional<std::array<std::size_t, 3>> vv10_shape;
+    /// @brief Final total valence density [electrons/Bohr³], z fastest. Empty without VV10.
+    std::vector<double> vv10_density;
+    /// @brief Functional derivative [Hartree] on the same mesh, z fastest. Empty without VV10.
+    std::vector<double> vv10_potential;
     /// @brief Fermi level \(\mu\) [Hartree] when metallic smearing is on (0 if fixed occ).
     double e_fermi = 0.0;
     /// @brief Entropy contribution \(-\sigma S\) [Hartree] folded into free energy (0 if fixed).

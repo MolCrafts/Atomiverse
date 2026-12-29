@@ -119,7 +119,6 @@ scf.ccsd,cpu,,,,,PySCF,,1.41,,2026-12-27
 scf.ccsd-t,cpu,16 waters,,,,PySCF,,1.44,,2026-12-28
 scf.cis,cpu,48 atoms,8,,,PySCF 2.15.1,,160.34,,2026-12-28
 scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
-scf.counterpoise,cpu,,,,,PySCF,,13.16,,2026-12-28
 scf.cvs-eom-ip-ccsd,cpu,,,,,PySCF,,2.71,,2026-12-28
 scf.delta-scf,cpu,28 atoms,,,,PySCF 2.15.1,,2.90,,2026-12-27
 scf.dmet,cpu,"92 H, STO-3G, 31 fragments",1,AMD EPYC 9655 96-Core Processor,1.47341,PySCF 2.15.1,3.68292,2.50,6371f3d75,2026-12-29
@@ -151,7 +150,6 @@ scf.rhf-multipole,cpu,16 waters,,,,PySCF,,1.27,,2026-12-27
 scf.rhf-polarizability,cpu,22 waters,,,,PySCF,,7.45,,2026-12-27
 scf.rhf-polarizability,cuda,22 waters,,,,PySCF,,14.71,,2026-12-27
 scf.ri-mp2,cpu,,,,,PySCF,,1.01,,2026-12-27
-scf.rks,cpu,,,,,PySCF,,3.06,,2026-12-27
 scf.rks-b2plyp,cpu,16 waters,,,,PySCF,,3.03,,2026-12-27
 scf.rks-optb88,cpu,48 atoms,,,,PySCF,,7.34,,2026-12-27
 scf.rks-pbe0,cpu,48 atoms,,,,PySCF,,1.83,,2026-12-27
@@ -242,3 +240,9 @@ scf.uhf-polarizability,cpu,OH·H2O (5 atoms) aug-cc-pVDZ,1,AMD EPYC 9655 96-Core
 scf.rks-provider-forces,cpu,"18 waters 4 Å apart, STO-3G Fine, RKS.calc_forces with rho_sigma exchange from test_ks_provider, tol 1e-11 residual 1e-8",1,AMD EPYC 9655 96-Core Processor,16.8775,PySCF 2.15.1,73.5266,4.36,9fb08066d,2026-12-29
 md.pppm,cpu,"46,656 ions, ik order 5, 64³, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,4.37071,LAMMPS 20250722 Update 4,14.5795,3.34,eb8b1f2f6,2026-12-29
 scf.ghf,cpu,"16 H3 radicals 40 Å apart, 48 atoms, 96 AOs, GHF CFMM-J 6-31G",1,AMD EPYC 9655 96-Core Processor,2.00756,PySCF 2.15.1,10.927,5.44,c6e6b23f0,2026-12-29
+scf.rks,cpu,"32 waters, PBE/def2-mSVP",8,AMD EPYC 9655 96-Core Processor,14.874,PySCF 2.15.1,25.1578,1.69,0d68df2f7,2026-12-29
+component.pair.uf3,cpu,"50,653 Si at 0.055 atoms/Å³, UF3 2B+3B",1,AMD EPYC 9655 96-Core Processor,0.361477,LAMMPS 2025.7.22.4.0,0.580092,1.60,bfadf5bb8,2026-12-29
+scf.counterpoise,cpu,"42 waters with proton transfer, 126 atoms, STO-3G",1,AMD EPYC 9655 96-Core Processor,10.0551,PySCF 2.15.1,87.9353,8.75,0eb3c6b28,2026-12-29
+scf.rhf-ri-jk,cpu,"12 waters, RHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,8.10969,PySCF 2.15.1,21.3303,2.63,f63201924,2026-12-29
+scf.uhf-ri-jk,cpu,"10 waters and OH, UHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,14.5527,PySCF 2.15.1,31.4541,2.16,f63201924,2026-12-29
+scf.uadc3-ee,cpu,"H28+, Cartesian STO-3G, MINAO UHF + four EE roots",1,AMD EPYC 9655 96-Core Processor,3.47767,PySCF 2.15.1,22.0952,6.35,094e116ce,2026-12-29

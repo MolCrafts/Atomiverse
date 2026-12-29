@@ -7,6 +7,7 @@ from atomiverse._binding import _cpp
 
 ADC = _cpp.ADC
 ADC2Result = _cpp.ADC2Result
+ADC3Result = _cpp.ADC3Result
 backend_info = _cpp.hf_backend_info
 CC2 = _cpp.CC2
 CC2Result = _cpp.CC2Result
@@ -76,6 +77,7 @@ StabilityResult = _cpp.StabilityResult
 TDA = _cpp.TDA
 TDDFT = _cpp.TDDFT
 TDHF = _cpp.TDHF
+UADC3 = _cpp.UADC3
 UBSE = _cpp.UBSE
 UBSEResult = _cpp.UBSEResult
 UCCSD = _cpp.UCCSD
