@@ -87,6 +87,7 @@ semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
 semiempirical.dftb3,semiempirical/dftb3
 semiempirical.gfn0,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
+semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum
 semiempirical.gfn2,semiempirical/gfn2
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
