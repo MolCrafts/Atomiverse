@@ -199,8 +199,10 @@ void lift_triclinic(ReplicaSet& band, bool infer)
     if (infer)
     {
         for (int t = 1; t < 8; ++t)
+        {
             shifts[t - 1] = box.to_cartesian(
                 {static_cast<double>(t & 1), static_cast<double>((t >> 1) & 1), static_cast<double>(t >> 2)});
+        }
     }
     auto unique_link = [&](const Vec3& delta) {
         Vec3 e = delta;
