@@ -1228,6 +1228,37 @@ class TestTDDFT:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestCPCM:
+    # PySCF 2.15.1 PCM, e_tot and scf_summary["e_solvent"], Cartesian 6-31G*,
+    # SWIG order 29, eps 78.4, scale 1.2, zero probe. Core guess, no spin breaking,
+    # DIIS(8,1), tol 1e-11, gradient 1e-9/sqrt(2). C2v selects one OH π orbital.
+    @pytest.mark.parametrize(
+        "case,charge,beta,total,solvent",
+        [
+            ("OH", 0, 4, -75.38989721590909, -0.008636164238728096),
+            ("H2O+", 1, 4, -75.76034405731859, -0.14890590429048436),
+            ("H2O", 0, 5, -76.02209801044455, -0.012745100757366255),
+        ],
+    )
+    def test_uhf_calc_energy(self, case, charge, beta, total, solvent):
+        frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.970)]) if case == "OH" else _h2o_pyscf_frame()
+        method = atv.scf.UHFCPCM("6-31G*", 5, beta, charge=charge)
+        method.set_convergence(1e-11, residual=1e-9)
+        method.set_damping(0.0)
+        method.set_diis(8, 1)
+        result = method.calc_energy(frame)
+        assert method.converged() and 0 < method.iterations() <= 200
+        assert result.energy_ha == method.energy()
+        assert frame.meta["energy"] == pytest.approx(total * _HARTREE_IN_EV, abs=1e-8 * _HARTREE_IN_EV, rel=0)
+        energies = method.energy(), method.e_solvent()
+        assert energies == pytest.approx((total, solvent), abs=1e-8, rel=0)
+        if case == "H2O":
+            rhf = atv.scf.CPCM("6-31G*", tol=1e-11, max_iter=200)
+            rhf.set_convergence(1e-11, residual=1e-9)
+            rhf.calc_energy(frame)
+            restricted = rhf.energy(), rhf.e_solvent()
+            assert restricted == pytest.approx((-76.02209801044448, -0.012745100756763316), abs=1e-8, rel=0)
+            assert restricted == pytest.approx(energies, abs=1e-8, rel=0)
+
     @pytest.mark.parametrize("value", [0, -1, math.inf, math.nan])
     def test_invalid_solvent(self, value):
         from atomiverse.scf import CPCM

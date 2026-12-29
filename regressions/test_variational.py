@@ -22,6 +22,18 @@ def _basis():
         yield name, _run(atv.scf.RHF(name, tol=1e-11), water())
 
 
+def _cpcm_uhf():
+    """Polarize the water cation in the same cavity with nested Cartesian bases."""
+    for basis in ("6-31G", "6-31G*"):
+        method = atv.scf.UHFCPCM(basis, 5, 4, charge=1)
+        method.set_convergence(1e-11, residual=1e-9)
+        method.set_damping(0.0)
+        method.set_diis(8, 1)
+        energy = _run(method, water())
+        assert method.converged()
+        yield basis, energy
+
+
 def _configurations():
     """One determinant, an active space, its best orbitals, all determinants."""
     rhf = atv.scf.RHF("STO-3G", tol=1e-12)
@@ -58,6 +70,7 @@ class Ladder(Case):
 ROWS = [
     Ladder("basis", _basis, ("ATV_BUILD_HF",)),
     Ladder("configurations", _configurations, ("ATV_BUILD_HF",)),
+    Ladder("cpcm-uhf", _cpcm_uhf, ("ATV_BUILD_HF",)),
     Ladder("spin", _spin, ("ATV_BUILD_HF",)),
     Ladder("cutoff", _cutoff, ("ATV_BUILD_PW",)),
 ]

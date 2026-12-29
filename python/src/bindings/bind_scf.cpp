@@ -912,91 +912,139 @@ void bind_scf(nb::module_& m)
     bind_esp.operator()<ATV::cpu::MKCharges>("MKCharges", "Merz-Kollman ESP fit on nested Bondi shells.");
     bind_esp.operator()<ATV::cpu::ChelpgCharges>("ChelpgCharges", "CHELPG ESP fit on a 0.3 angstrom cubic grid.");
 
-    struct CPCM
-    {
-        ATV::cpu::scf::WithSolvent<RHF> solvent;
-        // Frame conversion can fail before the native solve starts.
-        bool completed = false;
-
-        [[nodiscard]] bool converged() const { return completed && solvent.mf().has_result(); }
-
-        const ATV::cpu::scf::WithSolvent<RHF>& result() const
+    const auto bind_cpcm = [&]<class Method>(const char* name, const char* description) {
+        struct CPCM
         {
-            if (!converged())
-                throw std::runtime_error("CPCM requires a converged run");
-            return solvent;
+            ATV::cpu::scf::WithSolvent<Method> solvent;
+            // Frame conversion can fail before the native solve starts.
+            bool completed = false;
+
+            [[nodiscard]] bool converged() const
+            {
+                return completed && solvent.mf().has_result() && solvent.mf().converged();
+            }
+
+            const ATV::cpu::scf::WithSolvent<Method>& result() const
+            {
+                if (!converged())
+                    throw std::runtime_error("CPCM requires a converged run");
+                return solvent;
+            }
+        };
+        nb::class_<CPCM> cls(m, name, description);
+        if constexpr (std::is_same_v<Method, RHF>)
+        {
+            cls.def(
+                   "__init__",
+                   [](CPCM* self, const std::string& basis, double eps, int charge, double tol, int max_iter) {
+                       new (self) CPCM{{RHF{basis_from_name(basis), charge, tol, max_iter},
+                                        ATV::cpu::scf::SolventModel::CPCM, eps}};
+                   },
+                   nb::arg("basis"), nb::arg("eps") = 78.4, nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
+                   nb::arg("max_iter") = 100)
+                .def(
+                    "calc_forces",
+                    [](CPCM& self, const nb::object& frame) {
+                        self.completed = false;
+                        auto fref = borrow_molpy_frame(frame);
+                        auto work = ATV::cpu::from_molpy(*fref);
+                        ATV::cpu::scf::GradientResult result;
+                        {
+                            nb::gil_scoped_release release;
+                            result = self.solvent.calc_forces(work);
+                        }
+                        ATV::cpu::to_molpy(work, *fref);
+                        auto forces = to_force_array({result.forces.data(), result.forces.size()});
+                        self.completed = true;
+                        return forces;
+                    },
+                    nb::arg("frame"),
+                    "Solve self-consistently and return the forces of the total free energy, "
+                    "an (n_atoms, 3) array [eV/Å]. They are also written to fx/fy/fz of the frame.");
         }
+        else
+        {
+            cls.def(
+                "__init__",
+                [](CPCM* self, const std::string& basis, int n_alpha, int n_beta, double eps, int charge, double tol,
+                   int max_iter) {
+                    new (self) CPCM{{UHF{basis_from_name(basis), n_alpha, n_beta, charge, tol, max_iter},
+                                     ATV::cpu::scf::SolventModel::CPCM, eps}};
+                },
+                nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("eps") = 78.4, nb::arg("charge") = 0,
+                nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200);
+        }
+        cls.def(
+               "set_convergence",
+               [](CPCM& self, double tol, std::optional<double> residual) {
+                   self.solvent.mf().set_convergence(tol, residual);
+                   self.completed = false;
+               },
+               nb::arg("tol"), nb::arg("residual") = nb::none(),
+               "Set energy change [Hartree] and orbital-gradient thresholds.")
+            .def(
+                "set_damping",
+                [](CPCM& self, double fraction) {
+                    self.solvent.mf().set_damping(fraction);
+                    self.completed = false;
+                },
+                nb::arg("fraction"), "Fraction of the previous density retained before DIIS.")
+            .def(
+                "set_diis",
+                [](CPCM& self, int history, int start) {
+                    self.solvent.mf().set_diis(history, start);
+                    self.completed = false;
+                },
+                nb::arg("history"), nb::arg("start") = 1, "DIIS history size and zero-based start cycle.")
+            .def(
+                "set_radii_scale",
+                [](CPCM& self, double radii_scale) {
+                    self.solvent.set_radii_scale(radii_scale);
+                    self.completed = false;
+                },
+                nb::arg("radii_scale"), "Scale the Bondi radii of the cavity (finite, > 0, 1.2).")
+            .def_prop_ro(
+                "eps", [](const CPCM& self) { return self.solvent.eps(); }, "Dielectric constant (dimensionless).")
+            .def_prop_ro(
+                "radii_scale", [](const CPCM& self) { return self.solvent.radii_scale(); }, "Scale of the Bondi radii.")
+            .def(
+                "calc_energy",
+                [](CPCM& self, const nb::object& frame) {
+                    self.completed = false;
+                    auto fref = borrow_molpy_frame(frame);
+                    auto work = ATV::cpu::from_molpy(*fref);
+                    const auto result = [&] {
+                        const nb::gil_scoped_release release;
+                        return self.solvent.calc_energy(work);
+                    }();
+                    ATV::cpu::to_molpy(work, *fref);
+                    self.completed = true;
+                    return result;
+                },
+                nb::arg("frame"),
+                "Solve self-consistently, write the total energy in Frame units and return the EnergyResult.")
+            .def(
+                "e_solvent", [](const CPCM& self) { return self.result().e_solvent(); },
+                "Electrostatic solvation free energy (Hartree). Raises "
+                "RuntimeError without a converged run.")
+            .def(
+                "energy", [](const CPCM& self) { return self.result().mf().energy(); },
+                "Total energy including solvent (Hartree). Raises RuntimeError "
+                "without a converged run.")
+            .def("converged", &CPCM::converged, "Whether the latest run completed and converged.")
+            .def(
+                "iterations", [](const CPCM& self) { return self.completed ? self.solvent.mf().iterations() : 0; },
+                "Latest iteration count, or zero before a run or after an "
+                "exception.");
     };
-    nb::class_<CPCM>(m, "CPCM",
-                     "Closed-shell molecular RHF in a C-PCM dielectric (x=0). "
-                     "The cavity supports only H, He, C, N, O, F, Ne, P, S, Cl and Br. "
-                     "For other elements calc_energy(frame) raises ValueError even if the basis "
-                     "covers them. The basis must also cover every atom. "
-                     "Each scaled modified Bondi sphere has 302 Lebedev points that switch off smoothly "
-                     "inside another sphere.")
-        .def(
-            "__init__",
-            [](CPCM* self, const std::string& basis, double eps, int charge, double tol, int max_iter) {
-                new (self)
-                    CPCM{{RHF{basis_from_name(basis), charge, tol, max_iter}, ATV::cpu::scf::SolventModel::CPCM, eps}};
-            },
-            nb::arg("basis"), nb::arg("eps") = 78.4, nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
-            nb::arg("max_iter") = 100)
-        .def(
-            "set_radii_scale", [](CPCM& self, double radii_scale) { self.solvent.set_radii_scale(radii_scale); },
-            nb::arg("radii_scale"), "Scale the Bondi radii of the cavity (finite, > 0, 1.2).")
-        .def_prop_ro(
-            "eps", [](const CPCM& self) { return self.solvent.eps(); }, "Dielectric constant (dimensionless).")
-        .def_prop_ro(
-            "radii_scale", [](const CPCM& self) { return self.solvent.radii_scale(); }, "Scale of the Bondi radii.")
-        .def(
-            "calc_energy",
-            [](CPCM& self, const nb::object& frame) {
-                self.completed = false;
-                auto fref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*fref);
-                const auto result = [&] {
-                    const nb::gil_scoped_release release;
-                    return self.solvent.calc_energy(work);
-                }();
-                ATV::cpu::to_molpy(work, *fref);
-                self.completed = true;
-                return result;
-            },
-            nb::arg("frame"),
-            "Solve self-consistently, write the total energy in Frame units and return the EnergyResult.")
-        .def(
-            "calc_forces",
-            [](CPCM& self, const nb::object& frame) {
-                self.completed = false;
-                auto fref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*fref);
-                ATV::cpu::scf::GradientResult result;
-                {
-                    nb::gil_scoped_release release;
-                    result = self.solvent.calc_forces(work);
-                }
-                ATV::cpu::to_molpy(work, *fref);
-                auto forces = to_force_array({result.forces.data(), result.forces.size()});
-                self.completed = true;
-                return forces;
-            },
-            nb::arg("frame"),
-            "Solve self-consistently and return the forces of the total free energy, "
-            "an (n_atoms, 3) array [eV/Å]. They are also written to fx/fy/fz of the frame.")
-        .def(
-            "e_solvent", [](const CPCM& self) { return self.result().e_solvent(); },
-            "Electrostatic solvation free energy (Hartree). Raises "
-            "RuntimeError without a converged run.")
-        .def(
-            "energy", [](const CPCM& self) { return self.result().mf().energy(); },
-            "Total energy including solvent (Hartree). Raises RuntimeError "
-            "without a converged run.")
-        .def("converged", &CPCM::converged, "Whether the latest run completed and converged.")
-        .def(
-            "iterations", [](const CPCM& self) { return self.completed ? self.solvent.mf().iterations() : 0; },
-            "Latest iteration count, or zero before a run or after an "
-            "exception.");
+    bind_cpcm.operator()<RHF>(
+        "CPCM", "Molecular RHF energies and forces in an equilibrium C-PCM dielectric (x=0). "
+                "Each scaled modified Bondi sphere has 302 smoothly switched Gaussian charges. "
+                "The cavity supports H, He, C, N, O, F, Ne, P, S, Cl and Br. Other elements raise ValueError.");
+    bind_cpcm.operator()<UHF>(
+        "UHFCPCM", "Molecular UHF energies in equilibrium C-PCM (x=0). "
+                   "Both spins see the field of the total density. n_alpha + n_beta must equal the electron count. "
+                   "Uses the same Gaussian cavity and element limits as CPCM. No forces.");
 
     using ATV::cpu::scf::ExcitationChannel;
     using ATV::cpu::scf::ExcitedStatesResult;
