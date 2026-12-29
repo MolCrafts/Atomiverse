@@ -54,12 +54,30 @@ TEST_F(IpAdc2xTest, ApplyUsesSymmetricExchangeMetric)
     EXPECT_DOUBLE_EQ(right[2], left[3]);
 }
 
-TEST(IpAdc2x, RootsRetainRepeatedSatellitesWithAllHolesSelected)
+TEST_F(IpAdc2xTest, RootsRetainRepeatedSatellitesWithAllHolesSelected)
 {
     const Block integrals = xt::zeros<double>({2, 2, 2, 2});
-    const xt::xtensor<double, 2> mij = {{-2., 0.}, {0., -1.}};
-    const IpAdc2x op({2, 2, 2}, mij, {-2., -1., 1., 2.}, integrals, integrals, integrals, integrals, integrals);
+    const xt::xtensor<double, 2> occupied = {{-2., 0.}, {0., -1.}};
+    const IpAdc2x op({2, 2, 2}, occupied, {-2., -1., 1., 2.}, integrals, integrals, integrals, integrals, integrals);
     // Independent orbitals give -eps_i and eps_a - eps_j - eps_k.
     EXPECT_EQ(op.roots(10), (IpAdc2x::Vector{1, 2, 3, 4, 4, 4, 5, 5, 5, 6}));
+}
+
+TEST_F(IpAdc2xTest, RootsFindIsolatedSatelliteBelowOneHoleState)
+{
+    // With 97 coordinates the solver starts in a proper subspace. The last
+    // virtual has the largest bare gap but both holes attract its particle.
+    mij(0, 0) = -1;
+    eps.resize({97});
+    eps(0) = -1;
+    for (int a = 0; a < 96; ++a)
+        eps(a + 1) = 0.100 + 0.001 * a;
+    ovoc = xt::zeros<double>({1, 96, 1, 1});
+    ovvo = xt::zeros<double>({1, 96, 96, 1});
+    oovv = xt::zeros<double>({1, 1, 96, 96});
+    oovv(0, 0, 95, 95) = 0.7;
+    const IpAdc2x op({1, 96, 1}, mij, eps, ovoc, ovvo, oovv, coco, ccoo);
+    // D = 0.195 - 2(-1) - 2(0.7) = 0.795 Ha, below the 1 Ha pole.
+    EXPECT_NEAR(op.roots(1).at(0), 0.795, 1e-14);
 }
 } // namespace
