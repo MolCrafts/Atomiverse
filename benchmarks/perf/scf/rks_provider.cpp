@@ -5,7 +5,8 @@
 #include "build_info.h"
 #include "perf.h"
 
-#include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -31,9 +32,12 @@ ATV_PERF_CASE(s, {"scf.rks-provider-forces-cpu",
         throw std::runtime_error("cannot initialize Python for RKS");
 
     const std::string path = std::string(build_info::kSourceDir) + "/benchmarks/perf/scf/rks_provider.py";
-    auto* file = std::fopen(path.c_str(), "r");
-    if (!file || PyRun_SimpleFileEx(file, path.c_str(), 1) != 0)
-        throw std::runtime_error("cannot load " + path);
+    {
+        std::ifstream file(path);
+        std::ostringstream script;
+        if (!(script << file.rdbuf()) || PyRun_SimpleString(script.str().c_str()) != 0)
+            throw std::runtime_error("cannot load " + path);
+    }
     auto* main = PyImport_AddModule("__main__");
     double energy = 0;
     double norm = 0;
