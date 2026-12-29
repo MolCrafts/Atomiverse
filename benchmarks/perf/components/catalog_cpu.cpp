@@ -45,6 +45,7 @@
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_e3b.h"
 #include "atomiverse/cpu/potentials/pair_gauss.h"
+#include "atomiverse/cpu/potentials/pair_lj_cubic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_pirani.h"
@@ -244,6 +245,12 @@ ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut
 #ifdef ATV_HAS_CLASS2
 ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
 #endif
+// atv_perf run --case component.pair.lj-cubic-cpu --size 36 --steps 100 --threads 1
+// Three-type liquid, 46,656 atoms at density 0.8. Best of five alternating samples after 100 warm-up steps.
+// AMD EPYC 9655, 100 launches, one thread each. Component 0.652673 s, LAMMPS 2025.7.22.4.0 Pair 0.86076 s.
+// Warm Python MD 0.780260 s, reference loop 1.05127 s with energy and pressure every step.
+ATV_COMPONENT("pair.lj-cubic", kSdkLiquid,
+              backend::PairLJCubic{{{0, 0, 0.85, 1.0}, {1, 1, 1.2, 1.01}, {2, 2, 1.03, 0.99}, {0, 2, 0.93, 1.04}}});
 // atv_perf run --case component.pair.lj-cut-soft-cpu --threads 1 --repeats 1
 // 46,656 atoms, cutoff 2.5, skin 0.3. Pair energy, forces and virial every step.
 // Best of five alternating 20-step samples after 20 warm-up steps each on one AMD EPYC 9655 thread.

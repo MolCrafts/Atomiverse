@@ -115,6 +115,11 @@
 ::: ATV::cpu::PairGauss
 ::: ATV::cpu::PairE3B
 ::: ATV::cpu::PairGaussianCoul
+::: ATV::cpu::PairLJCubic
+::: ATV::cpu::PairLJCubic::coeffs
+::: ATV::cpu::PairLJCubic::epsilon
+::: ATV::cpu::PairLJCubic::sigma
+::: ATV::cpu::PairLJCubic::special
 ::: ATV::cpu::PairLJCut
 ::: ATV::cpu::PairLJCutSoft
 ::: ATV::cpu::PairLJCutTip4pCut

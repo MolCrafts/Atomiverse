@@ -108,6 +108,7 @@ stack, which reduces the total only.
 | Open-z point-charge Ewald | ✓ | ✓ | C++ and Python `Evaluate` and fixed-cell velocity-Verlet `MD` with `Ewald2D` on one rank (half list) or one GPU (cluster tiles). Neutral orthorhombic slabs, periodic in xy. [Parry energy, forces and six virials](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/longrange/ewald-2d/REFERENCE.md). |
 | PPPM with charge-threshold mesh assignment | ✓ | ○ | [evidence](../../python/tests/test_pppm.py) |
 | Expanded Lennard-Jones (lj/expand) | ✓ | ○ | Single-type PairLJExpand in local Evaluate and MD. LAMMPS 20250722 energy, forces and physical virials. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/lj-expand) |
+| Cubic Lennard-Jones (lj/cubic) | ✓ | ○ | [evidence](../../tests/cpu/potentials/test_pair_lj_cubic.cpp) |
 | Pair-specific soft-core Lennard-Jones (lj/cut/soft) | ✓ | ○ | [evidence](../../python/tests/test_pair_lj_cut_soft.py) |
 | Improved Lennard-Jones (lj/pirani) | ✓ | ○ | [evidence](../../python/tests/test_pair_lj_pirani.py) |
 | Force-smoothed Lennard-Jones (lj/smooth) | ✓ | ○ | [evidence](../../tests/cpu/potentials/test_pair_lj_smooth.cpp) |

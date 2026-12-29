@@ -246,3 +246,4 @@ scf.uhf-ri-jk,cpu,"10 waters and OH, UHF def2-SVP, RI-JK analytic forces",1,AMD 
 scf.uadc3-ee,cpu,"H28+, Cartesian STO-3G, MINAO UHF + four EE roots",1,AMD EPYC 9655 96-Core Processor,3.47767,PySCF 2.15.1,22.0952,6.35,094e116ce,2026-12-29
 gpw.rks,cpu,"72 H, explicit Gaussian + GTH, PBE forces, 400 Ry",8,AMD EPYC 9655 96-Core Processor,14.3893,CP2K 2026.2,74.452,5.17,e4f77a0ed,2026-12-29
 component.kspace.pppm-stagger,cpu,"46,656 ions, staggered 50^3 mesh, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.222672,LAMMPS 20250722 Update 4,0.29605,1.33,8b648837d,2026-12-29
+component.pair.lj-cubic,cpu,"46,656 atoms, three types, density 0.8, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.652673,LAMMPS 2025.7.22.4.0,0.86076,1.32,69e2e8c6e,2026-12-29

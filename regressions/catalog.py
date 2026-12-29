@@ -1398,6 +1398,10 @@ METHODS = [
             "dpd": lambda: atv.potentials.pair.Dpd(0.2, 1e-30, 1e-30, 5.0, 0.001),  # without its friction and noise
         }.items()
     ),
+    Method("lj-cubic", _sdk_mixture, classical(6.1, lambda: atv.potentials.pair.LJCubic([
+        atv.potentials.pair.LJTypeCoeff(i, j, eps, sigma)
+        for i, j, eps, sigma in [(0, 0, 0.0104, 3.4), (1, 1, 0.012, 3.3), (2, 2, 0.010, 3.2), (0, 2, 0.009, 3.5)]
+    ])), _CRYSTAL, _PAIRS),
     Method("gauss", _sdk_mixture, classical(4.4, lambda: atv.potentials.pair.Gauss({
         (0, 0): (0.03, 0.08), (1, 1): (-0.02, 0.11), (2, 2): (0.04, 0.06), (1, 2): (0.01, 0.07, 4.35),
     }, 4.4, mix="sixthpower", shift=True)), _CRYSTAL, _PAIRS),
