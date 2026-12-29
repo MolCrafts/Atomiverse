@@ -344,6 +344,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     [[nodiscard]] const std::optional<D4>& dispersion() const { return dispersion_; }
 
     /// @brief Fraction of exact exchange in place of the one of the functional.
+    /// Changing or clearing the override requires a fresh SCF solve before response.
     /// @param fraction Finite and nonnegative; no value restores the functional.
     ///        `calc_energy` throws for a positive fraction with an external functional.
     void set_exact_exchange(std::optional<double> fraction);
@@ -744,8 +745,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return SOSCF macro iteration count (dimensionless).
     int soscf_iterations() const { return soscf_stepper_ ? soscf_stepper_->macro_steps() : 0; }
     /// @brief The latest call converged and completed every requested epilogue.
-    /// A failed call or a change to the UHF Hamiltonian or occupation rule
-    /// invalidates readiness. The determinant retains its last iterate.
+    /// A failed call or a change to the grid, exact exchange override, UHF Hamiltonian
+    /// or UHF occupation rule invalidates readiness. The determinant retains its last iterate.
     bool has_result() const { return *has_result_sp_; }
 
     /// @brief Observer handle (shared_ptrs survive driver ownership moves).

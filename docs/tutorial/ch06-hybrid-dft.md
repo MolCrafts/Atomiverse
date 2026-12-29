@@ -129,6 +129,10 @@ long-range coefficient and screening parameter stay fixed. VV10 rejects
 every explicit override, including zero. Custom XC providers reject
 positive coefficients.
 
+After changing or clearing the override, call `ks.calc_energy(frame)`
+again before solving for excited states. Repeating the current setting
+or passing a value that the setter rejects preserves the converged reference.
+
 ## Original ωB97X
 
 [Chai and Head-Gordon (2008)](https://doi.org/10.1063/1.2834918)

@@ -106,8 +106,9 @@ void MeanFieldMethod<D>::set_exact_exchange(std::optional<double> fraction)
 {
     if (fraction && (!(*fraction >= 0) || !std::isfinite(*fraction)))
         refuse("set_exact_exchange", "fraction must be finite and >= 0");
-    if (exact_exchange_ != fraction)
-        invalidate_uhf_reference_();
+    if (exact_exchange_ == fraction)
+        return;
+    *has_result_sp_ = false;
     set_(exact_exchange_, fraction);
 }
 

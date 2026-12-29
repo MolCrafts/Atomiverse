@@ -836,6 +836,29 @@ def test_exact_exchange_energy_and_reset(exchange_case):
         assert result.energy_ha == pytest.approx(expected, abs=1e-8, rel=0)
 
 
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize("unrestricted", [False, True], ids=["rks", "uks"])
+def test_exact_exchange_change_requires_fresh_reference(unrestricted):
+    if unrestricted:
+        method = atv.scf.UKS("STO-3G", 9, 7, "LSDA")
+        method.set_exact_exchange(0.40)
+        frame, response, fraction = _o2_frame(), atv.scf.UKSTDA(method), None
+    else:
+        method = atv.scf.RKS("STO-3G", "PBE0")
+        frame, response, fraction = _h2o_pyscf_frame(), atv.scf.RKSTDA(method), 0.40
+
+    assert method.calc_energy(frame).converged
+    method.set_exact_exchange(fraction)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        response.solve(1)
+
+    assert method.calc_energy(frame).converged
+    method.set_exact_exchange(fraction)
+    with pytest.raises(ValueError, match="fraction"):
+        method.set_exact_exchange(math.nan)
+    assert response.solve(1).energy_ev.size == 1
+
+
 # Same PySCF inputs, -nuc_grad_method().kernel() with grid_response=True, Ha/Bohr.
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 @pytest.mark.parametrize(

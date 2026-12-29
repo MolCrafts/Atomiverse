@@ -591,6 +591,7 @@ void bind_exact_exchange(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>&
             nb::arg("fraction").none(),
             "Set a finite nonnegative full-range exact-exchange coefficient. Zero removes that term. "
             "Semilocal weights and the range-separated correction stay fixed. None restores the default. "
+            "After changing the override, call calc_energy(frame) again before solving for excited states. "
             "VV10 rejects any override and custom functionals reject positive values at solve time.");
 }
 
