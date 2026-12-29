@@ -363,6 +363,10 @@ if(ATV_BUILD_ANALYSIS)
     )
 endif()
 
+if(ATV_BUILD_SEMIEMPIRICAL AND NOT ATV_BUILD_VIB AND NOT ATV_BUILD_PW)
+    list(APPEND ATOMIVERSE_SRCS src/cpu/electronic/spectrum.cpp)
+endif()
+
 if(ATV_BUILD_SEMIEMPIRICAL)
     list(
         APPEND ATOMIVERSE_SRCS
@@ -400,6 +404,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp
         src/cpu/semiempirical/td_dftb2.cpp
         src/cpu/semiempirical/dftb0.cpp
+        src/cpu/semiempirical/dftb0_lattice.cpp
         src/cpu/semiempirical/gfn0.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp

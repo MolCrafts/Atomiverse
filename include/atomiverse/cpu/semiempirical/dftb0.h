@@ -2,12 +2,16 @@
 /// @brief Non-SCC DFTB (DFTB0) method — static in-tree SK tables, CPU.
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
+#include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -31,11 +35,36 @@ namespace ATV::cpu::semiempirical
 ///   dftb0.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add_ref(dftb0);
 /// @endcode
-class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator
+class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::NeighborConsumer
 {
   public:
     /// @brief Construct the neutral closed-shell mio-1-1 method.
-    DFTB0();
+    /// @param boundary Minimum-image molecule (default) or a three-dimensional insulating lattice.
+    explicit DFTB0(DftbBoundary boundary = DftbBoundary::cluster);
+    /// @brief Boundary treatment of the two-centre integrals.
+    /// @return Cluster or lattice.
+    [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
+    /// @brief Select the Brillouin-zone mesh and discard previous results.
+    /// @param points Positive mesh dimensions. Only Gamma is allowed for a cluster.
+    void set_k_points(const ATV::electronic::MonkhorstPack& points);
+    /// @brief Mesh used by subsequent evaluations.
+    /// @return Monkhorst-Pack settings, Gamma by default.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return mesh_; }
+    /// @brief Spectrum of the last evaluation.
+    /// @return Sampled k points by ascending band in Frame energy units, empty without a result.
+    [[nodiscard]] std::vector<std::vector<double>> last_eigenvalues() const;
+    /// @brief Overwrite energy, charges and extensive virial for a lattice.
+    /// @param frame Periodic geometry and result destination.
+    /// @return Compression-positive tensor xx, yy, zz, xy, xz, yz in Frame pressure units.
+    std::array<double, 6> calc_stress(Frame& frame);
+    /// @brief Intensive stress, zero when unrequested.
+    /// @return Same convention as calc_stress.
+    [[nodiscard]] std::array<double, 6> last_stress() const { return stress_; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override;
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    // The physical cutoff depends on the Frame's length unit, unavailable during the plan scan.
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return 0; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Release the retained numerical workspace.
     ~DFTB0() override;
     DFTB0(const DFTB0&) = delete;
@@ -73,11 +102,14 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
   private:
+    DftbBoundary boundary_;
+    ATV::electronic::MonkhorstPack mesh_;
+    std::array<double, 6> stress_{};
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
     void prepare_(const Frame& frame);
-    void evaluate_(const Frame& frame, bool want_forces);
-    void publish_(Frame& frame, bool want_forces, bool accumulate) const;
+    void evaluate_(const Frame& frame, bool want_forces, bool stress = false, const LaunchContext* run = nullptr);
+    void publish_(Frame& frame, bool want_forces, bool accumulate, bool stress = false) const;
 };
 
 } // namespace ATV::cpu::semiempirical

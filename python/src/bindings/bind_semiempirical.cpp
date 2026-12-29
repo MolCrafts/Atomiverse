@@ -326,13 +326,6 @@ void bind_semiempirical(nb::module_& m)
     bind_last_results(ipea);
     bind_last_scc(ipea);
 
-    nb::class_<DFTB0, cpu::Component> dftb0(m, "DFTB0",
-                                            "Non-SCC mio-1-1 tight binding for neutral closed-shell CHNO "
-                                            "molecules.");
-    dftb0.def(nb::init<>());
-    bind_entries(dftb0);
-    bind_last_results(dftb0);
-
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");
     gfn2.def(nb::init<int>(), nb::arg("charge") = 0).def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
@@ -345,14 +338,14 @@ void bind_semiempirical(nb::module_& m)
     nb::enum_<DftbBoundary>(m, "DftbBoundary",
                             "Cluster or lattice Hamiltonian — an isolated molecule or a "
                             "supercell. These are DIFFERENT Hamiltonians, not an approximation of "
-                            "one another: under `lattice` the second-order term carries the "
+                            "one another: in SCC methods the lattice second-order term carries the "
                             "Ewald-summed 1/R interaction of every periodic image, which does not "
                             "vanish for a neutral cell because the charge distribution still has "
                             "a dipole. A large empty box is therefore NOT a way to get an "
                             "isolated molecule.")
         .value("cluster", DftbBoundary::cluster, "Isolated molecule: no lattice images anywhere.")
         .value("lattice", DftbBoundary::lattice,
-               "3-D lattice: image-summed H0/S/repulsive and an Ewald-summed "
+               "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
 
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
@@ -453,6 +446,49 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
     bind_monkhorst_pack(m);
+    auto bind_stress = []<class Method, class... Bases>(nb::class_<Method, Bases...>& cls) {
+        cls.def(
+            "calc_stress",
+            [](Method& self, nb::object frame_obj) {
+                require_no_launcher();
+                auto fref = borrow_molpy_frame(std::move(frame_obj));
+                auto work = cpu::from_molpy(*fref);
+                std::array<double, 6> stress{};
+                {
+                    nb::gil_scoped_release release;
+                    stress = self.calc_stress(work);
+                }
+                publish_energy(work, *fref);
+                return stress;
+            },
+            nb::arg("frame"),
+            "Write energy, charges and extensive virial in Frame units. "
+            "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
+            "Frame pressure unit (eV/A^3 for electronic units). "
+            "Shear components are tensor entries at Gamma and on k meshes.");
+    };
+    nb::class_<DFTB0, cpu::Component> dftb0(
+        m, "DFTB0", "Neutral closed-shell mio-1-1 tight binding. Choose lattice for a periodic insulator.");
+    dftb0.def(nb::init<DftbBoundary>(), nb::arg("boundary") = DftbBoundary::cluster)
+        .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
+        .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"), "Select a Monkhorst-Pack mesh for a lattice.")
+        .def_prop_ro("k_points", &DFTB0::k_points, nb::rv_policy::copy, "Mesh, Gamma by default.")
+        .def("last_stress", &DFTB0::last_stress, "Intensive tensor in Frame pressure units, zero when unrequested.")
+        .def(
+            "last_eigenvalues",
+            [](const DFTB0& self) {
+                const auto rows = self.last_eigenvalues();
+                const auto cols = rows.empty() ? 0 : rows.front().size();
+                std::vector<double> values;
+                values.reserve(rows.size() * cols);
+                for (const auto& row : rows)
+                    values.insert(values.end(), row.begin(), row.end());
+                return to_matrix_array(values, rows.size(), cols);
+            },
+            "Sampled k points by ascending band, in Frame energy units.");
+    bind_entries(dftb0);
+    bind_last_results(dftb0);
+    bind_stress(dftb0);
 
     // No Python base: DFTB2's cpu::Component base is not its first base
     // (Driver<scc::Phase> is), and the binding's base cast applies no pointer
@@ -526,25 +562,6 @@ void bind_semiempirical(nb::module_& m)
              "discontinuity or a restart. History also resets on its own "
              "when the atoms or a parameter of the Hamiltonian change.")
         .def(
-            "calc_stress",
-            [](DFTB2& self, nb::object frame_obj) {
-                require_no_launcher();
-                auto fref = borrow_molpy_frame(std::move(frame_obj));
-                auto work = cpu::from_molpy(*fref);
-                std::array<double, 6> stress{};
-                {
-                    nb::gil_scoped_release release;
-                    stress = self.calc_stress(work);
-                }
-                publish_energy(work, *fref);
-                return stress;
-            },
-            nb::arg("frame"),
-            "Write energy, charges and extensive virial in Frame units. "
-            "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
-            "Frame pressure unit (eV/A^3 for electronic units). "
-            "Shear components are tensor entries at Gamma and on k meshes.")
-        .def(
             "td_casida",
             [](const DFTB2& self, nb::object frame_obj, int n_states, TdDftbChannel channel, int n_occ_window,
                int n_virt_window, double coupling_scale) {
@@ -575,6 +592,7 @@ void bind_semiempirical(nb::module_& m)
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
     bind_scc_controls(dftb2);
+    bind_stress(dftb2);
     bind_entries(dftb2);
     bind_last_results(dftb2);
     bind_last_scc(dftb2);
