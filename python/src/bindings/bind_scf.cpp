@@ -2419,7 +2419,7 @@ void bind_scf(nb::module_& m)
                                      "Bare nuclear Z times MM charge over distance, including reciprocal "
                                      "forces. No electrons, QM internal energy or MM self energy.")
         .def(nb::init<>());
-    nb::class_<QmmmElectrostatic, ATV::cpu::Component>(
+    nb::class_<QmmmElectrostatic, ATV::cpu::Component> embedding(
         m, "QmmmElectrostatic",
         "Embedded QM energy and optional shifted cross LJ for Evaluate "
         "with a NeighborList that covers both cutoffs. "
@@ -2427,7 +2427,10 @@ void bind_scf(nb::module_& m)
         "use run lengths. A site within embed_cutoff of any real QM atom "
         "interacts once with the whole region, beside its closest real QM atom. "
         "Keep the region compact around its first atom. Link hydrogens follow "
-        "minimum-image bonds. No periodic lattice sum. Use a dedicated engine.")
+        "minimum-image bonds. No periodic lattice sum. Use a dedicated engine. "
+        "For UHF and UKS set both spin counts on the engine for the capped QM region. "
+        "The electronic site forces use the sum of both spin densities.");
+    embedding
         .def(nb::init<std::vector<ATV::LJTypeCoeff>, double, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"),
              nb::arg("embed_cutoff"))
         .def(
@@ -2520,6 +2523,16 @@ void bind_scf(nb::module_& m)
             },
             nb::rv_policy::move, "Snapshot of the converged spin occupations in MO order.");
     }
+
+    embedding
+        .def(
+            "set_evaluator",
+            [](QmmmElectrostatic& self, MethodHandle<UHF>& engine) { self.set_evaluator_ref(engine.method); },
+            nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain a UHF engine for relaxed embedding.")
+        .def(
+            "set_evaluator",
+            [](QmmmElectrostatic& self, MethodHandle<UKS>& engine) { self.set_evaluator_ref(engine.method); },
+            nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain a UKS engine for relaxed embedding.");
 
     using ATV::cpu::scf::ROKS;
     nb::class_<MethodHandle<ROKS>, ATV::cpu::DriverNode> roks(

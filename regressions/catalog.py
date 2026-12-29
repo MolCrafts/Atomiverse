@@ -358,6 +358,24 @@ def _ri_jk(cation: bool):
     return method
 
 
+def _embedded_water_ion() -> System:
+    return replace(
+        water_pair(),
+        columns={
+            "qm": np.array([1, 1, 1, 0, 0, 0], dtype=np.uint64),
+            "charge": [0.0, 0.0, 0.0, -0.834, 0.417, 0.417],
+        },
+    )
+
+
+def _embedded_ion(engine):
+    engine.set_init_guess("minao")
+    engine.set_convergence(1e-11, 1e-8)
+    term = atv.scf.QmmmElectrostatic([], 5.0, 5.0)
+    term.set_evaluator(engine)
+    return term
+
+
 def dftb2_3ob_periodic():
     se = atv.semiempirical
     method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
@@ -1803,6 +1821,8 @@ METHODS = [
     Method("dmet", _dmet_dimer, energy_only(_dmet), frozenset({SYMMETRY}), (_HF,)),
     Method("hubbard-dmet", _dmet_dimer, energy_only(_hubbard_dmet), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rks-def2-msvp", water, evaluator(lambda: atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("uhf-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UHF("6-31G", 5, 4, charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
+    Method("uks-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UKS("6-31G", 5, 4, xc="PBE", charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
     Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
     Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
