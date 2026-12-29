@@ -41,18 +41,19 @@ class AnchoredStretches final : public cpu::Potential
     }
 };
 
-// atv_perf run --case path.dimer-fixed-axes-cpu --threads 1 --warmup 1 --repeats 5
-// One unstable and 255 stable x stretches starting at +0.05 Å. The closed-form
-// saddle has zero free force and opposite z reactions of magnitude 3 eV/Å.
-// AMD EPYC 9655, one thread, load 110. Best of five for 1024 sites, 17 iterations,
-// seed 42 and both tolerances 1e-10 eV/Å: 0.000639868 s native, 0.008201452 s
-// for atv.path.Dimer.run with a vectorized Python callback on the same Frame.
+// atv_perf run --case path.dimer-fixed-axes-cpu --size 36864 --threads 1 --warmup 1 --repeats 5
+// Each four-site group has one free x stretch starting at +0.05 Å. Only the first
+// is unstable. The closed-form saddle has zero free force and opposite z reactions
+// of magnitude 3 eV/Å.
 ATV_PERF_CASE(s, {"path.dimer-fixed-axes-cpu", Backend::cpu, Scope::warm_e2e, "Dimer with fixed axes", {"quadratic"}})
 {
-    constexpr int groups = 256;
-    constexpr int n = 4 * groups;
+    const int n = s.size(36864);
+    if (n % 4 != 0)
+        throw UsageError("--size must be a multiple of four sites");
+    const int groups = n / 4;
+    const int side = static_cast<int>(std::ceil(std::sqrt(groups)));
     cpu::Frame initial(n);
-    initial.box = cpu::Box::cubic(64.);
+    initial.box = cpu::Box::cubic(std::max(64, 4 * side));
     initial.block("atoms").insert("fixed", {.dtype = ColDType::Int});
     initial.blocks.emplace("fixed_axes", cpu::Block(groups));
     for (const auto& key : axis_columns)
@@ -61,10 +62,10 @@ ATV_PERF_CASE(s, {"path.dimer-fixed-axes-cpu", Backend::cpu, Scope::warm_e2e, "D
     for (int i = 0; i < n; ++i)
     {
         const int g = i / 4;
-        const int layer = g / 16;
+        const int layer = g / side;
         initial.span(kAtom_tag)[i] = i + 1;
         initial.span(kAtom_x)[i] = offsets[i % 4];
-        initial.span(kAtom_y)[i] = 1 + 3 * (g % 16);
+        initial.span(kAtom_y)[i] = 1 + 3 * (g % side);
         initial.span(kAtom_z)[i] = 1 + 3 * layer;
         initial.span(minimizer::kAtomFixed)[i] = static_cast<int>(i % 4 != 0);
         if (i % 4 == 0)
@@ -82,7 +83,10 @@ ATV_PERF_CASE(s, {"path.dimer-fixed-axes-cpu", Backend::cpu, Scope::warm_e2e, "D
     cpu::Frame frame;
     BigInt iterations = 0;
     auto reset = [&] { frame = initial; };
-    auto run = [&] { iterations = search.run(frame, 40); };
+    // The initial distance is 0.05 sqrt(groups) Å with a 0.05 Å step cap.
+    // Allow twice that many steps and a final midpoint check.
+    const BigInt budget = 2 * side + 1;
+    auto run = [&] { iterations = search.run(frame, budget); };
     s.warmup([&] {
         reset();
         run();
