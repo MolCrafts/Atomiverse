@@ -68,6 +68,10 @@ previous energy intact. UCCSD correlates all electrons. See the
 
 ::: ATV::cpu::scf::CCSDResult
 
+RHF starts from MINAO by default. Use `density = rhf.initial_density(frame)`
+for the total cold-start density or `density, S = rhf.initial_density(frame, with_overlap=True)`
+to include the overlap. The arrays are independent of the method's SCF history.
+
 UHF starts from Hcore by default. Call `method.set_init_guess("minao")`
 in Python or `method.set_init_guess(ATV::cpu::scf::InitGuess::MINAO)` in C++
 before calling `calc_energy(frame)`. The [initial guess example](../tutorial/ch18-scf-techniques.md#initial-guesses)

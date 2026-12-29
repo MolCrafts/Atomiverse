@@ -31,14 +31,19 @@ Read-only properties return the current values. A value out of range raises
 the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
-For RKS and UKS, ``method.set_init_guess("minao")`` projects neutral atomic
-densities into the target basis. With a spherical basis such as def2-SVP,
-projection requires an all-electron system, real centers from H through Cl
-and full rank after orthogonalization. The target basis must independently
-cover every atom. If the basis is available but projection is unsupported,
-RKS and UKS start from the core Hamiltonian. For HF methods, a MINAO
-request with a spherical basis always falls back to the core Hamiltonian.
-Set ``method.set_init_guess("hcore")`` to request that starting point explicitly.
+For molecular RHF, UHF, RKS and UKS, ``method.set_init_guess("minao")``
+projects occupied neutral atomic orbitals onto the all-electron target.
+Real centers need atomic data (H through Cl). The orbital basis must cover
+all centers, including ghosts. Spherical targets such as def2-SVP must
+retain full rank. Unsupported projections use the core Hamiltonian.
+RHF defaults to MINAO and UHF to Hcore. Set ``method.set_init_guess("hcore")``
+to request the latter explicitly.
+
+``method.initial_density(frame)`` returns an owned total AO density for
+RHF and an (alpha, beta) pair for UHF. With ``with_overlap=True`` it returns
+``(density, S)`` or ``(alpha, beta, S)``. Inspection ignores solve history and
+leaves the Frame and previous result unchanged. Projection preserves
+neutral atomic occupations even for ions, without rescaling the trace.
 
 For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
 before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
