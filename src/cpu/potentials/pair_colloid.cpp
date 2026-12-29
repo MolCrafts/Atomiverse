@@ -16,8 +16,10 @@ PairColloid::PairColloid(const std::map<std::pair<int, int>, Coefficient>& coeff
     if (coeffs.empty() || !(cutoff > 0 && std::isfinite(cutoff)))
         throw std::invalid_argument("Colloid needs coefficients and a positive finite cutoff");
     for (double w : special)
+    {
         if (!(w >= 0 && w <= 1))
             throw std::invalid_argument("Colloid special weights must be in [0,1]");
+    }
     for (const auto& [key, row] : coeffs)
     {
         const auto [i, j] = key;
@@ -31,6 +33,7 @@ PairColloid::PairColloid(const std::map<std::pair<int, int>, Coefficient>& coeff
         throw std::invalid_argument("Colloid needs every type pair starting from type 0");
     table_.reserve(width_ * width_);
     for (std::size_t i = 0; i < width_; ++i)
+    {
         for (std::size_t j = 0; j < width_; ++j)
         {
             if (i > j)
@@ -43,6 +46,7 @@ PairColloid::PairColloid(const std::map<std::pair<int, int>, Coefficient>& coeff
             table_.emplace_back(row, radius, shift);
             set_pair_cutoff_(std::max(pair_cutoff(), radius));
         }
+    }
 }
 
 PairColloid::Entry::Entry(const Coefficient& coeff, double radius, bool shift)
@@ -54,10 +58,12 @@ PairColloid::Entry::Entry(const Coefficient& coeff, double radius, bool shift)
     contact_sq = s * s;
     const double sigma3 = sigma_sq * coeff.sigma;
     sigma6 = sigma3 * sigma3;
-    if (!(std::isfinite(hamaker) && coeff.sigma > 0 && std::isnormal(sigma6) && a >= 0 && b >= 0 && radius > s &&
-          std::isnormal(cutoff_sq) && cutoff_sq > contact_sq))
+    if (!(std::isfinite(hamaker) && coeff.sigma > 0 && std::isnormal(sigma6) && (coeff.diameter_i == 0 || a > 0) &&
+          (coeff.diameter_j == 0 || b > 0) && radius > s && std::isnormal(cutoff_sq) && cutoff_sq > contact_sq))
+    {
         throw std::invalid_argument(
             "Colloid needs finite A, positive sigma, nonnegative diameters and cutoff above contact");
+    }
     if (a > 0 && b > 0)
     {
         h = a * a + b * b;
@@ -133,7 +139,9 @@ md::PairTerm PairColloid::Entry::radial(double q) const
                   z * (12. / 7 + z * (16. / 9 + z * (20. / 11 + z * (24. / 13 + z * (28. / 15 + z * 32. / 17)))))));
     }
     else
+    {
         bracket = 2 * m * x * inv - std::log1p(2 * m / gap);
+    }
     const double delta = 2 * m * inv;
     const double attraction_force = -hamaker / 3 * m * delta * delta;
 
@@ -161,7 +169,7 @@ std::span<const GhostField> PairColloid::declare_ghosts() const
 
 void PairColloid::build(const BuildContext& ctx)
 {
-    loop_.reset();
+    loop_.build(ctx);
     special_.build(ctx.frame, weights_[0], weights_[1], weights_[2]);
 }
 
@@ -172,8 +180,10 @@ void PairColloid::compute(const LaunchContext& ctx)
         throw std::invalid_argument("Colloid requires atoms.type_id");
     const auto types = frame.span(kAtom_type);
     for (int i = 0; i < frame.n_total(); ++i)
+    {
         if (static_cast<std::size_t>(types[i]) >= width_)
             throw std::invalid_argument("Colloid needs coefficients for every atoms.type_id");
+    }
     const double outer = pair_cutoff() * pair_cutoff();
     const auto view = special_.rows(frame, md::PairLoop::covering_list(ctx, outer, "Colloid"));
     std::atomic<bool> overlap{false};
@@ -187,7 +197,7 @@ void PairColloid::compute(const LaunchContext& ctx)
         std::atomic<bool>& overlap;
         [[nodiscard]] double cutoff_sq() const { return outer; }
         [[nodiscard]] const Entry* row(int i) const { return table + width * type[i]; }
-        [[nodiscard]] bool singular_at_zero(int, int) const { return true; }
+        [[nodiscard]] bool singular_at_zero(int /*i*/, int /*j*/) const { return true; }
         md::PairTerm term(const Entry* row_i, int j, double weight, double q) const
         {
             const auto& e = row_i[type[j]];
@@ -201,7 +211,7 @@ void PairColloid::compute(const LaunchContext& ctx)
             const auto value = e.radial(q);
             return {weight * value.fpair, weight * (value.energy - e.offset)};
         }
-        md::PairTerm operator()(const Entry* row_i, const md::PairSite& p, const md::PairChunk&) const
+        md::PairTerm operator()(const Entry* row_i, const md::PairSite& p, const md::PairChunk& /*unused*/) const
         {
             return term(row_i, p.j, scales ? scales[p.entry] : 1, p.r2);
         }

@@ -41,7 +41,7 @@ TEST(PairColloid, ConstructorRejectsIncompleteOrAmbiguousTables)
     EXPECT_THROW(PairColloid({{{-1, 0}, point}}, 3), std::invalid_argument);
     EXPECT_THROW(PairColloid({{{0, 0}, point}, {{1, 1}, point}}, 3), std::invalid_argument);
     auto duplicate = kRows;
-    duplicate[{0, 1}] = point;
+    duplicate.emplace(std::pair{0, 1}, point);
     EXPECT_THROW(PairColloid(duplicate, 3), std::invalid_argument);
     EXPECT_THROW(PairColloid({{{0, 0}, {1, 1, 1, 2}}}, 3), std::invalid_argument);
 }

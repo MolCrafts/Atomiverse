@@ -507,7 +507,7 @@ void bind_potentials(nb::module_& m)
                 {
                     if (v.size() != 4 && v.size() != 5)
                         throw std::invalid_argument("Colloid needs four or five values per pair");
-                    rows[key] = {v[0], v[1], v[2], v[3], v.size() == 5 ? std::optional(v[4]) : std::nullopt};
+                    rows.try_emplace(key, v[0], v[1], v[2], v[3], v.size() == 5 ? std::optional(v[4]) : std::nullopt);
                 }
                 new (self) Colloid(rows, cutoff, shift, special);
             },

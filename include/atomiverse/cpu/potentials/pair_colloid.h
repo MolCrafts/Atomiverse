@@ -21,7 +21,19 @@ class PairColloid final : public PairPotential
     struct Coefficient
     {
         double hamaker, sigma, diameter_i, diameter_j;
-        std::optional<double> cutoff = std::nullopt;
+        std::optional<double> cutoff;
+
+        /// @brief Set the two site sizes explicitly, including point particles.
+        /// @param energy Hamaker constant [energy].
+        /// @param length Microscopic Lennard-Jones sigma [length].
+        /// @param first Diameter of the first type [length].
+        /// @param second Diameter of the second type [length].
+        /// @param radius Optional center cutoff [length].
+        Coefficient(double energy, double length, double first, double second,
+                    std::optional<double> radius = std::nullopt)
+            : hamaker(energy), sigma(length), diameter_i(first), diameter_j(second), cutoff(radius)
+        {
+        }
     };
 
     /// @brief Supply one row per unordered pair of contiguous zero-based types.
