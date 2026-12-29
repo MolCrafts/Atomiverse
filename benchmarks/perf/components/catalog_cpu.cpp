@@ -37,6 +37,7 @@
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
+#include "atomiverse/cpu/potentials/dihedral_quadratic.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_slater_cut.h"
@@ -83,6 +84,16 @@ constexpr Workload kChargedLiquid{[](int side) {
                                   },
                                   36, 100, 0.002};
 } // namespace
+constexpr Workload kMixedChains{[](int side) {
+                                    auto frame = chains(side);
+                                    const auto count = frame.span(kAtom_num_dihedral);
+                                    auto types = frame.span(kAtom_dihedral_type);
+                                    for (int i = 0; i < frame.nlocal(); ++i)
+                                        if (count[i])
+                                            types(i, 0) = i % 2;
+                                    return frame;
+                                },
+                                36, 200, 1e-5};
 constexpr Workload kSdkLiquid{[](int side) {
                                   auto frame = liquid(side);
                                   auto types = values(frame, kAtom_type);
@@ -176,6 +187,7 @@ ATV_COMPONENT("angle.charmm", kChains, backend::AngleCharmm{{5.}, {1.8}, {2.}, {
 ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.}, {1.8}});
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
+ATV_COMPONENT("dihedral.quadratic", kMixedChains, backend::DihedralQuadratic{{1.75, 0.62}, {0.65, -1.2}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
 
 // Barostats

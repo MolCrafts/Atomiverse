@@ -863,6 +863,11 @@ void bind_potentials(nb::module_& m)
 
     using Samples = std::vector<std::vector<double>>;
     using Slopes = std::vector<std::optional<std::array<double, 2>>>;
+    nb::class_<cpu::DihedralQuadratic, cpu::Component>(
+        m, "DihedralQuadratic",
+        "Signed proper torsion K*(phi-phi0)^2. Supply K (energy/rad^2) and phi0 (rad) per zero-based type. "
+        "Correct differences strictly outside [-pi, pi] by one turn.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"));
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "
