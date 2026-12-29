@@ -29,10 +29,11 @@ Ground state: cluster operator \(T = T_1 + T_2\) on a reference determinant
 \bar{H} = e^{-T} H e^{T}.
 \]
 
-EOM: target states solve \(\bar{H} R_k = \omega_k R_k\) with a channel-specific
-right operator \(R_k = R_1 + R_2\). IP, CVS-IP and EA use restricted spatial
-orbitals and a block Davidson solver. EE and SF diagonalize their dense
-spin-orbital Jacobians. The result reports \(\omega\)
+The projected commutator \([\bar{H},R_k]\lvert\Phi_0\rangle\) gives
+\(\omega_k R_k\lvert\Phi_0\rangle\), with a channel-specific right operator
+\(R_k = R_1 + R_2\). Singlet EE-CCSD, IP, CVS-IP and EA use restricted spatial
+orbitals and block Davidson. CC2 and SF diagonalize dense spin-orbital Jacobians.
+The result reports \(\omega\)
 in eV via the \(E_{\mathrm{h}}\rightarrow\mathrm{eV}\) conversion in
 `core/units.h` (CODATA \(1\,\mathrm{Ha}=27.211386245988\,\mathrm{eV}\),
 `units::kHartreeInEv`).
@@ -44,10 +45,9 @@ Each result (`EOMEECCSDResult` in `eom_ee_ccsd.h`, `EOMIPCCSDResult` in
 `eom_sf_ccsd.h`, `EOMCC2Result` in `eom_cc2.h`) carries `energy_ev` (ascending
 roots [eV]), `e_corr_ha` and `e_ccsd_ha` / `e_cc2_ha` [Hartree], the
 ground-state iteration count (`ccsd_iterations` / `cc2_iterations`) and
-`converged`. The methods are declared in `post_hf.h`; the pack-level entries
-(`eom_*_energies`, `internal/eom_*_pack.h`) are private engine code.
-Implementations: `src/cpu/scf/eom_ee_ccsd.cpp` (EE, SF selection and pack, CC2
-reuse), `src/cpu/scf/eom_ip_ccsd.cpp`, `src/cpu/scf/eom_ea_ccsd.cpp`.
+`converged`. The restricted CCSD results also give the normalized
+right residual of each root in `residual_norm_ha`. The public C++ methods
+are declared in `post_hf.h`.
 
 Closed-shell sections share the same consumer shape (public headers
 `atomiverse/cpu/frame/frame.h` + `atomiverse/cpu/scf/methods.h`):
@@ -71,7 +71,7 @@ Build with `-DATV_BUILD_HF=ON`. For the Python examples also enable
 
 PySCF 2.14.0 and 2.15.1; see [External References](../appendix-pyscf-oracle.md). Common settings:
 STO-3G with `cart=True` (engine-neutral for these
-shells), SCF `conv_tol=1e-12`. Tolerances in every section: ground-state CC
+shells), SCF `conv_tol=1e-12`. Unless specified below, tolerances are ground-state CC
 energy \(10^{-6}\) Ha, EOM roots \(10^{-4}\) eV.
 
 ### Shared limitations
@@ -79,8 +79,8 @@ energy \(10^{-6}\) Ha, EOM roots \(10^{-4}\) eV.
 - **Energies only** — no left eigenvectors, transition moments / oscillator
   strengths, Dyson orbitals, \(\Lambda\), densities, or analytic EOM
   gradients/Hessians.
-- **EOM space** — charged solves keep right vectors and their images in
-  the Davidson basis. EA also stores a dense virtual-pair interaction.
+- **EOM space** — restricted CCSD solves keep right vectors and their images in
+  the Davidson basis. EA and EE also store a dense virtual-pair interaction.
 - **Canonical MO integrals** — no DF/CD/F12/local CC or STEOM; full
   MO \(O(N^6)\) ground state.
 - No DIP/DEA channels, no EOM-MP2.
@@ -97,18 +97,61 @@ energy \(10^{-6}\) Ha, EOM roots \(10^{-4}\) eV.
 - Z. Wang, Z. Tu & F. Wang, *J. Chem. Theory Comput.* **10**, 5567 (2014)
   (EE \(\sigma\) equations as in PySCF `eom_gccsd`).
 
-## eom-ee-ccsd — EOM-EE-CCSD, H₂ / STO-3G singlet S1 {#eom-ee-ccsd}
+## Vertical singlet excitations with EOM-EE-CCSD {#eom-ee-ccsd}
 
-`CCSD<RHF>::eom_ee_ccsd(frame, n_states)` returns closed-shell singlet
-excitation energies. Right-hand \(\sigma\) equations match Wang, Tu & Wang
-Eqs. (9)–(10) as in PySCF `eom_gccsd.eeccsd_matvec`; packed vector basis
-\(r_1\) plus \(\mathrm{tril}(i>j)\times\mathrm{tril}(a>b)\) \(r_2\).
-**Singlet** roots are selected by \(\alpha\leftrightarrow\beta\) symmetry of
-the \(R_1\) block on the closed-shell reference (PySCF
-`eomee_ccsd_singlet`). Closed-shell RHF→CCSD only — no open-shell / UCCSD
-reference on this path.
+`CCSD.eom_ee_ccsd(frame, n_states=1)` runs fresh molecular RHF and CCSD,
+then returns the lowest real singlet excitation energies in ascending order.
+Degenerate roots retain their multiplicity. Use exact integrals, correlate
+all electrons and leave at least one virtual orbital. For example, to find
+the first three vertical excitations of water in a minimal basis, run
 
-### System and oracle
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+rhf.set_convergence(1e-11, residual=1e-9)
+result = atv.scf.CCSD(rhf).eom_ee_ccsd(frame, n_states=3)
+print(result.energy_ev, result.residual_norm_ha)
+print(result.e_ccsd_ha, result.e_corr_ha, result.ccsd_iterations)
+```
+
+Each entry of `energy_ev` is a gap above the neutral CCSD ground state.
+The Frame receives that ground-state total in its own units. An invalid
+request or a failed solve raises an exception and leaves the Python Frame
+unchanged.
+
+### Spatial singlet space
+
+For \(p=n_o n_v\) occupied–virtual pairs, request between 1 and
+\(p+p(p+1)/2\) states. This counts the singles and the lower triangle
+of \(R_{ia,jb}=R_{jb,ia}\). Differentiating the projected amplitude residual
+\(N(T)-\Delta T\) gives \(JR=\delta N-\Delta R\), where \(\Delta\) is
+the occupied minus virtual energy denominator. The solver forms the dressed
+integrals once, applies the two ladders in \((ij,ab)\) order and evaluates
+the direct and exchange terms in \((ia,jb)\) order. Each application costs
+\(O(n_o^4n_v^2+n_o^3n_v^3+n_o^2n_v^4)\). Only the projected Davidson
+matrix is diagonalized. Every returned root satisfies
+\(\lVert JR-\omega R\rVert/\lVert R\rVert\le 10^{-9}\) Ha.
+
+For the water above and formaldehyde with the same settings, the three
+gaps agree with PySCF 2.15.1 `EOMEESinglet.kernel` within \(10^{-7}\) Ha
+and the correlation energy within \(10^{-8}\) Ha. Both calculations use
+Cartesian STO-3G and a CCSD amplitude threshold of \(10^{-10}\).
+
+### Two-electron check
 
 H₂, charge 0, singlet; H(0,0,0), H(0,0,0.74) Å; 2 AO,
 1 occ + 1 virt spatial MO. For two electrons EOM-EE-CCSD coincides with FCI in
@@ -123,19 +166,6 @@ the basis. Oracle: `pyscf.cc.CCSD(mf)` (`conv_tol=1e-12`), then
 
 FCI excitation ladder on this basis (eV): 16.504 (triplet),
 **26.366 (singlet)**, 44.094 — EOM-EE-CCSD matches FCI for 2e.
-
-### Performance
-
-| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
-| ---- | -------------------------: | -----------------------: | ----: |
-| `eom-ee-ccsd` (H₂/STO-3G, one root) | 0.0725 | 0.0140 | **0.193** |
-
-Startup dominates both times.
-
-### Limitations
-
-Singlet EE only on closed-shell RHF+CCSD; the other channels are the sibling
-sections.
 
 ## eom-ip-ccsd — EOM-IP-CCSD, H₂O / STO-3G lowest IP {#eom-ip-ccsd}
 
@@ -362,11 +392,9 @@ uses `eomsf_ccsd(nroots=5)` Davidson.
 amplitudes — full singles residual, doubles residual truncated to at most
 linear in \(T_2\) with a \(T_1\)-dressed Fock (see
 [cc2-h2-sto3g](scf-coupled-cluster.md#cc2-h2-sto3g)) — and then diagonalizes
-the EOM-EE Jacobian **evaluated at those CC2 \(T_1/T_2\)**: the same
-right-hand \(\sigma\) (Wang–Tu–Wang Eqs. (9)–(10), PySCF `eom_gccsd`), packing
-and singlet selection as [eom-ee-ccsd](#eom-ee-ccsd), with a different \(T\).
-The implementation reuses the EOM-EE path in `src/cpu/scf/eom_ee_ccsd.cpp` with
-the converged amplitudes of the `CC2` loop. Closed-shell RHF→CC2 only, no UCC2.
+the EOM-EE Jacobian at the converged CC2 amplitudes. This dense
+spin-orbital calculation selects singlets by spin exchange in the singles
+block. [EOM-EE-CCSD](#eom-ee-ccsd) works directly in the spatial singlet space.
 
 ```cpp
 const cpu::scf::EOMCC2Result eom =

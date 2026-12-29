@@ -71,6 +71,7 @@
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
 ::: ATV::cpu::scf::EOMEACCSDResult
+::: ATV::cpu::scf::EOMEECCSDResult
 ::: ATV::cpu::scf::EOMIPCCSDResult
 ::: ATV::cpu::scf::FCI
 ::: ATV::cpu::scf::FCIResult

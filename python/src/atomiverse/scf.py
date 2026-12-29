@@ -209,6 +209,13 @@ Constructors
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
+``CCSD(rhf).eom_ee_ccsd(frame, n_states=1)``
+    Run all-electron molecular RHF with exact integrals and solve CCSD.
+    The lowest real singlet excitations are in ``EOMEECCSDResult.energy_ev``.
+    Normalized right residuals and ground-state energies are in Hartree.
+    Success writes the neutral CCSD total in Frame units. An invalid count,
+    unsupported reference or failure to converge raises an exception.
+
 ``CC2(rhf)``
     Each ``calc_energy(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
     with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.

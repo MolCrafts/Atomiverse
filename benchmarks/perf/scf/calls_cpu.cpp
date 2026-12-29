@@ -449,6 +449,12 @@ ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();
 });
+ATV_CALL("eom-ee-ccsd", waters, 6, {
+    auto hf = rhf();
+    hf.set_convergence(1e-11, 1e-9);
+    const auto result = CCSD{hf}.eom_ee_ccsd(frame, 3);
+    return std::accumulate(result.energy_ev.begin(), result.energy_ev.end(), 0.);
+});
 ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
     auto hf = rhf();
     CCSD cc{hf};
