@@ -336,6 +336,7 @@ def check_tidy_diff() -> None:
     skipped = [":!benchmarks/*.h"]  # each needs what its includer defines
     # Other builds compile them.
     skipped += [":!*cuda/*", ":!*portable/*", ":!examples/extensions/*", ":!tests/cpu/xc/oracle/*", ":!tests/mpi/*"]
+    # Published tables, and generated kernels that their includer configures with macros.
     skipped += [":!*basis_data/*", ":!*lebedev_data.h", ":!src/cpu/xc/wb97m/*"]
     names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
     if not names:

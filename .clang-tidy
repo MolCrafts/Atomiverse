@@ -92,6 +92,7 @@ Checks: >
 HeaderFilterRegex: '/(include/atomiverse|src|tests|benchmarks/perf|python/src/bindings|app|examples)/'
 HeaderFileExtensions: ['', h, hh, hpp, hxx, cuh]
 ImplementationFileExtensions: [c, cc, cpp, cxx, cu]
+# basis_data/, lebedev_data, xc/wb97m/: published tables and generated kernels.
 # cuda/: a host compiler sees these headers without the device code that uses their types and members.
 ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m|include/atomiverse/cuda)/|lebedev_data'
 FormatStyle: file
