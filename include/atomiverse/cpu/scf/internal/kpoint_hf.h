@@ -3,7 +3,7 @@
 ///
 /// Coulomb and exchange come from densities on an FFT mesh, with the Ewald
 ///   correction of the exchange divergence. RHF uses vhf = J − ½K; UHF uses J =
-///   Ja+Jb and vhf = J−K per spin. k-points are Γ-centered and not wrapped.
+///   Ja+Jb and vhf = J−K per spin. The full mesh may be shifted or Γ-centered.
 ///
 /// All-electron s and p functions on an orthorhombic cell; l > 1 throws. KUHF uses the same FFT J/K; only the
 /// spin assembly differs. The iteration lives on `cpu::scf::KUHF` (`Driver<scf::Phase>`), not here.
@@ -162,10 +162,12 @@ using KrhfCycleOwner = std::unique_ptr<KrhfCycle, void (*)(KrhfCycle*)>;
 
 /// @brief Assemble the cell and the core-Hamiltonian density guess.
 /// @param frame Orthorhombic geometry [Å].
-/// @param basis Gaussian basis (s functions).
+/// @param basis Gaussian basis (s and p functions for CPU cycles).
 /// @param k_points Full mesh (`require_full_mesh`).
 /// @param charge Cell charge [e].
 /// @param sigma Fermi width [Ha], zero for integer filling.
+/// @param mesh Optional fixed quadrature dimensions.
+/// @param forces Retain the fixed-cell derivatives and the evaluated density.
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
                                int charge, double sigma = 0, std::optional<std::array<int, 3>> mesh = {},
                                bool forces = false);
@@ -211,12 +213,14 @@ using KuhfCycleOwner = std::unique_ptr<KuhfCycle, void (*)(KuhfCycle*)>;
 
 /// @brief Assemble the cell and the core-Hamiltonian density guess.
 /// @param frame Orthorhombic geometry [Å].
-/// @param basis Gaussian basis (s functions).
+/// @param basis Gaussian basis (s and p functions for CPU cycles).
 /// @param k_points Full mesh (`require_full_mesh`).
 /// @param n_alpha α electrons across the mesh (`KUHF.nelec`).
 /// @param n_beta β electrons across the mesh (`KUHF.nelec`).
 /// @param charge Cell charge [e]. `n_alpha + n_beta` must equal
 ///        `(ΣZ)*nk − charge`.
+/// @param mesh Optional fixed quadrature dimensions.
+/// @param forces Retain the fixed-cell derivatives and the evaluated density.
 KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
                                int n_alpha, int n_beta, int charge, std::optional<std::array<int, 3>> mesh = {},
                                bool forces = false);

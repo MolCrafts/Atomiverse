@@ -109,7 +109,8 @@ TEST(KRHF, SetFftMeshRejectsEvenAndOverflowingAxes)
     cpu::scf::KRHF method{cpu::scf::BasisSet::STO3G, 0, 1e-9, 40, 0.1};
     method.set_fft_mesh({3, 5, 7});
     EXPECT_THROW(method.set_fft_mesh({2, 3, 5}), std::invalid_argument);
-    EXPECT_THROW(method.set_fft_mesh({65537, 65537, 5}), std::invalid_argument);
+    EXPECT_THROW(method.set_fft_mesh({65537, 1, 1}), std::invalid_argument);
+    EXPECT_THROW(method.set_fft_mesh({4095, 4095, 4095}), std::invalid_argument);
     EXPECT_EQ(method.fft_mesh(), (std::array<int, 3>{3, 5, 7}));
 }
 

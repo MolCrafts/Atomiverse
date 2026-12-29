@@ -585,7 +585,9 @@ int fft_grid_size(std::array<int, 3> mesh)
     int size = 1;
     for (int axis : mesh)
     {
-        if (axis <= 0 || axis % 2 == 0 || axis > std::numeric_limits<int>::max() / 3 / size)
+        // Phase tables use axis² indices and coordinates use 3*size.
+        if (axis <= 0 || axis % 2 == 0 || axis > std::numeric_limits<int>::max() / axis ||
+            axis > std::numeric_limits<int>::max() / 3 / size)
             throw std::invalid_argument("k-point HF needs a representable FFT grid with positive odd dimensions");
         size *= axis;
     }
