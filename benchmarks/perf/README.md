@@ -202,8 +202,8 @@ For `scf.gcp`, time Python `Evaluate.run(frame)` with `GCP.Method.HF3c`
 and `NeighborList(60, 0.3)` in electron units on an isolated 180 × 180
 graphene rhombus (64,800 atoms, C–C 2.683 Bohr). Alternate with simple-dftd3
 1.7.0 `dftd3_get_counterpoise` (HF/MINIX, 60 Bohr, energy and gradient).
-One AMD EPYC 9655 thread took 1.74939 s and 34.5462 s respectively
-(best of three after warm-up, 1.74939 s and 33.5264 s over five).
+One AMD EPYC 9655 thread took 0.958521 s and 25.5811 s respectively
+(best of three after warm-up, unchanged over five).
 Rounding the carbon Slater exponents to single precision in the analytic
 2s overlap explains the 8.9853e-6 Ha difference to within 5.4e-9 Ha.
 
