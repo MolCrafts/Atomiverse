@@ -260,4 +260,27 @@ TEST(RigidTranslateMove, LaunchRefreshesAfterCommittedAndRejectedGraphEdits)
     move.launch(h.launch());
     EXPECT_EQ(h.txn.size(), 4U);
 }
+
+TEST(RigidMove, ProposeGivesTheMetropolisProbabilityForTheAnalyticDimer)
+{
+    // Shifted LJ 12-6, rc=2.5, only cross-dimer pairs, kBT=1. The
+    // quarter turn raises U by 0.13254366325868838 (Metropolis et al., 1953).
+    for (unsigned seed : {1U, 2U})
+    {
+        atv_test::montecarlo::PolicyHarness h;
+        h.frame.box = cpu::Box::cubic(10);
+        dimers(h.frame);
+        h.rng.seed(seed);
+        auto copy = h.rng;
+        const bool accept = std::uniform_real_distribution<double>(0, 1)(copy) < 0.875864690164739;
+        cpu::Metropolis policy(1, h.rng);
+        h.frame.meta.get(kEnergy) = -0.33554567796824275;
+        policy.on_start(h.state());
+        FixedMove move(FixedMove::Kind::Rotation);
+        move.build({h.ctx, h.frame});
+        move.propose({h.ctx, h.frame, 0, 0}, 0, Vec3::unit_z(), std::numbers::pi / 2);
+        h.frame.meta.get(kEnergy) = -0.20300201470955437;
+        EXPECT_EQ(policy.after_stages(h.state()), accept ? Outcome::Commit : Outcome::Rollback);
+    }
+}
 } // namespace

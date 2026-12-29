@@ -18,8 +18,10 @@ namespace ATV::cpu::mc::internal
 RigidMove::RigidMove(Kind kind, double limit) : kind_(kind), limit_(limit)
 {
     if (!(limit > 0 && std::isfinite(limit)) || (kind == Kind::Rotation && limit > std::numbers::pi))
+    {
         throw std::invalid_argument(kind == Kind::Rotation ? "RigidRotateMove requires 0 < max_angle <= pi radians"
                                                            : "RigidTranslateMove requires a finite positive delta");
+    }
 }
 
 std::vector<DefaultBinding> RigidMove::default_bindings() const { return {make_binding(sampling::Phase::propose, 0)}; }
@@ -40,8 +42,10 @@ void RigidMove::build(const BuildContext& ctx)
         if (index.size() != static_cast<std::size_t>(n) || it == index.end() || it->second != i)
             throw std::invalid_argument("Rigid moves require unique owned tags and a complete tag index");
         for (int j = 0; j < count[i]; ++j)
+        {
             if (tags[i] == bonds(i, j))
                 throw std::invalid_argument("Rigid moves require distinct bond endpoints, remove self-bonds");
+        }
     }
     frame.build_special_list();
     sites_.reserve(n);
@@ -56,8 +60,10 @@ void RigidMove::build(const BuildContext& ctx)
     images_.reserve(n);
     partition_(frame);
     for (std::size_t i = 0; i + 1 < offsets_.size(); ++i)
+    {
         if (!unfold_(frame, i))
             throw std::invalid_argument("Rigid moves require consistent minimum-image bonds without periodic winding");
+    }
     if (auto* txn = ctx.runtime.mc.proposal)
     {
         txn->reserve_rows(frame, static_cast<int>(sites_.size()));
@@ -65,7 +71,7 @@ void RigidMove::build(const BuildContext& ctx)
     }
 }
 
-void RigidMove::destroy(const DestroyContext&)
+void RigidMove::destroy(const DestroyContext& /*ctx*/)
 {
     sites_.clear();
     offsets_.clear();
@@ -83,7 +89,7 @@ void RigidMove::partition_(const Frame& frame)
     const auto& index = frame.meta.get(kTagIndex);
     sites_.clear();
     offsets_.clear();
-    std::fill(seen_.begin(), seen_.end(), false);
+    std::ranges::fill(seen_, 0);
     for (int root = 0; root < frame.nlocal(); ++root)
     {
         if (seen_[root] || !shell(root, 0))
@@ -179,7 +185,9 @@ void RigidMove::launch(const LaunchContext& ctx)
     const auto molecule = std::uniform_int_distribution<std::size_t>(0, offsets_.size() - 2)(rng);
     std::uniform_real_distribution<double> draw(-limit_, limit_);
     if (kind_ == Kind::Translation)
+    {
         propose(ctx, molecule, {draw(rng), draw(rng), draw(rng)}, 0);
+    }
     else
     {
         const auto axis = gaussian_vector(rng, 1);
@@ -188,7 +196,7 @@ void RigidMove::launch(const LaunchContext& ctx)
     }
 }
 
-void RigidMove::propose(const LaunchContext& ctx, std::size_t molecule, Vec3 shift_or_axis, double angle)
+void RigidMove::propose(const LaunchContext& ctx, std::size_t molecule, const Vec3& shift_or_axis, double angle)
 {
     auto& frame = ctx.frame;
     if (!unfold_(frame, molecule))
@@ -215,7 +223,9 @@ void RigidMove::propose(const LaunchContext& ctx, std::size_t molecule, Vec3 shi
         }
     }
     else
+    {
         deltas_.assign(rows_.size(), shift_or_axis);
+    }
 
     for (std::size_t k = 0; k < rows_.size(); ++k)
     {

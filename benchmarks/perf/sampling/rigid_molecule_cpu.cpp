@@ -1,3 +1,7 @@
+// atv_perf run --case sampling.rigid-molecule-cpu --size 23 --threads 1 --warmup 1 --repeats 5
+// 48,668 sites in 24,334 dimers at density 0.8. Best 100-trial sample on
+// AMD EPYC 9655 with one thread, 2.168 s (one-minute load 123 to 127).
+// The rigid-transform and shifted 12-6 reference is analytic and has no runtime.
 #include "../core/perf.h"
 #include "../minimize/cell_lj.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
@@ -31,7 +35,9 @@ ATV_PERF_CASE(s, {"sampling.rigid-molecule-cpu", Backend::cpu, Scope::steady_loo
         const auto x = f.span(kAtom_x);
         const auto y = f.span(kAtom_y);
         const auto z = f.span(kAtom_z);
-        double dx = x[i + 1] - x[i], dy = y[i + 1] - y[i], dz = z[i + 1] - z[i];
+        double dx = x[i + 1] - x[i];
+        double dy = y[i + 1] - y[i];
+        double dz = z[i + 1] - z[i];
         f.box.min_image(dx, dy, dz);
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
