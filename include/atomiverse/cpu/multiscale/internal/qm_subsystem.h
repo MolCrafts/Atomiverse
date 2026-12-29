@@ -30,7 +30,7 @@ struct ResolvedLink
 /// @brief Persistent QM subsystem owned by a multiscale coupling.
 ///
 /// Not a Component. Allocates the private QM `Frame` once in `build()`;
-/// `refresh()` copies geometry each launch without reallocation.
+/// each `launch()` copies the geometry without reallocation.
 class QmSubsystem
 {
   public:
@@ -62,6 +62,7 @@ class QmSubsystem
     ///        QM atom to its MM partner.
     void set_link_scale(double g);
     /// @brief Collect embedding sites within `cutoff` [run length] (> 0) of a QM atom.
+    /// The published full list must cover it.
     void set_embed_cutoff(double cutoff);
     /// @brief Reconstruct a compact mechanical QM region across cell faces.
     void set_image_molecule(bool image) { image_molecule_ = image; }
@@ -112,8 +113,10 @@ class QmSubsystem
     void find_links_(const Frame& frame);
     void resolve_mask_(const Frame& frame);
     void allocate_private_frame_();
-    void refresh_(Frame& frame);
-    void collect_sites_(const Frame& frame);
+    void resolve_rows_(const Frame& frame);
+    void place_atoms_(const Frame& frame);
+    void select_sites_(const LaunchContext& ctx);
+    void place_sites_(const Frame& frame);
     void scatter_(Frame& frame, bool forces_requested, double e_qm);
 
     std::unique_ptr<QmEvaluator> owned_engine_;
@@ -136,6 +139,14 @@ class QmSubsystem
 
     std::unique_ptr<Frame> qm_frame_;
     std::vector<int> site_user_rows_; ///< User-frame row per collected site.
+    /// Closest QM atom of an MM row within the embedding cutoff.
+    struct SiteHost
+    {
+        int qm = -1; ///< Index into qm_rows_, -1 for none.
+        double r2 = 0;
+        double d[3]{}; ///< Displacement from the QM atom to the site.
+    };
+    std::vector<SiteHost> site_hosts_;
 
     std::array<double, 3> force_residual_{{0, 0, 0}};
     units::Conversion length_to_qm_;

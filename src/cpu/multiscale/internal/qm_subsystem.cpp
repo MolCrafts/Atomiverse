@@ -14,8 +14,10 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/multiscale/link_atom.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
+#include "atomiverse/cpu/neighbor/nearest_pairs.h"
 
 namespace ATV::cpu::multiscale::internal
 {
@@ -42,7 +44,7 @@ void require_finite_inputs(const Frame& frame)
 
 constexpr const char* kMaskHowto = "Insert and fill kAtomQm before build():\n"
                                    "  frame.block(\"atoms\").insert(\"qm\",\n"
-                                   "      ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,\n"
+                                   "      ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate,\n"
                                    "                 kDynamicFieldId});\n"
                                    "  auto qm = frame.span(cpu::kAtomQm);\n"
                                    "  qm[i] = 1;  // 1 = QM, 0 = MM; species from kAtom_atomic_number\n"
@@ -72,6 +74,12 @@ void QmSubsystem::resolve_mask_(const Frame& frame)
     if (!atoms->contains(mask_.key))
     {
         throw std::runtime_error("QmSubsystem: atoms." + std::string(mask_.key) + " column missing. " + howto);
+    }
+    if (!(atoms->columns().at(mask_.key).flags() & kColMigrate))
+    {
+        throw std::invalid_argument("QmSubsystem: atoms." + std::string(mask_.key) +
+                                    " must follow its atoms when the neighbor list sorts them. "
+                                    "Insert it with kColMigrate.");
     }
     const auto qm = frame.span(mask_);
     for (int i = 0; i < n; ++i)
@@ -273,7 +281,8 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
     qm_tags_.clear();
     for (int row : qm_rows_)
         qm_tags_.push_back(tags[row]);
-    refresh_(frame);
+    resolve_rows_(frame);
+    place_atoms_(frame);
     cpu::BuildContext bctx{ctx.runtime, *qm_frame_};
     if (embedding_)
     {
@@ -285,7 +294,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
     built_ = true;
 }
 
-void QmSubsystem::refresh_(Frame& frame)
+void QmSubsystem::resolve_rows_(const Frame& frame)
 {
     // The prepared basis and cap slots follow the original tag order.
     const auto tags = std::as_const(frame).span(kAtom_tag);
@@ -325,7 +334,10 @@ void QmSubsystem::refresh_(Frame& frame)
         link.qm_row = resolve(link.qm_row, link.qm_tag);
         link.mm_row = resolve(link.mm_row, link.mm_tag);
     }
+}
 
+void QmSubsystem::place_atoms_(const Frame& frame)
+{
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);
@@ -418,7 +430,30 @@ void QmSubsystem::refresh_(Frame& frame)
     qm_frame_->meta.get(kEnergyElectronic) = 0.0;
 }
 
-void QmSubsystem::collect_sites_(const Frame& frame)
+void QmSubsystem::select_sites_(const LaunchContext& ctx)
+{
+    site_hosts_.clear();
+    if (!embedding_)
+        return;
+    const auto& frame = ctx.frame;
+    const NearestPairs pairs(ctx, NeighborListMode::Full, embed_cutoff_, "QM/MM embedding");
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    const auto qm = frame.span(mask_);
+    site_hosts_.assign(static_cast<std::size_t>(frame.nlocal()), {});
+    for (std::size_t k = 0; k < qm_rows_.size(); ++k)
+    {
+        pairs.for_each(qm_rows_[k], [&](int j, double dx, double dy, double dz, double r2) {
+            // QM atoms are not sites, nor are the MM ends of cut bonds (Z1 charge deletion).
+            if (qm[j] || link_mm_tags_.contains(tags[j]))
+                return;
+            auto& host = site_hosts_[j];
+            if (host.qm < 0 || r2 < host.r2)
+                host = {static_cast<int>(k), r2, {-dx, -dy, -dz}};
+        });
+    }
+}
+
+void QmSubsystem::place_sites_(const Frame& frame)
 {
     site_user_rows_.clear();
     if (!embedding_)
@@ -428,47 +463,24 @@ void QmSubsystem::collect_sites_(const Frame& frame)
             capable->embedding_sites(0).clear();
         return;
     }
-    const int n = frame.nlocal();
-    const auto tags = std::as_const(frame).span(kAtom_tag);
     const auto charge = std::as_const(frame).span(kAtom_charge);
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);
-    const double rc2 = embed_cutoff_ * embed_cutoff_;
-
-    const auto qm = frame.span(mask_);
     auto& sites = embedding_->embedding_sites(0);
     sites.clear();
-
-    for (int i = 0; i < n; ++i)
+    for (std::size_t j = 0; j < site_hosts_.size(); ++j)
     {
-        if (qm[i])
-            continue; // QM atoms are not embedding sites
-        if (link_mm_tags_.contains(tags[i]))
-            continue; // link MM partner excluded (Z1 charge deletion)
-        // Distance to nearest QM atom (minimum image).
-        bool in_range = false;
-        for (int qr : qm_rows_)
-        {
-            double dx = x[i] - x[qr];
-            double dy = y[i] - y[qr];
-            double dz = z[i] - z[qr];
-            frame.box.min_image(dx, dy, dz);
-            if (dx * dx + dy * dy + dz * dz <= rc2)
-            {
-                in_range = true;
-                break;
-            }
-        }
-        if (!in_range)
+        const auto& host = site_hosts_[j];
+        if (host.qm < 0)
             continue;
-        EmbeddingSite s;
-        s.x = length_to_qm_(x[i]);
-        s.y = length_to_qm_(y[i]);
-        s.z = length_to_qm_(z[i]);
-        s.q = charge_to_qm_(static_cast<double>(charge[i]));
-        sites.push_back(s);
-        site_user_rows_.push_back(i);
+        // The image next to the closest QM atom.
+        const int i = qm_rows_[host.qm];
+        sites.push_back({.x = length_to_qm_(x[i] + host.d[0]),
+                         .y = length_to_qm_(y[i] + host.d[1]),
+                         .z = length_to_qm_(z[i] + host.d[2]),
+                         .q = charge_to_qm_(static_cast<double>(charge[j]))});
+        site_user_rows_.push_back(static_cast<int>(j));
     }
 
     embedding_->set_site_self_energy(false); // MM–MM owned by force field
@@ -537,8 +549,15 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm, bool accumulate
     if (!built_)
         throw std::runtime_error("QmSubsystem::launch before build()");
     require_finite_inputs(frame);
-    refresh_(frame);
-    collect_sites_(frame);
+    resolve_rows_(frame);
+    select_sites_(ctx);
+    {
+        // The list wraps the atoms into the cell and can tear the molecule;
+        // the QM engine sees it as the caller placed it.
+        const cpu::internal::OpenPositions open(frame);
+        place_atoms_(frame);
+        place_sites_(frame);
+    }
     // A reversible probe must not erase the last accepted electronic guess.
     if (reset_history_each_launch_ && !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation)
         engine_->reset_history();

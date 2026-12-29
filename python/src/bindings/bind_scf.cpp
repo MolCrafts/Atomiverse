@@ -827,7 +827,8 @@ void bind_scf(nb::module_& m)
     nb::class_<QmmmMechanical, ATV::cpu::Component>(
         m, "QmmmMechanical",
         "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
-        "Use with Evaluate. Energies and cutoff follow run units. "
+        "Use with Evaluate and a NeighborList that covers lj_cutoff. "
+        "Energies and cutoff follow run units. "
         "Coordinates and classical charges must be finite on every row. "
         "Periodic QM regions must fit in the nearest images around the first "
         "QM atom. Each link uses the nearest MM image to its QM host. "
@@ -1864,7 +1865,8 @@ void bind_scf(nb::module_& m)
         .def(nb::init<>());
     nb::class_<QmmmElectrostatic, ATV::cpu::Component>(
         m, "QmmmElectrostatic",
-        "Embedded QM energy and optional shifted cross LJ for Evaluate. "
+        "Embedded QM energy and optional shifted cross LJ for Evaluate "
+        "with a NeighborList that covers both cutoffs. "
         "Supply atoms.qm and zero classical charges on QM rows. Cutoffs "
         "use run lengths. A site within embed_cutoff of any real QM atom "
         "interacts with the whole region. Use a dedicated engine.")

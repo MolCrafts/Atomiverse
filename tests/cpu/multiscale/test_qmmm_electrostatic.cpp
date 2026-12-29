@@ -25,7 +25,8 @@ namespace
 
 void insert_qm_mask(cpu::Frame& f)
 {
-    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.blocks.at("atoms").insert("qm",
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
 }
 
 cpu::Frame make_embed_h2o()
@@ -82,6 +83,15 @@ TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines)
         qmmm.set_evaluator(std::move(rks));
         EXPECT_NO_THROW(qmmm.build({ctx, f2}));
     }
+}
+
+TEST(QmmmElectrostatic, AsNeighborConsumerCoversBothCutoffs)
+{
+    EXPECT_EQ((cpu::QmmmElectrostatic{{}, 10.0, 20.0}.neighbor_cutoff()), 20.0);
+    const cpu::QmmmElectrostatic qmmm{{}, 10.0, 8.0};
+    ASSERT_NE(qmmm.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(qmmm.neighbor_cutoff(), 10.0);
+    EXPECT_EQ(qmmm.neighbor_list_mode(), cpu::NeighborListMode::Full);
 }
 
 #endif // ATV_HAS_HF

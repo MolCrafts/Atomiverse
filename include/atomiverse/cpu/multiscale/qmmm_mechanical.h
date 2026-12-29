@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "atomiverse/core/lj_type_coeff.h"
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
@@ -25,10 +26,16 @@ namespace ATV::cpu
 /// External charges on a borrowed engine are cleared before evaluation.
 /// Classical cross-Coulomb reads both sides' `kAtom_charge` (QM charges may
 /// be nonzero — unlike electrostatic embedding).
-class QmmmMechanical : public Potential
+///
+/// QM–MM pairs come from the driver's neighbor list, which must cover the
+/// cutoff, and interact through their nearest image.
+class QmmmMechanical : public Potential, public NeighborConsumer
 {
   public:
     bool requires_full_frame() const override { return true; }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    AccReal neighbor_cutoff() const override { return vdw_.cutoff(); }
+    NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     /// @brief Couple real QM and MM sites with a single global cutoff.
     /// @param cross_lj QM–MM LJ table (Lorentz–Berthelot fill).
     /// @param lj_cutoff LJ and classical Coulomb cutoff in run length units.

@@ -21,7 +21,7 @@ void QmmmElectrostatic::build(const BuildContext& ctx)
 void QmmmElectrostatic::launch(const LaunchContext& ctx)
 {
     sub_.launch(ctx, e_qm_);
-    e_vdw_ = vdw_.launch(ctx.frame, sub_.qm_rows(), ctx.forces_requested);
+    e_vdw_ = vdw_.launch(ctx, sub_.qm_rows(), ctx.forces_requested);
     ctx.frame.meta.get(kEnergy) += e_vdw_;
     // VdW is classical cross term — not counted in kEnergyElectronic.
 }

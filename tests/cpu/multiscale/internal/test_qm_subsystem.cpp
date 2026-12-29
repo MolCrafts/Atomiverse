@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -20,6 +21,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
+#include "cpu/neighbor/periodic_neighbor_fixture.h"
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/methods.h"
 #ifdef ATV_HAS_SEMIEMPIRICAL
@@ -35,7 +37,8 @@ namespace
 
 void insert_qm_mask(cpu::Frame& f)
 {
-    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.blocks.at("atoms").insert("qm",
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
 }
 
 /// One QM oxygen (tag 11) and one MM site (tag 22); no electronic solve.
@@ -502,7 +505,7 @@ TEST(QmSubsystem, LaunchSubtractsIntermediateRowsByTag)
 {
     auto f = make_probe_frame();
     f.block("atoms").insert("qm_intermediate",
-                            cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+                            cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     auto mask = f.span(cpu::kAtomQmIntermediate);
     mask[0] = 1;
     mask[1] = 0;
@@ -523,4 +526,107 @@ TEST(QmSubsystem, LaunchSubtractsIntermediateRowsByTag)
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -3);
     std::swap(mask[0], mask[1]);
     EXPECT_THROW(sub.launch({ctx, f, 0, 1, true}, raw), std::runtime_error);
+}
+
+namespace
+{
+
+/// Records the sites it is given and returns their row number as the force.
+struct SiteProbe : cpu::QmEvaluator, cpu::EmbeddingEvaluator
+{
+    std::vector<cpu::EmbeddingSite> sites;
+    std::vector<cpu::EmbeddingForce> forces;
+    std::vector<double> x;
+
+    [[nodiscard]] std::string qm_evaluator_name() const override { return "site_probe"; }
+    void prepare(const cpu::BuildContext& /*ctx*/) override {}
+    void evaluate(const cpu::LaunchContext& ctx) override
+    {
+        x.assign(ctx.frame.span(kAtom_x).data(), ctx.frame.span(kAtom_x).data() + ctx.frame.nlocal());
+        forces.assign(sites.size(), {});
+        for (std::size_t s = 0; s < sites.size(); ++s)
+            forces[s].fx = 1.0 + static_cast<double>(s);
+    }
+    cpu::EmbeddingEvaluator* as_embedding() override { return this; }
+    std::vector<cpu::EmbeddingSite>& embedding_sites(std::size_t /*capacity*/) override { return sites; }
+    void set_site_self_energy(bool /*enabled*/) override {}
+    [[nodiscard]] const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const override { return forces; }
+};
+
+/// A QM pair across the face x = 0 of a cell of edge 20 and four MM sites.
+cpu::Frame make_embedded_frame()
+{
+    cpu::Frame f(6);
+    insert_qm_mask(f);
+    const double x[] = {0.5, -0.5, 4.5, 17.0, 5.6, -5.5};
+    for (int i = 0; i < 6; ++i)
+    {
+        f.span(kAtom_x)[i] = x[i];
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_atomic_number)[i] = 8;
+        f.span(kAtom_charge)[i] = i < 2 ? 0 : 0.1 * i;
+        f.span(cpu::kAtomQm)[i] = i < 2 ? 1 : 0;
+    }
+    f.box = cpu::Box::cubic(20);
+    return f;
+}
+
+} // namespace
+
+/// The list wraps atom 2 to the other face. The engine still sees a whole
+/// molecule, and each site within the cutoff next to it.
+TEST(QmSubsystem, LaunchPlacesSitesNextToTheWholeMolecule)
+{
+    auto f = make_embedded_frame();
+    cpu::Context plain;
+    SiteProbe probe;
+    QmSubsystem sub;
+    sub.set_embed_cutoff(5.0);
+    sub.set_evaluator_ref(probe);
+    sub.build({plain, f}, 1);
+    ATV::test::ListedFrame fixture(f, 5.0);
+    ASSERT_NEAR(f.span(kAtom_x)[1], 19.5, 1e-12);
+    double energy = 0;
+    sub.launch({fixture.context, f, 0, 0}, energy);
+
+    ASSERT_EQ(probe.x.size(), 2u);
+    EXPECT_NEAR(probe.x[0], 0.5, 1e-12);
+    EXPECT_NEAR(probe.x[1], -0.5, 1e-12);
+    // Site 5 lies 5.1 from the closest QM atom, site 6 exactly at the cutoff.
+    const double x[] = {4.5, -3.0, -5.5};
+    const int row[] = {2, 3, 5};
+    ASSERT_EQ(probe.sites.size(), 3u);
+    for (int s = 0; s < 3; ++s)
+    {
+        EXPECT_NEAR(probe.sites[s].x, x[s], 1e-12);
+        EXPECT_NEAR(probe.sites[s].q, 0.1 * row[s], 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fx)[row[s]], 1.0 + s, 1e-12);
+    }
+    EXPECT_EQ(f.span(kAtom_fx)[4], 0);
+    EXPECT_NEAR(f.span(kAtom_x)[1], 19.5, 1e-12);
+}
+
+TEST(QmSubsystem, LaunchRejectsEmbeddingWithoutList)
+{
+    auto f = make_embedded_frame();
+    cpu::Context ctx;
+    SiteProbe probe;
+    QmSubsystem sub;
+    sub.set_evaluator_ref(probe);
+    sub.build({ctx, f}, 1);
+    double energy = 0;
+    EXPECT_THROW(sub.launch({ctx, f, 0, 0}, energy), std::runtime_error);
+}
+
+TEST(QmSubsystem, BuildRejectsMaskThatDoesNotFollowItsAtoms)
+{
+    cpu::Frame f(2);
+    f.span(kAtom_atomic_number)[0] = 1;
+    f.block("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.span(cpu::kAtomQm)[0] = 1;
+    cpu::Context ctx;
+    SiteProbe probe;
+    QmSubsystem sub;
+    sub.set_evaluator_ref(probe);
+    EXPECT_THROW(sub.build({ctx, f}, 1), std::invalid_argument);
 }

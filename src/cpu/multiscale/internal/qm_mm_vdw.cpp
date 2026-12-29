@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/neighbor/nearest_pairs.h"
 
 namespace ATV::cpu::multiscale::internal
 {
@@ -80,25 +81,23 @@ QmMmVdw::PairParam QmMmVdw::lookup_(int ti, int tj) const
     return {}; // ε=0 → no interaction
 }
 
-double QmMmVdw::launch(Frame& frame, const std::vector<int>& qm_rows, bool forces_requested) const
+double QmMmVdw::launch(const LaunchContext& ctx, const std::vector<int>& qm_rows, bool forces_requested) const
 {
     if (table_.empty())
         return 0;
-    return cross(frame, qm_rows, forces_requested, 0).first;
+    return cross(ctx, qm_rows, forces_requested, 0).first;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pair loop over the intervals between QM rows.
-std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& qm_rows, bool forces_requested,
-                                         double coulomb) const
+std::pair<double, double> QmMmVdw::cross(const LaunchContext& ctx, const std::vector<int>& qm_rows,
+                                         bool forces_requested, double coulomb) const
 {
-    const int n = frame.nlocal();
-    if (qm_rows.empty() || n == 0)
+    auto& frame = ctx.frame;
+    if (qm_rows.empty())
         return {};
+    // Full rows hold every MM partner of a QM atom, so no other row is read.
+    const NearestPairs pairs(ctx, NeighborListMode::Full, cutoff_, "QM/MM coupling");
 
     const auto type = frame.span(kAtom_type);
-    const StorageReal* x = frame.span(kAtom_x);
-    const StorageReal* y = frame.span(kAtom_y);
-    const StorageReal* z = frame.span(kAtom_z);
     AccReal* fx = nullptr;
     AccReal* fy = nullptr;
     AccReal* fz = nullptr;
@@ -110,69 +109,49 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& q
     }
 
     const StorageReal* charge = coulomb == 0 ? nullptr : std::as_const(frame).span(kAtom_charge).data();
-    const bool image =
-        !frame.box.is_orthorhombic() || frame.box.length(0) > 0 || frame.box.length(1) > 0 || frame.box.length(2) > 0;
+    std::vector<char> is_qm(frame.nlocal());
+    for (const int iq : qm_rows)
+        is_qm[iq] = 1;
     double lj = 0;
     double electrostatic = 0;
-    for (int iq : qm_rows)
+    for (const int iq : qm_rows)
     {
         const int ti = type[iq];
-        const auto xi = x[iq];
-        const auto yi = y[iq];
-        const auto zi = z[iq];
         const double qi = charge ? coulomb * charge[iq] : 0;
         ForceSum qx;
         ForceSum qy;
         ForceSum qz;
-        // Visit contiguous MM intervals between successive QM rows.
-        int j = 0;
-        for (std::size_t k = 0; k <= qm_rows.size(); ++k)
-        {
-            const int end = k < qm_rows.size() ? qm_rows[k] : n;
-            for (; j < end; ++j)
+        pairs.for_each(iq, [&](int j, double dx, double dy, double dz, double r2) {
+            if (is_qm[j] || r2 >= cutoff2_)
+                return;
+            const auto p = lookup_(ti, type[j]);
+            if (r2 == 0.0)
             {
-                double dx = x[j] - xi;
-                // In free space an axial separation alone can rule out a pair
-                // before fetching the other coordinates.
-                if (!image && dx * dx >= cutoff2_)
-                    continue;
-                double dy = y[j] - yi;
-                double dz = z[j] - zi;
-                if (image)
-                    frame.box.min_image(dx, dy, dz);
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 >= cutoff2_)
-                    continue;
-                const auto p = lookup_(ti, type[j]);
-                if (r2 == 0.0)
-                {
-                    if (p.eps != 0 || (qi != 0 && charge[j] != 0))
-                        report_coincident(iq, j);
-                    continue;
-                }
-                const double inv2 = 1 / r2;
-                const double s2 = (p.eps != 0.0) ? p.sigma2 * inv2 : 0;
-                const double s = s2 * s2 * s2;
-                const double ec = (qi != 0.0) ? qi * charge[j] * std::sqrt(inv2) : 0;
-                electrostatic += ec;
-                lj += 4 * p.eps * (s * s - s) - p.shift;
-                if (fx)
-                {
-                    const double f = (24 * p.eps * (2 * s * s - s) + ec) * inv2;
-                    // Round once so both atoms receive opposite pair forces.
-                    const double px = std::fma(f, dx, 0.0);
-                    const double py = std::fma(f, dy, 0.0);
-                    const double pz = std::fma(f, dz, 0.0);
-                    qx.add(-px);
-                    fx[j] += px;
-                    qy.add(-py);
-                    fy[j] += py;
-                    qz.add(-pz);
-                    fz[j] += pz;
-                }
+                if (p.eps != 0 || (qi != 0 && charge[j] != 0))
+                    report_coincident(iq, j);
+                return;
             }
-            ++j;
-        }
+            const double inv2 = 1 / r2;
+            const double s2 = (p.eps != 0.0) ? p.sigma2 * inv2 : 0;
+            const double s = s2 * s2 * s2;
+            const double ec = (qi != 0.0) ? qi * charge[j] * std::sqrt(inv2) : 0;
+            electrostatic += ec;
+            lj += 4 * p.eps * (s * s - s) - p.shift;
+            if (fx)
+            {
+                const double f = (24 * p.eps * (2 * s * s - s) + ec) * inv2;
+                // Round once so both atoms receive opposite pair forces.
+                const double px = std::fma(f, dx, 0.0);
+                const double py = std::fma(f, dy, 0.0);
+                const double pz = std::fma(f, dz, 0.0);
+                qx.add(px);
+                fx[j] -= px;
+                qy.add(py);
+                fy[j] -= py;
+                qz.add(pz);
+                fz[j] -= pz;
+            }
+        });
         if (fx)
         {
             fx[iq] += qx.value();

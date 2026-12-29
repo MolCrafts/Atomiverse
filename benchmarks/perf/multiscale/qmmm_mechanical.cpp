@@ -3,7 +3,9 @@
 
 #include "../core/perf.h"
 #include "atomiverse/core/unit_system.h"
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"
+#include "atomiverse/cpu/neighbor/cell_list.h"
 
 namespace
 {
@@ -38,12 +40,20 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical",
             qm.push_back(i);
     }
     cpu::multiscale::internal::QmMmVdw pairs({{1, 1, .006, 3.0}, {2, 2, .004, 2.8}}, 10);
+    // A cluster without a cell has no images, so the list needs no halo.
+    cpu::CellList cells(pairs.cutoff(), 2);
+    cells.init(frame, pairs.cutoff() + 2);
+    cells.build(frame);
+    auto list = cells.build_full(frame);
+    list.cutoff = pairs.cutoff();
+    cpu::Context context;
+    context.md.full_pair_list = &list;
     const double k = units::from_style("metal").coulomb_constant();
     std::pair<double, double> energy;
     auto run = [&] {
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             std::fill_n(frame.span(key).data(), n, 0.);
-        energy = pairs.cross(frame, qm, true, k);
+        energy = pairs.cross({context, frame, 0, 0}, qm, true, k);
     };
     s.warmup(run);
     s.measure(1, "evaluation", run);

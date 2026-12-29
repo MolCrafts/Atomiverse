@@ -2,6 +2,7 @@
 /// @brief Electrostatic QM/MM coupling: engine slot + mask region + QM–MM LJ.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "atomiverse/core/lj_type_coeff.h"
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
@@ -25,10 +27,17 @@ namespace ATV::cpu
 ///
 /// MM–MM LJ/Coulomb/bonded belong to the user's ordinary MM styles. QM region
 /// comes from the `kAtomQm` mask column (see `qm_mask.h`), not a ctor list.
-class QmmmElectrostatic : public Potential
+///
+/// The embedding sites and the LJ pairs come from the driver's neighbor list,
+/// which must cover both cutoffs. A site stands at the image next to its
+/// closest QM atom.
+class QmmmElectrostatic : public Potential, public NeighborConsumer
 {
   public:
     bool requires_full_frame() const override { return true; }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    AccReal neighbor_cutoff() const override { return std::max(vdw_.cutoff(), sub_.embed_cutoff()); }
+    NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     /// @brief Couple an embedded QM region to selected MM sites.
     /// @param cross_lj QM–MM LJ diagonals/off-diagonals (Lorentz–Berthelot fill).
     /// @param lj_cutoff LJ cutoff [run length].

@@ -349,7 +349,8 @@ bool import_int_column(const molrs::FrameRef& src, const Columns& columns, Frame
 {
     if (!has_column(columns, key.key))
         return false;
-    frame.block("atoms").insert(key.key, {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    // The value belongs to the atom, so it follows its row through a sort.
+    frame.block("atoms").insert(key.key, {ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     return copy_identity(src, columns, key.key, max, frame.span(key), frame.nlocal());
 }
 

@@ -11,6 +11,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 
 namespace ATV::cpu
 {
@@ -194,9 +195,6 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
             mm_rows.push_back(i);
     }
 
-    const StorageReal* x = f.span(kAtom_x);
-    const StorageReal* y = f.span(kAtom_y);
-    const StorageReal* z = f.span(kAtom_z);
     const auto q_user = std::as_const(f).span(kAtom_charge);
     const StorageReal* qx = fqm->span(kAtom_x);
     const StorageReal* qy = fqm->span(kAtom_y);
@@ -206,12 +204,19 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
     std::vector<double> pos(3 * n_mm, 0.0);
     std::vector<double> alpha_v(n_mm, alpha_);
     std::vector<double> e_perm(3 * n_mm, 0.0);
-    for (std::size_t a = 0; a < n_mm; ++a)
     {
-        const int i = mm_rows[a];
-        pos[3 * a] = x[i];
-        pos[3 * a + 1] = y[i];
-        pos[3 * a + 2] = z[i];
+        // The dipoles see each other in open space, as the caller placed them.
+        const cpu::internal::OpenPositions open(f);
+        const StorageReal* x = f.span(kAtom_x);
+        const StorageReal* y = f.span(kAtom_y);
+        const StorageReal* z = f.span(kAtom_z);
+        for (std::size_t a = 0; a < n_mm; ++a)
+        {
+            const int i = mm_rows[a];
+            pos[3 * a] = x[i];
+            pos[3 * a + 1] = y[i];
+            pos[3 * a + 2] = z[i];
+        }
     }
     for (std::size_t a = 0; a < n_mm; ++a)
     {
@@ -273,7 +278,7 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
         f.meta.get(kEnergy) += e_pol_;
     }
 
-    e_vdw_ = vdw_.launch(f, qm_rows, ctx.forces_requested);
+    e_vdw_ = vdw_.launch(ctx, qm_rows, ctx.forces_requested);
     f.meta.get(kEnergy) += e_vdw_;
 }
 
