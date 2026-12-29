@@ -305,6 +305,76 @@ TEST(FockStage, LaunchCorrectsOnlySpinSummedCoulombInGeneralizedFock)
     }
 }
 
+// PySCF 2.15.1 GHF.get_jk(hermi=0), spherical def2-SVP, direct_scf_tol=1e-13.
+// O, H, H at x = 0, 1, 40 Å. D = vv^T couples two alpha s orbitals
+// across the O d shell and one remote beta s orbital.
+TEST(FockStage, LaunchMapsSphericalFarPairsAndPreservesSpinorExchange)
+{
+    using namespace cpu::scf;
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(200);
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+        frame.span(kAtom_x)[i] = i == 2 ? 40.0 : i;
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = 0;
+    }
+    cpu::scf::internal::IntegralWorkspace ints(frame, BasisSet::Def2SVP);
+    ASSERT_EQ(ints.n_basis, 24);
+    ASSERT_EQ(ints.n_basis_cart, 25);
+    RealMatrix density = xt::zeros<double>({48, 48});
+    const int indices[] = {2, 14, 43};
+    const double v[] = {0.5, 0.25, 0.625};
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+            density(indices[i], indices[j]) = v[i] * v[j];
+    }
+    const RealMatrix h = DensityBuilder::spinor_embed(ints.Hcore);
+    cpu::Context rt;
+    cpu::BuildContext bc{rt, frame};
+    auto lc = at_stage(rt, frame, ATV::scf::Phase::fock);
+    RealMatrix direct_j;
+    RealMatrix direct_k;
+    for (const auto& [route, order] :
+         {std::pair{Coulomb::Direct, 10}, std::pair{Coulomb::CFMM, 10}, std::pair{Coulomb::CFMM, 0}})
+    {
+        RealMatrix fa;
+        RealMatrix fb;
+        RealMatrix j;
+        double grid = 0;
+        double ex = 0;
+        double na = 0;
+        double nb = 0;
+        double solvent = 0;
+        double pcm = 0;
+        FockStage stage(true, true, cpu::xc::XCType::LSDA, GridLevel::SG0, 0, 0, -1, nullptr, ints, density, density,
+                        fa, fb, j, grid, ex, na, nb, RI::None, AuxBasis::Def2JKFIT, true, nullptr, solvent, pcm, route,
+                        order, 1e-9, nullptr, 0.0);
+        stage.build(bc);
+        stage.launch(lc);
+        const RealMatrix k = h + j - fa;
+        if (route == Coulomb::Direct)
+        {
+            direct_j = j;
+            direct_k = k;
+            EXPECT_NEAR(j(19, 19), 0.3562363987620802, 1e-8);
+            EXPECT_NEAR(j(2, 14), 0.1312903383079012, 1e-8);
+            EXPECT_NEAR(k(2, 14), 0.16681114273551167, 1e-10);
+            EXPECT_NEAR(k(43, 43), 0.35044584267535583, 1e-10);
+            EXPECT_NEAR(k(43, 2), 0.00515617078303685, 1e-10);
+            EXPECT_NEAR(k(2, 43), 0.00515617078303685, 1e-10);
+            continue;
+        }
+        EXPECT_LE(xt::amax(xt::abs(k - direct_k))(), 1e-10);
+        if (order == 0)
+            EXPECT_GT(std::abs(j(19, 19) - direct_j(19, 19)), 1e-9);
+        else
+            EXPECT_LE(xt::amax(xt::abs(j - direct_j))(), 1e-8);
+    }
+}
+
 TEST(FockStage, ConstructorRejectsBothGeneralizedDensityFittingRoutes)
 {
     using namespace cpu::scf;

@@ -97,8 +97,7 @@ void FockStage::build_physical_fock_()
                                                 {&Pbb, nullptr, &Kbb, 1.0, 2},
                                                 {&Pab, nullptr, &Kab, 1.0, 3},
                                                 {&Pba, nullptr, &Kba, 1.0, 4}};
-        hamiltonian_.exact_jk(requests);
-        hamiltonian_.correct_coulomb(integrals_, Pn, Jn);
+        hamiltonian_.step_jk(requests);
 
         const RealMatrix& h = integrals_.Hcore;
         RealMatrix F = xt::zeros<double>({2 * n, 2 * n});

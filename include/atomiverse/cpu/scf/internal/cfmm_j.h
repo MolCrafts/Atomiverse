@@ -63,7 +63,8 @@ class CfmmJ
     ///
     /// Near-field and far-field pair lists are complementary partitions of the
     /// canonical (d1 ≥ d2) distribution-pair space — no double counting.
-    void prepare();
+    /// @param c2s Normalized Cartesian-to-spherical transform, empty for Cartesian AOs.
+    void prepare(const xt::xtensor<double, 2>& c2s = {});
 
     /// @brief Replace far-pair ERI contributions in an existing exact J with
     ///        multipole contributions. No-op when #far_pairs is empty.
@@ -131,7 +132,16 @@ class CfmmJ
     std::vector<Dist> dists_;
     std::vector<std::pair<int, int>> near_pairs_;
     std::vector<std::pair<int, int>> far_pairs_;
-    std::vector<double> correction_;
+    /// Both s pairs in the working basis and their integral difference.
+    struct Correction
+    {
+        int i;
+        int j;
+        int k;
+        int l;
+        double delta; ///< Multipole minus analytic integral [Hartree].
+    };
+    std::vector<Correction> correction_;
     bool prepared_ = false;
 };
 

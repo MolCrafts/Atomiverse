@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "atomiverse/core/log.h"
+#include "atomiverse/cpu/scf/internal/shell_pair.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -182,11 +183,26 @@ void CfmmJ::classify_pairs_()
     }
 }
 
-void CfmmJ::prepare()
+void CfmmJ::prepare(const xt::xtensor<double, 2>& c2s)
 {
     prepared_ = false;
     form_distributions_();
     classify_pairs_();
+    // Each s row of C has a single entry. For C P C^T and C^T J C
+    // together the quartet weight is C_i C_j C_k C_l. Fold it into the
+    // table so each iteration touches only the working-basis pairs.
+    std::vector<int> working;
+    if (c2s.size() != 0 && !far_pairs_.empty())
+    {
+        working.resize(n_ao_);
+        int offset = 0;
+        for (const auto& block : blocks_from_shells(shells_))
+        {
+            if (block.l == 0)
+                working[block.ao_start] = offset;
+            offset += 2 * block.l + 1;
+        }
+    }
     // Cache a permutation-symmetric difference per canonical pair. The
     // exact engine retains its own unmodified incremental history.
     correction_.resize(far_pairs_.size());
@@ -198,7 +214,17 @@ void CfmmJ::prepare()
         const Dist& b = dists_[right];
         const double far = !a.expansion && !b.expansion ? a.charge0 * b.charge0 / (a.center - b.center).norm()
                                                         : 0.5 * (a.interaction(b) + b.interaction(a));
-        correction_[k] = far - native::eri(shells_[a.i], shells_[a.j], shells_[b.i], shells_[b.j]);
+        const double delta = far - native::eri(shells_[a.i], shells_[a.j], shells_[b.i], shells_[b.j]);
+        if (working.empty())
+        {
+            correction_[k] = {a.i, a.j, b.i, b.j, delta};
+            continue;
+        }
+        const int i = working[a.i];
+        const int j = working[a.j];
+        const int u = working[b.i];
+        const int v = working[b.j];
+        correction_[k] = {i, j, u, v, delta * c2s(a.i, i) * c2s(a.j, j) * c2s(b.i, u) * c2s(b.j, v)};
     }
     prepared_ = true;
     ATV_INFO("[cfmm] prepared n_dist={} near={} far={} order={} thr={:.1e}", dists_.size(), near_pairs_.size(),
@@ -219,13 +245,10 @@ void CfmmJ::apply_far_correction(const RealMatrix& P_total, RealMatrix& J) const
 {
     if (!prepared_)
         throw std::runtime_error("CfmmJ::apply_far_correction called before prepare()");
-    for (std::size_t k = 0; k < far_pairs_.size(); ++k)
+    for (const auto& [i, j, k, l, delta] : correction_)
     {
-        const auto [left, right] = far_pairs_[k];
-        const Dist& a = dists_[left];
-        const Dist& b = dists_[right];
-        sym_add(J, a.i, a.j, correction_[k] * pair_density(P_total, b.i, b.j));
-        sym_add(J, b.i, b.j, correction_[k] * pair_density(P_total, a.i, a.j));
+        sym_add(J, i, j, delta * pair_density(P_total, k, l));
+        sym_add(J, k, l, delta * pair_density(P_total, i, j));
     }
 }
 
