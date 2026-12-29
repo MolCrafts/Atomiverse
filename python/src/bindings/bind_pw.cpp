@@ -816,7 +816,7 @@ void bind_pw(nb::module_& m)
     using ATV::cpu::pw::DfptPhonon;
     using ATV::cpu::pw::DfptPhononResult;
     nb::class_<DfptPhononResult>(m, "DfptPhononResult",
-                                 "Gamma phonons. Each array access returns an independent NumPy copy.")
+                                 "Phonons at q. Each array access returns an independent NumPy copy.")
         .def_ro("n_atoms", &DfptPhononResult::n_atoms)
         .def_ro("scf_converged", &DfptPhononResult::scf_converged)
         .def_ro("response_converged", &DfptPhononResult::response_converged,
@@ -824,7 +824,7 @@ void bind_pw(nb::module_& m)
                 "require converged inner CG solves. Check CG warnings for "
                 "fixed occupations.")
         .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
-                "Maximum half-difference from the transpose before "
+                "Maximum half-difference from the adjoint before "
                 "symmetrization [eV/Å²].")
         .def_prop_ro(
             "frequencies",
@@ -848,9 +848,12 @@ void bind_pw(nb::module_& m)
             nb::rv_policy::move, "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
 
     nb::class_<DfptPhonon>(m, "DfptPhonon",
-                           "Gamma Sternheimer response for fixed occupations "
-                           "or restricted Gaussian and MP1 smearing.")
+                           "Sternheimer phonons at fractional q for fixed occupations. "
+                           "Gamma also accepts restricted Gaussian and MP1 smearing.")
         .def(nb::init<>())
+        .def("set_q", &DfptPhonon::set_q, nb::arg("q_frac"),
+             "Set three finite fractional reciprocal coordinates of the input cell (default Gamma).")
+        .def_prop_ro("q_frac", &DfptPhonon::q_frac, "Fractional phonon wavevector, returned by value.")
         .def("set_convergence", &DfptPhonon::set_convergence, nb::arg("tol"),
              "Volume-weighted L2 tolerance > 0 of each response density (default 1e-8).")
         .def_prop_ro("tol", &DfptPhonon::tol, "Response density tolerance.")
@@ -869,6 +872,8 @@ void bind_pw(nb::module_& m)
         .def(
             "compute",
             [](const DfptPhonon& phonon, const PW& method, const nb::object& frame_obj) {
+                if (method.smearing() != Smearing::none && phonon.q_frac() != std::array<double, 3>{})
+                    throw std::invalid_argument("Finite-q DFPT requires fixed occupations");
                 if (method.smearing() == Smearing::fermi_dirac ||
                     (method.spin_polarized() && method.smearing() != Smearing::none))
                 {
@@ -881,7 +886,7 @@ void bind_pw(nb::module_& m)
                 return phonon.compute(method, work);
             },
             nb::arg("method"), nb::arg("frame"),
-            "Run ground-state SCF and all Gamma responses without modifying "
+            "Run ground-state SCF and all displacement responses without modifying "
             "the periodic Frame. For restricted Gaussian or MP1 "
             "converge method.set_extra_bands. "
             "No acoustic sum rule is imposed. Check both convergence flags "
