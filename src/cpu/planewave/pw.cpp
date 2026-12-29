@@ -738,6 +738,7 @@ void PW::ScfRun::smeared()
 void PW::ScfRun::fixed_spin()
 {
     // Collinear fixed-occupation SCF via Driver stages.
+    ws.wfc_k.resize(2 * static_cast<std::size_t>(n_kpts));
     AccReal e_band = 0;
     xt::xarray<std::complex<AccReal>> rho_out[2];
     int iter_log = 0;
@@ -768,6 +769,10 @@ void PW::ScfRun::fixed_spin()
                 {
                     band_ws.bind(prob.mesh.point(ik));
 
+                    // Keep an independent trial for each spin and k point,
+                    // including for the frozen-density derivative solve.
+                    auto& orbitals = ws.wfc_k[s * n_kpts + ik];
+                    std::swap(band_ws.wfc, orbitals);
                     pw.davidson_->step(band_ws, &seeds[ik], false, &panels[ik]);
 
                     const AccReal weight = prob.mesh.kg.weights[ik];
@@ -776,6 +781,7 @@ void PW::ScfRun::fixed_spin()
 
                     spin_density.accumulate_kpoint(band_ws, weight, occupied[s], static_cast<AccReal>(1));
 
+                    std::swap(band_ws.wfc, orbitals);
                     band_ws.bind(saved_point);
                 }
 
@@ -809,8 +815,6 @@ void PW::ScfRun::fixed_spin()
         density_target, band_target);
 
     pw.drive_stage_loop_(pw.max_iter(), pw.result_, frame);
-    if (compact.fft)
-        ws.wfc = std::move(compact.wfc);
 }
 
 void PW::ScfRun::fixed()
