@@ -1,5 +1,4 @@
 #include "atomiverse/cpu/potentials/gb_n2.h"
-#include "internal/gb_n2.h"
 #include "internal/gb_obc.h"
 
 namespace ATV::cpu
@@ -36,7 +35,9 @@ std::vector<double> GbN2::parameters(double Type::* field) const
 void GbN2::build(const BuildContext& ctx)
 {
     const auto& u = ctx.runtime.units;
-    nm_ = u.length_from_angstrom(10);
+    const double angstrom = u.length_from_angstrom(1);
+    inv_angstrom_ = 1 / angstrom;
+    const double nm = u.length_from_angstrom(10);
     const double kj = 1000 / (units::avogadro * u.physical().energy().scale);
 
     std::vector<double> grid;
@@ -44,84 +45,26 @@ void GbN2::build(const BuildContext& ctx)
     {
         if (a.radius < u.length_from_angstrom(1) || a.radius > u.length_from_angstrom(2))
             throw std::invalid_argument("GbN2: intrinsic radius must be in [0.1, 0.2] nm");
-        a.offset = a.radius - 0.0195141 * nm_;
+        a.offset = a.radius - 0.0195141 * nm;
         a.scaled = a.screen * a.offset;
-        const double surface = a.radius / nm_ + 0.14;
+        const double surface = a.radius / nm + 0.14;
         a.area_energy = model_.ace ? 28.3919551 * kj * surface * surface : 0;
         grid.push_back(a.radius);
     }
     std::ranges::sort(grid);
     grid.erase(std::ranges::unique(grid).begin(), grid.end());
-    for (auto& a : types_)
-        a.grid = std::ranges::lower_bound(grid, a.radius) - grid.begin();
-    width_ = grid.size();
-    necks_.resize(width_ * width_);
-    for (double& r : grid)
-        r = std::clamp(200 * (r / nm_ - 0.1), 0., 20.);
-    // Use the last interval at its right endpoint for a radius of 2 Å.
-    auto neck = [&](double x, double y) {
-        const int i = std::min(static_cast<int>(x), 19);
-        const int j = std::min(static_cast<int>(y), 19);
-        const int p = i + 21 * j;
-        auto interpolate = [&](const auto& table) {
-            return std::lerp(std::lerp(table[p], table[p + 1], x - i), std::lerp(table[p + 21], table[p + 22], x - i),
-                             y - j);
-        };
-        return Neck{interpolate(internal::neck_d0) * (nm_ / 10),
-                    interpolate(internal::neck_m0) * (0.826836 * 10 / nm_)};
-    };
-    for (size_t i = 0; i < width_; ++i)
+    radius_ids_.clear();
+    for (const auto& a : types_)
+        radius_ids_.push_back(std::ranges::lower_bound(grid, a.radius) - grid.begin());
+    stride_ = grid.size();
+    necks_.clear();
+    necks_.reserve(stride_ * stride_);
+    for (double ri : grid)
     {
-        for (size_t j = 0; j <= i; ++j)
-        {
-            const Neck ij = neck(grid[i], grid[j]);
-            const Neck ji = neck(grid[j], grid[i]);
-            necks_[i * width_ + j] = {ij, ji};
-            necks_[j * width_ + i] = {ji, ij};
-        }
+        for (double rj : grid)
+            necks_.emplace_back(ri, rj, angstrom, 0.826836);
     }
     internal::ObcWalk::build(*this, "GbN2", ctx);
-}
-
-// Nguyen, Roe & Simmerling, JCTC 9 (2013) 2020–2034. Add the neck
-// independently of sphere overlap. The reverse pass returns -dI/dr.
-template <bool derivative>
-std::array<double, 2> GbN2::screening(const Type& a, const Type& b, double r) const
-{
-    auto volume = [r](double offset, double scaled) {
-        // step(0) = 1. For a negative screen at U = a, L = r - b > a,
-        // so the lower bound is inactive even though the integral is nonzero.
-        if (scaled < 0 && offset == r + scaled)
-            offset = 0;
-        return potentials::internal::obc_screen<derivative, true>(offset, scaled, r);
-    };
-    double ij = volume(a.offset, b.scaled);
-    double ji = volume(b.offset, a.scaled);
-    if (r <= a.radius + b.radius + 0.68 * nm_)
-    {
-        const auto& pair = necks_[a.grid * width_ + b.grid];
-        auto term = [&](const Neck& n) {
-            const double x = (r - n.center) / nm_;
-            const double x2 = x * x;
-            const double x4 = x2 * x2;
-            const double inv = 1 / (1 + x2 * (100 + 300000 * x4));
-            if constexpr (derivative)
-                return n.amplitude * inv * inv * x * (200 + 1800000 * x4) / nm_;
-            return n.amplitude * inv;
-        };
-        ij += term(pair.ij);
-        ji += term(pair.ji);
-    }
-    return {ij, ji};
-}
-
-potentials::internal::ObcRadius GbN2::radius(const Type& a, double sum)
-{
-    const double psi = a.offset * sum;
-    const double t = std::tanh(psi * (a.alpha + psi * (a.gamma * psi - a.beta)));
-    const double slope = a.alpha + psi * (3 * a.gamma * psi - 2 * a.beta);
-    const double born = 1 / (1 / a.offset - t / a.radius);
-    return {born, born * born * a.offset * (1 - t * t) * slope / a.radius};
 }
 
 void GbN2::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<true>(*this, ctx); }

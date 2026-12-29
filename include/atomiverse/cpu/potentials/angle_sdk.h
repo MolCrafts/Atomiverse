@@ -8,6 +8,7 @@
 
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
+#include "atomiverse/cpu/potentials/internal/sdk_form.h"
 
 namespace ATV::cpu
 {
@@ -54,15 +55,7 @@ class AngleSDK final : public Potential
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    enum class Power
-    {
-        off,
-        lj96,
-        lj124,
-        lj125,
-        lj126,
-        mixed
-    };
+    using Power = internal::SDKPower;
     struct Entry
     {
         double minimum2, shift, a, b, na, mb;

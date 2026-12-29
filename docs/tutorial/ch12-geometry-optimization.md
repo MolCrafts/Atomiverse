@@ -369,9 +369,13 @@ succeed, prefer to loosen them all uniformly rather than disable any.
 | `Fixed` | The step `alpha0` times the direction, with no trial evaluation. `LBFGS` caps the largest component of that move at 0.1 Å, `CG` has no cap. |
 
 In `StrongWolfe` and `Armijo`, trial geometries $x_k + \alpha p$ are evaluated
-by replaying the force phase, and $\alpha$ is a dimensionless multiplier on the
-search direction $p$ (first trial 1, or less when `max_step` limits it). `alpha0`
-is used in `Fixed` mode only.
+by replaying the force phase. For a nonzero direction, the trial limit is
+$A=\max(\mathrm{max\_step}/\lVert p\rVert_\infty,\mathrm{min\_alpha})$.
+Armijo starts at $\min(1,A)$ and halves rejected steps down to
+`min_alpha`. Strong Wolfe starts at 1 if $A>1$, otherwise at $A/2$,
+doubles toward the cap and bisects a bracket. It may accept an evaluated
+endpoint with sufficient decrease when curvature cannot be achieved.
+Only `Fixed` uses `alpha0` (default 0.01).
 
 **Starting at a minimum.** When opposing forces cancel to roundoff and
 the predicted energy drop is below floating-point resolution, L-BFGS can
@@ -382,17 +386,23 @@ against your tolerances. Allow at least two iterations for this check.
 If the criterion asks to continue, a nonzero descent direction goes through
 the usual line search.
 
-**A failed search.** When no trial along the L-BFGS direction lowers the energy,
-the optimizer drops its curvature history and searches once more along steepest
-descent. If that fails too, the atoms stay where they were and the run stops with
+**A failed search.** When no trial provides sufficient decrease, L-BFGS drops
+its history and retries along steepest descent unless it already tried that
+direction. If that fails too, the atoms stay where they were and the run stops with
 `converged()` false and `stop_reason()` `lbfgs_line_search_failed`. A mixed or
 single build computes forces in FP32, so its force tolerance must stay above
 about \(10^{-7}\) of the force terms that cancel.
 
 CUDA `LBFGS` and `CG` have the same modes, defaults and failure result. The
 device decides how many trials it evaluates and keeps the forces of the accepted
-one. In Python, `Minimize(device="cuda")` takes `CG` only with
-`fixed_fletcher_reeves=True`, and electronic evaluators require `SteepestDescent`.
+one. In Python, use the default search with L-BFGS or Polak–Ribière⁺ CG
+on CUDA. Fixed Fletcher–Reeves requires harmonic bonds there.
+Electronic evaluators require `SteepestDescent` there.
+
+For [local Python runs](../user-guide/python.md#cpu-geometry-minimization)
+select `line_search=atv.minimizer.LineSearchMode.armijo` on either optimizer
+to try backtracking. CG has 20 trials per search and L-BFGS uses `max_ls`
+(default 10).
 
 The first argument is the mode:
 
@@ -471,17 +481,17 @@ the geometry to `Evaluate`.
 
 ## Conjugate gradients
 
-`cpu::minimizer::CG` is a Polak-Ribière+ conjugate-gradient optimizer.
+`cpu::minimizer::CG` defaults to Polak–Ribière⁺ conjugate gradients.
 It publishes the same metrics as `LBFGS`, and is judged by the same
 criterion. The only thing that changes is the direction:
 
 $$\beta_k = \max\!\left(0,\; \frac{g_k \cdot (g_k - g_{k-1})}{g_{k-1} \cdot g_{k-1}}\right), \qquad d_k = -g_k + \beta_k d_{k-1}.$$
 
-The non-negativity projection on $\beta$ already restarts the algorithm
-when curvature information becomes ill-conditioned, so there is no
-periodic-restart parameter. `CG` uses the line search of `LBFGS` with
-`c2 = 0.1`, which keeps the conjugate direction a descent direction. A search
-that fails along steepest descent too stops the run with `cg_line_search_failed`.
+For Fletcher–Reeves, use $\beta_k=\lVert g_k\rVert^2/\lVert g_{k-1}\rVert^2$.
+Select it with `formula=atv.minimizer.CGFormula.fletcher_reeves` in Python.
+Both formulas restart along the force if the direction fails to descend.
+The default strong Wolfe curvature constant is 0.1 for CG and 0.9 for
+L-BFGS. If steepest descent also fails, CG stops with `cg_line_search_failed`.
 
 To swap CG in for L-BFGS, change one line:
 

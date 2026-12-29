@@ -3,6 +3,7 @@
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/cpu/potentials/internal/gb_n.h"
 #include "atomiverse/potentials/internal/gb_obc2.h"
 #include <array>
 #include <optional>
@@ -126,23 +127,12 @@ class GbN2 final : public Potential, public NeighborConsumer
     {
         double radius{}, screen{}, alpha{}, beta{}, gamma{};
         double offset{}, scaled{}, area_energy{};
-        size_t grid{};
     };
     [[nodiscard]] std::vector<double> parameters(double Type::* field) const;
-    struct Neck
-    {
-        double center, amplitude;
-    };
-    struct NeckPair
-    {
-        Neck ij, ji;
-    };
-    std::vector<NeckPair> necks_;
-    size_t width_ = 0;
-    double nm_ = 0;
-    template <bool derivative>
-    [[nodiscard]] std::array<double, 2> screening(const Type& a, const Type& b, double r) const;
-    static potentials::internal::ObcRadius radius(const Type& a, double sum);
+    std::vector<size_t> radius_ids_;
+    std::vector<internal::GbNeck> necks_;
+    size_t stride_ = 0;
+    double inv_angstrom_ = 0;
     double k_ = 0;
     std::vector<Type> types_;
     std::vector<TagInt> tags_;

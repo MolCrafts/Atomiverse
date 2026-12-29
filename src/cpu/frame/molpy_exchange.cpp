@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/body_id.h"
 #include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -93,7 +94,8 @@ Columns validate_exchange_schema(const molrs::FrameRef& src, std::span<const std
                                                  "fz",      "mass",        "charge",     "atomic_number",
                                                  "type_id", "type",        "element",    "formal_charge",
                                                  "h_count", "is_aromatic", "tag",        "ix",
-                                                 "iy",      "iz",          "group_mask", "pw_species"},
+                                                 "iy",      "iz",          "group_mask", "pw_species",
+                                                 "body_id"},
                                   fixed, qm_mask, intermediate, mask);
     validate_columns(src, "bonds", {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
     validate_columns(src, "angles", {"atomi", "atomj", "atomk", "type_id", "type"});
@@ -206,7 +208,7 @@ std::span<const std::int32_t> read_i32(const molrs::FrameRef& src, const interna
 }
 
 /// The cell of the source; an empty Box when it defines none.
-Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting, bool open_solute)
+Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting, const internal::AtomViews& views)
 {
     if (!molrs::frame_has_box(src))
         return {};
@@ -222,10 +224,10 @@ Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting, bool 
     for (int d = 0; d < 3; ++d)
     {
         periodic[d] = source.pbc[d];
-        if (!periodic[d] && !reflecting[d] && !open_solute)
+        if (!periodic[d] && !reflecting[d] && !views.wall_axes[d] && !views.open_solute)
         {
             throw std::runtime_error("cpu::from_molpy: a defined cell requires periodicity "
-                                     "or a reflecting wall on each axis");
+                                     "or a confining wall on each axis");
         }
         if (periodic[d] && reflecting[d])
             throw std::invalid_argument("FixWallReflect: make the wall axis nonperiodic");
@@ -322,14 +324,15 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     if (std::ranges::none_of(axes, [&](const char* axis) { return has_column(columns, axis); }))
         atoms.mark_unset("image");
 
-    frame.box = import_box(src, reflecting, views.open_solute);
+    frame.box = import_box(src, reflecting, views);
 }
 
 /// Whether the private Frame of a repeated import holds nothing that the next
 /// one could miss: topology, optional dynamic fields and unborrowed columns.
 bool can_reuse_storage(const molrs::FrameRef& src, const Columns& columns, const internal::AtomViews& views)
 {
-    if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species"))
+    if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species") ||
+        has_column(columns, "body_id"))
         return false;
     const auto unborrowed = [&](const auto& borrowed) {
         return [&](const char* key) { return has_column(columns, key) && !borrowed.contains(key); };
@@ -572,6 +575,7 @@ try
     }
     constexpr auto any = static_cast<std::uint64_t>(std::numeric_limits<int>::max());
     import_int_column(src, columns, frame, kAtomPwSpecies, any);
+    import_int_column(src, columns, frame, kAtomBodyId, any);
     import_int_column(src, columns, frame, kAtomGroupMask, any);
     if (views.qm_intermediate)
         import_int_column(src, columns, frame, kAtomQmIntermediate, 1);
@@ -647,10 +651,14 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile)
 }
 
 Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_profile,
-                         std::span<const std::string_view> elsewhere, std::array<bool, 3> reflecting)
+                         std::span<const std::string_view> elsewhere, std::array<bool, 3> reflecting,
+                         std::array<bool, 3> wall_axes)
 {
+    internal::AtomViews views;
+    views.wall_axes = wall_axes;
     return internal::materialize(src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
-                                 internal::FixedAtoms::reject, internal::SpecialList::build, false, {}, {}, reflecting);
+                                 internal::FixedAtoms::reject, internal::SpecialList::build, false, views, {},
+                                 reflecting);
 }
 
 } // namespace ATV::cpu
