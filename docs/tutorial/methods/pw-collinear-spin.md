@@ -14,21 +14,19 @@ Internals (density / XC / workspace spin buffers, `XCBuilder::step_spin`) stay
 under `cpu/planewave/internal/`. The hydrogen example uses MP1 smearing. The archived O₂ cases use fixed
 occupations and compare PBE with LSDA.
 
-The case also carries CUDA sections without a tutorial page, each a same-settings
-CPU↔CUDA dual gate on the O₂ triplet: `cuda-pw-collinear-spin` (LSDA energy +
+The archive also has CUDA sections, each a CPU and CUDA run of the O₂ triplet
+with the same settings: `cuda-pw-collinear-spin` (LSDA energy +
 \(M\) identity; fixed occupations in this case),
 `cuda-pw-spin-pbe` (spin-GGA PBE energy, \(M\) and GGA activation — the device
 twin of [pw-spin-gga](#pw-spin-gga)), `cuda-pw-spin-forces` (LSDA analytic ionic
 forces, stretched bond, max\(|F_\mathrm{cuda}-F_\mathrm{cpu}|<5\times10^{-3}\)
-eV/Å) and `cuda-pw-spin-stress` (LSDA Nielsen–Martin cell stress). Their oracle
-records live in the case `REFERENCE.md`.
+eV/Å) and `cuda-pw-spin-stress` (LSDA Nielsen–Martin cell stress).
 
 The [O₂ archive](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/collinear-spin)
 contains the original case sources and reference records.
 
 Roadmap: [dft.md](../../roadmap/dft.md) §10 PW collinear spin / true collinear
-spin-GGA; § k-point periodic UKS. Requires `ATV_BUILD_PW=ON` (CPU build
-environment `buildenv-gcc/2026.03-mpich`).
+spin-GGA; § k-point periodic UKS. Requires `ATV_BUILD_PW=ON`.
 
 ## Signed minority occupations with MP1
 
@@ -185,7 +183,7 @@ frame.span(kAtom_z)[0] = 0.0;
 frame.span(kAtom_z)[1] = 1.2075;         // R(O–O) [Å]
 frame.box = cpu::Box::cubic(8.0);
 
-PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/O_ONCV_PBE-1.2.upf")},
+PW pw{{std::make_shared<UpfPseudopotential>("tests/data/pw/O_ONCV_PBE-1.2.upf")},
       12.0, cpu::xc::XCType::PBE};   // true collinear spin-GGA
 pw.set_convergence(5e-4);                           // density L2
 pw.set_max_iter(60);
@@ -207,9 +205,8 @@ and `xc_builder.h` (density / spin-GGA XC).
 
 Herzberg’s triplet assignment fixes the O₂ magnetization. The archived
 total energies are internal values for the specified NC-UPF potential,
-cutoff, cell and geometry. The original host lacked a working QE executable
-for a matched run. CP2K Quickstep used a different basis and potential.
-The O₂ timings therefore have no external comparison (`perf_exempt`).
+cutoff, cell and geometry. CP2K Quickstep uses a different basis and potential, so neither the energies
+nor the timings are compared with another program.
 
 ## Limitations of the O₂ cases
 
@@ -271,8 +268,7 @@ sphere-edge plane waves.
 
 ### Performance
 
-\(T_{\mathrm{ATV}}\) ~40 s (order of magnitude, single rank; not for a ratio).
-`perf_exempt` (see [Oracle](#oracle)).
+\(T_{\mathrm{ATV}}\) ~40 s (order of magnitude, single rank).
 
 ### Limitations
 
@@ -299,7 +295,7 @@ reduced-gradient invariants
 \sigma_{\sigma\sigma'} = (\nabla\rho_\sigma)\cdot(\nabla\rho_{\sigma'})
 \]
 
-in `cpu::scf::evaluate_xc`, giving pointwise
+in `cpu::xc::evaluate_xc`, giving pointwise
 \(e_{\mathrm{xc}}(\rho_\uparrow,\rho_\downarrow,\{\sigma\})\), and the spin
 potentials (`XCBuilder::step_spin`) include the full divergence term, of the
 same form as GPW `xc_grid_gga_spin`:
@@ -321,7 +317,8 @@ This is **not** PBE called with forced \(\sigma=0\) per spin channel.
 ```cpp
 PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, cpu::xc::XCType::PBE};    // settings as in Common setup
 PW lsda{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, cpu::xc::XCType::LSDA};  // GGA activation twin
-const double de = std::fabs(r_pbe.energy_ha - r_lsda.energy_ha);    // gate: > 1e-4 Ha
+const PWResult r_pbe = pbe.calc_energy(frame), r_lsda = lsda.calc_energy(frame);
+const double de = std::fabs(r_pbe.energy_ha - r_lsda.energy_ha);  // > 1e-4 Ha
 ```
 
 ### Validation
@@ -332,7 +329,7 @@ Settings as [pw-spin-polarized-o2](#pw-spin-polarized-o2) (cubic \(L = 8.0\) Å,
 | Quantity | Atomiverse / pin | Reference | Tol / bound | Notes |
 | -------- | ---------------: | --------: | ----------- | ----- |
 | \(M\) [e⁻] | **2** | 2 (fixed occupations / Herzberg multiplet) | \(1\times10^{-9}\) | `PWResult::magnetization` |
-| \(E_{\mathrm{tot}}\) [Ha] | **−28.7585210635** | offline method pin (same PP/ecut/cell/geom; true spin-GGA) | \(1\times10^{-3}\) Ha | no loadable CP2K/`pw.x` on the pin host |
+| \(E_{\mathrm{tot}}\) [Ha] | **−28.7585210635** | offline method pin (same PP/ecut/cell/geom; true spin-GGA) | \(1\times10^{-3}\) Ha | |
 | \(\lvert E_{\mathrm{PBE}}-E_{\mathrm{LSDA}}\rvert\) [Ha] | \(\approx 0.129\) | internal dual run | \(> 10^{-4}\) Ha | GGA activation |
 | \(E_{\mathrm{LSDA}}\) [Ha] | \(\approx -28.62946347\) | dual run | finite + converged | informational |
 | SCF (both runs) | must converge | — | — | fails if `!converged` |
@@ -342,8 +339,7 @@ True spin-GGA lies ~0.13 Ha below the PBE@\(\sigma=0\) / LSDA-like energy
 
 ### Performance
 
-\(T_{\mathrm{ATV}}\) ~60 s (order of magnitude, single rank, PBE + LSDA runs;
-not for a ratio). `perf_exempt` (see [Oracle](#oracle)).
+\(T_{\mathrm{ATV}}\) ~60 s (order of magnitude, single rank, PBE + LSDA runs).
 
 ### Limitations
 
@@ -353,7 +349,6 @@ not for a ratio). `perf_exempt` (see [Oracle](#oracle)).
 - Absolute digit match to CP2K Quickstep is out of scope (GPW/GTH ≠ NC-UPF PW).
 
 ## pw-uks-kmesh-fe — Multi-k collinear UKS, O₂ (Monkhorst–Pack) {#pw-uks-kmesh-fe}
-
 
 ### Summary
 
@@ -389,7 +384,7 @@ pw.set_spin(true, 3);
 | Quantity | Atomiverse / pin | Reference | Tol | Notes |
 | -------- | ---------------: | --------: | --- | ----- |
 | \(M\) [e⁻] | **2** | 2 (fixed occupations, independent of k-mesh) | \(1\times10^{-9}\) | `PWResult::magnetization` |
-| \(E_{\mathrm{tot}}\) [Ha] | **−24.2395602747** | offline method pin (same PP/ecut/cell/geom/k-mesh) | \(5\times10^{-3}\) Ha | Arrhenius x86_64; ~5 SCF iters |
+| \(E_{\mathrm{tot}}\) [Ha] | **−24.2395602747** | offline method pin (same PP/ecut/cell/geom/k-mesh) | \(5\times10^{-3}\) Ha | ~5 SCF iterations |
 | SCF | must converge | — | — | |
 
 CP2K documentation twin (algorithm only, not energy-compared): Quickstep UKS +
@@ -399,7 +394,7 @@ MOLOPT.
 ### Performance
 
 \(T_{\mathrm{ATV}}\) **~31 s** (OMP=8, single rank), inside the ≤ 60 s
-single-rank CPU budget. `perf_exempt` (see [Oracle](#oracle)).
+single-rank CPU budget.
 
 ### Limitations
 

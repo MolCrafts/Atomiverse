@@ -1,6 +1,6 @@
 # Electronic structure on the CPU
 
-Mean-field methods, their results, the plane-wave and GPW solvers, the semiempirical methods, and the extension point for exchange-correlation functionals.
+Mean-field methods, their results, the plane-wave and GPW methods, the semiempirical methods, and the extension point for exchange-correlation functionals.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
@@ -119,7 +119,7 @@ See the [water example](../tutorial/methods/scf-uks.md#vertical-excitation-with-
 
 ::: ATV::cpu::scf::UKS::delta_scf
 
-## Spin-conserving UHF excitations
+## Natural population analysis
 
 Natural population analysis runs the borrowed molecular RHF or UHF
 reference and writes one row per atom. Use an all-electron basis
@@ -181,6 +181,8 @@ int main() {
 
 ::: ATV::cpu::scf::kNpaSpin
 
+## Spin-conserving UHF excitations
+
 Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.calc_energy(frame)`.
 Call `td.solve(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
@@ -235,8 +237,7 @@ For two distinct zero-based excited singlets, use
 `nac_strength` with the same arguments. The vector is an owned float64
 array of shape `(N, 3)`. The strength is its Euclidean norm. Both use
 inverse Frame length (Å⁻¹ for `electronic`). The C++ vector is flattened
-in atom order. C++ callers should omit the former unused fourth argument
-to `nac_strength`. Both calls solve fresh molecular RHF at each geometry,
+in atom order. Both calls solve fresh molecular RHF at each geometry,
 leaving the Frame and retained reference unchanged. See the
 [water example](../tutorial/electronic-excitations.md#singlet-derivative-couplings)
 for phase and root tracking.
@@ -256,4 +257,6 @@ single dimensionless ⟨S²⟩. On both classes, `spin_contamination()` returns
 ⟨S²⟩ − S(S + 1) for S = |Nα − Nβ|/2. Both calls raise `RuntimeError`
 when the result is unavailable.
 See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestricted-calculation).
-[GFN1 temperature, occupations and energy units](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature)
+
+For GFN1, see
+[temperature, occupations and energy units](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).

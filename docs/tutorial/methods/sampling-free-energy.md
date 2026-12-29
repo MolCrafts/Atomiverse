@@ -1,19 +1,14 @@
 # Free-energy methods
 
-Free-energy and steered-sampling workflows composed from ordinary Components on
-the classical drivers. The page documents the constant-force pull: a fixed
-external force on a selected atom type, shipped as `cpu::md::FixAddForce`, a
+External loads for steered sampling, composed from ordinary Components on
+the classical drivers. The constant-force pull is a fixed
+external force on a selected atom type: `cpu::md::FixAddForce`, a
 `Bias` Component (default `md::Phase::post_force`) bound on `cpu::md::MD` via
 `set_evaluator`, or added at `evaluate::Phase::evaluate` on `cpu::Evaluate` for
-a single point. It mirrors the constant-force path of LAMMPS `fix addforce`
-(metal units). Coverage is CPU only: force and bias energy at a single point,
-and a short NVE trajectory with its work proxy.
+a single point. It mirrors the constant-force path of LAMMPS `fix addforce`.
+`cuda::md::FixAddForce` is its single-GPU counterpart. Both are C++ only.
 
-The case also registers the section `fep_soft_dimer` (`REQUIRES PATH`, see
-`case.cmake`), which has no section on this page.
-
-Build: the section requires the `MD` module (CPU login shell with
-`buildenv-gcc/2026.03-mpich`, as in the top-level build instructions).
+Build with `-DATV_BUILD_MD=ON`.
 
 Record of the comparison with the reference program: [`regressions/sampling/free-energy/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/free-energy).
 
@@ -22,13 +17,10 @@ Record of the comparison with the reference program: [`regressions/sampling/free
 ### Summary
 
 Constant-force pull applies a fixed external force \(\mathbf{F}^{\mathrm{add}}\)
-to a selected atom type each step — the classical MD foothold for steered
-transport of an ion (or tagged group) under a constant load. The gate is a
-two-atom textbook case (pulled ion + inert background, `pair_style zero` twin):
-Gate A checks force and bias energy at `run 0`; Gate B checks short NVE
-displacement and work against an offline LAMMPS pin. Fair wall versus LAMMPS
-gives ratio \(r \approx 0.12\) (within 10×) on a 1000-atom / 5000-step
-pure-addforce twin.
+to a selected atom type each step, for example to pull an ion under a constant
+load. The test system is a two-atom textbook case (pulled ion + inert
+background, `pair_style zero` twin): Gate A checks force and bias energy at
+`run 0`; Gate B checks short NVE displacement and work against a LAMMPS pin.
 
 ### Method
 
@@ -56,9 +48,8 @@ W = F_z\,\Delta z,\qquad
 U = -\mathbf{F}^{\mathrm{add}}\cdot\mathbf{r}^{\mathrm{u}}.
 \]
 
-To match the LAMMPS `setup`/`run 0` force evaluation before the first
-half-kick, Gate B seeds \(\mathbf{F}\) on the Frame with a single-point
-`cpu::Evaluate` + `FixAddForce` before `MD::run` (not a separate public API).
+`MD::run` evaluates the forces, the added force included, before the first
+half-kick, as LAMMPS does in its setup.
 
 | Item | Setting |
 | ---- | ------- |
@@ -69,11 +60,12 @@ half-kick, Gate B seeds \(\mathbf{F}\) on the Frame with a single-point
 | Background (type 2) | \(q=0\), \(m=39.948\) amu, \(\mathbf{r}=(10,10,15)\) Å, \(\mathbf{v}=\mathbf{0}\) |
 | Pair | none (`pair_style zero` twin) |
 | Gate A | `cpu::Evaluate` + `FixAddForce` single-point |
-| Gate B | `cpu::md::MD` + `VelocityVerlet{1.0}` fs, 100 NVE steps |
+| Gate B | `cpu::md::MD` + `VelocityVerlet`, \(dt = 1\) fs, 100 NVE steps |
 
 **Out of scope:** variable (`v_`) forces, the region keyword, `energy v_…`,
-RESPA levels; LAMMPS `fix smd` (spring / constant-velocity CV); a virial tally
-for the added force; triclinic unwrap (orthorhombic only).
+RESPA levels; a virial tally for the added force; triclinic unwrap
+(orthorhombic only). A moving spring (LAMMPS `fix smd cvel`) is
+`cpu::md::FixSmdCvel`, `atv.md.FixSMD` in Python.
 
 ### Usage
 
@@ -97,6 +89,7 @@ f.box = cpu::Box::cubic(20.0);
 
 const double Fz = 0.05;  // [eV/Å]
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.on(evaluate::Phase::evaluate)
     .add(cpu::md::FixAddForce{/*Fx=*/0.0, /*Fy=*/0.0, /*Fz=*/Fz, /*type=*/1});
 eval.build();
@@ -110,23 +103,21 @@ Short NVE MD (Gate B; the component defaults to `post_force`, order +100):
 
 ```cpp
 cpu::md::MD sim;
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/1.0});
+sim.set_units("metal");
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.001});
 sim.set_evaluator(cpu::md::FixAddForce{0.0, 0.0, Fz, /*type=*/1});
 sim.build();
-sim.run(frame, /*n_steps=*/100);
+sim.run(f, /*n_steps=*/100);
 ```
 
 Public header `fix_addforce.h`; implementation `src/cpu/dynamics/fix_addforce.cpp`
 (`launch`: constant path + bias energy).
 
-### Validation (oracle: LAMMPS)
+### Validation (reference: LAMMPS)
 
-Oracle: LAMMPS **30 Mar 2026 - Development** (`develop` /
-`patch_30Mar2026-1074-g7f680de296`), metal units, `fix addforce 0 0 0.05` on
+Reference: LAMMPS **30 Mar 2026 - Development**, metal units, `fix addforce 0 0 0.05` on
 the type-1 group, `pair_style zero`, Gate A `run 0` + Gate B NVE 100 steps at
-`timestep 0.001` ps (= 1 fs). Offline pins only — never live LAMMPS in ctest.
-LAMMPS is the binding oracle because the algorithm exists as `fix addforce`
-(MetalWalls is reserved for MetalWalls-only physics).
+`timestep 0.001` ps (= 1 fs).
 
 **Gate A — single point (`run 0`)**
 
@@ -148,40 +139,25 @@ LAMMPS is the binding oracle because the algorithm exists as `fix addforce`
 | \(z_{\mathrm{bg}}\) [Å] | **15** | 15 | \(10^{-12}\) | unmoved |
 | \(F_z\) ion still [eV/Å] | **0.05** | 0.05 | \(10^{-12}\) | constant force path |
 
-Offline repro (never ctest): `lmp -in <LAMMPS oracle input for this case>`
-with a LAMMPS binary carrying `fix addforce` (standard package); pins are
-recorded in `REFERENCE.md`.
-
 ### Performance
 
-Comparable pure-addforce workload (pair zero / inert, NVE, addforce on one
-type; OMP=1; same login node):
+Pure-addforce workload (pair zero / inert, NVE, addforce on one
+type; one thread; same machine):
 
-| Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | --------------------------: | -----------------------: | ----: | ---- | ------ |
-| 1000 atoms, 5000 steps, `fix addforce` / `FixAddForce` + NVE, \(dt=1\) fs | **0.455** (Loop time) | **0.055** (chrono around `MD::run`) | **0.12** | ✓ | Integrate-then-force vs LAMMPS setup; seed \(F\) outside timed region beyond natural first-step recompute |
-
-`perf_exempt` false; ratio \(T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}} = 0.12\);
-`within_10x` true.
+| Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}}\) |
+| ---- | --------------------------: | -----------------------: | ----: |
+| 1000 atoms, 5000 steps, `fix addforce` / `FixAddForce` + NVE, \(dt=1\) fs | **0.455** (Loop time) | **0.055** (chrono around `MD::run`) | **0.12** |
 
 ### Limitations
 
 - **Constant path only.** No variable force expressions, regions, or RESPA
   levels; no `energy v_…` override of the default \(-\mathbf{F}\cdot\mathbf{r}^{\mathrm{u}}\) bias.
-- **Not SMD.** Constant-velocity / spring `fix smd` is not implemented (roadmap ○).
 - **Orthorhombic unwrap.** Triclinic image unwrap throws.
 - **No virial for the added force.**
-- **MD stage ordering.** First-step trajectory parity with LAMMPS requires
-  seeding forces before `MD::run` (or accepting a half-step lag); production
-  multi-potential runs recompute every `post_force` after pairs/kspace.
-- **Oracle is LAMMPS `fix addforce` only** — not MetalWalls, not a literature
-  free-particle formula as the primary pin (though the NVE trajectory is
-  elementary under constant \(F\)).
 
 ### References
 
-- Roadmap: [`docs/roadmap/molecular-dynamics.md`](../../roadmap/molecular-dynamics.md) (`FixAddForce` / constant-force pull)
-- LAMMPS: <https://docs.lammps.org/fix_addforce.html>; source `src/fix_addforce.cpp` (constant force path)
+- LAMMPS: <https://docs.lammps.org/fix_addforce.html>
 
 ## Uniform gravity
 

@@ -45,7 +45,8 @@ hero:
 
 ```cpp
 cpu::md::MD sim;
-sim.set_integrator(cpu::md::VelocityVerlet{0.5});     // fs
+sim.set_units("metal");                               // eV, Å, ps
+sim.set_integrator(cpu::md::VelocityVerlet{0.0005});  // ps
 
 sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});  // classical MD
 sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});  // cutoff, skin
@@ -99,7 +100,7 @@ sim.run(frame, 1000);
   </a>
   <a href="tutorial/ch17-semiempirical-am1/">
     <strong>Semiempirics</strong>
-    <em>AM1/RM1, DFTB0/2/3, GFN-xTB.</em>
+    <em>NDDO, DFTB0/2/3, GFN-xTB.</em>
   </a>
   <a href="tutorial/ch13-observables/">
     <strong>Observables</strong>

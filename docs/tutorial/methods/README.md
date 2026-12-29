@@ -16,25 +16,27 @@ implemented on which backend is the [roadmap](../../roadmap/index.md).
 - **One `##` section per variant**, headed
   `## <section> — <system / quantity> {#<section>}`. The anchor is the section
   name, so other documents link as `<domain>-<method>.md#<section>`.
+- Further `##` sections show how to call the method.
 
 Template: [`_TEMPLATE.md`](_TEMPLATE.md).
 
 ## Oracles (do not invent)
 
 Every number on a page is one an external program printed, a literature value
-or an analytic identity, with the program and its version. The values are constants
-in the unit tests; no test runs another program. By domain:
+or an analytic identity, with the program and its version. The values the tests
+use are constants in the unit tests or files in `tests/data/`; no test runs
+another program. By domain:
 
 - molecular Hartree–Fock, post-HF and response — **PySCF**
-  (`docs/tutorial/appendix-pyscf-oracle.md`)
+  ([External References](../appendix-pyscf-oracle.md))
 - GPW / plane-wave / periodic DFT — **CP2K**; **Quantum ESPRESSO** for DFPT
 - classical and electrochemical MD — **LAMMPS** where the feature overlaps,
   **MetalWalls** for MetalWalls-only physics
 - NDDO / DFTB / GFN-xTB — family-locked to **OpenMOPAC** / **DFTB+** / **xtb**;
   no cross-family energy pins, and GFN is not treated as a DFTB3 successor
 
-Performance is the fair wall \(r = T_{\mathrm{ATV}}/T_{\mathrm{oracle}}\) on the
-same settings class (gate \(r \le 10\)), or `perf_exempt` with the reason.
+A performance section gives measured wall times and, where the reference program
+ran the same settings, the ratio \(r = T_{\mathrm{ATV}}/T_{\mathrm{reference}}\).
 
 ## Index
 
@@ -46,7 +48,7 @@ Grouped by domain; the [catalog](catalog.md) lists every section.
 - **Response and lattice dynamics** — [Plane-wave DFPT phonons](response-dfpt.md) · [Finite-displacement crystal phonons](response-phonons.md)
 - **Semiempirical and tight binding** — [Non-SCC DFTB0](semiempirical-dftb0.md) · [SCC-DFTB2](semiempirical-dftb2.md) · [SCC-DFTB3](semiempirical-dftb3.md) · [Linear-response TD-DFTB (Casida)](semiempirical-td-dftb.md) · [GFN0-xTB](semiempirical-gfn0-xtb.md) · [GFN1-xTB](semiempirical-gfn1-xtb.md) · [GFN2-xTB](semiempirical-gfn2-xtb.md) · [IPEA-xTB](semiempirical-ipea-xtb.md)
 - **Ab initio molecular dynamics** — [Born–Oppenheimer molecular dynamics](dynamics-bomd.md) · [Car–Parrinello molecular dynamics](dynamics-car-parrinello.md) · [Second-generation Car–Parrinello MD](dynamics-second-gen-cpmd.md) · [Extended-Lagrangian BOMD (XL-BOMD)](dynamics-xl-bomd.md)
-- **Classical and electrochemical MD** — [Constant-pressure MD (NPT)](md-npt.md) · [Rigid water and virtual sites](md-constraints.md) · [Many-body classical potentials (EAM, Stillinger–Weber)](md-manybody-potentials.md) · [Constant-potential electrodes](md-constant-potential.md) · [Constant-charge electrodes](md-constant-charge.md) · [Thomas–Fermi electrode metallicity](md-thomas-fermi.md) · [Electrode observables](md-electrode-observables.md) · [External electric and displacement fields](md-electric-fields.md) · [Polarizable and fluctuating-charge models](md-polarizable.md)
+- **Classical and electrochemical MD** — [Constant-pressure MD (NPT)](md-npt.md) · [Distance constraints (SHAKE, RATTLE, LINCS, SETTLE)](distance-constraints.md) · [Rigid water and virtual sites](md-constraints.md) · [Many-body classical potentials (EAM, Stillinger–Weber)](md-manybody-potentials.md) · [Constant-potential electrodes](md-constant-potential.md) · [Constant-charge electrodes](md-constant-charge.md) · [Thomas–Fermi electrode metallicity](md-thomas-fermi.md) · [Electrode observables](md-electrode-observables.md) · [External electric and displacement fields](md-electric-fields.md) · [Polarizable and fluctuating-charge models](md-polarizable.md)
 - **Force fields** — [Classical short-range pair styles and walls](forcefield-pair-styles.md)
 - **Long-range electrostatics** — [Ewald and PME electrostatics](longrange-ewald-pme.md)
 - **Sampling and free energy** — [Free-energy methods](sampling-free-energy.md)

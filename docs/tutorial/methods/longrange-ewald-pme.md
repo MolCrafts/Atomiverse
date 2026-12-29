@@ -56,23 +56,12 @@ example on one GPU, use `Evaluate(device="cuda", units="lj")`. Keep the
 atom set and charges fixed. When the cell changes, the wave vectors and
 weights follow it, but the integer modes stay fixed until the next build.
 
-## Archived slab calculation
-
-The page documents the CPU slab section. The case also registers the CUDA
-sections `cuda-ewald-nacl`, `cuda-pme-nacl` and `cuda-pme-half-spectrum` (see
-`case.cmake`).
-
-Record of the comparison with the reference program: [`regressions/longrange/ewald-pme/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/longrange/ewald-pme).
-
 ## Common setup
 
-- **Build:** the slab section requires the `KSPACE` and `MD` modules
-  (`-DATV_BUILD_MD=ON -DATV_BUILD_KSPACE=ON`; CPU login shell with
-  `buildenv-gcc/2026.03-mpich`, as in the top-level build instructions).
-- **Oracle:** LAMMPS (`lmp`), develop / patch_30Mar2026-1074-g7f680de296,
-  offline pins only — never live LAMMPS (or MetalWalls) inside ctest. Slab
-  Ewald exists in LAMMPS, so LAMMPS is the binding oracle even though the
-  feature serves the MetalWalls electrode map (E2 foothold physics).
+- **Build:** the slab section requires `-DATV_BUILD_KSPACE=ON`, and
+  `-DATV_BUILD_MD=ON` for its use in MD.
+- **Reference:** LAMMPS 30 Mar 2026 - Development; see the
+  [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/longrange/ewald-pme).
 - **Ewald method.** Coulomb is split at Ewald parameter \(\alpha\):
 
 \[
@@ -95,10 +84,9 @@ E_{\mathrm{recip}}
 
 Quasi-2D electrostatics for slab geometries: 3D Ewald on a *z*-extended cell
 plus the Yeh–Berkowitz \(k=0\) dipole correction, matching LAMMPS
-`kspace_style ewald` with `kspace_modify slab f`. The gate is a parallel-plate
+`kspace_style ewald` with `kspace_modify slab f`. The test system is a parallel-plate
 toy (4×\(+e\) / 4×\((-e)\) planes in a \(12\times12\times20\) Å box, \(f=3\))
-with energy and mean \(F_z\) pins from an offline LAMMPS `run 0`. Fair wall
-ratio \(T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}} \approx 6.49\) (within 10×).
+with energy and mean \(F_z\) pins from a LAMMPS `run 0`.
 
 ### Method
 
@@ -133,21 +121,22 @@ while remaining periodic in \(xy\).
 | Slab factor | \(f = 3.0\) → \(L_z'=60\) Å, \(V'=8640\) Å³ |
 | Dipole | \(M_z = -40\) e·Å |
 
-**Out of scope for this section:** true 2D-only Ewald (no 3D+slab vacuum); PME /
-PPPM slab (`kspace_modify slab` on FFT styles); constant-potential electrode
-charge solves (BO / CG — the charge is never solved inside `KSpace*`); production
-slab MD equilibration or a multi-rank bench of this twin.
+Only `KSpaceEwald` has a slab factor; the PME and PPPM components do not.
+For a sum that is periodic in \(x\) and \(y\) only, without a vacuum layer, use
+`cpu::Ewald2D`. Electrode charges are solved by separate Components on
+`cpu::md::MD`, never inside `KSpace*`.
 
 ### Usage
 
 ```cpp
-// frame: 8 atoms, charges ±1 e, box 12×12×20 Å (see the section source)
+// frame: 8 atoms, charges ±1 e, box 12×12×20 Å (the table above)
 const double cutoff = 5.9;
 const double alpha = 0.5;
 const double accuracy = 1e-6;
 const double slab_factor = 3.0;
 
 cpu::Evaluate eval;
+eval.set_units("metal");                  // eV, Å; selects the Coulomb constant
 eval.set_evaluator(cpu::CoulLong{alpha, cutoff});
 {
     cpu::KSpaceEwald recip(alpha, accuracy);
@@ -166,51 +155,40 @@ Headers: `coul_long.h` (real-space long Coulomb), `ewald.h` (`KSpaceEwald` +
 `cpu::md::MD::set_evaluator` / default force-phase bindings (`CoulLong` +
 `KSpaceEwald` as the matched long-range pair).
 
-### Validation (oracle: LAMMPS)
+### Validation (reference: LAMMPS)
 
 Twin: `run 0`, `units metal`, `pair_style coul/long 5.9`, `kspace_style ewald
 1e-6`, `kspace_modify gewald 0.5` + `slab 3.0`.
 
-| Quantity | Atomiverse gate | LAMMPS pin | Tol | Notes |
+| Quantity | Atomiverse | LAMMPS pin | Tol | Notes |
 | -------- | --------------: | ---------: | --- | ----- |
-| \(E\) (slab) | hard-coded match | **63.0848970842656 eV** | rel \(10^{-4}\) or abs \(5\times10^{-3}\) eV | \(E_{\mathrm{LONG}}=E_{\mathrm{TOTAL}}\); \(E_{\mathrm{COUL}}=0\) |
-| mean \(F_z\) (+ plane) | hard-coded match | **+2.51351 eV/Å** | \(10^{-3}\) eV/Å | four \(+e\) atoms at \(z=5\) |
-| mean \(F_z\) (− plane) | hard-coded match | **−2.51351 eV/Å** | \(10^{-3}\) eV/Å | four \(-e\) atoms at \(z=15\) |
-| \(E(f=3)-E(f=0)\) | \(|\Delta E| > 1\) eV | — | guard | no-op slab implementation fails |
+| \(E\) (slab) | same | **63.0848970842656 eV** | rel \(10^{-4}\) or abs \(5\times10^{-3}\) eV | \(E_{\mathrm{LONG}}=E_{\mathrm{TOTAL}}\); \(E_{\mathrm{COUL}}=0\) |
+| mean \(F_z\) (+ plane) | same | **+2.51351 eV/Å** | \(10^{-3}\) eV/Å | four \(+e\) atoms at \(z=5\) |
+| mean \(F_z\) (− plane) | same | **−2.51351 eV/Å** | \(10^{-3}\) eV/Å | four \(-e\) atoms at \(z=15\) |
+| \(E(f=3)-E(f=0)\) | \(\lvert\Delta E\rvert > 1\) eV | — | guard | no-op slab implementation fails |
 
 Unit tests for the slab factor live in `tests/cpu/longrange/test_slab_corr.cpp`.
 
 ### Performance
 
-Fair wall (not ctest). Geometry as above; `OMP_NUM_THREADS=1`; **2000** force
-evaluations after warm-up. LAMMPS: `run 2000` with `fix setforce 0` (reported
-loop time). ATV: hot-path `CoulLong` + `KSpaceEwald` only (build once; no
-Evaluate re-init). The reciprocal sum runs over the positive hemisphere with
-prefactor \(4\pi/V\) rather than the full sphere at \(2\pi/V\).
+Geometry as above; `OMP_NUM_THREADS=1`; **2000** force evaluations after
+warm-up. LAMMPS: `run 2000` with `fix setforce 0` (reported loop time).
+Atomiverse: `CoulLong` + `KSpaceEwald` only, built once.
 
-| Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{oracle}}\) | ≤10× | Caveat |
-| ---- | --------------------------: | ----------------------: | -----------------------------------------: | ---- | ------ |
-| 8-atom slab, 2000 force evals | **0.205141** | **1.330859** | **6.49** | ✓ | half-sphere Ewald; tiny system (not production slab MD) |
-
-Gate: \(r \le 10\) (`within_10x`: true).
+| Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}}\) | Caveat |
+| ---- | --------------------------: | ----------------------: | -----------------------------------------: | ------ |
+| 8-atom slab, 2000 force evals | **0.205141** | **1.330859** | **6.49** | tiny system (not production slab MD) |
 
 ### Limitations
 
-- **Foothold only.** Energy/forces on a minimal parallel-plate toy; not a full
-  electrode–electrolyte MD case.
-- **Direct Ewald only.** The PME/PPPM slab path is not covered.
+- **Small system.** Energy and forces of a minimal parallel-plate toy; not a
+  full electrode–electrolyte MD case.
 - **Boundary model.** ATV does not emulate LAMMPS `boundary p p f` as a
   separate box type; vacuum + cutoff makes the pin equivalent. Users with
   dense slabs must ensure adequate vacuum / \(f\) as in the LAMMPS docs.
-- **Speed.** \(r\approx 6.5\) on this micro twin is inside the 10× gate but is
-  not a claim of production Ewald throughput.
-- **Charge solve is orthogonal.** Constant-potential electrode charges are
-  Components on `cpu::md::MD`, never folded into `KSpaceEwald`.
-- **No true 2D Ewald** (sum only in-plane) in-tree.
 
 ### References
 
 - I.-C. Yeh, M. L. Berkowitz, *J. Chem. Phys.* **111**, 3155 (1999); LAMMPS `Ewald::slabcorr`
 - V. Ballenegger et al., *J. Chem. Phys.* **131**, 094107 (2009) (non-neutral extension)
 - P. P. Ewald, *Ann. Phys.* **369**, 253 (1921)
-- Roadmap: `docs/roadmap/force-fields.md` (Direct Ewald + slab)

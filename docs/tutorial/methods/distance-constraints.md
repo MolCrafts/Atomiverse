@@ -145,11 +145,12 @@ exceeding it stops the run. The converged positions, velocities and virial are
 those of RATTLE, so the two are interchangeable in a run.
 
 ```python
-from atomiverse.md import FixLincs
+from atomiverse.md import FixLincs, MD
 
+sim = MD(device="cpu", units="real")
 constraint = FixLincs(1.0, tolerance=1e-8, order=4)
 constraint.constrain_bond(1, 1.0969)
-sim.set_observer(constraint)  # device="cpu"
+sim.set_observer(constraint)
 ```
 
 The expansion converges only while the spectral radius of \(A\) is below
@@ -177,10 +178,9 @@ void constrain(ATV::cuda::md::MD& sim, double dt) {
 The timestep-only constructor uses `FixLincs::default_tolerance()`, 500 sweeps
 and order 4. Use a positive order. The GPU tolerance has a floor of 64 times the
 integration precision’s machine epsilon. A failed projection raises a
-constraint error when the driver retrieves the result. For a complete
-force-free example with input, see
-[`client.cpp`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/lincs)
-and the replay instructions in its `REFERENCE.md`.
+constraint error when the driver retrieves the result. A complete
+force-free example is in the
+[LINCS record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/lincs).
 
 ## SETTLE for rigid water
 
@@ -247,7 +247,8 @@ checks the stored velocity along each bond and raises an error if rounding
 leaves a relative directional residual of 1e-8 or greater.
 
 Register every water before `set_observer`, which copies the current list.
-Use a local CPU run without the MPI launcher. SETTLE supplies the constraints
+Python supports local CPU runs without the MPI launcher; C++ also has
+`cuda::md::FixSettle` for one GPU. SETTLE supplies the constraints
 only. Configure nonbonded exclusions separately if the hydrogen sites interact.
 Use `FixRattle` for unequal hydrogen masses or for a constraint virial.
 

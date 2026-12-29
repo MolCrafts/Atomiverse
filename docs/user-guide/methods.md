@@ -27,15 +27,17 @@ serves them all, and *when the loop stops* is a policy object you can replace.
 | `cpu::PathDriver` | transition path (CI-NEB) | every replica of the band has converged |
 
 `cuda::Evaluate`, `cuda::md::MD`, and `cuda::minimizer::Minimize` mirror the
-first three on the GPU with the same API.
+first three on the GPU with the same API. `cuda::mc::MC`, `cuda::vib::Hessian`
+and `cuda::PathDriver` cover the narrower cases listed in the
+[roadmap](../roadmap/index.md).
 
 Two policy slots let you change *when* a run ends without writing a driver:
 
 - `driver.add_criterion(c)` — **plural**. A `cpu::Criterion` is a Component the
   driver polls once per
   iteration; it returns `Continue`, `Converged`, or `Stop`; several compose,
-  most-severe-wins. In-tree: `ForceConverged`, `AllReplicasConverged`,
-  `StopOnNaN`. Writing your own (LAMMPS's `fix halt`: "stop above 2000 K") is
+  most-severe-wins. In-tree: `ForceConverged`, `PressureConverged`,
+  `StressConverged`, `AllReplicasConverged`, `StopOnNaN`. Writing your own (LAMMPS's `fix halt`: "stop above 2000 K") is
   about ten lines, from outside the library. Ask the driver for the outcome:
   `driver.converged()`, `driver.stop_reason()`.
 - `driver.set_outcome(p)` — **singular**. A `cpu::OutcomePolicy` decides
@@ -52,7 +54,7 @@ Two policy slots let you change *when* a run ends without writing a driver:
 | Gaussian SCF — Hartree-Fock and Kohn-Sham | `cpu::scf::RHF` / `UHF` / `ROHF` / `GHF` / `RKS` / `UKS` / `ROKS` (`HF`) | `ATV_BUILD_HF` |
 | Plane-wave DFT | `cpu::pw::PW` (nested `Driver<pw::Phase>`) | `ATV_BUILD_PW` |
 | Gaussian-and-plane-waves DFT | `cpu::gpw::GpwDft` (nested `Driver<gpw::Phase>`) | `ATV_BUILD_GPW` |
-| NDDO semiempirics | `cpu::semiempirical::AM1` / `RM1`; CUDA counterparts provide CHNO molecular E/q/analytic F (nested `Driver<nddo::Phase>`) | `ATV_BUILD_SEMIEMPIRICAL`; CUDA additionally `ATV_BUILD_CUDA` |
+| NDDO semiempirics | `cpu::semiempirical::AM1` / `RM1` / `MNDO` / `PM3` (nested `Driver<nddo::Phase>`) | `ATV_BUILD_SEMIEMPIRICAL` |
 | DFTB | `cpu::semiempirical::DFTB0` / `DFTB3` (`Semiempirical`); `DFTB2` is also a nested `Driver<scc::Phase>` | `ATV_BUILD_SEMIEMPIRICAL` |
 | Extended tight binding | `cpu::semiempirical::GFN0` / `GFN1` / `GFN2` / `IPEA` (`Semiempirical`) | `ATV_BUILD_SEMIEMPIRICAL` |
 
@@ -72,16 +74,25 @@ orthorhombic box from the Frame; `calc_energy(frame)` writes the energy [eV] and
 mount the method directly on the outer Driver:
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::xc::XCType::PBE};          // cpu::gpw::Kind per element
+using namespace ATV;
+using molrs::Element;
+
+cpu::gpw::Kind O{Element::O, cpu::gpw::GaussianBasis{Element::O, "DZVP-MOLOPT-GTH"},
+                 cpu::gpw::GthPotential{Element::O, "GTH-PBE-q6"}};
+cpu::gpw::Kind H{Element::H, cpu::gpw::GaussianBasis{Element::H, "DZVP-MOLOPT-GTH"},
+                 cpu::gpw::GthPotential{Element::H, "GTH-PBE-q1"}};
+cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::xc::XCType::PBE};  // density cutoff (Ry)
+
 cpu::Evaluate driver;
+driver.set_units("metal");
 driver.on(evaluate::Phase::evaluate).add_ref(dft);
 driver.run(frame);
 ```
 
 The parent phase requests energy/forces; stress is assembled when the plan
 consumes it. The borrowed method must outlive the Driver.
-`cpu::gpw::GPWEvaluator` remains for electronic propagators (CPMD,
-second-gen CP, XL-BOMD) and callers awaiting migration.
+`cpu::gpw::GPWEvaluator` wraps the method for the electronic propagators (CPMD,
+second-gen CP, XL-BOMD).
 
 ## Classical molecular dynamics
 
@@ -98,10 +109,11 @@ with LAMMPS-shaped categorical setters.
 using namespace ATV;
 
 cpu::md::MD sim;
+sim.set_units("metal");                                  // eV, Å, ps, K
 sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});     // eps (eV), sigma (Å), rcut (Å)
 sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});     // cutoff (Å), skin (Å)
-sim.set_integrator(cpu::md::VelocityVerlet{0.01});       // dt (fs)
-sim.set_thermostat(cpu::md::NoseHoover{300.0, 100.0, 0.01});  // T (K), tau_T (fs), dt (fs)
+sim.set_integrator(cpu::md::VelocityVerlet{0.001});      // dt (ps)
+sim.set_thermostat(cpu::md::NoseHoover{300.0, 0.1, 0.001});  // T (K), tau_T (ps), dt (ps)
 sim.set_thermo(100);
 sim.build();
 sim.run(frame, 1000);
@@ -115,11 +127,11 @@ See [Chapter 10](../tutorial/ch10-classical-md.md) and
 
 ## Gaussian-basis SCF
 
-RHF, UHF, and Kohn-Sham DFT (LSDA, PBE, B3LYP, PBE0) for molecules, with
-analytic gradients. Basis sets: `STO3G`, `Pople631G`, `Pople631Gs`, `Def2SVP`,
-`Def2TZVP`.
+Hartree-Fock and Kohn-Sham DFT for molecules, with analytic gradients. Basis
+sets include `STO3G`, `Pople631G`, `Pople631Gs`, `Def2SVP` and `Def2TZVP`;
+functionals include `LSDA`, `PBE`, `B3LYP` and `PBE0`. The `BasisSet` and
+`XCType` enumerations list them all.
 
-There is **no** public freestanding integral bag / `SCFConfig` / `SCFSolver`.
 Construct a **concrete method** with its parameters as constructor arguments and
 pass a `Frame`:
 
@@ -174,7 +186,8 @@ the whole point of the architecture: nothing about the loop changes.
 using namespace ATV;
 
 cpu::md::MD aimd;
-aimd.set_integrator(cpu::md::VelocityVerlet{0.5});
+aimd.set_units("metal");
+aimd.set_integrator(cpu::md::VelocityVerlet{0.0005});  // dt (ps)
 aimd.on(md::Phase::force).add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G});  // concrete method as force component
 aimd.build();
 aimd.run(frame, 100);
@@ -189,9 +202,9 @@ the CP2K-style hybrid — Gaussian orbitals with a plane-wave density — carryi
 in-tree GTH pseudopotentials, MOLOPT basis sets, and DFT-D3 dispersion, so it
 needs no external data files.
 
-A plane-wave run takes a `shared_ptr<const electronic::NormConservingPotential>`.
-Use `GthPseudopotential(element, name)`, `UpfPseudopotential(path)`, or derive
-the public physical interface in an independent project. The built-ins and
+A plane-wave run takes a list of
+`shared_ptr<const electronic::NormConservingPotential>`, one per species. Use
+`GthPseudopotential(element, name)`, `UpfPseudopotential(path)`, or derive the public physical interface in an independent project. The built-ins and
 custom providers use the same CPU NC operators; every Frame atom must match
 the provider's explicit element. See the [independent extension](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md).
 
@@ -200,8 +213,8 @@ the provider's explicit element. See the [independent extension](https://github.
 #include "atomiverse/cpu/planewave/pw.h"
 using namespace ATV;
 
-cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4"),  // in-tree analytic GTH (Si, 4 valence e⁻)
-               30.0};                                           // wavefunction cutoff [Ry]
+// in-tree analytic GTH (Si, 4 valence e⁻), wavefunction cutoff [Ry]
+cpu::pw::PW pw{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4")}, 30.0};
 pw.set_k_points({{4, 4, 4}, /*gamma_centered=*/true});
 cpu::single_point(frame, pw);             // frame.meta.get(ATV::kEnergy) (eV)
 ```
@@ -222,10 +235,11 @@ over *any* force provider — classical or quantum.
 using namespace ATV;
 
 cpu::minimizer::Minimize opt;
+opt.set_units("metal");
 opt.set_optimizer(cpu::minimizer::LBFGS{5, 0.01, 10});  // memory, alpha0, max_ls
 // Convergence is the criterion's, not the optimizer's. Omit it and Minimize
 // attaches cpu::ForceConverged{} with its defaults.
-opt.add_criterion(cpu::ForceConverged{/*ftol=*/0.05});
+opt.add_criterion(cpu::ForceConverged{/*ftol=*/0.05});  // eV/Å
 opt.on(minimizer::Phase::force).add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G});
 opt.build();
 opt.run(frame, 100);
@@ -299,11 +313,11 @@ ATV::BigInt relax(ATV::cpu::Frame& frame) {
 
 With FIRE, CG, steepest descent, internal coordinates or L-BFGS and
 predicate-aware forces (`BondHarmonic`, `AngleHarmonic`, `DihedralFourier`
-or `PairLJCut`), the driver submits up to 32 moves at a time
+or `PairLJCut`), the driver submits moves in chunks that grow from one to 32
 and keeps at most two chunks in flight. The device decides after every
 move. Once a completed chunk reports a stop, the driver submits no more
 chunks. For example, convergence at move 35 returns 35 even with a budget
-of `BigInt{1} << 40`, with at most 96 moves submitted. CG, steepest descent
+of `BigInt{1} << 40`, with at most 95 moves submitted. CG, steepest descent
 and L-BFGS stream trace records through fixed-size buffers. Host trace
 storage grows with completed moves. FIRE and internal coordinates keep only
 the latest metrics.
@@ -335,7 +349,9 @@ rejected moves.
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 using namespace ATV;
 
+const double eps = 0.0104, sigma = 3.4, cutoff = 6.8, skin = 0.3;  // eV, Å
 cpu::mc::MC mc{/*T (K)=*/300.0, /*seed=*/12345u};
+mc.set_units("metal");
 mc.set_evaluator(cpu::PairLJCut{eps, sigma, cutoff});
 mc.set_neighbor(cpu::NeighborList<>{cutoff, skin, 1, 0, true});
 mc.set_mover(cpu::mc::TranslateMove{/*delta (Å)=*/0.2});
@@ -393,24 +409,22 @@ for coverage.
 ## Semiempirical and tight binding
 
 These parameterized electronic models have distinct accuracy and coverage
-limits. All three families have CPU implementations; native CUDA currently
-adds a restricted AM1/RM1 energy/charge/analytic-force path:
+limits. All three families have CPU implementations. CUDA has AM1, RM1, MNDO,
+PM3, DFTB0, GFN0 and GFN1.
 
-- **NDDO** — `AM1` and `RM1`, with analytic nuclear forces from three-direction
-  Cartesian derivatives of the pair integrals, contracted with the converged
-  density. CPU convergence requires both density and energy tolerances. Model
-  parameters are unchanged; executed OpenMOPAC 23.2.5 pins cover energy, heat
-  of formation, charges and full forces for distorted H₂O, CO and NH₃.
+- **NDDO** — `AM1`, `RM1`, `MNDO` and `PM3`, with analytic nuclear forces from
+  three-direction Cartesian derivatives of the pair integrals, contracted with
+  the converged density. Convergence requires both the density and the energy
+  tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
   shipped Slater-Koster tables for H/C/N/O. DFTB2 supports mio-1-1 and
   molecular 3ob-3-1. Its implemented variants carry
   analytic forces and analytic cell stress for closed and open shell, at Gamma
   and on a k-mesh. Additional capabilities include two-body D3 dispersion,
-  energy-only DFTB+U (no +U forces/stress), and
+  DFTB+U (forces by finite differences, no stress), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
   through `DFTB2.td_casida(frame, n_states)`.
-  DFTB0/2 have external DFTB+ pins within the documented variants; multi-k
-  external evidence remains open. For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
+  For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
   closed-shell energy, gross charges and nuclear forces. The separate
   mixed-set MioSketch calculation remains undamped.
@@ -428,31 +442,25 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
   for energy, charges and signed forces in input order.
 
-Mount CPU AM1/RM1 directly in the parent phase; their SCF uses the parent's
-Runtime. Standalone `calc_energy(Frame&)` overwrites E/q and preserves forces;
-`calc_energy(const Frame&)` updates only the method result; `calc_forces(Frame&)` overwrites
-E/q/F. Mounted evaluation adds energy and requested forces and writes charges.
-Both SCF residual criteria must pass, and failed/trial/initial-force solves do
-not replace the accepted electronic guess. CPU methods remain molecular and
-closed shell, with existing charged and s/p-element support; RM1's shipped
-parameters cover H/C/N/O/P/S. Neither supplies periodic NDDO stress or UHF.
+Mount an NDDO method directly in the parent phase; its SCF uses the parent's
+Runtime. Standalone `calc_energy(Frame&)` overwrites energy and charges and
+preserves forces; `calc_energy(const Frame&)` updates only the method result;
+`calc_forces(Frame&)` also overwrites the forces. Mounted evaluation adds energy
+and requested forces and writes charges. Failed solves and rejected trials do
+not replace the accepted electronic guess. The CPU methods treat isolated
+molecules without stress. Charged species are supported, and RM1's parameters
+cover H/C/N/O/P/S. `AM1` also solves open shells standalone: pass the
+multiplicity as its second argument.
 
-`cuda::semiempirical::AM1` and `RM1` expose the same standalone E/q/F semantics
-for neutral closed-shell CHNO isolated molecules in FP64, including heat of
-formation and analytic forces. They explicitly reject stress, nonzero charge,
-open shells, non-CHNO elements and periodic cells. CUDA Evaluate mounts these
-methods directly; standalone/mounted results, additive contributions and
-failure/retry are verified. Both methods pass CUDA MD initial-force preparation,
-2+2 versus four-step continuation and CPU/CUDA four-step agreement at `0.01 fs`.
-Three steepest-descent steps lower energy, without establishing optimization
-convergence. Line-search trial/rejection, host edits between chunks and longer
-NVE/time-step convergence remain unverified.
-Python exposes CPU AM1; RM1 and CUDA NDDO Python parity remain open.
+The classes in `cuda::semiempirical` have the same standalone calls for neutral
+closed-shell CHNO molecules in FP64, including heat of formation and analytic
+forces. They reject stress, nonzero charge, other elements and periodic cells.
+CUDA `AM1` also solves open shells standalone with at most 32 orbitals. In
+Python, pass `device="cuda"` to the same constructors.
 
 See [Chapter 17](../tutorial/ch17-semiempirical-am1.md) for usage and the
-[method-by-method roadmap](../roadmap/semiempirical.md) for executed evidence
-and variant limits. AM1/RM1 support is not completion of the full SQM method
-set or input compatibility.
+[method-by-method roadmap](../roadmap/semiempirical.md) for coverage and
+variant limits.
 
 ### AM1-BCC charges (GAFF / GAFF2)
 
@@ -463,8 +471,7 @@ The correction family is independent of the GAFF generation.
 2. It averages those charges over topologically equivalent atoms.
 3. It adds the AM1-BCC (`"bcc"`) or ABCG2 (`"abcg2"`) bond charge increments.
 
-The fixed-geometry benchmark compares the result with AmberTools
-`antechamber -c bcc` / `-c abcg2`. The graph must carry the molecule's bonds
+The graph must carry the molecule's bonds
 and coordinates; the net charge is the `AM1` constructor argument `charge`.
 
 ```cpp
@@ -624,6 +631,7 @@ Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2` for this example.
 import molpy
 import numpy as np
 
+import atomiverse as atv
 from atomiverse.path import NEB
 
 

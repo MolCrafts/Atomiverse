@@ -12,19 +12,17 @@ collinear spin, `magnetization`. Occupations live in
 `atomiverse/electronic/smearing.h` (not a user type). The sections cover
 restricted smearing (FCC Al) and collinear spin + smearing (BCC Fe) on CPU.
 
-The case also carries CUDA sections without a tutorial page, each a same-settings
-CPU↔CUDA dual gate on restricted Fermi–Dirac smear: `cuda-pw-metallic-smear`
+The archived case also has CUDA sections, each a CPU and CUDA run with the same
+settings and restricted Fermi–Dirac smearing: `cuda-pw-metallic-smear`
 (FCC Al free energy \(|E_\mathrm{cuda}-E_\mathrm{cpu}|\le 5\times10^{-3}\) Ry and
 \(N_\mathrm{occ}=3\), the device twin of [pw-smearing-al](#pw-smearing-al)),
 `cuda-pw-smear-forces` (stretched Al dimer analytic forces) and
-`cuda-pw-smear-stress` (compressed FCC Al Nielsen–Martin stress). Their oracle
-records live in the case `REFERENCE.md`.
+`cuda-pw-smear-stress` (compressed FCC Al Nielsen–Martin stress).
 
 Record of the comparison with the reference program: [`regressions/pw/smearing/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/smearing).
 
 Roadmap: [dft.md](../../roadmap/dft.md) — Smearing for metals; spin + metallic
-smearing (CPU PW). Requires `ATV_BUILD_PW=ON` (CPU build environment
-`buildenv-gcc/2026.03-mpich`).
+smearing (CPU PW). Requires `ATV_BUILD_PW=ON`.
 
 ## Occupations and free energy
 
@@ -110,7 +108,7 @@ Each call leaves its SCF result in `pw.last_result`.
 
 ## Oracle
 
-No section runs CP2K or QE at ctest time. CP2K Quickstep
+CP2K Quickstep
 `&SMEAR METHOD FERMI_DIRAC` (+ `ADDED_MOS`, UKS / LSD for spin) is the
 documented product counterpart, but GTH-GPW and NC-UPF PW are different
 Hamiltonians, so CP2K energies are **not** an absolute-energy twin; the CP2K
@@ -199,7 +197,7 @@ cell(1, 0) =  h; cell(1, 1) = -h; cell(1, 2) =  h;
 cell(2, 0) =  h; cell(2, 1) =  h; cell(2, 2) = -h;
 f.box.set_cell(cell);
 
-PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Fe_ONCV_PBE-1.2.upf")},
+PW pw{{std::make_shared<UpfPseudopotential>("tests/data/pw/Fe_ONCV_PBE-1.2.upf")},
       12.0,                        // algorithm pin (not production ecut)
       cpu::xc::XCType::PBE};
 pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
@@ -265,16 +263,11 @@ converged \(M = 0.026,\ 0.807,\ 0.995,\ 0.999\) at
 setup: it reproduces an LSDA solve with the spin-↓ channel on an inconsistent
 \(V_\mathrm{eff}\).
 
-**CP2K note.** Quickstep UKS / LSD + `FERMI_DIRAC` + Fe GTH (if re-run
-offline), SMEAR width \(T_e \approx 3158\) K matching `degauss ≈ 0.02` Ry; the
-host CP2K is not loadable as a fair NC-UPF PW twin and no CP2K energy is
-compared.
+No CP2K energy is compared: Quickstep uses GTH potentials and Gaussian orbitals.
 
 ### Performance
 
-**`perf_exempt`** — no fair single-rank NC-UPF PW wall twin vs CP2K GTH-GPW
-(same class as [pw-uks-kmesh-fe](pw-collinear-spin.md#pw-uks-kmesh-fe));
-\(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}}\) is n/a. \(T_{\mathrm{ATV}}\):
+\(T_{\mathrm{ATV}}\):
 **~20 s** per solve (OMP=8, single rank); **~34 s** for the two-solve section
 (OMP=1). Wall budget: e2e ≤ 60 s single-rank CPU.
 
@@ -290,7 +283,6 @@ compared.
   [pw-uks-kmesh-fe](pw-collinear-spin.md#pw-uks-kmesh-fe).
 
 ## pw-smearing-al — Restricted Fermi–Dirac smearing, FCC Al {#pw-smearing-al}
-
 
 ### Summary
 
@@ -324,7 +316,7 @@ cell(1, 0) = h; cell(1, 1) = 0; cell(1, 2) = h;
 cell(2, 0) = h; cell(2, 1) = h; cell(2, 2) = 0;
 f.box.set_cell(cell);
 
-PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Al_pz_nc.upf")}, 20.0};  // NC, LDA/PZ, Z_val = 3
+PW pw{{std::make_shared<UpfPseudopotential>("tests/data/pw/Al_pz_nc.upf")}, 20.0};  // NC, LDA/PZ, Z_val = 3
 pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pw.set_convergence(1e-5);
 pw.set_max_iter(60);
@@ -352,7 +344,7 @@ const PWResult& r = pw.calc_energy(f);
 
 | Quantity | Value | Tol | Notes |
 | -------- | ----: | --- | ----- |
-| Free energy \(F\) | **−7.54535571 Ry** | **0.05 Ry** | frozen ATV offline value (Arrhenius x86_64) |
+| Free energy \(F\) | **−7.54535571 Ry** | **0.05 Ry** | frozen ATV offline value (x86_64) |
 | \(N_{\mathrm{occ}}=\sum w f\) | **3.0** | \(10^{-5}\) | valence count |
 | \(E_F\) | finite, \(\lvert E_F\rvert < 10^3\) Ry | — | among bands; not NaN |
 
@@ -384,6 +376,3 @@ throughput claim.
   [pw-uks-fe-smearing](#pw-uks-fe-smearing); fixed-occupation spin is
   `pw-spin-polarized-o2` / [pw-uks-kmesh-fe](pw-collinear-spin.md#pw-uks-kmesh-fe).
 - **Absolute energy is ATV-frozen, not CP2K-matched.**
-- No multi-system standing CP2K perf suite.
-
-Design record: git `72ebb870`.

@@ -179,10 +179,20 @@ not in the bond-centering of the valence manifold of elemental Si.
 | Minimization | `max_iter = 200`, `tol = 1e-10`, `step = 0.15` |
 
 ```cpp
-cpu::Frame frame = make_si_diamond(5.43);   // type 14, mass 28.0855; atom 1 at a/4.0 (1,1,1);
-                                            // cell h = a/2.0: (0,h,h), (h,0,h), (h,h,0)
+cpu::Frame frame(2);               // fcc primitive cell, two Si atoms
+for (int i = 0; i < 2; ++i) {
+    frame.span(kAtom_atomic_number)[i] = 14;
+    frame.span(kAtom_mass)[i] = 28.0855;
+    frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = i * 5.43 / 4.0;
+}
+const double h = 5.43 / 2.0;
+Mat3 lattice;                      // (0,h,h), (h,0,h), (h,h,0)
+lattice(0, 0) = 0; lattice(0, 1) = h; lattice(0, 2) = h;
+lattice(1, 0) = h; lattice(1, 1) = 0; lattice(1, 2) = h;
+lattice(2, 0) = h; lattice(2, 1) = h; lattice(2, 2) = 0;
+frame.box.set_cell(lattice);
 
-PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
+PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
           cpu::xc::XCType::LSDA};
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
@@ -197,7 +207,7 @@ mlwf.set_step(0.15);
 const PeriodicWannierResult r = mlwf.compute(method, frame);
 // r.centers[i] [Å], r.spreads[i] [Å²], r.total_spread, r.total_spread_initial,
 // r.n_wann, r.energy_ry [Ry], r.scf_converged, r.converged (MV)
-const auto mids = diamond_bond_midpoints(5.43);  // four tetrahedral midpoints [Å]
+// compare r.centers with the four tetrahedral bond midpoints [Å]
 ```
 
 Headers: `cpu/planewave/periodic_wannier.h`, `cpu/planewave/pw.h`;
@@ -218,19 +228,11 @@ absolute \(\Omega\), which depends on PP/basis.
 ## Oracle
 
 The gates are the **literature bond-midpoint geometry** plus spread reduction,
-hard-coded in the section sources; nothing runs CP2K or Wannier90 at ctest time.
+hard-coded in the section sources.
 CP2K Quickstep `&LOCALIZE` (`METHOD JACOBI`, `MAX_ITER 200`) / print Wannier
 centers runs on **GTH-PADE + DZVP-MOLOPT**, not ONCV plane waves, so absolute
 spreads and gauge are **not** comparable; bond-midpoint geometry of the four
-valence MLWFs is the shared scientific content. The CP2K input (same geometry)
-is an offline wall / character skeleton only.
-
-**Performance (both sections): `perf_exempt`** — no CP2K binary / module on the
-build host for a fair wall twin, and the Quickstep GTH path is a different
-Hamiltonian from ONCV PW, so \(T_\mathrm{CP2K}\), the ratio and the ≤10× check
-are n/a. When a CP2K binary is available offline, time the same geometry,
-record \(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\) in REFERENCE.md and require
-\(r\le 10\) (same-geometry wall only, not absolute-spread parity).
+valence MLWFs is the shared scientific content. There is no timing comparison.
 
 ## Limitations (both sections)
 
@@ -279,7 +281,7 @@ localization of the single occupied manifold: four valence MLWFs.
 ### Performance
 
 ATV wall (informative): ~8 s (Release, OMP=4, ecut 15 / k=2 SCF+MLWF), inside
-the ≤ 60 s single-rank CPU budget. `perf_exempt` (see [Oracle](#oracle)).
+the ≤ 60 s single-rank CPU budget.
 
 ### Limitations
 
@@ -348,8 +350,7 @@ const PeriodicWannierResult r = mlwf.compute(method, frame);
 ### Performance
 
 ATV wall (informative): ~2× the restricted Si MLWF (two spin channels; ~order
-10 s against the restricted ~8 s at ecut 15 / k=2). `perf_exempt` (see
-[Oracle](#oracle)).
+10 s against the restricted ~8 s at ecut 15 / k=2).
 
 ### Limitations
 

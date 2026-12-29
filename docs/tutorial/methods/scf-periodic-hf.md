@@ -4,7 +4,7 @@ For a truncated real-space lattice at Γ, use `cpu::scf::RHF{basis}` with
 `set_periodic(true)`. For a Monkhorst–Pack mesh, use `KRHF` or `KUHF`.
 See the [HF roadmap](../../roadmap/hartree-fock.md) for backend coverage.
 The standalone example [`scf/periodic-hf/kuhf.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/periodic-hf/kuhf.cpp) exercises
-both overloads of `run` on the geometries in the accompanying `REFERENCE.md`.
+both energy overloads.
 
 ## periodic-kpoint-hf — Periodic k-point Hartree–Fock {#periodic-kpoint-hf}
 
@@ -38,7 +38,7 @@ Shells with l > 0 throw `krhf_ao_lgt0`. CPU `requires_full_frame()` is true.
 `KUHF::calc_forces` throws `kuhf_nuclear_forces`.
 
 ```cpp
-cpu::Frame frame = /* orthorhombic cell, positions in Å, species in kAtom_atomic_number */;
+cpu::Frame frame(2);  // orthorhombic cell, positions in Å, species in kAtom_atomic_number
 cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10, /*max_iter=*/40};
 const ATV::electronic::MonkhorstPack mesh{{2, 1, 1}, /*gamma_centered=*/true, /*time_reversal=*/false};
 krhf.set_k_points(mesh);
@@ -69,10 +69,8 @@ refused. A list of points is not accepted either: the Ewald correction of the
 exchange is that of the cell repeated by a uniform mesh.
 
 The default mesh `{1, 1, 1}` is the single Γ point of this kernel (not the
-truncated real-space lattice behind `RHF::periodic`). Shells with
-angular momentum above s throw (`krhf_ao_lgt0`). `forces` throws
-(`krhf_nuclear_forces`) — there is no analytic nuclear gradient on
-this path. `provides_force()` is false.
+truncated real-space lattice of `RHF::set_periodic(true)`). There is no analytic
+nuclear gradient on this path; `provides_force()` is false.
 
 ### Finite-temperature restricted filling
 
@@ -114,9 +112,8 @@ Nested CUDA calculations require zero width.
 H₂ / STO-3G in a 4 Bohr cube (shorter than the STO-3G pair reach) has
 PySCF total energies −1.4471748215213558 Ha for `KRHF` on the Γ-centered
 2×1×1 mesh, and −0.7658470471886634 Ha for triplet `KUHF` on that
-mesh (`cell.spin = 2`, Nα = 3, Nβ = 1). The archive also records `KRHF` with
-the Γ-centered 1×1×2 mesh (along the bond) at −1.3541438798330374 Ha. Without
+mesh (`cell.spin = 2`, Nα = 3, Nβ = 1). `KRHF` with
+the Γ-centered 1×1×2 mesh (along the bond) gives −1.3541438798330374 Ha. Without
 `gamma_centered` the points are ±1/4, and `KRHF` gives −1.4751374324036237 Ha for
 2×1×1 and −1.425968883468805 Ha for 1×1×2. These values come from
-PySCF 2.14.0 `pyscf.pbc.scf` (default `FFTDF`, `exxdiv='ewald'`), gated at
-`|E − E_pin| ≤ 1e-6` Ha.
+PySCF 2.14.0 `pyscf.pbc.scf` (default `FFTDF`, `exxdiv='ewald'`); the tolerance is 1e-6 Ha.

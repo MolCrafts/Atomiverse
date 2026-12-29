@@ -6,8 +6,6 @@ MD machinery (neighbor lists, DD, halo, PME, specials, virial) is
 LAMMPS-shaped. The tables below state what runs on which backend. Legend:
 [Roadmap index](index.md).
 
-**⚡** — only LJ 12-6 (CPU xsimd + CUDA OpenMM tile engine vs LAMMPS/Kokkos).
-
 A molpy GAFF/GAFF2 force field runs from Python through
 `atomiverse.forcefield.compile` — one molpy style to one evaluator: `lj/cut` →
 per-type `PairLJCut`, `coul/cut` → `PairCoulCut` (special weights, stated
@@ -76,7 +74,7 @@ to its LAMMPS thermo term on both backends — `energy_pair` (pair styles,
 LJ tail, Ewald/PME/PPPM self, reciprocal and background), `energy_bond`,
 `energy_angle`, `energy_dihedral`, `energy_improper` — so `cuda::to_cpu` and
 the recorders report the CPU breakdown (CUDA `cuda::EnergyTerm`,
-`tests/cuda/potentials/energy_term_helpers.h`). Not on the `cuda::MultiGpu`
+`tests/cuda/potentials/energy_term_helpers.h`). Not on the `cuda::md::MultiGpu`
 stack, which reduces the total only.
 
 ## 2. Nonbonded

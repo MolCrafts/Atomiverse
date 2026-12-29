@@ -39,7 +39,7 @@ for key in ("fx", "fy", "fz"):
 
 Forces are the negative Cartesian energy gradient. Supply elemental
 `atomic_number` values from 1 through 103 and use physical run units.
-`atv.scf.D3Zero` and `atomiverse.scf.D3Zero` name the same evaluator. Its
+The
 Python constructor uses fixed PBE parameters with hard cutoffs of 40 Bohr
 for coordination and 60 Bohr for dispersion. It ignores periodic images
 and excludes three-body ATM terms and stress.
@@ -60,24 +60,19 @@ cpu::scf::RKS rks{cpu::scf::BasisSet::Def2TZVPPD, cpu::xc::XCType::WB97M};
 cpu::scf::D3BJ d3{1.0, 0.3908, 0.5660, 3.1280};
 cpu::Evaluate evaluation;
 evaluation.set_serial_on_replica();
+evaluation.set_units("metal");
 evaluation.on(evaluate::Phase::evaluate).add_ref(rks);
 evaluation.on(evaluate::Phase::evaluate).add_ref(d3, 1);
 evaluation.build();
 evaluation.run(frame); // Frame receives combined energy and forces.
 ```
 
-The default independent CN/pair cutoffs are 40/60 Bohr. See the CPU D3(BJ) qualification record
-([`tools/pyscf_oracle/wb97m_d3bj_cpu.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/pyscf_oracle/wb97m_d3bj_cpu.md) in the repository) for source provenance, offline dual-oracle pins and scoped validation.
+The default independent CN/pair cutoffs are 40/60 Bohr. The [comparison record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/pyscf_oracle/wb97m_d3bj_cpu.md) lists the sources and reference values.
 
-## Archived molecular dispersion cases
+## Molecular and periodic corrections
 
-All sections run on CPU and evaluate isolated (non-periodic) molecules — the
-Frame box is ignored. Besides the D4 section below, the case carries
-`d3bj-molecular-pbe` (H₂O D3(BJ) energy with PBE parameters,
-historically `cpu::scf::D3BJ{}.energy(frame)`), whose oracle record lives in
-the case `REFERENCE.md`. The current standalone equivalent is
-`cpu::scf::D3BJ{}.calc_energy(static_cast<const cpu::Frame&>(frame)).energy`.
-Periodic D3 / D4 live under GPW
+These evaluators treat isolated (non-periodic) molecules; the
+Frame box is ignored. Periodic D3 / D4 live under GPW
 ([gpw-d3.md](gpw-d3.md), [gpw-d4.md](gpw-d4.md)).
 
 Record of the comparison with the reference program: [`regressions/scf/dispersion/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/dispersion).
@@ -87,12 +82,10 @@ Record of the comparison with the reference program: [`regressions/scf/dispersio
 - System: H₂O, charge 0, O (0, 0, 0.1173); H (0, 0.7572, −0.4692);
   H (0, −0.7572, −0.4692) Å; `Box::cubic(20.0)` on the Frame (ignored). STO-3G with Cartesian shells is recorded
   only for protocol consistency with the molecular KS path.
-- Oracle: offline PySCF **2.14.0** + `pyscf-dispersion` (an external-engine
-  pin, not a golden of Atomiverse output); never imported by ctest. Protocol:
-  `docs/tutorial/appendix-pyscf-oracle.md`.
-- Build: `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build environment
-  `buildenv-gcc/2026.03-mpich`, see the repository build notes).
-- Roadmap: `docs/roadmap/dft.md` §8 Dispersion corrections.
+- Oracle: PySCF **2.14.0** + `pyscf-dispersion`; see
+  [External References](../appendix-pyscf-oracle.md).
+- Build: a CPU build with `-DATV_BUILD_HF=ON`.
+- Backends: [DFT roadmap](../../roadmap/dft.md).
 
 ## dft-d4-h2o-pbe — DFT-D4 dispersion, H₂O / PBE parameters {#dft-d4-h2o-pbe}
 
@@ -123,7 +116,7 @@ print(d4.calc_energy(frame))  # Ha
 print(d4.calc_forces(frame))  # Ha/Bohr, one xyz row per atom
 ```
 
-`atomiverse.scf.D4` is the same class. The BJ defaults below use PBE, and
+The BJ defaults below use PBE, and
 `set_damping(s6, s8, a1, a2)` takes those of another functional.
 `set_reference_weighting(ga, gc, wf)` changes the charge scaling (`ga=3`,
 `gc=2`) and the Gaussian weight for coordination numbers (`wf=6`). Set the
@@ -179,7 +172,7 @@ const ATV::cpu::scf::D4 d4{};              // PBE-D4 defaults
 const double e_disp = d4.calc_energy(frame);    // [Hartree]
 ```
 
-Optional fold-in on a mean-field method (not used by the section):
+To add the correction to a mean-field energy:
 
 ```cpp
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::xc::XCType::PBE};
@@ -188,42 +181,36 @@ rks.calc_energy(frame);
 const double ed = rks.energy_disp();       // [Hartree]
 ```
 
-The section binary takes an optional repeat count (`2000` for the wall twin).
-
 | Path | Role |
 | ---- | ---- |
 | `dftd4.h` | Public `cpu::scf::D4` |
 | `mean_field_method.h` | `set_dispersion()`, `energy_disp()` |
 
-### Historical two-body water measurement (vs PySCF)
+### Two-body water energy (vs PySCF)
 
 Oracle call: `DFTD4Dispersion(mol, xc='pbe', version='d4', atm=True)`
 (libdftd4).
 
-| Quantity | Atomiverse / pin | PySCF (offline) | Tol | Notes |
+| Quantity | Atomiverse / pin | PySCF | Tol | Notes |
 | -------- | ---------------: | --------------: | --- | ----- |
 | \(E_{\mathrm{disp}}\) [Ha] | −0.000195303719 | −0.00019530371933102527 | \(1\times 10^{-6}\) Ha | Two-body ATV vs full D4 (ATM \(\sim 3\times 10^{-11}\) Ha) |
 
 **Tolerance rationale.** Matching geometry, PBE-D4 parameters, EEQ2019
 charges, and in-tree polarizability tables track the two-body term of
-simple-dftd4 / PySCF well below a micro-Hartree. The gate is
+simple-dftd4 / PySCF well below a micro-Hartree. The tolerance is
 \(1\times 10^{-6}\) Ha on the pure dispersion energy.
 
-### Historical water timing
+### Water timing
 
-Both sides loop **2000** evaluations (ATV via argv; PySCF in-process) so
+Both sides loop **2000** evaluations so
 process startup does not dominate the microsecond-scale kernel. Median of 5
 repeats.
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| D4 energy × 2000 | 0.01143 | 0.02485 | **2.17** | ✓ | Micro-kernel; multi-iter required |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) |
+| ---- | -------------------------: | -----------------------: | ----: |
+| D4 energy × 2000 | 0.01143 | 0.02485 | **2.17** |
 
-Gate: \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\). Accuracy gate (single
-eval): PASS at \(1\times 10^{-6}\) Ha vs the offline pin.
-
-The historical timing covers water energy only. The molecular replay
-in [`scf/dispersion/d4-molecular.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/dispersion/d4-molecular.py) checks energies and every
+The script [`scf/dispersion/d4-molecular.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/dispersion/d4-molecular.py) checks energies and every
 force component against dftd4 4.3.1 for water, a mixed-halogen cluster
 and ammonium, including the change when ATM is switched on.
 
@@ -262,7 +249,7 @@ int main() {
 For the CPU version include `atomiverse/cpu/scf/tkatchenko_scheffler.h`
 and replace both `ATV::cuda::scf` qualifiers with `ATV::cpu::scf`.
 To isolate the dispersion force by subtraction on CUDA, call
-`auto bare = hf.calc_forces(frame);` immediately before `ts.calc_energy(frame)`.
+`auto bare = hf.calc_forces(frame);` immediately before `ts.calc_forces(frame)`.
 For unchanged species and coordinates the correction uses the same
 RHF density and bare forces. Changing the geometry triggers a new solve.
 

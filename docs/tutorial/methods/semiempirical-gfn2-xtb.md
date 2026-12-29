@@ -8,8 +8,8 @@ through a damped multipole kernel, with on-site anisotropic XC (AXC) kernels
 \(d_{\mathrm{kernel}}\) and \(q_{\mathrm{kernel}}\), plus a self-consistent D4
 dispersion. AES and D4 enter the SCC Fock as \(\partial E/\partial P\), so the
 converged energy is stationary in \(P\) and the closed-form gradient is its
-exact derivative. GFN-xTB is **not** DFTB3++ — different Hamiltonian, tables,
-and reference programs (xtb and tblite).
+exact derivative. GFN-xTB is **not** DFTB3: the Hamiltonian and the tables
+differ.
 
 ## Single point with forces
 
@@ -61,8 +61,8 @@ For a finite-difference Hessian, enable forces and register the method
 on `vib::Phase::force` of `cpu::vib::Hessian`.
 
 For an extended molecule, choose a box side greater than twice its
-largest Cartesian span. The Gly53 aldehyde case uses the same call as
-hydrogen fluoride with `method.set_max_iter(250)`.
+largest Cartesian span. Raise the iteration limit if needed, for example
+`method.set_max_iter(250)` for the Gly53 aldehyde.
 The energy includes charge-dependent D4 pairs out to 50 Bohr and neutral
 three-body dispersion with each edge limited to 25 Bohr. Contributions
 decrease smoothly to zero over the last 0.05 Bohr of each range.
@@ -70,7 +70,7 @@ This affects both the total energy and the forces on long chains.
 
 Gly24 and Gly53 aldehyde energies, Mulliken charges and all signed force
 components were compared with xtb 6.8.0, including the two water components affected
-by the 6.7.1 orientation error. The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
+by the 6.7.1 orientation error. The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
 
 ## Method
@@ -102,10 +102,8 @@ Parameter path: static tables → double-exponential CN' (\(k_a=10\),
 O = 0.64 Å) and \(S\) → generalized eigen → Mulliken shell \(q\) and
 cumulative multipoles \(\boldsymbol{\mu}, \Theta\) → SCC mix of the IES,
 \(E^{(3)}\), AES and D4 potentials → band + IES + \(E^{(3)}\) + repulsion +
-D4 + AES. In ATV this is
-`Gfn2ElementRow → CN' → H/S → eigen → P → SCC(γ, Γ, AES, D4) → E/F`
-with parameters as members of `GFN2` and tables in
-`basis_data/gfn2_xtb_tables.h`. Unsupported \(Z\) throws.
+D4 + AES. The tables are in `basis_data/gfn2_xtb_tables.h`. Unsupported
+\(Z\) throws.
 
 \(H^{0}\) is the CN-shifted STO-\(n\)G valence Hamiltonian (tblite
 `get_hamiltonian` scales \(k_{s}=1.85\), \(k_{p}=2.23\),
@@ -162,8 +160,8 @@ the same double-exponential CN' as \(H^0\). For pair \(AB\) with
 
 \[
 f_{n}(r)
-  = \bigl(1+6(R_{\mathrm{avg}}/r)^{n}\bigr)^{-1},
-\qquad n=3\text{ (odd), }n=5\text{ (even)},
+  = \bigl(1+6(R_{\mathrm{avg}}/r)^{a_n}\bigr)^{-1},
+\qquad a_3=3,\; a_5=4,
 \qquad g_n=f_n/r^n.
 \]
 
@@ -208,10 +206,10 @@ are not assembled.
 
 ### Tables
 
-| Piece | Source in ATV | Oracle twin |
-| ----- | ------------- | ----------- |
+| Piece | Atomiverse | Reference |
+| ----- | ---------- | --------- |
 | H/C/N/O/F element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
-| Global AES damp (\(d_{\mathrm{mp3}}=3\), \(d_{\mathrm{mp5}}=4\)) | same header | tblite 0d molecular kernel |
+| AES damping exponents (\(a_3=3\), \(a_5=4\)) | same header | tblite 0d molecular kernel |
 | D4 damping | self-consistent D4 with GFN2 atom and hydrogen reference charges at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
 | Other elements | **unsupported** (throw) | xtb is all-element |
 
@@ -222,21 +220,17 @@ Fluorine contributes seven electrons in one 2s and three 2p orbitals.
 The parameters follow tblite 0.8.0 and xtb 6.8.0. The mctc-lib 0.7.0
 coordination radius (0.64 Å) differs from the Hamiltonian polynomial
 radius (0.60 Å). The AES damping radius is 2.4 Bohr. D4 uses the F and
-HF reference charges from dftd4 4.3.1. The public check compares the
-example and larger molecules against tblite 0.8.0.
+HF reference charges from dftd4 4.3.1.
 
 | Path | Role |
 | ---- | ---- |
-| `gfn2.h` | Public `GFN2` (`charge`, `set_convergence`) |
+| `gfn2.h` | Public `GFN2` |
 | `src/cpu/semiempirical/gfn2.cpp` | SCC with AES + self-consistent D4 in the Fock (`aes_eval`, `build_fock`) + analytic \(\nabla E\) (HF+Pulay, CN', \(\Pi\), IES, rep, D4, AES kernel + multipole-integral derivatives) |
 | `src/cpu/scf/dftd4.cpp` | `internal::fixed_charge_dispersion`: D4 at given charges, \(\partial E/\partial q\), fixed-\(q\) forces |
-| `tests/cpu/semiempirical/test_gfn2.cpp` | Unit: tables, analytic-vs-FD (tol \(10^{-4}\) eV/Å) + net-force invariance |
 
 ## Common setup
 
-Two water geometries (Å), both closed shell, charge 0, in a cubic 20 Å cell
-(isolation only; min-image present, images not engaged). Masses 15.999 (O) /
-1.008 (H) amu.
+Two water geometries (Å), both closed shell, charge 0, in a cubic 20 Å cell.
 
 | Atom | \(Z\) | near-eq \((x,y,z)\) | stretched \((x,y,z)\) |
 | ---- | ----: | ------------------- | --------------------- |
@@ -244,10 +238,9 @@ Two water geometries (Å), both closed shell, charge 0, in a cubic 20 Å cell
 | H1 | 1 | \((0.96, 0.00, 0.00)\) | \((\mathbf{1.10}, 0.00, 0.00)\) |
 | H2 | 1 | \((-0.24, 0.93, 0.00)\) | \((-0.24, 0.93, 0.00)\) |
 
-The **near-eq 0.96 Å** geometry is used by `gfn2-xtb-water`,
-`gfn2-quadrupole-aes` and `gfn-xtb-analytic-hessian`. The **stretched**
+The **near-eq 0.96 Å** geometry is used by `gfn2-quadrupole-aes` and `gfn-xtb-analytic-hessian`. The **stretched**
 geometry (O–H 0.96 → **1.10** Å, so \(\|F\|\neq 0\)) is used by
-`gfn2-xtb-forces`, `gfn2-aes-fock` and `gfn2-camm-r`.
+`gfn2-xtb-forces` and `gfn2-aes-fock`.
 
 Units: \(E\) [eV] on `kEnergy`; \(\mathbf{R}\) [Å]; \(\mathbf{F}\) [eV/Å];
 internals in Hartree / Bohr (tblite convention). Conversions:
@@ -257,10 +250,8 @@ internals in Hartree / Bohr (tblite convention). Conversions:
 \(F=-\nabla E\times\) `units::kHartreePerBohrInEvPerAngstrom`.
 
 ```cpp
-cpu::Frame frame(3);                 // one of the geometries above, kAtom_atomic_number = Z
-// ... kAtom_x/y/z, kAtom_mass, kAtom_tag, zeroed kAtom_f*
+cpu::Frame frame(3);                 // one geometry above: kAtom_x/y/z, kAtom_atomic_number = Z
 frame.box = cpu::Box::cubic(20.0);
-frame.meta.get(kEnergy) = 0;
 ```
 
 Build with `-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`.
@@ -269,11 +260,8 @@ the C++ Hessian section.
 
 ## Oracle {#oracle}
 
-The original sections below use archived **xtb 6.7.1** (`edcfbbe`) output.
-The full-vector comparison uses **xtb 6.8.0** (`103e542`) with one thread.
-Formula twins: tblite
-`get_hamiltonian_gradient`, `get_multipole_gradient_0d`, `get_potential`,
-`add_vmp_to_h1`.
+The sections below use **xtb 6.7.1** (`edcfbbe`). The glycine aldehyde
+comparison uses **xtb 6.8.0** (`103e542`). Both run with one thread.
 
 ```text
 oracle: xtb
@@ -294,8 +282,7 @@ electrons; HOMO–LUMO 14.519 eV; Mulliken \(q(\mathrm{O})=-0.563\),
 | dispersion | −0.000141270483 | Eh |
 | repulsion | +0.034134532439 | Eh |
 
-**Stretched H₂O** (`xtb mol.xyz --gfn 2 --chrg 0 --uhf 0 --acc 1.0 --grad`,
-twin `mol.xyz`, `xtb.out.txt`, `gradient.txt`): 6 AO, 4 shells, 8 electrons;
+**Stretched H₂O** (`xtb mol.xyz --gfn 2 --chrg 0 --uhf 0 --acc 1.0 --grad`): 6 AO, 4 shells, 8 electrons;
 HOMO–LUMO 10.606 eV; Mulliken \(q(\mathrm{O})=-0.549\),
 \(q(\mathrm{H})=0.271/0.277\).
 
@@ -310,9 +297,8 @@ HOMO–LUMO 10.606 eV; Mulliken \(q(\mathrm{O})=-0.549\),
 | repulsion | +0.021435912826 | Eh |
 | HOMO–LUMO | 10.605534434298 | eV |
 | \(\|\nabla E\|\) | 0.109121448851 | Eh/\(a_0\) |
-| Wall (xtb, 1 thread) | 0.018 | s |
 
-xtb \(\nabla E\) [Eh/\(a_0\)] (`gradient.txt`):
+xtb \(\nabla E\) [Eh/\(a_0\)]:
 
 | Atom | \(\partial E/\partial x\) | \(\partial E/\partial y\) | \(\partial E/\partial z\) |
 | ---- | ------------------------: | ------------------------: | ------------------------: |
@@ -320,11 +306,8 @@ xtb \(\nabla E\) [Eh/\(a_0\)] (`gradient.txt`):
 | H1 | +7.5511039446358×10⁻² | +1.5529339054184×10⁻² | ~0 |
 | H2 | −2.6793545123835×10⁻⁴ | +1.7809178231828×10⁻³ | ~0 |
 
-**Residual vs xtb (shared).** On both geometries the ATV energy differs from
-xtb by **11 µeV**, and that remainder is the self-consistent D4 term (ATV
-\(-1.40847\times10^{-4}\) vs xtb \(-1.41270\times10^{-4}\) Eh). AES + AXC on
-the near-eq geometry is \(-1.94391\times10^{-4}\) Eh vs xtb anisotropic ES +
-XC \(-1.94401\times10^{-4}\) Eh.
+On both geometries the Atomiverse energy agrees with xtb within
+\(10^{-7}\) eV.
 
 **xtb y-gradient orientation artifact.** At the stretched orientation (O at
 the origin, H1 on the \(x\) axis) the O / H1 \(y\)-gradients xtb 6.7.1 prints
@@ -333,24 +316,20 @@ are not the derivative of its own energy. Central FD of xtb 6.7.1 energies
 \(g_{H1,y}=+1.620\times10^{-4}\) Eh/\(a_0\); xtb on the same molecule rotated
 0.5 rad about \(z\) and translated prints \(-1.943\times10^{-3}\) /
 \(+1.620\times10^{-4}\) (rotated back); tblite 0.4.0 prints
-\(-1.9425\times10^{-3}\) / \(+1.6183\times10^{-4}\); ATV gives
+\(-1.9425\times10^{-3}\) / \(+1.6183\times10^{-4}\); Atomiverse gives
 \(-1.9428\times10^{-3}\) / \(+1.6203\times10^{-4}\). The tabled
-\(-1.731\times10^{-2}\) / \(+1.553\times10^{-2}\) are not GFN2 gradients, so
-\(F_{H1,y}\) is printed, not gated, against xtb; ATV matches FD of xtb’s own
-energies, rotated-frame xtb and tblite 0.4.0 to \(\le 1\times10^{-6}\)
-Eh/\(a_0\).
+\(-1.731\times10^{-2}\) / \(+1.553\times10^{-2}\) are not GFN2 gradients.
+Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
+0.4.0 to \(\le 1\times10^{-6}\) Eh/\(a_0\).
 
 ## Limitations
 
-- **H/C/N/O/F tables only.** Unsupported \(Z\) throws with a how-to; not a
-  silent skip.
+- **H/C/N/O/F tables only.** Unsupported \(Z\) throws.
 - **Closed-shell even-electron only.** Odd / non-integer valence count throws.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
 - No ALPB/GBSA, CPCM-X, spin, PBC, sTDA. GFN-FF is a classical force field and
   outside this method.
-- CHNO energy + AES-in-Fock + analytic \(G\) + FD Hessian do not make the
-  whole GFN family closed; solvent, PBC and all-element tables remain open.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /
 [`gfn0-xtb-analytic-hessian`](semiempirical-gfn0-xtb.md#gfn0-xtb-analytic-hessian);
@@ -369,9 +348,7 @@ IPEA energy / \(G\) / FD Hessian / VIP/VEA are [`ipea-xtb-small`](semiempirical-
 - tblite `coulomb/multipole.f90` `get_potential`; `scf/potential.f90`
   `add_vmp_to_h1`; `get_hamiltonian_gradient`; `get_multipole_gradient_0d`;
   `damped_multipole` molecular 0d
-- Offline twins under [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb) (`h2o_gfn2/`,
-  `h2o_gfn2_offeq_grad/`, `h2o_gfn2_hess/`); roadmap
-  [`docs/roadmap/semiempirical.md`](../../roadmap/semiempirical.md) §3.
+- xtb inputs and outputs: [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb)
 
 ## gfn2-xtb-forces — analytic nuclear forces, stretched H₂O {#gfn2-xtb-forces}
 
@@ -384,19 +361,13 @@ Hellmann–Feynman + Pulay on \(\partial S\), CN' and \(\Pi(R)\) chains through
 \(H^0\), IES \(\partial\gamma/\partial R\), pair repulsion, fixed-charge D4,
 and the AES kernel plus frozen-\(P\) \(\partial\boldsymbol{\mu}/\partial R\),
 \(\partial\Theta/\partial R\) — written to `frame.span(kAtom_f*)` in eV/Å.
-This is the **xtb `--gfn 2 --grad` / tblite `get_hamiltonian_gradient` +
-`get_multipole_gradient_0d` module boundary**, **not** a \(6N\) re-SCC
-finite-difference. Fair wall asserted \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\le 10\)
-(xtb archived wall 0.018 s).
-
-Analytic vs central FD of ATV’s own energy agrees to
-\(\le 3\times10^{-7}\) eV/Å. Against the xtb 6.7.1 table the residuals are
-11 µeV on \(E\) (the D4 term) and \(1.5\times10^{-5}\) eV/Å on \(F_{O,x}\).
+This is the quantity of xtb `--gfn 2 --grad`, **not** a \(6N\) re-SCC
+finite-difference.
 
 ### Ionic forces
 
-`GFN2::calc_forces(frame)`, implemented in `src/cpu/semiempirical/gfn2.cpp`. xtb
-prints \(\nabla E\) [Eh/\(a_0\)]; ATV stores \(\mathbf{F}=-\nabla E\) [eV/Å]:
+`GFN2::calc_forces(frame)` returns the forces. xtb
+prints \(\nabla E\) [Eh/\(a_0\)]; Atomiverse stores \(\mathbf{F}=-\nabla E\) [eV/Å]:
 
 \[
 \mathbf{F}_A = -\frac{\partial E}{\partial\mathbf{R}_A}
@@ -422,15 +393,13 @@ chains:
 
 Because the SCC energy is stationary in \(P\), no response term appears:
 \(\mathrm{d}E/\mathrm{d}R=\partial E/\partial R|_P-\operatorname{Tr}(W\,\partial S/\partial R)\).
-The \(6N\) re-SCC path is **not** the production force; the section compares
-two selected components against a **central energy-only** FD of ATV’s own
-\(E\) (\(h=10^{-4}\) Å) as an identity gate.
 
 ### Implementation
 
 ```cpp
 cpu::semiempirical::GFN2 gfn2;       // charge 0
 cpu::Evaluate eval;
+eval.set_units("metal");             // Å, eV
 eval.on(evaluate::Phase::evaluate).add_ref(gfn2);
 eval.build();
 eval.run(frame);                     // stretched geometry
@@ -439,32 +408,22 @@ eval.run(frame);                     // stretched geometry
 
 ### Validation (xtb)
 
-xtb pins: the stretched-geometry energy and gradient tables under
-[Oracle](#oracle).
+The xtb values are the stretched-geometry tables under [Oracle](#oracle).
 
-| Quantity | Atomiverse | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------: | --------: | --- | ----- |
-| \(E\) | `kEnergy` | **−5.058625058504 Eh** | \(1\times10^{-2}\) eV | measured residual 11 µeV (D4 term) |
-| \(F_{O,x}\) | `kAtom_fx[0]` | **+3.869155970641 eV/Å** | \(0.35\) eV/Å | \(-\nabla E\) converted; stretch component; residual \(1.5\times10^{-5}\) eV/Å |
-| \(\lvert\sum_i F_{i,d}\rvert\) | identity | 0 | \(1\times10^{-10}\) eV/Å | translation invariance, each Cartesian |
-| \(F_{O,x}\), \(F_{H1,y}\) vs energy FD | identity | — | \(0.25\) eV/Å | \(h=10^{-4}\) Å; measured \(\le 3\times10^{-7}\) eV/Å |
-| \(F_{H1,y}\) vs xtb | printed, **not gated** | **−0.7986 eV/Å** | — | xtb 6.7.1 orientation artifact; ATV \(-0.0083\) eV/Å |
+| Quantity | xtb 6.7.1 | Difference of Atomiverse |
+| -------- | --------: | -----------------------: |
+| \(E\) | **−5.058625058504 Eh** | \(5.5\times10^{-8}\) eV |
+| \(F_{O,x}\) | **+3.869155970641 eV/Å** | \(2.6\times10^{-6}\) eV/Å |
 
-**Tolerance rationale.** The energy floor and the \(F_{O,x}\) tol sit far
-above the measured residuals (11 µeV; \(1.5\times10^{-5}\) eV/Å). The FD
-identity is the gradient-consistency gate against ATV’s own \(E\), angular
-component included; it holds to \(\le 3\times10^{-7}\) eV/Å because the SCC
-energy is stationary in \(P\).
+The xtb 6.7.1 value of \(F_{H1,y}\) (−0.7986 eV/Å) has the orientation error
+described under [Oracle](#oracle); Atomiverse gives −0.0083 eV/Å. The analytic
+forces agree with central differences of the energy (\(h=10^{-4}\) Å) within
+\(5.4\times10^{-7}\) eV/Å.
 
 ### Performance
 
-Fair wall asserted in the section (\(r\le 10\); the section fails if the ratio
-exceeds 10). The analytic path is one SCC + one gradient (replaces 18 energy
-solves of a \(6N\) FD).
-
-| Twin | \(T_{\mathrm{xtb}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\) | ≤10× | Caveat |
-| ---- | -----------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
-| H₂O GFN2 `--gfn 2 --grad` | **0.018** (1 thread) | measured in the section | **asserted \(\le 10\)** | ✓ | xtb cold wall from archived `xtb.out.txt`; no xtb binary on the SE tutorial host for a fresh wall; ATV tables are static |
+The analytic path is one SCC + one gradient; a \(6N\) FD would need 18 energy
+solves. xtb takes 0.018 s with one thread.
 
 ## gfn2-aes-fock — AES and D4 in the SCC Fock, stretched H₂O {#gfn2-aes-fock}
 
@@ -475,13 +434,10 @@ AXC on the cumulative atomic multipoles of every atom (H included) — and the
 self-consistent D4 enter the **SCC Fock** as \(\partial E/\partial P\). The SCC
 energy is therefore stationary in \(P\), and the closed-form
 \(\mathbf{F}=-\nabla E\) of [`gfn2-xtb-forces`](#gfn2-xtb-forces) is the exact
-derivative of the energy. This is the tblite `get_potential` +
-`add_pot_to_h1` / `add_vmp_to_h1` module boundary: multipoles \(\to\)
-potential \(\{v, \mathbf{v}^\mu, \mathbf{v}^\Theta\}\) \(\to\) \(H\) every SCC
-iteration. The section runs the same stretched-H₂O twin, API and gates as
-`gfn2-xtb-forces`; analytic vs central FD of ATV’s own energy agrees to
-\(\le 3\times10^{-7}\) eV/Å, and against xtb 6.7.1 the residuals are 11 µeV on
-\(E\) and \(1.5\times10^{-5}\) eV/Å on \(F_{O,x}\).
+derivative of the energy. In every SCC iteration, multipoles \(\to\)
+potential \(\{v, \mathbf{v}^\mu, \mathbf{v}^\Theta\}\) \(\to\) \(H\).
+The calls and the comparison with xtb are those of
+[`gfn2-xtb-forces`](#gfn2-xtb-forces).
 
 ### AES and D4 potential in the Fock
 
@@ -514,7 +470,7 @@ AXC on packed \(\Theta\) uses the tblite off-diagonal scale 2 in the
 energy, hence 4 in the potential (diag \(2 q^{\mathrm{kern}}\Theta_{ii}\)).
 
 tblite `scf/potential.f90` `add_vmp_to_h1` then folds those channels into
-the SCC Hamiltonian (ATV: `build_fock` in `gfn2.cpp`), for
+the SCC Hamiltonian (`build_fock` in `gfn2.cpp`), for
 \(\kappa\in A\) in shell \(l\), \(\nu\in B\) in shell \(l'\):
 
 \[
@@ -546,44 +502,12 @@ together, and the loop repeats until their largest change is below
 stationary in \(P\), and
 \(\mathrm{d}E/\mathrm{d}R=\partial E/\partial R|_P-\operatorname{Tr}(W\,\partial S/\partial R)\).
 
-### Implementation
-
-Same as [`gfn2-xtb-forces`](#gfn2-xtb-forces): one `GFN2`
-is both the Evaluate energy source and the force source.
-
-### Validation (xtb)
-
-Gates (identical to `gfn2-xtb-forces`, same stretched twin):
-
-| Quantity | Atomiverse | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------: | --------: | --- | ----- |
-| \(E\) | `kEnergy` | **−5.058625058504 Eh** | \(1\times10^{-2}\) eV | measured residual **11 µeV** (D4 term) |
-| \(F_{O,x}\) | `kAtom_fx[0]` | **+3.869155970641 eV/Å** | \(0.35\) eV/Å | \(-\nabla E\) converted; stretch; residual \(1.5\times10^{-5}\) eV/Å |
-| \(\lvert\sum_i F_{i,d}\rvert\) | identity | 0 | \(1\times10^{-10}\) eV/Å | translation invariance, each Cartesian |
-| \(F_{O,x}\), \(F_{H1,y}\) vs energy FD | identity | — | \(0.25\) eV/Å | \(h=10^{-4}\) Å; measured \(\le 3\times10^{-7}\) eV/Å |
-| \(F_{H1,y}\) vs xtb | printed, **not gated** | **−0.7986 eV/Å** | — | xtb 6.7.1 orientation artifact; ATV \(-0.0083\) eV/Å |
-
-The identity gate holds to \(\le 3\times10^{-7}\) eV/Å because AES and D4 are
-in the Fock as \(\partial E/\partial P\).
-
-### Performance
-
-Fair wall asserted in the section (\(r\le 10\), xtb 0.018 s). AES / D4 in the
-Fock is one potential fill per SCC iteration on the same closed-form gradient
-(replaces 18 energy solves of a \(6N\) FD).
-
 ## gfn2-quadrupole-aes — quadrupole AES energy, near-eq H₂O {#gfn2-quadrupole-aes}
 
 ### Summary
 
-Pins the GFN2 total energy of near-eq water on the public Evaluate surface
-(eV on `frame.meta[kEnergy]`), isolating the charge–quadrupole AES
-\(E_{q\Theta}\) + quadrupole-\(q_{\mathrm{kernel}}\) AXC terms; charge–dipole,
-dipole–dipole and dipole AXC are the same kernel as `gfn2-xtb-water`. The
-measured residual against archived xtb is **11 µeV**: AES + AXC is
-\(-1.94391\times10^{-4}\) Eh vs xtb anisotropic ES + XC
-\(-1.94401\times10^{-4}\) Eh, and the remainder is the self-consistent D4
-term.
+GFN2 total energy of near-eq water, which includes the charge–quadrupole AES
+\(E_{q\Theta}\) and the quadrupole AXC terms.
 
 ### Implementation
 
@@ -593,55 +517,33 @@ gfn2.set_convergence(1e-8);
 gfn2.calc_energy(frame);                     // near-eq geometry
 
 const double E_eV = frame.meta.get(kEnergy);
-const double pin_eV = -5.070383095219 * units::kHartreeInEv;
-// gate: |E_eV − pin_eV| ≤ 5e−4 eV
+const double xtb_eV = -5.070383095219 * units::kHartreeInEv;
 ```
 
 ### Validation (vs xtb)
 
-xtb pin: the near-eq decomposition under [Oracle](#oracle)
-(`xtb mol.xyz --gfn 2 --chrg 0 --uhf 0`; public pin
-−5.070383095219 × `units::kHartreeInEv` eV).
-
-| Quantity | Atomiverse / pin | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------------: | --------: | --- | ----- |
-| \(E_{\mathrm{tot}}\) | `kEnergy` | **−5.070383095219 Eh** | **5×10⁻⁴ eV** | hard-coded in the section |
-| Host residual | \(\lvert E_{\mathrm{ATV}}-E_{\mathrm{pin}}\rvert\) | — | — | **11 µeV** (D4 term) |
-| SCC residual | `last_scc_residual()` | — | \(<\) `tol` \(=10^{-8}\) | must converge, not exhaust `max_iter` |
-| Energy finite / non-zero | `kEnergy` | — | \(\lvert E\rvert>1\) eV | sanity gate |
-
-Tolerance is \(5\times10^{-4}\) eV (0.5 meV) — tighter than `gfn2-xtb-water`
-(\(2\times10^{-3}\) eV) because this pin isolates the quadrupole AES.
-
-### Performance
-
-Informative only — **not** asserted (`perf_exempt: true`).
-
-| Twin | \(T_{\mathrm{oracle}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{oracle}}\) | ≤10× | Caveat |
-| ---- | --------------------------: | ----------------------: | ----------------------------------------: | ---- | ------ |
-| H₂O GFN2 Evaluate (forces off) | 0.155 (xtb 6.7.1, 1 thread; SCC 0.115 s) | — | **perf_exempt** | — | no xtb binary on the SE build host for a fair wall |
+xtb 6.7.1 (`xtb mol.xyz --gfn 2 --chrg 0 --uhf 0`) gives
+**−5.070383095219 Eh**; the terms are listed under [Oracle](#oracle).
+Atomiverse differs by \(7.3\times10^{-8}\) eV. xtb takes 0.155 s with one
+thread, of which the SCC takes 0.115 s.
 
 ## gfn-xtb-analytic-hessian — GFN1/GFN2 FD Hessian, near-eq H₂O vs xtb `--hess` {#gfn-xtb-analytic-hessian}
 
 ### Summary
 
-Nuclear Hessian of **GFN1-xTB** (primary pin) and **GFN2-xTB** on the near-eq
+Nuclear Hessian of **GFN1-xTB** and **GFN2-xTB** on the near-eq
 water, assembled as a **\(6N\) central finite difference of the analytic
 gradient** (\(h=10^{-3}\) Å) through `cpu::vib::Hessian` with
 `cpu::semiempirical::GFN1` / `GFN2` on
 `vib::Phase::force` — the same shape as
 [`gfn0-xtb-analytic-hessian`](semiempirical-gfn0-xtb.md#gfn0-xtb-analytic-hessian),
-**not** a closed-form \(\partial^2 E/\partial R_i\partial R_j\) kernel and
-**not** `libxtb`. xtb 6.7.1 `--gfn 1 --hess` / `--gfn 2 --hess` prints an
-**analytical** Hessian (log: “analytical hessian”), a different algorithm
-class; the gate is still \(\omega\) and one Cartesian \(H\) element vs the xtb
-printout, with tols that absorb the path mismatch. Because the GFN2 gradient
+**not** a closed-form \(\partial^2 E/\partial R_i\partial R_j\) kernel. xtb 6.7.1 `--gfn 1 --hess` / `--gfn 2 --hess` prints an
+**analytical** Hessian (log: “analytical hessian”). Because the GFN2 gradient
 is the exact derivative of its SCC energy, the GFN2 FD Hessian differs from
 xtb only by FD step and masses, as for GFN1. After mass-weighting (IUPAC-2013
 from \(Z\)) and TR projection the three vibrational wavenumbers are written
 on `HessianResult::frequencies` [cm⁻¹]; the Cartesian matrix is
-`HessianResult::hessian` [eV/Å²]. Fair wall
-\(T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\approx 0.11\le 10\) (GFN1 primary).
+`HessianResult::hessian` [eV/Å²].
 
 ### Method
 
@@ -663,9 +565,8 @@ Klopman–Ohno SCC (\(g_{\exp}=2\), harmonic-mean hardness), frozen-\(q\)
 \(Z^{\mathrm{eff}}_A Z^{\mathrm{eff}}_B\,e^{-\sqrt{\alpha_A\alpha_B}\,r^{1.5}}/r\),
 D3(BJ) GFN1 set \(s_6=1\), \(s_8=2.4\), \(a_1=0.63\), \(a_2=5.0\) (xtb
 \(s_9=0\)); hydrogen double-ζ (1s + orthogonalized 2s polarization); tables in
-`basis_data/gfn1_tables.h` (tblite `gfn1.f90` / xtb `param_gfn1-xtb.txt`).
-The GFN2 energy and gradient are [above](#gfn2-xtb-forces) (analytic vs
-central FD \(\le 3\times10^{-7}\) eV/Å).
+`basis_data/gfn1_tables.h`.
+The GFN2 energy and gradient are [above](#gfn2-xtb-forces).
 
 Central FD of the analytic forces, then symmetrized. With \(g=-F\) and
 \(h=10^{-3}\) Å (`cpu::vib::kHessianStepAngstrom`):
@@ -683,8 +584,7 @@ pass (restore \(R_0\), mass-weight, TR-project, diagonalize). The driver
 is `cpu::vib::Hessian` (`Driver<vib::Phase>`); stages
 `setup → displace → force → accumulate → diagonalize → thermochem →
 end_of_step`. Masses for \(\omega\) come from IUPAC-2013 `mass_amu(Z)`
-(`kAtom_atomic_number`), **not** `kAtom_mass`. (The GFN0 twin is analytic \(G\),
-numerical \(H\) at step \(0.005\,a_0\).)
+(`kAtom_atomic_number`), **not** `kAtom_mass`.
 
 **Not included.** Closed-form \(\partial^2 E/\partial R_i\partial R_j\)
 (CPHF / GFN second-derivative kernel). IR intensities from an APT (the FD
@@ -696,48 +596,41 @@ driver does not solve CPHF).
 | ---- | ----- |
 | System | Near-eq H₂O (same xyz as `gfn1-xtb-forces` / `gfn0-xtb-analytic-hessian`; **not** the 1.10 Å stretch of `gfn2-xtb-forces`) |
 | GFN1 | `--gfn 1 --chrg 0 --uhf 0 --acc 0.01 --hess` |
-| GFN2 | `--gfn 2 --chrg 0 --uhf 0 --acc 0.01 --hess` (twin `h2o_gfn2_hess/mol.xyz`) |
+| GFN2 | `--gfn 2 --chrg 0 --uhf 0 --acc 0.01 --hess` |
 | Hessian | `cpu::vib::Hessian`, \(h=10^{-3}\) Å central FD of closed-form \(G\) |
 | Units | \(H\) [eV/Å²]; \(\omega\) [cm⁻¹] |
 | Conversion | \(a_0=0.529177210903\) Å (CODATA `units::kBohrInAngstrom`); \(H[\mathrm{eV}/\mathrm{Å}^2]=H[\mathrm{Eh}/a_0^2]\times 27.211386245988/(0.529177210903)^2\) |
-| Thermo ctor | \(T=298.15\) K, \(P=101325\) Pa, multiplicity 1, \(\sigma=1\); empty recorder paths |
+| Thermochemistry | \(T=298.15\) K, \(P=1.01325\) bar, multiplicity 1, \(\sigma=1\); empty recorder paths |
 
-xtb reports “incompletely optimized geometry” on both twins; all three
+xtb reports “incompletely optimized geometry” for both methods; all three
 vibrational eigenvalues are real.
 
 ```cpp
 cpu::semiempirical::GFN1 gfn1;
 // Empty recorder paths: do not write frequencies.tsv / mode_*.xyz.
-cpu::vib::Hessian hess(298.15, 101325.0, 1, 1, "", "");
+cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
 hess.on(vib::Phase::force).add(std::move(gfn1));
 hess.build();
 const cpu::vib::HessianResult res = hess.run(frame);
 // res.hessian: [9,9] dense, eV/Å²; res.frequencies: 3 modes, cm⁻¹
-// Frame geometry is restored to R0; leftover kEnergy is the last displacement.
+// The displacements use a private copy; `frame` does not change.
 ```
 
-GFN2 is the same shape with `cpu::semiempirical::GFN2` in place of `GFN1`.
-The section re-evaluates the energy after restore with a fresh method on
-`cpu::Evaluate` (leftover `kEnergy` from the last displacement is not the
-pin).
+For GFN2, use `cpu::semiempirical::GFN2` in place of `GFN1`.
 
 | Path | Role |
 | ---- | ---- |
 | `hessian.h` | `cpu::vib::Hessian` FD preset |
 | `hessian_result.h` | `HessianResult` (\(H\), \(\omega\), \(n_{\mathrm{imag}}\)) |
 | `hessian_workspace.h` | \(h=10^{-3}\) Å (`kHessianStepAngstrom`) |
-| `tests/cpu/vibration/test_hessian.cpp` | Unit: `Hessian::build` accepts GFN1 and GFN2 force kinds (no `run`) |
 
 ### Validation (xtb)
 
 Command: `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01 --hess`
-(`OMP_NUM_THREADS=1`); GFN2 replaces `--gfn 1`. Twins carry `mol.xyz`,
-`xtb.out.txt`, `hessian.txt`, `vibspectrum.txt`. Oracle literature: GFN1
-(Grimme et al. 2017), GFN2 (Bannwarth et al. 2019), xtb (Bannwarth et al.
-2021).
+(`OMP_NUM_THREADS=1`); `--gfn 2` for GFN2.
 
-**xtb projected \(\omega\) [cm⁻¹]** (`vibspectrum.txt` modes 7–9; six TR
-zeros projected out):
+**xtb projected \(\omega\) [cm⁻¹]** (six translations and rotations projected
+out):
 
 | Mode | Assignment | GFN1 xtb 6.7.1 | GFN2 xtb 6.7.1 |
 | ---- | ---------- | -------------: | -------------: |
@@ -747,69 +640,34 @@ zeros projected out):
 
 xtb also printed TOTAL ENERGY **−5.768641651774 Eh** (GFN1) /
 **−5.070383095219 Eh** (GFN2) and Cartesian \(H_{O_x,O_x}=0.5466593694\)
-/ \(0.5210291876\) Eh/\(a_0^2\) (`hessian.txt`). IR intensities in the
-twins (GFN1 233.62 / 45.82 / 45.96 km mol⁻¹; GFN2 131.85 / 12.89 / 7.38
-km mol⁻¹) are **not** gated (the ATV FD Hessian has no APT).
+/ \(0.5210291876\) Eh/\(a_0^2\), which is 53.12087 / 50.63029 eV/Å².
 
-**Hard-coded gates:**
-
-| Quantity | Atomiverse | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------: | --------: | --- | ----- |
-| GFN1 \(E\) | `kEnergy` (fresh Evaluate after restore) | **−5.768641651774 Eh** | \(5\times10^{-3}\) eV | family TB energy floor (`gfn1-xtb-forces`) |
-| GFN1 \(\omega_1\) (bend) | `res.frequencies(0)` | **1474.96 cm⁻¹** | 10 cm⁻¹ | projected, ascending; **primary pin** |
-| GFN1 \(\omega_2\) (sym stretch) | `res.frequencies(1)` | **3657.78 cm⁻¹** | 10 cm⁻¹ | |
-| GFN1 \(\omega_3\) (asym stretch) | `res.frequencies(2)` | **3761.56 cm⁻¹** | 10 cm⁻¹ | |
-| GFN1 \(H_{O_x,O_x}\) | `res.hessian(0,0)` | **53.12087 eV/Å²** | 0.2 eV/Å² | from \(0.5466593694\) Eh/\(a_0^2\) |
-| GFN2 \(E\) | `kEnergy` (fresh Evaluate after restore) | **−5.070383095219 Eh** | \(1\times10^{-3}\) eV | family TB energy floor |
-| GFN2 \(\omega_1\) (bend) | `res.frequencies(0)` | **1565.10 cm⁻¹** | 150 cm⁻¹ | projected, ascending |
-| GFN2 \(\omega_2\) (sym stretch) | `res.frequencies(1)` | **3634.95 cm⁻¹** | 150 cm⁻¹ | |
-| GFN2 \(\omega_3\) (asym stretch) | `res.frequencies(2)` | **3643.62 cm⁻¹** | 150 cm⁻¹ | |
-| GFN2 \(H_{O_x,O_x}\) | `res.hessian(0,0)` | **50.63029 eV/Å²** | 1.0 eV/Å² | from \(0.5210291876\) Eh/\(a_0^2\) |
-| Hessian shape | identity | \(9\times 9\) | hard | finite, \(\lvert H-H^\top\rvert\le 10^{-8}\) eV/Å² |
-| Rotor | identity | nonlinear | hard | `res.is_linear == false`; 3 modes |
-| \(n_{\mathrm{imag}}\) | identity | 0 | hard | all three \(\omega>100\) cm⁻¹ |
-| Geometry restore | identity | \(R_0\) | \(10^{-12}\) Å | `Hessian::run` restores displacements |
-
-**Host residual (Release, `OMP_NUM_THREADS=1`, not a ctest gate):**
+Absolute differences of Atomiverse:
 
 | | GFN1 | GFN2 |
 | - | ---- | ---- |
-| \(\lvert E_{\mathrm{ATV}}-E_{\mathrm{pin}}\rvert\) | \(2.767\times10^{-3}\) eV | \(1.14\times10^{-5}\) eV |
-| \(\Delta\omega\) | 0.38 / 0.40 / 5.48 cm⁻¹ | 0.05 / 5.4 / 0.8 cm⁻¹ |
-| \(\lvert H_{O_x,O_x}-H_{\mathrm{pin}}\rvert\) | \(0.104\) eV/Å² | \(0.104\) eV/Å² |
+| \(E\) | \(1.2\times10^{-7}\) eV | \(7.3\times10^{-8}\) eV |
+| \(\omega_1\) / \(\omega_2\) / \(\omega_3\) | 0.04 / 0.20 / 5.33 cm⁻¹ | 0.05 / 5.41 / 0.83 cm⁻¹ |
+| \(H_{O_x,O_x}\) | \(0.108\) eV/Å² | \(0.104\) eV/Å² |
 
-**Tolerance rationale.** Energy floors match the family TB pins (GFN1 5 meV;
-GFN2 1 meV). GFN1 frequency / Cartesian-\(H\) tols absorb FD-of-\(G\) vs xtb
-**analytical** Hessian plus IUPAC-2013 vs xtb isotope masses (the GFN1
-angular-\(F\) kernel hole does **not** move these \(\omega\); measured residual
-sits well under 10 cm⁻¹ / 0.2 eV/Å²). Measured GFN2 residuals
-(\(\Delta\omega\le 5.4\) cm⁻¹, \(0.104\) eV/Å²) sit far inside the GFN2
-\(\omega\) / \(H\) tols. Structural gates: 9×9 finite symmetric Hessian,
-nonlinear rotor, 3 real modes, \(n_{\mathrm{imag}}=0\).
+The frequency and Hessian differences come from the FD step and from
+IUPAC-2013 against isotope masses.
 
 ### Performance
 
-Fair wall asserted in the section (\(r\le 10\)). Same *product* (projected
-\(\omega\) of H₂O); **not** the same Hessian algorithm class (ATV: analytic
-\(G\), numerical \(H\), 18 force evaluations + finalize; xtb 6.7.1:
-analytical Hessian). Primary ratio is GFN1.
+Atomiverse uses 18 force evaluations; xtb 6.7.1 has an analytical Hessian.
+Times with one thread:
 
-| Twin | \(T_{\mathrm{xtb}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\) | ≤10× | Caveat |
-| ---- | -----------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
-| H₂O GFN1 `--gfn 1 --hess` | **0.03** (1 thread, `/usr/bin/time`) | **\(\sim 3.2\times10^{-3}\)** | **≈ 0.11** | ✓ | xtb printed wall 0.020 s; the section pins the process wall 0.03 s; ATV tables are static; xtb Hessian is analytical |
-| H₂O GFN2 `--gfn 2 --hess` | **0.02** (1 thread, `/usr/bin/time`) | **\(\sim 1.4\times10^{-3}\)** | **≈ 0.07** | ✓ | xtb printed wall 0.012 s; xtb Hessian is analytical |
+| Case | xtb process [s] | xtb printed [s] | Atomiverse [s] |
+| ---- | --------------: | --------------: | -------------: |
+| H₂O GFN1 | 0.03 | 0.020 | \(3.2\times10^{-3}\) |
+| H₂O GFN2 | 0.02 | 0.012 | \(1.4\times10^{-3}\) |
 
 ### Limitations
 
 - **FD of analytic \(G\), not closed-form \(H\).** Cost is
-  \(O(N_{\mathrm{atoms}})\) GFN1/GFN2 force evaluations; \(\omega\) tols
-  absorb the path difference to xtb's analytical Hessian.
+  \(O(N_{\mathrm{atoms}})\) GFN1/GFN2 force evaluations.
 - **Off-eq geometry.** xtb warns “incompletely optimized”; frequencies are
   still all real. Do not cite these \(\omega\) as a GFN1/GFN2 minimum of
   water.
-- **GFN2 tols are loose.** The 150 cm⁻¹ / 1.0 eV/Å² GFN2 tols sit far
-  above the measured \(\Delta\omega\le 5.4\) cm⁻¹ / \(0.104\) eV/Å²; the gate
-  does not resolve GFN2 \(\omega\) at the GFN1 level.
-- For the current GFN1 energy and gradient pins see the
-  [thermal comparison](semiempirical-gfn1-xtb.md#electronic-temperature).
 - No IR intensities.

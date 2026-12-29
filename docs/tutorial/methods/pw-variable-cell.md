@@ -22,7 +22,7 @@ Diamond Si (2-atom fcc primitive), ONCVPSP-LDA NC-UPF, incomplete tutorial
 basis (\(E_\mathrm{cut}=15\) Ry, \(2\times2\times2\) MP). The expanded start
 \(a_0=5.58\) Å shrinks toward the ATV zero-stress basin \(a^\*=5.510\) Å.
 Absolute \(a^\*\) / energy are **not** a CP2K Quickstep GTH twin — the CP2K
-run is methodology input only. Performance: **`perf_exempt`**.
+run is methodology input only.
 
 ### Method
 
@@ -86,11 +86,20 @@ smearing. **BZ sampling.** Uniform Monkhorst–Pack mesh (\(2\times2\times2\)).
 constexpr double kA0 = 5.58;      // start expanded [Å]
 constexpr double kStol = 1.5e-2;  // residual stress gate [eV/Å³]
 
-cpu::Frame frame(2);
-set_diamond_si(frame, kA0);       // fcc primitive: type 14, mass 28.0855,
-                                  // atom 1 at (a/4.0)(1,1,1), cell (a/2)(0,1,1)…
+cpu::Frame frame(2);               // fcc primitive cell, two Si atoms
+for (int i = 0; i < 2; ++i) {
+    frame.span(kAtom_atomic_number)[i] = 14;
+    frame.span(kAtom_mass)[i] = 28.0855;
+    frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = i * kA0 / 4.0;
+}
+const double h = kA0 / 2.0;
+Mat3 lattice;                      // (0,h,h), (h,0,h), (h,h,0)
+lattice(0, 0) = 0; lattice(0, 1) = h; lattice(0, 2) = h;
+lattice(1, 0) = h; lattice(1, 1) = 0; lattice(1, 2) = h;
+lattice(2, 0) = h; lattice(2, 1) = h; lattice(2, 2) = 0;
+frame.box.set_cell(lattice);
 
-PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
+PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
           cpu::xc::XCType::LSDA};
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
@@ -159,18 +168,7 @@ an offline **CELL_OPT methodology** twin only (GTH ≠ ONCV).
 
 **CP2K note.** Quickstep bulk-Si CELL_OPT uses **GTH-PADE + DZVP-GTH**, not
 ONCV plane-wave, so absolute \(a^\*\) / energy are **not** comparable to this
-NC-UPF twin. Methodology input (KEEP_ANGLES / KEEP_SYMMETRY / FIXED_ATOMS,
-\(2\times2\times2\), start \(a_0=5.55\) Å), offline wall / workflow only:
-
-```bash
-module load buildenv-gcc/2026.03-mpich
-export CP2KROOT=…/CP2K/2026.1-…   # site install
-export CP2K_DATA_DIR=$CP2KROOT/share/cp2k/data
-export PATH=$CP2KROOT/bin:$PATH
-export OMP_NUM_THREADS=4
-mpirun -np 1 cp2k.psmp -i si_cellopt.inp -o cellopt.out
-# wall only — absolute a* not comparable to NC-UPF
-```
+NC-UPF twin.
 
 **EOS context (not the hard \(a^\*\) pin).**
 
@@ -182,10 +180,7 @@ mpirun -np 1 cp2k.psmp -i si_cellopt.inp -o cellopt.out
 
 ### Performance
 
-**`perf_exempt`**: there is no fair NC-UPF PW CELL_OPT twin (CP2K Quickstep
-GTH-PADE ≠ ONCV PW; absolute \(a^\*\) is not a CP2K digit twin), so
-\(T_\mathrm{cp2k}\), the ratio and the ≤10× check are n/a. ATV wall
-(informative, ≤3 force launches): **50.2 s** (Release, OMP=8), inside the
+ATV wall (informative, ≤3 force launches): **50.2 s** (Release, OMP=8), inside the
 ≤ 60 s single-rank CPU budget.
 
 ### Limitations

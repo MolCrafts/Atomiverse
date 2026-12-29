@@ -30,6 +30,7 @@ supply a neighbor list covering the cutoff. For example, with types 0 and 1
 and lengths in the run's units, use
 
 ```cpp
+ATV::cpu::Evaluate driver;
 driver.set_neighbor(ATV::cpu::NeighborList<>{5., .3});
 driver.set_evaluator(ATV::cpu::PairLJPME{
     {{0, 0, .7, 1.1}, {1, 1, 1.3, .95}}, 5., .67, {24, 20, 30}, 6,
@@ -77,7 +78,7 @@ eval.run(f);
 
 ### Variable-cell minimization
 
-Use the C++ cell optimizers with a periodic Frame, a positive volume and
+Use the cell optimizers with a periodic Frame, a positive volume and
 an evaluator that supplies the extensive virial. Omit `atoms.fixed`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
 requires an orthorhombic box and at least one active axis. Use the same

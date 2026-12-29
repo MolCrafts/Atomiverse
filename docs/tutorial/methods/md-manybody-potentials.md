@@ -11,6 +11,7 @@ lookup constructors that throw on an untabulated `(element, name)` pair:
 
 ```cpp
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, true});
 eval.on(evaluate::Phase::evaluate)
     .add(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, cutoff});
@@ -19,10 +20,10 @@ eval.build();
 eval.run(frame);                       // writes kEnergy [eV]
 ```
 
-Record of the comparison with the reference program: [`regressions/md/manybody-potentials/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/manybody-potentials). The oracle of
-both sections is `literature`: the fit targets of the published
-parameterizations. Forces are gated against finite differences of the same
-energies by the unit tests, not by the case.
+Record of the comparison with the reference program: [`regressions/md/manybody-potentials/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/manybody-potentials). The
+references of the two sections below are the fit targets of the published
+parameterizations. The unit tests check the forces against finite differences
+of the energies.
 
 ## Scope
 
@@ -34,11 +35,12 @@ energies by the unit tests, not by the case.
 - **Stillinger–Weber** needs every neighbour of a centre for the angular term,
   so it requests a full neighbour list and selects each two-body pair once by
   tag. The style runs under MPI.
-- Choose a built-in parameter table. The constructors do not read potential files.
+- **EAM** and **Stillinger–Weber** use built-in parameter tables. The
+  constructors do not read potential files.
 
 ## Evaluate a Stillinger–Weber cluster in Python
 
-Python Evaluate requires metal units (Å and eV) and rejects other styles at build time. The silicon table treats every atom as Si.
+Stillinger–Weber requires metal units (Å and eV) and rejects other styles at build time. The silicon table treats every atom as Si.
 For GaN, set `atomic_number` to 31 for Ga and 7 for N on every row.
 The force-field index `type_id` does not select the species.
 
@@ -149,8 +151,8 @@ Sutton–Chen copper (\(n=9\), \(m=6\), \(\varepsilon = 1.2382\times10^{-2}\) eV
 fit targets within 2 %: \(a_0 = 3.61\) Å (measured 3.6121 Å) and
 \(E_{\mathrm{coh}} = 3.54\) eV/atom (measured 3.4828 eV). The cohesive energy
 is low by construction: the power-law form has no intrinsic range, so a finite
-cutoff truncates density and binding. The oracle record gives the cutoff
-convergence and the tolerance argument.
+cutoff truncates density and binding. The linked record gives the cutoff
+convergence.
 
 ## sw_si — Stillinger–Weber silicon {#sw_si}
 

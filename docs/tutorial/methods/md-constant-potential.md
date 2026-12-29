@@ -45,15 +45,12 @@ category and never a charge solve inside `KSpace*`:
   `cpu::md::FixFreeze` (immobile walls), the piston and predictor members, and
   the `updates_owned_charges()` halo protocol.
 
-All sections run on the CPU backend (CPU login environment
-`buildenv-gcc/2026.03-mpich`; `REQUIRES MD`, plus `KSPACE` for the PME
-sections). Constant-charge control (`add_electrode_charge`)
+The sections below use the CPU backend and need `-DATV_BUILD_MD=ON`, and
+`-DATV_BUILD_KSPACE=ON` where they use PME. Constant-charge control
+(`add_electrode_charge`)
 is on [constant-charge electrodes](md-constant-charge.md#const-charge-electrode);
 Thomas–Fermi metallicity (`set_thomas_fermi`) on
-[Thomas–Fermi electrodes](md-thomas-fermi.md#thomas-fermi-electrode). The case
-also runs the sections `const-pot-tip4p-edl`, `nanoporous-carbon-const-pot`,
-`electrode-atom-forces` and `global-electroneutrality-bo`, whose oracle records
-live only in the case `REFERENCE.md`.
+[Thomas–Fermi electrodes](md-thomas-fermi.md#thomas-fermi-electrode).
 
 Record of the comparison with the reference program: [`regressions/md/constant-potential/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-potential).
 
@@ -61,7 +58,7 @@ Record of the comparison with the reference program: [`regressions/md/constant-p
 
 Siepmann–Sprik Gaussian electrode charges of width \(\eta\) [1/Å]. For
 electrode atoms \(i,j\) the elastance (potential response) matrix elements are
-(metal units, \(k_e =\) `units::coulomb` \(= 14.399645\) eV·Å/e²):
+(\(k_e\) is the run's Coulomb constant, 14.399645 eV·Å/e² in metal units):
 
 \[
 A_{ii} = k_e\,\eta\sqrt{\frac{2}{\pi}}
@@ -86,15 +83,14 @@ projection
 Q = \Bigl(A^{-1} - \frac{A^{-1}ee^{\mathsf T}A^{-1}}{e^{\mathsf T}A^{-1}e}\Bigr)(\Psi - b)
 \]
 
-so \(\sum_i Q_i = 0\). The dense path uses a Cholesky / SPD inverse
-(`src/cpu/dynamics/const_pot_bo.cpp`); residual and group totals are
-diagnostics on the component.
+so \(\sum_i Q_i = 0\). The default solver is a dense Cholesky factorization;
+residual and group totals are diagnostics on the component.
 
 **One-argument constructor.** \(A\) and \(b\) use **real-space 2D \(xy\) Gaussian
 lattice images** with half-range `xy_image_range()` (0 = primary cell /
 min-image). The truncated image sum
 converges to the 2D-periodic elastance only as \(O(1/R)\), so each section
-states the image range it runs and how far that sits from the oracle.
+states the image range it runs and how far that sits from the reference.
 
 ## Open-z Ewald cell
 
@@ -156,33 +152,26 @@ shift, while `constrained_residual` removes it. `ElastanceObserver`
 reports the spectral condition on neutral charge variations (one for
 a single site). `matrix_condition` remains the diagonal diagnostic.
 
-## Oracles
+## References of the numbers
 
-- **LAMMPS** wherever the feature overlaps the ELECTRODE package or core
-  LAMMPS (BO plate, charge sums, `fix setforce 0`). The local `lmp` lacks
-  `PKG_ELECTRODE`, so ELECTRODE pins come from the package's shipped logs.
-- **MetalWalls** release 20.05, git `c8ad175d`, run offline for MetalWalls-only
-  physics (CG electrodes, ASPC, per-electrode \(\eta\), piston, PIM ⊕ electrode,
-  EDL boxes). Pins are numbers the binary printed (`total_charges.out`,
-  `charges.out`, `electrode_forces.out`); MetalWalls' atomic unit of charge is
-  e, so the unit work is on the inputs only. Values that re-implement
-  `ConstPotBO`'s own truncated sum are a self-golden, never a pin.
+- **LAMMPS** ELECTRODE package for the BO plate, from its shipped logs, and
+  core LAMMPS for charge sums and `fix setforce 0`.
+- **MetalWalls** release 20.05, git `c8ad175d`, for CG electrodes, ASPC,
+  per-electrode \(\eta\), piston, PIM ⊕ electrode and EDL boxes. Pins are numbers
+  the binary printed (`total_charges.out`, `charges.out`,
+  `electrode_forces.out`).
 - **Literature / analytic** where no binary applies (halo invariant, Gaussian
   kernels).
 
-No oracle binary is ever launched from ctest.
-
 ## Common limitations
 
-- **Truncated real-space elastance.** Real-space Gaussian + 2D \(xy\) images;
-  no full electrode Ewald / MetalWalls reciprocal matrix.
+- **Truncated real-space elastance** with the one-argument constructor:
+  Gaussian kernels with direct 2D \(xy\) images. The
+  [open-z Ewald cell](#open-z-ewald-cell) has no such truncation.
 - **Fully periodic ATV box.** LAMMPS slabs use `boundary p p f`; ATV shifts
   \(z\) into \((0,L_z)\) so VelocityVerlet PBC does not wrap the slab.
 - **Dense \(O(N_{\mathrm{elec}}^3)\) default solve** and
-  \(O(N_{\mathrm{elec}}^2 R^2)\) matrix build; CG and ASPC serve larger walls.
-- **Frozen-wall default.** For moving electrodes or a changing cell, call
-  `set_rebuild_matrix_every_step(true)`.
-  Otherwise the solver reuses factors for the original geometry.
+  \(O(N_{\mathrm{elec}}^2 R^2)\) matrix build; use CG and ASPC for larger walls.
 
 ## Mixed control
 
@@ -232,7 +221,7 @@ int main() {
 ```
 
 See the [electrode roadmap](../../roadmap/electrodes.md) for backend
-coverage. The public replay in
+coverage. The program
 [`md/constant-potential/const-pot-bo-constrained.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-potential/const-pot-bo-constrained.cpp) shows both
 namespace choices and checks the resulting charges and energy.
 
@@ -310,7 +299,7 @@ const double q_bot = conp.total_charge(0);  // [e]
 const double q_top = conp.total_charge(1);  // [e]
 ```
 
-### Oracle
+### Reference
 
 LAMMPS **3 Nov 2022**, ELECTRODE package example
 `examples/PACKAGES/electrode/madelung` (`in.ewald-ew3dc`, `plate_cap.py`), log
@@ -320,10 +309,10 @@ LAMMPS **3 Nov 2022**, ELECTRODE package example
 
 ### Accuracy
 
-| Quantity | Atomiverse gate / pin | LAMMPS pin | Tol | Notes |
+| Quantity | Atomiverse check / pin | LAMMPS pin | Tol | Notes |
 | -------- | --------------------: | ---------: | --- | ----- |
 | \(Q_{\mathrm{top}}\) [e] | within **1%** of pin | **+0.279214485147238** | rel ≤ **0.01** | 2D-image \(A\) vs full Ewald electrode |
-| \(Q_{\mathrm{bot}}\) [e] | opposite of top under neutrality | **−0.279214485147238** | — | pin log; regression checks sign |
+| \(Q_{\mathrm{bot}}\) [e] | opposite of top under neutrality | **−0.279214485147238** | — | sign checked |
 | \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-10}\) | ~0 (`symm on`) | **1e-10** | electroneutrality residual |
 | \(\mathrm{sign}(Q_{\mathrm{top}})\) | \(+1\) at \(\Delta\Psi=+1\) V | \(+\) | exact | capacitive polarity |
 | Electrolyte \(q\) | unchanged \(\{+0.5,-0.5\}\) | fixed | exact write-back | only electrode rows rewritten |
@@ -333,34 +322,13 @@ LAMMPS **3 Nov 2022**, ELECTRODE package example
 lattice sum `plate_cap.py` in the same LAMMPS example directory (metal units,
 image range ≳ 200) gives \(Q_{\mathrm{top}}^{\mathrm{Madelung}} \approx
 +0.27941\,e\) — relative difference vs the Ewald-electrode log pin ≈ **0.07%**.
-The 1% gate is therefore dominated by the missing reciprocal electrode matrix,
-not by a wrong BO equation.
-
-### Offline pin repro (never ctest)
-
-```bash
-# Requires LAMMPS built with -D PKG_ELECTRODE=ON
-cd $LAMMPS_DIR/examples/PACKAGES/electrode/madelung
-lmp -in in.ewald-ew3dc
-# thermo: pe c_qbot c_qtop at step 0
-```
-
-### Performance
-
-`perf_exempt`: the local LAMMPS binary lacks the ELECTRODE package, so there is
-no fair twin binary for `fix electrode/conp`.
-
-### Limitations
-
-- ~1% level mismatch vs `ewald/electrode` pins on small cells from the
-  real-space elastance — the gate is set accordingly.
-- No fair speed ratio until ELECTRODE-enabled LAMMPS is on the pin host.
+The 1% tolerance therefore covers the missing reciprocal electrode matrix.
 
 ## const-pot-cg-large-electrode — CG solve, multi-site plate {#const-pot-cg-large-electrode}
 
 `cpu::md::ConstPotCG` solves the same \(A Q = \Psi - b\) (plus neutrality
-projector) with **Jacobi-preconditioned conjugate gradient** (`pcg_solve_`,
-relative residual tolerance `tol`, cap `max_iter`) instead of a dense
+projector) with **Jacobi-preconditioned conjugate gradient**
+(`set_convergence`, `set_max_iter`) instead of a dense
 inverse; it keeps the dense row-major \(A\). Same physics matrix → CG and BO
 site charges must agree to machine-relevant tolerances. The section pins a
 primary-cell \(Q_{\mathrm{top}}\) against MetalWalls and checks CG ≡ dense BO
@@ -372,7 +340,7 @@ on a \(4\times 4\) planar capacitor per wall (\(N_{\mathrm{elec}}=32\)) sharing
 | Item | Setting |
 | ---- | ------- |
 | Geometry (large) | Bottom/top walls: \(4\times 4\) grids at \(z=\{8,12\}\) Å; electrolyte \(\pm 0.5\,e\) at box-center \(xy\), \(z=\{9,11\}\) Å |
-| \(N_{\mathrm{elec}}\) | **32** (16 + 16); gate \(\ge 18\) |
+| \(N_{\mathrm{elec}}\) | **32** (16 + 16) |
 | Box | \(L_x=L_y=4\) Å, \(L_z=20\) Å, orthorhombic, fully periodic ATV |
 | Applied \(\Psi\) | \(\Psi_{\mathrm{bot}}=0\) V, \(\Psi_{\mathrm{top}}=1\) V |
 | Gaussian width | \(\eta = 2.0\) Å⁻¹ |
@@ -394,20 +362,21 @@ cg.set_convergence(1e-14);
 cg.set_max_iter(2000);
 
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/12.0});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
 sim.set_observer_ref(cg);
 sim.build();
 sim.run(frame, /*nsteps=*/1);
 
 const double q_top = cg.total_charge(1);  // [e]
 const int iters = cg.cg_iterations();
-// Dual twin: cpu::md::ConstPotBO bo(2.0) with the same electrodes on a
-// second Frame; assert max_i |Q_i^CG - Q_i^BO| <= 1e-8 e.
+// A cpu::md::ConstPotBO bo(2.0) with the same electrodes on a second Frame
+// gives the same site charges to 1e-8 e.
 ```
 
-### Oracle
+### Reference
 
 **MetalWalls** `c8ad175d` (`num_pbc 2`, `num_steps 0`,
 `electrode_charges cg 1.0e-14 2000`, `charge_neutrality true electrodes`,
@@ -417,17 +386,14 @@ the \(k_z\) integral at spacing \(2\pi/L_z\)). At \(L = L_z = 1600\) Å
 MetalWalls prints \(Q_{\mathrm{top}} = 0.2717535546806\) e; the lateral
 \(1/L^3\) convergence extrapolates to
 \(Q_{\mathrm{top}}^{\mathrm{MW}}(\text{isolated}) = 0.2717535549687\) e.
-ATV prints 0.2717535558024 e (\(3.07\times10^{-9}\) rel); the residual is the
-truncated `units::coulomb` literal — with the exact
-\(k_e = 14.399645478456\) eV·Å the same formula gives 0.271753554945 e.
+ATV prints 0.271753554945 e (\(9\times10^{-11}\) relative).
 
 ### Accuracy
 
-| Quantity | Atomiverse gate / pin | Twin / pin | Tol | Notes |
+| Quantity | Atomiverse check / pin | Twin / pin | Tol | Notes |
 | -------- | --------------------: | ---------: | --- | ----- |
-| \(N_{\mathrm{elec}}\) | \(\ge 18\) (product: **32**) | geometry | exact | \(4\times 4\) per wall |
-| \(\max_i \lvert Q_i^{\mathrm{CG}} - Q_i^{\mathrm{BO}}\rvert\) [e] | \(\le 10^{-8}\) | dense BO dual | **1e-8** | site-wise dual twin |
-| \(\lvert Q_{\mathrm{group}}^{\mathrm{CG}} - Q_{\mathrm{group}}^{\mathrm{BO}}\rvert\) [e] | \(\le 10^{-8}\) | dense BO dual | **1e-8** | bot and top groups |
+| \(\max_i \lvert Q_i^{\mathrm{CG}} - Q_i^{\mathrm{BO}}\rvert\) [e] | \(\le 10^{-8}\) | dense BO | **1e-8** | site-wise |
+| \(\lvert Q_{\mathrm{group}}^{\mathrm{CG}} - Q_{\mathrm{group}}^{\mathrm{BO}}\rvert\) [e] | \(\le 10^{-8}\) | dense BO | **1e-8** | bot and top groups |
 | \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-10}\) | ~0 (`symm`) | **1e-10** | electroneutrality residual |
 | Primary \(Q_{\mathrm{top}}\) [e] | within **1e-6** of pin | **0.27175356** (MetalWalls) | abs \(\le\) **1e-6** | 2-elec madelung, image range 0 |
 | Electrolyte \(q\) | unchanged \(\{+0.5,-0.5\}\) | fixed | exact write-back | only electrode rows rewritten |
@@ -445,7 +411,6 @@ MetalWalls `c8ad175d` vs ATV on the same 32-site box, single rank,
 MetalWalls' wall includes MPI start-up and Ewald k-tables and computes the
 converged 2D-Ewald elastance, while ATV computes only the min-image truncation
 (32-site CG solve 0.032 ms, dense BO 0.203 ms); it is not an algorithmic win.
-The binary also prints internal `wall_ms CG` / `wall_ms BO`.
 
 ### Limitations
 
@@ -453,7 +418,7 @@ The binary also prints internal `wall_ms CG` / `wall_ms BO`.
   check, not 2D-image / electrode-Ewald parity with production cells.
 - **Dense \(A\) storage.** Jacobi-PCG still builds a dense
   \(N_{\mathrm{elec}}\times N_{\mathrm{elec}}\) matrix; matrix-free / sparse /
-  Ewald-electrode matvecs for very large walls are not available.
+  Ewald-electrode products for very large walls are not available.
 - **No ASPC warm-start on `ConstPotCG`** — the predictor is the BO conjugate-gradient
   path ([`electrode-charge-predictor`](#electrode-charge-predictor)).
 
@@ -472,10 +437,9 @@ Any Component that declares `updates_owned_charges()` (`ConstPotBO`,
 writing owned charges, before any force stage. This mirrors the documented
 LAMMPS ELECTRODE contract: `fix electrode` forward-communicates the per-atom
 charge after every conp solve so ghosts match owners before force evaluation.
-The section gates the **default** MPI pipeline — nothing registers a
-Plan-level refresh component.
+This is part of the default MPI pipeline; nothing has to be registered.
 
-### Invariant and oracle
+### Invariant
 
 \[
 q_{\mathrm{ghost}}(\mathrm{tag}) \equiv q_{\mathrm{owner}}(\mathrm{tag})
@@ -483,8 +447,8 @@ q_{\mathrm{ghost}}(\mathrm{tag}) \equiv q_{\mathrm{owner}}(\mathrm{tag})
 \]
 
 Because the halo transport is a memcpy of the owner value, the pin is
-**bitwise** (tolerance 1e−15 e). Oracle = **literature**: no binary is run; the
-contract is documented behaviour of the reference codes —
+**bitwise** (tolerance 1e−15 e). The contract is documented behaviour of the
+reference codes:
 
 - A. P. Thompson et al., *Comput. Phys. Commun.* **271**, 108171 (2022),
   DOI [10.1016/j.cpc.2021.108171](https://doi.org/10.1016/j.cpc.2021.108171)
@@ -497,7 +461,7 @@ contract is documented behaviour of the reference codes —
 - A. Marin-Laflèche et al., *MetalWalls* (2020) — the constant-potential MD
   loop this capability maps.
 
-### System (child process, np = 2)
+### System (2 ranks)
 
 38-atom parallel-plate capacitor, box 20 × 10 × 16 Å (orthorhombic). Both
 ranks run the whole system as a replica (`sim.set_serial_on_replica()`): the
@@ -511,26 +475,18 @@ at the ±x / ±y faces; a remote ghost rides the same `ChargePacker` pass.
 | Top plate (Ψ = 1 V) | 2 | 15 (5×3 grid) | 11 | 0 (solved) |
 | Electrolyte ions | 3 | 8 | 7–9.5 | ±0.25 (neutral) |
 
-Pipeline (all defaults): `VelocityVerlet{0.1 fs}` + `NeighborList{3.0, 0.3}` +
+Pipeline (all defaults): `VelocityVerlet` with 0.1 fs + `NeighborList{3.0, 0.3}` +
 `PairCoulCut{3.0}` + `ConstPotBO{η = 2 Å⁻¹}` (electroneutrality on, matrix
-rebuilt per step, image range 0). 5 MD steps. An out-of-library
-`GhostChargeChecker` Component — the user-extension path, defined in the
-MPI regression file (`const-pot-charge-halo-mpi.cpp`)
-— runs at the force phase and compares every ghost row's
-charge against its owner's current value (tag-matched via allgather). The same
-pipeline under a forced 2×1×1 spatial decomposition (`ATV_FORCE_DIMS=2,1,1`)
-is attempted first and must be rejected at frame binding.
+rebuilt per step, image range 0). 5 MD steps. A user-written Component
+(`GhostChargeChecker` in the linked record) runs at the force phase and
+compares every ghost row's charge against its owner's current value
+(tag-matched via allgather). The same pipeline under a forced 2×1×1 spatial
+decomposition (`ATV_FORCE_DIMS=2,1,1`) is rejected at frame binding.
 
-In `GhostChargeChecker::declare_ghosts()`, request stable `kAtom_tag` and
+Such a checker requests, in `declare_ghosts()`, stable `kAtom_tag` and
 `kAtom_type` fields and a current `kAtom_charge` with
 `GhostField::read_each_step`. The tag identifies the owner and the type
-distinguishes electrodes from ions. Without the type declaration the charge
-comparison can pass while the checker counts no charged electrodes.
-
-The regression is one binary in two modes: the parent re-launches itself
-through the configured `mpiexec` (compile-time pin `ATV_MPIEXEC`) at np = 2;
-the child runs the capacitor MD with the checker and rank 0 writes one result
-line that the parent gates.
+distinguishes electrodes from ions.
 
 ### Code
 
@@ -541,12 +497,12 @@ conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
 conp.set_rebuild_matrix_every_step(true);
 
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_serial_on_replica();
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
 sim.set_neighbor(cpu::NeighborList<>{/*cutoff [Å]=*/3.0, /*skin=*/0.3});
 sim.set_evaluator(cpu::PairCoulCut{3.0});
-sim.on(md::Phase::pre_force).add_ref(conp, -50);                          // pre_force @ -50
-sim.on(ATV::md::Phase::force).add_ref(checker, +500);
+sim.on(md::Phase::pre_force).add_ref(conp, -50);
 sim.build();
 sim.run(frame, /*nsteps=*/5);
 ```
@@ -563,22 +519,16 @@ class MyChargeSolver : public cpu::Component {
 
 ### Accuracy
 
-| Quantity | ATV (gate) | Oracle pin (literature contract) | Tol | Notes |
-| -------- | ---------: | -------------------------------: | --- | ----- |
-| max \|q_ghost − q_owner\| over all ghosts, ranks, steps [e] | gated | **0** | **1e-15** | halo transport is a memcpy of the owner value — bitwise |
-| electrode ghosts with \|q\| > 1e-12 e | gated | **> 0** | exact | non-vacuous: electrode charges start at 0; only the refreshed solve makes ghosts nonzero |
-| unresolved ghost tags | gated | **0** | exact | every ghost must map to an owner |
-| checker launches | gated | **≥ 5** (one per step) | exact | invariant enforced on every step |
-| decomposed `ConstPotBO` run | gated | **rejected** (`requires a complete Frame`) | exact | no silent rank-local partial solve |
+| Quantity | Expected | Tol | Notes |
+| -------- | -------: | --- | ----- |
+| max \|q_ghost − q_owner\| over all ghosts, ranks, steps [e] | **0** | **1e-15** | halo transport is a memcpy of the owner value — bitwise |
+| electrode ghosts with \|q\| > 1e-12 e | **> 0** | exact | non-vacuous: electrode charges start at 0; only the refreshed solve makes ghosts nonzero |
+| unresolved ghost tags | **0** | exact | every ghost must map to an owner |
+| checker launches | **≥ 5** (one per step) | exact | invariant enforced on every step |
+| decomposed `ConstPotBO` run | **rejected** (`requires a complete Frame`) | exact | no silent rank-local partial solve |
 
-Without the refresh, the first gate fails at the first step with max \|dq\| ≈
+Without the refresh, the first check fails at the first step with max \|dq\| ≈
 the solved electrode charge magnitude (~1e-2 e in this geometry).
-
-### Performance
-
-`perf_exempt`: the gate is a self-consistency transport invariant with no
-external binary, so there is no wall-clock twin; the 38-atom 5-step child runs
-in seconds.
 
 ### Limitations
 
@@ -595,8 +545,7 @@ in seconds.
 
 ## const-pot-charge-observer — Electrode charge observer {#const-pot-charge-observer}
 
-`cpu::ElectrodeChargeObserver` (`electrode_charge.h`,
-`src/cpu/observe/electrode_charge.cpp`) is a Frame-immutable `Observer` that
+`cpu::ElectrodeChargeObserver` (`electrode_charge.h`) is a Frame-immutable `Observer` that
 sums `kAtom_charge` over owned atoms whose `kAtom_type` matches each configured
 electrode type id. It does **not** solve charges — it measures whatever is on
 the Frame (fixed charges, or charges written by a prior const-pot Component
@@ -641,6 +590,7 @@ Analytic totals (identical to the reduce-sum pin):
 cpu::ElectrodeChargeObserver obs({1, 2}); // left type, right type
 
 cpu::md::MD sim;
+sim.set_units("metal");
 // ... potentials, neighbor, integrator, const-pot / freeze as needed ...
 sim.set_observer_ref(obs);   // default: end_of_step @ +40
 sim.build();
@@ -650,11 +600,10 @@ const double Q_L = obs.total_charge(0);                     // [e]
 const double meta_L = frame.meta.get(kElectrodeCharge)[0];  // same value
 ```
 
-### Oracle
+### Reference
 
-Core **LAMMPS** (30 Mar 2026 - Development - `patch_30Mar2026-1074-g7f680de296`),
-metal units, `run 0`, no pair/kspace; the ELECTRODE package is not needed for a
-group charge sum. Recorded pin lines: `PIN_QL 0.5`, `PIN_QR -0.5`.
+Core **LAMMPS** (30 Mar 2026 - Development), metal units, `run 0`, no
+pair/kspace.
 
 ### Accuracy
 
@@ -667,12 +616,6 @@ group charge sum. Recorded pin lines: `PIN_QL 0.5`, `PIN_QR -0.5`.
 
 The pin is an **exact finite sum** of fixed charges; it catches wrong type
 selection, ghost double-counting, or unit mistakes.
-
-### Performance
-
-`perf_exempt`: a single \(O(N)\) sum over 10 atoms; a wall ratio vs LAMMPS
-would measure binary startup (~0.3 s for `run 0` with no pair/kspace), not
-the reduce.
 
 ### Limitations
 
@@ -689,8 +632,7 @@ the reduce.
 
 ## const-pot-il-edl-box — Ionic-liquid EDL production box {#const-pot-il-edl-box}
 
-The **production electric-double-layer (EDL) box** is a composition gate, not
-a new solver: two planar honeycomb (graphene-like) carbon walls held at
+This **electric-double-layer (EDL) box** combines the components above: two planar honeycomb (graphene-like) carbon walls held at
 \(\Psi = \mp 1\) V by `ConstPotBO` (CG solve + ASPC predictor, MetalWalls
 graphite Gaussian width) sandwich a non-polarizable single-site coarse-grained
 ionic liquid (12 cations + 12 anions, BMIM⁺/PF₆⁻-like), with LJ + `CoulLong` +
@@ -699,7 +641,7 @@ walls a charged electrolyte polarizes the electrodes far beyond the bare
 vacuum-capacitor response — the EDL screening enhancement is the headline
 observable.
 
-Production path details:
+Settings:
 
 - **CG solve** (`tol` 1e-10, `max_iter` 5000) instead of
   the dense \(O(N^3)\) factorization.
@@ -750,14 +692,19 @@ cpu::PotentialProfile psi(/*n_bins=*/80, /*z_min=*/0.0, /*z_max=*/40.0);
 cpu::SpeciesDensityProfile rho({0, 1}, /*n_bins=*/32, /*z_min=*/12.0,
                                /*z_max=*/28.0);
 
+// Lorentz–Berthelot values of the ion–wall rows
+const double eps_cw = std::sqrt(0.026532 * 0.0023837), sig_cw = 0.5 * (4.38 + 3.37);
+const double eps_aw = std::sqrt(0.048815 * 0.0023837), sig_aw = 0.5 * (5.06 + 3.37);
+
 cpu::md::MD sim;
-sim.set_observer(cpu::md::InitVelocity{/*T=*/400.0, /*seed=*/11u});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/1.0});
-sim.set_thermostat(cpu::md::NoseHoover{400.0, /*tau=*/100.0, 1.0});
+sim.set_units("metal");
+sim.set_observer(cpu::md::InitVelocity{/*T [K]=*/400.0, /*seed=*/11u});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.001});
+sim.set_thermostat(cpu::md::NoseHoover{/*T [K]=*/400.0, /*tau [ps]=*/0.1, /*dt [ps]=*/0.001});
 sim.set_evaluator(cpu::PairLJCut{{{0, 0, 0.026532, 4.38},   // cation
                                   {1, 1, 0.048815, 5.06},   // anion
-                                  {0, 2, eps_cw, sig_cw},   // explicit LB
-                                  {0, 3, eps_cw, sig_cw},   // ion–wall rows;
+                                  {0, 2, eps_cw, sig_cw},   // ion–wall rows;
+                                  {0, 3, eps_cw, sig_cw},
                                   {1, 2, eps_aw, sig_aw},   // no wall diagonal
                                   {1, 3, eps_aw, sig_aw}},
                                  /*cutoff=*/10.0});
@@ -777,7 +724,7 @@ double dpsi = psi.psi()[56] - psi.psi()[24];  // Ψ(z_R) − Ψ(z_L) [V]
 double n0 = rho.mean_density(0, /*bin=*/0);   // cation run-mean ρ_s(z) [1/Å³]
 ```
 
-### Oracle
+### Reference
 
 MetalWalls `c8ad175d` on the empty and filled twin boxes:
 
@@ -789,17 +736,14 @@ MetalWalls `c8ad175d` on the empty and filled twin boxes:
 ATV's empty capacitor at image range 80 (\(|Q|\approx 0.2076\,e\))
 matches MetalWalls to ~0.5 %.
 The with-IL absolute \(Q\) under the image sum (~1.36 e) does not approach the
-MetalWalls Ewald value (~4.82 e), so the with-IL solve is gated by screening
-order, polarity and neutrality only. At image range 0 the min-image BO
-algebra gives \(Q_{\mathrm{left}} =\) −4.965149459545e−01 e (empty) and
-−1.552770528510e+00 e (with-IL, ratio ≈ 3.13; right plate opposite) — a self-golden of ATV's
-own elastance, not a pin.
+MetalWalls Ewald value (~4.82 e), so only screening order, polarity and
+neutrality of the with-IL solve are compared.
 
 ### Accuracy
 
 Step-0 BO solves on the exact initial geometry (CG at tol 1e-12):
 
-| Quantity | ATV gate | Pin | Tol | Notes |
+| Quantity | ATV check | Pin | Tol | Notes |
 | -------- | -------: | --: | --- | ----- |
 | empty capacitor \(Q_{\mathrm{left}}\), \(Q_{\mathrm{right}}\) [e] | within tol of pin | **∓2.0765e−01** (MetalWalls) | rel ≤ **2 %** | IL charges zeroed |
 | EDL screening | \(\lvert Q\rvert_{\mathrm{IL}} > \lvert Q\rvert_{\mathrm{empty}}\) | MetalWalls ordering | exact | electrolyte enhances induced charge |
@@ -809,7 +753,7 @@ Step-0 BO solves on the exact initial geometry (CG at tol 1e-12):
 Run-time invariants over 600 fs NVT (trajectory-dependent, therefore asserted
 as invariants):
 
-| Invariant | Gate |
+| Invariant | Check |
 | --------- | ---- |
 | finite \(E\), \(K > 0\), finite charges | every 100-step chunk |
 | \(\lvert Q_L + Q_R\rvert\) [e] | ≤ **1e−6** each chunk |
@@ -820,11 +764,6 @@ as invariants):
 | run-mean profile normalization | \(\sum_z \rho_s A\,dz = 12 \pm\) **1e−6** per species |
 | EDL layering (4 Å first layer) | printed diagnostics (0.6 ps — not asserted) |
 
-### Performance
-
-`perf_exempt`: a product box, not a kernel twin; the wall ratio vs MetalWalls
-is not measured.
-
 ### Limitations
 
 - **Single-site CG IL, non-polarizable, unscaled ±1 e charges** — not
@@ -832,10 +771,7 @@ is not measured.
   experiment). Polarizable ILs are on [polarizable](md-polarizable.md#pim-npt-polarizable-il).
 - **0.6 ps trajectory**: EDL layering numbers are printed diagnostics, not
   converged structure.
-- **Planar walls**; the slit-pore geometry is the `nanoporous-carbon-const-pot`
-  section.
-- Composition gate only: CG, ASPC, TF metallicity, per-electrode η and the MPI
-  halo are pinned by their own sections.
+- **Planar walls.**
 
 ## per-electrode-eta — Per-electrode Gaussian width η {#per-electrode-eta}
 
@@ -898,8 +834,7 @@ term. At \(L_{xy} = 320\) Å MetalWalls prints
 \(Q_{\mathrm{iso}} = 0.037722099576710\) e, within 1.1e-11 relative of the metal
 closed form. Both
 shared-η twins close the same way (MetalWalls 0.026126954987021 and
-0.067816772335944 e), so the per-electrode \(\eta_{ij}\) mixing rule itself is
-confirmed.
+0.067816772335944 e), which confirms the per-electrode \(\eta_{ij}\) mixing rule.
 
 ### Case 2 — multi-atom two-wall, mixed η, 2D xy Gaussian images
 
@@ -946,7 +881,7 @@ const double resid = conp.neutrality_residual();  // ≤ 1e-12
 
 ### Accuracy
 
-| Quantity | Atomiverse gate | Pin | Tol | Notes |
+| Quantity | Atomiverse check | Pin | Tol | Notes |
 | -------- | --------------: | --: | --- | ----- |
 | Case 1 \(Q_{\mathrm{top}}\) [e] | within rel 1e-9 of pin | **+0.037722099576314** | rel ≤ **1e-9** | \(\eta_1=1.979\), \(\eta_2=0.955\) Å⁻¹, \(d=4\) Å, \(\Delta\Psi=1\) V |
 | Case 1 \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-12}\) | 0 (electroneutral) | **1e-12** | projector on |
@@ -955,23 +890,20 @@ const double resid = conp.neutrality_residual();  // ≤ 1e-12
 | Case 2 bracket \(Q^{\eta=1.979} < Q^{\mathrm{mixed}} < Q^{\eta=0.955}\) | required | strict ordering | exact | smaller η ⇒ smaller \(A_{ii}\) ⇒ more charge |
 | 3-arg `add_electrode` at equal η vs 2-arg shared path [e/site] | identical | 0 | **1e-14** | overload equivalence |
 
-The 1e-9 tolerance is a code-vs-its-own-closed-form check at ATV's \(k_e\);
-the MetalWalls agreement above is the oracle statement.
+The 1e-9 tolerance compares the code with the closed form at the same
+\(k_e\); the agreement with MetalWalls is given above.
 
 ### Performance
 
 Matched twin (4×4×24 Å box, 2×2 walls, one BO solve, single rank,
 `OMP_NUM_THREADS=1`): MetalWalls 0.32–0.76 s (median 0.44) for one solve plus
 2D Ewald setup and I/O; the ATV section 0.04 s for five BO solves. Ratio
-≈ 0.09, start-up dominated on both sides — "same order, ATV not slower", not a
-kernel benchmark.
+≈ 0.09, start-up dominated on both sides, not a kernel benchmark.
 
 ### Limitations
 
-- **Vacuum capacitor pins only** — no electrolyte RHS exercised at mixed η
-  (the mixed-η \(b_i\) uses the same published erf form).
-- **Dense path** in the pins (CG is optional on the same component; not
-  exercised here).
+- **Vacuum capacitors only.** No electrolyte term \(b_i\) at mixed η, and only
+  the dense solver.
 
 ## gaussian-electrode-charge — Gaussian electrode charge kernels {#gaussian-electrode-charge}
 
@@ -979,7 +911,7 @@ Electrode atoms are modelled as **normalized 3D Gaussian charge densities** of
 width \(\eta\) [Å⁻¹], not point charges. This section covers the closed-form
 Coulomb Green function (Reed–Lanning–Madden; MetalWalls electrode Gaussians)
 as a real-space pair potential `cpu::PairGaussianCoul`
-(`pair_gaussian_coul.h`, `src/cpu/potentials/pair_gaussian_coul.cpp`) and the
+(`pair_gaussian_coul.h`) and the
 header-only math `cpu::GaussianChargeKernel` (`gaussian_charge.h`) behind the
 BO matrix \(A\). `PairGaussianCoul` takes a hard cutoff, a per-`kAtom_type`
 \(\eta\) table (\(\eta\le 0\) ⇒ point ion) and a self-energy flag (default
@@ -1006,7 +938,7 @@ G_{ii}=\eta_i\sqrt{\frac{2}{\pi}}.
 \]
 
 \[
-U=\texttt{coulomb}\Big[
+U=k_e\Big[
   \sum_{i<j} q_i q_j G_{ij}(r_{ij})
   +\tfrac12\sum_i q_i^2 G_{ii}\Big].
 \]
@@ -1029,7 +961,7 @@ Forces use the analytic radial derivative
 (point–point: \(-1/r^2\)).
 
 **Why not point-charge \(A\).** Replacing the Gaussian kernel by
-\(A_{ij}=\texttt{coulomb}/r_{ij}\) (no self diagonal) drops \(G_{ii}\) and
+\(A_{ij}=k_e/r_{ij}\) (no self diagonal) drops \(G_{ii}\) and
 replaces \(\mathrm{erf}(\eta r)/r\) by \(1/r\); on the two-site toy below
 \(Q\) changes by \(O(1)\) and **flips sign**. Electrode \(A\) must use the
 Gaussian kernel; point-charge \(A\) is a documented approximation only.
@@ -1053,19 +985,20 @@ Toy BO: two Gaussian sites at \(z=0\) and \(z=L=10\) Å, \(\eta=1.0\) Å⁻¹,
 
 \[
 Q_1=\frac{\Psi_1-\Psi_2}{2(A_{11}-A_{12})},\quad
-A_{11}=\texttt{coulomb}\,G_{ii},\quad
-A_{12}=\texttt{coulomb}\,G(L).
+A_{11}=k_e\,G_{ii},\quad
+A_{12}=k_e\,G(L).
 \]
 
 | Model | \(A_{11}\) | \(A_{12}\) | \(Q_1\) [e] |
 | ----- | ---------- | ---------- | ----------- |
-| Gaussian | \(\texttt{coulomb}\,\eta\sqrt{2/\pi}\) | \(\texttt{coulomb}\,\mathrm{erf}(\eta_{\mathrm{eff}} L)/L\) | **+0.0497547591576** |
-| Point-charge \(A\) (approx) | 0 (no self) | \(\texttt{coulomb}/L\) | −0.347230782426 |
+| Gaussian | \(k_e\,\eta\sqrt{2/\pi}\) | \(k_e\,\mathrm{erf}(\eta_{\mathrm{eff}} L)/L\) | **+0.0497547575043** |
+| Point-charge \(A\) (approx) | 0 (no self) | \(k_e/L\) | −0.347230770887 |
 
 ### Code
 
 ```cpp
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.set_evaluator(cpu::PairGaussianCoul{
     /*cutoff [Å]=*/40.0,
     /*eta_by_type=*/{0.0, 1.0},  // type 0 point, type 1 Gaussian
@@ -1081,32 +1014,25 @@ const double Gij = cpu::GaussianChargeKernel::greens(/*r=*/10.0, 1.0, 1.0);
 // A_ij = units::coulomb * G_ij  [eV/e²]
 ```
 
-### Oracle and accuracy
+### Reference and accuracy
 
-Oracle = **literature**: Reed, Lanning, Madden, *J. Chem. Phys.* **126**,
+Reference = **literature**: Reed, Lanning, Madden, *J. Chem. Phys.* **126**,
 084704 (2007) Gaussian-charge Coulomb and the MetalWalls / Scalfi electrode
 form. The pins are closed-form evaluations of the same published Green
-function MetalWalls uses, re-evaluable with `units::coulomb`.
+function MetalWalls uses, with \(k_e=\) `units::coulomb`.
 
-| Quantity | Atomiverse / pin | Oracle (literature) | Tol | Notes |
+| Quantity | Atomiverse / pin | Literature | Tol | Notes |
 | -------- | ---------------: | ------------------: | --- | ----- |
-| \(E\) [eV] (fixed \(Q\)) | **1.938689655050537** | same closed form | \(\lvert\Delta E\rvert < 10^{-9}\) eV | Direct eval of Reed/MW \(G\) |
-| \(Q_1\) [e] (Gaussian \(A\)) | **+0.0497547591576** | same closed form | \(\lvert\Delta Q\rvert < 10^{-9}\) e | Two-site BO + neutrality |
-| \(\lvert Q_1^{\mathrm{gauss}}-Q_1^{\mathrm{point}}\rvert\) | \(> 10^{-6}\) e (required) | documents point-\(A\) error | — | Point \(A\): \(Q_1=-0.347230782426\) e |
-| \(\lim_{r\to 0} G(r)\) vs \(G_{ii}\) | matched | analytic limit | \(10^{-6}\) | Self-consistency sanity |
-
-### Performance
-
-`perf_exempt`: the pin is an analytic closed-form kernel, not a wall-time
-twin.
+| \(E\) [eV] (fixed \(Q\)) | **1.9386897194715** | same closed form | \(\lvert\Delta E\rvert < 10^{-9}\) eV | Direct eval of Reed/MW \(G\) |
+| \(Q_1\) [e] (Gaussian \(A\)) | **+0.0497547575043** | same closed form | \(\lvert\Delta Q\rvert < 10^{-9}\) e | Two-site BO + neutrality |
+| \(\lvert Q_1^{\mathrm{gauss}}-Q_1^{\mathrm{point}}\rvert\) | \(> 10^{-6}\) e (required) | documents point-\(A\) error | — | Point \(A\): \(Q_1=-0.347230770887\) e |
+| \(\lim_{r\to 0} G(r)\) vs \(G_{ii}\) | matched | analytic limit | \(10^{-6}\) | |
 
 ### Limitations
 
-- **Kernel + pair only.** The BO loop, observers and electrode MD are the
-  other sections.
-- **Formula identity, not bit parity** with a MetalWalls binary.
-- No reciprocal-space / slab 2D Ewald for Gaussian electrodes
-  ([slab 2D Ewald](longrange-ewald-pme.md#slab-2d-ewald-foothold)).
+- **Real-space pair only.** `PairGaussianCoul` has a hard cutoff and no
+  reciprocal partner. For periodic Gaussian electrodes use the
+  [open-z Ewald cell](#open-z-ewald-cell).
 
 ## electrode-charge-predictor — Kolafa ASPC warm-start for const-pot CG {#electrode-charge-predictor}
 
@@ -1118,8 +1044,7 @@ electrolyte moves; over MD \(A\) is often quasi-static (frozen walls) while
 Always-Stable Predictor-Corrector to the electrode charges, and
 `ConstPotBO` with the conjugate-gradient solver and `set_predictor(K)` warm-starts CG from
 the extrapolated guess, then records the converged unconstrained solution
-(`last_iters()`, `last_used_predictor()` report the result). LAMMPS ELECTRODE
-has no ASPC path, so the oracle is MetalWalls.
+(`last_iters()`, `last_used_predictor()` report the result).
 
 ### Method
 
@@ -1184,6 +1109,7 @@ conp.set_max_iter(500);
 conp.set_predictor(2);      // K=2; 0 = cold start every step
 
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_neighbor(cpu::NeighborList<>{12.0, 0.5});
 sim.set_evaluator(cpu::PairCoulCut{12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{0.0});
@@ -1197,21 +1123,17 @@ for (int s = 0; s < 16; ++s) {
 // conp.last_iters() = CG iterations of the last solve
 ```
 
-### Oracle
+### Reference
 
 MetalWalls `c8ad175d` hard-codes the \(K=5\) row in
-`src/electrode_charge.F90:572-577` (read with `sed -n '556,596p'` at that
-commit) and applies it to the six stored charge vectors. The binary exposes no
-switch to disable its predictor (it turns on at step 7, `src/system.F90:1430`)
-and its non-predictor branch initialises from the previous step rather than
-from zero, so the "warm < cold" claim is not A/B-testable there; the
-coefficient row is a source-level oracle read. Other algorithm sources:
-A. Coretti et al., *J. Chem. Phys.* **157**, 184801 (2022) (const-pot /
-electrode dynamics context).
+`src/electrode_charge.F90:572-577` and applies it to the six stored charge
+vectors. It cannot switch the predictor off and starts from the previous step
+otherwise, so the number of saved iterations cannot be compared with it. See
+also A. Coretti et al., *J. Chem. Phys.* **157**, 184801 (2022).
 
 ### Accuracy
 
-| Quantity | Atomiverse gate / pin | Oracle / theory | Tol | Notes |
+| Quantity | Atomiverse | Reference / theory | Tol | Notes |
 | -------- | --------------------: | --------------: | --- | ----- |
 | ASPC \(K=5\) coeffs | \(\{22/7,-55/14,55/21,-22/21,5/21,-1/42\}\) | MetalWalls c8ad175d `electrode_charge.F90:572-577` | rel ≤ **1e-15** | `ChargeASPC::coefficient` |
 | ASPC \(K=2\) coeffs \(\omega\) | \(\{1/2,-2,5/2\}\) | Kolafa 2004 Eq. 10 | **exact** | `ChargeASPC::coefficient` |
@@ -1223,17 +1145,8 @@ electrode dynamics context).
 | \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-8}\) | neutrality on | **1e-8** | every warm launch |
 | Polarity at \(\Delta\Psi=+1\) V | \(Q_{\mathrm{top}}>0\), \(Q_{\mathrm{bot}}<0\) | capacitive | sign only | multi-site end state |
 
-### Performance
-
-`perf_exempt`: the two codes' charge solves are not comparable work (see
-above), so there is no fair wall ratio. The iteration gate (≈5 vs ≈6) is an
-algorithm gate, not \(T_{\mathrm{ATV}}/T_{\mathrm{oracle}}\).
-
 ### Limitations
 
-- **No black-box parity.** MetalWalls prints no predictor output, so there is
-  no charge-by-charge comparison against a MetalWalls log; CG vs dense and the
-  iteration reduction are internal-consistency gates.
 - **ASPC gain requires the conjugate-gradient solver.** Dense Cholesky ignores
   the predictor for iteration counts (`last_iters()` is 0 on dense).
 - **History fill latency.** Prediction needs \(K+1\) successful `record`
@@ -1246,8 +1159,7 @@ algorithm gate, not \(T_{\mathrm{ATV}}/T_{\mathrm{oracle}}\).
 
 Immobile electrode (wall) atoms under classical LJ MD: selected atom **type**
 rows keep \(v=\mathbf{0}\) and fixed positions while the fluid evolves under
-NVE velocity-Verlet. `cpu::md::FixFreeze{type_id}` (`fix_freeze.h`,
-`src/cpu/dynamics/fix_freeze.cpp`) is a `Constraint` / `ConstraintProvider`
+NVE velocity-Verlet. `cpu::md::FixFreeze{type_id}` (`fix_freeze.h`) is a `Constraint` / `ConstraintProvider`
 bound into the MD preset's stages — the LAMMPS twin of
 `fix setforce 0.0 0.0 0.0` on a wall group plus `velocity wall set 0 0 0`, and
 the same end-state as MetalWalls' `mobile = false` electrodes.
@@ -1290,35 +1202,32 @@ type id; multi-type freeze composes several `FixFreeze`.
 | Wall initial \(v\) | \(\mathbf{0}\) |
 | Fluid initial \(T\) | Maxwell–Boltzmann 200 K (seed 99; RNG **not** bit-matched to LAMMPS) |
 
-LAMMPS `units metal` time is ps; the pin inputs use `timestep 0.001` (ps)
-\(\Leftrightarrow\) `dt = 1.0` fs.
-
 ### Code
 
 ```cpp
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_evaluator(cpu::PairLJCut{/*eps [eV]=*/0.010341, /*sigma [Å]=*/3.4,
                                  /*cutoff [Å]=*/8.0});
 sim.set_neighbor(cpu::NeighborList<>{8.0, 0.3});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/1.0});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.001});
 sim.set_observer(cpu::md::InitVelocity{/*T [K]=*/200.0, /*seed=*/99u});
 sim.set_observer(cpu::md::FixFreeze{/*wall type=*/2});
 sim.build();
 sim.run(frame, 1000);
 ```
 
-### Oracle and accuracy
+### Reference and accuracy
 
-LAMMPS develop / `patch_30Mar2026-1074-g7f680de296` (30 Mar 2026
-Development), `fix setforce 0.0 0.0 0.0` on group `wall`; the dump after 1000
-steps (`wall_final.lammpstrj`) shows the wall atoms at create coordinates with
+LAMMPS 30 Mar 2026 - Development, `fix setforce 0.0 0.0 0.0` on group `wall`; the dump after 1000
+steps shows the wall atoms at create coordinates with
 zero velocities.
 
-| Observable | Atomiverse / pin | LAMMPS | Tol / gate | Notes |
+| Observable | Atomiverse / pin | LAMMPS | Tol | Notes |
 | ---------- | ---------------: | -----: | ---------- | ----- |
 | Wall positions after 1000 steps | create \((2,2,0)\), \((2,6,0)\), \((6,2,0)\), \((6,6,0)\) Å | identical (dump) | \(\max\|x_i(t)-x_i(0)\| \le 10^{-10}\) Å | by stable tag (sort-safe) |
-| Wall velocities | all components 0 | all components 0 | \(\max\|v\| \le 10^{-12}\) Å/fs | metal dump v is Å/ps; pin is zero either way |
-| Wall \(z\) span | \(z\in[0,0]\) | thermo `c_min_dz`/`c_max_dz` | exact | throughout |
+| Wall velocities | all components 0 | all components 0 | \(\max\|v\| \le 10^{-12}\) | |
+| Wall \(z\) span | \(z\in[0,0]\) | same | exact | throughout |
 | Fluid displacement | \(\ge 1\) atom moves | fluid free under LJ | \(\max\) fluid disp \(> 10^{-3}\) Å | freeze is **selective**, not global |
 
 Fluid coordinates are **not** golden-matched (RNG and velocity-init
@@ -1326,23 +1235,19 @@ conventions differ between engines).
 
 ### Performance
 
-Same geometry, **20000** NVE steps, `OMP_NUM_THREADS=1`, no dump/thermo
-(`in.bench`); ATV time instrumented in the regression binary.
+Same geometry, **20000** NVE steps, `OMP_NUM_THREADS=1`, no dump/thermo.
 
-| Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{oracle}}\) | ≤10× | Caveat |
-| ---- | --------------------------: | -----------------------: | ------------------------------------------: | ---- | ------ |
-| `FixFreeze` + VV + LJ vs `fix setforce 0` + NVE | **0.0186** (1 rank, OMP=1) | **0.0740** | **3.98** | ✓ | Tiny \(N=8\); a fair-twin ceiling, not a production throughput claim |
+| Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}}\) | Caveat |
+| ---- | --------------------------: | -----------------------: | ------------------------------------------: | ------ |
+| `FixFreeze` + VV + LJ vs `fix setforce 0` + NVE | **0.0186** (1 rank, OMP=1) | **0.0740** | **3.98** | \(N=8\); not a throughput claim |
 
 ### Limitations
 
-- **Eight atoms** pin algorithm correctness and a fair ceiling, not large-slab
-  throughput.
 - **Type-only selection**; no region/id group predicates.
 - **Superset vs pure setforce.** Position restore + multi-stage \(v\) zeroing
   is stricter than LAMMPS post_force alone; intermediate force arrays are not
   claimed bit-identical.
-- **Single-rank regression.** MPI migration re-resolves rows each launch in
-  product code; this section is single-rank.
+- **Single rank.** The comparison does not cover MPI.
 
 ## piston-electrode-pz — Piston electrode at constant normal pressure \(P_z\) {#piston-electrode-pz}
 
@@ -1350,8 +1255,8 @@ Same geometry, **20000** NVE steps, `OMP_NUM_THREADS=1`, no dump/thermo
 **rigid piston** free only along \(z\), with external force
 \(F_{\mathrm{ext}}=\pm P_{\mathrm{target}}A\) so that
 \(\langle P_z\rangle\to P_{\mathrm{target}}\). `cpu::md::PistonElectrode`
-(`piston_electrode.h`, `src/cpu/dynamics/piston_electrode.cpp`; constructor
-`(type, P [eV/Å³], Side)`, optional member `tau_damp`) is a Component on
+(`piston_electrode.h`; constructor `(type, P, Side)` with \(P\) in the run's
+pressure unit, bar in metal units; optional `set_damping(tau)`) is a Component on
 `cpu::md::MD`, orthogonal to the charge solve — a rigid electrode plate, not a
 box barostat (`fix npt`), and not LAMMPS `fix wall/piston` (SHOCK package
 shock kinematics).
@@ -1398,7 +1303,7 @@ electrode, velocity Verlet on a rigid body (`piston_positions_update` /
 \(P_{\mathrm{sig}} = \text{dir}\times P\) (upper plate `dir = -1`), and the
 `pressure` column `force_ions(3,1)/area`. Differences: ATV flips the lower
 plate's displayed sign so both plates read positive under compression
-(identical mechanics), `tau_damp` is an ATV extension, and the piston work
+(identical mechanics), the damping is an ATV extension, and the piston work
 term of MetalWalls' Hamiltonian is not reported.
 
 ### System
@@ -1415,9 +1320,7 @@ term of MetalWalls' Hamiltonian is not reported.
   \(z = 4.2\) for \(i<8\) else \(5.8\) (\(z_{\mathrm{lo}}+2.2\) /
   \(z_{\mathrm{hi}}-2.2\), repulsive contact)
 - Pair: LJ \(\varepsilon=0.10\) eV, \(\sigma=3.0\) Å, \(r_c=4.5\) Å, skin 0.3 Å
-  (\(r_c+\text{skin} < L/2\); at \(r_c = 6\) Å the single-rank min-image fold
-  would drop second images, \(F_z = 82.660592\) vs the true lattice sum
-  82.630417 eV/Å, and MetalWalls rejects `lj rcut > min(a,b,c)/2`)
+  (MetalWalls rejects `lj rcut > min(a,b,c)/2`)
 - NVT fluid: VelocityVerlet + NoseHoover \(T=300\) K, \(\tau_T=50\) fs,
   \(dt=0.5\) fs
 - Piston: \(P_{\mathrm{target}}=\) the probe \(P_z\) at the compressed start;
@@ -1432,26 +1335,28 @@ cpu::md::PistonElectrode probe(/*type=*/3, /*P=*/0.0,
                                cpu::md::PistonElectrode::Side::Upper);
 {
     cpu::md::MD probe_sim;
+    probe_sim.set_units("metal");
     probe_sim.set_evaluator(cpu::PairLJCut{0.10, 3.0, 4.5});
     probe_sim.set_neighbor(cpu::NeighborList<>{4.5, 0.3});
-    probe_sim.set_integrator(cpu::md::VelocityVerlet{0.5});
+    probe_sim.set_integrator(cpu::md::VelocityVerlet{0.0005});
     probe_sim.on(md::Phase::post_force).add_ref(probe, +900);
     probe_sim.on(md::Phase::post_integrate).add_ref(probe, 0);
     probe_sim.on(md::Phase::final_integrate).add_ref(probe, +200);
     probe_sim.build();
     probe_sim.run(frame, 0);   // setup force evaluation = step-0 single point
 }
-const double P_pin = probe.last_P_z();  // [eV/Å³]
+const double P_pin = probe.last_P_z();  // [bar]
 
-cpu::md::PistonElectrode piston(/*type=*/3, /*P [eV/Å³]=*/P_pin,
+cpu::md::PistonElectrode piston(/*type=*/3, /*P [bar]=*/P_pin,
                                 cpu::md::PistonElectrode::Side::Upper);
-piston.set_damping(20.0);  // [fs], optional
+piston.set_damping(0.02);  // [ps], optional
 
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_evaluator(cpu::PairLJCut{0.10, 3.0, 4.5});
 sim.set_neighbor(cpu::NeighborList<>{4.5, 0.3});
-sim.set_integrator(cpu::md::VelocityVerlet{0.5});
-sim.set_thermostat(cpu::md::NoseHoover{/*T [K]=*/300.0, /*tau_T=*/50.0, /*dt=*/0.5});
+sim.set_integrator(cpu::md::VelocityVerlet{0.0005});
+sim.set_thermostat(cpu::md::NoseHoover{/*T [K]=*/300.0, /*tau_T [ps]=*/0.05, /*dt [ps]=*/0.0005});
 sim.set_observer(cpu::md::InitVelocity{300.0, /*seed=*/42u});
 sim.set_observer(cpu::md::FixFreeze{/*lower type=*/2});
 sim.set_observer_ref(piston);
@@ -1460,7 +1365,7 @@ sim.run(frame, /*nsteps=*/1000);
 // diagnostics: piston.last_P_z(), last_F_z_atoms(), last_F_net(), last_area()
 ```
 
-### Oracle
+### Reference
 
 MetalWalls `c8ad175d` twin of this 24-atom system, step 0,
 `electrode_forces.out`, electrode 2 (`Wup` = the piston), column 15
@@ -1470,7 +1375,8 @@ Bohr \(= 8.000\) Å):
 \[
 F_z = 1.609547904622151 \times 51.42206749896734 = 82.7662809943017\ \mathrm{eV/Å},
 \qquad
-P_z = F_z / A = 8.27662809943017\times10^{-1}\ \mathrm{eV/Å^3}.
+P_z = F_z / A = 8.27662809943017\times10^{-1}\ \mathrm{eV/Å^3}
+= 1.326062\times10^{6}\ \mathrm{bar}.
 \]
 
 The factor is 27.211386245988 eV/Ha ÷ 0.52917721067 Å/Bohr; the
@@ -1483,15 +1389,14 @@ electrode–electrode LJ (absent in MetalWalls) contributes exactly 0 here.
 
 ### Accuracy
 
-| Quantity | Atomiverse gate / pin | Oracle / identity | Tol | Notes |
+| Quantity | Atomiverse check / pin | Reference / identity | Tol | Notes |
 | -------- | --------------------: | ----------------: | --- | ----- |
 | Probe \(P_z\) [eV/Å³] | **8.27662809943017e−01** | MetalWalls `c8ad175d` | rel ≤ **1e-6** | observed ≈ 1e-8 (unit round-trip) |
-| Probe \(P_z\) [eV/Å³] | \(>10^{-8}\) and \(>0\) | compressive LJ on upper wall | gate | compressed gap at \(z_{\mathrm{hi}}=8\) Å |
+| Probe \(P_z\) [eV/Å³] | \(>10^{-8}\) and \(>0\) | compressive LJ on upper wall | — | compressed gap at \(z_{\mathrm{hi}}=8\) Å |
 | \(\lvert\langle P_z\rangle-P_{\mathrm{target}}\rvert/P_{\mathrm{target}}\) | **≤ 0.10** | constant-\(P_z\) equilibration | **0.10** | \(P_{\mathrm{target}}=\) probe pin |
 | Upper wall coplanar \(\Delta z\) [Å] | \(\le 10^{-9}\) | rigid piston | **1e-9** | all type-3 \(z\) equal |
-| Upper \(\lvert v_x\rvert,\lvert v_y\rvert\) [Å/fs] | \(\le 10^{-12}\) | \(z\)-only motion | **1e-12** | rigid in plane |
+| Upper \(\lvert v_x\rvert,\lvert v_y\rvert\) | \(\le 10^{-12}\) | \(z\)-only motion | **1e-12** | rigid in plane |
 | Lower wall \(\Delta z\) [Å] | \(\le 10^{-10}\) | `FixFreeze` | **1e-10** | type 2 fixed |
-| Energy finite | true | smoke stability | finite | `kEnergy` |
 
 Unit tests (`tests/cpu/dynamics/test_piston_electrode.cpp`) pin the static
 identities: \(P_z=F_z^{\mathrm{atoms}}/A\) (e.g. \(F=4\) eV/Å, \(A=100\) →
@@ -1500,25 +1405,15 @@ identities: \(P_z=F_z^{\mathrm{atoms}}/A\) (e.g. \(F=4\) eV/Å, \(A=100\) →
 mass-weighted \(F_z\) share with \(F_x=F_y=0\); the lower-side sign; rigid
 \(v_z\) equalization.
 
-### Performance
-
-`perf_exempt`: no configuration does the same work on both sides. Every
-MetalWalls piston step also runs a CG electrode solve and a 2D Ewald sum, and
-MetalWalls cannot propagate this compressed start (closest fluid–fluid
-contact 1.6 Å, \(r/\sigma = 0.53\)): NVE reports a NaN temperature around step
-12 and the Nosé–Hoover chain fails to converge.
-
 ### Limitations
 
 - **Small LJ parallel plate** (16 fluid + 8 wall atoms); not a production EDL
   cell.
 - **Pair forces only.** No charge solve on the piston.
-- **Compressed start.** The two fluid layers overlap at \(r/\sigma = 0.53\);
-  the gates hold and the pinned quantity is a step-0 static force, but the MD
-  half rides on an overlap no other engine integrates.
+- **Compressed start.** The two fluid layers overlap at \(r/\sigma = 0.53\).
+  The comparison with MetalWalls is the static force of step 0; MetalWalls
+  cannot propagate this start.
 - **Opposite wall frozen**, not a second piston.
-- `cpu::NeighborList` accepts \(r_c > L/2\) silently (library-wide
-  behaviour).
 
 ## dipole-electrode-joint — Coupled PIM dipoles ⊕ electrode \(Q\) {#dipole-electrode-joint}
 
@@ -1527,10 +1422,10 @@ and **Polarizable Ion Model (PIM)** induced dipoles \(\boldsymbol{\mu}\) on
 electrolyte sites: the electrode RHS includes the permanent electrolyte
 potential **and** the potential of the induced dipoles; the PIM field includes
 all charges (electrode \(Q\) + permanent \(q\)). `cpu::md::DipoleElectrodeJoint`
-(`dipole_electrode_joint.h`, `src/cpu/dynamics/dipole_electrode_joint.cpp`;
-constructor `(eta, alpha_by_type)`) is a Component at `md::Phase::pre_force`
+(`dipole_electrode_joint.h`; constructor `(eta, alpha_by_type)`) is a Component at `md::Phase::pre_force`
 that writes electrode charges to `kAtom_charge` and exposes \(\boldsymbol{\mu}\)
-via `last_mu()` (diagnostics `total_charge`, `last_joint_*`). It reuses the
+via `last_mu()` (diagnostics `total_charge`, `last_joint_iters`,
+`last_joint_converged`). It reuses the
 `ConstPotBO` electrode kernels and the bulk `cpu::PimInducedDipole` Thole
 kernels ([pim-induced-dipole-bulk](md-polarizable.md#pim-induced-dipole-bulk)).
 LAMMPS has no joint twin (ELECTRODE is non-polarizable; Drude is a different
@@ -1576,8 +1471,9 @@ print(np.reshape(joint.last_mu, (-1, 3)))
 
 For this cell the top charge is 0.0671786178108256 e, the work is
 −0.0671786178108256 eV and the energy including work is −3.51657626469147 eV.
-The Frame holds the solved charges and forces. Dipoles follow Frame row
-order in e·Å. Group indices follow registration order, starting at zero.
+The Frame holds the solved charges and forces. `last_mu` is in e·Å and in the
+driver's row order. That is the order of the Frame here; a driver with a
+neighbor list may sort its rows. Group indices follow registration order, starting at zero.
 Subtract `joint.charging_work` from the energy to recover the electrostatic
 contribution when this is the only evaluator.
 
@@ -1654,26 +1550,27 @@ joint.set_convergence(1e-12);  // the dipole solve uses the same tolerance
 joint.set_max_iter(100);       // and twice as many iterations
 
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/8.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/8.0});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
 sim.set_observer_ref(joint);   // pre_force @ -50
 sim.build();
 sim.run(frame, /*nsteps=*/1);
 
 const double q_top = joint.total_charge(1);  // [e]
-const auto& mu = joint.last_mu();            // packed xyz [e·Å]
-// mu[6..8] = cation; mu[9..11] = anion
+const auto& mu = joint.last_mu();            // packed xyz [e·Å], one triple per
+                                             // Frame row; kAtom_tag names the atom
 ```
 
 ### Pins and their provenance
 
-The hard-coded pins are **ATV's own minimum-image algebra**, not MetalWalls
-output. A MetalWalls `c8ad175d` twin (`dipoles_and_electrodes`, `cg 1.0e-13
-5000`, Jacobi preconditioner, `num_pbc 3`) cannot express this system:
-MetalWalls has no minimum-image electrostatics (only `num_pbc` 2 or 3) and no
-Thole damping (Tang–Toennies on charge–dipole only, run undamped here).
-Against it the pins differ:
+The pins of the minimum-image iteration are **ATV's own algebra**, not
+MetalWalls output: MetalWalls has no minimum-image electrostatics (only
+`num_pbc` 2 or 3) and no Thole damping (Tang–Toennies on charge–dipole only,
+run undamped here). Against a MetalWalls `c8ad175d` run
+(`dipoles_and_electrodes`, `cg 1.0e-13 5000`, Jacobi preconditioner,
+`num_pbc 3`) the pins differ:
 
 | Observable | ATV pin | MW `num_pbc 3` | (pin − MW)/\|MW\| |
 | --- | --- | --- | --- |
@@ -1682,16 +1579,14 @@ Against it the pins differ:
 | \(\mu_{\mathrm{cat},z}\) [e·Å] | +5.8951916148990660e−02 | +7.0207488022e−02 | **−16.03 %** |
 | \(\mu_{\mathrm{an},z}\) [e·Å] | +8.7432701391015569e−02 | +1.0360432203e−01 | **−15.61 %** |
 
-The ATV kernels under a full 3D Ewald sum give
-\(Q_{\mathrm{top}}(\alpha=0) = 6.9135350235340731\times10^{-2}\) e, matching
-MetalWalls to 1.21e-8 relative (the `units::coulomb` truncation), so the
-kernels are MetalWalls' kernels and the gap is the min-image truncation of a
-conditionally convergent lattice sum (plus the damping-model difference for
-\(\mu\)). Under `num_pbc 2` MetalWalls gives 1.302179493406125e−01 (joint) and
-1.362412229597930e−01 (\(\alpha=0\)). This section is therefore an algebra
-pin, not an electrode-physics pin; references for the form: Coretti et al.,
-*J. Chem. Phys.* (2022) (MetalWalls `dipoles_and_electrodes`); Thole, *Chem.
-Phys.* **59**, 341 (1981).
+The gap is the min-image truncation of a conditionally convergent lattice sum
+(plus the damping-model difference for \(\mu\)). The fully periodic solve with
+`set_thole(0)` reproduces the MetalWalls column: \(Q_{\mathrm{top}} =\)
+6.7072614563e−02 e (joint) and 6.9135349389e−02 e (\(\alpha=0\)), both within
+2e-10 relative. Under `num_pbc 2` MetalWalls gives 1.302179493406125e−01
+(joint) and 1.362412229597930e−01 (\(\alpha=0\)). References for the form:
+Coretti et al., *J. Chem. Phys.* (2022) (MetalWalls `dipoles_and_electrodes`);
+Thole, *Chem. Phys.* **59**, 341 (1981).
 
 ### Accuracy
 
@@ -1709,12 +1604,6 @@ Phys.* **59**, 341 (1981).
 | Electrolyte \(q\) | unchanged \(\{+1,-1\}\) | fixed | exact write-back | only electrode rows rewritten |
 | MD-bound \(Q_{\mathrm{top}}\) | same joint pin | same | rel \(\le 10^{-6}\) | one-step MD path |
 
-### Performance
-
-`perf_exempt`: measured walls (MetalWalls 0.52 / 0.73 / 0.67 s; whole ATV
-section 0.04 s) are fixed start-up overhead for 4 atoms, and the two codes
-solve different linear systems, so the ~0.07 ratio is not a speed result.
-
 ### Minimum-image limitations
 
 - **Min-image elastance and PIM field.** ~9 % on \(Q\) and ~16 % on \(\mu\)
@@ -1722,6 +1611,6 @@ solve different linear systems, so the ~0.07 ratio is not a speed result.
   \(xy\) image sum to \(A\) and \(b\) and does not touch the PIM field.
 - **Four-site collinear parallel plate**; the cation–top and anion–bottom
   separations sit exactly on the \(L_z/2\) minimum-image tie.
-- **All-pairs joint SCC**; no NeighborConsumer path.
+- **All-pairs joint iteration**; it does not use the neighbor list.
 - **Isotropic \(\alpha\) by type.** Electrode types keep \(\alpha=0\); no
   anisotropic polarizability, no Drude oscillators.

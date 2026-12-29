@@ -8,19 +8,18 @@ Klopman–Ohno SCC, on-site third-order \(\Gamma q^3\), exponential pair
 repulsion, D3(BJ) with the GFN1 damping set) but with extra \((n+1)s\)
 functions on C/N/O, Klopman–Ohno \(g_{\exp}=1\), and its own
 \(k_{s,p,\mathrm{sp},\mathrm{diff}}\) / onsite / repulsion numbers. It is not
-GFN1, not GFN2, not DFTB3; the family oracle is xtb only.
+GFN1, not GFN2, not DFTB3.
 
 The concrete method is `cpu::semiempirical::IPEA{charge, multiplicity}`
 (defaults 0 and 1) with the setters `set_convergence` (1e-8), `set_max_iter` (250),
 `set_mixing` (0.4), `set_compute_vip` and `set_compute_vea`, and the results
-`last_vip()` / `last_vea()` (Frame energy unit). Native static H/C/N/O tables only — **no** `libxtb`.
+`last_vip()` / `last_vea()` (Frame energy unit). It has static tables for H/C/N/O only.
 `IPEA` is mounted on `cpu::Evaluate` at `evaluate::Phase::evaluate` (energy on
 `kEnergy` [eV], forces on `kAtom_f*` [eV/Å], ΔSCC IP/EA on the result
 accessors) and on `cpu::vib::Hessian` at
 `vib::Phase::force`. The sections cover the CPU closed-shell energy, analytic
 forces, vertical IP/EA, and the FD Hessian on methane. See also
-[Ch. 17 Semiempirical AM1](../ch17-semiempirical-am1.md) (SE product surface;
-NDDO/AM1 is a different family with an OpenMOPAC oracle) and
+[Ch. 17 Semiempirical AM1](../ch17-semiempirical-am1.md) and
 [Ch. 14 Vibrations](../ch14-vibrations.md).
 
 ## Python single point
@@ -104,7 +103,7 @@ step in memory.
 
 ## Method
 
-Closed-shell total energy on the public surface (internals in Hartree / Bohr):
+Closed-shell total energy:
 
 \[
 E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
@@ -123,8 +122,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 | \(E_{\mathrm{rep}}\) | Classical pair \(Z^{\mathrm{eff}}_A Z^{\mathrm{eff}}_B\,e^{-\sqrt{\alpha_A\alpha_B}\,r^{1.5}}/r\) |
 | \(E_{\mathrm{D3}}\) | Molecular D3(BJ); GFN1 set \(s_6=1\), \(s_8=2.4\), \(a_1=0.63\), \(a_2=5.0\) (xtb \(s_9=0\)) |
 
-1. **Basis / overlap.** Per-element Stewart STO-\(n\)G primitives (tblite
-   `basis/slater.f90` coefficients). H: 1s (4G, valence) + 2s (3G,
+1. **Basis / overlap.** Per-element Stewart STO-\(n\)G primitives. H: 1s (4G, valence) + 2s (3G,
    polarization, Gram–Schmidt against 1s), i.e. hydrogen is double-ζ.
    C/N/O: 2s + 2p (6G) **plus** 3s (3G, extra \((n+1)s\), Gram–Schmidt
    against valence s). Cartesian overlap \(S_{\mu\nu}\) from Gaussian product
@@ -166,11 +164,10 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 
 Parameter path: static tables → D3 exponential CN → shifted atomic levels
 \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen → Mulliken shell \(q\) →
-Anderson SCC → repulsion/D3 → \(E/F\), with parameters as members of `IPEA`
-and tables in `basis_data/ipea_tables.h` (tblite `ipea1.f90` / xtb
-`param_ipea-xtb.txt`). Unsupported \(Z\) throws.
+Anderson SCC → repulsion/D3 → \(E/F\), with tables in
+`basis_data/ipea_tables.h`. Unsupported \(Z\) throws.
 
-**IPEA vs GFN1 on Td CH₄ (same geometry, different Hamiltonian):**
+**IPEA vs GFN1 on Td CH₄:**
 
 | Knob | IPEA-xTB | GFN1-xTB ([`gfn1-xtb-organic`](semiempirical-gfn1-xtb.md#gfn1-xtb-organic)) |
 | ---- | -------- | ----------------------------- |
@@ -185,10 +182,10 @@ and tables in `basis_data/ipea_tables.h` (tblite `ipea1.f90` / xtb
 
 | Path | Role |
 | ---- | ---- |
-| `ipea.h` | Public `IPEA` (`charge`, `multiplicity`, `set_convergence`, `set_max_iter`, `set_mixing`, `set_compute_vip`, `set_compute_vea`, `last_vip`, `last_vea`) |
-| `ipea_tables.h` | Static IPEA H/C/N/O rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
+| `ipea.h` | Public `IPEA` |
+| `basis_data/ipea_tables.h` | Static IPEA H/C/N/O rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
 | `src/cpu/semiempirical/ipea.cpp` | Stewart overlap / extra 3s / EHT+SCC / rep / D3 / analytic \(\nabla E\); ionized ΔSCC + degenerate-shell occ (private) |
-| `tests/cpu/semiempirical/test_ipea.cpp` | Unit: tables, Z throw, finite H₂O \(E\), analytic-vs-FD (water) + net-force invariance, shift constant, finite CH₄ VIP/VEA, NaN VIP/VEA when not requested |
+| `tests/cpu/semiempirical/test_ipea.cpp` | Unit: rejected elements and spins, SCC on water, VIP/VEA only on request, geometry refresh |
 
 ## Common setup
 
@@ -196,9 +193,8 @@ Tetrahedral CH₄ (energy, VIP/VEA and Hessian sections; the same xyz as
 [`gfn1-xtb-organic`](semiempirical-gfn1-xtb.md#gfn1-xtb-organic), so the two
 Hamiltonians are discriminated on one molecule): C at the origin, H at
 \(\pm s,\pm s,\pm s\) with \(s=1.09/\sqrt{3}\), \(r(\mathrm{C{-}H})=1.09\) Å,
-charge 0, closed shell (`--uhf 0`; ATV `multiplicity = 1`), cubic
-\(L = 20\) Å cell (isolated; min-image present, images not engaged). Masses
-12.011 (C) / 1.008 (H) amu.
+charge 0, closed shell (`--uhf 0`, `multiplicity = 1`), cubic
+\(L = 20\) Å cell.
 
 | Atom | \(Z\) | \(x\) | \(y\) | \(z\) |
 | ---- | ----: | ----: | ----: | ----: |
@@ -224,31 +220,25 @@ for (int i = 0; i < 5; ++i) {
     frame.span(kAtom_tag)[i] = i + 1;
 }
 frame.box = cpu::Box::cubic(20.0);
-frame.meta.get(kEnergy) = 0;
 ```
 
 Units: \(E\) [eV] on `kEnergy`; \(\mathbf{R}\) [Å]; \(\mathbf{F}\) [eV/Å].
-Conversion: \(E[\mathrm{eV}] = E[\mathrm{Ha}] \times 27.211386245988\) (ATV
-CODATA, `units::kHartreeInEv`; forces via
+Conversion: \(E[\mathrm{eV}] = E[\mathrm{Ha}] \times 27.211386245988\)
+(`units::kHartreeInEv`; forces via
 `units::kHartreePerBohrInEvPerAngstrom`).
 
-Build with the SE-only module closure (`module load buildenv-gcc/2026.03-mpich`;
-`-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`, plus `-DATV_BUILD_VIB=ON`
-for the Hessian section; MD/MINIMIZER/HF/PW/GPW/CUDA stay OFF).
+Build with `-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`, plus
+`-DATV_BUILD_VIB=ON` for the Hessian section.
 
 ## Oracle {#oracle}
 
-**xtb 6.7.1** only (Arrhenius; EasyBuild `xtb/6.7.1-gcc-2025b-eb` when
-present, `OMP_NUM_THREADS=1`); the family is locked to xtb — never OpenMOPAC
-or DFTB+ as reference. Offline pins are hard-coded in the section binaries;
-xtb is never launched from ctest. IPEA is selected on the oracle by pointing
+The reference is **xtb 6.7.1** (`OMP_NUM_THREADS=1`). To select IPEA, point
 `XTBPATH` at a directory whose `param_gfn1-xtb.txt` is a copy of
-`param_ipea-xtb.txt`; xtb then prints the `I P E A - x T B` banner and cites
-DOI 10.1039/c7sc00601b. Commands:
+`param_ipea-xtb.txt`; xtb then prints the `I P E A - x T B` banner. Commands:
 
 ```bash
 # XTBPATH dir whose param_gfn1-xtb.txt is a copy of param_ipea-xtb.txt
-export XTBPATH=<twin xtbpath>
+export XTBPATH=/path/to/ipea-parameters
 export OMP_NUM_THREADS=1
 xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --sp      # energy; --acc 0.01 --grad / --vipea / --acc 0.01 --hess
 ```
@@ -257,10 +247,6 @@ xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --sp      # energy; --acc 0.01 --grad / --v
 oracle: xtb
 oracle_version: 6.7.1
 ```
-
-Re-pin offline only (record TOTAL ENERGY [Eh], and per section
-`gradient.txt`, "delta SCC IP/EA (eV)" / "empirical IP/EA shift (eV)", or
-`vibspectrum.txt` ω and `hessian.txt` \(H_{C_x,C_x}\), into `REFERENCE.md`).
 
 **Td CH₄ transcript** (default `--acc 1.0`): 13 AO, 8 electrons, HOMO–LUMO
 7.751 eV, 8 SCC iterations.
@@ -274,26 +260,21 @@ Re-pin offline only (record TOTAL ENERGY [Eh], and per section
 | halogen | 0 | 0 | 0 |
 | **Total** | **−4.670476737294** | **−4.670476737294** | **−4.670476737294** |
 
-Public energy pin: **−127.09014645 eV**.
+The total is −127.09014645 eV.
 
-The [archived polar comparisons](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/ipea-xtb/REFERENCE.md)
-cover water, ammonia and formaldehyde with xtb 6.8.0. The oxygen shell
+The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/ipea-xtb/REFERENCE.md)
+also covers water, ammonia and formaldehyde with xtb 6.8.0. The oxygen shell
 polynomial uses the xtb atomic radius of 0.64 Å. Coordination uses 0.63 Å.
-The methane measurements in the historical sections below predate the
-excess-population sign correction and the molecular D3 reference update.
 
 ## Limitations
 
-- **H/C/N/O tables only.** Unsupported \(Z\) throws with a how-to; other IPEA
-  elements are not in-tree.
+- **H/C/N/O tables only.** Unsupported \(Z\) throws.
 - **Closed-shell even-electron N-electron state.** `multiplicity != 1` throws;
   VIP/VEA start from that closed-shell ground state and the ionized SCCs stay
   restricted (no UHF).
 - **Halogen-bond correction** is not implemented (identically 0 on CH₄).
-- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin, sTDA, `--etemp`; no `libxtb` /
-  runtime `param_ipea-xtb.txt` parser. GFN-FF is classical and outside this
-  method.
-- Energy + \(G\) + FD \(H\) + VIP/VEA do not make the whole GFN family closed.
+- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin, sTDA or electronic temperature
+  setting. GFN-FF is classical and outside this method.
 
 Sibling methods: GFN0 [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /
 [`gfn0-xtb-analytic-hessian`](semiempirical-gfn0-xtb.md#gfn0-xtb-analytic-hessian);
@@ -309,24 +290,14 @@ GFN1 [`gfn1-xtb-forces`](semiempirical-gfn1-xtb.md#gfn1-xtb-forces); GFN2
 - C. Bannwarth, E. Caldeweyher, S. Ehlert, A. Hansen, P. Pracht, J. Seibert,
   S. Spicher, S. Grimme, *WIREs Comput. Mol. Sci.* **11**, e01493 (2021)
   (xtb)
-- Offline twins under [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb); roadmap
-  `docs/roadmap/semiempirical.md` §3.
+- xtb inputs and outputs: [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb)
 
 ## ipea-xtb-small — Td CH₄ energy {#ipea-xtb-small}
 
 ### Summary
 
-IPEA-xTB total energy on isolated tetrahedral methane (GFN1 −4.274232224875
-Eh vs IPEA **−4.670476737294 Eh** on the same geometry). The section asserts
-
-\[
-\bigl|E_{\mathrm{ATV}} - (-127.09014645\,\mathrm{eV})\bigr| \le 0.05\,\mathrm{eV}
-\]
-
-against the offline xtb `--sp` pin. Measured ATV residual is **8.90 meV**.
-Fair wall vs xtb: \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}} = 2.0 \le 10\). xtb
-`--vip` is a multi-step ΔSCC IP with an empirical shift and is not this pin
-(see [`ipea-xtb-vip`](#ipea-xtb-vip)).
+IPEA-xTB total energy on isolated tetrahedral methane: IPEA gives
+**−4.670476737294 Eh**, GFN1 −4.274232224875 Eh on the same geometry.
 
 ```cpp
 cpu::semiempirical::IPEA ipea;
@@ -338,27 +309,11 @@ const double e_eV = frame.meta.get(kEnergy);  // [eV]
 ### Validation (vs xtb)
 
 Command: `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --sp` (xtb default
-`--acc 1.0`; twin `mol.xyz` + `xtb.out.txt`). Provenance: xtb 6.7.1
-`TOTAL ENERGY` −4.670476737294 Ha; banner `I P E A - x T B`.
+`--acc 1.0`). xtb gives −4.670476737294 Eh = −127.09014645 eV in 8 SCC
+iterations; Atomiverse differs by \(1.4\times10^{-7}\) eV.
 
-| Quantity | Atomiverse / pin | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------------: | --------: | --- | ----- |
-| \(E_{\mathrm{tot}}\) | **−127.09014645 eV** | **−4.670476737294 Ha** | **0.05 eV** | gate `\|E − pin\| ≤ 0.05` |
-| Measured residual | **8.90 meV** (Release) | \(E_{\mathrm{ATV}}=-127.08124904\) eV | — | vs this xtb transcript |
-| SCC residual | \(<\) `tol` | 8 iter (xtb) | `1e-8` e | gated |
-| Finite energy | required | — | finite, \(\lvert E\rvert>1\) eV | gated |
-
-8.90 meV is inside the 50 meV window — not bit-identical (D3 C6, integral
-cutoff, mixer), not a missing term.
-
-### Performance
-
-Fair 1-thread wall (Release, `OMP_NUM_THREADS=1`); recorded, **not** asserted
-by this section.
-
-| Twin | \(T_{\mathrm{xtb}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\) | ≤10× | Caveat |
-| ---- | -----------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
-| CH₄ IPEA Evaluate (forces off) | **0.005** (xtb 6.7.1 clock; `/usr/bin/time` 0.02 s) | **0.01** (Release, 1 thread) | **2.0** | ✓ | Tiny molecule; both walls are I/O-scale |
+xtb takes 0.02 s as a process (0.005 s printed) and Atomiverse 0.01 s with one
+thread.
 
 ## ipea-xtb-forces — analytic nuclear forces, off-eq CH₄ {#ipea-xtb-forces}
 
@@ -369,14 +324,13 @@ one shell-resolved Klopman–Ohno SCC (\(g_{\exp}=1\)), forces are
 \(\mathbf{F}=-\nabla E\) at that density — Hellmann–Feynman + Pulay on
 \(\partial S\), CN/shell-polynomial chains, \(\partial\gamma/\partial R\),
 pair repulsion, and D3(BJ) — written to `frame.span(kAtom_f*)` in eV/Å. This
-is the **xtb IPEA `--grad` module boundary** (not GFN1, not a \(6N\) energy
-finite-difference). Fair wall \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\approx 0.26\le 10\).
+is the quantity of xtb `--grad` with the IPEA parameters, not a \(6N\) energy
+finite-difference.
 
 ### Ionic forces
 
-`nuclear_gradient` in `src/cpu/semiempirical/ipea.cpp` at frozen SCC density.
-xtb prints \(\nabla E\) [Eh/\(a_0\)]; ATV stores \(\mathbf{F}=-\nabla E\)
-[eV/Å] via `units::kHartreePerBohrInEvPerAngstrom`:
+The gradient is taken at the frozen SCC density. xtb prints \(\nabla E\)
+[Eh/\(a_0\)]; Atomiverse stores \(\mathbf{F}=-\nabla E\) [eV/Å]:
 
 \[
 \mathbf{F}_A = -\frac{\partial E}{\partial\mathbf{R}_A}
@@ -400,10 +354,6 @@ chains:
 | Repulsive | \(\partial E_{\mathrm{rep}}/\partial R\) of the \(e^{-\sqrt{\alpha_A\alpha_B}\,r^{1.5}}/r\) pair |
 | D3 | Analytic two-body D3(BJ) forces (`gpw::D3MolecularWorkspace`, GFN1 damping) |
 
-The \(6N\) central-FD path is **not** the production force. The section
-compares two selected components against a **central energy-only** FD of
-ATV’s own \(E\) (\(h=10^{-4}\) Å) as an identity gate.
-
 ### System and settings
 
 The Td CH₄ with H1 scaled so \(r(\mathrm{C{-}H1})=1.20\) Å (one C–H stretched
@@ -420,10 +370,9 @@ defaults `tol = 1e-8`, `max_iter = 250`; xtb `--acc 0.01` (SCF
 | H4 | 1 | −0.629311793417 | −0.629311793417 | 0.629311793417 |
 
 ```cpp
-const double s = 0.629311793417;          // 1.09 / sqrt(3)
-const double h1 = s * (1.20 / 1.09);      // H1 at (h1, h1, h1)
 cpu::semiempirical::IPEA ipea;            // charge 0, multiplicity 1
 cpu::Evaluate eval;
+eval.set_units("metal");                  // Å, eV
 eval.on(evaluate::Phase::evaluate).add_ref(ipea);
 eval.build();
 eval.run(frame);
@@ -432,11 +381,11 @@ eval.run(frame);
 
 ### Validation (xtb)
 
-Command: `XTBPATH=… xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01 --grad`;
-twin `mol.xyz`, `xtb.out.txt`, `gradient.txt`. Conversion
+Command: `XTBPATH=… xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01 --grad`.
+Conversion
 \(F=-\nabla E\times\) `units::kHartreePerBohrInEvPerAngstrom`.
 
-**xtb \(\nabla E\) [Eh/\(a_0\)]** (`gradient.txt`):
+**xtb \(\nabla E\) [Eh/\(a_0\)]**:
 
 | Atom | \(\partial E/\partial x\) | \(\partial E/\partial y\) | \(\partial E/\partial z\) |
 | ---- | ------------------------: | ------------------------: | ------------------------: |
@@ -450,7 +399,7 @@ xtb also printed TOTAL ENERGY **−4.662477307157 Eh**,
 \(\|\nabla E\|=0.093201061537\) Eh/\(a_0\), 13 AO / 11 shells / 8 electrons,
 HOMO–LUMO 7.618 eV, 10 SCC iterations.
 
-**xtb energy decomposition (documentation; Eh):**
+**xtb energy decomposition (Eh):**
 
 | Term | Eh |
 | ---- | --: |
@@ -461,57 +410,31 @@ HOMO–LUMO 7.618 eV, 10 SCC iterations.
 | halogen | 0 |
 | **Total** | **−4.662477307157** |
 
-**Hard-coded gates:**
+| Quantity | xtb 6.7.1 | Difference of Atomiverse |
+| -------- | --------: | -----------------------: |
+| \(E\) | **−4.662477307157 Eh** | \(1.2\times10^{-7}\) eV |
+| \(F_{C,x}\) | **+1.801132205114 eV/Å** | \(1.3\times10^{-7}\) eV/Å |
+| \(F_{H1,x}\) | **−2.093704314111 eV/Å** | \(1.7\times10^{-7}\) eV/Å |
 
-| Quantity | Atomiverse | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------: | --------: | --- | ----- |
-| \(E\) | `kEnergy` | **−4.662477307157 Eh** | \(5\times10^{-2}\) eV | same floor as `ipea-xtb-small` |
-| \(F_{C,x}\) | `kAtom_fx[0]` | **+1.801132205114 eV/Å** | \(5\times10^{-3}\) eV/Å | \(-\nabla E\) converted; (111) stretch axis |
-| \(F_{H1,x}\) | `kAtom_fx[1]` | **−2.093704314111 eV/Å** | \(5\times10^{-3}\) eV/Å | dual-component gate |
-| \(\lvert\sum_i F_{i,d}\rvert\) | identity | 0 | \(1\times10^{-9}\) eV/Å | translation invariance, each Cartesian |
-| \(F_{C,x}\), \(F_{H1,x}\) vs energy FD | identity | — | \(3\times10^{-5}\) eV/Å | \(h=10^{-4}\) Å; unit test (water) same |
-
-**Host residual (Release, `OMP_NUM_THREADS=1`, not a ctest gate):**
-\(\lvert E_{\mathrm{ATV}}-E_{\mathrm{pin}}\rvert=8.49\) meV,
-\(\lvert F_{C,x}-F_{\mathrm{pin}}\rvert=5.12\times10^{-4}\) eV/Å,
-\(\lvert F_{H1,x}-F_{\mathrm{pin}}\rvert=1.86\times10^{-3}\) eV/Å,
-analytic vs energy FD \(<2\times10^{-8}\) eV/Å.
-
-**Tolerance rationale.** The energy floor is the shared kernel hole (8.90 meV
-on Td CH₄). Force tol \(5\times10^{-3}\) eV/Å sits above the 0.51 / 1.86
-meV/Å host residual on the matching (111) Cartesian components.
+The analytic forces agree with central differences of the energy
+(\(h=10^{-4}\) Å) within \(2\times10^{-8}\) eV/Å.
 
 ### Performance
 
-Fair wall asserted in the section (`ratio > 10` fails). The analytic path is
-one SCC + one gradient (replaces 30 energy solves of a \(6N\) FD on 5 atoms).
-
-| Twin | \(T_{\mathrm{xtb}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\) | ≤10× | Caveat |
-| ---- | -----------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
-| CH₄ IPEA `--grad` | **0.004** (1 thread) | **1.035×10⁻³** | **≈ 0.26** | ✓ | xtb cold wall from archived `xtb.out.txt`; ATV tables are static |
+The analytic path is one SCC + one gradient; a \(6N\) FD would need 30 energy
+solves on 5 atoms. xtb takes 0.004 s and Atomiverse 1.035×10⁻³ s with one
+thread.
 
 ## ipea-xtb-vip — vertical IP/EA, Td CH₄ vs xtb `--vipea` {#ipea-xtb-vip}
 
 ### Summary
 
-Vertical ionization potential and electron affinity on the Td CH₄. This is
-the **xtb `--vip` / `--vea` / `--vipea` module boundary**: a closed-shell
+Vertical ionization potential and electron affinity on the Td CH₄, as in xtb
+`--vip` / `--vea` / `--vipea`: a closed-shell
 N-electron SCC, then two ionized ΔSCC solves at charge \(\pm 1\) with
 degenerate-shell occupations (xtb 300 K Fermi on a Td-degenerate t2) minus the
 empirical `ipeashift` **4.8455 eV**. Not a Koopmans orbital energy
-(\(-\varepsilon_{\mathrm{HOMO}}\)), not UHF, not GFN1 (GFN1 has no
-`ipeashift` VIP/VEA product). The section asserts
-
-\[
-\bigl|\mathrm{IP}_v - 13.0088\,\mathrm{eV}\bigr| \le 0.15\,\mathrm{eV},
-\qquad
-\bigl|\mathrm{EA}_v - (-1.4559\,\mathrm{eV})\bigr| \le 0.15\,\mathrm{eV}
-\]
-
-against the offline xtb `--vipea` pin, plus the same N-electron energy window
-as [`ipea-xtb-small`](#ipea-xtb-small) (0.05 eV). Measured ionized residuals
-are **0.103 eV** (IP) and **0.125 eV** (EA). Fair wall
-\(T_{\mathrm{ATV}}/T_{\mathrm{xtb}} = 2.0 \le 10\).
+(\(-\varepsilon_{\mathrm{HOMO}}\)), not UHF, not GFN1.
 
 ### Method
 
@@ -534,11 +457,8 @@ are **0.103 eV** (IP) and **0.125 eV** (EA). Fair wall
 conversion stays 27.211386245988). Neutral CH₄ stays integer double
 occupation. Ionized SCCs are **restricted** (not UHF), \(T_{\mathrm{el}}=300\)
 K (`kIpeaEtempK`), and share remaining electrons equally across MOs within a
-0.05 Eh degeneracy window — that recovers xtb’s 300 K Fermi occupations on
-the Td-degenerate t2. ATV’s Stewart/intcut residual splits that t2 by
-\(\gg kT\), so a literal 300 K Fermi would collapse to \(2+2+1\) and drop
-\(E(N-1)\) by \(\sim 0.1\) eV; the path is the degenerate-shell share, not a
-second Fermi search.
+0.05 Eh degeneracy window. This gives xtb’s 300 K Fermi occupations on
+the Td-degenerate t2.
 
 Cation (7 e): occupations \(2.0000 + 1.6667\times 3\) (t2 hole). Anion (9 e):
 \(2.0000\times 4 + 1.0000\). xtb totals: \(E(N)=\) **−4.670476737294 Eh**,
@@ -558,39 +478,18 @@ const double vea = ipea.last_vea();          // EA_v [eV]
 ### Validation (vs xtb)
 
 Command: `XTBPATH=… xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --vipea` (default
-`--acc 1.0`; twin `mol.xyz` + `xtb.out.txt`). Transcript cation occupations
-\(2.0000 + 1.6667\times 3\); anion \(2.0000\times 4 + 1.0000\); N-electron
-decomposition in the `--vipea` column under [Oracle](#oracle).
+`--acc 1.0`). The N-electron decomposition is in the `--vipea` column under
+[Oracle](#oracle).
 
-| Quantity | Atomiverse | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------: | --------: | --- | ----- |
-| empirical shift | `kIpeaShiftEv` | **4.8455 eV** | — | `ipeashift`; unit-test \(\lvert\Delta\rvert\le 5\times 10^{-4}\) eV |
-| \(\mathrm{IP}_v\) | `IPEA::last_vip()` | **13.0088 eV** | **0.15 eV** | \(\bigl(E(N-1)-E(N)\bigr)-\Delta_{\mathrm{IPEA}}\) |
-| \(\mathrm{EA}_v\) | `IPEA::last_vea()` | **−1.4559 eV** | **0.15 eV** | \(\bigl(E(N)-E(N+1)\bigr)-\Delta_{\mathrm{IPEA}}\) |
-| \(E(N)\) | `kEnergy` | **−4.670476737294 Eh** (−127.09014645 eV) | **0.05 eV** | same floor as `ipea-xtb-small` |
-| Finite IP/EA | identity | finite | hard | `last_vip` / `last_vea` when flags set |
-| SCC residual | identity | 8 iter (xtb) | `1e-8` e | N-electron gate |
-
-**Host residual (Release, `OMP_NUM_THREADS=1`, not a ctest gate):**
-\(\lvert E_{\mathrm{ATV}}-E_{\mathrm{pin}}\rvert=8.90\) meV,
-\(\lvert\mathrm{IP}_{\mathrm{ATV}}-\mathrm{IP}_{\mathrm{pin}}\rvert=0.103\) eV,
-\(\lvert\mathrm{EA}_{\mathrm{ATV}}-\mathrm{EA}_{\mathrm{pin}}\rvert=0.125\) eV.
-Cation t2 occupations match xtb \(2+1.6667\times 3\).
-
-**Tolerance rationale.** IP/EA are ΔSCC of a **charged** species: the shared
-kernel hole is amplified by \(\Delta q=\pm 1\). The 0.15 eV IP/EA window is
-that ionized residual plus margin — **not** a missing occupation or shift
-term.
+| Quantity | xtb 6.7.1 | Difference of Atomiverse |
+| -------- | --------: | -----------------------: |
+| \(\mathrm{IP}_v\) | **13.0088 eV** | 0.049 eV |
+| \(\mathrm{EA}_v\) | **−1.4559 eV** | \(1.8\times10^{-5}\) eV |
 
 ### Performance
 
-Fair 1-thread wall (Release, `OMP_NUM_THREADS=1`); recorded, **not**
-asserted. Same *product* (CH₄ ΔSCC IP/EA); ATV is three SCCs (N, N−1, N+1) on
-static tables; xtb `--vipea` is the same three solves plus I/O.
-
-| Twin | \(T_{\mathrm{xtb}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\) | ≤10× | Caveat |
-| ---- | -----------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
-| CH₄ IPEA `--vipea` | **0.005** (xtb 6.7.1 cpu clock; transcript wall 0.006 s; `/usr/bin/time` 0.02–0.03 s) | **0.01** (Release, 1 thread) | **2.0** | ✓ | Tiny molecule; both walls are I/O-scale |
+Both programs solve three SCCs (N, N−1, N+1). xtb takes 0.02–0.03 s as a
+process (0.005 s printed) and Atomiverse 0.01 s with one thread.
 
 ## ipea-xtb-analytic-hessian — FD Hessian, Td CH₄ vs xtb `--hess` {#ipea-xtb-analytic-hessian}
 
@@ -631,9 +530,8 @@ same SCC thresholds. The supplied method's results stay unchanged.
 Configure the evaluator before the first run. You can reuse the driver
 with another frame. Use `atv.single_point` for the equilibrium energy.
 
-Both programs differentiate analytic gradients. Compare `result.hessian`
-in atom-major xyz order with the raw symmetrized matrix in xtb 6.8.0
-`hessian.out`. All 225 entries must agree within 0.2 eV/Å². The ordinary
+Both programs differentiate analytic gradients. To compare with xtb 6.8.0, use
+the raw symmetrized matrix in `hessian.out`, in atom-major xyz order. The ordinary
 xtb `hessian` file contains the projected matrix transformed back into
 Cartesian units. Frequencies come from mass weighting and projection of
 the rigid translations and rotations.
@@ -664,7 +562,7 @@ driver does not solve CPHF).
 
 Additional settings: xtb `--acc 0.01` (SCF \(10^{-8}\) Eh); \(H\) [eV/Å²],
 \(\omega\) [cm⁻¹]; \(a_0=0.52917721092\) Å (`units::kBohrInAngstrom`);
-thermo ctor \(T=298.15\) K, \(P=1.01325\) bar, multiplicity 1, \(\sigma=1\),
+thermochemistry at \(T=298.15\) K, \(P=1.01325\) bar, multiplicity 1, \(\sigma=1\),
 empty recorder paths. xtb reports Td, gradient norm \(7.87\times10^{-4}\)
 Eh/\(a_0\), \(n_{\mathrm{imag}}=0\); all nine vibrational eigenvalues are real.
 
@@ -688,68 +586,31 @@ const cpu::vib::HessianResult res = hess.run(frame);
 
 ### Validation (xtb)
 
-Command: `XTBPATH=… xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01 --hess`;
-twin `mol.xyz`, `xtb.out.txt`, `hessian.txt`, `vibspectrum.txt`. Conversion
+Command: `XTBPATH=… xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01 --hess`.
+Conversion
 \(H[\mathrm{eV}/\mathrm{Å}^2]=H[\mathrm{Eh}/a_0^2]\times 27.211386245988/(0.52917721092)^2\).
 
-**xtb projected \(\omega\) [cm⁻¹]** (`vibspectrum.txt` modes 7–15; six TR
-zeros projected out):
+**Projected \(\omega\) [cm⁻¹]** (six translations and rotations projected out):
 
-| Mode | Assignment | Degeneracy | xtb 6.7.1 |
-| ---- | ---------- | ---------: | --------: |
-| \(\omega_{\mathrm{T2}}\) | bend | 3 | **1541.68** |
-| \(\omega_{\mathrm{E}}\) | bend | 2 | **1705.89** |
-| \(\omega_{\mathrm{A1}}\) | stretch | 1 | **3548.78** |
-| \(\omega_{\mathrm{T2}}\) | stretch | 3 | **3576.13** |
+| Mode | Assignment | Degeneracy | xtb 6.7.1 | Difference of Atomiverse |
+| ---- | ---------- | ---------: | --------: | -----------------------: |
+| \(\omega_{\mathrm{T2}}\) | bend | 3 | **1541.68** | 0.01 |
+| \(\omega_{\mathrm{E}}\) | bend | 2 | **1705.89** | 0.03 |
+| \(\omega_{\mathrm{A1}}\) | stretch | 1 | **3548.78** | 0.10 |
+| \(\omega_{\mathrm{T2}}\) | stretch | 3 | **3576.13** | 0.10 |
 
-xtb also printed TOTAL ENERGY **−4.670476737294 Eh** (decomposition in the
-`--hess` column under [Oracle](#oracle)), Cartesian
-\(H_{C_x,C_x}=0.6813937129\) Eh/\(a_0^2\) (`hessian.txt`), 13 AO / 11 shells
-/ 8 electrons, HOMO–LUMO 7.751 eV. IR intensities in the twin (T2 bend 9.62 /
-E 0 / A1 0 / T2 stretch 53.36 km mol⁻¹) are **not** gated (the ATV FD
-Hessian has no APT).
-
-**Hard-coded gates:**
-
-| Quantity | Atomiverse | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------: | --------: | --- | ----- |
-| \(E\) | `kEnergy` (fresh Evaluate after restore) | **−4.670476737294 Eh** | \(5\times10^{-2}\) eV | same floor as `ipea-xtb-small` |
-| \(\omega\) T2 bend (×3) | `res.frequencies(0..2)` | **1541.68 cm⁻¹** | 10 cm⁻¹ | projected, ascending |
-| \(\omega\) E bend (×2) | `res.frequencies(3..4)` | **1705.89 cm⁻¹** | 10 cm⁻¹ | |
-| \(\omega\) A1 stretch | `res.frequencies(5)` | **3548.78 cm⁻¹** | 10 cm⁻¹ | |
-| \(\omega\) T2 stretch (×3) | `res.frequencies(6..8)` | **3576.13 cm⁻¹** | 10 cm⁻¹ | |
-| \(H_{C_x,C_x}\) | `res.hessian(0,0)` | **66.21350 eV/Å²** | 0.2 eV/Å² | from \(0.6813937129\) Eh/\(a_0^2\) |
-| Hessian shape | identity | \(15\times 15\) | hard | finite, \(\lvert H-H^\top\rvert\le 10^{-8}\) eV/Å² |
-| Rotor | identity | nonlinear | hard | `res.is_linear == false`; 9 modes |
-| \(n_{\mathrm{imag}}\) | identity | 0 | hard | all nine \(\omega>100\) cm⁻¹ |
-| Geometry restore | identity | \(R_0\) | \(10^{-12}\) Å | `Hessian::run` restores displacements |
-
-**Host residual (Release, `OMP_NUM_THREADS=1`, not a ctest gate):**
-\(\lvert E_{\mathrm{ATV}}-E_{\mathrm{pin}}\rvert=8.90\) meV,
-\(\Delta\omega = 0.36/0.64/1.30/0.26\) cm⁻¹ (T2-bend / E / A1 / T2-stretch;
-Td degeneracies unsplit),
-\(\lvert H_{C_x,C_x}-H_{\mathrm{pin}}\rvert=1.60\times10^{-2}\) eV/Å².
-
-**Tolerance rationale.** Frequency / Cartesian-\(H\) tolerances allow for differences in
-displacement steps and IUPAC-2013 vs xtb isotope masses. The
-10 cm⁻¹ / 0.2 eV/Å² gates sit well above the measured residual (max
-\(\Delta\omega=1.30\) cm⁻¹; \(H\) residual 0.016 eV/Å²) and still catch a
-sign, unit, or mass-weighting error on the stiff T2 stretches
-(\(\sim 3576\) cm⁻¹). The 8.90 meV energy hole does not move \(\omega\) past
-10 cm⁻¹.
+xtb also printed Cartesian \(H_{C_x,C_x}=0.6813937129\) Eh/\(a_0^2\), which is
+66.21350 eV/Å²; Atomiverse differs by \(6.7\times10^{-4}\) eV/Å². The programs
+use different displacement steps and masses (IUPAC-2013 against isotope
+masses).
 
 ### Performance
 
-Historical methane comparison with xtb 6.7.1. Both codes use numerical
-Hessians with different displacement steps.
-
-| Twin | \(T_{\mathrm{xtb}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\) | ≤10× | Caveat |
-| ---- | -----------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
-| CH₄ IPEA `--hess` | **0.170** (1 thread, printed) | **\(1.04\times10^{-2}\)** | **≈ 0.061** | ✓ | `/usr/bin/time` process wall 0.43 s; the section pins the printed wall 0.17 s; ATV tables are static |
+With one thread xtb takes 0.170 s (printed) and Atomiverse
+\(1.04\times10^{-2}\) s.
 
 ### Limitations
 
 - **FD of analytic \(G\), not closed-form \(H\).** Cost is
-  \(O(N_{\mathrm{atoms}})\) IPEA force evaluations; \(\omega\) tols absorb the
-  different displacement steps used in the historical comparison.
-- No IR intensities; no polar-molecule (water) Hessian pin.
+  \(O(N_{\mathrm{atoms}})\) IPEA force evaluations.
+- No IR intensities.

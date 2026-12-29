@@ -85,9 +85,9 @@ $$\begin{aligned}
 The superscript labels a numerical time level. Forces at the initial
 geometry must already be available for the first half update. After the
 position update, evaluate forces again before completing the velocity.
-These equations use coherent units; in a LAMMPS style such as `real` or
+These equations use coherent units; in a unit style such as `real` or
 `metal` the force-over-mass term carries the style's `ftm2v`, which the
-engine takes from the run's `units`.
+engine takes from the run's `set_units` (`units=` in Python).
 
 For smooth conservative forces and a fixed step, this method is
 time-reversible and symplectic: it preserves the canonical phase-space
@@ -199,11 +199,11 @@ the same accuracy simply because the software interface is shared.
 
 ## Force evaluation in the driver
 
-The execution design places force evaluation between position and final
-velocity updates. The inherited phase-order sketch is
+Force evaluation runs between the position update and the final velocity
+update. The phase order
 
 ```text
-initial_integrate → pre_force → force → post_force → final_integrate → end_of_step
+initial_integrate → neighbor → pre_force → force → post_force → final_integrate → end_of_step
 ```
 
 works for both regimes. In a classical run, the components bound at the
@@ -214,19 +214,18 @@ observers read the quantities they report. Sharing the frame does not mean
 that every component writes the same fields.
 
 The following table relates component names to their physical contributions.
-Check registration and derivative support against the selected revision.
 
 | Component | Functional form | Writes |
 |---|---|---|
 | `cpu::PairLJCut` | $4\varepsilon[(\sigma/r)^{12} - (\sigma/r)^6]$, shifted | Energy &#124; Force &#124; Stress |
 | `cpu::BondHarmonic` | $K(r - r_0)^2$ | Energy &#124; Force &#124; Stress |
-| `cpu::AngleHarmonic` | $K(\theta - \theta_0)^2$ | Energy &#124; Force |
-| `cpu::DihedralMultiHarmonic` | $\sum_n a_n \cos^n\phi$ | Energy &#124; Force |
+| `cpu::AngleHarmonic` | $K(\theta - \theta_0)^2$ | Energy &#124; Force &#124; Stress |
+| `cpu::DihedralMultiHarmonic` | $\sum_n a_n \cos^n\phi$ | Energy &#124; Force &#124; Stress |
 
-They share the same lifecycle, the same chunk-owned OpenMP force
-buffers (deterministic at a fixed thread count), and the same cell-list-driven neighbor-list
-hand-off. None of them know about the integrator. That decoupling is
-what makes the rest of the chapter short.
+They share the same lifecycle. The pair style reads the registered neighbor
+list; the bonded terms read the topology columns of the frame. None of them
+know about the integrator. That decoupling is what makes the rest of the
+chapter short.
 
 ## Building an argon sample
 
@@ -247,6 +246,7 @@ cpu::Frame make_fcc_argon(int n_cells, double a) {
     auto z = f.span(kAtom_z);
     auto mass = f.span(kAtom_mass);
     auto type = f.span(kAtom_type);
+    auto Z    = f.span(kAtom_atomic_number);
     int idx = 0;
     for (int ix = 0; ix < n_cells; ++ix)
       for (int iy = 0; iy < n_cells; ++iy)
@@ -256,7 +256,8 @@ cpu::Frame make_fcc_argon(int n_cells, double a) {
               y[idx] = (iy + basis[b][1]) * a;
               z[idx] = (iz + basis[b][2]) * a;
               mass[idx] = 39.948;                  // amu
-              type[idx] = 18;                      // Ar
+              type[idx] = 1;                       // force-field type
+              Z[idx]    = 18;                      // Ar
               ++idx;
           }
     f.box = cpu::Box::cubic(n_cells * a);
@@ -271,15 +272,18 @@ implicit registration. Hand it to the driver and you are done.
 ## Integrating the pair model
 
 The simplest possible classical MD is an NVE run with a single pair
-potential. The full driver setup is:
+potential. A driver starts in the reduced `lj` style, so a run with numbers in
+eV and Å selects `metal` first: energies in eV, lengths in Å, times in **ps**,
+temperatures in K and pressures in bar. The full driver setup is:
 
 ```cpp
 auto frame = make_fcc_argon(4, /*a=*/5.32);  // Å, FCC Ar lattice constant
 
 cpu::md::MD sim;
+sim.set_units("metal");                      // eV, Å, ps, K, bar
 sim.on(md::Phase::initial_integrate)
-   .add(cpu::md::InitVelocity{/*T_K=*/100.0, /*seed=*/42u}, /*order=*/-999);
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt_fs=*/4.0});
+   .add(cpu::md::InitVelocity{/*T [K]=*/100.0, /*seed=*/42u}, /*order=*/-999);
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.004});
 sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/6.8});
 sim.on(md::Phase::force).add(
     cpu::PairLJCut{/*eps=*/0.0104, /*sig=*/3.4, /*cutoff=*/6.8});
@@ -287,34 +291,33 @@ sim.build();
 sim.run(frame, 10000);
 ```
 
-Five lines describe a complete simulation. Read them in the order they
-appear:
+Read the setup in the order it appears:
 
 1. **`InitVelocity{T, seed}`** has no categorical setter, so it is bound
    explicitly at `initial_integrate @ -999` — the phase and order its own
    `default_bindings()` declare. Its
-   `launch()` is a no-op; its `build()` draws a Maxwell-Boltzmann sample
-   at temperature $T$, scales velocities by $\sqrt{k_B T / m}$ per atom,
-   and removes the centre-of-mass velocity. By the time the first MD
+   `launch()` is a no-op; its `build()` draws a Maxwell-Boltzmann sample,
+   removes the centre-of-mass velocity and rescales to exactly the
+   temperature $T$. By the time the first MD
    step runs, the `kAtom_vx/vy/vz` columns already carry physical thermal
    velocities.
 2. **`VelocityVerlet{dt}`** is the integrator, so it goes through the
    `set_integrator` categorical setter (singular — a second call throws).
    It binds at `initial_integrate @ 0` (first half-kick + position drift)
-   and `final_integrate @ 0` (second half-kick). The factor between
-   $f$ in eV/Å, $m$ in amu, $v$ in Å/fs is `UnitSystem::velocity_impulse`
-   of the metal units — handled internally; the user sees physical
-   units on every public field.
+   and `final_integrate @ 0` (second half-kick). The factor `ftm2v` between
+   $f$ in eV/Å, $m$ in amu and $v$ in Å/ps comes from the run's unit style.
 3. **`NeighborList`** goes through `set_neighbor`, which places it at the
    driver's `neighbor_phase @ -10` — for MD the dedicated `neighbor` phase,
-   after the ghost build and before `force`. It owns a cell-list strategy
-   with a Verlet skin; the rebuild cadence follows LAMMPS's `neigh_modify
-   every 1 delay 0 check yes` discipline. On non-rebuild steps the cost
-   collapses to a single $O(N)$ skin scan.
+   after the ghost build and before `force`. Every pair style needs one:
+   without a registered list `build()` throws and names the pair style. The
+   list is built from cells out to `cutoff + skin`; a skin that is not given
+   takes the default of the unit style (2 Å in `metal`). By default each step
+   scans the displacements and rebuilds the list only when an atom may have
+   crossed half the skin. The optional arguments `every`, `delay` and `check`
+   change that cadence.
 4. **`PairLJCut`** binds explicitly at `force`. The constructor takes
-   $\varepsilon$ in eV, $\sigma$ in Å, and a cutoff in Å. The cutoff
-   choice has to match — or be larger than — the neighbor-list cutoff;
-   the test suite uses $6.8 \approx 2\sigma$ for Argon. Energy is
+   $\varepsilon$ in eV, $\sigma$ in Å, and a cutoff in Å. The neighbor-list
+   cutoff must be at least the pair cutoff; here both are $2\sigma$. Energy is
    shifted so that $V(r_{\mathrm{cut}}) = 0$.
 5. **`build()`** compiles the plan: the bindings contributed by the
    categorical setters are merged with the explicit `on(phase).add()`
@@ -327,22 +330,22 @@ setter (`set_integrator`, `set_thermostat`, `set_barostat`, `set_evaluator`,
 rvalue form transfers ownership; pass an lvalue you own with
 `add_ref` / `set_*_ref` instead (plain `add(lvalue)` is `= delete`d).
 
-The driver's auto-added infrastructure — `ZeroForces`, `ZeroEnergy`,
-`ZeroStress` at `pre_force @ -1000/-999/-998`, `KineticEnergy` at
-`end_of_step @ -100`, `ZeroKinetic` at `end_of_step @ -1000` — is wired by
-`cpu::md::MD` itself (`ZeroStress` only when a component needs the
-stress). You almost never have to think
+The driver's auto-added infrastructure — `ZeroForces`, `ZeroEnergy` and
+`ZeroStress` at `pre_force` (orders -1000, -999 and -998), `ZeroKinetic` at
+`end_of_step @ -1000` and `KineticEnergy` at `end_of_step @ -100` — is wired by
+`cpu::md::MD` itself. You almost never have to think
 about them, but if you ever wonder why `frame.meta.get(kEnergy)` is zero before the
 first force component runs each step, that is why.
 
 ## Temperature control
 
-The fragments in this and the next section are interface references. Read
+The fragments in this and the next section extend the `metal` run above, so
+times are in ps. Read
 [Statistical Ensembles](ch11-ensembles.md) for the distribution being sampled
 and the checks needed before interpreting the resulting averages.
 
-Two thermostats ship today. They differ in *how* they enforce
-temperature, not in the wiring you write:
+Two common thermostats differ in *how* they enforce temperature, not in the
+wiring you write:
 
 **Nose-Hoover** is a deterministic single-chain thermostat (Martyna et
 al., 1992). It rescales velocities in `initial_integrate` and
@@ -351,8 +354,8 @@ toward the target on a timescale $\tau$. Use it when you want a smooth,
 deterministic time series — the textbook canonical ensemble.
 
 ```cpp
-sim.set_thermostat(cpu::md::NoseHoover{/*T_target=*/100.0, /*tau=*/200.0,
-                                       /*dt=*/4.0});
+sim.set_thermostat(cpu::md::NoseHoover{/*T=*/100.0, /*tau=*/0.2,
+                                       /*dt=*/0.004});
 ```
 
 **Langevin** is a stochastic thermostat applied as additive friction
@@ -364,7 +367,7 @@ velocity-Verlet integration of the augmented force gives canonical NVT.
 
 ```cpp
 sim.set_thermostat(cpu::md::FixLangevin{/*T_start=*/100.0, /*T_stop=*/100.0,
-                                        /*damp=*/100.0, /*dt=*/4.0,
+                                        /*damp=*/0.1, /*dt=*/0.004,
                                         /*seed=*/0xDEADBEEFu});
 ```
 
@@ -372,9 +375,9 @@ A Langevin run is the right choice when you want trajectories from
 different seeds to be *independent* samples of the canonical ensemble
 (useful for free-energy estimators or for hopping out of metastable
 wells). A Nose-Hoover run is cheaper per step, has no random forces, and
-is the right choice when you need a smooth power spectrum or want to
-reproduce a single trajectory exactly across runs. The two cannot be
-stacked — pick one.
+is the right choice when you need a smooth power spectrum. Register one of
+them for the same atoms, not both: `set_thermostat` appends, and the driver does
+not refuse a second thermostat.
 
 A bookkeeping note on Langevin: its kind is `Thermostat`, but because
 its `launch()` writes additive forces into `fx/fy/fz`, its
@@ -413,22 +416,22 @@ That plus sign matters: it is LAMMPS's `compute pressure` convention, in
 which a positive $P$ is a system pushing outwards on its box, so holding it
 requires compression. Every pressure quantity in Atomiverse — `kStressKinetic`,
 `Barostat`, `NoseHooverNH` — uses this one convention, and a `P_target`
-you pass anywhere carries the same sign.
+you pass anywhere carries the same sign. The stress entries hold energies; the
+barostat converts $P$ to the pressure unit of the run (bar in `metal`, atm in
+`real`), which is also the unit of `P_target` and `bulk_modulus`.
 
 The box edges and every atom position (owned rows *and* their ghost copies,
 so neighbour separations stay consistent until the next halo refresh) are
 then multiplied by the Berendsen dilation factor
 
 $$
-\mu \;=\; \left[\,1 - \frac{\Delta t}{\tau_P\,\beta}
+\mu \;=\; \left[\,1 - \frac{\Delta t}{\tau_P\,B}
                  \bigl(P_{\mathrm{target}} - P\bigr)\right]^{1/3},
 $$
 
-where $\beta$ is the `bulk_modulus` constructor argument (LAMMPS `modulus`)
-— a tunable stiffness that divides the correction, so a larger $\beta$ gives
-a gentler per-step rescale. Atomiverse defaults it to $1.0$, deliberately
-*not* LAMMPS's $10.0$; pass `10.0` explicitly for LAMMPS-identical
-relaxation. Read the sign off the formula: if the system is over-pressurised
+where $B$ is the `bulk_modulus` constructor argument (LAMMPS `modulus`)
+— a tunable stiffness that divides the correction, so a larger $B$ gives
+a gentler per-step rescale. The default is 10 in the run's pressure unit. Read the sign off the formula: if the system is over-pressurised
 ($P > P_{\mathrm{target}}$) the bracket exceeds 1, $\mu > 1$, and the box
 expands — which is what relieves the pressure. The bracket is clamped to
 $[0.5, 2]$ before the cube root so one pathological step (a force spike at
@@ -439,20 +442,13 @@ It is bound at `end_of_step @ -45`, just after the global reduction at
 rank computes the same $\mu$ from the same $P$ and $V$, and the box update
 stays consistent without any extra communication.
 
-For pressure target conversions: the project's stress is in
-$\mathrm{eV}/\textrm{Å}^3$. Using $1\,\mathrm{bar} \approx 6.24 \times 10^{-7}\,\mathrm{eV}/\textrm{Å}^3$,
-1 atm and ambient room pressure both round to about $6 \times 10^{-7}$
-in code units.
-
 This Berendsen barostat is *isotropic*: one scalar $\mu$ multiplies the
 whole cell matrix, so the cell keeps its shape and only changes size. It is
 also not a rigorous NPT method — it relaxes the pressure towards the target
 without sampling the correct constant-pressure distribution, which makes it
 a good equilibrator and a poor production ensemble. The CPU backend does
-have the rigorous alternatives: `cpu::md::NoseHooverNH`
-(`nose_hoover_nh.h`), which can also
-barostat individual axes, and `cpu::md::ParrinelloRahmanNPT`
-(`parrinello_rahman_npt.h`), whose full
+have the rigorous alternatives: `cpu::md::NoseHooverNH`, which can also
+barostat individual axes, and `cpu::md::ParrinelloRahmanNPT`, whose full
 cell matrix lets the box shear as well as breathe. Both are integrators
 that *replace* `VelocityVerlet` + thermostat + barostat rather than joining
 them. [Statistical Ensembles](ch11-ensembles.md) is where the NPT ensemble is worked
@@ -470,17 +466,16 @@ driver instance.
 
 Pair potentials alone describe noble gases and not much else. Most
 soft-matter force fields are built from harmonic-bond, harmonic-angle,
-and dihedral terms; the bonded directory implements all three as
-straightforward `Evaluator` components.
+and dihedral terms; each is an evaluator of its own.
 
 A typical OPLS-style snippet looks like:
 
 ```cpp
 sim.on(md::Phase::force).add(cpu::PairLJCut{eps, sigma, cutoff});
 sim.on(md::Phase::force).add(
-    cpu::BondHarmonic{ {bond_K},  {bond_r0} });
+    cpu::BondHarmonic{/*K=*/{14.6}, /*r0=*/{1.09}});       // eV/Å², Å
 sim.on(md::Phase::force).add(
-    cpu::AngleHarmonic{{angle_K}, {angle_t0}});
+    cpu::AngleHarmonic{/*K=*/{1.71}, /*theta0=*/{1.89}});  // eV/rad², rad
 ```
 
 Each constructor takes a `std::vector` indexed by *bond type* (or angle
@@ -506,17 +501,11 @@ lj_gaff.set_special_bonds(/*s12=*/0.0, /*s13=*/0.0, /*s14=*/0.5);
 ```
 
 Scales are true weights: `0` drops the pair, values in `(0,1]` multiply
-pair energy and force. Charged GAFF stacks also need `load_lammps_data`
-with **atom_style full** (partial charges) — see
-`gaff_peo_fragment` and `cpu/io/lammps_real.h` for
-kcal/mol → eV helpers. If you forget specials when topology is present,
-bonded atoms clash through the nonbonded wall and the trajectory will
-explode.
-
-**Still future work for a full GAFF product path:** multi-term
-`dihedral_style fourier` (single-term maps to `DihedralCharmm` today), a
-complete `.ff` text parser, CUDA Amber specials parity, and paper-length
-polymer equilibration protocols.
+pair energy and force. A charged molecule read with `load_lammps_data` needs
+a data file in **atom_style full**, which carries the partial charges. If you
+forget specials when topology is present, bonded atoms clash through the
+nonbonded wall and the trajectory will explode. `cpu::DihedralFourier` holds the
+multi-term torsions of Amber and GAFF.
 
 ## Pull a group with a moving spring
 
@@ -798,8 +787,8 @@ The auto-added components in `cpu::md::MD` are, in order:
 
 1. `ZeroKinetic` (-1000) — clear `frame.meta.get(kKinetic)` so KE is reaccumulated
    from current velocities each step.
-2. `KineticEnergy` (-100) — sum $\frac{1}{2} \sum_i m_i v_i^2$ with OpenMP
-   reduction.
+2. `KineticEnergy` (-100) — the kinetic energy $\frac{1}{2} \sum_i m_i v_i^2$
+   and the kinetic part of the stress.
 3. `mpi::Reduce` (-50) — single-rank no-op; multi-rank
    `MPI_Allreduce` for `kEnergy`, `kKinetic`, and the stress
    components so every rank sees the same global totals.
@@ -816,14 +805,15 @@ sim.set_observer(ATV::RDF{/*r_max=*/5.5, /*n_bins=*/200,
 ```
 
 `set_thermo(N)` binds `cpu::Thermo{N}` at `end_of_step @ +20`; it prints the
-LAMMPS-style "step PE KE T" line synchronously on rank 0. `ATV::RDF` is an
+line `step temp pe ke etotal` on rank 0, or the columns named in the second
+argument. `ATV::RDF` is an
 async observer — it inherits `cpu::md::AsyncObserver`, runs on a background
-thread, and accumulates a half-list pair-distance histogram from the frames the
+thread, and accumulates a pair-distance histogram from the frames the
 driver captures for it (lossless: a slow analysis makes the run wait, it
-never skips a frame). At the end of the run its `finalize()` leaves the normalized
-$g(r)$ in `rdf.gr()`; an observer writes no file. Note that `set_observer` takes an **rvalue**; to keep the
-observer around and read `rdf.gr()` after the run, declare it first and borrow
-it with `set_observer_ref(rdf)`.
+never skips a frame). It writes no file. `set_observer` takes an **rvalue**; to
+read the normalized $g(r)$, declare the observer first, borrow
+it with `set_observer_ref(rdf)`, and call `sim.shutdown()` after the last run. That
+ends the trajectory and fills `rdf.gr()`.
 
 **Trajectory output is a Recorder.** A *Recorder* is the Component kind whose
 only job is writing outside the process — the LAMMPS `dump` slot. For
@@ -853,13 +843,9 @@ after the run. Underneath it, `cpu::XYZ` is still a plain writer (`write` /
 `cpu::minimizer::TrajectoryWriter` is the sibling Recorder bound to the
 minimizer phases.
 
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
-
 ## Reference energy conservation
 
-Thermo every 200 steps from the binary (total energy in eV):
+Thermo output every 200 steps of a Lennard-Jones NVE run (energies in eV):
 
 | step | \(E_\mathrm{pot}\) | \(E_\mathrm{kin}\) | \(E_\mathrm{total}\) |
 |-----:|-------------------:|-------------------:|---------------------:|
@@ -895,8 +881,7 @@ encoding:
 ```
 
 Potential and kinetic trade off; **total** is flat — the NVE signature of a
-correct Velocity-Verlet + LJ force pipeline. The CUDA twin
-should match within floating-point noise.
+correct Velocity-Verlet + LJ force pipeline.
 
 ## Scope and next steps
 
@@ -906,11 +891,10 @@ discussed in detail here:
 - **`Deform`** — affine box deformation for NVT-deformation studies.
   Implemented in `cpu/dynamics/deform.h`.
 - **`NoseHooverNH`** — a single integrator that does both thermostat
-  and barostat work, implemented as a Martyna–Tobias–Klein chain. Prefer it over the
+  and barostat work with Martyna–Tobias–Klein chains. Prefer it over the
   Berendsen barostat when you need rigorous NPT statistics.
-- **MPI sub-namespace under `cpu::md::mpi`** — domain decomposition,
-  halo exchange, atom migration. Single-rank runs ship every MPI
-  component as a no-op via the `cpu::md::MD` constructor.
+- **`cpu::md::mpi`** — domain decomposition, halo exchange and atom
+  migration, active in runs with more than one rank.
 
 The next chapter
 ([Geometry Minimization](ch12-geometry-optimization.md)) reuses the same

@@ -54,22 +54,13 @@ States can exchange energy order when numerical or model settings change.
 
 Test polarization functions for valence states and diffuse functions for
 Rydberg character. Do not expect basis refinement to repair missing
-double-excitation physics. The following response examples and result data
-are relocated unchanged from the former combined properties chapter.
+double-excitation physics.
 
 ## TDHF / TDA excitation energies
 
 ### Theory
 
 Excitation energies are poles of the frequency-dependent polarisability.
-TDHF/RPA:
-
-\[
-\begin{pmatrix}A&B\\-B&-A\end{pmatrix}
-\begin{pmatrix}X\\Y\end{pmatrix}
-=\omega\begin{pmatrix}X\\Y\end{pmatrix}.
-\]
-
 **TDA** drops \(B\) (CIS on HF). \(\omega_{\mathrm{RPA}}\le\omega_{\mathrm{TDA}}\)
 for corresponding roots. Triplet-unstable references make RPA \(\omega^2\)
 non-physical; `TDHF<RHF>::solve` runs a stability check first. Oscillator strengths use
@@ -79,7 +70,7 @@ the length-gauge transition dipole.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12};
-rhf.calc_energy(frame); // formaldehyde geometry in regressions
+rhf.calc_energy(frame);  // formaldehyde
 
 auto tda  = cpu::scf::TDA<cpu::scf::RHF>{rhf}.solve(3);
 auto tdhf = cpu::scf::TDHF<cpu::scf::RHF>{rhf}.solve(3);
@@ -259,8 +250,8 @@ CH₂O RHF/6-31G* singlets (eV; \(f\) dimensionless):
 | 2 | \(\sigma\to\pi^*\) | 9.9505 | 9.7075 | ~0.001 |
 | 3 | \(\pi\to\pi^*\) (bright) | 10.3002 | 9.7559 | 0.180 |
 
-Matches PySCF TDA/TDHF to \(10^{-4}\) eV / \(10^{-3}\) in \(f\). Regression:
-`ch2o_tdhf`. Single-excitation theories are semi-quantitative, not
+Matches PySCF TDA/TDHF to \(10^{-4}\) eV / \(10^{-3}\) in \(f\); the
+[linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/REFERENCE.md) has the geometry. Single-excitation theories are semi-quantitative, not
 spectroscopic standards.
 
 ---
@@ -425,8 +416,8 @@ int main() {
 
 - Dreuw & Head-Gordon, *Chem. Rev.* **105**, 4009 (2005).
 - Szabo & Ostlund, *Modern Quantum Chemistry*, chapter 7.
-- [Reference provenance](appendix-pyscf-oracle.md) describes the requirements
-  for reproducing the retained response data.
+- [Reference provenance](appendix-pyscf-oracle.md) describes how to compare with
+  other programs.
 
 ## Questions for reflection
 

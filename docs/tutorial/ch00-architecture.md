@@ -71,7 +71,7 @@ A small outer force cannot repair an inadequately converged electronic
 state. Likewise, many converged electronic calculations do not prove that a
 trajectory has sampled equilibrium.
 
-In the inherited C++ design, concrete methods such as `cpu::scf::RHF` can
+Concrete methods such as `cpu::scf::RHF` can
 run their own electronic iteration and be composed with an outer driver.
 This is a software arrangement, not a new physical approximation. Before
 using it, check that the selected binding actually supplies the forces and,
@@ -119,12 +119,12 @@ molecular electronic model physically interchangeable.
 
 ## Setup fragments
 
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
+The fragment omits the initialization of the frame; complete programs are in
+`examples/cpp/`.
 
 | Pillar | Owns | Example types |
 |--------|------|---------------|
-| **Runtime** (`cpu::Backend`) | frame binding, plan storage, MPI, profiling | one per run |
+| **Runtime** (`cpu::Runtime`) | frame binding, plan storage, MPI, profiling | one per run |
 | **Driver** (`cpu::Driver<P>`) | stages + plan + criteria | `MD`, `Minimize`, `MC`, `Evaluate`, … |
 | **Component** | one step of physics | `PairLJCut`, `LBFGS`, `Thermo` |
 | **Frame** | host-side CPU state | `blocks` + `meta` + `box` |
@@ -132,7 +132,9 @@ They may omit initialization; use the complete model example when running code.
 ```cpp
 // Same MD loop — different physics by swapping the force component
 cpu::md::MD sim;
-sim.set_integrator(cpu::md::VelocityVerlet{0.5});
+sim.set_units("metal");                                    // eV, Å, ps
+sim.set_integrator(cpu::md::VelocityVerlet{0.0005});       // 0.5 fs
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});           // cutoff, skin; pair styles need it
 sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});       // classical
 // sim.on(md::Phase::force).add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G});       // AIMD
 sim.build();
@@ -149,9 +151,9 @@ sim.run(frame, 1000);
 - [Geometry Optimization](ch12-geometry-optimization.md) develops stationary
   structures, while [Comparing Models](ch15-cross-method.md) explains controlled
   comparisons between different physical approximations.
-- [CPU Workflow Reference](../developer/cpu-workflow-reference.md) retains
-  lifecycle, phase, ownership, and stopping fragments for readers extending
-  the implementation. It is also included in the print appendix.
+- [CPU Workflow Reference](../developer/cpu-workflow-reference.md) describes
+  the phases and step order of each loop for readers extending
+  the implementation.
 
 ## Questions for reflection
 
