@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/scf/basis_data/def2_svp.h"
 #include "atomiverse/cpu/scf/basis_data/def2_tzvp.h"
 #include "atomiverse/cpu/scf/basis_data/def2_tzvppd.h"
+#include "atomiverse/cpu/scf/basis_data/minix.h"
 #include "atomiverse/cpu/scf/basis_data/pople_631g.h"
 #include "atomiverse/cpu/scf/basis_data/pople_631gs.h"
 #include "atomiverse/cpu/scf/basis_data/pople_631pgs.h"
@@ -34,6 +35,8 @@ const char* basis_set_name(BasisSet basis)
 {
     switch (basis)
     {
+    case BasisSet::MINIX:
+        return "MINIX";
     case BasisSet::STO3G:
         return "STO-3G";
     case BasisSet::Pople631G:
@@ -72,6 +75,7 @@ basis_data::AngularConvention angular_convention(BasisSet basis)
     case BasisSet::Pople631pGs:
     case BasisSet::Def2TZVPPDCartesian:
         return basis_data::AngularConvention::Cartesian;
+    case BasisSet::MINIX:
     case BasisSet::Def2SVP:
     case BasisSet::Def2MSVP:
     case BasisSet::Def2TZVP:
@@ -309,6 +313,8 @@ const std::vector<basis_data::AtomBasis>& basis_table(BasisSet basis)
     {
     case BasisSet::STO3G:
         return basis_data::sto3g();
+    case BasisSet::MINIX:
+        return basis_data::minix();
     case BasisSet::Pople631G:
         return basis_data::pople_631g();
     case BasisSet::Pople631Gs:

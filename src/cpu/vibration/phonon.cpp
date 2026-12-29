@@ -2,9 +2,12 @@
 /// @brief cpu::vib::Phonon — supercell FD phonon driver run loop.
 
 #include "atomiverse/cpu/vibration/phonon.h"
+#include "atomiverse/core/internal/cartesian_hessian.h"
 #include "atomiverse/cpu/units/frame.h"
 
-#include <limits>
+#include "atomiverse/cpu/vibration/internal/cartesian_finalize.h"
+
+#include <utility>
 
 namespace ATV::cpu::vib
 {
@@ -15,13 +18,7 @@ PhononResult Phonon::run(cpu::Frame& unit)
         return units::evaluate_in(unit, this->units().name(), [&](Frame& work) { return run(work); });
 
     const int n_unit = unit.nlocal();
-    if (n_unit <= 0)
-        throw std::invalid_argument("Phonon::run: unit cell has no atoms");
-
-    // Check before expand_supercell multiplies the dimensions. Both the
-    // row index and the 6N displacement counter must fit.
-    if (n_unit > std::numeric_limits<int>::max() / 6 / na_ / nb_ / nc_)
-        throw std::invalid_argument("Phonon: supercell exceeds the displacement index range");
+    const int n_atoms = internal::supercell_atoms(n_unit, na_, nb_, nc_);
 
     // Work frame: expand when supercell > 1×1×1; else run in place on unit.
     const bool expanded = !(na_ == 1 && nb_ == 1 && nc_ == 1);
@@ -33,26 +30,47 @@ PhononResult Phonon::run(cpu::Frame& unit)
         work = &owned_sc;
     }
 
-    const int n_atoms = work->nlocal();
     workspace_->allocate(n_atoms);
 
-    const int n_disp = 6 * n_atoms;
+    const BigInt n_disp = BigInt{6} * n_atoms;
     setup_pass(*work);
-    for (int d = 0; d < n_disp; ++d)
+    for (BigInt d = 0; d < n_disp; ++d)
         step_once(d);
     step_once(n_disp); // finalize: symmetrize, mass-weight, diagonalize
     teardown_pass();
 
-    last_result_.frequencies = workspace_->frequencies;
-    last_result_.hessian = workspace_->hessian;
-    last_result_.normal_modes = workspace_->normal_modes;
-    last_result_.n_atoms = n_atoms;
-    last_result_.n_unit = n_unit;
-    last_result_.na = na_;
-    last_result_.nb = nb_;
-    last_result_.nc = nc_;
-    last_result_.frequency_units = "cm^-1";
-    last_result_.hessian_units = "eV/Angstrom^2";
+    return publish(*workspace_, n_unit);
+}
+
+PhononResult Phonon::run_from_cartesian(const cpu::Frame& unit, xt::xtensor<double, 2> hessian_ev_ang2)
+{
+    const int n = internal::supercell_atoms(unit.nlocal(), na_, nb_, nc_);
+    ATV::internal::validate_cartesian_hessian(hessian_ev_ang2, std::size_t{3} * n);
+
+    if (!unit.has("atoms", kAtom_atomic_number.key))
+        throw std::invalid_argument("Phonon: supply atoms.atomic_number for mass weighting");
+    auto work = expand_supercell(unit, na_, nb_, nc_);
+    HessianWorkspace ws;
+    ws.allocate(n);
+    ws.hessian = std::move(hessian_ev_ang2);
+    internal::CartesianFinalize<PhononDiagonalizer> host(&ws, acoustic_sum_rule_);
+    host.run_finalize(work, n);
+    return publish(ws, unit.nlocal());
+}
+
+PhononResult Phonon::publish(HessianWorkspace& ws, int n_unit)
+{
+    // A moved tensor can keep its shape without storage. Reset the shape too
+    // so a second run of the same size allocates its workspace correctly.
+    last_result_ = PhononResult{std::exchange(ws.frequencies, {}),
+                                std::exchange(ws.hessian, {}),
+                                std::exchange(ws.normal_modes, {}),
+                                ws.n_atoms,
+                                n_unit,
+                                na_,
+                                nb_,
+                                nc_,
+                                acoustic_sum_rule_};
     return last_result_;
 }
 
