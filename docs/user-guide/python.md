@@ -836,6 +836,7 @@ sim = atv.Evaluate(units="real")
 sim.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff(), 1.2))
 sim.set_evaluator(term)
 sim.run(frame)
+print(term.type_O, term.type_H, term.preset, term.ea, term.bond_bound)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 print(term.two_body_energy, term.donor_energy, term.chain_energy, term.acceptor_energy)
 ```
@@ -858,7 +859,11 @@ Both use $K_3=1.907$ and $K_2=4.872$ in inverse Å,
 $R_s=5$ Å, $R_{c3}=R_{c2}=5.2$ Å and a 0.966772 Å bond bound.
 For other parameters or units supply
 `E3B(type_O, type_H, ea, eb, ec, e2, k3, k2, rs, rc3, rc2, bond_bound)`
-in run energies, inverse lengths and lengths. The required list radius
+in run energies, inverse lengths and lengths. Each argument has a
+read-only property of the same name. For a preset, `preset` gives the
+year and the coefficients retain their published units (kJ/mol, inverse
+Å and Å) even after a run. For explicit inputs, `preset` is `None` and
+the coefficients retain the supplied run units. The required list radius
 before skin is $\max(R_{c2},R_{c3}+\mathrm{bond\_bound})$.
 
 Each oxygen pair at $r<R_{c2}$ contributes $E_2\exp(-K_2r)$ with a
@@ -869,8 +874,10 @@ where $u=(q-R_s)/(R_{c3}-R_s)$. Sum products of two contacts on three
 distinct waters once per product. The coefficients are $E_a$ for two
 donations from different hydrogens of one water, $E_b$ for a chain
 through one water and $E_c$ for two donations to the same oxygen.
-Thus a dimer contributes only the oxygen pair term. Forces include the
-switch derivative. The six extensive virial entries follow
+An isolated dimer contributes only the oxygen pair term. In a small
+periodic cell, two different images of one partner can both contribute
+contacts, so the second image can supply the third water.
+Forces include the switch derivative. The six extensive virial entries follow
 `xx, yy, zz, xy, xz, yz` in run energy units.
 
 ## Periodic Lennard-Jones dispersion

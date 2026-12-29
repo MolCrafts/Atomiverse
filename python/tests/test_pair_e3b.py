@@ -5,11 +5,14 @@ import math
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
+
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 # LAMMPS 2025-07-22 (2025.7.22.4.0), real units, periodic 20 x 22 x 24,
 # hybrid/overlay zero 6.166772 e3b 1, pair_coeff * * e3b preset YEAR neigh 32,
@@ -141,7 +144,27 @@ def evaluate(frame, term, units="real"):
     driver.run(frame)
 
 
+# Preset coefficients from Tainter et al., doi:10.1063/1.3587053 and 10.1021/acs.jctc.5b00117.
+@pytest.mark.parametrize(
+    "preset, values",
+    [
+        (2011, (1745.7, -4565, 7606.8, 2349000, 1.907, 4.872, 5, 5.2, 5.2, 0.966772)),
+        (2015, (150, -1005, 1880, 453000, 1.907, 4.872, 5, 5.2, 5.2, 0.966772)),
+        (None, (1, -2, 3, 4, 0.5, 0.6, 4.1, 4.7, 5.3, 0.98)),
+    ],
+)
+def test_constructor_read_only_inputs(preset, values):
+    term = atv.potentials.pair.E3B(3, 7, *(values if preset is None else (preset,)))
+    assert (term.type_O, term.type_H, term.preset) == (3, 7, preset)
+    names = ("ea", "eb", "ec", "e2", "k3", "k2", "rs", "rc3", "rc2", "bond_bound")
+    assert tuple(getattr(term, name) for name in names) == pytest.approx(values, rel=1e-15, abs=0)
+    for name in ("type_O", "type_H", "preset", *names):
+        with pytest.raises(AttributeError):
+            setattr(term, name, 1)
+
+
 @pytest.mark.parametrize("year", [2011, 2015])
+@needs_neighbor
 def test_run_periodic_trimer(year):
     frame = waters(rows=[2, 0, 5, 7, 8, 1, 4, 3, 6])
     term = atv.potentials.pair.E3B(1, 2, preset=year)
@@ -171,6 +194,7 @@ def test_run_periodic_trimer(year):
         (5.20001, -0.00015780839020345362),
     ],
 )
+@needs_neighbor
 def test_run_switched_contact(distance, fx):
     frame = waters(distance, offset=0)
     evaluate(frame, atv.potentials.pair.E3B(1, 2, 2015))
@@ -178,6 +202,7 @@ def test_run_switched_contact(distance, fx):
 
 
 @pytest.mark.parametrize("index", range(4))
+@needs_neighbor
 def test_run_isolated_coefficient(index):
     # Explicit coefficients in eV reproduce the corresponding real-unit pin.
     frame = waters(units="metal")
@@ -188,14 +213,18 @@ def test_run_isolated_coefficient(index):
     assert frame.meta["energy"] == pytest.approx(PINS[2015][1][index] * 4.184 / 96.48533212331002, rel=1e-8, abs=0)
 
 
+@needs_neighbor
 def test_run_preset_in_metal():
     frame = waters(units="metal")
-    evaluate(frame, atv.potentials.pair.E3B(1, 2, 2015), "metal")
+    term = atv.potentials.pair.E3B(1, 2, 2015)
+    evaluate(frame, term, "metal")
+    assert (term.ea, term.eb, term.ec, term.e2) == (150, -1005, 1880, 453000)
     scale = 4.184 / 96.48533212331002
     assert frame.meta["energy"] == pytest.approx(PINS[2015][0] * scale, rel=1e-8, abs=0)
     np.testing.assert_allclose(forces(frame), np.array(PINS[2015][2]) * scale, rtol=1e-8, atol=0)
 
 
+@needs_neighbor
 def test_run_dimer_subtraction_and_reuse():
     term = atv.potentials.pair.E3B(1, 2, 2015)
     driver = (
@@ -219,6 +248,21 @@ def test_run_dimer_subtraction_and_reuse():
     np.testing.assert_allclose(forces(frame), expected.ravel(), rtol=1e-8, atol=0)
 
 
+@needs_neighbor
+def test_run_counts_distinct_periodic_partners():
+    # Two partner images at ±4 Å per oxygen. With unit weights, each centre
+    # has 2 double donations, 2 × 2 × 2 chains and 2 × 2 double acceptances.
+    frame = waters(rows=np.arange(6))
+    frame.box = molpy.Box.from_lengths_tilts([8.0, 22.0, 24.0], [0.0, 0.0, 0.0])
+    xyz = np.array([[1.0, 7, 8], [1, 7.9, 8], [1, 7, 8.9], [5, 7, 8], [5, 7.9, 8], [5, 7, 8.9]])
+    for axis, values in zip("xyz", xyz.T, strict=True):
+        frame["atoms"].insert(axis, values.copy())
+    term = atv.potentials.pair.E3B(1, 2, 1, 1, 1, 1, 0, 0, 5, 5.2, 5.2, 1)
+    evaluate(frame, term)
+    assert (term.two_body_energy, term.donor_energy, term.chain_energy, term.acceptor_energy) == (2, 4, 16, 8)
+
+
+@needs_neighbor
 def test_run_additive_to_tip4p():
     base = atv.potentials.pair.LJCutTip4pCut(1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365, 7.0)
     results = []
@@ -235,6 +279,7 @@ def test_run_additive_to_tip4p():
     np.testing.assert_allclose(results[1] - results[0], np.r_[e, f, w], rtol=1e-8, atol=0)
 
 
+@needs("ATV_BUILD_MD")
 def test_md_initial_forces():
     frame = waters()
     driver = atv.md.MD(dt=1.0, device="cpu", units="real")
@@ -255,6 +300,7 @@ def test_md_initial_forces():
         ("z", 9.9, "bond_bound"),
     ],
 )
+@needs_neighbor
 def test_run_requires_valid_partners(field, value, message):
     frame = waters()
     values = np.array(frame["atoms"][field])
@@ -264,12 +310,13 @@ def test_run_requires_valid_partners(field, value, message):
         evaluate(frame, atv.potentials.pair.E3B(1, 2, 2015))
 
 
+@needs_neighbor
 def test_run_requires_explicit_tags():
     with pytest.raises(ValueError, match=r"atoms\.tag"):
         evaluate(waters(tagged=False), atv.potentials.pair.E3B(1, 2, 2015))
 
 
-@pytest.mark.parametrize("cutoff", [None, 6.0])
+@pytest.mark.parametrize("cutoff", [None, pytest.param(6.0, marks=needs_neighbor)])
 def test_build_requires_neighbor_coverage(cutoff):
     driver = atv.Evaluate(units="real")
     if cutoff:

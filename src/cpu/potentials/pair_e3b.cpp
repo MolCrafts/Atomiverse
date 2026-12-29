@@ -17,7 +17,7 @@ PairE3B::PairE3B(int oxygen, int hydrogen, int preset)
 {
     if (preset != 2011 && preset != 2015)
         throw std::invalid_argument("E3B preset must be 2011 or 2015");
-    published_ = true;
+    preset_ = preset;
 }
 
 PairE3B::PairE3B(int oxygen, int hydrogen, double ea, double eb, double ec, double e2, double k3, double k2, double rs,
@@ -40,7 +40,7 @@ void PairE3B::build(const BuildContext& ctx)
 {
     if (multi_rank_dd(ctx.runtime))
         throw std::invalid_argument("E3B requires local execution");
-    if (published_)
+    if (preset_)
     {
         const auto& u = ctx.runtime.units;
         if (u.style != units::Style::real && u.style != units::Style::metal)
@@ -79,13 +79,11 @@ PairE3B::Contact PairE3B::contact(const Vec3& d) const
     return {w * s, w * (k3_ * s - ds) / q};
 }
 
-void PairE3B::prepare_sites(const Frame& f, const PairList& list)
+void PairE3B::prepare_sites(const Frame& f, const PairList& list, const Positions& positions)
 {
     const int n = f.nlocal();
     tags_.resolve(f, n, oxygen_, hydrogen_, &list, "E3B");
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
+    const auto [x, y, z] = positions;
     for (int i = 0; i < n; ++i)
     {
         if (!tags_.is_O_[i])
@@ -108,15 +106,14 @@ void PairE3B::prepare_sites(const Frame& f, const PairList& list)
 // A half-list entry names a shifted image. Only its owner carries
 // molecular identity. A cursor can start partway through a centre row.
 template <typename Visit>
-void PairE3B::for_each_pair(const LaunchContext& ctx, Cursor start, const Visit& visit) const
+void PairE3B::for_each_pair(const LaunchContext& ctx, const Positions& positions, Cursor start,
+                            const Visit& visit) const
 {
     const auto& f = ctx.frame;
     const int n = f.nlocal();
     const auto& mdctx = ctx.runtime.md;
     const auto& list = *mdctx.pair_list;
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
+    const auto [x, y, z] = positions;
     for (int ii = start.row; ii < list.inum; ++ii)
     {
         const int i = list.ilist[ii];
@@ -144,7 +141,8 @@ void PairE3B::compute(const LaunchContext& ctx)
     if (f.nghost() && (!mdctx.image_owner || mdctx.image_owner_rows != f.n_total()))
         throw std::runtime_error("E3B needs local owners for periodic images");
     const auto& list = *mdctx.pair_list;
-    prepare_sites(f, list);
+    const Positions positions{f.span(kAtom_x).data(), f.span(kAtom_y).data(), f.span(kAtom_z).data()};
+    prepare_sites(f, list, positions);
     md::PairTotals totals;
     auto fx = f.span(kAtom_fx);
     auto fy = f.span(kAtom_fy);
@@ -165,8 +163,8 @@ void PairE3B::compute(const LaunchContext& ctx)
     };
 
     two_body_ = donor_ = chain_ = acceptor_ = 0;
-    // i accepts from j. Remove the partner's entire contribution to each
-    // site sum so a second contact never closes a dimer. Each product is
+    // i accepts from j. Subtract this partner image's contacts from the
+    // site sums. Other images can supply the third water. Each product is
     // visited twice for energy, once at each differentiated contact.
     auto apply = [&](int i, int j, const Vec3& d, const Contact* ij, const Contact* ji) {
         const auto& wi = waters_[i];
@@ -243,13 +241,13 @@ void PairE3B::compute(const LaunchContext& ctx)
             suffix = cursor;
         }
     };
-    for_each_pair(ctx, {0, 0}, process);
+    for_each_pair(ctx, positions, {0, 0}, process);
     for (const auto& pair : cache_)
         scatter(pair);
     if (suffix.row < list.inum)
     {
         replay = true;
-        for_each_pair(ctx, suffix, process);
+        for_each_pair(ctx, positions, suffix, process);
     }
     totals.energy = two_body_ + donor_ + chain_ + acceptor_;
     totals.flush_to(ctx);
