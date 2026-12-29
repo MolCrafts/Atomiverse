@@ -136,6 +136,9 @@ TEST(Gibbs, RunPreservesBothFramesOnSecondEvaluationFailure)
     const auto first = a.row_revision();
     const auto second = b.row_revision();
     EXPECT_THROW(chain.run(a, b, 1), std::runtime_error);
+    // A failed batch must also restore the random stream. The next direction
+    // would send the particle the other way and bypass the failing evaluator.
+    EXPECT_THROW(chain.run(a, b, 1), std::runtime_error);
     EXPECT_EQ(a.row_revision(), first);
     EXPECT_EQ(b.row_revision(), second);
     for (auto* f : {&a, &b})

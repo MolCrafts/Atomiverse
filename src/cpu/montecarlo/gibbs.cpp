@@ -85,7 +85,9 @@ class TransferPolicy final : public OutcomePolicy
         const auto& proposal = *s.runtime.mc.proposal;
         if (proposal.verb() == Transaction::Verb::None)
             return Outcome::Rollback;
-        const double ratio = proposal.require_log_proposal_ratio() - beta_ * move_.delta_energy.value();
+        if (!move_.delta_energy)
+            throw std::logic_error("Gibbs transfer requires the joint energy change");
+        const double ratio = proposal.require_log_proposal_ratio() - beta_ * *move_.delta_energy;
         move_.log_ratio = ratio;
         if (ratio >= 0 || std::log(std::uniform_real_distribution<double>{}(*s.runtime.mc.rng)) < ratio)
             return Outcome::Commit;
@@ -183,8 +185,10 @@ void Gibbs::validate_components() const
 {
     require_mover();
     for (const auto& plan : plans_)
+    {
         if (!plan.is_built())
             throw std::logic_error("Gibbs requires both evaluation plans");
+    }
 }
 
 void Gibbs::score()
@@ -225,9 +229,13 @@ bool Gibbs::advance_step_(Runtime& runtime, Frame& frame, BigInt step)
     }
     move_.accepted = decide_outcome_(frame, step, runtime.context()) == Outcome::Commit;
     if (move_.accepted)
+    {
         ++batch_accepts_;
+    }
     else
+    {
         state_ = std::move(previous);
+    }
     return true;
 }
 
@@ -247,11 +255,11 @@ void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
     state_ = {a, b};
     batch_accepts_ = 0;
     auto random = rng_stream_();
-    const detail::ScopeExit finish([&] {
-        flush_live_();
-        rng_stream_() = random;
-    });
-    MC::run(state_[0], n_trials);
+    const detail::ScopeExit restore([&] { rng_stream_() = random; });
+    {
+        const detail::ScopeExit finish([this] { flush_live_(); });
+        MC::run(state_[0], n_trials);
+    }
     // Rejection of a whole batch on the published pair must also preserve
     // its allocations, row revisions and tag indices. Never use these
     // revisions to cache energies: a coordinate edit leaves them unchanged.
