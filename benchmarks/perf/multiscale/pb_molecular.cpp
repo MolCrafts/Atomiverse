@@ -53,6 +53,10 @@ ATV_PERF_CASE(s, {"multiscale.pb-molecular-cpu",
     s.measure(1, "evaluation", run);
     s.metric("atoms", count, "count");
     s.metric("energy", energy, "kcal/mol");
+    const double scale = units::from_style("real").coulomb_constant() / (18.2223 * 18.2223);
+    s.check_oracle("polar_energy", energy, -7211.219965192373 * scale, 0., 1e-8, "kcal/mol",
+                   "AmberTools 26.0 Sander, solvopt=2 bcopt=1 sasopt=1 smoothopt=0 space=1 fillratio=1.5. "
+                   "Half charge contraction of wet minus homogeneous phiform=1 grids, in run units.");
     s.check_invariant("relative_residual", residual, 1e-12, "1", "Both fine-grid solves meet tolerance");
 }
 } // namespace
