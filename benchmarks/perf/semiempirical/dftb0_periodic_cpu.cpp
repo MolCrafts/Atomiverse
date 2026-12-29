@@ -1,5 +1,9 @@
 /// @file benchmarks/perf/semiempirical/dftb0_periodic_cpu.cpp
 /// @brief Periodic water, mio-1-1, non-SCC, folded 3x1x1 mesh.
+// atv_perf run --case semiempirical.dftb0-periodic-cpu --size 128 --threads 1 --repeats 1
+// 384 atoms, AMD EPYC 9655, one thread each, best of five alternating warm runs.
+// Native 0.435961 s vs DFTB+ 26.1 (dftb+, including startup and results.tag) 1.79263 s.
+// Public Python calc_forces on the same cell in a separate series took 0.376108 s vs 1.15517 s.
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "nddo_water.h"
 
