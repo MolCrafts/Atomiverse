@@ -149,7 +149,7 @@ def ionic(reciprocal: Callable[[], object], repulsion=lambda: atv.potentials.pai
 
 def _pppm_absolute(frame, want):
     # Select on the unperturbed salt so every difference uses the same split.
-    p = atv.longrange.KSpacePPPM.from_accuracy(salt().frame(), cutoff=5.0, absolute_force=1e-6, order=7, units="metal")
+    p = atv.longrange.KSpacePPPM.from_accuracy(salt().frame(), cutoff=5.0, absolute_force=1e-8, order=7, units="metal")
     classical(5.0, lambda: atv.longrange.CoulLong(p.alpha, 5.0), lambda: p)(frame, want)
 
 

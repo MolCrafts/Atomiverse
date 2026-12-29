@@ -11,6 +11,8 @@
 
 namespace atv_perf
 {
+namespace
+{
 using namespace ATV;
 
 ATV_PERF_CASE(s, {"md.pppm-cpu",
@@ -83,4 +85,5 @@ ATV_PERF_CASE(s, {"md.pppm-cpu",
     s.check_invariant("mean_velocity", std::sqrt(residual) / n, 1e-10, "Å/ps",
                       "Equal masses at rest initially, internal forces only");
 }
+} // namespace
 } // namespace atv_perf

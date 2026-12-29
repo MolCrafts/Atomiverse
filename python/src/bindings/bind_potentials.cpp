@@ -19,6 +19,7 @@
 #include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -1136,8 +1137,10 @@ void bind_potentials(nb::module_& m)
                 if (!cutoff)
                     throw nb::type_error("KSpacePPPM.from_accuracy: cutoff is required");
                 if (accuracy.has_value() == absolute_force.has_value())
+                {
                     throw nb::value_error(
                         "KSpacePPPM.from_accuracy: specify exactly one of accuracy and absolute_force");
+                }
                 auto frame = borrow_molpy_frame(frame_obj);
                 if (!has_molpy_column(*frame, "atoms", "charge"))
                 {
@@ -1146,9 +1149,13 @@ void bind_potentials(nb::module_& m)
                 }
                 const cpu::Frame work = cpu::from_molpy(*frame);
                 longrange::PppmAccuracyRequest req;
-                req.kind =
-                    absolute_force ? longrange::PppmAccuracyKind::absolute : longrange::PppmAccuracyKind::relative;
-                req.accuracy = absolute_force ? *absolute_force : *accuracy;
+                if (absolute_force)
+                {
+                    req.kind = longrange::PppmAccuracyKind::absolute;
+                    req.accuracy = *absolute_force;
+                }
+                else
+                    req.accuracy = *accuracy;
                 req.cutoff = *cutoff;
                 req.order = order;
                 for (int r = 0; r < 3; ++r)
@@ -1163,10 +1170,7 @@ void bind_potentials(nb::module_& m)
                 if (alpha)
                     req.alpha = *alpha;
                 if (mesh)
-                {
-                    for (int d = 0; d < 3; ++d)
-                        req.mesh[d] = (*mesh)[d];
-                }
+                    std::ranges::copy(*mesh, req.mesh);
                 // The charge and Coulomb constants of the run's unit style.
                 // No `units=`: the style new drivers adopt
                 // (atomiverse.units.units_style()), never a fixed one.
