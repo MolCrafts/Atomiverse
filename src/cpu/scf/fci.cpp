@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
+#include "atomiverse/cpu/scf/internal/fitted_casci.h"
 
 #include <cmath>
 #include <cstddef>
@@ -91,14 +92,60 @@ FCIResult CiDiagnostics::checked_fci_result(const char* label, int orbitals, lon
     return {energy, correlation};
 }
 
-CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int ncas,
-                         int nelecas, const internal::ExactJK* cached_jk, int n_states)
+namespace
+{
+internal::CasciIntegrals exact_casci(const internal::IntegralView& ints, const SlaterDeterminant& det,
+                                     const xt::xtensor<double, 2>& C, int ncore, int ncas,
+                                     const internal::ExactJK* cached_jk)
 {
     if (ints.ERI.size() == 0 && (!cached_jk || !cached_jk->coulomb_cache_screening_bound()))
     {
         throw std::invalid_argument("casci_energy: ERI is not materialized; "
                                     "call with compute_eri=true.");
     }
+    // Eliminate the frozen core in the AO basis. For D = C_core C_core^T,
+    // F = h + 2J[D] - K[D], E_core = V_nuc + Tr[D(h+F)]. This takes one
+    // O(N_AO^4) contraction and transforms only active four-index integrals,
+    // avoiding an O((ncore+ncas)^4) MO tensor for a small active window.
+    double e_core = ints.V_nuc;
+    auto inactive = ints.Hcore;
+    if (ncore > 0)
+    {
+        const int n = static_cast<int>(C.shape(0));
+        const auto density = linalg::build_density_matrix(det.coefficients(Spin::alpha), ncore, n);
+        if (ints.ERI.size() == 0)
+        {
+            RealMatrix coulomb;
+            RealMatrix exchange;
+            cached_jk->compute(density, coulomb, exchange);
+            inactive += 2.0 * coulomb - exchange;
+        }
+        else
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                for (int j = 0; j < n; ++j)
+                {
+                    for (int k = 0; k < n; ++k)
+                    {
+                        for (int l = 0; l < n; ++l)
+                            inactive(i, j) += density(k, l) * (2.0 * ints.ERI(i, j, k, l) - ints.ERI(i, k, j, l));
+                    }
+                }
+            }
+        }
+        e_core += xt::sum(density * (ints.Hcore + inactive))();
+    }
+    const xt::xtensor<double, 2> active = xt::view(C, xt::all(), xt::range(ncore, ncore + ncas));
+    auto h_eff = mo_hcore(inactive, active, ncas);
+    auto g_act = ints.ERI.size() != 0 ? ao2mo_full(ints.ERI, active, ncas) : ao2mo_full(*cached_jk, active);
+    return {e_core, std::move(h_eff), std::move(g_act)};
+}
+} // namespace
+
+CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int ncas,
+                         int nelecas, internal::CasciSource source, int n_states)
+{
     if (det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta))
     {
         throw std::invalid_argument("casci_energy: closed-shell reference only (n_alpha must equal "
@@ -138,42 +185,10 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
     }
 
     ci_dimension(ncas, n_act_a, n_act_b, n_states);
-    // Eliminate the frozen core in the AO basis. For D = C_core C_core^T,
-    // F = h + 2J[D] - K[D], E_core = V_nuc + Tr[D(h+F)]. This takes one
-    // O(N_AO^4) contraction and transforms only active four-index integrals,
-    // avoiding an O((ncore+ncas)^4) MO tensor for a small active window.
-    double e_core = ints.V_nuc;
-    auto inactive = ints.Hcore;
-    if (ncore > 0)
-    {
-        const int n = static_cast<int>(C.shape(0));
-        const auto density = linalg::build_density_matrix(det.coefficients(Spin::alpha), ncore, n);
-        if (ints.ERI.size() == 0)
-        {
-            RealMatrix coulomb;
-            RealMatrix exchange;
-            cached_jk->compute(density, coulomb, exchange);
-            inactive += 2.0 * coulomb - exchange;
-        }
-        else
-        {
-            for (int i = 0; i < n; ++i)
-            {
-                for (int j = 0; j < n; ++j)
-                {
-                    for (int k = 0; k < n; ++k)
-                    {
-                        for (int l = 0; l < n; ++l)
-                            inactive(i, j) += density(k, l) * (2.0 * ints.ERI(i, j, k, l) - ints.ERI(i, k, j, l));
-                    }
-                }
-            }
-        }
-        e_core += xt::sum(density * (ints.Hcore + inactive))();
-    }
-    const xt::xtensor<double, 2> active = xt::view(C, xt::all(), xt::range(ncore, ncore + ncas));
-    const auto h_eff = mo_hcore(inactive, active, ncas);
-    const auto g_act = ints.ERI.size() != 0 ? ao2mo_full(ints.ERI, active, ncas) : ao2mo_full(*cached_jk, active);
+    const auto* fit = std::get_if<std::reference_wrapper<const RealMatrix>>(&source);
+    const auto [e_core, h_eff, g_act] =
+        fit ? internal::fitted_casci(ints, C, ncore, ncas, fit->get())
+            : exact_casci(ints, det, C, ncore, ncas, std::get<const internal::ExactJK*>(source));
 
     internal::CiRoots roots;
     const double energy =

@@ -602,6 +602,9 @@ CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas, std:
                                     "implemented (no fallback). Use RHF.");
     }
     drive_converged(mf, frame, nullptr, "CASCI::calc_energy");
+    if (mf.density_fitting() != RI::None || mf.coulomb() == Coulomb::RI)
+        return casci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), ncas, nelecas,
+                            std::cref(mf.post_hf_fitted_pairs_()), n_states.value_or(n_states_));
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
     if (!cached_jk)
         mf.materialize_eri_();

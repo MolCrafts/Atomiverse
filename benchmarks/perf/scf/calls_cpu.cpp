@@ -361,6 +361,15 @@ ATV_CALL("casci", waters, 8, {
     auto hf = rhf();
     return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
 });
+ATV_CALL("df-casci", waters, 16, {
+    auto hf = rhf();
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_diis(8, 1);
+    hf.set_damping(0);
+    hf.set_convergence(1e-12, 1e-10);
+    hf.set_density_fitting(RI::JK);
+    return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
+});
 ATV_CALL("casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive}.calc_energy(frame).e_casscf;

@@ -150,5 +150,5 @@ TEST(Def2Jkfit, TableSpiceCoverageAndUnsupportedRows)
             present.push_back(z);
         }
     }
-    EXPECT_EQ(present, (std::vector<int>{1, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 35, 53}));
+    EXPECT_EQ(present, (std::vector<int>{1, 3, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 35, 53}));
 }
