@@ -75,3 +75,24 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon)
               std::string::npos);
     EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
 }
+
+TEST(MeanFieldMethod, SphericalRankLossUsesTheInspectedHcoreSeedForTheFirstFockBuild)
+{
+    auto frame = atv_test::scf::make_h2_frame();
+    RHF projected{BasisSet::Def2SVP};
+    RHF core{BasisSet::Def2SVP};
+    core.set_init_guess(InitGuess::Hcore);
+    for (auto* method : {&projected, &core})
+    {
+        method->set_linear_dependency_threshold(0.2);
+        method->set_max_iter(1);
+    }
+    const auto seed = projected.initial_density(frame);
+    EXPECT_LT(xt::amax(xt::abs(seed - core.initial_density(frame)))(), 1e-12);
+    SCFInitialGuess explicit_seed;
+    explicit_seed.P_alpha = seed;
+    explicit_seed.has_alpha = true;
+    projected.calc_energy(frame);
+    core.calc_energy(frame, &explicit_seed);
+    EXPECT_NEAR(projected.energy(), core.energy(), 1e-12);
+}

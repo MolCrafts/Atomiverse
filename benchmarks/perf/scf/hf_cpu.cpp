@@ -5,8 +5,9 @@
 ///
 /// Variant SYSTEM-BASIS. Systems: `water` (a chain of --size waters
 /// 4 Å apart, default 4), `o2` (triplet, 1.207 Å), `h2` (0.74 Å), `h3` (unit
-/// equilateral triangle; GHF from a non-collinear guess). Bases sto3g
-/// (Cartesian) and def2svp. GHF cfmm-631g uses --size equilateral H3
+/// equilateral triangle; GHF from a non-collinear guess), fluoroalkane and
+/// chloroalkane (all-trans X–(CH₂)n–X, --size n, default 4).
+/// Bases sto3g (Cartesian) and def2svp. GHF cfmm-631g uses --size equilateral H3
 /// fragments (1.4 Å sides, 40 Å apart), 6-31G, rotation π/3 per AO,
 /// CFMM order 10, streaming by default, 1e-11 Ha and 1e-8 residual.
 /// atv_perf run --case scf.ghf-cpu --variant cfmm-631g --size 16 --threads 1 --param cache_mb=0
@@ -14,10 +15,12 @@
 /// native 2.00756 s, Python calc_energy 2.02031 s, direct PySCF 2.15.1 GHF.kernel 10.9270 s
 /// including Hcore guess, NORMALIZE_GTO=False, max_memory=0, direct_scf_tol=1e-13.
 /// Options: --param cache_mb=MB (exact-J/K cache
-/// budget, default 4000; 0 streams), --param forces=1, --param mpi=1
+/// budget, default 0 for CFMM and 4000 otherwise, 0 streams), --param forces=1, --param mpi=1
 /// (collective J/K when atv_perf runs under mpiexec). Hcore guess throughout.
-/// Other variants use energy 1e-10 and gradient 1e-8. GHF on H2/H3 uses
-/// its default damping and DIIS, with spin rotation 0 or 2π/3 respectively.
+/// Halogenated chains use energy 1e-11, other non-CFMM variants 1e-10,
+/// all with gradient 1e-8. RHF, UHF and ROHF use DIIS 8 from iteration 1
+/// without damping. GHF on H2/H3 uses its default damping and DIIS,
+/// with spin rotation 0 or 2π/3 respectively.
 /// With ATV_LOG_LEVEL=debug the engine logs its
 /// exact-J/K build, J/K and SCF-loop phases. Artifact `samples.jsonl`: energy, iterations and forces
 /// [Ha/Bohr] of every sample.
@@ -27,6 +30,7 @@
 /// points; other sizes have no reference and are unverified.
 #include <cmath>
 #include <iomanip>
+#include <numbers>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -43,12 +47,12 @@ using namespace ATV;
 using namespace ATV::cpu::scf;
 using namespace atv_perf;
 
-cpu::Frame geometry(const std::string& system, int waters)
+cpu::Frame geometry(const std::string& system, int size)
 {
     if (system == "cfmm")
     {
-        cpu::Frame frame(3 * waters);
-        frame.box = cpu::Box::cubic(100.0 * waters);
+        cpu::Frame frame(3 * size);
+        frame.box = cpu::Box::cubic(100.0 * size);
         for (int i = 0; i < frame.nlocal(); ++i)
         {
             const int fragment = i / 3;
@@ -60,9 +64,39 @@ cpu::Frame geometry(const std::string& system, int waters)
         return frame;
     }
     const bool water = system == "water";
-    const int n = water ? 3 * waters : (system == "h3" ? 3 : 2);
+    const bool chain = system == "fluoroalkane" || system == "chloroalkane";
+    const int n = chain ? 3 * size + 2 : water ? 3 * size : (system == "h3" ? 3 : 2);
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(1000);
+    if (chain)
+    {
+        const bool fluorine = system == "fluoroalkane";
+        const int halogen = fluorine ? 9 : 17;
+        const double terminal = fluorine ? 1.36 : 1.78;
+        const auto place = [&](int i, int number, double x, double y, double z) {
+            f.span(kAtom_atomic_number)[i] = number;
+            f.span(kAtom_x)[i] = x;
+            f.span(kAtom_y)[i] = y;
+            f.span(kAtom_z)[i] = z;
+        };
+        // The two backbone bonds point along (±a,b,0), the hydrogens
+        // along (0,-b,±a). Each dot product is -1/3. Flip y at each carbon.
+        const double a = std::sqrt(2.0 / 3);
+        const double b = std::sqrt(1.0 / 3);
+        place(0, halogen, -terminal * a, terminal * b, 0);
+        for (int i = 0; i < size; ++i)
+        {
+            const double x = i * 1.54 * a;
+            const double y = (i % 2) * 1.54 * b;
+            const double dy = i % 2 == 0 ? b : -b;
+            place(3 * i + 1, 6, x, y, 0);
+            place(3 * i + 2, 1, x, y - 1.09 * dy, -1.09 * a);
+            place(3 * i + 3, 1, x, y - 1.09 * dy, 1.09 * a);
+            if (i == size - 1)
+                place(n - 1, halogen, x + terminal * a, y + terminal * dy, 0);
+        }
+        return f;
+    }
     for (int i = 0; i < n; ++i)
     {
         const int molecule = i / 3;
@@ -89,13 +123,13 @@ struct Outcome
 };
 
 template <typename Method>
-Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool forces, bool mpi)
+Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool forces, bool mpi, double tol = 1e-10)
 {
     mf.set_max_memory_mb(memory);
     mf.set_mpi(mpi);
     if (threads > 0)
         mf.set_threads(threads);
-    mf.set_convergence(1e-10, 1e-8);
+    mf.set_convergence(tol, 1e-8);
     mf.set_max_iter(200);
     mf.set_init_guess(InitGuess::Hcore);
     if constexpr (std::is_same_v<Method, GHF>)
@@ -139,19 +173,19 @@ Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool fo
 }
 
 Outcome sample(Session& session, const std::string& method, const std::string& basis_name, const std::string& system,
-               int waters, double memory, bool forces, bool mpi)
+               int size, double memory, bool forces, bool mpi)
 {
     const int threads = session.threads();
     const BasisSet basis = basis_name == "631g"      ? BasisSet::Pople631G
                            : basis_name == "def2svp" ? BasisSet::Def2SVP
                                                      : BasisSet::STO3G;
-    auto frame = geometry(system, waters);
+    auto frame = geometry(system, size);
     const int na = system == "o2" ? 9 : 1;
     const int nb = system == "o2" ? 7 : 1;
     if (method == "rhf")
     {
         RHF mf(basis);
-        return solve(mf, frame, threads, memory, forces, mpi);
+        return solve(mf, frame, threads, memory, forces, mpi, system == "water" ? 1e-10 : 1e-11);
     }
     if (method == "uhf")
     {
@@ -175,7 +209,7 @@ Outcome sample(Session& session, const std::string& method, const std::string& b
 }
 
 void check_samples(Session& s, const std::vector<Outcome>& outcomes, const std::string& method,
-                   const std::string& variant, int waters, bool forces)
+                   const std::string& variant, int size, bool forces)
 {
     const bool cfmm = variant == "cfmm-631g";
     // Every sample solves the same problem: all must agree with the last.
@@ -188,17 +222,19 @@ void check_samples(Session& s, const std::vector<Outcome>& outcomes, const std::
     pinned.append("-").append(variant);
     for (const auto& pin : pyscf_pins::hf())
     {
-        if (pin.variant != pinned || pin.waters != waters)
+        if (pin.variant != pinned || pin.size != size)
             continue;
         const std::string source = cfmm ? "PySCF 2.15.1 direct GHF, 6-31G, 1e-11 Ha, gradient 1e-8"
                                         : std::string(pyscf_pins::kVersion) + ", same geometry/basis, SCF converged "
                                                                               "to 1e-12 Ha";
         // 16 STO-3G waters: SCF stopping at 1e-10 leaves ~1e-7 Ha.
-        s.check_oracle("energy", outcomes.back().energy, pin.energy_ha, !cfmm && waters >= 16 ? 1e-6 : 1e-8, 0.0, "Ha",
+        s.check_oracle("energy", outcomes.back().energy, pin.energy_ha, !cfmm && size >= 16 ? 1e-6 : 1e-8, 0.0, "Ha",
                        source);
         if (forces && !pin.forces_ev_a.empty())
         {
             const auto& f = outcomes.back().forces;
+            if (f.size() != pin.forces_ev_a.size())
+                throw std::runtime_error("force count differs from reference");
             std::size_t worst = 0;
             for (std::size_t k = 0; k < f.size(); ++k)
             {
@@ -220,10 +256,10 @@ void measure(Session& s, const std::string& method)
     const std::string system = variant.substr(0, dash);
     const std::string basis = variant.substr(dash + 1);
     const bool cfmm = system == "cfmm";
-    const int waters = (cfmm || system == "water") ? s.size(cfmm ? 16 : 4) : 1;
-    if (cfmm && waters % 2 != 0)
+    const int size = (cfmm || method == "rhf") ? s.size(cfmm ? 16 : 4) : 1;
+    if (cfmm && size % 2 != 0)
         throw UsageError("cfmm-631g requires an even number of fragments");
-    if (waters < 1)
+    if (size < 1)
         throw UsageError("--size must be >= 1");
     const double memory = s.param_number("cache_mb", cfmm ? 0 : 4000);
     const std::string forces_text = s.param("forces", "0");
@@ -233,7 +269,7 @@ void measure(Session& s, const std::string& method)
     const bool forces = forces_text == "1";
     const bool mpi = mpi_text == "1";
 
-    auto call = [&] { return sample(s, method, basis, system, waters, memory, forces, mpi); };
+    auto call = [&] { return sample(s, method, basis, system, size, memory, forces, mpi); };
     s.warmup([&] { call(); });
     std::vector<Outcome> outcomes;
     s.measure(1, "call", [&] { outcomes.push_back(call()); });
@@ -263,14 +299,14 @@ void measure(Session& s, const std::string& method)
         }
     });
 
-    check_samples(s, outcomes, method, variant, waters, forces);
+    check_samples(s, outcomes, method, variant, size, forces);
 }
 
 ATV_PERF_CASE(s, {"scf.rhf-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "complete CPU RHF call (fresh Frame and method per sample)",
-                  {"water-sto3g", "water-def2svp"},
+                  {"water-sto3g", "water-def2svp", "fluoroalkane-sto3g", "chloroalkane-sto3g"},
                   0.03,
                   1e-4})
 {
