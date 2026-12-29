@@ -146,8 +146,10 @@ cpu::Frame gibbs_box(const nb::object& object)
     const auto atoms = object["atoms"];
     const auto keys = atoms.attr("keys")();
     for (const auto* required : {"x", "y", "z", "mass", "tag"})
+    {
         if (!nb::cast<bool>(keys.attr("__contains__")(required)))
             throw std::invalid_argument(std::string("Gibbs requires atoms.") + required + " even for empty boxes");
+    }
     constexpr std::string_view allowed[]{
         "x",   "y",  "z",  "vx", "vy", "vz", "fx", "fy", "fz", "mass", "charge", "type_id", "atomic_number",
         "tag", "ix", "iy", "iz"};
@@ -601,7 +603,7 @@ void bind_widom(nb::module_& m, const char* name)
 /// @param m The extension module under construction.
 void bind_mc(nb::module_& m)
 {
-    using Gibbs = cpu::mc::Gibbs;
+    using cpu::mc::Gibbs;
     nb::class_<Gibbs>(m, "Gibbs",
                       "Fixed-volume particle transfer between two unbonded periodic boxes at one temperature.")
         .def(

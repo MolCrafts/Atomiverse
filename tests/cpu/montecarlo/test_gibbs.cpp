@@ -23,7 +23,8 @@ TEST(Gibbs, RunTransfersOneParticleWithTheVolumeRatio)
 {
     // With one particle and U=0 the forward ratio is Vb/Va=8.
     // A move in the opposite direction then has the reciprocal ratio.
-    cpu::Frame a(1), b;
+    cpu::Frame a(1);
+    cpu::Frame b;
     a.box = cpu::Box::cubic(8);
     b.box = cpu::Box::cubic(16);
     a.span(kAtom_tag)[0] = 11;
@@ -35,6 +36,7 @@ TEST(Gibbs, RunTransfersOneParticleWithTheVolumeRatio)
     chain.run(a, b, 1);
     ASSERT_TRUE(chain.last().has_value());
     ASSERT_TRUE(chain.last()->accepted);
+    ASSERT_TRUE(chain.last()->log_ratio.has_value());
     EXPECT_NEAR(*chain.last()->log_ratio, std::log(8.), 1e-12);
     EXPECT_EQ(a.nlocal(), 0);
     ASSERT_EQ(b.nlocal(), 1);
@@ -43,12 +45,15 @@ TEST(Gibbs, RunTransfersOneParticleWithTheVolumeRatio)
     EXPECT_EQ(b.meta.get(cpu::kTagIndex).at(11), 0);
     EXPECT_EQ(b.acquire_tag(), 12);
     chain.run(a, b, 1);
+    ASSERT_TRUE(chain.last().has_value());
+    ASSERT_TRUE(chain.last()->log_ratio.has_value());
     EXPECT_NEAR(*chain.last()->log_ratio, -std::log(8.), 1e-12);
 }
 
 TEST(Gibbs, RunRejectsEmptyDonorWithoutRedrawing)
 {
-    cpu::Frame a, b(1);
+    cpu::Frame a;
+    cpu::Frame b(1);
     a.box = b.box = cpu::Box::cubic(8);
     b.span(kAtom_tag)[0] = 11;
     b.span(kAtom_mass)[0] = 1;
@@ -72,7 +77,8 @@ TEST(Gibbs, RunRejectsEmptyDonorWithoutRedrawing)
 
 TEST(Gibbs, RunRequiresBothPlansBeforeDrawing)
 {
-    cpu::Frame a, b;
+    cpu::Frame a;
+    cpu::Frame b;
     a.box = b.box = cpu::Box::cubic(8);
     for (int side = 0; side < 2; ++side)
     {
@@ -106,7 +112,8 @@ struct RejectPopulation : cpu::Potential
 
 TEST(Gibbs, RunPreservesBothFramesOnSecondEvaluationFailure)
 {
-    cpu::Frame a(1), b(1);
+    cpu::Frame a(1);
+    cpu::Frame b(1);
     a.box = b.box = cpu::Box::cubic(8);
     a.span(kAtom_tag)[0] = 11;
     b.span(kAtom_tag)[0] = 22;
@@ -139,7 +146,8 @@ TEST(Gibbs, RunRejectsInvalidFrames)
     EXPECT_THROW((Gibbs{0, 1}), std::invalid_argument);
     Gibbs chain(1, 1);
     configure(chain);
-    cpu::Frame a(1), b(1);
+    cpu::Frame a(1);
+    cpu::Frame b(1);
     a.span(kAtom_tag)[0] = 11;
     b.span(kAtom_tag)[0] = 22;
     a.span(kAtom_mass)[0] = 1;

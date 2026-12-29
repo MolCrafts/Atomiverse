@@ -29,7 +29,8 @@ ATV_PERF_CASE(s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Fixed-vo
         {
             f.span(kAtom_x)[i] = spacing * (.5 + i % n);
             f.span(kAtom_y)[i] = spacing * (.5 + i / n % n);
-            f.span(kAtom_z)[i] = spacing * (.5 + i / n / n);
+            const int layer = i / n / n;
+            f.span(kAtom_z)[i] = spacing * (.5 + layer);
             f.span(kAtom_mass)[i] = 1;
             f.span(kAtom_tag)[i] = ++count;
             f.span(kAtom_type)[i] = 1;
