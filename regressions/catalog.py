@@ -601,6 +601,19 @@ def _d4(frame, want):
     frame.meta["energy"] = method.calc_energy(frame) * HARTREE
 
 
+def _periodic_hill(frame, want):
+    """Keep the deposition geometry fixed across all finite differences."""
+    target = [frame["atoms"][axis][:4].copy() for axis in "xyz"]
+    for axis, column in zip("xyz", ([5, 5, 6, 6], [6, 5, 5, 4], [5, 5, 5, 4.75]), strict=True):
+        frame["atoms"][axis][:4] = column
+    md = atv.md.MD(dt=0.0, units="metal")
+    md.set_evaluator(atv.bias.Metadynamics1D(atv.bias.DihedralCV(1, 2, 3, 4), 0.1, 0.75, 300, pace=1, periodic=True))
+    md.run(frame, 2)
+    for axis, column in zip("xyz", target, strict=True):
+        frame["atoms"][axis][:4] = column
+    md.run(frame, 0)
+
+
 def _neb_dimer():
     return System(
         np.ones(2, dtype=int),
@@ -1372,6 +1385,9 @@ METHODS = [
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("neb-lj", anchored_lj, neb_lj, frozenset({SIZE}), ("ATV_BUILD_PATH", *_PAIRS)),
+    Method("periodic-dihedral-hills", chain, _periodic_hill, frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
+    Method("periodic-dihedral-umbrella", chain, classical(None, lambda: atv.bias.HarmonicBias(
+        atv.bias.DihedralCV(1, 2, 3, 4), 2, -3, periodic=True)), frozenset({FORCE}), ("ATV_BUILD_PATH",)),
     # Finite optimization maps preserve independent copies. The final forces
     # differentiate the final geometry, not the input to the map.
     Method("fletcher-reeves", chain, minimize(lambda: atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves, line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
