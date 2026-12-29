@@ -9,6 +9,15 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_MC", "ATV_BUILD_POTENTIALS")
 
 
+def test_transmutation_type_ids_are_ordered_and_read_only():
+    move = atv.montecarlo.TransmutationMove(type_a=4, type_b=1)
+    assert (move.type_a, move.type_b) == (4, 1)
+    with pytest.raises(AttributeError):
+        move.type_a = 2
+    with pytest.raises(AttributeError):
+        move.type_b = 3
+
+
 @pytest.fixture
 def periodic_pair():
     frame = molpy.Frame()

@@ -13,6 +13,12 @@ using atv_test::montecarlo::MoverHarness;
 using cpu::mc::TransmutationMove;
 using Verb = cpu::mc::Transaction::Verb;
 
+TEST(TransmutationMove, RequiresFullFrameForUniformSiteSelection)
+{
+    const TransmutationMove move(0, 1);
+    EXPECT_TRUE(move.requires_full_frame());
+}
+
 TEST(TransmutationMove, ConstructorRejectsNegativeOrRepeatedLabels)
 {
     EXPECT_THROW((TransmutationMove{-1, 1}), std::invalid_argument);
