@@ -234,6 +234,17 @@ def _tied_atoms(frame, want):
     )
 
 
+def _rpmd(frame, want):
+    """Moving both beads together differentiates the mean physical energy."""
+    other = frame.copy()
+    other["atoms"]["x"][:] += 0.05
+    ring = atv.path.Rpmd(2, 120, 0.001, units="metal")
+    ring.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    ring.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
+    ring.initialize([frame.copy(), other])
+    ring.run(frame, 0)
+
+
 def _pw(frame, want):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 
@@ -270,6 +281,8 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 METHODS = [
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
+    Method("rpmd-triclinic", lambda: argon().strained([[0, 0.05, 0], [0, 0, 0], [0, 0, 0]]),
+           _rpmd, frozenset({FORCE}), (*_PAIRS, "ATV_BUILD_MD", "ATV_BUILD_PATH")),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
     Method("bonded", chain, classical(
         4.0,

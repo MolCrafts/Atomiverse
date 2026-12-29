@@ -127,8 +127,11 @@ if has_domain("md"):
         Physical-mass microcanonical RPMD production (mode="rpmd") currently
         requires device="cpu".
         Initialize with distinct bead Frames or start with identical copies of
-        the centroid. A periodic ring accepts ix, iy, iz on all beads or infers
-        unambiguous shortest links when all image columns are absent. Each block advances steps_per_block steps.
+        the centroid. Keep the cell fixed and triclinic cells fully periodic.
+        Supply ix, iy, iz on all beads for explicit positions r + H @ image,
+        including zero images. If omitted everywhere, the shortest Cartesian
+        links must be unique and close without winding. Positions are averaged
+        before wrapping. Each block advances steps_per_block steps.
         For ordinary PIMD (mode="pimd"), pass device="cuda" for GPU propagation.
         Local PILE requires device="cpu".
         Continue on the same unchanged Frame. Seeds are backend-specific.

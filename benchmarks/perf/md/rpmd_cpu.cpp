@@ -42,8 +42,13 @@ ATV_PERF_CASE(s, {"md.rpmd-cpu", Backend::cpu, Scope::warm_e2e, "Four-bead tricl
     ring.initialize(std::move(beads), true);
     const auto steps = s.steps(100);
     auto advance = [&] { ring.run(frame, steps); };
+    ring.run(frame, 0);
     s.warmup(advance);
+    const double initial = ring.total_energy();
+    const double kinetic = ring.kinetic();
     s.measure(static_cast<double>(steps), "step", advance);
+    s.check_invariant("nve_energy_change", (ring.total_energy() - initial) / kinetic, 2e-3, "fraction of E_kin",
+                      "Velocity Verlet with exact free-ring rotations conserves the Hamiltonian to second order.");
     s.metric("atoms", frame.nlocal(), "count");
 }
 } // namespace

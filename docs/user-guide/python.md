@@ -4099,31 +4099,51 @@ print(ring.potential, ring.bead(0)["atoms"]["fx"])
 
 `run(frame, n_blocks)` advances `n_blocks * steps_per_block` steps (default
 10 per block). The direct `Rpmd` entry point takes individual steps.
-For periodic rings, use an orthorhombic box, unique
-atom tags and all three velocities. Free rings wrap only along periodic axes. Either provide integer
-`ix`, `iy`, `iz` on every bead or omit all three everywhere. Explicit images
-preserve even long spring links. Without images, bead zero anchors each atom
-and successive links take the shortest displacement. Half-box ties and rings
-that wind around the box require explicit images. The output centroid and
-beads use wrapped positions and images. For example, using `bead` above,
+Use the same fixed cell on all periodic beads, with unique matching atom
+tags and all three velocities. A triclinic cell must be periodic on all
+axes. An orthorhombic cell may have open axes.
+
+For each atom, supply integer `ix`, `iy`, `iz` on every bead or omit them
+everywhere. Explicit images take precedence, including zeros and images
+that give long springs. Without images, bead zero anchors the ring. Each
+successive bead takes the nearest Cartesian image to its predecessor.
+A tie on any link or a shortest closing link that winds to another image
+of bead zero requires explicit images.
+
+RPMD averages positions before wrapping. The centroid and each bead store
+a wrapped position `r` and an image triple. Recover the unwrapped position
+with `r + H @ image`, where the columns of `H` are the lattice vectors.
+Continue on the same unchanged centroid Frame to preserve those images.
+Here the second bead lies across a tilted face.
 
 ```python
-from atomiverse.neighbor import NeighborList
-from atomiverse.path import Rpmd
+import atomiverse as atv
+import molpy
+import numpy as np
 
-copies = [bead(7.98), bead(0.02)]
-for f in copies:
-    f.box = molpy.Box.ortho([8.0] * 3)
-    f["atoms"].insert("tag", np.array([1], np.int32))
-    f["atoms"].insert("type_id", np.array([1], np.uint32))
+H = np.array([[8.0, 3.0, 1.0], [0.0, 8.0, 2.0], [0.0, 0.0, 8.0]])
+copies = []
+for xyz in ([5.0, 8.7, 3.2], [2.0, 0.9, 3.2]):
+    f = molpy.Frame()
+    f.meta["units_style"] = "lj"
+    f.box = molpy.Box(molpy.core.Cell.matrix(H.tolist()))
+    a = molpy.Block()
+    a.insert("mass", np.ones(1))
+    a.insert("tag", np.ones(1, np.int32))
+    for axis, value in zip("xyz", xyz, strict=True):
+        a.insert(axis, np.array([value]))
+        a.insert("v" + axis, np.zeros(1))
+    f["atoms"] = a
+    copies.append(f)
+
 centroid = copies[0].copy()
-ring = Rpmd(2, 0.7, 0.001, units="lj")
-ring.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5, energy_shift=False))
-ring.set_neighbor(NeighborList(2.5, 0.3))
+ring = atv.path.Rpmd(2, 1.0, 0.001, units="lj")
 ring.initialize(copies)
-ring.run(centroid, 10)
+ring.run(centroid, 0)
 a = ring.bead(1)["atoms"]
-print(a["x"] + 8 * a["ix"], ring.spring)
+r = np.array([a[k][0] for k in "xyz"])
+image = np.array([a["i" + k][0] for k in "xyz"])
+print(r + H @ image)  # [5.  8.9 3.2]
 ```
 
 The trap requires a nonperiodic Frame.
