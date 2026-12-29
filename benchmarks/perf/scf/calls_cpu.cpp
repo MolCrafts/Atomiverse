@@ -276,10 +276,10 @@ ATV_CALL("ri-mp2", waters, 8, {
     hf.set_density_fitting(RI::JK);
     return MP2{hf}.calc_energy(frame).e_tot;
 });
-// atv_perf run --case scf.ri-ump2-cpu --size 9 --threads 1 --warmup 1 --repeats 5 --json OUTPUT
+// atv_perf run --case scf.ri-ump2-cpu --size 9 --threads 1 --warmup 1 --repeats 1 --json -
 // O2 + 9 waters (29 atoms), spherical def2-SVP and def2-universal-jkfit, AMD EPYC 9655.
-// One busy thread each, best of five alternating Python calls after warm-up, load 124–235.
-// UHF + UMP2 71.5694 s, PySCF 2.15.1 UHF + DFUMP2(with_t2=False) 84.6001 s. Native best 63.8109 s.
+// Alternate five warmed calls per program, one busy thread each. PySCF 2.15.1 uses UHF + DFUMP2(with_t2=False).
+// Native best 71.7201 s vs PySCF 84.2138 s. Separate Python series 71.5694 s vs PySCF 84.6001 s.
 ATV_CALL("ri-ump2", oxygen, 9, {
     const auto [up, down] = triplet(frame);
     UHF hf{BasisSet::Def2SVP, up, down};
