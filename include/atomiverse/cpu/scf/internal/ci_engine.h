@@ -139,7 +139,9 @@ struct DenseCiWorkspace
 {
     void prepare(int n_mo, int n_alpha, int n_beta);
     void assemble(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g, double shift);
-    void diagonalize();
+    /// Keep the lowest roots and complete any degeneracy at the boundary.
+    void diagonalize(std::size_t roots);
+    [[nodiscard]] bool tied(std::size_t first, std::size_t other) const;
     CiSolution ground;
     xt::xtensor<double, 2> matrix;
     std::vector<double> eigenvalues, work;

@@ -707,12 +707,11 @@ void CasscfCycle::follow_accepted_roots()
     const auto dim = ci.ground.c.size();
     for (std::size_t r = 0; r < weights.size(); ++r)
     {
-        const double gap = 64 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(ci.eigenvalues[r]));
         auto* v = ci.matrix.data() + r * dim;
         const auto* prev = accepted_ci.data() + r * dim;
         for (std::size_t j = r + 1; j < dim; ++j)
         {
-            if (ci.eigenvalues[j] - ci.eigenvalues[r] > gap)
+            if (!ci.tied(r, j))
                 break;
             auto* u = ci.matrix.data() + j * dim;
             const double a = std::inner_product(v, v + dim, prev, 0.0);
@@ -734,7 +733,7 @@ void CasscfCycle::follow_accepted_roots()
 void CasscfCycle::casci()
 {
     ci.assemble(h_eff, g_act, mo ? active_hamiltonian(*mo) : transformed_active_hamiltonian());
-    ci.diagonalize();
+    ci.diagonalize(weights.empty() ? ci.ground.c.size() : weights.size());
     root_energies[0] = e_cas = ci.ground.energy;
     if (weights.empty())
         return;
@@ -742,7 +741,7 @@ void CasscfCycle::casci()
     const auto dim = ci.ground.c.size();
     if (have_accepted && !accepted_ci.empty())
         follow_accepted_roots();
-    // DSYEVD leaves each eigenvector contiguous. Contract each independently
+    // Each eigenvector is contiguous. Contract each independently
     // so that the ensemble contains no transition density terms.
     make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     e_cas *= weights[0];
