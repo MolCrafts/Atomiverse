@@ -145,6 +145,11 @@ std::vector<std::vector<AccReal>> nc_vloc_to_gspace(std::span<const std::shared_
 void setup_kb_projectors(KBProjectors& out, const GVectorList& gv, const NcPotentialData& upf,
                          const std::vector<Vec3>& pos_bohr, AccReal omega);
 
+/// Fourier transform of one atomic channel at |G+k|, including 4π/√Ω.
+/// Integrate over the first points samples. The initial guess uses the full mesh.
+std::vector<AccReal> atomic_radial_transform(const GVectorList& gv, const NcPotentialData& upf, int iw, AccReal omega,
+                                             std::size_t points);
+
 /// Transport a converged spin density at fixed fractional coordinates to
 /// the strained SCF basis, preserving charge and both spin populations.
 void seed_strained_spin_density(const PWSetup& reference, PWDensityView density, const PWSetup& strained,

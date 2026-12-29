@@ -274,6 +274,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     const PWResult& last_result() const { return result_; }
 
   private:
+    friend class ProjectedBands;
     friend class internal::Derivatives;
     friend PW internal::copy_pw_params(const PW& /*method*/);
     friend internal::GroundState internal::solve_ground_state(const Frame& /*frame*/, const PW& /*method*/);

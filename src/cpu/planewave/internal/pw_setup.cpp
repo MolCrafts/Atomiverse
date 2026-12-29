@@ -257,6 +257,32 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
     }
 }
 
+std::vector<AccReal> atomic_radial_transform(const GVectorList& gv, const NcPotentialData& upf, int iw, AccReal omega,
+                                             std::size_t points)
+{
+    if (points > upf.r.size())
+        throw std::invalid_argument("Atomic radial transform exceeds the radial mesh");
+    const int ng = gv.count();
+    const AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(omega);
+    int l = upf.lchi[iw];
+    regularized_bessel_jet(l, 0); // reject l > 3 before tabulating
+    const auto& r = upf.r;
+    const auto& chi_r = upf.chi[iw];
+    if (chi_r.size() != r.size())
+        throw std::invalid_argument("Atomic wavefunction must match PP_R");
+    std::vector<AccReal> integrand(points);
+
+    std::vector<AccReal> values(ng);
+    RadialTable orbital([&](AccReal radius) {
+        for (std::size_t ir = 0; ir < points; ++ir)
+            integrand[ir] = chi_r[ir] * spherical_bessel(l, radius * r[ir]) * r[ir];
+        return upf.integrate_radial(integrand) * pref;
+    });
+    for (int ig = 0; ig < ng; ++ig)
+        values[ig] = orbital((gv.g[ig] + gv.kvec).norm());
+    return values;
+}
+
 namespace
 {
 
@@ -267,28 +293,10 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv, cons
                       int n_atoms, AccReal omega)
 {
     int ng = gv.count();
-    AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(omega);
 
     std::vector<std::vector<AccReal>> chi_g_all(upf.nwfc);
     for (int iw = 0; iw < upf.nwfc; ++iw)
-    {
-        int l = upf.lchi[iw];
-        regularized_bessel_jet(l, 0); // reject l > 3 before tabulating
-        const auto& r = upf.r;
-        const auto& chi_r = upf.chi[iw];
-        if (chi_r.size() != r.size())
-            throw std::invalid_argument("Atomic wavefunction must match PP_R");
-        std::vector<AccReal> integrand(r.size());
-
-        chi_g_all[iw].resize(ng, static_cast<AccReal>(0));
-        RadialTable orbital([&](AccReal radius) {
-            for (std::size_t ir = 0; ir < r.size(); ++ir)
-                integrand[ir] = chi_r[ir] * spherical_bessel(l, radius * r[ir]) * r[ir];
-            return upf.integrate_radial(integrand) * pref;
-        });
-        for (int ig = 0; ig < ng; ++ig)
-            chi_g_all[iw][ig] = orbital((gv.g[ig] + gv.kvec).norm());
-    }
+        chi_g_all[iw] = atomic_radial_transform(gv, upf, iw, omega, upf.r.size());
 
     // Store for each atom (radial part shared; structure factor applied later)
     out.assign(n_atoms, {});

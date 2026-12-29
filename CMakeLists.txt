@@ -1329,6 +1329,8 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/pw.cpp
             src/cpu/planewave/pw_parameters.cpp
             src/cpu/planewave/bands_dos.cpp
+            src/cpu/planewave/internal/lowdin_projection.cpp
+            src/cpu/planewave/projected_bands.cpp
             src/cpu/planewave/dfpt_phonon.cpp
             src/cpu/planewave/berry_polarization.cpp
             src/cpu/planewave/periodic_wannier.cpp

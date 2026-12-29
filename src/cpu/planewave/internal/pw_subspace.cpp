@@ -181,7 +181,8 @@ void add_noise(std::span<const int> partner, int state, std::span<std::complex<A
     }
 }
 
-/// ψ_nlm(q) = i^l Y_lm(q̂) χ(q) exp(-iq·R) on q = k+G, plus noise.
+} // namespace
+
 void fill_atomic_orbital(const GVectorList& modes, std::span<const AccReal> chi_G, int l, int m, const Vec3& position,
                          std::span<std::complex<AccReal>> column)
 {
@@ -204,6 +205,8 @@ void fill_atomic_orbital(const GVectorList& modes, std::span<const AccReal> chi_
     }
 }
 
+namespace
+{
 /// All atomic orbitals, one column after the other.
 void fill_atomic_orbitals(const GVectorList& modes, AtomicOrbitalView orbitals, std::span<const Vec3> positions,
                           std::span<const int> partner, std::complex<AccReal>* columns)
