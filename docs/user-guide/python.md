@@ -3089,7 +3089,17 @@ Use run units of energy for both amplitudes and length for `r0` and
 length squared. Pass five coefficients followed by the cutoff for a uniform
 interaction, or supply every unordered pair of zero-based `atoms.type_id`
 values once. There is no mixing. The optional `special=(1, 1, 1)` weights
-scale energy and force for 1–2, 1–3 and 1–4 neighbours.
+scale energy and force for 1–2, 1–3 and 1–4 neighbours. Each weight must
+lie in $[0, 1]$. A zero weight excludes the pair, even at coincidence.
+
+When two distinct sites coincide, evaluation raises `RuntimeError` for
+a nonexcluded pair if $A_0 \ne 0$ or if both $A_1 \ne 0$ and $r_0 \ne 0$.
+A pure Gaussian centred at zero ($A_0 = 0$, $r_0 = 0$) has finite energy
+and zero force there.
+
+The read-only properties `coeffs`, `cutoff`, `energy_shift` and `special`
+report the settings. `coeffs` returns a copy of the uniform row or a
+dictionary with one row per type pair, smaller type ID first.
 
 ```python
 import atomiverse as atv
@@ -3114,7 +3124,9 @@ coeffs = {
 }
 ev = atv.Evaluate(device="cpu", units="lj")
 ev.set_neighbor(atv.neighbor.NeighborList(5, 0.3))
-ev.set_evaluator(atv.potentials.pair.BornGauss(coeffs, 5))
+pair = atv.potentials.pair.BornGauss(coeffs, 5)
+print(pair.coeffs[0, 1], pair.energy_shift)
+ev.set_evaluator(pair)
 ev.run(frame)
 print(frame.meta["energy_pair"])  # 0.30750724839232724
 ```

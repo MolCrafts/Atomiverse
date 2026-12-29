@@ -98,13 +98,39 @@ def test_evaluate_dispersion_competes_with_gaussian(r, fx):
         np.testing.assert_array_equal(result, 0)
 
 
-def test_uniform_coefficients_and_read_only_cutoff():
+def test_uniform_coefficients_and_read_only_parameters():
     pair = atv.potentials.pair.BornGauss(100, 2, 1, 4, 2, 5)
     assert pair.cutoff == 5
+    assert tuple(pair.coeffs) == (100, 2, 1, 4, 2)
+    assert pair.energy_shift is False
+    assert tuple(pair.special) == (1, 1, 1)
     with pytest.raises(AttributeError):
         pair.cutoff = 6
+    with pytest.raises(AttributeError):
+        pair.coeffs = (1, 1, 1, 1, 1)
+    with pytest.raises(AttributeError):
+        pair.special = (0, 0, 0)
+    with pytest.raises(AttributeError):
+        pair.energy_shift = True
     with pytest.raises(TypeError):
         atv.potentials.pair.BornGauss({(0, 0): (1, 2, 3, 4)}, 5)
+
+
+def test_typed_coefficients_are_an_unordered_pair_snapshot():
+    pair = atv.potentials.pair.BornGauss(_COEFFS, 5, special=(0, 0.25, 1))
+    assert tuple(pair.special) == (0, 0.25, 1)
+    snapshot = pair.coeffs
+    assert {k: tuple(v) for k, v in snapshot.items()} == {tuple(sorted(k)): v for k, v in _COEFFS.items()}
+    snapshot.clear()
+    assert tuple(pair.coeffs[0, 1]) == _COEFFS[1, 0]
+
+
+def test_shift_is_preserved_when_cutoff_energy_is_zero():
+    # At the cutoff r=2, both exponentials are exp(-2).
+    row = (1, 1, 1, 2, 1)
+    pair = atv.potentials.pair.BornGauss({(0, 0): row}, 2, energy_shift=True)
+    assert pair.energy_shift is True
+    assert tuple(pair.coeffs[0, 0]) == row
 
 
 def test_typed_coefficients_require_force_field_types():

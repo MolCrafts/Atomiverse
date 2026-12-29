@@ -114,6 +114,28 @@ TEST(PairBornGauss, LaunchRejectsCoincidentSitesUnlessExcluded)
     EXPECT_EQ(f.span(kAtom_fx)[0], 0);
 }
 
+TEST(PairBornGauss, LaunchRejectsOffCentreGaussianAtCoincidence)
+{
+    cpu::Frame frame(2);
+    PairBornGauss pair(0, 1, 2, 1, 1, 5);
+    double energy = 0;
+    pt::Voigt stress;
+    EXPECT_THROW(pt::run_style(pair, frame, energy, stress), std::runtime_error);
+}
+
+TEST(PairBornGauss, LaunchAcceptsCentredGaussianAtCoincidence)
+{
+    // U = -2 exp(-r²) has U(0) = -2 and zero gradient at the origin.
+    cpu::Frame frame(2);
+    PairBornGauss pair(0, 1, 2, 1, 0, 5);
+    double energy = 0;
+    pt::Voigt stress;
+    pt::run_style(pair, frame, energy, stress);
+    EXPECT_EQ(energy, -2);
+    EXPECT_EQ(frame.span(kAtom_fx)[0], 0);
+    EXPECT_EQ(stress.trace(), 0);
+}
+
 TEST(PairBornGauss, LaunchTruncatesAtCutoff)
 {
     cpu::Frame frame(2);

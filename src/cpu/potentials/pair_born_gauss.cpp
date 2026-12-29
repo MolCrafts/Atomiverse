@@ -29,9 +29,8 @@ PairBornGauss::PairBornGauss(double a0, double alpha, double a1, double beta, do
     width_ = 0;
 }
 
-PairBornGauss::PairBornGauss(const std::map<std::pair<int, int>, std::array<double, 5>>& coeffs, double cutoff,
-                             bool energy_shift, std::array<double, 3> special)
-    : PairPotential(cutoff), weights_(special)
+PairBornGauss::PairBornGauss(const TypePairs& coeffs, double cutoff, bool energy_shift, std::array<double, 3> special)
+    : PairPotential(cutoff), weights_(special), energy_shift_(energy_shift)
 {
     if (!(cutoff > 0 && std::isnormal(cutoff * cutoff)))
         throw std::invalid_argument("born/gauss needs a positive cutoff with representable square");
@@ -61,6 +60,18 @@ PairBornGauss::PairBornGauss(const std::map<std::pair<int, int>, std::array<doub
             throw std::invalid_argument("born/gauss cutoff energy is not representable");
         table_[i * width_ + j] = table_[j * width_ + i] = {a0, alpha, a1, beta, r0, offset};
     }
+}
+
+std::variant<PairBornGauss::Coefficients, PairBornGauss::TypePairs> PairBornGauss::coeffs() const
+{
+    const auto row = [](const Entry& e) { return Coefficients{e.a0, e.alpha, e.a1, e.beta, e.r0}; };
+    if (!width_)
+        return row(table_.front());
+    TypePairs pairs;
+    for (std::size_t i = 0; i < width_; ++i)
+        for (std::size_t j = i; j < width_; ++j)
+            pairs.emplace_hint(pairs.end(), std::pair{i, j}, row(table_[i * width_ + j]));
+    return pairs;
 }
 
 std::span<const GhostField> PairBornGauss::declare_ghosts() const
