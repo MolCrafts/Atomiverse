@@ -1125,6 +1125,9 @@ METHODS = [
         4.35, n=2, shift=True,
     )), _CRYSTAL, _PAIRS),
     Method("pair-born-gauss", argon, classical(4.35, lambda: atv.potentials.pair.BornGauss(85, 1.8, 0.8, 3.4, 3.6, 4.35)), _CRYSTAL, _PAIRS),
+    Method("pair-morse-smooth-linear", typed_argon, classical(4.5, lambda: atv.potentials.pair.MorseSmoothLinear(
+        {(0, 0): [0.0104, 1.4, 3.8, 4.2], (1, 0): [0.0124, 1.3, 3.9, 4.35], (1, 1): [0.009, 1.5, 3.7]}, 4.5,
+    )), _CRYSTAL, _PAIRS),
     # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.
     Method("pair-table-spline", argon, classical(4.35, lambda: atv.potentials.pair.Table(
         [1, 4.35], [-0.179225, 0], [-0.02, -0.087], 17, fprime=(-0.02, -0.02), interpolation="spline",

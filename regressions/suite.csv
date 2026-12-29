@@ -128,6 +128,7 @@ potentials.reaxff-bonds,force-fields/reaxff-corrected-bond-orders-and-bond-energ
 semiempirical.dftb2-3ob-periodic,semiempirical/γ-point-periodic-dftb2
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep
 potentials.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction
+potentials.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear
 md.recenter,molecular-dynamics/recenter-an-unwrapped-center-of-mass-fixrecenter
 path.dimer-fixed-axes,optimization/fixed-cartesian-axes-in-dimer-searches
 scf.cpcm-uhf,multiscale/c-pcm-cosmo-ief-pcm
