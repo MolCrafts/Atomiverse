@@ -69,8 +69,10 @@ std::variant<PairBornGauss::Coefficients, PairBornGauss::TypePairs> PairBornGaus
         return row(table_.front());
     TypePairs pairs;
     for (std::size_t i = 0; i < width_; ++i)
+    {
         for (std::size_t j = i; j < width_; ++j)
             pairs.emplace_hint(pairs.end(), std::pair{i, j}, row(table_[i * width_ + j]));
+    }
     return pairs;
 }
 
