@@ -474,6 +474,30 @@ class SubspaceHamiltonian
                &size_, zero, out, &ng_);
     }
 
+    /// Once most roots have converged, even a narrow correction would
+    /// cost a cubic diagonalization and two full Ritz rotations. Compress
+    /// once, retaining one adjacent Ritz vector per active root to resolve
+    /// clusters. The retained block and the next corrections then fit in
+    /// two band blocks. Rotate both V and HV before replacing the prefix.
+    int retain_neighbors(int bands, int active, std::vector<Complex>& basis, std::vector<Complex>& applied,
+                         std::vector<Complex>& residuals)
+    {
+        if (compressed_ || size_ <= 2 * bands || active > bands / 2)
+            return 0;
+        const auto block = residuals.size();
+        const auto count = static_cast<std::size_t>(active) * ng_;
+        residuals.resize(block + count);
+        auto* scratch = residuals.data() + block;
+        for (auto* rows : {&basis, &applied})
+        {
+            rotate(*rows, active, scratch, bands);
+            std::copy_n(scratch, count, rows->data() + block);
+        }
+        residuals.resize(block);
+        compressed_ = true;
+        return active;
+    }
+
     /// Continue from the lowest @p bands Ritz vectors as the basis: the
     /// projection is diag(ε).
     void restart(int bands)
@@ -510,6 +534,7 @@ class SubspaceHamiltonian
 
     int ng_;
     bool real_;
+    bool compressed_ = false;
     int size_ = 0;
     linalg::CplxMatrix projected_, vectors_;
     linalg::RealMatrix real_projected_, real_vectors_;
@@ -603,7 +628,7 @@ void DavidsonSolver::restart_basis_(const PWWorkspace& ws, std::span<const doubl
 {
     // Keep any adjacent Ritz vectors already rotated into the following
     // columns. append_corrections_ resizes both arrays to the new rank.
-    std::copy(ws.wfc.begin(), ws.wfc.end(), basis_.begin());
+    std::ranges::copy(ws.wfc, basis_.begin());
     for (int b = 0; b < n_bands_; ++b)
     {
         const auto first = static_cast<std::ptrdiff_t>(b) * ws.n_g;
@@ -703,7 +728,6 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     const AccReal tolerance2 = tol_ * tol_;
     AccReal initial_worst = 0;
     AccReal initial_block2 = 0;
-    bool compressed = false;
     for (int idavid = 0; idavid < max_iter_; ++idavid)
     {
         const auto offset = static_cast<std::size_t>(subspace.size()) * ng;
@@ -765,31 +789,15 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         }
         // The images H(Vc) = R + εψ of the retained Ritz block and its
         // projection diag(ε) need no new H·ψ.
-        // Once most roots have converged, a narrow correction would still
-        // cost a full cubic diagonalization and two full Ritz rotations.
-        // Compress once while there is room to grow again. Retain one
-        // adjacent Ritz vector per active root to resolve boundary clusters.
-        // Leave a full-sphere solve and its adaptive expansion intact.
-        const bool compress = !compressed && capacity < ng && n_sub > 2 * nb && unconverged <= nb / 2;
-        if ((needs_restart && capacity < ng) || compress)
+        if (capacity < ng)
         {
-            const int extra = compress ? unconverged : 0;
-            if (compress)
+            const int extra = subspace.retain_neighbors(nb, unconverged, basis_, applied_, residuals_);
+            if (needs_restart || extra > 0)
             {
-                const auto block = residuals_.size();
-                residuals_.resize(block + static_cast<std::size_t>(extra) * ng);
-                auto* scratch = residuals_.data() + block;
-                for (auto* rows : {&basis_, &applied_})
-                {
-                    subspace.rotate(*rows, extra, scratch, nb);
-                    std::copy_n(scratch, residuals_.size() - block, rows->data() + block);
-                }
-                residuals_.resize(block);
-                compressed = true;
+                restart_basis_(ws, subspace.eigenvalues());
+                n_sub = nb + extra;
+                subspace.restart(n_sub);
             }
-            restart_basis_(ws, subspace.eigenvalues());
-            n_sub = nb + extra;
-            subspace.restart(n_sub);
         }
         if (n_sub < capacity)
         {
