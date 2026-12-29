@@ -2,6 +2,7 @@
 # Only for files in which every line stands alone and a line that ends up
 # twice is harmless or reported (AGENTS.md, "Lists that many branches extend").
 /benchmarks/perf/cases.cmake                merge=union
+/benchmarks/results.csv                     merge=union
 /benchmarks/suite.csv                       merge=union
 /docs/api/*-symbols.txt                     merge=union
 /python/src/atomiverse/_scf_names.py        merge=union

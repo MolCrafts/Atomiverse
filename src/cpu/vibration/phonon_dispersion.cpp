@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cpu/vibration/supercell.h"
 
 namespace ATV::cpu::vib
 {
@@ -32,6 +33,35 @@ constexpr double kTwoPi = 6.28318530717958647692;
 int encode_sc(int ia, int ib, int ic, int iu, int n_unit, int nb, int nc)
 {
     return ((ia * nb + ib) * nc + ic) * n_unit + iu;
+}
+
+// Fold equivalent origins once per path. For relative cell R, use the
+// mean of H(S, S+R) over S (indices modulo the supercell). At Gamma this
+// sums all cell pairs, preserving symmetry and the projected row sums.
+xt::xtensor<double, 2> average_cell_origins(const xt::xtensor<double, 2>& h, int n, int na, int nb, int nc)
+{
+    const int cells = na * nb * nc;
+    const int width = 3 * n;
+    xt::xtensor<long double, 2> sums = xt::zeros<long double>({width, width * cells});
+    for (int origin = 0; origin < cells; ++origin)
+    {
+        const int a = origin / (nb * nc);
+        const int b = origin / nc % nb;
+        const int c = origin % nc;
+        for (int partner = 0; partner < cells; ++partner)
+        {
+            const int da = (partner / (nb * nc) - a + na) % na;
+            const int db = (partner / nc % nb - b + nb) % nb;
+            const int dc = (partner % nc - c + nc) % nc;
+            const int offset = 3 * encode_sc(da, db, dc, 0, n, nb, nc);
+            for (int i = 0; i < width; ++i)
+            {
+                for (int j = 0; j < width; ++j)
+                    sums(i, offset + j) += h(origin * width + i, partner * width + j);
+            }
+        }
+    }
+    return xt::cast<double>(sums / cells);
 }
 
 using Translation = std::array<int, 3>;
@@ -279,14 +309,10 @@ std::vector<double> omega_at_q(Matrix C, const std::vector<double>& mass)
 
 void validate_inputs(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb, int nc)
 {
-    if (na < 1 || nb < 1 || nc < 1)
-        throw std::invalid_argument("PhononDispersion: supercell factors na,nb,nc must be ≥ 1");
     const int n_unit = unit.nlocal();
-    if (n_unit <= 0)
-        throw std::invalid_argument("PhononDispersion: unit cell has no atoms");
-    const int n_sc = n_unit * na * nb * nc;
+    const int n_sc = internal::supercell_atoms(n_unit, na, nb, nc);
     const int dim = 3 * n_sc;
-    if (static_cast<int>(hessian_sc.shape(0)) != dim || static_cast<int>(hessian_sc.shape(1)) != dim)
+    if (hessian_sc.shape(0) != static_cast<std::size_t>(dim) || hessian_sc.shape(1) != static_cast<std::size_t>(dim))
     {
         throw std::invalid_argument("PhononDispersion: hessian shape [" + std::to_string(hessian_sc.shape(0)) + "," +
                                     std::to_string(hessian_sc.shape(1)) + "] does not match 3 N_sc = " +
@@ -342,7 +368,7 @@ void PhononDispersion::set_qfrac(std::vector<std::array<double, 3>> qfrac)
 void PhononDispersion::set_diamond_path(int n_seg) { qfrac_ = electronic::fcc_band_path(n_seg); }
 
 PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
-                                                 int na, int nb, int nc) const
+                                                 int na, int nb, int nc, bool average_origins) const
 {
     validate_inputs(hessian_sc, unit, na, nb, nc);
     const int n_unit = unit.nlocal();
@@ -366,7 +392,11 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
     out.nc = nc;
     out.frequencies_cm.reserve(out.qfrac.size());
 
-    FourierSum sum{hessian_sc, unit, na, nb, nc, {}};
+    xt::xtensor<double, 2> averaged;
+    const bool fold = average_origins && na * nb * nc > 1;
+    if (fold)
+        averaged = average_cell_origins(hessian_sc, n_unit, na, nb, nc);
+    FourierSum sum{fold ? averaged : hessian_sc, unit, na, nb, nc, {}};
     for (const auto& q : out.qfrac)
         out.frequencies_cm.push_back(omega_at_q(sum.at(q), mass));
     return out;
