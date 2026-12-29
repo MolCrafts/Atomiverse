@@ -28,6 +28,7 @@ component.integrator.nve-limit,molecular-dynamics/nvelimit,LAMMPS,
 component.integrator.velocity-verlet,molecular-dynamics/velocity-verlet,LAMMPS,
 component.kspace.ewald,force-fields/direct-ewald-pme-spme,LAMMPS,
 component.kspace.fmm,force-fields/periodic-fmm-as-md-kspace,LAMMPS,
+component.kspace.multilevel-summation,force-fields/open-boundary-multilevel-summation-for-neutral-point-ions,LAMMPS,--size 36 --threads 1 --warmup 1 --repeats 5
 component.kspace.pme,force-fields/direct-ewald-pme-spme,LAMMPS,
 component.kspace.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,
 component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,

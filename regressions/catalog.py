@@ -187,6 +187,11 @@ def classical(cutoff: float | None, *terms: Callable[[], object]):
     return solve
 
 
+def _open_salt(frame, want):
+    frame.box = molpy.Box(frame.box.matrix, pbc=[False] * 3)
+    classical(6.0, lambda: atv.longrange.MultilevelSummation(6.0, (8, 8, 8), order=6))(frame, want)
+
+
 def _ti_window(frame, want):
     term = atv.potentials.pair.CoulSoft(8, 3, p=2, lambda_=0.68)
     windows = [("water", term.lambda_, 300, [(0, frame)])]
@@ -1474,6 +1479,7 @@ METHODS = [
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("pme", salt, ionic(lambda: atv.longrange.KSpacePME(0.7, 0.35, 6)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-4),
     Method("pppm", salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
+    Method("multilevel-summation", lambda: replace(salt().moved([4.3, 4.1, 4.2]), cell=20.0 * np.eye(3)), _open_salt, frozenset({FORCE, STRESS}), (*_PAIRS, "ATV_BUILD_KSPACE"), strain="axes"),
     Method("pppm-stagger", salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7, staggered=True)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), strain="axes", grid=1e-5),
     Method("pppm-absolute", salt, _pppm_absolute, frozenset({FORCE, SYMMETRY}), (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
     Method("neb-initial-band", _neb_dimer, _neb_initial_band, frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),

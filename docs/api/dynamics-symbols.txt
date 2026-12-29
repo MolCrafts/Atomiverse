@@ -94,6 +94,7 @@
 ::: ATV::cpu::md::FixWallReflect
 ::: ATV::cpu::md::FixWallRegion
 ::: ATV::cpu::md::MD
+::: ATV::cpu::MultilevelSummation
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
 ::: ATV::cpu::md::PressureSeries

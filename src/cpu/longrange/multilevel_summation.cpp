@@ -164,6 +164,11 @@ struct Offset
     md::Voigt6 virial;
 };
 
+// Level l holds Q_l and V_l. K_l = G_b - G_2b for b = 2^l a, and the top
+// holds G_b alone. With Q_{l+1} = R Q_l, the derivative of the quadratic
+// energy sum_l Q_l^T K_l Q_l / 2 is V_l = K_l Q_l + R^T V_{l+1}.
+// Three separable passes cost O(p) per node, and fixed a/h bounds the
+// convolution work per node away from the bounded all-pairs top grid.
 struct Grid
 {
     Shape size;
@@ -191,7 +196,8 @@ struct Grid
             for (int i = 0; i < size[d]; ++i)
             {
                 const int x = i - padding;
-                const int j = (intervals[d] == 1 ? x : (x + 2 * next.padding) / 2 - next.padding) + next.padding;
+                // Shift before division so negative padded indices round down.
+                const int j = intervals[d] == 1 ? x + next.padding : (x + 2 * next.padding) / 2;
                 if (intervals[d] == 1 || x % 2 == 0)
                 {
                     pass.taps.push_back({i * pass.inner, j * pass.inner, 1.});
