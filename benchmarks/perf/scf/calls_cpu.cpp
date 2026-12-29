@@ -192,7 +192,7 @@ ATV_CALL("rhf-polarizability", waters, 22, {
 // Density functionals
 // Neutral atomic populations, with one unpaired electron per oxygen in
 // the dimer, evenly distributed over p and rotated by (1.1, 0.7) radians.
-ATV_CALL("gks", oxygen, 20, {
+ATV_CALL("gks", oxygen, 17, {
     const std::size_t n = 10 + 7 * ((frame.nlocal() - 2) / 3);
     cpu::linalg::CplxMatrix seed({2 * n, 2 * n});
     seed.fill(0.);
