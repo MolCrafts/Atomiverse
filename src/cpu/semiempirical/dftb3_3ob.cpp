@@ -174,7 +174,7 @@ struct DFTB3::Molecular
         if (lattice)
         {
             const Box box(f.box.cell() * (to_angstrom * units::kAngstromInBohr), f.box.periodic());
-            return lattice->refresh(box, species, offset, u, du, x, y, bz, h0, s, kernel);
+            return lattice->refresh(box, species, offset, u, du, x, y, bz, h0, s, kernel, method.hydrogen_damping());
         }
         for (int a = 0; a < n; ++a)
         {
@@ -193,7 +193,7 @@ struct DFTB3::Molecular
                 rep += internal::rep_3ob(internal::pair_3ob(z[a], z[b]), r);
             }
         }
-        kernel.refresh(u, du, dist, species);
+        kernel.refresh(u, du, dist, species, method.hydrogen_damping());
         return rep;
     }
 
