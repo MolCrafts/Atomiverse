@@ -174,7 +174,7 @@ class InterphaseRotationMove : public Mover
     [[nodiscard]] bool requires_tag_index() const override { return true; }
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
-    void destroy(const DestroyContext&) override { active_ = false; }
+    void destroy(const DestroyContext& /*ctx*/) override { active_ = false; }
 
     [[nodiscard]] bool requires_fixed_connectivity() const override { return true; }
 

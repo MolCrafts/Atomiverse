@@ -23,7 +23,9 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
                   {"polymer"}})
 {
     // Tile two frozen slabs at z = (0.5, 1.5) and (4.5, 5.5) at number density 0.8.
-    constexpr int nx = 125, ny = 50, strands = nx * ny;
+    constexpr int nx = 125;
+    constexpr int ny = 50;
+    constexpr int strands = nx * ny;
     constexpr double dy = 5. / 6.;
     const std::array<Vec3, 8> loop{
         {{0, 0, 0}, {0, 0, 1}, {.125, 0, 2}, {0, 0, 3}, {0, dy, 3}, {-.125, dy, 2}, {0, dy, 1}, {0, dy, 0}}};
@@ -38,13 +40,14 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     {
         const int j = i / 8;
         const int k = i % 8;
+        const int row = j / nx;
         const auto& point = (j % 2 ? tie : loop)[k];
         const bool upper = j % 4 == 2;
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_x)[i] = point.x() + .5 + j % nx;
-        frame.span(kAtom_y)[i] = point.y() + (.5 + 2 * (j / nx)) * dy;
+        frame.span(kAtom_y)[i] = point.y() + (.5 + 2 * row) * dy;
         frame.span(kAtom_z)[i] = upper ? 5.5 - point.z() : .5 + point.z();
         frame.span(cpu::kAtomGroupMask)[i] = k < 2 || k >= 6 ? (frame.span(kAtom_z)[i] < 3 ? 1 : 2) : 0;
     }
@@ -87,7 +90,7 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
         for (std::size_t k = 1; k < strand->size(); ++k)
         {
             const double stretch = ((*strand)[k] - (*strand)[k - 1]).norm() - 1;
-            bond_energy += (strands / 2) * .75 * stretch * stretch;
+            bond_energy += (strands / 2.) * .75 * stretch * stretch;
         }
     }
     s.metric("atoms", frame.nlocal(), "count");
