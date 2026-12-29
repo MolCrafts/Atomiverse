@@ -1,6 +1,7 @@
 /// @file bind_phonon.cpp
 /// @brief Crystal finite displacements and reciprocal-space interpolation.
 #include "bind_modules.h"
+#include "cartesian_hessian.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
 
@@ -40,7 +41,7 @@ struct PhononHandle
     bool built = false;
     std::mutex running;
 
-    PhononHandle(int a, int b, int c) : driver(a, b, c) {}
+    PhononHandle(int a, int b, int c, bool asr) : driver(a, b, c, asr) {}
 
     Phonon& configurable()
     {
@@ -49,11 +50,28 @@ struct PhononHandle
         return driver;
     }
 
-    PhononResult run(const nb::object& frame)
+    std::unique_lock<std::mutex> acquire()
     {
         std::unique_lock lock(running, std::try_to_lock);
         if (!lock)
             throw std::runtime_error("This Phonon is already running");
+        return lock;
+    }
+
+    PhononResult run_from_cartesian(const nb::object& frame, const ATV::python::CartesianInput& input)
+    {
+        auto lock = acquire();
+        auto ref = borrow_molpy_frame(frame);
+        auto work = cpu::from_molpy_for_run(*ref, driver.units().name());
+        const int n = cpu::vib::internal::supercell_atoms(work.nlocal(), driver.na(), driver.nb(), driver.nc());
+        auto h = ATV::python::copy_cartesian_hessian(input, std::size_t{3} * n);
+        nb::gil_scoped_release release;
+        return driver.run_from_cartesian(work, std::move(h));
+    }
+
+    PhononResult run(const nb::object& frame)
+    {
+        auto lock = acquire();
         auto ref = borrow_molpy_frame(frame);
         unit = cpu::from_molpy_for_run(*ref, driver.units().name());
         if (!built)
@@ -105,10 +123,19 @@ void bind_phonon(nb::module_& m)
             },
             nb::rv_policy::move, "Mass-weighted eigenvectors as columns (3N, 3N).");
 
-    nb::class_<PhononHandle> phonon(m, "Phonon",
-                                    "Periodic finite differences in metal "
-                                    "units. Configure before the first run.");
-    phonon.def(nb::init<int, int, int>(), nb::arg("na") = 1, nb::arg("nb") = 1, nb::arg("nc") = 1)
+    nb::class_<PhononHandle> phonon(
+        m, "Phonon", "Supercell phonons from finite displacements or supplied Cartesian force constants.");
+    phonon
+        .def(nb::init<int, int, int, bool>(), nb::arg("na") = 1, nb::arg("nb") = 1, nb::arg("nc") = 1, nb::kw_only(),
+             nb::arg("acoustic_sum_rule") = false)
+        .def_prop_ro(
+            "acoustic_sum_rule", [](const PhononHandle& self) { return self.driver.acoustic_sum_rule(); },
+            "Project out Cartesian translations before mass weighting and interpolation.")
+        .def("run_from_cartesian", &PhononHandle::run_from_cartesian, nb::arg("frame"),
+             nb::arg("hessian_ev_ang2").noconvert(),
+             "Return all 3N modes from a finite symmetric float64 [3N,3N] supercell matrix in eV/Å². "
+             "Order by ia, ib, ic, unit atom, xyz. Masses follow atomic_number (Z=1..18). "
+             "No evaluator or neighbor list is needed.")
         .def("run", &PhononHandle::run, nb::arg("frame"),
              "Return a PhononResult without modifying the molpy unit cell. "
              "Masses follow atomic_number (Z=1..18).");
@@ -166,11 +193,11 @@ void bind_phonon(nb::module_& m)
                 auto frame = cpu::from_molpy_for_run(*ref, "metal");
                 if (frame.nlocal() != result.n_unit)
                     throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
-                const auto& snapshot = path;
                 nb::gil_scoped_release release;
-                return snapshot.compute(result.hessian, frame, result.na, result.nb, result.nc);
+                return path.compute(result.hessian, frame, result.na, result.nb, result.nc, result.acoustic_sum_rule);
             },
             nb::arg("result"), nb::arg("unit"),
             "Return PhononDispersionResult using the original unit frame and "
-            "atom order.");
+            "atom order. Projected results average equivalent cell origins before "
+            "interpolation. Raw results use only the home cell.");
 }

@@ -133,11 +133,11 @@ class Hessian : public Driver<ATV::vib::Phase>
     /// `last_result()` like `run()`.
     ///
     /// @param frame Equilibrium geometry [Å].
-    /// @param hessian_ev_ang2 Dense symmetric `[3N,3N]` Hessian [eV/Å²].
+    /// @param hessian_ev_ang2 Finite symmetric `[3N,3N]` Hessian [eV/Å²].
     /// @return Supplied Hessian, masses [amu], signed frequencies [cm⁻¹] and mass-weighted modes.
     ///         Energy and entropy fields remain zero. Use Thermochem::heat_capacities
     ///         with the projected spectrum for heat capacities.
-    /// @throws std::invalid_argument on empty frame or shape mismatch.
+    /// @throws std::invalid_argument on an empty frame, wrong shape, nonfinite entry or asymmetric matrix.
     HessianResult run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2);
 
     /// @brief Most recent `HessianResult` produced by `run()` /
