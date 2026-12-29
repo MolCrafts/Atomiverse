@@ -14,7 +14,7 @@ using namespace atv_perf;
 
 ATV_PERF_CASE(
     s,
-    {"vibration.hessian.cpu", Backend::cpu, Scope::warm_e2e, "Central differences and normal modes", {"tetrahedron"}})
+    {"vibration.hessian-cpu", Backend::cpu, Scope::warm_e2e, "Central differences and normal modes", {"tetrahedron"}})
 {
     log_init({.level = spdlog::level::warn});
     cpu::Frame frame(4);

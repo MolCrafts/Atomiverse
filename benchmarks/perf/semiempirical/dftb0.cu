@@ -8,7 +8,7 @@ namespace
 using namespace atv_perf;
 using ATV::cuda::semiempirical::DFTB0;
 
-ATV_PERF_CASE(s, {"semiempirical.dftb0.cuda",
+ATV_PERF_CASE(s, {"semiempirical.dftb0-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "DFTB0 water clusters, --size in molecules",

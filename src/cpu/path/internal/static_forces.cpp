@@ -63,7 +63,33 @@ void StaticForces::evaluate(Frame& at, BigInt step)
             throw std::domain_error("Path: nonfinite position");
         std::copy_n(x.data(), n, work.span(key).data());
     }
-    std::copy_n(at.span(kAtom_image).data(), 3 * n, work.span(kAtom_image).data());
+    const auto* input = at.span(kAtom_image).data();
+    auto* image = work.span(kAtom_image).data();
+    const auto& md = backend_->context().md;
+    if ((md.pair_list || md.full_pair_list) && work.box.periodic() != std::array<bool, 3>{})
+    {
+        // Keep the image chosen at the last neighbor rebuild. Restoring the
+        // unwrapped path coordinates would look like a box-length displacement
+        // on every subsequent skin check. Preserve q = r + H image.
+        auto x = work.span(kAtom_x);
+        auto y = work.span(kAtom_y);
+        auto z = work.span(kAtom_z);
+        for (int i = 0; i < n; ++i, input += 3, image += 3)
+        {
+            if (input[0] == image[0] && input[1] == image[1] && input[2] == image[2])
+                continue;
+            const Vec3 shift = work.box.to_cartesian({static_cast<double>(input[0]) - image[0],
+                                                      static_cast<double>(input[1]) - image[1],
+                                                      static_cast<double>(input[2]) - image[2]});
+            x[i] += shift[0];
+            y[i] += shift[1];
+            z[i] += shift[2];
+        }
+    }
+    else
+    {
+        std::copy_n(input, 3 * n, image);
+    }
 
     step_once(step);
 

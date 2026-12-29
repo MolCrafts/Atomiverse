@@ -8,8 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <numeric>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace ATV::cpu
@@ -23,13 +23,7 @@ BondHarmonic::BondHarmonic(std::vector<double> K, std::vector<double> r0) : K_(s
 
 void BondHarmonic::build(const BuildContext& ctx)
 {
-    const auto counts = ctx.frame.span(kAtom_num_bond);
-    const int n = ctx.frame.nlocal();
-    if (n > 0)
-    {
-        const auto bonds = std::accumulate(counts.data(), counts.data() + n, std::size_t{0});
-        cache_.flat.reserve(3 * bonds);
-    }
+    cache_.flat.reserve(std::size_t{3} * ctx.frame.capacity() * ctx.frame.meta.get(kBondPerAtom));
     // Chunk accumulators are sized to the full backing-store capacity
     // (`nmax`); only the live `[0, n_force)` rows are touched per step (a
     // partner row may be a ghost, so the range must span owners + ghosts).
@@ -56,16 +50,23 @@ void BondHarmonic::compute(const LaunchContext& ctx)
     // Tuple cache: tag→local hash resolution happens only when row
     // indices may have moved (migration / halo full rebuild), not every
     // step. Layout: {i, j, type} per bond.
+    std::string_view issue;
     int invalid_type = 0;
     const bool rebuild = cache_.stale(ctx);
     if (rebuild)
     {
+        const auto slots = f.meta.get(kBondPerAtom);
         const auto resolve = internal::local_partner(ctx, rv);
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         for (int i = 0; i < nlocal; ++i)
         {
             const int nb = num_bond[i];
+            if (nb < 0 || nb > slots)
+            {
+                issue = "num_bond must lie between zero and bond_per_atom";
+                break;
+            }
             for (int m = 0; m < nb; ++m)
             {
                 const int type = bond_type(i, m);
@@ -94,10 +95,10 @@ void BondHarmonic::compute(const LaunchContext& ctx)
     if (invalid_type)
     {
         cache_.clear();
-        throw std::invalid_argument("BondHarmonic: supply K and r0 for every raw bond type "
-                                    "(0 <= type < K.size())");
+        throw std::invalid_argument(
+            "Harmonic stretch: supply a coefficient row for each raw bond type starting at zero");
     }
-    cache_.require_complete(ctx, "BondHarmonic");
+    cache_.require_complete(ctx, "Harmonic stretch", issue);
     if (rebuild)
     {
         cache_.mark_built(ctx);

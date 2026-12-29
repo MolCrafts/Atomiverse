@@ -1,9 +1,9 @@
 /// @file benchmarks/perf/md/residency.cu
-/// @brief Steady-state CUDA MD (md.residency) and the CUDA L-BFGS loop
-///        (minimize.lbfgs), the cases of the device-residency audit
+/// @brief Steady-state CUDA MD (md.residency-cuda) and the CUDA L-BFGS loop
+///        (minimize.lbfgs-cuda), the cases of the device-residency audit
 ///        (docs/developer/profiling.md, Nsight).
 ///
-/// md.residency: build one MD driver for the variant, run --warmup warm-up
+/// md.residency-cuda: build one MD driver for the variant, run --warmup warm-up
 /// runs of 200 steps, then --repeats samples of --steps steps (default 400)
 /// on the same trajectory. --size is the lattice side (side^3 LJ atoms,
 /// side^3 molecules for water-settle / ethane-rattle; default 16). The
@@ -15,7 +15,7 @@
 /// potential and kinetic energy as hexadecimal floats (compare.py compares
 /// two bitwise).
 ///
-/// minimize.lbfgs: per-iteration cost of the CUDA L-BFGS loop from a
+/// minimize.lbfgs-cuda: per-iteration cost of the CUDA L-BFGS loop from a
 /// displaced lattice; each sample is a run of 200 + --steps iterations minus
 /// a run of 200 (fresh driver and frame each), so setup cancels. Checks:
 /// the energy the minimizer leaves on the Frame after the last long run
@@ -374,7 +374,7 @@ double single_point(System s, cpu::Frame frame)
     return frame.meta.get(kEnergy);
 }
 
-ATV_PERF_CASE(s, {"md.residency",
+ATV_PERF_CASE(s, {"md.residency-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
                   "steady-state CUDA MD steps (LJ, PME, constrained liquids)",
@@ -519,7 +519,7 @@ class ForceProbe final : public cuda::Component, public cuda::minimizer::interna
     BigInt calls_ = 0;
 };
 
-ATV_PERF_CASE(s, {"minimize.lbfgs",
+ATV_PERF_CASE(s, {"minimize.lbfgs-cuda",
                   Backend::cuda,
                   Scope::difference,
                   "CUDA L-BFGS iterations (forces included), long minus short run",
