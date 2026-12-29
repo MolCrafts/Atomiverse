@@ -104,6 +104,8 @@
 ::: ATV::cpu::scf::G0W0::set_contour
 ::: ATV::cpu::scf::G0W0::solve_cd
 ::: ATV::cpu::scf::G0W0Result
+::: ATV::cpu::scf::GF2
+::: ATV::cpu::scf::GF2Result
 ::: ATV::cpu::scf::GHF
 ::: ATV::cpu::scf::GHF::coulomb_matrix
 ::: ATV::cpu::scf::GradientResult

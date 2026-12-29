@@ -451,6 +451,13 @@ def _qd_nevpt2(frame):
     return atv.scf.QDNEVPT2(rhf, 2, 2, [0.5, 0.0, 0.5]).calc_energy(frame).energies[0] * HARTREE
 
 
+def _gf2_gap(frame):
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11)
+    rhf.set_convergence(1e-11, residual=1e-9)
+    rhf.calc_energy(frame)
+    return atv.scf.GF2(rhf).solve().gap_ev
+
+
 def _contour_gap(frame):
     rhf = atv.scf.RHF("STO-3G", max_iter=200)
     rhf.set_convergence(1e-11, 1e-9)
@@ -1679,6 +1686,7 @@ METHODS = [
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("qd-nevpt2", water, energy_only(_qd_nevpt2), frozenset({SYMMETRY}), (_HF,)),
+    Method("gf2", water, energy_only(_gf2_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("g0w0-cd-gap", water, energy_only(_contour_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("uadc3-ee", water, energy_only(_uadc3), frozenset({SYMMETRY}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
