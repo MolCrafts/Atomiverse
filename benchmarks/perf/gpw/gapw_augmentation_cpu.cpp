@@ -125,9 +125,9 @@ ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
 // 2x2x2 lattice from (1.55,1.55,1.55) Å, same spacing and H offsets.
 // Frozen cpc_h/s after 34 iterations. Compare calculate_rho_atom and
 // calculate_vxc_atom with both potential matrices, excluding SCF and I/O.
-// atv_perf run --case gpw.gapw-xc-cpu --size 80 --threads 1 --warmup 0 --repeats 1
+// atv_perf run --case gpw.gapw-xc-cpu --size 80 --threads 1 --warmup 1 --repeats 1
 // AMD EPYC 9655, 640 waters, one thread, best of five alternating warm calls.
-// Native 4.11363 s, Python calc_energy 4.11996 s, CP2K 2026.2 61.5358 s.
+// Native 3.54240 s, Python calc_energy 3.37495 s, CP2K 2026.2 77.1227 s.
 ATV_PERF_CASE(s, {"gpw.gapw-xc-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

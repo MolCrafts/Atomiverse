@@ -222,4 +222,4 @@ sampling.ti-window-records,cpu,"50653 atoms, 12 windows x 8 LJSoft snapshots, cu
 pw.paw,cpu,"16 displaced diamond Si, PBE PAW, Gamma, 32 bands, 20/180 Ry, 64^3 FFT",1,AMD EPYC 9655 96-Core Processor,12.6504,Quantum ESPRESSO 7.6,17.2795,1.37,a96aa07d5,2026-12-29
 scf.local-cc,cpu,"4 waters, STO-3G, projected RCCSD at 1e-5",1,AMD EPYC 9655 96-Core Processor,0.141337,PySCF 2.15.1,0.39374,2.79,0adad8264,2026-12-29
 gpw.gapw-augmentation,cpu,"16384 waters (256 periodic images of 64), frozen DZVP-ALL",1,AMD EPYC 9655 96-Core Processor,0.149262,CP2K 2026.2,18.0757,121.10,3ca844f83,2026-12-29
-gpw.gapw-xc,cpu,"640 waters (80 periodic images of 8), frozen PBE DZVP-ALL",1,AMD EPYC 9655 96-Core Processor,4.11363,CP2K 2026.2,61.5358,14.96,66e8a52d7,2026-12-29
+gpw.gapw-xc,cpu,"640 waters (80 periodic images of 8), frozen PBE DZVP-ALL",1,AMD EPYC 9655 96-Core Processor,3.5424,CP2K 2026.2,77.1227,21.77,1c5fad2d6,2026-12-29
