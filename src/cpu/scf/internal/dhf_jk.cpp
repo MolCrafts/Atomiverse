@@ -175,8 +175,8 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints
         // At most one entry per Cartesian quartet, with s or p on each bra.
         std::size_t ket_width = 0;
         for (const auto& ket : pairs_.pairs)
-            ket_width += pairs_.blocks[ket.si].n_cart * pairs_.blocks[ket.sj].n_cart;
-        scratch_.reserve(n_cart_of(1) * n_cart_of(1) * ket_width);
+            ket_width += static_cast<std::size_t>(pairs_.blocks[ket.si].n_cart) * pairs_.blocks[ket.sj].n_cart;
+        scratch_.reserve(static_cast<std::size_t>(n_cart_of(1)) * n_cart_of(1) * ket_width);
     }
 }
 
@@ -312,8 +312,10 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
     back(xt::view(k, large, large), u_, kl_);
     back(xt::view(k, small, large), basis, ks_);
     for (int a = 0; a < m; ++a)
+    {
         for (int b = 0; b < m; ++b)
             k(a, m + b) = std::conj(k(m + b, a));
+    }
     hermitize(j);
     hermitize(k);
     return result_;

@@ -116,8 +116,10 @@ void DhfCycle::mix()
     spinor_product(right, orth, f_occ, 'C');
     spinor_product(fps, left, right, 'N', 'C');
     for (int i = 0; i < 2 * n2; ++i)
+    {
         for (int j = 0; j < 2 * n2; ++j)
             transformed(i, j) = fps(i, j) - std::conj(fps(j, i));
+    }
     F = diis.next(F, transformed);
 }
 
@@ -140,7 +142,7 @@ void DhfCycle::density()
     first_occupied = n2;
     if (eps[n2] <= cut)
     {
-        first_occupied = static_cast<int>(std::upper_bound(eps.begin(), eps.end(), cut) - eps.begin());
+        first_occupied = static_cast<int>(std::ranges::upper_bound(eps, cut) - eps.begin());
         const int end = first_occupied + n_elec;
         if (end >= 2 * n2)
             throw std::runtime_error("DHF::calc_energy: variational collapse left too few positive-energy states");
@@ -148,8 +150,10 @@ void DhfCycle::density()
             throw std::runtime_error("DHF: incomplete positive-energy occupation");
     }
     for (int i = 0; i < 2 * n2; ++i)
+    {
         for (int a = 0; a < n_elec; ++a)
             occupied(i, a) = orbitals.V(i, first_occupied + a);
+    }
     spinor_product(P, occupied, occupied, 'N', 'C');
     hermitize(P);
 }
