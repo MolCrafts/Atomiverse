@@ -514,8 +514,9 @@ ATV_CALL("cpcm", waters, 4, {
     return hf.calc_energy(frame).energy_ha;
 });
 // atv_perf run --case scf.cpcm-rks-cpu --threads 1, 10 waters (30 atoms), PBE/STO-3G, Fine.
-// AMD EPYC 9655, best of five, native 3.98802 s. Alternating Python calc_energy and
-// PySCF 2.15.1 pcm_for_scf(...).kernel(), one thread each, 3.93996 s and 75.8290 s respectively.
+// AMD EPYC 9655, one thread each, alternating after warm-up with PySCF 2.15.1 solvent.PCM(mf).kernel().
+// Best of five runs took 2.80206 s native and 73.8059 s in PySCF.
+// Best of three Python calls took 2.65162 s with calc_energy and 76.8860 s in PySCF.
 ATV_CALL("cpcm-rks", waters, 10, { return cpcm_energy(RKS{BasisSet::STO3G, XCType::PBE}, frame); });
 // atv_perf run --case scf.cpcm-uhf-cpu --threads 1, triplet O2 + three waters (11 atoms), UHF/STO-3G.
 // AMD EPYC 9655, best of five, native 0.795161 s, Python 0.625921 s, PySCF 2.15.1 PCM 60.2427 s.
@@ -524,8 +525,9 @@ ATV_CALL("cpcm-uhf", oxygen, 3, {
     return cpcm_energy(UHF{BasisSet::STO3G, up, down}, frame);
 });
 // atv_perf run --case scf.cpcm-uks-cpu --threads 1, OH + 4 waters (14 atoms), PBE/STO-3G, Fine.
-// AMD EPYC 9655, best of five, native 4.06001 s. Alternating Python calc_energy and
-// PySCF 2.15.1 pcm_for_scf(...).kernel(), one thread each, 3.80879 s and 34.7762 s respectively.
+// AMD EPYC 9655, one thread each, alternating after warm-up with PySCF 2.15.1 solvent.PCM(mf).kernel().
+// Best of five runs took 3.86706 s native and 37.9420 s in PySCF.
+// Best of three Python calls took 4.98900 s with calc_energy and 41.8610 s in PySCF.
 ATV_CALL("cpcm-uks", hydroxyl_chain, 5, {
     const int alpha = 5 * ((frame.nlocal() + 1) / 3);
     return cpcm_energy(UKS{BasisSet::STO3G, alpha, alpha - 1, XCType::PBE}, frame);
