@@ -1,6 +1,7 @@
 """Frame and result ownership at the periodic GPW boundary."""
 
 from concurrent.futures import ThreadPoolExecutor
+from itertools import permutations, product
 from threading import Barrier
 
 import molpy
@@ -10,6 +11,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_GPW")
 
+import atomiverse as atv
 from atomiverse import gpw
 from atomiverse.gpw import GpwDft, Kind, KPointList, MonkhorstPack
 
@@ -877,3 +879,156 @@ def test_calc_forces_explicit_kind(coefficient, h12, energy, forces):
     assert method.last_result.converged
     assert method.last_result.energy_ha == pytest.approx(energy, abs=3e-6, rel=0)
     np.testing.assert_allclose(actual, forces, atol=1e-5, rtol=0)
+
+
+class TestPeriodicWannier:
+    def test_parameters(self):
+        w = atv.gpw.PeriodicWannier()
+        assert w.projection == (1.0, [])
+        w.set_k_points(atv.gpw.MonkhorstPack((3, 2, 2), time_reversal=False))
+        w.set_projection(0.8, [[1, 2, 3]])
+        w.set_convergence(1e-9)
+        w.set_max_iter(1000)
+        w.set_step(0.25)
+        assert w.k_points.mesh == [3, 2, 2]
+        assert w.projection == (0.8, [[1, 2, 3]])
+        assert (w.tol, w.max_iter, w.step) == (1e-9, 1000, 0.25)
+        with pytest.raises(AttributeError):
+            w.step = 0.75
+        with pytest.raises(ValueError, match="time_reversal"):
+            w.set_k_points(atv.gpw.MonkhorstPack((2, 2, 2), time_reversal=True))
+        with pytest.raises(ValueError, match="at least 2"):
+            w.set_k_points(atv.gpw.MonkhorstPack((2, 2, 1), time_reversal=False))
+        with pytest.raises(ValueError, match="alpha_ang"):
+            w.set_projection(None, [[1, 2, 3]])
+        with pytest.raises(ValueError, match="finite"):
+            w.set_projection(1, [[np.inf, 2, 3]])
+        with pytest.raises(ValueError, match="max_iter"):
+            w.set_max_iter(-1)
+        with pytest.raises(ValueError, match="step"):
+            w.set_step(0)
+        with pytest.raises(ValueError, match="tol"):
+            w.set_convergence(np.nan)
+        assert w.projection == (0.8, [[1, 2, 3]])
+        w.set_projection(None)
+        assert w.projection is None
+
+    # CP2K 2026.2 (9e9476c), GPW PBE, BASIS_SET / GTH_POTENTIALS, atomic guess,
+    # analytic CORE_PPL, EPS_DEFAULT 1e-12, EPS_SCF 1e-10, one 400 Ry grid
+    # (75³ or 90³), full Monkhorst-Pack 2³ mesh at ±1/4, weights 1/8.
+    # Diagonalize KS_CSR_WRITE with S_CSR_WRITE (REAL_SPACE F, THRESHOLD 1e-14)
+    # at each k. PySCF 2.15.1 ft_aopair_kpts at q=k'-k+G, ket k', contracts
+    # with the occupied vectors after projection onto symmetric H pairs.
+    # This avoids non-adjoint reverse links in the direct overlap export.
+    # Wannier90 3.1.0, num_iter=1000, conv_tol=1e-12, conv_window=8.
+    # Final State "WF centre and spread" centers [Å] and "Omega Total" [Å²].
+    @pytest.mark.parametrize("projected", [False, True])
+    @pytest.mark.parametrize(
+        "side, expected, total, uks",
+        [
+            (6, [[3.150000, 2.850000, 2.450000]], 0.735172738, False),
+            (6, [[3.150000, 2.850000, 2.450000]], 0.735172738, True),
+            (7, [[3.150511, 2.850346, 2.450442], [5.199677, 5.049398, 5.199572]], 1.446310571, False),
+        ],
+    )
+    def test_compute_isolated_manifold(self, h, side, expected, total, uks, projected):
+        frame = hydrogen()
+        trials = [[3.15, 2.85, 2.45]]
+        if side == 7:
+            atoms = molpy.Block()
+            extra = [[5.1, 4.7, 5.1], [5.3, 5.4, 5.3]]
+            for axis, values in zip("xyz", np.array(extra).T, strict=True):
+                atoms.insert(axis, np.r_[frame["atoms"][axis], values])
+            atoms.insert("atomic_number", np.ones(4, dtype=np.uint32))
+            frame["atoms"] = atoms
+            frame.box = molpy.Box.cube(side)
+            trials.append([5.2, 5.05, 5.2])
+        method = atv.gpw.GpwDft([h], 400, "PBE")
+        method.set_grid(1, 40)
+        method.set_eps_default(1e-12)
+        method.set_local_pp_on_grid(False)
+        method.set_convergence(1e-10, 1e-10)
+        method.set_max_iter(200)
+        if uks:
+            method.set_spin(1, 1)
+        method.build(frame)
+        w = atv.gpw.PeriodicWannier()
+        w.set_k_points(atv.gpw.MonkhorstPack((2, 2, 2), gamma_centered=False, time_reversal=False))
+        w.set_convergence(1e-9)
+        w.set_max_iter(1000)
+        if projected:
+            w.set_projection(1.0, trials)
+        else:
+            w.set_projection(None)
+        r = w.compute(method, frame)
+        assert r.energy_ha == method.last_result.energy_ha
+        assert sorted(map(tuple, method.last_result.k_frac)) == list(product([-0.25, 0.25], repeat=3))
+        assert method.last_result.k_weights == [0.125] * 8
+        del method, frame, w
+        assert isinstance(r, atv.gpw.PeriodicWannierResult)
+        assert r.scf_converged and r.converged
+        assert (r.n_wann_up, r.n_wann_dn, r.spin) == ((1, 1, [0, 1]) if uks else (0, 0, []))
+        assert r.n_wann == len(r.centers) == len(r.spreads) == len(expected) * (2 if uks else 1)
+        assert r.total_spread == pytest.approx(sum(r.spreads), abs=1e-12)
+        assert abs(r.total_spread - (2 if uks else 1) * total) <= 1e-4
+        for channel in range(2 if uks else 1):
+            centers = np.asarray(r.centers)[np.array(r.spin or [0] * r.n_wann) == channel]
+            # Exhaust both bijections for two bands. Representatives can differ by a lattice vector.
+            delta = centers - np.asarray(list(permutations(expected)))
+            delta -= side * np.rint(delta / side)
+            assert np.linalg.norm(delta, axis=2).max(axis=1).min() <= 1e-4
+        with pytest.raises(AttributeError):
+            r.total_spread = 0
+
+    def test_compute_rejects_smearing_and_failed_scf(self, h):
+        frame = hydrogen()
+        method = atv.gpw.GpwDft([h], 60, "PBE")
+        method.set_max_iter(1)
+        method.build(frame)
+        w = atv.gpw.PeriodicWannier()
+        w.set_projection(None)
+        with pytest.raises(RuntimeError, match="SCF did not converge"):
+            w.compute(method, frame)
+        method.set_smearing("fermi_dirac", width_ry=0.01)
+        with pytest.raises(ValueError, match="smearing"):
+            w.compute(method, frame)
+
+    def test_compute_evaluation_only(self, h):
+        frame = hydrogen()
+        method = atv.gpw.GpwDft([h], 80, "PBE")
+        method.set_grid(1, 40)
+        method.build(frame)
+        w = atv.gpw.PeriodicWannier()
+        w.set_projection(None)
+        w.set_max_iter(0)
+        r = w.compute(method, frame)
+        assert r.converged and r.iterations == 0
+        assert r.total_spread == r.total_spread_initial
+        w.set_max_iter(1)
+        w.set_convergence(1e-14)
+        limited = w.compute(method, frame)
+        assert not limited.converged and limited.iterations == 1
+        assert r.iterations == 0
+
+    def test_compute_rejects_overlap_without_smearing(self, h):
+        frame = hydrogen()
+        frame.box = molpy.Box.cube(2)
+        atoms = molpy.Block()
+        for axis, values in zip("xyz", [[0.5, 1.5], [1.0, 1.0], [1.0, 1.0]], strict=True):
+            atoms.insert(axis, np.array(values))
+        atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+        frame["atoms"] = atoms
+        method = atv.gpw.GpwDft([h], 100, "PBE")
+        method.set_grid(1, 40)
+        method.set_local_pp_on_grid(False)
+        method.set_eps_default(1e-12)
+        method.set_convergence(1e-7, 1e-6)
+        method.build(frame)
+        w = atv.gpw.PeriodicWannier()
+        w.set_projection(None)
+        w.set_k_points(atv.gpw.MonkhorstPack((7, 4, 4), gamma_centered=False, time_reversal=False))
+        with pytest.raises(ValueError, match="indirect gap"):
+            w.compute(method, frame)
+        assert method.last_result.converged
+        levels = method.last_result.eps_k
+        assert max(row[0] for row in levels) > min(row[1] for row in levels)

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, cases, claiming
+from catalog import FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, GpwWannier, cases, claiming
 from systems import water
 
 
@@ -91,3 +91,20 @@ def test_predicted_forces_follow_translation_and_exchange(method, check):
     last = len(start) - 1
     start[[0, last]] = start[[last, 0]]
     check("exchange", abs(forces(system.swapped(0, last)) - start), 1e-12, "eV/A")
+
+
+@cases("row", [GpwWannier()])
+def test_wannier_center_follows_periodic_translation(row, check):
+    system = row.system()
+    center, spread = row.localize(system)
+    edges = system.cell.diagonal()
+    shift = np.array([0.37, -0.21, 0.53])
+    for name, geometry, offset in (
+        ("translation", system.moved(shift), shift),
+        ("exchange", system.swapped(0, 1), 0),
+    ):
+        moved, width = row.localize(geometry)
+        delta = moved - center - offset
+        delta -= edges * np.rint(delta / edges)
+        check(f"{name}_center", np.linalg.norm(delta), 1e-4, "A")
+        check(f"{name}_spread", abs(width - spread), 1e-4, "A^2")

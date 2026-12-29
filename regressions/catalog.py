@@ -1091,6 +1091,25 @@ def _gpw(dispersion=None):
     return method
 
 
+class GpwWannier(Case):
+    name = "mlwf"
+    needs = ("ATV_BUILD_GPW",)
+    system = staticmethod(hydrogen_cell)
+
+    def localize(self, system):
+        frame = system.frame()
+        method = _gpw()
+        method.set_grid(1, 40)
+        method.set_local_pp_on_grid(False)
+        method.set_eps_default(1e-12)
+        method.build(frame)
+        w = atv.gpw.PeriodicWannier()
+        w.set_projection(1.0, [system.xyz.mean(axis=0).tolist()])
+        result = w.compute(method, frame)
+        assert result.scf_converged and result.converged and result.n_wann == 1
+        return np.array(result.centers[0]), result.total_spread
+
+
 def _gpw_custom_kind():
     shells = atv.gpw.GaussianBasisSet(
         1,
