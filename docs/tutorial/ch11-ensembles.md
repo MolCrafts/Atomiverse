@@ -339,8 +339,8 @@ sim.set_thermostat(cpu::md::FixLangevin{/*T_start=*/100.0, /*T_stop=*/std::nullo
                                         /*seed=*/0xDEADBEEFu});
 ```
 
-Langevin's `role()` is Thermostat, but because it *writes additive forces*
-into `fx/fy/fz` it also advertises `Capability::Force` — which means a *pure*
+Langevin's kind is `Thermostat`, but because it *writes additive forces*
+into `fx/fy/fz` its `provides_force()` is true — which means a *pure*
 Langevin run (free diffusion in a box, no pair potential at all) still
 satisfies the driver's "something must produce forces" check. Pick Langevin
 when you want trajectories from different seeds to be *independent* canonical

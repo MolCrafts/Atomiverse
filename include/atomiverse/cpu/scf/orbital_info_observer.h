@@ -54,7 +54,7 @@ class OrbitalInfoObserver : public cpu::Component
     void destroy(const cpu::DestroyContext& ctx) override;
 
     /// @brief Number of rows written (excluding header).
-    int n_rows() const { return n_rows_; }
+    BigInt n_rows() const { return n_rows_; }
 
     /// @brief HOMO energy [eV] from the last launch (undefined before first launch).
     double homo_eV() const { return homo_eV_; }
@@ -74,7 +74,7 @@ class OrbitalInfoObserver : public cpu::Component
     std::string filename_;
     bool also_stdout_;
     std::ofstream os_;
-    int n_rows_ = 0;
+    BigInt n_rows_ = 0;
     double homo_eV_ = 0;
     double lumo_eV_ = 0;
 };

@@ -29,7 +29,7 @@ struct PimdHandle
         driver.set_units(python::resolve_units(style));
     }
 
-    void run(nb::object frame, int blocks)
+    void run(nb::object frame, BigInt blocks)
     {
         auto ref = borrow_molpy_frame(frame);
         const auto style = driver.units().name();

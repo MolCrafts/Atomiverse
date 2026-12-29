@@ -1,9 +1,9 @@
-"""Public minimum-energy crossing callback and result contracts."""
+"""Public minimum-energy crossing evaluator and result contracts."""
 
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
 
@@ -31,15 +31,14 @@ def flat(f):
         f["atoms"]["f" + axis] = np.zeros(1)
 
 
-@pytest.fixture
-def search():
-    method = MECP()
-    method.set_surface_a(flat)
-    method.set_surface_b(flat)
+def make_search(a=flat, b=flat, *args):
+    method = MECP(*args)
+    method.surface_a.set_evaluator(a)
+    method.surface_b.set_evaluator(b)
     return method
 
 
-def test_run_retains_callbacks_and_publishes_mean_once(frame, search):
+def test_run_retains_functions_and_publishes_mean_once(frame):
     assert atv.path.MECP is MECP
     snapshots = []
 
@@ -50,7 +49,7 @@ def test_run_retains_callbacks_and_publishes_mean_once(frame, search):
             point.meta["energy"] = 1.0
             point["atoms"]["fx"] = np.array([2.0])
 
-    search.set_surface_a(Tilt())
+    search = make_search(Tilt())
     assert search.run(frame, 0) == 0
     assert search.gap == search.energy_a == 1
     assert search.energy_b == search.projected_force_norm == 0
@@ -64,7 +63,7 @@ def test_run_retains_callbacks_and_publishes_mean_once(frame, search):
 
 
 @pytest.mark.parametrize("missing", ["energy", "fy"])
-def test_run_requires_fresh_outputs_even_for_evaluated_input(frame, search, missing):
+def test_run_requires_fresh_outputs_even_for_evaluated_input(frame, missing):
     def incomplete(point):
         if missing != "energy":
             point.meta["energy"] = 0.0
@@ -72,20 +71,20 @@ def test_run_requires_fresh_outputs_even_for_evaluated_input(frame, search, miss
             if key != missing:
                 point["atoms"][key] = np.zeros(1)
 
-    search.set_surface_b(incomplete)
+    search = make_search(b=incomplete)
     with pytest.raises((ValueError, RuntimeError), match="finite"):
         search.run(frame, 0)
 
 
 @pytest.mark.parametrize("mask", [np.int32(1), np.int32(2), np.float64(0)])
-def test_run_rejects_invalid_or_all_fixed_masks(frame, search, mask):
+def test_run_rejects_invalid_or_all_fixed_masks(frame, mask):
     frame["atoms"].insert("fixed", np.array([mask]))
     with pytest.raises((ValueError, RuntimeError)):
-        search.run(frame, 0)
+        make_search().run(frame, 0)
 
 
 @pytest.mark.parametrize("key", ["tag", "x", "units_style"])
-def test_run_rejects_changed_surface_input(frame, search, key):
+def test_run_rejects_changed_surface_input(frame, key):
     def changed(point):
         flat(point)
         if key == "units_style":
@@ -95,25 +94,63 @@ def test_run_rejects_changed_surface_input(frame, search, key):
         else:
             point["atoms"][key] = np.ones(1)
 
-    search.set_surface_a(changed)
-    with pytest.raises(ValueError, match="changed"):
-        search.run(frame, 0)
+    with pytest.raises(ValueError, match=r"changed|moved"):
+        make_search(changed).run(frame, 0)
     assert frame.meta["energy"] == 25
 
 
-def test_run_propagates_exception_and_invalidates_old_result(frame, search):
-    def failed(_):
-        raise LookupError("surface failed")
+def test_run_propagates_exception_and_invalidates_old_result(frame):
+    fail = False
 
+    def surface(point):
+        if fail:
+            raise LookupError("surface failed")
+        flat(point)
+
+    search = make_search(b=surface)
     search.run(frame, 0)
     assert search.stop_reason == "singular"
-    search.set_surface_b(failed)
+    fail = True
     with pytest.raises(LookupError, match="surface failed"):
         search.run(frame, 1)
     with pytest.raises(RuntimeError, match="run first"):
         _ = search.energy_a
-    search.set_surface_b(flat)
+    fail = False
     assert search.run(frame, 0) == 0
+
+
+def test_run_requires_an_evaluator_on_both_surfaces(frame):
+    search = MECP()
+    search.surface_a.set_evaluator(flat)
+    with pytest.raises(RuntimeError, match="force source"):
+        search.run(frame, 0)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+def test_run_finds_the_crossing_of_two_harmonic_bonds():
+    """Stiffnesses k and lengths a, b cross at the midpoint when both k are equal."""
+    from atomiverse.potentials.bond import Harmonic
+
+    dimer = molpy.Frame()
+    dimer.meta["units_style"] = "metal"
+    dimer.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+    for key, values in {"x": [0.0, 1.1], "y": [0.0, 0.0], "z": [0.0, 0.0]}.items():
+        atoms.insert(key, np.array(values))
+    dimer["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in {"atomi": 0, "atomj": 1, "type_id": 0}.items():
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    dimer["bonds"] = bonds
+    search = MECP(1e-10, 1e-8)
+    search.surface_a.set_evaluator(Harmonic([3.0], [1.0]))
+    search.surface_b.set_evaluator(Harmonic([3.0], [1.4]))
+    search.run(dimer, 50)
+    assert search.converged
+    x = dimer["atoms"]["x"]
+    assert x[1] - x[0] == pytest.approx(1.2, abs=1e-8)
+    assert search.energy_a == pytest.approx(search.energy_b, abs=1e-10)
 
 
 def test_callback_cycle_is_collectible():
@@ -128,7 +165,7 @@ def test_callback_cycle_is_collectible():
     surface = Surface()
     surface.search = method
     reference = weakref.ref(surface)
-    method.set_surface_a(surface)
+    method.surface_a.set_evaluator(surface)
     del surface, method
     gc.collect()
     assert reference() is None
@@ -142,25 +179,23 @@ def test_run_resolves_crossing_after_energy_rescaling(frame, scale):
         for axis, u in zip("xyz", (x - center, y, z), strict=True):
             point["atoms"]["f" + axis] = np.array([-2 * scale * u])
 
-    search = MECP(scale * 1e-10, scale * 1e-10, 1.0)
-    search.set_surface_a(lambda p: surface(p, 0.0))
-    search.set_surface_b(lambda p: surface(p, 1.0))
+    search = make_search(lambda p: surface(p, 0.0), lambda p: surface(p, 1.0), scale * 1e-10, scale * 1e-10, 1.0)
     assert search.run(frame, 5) == 1
     assert search.stop_reason == "converged"
     assert frame["atoms"]["x"][0] == 0.5
     assert search.gap == 0.0
 
 
-def test_run_rejects_unknown_constraint_tag(frame, search):
+def test_run_rejects_unknown_constraint_tag(frame):
     block = molpy.Block()
     for key, value in {"tag": 8, "fixed_x": 0, "fixed_y": 1, "fixed_z": 0}.items():
         block.insert(key, np.array([value], dtype=np.int32))
     frame["fixed_axes"] = block
     with pytest.raises(ValueError, match="unique fixed_axes tags"):
-        search.run(frame, 0)
+        make_search().run(frame, 0)
 
 
-def test_run_publishes_last_accepted_point_before_trial_exception(frame, search):
+def test_run_publishes_last_accepted_point_before_trial_exception(frame):
     def linear(point):
         x = point["atoms"]["x"][0]
         if x > 0.3:
@@ -169,7 +204,7 @@ def test_run_publishes_last_accepted_point_before_trial_exception(frame, search)
         point.meta["energy"] = float(x - 1)
         point["atoms"]["fx"] = np.array([-1.0])
 
-    search.set_surface_a(linear)
+    search = make_search(linear)
     with pytest.raises(LookupError, match="invalid trial"):
         search.run(frame, 5)
     assert search.stop_reason == "trial_error"
@@ -180,31 +215,20 @@ def test_run_publishes_last_accepted_point_before_trial_exception(frame, search)
     assert frame.meta["energy"] == -0.4
 
 
-def test_run_reuses_separate_surface_frames(frame, search):
-    a, b = [], []
-    storage = []
+def test_run_hands_a_private_copy_to_every_call(frame):
+    seen = []
 
     def linear(point):
-        a.append(point)
+        seen.append(point)
         atoms = point["atoms"]
-        storage.append(tuple(atoms[k].ctypes.data for k in ("x", "y", "z", "fx", "fy", "fz")))
         assert np.isnan(point.meta["energy"])
-        assert np.isnan(point["atoms"]["fx"][0])
+        assert np.isnan(atoms["fx"][0])
         point.meta["energy"] = float(atoms["x"][0] - 1)
         atoms["fx"][:] = -1.0
         atoms["fy"][:] = 0.0
         atoms["fz"][:] = 0.0
 
-    def other(point):
-        b.append(point)
-        flat(point)
-
-    search.set_surface_a(linear)
-    search.set_surface_b(other)
-    assert search.run(frame, 2) == 2
-    assert len(a) == len(b) == 3
-    assert len(set(storage)) == 1
-    assert a[0] is not b[0]
-    for trials in (a, b):
-        assert trials[0] is not frame
-        assert all(point is trials[0] for point in trials)
+    assert make_search(linear).run(frame, 2) == 2
+    assert len(seen) == 3
+    assert len(set(map(id, [frame, *seen]))) == 4
+    assert [point["atoms"]["x"][0] for point in seen] == pytest.approx([0, 0.2, 0.4])

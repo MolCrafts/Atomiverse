@@ -59,7 +59,7 @@ class Metadynamics : public cpu::Bias
     double temperature_ = 300;
     double gamma_ = 10;
     int pace_ = 10;
-    int step_ = 0;
+    BigInt step_ = 0;
     /// Flat hill centers: hill k at centers_[k*ndim + α].
     std::vector<double> centers_;
     std::vector<double> heights_;

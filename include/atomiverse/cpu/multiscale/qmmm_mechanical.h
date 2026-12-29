@@ -52,23 +52,21 @@ class QmmmMechanical : public Potential
     /// @param e QM engine to own.
     /// @return This coupling.
     template <typename E>
-    QmmmMechanical& set_evaluator(E&& e)
+    void set_evaluator(E&& e)
         requires(!std::is_lvalue_reference_v<E>)
     {
         sub_.set_evaluator(std::forward<E>(e));
-        return *this;
     }
     /// @brief Borrow a vacuum method.
     /// @param e QM engine that must outlive this coupling.
     /// @return This coupling.
     template <typename E>
-    QmmmMechanical& set_evaluator_ref(E& e)
+    void set_evaluator_ref(E& e)
     {
         sub_.set_evaluator_ref(e);
-        return *this;
     }
     template <typename E>
-    QmmmMechanical& set_evaluator(E&) = delete;
+    void set_evaluator(E&) = delete;
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;

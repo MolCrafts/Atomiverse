@@ -18,11 +18,13 @@ TEST(KMC, RunEnsembleMatchesCpuForOneStep)
     frames[1].meta.set(kKineticState, std::int64_t{3});
     frames[2].meta.set(kKineticState, std::int64_t{2});
     cpu::mc::KMC host(7);
-    host.set_event(graph).set_selector(solver);
+    host.set_event(graph);
+    host.set_selector(solver);
     host.build();
     auto expected = host.run(ref, 1);
     ATV::cuda::mc::KMC gpu(7);
-    gpu.set_event(*graph).set_selector(*solver);
+    gpu.set_event(*graph);
+    gpu.set_selector(*solver);
     auto counts = gpu.run_ensemble(frames, 1);
     EXPECT_EQ(counts, (std::vector<BigInt>{expected, 1, 0}));
     EXPECT_EQ(frames[0].meta.get(kKineticState), ref.meta.get(kKineticState));
@@ -40,7 +42,8 @@ TEST(KMC, RunRejectsUnrepresentableClock)
     frame.meta.insert(kKineticState, std::int64_t{0});
     frame.meta.insert(kKineticTime, 1e300);
     ATV::cuda::mc::KMC gpu;
-    gpu.set_event(StateTransitions({{0, 1, 1}})).set_selector(LinearEventSelector{});
+    gpu.set_event(StateTransitions({{0, 1, 1}}));
+    gpu.set_selector(LinearEventSelector{});
     EXPECT_THROW(gpu.run(frame, 1), std::overflow_error);
     EXPECT_EQ(frame.meta.get(kKineticState), 0);
 }

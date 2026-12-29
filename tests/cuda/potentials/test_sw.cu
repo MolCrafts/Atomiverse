@@ -70,6 +70,7 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows)
                     backend.init();
                     backend.materialize(result);
                     auto& runtime = backend.context();
+                    runtime.units = ATV::units::from_style("metal");
                     auto& frame = backend.frame();
                     ATV::cuda::NeighborList list{si.cutoff(), .3};
                     ATV::cuda::StillingerWeber style{si};

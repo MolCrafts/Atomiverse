@@ -60,7 +60,7 @@ Propagator make_propagator(const Mode& mode)
 {
     Propagator propagator(mode.mu_au);
     if (mode.thermostat)
-        propagator.set_thermostat(mode.ekin_target_ha, mode.tau_e_fs);
+        propagator.set_thermostat(*mode.thermostat);
     return propagator;
 }
 

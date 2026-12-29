@@ -802,7 +802,8 @@ void bind_scf(nb::module_& m)
         .def(
             "set_middle_evaluators",
             [](QmmmOniom& self, MethodHandle<RHF>& intermediate, MethodHandle<RHF>& model) -> QmmmOniom& {
-                return self.set_middle_evaluators_ref(intermediate.method, model.method);
+                self.set_middle_evaluators_ref(intermediate.method, model.method);
+                return self;
             },
             nb::arg("intermediate"), nb::arg("model"), nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
             nb::keep_alive<1, 3>(),
@@ -811,7 +812,8 @@ void bind_scf(nb::module_& m)
         .def(
             "set_evaluator",
             [](QmmmOniom& self, MethodHandle<RHF>& engine) -> QmmmOniom& {
-                return self.set_evaluator_ref(engine.method);
+                self.set_evaluator_ref(engine.method);
+                return self;
             },
             nb::arg("engine"), nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
             "Borrow a restricted Hartree-Fock engine for the vacuum model.");

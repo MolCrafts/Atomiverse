@@ -73,6 +73,9 @@
 /// RKS/UKS via a vector of `CpmdCplx`, one per (k, σ) channel.
 #pragma once
 
+#include <optional>
+
+#include "atomiverse/cpu/electronic/electronic_thermostat.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
 namespace ATV::cpu::electronic
@@ -107,16 +110,10 @@ class Cpmd
     /// @brief Control the fictitious \(T_e\) with a Nosé–Hoover
     ///        thermostat. Without this call the electrons run at constant energy.
     ///        Restarts the thermostat variables (\(\xi = \eta = 0\)).
-    /// @param ekin_target_ha Target electronic kinetic energy \(K_0\) [Hartree], > 0.
-    /// @param tau_e_fs Coupling time \(\tau_e\) [fs], > 0.
-    /// @throws std::invalid_argument when a value is not finite and > 0.
-    void set_thermostat(double ekin_target_ha, double tau_e_fs);
-    /// @brief Whether the Nosé–Hoover thermostat acts.
-    [[nodiscard]] bool thermostat() const { return thermostat_; }
-    /// @brief Target electronic kinetic energy \(K_0\) [Hartree].
-    [[nodiscard]] double ekin_target_ha() const { return ekin_target_ha_; }
-    /// @brief Electronic thermostat coupling time \(\tau_e\) [fs].
-    [[nodiscard]] double tau_e_fs() const { return tau_e_fs_; }
+    /// @param thermostat Target \(K_0\) and coupling time \(\tau_e\).
+    void set_thermostat(ElectronicThermostat thermostat);
+    /// @brief The Nosé–Hoover thermostat; empty when the electrons run freely.
+    [[nodiscard]] const std::optional<ElectronicThermostat>& thermostat() const { return thermostat_; }
 
     /// @brief Current occupied MO coefficients \(C\) (\(n_b \times n_{\mathrm{occ}}\),
     ///        dimensionless).
@@ -245,9 +242,7 @@ class Cpmd
     int last_pos_iters_ = 0;      ///< last position-RATTLE iteration count
     double last_sigma_inf_ = 0.0; ///< last ‖σ‖_∞
     bool ready_ = false;
-    bool thermostat_ = false;      ///< Nosé–Hoover control of T_e.
-    double ekin_target_ha_ = 1e-5; ///< K_0 [Hartree].
-    double tau_e_fs_ = 50.0;       ///< τ_e [fs].
+    std::optional<ElectronicThermostat> thermostat_; ///< Nosé–Hoover control of T_e.
 };
 
 /// @brief Car–Parrinello propagator on complex Bloch occupied coefficients
@@ -286,16 +281,10 @@ class CpmdCplx
     ///        (k, σ) channel (see the class note above) with a Nosé–Hoover
     ///        thermostat. Without this call the electrons run at constant energy.
     ///        Restarts the thermostat variables (\(\xi = \eta = 0\)).
-    /// @param ekin_target_ha Target electronic kinetic energy \(K_0\) [Hartree], > 0.
-    /// @param tau_e_fs Coupling time \(\tau_e\) [fs], > 0.
-    /// @throws std::invalid_argument when a value is not finite and > 0.
-    void set_thermostat(double ekin_target_ha, double tau_e_fs);
-    /// @brief Whether the Nosé–Hoover thermostat acts.
-    [[nodiscard]] bool thermostat() const { return thermostat_; }
-    /// @brief Target electronic kinetic energy \(K_0\) [Hartree].
-    [[nodiscard]] double ekin_target_ha() const { return ekin_target_ha_; }
-    /// @brief Electronic thermostat coupling time \(\tau_e\) [fs].
-    [[nodiscard]] double tau_e_fs() const { return tau_e_fs_; }
+    /// @param thermostat Target \(K_0\) and coupling time \(\tau_e\).
+    void set_thermostat(ElectronicThermostat thermostat);
+    /// @brief The Nosé–Hoover thermostat; empty when the electrons run freely.
+    [[nodiscard]] const std::optional<ElectronicThermostat>& thermostat() const { return thermostat_; }
 
     /// @brief Occupied Bloch coefficients \(C_k\) (\(n_b \times n_{\mathrm{occ}}\),
     ///        dimensionless).
@@ -404,9 +393,7 @@ class CpmdCplx
     int last_pos_iters_ = 0;
     double last_sigma_inf_ = 0.0;
     bool ready_ = false;
-    bool thermostat_ = false;      ///< Nosé–Hoover control of T_e.
-    double ekin_target_ha_ = 1e-5; ///< K_0 [Hartree].
-    double tau_e_fs_ = 50.0;       ///< τ_e [fs].
+    std::optional<ElectronicThermostat> thermostat_; ///< Nosé–Hoover control of T_e.
 };
 
 } // namespace ATV::cpu::electronic

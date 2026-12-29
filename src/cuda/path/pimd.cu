@@ -21,7 +21,7 @@ void Pimd::set_units(std::string_view style)
     units_ = units::from_style(style);
 }
 
-void Pimd::run(cpu::Frame& frame, int n_blocks)
+void Pimd::run(cpu::Frame& frame, BigInt n_blocks)
 {
     if (n_blocks < 1)
         throw std::invalid_argument("Pimd: n_blocks must be positive");

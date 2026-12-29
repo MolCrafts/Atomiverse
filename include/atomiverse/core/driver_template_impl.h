@@ -17,7 +17,7 @@ namespace ATV
 {
 
 template <typename PhaseEnum, typename DeviceTag>
-void Driver<PhaseEnum, DeviceTag>::run(frame_type& frame, int n_steps)
+void Driver<PhaseEnum, DeviceTag>::run_plan_(frame_type& frame, BigInt n_steps)
 {
     if (!backend_)
         backend_ = std::make_unique<BackendT>();

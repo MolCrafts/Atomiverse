@@ -283,7 +283,7 @@ const auto& res = gpw.calc_forces(frame);  // SCF + analytic forces → kAtom_f*
 | Quantity | Atomiverse / pin | Offline source | Tol | Notes |
 | -------- | ---------------: | -------------- | --- | ----- |
 | \(E_{\mathrm{disp}}\) isolated [Ha] | −5.9764872295816794×10⁻⁴ | libMBD `cmbd_ts_energy` | \(1\times 10^{-8}\) Ha | Hard gate |
-| \(E_{\mathrm{disp}}\) periodic [Ha] | −6.099630773386013×10⁻⁴ | pure-RS / `ts_pbe` ([gpw-ts-ice](#gpw-ts-ice)) | \(1\times 10^{-8}\) Ha | Hard gate; also `GpwDft::e_disp` |
+| \(E_{\mathrm{disp}}\) periodic [Ha] | −6.099630773386013×10⁻⁴ | pure-RS / `ts_pbe` ([gpw-ts-ice](#gpw-ts-ice)) | \(1\times 10^{-8}\) Ha | Hard gate; also `GpwResult::e_disp` |
 | max\|F_product − F_fd\| [Ha/Bohr] | ≤ \(1\times 10^{-6}\) | FD \(h=10^{-5}\) Bohr of \(E_{\mathrm{disp}}\) | \(1\times 10^{-6}\) | Isolated dual-gate |
 | \(\|\sum_A\mathbf{F}_A\|\) [Ha/Bohr] | ≤ \(1\times 10^{-8}\) | translation | \(1\times 10^{-8}\) | Isolated |
 | max\|F(ts)−F(plain)−F_geom\| [Ha/Bohr] | ≤ \(1\times 10^{-7}\) | product wiring | \(1\times 10^{-7}\) | Same density; short host SCF |

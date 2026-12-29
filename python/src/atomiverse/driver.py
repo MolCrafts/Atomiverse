@@ -91,7 +91,6 @@ class Evaluate:
         self._qeq = None
         self._has_terms = False
         self._multipole_source = None
-        self._has_sw = False
         self._harmonic_only = False
         self._work_cache = None
         self._charge_source: str | None = None
@@ -194,8 +193,6 @@ class Evaluate:
             self._spring_revision = object()
         self._work_cache = None
         self._has_terms = True
-        if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
-            self._has_sw = True
         if (
             self.device == "cpu"
             and self._charge_source is None
@@ -235,8 +232,6 @@ class Evaluate:
         return self
 
     def build(self) -> None:
-        if self._has_sw and self.units_style != "metal":
-            raise ValueError('StillingerWeber requires metal units. Set units="metal" on Evaluate.')
         if self._qeq is None:
             self._cpp.build()
         self._built = True

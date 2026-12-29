@@ -30,10 +30,8 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <spdlog/sinks/ostream_sink.h>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/driver/criteria.h"
@@ -42,6 +40,8 @@
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+
+#include "support/log_capture.h"
 
 namespace atv_test::minimize_output
 {
@@ -212,34 +212,7 @@ inline std::vector<long long> steps_of(const std::vector<XyzFrame>& frames)
     return s;
 }
 
-/// @brief Captures the engine logger while alive (see test_thermo.cpp).
-class LogCapture
-{
-  public:
-    LogCapture() : sink_(std::make_shared<spdlog::sinks::ostream_sink_mt>(out_))
-    {
-        if (!ATV::log_initialized())
-            ATV::log_init(ATV::LogConfig{});
-        sink_->set_pattern("%v");
-        ATV::logger().sinks().push_back(sink_);
-    }
-    LogCapture(const LogCapture&) = delete;
-    LogCapture& operator=(const LogCapture&) = delete;
-    ~LogCapture()
-    {
-        auto& sinks = ATV::logger().sinks();
-        sinks.erase(std::ranges::remove(sinks, sink_).begin(), sinks.end());
-    }
-    std::string text()
-    {
-        ATV::logger().flush();
-        return out_.str();
-    }
-
-  private:
-    std::ostringstream out_;
-    std::shared_ptr<spdlog::sinks::ostream_sink_mt> sink_;
-};
+using atv_test::LogCapture;
 
 /// @brief `{step, pe}` rows of `Step PotEng` thermo lines.
 inline std::vector<std::pair<long long, double>> thermo_rows(const std::string& text)

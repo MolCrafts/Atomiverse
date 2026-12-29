@@ -21,7 +21,7 @@ inline double exchange_probability(double beta, double delta)
 
 template <class Draw, class Refresh>
 void hremd_exchange_round(ReplicaSet& band, double beta, bool even, HRemd::EnergyFn energy, void* user, Draw draw,
-                          Refresh refresh, int& attempts, int& accepts)
+                          Refresh refresh, BigInt& attempts, BigInt& accepts)
 {
     for (int i = even ? 0 : 1; i + 1 < band.size(); i += 2)
     {

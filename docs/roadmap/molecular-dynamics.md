@@ -143,8 +143,8 @@ cluster hardware.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | PIMD skeleton | ✓ | ✓ | Ring springs + IdentityReplication Exact free and per-bead harmonic modes, equal masses, centroid positions and finite-P squared gyration radius. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/pimd) |
-| Periodic Lennard-Jones RPMD | ✓ | ○ | Single-type, fixed orthorhombic cell. Explicit images or unambiguous shortest links. [evidence](../../python/tests/test_rpmd.py) |
-| RPMD / PILE / contraction | ◐ | ○ | Local PILE for equal-mass free and harmonically trapped modes only. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/pimd) Microcanonical RPMD for free, trapped or harmonically bonded nonperiodic systems. Rpmd supports harmonic bond contraction without traps. Pimd production also supports periodic single-type Lennard-Jones liquids. |
+| Periodic Lennard-Jones RPMD | ✓ | ○ | Single-type, fixed orthorhombic cell. Explicit images or unambiguous shortest links. [evidence](../../python/tests/test_rpmd.py) Mixtures of types, bonded terms and the mesh Coulomb sum also run (`Rpmd::set_evaluator` takes any evaluator). [evidence](../../tests/cpu/path/test_rpmd.cpp) |
+| RPMD / PILE / contraction | ◐ | ○ | Local PILE for equal-mass free and harmonically trapped modes only. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/pimd) Microcanonical RPMD for free, trapped or harmonically bonded nonperiodic systems. Rpmd supports harmonic bond contraction without traps. Pimd production also supports periodic single-type Lennard-Jones liquids. Without a trap, `Rpmd` also takes any other evaluator, and `set_slow_evaluator` contracts any evaluator to an odd number of beads. RPMD has no thermostat. |
 | FSSH / Ehrenfest | ○ | ○ | NAC vectors ship; no dynamics consumer |
 
 ## 7. Vibrations

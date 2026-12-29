@@ -66,7 +66,7 @@ def test_run_rejects_nonmetal_units(style):
     driver.set_units(style)
     frame = _trimer([31, 7, 31])
     frame.meta["units_style"] = style
-    with pytest.raises(ValueError, match='units="metal"'):
+    with pytest.raises(ValueError, match="units to metal"):
         driver.run(frame)
 
 
@@ -88,3 +88,41 @@ def test_run_preserves_gan_atom_identity():
     forces = np.array(frame["atoms"]["fx"])
     driver.run(frame)
     np.testing.assert_allclose(frame["atoms"]["fx"], forces, rtol=1e-12)
+
+
+def _md(units="metal"):
+    md = atv.md.MD(device="cpu", units=units)
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+    md.set_neighbor(atv.neighbor.NeighborList(4, 0.3))
+    md.set_evaluator(StillingerWeber("Si"))
+    gc.collect()
+    return md
+
+
+def _at_rest(style="metal"):
+    frame = _trimer()
+    frame.meta["units_style"] = style
+    for key in ("vx", "vy", "vz"):
+        frame["atoms"].insert(key, np.zeros(3))
+    frame["atoms"].insert("mass", np.full(3, 28.085))
+    return frame
+
+
+def test_md_set_evaluator_runs_the_same_potential_as_evaluate():
+    reference = _trimer()
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(4, 0.3))
+    driver.set_evaluator(StillingerWeber("Si")).run(reference)
+    frame = _at_rest()
+    md = _md()
+    md.run(frame, 0)
+    assert frame.meta["energy"] == pytest.approx(reference.meta["energy"])
+    for key in ("fx", "fy", "fz"):
+        np.testing.assert_allclose(frame["atoms"][key], reference["atoms"][key], atol=1e-12)
+    md.run(frame, 200)
+    assert frame.meta["kinetic"] > 1e-3
+    assert frame.meta["energy"] + frame.meta["kinetic"] == pytest.approx(reference.meta["energy"], abs=1e-4)
+
+
+def test_md_run_rejects_nonmetal_units():
+    with pytest.raises(ValueError, match="units to metal"):
+        _md("real").run(_at_rest("real"), 0)

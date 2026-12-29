@@ -167,7 +167,7 @@ f_{n}(r)
 \qquad g_n=f_n/r^n.
 \]
 
-The energy assembled in `solve_gfn2` (tblite `get_energy` / `amat_sq` /
+The energy assembled by `GFN2` (tblite `get_energy` / `amat_sq` /
 `amat_sd`) is, for every pair \(A\neq B\),
 
 \[
@@ -395,7 +395,7 @@ Analytic vs central FD of ATV’s own energy agrees to
 
 ### Ionic forces
 
-`solve_gfn2(..., want_grad=true)` in `src/cpu/semiempirical/gfn2.cpp`. xtb
+`GFN2::calc_forces(frame)`, implemented in `src/cpu/semiempirical/gfn2.cpp`. xtb
 prints \(\nabla E\) [Eh/\(a_0\)]; ATV stores \(\mathbf{F}=-\nabla E\) [eV/Å]:
 
 \[
@@ -514,7 +514,7 @@ AXC on packed \(\Theta\) uses the tblite off-diagonal scale 2 in the
 energy, hence 4 in the potential (diag \(2 q^{\mathrm{kern}}\Theta_{ii}\)).
 
 tblite `scf/potential.f90` `add_vmp_to_h1` then folds those channels into
-the SCC Hamiltonian (ATV: `build_fock` in `solve_gfn2`), for
+the SCC Hamiltonian (ATV: `build_fock` in `gfn2.cpp`), for
 \(\kappa\in A\) in shell \(l\), \(\nu\in B\) in shell \(l'\):
 
 \[

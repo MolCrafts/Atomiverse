@@ -1,5 +1,4 @@
 #include "atomiverse/cpu/path/mecp.h"
-#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
@@ -8,73 +7,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstring>
 #include <exception>
 #include <numeric>
 #include <stdexcept>
-#include <unordered_set>
 #include <utility>
-
-namespace ATV::cpu::frame::internal
-{
-// Restore values in the original buffers, including non-migrating columns.
-// A surface may publish additional properties. Discard those before reuse.
-struct FrameRestore
-{
-    static void apply(Frame& out, const Frame& point)
-    {
-        out.box = point.box;
-        auto& entries = out.meta.entries_;
-        std::erase_if(entries, [&](const auto& item) { return !point.meta.contains(item.first); });
-        ++out.meta.generation_;
-        for (const auto& [key, entry] : point.meta.entries())
-        {
-            auto& dst = entries.at(key);
-            if (const auto* index = std::get_if<TagIndex>(&entry.value))
-            {
-                auto& cached = std::get<TagIndex>(dst.value);
-                if (index->empty())
-                {
-                    cached.clear();
-                }
-                else if (cached != *index)
-                {
-                    throw std::invalid_argument("MECP: surface changed input tag index");
-                }
-                continue;
-            }
-            if (const auto* text = std::get_if<std::string>(&entry.value);
-                text && text->size() > std::get<std::string>(dst.value).capacity())
-                throw std::invalid_argument("MECP: surface discarded input string storage");
-            dst = entry;
-        }
-        std::erase_if(out.blocks, [&](const auto& item) { return !point.blocks.contains(item.first); });
-        for (const auto& [name, source] : point.blocks)
-        {
-            auto& target = out.blocks.at(name);
-            const auto& columns = target.columns();
-            for (auto it = columns.begin(); it != columns.end();)
-            {
-                auto here = it++;
-                if (!source.columns().contains(here->first))
-                    target.erase(here->first);
-            }
-            if (source.rows() != target.rows())
-                throw std::invalid_argument("MECP: surface changed block size");
-            for (const auto& [key, col] : source.columns())
-            {
-                const auto field = GhostField::read_stable(key, col.dtype(), col.cols(), "MECP");
-                const auto dst = target.resolve_column(field);
-                if (dst.cols != col.cols() || dst.dtype != col.dtype())
-                    throw std::invalid_argument("MECP: surface changed column layout");
-                const auto bytes = dst.row_bytes() * source.rows();
-                if (bytes)
-                    std::memcpy(dst.mutable_bytes(), source.resolve_column(field).bytes(), bytes);
-            }
-        }
-    }
-};
-} // namespace ATV::cpu::frame::internal
 
 namespace ATV::cpu::path
 {
@@ -85,97 +21,6 @@ using minimizer::kParallelMinElements;
 constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
 constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
 
-void evaluate(Frame& surface, const Frame& point, const std::function<void(Frame&)>& fn)
-{
-    cpu::frame::internal::FrameRestore::apply(surface, point);
-    constexpr auto nan = std::numeric_limits<double>::quiet_NaN();
-    surface.meta.get(kEnergy) = nan;
-    for (auto key : forces)
-        std::fill_n(surface.span(key).data(), point.nlocal(), nan);
-    fn(surface);
-    auto changed = [&](auto key) {
-        const bool present = point.has(key.block, key.key);
-        return present != surface.has(key.block, key.key) ||
-               (present &&
-                !std::equal(point.span(key).data(), point.span(key).data() + point.nlocal(), surface.span(key).data()));
-    };
-    if (surface.nlocal() != point.nlocal() || surface.box.periodic() != point.box.periodic() || changed(kAtom_tag) ||
-        changed(kAtom_type) || changed(kAtom_atomic_number) || changed(kAtom_x) || changed(kAtom_y) ||
-        changed(kAtom_z) || units::has_frame_units(surface) != units::has_frame_units(point) ||
-        (units::has_frame_units(point) && (units::frame_profile(point) != units::frame_profile(surface) ||
-                                           (units::frame_profile(point) == "lj" &&
-                                            units::reduced_reference(point) != units::reduced_reference(surface)))))
-        throw std::invalid_argument("MECP: surface changed geometry, identities or units");
-    for (int i = 0; i < 3; ++i)
-    {
-        for (int j = 0; j < 3; ++j)
-        {
-            if (point.box.cell()(i, j) != surface.box.cell()(i, j))
-                throw std::invalid_argument("MECP: surface changed cell");
-        }
-    }
-    if (!std::isfinite(surface.meta.get(kEnergy)))
-        throw std::invalid_argument("MECP: supply a finite energy");
-    for (auto key : forces)
-    {
-        const auto* p = surface.span(key).data();
-        if (!std::all_of(p, p + point.nlocal(), [](double x) { return std::isfinite(x); }))
-            throw std::invalid_argument("MECP: supply finite forces fx, fy, fz");
-    }
-}
-
-std::vector<size_t> free_axes(const Frame& f)
-{
-    const auto mobile = cpu::minimizer::internal::mobile_count(f, false);
-    TagIndex rows;
-    std::vector<std::array<bool, 3>> frozen(f.nlocal());
-    const auto tags = std::as_const(f).span(kAtom_tag);
-    for (int i = 0; i < f.nlocal(); ++i)
-    {
-        if (f.blocks.contains("fixed_axes") && !rows.emplace(tags[i], i).second)
-            throw std::invalid_argument("Supply unique atom tags");
-        if (mobile && f.span(ATV::minimizer::kAtomFixed)[i])
-            frozen[i].fill(true);
-    }
-    if (f.blocks.contains("fixed_axes"))
-    {
-        const auto& block = f.block("fixed_axes");
-        for (const auto& key : internal::axis_columns)
-        {
-            if (!f.has(key.block, key.key) || block.columns().at(key.key).cols() != 1 ||
-                block.columns().at(key.key).dtype() != key.dtype)
-            {
-                throw std::invalid_argument("Supply integer fixed_axes columns "
-                                            "tag, fixed_x, fixed_y, fixed_z");
-            }
-        }
-        std::unordered_set<int> seen;
-        for (int i = 0; i < block.rows(); ++i)
-        {
-            int tag = f.span(internal::axis_columns[0])[i];
-            if (!rows.contains(tag) || !seen.insert(tag).second)
-                throw std::invalid_argument("Supply known, unique fixed_axes tags");
-            for (int d = 0; d < 3; ++d)
-            {
-                int value = f.span(internal::axis_columns[d + 1])[i];
-                if (value != 0 && value != 1)
-                    throw std::invalid_argument("Set fixed_axes to 0 or 1");
-                if (value)
-                    frozen[rows.at(tag)][d] = true;
-            }
-        }
-    }
-    std::vector<size_t> axes;
-    for (size_t i = 0; i < frozen.size(); ++i)
-    {
-        for (size_t d = 0; d < 3; ++d)
-        {
-            if (!frozen[i][d])
-                axes.push_back(3 * i + d);
-        }
-    }
-    return axes;
-}
 struct Point
 {
     Frame frame;
@@ -216,8 +61,8 @@ class CrossingCriterion final : public Criterion
 
 class CrossingStep final : public Optimizer
 {
-    const std::function<void(Frame&)>& a_;
-    const std::function<void(Frame&)>& b_;
+    internal::StaticForces& a_;
+    internal::StaticForces& b_;
     const double max_step_;
     const int dim, trials;
     const std::vector<size_t>& axes;
@@ -239,20 +84,11 @@ class CrossingStep final : public Optimizer
     [[nodiscard]] BigInt rejected() const { return rejected_; }
 
     CrossingStep(const Frame& frame, const std::vector<size_t>& free, double cap, int memory, int retries,
-                 const std::function<void(Frame&)>& first, const std::function<void(Frame&)>& second)
+                 internal::StaticForces& first, internal::StaticForces& second)
         : a_(first), b_(second), max_step_(cap), dim(static_cast<int>(free.size())), trials(retries + 1), axes(free),
           points{Point(frame, dim), Point(frame, dim)}, a(frame), b(frame),
           history(memory, dim, [](double v) { return v; }), projected(dim), step(dim), next(dim)
     {
-
-        for (int i = 0; i < frame.nlocal(); ++i)
-        {
-            for (auto key : positions)
-            {
-                if (!std::isfinite(frame.span(key)[i]))
-                    throw std::invalid_argument("MECP: supply finite coordinates");
-            }
-        }
     }
     [[nodiscard]] std::string name() const override { return "mecp"; }
     [[nodiscard]] bool provides_energy() const override { return true; }
@@ -301,8 +137,13 @@ class CrossingStep final : public Optimizer
     }
     void sample(Point& point)
     {
-        evaluate(a, point.frame, a_);
-        evaluate(b, point.frame, b_);
+        for (auto* image : {&a, &b})
+        {
+            for (auto key : positions)
+                std::copy_n(point.frame.span(key).data(), point.frame.nlocal(), image->span(key).data());
+        }
+        a_.evaluate(a);
+        b_.evaluate(b);
         point.ea = a.meta.get(kEnergy);
         point.eb = b.meta.get(kEnergy);
         point.frame.meta.get(kEnergy) = std::midpoint(point.ea, point.eb);
@@ -430,23 +271,31 @@ MECP::MECP(double gap_tol, double force_tol, double max_step, int memory, int ma
         throw std::invalid_argument("MECP: memory must be positive");
 }
 
+void MECP::set_units(std::string_view style)
+{
+    a_.set_units(style);
+    b_.set_units(style);
+}
+
 BigInt MECP::run(Frame& frame, BigInt max_iter)
 {
     reason_ = "not_run";
     ea_ = eb_ = norm_ = missing;
-    if (!a_ || !b_ || max_iter < 0)
-        throw std::invalid_argument("MECP: set both surfaces and supply max_iter >= 0");
+    if (max_iter < 0)
+        throw std::invalid_argument("MECP: supply max_iter >= 0");
     rejected_ = 0;
-    const auto axes = free_axes(frame);
+    const auto axes = internal::free_axes(frame);
     if (axes.empty() || axes.size() > std::numeric_limits<int>::max())
         throw std::invalid_argument("MECP: supply a nonempty mobile set of representable size");
+    internal::StaticForces::Session on_a(a_, frame);
+    internal::StaticForces::Session on_b(b_, frame);
     CrossingStep step(frame, axes, max_step_, memory_, max_backtracks_, a_, b_);
     Frame work(frame);
     minimizer::Minimize loop;
     if (units::has_frame_units(work))
     {
         // Electronic units share metal's energy and length. Only the driver
-        // copy needs a unit style, not the callback snapshots.
+        // copy needs a style that Minimize knows.
         if (units::frame_profile(work) == "electronic")
             units::annotate(work, "metal");
         loop.set_units(units::frame_profile(work));
@@ -465,6 +314,8 @@ BigInt MECP::run(Frame& frame, BigInt max_iter)
     frame = std::move(step.result().frame);
     if (step.trial_error())
         std::rethrow_exception(step.trial_error());
+    on_b.close();
+    on_a.close();
     return step.updates();
 }
 } // namespace ATV::cpu::path

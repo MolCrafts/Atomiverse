@@ -128,8 +128,8 @@ struct MinimizeHandle
         require_configurable_("saddle");
         if (fixed_cg || !mirror.empty() || !unmirrored.empty() || user_criterion)
         {
-            throw std::invalid_argument("EigenvectorFollowing uses set_force_fn and SaddleConverged "
-                                        "only");
+            throw std::invalid_argument("EigenvectorFollowing uses its own set_evaluator and "
+                                        "SaddleConverged only");
         }
     }
 #endif
@@ -172,8 +172,8 @@ struct MinimizeHandle
 #ifdef ATV_HAS_PATH
         if ((following || saddle) && std::string_view(setter) != "saddle" && std::string_view(setter) != "set_units")
         {
-            throw std::invalid_argument("EigenvectorFollowing uses set_force_fn and SaddleConverged "
-                                        "only");
+            throw std::invalid_argument("EigenvectorFollowing uses its own set_evaluator and "
+                                        "SaddleConverged only");
         }
 #endif
     }
@@ -423,11 +423,9 @@ struct MinimizeHandle
                 throw std::invalid_argument("SaddleConverged must observe this optimizer");
             auto& search = nb::cast<ATV::python::PythonFollowing&>(owner);
             auto& criterion = nb::cast<cpu::path::SaddleConverged&>(policy);
-            if (!nb::hasattr(owner, "_force_fn"))
-                throw std::invalid_argument("Call set_force_fn before run");
-            auto moves = search.search(frame_obj, max_iter, nb::cast<nb::callable>(owner.attr("_force_fn")), &criterion,
-                                       driver.units().name());
-            saddle_result = {moves, search.converged(), search.converged() ? criterion.name() : ""};
+            auto moves = search.search(frame_obj, max_iter, &criterion, driver.units().name());
+            const bool converged = search.idle().converged();
+            saddle_result = {moves, converged, converged ? criterion.name() : ""};
             ran = true;
             return saddle_result;
         }

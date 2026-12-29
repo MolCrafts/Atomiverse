@@ -53,7 +53,7 @@ void internal::BasinSnapshots::promote(Frame&& trial, bool improved)
 BasinHopping::BasinHopping(Minimize& local, double temperature, double displacement, std::uint64_t seed,
                            BigInt max_iter)
     : local_(local), displacement_(displacement), seed_(seed), max_iter_(max_iter),
-      acceptance_(set_outcome(internal::BasinAcceptance{temperature}))
+      acceptance_(install_outcome_(internal::BasinAcceptance{temperature}))
 {
     if (!std::isfinite(temperature) || temperature <= 0 || !std::isfinite(displacement) || displacement <= 0 ||
         max_iter <= 0)

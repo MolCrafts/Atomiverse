@@ -67,15 +67,15 @@ Stress is the **system** 6-component virial in `frame.meta` under key
 Caches key on `(Box*, revision)`. Replica frames with equal revisions but
 distinct Box identities still refresh.
 
-Instrumentation gate: `PmeLifecycle.StableGridRefreshIsReplanFreeAndMemoryStable`
-and related unit tests.
+Unit tests: `KSpacePME.LaunchKeepsMemoryOnStableGridRefresh` and
+`KSpacePME.LaunchSeparatesCellRefreshFromCapacityRebuild`.
 
 ## MPI: PME vs PPPM FFT
 
 | Style | Multi-rank (default) | Optional / debug |
 |---|---|---|
 | **PME** | Replicated-grid: `MPI_Allreduce` full charge mesh; rank-0 FFT; `MPI_Bcast` potential | — |
-| **PPPM** | **Brick arm**: per-rank brick + mesh reverse/forward ghost plans + pencil FFT (`PencilFft`: 1-D FFTW transforms on pencils along z, y, x, joined by point-to-point remap plans; r2c, so the spectrum is the half spectrum). Every rank holds pencils; `KSpacePPPM{…, fft_ranks}` confines them to cart ranks `[0, fft_ranks)` (subgroup arm). No FFTW-MPI and no derived communicator. Each rank banks its own share of the reciprocal energy and virial. Selection: `pppm_select_mesh_arm`. Gates: `test_mpi_pencil_fft` n=1/4/7/12, `test_mpi_pppm_subcomm_parity` n=1/2/4, `test_mpi_pppm_brick_parity` n=1/2. | `ATV_PPPM_BRICK=1` forces the world brick arm; `ATV_PPPM_ALLREDUCE=1` forces the replicated arm (dens_full Allreduce, every rank runs the serial FFT). Both are debug/compare paths. |
+| **PPPM** | **Brick arm**: per-rank brick + mesh reverse/forward ghost plans + pencil FFT (`PencilFft`: 1-D FFTW transforms on pencils along z, y, x, joined by point-to-point remap plans; r2c, so the spectrum is the half spectrum). Every rank holds pencils; `KSpacePPPM{…, fft_ranks}` confines them to cart ranks `[0, fft_ranks)` (subgroup arm). No FFTW-MPI and no derived communicator. Each rank banks its own share of the reciprocal energy and virial. Selection: `pppm_select_mesh_arm`. Tests: the suites `PencilFft` and `KSpacePPPM` of `tests/mpi/longrange/`. | `ATV_PPPM_BRICK=1` forces the world brick arm; `ATV_PPPM_ALLREDUCE=1` forces the replicated arm (dens_full Allreduce, every rank runs the serial FFT). Both are debug/compare paths. |
 
 Self-energy partitions over owned atoms. The reciprocal energy and virial
 are banked as per-rank shares on the PPPM brick arms and on rank 0 on the
@@ -92,7 +92,7 @@ replicated mesh and wraps each atom, so it has no such bound.
 
 Halo still only exchanges immediate neighbour ranks — the charged NPT MPI
 fixture uses a box large enough that `cutoff + skin` fits in each subdomain
-(see `test_mpi_pme_nacl_parity`, `test_mpi_pppm_brick_parity`, n=6 rock-salt).
+(see `tests/mpi/longrange/test_pppm.cpp`).
 
 ## Atom spatial sort (not kspace, but cache locality)
 

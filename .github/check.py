@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -192,6 +193,14 @@ def configuration(kind: str) -> dict[str, str]:
     return BuildState.load(state_file_in_build(build)).defines
 
 
+def ships(wheel: Path, *names: str) -> None:
+    """Stop unless the wheel holds these files of the package."""
+    with zipfile.ZipFile(wheel) as archive:
+        missing = {f"atomiverse/{name}" for name in names} - set(archive.namelist())
+    if missing:
+        sys.exit(f"{wheel.name} lacks {', '.join(sorted(missing))}")
+
+
 def native(kind: str = "cpu") -> Path:
     """Build and install the native wheel; its CMake tree also holds the unit tests."""
     build = WORK / kind
@@ -203,7 +212,9 @@ def native(kind: str = "cpu") -> Path:
     shutil.rmtree(build / "dist", ignore_errors=True)
     command = build_wheel_command(ROOT / "python", build, defines, python=str(PYTHON))
     run(*command, env=tool_path(build_env(jobs())))
-    install(only(build / "dist", "atomiverse-*.whl"))
+    wheel = only(build / "dist", "atomiverse-*.whl")
+    ships(wheel, "py.typed", "_atomiverse.pyi")
+    install(wheel)
     built.add(kind)
     return build / "cmake"
 
@@ -421,7 +432,9 @@ def check_package() -> None:
     shutil.rmtree(out, ignore_errors=True)
     run(PYTHON, "-m", "build", "python", "--no-isolation", "--outdir", out)
     run(PYTHON, "-m", "twine", "check", "--strict", *out.iterdir())
-    install(only(out, "atomiverse-*.whl"))
+    wheel = only(out, "atomiverse-*.whl")
+    ships(wheel, "py.typed")
+    install(wheel)
     run(PYTHON, "-m", "pytest", "python/tests/test_pure_import.py", "python/tests/test_install_cli.py", "-q")
     if platform.system() != "Windows":
         run(PYTHON, "-m", "pytest", "tests/benchmarks", "-q")

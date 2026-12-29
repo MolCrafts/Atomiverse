@@ -142,20 +142,9 @@ const linalg::RealMatrix& Cpmd::Cdot() const
     return Cdot_;
 }
 
-void Cpmd::set_thermostat(double ekin_target_ha, double tau_e_fs)
+void Cpmd::set_thermostat(ElectronicThermostat thermostat)
 {
-    if (!(ekin_target_ha > 0.0) || !std::isfinite(ekin_target_ha))
-    {
-        throw std::invalid_argument("Cpmd: ekin_target_ha must be finite and > 0 (got " +
-                                    std::to_string(ekin_target_ha) + " Ha)");
-    }
-    if (!(tau_e_fs > 0.0) || !std::isfinite(tau_e_fs))
-    {
-        throw std::invalid_argument("Cpmd: tau_e_fs must be finite and > 0 (got " + std::to_string(tau_e_fs) + " fs)");
-    }
-    thermostat_ = true;
-    ekin_target_ha_ = ekin_target_ha;
-    tau_e_fs_ = tau_e_fs;
+    thermostat_ = thermostat;
     xi_ = 0.0;
     eta_ = 0.0;
     update_energies();
@@ -172,20 +161,22 @@ void Cpmd::update_energies()
         return;
     }
     // Q = 2 K0 τ² with τ in a.u. time.
-    const double tau_au = tau_e_fs_ / kAuTimeInFs;
-    const double Q = 2.0 * ekin_target_ha_ * tau_au * tau_au;
-    e_therm_ha_ = 0.5 * Q * xi_ * xi_ + 2.0 * ekin_target_ha_ * eta_;
+    const double tau_au = thermostat_->tau_e_fs() / kAuTimeInFs;
+    const double Q = 2.0 * thermostat_->ekin_target_ha() * tau_au * tau_au;
+    e_therm_ha_ = 0.5 * Q * xi_ * xi_ + 2.0 * thermostat_->ekin_target_ha() * eta_;
     if (!std::isfinite(e_therm_ha_))
         e_therm_ha_ = 0.0;
 }
 
 void Cpmd::nh_half_step(double dt_half_au)
 {
+    if (!thermostat_)
+        return;
     // Q = 2 K0 τ² [a.u.].
-    const double tau_au = tau_e_fs_ / kAuTimeInFs;
-    const double Q = 2.0 * ekin_target_ha_ * tau_au * tau_au;
+    const double tau_au = thermostat_->tau_e_fs() / kAuTimeInFs;
+    const double Q = 2.0 * thermostat_->ekin_target_ha() * tau_au * tau_au;
     const double K = 0.5 * mu_ * frobenius_sq(Cdot_);
-    xi_ += dt_half_au * (2.0 * K - 2.0 * ekin_target_ha_) / Q;
+    xi_ += dt_half_au * (2.0 * K - 2.0 * thermostat_->ekin_target_ha()) / Q;
     const double s = std::exp(-xi_ * dt_half_au);
     if (!std::isfinite(s) || s <= 0.0)
         throw std::runtime_error("Cpmd::nh_half_step: non-finite NH scale factor");
@@ -265,8 +256,7 @@ void Cpmd::advance(const linalg::RealMatrix& H, const linalg::RealMatrix& S, dou
     const double dt_half = 0.5 * dt_au;
 
     // Nosé–Hoover half-step (optional) before mechanical advance.
-    if (thermostat_)
-        nh_half_step(dt_half);
+    nh_half_step(dt_half);
 
     // Projected electronic force (S-tangent):
     // F = −(I − S C Cᵀ)(2·occ·H C). RKS occ=2 → factor 4; UKS occ=1 → factor 2.
@@ -296,8 +286,7 @@ void Cpmd::advance(const linalg::RealMatrix& H, const linalg::RealMatrix& S, dou
     C_ = std::move(pos.C);
 
     // Nosé–Hoover half-step after mechanical advance.
-    if (thermostat_)
-        nh_half_step(dt_half);
+    nh_half_step(dt_half);
 
     // Velocity RATTLE after NH scaling so the constraint manifold is restored.
     if (thermostat_)
@@ -534,21 +523,9 @@ const linalg::CplxMatrix& CpmdCplx::Cdot() const
     return Cdot_;
 }
 
-void CpmdCplx::set_thermostat(double ekin_target_ha, double tau_e_fs)
+void CpmdCplx::set_thermostat(ElectronicThermostat thermostat)
 {
-    if (!(ekin_target_ha > 0.0) || !std::isfinite(ekin_target_ha))
-    {
-        throw std::invalid_argument("CpmdCplx: ekin_target_ha must be finite and > 0 (got " +
-                                    std::to_string(ekin_target_ha) + " Ha)");
-    }
-    if (!(tau_e_fs > 0.0) || !std::isfinite(tau_e_fs))
-    {
-        throw std::invalid_argument("CpmdCplx: tau_e_fs must be finite and > 0 (got " + std::to_string(tau_e_fs) +
-                                    " fs)");
-    }
-    thermostat_ = true;
-    ekin_target_ha_ = ekin_target_ha;
-    tau_e_fs_ = tau_e_fs;
+    thermostat_ = thermostat;
     xi_ = 0.0;
     eta_ = 0.0;
     update_energies();
@@ -564,19 +541,21 @@ void CpmdCplx::update_energies()
         e_therm_ha_ = 0.0;
         return;
     }
-    const double tau_au = tau_e_fs_ / kAuTimeInFs;
-    const double Q = 2.0 * ekin_target_ha_ * tau_au * tau_au;
-    e_therm_ha_ = 0.5 * Q * xi_ * xi_ + 2.0 * ekin_target_ha_ * eta_;
+    const double tau_au = thermostat_->tau_e_fs() / kAuTimeInFs;
+    const double Q = 2.0 * thermostat_->ekin_target_ha() * tau_au * tau_au;
+    e_therm_ha_ = 0.5 * Q * xi_ * xi_ + 2.0 * thermostat_->ekin_target_ha() * eta_;
     if (!std::isfinite(e_therm_ha_))
         e_therm_ha_ = 0.0;
 }
 
 void CpmdCplx::nh_half_step(double dt_half_au)
 {
-    const double tau_au = tau_e_fs_ / kAuTimeInFs;
-    const double Q = 2.0 * ekin_target_ha_ * tau_au * tau_au;
+    if (!thermostat_)
+        return;
+    const double tau_au = thermostat_->tau_e_fs() / kAuTimeInFs;
+    const double Q = 2.0 * thermostat_->ekin_target_ha() * tau_au * tau_au;
     const double K = 0.5 * mu_ * frobenius_sq_c(Cdot_);
-    xi_ += dt_half_au * (2.0 * K - 2.0 * ekin_target_ha_) / Q;
+    xi_ += dt_half_au * (2.0 * K - 2.0 * thermostat_->ekin_target_ha()) / Q;
     const double s = std::exp(-xi_ * dt_half_au);
     if (!std::isfinite(s) || s <= 0.0)
         throw std::runtime_error("CpmdCplx::nh_half_step: non-finite NH scale factor");
@@ -661,8 +640,7 @@ void CpmdCplx::advance(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
     const double dt_au = dt_fs / kAuTimeInFs;
     const double dt_half = 0.5 * dt_au;
 
-    if (thermostat_)
-        nh_half_step(dt_half);
+    nh_half_step(dt_half);
 
     // F = −(I − S C C†)(2·occ·H C)  [band_gradient_k returns the +gradient].
     const CMat F = -linalg::band_gradient_k(H, S, C_, occ);
@@ -684,8 +662,7 @@ void CpmdCplx::advance(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
     Cdot_ = rattle_velocity_c(Cdot_unc, pos.C, S);
     C_ = std::move(pos.C);
 
-    if (thermostat_)
-        nh_half_step(dt_half);
+    nh_half_step(dt_half);
     if (thermostat_)
         Cdot_ = rattle_velocity_c(Cdot_, C_, S);
 

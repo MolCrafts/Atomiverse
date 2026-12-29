@@ -1215,18 +1215,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     ///
     /// @tparam P An OutcomePolicy subclass.
     /// @param p Policy instance, moved in.
-    /// @return Reference to the policy, so a preset can query its state
-    ///         (`MC::current_energy()` reads Metropolis's cached energy).
     template <typename P>
-    std::decay_t<P>& set_outcome(P&& p)
+    void set_outcome(P&& p)
     {
-        this->require_mutable_();
-        using D = std::decay_t<P>;
-        static_assert(std::is_base_of_v<cpu::OutcomePolicy, D>, "set_outcome requires a cpu::OutcomePolicy subclass");
-        auto owned = std::make_unique<D>(std::forward<P>(p));
-        D* raw = owned.get();
-        outcome_ = std::move(owned);
-        return *raw;
+        install_outcome_(std::forward<P>(p));
     }
 
     /// @brief Did this loop terminate because a criterion declared success?
@@ -1290,6 +1282,20 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         }
         std::erase(criteria_, c);
         std::erase_if(criteria_owned_, [c](const auto& owned) { return owned.get() == c; });
+    }
+
+    /// @brief `set_outcome` for a preset that reads its own policy's state.
+    /// @return The installed policy; valid until the next `set_outcome`.
+    template <typename P>
+    std::decay_t<P>& install_outcome_(P&& p)
+    {
+        this->require_mutable_();
+        using D = std::decay_t<P>;
+        static_assert(std::is_base_of_v<cpu::OutcomePolicy, D>, "set_outcome requires a cpu::OutcomePolicy subclass");
+        auto owned = std::make_unique<D>(std::forward<P>(p));
+        D* raw = owned.get();
+        outcome_ = std::move(owned);
+        return *raw;
     }
 
     /// @brief Mount a singular component named `n` with `mount()`. A filled

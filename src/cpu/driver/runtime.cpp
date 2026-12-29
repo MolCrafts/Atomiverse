@@ -1504,10 +1504,10 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx)
         comm_after_force_(slot_index, step_idx);
 }
 
-void Runtime::run(int n_steps)
+void Runtime::run(BigInt n_steps)
 {
     ATV_INFO("running {} steps ({} atoms)", n_steps, frame_->nlocal());
-    for (int s = 0; s < n_steps; ++s)
+    for (BigInt s = 0; s < n_steps; ++s)
         step(s);
     ATV_INFO("run complete");
 }

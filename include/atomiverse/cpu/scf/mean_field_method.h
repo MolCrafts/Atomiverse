@@ -45,6 +45,7 @@
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/electronic/cpmd.h"
+#include "atomiverse/cpu/electronic/electronic_thermostat.h"
 #include "atomiverse/cpu/electronic/xl_bomd.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
@@ -589,17 +590,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Couple a Nosé–Hoover thermostat to the fictitious electronic
     ///        degrees of freedom (Blöchl & Parrinello, PRB **45**, 9413
-    ///        (1992)). Default false = NVE electrons.
-    bool cpmd_thermostat_ = false;
-
-    /// @brief Target fictitious electronic kinetic energy K₀ [Hartree] for
-    ///        the electronic thermostat. Ignored when `cpmd_thermostat_` is
-    ///        false; must be finite and > 0 when it is true.
-    double cpmd_ekin_target_ha_ = 1e-5;
-
-    /// @brief Electronic thermostat coupling time τ_e [fs]. Ignored when
-    ///        `cpmd_thermostat_` is false; must be finite and > 0 when true.
-    double cpmd_tau_e_ = 50.0;
+    ///        (1992)). Empty (default) = NVE electrons.
+    std::optional<electronic::ElectronicThermostat> cpmd_thermostat_;
 
     // ── Extended-Lagrangian BOMD (esmm-cpmd-05) ───────────────────────
     /// @brief Propagate an auxiliary density with its own equation of motion
@@ -653,7 +645,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     double last_electronic_ke_ev() const { return last_te_ev_; }
 
     /// @brief Electronic Nosé–Hoover thermostat energy of the last CPMD step.
-    /// @return E_therm [eV]; exactly 0 when `cpmd_thermostat_` is false. Also
+    /// @return E_therm [eV]; exactly 0 when `cpmd_thermostat_` is empty. Also
     ///         published on `frame.meta[kEnergyElectronThermostat]`.
     double last_electronic_thermostat_ev() const { return last_etherm_ev_; }
 

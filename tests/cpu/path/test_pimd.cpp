@@ -57,6 +57,21 @@ TEST(Pimd, RunMeasuresPositiveRadiusOfGyrationSq)
     EXPECT_GT(pimd.radius_of_gyration_sq(), 0.0);
 }
 
+// Without a thermostat the normal modes are advanced in closed form, so 2^33
+// blocks of a short step are one block of the step 2^33 times as long.
+TEST(Pimd, RunCountsMoreBlocksThanAnIntHolds)
+{
+    constexpr BigInt blocks = BigInt{1} << 33;
+    cpu::path::Pimd many(4, 300.0, std::ldexp(0.25, -33), 5, 1, 0.0);
+    cpu::path::Pimd one(4, 300.0, 0.25, 5, 1, 0.0);
+    cpu::Frame f = free_particle();
+    cpu::Frame g = free_particle();
+    many.run(f, blocks);
+    one.run(g, 1);
+    EXPECT_EQ(many.radius_of_gyration_sq(), one.radius_of_gyration_sq());
+    EXPECT_EQ(f.span(kAtom_x)[0], g.span(kAtom_x)[0]);
+}
+
 TEST(Pimd, ConstructorRejectsInvalidParameters)
 {
     EXPECT_THROW(cpu::path::Pimd(1), std::invalid_argument);

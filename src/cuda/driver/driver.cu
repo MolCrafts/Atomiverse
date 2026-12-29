@@ -1222,9 +1222,9 @@ void Backend::execute_step_respa_(BigInt step_idx, bool graphed)
     walk_end_(step_idx);
 }
 
-void Backend::run(int n_steps)
+void Backend::run(BigInt n_steps)
 {
-    for (int s = 0; s < n_steps; ++s)
+    for (BigInt s = 0; s < n_steps; ++s)
         step(s);
 }
 

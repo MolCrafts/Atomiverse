@@ -4,10 +4,9 @@ Isothermal–isobaric molecular dynamics: a Martyna–Tobias–Klein (MTK) Trott
 barostat coupled to a Nosé–Hoover chain thermostat, run as an **Integrator**
 Component on the `cpu::md::MD` preset (never a separate Driver category). The
 case also carries the isotropic NPT, NPH, Parrinello–Rahman and PME NaCl
-sections; this page documents the constant surface-tension variant,
-`cpu::md::SurfaceTensionNPT`, a constructor front over `cpu::md::NoseHooverNH`
-with LAMMPS-style `couple xy` and a lateral pressure offset set by the target
-surface tension.
+sections; this page documents the constant surface-tension variant:
+`cpu::md::NoseHooverNH` after `set_surface_tension`, with LAMMPS-style
+`couple xy` and a lateral pressure offset set by the target surface tension.
 
 Record of the comparison with the reference program: [`regressions/md/npt/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/npt).
 
@@ -83,8 +82,8 @@ against LAMMPS, including the first two steps and a continuous 20-step run.
 **Constant surface tension** (NPγT / semi-isotropic NPT with couple \(xy\))
 controls the lateral pressure so that the planar surface tension \(\gamma\) is
 held at a target while the normal pressure \(P_n = P_{zz}\) is controlled
-independently. `cpu::md::SurfaceTensionNPT` enables LAMMPS-style `couple xy`
-on `NoseHooverNH` and applies the GROMACS- / literature lateral offset
+independently. `NoseHooverNH::set_surface_tension` enables LAMMPS-style
+`couple xy` and applies the GROMACS- / literature lateral offset
 \(P_\perp(t)=P_n-n_{\mathrm{surf}}\,\gamma/L_z(t)\). The section runs a
 compressed LJ FCC slab (108 atoms, 200 steps) with structural gates (lockstep
 \(L_x=L_y\), anisotropic response, finite \(\gamma_{\mathrm{inst}}\)). Offline
@@ -146,14 +145,14 @@ Components).
 cpu::md::MD sim;
 sim.set_evaluator(cpu::PairLJCut{/*eps=*/0.0104, /*sigma=*/3.4, /*rc=*/8.5});
 sim.set_neighbor(cpu::md::NeighborList<>{8.5, 0.5});
-sim.set_integrator(cpu::md::SurfaceTensionNPT{
+cpu::md::NoseHooverNH npt{
     /*T [K]=*/100.0,
     /*tau_T [fs]=*/50.0,
     /*P_n [bar]=*/0.0,
-    /*gamma [eV/Å²]=*/0.001,
     /*tau_P [fs]=*/500.0,
-    /*dt [fs]=*/1.0,
-    /*n_surfaces=*/2});
+    /*dt [fs]=*/1.0};
+npt.set_surface_tension(/*gamma [eV/Å²]=*/0.001, /*n_surfaces=*/2);  // implies couple xy
+sim.set_integrator(std::move(npt));
 sim.set_observer(cpu::md::InitVelocity{100.0, /*seed=*/777u});
 sim.build();
 sim.run(frame, /*nsteps=*/200);
@@ -164,15 +163,7 @@ sim.run(frame, /*nsteps=*/200);
 //   with P_aa = (kStress[a] + kStressKinetic[a]) / V
 ```
 
-Equivalent via the base integrator:
-
-```cpp
-cpu::md::NoseHooverNH npt{100.0, 50.0, /*P=*/0.0, 500.0, /*dt=*/1.0};
-npt.set_surface_tension(/*gamma=*/0.001, /*n_surfaces=*/2);  // implies couple xy
-sim.set_integrator(std::move(npt));
-```
-
-Default bindings (inherited MTK split on `NoseHooverNH`):
+Default bindings (MTK split of `NoseHooverNH`):
 
 | Phase | Order | Role |
 | ----- | ----: | ---- |
@@ -180,10 +171,8 @@ Default bindings (inherited MTK split on `NoseHooverNH`):
 | `md::Phase::final_integrate` | 0 | second half-step |
 | `md::Phase::end_of_step` | −40 | rewrite kinetic after second NHC |
 
-`SurfaceTensionNPT` **replaces** (do not add alongside) `VelocityVerlet`,
-`NoseHoover`, isotropic `Barostat`, and plain isotropic `NoseHooverNH`.
-Headers: `surface_tension_npt.h` (public `SurfaceTensionNPT`),
-`nose_hoover_nh.h` (MTK NPT + `set_couple_xy` / `set_surface_tension`),
+This integrator **replaces** (do not add alongside) `VelocityVerlet`,
+`NoseHoover` and `Barostat`. Headers: `nose_hoover_nh.h` (MTK NPT + `set_couple_xy` / `set_surface_tension`),
 `md.h` (preset `cpu::md::MD`).
 
 ### Validation (vs LAMMPS)
@@ -221,7 +210,7 @@ Offline pin repro (never ctest), with a local LAMMPS binary carrying `fix npt`
 ### Performance
 
 Comparable workload: **108 atoms, 5000 MD steps**, OMP=1, same LJ + couple-\(xy\)
-NPT settings as the pin (fixed Plat on LAMMPS; `SurfaceTensionNPT` on ATV),
+NPT settings as the pin (fixed Plat on LAMMPS; `set_surface_tension` on ATV),
 same login node.
 
 | Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
@@ -240,11 +229,11 @@ Not perf-exempt; oracle version as above.
   interchangeable for short runs.
 - **Foothold geometry.** Compressed argon-like LJ FCC (108 atoms); not a
   production liquid–vapour slab force field or interfacial free-energy protocol.
-- **Single public front.** `SurfaceTensionNPT` is couple-\(xy\) + \(\gamma\)
+- **One coupling.** `set_surface_tension` is couple-\(xy\) + \(\gamma\)
   only; fully anisotropic NPH / other couple modes are out of scope.
 - **CPU only.** CUDA parity is not claimed.
-- **No unit test.** `SurfaceTensionNPT` is covered only by this regression
-  section.
+- **No unit test of the trajectory.** The unit tests check the rejected
+  inputs; the ensemble is covered only by this regression section.
 
 ### References
 

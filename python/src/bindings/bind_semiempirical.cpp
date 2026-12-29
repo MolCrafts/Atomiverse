@@ -612,9 +612,14 @@ void bind_semiempirical(nb::module_& m)
              "Number of intermediate link hydrogens.")
         .def("last_n_links", &QmmmOniom::last_n_links, "Number of high-level link hydrogens.");
     auto bind_engine = [&]<typename E> {
-        oniom.def("set_evaluator", &QmmmOniom::set_evaluator_ref<E>, nb::arg("engine"),
-                  nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
-                  "Borrow a vacuum engine for the lifetime of this evaluator.");
+        oniom.def(
+            "set_evaluator",
+            [](QmmmOniom& self, E& engine) -> QmmmOniom& {
+                self.set_evaluator_ref(engine);
+                return self;
+            },
+            nb::arg("engine"), nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
+            "Borrow a vacuum engine for the lifetime of this evaluator.");
     };
     bind_engine.operator()<AM1>();
     bind_engine.operator()<cpu::semiempirical::RM1>();

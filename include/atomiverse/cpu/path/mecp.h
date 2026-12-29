@@ -1,17 +1,16 @@
 #pragma once
 
 #include "atomiverse/cpu/frame/frame.h"
-#include <functional>
+#include "atomiverse/cpu/path/internal/static_forces.h"
 #include <limits>
 #include <string_view>
-#include <utility>
 
 namespace ATV::cpu::path
 {
 
 /// @brief Local minimum-energy crossing search for two smooth surfaces.
-/// Callbacks fill kEnergy and all physical forces on isolated copies in
-/// Frame units. The optional int32 atoms.fixed mask freezes whole atoms.
+/// Mount the evaluators and any neighbor list of each surface on `surface_a()`
+/// and `surface_b()`. The optional int32 atoms.fixed mask freezes whole atoms.
 /// The fixed_axes block freezes individual coordinates by tag.
 class MECP
 {
@@ -25,12 +24,15 @@ class MECP
     explicit MECP(double gap_tol = 1e-9, double force_tol = 1e-7, double max_step = .2, int memory = 8,
                   int max_backtracks = 31);
 
-    /// @brief Install surface A.
-    /// @param fn Energy and force callback in Frame units.
-    void set_surface_a(std::function<void(Frame&)> fn) { a_ = std::move(fn); }
-    /// @brief Install surface B.
-    /// @param fn Energy and force callback in Frame units.
-    void set_surface_b(std::function<void(Frame&)> fn) { b_ = std::move(fn); }
+    /// @brief Evaluator and neighbor slots of surface A.
+    /// @return Slots, open until a run and again after it.
+    Evaluate& surface_a() { return a_; }
+    /// @brief Evaluator and neighbor slots of surface B.
+    /// @return Slots, open until a run and again after it.
+    Evaluate& surface_b() { return b_; }
+    /// @brief Choose the unit style of both surfaces.
+    /// @param style Style of the Frame handed to `run`.
+    void set_units(std::string_view style);
 
     /// @brief Search from the supplied geometry, including a final residual check.
     /// @param frame Receives accepted positions, mean energy and mean physical forces.
@@ -65,7 +67,7 @@ class MECP
     double gap_tol_, force_tol_, max_step_;
     int memory_, max_backtracks_;
     BigInt rejected_ = 0;
-    std::function<void(Frame&)> a_, b_;
+    internal::StaticForces a_, b_;
     std::string_view reason_ = "not_run";
     double ea_ = missing, eb_ = missing, norm_ = missing;
 };

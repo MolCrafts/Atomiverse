@@ -438,7 +438,7 @@ Not covered: UKS × multi-k × MBD forces; MBD stress (next section).
 
 ## gpw-mbd-kpoint-stress — multi-k analytic cell stress + periodic MBD {#gpw-mbd-kpoint-stress}
 
-The k-summed fixed-\(P_k\) Lagrangian (`energy_fixed_P_k`) with periodic MBD
+The k-summed fixed-\(P_k\) Lagrangian with periodic MBD
 rebuilt at every strained cell: one multi-k SCF (`MonkhorstPack` mesh {1,1,2},
 time-reversal folded), central FD of the non-self-consistent
 \(E_L[\{P_k\},\{W_k\};\varepsilon]\) under orthorhombic diagonal strain, MBD on

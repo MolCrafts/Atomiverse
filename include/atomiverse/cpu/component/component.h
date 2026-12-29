@@ -5,8 +5,9 @@
 /// Role is a RoleFlag set (see facade/component_role.h).
 ///
 /// Intermediate kinds (Potential, HF, Integrator, …) live in their own
-/// headers under this directory — one class per file. Concrete components
-/// inherit at most one kind: Concrete → Kind → Component.
+/// headers under this directory — one class per file. A concrete component
+/// inherits one kind: Concrete → Kind → Component. Some kinds have a level
+/// more for what their subclasses share (Pair, KSpace, DistanceConstraints).
 #pragma once
 
 #include <cstdint>

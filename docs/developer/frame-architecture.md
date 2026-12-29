@@ -169,7 +169,7 @@ Buckingham conventions. CUDA publication has a separate qualification stage.
 ## 4. Box owns the cell
 
 `box` is the Frame's only cell. It owns the cell matrix together with the
-`inv_cell`, `inv_L`, `half_L` and orthogonality caches, which are refreshed in
+`inv_cell`, per-axis inverse length, face height and orthogonality caches, which are refreshed in
 the same call:
 
 ```cpp

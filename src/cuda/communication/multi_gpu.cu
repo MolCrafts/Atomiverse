@@ -1700,7 +1700,7 @@ void MultiGpu::compute_lj_bruteforce(double cutoff, double epsilon, double sigma
     }
 }
 
-void MultiGpu::run_nve(int steps, double dt, double cutoff, double epsilon, double sigma)
+void MultiGpu::run_nve(BigInt steps, double dt, double cutoff, double epsilon, double sigma)
 {
     build_halo(cutoff);
     compute_lj_bruteforce(cutoff, epsilon, sigma);
@@ -1709,7 +1709,7 @@ void MultiGpu::run_nve(int steps, double dt, double cutoff, double epsilon, doub
     const auto t0 = std::chrono::steady_clock::now();
     {
         const nvtx::Range range(run_message(false), ProfileCategory::other);
-        for (int step = 0; step < steps; ++step)
+        for (BigInt step = 0; step < steps; ++step)
         {
             for (int s = 0; s < count(); ++s)
             {
@@ -2221,7 +2221,7 @@ void MultiGpu::compute_lj_nlist()
     }
 }
 
-void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff, double epsilon, double sigma,
+void MultiGpu::run_nve_nlist(BigInt steps, double dt, double cutoff, double epsilon, double sigma,
                              std::optional<double> skin, int reneigh_every)
 {
     setup_force_engine(cutoff, epsilon, sigma, skin);
@@ -2237,7 +2237,7 @@ void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff, double epsilon
     open_profiled_run_();
     {
         const nvtx::Range range(run_message(false), ProfileCategory::other);
-        for (int step = 0; step < steps; ++step)
+        for (BigInt step = 0; step < steps; ++step)
         {
             harvest_ready_(step);
             // Integrate on the device stream (the force kernels' stream:
@@ -2281,7 +2281,7 @@ void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff, double epsilon
     retrieve_run_(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), steps);
 }
 
-void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every)
+void MultiGpu::run_nve_pe(BigInt steps, double dt, int reneigh_every)
 {
     if (!engine_ready_ || bond_.empty())
     {
@@ -2305,7 +2305,7 @@ void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every)
     open_profiled_run_();
     {
         const nvtx::Range range(run_message(false), ProfileCategory::other);
-        for (int step = 0; step < steps; ++step)
+        for (BigInt step = 0; step < steps; ++step)
         {
             harvest_ready_(step);
             timed(Phase::integrate_first, [&] {

@@ -245,7 +245,7 @@ numerical shift. Free-atom MBD is more attractive (no volume contraction).
 ## gpw-hirshfeld-uks-kpoints — multi-k UKS O₂ / PBE / DZVP-MOLOPT-SR-GTH {#gpw-hirshfeld-uks-kpoints}
 
 Multi-k collinear UKS: dual complex Bloch densities \(P_k^\alpha\),
-\(P_k^\beta\); the dispersion fold (`fold_dispersion_k_uks`) partitions the
+\(P_k^\beta\); the dispersion term partitions the
 k-summed total density \(\rho=\sum_k w_k(\rho_k^\alpha+\rho_k^\beta)\) and
 scales isolated MBD@rsSCS (`MBD::k_mesh` not set). Triplet O₂ (\(R\) = 1.2075 Å,
 centred) on a **10 Å** periodic cube, Monkhorst–Pack **2×2×1** with time

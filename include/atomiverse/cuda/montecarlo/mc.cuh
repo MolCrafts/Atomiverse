@@ -66,20 +66,16 @@ class MC final : public Driver<sampling::Phase>
 
     /// @brief Install the translation component.
     /// @param move Owned single-row proposer.
-    /// @return This chain.
     template <class M>
-    MC& set_mover(M&& move)
+    void set_mover(M&& move)
     {
         this->set_singular_at_owned_(std::forward<M>(move), mover_, "set_mover", sampling::Phase::propose, 0);
-        return *this;
     }
     /// @brief Borrow a translation component for the lifetime of its binding.
     /// @param move Single-row proposer.
-    /// @return This chain.
-    MC& set_mover_ref(TranslateMove& move)
+    void set_mover_ref(TranslateMove& move)
     {
         set_singular_at_ref_(move, mover_, "set_mover_ref", sampling::Phase::propose, 0);
-        return *this;
     }
     /// @brief Score the input and resolve a fixed number of proposals.
     /// @param frame Host state updated with the last accepted geometry and results.

@@ -234,7 +234,7 @@ class MultiGpu
     /// Run `steps` of velocity-Verlet NVE across the GPUs (brute-force LJ):
     /// each step rebuilds the halo, recomputes forces (owned, from
     /// owned+ghost), and integrates owned atoms. No migration.
-    void run_nve(int steps, double dt, double cutoff, double epsilon, double sigma);
+    void run_nve(BigInt steps, double dt, double cutoff, double epsilon, double sigma);
 
     // ── Cluster neighbor-list force path (production) ──────────────────────
 
@@ -277,7 +277,7 @@ class MultiGpu
     /// Velocity-Verlet NVE using the cluster neighbor-list force path.
     /// `reneigh_every` steps between full migrate + halo + neighbor rebuilds;
     /// positions are forward-communicated on the intervening steps.
-    void run_nve_nlist(int steps, double dt, double cutoff, double epsilon, double sigma,
+    void run_nve_nlist(BigInt steps, double dt, double cutoff, double epsilon, double sigma,
                        std::optional<double> skin = std::nullopt, int reneigh_every = 10);
 
     /// Velocity-Verlet NVE using the combined pair + bonded force path
@@ -286,7 +286,7 @@ class MultiGpu
     /// first. Every `reneigh_every` steps does a full migrate + halo +
     /// topology re-materialize + neighbor rebuild; intervening steps
     /// forward-communicate ghost positions.
-    void run_nve_pe(int steps, double dt, int reneigh_every = 10);
+    void run_nve_pe(BigInt steps, double dt, int reneigh_every = 10);
 
     /// @brief Select what `run_nve_nlist` / `run_nve_pe` record into
     ///        `profile()`, and clear its samples (sites stay).
