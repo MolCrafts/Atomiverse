@@ -207,7 +207,10 @@ def Hessian(
     symmetric float64 curvature in eV/Å². CPU also accepts every other bound
     force source, such as the semiempirical methods, and optional TSV and XYZ
     output paths. CUDA uses metal units. run(frame) preserves the frame and returns HessianResult.
-    Both paths provide result.cv_tot and result.cp_tot in Hartree/K per molecule at the
+    Use run_partial(frame) with atoms.fixed or tagged fixed_axes to hold the
+    environment fixed. PartialHessianResult retains every mobile mode and
+    leaves last_result() unchanged. No gas thermochemistry applies.
+    Both molecular paths provide result.cv_tot and result.cp_tot in Hartree/K per molecule at the
     configured positive temperature. Use result.heat_capacities(temperature) to vary it.
     """
     native = backend_type(device, "Hessian", "_CudaHessian")
@@ -223,6 +226,7 @@ def Hessian(
 #: harmonic-oscillator (RRHO) thermochemistry [Hartree, Hartree/K] taken
 #: relative to an electronic energy of zero.
 HessianResult = _cpp.HessianResult
+PartialHessianResult = _cpp.PartialHessianResult
 
 Phonon = _cpp.Phonon
 PhononResult = _cpp.PhononResult
@@ -232,6 +236,7 @@ PhononDispersionResult = _cpp.PhononDispersionResult
 __all__ = [
     "Hessian",
     "HessianResult",
+    "PartialHessianResult",
     "Phonon",
     "PhononDispersion",
     "PhononDispersionResult",

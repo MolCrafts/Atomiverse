@@ -29,7 +29,7 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
         return;
     const int n = ws_->n_atoms;
     const int dim = 3 * n;
-    if (ctx.step < BigInt{2} * dim)
+    if (ctx.step < ws_->final_step())
         return; // not the finalize pass yet.
 
     // Atom symbols from each atom's atomic number (no-fallback table).
@@ -41,9 +41,7 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
 
     // Per-atom inverse-sqrt mass: the workspace eigenvectors are
     // mass-weighted, so the Cartesian displacement is dx_i = q_i / sqrt(m_i).
-    std::vector<double> inv_sqrt_m(n);
-    for (int i = 0; i < n; ++i)
-        inv_sqrt_m[i] = 1.0 / std::sqrt(ws_->mass_amu[i]);
+    const auto& inv_sqrt_m = ws_->inv_sqrt_mass;
 
     const int n_modes = static_cast<int>(ws_->frequencies.size());
     for (int k = 0; k < n_modes; ++k)

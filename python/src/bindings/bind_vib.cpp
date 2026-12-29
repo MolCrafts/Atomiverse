@@ -156,6 +156,36 @@ void bind_vib(nb::module_& m)
     bind_phonon(m);
     using cpu::vib::HessianResult;
 
+    using cpu::vib::PartialHessianResult;
+    nb::class_<PartialHessianResult>(
+        m, "PartialHessianResult",
+        "Mobile curvature and mass-weighted modes with the environment held fixed. Arrays are independent copies.")
+        .def_ro("n_atoms", &PartialHessianResult::n_atoms)
+        .def_ro("n_imaginary", &PartialHessianResult::n_imaginary)
+        .def_prop_ro("units", [](const PartialHessianResult&) { return PartialHessianResult::units; })
+        .def_prop_ro(
+            "mobile_coordinates",
+            [](const PartialHessianResult& r) {
+                using Offsets = nb::ndarray<nb::numpy, std::size_t, nb::ndim<1>>;
+                return to_owned_array<Offsets>(std::span(r.mobile_coordinates), {r.mobile_coordinates.size()});
+            },
+            nb::rv_policy::move, "Mobile xyz offsets, 3 * Frame row + axis, in ascending order.")
+        .def_prop_ro(
+            "frequencies", [](const PartialHessianResult& r) { return to_vector_array(tensor_span(r.frequencies)); },
+            nb::rv_policy::move, "All D signed wavenumbers in cm^-1. Negative values indicate imaginary modes.")
+        .def_prop_ro(
+            "hessian",
+            [](const PartialHessianResult& r) {
+                return to_matrix_array(tensor_span(r.hessian), r.hessian.shape(0), r.hessian.shape(1));
+            },
+            nb::rv_policy::move, "Symmetric D by D curvature in eV/Å² in mobile_coordinates order.")
+        .def_prop_ro(
+            "normal_modes",
+            [](const PartialHessianResult& r) {
+                return to_matrix_array(tensor_span(r.normal_modes), r.normal_modes.shape(0), r.normal_modes.shape(1));
+            },
+            nb::rv_policy::move, "Mass-weighted [3N,D] columns with zero rows on fixed coordinates.");
+
     // ── Result ──
 
     nb::class_<HessianResult>(m, "HessianResult",
@@ -445,6 +475,12 @@ void bind_vib(nb::module_& m)
 
     hessian
         .def(
+            "run_partial", [](VibHandle& self, const nb::object& frame) { return self.run_partial(frame); },
+            nb::arg("frame"),
+            "Displace the D coordinates left free by atoms.fixed and fixed_axes on a private Frame. "
+            "Requires 0 < D < 3N. Return PartialHessianResult without projecting rigid motion, "
+            "computing thermochemistry or replacing last_result().")
+        .def(
             "run", [](VibHandle& self, const nb::object& frame) { return self.run(frame); }, nb::arg("frame"),
             "Assemble the Hessian at the frame's current geometry and return "
             "a HessianResult. GIL released during the 6N force loop.\n\n"
@@ -461,7 +497,7 @@ void bind_vib(nb::module_& m)
             "the mass table's 1..18 range.")
         .def(
             "last_result", [](const VibHandle& self) { return self.last_result(); },
-            "The HessianResult of the most recent analysis — the same values, "
+            "The HessianResult of the most recent run or run_from_cartesian — the same values, "
             "returned as an independent copy. Raises RuntimeError before the "
             "first successful analysis: there is no zero-filled placeholder "
             "result.");

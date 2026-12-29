@@ -17,7 +17,7 @@ namespace ATV::cpu::vib
 void MassWeighting::launch(const cpu::LaunchContext& ctx)
 {
     const int n = ws_->n_atoms;
-    const int dim = 3 * n;
+    const int dim = ws_->dimension();
     if (ctx.step < BigInt{2} * dim)
         return; // not the finalize pass yet.
 
@@ -38,7 +38,7 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx)
         ws_->mass_amu[i] = vib::mass_amu(sp_type[i]);
 
     // Per-atom inverse-sqrt mass (`mass**-.5`).
-    std::vector<double> inv_sqrt_m(n);
+    auto& inv_sqrt_m = ws_->inv_sqrt_mass;
     for (int i = 0; i < n; ++i)
         inv_sqrt_m[i] = 1.0 / std::sqrt(ws_->mass_amu[i]);
 
@@ -49,11 +49,14 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx)
     constexpr double unit_conv = nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
     for (int ic = 0; ic < dim; ++ic)
     {
-        const double wi = inv_sqrt_m[ic / 3];
+        const double wi = inv_sqrt_m[ws_->coordinate(ic) / 3];
         for (int jc = 0; jc < dim; ++jc)
         {
-            const double wj = inv_sqrt_m[jc / 3];
-            ws_->hessian_mw(ic, jc) = ws_->hessian(ic, jc) * unit_conv * wi * wj;
+            const double wj = inv_sqrt_m[ws_->coordinate(jc) / 3];
+            const double weighted = ws_->hessian(ic, jc) * unit_conv * wi * wj;
+            if (!std::isfinite(weighted))
+                throw std::runtime_error("Hessian: nonfinite mass-weighted curvature");
+            ws_->hessian_mw(ic, jc) = weighted;
         }
     }
 

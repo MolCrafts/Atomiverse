@@ -1,30 +1,53 @@
-#include "atomiverse/cpu/path/internal/search_axes.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 
 #include <stdexcept>
 #include <unordered_set>
-#include <utility>
 
-#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/core/fixed_atoms.h"
 
-namespace ATV::cpu::path::internal
+namespace ATV::cpu::internal
 {
+
+std::optional<Span<const int>> fixed_atoms(const Frame& f, bool migrating)
+{
+    using ATV::minimizer::kAtomFixed;
+    if (!f.has(kAtomFixed.block, kAtomFixed.key))
+        return std::nullopt;
+    if (migrating)
+    {
+        throw std::invalid_argument("atoms.fixed cannot migrate. Use a single "
+                                    "rank or omit the column.");
+    }
+    const auto& column = f.block(kAtomFixed.block).columns().at(kAtomFixed.key);
+    if (column.dtype() != ColDType::Int || column.cols() != 1)
+        throw std::invalid_argument("Insert atoms.fixed with ColDType::Int and width 1.");
+    const auto fixed = f.span(kAtomFixed);
+    for (int i = 0; i < f.nlocal(); ++i)
+        ATV::minimizer::internal::require_fixed_value(fixed[i]);
+    return fixed;
+}
 
 std::vector<size_t> free_axes(const Frame& f)
 {
-    const auto mobile = cpu::minimizer::internal::mobile_count(f, false);
+    const auto fixed = fixed_atoms(f, false);
+    const bool tagged = f.blocks.contains("fixed_axes");
+    if (tagged && (!f.has("atoms", "tag") || f.block("atoms").unset("tag")))
+        throw std::invalid_argument("Supply atoms.tag when using fixed_axes");
     TagIndex rows;
     std::vector<std::array<bool, 3>> frozen(f.nlocal());
-    const auto tags = std::as_const(f).span(kAtom_tag);
+    const auto tags = tagged ? f.span(kAtom_tag) : Span<const TagInt>{};
     for (int i = 0; i < f.nlocal(); ++i)
     {
-        if (f.blocks.contains("fixed_axes") && !rows.emplace(tags[i], i).second)
+        if (tagged && !rows.emplace(tags[i], i).second)
             throw std::invalid_argument("Supply unique atom tags");
-        if (mobile && f.span(ATV::minimizer::kAtomFixed)[i])
+        if (fixed && (*fixed)[i])
             frozen[i].fill(true);
     }
-    if (f.blocks.contains("fixed_axes"))
+    if (tagged)
     {
         const auto& block = f.block("fixed_axes");
+        if (block.columns().size() != axis_columns.size())
+            throw std::invalid_argument("Supply only fixed_axes tag, fixed_x, fixed_y, fixed_z");
         for (const auto& key : axis_columns)
         {
             if (!f.has(key.block, key.key) || block.columns().at(key.key).cols() != 1 ||
@@ -62,4 +85,4 @@ std::vector<size_t> free_axes(const Frame& f)
     return axes;
 }
 
-} // namespace ATV::cpu::path::internal
+} // namespace ATV::cpu::internal

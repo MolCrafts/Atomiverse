@@ -295,6 +295,7 @@ set(ATOMIVERSE_SRCS
     src/cpu/record/profile_report.cpp
     # CPU runtime infrastructure (Runtime + composed sub-runtimes)
     src/cpu/frame/frame.cpp
+    src/cpu/frame/internal/search_axes.cpp
     src/cpu/units/frame.cpp
     src/cpu/driver/runtime.cpp
     src/cpu/communication/domain_runtime.cpp
@@ -629,7 +630,6 @@ if(ATV_BUILD_PATH)
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rpmd.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_contraction.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_modes.cpp>
-        src/cpu/path/internal/search_axes.cpp
         src/cpu/path/internal/static_forces.cpp
         src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp

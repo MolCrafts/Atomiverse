@@ -6,6 +6,7 @@
 #include "cartesian_hessian.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include "search_frame.h"
 #include <nanobind/stl/string.h>
 
 namespace ATV::python
@@ -30,23 +31,49 @@ struct HessianHandle
     /// @brief Refuse a Frame that has no charge column.
     void require_charge() { requires_charge_ = true; }
 
-    cpu::vib::HessianResult run(const nb::object& frame_obj)
+    cpu::vib::HessianResult run(const nb::object& frame_obj) { return finite_difference_<false>(frame_obj); }
+
+    cpu::vib::PartialHessianResult run_partial(const nb::object& frame_obj)
+        requires requires(Driver& d, cpu::Frame& f) { d.run_partial(f); }
+    {
+        return finite_difference_<true>(frame_obj);
+    }
+
+  private:
+    cpu::Frame molecular_frame_(const molrs::FrameRef& ref)
+    {
+        if constexpr (requires(Driver& d, cpu::Frame& f) { d.run_partial(f); })
+        {
+            if (has_molpy_column(ref, "atoms", "fixed") || molrs::frame_has_block(ref, "fixed_axes"))
+                return import_search_frame(ref);
+        }
+        return cpu::from_molpy_for_run(ref, driver_.units().name());
+    }
+
+    template <bool Partial>
+    auto finite_difference_(const nb::object& frame_obj)
     {
         auto fref = borrow_molpy_frame(frame_obj);
         if (requires_charge_ && !has_molpy_column(*fref, "atoms", "charge"))
             throw std::runtime_error("Coulomb Hessian requires atoms.charge");
-        auto work = cpu::from_molpy_for_run(*fref, driver_.units().name());
+        auto work = Partial ? import_search_frame(*fref) : molecular_frame_(*fref);
         nb::gil_scoped_release release;
         if (!built_)
         {
             driver_.build();
             built_ = true;
         }
-        auto result = driver_.run(work);
-        ran_ = true;
-        return result;
+        if constexpr (Partial)
+            return driver_.run_partial(work);
+        else
+        {
+            auto result = driver_.run(work);
+            ran_ = true;
+            return result;
+        }
     }
 
+  public:
     /// @brief Project and diagonalize supplied curvature without building the force plan.
     /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
     /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
@@ -54,7 +81,7 @@ struct HessianHandle
     cpu::vib::HessianResult run_from_cartesian(const nb::object& frame_obj, const CartesianInput& input)
     {
         auto fref = borrow_molpy_frame(frame_obj);
-        auto frame = cpu::from_molpy_for_run(*fref, driver_.units().name());
+        auto frame = molecular_frame_(*fref);
         const std::size_t dim = std::size_t{3} * frame.nlocal();
         auto h = copy_cartesian_hessian(input, dim);
         cpu::vib::HessianResult result;

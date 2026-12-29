@@ -50,14 +50,14 @@ class Symmetrize : public cpu::Component
     ///
     /// The `diagonalize` phase runs on every displacement pass, but
     /// symmetrization is only meaningful once every Hessian row has been
-    /// written — i.e. on the final finalize pass (`ctx.step == 6N`).
+    /// written — i.e. on the final finalize pass (`ctx.step == 2D`).
     /// Running it on a partially-filled matrix would mix real rows with
     /// still-zero rows. The guard restricts the projection to the
     /// finalize pass.
     /// @param ctx Launch context; `ctx.step` is the displacement index.
     void launch(const cpu::LaunchContext& ctx) override
     {
-        const int dim = 3 * ws_->n_atoms;
+        const int dim = ws_->dimension();
         if (ctx.step < BigInt{2} * dim)
             return; // not the finalize pass yet.
         for (int i = 0; i < dim; ++i)

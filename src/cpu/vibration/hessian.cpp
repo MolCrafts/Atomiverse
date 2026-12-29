@@ -2,7 +2,10 @@
 /// @brief cpu::vib::Hessian — constructor wiring and run() implementation.
 
 #include "atomiverse/cpu/vibration/hessian.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/units/frame.h"
+#include <cmath>
+#include <limits>
 
 #include <stdexcept>
 #include <string>
@@ -102,7 +105,28 @@ Hessian::Hessian(WithoutAccumulator /*tag*/)
     this->bind_defaults(Symmetrize{workspace_.get()});
 }
 
-HessianResult Hessian::run(cpu::Frame& frame)
+namespace
+{
+void require_molecular(const Frame& frame)
+{
+    if ((frame.has("atoms", "fixed") || frame.blocks.contains("fixed_axes")) &&
+        cpu::internal::free_axes(frame).size() != std::size_t{3} * frame.nlocal())
+        throw std::invalid_argument("For anchored coordinates use Hessian.run_partial(frame)");
+}
+} // namespace
+
+PartialHessianResult Hessian::run_partial(cpu::Frame& frame)
+{
+    auto mobile = cpu::internal::free_axes(frame);
+    if (mobile.empty() || mobile.size() == std::size_t{3} * frame.nlocal())
+        throw std::invalid_argument("Set atoms.fixed or fixed_axes to leave both mobile and fixed coordinates");
+    finite_difference_(frame, std::move(mobile));
+    auto& ws = *workspace_;
+    return {std::move(ws.mobile),       ws.n_atoms,    std::move(ws.hessian), std::move(ws.frequencies),
+            std::move(ws.normal_modes), ws.n_imaginary};
+}
+
+void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_t> mobile)
 {
     if (frame.nlocal() < 1)
         throw std::invalid_argument("Hessian::run: empty frame");
@@ -113,13 +137,43 @@ HessianResult Hessian::run(cpu::Frame& frame)
                                                                      : cpu::Frame(frame);
     // Size the shared workspace from the frame before the component loop
     // runs — no allocation happens inside any component launch().
-    const int n_atoms = frame.nlocal();
-    workspace_->allocate(n_atoms);
+    workspace_->allocate(frame.nlocal(), std::move(mobile));
+    const auto& axes = workspace_->mobile;
+    const bool wraps = !axes.empty() && scan_pending_infra_().has_neighbor_list;
+    const auto x = work.span(kAtom_x);
+    const auto y = work.span(kAtom_y);
+    const auto z = work.span(kAtom_z);
+    auto next = axes.begin();
+    for (int i = 0; i < work.nlocal(); ++i)
+    {
+        const double origin[]{x[i], y[i], z[i]};
+        bool anchored = false;
+        for (int d = 0; d < 3; ++d)
+        {
+            const double r = origin[d];
+            if (!std::isfinite(r))
+                throw std::invalid_argument("Hessian requires finite positions");
+            if (!axes.empty() && (next == axes.end() || *next != std::size_t{3} * i + d))
+            {
+                anchored = true;
+                continue;
+            }
+            if (!axes.empty())
+                ++next;
+            if (static_cast<StorageReal>(r + kHessianStepAngstrom) == r ||
+                static_cast<StorageReal>(r - kHessianStepAngstrom) == r)
+                throw std::invalid_argument("Hessian displacement is too small for the position precision");
+        }
+        if (wraps && anchored)
+        {
+            double a = x[i], b = y[i], c = z[i];
+            work.box.wrap_into(a, b, c, nullptr);
+            if (a != x[i] || b != y[i] || c != z[i])
+                throw std::invalid_argument("Supply anchors invariant under neighbor wrapping");
+        }
+    }
 
-    // The 6N-displacement loop: two displacements per Cartesian coordinate. A fixed
-    // budget, not a policy — every displacement must complete for the Hessian to be
-    // defined, so there is nothing for a criterion to decide and none is polled.
-    const BigInt n_disp = BigInt{6} * n_atoms;
+    const BigInt n_disp = workspace_->final_step();
     setup_pass(work);
     for (BigInt d = 0; d < n_disp; ++d)
         step_once(d);
@@ -127,6 +181,13 @@ HessianResult Hessian::run(cpu::Frame& frame)
     // DisplaceStep restores the equilibrium geometry.
     step_once(n_disp);
     teardown_pass();
+}
+
+HessianResult Hessian::run(cpu::Frame& frame)
+{
+    require_molecular(frame);
+    finite_difference_(frame, {});
+    const int n_atoms = frame.nlocal();
 
     // Publish the assembled, symmetrized Hessian, the vibrational
     // frequencies (MassWeighting + HessianDiagonalizer), and the harmonic
@@ -153,6 +214,7 @@ HessianResult Hessian::run(cpu::Frame& frame)
 
 HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2)
 {
+    require_molecular(frame);
     if (units::needs_conversion(frame, "electronic"))
     {
         return units::evaluate_in(
