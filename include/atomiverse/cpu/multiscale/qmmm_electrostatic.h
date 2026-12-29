@@ -29,8 +29,10 @@ namespace ATV::cpu
 /// comes from the `kAtomQm` mask column (see `qm_mask.h`), not a ctor list.
 ///
 /// The embedding sites and the LJ pairs come from the driver's neighbor list,
-/// which must cover both cutoffs. A site stands at the image next to its
-/// closest QM atom.
+/// which must cover both cutoffs. The compact QM molecule is reconstructed
+/// around its first real atom. Link hydrogens follow minimum-image bonds.
+/// Each eligible MM site within the inclusive cutoff is placed once beside
+/// its closest reconstructed real QM atom. There is no periodic lattice sum.
 class QmmmElectrostatic : public Potential, public NeighborConsumer
 {
   public:

@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/vibration/internal/phonon_dimensions.h"
 #include "atomiverse/cpu/vibration/phonon.h"
 #include "atomiverse/cpu/vibration/phonon_dispersion.h"
 #ifdef ATV_HAS_NEIGHBOR
@@ -193,11 +194,38 @@ void bind_phonon(nb::module_& m)
                 auto frame = cpu::from_molpy_for_run(*ref, "metal");
                 if (frame.nlocal() != result.n_unit)
                     throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
+                // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): set_qfrac may run without our GIL.
+                const auto snapshot = path;
                 nb::gil_scoped_release release;
-                return path.compute(result.hessian, frame, result.na, result.nb, result.nc, result.acoustic_sum_rule);
+                return snapshot.compute(result.hessian, frame, result.na, result.nb, result.nc,
+                                        result.acoustic_sum_rule);
             },
             nb::arg("result"), nb::arg("unit"),
             "Return PhononDispersionResult using the original unit frame and "
             "atom order. Projected results average equivalent cell origins before "
-            "interpolation. Raw results use only the home cell.");
+            "interpolation. Raw results use only the home cell.")
+        .def(
+            "compute_from_cartesian",
+            [](const Path& path, const nb::object& unit, const nb::object& supercell,
+               const ATV::python::CartesianInput& input, int na, int nb, int nc, const std::string& units) {
+                if (units != "eV/Angstrom^2")
+                    throw std::invalid_argument("Declare hessian_units='eV/Angstrom^2'");
+                auto unit_ref = borrow_molpy_frame(unit);
+                auto super_ref = borrow_molpy_frame(supercell);
+                auto frame = cpu::from_molpy_for_run(*unit_ref, "metal");
+                auto repeated = cpu::from_molpy_for_run(*super_ref, "metal");
+                const auto dim = cpu::vib::internal::phonon_dimension(frame.nlocal(), na, nb, nc);
+                if (static_cast<std::size_t>(repeated.nlocal()) != dim / 3)
+                    throw std::invalid_argument("PhononDispersion: expected N repeated atoms");
+                auto h = ATV::python::copy_cartesian_hessian(input, dim);
+                // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): set_qfrac may run without our GIL.
+                const auto snapshot = path;
+                nb::gil_scoped_release release;
+                return snapshot.compute_from_cartesian(frame, repeated, h, na, nb, nc);
+            },
+            nb::arg("unit"), nb::arg("supercell"), nb::arg("hessian").noconvert(), nb::arg("na"), nb::arg("nb"),
+            nb::arg("nc"), nb::kw_only(), nb::arg("hessian_units"),
+            "Interpolate a full symmetric float64 Cartesian Hessian in eV/Angstrom^2. "
+            "Supply periodic frames with atomic_number (1..18), ordered by ia, ib, ic, basis, then xyz. "
+            "Return all signed branches in cm^-1 without forces or acoustic correction.");
 }

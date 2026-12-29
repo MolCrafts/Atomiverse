@@ -1,7 +1,8 @@
 #include <Python.h>
 
-#include "../core/perf.h"
 #include "atomiverse/core/internal/scope_exit.h"
+#include "build_info.h"
+#include "perf.h"
 
 #include <stdexcept>
 #include <string>
@@ -27,7 +28,7 @@ ATV_PERF_CASE(s, {"path.neb-evaluators-python-cpu",
 
     PyConfig config;
     PyConfig_InitPythonConfig(&config);
-    auto status = PyConfig_SetBytesString(&config, &config.executable, ATV_PERF_PYTHON);
+    auto status = PyConfig_SetBytesString(&config, &config.executable, build_info::kPythonExecutable);
     if (!PyStatus_Exception(status))
         status = Py_InitializeFromConfig(&config);
     PyConfig_Clear(&config);
@@ -74,8 +75,8 @@ def coupling(f):
 
 frames = [image(i/16) for i in range(17)]
 band = atv.path.NEB(frames[-1], frames[1:-1], 2.0, climb_after=5, ftol=1e-8, max_step=0.05, memory=8)
-band.set_evaluator(well)
-band.set_evaluator(coupling)
+band.set_evaluator(well, continuous=True)
+band.set_evaluator(coupling, continuous=True)
 
 def run():
     return band.run(frames[0], steps)

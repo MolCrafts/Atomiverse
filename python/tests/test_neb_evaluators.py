@@ -147,20 +147,24 @@ def test_neighbor_wrap_preserves_continuous_coordinates():
         f["atoms"]["x"] += 20.0
     seen = []
 
-    def observe(f):
-        seen.append(f["atoms"]["x"].copy())
+    def observe(f, positions=seen):
+        positions.append(f["atoms"]["x"].copy())
         f.meta["energy"] = 0.0
         for key in ("fx", "fy", "fz"):
             f["atoms"][key] = np.zeros(2)
 
     band = atv.path.NEB(frames[2], [frames[1]], 2.0)
-    band.set_evaluator(observe)
+    wrapped = []
+
+    band.set_evaluator(observe, continuous=True)
+    band.set_evaluator(lambda f: observe(f, wrapped))
     band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.1))
     band.set_evaluator(lj())
     band.run(frames[0], 1)
     for f, output, position in zip(frames, band.images, seen, strict=True):
         np.testing.assert_array_equal(output["atoms"]["x"], f["atoms"]["x"])
         np.testing.assert_array_equal(position, f["atoms"]["x"])
+    np.testing.assert_array_equal(wrapped, np.array(seen) - 20.0)
     check(band.images[1].meta["energy"], -0.3203365942785747)
     for f in frames:
         f["atoms"].insert("fixed", np.array([1, 0], dtype=np.int32))
@@ -214,12 +218,13 @@ def test_callback_failure_preserves_result_and_releases_native_session():
     check(band.images[1].meta["energy"], 1 - 63 / 1024)
 
 
-def test_climb_finds_quartic_saddle_from_even_band():
+@pytest.mark.parametrize("continuous", [False, True])
+def test_climb_finds_quartic_saddle_from_even_band(continuous):
     # V=(x²-1)²+y². The Hessian at zero is diag(-4,2), the minima are at ±1.
     start, end = image(-1.0), image(1.0)
     band = atv.path.NEB(end, 6, 2.0, climb_after=5, ftol=1e-13)
-    band.set_evaluator(quartic)
-    band.set_evaluator(transverse)
+    band.set_evaluator(quartic, continuous=continuous)
+    band.set_evaluator(transverse, continuous=continuous)
     assert 5 < band.run(start, 500) <= 500
     c = band.climbing_image
     assert band.converged and 0 < c < 5
@@ -235,7 +240,8 @@ def test_climb_finds_quartic_saddle_from_even_band():
         np.testing.assert_array_equal(result["atoms"]["x"], initial["atoms"]["x"])
 
 
-def test_each_callback_adds_its_own_virial_on_a_fresh_frame():
+@pytest.mark.parametrize("continuous", [False, True])
+def test_each_callback_adds_its_own_virial_on_a_fresh_frame(continuous):
     start = image(-1.0, pair=True)
     start.meta["stress"] = [99.0] * 6
     band = atv.path.NEB(image(1.0, pair=True), 3, 2.0, climb_after=0)
@@ -247,7 +253,7 @@ def test_each_callback_adds_its_own_virial_on_a_fresh_frame():
 
     band.set_evaluator(term)
     band.set_evaluator(lj())
-    band.set_evaluator(term)
+    band.set_evaluator(term, continuous=continuous)
     band.set_neighbor(atv.neighbor.NeighborList(2.5))
     band.run(start, 1)
     # Native xx = r F_b, for r = 1, 2, 3. Both callbacks supply yy.

@@ -597,19 +597,20 @@ struct KSpacePppmParams
 
     /// Optional exclusive mesh threshold in run charge units.
     std::optional<double> charge_threshold = std::nullopt;
+    bool staggered = false; ///< Local point charges only, absent from the task wire.
 
     template <typename Solver>
     [[nodiscard]] Solver component() const
     {
         if (mesh[0] > 0)
-            return Solver{alpha, mesh, order, std::nullopt, charge_threshold};
-        return Solver{alpha, grid_spacing, order, std::nullopt, charge_threshold};
+            return Solver{alpha, mesh, order, std::nullopt, charge_threshold, staggered};
+        return Solver{alpha, grid_spacing, order, std::nullopt, charge_threshold, staggered};
     }
 };
 inline bool operator==(const KSpacePppmParams& a, const KSpacePppmParams& b)
 {
     return a.alpha == b.alpha && a.grid_spacing == b.grid_spacing && a.order == b.order && a.mesh == b.mesh &&
-           a.charge_threshold == b.charge_threshold;
+           a.charge_threshold == b.charge_threshold && a.staggered == b.staggered;
 }
 
 /// @brief Constructor parameters of `cpu::KSpaceEwald(alpha, accuracy)` —

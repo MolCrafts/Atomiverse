@@ -96,7 +96,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
 
 namespace internal
 {
-struct CisDerivative;
+struct ResponseDerivative;
 }
 
 /// @brief Same contraction from explicit spin densities (no determinant).
@@ -115,12 +115,12 @@ struct CisDerivative;
 /// @param method    HF or KS mean field (selects the exchange fraction).
 /// @param spin      Restricted or unrestricted spin treatment.
 /// @param xc_type   XC functional (KS hybrid exact-exchange fraction).
-/// @param cis Optional extra densities for the restricted singlet CIS gradient.
+/// @param response Optional extra densities for a response gradient.
 /// @throws std::invalid_argument when `spin == SpinType::Generalized`.
 void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
                                       const xt::xtensor<double, 2>& P_total, const xt::xtensor<double, 2>& P_alpha,
                                       const xt::xtensor<double, 2>& P_beta, MeanFieldType method, SpinType spin,
-                                      xc::XCType xc_type, const internal::CisDerivative* cis = nullptr);
+                                      xc::XCType xc_type, const internal::ResponseDerivative* response = nullptr);
 
 // ── Second derivatives ──────────────────
 
