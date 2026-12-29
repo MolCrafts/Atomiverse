@@ -36,7 +36,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in [`sampling/rmsd`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/rmsd). |
 | Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics) |
-| REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) |
+| REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) [evidence](../../python/tests/test_rest2.py) |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |
 | H-REMD (λ ladder) | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |

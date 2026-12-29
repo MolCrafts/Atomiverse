@@ -45,6 +45,11 @@ if has_domain("md"):
     class Rest2(require_cpp().Rest2):
         """Fixed-temperature REST2 exchange in metal units.
 
+        Supply uniform epsilon, sigma, spring and length, or pass coeffs
+        (one LJTypeCoeff per unordered atoms.type_id pair, including diagonals)
+        and bond_coeffs (bonds.type_id to (spring, length)). Both forms use a
+        common cutoff and exclude direct bonds from nonbonded interactions.
+
         For run, pass the other slot Frames as replicas and one distinct positive
         lambda per slot, starting with the Frame supplied to run. The
         optional seed initializes the uniform draws for this ladder.

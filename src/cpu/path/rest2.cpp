@@ -111,17 +111,47 @@ struct Rest2::LastNeighborhood
 
 Rest2::Rest2(double temperature, double epsilon, double sigma, double cutoff, double coulomb, double spring,
              double length)
-    : beta_(1 / (units::from_style("metal").boltzmann_constant() * temperature)), epsilon_(epsilon), sigma_(sigma),
-      cutoff_(cutoff), coulomb_(coulomb), spring_(spring), length_(length),
-      neighborhood_(std::make_shared<LastNeighborhood>())
+    : Rest2(temperature, {{0, 0, epsilon, sigma}}, cutoff, coulomb, {{1, {spring, length}}})
 {
-    for (double v : {beta_, epsilon, sigma, cutoff, coulomb, spring, length})
+    type_ids_.clear();
+}
+
+Rest2::Rest2(double temperature, std::vector<LJTypeCoeff> coeffs, double cutoff, double coulomb,
+             std::map<int, std::pair<double, double>> bond_coeffs)
+    : beta_(1 / (units::from_style("metal").boltzmann_constant() * temperature)), cutoff_(cutoff), coulomb_(coulomb),
+      bond_coeffs_(std::move(bond_coeffs)), neighborhood_(std::make_shared<LastNeighborhood>())
+{
+    if (!std::isfinite(beta_) || beta_ <= 0 || !std::isfinite(coulomb) || coulomb < 0)
+        throw std::invalid_argument("Rest2 requires positive finite temperature and finite nonnegative coulomb");
+    for (const auto& [id, bond] : bond_coeffs_)
     {
-        if (!std::isfinite(v) || v < 0)
-            throw std::invalid_argument("Rest2 requires finite nonnegative parameters");
+        const auto [spring, length] = bond;
+        if (id < 0 || !std::isfinite(spring) || spring < 0 || !std::isfinite(length) || length < 0)
+            throw std::invalid_argument("Rest2 requires nonnegative bond IDs and finite nonnegative spring and length");
     }
-    if (!(beta_ > 0 && sigma > 0 && cutoff > 0))
-        throw std::invalid_argument("Rest2 requires positive temperature, sigma and cutoff");
+
+    // Compact external IDs before allocating the dense table. Unique unordered
+    // rows and the triangular count guarantee that no pair is implicitly mixed.
+    std::set<std::pair<int, int>> seen;
+    for (auto& c : coeffs)
+    {
+        if (c.cutoff && *c.cutoff != cutoff)
+            throw std::invalid_argument("Rest2 requires a common cutoff");
+        if (!seen.insert(std::minmax(c.type_i, c.type_j)).second)
+            throw std::invalid_argument("Rest2 duplicate LJ pair");
+        for (int* id : {&c.type_i, &c.type_j})
+        {
+            if (*id < 0)
+                throw std::invalid_argument("Rest2 requires nonnegative atom types");
+            *id = type_ids_.try_emplace(*id, static_cast<int>(type_ids_.size())).first->second;
+        }
+    }
+    const auto n = type_ids_.size();
+    if (seen.size() != n * (n + 1) / 2)
+        throw std::invalid_argument("Rest2 requires every diagonal and cross LJ pair");
+    LJTypeTable table(std::move(coeffs), cutoff);
+    table.build(0, false);
+    lj_ = table.pairs();
 }
 
 // Save geometry only. With reach below half the shortest side each
@@ -162,6 +192,7 @@ struct Rest2::Pairs final : PairPotential
     {
         Channels w{}, other{};
         std::vector<int> images;
+        std::vector<int> types;
         std::vector<Channels> sums;
         std::vector<Trial> trial;
         void prepare(int n, Channels current, Channels proposed)
@@ -205,12 +236,14 @@ struct Rest2::Pairs final : PairPotential
         [[nodiscard]] double cutoff_sq() const { return h.cutoff_ * h.cutoff_; }
         [[nodiscard]] bool singular_at_zero(int i, int j) const
         {
-            return h.epsilon_ != 0 || (h.coulomb_ != 0 && q[i] != 0 && q[owner ? owner[j] : j] != 0);
+            const int local = owner ? owner[j] : j;
+            return row(i).coeffs[p.types[local]].epsilon != 0 || (h.coulomb_ != 0 && q[i] != 0 && q[local] != 0);
         }
         struct Row
         {
             int i;
             Trial* trial;
+            const LJPairCoeff* coeffs;
         };
         [[nodiscard]] Row row(int i) const
         {
@@ -218,7 +251,7 @@ struct Rest2::Pairs final : PairPotential
 #ifdef _OPENMP
             rank = omp_get_thread_num();
 #endif
-            return {i, p.trial.empty() ? nullptr : &p.trial[rank]};
+            return {i, p.trial.empty() ? nullptr : &p.trial[rank], h.lj_.data() + p.types[i] * h.type_ids_.size()};
         }
         md::PairTerm operator()(Row row, const md::PairSite& site, const md::PairChunk& /*unused*/) const
         {
@@ -233,14 +266,13 @@ struct Rest2::Pairs final : PairPotential
             if (site.r2 == 0)
                 return {}; // Only noninteracting overlaps reach the kernel.
             const double inv = 1 / site.r2;
-            const double s2 = h.sigma_ * h.sigma_ * inv;
-            const double s6 = s2 * s2 * s2;
-            const double lj = 4 * h.epsilon_ * s6;
+            const auto& c = row.coeffs[p.types[j]];
+            const double inv6 = inv * inv * inv;
             const double coul = h.coulomb_ * q[i] * q[j] * std::sqrt(inv);
-            const double u = lj * (s6 - 1) + coul;
+            const double u = inv6 * (c.lj3 * inv6 - c.lj4) + coul;
             // A centre row belongs to one PairLoop chunk, even under dynamic scheduling.
             p.sums[i][channel] += u;
-            const double factor = (6 * lj * (2 * s6 - 1) + coul) * inv;
+            const double factor = (inv6 * (c.lj1 * inv6 - c.lj2) + coul) * inv;
             if (row.trial)
                 row.trial->add(i, j, site.dx, site.dy, site.dz, p.other[channel] * factor);
             return {p.w[channel] * factor, p.w[channel] * u};
@@ -280,7 +312,7 @@ struct Rest2::Pairs final : PairPotential
 struct Rest2::State
 {
     Frame f;
-    std::set<std::pair<TagInt, TagInt>> bonds;
+    std::map<std::pair<TagInt, TagInt>, int> bonds;
     Channels energy{};
     Pairs::Buffers pairs;
     double other_pair = 0, other_bond = 0;
@@ -316,6 +348,20 @@ struct Rest2::State
                 throw std::invalid_argument("Rest2 requires unique tags");
         }
         auto mask = f.span(kAtomSolute);
+        // Only geometry survives a call. Resolve the current owned rows even
+        // on a cache hit, and use the image owner for periodic partners.
+        pairs.types.resize(nlocal);
+        if (!h.type_ids_.empty())
+        {
+            const auto types = std::as_const(f).span(kAtom_type);
+            for (int i = 0; i < nlocal; ++i)
+            {
+                auto it = h.type_ids_.find(types[i]);
+                if (it == h.type_ids_.end())
+                    throw std::invalid_argument("Rest2 missing LJ coefficients for atom type");
+                pairs.types[i] = it->second;
+            }
+        }
         auto masses = f.span(kAtom_mass);
         for (int i = 0; i < nlocal; ++i)
         {
@@ -344,6 +390,7 @@ struct Rest2::State
         }
         auto counts = f.span(kAtom_num_bond);
         auto partners = f.span(kAtom_bond_atom);
+        auto kinds = f.span(kAtom_bond_type);
         for (int i = 0; i < nlocal; ++i)
         {
             int n = counts[i];
@@ -352,12 +399,11 @@ struct Rest2::State
             for (int b = 0; b < n; ++b)
             {
                 auto j = partners(i, b);
-                if (!rows.contains(j) || tags[i] == j || f.span(kAtom_bond_type)(i, b) != 1 ||
-                    !bonds.insert(std::minmax(tags[i], j)).second)
-                {
-                    throw std::invalid_argument("Rest2 requires unique type 1 "
-                                                "bonds between distinct tags");
-                }
+                const int type = kinds(i, b);
+                if (!h.bond_coeffs_.contains(type))
+                    throw std::invalid_argument("Rest2 missing coefficients for bond type");
+                if (!rows.contains(j) || tags[i] == j || !bonds.emplace(std::minmax(tags[i], j), type).second)
+                    throw std::invalid_argument("Rest2 requires unique bonds between distinct tags");
             }
         }
         if (!bonds.empty())
@@ -386,10 +432,10 @@ struct Rest2::State
         {
             auto it = other_rows.find(tag);
             if (it == other_rows.end() || mask[i] != omask[it->second] || q[i] != oq[it->second] ||
-                m[i] != om[it->second])
+                m[i] != om[it->second] || pairs.types[i] != other.pairs.types[it->second])
             {
                 throw std::invalid_argument("Rest2 requires matching tags, "
-                                            "membership, charge and mass");
+                                            "membership, charge, mass and atom type");
             }
             aligned &= i == it->second;
         }
@@ -511,8 +557,10 @@ struct Rest2::State
         const auto pos = std::array{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
         auto force = std::array{f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
         const auto& rows = f.meta.get(kTagIndex);
-        for (auto [a, b] : bonds)
+        for (const auto& [tags, type] : bonds)
         {
+            const auto [a, b] = tags;
+            const auto [spring, length] = h.bond_coeffs_.at(type);
             const int i = rows.at(a);
             const int j = rows.at(b);
             const int channel = mask[i] + mask[j];
@@ -522,14 +570,14 @@ struct Rest2::State
             double z = delta(2);
             f.box.min_image(x, y, z);
             double r = std::sqrt(x * x + y * y + z * z);
-            double dr = r - h.length_;
+            double dr = r - length;
             if (r == 0)
                 throw std::invalid_argument("Rest2 coincident bond endpoints");
-            double u = 0.5 * h.spring_ * dr * dr;
+            double u = 0.5 * spring * dr * dr;
             energy[channel] += u;
             bond_energy += w[channel] * u;
             other_bond += other[channel] * u;
-            double raw = -h.spring_ * dr / r;
+            double raw = -spring * dr / r;
             if (!pairs.trial.empty())
                 pairs.trial[0].add(i, j, x, y, z, other[channel] * raw);
             double factor = w[channel] * raw;
