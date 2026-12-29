@@ -8,9 +8,10 @@
 #include <limits>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 #include <vector>
 
-#include <xtensor-blas/xlapack.hpp>
+#include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
