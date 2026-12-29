@@ -561,19 +561,18 @@ std::vector<ScoredRoot> select_singlets(std::vector<ScoredRoot> roots, std::size
 }
 
 /// Dense singlet Jacobian on converged CC2 amplitudes.
-std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_states, const char* method_tag)
+std::vector<double> cc2_singlet_roots_ha(const CCSDSolution& sol, int n_states)
 {
     if (sol.nv <= 0 || sol.no <= 0)
     {
-        throw std::invalid_argument(std::string(method_tag) + ": no virtual spin-orbitals — empty EE "
-                                                              "space.");
+        throw std::invalid_argument("eom_cc2: no virtual spin-orbitals — empty EE space.");
     }
 
     const int dim = vector_size(sol.no, sol.nv);
     if (n_states > dim)
     {
-        throw std::invalid_argument(std::string(method_tag) + ": n_states=" + std::to_string(n_states) +
-                                    " exceeds EOM dimension " + std::to_string(dim) + ".");
+        throw std::invalid_argument("eom_cc2: n_states=" + std::to_string(n_states) + " exceeds EOM dimension " +
+                                    std::to_string(dim) + ".");
     }
 
     const EomImds im(sol);
@@ -592,7 +591,7 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
 
     // Real positive roots; zero and negative ones are null directions.
     std::vector<ScoredRoot> roots;
-    for (const auto& ep : eig_dense(H, method_tag))
+    for (const auto& ep : eig_dense(H, "eom_cc2"))
     {
         if (std::abs(ep.wi) <= 1e-8 && ep.wr > 1e-8)
             roots.push_back({ep.wr, singlet_score(ep.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp)});
@@ -600,7 +599,7 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
     const std::vector<ScoredRoot> singlets = select_singlets(std::move(roots), static_cast<std::size_t>(n_states));
     if (static_cast<int>(singlets.size()) < n_states)
     {
-        throw std::runtime_error(std::string(method_tag) + ": found only " + std::to_string(singlets.size()) +
+        throw std::runtime_error("eom_cc2: found only " + std::to_string(singlets.size()) +
                                  " usable EE roots; requested n_states=" + std::to_string(n_states));
     }
 
@@ -669,7 +668,7 @@ EOMCC2Result eom_cc2_energies(const CCSDSolution& sol, int n_states)
     out.e_cc2_ha = sol.result.e_tot;
     out.cc2_iterations = sol.result.iterations;
     out.converged = sol.result.converged;
-    for (const double w : eom_ee_singlet_roots_ha(sol, n_states, "eom_cc2"))
+    for (const double w : cc2_singlet_roots_ha(sol, n_states))
         out.energy_ev.push_back(w * units::kHartreeInEv);
     return out;
 }

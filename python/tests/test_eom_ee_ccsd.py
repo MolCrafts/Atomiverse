@@ -90,6 +90,17 @@ def test_eom_ee_ccsd_rejects_invalid_space():
     assert frame.meta["energy"] == -314.15
 
 
+@pytest.mark.parametrize("channel", ["ee", "ip", "ea"])
+def test_eom_ccsd_rejects_zero_pno_threshold(channel):
+    frame = water_frame()
+    frame.meta["energy"] = 42.0
+    cc = atv.scf.CCSD(atv.scf.RHF("STO-3G"))
+    cc.set_pno_threshold(0.0)
+    with pytest.raises(ValueError, match="PNO-CCSD supports ground-state energies only"):
+        getattr(cc, f"eom_{channel}_ccsd")(frame)
+    assert frame.meta["energy"] == 42.0
+
+
 def test_eom_ee_ccsd_rejects_no_virtuals():
     frame = diatomic_frame(2.5, element=2, mass=4.0026)
     with pytest.raises(ValueError, match="virtual"):

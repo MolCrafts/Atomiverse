@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
+#include <xtensor/views/xview.hpp>
 namespace ATV::cpu::scf::internal
 {
 /// @brief Orthonormal Davidson basis with the image of each vector under one operator.
@@ -34,7 +35,6 @@ class DavidsonBasis
     void restart(const linalg::RealMatrix& coefficients, const std::vector<int>& order, int count)
     {
         const int m = size();
-        linalg::RealMatrix rotation = xt::zeros<double>({m, count});
         std::vector<Vector> columns;
         std::vector<Vector> retained;
         std::vector<Vector> products;
@@ -45,11 +45,8 @@ class DavidsonBasis
                 x[i] = coefficients(i, order[col]);
             if (!orthogonalize(x, columns))
                 continue;
-            const int index = static_cast<int>(columns.size());
-            for (int i = 0; i < m; ++i)
-                rotation(i, index) = x[i];
+            auto [vector, image] = combine(x);
             columns.push_back(std::move(x));
-            auto [vector, image] = combine(rotation, index);
             retained.push_back(std::move(vector));
             products.push_back(std::move(image));
         }
@@ -58,8 +55,8 @@ class DavidsonBasis
         cached_ = 0;
     }
     [[nodiscard]] int size() const { return static_cast<int>(vectors_.size()); }
-    /// @brief The vector with the given column of coefficients, and its image.
-    [[nodiscard]] std::pair<Vector, Vector> combine(const linalg::RealMatrix& coefficients, int column) const
+    /// @brief The vector with the given coefficients, and its image.
+    [[nodiscard]] std::pair<Vector, Vector> combine(const auto& coefficients) const
     {
         Vector x(vectors_.front().size());
         Vector image(x.size());
@@ -67,8 +64,8 @@ class DavidsonBasis
         {
             for (std::size_t i = 0; i < x.size(); ++i)
             {
-                x[i] += coefficients(j, column) * vectors_[j][i];
-                image[i] += coefficients(j, column) * images_[j][i];
+                x[i] += coefficients[j] * vectors_[j][i];
+                image[i] += coefficients[j] * images_[j][i];
             }
         }
         return {std::move(x), std::move(image)};
@@ -179,7 +176,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         for (int r = 0; r < roots; ++r)
         {
             const int k = real[r];
-            auto [x, res] = basis.combine(right, k);
+            auto [x, res] = basis.combine(xt::view(right, xt::all(), k));
             subtract_scaled(res, wr(k), x);
             double norm = std::sqrt(dot(res, res));
             if (norm <= 1e-9)

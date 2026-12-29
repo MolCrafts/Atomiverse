@@ -53,6 +53,16 @@ void refuse_ks(MeanFieldType method, const char* entry)
     }
 }
 
+void require_eom_reference(const CCSD<RHF>& cc, const RHF& mf, const char* channel)
+{
+    if (cc.pno_threshold())
+        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
+    if (cc.frozen() != 0)
+        throw std::invalid_argument(std::string(channel) + " requires all-electron CCSD (frozen=0)");
+    if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
+        throw std::invalid_argument(std::string(channel) + " requires molecular all-electron RHF with exact integrals");
+}
+
 void write_gradient(Frame& frame, const GradientResult& gr)
 {
     AccReal* __restrict fx = frame.span(kAtom_fx);
@@ -1348,8 +1358,6 @@ BigInt CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, Big
 template <typename Method>
 EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states)
 {
-    if (pno_threshold_)
-        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
     if constexpr (!std::is_same_v<Method, RHF>)
     {
         throw std::invalid_argument("CCSD::eom_ee_ccsd requires closed-shell RHF");
@@ -1358,10 +1366,9 @@ EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states)
     {
         auto& mf = *mf_;
         refuse_ks(mf.method_, "CCSD::eom_ee_ccsd");
-        if (n_states < 1 || frozen_ != 0)
-            throw std::invalid_argument("EOM-EE requires a positive root count and frozen=0");
-        if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
-            throw std::invalid_argument("EOM-EE requires molecular all-electron RHF with exact integrals");
+        require_eom_reference(*this, mf, "EOM-EE");
+        if (n_states < 1)
+            throw std::invalid_argument("EOM-EE requires a positive root count");
         if (units::needs_conversion(frame, "electronic"))
         {
             return units::evaluate_in(frame, "electronic",
@@ -1410,22 +1417,16 @@ template <typename Method>
 template <class Result>
 Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core)
 {
-    if (pno_threshold_)
-        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
     if constexpr (!std::is_same_v<Method, RHF>)
     {
         throw std::invalid_argument("Charged EOM requires a closed-shell RHF reference");
     }
     else
     {
-        if (core.value_or(1) < 1 || n_states < 1 || frozen_ != 0)
-            throw std::invalid_argument("Charged EOM requires positive counts and all-electron CCSD");
         auto& mf = *mf_;
-        if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
-        {
-            throw std::invalid_argument("Charged EOM requires molecular all-electron RHF with exact "
-                                        "integrals");
-        }
+        require_eom_reference(*this, mf, "Charged EOM");
+        if (core.value_or(1) < 1 || n_states < 1)
+            throw std::invalid_argument("Charged EOM requires positive counts");
         if (units::needs_conversion(frame, "electronic"))
         {
             return units::evaluate_in(frame, "electronic",

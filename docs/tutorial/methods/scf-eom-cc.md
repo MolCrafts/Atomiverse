@@ -102,8 +102,11 @@ energy \(10^{-6}\) Ha, EOM roots \(10^{-4}\) eV.
 `CCSD.eom_ee_ccsd(frame, n_states=1)` runs fresh molecular RHF and CCSD,
 then returns the lowest real singlet excitation energies in ascending order.
 Degenerate roots retain their multiplicity. Use exact integrals, correlate
-all electrons and leave at least one virtual orbital. For example, to find
-the first three vertical excitations of water in a minimal basis, run
+all electrons and leave at least one virtual orbital. Pair natural orbitals
+are restricted to ground-state energies even at a threshold of zero.
+Call `cc.set_pno_threshold(None)` before using a PNO calculation's CCSD
+object for EE, IP or EA. To find the first three vertical excitations of
+water in a minimal basis, run
 
 ```python
 import atomiverse as atv
