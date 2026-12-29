@@ -348,6 +348,7 @@ METHODS = [
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
+    Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),
 ]
 # fmt: on
 

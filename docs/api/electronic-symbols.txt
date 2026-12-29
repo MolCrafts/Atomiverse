@@ -15,6 +15,9 @@
 ::: ATV::electronic::MonkhorstPack
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
+::: ATV::cpu::gpw::GpwResult::vv10_density
+::: ATV::cpu::gpw::GpwResult::vv10_potential
+::: ATV::cpu::gpw::GpwResult::vv10_shape
 ::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU

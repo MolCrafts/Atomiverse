@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
 #include "cpu/gpw/internal/thread_width_helpers.h"
 
@@ -87,6 +88,36 @@ TEST(VdwDf, NonlocalVdwOnGridPotentialIsEnergyDirectionalDerivative)
         for (std::size_t g = 0; g < rho.size(); ++g)
             derivative += first.v_r[g] * direction[g] * grid.weight();
         EXPECT_NEAR(derivative, (ep - em) / (2 * h), 2e-6);
+    }
+}
+
+TEST(VdwDf, FinishNonlocalReplacesOnlyTheTrialEnergy)
+{
+    const UniformGrid grid{{4, 4, 4}, {8., 8., 8.}};
+    const std::vector<double> rho(grid.npts(), 0.02);
+    for (const auto kind : {NonlocalCorrelation::vdw_df, NonlocalCorrelation::vdw_df2, NonlocalCorrelation::rvv10,
+                            NonlocalCorrelation::vv10})
+    {
+        GpwResult result;
+        result.e_nonlocal = 0.42;
+        result.e_disp = 0.25;
+        result.energy_ha = -1.75;
+        const auto final = nonlocal_vdw_on_grid(grid, rho, kind, true);
+        internal::finish_nonlocal(result, grid, rho, kind);
+        EXPECT_NEAR(result.energy_ha, -2 + final.energy, 1e-14);
+        EXPECT_DOUBLE_EQ(result.e_disp, final.energy);
+        EXPECT_EQ(result.e_nonlocal, 0.42);
+        if (kind == NonlocalCorrelation::vv10)
+        {
+            EXPECT_EQ(result.vv10_density, rho);
+            EXPECT_EQ(result.vv10_potential, final.v_r);
+        }
+        else
+        {
+            EXPECT_FALSE(result.vv10_shape);
+            EXPECT_TRUE(result.vv10_density.empty());
+            EXPECT_TRUE(result.vv10_potential.empty());
+        }
     }
 }
 } // namespace

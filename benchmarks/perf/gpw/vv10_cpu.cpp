@@ -1,6 +1,9 @@
 /// @file benchmarks/perf/gpw/vv10_cpu.cpp
 /// @brief Periodic VV10 from total density through the real-space potential.
 /// A simple cubic array of 64 normalized Gaussian sites on a 32³ mesh.
+/// atv_perf run --case gpw.vv10-cpu --threads 16
+/// PySCF 2.15.1 _vv10nlc on the same spectral gradients and 17³ inner images,
+/// including beta once. The bound in Ha covers the finite-image boundary.
 #include <cmath>
 #include <numeric>
 #include <vector>
@@ -36,6 +39,8 @@ ATV_PERF_CASE(s, {"gpw.vv10-cpu", Backend::cpu, Scope::kernel, "Periodic origina
     const auto evaluate = [&] { result = nonlocal_vdw_on_grid(grid, rho, ATV::gpw::NonlocalCorrelation::vv10, true); };
     s.warmup(evaluate);
     s.measure(1, "call", evaluate);
+    s.check_oracle("energy", result.energy, 0.30936376979337304, 1e-6, 0., "Ha",
+                   "PySCF 2.15.1 _vv10nlc, b=5.9 C=0.0093, 64 sites, 40 Bohr cube, 32^3 grid, M=8");
     s.metric("energy", result.energy, "Ha");
     s.metric("grid_points", static_cast<double>(grid.npts()), "count");
     double error = 0;

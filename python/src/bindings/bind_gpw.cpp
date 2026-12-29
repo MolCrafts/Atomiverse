@@ -43,7 +43,8 @@ struct Summary : ATV::electronic::EnergyResult
 {
     using Grid = nb::ndarray<nb::numpy, const double, nb::ndim<3>>;
     double e_disp;
-    std::optional<Grid> vv10_density, vv10_potential;
+    nb::object vv10_density = nb::none();
+    nb::object vv10_potential = nb::none();
     decltype(GpwResult::vv10_shape) vv10_shape;
     std::vector<double> mulliken_spin;
 
@@ -64,8 +65,8 @@ struct Summary : ATV::electronic::EnergyResult
         if (vv10_shape)
         {
             const auto [nx, ny, nz] = *vv10_shape;
-            vv10_density = to_owned_array<Grid, double>(r.vv10_density, {nx, ny, nz});
-            vv10_potential = to_owned_array<Grid, double>(r.vv10_potential, {nx, ny, nz});
+            vv10_density = to_owned_array<Grid, double>(r.vv10_density, {nx, ny, nz}).cast();
+            vv10_potential = to_owned_array<Grid, double>(r.vv10_potential, {nx, ny, nz}).cast();
         }
     }
 };
