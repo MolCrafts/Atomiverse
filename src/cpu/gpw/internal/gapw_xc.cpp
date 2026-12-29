@@ -149,7 +149,7 @@ double GapwXc::evaluate(std::span<const double> density, std::span<double> poten
     double* moments = c + coefficients;
     double* fields = moments + 2 * modes_ * points;
     double* normal = fields + 4 * stride * tile;
-    double* energy = normal + stride;
+    double* energy = normal + stride * tile;
 
     // Off-diagonals occur twice in the density, once in each returned V_ij.
     std::fill_n(c, coefficients, 0.);
