@@ -48,6 +48,29 @@ zero mode and self energy). Each selection contributes to the energy, pair
 energy, forces and virial. Keep the mesh, topology and atom set fixed and
 all three periodic orthorhombic lengths above twice the cutoff.
 
+For diffuse charges, `PairCoulSlaterCut` uses the approximation of
+González-Melchor et al. (J. Chem. Phys. **125**, 224107, 2006). With
+$t=2r/\lambda$ and $Q=k w q_i q_j$, the energy and force for $r<r_c$ are
+
+$$
+U=\frac{Q}{r}[1-(1+t/2)e^{-t}],\qquad
+\mathbf F_i=\frac{Q}{r^3}[1-(1+t+t^2/2)e^{-t}](\mathbf r_i-\mathbf r_j).
+$$
+
+At coincidence the energy tends to $Q/\lambda$ and the force vanishes.
+Both vanish at and beyond the common cutoff. There is no shift, self
+energy, tail or reciprocal term. Supply Frame charges, a covering neighbor
+list and, for nonunit shell weights $w$, the special list built from bonds.
+
+Configure the pair before the first run. A driver that borrows the pair
+keeps it built across consecutive MD calls. Both setters throw
+`std::logic_error` during that time, so the cached forces and shell weights
+stay consistent. After the driver releases the pair, you can configure it
+again. Read the weights with `special_bonds()` and the explicit override
+with `coulomb_constant()`. The latter stays empty when units supply the value.
+
+::: ATV::cpu::PairCoulSlaterCut
+
 For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
 force) or `PairCoulWolf` (separate energy and force shifts). Both take
 nonnegative damping in inverse length units and a positive cutoff. Supply
@@ -217,13 +240,13 @@ line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
 constructor argument to use the ratio of successive squared gradient norms.
 Both formulas restart along the force if the direction fails to descend.
 
-In Python, `atomiverse.minimizer.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
-this formula together with `LineSearchMode::Fixed`. Use it locally without
-the MPI launcher. With `Minimize(device="cuda")` the fixed step supports only
-harmonic bonds as force sources; the default CG also supports `LJCut`.
-Pass `atomiverse.potentials.bond.Harmonic(K, r0)` directly to
-`set_evaluator` on either device. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
-shows the fixed displacement per unit force in metal units.
+With `import atomiverse as atv`, choose the direction with
+`atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves)`.
+The default is `CGFormula.polak_ribiere_plus`. Both `CG` and `LBFGS` take
+the keyword `line_search` with an `atv.minimizer.LineSearchMode` value
+(`fixed`, `armijo` or the default `strong_wolfe`). The attributes are
+read-only. See the [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
+for the units, search constants and launcher restrictions.
 
 ::: ATV::minimizer::CGFormula
 
@@ -239,6 +262,21 @@ with `md.set_evaluator(bias)`. In C++ borrow it with
 `md.on(ATV::md::Phase::post_force).add_ref(bias, 50)` so it sees complete forces.
 See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
 for the sign convention, units and sampling window.
+
+## Fixed-width OPES
+
+Attach `atv.bias.OPES1D(cv, sigma, temperature, barrier, bias_factor=10, pace=10)`
+to top-level single-rank Verlet MD. Use positive width in CV units, positive run
+temperature, positive barrier in run energy units and a bias factor above one.
+Each constructor argument is a read-only Python property with the same name.
+Python returns an independent copy from `bias.cv`. C++ exposes a const reference
+through `bias.cv()` that remains valid while the bias owns the coordinate.
+The first kernel appears on production call `pace + 1`. Subsequent deposits occur
+every `pace` calls. Read `last_bias_energy()` and `last_bias_gradient()` after
+a run for the updated energy and slope in energy per CV unit.
+See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
+for normalization, the deposition clock and continuation.
+Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
 
 ## Aligned RMSD biases
 
@@ -270,6 +308,35 @@ without depositing. A different Frame resets the history.
 ::: ATV::cpu::bias::RmsdCV
 
 ::: ATV::cuda::bias::HarmonicBias
+
+## Adaptive Verlet clock
+
+Call `sim.set_adaptive_timestep(xmax, every, tmin, tmax, emax)` before
+the first run. Read the active limits through `sim.adaptive_timestep()`.
+The borrowed selector exposes `xmax()`, `frequency()` (the cadence), `tmin()`,
+`tmax()`, `emax()` and `group_mask()`. Omitted options remain empty.
+Calling `sim.unfix("adaptive_timestep")` between chunks invalidates the
+pointer and returns the driver to fixed steps at the last selected interval.
+Elapsed time is preserved. With no selector, the getter returns `nullptr`.
+
+For each integrated atom with speed \(v\), force magnitude
+\(F\) and mass \(m\), the trial interval is
+
+\[
+ h=\min\left(10^{20},\frac{X}{v},\sqrt{\frac{2Xm}{CF}},
+ \frac{E}{Fv\sqrt{CK}}\right).
+\]
+
+Here \(X\) is the displacement limit and \(E\) is the optional work limit.
+\(C\) converts force per mass to acceleration and \(K\) converts mass
+times squared velocity to energy. Omit terms with zero denominators and
+the work term when disabled. Reduce \(h\) once to the smaller of itself
+and \(X/|\mathbf v+hC\mathbf F/(2m)|\) for a nonzero drift.
+The minimum across selected atoms, clamped first from below and then
+from above, becomes the next interval. Selection takes one linear scan
+of owned rows and one minimum reduction across ranks. Both kicks and the
+drift use that same interval. See the
+[Python example](../user-guide/python.md#adaptive-verlet-timesteps).
 
 ## Multiple timesteps
 
@@ -422,15 +489,39 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ## Nudged elastic bands
 
-`atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
-climb_after=5, ftol=0.05, max_step=0.05, memory=8)` snapshots the final
-Frame. Append force terms with `set_evaluator`, then call
-`run(initial_frame, max_iter)`. Both Frames need the same declared units,
-box, unique atom tags, atom types and species where supplied. Bonds are
-optional and must match by tag when present. Bond terms require bonds.
-Angles, dihedrals and impropers are unsupported. Interpolation follows
-Cartesian positions in initial tag order. Choose periodic images before
-calling the method.
+`atv.path.NEB(final_frame, n_images, spring_k, climbing=True,
+climb_after=5, ftol=0.05, max_step=0.05, memory=8)` interpolates a
+straight Cartesian band with at least three images including both endpoints.
+For a curved starting path, pass `interior_images` in place of `n_images`.
+This nonempty sequence of Frames runs from the first interior image to
+the last. The total count is `len(interior_images) + 2`. Construction
+snapshots the final Frame and any supplied interiors.
+
+Append force terms with `set_evaluator`, then call `run(initial_frame, max_iter)`.
+All Frames need the same nonempty set of unique atom tags, declared units
+(including any reduced reference), cell and periodicity. Atom types and
+species must agree by tag wherever supplied, including column presence.
+Bonds are optional unless a bond evaluator requires them. When present,
+their tag pairs, types and multiplicities must match across all images.
+Angles, dihedrals and impropers are unsupported.
+Rows and bond orientations may differ. The initial Frame provides the
+common state and output tag order.
+
+Choose periodic images before calling the method. The band retains the
+supplied Cartesian coordinates without wrapping or redistributing images.
+Coordinates must be finite. Coincident adjacent configurations raise
+`ValueError` with their zero-based image indices.
+At an energy extremum, the tangent uses the ratio of the two energy
+differences. Short image spacing alone does not invalidate the direction.
+An undefined tangent raises `ValueError`, for example when three consecutive
+images have equal energies or the weighted displacements cancel.
+
+To anchor a substrate, put the same scalar int32 `atoms.fixed` on all
+Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
+must be finite and bit-identical. Use one rank, a fixed cell and at least
+one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
+the tangent, spring distances, L-BFGS history and force criterion.
+Energies include every atom. Locked rows have zero projected force.
 
 - Pass a parameter object such as `atv.potentials.pair.LJCut` once for
   the whole band. Per-image lists of parameter objects are unsupported.
@@ -459,21 +550,6 @@ The energy is the sum of physical terms without spring work. A callable
 adds to the total. Native terms also retain their energy breakdown.
 A failed run leaves the previous successful snapshots available.
 
-At an energy extremum, the tangent uses the ratio of the two energy
-differences. Short image spacing alone does not invalidate the direction.
-An undefined tangent raises `ValueError`, for example when three consecutive
-images have equal energies or the weighted displacements cancel.
-
-To anchor a substrate, put the same scalar int32 `atoms.fixed` on both
-Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
-must be finite and bit-identical. Use one rank, a fixed cell and at least
-one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
-the tangent, spring distances, L-BFGS history and force criterion.
-The energies in `images` include every atom. The forces are projected,
-with zeros at both endpoints and on locked rows. Each snapshot corresponds
-to the evaluated positions before the last optimizer step.
-
-The image count includes both endpoints and must be at least three.
 The spring constant has units of energy per squared length. Band L-BFGS
 retains `memory` curvature pairs and limits each Cartesian displacement to
 `max_step` in length units. After `climb_after` ordinary iterations the
@@ -481,13 +557,61 @@ highest interior image climbs. Its zero-based `climbing_image` index is
 −1 while inactive. Convergence requires every interior atomic projected
 force norm below `ftol` (energy per length) and an active climber when
 requested. The return value is `iterations`. Read `converged` and `images`
-for the outcome. See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
+for the outcome. The independent output Frames hold physical energies and
+projected forces at the last evaluated coordinates, before the optimizer
+move. The endpoints stay fixed and have zero projected forces. A new run
+restarts from the snapshots and leaves the caller's Frames unchanged.
+See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
 
 ::: ATV::cpu::PathDriver
 
 ::: ATV::cpu::path::NebCoupling
 
 ::: ATV::cpu::path::BandLBFGS
+
+## Dimer saddle search
+
+`atv.path.Dimer(delta=0.01, dR=0.05, max_rotations=8, rot_tol=0.001, f_tol=0.05, seed=1)`
+searches locally from one midpoint. The Frame sets the units. The half-separation
+`delta` and translation cap `dR` are lengths. The two tolerances are forces.
+Read these parameters as properties and change the stopping thresholds together
+with `set_convergence(f_tol, rot_tol=0.001)`.
+
+Each `set_evaluator(term)` adds a force term. Supply a pair evaluator's
+neighbor list with `set_neighbor`. A callable receives a fresh Frame copy and
+must fill finite `meta["energy"]` and `atoms` columns `fx`, `fy`, `fz`.
+Keep atom identities, order, positions and units unchanged. See the
+[ridge example](../tutorial/ch12-geometry-optimization.md#finding-a-saddle-with-a-dimer)
+and the
+[fixed-axis example](../tutorial/ch12-geometry-optimization.md#fixing-cartesian-coordinates-in-a-dimer-search).
+
+Use one rank, a fixed cell and stable atom identities. Set binary scalar
+int32 flags in `atoms.fixed` for whole atoms or in a `fixed_axes` block
+with int32 columns `tag`, `fixed_x`, `fixed_y`, `fixed_z`. Each row must
+identify a different atom by its unique `atoms.tag`. Either mask can lock
+a coordinate. Leave at least one free. The selection is read once per
+`run`. All trial probes and translations preserve locked coordinates.
+A periodic neighbor rebuild can wrap the evaluator's private copy.
+Use forces invariant under that wrapping.
+
+`run(frame, max_iter)` requires atoms and a positive iteration budget.
+Each run initializes the mode from `seed` and retains it between steps.
+At each midpoint the search attempts at most `max_rotations` rotations.
+Before translating, it tests for negative curvature, a perpendicular free
+endpoint force difference of norm below `rot_tol` and a reflected free
+midpoint force of norm below `f_tol`. A negative mode alone cannot establish
+the number of negative eigenvalues of the Hessian.
+
+The return value counts iterations, including a final successful check.
+On return the input Frame holds the last evaluated midpoint, energy and
+physical forces, including reactions on locked coordinates. `max_force`
+is the Euclidean norm over all free force components, or all 3N components
+when unconstrained. Reflection preserves this norm.
+On success `converged` is true and `stop_reason` is `"dimer_saddle"`.
+On exhaustion they are false and `""`, even if the last translation reached
+a stationary point. A callback exception propagates without writing a partial
+result. Constructor settings and results are read-only. Result properties
+require a completed run and the search cannot be reentered from a callback.
 
 ## Intrinsic reaction coordinate
 

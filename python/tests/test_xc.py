@@ -39,6 +39,13 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
     def test_evaluate_xc_pw92(a, b, energy, va, vb):
         assert xc.evaluate_xc("PW92", a, b) == pytest.approx((energy, va, vb, 0, 0, 0), abs=1e-12)
 
+    def test_point_names_exclude_kinetic_energy_density_functionals():
+        with pytest.raises(ValueError, match="unknown exchange-correlation") as error:
+            xc.evaluate_xc("WB97M", 0.4, 0.1)
+        supported = str(error.value).split("supported: ")[1].split(", ")
+        assert "WB97M" not in supported
+        assert {"WB97X", "PW92", "PW86PBE"} <= set(supported)
+
     # LibXC 7.2.2 GGA_C_PBE
     @pytest.mark.parametrize(
         "point, mixed",

@@ -3,7 +3,7 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
 
@@ -307,7 +307,8 @@ def test_neb_lj_periodic_projection(climbing):
         assert f.meta["energy_bond"] == 0
 
 
-def test_neb_callable_sees_pair_positions_and_initial_image_flags():
+@pytest.mark.parametrize("interior_x", [None, -0.125])
+def test_neb_callable_sees_pair_positions_and_initial_image_flags(interior_x):
     # In an 8 Å cell, the first image wraps -0.25 to 7.75 for the pair list.
     start, end = [neb_endpoint([[1.5, 4, 4], [x, 4, 4]]) for x in (-0.25, 0.25)]
     for frame in (start, end):
@@ -322,13 +323,15 @@ def test_neb_callable_sees_pair_positions_and_initial_image_flags():
         for key in ("fx", "fy", "fz"):
             atoms[key] = np.zeros(2)
 
-    band = NEB(end, 3, 2, climbing=False)
+    images = 3 if interior_x is None else [neb_endpoint([[1.5, 4, 4], [interior_x, 4, 4]])]
+    band = NEB(end, images, 2, climbing=False)
     band.set_evaluator(constant)
     band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
     band.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
     band.run(start, 1)
-    assert seen == [(7.75, 0), (0.0, 0), (0.25, 0)]
-    np.testing.assert_array_equal([f["atoms"]["x"][1] for f in band.images], [-0.25, 0.0, 0.25])
+    middle = 0.0 if interior_x is None else interior_x
+    assert seen == [(7.75, 0), (middle % 8.0, 0), (0.25, 0)]
+    np.testing.assert_array_equal([f["atoms"]["x"][1] for f in band.images], [-0.25, middle, 0.25])
 
 
 def test_neb_anchored_lj_barrier():
@@ -542,6 +545,201 @@ def test_string_projected_force_retains_small_tangent_contribution():
     string.set_evaluator(double_well)
     string.run(*frames)
     assert string.projected_force(1)[-2] == 2**-40
+
+
+_VECTORS = [(1, 0), (1, 0.75), (1.875, 1), (2, 1.5), (2.875, 0)]
+
+
+def curved_image(index, kind=1):
+    reverse = bool(index % 2)
+    tags = (7, 41) if reverse else (41, 7)
+    frame = endpoint(tags=tags, reverse=reverse, kind=kind)
+    for key, delta in zip("xyz", (*_VECTORS[index], 0), strict=True):
+        frame["atoms"].insert(key, 10 + np.array([0.5 if t == 7 else -0.5 for t in tags]) * delta)
+    return frame
+
+
+@needs("ATV_BUILD_CLASS2")
+@pytest.mark.parametrize("climbing", [False, True])
+def test_prescribed_quartic_band_first_evaluation(climbing):
+    # Henkelman & Jónsson (2000), doi:10.1063/1.1323224 and CI doi:10.1063/1.1329672.
+    # For v = r7-r41, q = |v|-2 and u the unit relative tangent, b=-4q(q²-1)v/|v|.
+    # Project b along u and replace that component by |dv_next|-|dv_prev|
+    # (k/2 = 1), or reverse it on the climber. At the peak u is parallel to
+    # 3185 dv_next + 1665 dv_prev. Constants evaluated with 60-digit Decimal.
+    energies = [-1, -207 / 256, -127 / 4096, -7 / 16, -3871 / 4096]
+    forces = [
+        (0, 0, 0),
+        (0.282630624175043, -0.40674839309284486, 0),
+        (-0.19637711842690283, -0.4513142613685016, 0) if climbing else (-0.1487736005337299, -0.39976516887906164, 0),
+        (1.2138236321064614, 0.9552945284258454, 0),
+        (0, 0, 0),
+    ]
+    frames = [curved_image(i) for i in range(5)]
+    band = atv.path.NEB(frames[-1], frames[1:-1], 2.0, climbing=climbing, climb_after=0)
+    bond = atv.potentials.bond
+    band.set_evaluator(bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+    assert band.run(frames[0], 1) == band.iterations == 1
+    assert not band.converged
+    assert band.climbing_image == (2 if climbing else -1)
+    for image, vector, energy, force in zip(band.images, _VECTORS, energies, forces, strict=True):
+        atoms = image["atoms"]
+        np.testing.assert_array_equal(atoms["tag"], [41, 7])
+        assert image.meta["energy"] == pytest.approx(energy, rel=1e-8, abs=0)
+        for key, delta, component in zip("xyz", (*vector, 0), force, strict=True):
+            np.testing.assert_array_equal(atoms[key], [10 - delta / 2, 10 + delta / 2])
+            np.testing.assert_allclose(
+                atoms["f" + key], [-component, component], rtol=1e-8, atol=0 if component else 1e-10
+            )
+
+
+def test_prescribed_harmonic_snapshots_and_restarts():
+    start, mid, end = (curved_image(i, kind=0) for i in range(3))
+    # Reverse the bond orientation as well as the atom order.
+    mid["bonds"]["atomi"][0], mid["bonds"]["atomj"][0] = 0, 1
+    band = atv.path.NEB(end, interior_images=(mid,), spring_k=2.0, climbing=False)
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+    original = [f.copy() for f in (start, mid, end)]
+    assert band.run(start, 4) == 4
+    for source, saved in zip((start, mid, end), original, strict=True):
+        for key in ("tag", "x", "y", "z"):
+            np.testing.assert_array_equal(source["atoms"][key], saved["atoms"][key])
+        assert "fx" not in source["atoms"]
+    for index in (0, -1):
+        for key in "xyz":
+            np.testing.assert_array_equal(band.images[index]["atoms"][key], original[index]["atoms"][key])
+            np.testing.assert_array_equal(band.images[index]["atoms"]["f" + key], [0, 0])
+    mid["atoms"]["y"] = np.zeros(2)
+    end["atoms"]["x"] = np.zeros(2)
+    old = band.images
+    old[1]["atoms"]["x"] = np.zeros(2)
+    assert band.run(start, 1) == 1
+    assert band.images[1].meta["energy"] == pytest.approx(0.25**2)
+    for key in "xyz":
+        np.testing.assert_array_equal(band.images[1]["atoms"][key], original[1]["atoms"][key][::-1])
+        np.testing.assert_array_equal(band.images[-1]["atoms"][key], original[-1]["atoms"][key])
+    successful = band.images
+    with pytest.raises(ValueError, match="tags"):
+        band.run(endpoint(tags=(41, 8)), 2)
+    assert band.images is successful and band.iterations == 1
+
+
+@pytest.mark.parametrize("pair", [0, 1, 2])
+def test_prescribed_rejects_coincident_adjacent_images_after_alignment(pair):
+    lengths = [1.0, 1.25, 1.5, 2.0]
+    lengths[pair + 1] = lengths[pair]
+    frames = [endpoint(x, (7, 41), True) if i % 2 else endpoint(x) for i, x in enumerate(lengths)]
+    band = atv.path.NEB(frames[-1], frames[1:-1], 2.0)
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+    with pytest.raises(ValueError, match=f"images {pair} and {pair + 1} coincide"):
+        band.run(frames[0], 1)
+
+
+def test_prescribed_requires_interior_images():
+    with pytest.raises(ValueError, match="interior_images"):
+        atv.path.NEB(endpoint(), [], 2.0)
+
+
+@pytest.mark.parametrize(
+    "change, error",
+    [
+        ("box", "boxes"),
+        ("units", "units"),
+        ("type", "identities"),
+        ("species", "identities"),
+        ("tags", "tags"),
+        ("bond type", "bonds"),
+        ("multiplicity", "bonds"),
+        ("partner", "bonds"),
+        ("count", "atom count"),
+        ("reduced", "units"),
+    ],
+)
+def test_prescribed_rejects_inconsistent_interior(change, error):
+    start, mid, end = endpoint(1.0), endpoint(1.5), endpoint(2.0)
+    if change == "box":
+        mid.box = molpy.Box(molpy.core.Cell.matrix([[20.0, 0.1, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]]))
+    elif change == "units":
+        mid.meta["units_style"] = "real"
+    elif change == "type":
+        mid["atoms"]["type_id"][1] = 2
+    elif change == "species":
+        mid["atoms"].insert("atomic_number", np.ones(2, dtype=np.uint32))
+    elif change == "tags":
+        mid["atoms"]["tag"][1] = 8
+    elif change == "bond type":
+        mid["bonds"]["type_id"][0] = 1
+    elif change == "multiplicity":
+        bonds = molpy.Block()
+        for key in ("atomi", "atomj", "type_id"):
+            bonds.insert(key, np.repeat(mid["bonds"][key], 2))
+        mid["bonds"] = bonds
+    elif change in ("partner", "count"):
+        for f in (start, mid, end):
+            if change == "count" and f is not mid:
+                continue
+            atoms = molpy.Block()
+            for key in ("tag", "type_id", "x", "y", "z", "mass"):
+                col = f["atoms"][key]
+                atoms.insert(key, np.append(col, 15 if key == "tag" else 1).astype(col.dtype))
+            f["atoms"] = atoms
+        if change == "partner":
+            mid["bonds"]["atomj"][0] = 2
+    else:
+        ref = atv.units.ReducedReference("argon", 6.6335209e-26, 3.4e-10, 1.654017e-21)
+        for f in (start, mid, end):
+            atv.units.annotate(f, "lj", reference=ref)
+        mid.meta["units_lj_energy_j"] *= 2
+    band = atv.path.NEB(end, [mid], 2.0)
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+    with pytest.raises(ValueError, match=error):
+        band.run(start, 1)
+
+
+def test_prescribed_rejects_invalid_snapshots():
+    with pytest.raises(RuntimeError, match="duplicate"):
+        atv.path.NEB(endpoint(), [endpoint(tags=(41, 41))], 2.0)
+    with pytest.raises(ValueError, match="finite"):
+        atv.path.NEB(endpoint(), [endpoint(np.nan)], 2.0)
+    mid = endpoint(1.5)
+    mid.box = molpy.Box.cube(20.0, pbc=[True, False, True])
+    with pytest.raises(RuntimeError, match="periodicity"):
+        atv.path.NEB(endpoint(), [mid], 2.0)
+    atoms = molpy.Block()
+    for key in ("x", "y", "z"):
+        atoms.insert(key, mid["atoms"][key])
+    mid["atoms"] = atoms
+    with pytest.raises(ValueError, match=r"atoms\.tag"):
+        atv.path.NEB(endpoint(), [mid], 2.0)
+
+
+def test_prescribed_curved_step_aligns_fixed_rows_by_tag():
+    start, mid, end = endpoint(1.0), endpoint(1.0, (7, 41), True), endpoint(2.0)
+    for frame in (start, mid, end):
+        frame["atoms"].insert("fixed", (frame["atoms"]["tag"] == 41).astype(np.int32))
+    mid["atoms"]["y"] = np.array([0.75, 0.0])
+    end["atoms"]["y"] = np.array([0.0, 0.75])
+    band = atv.path.NEB(end, [mid], 2.0, climbing=False)
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+    assert band.run(start, 2) == 2
+    # At r=1.25 the forward tangent is +x. The spring supplies 2(1-0.75)
+    # along x and the harmonic force supplies -2(0.25)(0.75/1.25) along y.
+    # The 0.05 cap scales this first step by 0.1.
+    atoms = band.images[1]["atoms"]
+    np.testing.assert_array_equal(atoms["fixed"], [1, 0])
+    np.testing.assert_allclose(atoms["x"], [0, 1.05], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(atoms["y"], [0, 0.72], rtol=1e-8, atol=0)
+    assert atoms["fx"][0] == atoms["fy"][0] == 0
+
+
+def test_prescribed_rejects_mismatched_interior_mask():
+    start, mid, end = endpoint(1.0), endpoint(1.5), endpoint(2.0)
+    for frame in (start, mid, end):
+        frame["atoms"].insert("fixed", np.array([0, 1] if frame is mid else [1, 0], np.int32))
+    band = atv.path.NEB(end, [mid], 2.0)
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+    with pytest.raises(ValueError, match="fixed"):
+        band.run(start, 1)
 
 
 def test_neb_run_matches_fixed_rows_by_tag():

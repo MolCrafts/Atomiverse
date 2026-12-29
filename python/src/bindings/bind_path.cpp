@@ -1,3 +1,4 @@
+#include "bind_dimer.h"
 #include "bind_eigenvector_following.h"
 #include "bind_modules.h"
 #include "frame_guards.h"
@@ -15,6 +16,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <span>
 #include <unordered_set>
 #include <utility>
 
@@ -26,6 +29,7 @@
 #include "atomiverse/cpu/path/path_driver.h"
 #include "atomiverse/cpu/path/string_method.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/replica/internal/prescribed_band.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
@@ -107,11 +111,14 @@ cpu::Frame endpoint(const nb::object& obj)
     }
     auto f = cpu::internal::materialize(*ref, cpu::internal::EmptyHost::reject, {}, std::nullopt, {},
                                         cpu::internal::FixedAtoms::import_mask);
+    if (f.nlocal() == 0)
+        throw std::invalid_argument("NEB requires nonempty images");
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
     {
+        const auto values = std::as_const(f).span(key);
         for (int i = 0; i < f.nlocal(); ++i)
         {
-            if (!std::isfinite(f.span(key)[i]))
+            if (!std::isfinite(values[i]))
                 throw std::invalid_argument("NEB requires finite coordinates");
         }
     }
@@ -123,13 +130,17 @@ auto bonds(const cpu::Frame& f)
     std::vector<std::array<TagInt, 3>> rows;
     if (!f.meta.get(kBondPerAtom))
         return rows;
+    const auto counts = f.span(kAtom_num_bond);
+    const auto tags = f.span(kAtom_tag);
+    const auto partners = f.span(kAtom_bond_atom);
+    const auto types = f.span(kAtom_bond_type);
     for (int i = 0; i < f.nlocal(); ++i)
     {
-        for (int j = 0; j < f.span(kAtom_num_bond)[i]; ++j)
+        for (int j = 0; j < counts[i]; ++j)
         {
-            const TagInt a = f.span(kAtom_tag)[i];
-            const TagInt b = f.span(kAtom_bond_atom)(i, j);
-            rows.push_back({std::min(a, b), std::max(a, b), f.span(kAtom_bond_type)(i, j)});
+            const TagInt a = tags[i];
+            const TagInt b = partners(i, j);
+            rows.push_back({std::min(a, b), std::max(a, b), types(i, j)});
         }
     }
     std::ranges::sort(rows);
@@ -249,7 +260,7 @@ struct NebImage : python::PathHandle<ImagePass>
 
 struct NEB
 {
-    cpu::Frame final;
+    std::vector<cpu::Frame> tail;
     int count;
     double spring;
     bool climb;
@@ -265,11 +276,12 @@ struct NEB
     int climbing_image = -1;
     nb::tuple images;
 
-    NEB(const nb::object& end, int n, double k, bool climbing, int after, double tol, double step, int m)
-        : final(endpoint(end)), count(n), spring(k), climb(climbing), warmup(after), ftol(tol), max_step(step),
-          memory(m)
+    NEB(const nb::object& end, int n, double k, bool climbing, int after, double tol, double step, int m,
+        const nb::sequence& interior = {})
+        : count(n), spring(k), climb(climbing), warmup(after), ftol(tol), max_step(step), memory(m)
     {
-        if (n < 3 || after < 0 || m < 1 || n > std::numeric_limits<int>::max() / 3 / final.nlocal())
+        auto final_image = endpoint(end);
+        if (n < 3 || after < 0 || m < 1 || n > std::numeric_limits<int>::max() / 3 / final_image.nlocal())
         {
             throw std::invalid_argument("NEB requires n_images >= 3 within band capacity, climb_after "
                                         ">= 0 and memory >= 1");
@@ -279,8 +291,30 @@ struct NEB
             if (!std::isfinite(v) || v <= 0)
                 throw std::invalid_argument("spring_k, ftol and max_step must be finite and positive");
         }
+        if (interior.is_valid())
+        {
+            tail.reserve(count - 1);
+            for (int i = 0; i < count - 2; ++i)
+                tail.push_back(endpoint(interior[i]));
+        }
+        tail.push_back(std::move(final_image));
+        slots.reserve(count);
         for (int i = 0; i < count; ++i)
             slots.push_back(nb::cast(std::make_unique<NebImage>()));
+    }
+
+    NEB(const nb::object& end, const nb::sequence& interior, double k, bool climbing, int after, double tol,
+        double step, int m)
+        : NEB(end, image_count(interior), k, climbing, after, tol, step, m, interior)
+    {
+    }
+
+    static int image_count(const nb::sequence& interior)
+    {
+        const auto size = nb::len(interior);
+        if (size == 0 || size > std::numeric_limits<int>::max() - 2)
+            throw std::invalid_argument("NEB requires nonempty interior_images within band capacity");
+        return static_cast<int>(size) + 2;
     }
 
     void require_idle() const
@@ -344,32 +378,48 @@ struct NEB
         if (!has_evaluator || budget < 1)
             throw std::invalid_argument("NEB requires set_evaluator and max_iter >= 1");
         auto initial = endpoint(start);
-        auto end = final;
-        int n = initial.nlocal();
-        const auto tags = std::as_const(initial).span(kAtom_tag);
-        // restore_import_order permutes migrating columns only. Gather the
-        // final mask by its original tags into the private copy.
-        if (final.has("atoms", "fixed") && n == final.nlocal())
+        // Import already checked tag uniqueness. Only permute private copies
+        // if this run uses a different order from the constructor snapshots.
+        const auto* tags = initial.span(kAtom_tag).data();
+        const int n = initial.nlocal();
+        std::span<const cpu::Frame> aligned = tail;
+        std::vector<cpu::Frame> reordered;
+        if (!std::ranges::all_of(tail, [&](const cpu::Frame& image) {
+                return image.nlocal() == n && std::equal(tags, tags + n, image.span(kAtom_tag).data());
+            }))
         {
-            const auto& index = std::as_const(final).meta.get(cpu::kTagIndex);
-            const auto flags = std::as_const(final).span(minimizer::kAtomFixed);
-            auto sorted = end.span(minimizer::kAtomFixed);
-            for (int i = 0; i < n; ++i)
+            reordered = tail;
+            for (std::size_t i = 0; i < reordered.size(); ++i)
             {
-                const auto it = index.find(tags[i]);
-                if (it == index.end())
-                    throw std::invalid_argument("NEB endpoints need matching unique tags");
-                sorted[i] = flags[it->second];
+                auto& image = reordered[i];
+                if (!image.restore_import_order(tags, n))
+                    throw std::invalid_argument("NEB images need matching atom counts and unique tags");
+                // restore_import_order only permutes migrating columns. Gather
+                // the fixed mask from the original snapshot by its validated tags.
+                const auto& source = tail[i];
+                if (source.has("atoms", "fixed"))
+                {
+                    const auto& index = source.meta.get(cpu::kTagIndex);
+                    const auto flags = source.span(minimizer::kAtomFixed);
+                    auto sorted = image.span(minimizer::kAtomFixed);
+                    for (int j = 0; j < n; ++j)
+                        sorted[j] = flags[index.at(tags[j])];
+                }
             }
+            aligned = reordered;
         }
-        if (n != end.nlocal() ||
-            (!std::equal(tags.data(), tags.data() + n, std::as_const(end).span(kAtom_tag).data()) &&
-             !end.restore_import_order(tags.data(), n)))
-            throw std::invalid_argument("NEB endpoints need matching unique tags");
-        const auto style = python::check_endpoints(initial, end, "NEB");
         const auto topology = bonds(initial);
-        if (topology != bonds(end))
-            throw std::invalid_argument("NEB endpoint bonds differ");
+        const auto style = units::frame_profile(initial);
+        for (std::size_t i = 0; i < aligned.size(); ++i)
+        {
+            const auto& image = aligned[i];
+            const auto label = "NEB image " + std::to_string(i + 1);
+            python::check_endpoints(initial, image, label);
+            if (initial.box.periodic() != image.box.periodic())
+                throw std::invalid_argument(label + " periodicity differs");
+            if (topology != bonds(image))
+                throw std::invalid_argument(label + " bonds differ");
+        }
 
         auto prototype = start.attr("copy")();
         std::vector<cpu::path::internal::StaticForces*> passes;
@@ -383,10 +433,18 @@ struct NEB
             passes.push_back(&image.method);
         }
         if (passes.front()->has_neighbor_list())
-            cpu::internal::BandRows{}.build(initial, end, true);
+            cpu::internal::BandRows{}.build(initial, aligned.back(), true);
 
         using path::Phase;
-        cpu::LinearInterpolation expansion(std::move(end), count);
+        std::unique_ptr<cpu::ReplicaExpansion> expansion;
+        if (aligned.size() == 1)
+        {
+            expansion = std::make_unique<cpu::LinearInterpolation>(aligned.front(), count);
+        }
+        else
+        {
+            expansion = std::make_unique<cpu::internal::PrescribedBand>(initial, aligned);
+        }
         cpu::path::NebCoupling coupling(spring, climb, warmup);
         cpu::path::BandLBFGS optimizer(memory, max_step, ftol);
         cpu::path::EvaluatedBand result(coupling, optimizer, count);
@@ -401,7 +459,7 @@ struct NEB
         {
             nb::gil_scoped_release release;
             driver.build();
-            steps = driver.run(initial, expansion, budget);
+            steps = driver.run(initial, *expansion, budget);
         }
         nb::list output;
         for (int i = 0; i < count; ++i)
@@ -421,6 +479,7 @@ struct NEB
 void bind_path(nb::module_& m)
 {
     ATV::python::bind_mecp(m);
+    ATV::python::bind_dimer(m);
     ATV::python::bind_eigenvector_following(m);
     auto string = python::bind_string<cpu::path::StringMethod>(m, "StringMethod");
     python::bind_path_evaluators(string);
@@ -504,13 +563,19 @@ void bind_path(nb::module_& m)
     nb::class_<NebImage> image_slots(m, "_NebImage", nb::type_slots(python::path_gc_slots<NebImage>()));
     python::bind_path_evaluators(image_slots);
     nb::class_<NEB>(m, "NEB", nb::type_slots(python::path_gc_slots<NEB>()),
-                    "Cartesian nudged elastic band. Use matching tagged "
-                    "Frames in one unit style. Spring is energy/length², ftol "
-                    "energy/length and max_step length. Match int32 atoms.fixed by tag "
-                    "(0 mobile, 1 fixed) and supply identical fixed positions. Only "
-                    "mobile atoms enter the tangent, springs and force threshold.")
+                    "Cartesian nudged elastic band with fixed endpoints. Supply either n_images "
+                    "including endpoints for linear interpolation or a nonempty sequence of "
+                    "interior_images in path order. The constructor snapshots these Frames and "
+                    "final_frame. All images need matching tags, identities, cells, units and "
+                    "matching bonds if present. Choose periodic images before construction. "
+                    "Match int32 atoms.fixed by tag (0 mobile, 1 fixed) and supply identical "
+                    "fixed positions. Only mobile atoms enter the tangent, springs and force threshold. "
+                    "spring_k is energy/length², ftol energy/length and max_step length.")
         .def(nb::init<nb::object, int, double, bool, int, double, double, int>(), nb::arg("final_frame"),
              nb::arg("n_images"), nb::arg("spring_k"), nb::arg("climbing") = true, nb::arg("climb_after") = 5,
+             nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05, nb::arg("memory") = 8)
+        .def(nb::init<nb::object, nb::sequence, double, bool, int, double, double, int>(), nb::arg("final_frame"),
+             nb::arg("interior_images"), nb::arg("spring_k"), nb::arg("climbing") = true, nb::arg("climb_after") = 5,
              nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05, nb::arg("memory") = 8)
         .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"),
              "Append one term. Pass a parameter object such as LJCut once for the whole band. "
@@ -521,8 +586,9 @@ void bind_path(nb::module_& m)
         .def("set_neighbor", &NEB::set_neighbor, nb::arg("comp"),
              "Install one neighbor list per image covering all pair cutoffs.")
         .def("run", &NEB::run, nb::arg("initial_frame"), nb::arg("max_iter"),
-             "Return iterations executed. Inspect converged before using the "
-             "barrier.")
+             "Return iterations executed without modifying inputs. With max_iter=1, images "
+             "contains the starting band in initial tag order before any displacement. "
+             "Inspect converged before using the barrier.")
         .def_ro("iterations", &NEB::iterations)
         .def_ro("converged", &NEB::converged)
         .def_ro("climbing_image", &NEB::climbing_image,
