@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/path/dimer.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "path_evaluator.h"
@@ -39,6 +40,7 @@ class PythonDimer : public PathHandle<cpu::path::Dimer>
             prototype = input.attr("copy")();
         BigInt iterations = 0;
         {
+            const ATV::detail::ScopeExit clear_prototype([this] { prototype.reset(); });
             nb::gil_scoped_release release;
             iterations = method.run(frame, budget);
         }

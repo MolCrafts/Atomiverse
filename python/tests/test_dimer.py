@@ -1,5 +1,7 @@
 """Dimer midpoint and search contracts in metal units."""
 
+import gc
+
 import molpy
 import numpy as np
 import pytest
@@ -68,6 +70,7 @@ def test_run_restarts_at_supplied_midpoint(search):
     f = frame([START])
     assert 1 < search.run(f, 200) < 200
     assert search.converged and search.stop_reason == "dimer_saddle"
+    assert not any(isinstance(obj, molpy.Frame) for obj in gc.get_referents(search))
     assert np.linalg.norm(vector(f)) <= 1e-8
     assert search.max_force < search.f_tol
     assert abs(f.meta["energy"]) <= 1e-12
@@ -186,6 +189,7 @@ def test_run_failed_probe_keeps_input_and_invalidates_result():
         method.run(f, 1)
     np.testing.assert_array_equal(vector(f), START)
     assert f.meta["energy"] == 25.0
+    assert not any(isinstance(obj, molpy.Frame) for obj in gc.get_referents(method))
     with pytest.raises(RuntimeError, match="run first"):
         _ = method.max_force
     fail = False
