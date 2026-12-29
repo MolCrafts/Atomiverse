@@ -1,6 +1,7 @@
 """Native CV ownership and hill history across public MD calls."""
 
 import gc
+from math import exp
 
 import atomiverse as atv
 import numpy as np
@@ -68,6 +69,52 @@ def test_run_continues_until_frame_changes(argon_frame):
             md.run(fresh, 0)
             assert bias.n_hills() == hills
     assert fresh.meta["energy"] == expected == bias.last_bias_energy()
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("chunks", [(4,), (0, 1, 1, 0, 2)])
+def test_run_counts_repeated_bias_launches(argon_frame, chunks):
+    argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
+    argon_frame["atoms"]["z"][1] = 1.0
+    bias = atv.bias.Metadynamics1D(atv.bias.DistanceCV(10, 11), 0.125, 0.25, 1, bias_factor=1, pace=3)
+    md = atv.md.MD(units="lj")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    md.set_evaluator(bias)
+    md.set_evaluator(bias)
+
+    def check(frame, hills, distance, last, total, radial):
+        assert bias.n_hills() == hills
+        forces = np.zeros((8, 3))
+        forces[:2, 2] = [-radial, radial]
+        actual = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+        for got, expected in (
+            (bias.last_cv(), distance),
+            (bias.last_bias_energy(), last),
+            (frame.meta["energy"], total),
+            (actual, forces),
+        ):
+            error = np.abs(np.asarray(got) - expected)
+            assert np.all(error <= np.where(np.asarray(expected) == 0, 1e-10, 1e-8 * np.abs(expected)))
+
+    # Deposits at launches 4, 7, ... contribute immediately. A continued
+    # zero-step call leaves the last production pair of evaluations intact.
+    launches = 0
+    for steps in chunks:
+        md.run(argon_frame, steps)
+        launches += 2 * steps
+        hills = max(0, (launches - 1) // 3)
+        previous = max(0, (launches - 2) // 3)
+        check(argon_frame, hills, 1.0, 0.125 * hills, 0.125 * (previous + hills), 0)
+
+    # One sigma from the common center, both setup evaluations see all
+    # hills. The Gaussian force on atom 11 is +V/sigma per evaluation.
+    argon_frame["atoms"]["z"][1] = 1.25
+    md.run(argon_frame, 0)
+    energy = 2 * 0.125 * exp(-0.5)
+    check(argon_frame, 2, 1.25, energy, 2 * energy, 2 * energy / 0.25)
+    fresh = argon_frame.copy()
+    md.run(fresh, 0)
+    check(fresh, 0, 1.25, 0, 0, 0)
 
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")

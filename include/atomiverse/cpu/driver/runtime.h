@@ -40,6 +40,7 @@
 namespace ATV::cpu
 {
 
+class Bias;
 class NeighborProvider;
 class DriverNode;
 
@@ -136,6 +137,9 @@ class Runtime
     /// Dispatch a normal phase with cadence and timing, allowing a workflow
     /// to commit/rollback between evaluation and observation. MD must use step().
     void step_stage(int slot, BigInt step_idx);
+    /// @brief Reserve each bias's maximum production launches for this MD block.
+    /// @param steps Nonnegative number of requested MD steps.
+    void reserve_bias_history(BigInt steps);
     /// Establish initial MD forces once, without advancing the clock.
     /// @throws std::logic_error without a bound frame and plan.
     void prepare_run(BigInt step_idx = 0);
@@ -339,6 +343,9 @@ class Runtime
     bool forces_ready_ = false;
     std::uint64_t force_box_revision_ = 0;
     std::vector<StageSlot<cpu::Component>> force_bindings_;
+    // Borrowed from the active plan. Each binding can launch once per step.
+    using BiasBindings = std::vector<std::pair<Bias*, BigInt>>;
+    BiasBindings bias_bindings_;
     bool components_built_ = false;
     bool contracts_ready_ = false;
 
@@ -459,6 +466,7 @@ class Runtime::ScopedPlan
     const Plan<cpu::Component>* saved_plan_;
     DynamicsServices saved_md_;
     VerletComm saved_verlet_;
+    BiasBindings saved_bias_bindings_;
     std::vector<std::vector<SiteId>> saved_handles_;
     NestedSites* nested_ = nullptr; ///< sites lent to `op_handle_`, or null
     std::vector<StageSlot<cpu::Component>> saved_force_bindings_;
