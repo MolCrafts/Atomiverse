@@ -806,6 +806,7 @@ void PW::ScfRun::fixed()
     ws.wfc_k.resize(n_kpts);
     internal::BandTolerance band_tol{pw.tol()};
     bool trial_only = !band_tol.at_target() && pw.max_iter() > 1;
+    bool converge_trial = false;
     pw.ensure_driver_built_(
         /*veff=*/
         [&] {
@@ -838,11 +839,7 @@ void PW::ScfRun::fixed()
                     compact.bind(prob.mesh.point(ik));
                 auto& orbitals = ws.wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                // Bound corrections on improving warm predictors. Once
-                // the band schedule reaches its target, fully converge
-                // even trial bands before feeding them to Pulay.
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
-                                   /*converge_trial=*/band_tol.at_target());
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], converge_trial);
                 // Accumulate density on the requested grid.
                 if (compact.fft)
                 {
@@ -887,6 +884,11 @@ void PW::ScfRun::fixed()
             // decade of convergence and on the last allowed iteration.
             band_tol.tighten(residual);
             trial_only = residual > 10 * density_target && iter_log + 2 < pw.max_iter();
+            // The band schedule can reach its floor several decades before
+            // the guarded density. Keep the two-correction Davidson predictor
+            // while the density residual falls. Resolve stalled trials and
+            // PAW on-site populations fully at the band target.
+            converge_trial = band_tol.at_target() && (paw || (iter_log > 0 && residual >= pw.metrics_.residual));
             publish_metrics(terms.total, residual, iter_log);
             pw.result_.energy_ha = static_cast<double>(terms.total);
             pw.result_.energy = pw.result_.energy_ha / rounded_units::rydberg_to_hartree;
