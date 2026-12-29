@@ -122,12 +122,13 @@ def test_rhf_x2c_force_and_energy_roundtrip():
     assert energy < ordinary.energy() - 1e-5
 
 
-def test_rhf_x2c_rejects_iodine_ecp_before_frame_writeback():
+@pytest.mark.parametrize("method, counts", [(scf.RHF, ()), (scf.UHF, (25, 25))])
+def test_x2c_rejects_iodine_ecp_before_frame_writeback(method, counts):
     frame = diatomic_frame(2.67, element=53, mass=126.90447)
     keys = ("x", "y", "z", "atomic_number", "mass", "fx", "fy", "fz")
     before = {key: np.array(frame["atoms"][key], copy=True) for key in keys}
     with pytest.raises(RuntimeError, match=r"x2c.*I \(Z=53\)"):
-        scf.RHF("def2-TZVPPD", x2c=True).calc_energy(frame)
+        method("def2-TZVPPD", *counts, x2c=True).calc_energy(frame)
     assert frame.meta["energy"] == -314.15
     for key, values in before.items():
         np.testing.assert_array_equal(frame["atoms"][key], values)

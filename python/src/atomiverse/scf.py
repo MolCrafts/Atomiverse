@@ -119,13 +119,13 @@ Constructors
     X2C-1e core in energies and analytic forces. The read-only ``x2c``
     property reports the choice. ECP centers and Hessians are incompatible
     with X2C. Property operators remain untransformed.
-    For energies set ``rhf.ri`` to ``"J"`` to fit
+    For energies use ``rhf.set_density_fitting("J")`` to fit
     Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
     for exact integrals. The supported ``rhf.aux_basis`` is
     ``"def2-universal-jkfit"``. With Cartesian g shells, force calculations
     use the tighter of the configured orbital tolerance and 1e-11.
 
-``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
+``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100, x2c=False)``
     Open-shell Hartree-Fock with ``n_alpha`` spin-up and ``n_beta``
     spin-down electrons. For spin multiplicity M = 2S + 1 (S the total spin —
     1 singlet, 2 doublet, 3 triplet) and electron count
@@ -133,6 +133,10 @@ Constructors
     n_beta = (N_e - M + 1)/2. ``n_alpha + n_beta`` must equal the frame's
     N_e; a mismatch raises ``ValueError`` at ``calc_energy`` / ``calc_forces``, once the
     frame fixes N_e.
+    With ``x2c=True``, both spins share the contracted spin-free X2C-1e
+    core for energies and analytic forces. Read the choice from ``uhf.x2c``.
+    Use all-electron basis sets without ECP centers. Two-electron integrals
+    and property operators are unchanged. X2C Hessians are unavailable.
     ``polarizability(frame)`` runs the zero-field SCF and returns an owned
     3 by 3 array in atomic units, indexed by dipole and field axes.
     Use stable, integer-occupation all-electron UHF in vacuum with exact
@@ -361,10 +365,10 @@ Constructors
     Choose one through the determinant count, subject to the same dense
     limits as full CI.
 
-``CudaRHF`` / ``CudaUHF`` take the same constructor arguments as ``RHF`` /
-``UHF``. They forward the existing public CUDA methods; unsupported basis,
-element or force envelopes raise without a CPU fallback. ``calc_energy`` computes
-energy only, ``forces`` explicitly computes analytic forces, and both complete
+``CudaRHF(basis, charge=0, tol=1e-9, max_iter=100)`` and
+``CudaUHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
+raise for unsupported bases, elements or forces without a CPU fallback.
+``calc_energy`` computes energy only, ``calc_forces`` computes analytic forces, and both complete
 ``cudaDeviceSynchronize`` before returning. CUDA nonconvergence raises and
 does not publish the failed candidate to the supplied Frame.
 

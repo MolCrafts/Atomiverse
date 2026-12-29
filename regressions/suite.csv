@@ -194,6 +194,7 @@ gpw.gpw-vv10,dft/vv10-stock
 scf.counterpoise,multiscale/counterpoise-correction
 scf.rhf-ri-jk,hartree-fock/ri-jk
 scf.uhf-ri-jk,hartree-fock/ri-jk
+scf.uhf-x2c,hartree-fock/x2c-one-electron
 scf.uadc3-ee,excited-states/unrestricted-adc-3-neutral-excitations
 gpw.gpw-custom-kind,dft/gpw-explicit-gaussian-basis-and-gth-potential
 potentials.pppm-stagger,force-fields/staggered-pppm-ik
