@@ -8,6 +8,9 @@ from _domains import needs, skip_module_unless
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
+
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 # LAMMPS 2025.7.22.4.0, metal, run 0 on the inputs below, neighbor 0.5 bin,
 # dielectric 14.399645/14.399645478487878. Sum elong and tag-ordered forces
@@ -140,6 +143,7 @@ def check_pin(frame, factor, case):
     np.testing.assert_array_equal(frame.box.pbc, [True, True, factor is None])
 
 
+@needs_neighbor
 @pytest.mark.parametrize("factor,case", PINS)
 @pytest.mark.parametrize("dz", [0.0, 2.5])
 def test_evaluate_run_matches_direct_sum(factor, case, dz):
@@ -179,6 +183,7 @@ def test_slab_factor_is_keyword_only_and_read_only():
         reciprocal.slab_factor = 3.0
 
 
+@needs_neighbor
 def test_set_evaluator_copies_padding_before_reset():
     reciprocal = atv.longrange.KSpaceEwald(0.3, ACCURACY)
     reciprocal.set_slab_factor(3.0)
@@ -196,6 +201,7 @@ def test_set_evaluator_copies_padding_before_reset():
     check_pin(frame, None, "charged")
 
 
+@needs_neighbor
 @pytest.mark.parametrize("axis", [0, 1, 2])
 def test_evaluate_run_refuses_open_axes_without_slab_or_wall(axis):
     frame = ions("charged")
@@ -206,6 +212,7 @@ def test_evaluate_run_refuses_open_axes_without_slab_or_wall(axis):
         sim.run(frame)
 
 
+@needs_neighbor
 @pytest.mark.parametrize("axis", [0, 1])
 def test_evaluate_run_refuses_open_in_plane_axis(axis):
     frame = ions("charged")
@@ -216,6 +223,7 @@ def test_evaluate_run_refuses_open_in_plane_axis(axis):
         sim.run(frame)
 
 
+@needs_neighbor
 def test_evaluate_run_refuses_periodic_z_in_slab():
     sim = atv.Evaluate(units="metal")
     install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
@@ -223,6 +231,7 @@ def test_evaluate_run_refuses_periodic_z_in_slab():
         sim.run(ions("charged", periodic_z=True))
 
 
+@needs_neighbor
 def test_evaluate_run_refuses_tilt_in_slab():
     frame = ions("charged")
     frame.box = molpy.Box([[24, 1, 0], [0, 24, 0], [0, 0, 24]], pbc=[True, True, False])
@@ -232,6 +241,7 @@ def test_evaluate_run_refuses_tilt_in_slab():
         sim.run(frame)
 
 
+@needs_neighbor
 def test_evaluate_run_requires_charge_in_slab():
     sim = atv.Evaluate(units="metal")
     install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
