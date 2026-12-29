@@ -112,15 +112,25 @@ void bind_bias(nb::module_& m)
                 for (nb::handle item : cvs)
                 {
                     if (nb::isinstance<DistanceCV>(item))
+                    {
                         owned.push_back(std::make_unique<DistanceCV>(nb::cast<const DistanceCV&>(item)));
+                    }
                     else if (nb::isinstance<AngleCV>(item))
+                    {
                         owned.push_back(std::make_unique<AngleCV>(nb::cast<const AngleCV&>(item)));
+                    }
                     else if (nb::isinstance<DihedralCV>(item))
+                    {
                         owned.push_back(std::make_unique<DihedralCV>(nb::cast<const DihedralCV&>(item)));
+                    }
                     else if (nb::isinstance<RmsdCV>(item))
+                    {
                         owned.push_back(std::make_unique<RmsdCV>(nb::cast<const RmsdCV&>(item)));
+                    }
                     else
+                    {
                         throw nb::type_error("Metadynamics: expected DistanceCV, AngleCV, DihedralCV or RmsdCV");
+                    }
                 }
                 new (self) Metadynamics(std::move(owned), height, std::move(sigma), temperature, bias_factor, pace);
             },

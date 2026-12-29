@@ -37,7 +37,7 @@ class Metadynamics : public cpu::Bias
     /// @param pace Positive production calls between hills.
     Metadynamics(std::vector<std::unique_ptr<CollectiveVariable>> cvs, double height, std::vector<double> sigma,
                  double temperature, double bias_factor = 10.0, BigInt pace = 10);
-    Metadynamics(Metadynamics&&);
+    Metadynamics(Metadynamics&&) noexcept;
     ~Metadynamics() override;
 
     /// @return Diagnostic name.

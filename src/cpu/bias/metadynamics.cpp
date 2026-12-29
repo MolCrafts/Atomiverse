@@ -24,7 +24,7 @@ struct Metadynamics::Scratch
     std::vector<double> gradient;
 };
 
-Metadynamics::Metadynamics(Metadynamics&&) = default;
+Metadynamics::Metadynamics(Metadynamics&&) noexcept = default;
 Metadynamics::~Metadynamics() = default;
 
 Metadynamics::Metadynamics(std::vector<std::unique_ptr<CollectiveVariable>> cvs, double height,
@@ -93,8 +93,10 @@ void Metadynamics::destroy(const DestroyContext& /*ctx*/) { owner_ = nullptr; }
 void Metadynamics::invalidate_inputs(InputChange /*change*/, const BuildContext& ctx)
 {
     for (auto& work : scratch_)
+    {
         if (!work.compact && !work.rmsd)
             work.gradient.resize(3ULL * ctx.frame.capacity());
+    }
 }
 
 void Metadynamics::reserve_history(BigInt launches)
@@ -120,7 +122,7 @@ void Metadynamics::update(bool derivatives, bool deposit)
     // Accumulate all moments in one O(hills * ndim) pass, then scale once per axis.
     last_u_ = 0;
     if (derivatives)
-        std::fill(moment_.begin(), moment_.end(), 0.);
+        std::ranges::fill(moment_, 0.);
     for (std::size_t k = 0; k < n_hills(); ++k)
     {
         double norm2 = 0;
@@ -132,8 +134,10 @@ void Metadynamics::update(bool derivatives, bool deposit)
         const double g = heights_[k] * std::exp(-0.5 * norm2);
         last_u_ += g;
         if (derivatives && g != 0) // z may overflow in a vanishing tail.
+        {
             for (std::size_t a = 0; a < ndim(); ++a)
                 moment_[a] += g * z_[a];
+        }
     }
     if (deposit)
     {
@@ -206,8 +210,10 @@ void Metadynamics::apply(const LaunchContext& ctx) const
             const auto* g =
                 work.compact ? tuple.geometry.gradient[i] : work.gradient.data() + 3 * static_cast<std::ptrdiff_t>(i);
             if (stress && !work.compact)
+            {
                 virial.add_pair(frame.span(kAtom_x)[i], frame.span(kAtom_y)[i], frame.span(kAtom_z)[i], scale * g[0],
                                 scale * g[1], scale * g[2]);
+            }
             if (ctx.forces_requested)
             {
                 const int row = work.compact ? tuple.rows[i] : i;
