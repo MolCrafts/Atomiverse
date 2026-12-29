@@ -37,6 +37,7 @@
 ::: ATV::cpu::IonLigand
 ::: ATV::cpu::IonRadial
 ::: ATV::cpu::KSpacePPPM
+::: ATV::cpu::mc::AtomIdentityExchangeMove
 ::: ATV::cpu::mc::ConRotMove
 ::: ATV::cpu::mc::CBMCMove
 ::: ATV::cpu::mc::ExtendedCBMCMove

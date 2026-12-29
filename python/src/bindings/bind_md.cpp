@@ -113,6 +113,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "virtual_sites.h"
 #ifdef ATV_HAS_FEM
+#include "atomiverse/cpu/multiscale/continuum_contact.h"
 #include "atomiverse/cpu/multiscale/continuum_tie.h"
 #include "atomiverse/cpu/multiscale/elastic_solid.h"
 #include "atomiverse/cpu/multiscale/molpy_exchange.h"
@@ -622,6 +623,10 @@ class MdHandle
         {
             driver_.set_neighbor(std::forward<Component>(comp));
         }
+        else if constexpr (std::is_same_v<P, cpu::task::BrownianParams>)
+        {
+            driver_.set_integrator_ref(comp);
+        }
         else if constexpr (std::is_same_v<P, cpu::task::VelocityVerletParams> ||
                            std::is_same_v<P, cpu::task::ParrinelloRahmanNptParams>)
         {
@@ -757,7 +762,7 @@ class MdHandle
         cpu::Frame work = cpu::from_molpy_for_run(*fref, driver_.units().name());
         // Checked before the dispatch: a rank that owns a massless atom would
         // throw alone while the others wait in a collective call. No mirrored
-        // component places a zero-mass site or does without the masses.
+        // component places a zero-mass site.
         cpu::md::internal::require_masses(work, 0, "MD.run");
         const int n_import = work.nlocal();
         std::vector<TagInt> import_tags(static_cast<std::size_t>(std::max(n_import, 0)));
@@ -2330,8 +2335,14 @@ void bind_md(nb::module_& m)
              "Install a whole-system Berendsen thermostat for a local run.")
         .def("set_thermostat", &MdHandle::set_temp_rescale, nb::arg("comp"),
              "Install a deterministic TempRescale thermostat for a local run.")
-        .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::Brownian>, nb::arg("comp"),
-             nb::keep_alive<1, 2>(), "Borrow a Brownian integrator for a local run.")
+        .def(
+            "set_integrator",
+            [](MdHandle& self, cpu::md::Brownian& move) {
+                self.set_categorical("set_integrator",
+                                     cpu::task::BrownianParams{move.dt(), move.D(), move.temperature(), move.seed()},
+                                     move);
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>(), "Borrow a Brownian integrator and retain its task parameters.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::NVELimit>, nb::arg("comp"),
              nb::keep_alive<1, 2>(), "Borrow a displacement-limited Verlet integrator.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::RigidNVT>, nb::arg("comp"),
@@ -2360,6 +2371,9 @@ void bind_md(nb::module_& m)
             "ConfigurationalTemperature observer, borrowed. Not mirrored "
             "into the MPI task payload.")
 #ifdef ATV_HAS_FEM
+        .def(
+            "set_observer", [](MdHandle& self, cpu::ContinuumContact& contact) { self.set_solid_(contact); },
+            nb::arg("comp"), nb::keep_alive<1, 2>(), "Borrow contact with the tetrahedral solid on the frame.")
         .def(
             "set_observer", [](MdHandle& self, cpu::ContinuumTie& tie) { self.set_solid_(tie); }, nb::arg("comp"),
             nb::keep_alive<1, 2>(),

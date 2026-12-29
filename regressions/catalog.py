@@ -275,13 +275,12 @@ def _ewald_group_group(frame, want):
     frame.meta["energy"] = energy
 
 
-def energy_only(energy: Callable[[object], float]):
-    """A method without forces: ``energy(frame)`` [eV]. The forces are its central differences."""
+def energy_only(energy: Callable[[object], float], *, step: float = 0.005):
+    """A method without forces: ``energy(frame)`` [eV]. Fourth-order central differences with step in Å give the forces."""
 
     def solve(frame, want):
         value = energy(frame)
         if FORCE in want:
-            step = 0.005  # [Å], error of order step^4
             for k in "xyz":
                 x, slope = np.array(frame["atoms"][k]), np.zeros(len(frame["atoms"][k]))
                 for i in range(len(x)):
@@ -360,6 +359,18 @@ def _td_dftb_mesh(frame):
     method = dftb2("lattice")
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
     return method.td_casida(frame, 1).energy_ev[0]
+
+
+def _dmet_dimer():
+    return replace(hydrogen(), columns={"group_mask": np.array([1, 2], dtype=np.uint64)}, topology={"bonds": [[0, 1]]})
+
+
+def _hubbard_dmet(frame):
+    return atv.scf.HubbardDMET(t=1.0, u=4.0).calc_energy(frame).e_tot * HARTREE
+
+
+def _dmet(frame):
+    return atv.scf.DMET(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
 def _ghf_cfmm(frame, want):
@@ -489,6 +500,18 @@ def _romp2(frame):
     method = atv.scf.ROMP2(mf)
     method.set_semicanonical(True)
     return method.calc_energy(frame).e_tot * HARTREE
+
+
+def _wb97m_triplet(frame, want):
+    """Neutral triplet methylene avoids the 1/R repulsion of two water cations."""
+    copies = int(np.count_nonzero(frame["atoms"]["atomic_number"] == 6))
+    method = atv.scf.UKS("6-31G*", 5 * copies, 3 * copies, "WB97M", tol=1e-11)
+    method.set_init_guess("minao")
+    if FORCE in want:
+        method.calc_forces(frame)
+    else:
+        method.calc_energy(frame)
+    assert method.converged()
 
 
 def _wb97x():
@@ -781,6 +804,22 @@ def _electrode_xy_images(frame, want):
     bo.add_electrode(1, -0.5)
     bo.add_electrode(2, 0.5, 0.65)
     _start(frame, atv.md.ChargingWork([1, 2], [-0.5, 0.5]), observers=(bo,))
+
+
+def _continuum_contact(frame, want):
+    """Two atoms penetrate the flat top at z=5.1, one lies above it."""
+    nodes, elements = molpy.Block(), molpy.Block()
+    corners = np.array([[2, 1, 5.1], [6, 11, 5.1], [12, 1, 5.1], [6, 5, 1]])
+    for axis, column in zip("xyz", corners.T, strict=True):
+        nodes[axis] = column.copy()
+        nodes["u" + axis] = np.zeros(4)
+        nodes["u" + axis + "_load"] = np.zeros(4)
+        nodes["u" + axis + "_held"] = np.ones(4, dtype=np.int32)
+    elements["nodes"] = np.array([[0, 1, 2, 3]], dtype=np.uint64)
+    frame["nodes"], frame["elements"] = nodes, elements
+    _start(
+        frame, atv.potentials.pair.LJCut(0.0, 1.0, 5.0), units="lj", observers=(atv.multiscale.ContinuumContact(8.0),)
+    )
 
 
 def _attach_bar(frame, load=0.0):
@@ -1503,6 +1542,7 @@ METHODS = [
     Method("euler-bernoulli-beam", three_atoms, _euler_bernoulli_beam, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("thin-shell", three_atoms, _thin_shell, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("electrode-xy-images", electrode_plates, _electrode_xy_images, frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
+    Method("continuum-contact", three_atoms, _continuum_contact, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-group-group", salt, _ewald_group_group, frozenset({FORCE, SYMMETRY}), _PAIRS),
@@ -1531,6 +1571,8 @@ METHODS = [
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
+    # The third singlet is coupled. A finer stencil resolves its curvature under rotations.
+    Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
@@ -1564,6 +1606,8 @@ METHODS = [
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("dmet", _dmet_dimer, energy_only(_dmet), frozenset({SYMMETRY}), (_HF,)),
+    Method("hubbard-dmet", _dmet_dimer, energy_only(_hubbard_dmet), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rks-def2-msvp", water, evaluator(lambda: atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
     Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
@@ -1578,6 +1622,9 @@ METHODS = [
     Method("sf-tda", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDA, 3)), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),
     Method("local-cc", water_pair, energy_only(_local_cc), frozenset({SYMMETRY}), (_HF,)),
+    Method("wb97m", water, evaluator(lambda: atv.scf.RKS("6-31G*", "WB97M", tol=1e-11)), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
+    Method("wb97m-cation", water, evaluator(lambda: atv.scf.UKS("6-31G*", 5, 4, "WB97M", charge=1, tol=1e-11)), frozenset({SYMMETRY}), (_HF,), grid=3e-4),
+    Method("wb97m-triplet", _methylene, _wb97m_triplet, frozenset({SIZE}), (_HF,), grid=3e-4),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("ubse", water, energy_only(_ubse), frozenset({SYMMETRY}), (_HF,)),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),

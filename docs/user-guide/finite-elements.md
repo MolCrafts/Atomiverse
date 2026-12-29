@@ -471,7 +471,7 @@ The Frame of the atoms also holds the mesh and the ties:
 |---|---|---|
 | `nodes` | as above | position, `ux` `uy` `uz` with their `_load` and `_held` |
 | | `vx`, `vy`, `vz` | velocity |
-| | `fx`, `fy`, `fz` | force of the ties, written at every force evaluation |
+| | `fx`, `fy`, `fz` | combined tie and contact force, written at every force evaluation |
 | `elements` | `nodes` | node rows |
 | `ties` | `atom` | tag of the tied atom |
 | | `nodes`, `weights` | nodes that carry its point, and their weights |
@@ -594,3 +594,67 @@ setter; nothing else changes. A new element is only a table: its nodes, the
 monomials that its shape functions span, quadrature points, faces and sides.
 `Element` works out the shape functions. The
 [API reference](../api/finite-elements.md) lists what each has to provide.
+
+## Slide over a moving surface
+
+Use `atv.multiscale.ContinuumContact(stiffness=k)` for frictionless point
+contact. Give a closed, conforming mesh of positively oriented linear
+tetrahedra and all three displacements. Faces shared by two elements are
+internal. The mesh and atoms must be in the same periodic image. Use one
+rank and a single Verlet timestep short enough to resolve the penalty.
+
+At every force evaluation an interior atom at $x$ projects onto the closest
+exterior point $q$ of the displaced mesh, including edges and vertices.
+The read-only property `contact.stiffness` gives $k>0$ in energy per length
+squared. The energy is $k|q-x|^2/2$ and the atom feels $F=k(q-x)$.
+A face node with barycentric weight $w_a$ receives
+$-w_a F$. Sliding changes the weights. An atom on or outside the surface
+has zero contact energy and force. There is no radius or adhesion.
+When several closest points exist, the gradient can jump. The first face
+in lexicographic order of sorted node indices supplies the force.
+
+The nodal `fx`, `fy`, `fz` include any tie reactions. With no external
+loads or supports the combined momentum of the atoms and nodes is conserved.
+The contact virial is $(x-q)\otimes F$. Omit `ElasticSolid` to hold the
+mesh fixed and read the reactions after `run(frame, 0)`.
+
+Here the atom starts 1/8 below the top of a square pyramid. The two
+triangles meet directly above it, so it pushes on their common edge once.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms, nodes, elements = molpy.Block(), molpy.Block(), molpy.Block()
+vertices = np.array([[4, 4, 10], [8, 4, 10], [8, 8, 10], [4, 8, 10], [6, 6, 6]], dtype=float)
+for d, axis in enumerate("xyz"):
+    atoms[axis] = np.array([(6.0, 6.0, 9.875)[d]])
+    atoms["v" + axis] = np.zeros(1)
+    nodes[axis] = vertices[:, d].copy()
+    nodes["u" + axis] = np.zeros(5)
+    nodes["u" + axis + "_load"] = np.zeros(5)
+    nodes["u" + axis + "_held"] = np.zeros(5, dtype=np.int32)
+atoms["mass"] = np.ones(1)
+atoms["type_id"] = np.zeros(1, dtype=np.uint64)
+elements["nodes"] = np.array([[0, 2, 1, 4], [0, 3, 2, 4]], dtype=np.uint64)
+frame["atoms"], frame["nodes"], frame["elements"] = atoms, nodes, elements
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "lj"
+
+solid = atv.multiscale.ElasticSolid(density=0.375)
+solid.set_element(atv.finite_element.LinearTetrahedron())
+solid.set_weak_form(atv.finite_element.Elasticity(2.0, 0.25))
+contact = atv.multiscale.ContinuumContact(stiffness=8.0)
+assert contact.stiffness == 8.0
+sim = atv.md.MD(units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.5))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+sim.set_observer(solid)
+sim.set_observer(contact)
+sim.run(frame, 0)
+print(contact.last_energy, frame["atoms"]["fz"][0])  # 0.0625 1.0
+sim.run(frame, 100)
+```

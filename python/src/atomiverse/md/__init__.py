@@ -75,7 +75,9 @@ def _device_types(cpu_name: str, cuda_name: str) -> dict[type, str]:
 
 
 #: Components that couple the atoms to a solid; absent from a build without FEM.
-_SOLID_TYPES = tuple(getattr(_cpp, name) for name in ("ContinuumTie", "ElasticSolid") if hasattr(_cpp, name))
+_SOLID_TYPES = tuple(
+    getattr(_cpp, name) for name in ("ContinuumContact", "ContinuumTie", "ElasticSolid") if hasattr(_cpp, name)
+)
 
 #: The live (borrowed) components of thermostatted NEMD, by device.
 _GEAR_PC_TYPES = _device_types("GearPC", "_CudaGearPC")
@@ -243,8 +245,10 @@ class MD:
         thermostats peculiar velocities. Do not add a thermostat beside it.
         It runs on CPU and CUDA. The MPI launcher cannot carry it.
         ``Brownian(dt, D, temperature=300, seed=1)`` moves positions with
-        Gaussian noise and force drift. Use it without a thermostat or
-        MPI task launcher. Velocities are unchanged.
+        Gaussian noise of variance ``2 D dt`` per coordinate and drift
+        ``D F dt / (k_B T)``. Velocities stay unchanged. Supply positive
+        masses, distinct tags and no thermostat. Under the MPI launcher,
+        submit all steps in one call to preserve the noise sequence.
 
         ``GearPC`` (fifth-order Gear predictor-corrector) replaces it too,
         with its thermostat — none, ``GaussThermostat`` or
@@ -580,8 +584,8 @@ class MD:
         read the last evaluation (``temperature``, ``force_sq``,
         ``laplacian``) and the run's ``T_CONF`` (``mean_temperature``) on the
         object. Every force term must then supply its curvature.
-        ``ElasticSolid`` and ``ContinuumTie`` (borrowed, CPU only) move a solid
-        with the atoms; see ``help(atomiverse.multiscale)``.
+        ``ElasticSolid``, ``ContinuumTie`` and ``ContinuumContact`` (borrowed, CPU only)
+        couple a solid to atoms by ties or frictionless contact. See ``help(atomiverse.multiscale)``.
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
@@ -696,7 +700,7 @@ class MD:
                 "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
-                "ElasticSolid or ContinuumTie, got "
+                "ElasticSolid, ContinuumTie or ContinuumContact, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
@@ -970,8 +974,9 @@ class MD:
         The next run refreshes the boundary force before the first kick.
         The integrator's timestep takes precedence over the field's dt.
 
-        On both devices a ``run`` on the frame the previous one returned,
-        unedited, continues that trajectory: the
+        The MPI launcher creates a new driver for each call, restarting
+        the step counter. For a local run on either device, passing the
+        unedited frame the previous call returned continues the trajectory. The
         integrator's history and thermostat variables (Gear history, ξ,
         Nosé–Hoover chains), the step count and the recorders' step axis
         carry over. Editing that frame between runs restarts what depends
