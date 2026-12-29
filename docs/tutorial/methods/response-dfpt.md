@@ -21,7 +21,7 @@ dispersions are on [response-phonons.md](response-phonons.md#fd-phonon-supercell
 Record of the comparison with the reference program: [`regressions/response/dfpt/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/dfpt).
 Every section requires the PW module (`ATV_BUILD_PW=ON`).
 
-## Python at Γ
+## Python at Γ and finite q
 
 Run this example from the repository root with the PW extension installed.
 The phonon wavevector is Γ even though the electronic mesh has eight points.
@@ -30,7 +30,7 @@ One call solves the ground state and all six displacement responses.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import PW, DfptPhonon, MonkhorstPack, UpfPseudopotential
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -41,14 +41,14 @@ atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box(molpy.core.Cell.matrix([[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]))
 
-si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
-pw = PW(potentials=[si], ecut_ry=10.0, xc="LSDA")
-pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
+si = atv.pw.UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = atv.pw.PW(potentials=[si], ecut_ry=10.0, xc="LSDA")
+pw.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True, time_reversal=False))
 pw.set_smearing("none")
 pw.set_grid([20, 20, 20])
 pw.set_convergence(1e-10)
 pw.set_max_iter(200)
-phonon = DfptPhonon()
+phonon = atv.pw.DfptPhonon()
 phonon.set_mixing(0.7)
 result = phonon.compute(pw, frame)
 if not (result.scf_converged and result.response_converged):
@@ -58,8 +58,27 @@ print(result.force_constants[0, 3])  # Si 0 x, Si 1 x
 ```
 
 Use pure LDA or GGA and norm-conserving potentials without a nonlinear
-core correction. Python
-keeps the wavevector at Γ. Use `set_convergence` and `set_max_iter` for
+core correction. For a finite wavevector, keep fixed occupations and supply
+three finite coordinates in the reciprocal basis of the input cell.
+The read-only `q_frac` property returns a copy.
+
+```python
+phonon.set_q((0.13, 0.21, 0.0))
+wave = phonon.compute(pw, frame)
+if not (wave.scf_converged and wave.response_converged):
+    raise RuntimeError("Unconverged finite-q phonons")
+C = wave.force_constants + 1j * wave.force_constants_imag
+print(phonon.q_frac, C[0, 3], wave.max_asymmetry)
+phonon.set_q((0.0, 0.0, 0.0))  # return to Gamma
+```
+
+For a small commensurate supercell the electronic mesh and explicit FFT grid
+apply to the expanded cell. For example, at `(0.5, 0, 0)` use a Γ-centered
+`(1, 2, 2)` electronic mesh and `pw.set_grid([40, 20, 20])` to match the
+primitive settings above. The direct path uses the input cell and the full
+electronic mesh. Neither path adds a nonanalytic LO–TO correction.
+
+Use `set_convergence` and `set_max_iter` for
 density convergence, and `set_cg` for the inner linear solves, whose tolerance
 is 1/100 of the density tolerance unless given.
 The input Frame stays unchanged.
@@ -83,20 +102,16 @@ print(metal.frequencies[3:])  # optical triplet near 411 cm⁻¹
 
 MP1 keeps negative occupations and shifts the chemical potential across
 the entire k mesh to conserve charge. Spin-polarized MP, higher orders and
-finite-q MP are excluded. Gaussian and MP1 require every
-inner CG solve to succeed for `response_converged` to be true.
-
-For fixed occupations, check the log for `CG not converged` warnings even
-when both flags are true. The flag covers the outer density iteration. If you see one, increase
-`max_iter` in `phonon.set_cg` and rerun at the same CG tolerance. Use the frequencies
-and force constants only once both flags are true and the warnings are gone.
+finite-q MP are excluded. For every filling, `response_converged` requires
+convergence of all response densities and every inner CG solve. If a linear
+solve stalls, increase `max_iter` in `phonon.set_cg` and repeat.
 
 Each result array is an independent NumPy copy. The sorted frequencies
 (cm⁻¹) use tabulated atomic masses and negative signs for imaginary modes.
 No acoustic sum rule is imposed. Both axes of the unweighted force constants
 (eV/Å²) use `3 * atom + axis` with zero-based x, y, z order.
 `force_constants_imag` is zero at Γ. Inspect `max_asymmetry` for the largest
-half-difference between transposed entries before symmetrization.
+half-difference between conjugate-transposed entries before symmetrization.
 
 ## Common setup
 
@@ -156,11 +171,24 @@ commensurate \(\mathbf{q}\):
    `PhononDispersion::frequencies_at_q` at `q_frac` of the **primitive** cell.
 5. Mass-weight and report the primitive \(3N\) branches.
 
-The direct path solves finite-\(q\) Sternheimer on the primitive cell with
-Bloch phases in the Ewald second derivatives (+ ASR) and returns a complex
-Hermitian \(C(\mathbf{q})\); the response density uses the single-\(q\)
-convention (the conjugate sector lives at \(-\mathbf{q}\); no extra TR factor
-of 2). `PW::set_spin(true)` gives the spin-resolved response.
+In the lattice gauge,
+\(C_{ij}(q)=\sum_R\Phi(0i,Rj)\exp(2\pi i q_{\rm frac}\cdot R)\)
+for integer cell translations \(R\). Thus \(C(-q)=C(q)^*\) and
+\(C(q)=C(q)^\dagger\). The direct path solves for the orbital response at
+\(k+q\). Changing \(k\) to \(-k\) in the bra derivative makes it equal to
+the ket derivative on the full time-reversal paired mesh. The complex
+density response is therefore
+\[
+\delta n_q=\frac{2}{\Omega}\sum_{nk} w_k f_{nk} u_{nk}^*\Delta u_{nk,q}.
+\]
+The occupations include spin. The same factor multiplies the nonlocal
+contraction \(\langle\partial_i V\,u|\Delta_j u\rangle\).
+First derivatives use \(G+q\), while two derivatives on the same ionic
+potential carry opposite wavevectors and use \(G\). In the reciprocal
+Ewald sum this gives \(A_{ij}(q)-\delta_{ij}\sum_l A_{il}(0)\), where
+\(A\) differentiates the two charge factors separately. Real-space
+self images contribute the screened Coulomb Hessian times
+\(1-\exp(i\mathbf q\cdot\mathbf R)\).
 
 **XC kernel.** Pure LDA keeps a local \(f_{\mathrm{xc}}\) table. Pure GGA
 (`XCType::PBE` and siblings with `hybrid_exchange_fraction == 0`) applies
@@ -242,7 +270,7 @@ separate `PW` run stays eV on `kEnergy`).
 | \(C\), \(\mathrm{Re}\,C(q)\) | `force_constants`, shape \([3N,3N]\), index `3·I + α` | eV/Å² |
 | \(\mathrm{Im}\,C(q)\) | `force_constants_imag` (≈0 at Γ) | eV/Å² |
 | \(\max\lvert C-C^\dagger\rvert/2\) | `max_asymmetry` (before Hermitian projection) | eV/Å² |
-| — | `scf_converged`, `response_converged` (ground state and outer density convergence for all \(3N\) perturbations) | bool |
+| — | `scf_converged`, `response_converged` (ground state, inner CG and density convergence for all \(3N\) perturbations) | bool |
 
 ### Common system and code
 

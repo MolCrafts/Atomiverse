@@ -820,9 +820,7 @@ void bind_pw(nb::module_& m)
         .def_ro("n_atoms", &DfptPhononResult::n_atoms)
         .def_ro("scf_converged", &DfptPhononResult::scf_converged)
         .def_ro("response_converged", &DfptPhononResult::response_converged,
-                "All 3N response densities converged. Gaussian and MP1 also "
-                "require converged inner CG solves. Check CG warnings for "
-                "fixed occupations.")
+                "All response densities and inner CG solves converged.")
         .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
                 "Maximum half-difference from the adjoint before "
                 "symmetrization [eV/Å²].")
@@ -890,7 +888,7 @@ void bind_pw(nb::module_& m)
             "the periodic Frame. For restricted Gaussian or MP1 "
             "converge method.set_extra_bands. "
             "No acoustic sum rule is imposed. Check both convergence flags "
-            "and the log for inner CG warnings.");
+            "before using the result.");
 #else
     (void)m;
 #endif

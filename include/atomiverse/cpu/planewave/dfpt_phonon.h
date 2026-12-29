@@ -79,11 +79,7 @@ struct DfptPhononResult
     /// @brief Whether the ground-state SCF converged.
     bool scf_converged = false;
 
-    /// @brief Whether every one of the `3N` response SCFs converged.
-    /// The Γ solver also requires all inner CG solves to converge for
-    /// restricted smearing. This includes the commensurate
-    /// supercell Γ path. For direct finite-q calculations, check
-    /// the log for CG warnings even when this flag is true.
+    /// @brief Whether all response densities and every inner CG solve converged.
     bool response_converged = false;
 
     /// @brief Max |C − C†|/2 before Hermitian projection [eV/Å²].

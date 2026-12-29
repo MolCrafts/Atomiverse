@@ -803,6 +803,82 @@ class TestDfptPhonon:
         with pytest.raises(AttributeError):
             calc.q_frac = [0.5, 0.0, 0.0]
 
+    def test_set_q_checks_before_replacing(self):
+        calc = atv.pw.DfptPhonon()
+        np.testing.assert_array_equal(calc.q_frac, [0, 0, 0])
+        q = (0.13, -0.21, 0.0)
+        calc.set_q(q)
+        copy = calc.q_frac
+        copy[0] = 1.0
+        for bad in ((0, 1), (1, 2, 3, 4)):
+            with pytest.raises(TypeError):
+                calc.set_q(bad)
+        for value in (np.nan, np.inf, -np.inf):
+            with pytest.raises(ValueError, match="finite"):
+                calc.set_q((0, 0, value))
+        np.testing.assert_array_equal(calc.q_frac, q)
+
+    @pytest.mark.parametrize("kind", ["gaussian", "methfessel_paxton", "fermi_dirac"])
+    def test_compute_requires_fixed_filling_at_finite_q(self, kind):
+        pw = _si2_method()
+        pw.set_smearing(kind)
+        calc = atv.pw.DfptPhonon()
+        calc.set_q((0.5, 0, 0))
+        with pytest.raises(ValueError, match="fixed occupations"):
+            calc.compute(pw, _si2_frame(0.0))
+
+    # QE 7.6 pw.x + ph.x, Si_lda_nc.upf, 5.43 Å fcc diamond, fixed SLA VWN,
+    # 10/40 Ry, 4 bands, no symmetry, 2³ Γ-centered k, FFT 20³, Si 28.085 u.
+    # conv_thr=1e-12, diago_thr_init=1e-13, tr2_ph=1e-14, no ASR or dielectric term.
+    # si.dyn atom-pair rows, xyz within atom, real + i imaginary, multiplied by
+    # 13.605693122994 / 0.529177210903². Optical freq lines in ascending cm⁻¹.
+    @pytest.mark.parametrize(
+        "index, q, optical",
+        [
+            (0, (0, 0, 0), [580.024916, 580.024951, 580.025365]),
+            (1, (0.5, 0, 0), [422.987204, 480.335176, 480.335275]),
+            (2, (0.13, 0.21, 0), [492.794466, 517.752077, 523.456229]),
+            (3, (-0.13, -0.21, 0), [492.794466, 517.752077, 523.456229]),
+        ],
+    )
+    def test_compute_fixed_q(self, index, q, optical):
+        data = Path(__file__).resolve().parents[2] / "tests/data"
+        ref = np.load(data / "reference/pw_dfpt_q.npy")[index]
+        upf = atv.pw.UpfPseudopotential(str(data / "pw/Si_lda_nc.upf"))
+        pw = atv.pw.PW(potentials=[upf], ecut_ry=10, xc="LSDA")
+        scale = 2 if index == 1 else 1
+        pw.set_grid([20 * scale, 20, 20])
+        pw.set_k_points(atv.pw.MonkhorstPack((2 // scale, 2, 2), gamma_centered=True, time_reversal=False))
+        pw.set_convergence(1e-10)
+        pw.set_max_iter(200)
+        pw.set_smearing("none")
+        calc = atv.pw.DfptPhonon()
+        calc.set_mixing(0.7)
+        calc.set_q(q)
+        frame = _si2_frame(0.0)
+        frame.meta["energy"] = 42.0
+        result = calc.compute(pw, frame)
+        assert result.scf_converged and result.response_converged
+        assert result.max_asymmetry <= 1e-3
+        assert frame.meta["energy"] == 42.0
+        matrix = result.force_constants + 1j * result.force_constants_imag
+        np.testing.assert_allclose(matrix, matrix.conj().T, atol=1e-12, rtol=0)
+        np.testing.assert_allclose(matrix, ref, atol=1e-3, rtol=0)
+        np.testing.assert_allclose(result.frequencies[3:], optical, atol=1, rtol=0)
+        if index >= 2:
+            assert np.max(abs(matrix.imag)) > 0.1
+        if index == 0:
+            # Final ! total energy / 2 [Ha] on the primitive mesh.
+            assert pw.calc_energy(frame).energy_ha == pytest.approx(-7.805172795, abs=1e-5, rel=0)
+
+    def test_compute_reports_stalled_fixed_cg(self):
+        pw = _si2_method("LSDA")
+        pw.set_smearing("none")
+        calc = atv.pw.DfptPhonon()
+        calc.set_convergence(1.0)
+        calc.set_cg(1, 1e-10)
+        assert not calc.compute(pw, _si2_frame(0.0)).response_converged
+
     @pytest.mark.parametrize(
         "kind, spin, order, message",
         [

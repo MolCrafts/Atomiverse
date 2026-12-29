@@ -7,10 +7,10 @@
 ///
 ///   C[Iα][Jβ] = C_ion (analytic Ewald Hessian)
 ///             + Σ_{k,i} w f ⟨ψ_i|∂²V_ext^{(I)}/∂R_α∂R_β|ψ_i⟩ δ_IJ
-///             + Σ_{k,i} w f p ⟨Δψ_i^{(Jβ)}|∂V_ext^{(Iα)}|ψ_i⟩,
+///             + 2 Σ_{k,i} w f ⟨∂V_ext^{(Iα)} ψ_i|Δψ_i^{(Jβ)}⟩.
 ///
-/// p = 2 at Γ, where Δψ also stands for its time-reversed partner and the
-/// result is real, else 1. Δψ solves the self-consistent Sternheimer response
+/// Time reversal maps the bra variation to the ket variation on the full
+/// k mesh even at finite q. At Γ take the real part. The response satisfies
 /// `P_c (H − ε_i) P_c |Δψ⟩ = −P_c (ΔV_bare + ΔV_H[Δn] + K_xc[Δn])|ψ_i⟩`
 /// solved by conduction-space projected preconditioned CG. Pure LDA uses a
 /// local \(f_{\mathrm{xc}}\) table; pure GGA applies \(K_{\mathrm{xc}}\) by
@@ -152,12 +152,6 @@ void grid_to_sphere(const PWWorkspace& ws, const GVectorList& gv0, const Scalar*
         fg[ig] *= inv_nr;
 }
 
-std::complex<AccReal> im_l_factor(int l)
-{
-    const auto phase = minus_i_power(l); // (−i)^l, throws for l > 3
-    return {phase.re, phase.im};
-}
-
 /// Per-(band, atom, projector, m) KB contraction bundle on the bound
 /// k-sphere: c = ⟨β|ψ⟩, s_α = Σ q_α β*ψ (∂c/∂R_α = i s_α) and the six
 /// second-moment sums t_αβ = Σ q_α q_β β*ψ (∂²c/∂R_α∂R_β = −t_αβ).
@@ -175,36 +169,14 @@ void kb_moments(PWProjectorView ws, std::size_t ia, std::size_t ip, const Cx* ps
 {
     const auto& gv = ws.modes;
     const auto& proj = ws.projectors[ia][ip];
-    const int l = proj.l;
-    const int nm = n_m_for_l(l);
-    const AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(ws.volume);
-    const auto im_l = im_l_factor(l);
-    const AccReal ax = ws.positions[ia][0];
-    const AccReal ay = ws.positions[ia][1];
-    const AccReal az = ws.positions[ia][2];
-
+    const int nm = n_m_for_l(proj.l);
     out.assign(static_cast<std::size_t>(nm), KbMoments{});
-    std::vector<AccReal> ylm(static_cast<std::size_t>(nm));
-
-    for (int ig = 0; ig < ws.modes.count(); ++ig)
+    for (int ig = 0; ig < gv.count(); ++ig)
     {
-        const AccReal fl = proj.f_G[ig];
-        if (fl == static_cast<AccReal>(0))
-            continue;
-        const AccReal qx = gv.g[ig][0] + gv.kvec[0];
-        const AccReal qy = gv.g[ig][1] + gv.kvec[1];
-        const AccReal qz = gv.g[ig][2] + gv.kvec[2];
-        const AccReal qr = std::sqrt(qx * qx + qy * qy + qz * qz);
-        const AccReal phase = qx * ax + qy * ay + qz * az;
-        const AccReal cos_p = std::cos(phase);
-        const AccReal sin_p = std::sin(phase);
-        compute_ylm(qx, qy, qz, qr, l, ylm.data());
-        const AccReal q[3] = {qx, qy, qz};
-
+        const Vec3 q = gv.g[ig] + gv.kvec;
         for (int m = 0; m < nm; ++m)
         {
-            const Cx beta = pref * im_l * ylm[static_cast<std::size_t>(m)] * fl * Cx(cos_p, -sin_p);
-            const Cx bp = std::conj(beta) * psi[ig];
+            const Cx bp = std::conj(proj.beta_G(m, ig)) * psi[ig];
             auto& mo = out[static_cast<std::size_t>(m)];
             mo.c += bp;
             for (int a = 0; a < 3; ++a)
@@ -242,11 +214,6 @@ void add_dnl_psi(PWProjectorView ws_k, PWProjectorView ws_kq, std::size_t ia, in
     if (ws_kq.projectors.empty() || ia >= ws_kq.projectors.size())
         return;
     const auto& gv_kq = ws_kq.modes;
-    const AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(ws_kq.volume);
-    const AccReal ax = ws_kq.positions[ia][0];
-    const AccReal ay = ws_kq.positions[ia][1];
-    const AccReal az = ws_kq.positions[ia][2];
-
     std::vector<KbMoments> mo;
     const std::size_t nproj = std::min(ws_k.projectors[ia].size(), ws_kq.projectors[ia].size());
     for (std::size_t ip = 0; ip < nproj; ++ip)
@@ -256,29 +223,14 @@ void add_dnl_psi(PWProjectorView ws_k, PWProjectorView ws_kq, std::size_t ia, in
         const AccReal D = proj_k.d;
         if (D == static_cast<AccReal>(0))
             continue;
-        const int l = proj_k.l;
-        const int nm = n_m_for_l(l);
-        const auto im_l = im_l_factor(l);
+        const int nm = n_m_for_l(proj_k.l);
         kb_moments(ws_k, ia, ip, psi_k, /*want_t=*/false, mo);
-
-        std::vector<AccReal> ylm(static_cast<std::size_t>(nm));
-        for (int ig = 0; ig < ws_kq.modes.count(); ++ig)
+        for (int ig = 0; ig < gv_kq.count(); ++ig)
         {
-            const AccReal fl = proj_kq.f_G[ig];
-            if (fl == static_cast<AccReal>(0))
-                continue;
-            const AccReal qx = gv_kq.g[ig][0] + gv_kq.kvec[0];
-            const AccReal qy = gv_kq.g[ig][1] + gv_kq.kvec[1];
-            const AccReal qz = gv_kq.g[ig][2] + gv_kq.kvec[2];
-            const AccReal qr = std::sqrt(qx * qx + qy * qy + qz * qz);
-            const AccReal q[3] = {qx, qy, qz};
-            const AccReal phase = qx * ax + qy * ay + qz * az;
-            const AccReal cos_p = std::cos(phase);
-            const AccReal sin_p = std::sin(phase);
-            compute_ylm(qx, qy, qz, qr, l, ylm.data());
+            const Vec3 q = gv_kq.g[ig] + gv_kq.kvec;
             for (int m = 0; m < nm; ++m)
             {
-                const Cx beta = pref * im_l * ylm[static_cast<std::size_t>(m)] * fl * Cx(cos_p, -sin_p);
+                const Cx beta = proj_kq.beta_G(m, ig);
                 const auto& mm = mo[static_cast<std::size_t>(m)];
                 out_kq[ig] += Cx(0, 1) * D * beta * (mm.s[alpha] - q[alpha] * mm.c);
             }
@@ -471,7 +423,7 @@ void add_real_space_pairs(CoordinateMatrix<Scalar>& C, const IonLattice& ions, c
     }
 }
 
-/// An atom and its own images: Σ_{L≠0} Φ(L)(e^{iq·L} − 1), zero at q = 0.
+/// An atom and its own images: Σ_{L≠0} Φ(L)(1 − e^{iq·L}), zero at q = 0.
 void add_real_space_self(CoordinateMatrix<Cx>& C, const IonLattice& ions, const Vec3& q)
 {
     for (int i = 0; i < ions.count(); ++i)
@@ -483,16 +435,15 @@ void add_real_space_self(CoordinateMatrix<Cx>& C, const IonLattice& ions, const 
             if (!curvature)
                 return;
             const AccReal angle = q.dot(L);
-            const Cx change = Cx(std::cos(angle), std::sin(angle)) - Cx(1, 0);
+            const Cx change = Cx(1, 0) - Cx(std::cos(angle), std::sin(angle));
             for (int ab = 0; ab < 9; ++ab)
                 C(3 * i + ab / 3, 3 * i + ab % 3) += zz * (*curvature)[ab] * change;
         });
     }
 }
 
-/// Reciprocal space over K = G + q ≠ 0 with |K| below the ionic cutoff:
-/// (4π/Ω) e^{−K²/4α²}/K² Z_i Z_j K_a K_b e^{iK·(R_i−R_j)}. The same-atom blocks
-/// follow from the acoustic sum rule.
+/// Differentiating opposite charge factors gives A_ij(q) at K = G + q.
+/// Twice on one factor gives −δ_ij Σ_l A_il(0). At Γ the self terms cancel.
 template <class Scalar>
 void add_reciprocal_space(CoordinateMatrix<Scalar>& C, const IonLattice& ions, const Vec3& q)
 {
@@ -501,15 +452,15 @@ void add_reciprocal_space(CoordinateMatrix<Scalar>& C, const IonLattice& ions, c
     const AccReal four_alpha2 = static_cast<AccReal>(4) * alpha * alpha;
     const AccReal scale = static_cast<AccReal>(4) * static_cast<AccReal>(units::pi) / ions.box.volume();
     const auto recip = ions.box.recip_cell();
-    for_each_image(ions.reciprocal_range(cutoff + q.norm()), [&](int h, int k, int l) {
-        const Vec3 K = lattice_vector(recip, h, k, l) + q;
+    constexpr bool gamma = std::is_same_v<Scalar, AccReal>;
+    const auto accumulate = [&](const Vec3& K, bool onsite) {
         const AccReal k2 = K.norm_squared();
         if (k2 < static_cast<AccReal>(1e-16) || k2 > cutoff * cutoff)
             return;
         const AccReal coeff = scale * std::exp(-k2 / four_alpha2) / k2;
         for (int i = 0; i < ions.count(); ++i)
         {
-            for (int j = i + 1; j < ions.count(); ++j)
+            for (int j = gamma ? i + 1 : i; j < ions.count(); ++j)
             {
                 const AccReal angle = K.dot(ions.separation(i, j));
                 const Scalar fac =
@@ -519,14 +470,28 @@ void add_reciprocal_space(CoordinateMatrix<Scalar>& C, const IonLattice& ions, c
                     for (int b = 0; b < 3; ++b)
                     {
                         const Scalar val = fac * K[a] * K[b];
-                        C(3 * i + a, 3 * j + b) += val;
-                        C(3 * j + a, 3 * i + b) += conjugate(val);
-                        C(3 * i + a, 3 * i + b) -= val;
-                        C(3 * j + a, 3 * j + b) -= conjugate(val);
+                        if (!onsite)
+                        {
+                            C(3 * i + a, 3 * j + b) += val;
+                            if (j != i)
+                                C(3 * j + a, 3 * i + b) += conjugate(val);
+                        }
+                        if (gamma || onsite)
+                        {
+                            C(3 * i + a, 3 * i + b) -= val;
+                            if (j != i)
+                                C(3 * j + a, 3 * j + b) -= conjugate(val);
+                        }
                     }
                 }
             }
         }
+    };
+    for_each_image(ions.reciprocal_range(cutoff + q.norm()), [&](int h, int k, int l) {
+        const Vec3 G = lattice_vector(recip, h, k, l);
+        accumulate(G + q, false);
+        if constexpr (!gamma)
+            accumulate(G, true);
     });
 }
 
@@ -984,25 +949,25 @@ std::vector<std::vector<Scalar>> bare_local_perturbations(const PWWorkspace& ws,
 }
 
 /// Same-atom second derivative of the local potential in the ground-state
-/// density: −Ω Σ_G K_a K_b ρ*(G) v(K) e^{−iK·R}.
+/// density: −Ω Σ_G G_a G_b ρ*(G) v(G) e^{−iG·R}.
 template <class Scalar>
-void add_local_curvature(CoordinateMatrix<Scalar>& C, const PWWorkspace& ws, const GVectorList& shifted,
+void add_local_curvature(CoordinateMatrix<Scalar>& C, const PWWorkspace& ws, const GVectorList& modes,
                          const PWIons& ions, std::span<const std::vector<AccReal>> form_factors)
 {
     for (std::size_t ia = 0; ia < ions.atom_species.size(); ++ia)
     {
         const auto& v = form_factors[ions.atom_species[ia]];
         const int first = 3 * static_cast<int>(ia);
-        for (int ig = 0; ig < shifted.count(); ++ig)
+        for (int ig = 0; ig < modes.count(); ++ig)
         {
-            const Vec3& K = shifted.g[ig];
-            const AccReal phase = K.dot(ws.atom_pos_bohr[ia]);
+            const Vec3& G = modes.g[ig];
+            const AccReal phase = G.dot(ws.atom_pos_bohr[ia]);
             const auto term =
                 component<Scalar>(std::conj(Cx(ws.rho_G[ig])) * (v[ig] * Cx(std::cos(phase), -std::sin(phase))));
             for (int a = 0; a < 3; ++a)
             {
                 for (int b = 0; b < 3; ++b)
-                    C(first + a, first + b) -= ws.omega * K[a] * K[b] * term;
+                    C(first + a, first + b) -= ws.omega * G[a] * G[b] * term;
             }
         }
     }
@@ -1039,7 +1004,7 @@ void add_nonlocal_curvature(CoordinateMatrix<Scalar>& C, const PWProjectorView& 
 }
 
 /// Column @p mu of the projector response of one band:
-/// w ⟨Δψ^{(μ)}|∂V_nl^{(ν)}|ψ⟩ for every coordinate ν.
+/// w ⟨∂V_nl^{(ν)} ψ|Δψ^{(μ)}⟩ for every coordinate ν.
 template <class Scalar>
 void add_nonlocal_response(CoordinateMatrix<Scalar>& C, int mu, const PWProjectorView& kb, const PWProjectorView& kb_q,
                            const Cx* psi, const Cx* dpsi, AccReal weight)
@@ -1064,7 +1029,7 @@ void add_nonlocal_response(CoordinateMatrix<Scalar>& C, int mu, const PWProjecto
                     const Cx element =
                         Cx(0, 1) * coupling *
                         (std::conj(response[m].c) * moments[m].s[b] - std::conj(response[m].s[b]) * moments[m].c);
-                    C(3 * static_cast<int>(ia) + b, mu) += weight * component<Scalar>(element);
+                    C(3 * static_cast<int>(ia) + b, mu) += weight * component<Scalar>(std::conj(element));
                 }
             }
         }
@@ -1100,10 +1065,6 @@ class FrozenGroundState
         cpu::Box box;
         box.set_cell(frame.box.cell() * static_cast<AccReal>(units::kAngstromInBohr));
         const Vec3 q = cartesian_q(box, q_frac);
-        // Δψ at q = 0 also stands for its time-reversed partner. At finite q
-        // the partner is the separate perturbation −q.
-        partner = q.norm_squared() < static_cast<AccReal>(1e-20) ? 2 : 1;
-
         DavidsonSolver davidson{count.bands, band_residual_target(method.tol()), 40};
         davidson.prepare(ws);
         Filling filling(method);
@@ -1131,6 +1092,8 @@ class FrozenGroundState
         shifted = shifted_sphere(modes(), q);
         form_factors = nc_vloc_to_gspace(ground.setup->ions.species, shifted, ws.omega);
         bare = bare_local_perturbations<Scalar>(ws, modes(), shifted, ground.setup->ions, form_factors);
+        if constexpr (!at_gamma)
+            form_factors = nc_vloc_to_gspace(ground.setup->ions.species, modes(), ws.omega);
     }
 
     [[nodiscard]] const GVectorList& modes() const { return ground.setup->gv0; }
@@ -1148,7 +1111,8 @@ class FrozenGroundState
     /// Second derivatives in the unperturbed density and bands.
     void add_curvature(CoordinateMatrix<Scalar>& C) const
     {
-        add_local_curvature(C, *ground.workspace, shifted, ground.setup->ions, form_factors);
+        // The two derivatives carry opposite q, so the frozen term uses G.
+        add_local_curvature(C, *ground.workspace, modes(), ground.setup->ions, form_factors);
         for (std::size_t i = 0; i < bands.size(); ++i)
         {
             const auto ik = i % k_points();
@@ -1165,7 +1129,6 @@ class FrozenGroundState
     GroundState ground;
     int channels; ///< Spin channels of the density.
     XcKernel kernel;
-    AccReal partner = 1;
     std::vector<BandBlock> bands; ///< By spin channel, then k-point.
     /// Transitions between the bands of each block; empty unless a restricted
     /// calculation at Γ has smearing.
@@ -1250,8 +1213,7 @@ class PerturbationSolver
     }
 
     /// Solve coordinate @p mu.
-    /// @return True when the density converged and, with smearing at Γ, every
-    ///         linear solve too.
+    /// @return True when the density and every inner linear solve converged.
     bool solve(int mu)
     {
         reset_();
@@ -1264,7 +1226,7 @@ class PerturbationSolver
             if (stalled > 0)
             {
                 ATV_WARN("[pw][dfpt] {} CG solves not converged (mu={} iter={})", stalled, mu, iteration);
-                complete = complete && state_.metallic.empty();
+                complete = false;
             }
             const AccReal delta = std::sqrt(squared_change_() * point_volume_);
             if (delta < limits_.tol)
@@ -1307,7 +1269,7 @@ class PerturbationSolver
             for (int b = 0; b < block.filled(); ++b)
             {
                 add_nonlocal_response(C, mu, kb, kb_q, block.band(b), dpsi_[i * block.count() + b].data(),
-                                      weight * block.occ[b] * state_.partner);
+                                      weight * block.occ[b] * 2);
             }
         }
     }
@@ -1427,8 +1389,8 @@ class PerturbationSolver
                 x.resize(rhs.size());
                 perturb_(ik, block.band(b), dv_[s], mu, rhs.data());
                 stalled += solve_band_(block_q, block_q.filled(), block.eps[b], rhs, x);
-                add_density_(ik, block.band(b), x.data(),
-                             state_.mesh().kg.weights[ik] * block.occ[b] * state_.partner / ws_.omega, dn_new_[s]);
+                add_density_(ik, block.band(b), x.data(), state_.mesh().kg.weights[ik] * block.occ[b] * 2 / ws_.omega,
+                             dn_new_[s]);
             }
         }
         return stalled;
@@ -1571,10 +1533,10 @@ template <class Scalar>
 bool add_all_responses(CoordinateMatrix<Scalar>& C, const FrozenGroundState<Scalar>& state, const PW& method,
                        ResponseLimits limits, AccReal mix_beta)
 {
-    // A restricted calculation at Γ solves its coordinates in parallel: each
+    // A restricted calculation solves its coordinates in parallel: each
     // writes only its own column, on scratch of the worker. The others leave
     // the threads to the transforms.
-    const bool parallel = std::is_same_v<Scalar, AccReal> && state.channels == 1;
+    const bool parallel = state.channels == 1;
     const int workers = parallel ? std::min(C.dim, device::max_team()) : 1;
     const auto solve_columns = [&](int worker, PWWorkspace& ws) {
         PerturbationSolver<Scalar> solver(state, ws, method, limits, mix_beta);

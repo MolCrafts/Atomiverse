@@ -78,9 +78,11 @@ exactly one provider for each atomic number in the frame.
 Scalar XML UPFs support nonlinear core correction when core_correction is true
 and PP_NLCC supplies the radial core density. Positional UPF v1 cores, USPP,
 PAW and spin-orbit potentials are refused.
-Gamma phonons also exclude NLCC. Use ``DfptPhonon().compute(pw, frame)``
+Phonons exclude NLCC. Use ``phonon = DfptPhonon()`` and
+``phonon.set_q((0.13, 0.21, 0.0))`` for fractional reciprocal coordinates
+(default Gamma). Call ``phonon.compute(pw, frame)``
 for signed frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
-Choose fixed occupations or restricted ``gaussian`` or ``methfessel_paxton``
+Finite q requires fixed occupations. Gamma also accepts restricted ``gaussian`` or ``methfessel_paxton``
 (order 1) and converge ``set_extra_bands`` at the chosen width in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use

@@ -1,12 +1,12 @@
 """The Hessian is the derivative of the forces and knows the motions that cost nothing."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import atomiverse as atv
 import numpy as np
 from catalog import FORCE, Case, cases, method
-from systems import System, argon_crystal, water
+from systems import System, argon_crystal, silicon_cell, water
 
 
 def _rhf(system):
@@ -30,6 +30,32 @@ def _phonon(system):
     return driver.run(system.frame()).hessian
 
 
+def _silicon_pair():
+    cell = silicon_cell()
+    return replace(cell.doubled(cell.cell[:, 0]), cell=cell.cell * [2, 1, 1])
+
+
+def _dfpt(system):
+    # Match the volume-scaled cutoff of the force row. The doubled cell's
+    # electronic mesh unfolds to twice as many points along the first axis.
+    primitive = silicon_cell()
+    cutoff = 20 * (primitive.volume / system.volume) ** (2 / 3)
+    pw = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, xc="PBE")
+    pw.set_convergence(1e-10)
+    pw.set_max_iter(100)
+    calc = atv.pw.DfptPhonon()
+    blocks = []
+    for q, nx in ((0.0, 4), (0.5, 2)):
+        pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 2), gamma_centered=True))
+        calc.set_q((q, 0, 0))
+        result = calc.compute(pw, primitive.frame())
+        assert result.scf_converged and result.response_converged
+        blocks.append(result.force_constants)
+    gamma, edge = blocks
+    same, other = (gamma + edge) / 2, (gamma - edge) / 2
+    return np.block([[same, other], [other, same]])
+
+
 @dataclass(frozen=True)
 class Curvature(Case):
     name: str
@@ -45,6 +71,8 @@ class Curvature(Case):
 
 
 ROWS = [
+    # Force noise from the XC grid and a 1e-3 Å central difference.
+    Curvature("dfpt", _silicon_pair, _dfpt, "pw", (), 1e-3),
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
