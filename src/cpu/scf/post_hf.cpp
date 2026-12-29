@@ -491,8 +491,10 @@ DMETResult DMET::calc_energy(Frame& frame)
         rhf_.dispersion() || rhf_.x2c() || !rhf_.point_charges().empty() ||
         rhf_.external_field() != std::array<double, 3>{} || rhf_.solvent_eps_ != 0 || !rhf_.ecp().empty() ||
         !rhf_.ghost_atoms().empty() || rhf_.exact_exchange().value_or(1.0) != 1.0)
+    {
         throw std::invalid_argument("DMET requires isolated all-electron molecular RHF with direct Coulomb, no density "
                                     "fitting and no extra energy terms");
+    }
     if (frame.nlocal() == 0)
         throw std::invalid_argument("DMET requires at least one atom");
     drive_converged(rhf_, std::as_const(frame), nullptr, "DMET::calc_energy");
