@@ -73,7 +73,7 @@ MetadynamicsHistory1D::MetadynamicsHistory1D(std::vector<double> centers, std::v
             throw std::invalid_argument("MetadynamicsHistory1D: only LJ has reference scales");
         reference_->validate();
     }
-    // Deposits occur at 1 + k * pace for k >= 1, including when phase is zero.
+    // At call p, count the positive integers k with 1 + k * pace <= p.
     if (production_calls < 0 || centers_.size() != heights_.size() ||
         !std::cmp_equal(centers_.size(), production_calls == 0 ? 0 : (production_calls - 1) / pace))
         throw std::invalid_argument("MetadynamicsHistory1D: inconsistent hill count or production clock");

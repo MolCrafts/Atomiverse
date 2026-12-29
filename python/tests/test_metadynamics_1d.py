@@ -156,7 +156,7 @@ def test_history_restarts_at_phase_two(gamma):
         assert h.heights == pytest.approx(heights[:count], rel=1e-8)
         assert h.widths == (0.2,) * count
         assert bias.last_cv() == pytest.approx(distance, rel=1e-8)
-        energy, fx = pins.get(calls, (0.1, 0))
+        energy, fx = (0.1, 0) if calls == 4 else pins[calls]
         for value in (f.meta["energy"], bias.last_bias_energy()):
             assert value == pytest.approx(energy, rel=1e-8)
         for axis, component in zip("xyz", direction, strict=True):
@@ -189,6 +189,8 @@ def test_history_restarts_at_phase_two(gamma):
             probe(driver, term, f, 0, 8, 2.10)
         for calls, distance in enumerate((2.25, 2.35, 2.28), 9):
             probe(driver, term, f, 1, calls, distance)
+    driver.run(copied.copy(), 0)
+    assert term.n_hills() == term.history().production_calls == 0
     del md, bias
     gc.collect()
     assert h.production_calls == 8 and len(h.centers) == 2
@@ -196,3 +198,93 @@ def test_history_restarts_at_phase_two(gamma):
         h.phase = 0
     with pytest.raises(TypeError):
         h.heights[0] = 0
+
+
+@needs("ATV_BUILD_PATH")
+def test_set_history_rejects_changed_coordinate_or_parameters():
+    h = atv.bias.MetadynamicsHistory1D((2,), (0.1,), 0.2, 0.1, 300, 10, 3, 4, "distance", (1, 2), "metal")
+    cv = atv.bias.DistanceCV(1, 2)
+    for other in (atv.bias.DistanceCV(2, 1), atv.bias.DistanceCV(1, 3), atv.bias.AngleCV(1, 2, 3)):
+        with pytest.raises(ValueError, match="CV"):
+            atv.bias.Metadynamics1D(other, 0.1, 0.2, 300, 10, 3).set_history(h)
+    for index, replacement in enumerate((0.11, 0.3, 301, 11, 4)):
+        params = [0.1, 0.2, 300, 10, 3]
+        params[index] = replacement
+        with pytest.raises(ValueError, match="parameters"):
+            atv.bias.Metadynamics1D(cv, *params).set_history(h)
+
+
+@needs("ATV_BUILD_PATH")
+def test_history_validates_descriptor_and_reduced_scales():
+    fields = {
+        "centers": (),
+        "heights": (),
+        "sigma": 0.2,
+        "height": 0.1,
+        "temperature": 300,
+        "bias_factor": 10,
+        "pace": 3,
+        "production_calls": 0,
+        "cv_kind": "distance",
+        "tags": (1, 2),
+        "units_style": "lj",
+    }
+    reference = ("argon", 6.63e-26, 3.4e-10, 1.65e-21)
+    h = atv.bias.MetadynamicsHistory1D(**fields, reference=reference)
+    assert h.reference == reference
+    with pytest.raises(TypeError):
+        h.reference[0] = "other"
+    for invalid in (
+        {"tags": (1, 1)},
+        {"tags": (1,)},
+        {"cv_kind": "angle"},
+        {"units_style": "unknown"},
+        {"reference": ("argon", 0, 1, 1)},
+        {"reference": reference, "units_style": "metal"},
+        {"sigma": np.nan},
+        {"pace": 0},
+        {"temperature": np.inf},
+        {"height": -1},
+        {"bias_factor": 0},
+    ):
+        with pytest.raises(ValueError, match=r"tags|tag count|style|reference|parameters"):
+            atv.bias.MetadynamicsHistory1D(**(fields | invalid))
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+def test_history_requires_matching_units(argon_frame):
+    argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
+    term = atv.bias.Metadynamics1D(atv.bias.DistanceCV(10, 11), 0.1, 0.2, 300, pace=3)
+    term.set_history(
+        atv.bias.MetadynamicsHistory1D((2,), (0.1,), 0.2, 0.1, 300, 10, 3, 4, "distance", (10, 11), "metal")
+    )
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    driver.set_evaluator(term)
+    with pytest.raises(ValueError, match="units"):
+        driver.run(argon_frame, 0)
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("kind,tags", [("angle", (10, 11, 12)), ("dihedral", (10, 11, 12, 13))])
+def test_history_angular_round_trip(argon_frame, kind, tags):
+    argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
+    # Successive unit bonds along x, y and z give a right angle and positive right torsion.
+    for axis, column in zip("xyz", ((0, 1, 1, 1), (0, 0, 1, 1), (0, 0, 0, 1)), strict=True):
+        argon_frame["atoms"][axis][:4] = column
+    cv = getattr(atv.bias, kind.title() + "CV")(*tags)
+    saved = None
+    for steps in (4, 0):
+        term = atv.bias.Metadynamics1D(cv, 0.1, 0.2, 300, pace=3)
+        if saved is not None:
+            term.set_history(saved)
+        driver = atv.md.MD(units="lj")
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+        driver.set_evaluator(term)
+        driver.run(argon_frame.copy(), steps)
+        h = term.history()
+        assert (h.cv_kind, h.tags, h.cv_units) == (kind, tags, "radians")
+        assert h.centers == pytest.approx((np.pi / 2,))
+        assert h.heights == (0.1,) and h.production_calls == 4
+        assert term.last_bias_energy() == pytest.approx(0.1)
+        saved = h

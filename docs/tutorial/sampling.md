@@ -342,6 +342,59 @@ int main() {
 }
 ```
 
+### Continue on a new Frame
+
+Call `history()` between runs to take an independent snapshot. Continuing
+the example above, save the Frame separately and restore the bias once
+on a fresh instance. After seven calls at pace two, the next deposit is
+on call nine, even though the new driver starts at step zero.
+
+```python
+saved = bias.history()
+restart = frame.copy()
+assert saved.production_calls == 7 and saved.phase == 1
+
+continued = atv.bias.Metadynamics1D(
+    atv.bias.DistanceCV(*saved.tags), saved.height, saved.sigma, saved.temperature, saved.bias_factor, saved.pace
+)
+continued.set_history(saved)
+driver = atv.md.MD(units=saved.units_style)
+driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+driver.set_evaluator(continued)
+driver.run(restart, 0)
+assert continued.history().production_calls == 7
+driver.run(restart, 2)
+assert continued.n_hills() == 4
+```
+
+The snapshot holds only bias state. Save positions, velocities and box
+with the Frame, and restore any other integrator or sampling state
+separately. A subsequent change of Frame starts a fresh bias. Setup and
+trial evaluations never advance the saved clock.
+
+Read `centers`, `heights` and `widths` as immutable tuples in deposition
+order. The heights are the actual deposited energies, including tempering.
+For a coordinate $s$, reconstruct the bias as
+$V(s)=\sum_i h_i\exp[-(s-c_i)^2/(2\sigma^2)]$. Distances use the run
+length unit. Angles and dihedrals use radians with unwrapped differences.
+Snapshots require a built-in distance, angle or dihedral. An aligned RMSD
+also depends on its reference geometry and cannot be restored this way.
+
+To round-trip through storage, pass the following fields by name to
+`atv.bias.MetadynamicsHistory1D`. Preserve the full precision of the values.
+
+- `centers`, `heights`, `sigma` (even for an empty history) and the initial `height`
+- `temperature` in run units, `bias_factor`, `pace` and `production_calls`
+- `cv_kind` (`distance`, `angle` or `dihedral`) and ordered `tags`
+- `units_style` and `reference`, either `None` or an LJ tuple
+  `(identity, mass_kg, length_m, energy_j)`
+
+The bias checks the coordinate and parameters exactly on import and the
+prepared units at setup. The value derives `cv_units`, `widths` and
+`phase` from these fields. After $p>0$ production calls the number of
+hills is $\lfloor(p-1)/\mathrm{pace}\rfloor$. Saving the count of hills
+alone loses the time until the next deposit.
+
 ## Restrain a coordinate with a harmonic window
 
 Build with `ATV_BUILD_PATH=ON`. Select distinct atom **tags** in the order
