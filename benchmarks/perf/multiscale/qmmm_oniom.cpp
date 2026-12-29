@@ -38,8 +38,9 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-oniom-cpu",
     // The link at 0.709 of the O-C vector restores the original OH distance.
     for (int w = 0; w < waters; ++w)
     {
+        const int layer = w / 9;
         const Vec3 o{3.1 * (w % 3 - 1) + .21 + .013 * w, 3.2 * (w / 3 % 3 - 1) + .019 * w,
-                     3.3 * (w / 9 - 2) + .007 * w};
+                     3.3 * (layer - 2) + .007 * w};
         xyz.push_back(o);
         xyz.push_back(o + Vec3{.7572, 0., .5865});
         const double g = w == waters - 1 ? .709 : 1.;
@@ -47,10 +48,16 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-oniom-cpu",
     }
     // A 7 x 7 x 7 cavity separates the cluster from the liquid-density bath.
     for (int i = -18; i <= 18; ++i)
+    {
         for (int j = -18; j <= 18; ++j)
+        {
             for (int k = -18; k <= 18; ++k)
+            {
                 if (std::max({std::abs(i), std::abs(j), std::abs(k)}) > 3)
                     xyz.push_back(cell * Vec3{i / 37., j / 37., k / 37.});
+            }
+        }
+    }
     const int n = static_cast<int>(xyz.size());
     double energy = 0;
     double residual = 0;
@@ -68,7 +75,7 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-oniom-cpu",
             frame.span(kAtom_type)[i] = type;
             frame.span(kAtom_atomic_number)[i] = species[type - 1];
             frame.span(kAtom_mass)[i] = masses[type - 1];
-            frame.span(cpu::kAtomQm)[i] = i < qm;
+            frame.span(cpu::kAtomQm)[i] = static_cast<int>(i < qm);
             frame.span(kAtom_charge)[i] = i > qm ? (i % 2 ? -.04 : .04) : (i % 3 == 0 ? -.48 : .24);
             frame.span(kAtom_x)[i] = xyz[i][0];
             frame.span(kAtom_y)[i] = xyz[i][1];

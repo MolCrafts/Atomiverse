@@ -222,7 +222,7 @@ struct MinimizeHandle
         {
             if (auto* term = dynamic_cast<cpu::QmmmOniom*>(&evaluator))
             {
-                if (oniom)
+                if (oniom != nullptr)
                     throw std::invalid_argument("Register QmmmOniom only once");
                 qm_mask = true;
                 oniom = term;
@@ -476,7 +476,7 @@ struct MinimizeHandle
                     }
                     cpu::internal::AtomViews views;
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
-                    views.qm_intermediate = oniom && oniom->has_middle_evaluators();
+                    views.qm_intermediate = oniom != nullptr && oniom->has_middle_evaluators();
 #endif
                     auto work = cpu::internal::materialize(
                         *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(), {},
