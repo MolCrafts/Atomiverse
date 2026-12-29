@@ -142,6 +142,7 @@ double GapwXc::evaluate(std::span<const double> density, std::span<double> poten
             const double inv = inverse_radius_[first + j];
             const double weight = weights_[first + j];
             std::array<double, stride> scale{};
+            bool active = false;
             for (int a = 0; a < angles; ++a)
             {
                 const auto& p = grid_302[a];
@@ -150,6 +151,7 @@ double GapwXc::evaluate(std::span<const double> density, std::span<double> poten
                     rho[a] = g[0][a] = g[1][a] = g[2][a] = 0;
                     continue;
                 }
+                active = true;
                 const double x = inv * g[0][a] + p.x * dr[a];
                 const double y = inv * g[1][a] + p.y * dr[a];
                 const double z = inv * g[2][a] + p.z * dr[a];
@@ -157,6 +159,12 @@ double GapwXc::evaluate(std::span<const double> density, std::span<double> poten
                 g[0][a] = q * x;
                 g[1][a] = q * y;
                 g[2][a] = q * z;
+            }
+            if (!active)
+            {
+                // The angular adjoint also reads the normal derivative.
+                std::fill_n(dr, stride, 0.);
+                continue;
             }
             // Padded angular rows are zero. The batch kernel reads all inputs
             // for a vector before writing its potential and flux in place.
