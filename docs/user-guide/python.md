@@ -2222,6 +2222,22 @@ rotations are projected out. For a crystal use `atv.vibration.Phonon` and
 `PhononDispersion`. Hartree-Fock has an analytic Hessian in
 `atv.scf.RHFHessian`.
 
+### Crystal phonons
+
+`atv.vibration.Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)`
+accepts a unit frame with atomic numbers 1–18. Choose `run(frame)` for
+finite displacements with an evaluator and neighbor list, or
+`run_from_cartesian(frame, hessian_ev_ang2)` for supplied supercell
+force constants without either component. Supply a finite symmetric
+float64 matrix in eV/Å² with shape `(3*N, 3*N)` for N supercell atoms.
+Order both axes by repeat indices a, b, c, unit atom, then xyz.
+
+Set `acoustic_sum_rule=True` at construction to project out uniform
+translations before mass weighting. Both calls retain all modes and
+return the corrected Cartesian matrix as `result.hessian`.
+`PhononDispersion.compute(result, frame)` uses that matrix at every q.
+See the [worked examples](../tutorial/methods/response-phonons.md#crystal-phonons-in-python).
+
 ## Monte Carlo: NVT, NPT and μVT
 
 The MD driver above moves atoms by integrating Newton's equations. Monte

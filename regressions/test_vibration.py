@@ -24,8 +24,8 @@ def _am1(system):
     return driver.run(system.frame()).hessian
 
 
-def _phonon(system):
-    driver = atv.vibration.Phonon()
+def _phonon(system, *, acoustic_sum_rule=False):
+    driver = atv.vibration.Phonon(acoustic_sum_rule=acoustic_sum_rule)
     driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
     driver.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
     return driver.run(system.frame()).hessian
@@ -46,6 +46,9 @@ ROWS = [
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
+    Curvature(
+        "lj-phonon-asr", argon_crystal, lambda s: _phonon(s, acoustic_sum_rule=True), "lj", ("ATV_BUILD_VIB",), 1e-5
+    ),
 ]
 
 

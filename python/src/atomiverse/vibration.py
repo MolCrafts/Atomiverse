@@ -145,9 +145,12 @@ converts internally on its way to the frequencies.)
 
 Scope
 -----
-For crystals, use ``Phonon(na, nb, nc)`` with LJCut and NeighborList.
-Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
-including translations. Pass unit reciprocal coordinates to
+For crystals, use ``Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)``.
+Call ``run(frame)`` with LJCut and NeighborList or supply a finite symmetric
+float64 supercell matrix in eV/Å² to ``run_from_cartesian(frame, hessian_ev_ang2)``.
+Order both axes by ia, ib, ic, unit atom, then xyz. Both calls use the unit
+frame and return all 3N modes. With ``acoustic_sum_rule=True`` the Cartesian
+matrix on the result is projected off translations before mass weighting. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
 

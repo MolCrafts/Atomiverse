@@ -32,9 +32,9 @@ PhononResult Phonon::run(cpu::Frame& unit)
 
     workspace_->allocate(n_atoms);
 
-    const int n_disp = 6 * n_atoms;
+    const BigInt n_disp = BigInt{6} * n_atoms;
     setup_pass(*work);
-    for (int d = 0; d < n_disp; ++d)
+    for (BigInt d = 0; d < n_disp; ++d)
         step_once(d);
     step_once(n_disp); // finalize: symmetrize, mass-weight, diagonalize
     teardown_pass();
