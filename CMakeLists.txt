@@ -520,6 +520,7 @@ if(ATV_BUILD_VIB)
     list(
         APPEND ATOMIVERSE_SRCS
         src/cpu/vibration/hessian.cpp
+        src/cpu/vibration/internal/acoustic_sum_rule.cpp
         src/cpu/vibration/mass_weighting.cpp
         src/cpu/vibration/hessian_diagonalizer.cpp
         src/cpu/vibration/thermochem.cpp

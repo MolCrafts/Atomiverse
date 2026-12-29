@@ -12,7 +12,7 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/vibration/frequency_report.h"
 #include "atomiverse/cpu/vibration/hessian_diagonalizer.h"
-#include "atomiverse/cpu/vibration/mass_weighting.h"
+#include "atomiverse/cpu/vibration/internal/cartesian_finalize.h"
 #include "atomiverse/cpu/vibration/normal_mode_writer.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
@@ -148,39 +148,6 @@ HessianResult Hessian::run(cpu::Frame& frame)
     return last_result_;
 }
 
-namespace
-{
-
-/// Hosts MassWeighting + HessianDiagonalizer for one finalize pass when the
-/// Cartesian Hessian is already known (no FD loop). Library-internal only.
-class CartesianFinalize : public Driver<ATV::vib::Phase>
-{
-  public:
-    bool uses_electronic_frame() const override { return true; }
-    explicit CartesianFinalize(HessianWorkspace* ws) : mw_(ws), diag_(ws)
-    {
-        this->on(ATV::vib::Phase::diagonalize).add_ref(mw_, /*order=*/0);
-        this->on(ATV::vib::Phase::diagonalize).add_ref(diag_, /*order=*/+1);
-    }
-
-    void run_finalize(cpu::Frame& frame, int n_atoms)
-    {
-        this->build();
-        setup_pass(frame);
-        step_once(BigInt{6} * n_atoms); // components gate on step >= 6N
-        teardown_pass();
-    }
-
-  protected:
-    void validate_components() const override {}
-
-  private:
-    MassWeighting mw_;
-    HessianDiagonalizer diag_;
-};
-
-} // namespace
-
 HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2)
 {
     if (units::needs_conversion(frame, "electronic"))
@@ -214,7 +181,7 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     }
     ws.r0_ready = true;
 
-    CartesianFinalize host{&ws};
+    internal::CartesianFinalize<HessianDiagonalizer> host{&ws};
     host.run_finalize(frame, n);
 
     last_result_.n_atoms = n;

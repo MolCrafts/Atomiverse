@@ -3,10 +3,9 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
+#include "cartesian_hessian.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
-#include <cmath>
-#include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
 
 namespace ATV::python
@@ -52,25 +51,12 @@ struct HessianHandle
     /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
     /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
     /// @return Modes and signed frequencies with zero thermochemistry fields.
-    cpu::vib::HessianResult run_from_cartesian(
-        const nb::object& frame_obj, const nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu>& input)
+    cpu::vib::HessianResult run_from_cartesian(const nb::object& frame_obj, const CartesianInput& input)
     {
         auto fref = borrow_molpy_frame(frame_obj);
         auto frame = cpu::from_molpy_for_run(*fref, driver_.units().name());
-        const std::size_t dim = 3 * frame.nlocal();
-        if (input.shape(0) != dim || input.shape(1) != dim)
-            throw std::invalid_argument("Expected a [3N,3N] Cartesian Hessian");
-        auto h = xt::xtensor<double, 2>::from_shape({dim, dim});
-        for (std::size_t i = 0; i < dim; ++i)
-        {
-            for (std::size_t j = 0; j < dim; ++j)
-            {
-                const double value = input(i, j);
-                if (!std::isfinite(value) || (j < i && value != h(j, i)))
-                    throw std::invalid_argument("Cartesian Hessian must be finite and symmetric");
-                h(i, j) = value;
-            }
-        }
+        const std::size_t dim = std::size_t{3} * frame.nlocal();
+        auto h = copy_cartesian_hessian(input, dim);
         cpu::vib::HessianResult result;
         {
             nb::gil_scoped_release release;

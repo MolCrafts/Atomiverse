@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cpu/vibration/supercell.h"
 
 namespace ATV::cpu::vib
 {
@@ -279,14 +280,10 @@ std::vector<double> omega_at_q(Matrix C, const std::vector<double>& mass)
 
 void validate_inputs(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb, int nc)
 {
-    if (na < 1 || nb < 1 || nc < 1)
-        throw std::invalid_argument("PhononDispersion: supercell factors na,nb,nc must be ≥ 1");
     const int n_unit = unit.nlocal();
-    if (n_unit <= 0)
-        throw std::invalid_argument("PhononDispersion: unit cell has no atoms");
-    const int n_sc = n_unit * na * nb * nc;
+    const int n_sc = internal::supercell_atoms(n_unit, na, nb, nc);
     const int dim = 3 * n_sc;
-    if (static_cast<int>(hessian_sc.shape(0)) != dim || static_cast<int>(hessian_sc.shape(1)) != dim)
+    if (hessian_sc.shape(0) != static_cast<std::size_t>(dim) || hessian_sc.shape(1) != static_cast<std::size_t>(dim))
     {
         throw std::invalid_argument("PhononDispersion: hessian shape [" + std::to_string(hessian_sc.shape(0)) + "," +
                                     std::to_string(hessian_sc.shape(1)) + "] does not match 3 N_sc = " +
