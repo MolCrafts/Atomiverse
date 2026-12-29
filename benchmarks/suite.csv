@@ -81,6 +81,7 @@ pw.si2-bands-dos,dft/bands-dos-post-process,Quantum ESPRESSO,
 sampling.cbmc,sampling/cbmc-fixed-endpoint-cbmc,OpenMM,
 sampling.fep,sampling/fep-same-soft-core-path,OpenMM,
 sampling.generalized-reptation,sampling/generalized-reptation,OpenMM,
+sampling.gibbs,sampling/gibbs,Closed form (Panagiotopoulos 1987),--threads 1 --warmup 1 --repeats 5
 sampling.identity-exchange,sampling/atom-identity-exchange,OpenMM,
 sampling.rest2,sampling/rest2-solute-tempering,OpenMM,
 sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,

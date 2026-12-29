@@ -11,7 +11,7 @@ from _domains import needs
 pytestmark = needs("ATV_BUILD_MC")
 
 
-def _box(length, tags, points):
+def _box(length, tags, points, *, optional=True):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(float(length))
     frame.meta["units_style"] = "lj"
@@ -20,13 +20,15 @@ def _box(length, tags, points):
     tags = np.asarray(tags, dtype=np.int32)
     atoms.insert("tag", tags)
     atoms.insert("mass", tags.astype(float) + 0.5)
-    atoms.insert("charge", -tags / 8)
+    if optional:
+        atoms.insert("charge", -tags / 8)
     atoms.insert("type_id", (tags // 11).astype(np.uint32))
     atoms.insert("atomic_number", tags.astype(np.uint32))
     for i, axis in enumerate("xyz"):
         atoms.insert(axis, np.asarray(points, dtype=float).reshape(-1, 3)[:, i].copy())
-        atoms.insert("v" + axis, tags / (i + 1))
-        atoms.insert("i" + axis, tags + i)
+        if optional:
+            atoms.insert("v" + axis, tags / (i + 1))
+            atoms.insert("i" + axis, tags + i)
     frame["atoms"] = atoms
     return frame
 
@@ -127,6 +129,18 @@ def test_run_split_replays_empty_and_net_zero_transfers():
         _same(x, _snapshot(y))
     assert chain.last == full.last
     assert full.attempts == full.accepts == 2
+
+
+def test_run_continues_after_transfer_without_optional_fields():
+    # A single particle and equal volumes give acceptance probability one.
+    pair = _box(8, [11], [[1, 2, 3]], optional=False), _box(8, [], [], optional=False)
+    chain = _chain(1, 0.0)
+    for expected in ([0, 1], [1, 0]):
+        pair = chain.run(*pair, 1)
+        assert [len(f["atoms"]["tag"]) for f in pair] == expected
+        for f in pair:
+            assert set(f["atoms"].keys()).isdisjoint({"vx", "vy", "vz", "charge", "ix", "iy", "iz"})
+    assert chain.accepts == chain.attempts == 2
 
 
 def test_run_refuses_lost_annotations_and_overlapping_tags():

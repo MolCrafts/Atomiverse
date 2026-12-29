@@ -2478,9 +2478,16 @@ Configuration freezes at the first run.
 
 Pass two distinct Frames with only an `atoms` block. Supply floating
 `x`, `y`, `z` and positive `mass`, and globally unique int32 `tag` columns,
-even at zero rows. Use matching identity columns (`type_id` and/or
+even at zero rows. The largest tag must leave room for the next tag in
+the native `TagInt` type, even on a zero-trial call. With 32-bit native
+tags (`ATV_ID_SIZE=smallbig`), the largest allowed tag is 2,147,483,646.
+With 64-bit native tags (`bigbig`, the CMake default), all int32 tags fit.
+
+Use matching identity columns (`type_id` and/or
 `atomic_number`) and the same optional charge, velocity and image fields.
-Bonds, additional annotations and volume moves are unsupported.
+Absent optional fields stay absent. When supplied, image counters reset
+to zero for the transferred particle. Bonds, additional annotations and
+volume moves are unsupported.
 
 `a, b = chain.run(a, b, n_trials)` returns two new scored Frames and
 leaves both inputs unchanged. Pass the returned pair to the same chain to

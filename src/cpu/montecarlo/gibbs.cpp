@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/montecarlo/gibbs.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <cmath>
@@ -9,48 +10,93 @@ namespace ATV::cpu::mc
 {
 namespace
 {
-// Panagiotopoulos, Mol. Phys. 61, 813 (1987). The forward density
-// 1/(2 Na Vb) and reverse 1/(2 (Nb+1) Va) refer to the SAME particle.
-// No mass or chemical potential enters this one joint decision.
-struct TransferPolicy
+class TransferMove final : public Mover
 {
-    double beta;
-    std::array<double, 2> log_volume;
+  public:
+    TransferMove(Frame& second, Gibbs::Transfer& move) : second_(second), move_(move) {}
 
-    void decide(Gibbs::Transfer& move, int from_count, int to_count, double delta, std::mt19937_64& rng) const
+    [[nodiscard]] std::string name() const override { return "gibbs_transfer"; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+
+    void launch(const LaunchContext& ctx) override
     {
-        const double ratio = std::log(from_count) - std::log(to_count + 1) +
-                             (log_volume[1 - move.donor] - log_volume[move.donor]) - beta * delta;
-        move.delta_energy = delta;
-        move.log_ratio = ratio;
-        move.accepted = ratio >= 0 || std::log(std::uniform_real_distribution<double>{}(rng)) < ratio;
+        auto& rng = *ctx.runtime.mc.rng;
+        auto& proposal = *ctx.runtime.mc.proposal;
+        std::uniform_real_distribution<double> unit;
+        move_ = {};
+        move_.donor = unit(rng) < 0.5 ? 0 : 1;
+        auto& from = move_.donor == 0 ? ctx.frame : second_;
+        auto& to = move_.donor == 0 ? second_ : ctx.frame;
+        if (!from.nlocal())
+        {
+            proposal.begin(Transaction::Verb::None, from);
+            return;
+        }
+
+        // Panagiotopoulos, Mol. Phys. 61, 813 (1987). For this same particle
+        // q_forward = 1/(2 Na Vb) and q_reverse = 1/(2 (Nb+1) Va).
+        const int tail = from.nlocal() - 1;
+        const int slot = to.nlocal();
+        proposal.begin(Transaction::Verb::Insert, to);
+        proposal.set_log_proposal_ratio(std::log(from.nlocal()) - std::log(slot + 1) +
+                                        (std::log(to.box.volume()) - std::log(from.box.volume())));
+        const int victim = std::uniform_int_distribution<int>(0, tail)(rng);
+        const auto point = to.box.to_cartesian({unit(rng), unit(rng), unit(rng)});
+        to.copy_row_from(from, slot, victim);
+        move_.tag = to.span(kAtom_tag)[slot];
+        move_.position = {point[0], point[1], point[2]};
+        to.span(kAtom_x)[slot] = static_cast<StorageReal>(point[0]);
+        to.span(kAtom_y)[slot] = static_cast<StorageReal>(point[1]);
+        to.span(kAtom_z)[slot] = static_cast<StorageReal>(point[2]);
+        if (!to.block("atoms").unset("image"))
+        {
+            auto image = to.span(kAtom_image);
+            for (int d = 0; d < 3; ++d)
+                image(slot, d) = 0;
+        }
+        if (victim != tail)
+            from.copy_row(victim, tail);
+        from.set_nlocal(tail);
+        to.set_nlocal(slot + 1);
     }
+
+  private:
+    Frame& second_;
+    Gibbs::Transfer& move_;
 };
 
-void transfer(Frame& from, Frame& to, Gibbs::Transfer& move, std::mt19937_64& rng)
+class TransferPolicy final : public OutcomePolicy
 {
-    const int tail = from.nlocal() - 1;
-    const int victim = std::uniform_int_distribution<int>(0, tail)(rng);
-    const int slot = to.nlocal();
-    std::uniform_real_distribution<double> unit;
-    const auto point = to.box.to_cartesian({unit(rng), unit(rng), unit(rng)});
-    from.set_nghost(0);
-    to.set_nghost(0);
-    to.grow(slot + 1);
-    to.copy_row_from(from, slot, victim);
-    move.tag = to.span(kAtom_tag)[slot];
-    move.position = {point[0], point[1], point[2]};
-    to.span(kAtom_x)[slot] = static_cast<StorageReal>(point[0]);
-    to.span(kAtom_y)[slot] = static_cast<StorageReal>(point[1]);
-    to.span(kAtom_z)[slot] = static_cast<StorageReal>(point[2]);
-    auto image = to.span(kAtom_image);
-    for (int d = 0; d < 3; ++d)
-        image(slot, d) = 0;
-    if (victim != tail)
-        from.copy_row(victim, tail);
-    from.set_nlocal(tail);
-    to.set_nlocal(slot + 1);
-}
+  public:
+    TransferPolicy(double temperature, Gibbs::Transfer& move) : temperature_(temperature), move_(move) {}
+
+    [[nodiscard]] const char* name() const override { return "gibbs_metropolis"; }
+
+    void on_start(const LoopState& s) override
+    {
+        const double thermal = s.runtime.units.thermal_energy(temperature_);
+        if (!std::isfinite(thermal) || thermal <= 0 || !std::isfinite(1 / thermal))
+            throw std::invalid_argument("Gibbs requires finite positive thermal energy and inverse");
+        beta_ = 1 / thermal;
+    }
+
+    Outcome after_stages(const LoopState& s) override
+    {
+        const auto& proposal = *s.runtime.mc.proposal;
+        if (proposal.verb() == Transaction::Verb::None)
+            return Outcome::Rollback;
+        const double ratio = proposal.require_log_proposal_ratio() - beta_ * move_.delta_energy.value();
+        move_.log_ratio = ratio;
+        if (ratio >= 0 || std::log(std::uniform_real_distribution<double>{}(*s.runtime.mc.rng)) < ratio)
+            return Outcome::Commit;
+        return Outcome::Rollback;
+    }
+
+  private:
+    double temperature_;
+    Gibbs::Transfer& move_;
+    double beta_{};
+};
 
 void index_owners(Frame& frame)
 {
@@ -59,17 +105,19 @@ void index_owners(Frame& frame)
 }
 } // namespace
 
-Gibbs::Gibbs(double temperature, std::uint64_t seed) : temperature_(temperature), rng_(seed)
+Gibbs::Gibbs(double temperature, std::uint64_t seed) : MC(seed, EmptyPlan{})
 {
     if (!std::isfinite(temperature) || temperature <= 0)
         throw std::invalid_argument("Gibbs requires a finite positive temperature");
+    on(sampling::Phase::propose).add(TransferMove{state_[1], move_});
+    set_outcome(TransferPolicy{temperature, move_});
 }
 
 Evaluate& Gibbs::configurable(int box)
 {
     if (box < 0 || box > 1)
         throw std::invalid_argument("Gibbs box index must be 0 or 1");
-    if (built_)
+    if (is_built())
         throw std::logic_error("Gibbs registration is frozen after the first run");
     return plans_[box];
 }
@@ -78,6 +126,7 @@ void Gibbs::set_units(std::string_view style)
 {
     for (int box = 0; box < 2; ++box)
         configurable(box).set_units(style);
+    MC::set_units(style);
 }
 
 std::int64_t Gibbs::validate(const Frame& a, const Frame& b) const
@@ -130,75 +179,97 @@ std::int64_t Gibbs::validate(const Frame& a, const Frame& b) const
     return next;
 }
 
+void Gibbs::validate_components() const
+{
+    require_mover();
+    for (const auto& plan : plans_)
+        if (!plan.is_built())
+            throw std::logic_error("Gibbs requires both evaluation plans");
+}
+
+void Gibbs::score()
+{
+    for (int box = 0; box < 2; ++box)
+    {
+        auto& frame = state_[box];
+        frame.set_nghost(0);
+        index_owners(frame);
+        plans_[box].run(frame);
+        if (!std::isfinite(frame.meta.get(kEnergy)))
+            throw std::runtime_error("Gibbs evaluator returned nonfinite energy");
+    }
+}
+
+void Gibbs::prepare_sampling_(Runtime& runtime, Frame& frame)
+{
+    score();
+    start_outcome_(frame, runtime.context());
+}
+
+bool Gibbs::advance_step_(Runtime& runtime, Frame& frame, BigInt step)
+{
+    // Evaluate can release tag indices and overwrite forces, virials and
+    // ghosts. A single-box transaction patch cannot restore both outputs.
+    auto previous = state_;
+    for (auto& box : state_)
+    {
+        box.set_nghost(0);
+        box.grow(box.nlocal() + 1);
+    }
+    runtime.step_stage(slot_of(sampling::Phase::propose), step);
+    if (move_.tag)
+    {
+        score();
+        move_.delta_energy = (state_[0].meta.get(kEnergy) - previous[0].meta.get(kEnergy)) +
+                             (state_[1].meta.get(kEnergy) - previous[1].meta.get(kEnergy));
+    }
+    move_.accepted = decide_outcome_(frame, step, runtime.context()) == Outcome::Commit;
+    if (move_.accepted)
+        ++batch_accepts_;
+    else
+        state_ = std::move(previous);
+    return true;
+}
+
 void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
 {
     if (&a == &b || n_trials < 0 || n_trials > std::numeric_limits<BigInt>::max() - attempts_)
         throw std::invalid_argument("Gibbs requires distinct Frames and a nonnegative trial budget within range");
-    const double thermal = plans_[0].units().thermal_energy(temperature_);
-    if (!std::isfinite(thermal) || thermal <= 0 || !std::isfinite(1 / thermal))
-        throw std::invalid_argument("Gibbs requires finite positive thermal energy and inverse");
     const auto next = validate(a, b);
-    const TransferPolicy policy{1 / thermal, {std::log(a.box.volume()), std::log(b.box.volume())}};
-    std::array<Frame, 2> state{a, b};
-    if (!built_)
+    if (!is_built())
     {
         for (auto& plan : plans_)
             plan.build();
-        built_ = true;
+        build();
     }
 
-    // Stage the entire batch. Evaluate may release an unused tag index and
-    // overwrite forces, virial and ghosts even on a subsequently rejected trial.
-    auto score = [&](std::array<Frame, 2>& pair) {
-        for (int box = 0; box < 2; ++box)
-        {
-            auto& frame = pair[box];
-            frame.set_nghost(0);
-            index_owners(frame);
-            plans_[box].run(frame);
-            if (!std::isfinite(frame.meta.get(kEnergy)))
-                throw std::runtime_error("Gibbs evaluator returned nonfinite energy");
-        }
-    };
-    score(state);
-    auto random = rng_;
-    auto latest = last_;
-    BigInt accepted = 0;
-    for (BigInt i = 0; i < n_trials; ++i)
-    {
-        const int d = std::uniform_real_distribution<double>{}(random) < 0.5 ? 0 : 1;
-        latest = Transfer{d, {}, {}, {}};
-        if (!state[d].nlocal())
-            continue;
-        auto trial = state;
-        transfer(trial[d], trial[1 - d], *latest, random);
-        score(trial);
-        const double delta = (trial[0].meta.get(kEnergy) - state[0].meta.get(kEnergy)) +
-                             (trial[1].meta.get(kEnergy) - state[1].meta.get(kEnergy));
-        policy.decide(*latest, state[d].nlocal(), state[1 - d].nlocal(), delta, random);
-        if (latest->accepted)
-        {
-            state = std::move(trial);
-            ++accepted;
-        }
-    }
+    // Stage the whole batch, including the shared MC random stream.
+    state_ = {a, b};
+    batch_accepts_ = 0;
+    auto random = rng_stream_();
+    const detail::ScopeExit finish([&] {
+        flush_live_();
+        rng_stream_() = random;
+    });
+    MC::run(state_[0], n_trials);
     // Rejection of a whole batch on the published pair must also preserve
     // its allocations, row revisions and tag indices. Never use these
     // revisions to cache energies: a coordinate edit leaves them unchanged.
-    if (n_trials == 0 || accepted != 0 || published_ != std::array{a.row_revision(), b.row_revision()})
+    if (n_trials == 0 || batch_accepts_ != 0 || published_ != std::array{a.row_revision(), b.row_revision()})
     {
-        for (auto& frame : state)
+        for (auto& frame : state_)
         {
             frame.meta.set(kNextTag, next);
             index_owners(frame);
         }
-        a = std::move(state[0]);
-        b = std::move(state[1]);
+        a = std::move(state_[0]);
+        b = std::move(state_[1]);
         published_ = {a.row_revision(), b.row_revision()};
     }
-    rng_ = random;
-    last_ = latest;
-    accepts_ += accepted;
+    random = rng_stream_();
+    if (n_trials)
+        last_ = move_;
+    accepts_ += batch_accepts_;
     attempts_ += n_trials;
 }
 } // namespace ATV::cpu::mc

@@ -105,10 +105,8 @@ nb::object array_column(const In* src, std::size_t n)
 /// @brief Replace the molpy `atoms` block with one at the chain's current
 ///        population, through the molpy Python API (GIL held).
 ///
-/// Every column is rebuilt, because molpy rejects a block with columns of different
-/// lengths. `mass` and the identity columns (`atomic_number`, `type_id`), which `to_molpy` does not
-/// write, are included: `InsertDeleteMove` stamps them on an inserted row. An identity column that
-/// the input frame did not carry is not added.
+/// Seed the new row count with mass and the supplied identity columns.
+/// Leave mutable columns to to_molpy so unset fields stay absent.
 ///
 /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
 /// @param work Accepted native Frame with the new rows.
@@ -117,16 +115,6 @@ void rebuild_atoms_block(const nb::object& frame_obj, const cpu::Frame& work)
     const auto n = static_cast<std::size_t>(work.nlocal());
     nb::object block = nb::module_::import_("molpy").attr("Block")();
     nb::object insert = block.attr("insert");
-    insert("x", array_column<double>(work.span(kAtom_x).data(), n));
-    insert("y", array_column<double>(work.span(kAtom_y).data(), n));
-    insert("z", array_column<double>(work.span(kAtom_z).data(), n));
-    insert("vx", array_column<double>(work.span(kAtom_vx).data(), n));
-    insert("vy", array_column<double>(work.span(kAtom_vy).data(), n));
-    insert("vz", array_column<double>(work.span(kAtom_vz).data(), n));
-    insert("fx", array_column<double>(work.span(kAtom_fx).data(), n));
-    insert("fy", array_column<double>(work.span(kAtom_fy).data(), n));
-    insert("fz", array_column<double>(work.span(kAtom_fz).data(), n));
-    insert("charge", array_column<double>(work.span(kAtom_charge).data(), n));
     insert("mass", array_column<double>(work.span(kAtom_mass).data(), n));
     // One molpy column per Frame column: species Z <-> atomic_number,
     // force-field type <-> type_id, each only when the Frame carries it.
@@ -629,7 +617,8 @@ void bind_mc(nb::module_& m)
             nb::arg("box"), nb::arg("comp"), "Register an independent LJCut evaluator for box 0 or 1.")
         .def("run", &run_gibbs, nb::arg("a"), nb::arg("b"), nb::arg("n_trials"),
              "Return two scored copies. Continue the seeded stream with a, b = chain.run(a, b, n_trials). "
-             "Inputs need matching units, explicit tags and masses, including typed columns at zero rows.")
+             "Supply matching units, masses and globally unique int32 tags even at zero rows. "
+             "Each tag must leave room for its successor in the native tag type (exclude 2147483647 with 32-bit IDs).")
         .def_prop_ro("attempts", &Gibbs::attempts)
         .def_prop_ro("accepts", &Gibbs::accepts)
         .def_prop_ro(

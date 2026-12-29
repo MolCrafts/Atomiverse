@@ -2,11 +2,11 @@
 #pragma once
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/montecarlo/mc.h"
 
 #include <array>
 #include <cstdint>
 #include <optional>
-#include <random>
 #include <string_view>
 
 namespace ATV::cpu::mc
@@ -15,7 +15,7 @@ namespace ATV::cpu::mc
 ///
 /// Each box owns its evaluation plan. Evaluators must support changing populations,
 /// including zero atoms, and have no persistent trial history.
-class Gibbs
+class Gibbs final : private MC
 {
   public:
     /// @brief Outcome of one direction draw. Empty donors leave the optional fields unset.
@@ -63,6 +63,8 @@ class Gibbs
     }
 
     /// @brief Score both boxes and jointly accept or reject each transfer.
+    /// Both Frames must leave room for the next tag, even for zero trials.
+    /// The maximum TagInt is reserved (2^31 - 1 for smallbig, 2^63 - 1 for bigbig).
     /// After editing coordinates externally, use zero trials to refresh outputs.
     /// @param a First unbonded Frame, with explicit unique tags and positive masses.
     /// @param b Second Frame with matching columns, units and disjoint tags.
@@ -82,12 +84,17 @@ class Gibbs
 
     std::array<Evaluate, 2> plans_;
     std::array<bool, 2> has_list_{};
-    double temperature_;
-    std::mt19937_64 rng_;
+    std::array<Frame, 2> state_;
+    Transfer move_{};
+    BigInt batch_accepts_ = 0;
     BigInt attempts_ = 0;
     BigInt accepts_ = 0;
     std::optional<Transfer> last_;
     std::optional<std::array<std::uint64_t, 2>> published_;
-    bool built_ = false;
+
+    void validate_components() const override;
+    void prepare_sampling_(Runtime& runtime, Frame& frame) override;
+    bool advance_step_(Runtime& runtime, Frame& frame, BigInt step) override;
+    void score();
 };
 } // namespace ATV::cpu::mc

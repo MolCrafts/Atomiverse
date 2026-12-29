@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace
 {
@@ -162,6 +163,9 @@ TEST(Gibbs, RunRejectsInvalidFrames)
     b.box = a.box;
     EXPECT_THROW(chain.run(a, b, -1), std::invalid_argument);
     EXPECT_THROW(chain.run(a, a, 0), std::invalid_argument);
+    b.span(kAtom_tag)[0] = std::numeric_limits<TagInt>::max();
+    EXPECT_THROW(chain.run(a, b, 0), std::invalid_argument);
+    b.span(kAtom_tag)[0] = 22;
     b.span(kAtom_mass)[0] = 0;
     EXPECT_THROW(chain.run(a, b, 0), std::invalid_argument);
     b.span(kAtom_mass)[0] = 2;

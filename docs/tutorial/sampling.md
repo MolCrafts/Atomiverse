@@ -42,7 +42,8 @@ keeps both volumes, the temperature and the total particle count fixed.
 Each attempt chooses a direction with equal probability. An empty donor
 counts as a rejection. Otherwise one uniformly chosen atom moves to a
 uniform fractional position in the receiving cell. Its tag, mass, type,
-species, charge and velocity travel with it. Its image counters restart at zero.
+species, charge and velocity travel with it when present. If the boxes
+track periodic images, the transferred atom’s counters restart at zero.
 
 The forward proposal density is \(1/(2 N_a V_b)\) and the reverse is
 \(1/[2 (N_b + 1) V_a]\), using the populations before the move. The same
