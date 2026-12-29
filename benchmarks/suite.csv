@@ -99,7 +99,6 @@ scf.ccsd,post-hf/ccsd,PySCF,
 scf.ccsd-t,post-hf/ccsd-t,PySCF,
 scf.cis,excited-states/cis-tda-rhf,PySCF,
 scf.cis-gradient,excited-states/cis-tda-analytic-forces,PySCF,
-scf.counterpoise,multiscale/counterpoise-correction,PySCF,
 scf.cpcm,multiscale/c-pcm-cosmo-ief-pcm,PySCF,
 scf.cvs-eom-ip-ccsd,excited-states/cvs-eom-ip-ccsd,PySCF,
 scf.delta-scf,hartree-fock/delta-scf-mom-imom,PySCF,
@@ -234,3 +233,4 @@ vibration.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-he
 scf.rks,dft/rks-molecular-energy,PySCF,--variant def2-msvp --size 32
 component.pair.uf3,force-fields/uf3,LAMMPS,--threads 1
 gpw.vv10,dft/vv10-stock,PySCF,
+scf.counterpoise,multiscale/counterpoise-correction,PySCF,--variant ions --size 42 --threads 1

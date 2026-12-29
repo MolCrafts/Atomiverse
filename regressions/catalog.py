@@ -382,6 +382,13 @@ def _rhf_cdiis(frame, want):
     assert method.converged() and 0 <= method.diis_error < method.residual_tol
 
 
+def _counterpoise(frame):
+    method = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    method.set_convergence(method.tol, residual=1e-8)
+    method.set_diis(8, 1)
+    return atv.scf.Counterpoise().run(frame, method, charges=(1, -1)).e_int_cp * HARTREE
+
+
 def _methylene():
     return System(np.array([6, 1, 1]), np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.4], [-1.0, 0.0, 0.4]]))
 
@@ -1461,6 +1468,13 @@ METHODS = [
     Method("rhf-sto3g-hcl", lambda: System(
         np.array([17, 1]), np.array([[0.0, 0.0, 0.0], [0.27, -0.19, 1.26]])
     ).doubled([4.0, 1.0, 0.0]), evaluator(rhf_sto3g), _ISOLATED, (_HF,)),
+    # Exchange of the two oxygens must carry the hydronium and hydroxide labels with them.
+    Method("counterpoise", lambda: System(
+        np.array([8, 1, 1] * 2),
+        np.array([[0., 0., .1173], [0., .7572, -.4692], [0., -.7572, -.4692],
+                  [4., 0., .1173], [.95, 0., .3673], [4., -.7572, -.4692]]),
+        columns={"group_mask": np.array([1, 1, 1, 2, 1, 2], dtype=np.uint64)},
+    ), energy_only(_counterpoise), frozenset({SYMMETRY}), (_HF,)),
     Method("rhf-cdiis", displaced_water_chain, _rhf_cdiis, frozenset({FORCE}), (_HF,)),
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),

@@ -942,20 +942,24 @@ void bind_scf(nb::module_& m)
         .def_ro("e_int_cp", &CounterpoiseResult::e_int_cp, "Corrected interaction [Hartree].")
         .def_ro("bsse", &CounterpoiseResult::bsse, "Signed basis-set superposition error [Hartree].")
         .def_ro("iterations", &CounterpoiseResult::iterations, "Cycles for AB, A, B, A with ghost B, B with ghost A.");
-    nb::class_<Counterpoise>(m, "Counterpoise", "Neutral closed-shell counterpoise correction.")
+    nb::class_<Counterpoise>(m, "Counterpoise",
+                             "Fixed-geometry counterpoise correction for two closed-shell fragments.")
         .def(nb::init<>())
         .def(
             "run",
-            [](const Counterpoise& cp, const nb::object& frame, MethodHandle<RHF>& reference) {
+            [](const Counterpoise& cp, const nb::object& frame, MethodHandle<RHF>& reference,
+               std::array<int, 2> charges, std::array<int, 2> multiplicities) {
                 reference.completed = false;
                 auto ref = borrow_molpy_frame(frame);
                 const auto work = ATV::cpu::from_molpy(*ref);
                 nb::gil_scoped_release release;
-                return cp.run(work, reference.method);
+                return cp.run(work, reference.method, charges, multiplicities);
             },
-            nb::arg("frame"), nb::arg("rhf"),
-            "Set atoms.group_mask to 1 for A or 2 for B. Return Hartree "
-            "energies without changing frame. The ghost atoms are restored on exit. RHF "
+            nb::arg("frame"), nb::arg("rhf"), nb::arg("charges") = nb::make_tuple(0, 0),
+            nb::arg("multiplicities") = nb::make_tuple(1, 1),
+            "Set atoms.group_mask to 1 for A or 2 for B. Charges in (A, B) order must sum to rhf.charge. "
+            "Both fragments must be singlets with positive even electron counts. Return energies in Hartree "
+            "with e_int_cp = e_int_raw - bsse. The frame is unchanged. Charge and ghost rows are restored on exit. RHF "
             "diagnostics describe the last attempted leg.");
 
     bind_single_point(rhf);
