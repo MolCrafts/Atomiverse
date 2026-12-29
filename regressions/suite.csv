@@ -165,3 +165,4 @@ potentials.lj-cut-soft,force-fields/pair-specific-soft-core-lennard-jones-lj-cut
 minimizer.fixed-axes,optimization/fixed-cartesian-components
 scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces
 scf.xdm,dft/molecular-xdm-h-o-free-atoms
+fem.euler-bernoulli-beam,finite-elements/shells-beams

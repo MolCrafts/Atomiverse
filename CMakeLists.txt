@@ -557,6 +557,7 @@ if(ATV_BUILD_FEM)
     list(
         APPEND ATOMIVERSE_SRCS
         src/cpu/finite_element/element.cpp
+        src/cpu/finite_element/euler_bernoulli_beam.cpp
         src/cpu/finite_element/internal/enhanced_strain.cpp
         src/cpu/finite_element/weak_form.cpp
         src/cpu/finite_element/thin_shell.cpp
