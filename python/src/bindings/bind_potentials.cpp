@@ -140,6 +140,22 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    nb::class_<cpu::ReaxFFBonds>(m, "ReaxFFBonds",
+                                 "Corrected reactive bond orders and bond energy only. Supply real parameter text "
+                                 "and an atomic number to label mapping. Use real or metal units on one rank.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&>(), nb::arg("text"), nb::arg("mapping"))
+        .def_prop_ro("neighbor_cutoff", &cpu::ReaxFFBonds::neighbor_cutoff, "Bond search radius in angstrom.")
+        .def_prop_ro("device", [](const cpu::ReaxFFBonds&) { return "cpu"; })
+        .def_prop_ro(
+            "bond_orders", [](const cpu::ReaxFFBonds& term) { return to_vector_array(term.bond_orders()); },
+            nb::rv_policy::move, "Positive corrected total orders aligned with bond_tags, copied after evaluation.")
+        .def_prop_ro(
+            "bond_tags",
+            [](const cpu::ReaxFFBonds& term) {
+                using Tags = nb::ndarray<nb::numpy, TagInt, nb::ndim<2>>;
+                return to_owned_array<Tags>(term.bond_tags(), {term.bond_orders().size(), 2});
+            },
+            nb::rv_policy::move, "Copy of the endpoint tags, one row per undirected image pair.");
     nb::class_<cpu::Tersoff>(m, "Tersoff",
                              "Original Tersoff in metal units. File units must be metal if "
                              "declared. "
