@@ -179,6 +179,24 @@ def dftb2(boundary: str):
     return method
 
 
+def _embedded_water_ion() -> System:
+    return replace(
+        water_pair(),
+        columns={
+            "qm": np.array([1, 1, 1, 0, 0, 0], dtype=np.uint64),
+            "charge": [0.0, 0.0, 0.0, -0.834, 0.417, 0.417],
+        },
+    )
+
+
+def _embedded_ion(engine):
+    engine.set_init_guess("minao")
+    engine.set_convergence(1e-11, 1e-8)
+    term = atv.scf.QmmmElectrostatic([], 5.0, 5.0)
+    term.set_evaluator(engine)
+    return term
+
+
 def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
@@ -536,6 +554,8 @@ METHODS = [
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("uhf-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UHF("6-31G", 5, 4, charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
+    Method("uks-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UKS("6-31G", 5, 4, xc="PBE", charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),

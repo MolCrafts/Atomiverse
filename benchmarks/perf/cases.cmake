@@ -32,6 +32,7 @@ atv_perf_cases(SOURCES minimize/internal_coordinates_cpu.cpp REQUIRES MINIMIZER 
 atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES multiscale/qmmm_mechanical.cpp REQUIRES SEMIEMPIRICAL FP64)
+atv_perf_cases(SOURCES multiscale/qmmm_open_shell.cpp REQUIRES HF EVALUATE NEIGHBOR FP64)
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES observe/widom_mixture_cpu.cpp REQUIRES MC NEIGHBOR)
 atv_perf_cases(SOURCES path/fixed_images_cpu.cpp REQUIRES PATH CLASS2 FP64)
