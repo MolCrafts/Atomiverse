@@ -345,6 +345,27 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::Tersoff::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::Tersoff&) { return "cpu"; });
+    using Gauss = cpu::PairGauss;
+    nb::class_<Gauss, cpu::Component>(
+        m, "PairGauss",
+        "Short-range -A exp(-B r²) inside the pair cutoff. A is signed energy, B positive inverse length squared. "
+        "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and 1-4 pairs from frame bonds.")
+        .def(nb::init<double, double, double, bool, Weights>(), nb::arg("amplitude"), nb::arg("B"), nb::arg("cutoff"),
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1}, "Uniform well in run units.")
+        .def(nb::init<const Gauss::Coeffs&, double, const std::string&, bool, Weights>(), nb::arg("coeffs"),
+             nb::arg("cutoff"), nb::arg("mix") = "geometric", nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1},
+             "Map zero-based type pairs to [A, B, optional cutoff]. Supply all diagonals. "
+             "Mix widths and radii by geometric, arithmetic or sixthpower.")
+        .def_prop_ro("amplitude", &Gauss::amplitude, "Uniform signed energy A, or None for typed wells.")
+        .def_prop_ro("B", &Gauss::B, "Uniform decay in inverse length squared, or None for typed wells.")
+        .def_prop_ro("coeffs", &Gauss::coeffs, "Input rows by increasing type pair, (0, 0) for a uniform well.")
+        .def_prop_ro("default_cutoff", &Gauss::default_cutoff, "Input radius before pair overrides in length units.")
+        .def_prop_ro("mix", &Gauss::mix, "Width and cutoff mixing rule, geometric by default.")
+        .def_prop_ro("shift", &Gauss::shift, "Whether to subtract each well's cutoff energy.")
+        .def_prop_ro("special", &Gauss::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
+        .def_prop_ro("cutoff", [](const Gauss& p) { return p.pair_cutoff(); }, "Largest radius in run length units.");
+
     using Gaussian = cpu::PairGaussianCoul;
     nb::class_<Gaussian>(m, "PairGaussianCoul",
                          "Fixed-charge real-space Coulomb for Evaluate with a neighbor list. "

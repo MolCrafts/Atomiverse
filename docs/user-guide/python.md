@@ -3391,6 +3391,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `longrange.CoulLong(alpha, cutoff, s12=1, s13=1, s14=1)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `longrange.KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
 | `set_evaluator` | `pair.ZBL(inner, outer)` | [Screened nuclear repulsion](#zbl-nuclear-repulsion) from atomic numbers |
+| `set_evaluator` | `pair.Gauss(amplitude, B, cutoff)` | [Short-range Gaussian wells](#short-range-gaussian-wells) with signed amplitudes and optional type mixing |
 | `set_evaluator` | `pair.LJPirani(alpha, beta, gamma, rm, epsilon, cutoff)` | [Improved Lennard-Jones potential](#pirani-pairs) with a variable exponent |
 | `set_evaluator` | `pair.MieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
 | `set_evaluator` | `pair.Colloid(coeffs, cutoff, shift=False, special=(1, 1, 1))` | [Integrated colloid interactions](#integrated-colloid-interactions) between spheres and points |
@@ -4202,6 +4203,82 @@ Use a neighbor list covering `pair.cutoff` with either `Evaluate` or local
 There is no tail correction. The three `special` weights for 1–2, 1–3 and
 1–4 bonded neighbors default to one. Values in [0, 1] scale the shifted
 energy, force and extensive virial together.
+
+#### Short-range Gaussian wells
+
+Use `atv.potentials.pair.Gauss(amplitude, B, cutoff)` for a uniform
+interaction. The signed amplitude $A$ has units of energy. Positive $A$
+attracts, negative $A$ repels and zero turns the interaction off.
+The decay coefficient $B$ must be positive and has units of inverse length
+squared. The well uses no charges or self energy.
+
+For $r < r_c$, the energy and the force on site $i$ are
+
+$$
+U = -A e^{-B r^2} + C, \qquad
+\mathbf F_i = -2 A B e^{-B r^2} (\mathbf r_i - \mathbf r_j).
+$$
+
+At and beyond the cutoff both vanish. Distinct coincident sites have
+finite energy and zero force. The default is $C=0$. Setting `shift=True`
+uses $C=A e^{-B r_c^2}$, so the energy approaches zero continuously
+without changing the force or virial. Three `special` weights in $[0,1]$
+scale shifted energy, force and virial at one, two and three bonds of
+separation. All default to one.
+
+For mixtures, pass a dictionary mapping unordered pairs of zero-based
+`type_id` values to `[A, B]` or `[A, B, cutoff]`. Supply all diagonals from
+type zero. Explicit cross terms take precedence. For missing pairs,
+mix the widths $s_i=1/\sqrt{2B_{ii}}$ and the cutoffs by the same rule,
+then set $B_{ij}=1/(2s_{ij}^2)$. The default `geometric` uses geometric
+means, `arithmetic` uses arithmetic means and `sixthpower` takes the
+sixth root of the mean sixth power. The mixed amplitude has magnitude
+$\sqrt{|A_{ii}A_{jj}|}$, multiplied for `sixthpower` by
+$2s_i^3s_j^3/(s_i^6+s_j^6)$. It is negative if either diagonal is negative.
+
+Read `pair.amplitude` and `pair.B` for a uniform well. Both are `None` for
+typed wells. `pair.coeffs` returns a copy of the input rows before mixing,
+with the smaller type first and key `(0, 0)` for a uniform well.
+`pair.default_cutoff` is the input radius before overrides. The settings
+`pair.mix`, `pair.shift` and `pair.special` are also read-only.
+
+Register a neighbor list covering `pair.cutoff`, the largest resolved
+radius in run length units, before adding the skin. This example evaluates
+a mixed well and advances the same frame in local MD.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+for axis, values in zip("xyz", [[4.0, 5.0], [4.0, 4.0], [4.0, 4.0]], strict=True):
+    atoms.insert(axis, np.array(values))
+    atoms.insert("v" + axis, np.zeros(2))
+    atoms.insert("i" + axis, np.zeros(2, dtype=np.int32))
+frame["atoms"] = atoms
+
+coeffs = {(0, 0): [1.7, 0.49], (1, 1): [-0.85, 1.21, 2.5]}
+pair = atv.potentials.pair.Gauss(coeffs, cutoff=3.0, shift=True)
+print(pair.coeffs, pair.mix, pair.shift, pair.special)
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+
+md = atv.md.MD(device="cpu", units="lj")
+md.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+md.set_evaluator(atv.potentials.pair.Gauss(coeffs, cutoff=3.0, shift=True))
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+md.run(frame, 10)
+```
 
 #### Uhlenbeck–Ford reference fluid
 

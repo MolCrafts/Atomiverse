@@ -110,6 +110,7 @@
 ::: ATV::cpu::PairColloid
 ::: ATV::cpu::PairCoulSoft
 ::: ATV::cpu::PairDpd
+::: ATV::cpu::PairGauss
 ::: ATV::cpu::PairE3B
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cpu::PairLJCut

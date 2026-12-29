@@ -122,6 +122,9 @@ CoulWolf = _cpp.PairCoulWolf
 #: :mod:`atomiverse.longrange`.
 CoulCut = _cpp.PairCoulCut
 
+#: Short-range well -A exp(-B r²), with signed amplitude and positive B.
+Gauss = _cpp.PairGauss
+
 #: Fixed Gaussian and point charges for Evaluate, with optional self energy.
 GaussianCoul = _cpp.PairGaussianCoul
 
@@ -226,6 +229,7 @@ __all__ = [
     "CoulWolf",
     "DipolarShape",
     "Dpd",
+    "Gauss",
     "GaussianCoul",
     "IonLigand",
     "IonRadial",

@@ -1223,6 +1223,9 @@ METHODS = [
             "dpd": lambda: atv.potentials.pair.Dpd(0.2, 1e-30, 1e-30, 5.0, 0.001),  # without its friction and noise
         }.items()
     ),
+    Method("gauss", _sdk_mixture, classical(4.4, lambda: atv.potentials.pair.Gauss({
+        (0, 0): (0.03, 0.08), (1, 1): (-0.02, 0.11), (2, 2): (0.04, 0.06), (1, 2): (0.01, 0.07, 4.35),
+    }, 4.4, mix="sixthpower", shift=True)), _CRYSTAL, _PAIRS),
     Method("colloid", _sdk_mixture, classical(8.5, lambda: atv.potentials.pair.Colloid({
         (0, 0): (1.4976, 3.4, 0, 0), (0, 1): (0.78, 1.8, 0, 1.6), (0, 2): (0.78, 1.8, 0, 2.2),
         (1, 1): (0.4108, 1.2, 1.6, 1.6), (1, 2): (0.4108, 1.2, 1.6, 2.2), (2, 2): (0.4108, 1.2, 2.2, 2.2),
