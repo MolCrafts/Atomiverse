@@ -139,6 +139,22 @@ class PhononDispersion
                                                        int na, int nb, int nc,
                                                        const std::array<double, 3>& q_frac) const;
 
+    /// @brief Directional Γ limits with the macroscopic field of a 3D insulator.
+    /// @param hessian_sc Analytic zero-field supercell IFCs [eV/Å²], finite symmetric [3N_sc,3N_sc].
+    /// @param unit Original fully periodic unit cell [Å] with atomic numbers 1 through 18.
+    /// @param na,nb,nc Supercell factors in expand_supercell order.
+    /// @param directions Nonempty list of finite nonzero Cartesian vectors, arbitrary scale.
+    /// @param born_charges Neutral Born tensors [e] in unit atom order, indexed by polarization then displacement.
+    /// @param dielectric Symmetric positive definite relative electronic permittivity (Cartesian).
+    /// @param average_origins Pass PhononResult::acoustic_sum_rule to average equivalent origins.
+    /// @return One ascending row of 3N signed wavenumbers [cm⁻¹] per direction, independent of qfrac.
+    /// @throws std::invalid_argument for invalid cell, IFCs, directions or response tensors.
+    [[nodiscard]] std::vector<std::vector<double>> gamma_frequencies_cm(
+        const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb, int nc,
+        const std::vector<std::array<double, 3>>& directions,
+        const std::vector<std::array<std::array<double, 3>, 3>>& born_charges,
+        const std::array<std::array<double, 3>, 3>& dielectric, bool average_origins = false) const;
+
   private:
     std::vector<std::array<double, 3>> qfrac_;
 };
