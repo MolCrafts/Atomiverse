@@ -3,7 +3,8 @@
 What these samplers do
 ----------------------
 Molecular dynamics moves atoms by integrating Newton's equations. Monte
-Carlo samples configurations by a random walk. The walk is a *Markov chain* — each configuration
+Carlo proposes configurations by a random walk. Acceptance uses energies.
+The walk is a *Markov chain* — each configuration
 is proposed from the previous one and from nothing else — and one step of
 it is called a **trial**:
 
@@ -50,7 +51,12 @@ and T fixed and samples N, treating the cell as being in contact with an
 infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
-Access the samplers as ``atv.montecarlo.<Name>`` on an extension built
+For two periodic boxes at fixed volumes use ``Gibbs(T, seed, units=...)``.
+Register a neighbor list and LJCut for each box (0 and 1). Continue with
+``a, b = chain.run(a, b, n_trials)``. The returned copies carry the accepted
+energies and forces. The inputs remain unchanged.
+
+Use ``atv.montecarlo.<Name>`` on an extension built
 with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
 importing this module raises ``MissingDomainError`` (an ``ImportError``)
 naming the flag, and ``atomiverse.montecarlo.MC`` raises ``AttributeError`` with the
@@ -186,11 +192,11 @@ run while the named verbs can sum to less.
 
 What comes back on the frame
 ---------------------------
-After every ``run()`` the same ``molpy.Frame`` holds the current
+After a single-box ``MC.run()``, the same ``molpy.Frame`` holds the current
 configuration: positions [A], the box, and the last accepted energy in
 ``frame.meta["energy"]`` in run energy units (bit-identical to ``current_energy()`` — a
 rejected trial's energy never survives). Semigrand sampling writes back ``type_id`` and physical
-forces, including after a rejection. Other equilibrium samplers return
+forces, including after a rejection. NVT, NPT and muVT return
 zeroed ``fx``/``fy``/``fz``. Velocities are left untouched
 (an inserted atom gets zero velocity), since nothing here moves in time.
 
@@ -310,6 +316,8 @@ def GCMC(temperature: float, mu: float, mass: float, seed: int, units: str | Non
     return driver
 
 
+Gibbs = _cpp.Gibbs
+
 #: Single-particle displacement Mover —
 #: ``cpu::mc::TranslateMove(delta [A])``.
 TranslateMove = _cpp.TranslateMove
@@ -327,6 +335,7 @@ InsertDeleteMove = _cpp.InsertDeleteMove
 MoveSelector = _cpp.MoveSelector
 
 ConRotMove = _cpp.ConRotMove
+InterphaseRotationMove = _cpp.InterphaseRotationMove
 ParallelRotationMove = _cpp.ParallelRotationMove
 TorsionMove = _cpp.TorsionMove
 AtomIdentityExchangeMove = _cpp.AtomIdentityExchangeMove
@@ -351,8 +360,10 @@ __all__ = [
     "EndMerRotationMove",
     "ExtendedCBMCMove",
     "GeneralizedReptationMove",
+    "Gibbs",
     "InsertDeleteMove",
     "InterchainBridgeMove",
+    "InterphaseRotationMove",
     "LibrationMove",
     "LinearEventSelector",
     "MoveSelector",

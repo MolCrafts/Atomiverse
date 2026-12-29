@@ -101,6 +101,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::AxialBar
 
+::: ATV::cpu::fem::EulerBernoulliBeam
+
+::: ATV::cpu::fem::EulerBernoulliBeam::axial_stiffness
+
+::: ATV::cpu::fem::EulerBernoulliBeam::flexural_rigidity
+
 ::: ATV::cpu::fem::Conduction
 
 ::: ATV::cpu::fem::Unknown
@@ -112,6 +118,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::fem::ConjugateGradient
 
 ::: ATV::cpu::fem::BandCholesky
+
+::: ATV::cpu::fem::SparseCholesky
 
 ::: ATV::cpu::fem::SparseMatrix
 
@@ -125,7 +133,27 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::to_molpy
 
-## Atoms tied to a solid
+## Atoms coupled to a solid
+
+::: ATV::cpu::ContinuumContact
+
+::: ATV::cpu::ContinuumContact::stiffness
+
+::: ATV::cpu::ContinuumContact::last_energy
+
+::: ATV::cpu::StaticContinuumTie
+
+::: ATV::cpu::StaticContinuumTie::problem
+
+::: ATV::cpu::StaticContinuumTie::stiffness
+
+::: ATV::cpu::StaticContinuumTie::calc_energy
+
+::: ATV::cpu::StaticContinuumTie::calc_forces
+
+::: ATV::cpu::kStoredEnergy
+
+::: ATV::cpu::kNodeReaction
 
 ::: ATV::cpu::ContinuumTie
 

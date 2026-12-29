@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -104,6 +105,8 @@ struct Topology
         const auto types = frame.span(kAtom_bond_type);
         for (int i = 0; i < frame.nlocal(); ++i)
         {
+            if (count[i] < 0 || count[i] > partners.cols() || count[i] > types.cols())
+                throw std::invalid_argument("Supply valid per-atom bond counts for polymer moves");
             for (int j = 0; j < count[i]; ++j)
             {
                 const auto partner = rows.find(partners(i, j));
@@ -113,6 +116,26 @@ struct Topology
                 neighbors[partner->second].emplace_back(i, types(i, j));
             }
         }
+    }
+
+    // Given a linear component, walk from an endpoint and orient by tag.
+    void trace_chain(int start, std::vector<bool>& seen, std::vector<int>& chain, const TagInt* tags) const
+    {
+        chain.clear();
+        for (int row = start; row >= 0;)
+        {
+            seen[row] = true;
+            chain.push_back(row);
+            int next = -1;
+            for (const auto& edge : neighbors[row])
+            {
+                if (!seen[edge.first])
+                    next = edge.first;
+            }
+            row = next;
+        }
+        if (tags[chain.front()] > tags[chain.back()])
+            std::ranges::reverse(chain);
     }
 
     int row_for(TagInt tag) const
@@ -1446,6 +1469,173 @@ void PolymerClosureMove::launch(const LaunchContext& ctx)
     ratio_ = proposal.log_ratio;
 }
 
+InterphaseRotationMove::InterphaseRotationMove(double max_angle) : max_angle_(max_angle)
+{
+    if (!(max_angle > 0 && max_angle <= std::numbers::pi))
+        throw std::invalid_argument("Interphase rotation requires max_angle in (0, pi] radians");
+}
+
+std::vector<DefaultBinding> InterphaseRotationMove::default_bindings() const { return proposal_binding(); }
+
+void InterphaseRotationMove::build(const BuildContext& ctx)
+{
+    if (active_)
+        throw std::logic_error("InterphaseRotationMove: already active in a run");
+    auto& frame = ctx.frame;
+    if (!frame.has("atoms", kAtomGroupMask.key))
+        throw std::invalid_argument("Supply atoms.group_mask with mobile (0) and frozen stem (1 or 2) labels");
+    if (!frame.has("atoms", kAtom_tag.key) || !frame.has_bonded())
+        throw std::invalid_argument("Supply unique atoms.tag and linear backbone bonds for interphase rotation");
+    const Topology graph(frame);
+    const auto labels = frame.span(kAtomGroupMask);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    population_ = frame.nlocal();
+    loops_ = ties_ = 0;
+    windows_.clear();
+    forward_.reset();
+    reverse_.reset();
+    ratio_.reset();
+    std::vector<bool> seen(population_);
+    std::vector<int> chain;
+    for (int i = 0; i < population_; ++i)
+    {
+        const auto& edges = graph.neighbors[i];
+        if (labels[i] < 0 || labels[i] > 2)
+            throw std::invalid_argument("Use only 0, 1 or 2 in atoms.group_mask for interphase rotation");
+        if (edges.empty() || edges.size() > 2 || (edges.size() == 2 && edges.front().first == edges.back().first))
+            throw std::invalid_argument("Supply unbranched linear chains with distinct backbone bonds");
+    }
+    for (int start = 0; start < population_; ++start)
+    {
+        if (seen[start] || graph.neighbors[start].size() != 1)
+            continue;
+        graph.trace_chain(start, seen, chain, tags.data());
+        for (std::size_t i = 0; i < chain.size();)
+        {
+            if (labels[chain[i]] != 0)
+            {
+                ++i;
+                continue;
+            }
+            const auto first = i;
+            while (i < chain.size() && labels[chain[i]] == 0)
+                ++i;
+            if (first < 2 || i + 2 > chain.size() || labels[chain[first - 2]] != labels[chain[first - 1]] ||
+                labels[chain[i]] != labels[chain[i + 1]])
+                throw std::invalid_argument("Bound each mobile segment with two equally labeled frozen beads per end");
+            if (i - first < 4)
+                throw std::invalid_argument("Supply at least four mobile beads per interphase segment");
+            if (labels[chain[first - 1]] == labels[chain[i]])
+            {
+                ++loops_;
+            }
+            else
+            {
+                ++ties_;
+            }
+            for (auto j = first; j + 4 <= i; ++j)
+            {
+                auto& window = windows_.emplace_back();
+                for (std::size_t k = 0; k < window.size(); ++k)
+                    window[k] = tags[chain[j - 2 + k]];
+            }
+        }
+    }
+    if (std::ranges::find(seen, false) != seen.end())
+        throw std::invalid_argument("Interphase rotation requires linear chains without rings");
+    if (windows_.empty())
+        throw std::invalid_argument("Supply at least one anchored mobile segment for interphase rotation");
+    original_.resize(8);
+    rotated_.resize(8);
+    if (auto* proposal = ctx.runtime.mc.proposal)
+        proposal->reserve_rows(frame, 4);
+    active_ = true;
+}
+
+void InterphaseRotationMove::launch(const LaunchContext& ctx)
+{
+    if (ctx.step < 0)
+        return;
+    forward_.reset();
+    reverse_.reset();
+    ratio_.reset();
+    require_mc(ctx);
+    auto& frame = ctx.frame;
+    auto& rng = *ctx.runtime.mc.rng;
+    if (frame.nlocal() != population_ || !frame.has_bonded())
+        throw std::invalid_argument("Keep the interphase population and bond graph fixed");
+    const auto& window = windows_[pick(rng, windows_.size())];
+    const auto& index = frame.meta.get(kTagIndex);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    const auto counts = frame.span(kAtom_num_bond);
+    const auto partners = frame.span(kAtom_bond_atom);
+    const auto labels = frame.span(kAtomGroupMask);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    std::array<int, 8> rows{};
+    std::array<Vec3, 8> wrapped;
+    for (std::size_t i = 0; i < window.size(); ++i)
+    {
+        const auto it = index.find(window[i]);
+        if (it == index.end() || it->second < 0 || it->second >= population_ || tags[it->second] != window[i])
+            throw std::invalid_argument("Keep all interphase tags owned and indexed throughout the run");
+        const int row = it->second;
+        if (counts[row] < 0 || counts[row] > partners.cols() || counts[row] > 2)
+            throw std::invalid_argument("Keep the interphase backbone bonds fixed throughout the run");
+        rows[i] = row;
+        if (i >= 2 && i < 6 && labels[row] != 0)
+            throw std::invalid_argument("Keep atoms.group_mask fixed during interphase rotation");
+        wrapped[i] = {x[row], y[row], z[row]};
+        if (i == 0)
+        {
+            original_[0] = wrapped[0];
+            continue;
+        }
+        // A bond is stored only on its owner, which may be either endpoint.
+        int edges = 0;
+        for (auto j : {i - 1, i})
+        {
+            const TagInt other = window[j == i ? i - 1 : i];
+            for (int k = 0; k < counts[rows[j]]; ++k)
+            {
+                if (partners(rows[j], k) == other)
+                    ++edges;
+            }
+        }
+        if (edges != 1)
+            throw std::invalid_argument("Keep the interphase backbone bonds fixed throughout the run");
+        const Vec3 delta = mic(frame.box, wrapped[i] - wrapped[i - 1]);
+        if (!(delta.norm() > 0))
+            return;
+        original_[i] = original_[i - 1] + delta;
+    }
+
+    std::ranges::copy(original_, rotated_.begin());
+    const double angle = std::uniform_real_distribution<double>(-max_angle_, max_angle_)(rng);
+    const auto proposal = complete_closure<5>(original_, rotated_, angle, frame.box, rng);
+    if (!proposal)
+        return;
+
+    auto& txn = *ctx.runtime.mc.proposal;
+    txn.begin(Transaction::Verb::Displace, frame, 4);
+    const auto image = std::as_const(frame).span(kAtom_image);
+    std::array<std::array<ImageInt, 3>, 4> images{};
+    std::array<Vec3, 4> deltas;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        const int row = rows[i + 2];
+        txn.record_touch(frame, row);
+        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
+        deltas[i] = rotated_[i + 2] - original_[i + 2];
+    }
+    write_displacement(frame, std::span(rows).subspan<2, 4>(), deltas, std::span(wrapped).subspan<2, 4>(), images);
+    txn.set_log_proposal_ratio(proposal->log_ratio);
+    forward_ = proposal->forward;
+    reverse_ = proposal->reverse;
+    ratio_ = proposal->log_ratio;
+}
+
 AtomIdentityExchangeMove::AtomIdentityExchangeMove(std::vector<std::array<TagInt, 2>> pairs) : pairs_(std::move(pairs))
 {
     validate_paths(to_paths(pairs_), 2);
@@ -1474,12 +1664,73 @@ void AtomIdentityExchangeMove::build(const BuildContext& ctx)
 
 namespace
 {
-// The exchange keeps the topology only if both sites have the same bonds.
+// Each record lives on j. A reversed proper path lives on k, while an
+// improper is ordered even when both exchanged tags occur in the same term.
+// Compare multiplicities in these rows only, without changing scoring order.
+template <std::size_t N, bool Ordered = false>
+void require_exchange_symmetry(const auto& owned, const auto& counts, const auto& atoms, const auto& types,
+                               const std::array<TagInt, 2>& tags, bool bonded, const auto& row_for, const char* family)
+{
+    using Term = std::array<TagInt, N>;
+    const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
+    const auto term_at = [&](int row, int slot) {
+        const int offset = slot * static_cast<int>(N - 1);
+        Term term{atoms(row, offset), owned[row], atoms(row, offset + 1)};
+        if constexpr (N == 4)
+            term[3] = atoms(row, offset + 2);
+        return term;
+    };
+    const auto multiplicity = [&](Term term, int type) {
+        const auto count_order = [&] {
+            const int row = row_for(term[1]);
+            int matches = 0;
+            for (int slot = 0; slot < counts[row]; ++slot)
+                matches += types(row, slot) == type && term_at(row, slot) == term;
+            return matches;
+        };
+        int matches = count_order();
+        if constexpr (!Ordered)
+        {
+            std::ranges::reverse(term);
+            matches += count_order();
+        }
+        return matches;
+    };
+    const auto invalid = [&] {
+        throw std::invalid_argument(std::string("AtomIdentityExchangeMove requires matching typed ") + family +
+                                    " terms on distinct owned atoms at bonded terminal sites");
+    };
+    for (int row = 0; row < static_cast<int>(owned.size()); ++row)
+    {
+        for (int slot = 0; slot < counts[row]; ++slot)
+        {
+            const auto term = term_at(row, slot);
+            if (!std::ranges::any_of(term, selected))
+                continue;
+            if (!bonded || (!Ordered && (selected(term[1]) || (N == 4 && selected(term[2])))))
+                invalid();
+            auto image = term;
+            for (auto& tag : image)
+            {
+                if (row_for(tag) < 0 || std::ranges::count(term, tag) != 1)
+                    invalid();
+                if (selected(tag))
+                    tag = tag == tags[0] ? tags[1] : tags[0];
+            }
+            const int type = types(row, slot);
+            if (multiplicity(term, type) != multiplicity(image, type))
+                invalid();
+        }
+    }
+}
+
 template <class RowFor>
-void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags, int a, int b, const RowFor& row_for)
+void require_matching_terminals(const Frame& frame, const std::array<TagInt, 2>& tags, int a, int b,
+                                const RowFor& row_for)
 {
     const int n = frame.nlocal();
     const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
+    const std::span owned(frame.span(kAtom_tag).data(), n);
     const auto count = frame.span(kAtom_num_bond);
     const auto partners = frame.span(kAtom_bond_atom);
     const auto types = frame.span(kAtom_bond_type);
@@ -1491,14 +1742,14 @@ void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags,
     {
         for (int j = 0; j < count[i]; ++j)
         {
+            if (i != a && i != b && !selected(partners(i, j)))
+                continue;
             int terminal = i;
             int center = row_for(partners(i, j));
             if (center < 0)
                 throw std::runtime_error("Polymer moves require all bonded atoms on one rank");
             if (center == a || center == b)
                 std::swap(terminal, center);
-            if (terminal != a && terminal != b)
-                continue;
             auto& edge = terminal == a ? left : right;
             if (edge || center == a || center == b)
             {
@@ -1514,26 +1765,12 @@ void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags,
                                     "matching terminal bonds to one center");
     }
 
-    const auto involves_pair = [&](auto counts, auto atoms, int width) {
-        if (counts[a] || counts[b])
-            return true;
-        for (int i = 0; i < n; ++i)
-        {
-            for (int j = 0; j < width * counts[i]; ++j)
-            {
-                if (selected(atoms(i, j)))
-                    return true;
-            }
-        }
-        return false;
-    };
-    if (involves_pair(frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom), 2) ||
-        involves_pair(frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom), 3) ||
-        involves_pair(frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom), 3))
-    {
-        throw std::invalid_argument("AtomIdentityExchangeMove sites cannot participate in angles, "
-                                    "dihedrals or impropers");
-    }
+    require_exchange_symmetry<3>(owned, frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom),
+                                 frame.span(kAtom_angle_type), tags, left.has_value(), row_for, "angle");
+    require_exchange_symmetry<4>(owned, frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom),
+                                 frame.span(kAtom_dihedral_type), tags, left.has_value(), row_for, "dihedral");
+    require_exchange_symmetry<4, true>(owned, frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom),
+                                       frame.span(kAtom_improper_type), tags, left.has_value(), row_for, "improper");
 }
 } // namespace
 

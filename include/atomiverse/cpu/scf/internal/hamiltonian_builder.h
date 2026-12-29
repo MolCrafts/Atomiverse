@@ -80,21 +80,20 @@ class HamiltonianBuilder
                  AuxBasis aux_basis = AuxBasis::Def2JKFIT, Coulomb coulomb = Coulomb::Direct, int cfmm_order = 10,
                  double cfmm_threshold = 1e-9, double max_memory_mb = 4000.0, bool mpi = false, bool vv10 = false);
 
-    /// Exact J/K in the working AO basis for several densities in one
-    /// integral pass, also for nonsymmetric spin blocks (incremental per
-    /// request channel).
-    void exact_jk(std::span<const JKRequest> requests) const { exact_.step(requests); }
+    /// Contract all working-basis densities in one pass, including nonsymmetric
+    /// spin blocks. Apply any CFMM correction after saving exact J/K history.
+    void step_jk(std::span<const JKRequest> requests) const;
 
     [[nodiscard]] const ExactJK& attenuated_engine() const { return exact_lr_; }
     [[nodiscard]] const ExactJK& coulomb_engine() const { return exact_; }
 
     /// @brief Borrow the fit until the next prepare().
-    /// @return Whitened Cartesian AO pairs by spherical auxiliary function.
-    [[nodiscard]] const RealMatrix& fitted_pairs() const
+    /// @return The prepared density-fitting workspace.
+    [[nodiscard]] const DensityFitting& fit() const
     {
         if (!df_)
             throw std::logic_error("SCF density fitting was not prepared");
-        return df_->b_tensor();
+        return *df_;
     }
 
     /// @brief Build F from the current α/β densities.
@@ -129,12 +128,11 @@ class HamiltonianBuilder
     /// loop. `mutable` because `step()` is const. Memory is the screened
     /// block product (see xc_grid_engine.h).
     mutable XCGridBasis xc_basis_;
-    RI ri_ = RI::None;                  ///< Density-fitting mode set by prepare().
-    Coulomb coulomb_ = Coulomb::Direct; ///< J-matrix algorithm.
+    RI ri_ = RI::None; ///< Density-fitting mode set by prepare().
     /// RI workspace ((μν|P), metric Cholesky, B tensor); null when
     /// `ri_ == RI::None` — the exact path never touches it.
     std::unique_ptr<DensityFitting> df_;
-    /// CFMM-J workspace; null unless `coulomb_ == Coulomb::CFMM`.
+    /// CFMM-J workspace; null unless `coulomb == Coulomb::CFMM`.
     std::unique_ptr<CfmmJ> cfmm_;
 };
 

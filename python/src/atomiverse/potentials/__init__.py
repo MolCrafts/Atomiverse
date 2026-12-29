@@ -27,10 +27,12 @@ PbSphere = _cpp.PbSphere
 ReaxFFBonds = _cpp.ReaxFFBonds
 StillingerWeber = _cpp.StillingerWeber
 Tersoff = _cpp.Tersoff
+UF3 = _cpp.UF3
 
 __all__ = [
     "ADP",
     "AGNI",
+    "UF3",
     "GbN",
     "GbN2",
     "GbObc1",

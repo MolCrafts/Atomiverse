@@ -26,6 +26,7 @@
 
 #include "atomiverse/cpu/finite_element/brick_mesh.h"
 #include "atomiverse/cpu/finite_element/elastic_modes.h"
+#include "atomiverse/cpu/finite_element/euler_bernoulli_beam.h"
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 #include "atomiverse/cpu/finite_element/static_problem.h"
 #include "atomiverse/cpu/finite_element/thin_shell.h"
@@ -148,6 +149,15 @@ void bind_fem(nb::module_& m)
                                              "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "
                                              "times cross-section [N].")
         .def(nb::init<double>(), nb::arg("axial_stiffness"));
+    nb::class_<fem::EulerBernoulliBeam, fem::WeakForm>(
+        m, "EulerBernoulliBeam",
+        "Small-rotation bending and extension on LinearSegment parallel to xy. "
+        "Supply positive finite EA [N] and EI [N m²]. Apply forces [N] to ux, uy [m] "
+        "and moments [N m] to rotation_z [rad], positive counterclockwise about +z. "
+        "Connected segments share rotation_z. Hold each field at least once.")
+        .def(nb::init<double, double>(), nb::arg("axial_stiffness"), nb::arg("flexural_rigidity"))
+        .def_prop_ro("axial_stiffness", &fem::EulerBernoulliBeam::axial_stiffness, "Axial stiffness EA [N].")
+        .def_prop_ro("flexural_rigidity", &fem::EulerBernoulliBeam::flexural_rigidity, "Flexural rigidity EI [N m²].");
     nb::class_<fem::Conduction, fem::WeakForm>(m, "Conduction",
                                                "Steady heat conduction. Unknown: temperature [K]; load: heat flow "
                                                "[W].")
@@ -161,6 +171,12 @@ void bind_fem(nb::module_& m)
         m, "BandCholesky",
         "Direct band Cholesky factorization. Memory grows with the bandwidth, "
         "so number the nodes along the longest side.")
+        .def(nb::init<>());
+
+    nb::class_<fem::SparseCholesky, fem::LinearSolver>(
+        m, "SparseCholesky",
+        "Sparse direct LDLᵀ with automatic reordering. Requires a positive-definite reduced stiffness. "
+        "Rejects numerically singular pivots even for zero load.")
         .def(nb::init<>());
 
     nb::class_<fem::ElasticModes>(

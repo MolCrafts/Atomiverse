@@ -311,11 +311,11 @@ inline constexpr MetaKey<double> kEnergyElectronic{"energy_electronic", true};
 inline constexpr MetaKey<double> kKinetic{"kinetic", true};
 inline constexpr MetaKey<double> kConserved{"conserved", true};
 /// @brief Accumulated heat-bath energy of velocity rescaling,
-///        \(\tilde H = -\sum \Delta K\) [run energy units]. Each `TempRescale` or `FixCSVR`
-///        instance adds its own transfer, so several group thermostats share
-///        one bookkeeping term and
-///        `kConserved = kEnergy + K + kThermostatEnergy`. Persistent across
-///        steps and runs of one Frame.
+///        \(\tilde H = -\sum \Delta K\) [run energy units]. Each `Berendsen`, `TempRescale` or `FixCSVR`
+///        instance adds its own transfer to this shared term across steps
+///        and runs of one Frame. With velocity Verlet,
+///        `kConserved = kEnergy + kKinetic + kThermostatEnergy`. In NPH mode
+///        the integrator publishes its extended Hamiltonian separately in `kConserved`.
 inline constexpr MetaKey<double> kThermostatEnergy{"thermostat_energy", true};
 /// Fictitious CP electronic kinetic energy \(T_e\) [eV] (CPMD evaluators;
 /// adiabaticity monitor).
