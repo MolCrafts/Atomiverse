@@ -148,6 +148,23 @@ def _open_gas():
         yield len(frame["atoms"]["x"])
 
 
+def _mixture_gas():
+    """Ideal guest counts are Poisson(zV) independent of the fixed host population."""
+    frame = System(
+        np.full(8, 18), np.indices((2, 2, 2)).reshape(3, -1).T * 4.0, 8 * np.eye(3), "lj", types=np.ones(8)
+    ).frame()
+    mass = frame["atoms"]["mass"][0]
+    wavelength = 1 / np.sqrt(2 * np.pi * mass)
+    chain = atv.montecarlo.GCMC(1, np.log(4 * wavelength**3 / 8**3), mass, 29, units="lj")
+    chain.set_mover(atv.montecarlo.InsertDeleteMove(2, 18, mass, allow_hosts=True))
+    chain.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    chain.set_evaluator(atv.potentials.pair.LJCut(0, 1, 2.5))
+    chain.run(frame, 500)
+    while True:
+        chain.run(frame, 20)
+        yield np.count_nonzero(np.asarray(frame["atoms"]["type_id"]) == 2)
+
+
 def _barostat():
     """Volume of an ideal gas in units of k_B T / P, at a pressure in atm.
 
@@ -267,6 +284,7 @@ ROWS = [
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    Sampler("mixture-gcmc", _mixture_gas, 4.0, 4.0, (_MC,)),
     Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2, (_MC,)),
 ]
 

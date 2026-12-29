@@ -122,7 +122,10 @@ count, ``V`` the cell volume and ``V'`` the trial volume.
 * muVT deletion, N -> N-1 —
   ``min(1, Lambda^3 N / V * exp(-beta (mu + dE)))``.
 
-These reference moves declare zero extra proposal correction. Custom C++
+In the muVT formulas N counts guests alone. For M total atoms before
+the move, the mover corrects the uniform all-atom reference by adding
+``log((M+1)/(N+1))`` for insertion or ``log(N/M)`` for deletion to the
+log acceptance ratio. Both vanish for a pure gas. Custom C++
 movers must set ``Transaction::log_proposal_ratio`` for every nonempty
 trial. It adds the log reverse/forward proposal ratio and any change of
 measure omitted from the reference acceptance factor.
@@ -139,10 +142,11 @@ rules only through the *activity* z (a letter clash: the ``z`` argument of
 ``InsertDeleteMove`` is an atomic number, nothing to do with this one)::
 
     z = exp(beta mu) / Lambda**3        [inverse volume]
-    Lambda = h / sqrt(2 pi m k_B T)     [length]
+    Lambda = h / sqrt(2 pi m k_B T mvv2e)  [length]
 
 ``Lambda`` is the thermal de Broglie wavelength, the quantum length scale
-of a free particle of mass m at temperature T in the run unit system; it is what
+of a free particle of mass m at temperature T. The run style sets the kinetic energy conversion mvv2e.
+In these units, it is what
 carries the "per unit volume" in z. For an ideal gas z *is* the number
 density, so ``mu = k_B T ln(z Lambda**3)`` converts a target density into
 the argument to pass. This is the convention of Frenkel & Smit eq. (5.6.9).
@@ -151,7 +155,11 @@ Because ``GCMC(T, mu, m, seed)`` builds ``Lambda`` from its ``m``, the
 ``InsertDeleteMove(type, atomic_number, m)`` that actually stamps atoms into
 the cell must carry the same mass. The policy checks this match.
 ``InsertDeleteMove`` checks that the Frame is unbonded and contains
-only the configured neutral species.
+only the configured neutral species by default. With ``allow_hosts=True``,
+only atoms matching every present identity column (``type_id``, ``atomic_number``)
+are guests. They must have the configured mass and zero charge. Other rows
+remain in the energy calculation. Use this mover alone for fixed hosts,
+since other movers can still move them.
 
 Chain continuation
 ------------------
@@ -177,7 +185,7 @@ take an optional *verb* — the kind of move a trial turned out to be:
 ``"displace"``, ``"box"``, ``"insert"``, ``"delete"`` — and aggregate over
 every verb when called with none. An unknown name raises ``ValueError``.
 The aggregate also counts the trials that ended with no verb at all (a
-deletion drawn on an empty cell, a volume draw that would take V <= 0;
+deletion drawn with no guests, a volume draw that would take V <= 0;
 both always rejected), so ``attempts()`` is exactly the number of trials
 run while the four named verbs can sum to less.
 
@@ -195,12 +203,12 @@ Variable particle number
 ------------------------
 muVT changes N, and ``to_molpy`` cannot write a changed row count into an
 existing block. After a ``GCMC.run()`` that inserted or deleted atoms, the
-frame's ``atoms`` block is therefore *rebuilt* at the new N — every column
+frame's ``atoms`` block is therefore *rebuilt* even when opposite moves leave N unchanged. Each standard column
 comes back, including ``mass`` and whichever identity columns the frame
 carried (``atomic_number`` for the species, ``type_id`` for the force-field
 type), which the fixed-N path treats as immutable inputs and does not
-write. An identity column the input frame lacked is not invented. Accumulate ``n_atoms()``
-along the chain for <N>.
+write. An identity column the input frame lacked is not invented. ``n_atoms()`` counts all owners, including hosts.
+Count guests by identity and include rejected trials when sampling.
 
 Single rank
 -----------

@@ -2387,18 +2387,54 @@ density into the number you pass. The −0.177 eV above is exactly that:
 zσ³ = 0.05 for argon (m = 39.948 amu, σ = 3.4 Å) at T = 180 K. This is the
 convention of Frenkel & Smit eq. 5.6.9.
 
-`InsertDeleteMove` requires a neutral, unbonded single-species Frame. Its
-type, element and mass must match the existing atoms where those identity
-fields exist. The acceptance policy checks that the mover and reservoir
-use the same mass.
+By default `InsertDeleteMove` requires one neutral, unbonded species.
+Set `allow_hosts=True` to exchange a single guest species in an unbonded
+mixture. Guests must match every identity column present (`type_id`,
+`atomic_number`, or both), have zero charge and share the reservoir mass.
+At least one identity column is required. All interactions contribute to
+the trial energy. Use this mover alone to keep hosts fixed in space.
 
-Because N fluctuates, `run()` **rebuilds** the frame's `atoms` block
-whenever the population changed: every column comes back at the new N,
-including `mass` and whichever identity columns the frame carried
-(`atomic_number`, `type_id`), which the fixed-N path treats as immutable
-inputs and never writes. `InsertDeleteMove(type, atomic_number, mass)`
-stamps each identity on an inserted atom only where the frame carries that
-column.
+For example, exchange type 2 with a reservoir at activity 0.16 in reduced
+units. Here the guest mass, temperature and Planck constant are one.
+
+```python
+import math
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box(molpy.core.Cell.matrix((8 * np.eye(3)).tolist()))
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1], dtype=np.uint32))
+atoms.insert("mass", np.array([4.0]))
+atoms.insert("tag", np.array([91], dtype=np.int32))
+for axis in "xyz":
+    atoms.insert(axis, np.array([3.0]))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair
+rows = [pair.LJTypeCoeff(1, 1, 1, 1.1), pair.LJTypeCoeff(2, 2, 0.25, 0.9)]
+mu = math.log(0.16 / (2 * math.pi) ** 1.5)
+chain = atv.montecarlo.GCMC(1, mu, 1, seed=29, units="lj")
+chain.set_evaluator(pair.LJCut(rows, 2.5, energy_shift=True))
+chain.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+chain.set_mover(atv.montecarlo.InsertDeleteMove(2, 2, 1, allow_hosts=True))
+chain.run(frame, 100)
+print(np.count_nonzero(np.asarray(frame["atoms"]["type_id"]) == 2))
+```
+
+For `n` guests before the proposal, the insertion and deletion ratios
+are `z V exp(−β ΔU)/(n+1)` and `n exp(−β ΔU)/(z V)`. Both directions
+are equally likely. A deletion with no guests is rejected and counted
+only in the aggregate `attempts()`. Include these trials when sampling.
+`n_atoms()` includes hosts. Look up atoms by tag after each call because
+a deletion can move the last row. The chain rebuilds the atoms block
+after a population change or accepted deletion, even if the final size
+is unchanged. It preserves mass and the identity columns supplied.
+MC returns zero forces. Run `atv.Evaluate` on the result for physical forces.
 
 ### Kinetic Monte Carlo
 

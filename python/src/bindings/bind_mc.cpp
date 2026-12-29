@@ -207,12 +207,15 @@ class McHandle
             work_ = cpu::from_molpy_for_run(*fref, driver_->units().name());
             materialized_ = true;
         }
+        // Kinetic events have no equilibrium trial statistics.
+        const bool equilibrium = dynamic_cast<cpu::mc::KMC*>(driver_.get()) == nullptr;
+        const auto deletions = equilibrium ? driver_->accepts(Verb::Delete) : 0;
         BigInt completed = 0;
         {
             nb::gil_scoped_release release;
             completed = driver_->run(work_, n_trials);
         }
-        write_back_(frame_obj, *fref);
+        write_back_(frame_obj, *fref, equilibrium && driver_->accepts(Verb::Delete) != deletions);
         return completed;
     }
 
@@ -291,10 +294,11 @@ class McHandle
     ///
     /// @param frame_obj The `molpy.Frame` (needed for the Python-API rebuild).
     /// @param fref The same frame borrowed as a CXX handle.
-    void write_back_(const nb::object& frame_obj, molrs::FrameRef& fref)
+    /// @param deleted A deletion may move a host even if an insertion restores the length.
+    void write_back_(const nb::object& frame_obj, molrs::FrameRef& fref, bool deleted)
     {
         const auto rows = molrs::frame_block_n_rows(fref, "atoms");
-        if (rows != static_cast<std::int64_t>(work_.nlocal()))
+        if (deleted || rows != static_cast<std::int64_t>(work_.nlocal()))
             rebuild_atoms_block_(frame_obj);
         cpu::to_molpy(work_, fref);
         if (driver_->changed_connectivity())
@@ -489,8 +493,8 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
              "those names for that verb alone; an unknown name raises "
              "ValueError.\n\n"
              "With no argument you get the aggregate, which also counts the "
-             "trials that ended up with NO verb — a deletion drawn on an "
-             "empty cell, or a volume draw that would have taken V <= 0. "
+             "trials that ended up with NO verb — a deletion drawn with "
+             "no guests, or a volume draw that would have taken V <= 0. "
              "Those are real, decided trials (always rejected), so the "
              "aggregate is exactly the number of trials run so far, while "
              "the four named verbs can sum to less.")
@@ -502,8 +506,8 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
              "same verb argument as attempts(). Acceptance alone does not "
              "measure how well a chain explores the ensemble.")
         .def("n_atoms", &Handle::n_atoms,
-             "Atoms in the current configuration — the fluctuating observable "
-             "of the muVT ensemble. 0 before the first run(), when no chain "
+             "All owned atoms, including hosts in a mixture. "
+             "0 before the first run(), when no chain "
              "exists yet.");
 }
 
@@ -599,13 +603,16 @@ void bind_mc(nb::module_& m)
         m, "InsertDeleteMove",
         "Grand-canonical insertion/deletion of a single species: with equal "
         "probability either insert one atom at a uniform position in the cell "
-        "or delete one uniformly chosen atom.\n\n"
-        "A deletion drawn on an empty cell is simply rejected. An inserted "
+        "or delete one uniformly chosen guest.\n\n"
+        "A deletion drawn with no guests is simply rejected. An inserted "
         "atom carries the configured identity and mass and nothing else: zero "
         "velocity, zero charge, no bonds, and a freshly allocated atom tag "
-        "(never a recycled one). The Frame must contain only this neutral, "
-        "unbonded species. The mover and GCMC policy must use the same mass.")
-        .def(nb::init<int, int, double>(), nb::arg("type"), nb::arg("atomic_number"), nb::arg("mass"),
+        "(never a recycled one). The Frame must be unbonded. By default every "
+        "atom must be a neutral guest. With allow_hosts=True rows differing "
+        "in type_id or atomic_number (where present) remain as interacting hosts. "
+        "Guests, mover and GCMC policy must use the same mass.")
+        .def(nb::init<int, int, double, bool>(), nb::arg("type"), nb::arg("atomic_number"), nb::arg("mass"),
+             nb::arg("allow_hosts") = false,
              "Construct with the force-field type (> 0), the species "
              "atomic_number (Z, 0..118) and the mass [mass] (> 0) stamped on "
              "inserted atoms.\n\n"

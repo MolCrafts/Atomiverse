@@ -15,8 +15,8 @@
 namespace ATV::cpu::mc
 {
 
-InsertDeleteMove::InsertDeleteMove(int type, int atomic_number, double mass)
-    : type_(type), atomic_number_(atomic_number), mass_(mass)
+InsertDeleteMove::InsertDeleteMove(int type, int atomic_number, double mass, bool allow_hosts)
+    : type_(type), atomic_number_(atomic_number), mass_(mass), allow_hosts_(allow_hosts)
 {
     if (type <= 0)
         throw std::invalid_argument("InsertDeleteMove: type must be > 0");
@@ -24,6 +24,12 @@ InsertDeleteMove::InsertDeleteMove(int type, int atomic_number, double mass)
         throw std::invalid_argument("InsertDeleteMove: atomic_number must be in 0..118");
     if (!std::isfinite(mass) || mass <= 0.0)
         throw std::invalid_argument("InsertDeleteMove: mass must be finite and positive");
+}
+
+void InsertDeleteMove::build(const cpu::BuildContext& ctx)
+{
+    if (auto* proposal = ctx.runtime.mc.proposal)
+        proposal->reserve_rows(ctx.frame, 2);
 }
 
 void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
@@ -42,7 +48,7 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
     const auto& frame = ctx.frame;
     const int count = frame.nlocal();
     if (frame.has_bonded())
-        throw std::invalid_argument("InsertDeleteMove requires an unbonded single-species Frame");
+        throw std::invalid_argument("InsertDeleteMove requires an unbonded Frame");
     const double volume = frame.box.volume();
     if (!std::isfinite(volume) || volume <= 0.0)
         throw std::invalid_argument("InsertDeleteMove requires a positive finite box volume");
@@ -55,14 +61,21 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
     const auto charges = std::as_const(frame).span(kAtom_charge);
     const auto* types = has_type ? frame.span(kAtom_type).data() : nullptr;
     const auto* elements = has_element ? frame.span(kAtom_atomic_number).data() : nullptr;
+    const auto is_guest = [&](int i) {
+        return (!types || types[i] == type_) && (!elements || elements[i] == atomic_number_);
+    };
+    int guests = 0;
     for (int i = 0; i < count; ++i)
     {
-        if ((types && types[i] != type_) || (elements && elements[i] != atomic_number_) ||
-            masses[i] != static_cast<StorageReal>(mass_) || charges[i] != 0.0)
+        if (!is_guest(i))
         {
-            throw std::invalid_argument("InsertDeleteMove requires all atoms to match the configured "
-                                        "neutral exchange species (type, element and mass)");
+            if (!allow_hosts_)
+                throw std::invalid_argument("InsertDeleteMove requires a single species unless allow_hosts is set");
+            continue;
         }
+        if (masses[i] != static_cast<StorageReal>(mass_) || charges[i] != 0.0)
+            throw std::invalid_argument("InsertDeleteMove requires neutral guests with the configured mass");
+        ++guests;
     }
 
     std::uniform_real_distribution<double> u01(0.0, 1.0);
@@ -71,7 +84,7 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
     {
         // ── Insert at a uniform fractional position ─────────────────────
         txn->begin(Transaction::Verb::Insert, ctx.frame);
-        txn->set_log_proposal_ratio(0.0);
+        txn->set_log_proposal_ratio(guests == count ? 0.0 : std::log((count + 1.0) / (guests + 1.0)));
         txn->set_exchange_mass(mass_);
         const int nlocal = ctx.frame.nlocal();
         // The new owner row takes the first ghost slot; the trial's own
@@ -118,21 +131,6 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
         sp_image(slot, 0) = 0;
         sp_image(slot, 1) = 0;
         sp_image(slot, 2) = 0;
-        if (ctx.frame.has_bonded())
-        {
-            auto num_bond = ctx.frame.span(kAtom_num_bond);
-            auto num_angle = ctx.frame.span(kAtom_num_angle);
-            auto num_dihedral = ctx.frame.span(kAtom_num_dihedral);
-            auto num_improper = ctx.frame.span(kAtom_num_improper);
-            auto nspecial = ctx.frame.span(kAtom_nspecial);
-            num_bond[slot] = 0;
-            num_angle[slot] = 0;
-            num_dihedral[slot] = 0;
-            num_improper[slot] = 0;
-            nspecial(slot, 0) = 0;
-            nspecial(slot, 1) = 0;
-            nspecial(slot, 2) = 0;
-        }
         sp_mass[slot] = static_cast<StorageReal>(mass_);
         if (sp_type)
             sp_type[slot] = type_;
@@ -143,19 +141,27 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
     }
     else
     {
-        // ── Delete a uniformly chosen atom ──────────────────────────────
+        // ── Delete a uniformly chosen guest ──────────────────────────────
         const int nlocal = ctx.frame.nlocal();
-        if (nlocal == 0)
+        if (guests == 0)
         {
             // "A trial deletion from N = 0 is simply rejected" — empty
             // proposal; the policy rolls it back without a Boltzmann draw.
             txn->begin(Transaction::Verb::None, ctx.frame);
             return;
         }
-        std::uniform_int_distribution<int> pick(0, nlocal - 1);
-        const int victim = pick(*rng);
+        // Select a guest rank without allocating an index list or drawing once per row.
+        std::uniform_int_distribution<int> pick(0, guests - 1);
+        int rank = pick(*rng);
+        int victim = rank;
+        if (guests != count)
+        {
+            for (victim = 0; victim < count; ++victim)
+                if (is_guest(victim) && rank-- == 0)
+                    break;
+        }
         txn->begin(Transaction::Verb::Delete, ctx.frame);
-        txn->set_log_proposal_ratio(0.0);
+        txn->set_log_proposal_ratio(guests == count ? 0.0 : std::log(static_cast<double>(guests) / count));
         txn->set_exchange_mass(mass_);
         txn->record_touch(ctx.frame, victim); // full row, topology included
         // The compaction survivor's source row becomes the first ghost slot
