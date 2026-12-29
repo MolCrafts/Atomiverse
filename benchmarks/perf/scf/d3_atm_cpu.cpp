@@ -28,18 +28,23 @@ ATV_PERF_CASE(s, {"scf.d3-atm-cpu",
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int w = i / 3;
+        const int layer = w / side / side;
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_x)[i] = (40 + 4 * (w % side)) * units::kAngstromInBohr;
         frame.span(kAtom_y)[i] = (40 + 4 * (w / side % side) + frame.span(kAtom_y)[i]) * units::kAngstromInBohr;
-        frame.span(kAtom_z)[i] = (40 + 4 * (w / side / side) + frame.span(kAtom_z)[i]) * units::kAngstromInBohr;
+        frame.span(kAtom_z)[i] = (40 + 4 * layer + frame.span(kAtom_z)[i]) * units::kAngstromInBohr;
     }
     cpu::Evaluate driver;
     driver.set_units("electron");
     driver.set_neighbor(cpu::NeighborList<>{60, 0.3});
     if (s.variant() == "bj")
+    {
         driver.set_evaluator(cpu::scf::D3BJ{1, .7875, .4289, 4.4407, 40, 60, 1});
+    }
     else
+    {
         driver.set_evaluator(cpu::scf::D3Zero{1, .722, 1.217, 1, 40, 60, 1});
+    }
     driver.build();
     auto run = [&] { driver.run(frame); };
     s.warmup(run);

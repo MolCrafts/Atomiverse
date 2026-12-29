@@ -391,7 +391,8 @@ METHODS = [
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
-    Method("d3bj-atm", water_pair, classical(32., lambda: atv.scf.D3BJ(s9=1)), _ISOLATED, (_HF, "ATV_BUILD_NEIGHBOR")),
+    # B3LYP-D3(BJ) gives a measurable force on this water pair.
+    Method("d3bj-atm", water_pair, classical(32., lambda: atv.scf.D3BJ(s8=1.9889, a1=.3981, a2=4.4211, s9=1)), _ISOLATED, (_HF, "ATV_BUILD_NEIGHBOR")),
     Method("d3zero-atm", water_pair, classical(32., lambda: atv.scf.D3Zero(s9=1)), _ISOLATED, (_HF, "ATV_BUILD_NEIGHBOR")),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     # plane waves

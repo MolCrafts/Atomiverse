@@ -265,6 +265,8 @@ TEST(D3BJ, CalcEnergyIncludesAtmForcesWithoutMutatingFrame)
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 17.);
     EXPECT_NEAR(result.energy, -.0012039461638060297, 1e-10);
     for (int i = 0; i < 3; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             EXPECT_NEAR(result.forces[i][d], force[i][d], 1e-9);
+    }
 }
