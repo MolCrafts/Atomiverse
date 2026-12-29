@@ -48,6 +48,7 @@ class RhfSymmetry
     std::vector<Block> blocks_;
     std::vector<Orbital> order_;
     int free_pairs_ = 0;
+    void project_orbits(const IntegralView& ints);
     void check_blocks(const RealMatrix& matrix) const;
 };
 } // namespace ATV::cpu::scf::internal
