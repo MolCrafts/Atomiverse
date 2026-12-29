@@ -464,6 +464,14 @@ TEST(ExactJK, ComputeServesSeparateDensitiesFromCache)
     expect_close(J, Jref, 2e-10);
     expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
     expect_close(KB, RealMatrix(0.5 * KBref), 2e-10);
+
+    // K[B + B^T] = K[B] + K[B]^T by pair interchange in the literal sum.
+    const RealMatrix symmetric = PB + xt::transpose(PB);
+    const internal::JKRequest folded[] = {requests[0], requests[1], {&symmetric, nullptr, &KB, 0.5, 2}};
+    engine.compute(folded);
+    expect_close(J, Jref, 2e-10);
+    expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
+    expect_close(KB, RealMatrix(0.5 * (KBref + xt::transpose(KBref))), 2e-10);
 }
 
 // Per-block-pair density screening must keep every quartet a sparse density
