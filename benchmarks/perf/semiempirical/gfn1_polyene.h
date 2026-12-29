@@ -51,6 +51,11 @@ inline void gfn1_polyene(Session& s)
         s.check_oracle("gap", model.last_homo_lumo_gap(), 1.18696675, 1e-4, 0., "eV",
                        "xtb 6.8.0 GFN1 C240H242, 300 K, --acc 0.0001 --iterations 500 --grad --json");
     }
+    if (pairs == 280)
+    {
+        s.check_oracle("gap", model.last_homo_lumo_gap(), 1.18180116, 1e-4, 0., "eV",
+                       "xtb 6.8.0 GFN1 C560H562, 300 K, --acc 0.0001 --iterations 500 --grad --json");
+    }
     s.check_invariant("shell_residual", model.last_scc_residual(), model.tol(), "e", "Maximum shell SCC residual");
     s.check_invariant("level_count",
                       std::abs(static_cast<double>(model.last_orbital_energies().size()) - (12. * pairs + 4.)), 0.,

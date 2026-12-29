@@ -179,7 +179,7 @@ semiempirical.dftb-d3-atm,cpu,,,,,DFTB+,,4.08,,2026-12-28
 semiempirical.dftb2,cpu,,,,,DFTB+,,1.29,,2026-12-28
 semiempirical.dftb2-kpoints,cpu,,,,,DFTB+,,1.43,,2026-12-27
 semiempirical.gfn0-forces,cpu,768 atoms,,,,xtb,,2.83,,2026-12-27
-semiempirical.gfn1,cpu,528 atoms,,,,xtb,,1.10,,2026-12-28
+semiempirical.gfn1,cpu,"C560H562 polyene, 1122 atoms, 300 K",1,AMD EPYC 9655 96-Core Processor,56.5938,xtb 6.8.0,63.6317,1.12,8d6fbd28b,2026-12-29
 semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
 semiempirical.gfn2,cpu,,,,,xtb,,1.46,,2026-12-28
 semiempirical.ipea-forces,cpu,768 atoms,,,,xtb 6.8.0,,7.12,,2026-12-27
