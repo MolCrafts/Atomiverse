@@ -1,5 +1,4 @@
 #include "../neighbor/periodic_neighbor_fixture.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/agni.h"
 #include <gtest/gtest.h>
 
@@ -40,13 +39,9 @@ TEST(AGNI, LaunchAddsOnlyThePeriodicCentreForce)
         f.span(kAtom_z)[i] = 5;
         f.span(kAtom_fx)[i] = 1;
     }
-    test::PeriodicNeighborFixture fixture(f, 5.3, term.declare_ghosts());
+    test::ListedFrame fixture(f, 5);
     auto& ctx = fixture.context;
     ctx.units = units::from_style("metal");
-    cpu::NeighborList<> list{5, .3, 1, 0, true};
-    list.configure_lists(false, true);
-    list.build({ctx, f});
-    list.launch({ctx, f, 0, 0});
     term.build({ctx, f});
     term.launch({ctx, f, 0, 0, false, true});
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 1);
@@ -58,6 +53,5 @@ TEST(AGNI, LaunchAddsOnlyThePeriodicCentreForce)
         EXPECT_EQ(f.span(kAtom_fz)[i], 0);
     }
     term.destroy({ctx, f});
-    list.destroy({ctx, f});
 }
 } // namespace

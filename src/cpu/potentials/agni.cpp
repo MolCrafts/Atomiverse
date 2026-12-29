@@ -127,7 +127,7 @@ AGNI::AGNI(const std::string& text, const std::map<int, std::string>& mapping)
         throw std::invalid_argument("AGNI: require positive Rc and eta values");
     if (generation_ == 2)
     {
-        radial_scale_ = gaussian_scale(width);
+        radial_scale_ = -1 / gaussian_scale(width);
         for (const auto e : eta_)
         {
             const double norm = 1 / (e * e * width * std::sqrt(2 * std::numbers::pi));
@@ -228,20 +228,21 @@ void AGNI::evaluate(const LaunchContext& ctx)
             if (!(q > 0 && q < limit))
                 continue;
             const double r = std::sqrt(q);
-            const double w = (1 + std::cos(frequency * r)) / (2 * r);
+            const double cutoff = 0.5 * (1 + std::cos(frequency * r));
+            const double wx = cutoff * dx / r, wy = cutoff * dy / r, wz = cutoff * dz / r;
             for (std::size_t k = 0; k < dim; ++k)
             {
                 double radial{};
                 if constexpr (Shifted)
                 {
                     const double d = r - eta_[k];
-                    radial = normalization_[k] * std::exp(radial_scale_ * d * d);
+                    radial = normalization_[k] * std::exp(-(d * d) / radial_scale_);
                 }
                 else
                     radial = std::exp(-eta_[k] * q);
-                vx[k] += dx * w * radial;
-                vy[k] += dy * w * radial;
-                vz[k] += dz * w * radial;
+                vx[k] += wx * radial;
+                vy[k] += wy * radial;
+                vz[k] += wz * radial;
             }
         }
         // One lane per training row. Share each feature load across axes and fold in file order
@@ -258,14 +259,15 @@ void AGNI::evaluate(const LaunchContext& ctx)
                 sy += b * b;
                 sz += c * c;
             }
-            const Batch weight = Batch::load_unaligned(weights_.data() + t);
+
             std::array<double, lanes> terms{};
             const std::array distances{sx, sy, sz};
             for (std::size_t axis = 0; axis < 3; ++axis)
             {
-                (weight * xsimd::exp(distances[axis] * Batch(kernel_scale_))).store_unaligned(terms.data());
-                for (const double term : terms)
-                    force[axis] += term;
+                // A one-ulp change to exp can survive cancellation of large opposite weights.
+                (distances[axis] * Batch(kernel_scale_)).store_unaligned(terms.data());
+                for (std::size_t lane = 0; lane < lanes; ++lane)
+                    force[axis] += weights_[t + lane] * std::exp(terms[lane]);
             }
         }
         fx[i] += force[0] + bias_;
