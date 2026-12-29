@@ -146,6 +146,9 @@ Buck = _cpp.PairBuck
 #: are not Lorentz-Berthelot, so there is no mixing rule to fall back on.
 Born = _cpp.PairBorn
 
+#: Bomont–Bretonnet exponential repulsion and Gaussian well with a common cutoff.
+BornGauss = _cpp.PairBornGauss
+
 #: Screened Coulomb (Yukawa) U = A e^{−κr}/r, shifted at the cutoff —
 #: ``cpu::PairYukawa(A [eV·Å], kappa [1/length], cutoff [length])``. Reads no per-atom
 #: ``charge`` column: A is the whole interaction strength, which makes this a
@@ -180,6 +183,7 @@ __all__ = [
     "WCA",
     "ZBL",
     "Born",
+    "BornGauss",
     "Buck",
     "CoulCut",
     "CoulDSF",

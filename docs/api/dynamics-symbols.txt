@@ -73,6 +73,7 @@
 ::: ATV::cpu::minimizer::MinimaHopping
 ::: ATV::cpu::minimizer::Minimize
 ::: ATV::cpu::minimizer::SteepestDescent
+::: ATV::cpu::PairBornGauss
 ::: ATV::cpu::PairCoulSoft
 ::: ATV::cpu::PairDpd
 ::: ATV::cpu::PairGaussianCoul

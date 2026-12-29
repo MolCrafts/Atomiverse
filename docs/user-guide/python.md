@@ -2742,6 +2742,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
 | `set_evaluator` | `pair.Buck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
+| `set_evaluator` | `pair.BornGauss(A0, alpha, A1, beta, r0, cutoff)` | [Born repulsion and a Gaussian well](#born-repulsion-and-a-gaussian-well) with optional energy shift |
 | `set_evaluator` | `pair.Born(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
 | `set_evaluator` | `pair.Yukawa(A, kappa, cutoff)` | Screened Coulomb `A e^{−κr}/r` — reads no `charge` column; `A` [eV·Å] is the whole strength. `kappa` [1/Å], `cutoff` [Å] |
 | `set_evaluator` | `pair.WCA(epsilon, sigma)` | Purely repulsive LJ, cut and shifted at `2^(1/6)·σ` — the cutoff is **derived**, not an argument. `epsilon` [eV], `sigma` [Å] |
@@ -3071,6 +3072,70 @@ driver = Evaluate(device="cpu", units="metal")
 driver.set_evaluator(Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
 driver.run(frame)
 print(frame.meta["energy_angle"])
+```
+
+#### Born repulsion and a Gaussian well
+
+The Bomont–Bretonnet potential (J. Chem. Phys. **124**, 054504, 2006) uses
+$B=A_0 e^{-αr}$ and $G=A_1 e^{-β(r-r_0)^2}$. Inside the common cutoff,
+$U=B-G$ and the outward radial force is $αB-2β(r-r_0)G$. With positive
+amplitudes the Gaussian pulls toward $r_0$ from either side. Energy and
+force are zero at and beyond the cutoff. Set `energy_shift=True` to
+subtract $U(r_c)$ inside it without changing forces. The default is unshifted.
+There is no tail correction.
+
+Use run units of energy for both amplitudes and length for `r0` and
+`cutoff`. Positive `alpha` and `beta` have units of inverse length and inverse
+length squared. Pass five coefficients followed by the cutoff for a uniform
+interaction, or supply every unordered pair of zero-based `atoms.type_id`
+values once. There is no mixing. The optional `special=(1, 1, 1)` weights
+scale energy and force for 1–2, 1–3 and 1–4 neighbours.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("x", np.array([1.0, 3.3]))
+for axis in "yz":
+    atoms.insert(axis, np.full(2, 3.0))
+frame["atoms"] = atoms
+coeffs = {
+    (0, 0): (85, 1.8, 0.8, 3.4, 1.85),
+    (0, 1): (100, 2, 1, 4, 2),
+    (1, 1): (110, 2.15, 1.2, 3.6, 2.15),
+}
+ev = atv.Evaluate(device="cpu", units="lj")
+ev.set_neighbor(atv.neighbor.NeighborList(5, 0.3))
+ev.set_evaluator(atv.potentials.pair.BornGauss(coeffs, 5))
+ev.run(frame)
+print(frame.meta["energy_pair"])  # 0.30750724839232724
+```
+
+For an additional $-1/r^6$ dispersion term, register this second evaluator
+before `ev.run(frame)`. It has its own shift setting.
+
+```python
+ev.set_evaluator(
+    atv.potentials.pair.Born(
+        [0, 0, 1],
+        [0, 1, 1],
+        [0] * 3,
+        [1] * 3,
+        [0] * 3,
+        [1] * 3,
+        [0] * 3,
+        5,
+        energy_shift=False,
+    )
+)
 ```
 
 #### Pair tables
