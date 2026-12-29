@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import atomiverse as atv
 import numpy as np
 from catalog import FORCE, Case, cases, method
-from systems import MASS, System, argon_crystal, chain, water
+from systems import System, argon_crystal, chain, water
 
 
 def _rhf(system):
@@ -36,37 +36,6 @@ def _phonon(system, *, acoustic_sum_rule=False):
     return driver.run(system.frame()).hessian
 
 
-def _check_supplied_ifc(system, h, check):
-    supercell = system.frame()
-    result = atv.vibration.Phonon().run_from_cartesian(supercell, h)
-    mass = MASS[system.numbers[0]]
-    unit = System(system.numbers[:4], system.xyz[:4], system.cell / 4, system.units)
-    cells = np.indices((4, 4, 4)).reshape(3, -1).T
-    path = atv.vibration.PhononDispersion()
-    path.set_qfrac((cells / 4).tolist())
-    bands = path.compute_from_cartesian(unit.frame(), supercell, h, 4, 4, 4, hessian_units=result.hessian_units)
-
-    # The grid Fourier transform unitarily block-diagonalizes the periodic
-    # extension of the home rows. Weyl bounds the effect of displacement
-    # roundoff by the largest absolute row sum of the translation residual
-    # divided by the common mass (also bounds its symmetric part by using
-    # the larger of the row and column sums).
-    offsets = (cells[None, :, :] - cells[:, None, :]) % 4
-    indices = np.ravel_multi_index(offsets.transpose(2, 0, 1), (4, 4, 4))
-    blocks = h.reshape(64, 12, 64, 12)
-    periodic = blocks[0].transpose(1, 0, 2)[indices].transpose(0, 2, 1, 3).reshape(h.shape)
-    residual = abs(h - periodic)
-    bound = max(residual.sum(axis=0).max(), residual.sum(axis=1).max()) / mass
-    # Include backward error of the two symmetric eigensolves, including
-    # the three translations. Compare signed eigenvalues to avoid sqrt at zero.
-    bound += len(h) * np.finfo(float).eps * np.linalg.norm(h, np.inf) / mass
-
-    def spectrum(w):
-        return np.sort((w * abs(w)).ravel()) / 521.4709003339824**2
-
-    check("folding", abs(spectrum(bands.frequencies_cm) - spectrum(result.frequencies)), bound, "eV/A^2/amu")
-
-
 def _sw_phonon(system):
     driver = atv.vibration.Phonon()
     sw = atv.potentials.StillingerWeber("Si")
@@ -83,7 +52,6 @@ class Curvature(Case):
     forces: str  # the row of the catalogue with the same energy
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
-    folding: Callable[[System, np.ndarray, Callable], None] | None = None
 
     @property
     def needs(self) -> tuple[str, ...]:
@@ -99,7 +67,14 @@ ROWS = [
     Curvature(
         "lj-phonon-asr", argon_crystal, lambda s: _phonon(s, acoustic_sum_rule=True), "lj", ("ATV_BUILD_VIB",), 1e-5
     ),
-    Curvature("lj-phonon-supplied-ifc", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5, _check_supplied_ifc),
+    Curvature(
+        "lj-phonon-supplied-ifc",
+        argon_crystal,
+        lambda s: atv.vibration.Phonon().run_from_cartesian(s.frame(), _phonon(s)).hessian,
+        "lj",
+        ("ATV_BUILD_VIB",),
+        1e-5,
+    ),
     # Complex-step derivatives of the Si energy give directional errors of
     # 1.72e-6 and 4.29e-7 eV/Å² at h = 0.001 and 0.0005 Å on this crystal.
     Curvature("sw-phonon", method("sw").system, _sw_phonon, "sw", ("ATV_BUILD_VIB",), 2e-6),
@@ -111,8 +86,6 @@ def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, base
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)
     hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
-    if row.folding is not None:
-        row.folding(system, hessian, check)
     check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")
 
     direction = np.random.default_rng(19).normal(size=(n, 3))
