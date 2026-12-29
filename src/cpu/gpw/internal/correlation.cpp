@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -539,53 +540,67 @@ Excitations<Cplx> solve_response(const std::vector<Pair<Cplx>>& pairs, const std
 /// orbital p at every k point.
 template <class T>
 void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
-               std::vector<std::vector<std::vector<SelfEnergyPole>>>& poles)
+               std::vector<std::vector<std::vector<SelfEnergyPole>>>& poles,
+               std::vector<std::vector<double>>* periodic_exchange)
 {
     const OrbitalChannel<T>& channel = orbitals.channels.front();
-    const long npts = orbitals.grid.npts();
     const auto pairs = transitions(orbitals, transfer);
     const auto potentials = pair_potentials(orbitals, pairs, transfer.q);
-    const Excitations<T> excitations =
-        solve_response(pairs, repulsion(orbitals, potentials, pairs, true), orbitals.degeneracy(), true);
-    const int n_orb = static_cast<int>(channel.energies[0].size());
-    const auto row = [&](std::vector<T>& matrix, int m) {
-        return matrix.data() + static_cast<std::ptrdiff_t>(m) * npts;
-    };
-    std::vector<T> screened(static_cast<std::size_t>(npts));
-    std::vector<T> products(static_cast<std::size_t>(n_orb) * npts);
-    std::vector<T> elements(static_cast<std::size_t>(n_orb) * n_orb);
-    for (std::size_t s = 0; s < pairs.size(); ++s)
+    const auto gram = repulsion(orbitals, potentials, pairs, true);
+    const Excitations<T> excitations = solve_response(pairs, gram, orbitals.degeneracy(), true);
+    const auto n_orb = channel.energies.front().size();
+    const auto modes = static_cast<int>(pairs.size()); // checked by pair_potentials
+    // At each transfer one intermediate k contributes n_orb poles per mode.
+    if (poles.front().front().empty())
     {
-        // Potential of the transition density of excitation s.
-        std::ranges::fill(screened, T(0.0));
-        for (std::size_t p = 0; p < pairs.size(); ++p)
+        if (poles.front().front().max_size() / n_orb / transfer.steps.size() < pairs.size())
+            throw std::overflow_error("GPW G0W0: pole count exceeds vector capacity");
+        for (auto& row : poles)
+            for (auto& list : row)
+                list.reserve(n_orb * transfer.steps.size() * pairs.size());
+    }
+
+    // Project before mixing modes. J[mp,t] = <rho_t|v|rho_mp>/nk, so
+    // sqrt(f) J (X+Y)† is the conjugate of the residue amplitude. Only
+    // its norm enters Σ_c. This avoids constructing a grid per mode.
+    constexpr std::size_t panel = 64;
+    std::vector<Pair<T>> products;
+    products.reserve(panel);
+    std::vector<T> elements(panel * pairs.size());
+    std::size_t first_pair = 0;
+    for (const auto& [from, to] : transfer.steps)
+    {
+        if (periodic_exchange != nullptr)
         {
-            const T amplitude = std::sqrt(orbitals.degeneracy()) * excitations.amplitudes[s * pairs.size() + p];
-            const T* v = potentials.data() + p * static_cast<std::size_t>(npts);
-            for (long g = 0; g < npts; ++g)
-                screened[g] += amplitude * v[g];
-        }
-        for (const auto& [from, to] : transfer.steps)
-        {
-            // ⟨p at k_to | potential | m at k_from⟩ for all p and m.
-            for (int m = 0; m < n_orb; ++m)
+            // The first channel comes first within each step of transitions().
+            for (int i = 0; i < channel.n_occ; ++i)
             {
-                const T* orbital = channel.orbital(from, m);
-                T* product = row(products, m);
-                for (long g = 0; g < npts; ++g)
-                    product[g] = screened[g] * orbital[g];
-            }
-            multiply_adjoint(n_orb, n_orb, npts, integral_weight(orbitals), products.data(), channel.orbital(to, 0),
-                             npts, 0.0, elements.data(), n_orb);
-            for (int m = 0; m < n_orb; ++m)
-            {
-                const double sign = m < channel.n_occ ? -1.0 : 1.0;
-                const double energy = channel.energies[from][m] + sign * excitations.energies[s];
-                for (int p = 0; p < n_orb; ++p)
+                for (int a = 0; a < channel.n_virt; ++a)
                 {
-                    const double strength = squared_norm(elements[static_cast<std::size_t>(m) * n_orb + p]);
-                    poles[to][p].push_back({energy, strength});
+                    const auto t = first_pair + static_cast<std::size_t>(i) * channel.n_virt + a;
+                    (*periodic_exchange)[to][channel.n_occ + a] -= real_part(gram[t * pairs.size() + t]);
                 }
+            }
+            first_pair += pairs.size() / transfer.steps.size();
+        }
+        for (std::size_t start = 0; start < n_orb * n_orb; start += panel)
+        {
+            const auto count = std::min(panel, n_orb * n_orb - start);
+            products.clear();
+            for (std::size_t j = start; j < start + count; ++j)
+                products.push_back({channel.orbital(from, static_cast<int>(j / n_orb)),
+                                    channel.orbital(to, static_cast<int>(j % n_orb)), 0.0});
+            const auto integrals = repulsion(orbitals, potentials, products, false);
+            multiply_adjoint(static_cast<int>(count), modes, modes, std::sqrt(orbitals.degeneracy()), integrals.data(),
+                             excitations.amplitudes.data(), modes, 0.0, elements.data(), modes);
+            for (std::size_t j = 0; j < count; ++j)
+            {
+                const auto m = (start + j) / n_orb;
+                const double sign = std::cmp_less(m, channel.n_occ) ? -1.0 : 1.0;
+                auto& list = poles[to][(start + j) % n_orb];
+                for (std::size_t s = 0; s < pairs.size(); ++s)
+                    list.push_back({channel.energies[from][m] + sign * excitations.energies[s],
+                                    squared_norm(elements[j * pairs.size() + s])});
             }
         }
     }
@@ -698,7 +713,8 @@ class CrystalRepulsion
 
 /// Diagonal of the exchange operator of a channel at orbital p of point k.
 template <class T>
-double exchange_diagonal(const CorrelationOrbitals<T>& orbitals, const CrystalRepulsion& repulsion, int k, int p)
+double exchange_diagonal(const CorrelationOrbitals<T>& orbitals, const std::optional<CrystalRepulsion>& crystal, int k,
+                         int p)
 {
     const OrbitalChannel<T>& channel = orbitals.channels.front();
     const long npts = orbitals.grid.npts();
@@ -710,7 +726,16 @@ double exchange_diagonal(const CorrelationOrbitals<T>& orbitals, const CrystalRe
         for (int i = 0; i < channel.n_occ; ++i)
         {
             Pair<T>{channel.orbital(k, p), channel.orbital(from, i), 0.0}.density(npts, rho.data());
-            sum -= repulsion(rho, q);
+            if (crystal)
+                sum -= (*crystal)(rho, q);
+            else
+            {
+                const auto potential = coulomb_potential(orbitals.grid, rho, q);
+                double integral = 0.0;
+                for (std::size_t g = 0; g < rho.size(); ++g)
+                    integral += real_part(conjugate(rho[g]) * potential[g]);
+                sum -= orbitals.grid.weight() * integral;
+            }
         }
     }
     return sum / orbitals.nk();
@@ -804,20 +829,29 @@ RpaEnergy rpa_energy(const CorrelationOrbitals<T>& orbitals, PairAssembly assemb
 }
 
 template <class T>
-Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std::vector<double>& v_xc)
+Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std::vector<double>& v_xc,
+                              G0W0Exchange exchange)
 {
     const OrbitalChannel<T>& channel = orbitals.channels.front();
     const int nk = orbitals.nk();
     const std::size_t n_orb = channel.energies[0].size();
     const std::vector<Transfer> transfers = momentum_transfers(orbitals.k_frac);
-    const CrystalRepulsion repulsion(orbitals);
+    std::optional<CrystalRepulsion> crystal;
+    if (exchange == G0W0Exchange::crystal)
+        crystal.emplace(orbitals);
+    else
+    {
+        if (orbitals.isolated)
+            throw std::invalid_argument("GPW G0W0: periodic exchange requires a periodic cell");
+        (void)crystal_grid(orbitals.grid, orbitals.k_frac);
+    }
+    Quasiparticles out;
+    out.exchange.assign(nk, std::vector<double>(n_orb));
     std::vector<std::vector<std::vector<SelfEnergyPole>>> poles(nk, std::vector<std::vector<SelfEnergyPole>>(n_orb));
     for (const Transfer& transfer : transfers)
-        add_poles(orbitals, transfer, poles);
+        add_poles(orbitals, transfer, poles, crystal ? nullptr : &out.exchange);
 
-    Quasiparticles out;
     out.energies = channel.energies;
-    out.exchange.assign(nk, std::vector<double>(n_orb));
     out.xc.assign(nk, std::vector<double>(n_orb));
     for (int k = 0; k < nk; ++k)
     {
@@ -828,7 +862,8 @@ Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std:
             for (std::size_t g = 0; g < v_xc.size(); ++g)
                 xc += squared_norm(psi[g]) * v_xc[g];
             out.xc[k][p] = orbitals.grid.weight() * xc;
-            out.exchange[k][p] = exchange_diagonal(orbitals, repulsion, k, p);
+            if (crystal || p < channel.n_occ || p >= channel.n_occ + channel.n_virt)
+                out.exchange[k][p] = exchange_diagonal(orbitals, crystal, k, p);
             const double center = channel.energies[k][p] + out.exchange[k][p] - out.xc[k][p];
             out.converged &= scf::internal::solve_quasiparticle(center, std::move(poles[k][p]), out.energies[k][p]);
         }
@@ -840,7 +875,7 @@ template Mp2Energies mp2_energies(const CorrelationOrbitals<double>&, PairAssemb
 template Mp2Energies mp2_energies(const CorrelationOrbitals<Cplx>&, PairAssembly);
 template RpaEnergy rpa_energy(const CorrelationOrbitals<double>&, PairAssembly);
 template RpaEnergy rpa_energy(const CorrelationOrbitals<Cplx>&, PairAssembly);
-template Quasiparticles quasiparticles(const CorrelationOrbitals<double>&, const std::vector<double>&);
-template Quasiparticles quasiparticles(const CorrelationOrbitals<Cplx>&, const std::vector<double>&);
+template Quasiparticles quasiparticles(const CorrelationOrbitals<double>&, const std::vector<double>&, G0W0Exchange);
+template Quasiparticles quasiparticles(const CorrelationOrbitals<Cplx>&, const std::vector<double>&, G0W0Exchange);
 
 } // namespace ATV::cpu::gpw::internal

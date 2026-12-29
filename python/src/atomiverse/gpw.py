@@ -22,6 +22,8 @@ GapwAugmentation = _cpp.GapwAugmentation
 GapwCenter = _cpp.GapwCenter
 GapwKind = _cpp.GapwKind
 GpwDft = _cpp.GpwDft
+G0W0Exchange = _cpp.G0W0Exchange
+GpwG0W0Result = _cpp.GpwG0W0Result
 GpwResult = _cpp.GpwResult
 GpwRpaResult = _cpp.GpwRpaResult
 Bands = _cpp.GpwBands
@@ -39,12 +41,14 @@ __all__ = [
     "BandsResult",
     "Dos",
     "DosResult",
+    "G0W0Exchange",
     "GapwAugmentation",
     "GapwCenter",
     "GapwKind",
     "GaussianBasis",
     "GaussianBasisSet",
     "GpwDft",
+    "GpwG0W0Result",
     "GpwResult",
     "GpwRpaResult",
     "GthNonlocalChannel",
