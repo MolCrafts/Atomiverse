@@ -535,7 +535,7 @@ TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
             EXPECT_EQ(actual[j], 0);
         functional.evaluate(batch, XcOrder::First, output);
         for (std::size_t j = 0; j < actual.size(); ++j)
-            EXPECT_NEAR(actual[j], expected[j], 1e-12) << "component " << j;
+            EXPECT_NEAR(actual[j], expected[j], 1e-12 * std::max(1.0, std::abs(expected[j]))) << "component " << j;
     };
     check(XcSpin::Restricted, {0.37, 0.37, 0.0281, 0.0281, 0.0281, 0.28, 0.28},
           {-0.2128796229818306, -0.3013653969008425, -0.3013653969008425, 0.0068375730676098374, 0.013675146135219675,
@@ -549,6 +549,17 @@ TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
     check(XcSpin::Collinear, {0.2, 0.1, 0, 0, 0, 0.1, 0.05},
           {-0.06846422736206315, -0.21013809288030832, -0.2522635649991581, 0.054464138586375166, 0, 0.2517129786888156,
            -0.08495902319657475, -0.08680840527708367});
+    // Nonzero minority spin (rho, grad, tau) = (n, (n/2, 0, 0), n/2).
+    // The opposite-spin PW92 difference enters the large sigma partial.
+    check(XcSpin::Collinear, {0.37, 1e-5, 0.0281, 7e-7, 2.5e-11, 0.28, 5e-6},
+          {-0.08166386167068634, -0.19898146839121142, -2.455982108911602, 0.009058969186755094, 0, 259137.94506934224,
+           -0.07968576749509271, -0.05999490120726182});
+    check(XcSpin::Collinear, {1e-6, 0.37, 2.5e-13, 7e-8, 0.0281, 5e-7, 0.28},
+          {-0.08165580178861552, -1.27567567512976, -0.19897844923260616, 2497553.915443008, 0, 0.009058802472436338,
+           0.0015061035308858858, -0.07968576673313027});
+    check(XcSpin::Collinear, {0.37, 1e-8, 0.0281, 7e-10, 2.5e-17, 0.28, 5e-9},
+          {-0.08165619462053582, -0.19897861685368098, 1.082045645632221, 0.0090587989358272, 0, 19045449.538842455,
+           -0.07968576673683014, 8.390408104133746e-05});
     // At and below the von Weizsäcker bound in the alpha channel.
     check(XcSpin::Collinear, {0.25, 0.19, 0.25, -0.015, 0.0134, 0.125, 0.13},
           {-0.11563913213630986, -0.3365680530766445, -0.23297524497398922, -0.01611733441888795, 0,

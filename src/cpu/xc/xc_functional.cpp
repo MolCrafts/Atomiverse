@@ -166,11 +166,17 @@ void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs, bool rounded_pw92 = fals
     dG_drs = -2.0 * A * (p.alpha1 * q2 + prefactor * dq2_drs);
 }
 
+// The spin decomposition also needs the individual channels before mixing.
+struct PW92Channels
+{
+    double unpolarized, polarized, stiffness;
+};
+
 // PW92 epsilon_c(rs,zeta) and its parameter derivatives [Hartree].
 // This is an internal formula, not a density-functional output convention.
 template <bool Original = false>
-void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon, double& dec_drs, double& dec_dz,
-                  bool rounded_pw92 = false)
+PW92Channels pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon, double& dec_drs, double& dec_dz,
+                          bool rounded_pw92 = false)
 {
     // Three published roundings: the original A values with full-precision
     // curvature, the original table throughout, and the higher-precision
@@ -194,7 +200,7 @@ void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon, double& de
         epsilon = ecP;
         dec_drs = decP_drs;
         dec_dz = 0;
-        return;
+        return {ecP, 0, 0};
     }
     pw92_G<Original>(rs, kPW92_F, ecF, decF_drs, rounded_pw92);
     pw92_G<Original>(rs, kPW92_A, ac, dac_drs, rounded_pw92);
@@ -213,6 +219,7 @@ void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon, double& de
     // dε_c/dζ
     double dz4 = 4.0 * zeta * zeta * zeta;
     dec_dz = ac / curvature * (dfz * (1.0 - z4) - fz * dz4) + (ecF - ecP) * (dfz * z4 + fz * dz4);
+    return {ecP, ecF, ac};
 }
 
 // Complete PW92 functional: f_c [Hartree/Bohr^3] and df_c/drho_sigma.
@@ -309,6 +316,51 @@ M06Spin m06_spin(double n, double sigma, double kinetic_density)
     return s;
 }
 
+// Near full polarization the opposite-spin energy is O(q), where q is
+// the minority fraction. Direct subtraction loses O(epsilon/q) relative
+// accuracy, which carries into the minority sigma and tau derivatives.
+double m06_opposite(double rs, const SpinPowers& spin, const PW92Channels& pw, double ec, const M06Spin& a,
+                    const M06Spin& b)
+{
+    const double n = a.n + b.n;
+    const auto& minority = a.n < b.n ? a : b;
+    const double q = minority.n / n;
+    if (q >= 0.01)
+        return n * ec - (a.local + b.local);
+
+    // Split off F = G_polarized(rs) before mixing. Compute f(zeta)-f(1)
+    // with the same lower bound on the empty spin fraction at the endpoint.
+    constexpr double floor = std::numeric_limits<double>::epsilon();
+    const double log_majority = std::log1p(-q);
+    const double fraction = std::max(2 * q, floor);
+    const double df = (2 * electronic::internal::kCubeRootTwo * std::expm1((4.0 / 3) * log_majority) +
+                       fraction * std::cbrt(fraction) - floor * std::cbrt(floor)) /
+                      electronic::internal::kSpinInterpolationDenominator;
+    const double dz4 = -4 * q * (1 - q) * (1 + spin.zeta * spin.zeta);
+    const double gap = pw.polarized - pw.unpolarized;
+    const double mixing = df * gap + (1 + df) * dz4 * (gap - pw.stiffness / kFppZero);
+
+    // For the majority radius R = rs/(1-q)^(1/3), form F(rs)-F(R)
+    // from the change in the PW92 denominator Q and the log of a ratio.
+    // Each power of sqrt(rs) changes by a factor (1+d)^k - 1.
+    const double d = std::expm1(-log_majority / 6);
+    const double d2 = d * (2 + d);
+    const double root = std::sqrt(rs);
+    constexpr auto p = kPW92_F;
+    constexpr double scale = 2 * p.A_mod;
+    const double x = p.beta1 * root;
+    const double y = p.beta2 * rs;
+    const double z = p.beta3 * rs * root;
+    const double w = p.beta4 * rs * rs;
+    const double denominator = scale * (x + y + z + w);
+    const double change = scale * (x * d + y * d2 + z * (d + d2 + d * d2) + w * d2 * (2 + d2));
+    const double log_ratio = std::log1p(-change / ((denominator + change) * (1 + denominator)));
+    const double prefactor = 1 + p.alpha1 * rs;
+    const double shift = p.alpha1 * rs * d2;
+    const double radial = scale * (prefactor + shift) * log_ratio - shift * pw.polarized / prefactor;
+    return n * mixing + std::max(a.n, b.n) * radial + (minority.n * pw.polarized - minority.local);
+}
+
 // One pass over the batch. The two fits share a total density screen,
 // but only exchange vanishes at the individual spin floor.
 template <bool Restricted, bool First>
@@ -347,8 +399,8 @@ void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
         double ec = 0;
         double radial = 0;
         double polar = 0;
-        pw92_epsilon(rs, spin, ec, radial, polar);
-        const double opposite = n * ec - (a.local + b.local);
+        const auto channels = pw92_epsilon(rs, spin, ec, radial, polar);
+        const double opposite = m06_opposite(rs, spin, channels, ec, a, b);
         const auto h = internal::m062x::correlation<First>(internal::m062x::unlike, a.x + b.x, a.z + b.z);
         out.energy_density[i] = (a.energy + b.energy + opposite * h.value) * (total / n);
         if constexpr (First)
