@@ -196,7 +196,7 @@ struct PythonIrc : python::PathHandle<cpu::path::Irc>
     }
 };
 
-using StaticForces = cpu::path::internal::StaticForces;
+using cpu::path::internal::StaticForces;
 
 // Evaluate prepares periodic halos on its own work Frame. Copy the physical
 // result back before callbacks add to it at the continuous band positions.
@@ -211,8 +211,9 @@ class NativeImageForces final : public cpu::Potential
     StaticForces& pass_;
 };
 
-struct NEB : python::PathHandle<StaticForces>
+struct NEB
 {
+    python::PathHandle<StaticForces> evaluators;
     std::vector<cpu::Frame> tail;
     int count;
     double spring;
@@ -268,22 +269,23 @@ struct NEB : python::PathHandle<StaticForces>
     int traverse(visitproc visit, void* arg) const
     {
         Py_VISIT(images.ptr());
-        return PathHandle::traverse(visit, arg);
+        return evaluators.traverse(visit, arg);
     }
 
     void clear()
     {
         images.reset();
-        PathHandle::clear();
+        evaluators.clear();
     }
 
     BigInt run(const nb::object& start, BigInt budget)
     {
-        require_idle();
+        evaluators.require_idle();
+        auto& method = evaluators.method;
         const bool native = method.has_force();
-        if ((!native && functions.empty()) || budget < 1)
+        if ((!native && evaluators.functions.empty()) || budget < 1)
             throw std::invalid_argument("NEB requires set_evaluator and max_iter >= 1");
-        Running guard(running);
+        decltype(evaluators)::Running guard(evaluators.running);
         auto initial = endpoint(start);
         // Import already checked tag uniqueness. Only permute private copies
         // if this run uses a different order from the constructor snapshots.
@@ -349,14 +351,14 @@ struct NEB : python::PathHandle<StaticForces>
         cpu::PathDriver driver;
         driver.set_units(style);
         driver.on(Phase::force).add(cpu::ZeroStress{}, -998);
-        prototype = start.attr("copy")();
+        evaluators.prototype = start.attr("copy")();
         if (native)
         {
             method.set_units(style);
             driver.on(Phase::force).add(NativeImageForces{method}, -1);
         }
-        for (const auto& function : functions)
-            driver.on(Phase::force).add(python::PythonEvaluator{function, prototype});
+        for (const auto& function : evaluators.functions)
+            driver.on(Phase::force).add(python::PythonEvaluator{function, evaluators.prototype});
         driver.on(Phase::couple).add_ref(coupling);
         driver.on(Phase::search_direction).add_ref(optimizer);
         driver.on(Phase::convergence_check).add_ref(optimizer).add_ref(result, 1);
@@ -375,7 +377,7 @@ struct NEB : python::PathHandle<StaticForces>
         for (int i = 0; i < count; ++i)
         {
             result.write(i, initial);
-            output.append(export_frame(initial));
+            output.append(evaluators.export_frame(initial));
         }
         images = nb::tuple(output);
         iterations = steps;
@@ -487,11 +489,11 @@ void bind_path(nb::module_& m)
         .def(
             "set_evaluator",
             [](NEB& self, const cpu::task::BondHarmonicParams& p) {
-                self.require_idle();
+                self.evaluators.require_idle();
                 const auto finite = [](double value) { return std::isfinite(value); };
                 if (!std::ranges::all_of(p.K, finite) || !std::ranges::all_of(p.r0, finite))
                     throw std::invalid_argument("NEB requires finite K and r0 for each bond type");
-                self.method.set_evaluator(cpu::BondHarmonic{p.K, p.r0});
+                self.evaluators.method.set_evaluator(cpu::BondHarmonic{p.K, p.r0});
                 self.needs_bonds = true;
             },
             nb::arg("evaluator"), "Append a harmonic stretch. Supply bonds and coefficients indexed by raw bond type.")
@@ -499,8 +501,8 @@ void bind_path(nb::module_& m)
         .def(
             "set_evaluator",
             [](NEB& self, const cpu::BondClass2& term) {
-                self.require_idle();
-                self.method.set_evaluator(cpu::BondClass2{term.rows()});
+                self.evaluators.require_idle();
+                self.evaluators.method.set_evaluator(cpu::BondClass2{term.rows()});
                 self.needs_bonds = true;
             },
             nb::arg("evaluator"), "Append a Class2 bond term. Supply matching bonds on every image.")
@@ -508,14 +510,14 @@ void bind_path(nb::module_& m)
         .def(
             "set_evaluator",
             [](NEB& self, const cpu::task::PairLJCutParams& p) {
-                self.set_categorical("set_evaluator", p, cpu::task::internal::make_pair_lj_cut(p));
+                self.evaluators.set_categorical("set_evaluator", p, cpu::task::internal::make_pair_lj_cut(p));
             },
             nb::arg("evaluator"), "Append LJCut. Install a neighbor list covering every pair cutoff.")
         .def(
             "set_evaluator",
             [](NEB& self, const nb::callable& function) {
-                self.require_idle();
-                self.functions.push_back(function);
+                self.evaluators.require_idle();
+                self.evaluators.functions.push_back(function);
             },
             nb::arg("evaluator"),
             "Append a callback on a fresh Frame at continuous coordinates. Set finite "
@@ -524,8 +526,8 @@ void bind_path(nb::module_& m)
         .def(
             "set_neighbor",
             [](NEB& self, const cpu::task::NeighborListParams& p) {
-                self.require_idle();
-                self.method.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
+                self.evaluators.require_idle();
+                self.evaluators.method.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
             },
             nb::arg("comp"), "Install one neighbor list for all native pair terms.")
         .def("run", &NEB::run, nb::arg("initial_frame"), nb::arg("max_iter"),
