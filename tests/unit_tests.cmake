@@ -339,6 +339,7 @@ atv_unit_test(cpu/planewave/internal/test_frozen_operator_virial.cpp REQUIRES PW
 atv_unit_test(cpu/planewave/internal/test_g_vector.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_ground_state.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_gth_radial.cpp REQUIRES PW)
+atv_unit_test(cpu/planewave/internal/test_lowdin_projection.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_metallic_response.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_mp1_fill.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_nc_potential.cpp REQUIRES PW)

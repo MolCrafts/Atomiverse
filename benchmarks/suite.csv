@@ -79,6 +79,7 @@ pw.empty-minority-mesh,dft/pw-pbe-fixed-empty-spin-mesh-energy-and-forces,Quantu
 pw.fft-grid,dft/explicit-pw-fft-grid,Quantum ESPRESSO,
 pw.mlwf,dft/mlwf,Quantum ESPRESSO,
 pw.nlcc,dft/nlcc-nc-core-correction,Quantum ESPRESSO,
+pw.projected-bands,dft/pw-projected-bands-and-löwdin-populations,Quantum ESPRESSO,--size 2 --threads 1
 pw.si-supercell,dft/plane-wave-dft,Quantum ESPRESSO,
 pw.si-ts,dft/periodic-dispersion,Quantum ESPRESSO,
 pw.si2-bands-dos,dft/bands-dos-post-process,Quantum ESPRESSO,

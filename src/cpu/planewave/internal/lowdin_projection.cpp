@@ -2,7 +2,6 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 
-#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -21,10 +20,10 @@ LowdinProjection::LowdinProjection(std::span<const std::complex<double>> basis, 
         throw std::invalid_argument("ProjectedBands: need one independent G-space column per atomic orbital");
     // BLAS writes O = Φ†Φ in column-major order. The row-major eigensolver
     // thus sees Oᵀ = conj(O), returning conj(U). BLAS reads that buffer as U†.
-    linalg::CplxMatrix gram = xt::empty<std::complex<double>>({orbitals, orbitals});
+    linalg::CplxMatrix gram = xt::zeros<std::complex<double>>({orbitals, orbitals});
     const auto* phi = reinterpret_cast<const double*>(basis.data());
-    zgemm_("C", "N", &orbitals, &orbitals, &modes, one, phi, &modes, phi, &modes, zero,
-           reinterpret_cast<double*>(gram.data()), &orbitals);
+    // Only the upper triangle is needed (lower in the logical matrix).
+    zherk_("U", "C", &orbitals, &modes, one, phi, &modes, zero, reinterpret_cast<double*>(gram.data()), &orbitals);
     for (const auto x : gram)
         if (!std::isfinite(x.real()) || !std::isfinite(x.imag()))
             throw std::invalid_argument("ProjectedBands: nonfinite atomic overlap");

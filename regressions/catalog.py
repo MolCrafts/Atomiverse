@@ -749,6 +749,15 @@ def paw_cutoff():
         yield f"{cutoff} Ry", frame.meta["energy"]
 
 
+def _projected_bands(frame):
+    si = atv.pw.UpfPseudopotential(str(Path(__file__).resolve().parents[1] / "tests/data/pw/Si_lda_nc.upf"))
+    method = atv.pw.PW(potentials=[si], ecut_ry=15, xc="PZ81")
+    method.set_grid([32] * 3)
+    method.set_mixing(0.4)
+    method.set_convergence(1e-8)
+    return atv.pw.ProjectedBands().compute(method, frame).energy_ha * HARTREE
+
+
 def _pw(frame, want):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 
@@ -1172,6 +1181,7 @@ METHODS = [
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     # plane waves
+    Method("projected-bands", silicon_cell, energy_only(_projected_bands), frozenset({SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
