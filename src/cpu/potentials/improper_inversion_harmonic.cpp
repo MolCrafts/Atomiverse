@@ -64,7 +64,9 @@ bool inversion(const Legs& r, double k, double target, double& energy, Legs& for
     const Legs n{r[1].cross(r[2]), r[2].cross(r[0]), r[0].cross(r[1])};
     const double triple = r[0].dot(n[0]);
     const double s = std::abs(triple);
-    std::array<double, 3> q{}, a{}, b{};
+    std::array<double, 3> q{};
+    std::array<double, 3> a{};
+    std::array<double, 3> b{};
     double squared = 0;
     for (int i = 0; i < 3; ++i)
     {
@@ -131,8 +133,10 @@ ImproperInversionHarmonic::ImproperInversionHarmonic(std::vector<double> K, std:
     if (k_.empty() || k_.size() != omega0_.size())
         throw std::invalid_argument("ImproperInversionHarmonic: supply nonempty K and omega0 tables of equal length");
     for (std::size_t i = 0; i < k_.size(); ++i)
+    {
         if (!std::isfinite(k_[i]) || !std::isfinite(omega0_[i]))
             throw std::invalid_argument("ImproperInversionHarmonic: supply finite coefficients");
+    }
 }
 
 void ImproperInversionHarmonic::build(const BuildContext& ctx)
@@ -160,7 +164,7 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
     const auto z = frame.span(kAtom_z);
     md::ForcePass pass(ctx);
     std::atomic<bool> invalid{false};
-    auto evaluate = [&]<bool Force, bool Stress>() {
+    auto evaluate = [&]<bool Force, bool Stress> {
         constexpr bool gradient = Force || Stress;
         pass.for_each_chunk(
             static_cast<int>(cache_.flat.size() / 5), [&](int chunk, int begin, int end, md::ForceRows rows) {
@@ -171,7 +175,8 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
                     const auto* tuple = cache_.flat.data() + 5ULL * t;
                     const int centre = tuple[0];
                     const int type = tuple[4];
-                    Legs r, force;
+                    Legs r;
+                    Legs force;
                     for (int i = 0; i < 3; ++i)
                     {
                         const int atom = tuple[i + 1];
@@ -191,16 +196,26 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
             });
     };
     if (ctx.forces_requested && ctx.stress_requested)
+    {
         evaluate.template operator()<true, true>();
+    }
     else if (ctx.forces_requested)
+    {
         evaluate.template operator()<true, false>();
+    }
     else if (ctx.stress_requested)
+    {
         evaluate.template operator()<false, true>();
+    }
     else
+    {
         evaluate.template operator()<false, false>();
+    }
     if (invalid.load(std::memory_order_relaxed))
+    {
         throw std::runtime_error(
             "ImproperInversionHarmonic: check for invalid legs, collinear pairs or a perpendicular leg");
+    }
     const double energy = pass.energy();
     frame.meta.get(kEnergy) += energy;
     frame.meta.get(kEnergyImproper) += energy;

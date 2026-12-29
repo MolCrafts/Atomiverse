@@ -30,7 +30,7 @@ def test_inversion(index, driver):
     xyz = (legs + np.array([11.75, 0.25, 11.625])) % 12
     # Reorder the MD input and use explicit nonconsecutive tags in both drivers.
     order = np.array([2, 0, 3, 1]) if driver == "md" else np.arange(4)
-    tags = np.array([11, 23, 37, 41], dtype=np.uint64)
+    tags = np.array([11, 23, 37, 41], dtype=np.int32)
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(12.0)
     frame.meta["units_style"] = "lj"
