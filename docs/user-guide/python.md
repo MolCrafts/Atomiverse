@@ -3703,10 +3703,22 @@ atoms with a well-defined plane. Zero-length IJ or IK raises an error.
 
 Let `s` be the cosine of the tilt. Its sign is negative when IL projects
 positively onto the sum of the unit IJ and IK directions, positive
-otherwise. The plane normal length, IL length and `|s|` have floors of
-0.001. Zero `w0` gives `K (1 − s)`. Otherwise the energy is
+otherwise. Zero `w0` gives `K (1 − s)`. Otherwise the energy is
 `K (s − cos(w0))² / (2 sin²(w0))`. Nonzero multiples of π are singular.
-The example gives `s = −3/5` and stores 3.2 eV in `energy_improper`.
+
+For MD, avoid nearly collinear I, J, K, very short IL and IL nearly
+perpendicular to plane IJK. The evaluator floors `|IJ × IK|`, `|IL|` and
+`|s|` at 0.001 in squared length units, length units and dimensionless
+units, respectively. Forces and the virial use these regularized
+denominators. In particular, with `c` the cosine between IL and the plane
+normal, the force law still uses `ds/dc = −c/s` at the floor. Forces and
+the virial can therefore disagree with derivatives of the reported
+energy while any floor is active. For example, setting L to
+`(4.0005, 4, 5)` in the example below gives a locally constant energy of
+2.002 eV but an x-force on L of about −1 eV/Å.
+
+With the original coordinates, the example gives `s = −3/5` and stores
+3.2 eV in `energy_improper`.
 
 ```python
 import atomiverse as atv

@@ -66,6 +66,20 @@ TEST_F(ImproperUmbrella, LaunchUsesSignedProjectionForIndependentRequests)
     }
 }
 
+TEST_F(ImproperUmbrella, LaunchUsesRegularizedForceAtTiltFloor)
+{
+    // IL = (x,0,1), c = 1/sqrt(1+x²), s = -0.001. The force law keeps
+    // ds/dc = -c/s, so Fx = 2 (-c/s) dc/dx even on the energy plateau.
+    constexpr double x = 0.0005;
+    constexpr double fx = -2000 * x / ((1 + x * x) * (1 + x * x));
+    frame.span(kAtom_x)[3] = x;
+    frame.span(kAtom_z)[3] = 1;
+    pot.launch({ctx, frame, 0, 0, true, true});
+    EXPECT_NEAR(frame.meta.get(kEnergyImproper), 2.002, 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_fx)[3], fx, 1e-12);
+    EXPECT_NEAR(frame.meta.get(kStress)[0], x * fx, 1e-12);
+}
+
 TEST_F(ImproperUmbrella, LaunchRefreshesPartnersAndRetriesAnIncompleteTopology)
 {
     pot.launch({ctx, frame});
