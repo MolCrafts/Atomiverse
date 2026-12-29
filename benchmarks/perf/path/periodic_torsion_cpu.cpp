@@ -1,5 +1,11 @@
 /// @file benchmarks/perf/path/periodic_torsion_cpu.cpp
 /// @brief One periodic torsion in a reduced-unit Lennard-Jones liquid.
+///
+/// atv_perf run --case 'path.periodic-dihedral-*-cpu' --threads 1 --warmup 1 --repeats 5 --artifacts out
+/// 46,656 atoms, density 0.8, cutoff 2.5, skin 0.3. Repeat the same start.csv in Python with
+/// OMP_NUM_THREADS=1, md.run(frame, 11) then time md.run(frame, 100). Hills grow from 1 to 11.
+/// AMD EPYC 9655, one thread, load average 172–201. Best of five after one warm-up, native / Python
+/// window 0.933804 / 0.871822 s, hills 0.826120 / 1.291462 s. Closed-form reference has no runtime.
 #include <iomanip>
 #include <memory>
 #include <ostream>
