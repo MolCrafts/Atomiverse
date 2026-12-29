@@ -204,3 +204,5 @@ __all__ = [
 if hasattr(_cpp, "PairLJClass2CoulLong"):
     LJClass2CoulLong = _cpp.PairLJClass2CoulLong
     __all__.append("LJClass2CoulLong")
+    LJClass2Soft = _cpp.PairLJClass2Soft
+    __all__.append("LJClass2Soft")

@@ -331,6 +331,8 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cpu::PairLJClass2CoulLong
 
+::: ATV::cpu::PairLJClass2Soft
+
 ::: ATV::cuda::BondClass2
 
 ::: ATV::cuda::AngleClass2

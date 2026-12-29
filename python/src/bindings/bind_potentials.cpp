@@ -38,6 +38,7 @@
 #include "atomiverse/cpu/potentials/class2/dihedral_class2.h"
 #include "atomiverse/cpu/potentials/class2/improper_class2.h"
 #include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_soft.h"
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
@@ -321,6 +322,22 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<std::vector<LJTypeCoeff>, double, double, std::array<double, 3>, std::array<double, 3>, bool>(),
              nb::arg("rows"), nb::arg("alpha"), nb::arg("cutoff"), nb::arg("lj_weights"), nb::arg("coul_weights"),
              nb::arg("tail"));
+    using Soft = cpu::PairLJClass2Soft;
+    nb::class_<Soft, cpu::Component>(
+        m, "PairLJClass2Soft",
+        "Soft-core class-II 9-6 pair. Epsilon is the well depth and sigma the minimum distance at full coupling, "
+        "in run units. Use lambda_ in [0,1] or {(i,j): [epsilon, sigma, lambda, optional cutoff]} with diagonals "
+        "from type zero. Missing cross pairs mix by sixth powers and require equal couplings. "
+        "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and 1-4 pairs.")
+        .def(nb::init<double, double, double, double, double, double, bool, Weights>(), nb::arg("epsilon"),
+             nb::arg("sigma"), nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 2., nb::arg("lambda_") = 1.,
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, double, double, bool,
+                      Weights>(),
+             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 2., nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro(
+            "cutoff", [](const Soft& p) { return p.pair_cutoff(); }, "Largest interaction radius in run length units.");
 #endif
     nb::class_<cpu::task::PairLJCutParams>(m, "PairLJCut", "Lennard-Jones 12-6 pair potential.")
         .def(

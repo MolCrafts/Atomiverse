@@ -3096,6 +3096,70 @@ sim.run(frame)
 print(frame.meta["energy"])  # eV
 ```
 
+#### Soft-core class-II 9–6 pairs
+
+Use `atv.potentials.pair.LJClass2Soft(epsilon, sigma, cutoff, lambda_=0.375)`
+to couple every pair equally. At full coupling (`lambda_=1`, the default),
+`epsilon` is the well depth in run energy units and `sigma` is the distance
+at the minimum in run length units. The unshifted energy inside the cutoff is
+
+$$
+D = (r/\sigma)^6 + \alpha(1-\lambda)^2, \qquad
+U = \epsilon\lambda^n (2D^{-3/2} - 3/D).
+$$
+
+Use finite, positive `alpha` and `n` (defaults 0.5 and 2), positive lengths,
+nonnegative well depths and couplings in [0, 1]. Zero coupling turns off the
+interaction. Below full coupling, overlapping sites have finite energy and
+zero force. At full coupling the ordinary 9–6 potential is singular there,
+so coincident interacting sites raise an error.
+
+For mixtures, supply one diagonal per `type_id` starting at zero. Each
+row holds `[epsilon, sigma, lambda]` and an optional cutoff. The example
+uses the default cutoff for type 1 and mixes the cross term across a
+periodic boundary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.ortho([12.0, 13.0, 14.0])
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.array([0.25, 11.25]))
+atoms.insert("y", np.array([2.0, 2.375]))
+atoms.insert("z", np.array([3.0, 3.625]))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair.LJClass2Soft(
+    coeffs={(0, 0): [0.8, 1.05, 0.375, 2.75], (1, 1): [1.3, 0.95, 0.375]},
+    cutoff=3.0,
+    shift=True,
+)
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair).run(frame)
+print(frame.meta["energy_pair"], frame.meta["stress"])
+```
+
+Missing cross terms require equal diagonal couplings. With
+$S=\sigma_i^6+\sigma_j^6$, the mixed distance is $(S/2)^{1/6}$ and the
+depth is $2\sqrt{\epsilon_i\epsilon_j}\,\sigma_i^3\sigma_j^3/S$.
+Cutoffs mix by the same sixth-power rule as distances. Supply a cross row
+such as `(0, 1): [0.9, 1.125, 0.625, 2.25]` once to override both directions.
+
+Use a neighbor list covering `pair.cutoff` with either `Evaluate` or local
+`atv.md.MD`. Pairs at or beyond their own cutoff contribute zero.
+`shift=True` subtracts the energy at each cutoff and leaves forces unchanged.
+There is no tail correction. The three `special` weights for 1–2, 1–3 and
+1–4 bonded neighbors default to one. Values in [0, 1] scale the shifted
+energy, force and extensive virial together.
+
 #### Mie pairs
 
 For a local CUDA run, use `atv.Evaluate(device="cuda", units="lj")` in the

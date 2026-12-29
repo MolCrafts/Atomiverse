@@ -23,3 +23,12 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+
+#ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_soft.h"
+
+namespace
+{
+ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
+} // namespace
+#endif

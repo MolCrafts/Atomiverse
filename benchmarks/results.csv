@@ -1,0 +1,2 @@
+case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
+component.pair.lj-class2-soft,cpu,"46,656 atoms, density 0.8, 50 NVE steps",1,AMD EPYC 9655 96-Core Processor,1.11335,LAMMPS 2025.7.22.4.0,4.6656,4.19,4258c9e7a,2026-12-29
