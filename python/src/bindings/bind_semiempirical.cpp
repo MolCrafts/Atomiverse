@@ -334,8 +334,12 @@ void bind_semiempirical(nb::module_& m)
     bind_last_results(dftb0);
 
     using cpu::semiempirical::GFN2;
-    nb::class_<GFN2, cpu::Component> gfn2(m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");
-    gfn2.def(nb::init<int>(), nb::arg("charge") = 0).def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
+    nb::class_<GFN2, cpu::Component> gfn2(m, "GFN2",
+                                          "Restricted molecular GFN2-xTB for H/C/N/O/F at 0 K. Set multiplicity to one "
+                                          "plus the number of unpaired electrons.");
+    gfn2.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
+        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].")
+        .def_prop_ro("multiplicity", &GFN2::multiplicity, "Spin multiplicity 2S+1.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_last_results(gfn2);

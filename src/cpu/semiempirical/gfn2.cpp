@@ -584,6 +584,7 @@ struct GFN2::Evaluation
     std::vector<int> sh0 = std::vector<int>(nat + 1, 0);
     int n_ao = 0;
     int n_sh = 0;
+    int n_paired = 0;
     int n_occ = 0;
     int n_virt = 0;
     std::vector<std::array<double, 3>> xyz; ///< Positions [Bohr].
@@ -688,9 +689,17 @@ void GFN2::Evaluation::assign_basis()
         throw std::logic_error("GFN2: rebuild after a basis size change");
     if (n_elec > 2.0 * n_ao)
         throw std::invalid_argument("GFN2: charge exceeds orbital capacity");
-    if (n_elec < 0 || std::fabs(n_elec - std::round(n_elec)) > 1e-9 || static_cast<int>(std::lround(n_elec)) % 2 != 0)
-        throw std::runtime_error("GFN2: odd/non-integer valence count not supported");
-    n_occ = static_cast<int>(std::lround(n_elec)) / 2;
+    if (!std::isfinite(n_elec) || n_elec < 0 || std::fabs(n_elec - std::round(n_elec)) > 1e-9)
+        throw std::runtime_error("GFN2: charge must leave a nonnegative integer valence count");
+    const BigInt electrons = std::llround(n_elec);
+    const BigInt unpaired = m.multiplicity_ - 1;
+    if (unpaired == 0 && electrons % 2 != 0)
+        throw std::runtime_error("GFN2: odd valence count requires an even multiplicity");
+    if (unpaired > electrons || unpaired > 2 * BigInt{n_ao} - electrons || (electrons - unpaired) % 2 != 0)
+        throw std::invalid_argument(
+            "GFN2: choose a multiplicity compatible with the valence count and orbital capacity");
+    n_paired = static_cast<int>((electrons - unpaired) / 2);
+    n_occ = n_paired + static_cast<int>(unpaired);
     n_virt = n_ao - n_occ;
 
     xyz.resize(nat);
@@ -1219,20 +1228,27 @@ void GFN2::Evaluation::shift(bool trial)
     build_fock();
 }
 
-/// P = 2 C_occ C_occᵀ, with its shell populations and multipoles.
+/// P = 2 C_paired C_pairedᵀ + C_single C_singleᵀ. Both blocks
+/// contribute to the same shell populations and multipoles.
 void GFN2::Evaluation::update_density()
 {
+    using linalg::internal::gemm;
     const double* c = predicting ? H.data() : Cmat.data();
+    const int singles = n_occ - n_paired;
+    const auto contract = [&](int i, int rows, int lo, int width) {
+        if (n_paired || !singles)
+            gemm('N', 'T', rows, width, n_paired, 2., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
+        if (singles)
+        {
+            const double* single = c + U(n_paired) * U(n_ao);
+            gemm('N', 'T', rows, width, singles, 1., single + i, n_ao, single + lo, n_ao, n_paired ? 1. : 0., &P(i, lo),
+                 n_ao);
+        }
+    };
     if (predicting)
-    {
-        tiles([&](int i, int rows, int lo, int width) {
-            linalg::internal::gemm('N', 'T', rows, width, n_occ, 2., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
-        });
-    }
+        tiles(contract);
     else
-    {
-        linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2., c, n_ao, c, n_ao, 0., P.data(), n_ao);
-    }
+        contract(0, n_ao, 0, n_ao);
     moments_of_density();
     pack();
 }
@@ -1255,7 +1271,7 @@ void GFN2::Evaluation::solve_density()
 {
     for (;;)
     {
-        const bool reference = !predicting && previous < local_residual && n_occ > 0 && n_virt > 0;
+        const bool reference = !predicting && previous < local_residual && n_paired == n_occ && n_occ > 0 && n_virt > 0;
         if (predicting)
         {
             predict();
@@ -1534,17 +1550,18 @@ void GFN2::Evaluation::add_multipole_gradient()
 }
 
 /// ∇E [Eh/Bohr]. The SCC energy is stationary in P (F = ∂E/∂P), so
-/// dE/dR = ∂E/∂R|_P − Tr(W ∂S/∂R), W = Σ_occ 2 ε_i c_i c_iᵀ.
+/// dE/dR = ∂E/∂R|_P − Tr(W ∂S/∂R), W = Σ_occ f_i ε_i c_i c_iᵀ.
 std::vector<Grad3> GFN2::Evaluation::gradient()
 {
     // Reuse the last Fock buffer for the energy-weighted occupied columns.
     for (int o = 0; o < n_occ; ++o)
     {
+        const double weight = (o < n_paired ? 2. : 1.) * eps_mo(o);
         for (int mu = 0; mu < n_ao; ++mu)
-            H(mu, o) = eps_mo(o) * Cmat(mu, o);
+            H(mu, o) = weight * Cmat(mu, o);
     }
     auto& W = m.core_; // H0 is dead after the energy contraction.
-    linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2.0, H.data(), n_ao, Cmat.data(), n_ao, 0.0, W.data(), n_ao);
+    linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 1.0, H.data(), n_ao, Cmat.data(), n_ao, 0.0, W.data(), n_ao);
 
     g.assign(nat, Grad3{0, 0, 0});
     dEdcn.assign(nat, 0.0);
@@ -1609,6 +1626,12 @@ GFN2::SolveOut GFN2::Evaluation::run()
 }
 
 GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) { return Evaluation{*this, ctx}.run(); }
+
+GFN2::GFN2(int charge, int multiplicity) : SccControls("GFN2", 50, 0.4), charge_(charge), multiplicity_(multiplicity)
+{
+    if (multiplicity < 1)
+        throw std::invalid_argument("GFN2: multiplicity must be positive");
+}
 
 void GFN2::build(const BuildContext& ctx)
 {

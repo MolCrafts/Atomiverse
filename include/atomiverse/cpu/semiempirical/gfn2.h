@@ -18,7 +18,7 @@ namespace ATV::cpu::semiempirical
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
 ///
-/// Molecular closed-shell energy: STO-*n*G valence basis, CN'-shifted H⁰
+/// Restricted molecular energy with integer occupations at 0 K: STO-*n*G valence basis, CN'-shifted H⁰
 /// (double-exponential CN), shell-resolved isotropic SCC, on-site
 /// third-order, anisotropic electrostatics (charge–dipole, dipole–dipole,
 /// charge–quadrupole) + dipole/quadrupole AXC on cumulative atomic
@@ -41,7 +41,14 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
   public:
     /// @brief GFN2-xTB.
     /// @param charge Net molecular charge [e].
-    explicit GFN2(int charge = 0) : SccControls("GFN2", 50, 0.4), charge_(charge) {}
+    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless). The lowest
+    ///        orbitals are paired, then multiplicity − 1 are singly occupied.
+    /// @throws std::invalid_argument for a nonpositive multiplicity.
+    explicit GFN2(int charge = 0, int multiplicity = 1);
+
+    /// @brief Spin multiplicity of the common spatial orbitals.
+    /// @return 2S+1 (dimensionless).
+    [[nodiscard]] int multiplicity() const { return multiplicity_; }
 
     /// @brief Net molecular charge, which is subtracted from the valence
     ///        electron count.
@@ -82,6 +89,7 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     std::vector<double> dn_in_, dn_, vsh_, vq_, dEdq_d4_, packed_;
     double scc_residual_ = 0;
     int charge_;
+    int multiplicity_;
 };
 
 } // namespace ATV::cpu::semiempirical
