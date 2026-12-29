@@ -144,6 +144,8 @@ gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction
 potentials.electrode-slab-hardness,electrodes/thomas-fermi-metallicity
 potentials.electrode-joint-slab,electrodes/dipole-electrode-joint-scf
 gpw.gpw-rpa,dft/periodic-drpa-urpa
+gpw.gpw-scs-mp2,dft/periodic-ri-mp2-scs-mp2-γ
+gpw.gpw-ump2,dft/periodic-ump2-multi-k-mp2
 scf.rhf-minao,hartree-fock/hcore-minao-initial-guesses
 path.hremd-soft,sampling/h-remd-λ-ladder
 fem.elastic-modes,finite-elements/dynamics-vibration-modes

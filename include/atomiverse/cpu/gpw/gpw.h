@@ -522,9 +522,11 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
         return treatment_ == DensityTreatment::GPW && result_.converged && solved_revision_ == revision();
     }
 
+    /// @brief Reject a fractional reference for methods that partition occupied and virtual orbitals.
+    void require_fixed_occupations_(const std::string& caller) const;
+
     /// @brief Refuse a correlation method without a converged reference.
     /// @param caller Name for the message.
-    void require_fixed_occupations_(const std::string& caller) const;
     void check_correlation_(const std::string& caller, std::optional<int> max_virt, bool ri) const;
 
     /// @brief Atom-level validation behind `build(frame)` (cell already set).

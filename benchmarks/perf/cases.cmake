@@ -9,6 +9,7 @@ atv_perf_cases(SOURCES components/reaxff_bonds_cpu.cpp REQUIRES POTENTIALS NEIGH
 atv_perf_cases(SOURCES gpw/gapw_augmentation_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/correlation_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/gpw_cpu.cpp REQUIRES GPW)
+atv_perf_cases(SOURCES gpw/mp2_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES md/berendsen_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/adaptive_timestep_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/agni_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
