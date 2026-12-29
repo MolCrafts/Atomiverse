@@ -55,7 +55,7 @@ gpw.uks,dft/γ-k-point-uks,CP2K,
 md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
-md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,
+md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,--size 25 --param depth=5 --param beads=16 --threads 1 --warmup 3
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37
 minimize.cell,optimization/variable-cell-iso-aniso-joint-atom-cell,OpenMM,

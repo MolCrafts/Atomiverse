@@ -24,7 +24,7 @@ ATV_PERF_CASE(s, {"md.rpmd-cpu", Backend::cpu, Scope::warm_e2e, "Triclinic LJ ri
     const double count = s.param_number("beads", 4);
     if (depth < 5 || depth > 1290 || depth != std::floor(depth))
         throw UsageError("choose an integer lattice depth in [5,1290]");
-    if (count < 2 || count > std::numeric_limits<int>::max() / 3 || count != std::floor(count))
+    if (count < 2 || 3 * count > std::numeric_limits<int>::max() || count != std::floor(count))
         throw UsageError("choose an integer bead count of at least two with 3 axes per bead fitting in int");
     const int p = static_cast<int>(count);
     auto frame = liquid::make_liquid(side, .02071, false, static_cast<int>(depth));
