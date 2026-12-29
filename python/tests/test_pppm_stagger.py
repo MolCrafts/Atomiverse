@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from _domains import skip_module_unless
 
-skip_module_unless("ATV_BUILD_KSPACE", "ATV_BUILD_NEIGHBOR")
+skip_module_unless("ATV_BUILD_KSPACE", "ATV_BUILD_MD")
 
 _MESH = (16, 18, 20)
 _BOX = (32, 36, 40)
@@ -68,3 +68,70 @@ def test_run_charged_and_expanded_cells(row, order):
     charges = [1, -1, 0.75, -0.5 if row == 30 else -0.75]
     actual = _evaluate(_driver(order), positions, charges, _BOX if row == 30 else (33, 37, 41))
     np.testing.assert_allclose(actual, _PINS[row], rtol=1e-8, atol=0)
+
+
+def test_staggered_is_explicit_and_read_only():
+    cls = atv.longrange.KSpacePPPM
+    assert not cls(0.32).staggered
+    mesh = cls(0.32, 2.0, 5, staggered=True)
+    assert mesh.staggered
+    with pytest.raises(AttributeError):
+        mesh.staggered = False
+    for p in (2, 8):
+        with pytest.raises(ValueError, match="order"):
+            cls(0.32, order=p, staggered=True)
+
+
+def test_run_odd_mesh_symmetry():
+    # Same run 0 settings as above, now a 15³ mesh in a 30 Å cube.
+    actual = _evaluate(_driver(5, (15,) * 3), [(4, 6, 8), (16, 6, 8)], [1, -1], (30,) * 3)
+    expected = np.array(
+        [
+            -1.4010100179646705,
+            0.05879889959508987,
+            0,
+            0,
+            -0.05879889959508977,
+            0,
+            0,
+            -1.495628494510889,
+            0.0469261404963361,
+            0.04692614049633686,
+            0,
+            0,
+            0,
+        ]
+    )
+    nonzero = expected != 0
+    np.testing.assert_allclose(actual[nonzero], expected[nonzero], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(actual[~nonzero], 0, rtol=0, atol=1e-12)
+
+
+def test_run_includes_one_screened_pair():
+    # Same mesh, alpha and units, with a 2 Å oracle cutoff to isolate elong
+    # and the reciprocal f and pressure. Add C q1 q2 erfc(alpha r)/r and its
+    # exact force and virial at r = sqrt(29) Å for the 10 Å total. This
+    # avoids the reference pair's polynomial approximation to erfc.
+    actual = _evaluate(_driver(5), [(4, 6, 8), (8, 9, 10)], [1, -1])
+    expected = [
+        -2.696892312187302,
+        0.36071243622407667,
+        0.2732719888245618,
+        0.18332063915822996,
+        -0.3607124362240766,
+        -0.27327198882456166,
+        -0.18332063915823,
+        -1.4860497849678558,
+        -0.8358507070839006,
+        -0.37078680003911196,
+        -1.077688888353339,
+        -0.7198879136801809,
+        -0.5444009524924496,
+    ]
+    np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0)
+
+
+def test_run_ordinary_grid_does_not_match_staggered_pin():
+    positions = [(6.99999, 2, 4.3), (18.9, 5.5, 7.7), (1.1, 22.3, 19.4), (28.8, 32.1, 25.6)]
+    actual = _evaluate(_driver(5, staggered=False), positions, [1, -1, 0.75, -0.75])
+    assert not np.isclose(actual[0], _PINS[0, 0], rtol=1e-8, atol=0)
