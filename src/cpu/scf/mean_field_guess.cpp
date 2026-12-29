@@ -257,7 +257,7 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
         // that reached this branch because the pack was unsupported.
         const bool polarized_hcore = is_hf_ && n_alpha != n_beta && (init_guess_ == InitGuess::Hcore || request_minao);
         const bool skip_mixing = (!is_hf_ && n_alpha == n_beta) || spin_ == SpinType::RestrictedOpen || polarized_hcore;
-        if (n_alpha > 0 && n_beta > 0 && !skip_mixing)
+        if (n_alpha > 0 && n_beta > 0 && !skip_mixing && n_alpha < static_cast<int>(C0.shape(1)))
             apply_homo_lumo_mixing(C_alpha_init, n_alpha, n);
         P_alpha = density.step(C_alpha_init, n_alpha, n);
         P_beta = density.step(C0, n_beta, n);
