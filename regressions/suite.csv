@@ -148,3 +148,4 @@ path.hremd-soft,sampling/h-remd-λ-ladder
 fem.elastic-modes,finite-elements/dynamics-vibration-modes
 scf.uhf-stability,hartree-fock/hf-stability-analysis
 path.dimer,optimization/dimer
+fem.tet4-nodal,finite-elements/linear-tetrahedron-4-nodes

@@ -47,7 +47,12 @@ Every column of the chosen weak form is required. Any consistent unit system wor
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-For bending use quadratic elements or
+For nearly incompressible materials with ``LinearTetrahedron``, use
+``Elasticity(2.998, 0.499, volumetric_strain=VolumetricStrain.Nodal)``.
+This averages volume change at vertices and keeps shear local. The default
+``VolumetricStrain.Element`` integrates the full energy in each element.
+
+For bending, check mesh convergence and consider quadratic elements or
 ``LinearHexahedron(strain=HexahedronStrain.Enhanced)`` with ``Elasticity``.
 The default ``HexahedronStrain.Standard`` also supports conduction.
 
@@ -78,6 +83,7 @@ QuadraticHexahedron = _cpp.QuadraticHexahedron
 #: Weak forms — ``cpu::fem::WeakForm``.
 AxialBar = _cpp.AxialBar
 Elasticity = _cpp.Elasticity
+VolumetricStrain = _cpp.VolumetricStrain
 ThinShell = _cpp.ThinShell
 Conduction = _cpp.Conduction
 
@@ -101,4 +107,5 @@ __all__ = [
     "QuadraticTetrahedron",
     "StaticProblem",
     "ThinShell",
+    "VolumetricStrain",
 ]
