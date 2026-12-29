@@ -60,6 +60,7 @@
 ::: ATV::cpu::scf::CASSCF::calc_forces
 ::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
+::: ATV::cpu::scf::CCSD::calc_density
 ::: ATV::cpu::scf::CCSDDensityResult
 ::: ATV::cpu::scf::CCSDResult
 ::: ATV::cpu::scf::Counterpoise
