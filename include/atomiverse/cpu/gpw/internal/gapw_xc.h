@@ -76,5 +76,3 @@ class GapwXc
     std::vector<Coupling> couplings_;
 };
 } // namespace ATV::cpu::gpw::internal
-
-namespace ATV::cpu::gpw::internal

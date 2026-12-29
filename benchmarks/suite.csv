@@ -201,3 +201,4 @@ scf.local-cc,post-hf/open-shell-df-f12-local-cc,PySCF,--size 4 --threads 1
 md.opes-1d,sampling/multi-walker-opes-abf,Closed form,--size 37 --steps 100 --threads 1
 component.pair.lj-pirani,force-fields/improved-lennard-jones-lj-pirani,LAMMPS,--size 36 --threads 1
 gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction,CP2K,--threads 1 --size 256
+gpw.gapw-xc,dft/frozen-gapw-one-center-pbe-xc-correction,CP2K,--threads 1 --size 80
