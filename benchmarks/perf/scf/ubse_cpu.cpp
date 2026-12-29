@@ -35,7 +35,7 @@ ATV_PERF_CASE(
     const bool valid = e.size() == 3 && e.front() > 0. && std::ranges::is_sorted(e) &&
                        std::ranges::all_of(e, [](double x) { return std::isfinite(x); });
     s.check_invariant("positive_spectrum", valid ? 0. : 1., 0., "1", "Three ordered positive finite roots");
-    s.metric("singles", n * n / 2 - 1, "count");
+    s.metric("singles", 0.5 * n * n - 1, "count");
     s.metric("first_root", e.at(0), "eV");
 }
 } // namespace

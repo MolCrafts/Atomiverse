@@ -17,14 +17,17 @@ inline UnrestrictedGW four_hydrogen_gw()
     for (int i = 0; i < 4; ++i)
     {
         frame.span(kAtom_atomic_number)[i] = 1;
-        frame.span(kAtom_x)[i] = 3. * (i / 2);
+        const int pair = i / 2;
+        frame.span(kAtom_x)[i] = 3. * pair;
         frame.span(kAtom_y)[i] = 0.;
         frame.span(kAtom_z)[i] = (i % 2) * (i < 2 ? 1.10 : 0.74);
     }
     frame.box = Box::cubic(20.);
     const IntegralWorkspace ints(frame, BasisSet::STO3G, 1, false, "", {}, false, true);
-    RealMatrix ca, cb;
-    std::vector<double> ea, eb;
+    RealMatrix ca;
+    RealMatrix cb;
+    std::vector<double> ea;
+    std::vector<double> eb;
     atv_test::Reference pin("ubse_h4");
     pin(ca, ea, cb, eb);
     const SlaterDeterminant det(ca, xt::adapt(ea), {1., 1., 0., 0.}, 2, cb, xt::adapt(eb), {1., 0., 0., 0.}, 1);
