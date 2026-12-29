@@ -106,6 +106,47 @@ class Rotation(Case):
 ROTATIONS = [Rotation("fix-move-rotate", (0.1, 5, 5), (1, 2, 2), 0.64)]
 
 
+class ConfigTemperatureEquilibrium(Case):
+    """Independent canonical trajectories of a smooth Born fluid in reduced units."""
+
+    name = "config-temperature-equilibrium"
+    needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+
+    def samples(self, seed):
+        side, dt = 6, 0.002
+        n = side**3
+        rng = np.random.default_rng(seed)
+        xyz = (np.indices((side,) * 3).reshape(3, -1).T + 0.5) / np.cbrt(0.8)
+        xyz += rng.uniform(-0.02, 0.02, (n, 3))
+        v = rng.normal(size=(n, 3))
+        v -= v.mean(axis=0)
+        frame = System(
+            np.full(n, 18),
+            xyz,
+            np.eye(3) * side / np.cbrt(0.8),
+            "lj",
+            types=np.ones(n),
+            columns={"mass": np.ones(n), "vx": v[:, 0], "vy": v[:, 1], "vz": v[:, 2]},
+        ).frame()
+        r = 2.5
+        observer = atv.md.ConfigurationalTemperature(every=10)
+        driver = atv.md.MD(units="lj")
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+        driver.set_neighbor(atv.neighbor.NeighborList(r, 0.3))
+        # Both radial derivatives vanish at the cutoff, so the trace has no surface term.
+        driver.set_evaluator(atv.potentials.pair.Born([1], [1], [2 / (3 * r**6)], [r / 6], [r], [1.0], [r**2 / 4], r))
+        driver.set_thermostat(atv.md.thermostat.CSVR(1.0, 0.1, dt, seed + 10000))
+        driver.set_observer(observer)
+        driver.enable_profiling("off")
+        # End at 1 mod 10 so each returned velocity is paired with the sampled positions.
+        driver.run(frame, 4001)
+        while True:
+            driver.run(frame, 10)
+            assert observer.samples == 1
+            assert 0 < observer.laplacian < np.inf
+            yield frame, observer
+
+
 @dataclass(frozen=True)
 class State:
     """What a method publishes on the Frame: [eV], [eV/Å], [eV]."""

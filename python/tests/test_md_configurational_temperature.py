@@ -124,3 +124,40 @@ def test_run_samples_continuously_and_resets_means(simulation, windows):
     assert frame.meta["energy"] == pytest.approx(0.061857826611537596, rel=1e-8)
     assert frame.meta["kinetic"] == pytest.approx(2.9848271903369143, rel=1e-8)
     assert frame.meta["kinetic"] / 3 == pytest.approx(0.9949423967789714, rel=1e-8)
+
+
+@pytest.mark.parametrize("distance", [2.49, 2.51])
+def test_curvature_cuts_off_inside_the_skin(simulation, distance):
+    # A unit bond keeps the denominator positive on both sides of the cutoff.
+    frame = bath_frame(interacting=False)
+    atoms = frame["atoms"]
+    atoms.insert("x", np.array([2.0, 3.0, 3.0 + distance]))
+    for c in "xyz":
+        atoms.insert("v" + c, np.zeros(3))
+    frame["atoms"] = atoms
+    md, observer = simulation
+    md.run(frame, 1)
+    atoms = frame["atoms"]
+    order = np.argsort(atoms["tag"])
+    x = np.asarray(atoms["x"])[order]
+    assert (x[2] - x[1] < 2.5) == (distance < 2.5)
+    expected = np.zeros(3)
+    trace = 0.0
+    energy = 0.0
+    a, rho, b = 2 / (3 * 2.5**6), 2.5 / 6, 1.5625
+    for i, r in enumerate(np.diff(x)):
+        if r < 2.5:
+            e = a * np.exp((2.5 - r) / rho)
+            energy += e - 1 / r**6 + b / r**8 - (a - 1 / 2.5**6 + b / 2.5**8)
+            first = -e / rho + 6 / r**7 - 8 * b / r**9
+            second = e / rho**2 - 42 / r**8 + 72 * b / r**10
+            expected[i] += first
+            expected[i + 1] -= first
+            trace += 2 * (second + 2 * first / r)
+    assert frame.meta["energy"] == pytest.approx(energy, rel=1e-8)
+    fx = np.asarray(atoms["fx"])[order]
+    np.testing.assert_allclose(fx[expected != 0], expected[expected != 0], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(fx[expected == 0], 0, atol=1e-10)
+    np.testing.assert_allclose([atoms["fy"], atoms["fz"]], 0, atol=1e-10)
+    assert observer.laplacian == pytest.approx(trace, rel=1e-8)
+    assert observer.force_sq == pytest.approx(expected @ expected, rel=1e-8)
