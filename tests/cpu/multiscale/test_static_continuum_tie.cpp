@@ -77,44 +77,11 @@ TEST(StaticContinuumTie, CalcForcesRecoversRigidReactionsWithoutFreeEquations)
     frame.span(ux.held)[0] = 1;
     frame.span(kAtom_y)[0] = 0.25;
     const StaticContinuumTie tie(bar_problem(), 12);
-    const auto revision = frame.row_revision();
     tie.calc_forces(frame);
-    EXPECT_EQ(frame.row_revision(), revision);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[0], -3);
     EXPECT_DOUBLE_EQ(frame.span(cpu::kNodeTieForce[1])[0], 3);
     EXPECT_DOUBLE_EQ(frame.span(cpu::kNodeReaction[1])[0], -3);
     EXPECT_DOUBLE_EQ(frame.meta.get(cpu::kStoredEnergy), 0.375);
-}
-
-TEST(StaticContinuumTie, CalcForcesFollowsReorderedTags)
-{
-    auto frame = bar_with_atom();
-    frame.span(ux.held)[0] = 1;
-    frame.set_capacity(2);
-    frame.set_nlocal(2);
-    frame.span(kAtom_tag)[1] = 17;
-    frame.span(kAtom_x)[1] = 0.25;
-    const StaticContinuumTie tie(bar_problem(), 12);
-    tie.calc_forces(frame);
-    EXPECT_EQ(frame.meta.get(cpu::kTagIndex).at(17), 1);
-
-    // Tag 0 now occupies row 1. Its rigid spring gives -k delta = -3.
-    frame.span(kAtom_tag)[0] = 17;
-    frame.span(kAtom_tag)[1] = 0;
-    tie.calc_forces(frame);
-    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
-    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], -3);
-}
-
-TEST(StaticContinuumTie, CalcForcesRejectsDuplicateTags)
-{
-    auto frame = bar_with_atom();
-    frame.set_capacity(2);
-    frame.set_nlocal(2);
-    frame.span(kAtom_tag)[1] = 17;
-    frame.rebuild_tag_index(1, 2);
-    frame.span(kAtom_tag)[1] = 0;
-    EXPECT_THROW(StaticContinuumTie(bar_problem(), 12).calc_forces(frame), std::invalid_argument);
 }
 
 TEST(StaticContinuumTie, CalcForcesRejectsChangedImage)

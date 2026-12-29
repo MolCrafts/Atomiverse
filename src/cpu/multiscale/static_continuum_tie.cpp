@@ -55,24 +55,11 @@ void validate_geometry(const Frame& frame, std::span<const fem::Unknown> fields)
 
 std::vector<Attachment> resolve_ties(Frame& frame)
 {
-    // Imported frames are already indexed. Raw tag edits can change the mapping
-    // without changing the atom count, so check each row before reusing it.
-    const int n = frame.nlocal();
-    const auto atom_tags = std::as_const(frame).span(kAtom_tag);
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, frame.nlocal());
     const auto& index = frame.meta.get(kTagIndex);
-    bool matches = index.size() == static_cast<std::size_t>(n);
-    for (int i = 0; matches && i < n; ++i)
-    {
-        const auto it = index.find(atom_tags[i]);
-        matches = it != index.end() && it->second == i;
-    }
-    if (!matches)
-    {
-        frame.clear_tag_index();
-        frame.rebuild_tag_index(0, n);
-        if (index.size() != static_cast<std::size_t>(n))
-            throw std::invalid_argument("StaticContinuumTie: supply unique atom tags");
-    }
+    if (index.size() != static_cast<std::size_t>(frame.nlocal()))
+        throw std::invalid_argument("StaticContinuumTie: supply unique atom tags");
 
     const auto tags = frame.span(kTieAtom);
     const auto nodes = frame.span(kTieNodes);
