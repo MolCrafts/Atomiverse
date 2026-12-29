@@ -105,7 +105,7 @@ scf.ea-adc2,excited-states/ea-adc-2,PySCF,
 scf.ee-adc2,excited-states/adc-2,PySCF,
 scf.eom-ip-ea-ccsd,excited-states/eom-ip-ea-ccsd,PySCF,
 scf.esp-charges,multiscale/merz-kollman-chelpg,PySCF,
-scf.f12-pairs,post-hf/occupied-slater-geminal-and-yukawa-matrix-elements,PySCF,--size 14 --threads 1
+scf.f12-pairs,post-hf/occupied-slater-geminal-and-yukawa-matrix-elements,PySCF,--size 7 --threads 1
 scf.fci,post-hf/fci-determinant-driven,PySCF,
 scf.g0w0,excited-states/g0w0-spectral,PySCF,
 scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,

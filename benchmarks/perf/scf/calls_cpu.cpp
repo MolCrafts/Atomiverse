@@ -39,26 +39,6 @@ using cpu::xc::XCType;
 
 Frame waters(int count) { return water_chain::make(count); }
 
-/// Parallel H2 molecules on a 3 Å lattice, nine molecules per layer.
-Frame hydrogen_cluster(int count)
-{
-    if (count > 64 || water_chain::planned_bytes(6 * count) > 128.0 * (1ULL << 30))
-        throw UsageError("hydrogen cluster outside 128 GiB dense workspace budget");
-    Frame frame(2 * count);
-    frame.box = cpu::Box::cubic(40.);
-    for (int i = 0; i < frame.nlocal(); ++i)
-    {
-        const int site = i / 2;
-        const int layer = site / 9;
-        frame.span(kAtom_atomic_number)[i] = 1;
-        frame.span(kAtom_mass)[i] = 1.008;
-        frame.span(kAtom_x)[i] = 3. * (site % 3);
-        frame.span(kAtom_y)[i] = 3. * (site / 3 % 3);
-        frame.span(kAtom_z)[i] = 3. * layer + 0.74 * (i % 2);
-    }
-    return frame;
-}
-
 /// Two atoms along z, 6 Å beside `count` waters.
 Frame diatomic(int number, double bond, int count)
 {
@@ -303,18 +283,32 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
-// atv_perf run --case scf.f12-pairs-cpu --size 14 --threads 1
-// 14 H2, Cartesian 6-31G RHF, STO-3G complement, projected linear and bare kinetic terms at zeta=1/Bohr.
-// AMD EPYC 9655, one thread, best of five alternating samples after warm-up. Native 12.6871 s,
-// Python 11.2051 s, PySCF 2.15.1 63.4885 s (find_cabs, int2e_yp/stg, explicit amplitude contractions).
-ATV_CALL("f12-pairs", hydrogen_cluster, 14, {
-    RHF hf{BasisSet::Pople631G, 0, 1e-12, water_chain::kMaxIterations};
-    hf.set_diis(8, 1);
-    hf.set_init_guess(InitGuess::Hcore);
-    hf.set_convergence(1e-12, 1e-10);
-    hf.calc_energy(frame);
-    return F12Pairs(hf, 1.).pair_terms(BasisSet::STO3G).total();
-});
+// atv_perf run --case scf.f12-pairs-cpu --size 7 --threads 1
+// Cartesian 6-31G RHF, STO-3G complement, projected linear and bare kinetic terms at zeta=1/Bohr.
+// PySCF 2.15.1 find_cabs and int2e_yp/stg with explicit amplitude contractions. For ssss primitives
+// beyond T=19682.99 replace the saturated contribution with the Gaussian limit in the MP2 tutorial.
+ATV_CALL(
+    "f12-pairs", waters, 7,
+    {
+        // 13 orbital and 7 auxiliary functions per water.
+        const int count = frame.nlocal() / 3;
+        if (count > 64 || water_chain::planned_bytes(20 * count) > 128.0 * (1ULL << 30))
+            throw UsageError("water chain outside 128 GiB dense workspace budget");
+        RHF hf{BasisSet::Pople631G, 0, 1e-12, water_chain::kMaxIterations};
+        hf.set_diis(8, 1);
+        hf.set_init_guess(InitGuess::Hcore);
+        hf.set_convergence(1e-12, 1e-10);
+        hf.calc_energy(frame);
+        return F12Pairs(hf, 1.).pair_terms(BasisSet::STO3G).total();
+    },
+    [](Session& session, int count, double value) {
+        if (count == 2 || count == 7)
+        {
+            const double expected = count == 2 ? -0.5489732961283069 : -1.921578799536425;
+            session.check_oracle("total", value, expected, 1e-9, 0., "Ha",
+                                 "PySCF 2.15.1 plus distant Gaussian limit, water chain, 6-31G/STO-3G, zeta=1/Bohr");
+        }
+    });
 ATV_CALL("mp2-frozen-core", waters, 11, {
     auto hf = rhf();
     MP2 mp2{hf};
