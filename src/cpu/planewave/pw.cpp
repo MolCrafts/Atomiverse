@@ -742,13 +742,16 @@ void PW::ScfRun::fixed_spin()
     AccReal e_band = 0;
     xt::xarray<std::complex<AccReal>> rho_out[2];
     int iter_log = 0;
+    internal::BandTolerance band_tol{pw.tol()};
+    bool trial_only = false;
 
     pw.ensure_driver_built_(
         /*veff=*/
         [&] { update_spin_potential(); },
         /*diag=*/
         [&] {
-            pw.sweep_ = {band_target, false};
+            pw.sweep_ = {trial_only ? band_tol.current() : band_target, trial_only};
+            pw.davidson_->set_tolerance(pw.sweep_.band_tolerance);
             const auto saved_point = band_ws.point();
             e_band = 0;
             for (int s = 0; s < 2; ++s)
@@ -773,7 +776,8 @@ void PW::ScfRun::fixed_spin()
                     // including for the frozen-density derivative solve.
                     auto& orbitals = ws.wfc_k[s * n_kpts + ik];
                     std::swap(band_ws.wfc, orbitals);
-                    pw.davidson_->step(band_ws, &seeds[ik], false, &panels[ik]);
+                    pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
+                                       /*converge_trial=*/band_tol.at_target());
 
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < occupied[s]; ++b)
@@ -805,6 +809,9 @@ void PW::ScfRun::fixed_spin()
             // density. Form their energy before updating that density.
             auto terms = iteration_energy(e_band);
             const auto residual = pw.density_->mix_spin(ws, rho_out[0], rho_out[1]);
+            // As in the restricted solve, certify with independent seeds.
+            band_tol.tighten(residual);
+            trial_only = residual > 10 * density_target && iter_log + 2 < pw.max_iter();
             publish_metrics(terms.total, residual, iter_log);
 
             pw.result_.energy_ha = static_cast<double>(terms.total);

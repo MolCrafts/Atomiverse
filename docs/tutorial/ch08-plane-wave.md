@@ -463,8 +463,14 @@ counting the potential twice, the energy replaces the band contribution
 $\int n U\,d^3r$ with the explicit TS energy. For Fermi–Dirac occupations,
 the entropy contribution remains separate in `e_entropy` (Ry).
 
-The explicit correction in
-`last_result().ts_energy_ha` is already included in the total energy.
+The Hirshfeld weights include all periodic images within the free-atom
+cutoff, including multiple images of a site in a small cell. The stress
+includes the strain response of pairs of a site with its own images.
+A minimum-image reference can therefore give different volumes and stress.
+The [silicon comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation)
+uses a compact free-atom density so the image conventions agree.
+
+The explicit correction in `last_result().ts_energy_ha` is already included in the total energy.
 `ts_volumes` gives effective volumes in Bohr³ in atom order and
 `ts_ratios` divides them by the corresponding free-atom volumes.
 
@@ -512,9 +518,7 @@ print(pw.last_result.energy_ha, pw.last_result.ts_energy_ha, forces)
 
 For fixed occupations, omit `set_smearing` and `set_extra_bands`. The
 multiplicity then fixes the spin populations. For `atv.pw.CudaPW` with TS,
-omit `set_k_points` and `set_spin` and keep Fermi–Dirac occupations. The
-[QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation) uses the
-same three atoms.
+omit `set_k_points` and `set_spin` and keep Fermi–Dirac occupations.
 
 ## Implementation outline
 
