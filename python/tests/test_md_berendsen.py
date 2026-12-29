@@ -127,3 +127,107 @@ def test_shifted_lj_by_tag(chunks, case, start, stop):
     tensor = v.T @ v
     voigt = tensor[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]
     np.testing.assert_allclose(meta["stress_kinetic"], voigt, rtol=1e-8, atol=0)
+
+
+@pytest.fixture
+def free_md():
+    md = atv.md.MD(device="cpu", units="lj")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+    md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    md.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    return md
+
+
+@pytest.mark.parametrize("target,factor,work", [(4.0, 2.0, -9.0), (0.25, 0.5, 2.25)])
+def test_unclipped_multiplier(free_md, target, factor, work):
+    # Same deck with epsilon=0 and fix bath all temp/berendsen T T 0.002.
+    frame = bath_frame(interacting=True)
+    md = free_md
+    md.set_thermostat(atv.md.thermostat.Berendsen(target, 0.002, 0.002))
+    md.run(frame, 1)
+    atoms = frame["atoms"]
+    order = np.argsort(atoms["tag"])
+    for axis in "xyz":
+        np.testing.assert_allclose(np.asarray(atoms["v" + axis])[order], [factor, -factor, 0], rtol=1e-8, atol=1e-10)
+        np.testing.assert_allclose(atoms["f" + axis], 0, atol=1e-10)
+    assert frame.meta["energy"] == pytest.approx(0, abs=1e-10)
+    assert frame.meta["thermostat_energy"] == pytest.approx(work, rel=1e-8)
+    assert frame.meta["kinetic"] == pytest.approx(3 * target, rel=1e-8)
+
+
+def test_implicit_span_and_heat_belong_to_one_trajectory(free_md):
+    # With no forces and dt = tau each step reaches the target exactly (Eq. 11).
+    md = free_md
+    md.set_thermostat(atv.md.thermostat.Berendsen(4.0, 0.002, 0.002, T_stop=0.25))
+    for length in (4, 1):
+        frame = bath_frame(interacting=True)
+        md.run(frame, 0)
+        assert frame.meta["thermostat_energy"] == 0.0
+        assert frame.meta["conserved"] == pytest.approx(3.0)
+        for count in (length, 0, 1):
+            md.run(frame, count)
+            assert frame.meta["kinetic"] == pytest.approx(0.75, rel=1e-8)
+            assert frame.meta["thermostat_energy"] == pytest.approx(2.25, rel=1e-8)
+            assert frame.meta["conserved"] == pytest.approx(3.0, rel=1e-8)
+
+
+def test_parameters_are_read_only():
+    bath = atv.md.thermostat.Berendsen(T_start=1.0, tau=0.2, dt=0.002)
+    assert (bath.T_start, bath.T_stop, bath.tau, bath.dt) == (1.0, 1.0, 0.2, 0.002)
+    with pytest.raises(AttributeError):
+        bath.tau = 1.0
+    with pytest.raises(ValueError, match="targets"):
+        atv.md.thermostat.Berendsen(1.0, 0.2, 0.002, T_stop=0.0)
+
+
+def test_device_mismatch_keeps_the_slot_free(monkeypatch):
+    md = atv.md.MD(device="cpu", units="lj")
+    bath = atv.md.thermostat.Berendsen(1.0, 0.2, 0.002)
+    with monkeypatch.context() as patch:
+        patch.setattr(md, "_device", "cuda")
+        with pytest.raises(ValueError, match="Berendsen requires"):
+            md.set_thermostat(bath)
+    md.set_thermostat(bath)
+
+
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize(
+    "other",
+    [
+        atv.md.thermostat.Berendsen(1.0, 0.2, 0.002),
+        atv.md.thermostat.TempRescale(1, 1.0, 1.0, 0.0, 0.5),
+        atv.md.thermostat.Langevin(1.0, 1.0, 0.2, 0.002, 42),
+        atv.md.thermostat.NoseHoover(1.0, 0.2, 0.002),
+        atv.md.thermostat.CSVR(1.0, 0.2, 0.002, 42),
+    ],
+)
+def test_whole_bath_is_exclusive(first, other):
+    md = atv.md.MD(device="cpu", units="lj")
+    bath = atv.md.thermostat.Berendsen(1.0, 0.2, 0.002)
+    md.set_thermostat(bath if first else other)
+    with pytest.raises(ValueError, match="Berendsen"):
+        md.set_thermostat(other if first else bath)
+
+
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("tau", [0.0, 0.2])
+def test_nph_accepts_external_bath_and_npt_rejects_it(first, tau):
+    md = atv.md.MD(device="cpu", units="lj")
+    integrator = atv.md.integrator.NoseHooverNH(1.0, tau, 0.0, 0.5, 0.002)
+    bath = atv.md.thermostat.Berendsen(1.0, 0.2, 0.002)
+    install = [(md.set_thermostat, bath), (md.set_integrator, integrator)]
+    if not first:
+        install.reverse()
+    (a, x), (b, y) = install
+    a(x)
+    if tau:
+        with pytest.raises(ValueError, match="thermostat"):
+            b(y)
+    else:
+        b(y)
+
+
+def test_disjoint_csvr_groups_can_still_share_the_driver():
+    md = atv.md.MD(device="cpu", units="lj")
+    for i in (1, 2):
+        md.set_thermostat(atv.md.thermostat.CSVR(1.0, 0.2, 0.002, i, types=[i], bias="com"))

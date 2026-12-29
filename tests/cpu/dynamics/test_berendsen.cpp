@@ -151,3 +151,98 @@ TEST(Berendsen, LaunchInterpolatesRampedSetpointOverRunSpan)
     th.launch({ctx, f, ATV::slot_of(md::Phase::end_of_step), 4});
     EXPECT_NEAR(th.T_target(), 300.0, 1e-12); // halfway
 }
+
+TEST(Berendsen, ConstructorRejectsNonfiniteParameters)
+{
+    for (double bad : {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
+        EXPECT_THROW(cpu::md::Berendsen(bad, 1, 1), std::invalid_argument);
+        EXPECT_THROW(cpu::md::Berendsen(1, bad, 1), std::invalid_argument);
+        EXPECT_THROW(cpu::md::Berendsen(1, 1, bad), std::invalid_argument);
+        EXPECT_THROW(cpu::md::Berendsen(1, 1, 1, bad), std::invalid_argument);
+    }
+}
+
+TEST(Berendsen, InitializeForcesReadsWorkFromEachFrame)
+{
+    auto ctx = make_ctx(2);
+    cpu::md::Berendsen bath(4, 1, 1);
+    for (double work : {-2., 0.})
+    {
+        auto f = two_movers(1, 1);
+        f.meta.get(kKinetic) = 1;
+        f.meta.get(kEnergy) = 3;
+        f.meta.get(kThermostatEnergy) = work;
+        bath.initialize_forces({ctx, f, slot_of(md::Phase::end_of_step), 0});
+        EXPECT_DOUBLE_EQ(bath.thermostat_energy(), work);
+        EXPECT_DOUBLE_EQ(f.meta.get(kConserved), 4 + work);
+        EXPECT_DOUBLE_EQ(f.meta.get(kKinetic), 1);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], 1);
+    }
+}
+
+TEST(Berendsen, LaunchScalesWithoutClippingAndAccumulatesSignedWork)
+{
+    // Eq. 11 at dt = tau, K = T = 1. The endpoint gives K' = T*, lambda = sqrt(T*).
+    auto ctx = make_ctx(2);
+    for (double target : {4., 0.25})
+    {
+        auto f = two_movers(1, 1);
+        f.meta.get(kKinetic) = 1;
+        f.meta.get(kStressKinetic)[0] = 2;
+        f.meta.get(kThermostatEnergy) = 0.5;
+        f.grow(3);
+        f.set_nghost(1);
+        f.span(kAtom_vx)[2] = 7;
+        cpu::md::Berendsen bath(target, 1, 1);
+        bath.launch({ctx, f, slot_of(md::Phase::end_of_step), 0});
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], std::sqrt(target));
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[2], 7);
+        EXPECT_DOUBLE_EQ(f.meta.get(kKinetic), target);
+        EXPECT_DOUBLE_EQ(f.meta.get(kStressKinetic)[0], 2 * target);
+        EXPECT_DOUBLE_EQ(f.meta.get(kThermostatEnergy), 1.5 - target);
+        EXPECT_DOUBLE_EQ(bath.thermostat_energy(), 1.5 - target);
+        EXPECT_DOUBLE_EQ(f.meta.get(kConserved), 1.5);
+    }
+}
+
+TEST(Berendsen, LaunchWithoutDegreesOfFreedomLeavesTheBathIdle)
+{
+    auto ctx = make_ctx(0);
+    auto f = two_movers(1, 1);
+    f.meta.get(kKinetic) = 1;
+    cpu::md::Berendsen bath(4, 1, 1);
+    bath.launch({ctx, f, slot_of(md::Phase::end_of_step), 0});
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], 1);
+    EXPECT_DOUBLE_EQ(f.meta.get(kThermostatEnergy), 0);
+    EXPECT_DOUBLE_EQ(f.meta.get(kConserved), 1);
+}
+
+TEST(Berendsen, LaunchRejectsInvalidScaleBeforeChangingVelocities)
+{
+    auto ctx = make_ctx(2);
+    auto f = two_movers(1, 1);
+    f.meta.get(kKinetic) = 1;
+    for (double target : {0.25, std::numeric_limits<double>::max()})
+    {
+        cpu::md::Berendsen bath(target, 1, 2);
+        EXPECT_THROW(bath.launch({ctx, f, slot_of(md::Phase::end_of_step), 0}), std::runtime_error);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], 1);
+        EXPECT_DOUBLE_EQ(f.meta.get(kKinetic), 1);
+        EXPECT_DOUBLE_EQ(f.meta.get(kThermostatEnergy), 0);
+    }
+}
+
+TEST(Berendsen, LaunchHoldsEndpointAtMaximumStep)
+{
+    auto ctx = make_ctx(2);
+    auto f = two_movers(1, 1);
+    f.meta.get(kKinetic) = 1;
+    cpu::md::Berendsen bath(1, 1, 1, 4);
+    EXPECT_THROW(bath.launch({ctx, f, slot_of(md::Phase::end_of_step), 0}), std::logic_error);
+    EXPECT_THROW(bath.set_run_span(1, 1), std::invalid_argument);
+    bath.set_run_span(0, 1);
+    bath.launch({ctx, f, slot_of(md::Phase::end_of_step), std::numeric_limits<BigInt>::max()});
+    EXPECT_DOUBLE_EQ(bath.T_target(), 4);
+    EXPECT_DOUBLE_EQ(f.meta.get(kKinetic), 4);
+}

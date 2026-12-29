@@ -2,11 +2,9 @@
 /// @brief CPU Berendsen weak-coupling thermostat.
 #pragma once
 
-#include "atomiverse/cpu/component/timestep_protocol.h"
 #include <cmath>
-#include <stdexcept>
-
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +12,7 @@
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
+#include "atomiverse/cpu/component/timestep_protocol.h"
 
 namespace ATV::cpu::md
 {
@@ -56,6 +55,8 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
     /// @brief Consume the enclosing integrator's timestep [run time units].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     [[nodiscard]] bool timestep_required() const override { return false; }
+    /// @brief Replace the constructor timestep.
+    /// @param timestep Positive finite step [run time units].
     void set_timestep(double timestep) override
     {
         if (!std::isfinite(timestep) || timestep <= 0.0)

@@ -287,9 +287,10 @@ class MD:
                 "NoseHooverNH on an orthorhombic cell with device='cuda', or "
                 "run ParrinelloRahmanNPT with device='cpu'"
             )
-        if type(component) is _cpp.NvtSllod and getattr(self, "_thermostat_type", None) is not None:
+        has_bath = getattr(self, "_thermostat_type", None) is not None
+        if type(component) is _cpp.NvtSllod and has_bath:
             raise ValueError("NvtSllod already thermostats; do not also set a thermostat")
-        if gear_pc and getattr(self, "_thermostat_type", None) is not None:
+        if gear_pc and has_bath:
             raise ValueError(
                 "GearPC carries its own thermostat (GaussThermostat or "
                 "ConfigurationalThermostat); do not also set a thermostat"
@@ -306,7 +307,7 @@ class MD:
             raise ValueError("set_deform already controls the box")
         clash = (
             "thermostat"
-            if thermostats and getattr(self, "_thermostat_type", None) is not None
+            if thermostats and has_bath
             else "barostat"
             if barostats and getattr(self, "_barostatted", False)
             else None
