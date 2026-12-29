@@ -299,6 +299,10 @@ ATV_CALL("uks-tddft", oxygen, 2, {
 });
 // atv_perf run --case scf.cvs-ip-adc2x-cpu --size 20 --threads 1
 // 20 waters 4 Å apart, Cartesian STO-3G, RHF and three roots, 20 core orbitals.
+// AMD EPYC 9655, one thread, best of five after warm-up. Native 44.6987 s.
+// Alternating Python calls took 47.9964 s here and 83.1885 s with PySCF 2.15.1
+// (kernel_gs, RADCIPCVS.gen_matvec in sqrt(2I-P) coordinates, davidson1 with
+// 20 core guesses, residual 1e-9 Ha, no properties, approximate transition moments).
 ATV_CALL("cvs-ip-adc2x", waters, 20, {
     RHF reference{BasisSet::STO3G, 0, 1e-11, 200};
     reference.set_convergence(1e-11, 1e-9);
