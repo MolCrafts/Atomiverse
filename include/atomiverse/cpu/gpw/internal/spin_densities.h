@@ -6,6 +6,7 @@
 /// channels have one electron per orbital.
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
@@ -43,6 +44,20 @@ class GridDensity
     std::vector<double> channel_[2];
     std::vector<double> sum_;
 };
+
+/// @brief ⟨S²⟩ of a determinant, averaged over the k points:
+///        s_z(s_z + 1) + N_β − Σ_k w_k Tr(P_α S P_β S), where the trace is
+///        ‖C_α† S C_β‖² of the occupied orbitals. The electron numbers are
+///        N_σ = Σ_k w_k Tr(P_σ S), so the moment of a smeared state may be free.
+/// @tparam Matrix `linalg::RealMatrix` at Γ, `CplxMatrix` at k points.
+/// @param P_alpha Density of the first spin per k point.
+/// @param P_beta Density of the second spin per k point.
+/// @param S Overlap per k point.
+/// @param weights Weight per k point, with sum 1.
+/// @return ⟨S²⟩ [ħ²].
+template <class Matrix>
+double spin_squared(std::span<const Matrix> P_alpha, std::span<const Matrix> P_beta, std::span<const Matrix> S,
+                    std::span<const double> weights);
 
 /// @brief Density matrix and energy-weighted density of every k point.
 ///

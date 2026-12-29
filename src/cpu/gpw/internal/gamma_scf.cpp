@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 #include "atomiverse/cpu/gpw/internal/ot.h"
 #include "atomiverse/cpu/gpw/internal/plus_u_shells.h"
+#include "atomiverse/cpu/gpw/internal/spin_densities.h"
 #include "atomiverse/cpu/gpw/internal/stage_timer.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
 #include "atomiverse/cpu/linalg/density.h"
@@ -105,24 +106,6 @@ RealMatrix orbitals_with_shift(const RealMatrix& F, const RealMatrix& X, const R
             Fp(i, j) -= shift * projector(i, j);
     }
     return xt::linalg::dot(X, std::get<1>(xt::linalg::eigh(Fp)));
-}
-
-/// ⟨S²⟩ of a determinant: s_z(s_z+1) + N_β − Σ_ij |⟨φ_i^α|φ_j^β⟩|².
-double spin_squared(const RealMatrix& C_alpha, const RealMatrix& C_beta, const RealMatrix& S, int n_alpha, int n_beta)
-{
-    const double sz = 0.5 * (n_alpha - n_beta);
-    double overlap = 0.0;
-    if (n_alpha > 0 && n_beta > 0)
-    {
-        const RealMatrix ab = xt::linalg::dot(xt::transpose(first_columns(C_alpha, n_alpha)),
-                                              xt::linalg::dot(S, first_columns(C_beta, n_beta)));
-        for (int i = 0; i < n_alpha; ++i)
-        {
-            for (int j = 0; j < n_beta; ++j)
-                overlap += ab(i, j) * ab(i, j);
-        }
-    }
-    return sz * (sz + 1.0) + n_beta - overlap;
 }
 
 /// One geometry at Γ: its fixed matrices, and the Hamiltonian of a density.
@@ -385,7 +368,7 @@ void GammaProblem::store_state(const SpinPair& H)
     if (spins == 2)
     {
         store(1, result.C_beta, result.eps_beta, result.P_beta);
-        result.s2 = spin_squared(result.C, result.C_beta, m.S, n_occ[0], n_occ[1]);
+        result.s2 = spin_squared<RealMatrix>({&result.P, 1}, {&result.P_beta, 1}, {&m.S, 1}, std::array{1.0});
     }
 }
 

@@ -233,3 +233,17 @@ TEST(GPWEvaluator, TimestepInFemtosecondsHoldsBehindCarParrinello)
     ASSERT_NE(component.as_timestep_consumer(), nullptr);
     EXPECT_TRUE(component.as_timestep_consumer()->timestep_in_femtoseconds());
 }
+
+// Both spins of a singlet fill the same orbital at each k point.
+TEST(GPWEvaluator, LaunchGivesZeroSpinOfSingletAtKPoints)
+{
+    auto frame = make_h2();
+    auto eval = h2_eval();
+    eval.method().set_max_iter(40);
+    eval.method().set_spin(1, 1);
+    eval.method().set_k_points(electronic::KPointList{{{0.1, 0.0, 0.0}}, {1.0}});
+    cpu::Context context;
+    eval.build({context, frame});
+    eval.launch({context, frame, 0, 0});
+    EXPECT_NEAR(eval.last_s2(), 0.0, 1e-9);
+}

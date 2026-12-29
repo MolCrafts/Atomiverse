@@ -78,6 +78,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -252,23 +253,27 @@ void build_STVpp(const std::vector<GpwAtom>& atoms, const std::vector<GridBasisF
 // Γ UKS final payload: dual eigen_from_device (uks-payload-device) — no host
 // diagonalize_fock re-diag of Ha/Hb.
 
-/// @brief ⟨S²⟩ from boundary-downloaded α/β MO coefficients (payload only).
-double spin_contamination_s2(const RealMatrix& Ca, const RealMatrix& Cb, const RealMatrix& S, int n_alpha, int n_beta)
+/// @brief ⟨S²⟩ from boundary-downloaded α/β MO coefficients (payload only),
+///        real at Γ and complex at a k point.
+template <class Matrix>
+double spin_contamination_s2(const Matrix& Ca, const Matrix& Cb, const Matrix& S, int n_alpha, int n_beta)
 {
     const double sz = 0.5 * static_cast<double>(n_alpha - n_beta);
     double ov = 0.0;
     if (n_alpha > 0 && n_beta > 0)
     {
-        const RealMatrix Ca_occ = xt::view(Ca, xt::all(), xt::range(0, n_alpha));
-        const RealMatrix Cb_occ = xt::view(Cb, xt::all(), xt::range(0, n_beta));
-        const RealMatrix Sab = xt::linalg::dot(xt::transpose(Ca_occ), xt::linalg::dot(S, Cb_occ));
+        Matrix Ca_occ = xt::view(Ca, xt::all(), xt::range(0, n_alpha));
+        if constexpr (std::is_same_v<Matrix, cpu::gpw::internal::CplxMatrix>)
+        {
+            for (auto& c : Ca_occ)
+                c = std::conj(c);
+        }
+        const Matrix Cb_occ = xt::view(Cb, xt::all(), xt::range(0, n_beta));
+        const Matrix Sab = xt::linalg::dot(xt::transpose(Ca_occ), xt::linalg::dot(S, Cb_occ));
         for (int i = 0; i < n_alpha; ++i)
         {
             for (int j = 0; j < n_beta; ++j)
-            {
-                const double s = Sab(i, j);
-                ov += s * s;
-            }
+                ov += std::norm(Sab(i, j));
         }
     }
     return sz * (sz + 1.0) + static_cast<double>(n_beta) - ov;
@@ -1465,6 +1470,10 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
     {
         store_spin(kdiis_beta, occ_beta, fine.d_veff_b(), res.eps_k_beta, res.C_k_beta, res.C_occ_k_beta, res.P_k_beta,
                    workspace.accepted_P_k_beta);
+        res.s2 = 0.0;
+        for (std::size_t k = 0; k < S_k.size(); ++k)
+            res.s2 +=
+                res.k_weights[k] * spin_contamination_s2(res.C_k[k], res.C_k_beta[k], S_k[k], occ_alpha, occ_beta);
     }
     return res;
 }
