@@ -214,7 +214,9 @@ void ADP::evaluate(const LaunchContext& ctx) const
             energy += embedding.value + site.project();
             if constexpr (Forces || Stress)
             {
-                double fx = 0, fy = 0, fz = 0;
+                double fx = 0;
+                double fy = 0;
+                double fz = 0;
                 auto scatter = [&](const Bond& b) {
                     const auto [gx, gy, gz] = site.force(b, embedding.derivative);
                     if constexpr (Forces)
