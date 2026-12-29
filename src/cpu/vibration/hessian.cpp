@@ -5,10 +5,9 @@
 #include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <cmath>
-#include <limits>
-
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/internal/cartesian_hessian.h"
@@ -122,8 +121,13 @@ PartialHessianResult Hessian::run_partial(cpu::Frame& frame)
         throw std::invalid_argument("Set atoms.fixed or fixed_axes to leave both mobile and fixed coordinates");
     finite_difference_(frame, std::move(mobile));
     auto& ws = *workspace_;
-    return {std::move(ws.mobile),       ws.n_atoms,    std::move(ws.hessian), std::move(ws.frequencies),
-            std::move(ws.normal_modes), ws.n_imaginary};
+    // A moved tensor may retain its shape without storage. Reset it for another run of the same size.
+    return {std::move(ws.mobile),
+            ws.n_atoms,
+            std::exchange(ws.hessian, {}),
+            std::exchange(ws.frequencies, {}),
+            std::exchange(ws.normal_modes, {}),
+            ws.n_imaginary};
 }
 
 void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_t> mobile)
