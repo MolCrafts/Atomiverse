@@ -86,14 +86,26 @@ struct RemdHandle
     void replace(std::optional<Params>& term, Params value)
     {
         require_idle();
-        // Apply the same constructor checks as each replica before retiring a live trajectory.
+        // Check each candidate on its own. Coverage and Frame data are checked at run time.
         if constexpr (std::is_same_v<Params, cpu::task::NeighborListParams>)
         {
-            (void)cpu::NeighborList<>{value.cutoff, value.skin};
+            cpu::NeighborList<> candidate{value.cutoff, value.skin};
+            candidate.apply_default_skin(system.skin);
+            (void)candidate.validated_skin();
         }
         else if constexpr (std::is_same_v<Params, cpu::task::PairLJCutParams>)
         {
-            (void)cpu::task::internal::make_pair_lj_cut(value);
+            if (!std::isfinite(value.s12) || !std::isfinite(value.s13) || !std::isfinite(value.s14))
+                throw std::invalid_argument("Remd: LJCut special weights must be finite");
+            if (value.typed())
+            {
+                (void)cpu::task::internal::make_pair_lj_cut(value);
+            }
+            else if (!std::isfinite(value.epsilon) || value.epsilon < 0 || !std::isfinite(value.sigma) ||
+                     value.sigma <= 0 || !std::isfinite(value.cutoff) || value.cutoff <= 0)
+            {
+                throw std::invalid_argument("Remd: LJCut requires finite epsilon >= 0, sigma > 0 and cutoff > 0");
+            }
         }
         else
         {
@@ -219,11 +231,15 @@ void bind_remd(nb::module_& m)
             nb::arg("evaluator"), "Copy or replace harmonic tables indexed by raw bond type_id. Combines with LJCut.")
         .def(
             "set_evaluator", [](RemdHandle& self, const cpu::task::PairLJCutParams& p) { self.replace(self.pair, p); },
-            nb::arg("evaluator"), "Copy or replace LJCut settings. Supply a covering NeighborList with set_neighbor.")
+            nb::arg("evaluator"),
+            "Copy or replace LJCut settings. Use nonnegative epsilon and positive sigma and "
+            "cutoff. All parameters, including special weights, must be finite.")
         .def(
             "set_neighbor",
             [](RemdHandle& self, const cpu::task::NeighborListParams& p) { self.replace(self.neighbor, p); },
-            nb::arg("neighbor"), "Copy cutoff and optional skin for an independent list in each slot.")
+            nb::arg("neighbor"),
+            "Copy a finite nonnegative cutoff and optional skin for each slot. "
+            "The run checks that the list covers every pair cutoff.")
         .def("run", &RemdHandle::run, nb::arg("frame"), nb::arg("n_exchanges"), nb::kw_only(),
              nb::arg("continue_run") = false,
              "Write back cold coordinates and metadata, preserving velocities, forces and box. "

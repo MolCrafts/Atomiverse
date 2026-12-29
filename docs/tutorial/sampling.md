@@ -1005,8 +1005,12 @@ To keep the programs, thermostat states, random streams, alternating schedule
 and cumulative counters, pass `continue_run=True` on the same unchanged output
 Frame. A successful setter or a failure while continuing requires a fresh
 start. A rejected setter leaves the settings, slots and counters intact.
-For example, a negative skin raises `ValueError` in `set_neighbor`. The
-run checks list coverage and the bond types present in the Frame.
+For example, `set_neighbor` raises `ValueError` for a negative skin and
+`RuntimeError` for a negative or nonfinite cutoff or a nonfinite sum of
+cutoff and skin. For scalar `LJCut`, `set_evaluator` requires nonnegative
+epsilon and positive sigma and cutoff. These values and the special
+weights must be finite or the setter raises `ValueError`. The run checks
+list coverage and the bond types present in the Frame.
 After a successful run, `slot_frame(i)` returns an independent
 copy in input order and units, including the physical velocities and forces.
 Slots are numbered from zero in increasing temperature order.

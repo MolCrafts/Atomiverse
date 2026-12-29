@@ -218,6 +218,23 @@ def test_rejected_replacements_preserve_trajectory_and_settings():
 
     with pytest.raises(ValueError, match="skin"):
         driver.set_neighbor(atv.neighbor.NeighborList(2.5, -0.1))
+    for cutoff, skin in [(-1, 0.3), (np.nan, 0.3), (1e308, 1e308)]:
+        with pytest.raises(RuntimeError, match="cutoff"):
+            driver.set_neighbor(atv.neighbor.NeighborList(cutoff, skin))
+    for epsilon, sigma, cutoff in [
+        (np.nan, 1, 2.5),
+        (-1, 1, 2.5),
+        (1, np.inf, 2.5),
+        (1, 0, 2.5),
+        (1, 1, np.nan),
+        (1, 1, -2.5),
+        (1, 1, 0),
+    ]:
+        with pytest.raises(ValueError, match="LJCut"):
+            driver.set_evaluator(atv.potentials.pair.LJCut(epsilon, sigma, cutoff))
+    for weight in ("s12", "s13", "s14"):
+        with pytest.raises(ValueError, match="weight"):
+            driver.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, **{weight: np.nan}))
     pair.set_r4_attraction([atv.potentials.pair.R4TypeCoeff(0, 0, 1, 1, 2.5)])
     with pytest.raises(ValueError, match="per-type"):
         driver.set_evaluator(pair)
