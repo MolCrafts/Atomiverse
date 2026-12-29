@@ -1574,7 +1574,7 @@ void bind_scf(nb::module_& m)
                 const auto n = r.rdm1.shape(0);
                 return to_matrix_array({r.rdm1.data(), r.rdm1.size()}, n, n);
             },
-            "Owned spin-summed AO density D[p,q], including frozen electrons.")
+            nb::rv_policy::move, "Owned spin-summed AO density D[p,q], including frozen electrons.")
         .def_prop_ro(
             "rdm2",
             [](const CCSDDensityResult& r) {
@@ -1584,7 +1584,7 @@ void bind_scf(nb::module_& m)
                 using Array = nb::ndarray<nb::numpy, double, nb::ndim<4>>;
                 return to_owned_array<Array, double>({r.rdm2.data(), r.rdm2.size()}, {n, n, n, n});
             },
-            "Owned spin-summed AO pair density in chemist order (pq|rs).");
+            nb::rv_policy::move, "Owned spin-summed AO pair density in chemist order (pq|rs).");
     using ATV::cpu::scf::CCSDResult;
     using Uccsd = ATV::cpu::scf::CCSD<UHF>;
     nb::class_<CCSDResult>(m, "CCSDResult", "CCSD energies in Hartree.")
