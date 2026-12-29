@@ -191,6 +191,21 @@ class StubConstraint : public ATV::cpu::Constraint, public ATV::cpu::ConstraintP
     void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
+class CountingBias : public ATV::cpu::Bias
+{
+  public:
+    [[nodiscard]] std::string name() const override { return "counting_bias"; }
+    [[nodiscard]] const std::vector<ATV::BigInt>& budgets() const { return budgets_; }
+    [[nodiscard]] int calls() const { return calls_; }
+
+  private:
+    void reserve_history(ATV::BigInt launches) override { budgets_.push_back(launches); }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override { ++calls_; }
+
+    std::vector<ATV::BigInt> budgets_;
+    int calls_ = 0;
+};
+
 class StubCharge : public ATV::cpu::Component
 {
   public:
@@ -271,16 +286,6 @@ TEST(MD, RunCompilesComponentsMountedAfterTheLastBuild)
     EXPECT_THROW(empty.run(other, 1), std::runtime_error);
 }
 
-struct CountingBias : ATV::cpu::Bias
-{
-    [[nodiscard]] std::string name() const override { return "counting_bias"; }
-    void reserve_history(ATV::BigInt launches) override { budgets.push_back(launches); }
-    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override { ++calls; }
-
-    std::vector<ATV::BigInt> budgets;
-    int calls = 0;
-};
-
 TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias)
 {
     using namespace ATV;
@@ -298,8 +303,8 @@ TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias)
     d.run(frame, 4);
     d.set_evaluator_ref(bias);
     d.run(frame, 2);
-    EXPECT_EQ(bias.budgets, (std::vector<BigInt>{0, 8, 6}));
-    EXPECT_EQ(other.budgets, (std::vector<BigInt>{0, 4, 2}));
+    EXPECT_EQ(bias.budgets(), (std::vector<BigInt>{0, 8, 6}));
+    EXPECT_EQ(other.budgets(), (std::vector<BigInt>{0, 4, 2}));
 }
 
 TEST(MD, RunStopsReservingAfterLastBiasIsRemoved)
@@ -316,7 +321,7 @@ TEST(MD, RunStopsReservingAfterLastBiasIsRemoved)
     d.run(frame, 2);
     d.unfix(bias.name());
     d.run(frame, 3);
-    EXPECT_EQ(bias.budgets, (std::vector<BigInt>{2}));
+    EXPECT_EQ(bias.budgets(), (std::vector<BigInt>{2}));
     EXPECT_EQ(integ.step_count, 5);
 }
 
@@ -333,8 +338,8 @@ TEST(MD, RunRejectsOverflowBeforeReservingOrLaunchingBias)
     d.on(md::Phase::end_of_step).add_ref(stop);
     auto frame = make_trivial_frame();
     EXPECT_THROW(d.run(frame, std::numeric_limits<BigInt>::max() / 2 + 1), std::overflow_error);
-    EXPECT_TRUE(bias.budgets.empty());
-    EXPECT_EQ(bias.calls, 0);
+    EXPECT_TRUE(bias.budgets().empty());
+    EXPECT_EQ(bias.calls(), 0);
     EXPECT_EQ(integ.step_count, 0);
 }
 
@@ -357,7 +362,7 @@ TEST(MD, RunRestoresParentHistoryBudgetAfterPhysicalChild)
     outer.run(frame, 1);
     outer.run(frame, 2);
     EXPECT_EQ(inner_integ.step_count, 3);
-    EXPECT_EQ(bias.budgets, (std::vector<BigInt>{2, 4}));
+    EXPECT_EQ(bias.budgets(), (std::vector<BigInt>{2, 4}));
 }
 
 TEST(MD, RunRejectsNestedHistoryBiasBeforeStepping)

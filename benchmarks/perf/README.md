@@ -100,8 +100,27 @@ and a 0.001 ps step. Bias the distance between tags 1 and 2 with width 0.25 Å, 
 barrier 0.25 eV, factor 10 and pace 2. The reference is the closed form of Invernizzi
 and Parrinello (2020), Eqs. 5, 7, 8 and SI 9–10, for accuracy only.
 
-`atv_perf run --case md.rmsd-metadynamics-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
-took 0.466973 s at best on one AMD EPYC 9655 thread for 50,653 atoms (6,859 fitted, 49 hills).
+Use `atv_perf run --case md.rmsd-metadynamics-cpu --variant short-blocks --size 37 --steps 100 --threads 1 --warmup 1 --repeats 1 --json -`
+to time 100 one-step calls. Use `--variant rmsd` for one 100-step call.
+Each sample starts with empty history and retains it between calls. The 50,653-atom
+metal-unit LJ liquid at 0.0177 Å⁻³ uses an 8.5 Å cutoff, 2 Å skin and 0.001 ps step.
+Fit the central 19³ atoms (6,859) with a 0.1 eV initial hill, 0.25 Å width,
+300 K and bias factor 10. Pace 2 deposits 49 hills on steps 3, 5, …, 99.
+This closed-form check has no reference runtime.
+
+Best seconds from five alternating pairs on one AMD EPYC 9655 thread
+(one-minute load 148–204), with profiling off and setup excluded.
+Both builds used the same benchmark source.
+
+| 50,653 atoms, 100 steps | `59c3cca97d` | `b39870506f` |
+| --- | ---: | ---: |
+| Native `short-blocks` | 0.817744 | 0.873131 |
+| Native `rmsd` | 0.876232 | 0.826654 |
+| Python one-step calls | 1.503967 | 1.513432 |
+
+For the Python row use the same interior tags and the NumPy velocity recipe below.
+After `md.run(frame, 0)`, time `for _ in range(100): md.run(frame, 1)` with
+`time.perf_counter()`, including Frame conversion. Warm up on a separate Frame.
 
 For a warm history in Python, use the same 37³ liquid and bias parameters with
 240 K velocities from NumPy `default_rng(20261029).normal(size=(50653, 3))` and remove the mean.
@@ -115,7 +134,7 @@ The closed-form dilation and Gaussian reference checks accuracy only.
 | --- | --- | --- | --- | --- |
 | `md.agni-cpu` | `md/agni_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One liquid Al evaluation. Pass `--param model=Al_Batra_2019.agni --param input=liquid.data` (molecular data file, metal). For another snapshot set `--param fx=VALUE` to the first input atom’s reference x force in eV/Å. |
 | `md.opes-1d-cpu` | `md/opes_1d_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `opes` | Time Verlet with fixed-width distance OPES from empty history, excluding setup. Check 49 kernels after 100 steps, positive normalization and finite energy. |
-| `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Each sample starts with the same coordinates and empty history. Setup is untimed. |
+| `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd`, `short-blocks` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Run the full interval once (default) or one step per call. Each sample starts with the same coordinates and empty history. Setup is untimed. |
 | `md.pair-table-spline-cpu` | `md/pair_table_spline_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Evaluate call on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
 | `md.temp-rescale-cpu` | `md/temp_rescale_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, FP64 | `lj` | Whole Verlet loop with temperature correction every ten steps at density 0.8, `--size`³ atoms (36), `--steps` (100). Checks kinetic energy against the final velocities. |
