@@ -30,15 +30,15 @@ standing in front of it.
 
 The real thing is the **concrete method**: `cpu::scf::RHF`, `UHF`, `RKS`,
 `UKS`, … Each derives
-[`MeanFieldMethod<D>cpu::Driver<ATV::scf::Phase>` with the typed stages
+[`MeanFieldMethod<D>`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/mean_field_method.h),
+which is itself a `cpu::Driver<ATV::scf::Phase>` with the typed stages
 `fock → mix → diagonalize → density → check`. Each stage is a Component
 the method owns as a direct member; the algorithms those stages call
 (`DIISMixer`, `EigenSolver`) stay `cpu::scf::internal::` helpers and are
 never registered into an outer Plan. Integrals and AO workspaces are
 private members of the method, rebuilt from the `Frame`.
 
-There is no `cpu::scf::SCFSolver` bag, no `SCFConfig`, and no generic
-`cpu::scf::SCF` — parameters are constructor arguments on the concrete
+Parameters are constructor arguments and `set_*` functions of the concrete
 class, and `Frame` is the only I/O currency.
 
 Because a Driver is an executable node, the *same object* is the right
@@ -277,10 +277,22 @@ head — `cpu::Frame`, the driver class for your loop, and the components
 you add to it. There are two more types that show up so often it is
 worth naming them now.
 
-[`cpu::Boxmin_image`, `wrap_axis`, `length`,
+[`cpu::Box`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/box.h) is the simulation cell.
+It holds the cell matrix, plus a per-step-immutable cache of inverses
+and minimum-image helpers (`min_image`, `wrap_axis`, `length`,
 `volume`). For an orthorhombic box the helpers are branch-light scalar
 math; an `xsimd` batched overload (`min_image_batch<B>`) lives in
-[`cpu/box_simd.hConvergenceMetricsIterationStatusconverged`, `stop_requested`, and a human-readable `reason`) that it
+[`cpu/frame/box_simd.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/box_simd.h) for hot pair
+loops. You will rarely call these directly; force kernels and
+thermostats use them on your behalf.
+
+[`ConvergenceMetrics`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/verdict.h)
+is how a component tells the loop what it measured: energy, max force,
+RMS force, the displacement since the previous iteration, |ΔE|. The
+optimizer writes it; the criterion reads it; the driver records the
+resulting verdict in an
+[`IterationStatus`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/iteration_status.h)
+(`converged`, `stop_requested`, and a human-readable `reason`) that it
 **owns**. A component may *request* a stop; only a criterion can declare
 convergence. And because each loop owns its own status rather than
 sharing one on the Context, a loop nested inside another cannot

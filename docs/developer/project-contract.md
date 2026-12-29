@@ -356,8 +356,7 @@ feature lives in the same directory on every backend.
 ### Driver — a staged loop, not a category
 
 A Driver is **stages** (typed phase enum) + **iteration** + **termination**
-(a policy object). No category bases — `EvaluateDriver` / `DynamicsDriver` /
-`OptimizeDriver` are never the answer.
+(a policy object). No base class per kind of run.
 
 | | What it is | How many |
 | --- | --- | --- |

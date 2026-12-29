@@ -185,9 +185,8 @@ correlation methods as post-SCF steps on the concrete method:
 - **Closed-shell MP2** — `MP2{rhf}.calc_energy(frame)` returns an `MP2Result` with the
   second-order correlation energy from the `(ia|jb)` MO integral block built by
   `ao2mo_ovov`. For water in STO-3G it recovers E_HF = −74.96302314 Ha →
-  E_corr = −0.03554565 Ha → E_MP2 = −74.99856879 Ha (see
-  the MP2 path; every digit is pinned by
-  `val_mp2_vs_pyscf`).
+  E_corr = −0.03554565 Ha → E_MP2 = −74.99856879 Ha. `test_mp2_spin_scaling`
+  in `python/tests/test_hf_bindings.py` checks these energies.
 - **Exact tiny full CI** — `FCI{rhf}.calc_energy(frame)` gives the *exact*
   in-basis energy for a handful of orbitals (the "Exact correlation in a finite
   basis" section below); for H₂/STO-3G, E_FCI = −1.1372702 Ha.
@@ -289,12 +288,10 @@ You will learn:
 
 ## Scope and references
 
-**Status:** MP2 and tiny full CI are implemented and validated; coupled cluster,
-multi-reference, and large-scale CI remain out of scope. Runnable examples:
-the Practice snippets above. Validation pins
-every quoted number against reference values: `val_mp2_vs_pyscf` (MP2 across
-{He,H₂,H₂O,NH₃,CH₄}×{STO-3G,6-31G}) and `val_fci_vs_pyscf` (exact FCI +
-engine-MO self-consistency + the MP2-vs-FCI two-level cross-check).
+This chapter covers MP2 and full CI for a few orbitals. For the other
+correlated methods see [coupled cluster](methods/scf-coupled-cluster.md) and
+[multireference methods](methods/scf-multireference.md); the
+[roadmap](../roadmap/index.md) states what runs on which backend.
 
 For the production route to correlation, return to
 [Hybrid Functionals](ch06-hybrid-dft.md). For

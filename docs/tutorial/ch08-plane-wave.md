@@ -170,7 +170,7 @@ weighted sum over a discrete **Monkhorst-Pack mesh**:
 \]
 
 A converged silicon calculation uses a $4\times4\times4$ mesh or finer; the
-example uses $2\times2\times2$ for speed (`PW::k_mesh = 2`).
+example uses $2\times2\times2$ for speed (`k_mesh=2`).
 
 ## The plane-wave SCF cycle
 

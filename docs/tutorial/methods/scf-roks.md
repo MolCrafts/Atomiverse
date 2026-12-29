@@ -198,8 +198,8 @@ the PySCF analytic pin. A wrong \(W\) still fails by \(\ge 10^{-1}\).
   gradient or GGA/meta-GGA force pin.
 - The grid-response residual vs PySCF analytic forces the \(2\times 10^{-5}\)
   gate rather than a hard \(1\times 10^{-5}\) match to analytic PySCF.
-- `ROKS::mp2()`, `fci()`, SOSCF, level shift, density fitting throw /
-  unsupported (header contract).
+- `MP2`, `FCI`, SOSCF, level shift, MOM and density fitting throw for a
+  ROKS reference.
 - No Hessian / vibrational analysis on the ROKS density (the ROHF Hessian is
   [`rohf-hessian-o2`](scf-rohf.md#rohf-hessian-o2)).
 

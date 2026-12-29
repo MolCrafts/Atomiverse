@@ -90,7 +90,7 @@ localization. See the [roadmap](../../roadmap/dft.md) for backend coverage.
 grid, Davidson diagonalization, NC UPF). After SCF, MLWF is
 **non-self-consistent**: \(V_\mathrm{eff}\) is frozen; occupied Bloch states
 \(\{u_{n\mathbf k}\}\) are recomputed on the MLWF k-mesh
-(`PeriodicWannier::k_mesh`, independent of `PW::k_mesh`); unitary gauges
+(`PeriodicWannier::set_k_points`, independent of the SCF mesh); unitary gauges
 \(U(\mathbf k)\) mix the occupied manifold only.
 
 **Neighbor overlaps.** For each \(\mathbf k\) and finite-difference neighbor
@@ -170,8 +170,8 @@ not in the bond-centering of the valence manifold of elemental Si.
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | PP | `tests/data/pw/Si_lda_nc.upf` (in-tree), PseudoDojo ONCVPSP-LDA-SR-noCC v0.4; ONCVPSP 3.3.0 (D. R. Hamann), \(Z_\mathrm{val}=4\), no NLCC — same family as `pw-lda-si`, `bands-dos-si` |
 | SCF \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| SCF k-mesh | \(2\times 2\times 2\) (`PW::k_mesh = 2`) |
-| MLWF k-mesh | \(2\times 2\times 2\) (`PeriodicWannier::k_mesh = 2`) |
+| SCF k-mesh | \(2\times 2\times 2\) (`k_mesh = 2`) |
+| MLWF k-mesh | \(2\times 2\times 2\) (the default of `PeriodicWannier`) |
 | XC | `XCType::LSDA`, fixed occupations (`Smearing::none`) |
 | SCF tol / `max_iter` | \(10^{-6}\) (density change) / 50 |
 | Projection | bond midpoints, `alpha_ang = 1.0` |

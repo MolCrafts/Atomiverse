@@ -868,7 +868,7 @@ Fractional band occupations with a chemical potential \(\mu\) shared over all
 k. `GpwDft::set_smearing` takes the kind (`Smearing::fermi_dirac` /
 `methfessel_paxton`), the width [Ry] and the Methfessel–Paxton order;
 results `GpwResult::{e_total, e_fermi, n_elec_occ, e_entropy}`. Occupations
-reuse the plane-wave fill (`cpu/planewave/internal/smearing.h`: Fermi
+reuse the plane-wave fill (`electronic/smearing.h`: Fermi
 bisection + FD / MP kernels). Smearing forces/stress are the case sections
 `gpw-metallic-forces` / `gpw-metallic-stress`. PW counterpart:
 [pw-smearing-al](pw-smearing.md#pw-smearing-al).

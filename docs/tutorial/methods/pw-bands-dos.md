@@ -178,7 +178,7 @@ E_\mathrm{vbm}-4\sigma \le E_F \le E_\mathrm{cbm}+4\sigma,
 \qquad \sigma=\texttt{degauss}.
 \]
 
-**DOS.** Uniform MP mesh of size `Dos::k_mesh`³, Gaussian broadening of the NSCF
+**DOS.** Uniform MP mesh of `Dos::set_k_points` (default 4×4×4), Gaussian broadening of the NSCF
 spectrum (`gaussian_dos` in `cpu/electronic/spectrum.h`). Restricted, with the closed-shell
 weight 2 absorbed into the kernel:
 
@@ -252,7 +252,7 @@ band counts.
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | PP | `tests/data/pw/Si_lda_nc.upf` (in-tree), PseudoDojo ONCVPSP-LDA-SR-noCC v0.4, ONCVPSP 3.3.0 (D. R. Hamann), \(Z_\mathrm{val}=4\), no NLCC — same family as `pw-lda-si` |
 | SCF \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| SCF k-mesh | \(2\times 2\times 2\) (`PW::k_mesh = 2`) |
+| SCF k-mesh | \(2\times 2\times 2\) (`k_mesh = 2`) |
 | XC | `XCType::LSDA` |
 | SCF tol | \(10^{-6}\) (density change) |
 | Bands path | Γ–X–W–L–Γ–K, `n_seg=4`, `n_bands=8` per spin |

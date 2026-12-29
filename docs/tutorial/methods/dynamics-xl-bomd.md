@@ -126,7 +126,7 @@ const auto& guess = xl.aux();       // initial density for the next step
 
 - XL is a type, not a flag: the mode bits are private on `GPWEvaluator` /
   protected on `MeanFieldMethod`, and the wrappers are the only public way to
-  set them. There is no `XlConfig` and no `make_xl_*`. `kinds`, `cutoff_ry` and
+  set them. `kinds`, `cutoff_ry` and
   `xc` are `GpwDft` constructor arguments; the other parameters move into `GPWEvaluator` with the method.
   `set_spin` selects UKS
   (dual propagators); a non-Γ k mesh selects the complex per-k propagators.

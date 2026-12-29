@@ -42,7 +42,7 @@ spreads of 1.552 Å²). SCF
 energy ≈ −15.77 Ha. Wall ≤ 60 s, no external process.
 
 Unit tests cover the bond-midpoint generator, the neighbor weights, the
-spread and its gradient, and the rejected inputs (`k_mesh < 2`, `tol <= 0`,
+spread and its gradient, and the rejected inputs (a mesh with one point on an axis, `tol <= 0`,
 metallic smearing). Give `GaussianProjection::centers` for any other crystal: a projected
 run without known centers raises an error.
 

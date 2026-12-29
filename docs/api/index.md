@@ -47,8 +47,7 @@ policy slots. Both are user-definable from outside the library:
   *does this iteration count?* `driver.set_outcome(p)`, singular. Ships `Metropolis`.
 - [`cpu::DriverNode`](workflow.md) —
   the erased node interface that lets a Plan slot hold a nested driver instead
-  of a component; the child runs on the parent's runtime. There is no separate
-  `SubDriver` wrapper: a Driver *is* an executable node.
+  of a component; the child runs on the parent's runtime. No wrapper is needed: a Driver *is* an executable node.
 
 ### Run molecular dynamics and minimization
 
