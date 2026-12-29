@@ -97,6 +97,10 @@
 ::: ATV::cpu::scf::FCI::set_n_states
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0
+::: ATV::cpu::scf::G0W0::eta_ha
+::: ATV::cpu::scf::G0W0::nw
+::: ATV::cpu::scf::G0W0::set_contour
+::: ATV::cpu::scf::G0W0::solve_cd
 ::: ATV::cpu::scf::G0W0Result
 ::: ATV::cpu::scf::GHF
 ::: ATV::cpu::scf::GHF::coulomb_matrix

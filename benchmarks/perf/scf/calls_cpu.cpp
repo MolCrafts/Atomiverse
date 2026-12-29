@@ -595,6 +595,22 @@ ATV_CALL("g0w0", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return G0W0{hf}.run().ip_ev;
 });
+// atv_perf run --case scf.g0w0-cd-cpu --size 6 --threads 1
+// Six STO-3G waters, RHF + nonlinear contour deformation through LUMO (31 levels).
+// AMD EPYC 9655, one thread, best of five native calls 1.34898 s. Best of five
+// alternating Python calls with Atomiverse 1.02838 s and PySCF 2.15.1 RHF + GWCD
+// 60.4005 s (100 nodes, 0.001 Ha, spherical JK fit).
+ATV_CALL("g0w0-cd", waters, 6, {
+    auto reference = rhf();
+    reference.set_convergence(1e-11, 1e-9);
+    const auto hf = solved(std::move(reference), frame);
+    std::vector<int> targets(5 * (frame.nlocal() / 3) + 1);
+    std::iota(targets.begin(), targets.end(), 0);
+    const auto qp = G0W0{hf}.solve_cd(targets);
+    if (qp.size() != targets.size() || !std::ranges::all_of(qp, [](double e) { return std::isfinite(e); }))
+        throw std::runtime_error("invalid contour-deformation G0W0 spectrum");
+    return (qp.back() - qp[qp.size() - 2]) * units::kHartreeInEv;
+});
 ATV_CALL("g0w0-linearized", waters, 16, {
     const int count = frame.nlocal() / 3;
     if (count > 32)
