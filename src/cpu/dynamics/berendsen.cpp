@@ -6,18 +6,33 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/dynamics/internal/rescale.h"
 
+#include <cmath>
+#include <stdexcept>
+
 namespace ATV::cpu::md
 {
 
-Berendsen::Berendsen(double T_start, double tau, double dt, std::optional<double> T_stop)
-    : T_start_(T_start), T_stop_(T_stop.value_or(T_start)), tau_(tau), T_live_(T_start)
+namespace
 {
-    if (!std::isfinite(T_start_) || T_start_ <= 0 || !std::isfinite(T_stop_) || T_stop_ <= 0)
-        throw std::invalid_argument("Berendsen: targets must be finite and positive");
-    if (!std::isfinite(tau) || tau <= 0)
-        throw std::invalid_argument("Berendsen: tau must be finite and positive");
-    set_timestep(dt);
+double positive(double value, const char* message)
+{
+    if (!std::isfinite(value) || value <= 0)
+        throw std::invalid_argument(message);
+    return value;
 }
+
+constexpr auto kTargetError = "Berendsen: targets must be finite and positive";
+constexpr auto kTimestepError = "Berendsen: timestep must be finite and positive";
+} // namespace
+
+Berendsen::Berendsen(double T_start, double tau, double dt, std::optional<double> T_stop)
+    : T_start_(positive(T_start, kTargetError)), T_stop_(positive(T_stop.value_or(T_start), kTargetError)),
+      tau_(positive(tau, "Berendsen: tau must be finite and positive")), dt_(positive(dt, kTimestepError)),
+      T_live_(T_start)
+{
+}
+
+void Berendsen::set_timestep(double timestep) { dt_ = positive(timestep, kTimestepError); }
 
 void Berendsen::set_run_span(BigInt first, BigInt last)
 {
@@ -28,10 +43,9 @@ void Berendsen::set_run_span(BigInt first, BigInt last)
 
 void Berendsen::set_ramp(double T_stop, BigInt nfirst, BigInt nlast)
 {
-    if (!std::isfinite(T_stop) || T_stop <= 0)
-        throw std::invalid_argument("Berendsen: T_stop must be finite and positive");
+    const double stop = positive(T_stop, kTargetError);
     set_run_span(nfirst, nlast);
-    T_stop_ = T_stop;
+    T_stop_ = stop;
 }
 
 void Berendsen::initialize_forces(const cpu::LaunchContext& ctx)
@@ -75,3 +89,6 @@ void Berendsen::launch(const cpu::LaunchContext& ctx)
 }
 
 } // namespace ATV::cpu::md
+#include <stdexcept>
+
+namespace ATV::cpu::md

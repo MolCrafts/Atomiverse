@@ -2,9 +2,7 @@
 /// @brief CPU Berendsen weak-coupling thermostat.
 #pragma once
 
-#include <cmath>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -57,12 +55,7 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
     [[nodiscard]] bool timestep_required() const override { return false; }
     /// @brief Replace the constructor timestep.
     /// @param timestep Positive finite step [run time units].
-    void set_timestep(double timestep) override
-    {
-        if (!std::isfinite(timestep) || timestep <= 0.0)
-            throw std::invalid_argument("Berendsen: timestep must be finite and positive");
-        dt_ = timestep;
-    }
+    void set_timestep(double timestep) override;
 
     /// @brief Couple the whole system to a fixed or linearly ramped bath.
     /// @param T_start Initial target [run temperature units].
