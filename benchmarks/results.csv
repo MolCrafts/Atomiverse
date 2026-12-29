@@ -128,6 +128,7 @@ scf.esp-charges,cpu,90 atoms,,,,PySCF,,4.96,,2026-12-27
 scf.fci,cpu,5 atoms,,,,PySCF,,3.80,,2026-12-27
 scf.fci,cuda,5 atoms,,,,PySCF,,15.91,,2026-12-27
 scf.g0w0,cpu,11 waters,,,,PySCF,,2.58,,2026-12-27
+scf.gf2,cpu,"5 waters, STO-3G",1,AMD EPYC 9655 96-Core Processor,41.871,PySCF 2.15.1,71.5491,1.71,dc1aaab03,2026-12-29
 scf.ghf,cpu,73 atoms,8,,,PySCF 2.15.1,,1.15,,2026-12-27
 scf.hf-damping,cpu,16 waters,,,,PySCF 2.15.1,,1.54,,2026-12-27
 scf.hf-diis,cpu,16 waters,,,,PySCF,,2.20,,2026-12-27
