@@ -300,8 +300,10 @@ void bind_method(nb::module_& m, const char* name)
                  "Supply GapwKind profiles for the frozen projection. Build again after changing them.");
     }
     else
+    {
         method.def(nb::init<std::vector<Kind>, double, const std::string&, std::vector<double>>(), nb::arg("kinds"),
                    nb::arg("cutoff_ry"), nb::arg("xc"), nb::arg("subgrid_cutoffs_ry") = std::vector<double>{});
+    }
     bind_parameters<Method>(method);
 
     if constexpr (std::is_same_v<Method, GpwDft>)
@@ -356,9 +358,13 @@ void bind_method(nb::module_& m, const char* name)
                     self.calc_energy(work);
                 }
                 if (self.frozen())
+                {
                     publish_gapw(frame, work);
+                }
                 else
+                {
                     ATV::cpu::to_molpy(work, *ref);
+                }
                 return Summary(self.last_result());
             },
             nb::arg("frame"),

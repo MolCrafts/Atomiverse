@@ -325,7 +325,7 @@ void GpwDft::set_gapw_augmentation(std::vector<GapwKind> kinds, int radial_point
 template <class Input>
 GpwResult& GpwDft::calc_gapw_(Input& frame)
 {
-    if (!built_)
+    if (!built_ || !gapw_)
         throw std::logic_error("Call build(frame) before evaluating frozen GAPW");
     if (uses_kpath() || is_uks())
         throw std::invalid_argument("Frozen GAPW needs a spin-summed Gamma projection");
@@ -347,8 +347,10 @@ void GpwDft::build(const Frame& reference)
             throw std::invalid_argument("Supply tagged atoms and a frozen gapw block");
         const auto species = reference.span(kAtom_atomic_number);
         for (int i = 0; i < reference.nlocal(); ++i)
+        {
             if (std::ranges::find(gapw_->kinds(), species[i], &GapwKind::atomic_number) == gapw_->kinds().end())
                 throw std::invalid_argument("Supply a GapwKind for every atomic_number");
+        }
         built_ = true;
         return;
     }
