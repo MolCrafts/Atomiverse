@@ -236,13 +236,18 @@ def _tied_atoms(frame, want):
 
 def _enhanced_hex8(frame, want):
     """A clamped brick under an end couple controlled by three y coordinates."""
-    fem = atv.finite_element
-    element = fem.LinearHexahedron(strain=fem.HexahedronStrain.Enhanced)
-    xyz = element.nodes() * [2, 1, 1]
     weights = np.array([1.0, -2.0, 1.0])
     q = float(weights @ frame["atoms"]["y"])
-    # Unit moment on the end of a unit square section in reduced units.
-    p = (xyz[:, 0] == 2) * (0.5 - xyz[:, 2])
+    # Pure bending at zero Poisson ratio, with a unit square cross section.
+    length, young, inertia = 2.0, 100.0, 1.0 / 12
+    frame.meta["energy"] = -(q**2) * length / (2 * young * inertia)
+    if FORCE not in want:
+        return
+
+    fem = atv.finite_element
+    element = fem.LinearHexahedron(strain=fem.HexahedronStrain.Enhanced)
+    xyz = element.nodes() * [length, 1, 1]
+    p = (xyz[:, 0] == length) * (0.5 - xyz[:, 2])
     nodes, elements = molpy.Block(), molpy.Block()
     for d, axis in enumerate("xyz"):
         nodes[axis] = xyz[:, d].copy()
@@ -253,17 +258,14 @@ def _enhanced_hex8(frame, want):
     frame["nodes"], frame["elements"] = nodes, elements
     problem = fem.StaticProblem()
     problem.set_element(element)
-    problem.set_weak_form(fem.Elasticity(100, 0))
+    problem.set_weak_form(fem.Elasticity(young, 0))
     problem.set_linear_solver(fem.BandCholesky())
     problem.run(frame)
-    # At equilibrium Ku = q p. The relaxed potential is -q p^T u / 2,
-    # and stationarity gives -dV/dq = p^T u.
+    # For the nodal load q p, the end rotation p^T u is -dV/dq.
     rotation = float(p @ frame["nodes"]["ux"])
-    frame.meta["energy"] = -0.5 * q * rotation
-    if FORCE in want:
-        frame["atoms"].insert("fx", np.zeros(3))
-        frame["atoms"].insert("fy", weights * rotation)
-        frame["atoms"].insert("fz", np.zeros(3))
+    frame["atoms"].insert("fx", np.zeros(3))
+    frame["atoms"].insert("fy", weights * rotation)
+    frame["atoms"].insert("fz", np.zeros(3))
 
 
 def _pw(frame, want):
