@@ -72,7 +72,8 @@ carry a ~9×10⁻⁴ Ha/Bohr³ residual. Implementation: `cpu/gpw/internal/dft_p
 (`apply_dft_plus_u_k`, `build_dftu_potential_k`, `dft_plus_u_energy`; not
 public). Empty `plus_u` leaves the plain UKS/RKS path unchanged. On
 multi-function shells \(E_U\) can be negative (occupation-matrix eigenvalues
-outside \([0,1]\)); multi-k gates assert \(|E_U|\) non-trivial and pin the
+outside \([0,1]\)); a final state with a filling outside \([-0.5,1.5]\) gives a
+warning, because the +U energy has no meaning there. Multi-k gates assert \(|E_U|\) non-trivial and pin the
 total energy, not \(E_U>0\).
 
 **Optional AFM seed.** `atom_spin_guess` (per-atom, size 0 or \(N\)) biases

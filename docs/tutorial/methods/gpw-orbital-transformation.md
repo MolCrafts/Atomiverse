@@ -120,7 +120,13 @@ folded into the effective \(H\) that drives the manifold gradient — the same
 \(E_U\) formula as the DIIS path. The recorded ATV energies of the multi-k +U
 variants were taken with the bare-\(\hat V\) +U scatter; the code applies the
 variational \(\tfrac12(\hat V S + S\hat V)\) form, and those values are not
-re-measured.
+re-measured. The +U energy has a meaning only for shells with fillings between
+0 and 1. Where the basis functions of the shell overlap those of the neighbors
+strongly (Si 3p in a double-zeta basis, for example), the Mulliken fillings can
+leave that range, and the lowest energy of the functional is then a state
+without physical meaning (fillings from −2.9 to 3.9 for Si with
+\(U-J=4\) eV). OT finds that state, because it minimizes; diagonalization stays
+near the start or does not converge. A warning names it.
 
 ## Common systems
 

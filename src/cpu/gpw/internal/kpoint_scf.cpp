@@ -397,6 +397,9 @@ GpwResult KpointScf::run(const BlochGuess& guess, const ScfDrive& scf, const OtD
     {
         minimize_(ot);
     }
+    if (!shells_.empty() && !(has_physical_fillings(shells_, V_plus_u_[0]) &&
+                              (spins_ == 1 || has_physical_fillings(shells_, V_plus_u_[1]))))
+        warn_unphysical_fillings();
     finish_();
     return std::move(res_);
 }

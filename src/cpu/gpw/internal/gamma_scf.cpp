@@ -144,6 +144,7 @@ struct GammaProblem
     RealMatrix H_core;
     PlusUShells shells;
     std::vector<NetMullikenBlock> net_blocks; ///< +U on net populations.
+    SpinPair plus_u_potential;                ///< On gross populations, before the overlap weights [Hartree].
     std::optional<linalg::CanonicalOrth> orth;
     double dispersion; ///< Of the atoms, or of the last density [Hartree].
     GpwResult result;
@@ -168,6 +169,9 @@ struct GammaProblem
 
     /// Orbitals, levels and density of the Hamiltonians @p H.
     void store_state(const SpinPair& H);
+
+    /// Whether the +U shells of the last density are physically filled.
+    [[nodiscard]] bool has_physical_fillings() const;
 
     /// Add the dispersion of the final density @p P.
     void add_dispersion(const RealMatrix& P);
@@ -335,8 +339,21 @@ double GammaProblem::plus_u_(const SpinPair& P, SpinPair& H)
     if (!net_blocks.empty())
         return energy;
     for (int s = 0; s < 2; ++s)
-        energy += apply_dft_plus_u(H[s], P[s], m.S, shells.tags, shells.z_of_atom, shells.slots, shells.z_keys);
+        energy += apply_dft_plus_u(H[s], P[s], m.S, shells.tags, shells.z_of_atom, shells.slots, shells.z_keys,
+                                   &plus_u_potential[s]);
     return energy;
+}
+
+bool GammaProblem::has_physical_fillings() const
+{
+    if (!net_blocks.empty())
+    {
+        return std::ranges::all_of(result.plus_u_occupations, [](const auto& q) {
+            return internal::has_physical_fillings(q.alpha) && internal::has_physical_fillings(q.beta);
+        });
+    }
+    return shells.empty() || (internal::has_physical_fillings(shells, plus_u_potential[0]) &&
+                              internal::has_physical_fillings(shells, plus_u_potential[1]));
 }
 
 double GammaProblem::build(const SpinPair& P, SpinPair& H)
@@ -1159,6 +1176,8 @@ GpwResult solve_gamma(const GpwGeometry& geometry, const GpwDft& cfg, const Ioni
     {
         SpinOt(p, start.C).run(ot);
     }
+    if (!p.has_physical_fillings())
+        warn_unphysical_fillings();
     return std::move(p.result);
 }
 
