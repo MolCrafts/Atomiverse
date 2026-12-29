@@ -4,6 +4,7 @@
 #pragma once
 // clang-format off
 #include "atomiverse/cpu/longrange/ewald_group_group.h"
+#include "atomiverse/cpu/potentials/adp.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
