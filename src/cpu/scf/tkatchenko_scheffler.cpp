@@ -154,12 +154,8 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
     }
     double energy = 0;
     RealMatrix grad;
-    std::vector<double> lambda;
     if constexpr (forces)
-    {
         grad = xt::zeros<double>({n, 3});
-        lambda.resize(n);
-    }
     for (int a = 0; a < n; ++a)
     {
         pairs.for_each(a, [&](int b, double, double, double, double) {
@@ -172,10 +168,10 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
             const TsPair pair{free_pairs[index[a]][index[b]], sr_, damping_};
             const auto term = pair.evaluate(r, v[a], v[b], atoms[a].radius, atoms[b].radius);
             energy += term.energy;
+            atoms[a].adjoint += term.dva;
+            atoms[b].adjoint += term.dvb;
             if constexpr (forces)
             {
-                lambda[a] += term.dva;
-                lambda[b] += term.dvb;
                 for (int k = 0; k < 3; ++k)
                 {
                     grad(a, k) += term.dr * delta[k] / r;
@@ -193,8 +189,8 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
     else
     {
         ts.fixed_forces = -grad;
-        for (int a = 0; a < n; ++a)
-            atoms[a].adjoint = lambda[a];
+        std::vector<double> lambda(n);
+        std::ranges::transform(atoms, lambda.begin(), &Atom::adjoint);
         const auto potential = grid.reverse(lambda, grad);
         // RHF nuclear skeleton and overlap response as in Hessian<RHF>::run.
         xt::xtensor<double, 4> rebuilt;

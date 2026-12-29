@@ -116,6 +116,49 @@ def _reference():
     return ks
 
 
+def test_constructor_exposes_read_only_damping():
+    ts = atv.scf.TkatchenkoScheffler(_reference(), sr=0.88, damping=1.0)
+    assert ts.sr == 0.88
+    assert ts.damping == 1.0
+    for name in ("sr", "damping"):
+        with pytest.raises(AttributeError):
+            setattr(ts, name, 2.0)
+
+
+def test_calc_energy_hydrogen_volume_derivatives():
+    # Tkatchenko & Scheffler, PRL 102, 073005 (2009). For H2 at damping 1,
+    # E = -6.5 v1 v2 f / r^6, with scaled hydrogen radii 3.1 v^(1/3) Bohr.
+    r = 1.4
+    ts = atv.scf.TkatchenkoScheffler(_reference(), 0.88, 1.0)
+    ts.calc_energy(_frame([1, 1], [[0, 0, 0], [0, 0, r]]))
+    v = ts.volume_ratios
+    radii = 3.1 * np.cbrt(v)
+    t = r / (0.88 * radii.sum())
+    f = 1 / (1 + np.exp(1 - t))
+    energy = -6.5 * v.prod() * f / r**6
+    expected = energy / v * (1 - t * (1 - f) * radii / (3 * radii.sum()))
+    np.testing.assert_allclose(ts.volume_derivatives_ha, expected, atol=1e-12, rtol=0)
+
+
+def test_calc_energy_failure_is_local_to_ts():
+    ks = _reference()
+    ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0)
+    other = atv.scf.TkatchenkoScheffler(ks, 0.88, 1.0)
+    frame = _frame([1, 1], [[0, 0, 0], [0, 0, 1.4]])
+    ts.calc_energy(frame)
+    other.calc_energy(frame)
+    saved = other.correction_ha
+    with pytest.raises(RuntimeError, match="atoms"):
+        ts.calc_energy(molpy.Frame())
+    assert other.correction_ha == saved
+    ks.calc_energy(frame)
+    for name in ("correction_ha", "volume_ratios", "c6", "volume_derivatives_ha"):
+        with pytest.raises(RuntimeError, match="successful"):
+            getattr(ts, name)
+    ts.calc_energy(frame)
+    assert ts.correction_ha < 0
+
+
 @pytest.mark.parametrize("pin", [WATER, METHANOL], ids=["water", "methanol"])
 def test_calc_energy(pin):
     numbers, xyz, ratios, c6, bare, correction, total = pin
@@ -161,6 +204,6 @@ def test_calc_energy_discards_failed_solve():
     with pytest.raises(RuntimeError, match="converged"):
         ts.calc_energy(frame)
     assert frame.meta["energy"] == 42.0
-    for name in ("volume_ratios", "c6", "correction_ha"):
+    for name in ("volume_ratios", "c6", "volume_derivatives_ha", "correction_ha"):
         with pytest.raises(RuntimeError, match="successful"):
             getattr(ts, name)
