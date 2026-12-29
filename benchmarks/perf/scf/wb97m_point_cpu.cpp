@@ -15,6 +15,10 @@ using namespace atv_perf;
 using namespace ATV::electronic;
 using namespace ATV::cpu::xc;
 
+// atv_perf run --case scf.wb97m-point-cpu --size 4096 --threads 1
+// 4096 waters (50,331,648 points), AMD EPYC 9655, best of five alternating calls:
+// native 45.1876 s, PySCF 2.15.1 / LibXC 7.2.2 eval_xc(531, spin=1, deriv=1)
+// with energy converted to Ha/Bohr³, 59.3824 s. Both use one thread.
 ATV_PERF_CASE(
     s,
     {"scf.wb97m-point-cpu", Backend::cpu, Scope::kernel, "Semilocal WB97M on atom-centred water grids", {"polarized"}})
