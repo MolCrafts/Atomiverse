@@ -29,6 +29,23 @@ namespace ATV::cpu::gpw
 namespace
 {
 
+// Even an empty spin manifold contributes a conduction edge. A missing
+// empty band at any k would turn the indirect gap into an upper bound.
+void scan_channel(electronic::BandEdges& edges, const std::vector<std::vector<double>>& levels,
+                  const std::vector<linalg::CplxMatrix>& orbitals, std::size_t nk, int occ, int spin)
+{
+    if (levels.size() != nk || orbitals.size() != nk)
+        throw std::runtime_error("BerryPolarization: missing k-point spectrum or orbitals");
+    for (std::size_t k = 0; k < nk; ++k)
+    {
+        if (levels[k].size() <= static_cast<std::size_t>(occ))
+            throw std::invalid_argument("BerryPolarization: need an empty band at every k point");
+        if (orbitals[k].shape(1) != levels[k].size())
+            throw std::runtime_error("BerryPolarization: incomplete Bloch orbitals");
+    }
+    edges.scan(levels, occ, spin);
+}
+
 /// Average phase of the strings of one occupied spin channel [rad].
 double channel_phase(const internal::OccupiedLinks& links, const std::vector<linalg::CplxMatrix>& orbitals, int n_occ,
                      int k_string)
@@ -87,7 +104,6 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame)
     const bool uks = method.is_uks();
 
     BerryPolarizationResult out;
-    out.scf_converged = true;
     const int n_up = uks ? method.n_alpha() : method.n_occ();
     const int n_dn = uks ? method.n_beta() : 0;
 
@@ -126,20 +142,11 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame)
             if (result.n_kpts != static_cast<int>(kf.size()) || result.k_frac != kf || !std::isfinite(result.energy_ha))
                 throw std::runtime_error("BerryPolarization: incomplete string-mesh SCF result");
 
-            // Independent meshes may have different potential zeros. Within
-            // one mesh even an empty spin channel contributes a conduction edge.
+            // Separate meshes need not share a potential zero.
             electronic::BandEdges edges;
-            const auto scan = [&](const auto& levels, const auto& orbitals, int occ, int spin) {
-                if (levels.size() != kf.size() || orbitals.size() != kf.size())
-                    throw std::runtime_error("BerryPolarization: missing k-point spectrum or orbitals");
-                for (const auto& row : levels)
-                    if (row.size() <= static_cast<std::size_t>(occ))
-                        throw std::invalid_argument("BerryPolarization: need an empty band at every k point");
-                edges.scan(levels, occ, spin);
-            };
-            scan(result.eps_k, result.C_k, n_up, 0);
+            scan_channel(edges, result.eps_k, result.C_k, kf.size(), n_up, 0);
             if (uks)
-                scan(result.eps_k_beta, result.C_k_beta, n_dn, 1);
+                scan_channel(edges, result.eps_k_beta, result.C_k_beta, kf.size(), n_dn, 1);
             if (!(edges.gap() > 2 * method.residual_tol()))
                 throw std::invalid_argument("BerryPolarization: need a resolved positive indirect band gap");
             out.energy_ha = result.energy_ha;
@@ -161,6 +168,7 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame)
         std::array<double, 3> b{};
         b[dir] = 2 * units::pi / (geometry.cell[dir] * k_string_);
         std::vector<internal::KpointLink> steps;
+        steps.reserve(res.k_frac.size());
         for (int s = 0; s < nk; s += k_string_)
         {
             for (int j = 0; j < k_string_; ++j)
@@ -179,6 +187,7 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame)
         out.computed[dir] = true;
     }
 
+    out.scf_converged = true;
     out.quantum = electronic::polarization_quantum(valences, !uks);
     for (int d = 0; d < 3; ++d)
     {

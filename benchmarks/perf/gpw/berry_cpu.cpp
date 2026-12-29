@@ -2,6 +2,10 @@
 /// @brief Longitudinal polarization of eight periodic hydrogen dimers.
 /// Each site of a simple cubic lattice carries an inversion-symmetric
 /// molecule. Inversion forces the total onto the half-quantum lattice.
+/// atv_perf run --case gpw.berry-cpu --threads 8, 16 atoms, 160 Ry.
+/// Initial single-call trial on AMD EPYC 9655, eight threads, from Python
+/// 1.653 s, CP2K 2026.2 cp2k.psmp -i pin.inp 3.382 s (full complex
+/// 1x1x2 SCF, Wannier90 export). These are exploratory wall times.
 
 #include <cmath>
 
@@ -28,9 +32,10 @@ ATV_PERF_CASE(s, {"gpw.berry-cpu",
     for (int atom = 0; atom < frame.nlocal(); ++atom)
     {
         const int site = atom / 2;
+        const int plane = site / 4;
         const double sign = atom % 2 == 0 ? -1.0 : 1.0;
         frame.span(kAtom_atomic_number)[atom] = 1;
-        frame.span(kAtom_x)[atom] = (3.5 + 7 * (site / 4) + sign * 0.55) * bohr;
+        frame.span(kAtom_x)[atom] = (3.5 + 7 * plane + sign * 0.55) * bohr;
         frame.span(kAtom_y)[atom] = (3.5 + 7 * (site / 2 % 2) + sign * 0.25) * bohr;
         frame.span(kAtom_z)[atom] = (3.5 + 7 * (site % 2) + sign * 0.20) * bohr;
     }

@@ -22,7 +22,7 @@ bohr = 1 / 1.8897261245650618  # Å
 def water(dz):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
-    frame.box = molpy.Box.cube(12 * bohr)
+    frame.box = molpy.Box.cube(8 * bohr)
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
     xyz = np.array([[5, 5, 5], [6.7, 5, 5.6 + dz], [4.2, 6.5, 5.6]])
@@ -33,10 +33,10 @@ def water(dz):
 
 
 kinds = [
-    atv.gpw.Kind(8, "DZVP-MOLOPT-GTH", "GTH-PBE-q6"),
-    atv.gpw.Kind(1, "DZVP-MOLOPT-GTH", "GTH-PBE-q1"),
+    atv.gpw.Kind(8, "SZV-GTH-PADE", "GTH-PBE-q6"),
+    atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1"),
 ]
-method = atv.gpw.GpwDft(kinds, 400, "PBE")
+method = atv.gpw.GpwDft(kinds, 240, "PBE")
 method.set_grid(1, 40)
 method.set_eps_default(1e-12)
 method.set_convergence(1e-10, residual=1e-10)
@@ -97,10 +97,20 @@ isolated cells and frozen GAPW inputs are rejected.
 
 ## Reference calculations {#periodic-berry-gpw-uks}
 
-For a single
-two-point string, doubling the cell along the string also gives a check on
-the displacement from Γ periodic moments. The cyclic permutation of the
-two occupied sectors adds a constant phase that cancels in differences.
+The water example gives a signed change of about \(+0.00182\) e. For a
+single string of \(J\) points, a supercell of \(J\) exact repeats along the
+string samples the same sectors at Γ if the density respects translations
+and the real-space grids are commensurate. Divide the longitudinal dipole by
+the supercell length once. The CP2K 2026.2 periodic moments of the two water
+supercells give \((3.009200-2.935192)/40.66793966\) in units of \(e\).
+
+For an independent check of each spin, project
+\(\exp(-2\pi i r_i/(J L_i))\) into the occupied supercell orbitals sampled
+on the real-space grid. This operator moves each k sector to its neighbour.
+The determinant of the cyclic permutation contributes
+\((-1)^{(J-1)n_\mathrm{occ}}\) per spin. Remove this factor before comparing
+phases. The orbital check retains the two-electron branch even when a
+printed dipole resolves only one electron.
 
 The [historical silicon calculation](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/berry-phase)
 used a four-atom tetragonal cell and one four-point string. Its CP2K 2026.1
