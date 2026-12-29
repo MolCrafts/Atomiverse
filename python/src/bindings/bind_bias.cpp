@@ -178,7 +178,8 @@ void bind_bias(nb::module_& m)
     meta.def("history", &Metadynamics1D::history,
              "Between MD runs, copy the distance, angle or dihedral history and production clock.")
         .def("set_history", &Metadynamics1D::set_history, "history"_a,
-             "Restore once on a fresh matching bias. MD checks units at first setup.")
+             "Restore once on a fresh matching bias. MD checks units at setup. The import stays pending until "
+             "the first successful CV evaluation.")
         .def("n_hills", &Metadynamics1D::n_hills, "Return the number of hills including imported hills.")
         .def("last_cv", &Metadynamics1D::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &Metadynamics1D::last_bias_energy,

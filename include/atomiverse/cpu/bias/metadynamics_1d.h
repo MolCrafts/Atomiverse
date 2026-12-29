@@ -111,6 +111,7 @@ class Metadynamics1D : public cpu::Bias
     /// @return Independent snapshot including the complete production clock.
     [[nodiscard]] MetadynamicsHistory1D history() const;
     /// @brief Queue a single restart before the first build. The build checks the run units.
+    /// The restart stays pending until the first successful CV evaluation.
     /// @param history Checkpoint with identical CV and bias parameters.
     void set_history(const MetadynamicsHistory1D& history);
     /// @return Number of hills including imported hills.
@@ -134,13 +135,8 @@ class Metadynamics1D : public cpu::Bias
     double temperature_ = 300;
     double gamma_ = 10;
     int pace_ = 10;
-    enum class State
-    {
-        fresh,
-        pending,
-        built
-    };
-    State state_ = State::fresh;
+    bool built_ = false;
+    bool restart_pending_ = false;
     std::string units_style_;
     std::optional<units::ReducedReference> reference_;
     BigInt step_ = 0;

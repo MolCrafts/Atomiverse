@@ -252,6 +252,29 @@ def test_history_validates_descriptor_and_reduced_scales():
 
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+def test_history_survives_failed_initial_distance(argon_frame):
+    atoms = argon_frame["atoms"]
+    atoms.insert("tag", np.arange(10, 18, dtype=np.int32))
+    for axis in "xyz":
+        atoms[axis][1] = atoms[axis][0]
+    bias = atv.bias.Metadynamics1D(atv.bias.DistanceCV(10, 11), 0.1, 0.2, 300, pace=3)
+    saved = atv.bias.MetadynamicsHistory1D((1,), (0.1,), 0.2, 0.1, 300, 10, 3, 6, "distance", (10, 11), "lj")
+    bias.set_history(saved)
+    md = atv.md.MD(units="lj")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    md.set_evaluator(bias)
+    with pytest.raises(RuntimeError, match="zero separation"):
+        md.run(argon_frame, 0)
+
+    argon_frame["atoms"]["x"][1] += 1
+    md.run(argon_frame, 0)
+    assert bias.history().production_calls == saved.production_calls
+    assert bias.last_bias_energy() == pytest.approx(0.1)
+    md.run(argon_frame, 1)
+    assert bias.history().centers == pytest.approx((1, 1))
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
 def test_history_requires_matching_units(argon_frame):
     argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
     term = atv.bias.Metadynamics1D(atv.bias.DistanceCV(10, 11), 0.1, 0.2, 300, pace=3)

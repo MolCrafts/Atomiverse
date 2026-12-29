@@ -97,7 +97,7 @@ Metadynamics1D::Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double he
 
 MetadynamicsHistory1D Metadynamics1D::history() const
 {
-    if (state_ != State::built)
+    if (!built_)
         throw std::logic_error("Metadynamics1D: run MD before exporting history");
     auto tags = history_tags(*cv_);
     const auto* cv_kind = kind(tags.size());
@@ -116,12 +116,10 @@ MetadynamicsHistory1D Metadynamics1D::history() const
 
 void Metadynamics1D::set_history(const MetadynamicsHistory1D& history)
 {
-    if (state_ != State::fresh)
+    if (built_ || restart_pending_)
         throw std::logic_error("Metadynamics1D: set history once on a fresh bias");
-    const auto tags = history_tags(*cv_);
-    if (history.cv_kind() != kind(tags.size()) || history.tags() != tags || history.height() != h0_ ||
-        history.sigma() != sigma_ || history.temperature() != temperature_ || history.bias_factor() != gamma_ ||
-        history.pace() != pace_)
+    if (history.tags() != history_tags(*cv_) || history.height() != h0_ || history.sigma() != sigma_ ||
+        history.temperature() != temperature_ || history.bias_factor() != gamma_ || history.pace() != pace_)
         throw std::invalid_argument("Metadynamics1D: history CV or bias parameters differ");
     hills_.reserve(history.centers().size());
     units_style_ = history.units_style();
@@ -129,7 +127,7 @@ void Metadynamics1D::set_history(const MetadynamicsHistory1D& history)
     for (std::size_t i = 0; i < history.centers().size(); ++i)
         hills_.push_back({history.centers()[i], history.heights()[i]});
     step_ = history.production_calls();
-    state_ = State::pending;
+    restart_pending_ = true;
 }
 
 void Metadynamics1D::build(const BuildContext& ctx)
@@ -137,7 +135,7 @@ void Metadynamics1D::build(const BuildContext& ctx)
     if (ctx.runtime.mpi_size > 1)
         throw std::invalid_argument("Metadynamics1D: use a single rank");
     const auto& run_units = ctx.runtime.units;
-    if (state_ == State::pending && (units_style_ != run_units.name() || reference_ != run_units.reference()))
+    if (restart_pending_ && (units_style_ != run_units.name() || reference_ != run_units.reference()))
         throw std::invalid_argument("Metadynamics1D: history units or LJ reference differ");
     rmsd_ = dynamic_cast<const RmsdCV*>(cv_.get());
     if (rmsd_ && (ctx.runtime.units.style == units::Style::lj || ctx.runtime.units.length_from_angstrom.scale() != 1.))
@@ -149,14 +147,14 @@ void Metadynamics1D::build(const BuildContext& ctx)
             };
         }))
         grad_.resize(3ULL * (rmsd_ ? rmsd_->rows_.size() : ctx.frame.capacity()));
-    if (state_ != State::pending)
+    if (!restart_pending_)
     {
         units_style_ = run_units.name();
         reference_ = run_units.reference();
         hills_.clear();
         step_ = 0;
     }
-    state_ = State::built;
+    built_ = true;
     last_u_ = last_cv_ = 0;
 }
 
@@ -188,6 +186,8 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
     if (compact_)
     {
         tuple = compact_(*cv_, f, need_gradient);
+        // MD can rebuild after an undefined initial coordinate. Keep the import until evaluation succeeds.
+        restart_pending_ = false;
         last_cv_ = tuple.geometry.value;
     }
     else if (rmsd_)

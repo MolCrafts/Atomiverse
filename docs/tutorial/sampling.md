@@ -369,8 +369,12 @@ assert continued.n_hills() == 4
 
 The snapshot holds only bias state. Save positions, velocities and box
 with the Frame, and restore any other integrator or sampling state
-separately. A subsequent change of Frame starts a fresh bias. Setup and
-trial evaluations never advance the saved clock.
+separately. If the initial coordinate is undefined (for example, two
+distance tags coincide), correct the positions on the same Frame and
+retry `driver.run(restart, 0)`. The import stays pending until the bias
+first evaluates its coordinate successfully. After that, changing the
+Frame starts a fresh bias. Setup and trial evaluations never advance
+the saved clock.
 
 Read `centers`, `heights` and `widths` as immutable tuples in deposition
 order. The heights are the actual deposited energies, including tempering.
