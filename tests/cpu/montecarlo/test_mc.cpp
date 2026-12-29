@@ -28,6 +28,7 @@
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
+#include "atomiverse/cpu/montecarlo/transmutation_move.h"
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -294,6 +295,16 @@ TEST(MC, BuildCompilesDefaultPlanShape)
     EXPECT_TRUE(slot_names(plan, static_cast<std::size_t>(P::end_of_step)).empty());
 }
 
+TEST(MC, SetSemigrandRejectsBuiltDisplacementPlanBeforeFirstRun)
+{
+    cpu::mc::MC mc{300.0, 7u};
+    mc.set_mover(cpu::mc::TranslateMove{0.2});
+    mc.on(sampling::Phase::energy).add(StubEnergy{});
+    mc.build();
+    EXPECT_THROW(mc.set_semigrand(300.0, 0.), std::invalid_argument);
+    EXPECT_NO_THROW(mc.build());
+}
+
 TEST(MC, PhaseWantsForcesVetoesEnergyPhase)
 {
     cpu::Frame frame = atv_test::make_trivial_frame(2);
@@ -416,6 +427,49 @@ TEST(MC, RunNestedErasedKeepsDecisionBoundaryAndRestoresParentServices)
 }
 
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+TEST(MC, SetNvtRejectsBuiltTransmutationPlanBeforeFirstRun)
+{
+    cpu::mc::MC mc{7u};
+    mc.set_semigrand(1., 0.);
+    mc.set_mover(cpu::mc::TransmutationMove{0, 1});
+    mc.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+    mc.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
+    mc.build();
+    EXPECT_THROW(mc.set_nvt(1.), std::invalid_argument);
+    EXPECT_NO_THROW(mc.set_semigrand(1., 0.25));
+    EXPECT_TRUE(mc.plan().slots[slot_of(sampling::Phase::energy)].forces_requested);
+}
+
+TEST(MC, PrepareSamplingReservesTransmutationPatchAfterPeriodicGhostGrowth)
+{
+    struct Probe : cpu::mc::MC
+    {
+        using MC::transaction_;
+    };
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(8.);
+    frame.span(kAtom_x)[0] = 0.25;
+    frame.span(kAtom_x)[1] = 7.;
+    frame.span(kAtom_mass)[0] = frame.span(kAtom_mass)[1] = 1.;
+    frame.span(kAtom_type)[0] = 0;
+    frame.span(kAtom_type)[1] = 1;
+    const int capacity = frame.capacity();
+    Probe mc;
+    mc.set_units("lj");
+    mc.set_semigrand(1., 0.);
+    mc.set_mover(cpu::mc::TransmutationMove{0, 1});
+    mc.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+    mc.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
+    mc.build();
+    mc.run(frame, 0);
+    ASSERT_GT(frame.capacity(), capacity);
+    const auto& patch = mc.transaction_().patch();
+    ASSERT_GE(patch.capacity(), 1);
+    const auto* storage = patch.span(kAtom_type).data();
+    mc.run(frame, 1);
+    EXPECT_EQ(patch.span(kAtom_type).data(), storage);
+}
+
 TEST(MC, BuildRejectsPairWithoutNeighborList)
 {
     cpu::mc::MC mc{300.0, 1u};
