@@ -6,6 +6,7 @@
 #include "atomiverse/potentials/internal/gb_obc2.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -74,14 +75,32 @@ struct ObcWalk
             }
         }
         // Without periodic images the solute stands in open space. The list
-        // was built from the wrapped atoms: once a wrap moved one, visit all
-        // pairs of the whole solute instead.
+        // holds the wrapped atoms and all their images. Once a wrap tore the
+        // solute, only the image that restores it counts.
         std::optional<OpenPositions> open;
-        if (self.model_.mode != Mode::CutoffPeriodic)
+        bool torn = false;
+        double same_image_sq = 0;
+        if (self.model_.mode == Mode::NoCutoff)
         {
             open.emplace(f);
-            if (open->moved())
-                list = nullptr;
+        }
+        else if (self.model_.mode == Mode::CutoffNonPeriodic && f.has("atoms", kAtom_image.key) &&
+                 !f.block("atoms").unset(kAtom_image.key))
+        {
+            const auto image = std::as_const(f).span(kAtom_image);
+            self.offsets_.resize(n);
+            for (int i = 0; i < n; ++i)
+            {
+                self.offsets_[i] = image_offset(f.box, image, i);
+                torn |= self.offsets_[i].norm_squared() > 0;
+            }
+            double shortest = std::numeric_limits<double>::infinity();
+            for (int d = 0; d < 3; ++d)
+            {
+                if (f.box.periodic()[d])
+                    shortest = std::min(shortest, f.box.face_height(d));
+            }
+            same_image_sq = 0.25 * shortest * shortest;
         }
         md::ForcePass pass(ctx);
         const int team = pass.team(list ? list->total_pairs : n, list ? 256 : 16);
@@ -117,6 +136,9 @@ struct ObcWalk
                     throw std::runtime_error(std::string(name) + ": image has no local owner");
             }
         }
+        const int* image_owner = torn ? ctx.runtime.md.image_owner : nullptr;
+        if (torn && f.nghost() > 0 && (!image_owner || ctx.runtime.md.image_owner_rows != f.n_total()))
+            throw std::runtime_error(std::string(name) + ": needs all atoms on one process");
         const double inv_cutoff = cut ? 1 / self.model_.cutoff : 0;
         bool coincident = false;
         pass.open(team, team, n);
@@ -150,11 +172,24 @@ struct ObcWalk
                     for (int entry = first; entry < end; ++entry)
                     {
                         const int image = list ? list->neighbors[entry] : entry;
-                        if (image >= n && !owners)
+                        if (image >= n && !owners && !torn)
                             continue;
-                        const double dx = x[i] - x[image];
-                        const double dy = y[i] - y[image];
-                        const double dz = z[i] - z[image];
+                        double dx = x[i] - x[image];
+                        double dy = y[i] - y[image];
+                        double dz = z[i] - z[image];
+                        const int j = image < n ? image : torn ? image_owner[image] : owners->resolve(tag[image]);
+                        if (torn)
+                        {
+                            const auto& a = self.offsets_[i];
+                            const auto& b = self.offsets_[j];
+                            const Vec3 whole{(x[i] + a[0]) - (x[j] + b[0]), (y[i] + a[1]) - (y[j] + b[1]),
+                                             (z[i] + a[2]) - (z[j] + b[2])};
+                            if ((whole - Vec3{dx, dy, dz}).norm_squared() > same_image_sq)
+                                continue;
+                            dx = whole[0];
+                            dy = whole[1];
+                            dz = whole[2];
+                        }
                         const double r2 = dx * dx + dy * dy + dz * dz;
                         if (!(r2 > 0))
                         {
@@ -164,7 +199,6 @@ struct ObcWalk
                         const double rc2 = self.model_.cutoff * self.model_.cutoff;
                         if (cut && (obc1 ? r2 >= rc2 : r2 > rc2))
                             continue;
-                        const int j = image < n ? image : owners->resolve(tag[image]);
                         // At half a cell both opposite images can be in the
                         // list. Keep the one selected from the owned rows, as
                         // in the CUDA walk, regardless of half-list orientation.
