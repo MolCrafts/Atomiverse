@@ -322,6 +322,52 @@ the cutoff when `delta` is nonzero. Set `energy_shift=False` for the
 unshifted energy. Both choices give the same forces. The local evaluator
 uses unit pair weights without type mixing or tail corrections.
 
+## Force-smoothed Lennard-Jones pairs
+
+Use `atv.potentials.pair.LJSmooth(epsilon, sigma, inner, cutoff, energy_shift=False)`
+to bring the radial force and its slope to zero at the cutoff. Below
+`inner` the force is ordinary 12-6 Lennard-Jones. Inside the shell a
+cubic replaces that force, matching its value and derivative at `inner`.
+The energy follows by integrating the cubic. At and beyond `cutoff`
+both the energy and force are zero.
+
+The default leaves the core energy unchanged, so the energy can jump at
+the cutoff. Set `energy_shift=True` to subtract the limiting energy at
+the cutoff from every interacting pair. This makes the energy continuous
+without changing forces or virials. Equal radii give truncated LJ with
+the same shift option and generally a force jump.
+
+Use finite run units with `epsilon >= 0` in energy units, `sigma > 0`
+and `0 < inner <= cutoff` in length units. The neighbor list must cover
+`cutoff`. All pairs share one set of coefficients and have unit weights.
+There is no type mixing or tail correction. Coincident interacting sites
+raise an error.
+
+This periodic dimer is two reduced length units apart, in the smoothing shell.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.array([0.25, 10.25]))
+atoms.insert("y", np.full(2, 3.25))
+atoms.insert("z", np.full(2, 4.5))
+frame["atoms"] = atoms
+
+sim = atv.Evaluate(units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+sim.set_evaluator(atv.potentials.pair.LJSmooth(1.25, 0.9375, 1.5, 2.5, energy_shift=True))
+sim.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["fx"])
+```
+
 ## Brownian diffusion and drift
 
 Use `atv.md.integrator.Brownian(dt, D, temperature=300, seed=1)` for

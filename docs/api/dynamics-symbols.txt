@@ -87,6 +87,7 @@
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJCutTip4pLong
 ::: ATV::cpu::PairLJExpand
+::: ATV::cpu::PairLJSmooth
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairMieCut
 ::: ATV::cpu::PairSDK
