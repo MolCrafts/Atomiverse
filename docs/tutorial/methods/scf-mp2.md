@@ -134,7 +134,11 @@ undisplaced correlated total in Frame units. The C++ equivalent is
 `ATV::cpu::scf::Hessian{mp2}.run(frame).hessian`.
 
 Use a Cartesian basis and molecular RHF or UHF with direct Coulomb integrals
-and all electrons correlated. ROMP2 has no analytic forces for this stencil. Frozen cores, spin scaling, density fitting, external fields,
+and all electrons correlated. For UHF, both the alpha and beta spin channels
+need at least one virtual orbital for the analytic forces. A fully occupied
+spin channel can still yield a UMP2 energy, but it rules out this Hessian.
+ROMP2 has no analytic forces for this stencil.
+Frozen cores, spin scaling, density fitting, external fields,
 embedding, ghost centres, ECPs, X2C, dispersion, maximum-overlap occupations,
 extended dynamics and periodic references are excluded.
 The displaced calculations run in vacuum, so the Hessian rejects active

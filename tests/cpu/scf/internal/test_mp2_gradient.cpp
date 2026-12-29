@@ -80,3 +80,19 @@ TEST(Mp2Gradient, Ump2PairDensityMatchesUnequalSpinContraction)
         }
     }
 }
+
+TEST(Mp2Gradient, Ump2OrbitalResponseKeepsSignedCurvatureAndMinimizesNorm)
+{
+    // 2x = 6, -4y = 8. The minimum-norm solution sets the free z to zero.
+    const RealMatrix h = {{2., 0., 0.}, {0., -4., 0.}, {0., 0., 0.}};
+    const auto z = internal::ump2_orbital_response(h, {6., 8., 0.});
+    EXPECT_DOUBLE_EQ(z(0), 3.);
+    EXPECT_DOUBLE_EQ(z(1), -2.);
+    EXPECT_DOUBLE_EQ(z(2), 0.);
+}
+
+TEST(Mp2Gradient, Ump2OrbitalResponseRejectsGradientAlongFreeRotation)
+{
+    const RealMatrix h = {{2., 0., 0.}, {0., -4., 0.}, {0., 0., 0.}};
+    EXPECT_THROW(internal::ump2_orbital_response(h, {6., 8., 1.}), std::runtime_error);
+}

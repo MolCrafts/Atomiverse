@@ -787,6 +787,31 @@ void opposite_spin_hessian(const xt::xtensor<double, 4>& eri, const SpinOrbitals
 
 } // namespace
 
+RealVector ump2_orbital_response(const RealMatrix& Aplus, const RealVector& rhs)
+{
+    // A continuous rotation of degenerate open-shell orbitals can be
+    // exactly free. Solve in the range of A+B (minimum-norm response)
+    // instead of amplifying roundoff in the null space. Keep signed
+    // curvatures and reject an inconsistent right-hand side.
+    const auto [curvature, modes] = xt::linalg::eigh(Aplus);
+    RealVector weights = xt::linalg::dot(xt::transpose(modes), rhs);
+    constexpr double resolution = 1e-10; // Hartree, orbital stationarity
+    for (std::size_t k = 0; k < curvature.size(); ++k)
+    {
+        if (std::abs(curvature(k)) > resolution)
+        {
+            weights(k) /= curvature(k);
+        }
+        else
+        {
+            if (std::abs(weights(k)) > resolution)
+                throw std::runtime_error("UMP2: singular orbital response with nonzero gradient");
+            weights(k) = 0;
+        }
+    }
+    return xt::linalg::dot(modes, weights);
+}
+
 GradientResult ump2_analytic_forces(const Frame& frame, const internal::IntegralView& pack,
                                     const SlaterDeterminant& det, double e_scf_ha, double e_corr_ha)
 {
@@ -851,27 +876,7 @@ GradientResult ump2_analytic_forces(const Frame& frame, const internal::Integral
     RealVector rhs = xt::zeros<double>({static_cast<std::size_t>(nrot)});
     std::ranges::transform(Xa, rhs.begin(), std::negate{});
     std::ranges::transform(Xb, rhs.begin() + rota, std::negate{});
-    // A continuous rotation of degenerate open-shell orbitals can be
-    // exactly free. Solve in the range of A+B (minimum-norm response)
-    // instead of amplifying roundoff in the null space. Keep signed
-    // curvatures and reject an inconsistent right-hand side.
-    const auto [curvature, modes] = xt::linalg::eigh(Aplus);
-    RealVector weights = xt::linalg::dot(xt::transpose(modes), rhs);
-    constexpr double resolution = 1e-10; // Hartree, orbital stationarity
-    for (int k = 0; k < nrot; ++k)
-    {
-        if (std::abs(curvature(k)) > resolution)
-        {
-            weights(k) /= curvature(k);
-        }
-        else
-        {
-            if (std::abs(weights(k)) > resolution)
-                throw std::runtime_error("UMP2: singular orbital response with nonzero gradient");
-            weights(k) = 0;
-        }
-    }
-    const RealVector zvec = xt::linalg::dot(modes, weights);
+    const RealVector zvec = ump2_orbital_response(Aplus, rhs);
     relax_density(alpha, zvec, 0, dm1a);
     relax_density(beta, zvec, rota, dm1b);
     hermitianize(alpha, Ia);

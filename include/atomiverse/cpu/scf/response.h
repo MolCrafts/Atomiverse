@@ -27,7 +27,9 @@ struct SCFInitialGuess;
 /// the closed form for Kohn–Sham is not this path. For `MP2<RHF>` and `MP2<UHF>`, central
 /// differences of all-electron Cartesian MP2 forces use a fresh vacuum
 /// reference at each displacement (±1e-4 Bohr). UHF reuses both central spin
-/// densities as guesses at fixed spin populations. Active continuum solvation is
+/// densities as guesses at fixed spin populations. Unlike the UMP2 energy,
+/// the Hessian requires a virtual orbital in each spin channel.
+/// Active continuum solvation is
 /// rejected before the reference SCF. The bound method retains the undisplaced
 /// solution and publishes its correlated energy in Frame units. No mass
 /// weighting is applied.

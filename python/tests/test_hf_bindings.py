@@ -1290,6 +1290,15 @@ def test_ump2_hessian_matches_relaxed_gradients(charge, hf_energy, total, s2, up
     assert frame.meta["energy"] == pytest.approx(energy * 23.060547830619, abs=1e-8)
 
 
+def test_ump2_hessian_requires_virtuals_in_both_spins():
+    # H2- in STO-3G fills both alpha orbitals. The energy is still defined.
+    frame = h2_frame()
+    mp = atv.scf.MP2(atv.scf.UHF("STO-3G", 2, 1, charge=-1))
+    assert np.isfinite(mp.calc_energy(frame).e_tot)
+    with pytest.raises(ValueError, match="each spin needs n_virt"):
+        atv.scf.MP2Hessian(mp).run(frame)
+
+
 def test_ump2_hessian_rejects_unsupported_and_failed_references():
     with pytest.raises(TypeError):
         atv.scf.MP2Hessian(atv.scf.MP2(atv.scf.ROHF("STO-3G", 5, 4, charge=1)))

@@ -192,7 +192,9 @@ Constructors
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
     and write the original geometry's total energy in Frame units.
     UHF uses fixed spin populations and seeds each displaced solve from
-    both original densities. Use unscaled molecular MP2 without fitting.
+    both original densities. Each spin channel needs at least one virtual
+    orbital for the Hessian, even when the UMP2 energy is available.
+    Use unscaled molecular MP2 without fitting.
 
 ``SelectedCI(rhf)``
     Run fresh molecular RHF and one adaptive variational ground state.

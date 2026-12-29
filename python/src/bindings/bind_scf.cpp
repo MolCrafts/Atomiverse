@@ -1694,7 +1694,9 @@ void bind_scf(nb::module_& m)
         explicit MP2Hessian(UnrestrictedMP& mp) : reference(&mp) {}
         std::variant<RestrictedMP*, UnrestrictedMP*> reference;
     };
-    nb::class_<MP2Hessian>(m, "MP2Hessian", "Cartesian all-electron MP2 energy Hessian on RHF or UHF.")
+    nb::class_<MP2Hessian>(m, "MP2Hessian",
+                           "Cartesian all-electron MP2 energy Hessian on RHF or UHF. "
+                           "UHF requires at least one virtual orbital per spin even when the UMP2 energy is available.")
         .def(nb::init<RestrictedMP&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
         .def(nb::init<UnrestrictedMP&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
         .def(
