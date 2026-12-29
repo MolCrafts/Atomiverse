@@ -20,8 +20,10 @@ OPES1D::OPES1D(std::unique_ptr<CollectiveVariable> cv, double sigma, double temp
 {
     if (!cv_ || !std::isfinite(sigma) || sigma <= 0 || !std::isfinite(temperature) || temperature <= 0 ||
         !std::isfinite(barrier) || barrier <= 0 || !std::isfinite(bias_factor) || bias_factor <= 1 || pace < 1)
+    {
         throw std::invalid_argument("OPES1D: supply a CV, positive finite sigma, temperature and barrier, "
                                     "finite bias_factor > 1 and positive pace");
+    }
 }
 
 void OPES1D::build(const BuildContext& ctx)
@@ -218,10 +220,14 @@ void OPES1D::apply(const LaunchContext& ctx, const internal::Tuple& tuple) const
     {
         md::Voigt6 virial;
         if (compact_)
+        {
             tuple.geometry.virial(count, -slope_, virial.v);
+        }
         else
         {
-            const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+            const auto x = frame.span(kAtom_x);
+            const auto y = frame.span(kAtom_y);
+            const auto z = frame.span(kAtom_z);
             for (int i = 0; i < count; ++i)
             {
                 const auto* g = gradient_.data() + 3 * static_cast<std::ptrdiff_t>(i);
