@@ -54,8 +54,8 @@ ATV_PERF_CASE(s, {"scf.hf-hessian-cpu",
         mf.set_convergence(1e-11, 1e-8);
         mf.set_init_guess(InitGuess::MINAO);
         mf.set_threads(s.threads());
-        mf.set_diis(8, 1);
-        mf.set_damping(0.);
+        mf.set_diis(12, 1);
+        mf.set_damping(0.15);
         return cpu::scf::Hessian<Method>{mf}.run(frame).hessian;
     };
     xt::xtensor<double, 2> h;
