@@ -7,6 +7,10 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
+// atv_perf run --case path.rest2-cpu --variant evaluate|attempt --threads 1
+// Same 49,152 atoms (16,384 trimers, 9 Å cutoff), AMD EPYC 9655, one compute thread.
+// Python Rest2 vs OpenMM 8.6.1.dev-b399af4 CPU custom forces, best of five alternating calls after warmup.
+// evaluate(x, .25): 40.691 vs 279.683 ms. attempt(x, y, 1, .25, 0): 93.804 vs 1113.032 ms.
 ATV_PERF_CASE(
     s, {"path.rest2-cpu", Backend::cpu, Scope::warm_e2e, "Typed REST2 on periodic trimers", {"evaluate", "attempt"}})
 {
