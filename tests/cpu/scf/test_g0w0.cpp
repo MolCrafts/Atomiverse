@@ -9,7 +9,7 @@ namespace
 {
 using namespace ATV::cpu::scf;
 
-TEST(G0W0, LinearizationIsOptIn)
+TEST(G0W0, ConstructorDefaultsToNonlinear)
 {
     const RHF rhf{BasisSet::STO3G};
     EXPECT_FALSE(G0W0<RHF>{rhf}.linearized());

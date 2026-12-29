@@ -93,13 +93,33 @@ each MO \(p\)
   \Sigma_{c,pp}(\varepsilon_p^{\mathrm{QP}})
 \]
 
-is solved to \(10^{-8}\) Ha. It has one root between each two neighbouring
+is solved by default to \(10^{-8}\) Ha. It has one root between each two neighbouring
 poles of the self-energy. Their pole strengths
 \(Z = 1/(1-\Sigma_c'(\omega))\) add up to one, and the reported level is the root
 with the largest. When two roots are about equally strong, a small change of the
 reference can exchange them; tighten the RHF gradient threshold for such levels
 (for example, call `rhf.set_convergence(1e-12, 1e-9)` before
 `rhf.calc_energy(frame)`).
+
+### Linearization at the reference energies
+
+For a first-order correction, set `linearized=True`. At each RHF energy
+\(\varepsilon_p\), the method evaluates the real correlation self-energy
+and its derivative in one pass over all orbitals and screening modes.
+
+\[
+Z_p = [1-\operatorname{Re}\Sigma'_{c,pp}(\varepsilon_p)]^{-1},
+\qquad
+E_p = \varepsilon_p + Z_p\operatorname{Re}\Sigma_{c,pp}(\varepsilon_p).
+\]
+
+For mode \(s\) and orbital \(m\), let \(d=\varepsilon_p-\varepsilon_m\pm\Omega_s\)
+with plus for occupied orbitals and minus for virtual orbitals.
+With squared transition coupling \(w\) and \(\eta=10^{-8}\) Ha, the terms are
+\(wd/(d^2+\eta^2)\) and \(w(\eta^2-d^2)/(d^2+\eta^2)^2\), respectively.
+The RHF exchange cancels. A nearby pole can make this expansion inaccurate
+even when the result is finite. A singular denominator for \(Z_p\) or a
+nonfinite linearization raises `RuntimeError`.
 
 ### Python example
 
@@ -110,7 +130,7 @@ and four-index integrals are held in memory.
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -123,19 +143,24 @@ atoms.insert("z", np.array([0.0, 0.74]))  # Å
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = scf.RHF("STO-3G", tol=1e-12)
+rhf = atv.scf.RHF("STO-3G")
+rhf.set_convergence(1e-11, 1e-9)
 rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
-result = scf.G0W0(rhf).run()
+result = atv.scf.G0W0(rhf).run()
 if not result.converged:
     raise RuntimeError("At least one quasiparticle root failed")
 print(result.qp_energy_ha, result.gap_ev)  # about [-0.597, 0.690] Ha and 35.008 eV
+assert result.z_factors is None
+linear = atv.scf.G0W0(rhf, linearized=True).run()
+print(linear.qp_energy_ha, linear.z_factors)  # Z ≈ 0.993475 for both orbitals
 ```
 
-The call leaves the RHF energy in the Frame. The read-only result lists
-`mf_energy_ha` and `qp_energy_ha` in the same orbital order. The HOMO
-index is `result.n_occ - 1` and the LUMO index is `result.n_occ`.
+Each call leaves the RHF energy in the Frame. The read-only result lists
+`mf_energy_ha` and `qp_energy_ha` in the same orbital order. The dimensionless
+`z_factors` follow the same order and describe the slope at the RHF energies.
+The HOMO index is `result.n_occ - 1` and the LUMO index is `result.n_occ`.
 In eV, `gap_ev` is LUMO minus HOMO, `ip_ev` is minus the HOMO and
 `ea_ev` reports the **signed LUMO energy**. A positive value here
 denotes an unbound electron.
@@ -153,6 +178,10 @@ Reference: `gw.gw_exact.GWExact` + `tdscf.dRPA` on the HF density (`dft.RKS` wit
 | IP \(-\varepsilon_H^{\mathrm{QP}}\) | **16.244045825851 eV** | 1e-4 eV | |
 | EA \(\varepsilon_L^{\mathrm{QP}}\) | **18.763538066829 eV** | 1e-4 eV | |
 | AC gap (`gw.GW`) | 35.007177297967 eV | — | ~0.4 meV off spectral |
+
+For the linearized calculation, PySCF 2.15.1 gives −0.596956895104 and
++0.689546527187 Ha with both Z factors equal to 0.993475372298.
+The absolute tolerances are 1e−7 Ha and 1e−6 for Z.
 
 The quasiparticle gap exceeds the RHF gap for this molecule.
 

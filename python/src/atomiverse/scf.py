@@ -238,11 +238,15 @@ Constructors
     ``tr_A`` and all ascending singlet poles ``omega_ha`` are in Hartree.
     A failed solve invalidates the reference until the next successful run.
 
-``G0W0(rhf)``
+``G0W0(rhf, linearized=False)``
     After ``rhf.calc_energy(frame)``, call ``G0W0(rhf).run()`` for the complete
     direct-RPA screened spectrum. Check ``G0W0Result.converged`` before
     reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
+    By default each level is the strongest nonlinear root and ``z_factors``
+    is None. With ``linearized=True``, the result includes dimensionless
+    ``z_factors`` at the RHF energies (broadening 1e-8 Hartree). A singular
+    or nonfinite linearization raises RuntimeError.
 
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
