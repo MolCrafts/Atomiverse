@@ -158,7 +158,7 @@ void Widom::sample(const Frame& frame)
 #ifdef ATV_HAS_MC
     if (mixture_)
     {
-        sample_mixture_(frame, nullptr);
+        sample_mixture_(*mixture_, frame, nullptr);
         return;
     }
 #endif

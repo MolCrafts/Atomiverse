@@ -72,20 +72,18 @@ void Widom::sample(const Frame& host, const Frame& sites)
 {
     if (!mixture_)
         throw std::invalid_argument("Widom: explicit sites require typed insertion");
-    sample_mixture_(host, &sites);
+    sample_mixture_(*mixture_, host, &sites);
 }
 
-void Widom::sample_mixture_(const Frame& host, const Frame* sites)
+void Widom::sample_mixture_(Mixture& model, const Frame& host, const Frame* sites)
 {
-    auto& model = *mixture_;
     if (!model.neighbor)
         throw std::invalid_argument("Widom: call set_neighbor with a NeighborList before sampling");
     const auto check = [this](const Frame& frame) {
         units::require_frame_units(frame, units::Style::lj);
         validate_snapshot_(frame);
-        for (bool periodic : frame.box.periodic())
-            if (!periodic)
-                throw std::invalid_argument("Widom: use a fully periodic box");
+        if (std::ranges::find(frame.box.periodic(), false) != frame.box.periodic().end())
+            throw std::invalid_argument("Widom: use a fully periodic box");
     };
     check(host);
     if (sites)
@@ -94,8 +92,10 @@ void Widom::sample_mixture_(const Frame& host, const Frame* sites)
         if (!sites->nlocal())
             throw std::invalid_argument("Widom: provide at least one insertion site");
         for (int d = 0; d < 3; ++d)
+        {
             if (sites->box.length(d) != host.box.length(d))
                 throw std::invalid_argument("Widom: host and sites must have the same box");
+        }
     }
 
     const int n = host.nlocal();
@@ -111,8 +111,10 @@ void Widom::sample_mixture_(const Frame& host, const Frame* sites)
         {
             const auto row = model.rows.find(types[i]);
             if (row == model.rows.end())
+            {
                 throw std::invalid_argument("Widom: supply a probe coefficient for host type " +
                                             std::to_string(types[i]));
+            }
             pairs.push_back(&row->second);
             interacting |= row->second.four_epsilon != 0;
         }
@@ -127,7 +129,9 @@ void Widom::sample_mixture_(const Frame& host, const Frame* sites)
     std::uniform_real_distribution<double> uniform;
     // Bound the extra list rows and trial-trial neighbors. One full list per
     // batch, then one traversal per site, with no host energy subtraction.
-    constexpr int max_batch = 16384;
+    // In small boxes a large cloud of sites would put quadratic numbers of
+    // irrelevant site-site pairs in the list. Scale it with the host count.
+    const int max_batch = std::clamp(n, 256, 16384);
     for (int start = 0; start < count;)
     {
         const int size = std::min(max_batch, count - start);
@@ -159,35 +163,7 @@ void Widom::sample_mixture_(const Frame& host, const Frame* sites)
         {
             FramePairs snapshot(combined, *model.neighbor);
             const NearestPairs neighbors(snapshot.context(), NeighborListMode::Full, model.reach, "Widom");
-#pragma omp parallel for schedule(static) if (device::team_for(size, 128) > 1)
-            for (int s = 0; s < size; ++s)
-            {
-                double energy = 0;
-                auto& force = batch.forces[start + s];
-                neighbors.for_each(n + s, [&](int j, double dx, double dy, double dz, double r2) {
-                    if (j >= n)
-                        return;
-                    const auto& pair = *pairs[j];
-                    if (pair.four_epsilon == 0 || r2 >= pair.cutoff_sq)
-                        return;
-                    if (r2 == 0)
-                    {
-                        energy = std::numeric_limits<double>::infinity();
-                        force.fill(std::numeric_limits<double>::quiet_NaN());
-                        return;
-                    }
-                    // U = 4ε q(q−1) − U(rc), q = (σ/r)^6. The constant
-                    // shift contributes nothing to −∇U on the probe.
-                    const double inv = 1 / r2;
-                    const double q = pair.sigma6 * inv * inv * inv;
-                    energy += pair.four_epsilon * q * (q - 1) - pair.shift;
-                    const double factor = 6 * pair.four_epsilon * q * (2 * q - 1) * inv;
-                    force[0] += factor * dx;
-                    force[1] += factor * dy;
-                    force[2] += factor * dz;
-                });
-                batch.energies[start + s] = energy;
-            }
+            evaluate_sites_(neighbors, pairs, start, size, batch);
         }
         start += size;
     }
@@ -205,5 +181,40 @@ void Widom::sample_mixture_(const Frame& host, const Frame* sites)
     n_insertions_ += count;
     model.last = std::move(batch);
     rng_ = rng;
+}
+
+void Widom::evaluate_sites_(const NearestPairs& neighbors, const std::vector<const Interaction*>& pairs, int start,
+                            int size, Trials& batch)
+{
+    const int n = static_cast<int>(pairs.size());
+#pragma omp parallel for schedule(static) if (device::team_for(size, 128) > 1)
+    for (int s = 0; s < size; ++s)
+    {
+        double energy = 0;
+        auto& force = batch.forces[start + s];
+        neighbors.for_each(n + s, [&](int j, double dx, double dy, double dz, double r2) {
+            if (j >= n)
+                return;
+            const auto& pair = *pairs[j];
+            if (pair.four_epsilon == 0 || r2 >= pair.cutoff_sq)
+                return;
+            if (r2 == 0)
+            {
+                energy = std::numeric_limits<double>::infinity();
+                force.fill(std::numeric_limits<double>::quiet_NaN());
+                return;
+            }
+            // U = 4ε q(q−1) − U(rc), q = (σ/r)^6. The constant
+            // shift contributes nothing to −∇U on the probe.
+            const double inv = 1 / r2;
+            const double q = pair.sigma6 * inv * inv * inv;
+            energy += pair.four_epsilon * q * (q - 1) - pair.shift;
+            const double factor = 6 * pair.four_epsilon * q * (2 * q - 1) * inv;
+            force[0] += factor * dx;
+            force[1] += factor * dy;
+            force[2] += factor * dz;
+        });
+        batch.energies[start + s] = energy;
+    }
 }
 } // namespace ATV::cpu

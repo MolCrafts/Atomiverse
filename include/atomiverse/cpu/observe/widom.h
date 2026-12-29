@@ -43,6 +43,10 @@ class Widom;
 namespace cpu
 {
 
+#ifdef ATV_HAS_MC
+class NearestPairs;
+#endif
+
 /// @brief Test-particle interaction model for Widom ΔU.
 enum class WidomPotential
 {
@@ -54,7 +58,7 @@ enum class WidomPotential
 
 /// @brief Widom insertion Observer — Frame-immutable free-energy estimator.
 ///
-/// Bind at MD or MC `end_of_step` (default), or call `sample(frame)` once on a
+/// Bind scalar models at MD or MC `end_of_step` (default), or call `sample(frame)` once on a
 /// fixed host. Standalone snapshots use reduced LJ units with k_B = 1.
 /// A driver sets the run unit system at build time.
 class Widom : public Observer
@@ -183,7 +187,9 @@ class Widom : public Observer
         Trials last;
     };
     std::optional<Mixture> mixture_;
-    void sample_mixture_(const Frame& host, const Frame* sites);
+    void sample_mixture_(Mixture& model, const Frame& host, const Frame* sites);
+    static void evaluate_sites_(const NearestPairs& neighbors, const std::vector<const Interaction*>& pairs, int start,
+                                int size, Trials& batch);
     [[nodiscard]] const Trials& last_trials_() const;
 #endif
 
