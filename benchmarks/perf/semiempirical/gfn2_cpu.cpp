@@ -10,6 +10,11 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
+// C384H769 doublet, AMD EPYC 9655, one thread, best of five alternating force calls.
+// atv_perf run --case semiempirical.gfn2-cpu --variant alkyl --size 384 --threads 1
+// Native 12.6951 s, Python GFN2(multiplicity=2).calc_forces 12.7236 s, both at tol 2e-9.
+// xtb 6.8.0 mol.xyz --gfn 2 --chrg 0 --uhf 1 --etemp 0 --grad --acc 0.0001
+// --iterations 500 --norestart --json --parallel 1 took 19.2440 s.
 ATV_PERF_CASE(s, {"semiempirical.gfn2-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
