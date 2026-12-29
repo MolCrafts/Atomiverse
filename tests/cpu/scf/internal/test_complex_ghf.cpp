@@ -6,6 +6,7 @@
 ///        against pinned PySCF values. No SCF.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <numbers>
@@ -217,7 +218,54 @@ TEST(ComplexGhf, PulayRetainsSmallIndependentErrors)
     auto b = zeros(2, 2);
     a(0, 0) = 1.;
     b(1, 1) = 1.;
-    const auto result = pulay({a, b}, {1.e-9 * a, 1.e-9 * b});
+    auto result = zeros(2, 2);
+    const std::array<ComplexMatrix, 2> errors{1.e-9 * a, 1.e-9 * b};
+    pulay(std::array{a, b}, errors, result);
     EXPECT_NEAR(result(0, 0).real(), .5, 1e-14);
     EXPECT_NEAR(result(1, 1).real(), .5, 1e-14);
+}
+
+TEST(HermitianDiis, NextReusesFockAcrossWindowRollover)
+{
+    using namespace cpu::scf::internal;
+    HermitianDiis mixer;
+    mixer.reset(10);
+    auto f = zeros(10, 10);
+    auto p = zeros(10, 10);
+    auto s = zeros(10, 10);
+    const auto* storage = f.data();
+    p(0, 0) = 1.;
+    for (int i = 0; i < 10; ++i)
+        s(i, i) = 1.;
+    // P selects the first orbital. Each coupling gives a distinct orthogonal
+    // commutator with squared norm two, hence equal weights on the last eight.
+    for (int i = 1; i <= 9; ++i)
+    {
+        f.fill(0.);
+        f(0, i) = {0., 1.};
+        f(i, 0) = {0., -1.};
+        mixer.next(f, p, s);
+        EXPECT_EQ(f.data(), storage);
+    }
+    EXPECT_EQ(f(0, 1), 0.);
+    for (int i = 2; i <= 9; ++i)
+    {
+        EXPECT_NEAR(f(0, i).imag(), .125, 1e-14);
+        EXPECT_EQ(f(i, 0), std::conj(f(0, i)));
+    }
+}
+
+TEST(HermitianDiis, NextKeepsNewestFockForSingularHistory)
+{
+    using namespace cpu::scf::internal;
+    HermitianDiis mixer;
+    mixer.reset(2);
+    auto f = zeros(2, 2);
+    auto identity = zeros(2, 2);
+    identity(0, 0) = identity(1, 1) = 1.;
+    // Diagonal Focks commute with P = S = I. The entire Gram block vanishes.
+    mixer.next(f, identity, identity);
+    f(0, 0) = 3.;
+    mixer.next(f, identity, identity);
+    EXPECT_EQ(f(0, 0), 3.);
 }

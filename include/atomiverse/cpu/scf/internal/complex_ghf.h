@@ -7,7 +7,9 @@
 ///   gradient and no density fitting: the direct build streams shell quartets.
 #pragma once
 
+#include <array>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -81,12 +83,8 @@ double real_trace_ji(const ComplexMatrix& h, const ComplexMatrix& p);
 /// @brief Solve H v = ε M v. Refuses a metric eigenvalue at or below `tol`.
 GenEigen eigh_generalized(const ComplexMatrix& h, const ComplexMatrix& m, double tol);
 
-/// @brief Commutator F P S − S P F.
-ComplexMatrix commutator(const ComplexMatrix& f, const ComplexMatrix& p, const ComplexMatrix& s);
-
-/// @brief CDIIS mix of Hermitian Fock matrices.
-///        A singular Pulay matrix returns the last Fock.
-ComplexMatrix pulay(const std::vector<ComplexMatrix>& fock, const std::vector<ComplexMatrix>& error);
+/// @brief Mix one window of Hermitian Focks into out, retaining the newest on singular histories.
+void pulay(std::span<const ComplexMatrix> fock, std::span<const ComplexMatrix> error, ComplexMatrix& out);
 
 /// @brief Spherical transform cᵀ M c.
 RealMatrix sandwich(const RealMatrix& m, const RealMatrix& c2s);
@@ -95,15 +93,21 @@ RealMatrix sandwich(const RealMatrix& m, const RealMatrix& c2s);
 class HermitianDiis
 {
   public:
-    /// @brief Push one Fock and residual. Returns the mixed Fock.
-    /// @param fock Fock matrix [Hartree].
-    /// @param error Commutator residual, same shape as `fock`.
-    /// @return `fock` until two vectors are stored.
-    ComplexMatrix next(const ComplexMatrix& fock, const ComplexMatrix& error);
+    static constexpr int window = 8;
+
+    /// @brief Clear the history and size its square matrices for n spinors.
+    void reset(int n);
+
+    /// @brief Save the unmixed Fock and F P S − S P F, then mix in place.
+    /// @param fock Hermitian Fock matrix [Hartree].
+    /// @param density Spinor density P.
+    /// @param overlap Spinor overlap S.
+    void next(ComplexMatrix& fock, const ComplexMatrix& density, const ComplexMatrix& overlap);
 
   private:
-    std::vector<ComplexMatrix> fock_;
-    std::vector<ComplexMatrix> error_;
+    std::array<ComplexMatrix, window> fock_;
+    std::array<ComplexMatrix, window> error_;
+    int count_ = 0;
 };
 
 /// @brief One complex-GHF SCF state. The driver walks it; this type

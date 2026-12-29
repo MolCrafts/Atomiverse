@@ -681,6 +681,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
     // core Hamiltonian (dhf.init_guess_by_1e).
     v_nuc = pack.V_nuc;
     F = H;
+    diis.reset(n4);
     diagonalize();
     density();
 }
@@ -704,7 +705,7 @@ void DhfCycle::fock()
 void DhfCycle::mix()
 {
     // hf.get_fock with DIIS: extrapolate F on the [F, P] commutator.
-    F = diis.next(F, commutator(F, P, S4));
+    diis.next(F, P, S4);
 }
 
 void DhfCycle::diagonalize()

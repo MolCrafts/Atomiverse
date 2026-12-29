@@ -14,11 +14,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
-#include "atomiverse/cpu/linalg/pulay.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
@@ -34,7 +34,6 @@ namespace
 
 using Cplx = std::complex<double>;
 using CMat = ComplexMatrix;
-constexpr std::size_t diis_window = 8;
 constexpr double one[] = {1., 0.};
 constexpr double zero[] = {0., 0.};
 
@@ -242,40 +241,45 @@ GenEigen eigh_generalized(const CMat& H_in, const CMat& M_in, double tol)
     return out;
 }
 
-CMat commutator(const CMat& F, const CMat& P, const CMat& S) { return mul(mul(F, P), S) - mul(mul(S, P), F); }
-
-CMat pulay(const std::vector<CMat>& F, const std::vector<CMat>& E)
+void pulay(std::span<const CMat> fock, std::span<const CMat> error, CMat& out)
 {
-    const int m = static_cast<int>(F.size());
-    RealMatrix gram = xt::zeros<double>({m, m});
+    constexpr int capacity = HermitianDiis::window + 1;
+    if (fock.empty() || fock.size() != error.size() || fock.size() > HermitianDiis::window)
+        throw std::invalid_argument("Pulay: invalid history length");
+    if (out.shape(0) != out.shape(1))
+        throw std::invalid_argument("Pulay: expected a square output matrix");
+    const int m = static_cast<int>(fock.size());
+    const int n = m + 1;
+    // Same bordered system as linalg::pulay_coefficients, with bounded LAPACK
+    // storage. An absolute pivot cutoff would discard small independent errors.
+    double matrix[capacity * capacity]{};
+    double rhs[capacity]{};
+    int pivots[capacity];
     for (int i = 0; i < m; ++i)
+    {
+        if (fock[i].shape() != out.shape() || error[i].shape() != out.shape() || fock[i].data() == out.data())
+            throw std::invalid_argument("Pulay: expected matching matrices and separate output storage");
         for (int j = 0; j <= i; ++j)
-            gram(i, j) = gram(j, i) = frobenius_re(E[i], E[j]);
-    // The Gram entries shrink quadratically near convergence. A fixed
-    // absolute pivot cutoff would turn off mixing even for orthogonal errors.
-    RealVector coefficients;
-    try
-    {
-        coefficients = linalg::pulay_coefficients(gram);
-    }
-    catch (const std::runtime_error&)
-    {
-        // A singular history cannot define a unique extrapolation.
-        return F.back();
-    }
-    const int nr = static_cast<int>(F[0].shape(0));
-    CMat out = zeros(nr, nr);
-    for (int i = 0; i < m; ++i)
-    {
-        const double c = coefficients(i);
-        for (int p = 0; p < nr; ++p)
         {
-            for (int q = 0; q < nr; ++q)
-                out(p, q) += c * F[static_cast<std::size_t>(i)](p, q);
+            const double value = frobenius_re(error[i], error[j]);
+            if (!std::isfinite(value))
+                throw std::invalid_argument("Pulay: residual inner products must be finite");
+            matrix[i * n + j] = matrix[j * n + i] = value;
         }
+        matrix[i * n + m] = matrix[m * n + i] = -1.;
     }
+    rhs[m] = -1.;
+    if (cxxlapack::gesv<int>(n, 1, matrix, n, pivots, rhs, n) != 0 ||
+        !std::all_of(rhs, rhs + m, [](double x) { return std::isfinite(x); }))
+    {
+        std::copy(fock.back().begin(), fock.back().end(), out.begin());
+        return;
+    }
+    out.fill(0.);
+    for (int i = 0; i < m; ++i)
+        for (std::size_t k = 0; k < out.size(); ++k)
+            out.data()[k] += rhs[i] * fock[i].data()[k];
     hermitize(out);
-    return out;
 }
 
 RealMatrix sandwich(const RealMatrix& M, const RealMatrix& c2s)
@@ -307,18 +311,48 @@ RealMatrix sandwich(const RealMatrix& M, const RealMatrix& c2s)
     return out;
 }
 
-ComplexMatrix HermitianDiis::next(const ComplexMatrix& fock, const ComplexMatrix& error)
+void HermitianDiis::reset(int n)
 {
-    fock_.push_back(fock);
-    error_.push_back(error);
-    if (fock_.size() > diis_window)
+    if (n <= 0)
+        throw std::invalid_argument("HermitianDiis: spinor count must be positive");
+    count_ = 0;
+    for (int i = 0; i < window; ++i)
     {
-        fock_.erase(fock_.begin());
-        error_.erase(error_.begin());
+        fock_[i].resize({n, n});
+        error_[i].resize({n, n});
     }
-    if (fock_.size() < 2)
-        return fock;
-    return pulay(fock_, error_);
+}
+
+void HermitianDiis::next(CMat& fock, const CMat& density, const CMat& overlap)
+{
+    if (fock.size() == 0 || fock.shape() != fock_.front().shape() || density.shape() != fock.shape() ||
+        overlap.shape() != fock.shape())
+        throw std::invalid_argument("HermitianDiis: incompatible spinor matrix dimensions");
+    if (count_ == window)
+    {
+        std::ranges::rotate(fock_, fock_.begin() + 1);
+        std::ranges::rotate(error_, error_.begin() + 1);
+    }
+    else
+        ++count_;
+
+    // Use the incoming history slot as scratch for FP and SP before storing
+    // the raw Fock. BLAS sees transposed row-major matrices, so reverse A,B.
+    auto& saved = fock_[count_ - 1];
+    auto& error = error_[count_ - 1];
+    const int n = static_cast<int>(fock.shape(0));
+    const auto product = [&](const CMat& a, const CMat& b, CMat& out, const double* alpha, const double* beta) {
+        zgemm_("N", "N", &n, &n, &n, alpha, reinterpret_cast<const double*>(b.data()), &n,
+               reinterpret_cast<const double*>(a.data()), &n, beta, reinterpret_cast<double*>(out.data()), &n);
+    };
+    constexpr double minus_one[] = {-1., 0.};
+    product(fock, density, saved, one, zero);
+    product(saved, overlap, error, one, zero);
+    product(overlap, density, saved, one, zero);
+    product(saved, fock, error, minus_one, one);
+    std::copy(fock.begin(), fock.end(), saved.begin());
+    if (count_ > 1)
+        pulay(std::span(fock_).first(count_), std::span(error_).first(count_), fock);
 }
 
 Spnucsp int1e_spnucsp(const ShellList& shells, const AtomList& atoms)
@@ -520,7 +554,7 @@ struct ComplexGhfCycle
                /*compute_pvp=*/x2c),
           // Budget at most one CDIIS history for reuse across Fock builds.
           // Each pair holds two complex (2n x 2n) matrices for n spatial AOs.
-          jk(pack.view(), diis_window * 2 * 4 * sizeof(Cplx) * pack.S.size())
+          jk(pack.view(), HermitianDiis::window * 2 * 4 * sizeof(Cplx) * pack.S.size())
     {
         n_elec = pack.n_electrons;
         const int nao = pack.n_basis;
@@ -529,6 +563,7 @@ struct ComplexGhfCycle
             throw std::invalid_argument("complex_ghf: electron count " + std::to_string(n_elec) + " does not fit in " +
                                         std::to_string(2 * nao) + " spinors");
         }
+        diis.reset(2 * nao);
         P = zeros(2 * nao, 2 * nao);
         fock_occupied = zeros(2 * nao, n_elec);
         gradient = zeros(2 * nao - n_elec, n_elec);
@@ -596,7 +631,7 @@ double complex_ghf_cycle_residual(const ComplexGhfCycle& c) { return c.residual;
 void complex_ghf_cycle_mix(ComplexGhfCycle& c)
 {
     // hf.get_fock with DIIS: extrapolate F on the [F, P] commutator.
-    c.F = c.diis.next(c.F, commutator(c.F, c.P, c.S));
+    c.diis.next(c.F, c.P, c.S);
 }
 
 void complex_ghf_cycle_diagonalize(ComplexGhfCycle& c)
