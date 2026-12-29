@@ -249,8 +249,23 @@ struct ObcWalk
             auto screen = [&]<bool derivative>(int i, int j, double r, double r2) {
                 const auto& a = self.types_[type[i]];
                 const auto& b = self.types_[type[j]];
-                double ij = obc_screen<derivative, obc1>(a.offset, b.scaled, r);
-                double ji = obc_screen<derivative, obc1>(b.offset, a.scaled, r);
+                const double inv_r = 1 / r;
+                auto directed = [&](double offset, double scaled) {
+                    const double lower = r - scaled;
+                    if (lower < offset)
+                        return obc_screen<derivative, obc1>(offset, scaled, r);
+                    // For disjoint spheres L = r - s and U = r + s. Substituting
+                    // into the integral gives T = p/2 + log(L/U)/(4r), p = s/(LU).
+                    // Its negative derivative is (T + s*p*p)/r.
+                    const double upper = r + scaled;
+                    const double p = scaled / (lower * upper);
+                    const double integral = 0.5 * p + 0.25 * inv_r * std::log(lower / upper);
+                    if constexpr (derivative)
+                        return (integral + scaled * p * p) * inv_r;
+                    return integral;
+                };
+                double ij = directed(a.offset, b.scaled);
+                double ji = directed(b.offset, a.scaled);
                 if constexpr (neck)
                 {
                     const auto& pair =
