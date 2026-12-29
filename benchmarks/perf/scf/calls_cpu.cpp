@@ -21,6 +21,7 @@
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/g0w0.h"
+#include "atomiverse/cpu/scf/gf2.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/tdhf.h"
@@ -317,6 +318,12 @@ ATV_CALL("cvs-eom-ip-ccsd", waters, 2, {
 ATV_CALL("g0w0", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return G0W0{hf}.run().ip_ev;
+});
+ATV_CALL("gf2", waters, 5, {
+    auto hf = rhf();
+    hf.set_convergence(1e-11, 1e-9);
+    const auto reference = solved(std::move(hf), frame);
+    return GF2{reference}.solve().gap_ev;
 });
 
 // Charges and surroundings

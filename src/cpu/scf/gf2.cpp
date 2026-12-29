@@ -11,10 +11,11 @@
 #include <utility>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/rhf.h"
@@ -122,51 +123,65 @@ SelfEnergy self_energy(const RealVector& eps, std::size_t occupied, const xt::xt
     return {std::move(d), std::move(vt)};
 }
 
-/// Diagonalize the lower triangle in place. Check each eigenpair with
-/// two rectangular products per block, O(n_mo * dimension^2) overall.
+/// For H = Q T Q^T and T Z = Z diag(w), only the physical rows of Q Z
+/// enter the residues. Apply the reflectors to the row selector P first:
+/// (P Q) Z costs O(n * dim^2) instead of a cubic full back transformation.
 void diagonalize(const RealVector& eps, const SelfEnergy& se, RealVector& w, RealMatrix& u)
 {
     const int n = static_cast<int>(eps.size());
     const int m = static_cast<int>(se.energy.size());
     const int dim = n + m;
-    const auto& vt = se.coupling_transpose;
-    const int stride = static_cast<int>(vt.shape(0));
+    RealMatrix h = xt::zeros<double>({dim, dim});
     for (int p = 0; p < n; ++p)
     {
-        u(p, p) = eps(p);
+        h(p, p) = eps(p);
         if (m > 0)
-            std::copy_n(&vt(0, p), m, &u(n, p));
+            std::copy_n(&se.coupling_transpose(0, p), m, &h(n, p));
     }
     for (int k = 0; k < m; ++k)
-        u(n + k, n + k) = se.energy[k];
-    if (xt::lapack::syevd(u, 'V', 'L', w) != 0)
+        h(n + k, n + k) = se.energy[k];
+
+    const int lwork = 1 + 4 * dim + dim * dim;
+    const int liwork = 3 + 5 * dim;
+    auto work = RealVector::from_shape({static_cast<std::size_t>(lwork)});
+    std::vector<int> iwork(liwork);
+    std::vector<double> off(dim), tau(dim);
+    int info = 0;
+    dsytrd_("L", &dim, h.data(), &dim, w.data(), off.data(), tau.data(), work.data(), &lwork, &info);
+    if (info)
+        throw std::runtime_error("GF2::solve: Dyson tridiagonal reduction failed");
+
+    const auto diagonal = w;
+    const auto adjacent = off;
+    auto z = RealMatrix::from_shape({w.size(), w.size()});
+    dstedc_("I", &dim, w.data(), off.data(), z.data(), &dim, work.data(), &lwork, iwork.data(), &liwork, &info);
+    if (info)
         throw std::runtime_error("GF2::solve: Dyson eigensolve failed");
 
-    constexpr int block = 64;
-    RealMatrix r = xt::zeros<double>({w.size(), static_cast<std::size_t>(std::min(block, dim))});
-    for (int start = 0; start < dim; start += block)
+    // Orthogonal invariance: ||H Q z - w Q z|| = ||T z - w z||.
+    for (int q = 0; q < dim; ++q)
     {
-        const int cols = std::min(block, dim - start);
-        if (m > 0)
+        double norm2 = 0.0;
+        for (int i = 0; i < dim; ++i)
         {
-            using linalg::internal::gemm;
-            gemm('T', 'N', n, cols, m, 1.0, vt.data(), stride, &u(n, start), dim, 0.0, r.data(), dim);
-            gemm('N', 'N', m, cols, n, 1.0, vt.data(), stride, &u(0, start), dim, 0.0, &r(n, 0), dim);
+            double residual = (diagonal(i) - w(q)) * z(i, q);
+            if (i > 0)
+                residual += adjacent[i - 1] * z(i - 1, q);
+            if (i + 1 < dim)
+                residual += adjacent[i] * z(i + 1, q);
+            norm2 += residual * residual;
         }
-        for (int j = 0; j < cols; ++j)
-        {
-            const int q = start + j;
-            double norm2 = 0.0;
-            for (int i = 0; i < dim; ++i)
-            {
-                const double diagonal = i < n ? eps(i) : se.energy[i - n];
-                const double residual = r(i, j) + (diagonal - w(q)) * u(i, q);
-                norm2 += residual * residual;
-            }
-            if (!std::isfinite(norm2) || norm2 > 1e-18)
-                throw std::runtime_error("GF2::solve: Dyson residual exceeds 1e-9 Hartree");
-        }
+        if (!std::isfinite(norm2) || norm2 > 1e-18)
+            throw std::runtime_error("GF2::solve: Dyson residual exceeds 1e-9 Hartree");
     }
+
+    RealMatrix rows = xt::zeros<double>({n, dim});
+    for (int p = 0; p < n; ++p)
+        rows(p, p) = 1.0;
+    dormtr_("R", "L", "N", &n, &dim, h.data(), &dim, tau.data(), rows.data(), &n, work.data(), &lwork, &info);
+    if (info)
+        throw std::runtime_error("GF2::solve: Dyson orbital projection failed");
+    linalg::internal::gemm('N', 'N', n, dim, dim, 1.0, rows.data(), n, z.data(), dim, 0.0, u.data(), n);
 }
 
 /// Galitskii–Migdal correlation at the HF cut, equal to canonical MP2.
@@ -218,10 +233,10 @@ GF2Result GF2<Method>::solve() const
     const auto se = self_energy(
         eps, occupied, pack.ERI.size() ? ao2mo_full(pack.ERI, c, nmo) : ao2mo_full(pack.eri_working(), c, nmo));
     const auto dim = n + se.energy.size();
-    // DSYEVD with eigenvectors requires 1 + 6D + 2D^2 work elements.
-    if (1 + 6 * dim + 2 * dim * dim > limit)
+    // DSTEDC with tridiagonal eigenvectors requires 1 + 4D + D^2 work elements.
+    if (1 + 4 * dim + dim * dim > limit)
         throw std::length_error("GF2::solve: uncompressed Dyson workspace exceeds LAPACK index range");
-    RealMatrix u = xt::zeros<double>({dim, dim});
+    auto u = RealMatrix::from_shape({n, dim});
     auto w = RealVector::from_shape({dim});
     diagonalize(eps, se, w, u);
 
