@@ -237,6 +237,8 @@ class MD:
         (the same scheme with a full, shearable cell matrix) *replace* the
         plain integrator — they integrate, thermostat and barostat in one
         step, so do not add a separate thermostat or barostat with them.
+        ``RigidNVT`` integrates all sites as rigid bodies in a fixed cell.
+        It has its own thermostat and uses the Frame's ``atoms.body_id``.
         ``NvtSllod`` likewise replaces the plain integrator and already
         thermostats peculiar velocities. Do not add a thermostat beside it.
         It runs on CPU and CUDA. The MPI launcher cannot carry it.
@@ -271,13 +273,14 @@ class MD:
             _cpp.NoseHooverNH,
             _cpp.ParrinelloRahmanNPT,
             _cpp.NvtSllod,
+            _cpp.RigidNVT,
         ):
             raise TypeError(
                 f"set_integrator expects VelocityVerlet, Brownian, NVELimit, NoseHooverNH, "
-                f"ParrinelloRahmanNPT, NvtSllod, or GearPC, got "
+                f"ParrinelloRahmanNPT, NvtSllod, RigidNVT, or GearPC, got "
                 f"{type(component).__name__}"
             )
-        if type(component) in (_cpp.Brownian, _cpp.NVELimit) and self.device != "cpu":
+        if type(component) in (_cpp.Brownian, _cpp.NVELimit, _cpp.RigidNVT) and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires MD(device='cpu')")
         if gear_pc:
             self._require_same_device("GearPC", _GEAR_PC_TYPES[type(component)])
@@ -299,7 +302,10 @@ class MD:
         # takes an outside barostat.
         nh = type(component) is _cpp.NoseHooverNH
         pr = type(component) is _cpp.ParrinelloRahmanNPT
-        thermostats = type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
+        rigid = type(component) is _cpp.RigidNVT
+        if rigid and (self._deforming or getattr(self, "_barostatted", False)):
+            raise ValueError("RigidNVT requires a fixed box")
+        thermostats = rigid or type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
         barostats = pr or (nh and component.tau_P > 0)
         sllod = type(component) is _cpp.NvtSllod
         if self._deforming and (barostats or sllod):
@@ -324,6 +330,7 @@ class MD:
         self._integrator_thermostats = thermostats
         self._integrator_barostats = barostats
         self._nvt_sllod = sllod
+        self._rigid_nvt = rigid
         self._gear_pc = gear_pc
         self._built = False
         return self
@@ -347,6 +354,9 @@ class MD:
         set on one driver. A thermostat never
         joins ``NvtSllod`` or an NPT integrator, which already thermostat.
 
+        ``TempRescale`` corrects the whole system every N completed steps.
+        It uses no timestep and requires a local CPU run.
+
         On CPU and CUDA, ``NoseHoover``, ``Langevin`` and ``CSVR`` use the
         timestep published by the integrator. Langevin scales its random
         force with the full ``VelocityVerlet`` step or the outer rRESPA step.
@@ -366,8 +376,13 @@ class MD:
                 "set_barostat(BerendsenBarostat) for the split recipe, or "
                 "NoseHooverNH with tau_T = 0 for NPH)"
             )
-        if type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
-            raise TypeError(f"set_thermostat expects NoseHoover, Langevin, or CSVR, got {type(component).__name__}")
+        if type(component) is _cpp.TempRescale:
+            if self.device != "cpu":
+                raise ValueError("TempRescale requires MD(device='cpu')")
+        elif type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
+            raise TypeError(
+                f"set_thermostat expects TempRescale, NoseHoover, Langevin, or CSVR, got {type(component).__name__}"
+            )
         self._thermostatted = True
         self._cpp.set_thermostat(component)
         self._built = False
@@ -376,7 +391,7 @@ class MD:
     def set_run_span(self, nfirst: int, nlast: int) -> MD:
         """Fix the temperature ramp to ``[nfirst, nlast]`` before the first chunk.
 
-        Applies to the ``Langevin`` thermostat and the ``NoseHooverNH``
+        Applies to ``TempRescale``, ``Langevin`` and the ``NoseHooverNH``
         ``T_stop`` ramp. Continuation keeps the step counter (both
         devices), so one cool is many ``run(chunk)`` calls on one driver and
         the span is the whole cool. Without it the first ``run(n)`` sets
@@ -416,6 +431,8 @@ class MD:
         its timestep overrides *dt*. Keep 1 + rate*t positive for engineering
         compression. Only one component may control the box.
         """
+        if getattr(self, "_rigid_nvt", False):
+            raise ValueError("RigidNVT requires a fixed box")
         if (
             self._deforming
             or getattr(self, "_barostatted", False)
@@ -442,6 +459,8 @@ class MD:
         Pressure targets are in the run's pressure unit (metal: bar,
         real: atm; positive means compressive).
         """
+        if getattr(self, "_rigid_nvt", False):
+            raise ValueError("RigidNVT requires a fixed box")
         if type(component) is not _cpp.BerendsenBarostat:
             raise TypeError(f"set_barostat expects BerendsenBarostat, got {type(component).__name__}")
         if self._deforming:
@@ -493,6 +512,12 @@ class MD:
         Register each density profile instance only once per driver.
         Species density requires a local CPU driver.
         Register one FixWallReflect per nonperiodic face for specular reflection after drift.
+
+        ``DipoleElectrodeJoint(eta, alpha_by_type)`` writes electrode charges
+        before force evaluation. For moving electrodes, call
+        ``joint.set_rebuild_matrix_every_step(True)`` before registration.
+        The periodic constructor with beta, cutoff and accuracy always
+        rebuilds. Read ``joint.last_mu`` in ascending atom tag order.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -601,6 +626,10 @@ class MD:
         raises ``TypeError`` listing the accepted types, including both LJ
         wall styles.
 
+        Register one ``atv.bias.ABF`` to estimate the radial mean force on an
+        unconstrained pair. It reads conservative forces after the force
+        phase and applies feedback before drives and Langevin noise.
+
         ``FixSetForce`` replaces selected axes before each Verlet kick. Use
         None to preserve a component and read original_force for the incoming sum.
 
@@ -611,6 +640,11 @@ class MD:
         redistribution and constraint corrections. This also applies before
         the first half-kick. Omit ``type_id`` to project all owned atoms or
         supply a positive value to select atoms by their current ``type_id``.
+
+        Use ``FixWallRegion`` for a fixed harmonic sphere or infinite cylinder
+        on one rank. Its ``last_reaction`` is the vector force on the wall.
+        Edits to ``atoms.group_mask`` between Verlet runs take effect before
+        the next half-kick if all components accept identity changes.
 
         Register one ``FixWallLJ93``, ``FixWallLJ126`` or ``FixWallMorse``
         per plane. MD keeps
@@ -919,10 +953,12 @@ _MD_EVALUATORS = (
     _cpp.FixSetForce,
     _cpp.FixSMD,
     _cpp.FixSpringSelf,
+    _cpp.FixSpringTether,
     _cpp.FixViscous,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
     _cpp.FixWallMorse,
+    _cpp.FixWallRegion,
     _cpp.PairCoulSoft,
     _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,

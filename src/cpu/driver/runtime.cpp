@@ -33,6 +33,12 @@
 #include <mpi.h>
 #endif
 
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_PATH)
+#include "atomiverse/cpu/bias/abf.h"
+#include "atomiverse/cpu/bias/metadynamics.h"
+#include "atomiverse/cpu/bias/metadynamics_1d.h"
+#endif
+
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
@@ -44,6 +50,35 @@ namespace ATV::cpu
 
 namespace
 {
+
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_PATH)
+// ABF projects the complete, unbiased forces. Count resolved operations,
+// since a component can be bound more than once in the same plan.
+void check_adaptive_biases(const Plan<cpu::Component>& plan)
+{
+    bool has_abf = false;
+    bool other_adaptive = false;
+    for (const auto& slot : plan.slots)
+    {
+        for (const auto& op : slot.ops)
+        {
+            const auto* term = dynamic_cast<const Bias*>(op.component);
+            if (dynamic_cast<const bias::ABF*>(term))
+            {
+                if (has_abf || slot.phase != slot_of(ATV::md::Phase::post_force))
+                    throw std::invalid_argument("ABF: register once in MD post_force");
+                has_abf = true;
+            }
+            else if (dynamic_cast<const bias::Metadynamics1D*>(term) || dynamic_cast<const bias::Metadynamics*>(term))
+            {
+                other_adaptive = true;
+            }
+        }
+    }
+    if (has_abf && other_adaptive)
+        throw std::invalid_argument("ABF: cannot combine with another adaptive bias");
+}
+#endif
 
 std::int64_t steady_ns(std::chrono::steady_clock::time_point t) noexcept
 {
@@ -1174,6 +1209,10 @@ void Runtime::build_plan(const Plan<cpu::Component>& plan)
         plan, *frame_, context_.units,
         [](const PairCoulCut& pair) { return std::pair{pair.s14_ == 0, pair.coulomb_}; });
 #endif
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_PATH)
+    if (plan.kind == PhaseKind::MD)
+        check_adaptive_biases(plan);
+#endif
     BuildContext ctx{context_, *frame_};
     std::vector<cpu::Component*> acquired;
     try
@@ -1186,8 +1225,7 @@ void Runtime::build_plan(const Plan<cpu::Component>& plan)
             {
                 if (const auto* bias = dynamic_cast<const Bias*>(c); bias && bias->requires_md_history())
                 {
-                    throw std::invalid_argument(c->name() + ": use MD as the top-level driver to reserve hill "
-                                                            "history");
+                    throw std::invalid_argument(c->name() + ": use MD as the top-level driver for bias history");
                 }
             }
             if (multi_rank_dd(context_) && c->requires_full_frame())

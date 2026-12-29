@@ -25,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
@@ -510,9 +511,11 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
 template <class Estimator>
 void bind_widom(nb::module_& m, const char* name)
 {
-    nb::class_<Estimator>(m, name,
-                          "Single-species snapshot insertion in reduced lj units (kB = 1). "
-                          "Use one estimator per sampling thread.")
+    nb::class_<Estimator> estimator(m, name,
+                                    "Snapshot insertion in reduced lj units (kB = 1). "
+                                    "Temperature must be finite and strictly positive. "
+                                    "Use one estimator per sampling thread.");
+    estimator
         .def(nb::init<double, double, double, double, int, std::uint64_t>(), nb::arg("temperature"), nb::arg("epsilon"),
              nb::arg("sigma"), nb::arg("cutoff"), nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
              "Cut-and-shifted Lennard-Jones interaction.")
@@ -540,6 +543,38 @@ void bind_widom(nb::module_& m, const char* name)
                      "Excess chemical potential in reduced energy units, NaN "
                      "until a finite insertion energy is sampled.")
         .def_prop_ro("n_insertions", &Estimator::n_insertions, "Total attempts, including overlaps.");
+    if constexpr (std::is_same_v<Estimator, cpu::Widom>)
+    {
+        estimator
+            .def(nb::init<double, int, const std::vector<LJTypeCoeff>&, double, int, std::uint64_t>(),
+                 nb::arg("temperature"), nb::arg("probe_type"), nb::arg("coeffs"), nb::arg("cutoff"),
+                 nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
+                 "Shifted LJ probe with explicit symmetric coefficients for every occupied host type.")
+            .def_prop_ro("probe_type", &Estimator::probe_type, "Force-field type of the inserted probe.")
+            .def_prop_ro("coeffs", &Estimator::coeffs, nb::rv_policy::copy,
+                         "Explicit probe-host rows in input order, including optional cutoff overrides.")
+            .def(
+                "set_neighbor",
+                [](Estimator& self, const cpu::task::NeighborListParams& p) {
+                    self.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
+                },
+                nb::arg("neighbor"), "Register a list covering all pair cutoffs without its skin.")
+            .def(
+                "sample",
+                [](Estimator& self, const nb::object& host, const nb::object& sites) {
+                    auto host_ref = borrow_molpy_frame(host);
+                    auto sites_ref = borrow_molpy_frame(sites);
+                    const auto frame = cpu::internal::materialize(*host_ref, cpu::internal::EmptyHost::allow);
+                    const auto points = cpu::internal::materialize(*sites_ref, cpu::internal::EmptyHost::allow);
+                    nb::gil_scoped_release release;
+                    self.sample(frame, points);
+                },
+                nb::arg("host"), nb::arg("sites"), "Sample one trial per site without drawing random numbers.")
+            .def_prop_ro("trial_energies", &Estimator::trial_energies, "Last typed insertion energies in site order.")
+            .def_prop_ro("trial_weights", &Estimator::trial_weights, "Last typed Boltzmann weights in site order.")
+            .def_prop_ro("trial_forces", &Estimator::trial_forces,
+                         "Last forces on probes, NaN at repulsive coincidences.");
+    }
 }
 
 } // namespace

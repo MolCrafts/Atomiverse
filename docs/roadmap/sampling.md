@@ -35,12 +35,12 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Python harmonic window for aligned RMSD | ✓ | ○ | Tagged reference Frame in Evaluate and MD. OpenMM pins. |
 | Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in [`sampling/rmsd`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/rmsd). |
-| Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics) |
-| REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) |
+| Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics) Tagged aligned RMSD has analytic pins for both height laws, energy, forces and all six virial components. [evidence](../../python/tests/test_bias.py) |
+| REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) [evidence](../../python/tests/test_rest2.py) |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |
 | H-REMD (λ ladder) | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |
-| Multi-walker / OPES / ABF | ○ | ○ | |
+| Multi-walker / OPES / ABF | ◐ | ○ | Single-rank distance ABF with analytic harmonic and free pair pins. Multi-walker and OPES remain open. [evidence](../../tests/cpu/bias/test_abf.cpp) |
 
 ## 3. Free energy
 
@@ -50,5 +50,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | FEP (same soft-core path) | ✓ | ✓ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/free-energy) |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
 | Widom insertion | ✓ | ◐ | Snapshots in reduced LJ units on CPU and CUDA (`Widom.sample`); end-of-step observer on CPU only. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/widom_snapshot.py) |
+| Widom insertion in LJ mixtures | ✓ | ○ | Explicit probe–host rows and per-site insertion energies, forces and weights on snapshots. [evidence](../../python/tests/test_widom.py) |
 | Bidirectional endpoint work records | ✓ | ✓ | Two fixed-topology Evaluate instances, signed work pinned to OpenMM Reference and the harmonic oscillator partition function |
+| Nonequilibrium switching work | ✓ | ○ | [evidence](../../python/tests/test_perturbation.py) |
 | MBAR / absolute solvation / BAR campaigns | ○ | ○ | |

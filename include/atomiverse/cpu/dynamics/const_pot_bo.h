@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -266,6 +267,10 @@ class ConstPotBO : public cpu::Component
     void set_xy_image_range(int range);
     /// @brief Half-range of the explicit \(xy\) image sum.
     [[nodiscard]] int xy_image_range() const noexcept { return xy_image_range_; }
+
+    /// @brief Refresh charges and the initial force when the image range changes between runs.
+    /// @return The nonnegative image half-range in cells.
+    [[nodiscard]] std::uint64_t force_revision() const override { return static_cast<std::uint64_t>(xy_image_range_); }
 
     /// @brief Build \(A\) again on every launch, for electrodes that move.
     /// @param rebuild Default false: the electrodes are frozen.

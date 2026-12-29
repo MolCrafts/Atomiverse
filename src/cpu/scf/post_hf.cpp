@@ -266,7 +266,7 @@ class McStage : public cpu::Component
     Kind kind_ = Kind::Rotate;
 };
 
-/// Single-state CASSCF uses max |g|. Ensembles and PT2 also need stable energy
+/// Single-state RHF uses max |g|. Open shells use the packed norm. Ensembles and PT2 also need stable energy
 /// and active density.
 class OrbitalGradientConverged : public cpu::Criterion
 {
@@ -354,7 +354,7 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
     else if (mf.spin_ == SpinType::RestrictedOpen)
     {
         result = romp2_energy(mf.integral_view_(), mf.determinant(), mf.F_alpha_uncoupled_, mf.F_beta_uncoupled_,
-                              mf.energy(), os_scale_, ss_scale_, cached_jk);
+                              mf.energy(), os_scale_, ss_scale_, cached_jk, semicanonical_);
     }
     else if (mf.spin_ == SpinType::Unrestricted)
     {
@@ -632,12 +632,17 @@ template <typename Method>
 CASSCF<Method>::CASSCF(Method& mf, int ncas, int nelecas)
     : mf_(&mf), ncas_(ncas), nelecas_(nelecas), loop_(std::make_unique<Loop>())
 {
-    if (ncas <= 0)
-        throw std::invalid_argument("CASSCF: ncas must be positive (got " + std::to_string(ncas) + ")");
-    if (nelecas < 0 || (nelecas % 2) != 0)
+    if constexpr (std::is_same_v<Method, ROHF>)
     {
-        throw std::invalid_argument("CASSCF: closed-shell CAS requires even nelecas (got " + std::to_string(nelecas) +
-                                    ")");
+        const auto [up, down] = CasscfCycle::active_populations(ncas, nelecas, mf.n_alpha(), mf.n_beta());
+        ci_dimension(ncas, up, down);
+    }
+    else
+    {
+        if (ncas <= 0)
+            throw std::invalid_argument("CASSCF: ncas must be positive");
+        if (nelecas < 0 || (nelecas % 2) != 0)
+            throw std::invalid_argument("CASSCF: closed-shell CAS requires nonnegative even nelecas");
     }
     this->on(ATV::mc::Phase::rotate).add_ref(loop_->rotate);
     this->on(ATV::mc::Phase::casci).add_ref(loop_->casci);
@@ -651,6 +656,8 @@ CASSCF<Method>::CASSCF(Method& mf, int ncas, int nelecas)
 template <typename Method>
 CASSCF<Method>::CASSCF(Method& mf, int ncas, int nelecas, std::vector<double> weights) : CASSCF(mf, ncas, nelecas)
 {
+    if constexpr (std::is_same_v<Method, ROHF>)
+        throw std::invalid_argument("CASSCF: weights require RHF");
     double sum = 0;
     for (double w : weights)
     {
@@ -761,7 +768,8 @@ CASSCFResult CASSCF<Method>::finish(Frame& frame, int executed, int cap, Write w
     if (!cycle.bfgs && write != Write::Accumulate)
         result.density = cycle.ao_density();
     // Only the standalone energy returns the result to the caller.
-    if (write == Write::Overwrite)
+    // Displaced lowest roots can switch components of an open-shell multiplet.
+    if (write == Write::Overwrite && !std::is_same_v<Method, ROHF>)
     {
         result.lowest_curvature = cycle.lowest_curvature();
         if (result.lowest_curvature && *result.lowest_curvature < -kCurvatureZero)
@@ -781,21 +789,8 @@ void CASSCF<Method>::require_reference(const char* what) const
 {
     const Method& mf = *mf_;
     refuse_ks(mf.method_, what);
-    if (mf.spin_ == SpinType::RestrictedOpen)
-    {
-        throw std::invalid_argument(std::string(what) + ": an ROHF reference is not supported — closed-shell "
-                                                        "CASSCF requires RHF.");
-    }
-    if (mf.spin_ == SpinType::Generalized)
-    {
-        throw std::invalid_argument(std::string(what) + ": a GHF (spinor) reference is not supported — "
-                                                        "closed-shell CASSCF requires RHF.");
-    }
-    if (mf.spin_ != SpinType::Restricted)
-    {
-        throw std::invalid_argument(std::string(what) + ": closed-shell RHF reference only — UHF CASSCF is not "
-                                                        "implemented (no fallback). Use RHF.");
-    }
+    if (mf.spin_ != SpinType::Restricted && mf.spin_ != SpinType::RestrictedOpen)
+        throw std::invalid_argument(std::string(what) + ": CASSCF requires an RHF or ROHF reference");
 }
 
 template <typename Method>
@@ -867,6 +862,8 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap, cpu::Co
 template <typename Method>
 GradientResult CASSCF<Method>::calc_forces(Frame& frame)
 {
+    if constexpr (std::is_same_v<Method, ROHF>)
+        throw std::invalid_argument("CASSCF forces require RHF");
     if (!weights_.empty())
         throw std::invalid_argument("CASSCF forces require a single unweighted root");
     if (mf_->x2c())
@@ -899,7 +896,7 @@ BigInt CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, B
     if (ctx.exec.forces_requested)
     {
         throw std::invalid_argument("CASSCF: nested forces are unsupported. "
-                                    "Call standalone forces(frame).");
+                                    "Call standalone calc_forces(frame) on RHF.");
     }
     const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter();
     solve(frame, Write::Accumulate, cap, &ctx);

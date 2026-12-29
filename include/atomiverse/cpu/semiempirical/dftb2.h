@@ -486,7 +486,13 @@ class DFTB2 : public cpu::Semiempirical,
     /// **not** read a cached ground state, so it is independent of whether (or
     /// where) `launch()` last ran. Cost is one extra SCC solve.
     ///
-    /// **Energies + oscillator strengths** (length form, singlet). No
+    /// On an insulating mesh each vertical pair carries a point weight w.
+    /// Conjugate the occupied factors in the charges above and use
+    /// X = sqrt(w Δε) q. The coupling becomes 4λ X† G X for G = γ or
+    /// diag(W). Both members of folded pairs contribute separate columns.
+    /// Windows apply per point and the cap applies to the unfolded space.
+    ///
+    /// **Energies + Γ oscillator strengths** (length form, singlet). No
     /// excited-state gradients. The triplet kernel needs `spin_w_ha` (HOAO
     /// collapse of the published PBE table); empty `spin_w_ha` throws.
     ///
@@ -507,8 +513,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return `TdDftbResult` — excitation energies [eV], the matching
     ///         single-particle gaps [eV], Mulliken transition charges [e], and
     ///         the assembled Casida matrix Ω [eV²].
-    /// @throws std::runtime_error when `sk_set != MioSketch`, when a k-mesh
-    ///         beyond Γ is set, when the reference is not closed shell
+    /// @throws std::runtime_error when `sk_set != MioSketch`, when a mesh has
+    ///         no positive indirect gap or uses a Hubbard correction, when the reference is not closed shell
     ///         (`multiplicity != 1` or an odd electron count), when
     ///         `shell_resolved_spin` is true on the triplet channel, when
     ///         there is no occupied or no virtual orbital, when the pair
