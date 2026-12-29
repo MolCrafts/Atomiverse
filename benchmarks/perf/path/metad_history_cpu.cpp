@@ -55,7 +55,8 @@ ATV_PERF_CASE(s, {"path.metad-history-cpu",
                .recorded = {}});
     s.metric("atoms", work.nlocal(), "count");
     s.metric("hills", static_cast<double>(hills), "count");
-    s.check_invariant("hill-count", std::abs(static_cast<double>(hills) - (97 + steps) / 3), 0, "count",
+    const BigInt expected = (97 + steps) / 3;
+    s.check_invariant("hill-count", std::abs(static_cast<double>(hills) - expected), 0, "count",
                       "One deposit every third call starting at four");
     s.check_invariant("finite", std::isfinite(energy) ? 0 : 1, 0, "flag", "Finite final bias");
 }

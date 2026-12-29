@@ -63,8 +63,10 @@ MetadynamicsHistory1D::MetadynamicsHistory1D(std::vector<double> centers, std::v
     if (cv_kind_ != kind(tags_.size()))
         throw std::invalid_argument("MetadynamicsHistory1D: CV kind and tag count disagree");
     for (const auto tag : tags_)
+    {
         if (std::count(tags_.begin(), tags_.end(), tag) != 1)
             throw std::invalid_argument("MetadynamicsHistory1D: tags must be distinct");
+    }
     if (units_style_ != "electronic")
         (void)units::parse_style(units_style_);
     if (reference_)
@@ -78,8 +80,10 @@ MetadynamicsHistory1D::MetadynamicsHistory1D(std::vector<double> centers, std::v
         !std::cmp_equal(centers_.size(), production_calls == 0 ? 0 : (production_calls - 1) / pace))
         throw std::invalid_argument("MetadynamicsHistory1D: inconsistent hill count or production clock");
     for (std::size_t i = 0; i < centers_.size(); ++i)
+    {
         if (!std::isfinite(centers_[i]) || !std::isfinite(heights_[i]) || heights_[i] < 0 || heights_[i] > height)
             throw std::invalid_argument("MetadynamicsHistory1D: invalid hill");
+    }
 }
 
 Metadynamics1D::Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height, double sigma, double temperature,
@@ -97,7 +101,8 @@ MetadynamicsHistory1D Metadynamics1D::history() const
         throw std::logic_error("Metadynamics1D: run MD before exporting history");
     auto tags = history_tags(*cv_);
     const auto* cv_kind = kind(tags.size());
-    std::vector<double> centers, heights;
+    std::vector<double> centers;
+    std::vector<double> heights;
     centers.reserve(hills_.size());
     heights.reserve(hills_.size());
     for (const auto& hill : hills_)
