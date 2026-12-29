@@ -33,8 +33,8 @@ PairBornGauss::PairBornGauss(const std::map<std::pair<int, int>, std::array<doub
                              bool energy_shift, std::array<double, 3> special)
     : PairPotential(cutoff), weights_(special)
 {
-    if (!(cutoff > 0 && std::isnormal(cutoff * cutoff)) || coeffs.empty())
-        throw std::invalid_argument("born/gauss needs coefficients and a positive cutoff with representable square");
+    if (!(cutoff > 0 && std::isnormal(cutoff * cutoff)))
+        throw std::invalid_argument("born/gauss needs a positive cutoff with representable square");
     for (double w : weights_)
     {
         if (!(w >= 0 && w <= 1))
@@ -49,7 +49,7 @@ PairBornGauss::PairBornGauss(const std::map<std::pair<int, int>, std::array<doub
         if (v[1] <= 0 || v[3] <= 0 || !std::ranges::all_of(v, [](double x) { return std::isfinite(x); }))
             throw std::invalid_argument("born/gauss requires finite coefficients and positive alpha and beta");
     }
-    if (width_ > table_.max_size() / width_ || coeffs.size() != width_ * (width_ + 1) / 2)
+    if (width_ == 0 || width_ > table_.max_size() / width_ || coeffs.size() != width_ * (width_ + 1) / 2)
         throw std::invalid_argument("born/gauss needs every type pair starting from type 0");
     table_.resize(width_ * width_);
     for (const auto& [key, v] : coeffs)
@@ -117,7 +117,12 @@ void PairBornGauss::compute(const LaunchContext& ctx)
             for (int k = 0; k < count; k += lanes)
             {
                 // PairLoop pads distances only. Repeat the last valid partner in the tail.
-                alignas(64) double a0[lanes], alpha[lanes], a1[lanes], beta[lanes], r0[lanes], offset[lanes];
+                alignas(64) double a0[lanes];
+                alignas(64) double alpha[lanes];
+                alignas(64) double a1[lanes];
+                alignas(64) double beta[lanes];
+                alignas(64) double r0[lanes];
+                alignas(64) double offset[lanes];
                 for (int l = 0; l < lanes; ++l)
                 {
                     const auto& e = coeff(ri, j[std::min(k + l, count - 1)]);
@@ -135,7 +140,7 @@ void PairBornGauss::compute(const LaunchContext& ctx)
                 (energy - B::load_aligned(offset)).store_aligned(c.b + k);
             }
         }
-        md::PairTerm operator()(const Entry*, const md::PairSite& p, const md::PairChunk& c) const
+        md::PairTerm operator()(const Entry* /*unused*/, const md::PairSite& p, const md::PairChunk& c) const
         {
             const double w = scales ? scales[p.entry] : 1;
             return {w * c.a[p.k], w * c.b[p.k]};
@@ -150,8 +155,12 @@ void PairBornGauss::compute(const LaunchContext& ctx)
     };
     const Kernel kernel{table_.data(), width_, types, rc2, view.scales};
     if (view.direct)
+    {
         loop_.run(ctx, view.rows, internal::SpecialPairRows::Direct{kernel, special_.topology(f)}).flush_to(ctx);
+    }
     else
+    {
         loop_.run(ctx, view.rows, kernel).flush_to(ctx);
+    }
 }
 } // namespace ATV::cpu
