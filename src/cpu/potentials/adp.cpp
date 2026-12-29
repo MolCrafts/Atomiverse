@@ -2,9 +2,9 @@
 /// @brief Site gradients of the angular-dependent potential, Phys. Rev. B 83, 054116 (2011).
 #include "atomiverse/cpu/potentials/adp.h"
 
-#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
+#include <array>
 #include <atomic>
 #include <string_view>
 
@@ -88,13 +88,15 @@ struct Bond
 struct Site
 {
     double rho{};
-    Vec3 mu = Vec3::zeros();
+    double mx{}, my{}, mz{};
     md::Voigt6 tensor;
 
     void add(const Bond& b)
     {
         rho += b.density;
-        mu = mu + Vec3{b.dx, b.dy, b.dz} * b.u.value;
+        mx += b.dx * b.u.value;
+        my += b.dy * b.u.value;
+        mz += b.dz * b.u.value;
         const double w = b.w.value;
         tensor.add_pair(b.dx, b.dy, b.dz, w * b.dx, w * b.dy, w * b.dz);
     }
@@ -106,19 +108,22 @@ struct Site
         q[0] -= mean;
         q[1] -= mean;
         q[2] -= mean;
-        return 0.5 * (mu.norm_squared() + q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) + q[3] * q[3] + q[4] * q[4] +
-               q[5] * q[5];
+        return 0.5 * (mx * mx + my * my + mz * mz + q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) + q[3] * q[3] +
+               q[4] * q[4] + q[5] * q[5];
     }
 
-    [[nodiscard]] Vec3 force(const Bond& b, double slope) const
+    [[nodiscard]] std::array<double, 3> force(const Bond& b, double slope) const
     {
         const auto& q = tensor.v;
-        const Vec3 d{b.dx, b.dy, b.dz};
-        const Vec3 h{q[0] * b.dx + q[3] * b.dy + q[4] * b.dz, q[3] * b.dx + q[1] * b.dy + q[5] * b.dz,
-                     q[4] * b.dx + q[5] * b.dy + q[2] * b.dz};
-        const double radial =
-            b.pair_gradient + slope * b.density_gradient + b.u.derivative * mu.dot(d) + b.w.derivative * d.dot(h);
-        return d * (-radial) - mu * b.u.value - h * (2 * b.w.value);
+        const double hx = q[0] * b.dx + q[3] * b.dy + q[4] * b.dz;
+        const double hy = q[3] * b.dx + q[1] * b.dy + q[5] * b.dz;
+        const double hz = q[4] * b.dx + q[5] * b.dy + q[2] * b.dz;
+        const double radial = b.pair_gradient + slope * b.density_gradient +
+                              b.u.derivative * (mx * b.dx + my * b.dy + mz * b.dz) +
+                              b.w.derivative * (b.dx * hx + b.dy * hy + b.dz * hz);
+        const double w = 2 * b.w.value;
+        return {-radial * b.dx - mx * b.u.value - w * hx, -radial * b.dy - my * b.u.value - w * hy,
+                -radial * b.dz - mz * b.u.value - w * hz};
     }
 };
 } // namespace
@@ -209,19 +214,21 @@ void ADP::evaluate(const LaunchContext& ctx) const
             energy += embedding.value + site.project();
             if constexpr (Forces || Stress)
             {
-                Vec3 fi = Vec3::zeros();
+                double fx = 0, fy = 0, fz = 0;
                 auto scatter = [&](const Bond& b) {
-                    const Vec3 g = site.force(b, embedding.derivative);
+                    const auto [gx, gy, gz] = site.force(b, embedding.derivative);
                     if constexpr (Forces)
                     {
-                        fi = fi + g;
-                        rows.fx[b.j] -= g.x();
-                        rows.fy[b.j] -= g.y();
-                        rows.fz[b.j] -= g.z();
+                        fx += gx;
+                        fy += gy;
+                        fz += gz;
+                        rows.fx[b.j] -= gx;
+                        rows.fy[b.j] -= gy;
+                        rows.fz[b.j] -= gz;
                     }
                     if constexpr (Stress)
                     {
-                        virial.add_pair(b.dx, b.dy, b.dz, g.x(), g.y(), g.z());
+                        virial.add_pair(b.dx, b.dy, b.dz, gx, gy, gz);
                     }
                 };
                 for (int k = 0; k < size; ++k)
@@ -238,9 +245,9 @@ void ADP::evaluate(const LaunchContext& ctx) const
                 }
                 if constexpr (Forces)
                 {
-                    rows.fx[i] += fi.x();
-                    rows.fy[i] += fi.y();
-                    rows.fz[i] += fi.z();
+                    rows.fx[i] += fx;
+                    rows.fy[i] += fy;
+                    rows.fz[i] += fz;
                 }
             }
         }
