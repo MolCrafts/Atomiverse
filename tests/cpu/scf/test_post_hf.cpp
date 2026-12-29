@@ -24,6 +24,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/rhf.h"
+#include "atomiverse/cpu/scf/rohf.h"
 #include "atomiverse/cpu/scf/uhf.h"
 
 #include "cpu/scf/driver_plan_helpers.h"
@@ -97,6 +98,30 @@ TEST(CASSCF, ConstructorRejectsEmptyActiveSpace)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     EXPECT_THROW(Casscf(rhf, /*ncas=*/0, /*nelecas=*/2), std::invalid_argument);
+}
+
+TEST(CASSCF, ConstructorChecksOpenShellSpinAndCapacity)
+{
+    using Open = cpu::scf::CASSCF<cpu::scf::ROHF>;
+    cpu::scf::ROHF ref{cpu::scf::BasisSet::STO3G, 5, 3};
+    EXPECT_NO_THROW(Open(ref, 2, 2)); // no active beta electrons
+    EXPECT_THROW(Open(ref, 2, -2), std::invalid_argument);
+    EXPECT_THROW(Open(ref, 2, 0), std::invalid_argument);
+    EXPECT_THROW(Open(ref, 3, 3), std::invalid_argument);
+    EXPECT_THROW(Open(ref, 2, 4), std::invalid_argument);
+    EXPECT_THROW(Open(ref, 6, 10), std::invalid_argument);
+    EXPECT_THROW(Open(ref, 15, 2), std::invalid_argument);
+    EXPECT_THROW(Open(ref, 9, 8), std::invalid_argument); // C(9,5) C(9,3) > 2000
+    EXPECT_THROW(Open(ref, 3, 2, {1.}), std::invalid_argument);
+}
+
+TEST(CASSCF, CalcForcesRejectsOpenShellBeforeScf)
+{
+    cpu::scf::ROHF ref{cpu::scf::BasisSet::STO3G, 2, 1};
+    cpu::scf::CASSCF method{ref, 2, 1};
+    cpu::Frame frame;
+    EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
+    EXPECT_FALSE(ref.has_result());
 }
 
 TEST(CASSCF, ConstructorChecksEnsembleWeights)

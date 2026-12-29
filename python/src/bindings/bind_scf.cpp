@@ -1329,7 +1329,6 @@ void bind_scf(nb::module_& m)
              "the RHF energy in frame.meta['energy'] in Frame units. "
              "rhf.mulliken() reads the resulting RHF determinant.");
 
-    using CasscfHandle = ReferenceRun<ATV::cpu::scf::CASSCF<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::CASSCFResult;
     nb::class_<CASSCFResult>(m, "CASSCFResult",
                              "Optimized total and correlation energies in "
@@ -1348,7 +1347,7 @@ void bind_scf(nb::module_& m)
         .def_ro("lowest_curvature", &CASSCFResult::lowest_curvature,
                 "Lowest eigenvalue of the orbital Hessian with the CI relaxed "
                 "[Hartree/rad^2]. Negative: a saddle point, not a minimum. "
-                "None when no orbital rotation changes the energy.")
+                "None for ROHF or when no orbital rotation changes the energy.")
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
         .def_ro("e_corr", &CASSCFResult::e_corr)
         .def_ro("ncas", &CASSCFResult::ncas)
@@ -1356,43 +1355,6 @@ void bind_scf(nb::module_& m)
         .def_ro("ncore", &CASSCFResult::ncore)
         .def_ro("iterations", &CASSCFResult::iterations)
         .def_ro("converged", &CASSCFResult::converged);
-
-    nb::class_<CasscfHandle>(m, "CASSCF", "Closed-shell orbital-optimized active-space energy. Keeps rhf alive.")
-        .def(nb::init<MethodHandle<RHF>&, int, int>(), nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
-             nb::keep_alive<1, 2>())
-        .def(nb::init<MethodHandle<RHF>&, int, int, std::vector<double>>(), nb::arg("rhf"), nb::arg("ncas"),
-             nb::arg("nelecas"), nb::arg("weights"), nb::keep_alive<1, 2>(),
-             "Optimize a weighted average of the lowest Ms=0 roots (possibly "
-             "different spins). "
-             "Finite nonnegative weights must sum to one. Energies and packed "
-             "orbital gradient norm use Hartree.")
-        .def(
-            "set_convergence", [](CasscfHandle& self, double tol) { self.solver.set_convergence(tol); }, nb::arg("tol"),
-            "Set the tolerance on the orbital gradient [Hartree] (> 0). Not "
-            "set, it is max(rhf.tol, 1e-8), or 1e-8 with weights.")
-        .def(
-            "set_max_iter", [](CasscfHandle& self, int max_iter) { self.solver.set_max_iter(max_iter); },
-            nb::arg("max_iter"), "Set the macro-iteration cap (>= 1). Not set, it is 50, or 500 with weights.")
-        .def_prop_ro("ncas", [](const CasscfHandle& self) { return self.solver.ncas(); })
-        .def_prop_ro("nelecas", [](const CasscfHandle& self) { return self.solver.nelecas(); })
-        .def_prop_ro("weights", [](const CasscfHandle& self) { return self.solver.weights(); })
-        .def_prop_ro("tol", [](const CasscfHandle& self) { return self.solver.tol(); })
-        .def_prop_ro("max_iter", [](const CasscfHandle& self) { return self.solver.max_iter(); })
-        .def(
-            "calc_forces",
-            [](CasscfHandle& self, const nb::object& frame) {
-                auto result = self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work); });
-                return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
-            },
-            nb::arg("frame"),
-            "Stationary single-root nuclear forces (eV/Å), Cartesian RHF only. "
-            "Writes energy and forces in Frame units.")
-        .def("calc_energy", &CasscfHandle::run<>, nb::arg("frame"),
-             "Solve RHF afresh and optimize the orbitals. Write the correlated "
-             "total in Frame units and return CASSCFResult. RHF populations "
-             "refer to the new reference determinant after success. Invalid "
-             "active spaces or unconverged orbital iterations raise "
-             "ValueError.");
 
     using SelectedCI = ReferenceRun<ATV::cpu::scf::SelectedCI, MethodHandle<RHF>>;
     using ATV::cpu::scf::SelectedCIResult;
@@ -1761,6 +1723,50 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("n_alpha", [](const MethodHandle<ROHF>& self) { return self.method.n_alpha(); })
         .def_prop_ro("n_beta", [](const MethodHandle<ROHF>& self) { return self.method.n_beta(); });
     bind_single_point(rohf);
+
+    auto bind_casscf = [&m]<class Ref>(const char* name) {
+        using CasscfHandle = ReferenceRun<ATV::cpu::scf::CASSCF<Ref>, MethodHandle<Ref>>;
+        nb::class_<CasscfHandle>(m, name,
+                                 "Restricted orbital-optimized active-space energy. Keeps the reference alive.")
+            .def(nb::init<MethodHandle<Ref>&, int, int>(), nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
+                 nb::keep_alive<1, 2>())
+            .def(nb::init<MethodHandle<Ref>&, int, int, std::vector<double>>(), nb::arg("rhf"), nb::arg("ncas"),
+                 nb::arg("nelecas"), nb::arg("weights"), nb::keep_alive<1, 2>(),
+                 "RHF only. Optimize a weighted average of the lowest Ms=0 roots (possibly "
+                 "different spins). "
+                 "Finite nonnegative weights must sum to one. Energies and packed "
+                 "orbital gradient norm use Hartree.")
+            .def(
+                "set_convergence", [](CasscfHandle& self, double tol) { self.solver.set_convergence(tol); },
+                nb::arg("tol"),
+                "Set the tolerance on the orbital gradient [Hartree] (> 0). Not "
+                "set, it is max(rhf.tol, 1e-8), or 1e-8 with weights.")
+            .def(
+                "set_max_iter", [](CasscfHandle& self, int max_iter) { self.solver.set_max_iter(max_iter); },
+                nb::arg("max_iter"), "Set the macro-iteration cap (>= 1). Not set, it is 50, or 500 with weights.")
+            .def_prop_ro("ncas", [](const CasscfHandle& self) { return self.solver.ncas(); })
+            .def_prop_ro("nelecas", [](const CasscfHandle& self) { return self.solver.nelecas(); })
+            .def_prop_ro("weights", [](const CasscfHandle& self) { return self.solver.weights(); })
+            .def_prop_ro("tol", [](const CasscfHandle& self) { return self.solver.tol(); })
+            .def_prop_ro("max_iter", [](const CasscfHandle& self) { return self.solver.max_iter(); })
+            .def(
+                "calc_forces",
+                [](CasscfHandle& self, const nb::object& frame) {
+                    auto result = self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work); });
+                    return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
+                },
+                nb::arg("frame"),
+                "Stationary single-root nuclear forces (eV/Å), Cartesian RHF only. "
+                "Writes energy and forces in Frame units.")
+            .def("calc_energy", &CasscfHandle::template run<>, nb::arg("frame"),
+                 "Solve RHF or ROHF afresh and optimize the orbitals. Write the correlated "
+                 "total in Frame units and return CASSCFResult. Reference populations "
+                 "refer to the new reference determinant after success. Invalid "
+                 "active spaces or unconverged orbital iterations raise "
+                 "ValueError.");
+    };
+    bind_casscf.operator()<RHF>("CASSCF");
+    bind_casscf.operator()<ROHF>("_OpenCASSCF");
 
     bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(m, "UMP2", "All-electron MP2 on a UHF reference.",
                                                                    "uhf");

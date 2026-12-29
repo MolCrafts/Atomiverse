@@ -229,6 +229,19 @@ def _linearized_gap(frame):
     return spectrum.gap_ev
 
 
+def _oxygen():
+    return System(np.array([8, 8]), np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]]))
+
+
+def _open_casscf(frame):
+    ref = atv.scf.ROHF("STO-3G", 9, 7)
+    ref.set_init_guess("minao")
+    ref.set_convergence(1e-12, 1e-8)
+    method = atv.scf.CASSCF(ref, 6, 8)
+    method.set_max_iter(200)
+    return method.calc_energy(frame).e_casscf * HARTREE
+
+
 def _vv10(frame):
     method = atv.scf.RKS("STO-3G", "WB97M", tol=1e-12)
     method.set_grid("SG1")
@@ -638,6 +651,7 @@ METHODS = [
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
+    Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),

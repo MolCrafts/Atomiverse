@@ -63,6 +63,12 @@ Frame diatomic(int number, double bond, int count)
 }
 
 Frame oxygen(int count) { return diatomic(8, 1.207, count); } ///< triplet
+Frame stretched_oxygen(int count)
+{
+    if (count > 32)
+        throw UsageError("--size must be in [1, 32]");
+    return diatomic(8, 1.8, count);
+}
 Frame iodine(int count) { return diatomic(53, 2.666, count); }
 
 /// Spin-up and spin-down electrons of `oxygen`.
@@ -116,7 +122,8 @@ double magnitude(const Numbers& numbers)
 /// The electrons and orbitals of one water: four of each around the gap.
 constexpr int kActive = 4;
 
-void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&))
+void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&),
+             void (*check)(Session&, int, double) = nullptr)
 {
     const int count = s.size(size);
     if (count < 1)
@@ -140,6 +147,8 @@ void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&
     }
     s.metric("atoms", start.nlocal(), "count");
     s.metric("value", value, "");
+    if (check)
+        check(s, count, value);
     s.check_invariant("turned", call(turned) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
                       "the same molecules with x, y and z exchanged give the same number");
 }
@@ -300,6 +309,32 @@ ATV_CALL("casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive}.calc_energy(frame).e_casscf;
 });
+// atv_perf run --case scf.open-casscf-cpu --size 10 --threads 1
+// Fresh ROHF and CASSCF(8,6) through the spin-summed density. See results.csv for the matched Python calls.
+ATV_CALL(
+    "open-casscf", stretched_oxygen, 10,
+    {
+        const auto [up, down] = triplet(frame);
+        ROHF ref{BasisSet::STO3G, up, down};
+        ref.set_init_guess(InitGuess::MINAO);
+        ref.set_diis(12, 1);
+        ref.set_damping(0);
+        ref.set_convergence(1e-12, 1e-8);
+        ref.set_max_iter(200);
+        CASSCF method{ref, 6, 8};
+        method.set_convergence(1e-8);
+        method.set_max_iter(200);
+        return method.calc_energy(frame).e_casscf;
+    },
+    [](Session& session, int count, double value) {
+        if (count == 8 || count == 10)
+        {
+            const double expected = count == 8 ? -747.3306431933122 : -897.253945323729;
+            session.check_oracle(
+                "total", value, expected, 1e-8, 0., "Ha",
+                "PySCF 2.15.1 ROHF CASSCF(8,6), triplet O2 at 1.8 Å with water chain, STO-3G, gradient 1e-8");
+        }
+    });
 ATV_CALL("casscf-gradient", waters, 1, {
     auto hf = rhf();
     return magnitude(CASSCF{hf, kActive, kActive}.calc_forces(frame).forces);
