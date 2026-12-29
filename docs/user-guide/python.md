@@ -2439,10 +2439,12 @@ deletion, even if the final size is unchanged. The read-only
 
 The rebuilt block carries positions (`x`, `y`, `z`), velocities (`vx`, `vy`, `vz`),
 forces (`fx`, `fy`, `fz`), image counters (`ix`, `iy`, `iz`), `tag`, `charge`, `mass`
-and whichever of `type_id` and `atomic_number` you supplied. New guests get
-a fresh tag, the configured mass and identity, and zero velocity, charge
-and image counters. MC returns zero forces. Run `atv.Evaluate` on the result
-for physical forces.
+and whichever of `type_id` and `atomic_number` you supplied. If you omit
+`tag`, the rebuilt block identifies survivors by their original zero-based
+row numbers. Missing image counters start at zero. New guests get a fresh
+tag, the configured mass and identity, and zero velocity, charge and image
+counters. Every MC call clears all three force components, including forces
+from an earlier evaluation. Run `atv.Evaluate` on the result for physical forces.
 
 Remove any extra atom columns before calling `run()`. New guests have no
 defined values for annotations such as `group_mask`, `pw_species` or string

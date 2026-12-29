@@ -25,12 +25,13 @@ _PINS = {
 }
 
 
-def _frame(guests=2):
+def _frame(guests=2, *, tagged=True):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box(molpy.core.Cell.matrix((8 * np.eye(3)).tolist()))
     atoms = molpy.Block()
-    atoms.insert("tag", np.array([*[11, 23][:guests], 91], dtype=np.int32))
+    if tagged:
+        atoms.insert("tag", np.array([*[11, 23][:guests], 91], dtype=np.int32))
     atoms.insert("type_id", np.array([2] * guests + [1], dtype=np.uint32))
     atoms.insert("atomic_number", np.array([2] * guests + [18], dtype=np.uint32))
     atoms.insert("mass", np.array([1.0] * guests + [4.0]))
@@ -92,6 +93,35 @@ def test_run_scores_all_pairs_and_exports_accepted_state(seed, mu, verb, guests)
     for row, tag in enumerate(atoms["tag"]):
         for axis, expected in zip("xyz", forces[tag], strict=True):
             assert atoms["f" + axis][row] == pytest.approx(expected, rel=1e-8, abs=1e-10 if expected == 0 else 0)
+
+
+@pytest.mark.parametrize("mu,accepted", [(-1000, 1), (1000, 0)])
+def test_run_clears_evaluated_forces_after_delete_trial(mu, accepted):
+    frame = _frame(1)
+    evaluator = atv.Evaluate(units="lj")
+    evaluator.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    evaluator.set_evaluator(_potential()).run(frame)
+    _, forces = _PINS[(11,)]
+    assert frame["atoms"]["fx"][1] == pytest.approx(forces[91][0], rel=1e-8)
+
+    chain = _chain(mu, 7)
+    assert chain.run(frame, 1) == chain.attempts("delete") == 1
+    assert chain.accepts("delete") == accepted
+    atoms = frame["atoms"]
+    assert list(atoms["tag"]) == ([91] if accepted else [11, 91])
+    for axis in "xyz":
+        np.testing.assert_array_equal(atoms["f" + axis], 0)
+
+
+def test_run_delete_exports_original_row_tag_and_default_images():
+    frame = _frame(1, tagged=False)
+    chain = _chain(-1000, 7)
+    assert chain.run(frame, 1) == chain.accepts("delete") == 1
+    atoms = frame["atoms"]
+    assert list(atoms["type_id"]) == [1]
+    assert list(atoms["tag"]) == [1]  # The host moved from row 1 to row 0.
+    for axis in "xyz":
+        np.testing.assert_array_equal(atoms["i" + axis], [0])
 
 
 def test_allow_hosts_is_read_only():

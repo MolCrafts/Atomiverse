@@ -318,6 +318,9 @@ class McHandle
         const auto rows = molrs::frame_block_n_rows(fref, "atoms");
         if (deleted || rows != static_cast<std::int64_t>(work_.nlocal()))
             rebuild_atoms_block_(frame_obj);
+        // Energy-only trials leave imported forces untouched, even on rows moved by deletion.
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            std::fill_n(work_.span(key).data(), work_.nlocal(), 0);
         cpu::to_molpy(work_, fref);
         if (driver_->changed_connectivity())
             write_connectivity_(frame_obj);
@@ -404,12 +407,12 @@ class McHandle
         const auto n = static_cast<std::size_t>(work_.nlocal());
         nb::object block = nb::module_::import_("molpy").attr("Block")();
         nb::object insert = block.attr("insert");
-        // A rebuilt block includes zero defaults even for missing velocities,
-        // forces and charges. Mutable spans mark these columns for export.
+        // Mutable spans export generated tags and zero defaults even when
+        // a deletion alone rebuilt the block and the input omitted these fields.
         for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz, kAtom_charge})
             work_.span(key);
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            work_.span(key);
+        work_.span(kAtom_tag);
+        work_.span(kAtom_image);
         insert("mass", array_column<double>(work_.span(kAtom_mass).data(), n));
         // One molpy column per Frame column: species Z <-> atomic_number,
         // force-field type <-> type_id, each only when the Frame carries it.

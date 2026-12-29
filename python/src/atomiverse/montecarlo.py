@@ -194,8 +194,8 @@ After every ``run()`` the same ``molpy.Frame`` holds the current
 configuration: positions [A], the box, and the last accepted energy in
 ``frame.meta["energy"]`` in run energy units (bit-identical to ``current_energy()`` — a
 rejected trial's energy never survives). Because the sampler scores
-energies and never assembles a gradient, ``fx``/``fy``/``fz`` come back
-**zeroed**; they are not physical forces. Velocities are left untouched
+energies and never assembles a gradient, each call zeros ``fx``, ``fy`` and
+``fz``, replacing any input forces. Velocities are left untouched
 (an inserted atom gets zero velocity), since nothing here moves in time.
 
 Variable particle number
@@ -210,9 +210,12 @@ New guests have no defined values for those annotations.
 
 An accepted insertion or deletion rebuilds the atoms block even if the
 final size is unchanged. Supplied identity columns follow the atoms and
-absent ones stay absent. Inserted guests get a fresh tag, the configured
-mass and identity, and zero velocity, charge and image counters. Track
-survivors by tag because deletion can move the last atom to another row.
+absent ones stay absent. The rebuilt block includes tags and image counters
+even when omitted on input. Tags default to the original zero-based row
+numbers and missing image counters start at zero. Inserted guests get a
+fresh tag, the configured mass and identity, and zero velocity, charge and
+image counters. Track survivors by tag because deletion can move the last
+atom to another row.
 ``n_atoms()`` includes hosts. Count guests by identity and include rejected
 trials when sampling.
 
