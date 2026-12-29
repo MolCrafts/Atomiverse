@@ -233,6 +233,20 @@ void AsphericalIon::build(const BuildContext& ctx)
     vectors_.reserve(3 * capacity);
 }
 
+// Resolve coefficients again after a row permutation or a type change.
+void AsphericalIon::assign_types_(const Frame& frame)
+{
+    const auto* type = frame.span(kAtom_type).data();
+    const int n = frame.nlocal();
+    for (int i = 0; i < n; ++i)
+    {
+        const auto it = ligands_.find(type[i]);
+        if (it == ligands_.end() && type[i] != ion_type_)
+            throw std::invalid_argument("AsphericalIon: supply a ligand row for every rigid type_id");
+        ligand_[i] = it == ligands_.end() ? nullptr : &it->second;
+    }
+}
+
 void AsphericalIon::launch(const LaunchContext& ctx)
 {
     auto& frame = ctx.frame;
@@ -241,14 +255,7 @@ void AsphericalIon::launch(const LaunchContext& ctx)
     if (count > trial_.size())
         throw std::runtime_error("AsphericalIon: rebuild after growing the Frame beyond the shape workspace");
     const NearestPairs pairs(ctx, NeighborListMode::Full, cutoff_, "AsphericalIon");
-    const auto* type = std::as_const(frame).span(kAtom_type).data();
-    for (int i = 0; i < n; ++i)
-    {
-        const auto it = ligands_.find(type[i]);
-        if (it == ligands_.end() && type[i] != ion_type_)
-            throw std::invalid_argument("AsphericalIon: supply a ligand row for every rigid type_id");
-        ligand_[i] = it == ligands_.end() ? nullptr : &it->second;
-    }
+    assign_types_(frame);
     constexpr auto au = units::PhysicalUnits::from_style(units::Style::electron);
     const auto& run = ctx.runtime.units.physical();
     const units::Conversion length(run.length(), au.length());

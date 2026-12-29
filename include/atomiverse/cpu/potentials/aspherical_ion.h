@@ -71,6 +71,8 @@ class AsphericalIon : public Potential, public NeighborConsumer
     void launch(const LaunchContext& ctx) override;
 
   private:
+    void assign_types_(const Frame& frame);
+
     double cutoff_;
     int ion_type_;
     DipolarShape shape_;
