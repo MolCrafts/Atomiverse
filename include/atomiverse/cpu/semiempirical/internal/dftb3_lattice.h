@@ -17,7 +17,7 @@ class Dftb3Lattice
     double refresh(const Box& box, const std::vector<int>& species, const std::vector<int>& offset,
                    const std::vector<double>& u, const std::vector<double>& du, std::vector<double>& x,
                    std::vector<double>& y, std::vector<double>& z, linalg::RealMatrix& h, linalg::RealMatrix& s,
-                   Dftb3Scc& kernel);
+                   Dftb3Scc& kernel, std::optional<double> exponent = 4.0);
     void add_forces(const std::vector<double>& q, AccReal* fx, AccReal* fy, AccReal* fz);
     [[nodiscard]] const auto& bonds(int a) const { return rows[a]; }
 

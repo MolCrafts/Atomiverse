@@ -12,15 +12,24 @@ TEST(DampedGamma, ConstructorMatchesDirectedAndMixedDerivatives)
         for (double a : {0.4195, 0.4954})
         {
             const double b = 0.4954;
-            const DampedGamma g(r, a, b, damp);
-            const DampedGamma plus(r + h, a, b, damp);
-            const DampedGamma minus(r - h, a, b, damp);
+            auto coefficients = [&](double first) -> std::optional<HydrogenDamping> {
+                if (damp)
+                    return HydrogenDamping((first + b) / 2, 4.);
+                return std::nullopt;
+            };
+            const auto damping = coefficients(a);
+            const DampedGamma g(r, a, b, damping);
+            const DampedGamma plus(r + h, a, b, damping);
+            const DampedGamma minus(r - h, a, b, damping);
             EXPECT_NEAR(g.radial, (plus.value - minus.value) / (2 * h), 1e-8);
             EXPECT_NEAR(g.ur, (plus.u - minus.u) / (2 * h), 1e-8);
             if (a != b)
             {
-                EXPECT_NEAR(
-                    g.u, (DampedGamma(r, a + h, b, damp).value - DampedGamma(r, a - h, b, damp).value) / (2 * h), 1e-7);
+                EXPECT_NEAR(g.u,
+                            (DampedGamma(r, a + h, b, coefficients(a + h)).value -
+                             DampedGamma(r, a - h, b, coefficients(a - h)).value) /
+                                (2 * h),
+                            1e-7);
             }
             else if (!damp)
             {
