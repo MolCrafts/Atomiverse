@@ -7,10 +7,14 @@
 
 #include <array>
 #include <complex>
+#include <optional>
 #include <vector>
 
 namespace ATV::cpu::gpw::internal
 {
+
+/// Require an empty level at every k and a common indirect gap above resolution [Ha].
+void require_isolated_manifold(const GpwResult& result, int n_up, std::optional<int> n_down, double resolution);
 
 /// @brief A step from one sampled k-point to another.
 struct KpointLink

@@ -1,9 +1,8 @@
 /// @file cpu/gpw/periodic_wannier.cpp
-/// @brief Multi-k Marzari–Vanderbilt MLWF on frozen GPW multi-k RKS orbitals.
+/// @brief Multi-k Marzari–Vanderbilt MLWF on frozen GPW Bloch orbitals.
 
 #include "atomiverse/cpu/gpw/periodic_wannier.h"
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/electronic/wannier_localization.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
@@ -31,6 +30,9 @@ namespace
 
 using Cdouble = std::complex<double>;
 using linalg::CplxMatrix;
+
+constexpr std::array<std::array<double, 3>, 4> diamond_sites{
+    {{0, 0, 0}, {0.5, 0.5, 0.5}, {0.5, 0, 0.25}, {0, 0.5, 0.75}}};
 
 /// Bloch-phased AO–Gaussian overlap
 /// ⟨φ_μ^k | g_τ⟩ = Σ_T e^{i k·T} ⟨χ_μ | g_τ(·−T)⟩ [dimensionless].
@@ -115,9 +117,23 @@ std::vector<std::array<double, 3>> resolve_trials(const std::vector<std::array<d
 {
     if (trial_centers.empty() && n_wann == 8 && geometry.atoms.size() == 4)
     {
-        // cell = (a/√2, a/√2, a)
-        const auto mids = diamond_bct_bond_midpoints(geometry.cell[2] * units::kBohrInAngstrom);
-        return {mids.begin(), mids.end()};
+        const auto& cell = geometry.cell;
+        constexpr double tolerance = 1e-6; // fractional coordinates and edge ratios
+        const auto present = [&](const auto& site) {
+            return std::ranges::any_of(geometry.atoms, [&](const auto& atom) {
+                for (int d = 0; d < 3; ++d)
+                    if (std::abs(std::remainder(atom.pos[d] / cell[d] - site[d], 1.0)) > tolerance)
+                        return false;
+                return atom.z == geometry.atoms.front().z;
+            });
+        };
+        if (std::abs(cell[0] / cell[2] - 1 / std::numbers::sqrt2) <= tolerance &&
+            std::abs(cell[1] / cell[2] - 1 / std::numbers::sqrt2) <= tolerance &&
+            std::ranges::all_of(diamond_sites, present))
+        {
+            const auto mids = diamond_bct_bond_midpoints(cell[2] * units::kBohrInAngstrom);
+            return {mids.begin(), mids.end()};
+        }
     }
     if (static_cast<int>(trial_centers.size()) != n_wann)
     {
@@ -137,14 +153,11 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
     if (!(a_ang > 0.0))
         throw std::invalid_argument("diamond_bct_bond_midpoints: a_ang must be > 0");
     const double at = a_ang / std::numbers::sqrt2;
-    // Atoms [Å]
-    const std::array<std::array<double, 3>, 4> atoms = {{
-        {{0.0, 0.0, 0.0}},
-        {{0.5 * at, 0.5 * at, 0.5 * a_ang}},
-        {{0.5 * at, 0.0, 0.25 * a_ang}},
-        {{0.0, 0.5 * at, 0.75 * a_ang}},
-    }};
     const double L[3] = {at, at, a_ang};
+    auto atoms = diamond_sites;
+    for (auto& site : atoms)
+        for (int d = 0; d < 3; ++d)
+            site[d] *= L[d];
     const double bond = a_ang * std::numbers::sqrt3 / 4.0;
     const double bond2_lo = (bond * 0.98) * (bond * 0.98);
     const double bond2_hi = (bond * 1.02) * (bond * 1.02);
@@ -230,6 +243,10 @@ void PeriodicWannier::set_projection(std::optional<electronic::GaussianProjectio
 {
     if (projection && (!(projection->alpha_ang > 0) || !std::isfinite(projection->alpha_ang)))
         throw std::invalid_argument("gpw::PeriodicWannier: the projection alpha_ang must be finite and > 0");
+    if (projection)
+        for (const auto& center : projection->centers)
+            if (!std::ranges::all_of(center, [](double x) { return std::isfinite(x); }))
+                throw std::invalid_argument("gpw::PeriodicWannier: projection centers must be finite");
     projection_ = std::move(projection);
 }
 
@@ -253,19 +270,13 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     PeriodicWannierResult out;
     out.scf_converged = res.converged;
     out.energy_ha = res.energy_ha;
-    if (!res.converged)
-    {
-        ATV_WARN("PeriodicWannier: SCF did not converge; continuing with "
-                 "last orbitals");
-    }
-    if (res.n_kpts < 1 || res.k_frac.empty())
-    {
-        throw std::runtime_error("PeriodicWannier::compute: multi-k payload missing after run");
-    }
+    internal::require_converged(res, method.max_iter());
 
     const int n_up = uks ? method.n_alpha() : method.n_occ();
     const int n_dn = uks ? method.n_beta() : 0;
     const int n_total = n_up + n_dn;
+    internal::require_isolated_manifold(res, n_up, uks ? std::optional{n_dn} : std::nullopt,
+                                        std::max(method.tol(), method.residual_tol()));
 
     const auto& geometry = internal::GpwDftAccess::geometry(method);
     const double a0 = units::kBohrInAngstrom;
