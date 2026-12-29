@@ -44,7 +44,7 @@ namespace ATV::cpu::md
 class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
 {
   public:
-    /// @brief Consume the enclosing integrator's timestep [fs].
+    /// @brief Consume the enclosing integrator's timestep [run time units].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double timestep) override
@@ -55,8 +55,8 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
     }
 
     /// @param T_start Ramp start / target temperature [K].
-    /// @param tau_T Thermostat coupling time constant [fs].
-    /// @param dt      Timestep [fs].
+    /// @param tau_T Thermostat coupling time constant [run time units].
+    /// @param dt      Timestep [run time units].
     /// @throws std::invalid_argument unless all three are finite and > 0.
     NoseHoover(double T_start, double tau_T, double dt);
 
@@ -118,7 +118,7 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
 
     double T_start_; ///< Ramp start temperature [K].
     double T_stop_;  ///< Ramp end temperature [K].
-    double tau_T_;   ///< Coupling time constant [fs].
+    double tau_T_;   ///< Coupling time constant [run time units].
     double dt_;
     double xi_ = 0;        ///< Thermostat variable (single chain).
     double Q_ = 0;         ///< Thermostat mass.

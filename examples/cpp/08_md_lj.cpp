@@ -11,7 +11,7 @@
 ///
 /// Build:  -DATV_BUILD_MD=ON -DATV_BUILD_EXAMPLES=ON, target `08_md_lj`
 ///
-/// Units: eV, Å, fs, amu, K (core/units.h). Energy is conserved in NVE,
+/// Units: `metal` — eV, Å, ps, g/mol, K. Energy is conserved in NVE,
 /// so the reported total-energy drift over the run should be tiny.
 
 #include <cmath>

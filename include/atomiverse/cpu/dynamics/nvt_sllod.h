@@ -46,9 +46,9 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
 {
   public:
     /// @param temperature_K Target temperature [K].
-    /// @param tau_fs Thermostat damping time [fs].
-    /// @param dt_fs Timestep [fs].
-    /// @param rate_per_fs Engineering strain rate [1/fs].
+    /// @param tau_fs Thermostat damping time [run time units].
+    /// @param dt_fs Timestep [run time units].
+    /// @param rate_per_fs Engineering strain rate [1 / run time unit].
     /// @param direction Voigt index 0..5: x y z yz xz xy.
     /// @param tchain Nosé–Hoover chain length (>= 1).
     NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain = 1);
@@ -70,7 +70,7 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Current Nosé–Hoover chain.
-    /// @return Chain positions [1] and velocities [1/fs], innermost first.
+    /// @return Chain positions [1] and velocities [1 / run time unit], innermost first.
     [[nodiscard]] ATV::md::SllodChainState thermostat_chain() const { return {eta_, eta_dot_}; }
 
   private:
@@ -94,8 +94,8 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     long long step_ = 0;
     ATV::md::SllodFlow flow_{};
     std::vector<double> eta_;      ///< Chain positions.
-    std::vector<double> eta_dot_;  ///< Chain velocities [1/fs].
-    std::vector<double> eta_mass_; ///< Chain masses [eV fs^2].
+    std::vector<double> eta_dot_;  ///< Chain velocities [1 / run time unit].
+    std::vector<double> eta_mass_; ///< Chain masses [eV · (run time unit)²].
     /// Peculiar KE [eV] carried between half-steps.
     double ke_current_ = 0;
     bool ke_valid_ = false;

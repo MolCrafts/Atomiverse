@@ -52,7 +52,7 @@ namespace ATV
 class MSD : public cpu::md::AsyncObserver
 {
   public:
-    /// @param dt          time between captured frames [fs] (= timestep * freq;
+    /// @param dt          time between captured frames [run time units] (= timestep * freq;
     ///                    > 0).
     /// @param freq        sample cadence [steps]: the state after every `freq`-th
     ///              completed step, step 0 included (0 = every step).
@@ -84,9 +84,9 @@ class MSD : public cpu::md::AsyncObserver
     /// @brief The MSD(t) curve [Å²] over lags `0..=window` (index 0 = 0);
     /// empty until a successful `finalize()`. For inspection/tests.
     [[nodiscard]] const std::vector<double>& curve() const { return msd_curve_; }
-    /// @brief Lag times [fs] of `curve()`.
+    /// @brief Lag times [run time units] of `curve()`.
     [[nodiscard]] const std::vector<double>& lag_times() const { return lag_times_; }
-    /// @brief Einstein diffusion coefficient D [Å²/fs] from the last
+    /// @brief Einstein diffusion coefficient D [Å² / run time unit] from the last
     /// `finalize()`; NaN until one succeeds.
     [[nodiscard]] double diffusion() const { return d_; }
     [[nodiscard]] int n_frames() const { return n_frames_; }

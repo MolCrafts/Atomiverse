@@ -129,7 +129,7 @@ namespace ATV::cpu::md
 ///    `post_integrate` the ghost data is a step stale and ghost velocities never exist
 ///    at all. After the integrator dirties owned rows this component posts
 ///    `ctx.md.comm->forward_comm(*this)`: XSHAKE at `post_integrate` (PBC shift
-///    \(p_d L_d\) [Å]), VP at `final_integrate` (velocities [Å/fs], no shift).
+///    \(p_d L_d\) [Å]), VP at `final_integrate` (velocities [Å / run time unit], no shift).
 class DistanceConstraints : public cpu::Constraint,
                             public cpu::ConstraintProvider,
                             public cpu::ForwardPacker,
@@ -170,7 +170,7 @@ class DistanceConstraints : public cpu::Constraint,
         Lincs
     };
 
-    /// @param dt Timestep [fs] — the position stage feeds its correction back into
+    /// @param dt Timestep [run time units] — the position stage feeds its correction back into
     ///        the velocities as `dx/dt`, so it must match the integrator's.
     /// @param tolerance Relative tolerance on `|r|^2/d^2 - 1`. The default is
     ///        `default_tolerance()`; values below `storage_tolerance_floor()`
@@ -266,7 +266,7 @@ class DistanceConstraints : public cpu::Constraint,
     /// @param mode Packer mode.
     void set_comm_mode(CommMode mode) { comm_mode_ = mode; }
 
-    /// @brief Three doubles per atom (x/y/z [Å] or vx/vy/vz [Å/fs]).
+    /// @brief Three doubles per atom (x/y/z [Å] or vx/vy/vz [Å / run time unit]).
     /// @return 3.
     int comm_forward() const override { return 3; }
 

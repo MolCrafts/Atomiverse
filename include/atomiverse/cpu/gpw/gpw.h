@@ -11,7 +11,7 @@
 /// `cpu::xc` (`evaluate_xc`) — never another domain's `internal`.
 ///
 /// Scope: closed-shell (RKS, `n_occ`) at Γ **or** on a Monkhorst-Pack k mesh
-/// (`k_mesh` / explicit `k_points`; complex Bloch matrices per k, k-summed
+/// (`set_k_points`; complex Bloch matrices per k, k-summed
 /// density), optional **metallic occupation smearing** (Fermi–Dirac /
 /// Methfessel–Paxton; multi-k RKS DIIS **and** OT, including OT+DFT+U+smear;
 /// Mermin free energy), and unrestricted (UKS, `n_alpha`/`n_beta` with PADE

@@ -13,7 +13,7 @@
 /// the GPW density feed energy, forces, and stress.
 ///
 /// Periodic lattice sums are pure real-space (orthorhombic) out to `rcut_bohr`;
-/// three-body / MBD is out of scope (see `gpw-mbd-ice`).
+/// many-body dispersion is in `mbd_dispersion.h`.
 #pragma once
 
 #include <array>

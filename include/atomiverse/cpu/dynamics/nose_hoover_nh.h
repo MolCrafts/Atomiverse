@@ -202,7 +202,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     /// @return Thermostat target or barostat reference temperature [run temperature units].
     [[nodiscard]] double reference_temperature() const { return thermostat_ ? T_live_ : t0_; }
     [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
-    /// @brief Published nuclear timestep [fs] (the constructor `dt`).
+    /// @brief Published nuclear timestep [run time units] (the constructor `dt`).
     [[nodiscard]] double timestep() const override { return dt_; }
     /// @brief Role tag — Integrator. Although this component subsumes
     /// VelocityVerlet + NoseHoover + Barostat in one Trotter splitting,
@@ -288,11 +288,11 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     std::vector<double> eta_t_dotdot_, eta_b_dotdot_;
 
     // Extended-Lagrangian state (per-step)
-    std::vector<double> eta_t_dot_; ///< Atom-NHC momenta [1/fs]
+    std::vector<double> eta_t_dot_; ///< Atom-NHC momenta [1 / run time unit]
     std::vector<double> eta_t_;     ///< Atom-NHC positions
-    std::vector<double> eta_b_dot_; ///< Baro-NHC momenta [1/fs]
+    std::vector<double> eta_b_dot_; ///< Baro-NHC momenta [1 / run time unit]
     std::vector<double> eta_b_;     ///< Baro-NHC positions
-    /// @brief Per-axis box log-length momenta `ε̇_{x,y,z}` [1/fs]. An axis with
+    /// @brief Per-axis box log-length momenta `ε̇_{x,y,z}` [1 / run time unit]. An axis with
     /// `couple_axis_[α]==false` stays exactly 0. For the all-axes-coupled case
     /// all three entries are equal and the integrator reduces to the isotropic
     /// scheme.

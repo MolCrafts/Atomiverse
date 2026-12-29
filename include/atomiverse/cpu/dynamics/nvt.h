@@ -51,16 +51,17 @@ class NVT
     };
 
     /// @brief Constant-temperature setup.
-    /// @param dt Timestep [fs].
+    /// @param dt Timestep [run time units].
     /// @param T Target temperature [K], also the start of a ramp.
-    /// @param tau Coupling time [fs].
+    /// @param tau Coupling time [run time units].
     /// @param thermostat Thermostat kind.
     /// @param seed Random seed of CSVR. Nosé–Hoover draws no numbers.
     NVT(double dt, double T, double tau, Thermostat thermostat = Thermostat::CSVR, std::uint32_t seed = 0)
         : dt_(dt), T_(T), tau_(tau), thermostat_(thermostat), seed_(seed)
     {
         if (!(dt > 0.0) || !std::isfinite(dt) || !(T > 0.0) || !std::isfinite(T) || !(tau > 0.0) || !std::isfinite(tau))
-            throw std::invalid_argument("NVT: dt [fs], T [K] and tau [fs] must be finite and > 0");
+            throw std::invalid_argument(
+                "NVT: dt [run time units], T [K] and tau [run time units] must be finite and > 0");
     }
 
     /// @brief Move the target linearly from `T` to `T_stop` over the MD steps
@@ -77,11 +78,11 @@ class NVT
         ramp_ = Ramp{T_stop, first, last};
     }
 
-    [[nodiscard]] double dt() const noexcept { return dt_; }                         ///< Timestep [fs].
-    [[nodiscard]] double T() const noexcept { return T_; }                           ///< Target temperature [K].
-    [[nodiscard]] double tau() const noexcept { return tau_; }                       ///< Coupling time [fs].
-    [[nodiscard]] Thermostat thermostat() const noexcept { return thermostat_; }     ///< Thermostat kind.
-    [[nodiscard]] std::uint32_t seed() const noexcept { return seed_; }              ///< Random seed of CSVR.
+    [[nodiscard]] double dt() const noexcept { return dt_; }                     ///< Timestep [run time units].
+    [[nodiscard]] double T() const noexcept { return T_; }                       ///< Target temperature [K].
+    [[nodiscard]] double tau() const noexcept { return tau_; }                   ///< Coupling time [run time units].
+    [[nodiscard]] Thermostat thermostat() const noexcept { return thermostat_; } ///< Thermostat kind.
+    [[nodiscard]] std::uint32_t seed() const noexcept { return seed_; }          ///< Random seed of CSVR.
     [[nodiscard]] const std::optional<Ramp>& ramp() const noexcept { return ramp_; } ///< Temperature ramp, if any.
 
   private:
