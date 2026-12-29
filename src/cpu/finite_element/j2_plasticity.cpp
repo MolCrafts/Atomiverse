@@ -158,7 +158,13 @@ class NewtonSystem
             throw std::invalid_argument("J2Plasticity: nonfinite volume or invalid force scale");
     }
 
-    double assemble(const J2Plasticity& material, const PointFields& fields)
+    enum class Tangent
+    {
+        Elastic,
+        Consistent
+    };
+
+    double assemble(const J2Plasticity& material, const PointFields& fields, Tangent tangent)
     {
         imbalance_ = load_;
         for (auto& row : rows_)
@@ -167,7 +173,7 @@ class NewtonSystem
                 entry.second = 0;
         }
         for (std::size_t e = 0; e < dofs_.size() / width_; ++e)
-            add_element(e, material, fields);
+            add_element(e, material, fields, tangent);
         const double residual = norm(imbalance_) / scale_;
         if (!std::isfinite(residual))
             throw std::runtime_error("J2Plasticity: nonfinite force residual");
@@ -191,8 +197,9 @@ class NewtonSystem
         // elastic interval. Along a Newton direction the residual has
         // derivative -r, so backtrack until its norm decreases.
         previous_u_ = u_;
-        for (double step = 1; step >= std::numeric_limits<double>::epsilon(); step *= 0.5)
+        for (int cut = 0; cut < std::numeric_limits<double>::digits; ++cut)
         {
+            const double step = std::ldexp(1.0, -cut);
             for (std::size_t i = 0; i < u_.size(); ++i)
             {
                 if (equation_[i] >= 0)
@@ -200,8 +207,8 @@ class NewtonSystem
                 if (!std::isfinite(u_[i]))
                     throw std::runtime_error("J2Plasticity: nonfinite displacement");
             }
-            const double next = assemble(material, fields);
-            if (next < residual)
+            const double next = assemble(material, fields, Tangent::Consistent);
+            if (next < material.tol() || next < residual * (1 - 1e-4 * step))
                 return next;
         }
         throw std::runtime_error("J2Plasticity: Newton correction failed to reduce the force imbalance");
@@ -222,7 +229,7 @@ class NewtonSystem
     }
 
   private:
-    void add_element(std::size_t e, const J2Plasticity& material, const PointFields& fields)
+    void add_element(std::size_t e, const J2Plasticity& material, const PointFields& fields, Tangent tangent)
     {
         const auto local = std::span(dofs_).subspan(e * width_, width_);
         std::ranges::fill(matrix_, 0);
@@ -237,8 +244,17 @@ class NewtonSystem
                 for (std::size_t a = 0; a < width_; ++a)
                     strain[i] += b_[a][i] * u_[local[a]];
             }
-            const auto state = internal::radial_return(strain, previous, fields.alpha[p], bulk_, shear_,
-                                                       material.yield_stress(), material.hardening_modulus());
+            auto state = internal::radial_return(strain, previous, fields.alpha[p], bulk_, shear_,
+                                                 material.yield_stress(), material.hardening_modulus());
+            // At a committed yield point either one-sided derivative
+            // is possible. Start from the unloading stiffness so roundoff
+            // cannot select opposite branches at neighbouring points.
+            // The stress and history always come from the actual return.
+            if (tangent == Tangent::Elastic)
+            {
+                state.transverse = 2 * shear_;
+                state.correction = 0;
+            }
             fields.next_alpha[p] = state.alpha;
             for (int i = 0; i < 6; ++i)
             {
@@ -337,7 +353,7 @@ double J2Plasticity::run(Frame& frame) const
     Block trial = input.block("j2");
     const auto fields = point_fields(input.block("j2"), trial);
     NewtonSystem system(input, *element_, *this);
-    double residual = system.assemble(*this, fields);
+    double residual = system.assemble(*this, fields, NewtonSystem::Tangent::Elastic);
     for (int iteration = 0; residual >= tol_; ++iteration)
     {
         if (iteration == max_iter_)
