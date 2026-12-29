@@ -404,8 +404,27 @@ def check_mpi() -> None:
     ctest(cpp_build("mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120"), "-L", "mpi", timeout="120")
 
 
+def build_extensions(tree: Path) -> None:
+    """Build the projects of examples/extensions as a user does: against an installed Atomiverse."""
+    builds = WORK / "extensions"
+    prefix = builds / "prefix"
+    shutil.rmtree(prefix, ignore_errors=True)  # a header that is no longer installed must be missing here
+    run("cmake", "--install", tree, "--prefix", prefix)
+    for project in sorted(path.parent for path in (ROOT / "examples/extensions").glob("*/CMakeLists.txt")):
+        build = builds / project.name
+        options = [f"-DCMAKE_PREFIX_PATH={prefix}", "-DCMAKE_BUILD_TYPE=Release", "-DBLA_VENDOR=OpenBLAS"]
+        run("cmake", "-S", project, "-B", build, "-G", "Ninja", *options)
+        run("cmake", "--build", build, "--parallel", jobs())
+
+
 def check_cpp() -> None:
-    ctest(native(), "-LE", "mpi|regression|cuda")
+    """The unit tests, and every C++ example compiles."""
+    tree = native()
+    examples = {str(path) for path in (ROOT / "examples/cpp").glob("*.cpp")}
+    if skipped := examples - set(sources(tree)):
+        sys.exit(f"the build leaves out {', '.join(sorted(skipped))}")
+    build_extensions(tree)
+    ctest(tree, "-LE", "mpi|regression|cuda")
 
 
 def check_python() -> None:
