@@ -192,3 +192,5 @@ scf.rks-def2-msvp,dft/hf-3c-pbeh-3c
 potentials.uf3,force-fields/uf3
 gpw.gpw-vv10,dft/vv10-stock
 scf.counterpoise,multiscale/counterpoise-correction
+scf.rhf-ri-jk,hartree-fock/ri-jk
+scf.uhf-ri-jk,hartree-fock/ri-jk

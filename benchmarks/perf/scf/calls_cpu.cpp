@@ -38,6 +38,18 @@ using cpu::xc::XCType;
 
 Frame waters(int count) { return water_chain::make(count); }
 
+/// Replace the last water with OH pointing along negative x.
+Frame waters_with_oh(int count)
+{
+    Frame frame = waters(count);
+    frame.set_nlocal(frame.nlocal() - 1);
+    const int h = frame.nlocal() - 1;
+    frame.span(kAtom_x)[h] -= 0.96;
+    frame.span(kAtom_y)[h] = 0.0;
+    frame.span(kAtom_z)[h] = frame.span(kAtom_z)[h - 1];
+    return frame;
+}
+
 /// Two atoms along z, 6 Å beside `count` waters.
 Frame diatomic(int number, double bond, int count)
 {
@@ -155,6 +167,22 @@ template <class Numbers>
 double magnitude(const Numbers& numbers)
 {
     return std::sqrt(std::inner_product(numbers.begin(), numbers.end(), numbers.begin(), 0.0));
+}
+
+template <class Method>
+double fitted_force_norm(Method method, Frame& frame, InitGuess guess)
+{
+    method.set_init_guess(guess);
+    method.set_damping(0.0);
+    method.set_diis(8, 1);
+    method.set_density_fitting(RI::JK);
+    method.set_convergence(1e-11, 1e-8);
+    method.set_max_iter(200);
+    const double norm = magnitude(method.calc_forces(frame).forces);
+    // Neither chain is at equilibrium. A zero vector would pass the axis check.
+    if (!method.converged() || !std::isfinite(method.energy()) || !std::isfinite(norm) || norm == 0.0)
+        throw std::runtime_error("Invalid RI-JK force calculation");
+    return norm;
 }
 
 /// The electrons and orbitals of one water: four of each around the gap.
@@ -279,6 +307,17 @@ ATV_CALL("hf-stability", waters, 8, {
     return Stability{hf}.run().internal_eigenvalue;
 });
 ATV_CALL("rhf-gradient", waters, 16, { return magnitude(rhf().calc_forces(frame).forces); });
+// atv_perf run --case scf.rhf-ri-jk-cpu --size 12 --threads 1 --warmup 0 --repeats 1
+// 12 waters, def2-SVP, AMD EPYC 9655, best of five after warm-up. Native 8.10969 s, Python 8.33759 s,
+// PySCF 2.15.1 density_fit with def2-universal-jkfit and auxiliary response 21.3303 s.
+ATV_CALL("rhf-ri-jk", waters, 4, { return fitted_force_norm(RHF{BasisSet::Def2SVP}, frame, InitGuess::Hcore); });
+// atv_perf run --case scf.uhf-ri-jk-cpu --size 11 --threads 1 --warmup 0 --repeats 1
+// 10 waters and OH, def2-SVP, AMD EPYC 9655, best of five after warm-up. Native 14.5527 s, Python 13.1731 s,
+// PySCF 2.15.1 density_fit with def2-universal-jkfit and auxiliary response 31.4541 s.
+ATV_CALL("uhf-ri-jk", waters_with_oh, 4, {
+    const int up = 5 * ((frame.nlocal() + 1) / 3);
+    return fitted_force_norm(UHF{BasisSet::Def2SVP, up, up - 1}, frame, InitGuess::MINAO);
+});
 ATV_CALL("rhf-hessian", waters, 4, {
     auto hf = rhf();
     return magnitude(Hessian{hf}.run(frame).hessian);

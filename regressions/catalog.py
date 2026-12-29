@@ -338,6 +338,14 @@ def dftb2(boundary: str):
     return method
 
 
+def _ri_jk(cation: bool):
+    method = atv.scf.UHF("def2-SVP", 5, 4, charge=1) if cation else atv.scf.RHF("def2-SVP")
+    method.set_init_guess("minao")
+    method.set_density_fitting("JK")
+    method.set_convergence(1e-11, residual=1e-8)
+    return method
+
+
 def dftb2_3ob_periodic():
     se = atv.semiempirical
     method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
@@ -1463,6 +1471,8 @@ METHODS = [
     Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),
     Method("hf-3c", water, energy_only(lambda frame: atv.scf.HF3c(tol=1e-12).calc_energy(frame).e_tot * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
+    Method("rhf-ri-jk", water, evaluator(lambda: _ri_jk(False)), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("uhf-ri-jk", water, evaluator(lambda: _ri_jk(True)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("rhf-minao", water, evaluator(lambda: atv.scf.RHF("def2-SVP", tol=1e-11)), _ISOLATED, (_HF,)),
     # Two HCl molecules allow the symmetry check to exchange equal nuclei.
     Method("rhf-sto3g-hcl", lambda: System(
