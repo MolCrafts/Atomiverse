@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, cases, claiming
+from catalog import FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, RespTwoStage, cases, claiming
 from systems import water
 
 
@@ -91,3 +91,21 @@ def test_predicted_forces_follow_translation_and_exchange(method, check):
     last = len(start) - 1
     start[[0, last]] = start[[last, 0]]
     check("exchange", abs(forces(system.swapped(0, last)) - start), 1e-12, "eV/A")
+
+
+@cases("row", [RespTwoStage()])
+def test_resp_charges_follow_sites_and_probes(row, check):
+    xyz = water().xyz
+    probes = np.array([[3.0, 0.4, 0.0], [-1.0, -2.0, 0.3], [0.5, 2.5, -0.1], [0.2, 0.0, 2.9]])
+    values = [0.2, 0.7, 0.65, -0.6]
+    start = row.charges(xyz, probes, values, np.arange(3))
+    turn = _rotation()
+    shift = np.array([0.37, -0.21, 0.53])
+    moved = row.charges(xyz @ turn.T + shift, probes @ turn.T + shift, values, np.arange(3))
+    order = np.array([2, 0, 1])
+    swapped = row.charges(xyz, probes, values, order)
+    check("rigid_motion", abs(moved - start), 1e-10, "e")
+    check("permutation", abs(swapped - start[:, order]), 1e-10, "e")
+    check("total", abs(start.sum(axis=1)), 1e-10, "e")
+    check("equivalent", abs(start[1, 1] - start[1, 2]), 1e-10, "e")
+    check("frozen", abs(start[1, 0] - round(start[0, 0], 6)), 1e-10, "e")

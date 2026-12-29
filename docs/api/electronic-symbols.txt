@@ -56,6 +56,7 @@
 ::: ATV::cpu::QmmmMechanical
 ::: ATV::cpu::QmmmOniom
 ::: ATV::cpu::RESPCharges
+::: ATV::cpu::RESPCharges::fit_two_stage
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::ADC2Result
 ::: ATV::cpu::scf::BasisSet

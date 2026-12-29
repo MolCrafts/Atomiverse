@@ -163,6 +163,8 @@ std::vector<double> solve_stage(const std::vector<double>& gram, std::size_t pro
         if (weights[g] == 0.)
             exempt.push_back(g);
     require_independent(base, dim, exempt, probes);
+    // In a two-stage fit tiny positive weights affect only the initial harmonic solve.
+    const bool nonlinear = exempt.size() < weights.size() && (labels.empty() || weight > 1e-11);
 
     std::vector<double> kkt(base.size()), rhs(dim), x(groups);
     std::vector<xt::blas_index_t> pivots(dim);
@@ -189,7 +191,7 @@ std::vector<double> solve_stage(const std::vector<double>& gram, std::size_t pro
         }
         if (!std::isfinite(sum) || std::abs(sum - target) > 1e-10)
             throw std::runtime_error("RESP failed the total charge constraint");
-        if (exempt.size() == weights.size() || (iteration > 1 && std::sqrt(delta2) / n < 1e-6))
+        if (!nonlinear || (iteration > 1 && std::sqrt(delta2) / n < 1e-6))
         {
             for (int i = 0; i < n; ++i)
                 if (group[i] >= 0)

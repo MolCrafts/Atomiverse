@@ -854,8 +854,8 @@ void bind_scf(nb::module_& m)
             },
             nb::arg("values"), nb::arg("grid"), nb::arg("frame"), nb::arg("q_tot"),
             "Fit one charge per atom with total q_tot in Frame units. "
-            "Supply one potential per probe in Frame units (Hartree/e and "
-            "angstrom for unannotated frames). Returns charges in Frame "
+            "Supply one potential per probe in the declared Frame units. "
+            "Returns charges in Frame "
             "order.")
         .def(
             "fit_two_stage",
@@ -885,7 +885,7 @@ void bind_scf(nb::module_& m)
             "Return both unrounded fits in Frame order and units. Supply int32 resp.group_1, frozen_1, "
             "group_2 and frozen_2 in atom order. Positive labels tie sites, zero is independent. "
             "Freeze flags select atoms.charge then the first fit rounded to six decimals in e. "
-            "Unannotated samples use Hartree/e and angstrom. second_qwt is in atomic units.");
+            "Declare units_style for the samples and positions. second_qwt is in atomic units.");
 
     m.def(
         "hirshfeld_charge",

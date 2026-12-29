@@ -62,6 +62,27 @@ class Case:
         return f"{_AREA.get(flag, flag.removeprefix('ATV_BUILD_').lower())}.{self.name}"
 
 
+class RespTwoStage(Case):
+    """Fit both sets of charges after moving the sites and their probes together."""
+
+    name = "resp-two-stage"
+    needs = ("ATV_BUILD_HF",)
+
+    def charges(self, xyz, probes, values, order):
+        system = System(water().numbers[order], xyz[order])
+        frame = system.frame()
+        maps = molpy.Block()
+        for key, data in (
+            ("group_1", [0, 0, 0]),
+            ("frozen_1", [0, 0, 0]),
+            ("group_2", [0, 9, 9]),
+            ("frozen_2", [1, 0, 0]),
+        ):
+            maps.insert(key, np.array(data, dtype=np.int32)[order])
+        frame["resp"] = maps
+        return np.array(atv.scf.RESPCharges().fit_two_stage(values, probes.tolist(), frame, 0.0))
+
+
 class ElasticVibration(Case):
     """Rigid motions of a free elastic mesh."""
 
