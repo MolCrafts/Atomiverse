@@ -7,10 +7,15 @@ import pytest
 from atomiverse.potentials.pair import SDK
 
 
-def test_sdk_registration():
+@pytest.mark.parametrize(
+    "cross",
+    [[1.2, 0.95, 4], ("lj12_5", 1.2, 0.95, 4)],
+    ids=["unlabeled-9-6", "lj12_5"],
+)
+def test_sdk_registration(cross):
     assert atv.potentials.pair.SDK is SDK
     pair = SDK(
-        {(0, 0): [1, 1], (1, 0): ("lj12_5", 1.2, 0.95, 4), (1, 1): [0.8, 1]},
+        {(0, 0): [1, 1], (1, 0): cross, (1, 1): [0.8, 1]},
         cutoff=3,
         shift=True,
         special=(0, 0.25, 0.75),
