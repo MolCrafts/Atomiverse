@@ -96,7 +96,7 @@ void RigidMove::partition_(const Frame& frame)
             continue;
         offsets_.push_back(sites_.size());
         sites_.push_back({tags[root], tags[root]});
-        seen_[root] = true;
+        seen_[root] = 1;
         for (auto k = offsets_.back(); k < sites_.size(); ++k)
         {
             const int row = index.at(sites_[k].tag);
@@ -105,7 +105,7 @@ void RigidMove::partition_(const Frame& frame)
                 const int child = index.at(special(row, j));
                 if (!seen_[child])
                 {
-                    seen_[child] = true;
+                    seen_[child] = 1;
                     sites_.push_back({tags[child], tags[row]});
                 }
             }
