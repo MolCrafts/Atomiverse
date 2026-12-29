@@ -215,6 +215,39 @@ def _d4(frame, want):
     frame.meta["energy"] = method.calc_energy(frame) * HARTREE
 
 
+def _neb_dimer():
+    return System(
+        np.ones(2, dtype=int),
+        np.array([[9.5, 10.0, 10.0], [10.5, 10.0, 10.0]]),
+        np.eye(3) * 20,
+        "metal",
+        topology={"bonds": np.array([[0, 1]])},
+    )
+
+
+def _neb_initial_band(frame, want):
+    # Each copy follows the same path about its own center. Doubling the
+    # system scales distances by sqrt(2) and each tangent block by 1/sqrt(2).
+    xyz = np.column_stack([frame["atoms"][k] for k in "xyz"])
+    centers = xyz.reshape(-1, 2, 3).mean(axis=1)
+    tail = []
+    for dx, dy in [(1.0, 0.75), (1.875, 1.0), (2.0, 1.5), (2.875, 0.0)]:
+        image = frame.copy()
+        offset = np.outer([-0.5, 0.5], [dx, dy, 0.0])
+        positions = (centers[:, None, :] + offset).reshape(-1, 3)
+        for key, column in zip("xyz", positions.T, strict=True):
+            image["atoms"].insert(key, column.copy())
+        tail.append(image)
+    band = atv.path.NEB(tail[-1], tail[:-1], 2.0, climbing=False)
+    bond = atv.potentials.bond
+    band.set_evaluator(bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+    band.run(frame, 1)
+    peak = band.images[2]
+    frame.meta["energy"] = peak.meta["energy"]
+    for key in ("fx", "fy", "fz"):
+        frame["atoms"].insert(key, peak["atoms"][key].copy())
+
+
 def _class2():
     """Every term of the class II force field, cross terms included."""
     bond = atv.potentials.bond.Class2Coeff(1, 1.53, 13.0, -20.0, 30.0)
@@ -519,6 +552,7 @@ METHODS = [
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("pme", salt, ionic(lambda: atv.longrange.KSpacePME(0.7, 0.35, 6)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-4),
     Method("pppm", salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
+    Method("neb-initial-band", _neb_dimer, _neb_initial_band, frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     # semiempirical methods
     Method("am1", water, evaluator(lambda: atv.semiempirical.AM1()), _ISOLATED, (_SQM,)),
     Method("rm1", water, evaluator(lambda: atv.semiempirical.RM1()), _ISOLATED, (_SQM,)),

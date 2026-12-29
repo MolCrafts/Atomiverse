@@ -135,6 +135,18 @@ Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
 skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
 provides the reference without an executable timing.
 
+### path
+
+`path.neb-initial-band-cpu` (PATH, CLASS2) times a prescribed band of quartic
+dimers. The default `class2` variant checks the energy and projected force of
+five images after one evaluation. Its `--size` is the side of a cube of dimers
+(29). The `relax` variant takes the dimer count directly, divides each segment
+into four and checks the iteration count and peak energy at evaluation 20.
+
+```sh
+atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --steps 20 --threads 1 --warmup 1 --repeats 5 --json -
+```
+
 ### scf
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,

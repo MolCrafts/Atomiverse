@@ -35,6 +35,7 @@ atv_perf_cases(SOURCES multiscale/qmmm_mechanical.cpp REQUIRES SEMIEMPIRICAL FP6
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES observe/widom_mixture_cpu.cpp REQUIRES MC NEIGHBOR)
 atv_perf_cases(SOURCES path/fixed_images_cpu.cpp REQUIRES PATH CLASS2 FP64)
+atv_perf_cases(SOURCES path/neb_initial_band_cpu.cpp REQUIRES PATH POTENTIALS CLASS2 FP64)
 atv_perf_cases(SOURCES path/replica_cpu.cpp REQUIRES PATH POTENTIALS)
 atv_perf_cases(SOURCES path/replica_cuda.cu REQUIRES CUDA PATH POTENTIALS)
 atv_perf_cases(SOURCES pw/bands_dos.cpp REQUIRES PW)

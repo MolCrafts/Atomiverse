@@ -422,28 +422,39 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ## Nudged elastic bands
 
-`atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
-climb_after=5, ftol=0.05, max_step=0.05, memory=8)` snapshots the final
-Frame. Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
-`run(initial_frame, max_iter)`. Both Frames need the same declared units,
-box, unique atom tags, atom types and species where supplied, and matching
-bonds. Supply bond topology only. Interpolation follows Cartesian positions
-in initial tag order. Choose periodic images before calling the method.
+`atv.path.NEB(final_frame, n_images, spring_k, climbing=True,
+climb_after=5, ftol=0.05, max_step=0.05, memory=8)` interpolates a
+straight Cartesian band with at least three images including both endpoints.
+For a curved starting path, pass `interior_images` in place of `n_images`.
+This nonempty sequence of Frames runs from the first interior image to
+the last. The total count is `len(interior_images) + 2`. Construction
+snapshots the final Frame and any supplied interiors.
+
+Call `set_evaluator` with one `atv.potentials.bond.Harmonic` or
+`atv.potentials.bond.Class2`, then `run(initial_frame, max_iter)`.
+All Frames need the same nonempty set of unique atom tags, declared units
+(including any reduced reference), cell and periodicity. Atom types and
+species must agree by tag wherever supplied, including column presence.
+Supply only bonds, with the same tag pairs, types and multiplicities.
+Rows and bond orientations may differ. The initial Frame provides the
+common state and output tag order.
+
+Choose periodic images before calling the method. Supplied Cartesian
+coordinates are used as given, without wrapping or redistributing images.
+Coordinates must be finite. Coincident adjacent configurations raise
+`ValueError` with their zero-based image indices.
 At an energy extremum, the tangent uses the ratio of the two energy
 differences. Short image spacing alone does not invalidate the direction.
 An undefined tangent raises `ValueError`, for example when three consecutive
 images have equal energies or the weighted displacements cancel.
 
-To anchor a substrate, put the same scalar int32 `atoms.fixed` on both
+To anchor a substrate, put the same scalar int32 `atoms.fixed` on all
 Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
 must be finite and bit-identical. Use one rank, a fixed cell and at least
 one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
 the tangent, spring distances, L-BFGS history and force criterion.
-The energies in `images` include every atom. The forces are projected,
-with zeros at both endpoints and on locked rows. Each snapshot corresponds
-to the evaluated positions before the last optimizer step.
+Energies include every atom. Locked rows have zero projected force.
 
-The image count includes both endpoints and must be at least three.
 The spring constant has units of energy per squared length. Band L-BFGS
 retains `memory` curvature pairs and limits each Cartesian displacement to
 `max_step` in length units. After `climb_after` ordinary iterations the
@@ -451,7 +462,11 @@ highest interior image climbs. Its zero-based `climbing_image` index is
 −1 while inactive. Convergence requires every interior atomic projected
 force norm below `ftol` (energy per length) and an active climber when
 requested. The return value is `iterations`. Read `converged` and `images`
-for the outcome. See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
+for the outcome. The independent output Frames hold physical energies and
+projected forces at the last evaluated coordinates, before the optimizer
+move. The endpoints stay fixed and have zero projected forces. A new run
+restarts from the snapshots and leaves the caller's Frames unchanged.
+See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
 
 ::: ATV::cpu::PathDriver
 
