@@ -27,8 +27,8 @@ cpu::Frame contact_cube(const std::vector<Vec3>& atoms, int cells = 1)
 TEST(ContinuumContact, ConstructorRejectsInvalidStiffness)
 {
     EXPECT_THROW(ContinuumContact(0), std::invalid_argument);
-    EXPECT_THROW(ContinuumContact(std::numeric_limits<double>::infinity()), std::invalid_argument);
-    EXPECT_THROW(ContinuumContact(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+    EXPECT_THROW(ContinuumContact{std::numeric_limits<double>::infinity()}, std::invalid_argument);
+    EXPECT_THROW(ContinuumContact{std::numeric_limits<double>::quiet_NaN()}, std::invalid_argument);
 }
 
 TEST(ContinuumContact, BuildRejectsInvalidSolids)
@@ -47,6 +47,16 @@ TEST(ContinuumContact, BuildRejectsInvalidSolids)
     expect_rejects<std::invalid_argument>("opposite incidence", contact, frame);
     frame.block("elements").set_rows(0);
     expect_rejects<std::invalid_argument>("nonempty", contact, frame);
+}
+
+TEST(ContinuumContact, BuildRejectsMultipleTimeSteps)
+{
+    auto frame = contact_cube({{0.5, 0.5, 0.5}});
+    ContinuumContact contact(8);
+    cpu::Context context;
+    const md::Respa schedule({2});
+    context.md.respa = &schedule;
+    EXPECT_THROW(contact.build({context, frame}), std::invalid_argument);
 }
 
 TEST(ContinuumContact, LaunchRejectsInvalidMotion)
@@ -73,8 +83,10 @@ TEST(ContinuumContact, LaunchExcludesInternalFacesAndResolvesTiesByNode)
         {
             const auto rows = frame.span(cpu::fem::kElementNodes);
             for (int i = 0; i < 3; ++i)
+            {
                 for (int j = 0; j < 4; ++j)
                     std::swap(rows(i, j), rows(5 - i, j));
+            }
         }
         ContinuumContact contact(8);
         cpu::Context context;
@@ -108,7 +120,8 @@ TEST(ContinuumContact, LaunchFindsConcaveEdgeAndVertex)
     }
     for (int n = 0; n < 27; ++n)
     {
-        Vec3 at, f;
+        Vec3 at;
+        Vec3 f;
         for (int d = 0; d < 3; ++d)
         {
             at[d] = frame.span(cpu::fem::kNodePosition[d])[n];
@@ -122,6 +135,28 @@ TEST(ContinuumContact, LaunchFindsConcaveEdgeAndVertex)
     const std::array<double, 6> expected{-0.25, -0.25, 0, -0.25, 0, 0};
     for (int v = 0; v < 6; ++v)
         EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[v], expected[v]);
+}
+
+TEST(ContinuumContact, LaunchRefitsTiltedPlaneAndAccumulatesVirial)
+{
+    // The projection on z = 1 - (x+y)/8 is (1/2,1/2,7/8).
+    // With k=8 the extensive virial is -N (x) N / 512, N=(1,1,8).
+    auto frame = contact_cube({{31.0 / 64, 31.0 / 64, 0.75}});
+    ContinuumContact contact(8);
+    cpu::Context context;
+    contact.build({context, frame});
+    const auto u = frame.span(cpu::fem::Elasticity::kUnknowns[2].value);
+    const auto x = frame.span(cpu::fem::kNodePosition[0]);
+    const auto y = frame.span(cpu::fem::kNodePosition[1]);
+    for (int n = 0; n < 8; ++n)
+        u[n] = -(x[n] + y[n]) / 8;
+    frame.meta.get(kStress)[0] = 1;
+    contact.launch({context, frame, slot_of(Phase::force), 0, false, true});
+    EXPECT_DOUBLE_EQ(contact.last_energy(), 33.0 / 512);
+    const std::array<double, 6> expected{511, -1, -64, -1, -8, -8};
+    for (int v = 0; v < 6; ++v)
+        EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[v], expected[v] / 512);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], 0);
 }
 
 TEST(ContinuumContact, LaunchAddsToTiesAndClearsOnRelease)

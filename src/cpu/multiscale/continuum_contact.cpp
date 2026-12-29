@@ -6,6 +6,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 
@@ -179,8 +180,10 @@ class ContinuumContact::Mesh
         {
             cell.first = surface_.size();
             for (const auto& plane : cell.planes)
+            {
                 if (incidence.at(plane.nodes) != 0)
                     surface_.push_back(Triangle{.nodes = plane.nodes});
+            }
             cell.end = surface_.size();
         }
         if (surface_.empty())
@@ -205,19 +208,19 @@ class ContinuumContact::Mesh
                     throw std::invalid_argument("ContinuumContact needs finite displaced nodes");
             }
         }
-        for (auto it = tree_.rbegin(); it != tree_.rend(); ++it)
+        for (auto& branch : tree_ | std::views::reverse)
         {
-            if (it->cell < 0)
+            if (branch.cell < 0)
             {
-                it->volume = tree_[it->left].volume;
-                it->volume.include(tree_[it->right].volume);
-                it->surface = tree_[it->left].surface;
-                it->surface.include(tree_[it->right].surface);
+                branch.volume = tree_[branch.left].volume;
+                branch.volume.include(tree_[branch.right].volume);
+                branch.surface = tree_[branch.left].surface;
+                branch.surface.include(tree_[branch.right].surface);
                 continue;
             }
-            auto& cell = cells_[it->cell];
-            it->volume = {};
-            it->surface = {};
+            auto& cell = cells_[branch.cell];
+            branch.volume = {};
+            branch.surface = {};
             for (auto& plane : cell.planes)
             {
                 const auto [a, b, c] = plane.nodes;
@@ -225,13 +228,13 @@ class ContinuumContact::Mesh
                 plane.inward = (position_[b] - origin).cross(position_[c] - origin) * plane.sign;
             }
             for (int n : cell.nodes)
-                it->volume.include({position_[n], position_[n]});
+                branch.volume.include({position_[n], position_[n]});
             const auto& first = cell.planes[0];
             const double volume = first.inward.dot(position_[cell.nodes[0]] - position_[first.nodes[0]]);
             if (!(volume > 0) || !std::isfinite(volume))
                 throw std::invalid_argument("ContinuumContact: inverted or collapsed tetrahedron");
             for (auto i = cell.first; i < cell.end; ++i)
-                surface_[i].refit(position_, it->surface);
+                surface_[i].refit(position_, branch.surface);
         }
     }
 
@@ -242,10 +245,9 @@ class ContinuumContact::Mesh
             return false;
         if (branch.cell < 0)
             return contains(x, branch.left) || contains(x, branch.right);
-        for (const auto& plane : cells_[branch.cell].planes)
-            if (plane.inward.dot(x - position_[plane.nodes[0]]) < 0)
-                return false;
-        return true;
+        return std::ranges::all_of(cells_[branch.cell].planes, [&](const Plane& plane) {
+            return plane.inward.dot(x - position_[plane.nodes[0]]) >= 0;
+        });
     }
 
     void nearest(const Vec3& x, Projection& best, int index = 0) const
@@ -258,8 +260,10 @@ class ContinuumContact::Mesh
                 surface_[i].project(position_, x, best);
             return;
         }
-        int a = branch.left, b = branch.right;
-        double da = tree_[a].surface.distance_squared(x), db = tree_[b].surface.distance_squared(x);
+        int a = branch.left;
+        int b = branch.right;
+        double da = tree_[a].surface.distance_squared(x);
+        double db = tree_[b].surface.distance_squared(x);
         if (da > db)
         {
             std::swap(a, b);
@@ -289,7 +293,7 @@ class ContinuumContact::Mesh
         if (size[2] > size[axis])
             axis = 2;
         const auto mid = order.size() / 2;
-        std::ranges::nth_element(order, order.begin() + mid, {}, [&](int i) { return cells_[i].center[axis]; });
+        std::ranges::nth_element(order, order.subspan(mid).begin(), {}, [&](int i) { return cells_[i].center[axis]; });
         branch.left = split(order.first(mid));
         branch.right = split(order.subspan(mid));
         return index;
@@ -335,14 +339,18 @@ void ContinuumContact::launch(const LaunchContext& ctx)
     {
         // The previous loads survive through the initial half-kick.
         if (ctx.forces_requested)
+        {
             for (const auto& key : kNodeTieForce)
                 std::fill_n(frame.span(key).data(), frame.block("nodes").rows(), 0.0);
+        }
         return;
     }
     if (!ctx.at(ATV::md::Phase::force))
         return;
     mesh_->refit(frame);
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     const std::array<AccReal*, 3> force{frame.span(kAtom_fx).data(), frame.span(kAtom_fy).data(),
                                         frame.span(kAtom_fz).data()};
     std::array<AccReal*, 3> load{};
@@ -383,8 +391,10 @@ void ContinuumContact::launch(const LaunchContext& ctx)
     }
     frame.meta.get(kEnergy) += energy_;
     if (ctx.stress_requested)
+    {
         for (int v = 0; v < 6; ++v)
             frame.meta.get(kStress)[v] += virial[v];
+    }
 }
 
 } // namespace ATV::cpu
