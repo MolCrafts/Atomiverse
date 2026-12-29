@@ -105,12 +105,12 @@ TEST(CoreDerivatives, CoreDerivativePairIsTranslationInvariantAndExchangesCenter
     {
         for (const auto& second : reference.shells)
         {
-            const auto bra = first.block();
-            const auto ket = second.block();
-            const auto ab = pair_block(bra, ket, nuclei);
-            const auto ba = pair_block(ket, bra, nuclei);
-            const std::size_t rows = bra.n_cart;
-            const std::size_t cols = ket.n_cart;
+            const auto a = first.block();
+            const auto b = second.block();
+            const auto ab = pair_block(a, b, nuclei);
+            const auto ba = pair_block(b, a, nuclei);
+            const std::size_t rows = a.n_cart;
+            const std::size_t cols = b.n_cart;
             const std::size_t n = rows * cols;
             for (std::size_t c = 0; c < 14 + 3 * nuclei.size(); ++c)
             {
