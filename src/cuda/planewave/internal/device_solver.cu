@@ -1986,26 +1986,13 @@ void DeviceBandSolver::accumulate_density(AccReal weight, AccReal omega, int n_o
 
 void DeviceBandSolver::accumulate_density(AccReal weight, AccReal omega, const AccReal* occ, int n_use)
 {
-    accumulate_fractional_density_(weight, omega, occ, n_use, false, d_ritz_);
-}
-void DeviceBandSolver::accumulate_final_density(AccReal weight, AccReal omega, std::span<const AccReal> occupations,
-                                                const cufftDoubleComplex* coefficients)
-{
-    if (occupations.size() > static_cast<std::size_t>(n_bands_))
-        throw std::invalid_argument("final-density occupation shape");
-    accumulate_fractional_density_(weight, omega, occupations.data(), static_cast<int>(occupations.size()), true,
-                                   coefficients ? coefficients : d_ritz_);
-}
-void DeviceBandSolver::accumulate_fractional_density_(AccReal weight, AccReal omega, const AccReal* occ, int n_use,
-                                                      bool exact, const cufftDoubleComplex* coefficients)
-{
     require_bound(rho_accum_, veff_r_);
-    if (!coefficients || !d_idx_ || ng_ <= 0)
+    if (!d_ritz_ || !d_idx_ || ng_ <= 0)
     {
         throw std::runtime_error("cuda::pw::internal::DeviceBandSolver::accumulate_density: "
                                  "bind_kpoint()/solve() or load_ritz() must run first");
     }
-    if (!occ && (!exact || n_use != 0))
+    if (!occ)
     {
         throw std::invalid_argument("cuda::pw::internal::DeviceBandSolver::accumulate_density: "
                                     "occ pointer is null");
@@ -2017,27 +2004,17 @@ void DeviceBandSolver::accumulate_fractional_density_(AccReal weight, AccReal om
     }
     if (n_use == 0)
         return;
-    if (exact)
-    {
-        if (!std::isfinite(weight) || !std::isfinite(omega) || omega <= 0)
-            throw std::invalid_argument("final-density weight/volume");
-        for (int b = 0; b < n_use; ++b)
-        {
-            if (!std::isfinite(occ[b]))
-                throw std::invalid_argument("nonfinite final-density occupation");
-        }
-    }
     const double inv_omega = 1.0 / static_cast<double>(omega);
     const auto w = static_cast<double>(weight);
     for (int b = 0; b < n_use; ++b)
     {
         const auto f = static_cast<double>(occ[b]);
-        if (exact ? f == 0. : std::abs(f) < 1e-14)
+        if (std::abs(f) < 1e-14)
             continue;
         const double scale = w * f * inv_omega;
         ATV_CUDA_CHECK(cudaMemsetAsync(d_grid_, 0, nr_ * sizeof(cufftDoubleComplex), stream_));
-        k_scatter<<<n_blocks(ng_), kBlock, 0, stream_>>>(coefficients + static_cast<size_t>(b) * ng_, d_idx_, ng_,
-                                                         d_grid_, nr_);
+        k_scatter<<<n_blocks(ng_), kBlock, 0, stream_>>>(d_ritz_ + static_cast<size_t>(b) * ng_, d_idx_, ng_, d_grid_,
+                                                         nr_);
         check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_INVERSE), "Z2Z inverse (density, fractional occ)");
         k_accum_density<<<n_blocks(nr_), kBlock, 0, stream_>>>(d_grid_, scale, nr_, rho_accum_);
         ATV_CUDA_CHECK(cudaGetLastError());
@@ -2239,29 +2216,6 @@ void DeviceBandSolver::enqueue_final_bands(FinalBandDestination out, double* spe
                                    cudaMemcpyDeviceToDevice, stream_));
 }
 
-FinalBandStatus DeviceBandSolver::solve_final_bands(xt::xarray<AccReal>& eigenvalues, FinalBandDestination out,
-                                                    double tolerance, int max_iter)
-{
-    if (max_iter < 1 || out.expected_k != bound_k_ || out.ng != ng_ || out.bands != n_bands_ || !out.coefficients ||
-        !out.residual_work || !out.device_norms || out.host_norms.size() != static_cast<std::size_t>(2) * n_bands_)
-        throw std::invalid_argument("final-band fresh solve binding/dimensions/budget");
-    // Certify at `tolerance`; stop the solve with the shared CPU/CUDA margin
-    // so the independent Hψ − εψ recheck is not decided by roundoff.
-    solve(eigenvalues, max_iter, cpu::pw::internal::final_band_solve_target(tolerance), false, 0);
-    return copy_final_bands(out, {eigenvalues.data(), eigenvalues.size()}, tolerance);
-}
-FinalBandStatus DeviceBandSolver::copy_final_bands(FinalBandDestination out, std::span<const AccReal> eigenvalues,
-                                                   double tolerance)
-{
-    if (!d_ritz_ || bound_k_ < 0 || out.expected_k != bound_k_ || out.ng != ng_ || out.bands != n_bands_ ||
-        eigenvalues.size() != static_cast<std::size_t>(n_bands_) ||
-        out.host_norms.size() != static_cast<std::size_t>(2) * n_bands_ || !out.coefficients || !out.residual_work ||
-        !out.device_norms)
-        throw std::invalid_argument("final-band destination or bound state mismatch");
-    enqueue_norms(out);
-    return retrieve_norms(out, tolerance);
-}
-
 void DeviceBandSolver::enqueue_norms(FinalBandDestination out)
 {
     apply_h(d_ritz_, out.residual_work, n_bands_);
@@ -2277,28 +2231,4 @@ void DeviceBandSolver::enqueue_norms(FinalBandDestination out)
     }
 }
 
-FinalBandStatus DeviceBandSolver::retrieve_norms(FinalBandDestination out, double tolerance)
-{
-    ATV_CUDA_CHECK(cudaMemcpyAsync(out.host_norms.data(), out.device_norms, 2 * n_bands_ * sizeof(double),
-                                   cudaMemcpyDeviceToHost, stream_));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
-    FinalBandStatus status;
-    status.complete = true;
-    for (int b = 0; b < n_bands_; ++b)
-    {
-        const double r = out.host_norms[b];
-        const double n = out.host_norms[n_bands_ + b];
-        status.max_residual_ha = std::max(status.max_residual_ha, r);
-        status.max_normalization_error = std::max(status.max_normalization_error, std::abs(n * n - 1));
-        status.complete =
-            status.complete && std::isfinite(r) && std::isfinite(n) && r <= tolerance && std::abs(n * n - 1) <= 1e-8;
-    }
-    if (status.complete)
-    {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(out.coefficients, d_ritz_,
-                                       static_cast<std::size_t>(ng_) * n_bands_ * sizeof(cufftDoubleComplex),
-                                       cudaMemcpyDeviceToDevice, stream_));
-    }
-    return status;
-}
 } // namespace ATV::cuda::pw::internal

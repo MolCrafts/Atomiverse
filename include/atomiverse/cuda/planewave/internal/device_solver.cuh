@@ -58,13 +58,12 @@ struct FermiState
 };
 
 // Internal final-band destination: caller-owned device cache and residual work.
-// No allocation or scientific array host transfer; host_norms is 2*bands scalars.
+// No allocation or host transfer; device_norms is 2*bands scalars.
 struct FinalBandDestination
 {
     int ng, bands;
     cufftDoubleComplex *coefficients, *residual_work;
     double* device_norms;
-    std::span<double> host_norms;
     int expected_k = 0;
 };
 struct FinalBandStatus
@@ -259,18 +258,6 @@ class DeviceBandSolver
     /// @param occ     Host array of length `n_use` (band occupations).
     /// @param n_use   Number of bands to accumulate (`≤ n_bands`).
     void accumulate_density(AccReal weight, AccReal omega, const AccReal* occ, int n_use);
-    /// @brief Final-state density: every nonzero finite occupation
-    ///        participates, including tails below the SCF accumulation
-    ///        threshold.
-    /// @param weight k-point weight (dimensionless).
-    /// @param omega Cell volume [Bohr³].
-    /// @param occupations Host band occupations, at most `n_bands`.
-    /// @param coefficients Device band coefficients of the bound k-point,
-    ///        `occupations.size()` column-major columns of `n_G(k)`; null
-    ///        selects the Ritz vectors of the most recent `solve()` or
-    ///        `load_ritz()`.
-    void accumulate_final_density(AccReal weight, AccReal omega, std::span<const AccReal> occupations,
-                                  const cufftDoubleComplex* coefficients);
 
     /// @brief Allocate the per-k Ritz cache (metallic density rebuild and
     ///        SCF warm starts).
@@ -346,20 +333,10 @@ class DeviceBandSolver
     /// compute residual norms of candidate eigenpairs.
     void apply_h_host(const std::complex<AccReal>* psi, std::complex<AccReal>* hpsi, int columns = 1);
 
-    /// @brief Fresh solve, then reapply the actual bound physical H, certify
-    /// every band residual below @p tolerance (the CPU final-state check in
-    /// pw_final_state.cpp uses the same target) and D2D-copy the block.
-    /// @param eigenvalues Output eigenvalues for the bound k-point.
-    /// @param out Destination block and residual scratch.
-    /// @param tolerance Certified band residual norm [Ha]
-    ///        (`cpu::pw::internal::band_residual_target(tol)`); the solve
-    ///        itself stops at `final_band_solve_target(tolerance)`.
-    /// @param max_iter Maximum Davidson expansion rounds.
-    /// @return Completion flag and the largest residual/normalization error.
-    FinalBandStatus solve_final_bands(xt::xarray<AccReal>& eigenvalues, FinalBandDestination out, double tolerance,
-                                      int max_iter = 40);
-    /// @brief Graph-capturable fresh solve plus device certification: the
-    ///        spectrum, coefficients and status stay on the device.
+    /// @brief Graph-capturable fresh solve plus device certification: every
+    ///        band residual of the bound physical H below @p tolerance (the
+    ///        CPU final-state check in pw_final_state.cpp uses the same
+    ///        target). The spectrum, coefficients and status stay on the device.
     /// @param tolerance Certified band residual norm [Ha]; the solve stops at
     ///        `final_band_solve_target(tolerance, restricted_fixed)`.
     /// @param trial Optional device Ritz vectors from the preceding SCF.
@@ -375,15 +352,12 @@ class DeviceBandSolver
     void initialize_panel(int max_iter, double tolerance, const cufftDoubleComplex* guesses);
     void enqueue_solve(int max_iter, double tolerance, const cufftDoubleComplex* guesses);
     void enqueue_norms(FinalBandDestination out);
-    FinalBandStatus retrieve_norms(FinalBandDestination out, double tolerance);
     void capture_sweep();
     void enqueue_sweep();
     std::vector<cudaGraphExec_t> sweeps_;
     const double* swept_veff_ = nullptr; ///< Potential grid the sweeps read.
     double tolerance_;
     unsigned char* d_blas_work_ = nullptr;
-    FinalBandStatus copy_final_bands(FinalBandDestination /*out*/, std::span<const AccReal> eigenvalues,
-                                     double tolerance);
     /// H·ψ for a device band block (cuFFT + V_eff + KB projectors): whole
     /// n_bands panels through the batched plan, the rest one band at a time.
     void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi, int columns);
@@ -400,8 +374,6 @@ class DeviceBandSolver
 
     int nx_, ny_, nz_, nr_;
     int n_bands_;
-    void accumulate_fractional_density_(AccReal weight, AccReal omega, const AccReal* occ, int n_use, bool exact,
-                                        const cufftDoubleComplex* coefficients);
 
     int ng_ = 0;              ///< G-sphere size of the bound k-point.
     int n_proj_ = 0;          ///< KB projector columns (Σ_atoms Σ_proj (2l+1)).
