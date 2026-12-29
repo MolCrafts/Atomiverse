@@ -6,7 +6,7 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"semiempirical.gfn1.cuda",
+ATV_PERF_CASE(s, {"semiempirical.gfn1-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "GFN1 SCC and analytic forces on formamide clusters",

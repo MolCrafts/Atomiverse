@@ -14,6 +14,7 @@
 /// DOI 10.1103/PhysRevB.63.085108.
 #pragma once
 
+#include <complex>
 #include <vector>
 
 namespace ATV::cpu::semiempirical
@@ -41,7 +42,9 @@ enum class TdDftbChannel
 /// @brief Vertical excitation energies and the assembled Casida quantities of
 ///        one TD-DFTB linear-response solve.
 ///
-/// Excited-state gradients are not available.
+/// At Γ, use transition_charge and casida_ev2. On a mesh these and both
+/// length-form optical arrays are empty. The four Bloch arrays below are
+/// populated only on a mesh. Excited-state gradients are not available.
 struct TdDftbResult
 {
     /// @brief Excitation energies \(\omega_n\) [eV], ascending,
@@ -101,6 +104,18 @@ struct TdDftbResult
     /// Returned exactly as assembled (never re-symmetrized), so its symmetry
     /// is a real check rather than a tautology.
     std::vector<double> casida_ev2;
+
+    /// @brief Complex Mulliken charges [e], row-major [n_pair, n_atoms].
+    std::vector<std::complex<double>> bloch_transition_charge;
+
+    /// @brief Hermitian weighted response [eV²], row-major [n_pair, n_pair].
+    std::vector<std::complex<double>> bloch_casida_ev2;
+
+    /// @brief Fractional reciprocal coordinates, row-major [n_pair, 3].
+    std::vector<double> pair_k_frac;
+
+    /// @brief Normalized point weight per pair, repeated for each band pair.
+    std::vector<double> pair_k_weight;
 
     /// @brief Number of occupied→virtual pairs in the active window
     ///        (dimensionless).
