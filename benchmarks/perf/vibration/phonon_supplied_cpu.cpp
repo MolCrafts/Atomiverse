@@ -17,6 +17,10 @@ using namespace ATV;
 using namespace atv_perf;
 
 // atv_perf run --case vibration.phonon-supplied-cpu --threads 1 --repeats 5
+// AMD EPYC 9655, one thread, best of five after one warm-up, 512 sites and 201 points.
+// Native 33.04 ms. Python path.compute_from_cartesian(unit, supercell, h, 4, 4, 4,
+// hessian_units="eV/Angstrom^2") 51.82 ms including validation and copying.
+// Both reuse the inputs below. The reference is the closed-form cubic spectrum (CODATA 2014).
 ATV_PERF_CASE(s, {"vibration.phonon-supplied-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
