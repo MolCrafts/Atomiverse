@@ -32,7 +32,8 @@ struct ObcWalk
             self.types_ = self.model_.types(units, name);
         }
         const int n = ctx.frame.nlocal();
-        self.offsets_.resize(n);
+        if (self.model_.mode == potentials::internal::ObcModel::Mode::CutoffNonPeriodic)
+            self.offsets_.resize(n);
         self.tags_.resize(n);
         self.born_.resize(n);
         self.chain_.resize(n);
@@ -55,6 +56,8 @@ struct ObcWalk
         constexpr auto name = gbn2 ? "GbN2" : obc1 ? "GbObc1" : "GbObc2";
         auto& f = ctx.frame;
         const int n = f.nlocal();
+        if (self.tags_.size() != static_cast<size_t>(n))
+            throw std::runtime_error(std::string(name) + ": rebuild after changing atom count");
         const bool cut = self.model_.cutoff > 0;
         const auto* list = (gbn2 || cut) ? ctx.runtime.md.pair_list : nullptr;
         if ((gbn2 || cut) && !list)
@@ -127,7 +130,7 @@ struct ObcWalk
         }
         md::ForcePass pass(ctx);
         const int team = pass.team(list ? list->total_pairs : n, list ? 256 : 16);
-        if (self.tags_.size() != static_cast<size_t>(n) || self.partials_.size() < static_cast<size_t>(team) * n)
+        if (self.partials_.size() < static_cast<size_t>(team) * n)
             throw std::runtime_error(std::string(name) + ": rebuild after changing atom or thread count");
         const auto* type = f.span(kAtom_type).data();
         const auto* tag = std::as_const(f).span(kAtom_tag).data();

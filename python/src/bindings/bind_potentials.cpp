@@ -200,6 +200,7 @@ void bind_potentials(nb::module_& m)
              nb::arg("radii"), nb::arg("scales"), nb::arg("alpha"), nb::arg("beta"), nb::arg("gamma"),
              nb::arg("mode") = Gb::Mode::NoCutoff, nb::arg("cutoff") = nb::none(), nb::arg("solute") = 1.,
              nb::arg("solvent") = 78.5, nb::arg("ace") = true);
+    neck.def_prop_ro("mode", &cpu::GbN2::mode, "Pair displacement convention.");
     python::bind_born_results(neck);
     auto first = nb::class_<cpu::GbObc1>(m, "GbObc1",
                                          "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "

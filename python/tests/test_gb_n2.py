@@ -10,6 +10,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from gb_obc_helpers import _frame
 
 GbN2 = atv.potentials.GbN2
 
@@ -57,3 +58,53 @@ def test_run_matches_screening_and_radius_response(index):
         assert gb.ace_energy == 0
     if group == 2:
         assert gb.polar_energy == 0
+
+
+def test_run_requires_a_complete_open_list():
+    frame = _frame()
+    frame.box = molpy.Box.cube(20, pbc=[False] * 3)
+    gb = GbN2([1.5], [0.8], [1], [0.8], [0.4])
+    with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
+        atv.Evaluate(units="real").set_evaluator(gb).run(frame)
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(2, 0))
+    with pytest.raises(ValueError, match="entire open solute"):
+        driver.set_evaluator(gb).run(frame)
+
+
+def test_run_rejects_skin_as_cutoff_coverage():
+    gb = GbN2([1.5], [0.8], [1], [0.8], [0.4], GbN2.Mode.CutoffPeriodic, 5)
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(4.5, 0.5))
+    with pytest.raises(RuntimeError, match="Verlet skin is not interaction coverage"):
+        driver.set_evaluator(gb).run(_frame())
+
+
+def test_run_requires_whole_open_geometry_and_charge():
+    gb = GbN2([1.5], [0.8], [1], [0.8], [0.4])
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0)).set_evaluator(gb)
+    with pytest.raises(RuntimeError, match="charge"):
+        driver.run(_frame(missing="charge"))
+    with pytest.raises(ValueError, match="nonperiodic"):
+        driver.run(_frame())
+
+
+def test_run_refreshes_radii_and_excludes_cutoff_boundary():
+    gb = GbN2([1.5], [0.8], [1], [0.8], [0.4], GbN2.Mode.CutoffNonPeriodic, 5)
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0)).set_evaluator(gb)
+    frame = _frame(distance=5)
+    driver.run(frame)
+    for key in ("fx", "fy", "fz"):
+        np.testing.assert_array_equal(frame["atoms"][key], 0)
+    tags, radii = gb.radius_tags, gb.born_radii
+    np.testing.assert_array_equal(tags, [12, 7])
+    driver.run(_frame(distance=3, charge=0.0))
+    np.testing.assert_allclose(radii, 1.5 - 0.195141, rtol=1e-14)
+    assert np.all(gb.born_radii > radii)
+    assert gb.polar_energy == 0
+
+
+def test_constructor_rejects_unsupported_salt_and_surface():
+    args = ([1.5], [0.8], [1], [0.8], [0.4])
+    with pytest.raises(TypeError):
+        GbN2(*args, kappa=0.2)
+    with pytest.raises(TypeError):
+        GbN2(*args, ace="LCPO")

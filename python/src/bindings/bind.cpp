@@ -391,12 +391,12 @@ NB_MODULE(_atomiverse, m)
         // exclusion shells for every unrecognized component,
         // including torsions that evaluate 1-4 interactions.
 #ifdef ATV_HAS_NEIGHBOR
-                // A single pass cannot amortize sorting and restoring molpy
-                // rows. Born solvent exposes its spatial order through radius_tags.
                 views.open_solute = std::ranges::any_of(components, [](const ATV::cpu::Component* c) {
                     const auto* gb = dynamic_cast<const ATV::cpu::GbN2*>(c);
-                    return gb && gb->neighbor_cutoff() == 0;
+                    return gb && gb->mode() != ATV::cpu::GbN2::Mode::CutoffPeriodic;
                 });
+                // A single pass cannot amortize sorting and restoring molpy
+                // rows. Born solvent exposes its spatial order through radius_tags.
                 const bool spatial = std::ranges::any_of(components, [](const ATV::cpu::Component* c) {
                     return dynamic_cast<const ATV::cpu::GbN2*>(c) || dynamic_cast<const ATV::cpu::GbObc1*>(c) ||
                            dynamic_cast<const ATV::cpu::GbObc2*>(c);

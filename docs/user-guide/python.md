@@ -900,6 +900,66 @@ The extensive virial in `frame.meta["stress"]` uses displacements from
 the center, deforming the charge coordinates while keeping the center
 and radius fixed.
 
+## GB-Neck2 implicit solvent
+
+Use `atv.potentials.GbN2` for the zero-salt solvent contribution on a
+single rank. It computes the polar reaction energy and, by default, the
+ACE surface energy. Add vacuum interactions separately. Bonded and
+uncharged atoms contribute to screening.
+
+Supply five tables indexed by the zero-based `type_id`. Assign the
+intrinsic radii and coefficients before evaluation. For a biomolecule,
+use mbondi3 radii and distinguish protein and nucleic acid types even
+when the elements match. Radii must be between 1 and 2 Å inclusive.
+Screening scales can be negative. The three dimensionless coefficients
+enter the Born radius through
+$\tanh(\alpha\psi-\beta\psi^2+\gamma\psi^3)$.
+Set `ace=False` to omit the surface term.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(30, pbc=[False] * 3)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([12, 7], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("charge", np.array([0.4, -0.4]))
+atoms.insert("x", np.array([10.0, 13.0]))
+for axis in "yz":
+    atoms.insert(axis, np.array([10.0, 10.0]))
+frame["atoms"] = atoms
+
+gb = atv.potentials.GbN2(
+    radii=[1.17, 1.775],
+    scales=[1.425952, 1.058554],
+    alpha=[0.788440, 0.733756],
+    beta=[0.798699, 0.506378],
+    gamma=[0.437334, 0.205844],
+)
+driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0))
+driver.set_evaluator(gb).run(frame)
+print(gb.polar_energy, gb.ace_energy, frame["atoms"]["fx"])
+print(dict(zip(gb.radius_tags, gb.born_radii)))
+```
+
+Here energies are in kcal/mol, forces in kcal/mol/Å and radii in Å.
+`solute` and `solvent` are relative permittivities, defaulting to 1 and
+78.5. Keep distinct positions inside the open box. The default
+`NoCutoff` mode requires a neighbor list spanning every pair in the
+solute, so choose a reach larger than its diameter.
+
+For a periodic cell pass `mode=atv.potentials.GbN2.Mode.CutoffPeriodic`
+and a positive `cutoff` in run lengths. Each cell face height must be
+at least twice the cutoff. Use `CutoffNonPeriodic` for a finite cutoff
+on the whole, unwrapped solute. Both modes require a neighbor cutoff
+at least as large as the interaction cutoff, excluding skin. Pairs at
+or beyond the cutoff contribute neither screening nor energy. The
+energy shift applies only to the polar pair term.
+
 ## OBC-I and OBC-II implicit solvent
 
 Use `GbObc1` (Amber `igb=2`, zero salt) or `GbObc2` with `Evaluate`

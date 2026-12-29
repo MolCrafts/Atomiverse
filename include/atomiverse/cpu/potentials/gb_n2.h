@@ -39,6 +39,9 @@ class GbN2 final : public Potential, public NeighborConsumer
     GbN2(std::vector<double> radii, std::vector<double> scales, std::vector<double> alpha, std::vector<double> beta,
          std::vector<double> gamma, Mode mode = Mode::NoCutoff, std::optional<double> cutoff = std::nullopt,
          double solute = 1, double solvent = 78.5, bool ace = true);
+    /// @brief Report the displacement convention.
+    /// @return The mode chosen at construction.
+    [[nodiscard]] Mode mode() const { return model_.mode; }
     /// @brief Last Born radii.
     /// @return Run lengths in owned Frame row order, paired with radius_tags().
     [[nodiscard]] std::span<const double> born_radii() const { return born_; }
