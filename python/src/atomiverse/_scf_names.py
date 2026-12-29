@@ -48,6 +48,7 @@ Hessian = _cpp.ScfHessian
 hirshfeld_charge = _cpp.hirshfeld_charge
 HubbardDMET = _cpp.HubbardDMET
 IPADC2Result = _cpp.IPADC2Result
+MBD = _cpp.MBD
 MKCharges = _cpp.MKCharges
 MomStyle = _cpp.MomStyle
 MP2 = _cpp.MP2

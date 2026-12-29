@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/body_id.h"
 #include "atomiverse/cpu/frame/group_mask.h"
+#include "atomiverse/cpu/frame/hirshfeld_ratio.h"
 #include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -92,13 +93,19 @@ Columns validate_exchange_schema(const molrs::FrameRef& src, std::span<const std
     // So do the line-notation facts molpy states on a parsed or embedded
     // molecule (`formal_charge`, `h_count`, `is_aromatic`, and a bond's
     // `bond_type` / `bond_number` class): graph annotations, not physics.
-    auto atoms = validate_columns(src, "atoms", {"x",       "y",           "z",          "vx",
-                                                 "vy",      "vz",          "fx",         "fy",
-                                                 "fz",      "mass",        "charge",     "atomic_number",
-                                                 "type_id", "type",        "element",    "formal_charge",
-                                                 "h_count", "is_aromatic", "tag",        "ix",
-                                                 "iy",      "iz",          "group_mask", "pw_species",
-                                                 "body_id"},
+    auto atoms = validate_columns(src, "atoms", {"x",          "y",
+                                                 "z",          "vx",
+                                                 "vy",         "vz",
+                                                 "fx",         "fy",
+                                                 "fz",         "mass",
+                                                 "charge",     "atomic_number",
+                                                 "type_id",    "type",
+                                                 "element",    "formal_charge",
+                                                 "h_count",    "is_aromatic",
+                                                 "tag",        "ix",
+                                                 "iy",         "iz",
+                                                 "group_mask", "pw_species",
+                                                 "body_id",    "hirshfeld_ratio"},
                                   fixed, qm_mask, intermediate, mask);
     validate_columns(src, "bonds", {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
     validate_columns(src, "angles", {"atomi", "atomj", "atomk", "type_id", "type"});
@@ -298,6 +305,11 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         copy_real(key);
 
+    if (has_column(columns, kAtomHirshfeldRatio.key))
+    {
+        frame.block("atoms").insert(kAtomHirshfeldRatio.key, kHirshfeldRatioColumn);
+        copy_real(kAtomHirshfeldRatio);
+    }
     for (const auto& key : kAtomInducedDipole)
     {
         if (has_column(columns, key.key))
@@ -345,7 +357,7 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
 bool can_reuse_storage(const molrs::FrameRef& src, const Columns& columns, const internal::AtomViews& views)
 {
     if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species") ||
-        has_column(columns, "body_id"))
+        has_column(columns, "body_id") || has_column(columns, kAtomHirshfeldRatio.key))
         return false;
     if (std::ranges::any_of(kAtomInducedDipole, [&](const auto& key) { return has_column(columns, key.key); }))
         return false;

@@ -42,6 +42,7 @@
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
 #include "bind_amplitude_iteration.h"
+#include "bind_mbd.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -825,6 +826,7 @@ void bind_scf(nb::module_& m)
             "frame.meta['energy_electronic'] in Frame units (eV for electronic). "
             "An unconverged reference raises RuntimeError and leaves both values unchanged.");
 
+    bind_mbd(m);
     using ATV::cpu::scf::D4;
     nb::class_<D4>(m, "D4",
                    "Isolated D4 with BJ damping. Requires distinct atomic positions. "
