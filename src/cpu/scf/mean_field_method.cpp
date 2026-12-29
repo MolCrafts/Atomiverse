@@ -480,6 +480,18 @@ int MeanFieldMethod<D>::run_loop_(Frame& frame, cpu::Runtime* host, int budget)
 }
 
 template <typename D>
+void MeanFieldMethod<D>::cold_start_(const MeanFieldMethod& source, const Frame& frame, RealMatrix* overlap)
+{
+    copy_settings_(source);
+    Frame whole = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
+    DriveOpts opts;
+    opts.seed_only = true;
+    drive_scf_core_(whole, nullptr, opts);
+    if (overlap)
+        *overlap = std::move(S_);
+}
+
+template <typename D>
 void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts)
 {
     if (requested_threads_ > 0)
@@ -503,9 +515,23 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
                                     "only in this link. Use RHF/UHF, or clear ghost_atoms.");
     }
 
-    const bool projection_only = opts.seed_only && guess == nullptr && prepare_projection_(frame);
-    const internal::IntegralView ints =
-        projection_only ? integral_view_() : rebuild_integrals_(frame, /*compute_pvp=*/x2c_);
+    if (opts.seed_only && guess == nullptr && prepare_projection_(frame))
+    {
+        const auto target = integral_view_();
+        refuse_unsupported_(target);
+        S_ = target.S;
+        n_dropped_ = 0;
+        // A diagonal entry can exclude total rank loss, but only the SCF
+        // eigenspace decides whether a spherical target needs Hcore.
+        if (target.spherical() || target.n_basis == 0 || !(S_(0, 0) > lindep_threshold_))
+            X_ = orthogonalizer_(S_, &n_dropped_);
+        if (!target.spherical() || n_dropped_ == 0)
+        {
+            seed_density_(target, nullptr, true);
+            return;
+        }
+    }
+    const internal::IntegralView ints = rebuild_integrals_(frame, /*compute_pvp=*/x2c_);
     // x2c-1e: replace the non-relativistic core Hamiltonian with the
     // one-step exact-two-component h^X2C. S / ERI / Fock loop are untouched
     // (two-electron integrals stay non-relativistic by definition of
@@ -562,11 +588,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // Orthogonalization matrix X + linear-dependence handling —
     // canonical-orth path only when columns drop.
     n_dropped_ = 0;
-    // Projection solves with S directly. A diagonal entry bounds the
-    // largest eigenvalue from below, so retain the all-dropped check
-    // whenever the threshold could remove the entire basis.
-    if (!projection_only || n == 0 || !(S_(0, 0) > lindep_threshold_))
-        X_ = orthogonalizer_(S_, &n_dropped_);
+    X_ = orthogonalizer_(S_, &n_dropped_);
 
     if (generalized)
     {

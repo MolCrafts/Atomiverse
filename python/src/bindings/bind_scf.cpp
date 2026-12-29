@@ -379,6 +379,36 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF> || std::is_same_v<Method, ATV::cpu::scf::UHF>)
     {
         cls.def(
+            "initial_density",
+            [](const Handle& self, const nb::object& frame, bool with_overlap) -> nb::object {
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                ATV::cpu::scf::RealMatrix overlap;
+                auto seed = [&] {
+                    nb::gil_scoped_release release;
+                    return self.method.initial_density(work, with_overlap ? &overlap : nullptr);
+                }();
+                auto array = [](const auto& matrix) {
+                    return to_matrix_array({matrix.data(), matrix.size()}, matrix.shape(0), matrix.shape(1));
+                };
+                if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>)
+                {
+                    if (with_overlap)
+                        return nb::make_tuple(array(seed), array(overlap));
+                    return nb::cast(array(seed));
+                }
+                else
+                {
+                    if (with_overlap)
+                        return nb::make_tuple(array(seed.P_alpha), array(seed.P_beta), array(overlap));
+                    return nb::make_tuple(array(seed.P_alpha), array(seed.P_beta));
+                }
+            },
+            nb::arg("frame"), nb::kw_only(), nb::arg("with_overlap") = false,
+            "Return the owned cold-start AO density (RHF) or (alpha, beta) densities (UHF). "
+            "With with_overlap=True append the AO overlap S to the returned tuple. "
+            "No SCF iterations, history reuse or changes to the frame or last result.");
+        cls.def(
             "mulliken",
             [](Handle& self) {
                 if (!self.completed)
@@ -1492,27 +1522,6 @@ void bind_scf(nb::module_& m)
         .def_prop_ro(
             "n_beta", [](const MethodHandle<UHF>& self) { return self.method.n_beta(); },
             "Spin-down electron count fixed at construction (read-only).");
-    uhf.def(
-        "initial_density",
-        [](const MethodHandle<UHF>& self, const nb::object& frame, bool with_overlap) -> nb::tuple {
-            auto fref = borrow_molpy_frame(frame);
-            auto work = ATV::cpu::from_molpy(*fref);
-            ATV::cpu::scf::RealMatrix overlap;
-            auto seed = [&] {
-                nb::gil_scoped_release release;
-                return self.method.initial_density(work, with_overlap ? &overlap : nullptr);
-            }();
-            const auto n = seed.P_alpha.shape()[0];
-            auto array = [n](const auto& matrix) { return to_matrix_array({matrix.data(), matrix.size()}, n, n); };
-            if (with_overlap)
-                return nb::make_tuple(array(seed.P_alpha), array(seed.P_beta), array(overlap));
-            return nb::make_tuple(array(seed.P_alpha), array(seed.P_beta));
-        },
-        nb::arg("frame"), nb::kw_only(), nb::arg("with_overlap") = false,
-        "Return owned (alpha, beta) cold-start densities in native AO order. "
-        "MINAO also projects onto full-rank spherical all-electron targets. "
-        "With with_overlap=True append the AO overlap S. No SCF iterations, "
-        "history reuse or changes to the frame or last result.");
     uhf.def(
         "set_lowdin", [](MethodHandle<UHF>& self, bool enabled) { self.options.delta_scf_lowdin = enabled; },
         nb::arg("enabled") = true,

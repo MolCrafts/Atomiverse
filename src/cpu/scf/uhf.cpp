@@ -33,19 +33,9 @@ UHF::UHF(BasisSet basis, int n_alpha, int n_beta, int charge, double tol, int ma
 
 SCFInitialGuess UHF::initial_density(const Frame& frame, RealMatrix* overlap) const
 {
-    if (units::needs_conversion(frame, "electronic"))
-        return initial_density(units::convert(frame, "electronic"), overlap);
-
-    // Isolate the cold start from determinant, predictor and driver state.
     UHF start{basis_, n_alpha_, n_beta_, charge_};
-    start.copy_settings_(*this);
-    DriveOpts opts;
-    opts.seed_only = true; // Writes nothing to the Frame.
-    Frame whole(frame);
-    start.drive_scf_core_(whole, nullptr, opts);
-    if (overlap)
-        *overlap = std::move(start.S_);
-    return {start.P_alpha_, start.P_beta_, true, true};
+    start.cold_start_(*this, frame, overlap);
+    return {std::move(start.P_alpha_), std::move(start.P_beta_), true, true};
 }
 
 DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style, const SCFInitialGuess* guess)

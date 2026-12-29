@@ -176,8 +176,8 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
                                   static_cast<int>(guess->P_beta.shape()[1]) == n;
     const bool request_minao = init_guess_ == InitGuess::MINAO && !valid_guess_alpha;
     int missing_z = 0;
-    const bool want_minao =
-        request_minao && minao_supported(ints, &missing_z, (!is_hf_ || std::is_same_v<D, UHF>) && n_dropped_ == 0);
+    const bool allow_spherical = (!is_hf_ || std::is_same_v<D, RHF> || std::is_same_v<D, UHF>) && n_dropped_ == 0;
+    const bool want_minao = request_minao && minao_supported(ints, &missing_z, allow_spherical);
     RealMatrix P_minao;
     if (want_minao)
     {
