@@ -38,6 +38,7 @@
 
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "bind_modules.h"
+#include "evaluator_setters.h"
 #include "hessian_handle.h"
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
@@ -91,6 +92,16 @@ std::span<const double> tensor_span(const xt::xtensor<double, Rank>& tensor)
 struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
 {
     using HessianHandle::HessianHandle;
+
+    /// @brief Append a live component or nested method that Python owns.
+    /// @param evaluator Force source, borrowed.
+    template <typename Evaluator>
+    void set_local_evaluator(Evaluator& evaluator, const char* /*name*/)
+    {
+        require_configurable_("set_evaluator");
+        driver().set_evaluator_ref(evaluator);
+    }
+
 #ifdef ATV_HAS_POTENTIALS
     /// @brief Append a Lennard-Jones energy/force source (plural slot).
     /// @param p Lennard-Jones parameters, as the shared task mirror.
@@ -326,7 +337,8 @@ void bind_vib(nb::module_& m)
                                   "electronic-structure evaluator on a large molecule is expensive by "
                                   "construction.\n\n"
                                   "Use harmonic bonds and angles, LJ or CoulLong with Ewald "
-                                  "(with a NeighborList), AM1 or IPEA. There is "
+                                  "(with a NeighborList), or any other bound force source, such as "
+                                  "the semiempirical methods. There is "
                                   "no default — a run with nothing registered raises RuntimeError, "
                                   "because a Hessian of no potential is not a physical zero.\n\n"
                                   "MASSES COME FROM THE ATOMIC NUMBER, not from the frame's `mass` "
@@ -411,6 +423,8 @@ void bind_vib(nb::module_& m)
                 "a fresh evaluator with forces enabled and VIP/VEA disabled. "
                 "Leaves the supplied method and its results unchanged.");
 #endif
+    // After AM1 and IPEA, whose overloads copy the settings.
+    bind_live_evaluators(hessian);
 
 #ifdef ATV_HAS_NEIGHBOR
     hessian.def("set_neighbor", &VibHandle::set_neighbor, nb::arg("comp"),
