@@ -174,7 +174,7 @@ inside the method's private integral workspace. From
 
 ```cpp
 enum class BasisSet {
-    STO3G,       // minimal (H–O). The production baseline.
+    STO3G,       // minimal (H–Ar). The production baseline.
     Pople631G,   // 6-31G  split-valence, no polarization
     Pople631Gs,  // 6-31G* d-polarization on heavy atoms
     Pople631pGs, // 6-31+G* heavy-atom diffuse sp + d-polarization
@@ -216,7 +216,7 @@ Each header in `cpu/scf/basis_data/` lists its elements:
 
 | Basis | Elements |
 |---|---|
-| STO-3G | H–O (Z = 1–8) |
+| STO-3G | H–Ar (Z = 1–18) |
 | 6-31G | H, He, C–F, Na–Ar, K, Ca |
 | 6-31G\*, 6-31+G\* | H, C–F, Na–Ar, K, Ca |
 | def2-SVP | H, C–F, Na–Ar, Rb–Rn (without Ce–Lu) |
@@ -229,6 +229,36 @@ basis/element combination that is not tabulated, the shell-list build inside
 `calc_energy(frame)` **throws** `std::runtime_error` rather than
 silently substituting a nearby basis. There are *no fallback values* by
 design — a wrong answer that runs is worse than an exception that stops you.
+
+### HCl in STO-3G
+
+Hydrogen contributes one Cartesian orbital. Chlorine contributes nine
+from its 1s, 2s, 3s, 2p and 3p shells. Each contraction uses three
+primitives. The core Hamiltonian guess uses the orbital basis alone.
+A MINAO guess also needs separate auxiliary data.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([35.453, 1.008]))
+for axis, displacement in zip("xyz", (0.27, -0.19, 1.26), strict=True):
+    atoms.insert(axis, np.array([0.0, displacement]))  # Å
+frame["atoms"] = atoms
+
+rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+rhf.set_convergence(1e-11, residual=1e-8)
+rhf.set_init_guess("hcore")
+forces = rhf.calc_forces(frame)
+assert rhf.converged()
+print(frame.meta["energy"], forces)  # eV and eV/Å, in Cl, H order
+```
 
 ## A basis-set study
 

@@ -280,6 +280,9 @@ current-device free/total memory snapshots, and completed synchronization.
 explicit cleanup boundaries. The CUDA functions exist only on CUDA HF builds;
 memory snapshots are not peak-memory measurements.
 
+Cartesian ``STO-3G`` covers H through Ar (Z = 1–18). See the
+`HCl example <https://molcrafts.github.io/Atomiverse/tutorial/ch04-basis-sets/#hcl-in-sto-3g>`_.
+
 ``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
 ``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
 ``aug-cc-pVDZ``, ``cc-pVDZ``;
