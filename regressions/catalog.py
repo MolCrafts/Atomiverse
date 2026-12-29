@@ -261,23 +261,23 @@ def _tied_atoms(frame, want):
     )
 
 
-def silicon_pw(volume, mesh):
-    # The PBE curvature is sensitive to grid translation. Resolve the charge
-    # on twice the minimum energy cutoff for both forces and responses.
+def silicon_pw(volume, nx=2, *, density_factor=None):
+    """Scale the cutoff with volume so uniform strain leaves the plane-wave basis unchanged."""
     cutoff = 20 * (silicon_cell().volume / volume) ** (2 / 3)
     pw = atv.pw.PW(
-        potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, ecutrho_ry=8 * cutoff, xc="PBE"
+        potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")],
+        ecut_ry=cutoff,
+        ecutrho_ry=None if density_factor is None else density_factor * cutoff,
+        xc="PBE",
     )
-    pw.set_k_points(atv.pw.MonkhorstPack(mesh, gamma_centered=True))
+    pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 2), gamma_centered=True))
     pw.set_convergence(1e-10)
     pw.set_max_iter(100)
     return pw
 
 
 def _pw(frame, want):
-    """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
-
-    evaluator(lambda: silicon_pw(frame.box.volume(), (2, 2, 2)))(frame, want)
+    evaluator(lambda: silicon_pw(frame.box.volume()))(frame, want)
 
 
 def _gpw(dispersion=None):

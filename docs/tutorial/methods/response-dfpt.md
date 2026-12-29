@@ -57,9 +57,15 @@ print(result.frequencies)
 print(result.force_constants[0, 3])  # Si 0 x, Si 1 x
 ```
 
-Use pure LDA or GGA and norm-conserving potentials without a nonlinear
-core correction. For a finite wavevector, keep fixed occupations and supply
-three finite coordinates in the reciprocal basis of the input cell.
+Use norm-conserving potentials without a nonlinear core correction.
+**Direct finite q requires LDA**, as in the LSDA example below. Pure GGA
+such as PBE works at Γ and at wavevectors that fold into a small supercell.
+The direct GGA kernel lacks the \(i\mathbf q\) terms in the response
+gradient and flux divergence, so `compute` rejects that combination.
+
+Supply three finite coordinates in the reciprocal basis of the input cell.
+The solver treats the wavevector as Γ when every component has magnitude
+below \(10^{-14}\). Otherwise Python requires fixed occupations.
 The read-only `q_frac` property returns a copy.
 
 ```python
@@ -75,8 +81,16 @@ phonon.set_q((0.0, 0.0, 0.0))  # return to Gamma
 For a small commensurate supercell the electronic mesh and explicit FFT grid
 apply to the expanded cell. For example, at `(0.5, 0, 0)` use a Γ-centered
 `(1, 2, 2)` electronic mesh and `pw.set_grid([40, 20, 20])` to match the
-primitive settings above. The direct path uses the input cell and the full
-electronic mesh. Neither path adds a nonanalytic LO–TO correction.
+primitive settings above.
+
+A fixed spin multiplicity also applies to the **entire expanded cell**.
+To preserve the primitive spin populations in \(N\) copies, use
+\(M_{\rm super}=1+N(M_{\rm prim}-1)\), since \(M-1=N_\uparrow-N_\downarrow\).
+For a primitive triplet doubled at `(0.5, 0, 0)`, call
+`pw.set_spin(True, multiplicity=5)` to retain four unpaired electrons.
+Restore `pw.set_spin(True, multiplicity=3)`, the primitive grid and the
+full primitive electronic mesh for direct q or primitive Γ.
+Neither path adds a nonanalytic LO–TO correction.
 
 Use `set_convergence` and `set_max_iter` for
 density convergence, and `set_cg` for the inner linear solves, whose tolerance
@@ -152,9 +166,9 @@ Reference: Baroni, de Gironcoli, Dal Corso, Giannozzi, *Rev. Mod. Phys.*
 
 | `q_frac` | Engine path |
 | -------- | ----------- |
-| \(\approx\mathbf{0}\) | Γ Sternheimer (`internal::dfpt_gamma_force_constants`) |
+| \(\max_i \lvert q_i\rvert < 10^{-14}\) | Γ Sternheimer (`internal::dfpt_gamma_force_constants`) |
 | rational, \(n_a n_b n_c\le 8\), \(n_i\le 6\) | supercell Γ-DFPT + IFC Fourier |
-| otherwise | **direct** `internal::dfpt_q_force_constants` on the primitive cell |
+| otherwise | **direct** `internal::dfpt_q_force_constants` on the primitive cell (LDA only) |
 
 A phonon at rational
 \(\mathbf{q} = \tfrac{h}{n_a}\mathbf{b}_1 + \tfrac{k}{n_b}\mathbf{b}_2 + \tfrac{l}{n_c}\mathbf{b}_3\)
@@ -190,7 +204,8 @@ Ewald sum this gives \(A_{ij}(q)-\delta_{ij}\sum_l A_{il}(0)\), where
 self images contribute the screened Coulomb Hessian times
 \(1-\exp(i\mathbf q\cdot\mathbf R)\).
 
-**XC kernel.** Pure LDA keeps a local \(f_{\mathrm{xc}}\) table. Pure GGA
+**XC kernel.** Pure LDA keeps a local \(f_{\mathrm{xc}}\) table. At Γ,
+including the folded supercell, pure GGA
 (`XCType::PBE` and siblings with `hybrid_exchange_fraction == 0`) applies
 \(K_{\mathrm{xc}}\) by central finite difference of the ground-state
 \(V_{\mathrm{xc}}[n]\) from the same spectral-gradient `XCBuilder` path used in
@@ -212,8 +227,8 @@ are screened jointly,
 \]
 
 with the local collinear \(f_{\mathrm{xc}}^{\sigma\sigma'}\) table for LSDA or
-central FD of `XCBuilder::step_spin` for pure GGA, on Γ/supercell and on the direct
-path alike. All spin sections use `multiplicity = 1`, so
+central FD of `XCBuilder::step_spin` for pure GGA at primitive or supercell Γ.
+All spin sections use `multiplicity = 1`, so
 \(N_\uparrow = N_\downarrow = 4\) for diamond Si (8 valence electrons): the
 collinear framework (two spin channels, spin XC kernel, spin density mixing)
 is fully exercised on a non-magnetic insulator, and at \(M=0\) the spin result
@@ -254,7 +269,8 @@ Marzari–Vanderbilt smearing is not gated by any DFPT section (Fermi–Dirac is
 the e2e path).
 
 **Guards.** `compute` throws `std::invalid_argument` unless `method.xc` is pure
-LSDA or pure GGA (`hybrid_exchange_fraction == 0`) and the method has a scalar NC provider for every element. MP1 requires restricted Γ. In C++, restricted
+LDA or pure GGA and the method has a scalar NC provider for every element.
+Direct response requires LDA. MP1 requires restricted Γ. In C++, restricted
 Fermi–Dirac or Gaussian smearing is allowed at Γ and commensurate \(\mathbf{q}\).
 Direct finite-\(q\) and collinear spin accept them only when no band is
 partially filled.
@@ -840,8 +856,9 @@ CP2K 2026.1, revision `85b8a9b49c`.
 
 ### Limitations
 
-- No dedicated incommensurate-\(q\) GGA pin (the direct path shares the
-  kernel code).
+- The supercell uses ordinary derivatives of periodic fields. For direct
+  response the ground state still uses \(iG\), but the response requires
+  \(i(G+q)\) even at \(G=0\). Direct GGA is excluded.
 
 ## dfpt-finite-q-smearing — Commensurate q = X, restricted metallic smearing {#dfpt-finite-q-smearing}
 
@@ -952,8 +969,7 @@ CP2K 2026.1, revision `85b8a9b49c`.
 
 ### Limitations
 
-- No incommensurate-\(q\) joint spin-GGA pin (shared code with
-  `dfpt_q_spin_impl`).
+- Spin GGA requires primitive or supercell Γ.
 
 ## dfpt-gga-spin-finite-q-smearing — Commensurate q = X, collinear spin × pure GGA × smearing {#dfpt-gga-spin-finite-q-smearing}
 
@@ -999,4 +1015,4 @@ CP2K 2026.1, revision `5e54ba2`.
 
 ### Limitations
 
-- No incommensurate-\(q\) joint spin-GGA × smear pin (shared code).
+- Spin GGA with smearing also requires primitive or supercell Γ.

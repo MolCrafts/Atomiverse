@@ -819,12 +819,22 @@ class TestDfptPhonon:
         np.testing.assert_array_equal(calc.q_frac, q)
 
     @pytest.mark.parametrize("kind", ["gaussian", "methfessel_paxton", "fermi_dirac"])
-    def test_compute_requires_fixed_filling_at_finite_q(self, kind):
+    @pytest.mark.parametrize("q", [(0.5, 0, 0), (0, 0, -1e-14)])
+    def test_compute_requires_fixed_filling_at_finite_q(self, kind, q):
         pw = _si2_method()
         pw.set_smearing(kind)
         calc = atv.pw.DfptPhonon()
-        calc.set_q((0.5, 0, 0))
+        calc.set_q(q)
         with pytest.raises(ValueError, match="fixed occupations"):
+            calc.compute(pw, _si2_frame(0.0))
+
+    @pytest.mark.parametrize("spin", [False, True])
+    def test_compute_rejects_direct_gga(self, spin):
+        pw = _si2_method("PBE")
+        pw.set_spin(spin)
+        calc = atv.pw.DfptPhonon()
+        calc.set_q((0.13, 0.21, 0))
+        with pytest.raises(ValueError, match="Direct finite-q DFPT requires LDA"):
             calc.compute(pw, _si2_frame(0.0))
 
     # QE 7.6 pw.x + ph.x, Si_lda_nc.upf, 5.43 Å fcc diamond, fixed SLA VWN,
@@ -916,13 +926,16 @@ class TestDfptPhonon:
             DfptPhonon().compute(pw, _si2_frame(0.0))
 
     @pytest.mark.parametrize("kind", ["gaussian", "methfessel_paxton"])
-    def test_compute_restricted_smearing(self, kind):
+    @pytest.mark.parametrize("q", [(0, 0, 0), (1e-15, -9e-15, 1e-15)])
+    def test_compute_restricted_smearing(self, kind, q):
         from atomiverse.pw import DfptPhonon
 
         pw = _si2_method("LSDA")
         pw.set_smearing(kind, width_ry=0.15)
         pw.set_extra_bands(12)
-        result = DfptPhonon().compute(pw, _si2_frame(0.0))
+        calc = DfptPhonon()
+        calc.set_q(q)
+        result = calc.compute(pw, _si2_frame(0.0))
         assert result.scf_converged and result.response_converged
         assert np.isfinite(result.frequencies).all()
         np.testing.assert_array_equal(result.force_constants, result.force_constants.T)

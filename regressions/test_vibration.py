@@ -2,10 +2,11 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, cases, method, silicon_pw
+from catalog import FORCE, Case, Method, cases, evaluator, method, silicon_pw
 from systems import System, argon_crystal, silicon_cell, water
 
 
@@ -35,6 +36,11 @@ def _silicon_pair():
     return replace(cell.doubled(cell.cell[:, 0]), cell=cell.cell * [2, 1, 1])
 
 
+# Grid translation affects PBE curvature. Use the same dense charge grid for
+# the responses and the two displaced force calculations.
+_dfpt_pw = partial(silicon_pw, density_factor=8)
+
+
 def _dfpt(system):
     # Match the volume-scaled cutoff of the force row. The doubled cell's
     # electronic mesh unfolds to twice as many points along the first axis.
@@ -42,7 +48,7 @@ def _dfpt(system):
     calc = atv.pw.DfptPhonon()
     blocks = []
     for q, nx in ((0.0, 4), (0.5, 2)):
-        pw = silicon_pw(system.volume, (nx, 2, 2))
+        pw = _dfpt_pw(system.volume, nx)
         calc.set_q((q, 0, 0))
         result = calc.compute(pw, primitive.frame())
         assert result.scf_converged and result.response_converged
@@ -57,28 +63,31 @@ class Curvature(Case):
     name: str
     system: Callable[[], System]
     hessian: Callable[[System], np.ndarray]
-    forces: str  # the row of the catalogue with the same energy
+    forces: Method  # the force calculation with the same energy
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
 
     @property
     def needs(self) -> tuple[str, ...]:
-        return (*method(self.forces).needs, *self.extra)
+        return (*self.forces.needs, *self.extra)
+
+
+_dfpt_forces = replace(method("pw"), system=_silicon_pair, solve=evaluator(partial(_dfpt_pw, _silicon_pair().volume)))
 
 
 ROWS = [
     # Force noise from the XC grid and a 1e-3 Å central difference.
-    Curvature("dfpt", _silicon_pair, _dfpt, "pw", (), 1e-3),
-    Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
-    Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
-    Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
-    Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
+    Curvature("dfpt", _silicon_pair, _dfpt, _dfpt_forces, (), 1e-3),
+    Curvature("rhf-analytic", water, _rhf, method("rhf"), (), 1e-4),
+    Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
+    Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("lj-phonon", argon_crystal, _phonon, method("lj"), ("ATV_BUILD_VIB",), 1e-5),
 ]
 
 
 @cases("row", ROWS)
 def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline, check):
-    system, solve = row.system(), method(row.forces)
+    system, solve = row.system(), row.forces
     n = len(system.numbers)
     hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
     check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")

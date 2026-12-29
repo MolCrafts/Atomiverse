@@ -82,8 +82,12 @@ Phonons exclude NLCC. Use ``phonon = DfptPhonon()`` and
 ``phonon.set_q((0.13, 0.21, 0.0))`` for fractional reciprocal coordinates
 (default Gamma). Call ``phonon.compute(pw, frame)``
 for signed frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
-Finite q requires fixed occupations. Gamma also accepts restricted ``gaussian`` or ``methfessel_paxton``
-(order 1) and converge ``set_extra_bands`` at the chosen width in Ry.
+Direct finite q requires LDA. GGA requires Gamma or a folded supercell.
+For a supercell of N copies, set the grid and mesh for that cell and use
+fixed multiplicity ``1 + N * (primitive_multiplicity - 1)``. Restore primitive
+settings for direct q. Finite q requires fixed occupations. Gamma (all
+components below 1e-14 in magnitude) also accepts restricted ``gaussian``
+or ``methfessel_paxton`` (order 1). Converge ``set_extra_bands`` at the chosen width in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``calc_energy`` preserves force columns;

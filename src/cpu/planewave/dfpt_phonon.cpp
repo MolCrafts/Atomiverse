@@ -23,17 +23,13 @@
 #include "atomiverse/cpu/vibration/nist_constants.h"
 #include "atomiverse/cpu/vibration/phonon_dispersion.h"
 #include "atomiverse/cpu/vibration/supercell.h"
+#include "atomiverse/cpu/xc/xc_functional.h"
 
 namespace ATV::cpu::pw
 {
 
 namespace
 {
-
-bool is_gamma(const std::array<double, 3>& q)
-{
-    return std::abs(q[0]) < 1e-14 && std::abs(q[1]) < 1e-14 && std::abs(q[2]) < 1e-14;
-}
 
 /// @brief Smallest positive integer N ≤ nmax with N·x ≈ integer, or nullopt.
 std::optional<int> commensurate_factor(double x, int nmax = 6)
@@ -158,7 +154,7 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
     }
     internal::require_secondary_scf(method);
     if (method.smearing() == ATV::electronic::Smearing::methfessel_paxton &&
-        (method.spin_polarized() || method.mp_order() != 1 || !is_gamma(q_frac_)))
+        (method.spin_polarized() || method.mp_order() != 1 || !internal::is_gamma(q_frac_)))
     {
         throw std::invalid_argument("DfptPhonon::compute: signed Methfessel-Paxton response is not "
                                     "implemented outside restricted Gamma with mp_order=1");
@@ -182,7 +178,7 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
     result.force_constants_imag = xt::zeros<double>({static_cast<std::size_t>(dim), static_cast<std::size_t>(dim)});
 
     // ── Γ: native DFPT assembly ──────────────────────────────────────
-    if (is_gamma(q_frac_))
+    if (internal::is_gamma(q_frac_))
     {
         const auto out = internal::dfpt_gamma_force_constants(frame, method, static_cast<AccReal>(tol_), max_iter_,
                                                               static_cast<AccReal>(cg_tol()), cg_max_iter_,
@@ -265,6 +261,9 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
     }
 
     // ── Incommensurate / oversize: direct finite-q Sternheimer ────────
+    if (cpu::xc::is_gga(method.xc()))
+        throw std::invalid_argument("Direct finite-q DFPT requires LDA. For GGA use Gamma or a small "
+                                    "commensurate supercell.");
     const Vec3 qv{static_cast<AccReal>(q_frac_[0]), static_cast<AccReal>(q_frac_[1]), static_cast<AccReal>(q_frac_[2])};
     const auto out =
         internal::dfpt_q_force_constants(frame, method, qv, static_cast<AccReal>(tol_), max_iter_,

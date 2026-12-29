@@ -847,10 +847,13 @@ void bind_pw(nb::module_& m)
 
     nb::class_<DfptPhonon>(m, "DfptPhonon",
                            "Sternheimer phonons at fractional q for fixed occupations. "
+                           "Direct finite q requires LDA. GGA is available at Gamma and folded q. "
+                           "For folded q, set the mesh, grid and spin multiplicity for the supercell. "
                            "Gamma also accepts restricted Gaussian and MP1 smearing.")
         .def(nb::init<>())
         .def("set_q", &DfptPhonon::set_q, nb::arg("q_frac"),
-             "Set three finite fractional reciprocal coordinates of the input cell (default Gamma).")
+             "Set three finite fractional reciprocal coordinates of the input cell. "
+             "All absolute components below 1e-14 select Gamma (default).")
         .def_prop_ro("q_frac", &DfptPhonon::q_frac, "Fractional phonon wavevector, returned by value.")
         .def("set_convergence", &DfptPhonon::set_convergence, nb::arg("tol"),
              "Volume-weighted L2 tolerance > 0 of each response density (default 1e-8).")
@@ -870,7 +873,7 @@ void bind_pw(nb::module_& m)
         .def(
             "compute",
             [](const DfptPhonon& phonon, const PW& method, const nb::object& frame_obj) {
-                if (method.smearing() != Smearing::none && phonon.q_frac() != std::array<double, 3>{})
+                if (method.smearing() != Smearing::none && !ATV::cpu::pw::internal::is_gamma(phonon.q_frac()))
                     throw std::invalid_argument("Finite-q DFPT requires fixed occupations");
                 if (method.smearing() == Smearing::fermi_dirac ||
                     (method.spin_polarized() && method.smearing() != Smearing::none))

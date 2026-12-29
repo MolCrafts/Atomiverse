@@ -2,21 +2,14 @@
 /// @brief DFPT phonons for the plane-wave method (Γ and finite q; CPU).
 ///
 /// Analytic dynamical matrix from density-functional perturbation theory
-/// (self-consistent Sternheimer response), without finite displacements. Pure LSDA **or pure GGA**
-/// (PBE, PBEsol, revPBE, RPBE, BLYP)
-/// with a UPF norm-conserving pseudopotential. **Fixed occupations** or
-/// **metallic smearing** (restricted or collinear spin) (`PW::set_smearing` with
-/// Fermi–Dirac or Gaussian and `PW::set_extra_bands`) at
-/// Γ, commensurate finite \(\mathbf{q}\), and **direct** finite-\(q\)
-/// Sternheimer. **Collinear spin** (`PW::set_spin`) is supported
-/// at Γ, commensurate finite \(\mathbf{q}\) (supercell Γ path), and
-/// **incommensurate** \(\mathbf{q}\) (direct Sternheimer) with fixed
-/// occupations or metallic smear: spin-resolved response with spinor
-/// \(f\in[0,1]\) and a spin XC kernel (local \(f_{\mathrm{xc}}^{\sigma\sigma'}\)
-/// for LDA; FD of `XCBuilder::step_spin` for GGA). **Partially filled bands**
-/// need the restricted response at Γ or at a commensurate \(\mathbf{q}\).
-/// Collinear spin and the direct finite-\(q\) Sternheimer accept smearing only
-/// while every band is full or empty. Hybrids are rejected. Signed first-order
+/// (self-consistent Sternheimer response) with norm-conserving potentials.
+/// LSDA works at all wavevectors. Pure GGA requires Γ or a small
+/// commensurate supercell. Direct finite-q GGA lacks the Bloch terms in
+/// the response gradient and flux divergence. Hybrids are rejected.
+///
+/// Restricted and collinear spin support fixed occupations. With Gaussian
+/// or Fermi–Dirac smearing, partially filled bands need the restricted
+/// response at Γ or a commensurate supercell. Signed first-order
 /// Methfessel–Paxton (MP1) response requires restricted Γ. The
 /// default q = 0 is the Γ path. Finite \(\mathbf{q}\) that is
 /// **commensurate** with a small supercell (e.g. \(X=(1/2,0,0)\) →
@@ -36,7 +29,7 @@
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
-///                  cpu::xc::XCType::PBE}; // pure GGA kernel OK
+///                  cpu::xc::XCType::LSDA};
 ///   pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ///
 ///   cpu::pw::DfptPhonon dfpt;
@@ -46,6 +39,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <optional>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -55,6 +49,15 @@
 
 namespace ATV::cpu::pw
 {
+
+namespace internal
+{
+/// The same fractional tolerance governs smearing admission and solver dispatch.
+inline bool is_gamma(const std::array<double, 3>& q)
+{
+    return std::abs(q[0]) < 1e-14 && std::abs(q[1]) < 1e-14 && std::abs(q[2]) < 1e-14;
+}
+} // namespace internal
 
 /// @brief Result of a DFPT phonon calculation (Γ or finite q).
 ///
@@ -99,8 +102,8 @@ struct DfptPhononResult
 class DfptPhonon
 {
   public:
-    /// @brief Phonon wavevector (default Γ). Rational values with a supercell
-    ///        product ≤ 8 use the commensurate Γ-supercell path; others use
+    /// @brief Phonon wavevector (default Γ, each absolute component below 1e-14).
+    ///        Denominators ≤ 6 with product ≤ 8 use supercell Γ. Other values use
     ///        the direct finite-\(q\) Sternheimer on the primitive cell.
     /// @param q_frac Fractional crystal coordinates of the simulation cell.
     /// @throws std::invalid_argument when a component is not finite.
@@ -144,7 +147,8 @@ class DfptPhonon
     /// @brief DFPT phonons at `q_frac` for the geometry in `frame`.
     ///
     /// Throws `std::invalid_argument` unless the functional is pure LSDA or
-    /// pure GGA (`hybrid_exchange_fraction == 0`). The NC provider is shared
+    /// pure GGA at Γ or supercell Γ. For a folded calculation, grid, k mesh
+    /// and fixed multiplicity apply to the expanded cell. The NC provider is shared
     /// with the method's SCF, force and stress operators. Partially filled
     /// bands are rejected for collinear spin and for direct finite-\(q\).
     /// Methfessel–Paxton requires restricted Γ and order 1.
