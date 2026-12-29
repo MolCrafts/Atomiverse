@@ -2,6 +2,7 @@
 /// @brief Brenner et al., JPCM 14, 783 (2002), second-generation C/H bond order.
 #include "atomiverse/cpu/potentials/rebo.h"
 
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
@@ -69,11 +70,13 @@ class Geometry
     {
     }
 
-    bool next(int i, int& cursor, Leg& leg) const
+    bool next(int i, int& cursor, Leg& leg, std::optional<int> exclude = std::nullopt) const
     {
         while (cursor < list_.numneigh[i])
         {
             const int j = list_.neighbors[list_.firstneigh[i] + cursor++];
+            if (j == exclude)
+                continue;
             const bool h = species_[j] == 1;
             const auto& p = radial[static_cast<int>(species_[i] == 1) + static_cast<int>(h)];
             const Vec3 d{x_[j] - x_[i], y_[j] - y_[i], z_[j] - z_[i]};
@@ -155,10 +158,8 @@ class Geometry
         {
             const bool cache = env.size < static_cast<int>(std::size(env.tile));
             auto& e = cache ? env.tile[env.size] : overflow;
-            if (!next(i, cursor, e.leg))
+            if (!next(i, cursor, e.leg, bond.atom))
                 break;
-            if (e.leg.atom == bond.atom)
-                continue;
             const auto [value, partial] = contribution(i, bond, env.n, e);
             denominator += value;
             if (species_[i] == 1)
@@ -184,10 +185,8 @@ class Geometry
             body(env.tile[k]);
         int cursor = env.cursor;
         Environment::Entry tail;
-        while (next(i, cursor, tail.leg))
+        while (next(i, cursor, tail.leg, bond.atom))
         {
-            if (tail.leg.atom == bond.atom)
-                continue;
             contribution(i, bond, env.n, tail);
             body(tail);
         }
@@ -310,9 +309,9 @@ class BondPass
             {
                 int cursor = 0;
                 Leg other;
-                while (geometry_.next(k.atom, cursor, other))
+                while (geometry_.next(k.atom, cursor, other, i))
                 {
-                    if (other.atom != i && other.weight.slope != 0)
+                    if (other.weight.slope != 0)
                         scatter(k.atom, other, other.unit * (chain * other.weight.slope));
                 }
             }
