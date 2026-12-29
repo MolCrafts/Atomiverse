@@ -517,6 +517,9 @@ METHODS = [
             "dpd": lambda: atv.potentials.pair.Dpd(0.2, 1e-30, 1e-30, 5.0, 0.001),  # without its friction and noise
         }.items()
     ),
+    Method("gauss", _sdk_mixture, classical(4.4, lambda: atv.potentials.pair.Gauss({
+        (0, 0): (0.03, 0.08), (1, 1): (-0.02, 0.11), (2, 2): (0.04, 0.06), (1, 2): (0.01, 0.07, 4.35),
+    }, 4.4, mix="sixthpower", shift=True)), _CRYSTAL, _PAIRS),
     Method("sdk-mixed", _sdk_mixture, classical(8.5, lambda: atv.potentials.pair.SDK({
         (0, 0): (0.0104, 3.4), (0, 1): ("lj12_4", 0.011, 3.3), (0, 2): ("lj12_5", 0.009, 3.5),
         (1, 1): ("lj12_6", 0.012, 3.4), (1, 2): ("lj12_6", 0.008, 3.2), (2, 2): ("lj12_4", 0.010, 3.3),

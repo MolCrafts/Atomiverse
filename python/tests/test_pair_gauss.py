@@ -141,3 +141,57 @@ def test_periodic_gaussian_wells(mix, cross, energies, forces, virial, shift, ch
     actual = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
     np.testing.assert_allclose(actual.ravel(), forces, rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
+
+
+def test_registration_and_reach():
+    pair = Gauss({(0, 0): [1, 2], (1, 1): [-1, 1], (1, 0): [2, 1, 4]}, 3)
+    assert pair.cutoff == 4
+    with pytest.raises(AttributeError):
+        pair.cutoff = 3
+    atv.md.MD(device="cpu", units="lj").set_evaluator(pair)
+    atv.Evaluate(device="cpu", units="lj").set_evaluator(Gauss(amplitude=1, B=2, cutoff=3))
+
+
+@pytest.mark.parametrize("radius", [None, 3.9])
+def test_requires_coverage_without_skin(radius):
+    pair = Gauss({(0, 0): [1, 2], (1, 1): [-1, 1], (0, 1): [2, 1, 4]}, 3)
+    driver = atv.Evaluate(device="cpu", units="lj").set_evaluator(pair)
+    if radius is not None:
+        driver.set_neighbor(atv.neighbor.NeighborList(radius, 0.3))
+    with pytest.raises(RuntimeError, match="neighbor"):
+        driver.run(_frame([[1, 1, 1], [2, 1, 1]], [0, 1]))
+
+
+@pytest.mark.parametrize("types", [None, [0, 1]])
+def test_table_requires_covered_types(types):
+    with pytest.raises((ValueError, RuntimeError), match="type"):
+        _evaluate(_frame([[1, 1, 1], [2, 1, 1]], types), Gauss({(0, 0): [1, 1]}, 3))
+
+
+@pytest.mark.parametrize("rc", [1.5, 2.0, 2.5])
+def test_explicit_pair_cutoff(rc):
+    pair = Gauss({(0, 0): [1, 1], (1, 1): [2, 1], (1, 0): [3, 0.25, rc]}, 3)
+    frame = _frame([[2, 2, 2], [4, 2, 2]], [0, 1])
+    _evaluate(frame, pair)
+    # At B r² = 1, U = -A/e and |F| = 2 B r A/e.
+    value = 3 / np.e if rc > 2 else 0
+    assert frame.meta["energy"] == pytest.approx(-value, rel=1e-12, abs=0)
+    np.testing.assert_allclose(frame["atoms"]["fx"], [value, -value], rtol=1e-12, atol=0)
+    for key in ("fy", "fz"):
+        np.testing.assert_array_equal(frame["atoms"][key], 0)
+    np.testing.assert_allclose(frame.meta["stress"], [-2 * value, 0, 0, 0, 0, 0], rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("w", [0, 0.25, 1])
+def test_bond_weight_scales_shifted_well(w):
+    frame = _frame([[1, 1, 1], [2, 1, 1]], [0, 0])
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+        bonds.insert(key, np.array([value], dtype=np.uint64))
+    frame["bonds"] = bonds
+    _evaluate(frame, Gauss(2, 1, 2, shift=True, special=(w, 1, 1)))
+    # U(1) - U(2) = 2 (exp(-4) - exp(-1)), dU/dr at 1 = 4/e.
+    force = w * 4 / np.e
+    assert frame.meta["energy"] == pytest.approx(w * 2 * (np.exp(-4) - 1 / np.e), rel=1e-12, abs=0)
+    np.testing.assert_allclose(frame["atoms"]["fx"], [force, -force], rtol=1e-12, atol=0)
+    np.testing.assert_allclose(frame.meta["stress"], [-force, 0, 0, 0, 0, 0], rtol=1e-12, atol=0)

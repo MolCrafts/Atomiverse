@@ -39,6 +39,7 @@ potentials.dpd,force-fields/dpd
 potentials.electrode-finite-field,electrodes/finite-field-single-electrode
 potentials.ewald,force-fields/direct-ewald-pme-spme
 potentials.ewald-slab,force-fields/open-z-point-charge-ewald
+potentials.gauss,force-fields/short-range-gaussian-wells
 potentials.gaussian-charges,force-fields/gaussian-charge-coulomb
 potentials.improper-cvff,force-fields/cvff-improper-amber-gaff
 potentials.improper-harmonic,force-fields/harmonic-improper
