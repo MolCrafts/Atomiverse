@@ -1,5 +1,6 @@
 case,roadmap
 gpw.gpw,dft/periodic-analytic-forces
+gpw.gpw-custom-kind,dft/gpw-explicit-gaussian-basis-and-gth-potential
 gpw.gpw-d2,dft/periodic-dispersion
 md.barostat,molecular-dynamics/mtk-npt-diagonal
 md.brownian,molecular-dynamics/brownian-dynamics

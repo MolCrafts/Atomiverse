@@ -273,7 +273,7 @@ struct SsPairPack
     double pref[kMaxPairs]; // c_a c_b (π/p)^{3/2}
     int np = 0;
 
-    void build(const GridBasisFunction& a, const GridBasisFunction& b)
+    [[nodiscard]] bool build(const GridBasisFunction& a, const GridBasisFunction& b)
     {
         np = 0;
         for (const auto& pa : a)
@@ -281,7 +281,7 @@ struct SsPairPack
             for (const auto& pb : b)
             {
                 if (np >= kMaxPairs)
-                    return; // caller falls back if truncated
+                    return false;
                 const double p = pa.alpha + pb.alpha;
                 const double m = pa.alpha * pb.alpha / p;
                 const double pi_over_p = M_PI / p;
@@ -292,6 +292,7 @@ struct SsPairPack
                 ++np;
             }
         }
+        return true;
     }
 };
 
@@ -306,12 +307,10 @@ inline void contracted_ST_ss_simd(const GridBasisFunction& a, const GridBasisFun
     constexpr int W = static_cast<int>(batch_t::size);
 
     SsPairPack pack;
-    pack.build(a, b);
+    const bool complete = pack.build(a, b);
     const int np = pack.np;
-    const int na = static_cast<int>(a.size());
-    const int nb = static_cast<int>(b.size());
     // Truncation or tiny work → pure scalar (no SIMD tax).
-    if (np != na * nb || np < W)
+    if (!complete || np < W)
     {
         double s = 0.0;
         double t = 0.0;
@@ -812,11 +811,9 @@ inline void contracted_ST_ss_images_simd(const GridBasisFunction& a, const GridB
     constexpr int W = static_cast<int>(batch_t::size);
 
     SsPairPack pack;
-    pack.build(a, b);
+    const bool complete = pack.build(a, b);
     const int np = pack.np;
-    const int na = static_cast<int>(a.size());
-    const int nb = static_cast<int>(b.size());
-    if (np != na * nb)
+    if (!complete)
     {
         double s = 0.0;
         double t = 0.0;
@@ -932,7 +929,11 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a, const GridBa
         {
             // Screened-down: scalar over the already-packed r² (do not rescreen).
             SsPairPack pack;
-            pack.build(a, b);
+            if (!pack.build(a, b))
+            {
+                contracted_ST_ss_images_scalar(a, b, L, m, reach2, s_out, t_out);
+                return;
+            }
             double s = 0.0;
             double t = 0.0;
             for (int im = 0; im < nimg; ++im)

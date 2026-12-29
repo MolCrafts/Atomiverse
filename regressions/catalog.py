@@ -271,6 +271,24 @@ def _gpw(dispersion=None):
     return method
 
 
+def _gpw_custom_kind():
+    shells = atv.gpw.GaussianBasisSet(
+        1,
+        0,
+        [2],
+        [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+        [[-0.0238943732, 0], [-0.185, 0], [-0.2530970874, 0], [-0.6955307423, 1]],
+    )
+    basis = atv.gpw.GaussianBasis(1, "trial", [shells])
+    channel = atv.gpw.GthNonlocalChannel(0, 0.35, [[0.2, -0.075], [-0.075, 0.1]])
+    potential = atv.gpw.GthPotential(1, "trial", 1, 0.2, [-4.17890044, 0.72446331], [channel])
+    method = atv.gpw.GpwDft([atv.gpw.Kind(1, basis, potential)], 400, "PBE")
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.set_convergence(1e-10, residual=1e-10)
+    return method
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -363,6 +381,7 @@ METHODS = [
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
+    Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
 ]
 # fmt: on

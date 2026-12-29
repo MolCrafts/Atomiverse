@@ -3,6 +3,8 @@
 ::: ATV::cpu::gpw::BandsResult
 ::: ATV::cpu::gpw::Dos
 ::: ATV::cpu::gpw::DosResult
+::: ATV::cpu::gpw::GaussianBasis
+::: ATV::cpu::gpw::GaussianBasisSet
 ::: ATV::cpu::gpw::GpwDft
 ::: ATV::cpu::gpw::GpwParameters
 ::: ATV::gpw::D3
@@ -15,6 +17,8 @@
 ::: ATV::electronic::MonkhorstPack
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
+::: ATV::cpu::gpw::GthNonlocalChannel
+::: ATV::cpu::gpw::GthPotential
 ::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU
