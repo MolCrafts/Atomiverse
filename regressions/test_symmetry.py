@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, SYMMETRY, Case, cases, claiming
+from catalog import FORCE, FORCE_SYMMETRY, SYMMETRY, Case, cases, claiming
 from systems import water
 
 
@@ -63,3 +63,20 @@ def test_neutral_dipole_response_is_translation_free_and_ir_bands_survive_rotati
         modes = atv.vibration.Hessian().run_from_cartesian(frame, h)
         spectra.append(atv.vibration.ir_intensities(frame, modes.normal_modes, d))
     check("rotated_bands", abs(spectra[0] - spectra[1]), 1e-6, "km/mol")
+
+
+@claiming(FORCE_SYMMETRY)
+def test_predicted_forces_follow_translation_and_exchange(method, check):
+    """Independent Cartesian force fits need neither an energy nor a vanishing resultant."""
+
+    def forces(system):
+        frame = system.frame()
+        method.solve(frame, {FORCE})
+        return np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+
+    system = method.system()
+    start = forces(system)
+    check("translation", abs(forces(system.moved([0.37, -0.21, 0.53])) - start), 1e-12, "eV/A")
+    last = len(start) - 1
+    start[[0, last]] = start[[last, 0]]
+    check("exchange", abs(forces(system.swapped(0, last)) - start), 1e-12, "eV/A")

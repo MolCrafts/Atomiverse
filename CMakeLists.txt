@@ -363,6 +363,10 @@ if(ATV_BUILD_ANALYSIS)
     )
 endif()
 
+if(ATV_BUILD_SEMIEMPIRICAL AND NOT ATV_BUILD_VIB AND NOT ATV_BUILD_PW)
+    list(APPEND ATOMIVERSE_SRCS src/cpu/electronic/spectrum.cpp)
+endif()
+
 if(ATV_BUILD_SEMIEMPIRICAL)
     list(
         APPEND ATOMIVERSE_SRCS
@@ -392,6 +396,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/pm3.cpp
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb2_3ob.cpp
+        src/cpu/semiempirical/dftb2_3ob_lattice.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
         src/cpu/semiempirical/dftb2_forces.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
@@ -401,6 +406,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/td_dftb2.cpp
         src/cpu/semiempirical/td_dftb2_kmesh.cpp
         src/cpu/semiempirical/dftb0.cpp
+        src/cpu/semiempirical/dftb0_lattice.cpp
         src/cpu/semiempirical/gfn0.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp
@@ -442,6 +448,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/kmc.cpp
         src/cpu/montecarlo/kinetic.cpp
         src/cpu/montecarlo/translate_move.cpp
+        src/cpu/montecarlo/transmutation_move.cpp
         src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
@@ -459,6 +466,7 @@ endif()
 if(ATV_BUILD_MD)
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/dynamics/adaptive_timestep.cpp
         src/cpu/dynamics/init.cpp
         src/cpu/dynamics/cpmd_conserved.cpp
         src/cpu/dynamics/velocity_verlet.cpp
@@ -473,6 +481,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_aveforce.cpp
         src/cpu/dynamics/fix_smd_cvel.cpp
         src/cpu/dynamics/fix_spring_self.cpp
+        src/cpu/dynamics/fix_spring_tether.cpp
         src/cpu/dynamics/fix_viscous.cpp
         src/cpu/dynamics/fix_move.cpp
         src/cpu/dynamics/fix_wall_reflect.cpp
@@ -480,6 +489,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_dfield.cpp
         src/cpu/dynamics/fix_gravity.cpp
         src/cpu/dynamics/fix_oscillating_efield.cpp
+        src/cpu/dynamics/fix_wall_harmonic.cpp
         src/cpu/dynamics/fix_wall_lj1043.cpp
         src/cpu/dynamics/fix_wall_lj.cpp
         src/cpu/dynamics/fix_wall_morse.cpp
@@ -487,6 +497,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_csvr.cpp
         src/cpu/dynamics/temp_rescale.cpp
         src/cpu/dynamics/fix_rattle.cpp
+        src/cpu/dynamics/fix_recenter.cpp
         src/cpu/dynamics/fix_lincs.cpp
         src/cpu/dynamics/fix_setforce.cpp
         src/cpu/dynamics/fix_settle.cpp
@@ -500,12 +511,14 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/const_pot_maze.cpp
         src/cpu/dynamics/dipole_electrode_joint.cpp
         src/cpu/dynamics/dipole_electrode_joint_ewald.cpp
+        src/cpu/dynamics/dipole_electrode_joint_slab.cpp
         src/cpu/dynamics/fix_freeze.cpp
         src/cpu/dynamics/piston_electrode.cpp
         src/cpu/dynamics/brownian.cpp
         src/cpu/dynamics/barostat.cpp
         src/cpu/dynamics/deform.cpp
         src/cpu/dynamics/nvt_sllod.cpp
+        src/cpu/dynamics/rigid_nvt.cpp
         src/cpu/dynamics/gauss_constraint.cpp
         src/cpu/dynamics/configurational_temperature.cpp
         src/cpu/dynamics/gear_pc.cpp
@@ -524,6 +537,7 @@ if(ATV_BUILD_VIB)
     list(
         APPEND ATOMIVERSE_SRCS
         src/cpu/vibration/hessian.cpp
+        src/cpu/vibration/internal/acoustic_sum_rule.cpp
         src/cpu/vibration/mass_weighting.cpp
         src/cpu/vibration/hessian_diagonalizer.cpp
         src/cpu/vibration/ir_intensities.cpp
@@ -544,9 +558,11 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/element.cpp
         src/cpu/finite_element/internal/enhanced_strain.cpp
         src/cpu/finite_element/weak_form.cpp
+        src/cpu/finite_element/thin_shell.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
         src/cpu/finite_element/assembly.cpp
+        src/cpu/finite_element/elastic_modes.cpp
         src/cpu/finite_element/static_problem.cpp
     )
     if(ATV_BUILD_MD)
@@ -629,6 +645,7 @@ if(ATV_BUILD_PATH)
         src/cpu/bias/rmsd_cv.cpp
         src/cpu/bias/harmonic_bias.cpp
         src/cpu/bias/metadynamics_1d.cpp
+        src/cpu/bias/opes_1d.cpp
         src/cpu/bias/metadynamics.cpp
     )
 endif()
@@ -657,9 +674,10 @@ endif()
 # CPU potentials — globbed so new pair/bond/angle/dihedral styles drop in.
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
-    # Preserve the separate products and sums in the CVFF bond projection.
+    list(APPEND ATOMIVERSE_SRCS src/cpu/longrange/ewald_group_group.cpp)
+    # Preserve the separate products and sums in fitted AGNI kernels and the CVFF bond projection.
     set_property(
-        SOURCE src/cpu/potentials/periodic_torsion.cpp
+        SOURCE src/cpu/potentials/agni.cpp src/cpu/potentials/periodic_torsion.cpp
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
     )
@@ -924,6 +942,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/cvs_eom_ip.cpp
             src/cpu/scf/internal/eom_ccsd_common.cpp
             src/cpu/scf/internal/cc_diis.cpp
+            src/cpu/scf/internal/cc_pair_domains.cpp
             src/cpu/scf/internal/ci_engine.cpp
             src/cpu/scf/internal/selected_ci.cpp
             src/cpu/scf/internal/external_field.cpp
@@ -953,6 +972,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/ts_grid.cpp
             src/cpu/scf/internal/orbital_hessian.cpp
             src/cpu/scf/internal/stability.cpp
+            src/cpu/scf/internal/uhf_stability.cpp
             src/cpu/scf/tdhf.cpp
             src/cpu/scf/rt_td.cpp
             src/cpu/scf/internal/rt_propagator.cpp
@@ -962,12 +982,14 @@ if(ATV_BUILD_HF)
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/rpa.cpp
             src/cpu/scf/bse.cpp
+            src/cpu/scf/ubse.cpp
             src/cpu/scf/rhf.cpp
             src/cpu/scf/krhf.cpp
             src/cpu/scf/kuhf.cpp
             src/cpu/scf/gf2.cpp
             src/cpu/scf/rohf.cpp
             src/cpu/scf/uhf.cpp
+            src/cpu/scf/uhf_stability.cpp
             src/cpu/scf/ghf.cpp
             src/cpu/scf/complex_ghf.cpp
             src/cpu/scf/internal/complex_ghf.cpp
@@ -992,6 +1014,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/mp4.cpp
             src/cpu/scf/ccsd.cpp
             src/cpu/scf/internal/uccsd_cycle.cpp
+            src/cpu/scf/internal/unrestricted_gw.cpp
             src/cpu/scf/ccsd_spatial.cpp
             src/cpu/scf/ccsd_triples.cpp
             src/cpu/scf/eom_ee_ccsd.cpp
@@ -1138,6 +1161,7 @@ if(ATV_BUILD_GPW)
         atomiverse
         PRIVATE
             src/cpu/gpw/internal/local_pp.cpp
+            src/cpu/gpw/gapw_augmentation.cpp
             src/cpu/gpw/gaussian_basis.cpp
             src/cpu/gpw/internal/gth_integrals.cpp
             src/cpu/gpw/internal/ot.cpp
@@ -1291,6 +1315,9 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/internal/xc_builder.cpp
             src/cpu/planewave/internal/veff_builder.cpp
             src/cpu/planewave/internal/davidson.cpp
+            src/cpu/planewave/internal/paw_augmentation.cpp
+            src/cpu/planewave/internal/paw_one_center.cpp
+            src/cpu/planewave/internal/paw_overlap.cpp
             src/cpu/planewave/internal/wave_fft.cpp
             src/cpu/planewave/internal/density_builder.cpp
             src/cpu/planewave/internal/convergence.cpp
@@ -1780,12 +1807,14 @@ if(ATV_BUILD_PYTHON)
     # The library of nanobind is built in this directory and would get the warnings of this project.
     target_compile_options(nanobind-static PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w>)
     if(ATV_BUILD_HF)
-        target_compile_definitions(
-            _atomiverse
-            PRIVATE
-                ATV_HF_CXX_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
-                ATV_HF_CXX_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
-                ATV_HF_CXX_COMPILER_PATH="${CMAKE_CXX_COMPILER}"
+        set_property(
+            SOURCE python/src/bindings/bind_scf.cpp
+            APPEND
+            PROPERTY
+                COMPILE_DEFINITIONS
+                    ATV_HF_CXX_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
+                    ATV_HF_CXX_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+                    ATV_HF_CXX_COMPILER_PATH="${CMAKE_CXX_COMPILER}"
         )
     endif()
     target_link_libraries(_atomiverse PRIVATE atomiverse)

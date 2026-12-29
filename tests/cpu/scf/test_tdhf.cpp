@@ -70,6 +70,18 @@ TEST(TDA, RunRejectsReferenceThatHasNotRun)
     }
 }
 
+TEST(SfTDA, SolveRejectsMissingReference)
+{
+    cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 1, 0);
+    EXPECT_THROW(static_cast<void>(cpu::scf::SfTDA<cpu::scf::UHF>{uhf}.solve(1)), std::runtime_error);
+}
+
+TEST(SfTDHF, SolveRejectsMissingReference)
+{
+    cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 1, 0);
+    EXPECT_THROW(static_cast<void>(cpu::scf::SfTDHF<cpu::scf::UHF>{uhf}.solve(1)), std::runtime_error);
+}
+
 TEST(TDDFT, RunRejectsRangeSeparatedHybridBeforeReference)
 {
     cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::CAMB3LYP);

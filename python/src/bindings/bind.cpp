@@ -32,6 +32,7 @@
 #endif
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_wall_harmonic.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_morse.h"
 #include "atomiverse/cpu/dynamics/fix_wall_region.h"
@@ -181,6 +182,7 @@ NB_MODULE(_atomiverse, m)
         const ATV::cpu::QmmmOniom* oniom = nullptr;
 #endif
         bool requires_charge = false;
+        bool water_tags = false;
 #ifdef ATV_HAS_POTENTIALS
         std::vector<ATV::cpu::task::BondHarmonicParams> springs;
         double energy_a = 0;
@@ -193,6 +195,9 @@ NB_MODULE(_atomiverse, m)
         ATV::cpu::internal::EvaluationIndex previous_index;
         ATV::cpu::Evaluate driver;
     };
+#ifdef ATV_HAS_EVALUATE
+    m.attr("_has_evaluate") = true;
+#endif
     nb::class_<EvaluateHandle> evaluate(m, "_Evaluate");
     ATV::python::bind_units(
         evaluate, [](EvaluateHandle& d) -> ATV::cpu::Evaluate& { return d.driver; },
@@ -235,6 +240,17 @@ NB_MODULE(_atomiverse, m)
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::StillingerWeber& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator", [](EvaluateHandle& self, ATV::cpu::ADP& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::AGNI& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::ReaxFFBonds& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
@@ -331,6 +347,8 @@ NB_MODULE(_atomiverse, m)
                     require_charging_work_inputs(*frame, self.driver.units().name());
 #endif
 #endif
+                if (self.water_tags)
+                    require_water_tags(*frame);
                 if (self.requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
                 {
                     throw std::runtime_error("Coulomb evaluation requires a "
@@ -382,6 +400,13 @@ NB_MODULE(_atomiverse, m)
                 using ATV::cpu::internal::SpecialList;
                 auto special = SpecialList::build;
                 const auto components = self.driver.plan().components();
+#ifdef ATV_HAS_MD
+                for (const auto* c : components)
+                {
+                    if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallHarmonic*>(c))
+                        views.wall_axes[wall->axis()] = true;
+                }
+#endif
                 views.defer_tag_index = std::ranges::none_of(
                     components, [](const ATV::cpu::Component* c) { return c->requires_tag_index(); });
 #if defined(ATV_HAS_POTENTIALS) || (defined(ATV_HAS_PATH) && !defined(ATV_HAS_MPI))
@@ -486,6 +511,10 @@ NB_MODULE(_atomiverse, m)
             self.requires_charge |= coulomb;
         });
     evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairLJPirani& pair) { self.driver.set_evaluator_ref(pair); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
         "set_evaluator", [](EvaluateHandle& self, ATV::cpu::PairMieCut& pair) { self.driver.set_evaluator_ref(pair); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
@@ -493,6 +522,13 @@ NB_MODULE(_atomiverse, m)
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator", [](EvaluateHandle& self, ATV::cpu::PairSDK& pair) { self.driver.set_evaluator_ref(pair); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairE3B& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.water_tags = true;
+        },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
@@ -535,6 +571,13 @@ NB_MODULE(_atomiverse, m)
             self.driver.set_evaluator(ATV::cpu::task::internal::make_coul_long(p));
         },
         nb::arg("evaluator"));
+    evaluate.def(
+        "set_observer",
+        [](EvaluateHandle& self, ATV::cpu::EwaldGroupGroup& observer) {
+            self.driver.set_observer_ref(observer);
+            self.requires_charge = true;
+        },
+        nb::arg("observer"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::Ewald2D& slab) {
@@ -632,6 +675,7 @@ NB_MODULE(_atomiverse, m)
             "set_evaluator", [](EvaluateHandle& self, Wall& wall) { self.driver.set_evaluator_ref(wall); },
             nb::arg("wall"), nb::keep_alive<1, 2>());
     };
+    bind_wall.operator()<ATV::cpu::md::FixWallHarmonic>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
     bind_wall.operator()<ATV::cpu::md::FixWallMorse>();

@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -96,6 +97,8 @@ class ConstPotBO : public cpu::Component
     ///            every electrode group registered without its own width).
     explicit ConstPotBO(double eta);
     /// @brief Globally neutral, dense xy-periodic constant-potential solve with open z.
+    /// The slab energy includes Thomas–Fermi self energy when enabled. Add
+    /// ChargingWork once for the fixed-voltage potential.
     /// @param eta Default electrode width [1/Å].
     /// @param alpha Ewald split [1/Å].
     /// @param cutoff Minimum image-sum radius [Å].
@@ -149,6 +152,10 @@ class ConstPotBO : public cpu::Component
     /// @brief The slab contributes electrostatic energy.
     /// @return True for the four-argument constructor.
     [[nodiscard]] bool provides_energy() const override { return alpha_ > 0; }
+
+    /// @brief Refresh initial charges and forces after screening or image range changes.
+    /// @return Revision of the electrode interaction parameters.
+    [[nodiscard]] std::uint64_t force_revision() const override { return force_revision_; }
 
     /// @brief Declares the mid-step charge rewrite; `launch` posts
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
@@ -314,6 +321,7 @@ class ConstPotBO : public cpu::Component
 
     /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
     ///        l_{\mathrm{TF}}^{2} d\) with one site density for all electrodes.
+    ///        Replaces any per-site volumes.
     /// @param l_tf Screening length \(l_{\mathrm{TF}}\) [Å]. 0 is the perfect metal.
     /// @param site_density Site number density \(d\) [1/Å³], > 0 unless
     ///        `l_tf` is 0. Au FCC with \(a_0=4.07\) Å gives
@@ -322,15 +330,16 @@ class ConstPotBO : public cpu::Component
     /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
     ///        l_{\mathrm{TF}}^{2}/v_i\) with one volume per site (Scalfi et al. 2020).
     /// @param l_tf Screening length \(l_{\mathrm{TF}}\) [Å], >= 0.
-    /// @param site_volume Volumes \(v_i\) [Å³] **indexed by frame row**, one
-    ///        for each owned atom (typically from `cpu::VoronoiVolume` on the
-    ///        bulk electrode crystal). Rows of other atoms are ignored.
+    /// @param site_volume Static volumes \(v_i\) [Å³] in Frame row order at build.
+    ///        With screening, supply one entry per owned atom. Electrode volumes
+    ///        must be finite and positive and follow tags across sorts. Ion
+    ///        entries are ignored. This replaces the common density.
     void set_thomas_fermi(double l_tf, std::vector<double> site_volume);
     /// @brief Thomas–Fermi screening length [Å].
     [[nodiscard]] double l_tf() const noexcept { return l_tf_; }
     /// @brief Common site density [1/Å³], 0 with per-site volumes.
     [[nodiscard]] double site_density() const noexcept { return site_density_; }
-    /// @brief Volumes by frame row [Å³], empty with a common density.
+    /// @brief Volumes by Frame row at build [Å³], empty with a common density.
     [[nodiscard]] const std::vector<double>& site_volume() const noexcept { return site_volume_; }
 
   private:
@@ -344,6 +353,7 @@ class ConstPotBO : public cpu::Component
     Solver solver_ = Solver::Cholesky;
     double tol_ = 1e-10;
     int max_iter_ = 500;
+    std::uint64_t force_revision_ = 0;
     double l_tf_ = 0.0;
     double site_density_ = 0.0;
     std::vector<double> site_volume_;
@@ -391,7 +401,8 @@ class ConstPotBO : public cpu::Component
 
     // Maps: electrode local index → frame atom row; group id per electrode atom.
     std::vector<int> elec_atoms_;
-    ElectrodeRows sites_; ///< tag order; rows follow sorts
+    std::vector<int> build_rows_; ///< Original row of each tag-ordered site for static volumes.
+    ElectrodeRows sites_;         ///< tag order; rows follow sorts
     std::vector<int> elec_group_;
     std::vector<double> psi_vec_; ///< \(\Psi_i\) per electrode atom [V].
     std::vector<double> eta_vec_; ///< \(\eta_i\) per electrode atom [1/Å].
