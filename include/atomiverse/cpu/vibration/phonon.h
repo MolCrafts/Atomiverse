@@ -84,8 +84,9 @@ class Phonon : public Driver<ATV::vib::Phase>
 
     /// @brief Run FD phonons on `unit` (expanded by `na×nb×nc` internally).
     ///
-    /// The input unit-cell Frame is not permanently mutated when the supercell
-    /// is larger than 1×1×1. For 1×1×1 the geometry is restored to R0 on exit.
+    /// The input stays unchanged, including on failure. The final pass restores
+    /// the work geometry and computes the spectrum without evaluating forces.
+    /// Read displaced forces during the 6N displacement steps only.
     ///
     /// @param unit Unit-cell system (positions [Å]).
     /// @return Γ-point spectrum of the supercell.

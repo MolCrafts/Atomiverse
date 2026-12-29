@@ -23,6 +23,9 @@
 #include "atomiverse/cpu/potentials/sw.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #endif
+#ifdef ATV_HAS_PW
+#include "atomiverse/cpu/planewave/pw.h"
+#endif
 #include "atomiverse/cpu/task/task_spec.h"
 
 using namespace ATV;
@@ -124,6 +127,13 @@ void bind_phonon(nb::module_& m)
         [](PhononHandle& self, cpu::StillingerWeber& comp) { self.configurable().set_evaluator_ref(comp); },
         nb::arg("comp"), nb::keep_alive<1, 2>(),
         "Append a Stillinger-Weber force source. Set a NeighborList covering comp.neighbor_cutoff.");
+#endif
+#ifdef ATV_HAS_PW
+    phonon.def(
+        "set_evaluator", [](PhononHandle& self, cpu::pw::PW& method) { self.configurable().set_evaluator_ref(method); },
+        nb::arg("comp"), nb::keep_alive<1, 2>(),
+        "Keep PW alive for all displacements. Configure its grid and k points for the expanded periodic cell. "
+        "Every displaced SCF must converge.");
 #endif
 #ifdef ATV_HAS_NEIGHBOR
     phonon.def(

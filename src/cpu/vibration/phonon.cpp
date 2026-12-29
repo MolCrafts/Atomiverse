@@ -11,9 +11,6 @@ namespace ATV::cpu::vib
 
 PhononResult Phonon::run(cpu::Frame& unit)
 {
-    if (units::has_frame_units(unit) && units::frame_profile(unit) != this->units().name())
-        return units::evaluate_in(unit, this->units().name(), [&](Frame& work) { return run(work); });
-
     const int n_unit = unit.nlocal();
     if (n_unit <= 0)
         throw std::invalid_argument("Phonon::run: unit cell has no atoms");
@@ -23,24 +20,24 @@ PhononResult Phonon::run(cpu::Frame& unit)
     if (n_unit > std::numeric_limits<int>::max() / 6 / na_ / nb_ / nc_)
         throw std::invalid_argument("Phonon: supercell exceeds the displacement index range");
 
-    // Work frame: expand when supercell > 1×1×1; else run in place on unit.
-    const bool expanded = !(na_ == 1 && nb_ == 1 && nc_ == 1);
-    cpu::Frame owned_sc(0);
-    cpu::Frame* work = &unit;
-    if (expanded)
-    {
-        owned_sc = expand_supercell(unit, na_, nb_, nc_);
-        work = &owned_sc;
-    }
+    // Keep all displaced geometry and force writes private, even if an evaluator throws.
+    auto work = units::needs_conversion(unit, this->units().name()) ? units::convert(unit, this->units().name())
+                                                                    : cpu::Frame(unit);
+    if (na_ != 1 || nb_ != 1 || nc_ != 1)
+        work = expand_supercell(work, na_, nb_, nc_);
 
-    const int n_atoms = work->nlocal();
+    const int n_atoms = work.nlocal();
     workspace_->allocate(n_atoms);
 
-    const int n_disp = 6 * n_atoms;
-    setup_pass(*work);
-    for (int d = 0; d < n_disp; ++d)
+    const BigInt n_disp = BigInt{6} * n_atoms;
+    setup_pass(work);
+    for (BigInt d = 0; d < n_disp; ++d)
         step_once(d);
-    step_once(n_disp); // finalize: symmetrize, mass-weight, diagonalize
+
+    // All rows are complete. Restore R0 and finalize without another force solve.
+    using Phase = ATV::vib::Phase;
+    for (const auto phase : {Phase::displace, Phase::diagonalize, Phase::thermochem, Phase::end_of_step})
+        this->backend_->step_stage(ATV::slot_of(phase), n_disp);
     teardown_pass();
 
     last_result_.frequencies = workspace_->frequencies;

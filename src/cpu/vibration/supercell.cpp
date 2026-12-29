@@ -5,6 +5,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/core/pw_species.h"
 
 namespace ATV::cpu::vib
 {
@@ -57,6 +58,10 @@ cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
         sc.block("atoms").erase(kAtom_atomic_number.key);
     const int* ut = has_type ? unit.span(kAtom_type).data() : nullptr;
     const int* uz_species = has_species ? unit.span(kAtom_atomic_number).data() : nullptr;
+    const bool has_pw = unit.has("atoms", kAtomPwSpecies.key);
+    if (has_pw)
+        sc.block("atoms").insert(kAtomPwSpecies.key, unit.block("atoms").columns().at(kAtomPwSpecies.key).spec());
+    const int* upw = has_pw ? unit.span(kAtomPwSpecies).data() : nullptr;
     const auto um = unit.span(kAtom_mass);
 
     auto sx = sc.span(kAtom_x);
@@ -64,6 +69,7 @@ cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
     auto sz = sc.span(kAtom_z);
     int* st = has_type ? sc.span(kAtom_type).data() : nullptr;
     int* sz_species = has_species ? sc.span(kAtom_atomic_number).data() : nullptr;
+    int* spw = has_pw ? sc.span(kAtomPwSpecies).data() : nullptr;
     auto sm = sc.span(kAtom_mass);
     auto stag = sc.span(kAtom_tag);
 
@@ -86,6 +92,8 @@ cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
                         st[out] = ut[i];
                     if (sz_species)
                         sz_species[out] = uz_species[i];
+                    if (spw)
+                        spw[out] = upw[i];
                     sm[out] = um[i];
                     stag[out] = static_cast<TagInt>(out) + 1;
                     ++out;

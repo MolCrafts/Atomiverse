@@ -16,7 +16,8 @@ namespace ATV::cpu::vib
 
 /// @brief Build a supercell Frame from a unit cell.
 ///
-/// Copies type, mass, and Cartesian positions; assigns unique tags
+/// Copies mass, Cartesian positions and each supplied identity column
+/// (type, atomic_number, pw_species) in image then basis order. Assigns tags
 /// `1..N_sc`. Does not copy topology (bonds/angles) — force engines that
 /// need topology must rebuild it. Ghost rows are empty (`nghost=0`).
 ///
