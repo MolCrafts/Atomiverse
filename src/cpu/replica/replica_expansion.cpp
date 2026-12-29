@@ -95,13 +95,14 @@ void BandRows::build(const ReplicaSet& band)
 
 void BandRows::clear_reactions(Frame& image) const
 {
-    if (count_ == image.nlocal())
+    const int n = image.nlocal();
+    if (count_ == n)
         return;
     const auto fixed = image.span(kAtomFixed);
     auto fx = image.span(kAtom_fx);
     auto fy = image.span(kAtom_fy);
     auto fz = image.span(kAtom_fz);
-    for (int i = 0; i < image.nlocal(); ++i)
+    for (int i = 0; i < n; ++i)
     {
         if (fixed[i])
             fx[i] = fy[i] = fz[i] = 0;
