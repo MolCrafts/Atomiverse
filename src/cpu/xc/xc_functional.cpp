@@ -1287,7 +1287,7 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in, ATV::electron
         const bool first = order == XcOrder::First;
         constexpr auto kernels = std::array{std::array{m06_batch<false, false>, m06_batch<false, true>},
                                             std::array{m06_batch<true, false>, m06_batch<true, true>}};
-        kernels[restricted][first](in, out);
+        kernels[static_cast<std::size_t>(restricted)][static_cast<std::size_t>(first)](in, out);
         return;
     }
     if (type_ == XCType::WB97M)
