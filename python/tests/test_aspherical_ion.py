@@ -3,8 +3,11 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
+
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 BOHR = 1 / 1.8897261245650618
 HARTREE = 27.211386245988
@@ -42,6 +45,49 @@ def _evaluate(frame, term):
     driver.set_neighbor(atv.neighbor.NeighborList(CUTOFF, 0.3))
     driver.set_evaluator(term)
     driver.run(frame)
+
+
+def test_constructor_settings_are_read_only():
+    term = _term(ion=1, tol=1e-11, max_iter=27)
+    assert term.cutoff == CUTOFF
+    assert term.ion_type == 1
+    assert term.shape.D == 0.5287
+    assert term.radial.C6 == 68.2
+    assert term.tol == 1e-11
+    assert term.max_iter == 27
+    rows = term.ligands
+    assert rows[0].radial.C8 == 25
+    with pytest.raises(AttributeError):
+        rows[0].A = 0
+    rows.clear()
+    assert term.ligands[0].A == 37.15
+    for key in ("cutoff", "ion_type", "shape", "radial", "ligands", "tol", "max_iter"):
+        with pytest.raises(AttributeError):
+            setattr(term, key, getattr(term, key))
+
+
+@needs_neighbor
+@pytest.mark.parametrize("model", ["GbObc1", "GbObc2"])
+def test_evaluate_shapes_follow_input_tags_with_obc(model):
+    # The ligand is in a lower spatial bin. Repulsion contracts the ion and
+    # pushes its dipolar extension away from the ligand along positive x.
+    frame = _frame([[1.6, 0, 0], [-1.6, 0, 0]], [0, 1])
+    atoms = frame["atoms"]
+    atoms.insert("tag", np.array([91, 12], dtype=np.int32))
+    atoms.insert("charge", np.array([-1.0, 1.0]))
+    frame["atoms"] = atoms
+    term = _term()
+    gb = getattr(atv.potentials, model)
+    driver = atv.Evaluate(units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(CUTOFF, 0.3))
+    driver.set_evaluator(term)
+    driver.set_evaluator(gb([1.5, 1.6], [0.8, 0.9], gb.Mode.CutoffPeriodic, CUTOFF))
+    driver.run(frame)
+    np.testing.assert_array_equal(frame["atoms"]["tag"], [91, 12])
+    assert term.radius_changes[0] < 0
+    assert term.shape_vectors[0, 0] > 0
+    assert term.radius_changes[1] == 0
+    np.testing.assert_array_equal(term.shape_vectors[1], [0, 0, 0])
 
 
 # Serva et al., doi:10.1063/5.0029702, Eqs. 6–10, Tables I and III.
@@ -97,6 +143,7 @@ def _evaluate(frame, term):
         ),
     ],
 )
+@needs_neighbor
 def test_evaluate_stationary_cage(ion, plus, minus, radius, shape, energy, forces, virial):
     frame = _cage(plus, minus, ion)
     term = _term(ion)
@@ -110,6 +157,7 @@ def test_evaluate_stationary_cage(ion, plus, minus, radius, shape, energy, force
     np.testing.assert_allclose(np.asarray(frame.meta["stress"]) / HARTREE, virial, rtol=1e-8, atol=1e-12)
 
 
+@needs_neighbor
 def test_evaluate_radial_oxygen_pair_across_boundary():
     # Same tables, two O separated by 3.5 bohr. 4D + V(r) and -V'(r)
     # from a 64-digit Decimal central difference with step 1e-20 bohr.
@@ -122,6 +170,7 @@ def test_evaluate_radial_oxygen_pair_across_boundary():
 
 
 @pytest.mark.parametrize("short", [False, True])
+@needs_neighbor
 def test_evaluate_requires_covering_list(short):
     driver = atv.Evaluate(units="metal")
     if short:
@@ -131,6 +180,7 @@ def test_evaluate_requires_covering_list(short):
         driver.run(_cage(2.9, 3.6))
 
 
+@needs_neighbor
 def test_evaluate_nonconvergence_preserves_results():
     term = _term(max_iter=1)
     _evaluate(_frame([[0, 0, 0], [5, 0, 0]], [0, 1]), term)
@@ -141,11 +191,13 @@ def test_evaluate_nonconvergence_preserves_results():
 
 
 @pytest.mark.parametrize("types", [[0, 0], [0, 1], [1, 1]])
+@needs_neighbor
 def test_evaluate_rejects_overlap(types):
     with pytest.raises(RuntimeError, match="overlap"):
         _evaluate(_frame([[0, 0, 0], [0, 0, 0]], types), _term())
 
 
+@needs_neighbor
 def test_evaluate_rejects_unknown_type():
     with pytest.raises(ValueError, match="ligand row"):
         _evaluate(_frame([[0, 0, 0], [3, 0, 0]], [0, 2]), _term())

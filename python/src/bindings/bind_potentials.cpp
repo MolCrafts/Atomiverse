@@ -108,13 +108,22 @@ void bind_potentials(nb::module_& m)
         .def_ro("radial", &cpu::IonLigand::radial);
     nb::class_<Ion>(
         m, "AsphericalIon",
-        "Dipole aspherical ion model for Evaluate. Use one deformable type_id and a dict of rigid ligand rows. "
-        "Cutoff in run length units, coefficients in atomic units, shape gradient tolerance in Ha/bohr. "
+        "Dipole aspherical ion model for Evaluate. Use one deformable type_id and a nonempty dict of distinct "
+        "rigid types. All type indices must be nonnegative. Supply finite coefficients in atomic units. "
+        "Self and gap parameters must be positive. Radial H, C6 and C8 must be nonnegative, with positive "
+        "h, m6 and m8 even for disabled terms. Use positive finite cutoff (run length units) and tol "
+        "(Ha/bohr), and a positive max_iter. "
         "Includes absolute self energy. Supply charge and polarization terms separately.")
         .def(nb::init<double, int, cpu::DipolarShape, cpu::IonRadial, std::map<int, cpu::IonLigand>, double, int>(),
              nb::arg("cutoff"), nb::arg("ion_type"), nb::arg("shape"), nb::arg("radial"), nb::arg("ligands"),
              nb::arg("tol") = 1e-13, nb::arg("max_iter") = 50)
         .def_prop_ro("cutoff", &Ion::cutoff)
+        .def_prop_ro("ion_type", &Ion::ion_type)
+        .def_prop_ro("shape", &Ion::shape)
+        .def_prop_ro("radial", &Ion::radial)
+        .def_prop_ro("ligands", &Ion::ligands, nb::rv_policy::copy, "Copy of the rigid type table.")
+        .def_prop_ro("tol", &Ion::tol)
+        .def_prop_ro("max_iter", &Ion::max_iter)
         .def_prop_ro(
             "radius_changes", [](const Ion& p) { return to_vector_array(p.radius_changes()); }, nb::rv_policy::move,
             "Signed radius changes (bohr) in Frame order from the last successful solve.")

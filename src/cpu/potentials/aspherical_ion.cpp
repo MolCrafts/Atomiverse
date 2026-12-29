@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/neighbor/nearest_pairs.h"
 
@@ -226,6 +227,10 @@ std::span<const GhostField> AsphericalIon::declare_ghosts() const
 
 void AsphericalIon::build(const BuildContext& ctx)
 {
+    // Evaluate restores the Frame after the pass. Keep both shape arrays in
+    // that same input order even when another evaluator requests a sort.
+    if (auto* sort = ctx.runtime.md.atom_sort)
+        sort->disable();
     const auto capacity = static_cast<std::size_t>(std::max(64, ctx.frame.capacity()));
     ligand_.resize(capacity);
     trial_.resize(capacity);

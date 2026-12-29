@@ -193,9 +193,19 @@ to the configurational virial, stored as xx, yy, zz, xy, xz, yz in
 
 This example uses [Serva et al., Eqs. 6–10 and Tables I and III](https://doi.org/10.1063/5.0029702).
 Supply the coefficients in atomic units and the cutoff in run length units.
-Give every rigid `type_id` its own ligand row. With metal units the Frame
-reports eV and eV/Å. The two shape properties return copies in bohr in
-Frame order, with zeros on the rigid sites.
+Use nonnegative type indices and a nonempty ligand table with one row per
+distinct rigid `type_id`. Exclude the deformable `ion_type` from this table.
+
+All coefficients must be finite. The self parameters `D`, `beta`, `zeta`
+and both gap pairs `A`, `a`, `B`, `k` must be positive. In every radial
+interaction, `H`, `C6` and `C8` must be nonnegative. Zero disables that
+term, but `h`, `m6` and `m8` must still be positive. Use a positive finite
+`cutoff` and `tol` and a positive integer `max_iter`.
+
+Read the constructor settings through properties of the same names.
+`term.ligands` returns a copy. With metal units the Frame reports eV and
+eV/Å. The two shape properties return copies in bohr in Frame order, with
+zeros on the rigid sites.
 
 ```python
 import atomiverse as atv

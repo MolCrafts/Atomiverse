@@ -44,18 +44,32 @@ class AsphericalIon : public Potential, public NeighborConsumer
 {
   public:
     /// @brief Construct a DAIM potential with fixed atomic-unit coefficients.
-    /// @param cutoff Strict nearest-image cutoff in run length units.
-    /// @param ion_type Deformable Frame type index.
+    /// All coefficients must be finite. Self and gap coefficients must be positive.
+    /// Radial H, C6 and C8 may be zero. Their exponents h, m6 and m8 must stay positive.
+    /// @param cutoff Positive finite nearest-image cutoff in run length units (strict).
+    /// @param ion_type Nonnegative deformable Frame type index.
     /// @param shape Self coefficients of that type.
     /// @param radial Radial interaction between two deformable ions.
-    /// @param ligands Unlike interactions indexed by rigid Frame type.
-    /// @param tol Maximum absolute shape gradient [Ha/bohr].
-    /// @param max_iter Maximum Newton steps per ion.
+    /// @param ligands Nonempty table indexed by distinct nonnegative rigid types other than ion_type.
+    /// @param tol Positive finite bound on the absolute shape gradient [Ha/bohr].
+    /// @param max_iter Positive limit on Newton steps per ion.
     AsphericalIon(double cutoff, int ion_type, DipolarShape shape, IonRadial radial, std::map<int, IonLigand> ligands,
                   double tol = 1e-13, int max_iter = 50);
 
     /// @return Cutoff in run length units.
     [[nodiscard]] double cutoff() const { return cutoff_; }
+    /// @return Deformable Frame type index.
+    [[nodiscard]] int ion_type() const { return ion_type_; }
+    /// @return Self energy coefficients in atomic units.
+    [[nodiscard]] DipolarShape shape() const { return shape_; }
+    /// @return Radial coefficients for two deformable ions in atomic units.
+    [[nodiscard]] IonRadial radial() const { return radial_; }
+    /// @return Rigid type to interaction coefficients in atomic units.
+    [[nodiscard]] const std::map<int, IonLigand>& ligands() const { return ligands_; }
+    /// @return Shape gradient tolerance [Ha/bohr].
+    [[nodiscard]] double tol() const { return tol_; }
+    /// @return Maximum Newton steps per ion.
+    [[nodiscard]] int max_iter() const { return max_iter_; }
     /// @return Signed radius changes in Frame order [bohr], zero for rigid sites.
     [[nodiscard]] std::span<const double> radius_changes() const { return radii_; }
     /// @return Packed xyz extensions in Frame order [bohr], zero for rigid sites.
