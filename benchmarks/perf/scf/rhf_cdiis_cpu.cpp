@@ -24,6 +24,7 @@ ATV_PERF_CASE(s, {"scf.rhf-cdiis-cpu",
     if (waters < 2)
         throw UsageError("--size must be at least 2 waters");
     const double shift = s.variant() == "intact" ? 0.0 : (s.variant() == "plus" ? 1.e-4 : -1.e-4);
+    constexpr double residual = 1.e-8;
     double energy = 0;
     double error = 0;
     int iterations = 0;
@@ -35,7 +36,7 @@ ATV_PERF_CASE(s, {"scf.rhf-cdiis-cpu",
         method.set_diis(8, 1);
         method.set_damping(0);
         method.set_level_shift(0);
-        method.set_convergence(method.tol(), 1.e-8);
+        method.set_convergence(method.tol(), residual);
         if (s.threads() > 0)
             method.set_threads(s.threads());
         const auto result = method.calc_energy(frame);
@@ -50,6 +51,13 @@ ATV_PERF_CASE(s, {"scf.rhf-cdiis-cpu",
     s.metric("scf_iterations", iterations, "count");
     s.metric("energy", energy, "Ha");
     s.metric("diis_error", error, "Ha");
+    s.check_invariant("commutator", error, residual, "Ha", "RHF residual at the accepted iteration");
+    if (waters == 88 && s.variant() == "plus")
+    {
+        s.check_oracle("energy", energy, -6596.62656420259, 1.e-8, 0, "Ha",
+                       "PySCF 2.15.1 RHF.kernel(), 88 waters, atom 3 z +1e-4 Bohr, Cartesian STO-3G, MINAO, "
+                       "CDIIS(8) from 1 with EVD, energy 1e-11, gradient 1e-8");
+    }
 }
 
 } // namespace

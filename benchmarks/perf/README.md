@@ -118,6 +118,12 @@ change.
 | `scf.tdhf` | `scf/tdhf.cu` | CUDA, HF | `warm` | Alternate CPU and GPU RHF plus lowest singlet TDHF for a STO-3G chain of `--size` waters (7 by default). Reports response and total seconds separately. |
 | `cuda-ccsd.energy` | `scf/ccsd.cu` | CUDA, HF | `diis` | Public RHF + CCSD energy on a STO-3G chain of `--size` waters (4). Checks correlation and total energies against CPU. For a device capacity run use `--size 22 --param twin=0 --warmup 0 --repeats 1` (unverified timing). |
 
+The displaced 88-water deck is `atv_perf run --case scf.rhf-cdiis-cpu --size 88 --variant plus --threads 1`.
+On an AMD EPYC 9655, fresh Python solves took 17.054 s for `RHF.calc_energy(frame)`
+and 90.876 s for PySCF 2.15.1 `RHF.kernel()` (EVD for CDIIS only), best of five
+alternating runs after one warm-up each. Both used one thread, 4000 MB,
+an energy threshold of 1e-11 Ha and a native residual threshold of 1e-8.
+
 For UHF-TDA, omit `--variant` for the water cation (22 roots). Use `h32`
 for the 32-hydrogen cation (511 roots, Cartesian STO-3G).
 
