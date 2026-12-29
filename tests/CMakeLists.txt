@@ -266,6 +266,19 @@ endfunction()
 
 # ── the unit tests, one line per file ─────────────────────────────────
 include(unit_tests.cmake)
+get_property(listed GLOBAL PROPERTY ATV_UNIT_TESTS_LISTED)
+file(
+    GLOB_RECURSE present
+    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
+    CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_*.cu
+)
+list(FILTER present EXCLUDE REGEX "^(cpu/xc/oracle|portable)/") # these have a CMakeLists.txt of their own
+list(REMOVE_ITEM present ${listed})
+if(present)
+    message(FATAL_ERROR "tests/unit_tests.cmake does not list ${present}")
+endif()
 
 # ── executables ───────────────────────────────────────────────────────
 

@@ -96,7 +96,7 @@ ImplementationFileExtensions: [c, cc, cpp, cxx, cu]
 ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m|include/atomiverse/cuda)/|lebedev_data'
 FormatStyle: file
 # The compile commands are those of GCC: its precompiled header and its own warnings mean nothing to clang.
-ExtraArgs: ['-Wno-ignored-gch', '-Wno-unknown-warning-option']
+ExtraArgsBefore: ['-Wno-ignored-gch', '-Wno-unknown-warning-option']
 CheckOptions:
   readability-function-cognitive-complexity.IgnoreMacros: true
   readability-function-cognitive-complexity.Threshold: 50

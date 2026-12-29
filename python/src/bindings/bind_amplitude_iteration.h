@@ -3,6 +3,8 @@
 
 #include <nanobind/nanobind.h>
 
+namespace nb = nanobind;
+
 /// @brief Bind the setters and read-only properties of `AmplitudeIteration`.
 /// @tparam Method `ReferenceRun` around a coupled-cluster solver.
 /// @param cls Class that receives them.

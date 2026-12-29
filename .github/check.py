@@ -23,8 +23,6 @@ import subprocess
 import sys
 import tomllib
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
-from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -267,46 +265,23 @@ def same_tool_versions() -> None:
             sys.exit(f"python/pyproject.toml has {name} {group[name]}, .pre-commit-config.yaml has {wanted[name]}")
 
 
-def tidy(tree: Path, files: list[str], lines: dict[str, list[list[int]]] | None = None) -> None:
-    """clang-tidy with .clang-tidy; every finding is an error. ``lines`` limits it to changed lines."""
-    command = [PYTHON.with_name("clang-tidy"), "-p", tree, "--quiet", "--warnings-as-errors=*"]
+def tidy(script: str, *arguments: object, **options) -> None:
+    """Run one of the two drivers that LLVM ships with clang-tidy; every finding is an error."""
     # clang-tidy brings the headers of its own clang, which has no omp.h: use the one of the compiler.
-    header = Path(subprocess.check_output(["c++", "-print-file-name=include/omp.h"], text=True).strip())
-    if header.is_file():
-        openmp = WORK / "openmp"
-        openmp.mkdir(exist_ok=True)
-        (openmp / "omp.h").unlink(missing_ok=True)
+    header = subprocess.check_output(["c++", "-print-file-name=include/omp.h"], text=True).strip()
+    openmp = WORK / "openmp"
+    openmp.mkdir(exist_ok=True)
+    if Path(header).is_file() and not (openmp / "omp.h").exists():
         (openmp / "omp.h").symlink_to(header)
-        command.append(f"--extra-arg=-isystem{openmp}")
-    if lines is not None:
-        command.append("--line-filter=" + json.dumps([{"name": name, "lines": at} for name, at in lines.items()]))
-
-    def one(file: str) -> tuple[int, str]:
-        done = subprocess.run([*map(str, command), file], check=False, cwd=ROOT, capture_output=True, text=True)
-        return done.returncode, done.stdout or done.stderr
-
-    print(f"+ clang-tidy on {len(files)} files", flush=True)
-    failed = 0
-    with ThreadPoolExecutor(jobs()) as pool:
-        for code, output in pool.map(one, files):
-            if code:
-                failed += 1
-                print(output, flush=True)
-    if failed:
-        sys.exit(f"clang-tidy: findings in {failed} files")
-
-
-def sources(tree: Path) -> list[str]:
-    """The C++ files of this repository that the tree compiles."""
-    commands = json.loads((tree / "compile_commands.json").read_text(encoding="utf-8"))
-    files = {Path(entry["file"]).resolve() for entry in commands}
-    return sorted(str(f) for f in files if f.suffix == ".cpp" and f.is_relative_to(ROOT) and WORK not in f.parents)
+    command = [PYTHON, PYTHON.with_name(script), "-clang-tidy-binary", PYTHON.with_name("clang-tidy"), "-j", jobs()]
+    command += ["-quiet", "-hide-progress", "-warnings-as-errors=*", f"-extra-arg=-isystem{openmp}"]
+    run(*command, *arguments, **options)
 
 
 def check_tidy() -> None:
     """clang-tidy on every C++ file."""
-    tree = native()
-    tidy(tree, sources(tree))
+    own = f"^{re.escape(str(ROOT))}/(?!build/).*\\.cpp$"
+    tidy("run-clang-tidy.py", "-p", native(), own)
 
 
 def host_side(tree: Path) -> Path:
@@ -338,50 +313,35 @@ def host_side(tree: Path) -> Path:
 def check_tidy_cuda() -> None:
     """clang-tidy on every CUDA file. Needs the CUDA toolkit, but no GPU."""
     database = host_side(native("cuda"))
-    entries = json.loads((database / "compile_commands.json").read_text(encoding="utf-8"))
-    tidy(database, sorted({entry["file"] for entry in entries}))
+    tidy("run-clang-tidy.py", "-p", database)
 
 
-def changed_lines() -> dict[str, list[list[int]]]:
-    """File → line ranges that the push (or this branch, outside a push) changes."""
+def compiled(tree: Path) -> set[str]:
+    """The files that the build in ``tree`` compiles."""
+    commands = json.loads((tree / "compile_commands.json").read_text(encoding="utf-8"))
+    return {entry["file"] for entry in commands}
+
+
+def check_tidy_diff() -> None:
+    """clang-tidy on the lines that the push (or this branch, outside a push) changes."""
     base = (
         os.environ.get("PRE_COMMIT_FROM_REF")
         or subprocess.check_output(["git", "merge-base", "HEAD", "origin/dev"], cwd=ROOT, text=True).strip()
     )
     head = os.environ.get("PRE_COMMIT_TO_REF") or "HEAD"
-    command = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", base, head, "--", "*.cpp", "*.h"]
-    changed: dict[str, list[list[int]]] = {}
-    name = ""
-    for line in subprocess.check_output(command, cwd=ROOT, text=True).splitlines():
-        if line.startswith("+++ "):
-            name = line.removeprefix("+++ b/")
-        elif hunk := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line):
-            first, count = int(hunk[1]), int(hunk[2] or 1)
-            if count:
-                changed.setdefault(name, []).append([first, first + count - 1])
-    return changed
-
-
-def check_tidy_diff() -> None:
-    """clang-tidy on the changed lines, before a push. A header is read through one file that includes it."""
-    changed = changed_lines()
-    if not changed:
+    changed = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=d", base, head]
+    # What the CPU build compiles, and the headers that stand on their own. ``master`` reads every file.
+    skipped = [":!*cuda/*", ":!*basis_data/*", ":!*lebedev_data.h", ":!examples/*", ":!app/*", ":!*portable/*"]
+    skipped += [":!src/cpu/xc/wb97m/*", ":!benchmarks/*.h", ":!tests/cpu/xc/oracle/*"]
+    names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
+    if not names:
         return
     tree = native()
-    known = sources(tree)
-    files = {str(ROOT / name) for name in changed} & set(known)
-    dependencies = subprocess.check_output(["ninja", "-C", tree, "-t", "deps"], text=True)
-    resolved = cache(lambda line: str((tree / line.strip()).resolve()))
-    users: dict[str, set[str]] = {}
-    for block in dependencies.split("\n\n"):
-        paths = {resolved(line) for line in block.splitlines()[1:]}
-        for header in paths:
-            users.setdefault(header, set()).update(paths.intersection(known))
-    for header in (name for name in changed if name.endswith(".h")):
-        including = sorted(users.get(str(ROOT / header), ()))
-        same_name = [f for f in including if Path(header).stem in Path(f).stem]
-        files.update((same_name or including)[:1])
-    tidy(tree, sorted(files), changed)
+    built = compiled(tree)
+    files = [name for name in names.splitlines() if name.endswith(".h") or str(ROOT / name) in built]
+    if files:
+        diff = subprocess.check_output([*changed, "--", *files], cwd=ROOT, text=True)
+        tidy("clang-tidy-diff.py", "-p1", "-path", tree, input=diff, text=True)
 
 
 def cpp_build(kind: str, **extra: str) -> Path:
@@ -428,7 +388,7 @@ def check_cpp() -> None:
     """The unit tests, and every C++ example compiles."""
     tree = native()
     examples = {str(path) for path in (ROOT / "examples/cpp").glob("*.cpp")}
-    if skipped := examples - set(sources(tree)):
+    if skipped := examples - compiled(tree):
         sys.exit(f"the build leaves out {', '.join(sorted(skipped))}")
     build_extensions(tree)
     ctest(tree, "-LE", "mpi|regression|cuda")

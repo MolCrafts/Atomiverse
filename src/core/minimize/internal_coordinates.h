@@ -16,8 +16,8 @@ namespace ATV::minimizer::internal
 
 struct Primitive
 {
-    int count;
-    std::array<int, 4> atom;
+    int count = 0;
+    std::array<int, 4> atom{};
     double gradient[4][3]{};
 
     // The angular metric length is one run length unit per radian.

@@ -15,7 +15,7 @@ namespace ATV::bias::internal
 // Positions relative to atom j, unwrapped along the bonds for virtual work.
 struct Geometry
 {
-    double value;
+    double value = 0;
     double offset[4][3]{};
     double gradient[4][3]{};
 
