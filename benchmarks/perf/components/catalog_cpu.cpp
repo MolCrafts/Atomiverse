@@ -25,4 +25,7 @@
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
 
+namespace
+{
 ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2.0}, {1.0}});
+} // namespace
