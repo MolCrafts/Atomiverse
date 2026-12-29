@@ -7,6 +7,7 @@ from atomiverse._binding import _cpp
 
 ADC = _cpp.ADC
 ADC2Result = _cpp.ADC2Result
+AdiabaticPropagation = _cpp.AdiabaticPropagation
 ADC3Result = _cpp.ADC3Result
 backend_info = _cpp.hf_backend_info
 CC2 = _cpp.CC2
@@ -26,6 +27,7 @@ D4 = _cpp.D4
 DirectRPA = _cpp.DirectRPA
 DirectRPAResult = _cpp.DirectRPAResult
 DeltaScfResult = _cpp.DeltaScfResult
+D3BJ = _cpp.D3BJ
 D3Zero = _cpp.D3Zero
 DMET = _cpp.DMET
 DMETResult = _cpp.DMETResult

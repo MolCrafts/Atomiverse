@@ -263,3 +263,6 @@ scf.gf2,cpu,"5 waters, STO-3G",1,AMD EPYC 9655 96-Core Processor,41.871,PySCF 2.
 component.pair.rebo,cpu,"5000 C4H6 molecules, 50000 atoms, 10 force calls",1,AMD EPYC 9655 96-Core Processor,0.352627,LAMMPS 22 Jul 2025 update 4,1.0521,2.98,d1ad1e254,2026-12-29
 scf.mp2-density,cpu,"22 waters (66 atoms, 154 AOs), STO-3G RHF, order 2",1,AMD EPYC 9655 96-Core Processor,8.51416,PySCF 2.15.1,25.3916,2.98,d5ec382e3,2026-12-29
 component.angle.mwlc,cpu,"46656 atoms, 23328 mixed periodic MWLC angles, density 0.8, 200 steps",1,AMD EPYC 9655 96-Core Processor,0.245272,LAMMPS 22 Jul 2025 Update 4,0.31849,1.30,15ff0191a,2026-12-29
+multiscale.uhf-qmmm,cpu,"49 QM atoms, 48 MM sites, 6-31G",1,AMD EPYC 9655 96-Core Processor,19.5789,PySCF 2.15.1,63.5714,3.25,d7777d265,2026-12-29
+multiscale.uks-qmmm,cpu,"31 QM atoms, 30 MM sites, PBE/6-31G",1,AMD EPYC 9655 96-Core Processor,13.1405,PySCF 2.15.1,62.8964,4.79,d7777d265,2026-12-29
+component.pair.lj-dipole-cut,cpu,"46,656 dipolar sites, 10 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.322463,LAMMPS 22 Jul 2025 Update 4,1.0819,3.36,bf1fdd6af,2026-12-29

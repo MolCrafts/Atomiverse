@@ -30,6 +30,7 @@ from systems import (
     hydrogen_cell,
     oxygen_cage,
     phosphine_sulfide,
+    point_dipoles,
     polar_water,
     salt,
     salt_film,
@@ -62,6 +63,40 @@ class Case:
         """AREA.NAME, where the area is the Python module that the first flag builds."""
         flag = self.needs[0]
         return f"{_AREA.get(flag, flag.removeprefix('ATV_BUILD_').lower())}.{self.name}"
+
+
+class AdiabaticPath(Case):
+    """Tully simple avoided crossing at a prescribed speed of 0.02 Bohr per atomic time."""
+
+    name = "adiabatic-propagation"
+    needs = ("ATV_BUILD_HF",)
+    bohr = 0.529177210903
+    atomic_time = 0.6582119569509065 / HARTREE
+
+    def model(self, frame):
+        atoms = frame["atoms"]
+        x = atoms["x"][0] / self.bohr
+        v = atoms["vx"][0] / self.bohr
+        a = -0.01 * np.sign(x) * np.expm1(-1.6 * abs(x))
+        b = 0.005 * np.exp(-(x**2))
+        da, db = 0.016 * np.exp(-1.6 * abs(x)), -2 * x * b
+        theta = 0.5 * np.arctan2(b, a)
+        s, c = np.sin(theta), np.cos(theta)
+        g = v * (a * db - b * da) / (2 * (a**2 + b**2))
+        e = HARTREE * np.hypot(a, b)
+        return [-e, e], [[0.0, g], [-g, 0.0]], [[-s, c], [c, s]]
+
+    def propagate(self, steps, reverse=None):
+        x = np.linspace(-2.0, 2.0, steps + 1)
+        speed = 0.02 * self.bohr / self.atomic_time
+        initial = [1.0, 0.0]
+        if reverse is not None:
+            x, speed, initial = x[::-1], -speed, reverse.conj()
+        frames = [
+            System(np.array([1]), np.array([[r * self.bohr, 0.0, 0.0]]), columns={"vx": [speed]}).frame() for r in x
+        ]
+        times = np.linspace(0.0, 200 * self.atomic_time, steps + 1)
+        return atv.scf.AdiabaticPropagation(self.model, initial).run(frames, times)
 
 
 class ElasticVibration(Case):
@@ -386,6 +421,24 @@ def _ri_jk(cation: bool):
     method.set_density_fitting("JK")
     method.set_convergence(1e-11, residual=1e-8)
     return method
+
+
+def _embedded_water_ion() -> System:
+    return replace(
+        water_pair(),
+        columns={
+            "qm": np.array([1, 1, 1, 0, 0, 0], dtype=np.uint64),
+            "charge": [0.0, 0.0, 0.0, -0.834, 0.417, 0.417],
+        },
+    )
+
+
+def _embedded_ion(engine):
+    engine.set_init_guess("minao")
+    engine.set_convergence(1e-11, 1e-8)
+    term = atv.scf.QmmmElectrostatic([], 5.0, 5.0)
+    term.set_evaluator(engine)
+    return term
 
 
 def dftb2_3ob_periodic():
@@ -1723,6 +1776,8 @@ METHODS = [
     Method("coul-slater-cut", salt, classical(4.5, lambda: atv.potentials.pair.CoulSlaterCut(1.2, 4.5)), _CRYSTAL, _PAIRS),
     Method("born", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7), lambda: atv.potentials.pair.Born([0], [0], [0.2], [0.317], [2.7], [7.0], [8.7], 5.0)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("gaussian-charges", polar_water, classical(12.0, lambda: atv.potentials.pair.GaussianCoul(12.0, [0.8, 1.2])), _ISOLATED, _PAIRS),
+    Method("lj-dipole-cut", point_dipoles, classical(3.4, lambda: atv.potentials.pair.LJDipoleCut(
+        [atv.potentials.pair.LJTypeCoeff(0, 0, 0.36, 1.05)], 2.5, 3.4)), frozenset({FORCE}), _PAIRS),
     Method("pim-scf", salt, classical(5.3, lambda: atv.potentials.pair.PimInducedDipole(5.3, [0.5])), _CRYSTAL, _PAIRS),
     Method("e3b", water_trimer, classical(
         6.166772,
@@ -1831,6 +1886,8 @@ METHODS = [
     Method("dmet", _dmet_dimer, energy_only(_dmet), frozenset({SYMMETRY}), (_HF,)),
     Method("hubbard-dmet", _dmet_dimer, energy_only(_hubbard_dmet), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rks-def2-msvp", water, evaluator(lambda: atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("uhf-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UHF("6-31G", 5, 4, charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
+    Method("uks-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UKS("6-31G", 5, 4, xc="PBE", charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
     Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
     Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
@@ -1855,6 +1912,8 @@ METHODS = [
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("uks-tddft-forces", water, _uks_tddft, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
+    # A closer dimer gives a measurable force even with short-range BJ damping.
+    Method("d3bj", lambda: replace(water().doubled([2.8, 0.0, 0.5]), units="metal"), classical(None, lambda: atv.scf.D3BJ()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     Method("mol-ts", water, _mol_ts, frozenset({FORCE}), (_HF,)),
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),

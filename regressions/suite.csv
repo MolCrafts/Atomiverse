@@ -232,3 +232,8 @@ scf.mol-ts,dft/python-access-to-molecular-ts-volumes-and-forces-with-retained-rh
 fem.brick-mesh,finite-elements/structured-brick-meshes
 scf.mp2-density,post-hf/canonical-mp2-reduced-densities
 potentials.angle-mwlc,force-fields/meltable-wormlike-chain-angle-mwlc
+scf.uhf-qmmm,multiscale/electrostatic-embedding
+scf.uks-qmmm,multiscale/electrostatic-embedding
+scf.d3bj,dft/molecular-d3-bj-through-python-evaluate
+potentials.lj-dipole-cut,force-fields/cutoff-point-dipoles-with-lennard-jones-sites
+scf.adiabatic-propagation,molecular-dynamics/prescribed-path-nonadiabatic-state-propagation
