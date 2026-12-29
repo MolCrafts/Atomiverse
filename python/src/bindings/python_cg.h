@@ -4,8 +4,6 @@
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
-#include <optional>
-
 namespace ATV::python
 {
 
@@ -14,39 +12,37 @@ namespace ATV::python
 struct PythonLineSearch
 {
     using Mode = cpu::minimizer::LineSearchMode;
-    Mode mode;
-    double c1;
+    explicit constexpr PythonLineSearch(double curvature) : c2(curvature) {}
+
+    Mode mode = Mode::StrongWolfe;
+    double c1 = 1e-4;
     double c2;
-    double max_step;
-    double min_alpha;
+    double max_step = 0.2;
+    double min_alpha = 1e-8;
 
-    PythonLineSearch(const char* owner, double alpha0, double default_c2, Mode search, std::optional<double> decrease,
-                     std::optional<double> curvature, std::optional<double> cap, std::optional<double> minimum);
-
-    [[nodiscard]] bool is_default(double curvature) const
-    {
-        return mode == Mode::StrongWolfe && c1 == 1e-4 && c2 == curvature && max_step == 0.2 && min_alpha == 1e-8;
-    }
+    bool operator==(const PythonLineSearch&) const = default;
 };
 
 struct PythonCG
 {
     cpu::task::CGParams params;
-    minimizer::CGFormula formula;
-    PythonLineSearch search;
+    minimizer::CGFormula formula = minimizer::CGFormula::PolakRibierePlus;
+    static constexpr PythonLineSearch default_search{0.1};
+    PythonLineSearch search = default_search;
 
     [[nodiscard]] bool uses_default_search() const
     {
-        return formula == minimizer::CGFormula::PolakRibierePlus && search.is_default(0.1);
+        return formula == minimizer::CGFormula::PolakRibierePlus && search == default_search;
     }
 };
 
 struct PythonLBFGS
 {
     cpu::task::LBFGSParams params;
-    PythonLineSearch search;
+    static constexpr PythonLineSearch default_search{0.9};
+    PythonLineSearch search = default_search;
 
-    [[nodiscard]] bool uses_default_search() const { return search.is_default(0.9); }
+    [[nodiscard]] bool uses_default_search() const { return search == default_search; }
 };
 
 } // namespace ATV::python

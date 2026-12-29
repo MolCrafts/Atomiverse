@@ -65,21 +65,6 @@
 
 using namespace ATV;
 
-ATV::python::PythonLineSearch::PythonLineSearch(const char* owner, double alpha0, double default_c2, Mode search,
-                                                std::optional<double> decrease, std::optional<double> curvature,
-                                                std::optional<double> cap, std::optional<double> minimum)
-    : mode(search), c1(decrease.value_or(1e-4)), c2(curvature.value_or(default_c2)), max_step(cap.value_or(0.2)),
-      min_alpha(minimum.value_or(1e-8))
-{
-    minimizer::internal::require_atom_step(owner, alpha0);
-    if (mode == Mode::Fixed && (decrease || curvature || cap || minimum))
-        throw std::invalid_argument("fixed steps do not accept c1, c2, max_step or min_alpha");
-    if (mode == Mode::Armijo && curvature)
-        throw std::invalid_argument("c2 requires strong_wolfe");
-    minimizer::internal::require_line_search(owner, c1, mode == Mode::StrongWolfe ? std::optional(c2) : std::nullopt,
-                                             max_step, min_alpha);
-}
-
 namespace
 {
 
@@ -117,6 +102,26 @@ using ATV::python::PythonCG;
 using ATV::python::PythonLBFGS;
 using cpu::minimizer::LineSearchMode;
 using minimizer::CGFormula;
+
+template <typename T>
+void set_search(T& optimizer, const char* owner, LineSearchMode mode, std::optional<double> c1,
+                std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha)
+{
+    minimizer::internal::require_atom_step(owner, optimizer.params.alpha0);
+    if (mode == LineSearchMode::Fixed && (c1 || c2 || max_step || min_alpha))
+        throw std::invalid_argument("fixed steps do not accept c1, c2, max_step or min_alpha");
+    if (mode == LineSearchMode::Armijo && c2)
+        throw std::invalid_argument("c2 requires strong_wolfe");
+    auto& ls = optimizer.search;
+    ls.mode = mode;
+    ls.c1 = c1.value_or(ls.c1);
+    ls.c2 = c2.value_or(ls.c2);
+    ls.max_step = max_step.value_or(ls.max_step);
+    ls.min_alpha = min_alpha.value_or(ls.min_alpha);
+    minimizer::internal::require_line_search(owner, ls.c1,
+                                             mode == LineSearchMode::StrongWolfe ? std::optional(ls.c2) : std::nullopt,
+                                             ls.max_step, ls.min_alpha);
+}
 
 template <typename T>
 void bind_search_properties(nb::class_<T>& cls)
@@ -646,8 +651,9 @@ void bind_minimizer(nb::module_& m)
                std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha) {
                 if (memory < 1 || max_ls < 1)
                     throw std::invalid_argument("LBFGS: memory and max_ls must be positive");
-                new (p)
-                    PythonLBFGS{{memory, alpha0, max_ls}, {"LBFGS", alpha0, 0.9, mode, c1, c2, max_step, min_alpha}};
+                PythonLBFGS value{{memory, alpha0, max_ls}};
+                set_search(value, "LBFGS", mode, c1, c2, max_step, min_alpha);
+                new (p) PythonLBFGS(value);
             },
             nb::arg("memory") = 5, nb::arg("alpha0") = 0.01, nb::arg("max_ls") = 10, nb::kw_only(),
             nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
@@ -666,7 +672,9 @@ void bind_minimizer(nb::module_& m)
           "__init__",
           [](PythonCG* p, double alpha0, CGFormula formula, LineSearchMode mode, std::optional<double> c1,
              std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha) {
-              new (p) PythonCG{{alpha0}, formula, {"CG", alpha0, 0.1, mode, c1, c2, max_step, min_alpha}};
+              PythonCG value{{alpha0}, formula};
+              set_search(value, "CG", mode, c1, c2, max_step, min_alpha);
+              new (p) PythonCG(value);
           },
           nb::arg("alpha0") = 0.01, nb::kw_only(), nb::arg("formula").noconvert() = CGFormula::PolakRibierePlus,
           nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
