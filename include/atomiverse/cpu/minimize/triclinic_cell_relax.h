@@ -81,7 +81,7 @@ class TriclinicCellRelax : public Optimizer
     std::optional<double> bulk_mod_;
 
     StressTarget target_;
-    Mat3 deformation_ = Mat3::identity();
+    Mat3 increment_ = Mat3::zeros();
     double strain_ = 0;
     double max_disp_ = 0, rms_disp_ = 0;
     double residual_ = 0;

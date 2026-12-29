@@ -40,7 +40,7 @@ void TriclinicCellRelax::build(const BuildContext& ctx)
     energy_prev_ = 0;
     step_ = 0;
     has_prev_ = false;
-    deformation_ = Mat3::identity();
+    increment_ = Mat3::zeros();
 }
 
 void TriclinicCellRelax::launch(const LaunchContext& ctx)
@@ -72,16 +72,17 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx)
             e[k] = std::clamp(entry, -max_strain_, max_strain_);
             peak = std::max(peak, std::abs(e[k]));
         }
-        Mat3 a = Mat3::diagonal(1 + e[0], 1 + e[1], 1 + e[2]);
-        a(0, 1) = a(1, 0) = e[3];
-        a(0, 2) = a(2, 0) = e[4];
-        a(1, 2) = a(2, 1) = e[5];
+        Mat3 increment = Mat3::diagonal(e[0], e[1], e[2]);
+        increment(0, 1) = increment(1, 0) = e[3];
+        increment(0, 2) = increment(2, 0) = e[4];
+        increment(1, 2) = increment(2, 1) = e[5];
+        const Mat3 a = Mat3::identity() + increment;
         // Sylvester's criterion excludes even a two-axis inversion.
         const double det = a.det();
         if (global_max(ctx, static_cast<double>(invalid || !(a(0, 0) > 0) || !(a(0, 0) * a(1, 1) > e[3] * e[3]) ||
                                                 !(det > 0) || !std::isfinite(det))) != 0)
             throw std::runtime_error("TriclinicCellRelax: deformation must be finite and positive definite");
-        deformation_ = std::move(a);
+        increment_ = std::move(increment);
         strain_ = peak;
         residual_ = r.peak;
         ++step_;
@@ -93,8 +94,11 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx)
         max_disp_ = rms_disp_ = 0;
         if (strain_ == 0)
             return;
-        const Mat3& a = deformation_;
-        const Mat3 next = a * f.box.cell();
+        // Compute (I + eps)r as r + eps*r. Round the large coordinate
+        // only once per step so opposite springs stay balanced. Apply
+        // the same split to H to keep periodic images consistent.
+        const Mat3& eps = increment_;
+        const Mat3 next = f.box.cell() + eps * f.box.cell();
         const double det = next.det();
         if (!std::isfinite(det) || det == 0 || std::signbit(det) != std::signbit(f.box.cell().det()))
             throw std::runtime_error("TriclinicCellRelax: invalid trial cell");
@@ -115,9 +119,9 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx)
             const double rx = x[i];
             const double ry = y[i];
             const double rz = z[i];
-            x[i] = a(0, 0) * rx + a(0, 1) * ry + a(0, 2) * rz;
-            y[i] = a(1, 0) * rx + a(1, 1) * ry + a(1, 2) * rz;
-            z[i] = a(2, 0) * rx + a(2, 1) * ry + a(2, 2) * rz;
+            x[i] = rx + (eps(0, 0) * rx + eps(0, 1) * ry + eps(0, 2) * rz);
+            y[i] = ry + (eps(1, 0) * rx + eps(1, 1) * ry + eps(1, 2) * rz);
+            z[i] = rz + (eps(2, 0) * rx + eps(2, 1) * ry + eps(2, 2) * rz);
             const double dx = x[i] - rx;
             const double dy = y[i] - ry;
             const double dz = z[i] - rz;

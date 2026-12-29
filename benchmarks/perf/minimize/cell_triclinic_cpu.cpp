@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <string>
@@ -84,6 +85,14 @@ ATV_PERF_CASE(s, {"minimize.cell-triclinic-cpu",
     // Affine motion leaves one distinct vector per bond orientation. Opposite
     // springs cancel at every site and each orientation contributes N times.
     const auto& frame = frames.back();
+    double max_force = 0;
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
+        const auto forces = frame.span(key);
+        for (int i = 0; i < n; ++i)
+            max_force = std::max(max_force, std::abs(forces[i]));
+    }
+    s.check_invariant("peak_force", max_force, 1e-12, "lj", "opposite springs cancel at each lattice site");
     double energy = 0;
     MetaF64x6 virial{};
     for (const auto& d : offsets)
