@@ -6,6 +6,8 @@
 #include <gtest/gtest.h>
 #include <numbers>
 #include <stdexcept>
+#include <type_traits>
+#include <vector>
 
 namespace
 {
@@ -35,6 +37,18 @@ struct AngleMM3 : testing::Test
         angle.build({ctx, frame});
     }
 };
+
+TEST_F(AngleMM3, KPreservesRawTypeOrder)
+{
+    static_assert(std::is_same_v<decltype(angle.K()), const std::vector<double>&>);
+    EXPECT_EQ(angle.K(), (std::vector<double>{0, 0, 4.125}));
+}
+
+TEST_F(AngleMM3, Theta0PreservesRawTypeOrder)
+{
+    static_assert(std::is_same_v<decltype(angle.theta0()), const std::vector<double>&>);
+    EXPECT_EQ(angle.theta0(), (std::vector<double>{0, 0, 107.5 * std::numbers::pi / 180}));
+}
 
 TEST_F(AngleMM3, ConstructorRejectsInvalidTables)
 {

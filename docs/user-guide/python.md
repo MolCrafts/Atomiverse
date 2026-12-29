@@ -3849,7 +3849,9 @@ Use `atv.potentials.angle.MM3(K, theta0)` with local `Evaluate` or `MD`.
 Supply two nonempty, equally long lists of finite values. Each angle's
 `type_id` indexes both lists directly, starting at zero. Give `K` in run
 energy units per radian squared, with the factor of one half already
-included, and `theta0` in radians. The three columns `atomi`, `atomj`
+included, and `theta0` in radians. The read-only properties `term.K` and
+`term.theta0` return copies in the same type order. Editing a copy leaves
+the bend unchanged. The three columns `atomi`, `atomj`
 and `atomk` hold zero-based atom rows. Both minimum-image legs from
 the center `atomj` must have nonzero length.
 
@@ -3894,6 +3896,7 @@ angles.insert("type_id", np.array([0], dtype=np.uint64))
 frame["angles"] = angles
 
 term = atv.potentials.angle.MM3(K=[4.125], theta0=[107.5 / 180 * np.pi])
+print(term.K[0], term.theta0[0])
 driver = atv.Evaluate(units="metal")
 driver.set_evaluator(term).run(frame)
 print(frame.meta["energy_angle"], frame["atoms"]["fy"], frame.meta["stress"])

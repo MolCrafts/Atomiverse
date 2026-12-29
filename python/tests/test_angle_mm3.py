@@ -71,3 +71,15 @@ def test_run_periodic_angles(row, legs, types, md):
 def test_constructor_rejects_missing_equilibrium_angle():
     with pytest.raises(ValueError, match=r"AngleMM3.*equal length"):
         atv.potentials.angle.MM3(K=[1.0, 2.0], theta0=[np.pi / 2])
+
+
+@pytest.mark.parametrize("name", ["K", "theta0"])
+def test_coefficient_tables_are_read_only(name):
+    tables = {"K": [4.125, 0.0, 2.75], "theta0": [1.875, 0.0, 1.5]}
+    term = atv.potentials.angle.MM3(**tables)
+    values = getattr(term, name)
+    assert values == tables[name]
+    values[2] = -1.0
+    with pytest.raises(AttributeError):
+        setattr(term, name, values)
+    assert getattr(term, name) == tables[name]

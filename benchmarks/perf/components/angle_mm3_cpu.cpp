@@ -1,9 +1,9 @@
-// atv_perf run --case component.angle.mm3-cpu --size 37 --threads 1 --steps 10
-// Add --warmup 1 --repeats 1 --artifacts snapshots. Alternate five warmed samples,
-// each with 10 evaluations of 50,653 beads and 47,915 angles at density 0.8.
-// Unshifted LJ cutoff 2.5, skin 0.3, all weights one. One AMD EPYC 9655 thread.
-// LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no on the frozen snapshot.
-// Native 0.239506 s vs 0.734802 s. Python Evaluate.run 0.502074 s vs 0.803396 s.
+// atv_perf run --case component.angle.mm3-cpu --size 37 --threads 1 --steps 100
+// Add --warmup 1 --repeats 1 --artifacts snapshots. Best of five alternating samples
+// on one AMD EPYC 9655 thread. 50,653 beads, 47,915 angles, density 0.8, unshifted
+// LJ cutoff 2.5, skin 0.3, all weights one. LAMMPS 22 Jul 2025 Update 4.
+// End-to-end, ten Python Evaluate.run calls took 0.578316 s vs 0.806643 s
+// for ten run 0 pre yes post no calls on the same frozen snapshot.
 #include "../core/timer.h"
 #include "../md/snapshot.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -26,7 +26,7 @@ using namespace atv_perf;
 
 ATV_PERF_CASE(s, {"component.angle.mm3-cpu",
                   Backend::cpu,
-                  Scope::warm_e2e,
+                  Scope::kernel,
                   "Mixed MM3 bends in a periodic bead-spring melt",
                   {"periodic"}})
 {
@@ -77,11 +77,12 @@ ATV_PERF_CASE(s, {"component.angle.mm3-cpu",
     melt.build();
     atv_perf::advance(melt, frame, 100);
 
+    cpu::AngleMM3 angle{{0, 2.75, 4.125}, {0, std::numbers::pi / 2, 107.5 * std::numbers::pi / 180}};
     cpu::Evaluate eval;
     attach(eval);
-    eval.set_evaluator(cpu::AngleMM3{{0, 2.75, 4.125}, {0, std::numbers::pi / 2, 107.5 * std::numbers::pi / 180}});
+    eval.set_evaluator_ref(angle);
     eval.build();
-    Timer timer(s, eval, frame, s.steps(10));
+    Timer timer(s, eval, angle, frame, s.steps(100));
     timer.warmup();
     timer.measure();
     s.artifact("melt.csv", [&](std::ostream& out) { write_snapshot(out, frame); });

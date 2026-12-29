@@ -3,7 +3,7 @@ component.angle.charmm,force-fields/charmm-angle-with-urey-bradley-coupling,LAMM
 component.angle.cosine-squared,force-fields/squared-cosine-angle-cosine-squared,LAMMPS,
 component.angle.fourier,force-fields/fourier-angle,LAMMPS,
 component.angle.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
-component.angle.mm3,force-fields/mm3-anharmonic-angle,LAMMPS,--size 37 --threads 1 --steps 10
+component.angle.mm3,force-fields/mm3-anharmonic-angle,LAMMPS,--size 37 --threads 1 --steps 100
 component.barostat.berendsen,molecular-dynamics/berendsen-barostat,LAMMPS,
 component.barostat.mtk,molecular-dynamics/mtk-npt-diagonal,LAMMPS,
 component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,
