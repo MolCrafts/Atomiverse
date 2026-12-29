@@ -71,8 +71,10 @@ void PairSolvationWindows::compute(const LaunchContext& ctx)
     if (ctx.runtime.mpi_size != 1 || f.has_bonded())
         throw std::invalid_argument("Solvation windows require one rank and no bonded topology");
     for (int d = 0; d < 3; ++d)
+    {
         if (f.box.periodic()[d] && !(f.box.face_height(d) >= 2 * pair_cutoff()))
             throw std::invalid_argument("Periodic cell heights must cover twice the solvation cutoff");
+    }
     if (!f.has("atoms", "group_mask") || !f.has("atoms", "charge"))
         throw std::invalid_argument("Supply atoms.group_mask and atoms.charge for solvation windows");
     const int* mask = f.span(kAtomGroupMask);
@@ -130,7 +132,8 @@ void PairSolvationWindows::compute(const LaunchContext& ctx)
             // Each leg holds one coupling fixed. Reuse its value AND partial,
             // including the nonzero slope of the zero-amplitude term.
             md::PairTerm source;
-            potentials::internal::SoftContribution<double> c{}, l{};
+            potentials::internal::SoftContribution<double> c{};
+            potentials::internal::SoftContribution<double> l{};
             for (std::size_t k = 0; k < pair.laws_.size(); ++k)
             {
                 const auto& law = pair.laws_[k];
