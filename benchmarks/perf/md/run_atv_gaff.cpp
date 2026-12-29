@@ -23,7 +23,7 @@
 /// Usage:
 ///   mpirun -np N run_atv_gaff --data melt.data --steps 1000 [--warmup 100]
 ///   mpirun -np N run_atv_gaff --data system.data --ff system.ff [--npt]
-///   run_atv_gaff --data system.data --ff system.ff --single-point \
+///   run_atv_gaff --data system.data --ff system.ff --single-point
 ///       --alpha 0.35 --mesh 64 --forces-out atv.forces
 #include <mpi.h>
 #include <optional>

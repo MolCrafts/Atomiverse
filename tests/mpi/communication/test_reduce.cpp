@@ -72,13 +72,6 @@ class ReduceSetup
     cpu::md::mpi::Reduce reduce;
 };
 
-int world_size()
-{
-    int s = 0;
-    MPI_Comm_size(MPI_COMM_WORLD, &s);
-    return s;
-}
-
 } // namespace
 
 // Cadence counts completed steps (LAMMPS `update->ntimestep`): the end of

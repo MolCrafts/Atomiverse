@@ -47,13 +47,6 @@ using namespace ATV;
 namespace
 {
 
-int world_size()
-{
-    int s = 0;
-    MPI_Comm_size(MPI_COMM_WORLD, &s);
-    return s;
-}
-
 int world_rank()
 {
     int r = 0;
