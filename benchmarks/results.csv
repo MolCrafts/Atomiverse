@@ -49,7 +49,7 @@ component.pair.table,cpu,"46,656 atoms",,,,LAMMPS 20250722,,1.02,,2026-12-28
 component.pair.tersoff,cpu,,,,,LAMMPS,,1.38,,2026-12-28
 component.pair.tip4p-cut,cpu,"49,152 atoms",,,,LAMMPS,,1.22,,2026-12-27
 component.pair.tip4p-long,cpu,"49,152 atoms",,,,LAMMPS,,1.50,,2026-12-28
-component.pair.uf3,cpu,"50,653 Si at 0.055 atoms/Å³, UF3 2B+3B",1,AMD EPYC 9655 96-Core Processor,0.456124,LAMMPS 2025.7.22.4.0,0.71446,1.57,a633f2221,2026-12-29
+component.pair.uf3,cpu,"50,653 Si at 0.055 atoms/Å³, UF3 2B+3B",1,AMD EPYC 9655 96-Core Processor,0.361477,LAMMPS 2025.7.22.4.0,0.580092,1.60,bfadf5bb8,2026-12-29
 component.thermostat.csvr,cpu,,,,,LAMMPS,,1.94,,2026-12-28
 component.thermostat.csvr,cuda,,,,,LAMMPS,,29.73,,2026-12-28
 component.thermostat.langevin,cpu,"46,656 atoms",,,,LAMMPS,,1.44,,2026-12-28
