@@ -154,7 +154,7 @@ class MethodHandle : public ATV::cpu::DriverNode
     }
 
     /// @brief Return owned cold-start arrays, optionally including the AO metric.
-    nb::object initial_density(const nb::object& frame, bool with_overlap) const
+    [[nodiscard]] nb::object initial_density(const nb::object& frame, bool with_overlap) const
     {
         auto fref = borrow_molpy_frame(frame);
         auto work = ATV::cpu::from_molpy(*fref);
