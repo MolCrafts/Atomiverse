@@ -22,8 +22,8 @@
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
-#include <cfloat>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace ATV::cuda::minimizer
@@ -355,6 +355,10 @@ __global__ void apply_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* 
         block_sum_into(gd, &ls[1]);
 }
 
+/// Pair and bonded terms are force_t values, so its epsilon is the relative
+/// roundoff of both the forces and the energy.
+constexpr double kForceRoundoff = std::numeric_limits<force_t>::epsilon();
+
 /// Line-search verdicts, written by the device into the mapped host word.
 constexpr int kSearching = 0;       ///< Rejected: the next trial is in place.
 constexpr int kAccepted = 1;        ///< Armijo holds at the current trial.
@@ -441,8 +445,7 @@ __global__ void line_begin(const acc_t* __restrict__ ls, LineState* state, volat
         // criterion's missing energy difference. Read live graph state.
         if (batch)
             at_start = batch->completed == 0 || (batch->completed == 1 && batch->metrics.max_displacement == 0);
-        constexpr double eps = DBL_EPSILON;
-        if (at_start && ring.stored() == 0 && *dir_max <= 128 * eps && -gd <= 4 * eps * fabs(e0))
+        if (at_start && ring.stored() == 0 && *dir_max <= 128 * kForceRoundoff && -gd <= 4 * kForceRoundoff * fabs(e0))
             v = kNoDescent;
     }
     state->verdict = v;
@@ -619,7 +622,8 @@ void internal::throw_line_failure(int failure, const Frame& frame)
         throw std::runtime_error("CUDA LBFGS nonfinite trial energy");
     default:
         throw std::runtime_error("CUDA LBFGS line search exhausted its trial budget or "
-                                 "alpha floor");
+                                 "alpha floor; at a minimum, use convergence tolerances "
+                                 "above the rounding of the forces in this precision build");
     }
 }
 
