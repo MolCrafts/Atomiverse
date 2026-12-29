@@ -43,7 +43,7 @@ void MeanFieldMethod<D>::materialize_eri_()
 template <typename D>
 const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const
 {
-    return fock_stage_->hamiltonian_.fitted_pairs();
+    return fock_stage_->hamiltonian_.fit().b_tensor();
 }
 
 template <typename D>

@@ -15,6 +15,10 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
+For isolated HF-3c energies, ``HF3c().calc_energy(frame)`` returns the
+HF/MINIX, D3(BJ), geometric counterpoise and short-range basis contributions
+in Hartree. Supply ``occupations=(n_alpha, n_beta)`` for unrestricted HF.
+
 After a converged molecular ``RHF`` or ``UHF`` call to ``calc_energy(frame)`` or
 ``calc_forces(frame)``, ``charges, spins = method.mulliken()`` returns independent
 float64 arrays in Frame order. Charges are in e and spins count alpha
@@ -48,7 +52,7 @@ neutral atomic occupations even for ions, without rescaling the trace.
 For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
 before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
 entry keep all electrons. The default empty string uses the orbital
-basis default (automatic def2-ECP for both def2-TZVPPD variants).
+basis default (automatic def2-ECP for MINIX, def2-mSVP and both def2-TZVPPD variants).
 ``method.electron_count`` is zero before the first solve and reports
 the last determinant's electron count, including the effect of charge.
 
@@ -129,6 +133,21 @@ Constructors
     n_beta = (N_e - M + 1)/2. ``n_alpha + n_beta`` must equal the frame's
     N_e; a mismatch raises ``ValueError`` at ``calc_energy`` / ``calc_forces``, once the
     frame fixes N_e.
+    ``polarizability(frame)`` runs the zero-field SCF and returns an owned
+    3 by 3 array in atomic units, indexed by dipole and field axes.
+    Use stable, integer-occupation all-electron UHF in vacuum with exact
+    Coulomb and exchange. On success it publishes the energy and preserves forces.
+
+``XcFunctional(callback, ingredients="rho")``
+    Pass as ``xc`` to RKS or UKS. For spin densities ``a, b``, return
+    ``(f, va, vb)`` with the energy per volume and its partial derivatives
+    in atomic units. With ``"rho_sigma"``, also accept the gradient products
+    ``aa, ab, bb`` (unscaled dot products) and append ``vaa, vab, vbb``.
+    At equal spin densities and gradients, RKS requires ``va == vb`` and,
+    for ``"rho_sigma"``, ``vaa == vbb``. UKS treats the spins independently.
+    The provider exposes read-only ``callback`` and ``ingredients`` properties.
+    Inputs are owned NumPy vectors. Return contiguous float64 vectors of
+    matching length. Each method retains the provider as ``method.xc``.
 
 ``RKS(basis, xc, charge=0, tol=1e-9, max_iter=100)``
     Closed-shell Kohn-Sham DFT.
@@ -223,15 +242,37 @@ Constructors
     units (eV for ``electronic``, kcal/mol for ``real``). ``set_frozen(n)`` excludes the
     ``n`` lowest occupied orbitals from the correlation sum.
 
+``MP2(mf).calc_density(frame, order=1)``
+    Return an ``MP2DensityResult`` for molecular, all-electron canonical RHF
+    or UHF without fitting or scaling. Its ``energy`` is an ``MP2Result`` in Hartree.
+    The dimensionless AO ``rdm1`` is a spin sum or an (alpha, beta) tuple.
+    Order 2 also returns ``rdm2`` in (pq|rs) order, spin-summed or (aa, ab, bb),
+    using 8 n_AO^4 bytes per block. Order 1 leaves it as None. This unrelaxed
+    energy density lacks the full fixed-particle-number pair contraction.
+
 ``MP2Hessian(mp2).run(frame)``
     Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
     and write the original geometry's total energy in Frame units.
 
+``DMET(rhf)`` and ``HubbardDMET(t, u)``
+    Call ``calc_energy(frame)`` for one-shot interacting-bath embedding with
+    one ``atoms.group_mask`` bit per atom (bits 0 through 30, up to 31 fragments).
+    Use isolated all-electron RHF with direct Coulomb and no density fitting
+    or a gapped half-filled bond graph with hopping and interaction in Hartree.
+    ``DMETResult`` gives the total and electronic shares in Hartree.
+    The Frame receives the total in its own units.
+
 ``SelectedCI(rhf)``
     Run fresh molecular RHF and one adaptive variational ground state.
     ``set_selection(select_cutoff, ci_coeff_cutoff)`` sets the size of the space.
     The result holds Hartree energies, sorted spin masks and amplitudes.
+
+``UADC3(uhf)``
+    Call ``solve(n_states)`` on the retained converged UHF reference for
+    neutral ADC(3) at fixed spin projection. The lowest signed roots in
+    ``ADC3Result.energy_ev`` have full ``residual_norm_ha`` at most 1e-9.
+    All occupied orbitals participate. No transition properties are computed.
 
 ``ADC(rhf)``
     After ``rhf.calc_energy(frame)``, use ``adc2(n_states=1)`` or ``adc2x(n_states=1)``
@@ -285,6 +326,14 @@ Constructors
     within double-precision machine epsilon of zero or a nonfinite linearization
     raises RuntimeError.
 
+    For selected levels, use ``gw = G0W0(rhf)`` and ``gw.solve_cd(orbitals)``.
+    The read-only properties ``gw.nw`` and ``gw.eta_ha`` default to 100 nodes and
+    0.001 Hartree. Change both with ``gw.set_contour(nw=64, eta_ha=0.002)``.
+    Contour deformation returns energies in Hartree in the supplied zero-based
+    orbital order. It requires converged unfitted molecular RHF and nonlinear roots.
+    Screening uses all orbitals and spherical def2-universal-jkfit. A failed
+    RHF call invalidates both routes until the next successful solve.
+
 ``UBSE(uhf).solve(n_states, tda=False)``
     Call ``uhf.calc_energy(frame)`` with direct Coulomb, no density fitting
     and integer Aufbau occupations. Repeat this after changing UHF stage
@@ -294,10 +343,29 @@ Constructors
     and ``qp_energy_ha`` (alpha and beta rows in reference orbital order).
     Dense spectral G0W0 uses def2-universal-jkfit and eta = 0.005 Hartree.
 
+``GF2(rhf)``
+    After a converged ``rhf.calc_energy(frame)``, call ``GF2(rhf).solve()`` for
+    a one-shot ``GF2Result`` without changing the Frame. All Dyson poles,
+    MO energies, ``e_corr`` and ``e_tot`` are in Hartree. IP (minus HOMO),
+    addition energy (plus LUMO) and gap are in eV. The signed
+    ``electron_count_error`` is the target minus the removal weight in electrons.
+    A failed Dyson eigensolve raises ``RuntimeError``. The spectrum remains
+    available when the absolute count error reaches or exceeds 1e-6 electrons,
+    in which case ``converged`` is false.
+
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
-    orbitals and an even electron count. Returned energies are in Hartree,
+    orbitals and an even electron count. The orbital gradient tolerance
+    is ``max(rhf.tol, 1e-10)`` Hartree. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
+
+``QDNEVPT2(rhf, ncas, nelecas, weights).calc_energy(frame)``
+    Hermitian strongly contracted QD-NEVPT2 with common closed-shell
+    CASSCF orbitals. Nonnegative weights summing to one optimize the
+    orbitals. Read-only ``ncas``, ``nelecas`` and ``weights`` preserve the input,
+    including zeros for roots omitted from the model. Read selected
+    ``root_energies``, ``effective_hamiltonian`` and sorted ``energies``
+    in Hartree. The Frame retains the RHF total.
 
 ``FCI(rhf)`` / ``CudaFCI(rhf)``
     ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
@@ -338,9 +406,12 @@ memory snapshots are not peak-memory measurements.
 Cartesian ``STO-3G`` covers H through Ar (Z = 1–18). See the
 `HCl example <https://molcrafts.github.io/Atomiverse/tutorial/ch04-basis-sets/#hcl-in-sto-3g>`_.
 
-``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
-``aug-cc-pVDZ``, ``cc-pVDZ``;
+``basis`` is one of ``MINIX``, ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
+``def2-SVP``, ``def2-mSVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``aug-cc-pVDZ``, ``cc-pVDZ``. Spherical ``def2-mSVP`` covers H–Kr with all electrons
+and Rb–La and Hf–Rn with def2-ECP. It selects only the orbital basis and
+its core treatment. The functional and dispersion are separate choices.
+
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS

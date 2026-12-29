@@ -69,6 +69,7 @@ enum class NonlocalCorrelation
     vdw_df,  ///< vdW-DF (DRSLL), Z_ab = −0.8491.
     vdw_df2, ///< vdW-DF2 (LMKLL), Z_ab = −1.887.
     rvv10,   ///< rVV10 (Sabatini et al.), b = 6.3 and C = 0.0093.
+    vv10,    ///< Original VV10 (Vydrov and Van Voorhis), b = 5.9 and C = 0.0093.
 };
 
 /// @brief The dispersion term of a `GpwDft`: none, or one model.

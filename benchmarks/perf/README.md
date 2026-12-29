@@ -111,6 +111,15 @@ through hill 550 with profiling off. On one AMD EPYC 9655 thread the 50,653-atom
 took 0.484233 s at best in three warm trials (0.470724 s over five).
 The closed-form dilation and Gaussian reference checks accuracy only.
 
+For 50,653 atoms on AMD EPYC 9655, run
+`mpiexec -n 2 atv_perf run --case md.brownian-lj-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 1 --artifacts DIR`.
+Use the exported state in LAMMPS 22 Jul 2025 Update 4 with `processors 2 1 1`,
+`fix bd all brownian 1.25 271828 gamma_t 10 rng gaussian` and `thermo 1`.
+With one thread per rank, the best of five alternating trials after 100 warm-up
+steps took 0.493985 s versus 1.18054 s for `run 100 pre no post no`.
+After separate ten-step warm-ups, starting each trial from the exported state,
+Python `sim.run(frame, 100)` took 0.497696 s versus 1.06051 s for `run 100`.
+
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
 | `md.agni-cpu` | `md/agni_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One liquid Al evaluation. Pass `--param model=Al_Batra_2019.agni --param input=liquid.data` (molecular data file, metal). For another snapshot set `--param fx=VALUE` to the first input atom’s reference x force in eV/Å. |
@@ -120,6 +129,7 @@ The closed-form dilation and Gaussian reference checks accuracy only.
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
 | `md.berendsen-cpu` | `md/berendsen_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, FP64 | `lj` | Velocity Verlet with Berendsen coupling at density 0.8, `--size`³ atoms (36), `--steps` (100). Checks kinetic energy and reports bath work. |
 | `md.temp-rescale-cpu` | `md/temp_rescale_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, FP64 | `lj` | Whole Verlet loop with temperature correction every ten steps at density 0.8, `--size`³ atoms (36), `--steps` (100). Checks kinetic energy against the final velocities. |
+| `md.brownian-lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj` | Brownian motion in a distorted simple cubic lattice at density 0.8. Side 37, 100 steps, shifted LJ cutoff 2.5, skin 0.3, D = 0.125, T = 1.25, dt = 0.0001. Checks the global atom count, finite positive total squared displacement using unwrapped positions, and unchanged velocities by tag across all ranks. Run under MPI with `--artifacts DIR` for the initial data and per-rank owner snapshots. |
 | `md.lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj eam sw-lj` (`eam`, `sw-lj` need MOLPY) | `--steps` (100) CPU MD steps; `--size` is the lattice side (6). LJ fcc (reduced units in metal), EAM Cu Sutton–Chen, SW+LJ Si. `--param tilt=XY,XZ,YZ` (triclinic), `nested=1` (inside an outer Driver). Runs under MPI. Checks (one rank): NVE energy change, final energy and forces against a fresh `cpu::Evaluate`, initial forces against a direct image sum (lj). Artifacts `data`, `eam`, `sw`, `initial.rank<r>.csv`, `final.rank<r>.csv`. |
 | `md.nacl-ewald-cpu` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps`. |
 | `md.lj-cluster-cuda` | `md/lj_cuda.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj-nve` | `--steps` (100) single-GPU LJ NVE steps on the cluster/tile engine, reduced units, ρ = 0.8, `--size`³ atoms (22). Checks: initial energy against `cpu::Evaluate`, NVE energy change. |
@@ -166,7 +176,35 @@ Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
 skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
 provides the reference without an executable timing.
 
+### sampling
+
+`atv_perf run --case sampling.interphase-rotation-cpu --threads 1 --warmup 1 --repeats 5 --json -`
+times 200 NVT trials per sample on 50,000 beads between two frozen slabs (3,125
+loops and 3,125 ties, density 0.8). Use harmonic bonds ($K=0.75$, $r_0=1$),
+shifted LJ ($ε=1$, $σ=0.8$, cutoff 2.5, skin 0.3), $T=1$, seed 191 and
+`max_angle=0.35` radians. With the [same coordinates](sampling/interphase_rotation_cpu.cpp)
+and one warm-up `mc.run(frame, 200)`, repeat the same Python call five
+times, measuring each call with `time.perf_counter()`.
+The native checks require both loops and ties to move after warm-up.
+The `trials` and `proposals` metrics count timed attempts and displacement
+proposals separately. In Python, take the changes in `mc.attempts()` and
+`mc.attempts("displace")`. Failed closures consume a trial without a proposal.
+Both runs produced 1,000 proposals in 1,000 timed trials.
+On an AMD EPYC 9655 with one active thread (one-minute load 140–208),
+the best samples took 7.747734 s native and 7.459017 s in Python.
+The closed-form constrained measure has no executable timing.
+
 ### path
+
+`path.neb-evaluators-python-cpu` (PATH, PYTHON, FP64) embeds the configured
+Python interpreter. Make the matching Atomiverse extension and molpy importable
+in that environment. Each sample calls `NEB.run` with 17 prebuilt images and
+two Python callbacks for the local quartic and harmonic coupling to the mean.
+The case checks convergence and a barrier of 1 eV per site.
+
+```sh
+atv_perf run --case path.neb-evaluators-python-cpu --size 256 --steps 500 --threads 1 --warmup 1 --repeats 5 --json -
+```
 
 `atv_perf run --case path.dimer-cpu --threads 1 --warmup 1 --repeats 5`
 requires PATH and FP64. Each sample times one Dimer search on a coupled
@@ -194,9 +232,18 @@ atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --ste
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
 functionals, correlated ground states, excited states, charges and solvent. Each
-sample starts from a fresh Frame and method; `--size` counts waters. The metric
+sample starts from a fresh Frame and method. `--size` normally counts waters. The metric
 `value` is the number to compare with another program. Check: the same number after
 x, y and z are exchanged.
+
+`atv_perf run --case scf.dmet-cpu --size 92 --threads 1 --json scf.dmet-cpu.json`
+times one-shot molecular DMET including RHF/STO-3G (energy tolerance 1e-12 Ha,
+residual tolerance 1e-9) and the impurity FCI solves. Here `--size` counts hydrogen
+atoms (even, 2 to 92) spaced alternately 1.4 and 2.8 bohr apart. Consecutive
+triples form fragments, with the last fragment taking any remaining atoms.
+Compare the total energy in Hartree with the PySCF calculation using Löwdin
+orbitals and the same fragment partition. [Results](../results.csv) lists the
+processor, version and best times for both programs.
 
 For `scf.wb97x-cpu`, each call computes analytic forces with grid response on
 four waters by default. The RKS calculation uses spherical def2-SVP, the Fine
@@ -211,13 +258,16 @@ After one warm-up round, the best of five on an AMD EPYC 9655 was
 
 The cases below have more variants and pinned references.
 
+The `scf.rks-cpu` case uses PBE with STO-3G by default. Use `--variant def2-msvp --size 32`
+for spherical def2-mSVP with a core Hamiltonian guess and a Fine grid.
+
 For `scf.romp2-cpu`, `--size` counts oxygen atoms (default 8) in a neutral doublet
 OH·(H₂O)ₙ₋₁ spaced 4 Å along the dipoles. The call returns the STO-3G ROHF plus
 semicanonical ROMP2 total energy in Ha and checks both doubles components and singles.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
-| `scf.rhf-cpu`, `scf.uhf-cpu`, `scf.rohf-cpu`, `scf.ghf-cpu` | `scf/hf_cpu.cpp` | HF | RHF `water-sto3g|def2svp`, `fluoroalkane-sto3g`, `chloroalkane-sto3g`, UHF and ROHF `o2-sto3g|def2svp`, GHF `h2|h3-sto3g` | one complete CPU HF call on a fresh Frame and method; `--size` waters or CH₂ units in X–(CH₂)n–X (4). `--param cache_mb` (4000; 0 streams J/K), `forces=1`, `mpi=1` (collective J/K under `mpiexec`). Checks: energy and forces against the PySCF 2.15.1 pins in `scf/pyscf_pins.h` at tabulated sizes, including both halogenated chains at `--size 6` and the chlorinated chain at `--size 13`. Artifact `samples.jsonl`. |
+| `scf.rhf-cpu`, `scf.uhf-cpu`, `scf.rohf-cpu`, `scf.ghf-cpu` | `scf/hf_cpu.cpp` | HF | RHF `water-sto3g\|def2svp`, `fluoroalkane-sto3g`, `chloroalkane-sto3g`, UHF and ROHF `o2-sto3g\|def2svp`, GHF `h2\|h3-sto3g` or `cfmm-631g` (even `--size` H₃ fragments, default 16, 1.4 Å sides, 40 Å apart, streaming by default, π/3 spin rotation per AO, DIIS 8 from cycle 0, no damping, energy 1e-11 Ha, residual 1e-8). GHF `--timing components` reports the last fresh solve | one complete CPU HF call on a fresh Frame and method; RHF `--size` counts waters or CH₂ units in X–(CH₂)n–X (4). `--param cache_mb` (0 for CFMM, 4000 otherwise, 0 streams J/K), `forces=1`, `mpi=1` (collective J/K under `mpiexec`). Checks: energy and forces against the PySCF 2.15.1 pins in `scf/pyscf_pins.h` at tabulated sizes, including both halogenated chains at `--size 6` and the chlorinated chain at `--size 13`. Artifact `samples.jsonl`. |
 | `scf.hf-diis-cpu` | `scf/calls_cpu.cpp` | HF | `default intact plus minus` | RHF/STO-3G, MINAO, eight CDIIS slots from cycle 1. The default checks axis exchange on 16 waters. The other variants report the energy, iterations and commutator norm on 12 waters unless `--size` is given. The signed variants move the second oxygen by ±0.0001 Bohr along z. |
 | `scf.hf-guess-cpu` | `scf/hf_guess_cpu.cpp` | HF | `seed-def2svp`, `seed-631gs`, `energy-def2svp`, `energy-631gs` | One fresh RHF density or cold solve on hydrated chloride. `--size` counts waters and `--param guess=minao` or `guess=hcore` selects the start. Seeds check density symmetry. Converged energies must agree within 1e-8 Ha with an untimed fresh solve after cycling the coordinate axes. |
 | `scf.uhf-stability-cpu` | `scf/uhf_stability_cpu.cpp` | HF | `polyenyl` | Three lowest orbital curvatures on a converged 6-31G radical with an odd number of carbons (`--size`). The SCF is outside the samples. |
@@ -256,13 +306,17 @@ highest excitation and total oscillator strength.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `pw.dfpt-cpu` | `pw/dfpt.cpp` | PW | `lsda` | Ground state and direct phonons at fractional (0.13, 0.21, 0). Check convergence and Hermiticity before projection. `atv_perf run --case pw.dfpt-cpu --threads 1` uses eight Si atoms, Γ sampling, 16 occupied bands, 10/40 Ry, a 24³ grid and Si_lda_nc.upf. |
 | `pw.si-supercell-cpu` | `pw/pw_cpu.cpp` | PW | `lsda` | one plane-wave LSDA SCF `run(frame)` on the 8-atom diamond-Si cube replicated `--size` per axis (1). `--param upf` (`tests/data/pw/Si_lda_nc.upf`), `ecut_ry` (15), `k_mesh` (1), `tol` (1e-6), `max_iter` (100). Check: energy per atom inside the PseudoDojo E_min band. |
 | `pw.si-supercell-cuda` | `pw/pw.cu` | CUDA, PW | `lsda` | the same on `cuda::pw::PW`; checks: the band and `cpu::pw::PW` with the same settings. |
+
+For the eight-atom case on one AMD EPYC 9655 core, the best of five alternating samples after warm-up took 10.10 s in the native case, 8.91 s through Python and 16.60 s in Quantum ESPRESSO 7.6 (`pw.x` then `ph.x`, symmetry off). The density and response tolerances were 1e-10 and 1e-8, with CG at 1e-10. The reference used `conv_thr=1e-14`, `diago_thr_init=1e-15` and `tr2_ph=1e-16`.
 
 ### gpw
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `gpw.rks-cpu` | `gpw/rks_cpu.cpp` | GPW | `explicit-forces` | Fresh Frame and method for 36 displaced H₂ molecules at Γ, 144 orbitals, 400 Ry. Checks total energy and the first force vector against CP2K 2026.2 with the matching Libxc PBE components (`GGA_X_PBE`, `GGA_C_PBE`). The built-in PBE shorthand gives a small systematic offset that accumulates with cell size. |
 | `gpw.water-cpu` | `gpw/gpw_cpu.cpp` | GPW | `energy forces` | one PBE `calc_energy` or `calc_forces` of an isolated water molecule in a 10 Å box at 400 Ry. `--param tol` (1e-7), `max_iter` (100). Checks: energy and forces against CP2K. |
 | `gpw.si-kpoints-cpu` | `gpw/gpw_cpu.cpp` | GPW | `multigrid single-grid` | one PBE `calc_energy` of the four-atom silicon cell on a 2×2×2 mesh at 150 Ry, on four density grids or one. `--param tol` (1e-8), `max_iter` (60). Check: energy against CP2K with the same number of grids. |
 | `gpw.products-cpu` | `gpw/gpw_cpu.cpp` | GPW | `collocate integrate` | `--steps` (200) passes over 36 groups of Gaussian products of s, p and d shells and one 48³ grid, on one thread. Check: the integrals over all space in closed form. |
