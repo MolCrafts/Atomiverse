@@ -104,6 +104,18 @@ change.
 | `minimize.lbfgs-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lbfgs`, `lbfgs-ls` | CPU counterpart of `minimize.lbfgs-cuda`. Use `--size 37` for 50,653 atoms. Both use the same displaced LJ lattice, metal skin, 8.5 Å cutoff, history 5, 0.1 Å displacement cap and 200 + `--steps` minus 200 moves. Counts cover the last long run, including setup and trials. Fixed steps start at 0.01. Armijo starts at 1 on both. Compare costs per completed move and report force evaluations separately. |
 | `minimize.optimizers-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lj|rosen-lbfgs|cg|fire` | `--steps` iterations (lj 20, rosen 200) of CPU `Minimize` from a fresh Frame and driver, built before the sample. `rosen`: chained Rosenbrock with an O(N) force, `--size` atoms (1000), so the time is optimizer and driver overhead; `lj`: perturbed fcc crystal, `--size` is the side (4). The criterion never converges; a run that stops early is an error. Metrics: force-phase launches, µs per force call. Checks: final energy against the analytic function or a fresh `cpu::Evaluate`, energy decrease, and an untimed run to convergence against the exact minimum (Rosenbrock: Newton on the analytic Hessian; lj: the fcc lattice sum). |
 
+### path
+
+`path.neb-initial-band-cpu` (PATH, CLASS2) times a prescribed band of quartic
+dimers. The default `class2` variant checks the energy and projected force of
+five images after one evaluation. Its `--size` is the side of a cube of dimers
+(29). The `relax` variant takes the dimer count directly, divides each segment
+into four and checks the iteration count and peak energy at evaluation 20.
+
+```sh
+atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --steps 20 --threads 1 --warmup 1 --repeats 5 --json -
+```
+
 ### scf
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,

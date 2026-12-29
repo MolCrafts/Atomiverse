@@ -89,8 +89,8 @@ class NebCoupling : public cpu::PathCoupling
 
 /// @brief L-BFGS over the whole band at once.
 ///
-/// The band's coordinate vector is the concatenation of every image, so the optimizer's
-/// dimension is `n_images × 3N` and it sees the chain as one system. That is the second
+/// The optimizer concatenates the interior images into one vector of length
+/// `(n_images - 2) × 3N`. The endpoints are frozen. That is the second
 /// caller that justified extracting `LbfgsHistory` from `cpu::minimizer::LBFGS`, where
 /// the two-loop recursion had been welded to a single Frame.
 ///

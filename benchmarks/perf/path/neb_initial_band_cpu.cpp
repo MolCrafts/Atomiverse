@@ -6,6 +6,9 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <vector>
 
 namespace
 {
@@ -16,13 +19,23 @@ using namespace atv_perf;
 // Five images of 29³ dimers (48,778 atoms per image). For the Python scope, start with the
 // same preconstructed Frames and time NEB(end, interiors, 2., climbing=False), set_evaluator
 // and run(start, 1) together, including import and export.
+// With --variant relax --size 25000 --steps 20, subdivide each segment in four (17 images).
+// Time the same Python calls with ftol=1e-10 and run(start, 20), using prebuilt Frames and evaluator.
+// AMD EPYC 9655, 1 thread, 17 images of 25,000 dimers, 20 evaluations, warm Python best of three:
+// 1.181 s with full history vectors, 1.112 s with interior history vectors.
 // Reference is the closed-form quartic and Henkelman–Jónsson (2000) projection, with no executable timing.
-ATV_PERF_CASE(s, {"path.neb-initial-band-cpu", Backend::cpu, Scope::warm_e2e, "Prescribed Cartesian NEB", {"class2"}})
+ATV_PERF_CASE(
+    s, {"path.neb-initial-band-cpu", Backend::cpu, Scope::warm_e2e, "Prescribed Cartesian NEB", {"class2", "relax"}})
 {
-    const int side = s.size(29);
-    if (side < 1 || side > 415 || s.steps(1) != 1)
+    const bool relax = s.variant() == "relax";
+    const int size = s.size(relax ? 25000 : 29);
+    const BigInt steps = s.steps(relax ? 20 : 1);
+    if (relax && (size < 1 || size > std::numeric_limits<int>::max() / (17 * 6) || steps != 20))
+        throw UsageError("Use a positive dimer count within band capacity and 20 evaluations");
+    if (!relax && (size < 1 || size > 415 || steps != 1))
         throw UsageError("Use a side in [1,415] and one evaluation");
-    const int dimers = side * side * side;
+    const int side = relax ? static_cast<int>(std::ceil(std::cbrt(size))) : size;
+    const int dimers = relax ? size : side * side * side;
     const int n = 2 * dimers;
     cpu::Frame initial(n);
     initial.box = cpu::Box::cubic(4.0 * side);
@@ -48,14 +61,20 @@ ATV_PERF_CASE(s, {"path.neb-initial-band-cpu", Backend::cpu, Scope::warm_e2e, "P
             f.span(kAtom_z)[i] = 2 + 4 * layer;
         }
     };
-    place(initial, 1, 0);
-    std::array<cpu::Frame, 4> tail{initial, initial, initial, initial};
-    place(tail[0], 1, .75);
-    place(tail[1], 1.875, 1);
-    place(tail[2], 2, 1.5);
-    place(tail[3], 2.875, 0);
+    constexpr std::array<double, 5> dx{1, 1, 1.875, 2, 2.875};
+    constexpr std::array<double, 5> dy{0, .75, 1, 1.5, 0};
+    place(initial, dx.front(), dy.front());
+    const int subdivisions = relax ? 4 : 1;
+    std::vector<cpu::Frame> tail;
+    tail.reserve(4 * subdivisions);
+    for (int i = 1; i <= 4; ++i)
+        for (int j = 1; j <= subdivisions; ++j)
+        {
+            const double t = static_cast<double>(j) / subdivisions;
+            place(tail.emplace_back(initial), std::lerp(dx[i - 1], dx[i], t), std::lerp(dy[i - 1], dy[i], t));
+        }
     cpu::internal::PrescribedBand expansion(initial, tail);
-    cpu::path::BandLBFGS optimizer;
+    cpu::path::BandLBFGS optimizer(8, .05, relax ? 1e-10 : .05);
     cpu::PathDriver driver;
     driver.set_threads(s.threads());
     driver.set_units("metal");
@@ -69,14 +88,24 @@ ATV_PERF_CASE(s, {"path.neb-initial-band-cpu", Backend::cpu, Scope::warm_e2e, "P
     double energy = 0;
     auto run = [&] {
         auto frame = initial;
-        driver.run(frame, expansion, 1);
+        if (driver.run(frame, expansion, steps) != steps)
+            throw std::runtime_error("NEB stopped before the requested evaluation count");
         energy = frame.meta.get(kEnergy) / dimers;
     };
     s.warmup(run);
-    s.measure(1, "evaluation", run);
+    s.measure(static_cast<double>(steps), "evaluation", run);
     s.attach(driver);
     s.metric("atoms", n, "count");
     s.metric("images", expansion.n_replicas(), "count");
+    if (relax)
+    {
+        // The common dimer count cancels in the projected force and two-loop updates.
+        // Solve for one relative vector v per image: the right atom has x = v/2,
+        // F = -4q(q²-1)v/|v| before projection, q = |v|-2. Use the evaluated geometry.
+        s.check_oracle("peak_energy", energy, -.02175189885155522, 0., 1e-8, "eV",
+                       "Quartic dimer, improved tangent, Nocedal two-loop recursion (m=8), step 20, 60-digit Decimal");
+        return;
+    }
     s.check_invariant("peak_energy", energy + 127. / 4096, 1e-10, "eV", "Quartic at bond length 17/8 per dimer");
     // Largest projected force is on image 3. Independent dimer projection in test_path.py.
     s.check_invariant("max_force", optimizer.max_force() - std::hypot(1.2138236321064614, .9552945284258454), 1e-8,

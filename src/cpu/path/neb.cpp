@@ -197,12 +197,22 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
 void BandLBFGS::build(const cpu::BuildContext& ctx)
 {
     auto& band = band_of(ctx, "BandLBFGS");
-    const int dim = band.size() * band.frame(0).nlocal() * 3;
+    const int n = band.frame(0).nlocal();
+    if (n <= 0 || band.size() < 2 || band.size() > std::numeric_limits<int>::max() / 3 / n)
+        throw std::invalid_argument("BandLBFGS requires nonempty images within band capacity");
+    const int stride = 3 * n;
+    const int dim = band.size() * stride;
+    // Keep the full evaluated snapshot for export. Frozen endpoints have zero
+    // gradient and displacement, so their entries vanish from every L-BFGS
+    // dot product. Only the contiguous interior needs history and a direction.
+    const int active = dim - 2 * stride;
     // Each rank has the complete band, so the reduction is the identity.
-    hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(memory_, dim, [](double v) { return v; });
+    hist_.reset();
+    if (active > 0)
+        hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(memory_, active, [](double v) { return v; });
     x_.resize(dim);
     g_.resize(dim);
-    dir_.resize(dim);
+    dir_.resize(active);
     image_max_force_.resize(band.size());
     max_force_ = 0.0;
 }
@@ -212,7 +222,6 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
     auto& band = band_of(ctx, "BandLBFGS");
     const int n_img = band.size();
     const int n = band.frame(0).nlocal();
-    const int dim = n_img * n * 3;
 
     if (ctx.at(ATV::path::Phase::convergence_check))
     {
@@ -259,9 +268,14 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
             max_force_ = std::max(max_force_, im_max);
     }
 
-    hist_->push(x_.data(), g_.data(), dim);
-    hist_->direction(g_.data(), dir_.data(), dim);
-    hist_->save(x_.data(), g_.data(), dim);
+    if (!hist_)
+        return; // No interior in a two-replica set.
+    const int dim = static_cast<int>(dir_.size());
+    const auto* x = x_.data() + 3 * n;
+    const auto* g = g_.data() + 3 * n;
+    hist_->push(x, g, dim);
+    hist_->direction(g, dir_.data(), dim);
+    hist_->save(x, g, dim);
 
     // Trust radius: scale the whole step so no coordinate moves more than max_step_.
     // Uniform scaling, not per-coordinate clipping — clipping changes the direction,
@@ -279,10 +293,10 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
         StorageReal* __restrict f_z = f.span(kAtom_z);
         for (int i = 0; i < n; ++i)
         {
-            const int b = (im * n + i) * 3;
-            f_x[i] = x_[b + 0] + scale * dir_[b + 0];
-            f_y[i] = x_[b + 1] + scale * dir_[b + 1];
-            f_z[i] = x_[b + 2] + scale * dir_[b + 2];
+            const int b = ((im - 1) * n + i) * 3;
+            f_x[i] = x[b + 0] + scale * dir_[b + 0];
+            f_y[i] = x[b + 1] + scale * dir_[b + 1];
+            f_z[i] = x[b + 2] + scale * dir_[b + 2];
         }
     }
 }
