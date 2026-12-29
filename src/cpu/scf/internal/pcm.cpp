@@ -351,8 +351,6 @@ void Pcm::set_iefpcm_kernel_(const xt::xtensor<double, 2>& D)
     }
 }
 
-double Pcm::f_epsilon() const { return f_eps_; }
-
 void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<double, 2>& c2s)
 {
     V_unit_.clear();

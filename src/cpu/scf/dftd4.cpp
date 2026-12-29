@@ -1659,13 +1659,6 @@ D4Result dftd4(const std::vector<int>& Z, const std::vector<std::array<double, 3
     return res;
 }
 
-D4Result dftd4_fixed_charges(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
-                             const std::vector<double>& q, double s6, double s8, double a1, double a2, double s9,
-                             std::vector<double>& dEdq)
-{
-    return internal::fixed_charge_dispersion(internal::D4Reference::EEQ, Z, pos_bohr, q, s6, s8, a1, a2, s9, dEdq);
-}
-
 D4Result internal::fixed_charge_dispersion(D4Reference model, const std::vector<int>& Z,
                                            const std::vector<std::array<double, 3>>& pos_bohr,
                                            const std::vector<double>& q, double s6, double s8, double a1, double a2,

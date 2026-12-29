@@ -596,7 +596,7 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
 
     // Real positive roots; zero and negative ones are null directions.
     std::vector<ScoredRoot> roots;
-    for (const auto& ep : eig_dense(H, "eom_ee_ccsd", true))
+    for (const auto& ep : eig_dense(H, "eom_ee_ccsd"))
     {
         if (std::abs(ep.wi) <= 1e-8 && ep.wr > 1e-8)
             roots.push_back({ep.wr, singlet_score(ep.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp)});
@@ -741,7 +741,7 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states)
     }
 
     std::vector<double> sfs;
-    for (const auto& ep : eig_dense(H, "eom_ee_ccsd", true))
+    for (const auto& ep : eig_dense(H, "eom_ee_ccsd"))
     {
         if (std::abs(ep.wi) <= 1e-8 && ep.wr >= -1e-6)
             sfs.push_back(ep.wr);

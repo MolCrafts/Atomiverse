@@ -1,10 +1,10 @@
 /// @file tests/cpu/scf/test_native_integrals.cpp
 /// @brief Unit tests of the free functions of cpu/scf/native_integrals.h.
 ///
-/// Covers the Boys functions boys_f0 and boys_fn, the contracted s-shell kernels
-/// overlap_ss, kinetic_ss, nuclear_ss, eri_ssss (H2/STO-3G, symmetry, sign
-/// and libcint values) and the primitive-level overlap_prim_3d,
-/// kinetic_prim_3d, nuclear_prim, nuclear_block, eri_prim that are otherwise
+/// Covers the Boys functions boys_f0 and boys_fn, the shell blocks
+/// overlap_block, kinetic_block, nuclear_block and eri_block (H2/STO-3G libcint
+/// values) and the primitive-level overlap_prim_3d,
+/// kinetic_prim_3d, nuclear_prim, eri_prim that are otherwise
 /// only tested transitively through gradient code. Uses analytical
 /// identities (symmetry, self-overlap, positivity) and finite-difference
 /// cross-checks.
@@ -34,49 +34,26 @@ constexpr double kBeta = 0.8;
 constexpr double kA[3] = {0.0, 0.0, 0.0};
 constexpr double kB[3] = {1.0, 0.5, 0.3};
 
-/// @brief Build Shell structs for native API (physical normalization).
+/// @brief H2/STO-3G as shell blocks (physical normalization).
 ///
-/// Exponents/coeffs from `basis_data::pure_s_sto3g_shell(1)` — no retyped table.
+/// Exponents and coefficients come from `basis_data::sto3g()`.
 struct H2Setup
 {
     std::vector<double> norm_coeff;
-    double centers[2][3]{};
-    native::Shell shells[2]{};
+    native::ShellBlock blocks[2]{};
     native::Atom atoms[2]{};
 
-    explicit H2Setup(double bond_angstrom = 0.74)
+    H2Setup()
     {
-        const auto& h1s = ATV::cpu::scf::basis_data::pure_s_sto3g_shell(/*Z=*/1);
-        const int n_prim = static_cast<int>(h1s.alpha.size());
-        norm_coeff.resize(static_cast<std::size_t>(n_prim));
-        for (int p = 0; p < n_prim; ++p)
-        {
-            norm_coeff[static_cast<std::size_t>(p)] =
-                h1s.coeff[static_cast<std::size_t>(p)] * native::phys_norm(h1s.alpha[static_cast<std::size_t>(p)]);
-        }
-        centers[0][0] = 0;
-        centers[0][1] = 0;
-        centers[0][2] = 0;
-        centers[1][0] = bond_angstrom * ATV::units::kAngstromInBohr;
-        centers[1][1] = 0;
-        centers[1][2] = 0;
+        const auto& h1s = ATV::cpu::scf::basis_data::sto3g()[1].shells.front();
+        for (std::size_t p = 0; p < h1s.alpha.size(); ++p)
+            norm_coeff.push_back(h1s.coeff[p] * native::phys_norm(h1s.alpha[p]));
+        const double bond = 0.74 * ATV::units::kAngstromInBohr;
         for (int s = 0; s < 2; ++s)
         {
-            shells[s].n_prim = n_prim;
-            shells[s].alpha = h1s.alpha.data();
-            shells[s].coeff = norm_coeff.data();
-            shells[s].center[0] = centers[s][0];
-            shells[s].center[1] = centers[s][1];
-            shells[s].center[2] = centers[s][2];
-            shells[s].l = 0;
-            shells[s].cart = 0;
-        }
-        for (int a = 0; a < 2; ++a)
-        {
-            atoms[a].Z = 1;
-            atoms[a].pos[0] = centers[a][0];
-            atoms[a].pos[1] = centers[a][1];
-            atoms[a].pos[2] = centers[a][2];
+            blocks[s] = {
+                static_cast<int>(h1s.alpha.size()), h1s.alpha.data(), norm_coeff.data(), {s * bond, 0, 0}, 0, 1, s};
+            atoms[s] = {1, {s * bond, 0, 0}};
         }
     }
 };
@@ -145,117 +122,61 @@ TEST(NativeIntegrals, BoysFnMatchesZeroArgumentLimit)
     }
 }
 
-// ── overlap_ss / kinetic_ss / nuclear_ss / eri_ssss (H2/STO-3G) ──────
+// ── shell blocks against libcint (H2/STO-3G) ─────────────────────────
 
-TEST(NativeIntegrals, OverlapSsIsSymmetric)
+TEST(NativeIntegrals, OverlapBlockMatchesLibcintForH2)
 {
-    H2Setup h2;
-    double S01 = native::overlap_ss(h2.shells[0], h2.shells[1]);
-    double S10 = native::overlap_ss(h2.shells[1], h2.shells[0]);
-    EXPECT_NEAR(S01, S10, 1e-15) << "S must be symmetric";
+    const H2Setup h2;
+    const auto value = [&](int i, int j) {
+        double out = 0.0;
+        native::overlap_block(h2.blocks[i], h2.blocks[j], &out);
+        return out;
+    };
+    EXPECT_NEAR(value(0, 0), kRefS00, kRefTol);
+    EXPECT_NEAR(value(0, 1), kRefS01, kRefTol);
+    EXPECT_NEAR(value(1, 0), kRefS01, kRefTol);
 }
 
-TEST(NativeIntegrals, OverlapSsSelfOverlapOfNormalizedShellIsOne)
+TEST(NativeIntegrals, KineticBlockMatchesLibcintForH2)
 {
-    H2Setup h2;
-    double S00 = native::overlap_ss(h2.shells[0], h2.shells[0]);
-    EXPECT_NEAR(S00, 1.0, 1e-7) << "Normalized shell self-overlap must be ~1";
+    const H2Setup h2;
+    const auto value = [&](int i, int j) {
+        double out = 0.0;
+        native::kinetic_block(h2.blocks[i], h2.blocks[j], &out);
+        return out;
+    };
+    EXPECT_NEAR(value(0, 0), kRefT00, kRefTol);
+    EXPECT_NEAR(value(0, 1), kRefT01, kRefTol);
+    EXPECT_NEAR(value(1, 0), kRefT01, kRefTol);
 }
 
-TEST(NativeIntegrals, OverlapSsDecaysWithBondLength)
+TEST(NativeIntegrals, NuclearBlockMatchesLibcintForH2)
 {
-    // Overlap between shells should decrease with distance
-    double bond_lengths[] = {0.5, 0.74, 1.0, 1.5, 2.0};
-    double prev_S01 = 1.0;
-    for (double bl : bond_lengths)
-    {
-        H2Setup h2(bl);
-        double S01 = native::overlap_ss(h2.shells[0], h2.shells[1]);
-        EXPECT_LT(S01, prev_S01) << "Overlap should decrease with distance at " << bl;
-        EXPECT_GT(S01, 0.0) << "Overlap should remain positive at " << bl;
-        prev_S01 = S01;
-    }
+    const H2Setup h2;
+    const auto value = [&](int i, int j) {
+        double out = 0.0;
+        native::nuclear_block(h2.blocks[i], h2.blocks[j], h2.atoms, 2, &out);
+        return out;
+    };
+    EXPECT_NEAR(value(0, 0), kRefV00, kRefTol);
+    EXPECT_NEAR(value(0, 1), kRefV01, kRefTol);
+    EXPECT_NEAR(value(1, 0), kRefV01, kRefTol);
 }
 
-TEST(NativeIntegrals, OverlapSsMatchesLibcintForH2)
+TEST(NativeIntegrals, EriBlockMatchesLibcintForH2InEveryOrder)
 {
-    H2Setup h2;
-    EXPECT_NEAR(native::overlap_ss(h2.shells[0], h2.shells[0]), kRefS00, kRefTol);
-    EXPECT_NEAR(native::overlap_ss(h2.shells[0], h2.shells[1]), kRefS01, kRefTol);
-}
-
-TEST(NativeIntegrals, KineticSsIsSymmetric)
-{
-    H2Setup h2;
-    double T01 = native::kinetic_ss(h2.shells[0], h2.shells[1]);
-    double T10 = native::kinetic_ss(h2.shells[1], h2.shells[0]);
-    EXPECT_NEAR(T01, T10, 1e-15) << "T must be symmetric";
-}
-
-TEST(NativeIntegrals, KineticSsDiagonalIsPositive)
-{
-    H2Setup h2;
-    double T00 = native::kinetic_ss(h2.shells[0], h2.shells[0]);
-    EXPECT_GT(T00, 0.0) << "Diagonal kinetic energy must be positive";
-}
-
-TEST(NativeIntegrals, KineticSsMatchesLibcintForH2)
-{
-    H2Setup h2;
-    EXPECT_NEAR(native::kinetic_ss(h2.shells[0], h2.shells[0]), kRefT00, kRefTol);
-    EXPECT_NEAR(native::kinetic_ss(h2.shells[0], h2.shells[1]), kRefT01, kRefTol);
-}
-
-TEST(NativeIntegrals, NuclearSsIsSymmetric)
-{
-    H2Setup h2;
-    double V01 = native::nuclear_ss(h2.shells[0], h2.shells[1], h2.atoms, 2);
-    double V10 = native::nuclear_ss(h2.shells[1], h2.shells[0], h2.atoms, 2);
-    EXPECT_NEAR(V01, V10, 1e-15) << "V must be symmetric";
-}
-
-TEST(NativeIntegrals, NuclearSsDiagonalIsNegative)
-{
-    H2Setup h2;
-    double V00 = native::nuclear_ss(h2.shells[0], h2.shells[0], h2.atoms, 2);
-    EXPECT_LT(V00, 0.0) << "Nuclear attraction must be negative";
-}
-
-TEST(NativeIntegrals, NuclearSsMatchesLibcintForH2)
-{
-    H2Setup h2;
-    EXPECT_NEAR(native::nuclear_ss(h2.shells[0], h2.shells[0], h2.atoms, 2), kRefV00, kRefTol);
-    EXPECT_NEAR(native::nuclear_ss(h2.shells[0], h2.shells[1], h2.atoms, 2), kRefV01, kRefTol);
-}
-
-TEST(NativeIntegrals, EriSsssHasPermutationSymmetry)
-{
-    H2Setup h2;
-    auto& s = h2.shells;
-    // Test all 8-fold permutations of (01|01)
-    double base = native::eri_ssss(s[0], s[1], s[0], s[1]); // (01|01)
-    EXPECT_NEAR(native::eri_ssss(s[1], s[0], s[0], s[1]), base, 1e-12) << "(10|01) != (01|01)";
-    EXPECT_NEAR(native::eri_ssss(s[0], s[1], s[1], s[0]), base, 1e-12) << "(01|10) != (01|01)";
-    EXPECT_NEAR(native::eri_ssss(s[1], s[0], s[1], s[0]), base, 1e-12) << "(10|10) != (01|01)";
-    EXPECT_NEAR(native::eri_ssss(s[0], s[1], s[0], s[1]), base, 1e-12) << "(01|01) self-check";
-    // Bra-ket exchange: (ij|kl) == (kl|ij)
-    EXPECT_NEAR(native::eri_ssss(s[0], s[1], s[0], s[1]), native::eri_ssss(s[0], s[1], s[0], s[1]), 1e-12)
-        << "(01|01) != (01|01)";
-}
-
-TEST(NativeIntegrals, EriSsssSelfRepulsionIsPositive)
-{
-    H2Setup h2;
-    double eri_0000 = native::eri_ssss(h2.shells[0], h2.shells[0], h2.shells[0], h2.shells[0]);
-    EXPECT_GT(eri_0000, 0.0) << "Self-repulsion ERI must be positive";
-}
-
-TEST(NativeIntegrals, EriSsssMatchesLibcintForH2)
-{
-    H2Setup h2;
-    EXPECT_NEAR(native::eri_ssss(h2.shells[0], h2.shells[0], h2.shells[0], h2.shells[0]), kRefERI_0000, kRefTol);
-    EXPECT_NEAR(native::eri_ssss(h2.shells[0], h2.shells[0], h2.shells[1], h2.shells[1]), kRefERI_0011, kRefTol);
-    EXPECT_NEAR(native::eri_ssss(h2.shells[0], h2.shells[1], h2.shells[0], h2.shells[1]), kRefERI_0101, kRefTol);
+    const H2Setup h2;
+    const auto value = [&](int i, int j, int k, int l) {
+        double out = 0.0;
+        native::eri_block(h2.blocks[i], h2.blocks[j], h2.blocks[k], h2.blocks[l], &out);
+        return out;
+    };
+    EXPECT_NEAR(value(0, 0, 0, 0), kRefERI_0000, kRefTol);
+    EXPECT_NEAR(value(0, 0, 1, 1), kRefERI_0011, kRefTol);
+    EXPECT_NEAR(value(0, 1, 0, 1), kRefERI_0101, kRefTol);
+    EXPECT_NEAR(value(1, 0, 0, 1), kRefERI_0101, kRefTol);
+    EXPECT_NEAR(value(0, 1, 1, 0), kRefERI_0101, kRefTol);
+    EXPECT_NEAR(value(1, 0, 1, 0), kRefERI_0101, kRefTol);
 }
 
 // The s shells of Na to Ar in aug-cc-pVDZ have 11 primitives, so the ket has 121 primitive pairs.
@@ -418,7 +339,7 @@ TEST(NativeIntegrals, NuclearPrimIsPositiveAtProductCenter)
     EXPECT_GT(V, 0.0) << "Raw nuclear integral (without -Z) must be positive";
 }
 
-TEST(NativeIntegrals, NuclearBlockNearProductCenterMatchesNuclearAndCoincidentLimit)
+TEST(NativeIntegrals, NuclearBlockNearProductCenterMatchesCoincidentLimit)
 {
     // T=(alpha+beta)|P-C|^2=1.8e-12 is just above the old upward-only
     // threshold: cancellation in F_1 and F_2 corrupted the p-shell block.
@@ -438,9 +359,6 @@ TEST(NativeIntegrals, NuclearBlockNearProductCenterMatchesNuclearAndCoincidentLi
     {
         for (int j = 0; j < 3; ++j)
         {
-            const Shell a{1, &alpha, &coefficient, {0, 0, 0}, 1, i};
-            const Shell b{1, &beta, &coefficient, {0, 0, 0}, 1, j};
-            EXPECT_NEAR(block[3 * i + j], nuclear(a, b, &nucleus, 1), 2e-14) << "component=" << i << ',' << j;
             EXPECT_NEAR(block[3 * i + j], i == j ? coincident_limit : 0.0, 2e-12) << "component=" << i << ',' << j;
         }
     }

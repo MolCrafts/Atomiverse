@@ -297,16 +297,6 @@ void TDHFPack::check_n_states_(int n_states) const
     }
 }
 
-RealVector TDHFPack::plus_(const RealVector& v) const
-{
-    RealVector y = hessian_.sigma_plus(v, ch_, alpha_hf_);
-    if (fxc_)
-        y += 2.0 * fxc_->apply(v);
-    return y;
-}
-
-RealVector TDHFPack::minus_(const RealVector& v) const { return hessian_.sigma_minus(v, ch_, alpha_hf_); }
-
 TDHFPack::Roots TDHFPack::tda(int n_states) const
 {
     check_n_states_(n_states);

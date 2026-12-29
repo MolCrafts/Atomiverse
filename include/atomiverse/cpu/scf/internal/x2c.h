@@ -52,16 +52,8 @@ class X2cWorkspace
     /// @return h^X2C [Hartree], n × n, symmetric.
     [[nodiscard]] const RealMatrix& hcore() const { return hcore_; }
 
-    /// @brief Lowest positive-energy eigenvalue of the modified Dirac
-    ///        matrix (ε > −c² branch). Used by the exact-decoupling
-    ///        identity pin: equals the lowest eigenvalue of h^X2C for a
-    ///        one-electron atom.
-    /// @return Energy [Hartree].
-    [[nodiscard]] double lowest_positive_dirac() const { return lowest_positive_dirac_; }
-
   private:
     RealMatrix hcore_;
-    double lowest_positive_dirac_ = 0.0;
 };
 
 /// @brief Nuclear derivative of the spin-free x2c-1e core Hamiltonian.

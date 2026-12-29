@@ -229,31 +229,6 @@ std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z, GridLevel l
 
 } // namespace
 
-// ── Mura-Knowles radial quadrature ─────────────────────────────────────
-// Reference: Mura & Knowles, JCP 104, 9848 (1996), equation (5).
-// Uses the log3 mapping: r = -R * ln(1 - x^3), x = (i+0.5)/n.
-
-std::vector<RadialPoint> radial_grid_mura_knowles(int n, double R_bragg)
-{
-    std::vector<RadialPoint> pts(n);
-    for (int i = 0; i < n; ++i)
-    {
-        double x = (i + 0.5) / n;
-        double x3 = x * x * x;
-        double r = -R_bragg * std::log(1.0 - x3);
-
-        // dr/dx = R * 3x^2 / (1 - x^3)
-        double dr_dx = R_bragg * 3.0 * x * x / (1.0 - x3);
-        // Uniform weight: 1/n
-        double w_quad = 1.0 / n;
-
-        // Total weight = r^2 * dr/dx * w_quad (4pi from angular)
-        pts[i].r = r;
-        pts[i].w = r * r * dr_dx * w_quad;
-    }
-    return pts;
-}
-
 // ── Euler-Maclaurin radial quadrature (SG-1 parent grid) ────────────────
 // Reference: Gill, Johnson & Pople, Chem. Phys. Lett. 209, 506 (1993),
 // using the Murray-Handy-Laming Euler-Maclaurin mapping that the SG-1
@@ -1004,24 +979,6 @@ MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm, GridLevel leve
                 points.push_back(p);
         }
     }
-}
-
-// ── Becke weight derivative (grid-response) ─────────────────────────────
-//
-// Derivative of the partition weights with the original Becke switching scheme.
-
-double becke_weight_derivative(const native::Atom* atoms, int natm, double rx, double ry, double rz, int parent,
-                               GridLevel level, double* dw_out)
-{
-    if (natm <= 1)
-    {
-        std::fill(dw_out, dw_out + std::ptrdiff_t{3} * natm, 0.0);
-        return 1.0;
-    }
-    const GridPoint point{rx, ry, rz, 0.0, parent, 1.0};
-    double weight = 1.0;
-    internal::BeckeGrid(atoms, natm, level).response(&point, 1, dw_out, &weight);
-    return weight;
 }
 
 } // namespace ATV::cpu::scf

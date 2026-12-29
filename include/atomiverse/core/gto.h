@@ -68,20 +68,6 @@ inline double phys_norm_f(double alpha) { return std::pow(2.0 * alpha / M_PI, 0.
 /// @return Normalization factor.
 inline double phys_norm_g(double alpha) { return std::pow(2.0 * alpha / M_PI, 0.75) * 16.0 * alpha * alpha; }
 
-/// @brief GTO normalization factor.
-/// @details Includes the 2*sqrt(pi) spherical harmonic factor on top of
-///   phys_norm. For the validation of raw integrals only.
-/// @param l Angular momentum quantum number.
-/// @param alpha Gaussian exponent.
-/// @return Normalization factor.
-inline double gto_norm(int l, double alpha)
-{
-    double n1 = (2 * l + 2 + 1) * 0.5;
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): only signgam is shared, and nothing reads it
-    double gi = std::exp(std::lgamma(n1)) / (2.0 * std::pow(2.0 * alpha, n1));
-    return 1.0 / std::sqrt(gi);
-}
-
 /// @brief Boys function F_0(x) = integral_0^1 exp(-x*t^2) dt.
 /// @param x Non-negative argument.
 /// @return F_0(x).

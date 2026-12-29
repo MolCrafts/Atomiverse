@@ -113,9 +113,6 @@ class Pcm
     /// @return V_pcm (zero if no AOs prepared) and ΔG_el [Hartree].
     [[nodiscard]] Result update_nuclear_only() const;
 
-    /// @brief Dielectric scaling f(ε) used by the active model (dimensionless).
-    [[nodiscard]] double f_epsilon() const;
-
     /// @brief Active continuum model.
     [[nodiscard]] SolventModel model() const { return model_; }
 
@@ -128,9 +125,6 @@ class Pcm
 
     /// @brief Tessera positions [Bohr] (const view of the cavity surface).
     [[nodiscard]] const std::vector<std::array<double, 3>>& positions() const { return pos_; }
-
-    /// @brief Exposed tessera areas a_k [Bohr²].
-    [[nodiscard]] const std::vector<double>& areas() const { return area_; }
 
   private:
     std::vector<native::Atom> atoms_; ///< Nuclei [Bohr].

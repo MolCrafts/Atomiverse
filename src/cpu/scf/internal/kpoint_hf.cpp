@@ -1258,9 +1258,7 @@ struct KuhfCycle
     std::vector<Band> bands;
     int n_alpha = 0;
     int n_beta = 0;
-    KuhfOccupations occupations;
-    KuhfOccupations evaluated;
-    double electronic_energy = 0.0;
+    std::array<std::vector<std::vector<double>>, 2> occupations; ///< [spin][k][retained orbital].
     std::vector<CMat> dm[2];
     std::vector<CMat> fock[2];
     std::vector<std::vector<double>> eps[2];
@@ -1337,15 +1335,8 @@ void kuhf_cycle_fock(KuhfCycle& c)
         assemble_vhf_fock(s.H, c.work.vj, c.work.vk[sp], -1.0, c.fock[sp], vhf);
         e_elec += energy_elec(c.dm[sp], s.H, vhf);
     }
-    // Density runs again before the criterion reads this Fock energy.
-    c.evaluated = c.occupations;
-    c.electronic_energy = e_elec;
     c.energy = e_elec + s.enuc;
 }
-
-double kuhf_cycle_electronic_energy(const KuhfCycle& c) { return c.electronic_energy; }
-
-const KuhfOccupations& kuhf_cycle_occupations(const KuhfCycle& c) { return c.evaluated; }
 
 double kuhf_cycle_energy(const KuhfCycle& c) { return c.energy; }
 

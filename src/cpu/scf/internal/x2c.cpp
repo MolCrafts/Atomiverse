@@ -250,19 +250,8 @@ X2cWorkspace::X2cWorkspace(const RealMatrix& S, const RealMatrix& T, const RealM
                                  e.what());
     }
 
-    // Lowest positive-energy eigenvalue of the Dirac matrix.
-    lowest_positive_dirac_ = eigs(n2 - 1);
-    bool found_pos = false;
-    for (int k = 0; k < n2; ++k)
-    {
-        if (eigs(k) > -c2)
-        {
-            lowest_positive_dirac_ = eigs(k);
-            found_pos = true;
-            break;
-        }
-    }
-    if (!found_pos)
+    // eigs ascends, so a positive-energy solution exists if the last one is.
+    if (!(eigs(n2 - 1) > -c2))
         throw std::runtime_error("X2cWorkspace: no positive-energy Dirac solutions (ε > −c²)");
 
     // Large / small component blocks of the n highest positive states.

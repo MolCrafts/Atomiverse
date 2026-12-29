@@ -884,7 +884,6 @@ if(ATV_BUILD_HF)
             src/cpu/scf/rys_roots_iterative.cpp
             src/cpu/scf/rys_eri.cpp
             src/cpu/scf/internal/shell_pair.cpp
-            src/cpu/scf/operators.cpp
             src/cpu/observe/multipole.cpp
             src/cpu/scf/wannier.cpp
             src/cpu/observe/lowdin.cpp

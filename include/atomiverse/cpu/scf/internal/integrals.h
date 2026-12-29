@@ -132,24 +132,6 @@ struct IntegralWorkspace
     /// @brief Empty (fields filled by the method rebuild / fill helpers).
     IntegralWorkspace() = default;
 
-    /// @brief Fill S, Hcore, optional ERI (+ counts) from Frame for RHF-like paths.
-    ///
-    /// Out-params only — no pack returned to the caller. Used by CUDA RHF and
-    /// any path that must upload dense matrices without owning a bag type.
-    /// @param frame Geometry [Å]; Z from the atomic_number column.
-    /// @param basis Basis set.
-    /// @param charge Molecular charge [e].
-    /// @param compute_eri When true, fill dense ERI [Hartree]; else ERI empty.
-    /// @param[out] S Overlap.
-    /// @param[out] Hcore Core Hamiltonian [Hartree].
-    /// @param[out] ERI Two-electron tensor or empty.
-    /// @param[out] V_nuc Nuclear repulsion [Hartree].
-    /// @param[out] n_basis AO dimension.
-    /// @param[out] n_electrons Electron count (valence if ECP).
-    static void fill_rhf_matrices(const Frame& frame, BasisSet basis, int charge, bool compute_eri,
-                                  xt::xtensor<double, 2>& S, xt::xtensor<double, 2>& Hcore, xt::xtensor<double, 4>& ERI,
-                                  double& V_nuc, int& n_basis, int& n_electrons);
-
     /// @brief Compute integrals for a molecular geometry via native C++.
     ///
     /// Reads atom positions from the `kAtom_x/y/z` columns (Angstrom) and nuclear
@@ -228,12 +210,6 @@ struct IntegralWorkspace
     ///        store by value when holding longer than a call.
     // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): engines take the view, callers hold the workspace
     operator IntegralView() const { return view(); }
-
-    /// @brief Fused Coulomb + exchange — delegates to `view()`.
-    void coulomb_exchange_fused(const RealMatrix& P_total, RealMatrix& G) const
-    {
-        view().coulomb_exchange_fused(P_total, G);
-    }
 
     /// @brief Materialize dense ERI — delegates to `view()`.
     [[nodiscard]] xt::xtensor<double, 4> eri_working() const { return view().eri_working(); }

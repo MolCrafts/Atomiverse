@@ -90,7 +90,7 @@ struct DeviceBasis
     DeviceBasis()
     {
         // Contraction from basis_data::sto3g() — do not retype exponents.
-        const auto& h1s = cpu::scf::basis_data::pure_s_sto3g_shell(/*Z=*/1);
+        const auto& h1s = cpu::scf::basis_data::sto3g()[1].shells.front();
         n_prim = static_cast<int>(h1s.alpha.size());
 
         // Compute CPU reference

@@ -83,9 +83,6 @@ class CfmmJ
     /// @param d Distribution index in [0, n_distributions).
     [[nodiscard]] double unit_monopole(int d) const;
 
-    /// @brief Product-distribution centre of distribution d [Bohr].
-    [[nodiscard]] Vec3 distribution_center(int d) const;
-
     /// @brief True if distribution d is pure s|s (far-field eligible).
     [[nodiscard]] bool distribution_spherical(int d) const;
 

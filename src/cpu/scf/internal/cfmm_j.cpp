@@ -196,8 +196,6 @@ void CfmmJ::prepare()
 
 double CfmmJ::unit_monopole(int d) const { return dists_.at(static_cast<std::size_t>(d)).charge0; }
 
-Vec3 CfmmJ::distribution_center(int d) const { return dists_.at(static_cast<std::size_t>(d)).center; }
-
 bool CfmmJ::distribution_spherical(int d) const { return dists_.at(static_cast<std::size_t>(d)).spherical; }
 
 std::pair<int, int> CfmmJ::distribution_aos(int d) const

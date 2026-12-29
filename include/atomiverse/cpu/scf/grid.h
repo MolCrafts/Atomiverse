@@ -121,39 +121,6 @@ int lebedev_order_for_shell(GridLevel level, int Z, double r, double R, int radi
 /// @return Vector of n radial points and weights.
 std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R);
 
-/// @brief Nuclear-coordinate derivative of the Becke fuzzy-cell quadrature weight.
-///
-/// Uses the original Becke switching scheme (iterated `f(x) = (3x - x^3)/2`
-/// applied three times). For one grid point `r_g` whose parent (owning) atom is
-/// `parent`, it computes `dw_g/dR_A` -- the derivative of the *normalized*
-/// Becke partition weight of `parent` with respect to every nuclear coordinate
-/// `R_{A,d}`.
-///
-/// Multiply the derivative by the signed unpartitioned quadrature volume
-/// to obtain dW/dR in Bohr^2. The grid point translates with its parent.
-/// Parent motion is included in every pair, including pairs that exclude
-/// the parent, so the sum of derivatives over nuclei vanishes per axis.
-///
-/// The size-adjustment `a_ij` uses the same atomic-radii table and clamping
-/// as the production partition, selected by `level`:
-/// `GridLevel::SG0` / `SG1` use the original Becke-1988 heteronuclear
-/// adjustment, `GridLevel::Fine` uses the Treutler-Ahlrichs adjustment.
-///
-/// @param atoms   Array of atom descriptors (Z, position in Bohr).
-/// @param natm    Number of atoms.
-/// @param rx      Grid-point x-coordinate in Bohr.
-/// @param ry      Grid-point y-coordinate in Bohr.
-/// @param rz      Grid-point z-coordinate in Bohr.
-/// @param parent  Index of the grid point's parent (owning) atom, in [0,natm).
-/// @param level   Grid quality level; selects the size-adjustment scheme so
-///                the derivative stays consistent with the production partition.
-/// @param[out] dw_out Output buffer [natm*3]; `dw_out[A*3 + d]` receives
-///                `d(w_parent)/dR_{A,d}` in units of 1/Bohr.
-/// @return The normalized Becke partition weight of `parent` at this grid
-///         point (dimensionless).
-double becke_weight_derivative(const native::Atom* atoms, int natm, double rx, double ry, double rz, int parent,
-                               GridLevel level, double* dw_out);
-
 /// @brief Bragg-Slater atomic radius for element Z, in Bohr.
 ///
 /// Throws std::invalid_argument for Z outside the supported range [1, 86].
@@ -163,19 +130,5 @@ double becke_weight_derivative(const native::Atom* atoms, int natm, double rx, d
 /// @param Z Atomic number (1 <= Z <= 86).
 /// @return Bragg-Slater radius in Bohr.
 double bragg_slater_radius(int Z);
-
-/// @brief Mura-Knowles radial quadrature on (0, infinity).
-///
-/// Reference: M. E. Mura and P. J. Knowles, "Improved radial grids for
-/// quadrature in molecular density-functional calculations", J. Chem.
-/// Phys. 104, 9848 (1996), DOI 10.1063/1.471749.
-///
-/// Uses the log3 mapping r = -R * ln(1 - x^3) with x = (i + 0.5)/n
-/// (uniform open Newton-Cotes) and weights w_i = R * 3 x_i^2 / (n (1 - x_i^3)) * r_i^2.
-///
-/// @param n Number of radial points.
-/// @param R_bragg Element-specific Bragg-Slater radius in Bohr.
-/// @return Vector of n radial points and weights.
-std::vector<RadialPoint> radial_grid_mura_knowles(int n, double R_bragg);
 
 } // namespace ATV::cpu::scf

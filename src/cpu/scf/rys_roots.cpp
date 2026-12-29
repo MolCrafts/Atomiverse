@@ -26,7 +26,6 @@ namespace
 #include "roots_for_x0.inl"
 
 #define PIE4 0.78539816339744827900
-#define THRESHOLD_ZERO (DBL_EPSILON * 8)
 #define SMALLX_LIMIT 3e-7
 
 static int rys_root1(double x, double* roots, double* weights);

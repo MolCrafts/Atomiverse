@@ -220,13 +220,6 @@ void kuhf_cycle_density(KuhfCycle& cycle);
 /// @brief Last total energy [Hartree], nuclear repulsion included.
 double kuhf_cycle_energy(const KuhfCycle& cycle);
 
-/// @brief Electronic trace [Ha] of the last Fock build.
-double kuhf_cycle_electronic_energy(const KuhfCycle& cycle);
-
-/// @brief Occupations [spin][k][retained orbital] of the last Fock build.
-using KuhfOccupations = std::array<std::vector<std::vector<double>>, 2>;
-const KuhfOccupations& kuhf_cycle_occupations(const KuhfCycle& cycle);
-
 /// @brief |ΔE| [Hartree] against the previous fock energy, or +∞ on the
 ///        first call. Records the current energy as the next baseline.
 ///        Does not decide convergence.

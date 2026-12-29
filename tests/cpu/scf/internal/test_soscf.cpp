@@ -27,8 +27,10 @@
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/soscf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
+#include "fock_build_helpers.h"
 
 using namespace ATV;
+using atv_test::scf::closed_shell_fock;
 using cpu::scf::BasisSet;
 using cpu::scf::RealMatrix;
 using cpu::scf::RealVector;
@@ -71,16 +73,6 @@ double max_abs(const RealMatrix& M)
             m = std::max(m, std::abs(M(i, j)));
     }
     return m;
-}
-
-/// @brief One RHF Fock build F = Hcore + G(P_total) [Hartree] via the
-///        pack's stored-ERI fused J−K/2 (never an SCF loop).
-RealMatrix fock_of(const cpu::scf::internal::IntegralWorkspace& ints, const RealMatrix& P_total)
-{
-    RealMatrix G = xt::zeros<double>(P_total.shape());
-    ints.coulomb_exchange_fused(P_total, G);
-    RealMatrix Hcore = ints.Hcore; // layout copy (pack tensors are row-major)
-    return Hcore + G;
 }
 
 /// @brief Column-major copies of the pack's row-major one-electron pieces —
@@ -131,7 +123,7 @@ double rotation_energy(const cpu::scf::internal::IntegralWorkspace& ints, const 
     K(oi, n_occ + va) = -theta;
     const RealMatrix C_rot = xt::linalg::dot(C, SOSCFStepper::exp_antisymmetric(K));
     const RealMatrix P = density2(C_rot, n_occ);
-    const RealMatrix F = fock_of(ints, P);
+    const RealMatrix F = closed_shell_fock(ints, P);
     return rhf_energy(ints, P, F);
 }
 
@@ -203,7 +195,7 @@ TEST(SOSCFStepper, GradientMatchesFiniteDifferenceOfRotationEnergy)
 
     const int n_occ = 1;
     RealMatrix P = density2(C0, n_occ);
-    RealMatrix F = fock_of(ints, P);
+    RealMatrix F = closed_shell_fock(ints, P);
 
     // Wire a stepper on this single Fock build (lvalues for the refs).
     int n_alpha = 1;
@@ -242,7 +234,7 @@ TEST(SOSCFStepper, CurrentEnergyMatchesHartreeFockEnergyBitwise)
 
     const int n_occ = 1;
     RealMatrix P = density2(C0, n_occ);
-    RealMatrix F = fock_of(ints, P);
+    RealMatrix F = closed_shell_fock(ints, P);
 
     int n_alpha = 1;
     int n_beta = 1;
@@ -275,7 +267,7 @@ TEST(SOSCFStepper, AugmentedHessianRootMatchesDenseAugmentedEigensolve)
     const int nv = m - n_occ;
     const int n_rot = nv * n_occ;
     RealMatrix P = density2(C0, n_occ);
-    RealMatrix F = fock_of(ints, P);
+    RealMatrix F = closed_shell_fock(ints, P);
 
     // Gradient 4·F_ai and Hessian 4·¹(A+B) at this iterate.
     const RealMatrix Fmo = xt::linalg::dot(RealMatrix(xt::transpose(C0)), RealMatrix(xt::linalg::dot(F, C0)));
@@ -335,7 +327,7 @@ TEST(SOSCFStepper, StepClipsNormToTrustRadius)
     int n_alpha = 1;
     int n_beta = 1;
     RealMatrix P = density2(C0, 1);
-    RealMatrix F = fock_of(ints, P);
+    RealMatrix F = closed_shell_fock(ints, P);
     RealMatrix C = C0;
     RealMatrix C_b = C0;
     RealVector eig = eig0;
@@ -371,7 +363,7 @@ TEST(SOSCFStepper, StepIsNoOpAtStationaryIterate)
     int n_alpha = 1;
     int n_beta = 1;
     RealMatrix P = density2(C0, 1);
-    RealMatrix F = fock_of(ints, P);
+    RealMatrix F = closed_shell_fock(ints, P);
     RealMatrix C = C0;
     RealMatrix C_b = C0;
     RealVector eig = eig0;

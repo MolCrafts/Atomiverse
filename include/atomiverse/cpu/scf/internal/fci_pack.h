@@ -11,13 +11,6 @@
 namespace ATV::cpu::scf
 {
 
-/// @brief Dense CI Hamiltonian in the determinant basis (TINY systems only).
-/// @param ints Integral pack with the ERI tensor materialized.
-/// @param det  Converged closed-shell reference determinant (MO coefficients,
-///             electron counts).
-/// @return CI matrix [N_det x N_det] [Hartree], V_nuc included.
-xt::xtensor<double, 2> fci_hamiltonian(const internal::IntegralView& ints, const SlaterDeterminant& det);
-
 /// @brief Full-CI ground-state energy from the dense CI Hamiltonian.
 /// @param ints     Integral pack with the ERI tensor materialized.
 /// @param det      Converged closed-shell reference determinant.
