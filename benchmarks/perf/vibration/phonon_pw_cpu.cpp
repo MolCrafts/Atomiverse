@@ -1,9 +1,8 @@
 #include "../core/timer.h"
 #include "../pw/si_supercell.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
-#include "atomiverse/cpu/vibration/phonon.h"
-
 #include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cpu/vibration/phonon.h"
 
 #include <cmath>
 #include <memory>
@@ -26,8 +25,10 @@ ATV_PERF_CASE(s, {"vibration.phonon-pw-cpu",
     cpu::Frame unit(2);
     Mat3 lattice{};
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             lattice(i, j) = i == j ? 0 : edge / 2;
+    }
     unit.box.set_cell(lattice);
     for (int i = 0; i < 2; ++i)
     {

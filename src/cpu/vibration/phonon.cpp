@@ -35,7 +35,7 @@ PhononResult Phonon::run(cpu::Frame& unit)
         step_once(d);
 
     // All rows are complete. Restore R0 and finalize without another force solve.
-    using Phase = ATV::vib::Phase;
+    using ATV::vib::Phase;
     for (const auto phase : {Phase::displace, Phase::diagonalize, Phase::thermochem, Phase::end_of_step})
         this->backend_->step_stage(ATV::slot_of(phase), n_disp);
     teardown_pass();

@@ -39,7 +39,7 @@ namespace
 class CountingForce : public cpu::Potential
 {
   public:
-    std::string name() const override { return "counting_force"; }
+    [[nodiscard]] std::string name() const override { return "counting_force"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         ++calls_;
@@ -47,7 +47,7 @@ class CountingForce : public cpu::Potential
         if (fail_)
             throw std::runtime_error("failed displacement");
     }
-    int calls() const { return calls_; }
+    [[nodiscard]] int calls() const { return calls_; }
     void fail() { fail_ = true; }
 
   private:
