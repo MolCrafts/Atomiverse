@@ -31,6 +31,7 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
     const int n = pack.n_ao_cart();
     const int natm = static_cast<int>(pack.atoms.size());
     const ShellBlockPairList list{pack, 0.0};
+    const native::internal::RysDerivativePairs derivatives{list};
     const int pairs = static_cast<int>(list.pairs.size());
     Density total;
     if (pb)
@@ -62,8 +63,7 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
                     continue;
                 const auto size = static_cast<std::size_t>(a.n_cart) * b.n_cart * c.n_cart * d.n_cart;
                 tile.assign(9 * size, 0.);
-                native::internal::rys_eri_block_deriv_abc(a, b, c, d, tile.data(), tile.data() + 3 * size,
-                                                          tile.data() + 6 * size);
+                derivatives.accumulate_abc(left, right, tile.data(), tile.data() + 3 * size, tile.data() + 6 * size);
                 // Translation gives dD = -dA-dB-dC. Sum coincident centers
                 // before scattering so the cancellation is local to the tile.
                 for (int center = 0; center < 4; ++center)
