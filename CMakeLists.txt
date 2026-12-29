@@ -40,18 +40,10 @@ option(
     OFF
 )
 if(ATV_BUILD_CUDA)
-    # `native` works only when configure and compile run on the target GPU
-    # node, so name the arch for a login node or a cross build (90 for
-    # GH200). Set it before enable_language(CUDA): compiler detection caches
-    # the nvcc default (sm_75), and code for the wrong arch is compiled by
-    # the driver at the first kernel launch, which takes over 10 s.
-    if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-        if(DEFINED ENV{ATV_CUDA_ARCHITECTURES} AND NOT "$ENV{ATV_CUDA_ARCHITECTURES}" STREQUAL "")
-            set(CMAKE_CUDA_ARCHITECTURES "$ENV{ATV_CUDA_ARCHITECTURES}")
-        else()
-            set(CMAKE_CUDA_ARCHITECTURES "90;120")
-        endif()
-    endif()
+    # Before enable_language(CUDA): compiler detection caches the nvcc default
+    # (sm_75), and code for the wrong architecture is compiled by the driver at
+    # the first kernel launch, which takes over 10 s.
+    include(cmake/AtvCudaArchitectures.cmake)
     enable_language(CUDA)
     # CUDA sources that include xtensor (through cpu/frame/frame.h) need C++20 too:
     # nvcc cannot parse GCC 13's `<concepts>` at -std=c++17.
@@ -1541,9 +1533,11 @@ target_link_libraries(
 # used in cpu/scf/xc_grid_engine.h, does not compile with it
 # (xtensor-stack/xtensor#2929).
 #
-# -march=native enables NEON on ARM64 and AVX2/AVX-512 on x86-64; NVCC must
-# not see it.
-target_compile_options(atomiverse PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-march=native>)
+# "native" enables NEON on ARM64 and AVX2/AVX-512 on x86-64, for the CPU that
+# builds. A build that moves to other CPUs, such as a container image, names an
+# older one. NVCC must not see the flag.
+set(ATV_CPU_ARCH "native" CACHE STRING "CPU that the C++ code is compiled for (-march)")
+target_compile_options(atomiverse PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-march=${ATV_CPU_ARCH}>)
 
 # Floating point is strict: no -ffast-math for the library. A force kernel
 # may opt in alone, through set_source_files_properties, when a measured gain
