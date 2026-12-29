@@ -94,7 +94,7 @@ scf.casscf,post-hf/casscf,PySCF,
 scf.casscf-gradient,post-hf/casscf-analytic-gradient,PySCF,
 scf.cc2,post-hf/cc2,PySCF,
 scf.ccsd,post-hf/ccsd,PySCF,
-scf.ccsd-density,post-hf/ccsd-one-and-two-body-densities,PySCF,
+scf.ccsd-density,post-hf/ccsd-one-and-two-body-densities,PySCF,--size 9 --threads 1
 scf.ccsd-t,post-hf/ccsd-t,PySCF,
 scf.cis,excited-states/cis-tda-rhf,PySCF,
 scf.cis-gradient,excited-states/cis-tda-analytic-forces,PySCF,
