@@ -64,6 +64,30 @@ void validate_coulomb_weights(double s12, double s13, double s14)
         throw nb::value_error("Coulomb shell weights must be finite");
 }
 
+void bind_angle_cosine_shift(nb::module_& m)
+{
+    using Shift = cpu::AngleCosineShift;
+    nb::class_<Shift, cpu::Component>(
+        m, "AngleCosineShift",
+        "Displaced cosine on two nonzero minimum-image legs. Index scale (run energy units) and theta0 "
+        "(radians) by raw angle type_id. For d = theta - theta0, shift uses -scale/2 (1 + cos d), "
+        "delta uses scale (1 - cos d). Both floor sin(theta) at 0.001 in the force denominator, "
+        "and shift also floors it in the energy.")
+        .def(
+            "__init__",
+            [](Shift* p, std::vector<double> scale, std::vector<double> theta0, const std::string& convention) {
+                if (convention != "shift" && convention != "delta")
+                    throw std::invalid_argument("CosineShift: convention must be 'shift' or 'delta'");
+                new (p) Shift(std::move(scale), std::move(theta0),
+                              convention == "shift" ? Shift::Convention::shift : Shift::Convention::delta);
+            },
+            nb::arg("scale"), nb::arg("theta0"), nb::arg("convention") = "shift")
+        .def_prop_ro("scale", &Shift::scale)
+        .def_prop_ro("theta0", &Shift::theta0)
+        .def_prop_ro("convention",
+                     [](const Shift& p) { return p.convention() == Shift::Convention::shift ? "shift" : "delta"; });
+}
+
 void bind_ewald_group_group(nb::module_& m)
 {
     using Group = cpu::EwaldGroupGroup;
@@ -1320,26 +1344,7 @@ void bind_potentials(nb::module_& m)
             "finite tables. K includes the half factor. Forces use the "
             "minimum image of each leg and a sine floor of 0.001.");
 
-    using Shift = cpu::AngleCosineShift;
-    nb::class_<Shift, cpu::Component>(
-        m, "AngleCosineShift",
-        "Displaced cosine on two nonzero minimum-image legs. Index scale (run energy units) and theta0 "
-        "(radians) by raw angle type_id. For d = theta - theta0, shift uses -scale/2 (1 + cos d), "
-        "delta uses scale (1 - cos d). Both floor sin(theta) at 0.001 in the force denominator, "
-        "and shift also floors it in the energy.")
-        .def(
-            "__init__",
-            [](Shift* p, std::vector<double> scale, std::vector<double> theta0, const std::string& convention) {
-                if (convention != "shift" && convention != "delta")
-                    throw std::invalid_argument("CosineShift: convention must be 'shift' or 'delta'");
-                new (p) Shift(std::move(scale), std::move(theta0),
-                              convention == "shift" ? Shift::Convention::shift : Shift::Convention::delta);
-            },
-            nb::arg("scale"), nb::arg("theta0"), nb::arg("convention") = "shift")
-        .def_prop_ro("scale", &Shift::scale)
-        .def_prop_ro("theta0", &Shift::theta0)
-        .def_prop_ro("convention",
-                     [](const Shift& p) { return p.convention() == Shift::Convention::shift ? "shift" : "delta"; });
+    bind_angle_cosine_shift(m);
 
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
         m, "AngleCosineSquared",
