@@ -46,7 +46,7 @@ class NeutralADC3
     [[nodiscard]] double triple(const Matrix& m, int p, int q, int r, int s) const;
     [[nodiscard]] Matrix expand(const double* x) const;
     void ladders(const double* x, double* y, Matrix* intermediate) const;
-    void contract_pair_density(const Matrix& density, Matrix& lift, const std::vector<int>& charges);
+    void contract_pair_density(const Matrix& density, Matrix& lift, const std::vector<int>& charges, int start);
     void singles_block(const Matrix& g, const Matrix& first_order, const Matrix& amplitudes, const Matrix& u1,
                        const Matrix& wt, const std::vector<int>& charges);
 };

@@ -288,7 +288,7 @@ void NeutralADC3::ladders(const double* x, double* y, Matrix* intermediate) cons
     }
 }
 
-void NeutralADC3::contract_pair_density(const Matrix& density, Matrix& lift, const std::vector<int>& charges)
+void NeutralADC3::contract_pair_density(const Matrix& density, Matrix& lift, const std::vector<int>& charges, int start)
 {
     // F(pr,sq) = sum_kb W(pb,rk) G(bs,kq). All three ordered pairs pr,
     // kb and sq carry the same charge difference. One product per
@@ -412,7 +412,7 @@ void NeutralADC3::singles_block(const Matrix& g, const Matrix& first_order, cons
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ns, ns, ns, -1., &first_order(start, start), m, crossed.data(),
                 ns, 0., a_.data(), ns);
 
-    contract_pair_density(G, lift, charges);
+    contract_pair_density(G, lift, charges, start);
     const auto commutator = [&](int p, int q, int r, int s) {
         double v = 0.;
         if (q == s)
