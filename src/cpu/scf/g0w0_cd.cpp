@@ -147,27 +147,87 @@ void ContourScreening::imaginary(double nu, std::span<double> values) const
     }
 }
 
-Complex ContourScreening::residue(int pair, double energy, double mu, double pole, double eta) const
+// Write h = gap - iη, z = (u + iη)², S = diag(2√h). The broadened
+// response is 4h/(z - h²), so (D⁻¹ - G)⁻¹ = S (zI - H)⁻¹ S with
+// H = diag(h²) + S G S. Factor -H = Q T Q† once in O(n³). The unitary
+// Schur basis also works for clustered or defective eigenvalues.
+void ContourScreening::factor_residues(double eta)
+{
+    factored_eta_.reset();
+    const int n = static_cast<int>(gaps_.size());
+    scale_.resize(n);
+    schur_.resize(gram_.size());
+    vectors_.resize(gram_.size());
+    diagonal_.resize(n);
+    source_.resize(2 * n);
+    projected_.resize(2 * n);
+    for (int i = 0; i < n; ++i)
+    {
+        const Complex h(gaps_[i], -eta);
+        scale_[i] = 2.0 * std::sqrt(h);
+        const auto offset = static_cast<std::size_t>(i) * n;
+        for (int j = 0; j <= i; ++j)
+        {
+            const Complex entry = -scale_[i] * gram_(i, j) * scale_[j];
+            schur_[offset + j] = entry;
+            schur_[static_cast<std::size_t>(j) * n + i] = entry;
+        }
+        schur_[offset + i] -= h * h;
+    }
+    const int length = 64 * n;
+    std::vector<Complex> work(length);
+    std::vector<double> real_work(n);
+    int selected = 0;
+    int info = 0;
+    zgees_("V", "N", nullptr, &n, reinterpret_cast<double*>(schur_.data()), &n, &selected,
+           reinterpret_cast<double*>(diagonal_.data()), reinterpret_cast<double*>(vectors_.data()), &n,
+           reinterpret_cast<double*>(work.data()), &length, real_work.data(), nullptr, &info);
+    if (info != 0)
+        throw std::runtime_error("G0W0: real-axis Schur decomposition failed");
+    factored_eta_ = eta;
+}
+
+Complex ContourScreening::residue(int pair, double energy, double mu, double pole, double eta)
 {
     if (!(std::min(energy, mu) < pole && pole < std::max(energy, mu)))
         return {};
     const int n = static_cast<int>(pairs_.shape(0));
     const int t = static_cast<int>(gaps_.size());
     const double u = std::abs(pole - energy);
-    const auto response = [u, eta](double d) { return 2.0 * (1.0 / Complex(u - d, 2 * eta) - 1.0 / (u + d)); };
-    const bool reduced = gram_.size() != 0;
-    std::vector<Complex> mat(static_cast<std::size_t>(n) * n);
-    if (reduced)
+    const double* b = pairs_.data() + static_cast<std::size_t>(pair) * n;
+    constexpr int nrhs = 1;
+    if (gram_.size() != 0)
     {
+        if (factored_eta_ != eta)
+            factor_residues(eta);
+        // O(n²) per pole. Project both S b and its conjugate because the
+        // quadratic form uses an ordinary transpose even for complex S.
+        const Complex shift(u, eta);
         for (int i = 0; i < n; ++i)
         {
-            auto* column = mat.data() + static_cast<std::size_t>(i) * n;
-            column[i] = 1.0 / response(gaps_[i]) - gram_(i, i);
-            for (int j = i + 1; j < n; ++j)
-                column[j] = -gram_(j, i);
+            source_[i] = scale_[i] * b[i];
+            source_[n + i] = std::conj(source_[i]);
+            const Complex pivot = diagonal_[i] + shift * shift;
+            if (pivot == Complex{})
+                throw std::runtime_error("G0W0: singular real-axis shift");
+            schur_[static_cast<std::size_t>(i) * n + i] = pivot;
         }
+        constexpr double alpha[2] = {1, 0};
+        constexpr double zero[2] = {};
+        constexpr int columns = 2;
+        zgemm_("C", "N", &n, &columns, &n, alpha, reinterpret_cast<const double*>(vectors_.data()), &n,
+               reinterpret_cast<const double*>(source_.data()), &n, zero, reinterpret_cast<double*>(projected_.data()),
+               &n);
+        ztrsm_("L", "U", "N", "N", &n, &nrhs, alpha, reinterpret_cast<const double*>(schur_.data()), &n,
+               reinterpret_cast<double*>(projected_.data()), &n);
+        Complex value{};
+        for (int i = 0; i < n; ++i)
+            value += std::conj(projected_[n + i]) * projected_[i];
+        return energy > mu ? value : -value;
     }
-    else
+
+    const auto response = [u, eta](double d) { return 2.0 * (1.0 / Complex(u - d, 2 * eta) - 1.0 / (u + d)); };
+    std::vector<Complex> mat(static_cast<std::size_t>(n) * n);
     {
         RealMatrix weighted = RealMatrix::from_shape(x_.shape());
         RealMatrix part = RealMatrix::from_shape({pairs_.shape(0), pairs_.shape(0)});
@@ -188,12 +248,10 @@ Complex ContourScreening::residue(int pair, double energy, double mu, double pol
             mat[static_cast<std::size_t>(j) * n + j] += 1;
     }
     // Complex symmetric (ordinary transpose). Pivoted LDLᵀ, one RHS.
-    const double* b = pairs_.data() + static_cast<std::size_t>(pair) * n;
     std::vector<Complex> rhs(b, b + n);
     std::vector<int> pivots(n);
     const int length = 64 * n;
     std::vector<Complex> work(length);
-    constexpr int nrhs = 1;
     int info = 0;
     zsysv_("L", &n, &nrhs, reinterpret_cast<double*>(mat.data()), &n, pivots.data(),
            reinterpret_cast<double*>(rhs.data()), &n, reinterpret_cast<double*>(work.data()), &length, &info);
@@ -201,7 +259,7 @@ Complex ContourScreening::residue(int pair, double energy, double mu, double pol
         throw std::runtime_error("G0W0: real-axis factorization failed");
     Complex value{};
     for (int j = 0; j < n; ++j)
-        value += b[j] * (rhs[j] - (reduced ? 0 : b[j]));
+        value += b[j] * (rhs[j] - b[j]);
     return energy > mu ? value : -value;
 }
 } // namespace internal
@@ -333,7 +391,7 @@ std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals) con
     if (orbitals.size() > static_cast<std::size_t>(std::numeric_limits<int>::max() / m))
         throw std::length_error("G0W0: too many target pairs");
     const auto grid = frequencies(nw_);
-    const auto w = screening(mf_->integral_view_(), c, eps, occ, orbitals);
+    auto w = screening(mf_->integral_view_(), c, eps, occ, orbitals);
     const auto pairs = orbitals.size() * m;
     std::vector<double> cache(pairs * nw_);
     for (int j = 0; j < nw_; ++j)

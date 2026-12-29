@@ -3,6 +3,7 @@
 #pragma once
 
 #include <complex>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -22,9 +23,14 @@ class ContourScreening
     void imaginary(double nu, std::span<double> values) const;
 
     /// Signed residue [Ha] for a single pair, zero outside the open contour.
-    [[nodiscard]] std::complex<double> residue(int pair, double energy, double mu, double pole, double eta) const;
+    [[nodiscard]] std::complex<double> residue(int pair, double energy, double mu, double pole, double eta);
 
   private:
+    using Complex = std::complex<double>;
+    void factor_residues(double eta);
+
+    std::optional<double> factored_eta_;
+    std::vector<Complex> scale_, schur_, vectors_, diagonal_, source_, projected_;
     std::vector<double> gaps_;
     RealMatrix x_;
     RealMatrix gram_;

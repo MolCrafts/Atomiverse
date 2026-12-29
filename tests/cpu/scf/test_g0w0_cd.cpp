@@ -62,8 +62,8 @@ TEST(ContourScreening, ImaginaryContractsScreenedPairs)
 TEST(ContourScreening, ResidueIncludesOnlyResonantBroadeningAndContourSign)
 {
     using Complex = std::complex<double>;
-    const internal::ContourScreening reduced({{1.}, {2.}}, {{3.}, {-1.}}, {2.});
-    const internal::ContourScreening direct({{1., 1.}, {2., 2.}}, {{3.}, {-1.}}, {2., 3.});
+    internal::ContourScreening reduced({{1.}, {2.}}, {{3.}, {-1.}}, {2.});
+    internal::ContourScreening direct({{1., 1.}, {2., 2.}}, {{3.}, {-1.}}, {2., 3.});
     // u=1, 2η=1. For d=2 the resonant term is -1-i and the other is -2/3.
     const Complex r(-1. - 2. / 3, -1.);
     const Complex total = r + Complex(-4. / 5 - 0.5, -2. / 5);
@@ -71,9 +71,25 @@ TEST(ContourScreening, ResidueIncludesOnlyResonantBroadeningAndContourSign)
     EXPECT_LT(std::abs(direct.residue(0, -2, 0, -1, 0.5) + total / (1. - 5. * total)), 1e-13);
 }
 
+TEST(ContourScreening, ResidueShiftsCoupledTransitionsAndRefactorsForNewBroadening)
+{
+    using Complex = std::complex<double>;
+    // Two parallel transitions with different gaps, now in transition space.
+    // Sherman–Morrison gives the same scalar contraction as above.
+    internal::ContourScreening w({{1., 1.}, {2., 2.}, {0., 0.}}, {{3.}, {-1.}, {0.}}, {2., 3.});
+    for (double eta : {0.5, 0.01})
+    {
+        for (double u : {1., 2., 3.})
+        {
+            const Complex r = 2. / Complex(u - 2, 2 * eta) - 2. / (u + 2) + 2. / Complex(u - 3, 2 * eta) - 2. / (u + 3);
+            EXPECT_LT(std::abs(w.residue(0, u + 1, 0, 1, eta) - r / (1. - 5. * r)), 1e-13);
+        }
+    }
+}
+
 TEST(ContourScreening, ResidueExcludesEndpointsAndExterior)
 {
-    const internal::ContourScreening w({{1.}, {2.}}, {{3.}, {-1.}}, {2.});
+    internal::ContourScreening w({{1.}, {2.}}, {{3.}, {-1.}}, {2.});
     for (double pole : {-1., 0., 2., 3.})
         EXPECT_EQ(w.residue(0, 2, 0, pole, 0.5), std::complex<double>{});
 }
