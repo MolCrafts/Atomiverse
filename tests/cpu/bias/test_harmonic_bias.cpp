@@ -41,6 +41,22 @@ TEST(HarmonicBias, ConstructorRejectsInvalidWindows)
     }
 }
 
+TEST(HarmonicBias, LaunchRejectsUndefinedCoordinateEvenInsideAnOpenWindow)
+{
+    struct Undefined : cpu::bias::DistanceCV
+    {
+        using DistanceCV::DistanceCV;
+        double evaluate(const cpu::Frame&, double*) const override { return std::numeric_limits<double>::quiet_NaN(); }
+    };
+    cpu::Frame f(2);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_tag)[1] = 2;
+    cpu::Context ctx;
+    cpu::bias::HarmonicBias bias(std::make_unique<Undefined>(1, 2), 2, 1, std::nullopt);
+    bias.build({ctx, f});
+    EXPECT_THROW(bias.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
 TEST(HarmonicBias, LaunchClearsViolationAtBothWallsAndPreservesOtherContributions)
 {
     cpu::Frame f(2);

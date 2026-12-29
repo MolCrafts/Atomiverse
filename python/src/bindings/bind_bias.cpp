@@ -86,7 +86,7 @@ void bind_bias(nb::module_& m)
         "The energy is k/2 times the squared distance outside the allowed interval. "
         "Use finite positive k in run energy per squared CV unit. Torsion differences are unwrapped. "
         "Use angstroms for RMSD.");
-    auto bind_window = [&harmonic]<class CV>() {
+    auto bind_window = [&harmonic]<class CV> {
         using Bound = std::optional<double>;
         harmonic.def("__init__", &init_bias<HarmonicBias, CV, double, double>, "cv"_a, "k"_a, "center"_a)
             .def("__init__", &init_bias<HarmonicBias, CV, double, Bound, Bound>, "cv"_a, "k"_a, nb::kw_only(),

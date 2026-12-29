@@ -108,12 +108,18 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
         auto* output = need_gradient ? grad_.data() : nullptr;
         last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true) : cv_->evaluate(f, output);
     }
+    if (!std::isfinite(last_cv_))
+        throw std::runtime_error("HarmonicBias: nonfinite collective variable");
     // Signed distance to the allowed interval. At most one wall acts.
     double d = 0.0;
     if (lower_ && last_cv_ < *lower_)
+    {
         d = last_cv_ - *lower_;
+    }
     else if (upper_ && last_cv_ > *upper_)
+    {
         d = last_cv_ - *upper_;
+    }
     last_u_ = 0.5 * k_ * d * d;
     if (d == 0.0)
         return;
