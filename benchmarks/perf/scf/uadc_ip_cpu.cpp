@@ -3,6 +3,8 @@
 /// PySCF 2.15.1 UHF + UADC.kernel(nroots=3), MINAO, one core per water.
 /// No transition properties, approximate transition moments enabled.
 /// UHF thresholds 1e-11 Ha and 1e-10, ADC residual threshold 1e-11 Ha.
+/// Best of five alternating runs after warm-up on AMD EPYC 9655 (69 atoms, one thread).
+/// Native 11.6942 s, public Python 10.8898 s, PySCF 97.9641 s.
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "water_chain.h"
