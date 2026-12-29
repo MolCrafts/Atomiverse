@@ -603,7 +603,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
     if (profile)
         profile->workspace_s = elapsed_ms(start) * .001;
     const int buckets = static_cast<int>(pair_buckets_.size());
-    int bucket_row = 0, column = 0;
+    int bucket_row = 0;
+    int column = 0;
     std::size_t ordinal = 0;
     const auto schedule_panel = [&] {
         const auto begin = profile ? LogClock::now() : LogClock::time_point{};
@@ -641,6 +642,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
         const auto worker_start = LogClock::now();
         if (stats)
             stats->threads = omp_get_num_threads();
+        // NOLINTNEXTLINE(readability-function-cognitive-complexity): keep the screened quartet kernel and its tile views together
         const auto contract = [&](std::size_t task) {
             const auto ids = direct_tasks_[task];
             const auto& bra_bucket = pair_buckets_[ids[0]];
@@ -814,7 +816,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
         };
         // Both implicit barriers protect the shared queue. Workers keep their
         // partial tiles until the last panel, even if the team is undersubscribed.
-        bool more;
+        bool more = false;
         do
         {
 #pragma omp single

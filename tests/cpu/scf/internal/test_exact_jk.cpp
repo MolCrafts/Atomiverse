@@ -1069,10 +1069,15 @@ TEST(ExactJK, ComputeStreamsMultiplePanelsWithIndependentExchangeOrientations)
     internal::ExactJK jk;
     jk.prepare(ints.view(), 0.);
     RealMatrix p = xt::zeros<double>({n, n});
-    RealMatrix j, k, kt, scaled;
+    RealMatrix j;
+    RealMatrix k;
+    RealMatrix kt;
+    RealMatrix scaled;
     for (int i = 0; i < n; i += stride)
+    {
         for (int q = 0; q < n; q += stride)
             p(i, q) = 1.;
+    }
     p(1, n - 2) = 1.;
     const RealMatrix pt = xt::transpose(p);
     const internal::JKRequest requests[] = {{&p, &j, &k}, {&pt, nullptr, &kt}, {&p, nullptr, &scaled, -.5}};

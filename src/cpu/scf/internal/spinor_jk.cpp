@@ -16,8 +16,8 @@ SpinorJK::SpinorJK(const IntegralView& ints)
     const auto n = static_cast<std::size_t>(ints.n_basis);
     for (auto& p : densities_)
         p.resize({n, n});
-    j_ = zeros(2 * n, 2 * n);
-    k_ = zeros(2 * n, 2 * n);
+    j_ = zeros(2 * ints.n_basis, 2 * ints.n_basis);
+    k_.resize(j_.shape());
 }
 
 void SpinorJK::step(const ComplexMatrix& density)

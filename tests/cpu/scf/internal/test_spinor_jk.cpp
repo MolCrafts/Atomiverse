@@ -14,26 +14,22 @@ using namespace ATV;
 using namespace ATV::cpu::scf;
 namespace spin = ATV::cpu::scf::internal;
 
-class SpinorJKTest : public ::testing::Test
+cpu::Frame hcl()
 {
-  protected:
     cpu::Frame frame{2};
+    frame.span(kAtom_atomic_number)[0] = 17;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_z)[1] = 1.275;
+    return frame;
+}
 
-    SpinorJKTest()
-    {
-        frame.span(kAtom_atomic_number)[0] = 17;
-        frame.span(kAtom_atomic_number)[1] = 1;
-        frame.span(kAtom_z)[1] = 1.275;
-    }
-};
-
-TEST_F(SpinorJKTest, StepMatchesDirectComplexBlocksAndIncrements)
+TEST(SpinorJK, StepMatchesDirectComplexBlocksAndIncrements)
 {
     // PySCF 2.15.1 GHF.get_jk(hermi=1), max_memory=0, direct_scf_tol=1e-13,
     // HCl 1.275 Å, Cartesian 6-31G*. For zero-based i,j and t=1,2 take the
     // Hermitian part of ((7i+11j+tij+3t)%29-14 + i_unit*((13i+5j+2tij+t)%31-15))/128
     // in individually normalized AOs. Stored J,K and 0.5 Tr(P(J-K)) use the same basis.
-    spin::IntegralWorkspace pack(frame, BasisSet::Pople631Gs);
+    spin::IntegralWorkspace pack(hcl(), BasisSet::Pople631Gs);
     ASSERT_EQ(pack.n_basis, 21);
     ASSERT_EQ(pack.ERI.size(), 0u);
     spin::SpinorJK jk(pack.view());
@@ -41,7 +37,12 @@ TEST_F(SpinorJKTest, StepMatchesDirectComplexBlocksAndIncrements)
     EXPECT_EQ(jk.engine().cache_bytes(), 0u);
     atv_test::Reference pin("ghf_direct_spinor");
     const int n = pack.n_basis;
-    RealMatrix pr, pi, jr, ji, kr, ki;
+    RealMatrix pr;
+    RealMatrix pi;
+    RealMatrix jr;
+    RealMatrix ji;
+    RealMatrix kr;
+    RealMatrix ki;
     double energy = 0.;
     auto density = spin::zeros(2 * n, 2 * n);
     const auto weight = [&](int i, int j) { return 1. / std::sqrt(pack.S(i % n, i % n) * pack.S(j % n, j % n)); };
@@ -67,17 +68,19 @@ TEST_F(SpinorJKTest, StepMatchesDirectComplexBlocksAndIncrements)
     {
         pin(pr, pi, jr, ji, kr, ki, energy);
         for (int i = 0; i < 2 * n; ++i)
+        {
             for (int j = 0; j < 2 * n; ++j)
                 density(i, j) = weight(i, j) * std::complex<double>(pr(i, j), pi(i, j));
+        }
         check(jk);
     }
     spin::SpinorJK fresh(pack.view());
     check(fresh);
 }
 
-TEST_F(SpinorJKTest, StepRejectsInvalidDensities)
+TEST(SpinorJK, StepRejectsInvalidDensities)
 {
-    spin::IntegralWorkspace pack(frame, BasisSet::Pople631Gs);
+    spin::IntegralWorkspace pack(hcl(), BasisSet::Pople631Gs);
     spin::SpinorJK jk(pack.view());
     const int m = 2 * pack.n_basis;
     EXPECT_THROW(jk.step(spin::zeros(m, m - 1)), std::invalid_argument);
@@ -90,11 +93,11 @@ TEST_F(SpinorJKTest, StepRejectsInvalidDensities)
     EXPECT_THROW(jk.step(p), std::invalid_argument);
 }
 
-TEST_F(SpinorJKTest, ConstructorRequiresShellsWithoutStoredIntegrals)
+TEST(SpinorJK, ConstructorRequiresShellsWithoutStoredIntegrals)
 {
     spin::IntegralWorkspace empty;
     EXPECT_THROW(spin::SpinorJK{empty.view()}, std::invalid_argument);
-    spin::IntegralWorkspace dense(frame, BasisSet::Pople631Gs, 0, true);
+    spin::IntegralWorkspace dense(hcl(), BasisSet::Pople631Gs, 0, true);
     EXPECT_THROW(spin::SpinorJK{dense.view()}, std::invalid_argument);
 }
 } // namespace

@@ -108,6 +108,8 @@ TEST(ComplexGHF, ConstructorRejectsInvalidResidualTolerance)
 {
     for (const double value :
          {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
         EXPECT_THROW((cpu::scf::ComplexGHF{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true, value}),
                      std::invalid_argument);
+    }
 }

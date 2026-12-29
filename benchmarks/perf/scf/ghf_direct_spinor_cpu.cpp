@@ -29,7 +29,9 @@ ATV_PERF_CASE(s, {"scf.ghf-direct-spinor-cpu",
     prototype.box = cpu::Box::cubic(20. + 3.8 * side);
     for (int m = 0; m < count; ++m)
     {
-        const int x = m % side, y = (m / side) % side, z = m / (side * side);
+        const int x = m % side;
+        const int y = (m / side) % side;
+        const int z = m / (side * side);
         for (int h = 0; h < 2; ++h)
         {
             const int i = 2 * m + h;
@@ -58,7 +60,9 @@ ATV_PERF_CASE(s, {"scf.ghf-direct-spinor-cpu",
     s.check_invariant("frame_energy", std::abs(published - result.energy_ha), 1e-10, "Ha",
                       "Frame conversion to Hartree");
     if (count == 1)
+    {
         s.check_oracle("energy", result.energy_ha, -461.51187816282436, 1e-8, 0., "Ha",
                        "PySCF 2.15.1 contracted X2C-1e HCl");
+    }
 }
 } // namespace
