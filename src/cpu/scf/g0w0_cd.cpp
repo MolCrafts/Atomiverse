@@ -135,7 +135,9 @@ void ContourScreening::imaginary(double nu, std::span<double> values) const
         for (int j = 0; j < n; ++j)
             value += rhs(j, k) * rhs(j, k);
         if (reduced)
+        {
             value = -value;
+        }
         else
         {
             for (int j = 0; j < n; ++j)
@@ -254,6 +256,40 @@ internal::ContourScreening screening(const internal::IntegralView& view, const R
     }
     return {std::move(x), std::move(b), std::move(gaps)};
 }
+
+double secant_root(int p, double initial, const auto& residual)
+{
+    // Local secant branch. Divide by the larger residual to avoid
+    // overflow and require both a small step and a small final residual.
+    double x = initial;
+    double y = 1.0001 * x + (x < 0 ? -0.0001 : 0.0001);
+    double fx = residual(x);
+    double fy = residual(y);
+    if (std::abs(fy) < std::abs(fx))
+    {
+        std::swap(x, y);
+        std::swap(fx, fy);
+    }
+    for (int step = 0; step < 100 && fx != fy; ++step)
+    {
+        const bool larger = std::abs(fy) > std::abs(fx);
+        const double ratio = larger ? fx / fy : fy / fx;
+        const double next = (larger ? x - ratio * y : y - ratio * x) / (1 - ratio);
+        if (!std::isfinite(next))
+            break;
+        x = y;
+        fx = fy;
+        y = next;
+        fy = residual(y);
+        if (std::abs(y - x) <= 1e-11)
+        {
+            if (std::abs(fy) <= 1e-9)
+                return y;
+            break;
+        }
+    }
+    throw std::runtime_error("G0W0: unconverged contour root for orbital " + std::to_string(p));
+}
 } // namespace
 
 template <typename Method>
@@ -296,6 +332,7 @@ std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals, int
 
     const double mu = std::midpoint(eps(occ - 1), eps(occ));
     std::vector<double> roots;
+    roots.reserve(orbitals.size());
     for (std::size_t k = 0; k < orbitals.size(); ++k)
     {
         const int p = orbitals[k];
@@ -316,37 +353,7 @@ std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals, int
             }
             return energy - eps(p) - sigma.real();
         };
-        // Local secant branch. Divide by the larger residual to avoid
-        // overflow and require both a small step and a small final residual.
-        double x = eps(p) + (p < occ ? -0.01 : 0.01);
-        double y = 1.0001 * x + (x < 0 ? -0.0001 : 0.0001);
-        double fx = residual(x);
-        double fy = residual(y);
-        if (std::abs(fy) < std::abs(fx))
-        {
-            std::swap(x, y);
-            std::swap(fx, fy);
-        }
-        for (int step = 0; step < 100 && fx != fy; ++step)
-        {
-            const bool larger = std::abs(fy) > std::abs(fx);
-            const double ratio = larger ? fx / fy : fy / fx;
-            const double next = (larger ? x - ratio * y : y - ratio * x) / (1 - ratio);
-            if (!std::isfinite(next))
-                break;
-            x = y;
-            fx = fy;
-            y = next;
-            fy = residual(y);
-            if (std::abs(y - x) <= 1e-11)
-            {
-                if (std::abs(fy) <= 1e-9)
-                    roots.push_back(y);
-                break;
-            }
-        }
-        if (roots.size() != k + 1)
-            throw std::runtime_error("G0W0: unconverged contour root for orbital " + std::to_string(p));
+        roots.push_back(secant_root(p, eps(p) + (p < occ ? -0.01 : 0.01), residual));
     }
     return roots;
 }

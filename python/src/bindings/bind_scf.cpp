@@ -1491,7 +1491,7 @@ void bind_scf(nb::module_& m)
         MethodHandle<RHF>& rhf;
         bool linearized;
 
-        const RHF& reference() const
+        [[nodiscard]] const RHF& reference() const
         {
             if (!rhf.completed)
                 throw std::runtime_error("G0W0: no SCF result — call calc_energy(frame) first");
