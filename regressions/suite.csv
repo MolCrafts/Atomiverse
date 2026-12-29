@@ -181,6 +181,7 @@ potentials.gauss,force-fields/short-range-gaussian-wells
 potentials.lj-phonon-supplied-ifc,dft/fd-phonons-ω-q
 potentials.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability
+scf.rks-def2-mtzvp,hartree-fock/def2-mtzvp-orbital-basis
 scf.rks-provider,dft/external-cpu-xc-provider
 scf.uks-provider,dft/external-cpu-xc-provider
 potentials.aim,electrodes/aim-daim

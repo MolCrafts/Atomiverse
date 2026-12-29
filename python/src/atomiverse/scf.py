@@ -50,9 +50,13 @@ leaves the Frame and previous result unchanged. Projection preserves
 neutral atomic occupations even for ions, without rescaling the trace.
 
 For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
-before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
-entry keep all electrons. The default empty string uses the orbital
-basis default (automatic def2-ECP for MINIX and both def2-TZVPPD variants).
+before ``calc_energy(frame)`` to replace the tabulated cores. The empty string
+restores the basis default. MINIX and both def2-TZVPPD variants select def2-ECP.
+Spherical ``def2-mTZVP`` selects ``def2-ECP+Stuttgart-RSC``. H–Kr retain all
+electrons, Rb–La and Hf–Rn use def2-ECP, Ce–Yb and Th–Lr use Stuttgart
+RSC 1997 cores of 28 and 60 electrons. Lu and Fr–Ac are unavailable.
+A real heavy center requires its core even with an explicit override.
+``RKS("def2-mTZVP", "PBE")`` uses the orbitals alone from B97-3c.
 ``method.electron_count`` is zero before the first solve and reports
 the last determinant's electron count, including the effect of charge.
 
@@ -358,7 +362,7 @@ Cartesian ``STO-3G`` covers H through Ar (Z = 1–18). See the
 `HCl example <https://molcrafts.github.io/Atomiverse/tutorial/ch04-basis-sets/#hcl-in-sto-3g>`_.
 
 ``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``MINIX``, ``def2-SVP``, ``def2-mTZVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
 ``aug-cc-pVDZ``, ``cc-pVDZ``;
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
