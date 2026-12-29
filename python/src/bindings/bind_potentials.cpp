@@ -938,9 +938,8 @@ void bind_potentials(nb::module_& m)
         });
         cls.def_prop_ro(
                "lambda_", [](const Params& p) { return p.coupling; }, "Dimensionless coupling in [0, 1].")
-            .def_prop_ro(
-                "cross_only", [](const Params& p) { return p.cross_only; },
-                "Couple only unlike atoms.group_mask labels (1 or 2), keeping like pairs hard.")
+            .def_ro("cross_only", &Params::cross_only,
+                    "Couple only unlike atoms.group_mask labels (1 or 2), keeping like pairs hard.")
             .def("set_lambda", &Params::set_lambda, nb::arg("lambda_"),
                  "Set the dimensionless coupling, in [0, 1] and below 1 when p < 1, between runs.")
             .def(
