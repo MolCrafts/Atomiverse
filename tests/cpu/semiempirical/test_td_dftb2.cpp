@@ -4,6 +4,7 @@
 #include "../../../src/cpu/semiempirical/td_dftb.h"
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -75,7 +76,7 @@ TEST(RealCasida, SolveRealCasidaProjectsOnlyTheFrontierPair)
     // Two spectator orbitals flank an S-orthonormal pair (1,1)/√3 and
     // (1,-1) at overlap 1/2. Mulliken charges are ±1/√3. For F = I eV
     // and D = 3 eV the sole squared root is 3² + 4 × 3 × 2/3 = 17 eV².
-    const double c = 1. / std::sqrt(3.);
+    constexpr double c = std::numbers::inv_sqrt3;
     const cpu::linalg::RealMatrix overlap = {{1., 0., 0., 0.}, {0., 1., .5, 0.}, {0., .5, 1., 0.}, {0., 0., 0., 1.}};
     const cpu::linalg::RealMatrix coefficients = {
         {1., 0., 0., 0.}, {0., c, 1., 0.}, {0., c, -1., 0.}, {0., 0., 0., 1.}};
