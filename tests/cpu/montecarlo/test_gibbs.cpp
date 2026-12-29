@@ -109,10 +109,15 @@ struct RejectPopulation : cpu::Potential
 {
     [[nodiscard]] std::string name() const override { return "reject_population"; }
     [[nodiscard]] bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         if (ctx.frame.nlocal() == 2)
+        {
+            // The first draw inserts tag 11 after the original owner, tag 22.
+            EXPECT_EQ(ctx.frame.meta.get(cpu::kTagIndex).at(11), 1);
             throw std::runtime_error("trial population");
+        }
     }
 };
 

@@ -84,6 +84,7 @@ class Gibbs final : private MC
 
     std::array<Evaluate, 2> plans_;
     std::array<bool, 2> has_list_{};
+    std::array<bool, 2> needs_tag_index_{};
     std::array<Frame, 2> state_;
     Transfer move_{};
     BigInt batch_accepts_ = 0;

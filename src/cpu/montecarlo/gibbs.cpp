@@ -197,7 +197,8 @@ void Gibbs::score()
     {
         auto& frame = state_[box];
         frame.set_nghost(0);
-        index_owners(frame);
+        if (needs_tag_index_[box])
+            index_owners(frame);
         plans_[box].run(frame);
         if (!std::isfinite(frame.meta.get(kEnergy)))
             throw std::runtime_error("Gibbs evaluator returned nonfinite energy");
@@ -246,8 +247,11 @@ void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
     const auto next = validate(a, b);
     if (!is_built())
     {
-        for (auto& plan : plans_)
-            plan.build();
+        for (int box = 0; box < 2; ++box)
+        {
+            plans_[box].build();
+            needs_tag_index_[box] = plans_[box].requires_tag_index();
+        }
         build();
     }
 
