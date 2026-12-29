@@ -112,7 +112,7 @@ TEST(LJSFDipoleSFKernel, EvaluateApproachToCommonCutoff)
 
 TEST(LJSFDipoleSFKernel, EvaluateIndependentWeightsAndCutoffs)
 {
-    // At the shorter cutoff only the longer interaction survives, exactly
+    // At the shorter cutoff only the longer interaction survives,
     // so independent weights rescale these two contributions separately.
     const Vec3 d{2.5, 0, 0};
     const LJSFDipoleSFKernel both(0.73, 1, 3, 3);

@@ -37,8 +37,10 @@ class LJSFDipoleSFKernel
         if (!std::isfinite(epsilon) || epsilon < 0 || !std::isfinite(lj_.sigma_sq) || sigma <= 0 || lj_.sigma_sq == 0 ||
             !std::isfinite(lj_.cutoff_sq) || lj_cut <= 0 || lj_.cutoff_sq == 0 || !std::isfinite(coul_sq_) ||
             coul_cut <= 0 || coul_sq_ == 0)
+        {
             throw std::invalid_argument(
                 "LJSFDipoleSF needs finite epsilon >= 0, sigma > 0 and positive finite cutoffs");
+        }
         inv_coul_ = 1 / coul_cut;
         const auto edge = lj_.raw(lj_.cutoff_sq, 0.0, 0.0);
         lj_.v_shift = edge.energy;
