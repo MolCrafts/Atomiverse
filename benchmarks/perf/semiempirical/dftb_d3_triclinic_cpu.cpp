@@ -37,9 +37,10 @@ ATV_PERF_CASE(s, {"semiempirical.dftb-d3-triclinic-cpu",
     for (int a = 0; a < frame.nlocal(); ++a)
     {
         const int copy = a / 16;
+        const int i = copy / (n * n);
         const auto& [x, y, z] = motif[a % 8];
         const bool second = a % 16 >= 8;
-        const double u = copy / (n * n) + (second ? .5 - y : x);
+        const double u = i + (second ? .5 - y : x);
         const double v = copy / n % n + (second ? x : .5 + y);
         const double w = copy % n + (second ? -z : z);
         frame.span(kAtom_atomic_number)[a] = species[a % 8];

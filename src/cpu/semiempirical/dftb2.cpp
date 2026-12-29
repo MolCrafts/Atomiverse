@@ -424,6 +424,63 @@ void DFTB2::Workspace::require_finite(bool want_forces, bool want_stress) const
     }
 }
 
+namespace
+{
+double checked_extent(const Frame& f)
+{
+    if (f.nlocal() < 1)
+        throw std::invalid_argument("DFTB2: empty frame");
+    double extent = 0.;
+    const std::array coordinates{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
+    for (const auto& component : coordinates)
+    {
+        for (int a = 0; a < f.nlocal(); ++a)
+        {
+            if (!std::isfinite(component[a]))
+                throw std::invalid_argument("DFTB2: non-finite coordinate");
+            extent = std::max<double>(extent, std::abs(component[a]));
+        }
+    }
+    return extent;
+}
+
+// Both sums borrow the same list. A standalone snapshot owns the wrapped
+// positions and their images until the last dispersion derivative is read.
+class PeriodicRows
+{
+  public:
+    PeriodicRows(const NeighborConsumer& method, const Frame& frame, double extent, const LaunchContext* mounted)
+        : reach_(method.neighbor_cutoff()), context_(mounted)
+    {
+        if (reach_ == 0.)
+            return;
+        if (!mounted)
+        {
+            // Pad only the candidate radius because the cell list has a strict distance bound.
+            const double pad = 16 * std::numeric_limits<StorageReal>::epsilon() * std::max(reach_, extent);
+            snapshot_.emplace(frame, reach_ + pad, NeighborListMode::Full);
+            context_ = &local_.emplace(snapshot_->context());
+            return;
+        }
+        // ScopedFrame converts coordinates but the list retains the parent's length unit.
+        const auto& runtime = mounted->runtime;
+        const auto* parent = runtime.exec.inherited_units;
+        reach_ = method.cutoff_conversion(parent ? *parent : runtime.units)(reach_);
+        const auto* list = runtime.md.full_pair_list;
+        if (!list || !(list->cutoff >= reach_))
+            throw std::runtime_error("DFTB2 requires a full NeighborList covering its cutoff");
+    }
+    [[nodiscard]] const LaunchContext* context() const { return context_; }
+    [[nodiscard]] double reach() const { return reach_; }
+
+  private:
+    double reach_;
+    const LaunchContext* context_;
+    std::optional<FramePairs> snapshot_;
+    std::optional<LaunchContext> local_;
+};
+} // namespace
+
 void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, const LaunchContext* mounted)
 {
     Runtime* host = mounted ? mounted->runtime.exec.runtime : nullptr;
@@ -449,17 +506,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     mutable_outer_status().reset();
     for (auto& component : workspace_->force)
         component.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
-    if (f.nlocal() < 1)
-        throw std::invalid_argument("DFTB2: empty frame");
-    const std::array coordinates{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
-    for (const auto& component : coordinates)
-    {
-        for (int a = 0; a < f.nlocal(); ++a)
-        {
-            if (!std::isfinite(component[a]))
-                throw std::invalid_argument("DFTB2: non-finite coordinate");
-        }
-    }
+    const double extent = checked_extent(f);
 
     const bool any_u = has_hubbard_u();
     const bool multi_k = beyond_gamma(k_points_);
@@ -501,42 +548,12 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + n_at_launch : nullptr;
 
-    // Both image sums use the same wrapped positions. A mounted list retains
-    // its parent length unit even while ScopedFrame converts coordinates.
-    std::optional<FramePairs> snapshot;
-    std::optional<LaunchContext> local;
-    const auto* pairs = mounted;
-    double reach = neighbor_cutoff();
-    if (reach > 0.)
-    {
-        if (mounted)
-        {
-            const auto& runtime = mounted->runtime;
-            const auto* parent = runtime.exec.inherited_units;
-            reach = cutoff_conversion(parent ? *parent : runtime.units)(reach);
-            const auto* list = runtime.md.full_pair_list;
-            if (!list || !(list->cutoff >= reach))
-                throw std::runtime_error("DFTB2 requires a full NeighborList covering its cutoff");
-        }
-        else
-        {
-            // The cell list has a strict distance bound. Pad only its candidate radius.
-            double extent = reach;
-            for (const auto& component : coordinates)
-            {
-                for (int a = 0; a < n_at_launch; ++a)
-                    extent = std::max<double>(extent, std::abs(component[a]));
-            }
-            const double pad = 16 * std::numeric_limits<StorageReal>::epsilon() * extent;
-            local.emplace(snapshot.emplace(f, reach + pad, NeighborListMode::Full).context());
-            pairs = &*local;
-        }
-    }
+    const PeriodicRows rows(*this, f, extent, mounted);
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
         std::optional<internal::DftbImages> images;
         if (lattice_bc)
-            images.emplace(*pairs, reach);
+            images.emplace(*rows.context(), rows.reach());
         if (want_forces && !host)
             w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
@@ -576,7 +593,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     {
         if (dispersion_->periodic)
             open.reset(); // Mounted image displacements use wrapped owned rows.
-        e_disp_ = w.add_dispersion(f, *dispersion_, want_forces, want_stress, pairs);
+        e_disp_ = w.add_dispersion(f, *dispersion_, want_forces, want_stress, rows.context());
         set_energy_ev_(energy_ev_() + e_disp_);
     }
 

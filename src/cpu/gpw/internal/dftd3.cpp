@@ -942,11 +942,8 @@ const D3Result& D3PeriodicWorkspace::evaluate(const LaunchContext& ctx, std::spa
         (atm && atm->images.size() != species.size()))
         throw std::runtime_error("Periodic D3 atom count changed, rebuild DFTB2");
 
-    for (const int element : species)
-    {
-        if (element < 1 || element > dispersion::kMaxElem)
-            throw std::invalid_argument("Periodic D3: missing element data");
-    }
+    if (std::ranges::any_of(species, [](int z) { return z < 1 || z > dispersion::kMaxElem; }))
+        throw std::invalid_argument("Periodic D3: missing element data");
     result.energy = 0;
     std::fill_n(result.virial, 6, 0.);
     std::ranges::fill(result.forces, Vec3{});
