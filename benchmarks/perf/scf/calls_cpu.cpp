@@ -195,9 +195,10 @@ ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); 
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
 // atv_perf run --case scf.rks-m06-2x-cpu --size 16 --threads 8 (48 atoms, 384 AOs).
-// Fresh SCF and analytic forces including grid response, five alternating pairs after warm-up.
-// AMD EPYC 9655, eight threads each. Native 10.2892 s vs PySCF 2.15.1 78.4123 s.
-// Python calc_forces on the same input in a separate series took 9.8823 s vs PySCF 2.15.1 87.4827 s.
+// Fresh SCF and analytic forces including grid response on AMD EPYC 9655, eight threads each.
+// Native took 11.2770 s vs PySCF 2.15.1 at 81.4801 s (best of five alternating warm pairs).
+// With single-threaded BLAS, Python calc_forces took 8.6251 s vs PySCF 2.15.1 at 93.5496 s
+// on the same input (best of three alternating warm pairs).
 ATV_CALL("rks-m06-2x", waters, 16, {
     RKS ks{BasisSet::Def2SVP, XCType::M062X};
     ks.set_grid(GridLevel::Fine);
