@@ -1,8 +1,8 @@
-#include "atomiverse/core/ewald_2d.h"
 #include "atomiverse/cpu/dynamics/charge_packer.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
 #include "atomiverse/cpu/electrodes/internal/joint_radial.h"
@@ -23,15 +23,20 @@ double dot(const std::array<double, 3>& x, const std::array<double, 3>& y)
 }
 } // namespace
 DipoleElectrodeJoint::DipoleElectrodeJoint(double eta, std::vector<double> alpha, double beta, double cutoff,
-                                           double accuracy)
+                                           double accuracy, Boundary boundary)
     : DipoleElectrodeJoint(eta, std::move(alpha))
 {
     longrange::internal::validate_split(beta, cutoff, accuracy);
-    waves_.emplace(beta, accuracy);
+    if (boundary == Boundary::conducting)
+        waves_.emplace<longrange::EwaldSum>(beta, accuracy);
+    else if (boundary == Boundary::slab)
+        waves_.emplace<Slab>(accuracy);
+    else
+        throw std::invalid_argument("unknown joint Ewald boundary");
     beta_ = beta;
     cutoff_ = cutoff;
 }
-void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx, longrange::EwaldSum& waves)
+void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx)
 {
     auto& frame = ctx.frame;
     if (ctx.runtime.mpi_size != 1)
@@ -46,17 +51,17 @@ void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx, longrange:
                 throw std::invalid_argument("duplicate electrode type");
         }
     }
+    periodic_axes_ = frame.box.periodic();
     for (int a = 0; a < 3; ++a)
     {
         cell_[a] = frame.box.length(a);
-        if (!frame.box.is_orthorhombic() || !frame.box.periodic()[a] || !(cell_[a] > 0) ||
-            cutoff_ / cell_[a] >= std::numeric_limits<int>::max() - 1)
+        if (!frame.box.is_orthorhombic() || (!periodic_axes_[a] && (a != 2 || !as_neighbor_consumer())) ||
+            !(cell_[a] > 0 && std::isfinite(cell_[a])) || cutoff_ / cell_[a] >= std::numeric_limits<int>::max() - 1)
         {
-            throw std::invalid_argument("joint Ewald requires a fully periodic orthorhombic cell with "
+            throw std::invalid_argument("joint Ewald requires an orthorhombic cell periodic in xy (also z for 3D) with "
                                         "representable image ranges");
         }
     }
-    waves.rebuild(frame.box.inv_cell());
     int n = frame.nlocal();
     qi_.resize(n);
     mi_.resize(n);
@@ -76,7 +81,13 @@ void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx, longrange:
     // Reuse unit phases across the solve, bounding extra storage even for
     // many fixed charges. Recompute modes beyond the 8 MiB workspace.
     constexpr size_t capacity = (8 << 20) / sizeof(std::complex<double>);
-    phases_.resize(n != 0 ? n * std::min(waves.size(), capacity / n) : 0);
+    if (auto* waves = std::get_if<longrange::EwaldSum>(&waves_))
+    {
+        waves->rebuild(frame.box.inv_cell());
+        phases_.resize(n * std::min(waves->size(), capacity / n));
+    }
+    else
+        prepare_slab_(frame, std::get<Slab>(waves_));
 }
 
 double& DipoleElectrodeJoint::curvature_(int i, int j)
@@ -90,23 +101,24 @@ DipoleElectrodeJoint::Vec DipoleElectrodeJoint::moment_(int i) const
     return {mu[0], mu[1], mu[2]};
 }
 
-void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx, const longrange::EwaldSum& waves)
+void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
     last_joint_converged_ = false;
     if (qi_.size() != static_cast<size_t>(f.nlocal()) || !f.box.is_orthorhombic() ||
-        f.box.periodic() != std::array{true, true, true} ||
-        cell_ != Vec{f.box.length(0), f.box.length(1), f.box.length(2)})
+        f.box.periodic() != periodic_axes_ || cell_ != Vec{f.box.length(0), f.box.length(1), f.box.length(2)})
         throw std::invalid_argument("joint Ewald requires fixed cell and membership");
     sites_.refresh(ctx, elec_atoms_, "joint Ewald");
-    const Spans s{.x = f.span(kAtom_x),
-                  .y = f.span(kAtom_y),
-                  .z = f.span(kAtom_z),
-                  .charge = f.span(kAtom_charge),
-                  .type = f.span(kAtom_type),
-                  .n = f.nlocal(),
-                  .box = &f.box};
+    Spans s{.x = f.span(kAtom_x),
+            .y = f.span(kAtom_y),
+            .z = f.span(kAtom_z),
+            .charge = f.span(kAtom_charge),
+            .type = f.span(kAtom_type),
+            .n = f.nlocal(),
+            .box = &f.box};
     index_unknowns_(s);
+    if (auto* slab = std::get_if<Slab>(&waves_))
+        refresh_slab_(ctx, *slab, s);
     std::ranges::fill(A_, 0.);
     for (int i = 0; i < s.n; ++i)
     {
@@ -115,9 +127,8 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx, const longrange::
         for (int a = 0; a < 3; ++a)
             curvature_(mi_[i] + a, mi_[i] + a) += 1 / alpha_of_(s.type[i]);
     }
-    const double scale = 8 * std::numbers::pi / f.box.volume();
     real_curvature_(s);
-    wave_curvature_(s, waves, scale);
+    wave_curvature_(s);
     solve_periodic_();
     PairTotals totals;
     totals.energy = stationary_energy_();
@@ -131,7 +142,7 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx, const longrange::
             last_mu_[3 * static_cast<size_t>(i) + a] = mi_[i] < 0 ? 0 : state_[mi_[i] + a];
     }
     real_forces_(ctx, s, totals);
-    wave_forces_(ctx, s, waves, scale, totals);
+    wave_forces_(ctx, s, totals);
     totals.flush_to(ctx);
     last_joint_iters_ = 1;
     last_joint_converged_ = true;
@@ -183,15 +194,38 @@ template <class Visit>
 void DipoleElectrodeJoint::for_each_real_pair_(const Spans& s, Visit&& visit) const
 {
     const int fixed = dimension_ - 1;
+    const auto radial = [&](int i, int j, double r) {
+        const int e = static_cast<int>(qi_[i] != fixed) + static_cast<int>(qi_[j] != fixed);
+        const double gamma = e != 0 ? eta_ / std::sqrt(static_cast<double>(e)) : 0;
+        const double damp = mi_[i] >= 0 && mi_[j] >= 0
+                                ? std::pow(thole_a_, 3) / std::sqrt(alpha_of_(s.type[i]) * alpha_of_(s.type[j]))
+                                : 0;
+        return electrodes::internal::JointRadial(r, beta_, gamma, damp);
+    };
+    if (s.list)
+    {
+        // The half list already folds opposite self images together.
+        for (int i = 0; i < s.n; ++i)
+            visit(i, i, Vec{}, .5, radial(i, i, 0));
+        s.list->for_each_pair([&](int i, int image) {
+            const int j = s.owner ? s.owner[image] : image;
+            if (j < 0 || j >= s.n)
+                throw std::runtime_error("invalid joint slab image owner");
+            const Vec t{s.x[i] - s.x[image], s.y[i] - s.y[image], s.z[i] - s.z[image]};
+            if (std::abs(t[2] - (s.height[i] - s.height[j])) > .5 * cell_[2])
+                return;
+            const double rr = dot(t, t);
+            if (rr == 0)
+                throw std::invalid_argument("coincident joint slab sites");
+            if (rr <= cutoff_ * cutoff_)
+                visit(i, j, t, 1., radial(i, j, std::sqrt(rr)));
+        });
+        return;
+    }
     for (int i = 0; i < s.n; ++i)
     {
         for (int j = 0; j <= i; ++j)
         {
-            const int e = static_cast<int>(qi_[i] != fixed) + static_cast<int>(qi_[j] != fixed);
-            const double gamma = e != 0 ? eta_ / std::sqrt(static_cast<double>(e)) : 0;
-            const double damp = mi_[i] >= 0 && mi_[j] >= 0
-                                    ? std::pow(thole_a_, 3) / std::sqrt(alpha_of_(s.type[i]) * alpha_of_(s.type[j]))
-                                    : 0;
             const Vec p = s.position(j);
             Vec r = s.position(i);
             std::array<int, 3> limit{};
@@ -212,8 +246,7 @@ void DipoleElectrodeJoint::for_each_real_pair_(const Spans& s, Visit&& visit) co
                             continue;
                         if (rr == 0 && i != j)
                             throw std::invalid_argument("coincident joint Ewald sites");
-                        visit(i, j, t, i == j ? .5 : 1.,
-                              electrodes::internal::JointRadial(std::sqrt(rr), beta_, gamma, damp));
+                        visit(i, j, t, i == j ? .5 : 1., radial(i, j, std::sqrt(rr)));
                     }
                 }
             }
@@ -277,35 +310,80 @@ void DipoleElectrodeJoint::real_forces_(const LaunchContext& ctx, const Spans& s
     });
 }
 
-// S(k) is linear in the unknowns. Accumulate its real and imaginary outer
-// products in panels. The uniform background cancels by neutrality.
-void DipoleElectrodeJoint::wave_curvature_(const Spans& s, const longrange::EwaldSum& waves, double scale)
+// Each visit supplies twice the energy weight in Coulomb units, its strain
+// factor, and the phase at each site. In the slab, positive t folds (-G,-t)
+// into (G,t). Only the charge part at G=0 needs the subtracted real phase.
+template <class Visit>
+void DipoleElectrodeJoint::for_each_wave_(const Spans& s, bool reuse, Visit&& visit)
 {
-    const int d = dimension_;
-    const int fixed = d - 1;
     const auto n = static_cast<size_t>(s.n);
-    int used = 0;
+    if (const auto* slab = std::get_if<Slab>(&waves_))
+    {
+        const auto& grid = *slab->grid;
+        for (size_t m = 0; m < grid.modes.size(); ++m)
+        {
+            const auto& g = grid.modes[m];
+            const auto* planar = slab->planar.data() + m * n;
+            for (size_t j = 0; j < grid.nodes.size(); ++j)
+            {
+                const auto [t, weight] = grid.nodes[j];
+                const double inv = 1 / (g.square + t * t);
+                const auto* normal = slab->normal.data() + j * n;
+                const double* zero = g.square == 0 ? slab->zero_real.data() + j * n : nullptr;
+                visit(Vec{g.x, g.y, t}, 2 * weight * g.gaussian * inv,
+                      -longrange::PlanarMode::strain_factor(inv, grid.beta), zero,
+                      [=](int i) { return planar[i] * normal[i]; });
+            }
+        }
+        return;
+    }
+
+    const auto& waves = std::get<longrange::EwaldSum>(waves_);
+    const double scale = 8 * std::numbers::pi / s.box->volume();
     for (size_t l = 0; l < waves.size(); ++l)
     {
         const Vec k{waves.kx()[l], waves.ky()[l], waves.kz()[l]};
-        const double weight = std::sqrt(scale * waves.kw()[l]);
+        visit(k, scale * waves.kw()[l], waves.kvterm()[l], nullptr, [&](int i) {
+            const auto index = l * n + i;
+            if (reuse && index < phases_.size())
+                return phases_[index];
+            const auto phase = std::polar(1., dot(k, s.position(i)));
+            if (index < phases_.size())
+                phases_[index] = phase;
+            return phase;
+        });
+    }
+}
+
+// S(k) is linear in the unknowns. Accumulate its real and imaginary outer
+// products in panels. The uniform background cancels by neutrality.
+void DipoleElectrodeJoint::wave_curvature_(const Spans& s)
+{
+    const int d = dimension_;
+    const int fixed = d - 1;
+    int used = 0;
+    const auto flush = [&] {
+        const double one = 1;
+        dsyrk_("L", "N", &d, &used, &one, batch_.data(), &d, &one, A_.data(), &d);
+        used = 0;
+    };
+    for_each_wave_(s, false, [&](const Vec& k, double scale, double, const double* zero, auto phase_at) {
+        const double weight = std::sqrt(scale);
         double* re = batch_.data() + static_cast<size_t>(used) * d;
         double* im = re + d;
         re[fixed] = im[fixed] = 0;
         for (int i = 0; i < s.n; ++i)
         {
-            auto phase = std::polar(1., dot(k, s.position(i)));
-            if (l * n + i < phases_.size())
-                phases_[l * n + i] = phase;
-            phase *= weight;
+            const auto phase = phase_at(i) * weight;
+            const double real = zero ? weight * zero[i] : phase.real();
             if (qi_[i] != fixed)
             {
-                re[qi_[i]] = phase.real();
+                re[qi_[i]] = real;
                 im[qi_[i]] = phase.imag();
             }
             else
             {
-                re[fixed] += s.charge[i] * phase.real();
+                re[fixed] += s.charge[i] * real;
                 im[fixed] += s.charge[i] * phase.imag();
             }
             if (mi_[i] < 0)
@@ -317,13 +395,11 @@ void DipoleElectrodeJoint::wave_curvature_(const Spans& s, const longrange::Ewal
             }
         }
         used += 2;
-        if (used == width || l + 1 == waves.size())
-        {
-            const double one = 1;
-            dsyrk_("L", "N", &d, &used, &one, batch_.data(), &d, &one, A_.data(), &d);
-            used = 0;
-        }
-    }
+        if (used == width)
+            flush();
+    });
+    if (used)
+        flush();
 }
 
 // Neutrality eliminates Q0 = -permanent - (Q1 + ... + Q(m-1)).
@@ -398,48 +474,57 @@ double DipoleElectrodeJoint::stationary_energy_()
     return energy + work_;
 }
 
-// Under strain phases stay fixed, but k and the dipole projections move.
-void DipoleElectrodeJoint::wave_forces_(const LaunchContext& ctx, const Spans& s, const longrange::EwaldSum& waves,
-                                        double scale, PairTotals& totals)
+// Planar strain holds the phases fixed and changes the dipole projections.
+// Open-z strains instead move the sites at fixed normal frequency.
+void DipoleElectrodeJoint::wave_forces_(const LaunchContext& ctx, const Spans& s, PairTotals& totals)
 {
-    using Complex = std::complex<double>;
     AccReal* fx = ctx.frame.span(kAtom_fx);
     AccReal* fy = ctx.frame.span(kAtom_fy);
     AccReal* fz = ctx.frame.span(kAtom_fz);
-    const auto n = static_cast<size_t>(s.n);
-    for (size_t l = 0; l < waves.size(); ++l)
-    {
-        const Vec k{waves.kx()[l], waves.ky()[l], waves.kz()[l]};
-        const double w = qqrd2e_ * scale * waves.kw()[l];
-        Complex sum{};
-        std::array<Complex, 3> dip{};
+    auto& virial = totals.virial.v;
+    for_each_wave_(s, true, [&](const Vec& k, double scale, double strain, const double* zero, auto phase_at) {
+        const double w = qqrd2e_ * scale;
+        Phase sum{};
+        std::array<Phase, 3> dip{};
         for (int i = 0; i < s.n; ++i)
         {
-            const auto phase = l * n + i < phases_.size() ? phases_[l * n + i] : std::polar(1., dot(k, s.position(i)));
+            const auto phase = phase_at(i);
             const Vec mu = moment_(i);
-            const auto term = phase * Complex(s.charge[i], dot(k, mu));
+            const double projection = dot(k, mu);
+            const auto term = phase * Phase(s.charge[i], projection);
             batch_[2 * static_cast<size_t>(i)] = term.real();
             batch_[2 * static_cast<size_t>(i) + 1] = term.imag();
-            sum += term;
+            sum += zero ? Phase(s.charge[i] * zero[i] - projection * phase.imag(), term.imag()) : term;
             for (int a = 0; a < 3; ++a)
                 dip[a] += phase * mu[a];
         }
-        for (int i = 0; ctx.forces_requested && i < s.n; ++i)
+        for (int i = 0; i < s.n; ++i)
         {
             const double amp = w * (batch_[2 * static_cast<size_t>(i) + 1] * sum.real() -
                                     batch_[2 * static_cast<size_t>(i)] * sum.imag());
-            fx[i] += amp * k[0];
-            fy[i] += amp * k[1];
-            fz[i] += amp * k[2];
+            if (ctx.forces_requested)
+            {
+                fx[i] += amp * k[0];
+                fy[i] += amp * k[1];
+                fz[i] += amp * k[2];
+            }
+            if (s.height)
+            {
+                const double dz = s.height[i] - s.height[0];
+                virial[2] += dz * amp * k[2];
+                virial[4] += dz * amp * k[0];
+                virial[5] += dz * amp * k[1];
+            }
         }
         for (int a = 0; a < 6; ++a)
         {
             const int b = row[a];
             const int c = col[a];
-            totals.virial.v[a] +=
-                w * (.5 * std::norm(sum) * (static_cast<double>(b == c) + waves.kvterm()[l] * k[b] * k[c]) -
-                     k[b] * std::imag(dip[c] * std::conj(sum)));
+            if (s.height && c == 2)
+                continue;
+            virial[a] += w * (.5 * std::norm(sum) * (static_cast<double>(b == c) + strain * k[b] * k[c]) -
+                              k[b] * std::imag(dip[c] * std::conj(sum)));
         }
-    }
+    });
 }
 } // namespace ATV::cpu::md

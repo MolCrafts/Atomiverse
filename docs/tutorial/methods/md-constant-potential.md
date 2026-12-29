@@ -1496,6 +1496,80 @@ changing β and increasing both sums. This dense solve is intended for
 small cells. Its work grows cubically with the number of charge and
 dipole unknowns at fixed reciprocal grid.
 
+### Joint solve with open z
+
+Choose `Boundary.slab` for a film that repeats in x and y. The box can
+still wrap atoms along z. The electrostatics follows each atom's unwrapped
+height \(z+H_{zz}i_z\), so changing the empty space above a film leaves
+its energy unchanged. Supply the image counters when restarting a wrapped film.
+Register a half neighbor list covering the real cutoff, including when the
+cutoff exceeds a planar period.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+xyz = np.array([[6.0, 6.0, 2.0], [6.0, 6.0, 10.0], [7.2, 5.1, 5.0]])
+for axis, values in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, values.copy())
+atoms.insert("type_id", np.array([1, 2, 3], dtype=np.uint32))
+atoms.insert("mass", np.ones(3))
+atoms.insert("charge", np.array([0.0, 0.0, 0.3]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.ortho([12.0, 12.0, 24.0])
+atv.units.annotate(frame, "metal")
+joint = atv.md.DipoleElectrodeJoint(
+    1.5,
+    [0.0, 0.0, 0.0, 0.8],
+    1.4,
+    5.0,
+    1e-20,
+    boundary=atv.md.DipoleElectrodeJoint.Boundary.slab,
+)
+joint.add_electrode(1, -0.35)
+joint.add_electrode(2, 0.60)
+joint.set_thole(0.0)
+sim = atv.md.MD(units="metal")
+sim.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+sim.set_observer(joint)
+sim.run(frame, 0)
+print(joint.total_charge(1), joint.charging_work, frame.meta["energy"])
+```
+
+The two plates neutralize the 0.3 e ion. The upper plate carries
+−0.1042192775 e. The energy 0.1167557467 eV includes the applied work
+\(-\sum_a\Psi_a Q_a=-0.0059916863\) eV once. Use this component alone
+for electrostatics. Both Ewald choices have the same units, single-rank
+and fixed orthorhombic cell requirements, and positive curvature condition.
+The direct solve checks both stationarity errors against `tol`.
+Rebuild the slab before its occupied height range grows by more than
+\(1/\beta\) from the initial span. Converge the real cutoff for all
+three tails (screening, Gaussian smearing and Thole damping) and decrease
+the reciprocal truncation factor until charges and forces are stable.
+
+The slab uses Parry's open-boundary Green function (Surface Science **49**
+(1975) 433, correction **54** (1976) 195). For area \(A\), planar reciprocal
+vector \(G\) and \(K=(G,t)\), the reciprocal energy is
+
+\[
+\frac{k_e}{A}\sum_G \int_{-\infty}^{\infty}
+  \frac{\exp(-K^2/(4\beta^2))}{K^2}
+  \left|\sum_j(q_j+i K\cdot\mu_j)\exp(iK\cdot r_j)\right|^2\,dt .
+\]
+
+The neutral constraint allows subtraction of one from each charge phase
+at \(G=0\). This removes cancellation near zero frequency. The normal
+integral uses Gaussian quadrature with the phases cached separately in
+the plane and along z. For \(d\) unknowns and \(M\) wave samples the matrix
+costs \(O(Md^2)\) after forming the coefficients. Eliminating one charge
+leaves a Cholesky solve of cost \(O(d^3)\). Stationarity allows forces
+and the configurational virial to hold the solved charges and moments fixed.
+No z replicas or background charge enter the sum.
+
 ### Minimum-image iteration
 
 \[

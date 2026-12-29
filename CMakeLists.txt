@@ -496,6 +496,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/const_pot_maze.cpp
         src/cpu/dynamics/dipole_electrode_joint.cpp
         src/cpu/dynamics/dipole_electrode_joint_ewald.cpp
+        src/cpu/dynamics/dipole_electrode_joint_slab.cpp
         src/cpu/dynamics/fix_freeze.cpp
         src/cpu/dynamics/piston_electrode.cpp
         src/cpu/dynamics/brownian.cpp

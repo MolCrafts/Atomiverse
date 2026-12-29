@@ -264,3 +264,45 @@ TEST(DipoleElectrodeJoint, SettersRejectFiniteCellOptionsInPeriodicMode)
     EXPECT_THROW(joint.set_electroneutrality(false), std::invalid_argument);
     EXPECT_THROW(joint.set_xy_image_range(1), std::invalid_argument);
 }
+
+TEST(DipoleElectrodeJoint, ConstructorRejectsInvalidSlabSplit)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    constexpr auto slab = Joint::Boundary::slab;
+    EXPECT_THROW(Joint(1.5, {}, 0., 5., 1e-20, slab), std::invalid_argument);
+    EXPECT_THROW(Joint(1.5, {}, 1.4, std::nan(""), 1e-20, slab), std::invalid_argument);
+    EXPECT_THROW(Joint(1.5, {}, 1.4, 5., 1., slab), std::invalid_argument);
+}
+
+TEST(DipoleElectrodeJoint, AsNeighborConsumerRequiresHalfListOnlyForSlab)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    Joint slab(1.5, {}, 1.4, 5., 1e-20, Joint::Boundary::slab);
+    ASSERT_NE(slab.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(slab.neighbor_cutoff(), 5.);
+    EXPECT_EQ(slab.neighbor_list_mode(), cpu::NeighborListMode::Half);
+    EXPECT_TRUE(slab.provides_force());
+    EXPECT_EQ(Joint(1.5, {}, 1.4, 5., 1e-20).as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(Joint(1.5, {}).as_neighbor_consumer(), nullptr);
+}
+
+TEST(DipoleElectrodeJoint, SettersRejectFiniteCellOptionsInSlabMode)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    Joint slab(1.5, {}, 1.4, 5., 1e-20, Joint::Boundary::slab);
+    EXPECT_THROW(slab.set_electroneutrality(false), std::invalid_argument);
+    EXPECT_THROW(slab.set_xy_image_range(1), std::invalid_argument);
+}
+
+TEST(DipoleElectrodeJoint, BuildRequiresPeriodicSlabPlane)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    Joint slab(1.5, {}, 1.4, 5., 1e-20, Joint::Boundary::slab);
+    slab.add_electrode(1, 0.);
+    auto f = toy_cell();
+    cpu::Context ctx;
+    f.box = cpu::Box(f.box.cell(), {false, true, true});
+    EXPECT_THROW(slab.build({ctx, f}), std::invalid_argument);
+    f.box = cpu::Box(f.box.cell(), {true, true, false});
+    EXPECT_NO_THROW(slab.build({ctx, f}));
+}
