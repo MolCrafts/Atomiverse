@@ -62,7 +62,7 @@ class Rotation(Case):
     point: tuple[float, float, float]
     axis: tuple[float, float, float]
     period: float
-    needs: tuple[str, ...] = ("ATV_BUILD_MD",)
+    needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
 
 
 ROTATIONS = [Rotation("fix-move-rotate", (0.1, 5, 5), (1, 2, 2), 0.64)]

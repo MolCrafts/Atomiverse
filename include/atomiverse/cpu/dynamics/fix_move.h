@@ -35,12 +35,7 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     /// @brief Consume the enclosing integrator's timestep [time].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double timestep) override
-    {
-        if (!(timestep > 0.0) || !std::isfinite(timestep))
-            throw std::invalid_argument("FixMove: timestep must be finite and > 0");
-        timestep_ = timestep;
-    }
+    void set_timestep(double timestep) override { timestep_ = checked_timestep(timestep); }
 
     /// @brief Prescribe all three velocity components in the run unit style.
     /// @param vx Velocity x [length/time]
@@ -48,11 +43,11 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     /// @param vz Velocity z [length/time]
     /// @param type_id Atom type to move
     /// @param dt Timestep [time] used to advance the imposed trajectory
-    FixMove(double vx, double vy, double vz, int type_id, double dt) : motion_(Triple{vx, vy, vz}), type_id_(type_id)
+    FixMove(double vx, double vy, double vz, int type_id, double dt)
+        : motion_(Triple{vx, vy, vz}), type_id_(type_id), timestep_(checked_timestep(dt))
     {
         if (!std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz))
             throw std::invalid_argument("FixMove: velocity vx, vy, vz must be finite");
-        set_timestep(dt);
     }
 
     /// @brief Rotate right-handed about a fixed line in unwrapped space.
@@ -98,6 +93,13 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     double last_z() const { return last_z_; }
 
   private:
+    static double checked_timestep(double dt)
+    {
+        if (!(dt > 0.0) || !std::isfinite(dt))
+            throw std::invalid_argument("FixMove: timestep must be finite and > 0");
+        return dt;
+    }
+
     using Triple = std::array<double, 3>;
     struct Rotation
     {

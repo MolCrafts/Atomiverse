@@ -193,6 +193,8 @@ def test_rotation_preserves_rigid_geometry(row, check):
         frame = system.frame()
         driver = atv.md.MD(units="lj")
         driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+        driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.1))
+        driver.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
         driver.set_observer(atv.md.FixMove(row.point, row.axis, row.period, 1, dt))
         for steps in chunks:
             driver.run(frame, steps)

@@ -15,12 +15,14 @@
 namespace ATV::cpu::md
 {
 
-FixMove::FixMove(Triple point, Triple axis, double period, int type_id, double dt) : type_id_(type_id)
+FixMove::FixMove(Triple point, Triple axis, double period, int type_id, double dt)
+    : type_id_(type_id), timestep_(checked_timestep(dt))
 {
-    set_timestep(dt);
     for (int k = 0; k < 3; ++k)
+    {
         if (!std::isfinite(point[k]) || !std::isfinite(axis[k]))
             throw std::invalid_argument("FixMove: point and axis must be finite");
+    }
     const double scale = std::max({std::abs(axis[0]), std::abs(axis[1]), std::abs(axis[2])});
     if (scale == 0)
         throw std::invalid_argument("FixMove: rotation axis must be nonzero");

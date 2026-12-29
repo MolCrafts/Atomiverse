@@ -591,6 +591,8 @@ frame["atoms"] = atoms
 dt = 0.01
 md = atv.md.MD(units="lj")
 md.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+md.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
 move = atv.md.FixMove(point=(5, 5, 5), axis=(0, 0, 1), period=0.08, type_id=1, dt=dt)
 md.set_observer(move)
 md.run(frame, 1)
