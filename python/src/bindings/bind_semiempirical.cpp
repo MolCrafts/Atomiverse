@@ -135,7 +135,7 @@ template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device)
 {
     nb::class_<Method, Base...> cls(m, name,
-                                    "Molecular GFN1-xTB for H/C/N/O. The energy is "
+                                    "Molecular GFN1-xTB for H/C/N/O, plus P and S on CPU. The energy is "
                                     "the electronic Helmholtz free energy.");
     cls.def_prop_ro("device", [device](const Method&) { return device; })
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
@@ -430,9 +430,23 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("hydrogen_damping", &DFTB3::hydrogen_damping, "Dimensionless damping exponent or None.")
         .def("set_hubbard_derivatives", &DFTB3::set_hubbard_derivatives, nb::arg("derivatives_ha"),
              "Set the Hubbard derivatives by atomic number [Ha]. Every element of the "
-             "frame needs one; k3obHubbardDerivsHa is the published 3ob table.")
+             "frame needs one. Use k3obHubbardDerivsHa for 3ob. Only a threeob cluster accepts "
+             "an explicit table of 96 zeros for the second-order limit.")
         .def_prop_ro("hubbard_du_ha", &DFTB3::hubbard_du_ha,
-                     "Hubbard derivatives by atomic number [Ha]; 0 for an element without one.")
+                     "Hubbard derivatives by atomic number [Ha], or None until a table is set.")
+        .def(
+            "td_casida",
+            [](const DFTB3& self, nb::object frame_obj, int n_states, int n_occ_window, int n_virt_window) {
+                require_no_launcher();
+                auto fref = borrow_molpy_frame(std::move(frame_obj));
+                auto work = cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return self.td_casida(work, n_states, n_occ_window, n_virt_window);
+            },
+            nb::arg("frame"), nb::arg("n_states"), nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
+            "Return the lowest neutral closed-shell threeob cluster singlets [eV] with the full SCC charge Hessian. "
+            "Uses Frame lengths and preserves the Frame and last results. Windows count frontier orbitals "
+            "(0 means all, 512 pairs maximum). A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy in the units of last_energy().")
         .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy in the units of last_energy().");
     bind_scc_controls(dftb3);
@@ -593,7 +607,7 @@ void bind_semiempirical(nb::module_& m)
             "On insulating meshes only the Bloch arrays carry charges and response. Length-form optics are empty. "
             "Windows count frontier orbitals per k (0 means all, "
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
-            "the constants of set_spin.")
+            "the constants of set_spin. A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e_band", &DFTB2::last_e_band,
              "Band-structure energy sum(n_i eps_i). This and the other "
              "last_e_* terms use the units of last_energy().")

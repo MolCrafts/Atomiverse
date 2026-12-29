@@ -65,7 +65,7 @@ cpu::Frame make_embed_h2o()
 } // namespace
 
 // Build hands the engine to QmSubsystem with the embed cutoff and rank
-// count of the component; both Gaussian embedding engines are accepted.
+// count of the component; both restricted engines are accepted.
 TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines)
 {
     auto f = make_embed_h2o();
@@ -83,6 +83,21 @@ TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines)
         qmmm.set_evaluator(std::move(rks));
         EXPECT_NO_THROW(qmmm.build({ctx, f2}));
     }
+}
+
+TEST(QmmmElectrostatic, BuildAcceptsBorrowedUnrestrictedEngines)
+{
+    cpu::Context ctx;
+    cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, 5, 4, 1};
+    cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, 5, 4, cpu::xc::XCType::PBE, 1};
+    auto check = [&](auto& engine) {
+        auto frame = make_embed_h2o();
+        cpu::QmmmElectrostatic term{{}, 5.0, 5.0};
+        term.set_evaluator_ref(engine);
+        EXPECT_NO_THROW(term.build({ctx, frame}));
+    };
+    check(uhf);
+    check(uks);
 }
 
 TEST(QmmmElectrostatic, AsNeighborConsumerCoversBothCutoffs)

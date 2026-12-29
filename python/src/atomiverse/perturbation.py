@@ -87,8 +87,9 @@ class SoftCorePerturbation:
         """Evaluate A then B without integration, leaving energy, forces and stress at B.
 
         Both couplings must lie in [0, 1], excluding 1 for powers below 1.
-        Coincident interacting sites contribute at softened couplings and
-        raise RuntimeError at the singular hard endpoint.
+        Coincident coupled sites contribute at softened couplings. Hard
+        interacting overlaps raise RuntimeError, including same-group pairs
+        at every coupling with cross_only=True.
         Invalid couplings leave the Frame and supplied coupling unchanged.
         Changing coupling invalidates the term's previous derivative.
         """
@@ -111,7 +112,8 @@ class SoftCorePerturbation:
 
         Supply K pre-switch Frames and K+1 couplings in protocol order. Mark
         every Frame with the run units, a common trajectory_id and a unique
-        integer step. Atom order, topology and LJ reference must stay fixed.
+        integer step. Keep atom order, topology and LJ reference fixed.
+        With cross_only=True, atoms.group_mask must also remain fixed.
         Only the energy change at each fixed geometry contributes to work.
         Each completed switch leaves its Frame at B, even for equal couplings
         or if a later input fails. No Frames are retained in the result.
@@ -133,7 +135,7 @@ class SoftCorePerturbation:
             seen.add(step)
             if frame.meta.get("units_style") != style:
                 raise ValueError("annotate each Frame with the run unit style")
-            current = _topology(frame)
+            current = _topology(frame, include_groups=self._term.cross_only)
             current_reference = _reference(frame) if style == "lj" else None
             if not steps:
                 topology, reference = current, current_reference

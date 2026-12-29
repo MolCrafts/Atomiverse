@@ -269,8 +269,8 @@ def test_minimize_rejects_oniom_stress():
 
 
 @needs("ATV_BUILD_MINIMIZER", "ATV_BUILD_HF")
-@pytest.mark.parametrize("n", [2, 5])
-def test_minimize_imports_both_oniom_masks(n):
+@pytest.mark.parametrize("n,lock_x", [(2, False), (5, False), (2, True)])
+def test_minimize_imports_both_oniom_masks(n, lock_x):
     # Two H2 molecules, the first across the face, and an outer classical H.
     # The two-site case retains exact cancellation of the middle layers.
     frame = molpy.Frame()
@@ -291,7 +291,12 @@ def test_minimize_imports_both_oniom_masks(n):
     driver.set_evaluator(term)
     term.set_middle_evaluators(atv.scf.RHF("STO-3G"), atv.scf.RHF("STO-3G"))
     driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
-    driver.run(frame, 0)
+    if lock_x:
+        axes = molpy.Block()
+        for key, value in {"tag": 1, "fixed_x": 1, "fixed_y": 0, "fixed_z": 0}.items():
+            axes.insert(key, np.array([value], np.int32))
+        frame["fixed_axes"] = axes
+    driver.run(frame, 1 if lock_x else 0)
     assert term.last_high_energy() < 0
     if n == 2:
         assert frame.meta["energy"] == pytest.approx(term.last_high_energy(), abs=1e-10)
@@ -303,6 +308,10 @@ def test_minimize_imports_both_oniom_masks(n):
         expected = 4 * 0.016 * np.sum(s6**2 - s6 - (cut6**2 - cut6))
         assert term.last_low_intermediate_energy() == pytest.approx(expected, rel=1e-8)
     order = np.argsort(frame["atoms"]["tag"])
+    if lock_x:
+        x = frame["atoms"]["x"][order]
+        assert x[0] == 0.0
+        assert x[1] != 15.22
     np.testing.assert_array_equal(frame["atoms"]["qm"][order], [1, 1, 0, 0, 0][:n])
     np.testing.assert_array_equal(frame["atoms"]["qm_intermediate"][order], [1, 1, 1, 1, 0][:n])
 

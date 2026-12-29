@@ -11,15 +11,22 @@
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
 
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <array>
+#include <cstdint>
 #include <memory>
+#include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "atomiverse/cpu/finite_element/brick_mesh.h"
 #include "atomiverse/cpu/finite_element/elastic_modes.h"
+#include "atomiverse/cpu/finite_element/euler_bernoulli_beam.h"
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 #include "atomiverse/cpu/finite_element/static_problem.h"
 #include "atomiverse/cpu/finite_element/thin_shell.h"
@@ -83,6 +90,36 @@ void bind_fem(nb::module_& m)
         .def(nb::init<fem::HexahedronStrain>(), nb::arg("strain") = fem::HexahedronStrain::Standard)
         .def_prop_ro("strain", &fem::LinearHexahedron::strain, "Strain interpolation chosen at construction.");
 
+    m.def(
+        "add_brick_mesh",
+        [](const nb::object& frame, const fem::Element& element, std::array<int, 3> counts, std::array<double, 3> lower,
+           std::array<double, 3> upper) {
+            const auto ref = borrow_molpy_frame(frame);
+            if (molrs::frame_has_block(*ref, "nodes") || molrs::frame_has_block(*ref, "elements"))
+                throw std::invalid_argument("add_brick_mesh requires a frame without nodes or elements");
+            ATV::cpu::Frame mesh;
+            fem::add_brick_mesh(mesh, element, counts, lower, upper);
+            const nb::object block = nb::module_::import_("molpy").attr("Block");
+            nb::object nodes = block();
+            const auto size = static_cast<std::size_t>(mesh.block("nodes").rows());
+            for (const auto& key : fem::kNodePosition)
+                nodes[key.key] = to_vector_array({mesh.span(key).data(), size});
+
+            nb::object elements = block();
+            const auto ids = mesh.span(fem::kElementNodes);
+            const auto rows = static_cast<std::size_t>(mesh.block("elements").rows());
+            const auto width = static_cast<std::size_t>(ids.cols());
+            using Connectivity = nb::ndarray<nb::numpy, std::uint64_t, nb::ndim<2>>;
+            elements[fem::kElementNodes.key] =
+                to_owned_array<Connectivity>(std::span<const int>(ids.data(), rows * width), {rows, width});
+            frame["nodes"] = nodes;
+            frame["elements"] = elements;
+        },
+        nb::arg("frame"), nb::arg("element"), nb::arg("counts"), nb::arg("lower"), nb::arg("upper"),
+        "Add a uniform axis-aligned LinearHexahedron or QuadraticHexahedron mesh in place and return None. "
+        "Give positive cell counts and finite increasing bounds [m] in xyz order. Both nodes and elements "
+        "must be absent. Supply loads, unknowns and constraints separately.");
+
     nb::class_<fem::WeakForm>(m, "_WeakForm");
     nb::enum_<fem::VolumetricStrain>(m, "VolumetricStrain")
         .value("Element", fem::VolumetricStrain::Element)
@@ -112,6 +149,15 @@ void bind_fem(nb::module_& m)
                                              "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "
                                              "times cross-section [N].")
         .def(nb::init<double>(), nb::arg("axial_stiffness"));
+    nb::class_<fem::EulerBernoulliBeam, fem::WeakForm>(
+        m, "EulerBernoulliBeam",
+        "Small-rotation bending and extension on LinearSegment parallel to xy. "
+        "Supply positive finite EA [N] and EI [N m²]. Apply forces [N] to ux, uy [m] "
+        "and moments [N m] to rotation_z [rad], positive counterclockwise about +z. "
+        "Connected segments share rotation_z. Hold each field at least once.")
+        .def(nb::init<double, double>(), nb::arg("axial_stiffness"), nb::arg("flexural_rigidity"))
+        .def_prop_ro("axial_stiffness", &fem::EulerBernoulliBeam::axial_stiffness, "Axial stiffness EA [N].")
+        .def_prop_ro("flexural_rigidity", &fem::EulerBernoulliBeam::flexural_rigidity, "Flexural rigidity EI [N m²].");
     nb::class_<fem::Conduction, fem::WeakForm>(m, "Conduction",
                                                "Steady heat conduction. Unknown: temperature [K]; load: heat flow "
                                                "[W].")
@@ -125,6 +171,12 @@ void bind_fem(nb::module_& m)
         m, "BandCholesky",
         "Direct band Cholesky factorization. Memory grows with the bandwidth, "
         "so number the nodes along the longest side.")
+        .def(nb::init<>());
+
+    nb::class_<fem::SparseCholesky, fem::LinearSolver>(
+        m, "SparseCholesky",
+        "Sparse direct LDLᵀ with automatic reordering. Requires a positive-definite reduced stiffness. "
+        "Rejects numerically singular pivots even for zero load.")
         .def(nb::init<>());
 
     nb::class_<fem::ElasticModes>(

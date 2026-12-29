@@ -20,7 +20,7 @@ Choosing an optimizer
 ---------------------
 Choose one optimizer. For a fixed cell use one of the following.
 
-``SteepestDescent(alpha, device="cpu", max_step=None)``
+``SteepestDescent(alpha=0.01, *, device="cuda", max_step=None)``
     Take a mass-weighted step without a line search. ForceConverged uses
     mobile forces and energy change. Displacement checks are unavailable.
 
@@ -35,6 +35,8 @@ Choose one optimizer. For a fixed cell use one of the following.
 ``CG(alpha0=0.01, *, formula=CGFormula.polak_ribiere_plus, line_search=..., ...)``
     Choose Polak–Ribière⁺ or ``CGFormula.fletcher_reeves`` independently
     of the search. CG allows 20 trials per search. Fixed steps are uncapped.
+    With locked coordinates, strong Wolfe CG uses the forces along the
+    search direction to estimate the line minimum before checking the step.
 
 Both start fresh on each run. Choose ``LineSearchMode.strong_wolfe`` (default),
 ``LineSearchMode.armijo`` or ``LineSearchMode.fixed``. Searches take
@@ -374,6 +376,14 @@ class Minimize:
         Geometry / energy / forces — and, for a variable-cell run, the box and
         the ``stress`` metadata entry — are written back into *frame*.
 
+        For local fixed-cell CG, L-BFGS, FIRE or steepest descent, supply
+        a fixed_axes block with scalar int32 tag, fixed_x, fixed_y and fixed_z.
+        Each unique atoms.tag may appear once. A 1 locks the component and
+        a 0 leaves atoms.fixed in effect. Forces include locked components,
+        while convergence uses only free components. Match Frame and run
+        units and use an orthorhombic box for partial locks with a neighbor
+        list or steepest descent.
+
         The plan is compiled on the FIRST call only. A completed run freezes
         the configuration (every setter refuses afterwards), so calling ``run``
         again re-runs that same compiled plan from the frame's current state.
@@ -397,7 +407,9 @@ def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda", max_step: floa
     Alpha is positive in squared run time units. For local runs,
     max_step optionally bounds each displacement norm in run length units.
     Supply positive mobile masses and optionally scalar int32 atoms.fixed
-    (1 for an anchor, 0 for a mobile atom) on a single rank.
+    (1 for an anchor, 0 for a mobile atom) on a single rank. Select
+    device="cpu" for fixed_axes. Partially mobile atoms need positive
+    finite masses. The cap applies to the free part of the displacement.
     """
     native = backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")
     return native(alpha, max_step)
