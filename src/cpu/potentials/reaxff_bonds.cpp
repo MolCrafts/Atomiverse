@@ -23,8 +23,7 @@ class ReaxFFBonds::Records
         std::string title;
         std::getline(input_, title);
         // A unit declaration can follow a comment marker on the title line.
-        std::replace(title.begin(), title.end(), '#', ' ');
-        std::replace(title.begin(), title.end(), '!', ' ');
+        std::ranges::replace_if(title, [](char c) { return c == '#' || c == '!'; }, ' ');
         std::istringstream header(title);
         std::string token;
         while (header >> token)
@@ -406,8 +405,10 @@ void ReaxFFBonds::launch(const LaunchContext& ctx)
         if (b < 0)
             return;
         if (edges_.size() == edge_limit)
+        {
             throw std::length_error("ReaxFFBonds: more than " + std::to_string(kRetainedEdgesPerAtom) +
                                     " retained bonds per atom on average (half list)");
+        }
         auto& e = edges_.emplace_back();
         e.i = i;
         e.j = j;
