@@ -26,20 +26,37 @@ TEST(MulticollinearPbe, EvaluateMatchesSpinProjectedEnergyAndCartesianPartials)
         {
             SCOPED_TRACE(::testing::Message() << "samples=" << count << " case=" << i);
             int samples = 0;
-            MulticollinearPbe::Fields fields{}, potential{};
+            MulticollinearPbe::Fields fields{};
+            MulticollinearPbe::Fields potential{};
             double energy = 0;
             in(samples, fields, energy, potential);
             ASSERT_EQ(samples, count);
             const auto result = functional.evaluate(fields);
             EXPECT_NEAR(result.energy_density, energy, 1e-12 * std::max(1., std::abs(energy)));
             for (int k = 0; k < 4; ++k)
+            {
                 for (int d = 0; d < 4; ++d)
                 {
                     const double ref = potential[k][d];
                     EXPECT_NEAR(result.potential[k][d], ref, 1e-12 * std::max(1., std::abs(ref))) << k << "," << d;
                 }
+            }
         }
     }
+}
+
+TEST(MulticollinearPbe, EvaluateSaturatedAxisIncludesMinorityResponse)
+{
+    // Same adapter and versions as above, six directions, mz = n.
+    // The +/-z pair samples an empty spin channel at the density floor.
+    MulticollinearPbe::Fields fields{};
+    fields[0] = {0.43, 0.06, -0.02, 0.04};
+    fields[3] = fields[0];
+    const auto point = MulticollinearPbe(6).evaluate(fields);
+    EXPECT_NEAR(point.energy_density, -0.8222511563750781, 1e-12);
+    EXPECT_NEAR(point.potential[0][0], 81407758708173.17, 81407758708173.17 * 1e-12);
+    EXPECT_NEAR(point.potential[0][1], -10.509719005252364, 10.509719005252364 * 1e-12);
+    EXPECT_NEAR(point.potential[3][1], -0.0003795849452826287, 1e-12);
 }
 
 TEST(MulticollinearPbe, EvaluateVacuumHasZeroEnergyAndPotential)

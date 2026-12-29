@@ -24,7 +24,7 @@ struct Projection
 // derivative along s -> lambda s at lambda = 1, including grad s.
 // h_t = f_t + dot(f_t), h_s = 2 f_s + dot(f_s). Each exchange channel
 // has density r = (n +/- s)/2 and gradient g, so dot(r) = +/- s/2.
-void exchange(Projection& h, const Field& t, const Field& s, double sign, double r, double root)
+void exchange(Projection& h, const Field& t, const Field& s, double sign, double r, double root, double energy_scale)
 {
     if (r <= xc::kSpinDensityFloor)
         return;
@@ -55,7 +55,7 @@ void exchange(Projection& h, const Field& t, const Field& s, double sign, double
     const double dvr = vr * relative / 3 + (4. / 3) * lda * slope * dx * (4 * x * inv - 1);
     const double vg = 2 * lda * r * coefficient * slope;
     const double dvg = vg * (-(4. / 3) * relative - 2 * dx * inv);
-    h.energy += r * lda * enhancement + dr * vr + 0.5 * vg * dsigma;
+    h.energy += energy_scale * r * lda * enhancement + dr * vr + 0.5 * vg * dsigma;
     h.charge[0] += 0.5 * (vr + dvr);
     h.spin[0] += half * (2 * vr + dvr);
     for (int d = 1; d < 4; ++d)
@@ -72,12 +72,32 @@ void exchange(Projection& h, const Field& t, const Field& s, double sign, double
 struct Radial
 {
     xc::Pw92Value paramagnetic, offset, gap;
-    double gradient_scale, sigma;
+    double gradient_scale, sigma, density, spin_root;
 };
+
+Radial radial_terms(double n, double sigma)
+{
+    const double root = std::cbrt(n);
+    const double rs = 0.62035049089940001667 / root;
+    const double sqrt_rs = std::sqrt(rs);
+    const auto p = xc::pw92_log1p(rs, sqrt_rs, xc::kPW92_P);
+    const auto ferro = xc::pw92_log1p(rs, sqrt_rs, xc::kPW92_F);
+    const auto stiff = xc::pw92_log1p(rs, sqrt_rs, xc::kPW92_A);
+    constexpr double stiffness = 0.58482236226346462073;
+    const xc::Pw92Value offset{stiffness * stiff.g, stiffness * stiff.radial};
+    return {p,
+            offset,
+            {ferro.g - p.g + offset.g, ferro.radial - p.radial + offset.radial},
+            0.0393725328092147864 * root / (rs * n * n * n),
+            sigma,
+            n,
+            root / xc::kCubeRootTwo};
+}
 
 // Correlation depends on the spin projection only through z = s/n.
 // Primes below differentiate with respect to z at fixed n and grad n.
-Projection correlation(const Radial& radial, const Field& t, double z, double up, double down, double u, double v)
+Projection correlation(const Radial& radial, const Field& t, double z, double tangent, double up, double down, double u,
+                       double v)
 {
     const double phi = 0.5 * (u * u + v * v);
     const double l = (1 / u - 1 / v) / (3 * phi);
@@ -130,14 +150,14 @@ Projection correlation(const Radial& radial, const Field& t, double z, double up
     // h = n (C + z C'), dz/dn = -z/n. Differentiate q directly with
     // respect to sigma to keep the uniform-density limit regular.
     Projection h{};
-    h.energy = t[0] * (c + z * dc);
-    h.spin[0] = 2 * dc + z * ddc;
+    h.energy = t[0] * c + radial.density * tangent * dc;
+    h.spin[0] = 2 * dc + tangent * ddc;
     const double radial_term = cy * rs_ec / a;
     const double dradial_term = (dcy * rs_ec + cy * drs_ec) / a - 3 * l * radial_term;
-    h.charge[0] = c + z * dc - z * h.spin[0] - (radial_term + z * dradial_term + 7 * (ct + z * dct)) / 3;
+    h.charge[0] = c - z * (dc + tangent * ddc) - (radial_term + tangent * dradial_term + 7 * (ct + tangent * dct)) / 3;
     const double ks = q_scale * (1 + 2 * q) * inv;
     const double dks = ((1 + 4 * q) * q_scale * inv - ks * k) * log_slope;
-    const double grad = 2 * t[0] * (w * ks + z * (dw * ks + w * dks));
+    const double grad = 2 * radial.density * (w * ks + tangent * (dw * ks + w * dks));
     for (int d = 1; d < 4; ++d)
         h.charge[d] = grad * t[d];
     return h;
@@ -150,8 +170,10 @@ MulticollinearPbe::MulticollinearPbe(int spin_samples)
     directions_.reserve(rule.size() / 2);
     // Spin interchange makes h and the back-projected derivatives even.
     for (auto [x, y, z, weight] : rule)
+    {
         if (z > 0 || (z == 0 && (y > 0 || (y == 0 && x > 0))))
             directions_.push_back({{x, y, z}, 2 * weight});
+    }
 }
 
 MulticollinearPbe::Point MulticollinearPbe::evaluate(const Fields& fields) const
@@ -161,20 +183,8 @@ MulticollinearPbe::Point MulticollinearPbe::evaluate(const Fields& fields) const
     const double n = t[0];
     if (n < xc::kSpinDensityFloor)
         return result;
-    const double root = std::cbrt(n);
-    const double rs = 0.62035049089940001667 / root;
-    const double sqrt_rs = std::sqrt(rs);
-    const auto p = xc::pw92_log1p(rs, sqrt_rs, xc::kPW92_P);
-    const auto ferro = xc::pw92_log1p(rs, sqrt_rs, xc::kPW92_F);
-    const auto stiff = xc::pw92_log1p(rs, sqrt_rs, xc::kPW92_A);
-    constexpr double stiffness = 0.58482236226346462073;
-    const xc::Pw92Value offset{stiffness * stiff.g, stiffness * stiff.radial};
-    const Radial radial{p,
-                        offset,
-                        {ferro.g - p.g + offset.g, ferro.radial - p.radial + offset.radial},
-                        0.0393725328092147864 * root / (rs * n * n * n),
-                        t[1] * t[1] + t[2] * t[2] + t[3] * t[3]};
-    const double spin_root = root / xc::kCubeRootTwo;
+    const double sigma = t[1] * t[1] + t[2] * t[2] + t[3] * t[3];
+    const auto radial = radial_terms(n, sigma);
     for (const auto& [axis, weight] : directions_)
     {
         Field s{};
@@ -182,13 +192,23 @@ MulticollinearPbe::Point MulticollinearPbe::evaluate(const Fields& fields) const
             s[d] = axis[0] * fields[1][d] + axis[1] * fields[2][d] + axis[2] * fields[3][d];
         const double alpha = 0.5 * (n + s[0]);
         const double beta = 0.5 * (n - s[0]);
-        const double up = 2 * std::max(alpha, xc::kSpinDensityFloor) / n;
-        const double down = 2 * std::max(beta, xc::kSpinDensityFloor) / n;
+        // Only clipped projections change the total density entering the
+        // partials. The energy per electron and the tangent still multiply
+        // the original n and s, respectively.
+        const double a = std::max(alpha, xc::kSpinDensityFloor);
+        const double b = std::max(beta, xc::kSpinDensityFloor);
+        const bool clipped = alpha != a || beta != b;
+        const auto& data = clipped ? radial_terms(a + b, sigma) : radial;
+        const double up = 2 * a / data.density;
+        const double down = 2 * b / data.density;
         const double u = std::cbrt(up);
         const double v = std::cbrt(down);
-        auto h = correlation(radial, t, s[0] / n, up, down, u, v);
-        exchange(h, t, s, 1, alpha, spin_root * u);
-        exchange(h, t, s, -1, beta, spin_root * v);
+        const double tangent = s[0] / data.density;
+        const double z = clipped ? (a - b) / data.density : tangent;
+        auto h = correlation(data, t, z, tangent, up, down, u, v);
+        const double energy_scale = n / data.density;
+        exchange(h, t, s, 1, alpha, data.spin_root * u, energy_scale);
+        exchange(h, t, s, -1, beta, data.spin_root * v, energy_scale);
         result.energy_density += weight * h.energy;
         for (int d = 0; d < 4; ++d)
         {
