@@ -304,7 +304,21 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 });
 
 // Density functionals
-ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
+ATV_PERF_CASE(s,
+              {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "PBE water chain", {"default", "def2-mtzvp"}, 0.03, 1e-4})
+{
+    if (s.variant() == "default")
+        measure(s, waters, 16, [](Frame& frame) { return energy(rks(XCType::PBE), frame); });
+    else
+        measure(s, waters, 4, [](Frame& frame) {
+            RKS ks(BasisSet::Def2mTZVP, XCType::PBE);
+            ks.set_init_guess(InitGuess::Hcore);
+            ks.set_grid(GridLevel::Fine);
+            ks.set_convergence(1e-11, 1e-8);
+            ks.set_max_iter(200);
+            return energy(std::move(ks), frame);
+        });
+}
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
