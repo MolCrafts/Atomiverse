@@ -5,12 +5,14 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
 
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 BOX = [20.0, 21.0, 22.0]
 
 
@@ -47,7 +49,8 @@ def _frame(rows, style="metal", shift=0, species=True):
     return frame
 
 
-@pytest.mark.parametrize("driver", ["evaluate", "md"])
+@needs_neighbor
+@pytest.mark.parametrize("driver", ["evaluate", pytest.param("md", marks=needs("ATV_BUILD_MD"))])
 @pytest.mark.parametrize("values, rows", list(_pins()))
 def test_run_matches_rebo(values, rows, driver):
     frame = _frame(rows)
@@ -74,6 +77,7 @@ def _check(frame, values, rows):
     np.testing.assert_allclose(forces[np.argsort(atoms["tag"])], rows[:, 4:], rtol=1e-8, atol=0)
 
 
+@needs_neighbor
 def test_run_across_faces_in_reverse_order():
     values, rows = next(_pins())
     frame = _frame(rows[::-1], shift=[6.2, 11.1, 12.0])
@@ -82,7 +86,7 @@ def test_run_across_faces_in_reverse_order():
     _check(frame, values, rows[::-1])
 
 
-@pytest.mark.parametrize("cutoff", [None, 1.99])
+@pytest.mark.parametrize("cutoff", [None, pytest.param(1.99, marks=needs_neighbor)])
 def test_run_requires_neighbor_coverage(cutoff):
     _, rows = next(_pins())
     driver = atv.Evaluate(units="metal")
@@ -93,6 +97,7 @@ def test_run_requires_neighbor_coverage(cutoff):
         driver.run(_frame(rows))
 
 
+@needs_neighbor
 @pytest.mark.parametrize("fault", ["units", "absent", "oxygen", "coincident"])
 def test_run_rejects_invalid_inputs(fault):
     _, rows = next(_pins())

@@ -403,10 +403,12 @@ Forces are in eV/Å and `stress` holds the extensive virial in eV in
 xx, yy, zz, xy, xz, yz order. The
 [bond order](../tutorial/ch16-many-body-potentials.md#reactive-hydrocarbon-bonds)
 includes conjugation and an internal C–C dihedral. There is no independent
-torsion or dispersion energy. For dynamics, use the same neighbour and
-evaluator setters on `atv.md.MD` with metal units, masses, velocities
-and an integrator. See the [force-field roadmap](../roadmap/force-fields.md)
-for backend coverage.
+torsion or dispersion energy. See the
+[force-field roadmap](../roadmap/force-fields.md) for backend coverage.
+
+For dynamics, use the same neighbour and evaluator setters on `atv.md.MD`
+with metal units, masses, velocities and an integrator. Run REBO dynamics
+locally because the MPI task launcher cannot send this evaluator to workers.
 
 ## Nanotube axial stretch
 
