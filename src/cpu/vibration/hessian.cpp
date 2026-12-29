@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/units/frame.h"
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -30,7 +31,7 @@ namespace
 /// Zeroing the force/energy accumulators is the hosting driver's job, never a
 /// force source's: a source that zeroed would erase a co-bound source. Without
 /// it an accumulating (`+=`) classical Potential integrates its forces across
-/// the `6N` displacement passes and the central difference returns `k/2`
+/// the `2D` displacement passes and the central difference returns `k/2`
 /// instead of the curvature `k`. Orders `-1000`/`-999` mirror `md::MD` and
 /// `vib::Phonon`, so every driver's force slot has the same head.
 ///
@@ -47,9 +48,7 @@ void wire_zeroing(Driver& driver)
 
 /// @brief Register the full vibrational-analysis component chain.
 ///
-/// two frequency components, and the thermochemistry
-/// components, all bound to the driver-owned shared workspace. On
-/// components, all bound to the driver-owned shared workspace. On
+/// Components share a driver-owned workspace. On
 /// `vib::Phase::diagonalize` the ordering is Symmetrize (-1) ->
 /// MassWeighting (0) -> HessianDiagonalizer (+1); on `vib::Phase::thermochem`
 /// the Thermochem Observer runs; on `vib::Phase::end_of_step` the
@@ -144,14 +143,14 @@ void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_
     workspace_->allocate(frame.nlocal(), std::move(mobile));
     const auto& axes = workspace_->mobile;
     const bool wraps = !axes.empty() && scan_pending_infra_().has_neighbor_list;
-    const auto x = work.span(kAtom_x);
-    const auto y = work.span(kAtom_y);
-    const auto z = work.span(kAtom_z);
+    const auto x = std::as_const(work).span(kAtom_x);
+    const auto y = std::as_const(work).span(kAtom_y);
+    const auto z = std::as_const(work).span(kAtom_z);
     auto next = axes.begin();
     for (int i = 0; i < work.nlocal(); ++i)
     {
-        const double origin[]{x[i], y[i], z[i]};
-        bool anchored = false;
+        const std::array<double, 3> origin{x[i], y[i], z[i]};
+        std::array<bool, 3> locked{};
         for (int d = 0; d < 3; ++d)
         {
             const double r = origin[d];
@@ -159,7 +158,7 @@ void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_
                 throw std::invalid_argument("Hessian requires finite positions");
             if (!axes.empty() && (next == axes.end() || *next != std::size_t{3} * i + d))
             {
-                anchored = true;
+                locked[d] = true;
                 continue;
             }
             if (!axes.empty())
@@ -168,12 +167,25 @@ void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_
                 static_cast<StorageReal>(r - kHessianStepAngstrom) == r)
                 throw std::invalid_argument("Hessian displacement is too small for the position precision");
         }
-        if (wraps && anchored)
+        if (wraps && (locked[0] || locked[1] || locked[2]))
         {
-            double a = x[i], b = y[i], c = z[i];
-            work.box.wrap_into(a, b, c, nullptr);
-            if (a != x[i] || b != y[i] || c != z[i])
-                throw std::invalid_argument("Supply anchors invariant under neighbor wrapping");
+            auto check = [&](std::array<double, 3> r) {
+                work.box.wrap_into(r[0], r[1], r[2], nullptr);
+                for (int d = 0; d < 3; ++d)
+                    if (locked[d] && r[d] != origin[d])
+                        throw std::invalid_argument("Supply anchors invariant under neighbor wrapping");
+            };
+            check(origin);
+            // In a skew cell, wrapping a free direction may also shift a locked axis.
+            if (!work.box.is_orthorhombic())
+                for (int d = 0; d < 3; ++d)
+                    if (!locked[d])
+                        for (double sign : {-1., 1.})
+                        {
+                            auto shifted = origin;
+                            shifted[d] += sign * kHessianStepAngstrom;
+                            check(shifted);
+                        }
         }
     }
 

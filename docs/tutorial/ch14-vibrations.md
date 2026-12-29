@@ -155,6 +155,72 @@ the ±h shifts, `HessianAccumulator` builds the rows, `Symmetrize`,
 writes the `kAtom_fx/fy/fz` columns; everything else the driver supplies. The displacements act on a private copy,
 so the input frame is unchanged.
 
+## Vibrations against a fixed environment
+
+For a molecule attached to a rigid support, keep the support in the force
+calculation. Optimize only the mobile coordinates first. The anchors may
+carry a nonzero reaction force. In this five-carbon example, equal tensions
+cancel at the three interior atoms.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.full(5, 6, dtype=np.uint32))
+atoms.insert("x", np.arange(1.0, 6.0))
+atoms.insert("y", np.ones(5))
+atoms.insert("z", np.ones(5))
+atoms.insert("fixed", np.array([1, 0, 0, 0, 1], dtype=np.int32))
+frame["atoms"] = atoms
+
+bonds = molpy.Block()
+bonds.insert("atomi", np.arange(4, dtype=np.uint32))
+bonds.insert("atomj", np.arange(1, 5, dtype=np.uint32))
+bonds.insert("type_id", np.zeros(4, dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.vibration.Hessian(device="cpu")
+driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]))
+result = driver.run_partial(frame)
+print(result.mobile_coordinates)  # 3 through 11
+print(result.frequencies.reshape(3, 3)[:, 0])  # one of each triplet, cm⁻¹
+```
+
+The bond energy is $2r^2$ in eV for $r$ in Å. Each bond contributes a
+stiffness of 4 eV/Å² along each axis. Both terminal mobile atoms still
+feel their bond to the support, so all nine diagonal entries are 8 eV/Å².
+The three triplets lie at about 230.32, 425.58 and 556.05 cm⁻¹.
+
+Use int32 flags with 1 for fixed and 0 for free. To freeze individual
+directions, supply unique int32 `atoms.tag` values and a `fixed_axes`
+block with int32 columns `tag`, `fixed_x`, `fixed_y` and `fixed_z`.
+Each listed tag must occur once and refer to a known atom. Both masks
+apply together. At least one coordinate must remain mobile and one fixed.
+Pair evaluators still need a neighbor list. Keep anchored positions inside
+the box so rebuilding that list leaves them unchanged.
+
+For $D$ free coordinates, let $E$ insert a displacement into the full
+Frame in increasing xyz order. With $R=R_0+Eq$, the curvature is
+$H_q=E^T H_R E$. The driver evaluates all forces at two displacements
+of ±0.001 Å per mobile coordinate and once at the restored reference.
+It gathers the mobile force components, symmetrizes the $D\times D$
+matrix in eV/Å² and diagonalizes its mass-weighted form. The dense solve
+costs $O(D^3)$. Relaxing the environment would change the curvature.
+
+`PartialHessianResult.mobile_coordinates` lists the zero-based offsets
+$3\,\mathrm{row}+\mathrm{axis}$ of the Hessian rows and columns.
+`normal_modes` has shape $(3N,D)$ with exactly zero entries at fixed
+coordinates. All $D$ signed frequencies survive, including zero and
+imaginary modes. Motion against the support can cost energy even for a
+rigid translation or rotation. Gas-phase thermochemistry does not apply.
+Only the unanchored molecular calls `run` and `run_from_cartesian`
+update `last_result()`.
+
 ## Using a supplied Cartesian Hessian
 
 Consider a spring with stiffness 4 eV/Å² joining H and O at equilibrium

@@ -1,0 +1,162 @@
+"""Anchored modes of a Dirichlet chain, including degenerate Cartesian triplets."""
+
+import math
+
+import molpy
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
+
+import atomiverse as atv
+
+
+def chain(n, *, order=None, transverse=False, fixed=None, numbers=None, axis_tags=None):
+    """n mobile carbons and two end anchors, with bonds in physical order."""
+    size = n + 2
+    if order is None:
+        order = np.arange(size)
+    rows = np.argsort(order).astype(np.uint32)
+    tags = 7 + 11 * np.arange(size, dtype=np.int32)
+    f = molpy.Frame()
+    f.meta["units_style"] = "metal"
+    f.box = molpy.Box.cube(size + 5.0)
+    atoms = molpy.Block()
+    atoms.insert("tag", tags[order])
+    atoms.insert("atomic_number", np.asarray(numbers if numbers is not None else [6] * size, dtype=np.uint32)[order])
+    atoms.insert("x", np.arange(1.0, size + 1)[order])
+    for d in "yz":
+        atoms.insert(d, np.ones(size))
+    if fixed is None:
+        fixed = np.zeros(size, dtype=np.int32)
+        fixed[[0, -1]] = 1
+    if len(fixed):
+        atoms.insert("fixed", fixed[order])
+    f["atoms"] = atoms
+    if transverse:
+        axes = molpy.Block()
+        selected = tags[::-1].copy() if axis_tags is None else np.array(axis_tags, dtype=np.int32)
+        axes.insert("tag", selected)
+        for d in "xyz":
+            axes.insert("fixed_" + d, np.full(len(selected), int(d != "x"), dtype=np.int32))
+        f["fixed_axes"] = axes
+    bonds = molpy.Block()
+    bonds.insert("atomi", rows[:-1])
+    bonds.insert("atomj", rows[1:])
+    bonds.insert("type_id", np.zeros(size - 1, dtype=np.uint32))
+    f["bonds"] = bonds
+    return f
+
+
+def driver(k=2.0, **kwargs):
+    h = atv.vibration.Hessian(device="cpu", **kwargs)
+    h.set_evaluator(atv.potentials.bond.Harmonic([k], [0.0]))
+    return h
+
+
+# Dirichlet chain, K=2 eV/Å², r0=0, k=2K, m=12.011 u (IUPAC 2013).
+# Python 3.12.3 math, CODATA 2014. With t=j*pi/(n+1), lambda=4*k/m*sin²(t/2),
+# nu=sqrt(lambda*e*1e20/u)/(2*pi*c*100). Each active axis has this spectrum.
+@pytest.mark.parametrize("spectrum", [[425.584192435108], [230.3245052297491, 425.584192435108, 556.0525442725332]])
+@pytest.mark.parametrize("width", [1, 3])
+@pytest.mark.parametrize("permuted", [False, True])
+def test_run_partial_dirichlet_eigenspaces(spectrum, width, permuted):
+    n = len(spectrum)
+    order = np.arange(n + 2)
+    if permuted:
+        order = np.roll(order[::-1], 1)
+    f = chain(n, order=order, transverse=width == 1)
+    r = driver().run_partial(f)
+    assert isinstance(r, atv.vibration.PartialHessianResult)
+    assert r.n_atoms == n + 2 and r.units == "eV/Angstrom^2"
+    assert r.n_imaginary == 0
+    for name in ("is_linear", "zpe", "g_tot", "cv_tot", "cp_tot", "heat_capacities"):
+        assert not hasattr(r, name)
+    with pytest.raises(AttributeError):
+        r.n_atoms = 0
+
+    mobile = [3 * i + d for i, site in enumerate(order) if 1 <= site <= n for d in range(width)]
+    np.testing.assert_array_equal(r.mobile_coordinates, mobile)
+    # The end bonds still supply one k on each terminal diagonal.
+    a = np.diag(np.full(n, 8.0))
+    a -= 4 * (np.eye(n, k=1) + np.eye(n, k=-1))
+    sites = order[(order > 0) & (order <= n)] - 1
+    h = np.kron(a[np.ix_(sites, sites)], np.eye(width))
+    np.testing.assert_allclose(r.hessian, h, rtol=1e-8, atol=1e-11)
+    np.testing.assert_allclose(r.frequencies, np.repeat(spectrum, width), rtol=1e-8, atol=0)
+    q = r.normal_modes
+    assert q.shape == (3 * (n + 2), n * width)
+    fixed = np.delete(np.arange(q.shape[0]), mobile)
+    np.testing.assert_array_equal(q[fixed], 0)
+    np.testing.assert_allclose(q.T @ q, np.eye(n * width), rtol=1e-8, atol=1e-11)
+    for j in range(1, n + 1):
+        # The orthonormal sine basis determines the projector, including
+        # arbitrary rotations among the three equal-frequency modes.
+        sine = np.sqrt(2 / (n + 1)) * np.sin(j * np.pi * order / (n + 1))
+        sine[(order == 0) | (order == n + 1)] = 0
+        projector = np.kron(np.outer(sine, sine), np.diag([1, width == 3, width == 3]))
+        block = q[:, (j - 1) * width : j * width]
+        np.testing.assert_allclose(block @ block.T, projector, rtol=1e-8, atol=1e-11)
+
+
+def test_run_partial_uses_original_atom_masses():
+    r = driver().run_partial(chain(2, numbers=[6, 1, 8, 6], transverse=True))
+    # Characteristic roots of [[8/mH,-4/sqrt(mH*mO)],[-4/sqrt(mH*mO),8/mO]].
+    h, o = 1.008, 15.999
+    center = 4 / h + 4 / o
+    delta = math.hypot(4 / h - 4 / o, 4 / math.sqrt(h * o))
+    conversion = math.sqrt(1.6021766208e-19 * 1e20 * 6.022140857e26) / (2 * math.pi * 29979245800)
+    np.testing.assert_allclose(r.frequencies, conversion * np.sqrt([center - delta, center + delta]), rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("k", [-2.0, 0.0])
+def test_run_partial_retains_unstable_and_flat_modes(k):
+    result = driver(k).run_partial(chain(1, transverse=True))
+    assert result.n_imaginary == int(k < 0)
+    np.testing.assert_allclose(result.frequencies, [-425.584192435108 if k else 0.0], rtol=1e-8, atol=0)
+
+
+def test_run_partial_refreshes_mask_and_preserves_molecular_cache(tmp_path):
+    report = tmp_path / "partial.tsv"
+    h = driver(frequency_tsv=str(report), mode_xyz_prefix=str(tmp_path / "partial"))
+    f = chain(1)
+    first = h.run_partial(f)
+    assert "# n_modes\t3" in report.read_text() and "hartree" not in report.read_text()
+    assert len(list(tmp_path.glob("partial_mode*.xyz"))) == 3
+    with pytest.raises(RuntimeError, match="last_result"):
+        h.last_result()
+    with pytest.raises(RuntimeError, match="already run"):
+        h.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
+    full = h.run(chain(1, fixed=[]))
+    assert full.is_linear and full.frequencies.size == 4
+    assert h.run_partial(chain(1, transverse=True)).hessian.shape == (1, 1)
+    np.testing.assert_array_equal(h.last_result().frequencies, full.frequencies)
+    assert first.hessian.shape == (3, 3)
+    np.testing.assert_array_equal(f["atoms"]["x"], [1, 2, 3])
+    with pytest.raises(ValueError, match="run_partial"):
+        h.run(f)
+    with pytest.raises(ValueError, match="run_partial"):
+        h.run_from_cartesian(f, np.eye(9))
+
+
+@pytest.mark.parametrize("flags", [[], [0, 0, 0], [1, 1, 1], [1, 2, 0]])
+def test_run_partial_requires_nontrivial_binary_mask(flags):
+    with pytest.raises(ValueError, match="fixed"):
+        driver().run_partial(chain(1, fixed=np.array(flags, dtype=np.int32)))
+
+
+@pytest.mark.parametrize("tags", [[7, 7], [999]])
+def test_run_partial_requires_known_unique_axis_tags(tags):
+    with pytest.raises(ValueError, match="fixed_axes"):
+        driver().run_partial(chain(1, transverse=True, axis_tags=tags))
+
+
+def test_run_partial_rejects_wrapping_a_fixed_atom():
+    h = driver()
+    h.set_neighbor(atv.neighbor.NeighborList(2.0, 0.2))
+    f = chain(1)
+    f["atoms"]["x"] = np.array([-1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="wrapping"):
+        h.run_partial(f)
+    assert f["atoms"]["x"][0] == -1

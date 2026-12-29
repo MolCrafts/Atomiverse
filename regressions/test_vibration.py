@@ -23,10 +23,16 @@ def _am1(system):
     return driver.run(system.frame()).hessian
 
 
-def _rrho_springs(system):
+def _rrho_springs(system, mobile=None):
     driver = atv.vibration.Hessian()
     driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]))
-    return driver.run(system.frame()).hessian
+    frame = system.frame()
+    if mobile is not None:
+        fixed = np.ones(len(system.numbers), dtype=np.int32)
+        fixed[list(mobile)] = 0
+        frame["atoms"].insert("fixed", fixed)
+        return driver.run_partial(frame).hessian
+    return driver.run(frame).hessian
 
 
 def _phonon(system, *, acoustic_sum_rule=False):
@@ -52,6 +58,7 @@ class Curvature(Case):
     forces: str  # the row of the catalogue with the same energy
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
+    mobile: tuple[int, ...] | None = None  # Frame rows, all axes
 
     @property
     def needs(self) -> tuple[str, ...]:
@@ -68,6 +75,7 @@ ROWS = [
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("partial-hessian", chain, _rrho_springs, "rrho-springs", ("ATV_BUILD_VIB",), 1e-8, (1, 2, 3)),
     Curvature("rrho-springs", chain, _rrho_springs, "rrho-springs", ("ATV_BUILD_VIB",), 1e-8),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
     Curvature(
@@ -83,7 +91,10 @@ ROWS = [
 @cases("row", ROWS)
 def test_rigid_translations_cost_no_energy(row, baseline, check):
     if isinstance(row, Curvature):
-        shift = row.translation_residual(_check_hessian(row, baseline, check))
+        hessian = _check_hessian(row, baseline, check)
+        if row.mobile is not None:
+            return  # Anchors supply a restoring force under a uniform shift of the mobile rows.
+        shift = row.translation_residual(hessian)
     else:
         shift = row.translation_residual()
     check("shift", *shift)
@@ -92,16 +103,19 @@ def test_rigid_translations_cost_no_energy(row, baseline, check):
 def _check_hessian(row, baseline, check):
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)
-    hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
+    selected = np.arange(n) if row.mobile is None else np.array(row.mobile)
+    matrix = row.hessian(system) if row.mobile is None else row.hessian(system, row.mobile)
+    hessian = np.reshape(matrix, (3 * len(selected), 3 * len(selected)))
     check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")
 
     direction = np.random.default_rng(19).normal(size=(n, 3))
+    direction[np.setdiff1d(np.arange(n), selected)] = 0
     direction /= np.linalg.norm(direction)
     step = 1e-3 * direction
     slope = (solve(system.moved(step), FORCE).forces - solve(system.moved(-step), FORCE).forces) / 2e-3
-    check("slope", abs(hessian @ direction.ravel() + slope.ravel()), row.error, "eV/A^2")
+    check("slope", abs(hessian @ direction[selected].ravel() + slope[selected].ravel()), row.error, "eV/A^2")
 
-    if system.cell is None:
+    if row.mobile is None and system.cell is None:
         # A turn takes the forces with it, at rest or not.
         start = baseline(solve) if row.system is solve.system else solve(system, FORCE)
         for name, axis in zip("xyz", np.eye(3), strict=True):

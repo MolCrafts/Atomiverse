@@ -50,6 +50,7 @@ potentials.lj-phonon,dft/fd-phonons-ω-q
 potentials.molecule,force-fields/cut-coulomb-special-weights
 potentials.morse,force-fields/buckingham-morse
 potentials.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality
+potentials.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-and-normal-modes
 potentials.pme,force-fields/direct-ewald-pme-spme
 potentials.pppm,force-fields/pppm-hockney-eastwood-ik
 potentials.rrho-springs,molecular-dynamics/rrho-heat-capacities
