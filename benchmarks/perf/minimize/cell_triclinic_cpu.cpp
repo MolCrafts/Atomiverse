@@ -15,7 +15,7 @@ using namespace atv_perf;
 
 // atv_perf run --case minimize.cell-triclinic-cpu --threads 1 --size 37 --steps 100
 // Public Python Minimize.run(frame, 100) on fresh 50,653-site Frames (303,918 springs),
-// one busy thread, AMD EPYC 9655, load 149–163. Best of five after warm-up 1.003773 s.
+// one busy thread, AMD EPYC 9655, load 165–166. Best of five after warm-up 0.727016 s.
 // Closed-form Hooke energy and virial at the final cell have no timed optimizer.
 ATV_PERF_CASE(s, {"minimize.cell-triclinic-cpu",
                   Backend::cpu,
