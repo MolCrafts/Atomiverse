@@ -97,6 +97,18 @@ def test_calc_energy_rejects_invalid_orbitals_and_species():
         model.calc_energy(frame, c, eps)
 
 
+def test_calc_energy_retains_rks_reference():
+    frame, *_, energy = next(_decks())
+    ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
+    ks.calc_energy(frame)
+    scf_energy = frame.meta["energy"]
+    model = atv.scf.XDM(ks, 0.754, _A2)
+    del ks
+    assert (model.basis, model.a1, model.a2) == ("STO-3G", 0.754, _A2)
+    assert model.calc_energy(frame) == pytest.approx(energy, abs=1e-10, rel=0)
+    assert frame.meta["energy"] == scf_energy
+
+
 def test_calc_energy_requires_matching_converged_reference():
     frame, *_ = next(_decks())
     model = atv.scf.XDM("STO-3G", 0.754, _A2)
@@ -105,3 +117,7 @@ def test_calc_energy_requires_matching_converged_reference():
             model.calc_energy(frame, mf)
     with pytest.raises(RuntimeError, match="converged"):
         model.calc_energy(frame, atv.scf.RKS("STO-3G", "PBE"))
+    with pytest.raises(RuntimeError, match="converged"):
+        atv.scf.XDM(atv.scf.RKS("STO-3G", "PBE"), 0.754, _A2).calc_energy(frame)
+    with pytest.raises(ValueError, match="RKS reference"):
+        model.calc_energy(frame)

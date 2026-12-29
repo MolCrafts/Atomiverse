@@ -16,9 +16,14 @@ void bind_xdm(nb::module_& m)
     using namespace ATV::cpu::scf;
     using Coefficients = nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu>;
     using Energies = nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::device::cpu>;
-    nb::class_<XDM> xdm(m, "XDM",
-                        "Isolated two-body XDM(BJ) for neutral closed-shell H/O molecules. "
-                        "Uses STO-3G and PBE free volumes. The correction excludes density response.");
+    struct Handle
+    {
+        XDM model;
+        const RKSHandle* reference = nullptr;
+    };
+    nb::class_<Handle> xdm(m, "XDM",
+                           "Isolated two-body XDM(BJ) for neutral closed-shell H/O molecules. "
+                           "Uses STO-3G and PBE free volumes. The correction excludes density response.");
     nb::class_<XDM::Atom>(xdm, "Atom", "Atomic diagnostics in Frame order.")
         .def_ro("m1", &XDM::Atom::m1, "Squared dipole moment [Bohr²].")
         .def_ro("m2", &XDM::Atom::m2, "Squared quadrupole moment [Bohr⁴].")
@@ -33,31 +38,46 @@ void bind_xdm(nb::module_& m)
         .def_ro("radius", &XDM::Pair::radius, "BJ radius [Bohr].");
     xdm.def(
            "__init__",
-           [](XDM* self, const std::string& basis, double a1, double a2) {
-               new (self) XDM(basis_from_name(basis), a1, a2);
+           [](Handle* self, const RKSHandle& rks, double a1, double a2) {
+               new (self) Handle{XDM(rks.method.basis(), a1, a2), &rks};
            },
-           nb::arg("basis"), nb::arg("a1"), nb::arg("a2"), "Use STO-3G, dimensionless BJ scale a1 and offset a2 [Å].")
+           nb::arg("rks"), nb::arg("a1"), nb::arg("a2"), nb::keep_alive<1, 2>(),
+           "Retain the RKS reference and use its basis, dimensionless BJ scale a1 and offset a2 [Å].")
+        .def(
+            "__init__",
+            [](Handle* self, const std::string& basis, double a1, double a2) {
+                new (self) Handle{XDM(basis_from_name(basis), a1, a2)};
+            },
+            nb::arg("basis"), nb::arg("a1"), nb::arg("a2"), "Use STO-3G, dimensionless BJ scale a1 and offset a2 [Å].")
         .def_prop_ro(
-            "basis", [](const XDM& self) { return std::string(basis_set_name(self.basis())); }, "Orbital basis name.")
-        .def_prop_ro("a1", &XDM::a1, "Dimensionless BJ damping scale.")
-        .def_prop_ro("a2", &XDM::a2, "BJ damping offset [Å].")
+            "basis", [](const Handle& self) { return std::string(basis_set_name(self.model.basis())); },
+            "Orbital basis name.")
+        .def_prop_ro(
+            "a1", [](const Handle& self) { return self.model.a1(); }, "Dimensionless BJ damping scale.")
+        .def_prop_ro(
+            "a2", [](const Handle& self) { return self.model.a2(); }, "BJ damping offset [Å].")
         .def(
             "calc_energy",
-            [](XDM& self, const nb::object& frame, const RKSHandle& reference) {
-                const auto& method = reference.method;
-                if (method.basis() != self.basis() || method.charge() != 0)
+            [](Handle& self, const nb::object& frame, const RKSHandle* reference) {
+                if (!reference)
+                    reference = self.reference;
+                if (!reference)
+                    throw std::invalid_argument("XDM requires an RKS reference at construction or in calc_energy");
+                const auto& method = reference->method;
+                if (method.basis() != self.model.basis() || method.charge() != 0)
                     throw std::invalid_argument("XDM requires a neutral STO-3G reference");
-                if (!reference.completed || !method.has_result() || !method.converged())
+                if (!reference->completed || !method.has_result() || !method.converged())
                     throw std::runtime_error("XDM requires a converged RKS reference");
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
-                return self.calc_energy(work, method.determinant());
+                return self.model.calc_energy(work, method.determinant());
             },
-            nb::arg("frame"), nb::arg("reference"),
-            "Return the correction [Ha] for RKS converged at this geometry. Leave Frame energy unchanged.")
+            nb::arg("frame"), nb::arg("reference") = nb::none(),
+            "Return the correction [Ha] for the supplied or retained RKS converged at this geometry. Leave Frame "
+            "energy unchanged.")
         .def(
             "calc_energy",
-            [](XDM& self, const nb::object& frame, const Coefficients& occupied, const Energies& energies) {
+            [](Handle& self, const nb::object& frame, const Coefficients& occupied, const Energies& energies) {
                 const auto n = occupied.shape(1);
                 if (n != energies.shape(0) || !std::in_range<int>(n))
                     throw std::invalid_argument("XDM requires one orbital energy per occupied column");
@@ -74,18 +94,20 @@ void bind_xdm(nb::module_& m)
                 SlaterDeterminant det(std::move(c), std::move(eps), xt::ones<double>({n}), static_cast<int>(n));
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
-                return self.calc_energy(work, det);
+                return self.model.calc_energy(work, det);
             },
             nb::arg("frame"), nb::arg("occupied"), nb::arg("energies"),
             "Return the correction [Ha] for doubly occupied spatial orbitals (AO, MO) and energies (MO,) [Ha]. "
             "Use Frame order, O 1s, 2s, 2px, 2py, 2pz and H 1s in the raw STO-3G contraction convention.")
         .def_prop_ro(
             "atoms",
-            [](const XDM& self) {
-                const auto atoms = self.atoms();
+            [](const Handle& self) {
+                const auto atoms = self.model.atoms();
                 return std::vector<XDM::Atom>(atoms.begin(), atoms.end());
             },
             "Independent snapshots from the last successful calculation.")
-        .def("pair", &XDM::pair, nb::arg("i"), nb::arg("j"),
-             "Return a pair by zero-based Frame indices. Diagonal terms are diagnostic only.");
+        .def(
+            "pair", [](const Handle& self, std::size_t i, std::size_t j) { return self.model.pair(i, j); },
+            nb::arg("i"), nb::arg("j"),
+            "Return a pair by zero-based Frame indices. Diagonal terms are diagnostic only.");
 }

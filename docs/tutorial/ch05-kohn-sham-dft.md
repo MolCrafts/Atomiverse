@@ -239,7 +239,7 @@ occupied orbitals. For isolated neutral closed-shell molecules containing
 only H and O, evaluate the two-body Becke–Johnson correction after a
 converged STO-3G calculation. The example uses PBE and illustrative damping
 parameters $a_1$ (dimensionless) and $a_2$ (Å). The read-only properties
-`basis`, `a1` and `a2` return the constructor values in the same units.
+`basis`, `a1` and `a2` report the RKS basis and damping parameters in the same units.
 
 ```python
 import atomiverse as atv
@@ -258,14 +258,18 @@ frame["atoms"] = atoms
 
 ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
 ks.calc_energy(frame)
-xdm = atv.scf.XDM("STO-3G", a1=0.754, a2=1.102)
+xdm = atv.scf.XDM(ks, a1=0.754, a2=1.102)
 print(xdm.basis, xdm.a1, xdm.a2)
-correction = xdm.calc_energy(frame, ks)
+correction = xdm.calc_energy(frame)
 print(correction, xdm.atoms[0].volume, xdm.pair(0, 1).c6)
 ```
 
 The return value is the dispersion correction alone in Hartree. The Frame
-retains its SCF energy. Keep the geometry and atom order fixed between calls.
+retains its SCF energy. XDM keeps the RKS object alive and reads its latest
+result. Keep the geometry and atom order fixed between the SCF and XDM calls.
+
+To supply the reference at evaluation time, construct
+`xdm = atv.scf.XDM("STO-3G", 0.754, 1.102)` and call `xdm.calc_energy(frame, ks)`.
 For a saved determinant, use `xdm.calc_energy(frame, occupied, energies)` with
 one column per doubly occupied spatial orbital and its energy in Hartree.
 Use the raw STO-3G contractions in Frame order, with O rows 1s, 2s, 2px,
