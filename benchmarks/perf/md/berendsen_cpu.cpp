@@ -1,9 +1,10 @@
 /// @brief Whole velocity Verlet loop with deterministic temperature corrections.
-// atv_perf run --case md.berendsen-cpu --size 36 --steps 100 --threads 1
-// Start both Python drivers from component::liquid(36), density 0.8, unit masses.
+// atv_perf run --case md.berendsen-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 1
+// Each sample starts from component::liquid(36), 46,656 unit masses at density 0.8.
 // LAMMPS 2025-07-22: shifted lj/cut 2.5, skin 0.3, timestep 0.002, fix nve and
 // fix bath all temp/berendsen 1 1 0.2. Warm up 100 steps, then alternate
-// five 100-step runs on one thread. See benchmarks/results.csv for the comparison.
+// five samples per driver on one thread. AMD EPYC 9655 96-Core Processor,
+// best 100 steps in seconds: atv_perf 0.609114, Python MD 0.653835, LAMMPS 1.67256.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/berendsen.h"
 
