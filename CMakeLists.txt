@@ -518,6 +518,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/brownian.cpp
         src/cpu/dynamics/barostat.cpp
         src/cpu/dynamics/deform.cpp
+        src/cpu/dynamics/deform_wiggle.cpp
         src/cpu/dynamics/nvt_sllod.cpp
         src/cpu/dynamics/rigid_nvt.cpp
         src/cpu/dynamics/gauss_constraint.cpp

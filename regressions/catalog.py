@@ -19,6 +19,7 @@ from atomiverse._binding import DOMAINS, _cpp, extension_available, has_domain
 from systems import (
     System,
     argon,
+    argon_crystal,
     branched_chain,
     chain,
     charged_chain,
@@ -814,6 +815,29 @@ def _enhanced_hex8(frame, want, solver=None):
     frame["atoms"].insert("fz", np.zeros(3))
 
 
+def _wiggle(axis):
+    """Re-evaluate the peak because the MD force sample precedes the remap."""
+    cutoff = 8.0  # Between the 7.50 and 8.38 Å shells throughout the cycle.
+
+    def pair():
+        return atv.potentials.pair.LJCut(0.0104, 3.4, cutoff)
+
+    def solve(frame, want):
+        peak = np.array(frame.box.matrix)
+        column = 0 if axis == 0 else 1
+        amplitude = 0.01 * peak[column, column]
+        peak[0, column] += amplitude
+        sim = atv.md.MD(dt=0.001, units="metal")
+        sim.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
+        sim.set_evaluator(pair())
+        sim.set_deform("wiggle", axis=axis, amplitude=amplitude, period=0.016)
+        sim.run(frame, 4)
+        np.testing.assert_allclose(frame.box.matrix, peak, rtol=1e-12, atol=1e-12)
+        classical(cutoff, pair)(frame, want)
+
+    return solve
+
+
 def _rpmd(frame, want):
     """Moving both beads together differentiates the mean physical energy."""
     other = frame.copy()
@@ -1214,6 +1238,8 @@ METHODS = [
     Method("opes-1d", three_atoms, _opes_1d, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("rmsd-metadynamics", lambda: argon(3), _rmsd_metadynamics, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("abf", polar_water, _abf, frozenset({SYMMETRY}), ("ATV_BUILD_MD", "ATV_BUILD_PATH")),
+    Method("deform-wiggle-edge", argon_crystal, _wiggle(0), frozenset({STRESS}), ("ATV_BUILD_MD", *_PAIRS), strain="axes"),
+    Method("deform-wiggle-shear", argon_crystal, _wiggle(5), frozenset({STRESS}), ("ATV_BUILD_MD", *_PAIRS), strain="volume"),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("moving-electrodes", _moving_electrodes, _joint_electrodes, frozenset({SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),

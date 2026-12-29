@@ -170,3 +170,5 @@ fem.euler-bernoulli-beam,finite-elements/shells-beams
 potentials.pim-scf,electrodes/pim-self-consistent-dipoles
 md.berendsen,molecular-dynamics/periodic-temperature-rescaling-temprescale
 fem.sparse-cholesky,finite-elements/sparse-direct-multigrid
+md.deform-wiggle-edge,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free
+md.deform-wiggle-shear,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free

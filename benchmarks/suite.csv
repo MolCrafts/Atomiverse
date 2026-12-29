@@ -217,3 +217,4 @@ md.pair-ufm,force-fields/uhlenbeck-ford-reference-fluid,LAMMPS,--size 37 --threa
 component.pair.lj-cut-soft,force-fields/pair-specific-soft-core-lennard-jones-lj-cut-soft,LAMMPS,--threads 1
 scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces,PySCF,--threads 1
 md.berendsen,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
+md.deform-wiggle,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free,LAMMPS,--size 36 --steps 100 --threads 1

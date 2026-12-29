@@ -14,6 +14,7 @@ atv_perf_cases(SOURCES md/adaptive_timestep_cpu.cpp REQUIRES MD POTENTIALS NEIGH
 atv_perf_cases(SOURCES md/agni_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
 atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/const_pot_bo.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/deform_wiggle_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/fix_move_rotate_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/ewald_group_group.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)

@@ -234,3 +234,4 @@ md.pair-ufm,cpu,50653 atoms,1,AMD EPYC 9655 96-Core Processor,0.0505058,LAMMPS 2
 component.pair.lj-cut-soft,cpu,"46,656 atoms, typed dimers at density 0.8, 20 pair evaluations",1,AMD EPYC 9655 96-Core Processor,0.199804,LAMMPS 22 Jul 2025 update 4,0.25505,1.28,63b6aac4d,2026-12-29
 scf.uks-tddft-forces,cpu,"C5H7 doublet, 12 atoms, STO-3G LSDA 99x770, state 1",1,AMD EPYC 9655 96-Core Processor,18.9372,PySCF 2.15.1,93.2308,4.92,2c4d4ea80,2026-12-29
 md.berendsen,cpu,"46,656 LJ atoms, density 0.8, 100 Verlet steps with Berendsen coupling",1,AMD EPYC 9655 96-Core Processor,0.609114,LAMMPS 2025-07-22,1.67256,2.75,9f867857b,2026-12-29
+md.deform-wiggle,cpu,"46,656 LJ atoms, density 0.8, 100 steps, sinusoidal x extension",1,AMD EPYC 9655 96-Core Processor,0.697599,LAMMPS 2025-07-22,2.26701,3.25,357e7fc16,2026-12-29

@@ -4642,6 +4642,65 @@ available in `thermostat_energy`.
 Berendsen coupling suppresses kinetic fluctuations. Use `CSVR` for
 canonical sampling.
 
+#### Sinusoidal extension and shear
+
+Use `MD.set_deform("wiggle", ...)` to cycle one entry of the periodic cell.
+Run locally without the MPI launcher, which cannot send the wiggle settings to workers.
+Choose `axis` from 0 through 5 for x, y, z, yz, xz and xy respectively.
+At completed step \(k\) the selected entry is
+\(H_{ij}(0)+A\sin(2\pi k\,dt/T)\). Both edge and tilt amplitudes
+\(A\) are signed lengths. The period \(T\) is positive and uses the same
+time unit as the integrator. Only one component may control the box.
+
+This example restarts an xy shear from a frame saved after five steps.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10)
+atoms = molpy.Block()
+atoms["type_id"] = np.ones(2, dtype=np.uint32)
+atoms["mass"] = np.ones(2)
+atoms["x"] = np.array([2.0, 3.2])
+atoms["y"] = np.array([2.0, 2.4])
+atoms["z"] = np.array([2.0, 2.3])
+for key in ("vx", "vy", "vz"):
+    atoms[key] = np.zeros(2)
+frame["atoms"] = atoms
+
+for elapsed, steps in [(0, 5), (5, 11)]:
+    sim = atv.md.MD(dt=0.002, units="lj")
+    sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
+    sim.set_deform("wiggle", axis=5, amplitude=0.02, period=0.032, remap="v", elapsed_steps=elapsed)
+    sim.run(frame, steps)
+print(frame.box.matrix)
+```
+
+The default `remap="x"` preserves fractional positions and leaves velocities
+unchanged. With `remap="v"` the laboratory coordinates stay fixed during
+deformation. Edge changes move both faces symmetrically, so coordinates
+relative to the lower corner shift by half the length change. At a neighbor
+rebuild, crossing \(n_j\) periodic images changes \(v_i\) by
+\(-n_j(2\pi A/T)\cos(2\pi t/T)\) using the last completed step.
+
+The driver changes the cell after the final kick. The returned energy,
+forces and configurational virial belong to the preceding force evaluation.
+For the same uninterrupted trajectory, reuse the driver and frame across
+calls, including zero-step calls. A fresh driver recovers the reference
+entry from the saved cell and `elapsed_steps`, evaluates the forces again
+and starts with zero velocity correction for the first exchange.
+
+Use an upper triangular periodic cell with positive edges. Every driven edge
+must stay positive. Throughout the cycle each tilt must fit within half
+its parallel edge, and the largest single-step tilt change must be strictly
+smaller than that half edge. The drive does not flip the cell basis.
+See the [nonequilibrium roadmap](../roadmap/molecular-dynamics.md) for backend coverage.
+
 #### Periodic temperature rescaling
 
 Run this example from the repository root. The argon target drops from
