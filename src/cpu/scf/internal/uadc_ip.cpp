@@ -103,6 +103,10 @@ void UadcIp::Expansion::ladders(int s, Matrix& interaction)
     const auto nm = mixed.size();
 
     interaction.resize({nh, nh});
+    if (!nh)
+    {
+        return;
+    }
     Matrix amplitudes = Matrix::from_shape({nh, np});
     for (std::size_t p = 0; p < nh; ++p)
     {
@@ -140,6 +144,11 @@ void UadcIp::Expansion::ladders(int s, Matrix& interaction)
         }
     }
     const auto y = product(amplitudes, vertex);
+    // For each hole pair expand both orientations of L_ab, and keep the bare
+    // coupling G_kb = <ij||bk> for the singles contraction. Entries outside
+    // this spin block stay zero across all pairs.
+    Matrix expanded = xt::zeros<double>({v, v});
+    Matrix coupling = xt::zeros<double>({o, v});
     for (std::size_t p = 0; p < nh; ++p)
     {
         auto [i, j] = holes[p];
@@ -147,18 +156,14 @@ void UadcIp::Expansion::ladders(int s, Matrix& interaction)
         {
             auto [a, b] = particles[q];
             scatter(u, i, j, a, b, ladder(p, q) + particle(p, q));
-            for (int k = 0; k < o; ++k)
-            {
-                h(i, k) += .5 * ladder(p, q) * t(k, j, a, b);
-                h(j, k) -= .5 * ladder(p, q) * t(k, i, a, b);
-                singles(k, a) -= amplitudes(p, q) * g(i, j, k, o + b);
-                singles(k, b) += amplitudes(p, q) * g(i, j, k, o + a);
-            }
+            expanded(a, b) = ladder(p, q);
+            expanded(b, a) = -ladder(p, q);
         }
         for (std::size_t q = 0; q < nm; ++q)
         {
             auto [k, a] = mixed[q];
-            bmat(k, a, i, j) = g(i, j, o + a, k) + y(p, q);
+            coupling(k, a) = g(i, j, o + a, k);
+            bmat(k, a, i, j) = coupling(k, a) + y(p, q);
             bmat(k, a, j, i) = -bmat(k, a, i, j);
             if (k == j)
             {
@@ -168,6 +173,17 @@ void UadcIp::Expansion::ladders(int s, Matrix& interaction)
             {
                 singles(j, a) -= y(p, q);
             }
+        }
+        if (np)
+        {
+            // Singles += G T_ij^T. For h, read contiguous T_jk = -T_kj
+            // and halve the weight again since L now includes both ab and ba.
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, v, v, 1., coupling.data(), v, &t(i, j, 0, 0), v, 1.,
+                        singles.data(), v);
+            cblas_dgemv(CblasRowMajor, CblasNoTrans, o, v * v, -.25, &t(j, 0, 0, 0), v * v, expanded.data(), 1, 1.,
+                        &h(i, 0), 1);
+            cblas_dgemv(CblasRowMajor, CblasNoTrans, o, v * v, .25, &t(i, 0, 0, 0), v * v, expanded.data(), 1, 1.,
+                        &h(j, 0), 1);
         }
     }
 }
