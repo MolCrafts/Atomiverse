@@ -33,7 +33,7 @@ class NeutralADC3
     std::vector<Double> double_;
     std::vector<Block> blocks_;
     xt::xtensor<int, 2> index_;
-    Matrix w_, t_, u_, vertex_, a_;
+    Matrix w_, u_, vertex_, a_;
     std::vector<std::array<std::size_t, 4>> coupling_rows_;
     std::vector<std::array<std::size_t, 6>> pair_rows_;
     std::size_t workspace_ = 0;
@@ -46,6 +46,7 @@ class NeutralADC3
     [[nodiscard]] double triple(const Matrix& m, int p, int q, int r, int s) const;
     [[nodiscard]] Matrix expand(const double* x) const;
     void ladders(const double* x, double* y, Matrix* intermediate) const;
-    void singles_block(const Matrix& g, const Matrix& amplitudes, const Matrix& u1, const Matrix& wt);
+    void singles_block(const Matrix& g, const Matrix& first_order, const Matrix& amplitudes, const Matrix& u1,
+                       const Matrix& wt);
 };
 } // namespace ATV::cpu::scf::internal

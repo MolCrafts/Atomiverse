@@ -31,13 +31,12 @@ NeutralADC3::NeutralADC3(const SpinOrbitalIntegrals& eri, const Vector& energies
 
 void NeutralADC3::index_pairs(const std::vector<int>& charges, const Vector& energies)
 {
-    const auto charge = [&](int p) { return charges[p]; };
     std::map<int, std::vector<Pair>> groups;
     for (int p = 0; p < n_; ++p)
     {
         for (int q = p + 1; q < n_; ++q)
         {
-            groups[charge(p) + charge(q)].push_back({p, q});
+            groups[charges[p] + charges[q]].push_back({p, q});
         }
     }
     single_ = groups[0];
@@ -87,7 +86,7 @@ void NeutralADC3::index_pairs(const std::vector<int>& charges, const Vector& ene
                 }
                 double_.push_back({i, j, a, b});
                 const auto pos = [&](int p, int q, int r, int s) {
-                    return offset[index_(p, q)] + (index_(r, s) - starts.at(charge(r) + charge(s)));
+                    return offset[index_(p, q)] + (index_(r, s) - starts.at(charges[r] + charges[s]));
                 };
                 pair_rows_.push_back({pos(i, j, a, b), pos(a, b, i, j), pos(i, a, j, b), pos(j, b, i, a),
                                       pos(i, b, j, a), pos(j, a, i, b)});
@@ -150,7 +149,7 @@ void NeutralADC3::amplitudes(const SpinOrbitalIntegrals& eri)
         g[j] = eri(r, s, q, p);
         t[j] = -g[j] / gaps_[singles() + j];
     }
-    t_ = expand(t.data());
+    const auto first_order = expand(t.data());
     Matrix wt = xt::zeros<double>({m, m});
     ladders(t.data(), t2.data(), &wt);
     for (std::size_t j = 0; j < g.size(); ++j)
@@ -168,20 +167,20 @@ void NeutralADC3::amplitudes(const SpinOrbitalIntegrals& eri)
         {
             for (auto [b, c] : pairs_)
             {
-                value += (triple(u_, a, b, c, r) * element(t_, a, b, c, s) -
-                          triple(u_, a, b, c, s) * element(t_, a, b, c, r)) /
+                value += (triple(u_, a, b, c, r) * element(first_order, a, b, c, s) -
+                          triple(u_, a, b, c, s) * element(first_order, a, b, c, r)) /
                          3;
             }
         }
         u1(r, s) = -value / gaps_[j];
         u1(s, r) = -u1(r, s);
     }
-    singles_block(expand(g.data()), expand(t2.data()), u1, wt);
+    singles_block(expand(g.data()), first_order, expand(t2.data()), u1, wt);
     // Single contraction of [U†, X] t dresses U. Contract the other
     // two legs once and antisymmetrize the three output creators.
     Matrix ut = xt::zeros<double>({n_ * n_, m});
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, n_ * n_, m, m, 1., u_.data(), m, t_.data(), m, 0., ut.data(),
-                m);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, n_ * n_, m, m, 1., u_.data(), m, first_order.data(), m, 0.,
+                ut.data(), m);
     // Deleting one creator leaves a sorted triple shared by all
     // substitutions of that leg. Its complementary k has either the
     // deleted charge (T) or the opposite charge (dressed U), so a single
@@ -210,11 +209,10 @@ void NeutralADC3::amplitudes(const SpinOrbitalIntegrals& eri)
         const auto [a, b, c] = abc;
         for (int k = 0; k < n_; ++k)
         {
-            vertex_(row, k) = element(t_, k, a, b, c) + triple(u_, a, b, c, k) + triple(ut, k, b, c, a) +
+            vertex_(row, k) = element(first_order, k, a, b, c) + triple(u_, a, b, c, k) + triple(ut, k, b, c, a) +
                               triple(ut, k, c, a, b) + triple(ut, k, a, b, c);
         }
     }
-    t_ = Matrix{};
 }
 
 double NeutralADC3::element(const Matrix& m, int p, int q, int r, int s) const
@@ -297,7 +295,8 @@ void NeutralADC3::ladders(const double* x, double* y, Matrix* intermediate) cons
 // one annihilator. Commuting X† through them leaves the one-, two- and
 // three-body densities of t. Factor the last as (W t) t to avoid six
 // free indices. Total setup O(n^6) time, O(n^4) storage.
-void NeutralADC3::singles_block(const Matrix& g, const Matrix& amplitudes, const Matrix& u1, const Matrix& wt)
+void NeutralADC3::singles_block(const Matrix& g, const Matrix& first_order, const Matrix& amplitudes, const Matrix& u1,
+                                const Matrix& wt)
 {
     const int m = static_cast<int>(pairs_.size());
     const auto density = [&](const Matrix& left, const Matrix& right) {
@@ -320,7 +319,7 @@ void NeutralADC3::singles_block(const Matrix& g, const Matrix& amplitudes, const
         }
         return std::pair{std::move(one), std::move(pair)};
     };
-    auto [d, G] = density(t_, t_);
+    auto [d, G] = density(first_order, first_order);
     auto [dg, Gg] = density(amplitudes, g);
     Matrix lift = xt::zeros<double>({n_, n_});
     Matrix su = xt::zeros<double>({n_, n_});
@@ -363,7 +362,7 @@ void NeutralADC3::singles_block(const Matrix& g, const Matrix& amplitudes, const
             {
                 v -= element(w_, p, b, r, k) * element(G, b, s, k, q);
                 v += element(w_, q, b, r, k) * element(G, b, s, k, p);
-                v -= element(wt, r, k, s, b) * element(t_, p, q, k, b);
+                v -= element(wt, r, k, s, b) * element(first_order, p, q, k, b);
             }
         }
         return v;
