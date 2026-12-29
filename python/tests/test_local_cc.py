@@ -118,3 +118,22 @@ def test_exact_reference_required():
     method.set_pno_threshold(1e-5)
     with pytest.raises(ValueError, match="exact"):
         method.calc_energy(cluster(2))
+
+
+def test_no_virtuals():
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([2], dtype=np.uint32))
+    atoms.insert("mass", np.array([4.0026]))
+    for axis in "xyz":
+        atoms.insert(axis, np.zeros(1))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(20.0)
+    method = atv.scf.CCSD(atv.scf.RHF("STO-3G"))
+    method.set_pno_threshold(0.0)
+    result = method.calc_energy(frame)
+    assert result.iterations == 0
+    assert result.e_corr == 0.0
+    assert method.pno_ranks == [0]
+    assert list(method.pno_residual) == [0.0, 0.0]

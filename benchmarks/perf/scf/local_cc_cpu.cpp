@@ -22,7 +22,7 @@ ATV_PERF_CASE(s, {"scf.local-cc-cpu",
     // Lift the near-degeneracies of the regular chain before pair selection.
     for (int i = 0; i < 3 * waters; ++i)
     {
-        const double k = i / 3;
+        const double k = static_cast<double>(i / 3);
         frame.span(ATV::kAtom_x)[i] = 3.12 * k + 0.037 * k * k;
         frame.span(ATV::kAtom_y)[i] += 0.23 * k;
         frame.span(ATV::kAtom_z)[i] += 0.11 * k * k;
@@ -45,7 +45,14 @@ ATV_PERF_CASE(s, {"scf.local-cc-cpu",
     s.metric("nao", 7 * waters, "count");
     s.metric("cc_iterations", result.iterations, "count");
     if (waters == 3)
+    {
         s.check_oracle("e_tot", result.e_tot, -225.0318462132869, 1e-8, 0., "Ha",
                        "PySCF 2.15.1 projected RCCSD, STO-3G water trimer, cutoff 1e-5");
+    }
+    else if (waters == 4)
+    {
+        s.check_oracle("e_tot", result.e_tot, -300.04019680069166, 1e-8, 0., "Ha",
+                       "PySCF 2.15.1 projected RCCSD, STO-3G water tetramer, cutoff 1e-5");
+    }
 }
 } // namespace

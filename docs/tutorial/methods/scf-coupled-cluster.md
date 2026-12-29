@@ -94,7 +94,9 @@ The energy includes no correction for discarded pairs.
 This energy calculation requires molecular all-electron ground-state RHF
 with exact integrals. Forces, triples and EOM require disabling pair domains.
 The dense CCSD contractions still scale as the sixth power of system size.
-Changing the occupied orbitals can change a truncated result.
+Changing the occupied orbitals can change a truncated result. When an
+occupation crosses the cutoff along a geometry scan, the rank changes
+discretely and numerical derivatives can be unreliable.
 
 ### Call
 

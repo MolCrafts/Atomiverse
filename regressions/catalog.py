@@ -152,7 +152,8 @@ def _local_cc(frame):
     rhf = atv.scf.RHF("STO-3G")
     rhf.set_convergence(1e-12, 1e-10)
     method = atv.scf.CCSD(rhf)
-    method.set_pno_threshold(1e-5)
+    # Stable ranks across the finite-difference stencil (173 of 220 retained).
+    method.set_pno_threshold(1e-10)
     return method.calc_energy(frame).e_tot * HARTREE
 
 

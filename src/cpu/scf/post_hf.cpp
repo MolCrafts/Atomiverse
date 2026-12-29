@@ -1168,8 +1168,10 @@ void CCSD<Method>::prepare_reference()
         if (pno_threshold_ && (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct ||
                                !mf.ecp().empty() || !mf.point_charges().empty() || mf.solvent_eps_ > 0 ||
                                mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd()))
+        {
             throw std::invalid_argument(
                 "PNO-CCSD requires molecular all-electron ground-state RHF with exact integrals");
+        }
     }
 }
 

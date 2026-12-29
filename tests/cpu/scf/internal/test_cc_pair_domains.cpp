@@ -17,9 +17,13 @@ TEST(CcPairDomains, ConstructorNormalizesDiagonalPairsAndUsesStrictCutoff)
     // M = I gives G = I on the diagonal and 2I off it.
     Doubles m = xt::zeros<double>({2, 2, 2, 2});
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
+        {
             for (int a = 0; a < 2; ++a)
                 m(i, j, a, a) = 1.;
+        }
+    }
     CcPairDomains domains(m, 1.);
     EXPECT_EQ(domains.ranks(), (std::vector<int>{0, 2, 0}));
     domains.project(m);

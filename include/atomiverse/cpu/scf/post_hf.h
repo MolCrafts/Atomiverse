@@ -11,6 +11,7 @@
 /// `calc_energy` / `calc_forces` only.
 #pragma once
 #include <array>
+#include <cmath>
 #include <optional>
 #include <vector>
 
@@ -431,6 +432,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
 
     /// @brief Set the amplitude tolerance and invalidate pair diagnostics.
     /// @param tol Positive dimensionless increment bound.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): CCSD also invalidates the pair diagnostics
     void set_convergence(double tol)
     {
         AmplitudeIteration::set_convergence(tol);
@@ -438,6 +440,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     }
     /// @brief Change the iteration budget and invalidate pair diagnostics.
     /// @param cap Positive iteration count.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): CCSD also invalidates the pair diagnostics
     void set_max_iter(int cap)
     {
         AmplitudeIteration::set_max_iter(cap);
@@ -445,6 +448,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     }
     /// @brief Change DIIS storage and invalidate pair diagnostics.
     /// @param history Number of vectors, zero for Jacobi.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): CCSD also invalidates the pair diagnostics
     void set_diis(int history)
     {
         AmplitudeIteration::set_diis(history);

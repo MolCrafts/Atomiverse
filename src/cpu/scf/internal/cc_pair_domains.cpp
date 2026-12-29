@@ -18,7 +18,7 @@ CcPairDomains::CcPairDomains(const Doubles& mp2, double threshold) : nv_(static_
     const auto nv = mp2.shape(2);
     if (!std::isfinite(threshold) || threshold < 0 || mp2.shape(1) != no || mp2.shape(3) != nv)
         throw std::invalid_argument("PNO: expected a finite nonnegative threshold and square pair blocks");
-    if (!std::all_of(mp2.begin(), mp2.end(), [](double x) { return std::isfinite(x); }))
+    if (!std::ranges::all_of(mp2, [](double x) { return std::isfinite(x); }))
         throw std::invalid_argument("PNO: nonfinite MP2 amplitudes");
     xt::xtensor<double, 2> density({nv, nv});
     xt::xtensor<double, 2> spin({nv, nv});
@@ -31,8 +31,10 @@ CcPairDomains::CcPairDomains(const Doubles& mp2, double threshold) : nv_(static_
             if (threshold > 0 && nv > 0)
             {
                 for (std::size_t a = 0; a < nv; ++a)
+                {
                     for (std::size_t b = 0; b < nv; ++b)
                         spin(a, b) = 2 * mp2(i, j, a, b) - mp2(i, j, b, a);
+                }
                 // BLAS reads row-major M and B transposed. G = (MᵀB + MBᵀ)/(1+δij).
                 const auto* m = &mp2(i, j, 0, 0);
                 const double scale = i == j ? 0.5 : 1.;
@@ -44,8 +46,10 @@ CcPairDomains::CcPairDomains(const Doubles& mp2, double threshold) : nv_(static_
                 if (pair.rank < nv_)
                 {
                     for (int k = nv_ - pair.rank; k < nv_; ++k)
+                    {
                         for (int a = 0; a < nv_; ++a)
                             orbitals_.push_back(u(a, k));
+                    }
                 }
             }
             ranks_.push_back(pair.rank);
@@ -53,7 +57,7 @@ CcPairDomains::CcPairDomains(const Doubles& mp2, double threshold) : nv_(static_
         }
     }
     // Adjacent ranks use the same GEMM dimensions. Interleave work across threads.
-    std::sort(pairs_.begin(), pairs_.end(), [](const Pair& a, const Pair& b) { return a.rank < b.rank; });
+    std::ranges::sort(pairs_, {}, &Pair::rank);
     workers_ = std::max(1, std::min(omp_get_max_threads(), static_cast<int>(pairs_.size())));
     scratch_.resize(2 * nv * nv * workers_);
 }
@@ -65,12 +69,14 @@ void CcPairDomains::project(Doubles& x)
         return;
     using linalg::internal::gemm;
 #pragma omp parallel for schedule(static, 1) num_threads(workers_)
-    for (std::size_t p = 0; p < pairs_.size(); ++p)
+    for (const auto& pair : pairs_)
     {
-        const auto [i, j, offset, r] = pairs_[p];
+        const auto [i, j, offset, r] = pair;
         double* block = &x(i, j, 0, 0);
         if (r == 0)
+        {
             std::fill_n(block, nv * nv, 0.);
+        }
         else if (r < nv_)
         {
             // U is column-major. Compress Xᵀ to Uᵀ Xᵀ U, then lift back.
@@ -83,8 +89,10 @@ void CcPairDomains::project(Doubles& x)
             gemm('N', 'T', nv_, nv_, r, 1., panel, nv_, u, nv_, 0., block, nv_);
         }
         for (std::size_t a = 0; a < nv; ++a)
+        {
             for (std::size_t b = 0; b < (i == j ? a : nv); ++b)
                 x(j, i, b, a) = x(i, j, a, b);
+        }
     }
 }
 
