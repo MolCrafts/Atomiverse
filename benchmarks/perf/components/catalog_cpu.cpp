@@ -109,10 +109,6 @@ ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5})
 // AMD EPYC 9655, 46,656 sites, density 0.8, 100 Verlet steps, one thread each.
 // Best of five alternating sessions vs LAMMPS 22 Jul 2025 update 4 (lj/pirani, thermo 1, step pe).
 // Component vs Pair 1.33846 s vs 7.6384 s. Python MD vs Loop 1.64598 s vs 9.1502 s.
-// Typed liquid, 48,668 atoms at density 0.8, T = 1.2, random binary types (seed 411), skin 0.3.
-// AA, AB, BB wells (alpha, beta, gamma, rm, depth, cutoff) = (4,8,6,1.12,1,2.5),
-// (3.5,7.25,4.5,1.1,0.85,2.25), (4,6,6,1.05,1.4,2.8). AMD EPYC 9655, one thread each, best of five
-// alternating Python Evaluate.run(frame) 0.039227 s vs LAMMPS 22 Jul 2025 update 4 run 0 post no 0.124116 s.
 ATV_COMPONENT("pair.lj-pirani", kLattice, backend::PairLJPirani{4, 8, 6, 1.12, 1, 2.5});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());
