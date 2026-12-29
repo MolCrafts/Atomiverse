@@ -133,9 +133,10 @@ Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool fo
     return out;
 }
 
-Outcome sample(const std::string& method, const std::string& basis_name, const std::string& system, int waters,
-               int threads, double memory, bool forces, bool mpi)
+Outcome sample(Session& session, const std::string& method, const std::string& basis_name, const std::string& system,
+               int waters, double memory, bool forces, bool mpi)
 {
+    const int threads = session.threads();
     const BasisSet basis = basis_name == "631g"      ? BasisSet::Pople631G
                            : basis_name == "def2svp" ? BasisSet::Def2SVP
                                                      : BasisSet::STO3G;
@@ -160,7 +161,12 @@ Outcome sample(const std::string& method, const std::string& basis_name, const s
     GHF mf(basis, frame.nlocal());
     if (system == "cfmm")
         mf.set_coulomb(Coulomb::CFMM);
-    return solve(mf, frame, threads, memory, forces, mpi);
+    // A fresh driver lives for one sample. Capture its profile before destruction.
+    if (session.timing() != ProfileLevel::off)
+        mf.enable_profiling(session.timing());
+    auto outcome = solve(mf, frame, threads, memory, forces, mpi);
+    session.attach(mf);
+    return outcome;
 }
 
 void check_samples(Session& s, const std::vector<Outcome>& outcomes, const std::string& method,
@@ -222,7 +228,7 @@ void measure(Session& s, const std::string& method)
     const bool forces = forces_text == "1";
     const bool mpi = mpi_text == "1";
 
-    auto call = [&] { return sample(method, basis, system, waters, s.threads(), memory, forces, mpi); };
+    auto call = [&] { return sample(s, method, basis, system, waters, memory, forces, mpi); };
     s.warmup([&] { call(); });
     std::vector<Outcome> outcomes;
     s.measure(1, "call", [&] { outcomes.push_back(call()); });
