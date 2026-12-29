@@ -878,3 +878,16 @@ def rigid_nvt_samples(rotation):
         distances = np.linalg.norm(edges - cell * np.rint(edges / cell), axis=2)
         assert np.max(np.abs(distances - lengths)) < 1e-8
         yield rb.rotational_energy if rotation else rb.translational_energy
+
+
+@dataclass(frozen=True)
+class PolarSpectrum(Case):
+    name: str
+    system: System
+    needs: tuple[str, ...] = ("ATV_BUILD_VIB",)
+
+
+POLAR_SPRING = PolarSpectrum(
+    "phonon-polar-splitting",
+    System(np.array([11, 17]), np.array([[0.0, 0.0, 0.0], [2.5, 2.5, 2.5]]), 5 * np.eye(3), "metal"),
+)

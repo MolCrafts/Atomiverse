@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 namespace
@@ -72,6 +73,8 @@ ATV_PERF_CASE(s, {"vibration.phonon-polar-cpu",
         for (int i = 0; i < 3 * sites; ++i)
         {
             const double w = rows.at(j).at(i) / nist::au2wavenumber();
+            if (!std::isfinite(w))
+                throw std::runtime_error("Nonfinite directional frequency");
             trace += w * std::abs(w);
             if (i < 3)
                 translation = std::max(translation, w * w);

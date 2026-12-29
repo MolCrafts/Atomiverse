@@ -338,7 +338,7 @@ std::vector<double> masses_from_frame(const cpu::Frame& unit)
 using Tensor = std::array<std::array<double, 3>, 3>;
 
 // Validate the full response even when the batch probes a single axis.
-void validate_response(const std::vector<Tensor>& born, const Tensor& dielectric)
+std::array<double, 9> response_cholesky(const std::vector<Tensor>& born, const Tensor& dielectric)
 {
     std::array<double, 9> eps{};
     for (int a = 0; a < 3; ++a)
@@ -368,6 +368,7 @@ void validate_response(const std::vector<Tensor>& born, const Tensor& dielectric
     dpotrf_("L", &order, eps.data(), &order, &info);
     if (info != 0)
         throw std::invalid_argument("PhononDispersion: supply a positive definite dielectric tensor");
+    return eps;
 }
 
 } // namespace
@@ -467,7 +468,7 @@ std::vector<std::vector<double>> PhononDispersion::gamma_frequencies_cm(
         throw std::invalid_argument("PhononDispersion: supply at least one Cartesian direction");
     if (born_charges.size() != static_cast<std::size_t>(n))
         throw std::invalid_argument("PhononDispersion: supply one Born tensor per unit atom");
-    validate_response(born_charges, dielectric);
+    const auto lower = response_cholesky(born_charges, dielectric);
     ATV::internal::validate_cartesian_hessian(hessian_sc, std::size_t{3} * n * na * nb * nc);
     const auto mass = masses_from_frame(unit);
     std::vector<double> inv_sqrt(n);
@@ -497,13 +498,18 @@ std::vector<std::vector<double>> PhononDispersion::gamma_frequencies_cm(
         for (auto& x : d)
             x /= scale;
 
+        // dᵀεd = ‖Lᵀd‖² avoids cancellation between terms of the quadratic form.
         double screening = 0;
-        for (int a = 0; a < 3; ++a)
+        for (int j = 0; j < 3; ++j)
         {
-            for (int b = 0; b < 3; ++b)
-                screening += d[a] * dielectric[a][b] * d[b];
+            double component = 0;
+            for (int i = j; i < 3; ++i)
+                component += lower[3 * j + i] * d[i];
+            screening += component * component;
         }
         const double alpha = 4 * nist::PI / volume / screening;
+        if (!(alpha > 0) || !std::isfinite(alpha))
+            throw std::invalid_argument("PhononDispersion: check the cell volume and dielectric scale");
         for (int i = 0; i < n; ++i)
         {
             const auto& z = born_charges[i];
@@ -521,6 +527,8 @@ std::vector<std::vector<double>> PhononDispersion::gamma_frequencies_cm(
         dsyev_("N", "L", &dim, matrix.data(), &dim, eigenvalues.data(), work.data(), &lwork, &info);
         if (info != 0)
             throw std::runtime_error("PhononDispersion: Γ eigensolve failed with info=" + std::to_string(info));
+        if (!std::ranges::all_of(eigenvalues, [](double x) { return std::isfinite(x); }))
+            throw std::invalid_argument("PhononDispersion: nonfinite Γ spectrum, check IFC and Born tensor scales");
         rows.push_back(lambdas_to_cm(eigenvalues));
     }
     return rows;

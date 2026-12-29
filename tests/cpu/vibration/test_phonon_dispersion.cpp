@@ -3,8 +3,10 @@
 ///        (cpu/vibration/phonon_dispersion.h): q-path set-up, Fourier
 ///        force constants C(q) and frequencies ω(q).
 
+#include <array>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <vector>
@@ -246,4 +248,46 @@ TEST(PhononDispersion, ForceConstantsAtQAveragesEquidistantImagesInSkewCell)
     H(0, 9) = 2;
     C = path.force_constants_at_q(H, unit, 2, 2, 1, {0.125, 0.125, 0});
     EXPECT_NEAR(std::abs(C(0, 0) - 2.0), 0, 2e-13);
+}
+
+TEST(PhononDispersion, GammaFrequenciesCmSplitsOneOpticalMode)
+{
+    cpu::Frame unit(2);
+    unit.box = cpu::Box::cubic(5);
+    unit.span(kAtom_atomic_number)[0] = 11;
+    unit.span(kAtom_atomic_number)[1] = 17;
+    const auto h = nn_spring_hessian_2x1x1(2);
+    using Tensor = std::array<std::array<double, 3>, 3>;
+    const Tensor positive{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    const Tensor negative{{{-1, 0, 0}, {0, -1, 0}, {0, 0, -1}}};
+    const Tensor eps{{{4, 0, 0}, {0, 4, 0}, {0, 0, 4}}};
+    const auto rows = PhononDispersion{}.gamma_frequencies_cm(h, unit, 1, 1, 1, {{1, 2, 3}}, {positive, negative}, eps);
+    // Gonze & Lee (1997), 5 Å Na/Cl cell, ±I, ε=4I, k=2 eV/Å².
+    // CODATA 2014 and IUPAC 2013. Two k S roots and one (k + π/Ω) S, in atomic units.
+    constexpr double to = 8.09616102829325e-7;
+    constexpr std::array<double, 6> expected{0, 0, 0, to, to, 9.56117173014657e-7};
+    ASSERT_EQ(rows.size(), 1u);
+    ASSERT_EQ(rows.front().size(), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        const double w = rows.front()[i] / 219474.63111558533;
+        EXPECT_NEAR(w * std::abs(w), expected[i], 1e-12);
+    }
+}
+
+TEST(PhononDispersion, GammaFrequenciesCmRejectsOpenCellsAndNonfiniteForceConstants)
+{
+    auto unit = mono_cubic(5);
+    const std::array<std::array<double, 3>, 3> eps{{{4, 0, 0}, {0, 4, 0}, {0, 0, 4}}};
+    xt::xtensor<double, 2> h = xt::zeros<double>({3, 3});
+    const auto solve = [&] {
+        return PhononDispersion{}.gamma_frequencies_cm(h, unit, 1, 1, 1, {{1, 0, 0}}, {{}}, eps);
+    };
+    unit.box = cpu::Box(Mat3::diagonal(5, 5, 5), {true, true, false});
+    EXPECT_THROW(solve(), std::invalid_argument);
+    unit.box = cpu::Box{};
+    EXPECT_THROW(solve(), std::invalid_argument);
+    unit.box = cpu::Box::cubic(5);
+    h(0, 0) = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(solve(), std::invalid_argument);
 }

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, cases, method
+from catalog import FORCE, POLAR_SPRING, Case, PolarSpectrum, cases, method
 from systems import System, argon_crystal, chain, water
 
 
@@ -59,6 +59,7 @@ class Curvature(Case):
 
 
 ROWS = [
+    POLAR_SPRING,
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
@@ -73,7 +74,7 @@ ROWS = [
 ]
 
 
-@cases("row", ROWS)
+@cases("row", (row for row in ROWS if isinstance(row, Curvature)))
 def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline, check):
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)
@@ -95,3 +96,24 @@ def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, base
         for name, axis in zip("xyz", np.eye(3), strict=True):
             turned = hessian @ np.cross(axis, system.xyz).ravel()
             check(f"turn_{name}", abs(turned + np.cross(axis, start.forces).ravel()), 2 * row.error, "eV/A")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, PolarSpectrum)))
+def test_neutral_polar_correction_leaves_rigid_translations_free(row, check):
+    unit = row.system.frame()
+    h = np.kron([[2.0, -2.0], [-2.0, 2.0]], np.eye(3))
+    result = atv.vibration.Phonon().run_from_cartesian(unit, h)
+    w = atv.vibration.PhononDispersion().gamma_frequencies_cm(
+        result,
+        unit,
+        directions=[[1, 2, 3], [-1, -2, -3]],
+        born_charges=[np.eye(3), -np.eye(3)],
+        dielectric=4 * np.eye(3),
+    )
+    # Compare squared frequencies so acoustic roundoff stays linear.
+    squared = w * abs(w)
+    scale = result.frequencies[-1] ** 2
+    check("translation", abs(squared[:, :3]) / scale, 1e-12, "1")
+    check("reversal", abs(squared[0] - squared[1]) / scale, 1e-12, "1")
+    check("transverse", abs(squared[:, 3:5] / scale - 1), 1e-12, "1")
+    check("positive_split", (squared[:, 5] <= scale).astype(float), 0, "1")
