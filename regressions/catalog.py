@@ -337,6 +337,21 @@ def _td_dftb_mesh(frame):
     return method.td_casida(frame, 1).energy_ev[0]
 
 
+def _ghf_cfmm(frame, want):
+    method = atv.scf.GHF("6-31G", len(frame["atoms"]["atomic_number"]), spin_rotation=np.pi / 3)
+    method.set_coulomb("cfmm")
+    method.set_diis(8, start=0)
+    method.set_damping(0.0)
+    method.set_convergence(1e-11, residual=1e-8)
+    method.calc_energy(frame)
+    assert method.converged()
+    energy = frame.meta["energy"]
+    if FORCE in want:
+        method.calc_forces(frame)
+        assert method.converged()
+        assert abs(frame.meta["energy"] - energy) < 1e-8
+
+
 def _rhf_cdiis(frame, want):
     method = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
     method.set_init_guess("minao")
@@ -1397,6 +1412,7 @@ METHODS = [
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
+    Method("ghf-cfmm", hydrogen, _ghf_cfmm, frozenset({SIZE}), (_HF,)),
     Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),
     Method("hf-3c", water, energy_only(lambda frame: atv.scf.HF3c(tol=1e-12).calc_energy(frame).e_tot * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),

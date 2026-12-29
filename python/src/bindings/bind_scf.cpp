@@ -2056,6 +2056,7 @@ void bind_scf(nb::module_& m)
         "ROHF MP2 with diagonal doubles by default. Use set_semicanonical(True) for rotated doubles and singles.",
         "rohf");
 
+    using ATV::cpu::scf::Coulomb;
     using ATV::cpu::scf::GHF;
     nb::class_<MethodHandle<GHF>, ATV::cpu::DriverNode> ghf(m, "GHF", "Real two-component generalized Hartree-Fock.");
     ghf.def(
@@ -2077,6 +2078,30 @@ void bind_scf(nb::module_& m)
             "set_guess_spin_rotation",
             [](MethodHandle<GHF>& self, double angle) { self.method.set_guess_spin_rotation(angle); }, nb::arg("angle"),
             "Mix the two spin channels of the initial guess by this angle [rad].")
+        .def(
+            "set_coulomb",
+            [](MethodHandle<GHF>& self, const std::string& kind, int order, double threshold) {
+                if (kind != "direct" && kind != "cfmm")
+                    throw std::invalid_argument("GHF Coulomb method must be direct or cfmm");
+                self.method.set_coulomb(kind == "cfmm" ? Coulomb::CFMM : Coulomb::Direct, order, threshold);
+            },
+            nb::arg("kind"), nb::arg("cfmm_order") = 10, nb::arg("cfmm_threshold") = 1e-9,
+            "Choose direct (default) or cfmm for spin-summed J. Exchange stays exact. "
+            "The expansion order is nonnegative and the extent threshold lies in (0, 1).")
+        .def_prop_ro(
+            "coulomb",
+            [](const MethodHandle<GHF>& self) { return self.method.coulomb() == Coulomb::CFMM ? "cfmm" : "direct"; })
+        .def_prop_ro("cfmm_order", [](const MethodHandle<GHF>& self) { return self.method.cfmm_order(); })
+        .def_prop_ro("cfmm_threshold", [](const MethodHandle<GHF>& self) { return self.method.cfmm_threshold(); })
+        .def(
+            "coulomb_matrix",
+            [](const MethodHandle<GHF>& self) {
+                if (!self.completed)
+                    throw std::logic_error("GHF.coulomb_matrix requires a converged solve");
+                const xt::xtensor<double, 2, xt::layout_type::row_major> block = self.method.coulomb_matrix();
+                return to_matrix_array({block.data(), block.size()}, block.shape()[0], block.shape()[1]);
+            },
+            "Owned spatial J [Ha] from the physical Fock build before the last orbital update.")
         .def(
             "spin_density_block",
             [](const MethodHandle<GHF>& self, const std::string& bra, const std::string& ket) {
