@@ -42,7 +42,9 @@ void AngleCosineShift::compute(const LaunchContext& ctx)
             // dE/dc from cos(θ − θ₀) = c cos θ₀ + s sin θ₀, regularized at collinearity.
             const double g = Gradient ? p.amplitude * (p.sin0 * c / h - p.cos0) : 0.0;
             if constexpr (Mode == Convention::shift)
+            {
                 return std::pair{-p.amplitude * (1.0 + c * p.cos0 + h * p.sin0), g};
+            }
             else
             {
                 // Half the squared chord is 1 − cos(θ − θ₀) without cancellation at the minimum.
@@ -53,9 +55,13 @@ void AngleCosineShift::compute(const LaunchContext& ctx)
         });
     };
     if (convention_ == Convention::shift)
+    {
         evaluate.template operator()<Convention::shift>();
+    }
     else
+    {
         evaluate.template operator()<Convention::delta>();
+    }
 }
 
 void AngleCosineShift::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
