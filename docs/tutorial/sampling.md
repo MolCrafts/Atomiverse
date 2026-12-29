@@ -225,6 +225,18 @@ window = atv.bias.HarmonicBias(cv, k=2.5, center=0.0)
 driver = atv.Evaluate(device="cpu", units="metal")
 driver.set_evaluator(window).run(frame)
 print(window.last_cv(), window.last_bias_energy())  # π/2 rad, about 3.084 eV
+
+# Leave distances between 1.25 and 2 Å free. This pair is 1 Å apart.
+distance = atv.bias.DistanceCV(17, 4)
+band = atv.bias.HarmonicBias(distance, k=2.0, lower=1.25, upper=2.0)
+atv.Evaluate(units="metal").set_evaluator(band).run(frame)
+print(band.last_bias_energy())  # 0.0625 eV
+
+# An upper wall alone allows the pair to come arbitrarily close.
+wall = atv.bias.HarmonicBias(distance, k=2.0, upper=1.5)
+group = atv.bias.HarmonicWindows([wall, window])
+atv.Evaluate(units="metal").set_evaluator(group).run(frame)
+print(wall.last_bias_energy())  # 0.0 eV
 ```
 
 Use `atv.bias.DistanceCV(17, 4)` for a distance or `atv.bias.AngleCV(17, 4, 81)`
@@ -244,11 +256,22 @@ judged from the stored coordinates and their lattice translations. A
 small displacement out of the plane can change the sign. A value just above −π can round to −π. The difference from the
 center is direct, so opposite sides of the cut can be nearly 2π apart.
 
+For a flat bottom, replace `center` with `lower` and `upper`. Omit
+either bound for a single wall. Inside the interval and at its endpoints
+the energy and force vanish. Outside it, let $d$ be the coordinate minus
+the violated bound. The energy is $kd^2/2$ and the force on atom $i$ is
+$-kd\nabla_i ξ$. Bounds on a signed torsion use the same direct difference
+as the center, so a window cannot wrap across the cut.
+
 Each window copies its CV. Register multiple windows with repeated
 `set_evaluator` calls to add their energies, forces and virials. For dynamics
 use `md.set_evaluator(window)` on an `atv.md.MD` driver with an integrator.
 After a run, `last_cv()` and `last_bias_energy()` describe the last
 evaluation of that window. The Frame reports the combined results.
+For many distances, angles or torsions, register a single
+`atv.bias.HarmonicWindows` as in the example. It resolves the selected
+tags together and uses one profiling site. The original windows retain
+their individual readings. Register RMSD windows separately.
 
 ### Restrain the shape of a tagged subset
 

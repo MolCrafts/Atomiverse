@@ -263,6 +263,23 @@ with `md.set_evaluator(bias)`. In C++ borrow it with
 See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
 for the sign convention, units and sampling window.
 
+## Harmonic restraints
+
+Use `atv.bias.HarmonicBias(cv, k, center)` for a point or
+`atv.bias.HarmonicBias(cv, k, *, lower=None, upper=None)` for a flat
+bottom. Supply at least one finite bound. Two bounds must satisfy
+`lower < upper`. The center must also be finite. Use a finite positive
+`k` in run energy per squared CV unit. Distance uses run length, angle
+and signed dihedral use radians, and fitted RMSD uses Å. The read-only
+properties `k`, `lower` and `upper` describe the restraint. Both bounds
+equal the center for a point. In C++, pass `std::nullopt` for an absent bound.
+
+Attach a window with `set_evaluator`. For a nonempty sequence of distance,
+angle or dihedral windows, `atv.bias.HarmonicWindows(windows)` retains
+and evaluates all entries in order. Each entry contributes once, including
+repeated entries. Use the [sampling example](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window)
+to read individual energies and the combined Frame result.
+
 ## Aligned RMSD biases
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.

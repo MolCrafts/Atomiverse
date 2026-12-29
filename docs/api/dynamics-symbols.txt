@@ -8,6 +8,7 @@
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV
 ::: ATV::cpu::bias::HarmonicBias
+::: ATV::cpu::bias::HarmonicWindows
 ::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondHarmonic

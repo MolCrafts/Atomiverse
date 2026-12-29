@@ -192,10 +192,21 @@ HarmonicWindows::HarmonicWindows(std::vector<std::shared_ptr<HarmonicBias>> wind
     }
 }
 
-void HarmonicWindows::build(const BuildContext& ctx) { resolve(ctx.frame); }
+void HarmonicWindows::build(const BuildContext& ctx)
+{
+    revision_ = 0;
+    resolve(ctx.frame);
+}
 
 void HarmonicWindows::resolve(const Frame& frame)
 {
+    // Halo refreshes advance the revision even when every owned tag stayed
+    // in place. The individual tuples consume the same checked predecessor.
+    if (internal::owned_tags.unchanged(frame, revision_))
+    {
+        revision_ = frame.row_revision();
+        return;
+    }
     // O(atoms + windows), including uniqueness checks for selected tags only.
     // The map owns all its entries before the first launch, even after sorting.
     for (auto& entry : rows_)

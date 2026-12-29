@@ -84,6 +84,7 @@ pw.si-ts,dft/periodic-dispersion,Quantum ESPRESSO,
 pw.si2-bands-dos,dft/bands-dos-post-process,Quantum ESPRESSO,
 sampling.cbmc,sampling/cbmc-fixed-endpoint-cbmc,OpenMM,
 sampling.fep,sampling/fep-same-soft-core-path,OpenMM,
+sampling.flat-bottom-bias,sampling/flat-bottom-and-one-sided-cv-restraints,OpenMM,--size 36 --steps 100 --threads 1
 sampling.generalized-reptation,sampling/generalized-reptation,OpenMM,
 sampling.identity-exchange,sampling/atom-identity-exchange,OpenMM,
 sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,

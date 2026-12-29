@@ -35,7 +35,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Python harmonic window for aligned RMSD | ✓ | ○ | Tagged reference Frame in Evaluate and MD. OpenMM pins. |
 | Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in [`sampling/rmsd`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/rmsd). |
-| Flat-bottom and one-sided CV restraints | ○ | ○ |  |
+| Flat-bottom and one-sided CV restraints | ✓ | ○ | [evidence](../../python/tests/test_flat_bottom_bias.py) |
 | Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics) Tagged aligned RMSD has analytic pins for both height laws, energy, forces and all six virial components. [evidence](../../python/tests/test_bias.py) |
 | REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) [evidence](../../python/tests/test_rest2.py) |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
