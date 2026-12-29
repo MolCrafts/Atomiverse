@@ -316,10 +316,11 @@ void HermitianDiis::reset(int n)
     if (n <= 0)
         throw std::invalid_argument("HermitianDiis: spinor count must be positive");
     count_ = 0;
+    const auto size = static_cast<std::size_t>(n);
     for (int i = 0; i < window; ++i)
     {
-        fock_[i].resize({n, n});
-        error_[i].resize({n, n});
+        fock_[i].resize({size, size});
+        error_[i].resize({size, size});
     }
 }
 
