@@ -14,6 +14,10 @@ using namespace atv_perf;
 
 // Regular fused rings, C-C 1.40 Å and outward C-H 1.08 Å.
 // Neutral singlet, exact Cartesian 6-31G, MINAO and CDIIS from cycle 1.
+// atv_perf run --case scf.rhf-symmetry-cpu --size 5 --param b1u=6 --threads 1 --repeats 1
+// Pentacene (36 atoms), AMD EPYC 9655, one thread, best of five alternating samples after warm-up.
+// Native 19.4042 s, Python calc_energy 20.4153 s, PySCF 2.15.1 RHF.kernel 44.1984 s.
+// Both use 4000 MB, 1e-11 Ha energy and 1e-8 Ha residual thresholds, no shift or damping.
 ATV_PERF_CASE(
     s, {"scf.rhf-symmetry-cpu", Backend::cpu, Scope::warm_e2e, "Constrained closed-shell acene energy", {"acene"}})
 {
