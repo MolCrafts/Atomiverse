@@ -14,7 +14,9 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
+#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/hf.h"
@@ -217,6 +219,34 @@ TEST(CCSD, ForcesRejectsFrozenCoreBeforeSolve)
     {
         EXPECT_NE(std::string(e.what()).find("frozen-core"), std::string::npos);
     }
+}
+
+// PySCF 2.15.1, analytic gradient of cc.CCSD, HeH+ at 0.9 Å, conv_tol 1e-12.
+// Neither the basis nor the charge is the default.
+TEST(CCSD, ForcesBelongToTheBasisAndChargeOfTheReference)
+{
+    constexpr double pyscf_energy = -2.9256029557516365; // [Hartree]
+    constexpr double pyscf_gradient_h = 0.0441186702229; // dE/dz of H [Hartree/Bohr]
+    cpu::Frame frame(2);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_z)[1] = 0.9;
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631G, /*charge=*/1};
+    rhf.set_convergence(1e-10);
+    const auto result = Ccsd{rhf}.calc_forces(frame);
+    const double to_ev_ang = units::kHartreeInEv / units::kBohrInAngstrom;
+    EXPECT_NEAR(result.energy, pyscf_energy * units::kHartreeInEv, 1e-7);
+    EXPECT_NEAR(result.forces(1, 2), -pyscf_gradient_h * to_ev_ang, 1e-5);
+    EXPECT_NEAR(result.forces(0, 2), pyscf_gradient_h * to_ev_ang, 1e-5);
+    EXPECT_NEAR(result.forces(0, 0), 0.0, 1e-5);
+}
+
+TEST(CCSD, ForcesRejectPointCharges)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    rhf.set_point_charges({{0.0, 0.0, 5.0, 1.0}});
+    cpu::Frame frame;
+    EXPECT_THROW(Ccsd{rhf}.calc_forces(frame), std::invalid_argument);
 }
 
 TEST(CCSD, EomEeCcsdRejectsFrozenCoreBeforeSolve)

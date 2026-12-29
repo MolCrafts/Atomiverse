@@ -229,7 +229,7 @@ a density or a Hessian.
 ### Summary
 
 Closed-shell **CCSD nuclear forces** via `CCSD<RHF>::calc_forces`, which drives a
-fresh RHF, then the RHF→CCSD energy path of `CCSD::calc_energy`, and returns
+fresh RHF with the basis, charge and settings of the reference, then the RHF→CCSD energy path of `CCSD::calc_energy`, and returns
 `GradientResult{forces, energy}` with forces in **eV/Å** and the total CCSD
 energy in **eV**. \(\partial E_{\mathrm{CCSD}}/\partial R\)
 is a **central finite difference** of the analytic CCSD total energy
@@ -260,11 +260,12 @@ FD vs analytic agreement on this system is \(\le 4\times 10^{-8}\) Ha/Bohr.
 
 - No density-based analytic gradient (\(\Lambda\), Lagrangian 2-RDM,
   Z-vector).
-- The displaced energies always use a neutral, all-electron STO-3G RHF, so the
-  forces are valid only for that reference.
-- No frozen core, no RI/DF-CCSD gradients (both throw).
+- The forces belong to the energy of the same object: basis, charge, Cartesian or
+  spherical functions and the amplitude settings are those of the reference.
+- Frozen core, RI/DF, an unrestricted reference, solvent, point charges and
+  maximum-overlap occupations throw.
 - No CCSD(T) forces, no EOM-CCSD gradients, no Hessian.
-- Cartesian AOs only; \(x\) components ~0 (yz-plane molecule).
+- \(x\) components ~0 (yz-plane molecule).
 
 ### Implementation
 
@@ -286,7 +287,7 @@ const cpu::scf::GradientResult res =
 | ---- | ---- |
 | `post_hf.h` | `CCSD<Method>::calc_forces` (RHF only) |
 | `gradient_result.h` | Public `GradientResult` |
-| `src/cpu/scf/internal/ccsd_gradient.cpp` | FD of CCSD energy |
+| `src/cpu/scf/post_hf.cpp` | FD of CCSD energy |
 
 ### Validation (vs PySCF)
 
@@ -330,7 +331,7 @@ Median of 3.
 
 - FD gradient: cost scales as \(O(6N_{\mathrm{atoms}})\) full CCSD energy
   evaluations plus SCF.
-- Open-shell / RI / frozen-core throw.
+- Open-shell, RI, frozen core, solvent and point charges throw.
 - No CCSD(T) forces, no EOM-CC / ADC response gradients, no Hessian.
 
 ### References
