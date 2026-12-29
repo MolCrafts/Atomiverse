@@ -129,10 +129,12 @@ def test_run_counts_empty_delete_only_in_aggregate():
     assert list(frame["atoms"]["tag"]) == [91]
 
 
-def test_run_replaces_guest_and_moves_host_at_unchanged_length():
+@pytest.mark.parametrize("guest_tag", [11, 92])
+def test_run_replaces_guest_and_moves_host_at_unchanged_length(guest_tag):
     # Frenkel & Smit (2002) §5.6.1, zV=1. Both 1 -> 0 and 0 -> 1 have unit acceptance.
     frame = _frame(1)
     atoms = frame["atoms"].copy()
+    atoms["tag"][0] = guest_tag
     atoms.insert("vx", np.array([1.0, 2.0]))
     atoms.insert("charge", np.array([0.0, -0.5]))
     atoms.insert("ix", np.array([0, 3], dtype=np.int32))
@@ -144,7 +146,7 @@ def test_run_replaces_guest_and_moves_host_at_unchanged_length():
     assert chain.current_energy() == frame.meta["energy"] == 0
     atoms = frame["atoms"]
     assert atoms["tag"][0] == 91
-    assert atoms["tag"][1] not in (11, 91)
+    assert atoms["tag"][1] == max(guest_tag, 91) + 1
     assert list(atoms["type_id"]) == [1, 2]
     assert list(atoms["atomic_number"]) == [18, 2]
     assert list(atoms["mass"]) == [4, 1]

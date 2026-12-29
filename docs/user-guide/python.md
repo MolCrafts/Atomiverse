@@ -2431,10 +2431,11 @@ are `z V exp(−β ΔU)/(n+1)` and `n exp(−β ΔU)/(z V)`. Both directions
 are equally likely. A deletion with no guests is rejected and counted
 only in the aggregate `attempts()`. Include these trials when sampling.
 `n_atoms()` includes hosts. Look up atoms by tag after each call because
-a deletion can move the last row. The chain rebuilds the atoms block
-after a population change or accepted deletion, even if the final size
-is unchanged. The read-only `mover.allow_hosts` property reports whether
-the mover permits hosts.
+a deletion can move the last row. Insertions always use fresh tags, even
+when the first deletion removes the largest tag in the starting frame.
+The chain rebuilds the atoms block after a population change or accepted
+deletion, even if the final size is unchanged. The read-only
+`mover.allow_hosts` property reports whether the mover permits hosts.
 
 The rebuilt block carries positions (`x`, `y`, `z`), velocities (`vx`, `vy`, `vz`),
 forces (`fx`, `fy`, `fz`), image counters (`ix`, `iy`, `iz`), `tag`, `charge`, `mass`

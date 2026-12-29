@@ -9,6 +9,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
+#include "atomiverse/cpu/frame/internal/next_tag.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
 namespace ATV::cpu::mc
@@ -27,6 +28,8 @@ InsertDeleteMove::InsertDeleteMove(int type, int atomic_number, double mass, boo
 
 void InsertDeleteMove::build(const cpu::BuildContext& ctx)
 {
+    // A deletion can remove the highest tag before the first insertion.
+    cpu::internal::seed_next_tag(ctx.frame);
     if (auto* proposal = ctx.runtime.mc.proposal)
         proposal->reserve_rows(ctx.frame, 2);
 }
