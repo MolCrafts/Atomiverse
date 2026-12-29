@@ -190,9 +190,13 @@ ATV_CALL("rhf-polarizability", waters, 22, {
 });
 
 // Density functionals
+// atv_perf run --case scf.gks-cpu --size 15 --threads 1 (O2 + 15 waters, 47 atoms).
+// AMD EPYC 9655, one thread, best of five. Driver 5.35304 s. Alternating public Python calls
+// took 5.34002 s and PySCF 2.15.1 GKS ncol 84.43365 s (STO-3G, LSDA, level 3, no density
+// pruning, energy 1e-11 Ha, gradient 1e-8 Ha, 200 steps maximum).
 // Neutral atomic populations, with one unpaired electron per oxygen in
 // the dimer, evenly distributed over p and rotated by (1.1, 0.7) radians.
-ATV_CALL("gks", oxygen, 17, {
+ATV_CALL("gks", oxygen, 15, {
     const std::size_t n = 10 + 7 * ((frame.nlocal() - 2) / 3);
     cpu::linalg::CplxMatrix seed({2 * n, 2 * n});
     seed.fill(0.);
