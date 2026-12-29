@@ -358,8 +358,7 @@ void ContinuumContact::launch(const LaunchContext& ctx)
         load[d] = frame.span(kNodeTieForce[d]).data();
     std::array<double, 6> virial{};
     energy_ = 0;
-    const int n = owned_count(ctx);
-    for (int i = 0; i < n; ++i)
+    for (int i = 0; i < owned_count(ctx); ++i)
     {
         const Vec3 atom{x[i], y[i], z[i]};
         if (!mesh_->contains(atom))
