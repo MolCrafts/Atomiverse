@@ -17,7 +17,8 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
     const int n = owned_count(ctx);
 
     const bool advanced = ATV::md::internal::field_after_drift(ctx.stage, ctx.runtime.exec.initializing_forces);
-    const double oscillation = std::cos(omega_t(ctx.step + static_cast<BigInt>(advanced)));
+    const double t = ctx.runtime.md.clock.time_at(ctx.step + static_cast<BigInt>(advanced), timestep_);
+    const double oscillation = std::cos(2.0 * M_PI * t / period_ + phase_);
     last_Ex_ = Ex0_ * oscillation;
     last_Ey_ = Ey0_ * oscillation;
     last_Ez_ = Ez0_ * oscillation;

@@ -264,6 +264,14 @@ class MdHandle
 
     /// @brief Multiple-timestep rRESPA; single rank, so not mirrored into
     ///        the MPI task payload.
+    void set_adaptive_timestep(double xmax, int every, std::optional<double> tmin, std::optional<double> tmax,
+                               std::optional<double> emax, std::optional<int> group_mask)
+    {
+        require_configurable_("set_adaptive_timestep");
+        driver_.set_adaptive_timestep(xmax, every, tmin, tmax, emax, group_mask);
+        unmirrored_.emplace_back("adaptive timestep");
+    }
+
     void set_respa_(std::vector<int> loop, const std::map<std::string, int>& levels)
     {
         require_configurable_("set_respa");
@@ -1636,7 +1644,7 @@ void bind_md(nb::module_& m)
                                               "identity columns the frame carries (force-field type as `type_id`, "
                                               "species as `atomic_number`; an absent one stays absent), the cell, "
                                               "the energies/virial in the frame metadata, the step and — with an "
-                                              "integrator — time = step*dt [time]. The step is the number of "
+                                              "integrator — elapsed time [time]. The step is the number of "
                                               "completed MD steps and the frame is the state after exactly that many "
                                               "steps: a run() of n steps at every=k records steps 0, k, 2k, ..., up "
                                               "to and including n. Rows are in ascending tag order. Read it back "
@@ -1825,6 +1833,12 @@ void bind_md(nb::module_& m)
         .def(
             "capture_stats", [](const MdHandle& self) { return capture_stats_dict(self.driver().capture_stats()); },
             "Capture-buffer accounting of the driver's last run.")
+        .def("set_adaptive_timestep", &MdHandle::set_adaptive_timestep, nb::arg("xmax"), nb::kw_only(),
+             nb::arg("every") = 1, nb::arg("tmin") = nb::none(), nb::arg("tmax") = nb::none(),
+             nb::arg("emax") = nb::none(), nb::arg("group_mask") = nb::none(),
+             "Limit the upcoming Verlet interval by predicted displacement and optional work.")
+        .def_prop_ro("timestep", [](const MdHandle& self) { return self.driver().timestep(); })
+        .def_prop_ro("time", [](const MdHandle& self) { return self.driver().time(); })
         .def(
             "set_respa",
             [](MdHandle& self, std::vector<int> loop, const std::map<std::string, int>& levels) {
