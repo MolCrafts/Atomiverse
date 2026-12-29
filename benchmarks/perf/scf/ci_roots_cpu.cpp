@@ -11,6 +11,10 @@ using namespace ATV;
 // atv_perf run --case scf.ci-roots-cpu --variant fci|casci --threads 1
 // Fresh RHF/STO-3G, three Ms=0 roots and spin analysis. The 1225 determinants
 // of H7+ are the largest full sector for six electrons under the 2000 cap.
+// H7+ via Python, RHF then set_n_states(3) and calc_energy, one thread,
+// AMD EPYC 9655, best of five alternating calls against PySCF 2.15.1
+// direct_spin1 (pspace_size=2000), energy/residual limits 1e-12/1e-10:
+// FCI 0.035713 vs 0.378668 s, full CAS(6e,7o) 0.032921 vs 0.361427 s.
 ATV_PERF_CASE(s, {"scf.ci-roots-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
