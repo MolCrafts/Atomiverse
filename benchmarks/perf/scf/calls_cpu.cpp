@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <numeric>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,7 @@
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/tdhf.h"
+#include "pentadienyl.h"
 #include "water_chain.h"
 
 namespace
@@ -437,10 +439,49 @@ ATV_CALL("uks-tda", oxygen, 2, {
     const auto ks = solved(uks(frame, XCType::LSDA), frame);
     return TDA{ks}.solve(1).energy_ev.front();
 });
-ATV_CALL("uks-tddft", oxygen, 2, {
-    const auto ks = solved(uks(frame, XCType::LSDA), frame);
-    return TDDFT{ks}.solve(1).energy_ev.front();
-});
+ATV_PERF_CASE(s, {"scf.uks-tddft-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "UKS LSDA spectrum of oxygen or pentadienyl",
+                  {"default", "pentadienyl"},
+                  0.03,
+                  1e-4})
+{
+    if (s.variant() == "default")
+    {
+        measure(s, oxygen, 2, [](Frame& frame) {
+            const auto ks = solved(uks(frame, XCType::LSDA), frame);
+            return TDDFT{ks}.solve(1).energy_ev.front();
+        });
+        return;
+    }
+
+    const Frame start = pentadienyl();
+    ExcitedStatesResult result;
+    const auto sample = [&] {
+        Frame frame = start;
+        UKS mf(BasisSet::STO3G, 19, 18, XCType::LSDA);
+        mf.set_init_guess(InitGuess::MINAO);
+        mf.set_max_iter(200);
+        mf.set_convergence(1e-11, 1e-9);
+        mf.set_grid(99, 770);
+        const auto ks = solved(std::move(mf), frame);
+        result = TDDFT{ks}.solve(3);
+    };
+    s.warmup(sample);
+    s.measure(1, "call", sample);
+    s.metric("atoms", start.nlocal(), "count");
+    constexpr std::array ev{3.0755059629604595, 5.168529253654912, 5.703524795354906};
+    constexpr std::array strength{0.0019356703804044406, 0.00014295123101053814, 0.09611221655263531};
+    constexpr auto source = "PySCF 2.15.1 C5H7 STO-3G LDA_X,LDA_C_VWN MINAO 99x770 unpruned Treutler/Becke "
+                            "SCF 1e-11/1e-9 CasidaTDDFT 1e-11 length gauge";
+    for (std::size_t i = 0; i < ev.size(); ++i)
+    {
+        const auto label = std::to_string(i + 1);
+        s.check_oracle("energy_" + label, result.energy_ev.at(i), ev[i], 1e-5, 0., "eV", source);
+        s.check_oracle("strength_" + label, result.oscillator_strength.at(i), strength[i], 1e-6, 0., "", source);
+    }
+}
 ATV_CALL("ea-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.ea_adc2().energy_ev.front();
