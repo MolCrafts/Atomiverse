@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, FORCE_SYMMETRY, SYMMETRY, Case, cases, claiming
+from catalog import FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, cases, claiming
 from systems import water
 
 
@@ -41,6 +41,17 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
         check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
         turn = _rotation()
         same(method(system.rotated(turn), FORCE), start.forces @ turn.T, "rotation")
+
+
+@cases("row", POLARIZABILITIES)
+def test_polarizability_follows_the_symmetry_of_space(row, check):
+    system = row.system()
+    alpha = row.tensor(system)
+    check("reciprocity", abs(alpha - alpha.T), 1e-8, "a.u.")
+    check("translation", abs(row.tensor(system.moved([0.37, -0.21, 0.53])) - alpha), 1e-5, "a.u.")
+    check("exchange", abs(row.tensor(system.swapped(1, 2)) - alpha), 1e-5, "a.u.")
+    turn = _rotation()
+    check("rotation", abs(row.tensor(system.rotated(turn)) - turn @ alpha @ turn.T), 1e-5, "a.u.")
 
 
 @dataclass(frozen=True)

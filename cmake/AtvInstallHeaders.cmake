@@ -15,6 +15,7 @@ function(atv_install_headers target)
         list(
             APPEND excluded
             "^(cpu|cuda)/dynamics/"
+            "^cpu/record/pressure_series_recorder\\.h$"
             "^cpu/electrodes/"
             "^cuda/communication/multi_gpu\\.cuh$"
             "^cuda/record/(pressure_series|mrec_recorder)\\.cuh$"
@@ -106,7 +107,10 @@ function(atv_install_headers target)
         list(APPEND excluded "^cpu/multiscale/qmmm_polarizable\\.h$")
     endif()
     if(NOT ATV_BUILD_FEM OR NOT ATV_BUILD_MD)
-        list(APPEND excluded "^cpu/multiscale/(continuum_tie|elastic_solid|molpy_exchange)\\.h$")
+        list(
+            APPEND excluded
+            "^cpu/multiscale/(continuum_contact|continuum_tie|elastic_solid|molpy_exchange|static_continuum_tie)\\.h$"
+        )
     endif()
     if(NOT ATV_BUILD_ANALYSIS)
         list(

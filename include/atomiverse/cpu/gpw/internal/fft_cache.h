@@ -88,11 +88,12 @@ class R2cFft
     /// Call during SCF setup for GGA so the first KS does not pay the cold
     /// buffer allocation inside the OT/DIIS wall.
     void ensure_many_plans();
+    /// @brief Prepare the inverse transform before concurrent new-array execution.
+    void ensure_backward_plan();
 
   private:
     R2cFft(int n0, int n1, int n2);
     ~R2cFft();
-    void ensure_backward_plan();
 
     int n0_ = 0, n1_ = 0, n2_ = 0, n2c_ = 0;
     long ntot_ = 0, ncplx_ = 0;

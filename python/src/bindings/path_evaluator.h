@@ -31,6 +31,12 @@ class PythonEvaluator final : public cpu::Potential
     PythonEvaluator(const nb::callable& function, const nb::object& input) : function_(&function), input_(&input) {}
     [[nodiscard]] std::string name() const override { return "python_evaluator"; }
 
+    void build(const cpu::BuildContext& ctx) override
+    {
+        missing_.assign(ctx.frame.nlocal(), std::numeric_limits<double>::quiet_NaN());
+        column_.resize(missing_.size());
+    }
+
     void launch(const cpu::LaunchContext& ctx) override
     {
         nb::gil_scoped_acquire acquire;
@@ -38,17 +44,17 @@ class PythonEvaluator final : public cpu::Potential
         const size_t n = f.nlocal();
         nb::object copy = input_->attr("copy")();
         auto ref = borrow_molpy_frame(copy);
-        const std::vector<double> missing(n, std::numeric_limits<double>::quiet_NaN());
-        std::vector<double> column(n);
+        if (n != missing_.size())
+            throw std::invalid_argument("The evaluator atom count changed");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
-            std::copy_n(f.span(key).data(), n, column.begin());
-            molrs::frame_set_column_f64(*ref, key.block, key.key, {column.data(), n});
+            std::copy_n(f.span(key).data(), n, column_.begin());
+            molrs::frame_set_column_f64(*ref, key.block, key.key, {column_.data(), n});
         }
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            molrs::frame_set_column_f64(*ref, key.block, key.key, {missing.data(), n});
+            molrs::frame_set_column_f64(*ref, key.block, key.key, {missing_.data(), n});
         nb::object meta = copy.attr("meta");
-        meta["energy"] = missing[0];
+        meta["energy"] = std::numeric_limits<double>::quiet_NaN();
         if (nb::cast<bool>(meta.attr("__contains__")("stress")))
             meta.attr("__delitem__")("stress");
         (*function_)(copy);
@@ -102,6 +108,7 @@ class PythonEvaluator final : public cpu::Potential
 
     const nb::callable* function_;
     const nb::object* input_;
+    std::vector<double> missing_, column_;
 };
 
 template <class Handle>

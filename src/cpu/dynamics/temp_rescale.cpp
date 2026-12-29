@@ -4,8 +4,7 @@
 
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/component/owned_range.h"
-#include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/dynamics/internal/rescale.h"
 
 #include <cmath>
 #include <stdexcept>
@@ -66,24 +65,7 @@ void TempRescale::launch(const cpu::LaunchContext& ctx)
             if (next < 0 || !std::isfinite(ratio))
                 throw std::runtime_error("TempRescale: correction gives an invalid temperature or scale");
 
-            // One O(N_owned) pass only on a correction. All kinetic moments
-            // are quadratic in v, so the global sums need no second reduction.
-            const double scale = std::sqrt(ratio);
-            const int n = owned_count(ctx);
-            StorageReal* __restrict vx = f.span(kAtom_vx);
-            StorageReal* __restrict vy = f.span(kAtom_vy);
-            StorageReal* __restrict vz = f.span(kAtom_vz);
-            constexpr int kRowsPerThread = 16384;
-            [[maybe_unused]] const int team = device::team_for(n, kRowsPerThread);
-#pragma omp parallel for simd schedule(static) num_threads(team) if (parallel : team > 1)
-            for (int i = 0; i < n; ++i)
-            {
-                vx[i] *= scale;
-                vy[i] *= scale;
-                vz[i] *= scale;
-            }
-            kinetic *= ratio;
-            ATV::md::rescale_kinetic_stress(f.meta.get(kStressKinetic).data(), scale, scale, scale);
+            internal::rescale_velocities(ctx, ratio);
             bath += capacity * (temperature - next);
         }
     }

@@ -1,12 +1,16 @@
 /// @file cpu/scf/mp2.h
-/// @brief Canonical MP2 correlation energy (public API).
+/// @brief Canonical MP2 correlation energy and unrelaxed densities.
 ///
 /// User path: `MP2{rhf}.calc_energy(frame)` (closed-shell RMP2 / RI-MP2),
 /// `MP2{uhf}.calc_energy(frame)` (UMP2), or `MP2{rohf}.calc_energy(frame)` (ROMP2). Scales live
-/// on `MP2`, not on the mean-field method. This header exposes only the
-/// `MP2Result` value type; the AO→MO transform kernels are private workspace
+/// on `MP2`, not on the mean-field method. This header exposes the
+/// result types; the AO→MO transform kernels are private workspace
 /// declared in `internal/ao2mo.h`.
 #pragma once
+#include <optional>
+#include <vector>
+
+#include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf
 {
@@ -40,6 +44,19 @@ struct MP2Result
     double e_corr_ss = 0.0;
     /// @brief Unscaled singles energy [Hartree], zero outside semicanonical ROMP2.
     double e_corr_singles = 0.0;
+};
+
+/// @brief Snapshot of canonical MP2 energies and dimensionless AO energy densities.
+///
+/// One spin-summed block for RHF. UHF gives (α, β) and (αα, αβ, ββ).
+/// Pair indices follow (pq|rs), with βα obtained by interchanging pairs.
+/// The unrelaxed pair density reproduces the energy but omits the quadratic
+/// doubles cumulant and does not obey the full fixed-particle-number trace.
+struct MP2DensityResult
+{
+    MP2Result energy;                                        ///< Reference plus correlation [Hartree].
+    std::vector<xt::xtensor<double, 2>> rdm1;                ///< Row-major [p,q] blocks.
+    std::optional<std::vector<xt::xtensor<double, 4>>> rdm2; ///< Row-major [p,q,r,s] blocks for order 2.
 };
 
 // The AO→MO integral transforms are private post-HF workspace — declared in
