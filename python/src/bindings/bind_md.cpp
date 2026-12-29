@@ -35,6 +35,7 @@
 #include "radial_setters.h"
 #include "respa_schedule.h"
 
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
@@ -490,14 +491,33 @@ class MdHandle
 #endif
 
     /// The atoms of a molpy.Frame, in the units of the run.
-    cpu::Frame read_atoms_(const molrs::FrameRef& frame) const
+    cpu::Frame read_atoms_(const molrs::FrameRef& frame, nb::handle obj) const
     {
         std::span<const std::string_view> elsewhere;
 #ifdef ATV_HAS_FEM
         if (has_solid_)
             elsewhere = cpu::kSolidBlocks;
 #endif
-        return cpu::from_molpy_for_run(frame, driver_.units().name(), elsewhere, reflecting_, wall_axes_);
+        // Borrow only for this import. Writeback can replace the arrays before
+        // the continuation snapshot, so it must acquire its own views.
+        constexpr std::array keys{"x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz", "mass", "charge"};
+        using Column = nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
+        std::array<Column, keys.size()> columns;
+        cpu::internal::AtomViews views;
+        views.wall_axes = wall_axes_;
+        if (molrs::frame_has_block(frame, "atoms") && obj.type().is(nb::module_::import_("molpy").attr("Frame")))
+        {
+            nb::object atoms = obj["atoms"];
+            for (std::size_t i = 0; i < keys.size(); ++i)
+            {
+                const auto* key = keys[i];
+                if (nb::cast<bool>(atoms.attr("__contains__")(key)) && nb::try_cast(atoms[key], columns[i], false))
+                    views.real.emplace(key, std::span(columns[i].data(), columns[i].size()));
+            }
+        }
+        return cpu::internal::materialize(frame, cpu::internal::EmptyHost::reject, {}, driver_.units().name(),
+                                          elsewhere, cpu::internal::FixedAtoms::reject,
+                                          cpu::internal::SpecialList::build, false, views, {}, reflecting_);
     }
 
     template <typename Params, typename Component>
@@ -799,7 +819,7 @@ class MdHandle
             continued = continued && solid_written_.changes(solid, solid_shape_) == InputChange::None;
         }
 #endif
-        cpu::Frame incoming = read_atoms_(*frame);
+        cpu::Frame incoming = read_atoms_(*frame, frame_obj);
         std::unique_ptr<cpu::Frame> fresh;
         if (!span_fixed_ && (!continued || span_pending_))
         {
@@ -870,7 +890,7 @@ class MdHandle
         }
 #endif
         // As the next call will read it (converted to the run units).
-        written_back_.capture(read_atoms_(*frame), cpu::FrameInputSnapshot::state_input);
+        written_back_.capture(read_atoms_(*frame, frame_obj), cpu::FrameInputSnapshot::state_input);
 #ifdef ATV_HAS_IO
         for (auto& rec : mrec_owned_)
             rec->flush();
