@@ -289,10 +289,4 @@ void integrate_products(const CollocateGridDesc& grid, const DeviceProduct* d_pr
     }
 }
 
-void integrate_product(const CollocateGridDesc& grid, const DeviceProduct* d_prod, const double* d_V, double* d_acc,
-                       cudaStream_t stream)
-{
-    integrate_products(grid, d_prod, 1, d_V, d_acc, stream);
-}
-
 } // namespace ATV::cuda::gpw::internal

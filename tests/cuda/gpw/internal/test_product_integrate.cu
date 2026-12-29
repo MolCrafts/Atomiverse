@@ -3,8 +3,7 @@
 ///        cuda/gpw/internal/product_integrate.cuh: `integrate_products`
 ///        against the continuous product shape and the CPU collint oracle
 ///        `cpu::gpw::internal::collint_integrate_group` (s–s and low-L
-///        products, a product on the cell edge, empty list), the
-///        single-product wrapper `integrate_product`, and
+///        products, a product on the cell edge, empty list) and
 ///        `accumulate_product_center_forces` against
 ///        `cpu::gpw::internal::multigrid_density_center_gradient`.
 ///
@@ -26,7 +25,6 @@ using ATV::cpu::gpw::UniformGrid;
 using ATV::cpu::gpw::internal::collint_integrate_group;
 using ATV::cuda::gpw::internal::CollocateGridDesc;
 using ATV::cuda::gpw::internal::DeviceProduct;
-using ATV::cuda::gpw::internal::integrate_product;
 using ATV::cuda::gpw::internal::integrate_products;
 
 namespace
@@ -334,42 +332,6 @@ TEST(ProductIntegrate, IntegrateProductsMatchesContinuousShapeAndCollintForPType
     // Slightly looser: p-type collint window vs full continuous.
     const double tol = 1e-9 * peak + 1e-13;
     EXPECT_LE(max_c, tol) << "p-type max|Δacc|=" << max_c << " peak=" << peak;
-}
-
-// ── Single-product convenience wrapper ────────────────────────────────────
-TEST(ProductIntegrate, IntegrateProductMatchesContinuousShape)
-{
-    UniformGrid grid = cubic_grid(12, 6.0);
-    const double pc[3] = {3.0, 3.0, 3.0};
-    DeviceProduct q = make_ss(3.0, pc);
-    // Potential centred for this smaller box.
-    const long ng = grid.npts();
-    std::vector<double> V2(static_cast<std::size_t>(ng));
-    for (long i = 0; i < ng; ++i)
-    {
-        double r[3];
-        grid.point(i, r);
-        V2[static_cast<std::size_t>(i)] = 0.5 + 0.03 * r[0];
-    }
-
-    auto* d_prod = static_cast<DeviceProduct*>(dmalloc(sizeof(DeviceProduct)));
-    auto* d_V = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
-    auto* d_acc = static_cast<double*>(dmalloc(sizeof(double)));
-    check_cuda(cudaMemcpy(d_prod, &q, sizeof(DeviceProduct), cudaMemcpyHostToDevice), "H2D");
-    check_cuda(cudaMemcpy(d_V, V2.data(), static_cast<size_t>(ng) * sizeof(double), cudaMemcpyHostToDevice), "H2D V");
-    integrate_product(to_desc(grid), d_prod, d_V, d_acc);
-    check_cuda(cudaDeviceSynchronize(), "sync");
-    double acc_dev = 0.0;
-    check_cuda(cudaMemcpy(&acc_dev, d_acc, sizeof(double), cudaMemcpyDeviceToHost), "D2H");
-
-    std::vector<DeviceProduct> prods = {q};
-    const auto acc_host = host_integrate(grid, prods, V2);
-    // Sphere-window PBC integrate vs full continuous host: tail truncation.
-    EXPECT_NEAR(acc_dev, acc_host[0], 1e-10 * std::abs(acc_host[0]) + 1e-12);
-
-    cudaFree(d_prod);
-    cudaFree(d_V);
-    cudaFree(d_acc);
 }
 
 // ── Edge-centered integrate: PBC min-image vs collint ─────────────────────

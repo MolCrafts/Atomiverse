@@ -76,8 +76,6 @@ class MultigridTransferDevice
     /// @param d_coarse Device coarse field out, length coarse.npts() (overwritten).
     void restrict(const double* d_fine, double* d_coarse);
 
-    [[nodiscard]] long ntot_coarse() const { return ntot_c_; }
-    [[nodiscard]] long ntot_fine() const { return ntot_f_; }
     [[nodiscard]] cudaStream_t stream() const { return stream_; }
 };
 

@@ -1,8 +1,8 @@
 /// @file tests/cuda/xc/test_xc_pade.cu
 /// @brief Unit tests of the device Padé LDA kernels of cuda/xc/xc_pade.cuh:
 ///        `xc_lda_grid` and `xc_lda_grid_lsd` against the CPU point functional
-///        `evaluate_xc(XCType::PADE)`, and the `xc_energy` / `xc_energy_lsd`
-///        reductions against a host Kahan sum.
+///        `evaluate_xc(XCType::PADE)`, and the `xc_energy`
+///        reduction against a host Kahan sum.
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/xc/xc_pade.cuh"
 
@@ -16,7 +16,6 @@
 using ATV::cpu::xc::evaluate_xc;
 using ATV::cpu::xc::XCType;
 using ATV::cuda::xc::xc_energy;
-using ATV::cuda::xc::xc_energy_lsd;
 using ATV::cuda::xc::xc_lda_grid;
 using ATV::cuda::xc::xc_lda_grid_lsd;
 
@@ -204,57 +203,6 @@ TEST(XcPade, XcEnergyMatchesHostKahanSum)
 
     cudaFree(d_rho);
     cudaFree(d_vxc);
-    cudaFree(d_unit_energy);
-    cudaFree(d_total);
-}
-
-TEST(XcPade, XcEnergyLsdMatchesHostKahanSum)
-{
-    const int nr = 3000;
-    std::vector<double> ra(nr);
-    std::vector<double> rb(nr);
-    std::mt19937 rng(7);
-    std::uniform_real_distribution<double> dist(1e-3, 3.0);
-    for (int i = 0; i < nr; ++i)
-    {
-        ra[i] = dist(rng);
-        rb[i] = dist(rng);
-    }
-    const double w = 0.02;
-
-    auto* d_ra = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_rb = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_va = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_vb = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_unit_energy = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_total = static_cast<double*>(dmalloc(sizeof(double)));
-    cudaMemcpy(d_ra, ra.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_rb, rb.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
-
-    xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_unit_energy, nr);
-    xc_energy_lsd(d_ra, d_rb, d_unit_energy, nr, w, d_total);
-    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
-
-    double E_dev = 0;
-    cudaMemcpy(&E_dev, d_total, sizeof(double), cudaMemcpyDeviceToHost);
-
-    double sum = 0;
-    double c = 0;
-    for (int i = 0; i < nr; ++i)
-    {
-        const auto ref = evaluate_xc(XCType::PADE, ra[i], rb[i]);
-        const double y = ref.energy_density - c;
-        const double t = sum + y;
-        c = (t - sum) - y;
-        sum = t;
-    }
-    const double E_ref = sum * w;
-    EXPECT_NEAR(E_dev, E_ref, 1e-10 * std::abs(E_ref));
-
-    cudaFree(d_ra);
-    cudaFree(d_rb);
-    cudaFree(d_va);
-    cudaFree(d_vb);
     cudaFree(d_unit_energy);
     cudaFree(d_total);
 }

@@ -156,24 +156,6 @@ __global__ void xc_energy_kernel(const double* __restrict__ rho_r, const double*
         atomicAdd(acc, s[0]);
 }
 
-// Block-reduce Σ (ρ_a+ρ_b)·exc (spin-resolved).
-__global__ void xc_energy_lsd_kernel(const double* __restrict__ rho_a, const double* __restrict__ rho_b,
-                                     const double* __restrict__ exc_r, int nr, double* __restrict__ acc)
-{
-    __shared__ double s[256];
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    s[threadIdx.x] = (i < nr) ? (rho_a[i] + rho_b[i]) * exc_r[i] : 0.0;
-    __syncthreads();
-    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1)
-    {
-        if (threadIdx.x < stride)
-            s[threadIdx.x] += s[threadIdx.x + stride];
-        __syncthreads();
-    }
-    if (threadIdx.x == 0)
-        atomicAdd(acc, s[0]);
-}
-
 __global__ void scale_scalar_kernel(double* x, double factor) { *x *= factor; }
 
 } // namespace
@@ -205,18 +187,6 @@ void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w, d
     constexpr int kBlock = 256;
     const int grid = (nr + kBlock - 1) / kBlock;
     xc_energy_kernel<<<grid, kBlock, 0, stream>>>(d_rho_r, d_exc_r, nr, d_Exc);
-    scale_scalar_kernel<<<1, 1, 0, stream>>>(d_Exc, w);
-}
-
-void xc_energy_lsd(const double* d_rho_a, const double* d_rho_b, const double* d_exc_r, int nr, double w, double* d_Exc,
-                   cudaStream_t stream)
-{
-    ATV_CUDA_CHECK(cudaMemsetAsync(d_Exc, 0, sizeof(double), stream));
-    if (nr <= 0)
-        return;
-    constexpr int kBlock = 256;
-    const int grid = (nr + kBlock - 1) / kBlock;
-    xc_energy_lsd_kernel<<<grid, kBlock, 0, stream>>>(d_rho_a, d_rho_b, d_exc_r, nr, d_Exc);
     scale_scalar_kernel<<<1, 1, 0, stream>>>(d_Exc, w);
 }
 

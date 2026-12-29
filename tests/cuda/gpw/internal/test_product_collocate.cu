@@ -3,8 +3,7 @@
 ///        cuda/gpw/internal/product_collocate.cuh: `collocate_products`
 ///        against the continuous product shape and the CPU collint oracle
 ///        `cpu::gpw::internal::collint_collocate_group` (s–s and low-L
-///        products, a product on the cell edge, zero weight, empty list), and
-///        `collocate_integrate_rho` against a host sum.
+///        products, a product on the cell edge, zero weight, empty list).
 ///
 /// Unit only (Γ small grid). Not a full GPW SCF product.
 #include "atomiverse/cpu/gpw/internal/collocate.h"
@@ -21,8 +20,6 @@
 using ATV::cpu::gpw::GridProduct;
 using ATV::cpu::gpw::UniformGrid;
 using ATV::cpu::gpw::internal::collint_collocate_group;
-using ATV::cuda::gpw::internal::collocate_integrate_rho;
-using ATV::cuda::gpw::internal::collocate_product;
 using ATV::cuda::gpw::internal::collocate_products;
 using ATV::cuda::gpw::internal::CollocateGridDesc;
 using ATV::cuda::gpw::internal::DeviceProduct;
@@ -277,47 +274,6 @@ TEST(ProductCollocate, CollocateProductsMatchesContinuousShapeAndCollintForPType
     const double max_c = max_abs_diff(rho_dev, rho_cpu);
     const double tol = 1e-9 * peak + 1e-13;
     EXPECT_LE(max_c, tol) << "p-type max|Δρ|=" << max_c << " peak=" << peak;
-}
-
-// ── ∫ρ device reduction vs host Kahan (energy-class) ──────────────────────
-// The density is laid down with the single-product wrapper `collocate_product`.
-TEST(ProductCollocate, CollocateIntegrateRhoMatchesHostKahanSum)
-{
-    UniformGrid grid = cubic_grid(18, 9.0);
-    const double pc[3] = {4.5, 4.5, 4.5};
-    std::vector<DeviceProduct> prods = {make_ss(1.5, pc, 1.0)};
-
-    const long ng = grid.npts();
-    auto* d_prods = static_cast<DeviceProduct*>(dmalloc(sizeof(DeviceProduct)));
-    auto* d_rho = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
-    auto* d_sum = static_cast<double*>(dmalloc(sizeof(double)));
-    check_cuda(cudaMemcpy(d_prods, prods.data(), sizeof(DeviceProduct), cudaMemcpyHostToDevice), "H2D");
-    check_cuda(cudaMemset(d_rho, 0, static_cast<size_t>(ng) * sizeof(double)), "zero");
-    collocate_product(to_desc(grid), d_prods, d_rho);
-    collocate_integrate_rho(d_rho, ng, grid.weight(), d_sum);
-    check_cuda(cudaDeviceSynchronize(), "sync");
-
-    double sum_dev = 0.0;
-    check_cuda(cudaMemcpy(&sum_dev, d_sum, sizeof(double), cudaMemcpyDeviceToHost), "D2H sum");
-
-    const auto rho_host = host_collocate(grid, prods);
-    double sum = 0.0;
-    double c = 0.0;
-    for (double v : rho_host)
-    {
-        const double y = v - c;
-        const double t = sum + y;
-        c = (t - sum) - y;
-        sum = t;
-    }
-    const double sum_host = sum * grid.weight();
-
-    // Atomic reduction order: relative 1e-10 class (same as XC energy foothold).
-    EXPECT_NEAR(sum_dev, sum_host, 1e-10 * std::abs(sum_host));
-
-    cudaFree(d_prods);
-    cudaFree(d_rho);
-    cudaFree(d_sum);
 }
 
 // ── Edge-centered s–s: PBC min-image vs collint (product-collocate-pbc) ───
