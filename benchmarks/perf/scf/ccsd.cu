@@ -11,7 +11,7 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"cuda-ccsd.energy",
+ATV_PERF_CASE(s, {"scf.ccsd-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "RHF + restricted CCSD, STO-3G water chain",

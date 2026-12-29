@@ -9,8 +9,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-import pytest
-from catalog import needs
+from catalog import Case, cases
 from systems import System, argon
 
 BLOCKS = 40
@@ -243,7 +242,7 @@ def _soft_box():
 
 
 @dataclass(frozen=True)
-class Sampler:
+class Sampler(Case):
     name: str
     samples: Callable[[], Iterator[float]]
     mean: float
@@ -272,8 +271,8 @@ ROWS = [
 ]
 
 
-@pytest.mark.parametrize("row", [pytest.param(r, id=r.name, marks=needs(*r.needs)) for r in ROWS])
-def test_sampler_draws_its_ensemble(row):
+@cases("row", ROWS)
+def test_sampler_draws_its_ensemble(row, check):
     source = row.samples()
     blocks = np.array([[next(source) for _ in range(row.length)] for _ in range(BLOCKS)], dtype=float)
     for what, values, exact in (
@@ -283,6 +282,5 @@ def test_sampler_draws_its_ensemble(row):
         if exact is None:
             continue
         error = values.std(ddof=1) / np.sqrt(BLOCKS)
-        print(row.name, what, values.mean(), "+-", error, "exact", exact)
-        assert error < 0.05 * exact, "too few samples to tell"
-        assert abs(values.mean() - exact) < 4 * error, what
+        check(f"{what}_statistical_error", error, 0.05 * exact, "1")  # else too few samples to tell
+        check(what, abs(values.mean() - exact), 4 * error, "1")

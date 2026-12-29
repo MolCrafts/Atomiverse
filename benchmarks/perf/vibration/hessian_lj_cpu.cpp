@@ -79,7 +79,7 @@ void measure_lj(Session& s, auto& hessian)
     }
 }
 
-ATV_PERF_CASE(s, {"vibration.hessian-lj.cpu",
+ATV_PERF_CASE(s, {"vibration.hessian-lj-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Unshifted LJ at reduced density 0.8",
@@ -90,7 +90,7 @@ ATV_PERF_CASE(s, {"vibration.hessian-lj.cpu",
 }
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-ATV_PERF_CASE(s, {"vibration.hessian-lj.cuda",
+ATV_PERF_CASE(s, {"vibration.hessian-lj-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "Unshifted LJ at reduced density 0.8",

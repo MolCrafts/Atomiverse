@@ -909,8 +909,8 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         if (row.mesh)
         {
 #ifdef ATV_HAS_KSPACE
-            auto shifted = cpu::PairLJCutCoulLong{ff.lj, row.gewald, ff.pair_cut_lj};
             const double* sc = ff.special_coul;
+            auto shifted = cpu::PairLJCutCoulLong{ff.lj, row.gewald, ff.pair_cut_lj};
             shifted.set_special_bonds(sl[0], sl[1], sl[2], sc[0], sc[1], sc[2]);
             shifted.set_energy_shift(ff.energy_shift);
             sim.set_evaluator(std::move(shifted));
