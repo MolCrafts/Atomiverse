@@ -573,7 +573,19 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             nb::arg("level"),
             "Atom-centered XC quadrature for the next solve: SG0, SG1 or Fine "
             "(level-3 grid with angular pruning and the Treutler "
-            "radial/partition policy).");
+            "radial/partition policy).")
+        .def(
+            "set_grid", [](Handle& self, int radial, int angular) { self.method.set_grid(radial, angular); },
+            nb::arg("n_radial"), nb::arg("n_angular"),
+            "Use an unpruned SG0 grid with n_radial >= 1 shells per atom and exactly n_angular "
+            "Lebedev points per shell (6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590, 770 or 1454). "
+            "Invalid counts raise ValueError and leave the grid unchanged.")
+        .def_prop_ro(
+            "n_radial", [](const Handle& self) { return self.method.n_radial(); },
+            "Number of radial shells per atom for SG0.")
+        .def_prop_ro(
+            "n_angular", [](const Handle& self) { return self.method.n_angular(); },
+            "Number of Lebedev points per shell for SG0.");
 }
 
 template <XCScope Scope, typename Method>
@@ -1866,6 +1878,7 @@ void bind_scf(nb::module_& m)
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
         "reference energy. Use b2plyp(frame) for the correlated total. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
+        "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(rks);
     rks.def(
@@ -1970,6 +1983,7 @@ void bind_scf(nb::module_& m)
         "method computes the hybrid KS reference, without the separate "
         "scaled MP2 correlation correction. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
+        "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(uks);
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);

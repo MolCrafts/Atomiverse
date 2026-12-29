@@ -1502,7 +1502,7 @@ Examples of `basis` names include `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`,
 The `ROKS`, `RKS` and `UKS` constructors accept these `xc` names.
 `LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`,
 `B3LYP`, `PBE0`, `B2PLYP`, `CAMB3LYP` and `PADE`. Only `RKS` and `UKS` also
-accept `PW86PBE` and `WB97M`. All three integrate on the `Fine` grid unless
+accept `PW86PBE`, `WB97X` and `WB97M`. All three integrate on the `Fine` grid unless
 `set_grid` selects `SG0` or `SG1`. An unsupported basis or functional name raises
 `ValueError` with the list of accepted names.
 
@@ -1902,6 +1902,48 @@ assert mf.converged()
 result = scf.UKSTDDFT(mf).solve(5)
 print(result.energy_ev)  # approximately 7.621, 7.642, 7.642, 8.386, 8.386 eV
 ```
+
+**Molecular ωB97X.** Select the original 2008 range-separated hybrid with
+`xc="WB97X"` for RKS or UKS. Dispersion-corrected variants and VV10
+are outside this model. For an open-shell OH radical, specify the two
+electron counts and use a metal-unit frame with coordinates in Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[0, 0, 0], [1, 0, 1.5373860933415524]]) / 1.8897261245650618
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+mf = atv.scf.UKS("def2-SVP", 5, 4, xc="WB97X", max_iter=200)
+mf.set_grid("Fine")
+mf.set_init_guess("minao")
+mf.set_damping(0)
+mf.set_diis(8)
+mf.set_convergence(1e-11, residual=1e-8)
+print(mf.calc_energy(frame).energy_ha)
+print(mf.calc_forces(frame))  # eV/Å, including grid response
+```
+
+For closed-shell water, use `atv.scf.RKS("def2-SVP", xc="WB97X")`
+with the water frame. To check the angular convergence of forces, use
+`mf.set_grid(99, 1454)` for an unpruned SG0 grid with 99 radial shells
+and 1454 Lebedev points per shell. Choose at least one radial shell and
+an angular count of 6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590,
+770 or 1454. Other counts raise `ValueError` and leave the previous grid
+unchanged. Read the SG0 counts with `mf.n_radial` and `mf.n_angular`.
+
+The point call
+`atv.xc.evaluate_xc("WB97X", 0.7, 0.12, 0.14, -0.02, 0.059)` gives
+the semilocal energy per volume and its derivatives in atomic units.
+The molecular methods add orbital-dependent exchange.
 
 **Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
 meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`

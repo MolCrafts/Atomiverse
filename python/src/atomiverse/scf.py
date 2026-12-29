@@ -289,9 +289,14 @@ Cartesian ``STO-3G`` covers H through Ar (Z = 1–18). See the
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
-also accept ``PW86PBE`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
+also accept ``PW86PBE``, ``WB97X`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+For the original 2008 range-separated hybrid use
+``atv.scf.RKS("def2-SVP", xc="WB97X")`` or pass ``xc="WB97X"`` to UKS.
+Analytic forces include grid response. Dispersion-corrected variants
+are distinct functionals.
 
 Molecular ``xc="OptB88VdW"`` combines optB88 exchange with original PW92
 local correlation. It includes no nonlocal vdW-DF

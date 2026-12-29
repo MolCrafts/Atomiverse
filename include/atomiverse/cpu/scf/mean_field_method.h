@@ -480,7 +480,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void set_grid(GridLevel level);
     /// @brief Use the same unpruned grid on every atom (`GridLevel::SG0`).
     /// @param n_radial Radial shells per atom, ≥ 1.
-    /// @param n_angular Lebedev points per shell.
+    /// @param n_angular Lebedev points per shell, as supported by MolecularGrid.
+    /// @throws std::invalid_argument for invalid counts, leaving the grid unchanged.
     void set_grid(int n_radial, int n_angular);
     /// @brief Named grid.
     [[nodiscard]] GridLevel grid_level() const { return grid_level_; }

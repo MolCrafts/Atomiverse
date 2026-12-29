@@ -119,3 +119,4 @@ potentials.ewald-group-group,force-fields/ewald-group-interaction-energy-and-for
 potentials.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment
 md.rigid-nvt-rotation,molecular-dynamics/general-rigid-bodies
 md.rigid-nvt-translation,molecular-dynamics/general-rigid-bodies
+scf.wb97x,dft/molecular-ωb97x

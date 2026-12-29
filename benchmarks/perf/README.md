@@ -153,7 +153,20 @@ atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --ste
 functionals, correlated ground states, excited states, charges and solvent. Each
 sample starts from a fresh Frame and method; `--size` counts waters. The metric
 `value` is the number to compare with another program. Check: the same number after
-x, y and z are exchanged. The cases below have more variants and pinned references.
+x, y and z are exchanged.
+
+For `scf.wb97x-cpu`, each call computes analytic forces with grid response on
+four waters by default. The RKS calculation uses spherical def2-SVP, the Fine
+grid, a MINAO guess, zero damping and convergence thresholds of 1e-11 Ha and
+1e-8 for the residual. It checks the net force within 1e-6 eV/Å on each axis
+and returns the energy in Ha. For the 14-water comparison, set
+`OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1` for both
+programs. Run `atv_perf run --case scf.wb97x-cpu --size 14 --warmup 0 --repeats 1`
+in alternation with PySCF 2.15.1 using level 3 and full grid response.
+After one warm-up round, the best of five on an AMD EPYC 9655 was
+16.0255 s for Atomiverse and 107.685 s for PySCF.
+
+The cases below have more variants and pinned references.
 
 For `scf.romp2-cpu`, `--size` counts oxygen atoms (default 8) in a neutral doublet
 OH·(H₂O)ₙ₋₁ spaced 4 Å along the dipoles. The call returns the STO-3G ROHF plus
