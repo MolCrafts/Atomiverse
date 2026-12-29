@@ -95,3 +95,4 @@ fem.enhanced-hex8,finite-elements/linear-hexahedron-8-nodes
 potentials.born-solvent-gbn,multiscale/gbn-generalized-born-with-ace
 semiempirical.td-dftb-kpoints,semiempirical/td-dftb
 potentials.bond-squared-distance,force-fields/harmonic-bond-in-squared-distance
+potentials.daim,electrodes/aim-daim

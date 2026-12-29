@@ -22,6 +22,12 @@ vanishes there on its own.
 
 from atomiverse._binding import _cpp
 
+#: DAIM short-range potential and its atomic-unit self, ligand and radial coefficients.
+AsphericalIon = _cpp.AsphericalIon
+DipolarShape = _cpp.DipolarShape
+IonLigand = _cpp.IonLigand
+IonRadial = _cpp.IonRadial
+
 #: One Lennard-Jones type-pair row — ``ATV::LJTypeCoeff(type_i, type_j,
 #: epsilon [energy], sigma [length], cutoff=None [length])``. Types are the frame's per-atom type values. An unset
 #: ``cutoff`` on a listed row is the style's global cutoff.
@@ -179,14 +185,18 @@ __all__ = [
     "SDK",
     "WCA",
     "ZBL",
+    "AsphericalIon",
     "Born",
     "Buck",
     "CoulCut",
     "CoulDSF",
     "CoulSoft",
     "CoulWolf",
+    "DipolarShape",
     "Dpd",
     "GaussianCoul",
+    "IonLigand",
+    "IonRadial",
     "LJCut",
     "LJCutCoulLong",
     "LJCutTip4pCut",

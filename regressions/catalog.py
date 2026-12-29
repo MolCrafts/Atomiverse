@@ -22,6 +22,7 @@ from systems import (
     chain,
     charged_chain,
     hydrogen_cell,
+    oxygen_cage,
     polar_water,
     salt,
     salt_film,
@@ -480,6 +481,15 @@ METHODS = [
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     # force fields
+    Method("daim", oxygen_cage, classical(
+        2.2,
+        lambda: atv.potentials.pair.AsphericalIon(
+            2.2, 0, atv.potentials.pair.DipolarShape(0.5287, 1.5723, 1.6838),
+            atv.potentials.pair.IonRadial(970.7, 2.674, 68.2, 783, 1, 1),
+            {1: atv.potentials.pair.IonLigand(37.15, 1.499, 47863, 9.921,
+                atv.potentials.pair.IonRadial(2930.9, 3.906, 2, 25, 2.2, 2.2))},
+        ),
+    ), _CRYSTAL, _PAIRS),
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.
     Method("pair-table-spline", argon, classical(4.35, lambda: atv.potentials.pair.Table(

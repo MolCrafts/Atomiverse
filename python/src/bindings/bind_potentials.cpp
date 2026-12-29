@@ -88,6 +88,54 @@ SoftRun::~SoftRun()
 
 void bind_potentials(nb::module_& m)
 {
+    using Ion = cpu::AsphericalIon;
+    nb::class_<cpu::DipolarShape>(m, "DipolarShape", "DAIM self energy scale D (Ha) and beta, zeta (inverse bohr).")
+        .def(nb::init<double, double, double>(), nb::arg("D"), nb::arg("beta"), nb::arg("zeta"))
+        .def_ro("D", &cpu::DipolarShape::D)
+        .def_ro("beta", &cpu::DipolarShape::beta)
+        .def_ro("zeta", &cpu::DipolarShape::zeta);
+    nb::class_<cpu::IonRadial>(m, "IonRadial", "Exponential repulsion and damped C6, C8 dispersion in atomic units.")
+        .def(nb::init<double, double, double, double, double, double>(), nb::arg("H"), nb::arg("h"), nb::arg("C6"),
+             nb::arg("C8"), nb::arg("m6"), nb::arg("m8"))
+        .def_ro("H", &cpu::IonRadial::H)
+        .def_ro("h", &cpu::IonRadial::h)
+        .def_ro("C6", &cpu::IonRadial::C6)
+        .def_ro("C8", &cpu::IonRadial::C8)
+        .def_ro("m6", &cpu::IonRadial::m6)
+        .def_ro("m8", &cpu::IonRadial::m8);
+    nb::class_<cpu::IonLigand>(m, "IonLigand", "Two gap exponentials (Ha, inverse bohr) and radial coefficients.")
+        .def(nb::init<double, double, double, double, cpu::IonRadial>(), nb::arg("A"), nb::arg("a"), nb::arg("B"),
+             nb::arg("k"), nb::arg("radial"))
+        .def_ro("A", &cpu::IonLigand::A)
+        .def_ro("a", &cpu::IonLigand::a)
+        .def_ro("B", &cpu::IonLigand::B)
+        .def_ro("k", &cpu::IonLigand::k)
+        .def_ro("radial", &cpu::IonLigand::radial);
+    nb::class_<Ion>(
+        m, "AsphericalIon",
+        "Dipole aspherical ion model for Evaluate. Use one deformable type_id and a nonempty dict of distinct "
+        "rigid types. All type indices must be nonnegative. Supply finite coefficients in atomic units. "
+        "Self and gap parameters must be positive. Radial H, C6 and C8 must be nonnegative, with positive "
+        "h, m6 and m8 even for disabled terms. Use positive finite cutoff (run length units) and tol "
+        "(Ha/bohr), and a positive max_iter. "
+        "Includes absolute self energy. Supply charge and polarization terms separately.")
+        .def(nb::init<double, int, cpu::DipolarShape, cpu::IonRadial, std::map<int, cpu::IonLigand>, double, int>(),
+             nb::arg("cutoff"), nb::arg("ion_type"), nb::arg("shape"), nb::arg("radial"), nb::arg("ligands"),
+             nb::arg("tol") = 1e-13, nb::arg("max_iter") = 50)
+        .def_prop_ro("cutoff", &Ion::cutoff)
+        .def_prop_ro("ion_type", &Ion::ion_type)
+        .def_prop_ro("shape", &Ion::shape)
+        .def_prop_ro("radial", &Ion::radial)
+        .def_prop_ro("ligands", &Ion::ligands, nb::rv_policy::copy, "Copy of the rigid type table.")
+        .def_prop_ro("tol", &Ion::tol)
+        .def_prop_ro("max_iter", &Ion::max_iter)
+        .def_prop_ro(
+            "radius_changes", [](const Ion& p) { return to_vector_array(p.radius_changes()); }, nb::rv_policy::move,
+            "Signed radius changes (bohr) in Frame order from the last successful solve.")
+        .def_prop_ro(
+            "shape_vectors",
+            [](const Ion& p) { return to_matrix_array(p.shape_vectors(), p.radius_changes().size(), 3); },
+            nb::rv_policy::move, "Dipolar extensions (bohr), shape (N, 3), from the last successful solve.");
     nb::class_<cpu::PairZBL>(m, "PairZBL",
                              "Screened nuclear repulsion from atoms.atomic_number (1–118). Switch "
                              "from inner to outer in run length units.")
