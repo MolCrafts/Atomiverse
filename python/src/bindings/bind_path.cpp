@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <unordered_set>
 #include <utility>
 
 #include "atomiverse/core/fixed_atoms.h"
@@ -205,14 +206,29 @@ struct NebImage : python::PathHandle<ImagePass>
 {
     bool shared = true;
 
-    using PathHandle::set_categorical;
-    void set_categorical(const char* setter, const cpu::task::BondHarmonicParams& p, cpu::BondHarmonic term)
+    // A parameter object constructs a fresh term on each image. Reject a
+    // list of parameters before a later invalid row can leave a partial band.
+    template <class Params, class Evaluator>
+    void set_categorical(const char* setter, const Params& p, Evaluator term)
     {
-        // BondHarmonic checks the raw type indices when it resolves the bonds.
-        const auto finite = [](double value) { return std::isfinite(value); };
-        if (!std::ranges::all_of(p.K, finite) || !std::ranges::all_of(p.r0, finite))
-            throw std::invalid_argument("NEB requires finite K and r0 for each bond type");
+        if (!shared)
+            throw nb::type_error("NEB: supply a single parameter object for the whole band");
+        if constexpr (std::is_same_v<Params, cpu::task::BondHarmonicParams>)
+        {
+            // BondHarmonic checks raw type indices when resolving the bonds.
+            const auto finite = [](double value) { return std::isfinite(value); };
+            if (!std::ranges::all_of(p.K, finite) || !std::ranges::all_of(p.r0, finite))
+                throw std::invalid_argument("NEB requires finite K and r0 for each bond type");
+        }
         PathHandle::set_categorical(setter, p, std::move(term));
+    }
+
+    template <class Evaluator>
+    void set_unmirrored_evaluator(Evaluator term, const char* name, bool local)
+    {
+        if (!shared)
+            throw nb::type_error("NEB: supply a single parameter object for the whole band");
+        PathHandle::set_unmirrored_evaluator(std::move(term), name, local);
     }
 
     template <class Evaluator>
@@ -302,13 +318,13 @@ struct NEB
         {
             if (nb::len(value) != slots.size())
                 throw std::invalid_argument("NEB: supply one evaluator per image");
+            std::unordered_set<PyObject*> seen;
             for (int i = 0; i < count; ++i)
             {
                 if (!value[i].type().is(value[0].type()))
                     throw nb::type_error("NEB: use one evaluator type throughout the band");
-                for (int j = 0; j < i; ++j)
-                    if (value[i].is(value[j]))
-                        throw std::invalid_argument("NEB: supply distinct evaluators in a list");
+                if (!seen.insert(value[i].ptr()).second)
+                    throw std::invalid_argument("NEB: supply distinct evaluators in a list");
             }
         }
         for (int i = 0; i < count; ++i)

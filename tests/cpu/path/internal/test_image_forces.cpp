@@ -16,7 +16,8 @@ TEST(ImageForces, LaunchUsesActivePassAndRejectsInvalidIndex)
     cpu::ReplicaSet band(initial, cpu::IdentityReplication({0., 1.}));
     cpu::Context ctx;
     ctx.path.replicas = &band;
-    StaticForces a, b;
+    StaticForces a;
+    StaticForces b;
     a.set_evaluator(atv_test::FrameFunction{[](cpu::Frame& f) { f.meta.get(kEnergy) = 1; }});
     b.set_evaluator(atv_test::FrameFunction{[](cpu::Frame& f) { f.meta.get(kEnergy) = 2; }});
     std::array passes{&a, &b};

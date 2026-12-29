@@ -414,6 +414,16 @@ def test_neb_rejects_unaligned_higher_topology_and_nonfinite_coefficients():
         band.run(endpoint(1.0), 1)
 
 
+def test_neb_per_image_registration():
+    band = NEB(neb_endpoint([[1, 0, 0]]), 5, 2, climb_after=0)
+    with pytest.raises(TypeError, match="single parameter"):
+        band.set_evaluator([atv.potentials.pair.LJCut(1, 1, 2.5) for _ in range(5)])
+    seen = []
+    band.set_evaluator([lambda f, i=i: (seen.append(i), double_well(f)) for i in range(5)])
+    assert band.run(neb_endpoint([[-1, 0, 0]]), 1) == 1
+    assert seen == list(range(5))
+
+
 def test_neb_collects_callback_cycle():
     import gc
     import weakref
