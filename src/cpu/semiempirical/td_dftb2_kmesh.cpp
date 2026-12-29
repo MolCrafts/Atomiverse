@@ -8,6 +8,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include <xtensor/views/xview.hpp>
+
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
@@ -86,12 +88,19 @@ void solve_bloch_casida(TdDftbResult& out, int n_states, int pairs_per_k, const 
     out.bloch_transition_charge.resize(static_cast<std::size_t>(n) * atoms);
     out.pair_k_frac.resize(3 * static_cast<std::size_t>(n));
     out.pair_k_weight.resize(n);
+    // Each k repeats the same contiguous frontier window. Applying S to only
+    // those B columns costs O(M²B) for M basis functions.
+    const int first_band = out.pair_occ.front();
+    const int end_band = out.pair_virt.back() + 1;
     int first = 0;
     for (std::size_t k = 0; k < gs.kpts.size(); ++k)
     {
         const auto& point = gs.kpts[k];
         const auto& C = orbitals.coefficients[k];
-        const auto SC = linalg::c_mul(orbitals.overlap[k], C);
+        const auto& S = orbitals.overlap[k];
+        const auto SC = first_band == 0 && end_band == ao0.back()
+                            ? linalg::c_mul(S, C)
+                            : linalg::c_mul(S, xt::view(C, xt::all(), xt::range(first_band, end_band)));
         const auto& eps = orbitals.energies_ev[k];
         // A regular mesh assigns 1/N to a single point and 2/N only to a
         // folded pair. Restore both columns, including the dark combination.
@@ -113,7 +122,10 @@ void solve_bloch_casida(TdDftbResult& out, int n_states, int pairs_per_k, const 
             {
                 Cplx q = 0;
                 for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
-                    q += 0.5 * (std::conj(C(mu, i)) * SC(mu, a) + std::conj(SC(mu, i)) * C(mu, a));
+                {
+                    q += 0.5 *
+                         (std::conj(C(mu, i)) * SC(mu, a - first_band) + std::conj(SC(mu, i - first_band)) * C(mu, a));
+                }
                 sum += q;
                 out.bloch_transition_charge[static_cast<std::size_t>(p) * atoms + atom] = q;
                 X(atom, p) = scale * q;
