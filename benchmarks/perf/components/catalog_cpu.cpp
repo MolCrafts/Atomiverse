@@ -37,6 +37,8 @@ constexpr Workload kSdkLiquid{[](int side) {
                               36, 100, 0.002};
 } // namespace atv_perf::component
 
+namespace
+{
 ATV_COMPONENT("pair.sdk", kSdkLiquid,
               backend::PairSDK{{{{0, 0}, {"lj9_6", 0.85, 1.00}},
                                 {{0, 1}, {"lj12_4", 1.10, 0.97}},
@@ -45,3 +47,4 @@ ATV_COMPONENT("pair.sdk", kSdkLiquid,
                                 {{1, 2}, {"lj12_6", 0.78, 0.96}},
                                 {{2, 2}, {"lj12_4", 1.03, 0.99}}},
                                2.5});
+} // namespace
