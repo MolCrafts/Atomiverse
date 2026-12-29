@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -1111,12 +1112,73 @@ void AtomIdentityExchangeMove::build(const BuildContext& ctx)
 
 namespace
 {
-// The exchange keeps the topology only if both sites have the same bonds.
+// Each record lives on j. A reversed proper path lives on k, while an
+// improper is ordered even when both exchanged tags occur in the same term.
+// Compare multiplicities in these rows only, without changing scoring order.
+template <std::size_t N, bool Ordered = false>
+void require_exchange_symmetry(const auto& owned, const auto& counts, const auto& atoms, const auto& types,
+                               const std::array<TagInt, 2>& tags, bool bonded, const auto& row_for, const char* family)
+{
+    using Term = std::array<TagInt, N>;
+    const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
+    const auto term_at = [&](int row, int slot) {
+        const int offset = slot * static_cast<int>(N - 1);
+        Term term{atoms(row, offset), owned[row], atoms(row, offset + 1)};
+        if constexpr (N == 4)
+            term[3] = atoms(row, offset + 2);
+        return term;
+    };
+    const auto multiplicity = [&](Term term, int type) {
+        const auto count_order = [&] {
+            const int row = row_for(term[1]);
+            int matches = 0;
+            for (int slot = 0; slot < counts[row]; ++slot)
+                matches += types(row, slot) == type && term_at(row, slot) == term;
+            return matches;
+        };
+        int matches = count_order();
+        if constexpr (!Ordered)
+        {
+            std::ranges::reverse(term);
+            matches += count_order();
+        }
+        return matches;
+    };
+    const auto invalid = [&] {
+        throw std::invalid_argument(std::string("AtomIdentityExchangeMove requires matching typed ") + family +
+                                    " terms on distinct owned atoms at bonded terminal sites");
+    };
+    for (int row = 0; row < static_cast<int>(owned.size()); ++row)
+    {
+        for (int slot = 0; slot < counts[row]; ++slot)
+        {
+            const auto term = term_at(row, slot);
+            if (!std::ranges::any_of(term, selected))
+                continue;
+            if (!bonded || (!Ordered && (selected(term[1]) || (N == 4 && selected(term[2])))))
+                invalid();
+            auto image = term;
+            for (auto& tag : image)
+            {
+                if (row_for(tag) < 0 || std::ranges::count(term, tag) != 1)
+                    invalid();
+                if (selected(tag))
+                    tag = tag == tags[0] ? tags[1] : tags[0];
+            }
+            const int type = types(row, slot);
+            if (multiplicity(term, type) != multiplicity(image, type))
+                invalid();
+        }
+    }
+}
+
 template <class RowFor>
-void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags, int a, int b, const RowFor& row_for)
+void require_matching_terminals(const Frame& frame, const std::array<TagInt, 2>& tags, int a, int b,
+                                const RowFor& row_for)
 {
     const int n = frame.nlocal();
     const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
+    const std::span owned(frame.span(kAtom_tag).data(), n);
     const auto count = frame.span(kAtom_num_bond);
     const auto partners = frame.span(kAtom_bond_atom);
     const auto types = frame.span(kAtom_bond_type);
@@ -1128,14 +1190,14 @@ void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags,
     {
         for (int j = 0; j < count[i]; ++j)
         {
+            if (i != a && i != b && !selected(partners(i, j)))
+                continue;
             int terminal = i;
             int center = row_for(partners(i, j));
             if (center < 0)
                 throw std::runtime_error("Polymer moves require all bonded atoms on one rank");
             if (center == a || center == b)
                 std::swap(terminal, center);
-            if (terminal != a && terminal != b)
-                continue;
             auto& edge = terminal == a ? left : right;
             if (edge || center == a || center == b)
             {
@@ -1151,26 +1213,12 @@ void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags,
                                     "matching terminal bonds to one center");
     }
 
-    const auto involves_pair = [&](auto counts, auto atoms, int width) {
-        if (counts[a] || counts[b])
-            return true;
-        for (int i = 0; i < n; ++i)
-        {
-            for (int j = 0; j < width * counts[i]; ++j)
-            {
-                if (selected(atoms(i, j)))
-                    return true;
-            }
-        }
-        return false;
-    };
-    if (involves_pair(frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom), 2) ||
-        involves_pair(frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom), 3) ||
-        involves_pair(frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom), 3))
-    {
-        throw std::invalid_argument("AtomIdentityExchangeMove sites cannot participate in angles, "
-                                    "dihedrals or impropers");
-    }
+    require_exchange_symmetry<3>(owned, frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom),
+                                 frame.span(kAtom_angle_type), tags, left.has_value(), row_for, "angle");
+    require_exchange_symmetry<4>(owned, frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom),
+                                 frame.span(kAtom_dihedral_type), tags, left.has_value(), row_for, "dihedral");
+    require_exchange_symmetry<4, true>(owned, frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom),
+                                       frame.span(kAtom_improper_type), tags, left.has_value(), row_for, "improper");
 }
 } // namespace
 
