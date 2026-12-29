@@ -2,7 +2,9 @@
 
 from dataclasses import FrozenInstanceError
 from pathlib import Path
+from unittest.mock import patch
 
+import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
@@ -75,3 +77,135 @@ def test_reduced_potentials_against_reference():
         assert _contents(frame) == before[n]
     with pytest.raises(FrozenInstanceError):
         records[0].source = "D"
+
+
+@pytest.fixture
+def replicas(bonded_frame):
+    # One unit bond, zero rest length, U = k*r^2 = 2 in LJ units.
+    bonded_frame.meta["trajectory_id"] = 0
+    bonded_frame.meta["energy"] = -99.0
+    driver = atv.Evaluate(units="lj").set_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]))
+    return [("cold", driver, 0.5), ("hot", driver, 2.0)]
+
+
+def test_temperature_replicas_and_changed_box(replicas, bonded_frame):
+    driver = replicas[0][1]
+    bonded_frame["atoms"]["x"][1] = 19.0
+    stream = reduced_potentials(replicas, [("cold", i, bonded_frame) for i in range(2)])
+    with patch.object(driver, "run", wraps=driver.run) as run:
+        first = next(stream)
+        assert first.trajectory_id == 0 and first.step is None
+        assert first.energies == pytest.approx((2, 2), rel=1e-12)
+        assert first.reduced_potentials == pytest.approx((4, 1), rel=1e-12)
+        assert run.call_count == 1
+        replicas.clear()
+        bonded_frame.box = molpy.Box.cube(21.0)
+        before = _contents(bonded_frame)
+        second = next(stream)
+        assert second.energies == pytest.approx((8, 8), rel=1e-12)
+        assert second.reduced_potentials == pytest.approx((16, 4), rel=1e-12)
+        assert run.call_count == 2
+        assert _contents(bonded_frame) == before
+
+
+@pytest.mark.parametrize("stop", ["error", "close", "style"])
+def test_stream_boundary(replicas, bonded_frame, stop):
+    before = _contents(bonded_frame)
+
+    def samples():
+        yield "cold", "one", bonded_frame
+        if stop == "style":
+            replicas[0][1].set_units("real")
+            yield "hot", "one", bonded_frame
+        raise RuntimeError("interrupted")
+
+    stream = reduced_potentials(replicas, samples())
+    assert next(stream).sample_id == "one"
+    if stop == "close":
+        stream.close()
+    elif stop == "error":
+        with pytest.raises(RuntimeError, match="interrupted"):
+            next(stream)
+    else:
+        with pytest.raises(ValueError, match="style"):
+            next(stream)
+    assert _contents(bonded_frame) == before
+
+
+@pytest.mark.parametrize("temp", [0.0, -1, float("inf"), float("nan"), 1e-320])
+def test_invalid_temperature_without_samples(replicas, temp):
+    states = [replicas[0], ("empty", replicas[1][1], temp)]
+    with pytest.raises(ValueError, match="thermal energy"):
+        list(reduced_potentials(states, []))
+
+
+def test_target_contract(replicas):
+    a, b = replicas
+    for states in (
+        [],
+        [a],
+        [b, b],
+        [a, (" ", b[1], 1)],
+        [a, ("other", object(), 1)],
+        [a, ("other", atv.Evaluate(units="real"), 1)],
+    ):
+        with pytest.raises(ValueError, match="state"):
+            list(reduced_potentials(states, []))
+
+
+@pytest.mark.parametrize("key", [" ", False, 1.5])
+def test_invalid_identifiers(replicas, bonded_frame, key):
+    with pytest.raises(ValueError, match="snapshot ID"):
+        next(reduced_potentials(replicas, [("cold", key, bonded_frame)]))
+    bonded_frame.meta["trajectory_id"] = key
+    with pytest.raises(ValueError, match="trajectory"):
+        next(reduced_potentials(replicas, [("cold", 1, bonded_frame)]))
+
+
+def test_unknown_source_and_duplicate_sample(replicas, bonded_frame):
+    with pytest.raises(ValueError, match="unknown source"):
+        next(reduced_potentials(replicas, [("other", 1, bonded_frame)]))
+    sample = ("cold", 1, bonded_frame)
+    with pytest.raises(ValueError, match="duplicate"):
+        list(reduced_potentials(replicas, [sample, ("hot", 1, bonded_frame), sample]))
+    del bonded_frame.meta["trajectory_id"]
+    with pytest.raises(ValueError, match="trajectory"):
+        next(reduced_potentials(replicas, [sample]))
+
+
+@pytest.mark.parametrize("change", ["units", "reference", "bond", "identity"])
+def test_validate_across_sources_and_trajectories(replicas, bonded_frame, change):
+    scales = atv.units.ReducedReference("argon", 6.63e-26, 3.4e-10, 1.65e-21)
+    atv.units.annotate(bonded_frame, "lj", reference=scales)
+    other = bonded_frame.copy()
+    other.meta["trajectory_id"] = 1
+    match = "topology"
+    if change == "units":
+        del other.meta["units_style"]
+        match = "unit style"
+    elif change == "reference":
+        other.meta["units_lj_energy_j"] *= 2
+        match = "LJ reference"
+    elif change == "bond":
+        other["bonds"]["atomj"][0] = 2
+    else:
+        other["atoms"]["mass"][0] *= 2
+    before = _contents(other)
+    with pytest.raises(ValueError, match=match):
+        list(reduced_potentials(replicas, [("cold", 0, bonded_frame), ("hot", 0, other)]))
+    assert _contents(other) == before
+
+
+@pytest.mark.parametrize("value", [None, float("nan"), 1e308])
+def test_invalid_energy_is_not_published(replicas, bonded_frame, value):
+    before = _contents(bonded_frame)
+
+    def evaluate(snapshot):
+        assert "energy" not in snapshot.meta
+        snapshot["atoms"]["x"][0] = 3.0
+        if value is not None:
+            snapshot.meta["energy"] = value
+
+    with patch.object(replicas[0][1], "run", evaluate), pytest.raises(ValueError, match="energy"):
+        next(reduced_potentials(replicas, [("cold", 1, bonded_frame)]))
+    assert _contents(bonded_frame) == before
