@@ -11,8 +11,8 @@ std::array<double, 5> xdm_panel(std::array<int, 3> powers, std::array<double, 3>
 
 scf::XDM::Pair xdm_pair(std::span<const scf::XDM::Atom> atoms, std::size_t i, std::size_t j);
 
-// Restricted valence determinant. Populate only orbital XDM diagnostics and
-// return the correction in Ha, leaving total energy publication to the SCF.
-double xdm_energy(const GpwGeometry& geometry, int occupied, std::span<const dispersion::XDMReference> references,
-                  GpwResult& result);
+// The first occupied columns of C define the restricted valence determinant.
+// Populate the XDM diagnostics and return the correction in Ha.
+double xdm_energy(const GpwGeometry& geometry, const linalg::RealMatrix& C, int occupied,
+                  std::span<const dispersion::XDMReference> references, GpwResult& result);
 } // namespace ATV::cpu::gpw::internal

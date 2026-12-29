@@ -46,9 +46,11 @@ interval \(i\), starting at zero, with \(q=r/(r+Z^{-1/3})\) and r in Bohr.
 
 The correction requires a neutral, isolated H/O system with restricted
 integer occupations, PBE, Γ only and unwrapped Martyna–Tuckerman products.
-It requires a converged solve and leaves the orbitals unchanged. Forces,
-stress, dynamics, smearing and frozen densities are excluded because
-the moments depend on the occupied orbitals.
+XDM uses the occupied orbitals that define the converged density and leaves
+them unchanged. With `method.set_orbital_transformation(True)`, these are
+the optimized orbitals. With density mixing, they are the canonical orbitals
+of the final Hamiltonian. Forces, stress, dynamics, smearing and frozen
+densities are excluded because the moments depend on the occupied orbitals.
 
 Each spin uses one electron per occupied orbital. We integrate on 40 H
 or 60 O radial shells with 194 Lebedev directions and four Becke switches.

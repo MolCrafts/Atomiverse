@@ -102,11 +102,11 @@ std::vector<RadialGroup> pack(const GpwGeometry& geometry, const linalg::RealMat
 }
 } // namespace
 
-double xdm_energy(const GpwGeometry& geometry, int occupied, std::span<const dispersion::XDMReference> references,
-                  GpwResult& result)
+double xdm_energy(const GpwGeometry& geometry, const linalg::RealMatrix& C, int occupied,
+                  std::span<const dispersion::XDMReference> references, GpwResult& result)
 {
-    if (occupied < 1 || occupied > geometry.ao.nb() || result.C.shape()[0] != geometry.ao.basis.size() ||
-        result.C.shape()[1] < static_cast<std::size_t>(occupied) || result.C_beta.size() != 0)
+    if (occupied < 1 || occupied > geometry.ao.nb() || C.shape()[0] != geometry.ao.basis.size() ||
+        C.shape()[1] < static_cast<std::size_t>(occupied) || result.C_beta.size() != 0)
         throw std::invalid_argument("XDM requires matching occupied restricted orbitals");
     std::vector<scf::native::Atom> centers;
     double electrons = 0;
@@ -119,7 +119,7 @@ double xdm_energy(const GpwGeometry& geometry, int occupied, std::span<const dis
         throw std::invalid_argument("XDM requires neutral integer valence occupations");
     const auto refs = scf::internal::xdm_references(centers, references);
     scf::internal::XDMQuadrature mesh(centers);
-    const auto groups = pack(geometry, result.C, occupied, mesh);
+    const auto groups = pack(geometry, C, occupied, mesh);
     result.xdm_atoms = mesh.integrate(centers, refs, occupied, [&](std::span<const Vec> points, double* out) {
         for (const auto& group : groups)
         {

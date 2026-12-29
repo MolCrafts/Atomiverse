@@ -65,8 +65,7 @@ TEST(XdmMoments, XdmEnergyMatchesValenceDeterminants)
         const internal::GpwGeometry geometry(std::move(atoms), {edge, edge, edge}, 400, 1e-8, false,
                                              internal::GpwGridTables::none);
         GpwResult r;
-        r.C = deck.occupied;
-        const double energy = internal::xdm_energy(geometry, 8, *refs, r);
+        const double energy = internal::xdm_energy(geometry, deck.occupied, 8, *refs, r);
         EXPECT_NEAR(energy, deck.energy, 1e-6);
         ASSERT_EQ(r.xdm_atoms.size(), deck.atoms.size());
         std::size_t pair = 0;
@@ -86,13 +85,12 @@ TEST(XdmMoments, XdmEnergyMatchesValenceDeterminants)
             }
         }
         // Counting a doubly occupied orbital twice in one spin breaks the pin.
-        r.C *= std::numbers::sqrt2;
-        EXPECT_GT(std::abs(internal::xdm_energy(geometry, 8, *refs, r) - deck.energy), 1e-6);
-        r.C = deck.occupied;
+        const ATV::cpu::linalg::RealMatrix doubled = deck.occupied * std::numbers::sqrt2;
+        EXPECT_GT(std::abs(internal::xdm_energy(geometry, doubled, 8, *refs, r) - deck.energy), 1e-6);
         auto wrong = *refs;
         std::swap(wrong[0].spline, wrong[1].spline);
-        EXPECT_GT(std::abs(internal::xdm_energy(geometry, 8, wrong, r) - deck.energy), 1e-6);
-        EXPECT_THROW(internal::xdm_energy(geometry, 7, *refs, r), std::invalid_argument);
+        EXPECT_GT(std::abs(internal::xdm_energy(geometry, deck.occupied, 8, wrong, r) - deck.energy), 1e-6);
+        EXPECT_THROW(internal::xdm_energy(geometry, deck.occupied, 7, *refs, r), std::invalid_argument);
     }
 }
 } // namespace

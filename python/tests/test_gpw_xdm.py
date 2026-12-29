@@ -78,6 +78,29 @@ def test_calc_energy_xdm():
         free.xdm_pair(0, 0)
 
 
+def test_calc_energy_xdm_uses_optimized_orbital():
+    # postg 1c227da0 BJ 0.4283 2.4690 OT.wfx pbe, "moments and volumes".
+    # For H2, P = 2 c c^T gives the occupied column c = P[:, 0] / sqrt(2 P[0, 0]).
+    # At this tolerance the final Hamiltonian eigenvector is measurably different.
+    method = _method()
+    method.set_grid(1)
+    method.set_orbital_transformation(True)
+    method.set_convergence(1e-3, residual=1e-3)
+    frame = hydrogen()
+    method.build(frame)
+    result = method.calc_energy(frame)
+    assert result.converged
+    np.testing.assert_allclose(
+        [[a.m1, a.m2, a.m3, a.volume] for a in result.xdm_atoms],
+        [
+            [2.0039184199, 11.955059904, 112.25045341, 4.9691342475],
+            [2.0071756145, 11.962966314, 112.25989346, 4.9721127496],
+        ],
+        rtol=1e-5,
+        atol=0,
+    )
+
+
 def test_set_dispersion_validates_neutral_data():
     ref = atv.gpw.XDMReference(1)
     assert len(ref.spline) == 201 and len(atv.gpw.XDMReference(8).spline) == 401

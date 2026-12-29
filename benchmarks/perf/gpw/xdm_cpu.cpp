@@ -52,7 +52,9 @@ ATV_PERF_CASE(s, {"gpw.xdm-cpu", Backend::cpu, Scope::kernel, "GPW orbital XDM o
     const auto& geometry = cpu::gpw::internal::GpwDftAccess::geometry(method);
     const auto refs = cpu::scf::internal::xdm_neutral();
     double energy = 0;
-    const auto call = [&] { energy = cpu::gpw::internal::xdm_energy(geometry, method.n_occ(), *refs, result); };
+    const auto call = [&] {
+        energy = cpu::gpw::internal::xdm_energy(geometry, result.C, method.n_occ(), *refs, result);
+    };
     s.warmup(call);
     s.measure(1, "call", call);
     s.metric("atoms", frame.nlocal(), "count");
