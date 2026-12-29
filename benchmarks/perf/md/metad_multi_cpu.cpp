@@ -33,9 +33,7 @@ ATV_PERF_CASE(s, {"md.metad-multi-cpu",
         cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(2, 2 + side));
     cvs.push_back(std::make_unique<cpu::bias::AngleCV>(1, 2, 2 + side));
     if (two_distances)
-    {
         widths = {.5, .5, std::numbers::pi / 6};
-    }
     else
     {
         cvs.push_back(std::make_unique<cpu::bias::DihedralCV>(1, 2, 2 + side, 2 + side + side * side));
