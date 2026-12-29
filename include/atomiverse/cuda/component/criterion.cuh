@@ -13,7 +13,6 @@ struct LoopState
     const cuda::Frame& frame;          ///< Device-resident state as it now stands.
     const cuda::Context& runtime;      ///< Execution context (streams, service slices).
     const ConvergenceMetrics& metrics; ///< What this loop's components measured.
-                                       ///< @see facade/loop.h
 };
 
 /// @brief A termination policy, asked once after every iteration of the loop it is on.

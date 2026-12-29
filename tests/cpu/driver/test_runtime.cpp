@@ -544,6 +544,12 @@ TEST(Runtime, DestroyPlanDestroysObjectWithItsLastPlan)
     EXPECT_EQ(probe.destroys, 1);
 }
 
+TEST(Runtime, PrepareRunRejectsUnboundRuntime)
+{
+    cpu::Runtime runtime;
+    EXPECT_THROW(runtime.prepare_run(), std::logic_error);
+}
+
 #ifdef ATV_HAS_POTENTIALS
 TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership)
 {

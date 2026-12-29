@@ -31,8 +31,10 @@ void OrbitalInfoObserver::build(const cpu::BuildContext& ctx)
         os_ << "step\thomo_eV\tlumo_eV\tgap_eV\tip_koopmans\n";
     }
     if (also_stdout_)
+    {
         report_logger().info("{:>6}  {:>12}  {:>12}  {:>12}  {:>12}", "step", "HOMO[eV]", "LUMO[eV]", "gap[eV]",
                              "IP_K[eV]");
+    }
 }
 
 void OrbitalInfoObserver::launch(const cpu::LaunchContext& ctx)

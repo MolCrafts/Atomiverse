@@ -339,8 +339,10 @@ double GammaProblem::plus_u_(const SpinPair& P, SpinPair& H)
     if (!net_blocks.empty())
         return energy;
     for (int s = 0; s < 2; ++s)
+    {
         energy += apply_dft_plus_u(H[s], P[s], m.S, shells.tags, shells.z_of_atom, shells.slots, shells.z_keys,
                                    &plus_u_potential[s]);
+    }
     return energy;
 }
 

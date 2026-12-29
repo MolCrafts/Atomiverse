@@ -141,6 +141,7 @@ class Runtime
     /// to commit/rollback between evaluation and observation. MD must use step().
     void step_stage(int slot, BigInt step_idx);
     /// Establish initial MD forces once, without advancing the clock.
+    /// @throws std::logic_error without a bound frame and plan.
     void prepare_run(BigInt step_idx = 0);
     /// Per-run output of the current state: calls `setup_output` on every
     /// component of the MD or minimizer plan with `ctx.step` = `step_idx`, the

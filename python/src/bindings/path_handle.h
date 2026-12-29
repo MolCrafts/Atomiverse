@@ -23,7 +23,7 @@ struct PathHandle
     bool running = false;
 
     template <class... Args>
-    explicit PathHandle(Args... args) : method(args...)
+    explicit PathHandle(Args... args) : method(std::move(args)...)
     {
     }
     PathHandle(const PathHandle&) = delete;

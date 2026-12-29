@@ -3,7 +3,7 @@
 ///
 /// `molpy.Frame` is the canonical exchange layer; `cuda::Frame` is the CUDA
 /// backend's device-resident execution frame. The materializer is shared
-/// infrastructure (sibling of `cuda/transfer.cuh` at the backend root, per
+/// infrastructure (sibling of `cuda/frame/transfer.cuh` at the backend root, per
 /// the docs/developer/project-contract.md backend-layering rule) and is meant to run once per
 /// `run()` -- never inside a step loop.
 ///

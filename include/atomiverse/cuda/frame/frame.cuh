@@ -22,7 +22,7 @@
 /// @see cpu::Frame for the host-side counterpart
 /// @see core/system_scalars.h for the shared system-scalar bundle
 /// @see cuda/scf/scf_workspace.cuh for the relocated SCF scratch
-/// @see cuda/neighbor_list.cuh for the relocated neighbor pair list
+/// @see cuda/neighbor/neighbor_list.cuh for the relocated neighbor pair list
 /// @see cpu::to_cuda / cuda::to_cpu for transfer
 #pragma once
 

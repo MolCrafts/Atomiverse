@@ -394,6 +394,8 @@ def cpp_build(kind: str, **extra: str) -> Path:
 def check_sanitize() -> None:
     """The unit tests with AddressSanitizer and UndefinedBehaviorSanitizer."""
     tree = cpp_build("sanitize", ATV_SANITIZE="address,undefined", ATV_TEST_TIMEOUT_SECONDS="120")
+    # A test asks for more memory than there is; like malloc, AddressSanitizer must answer with a null pointer.
+    os.environ["ASAN_OPTIONS"] = "allocator_may_return_null=1"
     ctest(tree, "-LE", "mpi|regression|cuda", timeout="120")
 
 

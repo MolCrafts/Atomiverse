@@ -384,8 +384,10 @@ TEST(PwSetup, SetupPwProblemExpandsOnlyDensitySphere)
     EXPECT_THROW(setup_pw_problem(frame, providers, 5, {{2, 2, 2}, true, false}, same, same_ws, grid, 40),
                  std::invalid_argument);
     for (double cutoff : {40000., std::numeric_limits<double>::max()})
+    {
         EXPECT_THROW(setup_pw_problem(frame, providers, 5, {{2, 2, 2}, true, false}, same, same_ws, {}, cutoff),
                      std::invalid_argument);
+    }
 }
 
 TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid)

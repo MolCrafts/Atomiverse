@@ -160,7 +160,7 @@ class Component
     /// @return The category (default `ProfileCategory::other`).
     [[nodiscard]] virtual ProfileCategory profile_category() const { return ProfileCategory::other; }
 
-    /// @brief RoleFlag set (mirrors cpu::Component). @see facade/component_role.h
+    /// @brief RoleFlag set (mirrors cpu::Component). @see core/role.h
     [[nodiscard]] virtual Role role() const { return 0; }
 
     /// The backend publishes cell caches after these bindings complete.

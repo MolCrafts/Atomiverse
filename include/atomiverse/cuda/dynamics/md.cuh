@@ -14,7 +14,7 @@
 ///
 /// The constructor adds only infrastructure components — it contributes
 /// no runtime behaviour beyond the base. The Zero* initializers are
-/// phase-agnostic (`cuda/md/init.cuh`); `MD` binds them explicitly to
+/// phase-agnostic (`cuda/dynamics/init.cuh`); `MD` binds them explicitly to
 /// `md::Phase` via `on(phase).add()`:
 /// - ZeroForces at pre_force (order -1000) -- zeros fx, fy, fz.
 /// - ZeroScalars at pre_force (order -999) -- zeros every per-step system
@@ -68,7 +68,7 @@
 /// Plan registration primitive is only `on(phase).add` — it is the
 /// documented escape hatch for components without a categorical slot,
 /// and the additive setter surface must not break the existing
-/// `tests/cuda/md/test_md.cu` paths that use it directly.
+/// `tests/cuda/dynamics/test_md.cu` paths that use it directly.
 ///
 /// Usage:
 /// @code{.cpp}

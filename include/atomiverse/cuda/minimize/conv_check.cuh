@@ -12,7 +12,7 @@
 /// measurement. A host trace may discard samples without losing energy history.
 ///
 /// @see cuda/driver/criterion.cuh for the handler that judges these metrics
-/// @see cpu/minimizer/lbfgs.cpp for the CPU publish-don't-decide sibling
+/// @see cpu/minimize/lbfgs.cpp for the CPU publish-don't-decide sibling
 #pragma once
 
 #include <vector>

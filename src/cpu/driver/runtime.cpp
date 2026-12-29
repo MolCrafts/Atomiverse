@@ -773,7 +773,7 @@ void Runtime::setup_verlet_comm_(BigInt step_idx)
 
 void Runtime::step_linear_(BigInt step_idx)
 {
-    const int force_slot = plan_ ? linear_force_slot(plan_->kind) : -1;
+    const int force_slot = linear_force_slot(plan_->kind);
     const bool wrap = force_slot >= 0;
     if (!wrap)
     {
@@ -876,15 +876,15 @@ void Runtime::neighbor_pass_(BigInt step_idx, bool forward_if_kept)
 
 void Runtime::prepare_run(BigInt step_idx)
 {
+    if (frame_ == nullptr || plan_ == nullptr)
+        throw std::logic_error("Runtime::prepare_run: bind a frame and a plan first");
     DispatchScope dispatch(this);
     // The capture buffer is (re)allocated only when its consumer set or the
     // population changed at a run boundary; otherwise this is a flag test.
-    if (frame_)
-        capture_->ensure(*frame_);
-    if (plan_ && plan_->kind == PhaseKind::MD && !context_.exec.forces_requested)
+    capture_->ensure(*frame_);
+    if (plan_->kind == PhaseKind::MD && !context_.exec.forces_requested)
         throw std::runtime_error("MD requires forces; it cannot run inside an energy-only request");
-    if (frame_ && plan_ && plan_->kind == PhaseKind::MD && forces_ready_ &&
-        force_box_revision_ != frame_->box.revision())
+    if (plan_->kind == PhaseKind::MD && forces_ready_ && force_box_revision_ != frame_->box.revision())
     {
         // An external cell edit must invalidate forces before the first
         // half kick, not merely rebuild neighbors later in that step.
@@ -893,12 +893,12 @@ void Runtime::prepare_run(BigInt step_idx)
     }
     if (!contracts_ready_)
         refresh_plan_(step_idx);
-    if (plan_ && plan_->kind == PhaseKind::MD && context_.md.respa && !respa_columns_ready_())
+    if (plan_->kind == PhaseKind::MD && context_.md.respa && !respa_columns_ready_())
     {
         respa_add_columns_();
         forces_ready_ = false;
     }
-    if (plan_ && plan_->kind == PhaseKind::Minimizer && !forces_ready_)
+    if (plan_->kind == PhaseKind::Minimizer && !forces_ready_)
     {
         const bool saved = context_.exec.initializing_forces;
         context_.exec.initializing_forces = true;
@@ -915,7 +915,7 @@ void Runtime::prepare_run(BigInt step_idx)
         context_.exec.initializing_forces = saved;
         forces_ready_ = true;
     }
-    if (!plan_ || plan_->kind != PhaseKind::MD || forces_ready_)
+    if (plan_->kind != PhaseKind::MD || forces_ready_)
         return;
     // Setup is outside the measured step loop: keep the level and the
     // accumulated samples, including when initialization throws.
@@ -1085,11 +1085,11 @@ void Runtime::step(BigInt step_idx)
     profile.set_step(step_idx);
     const bool timing = profile.level() >= ProfileLevel::components;
     const auto step_t0 = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-    if (plan_ && plan_->kind == PhaseKind::MD && context_.md.respa)
+    if (plan_->kind == PhaseKind::MD && context_.md.respa)
     {
         step_respa_(step_idx);
     }
-    else if (plan_ && plan_->kind == PhaseKind::MD)
+    else if (plan_->kind == PhaseKind::MD)
     {
         step_verlet_(step_idx);
     }
@@ -1603,8 +1603,6 @@ void Runtime::compile_respa_()
 
 bool Runtime::respa_columns_ready_() const
 {
-    if (!frame_)
-        return false;
     return std::ranges::all_of(respa_force_keys_,
                                [this](const auto& key) { return frame_->block("atoms").contains(key); });
 }

@@ -278,7 +278,7 @@ TEST(PathDriver, RunZeroesForcesBeforeEachReplicaPass)
     band.enable_profiling(ATV::ProfileLevel::off);
     band.build();
 
-    const int iters = band.run(initial, expand, kIterations);
+    const ATV::BigInt iters = band.run(initial, expand, kIterations);
 
     ASSERT_EQ(iters, kIterations) << "no criterion should have stopped an unconverged band";
     ASSERT_EQ(probe.fx.size(), static_cast<std::size_t>(kIterations * kImages));
