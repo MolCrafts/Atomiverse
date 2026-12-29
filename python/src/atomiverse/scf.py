@@ -192,6 +192,13 @@ Constructors
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
     and write the original geometry's total energy in Frame units.
 
+``DMET(rhf)`` and ``HubbardDMET(t, u)``
+    Call ``calc_energy(frame)`` for one-shot interacting-bath embedding with
+    one positive ``atoms.group_mask`` bit per atom. Use isolated all-electron
+    RHF or a gapped half-filled bond graph with hopping and interaction in
+    Hartree. ``DMETResult`` gives the total and electronic shares in Hartree.
+    The Frame receives the total in its own units.
+
 ``SelectedCI(rhf)``
     Run fresh molecular RHF and one adaptive variational ground state.
     ``set_selection(select_cutoff, ci_coeff_cutoff)`` sets the size of the space.

@@ -5,6 +5,7 @@
 ///        only moves the dispatch off MeanFieldMethod.
 
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/dmet.h"
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 
@@ -480,6 +481,25 @@ MP4Result MP4<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
     drive_converged(mf, frame, guess, "MP4::calc_energy");
     mf.materialize_eri_();
     return mp4_energy(mf.integral_view_(), mf.determinant(), mf.energy(), frozen_);
+}
+
+DMETResult DMET::calc_energy(Frame& frame)
+{
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_energy(native); });
+    if (rhf_.periodic() || rhf_.density_fitting() != RI::None || rhf_.dispersion() || rhf_.x2c() ||
+        !rhf_.point_charges().empty() || rhf_.external_field() != std::array<double, 3>{} || rhf_.solvent_eps_ != 0 ||
+        !rhf_.ecp().empty() || !rhf_.ghost_atoms().empty() || rhf_.exact_exchange().value_or(1.0) != 1.0)
+        throw std::invalid_argument("DMET requires isolated all-electron molecular RHF without extra energy terms");
+    drive_converged(rhf_, std::as_const(frame), nullptr, "DMET::calc_energy");
+    using Spin = SlaterDeterminant::Spin;
+    const auto& det = rhf_.determinant();
+    if (rhf_.n_dropped_ || det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta) ||
+        !std::ranges::all_of(det.occupations(Spin::alpha), [](double f) { return f == 0 || f == 1; }))
+        throw std::invalid_argument("DMET requires full-rank RHF with integral occupations");
+    const auto occupied = internal::gather_occupied_columns(det, Spin::alpha);
+    rhf_.materialize_eri_();
+    return internal::molecular_dmet(frame, rhf_.integral_view_(), rhf_.X_, occupied);
 }
 
 void SelectedCIResult::publish(Frame& frame, double reference_energy)

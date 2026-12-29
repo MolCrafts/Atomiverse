@@ -67,6 +67,8 @@
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
 ::: ATV::cpu::scf::D4
+::: ATV::cpu::scf::DMET
+::: ATV::cpu::scf::DMETResult
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
@@ -78,6 +80,7 @@
 ::: ATV::cpu::scf::G0W0Result
 ::: ATV::cpu::scf::GradientResult
 ::: ATV::cpu::scf::Hessian
+::: ATV::cpu::scf::HubbardDMET
 ::: ATV::cpu::scf::InitGuess
 ::: ATV::cpu::scf::IPADC2Result
 ::: ATV::cpu::scf::KRHF

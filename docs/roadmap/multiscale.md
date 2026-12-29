@@ -61,7 +61,7 @@ link cuts derived from mask × bonds.
 | ECP | ✓ | ○ | Semi-numerical forces |
 | x2c-1e | ✓ | ○ | Analytic nuclear forces. No device path |
 | DKH / ZORA / SOC / 4c | ○ | ○ | |
-| FDE / DMET / PBE embedding | ○ | ○ | |
+| FDE / DMET / PBE embedding | ◐ | ○ | [evidence](../../python/tests/test_dmet.py) |
 
 ## 5. Intermolecular
 

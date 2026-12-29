@@ -46,6 +46,7 @@
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
+#include "method_entry.h"
 #include "npa.h"
 #include "reference_run.h"
 #include "scf_headers.h"
@@ -1306,6 +1307,30 @@ void bind_scf(nb::module_& m)
              "Converge RHF and solve for an even active electron count in up to "
              "14 spatial orbitals and 2000 determinants. Return energies in "
              "Hartree and leave the RHF energy in Frame units.");
+
+    using MolecularDMET = ReferenceRun<ATV::cpu::scf::DMET, MethodHandle<RHF>>;
+    using ATV::cpu::scf::DMETResult;
+    using ATV::cpu::scf::HubbardDMET;
+    nb::class_<DMETResult>(m, "DMETResult", "One-shot energies in Hartree, sorted by fragment bit.")
+        .def_ro("e_tot", &DMETResult::e_tot, "Total including nuclei [Ha].")
+        .def_ro("fragment_ids", &DMETResult::fragment_ids, "Group mask values.")
+        .def_ro("fragment_energies", &DMETResult::fragment_energies, "Electronic shares excluding nuclei [Ha].")
+        .def_ro("bath_counts", &DMETResult::bath_counts, "Bath orbitals per fragment.")
+        .def_ro("core_counts", &DMETResult::core_counts, "Frozen pairs per fragment.")
+        .def_ro("max_residual", &DMETResult::max_residual, "Maximum normalized CI residual [Ha].");
+    nb::class_<MolecularDMET>(m, "DMET", "One-shot interacting-bath embedding of isolated molecular RHF.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("calc_energy", &MolecularDMET::run<>, nb::arg("frame"),
+             "Run RHF and embedded CI with one group_mask bit per atom. Return DMETResult and publish the total in "
+             "Frame units.");
+    nb::class_<HubbardDMET>(m, "HubbardDMET",
+                            "Half-filled one-shot embedding with hopping t > 0 and interaction u [Ha].")
+        .def(nb::init<double, double>(), nb::arg("t"), nb::arg("u"))
+        .def_prop_ro("t", &HubbardDMET::t)
+        .def_prop_ro("u", &HubbardDMET::u)
+        .def("calc_energy", &method_energy<HubbardDMET>, nb::arg("frame"),
+             "Use one bond per edge and one group_mask bit per site. Return DMETResult and publish the total in Frame "
+             "units.");
 
     using FullCI = ReferenceRun<ATV::cpu::scf::FCI<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::FCIResult;
