@@ -587,8 +587,8 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
             const int last = cj + run - 1;
             const int end = cell_offset_ptr[last] + cell_count_ptr[last];
 
-            // Forward bins have unique ownership even for ghosts. Mask out
-            // lanes beyond this run before compacting in the original order.
+            // A forward run excludes the home cell and has no reverse in the
+            // half stencil. Mask off its tail and compact in bin order.
             if (use_half && cj != ci)
             {
                 const auto within = [&](int pos) {
@@ -654,9 +654,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
                 const double dx = xi - x_ptr[j];
                 const double dy = yi - y_ptr[j];
                 const double dz = zi - z_ptr[j];
-
-                double r2 = dx * dx + dy * dy + dz * dz;
-                append(j, r2 < rc_sq);
+                append(j, dx * dx + dy * dy + dz * dz < rc_sq);
             }
         }
     };

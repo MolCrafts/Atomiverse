@@ -61,9 +61,11 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/task/task_materializer.h"
 #include "atomiverse/cpu/task/task_protocol.h"
@@ -335,6 +337,89 @@ TEST(TaskDispatcher, DispatchMdTaskMatchesDirectRun)
     {
         WorkerLoop worker(MPI_COMM_WORLD);
         EXPECT_NO_THROW(worker.run()); // one RUN_TASK, then SHUTDOWN releases it
+    }
+}
+
+TEST(TaskDispatcher, DispatchBrownianPreservesTaggedVelocitiesAndAppliesDrift)
+{
+    if (world_rank() != 0)
+    {
+        WorkerLoop worker(MPI_COMM_WORLD);
+        EXPECT_NO_THROW(worker.run());
+        return;
+    }
+
+    TaskDispatcher dispatcher(MPI_COMM_WORLD);
+    const auto run = [&](double field, BigInt steps) {
+        auto frame = make_lj_frame();
+        frame.span(kAtom_x)[0] = 14.5;
+        frame.span(kAtom_x)[1] = 29.5;
+        for (int i = 0; i < kNAtoms; ++i)
+        {
+            frame.span(kAtom_tag)[i] = kNAtoms - i;
+            frame.span(kAtom_vx)[i] = i + 1;
+            frame.span(kAtom_charge)[i] = 1;
+        }
+        MDTask task{{{NeighborListParams{2.5, 0.3}, std::nullopt},
+                     {PairLJCutParams{0.0, 1.0, 2.5}, std::nullopt},
+                     {BrownianParams{0.01, 0.125, 1.25, 0x123456789abcdef0ULL}, std::nullopt},
+                     {FixEfieldParams{field, -0.5 * field, 0.0}, std::nullopt}},
+                    steps};
+        return dispatcher.dispatch(TaskSpec(std::move(task)), std::move(frame)).frame;
+    };
+    const auto unforced = run(0.0, 1);
+    const auto driven = run(0.5, 1);
+    // A unit x drift exceeds half the skin, forcing exchange before draw two.
+    const auto crossing = run(1000.0, 1);
+    const auto free_two = run(0.0, 2);
+    const auto driven_two = run(1000.0, 2);
+    dispatcher.shutdown();
+
+    ASSERT_EQ(unforced.nlocal(), kNAtoms);
+    ASSERT_EQ(driven.nlocal(), kNAtoms);
+    ASSERT_EQ(crossing.nlocal(), kNAtoms);
+    ASSERT_EQ(free_two.nlocal(), kNAtoms);
+    ASSERT_EQ(driven_two.nlocal(), kNAtoms);
+    EXPECT_EQ(driven.nghost(), 0);
+    // Gather orders rows by tag. Tag kNAtoms starts just below the x = 15 cut.
+    cpu::md::mpi::DomainDecomposition domain;
+    domain.init_topology(MPI_COMM_WORLD, 30, 30, 30);
+    const auto owner = [&](const cpu::Frame& frame) {
+        constexpr int row = kNAtoms - 1;
+        EXPECT_EQ(frame.span(kAtom_tag)[row], kNAtoms);
+        return domain.owner_of(frame.span(kAtom_x)[row], frame.span(kAtom_y)[row], frame.span(kAtom_z)[row], frame.box);
+    };
+    EXPECT_EQ(owner(unforced), domain.owner_of(14.5, 10, 15, unforced.box));
+    EXPECT_EQ(owner(crossing) != owner(unforced), world_size() > 1);
+    EXPECT_EQ(crossing.span(kAtom_image)(kNAtoms - 2, 0), fixture_image(1, 0) + 1);
+
+    // Equal noise at each tag leaves D F dt / T in reduced units.
+    for (int i = 0; i < kNAtoms; ++i)
+    {
+        ASSERT_EQ(unforced.span(kAtom_tag)[i], i + 1);
+        ASSERT_EQ(driven.span(kAtom_tag)[i], i + 1);
+        EXPECT_EQ(driven.span(kAtom_vx)[i], kNAtoms - i);
+        EXPECT_EQ(driven.span(kAtom_charge)[i], 1);
+        EXPECT_EQ(driven.span(kAtom_mass)[i], StorageReal(39.948));
+        EXPECT_EQ(driven.span(kAtom_fx)[i], 0.5);
+        EXPECT_EQ(driven.span(kAtom_fy)[i], -0.25);
+        EXPECT_EQ(driven.span(kAtom_fz)[i], 0.0);
+        EXPECT_NEAR(driven.span(kAtom_x)[i] - unforced.span(kAtom_x)[i], 0.0005, 5e-12);
+        EXPECT_NEAR(driven.span(kAtom_y)[i] - unforced.span(kAtom_y)[i], -0.00025, 2.5e-12);
+        EXPECT_EQ(driven.span(kAtom_z)[i], unforced.span(kAtom_z)[i]);
+
+        ASSERT_EQ(free_two.span(kAtom_tag)[i], i + 1);
+        ASSERT_EQ(driven_two.span(kAtom_tag)[i], i + 1);
+        // Subtract the two unwrapped displacements. The common starting point cancels.
+        constexpr double drift[] = {2.0, -1.0, 0.0};
+        int axis = 0;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const auto images = driven_two.span(kAtom_image)(i, axis) - free_two.span(kAtom_image)(i, axis);
+            const double delta = driven_two.span(key)[i] - free_two.span(key)[i] + driven_two.box.length(axis) * images;
+            EXPECT_NEAR(delta, drift[axis], 1e-12);
+            ++axis;
+        }
     }
 }
 
