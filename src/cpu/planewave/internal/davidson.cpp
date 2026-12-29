@@ -715,7 +715,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         {
             initial_worst = worst;
             // A changed potential can give a useful predictor a large
-            // initial residual. Give it two corrections before reseeding.
+            // initial residual. Allow up to two corrections before reseeding.
             // A trial requiring a full solve still rejects it immediately.
             if (warm && converge_trial && worst > kPoorWarmStart2)
                 break;
@@ -725,7 +725,10 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // ||HΨ − ΨΛ||²_F, invariant under rotations of degenerate bands.
         // Only a predictor may stop here. Convergence still requires the
         // worst-band test above and a sweep with independent seeds.
-        if (warm && !converge_trial && (idavid == 0 || idavid == 2))
+        // Once the block improves, feed it back to the density mixer.
+        // This avoids another H application and a larger Ritz solve when
+        // the first correction already suffices for a trial density.
+        if (warm && !converge_trial && idavid <= 2)
         {
             const auto block2 = std::accumulate(residual_norm2_.begin(), residual_norm2_.end(), AccReal{});
             if (idavid == 0)
@@ -736,7 +739,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             {
                 if (block2 < initial_block2)
                     return;
-                if (initial_worst > kPoorWarmStart2)
+                if (idavid == 2 && initial_worst > kPoorWarmStart2)
                     break;
             }
         }
