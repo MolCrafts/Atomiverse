@@ -578,7 +578,7 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
             // root bounds ||δt||. A dense retry overwrites every amplitude.
             const double v = *std::min_element(eps.data() + n_occ, eps.data() + n_mo);
             const bool accurate =
-                !doubles || (error <= 1e-10 && delta / std::sqrt(-mp_denominator(h, h, v, v)) <= 1e-12);
+                doubles == nullptr || (error <= 1e-10 && delta / std::sqrt(-mp_denominator(h, h, v, v)) <= 1e-12);
             const bool reuse = accurate && result.e_corr_ss <= 0.0 && error <= 1e-7 && std::isfinite(result.e_corr) &&
                                std::isfinite(result.e_corr_ss);
             ATV_DEBUG("[rmp2] jk_cache={} screening_bound_ha={:.3e} ms={:.3f}", reuse, error, elapsed_ms(start));
