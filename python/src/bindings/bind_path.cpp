@@ -16,6 +16,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <span>
 #include <utility>
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
@@ -251,15 +252,28 @@ struct NEB
         if (!evaluator || budget < 1)
             throw std::invalid_argument("NEB requires set_evaluator and max_iter >= 1");
         auto initial = endpoint(start);
-        auto aligned = tail;
+        // Import already checked tag uniqueness. Only permute private copies
+        // if this run uses a different order from the constructor snapshots.
+        const auto* tags = initial.span(kAtom_tag).data();
+        const int n = initial.nlocal();
+        std::span<const cpu::Frame> aligned = tail;
+        std::vector<cpu::Frame> reordered;
+        if (!std::ranges::all_of(tail, [&](const cpu::Frame& image) {
+                return image.nlocal() == n && std::equal(tags, tags + n, image.span(kAtom_tag).data());
+            }))
+        {
+            reordered = tail;
+            for (auto& image : reordered)
+                if (!image.restore_import_order(tags, n))
+                    throw std::invalid_argument("NEB images need matching atom counts and unique tags");
+            aligned = reordered;
+        }
         const auto topology = bonds(initial);
         const auto style = units::frame_profile(initial);
         for (std::size_t i = 0; i < aligned.size(); ++i)
         {
             auto& image = aligned[i];
             const auto label = "NEB image " + std::to_string(i + 1);
-            if (!image.restore_import_order(initial.span(kAtom_tag).data(), initial.nlocal()))
-                throw std::invalid_argument(label + " needs matching atom count and unique tags");
             python::check_endpoints(initial, image, label);
             if (initial.box.periodic() != image.box.periodic())
                 throw std::invalid_argument(label + " periodicity differs");
@@ -270,7 +284,7 @@ struct NEB
         using path::Phase;
         std::unique_ptr<cpu::ReplicaExpansion> expansion;
         if (aligned.size() == 1)
-            expansion = std::make_unique<cpu::LinearInterpolation>(std::move(aligned.front()), count);
+            expansion = std::make_unique<cpu::LinearInterpolation>(aligned.front(), count);
         else
             expansion = std::make_unique<cpu::internal::PrescribedBand>(initial, aligned);
         cpu::path::NebCoupling coupling(spring, climb, warmup);
@@ -407,9 +421,12 @@ void bind_path(nb::module_& m)
             "Copy evaluated Frame i, starting at zero.");
 
     nb::class_<NEB>(m, "NEB",
-                    "Cartesian nudged elastic band. Use matching tagged bond "
-                    "Frames in one unit style. Spring is energy/length², ftol "
-                    "energy/length and max_step length.")
+                    "Cartesian nudged elastic band with fixed endpoints. Supply either n_images "
+                    "including endpoints for linear interpolation or a nonempty sequence of "
+                    "interior_images in path order. The constructor snapshots these Frames and "
+                    "final_frame. All images need matching tags, identities, cells, units and "
+                    "bond-only topology. Choose periodic images before construction. "
+                    "spring_k is energy/length², ftol energy/length and max_step length.")
         .def(nb::init<nb::object, int, double, bool, int, double, double, int>(), nb::arg("final_frame"),
              nb::arg("n_images"), nb::arg("spring_k"), nb::arg("climbing") = true, nb::arg("climb_after") = 5,
              nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05, nb::arg("memory") = 8)
@@ -418,8 +435,9 @@ void bind_path(nb::module_& m)
              nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05, nb::arg("memory") = 8)
         .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"), "Select a harmonic or Class2 bond evaluator.")
         .def("run", &NEB::run, nb::arg("initial_frame"), nb::arg("max_iter"),
-             "Return iterations executed. Inspect converged before using the "
-             "barrier.")
+             "Return iterations executed without modifying inputs. With max_iter=1, images "
+             "contains the starting band in initial tag order before any displacement. "
+             "Inspect converged before using the barrier.")
         .def_ro("iterations", &NEB::iterations)
         .def_ro("converged", &NEB::converged)
         .def_ro("climbing_image", &NEB::climbing_image,
