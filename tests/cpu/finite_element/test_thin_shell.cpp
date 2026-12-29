@@ -69,7 +69,9 @@ TEST(ThinShell, AddAccumulatesSymmetricUncoupledBlocks)
             EXPECT_EQ(k[at], k[15 * j + i]);
             EXPECT_NEAR(twice[at], 2 * k[at], 1e-14);
             if ((i % 5 < 2) != (j % 5 < 2))
+            {
                 EXPECT_EQ(k[at], 0);
+            }
             EXPECT_NEAR(thick[at], (i % 5 < 2 ? 2 : 8) * k[at], 1e-14);
         }
     }
