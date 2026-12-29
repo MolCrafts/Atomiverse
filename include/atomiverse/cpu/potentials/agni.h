@@ -28,6 +28,16 @@ class AGNI : public Potential, public NeighborConsumer
     [[nodiscard]] bool provides_energy() const override { return false; }
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+
+    /// @brief Account for the fitted model and per-thread fingerprints in the Pair memory report.
+    /// @return Allocated bytes, including padded training rows and spare vector capacity.
+    [[nodiscard]] std::size_t memory_bytes() const override
+    {
+        return (eta_.capacity() + normalization_.capacity() + training_.capacity() + weights_.capacity() +
+                scratch_.capacity()) *
+               sizeof(double);
+    }
+
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 

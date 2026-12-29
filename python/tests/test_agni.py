@@ -10,6 +10,9 @@ from _domains import needs, skip_module_unless
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
+
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 # LAMMPS 22 Jul 2025 Update 4. Periodic 20 A cube, units metal, one type,
 # pair_style agni, neighbor 0.3 bin, run 0, gather_atoms("f", 1, 3) in eV/A.
@@ -123,6 +126,7 @@ def _forces(driver, f, md=False):
     return np.column_stack([a["f" + key] for key in "xyz"])[np.argsort(a["tag"])]
 
 
+@needs_neighbor
 @pytest.mark.parametrize("gen", [1, 2])
 @pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
 def test_set_evaluator_retains_model_and_matches_periodic_forces(gen, md):
@@ -139,6 +143,7 @@ def test_set_evaluator_retains_model_and_matches_periodic_forces(gen, md):
     np.testing.assert_allclose(_forces(driver, _frame(), md).ravel(), MIXED[gen], rtol=1e-8, atol=0)
 
 
+@needs_neighbor
 @pytest.mark.parametrize("gen", [1, 2])
 def test_run_isolates_kernels_and_directional_features(gen):
     def probe(centres, index):
@@ -155,6 +160,7 @@ def test_run_isolates_kernels_and_directional_features(gen):
         np.testing.assert_allclose(value, expected, rtol=1e-8, atol=0)
 
 
+@needs_neighbor
 @pytest.mark.parametrize("distance", [0, 5, 5.15, 8])
 def test_run_predicts_at_zero_fingerprint(distance):
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5, 0.3))
@@ -163,7 +169,7 @@ def test_run_predicts_at_zero_fingerprint(distance):
     np.testing.assert_array_equal(_forces(driver, f), np.full((2, 3), 1.5))
 
 
-@pytest.mark.parametrize("cutoff", [None, 4.9])
+@pytest.mark.parametrize("cutoff", [None, pytest.param(4.9, marks=needs_neighbor)])
 def test_run_requires_covering_list(cutoff):
     driver = atv.Evaluate(units="metal")
     if cutoff:
@@ -172,6 +178,7 @@ def test_run_requires_covering_list(cutoff):
         driver.set_evaluator(_term(1)).run(_frame())
 
 
+@needs_neighbor
 @pytest.mark.parametrize("number", [None, 14])
 def test_run_checks_species(number):
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5, 0.3))
@@ -179,12 +186,14 @@ def test_run_checks_species(number):
         driver.set_evaluator(_term(2)).run(_frame(number=number))
 
 
+@needs_neighbor
 def test_run_requires_metal_units():
     driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0.3))
     with pytest.raises(ValueError, match="metal"):
         driver.set_evaluator(_term(2)).run(_frame(units="real"))
 
 
+@needs_neighbor
 def test_run_accumulates_across_neighbor_tiles():
     # Identical neighbours at 4 Å each contribute the same radial weight.
     count = 301
@@ -196,6 +205,7 @@ def test_run_accumulates_across_neighbor_tiles():
     np.testing.assert_allclose(_forces(driver, f)[0], [pin, 1, 1], rtol=1e-8, atol=0)
 
 
+@needs_neighbor
 def test_set_evaluator_preserves_other_energy_and_virial():
     # Two-body Tersoff dimer with b=1, repulsion 30 exp(-2r), attraction 5 exp(-r).
     f = _frame([[2, 4, 5], [4, 4, 5]])

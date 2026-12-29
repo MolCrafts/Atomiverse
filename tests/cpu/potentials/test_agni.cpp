@@ -1,6 +1,8 @@
 #include "../neighbor/periodic_neighbor_fixture.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/agni.h"
 #include <gtest/gtest.h>
+#include <xsimd/xsimd.hpp>
 
 namespace
 {
@@ -84,6 +86,25 @@ TEST(AGNI, ConstructorRejectsMalformedHeadersAndRows)
         text.replace(text.find(key), key.size(), value);
         EXPECT_THROW(AGNI(text, {{13, "Al"}}), std::invalid_argument) << key;
     }
+}
+
+TEST(AGNI, MemoryBytesIncludesModelAndThreadScratch)
+{
+    auto shifted = model;
+    shifted.replace(0, shifted.find('\n'), "generation 2\ngwidth 0.45");
+    AGNI term(shifted, {{13, "Al"}});
+    const auto fitted = term.memory_bytes();
+    // Two centres and normalizations, then two features and a weight per SIMD-padded row.
+    constexpr auto lanes = xsimd::batch<double>::size;
+    constexpr auto rows = ((3 + lanes - 1) / lanes) * lanes;
+    EXPECT_GE(fitted, (2 * 2 + rows * 3) * sizeof(double));
+
+    cpu::Context ctx;
+    ctx.units = units::from_style("metal");
+    cpu::Frame frame(1);
+    term.build({ctx, frame});
+    EXPECT_GE(term.memory_bytes(), fitted + 3 * 2 * sizeof(double) * cpu::device::max_team());
+    term.destroy({ctx, frame});
 }
 
 TEST(AGNI, ProvidesForceWithoutEnergy)

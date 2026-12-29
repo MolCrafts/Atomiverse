@@ -206,6 +206,8 @@ Large opposite weights can amplify roundoff in the input and sums.
 
 Local MD accepts the same term with `md.set_evaluator(term)` and a covering
 neighbour list. Supply masses, velocities and an integrator as usual.
+The MD memory summary counts the fitted model, including padded training
+rows, and the per-thread fingerprint buffers under **Pair**.
 The fit adds forces only. It supplies no energy or virial, and even a
 centre without neighbours can receive a force. Net force, torque and
 energy conservation are not guaranteed. Avoid using the reported energy
