@@ -10,6 +10,7 @@
 
 #include "atomiverse/cpu/xc/xc_functional.h"
 
+#include "m06_2x.h"
 #include "wb97m/kernel.h"
 
 #include "atomiverse/core/units.h"
@@ -246,6 +247,119 @@ void pw92_correlation(double rho_a, double rho_b, double& fc, double& vc_a, doub
     vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
     vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;
     fc = physical_rho * epsilon;
+}
+
+// M06-2X per spin. Keep the PW92 like-spin density and potential for
+// subtraction from the total before applying the opposite-spin factor.
+struct M06Spin
+{
+    double n, x, z, dtau, local, potential;
+    double energy, vrho, vsigma, vtau;
+};
+
+template <bool First>
+M06Spin m06_spin(double n, double sigma, double tau)
+{
+    using namespace internal::m062x;
+    const double root = std::cbrt(n);
+    const double n53 = n * root * root;
+    const double inv53 = 1 / n53;
+    const double x = sigma * inv53 / n;
+    const double uniform = 0.3 * std::pow(6 * units::pi * units::pi, 2.0 / 3);
+    const double z = 2 * (tau * inv53 - uniform);
+    const double tau0 = uniform * n53;
+    const double w = (tau0 - tau) / (tau0 + tau);
+    const auto fit = polynomial<First>(exchange, w);
+    electronic::internal::SpinExchange ex{};
+    if (n < electronic::internal::kSpinExchangeDensityFloor)
+        ex = electronic::internal::pbe722_exchange(n, sigma);
+    else
+        electronic::internal::gga_exchange_spin(n, root, sigma, ex.energy, ex.potential, ex.sigma,
+                                                electronic::kPbeParameters);
+
+    const double rs = std::cbrt(3 / (4 * units::pi)) / root;
+    double ec = 0, radial = 0;
+    pw92_G(rs, kPW92_F, ec, radial);
+    const auto h = correlation<First>(like, x, z);
+    // The Fermi-hole curvature factor D = 1 - tau_W/tau removes
+    // the same-spin correlation of a single occupied orbital.
+    const double ratio = sigma / (8 * n * tau);
+    const double d = 1 - ratio;
+    const double local = n * ec;
+    M06Spin s{n, x, z, 2 * inv53, local, ec - rs * radial / 3, ex.energy * fit.value + local * h.value * d, 0, 0, 0};
+    if constexpr (First)
+    {
+        const double dw = ex.energy * fit.slope;
+        const double dh = -(8 * x * h.dx + 10 * tau * inv53 * h.dz) / (3 * n);
+        s.vrho = ex.potential * fit.value + dw * (5.0 / 6) * (1 - w * w) / n + s.potential * h.value * d +
+                 local * (dh * d + h.value * ratio / n);
+        s.vsigma = ex.sigma * fit.value + ec * (d * inv53 * h.dx - h.value / (8 * tau));
+        s.vtau = -dw * (1 + w) / (tau0 + tau) + local * (d * s.dtau * h.dz + h.value * ratio / tau);
+    }
+    return s;
+}
+
+// One pass over the batch. The two fits share a total density screen,
+// but only exchange vanishes at the individual spin floor.
+template <bool Restricted, bool First>
+void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
+{
+    constexpr double tau_min = 1e-20;
+    constexpr double sigma_min = 1e-40;
+    for (std::size_t i = 0; i < in.rho_alpha.size(); ++i)
+    {
+        const double total = in.rho_alpha[i] + in.rho_beta[i];
+        if (total < kSpinDensMin)
+        {
+            out.energy_density[i] = 0;
+            if constexpr (First)
+            {
+                out.vrho_alpha[i] = out.vrho_beta[i] = out.vtau_alpha[i] = out.vtau_beta[i] = 0;
+                out.vsigma_aa[i] = out.vsigma_ab[i] = out.vsigma_bb[i] = 0;
+            }
+            continue;
+        }
+
+        const double na = Restricted ? total / 2 : std::max(kSpinDensMin, in.rho_alpha[i]);
+        const double nb = Restricted ? na : std::max(kSpinDensMin, in.rho_beta[i]);
+        const double ta =
+            Restricted ? std::max(tau_min, in.tau_alpha[i] + in.tau_beta[i]) / 2 : std::max(tau_min, in.tau_alpha[i]);
+        const double tb = Restricted ? ta : std::max(tau_min, in.tau_beta[i]);
+        // Apply the curvature bound after flooring the physical ingredients.
+        const double aa = Restricted ? std::max(sigma_min, in.sigma_aa[i] + 2 * in.sigma_ab[i] + in.sigma_bb[i]) / 4
+                                     : std::max(sigma_min, in.sigma_aa[i]);
+        auto a = m06_spin<First>(na, std::min(aa, 8 * na * ta), ta);
+        auto b = Restricted ? a : m06_spin<First>(nb, std::min(std::max(sigma_min, in.sigma_bb[i]), 8 * nb * tb), tb);
+        const double n = na + nb;
+        const double rs = std::cbrt(3 / (4 * units::pi * n));
+        const SpinPowers spin((na - nb) / n, 2 * na / n, 2 * nb / n);
+        double ec = 0, radial = 0, polar = 0;
+        pw92_epsilon(rs, spin, ec, radial, polar);
+        const double opposite = n * ec - (a.local + b.local);
+        const auto h = internal::m062x::correlation<First>(internal::m062x::unlike, a.x + b.x, a.z + b.z);
+        out.energy_density[i] = (a.energy + b.energy + opposite * h.value) * (total / n);
+        if constexpr (First)
+        {
+            const double v = ec - rs * radial / 3;
+            const auto add_opposite = [&](M06Spin& s, double t, double potential) {
+                s.vrho += (potential - s.potential) * h.value -
+                          opposite * (8 * s.x * h.dx + 5 * t * s.dtau * h.dz) / (3 * s.n);
+                s.vsigma += opposite * h.dx * s.dtau / (2 * s.n);
+                s.vtau += opposite * h.dz * s.dtau;
+            };
+            add_opposite(a, ta, v + spin.zb * polar);
+            if constexpr (!Restricted)
+                add_opposite(b, tb, v - spin.za * polar);
+            out.vrho_alpha[i] = a.vrho;
+            out.vrho_beta[i] = Restricted ? a.vrho : b.vrho;
+            out.vtau_alpha[i] = a.vtau;
+            out.vtau_beta[i] = Restricted ? a.vtau : b.vtau;
+            // Restricted sigma = aa + 2 ab + bb, with each spin at sigma/4.
+            out.vsigma_aa[i] = Restricted ? a.vsigma / 2 : a.vsigma;
+            out.vsigma_ab[i] = Restricted ? a.vsigma : 0;
+            out.vsigma_bb[i] = Restricted ? a.vsigma / 2 : b.vsigma;
+        }
+    }
 }
 
 // ── VWN5 correlation ────────────────────────────────────────────────────
@@ -592,6 +706,8 @@ double hybrid_exchange_fraction(XCType type)
         return 0.25; // PBE0
     case XCType::B2PLYP:
         return 0.53; // Grimme B2PLYP a_x (JCP 124, 034108 (2006))
+    case XCType::M062X:
+        return 0.54;
     case XCType::WB97M:
         return 0.15; // Full Coulomb; the erf part adds 0.85 at long range.
     case XCType::CAMB3LYP:
@@ -638,6 +754,7 @@ double hybrid_pt2_fraction(XCType type)
     case XCType::B3LYP:
     case XCType::PBE0:
     case XCType::CAMB3LYP:
+    case XCType::M062X:
     case XCType::WB97M:
         return 0.0;
     }
@@ -675,6 +792,7 @@ bool is_gga(XCType type)
     case XCType::B2PLYP:
         return true; // B88 + LYP semi-local GGA
     case XCType::CAMB3LYP:
+    case XCType::M062X:
     case XCType::WB97M:
         return true;
     }
@@ -961,8 +1079,8 @@ XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double sigma_aa
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument("XC: select a built-in kernel or supply an XcFunctional");
 
-    if (type == XCType::WB97M)
-        throw std::invalid_argument("XC: WB97M requires tau; use the batch interface");
+    if (internal::requires_tau(type))
+        throw std::invalid_argument("XC: functional requires tau, use the batch interface");
 
     XCOutput out{};
     if (type == XCType::PW92)
@@ -1123,7 +1241,7 @@ BuiltinXc::BuiltinXc(XCType type) : type_(type)
     using I = ATV::electronic::XcIngredients;
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument("BuiltinXc: invalid built-in functional");
-    if (type == XCType::WB97M)
+    if (internal::requires_tau(type))
     {
         ingredients_ = I::Rho | I::Sigma | I::Tau;
     }
@@ -1144,6 +1262,13 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in, ATV::electron
                                ATV::electronic::XcOutput& out) const
 {
     using namespace ATV::electronic;
+    if (type_ == XCType::M062X)
+    {
+        const bool first = order == XcOrder::First;
+        if (in.spin == XcSpin::Restricted)
+            return first ? m06_batch<true, true>(in, out) : m06_batch<true, false>(in, out);
+        return first ? m06_batch<false, true>(in, out) : m06_batch<false, false>(in, out);
+    }
     if (type_ == XCType::WB97M)
     {
         const bool restricted = in.spin == XcSpin::Restricted;

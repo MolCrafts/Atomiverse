@@ -515,6 +515,58 @@ TEST(XcFunctional, EvaluateXcCamB3lypMatchesLibxcPins)
 // BuiltinXc
 // ═════════════════════════════════════════════════════════════════════════
 
+TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
+{
+    using namespace ATV::electronic;
+    const BuiltinXc functional(XCType::M062X);
+    // PySCF 2.15.1, Libxc 7.2.2, eval_xc("450,236", deriv=1). Input rows
+    // (rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb, tau_a, tau_b) in au.
+    // Output rho*eps, vrho, vsigma, vtau. Restricted partials are pulled
+    // back through the total density, gradient product and kinetic density.
+    const auto check = [&](XcSpin spin, std::array<double, 7> input, std::array<double, 8> expected) {
+        auto col = [&](int i) { return std::span(input.data() + i, 1); };
+        XcBatch batch{spin, col(0), col(1), col(2), col(3), col(4), col(5), col(6)};
+        std::array<double, 8> actual{};
+        auto lane = [&](int i) { return std::span(actual.data() + i, 1); };
+        XcOutput output{lane(0), lane(1), lane(2), lane(3), lane(4), lane(5), lane(6), lane(7)};
+        functional.evaluate(batch, XcOrder::Energy, output);
+        EXPECT_NEAR(actual[0], expected[0], 1e-12);
+        for (std::size_t j = 1; j < actual.size(); ++j)
+            EXPECT_EQ(actual[j], 0);
+        functional.evaluate(batch, XcOrder::First, output);
+        for (std::size_t j = 0; j < actual.size(); ++j)
+            EXPECT_NEAR(actual[j], expected[j], 1e-12) << "component " << j;
+    };
+    check(XcSpin::Restricted, {0.37, 0.37, 0.0281, 0.0281, 0.0281, 0.28, 0.28},
+          {-0.2128796229818306, -0.3013653969008425, -0.3013653969008425, 0.0068375730676098374, 0.013675146135219675,
+           0.0068375730676098374, -0.058541857379626076, -0.058541857379626076});
+    check(XcSpin::Collinear, {0.37, 0.19, 0.0281, -0.0107, 0.0134, 0.28, 0.13},
+          {-0.15151821737540463, -0.26117459754369965, -0.27769980078580514, 0.011602064470476986, 0,
+           0.03139208361926617, -0.06584446177414305, -0.08619505133643326});
+    check(XcSpin::Collinear, {0.19, 0.37, 0.0134, -0.0107, 0.0281, 0.13, 0.28},
+          {-0.15151821737540463, -0.27769980078580514, -0.26117459754369965, 0.03139208361926617, 0,
+           0.011602064470476986, -0.08619505133643326, -0.06584446177414305});
+    check(XcSpin::Collinear, {0.2, 0.1, 0, 0, 0, 0.1, 0.05},
+          {-0.06846422736206315, -0.21013809288030832, -0.2522635649991581, 0.054464138586375166, 0, 0.2517129786888156,
+           -0.08495902319657475, -0.08680840527708367});
+    check(XcSpin::Collinear, {}, {});
+    check(XcSpin::Restricted, {5e-25, 5e-25, 0, 0, 0, 0, 0}, {});
+}
+
+TEST(BuiltinXc, IngredientsM062XRequiresKineticDensity)
+{
+    using I = ATV::electronic::XcIngredients;
+    EXPECT_EQ(BuiltinXc(XCType::M062X).ingredients(), I::Rho | I::Sigma | I::Tau);
+    EXPECT_THROW(evaluate_xc(XCType::M062X, 1.0, 1.0), std::invalid_argument);
+    EXPECT_TRUE(is_gga(XCType::M062X));
+    // Zhao and Truhlar, Theor. Chem. Acc. 120, 215 (2008).
+    const auto params = rsh_exchange_params(XCType::M062X);
+    EXPECT_DOUBLE_EQ(params.alpha, 0.54);
+    EXPECT_EQ(params.beta, 0);
+    EXPECT_EQ(params.mu, 0);
+    EXPECT_EQ(hybrid_pt2_fraction(XCType::M062X), 0);
+}
+
 TEST(BuiltinXc, EvaluateBatchRestrictedLsdaMatchesLibxcAtVacuumBoundary)
 {
     // PySCF 2.15.1 / libxc 7.2.2.

@@ -54,6 +54,7 @@ scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,
 scf.excited-state,excited-states/cis-tda-analytic-forces
+scf.m06-2x,dft/m06-2x-molecular-energy-and-gradient
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
 scf.rhf,hartree-fock/rhf-analytic-gradient

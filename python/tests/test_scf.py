@@ -826,7 +826,7 @@ class TestScfFailsLoud:
             RHF(basis="6-311++G(3df,3pd)")
 
     @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
-    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE", "PW92"])
+    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE", "PW92", "M06-2X"])
     def test_xc_roundtrip(self, method, args, name):
         solver = method("def2-TZVPPD", *args, xc=name, charge=int(method is UKS))
         assert solver.xc == name
@@ -834,7 +834,7 @@ class TestScfFailsLoud:
             solver.xc = "LSDA"
 
     @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
-    @pytest.mark.parametrize("name", ["WB97M-V", "WB97M_D3BJ", "WB79M", "M06-2X"])
+    @pytest.mark.parametrize("name", ["WB97M-V", "WB97M_D3BJ", "WB79M", "M062-X"])
     def test_unknown_functional_raises(self, method, args, name):
         with pytest.raises(ValueError, match=r"supported: .*B3LYP.*WB97M"):
             method("STO-3G", *args, xc=name, charge=int(method is UKS))
