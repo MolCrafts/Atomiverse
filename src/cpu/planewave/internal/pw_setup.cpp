@@ -150,11 +150,14 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
         fl_all[ip].resize(ng, static_cast<AccReal>(0));
         // Tabulate R_l=f_l/q^l, as the force/stress jets do, and restore q^l
         // analytically: both paths then share every interpolated value.
-        RadialTable radial([&](AccReal radius) { return nc_projector_reduced_value(upf, ip, radius); });
+        RadialTable radial([&](AccReal radius) {
+            const auto reduced = nc_projector_reduced_value(upf, ip, radius);
+            return upf.paw ? std::pow(radius, kb.l) * reduced : reduced;
+        });
         for (int ig = 0; ig < ng; ++ig)
         {
             const AccReal q = (gv.g[ig] + gv.kvec).norm();
-            fl_all[ip][ig] = std::pow(q, kb.l) * radial(q);
+            fl_all[ip][ig] = upf.paw ? radial(q) : std::pow(q, kb.l) * radial(q);
         }
     }
 
@@ -165,6 +168,13 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
     std::vector<AccReal> eff_D(n_proj);
     std::vector<int> rotated_l(n_proj);
     std::vector<std::vector<AccReal>> fl_trans(n_proj);
+    // PAW occupations and radial products are in the original projector basis.
+    if (upf.paw)
+    {
+        rotated_l = proj_l;
+        fl_trans = std::move(fl_all);
+        angular_blocks.clear();
+    }
     int ip_out = 0;
     for (const auto& [l, indices] : angular_blocks)
     {
@@ -219,7 +229,13 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
                 compute_ylm(q[0], q[1], q[2], std::sqrt(q.norm_squared()), l, ylm.data());
                 const std::complex<AccReal> atomic_phase(std::cos(phase), -std::sin(phase));
                 for (int m = 0; m < nm; ++m)
-                    beta(m, ig) = pref * im_l * ylm[m] * fl * atomic_phase;
+                {
+                    // PAW uses 0, cos(1), sin(1), ... with Condon-Shortley signs.
+                    const int order = (m + 1) / 2;
+                    const int component = upf.paw ? l + (m % 2 ? order : -order) : m;
+                    const double sign = upf.paw && order % 2 ? -1 : 1;
+                    beta(m, ig) = sign * pref * im_l * ylm[component] * fl * atomic_phase;
+                }
             }
         }
     }
@@ -757,11 +773,11 @@ double resolve_ecutrho_ry(double ecut, std::optional<double> rho)
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ecut_ry,
                       const ATV::electronic::MonkhorstPack& k_points, PWSetup& out, PWWorkspace& workspace,
-                      std::array<int, 3> fft_grid, std::optional<double> ecutrho_ry)
+                      std::array<int, 3> fft_grid, std::optional<double> ecutrho_ry,
+                      std::vector<std::shared_ptr<const NcPotentialData>> species)
 {
     const double density_cutoff = resolve_ecutrho_ry(ecut_ry, ecutrho_ry);
-    auto composition = assign_nc_species(frame, potentials);
-    std::vector<std::shared_ptr<const NcPotentialData>> species;
+    auto composition = species.empty() ? assign_nc_species(frame, potentials) : assign_nc_species(frame, species);
     species.reserve(potentials.size());
     for (const auto& potential : potentials)
         species.push_back(std::make_shared<const NcPotentialData>(*potential));

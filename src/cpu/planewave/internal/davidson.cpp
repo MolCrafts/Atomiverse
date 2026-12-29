@@ -157,8 +157,9 @@ int validate(const KBProjector& p, int ng)
 
 // The k-sphere and its projectors are fixed throughout a Davidson solve.
 // Pack the active beta columns once, in the same order as the couplings.
-void ProjectorPanel::prepare(PWKPointView point, int bands)
+void ProjectorPanel::prepare(PWKPointView point, int bands, std::span<const PawBlock> onsite)
 {
+    blocks = onsite;
     if (bands <= 0)
         throw std::invalid_argument("PW projector panel needs a positive band count");
     coupling.clear();
@@ -169,7 +170,7 @@ void ProjectorPanel::prepare(PWKPointView point, int bands)
         for (const auto& p : atom)
         {
             const int count = validate(p, ng);
-            if (p.d != 0)
+            if (!blocks.empty() || p.d != 0)
                 coupling.insert(coupling.end(), count, p.d);
         }
     }
@@ -178,11 +179,22 @@ void ProjectorPanel::prepare(PWKPointView point, int bands)
     {
         for (const auto& p : atom)
         {
-            if (p.d != 0)
+            if (!blocks.empty() || p.d != 0)
                 beta.insert(beta.end(), p.beta_G.begin(), p.beta_G.end());
         }
     }
     overlaps.resize(2 * coupling.size() * bands);
+    if (!blocks.empty())
+    {
+        std::size_t total = 0;
+        for (const auto& block : blocks)
+            total += block.size;
+        if (total != coupling.size())
+            throw std::invalid_argument("PAW projector count mismatch");
+        weighted.resize(total * bands);
+        ritz.resize(total * bands);
+        coefficients.reserve(total * std::max<std::size_t>(8 * bands, bands + total));
+    }
 }
 
 namespace
@@ -256,7 +268,7 @@ void add_projectors(const Complex* psi_g, Complex* Hpsi_g, int ng, int columns, 
 
 void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* Hpsi_g,
                        fftw_complex* work_buf, int columns, const WaveFFT& fft, ProjectorPanel& panel,
-                       std::span<const int> partner = {}, int workers = 1)
+                       std::span<const int> partner = {}, int workers = 1, int first = 0)
 {
     const int ng = ws.n_g;
     const int nr = ws.nr;
@@ -299,6 +311,11 @@ void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g
         fft.apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng, worker_grid(work_buf, nr));
     }
 
+    if (!panel.blocks.empty())
+    {
+        panel.add(Hpsi_g, ng, first, columns, false);
+        return;
+    }
     // Keep the rank-one path for single-vector callers (Sternheimer CG).
     if (columns == 1 && partner.empty())
     {
@@ -458,18 +475,19 @@ class SubspaceHamiltonian
 
     /// Combine rows with the lowest @p bands eigenvectors c. H is fixed during
     /// the solve, so H(Vc) = (HV)c. The ordinary transpose keeps Bloch phases.
-    void rotate(const std::vector<Complex>& rows_in, int bands, Complex* output) const
+    void rotate(const std::vector<Complex>& rows_in, int bands, Complex* output, int width = 0) const
     {
+        const int stride = width ? width : ng_;
         const auto* in = reinterpret_cast<const double*>(rows_in.data());
         auto* out = reinterpret_cast<double*>(output);
         if (real_)
         {
-            const int rows = 2 * ng_;
+            const int rows = 2 * stride;
             dgemm_("N", "N", &rows, &bands, &size_, one, in, &rows, real_vectors_.data(), &size_, zero, out, &rows);
             return;
         }
-        zgemm_("N", "T", &ng_, &bands, &size_, one, in, &ng_, reinterpret_cast<const double*>(vectors_.data()), &size_,
-               zero, out, &ng_);
+        zgemm_("N", "T", &stride, &bands, &size_, one, in, &stride, reinterpret_cast<const double*>(vectors_.data()),
+               &size_, zero, out, &stride);
     }
 
     /// Continue from the lowest @p bands Ritz vectors as the basis: the
@@ -587,7 +605,7 @@ AccReal DavidsonSolver::form_residuals_(PWWorkspace& ws, std::span<const double>
         for (int ig = 0; ig < ws.n_g; ++ig)
         {
             auto& R = residual[ig];
-            R -= eigenvalues[b] * ws.wfc(b, ig);
+            R -= eigenvalues[b] * (paw_ ? ritz_metric_[b * ws.n_g + ig] : ws.wfc(b, ig));
             residual_norm2_[b] += std::norm(R);
         }
         if (!std::isfinite(residual_norm2_[b]))
@@ -600,6 +618,11 @@ AccReal DavidsonSolver::form_residuals_(PWWorkspace& ws, std::span<const double>
 void DavidsonSolver::restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues)
 {
     basis_.assign(ws.wfc.begin(), ws.wfc.end());
+    if (paw_)
+    {
+        metric_ = ritz_metric_;
+        paw_->coefficients = paw_->ritz;
+    }
     applied_.resize(residuals_.size());
     for (int b = 0; b < n_bands_; ++b)
     {
@@ -607,7 +630,7 @@ void DavidsonSolver::restart_basis_(const PWWorkspace& ws, std::span<const doubl
         const auto* residual = residuals_.data() + first;
         auto* image = applied_.data() + first;
         for (int ig = 0; ig < ws.n_g; ++ig)
-            image[ig] = residual[ig] + eigenvalues[b] * ws.wfc(b, ig);
+            image[ig] = residual[ig] + eigenvalues[b] * (paw_ ? ritz_metric_[first + ig] : ws.wfc(b, ig));
     }
 }
 
@@ -645,8 +668,9 @@ int DavidsonSolver::append_corrections_(const PWWorkspace& ws, std::span<const d
             project_real(delta, partner);
             normalize(delta, ng);
         }
-        count = orthonormalize(basis_, ng, first, end, panel_.overlaps, !partner.empty(), kNullCorrection2,
-                               preconditioned ? &dropped_ : nullptr);
+        count = paw_ ? paw_->orthogonalize(basis_, metric_, ng, first, end)
+                     : orthonormalize(basis_, ng, first, end, panel_.overlaps, !partner.empty(), kNullCorrection2,
+                                      preconditioned ? &dropped_ : nullptr);
         if (!preconditioned || dropped_.empty())
             break;
         for (int& j : dropped_)
@@ -695,6 +719,14 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     if (!panel)
         panel_.prepare(ws.point(), std::max(n_sub, nb));
 
+    paw_ = panel && !panel->blocks.empty() ? panel : nullptr;
+    if (paw_)
+    {
+        n_sub = paw_->orthogonalize(basis_, metric_, ng, 0, n_sub);
+        if (n_sub < nb)
+            throw std::runtime_error("PAW: insufficient independent starting vectors");
+        ritz_metric_.resize(residuals_.size());
+    }
     // ── Davidson iteration ──
     SubspaceHamiltonian subspace(ng, !partner.empty());
     const AccReal tolerance2 = tol_ * tol_;
@@ -703,10 +735,15 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     {
         const auto offset = static_cast<std::size_t>(subspace.size()) * ng;
         apply_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work_buf, n_sub - subspace.size(),
-                          wave_fft_, panel ? *panel : panel_, partner, workers);
+                          wave_fft_, panel ? *panel : panel_, partner, workers, subspace.size());
         subspace.extend(basis_, applied_, n_sub);
         subspace.rotate(basis_, nb, ws.wfc.data());
         subspace.rotate(applied_, nb, residuals_.data());
+        if (paw_)
+        {
+            subspace.rotate(metric_, nb, ritz_metric_.data());
+            subspace.rotate(paw_->coefficients, nb, paw_->ritz.data(), static_cast<int>(paw_->coupling.size()));
+        }
         const auto worst = form_residuals_(ws, subspace.eigenvalues());
         if (worst <= tolerance2)
             return;

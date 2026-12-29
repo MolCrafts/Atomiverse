@@ -313,6 +313,18 @@ void bind_method(nb::module_& m, const char* name)
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("rounded_pw92") = false, nb::arg("ecutrho_ry") = nb::none(),
                 init_doc)
+            .def(
+                "__init__",
+                [](PW* self, std::vector<std::shared_ptr<const ATV::cpu::pw::PawPseudopotential>> potentials,
+                   double ecut_ry, const std::string& xc, const nb::object& dispersion, bool rounded_pw92,
+                   std::optional<double> ecutrho_ry) {
+                    if (!dispersion.is_none() || xc_from_name(xc, scope) != ATV::cpu::xc::XCType::PBE)
+                        throw nb::value_error("PAW requires PBE without dispersion");
+                    new (self) PW(std::move(potentials), ecut_ry, rounded_pw92, ecutrho_ry);
+                },
+                nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
+                nb::arg("dispersion") = nb::none(), nb::arg("rounded_pw92") = false, nb::arg("ecutrho_ry") = nb::none(),
+                "Restricted scalar PAW energies with PBE and fixed or Fermi-Dirac occupations.")
             .def_prop_ro("ecutrho_ry", &PW::ecutrho_ry, "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_prop_ro("rounded_pw92", &PW::rounded_pw92,
                          "Use the published PW92 rounding in PBE-family correlation "
@@ -362,8 +374,16 @@ void bind_method(nb::module_& m, const char* name)
             },
             "Periodic D2 or TS model or None.")
         .def_prop_ro(
-            "potentials", [](const PW& pw) { return pw.potentials(); },
-            "The immutable NC potentials shared by this method.")
+            "potentials",
+            [](const PW& pw) {
+                if constexpr (cpu)
+                {
+                    if (!pw.paw_potentials().empty())
+                        return nb::cast(pw.paw_potentials());
+                }
+                return nb::cast(pw.potentials());
+            },
+            "The immutable potentials shared by this method.")
         .def_prop_ro("ecut_ry", &PW::ecut_ry, "Wavefunction cutoff [Ry] fixed at construction (read-only).")
         .def("set_k_points", &PW::set_k_points, nb::arg("mesh"),
              "Sample a MonkhorstPack mesh (default Gamma alone). Folding by time reversal leaves the energy, "
@@ -637,6 +657,11 @@ void bind_pw(nb::module_& m)
 
     bind_energy_result(m);
     nb::class_<PWResult, ATV::electronic::EnergyResult>(m, "PWResult", "Result of a plane-wave DFT calculation.")
+        .def_ro("paw_terms_ha", &PWResult::paw_terms_ha, "Signed AE and PS Hartree, then AE and PS XC [Ha].")
+        .def_ro("paw_energy_ha", &PWResult::paw_energy_ha, "Sum of one-centre terms [Ha].")
+        .def_ro("paw_density", &PWResult::paw_density,
+                "Packed on-site matrices, upper row order with doubled off-diagonals.")
+        .def_ro("paw_residual", &PWResult::paw_residual, "Unmixed on-site residual norm.")
         .def_ro("ts_energy_ha", &PWResult::ts_energy_ha,
                 "Explicit TS correction included in the total [Ha], zero "
                 "without TS.")
@@ -700,6 +725,11 @@ void bind_pw(nb::module_& m)
                 new (self) GthPseudopotential(static_cast<molrs::Element>(z), name);
             },
             nb::arg("atomic_number"), nb::arg("name"));
+    using ATV::cpu::pw::PawPseudopotential;
+    nb::class_<PawPseudopotential>(m, "PawPseudopotential", "Immutable scalar PBE PAW dataset from UPF v2.")
+        .def(nb::init<const std::string&>(), nb::arg("path"))
+        .def_prop_ro("atomic_number", &PawPseudopotential::atomic_number)
+        .def_prop_ro("valence", &PawPseudopotential::valence);
     nb::class_<UpfPseudopotential, NormConservingPotential>(m, "UpfPseudopotential")
         .def(nb::init<const std::string&>(), nb::arg("path"));
 

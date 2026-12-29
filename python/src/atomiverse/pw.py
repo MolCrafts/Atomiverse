@@ -104,6 +104,7 @@ DfptPhonon = _cpp.DfptPhonon
 DfptPhononResult = _cpp.DfptPhononResult
 PW = _cpp.PW
 PWResult = _cpp.PWResult
+PawPseudopotential = _cpp.PawPseudopotential
 PeriodicWannier = _cpp.PeriodicWannier
 PeriodicWannierResult = _cpp.PeriodicWannierResult
 BerryPolarization = _cpp.BerryPolarization
@@ -132,6 +133,7 @@ __all__ = [
     "MonkhorstPack",
     "NormConservingPotential",
     "PWResult",
+    "PawPseudopotential",
     "PeriodicWannier",
     "PeriodicWannierResult",
     "UpfPseudopotential",

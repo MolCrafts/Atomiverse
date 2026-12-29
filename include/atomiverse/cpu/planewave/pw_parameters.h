@@ -131,6 +131,7 @@ class PWParameters
     PWParameters(const char* owner,
                  std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials,
                  double ecut_ry, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion);
+    PWParameters(const char* owner, double ecut_ry, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion);
     PWParameters(const PWParameters&) = default;
     PWParameters(PWParameters&&) = default;
     ~PWParameters() = default;

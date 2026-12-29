@@ -1283,6 +1283,9 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/internal/xc_builder.cpp
             src/cpu/planewave/internal/veff_builder.cpp
             src/cpu/planewave/internal/davidson.cpp
+            src/cpu/planewave/internal/paw_augmentation.cpp
+            src/cpu/planewave/internal/paw_one_center.cpp
+            src/cpu/planewave/internal/paw_overlap.cpp
             src/cpu/planewave/internal/wave_fft.cpp
             src/cpu/planewave/internal/density_builder.cpp
             src/cpu/planewave/internal/convergence.cpp

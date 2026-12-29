@@ -27,13 +27,25 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::
 struct PWKMesh;
 
 /// Packed nonlocal operator and scratch for one fixed k-sphere.
+struct PawBlock
+{
+    int size;
+    std::vector<double> d, q;
+};
+
 struct ProjectorPanel
 {
     std::vector<std::complex<AccReal>> beta;
     std::vector<double> coupling;
     std::vector<double> overlaps;
 
-    void prepare(PWKPointView point, int bands);
+    std::span<const PawBlock> blocks;
+    using Scalar = std::complex<double>;
+    std::vector<Scalar> coefficients, weighted, ritz;
+    void prepare(PWKPointView point, int bands, std::span<const PawBlock> onsite = {});
+    void project(const Scalar* vectors, int ng, int first, int count);
+    void add(Scalar* images, int ng, int first, int count, bool metric);
+    int orthogonalize(std::vector<Scalar>& basis, std::vector<Scalar>& metric, int ng, int first, int end);
 };
 
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
@@ -111,6 +123,8 @@ class DavidsonSolver
     std::vector<int> bands_, dropped_;
     std::vector<std::complex<AccReal>> basis_, applied_, residuals_;
     std::vector<AccReal> residual_norm2_;
+    std::vector<std::complex<double>> metric_, ritz_metric_;
+    ProjectorPanel* paw_ = nullptr;
 };
 
 } // namespace ATV::cpu::pw::internal
