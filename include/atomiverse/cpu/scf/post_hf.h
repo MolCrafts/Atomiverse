@@ -181,13 +181,27 @@ template <typename Method>
 class FCI
 {
   public:
+    /// @brief Borrow a closed-shell RHF reference.
+    /// @param mf Reference that must outlive this calculation.
     explicit FCI(Method& mf);
+    /// @brief Choose the lowest roots to retain on subsequent calls.
+    /// @param n_states Root count including the ground state (1 to 2000, default 1).
+    void set_n_states(int n_states)
+    {
+        internal::check_ci_states(n_states);
+        n_states_ = n_states;
+    }
+    /// @brief Configured number of roots, including the ground state.
+    [[nodiscard]] int n_states() const { return n_states_; }
+    /// @brief Determine the lowest full-CI roots on fixed RHF orbitals.
     /// @param frame Geometry [Å]. Drives a fresh SCF, then the CI.
-    /// @return Full-CI total and correlation energy [Hartree].
-    FCIResult calc_energy(Frame& frame);
+    /// @param n_states Optional one-call override. The count cannot exceed the number of determinants.
+    /// @return Total energies [Hartree], multiplicities and ground-state correlation [Hartree].
+    FCIResult calc_energy(Frame& frame, std::optional<int> n_states = std::nullopt);
 
   private:
     Method* mf_ = nullptr;
+    int n_states_ = 1;
 };
 
 /// @brief Closed-shell CASCI.
@@ -198,15 +212,26 @@ class CASCI
     /// @brief Borrow a closed-shell RHF reference.
     /// @param mf Reference that must outlive this calculation.
     explicit CASCI(Method& mf);
+    /// @brief Choose the lowest roots to retain on subsequent calls.
+    /// @param n_states Root count including the ground state (1 to 2000, default 1).
+    void set_n_states(int n_states)
+    {
+        internal::check_ci_states(n_states);
+        n_states_ = n_states;
+    }
+    /// @brief Configured number of roots, including the ground state.
+    [[nodiscard]] int n_states() const { return n_states_; }
     /// @brief Converge RHF and diagonalize at fixed orbitals.
     /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
-    /// @return CASCI active, total and correlation energies [Hartree].
-    CASCIResult calc_energy(Frame& frame, int ncas, int nelecas);
+    /// @param n_states Optional one-call override. The count cannot exceed the number of determinants.
+    /// @return Total energies [Hartree], multiplicities and ground-state active and correlation energies [Hartree].
+    CASCIResult calc_energy(Frame& frame, int ncas, int nelecas, std::optional<int> n_states = std::nullopt);
 
   private:
     Method* mf_ = nullptr;
+    int n_states_ = 1;
 };
 
 /// @brief Restricted CASSCF at the reference spin projection.

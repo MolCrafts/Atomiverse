@@ -146,9 +146,12 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
-``RHFHessian(rhf).run(frame)``
+``RHFHessian(rhf).run(frame, *, return_dipole_derivatives=False)``
     Run a fresh closed-shell SCF and solve nuclear CPHF. The owned float64
     Cartesian matrix has shape (3N, 3N) in eV/Å² with atom-major xyz order.
+    Request dipole derivatives to receive ``(H, D)`` from that solve.
+    The independent float64 array ``D[3*A+j, a]`` gives the derivative
+    of dipole component a with respect to atom A's coordinate j in e.
     Only the reference energy is written to the Frame, in its energy units.
     Requires convergence, virtual orbitals and a Cartesian all-electron
     basis without RI or X2C. No frequency analysis is performed.
@@ -282,6 +285,15 @@ Constructors
     within double-precision machine epsilon of zero or a nonfinite linearization
     raises RuntimeError.
 
+``UBSE(uhf).solve(n_states, tda=False)``
+    Call ``uhf.calc_energy(frame)`` with direct Coulomb, no density fitting
+    and integer Aufbau occupations. Repeat this after changing UHF stage
+    settings. Alpha and beta excitations conserve spin and share static
+    screening. Set ``tda=True`` to omit de-excitations. The returned
+    ``UBSEResult`` owns ``energy_ev`` (ascending neutral excitation energies)
+    and ``qp_energy_ha`` (alpha and beta rows in reference orbital order).
+    Dense spectral G0W0 uses def2-universal-jkfit and eta = 0.005 Hartree.
+
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
     orbitals and an even electron count. Returned energies are in Hartree,
@@ -296,6 +308,17 @@ Constructors
     ``e_fci`` and ``e_corr`` in Hartree. The latter is the difference
     from ``rhf.energy()`` in Hartree. The Frame retains the RHF energy
     in its own units.
+
+``FCI(rhf).calc_energy(frame, n_states=1)`` and
+``CASCI(rhf).calc_energy(frame, ncas, nelecas, n_states=1)``
+    With an RHF reference, request the lowest fixed-orbital states in
+    the zero spin-projection sector. Read total energies [Ha] from
+    ``root_energies`` and corresponding 2S+1 values from ``multiplicities``.
+    Root zero supplies the scalar energies. CASCI freezes the lower
+    doubly occupied core and places an even number of electrons in the
+    next ncas orbitals. Each call leaves the RHF energy on the Frame.
+    Choose one through the determinant count, subject to the same dense
+    limits as full CI.
 
 ``CudaRHF`` / ``CudaUHF`` take the same constructor arguments as ``RHF`` /
 ``UHF``. They forward the existing public CUDA methods; unsupported basis,

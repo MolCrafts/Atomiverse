@@ -24,6 +24,7 @@ from systems import (
     charged_chain,
     displaced_water_chain,
     electrode_plates,
+    hydrogen,
     hydrogen_cell,
     oxygen_cage,
     polar_water,
@@ -382,12 +383,31 @@ def _local_cc(frame):
     return method.calc_energy(frame).e_tot * HARTREE
 
 
+def _casci_root(frame):
+    return (
+        atv.scf.CASCI(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame, 2, 2, n_states=2).root_energies[1] * HARTREE
+    )
+
+
+def _fci_root(frame):
+    return atv.scf.FCI(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame, n_states=2).root_energies[1] * HARTREE
+
+
 def _vv10(frame):
     method = atv.scf.RKS("STO-3G", "WB97M", tol=1e-12)
     method.set_grid("SG1")
     method.set_vv10(True)
     method.calc_energy(frame)
     return method.energy() * HARTREE
+
+
+def _ubse(frame):
+    """First spin-conserving excited total energy of the water cation in eV."""
+    mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=300)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, 1e-11)
+    mf.calc_energy(frame)
+    return mf.energy() * HARTREE + atv.scf.UBSE(mf).solve(1).energy_ev[0]
 
 
 def _cis(state: int):
@@ -916,6 +936,23 @@ def _gpw_rpa(frame):
     return method.direct_rpa().e_corr * HARTREE
 
 
+def _embedded_hydrogen():
+    return System(
+        np.array([1, 1, 8, 8]),
+        np.array([[0.3, 5, 5], [9.55, 5.12, 4.95], [8.25, 6.65, 5.31], [1.51, 3.4, 4.71]]),
+        cell=10 * np.eye(3),
+        units="metal",
+        types=np.ones(4, np.uint64),
+        columns={"charge": [0.0, 0.0, 0.31, -0.23], "qm": np.array([1, 1, 0, 0], np.uint64)},
+    )
+
+
+def _electrostatic():
+    term = atv.scf.QmmmElectrostatic([], 4.0, 4.0)
+    term.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-11))
+    return term
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -1080,6 +1117,7 @@ METHODS = [
     ), frozenset({FORCE, STRESS, SYMMETRY}), _PAIRS),
     Method("ti-window-records", polar_water, _ti_window, frozenset({SIZE}), _PAIRS),
     Method("tip4p", tip4p_pair, classical(12.3, lambda: atv.potentials.pair.LJCutTip4pCut(0, 1, 0.15, 0.9572, 1.8242, 0.0067, 3.154, 12.0)), frozenset({FORCE, SYMMETRY}), _PAIRS),
+    Method("born-solvent-gbn2", polar_water, classical(12.0, lambda: atv.potentials.GbN2([1.5, 1.2], [1.061039, 1.425952], [0.867814, 0.788440], [0.876635, 0.798699], [0.387882, 0.437334], atv.potentials.GbN2.Mode.CutoffNonPeriodic, 12.0)), _ISOLATED, _PAIRS),
     Method("born-solvent-gbn", polar_water, classical(12.0, lambda: atv.potentials.GbN([1.5, 1.2], [0.85, 0.85])), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
@@ -1130,6 +1168,7 @@ METHODS = [
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
+    Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rhf-ri-jk", water, evaluator(lambda: _ri_jk(False)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("uhf-ri-jk", water, evaluator(lambda: _ri_jk(True)), frozenset({FORCE, SYMMETRY}), (_HF,)),
@@ -1142,6 +1181,8 @@ METHODS = [
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
+    Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),
@@ -1150,6 +1191,7 @@ METHODS = [
     Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),
     Method("local-cc", water_pair, energy_only(_local_cc), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
+    Method("ubse", water, energy_only(_ubse), frozenset({SYMMETRY}), (_HF,)),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),

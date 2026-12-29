@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/montecarlo/insert_delete_move.h"
+#include "atomiverse/cpu/montecarlo/interchain_bridge_move.h"
 #include "atomiverse/cpu/montecarlo/kmc.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/move_selector.h"
@@ -739,6 +740,33 @@ void bind_mc(nb::module_& m)
         "uniform angle per interior bead. bond_sigma is the Cartesian Gaussian "
         "width in run length units.")
         .def(nb::init<double>(), nb::arg("bond_sigma"));
+    nb::class_<cpu::mc::InterchainBridgeMove, cpu::Mover>(
+        m, "InterchainBridgeMove",
+        "Exchange matched linear homopolymer tails. Mark adjacent P,Q as 1,2 in atoms.group_mask and other beads as 0. "
+        "Supply a neighbor list covering search_radius in run lengths. min_exit_angle is the Q-R-T lower bound in "
+        "radians.")
+        .def(nb::init<double, double>(), nb::arg("search_radius"), nb::arg("min_exit_angle") = 0.)
+        .def_prop_ro("search_radius", &cpu::mc::InterchainBridgeMove::neighbor_cutoff,
+                     "L-L radius in run length units.")
+        .def_prop_ro("min_exit_angle", &cpu::mc::InterchainBridgeMove::min_exit_angle,
+                     "Minimum Q-R-T angle in radians.")
+        .def_prop_ro(
+            "last_proposal",
+            [](const cpu::mc::InterchainBridgeMove& move) -> nb::object {
+                const auto& p = move.last_proposal();
+                if (!p)
+                    return nb::none();
+                nb::dict result;
+                result["tags"] = p->tags;
+                result["pairs"] = p->pairs;
+                result["forward"] = p->forward;
+                result["reverse"] = p->reverse;
+                result["old_determinants"] = p->old_determinants;
+                result["new_determinants"] = p->new_determinants;
+                result["log_ratio"] = p->log_ratio;
+                return result;
+            },
+            "Last proposal in ascending L tag order, including rejections. None for a null attempt.");
     nb::class_<cpu::mc::CBMCMove, cpu::Mover>(m, "CBMCMove",
                                               "Regrow a bonded path after its first tag. Set move_branches=True to "
                                               "translate attached trees.")

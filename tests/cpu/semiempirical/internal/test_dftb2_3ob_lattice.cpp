@@ -30,23 +30,23 @@ TEST(DftbImages, ForEachRetainsBothSignsOfEverySelfImage)
 TEST(DftbImages, ForEachTranslatesAcrossSkewFace)
 {
     cpu::Frame frame(2);
-    Mat3 cell = Mat3::diagonal(6., 5., 7.);
+    // Power-of-two cell lengths keep the fractional round trip exact for these coordinates.
+    Mat3 cell = Mat3::diagonal(8., 4., 8.);
     cell(0, 1) = 1.5;
     frame.box = cpu::Box(cell);
     frame.span(kAtom_x)[0] = 1.;
     frame.span(kAtom_y)[0] = .25;
     frame.span(kAtom_x)[1] = 2.75;
-    frame.span(kAtom_y)[1] = 4.75;
+    frame.span(kAtom_y)[1] = 3.75;
     cpu::FramePairs pairs(frame, 1., cpu::NeighborListMode::Full);
     DftbImages images(pairs.context(), 1.);
     int count = 0;
     // B - A - H[:,1] = (0.25,-0.5,0) Å.
     images.for_each(0, 1., [&](int b, double x, double y, double z, double) {
         EXPECT_EQ(b, 1);
-        // Differences of coordinates up to 7 Å: exact to the rounding of those, not of the small result.
-        EXPECT_NEAR(x, .25, 1e-14);
-        EXPECT_NEAR(y, -.5, 1e-14);
-        EXPECT_NEAR(z, 0., 1e-14);
+        EXPECT_DOUBLE_EQ(x, .25);
+        EXPECT_DOUBLE_EQ(y, -.5);
+        EXPECT_DOUBLE_EQ(z, 0.);
         ++count;
     });
     EXPECT_EQ(count, 1);

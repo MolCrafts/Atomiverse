@@ -68,7 +68,6 @@ minimize.cell,optimization/variable-cell-iso-aniso-joint-atom-cell,OpenMM,
 minimize.cell-triclinic,optimization/variable-cell-triclinic,OpenMM,
 minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,
 multiscale.qeq,multiscale/qeq-population-analysis,LAMMPS,
-multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,OpenMM,
 multiscale.qmmm-mechanical,multiscale/mechanical-embedding,OpenMM,
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,
 pw.blyp-stress,dft/pw-blyp-rks-and-uks-fermi-dirac-stress,Quantum ESPRESSO,
@@ -207,3 +206,9 @@ scf.hf-guess,hartree-fock/hcore-minao-initial-guesses,PySCF,--variant seed-def2s
 scf.uhf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 15 --threads 1
 path.dimer,optimization/dimer,Closed-form quadratic saddle,--threads 1
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic,DFTB+,--variant diamond --size 4 --threads 1
+scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf,PySCF,--variant full --size 32 --threads 1
+multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,PySCF,--threads 2
+sampling.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases,Axial two-bridge v1 (closed form),--variant lj --threads 1 --steps 100 --warmup 1 --repeats 5
+md.gb-n2,multiscale/gbn2-generalized-born-with-ace,OpenMM,--size 37 --threads 1
+vibration.ir-projection,molecular-dynamics/harmonic-infrared-intensities,CODATA 2014 closed form,--size 256 --threads 1 --warmup 1 --repeats 5
+scf.ci-roots,post-hf/fixed-orbital-casci-and-fci-roots,PySCF,--variant casci --threads 1

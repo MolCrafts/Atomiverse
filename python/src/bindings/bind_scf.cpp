@@ -565,10 +565,10 @@ struct ScfHessian
     {
     }
 
-    [[nodiscard]] auto run(const nb::object& frame) const
+    [[nodiscard]] auto run(const nb::object& frame, bool return_dipole_derivatives) const
     {
         return std::visit(
-            [&]<typename Method>(MethodHandle<Method>* ref) {
+            [&]<typename Method>(MethodHandle<Method>* ref) -> nb::object {
                 ref->completed = false;
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
@@ -583,8 +583,14 @@ struct ScfHessian
                 frame.attr("meta")["energy"] = work.meta.get(ATV::kEnergy);
                 const auto& h = result.hessian;
                 auto matrix = to_matrix_array({h.data(), h.size()}, h.shape()[0], h.shape()[1]);
+                nb::object output = nb::cast(matrix);
+                if (return_dipole_derivatives)
+                {
+                    const auto& d = result.dipole_derivatives;
+                    output = nb::make_tuple(output, to_matrix_array({d.data(), d.size()}, d.shape()[0], d.shape()[1]));
+                }
                 ref->mark_completed();
-                return matrix;
+                return output;
             },
             reference);
     }
@@ -1265,10 +1271,12 @@ void bind_scf(nb::module_& m)
     using RHFHessian = ScfHessian<RHF>;
     nb::class_<RHFHessian>(m, "RHFHessian", "Analytic Cartesian Hessian. Keeps the RHF reference alive.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
-        .def("run", &RHFHessian::run, nb::arg("frame"),
+        .def("run", &RHFHessian::run, nb::arg("frame"), nb::kw_only(), nb::arg("return_dipole_derivatives") = false,
              "Run fresh RHF and nuclear CPHF. Return an independent float64 "
              "(3N, 3N) array in eV/Å², atom-major xyz order. Write the RHF "
-             "energy to frame.meta['energy'] in the Frame units.");
+             "energy to frame.meta['energy'] in the Frame units. With return_dipole_derivatives=True "
+             "return (H, D) from the same solve. D is an independent float64 (3N, 3) array in e, "
+             "nuclear coordinate by dipole axis.");
 
     using Stability = ATV::cpu::scf::Stability<RHF>;
     using ATV::cpu::scf::StabilityResult;
@@ -1432,14 +1440,25 @@ void bind_scf(nb::module_& m)
     nb::class_<CASCIResult>(m, "CASCIResult", "Closed-shell CASCI energies in Hartree and orbital counts.")
         .def_ro("e_cas", &CASCIResult::e_cas, "Total minus nuclear repulsion and frozen-core energy [Ha].")
         .def_ro("e_casci", &CASCIResult::e_casci, "Total energy including nuclei and core [Ha].")
+        .def_ro("root_energies", &CASCIResult::root_energies,
+                "Ordered total energies [Ha], including the ground state.")
+        .def_ro("multiplicities", &CASCIResult::multiplicities, "Spin multiplicities (2S+1) in root order.")
         .def_ro("e_corr", &CASCIResult::e_corr, "Total minus RHF energy [Ha].")
         .def_ro("ncas", &CASCIResult::ncas)
         .def_ro("nelecas", &CASCIResult::nelecas)
         .def_ro("ncore", &CASCIResult::ncore);
     nb::class_<RestrictedCASCI>(m, "CASCI", "Dense active-space CI on fixed RHF orbitals.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
-        .def("calc_energy", &RestrictedCASCI::run<int, int>, nb::arg("frame"), nb::arg("ncas"), nb::arg("nelecas"),
-             "Converge RHF and solve for an even active electron count in up to "
+        .def(
+            "set_n_states", [](RestrictedCASCI& self, int n_states) { self.solver.set_n_states(n_states); },
+            nb::arg("n_states"), "Retain this many lowest roots on subsequent calls, including the ground state.")
+        .def_prop_ro(
+            "n_states", [](const RestrictedCASCI& self) { return self.solver.n_states(); },
+            "Configured number of roots (default one).")
+        .def("calc_energy", &RestrictedCASCI::run<int, int, std::optional<int>>, nb::arg("frame"), nb::arg("ncas"),
+             nb::arg("nelecas"), nb::arg("n_states") = nb::none(),
+             "An explicit n_states overrides the configured count for this call only. "
+             "Converge RHF and return the lowest n_states roots for an even active electron count in up to "
              "14 spatial orbitals and 2000 determinants. Return energies in "
              "Hartree and leave the RHF energy in Frame units.");
 
@@ -1447,11 +1466,20 @@ void bind_scf(nb::module_& m)
     using ATV::cpu::scf::FCIResult;
     nb::class_<FCIResult>(m, "FCIResult", "Full CI total and correlation energies in Hartree.")
         .def_ro("e_fci", &FCIResult::e_fci)
+        .def_ro("root_energies", &FCIResult::root_energies, "Ordered total energies [Ha], including the ground state.")
+        .def_ro("multiplicities", &FCIResult::multiplicities, "Spin multiplicities (2S+1) in root order.")
         .def_ro("e_corr", &FCIResult::e_corr);
     nb::class_<FullCI>(m, "FCI", "Full configuration interaction on a closed-shell RHF reference.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
-        .def("calc_energy", &FullCI::run<>, nb::arg("frame"),
-             "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
+        .def(
+            "set_n_states", [](FullCI& self, int n_states) { self.solver.set_n_states(n_states); }, nb::arg("n_states"),
+            "Retain this many lowest roots on subsequent calls, including the ground state.")
+        .def_prop_ro(
+            "n_states", [](const FullCI& self) { return self.solver.n_states(); },
+            "Configured number of roots (default one).")
+        .def("calc_energy", &FullCI::run<std::optional<int>>, nb::arg("frame"), nb::arg("n_states") = nb::none(),
+             "An explicit n_states overrides the configured count for this call only. "
+             "Run fresh RHF and find the lowest n_states full CI roots. Return FCIResult in Hartree and leave "
              "the RHF energy in frame.meta['energy'] in Frame units. "
              "rhf.mulliken() reads the resulting RHF determinant.");
 
@@ -1655,6 +1683,29 @@ void bind_scf(nb::module_& m)
             nb::arg("mf"), nb::keep_alive<1, 2>())
         .def("run", &UHFStability::run, nb::call_guard<nb::gil_scoped_release>(),
              "Diagnose real, complex and spin-mixing rotations of the latest converged UHF reference.");
+
+    using UBSE = ATV::cpu::scf::BSE<UHF>;
+    using ATV::cpu::scf::UBSEResult;
+    nb::class_<UBSEResult>(m, "UBSEResult", "Spin-conserving excitations and spectral G0W0 poles.")
+        .def_ro("tda", &UBSEResult::tda)
+        .def_prop_ro(
+            "energy_ev", [](const UBSEResult& r) { return to_vector_array(r.energy_ev); }, nb::rv_policy::move,
+            "Ascending excitation energies in eV.")
+        .def_prop_ro(
+            "qp_energy_ha",
+            [](const UBSEResult& r) {
+                const auto& qp = r.qp_energy_ha;
+                return to_matrix_array({qp.data(), qp.size()}, 2, qp.shape(1));
+            },
+            nb::rv_policy::move, "Quasiparticle energies in Hartree, alpha and beta rows in original orbital order.");
+    nb::class_<UBSE>(m, "UBSE", "Spin-conserving BSE on converged exact UHF with def2-universal-jkfit screening.")
+        .def(
+            "__init__", [](UBSE* self, const MethodHandle<UHF>& mf) { new (self) UBSE(mf.method); }, nb::arg("mf"),
+            nb::keep_alive<1, 2>())
+        .def("solve", &UBSE::solve, nb::arg("n_states"), nb::arg("tda") = false,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states roots. Repeat mf.calc_energy(frame) after changing UHF stage settings. "
+             "Set tda=True to omit de-excitations.");
 
     using UHFTDA = ATV::cpu::scf::TDA<UHF>;
     nb::class_<UHFTDA>(m, "UHFTDA",
@@ -2076,7 +2127,9 @@ void bind_scf(nb::module_& m)
         "with a NeighborList that covers both cutoffs. "
         "Supply atoms.qm and zero classical charges on QM rows. Cutoffs "
         "use run lengths. A site within embed_cutoff of any real QM atom "
-        "interacts with the whole region. Use a dedicated engine.")
+        "interacts once with the whole region, beside its closest real QM atom. "
+        "Keep the region compact around its first atom. Link hydrogens follow "
+        "minimum-image bonds. No periodic lattice sum. Use a dedicated engine.")
         .def(nb::init<std::vector<ATV::LJTypeCoeff>, double, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"),
              nb::arg("embed_cutoff"))
         .def(
@@ -2184,12 +2237,14 @@ void bind_scf(nb::module_& m)
                           "reference. Keeps the method alive.")
         .def(nb::init<MethodHandle<RKS>&>(), nb::arg("ks"), nb::keep_alive<1, 2>())
         .def(nb::init<MethodHandle<UKS>&>(), nb::arg("ks"), nb::keep_alive<1, 2>())
-        .def("run", &KsHessian::run, nb::arg("frame"),
-             "Return the symmetric Cartesian energy Hessian as an independent "
-             "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
-             "differences of analytic forces use a step of 1e-4 Bohr. Only the "
-             "reference energy is written to frame.meta['energy']. Raises "
-             "RuntimeError if an SCF fails to converge.");
+        .def(
+            "run", [](const KsHessian& self, const nb::object& frame) { return self.run(frame, false); },
+            nb::arg("frame"),
+            "Return the symmetric Cartesian energy Hessian as an independent "
+            "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
+            "differences of analytic forces use a step of 1e-4 Bohr. Only the "
+            "reference energy is written to frame.meta['energy']. Raises "
+            "RuntimeError if an SCF fails to converge.");
 
     using UKSTDA = ATV::cpu::scf::TDA<UKS>;
     nb::class_<UKSTDA>(m, "UKSTDA", "Spin-conserving Tamm-Dancoff response of a UKS/LSDA reference.")

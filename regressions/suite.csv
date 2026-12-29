@@ -152,3 +152,11 @@ scf.uhf-stability,hartree-fock/hf-stability-analysis
 path.dimer,optimization/dimer
 fem.tet4-nodal,finite-elements/linear-tetrahedron-4-nodes
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic
+scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf
+scf.qmmm-electrostatic,multiscale/electrostatic-embedding
+montecarlo.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
+potentials.born-solvent-gbn2,multiscale/gbn2-generalized-born-with-ace
+scf.rhf-ir,molecular-dynamics/harmonic-infrared-intensities
+potentials.mode-properties,molecular-dynamics/normal-mode-reduced-masses-and-harmonic-force-constants
+scf.casci-roots,post-hf/fixed-orbital-casci-and-fci-roots
+scf.fci-roots,post-hf/fixed-orbital-casci-and-fci-roots

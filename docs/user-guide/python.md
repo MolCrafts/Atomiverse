@@ -1182,6 +1182,73 @@ The extensive virial in `frame.meta["stress"]` uses displacements from
 the center, deforming the charge coordinates while keeping the center
 and radius fixed.
 
+## GB-Neck2 implicit solvent
+
+Use `atv.potentials.GbN2` for the zero-salt solvent contribution on a
+single rank. It computes the polar reaction energy and, by default, the
+ACE surface energy. Add vacuum interactions separately. Bonded and
+uncharged atoms contribute to screening.
+
+Supply five tables indexed by the zero-based `type_id`. Assign the
+intrinsic radii and coefficients before evaluation. For a biomolecule,
+use mbondi3 radii and distinguish protein and nucleic acid types even
+when the elements match. Radii must be between 1 and 2 Å inclusive.
+Screening scales can be negative. The three dimensionless coefficients
+enter the Born radius through
+$\tanh(\alpha\psi-\beta\psi^2+\gamma\psi^3)$.
+Set `ace=False` to omit the surface term.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(30, pbc=[False] * 3)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([12, 7], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("charge", np.array([0.4, -0.4]))
+atoms.insert("x", np.array([10.0, 13.0]))
+for axis in "yz":
+    atoms.insert(axis, np.array([10.0, 10.0]))
+frame["atoms"] = atoms
+
+gb = atv.potentials.GbN2(
+    radii=[1.17, 1.775],
+    scales=[1.425952, 1.058554],
+    alpha=[0.788440, 0.733756],
+    beta=[0.798699, 0.506378],
+    gamma=[0.437334, 0.205844],
+)
+driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0))
+driver.set_evaluator(gb).run(frame)
+print(gb.radii, gb.cutoff, gb.ace)
+print(gb.polar_energy, gb.ace_energy, frame["atoms"]["fx"])
+print(dict(zip(gb.radius_tags, gb.born_radii)))
+```
+
+Here energies are in kcal/mol, forces in kcal/mol/Å and radii in Å.
+`solute` and `solvent` are relative permittivities, defaulting to 1 and
+78.5. The polar term uses the run’s Coulomb constant and dielectric.
+Every constructor argument has a read-only property of the same name.
+The five type tables return copies. For example, `radii` gives the
+intrinsic radii by type, while `born_radii` gives the effective radii
+by atom after evaluation. The cutoff is `None` in `NoCutoff` mode.
+
+Keep distinct positions inside the open box. The default
+`NoCutoff` mode requires a neighbor list spanning every pair in the
+solute, so choose a reach larger than its diameter.
+
+For a periodic cell pass `mode=atv.potentials.GbN2.Mode.CutoffPeriodic`
+and a positive `cutoff` in run lengths. Each cell face height must be
+at least twice the cutoff. Use `CutoffNonPeriodic` for a finite cutoff
+on the whole, unwrapped solute. Both modes require a neighbor cutoff
+at least as large as the interaction cutoff, excluding skin. Pairs at
+or beyond the cutoff contribute neither screening nor energy. The
+energy shift applies only to the polar pair term.
+
 ## OBC-I and OBC-II implicit solvent
 
 Use `GbObc1` (Amber `igb=2`, zero salt) or `GbObc2` with `Evaluate`
@@ -1675,6 +1742,28 @@ closed-shell molecule with a Cartesian all-electron basis, at least one
 virtual orbital, no density fitting and no X2C. A failed SCF raises an
 exception. This matrix is unweighted and includes translations and rotations.
 Frequency analysis is a separate operation.
+
+**Infrared intensities from the same RHF response.** The keyword-only
+`return_dipole_derivatives` defaults to `False`. Set it to `True` to obtain
+both the Cartesian Hessian and the atomic polar tensor in one solve.
+Using the H₂ frame above, the homonuclear stretch is infrared inactive.
+
+```python
+rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+h, d = atv.scf.RHFHessian(rhf).run(frame, return_dipole_derivatives=True)
+modes = atv.vibration.Hessian().run_from_cartesian(frame, h)
+strengths = atv.vibration.ir_intensities(frame, modes.normal_modes, d)
+print(modes.frequencies, strengths)  # cm⁻¹, km/mol
+```
+
+Both returned arrays own independent data. In the (3N, 3) tensor,
+`d[3*A+j, a]` is the derivative of dipole component `a` with respect to
+coordinate `j` of atom `A`, in elementary charges (e). The projection also
+accepts supplied tensors and orthonormal mass-weighted modes shaped (3N, p).
+Keep the frame's atom order and Cartesian axes for both arrays.
+Convert strided inputs with `np.ascontiguousarray(values, dtype=np.float64)`.
+The [vibrations tutorial](../tutorial/ch14-vibrations.md#harmonic-infrared-intensities)
+explains the mass convention and interpretation.
 
 **Kohn–Sham Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
 [RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
@@ -2538,8 +2627,8 @@ nuclear Cartesian coordinates — the **Hessian** — is what turns a single
 geometry into a spectrum. `Hessian.run(frame)` builds it by central finite differences:
 it displaces every Cartesian coordinate by ±h (h = 1e-3 Å), differences the
 forces the registered evaluator returns, symmetrizes, mass-weights, projects
-out the translations and rotations and diagonalizes the rest. That is **6N
-force evaluations** for N atoms, so the cost is the force source's.
+out the translations and rotations and diagonalizes the rest. That takes
+**6N displaced force evaluations** for N atoms and one at the restored geometry.
 
 Minimize first. The harmonic approximation only means anything at a
 stationary point; on a non-stationary geometry the driver does not fail, it
@@ -2571,6 +2660,7 @@ atoms.insert("x", np.zeros(2))
 atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, r_min]))
 atoms.insert("atomic_number", np.full(2, 18, dtype=np.uint32))  # Ar
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)  # > 2 × cutoff: isolated dimer
 
@@ -2580,18 +2670,27 @@ driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 1.0))
 
 result = driver.run(frame)
 print(result.frequencies)  # ≈ [26.4564] — one mode: 3N-5 = 1 for a diatomic
+print(result.reduced_masses)  # [39.948] amu
+print(result.force_constants)  # about [0.102824] eV/Å²
 print(result.is_linear, result.n_imaginary)  # True 0
 print(result.hessian.shape, result.normal_modes.shape)  # (6, 6) (6, 1)
 print(result.zpe, result.g_thermal)  # [Hartree]
 print(result.s_tot)  # [Hartree/K]
 ```
 
-`run()` also writes the frame back: the positions return to the equilibrium
-geometry they arrived with, and the force columns hold the forces evaluated
-there.
+`run()` evaluates forces on a private copy and leaves the input frame unchanged.
 
-The one frequency is the analytic well curvature: with
-`k = V''(r_min) = 72 ε / (2^(1/3) σ²)` and the reduced mass μ = m_Ar/2, the
+Both molecular Hessian calls return fresh float64 arrays for
+`reduced_masses` (amu) and `force_constants` (eV/Å²). Each entry follows
+the corresponding column of `normal_modes` and the same index in
+`frequencies`. The properties use unit-length Cartesian displacements.
+For this equal-mass stretch that gives the atomic mass and twice the bond
+stiffness. Zero and imaginary modes have zero and negative force constants,
+respectively. A single atom gives arrays of shape `(0,)`. Within a degenerate
+subspace the individual properties depend on the basis the solver chooses.
+
+In the bond-length coordinate, the well curvature is
+`k = V''(r_min) = 72 ε / (2^(1/3) σ²)` and the reduced mass is μ = m_Ar/2. The
 stretch is `ν̃ = √(k/μ) / (2πc) = 26.456348 cm⁻¹`. The only error budget
 between that closed form and the printed number is the central-difference
 truncation at h = 1e-3 Å, which is 2.1 × 10⁻⁶ relative.
@@ -2609,8 +2708,8 @@ or omit `device` for the default driver. Supply a finite,
 symmetric float64 NumPy array of shape (3N, 3N) in eV/Å², ordered by atom
 with x, y, z together. This call needs no evaluator and leaves the force
 plan unchanged. You can configure forces until the first `run(frame)`.
-It skips thermochemistry, so all thermochemistry fields
-are zero placeholders. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
+The stored energy and entropy fields are zero placeholders. Heat capacities
+`cv_tot` and `cp_tot` remain available at positive temperature. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
 
 For `run(frame)`, the force slot takes any bound source and has **no default** — a run with
 nothing registered raises `RuntimeError`, because the Hessian of no potential

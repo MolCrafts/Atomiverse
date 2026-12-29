@@ -546,10 +546,10 @@ FCI<Method>::FCI(Method& mf) : mf_(&mf)
 }
 
 template <typename Method>
-FCIResult FCI<Method>::calc_energy(Frame& frame)
+FCIResult FCI<Method>::calc_energy(Frame& frame, std::optional<int> n_states)
 {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_energy(native); });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_energy(native, n_states); });
     Method& mf = *mf_;
     refuse_ks(mf.method_, "FCI::calc_energy");
     if (mf.spin_ == SpinType::RestrictedOpen)
@@ -566,7 +566,7 @@ FCIResult FCI<Method>::calc_energy(Frame& frame)
     }
     drive_converged(mf, frame, nullptr, "FCI::calc_energy");
     mf.materialize_eri_();
-    return fci_energy(mf.integral_view_(), mf.determinant(), mf.energy());
+    return fci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), n_states.value_or(n_states_));
 }
 
 template <typename Method>
@@ -575,12 +575,12 @@ CASCI<Method>::CASCI(Method& mf) : mf_(&mf)
 }
 
 template <typename Method>
-CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas)
+CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas, std::optional<int> n_states)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
         return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& native) { return calc_energy(native, ncas, nelecas); });
+                                  [&](Frame& native) { return calc_energy(native, ncas, nelecas, n_states); });
     }
     Method& mf = *mf_;
     refuse_ks(mf.method_, "CASCI::calc_energy");
@@ -605,7 +605,8 @@ CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas)
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
     if (!cached_jk)
         mf.materialize_eri_();
-    return casci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), ncas, nelecas, cached_jk);
+    return casci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), ncas, nelecas, cached_jk,
+                        n_states.value_or(n_states_));
 }
 
 template <typename Method>

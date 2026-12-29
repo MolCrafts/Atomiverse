@@ -449,6 +449,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/kinetic.cpp
         src/cpu/montecarlo/translate_move.cpp
         src/cpu/montecarlo/transmutation_move.cpp
+        src/cpu/montecarlo/internal/bridge_closure.cpp
         src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
@@ -540,6 +541,7 @@ if(ATV_BUILD_VIB)
         src/cpu/vibration/internal/acoustic_sum_rule.cpp
         src/cpu/vibration/mass_weighting.cpp
         src/cpu/vibration/hessian_diagonalizer.cpp
+        src/cpu/vibration/ir_intensities.cpp
         src/cpu/vibration/thermochem.cpp
         src/cpu/vibration/frequency_report.cpp
         src/cpu/vibration/normal_mode_writer.cpp
@@ -944,6 +946,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/cc_diis.cpp
             src/cpu/scf/internal/cc_pair_domains.cpp
             src/cpu/scf/internal/ci_engine.cpp
+            src/cpu/scf/internal/ci_roots.cpp
             src/cpu/scf/internal/selected_ci.cpp
             src/cpu/scf/internal/external_field.cpp
             src/cpu/scf/internal/level_shift.cpp
@@ -982,6 +985,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/rpa.cpp
             src/cpu/scf/bse.cpp
+            src/cpu/scf/ubse.cpp
             src/cpu/scf/rhf.cpp
             src/cpu/scf/krhf.cpp
             src/cpu/scf/kuhf.cpp
@@ -1013,6 +1017,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/mp4.cpp
             src/cpu/scf/ccsd.cpp
             src/cpu/scf/internal/uccsd_cycle.cpp
+            src/cpu/scf/internal/unrestricted_gw.cpp
             src/cpu/scf/ccsd_spatial.cpp
             src/cpu/scf/ccsd_triples.cpp
             src/cpu/scf/eom_ee_ccsd.cpp

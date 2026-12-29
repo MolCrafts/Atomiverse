@@ -27,6 +27,7 @@
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
 ::: ATV::cpu::Ewald2D
+::: ATV::cpu::GbN2
 ::: ATV::cpu::EwaldGroupGroup
 ::: ATV::cpu::GbN
 ::: ATV::cpu::FramePairs
@@ -38,6 +39,7 @@
 ::: ATV::cpu::mc::ConRotMove
 ::: ATV::cpu::mc::CBMCMove
 ::: ATV::cpu::mc::ExtendedCBMCMove
+::: ATV::cpu::mc::InterchainBridgeMove
 ::: ATV::cpu::mc::MC
 ::: ATV::cpu::mc::ParallelRotationMove
 ::: ATV::cpu::mc::PolymerClosureMove
@@ -133,6 +135,8 @@
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
+::: ATV::cpu::vib::ir_intensities
+::: ATV::cpu::vib::HessianResult
 ::: ATV::cpu::vib::Phonon::acoustic_sum_rule
 ::: ATV::cpu::vib::Phonon::run_from_cartesian
 ::: ATV::cpu::vib::Thermochem::heat_capacities
