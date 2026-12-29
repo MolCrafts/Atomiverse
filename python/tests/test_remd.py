@@ -30,7 +30,7 @@ def test_constructor_rejects_invalid_parameters(override):
         atv.md.Remd(**({"temperatures": [1, 2], "dt": 0.001, "units": "lj"} | override))
 
 
-def test_run_requires_spring_and_topology(bonded_frame, argon_frame):
+def test_run_requires_evaluator_and_bond_topology_for_spring(bonded_frame, argon_frame):
     driver = atv.md.Remd([1, 2], 0.001, units="lj")
     with pytest.raises(ValueError, match="set_evaluator"):
         driver.run(bonded_frame, 1)
@@ -144,3 +144,117 @@ def test_run_matches_canonical_dimer(bonded, reverse):
                 assert abs(meta["thermostat_energy"]) <= 1e-10
                 np.testing.assert_allclose(meta["stress"], row[16:22], rtol=1e-8, atol=0)
                 np.testing.assert_allclose(meta["stress_kinetic"], row[22:], rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("temperatures,rest,attempts", [([1, 2], 1, 1), ([1, 2, 4, 8], 3, 6)])
+def test_run_continues_thermostats_streams_and_schedule(temperatures, rest, attempts):
+    driver = atv.md.Remd(temperatures, 0.002, 5, 7, 0.1, "lj")
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5))
+    driver.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, s12=0.5))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2.5], [1.0]))
+    frame = _dimer(True)
+    replay = frame.copy()
+    driver.run(frame, 1)
+    driver.run(frame, rest, continue_run=True)
+    assert driver.exchange_attempts == attempts
+    accepted = driver.exchange_accepts
+    slots = [driver.slot_frame(i) for i in range(len(temperatures))]
+    driver.run(replay, 1 + rest)
+    assert driver.exchange_attempts == attempts
+    assert driver.exchange_accepts == accepted
+    for index, expected in enumerate(slots):
+        actual = driver.slot_frame(index)
+        for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"):
+            np.testing.assert_array_equal(actual["atoms"][key], expected["atoms"][key])
+        assert actual.meta["thermostat_energy"] != 0
+        for key in (
+            "energy",
+            "energy_pair",
+            "energy_bond",
+            "kinetic",
+            "stress",
+            "stress_kinetic",
+            "thermostat_energy",
+            "conserved",
+        ):
+            np.testing.assert_array_equal(actual.meta[key], expected.meta[key])
+        assert actual.meta["conserved"] == pytest.approx(
+            actual.meta["energy"] + actual.meta["kinetic"] + actual.meta["thermostat_energy"], rel=1e-12, abs=1e-12
+        )
+
+
+def test_run_requires_covered_list_and_copies_typed_settings():
+    driver = atv.md.Remd([1, 2], 0.001, 1, units="lj")
+    frame = _dimer(False)
+    pair = atv.potentials.pair.LJCut([atv.potentials.pair.LJTypeCoeff(0, 0, 1, 1, 2.5)], 2.5, energy_shift=False)
+    pair.set_tail_correction(True)
+    driver.set_evaluator(atv.potentials.pair.LJCut(0, 1, 2.5))
+    driver.set_evaluator(pair)
+    pair.set_tail_correction(False)
+    with pytest.raises(RuntimeError, match=r"set_neighbor|NeighborList"):
+        driver.run(frame, 1)
+    driver.set_neighbor(atv.neighbor.NeighborList(2.4, 0.3))
+    with pytest.raises(RuntimeError, match="cutoff"):
+        driver.run(frame, 1)
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5))
+    driver.run(frame, 1)
+    r = np.linalg.norm([np.diff(frame["atoms"][axis])[0] for axis in "xyz"])
+    # Integrated 12-6 tail at g(r)=1, N=2 and volume 12³.
+    c = 2.5**-3
+    tail = 8 * np.pi * 4 * (c**3 - 3 * c) / (9 * 12**3)
+    assert frame.meta["energy"] == pytest.approx(4 * (r**-12 - r**-6) + tail, rel=1e-8, abs=0)
+
+
+def test_slot_frame_is_detached_and_requires_current_trajectory():
+    driver = atv.md.Remd([1, 2], 0.001, 1, units="lj")
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2.5], [1.0]))
+    frame = _dimer(True)
+    with pytest.raises(RuntimeError, match="run"):
+        driver.slot_frame(0)
+    driver.run(frame, 1)
+    for index in (-1, 2):
+        with pytest.raises(IndexError):
+            driver.slot_frame(index)
+    slot = driver.slot_frame(0)
+    slot["atoms"]["x"] = np.zeros(2)
+    slot.meta["energy"] = 42.0
+    np.testing.assert_array_equal(driver.slot_frame(0)["atoms"]["x"], frame["atoms"]["x"])
+    assert driver.slot_frame(0).meta["energy"] == frame.meta["energy"]
+    with pytest.raises(ValueError, match="bonds"):
+        driver.run(_dimer(False), 1)
+    with pytest.raises(ValueError, match="unchanged"):
+        driver.run(frame.copy(), 1, continue_run=True)
+    frame.meta["units_style"] = "metal"
+    with pytest.raises(ValueError, match="unchanged"):
+        driver.run(frame, 1, continue_run=True)
+    frame.meta["units_style"] = "lj"
+    driver.run(frame, 1, continue_run=True)
+    assert driver.exchange_attempts == 1
+    frame["atoms"]["x"] = np.zeros(2)
+    with pytest.raises(ValueError, match="unchanged"):
+        driver.run(frame, 1, continue_run=True)
+    driver.set_evaluator(atv.potentials.bond.Harmonic([3.0], [1.0]))
+    with pytest.raises(RuntimeError, match="run"):
+        driver.slot_frame(0)
+    with pytest.raises(ValueError, match="unchanged"):
+        driver.run(frame, 1, continue_run=True)
+
+
+def test_run_continues_in_source_units_and_preserves_caller_columns():
+    frame = _dimer(True)
+    frame.meta["units_style"] = "metal"
+    frame["atoms"]["vx"] = np.array([0.25, -0.5])
+    frame["atoms"]["fx"] = np.array([-1.25, 1.25])
+    frame = atv.units.convert(frame, "si")
+    original = frame.copy()
+    driver = atv.md.Remd([200, 600], 0.0001, 2, 7, 0.1, "metal")
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2.5], [1.0]))
+    driver.run(frame, 1)
+    driver.run(frame, 1, continue_run=True)
+    cold = driver.slot_frame(0)
+    assert cold.meta["units_style"] == frame.meta["units_style"] == "si"
+    assert cold.meta["energy"] == frame.meta["energy"]
+    for key in ("vx", "fx", "mass"):
+        np.testing.assert_array_equal(original["atoms"][key], frame["atoms"][key])
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"][axis], cold["atoms"][axis])

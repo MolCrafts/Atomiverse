@@ -270,8 +270,9 @@ Frame Remd::slot_frame(int index) const
     if (index < 0 || index >= band_->size())
         throw std::out_of_range("Remd: slot index outside ladder");
     auto copy = band_->frame(index);
-    if (!std::equal(initial_tags_.begin(), initial_tags_.end(), std::as_const(copy).span(kAtom_tag).data()) &&
-        !copy.restore_import_order(initial_tags_.data(), copy.nlocal()))
+    if (copy.nlocal() != static_cast<int>(initial_tags_.size()) ||
+        (!std::equal(initial_tags_.begin(), initial_tags_.end(), std::as_const(copy).span(kAtom_tag).data()) &&
+         !copy.restore_import_order(initial_tags_.data(), copy.nlocal())))
         throw std::runtime_error("Remd: slot tags differ from input");
     return copy;
 }

@@ -4,6 +4,8 @@
 ///        run on two Lennard-Jones atoms.
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cmath>
 #include <stdexcept>
 
 #include "atomiverse/cpu/dynamics/md.h"
@@ -115,6 +117,16 @@ TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities)
     b.span(kAtom_x)[1] = 11;
     a.span(kAtom_vx)[0] = 7;
     b.span(kAtom_vx)[1] = 4;
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
+        a.span(key)[0] = 11;
+        b.span(key)[1] = -7;
+    }
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        a.span(kAtom_image)(0, axis) = 2 + axis;
+        b.span(kAtom_image)(1, axis) = -1 - axis;
+    }
     a.meta.get(kEnergy) = 2;
     b.meta.get(kEnergy) = 9;
     a.meta.get(kEnergyBond) = 2;
@@ -126,6 +138,16 @@ TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities)
     a.meta.get(kThermostatEnergy) = 1;
     b.meta.get(kThermostatEnergy) = -2;
     exchange::swap_replicas(a, b, 100, 400);
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
+        EXPECT_EQ(a.span(key)[0], -7);
+        EXPECT_EQ(b.span(key)[1], 11);
+    }
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        EXPECT_EQ(a.span(kAtom_image)(0, axis), -1 - axis);
+        EXPECT_EQ(b.span(kAtom_image)(1, axis), 2 + axis);
+    }
     EXPECT_EQ(a.meta.get(kKinetic), 2);
     EXPECT_EQ(b.meta.get(kKinetic), 12);
     EXPECT_EQ(a.meta.get(kStressKinetic)[0], 4);
@@ -158,4 +180,89 @@ TEST(Remd, CollapseColdRestoresInputOrderAndRejectsUnknownTags)
     EXPECT_EQ(cold.span(kAtom_x)[1], 12);
     cold.span(kAtom_tag)[0] = 99;
     EXPECT_THROW(exchange::collapse_cold(band, ladder, frame), std::invalid_argument);
+}
+
+TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
+{
+    // Free drift from r=2.52. At seed 7 only the hot dimer enters r<2.5,
+    // so U_cold=0 > U_hot and the first proposal must be accepted.
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12.);
+    for (int i = 0; i < 2; ++i)
+    {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_type)[i] = 0;
+        f.span(kAtom_x)[i] = 6 + (i == 0 ? -1.26 : 1.26);
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 6;
+    }
+    cpu::NeighborList<> cold(2.5, .01);
+    cpu::NeighborList<> hot(2.5, .01);
+    std::array lists{&cold, &hot};
+    constexpr double dt = .02;
+    cpu::path::Remd driver({1, 2}, dt, 1, 7);
+    driver.set_thermostat_tau(1e30);
+    driver.set_program_builder(
+        [](cpu::md::MD& md, double t, void* data) {
+            const auto& providers = *static_cast<decltype(lists)*>(data);
+            md.set_neighbor_ref(*providers[t == 1 ? 0 : 1]);
+            md.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
+        },
+        &lists);
+    EXPECT_THROW((void)driver.slot_frame(0), std::logic_error);
+    driver.run(f, 1);
+    ASSERT_EQ(driver.exchange_accepts(), 1);
+    ASSERT_GE(cold.n_rebuilds(), 2);
+    ASSERT_GE(hot.n_rebuilds(), 2);
+    const auto old_cold = cold.n_rebuilds();
+    const auto old_hot = hot.n_rebuilds();
+    const auto slot = driver.slot_frame(0);
+    const auto other = driver.slot_frame(1);
+    EXPECT_EQ(other.meta.get(kEnergyPair), 0.);
+    EXPECT_EQ(other.span(kAtom_fx)[0], 0.);
+    const double dx = slot.span(kAtom_x)[0] - slot.span(kAtom_x)[1];
+    const double dy = slot.span(kAtom_y)[0] - slot.span(kAtom_y)[1];
+    const double dz = slot.span(kAtom_z)[0] - slot.span(kAtom_z)[1];
+    const double r2 = dx * dx + dy * dy + dz * dz;
+    ASSERT_LT(r2, 2.5 * 2.5);
+    const double q = 1. / (r2 * r2 * r2);
+    const double fx = 24 * q * (2 * q - 1) * dx / r2;
+    EXPECT_NEAR(slot.span(kAtom_fx)[0], fx, 1e-12);
+    const double x = slot.span(kAtom_x)[0] + dt * (slot.span(kAtom_vx)[0] + .5 * dt * fx);
+    EXPECT_THROW(driver.set_program_builder(&build_lj), std::logic_error);
+    EXPECT_THROW((void)driver.slot_frame(2), std::out_of_range);
+    auto changed = f;
+    changed.span(kAtom_tag)[0] = 3;
+    EXPECT_THROW(driver.run(changed, 1), std::invalid_argument);
+    cpu::Frame wrong_size(3);
+    EXPECT_THROW(driver.run(wrong_size, 1), std::invalid_argument);
+    driver.run(f, 1);
+    EXPECT_EQ(driver.exchange_attempts(), 1);
+    EXPECT_NEAR(f.span(kAtom_x)[0], x, 1e-12);
+    EXPECT_GT(cold.n_rebuilds(), old_cold);
+    EXPECT_GT(hot.n_rebuilds(), old_hot);
+}
+
+TEST(Remd, ExchangeRoundKeepsRejectedConfigurations)
+{
+    auto frame = lj_block(2, 4);
+    cpu::IdentityReplication ladder({1, 2});
+    cpu::ReplicaSet band(frame, ladder);
+    auto& cold = band.frame(0);
+    auto& hot = band.frame(1);
+    cold.meta.get(kEnergy) = 0;
+    hot.meta.get(kEnergy) = 2;
+    cold.span(kAtom_fx)[0] = 1;
+    hot.span(kAtom_fx)[0] = -1;
+    hot.span(kAtom_x)[0] = 3;
+    BigInt attempts = 0;
+    BigInt accepts = 0;
+    // exp(-1) < .5
+    exchange::exchange_round(band, 1, true, [](int) { return .5; }, attempts, accepts);
+    EXPECT_EQ(attempts, 1);
+    EXPECT_EQ(accepts, 0);
+    EXPECT_EQ(cold.span(kAtom_fx)[0], 1);
+    EXPECT_EQ(hot.span(kAtom_fx)[0], -1);
+    EXPECT_EQ(cold.span(kAtom_x)[0], 2);
+    EXPECT_EQ(hot.span(kAtom_x)[0], 3);
 }

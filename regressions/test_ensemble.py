@@ -229,6 +229,20 @@ def _exchange():
         yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
 
 
+def _composite_exchange():
+    """Cold kinetic energy of a bound LJ dimer with the three COM modes removed."""
+    xyz = np.array([[5.4, 6, 6], [6.6, 6, 6]])
+    frame = System(np.full(2, 18), xyz, np.eye(3) * 12, "lj", topology={"bonds": np.array([[0, 1]])}).frame()
+    ladder = atv.md.Remd([1.0, 1.5], 0.01, 10, 7, 0.02, units="lj")
+    ladder.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    ladder.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5, s12=0.5))
+    ladder.set_evaluator(atv.potentials.bond.Harmonic([0.0, STIFFNESS], [0.0, 1.0]))
+    ladder.run(frame, 50)
+    while True:
+        ladder.run(frame, 1, continue_run=True)
+        yield frame.meta["kinetic"]
+
+
 def _soft_box():
     """Volume of an ideal gas at P = 0.1."""
     frame = _gas(10, 5.0)
@@ -265,6 +279,7 @@ ROWS = [
     Sampler("barostat", _barostat, 32.0, 32.0, (_MD,), 100),
     Sampler("ring-polymer", _ring_polymer, 1.0, 2 / 3 / 16 * (_MODES**2).sum() / _MODES.sum() ** 2, (_MD, _PATH)),
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
+    Sampler("replica-exchange-composite", _composite_exchange, 1.5, 1.5, (_MD, _PATH)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
     Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2, (_MC,)),

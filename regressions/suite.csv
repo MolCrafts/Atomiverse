@@ -14,6 +14,7 @@ md.langevin,molecular-dynamics/langevin-schneider-stoll
 md.multiple-steps,molecular-dynamics/rrespa-lammps-run_style-respa
 md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
 md.replica-exchange,sampling/t-remd
+md.replica-exchange-composite,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
