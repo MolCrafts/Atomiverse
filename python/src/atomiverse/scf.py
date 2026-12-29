@@ -43,7 +43,7 @@ Set ``method.set_init_guess("hcore")`` to request that starting point explicitly
 For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
 before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
 entry keep all electrons. The default empty string uses the orbital
-basis default (automatic def2-ECP for both def2-TZVPPD variants).
+basis default (automatic def2-ECP for def2-mSVP and both def2-TZVPPD variants).
 ``method.electron_count`` is zero before the first solve and reports
 the last determinant's electron count, including the effect of charge.
 
@@ -275,8 +275,11 @@ explicit cleanup boundaries. The CUDA functions exist only on CUDA HF builds;
 memory snapshots are not peak-memory measurements.
 
 ``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
-``aug-cc-pVDZ``, ``cc-pVDZ``;
+``def2-SVP``, ``def2-mSVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``aug-cc-pVDZ``, ``cc-pVDZ``. Spherical ``def2-mSVP`` covers H–Kr with all electrons
+and Rb–La and Hf–Rn with def2-ECP. It selects only the orbital basis and
+its core treatment. The functional and dispersion are separate choices.
+
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS

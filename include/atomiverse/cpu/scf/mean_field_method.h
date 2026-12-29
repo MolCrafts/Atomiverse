@@ -287,7 +287,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// semi-local U in the core Hamiltonian); the others keep all electrons
     /// (def2 convention: Z ≤ 36).
     /// @param family "def2-ECP" (Weigend–Ahlrichs, Rb–Rn), or empty for the
-    ///        default of the basis set (Def2TZVPPD has "def2-ECP").
+    ///        default of the basis set (Def2MSVP and both Def2TZVPPD variants use "def2-ECP").
     /// @throws std::runtime_error for an unknown family.
     void set_ecp(std::string family);
     /// @brief ECP family set by the caller; empty means the default of the basis set.

@@ -323,7 +323,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | Other RSH / screened hybrids | ○ | ○ | |
 | B2PLYP | ✓ | ○ | [scf/rks][scf-rks], `b2plyp-h2o`: hybrid KS + scaled RMP2 energy via `RKS.b2plyp(frame)`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Other double hybrids | ○ | ○ | |
-| HF-3c / PBEh-3c / … | ○ | ○ | |
+| HF-3c / PBEh-3c / … | ◐ | ○ | Spherical def2-mSVP basis and automatic def2-ECP only. Composite HF-3c and PBEh-3c remain open. [evidence](../../python/tests/test_scf.py) |
 
 ## 3. Dispersion and nonlocal correlation
 

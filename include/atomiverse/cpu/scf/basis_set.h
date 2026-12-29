@@ -18,6 +18,7 @@ enum class BasisSet
     Pople631Gs,          ///< 6-31G* (d polarization on heavy atoms).
     Pople631pGs,         ///< 6-31+G* (heavy-atom diffuse sp + d polarization).
     Def2SVP,             ///< def2-SVP (Ahlrichs split-valence polarized).
+    Def2MSVP,            ///< Spherical def2-mSVP with automatic def2-ECP for Rb–La and Hf–Rn.
     Def2TZVP,            ///< def2-TZVP (triple-zeta).
     AugCcPVDZ,           ///< aug-cc-pVDZ (Dunning DZ + diffuse augmentation).
     CcPVDZ,              ///< cc-pVDZ (Dunning DZ). Table covers H and O.
@@ -48,7 +49,7 @@ enum class AuxBasis
 /// @brief Angular convention the basis set is defined with.
 ///
 /// STO-3G / 6-31G / 6-31G* / 6-31+G* are Cartesian (6d by definition);
-/// def2-SVP / def2-TZVP / def2-TZVPPD / aug-cc-pVDZ / cc-pVDZ are spherical (5d/7f).
+/// def2-SVP / def2-mSVP / def2-TZVP / def2-TZVPPD / aug-cc-pVDZ / cc-pVDZ are spherical (5d/7f).
 /// Def2TZVPPDCartesian retains all Cartesian components (6d/10f/15g).
 /// cc-pVDZ is tabulated for H and O. Throws on an
 /// unknown enum value.
