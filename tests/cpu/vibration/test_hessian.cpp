@@ -332,6 +332,25 @@ TEST(Hessian, RunFromCartesianResolvesSoftModesBesideStiffStretch)
     }
 }
 
+TEST(Hessian, RunFromCartesianSnapshotsProjectionMassesInAtomOrder)
+{
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(50);
+    frame.span(kAtom_x)[1] = 1;
+    frame.span(kAtom_atomic_number)[0] = 8;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    cpu::vib::Hessian driver;
+    const xt::xtensor<double, 2> flat = xt::zeros<double>({6, 6});
+    const auto first = driver.run_from_cartesian(frame, flat);
+    frame.span(kAtom_atomic_number)[0] = 6;
+    const auto second = driver.run_from_cartesian(frame, flat);
+    // IUPAC 2013 conventional atomic weights, in amu.
+    EXPECT_EQ(first.mass_amu, (std::vector<double>{15.999, 1.008}));
+    EXPECT_EQ(second.mass_amu, (std::vector<double>{12.011, 1.008}));
+    EXPECT_EQ(driver.last_result().mass_amu, second.mass_amu);
+}
+
 TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch)
 {
     using namespace ATV;

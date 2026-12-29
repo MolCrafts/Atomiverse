@@ -42,17 +42,15 @@ void wire_zeroing(Driver& driver)
     driver.on(ATV::vib::Phase::force).add(cpu::ZeroForces{}, -1000).add(cpu::ZeroEnergy{}, -999);
 }
 
+} // namespace
+
 /// @brief Register the full vibrational-analysis component chain.
 ///
-/// two frequency components, and the thermochemistry
-/// components, all bound to the driver-owned shared workspace. On
-/// components, all bound to the driver-owned shared workspace. On
+/// The components share the driver-owned workspace. On
 /// `vib::Phase::diagonalize` the ordering is Symmetrize (-1) ->
 /// MassWeighting (0) -> HessianDiagonalizer (+1); on `vib::Phase::thermochem`
 /// the Thermochem Observer runs; on `vib::Phase::end_of_step` the
 /// FrequencyReport (0) and NormalModeWriter (+1) Recorders run.
-} // namespace
-
 void Hessian::wire_full_chain_(HessianWorkspace* ws, double temperature, double pressure, int multiplicity,
                                int symmetry_number, const std::string& frequency_tsv,
                                const std::string& mode_xyz_prefix)

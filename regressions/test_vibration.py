@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import atomiverse as atv
 import numpy as np
 from catalog import FORCE, Case, cases, method
-from systems import System, argon_crystal, chain, water
+from systems import MASS, System, argon_crystal, chain, water
 
 
 def _rhf(system):
@@ -29,11 +29,27 @@ def _rrho_springs(system):
     return driver.run(system.frame()).hessian
 
 
-def _phonon(system):
-    driver = atv.vibration.Phonon()
+def _lj_vibrations(driver, system):
     driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
     driver.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
-    return driver.run(system.frame()).hessian
+    return driver.run(system.frame())
+
+
+def _phonon(system):
+    return _lj_vibrations(atv.vibration.Phonon(), system).hessian
+
+
+def _lj_dimer():
+    r = 2 ** (1 / 6) * 3.4
+    return System(np.array([1, 8]), np.array([[0.0, 0, 0], [r, 0, 0]]), units="metal")
+
+
+def _mode_properties(system):
+    # At equilibrium the sole stretch spans all nonzero curvature.
+    result = _lj_vibrations(atv.vibration.Hessian(), system)
+    masses = np.repeat([MASS[z] for z in system.numbers], 3)
+    basis = np.sqrt(masses)[:, None] * result.normal_modes
+    return (basis * (result.force_constants / result.reduced_masses)) @ basis.T
 
 
 def _sw_phonon(system):
@@ -63,6 +79,11 @@ ROWS = [
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rrho-springs", chain, _rrho_springs, "rrho-springs", ("ATV_BUILD_VIB",), 1e-8),
+    # For V = ε[(r0/r)^12 - 2(r0/r)^6], the sum of absolute fourth
+    # derivatives of the powers is < 2 eV/Å⁴ within √2 h of r0. The axial
+    # stencil and directional force stencil contribute at most
+    # 2 h² (√2 + (√2)^3) / 6 < 1.5e-6 eV/Å² for h = 0.001 Å.
+    Curvature("mode-properties", _lj_dimer, _mode_properties, "lj", ("ATV_BUILD_VIB",), 1.5e-6),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
     # Complex-step derivatives of the Si energy give directional errors of
     # 1.72e-6 and 4.29e-7 eV/Å² at h = 0.001 and 0.0005 Å on this crystal.

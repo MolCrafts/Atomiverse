@@ -49,10 +49,8 @@ Using a supplied Hessian
 Supply a finite, symmetric float64 NumPy array of shape (3N, 3N) in eV/Å².
 Order coordinates as x, y, z for each atom in Frame order. The driver uses
 standard masses from ``atomic_number`` and returns mass-weighted modes in
-columns. This
-call preserves the force plan. Energy and entropy fields are zero
-placeholders. Heat capacities are
-computed from the projected spectrum::
+columns. This call preserves the force plan. Energy and entropy fields are
+zero placeholders. Heat capacities use the projected spectrum::
 
     import atomiverse as atv
 
@@ -202,6 +200,11 @@ def Hessian(
     symmetric float64 curvature in eV/Å². CPU also accepts every other bound
     force source, such as the semiempirical methods, and optional TSV and XYZ
     output paths. CUDA uses metal units. run(frame) preserves the frame and returns HessianResult.
+    Both paths provide reduced_masses (amu) and signed force_constants (eV/Å²)
+    for unit Cartesian displacements in frequency order, including zero and
+    unstable modes. Both arrays are empty for a lone atom. Values in a
+    degenerate subspace depend on the chosen basis. The masses come from
+    atomic_number (Z = 1–18).
     Both paths provide result.cv_tot and result.cp_tot in Hartree/K per molecule at the
     configured positive temperature. Use result.heat_capacities(temperature) to vary it.
     """

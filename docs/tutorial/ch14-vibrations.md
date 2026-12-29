@@ -182,6 +182,8 @@ driver = atv.vibration.Hessian()
 result = driver.run_from_cartesian(frame, h)
 print(result.frequencies)  # about [1071.01917] cm⁻¹
 print(result.normal_modes.shape)  # (6, 1)
+print(result.reduced_masses)  # about [1.06727] amu
+print(result.force_constants)  # about [4.50204] eV/Å²
 cv, cp = result.cv_tot, result.cp_tot  # default temperature of 298.15 K
 print(cv, cp)  # Hartree/K per molecule
 ```
@@ -196,6 +198,36 @@ Heat capacities use the spectrum directly and leave those fields unchanged. The 
 precision for projection and diagonalization. A successful call replaces
 `driver.last_result()` and leaves the input array and frame unchanged.
 Dense CUDA indexing allows 1 to 15,446 atoms, subject to available memory.
+
+### Why does a 4 eV/Å² spring give 4.50204 eV/Å²?
+
+The spring constant describes a change in bond length. The reported force
+constant describes motion by one unit of **Cartesian length across all atoms**.
+For a mass-weighted column $L_j$ of `normal_modes`, let $M$ contain each atomic
+mass three times on the diagonal. Undo the mass weighting and normalize the
+displacement,
+
+$$
+d_j=M^{-1/2}L_j, \qquad u_j=d_j/\lVert d_j\rVert.
+$$
+
+Since $L_j$ has unit length, the reduced mass and harmonic force constant are
+
+$$
+\mu_j = u_j^T M u_j = \frac{1}{d_j^T d_j}, \qquad
+k_j = u_j^T H u_j = \mu_j\lambda_j,
+$$
+
+where $\lambda_j$ is the signed mass-weighted eigenvalue in eV/(Å² amu).
+Both atoms move during the stretch. For equal masses $m$ the same convention
+gives $\mu=m$ and twice the bond stiffness. The ratio $k/\mu$ gives the
+same frequency in either coordinate.
+
+Both `run` and `run_from_cartesian` return these molecular properties in
+`frequencies` order. A negative wavenumber gives negative curvature and
+a zero mode has zero curvature. An isolated atom gives two empty arrays.
+Reversing a mode's sign changes neither property. Rotating the basis within
+a degenerate subspace can change the individual values.
 
 ## Computing water vibrations
 
