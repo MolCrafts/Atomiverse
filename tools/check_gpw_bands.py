@@ -9,8 +9,10 @@ in waits_for. The unavailable list includes missing paths, non-blobs and
 changed blobs. The changed list contains only the last group. Exit 2 reports
 an inspection error on stderr. Stop on either failure.
 
-Run `python3 -m unittest -v python.tests.test_check_gpw_bands` with Git history
-available. Neither command needs a build or a CP2K installation.
+Run `python3 -m unittest -v python.tests.test_check_gpw_bands` in any checkout.
+With full history, run `python3 -m python.tests.test_check_gpw_bands` to verify
+the recorded blobs against the four original commits. Neither check needs a
+build or a CP2K installation.
 """
 
 import json
