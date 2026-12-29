@@ -1046,7 +1046,8 @@ on $\mathbf r_i-\mathbf r_j$. The two directions contribute to one
 pair virial. Read `term.windows` for the inputs and `term.channel_energies`
 for the latest sums in input order.
 
-Use a local run without domain decomposition. The list must cover
+Each rank needs a complete Frame. The driver rejects spatial decomposition
+before partitioning the atoms, leaving the input rows intact. The list must cover
 `term.cutoff`, the largest outer radius, before skin. For initial MD
 forces use `atv.md.MD(dt=0.005, device="cpu", units="metal")` with the
 same registrations and call `run.run(frame, 0)`.

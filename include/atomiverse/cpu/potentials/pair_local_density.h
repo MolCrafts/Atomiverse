@@ -30,6 +30,8 @@ class PairLocalDensity final : public PairPotential
     [[nodiscard]] const std::vector<double>& channel_energies() const { return energies_; }
 
     [[nodiscard]] std::string name() const override { return "local/density"; }
+    /// @brief Require the complete Frame so every density contribution has a local owner.
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     void build(const BuildContext& ctx) override;
 
   private:

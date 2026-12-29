@@ -110,8 +110,6 @@ void PairLocalDensity::index_types()
 
 void PairLocalDensity::build(const BuildContext& ctx)
 {
-    if (multi_rank_dd(ctx.runtime))
-        throw std::invalid_argument("LocalDensity requires local execution");
     const auto n = static_cast<std::size_t>(ctx.frame.capacity());
     if (n > sites_.max_size() / windows_.size())
         throw std::length_error("LocalDensity site table too large");
