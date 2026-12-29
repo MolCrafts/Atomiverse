@@ -147,7 +147,7 @@ scf.scs-mp2,post-hf/scs-mp2-sos-mp2,PySCF,
 scf.selected-ci,post-hf/variational-selected-ci,PySCF,
 scf.tda-nac,excited-states/tda-nac-vectors,PySCF,
 scf.tdhf,excited-states/tdhf-rpa-rhf,PySCF,--size 30
-scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2,PySCF,--size 22 --threads 1
+scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2,PySCF,--size 23 --threads 1
 scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,
 scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
