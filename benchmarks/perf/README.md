@@ -73,12 +73,10 @@ bonds per line of 37, 24,642 bonds). In metal units use
 (best of five fresh ladders after one warm-up, excluding setup of the input).
 The canonical weight ratio has a closed form with no executable to time.
 
-One component timed inside a stock driver, one row of
-[`components/catalog.h`](components/catalog.h) each; the row builds
-`component.<name>-cpu` and `component.<name>-cuda`. The time of a sample is the
-time the engine's profile attributes to that component, in every phase it runs
-in. [`components/host.h`](components/host.h) chooses the driver around it and
-the checks from what the component declares:
+Each `ATV_COMPONENT` row times one component inside a stock driver. A sample
+sums the profile time for that component across all its phases.
+[`components/host.h`](components/host.h) chooses the driver and checks
+from what the component declares.
 
 | Component | Driver | Checks |
 | --- | --- | --- |
@@ -86,10 +84,20 @@ the checks from what the component declares:
 | integrator, thermostat, observer, ... | MD of a Lennard-Jones liquid | the state stays finite |
 | optimizer | Minimize on a Lennard-Jones crystal, restarted per sample | the energy does not rise |
 
-Reduced units, density 0.8, `--size`³ atoms (32, even). `atv_perf list` shows
-the rows. To add a component, include its header in `catalog_cpu.cpp` and
-`catalog_cuda.cu` and write one `ATV_COMPONENT` row in `catalog.h`. A component
-that runs on one backend only has its row in the file of that backend.
+Use `atv_perf list` to see the compiled cases. Most liquid and lattice cases
+use reduced units, density 0.8 and `--size`³ atoms. The water case counts
+molecules and the cylindrical pore takes the number of axial layers.
+
+- For a shared case, include the component headers in
+  [`catalog_cpu.cpp`](components/catalog_cpu.cpp) and
+  [`catalog_cuda.cu`](components/catalog_cuda.cu). Add one `ATV_COMPONENT` row
+  to [`catalog.h`](components/catalog.h) for both `component.<name>-cpu`
+  and `component.<name>-cuda`.
+- For a CPU-only case, add a source under [`catalog_cpu/`](components/catalog_cpu/)
+  with `#include "../case_cpu.h"`, the component header and its row.
+  Add one sorted `atv_perf_cases` line with the required domains to
+  [`cases.cmake`](cases.cmake). Including `catalog.h` here would register
+  the shared cases twice.
 
 ### md
 
