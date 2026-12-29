@@ -207,6 +207,16 @@ def _start(frame, *evaluators, units="metal", observers=()):
     driver.run(frame, 0)
 
 
+def _recenter(frame, want):
+    driver = atv.md.MD(units="metal")
+    driver.enable_profiling("off")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+    driver.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    driver.set_observer(atv.md.FixRecenter((10.0, 11.0, 12.0)))
+    driver.run(frame, 1)
+
+
 def _displacement_field(frame, want):
     field = atv.md.FixDfield(0.01, -0.02, 0.015, polarization_feedback=True)
     for k in "xyz":  # the dipole moment of the cell needs the unwrapped positions
@@ -269,6 +279,7 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 # fmt: off
 METHODS = [
     # force fields
+    Method("recenter", argon, _recenter, frozenset({SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
     Method("bonded", chain, classical(
