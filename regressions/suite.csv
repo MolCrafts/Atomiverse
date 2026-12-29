@@ -64,6 +64,7 @@ scf.wb97m-v,dft/ωb97m-v-ωb97m-no-vv10
 semiempirical.am1,semiempirical/am1
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
 semiempirical.dftb0,semiempirical/dftb0
+semiempirical.dftb0-periodic,semiempirical/dftb0-periodic
 semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
 semiempirical.dftb3,semiempirical/dftb3

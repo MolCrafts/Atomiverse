@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "dftb0_lattice.h"
 #include "result_units.h"
@@ -508,9 +509,10 @@ void DFTB0::build(const BuildContext& ctx)
     mutable_charges_().reserve(workspace_->n_at);
     if (workspace_->lattice)
     {
-        if (!ctx.runtime.md.full_pair_list)
+        const auto reach = internal::Dftb0Lattice::cutoff() / workspace_->length;
+        if (!ctx.runtime.md.full_pair_list || !(ctx.runtime.md.full_pair_list->cutoff >= reach))
             throw std::runtime_error("DFTB0: register a NeighborList for lattice mode");
-        workspace_->lattice->reserve(ctx.frame, internal::Dftb0Lattice::cutoff() / workspace_->length);
+        workspace_->lattice->reserve(ctx.frame, reach);
     }
 }
 

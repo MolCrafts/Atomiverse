@@ -133,6 +133,7 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
     if (f.nghost() && (!md.image_owner || md.image_owner_rows != f.n_total()))
         throw std::runtime_error("DFTB0: lattice requires local image owners");
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    bonds_.reserve(static_cast<std::size_t>(list->total_pairs) / 2);
     images_.clear();
     bonds_.clear();
     const double reach = cutoff();
@@ -195,7 +196,7 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
 // hence phase* in assembly and phase in the inverse density transform.
 // A self image contributes both orientations inside the diagonal block.
 template <class T>
-void Dftb0Lattice::project(std::size_t ik, T* h, T* s, T* p, bool derivatives, std::vector<double>& charges)
+void Dftb0Lattice::unpack(std::size_t ik, T* h, T* s)
 {
     const auto& point = points_[ik];
     const int n = offsets_.back();
@@ -247,7 +248,13 @@ void Dftb0Lattice::project(std::size_t ik, T* h, T* s, T* p, bool derivatives, s
             }
         }
     }
-
+}
+template <class T>
+void Dftb0Lattice::project(std::size_t ik, T* h, T* s, T* p, bool derivatives, std::vector<double>& charges)
+{
+    const int n = offsets_.back();
+    const auto& point = points_[ik];
+    unpack(ik, h, s);
     auto& eps = bands_[ik];
     if constexpr (std::is_same_v<T, double>)
     {
@@ -303,16 +310,10 @@ void Dftb0Lattice::project(std::size_t ik, T* h, T* s, T* p, bool derivatives, s
             {
                 const int row = offsets_[a] + i, col = offsets_[b] + j;
                 const int m = i + 4 * j;
-                const auto pack = [&](const T* data) {
-                    if constexpr (std::is_same_v<T, double>)
-                        return data[std::max(row, col) + n * std::min(row, col)] * std::copysign(1., phase.real());
-                    else
-                        return std::real(phase * (col >= row ? data[col + n * row] : std::conj(data[row + n * col])));
-                };
-                const double population = pack(p);
+                const double population = image_density(p, n, row, col, phase);
                 bond.p[m] += population;
                 if (derivatives)
-                    bond.w[m] += shift * population - pack(s);
+                    bond.w[m] += shift * population - image_density(s, n, row, col, phase);
             }
         }
     }

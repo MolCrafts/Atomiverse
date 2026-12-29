@@ -589,6 +589,7 @@ atv_unit_test(cpu/semiempirical/stages/test_nddo_stages.cpp REQUIRES SEMIEMPIRIC
 atv_unit_test(cpu/semiempirical/test_am1_bcc_charges.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_am1.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb0.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/test_dftb0_lattice.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb2.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb2_3ob.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb2_dispersion.cpp REQUIRES SEMIEMPIRICAL)

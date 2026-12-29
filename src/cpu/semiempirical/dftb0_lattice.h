@@ -27,6 +27,15 @@ class Dftb0Lattice
     void reserve(const Frame& frame, double reach);
     static double cutoff();
     static bool representative(int a, int b, const Image& n);
+    // Pack the lower Hermitian triangle into a real directed image density.
+    template <class T>
+    static double image_density(const T* data, int n, int row, int col, std::complex<double> phase)
+    {
+        if constexpr (std::is_same_v<T, double>)
+            return data[std::max(row, col) + n * std::min(row, col)] * std::copysign(1., phase.real());
+        else
+            return std::real(phase * (col >= row ? data[col + n * row] : std::conj(data[row + n * col])));
+    }
     static void add_virial(Tensor& virial, const Vector& g, const Vector& d);
     double solve(const LaunchContext& ctx, double length, bool derivatives, std::vector<double>& charges,
                  std::vector<double>& fx, std::vector<double>& fy, std::vector<double>& fz);
@@ -65,6 +74,8 @@ class Dftb0Lattice
         void diagonalize(int n, int occupied, double* eps);
     };
     double assemble(const LaunchContext& ctx, double length);
+    template <class T>
+    void unpack(std::size_t ik, T* h, T* s);
     template <class T>
     void project(std::size_t ik, T* h, T* s, T* p, bool derivatives, std::vector<double>& charges);
     void differentiate(std::vector<double>& fx, std::vector<double>& fy, std::vector<double>& fz);
