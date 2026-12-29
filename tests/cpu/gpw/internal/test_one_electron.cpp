@@ -549,3 +549,36 @@ TEST(OneElectron, ContractedSTPeriodicIncludesEveryPairAcrossPackBoundary)
         EXPECT_NEAR(kinetic_sum, 1.5 * expected, 1e-12);
     }
 }
+
+// For x exp(-r²) translated along z, the Gaussian x² moment gives S(R)
+// = (π/2)^(3/2) exp(-R²/2) / 4. Applying -∇²/2 gives T(R) = (5-R²) S(R) / 2.
+// Split either orbital into equal weights across 17 live images.
+TEST(OneElectron, ContractedSTPeriodicRetainsRepeatedAngularExponents)
+{
+    const double cell[3] = {20, 20, 2};
+    const int images[3] = {0, 0, 8};
+    double expected_s = 0;
+    double expected_t = 0;
+    for (int iz = -images[2]; iz <= images[2]; ++iz)
+    {
+        const double z = iz * cell[2];
+        const double s = std::pow(M_PI / 2, 1.5) * std::exp(-0.5 * z * z) / 4;
+        expected_s += s;
+        expected_t += (2.5 - 0.5 * z * z) * s;
+    }
+
+    const GridBasisFunction single{prim(1, 0, 0, 0, 1, 0, 0)};
+    for (const int n : {1, 64, 65})
+    {
+        const GridBasisFunction split(n, prim(1, 0, 0, 0, 1, 0, 0, 1.0 / n));
+        for (const bool split_left : {true, false})
+        {
+            double s = 0;
+            double t = 0;
+            ATV::cpu::gpw::contracted_ST_periodic(split_left ? split : single, split_left ? single : split, cell,
+                                                  images, 16, s, t);
+            EXPECT_NEAR(s, expected_s, 1e-12) << n << " terms, split_left=" << split_left;
+            EXPECT_NEAR(t, expected_t, 1e-12) << n << " terms, split_left=" << split_left;
+        }
+    }
+}
