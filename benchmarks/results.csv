@@ -274,3 +274,4 @@ scf.kuhf,cpu,"2 OH radicals (4 atoms) STO-3G, shifted 2x1x1, 35x35x75, spin 4",1
 vibration.phonon-pw,cpu,"Si4 diamond 2x1x1, 24 displacements, Gamma PZ 20/80 Ry, 64x32x32, SCF Coulomb error <=1e-16 Ry",1,AMD EPYC 9655 96-Core Processor,9.54004,Quantum ESPRESSO 7.6,88.2652,9.25,0d269f36a,2026-12-29
 gpw.gapw-xc,cpu,"640 waters (80 periodic images of 8), frozen PBE DZVP-ALL",1,AMD EPYC 9655 96-Core Processor,3.5424,CP2K 2026.2,77.1227,21.77,1c5fad2d6,2026-12-29
 md.pair-morse-smooth-linear,cpu,"50653 atoms, binary liquid, cutoffs 8/8.5/7.75 Å, 4 evaluations",1,AMD EPYC 9655 96-Core Processor,0.105744,LAMMPS 22 Jul 2025 Update 4,0.20825,1.97,6c83deae1,2026-12-29
+semiempirical.dftb-d3-triclinic,cpu,"Skew urea 4x4x4, 1024 atoms, mio BJ+ATM, 22 Bohr, forces",1,AMD EPYC 9655 96-Core Processor,38.9549,DFTB+ 26.1,84.6549,2.17,083354641,2026-12-29

@@ -271,3 +271,4 @@ scf.kuhf,hartree-fock/k-point-uhf,PySCF,
 vibration.phonon-pw,dft/fd-phonons-ω-q,Quantum ESPRESSO,--threads 1
 gpw.gapw-xc,dft/frozen-gapw-one-center-pbe-xc-correction,CP2K,--threads 1 --size 80
 md.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear,LAMMPS,--size 37 --threads 1
+semiempirical.dftb-d3-triclinic,semiempirical/dftb-d3-triclinic-cell,DFTB+,--variant atm --size 4 --threads 1 --steps 1

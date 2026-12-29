@@ -465,7 +465,8 @@ void bind_semiempirical(nb::module_& m)
             nb::arg("periodic") = DftbD3{}.periodic, nb::arg("three_body") = DftbD3{}.three_body,
             nb::arg("cutoff") = DftbD3{}.cutoff, nb::arg("s6") = DftbD3{}.s6, nb::arg("s8") = DftbD3{}.s8,
             nb::arg("a1") = DftbD3{}.a1, nb::arg("a2") = DftbD3{}.a2)
-        .def_ro("periodic", &DftbD3::periodic, "Sum over the images of an orthorhombic box.")
+        .def_ro("periodic", &DftbD3::periodic,
+                "Sum all images within the cutoff in a fully periodic cell, including triclinic cells.")
         .def_ro("three_body", &DftbD3::three_body, "Include Axilrod-Teller-Muto triples (s9=1).")
         .def_ro("cutoff", &DftbD3::cutoff, "Pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
         .def_ro("s6", &DftbD3::s6, "C6 scale (dimensionless).")
@@ -541,7 +542,7 @@ void bind_semiempirical(nb::module_& m)
              "say boundary=cluster. A positive temperature needs a "
              "closed-shell cluster. Threeob requires a neutral closed shell. Its lattice "
              "uses undamped second-order SCC at Gamma and needs a NeighborList in a driver.")
-        .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Required periodic 3ob neighbor cutoff [Å].")
+        .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Maximum periodic 3ob and D3 cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
         .def_prop_ro("charge", &DFTB2::charge, "Net molecular charge [e].")

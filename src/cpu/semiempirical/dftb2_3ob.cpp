@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
 namespace ATV::cpu::semiempirical
@@ -251,26 +250,8 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
 double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                                     bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                                     double& out_residual, int& out_iterations, EnergyTerms& out_terms, Runtime* host,
-                                    const LaunchContext* launch_ctx, const double* guess)
+                                    const internal::DftbImages* images, const double* guess)
 {
-    std::optional<FramePairs> standalone;
-    std::optional<internal::DftbImages> rows;
-    if (owner->boundary_ == DftbBoundary::lattice)
-    {
-        const double reach = owner->neighbor_cutoff();
-        if (launch_ctx)
-        {
-            // ScopedFrame converts coordinates, but the borrowed list retains the parent units.
-            const auto& runtime = launch_ctx->runtime;
-            const auto* parent = runtime.exec.inherited_units;
-            rows.emplace(*launch_ctx, owner->cutoff_conversion(parent ? *parent : runtime.units)(reach));
-        }
-        else
-        {
-            rows.emplace(standalone.emplace(f, reach, NeighborListMode::Full).context(), reach);
-        }
-    }
-    const auto* images = rows ? &*rows : nullptr;
     const int n_at = f.nlocal();
     AccReal* fx = force[0].data();
     AccReal* fy = force[1].data();

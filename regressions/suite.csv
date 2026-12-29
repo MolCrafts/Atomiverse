@@ -251,3 +251,5 @@ pw.phonon,dft/fd-phonons-ω-q
 gpw.gapw-xc,dft/frozen-gapw-one-center-pbe-xc-correction
 potentials.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear
 potentials.electrode-slab-field,electrodes/normal-field-in-open-z-gaussian-electrode-cells
+semiempirical.dftb2-d3-atm,semiempirical/dftb-d3-triclinic-cell
+semiempirical.dftb2-d3-bj,semiempirical/dftb-d3-triclinic-cell

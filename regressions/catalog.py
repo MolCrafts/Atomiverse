@@ -428,6 +428,17 @@ def dftb2(boundary: str):
     return method
 
 
+def _dftb_d3(three_body: bool):
+    method = dftb2("lattice")
+    # Keep the finite differences between the image shells at 8.106 and 8.197 Å.
+    method.set_dispersion(atv.semiempirical.DftbD3(periodic=True, three_body=three_body, cutoff=8.15))
+    return method
+
+
+def _skew_water():
+    return water_box().strained(np.array([[0, 0.12, -0.06], [0, 0, 0.08], [0, 0, 0]]))
+
+
 def _ri_jk(cation: bool):
     method = atv.scf.UHF("def2-SVP", 5, 4, charge=1) if cation else atv.scf.RHF("def2-SVP")
     method.set_init_guess("minao")
@@ -1959,6 +1970,8 @@ METHODS = [
     # The third singlet is coupled. A finer stencil resolves its curvature under rotations.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
     Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),
