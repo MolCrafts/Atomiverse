@@ -30,6 +30,10 @@ class MC : public Driver<ATV::sampling::Phase>
     MC& operator=(MC&&) = delete;
 
     void set_nvt(AccReal temperature_K);
+    /// @brief Sample binary labels at fixed particle count, volume and temperature.
+    /// @param temperature Temperature in run units.
+    /// @param delta_mu Chemical potential μ_B − μ_A in run energy units.
+    void set_semigrand(AccReal temperature, AccReal delta_mu);
     void set_npt(AccReal temperature_K, AccReal pressure);
     void set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass);
     /// @brief Inspect the installed Wang–Landau policy until replacement.
@@ -97,6 +101,8 @@ class MC : public Driver<ATV::sampling::Phase>
     bool phase_wants_forces(ATV::sampling::Phase phase) const override;
 
   private:
+    [[nodiscard]] bool semigrand_() const;
+    bool phase_wants_stress(ATV::sampling::Phase phase) const override { return phase != ATV::sampling::Phase::energy; }
     void publish_schedule_(cpu::Context& context) override;
     BigInt advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget);
     void score_(cpu::Runtime& runtime, BigInt step);
@@ -108,7 +114,7 @@ class MC : public Driver<ATV::sampling::Phase>
     bool bootstrapped_ = false;
     AccReal current_energy_ = 0;
     AccReal current_volume_ = 0;
-    static constexpr std::size_t kNVerbs = 5;
+    static constexpr std::size_t kNVerbs = static_cast<std::size_t>(Transaction::Verb::BtoA) + 1;
     std::array<long long, kNVerbs> attempts_{};
     std::array<long long, kNVerbs> accepts_{};
 };

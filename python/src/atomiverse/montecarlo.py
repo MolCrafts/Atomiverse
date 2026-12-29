@@ -28,7 +28,7 @@ reachable. Read ``wang_landau_log_dos`` for relative log densities and
 is true, subsequent trials sample at fixed weights.
 
 An *ensemble* is the set of macroscopic quantities held fixed. Configure
-``MC(seed=...)`` with ``set_nvt(T)``, ``set_npt(T, P)`` or
+``MC(seed=...)`` with ``set_nvt(T)``, ``set_npt(T, P)``, ``set_semigrand(T, delta_mu)`` or
 ``set_gcmc(T, mu, m)``. The following constructors configure the same driver:
 
 ===========================  =================================================
@@ -36,6 +36,7 @@ An *ensemble* is the set of macroscopic quantities held fixed. Configure
 ``NptMC(T, P, seed)``        isothermal-isobaric — fixed N, P, T; V sampled
 ``GCMC(T, mu, m, seed)``     grand-canonical muVT — fixed mu, V, T; N sampled
 ``TranslateMove(delta)``     displace one random atom in [-delta, delta]^3
+``TransmutationMove(a,b)``    flip one force-field label at fixed N and V
 ``VolumeMove(dv_max)``       isotropic volume change (NPT)
 ``InsertDeleteMove(t,z,m)``  insert / delete one atom: type t, species z
 ``MoveSelector()``           weighted mix — fires exactly ONE child per trial
@@ -106,11 +107,15 @@ checked.
 
 Acceptance rules
 ----------------
-One symbol set for all three: ``dE`` in run energy units is the trial energy minus the
+Common notation: ``dE`` in run energy units is the trial energy minus the
 last accepted energy, ``beta = 1/(k_B T)``, ``N`` the particle
 count, ``V`` the cell volume and ``V'`` the trial volume.
 
 * NVT displacement — ``min(1, exp(-beta dE))``.
+* Semigrand transmutation — ``min(1, exp(-beta (dE - s delta_mu)))``,
+  where ``delta_mu = mu_B - mu_A`` and s is +1 for A to B or -1 for B to A.
+  Register the move directly with equal-mass A and B sites, an unbonded
+  frame, a neighbor list and LJCut without tails. Other types are spectators.
 * NPT volume move —
   ``min(1, exp(-beta [dE + P (V' - V) - N k_B T ln(V'/V)]))``. The middle
   term is the work done against the external pressure P converted to energy per volume; the last
@@ -174,21 +179,21 @@ particle" sweeps.
 Statistics are handle accessors, not frame metadata (the C++ loop keeps no
 acceptance keys): ``attempts()``, ``accepts()`` and ``acceptance_ratio()``
 take an optional *verb* — the kind of move a trial turned out to be:
-``"displace"``, ``"box"``, ``"insert"``, ``"delete"`` — and aggregate over
+``"displace"``, ``"box"``, ``"insert"``, ``"delete"``, ``"a_to_b"``, ``"b_to_a"`` — and aggregate over
 every verb when called with none. An unknown name raises ``ValueError``.
 The aggregate also counts the trials that ended with no verb at all (a
 deletion drawn on an empty cell, a volume draw that would take V <= 0;
 both always rejected), so ``attempts()`` is exactly the number of trials
-run while the four named verbs can sum to less.
+run while the named verbs can sum to less.
 
 What comes back on the frame
 ---------------------------
 After every ``run()`` the same ``molpy.Frame`` holds the current
 configuration: positions [A], the box, and the last accepted energy in
 ``frame.meta["energy"]`` in run energy units (bit-identical to ``current_energy()`` — a
-rejected trial's energy never survives). Because the sampler scores
-energies and never assembles a gradient, ``fx``/``fy``/``fz`` come back
-**zeroed**; they are not physical forces. Velocities are left untouched
+rejected trial's energy never survives). Semigrand sampling writes back ``type_id`` and physical
+forces, including after a rejection. Other equilibrium samplers return
+zeroed ``fx``/``fy``/``fz``. Velocities are left untouched
 (an inserted atom gets zero velocity), since nothing here moves in time.
 
 Variable particle number
@@ -198,8 +203,7 @@ existing block. After a ``GCMC.run()`` that inserted or deleted atoms, the
 frame's ``atoms`` block is therefore *rebuilt* at the new N — every column
 comes back, including ``mass`` and whichever identity columns the frame
 carried (``atomic_number`` for the species, ``type_id`` for the force-field
-type), which the fixed-N path treats as immutable inputs and does not
-write. An identity column the input frame lacked is not invented. Accumulate ``n_atoms()``
+type), which are otherwise inputs except for semigrand label flips. An identity column the input frame lacked is not invented. Accumulate ``n_atoms()``
 along the chain for <N>.
 
 Single rank
@@ -300,6 +304,7 @@ def GCMC(temperature: float, mu: float, mass: float, seed: int, units: str | Non
 #: Single-particle displacement Mover —
 #: ``cpu::mc::TranslateMove(delta [A])``.
 TranslateMove = _cpp.TranslateMove
+TransmutationMove = _cpp.TransmutationMove
 
 #: Isotropic volume-change Mover — ``cpu::mc::VolumeMove(dv_max [A^3])``.
 VolumeMove = _cpp.VolumeMove
@@ -347,6 +352,7 @@ __all__ = [
     "StateTransitions",
     "TorsionMove",
     "TranslateMove",
+    "TransmutationMove",
     "VolumeMove",
     "Widom",
     "WidomPotential",

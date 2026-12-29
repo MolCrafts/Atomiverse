@@ -38,6 +38,7 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
+#include "atomiverse/cpu/montecarlo/transmutation_move.h"
 #include "atomiverse/cpu/montecarlo/volume_move.h"
 #include "atomiverse/cpu/montecarlo/wang_landau.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -60,7 +61,7 @@ namespace
 using Verb = ATV::cpu::mc::Transaction::Verb;
 
 /// @brief Map a Python verb name onto a `Transaction::Verb`.
-/// @param name One of `"displace"`, `"box"`, `"insert"`, `"delete"`.
+/// @param name Trial direction as used by the statistics accessors.
 /// @return The matching trial verb.
 /// @throws std::invalid_argument (Python `ValueError`) on any other string —
 ///         the statistics accessors take a verb name, never free text.
@@ -72,10 +73,14 @@ Verb verb_from_name(std::string_view name)
         return Verb::Insert;
     if (name == "delete")
         return Verb::Delete;
+    if (name == "a_to_b")
+        return Verb::AtoB;
+    if (name == "b_to_a")
+        return Verb::BtoA;
     if (name == "box")
         return Verb::Box;
     throw std::invalid_argument("unknown Monte Carlo trial verb '" + std::string(name) +
-                                "'; expected one of 'displace', 'box', 'insert', 'delete' (or no "
+                                "'; expected one of 'displace', 'box', 'insert', 'delete', 'a_to_b', 'b_to_a' (or no "
                                 "argument for the aggregate over every verb)");
 }
 
@@ -297,6 +302,14 @@ class McHandle
         if (rows != static_cast<std::int64_t>(work_.nlocal()))
             rebuild_atoms_block_(frame_obj);
         cpu::to_molpy(work_, fref);
+        if (dynamic_cast<const cpu::mc::TransmutationMove*>(mover_.get()))
+        {
+            nb::object atoms = frame_obj["atoms"];
+            const auto types = array_column<std::uint32_t>(work_.span(kAtom_type).data(), work_.nlocal());
+            atoms.attr("insert")("type_id",
+                                 types.attr("astype")(atoms["type_id"].attr("dtype"), nb::arg("copy") = false));
+            frame_obj["atoms"] = atoms;
+        }
         if (driver_->changed_connectivity())
             write_connectivity_(frame_obj);
     }
@@ -485,7 +498,7 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
              "Trial moves attempted across every run() call.\n\n"
              "A VERB is what kind of move a trial turned out to be: "
              "'displace' (one atom moved), 'box' (the cell rescaled), "
-             "'insert' / 'delete' (one atom added or removed). Pass one of "
+             "'insert' / 'delete' (one atom added or removed), 'a_to_b' / 'b_to_a' (label flip). Pass one of "
              "those names for that verb alone; an unknown name raises "
              "ValueError.\n\n"
              "With no argument you get the aggregate, which also counts the "
@@ -493,7 +506,7 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
              "empty cell, or a volume draw that would have taken V <= 0. "
              "Those are real, decided trials (always rejected), so the "
              "aggregate is exactly the number of trials run so far, while "
-             "the four named verbs can sum to less.")
+             "the named verbs can sum to less.")
         .def("accepts", &Handle::accepts, nb::arg("verb") = std::optional<std::string>{},
              "Trial moves accepted across every run() call; same verb "
              "argument as attempts().")
@@ -562,6 +575,10 @@ void bind_mc(nb::module_& m)
     // The real C++ components, not task params mirrors: MC has no launcher task.
 
     nb::class_<cpu::Mover>(m, "_Mover");
+
+    nb::class_<cpu::mc::TransmutationMove, cpu::Mover>(
+        m, "TransmutationMove", "Flip one uniformly chosen A or B type_id. Requires equal masses and set_semigrand.")
+        .def(nb::init<int, int>(), nb::arg("type_a"), nb::arg("type_b"));
 
     nb::class_<cpu::mc::TranslateMove, cpu::Mover>(
         m, "TranslateMove",
@@ -737,6 +754,15 @@ void bind_mc(nb::module_& m)
                 self.driver().set_nvt(temperature);
             },
             nb::arg("temperature"))
+        .def(
+            "set_semigrand",
+            [](McHandle& self, double temperature, double delta_mu) {
+                self.require_configurable_("set_semigrand");
+                self.driver().set_semigrand(temperature, delta_mu);
+            },
+            nb::arg("temperature"), nb::arg("delta_mu"),
+            "Fixed N, V, T with delta_mu = mu_B - mu_A in run energy units. Use TransmutationMove and LJCut without "
+            "tails. Returns physical energy and forces on the Frame.")
         .def(
             "set_npt",
             [](McHandle& self, double temperature, double pressure) {

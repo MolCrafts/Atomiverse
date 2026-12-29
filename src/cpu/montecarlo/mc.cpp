@@ -9,6 +9,8 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/montecarlo/gcmc.h"
 #include "atomiverse/cpu/montecarlo/npt_mc.h"
+#include "atomiverse/cpu/montecarlo/transmutation_move.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 namespace ATV::cpu::mc
 {
@@ -27,6 +29,17 @@ MC::MC(AccReal temperature_K, std::uint64_t seed) : MC(seed) { set_nvt(temperatu
 MC::~MC() { this->flush_live_(); }
 
 void MC::set_nvt(AccReal temperature_K) { this->set_outcome(cpu::Metropolis{temperature_K, rng_}); }
+
+void MC::set_semigrand(AccReal temperature, AccReal delta_mu)
+{
+    this->set_outcome(cpu::Metropolis{temperature, rng_, delta_mu});
+}
+
+bool MC::semigrand_() const
+{
+    const auto* policy = dynamic_cast<const cpu::Metropolis*>(this->outcome_.get());
+    return policy && policy->delta_mu().has_value();
+}
 
 void MC::set_npt(AccReal temperature_K, AccReal pressure)
 {
@@ -114,8 +127,18 @@ void MC::validate_components() const
     });
     if (generators != 1)
         throw std::runtime_error("MC requires exactly one proposer; use MoveSelector to mix movers");
+    const bool semigrand = semigrand_();
     for (const auto& binding : bindings)
     {
+        if (dynamic_cast<const cpu::Mover*>(binding.component) &&
+            semigrand != (dynamic_cast<const TransmutationMove*>(binding.component) != nullptr))
+            throw std::invalid_argument("MC requires set_semigrand and a direct TransmutationMove together");
+        if (semigrand && (binding.component->provides_energy() || binding.component->provides_force()))
+        {
+            const auto* lj = dynamic_cast<const cpu::PairLJCut*>(binding.component);
+            if (!lj || lj->tail_correction())
+                throw std::invalid_argument("Semigrand MC requires LJCut without tail correction");
+        }
         if (binding.phase == ATV::slot_of(Phase::energy) && binding.component->frequency() > 1)
             throw std::runtime_error("MC energy components must run at every trial: " + binding.component->name());
     }
@@ -123,11 +146,11 @@ void MC::validate_components() const
     if (!this->outcome_)
     {
         throw std::runtime_error("MC requires an equilibrium outcome policy (set_nvt, set_npt, "
-                                 "set_gcmc or set_outcome)");
+                                 "set_gcmc, set_semigrand or set_outcome)");
     }
 }
 
-bool MC::phase_wants_forces(Phase phase) const { return phase != Phase::energy; }
+bool MC::phase_wants_forces(Phase phase) const { return phase != Phase::energy || semigrand_(); }
 
 BigInt MC::advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget)
 {
