@@ -186,7 +186,6 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
     for (int step = 0; step < 150; ++step)
     {
         const auto [values, vectors] = xt::linalg::eigh(basis.project(store));
-        std::vector<Vector> retained;
         std::vector<Vector> corrections;
         for (int k = 0; k < count; ++k)
         {
@@ -199,7 +198,6 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
                 precondition(residual, values(k), diagonal_);
                 corrections.push_back(std::move(residual));
             }
-            retained.push_back(std::move(x));
         }
         if (corrections.empty())
             return {values.data(), values.data() + count};
@@ -207,11 +205,7 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
         {
             // Retain neighbours too. In a cluster of equivalent core
             // orbitals the identity of the lowest poles can change.
-            for (int k = count; k < seeds; ++k)
-                retained.push_back(basis.combine(vectors, k).first);
-            basis.clear();
-            for (auto& x : retained)
-                basis.append(std::move(x));
+            basis.restart_orthonormal(vectors, seeds);
         }
         const int before = basis.size();
         for (auto& x : corrections)
