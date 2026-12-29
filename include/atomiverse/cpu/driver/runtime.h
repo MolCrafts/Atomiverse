@@ -343,9 +343,8 @@ class Runtime
     bool forces_ready_ = false;
     std::uint64_t force_box_revision_ = 0;
     std::vector<StageSlot<cpu::Component>> force_bindings_;
-    // Borrowed from the active plan. Each binding can launch once per step.
-    using BiasBindings = std::vector<std::pair<Bias*, BigInt>>;
-    BiasBindings bias_bindings_;
+    // Only the root MD plan reserves history, once per block.
+    std::unordered_map<Bias*, BigInt> bias_bindings_;
     bool components_built_ = false;
     bool contracts_ready_ = false;
 
@@ -466,7 +465,6 @@ class Runtime::ScopedPlan
     const Plan<cpu::Component>* saved_plan_;
     DynamicsServices saved_md_;
     VerletComm saved_verlet_;
-    BiasBindings saved_bias_bindings_;
     std::vector<std::vector<SiteId>> saved_handles_;
     NestedSites* nested_ = nullptr; ///< sites lent to `op_handle_`, or null
     std::vector<StageSlot<cpu::Component>> saved_force_bindings_;

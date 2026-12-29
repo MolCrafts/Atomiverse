@@ -27,7 +27,6 @@
 #include <ranges>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -349,6 +348,19 @@ void Runtime::checkpoint_inputs()
 void Runtime::load(const Plan<cpu::Component>& plan, BigInt step_idx)
 {
     plan_ = &plan;
+    bias_bindings_.clear();
+    if (plan.kind == PhaseKind::MD)
+    {
+        // Count operations, since components() collapses repeated bindings.
+        for (const auto& slot : plan.slots)
+        {
+            for (const auto& op : slot.ops)
+            {
+                if (auto* bias = dynamic_cast<Bias*>(op.component))
+                    ++bias_bindings_[bias];
+            }
+        }
+    }
     if (components_built_)
         refresh_plan_(step_idx);
 }
@@ -407,8 +419,6 @@ void Runtime::refresh_plan_(BigInt step_idx)
     // for its name or category (both are build-time facts).
     Profile& profile = device_.profile();
     const std::string node = plan_->node_name();
-    // Count operations, since components() collapses repeated bindings.
-    std::unordered_map<Bias*, BigInt> bias_counts;
     op_handle_.assign(plan_->slots.size(), {});
     for (std::size_t s = 0; s < plan_->slots.size(); ++s)
     {
@@ -416,11 +426,6 @@ void Runtime::refresh_plan_(BigInt step_idx)
         op_handle_[s].reserve(slot.ops.size());
         for (const auto& op : slot.ops)
         {
-            if (plan_->kind == PhaseKind::MD)
-            {
-                if (auto* bias = dynamic_cast<Bias*>(op.component))
-                    ++bias_counts[bias];
-            }
             op_handle_[s].push_back(
                 profile.register_site(ProfileKey{node, plan_->phase_name(slot.phase), op.component->profile_category(),
                                                  op.component->name(), ""},
@@ -457,7 +462,6 @@ void Runtime::refresh_plan_(BigInt step_idx)
     if (plan_ && (plan_->kind == PhaseKind::MD || plan_->kind == PhaseKind::Evaluate ||
                   plan_->kind == PhaseKind::Minimizer || plan_->kind == PhaseKind::Vib))
         setup_verlet_comm_(step_idx);
-    bias_bindings_ = BiasBindings(bias_counts.begin(), bias_counts.end());
     contracts_ready_ = true;
 }
 
@@ -1329,10 +1333,7 @@ Runtime::ScopedPlan::ScopedPlan(Runtime& runtime, const Plan<cpu::Component>& pl
                                  "outer workflow or at MD end_of_step");
     }
     if (physical_)
-    {
         saved_verlet_ = std::move(runtime.verlet_);
-        saved_bias_bindings_ = std::move(runtime.bias_bindings_);
-    }
     saved_handles_ = std::move(runtime.op_handle_);
     saved_force_bindings_ = std::move(runtime.force_bindings_);
     runtime.plan_ = &plan;
@@ -1354,7 +1355,6 @@ Runtime::ScopedPlan::ScopedPlan(Runtime& runtime, const Plan<cpu::Component>& pl
         {
             runtime.plan_ = saved_plan_;
             runtime.verlet_ = std::move(saved_verlet_);
-            runtime.bias_bindings_ = std::move(saved_bias_bindings_);
             runtime.op_handle_ = std::move(saved_handles_);
             runtime.force_bindings_ = std::move(saved_force_bindings_);
             runtime.context_.md = saved_md_;
@@ -1375,10 +1375,7 @@ Runtime::ScopedPlan::~ScopedPlan()
     auto& rt = runtime_;
     rt.plan_ = saved_plan_;
     if (physical_)
-    {
         rt.verlet_ = std::move(saved_verlet_);
-        rt.bias_bindings_ = std::move(saved_bias_bindings_);
-    }
     if (nested_)
         nested_->handles = std::move(rt.op_handle_);
     rt.op_handle_ = std::move(saved_handles_);
