@@ -59,12 +59,16 @@ class SpecialPairRows
         {
             return topology.scale(i, j) != 0 && kernel.singular_at_zero(i, j);
         }
-        md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& /*unused*/) const
+        md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& chunk) const
         {
             const double sc = topology.scale(i, p.j);
             if (sc == 0)
                 return {};
-            return kernel.term(kernel.row(i), p.j, sc, p.r2);
+            const auto ri = kernel.row(i);
+            if constexpr (requires { kernel.term(ri, p, sc, chunk); })
+                return kernel.term(ri, p, sc, chunk);
+            else
+                return kernel.term(ri, p.j, sc, p.r2);
         }
     };
 

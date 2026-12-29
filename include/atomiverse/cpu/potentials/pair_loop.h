@@ -124,6 +124,7 @@ struct PairChunk
 {
     alignas(64) double a[kPairChunk + 16];
     alignas(64) double b[kPairChunk + 16];
+    int slot; ///< Row partition index for partial sums, stable across dynamic pickup.
 };
 
 /// @brief Energy and virial one `PairLoop::run` accumulated (forces went
@@ -382,6 +383,7 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& rows, const K
         };
         for (int c = own ? rank : pickup(); c < n_chunks; c = own ? n_chunks : pickup())
         {
+            chunk.slot = c;
             const ForceRows tf = forces.rows(c);
             double energy = 0.0;
             double extra = 0.0;

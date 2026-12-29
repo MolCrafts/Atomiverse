@@ -84,6 +84,15 @@ std::span<const GhostField> PairLJCutSoft::declare_ghosts() const
     return fields;
 }
 
+namespace
+{
+std::size_t derivative_slots()
+{
+    const auto team = static_cast<std::size_t>(device::max_team());
+    return team == 1 ? 1 : team * md::PairRowPartition::kChunksPerThread;
+}
+} // namespace
+
 void PairLJCutSoft::build(const BuildContext& ctx)
 {
     available_ = false;
@@ -91,7 +100,7 @@ void PairLJCutSoft::build(const BuildContext& ctx)
     special_.build(ctx.frame, weights_[0], weights_[1], weights_[2]);
     // Separate adjacent writers even when the vector base is unaligned.
     stride_ = partials_.size() + 64 / sizeof(double);
-    scratch_.resize(stride_ * device::max_team());
+    scratch_.resize(stride_ * derivative_slots());
 }
 
 void PairLJCutSoft::compute(const LaunchContext& ctx)
@@ -110,6 +119,8 @@ void PairLJCutSoft::compute(const LaunchContext& ctx)
     const double rc2 = pair_cutoff() * pair_cutoff();
     const auto& list = md::PairLoop::covering_list(ctx, rc2, "lj/cut/soft");
     const auto view = special_.rows(f, list);
+    if (ctx.runtime.md.chunk_forces != nullptr && stride_ * derivative_slots() > scratch_.size())
+        throw std::logic_error("lj/cut/soft needs a rebuild after increasing the thread count");
     std::ranges::fill(scratch_, 0.);
     struct Kernel
     {
@@ -120,28 +131,18 @@ void PairLJCutSoft::compute(const LaunchContext& ctx)
         const double* scales;
         double* scratch;
         std::size_t stride;
-        struct Row
-        {
-            const Entry* coeff;
-            double* bins;
-        };
         [[nodiscard]] double cutoff_sq() const { return outer; }
-        [[nodiscard]] Row row(int i) const
-        {
-            int rank = 0;
-#ifdef _OPENMP
-            rank = omp_get_thread_num();
-#endif
-            return {table + width * type[i], scratch + stride * rank};
-        }
+        [[nodiscard]] const Entry* row(int i) const { return table + width * type[i]; }
         [[nodiscard]] bool singular_at_zero(int i, int j) const
         {
-            const auto& e = row(i).coeff[type[j]];
+            const auto& e = row(i)[type[j]];
             return e.offset == 0 && e.amplitude != 0;
         }
-        [[nodiscard]] md::PairTerm term(Row r, int j, double w, double q) const
+        [[nodiscard]] md::PairTerm term(const Entry* coeff, const md::PairSite& p, double w,
+                                        const md::PairChunk& chunk) const
         {
-            const auto& e = r.coeff[type[j]];
+            const auto& e = coeff[type[p.j]];
+            const double q = p.r2;
             if (q >= e.rc2 || (e.amplitude == 0 && e.derivative == 0))
                 return {};
             // Beutler et al., Chem. Phys. Lett. 222, 529 (1994).
@@ -151,12 +152,12 @@ void PairLJCutSoft::compute(const LaunchContext& ctx)
             const double t = 1 / (q * u + e.offset);
             const double g = t * (t - 1) - e.gc;
             const double h = t * t * (1 - 2 * t);
-            r.bins[e.bin] += w * (e.derivative * g + e.slope * (h - e.hc));
+            scratch[stride * chunk.slot + e.bin] += w * (e.derivative * g + e.slope * (h - e.hc));
             return {-6 * w * e.amplitude * u * h, w * e.amplitude * g};
         }
-        md::PairTerm operator()(Row r, const md::PairSite& p, const md::PairChunk& /*unused*/) const
+        md::PairTerm operator()(const Entry* coeff, const md::PairSite& p, const md::PairChunk& chunk) const
         {
-            return term(r, p.j, scales ? scales[p.entry] : 1, p.r2);
+            return term(coeff, p, scales ? scales[p.entry] : 1, chunk);
         }
     };
     const Kernel kernel{table_.data(), width_, types, rc2, view.scales, scratch_.data(), stride_};
