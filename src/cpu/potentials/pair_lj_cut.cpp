@@ -881,7 +881,7 @@ void PairLJCut::compute(const LaunchContext& ctx)
                             const double dy = static_cast<double>(simd.py[i]) - simd.py[j];
                             const double dz = static_cast<double>(simd.pz[i]) - simd.pz[j];
                             inner_.neighbors[start + kept] = j;
-                            kept += !(dx * dx + dy * dy + dz * dz > radius * radius);
+                            kept += static_cast<int>(!(dx * dx + dy * dy + dz * dz > radius * radius));
                         }
                         inner_.numneigh[i] = kept;
                     }

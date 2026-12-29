@@ -67,11 +67,15 @@ void measure(Session& s, Params... params)
     Timer timer(s, md, frame, steps);
     const auto count = [&]() -> BigInt {
         if constexpr (hills)
+        {
             return static_cast<BigInt>(biases.front().n_hills());
+        }
         else
+        {
             return std::ranges::count_if(md.mounted(), [](const auto& binding) {
                 return dynamic_cast<const HarmonicBias*>(binding.component) != nullptr;
             });
+        }
     };
     BigInt initial = 0;
     timer.set_reset([&] {
