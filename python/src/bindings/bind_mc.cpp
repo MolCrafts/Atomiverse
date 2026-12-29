@@ -619,7 +619,8 @@ void bind_mc(nb::module_& m)
     nb::class_<cpu::mc::RigidTranslateMove, cpu::Mover>(
         m, "RigidTranslateMove",
         "Select a bonded component uniformly and translate it by independent uniform "
-        "components in [-delta, delta] (run length units). Isolated atoms stay fixed.")
+        "components in [-delta, delta] (run length units). Isolated atoms stay fixed. "
+        "Use a separate instance for each live chain.")
         .def(nb::init<double>(), nb::arg("delta"))
         .def_prop_ro("delta", &cpu::mc::RigidTranslateMove::delta);
 
@@ -627,7 +628,8 @@ void bind_mc(nb::module_& m)
         m, "RigidRotateMove",
         "Select a bonded component uniformly and rotate around its mass center about "
         "an isotropic axis by a uniform angle in [-max_angle, max_angle] radians. "
-        "Supply positive masses and minimum-image bonds with no periodic winding.")
+        "Supply positive masses and minimum-image bonds with no periodic winding. "
+        "Use a separate instance for each live chain.")
         .def(nb::init<double>(), nb::arg("max_angle"))
         .def_prop_ro("max_angle", &cpu::mc::RigidRotateMove::max_angle);
 

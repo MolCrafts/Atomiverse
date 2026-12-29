@@ -40,6 +40,7 @@ class RigidMove : public Mover
     [[nodiscard]] bool consistent_(const Frame& frame, const std::vector<Vec3>& wrapped) const;
 
     Kind kind_;
+    bool active_ = false;
     double limit_;
     std::uint64_t epoch_{};
     struct Site
@@ -57,6 +58,7 @@ class RigidMove : public Mover
 } // namespace internal
 
 /// @brief Translate one uniformly selected bonded component, leaving isolated atoms fixed.
+/// Use a separate instance for each live chain.
 class RigidTranslateMove final : public internal::RigidMove
 {
   public:
@@ -71,6 +73,7 @@ class RigidTranslateMove final : public internal::RigidMove
 /// @brief Rotate one uniformly selected bonded component about its mass center.
 /// Unfolds minimum-image bonds independently of trajectory images. Supply
 /// finite positive masses on bonded sites and rings with zero lattice winding.
+/// Use a separate instance for each live chain.
 class RigidRotateMove final : public internal::RigidMove
 {
   public:

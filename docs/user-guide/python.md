@@ -2621,6 +2621,9 @@ A valid trial counts as `"displace"`, even if rejected by Metropolis.
 Use a [fixed-weight selector](../tutorial/sampling.md#translating-and-rotating-a-molecule)
 to sample both translation and orientation. These moves preserve the
 current internal geometry. Other moves in a mixture may change it.
+Give each live chain its own rigid mover, including movers inside a selector.
+The mover caches the chain's bonded components between calls to `run`.
+You can reuse it once the chain has been destroyed.
 
 ### Mixed ensembles: one move per trial
 

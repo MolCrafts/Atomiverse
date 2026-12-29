@@ -28,6 +28,8 @@ std::vector<DefaultBinding> RigidMove::default_bindings() const { return {make_b
 
 void RigidMove::build(const BuildContext& ctx)
 {
+    if (active_)
+        throw std::logic_error("Rigid move already active in a run");
     auto& frame = ctx.frame;
     const int n = frame.nlocal();
     if (!frame.has_bonded())
@@ -69,6 +71,7 @@ void RigidMove::build(const BuildContext& ctx)
         txn->reserve_rows(frame, static_cast<int>(sites_.size()));
         epoch_ = txn->connectivity_epoch();
     }
+    active_ = true;
 }
 
 void RigidMove::destroy(const DestroyContext& /*ctx*/)
@@ -77,6 +80,7 @@ void RigidMove::destroy(const DestroyContext& /*ctx*/)
     offsets_.clear();
     rows_.clear();
     epoch_ = 0;
+    active_ = false;
 }
 
 // Each breadth-first tree occupies one contiguous range. The symmetric
