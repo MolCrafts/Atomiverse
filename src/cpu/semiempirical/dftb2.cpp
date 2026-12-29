@@ -232,7 +232,6 @@ void DFTB2::prepare(const BuildContext& ctx)
 
 void DFTB2::build(const BuildContext& ctx)
 {
-    workspace_->prepare_force_3ob(ctx.frame);
     if (ctx.runtime.exec.runtime)
     {
         build_on(*ctx.runtime.exec.runtime);
@@ -241,6 +240,7 @@ void DFTB2::build(const BuildContext& ctx)
     {
         prepare(ctx);
     }
+    workspace_->prepare_force_3ob(ctx.frame);
 }
 
 void DFTB2::destroy(const DestroyContext& ctx)

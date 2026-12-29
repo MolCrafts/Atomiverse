@@ -116,13 +116,8 @@ struct DFTB2::Workspace
     std::optional<internal::Gfn1Filling> filling;
     std::vector<double> scaled;
     int pairs = -1;
-    struct RestrictedCount
-    {
-        int orbitals;
-        int occupied;
-    };
     template <class Lookup>
-    RestrictedCount restricted_count(const Frame& frame, Lookup lookup) const
+    void prepare_filling(const Frame& frame, Lookup lookup)
     {
         int n = 0;
         double electrons = -static_cast<double>(owner->charge_);
@@ -137,11 +132,7 @@ struct DFTB2::Workspace
         }
         if (electrons < 0 || electrons > 2. * n || electrons > std::numeric_limits<int>::max())
             throw std::runtime_error("DFTB2: electron count outside orbital capacity");
-        return {n, internal::dftb2::resolve_occupancy(electrons, 1).n_alpha};
-    }
-    void prepare_filling(RestrictedCount count)
-    {
-        const auto [n, occupied] = count;
+        const int occupied = internal::dftb2::resolve_occupancy(electrons, 1).n_alpha;
         if (owner->electronic_temperature_ > 0 &&
             (!filling || pairs != occupied || filling->occupations().size() != static_cast<std::size_t>(n)))
         {
@@ -218,9 +209,9 @@ struct DFTB2::Workspace
     {
         if (owner->sk_set_ != DftbSkSet::ThreeOb || frame.nlocal() == 0)
             return;
-        const auto [orbitals, occupied] = restricted_count(frame, internal::element_3ob);
-        if (!force_3ob || !force_3ob->fits(orbitals, occupied))
-            force_3ob.emplace(orbitals, occupied);
+        const int orbitals = offsets_3ob.back();
+        if (!force_3ob || !force_3ob->fits(orbitals, pairs))
+            force_3ob.emplace(orbitals, pairs);
     }
 
     std::vector<int> spin_species;
@@ -257,12 +248,12 @@ struct DFTB2::Workspace
         {
             if (owner->sk_set_ == DftbSkSet::ThreeOb && n > 0)
             {
-                prepare_filling(restricted_count(frame, internal::element_3ob));
+                prepare_filling(frame, internal::element_3ob);
                 prepare_3ob(frame);
             }
             else if (owner->electronic_temperature_ > 0 && n > 0 && owner->sk_set_ == DftbSkSet::MioSketch)
             {
-                prepare_filling(restricted_count(frame, internal::dftb2::element_row));
+                prepare_filling(frame, internal::dftb2::element_row);
             }
             // Both molecular SK sets have at most four orbitals per atom.
             owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
