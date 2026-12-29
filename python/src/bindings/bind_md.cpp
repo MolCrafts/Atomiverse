@@ -55,16 +55,19 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/profile.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
+#include "atomiverse/cpu/dynamics/berendsen.h"
 #include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/deform.h"
+#include "atomiverse/cpu/dynamics/deform_wiggle.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
 #include "atomiverse/cpu/dynamics/fix_aveforce.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
@@ -74,14 +77,18 @@
 #include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
+#include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
+#include "atomiverse/cpu/dynamics/fix_recenter.h"
 #include "atomiverse/cpu/dynamics/fix_setforce.h"
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
+#include "atomiverse/cpu/dynamics/fix_spring_tether.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
+#include "atomiverse/cpu/dynamics/fix_wall_harmonic.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/fix_wall_morse.h"
@@ -97,6 +104,8 @@
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 #include "atomiverse/cpu/dynamics/qeq.h"
+#include "atomiverse/cpu/dynamics/rigid_nvt.h"
+#include "atomiverse/cpu/dynamics/temp_rescale.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
@@ -138,6 +147,20 @@
 
 #include "atomiverse/cpu/task/task_protocol.h"
 #endif
+
+namespace ATV::python
+{
+struct ConstPotBinding
+{
+    // A new list refers to the rows entering this run. Keep its index across
+    // later chunks, even if write-back or a spatial sort changes row order.
+    static void bind_volumes(cpu::md::ConstPotBO& bo, const cpu::Frame& input, bool continued)
+    {
+        if (!bo.site_volume_.empty() && (!continued || bo.volume_rows_.empty()))
+            bo.volume_rows_ = input.meta.get(cpu::kTagIndex);
+    }
+};
+} // namespace ATV::python
 
 using namespace ATV;
 using cpu::task::MDBinding;
@@ -195,6 +218,8 @@ class MdHandle
     // Declared BEFORE `driver_`: members are destroyed in reverse declaration
     // order, so a borrowed component outlives the driver that references it.
     std::optional<cpu::md::NoseHooverNH> npt_owned_;
+    std::unique_ptr<cpu::md::Berendsen> berendsen_;
+    std::vector<std::unique_ptr<cpu::md::TempRescale>> rescale_owned_;
     std::vector<std::unique_ptr<cpu::md::FixLangevin>> langevin_owned_;
 #ifdef ATV_HAS_IO
     // Borrowed by the driver so `run()` can commit them: after a run returns
@@ -217,6 +242,15 @@ class MdHandle
     bool charging_work_ = false;
     cpu::md::MD driver_;
     std::vector<MDComponentEntry> mirror_;
+
+    static void require_conservative_dpd(const cpu::task::PairDpdParams& dpd)
+    {
+        if (dpd.gamma > 0)
+        {
+            throw std::invalid_argument("Berendsen cannot share a driver with a DPD thermostat. "
+                                        "Set gamma = 0 for conservative DPD forces.");
+        }
+    }
 
   public:
     /// @brief Refuse a configuration change once the driver has run.
@@ -248,6 +282,7 @@ class MdHandle
         require_configurable_("set_evaluator");
         driver_.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
+        water_tags_ |= std::is_same_v<Evaluator, cpu::PairE3B>;
         requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
         unmirrored_.emplace_back(name);
     }
@@ -264,6 +299,15 @@ class MdHandle
             unmirrored_coulomb_ = true;
         unmirrored_.emplace_back(name);
         driver_.set_evaluator(std::move(comp));
+    }
+
+    /// @brief Install a local selector outside the MPI task payload.
+    void set_adaptive_timestep(double xmax, int every, std::optional<double> tmin, std::optional<double> tmax,
+                               std::optional<double> emax, std::optional<int> group_mask)
+    {
+        require_configurable_("set_adaptive_timestep");
+        driver_.set_adaptive_timestep(xmax, every, tmin, tmax, emax, group_mask);
+        unmirrored_.emplace_back("adaptive timestep");
     }
 
     /// @brief Multiple-timestep rRESPA; single rank, so not mirrored into
@@ -294,6 +338,39 @@ class MdHandle
         unmirrored_.emplace_back("deform");
     }
 
+    void set_berendsen(const cpu::md::Berendsen& bath)
+    {
+        require_configurable_("set_thermostat");
+        if (berendsen_)
+            throw std::invalid_argument("Berendsen already installed");
+        for (const auto& entry : mirror_)
+        {
+            if (const auto* dpd = std::get_if<cpu::task::PairDpdParams>(&entry.params))
+                require_conservative_dpd(*dpd);
+        }
+        auto owned = std::make_unique<cpu::md::Berendsen>(bath);
+        driver_.set_thermostat_ref(*owned);
+        berendsen_ = std::move(owned);
+        unmirrored_.emplace_back("Berendsen");
+    }
+
+    void set_deform_wiggle(int axis, double amplitude, double period, bool velocity, BigInt elapsed_steps)
+    {
+        require_configurable_("set_deform");
+        using Drive = cpu::md::DeformWiggle;
+        const auto remap = velocity ? Drive::Remap::velocity : Drive::Remap::position;
+        driver_.set_observer(Drive{axis, amplitude, period, remap, elapsed_steps});
+        unmirrored_.emplace_back("deform wiggle");
+    }
+
+    void set_temp_rescale(const cpu::md::TempRescale& bath)
+    {
+        require_configurable_("set_thermostat");
+        rescale_owned_.push_back(std::make_unique<cpu::md::TempRescale>(bath));
+        driver_.set_thermostat_ref(*rescale_owned_.back());
+        unmirrored_.emplace_back("TempRescale");
+    }
+
     void set_nvt_sllod_(cpu::md::NvtSllod integrator)
     {
         require_configurable_("set_integrator");
@@ -306,13 +383,14 @@ class MdHandle
     {
         require_configurable_("set_evaluator");
         requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
-        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf> || std::is_same_v<Wall, cpu::md::FixSmdCvel>)
+        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf> || std::is_same_v<Wall, cpu::md::FixSmdCvel> ||
+                      std::is_same_v<Wall, cpu::md::FixSpringTether>)
         {
-            if (!attached_springs_.insert(&wall).second)
-                throw std::invalid_argument(wall.name() + " already attached to MD");
-            springs_.push_back(&wall);
+            attach_exclusive_(wall, wall.name());
         }
         driver_.on(ATV::md::Phase::post_force).add_ref(wall, wall.default_bindings().front().order);
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+            wall_axes_[wall.axis()] = true;
         unmirrored_.push_back(wall.name());
     }
 
@@ -321,7 +399,20 @@ class MdHandle
     void set_local_integrator_(Integrator& integrator)
     {
         require_configurable_("set_integrator");
+        if constexpr (std::is_same_v<Integrator, cpu::md::RigidNVT>)
+        {
+            if (rigid_ == &integrator)
+                return;
+            if (attached_rigid_.contains(&integrator))
+                throw std::invalid_argument("RigidNVT already attached to another MD driver");
+        }
         driver_.set_integrator_ref(integrator);
+        if constexpr (std::is_same_v<Integrator, cpu::md::RigidNVT>)
+        {
+            attached_rigid_.insert(&integrator);
+            attached_rigid_.erase(rigid_);
+            rigid_ = &integrator;
+        }
         unmirrored_.push_back(integrator.name());
     }
 
@@ -345,8 +436,10 @@ class MdHandle
 
     ~MdHandle()
     {
-        for (const auto* spring : springs_)
-            attached_springs_.erase(spring);
+        for (const auto* component : exclusive_components_)
+            attached_components_.erase(component);
+        if (rigid_)
+            attached_rigid_.erase(rigid_);
         if (electrode_solver_)
             attached_solvers_.erase(electrode_solver_);
     }
@@ -405,6 +498,10 @@ class MdHandle
                                             "registered with this MD driver");
             }
         }
+        else if constexpr (std::is_same_v<Observer, cpu::md::FixMove>)
+        {
+            attach_exclusive_(observer, "FixMove");
+        }
         unmirrored_.push_back(observer.name());
         driver_.set_observer_ref(observer);
         if constexpr (std::is_same_v<Observer, cpu::md::FixWallReflect>)
@@ -452,7 +549,7 @@ class MdHandle
         if (has_solid_)
             elsewhere = cpu::kSolidBlocks;
 #endif
-        return cpu::from_molpy_for_run(frame, driver_.units().name(), elsewhere, reflecting_);
+        return cpu::from_molpy_for_run(frame, driver_.units().name(), elsewhere, reflecting_, wall_axes_);
     }
 
     template <typename Params, typename Component>
@@ -460,6 +557,11 @@ class MdHandle
     {
         require_configurable_(setter);
         using P = std::decay_t<Params>;
+        if constexpr (std::is_same_v<P, cpu::task::PairDpdParams>)
+        {
+            if (berendsen_)
+                require_conservative_dpd(p);
+        }
         if constexpr (std::is_same_v<P, cpu::task::PairLJCutParams> ||
                       std::is_same_v<P, cpu::task::BondHarmonicParams> ||
                       std::is_same_v<P, cpu::task::AngleHarmonicParams> ||
@@ -665,38 +767,52 @@ class MdHandle
 #endif
     }
 
-    /// @brief Fix the ramp span of the Langevin thermostats and the NPT
+    /// @brief Fix the ramp span of the thermostats and the NPT
     ///        `T_stop` ramp to `[nfirst, nlast]` for every trajectory.
-    void set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    void set_run_span(BigInt nfirst, BigInt nlast)
     {
         require_configurable_("set_run_span");
-        if (!npt_owned_ && langevin_owned_.empty())
+        if (!berendsen_ && !npt_owned_ && langevin_owned_.empty() && rescale_owned_.empty())
         {
-            throw std::runtime_error("set_run_span requires a Langevin "
+            throw std::runtime_error("set_run_span requires a Berendsen, TempRescale or Langevin "
                                      "thermostat or a NoseHooverNH "
                                      "integrator");
         }
         if (nlast <= nfirst)
             throw std::invalid_argument("run span nlast must be greater than nfirst");
+        if (berendsen_)
+            berendsen_->set_run_span(nfirst, nlast);
         if (npt_owned_)
             npt_owned_->set_run_span(nfirst, nlast);
         for (auto& langevin : langevin_owned_)
             langevin->set_run_span(nfirst, nlast);
+        for (auto& bath : rescale_owned_)
+            bath->set_run_span(nfirst, nlast);
         span_fixed_ = true;
     }
 
   private:
     // Registration and teardown hold the GIL. keep_alive keeps each
     // borrowed address valid until the owning handle is destroyed.
+    inline static std::set<const cpu::md::RigidNVT*> attached_rigid_;
+    const cpu::md::RigidNVT* rigid_ = nullptr;
     inline static std::set<const cpu::Component*> attached_solvers_;
-    const cpu::Component* electrode_solver_ = nullptr;
+    cpu::Component* electrode_solver_ = nullptr;
     python::ElectrodeAttachments<cpu::ElectrodeChargeObserver> charges_;
     std::set<const cpu::Component*> electrode_observers_;
 
-    inline static std::set<const cpu::Bias*> attached_springs_;
-    std::vector<const cpu::Bias*> springs_;
+    inline static std::set<const cpu::Component*> attached_components_;
+    std::vector<const cpu::Component*> exclusive_components_;
 
-    bool span_fixed_ = false; ///< `set_run_span` chose the ramp span
+    void attach_exclusive_(const cpu::Component& component, const std::string& name)
+    {
+        if (!attached_components_.insert(&component).second)
+            throw std::invalid_argument(name + " already attached to MD");
+        exclusive_components_.push_back(&component);
+    }
+
+    bool span_pending_ = false; ///< Only setup has run on this trajectory.
+    bool span_fixed_ = false;   ///< `set_run_span` chose the ramp span
 
     /// @brief One `run()` without the launcher.
     ///
@@ -725,6 +841,8 @@ class MdHandle
                 }
             }
         }
+        if (water_tags_)
+            require_water_tags(*frame);
         if (requires_mass_ && !has_molpy_column(*frame, "atoms", "mass"))
         {
             throw std::runtime_error("FixGravity requires atoms.mass in run units. Before run(), "
@@ -741,7 +859,21 @@ class MdHandle
         }
 #endif
         cpu::Frame incoming = read_atoms_(*frame);
+        auto* bo = dynamic_cast<cpu::md::ConstPotBO*>(electrode_solver_);
+        if (bo)
+            python::ConstPotBinding::bind_volumes(*bo, incoming, continued);
         std::unique_ptr<cpu::Frame> fresh;
+        if (!span_fixed_ && (!continued || span_pending_))
+        {
+            span_pending_ = n_steps == 0;
+            if (n_steps > 0)
+            {
+                if (berendsen_)
+                    berendsen_->set_run_span(0, n_steps);
+                for (auto& bath : rescale_owned_)
+                    bath->set_run_span(0, n_steps);
+            }
+        }
         if (!continued)
         {
             // A new address: the driver tears the previous run down (it
@@ -765,7 +897,11 @@ class MdHandle
             const bool same_atoms = incoming.restore_import_order(engine.data(), static_cast<int>(engine.size()));
             *work_ = std::move(incoming);
             if (!same_atoms)
+            {
                 remember_import_order_(*work_);
+                if (bo)
+                    python::ConstPotBinding::bind_volumes(*bo, *work_, false);
+            }
         }
         cpu::Frame& target = fresh ? *fresh : *work_;
         if (fresh)
@@ -820,7 +956,9 @@ class MdHandle
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
     std::array<bool, 3> reflecting_{};
+    std::array<bool, 3> wall_axes_{};
     bool requires_mass_ = false;
+    bool water_tags_ = false;
     bool requires_velocity_ = false;
     const char* charge_reader_ = nullptr;
 };
@@ -835,6 +973,50 @@ cpu::md::GaussKind gauss_kind(const std::string& name)
         return cpu::md::GaussKind::Transverse;
     throw nb::value_error(
         ("GaussThermostat: kind must be 'kinetic', 'flow' or 'transverse', got '" + name + "'").c_str());
+}
+
+cpu::md::FixRecenter::Target recenter_target(const std::array<nb::object, 3>& target)
+{
+    using Recenter = cpu::md::FixRecenter;
+    Recenter::Target axes{};
+    for (int d = 0; d < 3; ++d)
+    {
+        const auto& value = target[d];
+        if (value.is_none())
+            continue;
+        if (nb::isinstance<nb::str>(value) && nb::cast<std::string>(value) == "INIT")
+        {
+            axes[d] = Recenter::Axis::initial;
+            continue;
+        }
+        double coordinate = 0;
+        if (nb::isinstance<nb::bool_>(value) || !nb::try_cast(value, coordinate))
+            throw std::invalid_argument("FixRecenter: use a coordinate, 'INIT' or None per axis");
+        axes[d] = coordinate;
+    }
+    return axes;
+}
+
+nb::tuple recenter_axes(const cpu::md::FixRecenter& fix)
+{
+    using Axis = cpu::md::FixRecenter::Axis;
+    nb::list axes;
+    for (const auto& axis : fix.target())
+    {
+        if (const auto* coordinate = std::get_if<double>(&axis))
+        {
+            axes.append(*coordinate);
+        }
+        else if (std::get<Axis>(axis) == Axis::initial)
+        {
+            axes.append("INIT");
+        }
+        else
+        {
+            axes.append(nb::none());
+        }
+    }
+    return nb::tuple(axes);
 }
 
 struct MdPhaseBuilder
@@ -918,11 +1100,44 @@ void bind_md(nb::module_& m)
         .def_prop_ro("dt", &cpu::md::Brownian::dt, "Timestep [time].")
         .def_prop_ro("D", &cpu::md::Brownian::D, "Diffusion coefficient [length²/time].");
 
+    using Selector = cpu::md::AdaptiveTimestep;
+    nb::class_<Selector>(m, "AdaptiveTimestep", "Read-only interval limits owned by MD.")
+        .def_prop_ro("xmax", &Selector::xmax, "Displacement limit in run length units.")
+        .def_prop_ro("every", &Selector::frequency, "Completed steps between estimates.")
+        .def_prop_ro("tmin", &Selector::tmin, "Optional lower bound in run time units.")
+        .def_prop_ro("tmax", &Selector::tmax, "Optional upper bound in run time units.")
+        .def_prop_ro("emax", &Selector::emax, "Optional work limit in run energy units.")
+        .def_prop_ro("group_mask", &Selector::group_mask, "Selection bits or None for all integrated atoms.");
+
     nb::class_<cpu::task::VelocityVerletParams>(m, "VelocityVerlet", "Symplectic velocity-Verlet integrator.")
         .def(
             "__init__",
             [](cpu::task::VelocityVerletParams* p, double dt) { new (p) cpu::task::VelocityVerletParams{dt}; },
             nb::arg("dt"), "Construct with timestep dt [time].");
+
+    nb::class_<cpu::md::RigidNVT, cpu::Component>(
+        m, "RigidNVT",
+        "Fixed-cell rigid dynamics with separate global translation and rotation chains. "
+        "Supply positive atoms.body_id values, masses and image flags for split bodies. "
+        "Attach each instance to only one live MD driver. Geometry edits preserve both chains. "
+        "Translations and cell edits that leave unwrapped offsets and velocities unchanged "
+        "preserve the body axes and momenta. "
+        "Body velocities are in ascending ID order and all outputs use run units.")
+        .def(nb::init<double, double, double, int, int, int>(), nb::arg("temperature"), nb::arg("tau"), nb::arg("dt"),
+             nb::arg("tchain") = 10, nb::arg("titer") = 1, nb::arg("order") = 3)
+        .def_prop_ro("target_temperature", &cpu::md::RigidNVT::target_temperature)
+        .def_prop_ro("tau", &cpu::md::RigidNVT::tau)
+        .def_prop_ro("dt", &cpu::md::RigidNVT::timestep)
+        .def_prop_ro("tchain", &cpu::md::RigidNVT::tchain)
+        .def_prop_ro("titer", &cpu::md::RigidNVT::titer)
+        .def_prop_ro("order", &cpu::md::RigidNVT::order)
+        .def_prop_ro("body_ids", &cpu::md::RigidNVT::body_ids)
+        .def_prop_ro("com_velocities", &cpu::md::RigidNVT::com_velocities)
+        .def_prop_ro("angular_velocities", &cpu::md::RigidNVT::angular_velocities)
+        .def_prop_ro("translational_energy", &cpu::md::RigidNVT::translational_energy)
+        .def_prop_ro("rotational_energy", &cpu::md::RigidNVT::rotational_energy)
+        .def_prop_ro("temperature", &cpu::md::RigidNVT::temperature,
+                     "Constrained kinetic temperature, subtracting three overall translations.");
 
     nb::class_<ATV::md::NvtSllodSpec>(m, "NvtSllod",
                                       "NVT SLLOD integrator at a constant engineering strain rate.\n\n"
@@ -955,10 +1170,11 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_energy", &Gravity::last_energy, "Potential energy from stored positions in run units.");
 
     using Wave = cpu::md::FixOscillatingEfield;
-    nb::class_<Wave>(m, "FixOscillatingEfield",
-                     "Uniform cosine field on charged atoms in an orthorhombic box. "
-                     "Amplitudes use run field units, the period run time units and the phase radians. "
-                     "The setters may be called between local CPU MD runs. The integrator supplies dt.")
+    nb::class_<Wave>(
+        m, "FixOscillatingEfield",
+        "Uniform cosine field on charged atoms in an orthorhombic box. "
+        "Amplitudes use run field units, the period run time units and the phase radians. "
+        "The setters may be called between local CPU MD runs. The field follows elapsed time across interval changes.")
         .def(nb::init<double, double, double, double, double, double>(), nb::arg("Ex0"), nb::arg("Ey0"), nb::arg("Ez0"),
              nb::arg("period"), nb::arg("dt"), nb::arg("phase") = 0.)
         .def("set_field", &Wave::set_field, nb::arg("Ex0"), nb::arg("Ey0"), nb::arg("Ez0"), "Set the amplitudes.")
@@ -1194,25 +1410,35 @@ void bind_md(nb::module_& m)
                      "Right minus left edge potential, also in Frame metadata.");
 
     using Joint = cpu::md::DipoleElectrodeJoint;
-    nb::class_<Joint>(m, "DipoleElectrodeJoint",
-                      "Joint electrode charges and induced dipoles. Supply beta, cutoff and "
-                      "accuracy for periodic forces and energy including work.")
-        .def(nb::init<double, std::vector<double>>(), nb::arg("eta"), nb::arg("alpha_by_type"))
-        .def(nb::init<double, std::vector<double>, double, double, double>(), nb::arg("eta"), nb::arg("alpha_by_type"),
-             nb::arg("beta"), nb::arg("cutoff"), nb::arg("accuracy"))
+    auto joint_class = nb::class_<Joint>(m, "DipoleElectrodeJoint",
+                                         "Joint electrode charges and induced dipoles. Supply beta, cutoff and "
+                                         "accuracy for neutral Ewald forces and energy including applied work. "
+                                         "Boundary.slab opens z and needs a NeighborList covering cutoff.");
+    nb::enum_<Joint::Boundary>(joint_class, "Boundary")
+        .value("conducting", Joint::Boundary::conducting)
+        .value("slab", Joint::Boundary::slab);
+    joint_class.def(nb::init<double, std::vector<double>>(), nb::arg("eta"), nb::arg("alpha_by_type"))
+        .def(nb::init<double, std::vector<double>, double, double, double, Joint::Boundary>(), nb::arg("eta"),
+             nb::arg("alpha_by_type"), nb::arg("beta"), nb::arg("cutoff"), nb::arg("accuracy"),
+             nb::arg("boundary") = Joint::Boundary::conducting)
         .def("add_electrode", &Joint::add_electrode, nb::arg("type"), nb::arg("psi"))
         .def("total_charge", &Joint::total_charge)
-        .def("set_thole", &Joint::set_thole, nb::arg("a"), "Set the dimensionless Thole damping > 0.")
+        .def("set_thole", &Joint::set_thole, nb::arg("a"), "Set the dimensionless Thole damping (zero disables it).")
         .def("set_convergence", &Joint::set_convergence, nb::arg("tol"), nb::arg("dipole_tol") = nb::none(),
-             "Set the relative tolerance of the outer iteration. The dipole solve follows it unless dipole_tol is "
-             "given.")
+             "Bound absolute changes in charge [e] and dipole [e·Å]. The inner dipole tolerance defaults to tol. "
+             "Direct Ewald uses tol for both potential and field stationarity errors.")
         .def("set_max_iter", &Joint::set_max_iter, nb::arg("max_iter"), nb::arg("dipole_max_iter") = nb::none(),
              "Set the limit of the outer iteration. The dipole solve gets twice as many unless dipole_max_iter is "
              "given.")
         .def("set_electroneutrality", &Joint::set_electroneutrality, nb::arg("on"),
-             "Project the total electrode charge to zero.")
+             "Project electrode charge to zero in finite mode. Ewald always neutralizes the entire system.")
         .def("set_xy_image_range", &Joint::set_xy_image_range, nb::arg("range"),
              "Sum this many periodic images on each side along x and y.")
+        .def_prop_ro("boundary", &Joint::boundary, "Ewald boundary, or None for the finite-cell iteration.")
+        .def("set_rebuild_matrix_every_step", &Joint::set_rebuild_matrix_every_step, nb::arg("rebuild"),
+             "Enable for moving electrodes with the two-argument constructor. The periodic solve always rebuilds.")
+        .def_prop_ro("rebuild_matrix_every_step", &Joint::rebuild_matrix_every_step,
+                     "Whether to rebuild the minimum-image electrode matrix each step (default False).")
         .def_prop_ro("thole_a", &Joint::thole_a)
         .def_prop_ro("tol", &Joint::tol)
         .def_prop_ro("dipole_tol", &Joint::dipole_tol)
@@ -1241,6 +1467,21 @@ void bind_md(nb::module_& m)
              "Neutral xy-periodic slab with open z. Width and split in inverse "
              "Å, minimum real radius in Å, dimensionless Gaussian tail. "
              "Includes all electrostatics.")
+        .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
+             nb::arg("site_density"),
+             "Set Thomas–Fermi screening length [Å] and common site density [1/Å³]. "
+             "Replaces site volumes. Both values must be finite and nonnegative. Positive length requires positive "
+             "density.")
+        .def("set_thomas_fermi", nb::overload_cast<double, std::vector<double>>(&BO::set_thomas_fermi), nb::arg("l_tf"),
+             nb::arg("site_volume"),
+             "Set Thomas–Fermi screening length [Å] and static volumes [Å³] in owned input-row order. "
+             "Replaces the common density. Each new list follows the tags entering the next run, even on a reused "
+             "Frame. "
+             "Zero length disables screening. For positive length, run checks the list size and "
+             "requires finite positive volumes on electrode rows only.")
+        .def_prop_ro("l_tf", &BO::l_tf, "Screening length [Å], zero for a perfect metal.")
+        .def_prop_ro("site_density", &BO::site_density, "Common site density [1/Å³], zero with per-site volumes.")
+        .def_prop_ro("site_volume", &BO::site_volume, "Volume snapshot [Å³] in input order, empty with common density.")
         .def("set_field", &MdHandle::set_electrode_field, nb::arg("Ex"), nb::arg("Ey"), nb::arg("Ez"),
              "Set the uniform field for the charge solve before MD.set_observer (V/Å in metal units). "
              "For the applied force qE also register MD.set_evaluator(atv.md.FixEfield(Ex, Ey, Ez)) once. "
@@ -1248,6 +1489,11 @@ void bind_md(nb::module_& m)
         .def_prop_ro("Ex", &BO::Ex, "Charge-solve field along x [run electric field].")
         .def_prop_ro("Ey", &BO::Ey, "Charge-solve field along y [run electric field].")
         .def_prop_ro("Ez", &BO::Ez, "Charge-solve field along z [run electric field].")
+        .def("set_xy_image_range", &BO::set_xy_image_range, nb::arg("range"),
+             "Sum this many images on each side along x and y. Zero (default) uses the minimum image. "
+             "Changing the range refreshes charges and forces at the start of the next run. "
+             "The open-z Ewald slab accepts only zero and retains its own periodic sum.")
+        .def_prop_ro("xy_image_range", &BO::xy_image_range, "Half-range of the explicit xy image sum in cells.")
         .def_prop_ro("last_matrix", &BO::last_matrix,
                      "Row-major slab elastance in ascending tag order, run "
                      "energy/charge².")
@@ -1450,6 +1696,32 @@ void bind_md(nb::module_& m)
             "CPU and CUDA, the random force uses the integrator's published "
             "timestep (full VelocityVerlet step or outer rRESPA step). dt "
             "applies only if no timestep is published.");
+
+    nb::class_<cpu::md::Berendsen>(
+        m, "Berendsen",
+        "Weakly couple all velocities to a fixed or ramped target after each completed step. "
+        "Positive tau and dt use run time units. Temperatures use run temperature units. "
+        "Heat removed accumulates in thermostat_energy. This bath suppresses kinetic fluctuations.")
+        .def(nb::init<double, double, double, std::optional<double>>(), nb::arg("T_start"), nb::arg("tau"),
+             nb::arg("dt"), nb::arg("T_stop") = nb::none())
+        .def_prop_ro("T_start", &cpu::md::Berendsen::T_start)
+        .def_prop_ro("T_stop", &cpu::md::Berendsen::T_stop)
+        .def_prop_ro("tau", &cpu::md::Berendsen::tau)
+        .def_prop_ro("dt", &cpu::md::Berendsen::dt);
+
+    nb::class_<cpu::md::TempRescale>(
+        m, "TempRescale",
+        "Rescale all velocities every N completed steps outside an inclusive temperature window. "
+        "Use MD(device='cpu') and set MD.set_run_span before splitting a ramp. Heat removed accumulates in "
+        "thermostat_energy. At setup and after each step, conserved includes potential, kinetic and bath energy.")
+        .def(nb::init<BigInt, double, double, double, double>(), nb::arg("every"), nb::arg("T_start"),
+             nb::arg("T_stop"), nb::arg("window"), nb::arg("fraction"),
+             "Targets and window use run temperature units. The positive fraction is dimensionless.")
+        .def_prop_ro("every", &cpu::md::TempRescale::every)
+        .def_prop_ro("T_start", &cpu::md::TempRescale::T_start)
+        .def_prop_ro("T_stop", &cpu::md::TempRescale::T_stop)
+        .def_prop_ro("window", &cpu::md::TempRescale::window)
+        .def_prop_ro("fraction", &cpu::md::TempRescale::fraction);
 
     nb::class_<cpu::task::FixCsvrParams>(m, "CSVR", "Bussi canonical-sampling velocity-rescale thermostat.")
         .def(
@@ -1658,7 +1930,7 @@ void bind_md(nb::module_& m)
                                               "identity columns the frame carries (force-field type as `type_id`, "
                                               "species as `atomic_number`; an absent one stays absent), the cell, "
                                               "the energies/virial in the frame metadata, the step and — with an "
-                                              "integrator — time = step*dt [time]. The step is the number of "
+                                              "integrator — elapsed time [time]. The step is the number of "
                                               "completed MD steps and the frame is the state after exactly that many "
                                               "steps: a run() of n steps at every=k records steps 0, k, 2k, ..., up "
                                               "to and including n. Rows are in ascending tag order. Read it back "
@@ -1711,6 +1983,48 @@ void bind_md(nb::module_& m)
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver(); },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Move = cpu::md::FixMove;
+    nb::class_<Move>(m, "FixMove",
+                     "Prescribe one type's motion with MD.set_observer. The integrator supplies dt. "
+                     "FixMove clears forces on that type during post_force, retaining interaction energy and virial. "
+                     "Do not combine with Langevin. Its later drag and noise change the prescribed velocity "
+                     "in the final Verlet kick. "
+                     "Reuse the same driver and Frame to continue from the original unwrapped positions.")
+        .def(nb::init<double, double, double, int, double>(), nb::arg("vx"), nb::arg("vy"), nb::arg("vz"),
+             nb::arg("type_id"), nb::arg("dt"), "Translate at constant velocity [length/time].")
+        .def(nb::init<std::array<double, 3>, std::array<double, 3>, double, int, double>(), nb::arg("point"),
+             nb::arg("axis"), nb::arg("period"), nb::arg("type_id"), nb::arg("dt"),
+             "Rotate right-handed around the line through point [length] along axis, once per period [time].")
+        .def_prop_ro("vx", &Move::vx)
+        .def_prop_ro("vy", &Move::vy)
+        .def_prop_ro("vz", &Move::vz)
+        .def_prop_ro("point", &Move::point)
+        .def_prop_ro("axis", &Move::axis, "Normalized rotation axis.")
+        .def_prop_ro("period", &Move::period)
+        .def_prop_ro("type_id", &Move::type_id)
+        .def_prop_ro("timestep", &Move::timestep)
+        .def_prop_ro("last_z", &Move::last_z, "First selected atom's unwrapped z after drift [length].");
+    md.def("set_observer", &MdHandle::set_local_observer_<Move>, nb::arg("comp"), nb::keep_alive<1, 2>());
+
+    using Recenter = cpu::md::FixRecenter;
+    nb::class_<Recenter>(m, "FixRecenter",
+                         "Translate positions after drift in local Verlet. Each target is a run length, "
+                         "'INIT' (initial unwrapped center of mass) or None (no shift). Positive masks "
+                         "select atoms sharing any bit in atoms.group_mask. Measure all atoms by default "
+                         "and move the measured group unless shift_mask is given.")
+        .def(
+            "__init__",
+            [](Recenter* self, const std::array<nb::object, 3>& target, std::optional<int> group_mask,
+               std::optional<int> shift_mask) { new (self) Recenter(recenter_target(target), group_mask, shift_mask); },
+            nb::arg("target"), nb::arg("group_mask") = nb::none(), nb::arg("shift_mask") = nb::none())
+        .def_prop_ro("target", &recenter_axes, "Requested x, y, z targets as run lengths, 'INIT' or None.")
+        .def_prop_ro("group_mask", &Recenter::group_mask, "Measured group bits, or None for all atoms.")
+        .def_prop_ro("shift_mask", &Recenter::shift_mask,
+                     "Translated group bits, or None if omitted or equal to group_mask.")
+        .def_prop_ro("com", &Recenter::com, "Latest unwrapped center before translation in run length units.")
+        .def_prop_ro("shift", &Recenter::shift, "Latest translation in run length units.")
+        .def_prop_ro("distance", &Recenter::distance, "Euclidean length of the translation in run units.");
+    md.def("set_observer", &MdHandle::set_local_observer_<Recenter>, nb::arg("comp"), nb::keep_alive<1, 2>());
     using Reflect = cpu::md::FixWallReflect;
     nb::class_<Reflect>(m, "FixWallReflect",
                         "Reflect owned atoms after drift on a nonperiodic axis (0/1/2). "
@@ -1800,6 +2114,27 @@ void bind_md(nb::module_& m)
         .def_prop_ro("device", [](const Spring&) { return "cpu"; })
         .def_prop_ro("last_energy", &Spring::last_energy, "Spring energy in run units.");
     md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"), nb::keep_alive<1, 2>());
+    using Tether = cpu::md::FixSpringTether;
+    nb::class_<Tether>(m, "FixSpringTether",
+                       "Restrain the unwrapped center of mass in single-rank Verlet. "
+                       "Register each spring once with MD.set_evaluator. "
+                       "Use a separate instance for each live MD driver. "
+                       "K is energy/length². anchor and r0 are lengths. None excludes an axis. "
+                       "Match any shared bit in atoms.group_mask or omit group_mask for all atoms. "
+                       "The radius has a floor of 1e-10 in run units. No virial is added.")
+        .def(nb::init<double, std::array<std::optional<double>, 3>, double, std::optional<int>>(), nb::arg("K"),
+             nb::arg("anchor"), nb::arg("r0") = 0., nb::arg("group_mask") = nb::none())
+        .def_prop_ro("device", [](const Tether&) { return "cpu"; })
+        .def_prop_ro("K", &Tether::stiffness)
+        .def_prop_ro("anchor", &Tether::anchor)
+        .def_prop_ro("r0", &Tether::r0)
+        .def_prop_ro("group_mask", &Tether::group_mask)
+        .def_prop_ro("com", &Tether::com, "Unwrapped center of mass [length].")
+        .def_prop_ro("force", &Tether::force, "Total force on the group [energy/length].")
+        .def_prop_ro("reaction", &Tether::reaction, "Force on the support [energy/length].")
+        .def_prop_ro("signed_force", &Tether::signed_force, "Force magnitude, negative in compression [energy/length].")
+        .def_prop_ro("last_energy", &Tether::last_energy, "Spring energy in run units.");
+    md.def("set_evaluator", &MdHandle::set_wall<Tether>, nb::arg("spring"), nb::keep_alive<1, 2>());
     using Region = cpu::md::FixWallRegion;
     nb::class_<Region>(m, "FixWallRegion",
                        "Single-rank harmonic wall about center. Omit axis for a sphere or choose 0/1/2 "
@@ -1828,7 +2163,19 @@ void bind_md(nb::module_& m)
         nb::class_<Wall> wall(m, name,
                               "Fixed planar wall in run units. Axis 0/1/2, "
                               "side -1 low or +1 high.");
-        if constexpr (std::is_same_v<Wall, cpu::md::FixWallMorse>)
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        {
+            wall.def(nb::init<int, int, double, double, double>(), nb::arg("axis"), nb::arg("side"),
+                     nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("cutoff"),
+                     "Repel atoms with energy epsilon * (cutoff - d)^2 for 0 < d < cutoff. "
+                     "Use lengths for wall_pos and cutoff and energy/length² for epsilon.")
+                .def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).")
+                .def_prop_ro("side", &Wall::side, "Low (-1) or high (+1) face.")
+                .def_prop_ro("wall_pos", &Wall::wall_pos, "Plane coordinate in run length units.")
+                .def_prop_ro("epsilon", &Wall::epsilon, "Quadratic coefficient in energy/length².")
+                .def_prop_ro("cutoff", &Wall::cutoff, "Distance from the plane where repulsion ends.");
+        }
+        else if constexpr (std::is_same_v<Wall, cpu::md::FixWallMorse>)
         {
             wall.def(nb::init<int, int, double, double, double, double, double>(), nb::arg("axis"), nb::arg("side"),
                      nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("alpha"), nb::arg("r0"), nb::arg("cutoff"),
@@ -1850,10 +2197,16 @@ void bind_md(nb::module_& m)
             wall.def_prop_ro("device", [](const Wall&) { return "cpu"; });
             md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"), nb::keep_alive<1, 2>());
         }
-        md.def(
-            "set_observer", [](MdHandle& self, Wall& face) { self.set_local_observer_(face); }, nb::arg("comp"),
-            nb::keep_alive<1, 2>());
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        {
+            md.def("set_observer", &MdHandle::set_wall<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
+        }
+        else
+        {
+            md.def("set_observer", &MdHandle::set_local_observer_<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
+        }
     };
+    bind_wall.operator()<cpu::md::FixWallHarmonic>("FixWallHarmonic");
     bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
     bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
     bind_wall.operator()<cpu::md::FixWallMorse>("FixWallMorse");
@@ -1874,6 +2227,15 @@ void bind_md(nb::module_& m)
         .def(
             "capture_stats", [](const MdHandle& self) { return capture_stats_dict(self.driver().capture_stats()); },
             "Capture-buffer accounting of the driver's last run.")
+        .def("set_adaptive_timestep", &MdHandle::set_adaptive_timestep, nb::arg("xmax"), nb::kw_only(),
+             nb::arg("every") = 1, nb::arg("tmin") = nb::none(), nb::arg("tmax") = nb::none(),
+             nb::arg("emax") = nb::none(), nb::arg("group_mask") = nb::none(),
+             "Limit the upcoming Verlet interval by predicted displacement and optional work.")
+        .def_prop_ro(
+            "adaptive_timestep", [](const MdHandle& self) { return self.driver().adaptive_timestep(); },
+            nb::rv_policy::reference_internal)
+        .def_prop_ro("timestep", [](const MdHandle& self) { return self.driver().timestep(); })
+        .def_prop_ro("time", [](const MdHandle& self) { return self.driver().time(); })
         .def(
             "set_respa",
             [](MdHandle& self, std::vector<int> loop, const std::map<std::string, int>& levels) {
@@ -1922,6 +2284,8 @@ void bind_md(nb::module_& m)
             },
             nb::arg("comp"), "NVT SLLOD. Not mirrored into the MPI task payload.")
         .def("set_deform", &MdHandle::set_deform, nb::arg("mode"), nb::arg("rate"), nb::arg("dt"), nb::arg("axis") = 0)
+        .def("set_deform_wiggle", &MdHandle::set_deform_wiggle, nb::arg("axis"), nb::arg("amplitude"),
+             nb::arg("period"), nb::arg("velocity"), nb::arg("elapsed_steps"))
         .def(
             "set_barostat",
             [](MdHandle& self, const cpu::task::BerendsenBarostatParams& p) {
@@ -1954,10 +2318,16 @@ void bind_md(nb::module_& m)
                     cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed, p.types, cpu::task::csvr_bias(p.bias)});
             },
             nb::arg("comp"), "Set the thermostat (CSVR).")
+        .def("set_thermostat", &MdHandle::set_berendsen, nb::arg("comp"),
+             "Install a whole-system Berendsen thermostat for a local run.")
+        .def("set_thermostat", &MdHandle::set_temp_rescale, nb::arg("comp"),
+             "Install a deterministic TempRescale thermostat for a local run.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::Brownian>, nb::arg("comp"),
              nb::keep_alive<1, 2>(), "Borrow a Brownian integrator for a local run.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::NVELimit>, nb::arg("comp"),
              nb::keep_alive<1, 2>(), "Borrow a displacement-limited Verlet integrator.")
+        .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::RigidNVT>, nb::arg("comp"),
+             nb::keep_alive<1, 2>(), "Borrow a rigid-body integrator for local fixed-cell MD.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::GearPC>, nb::arg("comp"),
              nb::keep_alive<1, 2>(),
              "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
@@ -2031,10 +2401,26 @@ void bind_md(nb::module_& m)
     // registered from `evaluator_setters.h`, the one place that knows the
     // eighteen force sources, because `Minimize` exposes the very same names.
     md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PimInducedDipole& term) { self.set_local_evaluator(term, "PimInducedDipole", true); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
         "set_evaluator", [](MdHandle& self, cpu::StillingerWeber& term) { self.set_local_evaluator(term, "sw"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
+        "set_evaluator", [](MdHandle& self, cpu::AGNI& term) { self.set_local_evaluator(term, "agni"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::ADP& term) { self.set_local_evaluator(term, "adp"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::ReaxFFBonds& term) { self.set_local_evaluator(term, "reaxff/bonds"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
         "set_evaluator", [](MdHandle& self, cpu::Tersoff& term) { self.set_local_evaluator(term, "tersoff"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::PairLJPirani& pair) { self.set_local_evaluator(pair, "lj/pirani"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairMieCut& pair) { self.set_local_evaluator(pair, "mie/cut"); },
@@ -2044,6 +2430,9 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairSDK& pair) { self.set_local_evaluator(pair, "lj/spica"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::PairE3B& pair) { self.set_local_evaluator(pair, "e3b"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",
@@ -2159,7 +2548,7 @@ void bind_md(nb::module_& m)
         .def(
             "build", [](MdHandle& self) { self.driver().build(); }, "Compile the execution plan.")
         .def("set_run_span", &MdHandle::set_run_span, nb::arg("nfirst"), nb::arg("nlast"),
-             "Fix the Langevin / NoseHooverNH T_stop ramp to [nfirst, "
+             "Fix the Berendsen / TempRescale / Langevin / NoseHooverNH T_stop ramp to [nfirst, "
              "nlast] completed steps for a trajectory of several run() "
              "calls.")
         .def("run", &MdHandle::run, nb::arg("frame"), nb::arg("n_steps"),

@@ -193,6 +193,11 @@ void DensityBuilder::extract(const PWWorkspace& ws, xt::xarray<std::complex<AccR
     AccReal inv_nr = static_cast<AccReal>(1) / static_cast<AccReal>(ws.nr);
     for (int ig = 0; ig < ws.n_g; ++ig)
     {
+        if (!below_nyquist(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny, nz))
+        {
+            rho_out[ig] = 0;
+            continue;
+        }
         bool conj = false;
         const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny, nz, conj);
         if (idx >= 0 && idx < nc)

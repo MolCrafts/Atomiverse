@@ -9,6 +9,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 
 using namespace ATV;
@@ -37,6 +38,11 @@ TEST(FrameInputSnapshot, ChangesIgnoresOutputsAndReportsNumericalInputs)
     cpu::FrameInputSnapshot snapshot;
     snapshot.capture(frame, cpu::FrameInputSnapshot::state_input);
     frame.span(kAtom_fx)[0] = 99;
+    for (const auto& key : cpu::kAtomInducedDipole)
+    {
+        frame.block(key.block).insert(key.key, cpu::kInducedDipoleColumn);
+        frame.span(key)[0] = 1;
+    }
     frame.meta.get(kEnergy) = -99;
     EXPECT_EQ(snapshot.changes(frame, cpu::FrameInputSnapshot::state_input), InputChange::None);
     frame.span(kAtom_x)[0] += .2;

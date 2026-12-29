@@ -28,7 +28,7 @@ inline ATV::cpu::Frame hydrogen_chain(int atoms)
         frame.span(kAtom_y)[i] = 0.;
         frame.span(kAtom_z)[i] = i % 2 * (i < 2 ? 1.10 : 0.74);
     }
-    frame.box = cpu::Box::cubic(std::max(70., 1.5 * atoms + 20.));
+    frame.box = cpu::Box::cubic(std::max({70., 1.5 * atoms + 20., 2. * atoms}));
     return frame;
 }
 

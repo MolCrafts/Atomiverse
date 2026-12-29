@@ -5,6 +5,7 @@ from ._binding import _cpp, has_domain, require_domain
 require_domain(__name__, "path")
 
 __all__ = [
+    "OPES1D",
     "AngleCV",
     "DihedralCV",
     "DistanceCV",
@@ -19,6 +20,7 @@ DihedralCV = _cpp.DihedralCV
 RmsdCV = _cpp.RmsdCV
 HarmonicBias = _cpp.HarmonicBias
 Metadynamics1D = _cpp.Metadynamics1D
+OPES1D = _cpp.OPES1D
 
 if has_domain("md"):
     ABF = _cpp.ABF

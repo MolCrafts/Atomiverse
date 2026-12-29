@@ -10,6 +10,21 @@ TEST(XDM, ConstructorRejectsMissingOrInvalidReferences)
     EXPECT_THROW(XDM(BasisSet::STO3G, 1, 1, {}), std::invalid_argument);
     EXPECT_THROW(XDM(BasisSet::STO3G, 1, 1, {{1, 0, 1, {{1, 0, 0, 0}}}}), std::invalid_argument);
 }
+TEST(XDM, ConstructorValidatesNativeParameters)
+{
+    EXPECT_NO_THROW(XDM(BasisSet::STO3G, 0.754, 1.102));
+    EXPECT_THROW(XDM(BasisSet::Pople631G, 0.754, 1.102), std::invalid_argument);
+    EXPECT_THROW(XDM(BasisSet::STO3G, 0.754, 0), std::invalid_argument);
+}
+TEST(XDM, CalcEnergyRejectsUnsupportedElement)
+{
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 6;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
+    SlaterDeterminant det(xt::zeros<double>({5, 3}), RealVector{-1., -0.5, -0.1}, RealVector{1., 1., 1.}, 3);
+    XDM xdm(BasisSet::STO3G, 0.754, 1.102);
+    EXPECT_THROW(xdm.calc_energy(frame, det), std::invalid_argument);
+}
 TEST(XDM, RunRejectsInvalidDeterminants)
 {
     cpu::Frame f(2);

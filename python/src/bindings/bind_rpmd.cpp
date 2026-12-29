@@ -201,14 +201,27 @@ void bind_rpmd(nb::module_& m)
     nb::class_<RpmdBead> bead(m, "_RpmdBead");
     python::bind_path_evaluators(bead);
     nb::class_<H>(m, "Rpmd", nb::type_slots(python::path_gc_slots<H>()),
-                  "Physical-mass microcanonical dynamics of a "
+                  "Physical-mass dynamics of a "
                   "ring. Temperature sets spring frequencies. k_external "
                   "selects an exact isotropic trap.")
         .def(nb::init<int, double, double, double, const std::optional<std::string>&>(), nb::arg("n_beads"),
              nb::arg("temperature"), nb::arg("dt"), nb::arg("k_external") = 0., nb::arg("units") = nb::none())
+        .def(
+            "set_local_pile",
+            [](H& h, double tau_centroid, std::uint64_t seed) {
+                h.require_idle();
+                h.driver.set_local_pile(tau_centroid, seed);
+            },
+            nb::arg("tau_centroid"), nb::arg("seed") = 1,
+            "Enable local PILE before the first run with a fast or slow evaluator. "
+            "The centroid relaxation time uses run time units. All beads are thermostatted.")
+        .def_prop_ro("tau_centroid", [](const H& h) { return h.driver.tau_centroid(); })
+        .def_prop_ro("pile_seed", [](const H& h) { return h.driver.pile_seed(); })
         .def("initialize", &H::initialize, nb::arg("beads"),
-             "Copy distinct initial bead Frames. For periodic rings supply ix, "
-             "iy, iz on every bead or omit all three for shortest links.")
+             "Copy distinct initial bead Frames. Omit the box for a nonperiodic ring or use "
+             "the same fixed, fully periodic box on every bead. Supply ix, iy, iz to set q = r + H @ image "
+             "even for zero images or long links. Omit all three to infer unique shortest "
+             "Cartesian links from bead zero. Ties and winding require explicit images.")
         .def(
             "set_evaluator", [](H& h, nb::object value) { h.set_fast("set_evaluator", std::move(value)); },
             nb::arg("evaluator"),
@@ -230,7 +243,8 @@ void bind_rpmd(nb::module_& m)
             [](H& h, nb::object value, int contracted) { h.set_slow("set_neighbor", std::move(value), contracted); },
             nb::arg("comp"), nb::arg("contracted_beads"), "Install the neighbor list of the slow pair evaluators.")
         .def("run", &H::run, nb::arg("frame"), nb::arg("steps"),
-             "Write centroid positions, velocities and mean forces. Continue "
+             "Average unwrapped positions, velocities and physical forces. Write wrapped "
+             "centroid positions and image counters. Continue "
              "on the same unchanged Frame.")
         .def(
             "bead",
