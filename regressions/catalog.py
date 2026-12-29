@@ -334,6 +334,41 @@ def _neb_dimer():
     )
 
 
+def _neb_evaluators(frame, _want):
+    # Every translated copy follows the same local path. The spring lengths
+    # scale as sqrt(N) and each copy's tangent block as 1/sqrt(N).
+    centers = frame["atoms"]["x"] + 1.0
+    y0 = frame["atoms"]["y"] - 0.25
+
+    def well(f):
+        atoms = f["atoms"]
+        x = atoms["x"] - centers
+        f.meta["energy"] = float(np.sum((x**2 - 1) ** 2))
+        atoms["fx"] = 4 * x * (1 - x**2)
+        atoms["fy"] = atoms["fz"] = np.zeros_like(x)
+
+    def confinement(f):
+        atoms = f["atoms"]
+        y = atoms["y"] - y0
+        f.meta["energy"] = float(np.sum(y**2))
+        atoms["fy"] = -2 * y
+        atoms["fx"] = atoms["fz"] = np.zeros_like(y)
+
+    tail = []
+    for x in (-0.5, 0.125, 0.75, 1.0):
+        image = frame.copy()
+        image["atoms"]["x"] = centers + x
+        tail.append(image)
+    band = atv.path.NEB(tail[-1], tail[:-1], 2.0, climb_after=0)
+    band.set_evaluator(well)
+    band.set_evaluator(confinement)
+    band.run(frame, 1)
+    peak = band.images[band.climbing_image]
+    frame.meta["energy"] = peak.meta["energy"]
+    for key in ("fx", "fy", "fz"):
+        frame["atoms"][key] = peak["atoms"][key].copy()
+
+
 def _neb_initial_band(frame, want):
     # Each copy follows the same path about its own center. Doubling the
     # system scales distances by sqrt(2) and each tangent block by 1/sqrt(2).
@@ -771,6 +806,7 @@ METHODS = [
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("pme", salt, ionic(lambda: atv.longrange.KSpacePME(0.7, 0.35, 6)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-4),
     Method("pppm", salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
+    Method("neb-evaluators", lambda: System(np.array([1]), np.array([[9., 10., 10.]]), np.eye(3) * 20, "metal"), _neb_evaluators, frozenset({SIZE}), ("ATV_BUILD_PATH",)),
     Method("neb-initial-band", _neb_dimer, _neb_initial_band, frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("pppm-charge-subset", sparse_salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7, charge_threshold=0.125)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
     # semiempirical methods

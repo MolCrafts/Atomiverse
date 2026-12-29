@@ -24,6 +24,7 @@ montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.rmsd-metadynamics,sampling/well-tempered-metad-1d
+path.neb-evaluators,optimization/ci-neb
 path.neb-initial-band,optimization/neb-prescribed-initial-band
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid

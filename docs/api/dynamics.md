@@ -453,12 +453,29 @@ This nonempty sequence of Frames runs from the first interior image to
 the last. The total count is `len(interior_images) + 2`. Construction
 snapshots the final Frame and any supplied interiors.
 
-Call `set_evaluator` with one `atv.potentials.bond.Harmonic` or
-`atv.potentials.bond.Class2`, then `run(initial_frame, max_iter)`.
+Each `set_evaluator(evaluator)` adds a term to every image. Supply at least
+one term before `run(initial_frame, max_iter)`. Combine
+`atv.potentials.bond.Harmonic`, `atv.potentials.bond.Class2` (with
+`ATV_BUILD_CLASS2`), `atv.potentials.pair.LJCut` and Python callables.
+For pair terms call `set_neighbor(atv.neighbor.NeighborList(cutoff, skin))`
+once. The cutoff must cover every pair cutoff, independent of the skin.
+
+After native evaluation each callable receives its own fresh copy of the
+initial Frame at the continuous image coordinates. Write a finite scalar
+`frame.meta["energy"]` and all three finite force columns `fx`, `fy`, `fz`
+in Frame units. Optionally set `frame.meta["stress"]` to the extensive
+virial in xx, yy, zz, xy, xz, yz order. Preserve coordinates, atom
+identities, row order and units. Return values are ignored.
+The band sums energies, forces and virials before projection. Callback
+energy contributes only to `energy`. The native shares `energy_pair` and
+`energy_bond` retain their physical values on each image.
+
 All Frames need the same nonempty set of unique atom tags, declared units
 (including any reduced reference), cell and periodicity. Atom types and
 species must agree by tag wherever supplied, including column presence.
-Supply only bonds, with the same tag pairs, types and multiplicities.
+Bonds are optional unless a bond term is registered. Absent and empty
+bond tables are equivalent. Match bond tag pairs, types and multiplicities.
+Angles, dihedrals and impropers are unsupported.
 Rows and bond orientations may differ. The initial Frame provides the
 common state and output tag order.
 
@@ -473,7 +490,9 @@ images have equal energies or the weighted displacements cancel.
 
 To anchor a substrate, put the same scalar int32 `atoms.fixed` on all
 Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
-must be finite and bit-identical. Use one rank, a fixed cell and at least
+must be finite and bit-identical. With a neighbor list, locked positions
+must also be unchanged by wrapping into the cell.
+Use one rank, a fixed cell and at least
 one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
 the tangent, spring distances, L-BFGS history and force criterion.
 Energies include every atom. Locked rows have zero projected force.

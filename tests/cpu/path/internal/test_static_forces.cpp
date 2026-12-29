@@ -47,6 +47,26 @@ class Counter final : public cpu::Potential
     void destroy(const cpu::DestroyContext& /*ctx*/) override { --live; }
 };
 
+TEST(StaticForces, EvaluateReplacesStaleEnergyShares)
+{
+    StaticForces forces;
+    forces.set_neighbor(cpu::NeighborList<>{2.5, .1});
+    cpu::PairLJCut pair{1, 1, 2.5};
+    pair.set_energy_shift(false);
+    forces.set_evaluator(std::move(pair));
+    auto f = lj_pair(1, 3);
+    f.meta.get(kEnergyBond) = 3;
+    f.meta.get(kEnergyPair) = 4;
+    StaticForces::Session session(forces, f);
+    forces.evaluate(f);
+    // Unshifted 12-6 law at r = 2 sigma, epsilon = 1.
+    constexpr double energy = 4.0 / 64 * (1.0 / 64 - 1);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), energy);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergyPair), energy);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergyBond), 0);
+    session.close();
+}
+
 TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild)
 {
     StaticForces forces;
