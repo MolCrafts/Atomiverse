@@ -89,7 +89,7 @@ stress and frozen-Hamiltonian analyses are unavailable for PAW.
 Gamma phonons also exclude NLCC. Use ``DfptPhonon().compute(pw, frame)``
 for signed frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
 Choose fixed occupations or restricted ``gaussian`` or ``methfessel_paxton``
-(order 1) and converge ``set_extra_bands`` at the chosen width in Ry.
+(orders 1–3) and converge ``set_extra_bands`` at the chosen width in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``calc_energy`` preserves force columns;

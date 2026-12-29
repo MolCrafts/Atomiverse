@@ -890,6 +890,18 @@ def paw_cutoff():
         yield f"{cutoff} Ry", frame.meta["energy"]
 
 
+def pw_mp3():
+    upf = Path(__file__).resolve().parents[1] / "tests/data/pw/Si_lda_nc.upf"
+    method = atv.pw.PW(potentials=[atv.pw.UpfPseudopotential(str(upf))], ecut_ry=10, xc="LSDA")
+    method.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True, time_reversal=False))
+    method.set_smearing("methfessel_paxton", width_ry=0.15, order=3)
+    method.set_extra_bands(16)
+    method.set_grid([24] * 3)
+    method.set_convergence(1e-10)
+    method.set_max_iter(200)
+    return method
+
+
 def _pw(frame, want):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 
@@ -1403,6 +1415,7 @@ METHODS = [
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
     # plane waves
+    Method("mp3", silicon_cell, evaluator(pw_mp3), frozenset({FORCE}), ("ATV_BUILD_PW",)),
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),

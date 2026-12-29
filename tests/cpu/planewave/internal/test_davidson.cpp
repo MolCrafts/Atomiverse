@@ -70,6 +70,25 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes)
 }
 } // namespace
 
+TEST(DavidsonSolver, SolveFrozenRejectsAnIncompleteRitzBlock)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    std::vector<double> reference;
+    cpu::linalg::CplxMatrix eigenvectors;
+    cpu::linalg::eigh_hermitian(exact, reference, eigenvectors);
+    // A single expansion cannot converge the two requested states.
+    DavidsonSolver solver(2, 1e-11, 1);
+    solver.prepare(ws);
+    EXPECT_THROW(solver.solve_frozen(ws), std::runtime_error);
+    DavidsonSolver full(2, 1e-11, 1, true);
+    full.prepare(ws);
+    full.solve_frozen(ws);
+    EXPECT_NEAR(ws.eigenvalues[0], reference[0], 1e-11);
+    EXPECT_NEAR(ws.eigenvalues[1], reference[1], 1e-11);
+}
+
 TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair)
 {
     PWWorkspace ws;

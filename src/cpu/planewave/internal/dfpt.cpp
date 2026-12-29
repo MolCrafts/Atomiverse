@@ -30,6 +30,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/ground_state.h"
@@ -313,20 +314,6 @@ std::array<AccReal, 4> lda_spin_fxc(AccReal rho_up, AccReal rho_dn, cpu::xc::XCT
             static_cast<AccReal>((vpd.vrho_beta - vmd.vrho_beta) / (2.0 * h))};
 }
 
-/// Project out the occupied manifold: x ← x − Σ_j ψ_j ⟨ψ_j|x⟩.
-void project_conduction(const Cx* occ_wfc, int n_occ, int ng, Cx* x)
-{
-    for (int j = 0; j < n_occ; ++j)
-    {
-        const Cx* psi = occ_wfc + static_cast<std::ptrdiff_t>(j) * ng;
-        Cx ovlp(0, 0);
-        for (int ig = 0; ig < ng; ++ig)
-            ovlp += std::conj(psi[ig]) * x[ig];
-        for (int ig = 0; ig < ng; ++ig)
-            x[ig] -= ovlp * psi[ig];
-    }
-}
-
 /// Square matrix over Cartesian atomic coordinates 3·atom + axis, row-major.
 template <class Scalar>
 struct CoordinateMatrix
@@ -606,11 +593,27 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ, AccReal 
 {
     const int ng = ws.n_g;
 
+    // Project x -= U(U†x) with the band-major frozen orbitals.
+    std::vector<Cx> overlap(static_cast<std::size_t>(n_occ));
+    const auto project = [&](Cx* vector) {
+        if (n_occ == 0)
+            return;
+        constexpr int column = 1;
+        constexpr double one[] = {1, 0};
+        constexpr double zero[] = {0, 0};
+        constexpr double minus[] = {-1, 0};
+        const auto* u = reinterpret_cast<const double*>(occ_wfc);
+        auto* v = reinterpret_cast<double*>(vector);
+        auto* weights = reinterpret_cast<double*>(overlap.data());
+        zgemm_("C", "N", &n_occ, &column, &ng, one, u, &ng, v, &ng, zero, weights, &n_occ);
+        zgemm_("N", "N", &ng, &column, &n_occ, minus, u, &ng, weights, &n_occ, one, v, &ng);
+    };
+    // p lies in the complement, so p†QAp = p†Ap. Project the updated
+    // residual once instead of projecting both Ap and the residual.
     auto apply_A = [&](const Cx* in, Cx* out) {
         pw_apply_h(ws, in, out, work_buf);
         for (int ig = 0; ig < ng; ++ig)
             out[ig] -= eps * in[ig];
-        project_conduction(occ_wfc, n_occ, ng, out);
     };
     auto precond = [&](const Cx* r, Cx* z) {
         for (int ig = 0; ig < ng; ++ig)
@@ -619,7 +622,7 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ, AccReal 
             denom = std::max(denom, static_cast<AccReal>(0.35));
             z[ig] = r[ig] / denom;
         }
-        project_conduction(occ_wfc, n_occ, ng, z);
+        project(z);
     };
     auto dot_re = [&](const Cx* a, const Cx* b) {
         AccReal s = 0;
@@ -630,8 +633,12 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ, AccReal 
 
     std::vector<Cx> b(static_cast<std::size_t>(ng));
     std::copy(rhs, rhs + ng, b.begin());
-    project_conduction(occ_wfc, n_occ, ng, b.data());
-    project_conduction(occ_wfc, n_occ, ng, x);
+    // For a nearly in-band perturbation the first projection leaves
+    // O(epsilon * ||rhs||) in the null space. Reproject so the error
+    // scales with ||Q rhs||, the norm in the relative stopping test.
+    project(b.data());
+    project(b.data());
+    project(x);
 
     const AccReal b_norm = std::sqrt(std::max(dot_re(b.data(), b.data()), static_cast<AccReal>(0)));
     if (b_norm < static_cast<AccReal>(1e-300))
@@ -649,6 +656,8 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ, AccReal 
     apply_A(x, Ap.data());
     for (int ig = 0; ig < ng; ++ig)
         r[static_cast<std::size_t>(ig)] = b[static_cast<std::size_t>(ig)] - Ap[static_cast<std::size_t>(ig)];
+    // The warm start can likewise leave a null-space residual.
+    project(r.data());
     if (std::sqrt(std::max(dot_re(r.data(), r.data()), static_cast<AccReal>(0))) <= stop)
         return 0; // The projected initial guess already satisfies this solve.
     precond(r.data(), z.data());
@@ -672,10 +681,13 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ, AccReal 
             x[ig] += a * p[static_cast<std::size_t>(ig)];
             r[static_cast<std::size_t>(ig)] -= a * Ap[static_cast<std::size_t>(ig)];
         }
+        // Only the conduction component is a residual of Q(H - ε)Q.
+        // Roundoff in the discarded component must not drive the next step.
+        project(r.data());
         const AccReal r_norm = std::sqrt(std::max(dot_re(r.data(), r.data()), static_cast<AccReal>(0)));
         if (r_norm <= stop)
         {
-            project_conduction(occ_wfc, n_occ, ng, x);
+            project(x);
             return it;
         }
         precond(r.data(), z.data());
@@ -685,7 +697,7 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ, AccReal 
         for (int ig = 0; ig < ng; ++ig)
             p[static_cast<std::size_t>(ig)] = z[static_cast<std::size_t>(ig)] + beta * p[static_cast<std::size_t>(ig)];
     }
-    project_conduction(occ_wfc, n_occ, ng, x);
+    project(x);
     return max_iter + 1;
 }
 
@@ -764,7 +776,9 @@ struct BandBlock
 BandBlock solve_bands(DavidsonSolver& davidson, PWWorkspace& ws, PWKPointView point, int n_bands)
 {
     ws.bind(point);
-    davidson.step(ws);
+    // A matching column length need not mean the same k or reciprocal basis.
+    ws.wfc.resize({static_cast<std::size_t>(0)});
+    davidson.solve_frozen(ws);
     BandBlock block;
     block.ng = ws.n_g;
     block.eps.assign(ws.eigenvalues.begin(), ws.eigenvalues.begin() + n_bands);
@@ -1104,7 +1118,8 @@ class FrozenGroundState
         // the partner is the separate perturbation −q.
         partner = q.norm_squared() < static_cast<AccReal>(1e-20) ? 2 : 1;
 
-        DavidsonSolver davidson{count.bands, band_residual_target(method.tol()), 40};
+        DavidsonSolver davidson{count.bands, final_band_solve_target(band_residual_target(method.tol())),
+                                kFinalSolveSweeps, true};
         davidson.prepare(ws);
         Filling filling(method);
         bands = solve_mesh_(davidson, mesh());

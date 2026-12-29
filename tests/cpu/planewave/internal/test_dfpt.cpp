@@ -54,6 +54,33 @@ TEST(Dfpt, SternheimerCgAcceptsAlreadySolvedProjectedInitialGuess)
     EXPECT_EQ(solution[2], Cx(-.5, .375));
 }
 
+TEST(Dfpt, SternheimerCgResolvesSmallComplementOfInBandPerturbation)
+{
+    using Cx = std::complex<AccReal>;
+    GVectorList modes;
+    PWWorkspace ws;
+    ws.n_g = 3;
+    ws.nr = ws.fft_nx = 8;
+    ws.fft_ny = ws.fft_nz = 1;
+    ws.fft = std::make_unique<FFTPlan3D>(8, 1, 1);
+    ws.gvec = &modes;
+    modes.h = {0, 1, -1};
+    modes.k = modes.l = {0, 0, 0};
+    modes.ekin = {0., 1., 1.};
+    ws.V_eff_r = xt::zeros<AccReal>({8});
+    // The symmetric combination of ±G is occupied. Only the small
+    // constant survives projection, with kinetic energy minus eps = 2.
+    const double a = std::sqrt(.5);
+    const Cx occupied[] = {0, a, a};
+    const Cx rhs[] = {1e-8, 1, 1};
+    Cx solution[3]{};
+    FftBuffer<fftw_complex> work(ws.nr);
+    EXPECT_LE(sternheimer_cg(ws, occupied, 1, -2, rhs, solution, 1e-12, 10, work.data()), 10);
+    EXPECT_NEAR(std::abs(solution[0] - 5e-9), 0, 1e-20);
+    EXPECT_NEAR(std::abs(solution[1]), 0, 1e-20);
+    EXPECT_NEAR(std::abs(solution[2]), 0, 1e-20);
+}
+
 TEST(Dfpt, SternheimerCgReportsIndefiniteOperatorAsFailure)
 {
     using Cx = std::complex<AccReal>;

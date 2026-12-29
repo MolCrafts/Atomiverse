@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, ElasticVibration, cases, method
+from catalog import FORCE, Case, ElasticVibration, cases, method, pw_mp3
 from systems import MASS, System, argon_crystal, chain, water
 
 
@@ -64,6 +64,14 @@ def _mode_properties(system):
     return stretch + np.block([[transverse, -transverse], [-transverse, transverse]])
 
 
+def _dfpt_mp3(system):
+    phonon = atv.pw.DfptPhonon()
+    phonon.set_mixing(0.7)
+    result = phonon.compute(pw_mp3(), system.frame())
+    assert result.scf_converged and result.response_converged
+    return result.force_constants
+
+
 def _sw_phonon(system):
     driver = atv.vibration.Phonon()
     sw = atv.potentials.StillingerWeber("Si")
@@ -120,6 +128,7 @@ ROWS = [
     # Complex-step derivatives of the Si energy give directional errors of
     # 1.72e-6 and 4.29e-7 eV/Å² at h = 0.001 and 0.0005 Å on this crystal.
     Curvature("sw-phonon", method("sw").system, _sw_phonon, "sw", ("ATV_BUILD_VIB",), 2e-6),
+    Curvature("dfpt-mp3", method("mp3").system, _dfpt_mp3, "mp3", (), 1e-3),
     ElasticVibration(),
 ]
 

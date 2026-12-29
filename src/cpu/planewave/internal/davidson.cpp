@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
@@ -697,6 +698,68 @@ int DavidsonSolver::append_corrections_(const PWWorkspace& ws, std::span<const d
     basis_.resize(static_cast<std::size_t>(count) * ng);
     applied_.resize(basis_.size());
     return count;
+}
+
+void DavidsonSolver::solve_frozen(PWWorkspace& ws)
+{
+    step(ws);
+    const auto certified = [&] {
+        // A stalled expansion can return before reaching its target. Check
+        // the final Ritz vectors independently of the cached H images.
+        const auto target = tol_ / kFinalSolveMargin;
+        for (int b = 0; b < n_bands_; ++b)
+        {
+            const auto* c = ws.wfc.data() + static_cast<std::size_t>(b) * ws.n_g;
+            auto* hpsi = residuals_.data();
+            pw_apply_h(ws, c, hpsi, work_buf_.data());
+            AccReal residual2 = 0;
+            AccReal norm2 = 0;
+            for (int g = 0; g < ws.n_g; ++g)
+            {
+                residual2 += std::norm(hpsi[g] - ws.eigenvalues[b] * c[g]);
+                norm2 += std::norm(c[g]);
+            }
+            if (!std::isfinite(residual2))
+                throw std::runtime_error("PW NSCF: nonfinite band residual");
+            if (!(std::abs(norm2 - 1) <= 1e-8) || residual2 > target * target)
+                return false;
+        }
+        return true;
+    };
+    if (certified())
+        return;
+
+    // Include extra partners in the Ritz space without changing the
+    // spectrum used for occupations or the response projector.
+    if (ws.n_g > n_bands_)
+    {
+        const int count = std::min(ws.n_g, n_bands_ + (n_bands_ + 7) / 8);
+        DavidsonSolver wider(count, tol_, max_iter_, adaptive_restart_);
+        wider.prepare(ws);
+        wider.step(ws);
+        if (certified())
+            return;
+    }
+    if (adaptive_restart_)
+    {
+        // A rank-deficient correction can also stall before the adaptive
+        // restart reaches the full sphere. Complete that same Rayleigh–Ritz
+        // solve with the orthonormal Fourier basis. The response still
+        // retains only the requested bands. Bound the dense basis by the
+        // normal storage for the trial vectors and their H images.
+        const auto ng = static_cast<std::size_t>(ws.n_g);
+        if (ng <= 2 * subspace_capacity(ws.point(), n_bands_))
+        {
+            std::vector<Complex> fourier(ng * ng);
+            for (std::size_t i = 0; i < ng; ++i)
+                fourier[i * (ng + 1)] = 1;
+            ws.wfc.resize({static_cast<std::size_t>(0)});
+            step(ws, &fourier);
+            if (certified())
+                return;
+        }
+    }
+    throw std::runtime_error("PW NSCF: unconverged band residual");
 }
 
 void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,

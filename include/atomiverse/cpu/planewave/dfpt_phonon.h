@@ -16,8 +16,8 @@
 /// for LDA; FD of `XCBuilder::step_spin` for GGA). **Partially filled bands**
 /// need the restricted response at Γ or at a commensurate \(\mathbf{q}\).
 /// Collinear spin and the direct finite-\(q\) Sternheimer accept smearing only
-/// while every band is full or empty. Hybrids are rejected. Signed first-order
-/// Methfessel–Paxton (MP1) response requires restricted Γ. The
+/// while every band is full or empty. Hybrids are rejected. Signed Methfessel–Paxton
+/// response requires restricted Γ and order 1, 2 or 3. The
 /// default q = 0 is the Γ path. Finite \(\mathbf{q}\) that is
 /// **commensurate** with a small supercell (e.g. \(X=(1/2,0,0)\) →
 /// \(2\times1\times1\)) is evaluated as Γ-DFPT on that supercell plus IFC
@@ -152,7 +152,7 @@ class DfptPhonon
     /// pure GGA (`hybrid_exchange_fraction == 0`). The NC provider is shared
     /// with the method's SCF, force and stress operators. Partially filled
     /// bands are rejected for collinear spin and for direct finite-\(q\).
-    /// Methfessel–Paxton requires restricted Γ and order 1.
+    /// Methfessel–Paxton requires restricted Γ and order 1, 2 or 3.
     /// Converge the empty tail with `PW::set_extra_bands`.
     /// The response conserves charge across the electronic k mesh.
     ///

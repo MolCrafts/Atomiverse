@@ -158,10 +158,10 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
     }
     internal::require_secondary_scf(method);
     if (method.smearing() == ATV::electronic::Smearing::methfessel_paxton &&
-        (method.spin_polarized() || method.mp_order() != 1 || !is_gamma(q_frac_)))
+        (method.spin_polarized() || method.mp_order() > 3 || !is_gamma(q_frac_)))
     {
         throw std::invalid_argument("DfptPhonon::compute: signed Methfessel-Paxton response is not "
-                                    "implemented outside restricted Gamma with mp_order=1");
+                                    "implemented outside restricted Gamma with mp_order in [1, 3]");
     }
     // The response kernel and dynamical matrix carry no core-charge terms.
     for (const auto& potential : method.potentials())

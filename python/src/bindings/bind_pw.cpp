@@ -854,7 +854,7 @@ void bind_pw(nb::module_& m)
         .def_ro("n_atoms", &DfptPhononResult::n_atoms)
         .def_ro("scf_converged", &DfptPhononResult::scf_converged)
         .def_ro("response_converged", &DfptPhononResult::response_converged,
-                "All 3N response densities converged. Gaussian and MP1 also "
+                "All 3N response densities converged. Gaussian and MP also "
                 "require converged inner CG solves. Check CG warnings for "
                 "fixed occupations.")
         .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
@@ -883,7 +883,7 @@ void bind_pw(nb::module_& m)
 
     nb::class_<DfptPhonon>(m, "DfptPhonon",
                            "Gamma Sternheimer response for fixed occupations "
-                           "or restricted Gaussian and MP1 smearing.")
+                           "or restricted Gaussian and MP orders 1–3.")
         .def(nb::init<>())
         .def("set_convergence", &DfptPhonon::set_convergence, nb::arg("tol"),
              "Volume-weighted L2 tolerance > 0 of each response density (default 1e-8).")
@@ -907,7 +907,7 @@ void bind_pw(nb::module_& m)
                     (method.spin_polarized() && method.smearing() != Smearing::none))
                 {
                     throw std::invalid_argument("Python Gamma DFPT requires fixed occupations or "
-                                                "restricted Gaussian or Methfessel-Paxton order 1");
+                                                "restricted Gaussian or Methfessel-Paxton orders 1–3");
                 }
                 auto fref = borrow_molpy_frame(frame_obj);
                 const auto work = periodic_frame(*fref);
@@ -916,7 +916,7 @@ void bind_pw(nb::module_& m)
             },
             nb::arg("method"), nb::arg("frame"),
             "Run ground-state SCF and all Gamma responses without modifying "
-            "the periodic Frame. For restricted Gaussian or MP1 "
+            "the periodic Frame. For restricted Gaussian or MP orders 1–3, "
             "converge method.set_extra_bands. "
             "No acoustic sum rule is imposed. Check both convergence flags "
             "and the log for inner CG warnings.");

@@ -30,7 +30,7 @@ One call solves the ground state and all six displacement responses.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import PW, DfptPhonon, MonkhorstPack, UpfPseudopotential
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -41,14 +41,14 @@ atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box(molpy.core.Cell.matrix([[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]))
 
-si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
-pw = PW(potentials=[si], ecut_ry=10.0, xc="LSDA")
-pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
+si = atv.pw.UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = atv.pw.PW(potentials=[si], ecut_ry=10.0, xc="LSDA")
+pw.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True, time_reversal=False))
 pw.set_smearing("none")
 pw.set_grid([20, 20, 20])
 pw.set_convergence(1e-10)
 pw.set_max_iter(200)
-phonon = DfptPhonon()
+phonon = atv.pw.DfptPhonon()
 phonon.set_mixing(0.7)
 result = phonon.compute(pw, frame)
 if not (result.scf_converged and result.response_converged):
@@ -64,26 +64,29 @@ density convergence, and `set_cg` for the inner linear solves, whose tolerance
 is 1/100 of the density tolerance unless given.
 The input Frame stays unchanged.
 
-For a metallic filling, continue the example with restricted first-order
-Methfessel–Paxton (MP1) or call `pw.set_smearing("gaussian")` for Gaussian broadening.
+For a metallic filling, continue the example with restricted
+Methfessel–Paxton (MP) smearing of order 1, 2 or 3. Call `pw.set_smearing("gaussian")` for Gaussian broadening.
 The width below deliberately broadens Si occupations to exercise the signed
 tails. For a material calculation converge the electronic mesh, width and
 extra bands together until adding empty bands leaves the spectrum unchanged.
 
 ```python
-pw.set_smearing("methfessel_paxton", width_ry=0.15)  # Ry
+pw.set_smearing("methfessel_paxton", width_ry=0.15, order=2)
 pw.set_extra_bands(16)
 phonon.set_convergence(1e-8)
-phonon.set_cg(max_iter=200, tol=1e-8)
+phonon.set_cg(max_iter=200, tol=1e-10)
 metal = phonon.compute(pw, frame)
 if not (metal.scf_converged and metal.response_converged):
     raise RuntimeError("Unconverged metallic response")
-print(metal.frequencies[3:])  # optical triplet near 411 cm⁻¹
+print(metal.frequencies[3:])  # optical triplet near 415 cm⁻¹
 ```
 
-MP1 keeps negative occupations and shifts the chemical potential across
-the entire k mesh to conserve charge. Spin-polarized MP, higher orders and
-finite-q MP are excluded. Gaussian and MP1 require every
+Omitting `order` selects MP1. Change it to 3 for MP3. All three orders
+retain signed occupation tails and signed derivatives. The chemical potential
+shifts once per perturbation across the entire k mesh to conserve charge.
+If positive and negative weights cancel, change the width or refine the mesh.
+Spin-polarized MP, orders above 3 and finite-q MP (including supercells)
+are excluded. Gaussian and MP require every
 inner CG solve to succeed for `response_converged` to be true.
 
 For fixed occupations, check the log for `CG not converged` warnings even
@@ -199,7 +202,7 @@ response, the projector removes all computed bands. Within that space
 the density matrix responds with the divided difference
 \((f_j-f_i)/(\varepsilon_j-\varepsilon_i)\) multiplying the screened
 perturbation, including the chemical-potential shift. Coincident levels
-use the analytic derivative. The signed MP1 occupations may exceed two
+use the analytic derivative. The signed MP occupations may exceed two
 or fall below zero. Fermi–Dirac occupations have the longest tail, so converge
 the force constants with `extra_bands`. For a displaced two-atom Al cell
 (14 Ry, 2×2×2, `degauss = 0.05` Ry) the Γ force constants with 16 extra bands
@@ -226,7 +229,7 @@ Marzari–Vanderbilt smearing is not gated by any DFPT section (Fermi–Dirac is
 the e2e path).
 
 **Guards.** `compute` throws `std::invalid_argument` unless `method.xc` is pure
-LSDA or pure GGA (`hybrid_exchange_fraction == 0`) and the method has a scalar NC provider for every element. MP1 requires restricted Γ. In C++, restricted
+LSDA or pure GGA (`hybrid_exchange_fraction == 0`) and the method has a scalar NC provider for every element. MP orders 1–3 require restricted Γ. In C++, restricted
 Fermi–Dirac or Gaussian smearing is allowed at Γ and commensurate \(\mathbf{q}\).
 Direct finite-\(q\) and collinear spin accept them only when no band is
 partially filled.
