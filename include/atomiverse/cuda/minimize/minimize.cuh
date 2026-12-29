@@ -27,7 +27,7 @@
 /// mirrors `cpu::minimizer::Minimize` exactly.
 ///
 /// The constructor adds only infrastructure components. The phase-agnostic `Zero*`
-/// initializers (`cuda/dynamics/init.cuh`) are bound explicitly to `minimizer::Phase`.
+/// initializers (`cuda/component/zero.cuh`) are bound explicitly to `minimizer::Phase`.
 ///
 /// @see cuda::Driver for the loop primitives + the handler slot
 /// @see cuda/driver/criterion.cuh for ForceConverged / StopOnNaN

@@ -2,8 +2,7 @@
 /// @brief cuda::CaptureBuffer (pinned host-mapped slots + capture kernels)
 ///        and cuda::AsyncConsumer (host admission, eager / graph-captured
 ///        launch, worker-side delivery). Ledger semantics in
-///        core/capture_ledger.cpp; iron law 10 in
-///        docs/developer/project-contract.md.
+///        core/capture_ledger.cpp.
 
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cuda/asynchronous/capture_buffer.cuh"

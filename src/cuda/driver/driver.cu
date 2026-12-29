@@ -508,7 +508,7 @@ void Backend::prepare_run(BigInt step_idx)
     };
     if (respa_events_.empty())
     {
-        plan_->prepare_forces([](int) {}, visit);
+        prepare_forces(*plan_, visit);
     }
     else
     {

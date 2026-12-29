@@ -43,8 +43,7 @@ class EventRing;
 ///        split live here because they belong to the same
 ///        publish-consume chain as `pair_list`.
 ///
-/// CUDA MD nonbonded path is the **cluster/tile engine** only (see
-/// docs/developer/project-contract.md). There is no style enum.
+/// CUDA MD nonbonded path is the **cluster/tile engine** only. There is no style enum.
 struct DynamicsServices
 {
     /// Global thermal DOF, published by the backend before component build.

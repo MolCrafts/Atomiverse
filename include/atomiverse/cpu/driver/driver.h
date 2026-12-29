@@ -631,10 +631,6 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     // lifecycle spans every `run()` call. Rebuilding per call would wipe the
     // extended-variable state of stateful integrators (Nosé–Hoover chains, Langevin
     // RNG) and re-randomise InitVelocity, silently corrupting any chunked run.
-    //
-    // DynamicsDriver and SamplingDriver each carried a private copy of this. It is one
-    // mechanism, so it lives in one place — the second caller is what justifies the
-    // extraction (docs/developer/project-contract.md: extract on the second caller, not the first).
 
     /// @brief Start a fresh run, or continue the live one.
     ///

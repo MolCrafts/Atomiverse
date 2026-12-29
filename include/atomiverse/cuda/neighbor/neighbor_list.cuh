@@ -46,8 +46,7 @@ __host__ __device__ inline std::uint32_t cluster_mask_jbits(const std::uint64_t*
 
 /// @brief Neighbor pair list -- all arrays on device.
 ///
-/// Computed method-specific scratch, **not** part of `cuda::Frame` (see the
-/// docs/developer/project-contract.md Frame purity rule). Owned by `NeighborList` -- allocated in
+/// Computed method-specific scratch, **not** part of `cuda::Frame`. Owned by `NeighborList` -- allocated in
 /// `build()`, populated in `launch()`, freed in `destroy()` -- and published
 /// to consumers as a non-owning `const PairList*` on `cuda::Context`,
 /// mirroring `cpu::NeighborList` / `cpu::Context::pair_list`.

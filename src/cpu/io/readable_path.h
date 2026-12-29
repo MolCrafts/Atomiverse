@@ -30,7 +30,7 @@
 // `rust::Error` is not emitted into the generated bridge header (Result<T>
 // maps to T + throw, so Error never appears in a signature). This is a
 // private header, so including the cxx runtime here is allowed — the ban
-// in docs/developer/project-contract.md is on `rust/cxx.h` in PUBLIC headers.
+// is on `rust/cxx.h` in public headers.
 #include "rust/cxx.h"
 
 namespace ATV::cpu::internal

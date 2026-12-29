@@ -110,7 +110,7 @@ A Driver is **stages** (typed phase enum) + **iteration** + **termination**
 | | What it is | How many |
 | --- | --- | --- |
 | **Runtime** (CPU) | Composes the Domain and Device runtimes; owns frame binding, the rebuild boundary, initial forces, the component ledger, the dispatch lock, nested `ScopedPlan`s | one per run |
-| **Backend** (CUDA) | Owns the streams, the device Frame and `detail::ComponentLifecycle` | one per run |
+| **Backend** (CUDA) | Owns the streams, the device Frame and `ComponentLifecycle` | one per run |
 | **Driver<P>** | **One loop node**: stages + plan + criteria | any number, nestable |
 | **Criterion** | A Component the driver polls once per iteration | any number |
 
@@ -216,7 +216,7 @@ Phase enums all start at 0, so an `int` phase is ambiguous. Typed entry points:
   run; other bindings opt in via `initialize_forces()`; integrators and ordinary
   observers do not run. CPU walks `pre_force`..`end_of_step` and re-prepares
   when force-assembly bindings change or the box revision moved since
-  `end_of_step`. CUDA: `Plan::prepare_forces` (`core/plan.h`).
+  `end_of_step`. CUDA: `cuda::prepare_forces` (`cuda/driver/plan_walk.cuh`).
 - **History flags:** stateful evaluators (CPMD/XL/ASPC, metadynamics,
   Langevin/DPD RNG, constant-potential, auxiliary dipoles) never advance history
   while `exec.initializing_forces` (setup) or `exec.trial_evaluation` (MC trial)
@@ -474,10 +474,6 @@ The order of work is in AGENTS.md, Architecture. Each method slice:
 
 ## Known debt (do not extend)
 
-- **CPU/CUDA execution split.** The CPU `Runtime` has its own component ledger and walks the
-  initial forces by hand (`src/cpu/driver/runtime.cpp`). `detail::ComponentLifecycle` and
-  `Plan::prepare_forces` (`core/plan.h`) serve CUDA only. Move the CPU onto them, or move
-  them to `cuda/driver/`.
 - **Input refresh.** PME and Ewald on CUDA refuse changed charges and identities between runs
   (`cuda/longrange/pme.cuh`, `ewald.cuh`). QM/MM does not forward input changes to its
   private QM frame.
@@ -498,4 +494,3 @@ The order of work is in AGENTS.md, Architecture. Each method slice:
   DFTB, but a result for PW, GPW and NDDO. DFTB2 is itself a `Driver<scc::Phase>`; DFTB3,
   GFN1 and GFN2 use the helper `SccDriver` (`cpu/semiempirical/scc_method.h`). DFTB0, DFTB3
   and GFN0 are no `QmEvaluator`, so QM/MM cannot use them.
-- **Namespaces** do not follow the directories. Aligning them is a change of its own.

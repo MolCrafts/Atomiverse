@@ -364,7 +364,7 @@ def check_sanitize() -> None:
     tree = cpp_build("sanitize", ATV_SANITIZE="address,undefined", ATV_TEST_TIMEOUT_SECONDS="120")
     # A test asks for more memory than there is; like malloc, AddressSanitizer must answer with a null pointer.
     os.environ["ASAN_OPTIONS"] = "allocator_may_return_null=1"
-    ctest(tree, "-LE", "mpi|regression|cuda", timeout="120")
+    ctest(tree, "-LE", "mpi|cuda", timeout="120")
 
 
 def check_mpi() -> None:
@@ -395,7 +395,7 @@ def check_cpp() -> None:
     if skipped := examples - compiled(tree):
         sys.exit(f"the build leaves out {', '.join(sorted(skipped))}")
     build_extensions(tree)
-    ctest(tree, "-LE", "mpi|regression|cuda")
+    ctest(tree, "-LE", "mpi|cuda")
 
 
 def check_python() -> None:

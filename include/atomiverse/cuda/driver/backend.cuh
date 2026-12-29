@@ -28,6 +28,7 @@
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/nvtx.cuh"
+#include "atomiverse/cuda/driver/plan_walk.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 
 namespace ATV
@@ -319,7 +320,7 @@ class Backend
     /// their bytes on (`Metric::bytes_d2h`); registered by `load`.
     SiteId fault_site_ = kNoSite;
     bool fault_observed_ = false;
-    ATV::detail::ComponentLifecycle<Component> lifecycle_;
+    ComponentLifecycle<Component> lifecycle_;
     EvaluationTransaction evaluation_;
     cpu::FrameInputSnapshot input_snapshot_;
     bool inputs_dirty_ = false;

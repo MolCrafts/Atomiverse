@@ -622,8 +622,7 @@ TEST(Frame, CheckGhostsAcceptsFrameCarryingEveryField)
 }
 
 /// A declared field the Frame does not carry is refused, and the message
-/// names it — the systematic form of docs/developer/project-contract.md's
-/// per-component rule.
+/// names it.
 TEST(Frame, CheckGhostsNamesEveryMissingFieldAndHowTo)
 {
     cpu::Frame f(4);
