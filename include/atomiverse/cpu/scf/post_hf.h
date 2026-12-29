@@ -204,6 +204,12 @@ class CASCI
     /// @param nelecas Active electrons (even, closed-shell).
     /// @return CASCI active, total and correlation energies [Hartree].
     CASCIResult calc_energy(Frame& frame, int ncas, int nelecas);
+    /// @brief Ground-state forces including canonical RHF orbital response.
+    /// @param frame Isolated geometry. Receives CASCI energy and forces in Frame units.
+    /// @param ncas Active spatial orbitals.
+    /// @param nelecas Active electrons (even, closed-shell).
+    /// @return Total energy [eV] and nuclear forces [eV/Å].
+    GradientResult calc_forces(Frame& frame, int ncas, int nelecas);
 
   private:
     Method* mf_ = nullptr;

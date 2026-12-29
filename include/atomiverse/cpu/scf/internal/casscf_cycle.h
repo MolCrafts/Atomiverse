@@ -42,7 +42,11 @@ struct CasscfCycle
         std::span<const double> packed;
         double energy_tol;
     };
-    using Source = std::variant<const internal::ExactJK*, Nevpt2Reference>;
+    struct FixedOrbitals
+    {
+        const internal::ExactJK* cache;
+    };
+    using Source = std::variant<const internal::ExactJK*, Nevpt2Reference, FixedOrbitals>;
 
     /// @brief Active alpha and beta counts after removing doubly occupied core orbitals.
     static std::pair<int, int> active_populations(int orbitals, int electrons, int alpha, int beta);

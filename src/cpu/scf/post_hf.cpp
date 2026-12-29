@@ -17,6 +17,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/verdict.h"
+#include "atomiverse/cpu/scf/internal/casci_gradient.h"
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/casscf_gradient.h"
@@ -606,6 +607,42 @@ CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas)
     if (!cached_jk)
         mf.materialize_eri_();
     return casci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), ncas, nelecas, cached_jk);
+}
+
+template <typename Method>
+GradientResult CASCI<Method>::calc_forces(Frame& frame, int ncas, int nelecas)
+{
+    if constexpr (!std::is_same_v<Method, RHF>)
+        throw std::invalid_argument("CASCI forces require RHF");
+    else
+    {
+        if (units::needs_conversion(frame, "electronic"))
+            return units::evaluate_in(frame, "electronic",
+                                      [&](Frame& native) { return calc_forces(native, ncas, nelecas); });
+        auto& mf = *mf_;
+        if (mf.periodic() || mf.solvent_eps_ > 0 || mf.x2c() || !mf.ghost_atoms().empty() || !mf.ecp().empty() ||
+            mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || mf.mom() != MomStyle::Off ||
+            !mf.point_charges().empty() || mf.dispersion() || mf.external_field() != std::array<double, 3>{} ||
+            mf.is_cpmd() || mf.is_xl_bomd() ||
+            angular_convention(mf.basis()) != basis_data::AngularConvention::Cartesian)
+            throw std::invalid_argument("CASCI forces require canonical isolated all-electron Cartesian RHF");
+        drive_converged(mf, frame, nullptr, "CASCI::calc_forces");
+        const auto* cache = mf.post_hf_coulomb_cache_();
+        if (!cache)
+            mf.materialize_eri_();
+        const auto view = mf.integral_view_();
+        if (view.has_ecp)
+            throw std::invalid_argument("CASCI forces require an all-electron basis");
+        const auto& det = mf.determinant();
+        CasscfCycle cycle{view, det, mf.energy(), ncas, nelecas, CasscfCycle::FixedOrbitals{cache}};
+        cycle.casci();
+        internal::ExactJK local;
+        if (!cache)
+            local.prepare(view, mf.max_memory_mb());
+        auto result = internal::casci_gradient(cycle, det, cache ? *cache : local);
+        write_gradient(frame, result);
+        return result;
+    }
 }
 
 template <typename Method>

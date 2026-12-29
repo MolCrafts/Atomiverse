@@ -1434,7 +1434,17 @@ void bind_scf(nb::module_& m)
         .def("calc_energy", &RestrictedCASCI::run<int, int>, nb::arg("frame"), nb::arg("ncas"), nb::arg("nelecas"),
              "Converge RHF and solve for an even active electron count in up to "
              "14 spatial orbitals and 2000 determinants. Return energies in "
-             "Hartree and leave the RHF energy in Frame units.");
+             "Hartree and leave the RHF energy in Frame units.")
+        .def(
+            "calc_forces",
+            [](RestrictedCASCI& self, const nb::object& frame, int ncas, int nelecas) {
+                auto result =
+                    self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work, ncas, nelecas); });
+                return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
+            },
+            nb::arg("frame"), nb::arg("ncas"), nb::arg("nelecas"),
+            "Return ground-state nuclear forces (N by 3, eV/Å), including canonical RHF response. "
+            "Requires isolated all-electron Cartesian RHF. Writes CASCI energy and forces in Frame units.");
 
     using FullCI = ReferenceRun<ATV::cpu::scf::FCI<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::FCIResult;
