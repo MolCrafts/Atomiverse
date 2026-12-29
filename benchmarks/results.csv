@@ -112,7 +112,7 @@ scf.casscf,cpu,,,,,PySCF,,5.34,,2026-12-28
 scf.casscf-gradient,cpu,,,,,PySCF,,9.86,,2026-12-28
 scf.cc2,cpu,16 waters,,,,PySCF,,16.93,,2026-12-27
 scf.ccsd,cpu,,,,,PySCF,,1.41,,2026-12-27
-scf.ccsd-density,cpu,"9 waters, 27 atoms, 63 AOs, STO-3G",1,AMD EPYC 9655 96-Core Processor,25.6507,PySCF 2.15.1,46.9806,1.83,cebb9be4a,2026-12-29
+scf.ccsd-density,cpu,"9 waters, 27 atoms, 63 AOs, STO-3G",1,AMD EPYC 9655 96-Core Processor,17.0381,PySCF 2.15.1,39.9279,2.34,ad466e115,2026-12-29
 scf.ccsd-t,cpu,16 waters,,,,PySCF,,1.44,,2026-12-28
 scf.cis,cpu,48 atoms,8,,,PySCF 2.15.1,,160.34,,2026-12-28
 scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
