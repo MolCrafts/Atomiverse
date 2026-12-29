@@ -9,7 +9,7 @@ namespace ATV::python
 {
 inline void bind_dimer(nb::module_& m)
 {
-    using Dimer = cpu::path::Dimer;
+    using cpu::path::Dimer;
     using Handle = PathHandle<Dimer>;
     nb::class_<Handle> cls(m, "Dimer", nb::type_slots(path_gc_slots<Handle>()),
                            "Search for negative curvature and stationarity on free coordinates. "
