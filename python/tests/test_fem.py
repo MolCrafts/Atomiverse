@@ -28,6 +28,7 @@ from atomiverse.finite_element import (
     LinearTetrahedron,
     QuadraticTetrahedron,
     StaticProblem,
+    VolumetricStrain,
 )
 
 _YOUNGS = 70e9  # [Pa]
@@ -51,14 +52,14 @@ def _unit_cube(element) -> tuple[np.ndarray, np.ndarray]:
     return position, rows.reshape(6, len(at)).astype(np.uint64)
 
 
-def _pulled_cube(element) -> molpy.Frame:
+def _pulled_cube(element, traction=_TRACTION) -> molpy.Frame:
     position, rows = _unit_cube(element)
     load = np.zeros(len(position))
     for tetrahedron in rows:
         for face in element.faces():
             nodes = tetrahedron[[node for node, _ in face]]
             if np.all(position[nodes, 0] == 1):
-                load[nodes] += _TRACTION * 0.5 * np.array([share for _, share in face])
+                load[nodes] += traction * 0.5 * np.array([share for _, share in face])
     frame = molpy.Frame()
     nodes = molpy.Block()
     for d, axis in enumerate("xyz"):
@@ -73,8 +74,8 @@ def _pulled_cube(element) -> molpy.Frame:
     return frame
 
 
-def _problem(element, linear_solver=None) -> StaticProblem:
-    problem = StaticProblem()
+def _problem(element, linear_solver=None, *, tol=1e-6) -> StaticProblem:
+    problem = StaticProblem(tol=tol)
     problem.set_element(element)
     problem.set_weak_form(Elasticity(youngs_modulus=_YOUNGS, poisson_ratio=_POISSON))
     problem.set_linear_solver(linear_solver or BandCholesky())
@@ -127,6 +128,80 @@ class TestStaticProblem:
     def test_run_rejects_the_mesh_of_another_element(self) -> None:
         with pytest.raises(ValueError, match="4 nodes per element"):
             _problem(QuadraticTetrahedron()).run(_pulled_cube(LinearTetrahedron()))
+
+
+def test_elasticity_volume_rule() -> None:
+    material = Elasticity(2.998, 0.499, volumetric_strain=VolumetricStrain.Nodal)
+    assert material.volumetric_strain == VolumetricStrain.Nodal
+    assert material.bulk_modulus == pytest.approx(1499 / 3, rel=1e-12, abs=0)
+    assert Elasticity(2.998, 0.499).volumetric_strain == VolumetricStrain.Element
+    with pytest.raises(AttributeError):
+        material.volumetric_strain = VolumetricStrain.Element
+
+
+def test_nodal_pull_near_incompressibility() -> None:
+    # Uniform tensile stress E a, roller supports on the coordinate planes.
+    element = LinearTetrahedron()
+    frame = _pulled_cube(element, traction=0.002998)
+    problem = _problem(element, tol=1e-10)
+    problem.set_weak_form(Elasticity(2.998, 0.499, VolumetricStrain.Nodal))
+    assert problem.run(frame) < 1e-10
+    nodes = frame["nodes"]
+    for axis, slope in zip("xyz", (0.001, -0.000499, -0.000499), strict=True):
+        np.testing.assert_allclose(nodes[f"u{axis}"], slope * nodes[axis], rtol=1e-8, atol=0)
+    # U = E a²/2 for unit volume.
+    assert 0.5 * np.dot(nodes["ux_load"], nodes["ux"]) == pytest.approx(1.499e-6, rel=1e-8, abs=0)
+
+
+def test_nodal_mixed_patch_with_held_boundary() -> None:
+    # Translate the six Kuhn tetrahedra to each of eight half-size cubes.
+    element = LinearTetrahedron()
+    corners, cells = _unit_cube(element)
+    grid = np.indices((3, 3, 3)).reshape(3, -1)
+    offsets = corners.astype(int) @ [9, 3, 1]
+    rows = offsets[:, None] + offsets[None, :]
+    frame = molpy.Frame()
+    nodes, elements = molpy.Block(), molpy.Block()
+    elements["nodes"] = rows[:, cells].reshape(-1, 4).astype(np.uint64)
+    # Constant stress has zero divergence. Only the central vertex is free.
+    x, y, z = grid / 2
+    held = np.any(grid != 1, axis=0)
+    for axis, pos, u in zip("xyz", (x, y, z), (x + y, 2 * y, -z), strict=True):
+        nodes[axis] = pos.copy()
+        nodes[f"u{axis}"] = 0.001 * u * held
+        nodes[f"u{axis}_held"] = held.astype(np.int32)
+        nodes[f"u{axis}_load"] = np.zeros(len(x))
+    frame["nodes"], frame["elements"] = nodes, elements
+    problem = _problem(element, tol=1e-10)
+    problem.set_weak_form(Elasticity(2.998, 0.499, VolumetricStrain.Nodal))
+    assert problem.run(frame) < 1e-10
+    for axis, u in zip("xyz", (x + y, 2 * y, -z), strict=True):
+        np.testing.assert_allclose(frame["nodes"][f"u{axis}"], 0.001 * u, rtol=1e-8, atol=0)
+
+
+def test_nodal_two_apex_compliance() -> None:
+    # Three shared vertices each have q=(1,-1)/24 and W=1/8. Inverting
+    # K = [[6028,-2998],[-2998,4513]]/144 for a load (0.001,0)
+    # gives both displacements below. Full integration leaves M at rest.
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -2]], dtype=float)
+    frame = molpy.Frame()
+    nodes, elements = molpy.Block(), molpy.Block()
+    for axis, pos in zip("xyz", points.T, strict=True):
+        nodes[axis] = pos.copy()
+        nodes[f"u{axis}"] = np.zeros(5)
+        nodes[f"u{axis}_held"] = np.ones(5, dtype=np.int32)
+        nodes[f"u{axis}_load"] = np.zeros(5)
+    nodes["uz_held"] = np.array([1, 1, 1, 0, 0], dtype=np.int32)
+    nodes["uz_load"] = np.array([0, 0, 0, 0.001, 0])
+    elements["nodes"] = np.array([[0, 1, 2, 3], [0, 2, 1, 4]], dtype=np.uint64)
+    frame["nodes"], frame["elements"] = nodes, elements
+    problem = _problem(LinearTetrahedron(), tol=1e-10)
+    problem.set_weak_form(Elasticity(2.998, 0.499))
+    assert problem.run(frame) < 1e-10
+    assert frame["nodes"]["uz"][4] == 0
+    problem.set_weak_form(Elasticity(2.998, 0.499, VolumetricStrain.Nodal))
+    assert problem.run(frame) < 1e-10
+    np.testing.assert_allclose(frame["nodes"]["uz"][3:], [4513 / 126502500, 1499 / 63251250], rtol=1e-8, atol=0)
 
 
 def test_bar_follows_hooke() -> None:

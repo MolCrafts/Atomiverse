@@ -306,6 +306,36 @@ def _tied_atoms(frame, want):
     )
 
 
+def _tet4_nodal(frame, want):
+    """Apply the two relative z positions as loads on unequal tetrahedra."""
+    fe = atv.finite_element
+    z = frame["atoms"]["z"]
+    load = np.array([z[0] - z[1], z[2] - z[1]])
+    nodes, elements = molpy.Block(), molpy.Block()
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -2]], dtype=float)
+    for axis, pos in zip("xyz", points.T, strict=True):
+        nodes[axis] = pos.copy()
+        nodes[f"u{axis}"] = np.zeros(5)
+        nodes[f"u{axis}_held"] = np.ones(5, dtype=np.int32)
+        nodes[f"u{axis}_load"] = np.zeros(5)
+    nodes["uz_held"] = np.array([1, 1, 1, 0, 0], dtype=np.int32)
+    nodes["uz_load"] = np.r_[np.zeros(3), load]
+    elements["nodes"] = np.array([[0, 1, 2, 3], [0, 2, 1, 4]], dtype=np.uint64)
+    frame["nodes"], frame["elements"] = nodes, elements
+    problem = fe.StaticProblem(tol=1e-10)
+    problem.set_element(fe.LinearTetrahedron())
+    problem.set_weak_form(fe.Elasticity(1.499, 0.499, fe.VolumetricStrain.Nodal))
+    problem.set_linear_solver(fe.BandCholesky())
+    problem.run(frame)
+    # At stationarity Π = -fᵀu/2 and -dΠ/dz = (df/dz)ᵀu.
+    up, um = frame["nodes"]["uz"][3:]
+    frame.meta["energy"] = -0.5 * (load[0] * up + load[1] * um)
+    if FORCE in want:
+        frame["atoms"]["fx"] = np.zeros(3)
+        frame["atoms"]["fy"] = np.zeros(3)
+        frame["atoms"]["fz"] = np.array([up, -up - um, um])
+
+
 def _pw(frame, want):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 
@@ -479,6 +509,7 @@ METHODS = [
         frame, atv.md.FixWallRegion((6, 5, 5), 2.5, "in", 1, 1.5),
         atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
+    Method("tet4-nodal", three_atoms, _tet4_nodal, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

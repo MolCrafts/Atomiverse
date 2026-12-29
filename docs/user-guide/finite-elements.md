@@ -50,12 +50,60 @@ touching the other two.
 it computes itself. It throws when the residual exceeds the tolerance given to
 `StaticProblem`; the usual cause is a body that is still free to move.
 
-Linear tetrahedra and hexahedra are too stiff in bending. Use quadratic ones
-there.
+Linear tetrahedra and hexahedra can be too stiff in bending. Use quadratic
+elements or check the [nodal rule](#nearly-incompressible-linear-tetrahedra)
+for nearly incompressible tetrahedra.
 
 `BandCholesky` needs memory in proportion to the bandwidth, so number the nodes
 along the longest side of the body. `ConjugateGradient` needs memory for the
 nonzero entries only.
+
+## Nearly incompressible linear tetrahedra
+
+When Poisson's ratio approaches 0.5, the bulk modulus grows large. Penalizing
+every tetrahedron's change of volume separately can make a bent mesh much too
+stiff (volumetric locking). With `LinearTetrahedron`, select
+`VolumetricStrain.Nodal` to average volume change at shared vertices.
+
+```python
+import atomiverse as atv
+
+fe = atv.finite_element
+problem = fe.StaticProblem(tol=1e-10)
+problem.set_element(fe.LinearTetrahedron())
+material = fe.Elasticity(2.998, 0.499, volumetric_strain=fe.VolumetricStrain.Nodal)
+problem.set_weak_form(material)
+problem.set_linear_solver(fe.BandCholesky())
+print(material.bulk_modulus)  # 1499 / 3 in the units of Young's modulus
+```
+
+The default `VolumetricStrain.Element` integrates the entire elastic energy
+within each element. The nodal rule keeps the deviatoric strain local. For
+each vertex $p$ it averages the dilation $\theta_e=\nabla\cdot u_e$ of
+incident tetrahedra with weights $w_e=V_e/4$. The total strain energy is
+
+$$
+W_p=\sum_{e\ni p}w_e,\qquad
+\bar\theta_p=\frac{1}{W_p}\sum_{e\ni p} w_e\theta_e,\qquad
+U=\mu\sum_e V_e\,\mathrm{dev}\,\varepsilon_e:\mathrm{dev}\,\varepsilon_e
++\frac{B}{2}\sum_p W_p\bar\theta_p^2 .
+$$
+
+Here $B=\lambda+2\mu/3$. This is the small-strain average nodal pressure
+formulation of Bonet and Burton (1998). For affine displacements all dilations
+agree, so both rules give the same forces. Otherwise the bulk energy decreases
+by the weighted variance $B\sum_p\sum_{e\ni p}w_e(\theta_e-\bar\theta_p)^2/2$.
+Nodes on different elements sharing a vertex can now couple, increasing the
+matrix bandwidth. The rule requires a finite bulk modulus ($-1<\nu<0.5$)
+and only accepts four-node tetrahedra.
+
+Run [`python examples/python/tet4_bending.py`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/python/tet4_bending.py)
+from the repository root. The example builds the Frame and compares both
+rules on successive meshes at $\nu=0.499$. For curvature $\kappa=0.001$,
+the exact displacement $\kappa(-xy,(x^2-z^2)/2,yz)$ gives a tip displacement
+of $2\kappa$ and load work of $\mu\kappa^2/3$. The example checks both
+errors against 2% on the finest nodal mesh. A small linear solver residual
+alone gives no bound on the discretization error.
 
 ## The mesh is a Frame
 

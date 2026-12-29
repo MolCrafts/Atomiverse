@@ -24,7 +24,7 @@ CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | Quadratic tetrahedron (10 nodes) | ✓ | ○ | |
 | Quadratic hexahedron (20 nodes) | ✓ | ○ | 0.12 % from beam theory with ten elements [evidence](../../examples/python/cantilever.py) |
-| Linear tetrahedron (4 nodes) | ◐ | ○ | Exact for uniform strain; 18 % too stiff in the finest cantilever mesh |
+| Linear tetrahedron (4 nodes) | ✓ | ○ | Exact for uniform strain; 18 % too stiff in the finest cantilever mesh with full integration. Nodal volume averaging at ν=0.499 gives tip and work errors below 2% in refined pure bending. [evidence](../../examples/python/tet4_bending.py) |
 | Linear segment (2 nodes) | ✓ | ○ | With `AxialBar`; stretch only [evidence](../../examples/cpp/12_continuum_1d.cpp) |
 | Linear hexahedron (8 nodes) | ◐ | ○ | Exact for uniform strain; too stiff in bending, 3 % in the finest cantilever mesh |
 | Shells, beams | ○ | ○ | |

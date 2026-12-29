@@ -63,7 +63,13 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::WeakForm::add
 
+::: ATV::cpu::fem::VolumetricStrain
+
 ::: ATV::cpu::fem::Elasticity
+
+::: ATV::cpu::fem::Elasticity::volumetric_strain
+
+::: ATV::cpu::fem::Elasticity::bulk_modulus
 
 ::: ATV::cpu::fem::AxialBar
 

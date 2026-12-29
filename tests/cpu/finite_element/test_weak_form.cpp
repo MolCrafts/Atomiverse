@@ -38,6 +38,31 @@ TEST(Elasticity, ConstructorRejectsUnphysicalModuli)
     EXPECT_NO_THROW(Elasticity(1, 0));
 }
 
+TEST(Elasticity, ConstructorSelectsVolumeRule)
+{
+    EXPECT_EQ(Elasticity(2.998, 0.499).volumetric_strain(), VolumetricStrain::Element);
+    const Elasticity material(2.998, 0.499, VolumetricStrain::Nodal);
+    EXPECT_EQ(material.volumetric_strain(), VolumetricStrain::Nodal);
+    // B = E / (3 (1 − 2ν)).
+    EXPECT_NEAR(material.bulk_modulus(), 1499.0 / 3, 1e-12 * (1499.0 / 3));
+    EXPECT_THROW(Elasticity(1, 0, static_cast<VolumetricStrain>(-1)), std::invalid_argument);
+}
+
+TEST(Elasticity, AddNodalKeepsOnlyDeviatoricStress)
+{
+    // On the reference tetrahedron ux at node 1 gives ε = diag(1,0,0).
+    // For μ=1 its deviatoric stress is diag(4/3,-2/3,-2/3).
+    std::vector<double> matrix(144);
+    const auto gradient = gradients();
+    Elasticity(2.998, 0.499, VolumetricStrain::Nodal).add(gradient, kVolume, matrix);
+    for (int r = 0; r < 12; ++r)
+    {
+        const double stress = r % 3 == 0 ? 4.0 / 3 : -2.0 / 3;
+        const double expected = kVolume * stress * gradient[r / 3][r % 3];
+        EXPECT_NEAR(matrix[12 * r + 3], expected, 1e-12 * kVolume);
+    }
+}
+
 TEST(Elasticity, AddMatchesWorkOfUniformStrain)
 {
     // u = A x and v = B x: vᵀ K u = V (λ tr A tr B + 2 μ sym A : sym B).
