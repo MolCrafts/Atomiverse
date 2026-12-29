@@ -60,6 +60,13 @@ def test_rhf_hessian_returns_water_dipole_derivatives(capfd):
         modes = atv.vibration.Hessian().run_from_cartesian(frame, h)
         values = atv.vibration.ir_intensities(frame, modes.normal_modes, d)
         assert values.shape == (3,) and np.isfinite(values).all()
+        # PySCF 2.15.1 RHF Hessian at the same geometry and settings, projected by
+        # hessian.thermo.harmonic_analysis with masses [15.999, 1.008, 1.008] u.
+        # In increasing frequency order, K |norm_mode @ expected|² in km/mol
+        # with K = 974.880126308883 (CODATA 2014) and the dipole differences above.
+        assert np.all(np.diff(modes.frequencies) > 0)
+        bands = [11.364290177626795, 37.42073149479901, 20.00824459475315]
+        np.testing.assert_allclose(values, bands, atol=1e-5, rtol=0)
     log = capfd.readouterr()
     assert (log.out + log.err).count("[scf] iterations=") == 1
     snapshot = h.copy()
