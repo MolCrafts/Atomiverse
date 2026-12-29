@@ -1,4 +1,10 @@
-"""Atoms tied to a finite-element solid that moves with them.
+"""Atoms tied to a static or moving finite-element solid.
+
+For equilibrium at prescribed atom positions, call ``add_ties`` and then
+``StaticContinuumTie(problem, stiffness).calc_forces(frame)`` with a configured
+``atv.finite_element.StaticProblem``. The returned forces differentiate
+``frame.meta["energy"]`` with a minus sign. The elastic and spring energy
+before load work is ``frame.meta["stored_energy"]``.
 
 Maps to the C++ backend directory ``cpu/multiscale/``. The solid is a mesh in
 the ``molpy.Frame`` that holds the atoms (``help(atomiverse.finite_element)``
@@ -52,7 +58,10 @@ ContinuumTie = _cpp.ContinuumTie
 #: The solid — ``cpu::ElasticSolid``.
 ElasticSolid = _cpp.ElasticSolid
 
+#: Equilibrium at prescribed atom positions.
+StaticContinuumTie = _cpp.StaticContinuumTie
+
 #: Tie atoms to points of a mesh — ``cpu::add_ties``.
 add_ties = _cpp.add_ties
 
-__all__ = ["ContinuumTie", "ElasticSolid", "add_ties"]
+__all__ = ["ContinuumTie", "ElasticSolid", "StaticContinuumTie", "add_ties"]

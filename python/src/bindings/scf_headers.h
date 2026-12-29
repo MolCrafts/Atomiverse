@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/scf/d3_zero.h"
+#include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/ghf.h"

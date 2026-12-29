@@ -325,7 +325,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | Other RSH / screened hybrids | ○ | ○ | |
 | B2PLYP | ✓ | ○ | [scf/rks][scf-rks], `b2plyp-h2o`: hybrid KS + scaled RMP2 energy via `RKS.b2plyp(frame)`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Other double hybrids | ○ | ○ | |
-| HF-3c / PBEh-3c / … | ◐ | ○ | HF-3c molecular energies with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. PBEh-3c and the other composites remain open. [evidence](../../python/tests/test_hf3c.py) |
+| HF-3c / PBEh-3c / … | ◐ | ○ | [HF-3c molecular energies](../../python/tests/test_hf3c.py) with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. Spherical def2-mSVP with automatic def2-ECP is available. PBEh-3c and the other composites remain open. [evidence](../../python/tests/test_scf.py) |
 
 ## 3. Dispersion and nonlocal correlation
 
@@ -343,7 +343,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | XDM | ◐ | ◐ | ◐ | CPU and CUDA molecular `scf::XDM` on matched neutral restricted H/O STO-3G determinants with supplied atom splines, two-body BJ energy and fixed-parameter forces ([postg pins and componentwise CPU/CUDA replay][mol-xdm]). No density response. [gpw/xdm][gpw-xdm]: free-atom path; numerical pins are independent Python reimplementations, not an accepted external oracle; private-header leaks also remain |
 | vdW-DF / rVV10 | ○ | ✓ | ○ | [gpw/vdw-df][gpw-vdw]: SC nonlocal potential + F/σ in the recorded envelope |
 | vdW-DF2 / optB88-vdW | ○ | ◐ | ○ | Same kernel path; no end-to-end pin (cases removed) |
-| VV10 (stock) | ○ | ○ | ○ | **Blocked** in GPW — no CP2K `TYPE VV10`; molecular RKS/UKS have it as part of ωB97M-V |
+| VV10 (stock) | ○ | ✓ | ○ | CPU GPW supports self-consistent original VV10 with [periodic PySCF 2.15.1 energy and potential pins](../../tests/cpu/gpw/internal/test_vv10.cpp) and the [`gpw-vv10` force regression](../../regressions/catalog.py). CP2K 2026.2 offers only revised VV10 in its nonlocal dispersion options. Molecular RKS and UKS include VV10 in ωB97M-V. |
 
 GPW dispersion has Γ and multi-k, RKS and UKS paths, with uneven evidence.
 An energy pin does not close force/stress coverage, and an independent Python
@@ -370,6 +370,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Periodic RI-MP2 / SCS-MP2 (Γ) | ✓ | ○ | [gpw/periodic-mp2][gpw-mp2]: CP2K correlation-energy pins; declared CPU sections rechecked |
 | PW signed MP1 forces from an empty minority seed | ✓ | ○ | PBE and PBEsol H at Γ and 2×2×2, plus PBE H₂ on the mesh. Ten polarized QE 7.6 pins, including signed .002 Ry tails. Stress remains numerical. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin) |
 | PW post-force collinear minority eigenvalues and occupations | ✓ | ○ | PBE spin levels after forces against QE 7.6 for H and H₂ with signed MP1 and H with a zero Gaussian minority (rounded_pw92=True). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin) |
+| GPW explicit Gaussian basis and GTH potential | ✓ | ○ | [evidence](../../python/tests/test_gpw.py) |
 | PW PBE fixed empty-spin mesh energy and forces | ✓ | ○ | The 4.20 Å triplet H₂ mesh passes against a fully polarized QE 7.6 start on CPU. The original cold start misses both limits. No stress qualification. |
 | PW same-element species | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/same-element-species) |
 | Frozen GAPW one-center Hartree correction | ✓ | ○ | Projected Γ densities, [local energy and populations](../tutorial/ch09-gpw.md#frozen-gapw-one-center-electrostatics). [evidence](../../python/tests/test_gapw_augmentation.py) |
@@ -468,6 +469,7 @@ converged state. `GPWEvaluator` wraps it for the electronic propagators.
 | Periodic analytic forces | ✓ | ◐ | [pw/rks][pw-rks], [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA PW frozen analytic forces at Γ (fixed/FD RKS, fixed-spin UKS) and on multi-k restricted Fermi–Dirac meshes ([pw/nc-upf-v1](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/nc-upf-v1/REFERENCE.md) 2³); quantity limits in §4 Python GPW weighted Fermi–Dirac forces and free energies match CP2K 2026.2 on displaced Al4, Al8 and Al32. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/rks) |
 | Harmonic crystal free energy and heat capacity | ✓ | ○ | [evidence](../../python/tests/test_phonon_thermodynamics.py) |
 | Translational acoustic sum rule for supercell IFCs | ✓ | ○ | [evidence](../../python/tests/test_phonon_asr.py) |
+| Directional Γ LO–TO splitting from supplied Born tensors | ✓ | ○ | [evidence](../../python/tests/test_phonon_polar.py) |
 | Periodic cell stress | ◐ | ◐ | PW has scoped closed-form CPU semilocal fixed/FD/Gaussian and CUDA Γ fixed/FD LSDA/PBE-family tensors plus CUDA multi-k restricted Fermi–Dirac LSDA/PBE-family tensors (§4); other PW domains retain numerical paths. GPW public stress remains fixed-P orthorhombic diagonal strain FD; CUDA GPW uses host assembly |
 | DFPT | ✓ | ○ | [response/dfpt][dfpt] Python Γ against QE 7.6 for fixed Si₂ and restricted Gaussian and MP1 Si₂ and Al₂. MP spin, higher orders and finite q remain open. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/dfpt) |
 | FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons) Python SW Si force constants and phonons at Γ and zone boundaries. [evidence](../../python/tests/test_phonon_sw.py) Supplied Cartesian force constants checked against signed chain and tied-image Bloch roots. [evidence](../../python/tests/test_phonon_supplied.py) |

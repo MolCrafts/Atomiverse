@@ -133,6 +133,20 @@ Rendered from the header comments by the C++ handler of
 
 ## Atoms tied to a solid
 
+::: ATV::cpu::StaticContinuumTie
+
+::: ATV::cpu::StaticContinuumTie::problem
+
+::: ATV::cpu::StaticContinuumTie::stiffness
+
+::: ATV::cpu::StaticContinuumTie::calc_energy
+
+::: ATV::cpu::StaticContinuumTie::calc_forces
+
+::: ATV::cpu::kStoredEnergy
+
+::: ATV::cpu::kNodeReaction
+
 ::: ATV::cpu::ContinuumTie
 
 ::: ATV::cpu::ContinuumTie::last_energy

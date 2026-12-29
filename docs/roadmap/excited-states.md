@@ -37,6 +37,7 @@ Response and many-body methods on HF/KS references. Legend:
 | CVS-IP-ADC(2) | ✓ | ✓ | `cvs_ip_adc2` selects the lowest occupied orbitals and retains all-electron MP2. PySCF pins in [`scf/adc/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc/REFERENCE.md) cover one core in water and formaldehyde and all 114 roots for two formaldehyde cores. CUDA supports up to 16 roots when the IP space exceeds 215 configurations. After `rhf.calc_energy(frame)`, Python exposes `ADC(rhf).cvs_ip_adc2(n_core, n_states)` on CPU. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc/ip_adc2.py) |
 | EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` and Python `ADC(rhf).ea_adc2(n_states)`: signed energies and spin-summed pole strengths. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc) |
 | ADC(3) / other CVS channels / ADC gradient | ○ | ○ | |
+| Unrestricted ADC(3) neutral excitations | ✓ | ○ | [evidence](../../python/tests/test_uadc3.py) |
 
 ## 3. EOM coupled cluster
 
@@ -62,6 +63,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | G0W0 (spectral) | ✓ | ○ | `G0W0<RHF>::run` (`pyscf.gw.gw_exact.GWExact`). Not an `RHF` member. Periodic GPW is `GpwDft::g0w0` and molecular Python uses `scf.G0W0(rhf).run()` after `rhf.calc_energy(frame)`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/green-function) With `linearized=True`, all orbital energies and Z factors for H₂ and water/STO-3G agree with PySCF 2.15.1. [evidence](../../python/tests/test_hf_bindings.py) |
+| G0W0 (contour deformation) | ✓ | ○ | Nonlinear `G0W0(rhf).solve_cd(orbitals)` with all orbitals and spherical def2-universal-jkfit screening on unfitted RHF. Water/STO-3G against PySCF 2.15.1 GWCD. [evidence](../../python/tests/test_hf_bindings.py) |
 | Direct RPA | ✓ | ✓ | `DirectRPA<RHF>::run` after standalone closed-shell RHF. Dense all-electron correlation and total energies, trace and complete singlet spectrum verified for Cartesian H₂ and water/STO-3G against PySCF 2.15.1 and between backends in FP64. CPU Python exposes `DirectRPA(rhf).run()`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/green-function) |
 | BSE@G0W0 | ✓ | ○ | `BSE<RHF>::solve` |
 | Spin-conserving BSE@G0W0 (UHF) | ✓ | ○ | UHF with spectral G0W0 and static screening. Full and TDA roots pinned to PySCF 2.15.1 for H₆⁺ and H₈⁺. [evidence](../../python/tests/test_ubse.py) |

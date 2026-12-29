@@ -1245,6 +1245,111 @@ def test_cpu_g0w0_linearized_spectrum(make_frame, n_occ, mf, qp, z, sigma):
     )
 
 
+# PySCF 2.15.1 GWCD.mo_energy[:6], Cartesian STO-3G water_frame, neutral singlet.
+# Exact RHF (1e-11 Ha, gradient 1e-9, 200 cycles), no frozen MOs, vhf_df=False,
+# spherical def2-universal-jkfit screening, 100 secant steps at 1e-11 Ha.
+# All conv_inds were one and all independently re-evaluated |F| <= 1e-9 Ha.
+@pytest.mark.parametrize(
+    "nw,eta,expected",
+    [
+        (
+            100,
+            0.001,
+            [
+                -20.03641836683772,
+                -1.186027522245444,
+                -0.6161930079774444,
+                -0.41714949927609657,
+                -0.3307106914411356,
+                0.6088680175697632,
+            ],
+        ),
+        (
+            64,
+            0.002,
+            [
+                -20.036418502553555,
+                -1.186031214723191,
+                -0.6161028566190451,
+                -0.41714954311131297,
+                -0.3307107422747422,
+                0.608867922289993,
+            ],
+        ),
+    ],
+)
+def test_cpu_g0w0_cd_selected_orbitals(nw, eta, expected):
+    frame = water_frame()
+    rhf = atv.scf.RHF("STO-3G", max_iter=200)
+    rhf.set_convergence(1e-11, 1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    energy = frame.meta["energy"]
+    gw = atv.scf.G0W0(rhf)
+    del rhf
+    gc.collect()
+    gw.set_contour(nw=nw, eta_ha=eta)
+    assert (gw.nw, gw.eta_ha) == (nw, eta)
+    qp = gw.solve_cd(list(range(6)))
+    np.testing.assert_allclose(qp, expected, rtol=0, atol=1e-6)
+    assert frame.meta["energy"] == energy
+
+
+def test_cpu_g0w0_cd_rejects_stale_reference_and_recovers():
+    frame = water_frame()
+    rhf = atv.scf.RHF("STO-3G", max_iter=200)
+    rhf.set_convergence(1e-11, 1e-9)
+    gw = atv.scf.G0W0(rhf)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.solve_cd([0])
+    rhf.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="from_molpy"):
+        rhf.calc_energy(molpy.Frame())
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.run()
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.solve_cd([0])
+    rhf.calc_energy(frame)
+    assert gw.run().converged
+    # Same PySCF 2.15.1 pin above, default grid and reordered LUMO/core/HOMO.
+    np.testing.assert_allclose(
+        gw.solve_cd([5, 0, 4]), [0.6088680175697632, -20.03641836683772, -0.3307106914411356], rtol=0, atol=1e-6
+    )
+
+
+def test_cpu_g0w0_cd_settings_are_read_only_and_validated_together():
+    gw = atv.scf.G0W0(atv.scf.RHF("STO-3G"))
+    assert (gw.nw, gw.eta_ha) == (100, 0.001)
+    with pytest.raises(AttributeError):
+        gw.nw = 64
+    with pytest.raises(AttributeError):
+        gw.eta_ha = 0.002
+    gw.set_contour(64, 0.002)
+    for nw, eta in [(0, 0.001), (-1, 0.001), (5, 0.0), (5, -0.001), (5, np.inf), (5, np.nan)]:
+        with pytest.raises(ValueError, match="eta_ha"):
+            gw.set_contour(nw, eta)
+        assert (gw.nw, gw.eta_ha) == (64, 0.002)
+
+
+def test_cpu_g0w0_cd_rejects_invalid_inputs():
+    rhf = atv.scf.RHF("STO-3G")
+    rhf.calc_energy(water_frame())
+    gw = atv.scf.G0W0(rhf)
+    for ids in ([], [-1], [7]):
+        with pytest.raises(ValueError, match="orbital"):
+            gw.solve_cd(ids)
+    with pytest.raises(ValueError, match="linearized"):
+        atv.scf.G0W0(rhf, linearized=True).solve_cd([0])
+    rhf.set_density_fitting("JK")
+    rhf.calc_energy(water_frame())
+    with pytest.raises(ValueError, match="unfitted"):
+        gw.solve_cd([0])
+    # Changing the next solve's settings cannot turn this fitted density into exact RHF.
+    rhf.set_density_fitting("none")
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.solve_cd([0])
+
+
 def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():
     frame = h2_frame()
     rhf = scf.RHF("STO-3G", tol=1e-12)

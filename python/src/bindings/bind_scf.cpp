@@ -47,6 +47,7 @@
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
 #include "bind_xdm.h"
+#include "method_entry.h"
 #include "npa.h"
 #include "path_handle.h"
 #include "reference_run.h"
@@ -262,6 +263,54 @@ class MethodHandle : public ATV::cpu::DriverNode
     }
 };
 
+template <typename Method>
+void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
+{
+    using Handle = MethodHandle<Method>;
+    using ATV::cpu::scf::aux_basis_name;
+    using ATV::cpu::scf::AuxBasis;
+    using ATV::cpu::scf::RI;
+    cls.def_prop_ro(
+           "density_fitting",
+           [](const Handle& self) {
+               const auto mode = self.method.density_fitting();
+               return mode == RI::None ? "none" : mode == RI::J ? "J" : "JK";
+           },
+           "Fitted matrices: 'none', 'J' or 'JK'.")
+        .def_prop_ro(
+            "aux_basis", [](const Handle& self) { return aux_basis_name(self.method.aux_basis()); },
+            "Auxiliary basis of fitted HF.")
+        .def(
+            "set_density_fitting",
+            [](Handle& self, const std::string& mode, const std::string& aux_basis) {
+                if (aux_basis != aux_basis_name(AuxBasis::Def2JKFIT))
+                {
+                    throw std::invalid_argument(std::string("aux_basis must be ") +
+                                                aux_basis_name(AuxBasis::Def2JKFIT));
+                }
+                if (mode == "none")
+                {
+                    self.method.set_density_fitting(RI::None);
+                }
+                else if (mode == "J")
+                {
+                    self.method.set_density_fitting(RI::J);
+                }
+                else if (mode == "JK")
+                {
+                    self.method.set_density_fitting(RI::JK);
+                }
+                else
+                {
+                    throw std::invalid_argument("density fitting mode must be 'none', 'J' or 'JK'");
+                }
+            },
+            nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
+            "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
+            "Coulomb and exchange ('JK'). Analytic fitted forces require 'JK'. Both fits enable RI-MP2 energies "
+            "for RHF.");
+}
+
 /// @brief Bind the concrete methods' shared single-point surface.
 /// @tparam Method Concrete C++ method the handle owns.
 /// @param cls Class binding of a `MethodHandle` specialization.
@@ -446,6 +495,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
     }
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF> || std::is_same_v<Method, ATV::cpu::scf::UHF>)
     {
+        bind_density_fitting(cls);
         cls.def("initial_density", &Handle::initial_density, nb::arg("frame"), nb::kw_only(),
                 nb::arg("with_overlap") = false,
                 "Return the owned cold-start AO density (RHF) or (alpha, beta) densities (UHF). "
@@ -731,12 +781,9 @@ void bind_scf(nb::module_& m)
 
 #ifdef ATV_HAS_HF
     bind_energy_result(m);
-    using ATV::cpu::scf::aux_basis_name;
-    using ATV::cpu::scf::AuxBasis;
     using ATV::cpu::scf::MP2Result;
     using ATV::cpu::scf::MP3Result;
     using ATV::cpu::scf::RHF;
-    using ATV::cpu::scf::RI;
     using ATV::cpu::scf::RKS;
     using ATV::cpu::scf::UHF;
     using ATV::cpu::scf::UKS;
@@ -942,20 +989,24 @@ void bind_scf(nb::module_& m)
         .def_ro("e_int_cp", &CounterpoiseResult::e_int_cp, "Corrected interaction [Hartree].")
         .def_ro("bsse", &CounterpoiseResult::bsse, "Signed basis-set superposition error [Hartree].")
         .def_ro("iterations", &CounterpoiseResult::iterations, "Cycles for AB, A, B, A with ghost B, B with ghost A.");
-    nb::class_<Counterpoise>(m, "Counterpoise", "Neutral closed-shell counterpoise correction.")
+    nb::class_<Counterpoise>(m, "Counterpoise",
+                             "Fixed-geometry counterpoise correction for two closed-shell fragments.")
         .def(nb::init<>())
         .def(
             "run",
-            [](const Counterpoise& cp, const nb::object& frame, MethodHandle<RHF>& reference) {
+            [](const Counterpoise& cp, const nb::object& frame, MethodHandle<RHF>& reference,
+               std::array<int, 2> charges, std::array<int, 2> multiplicities) {
                 reference.completed = false;
                 auto ref = borrow_molpy_frame(frame);
                 const auto work = ATV::cpu::from_molpy(*ref);
                 nb::gil_scoped_release release;
-                return cp.run(work, reference.method);
+                return cp.run(work, reference.method, charges, multiplicities);
             },
-            nb::arg("frame"), nb::arg("rhf"),
-            "Set atoms.group_mask to 1 for A or 2 for B. Return Hartree "
-            "energies without changing frame. The ghost atoms are restored on exit. RHF "
+            nb::arg("frame"), nb::arg("rhf"), nb::arg("charges") = nb::make_tuple(0, 0),
+            nb::arg("multiplicities") = nb::make_tuple(1, 1),
+            "Set atoms.group_mask to 1 for A or 2 for B. Charges in (A, B) order must sum to rhf.charge. "
+            "Both fragments must be singlets with positive even electron counts. Return energies in Hartree "
+            "with e_int_cp = e_int_raw - bsse. The frame is unchanged. Charge and ghost rows are restored on exit. RHF "
             "diagnostics describe the last attempted leg.");
 
     bind_single_point(rhf);
@@ -1010,45 +1061,6 @@ void bind_scf(nb::module_& m)
         .def("last_coul_energy", &QmmmMechanical::last_coul_energy, "Classical cross Coulomb energy.")
         .def("last_n_links", &QmmmMechanical::last_n_links, "Number of link hydrogens.");
 #endif
-    rhf.def_prop_ro(
-           "density_fitting",
-           [](const MethodHandle<RHF>& self) {
-               const auto mode = self.method.density_fitting();
-               return mode == RI::None ? "none" : mode == RI::J ? "J" : "JK";
-           },
-           "Fitted matrices: 'none', 'J' or 'JK'.")
-        .def_prop_ro(
-            "aux_basis", [](const MethodHandle<RHF>& self) { return aux_basis_name(self.method.aux_basis()); },
-            "Auxiliary basis of fitted RHF and RI-MP2.")
-        .def(
-            "set_density_fitting",
-            [](MethodHandle<RHF>& self, const std::string& mode, const std::string& aux_basis) {
-                if (aux_basis != aux_basis_name(AuxBasis::Def2JKFIT))
-                {
-                    throw std::invalid_argument(std::string("aux_basis must be ") +
-                                                aux_basis_name(AuxBasis::Def2JKFIT));
-                }
-                if (mode == "none")
-                {
-                    self.method.set_density_fitting(RI::None);
-                }
-                else if (mode == "J")
-                {
-                    self.method.set_density_fitting(RI::J);
-                }
-                else if (mode == "JK")
-                {
-                    self.method.set_density_fitting(RI::JK);
-                }
-                else
-                {
-                    throw std::invalid_argument("density fitting mode must be 'none', 'J' or 'JK'");
-                }
-            },
-            nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
-            "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
-            "Coulomb and exchange ('JK'). Both fits enable RI-MP2 energies.");
-
     auto bind_esp = [&]<class Model>(const char* name, const char* doc) {
         nb::class_<Model>(m, name, doc)
             .def(nb::init<>())
@@ -1534,6 +1546,30 @@ void bind_scf(nb::module_& m)
              "14 spatial orbitals and 2000 determinants. Return energies in "
              "Hartree and leave the RHF energy in Frame units.");
 
+    using MolecularDMET = ReferenceRun<ATV::cpu::scf::DMET, MethodHandle<RHF>>;
+    using ATV::cpu::scf::DMETResult;
+    using ATV::cpu::scf::HubbardDMET;
+    nb::class_<DMETResult>(m, "DMETResult", "One-shot energies in Hartree, sorted by fragment bit.")
+        .def_ro("e_tot", &DMETResult::e_tot, "Total including nuclei [Ha].")
+        .def_ro("fragment_ids", &DMETResult::fragment_ids, "Group mask values.")
+        .def_ro("fragment_energies", &DMETResult::fragment_energies, "Electronic shares excluding nuclei [Ha].")
+        .def_ro("bath_counts", &DMETResult::bath_counts, "Bath orbitals per fragment.")
+        .def_ro("core_counts", &DMETResult::core_counts, "Frozen pairs per fragment.")
+        .def_ro("max_residual", &DMETResult::max_residual, "Maximum normalized CI residual [Ha].");
+    nb::class_<MolecularDMET>(m, "DMET", "One-shot interacting-bath embedding of isolated molecular RHF.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("calc_energy", &MolecularDMET::run<>, nb::arg("frame"),
+             "Run RHF and embedded CI with one group_mask bit per atom. Return DMETResult and publish the total in "
+             "Frame units.");
+    nb::class_<HubbardDMET>(m, "HubbardDMET",
+                            "Half-filled one-shot embedding with hopping t > 0 and interaction u [Ha].")
+        .def(nb::init<double, double>(), nb::arg("t"), nb::arg("u"))
+        .def_prop_ro("t", &HubbardDMET::t)
+        .def_prop_ro("u", &HubbardDMET::u)
+        .def("calc_energy", &method_energy<HubbardDMET>, nb::arg("frame"),
+             "Use one bond per edge and one group_mask bit per site. Return DMETResult and publish the total in Frame "
+             "units.");
+
     using FullCI = ReferenceRun<ATV::cpu::scf::FCI<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::FCIResult;
     nb::class_<FCIResult>(m, "FCIResult", "Full CI total and correlation energies in Hartree.")
@@ -1674,7 +1710,19 @@ void bind_scf(nb::module_& m)
             "Return DirectRPAResult without changing the Frame. The latest "
             "rhf.calc_energy(frame) must have completed and converged.");
 
-    using SpectralGW = ATV::cpu::scf::G0W0<RHF>;
+    struct GW
+    {
+        const bool& completed;
+        ATV::cpu::scf::G0W0<RHF> solver;
+
+        GW(const MethodHandle<RHF>& rhf, bool linearized) : completed(rhf.completed), solver(rhf.method, linearized) {}
+
+        void require_result() const
+        {
+            if (!completed)
+                throw std::runtime_error("G0W0: no SCF result — call calc_energy(frame) first");
+        }
+    };
     using ATV::cpu::scf::G0W0Result;
     nb::class_<G0W0Result>(m, "G0W0Result",
                            "RHF and quasiparticle spectra in MO order (Hartree). Gap, IP "
@@ -1688,19 +1736,39 @@ void bind_scf(nb::module_& m)
         .def_ro("gap_ev", &G0W0Result::gap_ev)
         .def_ro("ip_ev", &G0W0Result::ip_ev)
         .def_ro("ea_ev", &G0W0Result::ea_ev);
-    nb::class_<SpectralGW>(m, "G0W0", "Spectral G0W0 with direct-RPA screening on RHF.")
+    nb::class_<GW>(m, "G0W0", "Spectral or contour-deformation G0W0 on a closed-shell RHF reference.")
+        .def(nb::init<MethodHandle<RHF>&, bool>(), nb::arg("rhf"), nb::arg("linearized") = false,
+             nb::keep_alive<1, 2>())
+        .def_prop_ro("linearized", [](const GW& self) { return self.solver.linearized(); })
+        .def_prop_ro("nw", [](const GW& self) { return self.solver.nw(); })
+        .def_prop_ro("eta_ha", [](const GW& self) { return self.solver.eta_ha(); })
         .def(
-            "__init__",
-            [](SpectralGW* self, MethodHandle<RHF>& reference, bool linearized) {
-                new (self) SpectralGW(reference.method, linearized);
+            "set_contour", [](GW& self, int nw, double eta_ha) { self.solver.set_contour(nw, eta_ha); }, nb::arg("nw"),
+            nb::arg("eta_ha"),
+            "Set the positive Legendre node count and finite positive broadening (Hartree) for contour solves.")
+        .def(
+            "solve_cd",
+            [](const GW& self, const std::vector<int>& orbitals) {
+                self.require_result();
+                const auto solver = self.solver;
+                const nb::gil_scoped_release release;
+                return solver.solve_cd(orbitals);
             },
-            nb::arg("rhf"), nb::arg("linearized") = false, nb::keep_alive<1, 2>())
-        .def_prop_ro("linearized", &SpectralGW::linearized)
-        .def("run", &SpectralGW::run, nb::call_guard<nb::gil_scoped_release>(),
-             "Reuse the converged RHF determinant without changing the Frame. "
-             "Solve for the strongest root by default. With linearized=True, expand at each RHF "
-             "energy (broadening 1e-8 Hartree) and return Z factors. A Z denominator within "
-             "machine epsilon of zero or a nonfinite linearization raises RuntimeError.");
+            nb::arg("orbitals"),
+            "Return nonlinear contour-deformation energies (Hartree) in requested zero-based MO order. "
+            "Requires converged unfitted molecular RHF. Configure nw and eta_ha with set_contour. "
+            "Raises RuntimeError for an unconverged root.")
+        .def(
+            "run",
+            [](const GW& self) {
+                self.require_result();
+                return self.solver.run();
+            },
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Reuse the converged RHF determinant without changing the Frame. "
+            "Solve for the strongest root by default. With linearized=True, expand at each RHF "
+            "energy (broadening 1e-8 Hartree) and return Z factors. A Z denominator within "
+            "machine epsilon of zero or a nonfinite linearization raises RuntimeError.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
@@ -1742,6 +1810,18 @@ void bind_scf(nb::module_& m)
         return ATV::cpu::scf::Polarizability<UHF>{method}.run();
     });
     bind_npa<ATV::cpu::scf::NPA>(uhf);
+
+    using ATV::cpu::scf::ADC3Result;
+    using Uadc = ATV::cpu::scf::ADC<UHF>;
+    nb::class_<ADC3Result>(m, "ADC3Result", "Neutral spin-conserving ADC(3) spectrum.")
+        .def_ro("energy_ev", &ADC3Result::energy_ev, "Signed excitation energies in ascending order, in eV.")
+        .def_ro("residual_norm_ha", &ADC3Result::residual_norm_ha, "Full residual norms in Hartree.");
+    nb::class_<Uadc>(m, "UADC3", "All-electron neutral ADC(3) on the latest converged UHF determinant.")
+        .def(
+            "__init__", [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); }, nb::arg("mf"),
+            nb::keep_alive<1, 2>())
+        .def("solve", &Uadc::solve, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest signed roots at fixed spin projection with residual norms at most 1e-9 Ha.");
 
     using UHFStability = ATV::cpu::scf::Stability<UHF>;
     using ATV::cpu::scf::UHFStabilityResult;

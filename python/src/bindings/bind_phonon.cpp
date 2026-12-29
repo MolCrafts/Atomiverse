@@ -85,6 +85,15 @@ struct PhononHandle
     }
 };
 
+cpu::Frame dispersion_frame(const PhononResult& result, const nb::object& unit)
+{
+    auto ref = borrow_molpy_frame(unit);
+    auto frame = cpu::from_molpy_for_run(*ref, "metal");
+    if (frame.nlocal() != result.n_unit)
+        throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
+    return frame;
+}
+
 MatrixArray rows_array(const auto& rows, std::size_t columns)
 {
     std::vector<double> data;
@@ -188,12 +197,30 @@ void bind_phonon(nb::module_& m)
         .def("set_diamond_path", &Path::set_diamond_path, nb::arg("n_seg") = 4,
              "Sample Gamma-X-W-L-Gamma-K with n_seg points per segment.")
         .def(
+            "gamma_frequencies_cm",
+            [](const Path& path, const R& result, const nb::object& unit,
+               const std::vector<std::array<double, 3>>& directions,
+               const std::vector<std::array<std::array<double, 3>, 3>>& born_charges,
+               const std::array<std::array<double, 3>, 3>& dielectric) {
+                auto frame = dispersion_frame(result, unit);
+                std::vector<std::vector<double>> rows;
+                {
+                    nb::gil_scoped_release release;
+                    rows = path.gamma_frequencies_cm(result.hessian, frame, result.na, result.nb, result.nc, directions,
+                                                     born_charges, dielectric, result.acoustic_sum_rule);
+                }
+                return rows_array(rows, std::size_t{3} * result.n_unit);
+            },
+            nb::arg("result"), nb::arg("unit"), nb::kw_only(), nb::arg("directions"), nb::arg("born_charges"),
+            nb::arg("dielectric"), nb::rv_policy::move,
+            "Return ascending signed (Q, 3N) Γ limits in cm^-1 from analytic zero-field IFCs of a 3D insulator. "
+            "Supply nonzero Cartesian directions (Q, 3), neutral Born tensors (N, 3, 3) in e in unit atom order "
+            "(polarization, displacement) and symmetric positive definite relative electronic dielectric (3, 3). "
+            "Invalid values raise ValueError. The fractional path is unchanged.")
+        .def(
             "compute",
             [](const Path& path, const R& result, const nb::object& unit) {
-                auto ref = borrow_molpy_frame(unit);
-                auto frame = cpu::from_molpy_for_run(*ref, "metal");
-                if (frame.nlocal() != result.n_unit)
-                    throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
+                auto frame = dispersion_frame(result, unit);
                 // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): set_qfrac may run without our GIL.
                 const auto snapshot = path;
                 nb::gil_scoped_release release;
