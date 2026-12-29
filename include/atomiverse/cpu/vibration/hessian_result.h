@@ -8,6 +8,7 @@
 /// with mass-weighted frequencies / normal modes / thermo quantities.
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -79,6 +80,9 @@ struct HessianResult
     ///        each column-block is ~0 (translational invariance of the dipole
     ///        derivative). Empty unless produced by the analytic Hessian.
     xt::xtensor<double, 2> dipole_derivatives;
+
+    /// @brief Configured temperature [K] for the projected spectrum, absent for a raw Cartesian matrix.
+    std::optional<double> temperature;
 
     // ── Thermochemistry ────────────────────
     //

@@ -19,7 +19,7 @@ Check [Testing](../../../AGENTS.md#testing) and run commands at the repository r
 | --- | --- | --- |
 | Does one method behave correctly? | `tests/` | One GoogleTest per function and direction |
 | Does the Python surface behave correctly? | `python/tests/` | pytest against the matching installed build |
-| Does a complete calculation obey a physical principle? | [Regression rules](../../../regressions/README.md) | Add a row to `catalog.py` or the principle's `ROWS` |
+| Does a complete calculation obey a physical principle? | [Regression rules](../../../regressions/README.md) | Add a row to `catalog.py` or the principle's `ROWS`, and one to `suite.csv` |
 | How fast is it? | `benchmarks/perf/` | Use `atv_perf` separately from CTest |
 
 For new unit tests, follow [the authoring rules](references/writing-tests.md).

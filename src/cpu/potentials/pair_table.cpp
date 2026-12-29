@@ -1,27 +1,34 @@
 /// @brief Tabulated pair: cubic spline of the numeric input columns, then
-///        linear lookup on a uniform grid in r².
+///        linear or cubic lookup on a uniform grid in r².
 #include "atomiverse/cpu/potentials/pair_table.h"
+
+#include "atomiverse/cpu/potentials/internal/clamped_spline.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <stdexcept>
 
 namespace ATV::cpu
 {
 PairTable::PairTable(std::vector<double> radii, std::vector<double> energy, std::vector<double> force, int length,
                      std::optional<double> cutoff, std::optional<std::array<double, 2>> fprime, bool rsq,
-                     std::array<double, 3> special)
+                     std::array<double, 3> special, const std::string& interpolation)
     : PairTable({{{0, 0}, {std::move(radii), std::move(energy), std::move(force), cutoff, fprime, rsq}}}, length,
-                special)
+                special, interpolation)
 {
     width_ = 0;
 }
 
-PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs, int length, std::array<double, 3> special)
-    : weights_(special)
+PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs, int length, std::array<double, 3> special,
+                     const std::string& interpolation)
+    : spline_(interpolation == "spline"), weights_(special)
 {
-    if (length < 2 || coeffs.empty() || coeffs.size() > intervals_.max_size() / (length - 1))
+    if (!spline_ && interpolation != "linear")
+        throw std::invalid_argument("PairTable interpolation must be linear or spline");
+    const auto capacity = spline_ ? cubics_.max_size() : intervals_.max_size();
+    if (length < 2 || coeffs.empty() || coeffs.size() > capacity / (length - 1))
         throw std::invalid_argument("PairTable requires tables with at least two internal nodes");
     bins_ = length - 1;
     for (double w : special)
@@ -38,6 +45,14 @@ PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs, int l
     }
     if (width_ * (width_ + 1) / 2 != coeffs.size())
         throw std::invalid_argument("PairTable needs every type pair starting from type 0");
+    if (spline_)
+    {
+        cubics_.reserve(coeffs.size() * bins_);
+    }
+    else
+    {
+        intervals_.reserve(coeffs.size() * bins_);
+    }
     grids_.resize(width_ * width_);
     for (const auto& [key, samples] : coeffs)
     {
@@ -66,40 +81,6 @@ void check_samples(const PairTable::Samples& samples)
         throw std::invalid_argument("PairTable requires finite endpoint slopes");
 }
 
-using Values = std::array<double, 2>;
-
-/// Second derivatives of the energy and the force at the knots.
-/// @param slope End slopes of the force; unset, those of the end intervals.
-std::vector<Values> second_derivatives(const std::vector<double>& x, const std::vector<double>& e,
-                                       const std::vector<double>& f, const std::optional<Values>& slope)
-{
-    // Clamped cubic spline equations for second derivatives. Eliminate
-    // the common tridiagonal matrix once for both right-hand sides.
-    const auto n = x.size();
-    std::vector<Values> second(n);
-    std::vector<double> upper(n);
-    Values left{-f.front(), slope ? (*slope)[0] : (f[1] - f[0]) / (x[1] - x[0])};
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        const double a = i ? x[i] - x[i - 1] : 0;
-        const double b = i + 1 < n ? x[i + 1] - x[i] : 0;
-        if (i + 1 < n && !(b > 0))
-            throw std::invalid_argument("PairTable RSQ radii must be distinct");
-        const Values right = i + 1 < n ? Values{(e[i + 1] - e[i]) / b, (f[i + 1] - f[i]) / b}
-                                       : Values{-f.back(), slope ? (*slope)[1] : left[1]};
-        const double pivot = 2 * (a + b) - (i ? a * upper[i - 1] : 0);
-        upper[i] = b / pivot;
-        for (int c = 0; c < 2; ++c)
-            second[i][c] = (6 * (right[c] - left[c]) - (i ? a * second[i - 1][c] : 0)) / pivot;
-        left = right;
-    }
-    for (std::size_t i = n - 1; i > 0; --i)
-    {
-        for (int c = 0; c < 2; ++c)
-            second[i - 1][c] -= upper[i - 1] * second[i][c];
-    }
-    return second;
-}
 } // namespace
 
 PairTable::Grid PairTable::append(const Samples& samples)
@@ -120,60 +101,79 @@ PairTable::Grid PairTable::append(const Samples& samples)
                                     "first radius < cutoff <= last radius");
     }
     cutoff_ = std::max(cutoff_, rc);
-    const Grid grid{lo, hi, step, 1 / step, intervals_.size()};
-    const bool matched = rsq && n == static_cast<std::size_t>(length) && rc == radii.back();
-    std::vector<Values> second;
-    std::vector<double> x;
+    const Grid grid{lo, hi, step, 1 / step, spline_ ? cubics_.size() : intervals_.size()};
+    const bool matched = !spline_ && rsq && n == static_cast<std::size_t>(length) && rc == radii.back();
+    auto x = radii;
+    if (rsq)
+    {
+        for (std::size_t i = 1; i + 1 < n; ++i)
+            x[i] = std::sqrt(lo + (end - lo) * (static_cast<double>(i) / (n - 1)));
+        if (std::ranges::adjacent_find(x, std::greater_equal{}) != x.end())
+            throw std::invalid_argument("PairTable RSQ radii must be distinct");
+    }
+    std::vector<double> de;
+    std::vector<double> df;
     if (!matched)
     {
-        x = radii;
-        if (rsq)
-        {
-            for (std::size_t i = 1; i + 1 < n; ++i)
-                x[i] = std::sqrt(lo + (end - lo) * (static_cast<double>(i) / (n - 1)));
-        }
-        second = second_derivatives(x, e, f, slope);
+        const auto slopes =
+            slope ? *slope : std::array{(f[1] - f[0]) / (x[1] - x[0]), (f.back() - f[n - 2]) / (x.back() - x[n - 2])};
+        if (!std::isfinite(slopes[0]) || !std::isfinite(slopes[1]))
+            throw std::invalid_argument("PairTable needs finite force secants");
+        de = internal::curvature(x, e, -f.front(), -f.back());
+        df = internal::curvature(x, f, slopes[0], slopes[1]);
     }
+
+    // Resample in increasing radius. The force column is independent of energy.
+    std::vector<double> q(length);
+    std::vector<double> energy(length);
+    std::vector<double> g(length);
     std::size_t j = 0;
-    double prev_e = 0;
-    double prev_g = 0;
-    double prev_q = 0;
     for (int k = 0; k < length; ++k)
     {
-        const double q = lo + k * step;
-        const double r = std::sqrt(q);
-        double energy = 0;
-        double force = 0;
-        if (matched)
-        {
-            energy = e[k];
-            force = f[k];
-        }
-        else
-        {
-            while (j + 2 < n && x[j + 1] < r)
-                ++j;
-            const double h = x[j + 1] - x[j];
-            const double a = (x[j + 1] - r) / h;
-            const double b = (r - x[j]) / h;
-            const auto sample = [&](const auto& y, int c) {
-                return a * y[j] + b * y[j + 1] +
-                       ((a * a * a - a) * second[j][c] + (b * b * b - b) * second[j + 1][c]) * h * h / 6;
-            };
-            energy = sample(e, 0);
-            force = sample(f, 1);
-        }
-        const double g = force / r;
-        if (!(q > prev_q && std::isfinite(q) && std::isfinite(energy - prev_e) && std::isfinite(g - prev_g)))
-        {
-            throw std::invalid_argument("PairTable cannot represent squared "
-                                        "grid or interpolated values");
-        }
-        if (k)
-            intervals_.push_back({prev_e, energy - prev_e, prev_g, g - prev_g});
-        prev_e = energy;
-        prev_g = g;
-        prev_q = q;
+        q[k] = k == bins_ ? hi : lo + k * step;
+        const double r = std::sqrt(q[k]);
+        const auto [value, force] = matched ? std::pair{e[k], f[k]} : internal::sample_spline(x, e, f, de, df, r, j);
+        energy[k] = value;
+        g[k] = force / r;
+        if (!std::isfinite(value) || !std::isfinite(g[k]) ||
+            (k && (!(q[k] > q[k - 1]) || !std::isfinite(value - energy[k - 1]) || !std::isfinite(g[k] - g[k - 1]))))
+            throw std::invalid_argument("PairTable cannot represent squared grid or interpolated values");
+        if (!spline_ && k)
+            intervals_.push_back({{g[k - 1], g[k] - g[k - 1]}, {energy[k - 1], value - energy[k - 1]}});
+    }
+    if (!spline_)
+        return grid;
+
+    // G = F/r, so dG/dq = (dF/dr - G)/(2q). A shortened table has
+    // no prescribed outer slope. Probe the radial spline a tenth of a bin inward.
+    std::size_t probe = 0;
+    auto derivative = [&](int k, double delta) {
+        if (slope && (k == 0 || rc == radii.back()))
+            return ((*slope)[k == 0 ? 0 : 1] - g[k]) * 0.5 / q[k];
+        const double at = q[k] + delta;
+        if (!(at > lo && at < hi))
+            throw std::invalid_argument("PairTable cannot resolve endpoint probe");
+        const double r = std::sqrt(at);
+        return (internal::sample_spline(x, e, f, de, df, r, probe).second / r - g[k]) / delta;
+    };
+    const double left = derivative(0, 0.1 * step);
+    const double right = derivative(bins_, -0.1 * step);
+    if (!std::isfinite(left) || !std::isfinite(right))
+        throw std::invalid_argument("PairTable needs finite squared-distance slopes");
+    de = internal::curvature(q, energy, -0.5 * g.front(), -0.5 * g.back());
+    const auto dg = internal::curvature(q, g, left, right);
+    for (int k = 0; k < bins_; ++k)
+    {
+        // Expand the clamped cubics in t = (q - q_k)/step for Horner lookup.
+        auto coefficients = [&](const auto& y, const auto& d) {
+            const double l = d[k] * step * step / 6;
+            const double r = d[k + 1] * step * step / 6;
+            std::array c{y[k], y[k + 1] - y[k] - 2 * l - r, 3 * l, r - l};
+            if (!std::ranges::all_of(c, [](double v) { return std::isfinite(v); }))
+                throw std::invalid_argument("PairTable cannot represent spline coefficients");
+            return c;
+        };
+        cubics_.push_back({coefficients(g, dg), coefficients(energy, de)});
     }
     return grid;
 }
@@ -213,12 +213,12 @@ void PairTable::launch(const LaunchContext& ctx)
     std::atomic<bool> invalid{false};
     // Equal endpoints give every table the same squared grid. Keep its
     // arithmetic independent of the partner type lookup in that case.
-    auto walk = [&]<bool Common> {
+    auto walk = [&]<bool Common, std::size_t N>(const Interval<N>* data) {
         struct Kernel
         {
             Grid shared;
             const Grid* grids;
-            const Interval* data;
+            const Interval<N>* data;
             std::size_t width;
             const int* type;
             int bins;
@@ -244,19 +244,32 @@ void PairTable::launch(const LaunchContext& ctx)
                 const int k = std::min(static_cast<int>(u), bins - 1);
                 const double t = (q - (grid.inner + k * grid.step)) * grid.inverse;
                 const auto& v = data[pair.offset + k];
-                return {w * (v.g + t * v.dg), w * (v.energy + t * v.de)};
+                auto value = [t](const auto& c) {
+                    if constexpr (N == 4)
+                    {
+                        return ((c[3] * t + c[2]) * t + c[1]) * t + c[0];
+                    }
+                    else
+                    {
+                        return c[0] + t * c[1];
+                    }
+                };
+                return {w * value(v.g), w * value(v.energy)};
             }
             md::PairTerm operator()(const Grid* row, const md::PairSite& p, const md::PairChunk& /*unused*/) const
             {
                 return term(row, p.j, scales ? scales[p.entry] : 1, p.r2);
             }
         };
-        const Kernel kernel{grids_.front(), grids_.data(), intervals_.data(), width_, types,
-                            bins_,          rc2,           view.scales,       invalid};
+        const Kernel kernel{grids_.front(), grids_.data(), data, width_, types, bins_, rc2, view.scales, invalid};
         return view.direct ? loop_.run(ctx, view.rows, internal::SpecialPairRows::Direct{kernel, special_.topology(f)})
                            : loop_.run(ctx, view.rows, kernel);
     };
-    auto totals = common_grid_ ? walk.template operator()<true>() : walk.template operator()<false>();
+    auto evaluate = [&](const auto& buffer) {
+        return common_grid_ ? walk.template operator()<true>(buffer.data())
+                            : walk.template operator()<false>(buffer.data());
+    };
+    auto totals = spline_ ? evaluate(cubics_) : evaluate(intervals_);
     if (invalid.load(std::memory_order_relaxed))
         throw std::runtime_error("PairTable distance outside interpolation intervals");
     totals.flush_to(ctx);

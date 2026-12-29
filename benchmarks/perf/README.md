@@ -57,6 +57,13 @@ The *Gate* column lists the CMake options a case needs besides
 
 ### component
 
+For 100 soft-core switches, time `window.switching_work(frames, [(i/100)**2 for i in range(101)])`
+with `time.perf_counter` on 100 prelabelled copies of `argon(37).frame()`
+(50,653 atoms at 0.02071 Å⁻³). Use metal units, `LJSoft(0.0104, 3.4, 8.5)`
+and `NeighborList(8.5, 0.3)`. One thread on AMD EPYC 9655 took 3.010 s
+(best of five after one warm-up). The fixed-coordinate reference is the
+closed-form endpoint difference, with no separate program to time.
+
 One component timed inside a stock driver, one row of
 [`components/catalog.h`](components/catalog.h) each; the row builds
 `component.<name>-cpu` and `component.<name>-cuda`. The time of a sample is the
@@ -72,24 +79,38 @@ the checks from what the component declares:
 
 Reduced units, density 0.8, `--size`³ atoms (32, even). `atv_perf list` shows
 the rows. To add a component, include its header in `catalog_cpu.cpp` and
-`catalog_cuda.cu` and write one `ATV_COMPONENT` row.
+`catalog_cuda.cu` and write one `ATV_COMPONENT` row in `catalog.h`. A component
+that runs on one backend only has its row in the file of that backend.
 
 ### md
 
+`atv_perf run --case md.rmsd-metadynamics-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
+took 0.466973 s at best on one AMD EPYC 9655 thread for 50,653 atoms (6,859 fitted, 49 hills).
+
+For a warm history in Python, use the same 37³ liquid and bias parameters with
+240 K velocities from NumPy `default_rng(20261029).normal(size=(50653, 3))` and remove the mean.
+Fit the 2,000 tags nearest the box center, breaking ties by lattice index in C order.
+Run `md.run(frame, 1001)` untimed to deposit 500 hills, then time `md.run(frame, 100)`
+through hill 550 with profiling off. On one AMD EPYC 9655 thread the 50,653-atom run
+took 0.484233 s at best in three warm trials (0.470724 s over five).
+The closed-form dilation and Gaussian reference checks accuracy only.
+
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Each sample starts with the same coordinates and empty history. Setup is untimed. |
+| `md.pair-table-spline-cpu` | `md/pair_table_spline_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Evaluate call on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
 | `md.lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj eam sw-lj` (`eam`, `sw-lj` need MOLPY) | `--steps` (100) CPU MD steps; `--size` is the lattice side (6). LJ fcc (reduced units in metal), EAM Cu Sutton–Chen, SW+LJ Si. `--param tilt=XY,XZ,YZ` (triclinic), `nested=1` (inside an outer Driver). Runs under MPI. Checks (one rank): NVE energy change, final energy and forces against a fresh `cpu::Evaluate`, initial forces against a direct image sum (lj). Artifacts `data`, `eam`, `sw`, `initial.rank<r>.csv`, `final.rank<r>.csv`. |
-| `md.nacl-ewald` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps`. |
-| `md.lj-cluster` | `md/lj_cuda.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj-nve` | `--steps` (100) single-GPU LJ NVE steps on the cluster/tile engine, reduced units, ρ = 0.8, `--size`³ atoms (22). Checks: initial energy against `cpu::Evaluate`, NVE energy change. CUDA arm of `compare/lj-lammps`. |
-| `md.multi-gpu-force` | `md/multi_gpu.cu` | as above | `lj-bonded` | `--steps` (100) iterations of forward halo + combined LJ/bonded forces (`MultiGpu`) on a bonded 4³ grid; `--param gpus=N` (2; fewer visible GPUs is a usage error). Check: gathered forces against `cpu::Evaluate`. |
-| `md.multi-gpu-nve` | `md/multi_gpu_md.cu` | as above | `drifting-chains` | `--steps` (200) two-GPU `run_nve_pe` steps of a bonded LJ lattice (`--size`³, 32) drifting across the subdomain split, so every reneighbor migrates atoms; `--param reneigh=K` (10). The sample's step loop is the `multi_gpu/run` NVTX range, the window of the iron-law-10 nsys check. Check: atoms conserved. Needs 2 visible GPUs. |
-| `md.gaff-pme` | `md/gaff.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, KSPACE, EVALUATE | `all nonbonded bond angle dihedral` (force terms) | `--steps` (100) GAFF + PME NVE steps on a prepared input: `--param input=PATH` (`md/gaff_fragment.input`, the two-chain fragment), `drift_every=K` / `drift_steps=N` (an untimed NVE energy series), `twin=0` (skip the CPU twin). Checks: initial energy and forces against `cpu::Evaluate`, the OpenMM values in `md/gaff_fragment.reference.txt` (default input, `all`), NVE energy change. Artifacts `forces`, `final`, `drift`. |
-| `md.residency` | `md/residency.cu` | CUDA, MD, KSPACE, EVALUATE, MINIMIZER | `lj-nve` … `ethane-rattle` (11) | `--steps` (400) steady CUDA MD steps of a `--size`³ (16) melting liquid; checks: initial energy against `cpu::Evaluate`, NVE drift for `lj-nve`; artifact `final_state` (hex floats) |
-| `minimize.lbfgs` | `md/residency.cu` | as above | `lbfgs`, `lbfgs-ls` | CUDA L-BFGS: a 200+`--steps` iteration run minus a 200 iteration run. Checks: the committed energy against `cpu::Evaluate` at the final positions, energy decrease, largest force below half its start. |
+| `md.nacl-ewald-cpu` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps`. |
+| `md.lj-cluster-cuda` | `md/lj_cuda.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj-nve` | `--steps` (100) single-GPU LJ NVE steps on the cluster/tile engine, reduced units, ρ = 0.8, `--size`³ atoms (22). Checks: initial energy against `cpu::Evaluate`, NVE energy change. |
+| `md.multi-gpu-force-cuda` | `md/multi_gpu.cu` | as above | `lj-bonded` | `--steps` (100) iterations of forward halo + combined LJ/bonded forces (`MultiGpu`) on a bonded 4³ grid; `--param gpus=N` (2; fewer visible GPUs is a usage error). Check: gathered forces against `cpu::Evaluate`. |
+| `md.multi-gpu-nve-cuda` | `md/multi_gpu_md.cu` | as above | `drifting-chains` | `--steps` (200) two-GPU `run_nve_pe` steps of a bonded LJ lattice (`--size`³, 32) drifting across the subdomain split, so every reneighbor migrates atoms; `--param reneigh=K` (10). The sample's step loop is the `multi_gpu/run` NVTX range, the window of the iron-law-10 nsys check. Check: atoms conserved. Needs 2 visible GPUs. |
+| `md.gaff-pme-cuda` | `md/gaff.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, KSPACE, EVALUATE | `all nonbonded bond angle dihedral` (force terms) | `--steps` (100) GAFF + PME NVE steps on a prepared input: `--param input=PATH` (`md/gaff_fragment.input`, the two-chain fragment), `drift_every=K` / `drift_steps=N` (an untimed NVE energy series), `twin=0` (skip the CPU twin). Checks: initial energy and forces against `cpu::Evaluate`, the OpenMM values in `md/gaff_fragment.reference.txt` (default input, `all`), NVE energy change. Artifacts `forces`, `final`, `drift`. |
+| `md.residency-cuda` | `md/residency.cu` | CUDA, MD, KSPACE, EVALUATE, MINIMIZER | `lj-nve` … `ethane-rattle` (11) | `--steps` (400) steady CUDA MD steps of a `--size`³ (16) melting liquid; checks: initial energy against `cpu::Evaluate`, NVE drift for `lj-nve`; artifact `final_state` (hex floats) |
+| `minimize.lbfgs-cuda` | `md/residency.cu` | as above | `lbfgs`, `lbfgs-ls` | CUDA L-BFGS: a 200+`--steps` iteration run minus a 200 iteration run. Checks: the committed energy against `cpu::Evaluate` at the final positions, energy decrease, largest force below half its start. |
 
 `md/mps_pack.sh OUT BUILD_DIR...` measures MPS packing throughput: K = 1, 2,
-4 and 8 concurrent `atv_perf run --case md.residency` processes on one GPU,
+4 and 8 concurrent `atv_perf run --case md.residency-cuda` processes on one GPU,
 for every listed build tree. `md/residency/compare.py A B` compares two
 `final_state` artifacts bitwise, for example from a build before and after a
 change.
@@ -100,30 +121,54 @@ change.
 | --- | --- | --- | --- | --- |
 | `minimize.distance-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lj`, `tree` | Projected descent for `--steps` (10) on a perturbed FCC cell of side `--size` (23), density 0.8, two constrained dimers per cell or chains along z. Checks length residual and fresh Evaluate energy. |
 | `minimize.distance-cuda` | `minimize/distance_cuda.cu` | CUDA, MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE, FP64 | `lj`, `tree` | Same periodic inputs, iteration budgets and checks as `minimize.distance-cpu`. |
-| `minimize.lbfgs-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lbfgs`, `lbfgs-ls` | CPU counterpart of `minimize.lbfgs`. Use `--size 37` for 50,653 atoms. Both use the same displaced LJ lattice, metal skin, 8.5 Å cutoff, history 5, 0.1 Å displacement cap and 200 + `--steps` minus 200 moves. Counts cover the last long run, including setup and trials. Fixed steps start at 0.01. Armijo starts at 1 on both. Compare costs per completed move and report force evaluations separately. |
-| `minimize.cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lj|rosen-lbfgs|cg|fire` | `--steps` iterations (lj 20, rosen 200) of CPU `Minimize` from a fresh Frame and driver, built before the sample. `rosen`: chained Rosenbrock with an O(N) force, `--size` atoms (1000), so the time is optimizer and driver overhead; `lj`: perturbed fcc crystal, `--size` is the side (4). The criterion never converges; a run that stops early is an error. Metrics: force-phase launches, µs per force call. Checks: final energy against the analytic function or a fresh `cpu::Evaluate`, energy decrease, and an untimed run to convergence against the exact minimum (Rosenbrock: Newton on the analytic Hessian; lj: the fcc lattice sum). |
+| `minimize.lbfgs-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lbfgs`, `lbfgs-ls` | CPU counterpart of `minimize.lbfgs-cuda`. Use `--size 37` for 50,653 atoms. Both use the same displaced LJ lattice, metal skin, 8.5 Å cutoff, history 5, 0.1 Å displacement cap and 200 + `--steps` minus 200 moves. Counts cover the last long run, including setup and trials. Fixed steps start at 0.01. Armijo starts at 1 on both. Compare costs per completed move and report force evaluations separately. |
+| `minimize.optimizers-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lj|rosen-lbfgs|cg|fire` | `--steps` iterations (lj 20, rosen 200) of CPU `Minimize` from a fresh Frame and driver, built before the sample. `rosen`: chained Rosenbrock with an O(N) force, `--size` atoms (1000), so the time is optimizer and driver overhead; `lj`: perturbed fcc crystal, `--size` is the side (4). The criterion never converges; a run that stops early is an error. Metrics: force-phase launches, µs per force call. Checks: final energy against the analytic function or a fresh `cpu::Evaluate`, energy decrease, and an untimed run to convergence against the exact minimum (Rosenbrock: Newton on the analytic Hessian; lj: the fcc lattice sum). |
+
+### observe
+
+`atv_perf run --case observe.widom-mixture-cpu --threads 1 --warmup 1 --repeats 5 --json -`
+requires MC and NEIGHBOR. The case inserts probe 9 at 10,000 seeded sites
+(seed 1, T = 1.25) in 23³ displaced FCC cells (48,668 hosts, density 0.8).
+Types 0 and 3 alternate with (ε, σ) of (0.5, 0.75) and (1, 0.875).
+Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
+skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
+provides the reference without an executable timing.
 
 ### scf
 
+[`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
+functionals, correlated ground states, excited states, charges and solvent. Each
+sample starts from a fresh Frame and method; `--size` counts waters. The metric
+`value` is the number to compare with another program. Check: the same number after
+x, y and z are exchanged.
+
+For `scf.wb97x-cpu`, each call computes analytic forces with grid response on
+four waters by default. The RKS calculation uses spherical def2-SVP, the Fine
+grid, a MINAO guess, zero damping and convergence thresholds of 1e-11 Ha and
+1e-8 for the residual. It checks the net force within 1e-6 eV/Å on each axis
+and returns the energy in Ha. Run the comparison on 14 waters with
+`atv_perf run --case scf.wb97x-cpu --size 14 --threads 4`.
+
+The cases below have more variants and pinned references.
+
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
-| `scf.hf-cpu` | `scf/hf_cpu.cpp` | HF | `rhf-water-sto3g|def2svp`, `uhf|rohf-o2-sto3g|def2svp`, `ghf-h2|h3-sto3g` | one complete CPU HF call on a fresh Frame and method; `--size` waters (4). `--param cache_mb` (4000; 0 streams J/K), `forces=1`, `mpi=1` (collective J/K under `mpiexec`). Checks: energy and forces against the PySCF 2.15.1 pins (`scf/pyscf_pins.h`, regenerated by `scf/pin_pyscf.py`). Artifact `samples.jsonl`. |
+| `scf.rhf-cpu`, `scf.uhf-cpu`, `scf.rohf-cpu`, `scf.ghf-cpu` | `scf/hf_cpu.cpp` | HF | RHF `water-sto3g|def2svp`, UHF and ROHF `o2-sto3g|def2svp`, GHF `h2|h3-sto3g` | one complete CPU HF call on a fresh Frame and method; `--size` waters (4). `--param cache_mb` (4000; 0 streams J/K), `forces=1`, `mpi=1` (collective J/K under `mpiexec`). Checks: energy and forces against the PySCF 2.15.1 pins (`scf/pyscf_pins.h`, regenerated by `scf/pin_pyscf.py`). Artifact `samples.jsonl`. |
 | `scf.uhf-tda-cpu` | `scf/uhf_tda_cpu.cpp` | HF | `cold h32` | Fresh UHF and all spin-conserving TDA roots with transition properties. |
-| `scf.uhf-tda` | `scf/uhf_tda.cu` | CUDA, HF | `cold h32` | Same spectrum and PySCF checks. |
+| `scf.uhf-tda-cuda` | `scf/uhf_tda.cu` | CUDA, HF | `cold h32` | Same spectrum and PySCF checks. |
 | `scf.rpa-cpu`, `scf.rpa-cuda` | `scf/rpa_cpu.cpp`, `scf/rpa_cuda.cu` | HF, CUDA for the device case | `warm response` | Cartesian STO-3G chain of `--size` waters (default 4). Use `warm` for RHF plus the full singlet spectrum or `response` to reuse the converged orbitals. Reports orbital counts and RHF iterations. |
-| `scf.wb97x-cpu` | `scf/wb97x_cpu.cpp` | HF | `rks-def2svp` | Fresh ωB97X analytic forces and moving-grid response on `--size` waters, 4 Å apart. Checks the net force. |
-| `scf.xdm-cpu`, `scf.xdm` (CUDA) | `scf/xdm_cpu.cpp` | HF, FP64 | `bj` | One XDM call on a STO-3G chain of `--size` waters with five occupied Löwdin orbitals per water. Supply `--param atoms=PATH`, the free-atom densities (format: `read_atoms` in the source). Reports orbital preparation separately and checks net force. |
+| `scf.xdm-cpu`, `scf.xdm-cuda` | `scf/xdm_cpu.cpp` | HF, FP64 | `bj` | One XDM call on a STO-3G chain of `--size` waters with five occupied Löwdin orbitals per water. Supply `--param atoms=PATH`, the free-atom densities (format: `read_atoms` in the source). Reports orbital preparation separately and checks net force. |
 | `scf.mp2-cpu` | `scf/mp2_cpu.cpp` | HF | `cold warm` | one complete CPU RHF + canonical MP2 call, STO-3G water chain, `--size` waters (4). Checks: E_tot, E_corr, E_os, E_ss against the PySCF pins (1, 2, 4, 8 waters). |
-| `scf.mp2` | `scf/mp2.cu` | CUDA, HF | `cold warm` | the same call on CUDA; `--param workspace_mb` (4096). Checks: the CPU call and the PySCF pins. Metrics: device free memory before and after (not peaks). |
-| `scf.tdhf` | `scf/tdhf.cu` | CUDA, HF | `warm` | Alternate CPU and GPU RHF plus lowest singlet TDHF for a STO-3G chain of `--size` waters (7 by default). Reports response and total seconds separately. |
-| `cuda-ccsd.energy` | `scf/ccsd.cu` | CUDA, HF | `diis` | Public RHF + CCSD energy on a STO-3G chain of `--size` waters (4). Checks correlation and total energies against CPU. For a device capacity run use `--size 22 --param twin=0 --warmup 0 --repeats 1` (unverified timing). |
+| `scf.mp2-cuda` | `scf/mp2.cu` | CUDA, HF | `cold warm` | the same call on CUDA; `--param workspace_mb` (4096). Checks: the CPU call and the PySCF pins. Metrics: device free memory before and after (not peaks). |
+| `scf.tdhf-cuda` | `scf/tdhf.cu` | CUDA, HF | `warm` | Alternate CPU and GPU RHF plus lowest singlet TDHF for a STO-3G chain of `--size` waters (7 by default). Reports response and total seconds separately. |
+| `scf.ccsd-cuda` | `scf/ccsd.cu` | CUDA, HF | `diis` | Public RHF + CCSD energy on a STO-3G chain of `--size` waters (4). Checks correlation and total energies against CPU. For a device capacity run use `--size 22 --param twin=0 --warmup 0 --repeats 1` (unverified timing). |
 
 For UHF-TDA, omit `--variant` for the water cation (22 roots). Use `h32`
 for the 32-hydrogen cation (511 roots, Cartesian STO-3G).
 
 ```bash
 "$BUILD/bin/atv_perf" run --case scf.uhf-tda-cpu --variant h32 --threads 8 --json -
-"$BUILD/bin/atv_perf" run --case scf.uhf-tda --variant h32 --threads 8 --json -
+"$BUILD/bin/atv_perf" run --case scf.uhf-tda-cuda --variant h32 --threads 8 --json -
 ```
 
 Each sample starts from a fresh Frame and method with a 200-cycle limit.
@@ -136,7 +181,7 @@ highest excitation and total oscillator strength.
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
 | `pw.si-supercell-cpu` | `pw/pw_cpu.cpp` | PW | `lsda` | one plane-wave LSDA SCF `run(frame)` on the 8-atom diamond-Si cube replicated `--size` per axis (1). `--param upf` (`tests/data/pw/Si_lda_nc.upf`), `ecut_ry` (15), `k_mesh` (1), `tol` (1e-6), `max_iter` (100). Check: energy per atom inside the PseudoDojo E_min band. |
-| `pw.si-supercell` | `pw/pw.cu` | CUDA, PW | `lsda` | the same on `cuda::pw::PW`; checks: the band and `cpu::pw::PW` with the same settings. |
+| `pw.si-supercell-cuda` | `pw/pw.cu` | CUDA, PW | `lsda` | the same on `cuda::pw::PW`; checks: the band and `cpu::pw::PW` with the same settings. |
 
 ### gpw
 
@@ -153,15 +198,15 @@ thread).
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
-| `semiempirical.nddo-forces.cold` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
-| `semiempirical.nddo-forces.resident` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
-| `semiempirical.nddo-energy.cold` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |
-| `semiempirical.nddo-energy.warm` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) `run()` calls on one CUDA method; same checks |
-| `semiempirical.nddo-energy.resident` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) resident Evaluate steps requesting energy only; same checks |
-| `semiempirical.nddo-forces.cpu-cold` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1 mndo pm3` | fresh CPU method, `forces()`; net force, finite-difference force, monomer pins |
-| `semiempirical.nddo-forces.cpu-warm` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `<method>-fixed|moving` | `--steps` (20) calls on one CPU method; cold restart at the final geometry |
-| `semiempirical.nddo-energy.cpu-cold` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | fresh CPU method, `run()`; net charge, monomer pins |
-| `semiempirical.nddo-energy.cpu-warm` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | `--steps` (20) `run()` calls on one CPU method; cold restart, net charge, monomer pins |
+| `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
+| `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
+| `semiempirical.nddo-energy-cold-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |
+| `semiempirical.nddo-energy-warm-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) `run()` calls on one CUDA method; same checks |
+| `semiempirical.nddo-energy-resident-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) resident Evaluate steps requesting energy only; same checks |
+| `semiempirical.nddo-forces-cold-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1 mndo pm3` | fresh CPU method, `forces()`; net force, finite-difference force, monomer pins |
+| `semiempirical.nddo-forces-warm-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `<method>-fixed|moving` | `--steps` (20) calls on one CPU method; cold restart at the final geometry |
+| `semiempirical.nddo-energy-cold-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | fresh CPU method, `run()`; net charge, monomer pins |
+| `semiempirical.nddo-energy-warm-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | `--steps` (20) `run()` calls on one CPU method; cold restart, net charge, monomer pins |
 
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)
