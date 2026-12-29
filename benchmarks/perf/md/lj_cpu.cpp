@@ -423,7 +423,7 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
                 initial_checks(st);
             }
         }});
-        workflow.on(scf::Phase::diagonalize).add_ref(sim, 0, static_cast<int>(steps));
+        workflow.on(scf::Phase::diagonalize).add_ref(sim, 0, steps);
         if (s.threads() > 0)
             workflow.set_threads(s.threads());
         workflow.build();

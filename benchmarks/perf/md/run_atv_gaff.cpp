@@ -78,8 +78,8 @@ struct Args
     std::string data = "/home/jicli594/work/molpack-paper/figures/relaxation/"
                        "ref_lammps/runs/packmol_n100_r2/melt/melt.data";
     std::string ff; // coefficient file; empty → built-in PEO tables
-    int warmup = 50;
-    int steps = 500;
+    BigInt warmup = 50;
+    BigInt steps = 500;
     double cutoff = 10.0;         // overridden by --ff pair_style cutoff
     double accuracy = 1.0e-4;     // overridden by --ff kspace_style accuracy
     double alpha = -1.0;          // <0 → LAMMPS PPPM::init (pppm_from_accuracy)
@@ -125,9 +125,9 @@ Args parse(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--ff"))
             a.ff = next("--ff");
         else if (!std::strcmp(argv[i], "--steps"))
-            a.steps = std::atoi(next("--steps"));
+            a.steps = std::atoll(next("--steps"));
         else if (!std::strcmp(argv[i], "--warmup"))
-            a.warmup = std::atoi(next("--warmup"));
+            a.warmup = std::atoll(next("--warmup"));
         else if (!std::strcmp(argv[i], "--cutoff"))
             a.cutoff = std::atof(next("--cutoff"));
         else if (!std::strcmp(argv[i], "--accuracy"))
@@ -229,9 +229,10 @@ int main(int argc, char** argv)
     if (rank == 0)
     {
         std::printf("[atv] ranks=%d OMP_NUM_THREADS=%s atoms=%d L=%.3f cut=%.1f "
-                    "acc=%.1e steps=%d warmup=%d\n",
+                    "acc=%.1e steps=%lld warmup=%lld\n",
                     nrank, std::getenv("OMP_NUM_THREADS") ? std::getenv("OMP_NUM_THREADS") : "1", n_atoms,
-                    frame.box.length(0), args.cutoff, args.accuracy, args.steps, args.warmup);
+                    frame.box.length(0), args.cutoff, args.accuracy, static_cast<long long>(args.steps),
+                    static_cast<long long>(args.warmup));
         std::printf("[atv] data=%s\n", args.data.c_str());
     }
 
@@ -643,7 +644,7 @@ int main(int argc, char** argv)
 
     if (rank == 0)
     {
-        const double steps_s = args.steps / wall;
+        const double steps_s = static_cast<double>(args.steps) / wall;
         const double matom = static_cast<double>(n_atoms) * steps_s / 1e6;
         const double ns_day = steps_s * args.dt * 1e-6 * 86400.0;
         std::printf("[atv] PERFORMANCE  wall=%.4f s  steps/s=%.3f  "
