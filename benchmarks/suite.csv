@@ -128,7 +128,6 @@ scf.rhf-high-l,hartree-fock/native-rys-eri,PySCF,
 scf.rhf-multipole,hartree-fock/rhf-dipole-and-traceless-quadrupole-via-python-evaluate,PySCF,
 scf.rhf-polarizability,hartree-fock/rhf-static-polarizability,PySCF,
 scf.ri-mp2,post-hf/ri-mp2,PySCF,
-scf.rks,dft/rks-molecular-energy,PySCF,
 scf.rks-b2plyp,dft/b2plyp,PySCF,
 scf.rks-optb88,dft/optb88,PySCF,
 scf.rks-pbe0,dft/pbe0,PySCF,
@@ -232,3 +231,4 @@ scf.uks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
 md.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,--size 36 --steps 100 --threads 1
 scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,--variant cfmm-631g --size 16 --threads 1 --param cache_mb=0
 vibration.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity,Closed-form harmonic oscillator,--threads 1
+scf.rks,dft/rks-molecular-energy,PySCF,--variant def2-msvp --size 32

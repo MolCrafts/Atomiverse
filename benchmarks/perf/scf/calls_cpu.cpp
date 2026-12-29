@@ -304,7 +304,43 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 });
 
 // Density functionals
-ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
+// atv_perf run --case scf.rks-cpu --variant def2-msvp --size 32 --threads 8
+// AMD EPYC 9655, 8 threads, best of five alternating warm runs per system.
+// PBE with Hcore, exact J, Fine/level 3, 1e-11 Ha energy and 1e-8 residual.
+// 32 waters (96 atoms, 608 spherical AOs): atv_perf 14.874 s, Atomiverse 0.1.0
+// RKS.calc_energy 7.562 s, PySCF 2.15.1 RKS.kernel 25.158 s.
+// Separately, RKS.calc_energy(_alkane_frame(21)) from python/tests/test_gil_release.py,
+// all-trans C21H44 (65 atoms, 403 AOs): 40.520 s before and 37.886 s after,
+// PySCF 2.15.1 RKS.kernel 105.569 s. One-minute load ranged from 113 to 218.
+ATV_PERF_CASE(s, {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"default", "def2-msvp"}, 0.03, 1e-4})
+{
+    if (s.variant() == "default")
+    {
+        measure(s, waters, 16, [](Frame& frame) { return energy(rks(XCType::PBE), frame); });
+        return;
+    }
+    measure(
+        s, waters, 32,
+        [](Frame& frame) {
+            RKS method{BasisSet::Def2MSVP, XCType::PBE};
+            method.set_init_guess(InitGuess::Hcore);
+            method.set_max_iter(water_chain::kMaxIterations);
+            method.set_convergence(1e-11, 1e-8);
+            return energy(std::move(method), frame);
+        },
+        [](Session& session, int count, double value) {
+            if (count == 1)
+            {
+                session.check_oracle("energy", value, -76.3137755729656, 1e-8, 0, "Ha",
+                                     "PySCF 2.15.1 PBE/def2-mSVP, level 3, water chain monomer, Hcore guess");
+            }
+            else if (count == 32)
+            {
+                session.check_oracle("energy", value, -2441.981330033552, 1e-8, 0, "Ha",
+                                     "PySCF 2.15.1 PBE/def2-mSVP, level 3, 32 waters 4 Å apart, Hcore guess");
+            }
+        });
+}
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });

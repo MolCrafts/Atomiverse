@@ -184,6 +184,8 @@ enum class BasisSet {
     CcPVDZ,      // cc-pVDZ Dunning DZ (H and O only)
     Def2TZVPPD,  // def2-TZVPPD diffuse triple-zeta with polarization
     Def2TZVPPDCartesian, // the same contractions with Cartesian functions
+    MINIX,       // spherical minimal basis for HF-3c
+    Def2MSVP,    // def2-mSVP modified split-valence basis
 };
 ```
 
@@ -220,6 +222,8 @@ Each header in `cpu/scf/basis_data/` lists its elements:
 | 6-31G | H, He, C–F, Na–Ar, K, Ca |
 | 6-31G\*, 6-31+G\* | H, C–F, Na–Ar, K, Ca |
 | def2-SVP | H, C–F, Na–Ar, Rb–Rn (without Ce–Lu) |
+| MINIX | H–Kr all-electron, Rb–Xe with def2-ECP |
+| def2-mSVP | H–Kr all-electron, Rb–La and Hf–Rn with def2-ECP |
 | def2-TZVP, aug-cc-pVDZ | H, C–F, Na–Ar |
 | cc-pVDZ | H, O |
 | def2-TZVPPD | H–Rn (without Ce–Lu) |
@@ -392,8 +396,8 @@ assert rhf.converged() and rhf.electron_count == 50
 print(rhf.energy(), frame.meta["energy"])  # Hartree, eV
 ```
 
-`rhf.set_ecp("")` restores the basis default. Both def2-TZVPPD
-variants select def2-ECP automatically. Atoms without a family entry,
+`rhf.set_ecp("")` restores the basis default. MINIX, def2-mSVP and both
+def2-TZVPPD variants select def2-ECP automatically. Atoms without a family entry,
 such as hydrogen in AuH, retain all electrons. The orbital basis still
 needs data for every element. For open shells, specify spin counts
 after core removal and molecular charge. The read-only `electron_count`
@@ -406,6 +410,45 @@ comparisons below test total energies only.
 |---|---:|---:|
 | \(E\)(I₂, def2-SVP+ECP) / Ha | −593.31618188 | −593.31618188 |
 | \(E\)(AuH, def2-SVP+ECP) / Ha | −135.34256701 | −135.34256701 |
+
+### The modified split-valence basis
+
+[Grimme et al. (2015)](https://doi.org/10.1063/1.4927476) introduced
+def2-mSVP for PBEh-3c. Hydrogen has two s shells with modified exponents
+and no p shell. B through Ne use refitted [4s, 2p, 1d] contractions.
+The other rows follow the def2-SVP family. The Ba row includes an additional
+contracted f shell compared with the built-in def2-SVP table. Ce through Lu
+have no rows and raise `RuntimeError`.
+
+For example, a PBE calculation on HI keeps 26 electrons after removing
+the 28 iodine core electrons. Selecting the basis alone leaves the
+functional unchanged and adds neither dispersion nor the geometrical
+counterpoise correction of the full PBEh-3c method.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([53, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([126.90, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.609]))  # Å
+frame["atoms"] = atoms
+
+mf = atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11, max_iter=200)
+mf.set_init_guess("hcore")
+mf.set_grid("Fine")
+mf.set_convergence(1e-11, residual=1e-8)
+result = mf.calc_energy(frame)
+assert mf.converged() and mf.electron_count == 26
+print(result.energy_ha)
+```
 
 ## Basis-set superposition error
 
