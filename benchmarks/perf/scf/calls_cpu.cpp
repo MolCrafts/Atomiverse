@@ -279,7 +279,9 @@ ATV_CALL("ri-mp2", waters, 8, {
 // atv_perf run --case scf.ri-ump2-cpu --size 9 --threads 1 --warmup 1 --repeats 1 --json -
 // O2 + 9 waters (29 atoms), spherical def2-SVP and def2-universal-jkfit, AMD EPYC 9655.
 // Alternate five warmed calls per program, one busy thread each. PySCF 2.15.1 uses UHF + DFUMP2(with_t2=False).
-// Native best 71.7201 s vs PySCF 84.2138 s. Separate Python series 71.5694 s vs PySCF 84.6001 s.
+// Native best 82.1284 s vs PySCF 89.7498 s.
+// Python MP2(fitted_uhf).calc_energy on OH + 22 waters (68 atoms), doublet STO-3G with the same fit and SCF settings.
+// Set OH along z (0.97 Å) at x = -6 Å beside the same water chain. Best 36.9922 s vs PySCF 71.5588 s.
 ATV_CALL("ri-ump2", oxygen, 9, {
     const auto [up, down] = triplet(frame);
     UHF hf{BasisSet::Def2SVP, up, down};

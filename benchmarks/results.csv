@@ -151,7 +151,7 @@ scf.rhf-multipole,cpu,16 waters,,,,PySCF,,1.27,,2026-12-27
 scf.rhf-polarizability,cpu,22 waters,,,,PySCF,,7.45,,2026-12-27
 scf.rhf-polarizability,cuda,22 waters,,,,PySCF,,14.71,,2026-12-27
 scf.ri-mp2,cpu,,,,,PySCF,,1.01,,2026-12-27
-scf.ri-ump2,cpu,O2 + 9 waters (29 atoms) def2-SVP RI-JK,1,AMD EPYC 9655 96-Core Processor,71.7201,PySCF 2.15.1,84.2138,1.17,8a3ffaa4a,2026-12-29
+scf.ri-ump2,cpu,O2 + 9 waters (29 atoms) def2-SVP RI-JK,1,AMD EPYC 9655 96-Core Processor,82.1284,PySCF 2.15.1,89.7498,1.09,03a51015e,2026-12-29
 scf.rks,cpu,,,,,PySCF,,3.06,,2026-12-27
 scf.rks-b2plyp,cpu,16 waters,,,,PySCF,,3.03,,2026-12-27
 scf.rks-optb88,cpu,48 atoms,,,,PySCF,,7.34,,2026-12-27
