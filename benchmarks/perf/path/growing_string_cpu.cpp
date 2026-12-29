@@ -13,18 +13,18 @@ using namespace ATV;
 using namespace atv_perf;
 
 // atv_perf run --case path.growing-string-cpu --size 131072 --threads 1 --warmup 1 --repeats 5
-// AMD EPYC 9655, 131,072 atoms, 17 images, one thread, load 185–207. Best of five after one warm-up:
-// 0.309094 s native, 0.440353 s for band.run(start, end) in Python with the same prebuilt inputs.
+// AMD EPYC 9655, 131,072 atoms, 17 images, one thread, load 134–147. Best of three alternating trials:
+// 0.142302 s native (best of five per trial), 0.164975 s for Python band.run(start, end) after two warm-ups.
 // Independent dimers stretch symmetrically from 1 to 3 Å. For q=r-2 the
 // synchronized path has energy q^4-2q^2 per bond, with no iterative oracle.
 ATV_PERF_CASE(
     s, {"path.growing-string-cpu", Backend::cpu, Scope::warm_e2e, "Double-ended growing string", {"class2", "relax"}})
 {
     // atv_perf run --case path.growing-string-cpu --variant relax --size 4096 --threads 1 --warmup 1 --repeats 5
-    // AMD EPYC 9655, one thread, 4,096 quartic coordinates, 17 images, 40 joined updates. Native best 0.084690 s.
-    // Python timed band.run(start, end) on prebuilt Frames with a NumPy callback for V=(x²-1)²+(y²+z²)/2.
-    // Two warm-ups, best of three alternating calls pinned to the same CPU, load 189. Reading the returned
-    // columns as views reduced 0.131429 s to 0.082667 s. The midpoint reference is analytic.
+    // AMD EPYC 9655, one thread, 4,096 quartic coordinates, 17 images, 40 joined updates, load 147–152.
+    // Native best of three five-run trials was 0.081483 s. Python timed band.run(start, end) on prebuilt
+    // Frames with a NumPy callback for V=(x²-1)²+(y²+z²)/2. After two warm-ups, the best of three alternating
+    // calls on the same CPU fell from 0.214564 s to 0.194015 s. The midpoint reference is analytic.
     if (s.variant() == "relax")
     {
         const int n = s.size(4096);

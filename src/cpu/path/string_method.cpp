@@ -16,6 +16,27 @@ namespace ATV::cpu::path
 {
 using ATV::path::internal::CompensatedSum;
 
+namespace
+{
+// Independent partial sums overlap the latency of compensated addition.
+// Keep the low parts when combining lanes, including for cancelling forces.
+double sum_rows(int count, const auto& term)
+{
+    CompensatedSum a{}, b{}, c{}, d{};
+    int j = 0;
+    for (; j <= count - 4; j += 4)
+    {
+        a += term(j);
+        b += term(j + 1);
+        c += term(j + 2);
+        d += term(j + 3);
+    }
+    for (; j < count; ++j)
+        a += term(j);
+    return ((a + b) + (c + d)).high;
+}
+} // namespace
+
 namespace internal
 {
 void validate_string(int n_images, double step, BigInt max_iter, double f_tol)
@@ -123,15 +144,13 @@ void internal::StringBand::redistribute(std::vector<Frame>& images, const cpu::i
     {
         const auto& cur = evolved_[i];
         const auto& prev = evolved_[i - 1];
-        CompensatedSum d2{};
-        for (int a = 0; a < n; ++a)
-        {
+        const double d2 = sum_rows(n, [&](int a) {
             const double dx = cur[a] - prev[a];
             const double dy = cur[n + a] - prev[n + a];
             const double dz = cur[2 * n + a] - prev[2 * n + a];
-            d2 += std::fma(dz, dz, std::fma(dy, dy, std::fma(dx, dx, 0.0)));
-        }
-        length += std::sqrt(d2.high);
+            return std::fma(dz, dz, std::fma(dy, dy, std::fma(dx, dx, 0.0)));
+        });
+        length += std::sqrt(d2);
         s[i] = length.high;
     }
     const double L = s.back();
@@ -172,9 +191,7 @@ double internal::string_chord(const cpu::internal::BandRows& rows, Positions pre
     const int n = rows.size();
     const auto [next_x, next_y, next_z] = next;
     const auto [prev_x, prev_y, prev_z] = prev;
-    CompensatedSum chord2{};
-    for (int j = 0; j < n; ++j)
-    {
+    return sum_rows(n, [&](int j) {
         const size_t a = rows[j];
         const double tx = next_x[a] - prev_x[a];
         const double ty = next_y[a] - prev_y[a];
@@ -182,9 +199,8 @@ double internal::string_chord(const cpu::internal::BandRows& rows, Positions pre
         tau[3 * a] = tx;
         tau[3 * a + 1] = ty;
         tau[3 * a + 2] = tz;
-        chord2 += std::fma(tz, tz, std::fma(ty, ty, std::fma(tx, tx, 0.0)));
-    }
-    return chord2.high;
+        return std::fma(tz, tz, std::fma(ty, ty, std::fma(tx, tx, 0.0)));
+    });
 }
 
 double internal::project_normal(const cpu::internal::BandRows& rows, Forces force, double chord2,
@@ -192,14 +208,12 @@ double internal::project_normal(const cpu::internal::BandRows& rows, Forces forc
 {
     const int n = rows.size();
     const auto [force_fx, force_fy, force_fz] = force;
-    CompensatedSum dot{};
-    for (int j = 0; j < n; ++j)
-    {
+    const double dot = sum_rows(n, [&](int j) {
         const size_t a = rows[j];
-        dot += std::fma(force_fz[a], tau[3 * a + 2],
+        return std::fma(force_fz[a], tau[3 * a + 2],
                         std::fma(force_fy[a], tau[3 * a + 1], std::fma(force_fx[a], tau[3 * a], 0.0)));
-    }
-    const double fdot = chord2 > 0 ? dot.high / chord2 : 0;
+    });
+    const double fdot = chord2 > 0 ? dot / chord2 : 0;
     double fperp2 = 0;
     for (int j = 0; j < n; ++j)
     {
