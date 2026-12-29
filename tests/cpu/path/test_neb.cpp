@@ -71,6 +71,27 @@ TEST(BandLBFGS, LaunchRequiresEveryInteriorNormBelowTolerance)
     EXPECT_DOUBLE_EQ(band.converged_fraction(), 0.75);
     EXPECT_NEAR(band.frame(1).span(kAtom_y)[0], 0.05, 1e-7);
 }
+
+TEST(BandLBFGS, LaunchAppliesSecantStepToLastInteriorCoordinate)
+{
+    cpu::Frame initial(1);
+    cpu::ReplicaSet band(initial, cpu::IdentityReplication({0., 1., 2., 3.}));
+    cpu::Context ctx;
+    ctx.path.replicas = &band;
+    cpu::path::BandLBFGS optimizer(3, 1.);
+    optimizer.build({ctx, initial});
+    // E(z) = (z - 1.5)^2. The capped first step reaches z=1, then
+    // s/y=1/2 in the only moving coordinate gives the exact minimum.
+    auto& moving = band.frame(2);
+    moving.span(kAtom_fz)[0] = 3.;
+    optimizer.launch({ctx, initial, slot_of(Phase::search_direction), 0});
+    EXPECT_DOUBLE_EQ(moving.span(kAtom_z)[0], 1.);
+    moving.span(kAtom_fz)[0] = 1.;
+    optimizer.launch({ctx, initial, slot_of(Phase::search_direction), 1});
+    EXPECT_DOUBLE_EQ(moving.span(kAtom_z)[0], 1.5);
+    for (int i : {0, 1, 3})
+        EXPECT_DOUBLE_EQ(band.frame(i).span(kAtom_z)[0], 0.);
+}
 } // namespace
 
 TEST_F(NebCoupling, LaunchRemovesReactionsBeforeProjectionAndOnFlatTriplets)

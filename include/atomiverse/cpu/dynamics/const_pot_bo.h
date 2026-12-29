@@ -162,9 +162,9 @@ class ConstPotBO : public cpu::Component
     }
 
     void build(const BuildContext& ctx) override;
-    /// @brief Identify screening changes that require a new initial charge and force solve.
-    /// @return Revision of the last successful Thomas–Fermi setting.
-    [[nodiscard]] std::uint64_t force_revision() const override { return screening_revision_; }
+    /// @brief Refresh initial charges and forces after screening or lateral image changes.
+    /// @return Revision shared by Thomas–Fermi screening and the xy image range.
+    [[nodiscard]] std::uint64_t force_revision() const override { return force_revision_; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
     /// @brief Electrode sites are re-resolved by tag after atom sorting.
@@ -349,7 +349,7 @@ class ConstPotBO : public cpu::Component
     Solver solver_ = Solver::Cholesky;
     double tol_ = 1e-10;
     int max_iter_ = 500;
-    std::uint64_t screening_revision_ = 0;
+    std::uint64_t force_revision_ = 0;
     double l_tf_ = 0.0;
     double site_density_ = 0.0;
     std::vector<double> site_volume_;

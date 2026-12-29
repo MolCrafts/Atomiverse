@@ -142,8 +142,11 @@ void ConstPotBO::set_xy_image_range(int range)
     if (range > 0)
         require_finite_cell_("xy_image_range");
     if (range != xy_image_range_)
+    {
+        xy_image_range_ = range;
         matrix_ready_ = false;
-    xy_image_range_ = range;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_field(double Ex, double Ey, double Ez)
@@ -202,7 +205,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
     site_density_ = site_density;
     site_volume_.clear();
     matrix_ready_ = false;
-    ++screening_revision_;
+    ++force_revision_;
 }
 
 void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
@@ -217,7 +220,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
     site_density_ = 0.0;
     site_volume_ = std::move(site_volume);
     matrix_ready_ = false;
-    ++screening_revision_;
+    ++force_revision_;
 }
 
 double ConstPotBO::capacitance() const

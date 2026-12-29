@@ -86,11 +86,62 @@ Q = \Bigl(A^{-1} - \frac{A^{-1}ee^{\mathsf T}A^{-1}}{e^{\mathsf T}A^{-1}e}\Bigr)
 so \(\sum_i Q_i = 0\). The default solver is a dense Cholesky factorization;
 residual and group totals are diagnostics on the component.
 
-**One-argument constructor.** \(A\) and \(b\) use **real-space 2D \(xy\) Gaussian
-lattice images** with half-range `xy_image_range()` (0 = primary cell /
-min-image). The truncated image sum
-converges to the 2D-periodic elastance only as \(O(1/R)\), so each section
-states the image range it runs and how far that sits from the reference.
+## Finite xy image sum
+
+With `ConstPotBO(eta)`, the default \(R=0\) uses the minimum image.
+For an orthorhombic cell, `set_xy_image_range(R)` with \(R>0\) sums
+\(-R\le n_x,n_y\le R\) in both \(A\) and \(b\), including each noncentral
+self image once. There are \((2R+1)^2\) cells and no copies along z.
+Read the current half-range from `bo.xy_image_range`. Negative values raise
+`ValueError`. The four-argument Ewald solver below accepts only zero,
+which leaves its periodic sum unchanged.
+
+This example solves for two stationary plates at a bias of 1 V. The zero
+field supplies an evaluator without adding an external force.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.from_lengths_tilts([6, 6, 40], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.zeros(2))
+atoms.insert("x", np.array([3.0, 3.0]))
+atoms.insert("y", np.array([3.0, 3.0]))
+atoms.insert("z", np.array([18.0, 22.0]))
+frame["atoms"] = atoms
+atv.units.annotate(frame, "metal")
+
+bo = atv.md.ConstPotBO(0.35)
+bo.add_electrode(1, 0.0)
+bo.add_electrode(2, 1.0, 0.65)
+bo.set_xy_image_range(2)
+sim = atv.md.MD(units="metal")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.1))
+sim.set_evaluator(atv.md.FixEfield(0, 0, 0))
+sim.set_observer(bo)
+sim.run(frame, 0)
+print(bo.xy_image_range, bo.total_charge(1))  # 2, about 0.095714 e
+```
+
+For these two sites in vacuum, neutrality gives
+\(Q_2=-Q_1=(\Psi_2-\Psi_1)/(A_{11}+A_{22}-2A_{12})\).
+The printed charge is for 25 cells. To check convergence at fixed geometry,
+change the range and run zero steps on the same Frame. The next run recomputes
+the charges and forces before the first velocity update.
+
+```python
+bo.set_xy_image_range(1)
+sim.run(frame, 0)
+print(bo.xy_image_range, bo.total_charge(1))  # 1, about 0.110394 e
+```
+
+The neutral capacitor response converges only as
+\(O(1/R)\), while the cost per site pair grows as \(O(R^2)\).
 
 ## Open-z Ewald cell
 
@@ -1508,7 +1559,77 @@ A Q = \Psi - \Phi^{\mathrm{perm}} - \Phi^{\mu},\quad
 Outer alternating solve: rebuild the electrode RHS with the current
 \(\boldsymbol{\mu}\), solve \(Q\) (optional electroneutrality projector), write
 electrode charges, run the inner Thole-damped PIM SCC for \(\boldsymbol{\mu}\),
-until \(\max|\Delta Q|\) and \(\max|\Delta\mu|\) \(\le\) `tol`.
+until both \(\max|\Delta Q|\) [e] and \(\max|\Delta\mu|\) [e·Å] fall below
+`tol`. These are absolute changes. The inner dipole iteration uses the same
+tolerance unless you pass `dipole_tol` to `set_convergence`.
+
+#### Moving electrodes in Python
+
+The two-argument constructor assumes fixed electrodes and reuses the
+elastance matrix \(A\). If the electrodes move, call
+`joint.set_rebuild_matrix_every_step(True)` before attaching the observer.
+Read the setting with `joint.rebuild_matrix_every_step`. The periodic
+constructor always rebuilds, regardless of this setting.
+
+Here the walls drift apart at 1 Å/ps each. A zero external field keeps
+their velocities constant. The minimum-image observer writes charges
+before force evaluation and supplies no forces of its own.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(3, 20.0))
+    atoms.insert("v" + axis, np.zeros(3))
+atoms.insert("z", np.array([18.0, 22.0, 20.0]))
+atoms.insert("vz", np.array([-1.0, 1.0, 0.0]))
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2, 3], dtype=np.uint32))
+atoms.insert("mass", np.ones(3))
+atoms.insert("charge", np.zeros(3))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+atv.units.annotate(frame, "metal")
+
+joint = atv.md.DipoleElectrodeJoint(1.0, [0.0, 0.0, 0.0, 1.0])
+joint.add_electrode(1, -0.5)
+joint.add_electrode(2, 0.5)
+joint.set_rebuild_matrix_every_step(True)
+joint.set_convergence(1e-14)
+joint.set_max_iter(100)
+sim = atv.md.MD(units="metal")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.25))
+sim.set_neighbor(atv.neighbor.NeighborList(8.0, 0.5))
+sim.set_evaluator(atv.md.FixEfield(0, 0, 0))
+sim.set_observer(joint)
+for steps in (0, 1, 1, 2):
+    sim.run(frame, steps)
+    print(joint.total_charge(1), joint.last_mu[-1])
+```
+
+As the separation increases from 4 to 6 Å, the upper charge falls from
+0.082107 to 0.057249 e. The last dipole component belongs to the central
+site (tag 3). With half-separation \(r\), neutrality gives charges
+\((-q,q)\) and \(\mu_z=-2\alpha q/r^2\). Substitution into the electrode
+potential difference \(V\) gives
+
+\[
+q = \frac{V}{2(a-b-2k_e\alpha/r^4)},\qquad
+a=k_e\eta\sqrt{2/\pi},\qquad
+b=\frac{k_e\operatorname{erf}(\sqrt{2}\eta r)}{2r}.
+\]
+
+In minimum-image mode, `dipole_residual` is the largest absolute dipole
+component change in the last outer iteration. With neutrality enabled,
+`charge_residual` reports the largest absolute potential error **before
+removing the common potential offset**. Changing the voltages above to
+0 and 1 V leaves the charges and dipoles unchanged and gives a residual
+of 0.5 V even at convergence. The periodic solve reports the projected
+potential error and the dipole stationarity error.
 
 ### System
 

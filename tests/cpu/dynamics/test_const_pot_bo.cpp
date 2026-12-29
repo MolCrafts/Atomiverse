@@ -470,6 +470,36 @@ TEST(ConstPotBO, SetThomasFermiRebuildsTheMatrix)
     EXPECT_NEAR(conp.total_charge(1), fresh.total_charge(1), 1e-12);
 }
 
+TEST(ConstPotBO, ForceRevisionTracksImageRange)
+{
+    cpu::md::ConstPotBO bo(0.35);
+    const auto minimum = bo.force_revision();
+    bo.set_xy_image_range(1);
+    const auto nine_cells = bo.force_revision();
+    EXPECT_NE(nine_cells, minimum);
+    bo.set_xy_image_range(1);
+    EXPECT_EQ(bo.force_revision(), nine_cells);
+    bo.set_xy_image_range(2);
+    const auto twenty_five_cells = bo.force_revision();
+    EXPECT_NE(twenty_five_cells, nine_cells);
+    bo.set_xy_image_range(0);
+    EXPECT_NE(bo.force_revision(), twenty_five_cells);
+}
+
+TEST(ConstPotBO, ForceRevisionTracksCombinedImageAndScreeningEdits)
+{
+    cpu::md::ConstPotBO bo(0.35);
+    bo.set_xy_image_range(1);
+    const auto unscreened = bo.force_revision();
+    // Lowering the range must not cancel a screening edit between runs.
+    bo.set_xy_image_range(0);
+    bo.set_thomas_fermi(0.75, 0.0625);
+    const auto uniform = bo.force_revision();
+    EXPECT_NE(uniform, unscreened);
+    bo.set_thomas_fermi(0.75, {10.0, 25.0});
+    EXPECT_NE(bo.force_revision(), uniform);
+}
+
 TEST(ConstPotBO, SettersRejectOutOfRangeValues)
 {
     const double nan = std::nan("");

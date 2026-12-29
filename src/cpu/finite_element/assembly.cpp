@@ -1,5 +1,7 @@
 #include "atomiverse/cpu/finite_element/assembly.h"
 
+#include "atomiverse/cpu/finite_element/internal/enhanced_strain.h"
+
 #include <cmath>
 #include <cstddef>
 #include <map>
@@ -57,6 +59,14 @@ void for_each_element(const Frame& frame, const Element& element,
 
 SparseMatrix stiffness(const Frame& frame, const Element& element, const WeakForm& weak_form)
 {
+    const auto* hex = dynamic_cast<const LinearHexahedron*>(&element);
+    const Elasticity* elasticity = nullptr;
+    if (hex && hex->strain() == HexahedronStrain::Enhanced)
+    {
+        elasticity = dynamic_cast<const Elasticity*>(&weak_form);
+        if (!elasticity)
+            throw std::invalid_argument("LinearHexahedron: enhanced strain requires Elasticity");
+    }
     const int width = static_cast<int>(weak_form.unknowns().size());
     const int nodes = frame.block("nodes").rows();
     const int size = static_cast<int>(element.nodes().size()) * width;
@@ -64,10 +74,19 @@ SparseMatrix stiffness(const Frame& frame, const Element& element, const WeakFor
     std::vector<double> matrix(static_cast<std::size_t>(size) * size);
     std::vector<bool> used(nodes, false);
     for_each_element(frame, element, [&](int e, std::span<const int> node, std::span<const Vec3> position) {
-        matrix.assign(matrix.size(), 0.0);
-        if (!integrate(element, position,
-                       [&](std::span<const Vec3> gradient, double volume) { weak_form.add(gradient, volume, matrix); }))
-            reject_shape(e);
+        if (elasticity)
+        {
+            if (!internal::enhanced_stiffness(*hex, *elasticity, position, matrix, e))
+                reject_shape(e);
+        }
+        else
+        {
+            matrix.assign(matrix.size(), 0.0);
+            if (!integrate(element, position, [&](std::span<const Vec3> gradient, double volume) {
+                    weak_form.add(gradient, volume, matrix);
+                }))
+                reject_shape(e);
+        }
         const auto global = [&](int local) { return node[local / width] * width + local % width; };
         for (int r = 0; r < size; ++r)
         {
