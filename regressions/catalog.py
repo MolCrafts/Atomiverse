@@ -148,6 +148,17 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _romp2(frame):
+    mf = atv.scf.ROHF("6-31G", 9, 7, tol=1e-12, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_damping(0.0)
+    mf.set_diis(12, start=1)
+    mf.set_convergence(mf.tol, residual=1e-10)
+    method = atv.scf.ROMP2(mf)
+    method.set_semicanonical(True)
+    return method.calc_energy(frame).e_tot * HARTREE
+
+
 def _vv10(frame):
     method = atv.scf.RKS("STO-3G", "WB97M", tol=1e-12)
     method.set_grid("SG1")
@@ -340,6 +351,7 @@ METHODS = [
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("romp2", lambda: System(np.array([8, 8]), np.array([[0., 0., 0.], [0., 0., 1.2075]])), energy_only(_romp2), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),

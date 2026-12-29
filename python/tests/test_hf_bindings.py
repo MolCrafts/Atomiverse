@@ -265,7 +265,126 @@ def test_mp2_open_shell_scales_spins_and_rejects_frozen_core(reference):
         method.calc_energy(h2_frame())
 
 
+# PySCF 2.15.1, Cartesian all-electron ROHF with the settings below, in Å.
+# mp.ROMP2(mf).kernel(with_t2=False) reports HF, OS, SS, singles, corr, total [Ha].
+@pytest.mark.parametrize(
+    "system,na,nb,expected",
+    [
+        (
+            "OH",
+            5,
+            4,
+            (
+                -75.36184864621117,
+                -0.06861232623100,
+                -0.02089422279696,
+                -0.00065265449754,
+                -0.09015920352550,
+                -75.45200784973667,
+            ),
+        ),
+        (
+            "O2",
+            9,
+            7,
+            (
+                -149.52799663394612,
+                -0.17228108653505,
+                -0.08766371173850,
+                -0.01040347921651,
+                -0.27034827749006,
+                -149.79834491143617,
+            ),
+        ),
+        (
+            "H2O",
+            5,
+            5,
+            (
+                -75.98397447272194,
+                -0.09869765789494,
+                -0.03015325932730,
+                -9.117539960270183e-22,
+                -0.12885091722224,
+                -76.11282538994418,
+            ),
+        ),
+    ],
+)
+def test_romp2_semicanonical_spin_energies(system, na, nb, expected):
+    if system == "H2O":
+        frame = water_frame()
+    elif system == "OH":
+        frame = diatomic_frame(0.96966, element=8, mass=15.999)
+        frame["atoms"]["atomic_number"] = np.array([8, 1], dtype=np.uint32)
+        frame["atoms"]["mass"] = np.array([15.999, 1.008])
+    else:
+        frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    mf = atv.scf.ROHF("6-31G", na, nb, tol=1e-12, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(mf.tol, residual=1e-10)
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    method = atv.scf.MP2(mf)
+    method.set_semicanonical(True)
+    assert method.semicanonical
+    result = method.calc_energy(frame)
+    assert mf.converged()
+    values = (mf.energy(), result.e_corr_os, result.e_corr_ss, result.e_corr_singles, result.e_corr, result.e_tot)
+    np.testing.assert_allclose(values, expected, atol=1e-8, rtol=0)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(result.e_tot, abs=1e-12, rel=0)
+    if na == nb:
+        # Independent RHF + RMP2, same geometry, basis and thresholds.
+        np.testing.assert_allclose(
+            values,
+            (-75.98397447272197, -0.09869765789493, -0.03015325932729, 0.0, -0.12885091722222, -76.11282538994419),
+            atol=1e-8,
+            rtol=0,
+        )
+        assert abs(result.e_corr_singles) < 1e-12
+    else:
+        assert result.e_corr_singles < -1e-8
+    with pytest.raises(AttributeError):
+        result.e_corr_singles = 0.0
+    with pytest.raises(AttributeError):
+        method.semicanonical = False
+
+
+def test_romp2_restores_diagonal_convention_on_same_reference():
+    frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    frame.meta["units_style"] = "real"
+    mf = atv.scf.ROHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(mf.tol, residual=1e-10)
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    method = atv.scf.ROMP2(mf)
+    assert not method.semicanonical
+    # PySCF 2.15.1, O2 triplet at 1.2075 Å. Same inputs as above in STO-3G.
+    # mp.UMP2(mf).set(exclude_t1=True) and mp.ROMP2(mf), respectively.
+    diagonal = (-147.63216699068235, -0.04970697421015, -0.04701174217286, 0.0, -0.09671871638301, -147.72888570706536)
+    rotated = (
+        -147.63216699068235,
+        -0.04997024907486,
+        -0.04684148990724,
+        -0.00107208569086,
+        -0.09788382467296,
+        -147.73005081535530,
+    )
+    for enabled, expected in ((None, diagonal), (True, rotated), (False, diagonal)):
+        if enabled is not None:
+            method.set_semicanonical(enabled)
+        result = method.calc_energy(frame)
+        values = (mf.energy(), result.e_corr_os, result.e_corr_ss, result.e_corr_singles, result.e_corr, result.e_tot)
+        np.testing.assert_allclose(values, expected, atol=1e-8, rtol=0)
+        if not enabled:
+            assert result.e_corr_singles == 0.0
+        assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988 * 23.060547830619, abs=1e-8, rel=0)
+
+
 def test_mp2_reference_dispatch():
+    for mf in (scf.RHF("STO-3G"), scf.UHF("STO-3G", 1, 1)):
+        assert not hasattr(scf.MP2(mf), "set_semicanonical")
     assert isinstance(scf.MP2(rhf=scf.RHF("STO-3G")), scf.MP2)
     with pytest.raises(TypeError, match="requires"):
         scf.MP2(scf.GHF("STO-3G", 2))
