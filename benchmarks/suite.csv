@@ -134,6 +134,8 @@ scf.rks-pbe0,dft/pbe0,PySCF,
 scf.rks-pbesol,dft/pbesol-revpbe-rpbe,PySCF,
 scf.rks-pw86pbe,dft/molecular-pw86pbe,PySCF,
 scf.rks-pw92,dft/pw92-correlation-base,PySCF,
+scf.rks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
+scf.rks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
 scf.rks-tda,excited-states/tda-tddft-rks,PySCF,
 scf.rks-tda-cam-b3lyp,excited-states/tda-tddft-rks,PySCF,
 scf.rks-tddft,excited-states/full-lr-tddft-rks,PySCF,
@@ -149,6 +151,8 @@ scf.tda-nac,excited-states/tda-nac-vectors,PySCF,
 scf.tdhf,excited-states/tdhf-rpa-rhf,PySCF,--size 30
 scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,
 scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
+scf.uks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
+scf.uks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.uks-tddft,excited-states/full-lr-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13

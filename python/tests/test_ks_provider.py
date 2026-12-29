@@ -169,6 +169,15 @@ def test_provider_rejects_incomplete_output(callback, error, message):
         method.calc_energy(h2_frame())
 
 
+def test_provider_rejects_nonfinite_mixed_spin_derivative():
+    def bad_sigma(a, b, aa, ab, bb):
+        return a, a, b, aa, np.full_like(ab, np.inf), bb
+
+    method = atv.scf.UKS("STO-3G", 1, 1, atv.scf.XcFunctional(bad_sigma, "rho_sigma"))
+    with pytest.raises(RuntimeError, match="nonfinite"):
+        method.calc_forces(h2_frame())
+
+
 @pytest.mark.parametrize("threads", [1, 4])
 def test_callback_exception_and_retry(threads):
     fail = True

@@ -1514,11 +1514,16 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-xc = atv.scf.XcFunctional(exchange)
-neutral = atv.scf.RKS("STO-3G", xc=xc)
-cation = atv.scf.UKS("STO-3G", 1, 0, xc=xc, charge=1)
-print(neutral.calc_energy(frame).energy_ha)
-print(cation.calc_forces(frame))  # eV/Å
+
+def evaluate(frame):
+    xc = atv.scf.XcFunctional(exchange)
+    neutral = atv.scf.RKS("STO-3G", xc=xc)
+    cation = atv.scf.UKS("STO-3G", 1, 0, xc=xc, charge=1)
+    print(neutral.calc_energy(frame).energy_ha)
+    print(cation.calc_forces(frame))  # eV/Å
+
+
+evaluate(frame)
 ```
 
 Each call covers a batch of grid points. The batch length can vary.

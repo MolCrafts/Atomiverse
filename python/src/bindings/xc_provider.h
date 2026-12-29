@@ -28,9 +28,13 @@ class PythonXc final : public electronic::XcFunctional
     PythonXc(nb::callable callback, const std::string& ingredients) : callback_(std::move(callback))
     {
         if (ingredients == "rho_sigma")
+        {
             ingredients_ = Ingredients::Rho | Ingredients::Sigma;
+        }
         else if (ingredients != "rho")
+        {
             throw std::invalid_argument("XC ingredients must be 'rho' or 'rho_sigma'");
+        }
     }
 
     [[nodiscard]] Ingredients ingredients() const noexcept override { return ingredients_; }
@@ -58,15 +62,19 @@ class PythonXc final : public electronic::XcFunctional
         const nb::object result =
             sigma ? callback_(a, b, channel(in.sigma_aa), channel(in.sigma_ab), channel(in.sigma_bb)) : callback_(a, b);
         if (!nb::isinstance<nb::tuple>(result) || nb::len(result) != (sigma ? 6u : 3u))
+        {
             throw std::invalid_argument(sigma ? "XC callback must return a tuple (f, va, vb, vaa, vab, vbb)"
                                               : "XC callback must return a tuple (f, va, vb)");
+        }
         const auto values = nb::borrow<nb::tuple>(result);
         const auto copy = [&](std::size_t index, const char* name, std::span<double> dest) {
             Channel data;
             if (!nb::isinstance(values[index], array_type_) || !nb::try_cast(values[index], data, false) ||
                 data.shape(0) != dest.size())
+            {
                 throw std::invalid_argument(std::string("XC callback output ") + name +
                                             " must be a contiguous float64 NumPy vector of batch length");
+            }
             std::copy_n(data.data(), dest.size(), dest.data());
         };
         copy(0, "f", out.energy_density);
