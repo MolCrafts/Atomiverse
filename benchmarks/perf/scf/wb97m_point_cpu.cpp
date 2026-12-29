@@ -23,7 +23,7 @@ ATV_PERF_CASE(
     // carries a normalized s Gaussian exp(-k r²), occupied once per spin
     // except for the beta O orbital on odd waters (occupation 0.65).
     const auto water = water_chain::make(1);
-    constexpr std::size_t per_atom = 16 * 16 * 16;
+    constexpr std::size_t per_atom = std::size_t{16} * 16 * 16;
     const std::size_t n = static_cast<std::size_t>(s.size(128)) * (3 * per_atom);
     std::vector<double> input(7 * n);
     std::vector<double> output(8 * n);
