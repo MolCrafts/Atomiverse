@@ -8,6 +8,8 @@
 
 namespace atv_perf
 {
+namespace
+{
 using namespace ATV;
 
 ATV_PERF_CASE(s, {"md.temp-rescale-cpu",
@@ -32,11 +34,14 @@ ATV_PERF_CASE(s, {"md.temp-rescale-cpu",
     const int n = frame.nlocal();
     double twice_kinetic = 0;
     for (const auto& key : {kAtom_vx, kAtom_vy, kAtom_vz})
+    {
         for (double v : component::values(frame, key))
             twice_kinetic += v * v;
+    }
     s.check_invariant("kinetic", (0.5 * twice_kinetic - frame.meta.get(kKinetic)) / n, 1e-10, "lj/atom",
                       "Published kinetic energy matches the rescaled velocities");
     s.metric("atoms", n, "count");
     s.metric("bath_energy", frame.meta.get(kThermostatEnergy), "lj");
 }
+} // namespace
 } // namespace atv_perf
