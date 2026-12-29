@@ -3,6 +3,8 @@
 
 #include "atomiverse/cpu/potentials/periodic_torsion.h"
 #include "atomiverse/core/internal/cvff_force.h"
+#include "atomiverse/core/log.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
 #include <cmath>
@@ -12,9 +14,6 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-
-#include "atomiverse/core/log.h"
-#include "atomiverse/cpu/device/team.h"
 
 namespace ATV::cpu::md
 {
@@ -38,8 +37,9 @@ double helix(const dihedral_geom::Geometry& g, const double* k, double cosine, d
         const double phi = (negative ? -1 : 1) * std::acos(cosine);
         const double shifted = phi + std::numbers::pi / 4;
         const double s = std::sin(phi);
-        const double d = std::abs(s) < 1e-5 ? 1e-5 : s;
-        derivative = -k[0] + (3 * k[1] * std::sin(3 * phi) + k[2] * std::sin(shifted)) / d;
+        const double inverse = 1 / (std::abs(s) < 1e-5 ? 1e-5 : s);
+        // Scale each torque before summing to preserve the small shear virial.
+        derivative = -k[0] + 3 * k[1] * std::sin(3 * phi) * inverse + k[2] * std::sin(shifted) * inverse;
         return k[0] * (1 - cosine) + k[1] * (1 + std::cos(3 * phi)) + k[2] * (1 + std::cos(shifted));
     }
     // Triple angle and π/4 addition give E and dE/dcos φ in one pass.
