@@ -1,12 +1,32 @@
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/internal/dmet.h"
+#include "atomiverse/cpu/scf/rhf.h"
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <stdexcept>
+#include <string>
 
 namespace
 {
 using ATV::cpu::scf::RealMatrix;
 using namespace ATV::cpu::scf::internal;
+
+TEST(DMET, CalcEnergyRejectsMultipoleCoulombBeforeSolving)
+{
+    ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::STO3G};
+    rhf.set_coulomb(ATV::cpu::scf::Coulomb::CFMM);
+    ATV::cpu::Frame frame;
+    try
+    {
+        ATV::cpu::scf::DMET{rhf}.calc_energy(frame);
+        FAIL() << "DMET must reject CFMM before reading the geometry";
+    }
+    catch (const std::invalid_argument& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("direct Coulomb"), std::string::npos);
+    }
+}
 
 TEST(Dmet, SchmidtSpaceSeparatesCoreBathAndEmptyRows)
 {
