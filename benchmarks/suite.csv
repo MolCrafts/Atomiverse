@@ -1,0 +1,2 @@
+case,roadmap,program,options
+scf.local-cc,post-hf/open-shell-df-f12-local-cc,PySCF,--size 4 --threads 1
