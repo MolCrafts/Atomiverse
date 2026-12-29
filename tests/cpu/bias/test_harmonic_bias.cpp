@@ -268,3 +268,46 @@ TEST(HarmonicBias, LaunchAddsSelectedRmsdVirialIndependentlyOfForce)
         }
     }
 }
+
+TEST(HarmonicBias, ConstructorRestrictsPeriodicWindowsToFiniteDihedralCenters)
+{
+    using namespace cpu::bias;
+    struct Custom : DihedralCV
+    {
+        using DihedralCV::DihedralCV;
+    };
+    EXPECT_THROW(HarmonicBias(std::make_unique<DistanceCV>(1, 2), 2, 0, true), std::invalid_argument);
+    EXPECT_THROW(HarmonicBias(std::make_unique<Custom>(1, 2, 3, 4), 2, 0, true), std::invalid_argument);
+    EXPECT_THROW(HarmonicBias(std::make_unique<DihedralCV>(1, 2, 3, 4), 2, INFINITY, true), std::invalid_argument);
+}
+
+TEST(HarmonicBias, LaunchChoosesPositiveHalfTurnAtAntipode)
+{
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 4; ++i)
+        f.span(kAtom_tag)[i] = i + 1;
+    f.span(kAtom_y)[0] = f.span(kAtom_y)[3] = 1;
+    f.span(kAtom_x)[2] = f.span(kAtom_x)[3] = 1;
+    cpu::Context ctx;
+    // The endpoint azimuths give s = atan2(z_4, 1) and ds/dz_1 = -1.
+    const auto check = [&](double z, double center) {
+        SCOPED_TRACE(center);
+        f.span(kAtom_z)[3] = z;
+        f.span(kAtom_fz)[0] = 0;
+        cpu::bias::HarmonicBias bias(std::make_unique<cpu::bias::DihedralCV>(1, 2, 3, 4), 2, center, true);
+        ASSERT_TRUE(bias.periodic());
+        bias.build({ctx, f});
+        bias.launch({ctx, f, 0, 0});
+        EXPECT_DOUBLE_EQ(bias.last_cv(), z * units::pi / 4);
+        EXPECT_DOUBLE_EQ(bias.last_bias_energy(), units::pi * units::pi);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_fz)[0], 2 * units::pi);
+    };
+    for (double center : {units::pi, -units::pi, 3 * units::pi, -3 * units::pi})
+        check(0, center);
+    for (double center : {-3 * units::pi / 4, 5 * units::pi / 4})
+    {
+        check(1, center);
+        check(-1, -center);
+    }
+}

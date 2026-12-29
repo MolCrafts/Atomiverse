@@ -7,7 +7,18 @@ from dataclasses import dataclass, field, replace
 import molpy
 import numpy as np
 
-MASS = {1: 1.008, 6: 12.011, 8: 15.999, 11: 22.990, 14: 28.085, 17: 35.453, 18: 39.948}
+MASS = {
+    1: 1.008,
+    2: 4.002602,
+    6: 12.011,
+    8: 15.999,
+    11: 22.990,
+    14: 28.085,
+    15: 30.974,
+    16: 32.06,
+    17: 35.453,
+    18: 39.948,
+}
 
 
 @dataclass(frozen=True)
@@ -119,6 +130,18 @@ def three_atoms() -> System:
     return System(np.full(3, 18), np.array([[4.1, 4.9, 5.2], [6.0, 5.1, 5.0], [7.8, 5.0, 4.8]]), np.eye(3) * 20, "lj")
 
 
+def electrode_plates() -> System:
+    """One carbon site per plate, with distinct types for the applied potentials."""
+    return System(
+        np.array([6, 6]),
+        np.array([[6.0, 6.0, 18.0], [6.0, 6.0, 22.0]]),
+        np.diag([12.0, 12.0, 40.0]),
+        "metal",
+        types=np.array([1, 2]),
+        columns={"charge": np.zeros(2)},
+    )
+
+
 def argon_crystal() -> System:
     xyz = _lattice(4, _FCC) * 5.3
     return System(np.full(len(xyz), 18), xyz, np.eye(3) * 4 * 5.3, "metal")
@@ -163,6 +186,13 @@ def salt() -> System:
     )
 
 
+def sparse_salt() -> System:
+    """One charged cation and anion per conventional cell."""
+    crystal = salt()
+    crystal.columns["charge"].reshape(-1, 4)[:, 1:] = 0
+    return crystal
+
+
 def salt_film() -> System:
     """Periodic in x and y, open in z."""
     film = salt()
@@ -189,6 +219,14 @@ def branched_chain() -> System:
     return replace(chain(), topology={**chain().topology, "impropers": impropers})
 
 
+def phosphine_sulfide() -> System:
+    """Distorted H3PS with an off-axis P–S bond."""
+    return System(
+        np.array([15, 16, 1, 1, 1]),
+        np.array([[0, 0, 0], [0.12, -0.08, 1.94], [1.31, 0.03, -0.53], [-0.62, 1.18, -0.44], [-0.71, -1.11, -0.48]]),
+    )
+
+
 def water() -> System:
     """One molecule without symmetry, away from the minimum."""
     return System(np.array([8, 1, 1]), np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]]))
@@ -211,6 +249,31 @@ def polar_water() -> System:
 
 def water_pair() -> System:
     return replace(water().doubled([2.6, 1.4, 1.9]), units="metal")
+
+
+def water_trimer() -> System:
+    """Three tagged waters across the x boundary, with distinct contact angles."""
+    xyz = np.array(
+        [
+            [19.65, 7.0, 8.0],
+            [0.6072, 7.0, 8.0],
+            [19.41, 7.9266, 8.0],
+            [2.5372, 7.37, 7.741],
+            [2.5372, 7.37, 8.6982],
+            [1.6106, 7.37, 7.501],
+            [1.14, 9.43, 8.71],
+            [1.14, 8.4728, 8.71],
+            [1.14, 9.67, 7.7834],
+        ]
+    )
+    return System(
+        np.tile([8, 1, 1], 3),
+        xyz,
+        np.diag([20.0, 22.0, 24.0]),
+        "metal",
+        types=np.tile([0, 1, 1], 3),
+        columns={"tag": np.arange(1, 10, dtype=np.int32)},
+    )
 
 
 def tip4p_pair() -> System:

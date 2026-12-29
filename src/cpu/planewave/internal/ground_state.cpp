@@ -16,6 +16,8 @@ namespace ATV::cpu::pw::internal
 
 void require_secondary_scf(const PW& method)
 {
+    if (!method.paw_potentials().empty())
+        throw std::invalid_argument("PAW supports only ground-state energies");
     if (std::holds_alternative<ATV::pw::TS>(method.dispersion()))
         throw std::invalid_argument("PW TS supports only ground-state PW solves");
 }

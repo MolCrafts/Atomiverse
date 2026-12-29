@@ -58,6 +58,23 @@ TEST(Supercell, ExpandSupercellReplicatesColumnsOfNonSymmetricCell)
     EXPECT_DOUBLE_EQ(sc.span(kAtom_z)[3], 0.8);
 }
 
+TEST(Supercell, ExpandSupercellPreservesProviderSlotsForEqualAtomicNumbers)
+{
+    cpu::Frame unit(2);
+    unit.box = cpu::Box::cubic(4);
+    unit.block("atoms").insert(kAtomPwSpecies.key,
+                               cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < 2; ++i)
+    {
+        unit.span(kAtom_atomic_number)[i] = 14;
+        unit.span(kAtomPwSpecies)[i] = 1 - i;
+    }
+    const auto sc = expand_supercell(unit, 2, 1, 3);
+    ASSERT_TRUE(sc.has("atoms", kAtomPwSpecies.key));
+    for (int row = 0; row < sc.nlocal(); ++row)
+        EXPECT_EQ(sc.span(kAtomPwSpecies)[row], 1 - row % 2);
+}
+
 TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder)
 {
     cpu::Frame unit(2);
