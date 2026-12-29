@@ -111,15 +111,15 @@ TEST(ThreeBodyTable, LaunchIncludesSupportEdgesAndBiasesTiesDown)
 TEST(ThreeBodyTable, LaunchSelectsBothSidesOfEveryAngularBoundary)
 {
     auto tables = centered();
-    constexpr int n = 7;
+    constexpr std::size_t n = 7;
     // Only the central CAA section is active. Give each of its angular
     // samples energy equal to its index in the first radial pair.
     std::vector<ThreeBodyTable::Sample> rows(n * n * (n + 1));
-    for (int h = 0; h < 2 * n; ++h)
+    for (std::size_t h = 0; h < 2 * n; ++h)
         rows[h][6] = h;
     tables.at({"C", "A", "A"}) = {5.5, n, 2, 4, std::move(rows)};
     ThreeBodyTable term({{0, "C"}, {1, "A"}}, std::move(tables));
-    for (int h = 1; h < 2 * n; ++h)
+    for (std::size_t h = 1; h < 2 * n; ++h)
     {
         for (double shift : {-0.01, 0.01})
         {

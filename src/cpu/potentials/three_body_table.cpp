@@ -70,7 +70,7 @@ ThreeBodyTable::ThreeBodyTable(const std::map<int, std::string>& mapping, Tables
         for (std::size_t h = 2; h < 2 * n; ++h)
         {
             const double next = std::cos((h * (90.0 / n) + angle_bias) / degrees);
-            const auto end = static_cast<std::size_t>((1 - (edge + next) / 2) * (n * n) + 0.5);
+            const auto end = static_cast<std::size_t>(std::llround((1 - (edge + next) / 2) * (n * n)));
             section.edges.resize(end, {edge, h - 1});
             edge = next;
         }
@@ -99,7 +99,7 @@ std::size_t ThreeBodyTable::Section::angle_bin(double cosine) const
     // At a biased boundary, preserve the rounding of the angle in degrees.
     if (std::abs(cosine - edge.cosine) <= 16 * std::numeric_limits<double>::epsilon())
         return static_cast<std::size_t>(std::max(0.0, std::acos(cosine) * degrees - angle_bias) / (90.0 / n));
-    return edge.upper_bin - (cosine > edge.cosine);
+    return edge.upper_bin - static_cast<std::size_t>(cosine > edge.cosine);
 }
 
 std::span<const GhostField> ThreeBodyTable::declare_ghosts() const
