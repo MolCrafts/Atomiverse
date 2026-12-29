@@ -23,7 +23,7 @@ struct Dftb3Lattice : testing::Test
         h.resize({5, 5});
         s.resize({5, 5});
     }
-    void refresh(se::Dftb3Lattice& sum, std::optional<double> exponent = 4.)
+    void refresh(se::Dftb3Lattice& sum, std::optional<double> exponent)
     {
         h.fill(0.);
         s.fill(0.);
@@ -34,7 +34,7 @@ struct Dftb3Lattice : testing::Test
 
 TEST_F(Dftb3Lattice, RefreshPreservesSkewImagesAndDirectedShifts)
 {
-    refresh(lattice);
+    refresh(lattice, 4.0);
     const double e = energy();
     const double overlap = s(0, 4);
     EXPECT_NE(kernel.gamma_charge_derivative(0, 1), kernel.gamma_charge_derivative(1, 0));
@@ -54,7 +54,7 @@ TEST_F(Dftb3Lattice, RefreshPreservesSkewImagesAndDirectedShifts)
     x[1] += cell(0, 1);
     y[1] += cell(1, 1);
     se::Dftb3Lattice other(2, 18.);
-    refresh(other);
+    refresh(other, 4.0);
     EXPECT_NEAR(energy(), e, 1e-11);
     EXPECT_NEAR(s(0, 4), overlap, 1e-12);
     EXPECT_NEAR(h(0, 4), h(4, 0), 1e-15);
@@ -65,12 +65,12 @@ TEST_F(Dftb3Lattice, RefreshCountsOnsiteAndNonzeroSelfImages)
     // Cubic point charge with uniform background, Madelung constant
     // (Hummer, Pratt and Garcia, J. Chem. Phys. 107, 9275).
     cell = Mat3::diagonal(32., 32., 32.);
-    refresh(lattice);
+    refresh(lattice, 4.0);
     EXPECT_NEAR(kernel.gamma(0, 0), u[0] - 2.837297479480619 / 32., 1e-12);
     EXPECT_DOUBLE_EQ(kernel.gamma_charge_derivative(0, 0), du[0] / 2);
     cell = Mat3::diagonal(8., 8., 8.);
     se::Dftb3Lattice small(2);
-    refresh(small);
+    refresh(small, 4.0);
     EXPECT_LT(kernel.gamma(0, 0), u[0] - 2.837297479480619 / 8.);
     EXPECT_NE(kernel.gamma_charge_derivative(0, 0), du[0] / 2);
     EXPECT_NE(s(0, 0), 0.);
@@ -78,7 +78,7 @@ TEST_F(Dftb3Lattice, RefreshCountsOnsiteAndNonzeroSelfImages)
 
 TEST_F(Dftb3Lattice, AddForcesDifferentiatesBothChargeOrders)
 {
-    refresh(lattice);
+    refresh(lattice, 4.0);
     AccReal fx[2]{};
     AccReal fy[2]{};
     AccReal fz[2]{};
@@ -88,10 +88,10 @@ TEST_F(Dftb3Lattice, AddForcesDifferentiatesBothChargeOrders)
     {
         EXPECT_NEAR(f[0] + f[1], 0., 1e-11);
         (*coord)[0] += step;
-        refresh(lattice);
+        refresh(lattice, 4.0);
         const double plus = energy();
         (*coord)[0] -= 2 * step;
-        refresh(lattice);
+        refresh(lattice, 4.0);
         EXPECT_NEAR(f[0], (energy() - plus) * units::kHartreePerBohrInEvPerAngstrom / (2 * step), 1e-7);
         (*coord)[0] += step;
     }
@@ -127,19 +127,19 @@ TEST_F(Dftb3Lattice, RefreshChangesOnlyShortRangeImageForces)
 
 TEST_F(Dftb3Lattice, RefreshRequiresRebuildForNewCell)
 {
-    refresh(lattice);
+    refresh(lattice, 4.0);
     // Smaller face heights need more bonds, longer vectors more Ewald modes.
     for (double side : {6., 36.})
     {
         cell = Mat3::diagonal(side, side, side);
-        EXPECT_THROW(refresh(lattice), std::logic_error);
+        EXPECT_THROW(refresh(lattice, 4.0), std::logic_error);
     }
 }
 
 TEST_F(Dftb3Lattice, RefreshRejectsOpenAxes)
 {
     EXPECT_THROW(lattice.refresh(cpu::Box(Mat3::diagonal(9., 10., 11.), {true, false, true}), {8, 1}, {0, 4, 5}, u, du,
-                                 x, y, z, h, s, kernel),
+                                 x, y, z, h, s, kernel, 4.0),
                  std::invalid_argument);
 }
 } // namespace

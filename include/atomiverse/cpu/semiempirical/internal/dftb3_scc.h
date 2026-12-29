@@ -54,15 +54,14 @@ class Dftb3Scc
     /// below use Ha instead of eV and Bohr instead of Å for this overload.
     /// The on-site directed coefficient is half the Hubbard derivative.
     Dftb3Scc(const std::vector<double>& u_ha, const std::vector<double>& du_ha,
-             const std::vector<double>& distance_bohr, const std::vector<int>& species,
-             std::optional<double> exponent = 4.0);
+             const std::vector<double>& distance_bohr, const std::vector<int>& species, std::optional<double> exponent);
 
     /// @brief Reserve molecular pair storage for a fixed atom count.
     explicit Dftb3Scc(int atoms);
     /// @brief Refill every pair from the current 3ob parameters and geometry.
     void refresh(const std::vector<double>& u_ha, const std::vector<double>& du_ha,
                  const std::vector<double>& distance_bohr, const std::vector<int>& species,
-                 std::optional<double> exponent = 4.0);
+                 std::optional<double> exponent);
 
     /// @brief Number of atoms.
     [[nodiscard]] int size() const { return n_; }

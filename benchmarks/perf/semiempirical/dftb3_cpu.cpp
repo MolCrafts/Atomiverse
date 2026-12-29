@@ -3,8 +3,10 @@
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "nddo_water.h"
 
+#include <array>
 #include <cmath>
 #include <numeric>
+#include <stdexcept>
 
 namespace
 {
@@ -60,5 +62,17 @@ ATV_PERF_CASE(s, {"semiempirical.dftb3-damping-cpu",
     const auto q = frame.span(ATV::kAtom_charge);
     s.check_invariant("net_charge", std::accumulate(q.data(), q.data() + frame.nlocal(), 0.0), 1e-7, "e",
                       "Neutral cluster with doubly occupied orbitals");
+    const std::array forces{frame.span(ATV::kAtom_fx), frame.span(ATV::kAtom_fy), frame.span(ATV::kAtom_fz)};
+    std::array<double, 3> net{};
+    double squared = 0;
+    for (std::size_t d = 0; d < forces.size(); ++d)
+    {
+        const auto* f = forces[d].data();
+        net[d] = std::accumulate(f, f + frame.nlocal(), 0.0);
+        squared = std::inner_product(f, f + frame.nlocal(), f, squared);
+    }
+    if (!std::isfinite(squared) || squared == 0)
+        throw std::runtime_error("Distorted DFTB3 cluster requires finite forces with nonzero norm");
+    s.check_invariant("net_force", std::hypot(net[0], net[1], net[2]), 1e-8, "eV/A", "translation invariance");
 }
 } // namespace

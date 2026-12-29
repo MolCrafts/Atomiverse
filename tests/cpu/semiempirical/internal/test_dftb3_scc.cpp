@@ -30,7 +30,7 @@ TEST(Dftb3Scc, ConstructorRejectsSizeMismatch)
 
 TEST(Dftb3Scc, GammaChargeDerivativeUsesHalfOnSiteAndBothDirections)
 {
-    internal::Dftb3Scc k({.4195, .4954}, {-.1857, -.1575}, {0, 2, 2, 0}, {1, 8});
+    internal::Dftb3Scc k({.4195, .4954}, {-.1857, -.1575}, {0, 2, 2, 0}, {1, 8}, 4.0);
     EXPECT_DOUBLE_EQ(k.gamma_charge_derivative(0, 0), -.1857 / 2);
     EXPECT_NE(k.gamma_charge_derivative(0, 1), k.gamma_charge_derivative(1, 0));
     EXPECT_EQ(k.gamma_charge_distance_derivative(1, 1), 0);
@@ -38,7 +38,8 @@ TEST(Dftb3Scc, GammaChargeDerivativeUsesHalfOnSiteAndBothDirections)
 
 TEST(Dftb3Scc, MolecularPotentialSatisfiesEulerIdentityWithDampedHH)
 {
-    internal::Dftb3Scc k({.4195, .4195, .4954}, {-.1857, -.1857, -.1575}, {0, 3, 1.8, 3, 0, 2, 1.8, 2, 0}, {1, 1, 8});
+    internal::Dftb3Scc k({.4195, .4195, .4954}, {-.1857, -.1857, -.1575}, {0, 3, 1.8, 3, 0, 2, 1.8, 2, 0}, {1, 1, 8},
+                         4.0);
     const std::vector<double> q{-.3, -.4, .7};
     std::vector<double> v(3);
     k.molecular_potential(q, v);
@@ -55,9 +56,9 @@ TEST(Dftb3Scc, MolecularPotentialSatisfiesEulerIdentityWithDampedHH)
 TEST(Dftb3Scc, RefreshReplacesPairAndOnsiteTerms)
 {
     internal::Dftb3Scc k(2);
-    k.refresh({.4195, .4954}, {-.1857, -.1575}, {0, 2, 2, 0}, {1, 8});
+    k.refresh({.4195, .4954}, {-.1857, -.1575}, {0, 2, 2, 0}, {1, 8}, 4.0);
     const double old = k.gamma(0, 1);
-    k.refresh({.4195, .4954}, {-.18, -.1575}, {0, 100, 100, 0}, {1, 8});
+    k.refresh({.4195, .4954}, {-.18, -.1575}, {0, 100, 100, 0}, {1, 8}, 4.0);
     EXPECT_NE(k.gamma(0, 1), old);
     EXPECT_DOUBLE_EQ(k.gamma(0, 1), .01);
     EXPECT_DOUBLE_EQ(k.gamma_charge_derivative(0, 0), -.09);
