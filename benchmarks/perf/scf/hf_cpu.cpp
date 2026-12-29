@@ -9,11 +9,16 @@
 /// (Cartesian) and def2svp. GHF cfmm-631g uses --size equilateral H3
 /// fragments (1.4 Å sides, 40 Å apart), 6-31G, rotation π/3 per AO,
 /// CFMM order 10, streaming by default, 1e-11 Ha and 1e-8 residual.
+/// atv_perf run --case scf.ghf-cpu --variant cfmm-631g --size 16 --threads 1 --param cache_mb=0
+/// 48 H, 96 spatial AOs, AMD EPYC 9655, one thread, best of five alternating solves after warm-up:
+/// native 2.33572 s, Python calc_energy 2.12988 s, direct PySCF 2.15.1 GHF.kernel 9.25924 s
+/// including Hcore guess, NORMALIZE_GTO=False, max_memory=0, direct_scf_tol=1e-13.
 /// Options: --param cache_mb=MB (exact-J/K cache
 /// budget, default 4000; 0 streams), --param forces=1, --param mpi=1
-/// (collective J/K when atv_perf runs under mpiexec). SCF: Hcore guess,
-/// energy 1e-10, gradient 1e-8, DIIS 8 from iteration 1 (GHF: damping
-/// off, spin rotation 2π/3). With ATV_LOG_LEVEL=debug the engine logs its
+/// (collective J/K when atv_perf runs under mpiexec). Hcore guess throughout.
+/// Other variants use energy 1e-10 and gradient 1e-8. GHF on H2/H3 uses
+/// its default damping and DIIS, with spin rotation 0 or 2π/3 respectively.
+/// With ATV_LOG_LEVEL=debug the engine logs its
 /// exact-J/K build, J/K and SCF-loop phases. Artifact `samples.jsonl`: energy, iterations and forces
 /// [Ha/Bohr] of every sample.
 ///
