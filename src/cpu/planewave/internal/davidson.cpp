@@ -712,13 +712,15 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         const auto worst = form_residuals_(ws, subspace.eigenvalues());
         if (worst <= tolerance2)
             return;
-        // Retry a poor warm start with the full seed pool, as for a stalled
-        // expansion below.
-        if (warm && idavid == 0 && worst > kPoorWarmStart2)
-            break;
-
         if (idavid == 0)
+        {
             initial_worst = worst;
+            // A changed potential can give a useful predictor a large
+            // initial residual. Give it two corrections before reseeding.
+            // A trial requiring a full solve still rejects it immediately.
+            if (warm && converge_trial && worst > kPoorWarmStart2)
+                break;
+        }
         // A rotation within a cluster can concentrate the residual in
         // one band. Measure progress of the whole trial subspace with
         // ||HΨ − ΨΛ||²_F, invariant under rotations of degenerate bands.
@@ -731,9 +733,12 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             {
                 initial_block2 = block2;
             }
-            else if (block2 < initial_block2)
+            else
             {
-                return;
+                if (block2 < initial_block2)
+                    return;
+                if (initial_worst > kPoorWarmStart2)
+                    break;
             }
         }
         if (idavid == max_iter_ - 1)
