@@ -1,3 +1,10 @@
+// atv_perf run --case md.pair-local-density-cpu --size 37 --threads 1 --warmup 1 --repeats 1 --artifacts snapshots
+// Binary liquid at 0.0177 Å⁻³, seed 20261029, 100 untimed 5 fs steps, types by tag parity.
+// LAMMPS 22 Jul 2025 update 4, metal units, local/density with the same windows and
+// snapshot, neighbor 0.3 bin, run 0 pre yes post no. Best of five alternating trials
+// on AMD EPYC 9655, 50,653 atoms, one thread each. Native Evaluate 43.500 ms vs
+// LAMMPS 73.883 ms. Python Evaluate.run(frame) 44.550 ms vs LAMMPS 68.992 ms.
+
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
