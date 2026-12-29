@@ -41,4 +41,5 @@ CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 ## Gaps
 
 - Assembly runs on one thread and is repeated on every `run`.
-- Meshes come from the caller; there is no mesh generator or mesh file reader.
+- Mesh generation is limited to uniform, axis-aligned Hex8 and Hex20 meshes.
+  Supply other meshes directly on the Frame. Mesh file import is unavailable.
