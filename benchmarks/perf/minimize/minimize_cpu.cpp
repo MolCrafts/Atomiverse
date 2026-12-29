@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/minimize/minimize_cpu.cpp
-/// @brief minimize.cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE, SD)
+/// @brief minimize.optimizers-cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE, SD)
 ///        and force-phase launch counts.
 ///
 /// Variant MODEL-STYLE. Models:
@@ -357,7 +357,7 @@ ATV_PERF_CASE(s, {"minimize.distance-cpu",
     measure_distance<cpu::minimizer::ProjectedGradient, cpu::minimizer::DistanceConverged>(s, opt);
 }
 
-// Same displaced lattice and long-minus-short interval as minimize.lbfgs.
+// Same displaced lattice and long-minus-short interval as minimize.lbfgs-cuda.
 ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
                   Backend::cpu,
                   Scope::difference,
@@ -408,7 +408,7 @@ ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
                       "L-BFGS descends from the displaced lattice");
 }
 
-ATV_PERF_CASE(s, {"minimize.cpu",
+ATV_PERF_CASE(s, {"minimize.optimizers-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "CPU Minimize iterations: Rosenbrock (overhead) or fcc LJ",
@@ -501,7 +501,7 @@ ATV_PERF_CASE(s, {"minimize.cpu",
     }
 }
 
-// Same perturbed FCC liquid density as minimize.cpu. Count every force
+// Same perturbed FCC liquid density as minimize.optimizers-cpu. Count every force
 // evaluation, including setup, and report time per complete run so early
 // termination cannot be mistaken for a faster iteration.
 ATV_PERF_CASE(s, {"minimize.cell-cpu",

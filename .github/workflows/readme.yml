@@ -1,5 +1,5 @@
 # After every merge into master, draws the pictures of the README anew: the roadmap
-# from docs/roadmap/ and the speed from benchmarks/speed.csv. master takes only pull
+# from docs/roadmap/ and the speed from benchmarks/results.csv. master takes only pull
 # requests, so they come in through a small one that this workflow opens and merges
 # itself. dev is never touched.
 name: readme
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: MolCrafts/molcrafts-ci/actions/setup-molci@v1
       - run: molci roadmap render --out docs/assets/roadmap --readme README.md
-      - run: python3 benchmarks/speed.py
+      - run: python3 benchmarks/suite.py draw
       - name: Bring the new pictures into master
         env:
           GH_TOKEN: ${{ github.token }}
