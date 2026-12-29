@@ -10,8 +10,9 @@
 ///   - even `s`: store the `+h` force vector in `HessianWorkspace::f_plus`.
 ///   - odd  `s`: pair with the just-evaluated `-h` forces and write the
 ///     central-difference Hessian row
-///     `H[c,:] = (f_minus - f_plus) / (r_plus - r_minus)` (eV/Angstrom^2),
-///     where the endpoints are rounded to the frame's coordinate precision.
+///     `H[c,:] = (f_minus - f_plus) / span` (eV/Angstrom^2).
+///     Full Cartesian runs use `2h`. Partial Hessians use the separation
+///     of the endpoints rounded to the frame's coordinate precision.
 #pragma once
 
 #include <array>
@@ -64,14 +65,16 @@ class HessianAccumulator : public cpu::Component
         const int dim = ws_->dimension();
         const auto row = static_cast<int>(ctx.step / 2);
         const bool plus = ctx.step % 2 == 0;
-        // Match DisplaceStep before any periodic wrapping. Rounding at large
-        // coordinates can change the separation from 2h differently for each row.
-        const double origin = ws_->r0[ws_->coordinate(row)];
-        const double upper = static_cast<StorageReal>(origin + kHessianStepAngstrom);
-        const double lower = static_cast<StorageReal>(origin - kHessianStepAngstrom);
-        const double span = upper - lower;
-        if (!(span > 0))
-            throw std::invalid_argument("Hessian displacement is too small for the position precision");
+        double span = 2 * kHessianStepAngstrom;
+        if (!plus && !ws_->mobile.empty())
+        {
+            // Match DisplaceStep before periodic wrapping. Far from the origin,
+            // rounding can change the separation differently for each mobile row.
+            const double origin = ws_->r0[ws_->coordinate(row)];
+            const double upper = static_cast<StorageReal>(origin + kHessianStepAngstrom);
+            const double lower = static_cast<StorageReal>(origin - kHessianStepAngstrom);
+            span = upper - lower;
+        }
 
         // For R=R0+Eq, only E^T F contributes. Pair adjacent signs directly into a contiguous row of E^T H E.
         for (int i = 0; i < dim; ++i)
