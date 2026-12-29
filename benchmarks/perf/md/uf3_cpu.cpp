@@ -1,6 +1,10 @@
 // atv_perf run --case component.pair.uf3-cpu --threads 1 --artifacts snapshots
 // Compare run 0 pre yes post no, pair_style uf3 3, on the exported metal-unit
 // tables and coordinates with a 0.3 angstrom skin. Include neighbour rebuilds.
+// 50,653 Si at 0.055 atoms/angstrom^3, 500 untimed 2 fs steps at 2500 K.
+// AMD EPYC 9655, one thread, best of five alternating calls against LAMMPS
+// 2025.7.22.4.0. Native 0.456124 s vs 0.714460 s. Python Evaluate.run
+// 0.476127 s vs 0.851118 s. Model loading and melt preparation excluded.
 #include <algorithm>
 #include <cmath>
 #include <iomanip>

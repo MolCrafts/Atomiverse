@@ -68,7 +68,7 @@ PINS = [
         "uk",
         2,
         False,
-        3,
+        (14, 14, 6),
         1.5201731611105114,
         [
             0.10421279739474712,
@@ -94,7 +94,7 @@ PINS = [
         "uk",
         2,
         False,
-        2,
+        (14, 14),
         0.6237879831850943,
         [
             0.30566840006975793,
@@ -117,7 +117,7 @@ PINS = [
         "uk",
         3,
         False,
-        3,
+        (14, 14, 6),
         1.582430815535129,
         [
             0.011010729634080896,
@@ -143,7 +143,7 @@ PINS = [
         "uk",
         3,
         True,
-        3,
+        (14, 14, 6),
         0.06225765442461757,
         [
             -0.09320206776066622,
@@ -169,7 +169,7 @@ PINS = [
         "nk",
         3,
         False,
-        3,
+        (14, 14, 6),
         1.5828027221178842,
         [
             0.01096676980691108,
@@ -195,7 +195,7 @@ PINS = [
         "nk",
         3,
         True,
-        3,
+        (14, 14, 6),
         0.0626295610073729,
         [
             -0.09324602758783604,
@@ -217,6 +217,33 @@ PINS = [
             0.14111713920224525,
         ],
     ),
+    # Same nonuniform deck with atom types C, Si, Si. Only C is a centre.
+    (
+        "nk",
+        3,
+        True,
+        (6, 14, 14),
+        0.05878921892164708,
+        [
+            -0.0890245253601159,
+            -0.12289675326577557,
+            -0.04922027299076895,
+            0.028192278936583534,
+            0.0016573703299653285,
+            -0.0009841844771044475,
+            0.06083224642353237,
+            0.12123938293581024,
+            0.0502044574678734,
+        ],
+        [
+            0.03182219944095486,
+            0.3219473129118833,
+            0.054427603296850695,
+            0.1724823645969942,
+            0.07476483228262533,
+            0.13264813849902274,
+        ],
+    ),
 ]
 
 
@@ -229,10 +256,11 @@ def cluster(order, numbers=(14, 14, 6)):
         atoms.insert(key, col.copy())
         atoms.insert("v" + key, np.zeros(len(order)))
     atoms.insert("tag", np.array(order, dtype=np.int32) + 1)
-    atoms.insert("type_id", np.array([0, 0, 1], dtype=np.uint64)[order])
+    carbon = np.array(numbers if numbers is not None else (14, 14, 6))[order] == 6
+    atoms.insert("type_id", carbon.astype(np.uint64))
     if numbers is not None:
         atoms.insert("atomic_number", np.array(numbers, dtype=np.uint64)[order])
-    atoms.insert("mass", np.array([28.0855, 28.0855, 12.011])[order])
+    atoms.insert("mass", np.where(carbon, 12.011, 28.0855))
     frame["atoms"] = atoms
     return frame
 
@@ -247,10 +275,11 @@ def radial(f):
     return np.array([a, b, (f[1] + a * directions[0]) @ directions[2]])
 
 
-@pytest.mark.parametrize("mode,body,zero,n,energy,forces,virial", PINS)
+@pytest.mark.parametrize("mode,body,zero,numbers,energy,forces,virial", PINS)
 @pytest.mark.parametrize("md,reverse,transpose", [(False, False, False), (True, True, False), (False, False, True)])
-def test_run(mode, body, zero, n, energy, forces, virial, md, reverse, transpose):
-    frame = cluster([0, 2, 1] if reverse and n == 3 else list(range(n)))
+def test_run(mode, body, zero, numbers, energy, forces, virial, md, reverse, transpose):
+    n = len(numbers)
+    frame = cluster([0, 2, 1] if reverse and n == 3 else list(range(n)), numbers)
     term = atv.potentials.UF3(model(mode, body, zero, transpose), {14: "Si", 6: "C"}, threebody=body == 3)
     driver = atv.md.MD(device="cpu", units="metal") if md else atv.Evaluate(units="metal")
     driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
@@ -289,3 +318,26 @@ def test_run_excludes_zero_pair_dimer():
     np.testing.assert_array_equal(frame.meta["stress"], np.zeros(6))
     for key in ("fx", "fy", "fz"):
         np.testing.assert_array_equal(frame["atoms"][key], np.zeros(2))
+
+
+def test_constructor_rejects_inconsistent_triplet_blocks():
+    text = model("uk", 3, False)
+    marker = "3B Si Si Si 0 3 uk"
+    prefix, block = text.split(marker)
+    lines = block.splitlines()
+    for idx, change in [(1, "8 4 3 23 15 15"), (5, "11 11 18"), (7, "0 " * 19)]:
+        broken = lines.copy()
+        broken[idx] = change
+        with pytest.raises(ValueError, match="UF3"):
+            atv.potentials.UF3(prefix + marker + "\n".join(broken) + "\n", {14: "Si", 6: "C"})
+
+
+def test_pair_selection_ignores_unselected_tables():
+    term = atv.potentials.UF3(model("nk", 3, False), {14: "Si"}, threebody=False)
+    assert term.device == "cpu"
+    assert term.neighbor_cutoff == 6
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    frame = cluster([0, 1])
+    driver.set_evaluator(term).run(frame)
+    # Same dimer as the second reference above.
+    np.testing.assert_allclose(frame.meta["energy"], PINS[1][4], rtol=1e-8, atol=0)
