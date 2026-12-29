@@ -289,9 +289,13 @@ std::vector<Constraint> constraints(const Frame& frame, const RigidPlane& plane,
     for (int n = 0; n < nodes.rows(); ++n)
     {
         if (mask[n] == 1)
+        {
             contacts.push_back({n, 0});
+        }
         else if (mask[n] != 0)
+        {
             throw std::invalid_argument(how_to);
+        }
     }
     for (int d = 0; d < 3; ++d)
     {
