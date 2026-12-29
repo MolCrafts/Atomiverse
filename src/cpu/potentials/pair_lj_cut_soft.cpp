@@ -16,8 +16,10 @@ PairLJCutSoft::PairLJCutSoft(const std::map<std::pair<int, int>, std::vector<dou
     if (!(cutoff > 0 && std::isfinite(cutoff) && alpha > 0 && std::isfinite(alpha) && n >= 1 && std::isfinite(n)))
         throw std::invalid_argument("lj/cut/soft needs finite cutoff > 0, alpha > 0 and n >= 1");
     for (double w : special)
+    {
         if (!(w >= 0 && w <= 1))
             throw std::invalid_argument("lj/cut/soft requires special weights in [0,1]");
+    }
 
     for (const auto& [key, v] : coeffs)
     {
@@ -27,8 +29,10 @@ PairLJCutSoft::PairLJCutSoft(const std::map<std::pair<int, int>, std::vector<dou
         width_ = std::max(width_, static_cast<std::size_t>(std::max(i, j)) + 1);
         if ((v.size() != 3 && v.size() != 4) || !(v[0] >= 0 && v[1] > 0) || (v.size() == 4 && v[3] <= 0) ||
             !std::ranges::all_of(v, [](double x) { return std::isfinite(x); }))
+        {
             throw std::invalid_argument(
                 "lj/cut/soft needs finite epsilon >= 0, sigma > 0, lambda and optional cutoff > 0");
+        }
         potentials::internal::checked_coupling("lj/cut/soft", v[2], 2);
     }
     if (coeffs.empty() || coeffs.size() != width_ * (width_ + 1) / 2)
@@ -98,8 +102,10 @@ void PairLJCutSoft::compute(const LaunchContext& ctx)
         throw std::invalid_argument("lj/cut/soft requires atoms.type_id");
     const int* types = f.span(kAtom_type).data();
     for (int i = 0; i < f.n_total(); ++i)
+    {
         if (static_cast<std::size_t>(types[i]) >= width_)
             throw std::invalid_argument("lj/cut/soft needs coefficients for every atoms.type_id");
+    }
 
     const double rc2 = pair_cutoff() * pair_cutoff();
     const auto& list = md::PairLoop::covering_list(ctx, rc2, "lj/cut/soft");
@@ -133,7 +139,7 @@ void PairLJCutSoft::compute(const LaunchContext& ctx)
             const auto& e = row(i).coeff[type[j]];
             return e.offset == 0 && e.amplitude != 0;
         }
-        md::PairTerm term(Row r, int j, double w, double q) const
+        [[nodiscard]] md::PairTerm term(Row r, int j, double w, double q) const
         {
             const auto& e = r.coeff[type[j]];
             if (q >= e.rc2 || (e.amplitude == 0 && e.derivative == 0))
@@ -160,8 +166,10 @@ void PairLJCutSoft::compute(const LaunchContext& ctx)
     totals.flush_to(ctx);
     std::ranges::fill(partials_, 0.);
     for (std::size_t base = 0; base < scratch_.size(); base += stride_)
+    {
         for (std::size_t k = 0; k < partials_.size(); ++k)
             partials_[k] += scratch_[base + k];
+    }
     available_ = true;
 }
 } // namespace ATV::cpu

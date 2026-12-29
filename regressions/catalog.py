@@ -272,6 +272,7 @@ def _gpw(dispersion=None):
 
 
 def typed_argon():
+    """The 4.35 Å cutoff lies between shells ending at 4.01 Å and starting at 4.72 Å."""
     cell = argon()
     return System(cell.numbers, cell.xyz, cell.cell, cell.units, types=np.arange(len(cell.numbers)) % 2)
 
@@ -291,9 +292,9 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 METHODS = [
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
-    Method("lj-cut-soft", typed_argon, classical(6.0, lambda: atv.potentials.pair.LJCutSoft(
+    Method("lj-cut-soft", typed_argon, classical(4.35, lambda: atv.potentials.pair.LJCutSoft(
         {(0, 0): [0.009, 3.2, 0.31], (0, 1): [0.012, 3.3, 0.62], (1, 1): [0.0104, 3.4, 1.0]},
-        6.0, n=2, shift=True,
+        4.35, n=2, shift=True,
     )), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
     Method("bonded", chain, classical(

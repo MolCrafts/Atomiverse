@@ -61,20 +61,22 @@ namespace atv_perf::component
 {
 // Periodic dimers at density 0.8 with a reproducible distortion and one
 // solute site in seven. The remaining solvent pairs stay fully coupled.
-constexpr Workload kSoftDimers{
-    [](int side) {
-        auto frame = lattice(side);
-        const double spacing = std::cbrt(1.0 / 0.8);
-        for (int i = 0; i < frame.nlocal(); ++i)
-        {
-            frame.span(kAtom_type)[i] = i % 7 != 0;
-            frame.span(kAtom_x)[i] = 0.25 + (i % side) * spacing + 0.02 * std::sin(1.7 * (i + 1));
-            frame.span(kAtom_y)[i] = 0.25 + (i / side % side) * spacing + 0.02 * std::sin(1.1 * (i + 1));
-            frame.span(kAtom_z)[i] = 0.25 + (i / side / side) * spacing + 0.02 * std::sin(2.3 * (i + 1));
-        }
-        return frame;
-    },
-    36, 20, 1e-5};
+constexpr Workload kSoftDimers{[](int side) {
+                                   auto frame = lattice(side);
+                                   const double spacing = std::cbrt(1.0 / 0.8);
+                                   for (int i = 0; i < frame.nlocal(); ++i)
+                                   {
+                                       const int layer = i / side / side;
+                                       frame.span(kAtom_type)[i] = i % 7 != 0;
+                                       frame.span(kAtom_x)[i] =
+                                           0.25 + (i % side) * spacing + 0.02 * std::sin(1.7 * (i + 1));
+                                       frame.span(kAtom_y)[i] =
+                                           0.25 + (i / side % side) * spacing + 0.02 * std::sin(1.1 * (i + 1));
+                                       frame.span(kAtom_z)[i] = 0.25 + layer * spacing + 0.02 * std::sin(2.3 * (i + 1));
+                                   }
+                                   return frame;
+                               },
+                               36, 20, 1e-5};
 } // namespace atv_perf::component
 
 // The rows below run on the CPU only. Move a row to catalog.h, and its header to
