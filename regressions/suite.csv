@@ -25,6 +25,7 @@ path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
+potentials.agni,force-fields/elemental-agni-force-prediction
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
@@ -36,6 +37,7 @@ potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
+potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
 potentials.electrode-finite-field,electrodes/finite-field-single-electrode
 potentials.ewald,force-fields/direct-ewald-pme-spme
 potentials.ewald-slab,force-fields/open-z-point-charge-ewald
@@ -59,8 +61,8 @@ potentials.switching-work,sampling/nonequilibrium-switching-work
 potentials.sw-phonon,dft/fd-phonons-ω-q
 potentials.tersoff,force-fields/tersoff
 potentials.tip4p,force-fields/implicit-tip4p-cutoff-lj-and-coulomb
-potentials.wca,force-fields/wca-yukawa
 potentials.ufm,force-fields/uhlenbeck-ford-reference-fluid
+potentials.wca,force-fields/wca-yukawa
 potentials.yukawa,force-fields/wca-yukawa
 potentials.zbl,force-fields/zbl-screened-nuclear-repulsion
 pw.cutoff,dft/plane-wave-dft
@@ -95,8 +97,6 @@ semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells
 fem.enhanced-hex8,finite-elements/linear-hexahedron-8-nodes
 potentials.born-solvent-gbn,multiscale/gbn-generalized-born-with-ace
 semiempirical.td-dftb-kpoints,semiempirical/td-dftb
-potentials.agni,force-fields/elemental-agni-force-prediction
-potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
 potentials.bond-squared-distance,force-fields/harmonic-bond-in-squared-distance
 potentials.daim,electrodes/aim-daim
 scf.rhf-cdiis,hartree-fock/diis
