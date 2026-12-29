@@ -169,7 +169,7 @@ scf.scs-mp2,cpu,16 waters,,,,PySCF,,2.03,,2026-12-27
 scf.selected-ci,cpu,,,,,PySCF,,1.46,,2026-12-27
 scf.tda-nac,cpu,21 atoms,,,,PySCF,,21.34,,2026-12-27
 scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
-scf.ueom-ea-ccsd,cpu,"H47 doublet, alternating 0.74/1.50 Å, STO-3G, four roots",1,AMD EPYC 9655 96-Core Processor,46.0348,PySCF 2.15.1,31.3375,0.68,4e082ce9c,2026-12-29
+scf.ueom-ea-ccsd,cpu,"H47 doublet, alternating 0.74/1.50 Å, STO-3G, four roots",1,AMD EPYC 9655 96-Core Processor,31.7369,PySCF 2.15.1,24.0514,0.76,3be87709c,2026-12-29
 scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
 scf.uhf,cuda,,,,,PySCF,,25.15,,2026-12-28
 scf.uhf-tda,cpu,,,,,PySCF,,9.37,,2026-12-27

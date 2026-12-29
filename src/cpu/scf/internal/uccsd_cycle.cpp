@@ -332,7 +332,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     {
         for (int e = 0; e < nv; ++e)
         {
-            particle_holes[1 + (m >= na) - (e >= nva)].emplace_back(m, e);
+            particle_holes[1 + static_cast<int>(m >= na) - static_cast<int>(e >= nva)].emplace_back(m, e);
             for (int n = 0; n < no; ++n)
             {
                 for (int f = 0; f < nv; ++f)
@@ -609,8 +609,10 @@ void UccsdCycle::update()
         cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, no, vv, nv, -0.5, t1.data(), nv, &ovvv(j, 0, 0, 0), vv,
                     0., left.data() + j * Nv * Nv, no * vv);
         for (int i = 0; i < no; ++i)
+        {
             cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, &ooov(i, j, 0, 0), nv,
                         1., left.data() + (i * No + j) * vv, nv);
+        }
     }
     product = tau_h.data();
     for (int d = 0; d < 3; ++d)
