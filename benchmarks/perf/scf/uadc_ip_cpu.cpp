@@ -1,7 +1,9 @@
 /// Fresh UHF + two CVS-IP-ADC(2) roots, aligned water cation, STO-3G.
-/// atv_perf run --case scf.uadc-cvs-ip-cpu --size 22 --threads 1
+/// atv_perf run --case scf.uadc-cvs-ip-cpu --size 22 --threads 1 --warmup 0 --repeats 1
 /// PySCF 2.15.1 UHF + UADC.kernel(nroots=2), MINAO, one core per water.
 /// No transition properties, approximate transition moments enabled.
+/// Best of five alternating samples after warm-up on AMD EPYC 9655 (66 atoms, one thread).
+/// Native 9.40054 s, public Python 9.69873 s, PySCF 81.5528 s. UHF thresholds 1e-11 Ha and 1e-10.
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "water_chain.h"
