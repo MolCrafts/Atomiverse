@@ -12,7 +12,11 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case vibration.phonon-pw-cpu --threads 1 --warmup 1 --repeats 5
+// atv_perf run --case vibration.phonon-pw-cpu --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, 1 thread, one warm-up round then best of five alternating sweeps:
+// Si4 native 12.164 s, Python Phonon.run 10.276 s, Quantum ESPRESSO 7.6 pw.x
+// plus centered differences and diagonalization 74.824 s. Diagnostic times only:
+// PW density tolerance 1e-12, reference energy threshold 1e-16 Ry for converged forces.
 // Diamond Si, double the first primitive vector. Each of the 24 displacements
 // solves eight doubly occupied bands at Gamma, 20/80 Ry and 64 x 32 x 32.
 ATV_PERF_CASE(s, {"vibration.phonon-pw-cpu",
