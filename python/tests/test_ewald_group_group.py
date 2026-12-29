@@ -29,7 +29,7 @@ def ions():
     for axis, values in zip("xyz", XYZ.T, strict=True):
         atoms.insert(axis, values.copy())
     atoms.insert("charge", np.array([1.0, -0.5, 0.75, -1.25, 0.5, -0.5]))
-    atoms.insert("group_mask", np.array(OVERLAP, dtype=np.int32))
+    atoms.insert("group_mask", np.array(OVERLAP, dtype=np.uint64))
     atoms.insert("mass", np.ones(6))
     atoms.insert("tag", np.arange(1, 7, dtype=np.int32))
     atoms.insert("type_id", np.zeros(6, dtype=np.uint64))
@@ -56,7 +56,7 @@ def measure(**options):
 def test_run_crosses_periodic_face(ions, screening, mask, expected):
     sim = measure(screening=screening)
     for reverse in (False, True):
-        bits = np.array(mask, dtype=np.int32)
+        bits = np.array(mask, dtype=np.uint64)
         if reverse:
             bits = ((bits & 1) << 1) | ((bits & 2) >> 1)
         ions["atoms"]["group_mask"] = bits | 8
