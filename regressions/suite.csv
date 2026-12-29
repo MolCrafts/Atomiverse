@@ -182,3 +182,10 @@ potentials.gauss,force-fields/short-range-gaussian-wells
 potentials.lj-phonon-supplied-ifc,dft/fd-phonons-ω-q
 potentials.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability
+scf.rks-provider,dft/external-cpu-xc-provider
+scf.uks-provider,dft/external-cpu-xc-provider
+potentials.aim,electrodes/aim-daim
+md.pressure-series,observables/pressureseries-sllod-p
+potentials.pppm-absolute,force-fields/pppm-hockney-eastwood-ik
+scf.ghf-cfmm,hartree-fock/cfmm-j
+vib.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity

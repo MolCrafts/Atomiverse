@@ -19,6 +19,7 @@
 #include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -129,7 +130,7 @@ SoftRun::~SoftRun()
 void bind_potentials(nb::module_& m)
 {
     using Ion = cpu::AsphericalIon;
-    nb::class_<cpu::DipolarShape>(m, "DipolarShape", "DAIM self energy scale D (Ha) and beta, zeta (inverse bohr).")
+    nb::class_<cpu::DipolarShape>(m, "DipolarShape", "AIM/DAIM self energy scale D (Ha) and beta, zeta (inverse bohr).")
         .def(nb::init<double, double, double>(), nb::arg("D"), nb::arg("beta"), nb::arg("zeta"))
         .def_ro("D", &cpu::DipolarShape::D)
         .def_ro("beta", &cpu::DipolarShape::beta)
@@ -151,17 +152,18 @@ void bind_potentials(nb::module_& m)
         .def_ro("B", &cpu::IonLigand::B)
         .def_ro("k", &cpu::IonLigand::k)
         .def_ro("radial", &cpu::IonLigand::radial);
-    nb::class_<Ion>(
-        m, "AsphericalIon",
-        "Dipole aspherical ion model for Evaluate. Use one deformable type_id and a nonempty dict of distinct "
-        "rigid types. All type indices must be nonnegative. Supply finite coefficients in atomic units. "
-        "Self and gap parameters must be positive. Radial H, C6 and C8 must be nonnegative, with positive "
-        "h, m6 and m8 even for disabled terms. Use positive finite cutoff (run length units) and tol "
-        "(Ha/bohr), and a positive max_iter. "
-        "Includes absolute self energy. Supply charge and polarization terms separately.")
-        .def(nb::init<double, int, cpu::DipolarShape, cpu::IonRadial, std::map<int, cpu::IonLigand>, double, int>(),
+    nb::class_<Ion>(m, "AsphericalIon",
+                    "Aspherical ion model for Evaluate. Supply positive finite eta (inverse bohr) for quadrupolar AIM "
+                    "or omit it for dipolar DAIM. Use one deformable type_id and a nonempty dict of distinct "
+                    "rigid types. All type indices must be nonnegative. Supply finite coefficients in atomic units. "
+                    "Self and gap parameters must be positive. Radial H, C6 and C8 must be nonnegative, with positive "
+                    "h, m6 and m8 even for disabled terms. Use positive finite cutoff (run length units) and tol "
+                    "(Ha/bohr), and a positive max_iter. "
+                    "Includes absolute self energy. Supply charge and polarization terms separately.")
+        .def(nb::init<double, int, cpu::DipolarShape, cpu::IonRadial, std::map<int, cpu::IonLigand>, double, int,
+                      std::optional<double>>(),
              nb::arg("cutoff"), nb::arg("ion_type"), nb::arg("shape"), nb::arg("radial"), nb::arg("ligands"),
-             nb::arg("tol") = 1e-13, nb::arg("max_iter") = 50)
+             nb::arg("tol") = 1e-13, nb::arg("max_iter") = 50, nb::arg("eta") = nb::none())
         .def_prop_ro("cutoff", &Ion::cutoff)
         .def_prop_ro("ion_type", &Ion::ion_type)
         .def_prop_ro("shape", &Ion::shape)
@@ -169,13 +171,20 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("ligands", &Ion::ligands, nb::rv_policy::copy, "Copy of the rigid type table.")
         .def_prop_ro("tol", &Ion::tol)
         .def_prop_ro("max_iter", &Ion::max_iter)
+        .def_prop_ro("eta", &Ion::eta)
         .def_prop_ro(
             "radius_changes", [](const Ion& p) { return to_vector_array(p.radius_changes()); }, nb::rv_policy::move,
             "Signed radius changes (bohr) in Frame order from the last successful solve.")
         .def_prop_ro(
             "shape_vectors",
             [](const Ion& p) { return to_matrix_array(p.shape_vectors(), p.radius_changes().size(), 3); },
-            nb::rv_policy::move, "Dipolar extensions (bohr), shape (N, 3), from the last successful solve.");
+            nb::rv_policy::move, "Dipolar extensions (bohr), shape (N, 3), from the last successful solve.")
+        .def_prop_ro(
+            "shape_tensors",
+            [](const Ion& p) { return to_matrix_array(p.shape_tensors(), p.radius_changes().size(), 6); },
+            nb::rv_policy::move,
+            "Last successful shape tensors in bohr (N, 6), xx, yy, zz, xy, xz, yz in Frame order. "
+            "Rigid sites and DAIM return zeros.");
     nb::class_<cpu::PairZBL>(m, "PairZBL",
                              "Screened nuclear repulsion from atoms.atomic_number (1–118). Switch "
                              "from inner to outer in run length units.")
@@ -1416,19 +1425,36 @@ void bind_potentials(nb::module_& m)
             "The background enters the energy only.")
         .def_static(
             "from_accuracy",
-            [](nb::handle frame_obj, double accuracy, double cutoff, int order, std::optional<double> alpha,
-               std::optional<std::array<int, 3>> mesh, const std::optional<std::string>& units_style,
-               std::optional<double> charge_threshold) {
+            [](nb::handle frame_obj, std::optional<double> accuracy, std::optional<double> cutoff, int order,
+               std::optional<double> alpha, std::optional<std::array<int, 3>> mesh,
+               const std::optional<std::string>& units_style, std::optional<double> charge_threshold,
+               std::optional<double> absolute_force, bool return_estimate) -> nb::object {
+                if (!cutoff)
+                    throw nb::type_error("KSpacePPPM.from_accuracy: cutoff is required");
+                if (accuracy.has_value() == absolute_force.has_value())
+                {
+                    throw nb::value_error(
+                        "KSpacePPPM.from_accuracy: specify exactly one of accuracy and absolute_force");
+                }
                 auto frame = borrow_molpy_frame(frame_obj);
                 if (!has_molpy_column(*frame, "atoms", "charge"))
                 {
                     throw nb::value_error("KSpacePPPM.from_accuracy: the frame has no 'charge' "
                                           "column");
                 }
-                const cpu::Frame work = cpu::from_molpy(*frame);
                 longrange::PppmAccuracyRequest req;
-                req.accuracy = accuracy;
-                req.cutoff = cutoff;
+                req.unit_system = units::from_style(ATV::python::resolve_units(units_style));
+                const cpu::Frame work = cpu::from_molpy_for_run(*frame, req.unit_system.name());
+                if (absolute_force)
+                {
+                    req.kind = longrange::PppmAccuracyKind::absolute;
+                    req.accuracy = *absolute_force;
+                }
+                else
+                {
+                    req.accuracy = *accuracy;
+                }
+                req.cutoff = *cutoff;
                 req.order = order;
                 for (int r = 0; r < 3; ++r)
                 {
@@ -1442,35 +1468,33 @@ void bind_potentials(nb::module_& m)
                 if (alpha)
                     req.alpha = *alpha;
                 if (mesh)
-                {
-                    for (int d = 0; d < 3; ++d)
-                        req.mesh[d] = (*mesh)[d];
-                }
-                // The charge and Coulomb constants of the run's unit style.
-                // No `units=`: the style new drivers adopt
-                // (atomiverse.units.units_style()), never a fixed one.
-                req.unit_system = units::from_style(ATV::python::resolve_units(units_style));
+                    std::ranges::copy(*mesh, req.mesh);
                 const auto r = longrange::pppm_from_accuracy(req);
-                return cpu::task::KSpacePppmParams{r.alpha,
-                                                   1.0,
-                                                   r.order,
-                                                   {r.mesh[0], r.mesh[1], r.mesh[2]},
-                                                   cpu::internal::pppm_charge_threshold(charge_threshold)};
+                auto params =
+                    nb::cast(cpu::task::KSpacePppmParams{r.alpha,
+                                                         1.0,
+                                                         r.order,
+                                                         {r.mesh[0], r.mesh[1], r.mesh[2]},
+                                                         cpu::internal::pppm_charge_threshold(charge_threshold)});
+                if (return_estimate)
+                    return nb::make_tuple(params, r.accuracy_absolute);
+                return params;
             },
-            nb::arg("frame"), nb::arg("accuracy"), nb::arg("cutoff"), nb::arg("order") = 6,
+            nb::arg("frame"), nb::arg("accuracy") = nb::none(), nb::arg("cutoff") = nb::none(), nb::arg("order") = 6,
             nb::arg("alpha") = nb::none(), nb::arg("mesh") = nb::none(), nb::arg("units") = nb::none(),
-            nb::arg("charge_threshold") = nb::none(),
-            "Choose alpha and mesh for this frame from the relative RMS force "
-            "accuracy, the real-space Coulomb cutoff, the cell and the "
-            "charges. The charge and Coulomb constants come from `units`, the "
-            "unit style of the run that will use the result (pass the "
-            "driver's units_style; None takes atomiverse.units.units_style(), "
-            "the "
-            "style a driver built without units= adopts). The mesh counts "
-            "stay fixed after this call. A later cell change rebuilds the "
-            "Green's function only and does not choose the mesh again. "
-            "`alpha` / `mesh` fix one of them. Install CoulLong(p.alpha, "
-            "cutoff) with the result. Selection by charge_threshold leaves the accuracy estimate based on all charges.")
+            nb::arg("charge_threshold") = nb::none(), nb::kw_only(), nb::arg("absolute_force") = nb::none(),
+            nb::arg("return_estimate") = false,
+            "Choose PPPM parameters for a charged periodic frame and required real-space cutoff. "
+            "Give exactly one positive RMS target, accuracy (relative, at most one) or absolute_force "
+            "(in run force units). Match units to the driver, defaulting to atomiverse.units.units_style(). "
+            "The cell and charges are converted to run units. Fix alpha or mesh independently. "
+            "Automatic selection raises ValueError if the target gives no finite positive initial alpha. "
+            "A fixed positive alpha bypasses that estimate. Mesh counts stay fixed as the cell changes. "
+            "Install CoulLong(params.alpha, cutoff) alongside the returned params. "
+            "With return_estimate=True, return (params, estimated RMS force error) in run force units "
+            "for the selection frame. This estimate can differ from the target. "
+            "Selection and estimation use all charges regardless of charge_threshold. "
+            "The estimate excludes the error from omitting sites on the mesh.")
         .def_ro("charge_threshold", &cpu::task::KSpacePppmParams::charge_threshold,
                 "Exclusive mesh threshold in run charge units, or None for dense assignment.")
         .def_ro("alpha", &cpu::task::KSpacePppmParams::alpha, "Ewald alpha [1/length].")

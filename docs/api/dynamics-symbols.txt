@@ -96,6 +96,7 @@
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
+::: ATV::cpu::md::PressureSeries
 ::: ATV::cpu::md::RigidNVT
 ::: ATV::cpu::md::TempRescale
 ::: ATV::cpu::md::VelocityVerlet
@@ -192,3 +193,7 @@
 ::: ATV::cuda::PairLJCutCoulLong
 ::: ATV::cuda::path::Dimer
 ::: ATV::cuda::PimInducedDipole
+::: ATV::longrange::PppmAccuracyKind
+::: ATV::longrange::PppmAccuracyRequest
+::: ATV::longrange::PppmAccuracyResult
+::: ATV::longrange::pppm_from_accuracy

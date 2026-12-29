@@ -1849,6 +1849,85 @@ The printed energy reproduces **−74.961754 Ha**, the reference value at this
 geometry (LibreTexts *Live Textbook of Physical Chemistry* §28.2,
 cross-checked against PySCF 2.13), within 1 × 10⁻³ Ha.
 
+### Python exchange-correlation callbacks
+
+Pass an `atv.scf.XcFunctional` as `xc` to `RKS` or `UKS`. This example uses
+Slater exchange for the hydrogen molecule and its cation.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def exchange(a, b):
+    va = -np.cbrt((6 / np.pi) * a)
+    vb = -np.cbrt((6 / np.pi) * b)
+    return 0.75 * (a * va + b * vb), va, vb
+
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+
+def evaluate(frame):
+    xc = atv.scf.XcFunctional(exchange)
+    neutral = atv.scf.RKS("STO-3G", xc=xc)
+    cation = atv.scf.UKS("STO-3G", 1, 0, xc=xc, charge=1)
+    print(neutral.calc_energy(frame).energy_ha)
+    print(cation.calc_forces(frame))  # eV/Å
+
+
+evaluate(frame)
+```
+
+Each call covers a batch of grid points. The batch length can vary.
+Use the following argument and return order.
+
+| `ingredients` | Callback | Return tuple |
+| --- | --- | --- |
+| `"rho"` (default) | `callback(a, b)` | `(f, va, vb)` |
+| `"rho_sigma"` | `callback(a, b, aa, ab, bb)` | `(f, va, vb, vaa, vab, vbb)` |
+
+The spin densities `a` and `b` are in Bohr⁻³. Each is half the total density
+in RKS. The gradient products `aa`, `ab`, `bb` are in Bohr⁻⁸, with
+`ab` equal to the dot product of the two gradients. The squared gradient of
+the total density is `aa + 2*ab + bb`.
+
+Return the energy **per volume** `f` (Ha/Bohr³) and its first partial
+derivatives with respect to the inputs, in order. Density derivatives have
+units of Ha and gradient-product derivatives have units of Ha Bohr⁵.
+For example, a term depending only on `aa + 2*ab + bb` contributes twice
+as much to `vab` as to `vaa`. Supply first derivatives even for
+`calc_energy` because the SCF potential needs them.
+
+RKS uses one potential for both spins. At equal spin densities and
+gradients, the callback must return `va == vb` and, for `"rho_sigma"`,
+`vaa == vbb` at every point. RKS raises `ValueError` if either equality
+fails. UKS uses both derivatives independently, even when the spin
+densities coincide.
+
+Inputs are independent NumPy vectors that can be retained. Each output
+must be a finite, contiguous one-dimensional NumPy `float64` array of
+the same length. Each method retains the provider and its callable.
+The read-only `method.xc` returns that provider or the built-in name.
+On a provider, `xc.callback` and `xc.ingredients` are read-only and return
+the original callable and the selected ingredient string.
+Use a deterministic, thread-safe callback since grid workers can evaluate
+batches in any order. Callback exceptions propagate to the caller.
+
+This interface covers semilocal energies and analytic forces. It supplies
+no exact exchange, kinetic energy density, Laplacian or response kernel.
+See the [DFT roadmap](../roadmap/dft.md) for backend support.
+
 ### Mulliken charges and spin populations
 
 After a converged molecular `RHF` or `UHF` calculation, call `mulliken()`
@@ -2847,6 +2926,14 @@ before interpolation when projection is enabled. The raw path uses only the
 home cell.
 See the [worked examples](../tutorial/methods/response-phonons.md#crystal-phonons-in-python).
 
+For a weighted integration mesh, call
+`atv.vibration.phonon_thermodynamics(bands.frequencies_cm, bands.qfrac, weights, temperatures)`.
+It returns vibrational Helmholtz energy in eV/cell and constant-volume
+heat capacity in eV/(cell K), in the order of the temperatures in kelvin.
+For a freely translating crystal, use the keyword `gamma_tolerance_cm`
+to omit exactly three translations at each Γ. See the
+[weighted spring example](../tutorial/methods/response-phonons.md#harmonic-crystal-thermodynamics).
+
 ### Crystal phonons from a supplied Hessian
 
 Call `path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")`
@@ -3233,7 +3320,7 @@ import molpy
 import numpy as np
 
 frame = molpy.Frame()
-frame.meta["units_style"] = "lj"
+frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(12.0)
 atoms = molpy.Block()
 atoms.insert("tag", np.array([1, 2], dtype=np.int32))
@@ -3247,8 +3334,11 @@ for axis in "xyz":
     atoms.insert("v" + axis, np.zeros(2))
 frame["atoms"] = atoms
 
-sim = atv.md.MD(device="cpu", units="lj", dt=0.001)  # or "cuda"
-mesh = atv.longrange.KSpacePPPM.from_accuracy(frame, 1e-4, 3.4, order=5, units="lj")
+sim = atv.md.MD(device="cpu", units="metal", dt=0.001)  # or "cuda"
+mesh, estimate = atv.longrange.KSpacePPPM.from_accuracy(
+    frame, cutoff=3.4, absolute_force=1e-4, order=5, units="metal", return_estimate=True
+)
+print(estimate)  # Estimated RMS force error in eV/Å
 sim.set_neighbor(atv.neighbor.NeighborList(3.4, 0.3))
 sim.set_evaluator(atv.longrange.CoulLong(mesh.alpha, 3.4))
 sim.set_evaluator(mesh)
@@ -3256,6 +3346,24 @@ sim.set_thermo(1, keywords=["pe", "press"])
 sim.run(frame, 0)
 print(frame.meta["stress"])  # Six configurational virial components
 ```
+
+For 3D periodic point charges, supply one positive finite RMS force target.
+`absolute_force` uses the run's force unit (eV/Å in metal, kcal/mol/Å in
+real) and can exceed one. For a fraction of the force between two elementary
+charges one ångström apart in vacuum, use
+`atv.longrange.KSpacePPPM.from_accuracy(frame, 1e-4, 3.4, order=5, units="metal")`.
+Relative accuracy is at most one. Both forms require the real-space cutoff
+in run length units. The selector converts the frame's cell and charges to
+the run units without changing the input frame.
+
+A very loose absolute target can leave the automatic split without a
+positive finite initial `alpha`. In that case the call raises `ValueError`.
+Supplying a fixed positive `alpha` bypasses this initial estimate.
+By default the call returns the reciprocal evaluator alone.
+
+The optional estimate describes the selection frame. Rounding the mesh or
+fixing `alpha` or `mesh` can put it above or below the target. The selected
+counts stay fixed if the box changes.
 
 An empty list selects the defaults. The MPI launcher does not carry custom
 columns.
@@ -3492,10 +3600,76 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
+| `set_pressure_series` | `path, every, epsilon_ev, direction` | [Lab-frame pressure during deformation](#lab-frame-pressure-during-deformation) |
 | `set_thermo` | `N` (int) | Thermo print every N steps: the initial state (step 0), every N-th completed step and the last step of each run; `step` counts completed steps (LAMMPS `thermo`). `N=0` prints the first and last step only (LAMMPS `thermo 0`). Also on `MD(device="cuda")` (`cuda::Thermo`, printed asynchronously) |
 | `on("end_of_step").add` | `Thermo(freq)` | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory (CPU only) — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Lab-frame pressure during deformation
+
+Use `set_pressure_series(path, every, epsilon_ev, direction)` before the first
+local MD run. This example follows xy shear through a cell flip. The first
+row uses the input velocities. On the first integration step, SLLOD adds
+the streaming velocity to the supplied peculiar velocities.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.from_lengths_tilts([10, 9, 8], [4.955, 0, 0])
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.ones(3, dtype=np.uint32))
+atoms.insert("mass", np.ones(3))
+atoms.insert("x", np.array([8.55, 4.3, 3.12]))
+atoms.insert("y", np.array([8.998, 0.95, 1.27]))
+atoms.insert("z", np.array([3.0, 3.55, 3.21]))
+atoms.insert("vx", np.array([0.17, -0.21, 0.32]))
+atoms.insert("vy", np.array([0.6, -0.31, 0.27]))
+atoms.insert("vz", np.array([-0.23, 0.11, 0.18]))
+frame["atoms"] = atoms
+
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
+sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, 0.002, 1, 5))
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "pressure.txt"
+    sim.set_pressure_series(path, every=2, epsilon_ev=2, direction=5)
+    sim.run(frame, 2)
+    sim.run(frame, 5)
+    rows = np.loadtxt(path)
+    assert rows[:, 0].tolist() == [0, 2, 4, 6]
+    print(rows[:, [0, 1, 7]])  # completed step, strain, −Pxy*
+```
+
+Each row gives the step, strain, six values of −P* in xx, yy, zz, yz,
+xz, xy order, then lx, ly, lz, yz, xz, xy. The recorder uses the
+force-phase virial plus the kinetic tensor of the lab velocities, divided
+by the volume after deformation and by the positive energy scale.
+The CPU recorder writes a second comment below the column names with
+`units_style` for the run. For LJ with a physical reference it also writes
+the quoted `units_lj_identity` and the per-particle SI scales
+`units_lj_mass_kg`, `units_lj_length_m` and `units_lj_energy_j`.
+Physical styles and referenced LJ use Å for the cell and eV for the
+energy scale (σ = 1 Å). Unscaled LJ uses reduced lengths and energies.
+
+Use a finite upper-triangular cell with positive edges. Directions 0, 1
+and 2 measure the fractional change of the x, y or z edge. Directions
+3, 4 and 5 report yz/Lz₀, xz/Lz₀ and xy/Ly₀. Initial tilt therefore
+counts toward shear strain, and a basis flip makes it jump.
+
+A fresh run replaces the file and writes step zero even for a zero-step
+run. Continuing on the same CPU Frame keeps the reference cell and writes
+each multiple of the positive stride once. Use a single continuous run
+on CUDA. The MPI launcher cannot serialize this recorder.
 
 #### Rigid bodies at constant temperature
 
