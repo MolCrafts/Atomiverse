@@ -117,8 +117,8 @@ def test_spin_amplitudes(index):
     shapes = {"water": ((5, 2), (5, 2)), "cation": ((5, 2), (4, 3)), "Be": ((2, 3), (2, 3)), "Li": ((2, 3), (1, 4))}[
         case
     ]
-    assert isinstance(result.x, tuple) and isinstance(result.y, tuple)
     x, y = result.x, result.y
+    assert isinstance(x, tuple) and isinstance(y, tuple)
     for block, shape in zip((*x, *y), shapes * 2, strict=True):
         assert block.shape == (3, *shape)
         assert block.flags.c_contiguous and block.dtype == np.float64

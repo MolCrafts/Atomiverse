@@ -579,6 +579,37 @@ TEST(TDHFPack, RpaDavidsonFindsLowerRootInDisconnectedSector)
     EXPECT_NEAR(roots.X(0, 0), 0., 1e-12);
 }
 
+TEST(TDHFPack, RpaDavidsonExpandsSixthModeBeyondInitialSeeds)
+{
+    // B = 0 and the first 16 gaps seed the projection. Coupling 1 to 17
+    // forces an expansion, but only expanding 6 to 18 finds the lowest root.
+    constexpr int n = 19;
+    RealVector energies = (xt::arange<double>(n) - 1.) * .01;
+    energies(0) = -1.;
+    RealVector occupations = xt::zeros<double>({n});
+    occupations(0) = 1.;
+    SlaterDeterminant det{RealMatrix(xt::eye<double>(n)), energies, occupations, 1};
+    xt::xtensor<double, 4> eri = xt::zeros<double>({n, n, n, n});
+    eri(0, 0, 1, 17) = eri(0, 0, 17, 1) = eri(1, 17, 0, 0) = eri(17, 1, 0, 0) = .02;
+    eri(0, 0, 6, 18) = eri(0, 0, 18, 6) = eri(6, 18, 0, 0) = eri(18, 6, 0, 0) = .144;
+    OrbitalHessian h{det, eri};
+    TDHFPack solver{h, Channel::singlet};
+    solver.set_dense_threshold(0);
+    const auto roots = solver.rpa(1);
+
+    // [[1.05, -.144], [-.144, 1.17]] has eigenpair (.954, ±(3, 2)/√13).
+    EXPECT_NEAR(roots.omega(0), .954, 1e-12);
+    const double scale = std::copysign(1. / std::sqrt(13.), roots.X(0, 5));
+    RealVector expected = xt::zeros<double>({n - 1});
+    expected(5) = 3. * scale;
+    expected(17) = 2. * scale;
+    for (int a = 0; a < n - 1; ++a)
+    {
+        EXPECT_NEAR(roots.X(0, a), expected(a), 1e-12);
+        EXPECT_NEAR(roots.Y(0, a), 0., 1e-12);
+    }
+}
+
 TEST(TDHFPack, RpaDavidsonMatchesDense)
 {
     auto syn = make_synthetic(7, 3, 0xf00dULL, 0.03); // n_ov = 12
