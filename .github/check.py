@@ -282,11 +282,32 @@ def same_tool_versions() -> None:
     )
     names = {"mirrors-clang-format": "clang-format", "ruff-pre-commit": "ruff", "gersemi-pre-commit": "gersemi"}
     wanted = {names.get(name, name): version for name, version in hooks.items() if name != "pre-commit-hooks"}
+    if "clang-format" not in wanted:
+        sys.exit("Record the clang-format version in .pre-commit-config.yaml")
     wanted["clang-tidy"] = wanted["clang-format"]
-    group = dict(item.split("==") for item in toml("python/pyproject.toml")["dependency-groups"]["ci"] if "==" in item)
-    for name in wanted.keys() & group.keys():
-        if group[name] != wanted[name]:
-            sys.exit(f"python/pyproject.toml has {name} {group[name]}, .pre-commit-config.yaml has {wanted[name]}")
+    # Compare every platform's pins. An equality in an environment marker is not a pin.
+    pinned = set()
+    for item in toml("python/pyproject.toml")["dependency-groups"]["ci"]:
+        if not isinstance(item, str):  # include-group
+            continue
+        requirement = item.partition(";")[0].strip()
+        match = re.fullmatch(r"([\w.-]+)\s*(?:\[[^]]+\])?\s*(.*)", requirement)
+        if not match:
+            continue
+        name = re.sub(r"[-_.]+", "-", match[1]).lower()
+        if name not in wanted:
+            continue
+        spec = match[2].removeprefix("(").removesuffix(")").strip()
+        pin = re.fullmatch(r"==\s*([^,\s]+)\s*,?", spec)
+        if not pin:
+            if name == "clang-tidy":
+                sys.exit("Pin clang-tidy in python/pyproject.toml")
+            continue
+        if pin[1] != wanted[name]:
+            sys.exit(f"python/pyproject.toml has {name} {pin[1]}, .pre-commit-config.yaml has {wanted[name]}")
+        pinned.add(name)
+    if "clang-tidy" not in pinned:
+        sys.exit("Pin clang-tidy in python/pyproject.toml")
 
 
 def tidy(script: str, *arguments: object, **options) -> None:
