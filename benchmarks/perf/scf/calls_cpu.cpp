@@ -214,8 +214,8 @@ ATV_CALL("rhf-polarizability", waters, 22, {
 });
 // atv_perf run --case scf.uhf-polarizability-cpu --size 1 --threads 1
 // OH·H2O (5 atoms, 73 spherical AOs), aug-cc-pVDZ, MINAO, 12 DIIS vectors.
-// AMD EPYC 9655, best of five on one thread: native 4.03667 s, public Python 3.66182 s,
-// PySCF 2.15.1 UHF + ucphf.solve with residual refinement 37.4011 s.
+// AMD EPYC 9655, best of five on one thread: native 1.44427 s, public Python 1.40565 s,
+// PySCF 2.15.1 UHF + ucphf.solve with residual refinement 38.9127 s.
 ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
     const int up = 5 + 5 * ((frame.nlocal() - 2) / 3);
     UHF hf(BasisSet::AugCcPVDZ, up, up - 1, 0, 1e-11, 300);
