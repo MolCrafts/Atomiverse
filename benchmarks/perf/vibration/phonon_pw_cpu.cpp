@@ -15,10 +15,11 @@ using namespace ATV;
 using namespace atv_perf;
 
 // atv_perf run --case vibration.phonon-pw-cpu --threads 1 --warmup 1 --repeats 5 --json si4.json
-// For alternating runs, split these into one warm-up pair and five measured
-// pairs, collecting the five native samples for suite.py add. Quantum ESPRESSO
-// 7.6 pw.x, one rank and thread, from scratch, PZ, nosym/noinv, conv_thr=1e-16 Ry.
-// Include centered XML force differences, symmetrization and diagonalization.
+// To alternate, use --warmup 0 --repeats 1 for six pairs. Discard the first
+// pair and concatenate the other five native sample arrays for suite.py add.
+// Quantum ESPRESSO 7.6 pw.x, one rank and thread, from scratch, PZ, nosym/noinv,
+// Davidson, mixing_beta=0.5, conv_thr=1e-16 Ry. Include all 24 pw.x launches,
+// centered XML force differences, symmetrization and diagonalization.
 // Diamond Si, double the first primitive vector. Each of the 24 displacements
 // solves eight doubly occupied bands at Gamma, 20/80 Ry and 64 x 32 x 32.
 ATV_PERF_CASE(s, {"vibration.phonon-pw-cpu",
