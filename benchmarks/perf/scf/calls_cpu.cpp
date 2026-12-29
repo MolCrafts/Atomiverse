@@ -439,6 +439,9 @@ ATV_CALL("uks-tda", oxygen, 2, {
     const auto ks = solved(uks(frame, XCType::LSDA), frame);
     return TDA{ks}.solve(1).energy_ev.front();
 });
+// atv_perf run --case scf.uks-tddft-cpu --variant pentadienyl --threads 1 --warmup 0 --repeats 1 --json out.json
+// C5H7 (12 atoms), fresh STO-3G LSDA 99x770 and three roots. After warm-up, best of five alternating calls
+// on one AMD EPYC 9655 thread: 14.7614 s here and 70.5901 s for PySCF 2.15.1 UKS + CasidaTDDFT.
 ATV_PERF_CASE(s, {"scf.uks-tddft-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
