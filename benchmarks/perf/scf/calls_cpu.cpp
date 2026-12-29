@@ -82,12 +82,6 @@ RHF rhf(BasisSet basis = BasisSet::STO3G) { return ready(RHF{basis}); }
 
 RKS rks(XCType functional) { return ready(RKS{BasisSet::STO3G, functional}); }
 
-UHF uhf(const Frame& frame)
-{
-    const auto [up, down] = triplet(frame);
-    return ready(UHF{BasisSet::STO3G, up, down});
-}
-
 UKS uks(const Frame& frame, XCType functional)
 {
     const auto [up, down] = triplet(frame);

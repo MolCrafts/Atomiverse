@@ -1,12 +1,13 @@
-"""Every method that the regressions check, one row each.
+"""Every method that the regressions check, one row each, and what a row is.
 
 A test file states one principle and loops over the rows that claim it. To put
-a new method under test, add a row to ``METHODS``; no test file changes.
+a new method under test, add a row to ``METHODS`` and its name to ``suite.csv``;
+no test file changes.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 import atomiverse as atv
@@ -36,6 +37,21 @@ from systems import (
 FORCE, STRESS, SYMMETRY, SIZE = "force", "stress", "symmetry", "size"
 HARTREE = 27.211386245988  # [eV]
 _DOMAIN = {flag: module for module, (flag, _) in DOMAINS.items()}
+_AREA = {"ATV_BUILD_HF": "scf", "ATV_BUILD_MC": "montecarlo"}  # where the Python module has another name
+CASES: set[str] = set()  # every case that a test file registered
+
+
+class Case:
+    """What all rows share: a ``name`` and the ``ATV_BUILD_*`` flags it ``needs``."""
+
+    name: str
+    needs: tuple[str, ...]
+
+    @property
+    def id(self) -> str:
+        """AREA.NAME, where the area is the Python module that the first flag builds."""
+        flag = self.needs[0]
+        return f"{_AREA.get(flag, flag.removeprefix('ATV_BUILD_').lower())}.{self.name}"
 
 
 @dataclass(frozen=True)
@@ -48,7 +64,7 @@ class State:
 
 
 @dataclass(frozen=True)
-class Method:
+class Method(Case):
     name: str
     system: Callable[[], System]
     solve: Callable[[object, set], None]  # (frame, what is wanted of FORCE, STRESS)
@@ -369,7 +385,13 @@ def method(name: str) -> Method:
     return next(m for m in METHODS if m.name == name)
 
 
+def cases(argument: str, rows: Iterable[Case]):
+    """Parametrize a test over ``rows`` and register them."""
+    rows = list(rows)
+    CASES.update(row.id for row in rows)
+    return pytest.mark.parametrize(argument, [pytest.param(row, id=row.id, marks=needs(*row.needs)) for row in rows])
+
+
 def claiming(principle: str):
     """Parametrize a test over the methods that claim ``principle``."""
-    rows = [pytest.param(m, id=m.name, marks=needs(*m.needs)) for m in METHODS if principle in m.claims]
-    return pytest.mark.parametrize("method", rows)
+    return cases("method", (m for m in METHODS if principle in m.claims))
