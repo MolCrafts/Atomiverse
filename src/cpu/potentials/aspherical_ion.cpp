@@ -66,7 +66,10 @@ Radial dispersion(double r, double coefficient, double exponent)
             damping += tail;
         }
     }
-    const double scale = coefficient / std::pow(r, Order);
+    static_assert(Order == 6 || Order == 8);
+    const double r2 = r * r;
+    const double r4 = r2 * r2;
+    const double scale = coefficient / (r4 * (Order == 6 ? r2 : r4));
     return {-scale * damping, scale * (exponent * term - Order * damping / r)};
 }
 
