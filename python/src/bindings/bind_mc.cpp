@@ -37,6 +37,7 @@
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/move_selector.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
+#include "atomiverse/cpu/montecarlo/rigid_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
 #include "atomiverse/cpu/montecarlo/volume_move.h"
@@ -614,6 +615,21 @@ void bind_mc(nb::module_& m)
         "many trials may be rejected. A very small displacement can give "
         "a high acceptance ratio with slow exploration.")
         .def(nb::init<double>(), nb::arg("delta"), "Construct with the displacement half-width delta [length] (> 0).");
+
+    nb::class_<cpu::mc::RigidTranslateMove, cpu::Mover>(
+        m, "RigidTranslateMove",
+        "Select a bonded component uniformly and translate it by independent uniform "
+        "components in [-delta, delta] (run length units). Isolated atoms stay fixed.")
+        .def(nb::init<double>(), nb::arg("delta"))
+        .def_prop_ro("delta", &cpu::mc::RigidTranslateMove::delta);
+
+    nb::class_<cpu::mc::RigidRotateMove, cpu::Mover>(
+        m, "RigidRotateMove",
+        "Select a bonded component uniformly and rotate around its mass center about "
+        "an isotropic axis by a uniform angle in [-max_angle, max_angle] radians. "
+        "Supply positive masses and minimum-image bonds with no periodic winding.")
+        .def(nb::init<double>(), nb::arg("max_angle"))
+        .def_prop_ro("max_angle", &cpu::mc::RigidRotateMove::max_angle);
 
     nb::class_<cpu::mc::VolumeMove, cpu::Mover>(m, "VolumeMove",
                                                 "Isotropic volume change for NPT-MC: draw dV uniformly in [-dv_max, "

@@ -35,6 +35,8 @@ An *ensemble* is the set of macroscopic quantities held fixed. Configure
 ``MC(T, seed)``              canonical NVT — fixed N, V, T
 ``NptMC(T, P, seed)``        isothermal-isobaric — fixed N, P, T; V sampled
 ``GCMC(T, mu, m, seed)``     grand-canonical muVT — fixed mu, V, T; N sampled
+``RigidTranslateMove(delta)`` translate one uniformly selected bonded molecule
+``RigidRotateMove(max_angle)`` rotate a bonded molecule around its mass center (radians)
 ``TranslateMove(delta)``     displace one random atom in [-delta, delta]^3
 ``VolumeMove(dv_max)``       isotropic volume change (NPT)
 ``InsertDeleteMove(t,z,m)``  insert / delete one atom: type t, species z
@@ -311,6 +313,8 @@ def GCMC(temperature: float, mu: float, mass: float, seed: int, units: str | Non
 #: Single-particle displacement Mover —
 #: ``cpu::mc::TranslateMove(delta [A])``.
 TranslateMove = _cpp.TranslateMove
+RigidTranslateMove = _cpp.RigidTranslateMove
+RigidRotateMove = _cpp.RigidRotateMove
 
 #: Isotropic volume-change Mover — ``cpu::mc::VolumeMove(dv_max [A^3])``.
 VolumeMove = _cpp.VolumeMove
@@ -355,6 +359,8 @@ __all__ = [
     "ParallelRotationMove",
     "PivotMove",
     "ReptationMove",
+    "RigidRotateMove",
+    "RigidTranslateMove",
     "StateTransitions",
     "TorsionMove",
     "TranslateMove",

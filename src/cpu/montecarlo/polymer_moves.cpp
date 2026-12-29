@@ -17,12 +17,77 @@
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/montecarlo/internal/closure_roots.h"
+#include "atomiverse/cpu/montecarlo/internal/move_geometry.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
 namespace ATV::cpu::mc
 {
+namespace internal
+{
+Vec3 mic(const Box& box, Vec3 delta)
+{
+    box.min_image(delta.x(), delta.y(), delta.z());
+    return delta;
+}
+
+Vec3 rotate(const Vec3& v, const Vec3& axis, double cos_angle, double sin_angle)
+{
+    return v * cos_angle + axis.cross(v) * sin_angle + axis * (axis.dot(v) * (1 - cos_angle));
+}
+
+Vec3 gaussian_vector(std::mt19937_64& rng, double sigma)
+{
+    std::normal_distribution<double> normal(0.0, sigma);
+    return {normal(rng), normal(rng), normal(rng)};
+}
+
+void write_displacement(Frame& frame, std::span<const int> rows, std::span<const Vec3> displacements,
+                        std::span<const Vec3> original, std::span<const std::array<ImageInt, 3>> original_images)
+{
+    const auto xs = frame.span(kAtom_x);
+    const auto ys = frame.span(kAtom_y);
+    const auto zs = frame.span(kAtom_z);
+    auto* images = frame.span(kAtom_image).data();
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const int row = rows[i];
+        const Vec3& delta = displacements[i];
+        double x = original[i].x() + delta.x();
+        double y = original[i].y() + delta.y();
+        double z = original[i].z() + delta.z();
+        auto* image = images + 3 * static_cast<std::size_t>(row);
+        std::copy(original_images[i].begin(), original_images[i].end(), image);
+        frame.box.wrap_into(x, y, z, image);
+        xs[row] = static_cast<StorageReal>(x);
+        ys[row] = static_cast<StorageReal>(y);
+        zs[row] = static_cast<StorageReal>(z);
+    }
+}
+
+void record_displacement(Frame& frame, Transaction& txn, std::span<const int> rows, std::span<const Vec3> original,
+                         std::vector<Vec3>& points, std::vector<std::array<ImageInt, 3>>& images)
+{
+    txn.begin(Transaction::Verb::Displace, frame, static_cast<int>(rows.size()));
+    const auto image = std::as_const(frame).span(kAtom_image);
+    points.resize(rows.size());
+    images.resize(rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const int row = rows[i];
+        txn.record_touch(frame, row);
+        points[i] = original[row];
+        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
+    }
+}
+} // namespace internal
+
 namespace
 {
+using internal::gaussian_vector;
+using internal::mic;
+using internal::record_displacement;
+using internal::rotate;
+using internal::write_displacement;
 
 using Path = std::vector<TagInt>;
 using Random = std::mt19937_64;
@@ -57,27 +122,10 @@ void validate_paths(const std::vector<Path>& paths, std::size_t length, bool exa
 
 std::size_t pick(Random& rng, std::size_t n) { return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng); }
 
-Vec3 mic(const Box& box, Vec3 delta)
-{
-    box.min_image(delta.x(), delta.y(), delta.z());
-    return delta;
-}
-
 bool same_image(const Box& box, const Vec3& delta)
 {
     const double tolerance = 64 * std::numeric_limits<double>::epsilon();
     return (mic(box, delta) - delta).norm() <= tolerance * (1 + delta.norm());
-}
-
-Vec3 rotate(const Vec3& v, const Vec3& axis, double cos_angle, double sin_angle)
-{
-    return v * cos_angle + axis.cross(v) * sin_angle + axis * (axis.dot(v) * (1 - cos_angle));
-}
-
-Vec3 gaussian_vector(Random& rng, double sigma)
-{
-    std::normal_distribution<double> normal(0.0, sigma);
-    return {normal(rng), normal(rng), normal(rng)};
 }
 
 struct Topology
@@ -198,45 +246,6 @@ bool unwrap_fragment(const Topology& topology, const Box& box, int first, const 
         }
     }
     return std::ranges::none_of(cuts, [&](const Cut& cut) { return visited[cut.first] == visited[cut.second]; });
-}
-
-void write_displacement(Frame& frame, std::span<const int> rows, std::span<const Vec3> displacements,
-                        std::span<const Vec3> original, std::span<const std::array<ImageInt, 3>> original_images)
-{
-    const auto xs = frame.span(kAtom_x);
-    const auto ys = frame.span(kAtom_y);
-    const auto zs = frame.span(kAtom_z);
-    auto* images = frame.span(kAtom_image).data();
-    for (std::size_t i = 0; i < rows.size(); ++i)
-    {
-        const int row = rows[i];
-        const Vec3& delta = displacements[i];
-        double x = original[i].x() + delta.x();
-        double y = original[i].y() + delta.y();
-        double z = original[i].z() + delta.z();
-        auto* image = images + 3 * static_cast<std::size_t>(row);
-        std::copy(original_images[i].begin(), original_images[i].end(), image);
-        frame.box.wrap_into(x, y, z, image);
-        xs[row] = static_cast<StorageReal>(x);
-        ys[row] = static_cast<StorageReal>(y);
-        zs[row] = static_cast<StorageReal>(z);
-    }
-}
-
-void record_displacement(Frame& frame, Transaction& txn, std::span<const int> rows, std::span<const Vec3> original,
-                         std::vector<Vec3>& points, std::vector<std::array<ImageInt, 3>>& images)
-{
-    txn.begin(Transaction::Verb::Displace, frame, static_cast<int>(rows.size()));
-    const auto image = std::as_const(frame).span(kAtom_image);
-    points.resize(rows.size());
-    images.resize(rows.size());
-    for (std::size_t i = 0; i < rows.size(); ++i)
-    {
-        const int row = rows[i];
-        txn.record_touch(frame, row);
-        points[i] = original[row];
-        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
-    }
 }
 
 void displace(Frame& frame, Transaction& txn, std::span<const int> rows, std::span<const Vec3> original,
