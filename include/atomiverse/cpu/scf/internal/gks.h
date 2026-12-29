@@ -9,6 +9,8 @@
 
 namespace ATV::cpu::scf::internal
 {
+class EnergySum;
+
 /// One evaluation, all quantities at the same AO density.
 struct GksResult
 {
@@ -40,6 +42,7 @@ class GksCycle
         std::vector<double> compact, product;
         double energy = 0;
     };
+    void integrate_block(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const;
     void integrate();
     IntegralWorkspace ints_;
     ExactJK jk_;

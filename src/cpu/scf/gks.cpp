@@ -11,8 +11,8 @@ namespace ATV::cpu::scf
 {
 namespace
 {
+using ATV::scf::Phase;
 using internal::GksCycle;
-using Phase = ATV::scf::Phase;
 
 class Stage : public cpu::Component
 {
@@ -21,11 +21,13 @@ class Stage : public cpu::Component
         : cycle_(cycle), label_(label), operation_(operation)
     {
     }
-    std::string name() const override { return label_; }
+    [[nodiscard]] std::string name() const override { return label_; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         if (!cycle_)
+        {
             throw std::logic_error("GKS: missing SCF workspace");
+        }
         if (operation_)
         {
             ((*cycle_).*operation_)();
@@ -47,9 +49,9 @@ class SpinorConverged : public cpu::Criterion
 {
   public:
     explicit SpinorConverged(double tol) : threshold_(tol * units::kHartreeInEv) {}
-    std::string name() const override { return "gks_converged"; }
-    bool contributes_to_convergence() const override { return true; }
-    void launch(const cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "gks_converged"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
     Verdict verdict(const cpu::LoopState& state) override
     {
         return state.metrics.energy_change < threshold_ && state.metrics.residual < 1e-8 ? Verdict::Converged
@@ -73,10 +75,12 @@ struct GKS::Loop
     Stage density{cycle, "gks_density", &GksCycle::density};
     Stage check{cycle, "gks_check"};
     SpinorConverged criterion;
-    const internal::GksResult& result() const
+    [[nodiscard]] const internal::GksResult& result() const
     {
         if (!last)
+        {
             throw std::logic_error("GKS: evaluate a density before reading results");
+        }
         return *last;
     }
 };
@@ -85,7 +89,9 @@ GKS::GKS(BasisSet basis, int charge, double tol, int max_iter)
     : basis_(basis), charge_(charge), tol_(tol), max_iter_(max_iter), loop_(std::make_unique<Loop>(tol))
 {
     if (!(tol > 0) || !std::isfinite(tol) || max_iter < 1)
+    {
         throw std::invalid_argument("GKS: tol must be positive and finite and max_iter at least one");
+    }
     on(Phase::fock).add_ref(loop_->fock);
     on(Phase::mix).add_ref(loop_->mix);
     on(Phase::diagonalize).add_ref(loop_->diag);
@@ -105,13 +111,19 @@ void GKS::set_initial_density(const linalg::CplxMatrix& density)
 {
     const auto n = density.shape()[0];
     if (n == 0 || n % 2 != 0 || n != density.shape()[1])
+    {
         throw std::invalid_argument("GKS: expected a square even-dimensional density");
+    }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = 0; j < n; ++j)
         {
             if (!std::isfinite(std::abs(density(i, j))) || std::abs(density(i, j) - std::conj(density(j, i))) > 1e-12)
+            {
                 throw std::invalid_argument("GKS: expected a finite Hermitian density");
+            }
         }
+    }
     loop_->seed = density;
     loop_->last.reset();
     mutable_outer_status().reset();
@@ -127,7 +139,9 @@ double GKS::calc_fixed_energy(const Frame& frame)
     loop_->last.reset();
     mutable_outer_status().reset();
     if (!loop_->seed)
+    {
         throw std::invalid_argument("GKS: call set_initial_density before calc_fixed_energy");
+    }
     Frame native = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : frame;
     const cpu::internal::OpenPositions open(native);
     GksCycle cycle(native, basis_, charge_, &*loop_->seed);
@@ -141,19 +155,25 @@ ATV::electronic::EnergyResult GKS::solve(Frame& frame, cpu::Context* parent, int
     loop_->last.reset();
     mutable_outer_status().reset();
     if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
             if (!parent)
+            {
                 return solve(native, nullptr, cap);
+            }
             Runtime::ScopedFrame binding(*parent->exec.runtime, native);
             return solve(native, parent, cap);
         });
+    }
     const cpu::internal::OpenPositions open(frame);
     loop_->cycle = std::make_unique<GksCycle>(frame, basis_, charge_, loop_->seed ? &*loop_->seed : nullptr);
     const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
     loop_->cycle->prepare_scf();
     int steps = 0;
     if (parent)
+    {
         steps = static_cast<int>(run_nested(*parent, frame, cap));
+    }
     else
     {
         setup_pass(frame);
@@ -164,11 +184,15 @@ ATV::electronic::EnergyResult GKS::solve(Frame& frame, cpu::Context* parent, int
             step_once(i);
             ++steps;
             if (poll_criteria_(i) != Verdict::Continue)
+            {
                 break;
+            }
         }
     }
     if (!converged())
+    {
         throw std::runtime_error("GKS: SCF did not converge in " + std::to_string(cap) + " iterations");
+    }
     loop_->last = loop_->cycle->take_result();
     const double ev = loop_->last->energy * units::kHartreeInEv;
     if (parent)
@@ -189,7 +213,9 @@ ATV::electronic::EnergyResult GKS::calc_energy(Frame& frame) { return solve(fram
 BigInt GKS::run_nested_erased(cpu::Context& ctx, Frame& frame, BigInt budget)
 {
     if (!ctx.exec.runtime)
+    {
         throw std::runtime_error("GKS: nested evaluation requires a Runtime");
+    }
     return solve(frame, &ctx, budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter_).iterations;
 }
 
