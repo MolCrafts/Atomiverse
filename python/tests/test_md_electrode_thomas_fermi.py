@@ -74,6 +74,27 @@ def test_run_vacuum_capacitor(screening, reverse, reference, neutral):
         assert bo.neutrality_residual == pytest.approx(abs(sum(free)), rel=1e-8, abs=0)
 
 
+def test_set_thomas_fermi_refreshes_charges_on_same_frame():
+    frame = cell()
+    bo = atv.md.ConstPotBO(1.2)
+    bo.add_electrode(1, -0.5)
+    bo.add_electrode(2, 1.5)
+    # Without neutrality the individual charges distinguish exchanged volumes.
+    bo.set_neutrality("none")
+    sim = _driver(bo)
+    sim.run(frame, 0)
+    np.testing.assert_allclose(frame["atoms"]["charge"], _PERFECT[2], rtol=1e-8, atol=0)
+    for length, source, reference in (
+        (0.75, 0.0625, _UNIFORM),
+        (0.75, [10.0, 25.0], _UNEQUAL),
+        (0.75, [25.0, 10.0], _EXCHANGED),
+        (0.0, 0.0, _PERFECT),
+    ):
+        bo.set_thomas_fermi(length, source)
+        sim.run(frame, 0)
+        np.testing.assert_allclose(frame["atoms"]["charge"], reference[2], rtol=1e-8, atol=0)
+
+
 def test_run_zero_bias():
     frame = cell()
     bo = atv.md.ConstPotBO(1.2)

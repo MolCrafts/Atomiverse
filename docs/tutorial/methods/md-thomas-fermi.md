@@ -68,7 +68,9 @@ row. Here tag 42 gets 10 Å³ and tag 17 gets 25 Å³. Internal sorting keeps
 each volume with its tag. If you reorder the input for a new run, reorder
 the volumes too. For a common volume of 16 Å³, replace the setter call with
 `bo.set_thomas_fermi(l_tf=0.75, site_density=0.0625)` (density in Å⁻³).
-Each call replaces the previous setting. Read it back through `bo.l_tf`,
+Each call replaces the previous setting. If the solver is already attached,
+call `sim.run(frame, 0)` again to refresh charges and forces without
+advancing time. Read the setting back through `bo.l_tf`,
 `bo.site_density` and `bo.site_volume`. The volume list is a copy.
 
 The screening length must be finite and nonnegative in Å. Zero restores a

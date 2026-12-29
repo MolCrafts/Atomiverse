@@ -208,6 +208,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
     site_density_ = site_density;
     site_volume_.clear();
     matrix_ready_ = false;
+    ++screening_revision_;
 }
 
 void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
@@ -222,6 +223,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
     site_density_ = 0.0;
     site_volume_ = std::move(site_volume);
     matrix_ready_ = false;
+    ++screening_revision_;
 }
 
 double ConstPotBO::capacitance() const
