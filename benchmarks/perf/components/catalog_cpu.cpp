@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/potentials/bond_fene.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
@@ -23,3 +24,5 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+
+ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2.0}, {1.0}});

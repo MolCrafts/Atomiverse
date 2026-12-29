@@ -20,10 +20,13 @@ FeneExpand = _cpp.BondFeneExpand
 #: Unshifted Morse bonds, one (D0, alpha, r0) row per bond type.
 Morse = _cpp.BondMorse
 
+#: Harmonic in squared distance, K(r² − r₀²)², with any quarter factor included in K.
+SquaredDistance = _cpp.BondSquaredDistance
+
 #: Spline-resampled energies and signed radial forces per raw type.
 Table = _cpp.BondTable
 
-__all__ = ["Fene", "FeneExpand", "Harmonic", "Morse", "Table"]
+__all__ = ["Fene", "FeneExpand", "Harmonic", "Morse", "SquaredDistance", "Table"]
 
 if hasattr(_cpp, "BondClass2"):
     Class2 = _cpp.BondClass2

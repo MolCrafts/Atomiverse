@@ -713,6 +713,12 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<Samples, Samples, Samples, int, Slopes>(), nb::arg("radii"), nb::arg("energies"),
              nb::arg("forces"), nb::arg("points"), nb::arg("fp") = Slopes{});
 
+    nb::class_<cpu::BondSquaredDistance, cpu::Component>(
+        m, "BondSquaredDistance",
+        "Bond energy K*(r**2-r0**2)**2. Supply finite K [energy/length**4] including any quarter "
+        "factor and nonnegative r0 [length] per zero-based bond type. Force vanishes at overlap.")
+        .def(nb::init<const std::vector<double>&, const std::vector<double>&>(), nb::arg("K"), nb::arg("r0"));
+
     nb::class_<cpu::BondMorse, cpu::Component>(m, "BondMorse",
                                                "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
                                                "positive D0 [energy], alpha [inverse length] and r0 [length] per "
