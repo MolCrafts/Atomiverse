@@ -234,6 +234,18 @@ void bind_vib(nb::module_& m)
             "is_linear", [](const HessianResult& r) { return r.is_linear; },
             "True when the molecule was classified as a linear rotor, which "
             "is what makes the mode count 3N-5 instead of 3N-6.")
+        .def_prop_ro(
+            "cv_tot",
+            [](const HessianResult& r) {
+                return cpu::vib::Thermochem::heat_capacities(r, r.temperature.value()).first;
+            },
+            "Total constant-volume heat capacity in Hartree/K per molecule at the configured positive temperature.")
+        .def_prop_ro(
+            "cp_tot",
+            [](const HessianResult& r) {
+                return cpu::vib::Thermochem::heat_capacities(r, r.temperature.value()).second;
+            },
+            "Total constant-pressure heat capacity in Hartree/K per molecule at the configured positive temperature.")
         .def("heat_capacities", &cpu::vib::Thermochem::heat_capacities, nb::arg("temperature"),
              "Return ideal-gas (Cv, Cp) in Hartree/K per molecule at a finite positive temperature in K. "
              "Uses classical translation and rotation and only positive harmonic modes. "

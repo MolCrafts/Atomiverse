@@ -182,7 +182,7 @@ driver = atv.vibration.Hessian()
 result = driver.run_from_cartesian(frame, h)
 print(result.frequencies)  # about [1071.01917] cm⁻¹
 print(result.normal_modes.shape)  # (6, 1)
-cv, cp = result.heat_capacities(298.15)
+cv, cp = result.cv_tot, result.cp_tot  # default temperature of 298.15 K
 print(cv, cp)  # Hartree/K per molecule
 ```
 
@@ -288,9 +288,14 @@ Copy the returned result to keep an earlier spectrum and its corrections.
 
 ### Heat capacities from one spectrum
 
-Call `result.heat_capacities(T)` after `run(frame)` or `run_from_cartesian(frame, h)`.
-Supply a finite $T>0$ in kelvin. The returned pair is $(C_V,C_p)$ in Hartree/K
-per molecule. You can sweep temperatures without repeating the force evaluations or
+After `run(frame)` or `run_from_cartesian(frame, h)`, read `result.cv_tot` and
+`result.cp_tot` for the constant-volume and constant-pressure heat capacities
+in Hartree/K per molecule. Both use the temperature set by
+`atv.vibration.Hessian(temperature=298.15)` in kelvin. At 0 K, reading either
+property raises `ValueError`.
+
+Call `result.heat_capacities(T)` for $(C_V,C_p)$ at any finite $T>0$ in kelvin.
+A temperature sweep leaves the properties unchanged and reuses the same
 diagonalization. In C++ use `ATV::cpu::vib::Thermochem::heat_capacities(result, T)`.
 
 Translation gives $3k_B/2$. Classical rotations add $d_{\mathrm{rot}}k_B/2$,

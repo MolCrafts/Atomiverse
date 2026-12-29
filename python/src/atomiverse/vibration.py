@@ -50,14 +50,14 @@ Supply a finite, symmetric float64 NumPy array of shape (3N, 3N) in eV/Å².
 Order coordinates as x, y, z for each atom in Frame order. The driver uses
 standard masses from ``atomic_number`` and returns mass-weighted modes in
 columns. This
-call preserves the force plan and skips thermochemistry. Its zero
-thermochemistry fields are placeholders. Heat capacities can still be
+call preserves the force plan. Energy and entropy fields are zero
+placeholders. Heat capacities are
 computed from the projected spectrum::
 
     import atomiverse as atv
 
     result = atv.vibration.Hessian().run_from_cartesian(frame, hessian_ev_ang2)
-    cv, cp = result.heat_capacities(298.15)  # Hartree/K per molecule
+    cv, cp = result.cv_tot, result.cp_tot  # Hartree/K per molecule at 298.15 K
 
 Finite differences require a force source
 -----------------------------------------
@@ -95,9 +95,11 @@ because a quantum oscillator cannot be brought to rest — and the
 temperature-dependent internal energy, enthalpy, entropy and Gibbs free
 energy (``u_tot``, ``h_tot``, ``s_*``, ``g_tot``, ``g_thermal``).
 
-After either Hessian call, ``result.heat_capacities(temperature)`` returns
-constant-volume and constant-pressure heat capacities at any finite positive
-temperature in kelvin. It keeps the stored values unchanged. Rotations are
+After either Hessian call, ``result.cv_tot`` and ``result.cp_tot`` give the
+constant-volume and constant-pressure heat capacities in Hartree/K per
+molecule at the configured temperature. At 0 K both raise ``ValueError``.
+Use ``result.heat_capacities(temperature)`` for any finite positive temperature
+in kelvin without changing either property. Rotations are
 classical even at low temperature. Only strictly positive modes contribute,
 with no quasi-RRHO correction. Fixed electronic degeneracy, pressure and
 symmetry number have no effect on the capacities.
@@ -194,7 +196,8 @@ def Hessian(
     symmetric float64 curvature in eV/Å². CPU also accepts every other bound
     force source, such as the semiempirical methods, and optional TSV and XYZ
     output paths. CUDA uses metal units. run(frame) preserves the frame and returns HessianResult.
-    Both paths support result.heat_capacities(temperature) for (Cv, Cp) in Hartree/K per molecule.
+    Both paths provide result.cv_tot and result.cp_tot in Hartree/K per molecule at the
+    configured positive temperature. Use result.heat_capacities(temperature) to vary it.
     """
     native = backend_type(device, "Hessian", "_CudaHessian")
     if device == "cuda":

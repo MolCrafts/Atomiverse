@@ -322,7 +322,8 @@ def test_heat_capacities_from_hydrogen_springs(n, k, temperature, cv, cp):
             bond[i] = xyz[i] - xyz[j]  # all bonds have unit length
             bond[j] = -bond[i]
             h += k * np.outer(bond, bond)
-    result = atv.vibration.Hessian().run_from_cartesian(frame, h)
+    result = atv.vibration.Hessian(temperature=temperature).run_from_cartesian(frame, h)
+    np.testing.assert_allclose((result.cv_tot, result.cp_tot), (cv, cp), rtol=1e-8, atol=0)
     np.testing.assert_allclose(result.heat_capacities(temperature=temperature), (cv, cp), rtol=1e-8, atol=0)
     assert result.n_imaginary == int(k < 0)
     assert result.zpe == result.g_tot == result.s_tot == 0
@@ -343,6 +344,7 @@ def test_heat_capacities_of_connected_springs(bonded_frame):
     result = driver.run(bonded_frame)
     kb = (result.h_tot - result.u_tot) / temperature
     cv, cp = result.heat_capacities(temperature)
+    assert (result.cv_tot, result.cp_tot) == (cv, cp)
     assert cp - cv == pytest.approx(kb, rel=1e-12, abs=0)
     hot_cv, _ = result.heat_capacities(1e9)
     assert hot_cv == pytest.approx((3 * result.n_atoms - 3) * kb, rel=1e-10, abs=0)
@@ -355,11 +357,19 @@ def test_heat_capacities_reuse_owned_spectrum(ar_dimer_frame):
     capacity = first.heat_capacities(298.15)
     assert first.heat_capacities(5)[0] < capacity[0]
     driver.run_from_cartesian(ar_dimer_frame, -first.hessian)
+    assert (first.cv_tot, first.cp_tot) == capacity
     assert first.heat_capacities(298.15) == capacity
     np.testing.assert_array_equal(first.frequencies, spectrum)
     assert first.zpe > 0
     with pytest.raises(ValueError, match="temperature"):
         first.heat_capacities(0)
+
+
+def test_heat_capacities_at_zero_configured_temperature(ar_dimer_frame):
+    result = Hessian(temperature=0).run_from_cartesian(ar_dimer_frame, np.zeros((6, 6)))
+    for name in ("cv_tot", "cp_tot"):
+        with pytest.raises(ValueError, match="temperature"):
+            getattr(result, name)
 
 
 @pytest.mark.parametrize("device", _DEVICES)
