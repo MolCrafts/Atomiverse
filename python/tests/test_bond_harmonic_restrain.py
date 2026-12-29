@@ -16,7 +16,7 @@ def _chain(xyz, types, order=None):
     for axis, values in zip("xyz", np.array(xyz, dtype=float)[rows].T, strict=True):
         atoms.insert(axis, values.copy())
     atoms.insert("mass", np.ones(n))
-    atoms.insert("tag", (7 + 3 * rows).astype(np.uint32))
+    atoms.insert("tag", (7 + 3 * rows).astype(np.int32))
     frame["atoms"] = atoms
     bonds = molpy.Block()
     index = np.argsort(rows).astype(np.uint32)
