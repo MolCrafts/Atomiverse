@@ -50,8 +50,8 @@ def test_run_resolves_label_energy_forces_and_counts(periodic_pair, pair, initia
     frame = periodic_pair
     atoms = frame["atoms"]
     atoms.insert("type_id", np.array([initial, 2, 2], dtype=np.uint64))
-    frame["atoms"] = atoms
     original = {key: np.array(atoms[key]) for key in sorted(atoms.keys())}
+    frame["atoms"] = atoms
     mc = atv.montecarlo.MC(seed=7, units="lj")
     mc.set_semigrand(temperature=1.0, delta_mu=mu)
     mc.set_mover(atv.montecarlo.TransmutationMove(0, 1))

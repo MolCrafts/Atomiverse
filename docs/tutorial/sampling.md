@@ -17,7 +17,7 @@ and reconstruct the unbiased free energy afterwards (WHAM, TI).
 
 | Topic | Roadmap |
 | ----- | ------- |
-| NVT / NPT / GCMC | [Sampling §1](../roadmap/sampling.md#1-monte-carlo) |
+| NVT / NPT / GCMC / semigrand | [Sampling §1](../roadmap/sampling.md#1-monte-carlo) |
 | Umbrella, metaD, REMD | [Sampling §2](../roadmap/sampling.md#2-enhanced-sampling) |
 | TI, WHAM, Widom | [Sampling §3](../roadmap/sampling.md#3-free-energy) |
 
@@ -254,7 +254,71 @@ for trials in (0, 1, 1):
 
 A rejected translation increments attempts and restores the coordinates
 and periodic images. To measure forces and virial, use Evaluate on a
-copy of the resolved state. MC requests energy only.
+copy of the resolved state. The translation sampler requests energy only.
+
+## Sample a binary composition at fixed volume
+
+Use a semigrand ensemble when the total number of particles is fixed but
+their force-field labels can change. For equal masses the momentum factors
+cancel. A labelled configuration with $N_B$ sites of type B has weight
+
+$$
+\pi \propto \exp[-\beta(U-\Delta\mu N_B)],\qquad
+\Delta\mu=\mu_B-\mu_A,\qquad \beta=1/(k_B T).
+$$
+
+Pick one of the $M$ A or B sites uniformly and flip its label. The reverse
+proposal picks the same site with probability $1/M$. With $s=+1$ for A to B
+and $s=-1$ for B to A, accept with probability
+
+$$
+\min\{1, \exp[-\beta( U' - U - s\Delta\mu)]\}.
+$$
+
+A positive difference favours B. If both labels interact identically,
+$N_B$ is binomial with $p_B=1/(1+\exp(-\beta\Delta\mu))$. The variance
+of the B fraction is $p_B(1-p_B)/M$. The different ways to assign labels
+already supply the binomial multiplicity. Adding a population ratio to
+the acceptance rule would count it twice.
+
+Here only the first site can flip. It interacts across the periodic boundary
+with a spectator of type 2. The two labels have different well depths, so
+the ideal value $p_B=3/4$ need not hold.
+
+```python
+from math import log
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(8.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.25, 7.5, 4.0]))
+atoms.insert("y", np.array([3.0, 2.0, 6.0]))
+atoms.insert("z", np.array([3.0, 2.5, 6.0]))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.array([0, 2, 2], dtype=np.uint64))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair
+rows = [pair.LJTypeCoeff(0, 2, 1.0, 1.0), pair.LJTypeCoeff(1, 2, 0.5, 1.0)]
+mc = atv.montecarlo.MC(seed=7, units="lj")
+mc.set_semigrand(temperature=1.0, delta_mu=log(3))
+mc.set_mover(atv.montecarlo.TransmutationMove(0, 1))
+mc.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+mc.set_evaluator(pair.LJCut(rows, 2.5, energy_shift=True))
+mc.run(frame, 100)
+print(frame["atoms"]["type_id"], frame.meta["energy"], frame["atoms"]["fx"])
+print(mc.attempts("a_to_b"), mc.accepts("b_to_a"))
+```
+
+Each trial contributes to the sample, including a rejection. The chemical
+work affects only acceptance. After rejection the driver restores the
+original row and scores it again, so energy and forces describe the
+configuration you keep.
 
 ## Estimate a density of states with Wang–Landau
 

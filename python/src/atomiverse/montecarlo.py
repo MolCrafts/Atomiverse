@@ -3,8 +3,7 @@
 What these samplers do
 ----------------------
 Molecular dynamics moves atoms by integrating Newton's equations. Monte
-Carlo does not: it produces configurations by a guided random walk, and
-never computes a force. The walk is a *Markov chain* — each configuration
+Carlo samples configurations by a random walk. The walk is a *Markov chain* — each configuration
 is proposed from the previous one and from nothing else — and one step of
 it is called a **trial**:
 
@@ -36,7 +35,7 @@ An *ensemble* is the set of macroscopic quantities held fixed. Configure
 ``NptMC(T, P, seed)``        isothermal-isobaric — fixed N, P, T; V sampled
 ``GCMC(T, mu, m, seed)``     grand-canonical muVT — fixed mu, V, T; N sampled
 ``TranslateMove(delta)``     displace one random atom in [-delta, delta]^3
-``TransmutationMove(a,b)``    flip one force-field label at fixed N and V
+``TransmutationMove(a,b)``   flip one force-field label at fixed N and V
 ``VolumeMove(dv_max)``       isotropic volume change (NPT)
 ``InsertDeleteMove(t,z,m)``  insert / delete one atom: type t, species z
 ``MoveSelector()``           weighted mix — fires exactly ONE child per trial
@@ -51,8 +50,7 @@ and T fixed and samples N, treating the cell as being in contact with an
 infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
-Canonical deep paths are ``atomiverse.montecarlo.<Name>``; the top-level
-``atomiverse.<Name>`` are the same objects. They exist on an extension built
+Access the samplers as ``atv.montecarlo.<Name>`` on an extension built
 with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
 importing this module raises ``MissingDomainError`` (an ``ImportError``)
 naming the flag, and ``atomiverse.montecarlo.MC`` raises ``AttributeError`` with the
