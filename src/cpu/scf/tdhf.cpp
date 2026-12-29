@@ -1513,23 +1513,6 @@ RealMatrix UnrestrictedCasida::transition_dipoles(const TDHFPack::Roots& roots, 
 namespace
 {
 
-/// @brief Spin density [a.u.⁻³] of P at one point from its basis values; never negative.
-double density_at(const RealMatrix& P, const double* chi)
-{
-    const std::size_t n = P.shape()[0];
-    double rho = 0.0;
-    for (std::size_t mu = 0; mu < n; ++mu)
-    {
-        if (!(std::fabs(chi[mu]) > 1e-20))
-            continue;
-        double row = 0.0;
-        for (std::size_t nu = 0; nu < n; ++nu)
-            row += P(mu, nu) * chi[nu];
-        rho += chi[mu] * row;
-    }
-    return rho < 0.0 ? 0.0 : rho;
-}
-
 /// @brief Build spin-conserving Casida A for UKS/LSDA (pure, α_hf = 0).
 internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& det, const internal::IntegralView& pack,
                                                      const UKS& mf, int n_states, MolecularGrid& grid)
@@ -1550,31 +1533,26 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
     grid = MolecularGrid(grid_atoms.data(), static_cast<int>(grid_atoms.size()), mf.grid_level(), mf.n_radial(),
                          mf.n_angular());
 
-    RealMatrix Pa = det.density(Spin::alpha);
-    RealMatrix Pb = det.density(Spin::beta);
-    RealMatrix Ca_work = Ca;
-    RealMatrix Cb_work = Cb;
     if (pack.spherical())
     {
-        const auto& c2s = pack.c2s;
-        Pa = xt::linalg::dot(c2s, RealMatrix(xt::linalg::dot(Pa, xt::transpose(c2s))));
-        Pb = xt::linalg::dot(c2s, RealMatrix(xt::linalg::dot(Pb, xt::transpose(c2s))));
-        Ca_work = xt::linalg::dot(c2s, Ca);
-        Cb_work = xt::linalg::dot(c2s, Cb);
-        coeff_blocks(Ca_work, w.occ_a, w.virt_a, Coa, Cva);
-        coeff_blocks(Cb_work, w.occ_b, w.virt_b, Cob, Cvb);
+        coeff_blocks(xt::linalg::dot(pack.c2s, Ca), w.occ_a, w.virt_a, Coa, Cva);
+        coeff_blocks(xt::linalg::dot(pack.c2s, Cb), w.occ_b, w.virt_b, Cob, Cvb);
     }
-    const int n_basis = static_cast<int>(Pa.shape()[0]);
+    const int n_basis = static_cast<int>(Coa.shape()[0]);
     const int G = static_cast<int>(grid.points.size());
 
     using linalg::internal::gemm;
     constexpr int tile = XCGridBasis::kBlockSize;
     RealMatrix ao = RealMatrix::from_shape({static_cast<std::size_t>(n_basis), tile});
-    RealMatrix occupied = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.noa, w.nob))});
+    RealMatrix occ_a = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.noa)});
+    RealMatrix occ_b = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.nob)});
     RealMatrix virt = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.nva, w.nvb))});
     RealMatrix alpha = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.na)});
     RealMatrix beta = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.nb)});
     RealMatrix weighted = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.na, w.nb))});
+    double quadrature[tile];
+    double rho_a[tile];
+    double rho_b[tile];
     double aa[tile];
     double ab[tile];
     double bb[tile];
@@ -1594,26 +1572,52 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
                 chi[static_cast<std::size_t>(mu)] =
                     eval_basis(pack.shells[static_cast<std::size_t>(mu)], pt.x, pt.y, pt.z);
             }
-
-            const double ra = density_at(Pa, chi);
-            const double rb = density_at(Pb, chi);
-            const auto [faa, fab, fbb] = internal::lsda_derivatives(ra, rb).f;
-            if (!(std::fabs(faa) > 0.0 || std::fabs(fab) > 0.0 || std::fabs(fbb) > 0.0))
-                continue;
-
-            aa[rows] = weight * faa;
-            ab[rows] = weight * fab;
-            bb[rows] = weight * fbb;
-            ++rows;
+            quadrature[rows++] = weight;
         }
         if (!rows)
             continue;
 
+        // Integer occupations give rho_s = sum_i phi_si^2. Reuse the occupied
+        // projections needed for transitions, including a fully occupied spin.
+        const auto density = [&](const RealMatrix& co, RealMatrix& occupied, int no, double* rho) {
+            gemm('T', 'N', rows, no, n_basis, 1, ao.data(), n_basis, co.data(), n_basis, 0, occupied.data(), tile);
+            std::fill_n(rho, rows, 0.);
+            for (int i = 0; i < no; ++i)
+            {
+                for (int r = 0; r < rows; ++r)
+                    rho[r] += occupied(r, i) * occupied(r, i);
+            }
+        };
+        density(Coa, occ_a, w.noa, rho_a);
+        density(Cob, occ_b, w.nob, rho_b);
+        int active = 0;
+        for (int r = 0; r < rows; ++r)
+        {
+            const auto [faa, fab, fbb] = internal::lsda_derivatives(rho_a[r], rho_b[r]).f;
+            if (!(std::fabs(faa) > 0.0 || std::fabs(fab) > 0.0 || std::fabs(fbb) > 0.0))
+                continue;
+            const double weight = quadrature[r];
+            aa[active] = weight * faa;
+            ab[active] = weight * fab;
+            bb[active] = weight * fbb;
+            if (active != r)
+            {
+                std::copy_n(ao.data() + r * n_basis, n_basis, ao.data() + active * n_basis);
+                for (int i = 0; i < w.noa; ++i)
+                    occ_a(active, i) = occ_a(r, i);
+                for (int i = 0; i < w.nob; ++i)
+                    occ_b(active, i) = occ_b(r, i);
+            }
+            ++active;
+        }
+        rows = active;
+        if (!rows)
+            continue;
+
         // Each column is one transition density P[g,ia] on the active points.
-        auto project = [&](const RealMatrix& Co, const RealMatrix& Cv, int no, int nv, RealMatrix& P) {
+        auto project = [&](const RealMatrix& occupied, const RealMatrix& Cv, int no, int nv, RealMatrix& P) {
             if (!nv)
                 return;
-            gemm('T', 'N', rows, no, n_basis, 1, ao.data(), n_basis, Co.data(), n_basis, 0, occupied.data(), tile);
             gemm('T', 'N', rows, nv, n_basis, 1, ao.data(), n_basis, Cv.data(), n_basis, 0, virt.data(), tile);
             for (int i = 0; i < no; ++i)
             {
@@ -1624,25 +1628,49 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
                 }
             }
         };
-        project(Coa, Cva, w.noa, w.nva, alpha);
-        project(Cob, Cvb, w.nob, w.nvb, beta);
+        project(occ_a, Cva, w.noa, w.nva, alpha);
+        project(occ_b, Cvb, w.nob, w.nvb, beta);
 
-        // P_s^T diag(weight * f_st) P_t. The weights can have either sign.
-        auto accumulate = [&](const RealMatrix& left, const RealMatrix& right, const double* weights, int offset) {
-            const int m = static_cast<int>(left.shape()[1]);
-            const int n = static_cast<int>(right.shape()[1]);
-            if (!m || !n)
+        // P^T diag(w f_ss) P = W+^T W+ - W-^T W-. Pack by sign once
+        // per tile and form only the lower triangle of each Gram matrix.
+        const auto same_spin = [&](const RealMatrix& p, double* weights, int n, int offset) {
+            if (!n)
                 return;
+            int order[tile];
+            int positive = 0;
+            int negative = 0;
+            for (int r = 0; r < rows; ++r)
+            {
+                const double v = weights[r];
+                if (v < 0)
+                    order[negative++] = r;
+                else
+                    order[rows - ++positive] = r;
+                weights[r] = std::sqrt(std::abs(v));
+            }
             for (int j = 0; j < n; ++j)
             {
                 for (int r = 0; r < rows; ++r)
-                    weighted(r, j) = weights[r] * right(r, j);
+                    weighted(r, j) = weights[order[r]] * p(order[r], j);
             }
-            gemm('T', 'N', m, n, rows, 1, left.data(), tile, weighted.data(), tile, 1, w.A.data() + offset, w.nov);
+            double* block = w.A.data() + offset;
+            if (positive)
+                linalg::internal::syrk_lower('T', n, positive, 1., weighted.data() + negative, tile, 1., block, w.nov);
+            if (negative)
+                linalg::internal::syrk_lower('T', n, negative, -1., weighted.data(), tile, 1., block, w.nov);
         };
-        accumulate(alpha, alpha, aa, 0);
-        accumulate(beta, alpha, ab, w.na);
-        accumulate(beta, beta, bb, w.na * (w.nov + 1));
+        same_spin(alpha, aa, w.na, 0);
+        same_spin(beta, bb, w.nb, w.na * (w.nov + 1));
+        if (w.na && w.nb)
+        {
+            for (int j = 0; j < w.na; ++j)
+            {
+                for (int r = 0; r < rows; ++r)
+                    weighted(r, j) = ab[r] * alpha(r, j);
+            }
+            gemm('T', 'N', w.nb, w.na, rows, 1., beta.data(), tile, weighted.data(), tile, 1., w.A.data() + w.na,
+                 w.nov);
+        }
     }
 
     // The Coulomb term is already symmetric. Copy the lower triangle once.
@@ -1781,7 +1809,7 @@ ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/
     MolecularGrid grid;
     const auto w = build_uks_lsda_casida_A(det, pack, mf, n_states, grid);
 
-    const auto roots = internal::LsdaSpectrum(w.A, w.de).roots(n_states);
+    const auto roots = internal::LsdaSpectrum::lowest_roots(w.A, w.de, n_states);
     return package_unrestricted(pack, w, roots, /*tda_flag=*/false);
 }
 
