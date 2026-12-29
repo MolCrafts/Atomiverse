@@ -1471,9 +1471,10 @@ print(np.reshape(joint.last_mu, (-1, 3)))
 
 For this cell the top charge is 0.0671786178108256 e, the work is
 −0.0671786178108256 eV and the energy including work is −3.51657626469147 eV.
-The Frame holds the solved charges and forces. `last_mu` is in e·Å and in the
-driver's row order. That is the order of the Frame here; a driver with a
-neighbor list may sort its rows. Group indices follow registration order, starting at zero.
+The Frame holds the solved charges and forces. `last_mu` is in e·Å, one row per
+atom in ascending order of the atom tags. A Frame without a `tag` column gets
+the tags 1, 2, … in its row order, so this is the order of the Frame. Group
+indices follow registration order, starting at zero.
 Subtract `joint.charging_work` from the energy to recover the electrostatic
 contribution when this is the only evaluator.
 
@@ -1559,8 +1560,8 @@ sim.build();
 sim.run(frame, /*nsteps=*/1);
 
 const double q_top = joint.total_charge(1);  // [e]
-const auto& mu = joint.last_mu();            // packed xyz [e·Å], one triple per
-                                             // Frame row; kAtom_tag names the atom
+const auto mu = joint.last_mu();             // packed xyz [e·Å], one triple per
+                                             // atom in ascending order of the tags
 ```
 
 ### Pins and their provenance

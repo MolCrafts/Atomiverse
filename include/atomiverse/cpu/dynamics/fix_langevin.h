@@ -73,7 +73,7 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer
     /// @param T_start Ramp start temperature [K].
     /// @param T_stop Ramp end temperature [K]. `std::nullopt` keeps the
     ///                setpoint at `T_start`.
-    /// @param damp Damping time constant [fs]. Effective friction γ = 1 / damp.
+    /// @param damp Damping time constant [run time units]. Effective friction γ = 1 / damp.
     /// @param dt      Timestep in run time units if no component publishes one.
     ///                The integrator's published timestep overrides dt for the
     ///                random force (full VelocityVerlet step or outer rRESPA step).

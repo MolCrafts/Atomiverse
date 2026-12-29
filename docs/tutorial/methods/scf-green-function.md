@@ -85,20 +85,21 @@ One-shot \(G_0W_0\): Green's function and screened interaction built from the
 RHF solution, no self-consistency in \(G\) or \(W\). \(W\) is direct-RPA
 screening (no exchange in the RPA kernel, \(\alpha_{\mathrm{hf}}=0\)) on the
 full dRPA spectrum. The diagonal correlation self-energy
-\(\Sigma_c(\omega)\) is the spectral (frequency-exact) sum over RPA poles with
-broadening \(\eta = 10^{-8}\) Ha, and for each MO \(p\)
+\(\Sigma_c(\omega)\) is the spectral (frequency-exact) sum over RPA poles, and for
+each MO \(p\)
 
 \[
 \varepsilon_p^{\mathrm{QP}} = \varepsilon_p^{\mathrm{HF}} +
   \Sigma_{c,pp}(\varepsilon_p^{\mathrm{QP}})
 \]
 
-is solved by secant iteration starting at the RHF energy. Each orbital
-has up to 100 updates. Both the step and the residual must reach
-\(10^{-8}\) Ha. Near a self-energy pole the equation may have several
-roots, so the starting point matters. For closely spaced levels, tighten
-the RHF gradient threshold (for example, call `rhf.set_convergence(1e-12, 1e-9)`
-before `rhf.calc_energy(frame)`) and check that the roots remain stable.
+is solved to \(10^{-8}\) Ha. It has one root between each two neighbouring
+poles of the self-energy. Their pole strengths
+\(Z = 1/(1-\Sigma_c'(\omega))\) add up to one, and the reported level is the root
+with the largest. When two roots are about equally strong, a small change of the
+reference can exchange them; tighten the RHF gradient threshold for such levels
+(for example, call `rhf.set_convergence(1e-12, 1e-9)` before
+`rhf.calc_energy(frame)`).
 
 ### Python example
 

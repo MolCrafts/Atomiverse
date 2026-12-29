@@ -73,16 +73,16 @@ class CorrelatorAccumulator
 
     /// @brief Fold one frame.
     /// @param frame one frame, blocked by component: positions `x|y|z` [Å]
-    /// for an MSD accumulator, any fixed number of velocity DOF [Å/fs] for a
+    /// for an MSD accumulator, any fixed number of velocity DOF [Å / run time unit] for a
     /// VACF accumulator. The first frame latches the width.
-    /// @param dt sample interval [fs]; must be identical on every frame.
+    /// @param dt sample interval [run time units]; must be identical on every frame.
     /// @throws std::runtime_error when molpy rejects the frame (width change,
     /// non-finite value, changed `dt`); state unchanged.
     void push(const std::vector<double>& frame, double dt);
 
     /// @brief Fold one MSD position frame and check it against its cell.
     /// @param frame blocked `x|y|z` unwrapped positions [Å].
-    /// @param dt sample interval [fs]. @param cell row-major 3×3 cell matrix
+    /// @param dt sample interval [run time units]. @param cell row-major 3×3 cell matrix
     /// H [Å] of this frame.
     /// @throws std::runtime_error as `push(frame, dt)`, and when a step since
     /// the previous frame exceeds half the cell's shortest perpendicular

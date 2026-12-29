@@ -123,6 +123,8 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx, const longrange::
     totals.energy = stationary_energy_();
     write_charges_(s);
     ChargePacker::forward(ctx);
+    if (!dipoles_match_(f))
+        reset_dipoles_(f);
     for (int i = 0; i < s.n; ++i)
     {
         for (int a = 0; a < 3; ++a)

@@ -112,7 +112,7 @@ class FixSettle : public Constraint, public ConstraintProvider, public ForwardPa
     /// @param mode Packer mode.
     void set_comm_mode(CommMode mode) { comm_mode_ = mode; }
 
-    /// @brief Three doubles per atom (x/y/z [Å] or vx/vy/vz [Å/fs]).
+    /// @brief Three doubles per atom (x/y/z [Å] or vx/vy/vz [Å / run time unit]).
     /// @return 3.
     [[nodiscard]] int comm_forward() const override { return 3; }
 

@@ -1904,6 +1904,40 @@ TEST(Runtime, StepPlanRecordsNestedElectronicSites)
     EXPECT_EQ(fock.n_launch, 9);  // and the setup pass ran its 3 untimed
 }
 
+/// An electronic method rebuilds its stages for every solve inside the plan of
+/// its host. A long run must not add profile sites for them.
+TEST(Runtime, DestroyPlanFreesTheProfileSitesOfItsComponents)
+{
+    LifecycleProbe host("host");
+    PlanBuilder<cpu::Component> outer;
+    outer.add({0, 0, &host});
+    const auto outer_plan = outer.build(1);
+    cpu::Frame frame(1);
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(outer_plan);
+    runtime.set_frame(frame);
+    runtime.build_components();
+    // All alive until the end: no address is used twice.
+    std::vector<std::unique_ptr<LifecycleProbe>> stages;
+    std::vector<std::unique_ptr<const Plan<cpu::Component>>> plans;
+    std::vector<std::size_t> sites;
+    for (int solve = 0; solve < 3; ++solve)
+    {
+        stages.push_back(std::make_unique<LifecycleProbe>("stage"));
+        PlanBuilder<cpu::Component> inner;
+        inner.add({0, 0, stages.back().get()});
+        const auto& plan = *plans.emplace_back(std::make_unique<const Plan<cpu::Component>>(inner.build(1)));
+        runtime.build_plan(plan);
+        runtime.step_plan(plan, 0);
+        runtime.destroy_plan(plan);
+        EXPECT_EQ(stages.back()->launches, 1);
+        sites.push_back(runtime.profile().size());
+    }
+    EXPECT_EQ(sites, std::vector<std::size_t>(3, sites.front()));
+    runtime.destroy_components();
+}
+
 TEST(Runtime, RunStageRestoresResolutionWindowOnException)
 {
     class Throwing : public cpu::Component

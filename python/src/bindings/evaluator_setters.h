@@ -1,5 +1,6 @@
 /// @file python/src/bindings/evaluator_setters.h
-/// @brief Evaluator registration shared by MD, Minimize and MC.
+/// @brief Evaluator registration shared by MD, Minimize and MC, and in part by
+///        the vibrational Hessian.
 ///
 /// MD and Minimize expose the same method names with the same argument types, so that
 /// `atomiverse/_dispatch.py` is one table keyed by component type. The `#ifdef` arms follow the
@@ -80,8 +81,12 @@ constexpr const char* evaluator_setter_name(const char* name)
     return Direct ? "set_evaluator" : name;
 }
 
-template <bool Direct = false, typename Handle>
-void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char* pw_doc)
+/// @brief Register `set_evaluator` for live components and nested methods. The
+///        driver borrows the object and Python keeps it alive.
+/// @tparam Handle Anything with `set_local_evaluator(Evaluator&, const char*)`.
+/// @param cls The bound handle class.
+template <typename Handle>
+void bind_live_evaluators(nb::class_<Handle>& cls)
 {
 #ifdef ATV_HAS_SEMIEMPIRICAL
     // Concrete casts preserve the nonzero DriverNode base offset. The driver
@@ -122,6 +127,12 @@ void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char
                 self.set_local_evaluator(evaluator, "nested electronic method");
             },
             nb::arg("comp"), nb::keep_alive<1, 2>());
+}
+
+template <bool Direct = false, typename Handle>
+void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char* pw_doc)
+{
+    bind_live_evaluators(cls);
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_lj_cut"),

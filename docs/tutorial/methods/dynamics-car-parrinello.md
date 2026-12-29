@@ -70,13 +70,8 @@ energies are eV on the Frame; internal KS work is Hartree.
 
 `cpu::md::MD::build()` passes the time step of the integrator to the wrapper, so
 nuclei and electrons share one step. A CP-wrapped method without an MD
-integrator throws at build.
-
-!!! warning "Metal units"
-    The CP wrappers read the step they receive as femtoseconds in every unit
-    style. In `metal` units the integrator passes picoseconds, so the electrons
-    move with a step 1000 times shorter than the nuclei. The reference values
-    on this page are for equal steps.
+integrator throws at build. The step is in run time units and converted to
+femtoseconds for the electrons.
 
 ```cpp
 constexpr double dt = 0.0001;  // ps (0.1 fs) — nuclear and electronic step

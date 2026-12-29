@@ -11,29 +11,55 @@
 
 using ATV::cpu::scf::internal::solve_quasiparticle;
 
-TEST(SolveQuasiparticle, ReturnsShiftedEnergyWithoutCorrelation)
+namespace
 {
-    double root = 0;
-    EXPECT_TRUE(solve_quasiparticle(-0.5, 0.125, [](double) { return 0.0; }, root));
-    EXPECT_NEAR(root, -0.375, 1e-12);
+
+/// The root of w = e + t / (w - p) on the side of the pole where e lies. It is
+/// the stronger of the two.
+double main_peak(double e, double p, double t)
+{
+    const double half = 0.5 * (e - p);
+    return 0.5 * (e + p) + std::copysign(std::sqrt(half * half + t), half);
 }
 
-// One pole: w - e = t/(w - p) is a quadratic. Seeded at e, the solver must
-// return the main peak and not the satellite on the far side of the pole.
+} // namespace
+
+TEST(SolveQuasiparticle, ReturnsTheCenterWithoutCorrelation)
+{
+    double root = 0;
+    EXPECT_TRUE(solve_quasiparticle(-0.375, {}, root));
+    EXPECT_EQ(root, -0.375);
+}
+
 TEST(SolveQuasiparticle, SelectsMainPeakBesidePole)
 {
-    const double e = -0.5;
-    const double pole = -0.9;
-    const double t = 0.01;
-    const double half = 0.5 * (e - pole);
-    const double main_peak = 0.5 * (e + pole) + std::sqrt(half * half + t);
     double root = 0;
-    EXPECT_TRUE(solve_quasiparticle(e, 0.0, [&](double w) { return t / (w - pole); }, root));
-    EXPECT_NEAR(root, main_peak, 1e-8);
+    EXPECT_TRUE(solve_quasiparticle(-0.5, {{-0.9, 0.01}}, root));
+    EXPECT_NEAR(root, main_peak(-0.5, -0.9, 0.01), 1e-8);
+    EXPECT_TRUE(solve_quasiparticle(-0.5, {{-0.4, 0.04}}, root));
+    EXPECT_NEAR(root, main_peak(-0.5, -0.4, 0.04), 1e-8);
+}
+
+// With these two poles the equation is a cubic with the roots 0, 0.1 and 0.3 of
+// the strengths 0.12, 0.07 and 0.81. A search that starts at an orbital energy
+// of 0.05 ends at the weakest of them.
+TEST(SolveQuasiparticle, SelectsTheStrongestOfThreeRoots)
+{
+    double root = 0;
+    EXPECT_TRUE(solve_quasiparticle(0.25, {{0.12, 0.0048}, {0.03, 0.0063}}, root));
+    EXPECT_NEAR(root, 0.3, 1e-8);
+}
+
+TEST(SolveQuasiparticle, TakesPolesOfOneEnergyTogether)
+{
+    double root = 0;
+    EXPECT_TRUE(solve_quasiparticle(-0.5, {{-0.9, 0.004}, {-0.9, 0.0}, {-0.9, 0.006}}, root));
+    EXPECT_NEAR(root, main_peak(-0.5, -0.9, 0.01), 1e-8);
 }
 
 TEST(SolveQuasiparticle, ReportsFailureOnNonfiniteSelfEnergy)
 {
     double root = 0;
-    EXPECT_FALSE(solve_quasiparticle(-0.5, 0.0, [](double) { return std::numeric_limits<double>::infinity(); }, root));
+    EXPECT_FALSE(solve_quasiparticle(-0.5, {{std::numeric_limits<double>::infinity(), 0.1}}, root));
+    EXPECT_FALSE(solve_quasiparticle(std::numeric_limits<double>::quiet_NaN(), {}, root));
 }

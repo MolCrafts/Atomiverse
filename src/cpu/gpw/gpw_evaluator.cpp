@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstdlib>
@@ -22,6 +23,7 @@
 #include "atomiverse/cpu/gpw/internal/gpw_stress.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/occupied_links.h"
+#include "atomiverse/cpu/gpw/internal/spin_densities.h"
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/matrix.h"
@@ -177,39 +179,6 @@ double trace_product(const Matrix& H, const Matrix& M)
             t += std::real(H(i, j) * M(j, i));
     }
     return t;
-}
-
-/// Löwdin ⟨S²⟩ = s_z(s_z+1) + N_β − Σ|C_αᵀ S C_β|² of the first
-/// @p n_alpha and @p n_beta columns.
-double spin_squared(const linalg::RealMatrix& C_alpha, int n_alpha, const linalg::RealMatrix& C_beta, int n_beta,
-                    const linalg::RealMatrix& S)
-{
-    const double sz = 0.5 * static_cast<double>(n_alpha - n_beta);
-    double overlap = 0.0;
-    if (n_alpha > 0 && n_beta > 0)
-    {
-        const int nb = static_cast<int>(S.shape(0));
-        linalg::RealMatrix SC = xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(n_beta)});
-        for (int mu = 0; mu < nb; ++mu)
-        {
-            for (int nu = 0; nu < nb; ++nu)
-            {
-                for (int j = 0; j < n_beta; ++j)
-                    SC(mu, j) += S(mu, nu) * C_beta(nu, j);
-            }
-        }
-        for (int i = 0; i < n_alpha; ++i)
-        {
-            for (int j = 0; j < n_beta; ++j)
-            {
-                double s = 0.0;
-                for (int mu = 0; mu < nb; ++mu)
-                    s += C_alpha(mu, i) * SC(mu, j);
-                overlap += s * s;
-            }
-        }
-    }
-    return sz * (sz + 1.0) + static_cast<double>(n_beta) - overlap;
 }
 
 /// Whether every k point has a seeded propagator.
@@ -926,7 +895,7 @@ void GPWEvaluator::shadow_(const Step& step)
         auto [eps_beta, C_beta] = linalg::diagonalize_fock_generalized(last_.H_ks_beta, last_.S);
         D_beta = linalg::build_density_matrix(C_beta, method_.n_beta(), nb, 1.0);
         shadow += trace_product(last_.H_ks_beta, D_beta) - trace_product(last_.H_ks_beta, last_.P_beta);
-        last_.s2 = spin_squared(C, method_.n_alpha(), C_beta, method_.n_beta(), last_.S);
+        last_.s2 = internal::spin_squared<linalg::RealMatrix>({&D, 1}, {&D_beta, 1}, {&last_.S, 1}, std::array{1.0});
         last_.P_beta = D_beta;
         last_.C_beta = std::move(C_beta);
         last_.eps_beta.assign(eps_beta.begin(), eps_beta.end());
@@ -1035,6 +1004,8 @@ void GPWEvaluator::shadow_k_(const Step& step)
                 xl_k_beta_[k].advance(last_.P_k_beta[k]);
         }
     }
+    if (uks)
+        last_.s2 = internal::spin_squared<linalg::CplxMatrix>(last_.P_k, last_.P_k_beta, last_.S_k, last_.k_weights);
     last_.energy_ha += shadow;
     last_.converged = true; // stationary for the shadow functional
     last_.iterations = 0;

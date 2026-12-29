@@ -25,11 +25,11 @@ namespace ATV::cpu::gpw::internal
 namespace
 {
 
+using scf::internal::SelfEnergyPole;
 using Cplx = std::complex<double>;
 
 constexpr double kMinGap = 1e-10;     // [Hartree]
 constexpr double kMinSquared = 1e-10; // [Hartree²]
-constexpr double kBroadening = 1e-8;  // of the poles of Σ_c [Hartree]
 
 double conjugate(double x) { return x; }
 Cplx conjugate(Cplx x) { return std::conj(x); }
@@ -513,29 +513,11 @@ Excitations<Cplx> solve_response(const std::vector<Pair<Cplx>>& pairs, const std
 
 // ── G0W0 ────────────────────────────────────────────────────────────────────
 
-/// A pole of Σ_c of one orbital: strength / (ω − energy).
-struct Pole
-{
-    double energy;
-    double strength;
-};
-
-double correlation_self_energy(const std::vector<Pole>& poles, double omega)
-{
-    double sum = 0.0;
-    for (const Pole& pole : poles)
-    {
-        const double distance = omega - pole.energy;
-        sum += pole.strength * distance / (distance * distance + kBroadening * kBroadening);
-    }
-    return sum;
-}
-
 /// Poles of Σ_c from the excitations with one momentum transfer, for every
 /// orbital p at every k point.
 template <class T>
 void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
-               std::vector<std::vector<std::vector<Pole>>>& poles)
+               std::vector<std::vector<std::vector<SelfEnergyPole>>>& poles)
 {
     const OrbitalChannel<T>& channel = orbitals.channels.front();
     const long npts = orbitals.grid.npts();
@@ -804,7 +786,7 @@ Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std:
     const std::size_t n_orb = channel.energies[0].size();
     const std::vector<Transfer> transfers = momentum_transfers(orbitals.k_frac);
     const CrystalRepulsion repulsion(orbitals);
-    std::vector<std::vector<std::vector<Pole>>> poles(nk, std::vector<std::vector<Pole>>(n_orb));
+    std::vector<std::vector<std::vector<SelfEnergyPole>>> poles(nk, std::vector<std::vector<SelfEnergyPole>>(n_orb));
     for (const Transfer& transfer : transfers)
         add_poles(orbitals, transfer, poles);
 
@@ -822,9 +804,8 @@ Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std:
                 xc += squared_norm(psi[g]) * v_xc[g];
             out.xc[k][p] = orbitals.grid.weight() * xc;
             out.exchange[k][p] = exchange_diagonal(orbitals, repulsion, k, p);
-            out.converged &= scf::internal::solve_quasiparticle(
-                channel.energies[k][p], out.exchange[k][p] - out.xc[k][p],
-                [&](double omega) { return correlation_self_energy(poles[k][p], omega); }, out.energies[k][p]);
+            const double center = channel.energies[k][p] + out.exchange[k][p] - out.xc[k][p];
+            out.converged &= scf::internal::solve_quasiparticle(center, std::move(poles[k][p]), out.energies[k][p]);
         }
     }
     return out;

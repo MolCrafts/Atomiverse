@@ -19,7 +19,8 @@
 /// interaction cut off at the boundary of the crystal of the mesh (MT kernel),
 /// which has no divergence at q + G = 0.
 ///
-/// Quasiparticle equation (Newton, orbit-by-orbit, per \(k\)):
+/// Quasiparticle equation, solved for every orbital and \(k\) for the root of the
+/// largest pole strength:
 /// \f[
 ///   \omega = \varepsilon_p + \mathrm{Re}\,\Sigma_{c,p}(\omega)
 ///            + \Sigma_{x,p} - v_{\mathrm{xc},p}.
@@ -88,7 +89,7 @@ struct G0W0Result
     /// @brief Sampled k-points used (0 = real Γ path; multi-k count otherwise).
     int n_kpts = 0;
 
-    /// @brief true when every orbital's Newton QP solve converged
+    /// @brief true when every orbital's QP equation was solved
     ///        (all \(k\) in the multi-k path).
     bool converged = false;
 };

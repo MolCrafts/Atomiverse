@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 #include "atomiverse/cpu/gpw/internal/ot.h"
 #include "atomiverse/cpu/gpw/internal/plus_u_shells.h"
+#include "atomiverse/cpu/gpw/internal/spin_densities.h"
 #include "atomiverse/cpu/gpw/internal/stage_timer.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
@@ -1071,10 +1072,7 @@ void KpointScf::finish_()
     if (cfg_.max_iter() > 0 && !potential_(0).empty())
         store_orbitals_();
     if (spins_ == 2)
-    {
-        const double sz = 0.5 * (n_occ_[0] - n_occ_[1]);
-        res_.s2 = sz * (sz + 1.0) + n_occ_[1];
-    }
+        res_.s2 = spin_squared<CplxMatrix>(res_.P_k, res_.P_k_beta, S_, weights_);
     res_.e_fermi = smear_ ? fermi_ : 0.0;
     res_.e_entropy = smear_ ? -width_ha_ * entropy_ : 0.0;
     res_.n_elec_occ = smear_ ? n_filled_ : n_electrons_;
@@ -1101,11 +1099,11 @@ void KpointScf::finish_()
     }
     res_.energy_ha += res_.e_disp;
 
-    // The forces of a closed shell read the density that built the last
-    // Hamiltonian only when it is converged; smeared Bloch tables rebuild it
-    // from the orbitals. Two spin channels always read it, and an unconverged
-    // solve gives them the density of its final orbitals.
-    if (spins_ == 1 && (!res_.converged || cfg_.max_iter() == 0 || (smear_ && !products_)))
+    // The forces read the density that built the last Hamiltonian. An
+    // unconverged solve gives them the density of its final orbitals. A closed
+    // shell does not read it after an evaluation at a given density, and its
+    // smeared Bloch tables rebuild it from the orbitals.
+    if (spins_ == 1 && (cfg_.max_iter() == 0 || (smear_ && !products_)))
         return;
     if (!res_.converged)
     {

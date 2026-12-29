@@ -33,8 +33,9 @@ NoseHoover::NoseHoover(double T_start, double tau_T, double dt)
     if (!(T_start > 0.0) || !std::isfinite(T_start) || !(tau_T > 0.0) || !std::isfinite(tau_T) || !(dt > 0.0) ||
         !std::isfinite(dt))
     {
-        throw std::invalid_argument("cpu::md::NoseHoover: T_start [K], tau_T [fs] and dt [fs] must "
-                                    "be finite and > 0");
+        throw std::invalid_argument(
+            "cpu::md::NoseHoover: T_start [K], tau_T [run time units] and dt [run time units] must "
+            "be finite and > 0");
     }
     T_live_ = T_start_;
 }

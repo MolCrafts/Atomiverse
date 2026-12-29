@@ -199,7 +199,8 @@ class Profile
     ///        same instance returns the existing id and keeps its samples.
     ///        A second instance under an equal key (two objects of one style
     ///        in one phase) gets its own site, its component suffixed with
-    ///        an ordinal: `lj/cut`, `lj/cut#2`, ...
+    ///        an ordinal: `lj/cut`, `lj/cut#2`, ... It takes over a site that
+    ///        `release` freed before it gets a new one.
     /// @param key Site identity; `key.scope` must be empty.
     /// @param instance The object the site times (a component), or null for
     ///        a site that has no instance (Runtime comm).
@@ -207,6 +208,13 @@ class Profile
     /// @throws std::length_error when `kMaxSites` sites exist.
     /// @throws std::invalid_argument for a key with a scope.
     SiteId register_site(ProfileKey key, const void* instance = nullptr);
+    /// @brief Free the sites of a destroyed component for its successor.
+    ///
+    /// A nested solver builds new components for every solve. Their sites
+    /// continue the ones of the components they replace, so the table does not
+    /// grow with the number of solves. Until then the samples stay readable.
+    /// @param instance The object given to `register_site`.
+    void release(const void* instance) noexcept;
 
     /// @brief Add one interval to a site (hot path: no allocation).
     ///        An unknown id is dropped and counted in `dropped_samples`.
@@ -362,6 +370,7 @@ class Profile
         ProfileKey key;                 ///< empty strings for a scope site (no allocation)
         const void* instance = nullptr; ///< object timed by a component site
         std::uint16_t ordinal = 1;      ///< instance ordinal under an equal key
+        bool released = false;          ///< the instance is destroyed
         SiteId parent = kNoSite;
         std::uint16_t scope = std::numeric_limits<std::uint16_t>::max();
         ProfileStat stat;

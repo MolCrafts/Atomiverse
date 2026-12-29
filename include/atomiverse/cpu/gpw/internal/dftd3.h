@@ -196,7 +196,7 @@ D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<doubl
 /// @param cell_bohr Orthorhombic box lengths a,b,c [Bohr] (used iff periodic).
 /// @param periodic  Lattice images within `rcut_bohr` when true; isolated else.
 /// @param params    D3 reference parameters (`D3Params{}`).
-/// @param rcut_bohr Pair cutoff [Bohr] (default 94.2 ≈ 50 Å; GPW uses 40).
+/// @param rcut_bohr Pair cutoff [Bohr] (default 94.2 ≈ 50 Å).
 /// @param s6        C6 scale (default 1.0 for PBE).
 /// @param s8        C8 scale (default 0.7875 for PBE-BJ).
 /// @param a1        BJ steepness (default 0.4289 for PBE).

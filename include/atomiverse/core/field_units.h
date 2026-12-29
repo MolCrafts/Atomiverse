@@ -65,9 +65,9 @@ std::optional<Unit> metadata_unit(std::string_view key, const Context& context)
         key == kKinetic.key || key == kConserved.key || key == kThermostatEnergy.key || key == kStress.key ||
         key == kStressKinetic.key)
         return context.energy();
-    if (key == kDipole.key)
+    if (key == kDipole.key || key == kScfDipole.key)
         return context.charge() * context.length();
-    if (key == kQuadrupole.key)
+    if (key == kQuadrupole.key || key == kScfQuadrupoleRaw.key)
         return context.charge() * context.length() * context.length();
     if (key == kMultipoleOrigin.key)
         return context.length();

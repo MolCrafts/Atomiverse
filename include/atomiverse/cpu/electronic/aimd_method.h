@@ -34,6 +34,7 @@ class MethodNode : public cpu::DriverNode, public cpu::TimestepConsumer
     [[nodiscard]] BigInt default_budget() const override { return method_.default_budget(); }
     cpu::TimestepConsumer* timestep_consumer() override { return this; }
     [[nodiscard]] bool timestep_required() const override { return method_.timestep_required(); }
+    [[nodiscard]] bool timestep_in_femtoseconds() const override { return method_.timestep_in_femtoseconds(); }
     void set_timestep(double dt_fs) override { method_.set_timestep(dt_fs); }
     void build_on(cpu::Runtime& runtime) override { method_.build_on(runtime); }
     void refresh_on(cpu::Runtime& runtime) override
