@@ -11,14 +11,14 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case path.growing-string-cpu --size 32768 --threads 1 --warmup 1 --repeats 5
-// AMD EPYC 9655, 32,768 atoms, 17 images, one thread, load 176–192. Best of five after one warm-up:
-// 0.123555 s native, 0.107948 s for band.run(start, end) in Python with the same prebuilt inputs.
+// atv_perf run --case path.growing-string-cpu --size 131072 --threads 1 --warmup 1 --repeats 5
+// AMD EPYC 9655, 131,072 atoms, 17 images, one thread, load 185–207. Best of five after one warm-up:
+// 0.309094 s native, 0.440353 s for band.run(start, end) in Python with the same prebuilt inputs.
 // Independent dimers stretch symmetrically from 1 to 3 Å. For q=r-2 the
 // synchronized path has energy q^4-2q^2 per bond, with no iterative oracle.
 ATV_PERF_CASE(s, {"path.growing-string-cpu", Backend::cpu, Scope::warm_e2e, "Double-ended growing string", {"class2"}})
 {
-    const int n = s.size(32768);
+    const int n = s.size(131072);
     if (n < 2 || n % 2 != 0)
         throw UsageError("Expected a positive even atom count");
     const int side = std::max(2, static_cast<int>(std::ceil(std::cbrt(n / 2))));

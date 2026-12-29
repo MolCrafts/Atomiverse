@@ -190,7 +190,7 @@ md.adaptive-timestep,molecular-dynamics/adaptive-timestep,LAMMPS,--threads 1
 md.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction,LAMMPS,--threads 1
 md.recenter,molecular-dynamics/recenter-an-unwrapped-center-of-mass-fixrecenter,LAMMPS,--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
 path.dimer-fixed-axes,optimization/fixed-cartesian-axes-in-dimer-searches,Closed form,--size 65536 --threads 1 --warmup 1 --repeats 5
-path.growing-string,optimization/growing-string,Closed form,--size 32768 --threads 1 --warmup 1 --repeats 5
+path.growing-string,optimization/growing-string,Closed form,--size 131072 --threads 1 --warmup 1 --repeats 5
 scf.cpcm-uhf,multiscale/c-pcm-cosmo-ief-pcm,PySCF,
 sampling.semigrand-transmutation,sampling/semigrand-transmutation,Closed form,--size 37 --steps 100 --threads 1
 component.adp,force-fields/angular-dependent-potential-adp,LAMMPS,--param table=AlCu.adp --threads 1
