@@ -275,8 +275,11 @@ Distance, angle, dihedral and aligned RMSD biases contribute to the configuratio
 virial in `frame.meta["stress"]` (xx, yy, zz, xy, xz, yz in energy units).
 Build with `ATV_BUILD_PATH=ON` and `ATV_BUILD_MD=ON` and run without the
 MPI launcher. The bias owns a copy of the coordinate. For `AngleCV` and
-`DihedralCV`, give the width in radians. Torsion differences are unwrapped,
-so avoid crossing the signed angle boundary.
+`DihedralCV`, give the width in radians. The default uses direct subtraction.
+For a torsion that crosses ±π, pass `periodic=True` to measure the shortest
+signed displacement from each hill. The well-tempered height uses the
+sum of those hills before deposition. The new hill adds its full height
+to the energy and contributes zero force at its center.
 
 ```python
 import atomiverse as atv
@@ -389,7 +392,32 @@ torsion lies in (−π, π]. Exactly planar trans gives +π even when the
 plane is tilted or a bond crosses a periodic boundary. Coplanarity is
 judged from the stored coordinates and their lattice translations. A
 small displacement out of the plane can change the sign. A value just above −π can round to −π. The difference from the
-center is direct, so opposite sides of the cut can be nearly 2π apart.
+center is direct by default, so opposite sides of the cut can be nearly 2π apart.
+
+For example, continue with the four tags above and move the last atom
+through trans. The window and hills below use the nearest displacement
+in (−π, π], choosing +π at an exact half turn. The energy has a cusp at
+that tie. If subtraction rounds a nearby displacement to a half turn,
+the force keeps the direction of the shorter arc. For example, with a
+center of π, a small positive torsion gives a negative displacement.
+The measured `last_cv()` still changes sign across trans.
+
+```python
+frame["atoms"]["y"][3] = 1.0
+frame["atoms"]["z"][3] = 2.25
+window = atv.bias.HarmonicBias(cv, k=2.5, center=-3.0, periodic=True)
+atv.Evaluate(units="metal").set_evaluator(window).run(frame)
+print(window.last_cv(), window.last_bias_energy())
+
+hills = atv.bias.Metadynamics1D(cv, 0.1, 0.25, 300, pace=1, periodic=True)
+md = atv.md.MD(dt=0.0, units="metal")
+md.set_evaluator(hills)
+md.run(frame, 2)
+frame["atoms"]["z"][3] = 1.75
+md.run(frame, 0)
+assert hills.n_hills() == 1
+print(hills.last_cv(), hills.last_bias_energy())
+```
 
 Each window copies its CV. Register multiple windows with repeated
 `set_evaluator` calls to add their energies, forces and virials. For dynamics
@@ -1491,6 +1519,62 @@ is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
 import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
 and include a per-atom `charge` column in elementary charges. Collect the
 energy differences over an ensemble for subsequent free-energy analysis.
+
+## Decouple a solute from its solvent
+
+Pass `cross_only=True` to `LJSoft`, `CoulSoft`, or both on a complete local
+Frame. Set the unsigned integer column `atoms.group_mask` to 1 for each
+solute atom and 2 for each solvent atom. Each atom needs exactly one label.
+The default (`False`) couples every pair and ignores group membership.
+
+Python imports the labels with `kColMigrate` so they follow atoms through
+spatial sorting. When constructing a C++ Frame directly, set this bit in
+`ColumnSpec::flags` when inserting `atoms.group_mask`. Both terms reject
+a column without it in cross-only mode.
+
+At zero coupling the solute and solvent retain their internal interactions.
+Only pairs across the two groups contribute to `dU_dlambda()`, even at full
+coupling. A Frame with just one group therefore has zero derivative.
+Same-group interactions always use the hard potential, so overlapping LJ
+sites or overlapping nonzero charges within a group are singular at any
+coupling. The cutoff applies to the original separation. Subtracting the
+hard potential at the cutoff can leave a jump there for softened pairs.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(8.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.0, 2.2, 1.0, 2.2]))
+atoms.insert("y", np.array([1.0, 1.0, 2.3, 2.3]))
+atoms.insert("z", np.ones(4))
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+atoms.insert("group_mask", np.array([1, 1, 2, 2], dtype=np.uint64))
+atoms.insert("charge", np.array([0.75, -0.75, 0.5, -0.5]))
+frame["atoms"] = atoms
+
+driver = atv.Evaluate(units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(3, 0.3))
+lj = atv.potentials.pair.LJSoft(0.8, 1, 3, p=2, cross_only=True)
+coul = atv.potentials.pair.CoulSoft(3, 0.875, p=2, cross_only=True)
+driver.set_evaluator(lj)
+driver.set_evaluator(coul)
+for coupling in (0, 0.375, 1):
+    lj.set_lambda(coupling)
+    coul.set_lambda(coupling)
+    driver.run(frame)
+    print(coupling, frame.meta["energy"], lj.dU_dlambda() + coul.dU_dlambda())
+```
+
+Use the same terms with local MD, or give a fresh term to
+`SoftCorePerturbation` for paired endpoints. Keep the labels fixed throughout
+a `switching_work` trajectory. Both `cross_only` and `lambda_` are read-only.
+Change the coupling with `set_lambda` between runs.
 
 ### Thermodynamic integration across windows
 

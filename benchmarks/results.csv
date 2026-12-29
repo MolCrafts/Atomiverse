@@ -90,7 +90,6 @@ multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
 pw.berry,cpu,,,,,Quantum ESPRESSO,,1.52,,2026-12-27
 pw.blyp-stress,cpu,,,,,Quantum ESPRESSO,,2.85,,2026-12-28
 pw.d2,cpu,,,,,Quantum ESPRESSO,,1.27,,2026-12-27
-pw.dfpt,cpu,,,,,Quantum ESPRESSO,,1.41,,2026-12-28
 pw.empty-minority-bands,cpu,36 H atoms,,,,Quantum ESPRESSO,,10.02,,2026-12-28
 pw.empty-minority-forces,cpu,,,,,Quantum ESPRESSO,,2.23,,2026-12-27
 pw.empty-minority-mesh,cpu,,,,,Quantum ESPRESSO 7.6,,6.53,,2026-12-27
@@ -252,3 +251,9 @@ scf.dmet,cpu,"92 H, STO-3G, 31 fragments",1,AMD EPYC 9655 96-Core Processor,1.47
 semiempirical.dftb3-damping,cpu,"56 waters, 3ob-3-1, full third order, exponent 3.5, SCC 1e-10 e",1,AMD EPYC 9655 96-Core Processor,0.145926,DFTB+ 26.1,0.354674,2.43,140854232,2026-12-29
 scf.wb97m-point,cpu,"4096 waters, 50331648 spin points",1,AMD EPYC 9655 96-Core Processor,45.1876,PySCF 2.15.1 / LibXC 7.2.2,59.3824,1.31,1561c30cb,2026-12-29
 sampling.identity-exchange,cpu,"48013 atoms, 100 distinct terminal pairs, 6.75 A cutoff",1,AMD EPYC 9655 96-Core Processor,3.23247,OpenMM 8.6.1.dev-b399af4,14.4544,4.47,322273976,2026-12-29
+path.periodic-dihedral-hills,cpu,"50,000 atoms, 512 to 612 hills, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.71228,OpenMM 8.6.1.dev-b399af4,4.47274,6.28,0f7d7e822,2026-12-29
+path.periodic-dihedral-umbrella,cpu,"50,000 atoms, 512 windows, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.678091,OpenMM 8.6.1.dev-b399af4,4.15603,6.13,0f7d7e822,2026-12-29
+pw.dfpt,cpu,Si8 LSDA 10/40 Ry q=(0.13 0.21 0),1,AMD EPYC 9655 96-Core Processor,10.1032,Quantum ESPRESSO 7.6,16.6018,1.64,d83fd054b,2026-12-29
+md.fix-move,cpu,"46,656 LJ atoms, 1,296 driven, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.76997,LAMMPS 2025-07-22,1.73712,2.26,75dc79dc5,2026-12-29
+component.pair.coul-soft-cross,cpu,"46,656 atoms, 64 solute, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.196321,OpenMM 8.6.1.dev-b399af4,2.34812,11.96,7b324bd21,2026-12-29
+component.pair.lj-soft-cross,cpu,"46,656 atoms, 64 solute, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.0928376,OpenMM 8.6.1.dev-b399af4,1.36587,14.71,7b324bd21,2026-12-29

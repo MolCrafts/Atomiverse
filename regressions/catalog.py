@@ -143,6 +143,18 @@ class Method(Case):
         return State(frame.meta["energy"], forces, virial)
 
 
+def alchemical_argon() -> System:
+    system = argon()
+    rows = np.arange(len(system.numbers))
+    return replace(
+        system,
+        columns={
+            "group_mask": np.where(rows % 4 < 2, 1, 2).astype(np.uint64),
+            "charge": np.where(rows % 2 == 0, 0.1, -0.1),
+        },
+    )
+
+
 def pressure_series(frame, want):
     """Recover the extensive virial from the initial, stationary argon sample."""
     epsilon = 0.0104
@@ -601,6 +613,19 @@ def _d4(frame, want):
     frame.meta["energy"] = method.calc_energy(frame) * HARTREE
 
 
+def _periodic_hill(frame, want):
+    """Keep the deposition geometry fixed across all finite differences."""
+    target = [frame["atoms"][axis][:4].copy() for axis in "xyz"]
+    for axis, column in zip("xyz", ([5, 5, 6, 6], [6, 5, 5, 4], [5, 5, 5, 4.75]), strict=True):
+        frame["atoms"][axis][:4] = column
+    md = atv.md.MD(dt=0.0, units="metal")
+    md.set_evaluator(atv.bias.Metadynamics1D(atv.bias.DihedralCV(1, 2, 3, 4), 0.1, 0.75, 300, pace=1, periodic=True))
+    md.run(frame, 2)
+    for axis, column in zip("xyz", target, strict=True):
+        frame["atoms"][axis][:4] = column
+    md.run(frame, 0)
+
+
 def _neb_dimer():
     return System(
         np.ones(2, dtype=int),
@@ -1034,18 +1059,23 @@ def paw_cutoff():
         yield f"{cutoff} Ry", frame.meta["energy"]
 
 
+def silicon_pw(volume, nx=2, *, density_factor=None):
+    """Scale the cutoff with volume so uniform strain leaves the plane-wave basis unchanged."""
+    cutoff = 20 * (silicon_cell().volume / volume) ** (2 / 3)
+    pw = atv.pw.PW(
+        potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")],
+        ecut_ry=cutoff,
+        ecutrho_ry=None if density_factor is None else density_factor * cutoff,
+        xc="PBE",
+    )
+    pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 2), gamma_centered=True))
+    pw.set_convergence(1e-10)
+    pw.set_max_iter(100)
+    return pw
+
+
 def _pw(frame, want):
-    """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
-
-    def make():
-        cutoff = 20 * (silicon_cell().volume / frame.box.volume()) ** (2 / 3)
-        method = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, xc="PBE")
-        method.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True))
-        method.set_convergence(1e-10)
-        method.set_max_iter(100)
-        return method
-
-    evaluator(make)(frame, want)
+    evaluator(lambda: silicon_pw(frame.box.volume()))(frame, want)
 
 
 def _gapw(frame):
@@ -1199,6 +1229,30 @@ def fixed_band(method):
             atoms[k] = np.asarray(peak["atoms"][k])
 
     return solve
+
+
+def _fix_move(frame, _want):
+    """Driving supplies external work. Only the separated-copy identity applies."""
+    velocity = np.array([0.4, -0.2, 0.1])
+    dt = 0.005
+    atoms = frame["atoms"]
+    driven = np.asarray(atoms["type_id"]) == 1
+    origin = np.column_stack([atoms[k] for k in "xyz"])[driven]
+    cell = np.asarray(frame.box.matrix)
+    sim = atv.md.MD(units="lj")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+    sim.set_neighbor(atv.neighbor.NeighborList(3, 0.001))
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.8, 1, 3, energy_shift=True))
+    sim.set_observer(atv.md.FixMove(*velocity, type_id=1))
+    elapsed = 0
+    for count in (1, 3):
+        sim.run(frame, count)
+        elapsed += count
+        atoms = frame["atoms"]
+        x, image, v, f = [np.column_stack([atoms[p + k] for k in "xyz"])[driven] for p in ("", "i", "v", "f")]
+        np.testing.assert_allclose(x + image @ cell.T, origin + velocity * (elapsed * dt), rtol=0, atol=1e-12)
+        np.testing.assert_array_equal(v, np.broadcast_to(velocity, v.shape))
+        np.testing.assert_array_equal(f, 0)
 
 
 def _hremd_system():
@@ -1372,6 +1426,9 @@ METHODS = [
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("neb-lj", anchored_lj, neb_lj, frozenset({SIZE}), ("ATV_BUILD_PATH", *_PAIRS)),
+    Method("periodic-dihedral-hills", chain, _periodic_hill, frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
+    Method("periodic-dihedral-umbrella", chain, classical(None, lambda: atv.bias.HarmonicBias(
+        atv.bias.DihedralCV(1, 2, 3, 4), 2, -3, periodic=True)), frozenset({FORCE}), ("ATV_BUILD_PATH",)),
     # Finite optimization maps preserve independent copies. The final forces
     # differentiate the final geometry, not the input to the map.
     Method("fletcher-reeves", chain, minimize(lambda: atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves, line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
@@ -1453,6 +1510,11 @@ METHODS = [
     Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("alchemical-cross-pairs", alchemical_argon, classical(
+        4.35,
+        lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, 4.35, p=2, lambda_=0.375, cross_only=True),
+        lambda: atv.potentials.pair.CoulSoft(4.35, 3.0, p=2, lambda_=0.375, cross_only=True),
+    ), _CRYSTAL, _PAIRS),
     Method("uf3", silicon, classical(4.0, lambda: atv.potentials.UF3(_UF3, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),
     Method("lj-class2-soft", argon, classical(8.5, lambda: atv.potentials.pair.LJClass2Soft(0.0104, 3.82, 8.5, lambda_=0.75, shift=True)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_CLASS2")),
@@ -1531,6 +1593,7 @@ METHODS = [
     Method("electrode-thomas-fermi", three_atoms, lambda frame, want: _electrode_finite_field(frame, want, screening=True), frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
     Method("spring-tether", salt, _spring_tether, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
+    Method("fix-move", lambda: replace(three_atoms(), types=np.array([1, 2, 2])), _fix_move, frozenset({SIZE}), ("ATV_BUILD_MD", *_PAIRS)),
     Method("wall-region", three_atoms, lambda frame, want: _start(
         frame, atv.md.FixWallRegion((6, 5, 5), 2.5, "in", 1, 1.5),
         atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",

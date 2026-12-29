@@ -6,6 +6,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/vibration/supercell.h"
 
@@ -40,6 +41,7 @@ TEST(Supercell, ExpandSupercellReplicatesColumnsOfNonSymmetricCell)
     unit.box.set_cell(h);
     auto sc = expand_supercell(unit, 2, 3, 1);
     ASSERT_EQ(sc.nlocal(), 6);
+    EXPECT_FALSE(sc.has("atoms", kAtomPwSpecies.key));
     const auto& hs = sc.box.cell();
     for (int d = 0; d < 3; ++d)
     {
@@ -54,6 +56,23 @@ TEST(Supercell, ExpandSupercellReplicatesColumnsOfNonSymmetricCell)
     EXPECT_DOUBLE_EQ(sc.span(kAtom_x)[3], 4.0);
     EXPECT_DOUBLE_EQ(sc.span(kAtom_y)[3], 0.0);
     EXPECT_DOUBLE_EQ(sc.span(kAtom_z)[3], 0.8);
+}
+
+TEST(Supercell, ExpandSupercellPreservesProviderSlotsForEqualAtomicNumbers)
+{
+    cpu::Frame unit(2);
+    unit.box = cpu::Box::cubic(4);
+    unit.block("atoms").insert(kAtomPwSpecies.key,
+                               cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < 2; ++i)
+    {
+        unit.span(kAtom_atomic_number)[i] = 14;
+        unit.span(kAtomPwSpecies)[i] = 1 - i;
+    }
+    const auto sc = expand_supercell(unit, 2, 1, 3);
+    ASSERT_TRUE(sc.has("atoms", kAtomPwSpecies.key));
+    for (int row = 0; row < sc.nlocal(); ++row)
+        EXPECT_EQ(sc.span(kAtomPwSpecies)[row], 1 - row % 2);
 }
 
 TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder)

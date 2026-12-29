@@ -215,3 +215,8 @@ scf.wb97m,dft/ωb97m-v-ωb97m-no-vv10
 scf.wb97m-cation,dft/ωb97m-v-ωb97m-no-vv10
 scf.wb97m-triplet,dft/ωb97m-v-ωb97m-no-vv10
 montecarlo.identity-exchange,sampling/atom-identity-exchange
+path.periodic-dihedral-hills,sampling/well-tempered-metad-1d
+path.periodic-dihedral-umbrella,sampling/umbrella-dihedral
+pw.dfpt,dft/dfpt
+md.fix-move,molecular-dynamics/constant-velocity-pull-prescribed-motion
+potentials.alchemical-cross-pairs,force-fields/solute-solvent-soft-core-decoupling
