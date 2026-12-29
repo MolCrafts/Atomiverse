@@ -1000,6 +1000,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/casscf.cpp
             src/cpu/scf/internal/casscf_gradient.cpp
             src/cpu/scf/nevpt2.cpp
+            src/cpu/scf/qd_nevpt2.cpp
             src/cpu/scf/internal/nevpt2_contractions.cpp
             src/cpu/scf/orbital_info_observer.cpp
             # Car–Parrinello dynamics: used by Gaussian SCF and by GPW, which

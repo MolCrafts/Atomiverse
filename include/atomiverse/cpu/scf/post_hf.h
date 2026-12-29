@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/scf/mp3.h"
 #include "atomiverse/cpu/scf/mp4.h"
 #include "atomiverse/cpu/scf/nevpt2.h"
+#include "atomiverse/cpu/scf/qd_nevpt2.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include <type_traits>
 
@@ -304,6 +305,10 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
   private:
     template <typename>
     friend class NEVPT2;
+    template <typename>
+    friend class QDNEVPT2;
+    template <typename Result, typename Action>
+    Result perturb(Frame& frame, Action contract);
     enum class Write
     {
         None,
@@ -364,6 +369,26 @@ class NEVPT2
 
   private:
     Method* mf_ = nullptr;
+};
+
+/// @brief Hermitian quasi-degenerate strongly contracted NEVPT2 on common orbitals.
+template <typename Method>
+class QDNEVPT2
+{
+  public:
+    /// @brief Optimize the ensemble of the lowest Ms=0 roots on each call.
+    /// @param mf Closed-shell RHF reference that outlives this method.
+    /// @param ncas Number of active spatial orbitals.
+    /// @param nelecas Even number of active electrons.
+    /// @param weights Nonnegative orbital weights summing to one. Zero excludes a root from the model.
+    QDNEVPT2(Method& mf, int ncas, int nelecas, std::vector<double> weights);
+    /// @brief Solve the reference and mix the positive-weight roots.
+    /// @param frame Geometry in run units. Retains the RHF energy in Frame units.
+    /// @return CAS energies, effective Hamiltonian and corrected totals [Hartree].
+    QDNEVPT2Result calc_energy(Frame& frame);
+
+  private:
+    CASSCF<Method> reference_;
 };
 
 /// @brief CCSD on RHF or all-electron UHF (energy only).

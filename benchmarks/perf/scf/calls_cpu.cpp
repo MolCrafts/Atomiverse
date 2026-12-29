@@ -61,6 +61,16 @@ Frame diatomic(int number, double bond, int count)
     return frame;
 }
 
+/// LiH at the minimum singlet gap with a chain of water molecules.
+Frame lithium_hydride(int count)
+{
+    auto frame = diatomic(1, 2.78, count);
+    frame.span(kAtom_atomic_number)[0] = 3;
+    frame.span(kAtom_mass)[0] = 6.94;
+    frame.span(kAtom_mass)[1] = 1.008;
+    return frame;
+}
+
 Frame oxygen(int count) { return diatomic(8, 1.207, count); } ///< triplet
 Frame iodine(int count) { return diatomic(53, 2.666, count); }
 
@@ -306,6 +316,11 @@ ATV_CALL("casscf-gradient", waters, 1, {
 ATV_CALL("sa-casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive, {0.5, 0.5}}.calc_energy(frame).e_casscf;
+});
+ATV_CALL("qd-nevpt2", lithium_hydride, 8, {
+    auto hf = rhf();
+    hf.set_convergence(1e-12, 1e-6);
+    return QDNEVPT2{hf, 2, 2, {0.5, 0.0, 0.5}}.calc_energy(frame).energies.front();
 });
 ATV_CALL("nevpt2", waters, 1, {
     auto hf = rhf();

@@ -91,6 +91,8 @@
 ::: ATV::cpu::scf::Polarizability
 ::: ATV::cpu::scf::NEVPT2
 ::: ATV::cpu::scf::NEVPT2Result
+::: ATV::cpu::scf::QDNEVPT2
+::: ATV::cpu::scf::QDNEVPT2Result
 ::: ATV::cpu::scf::RHF
 ::: ATV::cpu::scf::RKS
 ::: ATV::cpu::scf::RKS::grid_electrons

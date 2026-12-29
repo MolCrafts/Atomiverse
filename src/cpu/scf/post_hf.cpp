@@ -285,7 +285,7 @@ class OrbitalGradientConverged : public cpu::Criterion
     {
         if (cycle_->rejected)
             return ATV::Verdict::Continue;
-        if (!cycle_->weights.empty() && !cycle_->pairs.empty() &&
+        if (!cycle_->bfgs && !cycle_->weights.empty() && !cycle_->pairs.empty() &&
             !(cycle_->energy_change < 1e-12 && cycle_->density_change < 3 * tol_))
             return ATV::Verdict::Continue;
         if (cycle_->bfgs && !cycle_->pairs.empty())
@@ -914,45 +914,46 @@ NEVPT2<Method>::NEVPT2(Method& mf) : mf_(&mf)
 template <typename Method>
 NEVPT2Result NEVPT2<Method>::calc_energy(Frame& frame, int ncas, int nelecas)
 {
+    CASSCF<Method> reference(*mf_, ncas, nelecas);
+    return reference.template perturb<NEVPT2Result>(frame, nevpt2_energy);
+}
+
+template <typename Method>
+QDNEVPT2<Method>::QDNEVPT2(Method& mf, int ncas, int nelecas, std::vector<double> weights)
+    : reference_(mf, ncas, nelecas, std::move(weights))
+{
+    reference_.set_convergence(1e-10);
+    reference_.set_max_iter(200);
+}
+
+template <typename Method>
+QDNEVPT2Result QDNEVPT2<Method>::calc_energy(Frame& frame)
+{
+    return reference_.template perturb<QDNEVPT2Result>(frame, qd_nevpt2_energy);
+}
+
+template <typename Method>
+template <typename Result, typename Action>
+Result CASSCF<Method>::perturb(Frame& frame, Action contract)
+{
     if (units::needs_conversion(frame, "electronic"))
-    {
         return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& native) { return calc_energy(native, ncas, nelecas); });
-    }
+                                  [&](Frame& native) { return perturb<Result>(native, contract); });
+    require_reference("NEVPT2::calc_energy");
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "NEVPT2::calc_energy");
-    if (mf.spin_ == SpinType::RestrictedOpen)
-    {
-        throw std::invalid_argument("NEVPT2::calc_energy: an ROHF reference is "
-                                    "not supported — closed-shell "
-                                    "SC-NEVPT2 requires RHF.");
-    }
-    if (mf.spin_ == SpinType::Generalized)
-    {
-        throw std::invalid_argument("NEVPT2::calc_energy: a GHF (spinor) reference is not supported — "
-                                    "closed-shell SC-NEVPT2 requires RHF.");
-    }
-    if (mf.spin_ != SpinType::Restricted)
-    {
-        throw std::invalid_argument("NEVPT2::calc_energy: closed-shell RHF "
-                                    "reference only — UHF NEVPT2 is not "
-                                    "implemented (no fallback). Use RHF.");
-    }
     drive_converged(mf, frame, nullptr, "NEVPT2::calc_energy");
     const auto* cache = mf.post_hf_coulomb_cache_();
     xt::xtensor<double, 3> packed;
     if (!cache || !cache->expand_unscreened_coulomb(packed, mf.integral_view_().spherical()))
         mf.materialize_eri_();
-    using Reference = CASSCF<Method>;
-    Reference reference(mf, ncas, nelecas);
-    typename Reference::Loop::Hold hold(*reference.loop_, mf.integral_view_(), mf.determinant(), mf.energy(), ncas,
-                                        nelecas, CasscfCycle::Nevpt2Reference{packed.storage(), mf.tol()});
-    auto& cycle = *reference.loop_->cycle;
+    typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(), mf.energy(), ncas_, nelecas_,
+                             CasscfCycle::Nevpt2Reference{packed.storage(), mf.tol()}, weights_);
+    auto& cycle = *loop_->cycle;
     if (cycle.n_mo > 64)
         throw std::invalid_argument("NEVPT2: determinant strings support at most 64 spatial orbitals");
-    const auto cas = reference.iterate(frame, Reference::Write::None, reference.max_iter(), nullptr, {});
+    const auto cas = iterate(frame, Write::None, max_iter(), nullptr, {});
     ATV_INFO("[nevpt2] macro={} gradient={:.3e}", cas.iterations, cycle.residual());
-    return nevpt2_energy(cycle);
+    return contract(cycle);
 }
 
 template <typename Method>
@@ -1708,6 +1709,7 @@ EOMCC2Result CC2<Method>::eom_cc2(Frame& frame, int n_states)
     template class FCI<T>;                                                                                             \
     template class CASCI<T>;                                                                                           \
     template class CASSCF<T>;                                                                                          \
+    template class QDNEVPT2<T>;                                                                                        \
     template class NEVPT2<T>;                                                                                          \
     template class CCSD<T>;                                                                                            \
     template class CC2<T>;
