@@ -5,6 +5,7 @@
 #include "basis_names.h"
 #include "molpy_frame_bridge.h"
 #include "owned_buffer.h"
+#include "xc_names.h"
 
 inline void bind_gks(nb::module_& m)
 {
@@ -12,14 +13,20 @@ inline void bind_gks(nb::module_& m)
     using Matrix = ATV::cpu::linalg::CplxMatrix;
     using Input = nb::ndarray<nb::numpy, const std::complex<double>, nb::c_contig, nb::ndim<2>>;
     using Output = nb::ndarray<nb::numpy, std::complex<double>, nb::c_contig, nb::ndim<2>>;
-    auto cls =
-        nb::class_<GKS, ATV::cpu::DriverNode>(m, "GKS", "Noncollinear molecular LSDA (Slater + VWN5), Fine grid.");
+    const auto lsda = xc_name(ATV::cpu::xc::XCType::LSDA);
+    auto cls = nb::class_<GKS, ATV::cpu::DriverNode>(
+        m, "GKS", "Noncollinear molecular DFT on the Fine grid. Only xc='LSDA' (Slater + VWN5) is supported.");
     cls.def(
            "__init__",
-           [](GKS* self, const std::string& basis, int charge, double tol, int max_iter) {
+           [lsda](GKS* self, const std::string& basis, int charge, double tol, int max_iter, const std::string& xc) {
+               if (xc != lsda)
+               {
+                   throw std::invalid_argument("GKS: only xc='LSDA' is supported");
+               }
                new (self) GKS(basis_from_name(basis), charge, tol, max_iter);
            },
-           nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200)
+           nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200, nb::kw_only(),
+           nb::arg("xc") = lsda)
         .def_prop_ro("basis", [](const GKS& self) { return ATV::cpu::scf::basis_set_name(self.basis()); })
         .def_prop_ro("charge", &GKS::charge)
         .def_prop_ro("tol", &GKS::tol)

@@ -1,6 +1,12 @@
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/scf/gks.h"
+#include "cpu/component/component_test_helpers.h"
 #include "cpu/scf/driver_plan_helpers.h"
+#include "cpu/scf/mean_field_helpers.h"
 #include <gtest/gtest.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 namespace
 {
@@ -32,6 +38,28 @@ TEST(GKS, SetInitialDensityRejectsNonHermitianAndNonfiniteInput)
     p(0, 1) = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(method.set_initial_density(p), std::invalid_argument);
 }
+#ifdef _OPENMP
+TEST(GKS, CalcEnergyAppliesTeamAndTearsDownWhenCycleRejectsSeed)
+{
+    const ATV::detail::ScopeExit restore([previous = omp_get_max_threads()] { omp_set_num_threads(previous); });
+    omp_set_num_threads(1);
+    struct Probe final : atv_test::component::ProbeStub<ATV::cpu::Component>
+    {
+        void destroy(const ATV::cpu::DestroyContext&) override { threads = omp_get_max_threads(); }
+        int threads = 0;
+    } probe;
+    auto frame = atv_test::scf::make_h2_frame();
+    GKS method(BasisSet::STO3G);
+    method.set_threads(2);
+    method.on(Phase::fock).add_ref(probe);
+    // H2 needs four spinor rows. The cycle rejects this seed before any launch.
+    ATV::cpu::linalg::CplxMatrix seed({2, 2});
+    seed.fill(0.);
+    method.set_initial_density(seed);
+    EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+    EXPECT_EQ(probe.threads, 2);
+}
+#endif
 TEST(GKS, CalcForcesReportsUnsupported)
 {
     GKS method(BasisSet::STO3G);

@@ -272,13 +272,16 @@ atoms.insert("mass", np.array([1.008]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-ks = atv.scf.GKS("STO-3G")
+ks = atv.scf.GKS("STO-3G", xc="LSDA")
 spinor = np.array([1.0, 1.0j]) / np.sqrt(2)
 ks.set_initial_density(np.outer(spinor, spinor.conj()))
 print(ks.calc_fixed_energy(frame), ks.vxc[0, 1])
 result = ks.calc_energy(frame)
 print(result.energy_ha, ks.exc_ha, ks.veff)
 ```
+
+The optional `xc` keyword defaults to `"LSDA"`, the only supported functional.
+Other names raise `ValueError`.
 
 Use a Hermitian complex matrix of shape $(2N,2N)$ for $N$ spatial AOs.
 All alpha AOs precede all beta AOs. The trace with the spinor overlap

@@ -114,8 +114,19 @@ ATV::electronic::EnergyResult GKS::solve(Frame& frame, cpu::Context* parent, int
         });
     }
     const cpu::internal::OpenPositions open(frame);
+    // XC, Coulomb and Rys workspaces must see the team that will run the stages.
+    if (!parent)
+    {
+        setup_pass(frame);
+    }
+    const ATV::detail::ScopeExit release([this, parent] {
+        loop_->cycle.reset();
+        if (!parent)
+        {
+            teardown_pass();
+        }
+    });
     loop_->cycle = std::make_unique<GksCycle>(frame, basis_, charge_, loop_->seed ? &*loop_->seed : nullptr);
-    const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
     loop_->cycle->prepare_scf();
     int steps = 0;
     if (parent)
@@ -124,8 +135,6 @@ ATV::electronic::EnergyResult GKS::solve(Frame& frame, cpu::Context* parent, int
     }
     else
     {
-        setup_pass(frame);
-        const ATV::detail::ScopeExit end([this] { teardown_pass(); });
         for (int i = 0; i < cap; ++i)
         {
             mutable_outer_status().reset();

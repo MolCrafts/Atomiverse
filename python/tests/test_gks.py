@@ -21,6 +21,19 @@ _HEH = [(0, 0, 0), (0, 0, 1.6)]
 _H3 = [(0, 0, 0), (4, 0, 0), (2, np.sqrt(12.0), 0)]
 
 
+def test_lsda_keyword_reaches_calc_energy():
+    frame = _make_frame([2, 1], [4.003, 1.008], np.asarray(_HEH) / _ANGSTROM_IN_BOHR)
+    result = atv.scf.GKS("STO-3G", xc="LSDA").calc_energy(frame)
+    assert result.converged
+    assert abs(result.energy_ha - _REFERENCE[98]) < 1e-8
+
+
+@pytest.mark.parametrize("xc", ["PBE", "unknown"])
+def test_constructor_rejects_unsupported_xc(xc):
+    with pytest.raises(ValueError, match="LSDA"):
+        atv.scf.GKS("STO-3G", xc=xc)
+
+
 @pytest.mark.parametrize("offset, positions", [(0, _HEH), (98, _HEH), (196, _H3)], ids=["rotated", "uks", "h3"])
 def test_calc_fixed_energy_and_complex_potentials(offset, positions):
     z = [2, 1] if positions == _HEH else [1, 1, 1]

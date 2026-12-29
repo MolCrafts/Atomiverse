@@ -129,8 +129,9 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
-``GKS(basis, charge=0, tol=1e-11, max_iter=200)``
-    Molecular noncollinear LSDA, with one electron per spinor. Supply
+``GKS(basis, charge=0, tol=1e-11, max_iter=200, *, xc="LSDA")``
+    Molecular noncollinear DFT with one electron per spinor. The only
+    supported functional is LSDA (Slater exchange and VWN5 correlation). Supply
     ``set_initial_density(P)`` in alpha then beta AO order for a complex
     guess. ``calc_fixed_energy(frame)`` evaluates that guess in Hartree.
     ``calc_energy(frame)`` solves self-consistently. Both expose ``density``,
