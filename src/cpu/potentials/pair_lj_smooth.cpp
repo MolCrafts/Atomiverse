@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu
 {
@@ -54,20 +55,35 @@ struct PairLJSmooth::Kernel
     [[nodiscard]] int row(int /*unused*/) const { return 0; }
     [[nodiscard]] bool skip(int /*unused*/) const { return pair.epsilon() == 0; }
 
-    md::PairTerm operator()(int /*unused*/, const md::PairSite& p, const md::PairChunk& /*unused*/) const
+    // Evaluate both laws in batches on the compacted half list. Clamp the
+    // unused shell lanes to the join so a narrow shell never extrapolates
+    // deep into the core. PairLoop scatters and sums in neighbor order.
+    void prepare(int /*unused*/, const double* r2, int count, md::PairChunk& chunk) const
+        requires Smooth
+    {
+        using B = xsimd::batch<double>;
+        const B inner_sq(pair.inner_sq_);
+        const B quadratic(pair.quadratic_);
+        for (int k = 0; k < count; k += B::size)
+        {
+            const B rr = B::load_aligned(r2 + k);
+            const auto shell = rr >= inner_sq;
+            const auto core = pair.lj_.raw(rr, B(0.), B(0.));
+            const B r = xsimd::sqrt(xsimd::max(rr, inner_sq));
+            const B dr = B(pair.pair_cutoff()) - r;
+            const B y = dr * B(pair.inv_width_);
+            const B linear = B(pair.cubic_) * y;
+            const B force = y * y * (quadratic + linear) / r;
+            const B energy = B(pair.shell_offset_) + dr * y * y * (quadratic / B(3.) + linear / B(4.));
+            xsimd::select(shell, force, core.fpair).store_aligned(chunk.a + k);
+            xsimd::select(shell, energy, core.energy).store_aligned(chunk.b + k);
+        }
+    }
+
+    md::PairTerm operator()(int /*unused*/, const md::PairSite& p, const md::PairChunk& chunk) const
     {
         if constexpr (Smooth)
-        {
-            if (p.r2 >= pair.inner_sq_)
-            {
-                const double r = std::sqrt(p.r2);
-                const double dr = pair.pair_cutoff() - r;
-                const double y = dr * pair.inv_width_;
-                const double linear = pair.cubic_ * y;
-                return {y * y * (pair.quadratic_ + linear) / r,
-                        pair.shell_offset_ + dr * y * y * (pair.quadratic_ / 3 + linear / 4)};
-            }
-        }
+            return {chunk.a[p.k], chunk.b[p.k]};
         const auto core = pair.lj_.raw(p.r2, 0., 0.);
         return {core.fpair, core.energy};
     }
