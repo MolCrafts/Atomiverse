@@ -35,12 +35,16 @@ inline cpu::Frame pore(int layers)
         frame.span(kAtom_y)[i] = pore_center + y * pore_spacing;
         frame.span(kAtom_z)[i] = (i / count + 0.5) * pore_spacing;
     }
-    std::mt19937_64 rng(37291); // NOLINT(bugprone-random-generator-seed): fixed thermal start
-    std::normal_distribution<double> thermal(0, std::sqrt(0.1));
+    std::minstd_rand rng(37291); // NOLINT(bugprone-random-generator-seed): fixed thermal start
+    // Fixed Box-Muller transform so the input is reproducible across standard libraries.
+    const auto uniform = [&] { return static_cast<double>(rng()) / (std::minstd_rand::max() + 1.0); };
     for (const auto& key : {kAtom_vx, kAtom_vy, kAtom_vz})
     {
         auto v = values(frame, key);
-        std::ranges::generate(v, [&] { return thermal(rng); });
+        std::ranges::generate(v, [&] {
+            const double magnitude = std::sqrt(-0.2 * std::log(uniform()));
+            return magnitude * std::cos(2 * std::numbers::pi * uniform());
+        });
         const double mean = std::accumulate(v.begin(), v.end(), 0.) / static_cast<double>(v.size());
         for (auto& value : v)
             value -= mean;

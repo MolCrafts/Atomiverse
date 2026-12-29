@@ -68,6 +68,9 @@ class FixWallRegion final : public Bias
     [[nodiscard]] auto last_reaction() const noexcept { return reaction_; }
 
   private:
+    template <int Axis>
+    void apply(const LaunchContext& ctx);
+
     std::array<double, 3> center_;
     double radius_, sign_, epsilon_, cutoff_;
     std::optional<int> axis_, group_mask_;

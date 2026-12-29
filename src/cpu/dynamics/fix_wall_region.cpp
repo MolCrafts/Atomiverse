@@ -20,11 +20,15 @@ FixWallRegion::FixWallRegion(std::array<double, 3> center, double radius, const 
     if (group_mask && *group_mask <= 0)
         throw std::invalid_argument("FixWallRegion: use a positive group_mask");
     for (double x : center)
+    {
         if (!std::isfinite(x))
             throw std::invalid_argument("FixWallRegion: supply a finite center");
+    }
     for (double x : {radius, epsilon, cutoff})
+    {
         if (!std::isfinite(x) || x <= 0)
             throw std::invalid_argument("FixWallRegion: supply positive finite radius, epsilon and cutoff");
+    }
 }
 
 namespace
@@ -57,6 +61,30 @@ void FixWallRegion::launch(const LaunchContext& ctx)
         reaction_ = {};
         return;
     }
+    if (axis_ == 0)
+    {
+        apply<0>(ctx);
+    }
+    else if (axis_ == 1)
+    {
+        apply<1>(ctx);
+    }
+    else if (axis_ == 2)
+    {
+        apply<2>(ctx);
+    }
+    else
+    {
+        apply<3>(ctx);
+    }
+}
+
+// Each projection streams just its radial columns. Axis 3 keeps all three.
+template <int Axis>
+void FixWallRegion::apply(const LaunchContext& ctx)
+{
+    auto& f = ctx.frame;
+    const int n = owned_count(ctx);
     const auto* masks = group_mask_ ? f.span(kAtomGroupMask).data() : nullptr;
     const auto* x = f.span(kAtom_x).data();
     const auto* y = f.span(kAtom_y).data();
@@ -66,99 +94,99 @@ void FixWallRegion::launch(const LaunchContext& ctx)
     const double margin = 8 * std::numeric_limits<double>::epsilon();
     const double limit = edge * edge * (1 + sign_ * margin);
 
-    auto apply = [&]<int Axis>() {
-        const auto radial = [&](int i) -> std::array<double, 3> {
-            return {Axis == 0 ? 0. : x[i] - center_[0], Axis == 1 ? 0. : y[i] - center_[1],
-                    Axis == 2 ? 0. : z[i] - center_[2]};
-        };
-        // Validate every selected row before writing. Resolve near-equality in length units.
-        int bad = n;
+    const auto radial = [&](int i) -> std::array<double, 3> {
+        return {Axis == 0 ? 0. : x[i] - center_[0], Axis == 1 ? 0. : y[i] - center_[1],
+                Axis == 2 ? 0. : z[i] - center_[2]};
+    };
+    // Validate every selected row before writing. Resolve near-equality in length units.
+    int bad = n;
 #pragma omp parallel for schedule(static) if (n >= 1024) reduction(min : bad)
-        for (int i = 0; i < n; ++i)
+    for (int i = 0; i < n; ++i)
+    {
+        if (masks && masks[i] < 0)
         {
-            if (masks && masks[i] < 0)
-            {
-                bad = std::min(bad, i);
-                continue;
-            }
-            if (masks && !(masks[i] & *group_mask_))
-                continue;
-            const double r2 = norm_squared(radial(i));
-            if (!std::isfinite(r2) ||
-                (sign_ * (r2 - surface) <= margin * surface && sign_ * (std::sqrt(r2) - radius_) <= 0))
-                bad = std::min(bad, i);
+            bad = std::min(bad, i);
+            continue;
         }
-        if (bad < n)
-        {
-            if (masks && masks[bad] < 0)
-                throw std::invalid_argument("FixWallRegion: supply nonnegative atoms.group_mask");
-            throw std::runtime_error("FixWallRegion: keep atom " + std::to_string(bad) + " strictly on side " + side());
-        }
-        auto* fx = ctx.forces_requested ? f.span(kAtom_fx).data() : nullptr;
-        auto* fy = ctx.forces_requested ? f.span(kAtom_fy).data() : nullptr;
-        auto* fz = ctx.forces_requested ? f.span(kAtom_fz).data() : nullptr;
-        double energy = 0, rx = 0, ry = 0, rz = 0;
-        double xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;
+        if (masks && !(masks[i] & *group_mask_))
+            continue;
+        const double r2 = norm_squared(radial(i));
+        if (!std::isfinite(r2) ||
+            (sign_ * (r2 - surface) <= margin * surface && sign_ * (std::sqrt(r2) - radius_) <= 0))
+            bad = std::min(bad, i);
+    }
+    if (bad < n)
+    {
+        if (masks && masks[bad] < 0)
+            throw std::invalid_argument("FixWallRegion: supply nonnegative atoms.group_mask");
+        throw std::runtime_error("FixWallRegion: keep atom " + std::to_string(bad) + " strictly on side " + side());
+    }
+    auto* fx = ctx.forces_requested ? f.span(kAtom_fx).data() : nullptr;
+    auto* fy = ctx.forces_requested ? f.span(kAtom_fy).data() : nullptr;
+    auto* fz = ctx.forces_requested ? f.span(kAtom_fz).data() : nullptr;
+    double energy = 0;
+    double rx = 0;
+    double ry = 0;
+    double rz = 0;
+    double xx = 0;
+    double yy = 0;
+    double zz = 0;
+    double xy = 0;
+    double xz = 0;
+    double yz = 0;
 #pragma omp parallel for schedule(static) if (n >= 1024) reduction(+ : energy, rx, ry, rz, xx, yy, zz, xy, xz, yz)
-        for (int i = 0; i < n; ++i)
+    for (int i = 0; i < n; ++i)
+    {
+        if (masks && !(masks[i] & *group_mask_))
+            continue;
+        const auto q = radial(i);
+        const double r2 = norm_squared(q);
+        if (r2 == 0 || sign_ * (r2 - limit) > 0)
+            continue;
+        const double rho = std::sqrt(r2);
+        const double d = sign_ * (rho - radius_);
+        if (d >= cutoff_)
+            continue;
+        // grad d = sign q/rho. The wall-to-atom displacement is d grad d.
+        const double h = cutoff_ - d;
+        const double normal = sign_ / rho;
+        const double scale = 2 * epsilon_ * h * normal;
+        const double a = scale * q[0];
+        const double b = scale * q[1];
+        const double c = scale * q[2];
+        if (fx)
         {
-            if (masks && !(masks[i] & *group_mask_))
-                continue;
-            const auto q = radial(i);
-            const double r2 = norm_squared(q);
-            if (r2 == 0 || sign_ * (r2 - limit) > 0)
-                continue;
-            const double rho = std::sqrt(r2);
-            const double d = sign_ * (rho - radius_);
-            if (d >= cutoff_)
-                continue;
-            // grad d = sign q/rho. The wall-to-atom displacement is d grad d.
-            const double h = cutoff_ - d;
-            const double normal = sign_ / rho;
-            const double scale = 2 * epsilon_ * h * normal;
-            const double a = scale * q[0], b = scale * q[1], c = scale * q[2];
-            if (fx)
-            {
-                fx[i] += a;
-                fy[i] += b;
-                fz[i] += c;
-            }
-            energy += epsilon_ * h * h;
-            rx -= a;
-            ry -= b;
-            rz -= c;
-            if (ctx.stress_requested)
-            {
-                const double t = d * normal;
-                xx += a * q[0] * t;
-                yy += b * q[1] * t;
-                zz += c * q[2] * t;
-                xy += a * q[1] * t;
-                xz += a * q[2] * t;
-                yz += b * q[2] * t;
-            }
+            fx[i] += a;
+            fy[i] += b;
+            fz[i] += c;
         }
-        f.meta.get(kEnergy) += energy;
+        energy += epsilon_ * h * h;
+        rx -= a;
+        ry -= b;
+        rz -= c;
         if (ctx.stress_requested)
         {
-            auto& w = f.meta.get(kStress);
-            w[0] += xx;
-            w[1] += yy;
-            w[2] += zz;
-            w[3] += xy;
-            w[4] += xz;
-            w[5] += yz;
+            const double t = d * normal;
+            xx += a * q[0] * t;
+            yy += b * q[1] * t;
+            zz += c * q[2] * t;
+            xy += a * q[1] * t;
+            xz += a * q[2] * t;
+            yz += b * q[2] * t;
         }
-        energy_ = energy;
-        reaction_ = {rx, ry, rz};
-    };
-    if (axis_ == 0)
-        apply.operator()<0>();
-    else if (axis_ == 1)
-        apply.operator()<1>();
-    else if (axis_ == 2)
-        apply.operator()<2>();
-    else
-        apply.operator()<3>();
+    }
+    f.meta.get(kEnergy) += energy;
+    if (ctx.stress_requested)
+    {
+        auto& w = f.meta.get(kStress);
+        w[0] += xx;
+        w[1] += yy;
+        w[2] += zz;
+        w[3] += xy;
+        w[4] += xz;
+        w[5] += yz;
+    }
+    energy_ = energy;
+    reaction_ = {rx, ry, rz};
 }
 } // namespace ATV::cpu::md

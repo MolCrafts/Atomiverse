@@ -21,6 +21,7 @@ TEST(FixWallRegion, LaunchAddsOnlyRequestedOwnedContributions)
     cpu::Context ctx;
     FixWallRegion wall({10, 10, 10}, 3.5, "in", 2.5, 2);
     for (bool forces : {false, true})
+    {
         for (bool stress : {false, true})
         {
             cpu::Frame f(2);
@@ -47,6 +48,7 @@ TEST(FixWallRegion, LaunchAddsOnlyRequestedOwnedContributions)
             for (int k = 0; k < 6; ++k)
                 EXPECT_NEAR(w[k], 3 + (stress ? virial[k] : 0), 1e-10);
         }
+    }
 }
 
 TEST(FixWallRegion, ConstructorRejectsInvalidParameters)
