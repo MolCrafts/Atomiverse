@@ -272,13 +272,15 @@ void pulay(std::span<const CMat> fock, std::span<const CMat> error, CMat& out)
     if (cxxlapack::gesv<int>(n, 1, matrix, n, pivots, rhs, n) != 0 ||
         !std::all_of(rhs, rhs + m, [](double x) { return std::isfinite(x); }))
     {
-        std::copy(fock.back().begin(), fock.back().end(), out.begin());
+        std::ranges::copy(fock.back(), out.begin());
         return;
     }
     out.fill(0.);
     for (int i = 0; i < m; ++i)
+    {
         for (std::size_t k = 0; k < out.size(); ++k)
             out.data()[k] += rhs[i] * fock[i].data()[k];
+    }
     hermitize(out);
 }
 
@@ -335,7 +337,9 @@ void HermitianDiis::next(CMat& fock, const CMat& density, const CMat& overlap)
         std::ranges::rotate(error_, error_.begin() + 1);
     }
     else
+    {
         ++count_;
+    }
 
     // Use the incoming history slot as scratch for FP and SP before storing
     // the raw Fock. BLAS sees transposed row-major matrices, so reverse A,B.
@@ -351,7 +355,7 @@ void HermitianDiis::next(CMat& fock, const CMat& density, const CMat& overlap)
     product(saved, overlap, error, one, zero);
     product(overlap, density, saved, one, zero);
     product(saved, fock, error, minus_one, one);
-    std::copy(fock.begin(), fock.end(), saved.begin());
+    std::ranges::copy(fock, saved.begin());
     if (count_ > 1)
         pulay(std::span(fock_).first(count_), std::span(error_).first(count_), fock);
 }
@@ -555,7 +559,7 @@ struct ComplexGhfCycle
                /*compute_pvp=*/x2c),
           // Budget at most one CDIIS history for reuse across Fock builds.
           // Each pair holds two complex (2n x 2n) matrices for n spatial AOs.
-          jk(pack.view(), HermitianDiis::window * 2 * 4 * sizeof(Cplx) * pack.S.size())
+          jk(pack.view(), sizeof(Cplx) * HermitianDiis::window * 2 * 4 * pack.S.size())
     {
         n_elec = pack.n_electrons;
         const int nao = pack.n_basis;
