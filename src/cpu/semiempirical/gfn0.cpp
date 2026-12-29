@@ -61,7 +61,7 @@ constexpr double kOverlapExponent = 80.0;
 struct Contraction
 {
     Shell shell;
-    double extent;
+    double extent = 0;
 };
 
 struct Gfn0Shell
@@ -373,6 +373,31 @@ double srb_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     return esrb;
 }
 
+// Assembly and response must use the same shell pairs, radial factors
+// and primitive screening. Each row visits earlier centres only.
+template <class Visit>
+void shell_pairs(const std::vector<const Gfn0Element*>& el, const std::vector<Grad3>& xyz,
+                 std::span<const Gfn0Shell> shells, int i, Visit visit)
+{
+    const auto& u = shells[i];
+    const auto& a = u.contraction->shell;
+    for (int j = 0; j < i; ++j)
+    {
+        const auto& v = shells[j];
+        if (u.atom == v.atom)
+            continue;
+        double d[3];
+        const double r = internal::distance(xyz[u.atom], xyz[v.atom], d);
+        if (r * r > u.contraction->extent + v.contraction->extent)
+            continue;
+        const auto& b = v.contraction->shell;
+        const ShellOverlap overlap(a, b, r * r, kOverlapExponent);
+        const ShellPolynomial poly(a, b, r);
+        const double km = internal::hamiltonian_scale(u, v, el[u.atom]->en_ham - el[v.atom]->en_ham);
+        visit(v, overlap, poly, km, d, r);
+    }
+}
+
 double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<Grad3>& xyz, int n_at,
                   std::span<const Gfn0Shell> shells, int nao, internal::Gfn0Filling filling, bool want_grad,
                   const std::vector<Grad3>& dcndr, const Workspace& work, std::vector<Grad3>& g)
@@ -393,32 +418,23 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
             S(mu, mu) = 1;
             H(mu, mu) = u.level;
         }
-        for (int j = 0; j < i; ++j)
-        {
-            const auto& v = shells[j];
-            if (u.atom == v.atom)
-                continue;
-            double d[3];
-            const double r = internal::distance(xyz[u.atom], xyz[v.atom], d);
-            if (r * r > u.contraction->extent + v.contraction->extent)
-                continue;
-            const auto& b = v.contraction->shell;
-            const ShellOverlap overlap(a, b, r * r, kOverlapExponent);
-            const ShellPolynomial poly(a, b, r);
-            const double km = internal::hamiltonian_scale(u, v, el[u.atom]->en_ham - el[v.atom]->en_ham);
-            const double h = 0.5 * km * (u.level + v.level) * poly.a * poly.b;
-            for (int t = 0; t < b.nao; ++t)
-            {
-                const int nu = v.ao0 + t;
-                for (int m = 0; m < a.nao; ++m)
-                {
-                    const int mu = u.ao0 + m;
-                    const double sij = overlap.value(m, t, d);
-                    S(mu, nu) = S(nu, mu) = sij;
-                    H(mu, nu) = H(nu, mu) = h * sij;
-                }
-            }
-        }
+        shell_pairs(el, xyz, shells, i,
+                    [&](const Gfn0Shell& v, const ShellOverlap& overlap, const ShellPolynomial& poly, double km,
+                        const double* d, double /*r*/) {
+                        const auto& b = v.contraction->shell;
+                        const double h = 0.5 * km * (u.level + v.level) * poly.a * poly.b;
+                        for (int t = 0; t < b.nao; ++t)
+                        {
+                            const int nu = v.ao0 + t;
+                            for (int m = 0; m < a.nao; ++m)
+                            {
+                                const int mu = u.ao0 + m;
+                                const double sij = overlap.value(m, t, d);
+                                S(mu, nu) = S(nu, mu) = sij;
+                                H(mu, nu) = H(nu, mu) = h * sij;
+                            }
+                        }
+                    });
     }
     linalg::GeneralizedEigenSolver solver(nao);
     solver.solve(H, S);
@@ -475,51 +491,42 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
         double population = 0;
         for (int m = 0; m < a.nao; ++m)
             population += P(u.ao0 + m, u.ao0 + m) * kXtbEvInHartree;
-        for (int j = 0; j < i; ++j)
-        {
-            const auto& v = shells[j];
-            if (u.atom == v.atom)
-                continue;
-            double d[3];
-            const double r = internal::distance(xyz[u.atom], xyz[v.atom], d);
-            if (r * r > u.contraction->extent + v.contraction->extent)
-                continue;
-            const auto& b = v.contraction->shell;
-            const ShellOverlap overlap(a, b, r * r, kOverlapExponent);
-            const ShellPolynomial poly(a, b, r);
-            const double km = internal::hamiltonian_scale(u, v, el[u.atom]->en_ham - el[v.atom]->en_ham);
-            const double hav = 0.5 * km * (u.level + v.level);
-            const double h = hav * poly.a * poly.b;
-            Grad3 pair{};
-            double ps = 0;
-            for (int t = 0; t < b.nao; ++t)
-            {
-                const int nu = v.ao0 + t;
-                for (int m = 0; m < a.nao; ++m)
-                {
-                    const int mu = u.ao0 + m;
-                    double ds[3];
-                    const double sij = overlap.value(m, t, d, ds);
-                    const double pij = P(mu, nu) * kXtbEvInHartree;
-                    ps += pij * sij;
-                    const double slope = 2 * (h * pij - W(mu, nu));
-                    for (int k = 0; k < 3; ++k)
-                        pair[k] += slope * ds[k];
-                }
-            }
-            // Differentiate the polynomial directly, including at its zeros.
-            const double radial = 2 * hav * ps * poly.slope / r;
-            for (int k = 0; k < 3; ++k)
-            {
-                const double component = pair[k] + radial * d[k];
-                direct[3 * u.atom + k] += component;
-                direct[3 * v.atom + k] -= component;
-            }
-            const double weight = km * poly.a * poly.b * ps;
-            population += weight;
-            dHdcn[v.atom] += weight * v.dcn;
-            dHdq[v.atom] += weight * v.dq;
-        }
+        shell_pairs(el, xyz, shells, i,
+                    [&](const Gfn0Shell& v, const ShellOverlap& overlap, const ShellPolynomial& poly, double km,
+                        const double* d, double r) {
+                        const auto& b = v.contraction->shell;
+                        const double hav = 0.5 * km * (u.level + v.level);
+                        const double h = hav * poly.a * poly.b;
+                        Grad3 pair{};
+                        double ps = 0;
+                        for (int t = 0; t < b.nao; ++t)
+                        {
+                            const int nu = v.ao0 + t;
+                            for (int m = 0; m < a.nao; ++m)
+                            {
+                                const int mu = u.ao0 + m;
+                                double ds[3];
+                                const double sij = overlap.value(m, t, d, ds);
+                                const double pij = P(mu, nu) * kXtbEvInHartree;
+                                ps += pij * sij;
+                                const double slope = 2 * (h * pij - W(mu, nu));
+                                for (int k = 0; k < 3; ++k)
+                                    pair[k] += slope * ds[k];
+                            }
+                        }
+                        // Differentiate the polynomial directly, including at its zeros.
+                        const double radial = 2 * hav * ps * poly.slope / r;
+                        for (int k = 0; k < 3; ++k)
+                        {
+                            const double component = pair[k] + radial * d[k];
+                            direct[3 * u.atom + k] += component;
+                            direct[3 * v.atom + k] -= component;
+                        }
+                        const double weight = km * poly.a * poly.b * ps;
+                        population += weight;
+                        dHdcn[v.atom] += weight * v.dcn;
+                        dHdq[v.atom] += weight * v.dq;
+                    });
         dHdcn[u.atom] += population * u.dcn;
         dHdq[u.atom] += population * u.dq;
     }
