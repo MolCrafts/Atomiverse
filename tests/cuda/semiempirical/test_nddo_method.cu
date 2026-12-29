@@ -40,16 +40,19 @@ TEST(NddoMethod, LastResultsAreEmptyBeforeASolve)
     EXPECT_EQ(method.last_scc_iterations(), 0);
 }
 
-TEST(NddoMethod, LastEnergyUsesFrameUnits)
+TEST(NddoMethod, LastEnergyUsesFrameUnitsOrCalcEnergyRefusesReducedStorage)
 {
-    if constexpr (ATV::cuda::kPrecisionMode != ATV::cuda::PrecisionMode::Double ||
-                  !std::is_same_v<ATV::StorageReal, double>)
-        GTEST_SKIP() << "CUDA NDDO needs FP64 Frame storage";
     auto metal = atv_test::semiempirical::make_water();
     metal.box = {}; // the CUDA methods take isolated molecules only
     ATV::units::annotate(metal, "metal");
     auto real = ATV::units::convert(metal, "real");
     PM3 method;
+    if constexpr (ATV::cuda::kPrecisionMode != ATV::cuda::PrecisionMode::Double ||
+                  !std::is_same_v<ATV::StorageReal, double>)
+    {
+        EXPECT_THROW(method.calc_energy(metal), std::invalid_argument);
+        return;
+    }
     method.calc_energy(metal);
     const double ev = method.last_energy();
     EXPECT_DOUBLE_EQ(ev, metal.meta.get(ATV::kEnergy));
