@@ -319,7 +319,7 @@ TEST(MD, RunRejectsSecondLiveMotionForSameType)
     struct Duplicate : cpu::md::FixMove
     {
         using FixMove::FixMove;
-        void build(const cpu::BuildContext&) override { ADD_FAILURE() << "Duplicate motion reached build"; }
+        void build(const cpu::BuildContext& /*ctx*/) override { ADD_FAILURE() << "Duplicate motion reached build"; }
     };
     sim.set_observer(Duplicate{0, 1, 0, 0});
     EXPECT_THROW(sim.run(frame, 1), std::invalid_argument);
