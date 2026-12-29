@@ -673,6 +673,8 @@ PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std
     return compact;
 }
 
+bool is_gamma_only(const PWKMesh& mesh) { return mesh.gv_k.size() == 1 && mesh.gv_k.front().kvec.norm_squared() == 0; }
+
 void seed_strained_spin_density(const PWSetup& reference, PWDensityView density, const PWSetup& strained,
                                 PWWorkspace& ws)
 {
