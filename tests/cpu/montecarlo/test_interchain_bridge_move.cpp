@@ -158,7 +158,9 @@ TEST_F(InterchainBridgeTest, LaunchReversesMixedOwnershipAndPeriodicShells)
     for (int i = 0; i < 16; ++i)
     {
         if (i % 8 != 3 && i % 8 != 4)
+        {
             EXPECT_EQ((polymer_point(frame, i) - polymer_point(before, i)).norm(), 0);
+        }
         for (int d = 0; d < 3; ++d)
             ASSERT_EQ(frame.span(kAtom_nspecial)(i, d), rebuilt.span(kAtom_nspecial)(i, d));
         for (int j = 0; j < rebuilt.span(kAtom_nspecial)(i, 2); ++j)
