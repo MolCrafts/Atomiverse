@@ -294,7 +294,7 @@ void bind_semiempirical(nb::module_& m)
 
     nb::class_<GFN0, cpu::Component> gfn0(
         m, "GFN0",
-        "Non-SCC GFN0-xTB for isolated H/C/N/O molecules with restricted "
+        "Non-SCC GFN0-xTB for isolated H/C/N/O/P/S molecules with restricted "
         "integer occupations at 0 K. Set multiplicity to one plus the number of unpaired electrons. Every evaluation "
         "replaces the atom charges with Hamiltonian EEQ charges (e).");
     gfn0.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
