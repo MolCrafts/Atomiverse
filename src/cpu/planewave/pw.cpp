@@ -1028,8 +1028,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     std::unique_ptr<internal::TsDispersion> ts;
     if (const auto* model = std::get_if<ATV::pw::TS>(&dispersion()))
     {
-        if (use_smear && smearing() != electronic::Smearing::fermi_dirac)
-            throw std::invalid_argument("PW TS requires fixed or Fermi-Dirac occupations");
         ws.ts_local_G.resize(prob.V_loc_G.size());
         result_.ts_volumes.reserve(frame.nlocal());
         result_.ts_ratios.reserve(frame.nlocal());

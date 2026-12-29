@@ -122,8 +122,8 @@ def test_calc_energy_and_cached_derivatives(silicon, case, enabled):
 
 
 @pytest.mark.parametrize("smearing", ["gaussian", "methfessel_paxton"])
-def test_calc_energy_rejects_unsupported_ts_occupations(silicon, smearing):
-    pw = _method(silicon, "rfix-g", True)
-    pw.set_smearing(smearing, width_ry=0.02)
+def test_set_smearing_preserves_ts_occupations_on_error(silicon, smearing):
+    pw = _method(silicon, "rfd-g", True)
     with pytest.raises(ValueError, match="TS requires fixed or Fermi-Dirac"):
-        pw.calc_energy(_cell("rfix-g"))
+        pw.set_smearing(smearing, width_ry=0.03, order=2)
+    assert (pw.smearing, pw.degauss, pw.mp_order) == ("fermi_dirac", 0.02, 1)

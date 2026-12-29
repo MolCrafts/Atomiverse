@@ -35,15 +35,18 @@ ATV_PERF_CASE(s, {"pw.si-ts-kpoints-cpu",
     method.set_mixing(0.25);
     method.build(frame);
     // calc_energy always starts a new SCF, even on an unchanged frame.
-    s.set_timed("driver", method.plan().node_name(), "");
-    const auto solve = [&] {
-        const auto& result = method.calc_energy(frame);
-        pw_si::require(result, "pw.si-ts-kpoints-cpu");
-        if (!(result.ts_energy_ha < 0) || result.n_kpts != 2)
-            throw std::runtime_error("expected TS dispersion on two k points");
+    constexpr auto solve = [](cpu::pw::PW& pw, cpu::Frame& cell, BigInt steps) {
+        for (BigInt i = 0; i < steps; ++i)
+        {
+            const auto& result = pw.calc_energy(cell);
+            pw_si::require(result, "pw.si-ts-kpoints-cpu");
+            if (!(result.ts_energy_ha < 0) || result.n_kpts != 2)
+                throw std::runtime_error("expected TS dispersion on two k points");
+        }
     };
-    s.warmup(solve);
-    s.measure(1, "call", solve);
+    Timer<cpu::pw::PW, solve> timer(s, method, frame, 1);
+    timer.warmup();
+    timer.measure();
     const auto& last = method.last_result();
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("bands", 2 * frame.nlocal(), "count");

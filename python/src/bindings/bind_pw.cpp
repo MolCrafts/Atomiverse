@@ -330,8 +330,9 @@ void bind_method(nb::module_& m, const char* name)
             .def_prop_ro("rounded_pw92", &PW::rounded_pw92,
                          "Use the published PW92 rounding in PBE-family correlation "
                          "(default False). Spin-polarized MP1 with PBE, PBEsol, "
-                         "RevPBE or RPBE always uses it. With fixed or Gaussian spin occupations, "
-                         "True also selects the signed spin endpoint.");
+                         "RevPBE or RPBE always uses it. For these four functionals, True also "
+                         "retains signed spin densities with fixed or Gaussian occupations. "
+                         "PW86PBE accepts rounding but still projects negative spin densities to zero.");
     }
     else
     {
@@ -436,7 +437,7 @@ void bind_method(nb::module_& m, const char* name)
             "occupations; 'fermi_dirac', 'methfessel_paxton' and 'gaussian' "
             "spread them over a window of width_ry > 0 [Ry] around the Fermi "
             "level, which is what lets a metal converge on a finite k-mesh. "
-            "PAW accepts only 'none' and 'fermi_dirac'. An unknown name raises ValueError listing the four.\n\n"
+            "PAW and TS accept only 'none' and 'fermi_dirac'. An unknown name raises ValueError listing the four.\n\n"
             "order is the Methfessel-Paxton expansion order, read only by "
             "that kind. At order 1, collinear LSDA, PBE, PBEsol, RevPBE and "
             "RPBE retain signed densities. Local polarization is clipped. "
