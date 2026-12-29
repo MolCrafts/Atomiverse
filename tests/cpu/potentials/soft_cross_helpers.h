@@ -74,11 +74,15 @@ void expect_sorted_groups(Pair soft, double hard_energy)
     // Tags [3, 1, 2]. Only tags 1 and 2, now two units apart in rows 1 and 2, interact.
     ASSERT_TRUE(cpu::md::sort_owned_atoms(frame, 3, 1));
     ASSERT_EQ(frame.span(kAtom_tag)[0], 3);
+    ASSERT_EQ(frame.span(kAtom_tag)[1], 1);
+    ASSERT_EQ(frame.span(kAtom_tag)[2], 2);
     EXPECT_EQ(frame.span(cpu::kAtomGroupMask)[0], 2);
     EXPECT_EQ(frame.span(cpu::kAtomGroupMask)[1], 1);
     EXPECT_EQ(frame.span(cpu::kAtomGroupMask)[2], 1);
     soft.launch({ctx, frame, 0, 0});
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[0], 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], 0);
     EXPECT_NEAR(frame.meta.get(kEnergy), hard_energy, 1e-12);
 }
 

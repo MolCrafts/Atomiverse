@@ -351,5 +351,7 @@ TEST(PairLJSoft, InvalidateInputsRejectsChangedGroupLabels)
 
 TEST(PairLJSoft, LaunchKeepsHardPairAfterSpatialSort)
 {
-    // Shifted LJ with unit epsilon and sigma at r = 2 and cutoff 3.\n    const double energy = 4 * (1.0 / 4096 - 1.0 / 64 - 1.0 / 531441 + 1.0 / 729);\n    pot_test::expect_sorted_groups(cpu::PairLJSoft{1, 1, 3, 0.5, 1, true}, energy);
+    // Shifted LJ with unit epsilon and sigma at r = 2 and cutoff 3.
+    const double energy = 4 * (1.0 / 4096 - 1.0 / 64 - 1.0 / 531441 + 1.0 / 729);
+    pot_test::expect_sorted_groups(cpu::PairLJSoft{1, 1, 3, 0.5, 1, true}, energy);
 }

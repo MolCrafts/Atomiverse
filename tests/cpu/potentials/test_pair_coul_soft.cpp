@@ -181,5 +181,6 @@ TEST(PairCoulSoft, InvalidateInputsRejectsChangedGroupLabels)
 
 TEST(PairCoulSoft, LaunchKeepsHardPairAfterSpatialSort)
 {
-    // Shifted Coulomb with unit charges and cutoff 3 in reduced units.\n    pot_test::expect_sorted_groups(cpu::PairCoulSoft{3, 1, 0.5, 1, true}, 0.5 - 1.0 / 3);
+    // Shifted Coulomb with unit charges and cutoff 3 in reduced units.
+    pot_test::expect_sorted_groups(cpu::PairCoulSoft{3, 1, 0.5, 1, true}, 0.5 - 1.0 / 3);
 }
