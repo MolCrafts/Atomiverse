@@ -1659,6 +1659,18 @@ def rigid_nvt_samples(rotation):
         yield rb.rotational_energy if rotation else rb.translational_energy
 
 
+class UksLsdaHessian(Case):
+    name = "uks-lsda-hessian"
+    needs = (_HF,)
+
+    def translation_residual(self):
+        ks = atv.scf.UKS("STO-3G", 9, 7, "LSDA", max_iter=200)
+        ks.set_init_guess("minao")
+        ks.set_convergence(1e-11, 1e-9)
+        h = atv.scf.Hessian(ks).run(_oxygen().frame())
+        return abs(h[:, :3] + h[:, 3:]), 1e-7, "eV/A^2"
+
+
 class PolarSpectrum(Case):
     name = "phonon-polar-splitting"
     needs = ("ATV_BUILD_VIB",)

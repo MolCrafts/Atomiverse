@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, ElasticVibration, PolarSpectrum, cases, method
+from catalog import FORCE, Case, ElasticVibration, PolarSpectrum, UksLsdaHessian, cases, method
 from systems import MASS, System, argon_crystal, chain, water
 
 
@@ -94,6 +94,7 @@ class Curvature(Case):
 
 ROWS = [
     PolarSpectrum(),
+    UksLsdaHessian(),
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),

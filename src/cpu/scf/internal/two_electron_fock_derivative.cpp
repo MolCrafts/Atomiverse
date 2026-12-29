@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
+#include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 
@@ -14,6 +15,77 @@
 
 namespace ATV::cpu::scf
 {
+
+namespace
+{
+// For J alone each canonical quartet updates two symmetric blocks. A
+// diagonal shell pair contains both AO orders, a distinct pair only one.
+void coulomb_derivative(xt::xtensor<double, 4>& f, const internal::IntegralView& pack, const xt::xtensor<double, 2>& p)
+{
+    const ShellBlockPairList list(pack, 1e-15);
+    const native::internal::RysDerivativePairs derivatives(list);
+    const auto& blocks = list.blocks;
+    const int count = static_cast<int>(list.pairs.size());
+#pragma omp parallel
+    {
+        xt::xtensor<double, 4> local = xt::zeros<double>(f.shape());
+        std::vector<double> buffer;
+#pragma omp for schedule(dynamic)
+        for (int left = 0; left < count; ++left)
+        {
+            const auto& bra = list.pairs[left];
+            const auto& a = blocks[bra.si];
+            const auto& b = blocks[bra.sj];
+            for (int right = 0; right <= left; ++right)
+            {
+                const auto& ket = list.pairs[right];
+                const auto& c = blocks[ket.si];
+                const auto& d = blocks[ket.sj];
+                const int stride = a.n_cart * b.n_cart * c.n_cart * d.n_cart;
+                const std::array atoms{pack.shell_atom[a.ao_start], pack.shell_atom[b.ao_start],
+                                       pack.shell_atom[c.ao_start], pack.shell_atom[d.ao_start]};
+                buffer.assign(9 * stride, 0.);
+                derivatives.accumulate_abc(left, right, buffer.data(), buffer.data() + 3 * stride,
+                                           buffer.data() + 6 * stride);
+                for (int u = 0; u < stride; ++u)
+                {
+                    int idx = u;
+                    const int l = d.ao_start + idx % d.n_cart;
+                    idx /= d.n_cart;
+                    const int k = c.ao_start + idx % c.n_cart;
+                    idx /= c.n_cart;
+                    const int j = b.ao_start + idx % b.n_cart;
+                    const int i = a.ao_start + idx / b.n_cart;
+                    // Express center D by translation, including coincident centers.
+                    for (int x = 0; x < 9; ++x)
+                    {
+                        const int atom = atoms[x / 3];
+                        if (atom == atoms[3])
+                            continue;
+                        const double value = buffer[x * stride + u];
+                        const auto update = [&](int m, int n, double scale) {
+                            local(atom, x % 3, m, n) += scale * value;
+                            local(atoms[3], x % 3, m, n) -= scale * value;
+                        };
+                        const double cd = (ket.si == ket.sj ? 1. : 2.) * p(k, l);
+                        update(i, j, cd);
+                        if (bra.si != bra.sj)
+                            update(j, i, cd);
+                        if (left == right)
+                            continue;
+                        const double ab = (bra.si == bra.sj ? 1. : 2.) * p(i, j);
+                        update(k, l, ab);
+                        if (ket.si != ket.sj)
+                            update(l, k, ab);
+                    }
+                }
+            }
+        }
+#pragma omp critical(uks_coulomb_derivative)
+        f += local;
+    }
+}
+} // namespace
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet and its centers
 void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const internal::IntegralView& integrals,
@@ -28,6 +100,11 @@ void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const i
                                     " outside [0, 1]");
     }
 
+    if (alpha_hf == 0.)
+    {
+        coulomb_derivative(dF, integrals, P_total);
+        return;
+    }
     const ShellBlockPairList bpl{integrals, /*thr=*/1e-12};
     const int n_blocks = static_cast<int>(bpl.blocks.size());
 
@@ -121,8 +198,7 @@ void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const i
                                             if (dg == 0.0)
                                                 continue;
                                             dFl(X, ax, i, j) += pj * dg;
-                                            if (alpha_hf != 0.0)
-                                                dFl(X, ax, i, k) -= 0.5 * alpha_hf * pk * dg;
+                                            dFl(X, ax, i, k) -= 0.5 * alpha_hf * pk * dg;
                                         }
                                     }
                                 }

@@ -1,6 +1,6 @@
 /// @file cpu/scf/uks.cpp
 /// @brief UKS constructor defaults and occupation resolution. The nuclear
-///        Hessian is `Hessian<UKS>` (FD of analytic forces). The shared
+///        Hessian is `Hessian<UKS>` (analytic for pure molecular LSDA). The shared
 ///        driver loop lives in mean_field_method.cpp.
 
 #include "atomiverse/cpu/scf/uks.h"

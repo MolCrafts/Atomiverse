@@ -9,6 +9,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/linear_solve.h"
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -333,6 +334,63 @@ struct Orbitals
     }
 };
 
+// For a dense solve, project Q directly as t[g,ai] = phi_a(g) phi_i(g).
+// Form the three independent blocks 2 t_s^T diag(w f_st) t_t once,
+// instead of applying the AO kernel to every unit rotation separately.
+void add_projected_kernel(const Orbitals& mo, const XCGridBasis& basis, const Kernel& kernel, RealMatrix& a)
+{
+    const int n = static_cast<int>(a.shape()[0]);
+    for (const auto& block : basis.blocks)
+    {
+        if (block.ao.empty())
+            continue;
+        const int rows = block.ng;
+        Spins products;
+        int offset = 0;
+        for (int s = 0; s < 2; ++s)
+        {
+            if (!mo.virt[s].size())
+                continue;
+            const auto project = [&](const RealMatrix& c) -> RealMatrix {
+                RealMatrix sub = RealMatrix::from_shape({block.ao.size(), c.shape()[1]});
+                for (std::size_t j = 0; j < c.shape()[1]; ++j)
+                    for (std::size_t i = 0; i < block.ao.size(); ++i)
+                        sub(i, j) = c(block.ao[i], j);
+                return dot(block.phi, sub);
+            };
+            const RealMatrix o = project(mo.occ[s]);
+            const RealMatrix v = project(mo.virt[s]);
+            const auto no = o.shape()[1], nv = v.shape()[1];
+            auto& right = products[s];
+            right.resize({static_cast<std::size_t>(rows), no * nv});
+            for (std::size_t i = 0; i < no; ++i)
+                for (std::size_t j = 0; j < nv; ++j)
+                    for (int g = 0; g < rows; ++g)
+                        right(g, i * nv + j) = o(g, i) * v(g, j);
+            const int width = static_cast<int>(no * nv);
+            RealMatrix weighted = RealMatrix::from_shape(right.shape());
+            int start = 0;
+            for (int t = 0; t <= s; ++t)
+            {
+                const auto& left = products[t];
+                if (!left.size())
+                    continue;
+                const int height = static_cast<int>(left.shape()[1]);
+                for (int j = 0; j < width; ++j)
+                    for (int g = 0; g < rows; ++g)
+                        weighted(g, j) = kernel[block.g0 + g][s + t] * right(g, j);
+                linalg::internal::gemm('T', 'N', height, width, rows, 2., left.data(), rows, weighted.data(), rows, 1.,
+                                       a.data() + offset * n + start, n);
+                start += height;
+            }
+            offset += width;
+        }
+    }
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < i; ++j)
+            a(i, j) = a(j, i);
+}
+
 // Static coupled response (Pople et al., Int. J. Quantum Chem. Symp. 13,
 // 225, 1979). Pack virtual rows contiguously, alpha before beta. In small
 // spaces forming the operator once costs fewer actions than all PCG steps.
@@ -345,11 +403,11 @@ RealMatrix relax(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& basis
         const double bytes = 8. * (8 * mo.p[0].size() + 4 * n + 4 * XCGridBasis::kBlockSize);
         return static_cast<std::size_t>(std::clamp(memory_mb * 5e4 / bytes, 1., static_cast<double>(count)));
     };
-    const auto apply = [&](const RealVector& input) {
+    const auto action = [&](const RealVector& input, const XCGridBasis& tiles) {
         Directions trial(input.size() / n);
         for (std::size_t j = 0; j < trial.size(); ++j)
             trial[j] = mo.trial(input.data() + j * n);
-        const auto induced = response(jk, basis, kernel, trial);
+        const auto induced = response(jk, tiles, kernel, trial);
         RealVector result = RealVector::from_shape({input.size()});
         for (std::size_t j = 0; j < trial.size(); ++j)
             mo.project(induced[j], result.data() + j * n);
@@ -357,6 +415,7 @@ RealMatrix relax(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& basis
             result(k) += mo.gaps[k % n] * input(k);
         return result;
     };
+    const auto apply = [&](const RealVector& input) { return action(input, basis); };
     RealMatrix u = RealMatrix::from_shape(rhs.shape());
     const double min_gap = *std::ranges::min_element(mo.gaps);
     if (min_gap < 1e-3 || (n <= 16 * d && 24. * n * n <= memory_mb * 5e4))
@@ -368,9 +427,10 @@ RealMatrix relax(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& basis
             RealVector columns = xt::zeros<double>({n * width});
             for (std::size_t j = 0; j < width; ++j)
                 columns(j * n + start + j) = 1;
-            const auto values = apply(columns);
+            const auto values = action(columns, XCGridBasis{});
             std::copy_n(values.data(), values.size(), a.data() + start * n);
         }
+        add_projected_kernel(mo, basis, kernel, a);
         u = xt::linalg::solve(a, rhs);
     }
     else

@@ -23,9 +23,11 @@ class UHF;
 
 /// @brief Nuclear Hessian beside a mean-field method. Not a member of it.
 ///
-/// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF. RKS, UKS, and ROHF
-/// differentiate analytic `forces` with `central_difference_nuclear_hessian`;
-/// the closed form for Kohn–Sham is not this path. For `MP2<RHF>`, central
+/// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF. Stationary
+/// all-electron UKS with built-in LSDA, Cartesian functions, direct Coulomb
+/// and no additional interactions solves coupled spin response including
+/// moving-grid derivatives. Other supported UKS references, RKS and ROHF
+/// differentiate analytic forces by central differences. For `MP2<RHF>`, central
 /// differences of all-electron Cartesian MP2 forces use a fresh vacuum
 /// reference at each displacement (±1e-4 Bohr). Active continuum solvation is
 /// rejected before the reference SCF. The bound method retains the undisplaced

@@ -2430,8 +2430,10 @@ void bind_scf(nb::module_& m)
             "run", [](const KsHessian& self, const nb::object& frame) { return self.run(frame, false); },
             nb::arg("frame"),
             "Return the symmetric Cartesian energy Hessian as an independent "
-            "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
-            "differences of analytic forces use a step of 1e-4 Bohr. Only the "
+            "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Pure UKS LSDA "
+            "with direct Coulomb, Cartesian all-electron functions and no external "
+            "terms uses one SCF and analytic moving-grid response. Other supported "
+            "references use central force differences at ±1e-4 Bohr. Only the "
             "reference energy is written to frame.meta['energy']. Raises "
             "RuntimeError if an SCF fails to converge.");
 

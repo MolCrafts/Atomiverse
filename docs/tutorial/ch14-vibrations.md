@@ -484,9 +484,12 @@ Second energy derivatives need orbital response \(U^x\) (CPHF):
 \]
 
 \({}^1(A+B)\) is the same orbital Hessian used in stability analysis and SOSCF.
-`cpu::scf::Hessian<Method>` solves it for `RHF` and `UHF`. For `RKS`, `UKS`,
-`ROHF` and `MP2<RHF>` the same class takes central differences of the analytic
-forces.
+`cpu::scf::Hessian<Method>` solves it for `RHF` and `UHF`. For
+[unrestricted LSDA](methods/scf-uks.md#uks-hessian-o2-sto3g) the two spin
+channels couple through the total Coulomb density and the spin-resolved
+exchange–correlation kernel. Both the quadrature points and their weights
+move with the nuclei. Other supported UKS references, RKS, ROHF and
+`MP2<RHF>` use central differences of analytic forces.
 
 ### Practice
 

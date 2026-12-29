@@ -187,6 +187,8 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                     }
                     const double K_AB = std::exp(-aa * ab / g1 * R2_AB);
                     const double K_CD = std::exp(-ac * ad / g2 * R2_CD);
+                    if (K_AB == 0. || K_CD == 0.)
+                        continue;
                     const double T = rho * PQ2;
                     const double pref =
                         2.0 * std::pow(units::pi, 2.5) / (g1 * g2 * std::sqrt(delta)) * K_AB * K_CD * coeff;
@@ -385,7 +387,8 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                     // vector on axis i; ket indices free
                                     // to +1).
                                     static thread_local std::vector<double> Kbuf;
-                                    Kbuf.assign(static_cast<std::size_t>(2) * 3 * kSideDim * kSideDim * kSideDim, 0.0);
+                                    // Every accessed entry is overwritten for this AO tuple.
+                                    Kbuf.resize(static_cast<std::size_t>(2) * 3 * kSideDim * kSideDim * kSideDim);
                                     const auto Kat = [&](int X, int i, int tau, int nu, int ph) -> double& {
                                         return Kbuf[(
                                             (((static_cast<std::size_t>(X) * 3 + i) * kSideDim + tau) * kSideDim + nu) *
@@ -641,6 +644,9 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
             const int mult = (bra.si == bra.sj ? 1 : 2) * (ket.si == ket.sj ? 1 : 2) * (left == right ? 1 : 2);
             const std::array atoms{atom_of_block(bra.si), atom_of_block(bra.sj), atom_of_block(ket.si),
                                    atom_of_block(ket.sj)};
+            // A rigid displacement of an entire quartet has zero curvature.
+            if (atoms[0] == atoms[1] && atoms[0] == atoms[2] && atoms[0] == atoms[3])
+                continue;
             quartet_second_derivatives(BA, BB, BC, BD, d2buf, R_scratch);
 
             const double* M = d2buf.data();
