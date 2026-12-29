@@ -14,11 +14,15 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/string_view.h>
 #include <nanobind/stl/tuple.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include <stdexcept>
+#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/internal/lj_force_switch.h"
@@ -38,6 +42,7 @@
 #include "atomiverse/cpu/potentials/class2/dihedral_class2.h"
 #include "atomiverse/cpu/potentials/class2/improper_class2.h"
 #include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_soft.h"
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
@@ -106,24 +111,40 @@ void bind_potentials(nb::module_& m)
              nb::arg("special") = Weights{1, 1, 1})
         .def_prop_ro(
             "cutoff", [](const Mie& p) { return p.pair_cutoff(); }, "Largest interaction radius in run length units.");
+    using SDKRow =
+        std::variant<std::tuple<double, double>, std::tuple<double, double, double>,
+                     std::tuple<std::string, double, double>, std::tuple<std::string, double, double, double>>;
     nb::class_<cpu::PairSDK>(m, "PairSDK",
-                             "SDK 9-6 in run units. Supply epsilon, sigma, cutoff or a complete "
-                             "zero-based {(i,j): [epsilon, sigma, optional cutoff]} table and "
-                             "cutoff. "
-                             "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and "
-                             "1-4 pairs.")
+                             "SDK wells in run units. Supply epsilon, sigma, cutoff for 9-6 or a complete "
+                             "zero-based {(i,j): (label, epsilon, sigma[, cutoff])} table and default cutoff. "
+                             "Choose lj9_6, lj12_4, lj12_5 or lj12_6 per row. Omitting the label selects lj9_6. "
+                             "Shift subtracts the cutoff energy. Special weights scale energy, force and virial "
+                             "for bonded 1-2, 1-3 and 1-4 pairs.")
         .def(nb::init<double, double, double, bool, Weights>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
              nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
-        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, bool, Weights>(),
-             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(
+            "__init__",
+            [](cpu::PairSDK* self, const std::map<std::pair<int, int>, SDKRow>& coeffs, double cutoff, bool shift,
+               Weights special) {
+                using Coefficient = cpu::PairSDK::Coefficient;
+                std::map<std::pair<int, int>, Coefficient> table;
+                for (const auto& [key, row] : coeffs)
+                {
+                    table.emplace(
+                        key,
+                        std::visit([](const auto& values) { return std::make_from_tuple<Coefficient>(values); }, row));
+                }
+                new (self) cpu::PairSDK(table, cutoff, shift, special);
+            },
+            nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
         .def_prop_ro(
             "cutoff", [](const cpu::PairSDK& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
     using SW = cpu::StillingerWeber;
     nb::class_<SW>(m, "StillingerWeber",
-                   "Stillinger-Weber for Evaluate in metal units. Si treats all atoms as "
+                   "Stillinger-Weber for Evaluate, MD and Phonon in metal units. Si treats all atoms as "
                    "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
-                   "Set threebody=False for the pair term alone.")
+                   "Set threebody=False for the pair term alone. Phonon masses require Z=1..18.")
         .def(
             "__init__",
             [](SW* self, const std::string& name, bool threebody) {
@@ -321,6 +342,31 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<std::vector<LJTypeCoeff>, double, double, std::array<double, 3>, std::array<double, 3>, bool>(),
              nb::arg("rows"), nb::arg("alpha"), nb::arg("cutoff"), nb::arg("lj_weights"), nb::arg("coul_weights"),
              nb::arg("tail"));
+    using Soft = cpu::PairLJClass2Soft;
+    nb::class_<Soft, cpu::Component>(
+        m, "PairLJClass2Soft",
+        "Soft-core class-II 9-6 pair. Epsilon is the well depth and sigma the minimum distance at full coupling, "
+        "in run units. Use lambda_ in [0,1] or {(i,j): [epsilon, sigma, lambda, optional cutoff]} with diagonals "
+        "from type zero. Missing cross pairs mix by sixth powers and require equal couplings. "
+        "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and 1-4 pairs.")
+        .def(nb::init<double, double, double, double, double, double, bool, Weights>(), nb::arg("epsilon"),
+             nb::arg("sigma"), nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 2., nb::arg("lambda_") = 1.,
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const Soft::Coeffs&, double, double, double, bool, Weights>(), nb::arg("coeffs"),
+             nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 2., nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("epsilon", &Soft::epsilon, "Uniform depth in energy units, or None for typed wells.")
+        .def_prop_ro("sigma", &Soft::sigma, "Uniform minimum distance in length units, or None for typed wells.")
+        .def_prop_ro("lambda_", &Soft::lambda, "Uniform coupling, or None for typed wells.")
+        .def_prop_ro("coeffs", &Soft::coeffs,
+                     "Input rows keyed by (min type, max type), with (0, 0) for a uniform well.")
+        .def_prop_ro("default_cutoff", &Soft::default_cutoff, "Input cutoff in length units before per-pair overrides.")
+        .def_prop_ro("alpha", &Soft::alpha, "Dimensionless softness.")
+        .def_prop_ro("n", &Soft::n, "Coupling exponent.")
+        .def_prop_ro("shift", &Soft::shift, "Whether to subtract each well's cutoff energy.")
+        .def_prop_ro("special", &Soft::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
+        .def_prop_ro(
+            "cutoff", [](const Soft& p) { return p.pair_cutoff(); }, "Largest interaction radius in run length units.");
 #endif
     nb::class_<cpu::task::PairLJCutParams>(m, "PairLJCut", "Lennard-Jones 12-6 pair potential.")
         .def(
@@ -392,17 +438,22 @@ void bind_potentials(nb::module_& m)
     using Table = cpu::PairTable;
     using Column = std::vector<double>;
     nb::class_<Table, cpu::Component>(m, "PairTable",
-                                      "Linear energy and F/r in squared distance. Supply increasing radii, "
+                                      "Interpolate energy and F/r independently in squared distance with "
+                                      "interpolation='linear' (default) or 'spline' (clamped cubic). "
+                                      "Supply increasing radii, "
                                       "energies and radial forces in run units, or map every unordered type "
                                       "pair to (radii, energy, force, cutoff, fprime, rsq). Use None for "
                                       "the last radius and secant slopes. rsq regenerates radii uniformly "
                                       "in squared distance. Special weights apply to 1-2, 1-3 and 1-4.")
         .def(nb::init<Column, Column, Column, int, std::optional<double>, std::optional<std::array<double, 2>>, bool,
-                      Weights>(),
+                      Weights, const std::string&>(),
              nb::arg("radii"), nb::arg("energy"), nb::arg("force"), nb::arg("length"), nb::arg("cutoff") = nb::none(),
-             nb::arg("fprime") = nb::none(), nb::arg("rsq") = false, nb::arg("special") = Weights{1, 1, 1})
-        .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int, Weights>(), nb::arg("coeffs"),
-             nb::arg("length"), nb::arg("special") = Weights{1, 1, 1})
+             nb::arg("fprime") = nb::none(), nb::arg("rsq") = false, nb::arg("special") = Weights{1, 1, 1},
+             nb::arg("interpolation") = "linear")
+        .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int, Weights, const std::string&>(),
+             nb::arg("coeffs"), nb::arg("length"), nb::arg("special") = Weights{1, 1, 1},
+             nb::arg("interpolation") = "linear")
+        .def_prop_ro("interpolation", &Table::interpolation, "Squared-distance lookup mode, 'linear' or 'spline'.")
         .def_prop_ro(
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
@@ -730,6 +781,14 @@ void bind_potentials(nb::module_& m)
                                                "row, count and allowed range before any bond is read.")
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("D0"), nb::arg("alpha"),
              nb::arg("r0"));
+
+    nb::class_<cpu::BondNanotubeStretch, cpu::Component>(
+        m, "BondNanotubeStretch",
+        "Axial energy K*(r-r0)**2 per nanotube segment. Supply one (n, m, r0) carbon or (K, r0) custom "
+        "row per raw bond type starting at zero. Use run units for r0 [length] and K [energy/length²], "
+        "both finite and positive. Carbon indices must be nonnegative integers, not both zero, and require "
+        "a physical unit scale. The force is zero at overlap.")
+        .def(nb::init<const std::vector<cpu::BondNanotubeStretch::Row>&>(), nb::arg("rows"));
 
     nb::class_<cpu::task::BondFeneParams>(m, "BondFene",
                                           "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"
