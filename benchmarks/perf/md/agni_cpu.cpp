@@ -53,7 +53,8 @@ ATV_PERF_CASE(s, {"md.agni-cpu", Backend::cpu, Scope::warm_e2e, "Elemental AGNI 
     {
         throw std::runtime_error("missing first Al tag");
     }
-    s.check_oracle("fx", frame.span(kAtom_fx)[first - tags.data()], s.param_number("fx", -0.4502751880760142), 0, 1e-8,
-                   "eV/angstrom", "LAMMPS 22 Jul 2025 Update 4, pair_style agni, run 0, first Al atom");
+    s.check_oracle("fx", frame.span(kAtom_fx)[static_cast<std::size_t>(first - tags.data())],
+                   s.param_number("fx", -0.4502751880760142), 0, 1e-8, "eV/angstrom",
+                   "LAMMPS 22 Jul 2025 Update 4, pair_style agni, run 0, first Al atom");
 }
 } // namespace
