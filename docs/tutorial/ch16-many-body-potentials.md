@@ -415,6 +415,40 @@ driver.set_evaluator(term).run(frame)
 print(frame.meta["energy"])
 ```
 
+For a fitted model, replace `text` with the contents of the unified file
+and omit `threebody=False`. Use the same evaluator and neighbour list with
+`atv.md.MD` in metal units for local dynamics. Give each atom a mass and
+three velocity components and set an integrator before running MD.
+
+Each block starts with `#UF3 POT UNITS: metal` and ends with `#`.
+Supply one `2B` block per unordered species pair and, by default, one
+`3B` block per centre and unordered neighbour pair. The supported trims
+are `0 3`. Use `uk` for uniform intervals or `nk` for nonuniform ones,
+with four copies of each endpoint and strictly increasing interior knots.
+A dimension with $N$ knots has $N-4$ coefficients. Pairs require positive
+distances at or above the first knot and vanish at the upper cutoff.
+Each pair range must cover the corresponding three-body legs.
+
+For a centre $i$ with neighbours $j,k$, let $u=x_j-x_i$, $v=x_k-x_i$
+use the listed periodic images. Set $a=|u|$, $b=|v|$ and $c=|v-u|$.
+The three-body block lists cutoffs $(2R,R,R)$ and knot vectors in
+$jk,ik,ij$ order. Coefficients run in the opposite order, with $jk$
+varying fastest. Like neighbours need identical leg grids and symmetric
+coefficients. Outside any of the three grids the term vanishes.
+At the upper endpoint use the limit of the last cubic.
+
+$$
+V_3=\sum_{lmn} C_{lmn} B_l(a) B_m(b) B_n(c).
+$$
+
+Four basis functions per axis are active. Contract the 64 entries along
+$c$, then $b$, then $a$, using the derivative of one basis at a time
+for the three partial derivatives. With $P=V_{3,a}u/a$, $Q=V_{3,b}v/b$
+and $S=V_{3,c}(v-u)/c$, the forces are $P+Q$, $S-P$ and $-Q-S$.
+The extensive virial is $u\otimes F_j+v\otimes F_k$. Read it from
+`frame.meta["stress"]` in $xx,yy,zz,xy,xz,yz$ order (eV).
+Both body orders contribute to `energy_pair` and `energy`.
+
 ## Forces and neighbor data
 
 ### Two passes for EAM

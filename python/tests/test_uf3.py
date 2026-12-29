@@ -26,7 +26,7 @@ def knots(R, n):
 xyz = [(0.5, 3.0, 3.0), (14.5, 3.4, 3.3), (1.95, 5.65, 4.09)]
 
 
-def model(mode, body, zero):
+def model(mode, body, zero, transpose=False):
     h = "#UF3 POT UNITS: metal"
     lines = []
     for t, (a, b) in enumerate(pairs, 1):
@@ -34,23 +34,27 @@ def model(mode, body, zero):
         lines += [h, f"2B {a} {b} 0 3 {mode}", "6 19", row(knots(6, 12)), "15", row(c), "#"]
     if body == 3:
         for s, i in enumerate(labels, 1):
-            for t, (j, k) in enumerate(pairs, 1):
+            for t, pair in enumerate(pairs, 1):
+                j, k = pair
                 A, B, C = knots(4, 8), knots(4, 8), knots(8, 16)
                 if mode == "nk":
                     A[7] = 1.875
                     B[7] = 2.125 if j != k else 1.875
                     C[11] = 4.125
+                swap = transpose and j != k
+                if swap:
+                    j, k, A, B = k, j, B, A
                 lines += [h, f"3B {i} {j} {k} 0 3 {mode}", "8 4 4 23 15 15", row(C), row(B), row(A), "11 11 19"]
-                for a in range(11):
-                    for b in range(11):
-                        lines.append(
-                            row(
-                                (s + 2 * t + 3 * a + (3 if j == k else 7) * b + 2 * c + a * b + b * a * c) / 4096
-                                if a < 8 and b < 8 and c < 16
-                                else 0
-                                for c in range(19)
-                            )
+                for u, v in itertools.product(range(11), repeat=2):
+                    a, b = (v, u) if swap else (u, v)
+                    lines.append(
+                        row(
+                            (s + 2 * t + 3 * a + (3 if j == k else 7) * b + 2 * c + a * b + b * a * c) / 4096
+                            if a < 8 and b < 8 and c < 16
+                            else 0
+                            for c in range(19)
                         )
+                    )
                 lines.append("#")
 
     return "\n".join(lines) + "\n"
@@ -216,23 +220,72 @@ PINS = [
 ]
 
 
-@pytest.mark.parametrize("mode,body,zero,n,energy,forces,virial", PINS)
-def test_evaluate_run(mode, body, zero, n, energy, forces, virial):
+def cluster(order, numbers=(14, 14, 6)):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(16)
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
-    for key, col in zip("xyz", np.array(xyz[:n]).T, strict=True):
+    for key, col in zip("xyz", np.array(xyz)[order].T, strict=True):
         atoms.insert(key, col.copy())
-    atoms.insert("tag", np.arange(1, n + 1, dtype=np.int32))
-    atoms.insert("type_id", np.array([0, 0, 1][:n], dtype=np.uint64))
-    atoms.insert("atomic_number", np.array([14, 14, 6][:n], dtype=np.uint64))
+        atoms.insert("v" + key, np.zeros(len(order)))
+    atoms.insert("tag", np.array(order, dtype=np.int32) + 1)
+    atoms.insert("type_id", np.array([0, 0, 1], dtype=np.uint64)[order])
+    if numbers is not None:
+        atoms.insert("atomic_number", np.array(numbers, dtype=np.uint64)[order])
+    atoms.insert("mass", np.array([28.0855, 28.0855, 12.011])[order])
     frame["atoms"] = atoms
-    term = atv.potentials.UF3(model(mode, body, zero), {14: "Si", 6: "C"}, threebody=body == 3)
-    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
-    driver.set_evaluator(term).run(frame)
+    return frame
+
+
+def radial(f):
+    # Only the first atom has two legs inside 4 A. Resolve Fi=P+Q and
+    # Fj=-P+S along the periodic displacement directions.
+    u, v = np.array([[-2.0, 0.4, 0.3], [1.45, 2.65, 1.09]])
+    directions = np.array([u, v, v - u])
+    directions /= np.linalg.norm(directions, axis=1)[:, None]
+    a, b = np.linalg.lstsq(directions[:2].T, f[0], rcond=None)[0]
+    return np.array([a, b, (f[1] + a * directions[0]) @ directions[2]])
+
+
+@pytest.mark.parametrize("mode,body,zero,n,energy,forces,virial", PINS)
+@pytest.mark.parametrize("md,reverse,transpose", [(False, False, False), (True, True, False), (False, False, True)])
+def test_run(mode, body, zero, n, energy, forces, virial, md, reverse, transpose):
+    frame = cluster([0, 2, 1] if reverse and n == 3 else list(range(n)))
+    term = atv.potentials.UF3(model(mode, body, zero, transpose), {14: "Si", 6: "C"}, threebody=body == 3)
+    driver = atv.md.MD(device="cpu", units="metal") if md else atv.Evaluate(units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+    driver.set_evaluator(term)
+    if md:
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+        driver.run(frame, 0)
+    else:
+        driver.run(frame)
     for key in ("energy", "energy_pair"):
         np.testing.assert_allclose(frame.meta[key], energy, rtol=1e-8, atol=0)
-    f = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
+    atoms = frame["atoms"]
+    f = np.column_stack([atoms[key] for key in ("fx", "fy", "fz")])[np.argsort(atoms["tag"])]
     np.testing.assert_allclose(f.ravel(), forces, rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
+    if zero and n == 3:
+        np.testing.assert_allclose(radial(f), radial(np.array(forces).reshape(n, 3)), rtol=1e-8, atol=0)
+
+
+def test_run_requires_list_and_mapped_species():
+    term = atv.potentials.UF3(model("uk", 3, False), {14: "Si", 6: "C"})
+    with pytest.raises(RuntimeError, match="neighbor"):
+        atv.Evaluate(units="metal").set_evaluator(term).run(cluster([0, 1]))
+    for numbers in (None, (14, 8, 6)):
+        driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+        with pytest.raises((RuntimeError, ValueError, IndexError), match="atomic_number"):
+            driver.set_evaluator(term).run(cluster([0, 1], numbers))
+
+
+def test_run_excludes_zero_pair_dimer():
+    term = atv.potentials.UF3(model("nk", 3, True), {14: "Si", 6: "C"})
+    frame = cluster([0, 1])
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    driver.set_evaluator(term).run(frame)
+    assert frame.meta["energy"] == frame.meta["energy_pair"] == 0
+    np.testing.assert_array_equal(frame.meta["stress"], np.zeros(6))
+    for key in ("fx", "fy", "fz"):
+        np.testing.assert_array_equal(frame["atoms"][key], np.zeros(2))

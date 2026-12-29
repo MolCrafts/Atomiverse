@@ -41,6 +41,7 @@ component.pair.table,force-fields/linear-tabulated-pair-table-linear,LAMMPS,
 component.pair.tersoff,force-fields/tersoff,LAMMPS,
 component.pair.tip4p-cut,force-fields/implicit-tip4p-cutoff-lj-and-coulomb,LAMMPS,
 component.pair.tip4p-long,force-fields/implicit-tip4p-with-screened-coulomb-and-ik-pppm,LAMMPS,
+component.pair.uf3,force-fields/uf3,LAMMPS,--threads 1
 component.thermostat.csvr,molecular-dynamics/bussi-csvr,LAMMPS,
 component.thermostat.langevin,molecular-dynamics/langevin-schneider-stoll,LAMMPS,
 component.wall.lj,force-fields/fixed-lj-9-3-and-12-6-walls,LAMMPS,

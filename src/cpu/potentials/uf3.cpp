@@ -483,7 +483,7 @@ void UF3::evaluate(const LaunchContext& ctx) const
             };
             auto triplet = [&](const Leg& j, const Leg& k) {
                 const auto entry = model.interactions[(center * model.count + j.type) * model.count + k.type];
-                const auto& t = *entry.table;
+                const TripleTable& t = *entry.table;
                 const auto& a = entry.swap ? k : j;
                 const auto& b = entry.swap ? j : k;
                 if (a.r > t.a.knots.back() || b.r > t.b.knots.back())
