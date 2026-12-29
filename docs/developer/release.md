@@ -62,6 +62,18 @@ build from the tag and upload by hand.
 
 ## Checking a release locally
 
+Run from the repository root with Python 3.12+, build, Twine and uv.
+Use a fresh directory for each build so files from older versions cannot
+enter the release. Local checks do not require a tag or an upload.
+
 ```bash
-python -m build python --outdir dist && twine check --strict dist/*
+python3 .github/check.py versions &&
+  out=$(mktemp -d) &&
+  python -m build --installer uv python --outdir "$out" &&
+  python -m twine check --strict "$out"/* &&
+  ls -1 "$out"
 ```
+
+Expect only `atomiverse-X.Y.Z-py3-none-any.whl` and `atomiverse-X.Y.Z.tar.gz`
+for the checked version. Investigate build warnings separately from Twine's
+metadata check.

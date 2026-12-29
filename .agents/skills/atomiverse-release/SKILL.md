@@ -1,36 +1,104 @@
 ---
 name: atomiverse-release
-description: Cuts an Atomiverse release of the pure atomiverse wheel and sdist to PyPI by bumping the version on dev, merging dev into master through a pull request and tagging. Use when the operator asks to bump the version, rehearse or publish a release.
+description: >-
+  Prepare an Atomiverse version bump, rehearse the pure Python wheel and sdist, or publish a
+  verified tag to PyPI and GitHub. Use for release checks, packaging failures and explicit releases.
+compatibility: >-
+  Use an Atomiverse Git checkout, Python 3.12+, build and Twine. The example and CI checks use uv.
+  CUDA checks need a GPU host. Publishing needs authorized upstream and registry access.
 ---
 
-# atomiverse-release
+# Release Atomiverse
 
-What ships, and why the native extension does not, is in `docs/developer/release.md`.
+Use the repository root. Check [the branch rules](../../../AGENTS.md#workflow)
+and [the package contract](../../../docs/developer/release.md). PyPI ships a pure
+`py3-none-any` wheel and an sdist. The native extension builds locally from the
+tag matching the installed version.
 
-## Steps
+## Select the requested stopping point
 
-1. **Bump the version on `dev`.** Edit `__version__` in
-   `python/src/atomiverse/__init__.py`, the single version source, and
-   `project(Atomiverse VERSION ...)` in `CMakeLists.txt`; `.github/check.py versions`
-   compares them.
-2. **Verify CUDA** with `.github/check.py cuda` on a GPU host, or the job of the
-   `atomiverse-cluster` skill. GitHub has no GPU.
-3. **Open a pull request from `dev` to `master`.** It runs every check on every platform.
-   Merge it when all are green.
-4. **Tag `master` and push the tag**, after the operator confirms the remote of
-   MolCrafts/Atomiverse:
+| Request | Stop after |
+| --- | --- |
+| Check version consistency | Read the versions and run the version check |
+| Bump to a specified version | Update the release version and its tests, then check consistency |
+| Rehearse a release or diagnose packaging | Check local artifacts and report gates, leaving remotes and tags untouched |
+| Publish a release | Verify each authorized remote step and report its result |
+
+Do not infer a version increment or publication authority from a packaging
+request. If the target version or remote is ambiguous, resolve it before
+changing that target.
+
+## Prepare and check a candidate
+
+1. Check `git status --short --branch` and the intended commit. Prepare the bump
+   on `dev` or open a PR against `dev` if you lack write access. Edit `__version__` in
+   [the package](../../../python/src/atomiverse/__init__.py), match the project
+   version in [CMake](../../../CMakeLists.txt), and check the exact version
+   asserted by [the pure import test](../../../python/tests/test_pure_import.py).
+   Leave unrelated fixture versions and dynamic version discovery intact.
+2. Run `python3 .github/check.py versions`. To check a proposed tag without
+   creating it, substitute the intended version in
+   `GITHUB_REF_TYPE=tag GITHUB_REF_NAME=vX.Y.Z python3 .github/check.py versions`.
+   Expect exit status zero. A mismatch blocks tagging.
+3. For a local rehearsal, build into a fresh directory. Run the same commands
+   again from the verified tag for publication.
 
    ```bash
-   git tag -a vX.Y.Z -m "atomiverse X.Y.Z" master
-   git push <remote> vX.Y.Z
+   out=$(mktemp -d) &&
+     python -m build --installer uv python --outdir "$out" &&
+     python -m twine check --strict "$out"/* &&
+     ls -1 "$out"
    ```
 
-5. **Publish.** There is no release workflow. Build from the tag with
-   `python -m build python --outdir dist && twine check --strict dist/*`, upload the files
-   in `dist/` to PyPI and create the GitHub release of the tag with the same files. The
-   project `atomiverse` on PyPI needs an upload token of the maintainer who publishes.
+   Using uv for build isolation works without `ensurepip`. If uv is unavailable
+   and Python can create a pip environment, omit `--installer uv`.
+   Expect exactly `atomiverse-X.Y.Z-py3-none-any.whl` and
+   `atomiverse-X.Y.Z.tar.gz` with the target version. Reject native binaries,
+   stale files and failed strict checks. Report the directory, filenames and
+   build warnings separately. Twine checks the distributions and cannot detect
+   build backend deprecations or CMake version detection warnings.
+   For CI packaging checks use `python3 .github/check.py package`, which also
+   exercises pure imports and the CLI. End a rehearsal here.
 
-## Done when
+## Publish only when requested
 
-- the tag equals `v` + `__version__` and sits on `master`
-- PyPI shows the version
+1. Run `cmake --workflow --preset cpu-unit-all` for the CPU checks. Verify CUDA
+   with `python3 .github/check.py cuda` on a GPU host or use the GPU job in
+   [atomiverse-cluster](../atomiverse-cluster/SKILL.md).
+   Record the revision, configuration and results. Verify both fetch and push
+   destinations of the chosen remote point to `MolCrafts/Atomiverse`. Check
+   the local and remote tags and the PyPI version. If any already exists or
+   a lookup fails, reconcile the state before writing. Never move a release tag.
+2. Open a pull request from `dev` to `master`. Verify all required checks pass
+   before merging. Obtain the approved merge commit from the merged PR.
+   Check the full platform matrix on `master` and compare
+   its full SHA with `git ls-remote --exit-code "$remote" refs/heads/master`.
+   A local branch or cached remote-tracking ref may be stale.
+3. In a clean checkout of that exact commit, set `remote`, `release_commit`
+   and `version` to the verified remote name, approved SHA and version without
+   the leading `v`. Run the preflight before creating any tag.
+
+   ```bash
+   test -n "${remote:?}" && test -n "${release_commit:?}" && test -n "${version:?}" &&
+     status=$(git status --porcelain) && test -z "$status" &&
+     head=$(git rev-parse HEAD) && test "$head" = "$release_commit" &&
+     tip=$(git ls-remote --exit-code "$remote" refs/heads/master) &&
+     test "${tip%%[[:space:]]*}" = "$release_commit" &&
+     GITHUB_REF_TYPE=tag GITHUB_REF_NAME="v$version" python3 .github/check.py versions
+   ```
+
+   Stop on any failure. Create the annotated tag at the verified SHA with
+   `git tag -a "v$version" -m "atomiverse $version" "$release_commit"`.
+   Verify `git rev-parse "refs/tags/v$version^{commit}"` equals that SHA.
+   Push only `git push "$remote" "refs/tags/v$version"`. Check that the
+   `refs/tags/vX.Y.Z^{}` line of `git ls-remote --tags "$remote" "refs/tags/v$version*"`
+   resolves to the same commit before continuing.
+4. From a clean checkout of the tag, repeat the version and artifact checks
+   above. Upload only those two checked files to PyPI and attach the same pair
+   to the GitHub release for the tag. Publishing is manual. Use the publishing
+   maintainer's authorized PyPI upload token for `atomiverse`. Keep credentials
+   out of commands, logs and reports.
+5. Verify the version on PyPI, both files on GitHub and the released version
+   on both branches. Report the tag, commit, checks and verified URLs.
+   On a partial or uncertain upload, check the registry before any further
+   write and report what is still missing.
