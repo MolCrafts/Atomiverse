@@ -41,13 +41,13 @@ bool MeanFieldMethod<D>::level_shift_active_() const
 template <typename D>
 void MeanFieldMethod<D>::canonicalize_converged_(const internal::IntegralView& ints)
 {
-    // KS retains the unmodified physical Fock. HF level shifts
-    // and the SOSCF finish use the existing unshifted canonicalization below.
-    if (!is_hf_ && spin_ != SpinType::RestrictedOpen && mom_ == MomStyle::Off)
+    // A stationary occupied projector does not constrain the eigenvalues
+    // of the extrapolated Fock, particularly for an empty spin channel.
+    // Keep the accepted density and diagonalize the physical blocks for
+    // response. Shifted and SOSCF HF finishes rediagonalize below.
+    const bool ordinary_uhf = std::is_same_v<D, UHF> && !level_shift_active_() && !soscf_active_;
+    if ((!is_hf_ || ordinary_uhf) && spin_ != SpinType::RestrictedOpen && mom_ == MomStyle::Off)
     {
-        // KS energy convergence does not constrain the eigenvalues of a DIIS
-        // extrapolate. Publish the physical operator already built by this
-        // solve, retaining the accepted occupied projector for Pulay forces.
         internal::semicanonicalize(fock_stage_->physical_alpha_, C_alpha_, eig_alpha_, n_alpha_);
         if (restricted_)
         {

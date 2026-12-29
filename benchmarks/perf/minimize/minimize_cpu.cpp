@@ -2,6 +2,13 @@
 /// @brief minimize.optimizers-cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE, SD)
 ///        and force-phase launch counts.
 ///
+/// Separate Python measurement in metal units, Minimize.run(frame, 100) on
+/// fresh 50,000-site chains, 49,999 harmonic bonds (K alternating 0.25, 1,
+/// r0=1), x_i=10+i+0.01*(sin(i*sqrt(2))+cos(i*sqrt(3))), tolerances 1e-25.
+/// AMD EPYC 9655, one thread, best of five after warm-up. Fletcher-Reeves
+/// Armijo 0.241 s, PR+ strong Wolfe (c2=0.25) 0.188 s, L-BFGS Armijo 0.227 s.
+/// The quadratic reference is analytic and has no executable time.
+///
 /// Variant MODEL-STYLE. Models:
 ///   - `rosen`: chained Rosenbrock over the 3N coordinates (--size N,
 ///     default 1000), O(N) with a tiny constant: the wall time is optimizer

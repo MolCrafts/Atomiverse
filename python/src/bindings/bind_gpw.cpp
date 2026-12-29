@@ -10,6 +10,7 @@
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -27,6 +29,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/gpw/bands_dos.h"
+#include "atomiverse/cpu/gpw/gapw_augmentation.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 
@@ -41,6 +44,7 @@ using namespace ATV::cpu::gpw;
 // Keep Python results independent of the next solve without copying AO matrices.
 struct Summary : ATV::electronic::EnergyResult
 {
+    std::vector<GapwCenter> gapw_centers;
     double e_disp;
     std::vector<double> mulliken_spin;
 
@@ -53,12 +57,56 @@ struct Summary : ATV::electronic::EnergyResult
     std::vector<std::size_t> fixed_rks_columns;
 
     explicit Summary(const GpwResult& r)
-        : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)), e_disp(r.e_disp),
-          mulliken_spin(r.mulliken_spin), k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k),
-          eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
+        : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)),
+          gapw_centers(r.gapw_centers), e_disp(r.e_disp), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
+          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
+          fixed_rks_columns(r.fixed_rks_columns())
     {
     }
 };
+
+// Only a frozen calculation consumes this extra block. Keep the ordinary schema strict.
+ATV::cpu::Frame import_gapw(const molrs::FrameRef& ref)
+{
+    constexpr std::array<std::string_view, 1> blocks{"gapw"};
+    auto work = ATV::cpu::from_molpy(ref, blocks);
+    if (!molrs::frame_has_block(ref, "gapw") || molrs::frame_block_columns(ref, "gapw").size() != 5)
+        throw std::invalid_argument("Supply a gapw block with tag, i, j, hard and soft");
+    const auto n = molrs::frame_block_n_rows(ref, "gapw");
+    if (n <= 0 || n > std::numeric_limits<int>::max())
+        throw std::invalid_argument("Supply a nonempty gapw block with an int32 row count");
+    auto& block = work.blocks.emplace("gapw", ATV::cpu::Block(static_cast<int>(n))).first->second;
+    const auto insert = [&](auto key, const auto& data) {
+        if (data.size() != static_cast<std::size_t>(n))
+            throw std::invalid_argument("Supply scalar gapw columns");
+        block.insert(key.key, {.dtype = key.dtype});
+        std::copy(data.begin(), data.end(), work.span(key).data());
+    };
+    for (const auto& key : {GapwAugmentation::row, GapwAugmentation::column})
+        insert(key, molrs::frame_column_i32(ref, "gapw", key.key));
+    insert(GapwAugmentation::tag, molrs::frame_column_i32(ref, "gapw", "tag"));
+    for (const auto& key : {GapwAugmentation::hard, GapwAugmentation::soft})
+        insert(key, molrs::frame_column_f64(ref, "gapw", key.key));
+    return work;
+}
+
+void publish_gapw(const nb::object& frame, const ATV::cpu::Frame& work)
+{
+    auto meta = frame.attr("meta");
+    if (!nb::cast<bool>(meta.attr("__contains__")("energy")))
+        meta["energy"] = work.meta.get(ATV::kEnergy);
+}
+
+using Treatment = GpwDft::DensityTreatment;
+
+Treatment density_treatment_from_name(const std::string& name)
+{
+    if (name == "GPW")
+        return Treatment::GPW;
+    if (name == "GAPW")
+        return Treatment::GAPW;
+    throw std::invalid_argument("density_treatment must be GPW or GAPW");
+}
 
 /// A method and the species of its last build: a solve refuses other species,
 /// whose spin counts the build has not checked.
@@ -73,6 +121,20 @@ struct PeriodicGpw : Method
     {
     }
 
+    PeriodicGpw(std::vector<Kind> kinds, double cutoff_ry, const std::string& xc,
+                std::vector<double> subgrid_cutoffs_ry, const std::string& treatment)
+        : Method(treatment == "GAPW" ? std::move(kinds) : require_kinds(std::move(kinds)), cutoff_ry, xc_from_name(xc),
+                 std::move(subgrid_cutoffs_ry), density_treatment_from_name(treatment))
+    {
+    }
+
+    [[nodiscard]] bool frozen() const
+    {
+        if constexpr (std::is_same_v<Method, GpwDft>)
+            return this->density_treatment() == Treatment::GAPW;
+        return false;
+    }
+
     static std::vector<Kind> require_kinds(std::vector<Kind> kinds)
     {
         if (kinds.empty())
@@ -82,8 +144,10 @@ struct PeriodicGpw : Method
 
     [[nodiscard]] ATV::cpu::Frame import_frame(const molrs::FrameRef& ref, bool building = false) const
     {
-        auto work = ATV::cpu::from_molpy(ref, "electronic");
-        if (!(work.box.volume() > 0) || !std::isfinite(work.box.volume()))
+        if (!frozen() && molrs::frame_has_block(ref, "gapw"))
+            throw std::invalid_argument("Use density_treatment='GAPW' with a frozen gapw block");
+        auto work = frozen() ? import_gapw(ref) : ATV::cpu::from_molpy(ref, "electronic");
+        if (!frozen() && (!(work.box.volume() > 0) || !std::isfinite(work.box.volume())))
             throw std::invalid_argument("GPW requires a box with positive finite volume");
         if (!building)
         {
@@ -221,8 +285,25 @@ void bind_method(nb::module_& m, const char* name)
                                     "change the other parameters, and calls take effect at the next solve."
                                   : "Periodic GPW Kohn-Sham method on a CUDA device, with fixed occupations. It takes "
                                     "the parameters of GpwDft; build refuses those without a device path.");
-    method.def(nb::init<std::vector<Kind>, double, const std::string&, std::vector<double>>(), nb::arg("kinds"),
-               nb::arg("cutoff_ry"), nb::arg("xc"), nb::arg("subgrid_cutoffs_ry") = std::vector<double>{});
+    if constexpr (std::is_same_v<Method, GpwDft>)
+    {
+        method
+            .def(nb::init<std::vector<Kind>, double, const std::string&, std::vector<double>, const std::string&>(),
+                 nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
+                 nb::arg("subgrid_cutoffs_ry") = std::vector<double>{}, nb::kw_only(),
+                 nb::arg("density_treatment") = "GPW",
+                 "Select GPW for a smooth SCF or GAPW for the isolated frozen correction. "
+                 "For GAPW, kinds may be empty. Call set_gapw_augmentation before build.")
+            .def_prop_ro("density_treatment", [](const Handle& self) { return self.frozen() ? "GAPW" : "GPW"; })
+            .def("set_gapw_augmentation", &Handle::set_gapw_augmentation, nb::arg("kinds"),
+                 nb::arg("radial_points") = 160,
+                 "Supply GapwKind profiles for the frozen projection. Build again after changing them.");
+    }
+    else
+    {
+        method.def(nb::init<std::vector<Kind>, double, const std::string&, std::vector<double>>(), nb::arg("kinds"),
+                   nb::arg("cutoff_ry"), nb::arg("xc"), nb::arg("subgrid_cutoffs_ry") = std::vector<double>{});
+    }
     bind_parameters<Method>(method);
 
     if constexpr (std::is_same_v<Method, GpwDft>)
@@ -238,7 +319,7 @@ void bind_method(nb::module_& m, const char* name)
     method.def_prop_ro("xc", [](const Handle& self) { return xc_name(self.xc()); })
         .def_prop_ro(
             "last_result", [](const Handle& self) { return Summary(self.last_result()); },
-            "Spectrum and energy snapshot of the most recent SCF.")
+            "Snapshot of the most recent SCF or isolated frozen correction.")
         .def(
             "build",
             [](Handle& self, const nb::object& frame) {
@@ -247,7 +328,7 @@ void bind_method(nb::module_& m, const char* name)
                 auto work = self.import_frame(*ref, true);
                 const int* z = work.span(ATV::kAtom_atomic_number);
                 nb::gil_scoped_release release;
-                if (self.is_uks() && !self.uses_kpath())
+                if (!self.frozen() && self.is_uks() && !self.uses_kpath())
                 {
                     long long electrons = 0;
                     for (const auto& atom : internal::GpwDftAccess::atoms_from_frame(self, work))
@@ -264,7 +345,7 @@ void bind_method(nb::module_& m, const char* name)
             },
             nb::arg("frame"),
             "Check the orthorhombic cell and the parameters, and derive the closed-shell occupation. Build again if "
-            "atomic numbers change.")
+            "atomic numbers change. Frozen GAPW checks the species and projection block without deriving occupations.")
         .def(
             "calc_energy",
             [](Handle& self, const nb::object& frame) {
@@ -276,12 +357,20 @@ void bind_method(nb::module_& m, const char* name)
                     nb::gil_scoped_release release;
                     self.calc_energy(work);
                 }
-                ATV::cpu::to_molpy(work, *ref);
+                if (self.frozen())
+                {
+                    publish_gapw(frame, work);
+                }
+                else
+                {
+                    ATV::cpu::to_molpy(work, *ref);
+                }
                 return Summary(self.last_result());
             },
             nb::arg("frame"),
             "Return a GpwResult and publish energy in Frame units. Check "
-            "converged before using the energy.")
+            "converged for SCF. Frozen GAPW returns only the local correction in energy_ha and gapw_centers, "
+            "preserving an existing Frame energy.")
         .def(
             "calc_stress",
             [](Handle& self, const nb::object& frame) {
@@ -410,6 +499,44 @@ void bind_values(nb::module_& m)
 void bind_gpw(nb::module_& m)
 {
     bind_values(m);
+    using Gapw = GapwAugmentation;
+    nb::class_<GapwKind>(m, "GapwKind",
+                         "One-center (l, exponent) shells with unnormalized radial factors. Exponents in bohr^-2.")
+        .def(nb::init<int, std::vector<std::pair<int, double>>, double, double, double, int>(),
+             nb::arg("atomic_number"), nb::arg("shells"), nb::arg("core_charge"), nb::arg("core_exponent"),
+             nb::arg("compensation_exponent"), nb::arg("compensation_lmax"))
+        .def_ro("atomic_number", &GapwKind::atomic_number)
+        .def_ro("shells", &GapwKind::shells)
+        .def_ro("core_charge", &GapwKind::core_charge)
+        .def_ro("core_exponent", &GapwKind::core_exponent)
+        .def_ro("compensation_exponent", &GapwKind::compensation_exponent)
+        .def_ro("compensation_lmax", &GapwKind::compensation_lmax);
+    nb::class_<GapwCenter>(m, "GapwCenter", "Electronic populations in electrons and local Hartree terms in Ha.")
+        .def_ro("hard", &GapwCenter::hard)
+        .def_ro("soft", &GapwCenter::soft)
+        .def_ro("monopole", &GapwCenter::monopole)
+        .def_ro("e_h", &GapwCenter::e_h)
+        .def_ro("e_z", &GapwCenter::e_z)
+        .def_ro("e_s", &GapwCenter::e_s)
+        .def_ro("e_0", &GapwCenter::e_0);
+    nb::class_<Gapw>(m, "GapwAugmentation", "Frozen one-center GAPW Hartree correction.")
+        .def(nb::init<std::vector<GapwKind>, int>(), nb::arg("kinds"), nb::arg("radial_points") = 160)
+        .def_prop_ro("kinds", &Gapw::kinds)
+        .def_prop_ro("radial_points", &Gapw::radial_points)
+        .def_prop_ro(
+            "centers", [](const Gapw& self) { return self.centers(); }, "Snapshot in atom row order.")
+        .def(
+            "calc_energy",
+            [](Gapw& self, const nb::object& frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = import_gapw(*ref);
+                const auto energy = self.calc_energy(work);
+                publish_gapw(frame, work);
+                return energy;
+            },
+            nb::arg("frame"),
+            "Return the correction in Ha from lower triangular gapw rows (tag, i, j, hard, soft). Publish energy in "
+            "Frame units only if absent.");
     nb::class_<Kind>(m, "Kind", "One species with a named Gaussian basis and GTH potential.")
         .def(
             "__init__",
@@ -424,8 +551,11 @@ void bind_gpw(nb::module_& m)
     bind_energy_result(m);
     nb::class_<Summary, ATV::electronic::EnergyResult>(
         m, "GpwResult",
-        "Independent SCF snapshot. Multi-k eps_k and eps_k_beta are in Ha. f_k "
+        "Independent SCF or frozen projection snapshot. For GAPW, energy_ha contains only the local correction. "
+        "Multi-k eps_k and eps_k_beta are in Ha. f_k "
         "and f_k_beta are empty for fixed occupations.")
+        .def_ro("gapw_centers", &Summary::gapw_centers,
+                "Frozen populations and Hartree terms in atom order. Empty for GPW.")
         .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in energy_ha, in Hartree.")
         .def_ro("mulliken_spin", &Summary::mulliken_spin,
                 "Alpha minus beta Mulliken populations in electrons, in atom "

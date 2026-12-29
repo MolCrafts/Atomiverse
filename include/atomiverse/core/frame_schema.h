@@ -272,6 +272,10 @@ inline constexpr MetaKey<std::int64_t> kNextTag{"next_tag", false};
 
 inline constexpr MetaKey<std::int64_t> kStep{"step", true};
 inline constexpr MetaKey<double> kEnergy{"energy", true};
+/// @brief Selected Ewald interaction [run energy], independent of system totals.
+inline constexpr MetaKey<double> kEwaldGroupEnergy{"ewald_group_energy", true};
+/// @brief Force on group A due to group B [run force], x, y, z.
+inline constexpr MetaKey<MetaF64x3> kEwaldGroupForce{"ewald_group_force", true};
 /// Molecular dipole moment [run charge × length], written by cpu::MultipoleObserver.
 inline constexpr MetaKey<MetaF64x3> kDipole{"dipole", true};
 /// Traceless Buckingham quadrupole [run charge × length²], packed xx,xy,xz,yy,yz,zz.
