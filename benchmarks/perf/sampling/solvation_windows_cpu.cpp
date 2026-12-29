@@ -1,6 +1,9 @@
 /// @brief Joint charge/LJ windows for a two-site neutral solute in a periodic liquid.
 /// atv_perf run --case sampling.solvation-windows-cpu --threads 1 --warmup 1 --repeats 5
 /// 50,653 sites, density 0.8, cutoff 2.5 sigma, skin 0.3 sigma, 13 distinct snapshots.
+/// AMD EPYC 9655, one thread each, best of five after warm-up. Python solvation_windows
+/// (0.648479 s) alternated with OpenMM 8.6.1.dev-b399af4 CPU (1.437663 s), using one
+/// masked hard term and one cross interaction group. Native Evaluate took 0.371745 s.
 #include "../core/perf.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/group_mask.h"
