@@ -25,8 +25,9 @@ shows the Python equivalent.
 
 ::: ATV::cpu::scf::StabilityResult
 
-For a converged real UHF reference, `Stability<UHF>{uhf}.run()` returns
-three independent diagnoses. See the [UHF example](../tutorial/ch03-open-shell.md#test-a-uhf-determinant).
+For a converged real UHF reference, `Stability<UHF>{uhf}.run()` in C++ and
+`atv.scf.Stability(uhf).run()` in Python return the internal, real-to-complex
+and spin-mixing minima and flags. See the [UHF example](../tutorial/ch03-open-shell.md#test-a-uhf-determinant).
 
 ::: ATV::cpu::scf::Stability< UHF >
 

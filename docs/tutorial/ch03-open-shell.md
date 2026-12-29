@@ -508,7 +508,7 @@ for distance in (0.74, 1.50):
     mf.set_init_guess("minao")
     mf.set_convergence(1e-11, 1e-8)
     mf.calc_energy(frame)
-    result = atv.scf.UHFStability(mf).run()
+    result = atv.scf.Stability(mf).run()
     print(distance, result.internal_eigenvalue, result.internal_stable)
     print(result.real_to_complex_eigenvalue, result.real_to_complex_stable)
     print(result.uhf_to_ghf_eigenvalue, result.uhf_to_ghf_stable)

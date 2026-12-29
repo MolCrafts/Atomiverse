@@ -37,12 +37,13 @@ def test_run_reads_latest_reference_and_owns_results():
 
 def test_run_water_cation():
     # O (0,0,0.1173), H (0,±0.7572,-0.4692) Å, doublet.
-    mf = atv.scf.UHF("6-31G", 5, 4, charge=1, max_iter=200)
-    mf.set_init_guess("minao")
-    mf.set_convergence(1e-11, 1e-8)
-    mf.calc_energy(_h2o_pyscf_frame())
-    assert mf.energy() == pytest.approx(-75.58054925907373, abs=1e-8)
-    result = atv.scf.UHFStability(mf).run()
+    uhf = atv.scf.UHF("6-31G", 5, 4, charge=1, max_iter=200)
+    uhf.set_init_guess("minao")
+    uhf.set_convergence(1e-11, 1e-8)
+    uhf.calc_energy(_h2o_pyscf_frame())
+    assert uhf.energy() == pytest.approx(-75.58054925907373, abs=1e-8)
+    result = atv.scf.Stability(uhf).run()
+    assert isinstance(result, atv.scf.UHFStabilityResult)
     assert result.internal_eigenvalue == pytest.approx(0.14727620747661743, abs=1e-6)
     assert result.real_to_complex_eigenvalue == pytest.approx(0.0756964349656139, abs=1e-6)
     assert result.uhf_to_ghf_eigenvalue == pytest.approx(1.9425443783178472e-11, abs=1e-6)
