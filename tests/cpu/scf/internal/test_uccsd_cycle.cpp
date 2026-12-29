@@ -54,6 +54,18 @@ TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles)
     EXPECT_DOUBLE_EQ(cycle.residual(), 13.);
 }
 
+TEST_F(UccsdCycle, UpdateContractsMoreOccupiedThanVirtualOrbitals)
+{
+    // Three electrons in two noninteracting spatial orbitals leave just
+    // one beta single. Its exact Jacobi update goes to zero.
+    SlaterDeterminant ion{identity, {-1., 1.}, {1., 1.}, 2, identity, {-1., 1.}, {1., 0.}, 1};
+    internal::UccsdCycle cycle(ints.view(), ion, 0., 0);
+    cycle.solution.t1(2, 0) = 0.25;
+    cycle.update();
+    EXPECT_DOUBLE_EQ(cycle.residual(), 0.25);
+    EXPECT_DOUBLE_EQ(cycle.maximum, 0.25);
+}
+
 TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns)
 {
     for (int p = 0; p < 2; ++p)

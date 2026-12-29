@@ -1384,6 +1384,8 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
         const auto prior = capture(frame);
         using ReferenceFrame = std::conditional_t<unrestricted, const Frame, Frame>;
         drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr, "CCSD charged EOM");
+        if (mf.integral_view_().has_ecp)
+            throw std::invalid_argument("Charged EOM requires all-electron orbitals");
         mf.materialize_eri_();
         typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
         const auto& cycle = *loop_->cycle;

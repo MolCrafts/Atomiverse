@@ -462,7 +462,8 @@ Frame hydrogen_doublet(int pairs)
         frame.span(kAtom_mass)[i] = 1.008;
         frame.span(kAtom_x)[i] = 0;
         frame.span(kAtom_y)[i] = 0;
-        frame.span(kAtom_z)[i] = (i / 2) * 2.24 + (i % 2) * 0.74;
+        const int pair = i / 2;
+        frame.span(kAtom_z)[i] = pair * 2.24 + (i % 2) * 0.74;
     }
     return frame;
 }

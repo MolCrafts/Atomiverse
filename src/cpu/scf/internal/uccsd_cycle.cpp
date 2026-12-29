@@ -564,9 +564,12 @@ void UccsdCycle::update()
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 0.,
                 ring.data(), ov);
     // t_ie t_ma <mb||je> factors into two fifth-order products.
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov * no, no, nv, 1., ovov.data(), nv, t1.data(), nv, 0.,
-                left.data(), no);
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv * oo, no, 1., t1.data(), nv, left.data(), nv * oo, 0.,
+    // The first product needs o³v entries. The occupied ladder is idle
+    // and fits it whenever the o²v² ring workspace is too small.
+    auto* half = no > nv ? Wmnij.data() : left.data();
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov * no, no, nv, 1., ovov.data(), nv, t1.data(), nv, 0., half,
+                no);
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv * oo, no, 1., t1.data(), nv, half, nv * oo, 0.,
                 right.data(), nv * oo);
     for (int i = 0; i < no; ++i)
     {
