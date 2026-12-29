@@ -298,10 +298,6 @@ add_executable(atv_tests ${_atv_unit_sources})
 target_link_libraries(atv_tests PRIVATE atomiverse atv_test_data GTest::gtest_main)
 target_include_directories(atv_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(atv_tests PROPERTIES CXX_STANDARD 20)
-target_precompile_headers(
-    atv_tests
-    PRIVATE <gtest/gtest.h> "${CMAKE_SOURCE_DIR}/include/atomiverse/cpu/frame/frame.h"
-)
 get_property(_atv_serial_suites GLOBAL PROPERTY ATV_UNIT_SERIAL_SUITES)
 if(_atv_serial_suites)
     # SERIAL suites fit the timeout on their own; concurrent tests otherwise

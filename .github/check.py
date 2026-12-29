@@ -453,8 +453,6 @@ def main(names: list[str]) -> None:
     # molpy's release profile (LTO, one codegen unit) is for the published wheel.
     os.environ.update(CARGO_PROFILE_RELEASE_LTO="false", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16")
     os.environ.setdefault("CCACHE_BASEDIR", str(ROOT))
-    # Without this ccache refuses every file that has a precompiled header, so each new tree compiles all tests.
-    os.environ.setdefault("CCACHE_SLOPPINESS", "pch_defines,time_macros")
     for name in names:
         CHECKS[name]()
 
