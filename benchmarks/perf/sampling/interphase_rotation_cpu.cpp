@@ -1,4 +1,4 @@
-#include "../core/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
@@ -26,7 +26,7 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     frame.box = cpu::Box::cubic(160);
     units::annotate(frame, "lj");
     frame.block("atoms").insert(cpu::kAtomGroupMask.key,
-                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int j = i / 8;
@@ -51,14 +51,9 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     chain.build();
     const auto steps = s.steps(100);
     chain.run(frame, 0);
-    auto run = [&] { chain.run(frame, steps); };
-    s.warmup(run);
-    s.measure({.units = static_cast<double>(steps),
-               .unit = "trial",
-               .run = run,
-               .reset = {},
-               .subtract = {},
-               .recorded = {}});
+    Timer timer(s, chain, frame, steps);
+    timer.warmup();
+    timer.measure();
     double frozen = 0, mobile = 0;
     for (int i = 0; i < frame.nlocal(); ++i)
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})

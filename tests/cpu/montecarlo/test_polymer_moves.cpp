@@ -594,7 +594,7 @@ using atv_test::montecarlo::MoverHarness;
 void label_interphase(cpu::Frame& frame)
 {
     frame.block("atoms").insert(cpu::kAtomGroupMask.key,
-                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     auto mask = frame.span(cpu::kAtomGroupMask);
     for (int i = 0; i < frame.nlocal(); ++i)
         mask[i] = i < 2 ? 1 : (i < frame.nlocal() - 2 ? 0 : 2);
