@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <numeric>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #ifdef _OPENMP
@@ -34,6 +35,33 @@ namespace
 // Rows the binning pass gives a thread: a row is a few divisions, so a small
 // cell and its halo bin on the calling thread.
 constexpr int kBinRowsPerThread = 8192;
+
+// Box around the owned atoms, at least `width` wide on each axis.
+std::pair<Vec3, Vec3> atom_bounds(const Frame& frame, double width)
+{
+    std::pair<Vec3, Vec3> bounds;
+    int d = 0;
+    for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        const StorageReal* q = frame.span(key);
+        double lo = 0;
+        double hi = 0;
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            if (!std::isfinite(q[i]))
+            {
+                throw std::invalid_argument("CellList: atoms." + std::string(key.key) + " must be finite at row " +
+                                            std::to_string(i));
+            }
+            lo = i ? std::min<double>(lo, q[i]) : q[i];
+            hi = i ? std::max<double>(hi, q[i]) : q[i];
+        }
+        bounds.first[d] = lo;
+        bounds.second[d] = lo + std::max(hi - lo, width);
+        ++d;
+    }
+    return bounds;
+}
 
 } // namespace
 
@@ -102,9 +130,19 @@ double CellList::halo_pad_() const noexcept
 void CellList::compute_grid(const cpu::Frame& frame)
 {
     triclinic_ = !frame.box.is_orthorhombic();
-    const auto bounds = frame.box.cartesian_bounds(Vec3{0, 0, 0}, Vec3{1, 1, 1});
+    // Without a cell the atoms themselves bound the grid.
+    const bool open = frame.box.volume() == 0;
+    const auto bounds =
+        open ? atom_bounds(frame, cutoff_skin_) : frame.box.cartesian_bounds(Vec3{0, 0, 0}, Vec3{1, 1, 1});
     Vec3 local_lo;
     Vec3 local_hi;
+    if (open)
+    {
+        const double pad = halo_pad_();
+        local_lo = bounds.first - Vec3{pad, pad, pad};
+        local_hi = bounds.second + Vec3{pad, pad, pad};
+    }
+    else
     {
         Vec3 lo;
         Vec3 hi;
@@ -158,7 +196,11 @@ void CellList::compute_grid(const cpu::Frame& frame)
         // cut the candidate volume per atom by ~1.8x against one-reach bins —
         // the stencil covers the reach exactly instead of rounding it up to
         // whole fat cells.
-        const int nc_global = std::max(1, static_cast<int>(std::floor(L / (0.5 * cutoff_skin_))));
+        double count = std::floor(L / (0.5 * cutoff_skin_));
+        // Atoms of a cluster can be far apart; empty space then takes no more bins than a dense system.
+        if (open)
+            count = std::min(count, std::ceil(std::cbrt(8.0 * frame.nlocal())));
+        const int nc_global = std::max(1, static_cast<int>(count));
         global_bins_[d] = nc_global;
         const double cs_d = L / nc_global;
         const double lo = local_lo[d] - bbox_lo_[d];
@@ -188,6 +230,8 @@ void CellList::compute_grid(const cpu::Frame& frame)
 
 bool CellList::grid_stale(const cpu::Frame& frame) const
 {
+    if (frame.box.volume() == 0)
+        return true; // The grid follows the atoms.
     for (int row = 0; row < 3; ++row)
     {
         for (int col = 0; col < 3; ++col)

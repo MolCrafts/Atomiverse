@@ -358,6 +358,14 @@ TEST(Halo, DeriveHopsOnCutAxisIncludesCompletePeriodicRings)
     }
 }
 
+TEST(Halo, DeriveHopsNeedsLengthsOfPeriodicAxesOnly)
+{
+    const auto dd = uniform_dd({1, 1, 1}, {0, 0, 0}, cpu::Box::cubic(20));
+    const auto hops = cpu::comm::Halo::derive_hops(dd, cpu::Box{}, 5.);
+    for (int d = 0; d < 3; ++d)
+        EXPECT_EQ(hops.minus[d] + hops.plus[d], 0);
+}
+
 // ═════════════════════════════════════════════════════════════════════════
 // Halo::derive_uniform_rounds
 // ═════════════════════════════════════════════════════════════════════════

@@ -5,7 +5,8 @@
 /// Comm supplies periodic ghost coordinates; the index never wraps coordinates
 /// or manufactures images. Owned rows are centres, ghosts are neighbours.
 /// DD subdomain bounds are fractional; the grid is their Cartesian bounding
-/// box padded by the greater of neighbor reach and communication shell.
+/// box padded by the greater of neighbor reach and communication shell. A Frame
+/// without a cell gets a grid around its atoms and has no images.
 // Each thread owns its row arena; full lists can be reduced to half lists.
 #pragma once
 
@@ -60,6 +61,7 @@ class CellList
 
     /// @brief True when the grid extents no longer match the live box /
     /// subdomain bounds (NPT rescale or RCB rebalance since last build).
+    /// Always true without a cell, where the grid follows the atoms.
     ///
     /// This is the predicate `build()` uses to resize bins. It is true for
     /// any cell-matrix change, including a Berendsen step of order 1e-4 Å.
