@@ -79,6 +79,7 @@
 ::: ATV::cpu::PairMieCut
 ::: ATV::cpu::PairSDK
 ::: ATV::cpu::PairTable
+::: ATV::cpu::PairTable::interpolation
 ::: ATV::cpu::PairZBL
 ::: ATV::cpu::PeriodicFMM
 ::: ATV::cpu::path::Dimer
