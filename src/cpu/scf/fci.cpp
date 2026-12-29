@@ -12,6 +12,7 @@
 
 #include "atomiverse/cpu/scf/fci.h"
 #include "atomiverse/core/log.h"
+#include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/scf/casci.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
@@ -137,49 +138,35 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
     }
 
     ci_dimension(ncas, n_act_a, n_act_b, n_states);
-    // Only the core and active orbitals enter the Hamiltonian.
-    const int retained = ncore + ncas;
-    const auto h_full = mo_hcore(ints.Hcore, C, retained);
-    const auto g_full = ints.ERI.size() != 0 ? ao2mo_full(ints.ERI, C, retained)
-                                             : ao2mo_full(*cached_jk, xt::view(C, xt::all(), xt::range(0, retained)));
-
-    // Frozen-core energy (closed-shell): E_c = Σ_i 2 h_ii + Σ_ij [2 (ii|jj) − (ij|ji)].
+    // Eliminate the frozen core in the AO basis. For D = C_core C_core^T,
+    // F = h + 2J[D] - K[D], E_core = V_nuc + Tr[D(h+F)]. This takes one
+    // O(N_AO^4) contraction and transforms only active four-index integrals,
+    // avoiding an O((ncore+ncas)^4) MO tensor for a small active window.
     double e_core = ints.V_nuc;
-    for (int i = 0; i < ncore; ++i)
+    auto inactive = ints.Hcore;
+    if (ncore > 0)
     {
-        e_core += 2.0 * h_full(i, i);
-        for (int j = 0; j < ncore; ++j)
+        const int n = static_cast<int>(C.shape(0));
+        const auto density = linalg::build_density_matrix(det.coefficients(Spin::alpha), ncore, n);
+        if (ints.ERI.size() == 0)
         {
-            e_core += 2.0 * g_full(i, i, j, j) - g_full(i, j, j, i);
+            RealMatrix coulomb, exchange;
+            cached_jk->compute(density, coulomb, exchange);
+            inactive += 2.0 * coulomb - exchange;
         }
-    }
-
-    // Effective one-electron active Hamiltonian:
-    // h_eff_uv = h_uv + Σ_i^core [2 (uv|ii) − (ui|iv)].
-    const auto na = static_cast<std::size_t>(ncas);
-    xt::xtensor<double, 2> h_eff = xt::zeros<double>({na, na});
-    xt::xtensor<double, 4> g_act = xt::zeros<double>({na, na, na, na});
-    for (int u = 0; u < ncas; ++u)
-    {
-        const int U = ncore + u;
-        for (int v = 0; v < ncas; ++v)
+        else
         {
-            const int V = ncore + v;
-            double he = h_full(U, V);
-            for (int i = 0; i < ncore; ++i)
-                he += 2.0 * g_full(U, V, i, i) - g_full(U, i, i, V);
-            h_eff(u, v) = he;
-            for (int r = 0; r < ncas; ++r)
-            {
-                const int R = ncore + r;
-                for (int s = 0; s < ncas; ++s)
-                {
-                    const int S = ncore + s;
-                    g_act(u, v, r, s) = g_full(U, V, R, S);
-                }
-            }
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < n; ++j)
+                    for (int k = 0; k < n; ++k)
+                        for (int l = 0; l < n; ++l)
+                            inactive(i, j) += density(k, l) * (2.0 * ints.ERI(i, j, k, l) - ints.ERI(i, k, j, l));
         }
+        e_core += xt::sum(density * (ints.Hcore + inactive))();
     }
+    const xt::xtensor<double, 2> active = xt::view(C, xt::all(), xt::range(ncore, ncore + ncas));
+    const auto h_eff = mo_hcore(inactive, active, ncas);
+    const auto g_act = ints.ERI.size() != 0 ? ao2mo_full(ints.ERI, active, ncas) : ao2mo_full(*cached_jk, active);
 
     internal::CiRoots roots;
     const double energy = dense_ci_solve(h_eff, g_act, e_core, n_act_a, n_act_b, nullptr, &roots, n_states).energy;
