@@ -37,6 +37,5 @@ constexpr Workload kChargedLiquid{[](int side) {
                                       return frame;
                                   },
                                   36, 100, 0.002};
-} // namespace atv_perf::component
-
 ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut{0.8, 3});
+} // namespace atv_perf::component
