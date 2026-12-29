@@ -811,6 +811,26 @@ def _electrode_finite_field(frame, want, *, screening=False):
     _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
 
 
+def _charged_slab():
+    return System(
+        np.array([6, 6, 6, 6, 11, 17]),
+        np.array([[1, 2, 2], [4, 2, 2], [1, 2, 6], [4, 2, 6], [1.6, 3.1, 3], [3.2, 1.1, 5]]),
+        np.diag([6.0, 6.0, 18.0]),
+        "metal",
+        types=np.array([1, 1, 2, 2, 3, 3]),
+        columns={"charge": [0.0, 0.0, 0.0, 0.0, 0.45, -0.15]},
+    )
+
+
+def _electrode_slab_cg(frame, want):
+    bo = atv.md.ConstPotBO(1.4, 0.5, 10, 1e-20)
+    bo.set_solver("cg")
+    bo.set_convergence(1e-13)
+    bo.add_electrode(1, -0.35)
+    bo.add_electrode(2, 0.6, 1.9)
+    _start(frame, atv.md.ChargingWork([1, 2], [-0.35, 0.6]), observers=(bo,))
+
+
 def _electrode_slab_hardness(frame, want):
     # At fixed voltage the differentiated energy includes the charging work once.
     types, volts = [0, 1], [-2.0, 2.0]
@@ -1598,6 +1618,7 @@ METHODS = [
     Method("moving-electrodes", _moving_electrodes, _joint_electrodes, frozenset({SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),
     Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("electrode-slab-cg", _charged_slab, _electrode_slab_cg, frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("electrode-thomas-fermi", three_atoms, lambda frame, want: _electrode_finite_field(frame, want, screening=True), frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
     Method("spring-tether", salt, _spring_tether, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
