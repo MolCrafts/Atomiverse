@@ -57,7 +57,7 @@ UeomEa::UeomEa(const UccsdCycle& cycle)
     // The ladder packs both antisymmetric pairs and assigns the full
     // quadratic term to the occupied block. Restore both permutations
     // and add the virtual tau dressing once for the EOM operator.
-    int p = 0;
+    std::size_t p = 0;
     for (int a = 1; a < v; ++a)
     {
         for (int b = 0; b < a; ++b)
@@ -199,6 +199,7 @@ UeomEa::Vector UeomEa::apply(const Sector& space, const Vector& x) const
     const int v = s_.nv;
     const int ov = o * v;
     const int vv = v * v;
+    const auto offset = [v](std::size_t j, int a, int b) { return (j * v + a) * v + b; };
     Vector r1(v);
     Vector r2(static_cast<size_t>(ov) * v);
     Vector y1(v);
@@ -214,8 +215,8 @@ UeomEa::Vector UeomEa::apply(const Sector& space, const Vector& x) const
         }
         else
         {
-            r2[j * vv + a * v + b] = x[p];
-            r2[j * vv + b * v + a] = -x[p];
+            r2[offset(j, a, b)] = x[p];
+            r2[offset(j, b, a)] = -x[p];
         }
     }
     // z_k = 1/2 G_klcd r_lcd enters both the dressed W_alcd and the
@@ -245,7 +246,7 @@ UeomEa::Vector UeomEa::apply(const Sector& space, const Vector& x) const
     Vector y;
     y.reserve(space.size());
     for (auto [j, a, b] : space)
-        y.push_back(j < 0 ? y1[a] : y2[j * vv + a * v + b] + tmp[j * vv + b * v + a] - tmp[j * vv + a * v + b]);
+        y.push_back(j < 0 ? y1[a] : y2[offset(j, a, b)] + tmp[offset(j, b, a)] - tmp[offset(j, a, b)]);
     return y;
 }
 

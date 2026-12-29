@@ -437,6 +437,8 @@ void UccsdCycle::update()
         }
     }
 
+    const std::size_t No = t1.shape(0);
+    const std::size_t Nv = t1.shape(1);
     const int oo = no * no;
     const int vv = nv * nv;
     const int ov = no * nv;
@@ -475,7 +477,7 @@ void UccsdCycle::update()
         // unread rows. The ring scratch is idle during these products.
         auto* g = left.data();
         auto* t = right.data();
-        int ab = 0;
+        std::size_t ab = 0;
         for (int a = 1; a < nv; ++a)
         {
             for (int b = 0; b < a; ++b)
@@ -487,8 +489,8 @@ void UccsdCycle::update()
                 }
             }
         }
-        int mn = 0;
-        int ia = 0;
+        std::size_t mn = 0;
+        std::size_t ia = 0;
         for (int m = 1; m < no; ++m)
         {
             for (int n = 0; n < m; ++n)
@@ -531,7 +533,7 @@ void UccsdCycle::update()
                 for (int b = 0; b < nv; ++b)
                 {
                     right(m, e, j, b) =
-                        -ovov(m, b, j, e) + left.data()[((m * nv + b) * nv + e) * no + j] + ring(m, b, j, e);
+                        -ovov(m, b, j, e) + left.data()[((m * Nv + b) * Nv + e) * No + j] + ring(m, b, j, e);
                 }
             }
         }
@@ -578,7 +580,7 @@ void UccsdCycle::update()
             for (int j = 0; j < no; ++j)
             {
                 for (int b = 0; b < nv; ++b)
-                    ring(i, a, j, b) += right.data()[((a * nv + b) * no + j) * no + i];
+                    ring(i, a, j, b) += right.data()[((a * Nv + b) * No + j) * No + i];
             }
         }
     }
@@ -595,10 +597,12 @@ void UccsdCycle::update()
     std::copy_n(Foo.data(), oo, fm);
     cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, Fme.data(), nv, 1., fe, nv);
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv, 0.5, Fme.data(), nv, t1.data(), nv, 1., fm, no);
-    const auto pair = [](int a, int b) {
-        const int hi = std::max(a, b);
+    constexpr auto pair = [](std::size_t a, std::size_t b) {
+        const auto hi = std::max(a, b);
         return hi * (hi - 1) / 2 + std::min(a, b);
     };
+    // The last entry for 305 orbitals per side exceeds a signed 32-bit offset.
+    static_assert(pair(304, 303) * 46360 + pair(304, 303) == 46360ULL * 46360 - 1);
     maximum = l2 = 0;
     for (size_t k = 0; k < excitations.size(); ++k)
     {
@@ -644,9 +648,9 @@ void UccsdCycle::update()
             // descending, so the two permutation signs cancel.
             s = oovv(i, j, a, b) + ladder.data()[pair(i, j) * vp + pair(a, b)];
             for (int e = 0; e < nv; ++e)
-                s += t2(i, j, a, e) * fe[b * nv + e] - t2(i, j, b, e) * fe[a * nv + e];
+                s += t2(i, j, a, e) * fe[b * Nv + e] - t2(i, j, b, e) * fe[a * Nv + e];
             for (int m = 0; m < no; ++m)
-                s -= t2(i, m, a, b) * fm[m * no + j] - t2(j, m, a, b) * fm[m * no + i];
+                s -= t2(i, m, a, b) * fm[m * No + j] - t2(j, m, a, b) * fm[m * No + i];
             // P(ij)P(ab) ring
             s += ring(i, a, j, b) - ring(j, a, i, b) - ring(i, b, j, a) + ring(j, b, i, a);
 
