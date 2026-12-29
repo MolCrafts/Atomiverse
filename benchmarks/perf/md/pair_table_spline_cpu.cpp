@@ -1,6 +1,5 @@
 #include <cmath>
 #include <map>
-#include <vector>
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -34,13 +33,18 @@ ATV_PERF_CASE(
     atv_perf::advance(melt, frame, 100);
     const int n = frame.nlocal();
     for (int i = 0; i < n; ++i)
-        frame.span(kAtom_type)[i] = frame.span(kAtom_tag)[i] % 2;
+        frame.span(kAtom_type)[i] = static_cast<int>(frame.span(kAtom_tag)[i] % 2);
     s.artifact("snapshot.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
 
     constexpr int nodes = 2048;
     std::map<std::pair<int, int>, cpu::PairTable::Samples> tables;
     auto add = [&](int i, int j, double epsilon, double sigma, double cutoff) {
-        std::vector<double> r(nodes), energy(nodes), force(nodes);
+        auto& [r, energy, force, cut, slope, rsq] = tables[{i, j}];
+        cut = cutoff;
+        rsq = true;
+        r.resize(nodes);
+        energy.resize(nodes);
+        force.resize(nodes);
         for (int k = 0; k < nodes; ++k)
         {
             r[k] = std::sqrt(4 + (cutoff * cutoff - 4) * k / (nodes - 1));
@@ -48,7 +52,6 @@ ATV_PERF_CASE(
             energy[k] = 4 * epsilon * u * (u - 1);
             force[k] = 24 * epsilon * u * (2 * u - 1) / r[k];
         }
-        tables[{i, j}] = {std::move(r), std::move(energy), std::move(force), cutoff, {}, true};
     };
     add(0, 0, liquid::kEps, liquid::kSigma, liquid::kCutoff);
     add(0, 1, 0.009, 3.3, 8.2);

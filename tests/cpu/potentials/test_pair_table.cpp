@@ -164,6 +164,7 @@ TEST(PairTable, LaunchRejectsInnerDistanceAndUnresolvedType)
 TEST(PairTable, LaunchFiltersBeforeDomainCheckInCachedAndDirectRows)
 {
     for (const auto* mode : {"linear", "spline"})
+    {
         for (bool direct : {false, true})
         {
             auto f = pt::four_atom_chain();
@@ -181,5 +182,6 @@ TEST(PairTable, LaunchFiltersBeforeDomainCheckInCachedAndDirectRows)
             EXPECT_EQ(f.span(kAtom_fx)[0], -2.25);
             EXPECT_EQ(f.span(kAtom_fx)[3], 2.25);
         }
+    }
 }
 } // namespace

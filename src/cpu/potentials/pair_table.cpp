@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <stdexcept>
 
 namespace ATV::cpu
@@ -45,9 +46,13 @@ PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs, int l
     if (width_ * (width_ + 1) / 2 != coeffs.size())
         throw std::invalid_argument("PairTable needs every type pair starting from type 0");
     if (spline_)
+    {
         cubics_.reserve(coeffs.size() * bins_);
+    }
     else
+    {
         intervals_.reserve(coeffs.size() * bins_);
+    }
     grids_.resize(width_ * width_);
     for (const auto& [key, samples] : coeffs)
     {
@@ -103,11 +108,11 @@ PairTable::Grid PairTable::append(const Samples& samples)
     {
         for (std::size_t i = 1; i + 1 < n; ++i)
             x[i] = std::sqrt(lo + (end - lo) * (static_cast<double>(i) / (n - 1)));
-        for (std::size_t i = 1; i < n; ++i)
-            if (!(x[i] > x[i - 1]))
-                throw std::invalid_argument("PairTable RSQ radii must be distinct");
+        if (std::ranges::adjacent_find(x, std::greater_equal{}) != x.end())
+            throw std::invalid_argument("PairTable RSQ radii must be distinct");
     }
-    std::vector<double> de, df;
+    std::vector<double> de;
+    std::vector<double> df;
     if (!matched)
     {
         const auto slopes =
@@ -119,7 +124,9 @@ PairTable::Grid PairTable::append(const Samples& samples)
     }
 
     // Resample in increasing radius. The force column is independent of energy.
-    std::vector<double> q(length), energy(length), g(length);
+    std::vector<double> q(length);
+    std::vector<double> energy(length);
+    std::vector<double> g(length);
     std::size_t j = 0;
     for (int k = 0; k < length; ++k)
     {
@@ -142,7 +149,7 @@ PairTable::Grid PairTable::append(const Samples& samples)
     std::size_t probe = 0;
     auto derivative = [&](int k, double delta) {
         if (slope && (k == 0 || rc == radii.back()))
-            return ((*slope)[k == 0 ? 0 : 1] - g[k]) / (2 * q[k]);
+            return ((*slope)[k == 0 ? 0 : 1] - g[k]) * 0.5 / q[k];
         const double at = q[k] + delta;
         if (!(at > lo && at < hi))
             throw std::invalid_argument("PairTable cannot resolve endpoint probe");
@@ -162,9 +169,8 @@ PairTable::Grid PairTable::append(const Samples& samples)
             const double l = d[k] * step * step / 6;
             const double r = d[k + 1] * step * step / 6;
             std::array c{y[k], y[k + 1] - y[k] - 2 * l - r, 3 * l, r - l};
-            for (double v : c)
-                if (!std::isfinite(v))
-                    throw std::invalid_argument("PairTable cannot represent spline coefficients");
+            if (!std::ranges::all_of(c, [](double v) { return std::isfinite(v); }))
+                throw std::invalid_argument("PairTable cannot represent spline coefficients");
             return c;
         };
         cubics_.push_back({coefficients(g, dg), coefficients(energy, de)});
@@ -240,9 +246,13 @@ void PairTable::launch(const LaunchContext& ctx)
                 const auto& v = data[pair.offset + k];
                 auto value = [t](const auto& c) {
                     if constexpr (N == 4)
+                    {
                         return ((c[3] * t + c[2]) * t + c[1]) * t + c[0];
+                    }
                     else
+                    {
                         return c[0] + t * c[1];
+                    }
                 };
                 return {w * value(v.g), w * value(v.energy)};
             }
