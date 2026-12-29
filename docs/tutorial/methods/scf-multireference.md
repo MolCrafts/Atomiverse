@@ -39,7 +39,9 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 rhf = atv.scf.RHF("STO-3G", charge=0, tol=1e-12)
-result = atv.scf.FCI(rhf).calc_energy(frame, n_states=3)
+ci = atv.scf.FCI(rhf)
+ci.set_n_states(3)
+result = ci.calc_energy(frame)
 for energy, multiplicity in zip(result.root_energies, result.multiplicities):
     print(energy, multiplicity)  # total in Ha, 2S+1
 print(result.root_energies[1] - result.e_fci)  # first excitation in Ha
@@ -62,8 +64,12 @@ RHF afresh at the supplied geometry and preserves the force columns.
 Read the total from `FCIResult.e_fci` and the difference from RHF from `FCIResult.e_corr`. Both are read-only and
 in Hartree. The Frame retains the RHF energy in the Frame's units.
 
-The optional `n_states` counts the ground state and defaults to one.
-Choose a value from one through the number of determinants. The two
+For FCI and CASCI, `ci.set_n_states(3)` requests the three lowest roots
+on each call, including the ground state. The read-only `ci.n_states`
+defaults to one. Passing `n_states=1` to `calc_energy` requests just the
+ground state for that call and leaves the configured count unchanged.
+The setter accepts 1 through 2,000. At calculation time the count must
+also fit the determinant space. The two
 read-only lists include root zero even for a single state. The scalar
 fields always describe that lowest root. Equal alpha and beta populations
 fix \(M_S=0\), so the spectrum includes triplets and higher integer spins.
@@ -618,7 +624,9 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 rhf = atv.scf.RHF("STO-3G", tol=1e-12)
-result = atv.scf.CASCI(rhf).calc_energy(frame, ncas=2, nelecas=2, n_states=3)
+ci = atv.scf.CASCI(rhf)
+ci.set_n_states(3)
+result = ci.calc_energy(frame, ncas=2, nelecas=2)
 print(result.root_energies, result.multiplicities)
 print(result.e_cas, result.e_casci, result.e_corr, result.ncore)
 ```

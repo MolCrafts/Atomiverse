@@ -1,6 +1,6 @@
 /// @file tests/cpu/scf/test_post_hf.cpp
 /// @brief Unit tests of the post-Hartree–Fock products of cpu/scf/post_hf.h:
-///        `MP2`, `CASSCF`, `CCSD` and `CC2`.
+///        `MP2`, `FCI`, `CASCI`, `CASSCF`, `CCSD` and `CC2`.
 ///
 /// Driver shape and argument handling only: what the constructors store and
 /// reject, the plan each
@@ -50,6 +50,28 @@ TEST(MP2, RunPropagatesRefusalOfReferenceRun)
     cpu::scf::MP2<cpu::scf::RHF> mp2(method);
     cpu::Frame frame;
     EXPECT_THROW(mp2.calc_energy(frame), std::logic_error);
+}
+
+TEST(FCI, SetNStatesValidatesBeforeChangingCount)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::scf::FCI ci{rhf};
+    EXPECT_EQ(ci.n_states(), 1);
+    ci.set_n_states(3);
+    EXPECT_THROW(ci.set_n_states(0), std::invalid_argument);
+    EXPECT_THROW(ci.set_n_states(2001), std::invalid_argument);
+    EXPECT_EQ(ci.n_states(), 3);
+}
+
+TEST(CASCI, SetNStatesValidatesBeforeChangingCount)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::scf::CASCI ci{rhf};
+    EXPECT_EQ(ci.n_states(), 1);
+    ci.set_n_states(3);
+    EXPECT_THROW(ci.set_n_states(0), std::invalid_argument);
+    EXPECT_THROW(ci.set_n_states(2001), std::invalid_argument);
+    EXPECT_EQ(ci.n_states(), 3);
 }
 
 // ── CASSCF ────────────────────────────────────────────────────────────────

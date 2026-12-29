@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 
 #include "atomiverse/cpu/linalg/internal/lapack.h"
+#include "atomiverse/cpu/scf/internal/correlation_controls.h"
 
 #include <algorithm>
 #include <cmath>
@@ -199,13 +200,13 @@ long long ci_dimension(int n_mo, int n_alpha, int n_beta, int n_states)
                                     " exceeds the TINY cap (ncas <= 14)");
     }
     const long long n_det = choose(n_mo, n_alpha) * choose(n_mo, n_beta);
-    if (n_det > 2000)
+    if (n_det > internal::max_ci_determinants)
     {
         throw std::invalid_argument("dense_ci_solve: N_det=" + std::to_string(n_det) +
-                                    " exceeds the TINY cap (N_det <= 2000)");
+                                    " exceeds the TINY cap (N_det <= " + std::to_string(internal::max_ci_determinants) +
+                                    ")");
     }
-    if (n_states < 1 || n_states > n_det)
-        throw std::invalid_argument("CI: n_states must be between 1 and " + std::to_string(n_det));
+    internal::check_ci_states(n_states, n_det);
     return n_det;
 }
 

@@ -25,12 +25,17 @@ _LIH = [(0, 0, 0), (0, 0, 1.60)]
         ([3, 1], _LIH, (), [-7.8823243788834985, -7.766669009571788, -7.749414693730041], [1, 3, 1]),
     ],
 )
-def test_calc_energy_resolves_fixed_orbital_roots(numbers, xyz, space, energies, spins):
+@pytest.mark.parametrize("configured", [False, True])
+def test_calc_energy_resolves_fixed_orbital_roots(numbers, xyz, space, energies, spins, configured):
     frame = _make_frame(numbers, [1.008 if z == 1 else 6.94 for z in numbers], xyz)
     rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
     rhf.set_convergence(1e-12, residual=1e-10)
     method = atv.scf.CASCI(rhf) if space else atv.scf.FCI(rhf)
-    result = method.calc_energy(frame, *space, n_states=3)
+    if configured:
+        method.set_n_states(3)
+        result = method.calc_energy(frame, *space)
+    else:
+        result = method.calc_energy(frame, *space, n_states=3)
     np.testing.assert_allclose(result.root_energies, energies, rtol=0, atol=1e-8)
     assert result.multiplicities == spins
     assert result.root_energies == sorted(result.root_energies)
@@ -60,3 +65,23 @@ def test_calc_energy_default_and_invalid_count(space):
         with pytest.raises(ValueError, match="n_states"):
             method.calc_energy(frame, *space, n_states=count)
         assert frame.meta["energy"] == -314.15
+
+
+@pytest.mark.parametrize("space", [(), (2, 2)])
+def test_set_n_states_persists_across_overrides_and_rejections(space):
+    frame = _make_frame([1, 1], [1.008, 1.008], _H6[:2])
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+    method = atv.scf.CASCI(rhf) if space else atv.scf.FCI(rhf)
+    assert method.n_states == 1
+    method.set_n_states(3)
+    with pytest.raises(AttributeError):
+        method.n_states = 2
+    for count in (-1, 0, 2001):
+        with pytest.raises(ValueError, match="n_states"):
+            method.set_n_states(count)
+    assert method.calc_energy(frame, *space, n_states=1).multiplicities == [1]
+    assert method.n_states == 3
+    assert method.calc_energy(frame, *space).multiplicities == [1, 3, 1]
+    method.set_n_states(5)
+    with pytest.raises(ValueError, match="n_states"):
+        method.calc_energy(frame, *space)
