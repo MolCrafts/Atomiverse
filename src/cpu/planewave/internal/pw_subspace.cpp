@@ -41,6 +41,39 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l, AccReal* out
         out[m] = real_spherical_harmonic(l, m, x, y, z, r);
 }
 
+namespace
+{
+AccReal column_norm2(const std::complex<AccReal>* v, int ng, std::span<const std::complex<AccReal>> metric, int first)
+{
+
+    AccReal norm2 = 0;
+    if (metric.empty())
+    {
+        for (int i = 0; i < ng; ++i)
+            norm2 += std::norm(v[i]);
+    }
+    else
+    {
+        const auto* sv = metric.data() + static_cast<std::ptrdiff_t>(first) * ng;
+        for (int i = 0; i < ng; ++i)
+            norm2 += std::real(std::conj(v[i]) * sv[i]);
+        if (!std::isfinite(norm2) || norm2 < -1e-20)
+            throw std::runtime_error("PW overlap is not positive definite");
+    }
+
+    return norm2;
+}
+void retain_column(std::span<std::complex<AccReal>> image, int width, int first, int kept, AccReal scale)
+{
+    if (image.empty())
+        return;
+    for (int i = 0; i < width; ++i)
+    {
+        image[static_cast<std::size_t>(kept) * width + i] = image[static_cast<std::size_t>(first) * width + i] * scale;
+    }
+}
+} // namespace
+
 // The prefix has already passed both projection sweeps. Compact only
 // independent new directions into the same column storage.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int kept, int n_sub,
@@ -52,6 +85,8 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
     // columns the imaginary part of Q† X cancels pairwise.
     // The metric projection is (S Q)† X. Apply the same right factor
     // to X, S X and B† X to preserve both cached images by linearity.
+    if (n_sub <= kept || n_sub <= 0)
+        return kept;
     const int np = projected.empty() ? 0 : static_cast<int>(projected.size() / n_sub);
     const int rows = real_bloch ? 2 * ng : ng;
     const auto gemm = real_bloch ? dgemm_ : zgemm_;
@@ -99,43 +134,20 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
             return;
         }
         const auto* v = column(first);
-        AccReal norm2 = 0;
-        if (metric.empty())
-        {
-            for (int i = 0; i < ng; ++i)
-                norm2 += std::norm(v[i]);
-        }
-        else
-        {
-            const auto* sv = metric.data() + static_cast<std::ptrdiff_t>(first) * ng;
-            for (int i = 0; i < ng; ++i)
-                norm2 += std::real(std::conj(v[i]) * sv[i]);
-            if (!std::isfinite(norm2) || norm2 < -1e-20)
-                throw std::runtime_error("PW overlap is not positive definite");
-        }
+        const auto norm2 = column_norm2(v, ng, metric, first);
         if (norm2 < min_norm2)
         {
             if (dropped)
                 dropped->push_back(first);
             return;
         }
-        auto* out = column(kept);
         const AccReal scale = 1 / std::sqrt(norm2);
-        for (int i = 0; i < ng; ++i)
-            out[i] = v[i] * scale;
-        const auto retain = [&](std::span<std::complex<AccReal>> image, int width) {
-            for (int i = 0; i < width; ++i)
-                image[static_cast<std::size_t>(kept) * width + i] =
-                    image[static_cast<std::size_t>(first) * width + i] * scale;
-        };
-        if (!metric.empty())
-            retain(metric, ng);
-        if (np)
-            retain(projected, np);
+        retain_column(sub_vectors, ng, first, kept, scale);
+        retain_column(metric, ng, first, kept, scale);
+        retain_column(projected, np, first, kept, scale);
         ++kept;
     };
-    if (n_sub > kept)
-        append(append, 0, kept, n_sub - kept);
+    append(append, 0, kept, n_sub - kept);
     return kept;
 }
 
