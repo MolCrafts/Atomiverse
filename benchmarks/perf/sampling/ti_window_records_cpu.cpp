@@ -1,11 +1,6 @@
-/// @brief Seven independent snapshots at four soft-core couplings.
+/// @brief Eight periodic snapshots per window at 12 evenly spaced soft-core couplings.
 /// atv_perf run --case sampling.ti-window-records-cpu --variant lj --threads 1 --repeats 1
-/// 50,653 atoms, density 0.8 in reduced units, five warm runs alternating with
-/// OpenMM 8.6.1.dev-b399af4 CPU CustomNonbondedForce (energy and lambda derivative).
-/// AMD EPYC 9655, one thread each, best seconds (native Evaluate / OpenMM):
-/// lj 0.158028 / 0.465900, coul 0.285385 / 1.177103.
-/// Python ti_window_records with the same inputs, including copies and consumption:
-/// lj 0.170131 / 0.439599, coul 0.290452 / 1.143222.
+/// 50,653 atoms, reduced density 0.8, cutoff 2.5 sigma, skin 0.3 sigma.
 #include "../core/perf.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -15,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace
@@ -33,11 +29,12 @@ ATV_PERF_CASE(s, {"sampling.ti-window-records-cpu",
     constexpr double spacing = 120.0 / side;
     const double sigma = spacing * std::cbrt(0.8);
     const double cutoff = 2.5 * sigma;
-    constexpr std::array ids{3, 8, 1, 4, 7, 9, 2};
-    constexpr std::array coupling{0., 0., .17, .68, .68, .68, 1.};
+    constexpr int windows = 12;
+    constexpr int per_window = 8;
+    constexpr int snapshots = windows * per_window;
     std::vector<cpu::Frame> frames;
-    frames.reserve(ids.size());
-    for (int id : ids)
+    frames.reserve(snapshots);
+    for (int id = 0; id < snapshots; ++id)
     {
         auto& frame = frames.emplace_back(n);
         frame.box = cpu::Box::cubic(side * spacing);
@@ -49,7 +46,7 @@ ATV_PERF_CASE(s, {"sampling.ti-window-records-cpu",
             frame.span(kAtom_charge)[i] = i == n - 1 ? 0 : (i % 2 ? .5 : -.5);
             // Reproducible jitter on a 1/2048 nm grid, exact in single precision.
             auto coordinate = [&](int axis, int cell) {
-                auto h = static_cast<std::uint32_t>(i + 1 + 3 * id + 7 * axis) * 2654435761U;
+                auto h = static_cast<std::uint32_t>(i + 1 + n * (3 * id + axis)) * 2654435761U;
                 h = (h ^ (h >> 16)) * 2246822519U;
                 const double x = spacing * (cell + .5) + .15 * (h / 2147483648. - 1);
                 return std::round(x * 204.8) / 204.8;
@@ -60,45 +57,54 @@ ATV_PERF_CASE(s, {"sampling.ti-window-records-cpu",
         }
     }
 
-    auto measure = [&](auto pair) {
+    auto measure = [&](auto pair, double reference) {
         cpu::Evaluate eval;
         eval.set_units("real");
         eval.set_neighbor(cpu::NeighborList<>{cutoff, .3 * sigma});
         eval.set_evaluator_ref(pair);
         eval.build();
-        std::array<double, ids.size()> energy{};
-        std::array<double, ids.size()> derivative{};
+        std::array<double, snapshots> energy{};
+        std::array<double, snapshots> derivative{};
         auto sample = [&] {
-            for (std::size_t i = 0; i < frames.size(); ++i)
+            for (int window = 0; window < windows; ++window)
             {
-                if (i == 0 || coupling[i] != coupling[i - 1])
-                    pair.set_lambda(coupling[i]);
-                auto frame = frames[i];
-                eval.run(frame);
-                energy[i] = frame.meta.get(kEnergy);
-                derivative[i] = pair.dU_dlambda();
+                pair.set_lambda(static_cast<double>(window) / (windows - 1));
+                for (int j = 0; j < per_window; ++j)
+                {
+                    const int i = window * per_window + j;
+                    auto frame = frames[i];
+                    eval.run(frame);
+                    energy[i] = frame.meta.get(kEnergy);
+                    derivative[i] = pair.dU_dlambda();
+                }
             }
         };
         s.warmup(sample);
-        s.measure(ids.size(), "snapshot", sample);
+        s.measure(snapshots, "snapshot", sample);
         for (std::size_t i = 0; i < frames.size(); ++i)
         {
-            const auto id = std::to_string(ids[i]);
+            const auto id = std::to_string(i);
             s.metric("energy_" + id, energy[i], "kcal/mol");
             s.metric("derivative_" + id, derivative[i], "kcal/mol");
         }
-        s.check_invariant("decoupled", std::abs(energy[0]) + std::abs(energy[1]), 0, "kcal/mol",
-                          "At zero coupling the energy vanishes");
-        s.check_invariant("hard_endpoint", derivative.back() - energy.back(), 0, "kcal/mol",
+        double decoupled = 0;
+        double hard_endpoint = 0;
+        for (int j = 0; j < per_window; ++j)
+        {
+            decoupled += std::abs(energy[j]);
+            const int i = snapshots - per_window + j;
+            hard_endpoint += std::abs(derivative[i] - energy[i]);
+        }
+        s.check_invariant("decoupled", decoupled, 0, "kcal/mol", "At zero coupling the energy vanishes");
+        s.check_invariant("hard_endpoint", hard_endpoint, 0, "kcal/mol",
                           "At unit coupling the softening slope vanishes for p = 2");
+        s.check_oracle("interior_derivative", derivative[6 * per_window], reference, 0, 1e-8, "kcal/mol",
+                       "OpenMM 8.6.1.dev-b399af4 Reference, CustomNonbondedForce CutoffPeriodic, "
+                       "alpha=0.5, p=2, lambda=6/11, snapshot 48, getEnergyParameterDerivatives");
     };
     if (s.variant() == "lj")
-    {
-        measure(cpu::PairLJSoft{.5, sigma, cutoff, .5, 2});
-    }
+        measure(cpu::PairLJSoft{.5, sigma, cutoff, .5, 2}, -110010.63853151831);
     else
-    {
-        measure(cpu::PairCoulSoft{cutoff, sigma, .5, 2});
-    }
+        measure(cpu::PairCoulSoft{cutoff, sigma, .5, 2}, -833309.0839909383);
 }
 } // namespace

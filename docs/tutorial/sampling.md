@@ -859,6 +859,9 @@ energy differences over an ensemble for subsequent free-energy analysis.
 
 ### Thermodynamic integration across windows
 
+For a selective build, enable the evaluator, soft-core potentials and neighbor list
+with `python -m atomiverse config evaluate potentials neighbor`.
+
 For thermodynamic integration (TI), measure the energy and its derivative
 at the coupling where each snapshot was sampled. Supply windows in the
 order you want to read them. They can have different numbers of samples
