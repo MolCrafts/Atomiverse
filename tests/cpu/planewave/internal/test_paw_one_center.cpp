@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/planewave/internal/paw_one_center.h"
 #include "atomiverse/cpu/planewave/internal/upf_reader.h"
 #include "support/data_path.h"
+#include <cmath>
 #include <gtest/gtest.h>
 #include <numbers>
 using namespace ATV::cpu::pw::internal;
