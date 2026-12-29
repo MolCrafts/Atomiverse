@@ -20,11 +20,15 @@ using Shape = std::array<double, 4>;
 void check_radial(const IonRadial& p)
 {
     for (double v : {p.H, p.C6, p.C8})
+    {
         if (!std::isfinite(v) || v < 0)
             throw std::invalid_argument("AsphericalIon: radial amplitudes must be finite and nonnegative");
+    }
     for (double v : {p.h, p.m6, p.m8})
+    {
         if (!std::isfinite(v) || v <= 0)
             throw std::invalid_argument("AsphericalIon: radial exponents must be finite and positive");
+    }
 }
 
 struct Radial
@@ -100,14 +104,26 @@ ShapeBlock self_block(const Shape& x, DipolarShape p)
     block.gradient[0] = p.beta * (plus - minus);
     block.hessian[0] = p.beta * p.beta * (plus + minus);
     const double factor = 2 * z2 * shape;
-    for (int d = 1; d < 4; ++d)
+    for (std::size_t d = 1; d < 4; ++d)
     {
         block.gradient[d] = factor * x[d];
         block.hessian[5 * d] = factor;
-        for (int e = 1; e <= d; ++e)
+        for (std::size_t e = 1; e <= d; ++e)
             block.hessian[4 * e + d] += 2 * z2 * block.gradient[d] * x[e];
     }
     return block;
+}
+
+void add_gap(ShapeBlock& block, const Shape& x, const Shape& w, double r, const IonLigand& ligand)
+{
+    const auto rep = repulsion(r - std::inner_product(w.begin(), w.end(), x.begin(), 0.0), ligand);
+    block.energy += rep.energy;
+    for (std::size_t d = 0; d < 4; ++d)
+    {
+        block.gradient[d] += rep.slope * w[d];
+        for (std::size_t e = 0; e <= d; ++e)
+            block.hessian[4 * e + d] += rep.curvature * w[d] * w[e];
+    }
 }
 
 double residual(const ShapeBlock& block)
@@ -125,7 +141,8 @@ double residual(const ShapeBlock& block)
 template <class EvaluateBlock>
 double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
 {
-    constexpr int n = 4, rhs = 1;
+    constexpr int n = 4;
+    constexpr int rhs = 1;
     constexpr double failed = std::numeric_limits<double>::infinity();
     x = {};
     ShapeBlock current = evaluate(x);
@@ -172,21 +189,31 @@ AsphericalIon::AsphericalIon(double cutoff, int ion_type, DipolarShape shape, Io
       max_iter_(max_iter)
 {
     for (double v : {cutoff, shape.D, shape.beta, shape.zeta, tol})
+    {
         if (!std::isfinite(v) || v <= 0)
+        {
             throw std::invalid_argument(
                 "AsphericalIon: cutoff, self parameters and tolerance must be finite and positive");
+        }
+    }
     if (ion_type < 0 || max_iter < 1 || ligands_.empty())
+    {
         throw std::invalid_argument(
             "AsphericalIon: provide an ion type, rigid ligand rows and a positive iteration cap");
+    }
     check_radial(radial_);
     for (const auto& [type, p] : ligands_)
     {
         if (type < 0 || type == ion_type)
+        {
             throw std::invalid_argument(
                 "AsphericalIon: rigid types must be nonnegative and distinct from the ion type");
+        }
         for (double v : {p.A, p.B, p.a, p.k})
+        {
             if (!std::isfinite(v) || v <= 0)
                 throw std::invalid_argument("AsphericalIon: gap parameters must be finite and positive");
+        }
         check_radial(p.radial);
     }
 }
@@ -236,6 +263,7 @@ void AsphericalIon::launch(const LaunchContext& ctx)
         if (ligand_[i])
         {
             trial_[i] = {};
+            pairs.for_each(i, [&](int, double, double, double, double r2) { overlap |= !(r2 > 0); });
             continue;
         }
         total += relax(trial_[i], tol_, max_iter_, [&](const Shape& x) {
@@ -250,15 +278,7 @@ void AsphericalIon::launch(const LaunchContext& ctx)
                     return;
                 const double r = std::sqrt(r2);
                 const Shape w = {1, -dx / r, -dy / r, -dz / r};
-                const auto rep =
-                    repulsion(length(r) - std::inner_product(w.begin(), w.end(), x.begin(), 0.0), *ligand_[j]);
-                block.energy += rep.energy;
-                for (int d = 0; d < 4; ++d)
-                {
-                    block.gradient[d] += rep.slope * w[d];
-                    for (int e = 0; e <= d; ++e)
-                        block.hessian[4 * e + d] += rep.curvature * w[d] * w[e];
-                }
+                add_gap(block, x, w, length(r), *ligand_[j]);
             });
             return block;
         });
@@ -309,8 +329,10 @@ void AsphericalIon::launch(const LaunchContext& ctx)
     frame.meta.get(kEnergy) += energy(total);
     frame.meta.get(kEnergyPair) += energy(total);
     if (ctx.stress_requested)
+    {
         for (int d = 0; d < 6; ++d)
             frame.meta.get(kStress)[d] += energy(virial[d]);
+    }
     radii_.resize(count);
     vectors_.resize(3 * count);
     for (std::size_t i = 0; i < count; ++i)

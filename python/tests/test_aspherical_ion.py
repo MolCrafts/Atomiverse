@@ -140,9 +140,10 @@ def test_evaluate_nonconvergence_preserves_results():
     np.testing.assert_array_equal(term.shape_vectors, np.zeros((2, 3)))
 
 
-def test_evaluate_rejects_overlap():
+@pytest.mark.parametrize("types", [[0, 0], [0, 1], [1, 1]])
+def test_evaluate_rejects_overlap(types):
     with pytest.raises(RuntimeError, match="overlap"):
-        _evaluate(_frame([[0, 0, 0], [0, 0, 0]], [0, 1]), _term())
+        _evaluate(_frame([[0, 0, 0], [0, 0, 0]], types), _term())
 
 
 def test_evaluate_rejects_unknown_type():
