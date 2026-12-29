@@ -80,11 +80,13 @@ TEST(GapwXc, EvaluateFrozenWater)
                 double t = 0;
                 int p = 0;
                 for (int i = 0; i < n; ++i)
+                {
                     for (int j = 0; j <= i; ++j, ++p)
                     {
                         EXPECT_NEAR(v[p], data[side + 2][p], 1e-5) << i << ", " << j;
                         t += (i == j ? 1 : 2) * v[p] * data[side][p];
                     }
+                }
                 EXPECT_NEAR(t, trace[side], 1e-5);
                 delta += side == 0 ? e : -e;
                 contraction += side == 0 ? t : -t;

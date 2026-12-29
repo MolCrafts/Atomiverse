@@ -45,8 +45,10 @@ void sample(const RealHarmonic& harmonic, int l, double* column)
             };
             column[a] += monomial(-1);
             for (int d = 0; d < 3; ++d)
+            {
                 if (powers[d])
                     column[(d + 1) * stride + a] += powers[d] * monomial(d);
+            }
         }
         for (int d = 0; d < 3; ++d)
             column[(d + 1) * stride + a] -= l * direction[d] * column[a];
@@ -70,18 +72,22 @@ GapwXc::GapwXc(std::span<const std::pair<int, double>> shells, int points)
     {
         if (l < 0 || l > 3 || !(exponent > 0) || !std::isfinite(exponent) ||
             primitives.size() + 2 * static_cast<std::size_t>(l) + 1 > 128)
+        {
             throw std::invalid_argument(
                 "GapwXc: supply at most 128 s through f primitives with positive finite exponents");
+        }
         highest = std::max(highest, 2 * l);
         for (int m = 0; m <= 2 * l; ++m)
             primitives.push_back({l, l * l + m, exponent});
     }
     modes_ = (highest + 1) * (highest + 1);
-    angular_.resize(4 * stride * modes_);
-    int mode = 0;
+    angular_.resize(std::size_t{4} * stride * modes_);
+    std::size_t mode = 0;
     for (int l = 0; l <= highest; ++l)
+    {
         for (const auto& harmonic : real_spherical_harmonics_normalized(l))
             sample(harmonic, l, angular_.data() + 4 * stride * mode++);
+    }
 
     // Lebedev degree 29 integrates every triple exactly (maximum degree 3+3+6).
     // Cache the angular products independently of the shell exponents.
@@ -89,6 +95,7 @@ GapwXc::GapwXc(std::span<const std::pair<int, double>> shells, int points)
     std::map<std::pair<int, double>, int> terms;
     const int count = static_cast<int>(primitives.size());
     for (int i = 0; i < count; ++i)
+    {
         for (int j = 0; j <= i; ++j)
         {
             const auto& x = primitives[i];
@@ -99,21 +106,22 @@ GapwXc::GapwXc(std::span<const std::pair<int, double>> shells, int points)
             auto [it, inserted] = products.try_emplace(std::minmax(x.mode, y.mode));
             if (inserted)
             {
+                // The triangle rule and parity leave only these product degrees.
                 for (int l = std::abs(x.l - y.l); l <= power; l += 2)
+                {
                     for (int k = l * l; k < (l + 1) * (l + 1); ++k)
                     {
-                        double g = 0;
-                        for (int a = 0; a < angles; ++a)
-                            g += grid_302[a].w * angular_[4 * stride * x.mode + a] * angular_[4 * stride * y.mode + a] *
-                                 angular_[4 * stride * k + a];
-                        if (std::abs(g * solid_angle) > 1e-13)
-                            it->second.emplace_back(k, g * solid_angle);
+                        const double g = gaunt(x.mode, y.mode, k);
+                        if (std::abs(g) > 1e-13)
+                            it->second.emplace_back(k, g);
                     }
+                }
             }
             for (const auto& [k, g] : it->second)
                 couplings_.push_back({pairs_, term * modes_ + k, g, i == j ? g : 2 * g});
             ++pairs_;
         }
+    }
     terms_ = static_cast<int>(terms.size());
     inverse_radius_.resize(points);
     weights_.resize(points);
@@ -136,6 +144,16 @@ GapwXc::GapwXc(std::span<const std::pair<int, double>> shells, int points)
     }
 }
 
+double GapwXc::gaunt(int x, int y, int k) const
+{
+    double g = 0;
+    for (int a = 0; a < angles; ++a)
+    {
+        g += grid_302[a].w * angular_[4 * stride * x + a] * angular_[4 * stride * y + a] * angular_[4 * stride * k + a];
+    }
+    return solid_angle * g;
+}
+
 double GapwXc::evaluate(std::span<const double> density, std::span<double> potential,
                         std::vector<double>& scratch) const
 {
@@ -143,13 +161,15 @@ double GapwXc::evaluate(std::span<const double> density, std::span<double> poten
         throw std::invalid_argument("GapwXc: supply matching primitive lower triangles");
     const int points = static_cast<int>(weights_.size());
     constexpr int tile = 16;
-    const int coefficients = modes_ * terms_;
-    scratch.resize(coefficients + 2 * modes_ * points + 5 * stride * tile + stride);
+    const auto coefficients = static_cast<std::size_t>(modes_) * terms_;
+    const auto pitch = static_cast<std::size_t>(stride);
+    const auto columns = static_cast<std::size_t>(2 * modes_);
+    scratch.resize(coefficients + columns * points + 5 * pitch * tile + pitch);
     double* c = scratch.data();
     double* moments = c + coefficients;
-    double* fields = moments + 2 * modes_ * points;
-    double* normal = fields + 4 * stride * tile;
-    double* energy = normal + stride * tile;
+    double* fields = moments + columns * points;
+    double* normal = fields + 4 * pitch * tile;
+    double* energy = normal + pitch * tile;
 
     // Off-diagonals occur twice in the density, once in each returned V_ij.
     std::fill_n(c, coefficients, 0.);
@@ -165,14 +185,14 @@ double GapwXc::evaluate(std::span<const double> density, std::span<double> poten
     for (int first = 0; first < points; first += tile)
     {
         const int n = std::min(tile, points - first);
-        double* f = moments + 2 * first * modes_;
+        double* f = moments + columns * first;
         gemm('N', 'N', 4 * stride, n, modes_, 1, angular_.data(), 4 * stride, f, 2 * modes_, 0, fields, 4 * stride);
         gemm('N', 'N', stride, n, modes_, 1, angular_.data(), 4 * stride, f + modes_, 2 * modes_, 0, normal, stride);
         for (int j = 0; j < n; ++j)
         {
-            double* rho = fields + 4 * stride * j;
-            double* dr = normal + stride * j;
-            double* g[3] = {rho + stride, rho + 2 * stride, rho + 3 * stride};
+            double* rho = fields + 4 * pitch * j;
+            double* dr = normal + pitch * j;
+            double* g[3] = {rho + stride, rho + 2 * pitch, rho + 3 * pitch};
             const double inv = inverse_radius_[first + j];
             const double weight = weights_[first + j];
             std::array<double, stride> scale{};

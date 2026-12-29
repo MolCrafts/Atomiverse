@@ -31,6 +31,7 @@ class GapwXc
         double gaunt;
         double weight;
     };
+    [[nodiscard]] double gaunt(int x, int y, int k) const;
     int pairs_ = 0;
     int modes_ = 0;
     int terms_ = 0;
