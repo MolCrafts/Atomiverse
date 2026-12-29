@@ -308,8 +308,11 @@ ATV_PERF_CASE(s,
               {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "PBE water chain", {"default", "def2-mtzvp"}, 0.03, 1e-4})
 {
     if (s.variant() == "default")
+    {
         measure(s, waters, 16, [](Frame& frame) { return energy(rks(XCType::PBE), frame); });
+    }
     else
+    {
         measure(s, waters, 4, [](Frame& frame) {
             RKS ks(BasisSet::Def2mTZVP, XCType::PBE);
             ks.set_init_guess(InitGuess::Hcore);
@@ -318,6 +321,7 @@ ATV_PERF_CASE(s,
             ks.set_max_iter(200);
             return energy(std::move(ks), frame);
         });
+    }
 }
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
