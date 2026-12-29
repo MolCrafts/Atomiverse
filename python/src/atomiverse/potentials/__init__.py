@@ -19,6 +19,7 @@ from atomiverse.potentials import angle, bond, dihedral, improper, pair
 
 ADP = _cpp.ADP
 AGNI = _cpp.AGNI
+EAM = _cpp.EAM
 GbN = _cpp.GbN
 GbN2 = _cpp.GbN2
 GbObc1 = _cpp.GbObc1
@@ -32,6 +33,7 @@ UF3 = _cpp.UF3
 __all__ = [
     "ADP",
     "AGNI",
+    "EAM",
     "UF3",
     "GbN",
     "GbN2",

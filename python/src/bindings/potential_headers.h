@@ -5,6 +5,7 @@
 // clang-format off
 #include "atomiverse/cpu/longrange/ewald_group_group.h"
 #include "atomiverse/cpu/potentials/adp.h"
+#include "atomiverse/cpu/potentials/eam.h"
 #include "atomiverse/cpu/potentials/agni.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/angle_cosine.h"

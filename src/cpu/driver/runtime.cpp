@@ -737,6 +737,7 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step)
     if (!context_.opt.line_search_trial && (multi_rank_dd(context_) || verlet_.neighbor_comp != nullptr))
         md::wrap_owned(*frame_, owned_count(comm_ctx));
     apply_ghost_cutoff_();
+    const int prepared_capacity = frame_->capacity();
     cpu::Comm* comm = context_.md.comm;
     Profile& reg = device_.profile();
     if (comm && comm_contract_stale_)
@@ -764,6 +765,15 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step)
     comm_ctx.stage = borders_slot;
     if (comm)
         timed(reg, comm_handle_bord_, [&] { comm->borders(comm_ctx); });
+    // Migration and periodic images can enlarge the Frame after cell preparation.
+    // Refresh capacity-dependent scratch here, before any force component launches.
+    if (frame_->capacity() > prepared_capacity)
+    {
+        for (const auto* consumer : verlet_.consumers)
+        {
+            consumer->prepare_neighbor_cell(*frame_);
+        }
+    }
 }
 
 void Runtime::comm_before_force_(int slot, BigInt step_idx)
