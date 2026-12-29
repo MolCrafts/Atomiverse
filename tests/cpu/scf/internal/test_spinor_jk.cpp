@@ -94,7 +94,7 @@ TEST_F(SpinorJKTest, ConstructorRequiresShellsWithoutStoredIntegrals)
 {
     spin::IntegralWorkspace empty;
     EXPECT_THROW(spin::SpinorJK{empty.view()}, std::invalid_argument);
-    spin::IntegralWorkspace dense(frame, BasisSet::STO3G, 0, true);
+    spin::IntegralWorkspace dense(frame, BasisSet::Pople631Gs, 0, true);
     EXPECT_THROW(spin::SpinorJK{dense.view()}, std::invalid_argument);
 }
 } // namespace

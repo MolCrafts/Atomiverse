@@ -17,6 +17,7 @@
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
+#include "atomiverse/cpu/linalg/pulay.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
@@ -31,48 +32,6 @@ namespace
 
 using Cplx = std::complex<double>;
 using CMat = ComplexMatrix;
-
-bool solve_dense(std::vector<double>& A, std::vector<double>& b, int n)
-{
-    for (int k = 0; k < n; ++k)
-    {
-        int piv = k;
-        double best = std::abs(A[static_cast<std::size_t>(k) * n + k]);
-        for (int i = k + 1; i < n; ++i)
-        {
-            const double v = std::abs(A[static_cast<std::size_t>(i) * n + k]);
-            if (v > best)
-            {
-                best = v;
-                piv = i;
-            }
-        }
-        if (!(best > 1e-14))
-            return false;
-        if (piv != k)
-        {
-            for (int j = k; j < n; ++j)
-                std::swap(A[static_cast<std::size_t>(k) * n + j], A[static_cast<std::size_t>(piv) * n + j]);
-            std::swap(b[static_cast<std::size_t>(k)], b[static_cast<std::size_t>(piv)]);
-        }
-        const double diag = A[static_cast<std::size_t>(k) * n + k];
-        for (int i = k + 1; i < n; ++i)
-        {
-            const double f = A[static_cast<std::size_t>(i) * n + k] / diag;
-            for (int j = k + 1; j < n; ++j)
-                A[static_cast<std::size_t>(i) * n + j] -= f * A[static_cast<std::size_t>(k) * n + j];
-            b[static_cast<std::size_t>(i)] -= f * b[static_cast<std::size_t>(k)];
-        }
-    }
-    for (int i = n - 1; i >= 0; --i)
-    {
-        double s = b[static_cast<std::size_t>(i)];
-        for (int j = i + 1; j < n; ++j)
-            s -= A[static_cast<std::size_t>(i) * n + j] * b[static_cast<std::size_t>(j)];
-        b[static_cast<std::size_t>(i)] = s / A[static_cast<std::size_t>(i) * n + i];
-    }
-    return true;
-}
 
 double frobenius_re(const CMat& A, const CMat& B)
 {
@@ -281,24 +240,27 @@ CMat commutator(const CMat& F, const CMat& P, const CMat& S) { return mul(mul(F,
 CMat pulay(const std::vector<CMat>& F, const std::vector<CMat>& E)
 {
     const int m = static_cast<int>(F.size());
-    const int n = m + 1;
-    std::vector<double> A(static_cast<std::size_t>(n * n), 0.0);
-    std::vector<double> rhs(static_cast<std::size_t>(n), 0.0);
+    RealMatrix gram = xt::zeros<double>({m, m});
     for (int i = 0; i < m; ++i)
+        for (int j = 0; j <= i; ++j)
+            gram(i, j) = gram(j, i) = frobenius_re(E[i], E[j]);
+    // The Gram entries shrink quadratically near convergence. A fixed
+    // absolute pivot cutoff would turn off mixing even for orthogonal errors.
+    RealVector coefficients;
+    try
     {
-        for (int j = 0; j < m; ++j)
-            A[static_cast<std::size_t>(i) * n + j] = frobenius_re(E[i], E[j]);
-        A[static_cast<std::size_t>(i) * n + m] = 1.0;
-        A[static_cast<std::size_t>(m) * n + i] = 1.0;
+        coefficients = linalg::pulay_coefficients(gram);
     }
-    rhs[static_cast<std::size_t>(m)] = 1.0;
-    if (!solve_dense(A, rhs, n))
+    catch (const std::runtime_error&)
+    {
+        // A singular history cannot define a unique extrapolation.
         return F.back();
+    }
     const int nr = static_cast<int>(F[0].shape(0));
     CMat out = zeros(nr, nr);
     for (int i = 0; i < m; ++i)
     {
-        const double c = rhs[static_cast<std::size_t>(i)];
+        const double c = coefficients(i);
         for (int p = 0; p < nr; ++p)
         {
             for (int q = 0; q < nr; ++q)

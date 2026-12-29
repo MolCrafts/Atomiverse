@@ -168,3 +168,17 @@ TEST(ComplexGhf, CycleFockAtCoreGuess)
     complex_ghf_cycle_fock(*cycle);
     EXPECT_NEAR(complex_ghf_cycle_energy(*cycle), -454.3657420500783, 1e-8);
 }
+
+TEST(ComplexGhf, PulayRetainsSmallIndependentErrors)
+{
+    // Orthogonal equal-norm residuals minimize the constrained norm at (1/2,1/2)
+    // even when every Gram element is smaller than machine epsilon.
+    using namespace cpu::scf::internal;
+    auto a = zeros(2, 2);
+    auto b = zeros(2, 2);
+    a(0, 0) = 1.;
+    b(1, 1) = 1.;
+    const auto result = pulay({a, b}, {1.e-9 * a, 1.e-9 * b});
+    EXPECT_NEAR(result(0, 0).real(), .5, 1e-14);
+    EXPECT_NEAR(result(1, 1).real(), .5, 1e-14);
+}
