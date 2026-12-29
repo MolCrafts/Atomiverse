@@ -30,10 +30,11 @@ ATV_PERF_CASE(s, {"semiempirical.dftb3-kmesh-cpu",
     for (int a = 0; a < frame.nlocal(); ++a)
     {
         const int cell = a / 8;
+        const int ix = cell / (n * nz);
         const double t = a + 1;
         const auto& r = basis[a % 8];
         frame.span(kAtom_atomic_number)[a] = 6;
-        frame.span(kAtom_x)[a] = lattice * (cell / (n * nz) + r[0]) + .012 * std::sin(.71 * t);
+        frame.span(kAtom_x)[a] = lattice * (ix + r[0]) + .012 * std::sin(.71 * t);
         frame.span(kAtom_y)[a] = lattice * (cell / nz % n + r[1]) + .014 * std::cos(.43 * t);
         frame.span(kAtom_z)[a] = lattice * (cell % nz + r[2]) + .011 * std::sin(.37 * t);
     }

@@ -29,7 +29,8 @@ TEST(Dftb3KMesh, ProjectRecoversSignedDensityAtConjugatePoints)
         mesh.solve({0., 0.});
         EXPECT_NEAR(mesh.band_energy(), -4., 1e-12);
         mesh.weight_density();
-        Dftb3KMesh::Block p, w;
+        Dftb3KMesh::Block p;
+        Dftb3KMesh::Block w;
         mesh.project({1, 0, 0}, 0, 1, 1, 1, p, w);
         EXPECT_NEAR(p[0], -1., 1e-12);
         EXPECT_NEAR(w[0], 2., 1e-12);

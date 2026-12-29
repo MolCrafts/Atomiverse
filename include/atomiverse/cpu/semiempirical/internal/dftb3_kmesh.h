@@ -53,7 +53,7 @@ class Dftb3KMesh
         int band;
     };
     int n_, occupied_;
-    Image extent_;
+    Image extent_{};
     std::vector<Point> points_;
     std::vector<Level> levels_;
     std::vector<Complex> work_;

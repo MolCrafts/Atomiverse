@@ -461,7 +461,8 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                 const double shift = 0.5 * (dV[static_cast<std::size_t>(a)] + dV[static_cast<std::size_t>(b)]);
                 const int na = ea.n_ao;
                 const int nb = eb.n_ao;
-                Dftb3KMesh::Block image_p, image_w;
+                Dftb3KMesh::Block image_p;
+                Dftb3KMesh::Block image_w;
                 if (mesh)
                     mesh->project(translation, ia, ib, na, nb, image_p, image_w);
                 for (int k = 0; k < 3; ++k)

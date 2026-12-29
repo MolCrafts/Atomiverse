@@ -317,9 +317,13 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
                                         "changing the basis or occupation");
         }
         if (filling)
+        {
             filling->density(*res.C, force_3ob->W, true);
+        }
         else
+        {
             internal::weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 2., force_3ob->W, force_3ob->scaled);
+        }
         analytic_forces_3ob(*force_3ob, n_at, el, ao0, Z, xb, yb, zb, out_dq, fx, fy, fz, with_forces,
                             with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P, nullptr, nullptr,
                             images);

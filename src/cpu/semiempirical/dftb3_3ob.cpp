@@ -22,10 +22,10 @@ namespace ATV::cpu::semiempirical
 
 void DFTB3::set_k_points(Sampling sampling)
 {
-    if (const auto* list = std::get_if<ATV::electronic::KPointList>(&sampling))
+    if (const auto* list = std::get_if<ATV::electronic::KPointList>(&sampling);
+        list && std::ranges::any_of(list->weights, [](double weight) { return weight < 0.; }))
     {
-        if (std::ranges::any_of(list->weights, [](double weight) { return weight < 0.; }))
-            throw std::invalid_argument("DFTB3: occupation weights must be nonnegative");
+        throw std::invalid_argument("DFTB3: occupation weights must be nonnegative");
     }
     const auto points = cpu::electronic::sample_kpoints(sampling);
     const bool beyond =
@@ -98,16 +98,23 @@ struct DFTB3::Molecular
          {scc::Phase::diagonalize, "scc_diagonalize",
           [this] {
               if (mesh)
-                  return mesh->solve(ao_shift);
+              {
+                  mesh->solve(ao_shift);
+                  return;
+              }
               eigen->solve(h, s);
               internal::build_density(eigen->eigenvectors(), m, occ, 2, p);
           }},
          {scc::Phase::charges, "scc_charges",
           [this] {
               if (mesh)
+              {
                   mesh->populations(diag);
+              }
               else
+              {
                   internal::ps_diagonal(p, s, m, diag);
+              }
               residual = 0;
               for (int a = 0; a < n; ++a)
               {
@@ -178,7 +185,9 @@ struct DFTB3::Molecular
             mesh.emplace(m, occ, cpu::electronic::sample_kpoints(method.k_points()), box, reach);
         }
         else
+        {
             eigen = std::make_unique<linalg::GeneralizedEigenSolver>(m);
+        }
         force = std::make_unique<internal::ForceScratch3ob>(mesh ? 0 : m, mesh ? 0 : occ);
         diag.resize(m);
         ao_shift.resize(m);
@@ -186,8 +195,10 @@ struct DFTB3::Molecular
         for (auto* matrix : {&h0, &s})
             matrix->resize({count, count});
         if (!mesh)
+        {
             for (auto* matrix : {&h, &p})
                 matrix->resize({count, count});
+        }
         mixer.reset(n, method.mix_beta());
         for (int i = 0; i < 5; ++i)
             driver.on(static_cast<scc::Phase>(i)).add_ref(stages[i]);
@@ -275,10 +286,14 @@ struct DFTB3::Molecular
             for (auto& axis : forces)
                 std::ranges::fill(axis, 0.);
             if (mesh)
+            {
                 mesh->weight_density();
+            }
             else
+            {
                 internal::weighted_density(eigen->eigenvectors(), eigen->eigenvalues(), m, occ, 2., force->W,
                                            force->scaled);
+            }
             internal::analytic_forces_3ob(*force, n, el, offset, species, x, y, bz, q, forces[0].data(),
                                           forces[1].data(), forces[2].data(), true, nullptr, 0, &kernel, v, p,
                                           lattice.get(), mesh ? &*mesh : nullptr, images);
@@ -333,9 +348,13 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate, const Launc
         const double reach = neighbor_cutoff() / w.to_angstrom;
         const double scale = w.to_angstrom * units::kAngstromInBohr;
         if (launch_ctx)
+        {
             rows.emplace(*launch_ctx, reach, scale);
+        }
         else
+        {
             rows.emplace(snapshot.emplace(f, reach, NeighborListMode::Full).context(), reach, scale);
+        }
     }
     const auto* images = rows ? &*rows : nullptr;
     const double rep = w.prepare_geometry(f, *this, images);
