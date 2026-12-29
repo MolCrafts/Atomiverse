@@ -7,7 +7,7 @@ using namespace ATV::cpu::scf;
 TEST(CcsdLambda, DensityMatchesBothOrdersAtFixedAmplitudes)
 {
     const auto water = atv_test::Reference::load<atv_test::DensityWater>("ccsd_density_water");
-    RealMatrix c = RealMatrix::from_shape({7, 7});
+    auto c = xt::xtensor<double, 2>::from_shape({7, 7});
     std::copy_n(water.coeff.data(), c.size(), c.data());
     for (const auto* pin : {&water.full, &water.frozen})
     {

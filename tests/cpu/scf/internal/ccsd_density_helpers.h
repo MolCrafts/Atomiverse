@@ -30,7 +30,7 @@ struct DensityWater
         internal::IntegralWorkspace ints;
         ints.ERI.resize({7, 7, 7, 7});
         std::copy_n(eri.data(), ints.ERI.size(), ints.ERI.data());
-        RealMatrix c = RealMatrix::from_shape({7, 7});
+        auto c = xt::xtensor<double, 2>::from_shape({7, 7});
         std::copy_n(coeff.data(), c.size(), c.data());
         xt::xtensor<double, 1> e = xt::zeros<double>({7});
         std::copy_n(eps.data(), e.size(), e.data());
