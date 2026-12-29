@@ -613,12 +613,16 @@ template <typename Method>
 GradientResult CASCI<Method>::calc_forces(Frame& frame, int ncas, int nelecas)
 {
     if constexpr (!std::is_same_v<Method, RHF>)
+    {
         throw std::invalid_argument("CASCI forces require RHF");
+    }
     else
     {
         if (units::needs_conversion(frame, "electronic"))
+        {
             return units::evaluate_in(frame, "electronic",
                                       [&](Frame& native) { return calc_forces(native, ncas, nelecas); });
+        }
         auto& mf = *mf_;
         if (mf.periodic() || mf.solvent_eps_ > 0 || mf.x2c() || !mf.ghost_atoms().empty() || !mf.ecp().empty() ||
             mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || mf.mom() != MomStyle::Off ||

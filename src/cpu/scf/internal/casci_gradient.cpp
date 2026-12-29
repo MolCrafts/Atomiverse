@@ -67,7 +67,8 @@ GradientResult casci_gradient(CasscfCycle& c, const SlaterDeterminant& det, cons
     // One matrix-free singlet adjoint, independent of the number of nuclei.
     // Each application needs just one AO J/K contraction and two projections.
     auto twice_g = [&](const RealMatrix& d) {
-        RealMatrix j, k;
+        RealMatrix j;
+        RealMatrix k;
         jk.compute(d, j, k);
         j *= 2;
         j -= k;
@@ -107,7 +108,9 @@ GradientResult casci_gradient(CasscfCycle& c, const SlaterDeterminant& det, cons
             xt::view(z, xt::range(occ, m), xt::range(0, occ)) = xt::reshape_view(solution, {virt, occ});
         }
         else if (!std::isfinite(norm))
+        {
             throw std::runtime_error("Nonfinite CASCI response source");
+        }
     }
     // W = sym[C (Ibar + 2 Z eps) C^T + 2 P G(R) P], P = H/2.
     const CasResponse response{det.density_total(), dot(C, dot(z + xt::transpose(z), xt::transpose(C)))};
