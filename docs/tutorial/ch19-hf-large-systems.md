@@ -124,7 +124,45 @@ rhf.set_convergence(1e-12);
 rhf.calc_energy(frame);
 ```
 
-Unsupported combinations (e.g. analytic forces with RI) throw.
+For molecular RHF and UHF, `"JK"` differentiates the fitted energy, including
+the motion of the auxiliary basis and its Coulomb metric. Exchange uses
+occupied pairs within each spin channel. Both spins contribute to Coulomb.
+With spherical def2-SVP, RHF starts neutral water from the core Hamiltonian
+(Hcore). The UHF calculation for the doublet cation retains the full basis
+rank and starts from MINAO. Starting UHF from Hcore can lead to a different
+stationary state.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.05, 0.03, -0.06]))
+atoms.insert("y", np.array([0.02, 0.80, -0.72]))
+atoms.insert("z", np.array([0.11, -0.47, -0.51]))
+frame["atoms"] = atoms
+
+for hf, guess in (
+    (atv.scf.RHF("def2-SVP"), "hcore"),
+    (atv.scf.UHF("def2-SVP", 5, 4, charge=1), "minao"),
+):
+    hf.set_init_guess(guess)
+    hf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+    hf.set_convergence(1e-11, residual=1e-8)
+    forces = hf.calc_forces(frame)
+    print(hf.converged(), hf.energy(), forces)
+```
+
+`energy()` returns Hartree. The Frame stores energy in eV and forces in eV/Å
+under the electronic unit style used here. `"J"` alone and fitted KS methods
+do not provide analytic forces. Select `"none"` for exact integrals.
+Either fit can supply RI-MP2 energies from an RHF reference.
 
 ### Results
 
@@ -215,12 +253,32 @@ Inputs are in this [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a
 
 Gaussian product distributions have extent
 \(r_{\mathrm{ext}}=\sqrt{2/\zeta}\,\mathrm{erfc}^{-1}(\varepsilon_{\mathrm{thr}})\)
-(White–Johnson–Gill–Head-Gordon). Multipoles only if centres are well
-separated; otherwise analytic ERIs. CFMM is a third **\(J\)** route (exact /
-RI / CFMM). **\(K\) never uses multipoles.**
+(White–Johnson–Gill–Head-Gordon). Exchange stays analytic.
 
-PySCF has no molecular FMM; CFMM is validated against this engine’s Direct
-\(J\).
+A contracted \(s\)-orbital pair has one charge per primitive product.
+For exponents \(a,b\), centres \(A,B\) and normalized coefficients \(c_a,c_b\),
+the product has \(\zeta=a+b\), centre \(U=(aA+bB)/\zeta\) and signed charge
+
+\[
+q=c_a c_b(\pi/\zeta)^{3/2}\exp(-ab|A-B|^2/\zeta).
+\]
+
+The pair extent includes each primitive's distance from the expansion
+centre. Only two \(s\)-pair distributions separated by more than 50 Bohr
+and twice the sum of their extents use multipoles. Angular products
+retain analytic integrals. Beyond these extents the Gaussian tail is
+negligible. Order zero uses the overlap charges at the two centres.
+At higher orders the algorithm sums one distribution's potential at the
+other's primitive centres weighted by their charges and averages the two
+directions to preserve pair symmetry.
+
+Setup stores the difference from the analytic integral once per far pair.
+Each SCF step applies that table to the full spatial density after the
+incremental exact J/K build, with work and storage linear in the number
+of far pairs. This correction preserves the exact exchange history.
+The threshold must lie strictly between 0 and 1 and the order must be
+nonnegative. See [real GHF](ch03-open-shell.md#spin-summed-coulomb-matrix-in-real-ghf)
+for a complete Python calculation.
 
 ### Practice
 
@@ -237,11 +295,12 @@ The default is `Coulomb::Direct`.
 
 | System | Quantity | Tolerance | Source |
 |---|---|---|---|
+| Two H₃ radicals, 6-31G, 40 Å apart | Maximum absolute spatial J error / Ha | ≤ 1e-8 | Direct GHF, PySCF 2.15.1 with published contraction coefficients, `python/tests/test_hf_bindings.py` |
 | H₂O STO-3G | \(\max\|J_{\mathrm{CFMM}}-J_{\mathrm{Direct}}\|\) | \(\le 10^{-8}\) Ha | `tests/cpu/scf/internal/test_cfmm_j.cpp` |
 | C₁₀H₂₂ STO-3G | \(\|E_{\mathrm{CFMM}}-E_{\mathrm{Direct}}\|\) | \(\le 10^{-7}\) Ha | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf) |
 
 Small molecules at default thresholds may be all near-field (CFMM ≡ Direct
-numerically); timing gains appear only for larger systems.
+numerically). The exact integral pass still runs for every system.
 
 ---
 

@@ -173,7 +173,7 @@ void MeanFieldMethod<D>::ensure_driver_built_()
     // RI (density fitting) covers the RHF/UHF and RKS/UKS Fock builds only. ROHF with RI is not
     // validated, GHF uses the exact spin-block J/K engine, and the SOSCF stepper builds an exact Fock
     // matrix that would not match a fitted loop.
-    if (ri_ != RI::None)
+    if (ri_ != RI::None || coulomb_ == Coulomb::RI)
     {
         if (rohf)
         {
@@ -183,7 +183,7 @@ void MeanFieldMethod<D>::ensure_driver_built_()
         if (generalized)
         {
             throw std::runtime_error("MeanFieldMethod: RI (density fitting) is not wired for "
-                                     "GHF (generalized spinor Fock uses exact J/K) — use "
+                                     "GHF — use direct or CFMM J with "
                                      "set_density_fitting(RI::None).");
         }
         if (soscf_)
@@ -198,11 +198,6 @@ void MeanFieldMethod<D>::ensure_driver_built_()
     {
         throw std::runtime_error("MeanFieldMethod: Coulomb::CFMM is mutually exclusive with "
                                  "RI::J/JK — pick one J route (CFMM multipole or density fitting).");
-    }
-    if (coulomb_ == Coulomb::CFMM && generalized)
-    {
-        throw std::runtime_error("MeanFieldMethod: Coulomb::CFMM is not wired for GHF — use "
-                                 "set_coulomb(Coulomb::Direct) with GHF.");
     }
     fock_stage_ = std::make_unique<FockStage>(
         restricted_, is_hf_, xc_type_, grid_level_, n_radial_, n_angular_, exact_exchange_.value_or(-1.0),
@@ -480,6 +475,18 @@ int MeanFieldMethod<D>::run_loop_(Frame& frame, cpu::Runtime* host, int budget)
 }
 
 template <typename D>
+void MeanFieldMethod<D>::cold_start_(const MeanFieldMethod& source, const Frame& frame, RealMatrix* overlap)
+{
+    copy_settings_(source);
+    Frame whole = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
+    DriveOpts opts;
+    opts.seed_only = true;
+    drive_scf_core_(whole, nullptr, opts);
+    if (overlap)
+        *overlap = std::move(S_);
+}
+
+template <typename D>
 void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts)
 {
     if (requested_threads_ > 0)
@@ -562,10 +569,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // Orthogonalization matrix X + linear-dependence handling —
     // canonical-orth path only when columns drop.
     n_dropped_ = 0;
-    // Projection solves with S directly. A diagonal entry bounds the
-    // largest eigenvalue from below, so retain the all-dropped check
-    // whenever the threshold could remove the entire basis.
-    if (!projection_only || n == 0 || !(S_(0, 0) > lindep_threshold_))
+    if (!projection_only)
         X_ = orthogonalizer_(S_, &n_dropped_);
 
     if (generalized)

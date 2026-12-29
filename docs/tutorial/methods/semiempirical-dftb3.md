@@ -6,8 +6,15 @@ Use a neutral closed-shell molecule containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
 not include periodic images, spin polarization, cell stress or dispersion.
 Supply the published Hubbard derivatives in Hartree explicitly. The table
-is indexed by atomic number. Missing, zero or nonfinite entries for any
-atom in the Frame raise an error.
+is indexed by atomic number. The read-only property `method.hubbard_du_ha`
+returns `None` until you set the table, then returns the supplied values.
+An absent table, a nonfinite entry or a zero
+for a required element in a partially filled table raises an error. For
+a 3ob cluster, `method.set_hubbard_derivatives([0.0] * 96)` explicitly
+selects the second-order limit for both ground and excited states.
+Also call `method.set_hydrogen_damping(None)` to recover ordinary undamped
+3ob DFTB2. See [third-order singlets](semiempirical-td-dftb.md#third-order-singlets)
+for the response calculation.
 
 ```python
 import atomiverse as atv
@@ -28,6 +35,8 @@ method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
 method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
 method.set_convergence(1e-10)
 method.set_max_iter(200)
+method.set_hydrogen_damping(3.5)
+print(method.hydrogen_damping)
 method.calc_energy(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"])
 print(method.calc_forces(frame))
@@ -56,10 +65,42 @@ fluctuations and an empty mixing history.
 
 The stopping criterion is the maximum change in atomic population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
-for 3ob. Exhausting the budget raises an error. The molecular method uses
-full third order and exponent-4 short-range damping for every pair with
-hydrogen, including H–H. The long-range Coulomb interaction stays intact.
-The on-site directed coefficient is half the Hubbard derivative.
+for 3ob. Exhausting the budget raises an error.
+
+### Hydrogen damping
+
+Both 3ob boundaries default to the published exponent `4.0`. The example
+above uses `3.5` to illustrate a change of parameterization. Set any finite
+positive dimensionless exponent with `set_hydrogen_damping`. Read the current
+value through `hydrogen_damping`. Pass `None` to remove only the hydrogen
+correction. Both charge orders still use the same short-range screening
+and the Hubbard derivatives remain required.
+
+For a pair containing hydrogen (including H–H), use Hartree and Bohr and
+write \(m=(U_A+U_B)/2\), \(k=m^\zeta\), \(h=\exp(-kR^2)\). For all other
+pairs or with damping disabled, \(h=1\). Only the Slater screening \(S\)
+is multiplied by \(h\). The Coulomb tail is unchanged.
+
+\[
+\gamma_{AB}=1/R-Sh,\qquad
+\Gamma_{AB}=-U'_A(S_{U_A}h+Sh_{U_A}).
+\]
+
+For damped pairs, \(h_{U_A}=-\zeta k R^2 h/(2m)\). At equal Hubbard values
+differentiate the common Slater exponent in \(S\), keeping the single-site
+factor \(1/2\) in the derivative of \(m\). Exchange the sites to obtain
+\(\Gamma_{BA}\). On site, \(\gamma_{AA}=U_A\) and \(\Gamma_{AA}=U'_A/2\).
+
+With electron population changes \(q_A\) (reported gross charges are
+\(-q_A\)), the radial derivative of the two charge terms for a distinct pair is
+
+\[
+q_Aq_B\left[\partial_R\gamma_{AB}+
+  (q_A\partial_R\Gamma_{AB}+q_B\partial_R\Gamma_{BA})/3\right].
+\]
+
+The force uses the negative gradient, including the derivatives of the
+orbital, overlap and repulsive terms.
 
 ## Periodic 3ob-3-1 at Γ
 
@@ -75,6 +116,7 @@ periodic = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, boundary
 periodic.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
 periodic.set_convergence(1e-10)
 periodic.set_max_iter(200)
+periodic.set_hydrogen_damping(None)
 forces = periodic.calc_forces(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"], forces)
 ```
@@ -84,11 +126,14 @@ allowed. Keep the cell fixed within a driver run. Start a new run after changing
 the cell so the evaluator can rebuild the bond and reciprocal image lists.
 Keep the cell neutral and closed shell with H, C, N and O only.
 The Hamiltonian, overlap and repulsion include periodic images. Ewald
-summation handles the Coulomb tail and DampXH acts on short-range screening.
+summation handles the Coulomb tail. The example disables damping for the
+short-range image terms. Use `periodic.set_hydrogen_damping(4.0)` to restore
+the 3ob default.
 Changing the supercell changes Γ sampling. Compare against the same supercell
 in DFTB+. This option supplies no stress, spin polarization, dispersion or
 additional k points. `DftbSkSet.mio` always uses an undamped finite image sum
-and accepts only the lattice boundary.
+and accepts only the lattice boundary. Enabling damping on this set raises
+`ValueError`.
 
 ## Mixed set: mio-1-1 with 3ob Hubbard derivatives
 

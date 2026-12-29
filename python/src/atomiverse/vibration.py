@@ -49,10 +49,8 @@ Using a supplied Hessian
 Supply a finite, symmetric float64 NumPy array of shape (3N, 3N) in eV/Å².
 Order coordinates as x, y, z for each atom in Frame order. The driver uses
 standard masses from ``atomic_number`` and returns mass-weighted modes in
-columns. This
-call preserves the force plan. Energy and entropy fields are zero
-placeholders. Heat capacities are
-computed from the projected spectrum::
+columns. This call preserves the force plan. Energy and entropy fields are
+zero placeholders. Heat capacities use the projected spectrum::
 
     import atomiverse as atv
 
@@ -83,6 +81,23 @@ The harmonic approximation only means anything at a stationary point, so
 MINIMIZE FIRST (:mod:`atomiverse.minimizer`). Running on a non-stationary
 geometry does not fail; it silently returns the curvature of a slope,
 usually with spurious imaginary modes.
+
+Harmonic infrared intensities
+------------------------------
+``ir_intensities(frame, normal_modes, dipole_derivatives)`` returns integrated
+electric-dipole strengths in km/mol in input column order. Pass the
+dimensionless mass-weighted columns of ``result.normal_modes`` directly.
+The (3N, 3) tensor in e has nuclear xyz rows in Frame order and three
+dipole columns. Both inputs must be finite, C-contiguous float64 arrays
+in the same axes. The caller supplies orthonormal modes using standard
+atomic weights (H through Ar). With a compatible closed-shell reference::
+
+    h, d = atv.scf.RHFHessian(rhf).run(frame, return_dipole_derivatives=True)
+    result = atv.vibration.Hessian().run_from_cartesian(frame, h)
+    strengths = atv.vibration.ir_intensities(frame, result.normal_modes, d)
+
+Every column is retained, including those with negative wavenumbers.
+Interpret positive modes at a minimum as harmonic absorption bands.
 
 Thermochemistry: RRHO, and the σ you must supply
 -------------------------------------------------
@@ -159,15 +174,38 @@ converts internally on its way to the frequencies.)
 
 Scope
 -----
-For crystals, use ``Phonon(na, nb, nc)`` with LJCut or
+For crystals, use ``Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)``.
+For finite displacements, call ``run(frame)`` with LJCut or
 ``atv.potentials.StillingerWeber("Si")`` and a NeighborList covering the
 interaction cutoff before adding skin. The Si potential includes angles
 unless constructed with ``threebody=False``. The driver displaces each
-coordinate by ±0.001 Å and derives masses from atomic numbers (Z = 1–18).
-Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
-including translations. Pass unit reciprocal coordinates to
+coordinate by ±0.001 Å.
+
+To supply force constants, pass a finite symmetric float64 supercell
+matrix in eV/Å² to ``run_from_cartesian(frame, hessian_ev_ang2)``.
+Order both axes by ia, ib, ic, unit atom, then xyz. Both calls derive
+masses from the unit frame's atomic numbers (Z = 1–18) and return a
+``PhononResult`` with all 3N supercell modes, including translations.
+With ``acoustic_sum_rule=True`` the driver projects translations out of
+the Cartesian matrix before mass weighting. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
+For a weighted mesh, pass its wavenumbers and q points to
+``phonon_thermodynamics`` with weights and temperatures in K to obtain
+harmonic Helmholtz energies and heat capacities per unit cell.
+
+With a full symmetric float64 Hessian in eV/Å², use
+``path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")``.
+Supply periodic frames in image (ia, ib, ic) then basis order with xyz per atom.
+Masses follow atomic numbers 1–18. The method checks translated blocks, shares
+force constants among shortest images and keeps all signed branches in cm⁻¹.
+
+For a 3D insulator with analytic zero-field force constants, call
+``path.gamma_frequencies_cm(result, frame, directions=d, born_charges=z, dielectric=eps)``.
+Supply nonzero Cartesian vectors (Q, 3), neutral Born charges (N, 3, 3)
+in e indexed by unit atom, polarization and displacement, and symmetric
+positive definite electronic relative permittivity (3, 3). The signed
+Γ limits (Q, 3N) in cm⁻¹ leave the fractional path unchanged.
 
 These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises
@@ -176,7 +214,10 @@ These names exist on an extension built with the ``vib`` module
 
 from __future__ import annotations
 
+import numpy as np
+
 from atomiverse._binding import _cpp, backend_type, require_domain
+from atomiverse._phonon_thermodynamics import phonon_thermodynamics
 
 require_domain(__name__, "vib")
 
@@ -200,6 +241,11 @@ def Hessian(
     symmetric float64 curvature in eV/Å². CPU also accepts every other bound
     force source, such as the semiempirical methods, and optional TSV and XYZ
     output paths. CUDA uses metal units. run(frame) preserves the frame and returns HessianResult.
+    Both paths provide reduced_masses (amu) and signed force_constants (eV/Å²)
+    for unit Cartesian displacements in frequency order, including zero and
+    unstable modes. Both arrays are empty for a lone atom. Values in a
+    degenerate subspace depend on the chosen basis. The masses come from
+    atomic_number (Z = 1–18).
     Both paths provide result.cv_tot and result.cp_tot in Hartree/K per molecule at the
     configured positive temperature. Use result.heat_capacities(temperature) to vary it.
     """
@@ -216,6 +262,20 @@ def Hessian(
 #: harmonic-oscillator (RRHO) thermochemistry [Hartree, Hartree/K] taken
 #: relative to an electronic energy of zero.
 HessianResult = _cpp.HessianResult
+ir_intensities = _cpp.ir_intensities
+
+
+def _reduced_masses(modes: np.ndarray, masses: np.ndarray) -> np.ndarray:
+    """Reciprocal squared lengths of the unweighted columns, in amu."""
+    columns = modes.reshape(masses.size, 3, modes.shape[1])
+    return 1.0 / np.einsum("iaj,iaj,i->j", columns, columns, 1.0 / masses, optimize=False)
+
+
+def _force_constants(result: HessianResult, au_to_cm: float, curvature_to_au: float) -> np.ndarray:
+    """Undo the signed square root and mass weighting to recover eV/Å²."""
+    frequency = result.frequencies / au_to_cm
+    return result.reduced_masses * frequency * np.abs(frequency) / curvature_to_au
+
 
 Phonon = _cpp.Phonon
 PhononResult = _cpp.PhononResult
@@ -229,4 +289,6 @@ __all__ = [
     "PhononDispersion",
     "PhononDispersionResult",
     "PhononResult",
+    "ir_intensities",
+    "phonon_thermodynamics",
 ]

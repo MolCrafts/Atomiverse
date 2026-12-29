@@ -55,7 +55,7 @@ TEST(Mp2Pack, RiMp2EnergyRejectsInvalidActiveDenominators)
     }
 }
 
-TEST(Mp2Pack, Romp2EnergyUsesSpinFockDiagonalsWithPackedIntegrals)
+TEST(Mp2Pack, Romp2EnergyUsesSpinFockBlocksForDenseAndPackedIntegrals)
 {
     internal::IntegralWorkspace ints;
     ints.n_basis = 3;
@@ -67,17 +67,51 @@ TEST(Mp2Pack, Romp2EnergyUsesSpinFockDiagonalsWithPackedIntegrals)
     }
     internal::ExactJK cache;
     cache.prepare(ints.view());
-    ints.ERI = {};
-
     RealMatrix c = xt::eye<double>(3);
     SlaterDeterminant det(c, {0, 0, 0}, {1, 1, 0}, 2, c, {0, 0, 0}, {1, 0, 0}, 1);
     RealMatrix fa = {{-2, 0, 0}, {0, -1, 0}, {0, 0, 1}};
     RealMatrix fb = {{-3, 0, 0}, {0, 1, 0}, {0, 0, 3}};
+    const RealMatrix alpha = {{-2, 1, 1}, {1, -2, 0}, {1, 0, 1}};
+    const RealMatrix beta = {{-3, 0, 1}, {0, 2, 1}, {1, 1, 2}};
+    const auto dense = romp2_energy(ints.view(), det, alpha, beta, -10, 1, 1, nullptr, true);
+    ints.ERI = {};
+    const auto packed = romp2_energy(ints.view(), det, alpha, beta, -10, 1, 1, &cache, true);
+    // Equal mixing in alpha occupied (-3,-1) and beta virtual (1,3).
+    // Singles = -3/8 - 5/24. OS = -9/4 (1/8 + 1/10 + 1/6 + 1/8).
+    for (const auto& energy : {dense, packed})
+    {
+        EXPECT_NEAR(energy.e_corr_os, -93.0 / 80, 1e-14);
+        EXPECT_DOUBLE_EQ(energy.e_corr_ss, 0);
+        EXPECT_NEAR(energy.e_corr_singles, -7.0 / 12, 1e-14);
+        EXPECT_NEAR(energy.e_tot, -10 - 93.0 / 80 - 7.0 / 12, 1e-14);
+    }
+    const auto scaled = romp2_energy(ints.view(), det, alpha, beta, -10, 0, 0, &cache, true);
+    EXPECT_NEAR(scaled.e_corr, -7.0 / 12, 1e-14);
+    const auto diagonal = romp2_energy(ints.view(), det, alpha, beta, -10, 1, 1, &cache);
+    EXPECT_DOUBLE_EQ(diagonal.e_corr_os, -9.0 / 8);
+    EXPECT_DOUBLE_EQ(diagonal.e_corr_singles, 0);
     const auto result = romp2_energy(ints.view(), det, fa, fb, -10, 1, 1, &cache);
     // Only (02|02) contributes, with denominator -2 -3 -1 -3.
     EXPECT_DOUBLE_EQ(result.e_corr_os, -1);
     EXPECT_DOUBLE_EQ(result.e_corr_ss, 0);
     EXPECT_DOUBLE_EQ(result.e_tot, -11);
+}
+
+TEST(Mp2Pack, Romp2EnergyHandlesEmptySpinSpacesAndChecksSinglesWithoutDoubles)
+{
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::zeros<double>({2, 2, 2, 2});
+    const RealMatrix c = xt::eye<double>(2);
+    const SlaterDeterminant full(c, {0, 0}, {1, 1}, 2, c, {0, 0}, {0, 0}, 0);
+    const SlaterDeterminant one(c, {0, 0}, {1, 0}, 1, c, {0, 0}, {0, 0}, 0);
+    RealMatrix f = {{-1, 1}, {1, 1}};
+    EXPECT_DOUBLE_EQ(romp2_energy(ints.view(), full, f, f, -1, 1, 1, nullptr, true).e_corr, 0);
+    EXPECT_DOUBLE_EQ(romp2_energy(ints.view(), one, f, f, -1, 1, 1, nullptr, true).e_corr, -0.5);
+    for (double value : {1.0, 2.0, std::numeric_limits<double>::quiet_NaN()})
+    {
+        f(0, 0) = value;
+        EXPECT_THROW(romp2_energy(ints.view(), one, f, c, -1, 1, 1, nullptr, true), std::invalid_argument);
+    }
 }
 
 TEST(Mp2Pack, Ump2EnergyScalesRectangularSpinBlocksAfterExchange)

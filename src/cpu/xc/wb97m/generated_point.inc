@@ -286,14 +286,6 @@ FUNC_NAME(const xc_func_type *p, const real_t *rho, const real_t *sigma, const r
   const real_t _t98 = _t81*_t97 + _t96;
   const real_t _t160 = _t159*_t97 + _t96;
   const real_t _t165 = my_piecewise3(_t44, 0, _t163*_t84 + _t164*_t91);
-  real_t _hc15[(_KMAX) >= 1 ? 5 : 1];
-  XC_CAT(xchan_k, _KMAX)(p, na, gaa, 0, _hc15);
-  real_t _hc16[(_KMAX) >= 1 ? 5 : 1];
-  XC_CAT(xchan_k, _KMAX)(p, nb, gbb, 0, _hc16);
-  real_t _hc17[(_KMAX) >= 1 ? 5 : 1];
-  XC_CAT(xchan_k, _KMAX)(p, na, 0, ta, _hc17);
-  real_t _hc18[(_KMAX) >= 1 ? 5 : 1];
-  XC_CAT(xchan_k, _KMAX)(p, nb, 0, tb, _hc18);
   const real_t _t54 = _hc10[1]*params->c_ss[2];
   const real_t _t57 = _t54*_t56;
   const real_t _t58 = _hc10[1]*_t55;
@@ -424,10 +416,13 @@ FUNC_NAME(const xc_func_type *p, const real_t *rho, const real_t *sigma, const r
   const real_t _t223 = _t217*_t37 + _t222*_t52;
   const real_t dF_dna = _hc13[4] + _t136*_t2 + _t53;
   const real_t dF_dnb = _hc14[4] + _t182*_t2 + _t53;
-  const real_t dF_dgaa = _hc15[3] + _t194*_t2;
-  const real_t dF_dgbb = _hc16[3] + _t2*_t204;
-  const real_t dF_dta = _hc17[1] + _t2*_t215;
-  const real_t dF_dtb = _hc18[1] + _t2*_t223;
+  // At fixed density, the exchange enhancement is c0 + c1 u(sigma) + c2 w(tau).
+  // Each spin channel already returned both partials. Reuse them instead of
+  // repeating the screened exchange with the other ingredient set to zero.
+  const real_t dF_dgaa = _hc13[3] + _t194*_t2;
+  const real_t dF_dgbb = _hc14[3] + _t2*_t204;
+  const real_t dF_dta = _hc13[1] + _t2*_t215;
+  const real_t dF_dtb = _hc14[1] + _t2*_t223;
   if(out->vrho != NULL) out->vrho[0] += dF_dna;
   if(out->vrho != NULL) out->vrho[1] += dF_dnb;
   if(out->vsigma != NULL) out->vsigma[0] += dF_dgaa;
