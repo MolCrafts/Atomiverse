@@ -155,12 +155,12 @@ def test_evaluate_requires_covering_neighbor_list(radius):
         driver.run(frame_for(WEAK, [0, 0]))
 
 
-@pytest.mark.parametrize("types", [None, [0, 1]])
-def test_evaluate_requires_covered_types(types):
+@pytest.mark.parametrize("types, error", [(None, RuntimeError), ([0, 1], ValueError)])
+def test_evaluate_requires_covered_types(types, error):
     driver = atv.Evaluate(device="cpu", units="lj")
     driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
     driver.set_evaluator(atv.potentials.pair.UhlenbeckFord({(0, 0): [1, 1]}, 3))
-    with pytest.raises(ValueError, match="type_id"):
+    with pytest.raises(error, match="type_id"):
         driver.run(frame_for(WEAK, types))
 
 
