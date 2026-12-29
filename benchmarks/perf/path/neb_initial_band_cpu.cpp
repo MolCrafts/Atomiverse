@@ -66,13 +66,15 @@ ATV_PERF_CASE(
     place(initial, dx.front(), dy.front());
     const int subdivisions = relax ? 4 : 1;
     std::vector<cpu::Frame> tail;
-    tail.reserve(4 * subdivisions);
+    tail.reserve((dx.size() - 1) * subdivisions);
     for (int i = 1; i <= 4; ++i)
+    {
         for (int j = 1; j <= subdivisions; ++j)
         {
             const double t = static_cast<double>(j) / subdivisions;
             place(tail.emplace_back(initial), std::lerp(dx[i - 1], dx[i], t), std::lerp(dy[i - 1], dy[i], t));
         }
+    }
     cpu::internal::PrescribedBand expansion(initial, tail);
     cpu::path::BandLBFGS optimizer(8, .05, relax ? 1e-10 : .05);
     cpu::PathDriver driver;

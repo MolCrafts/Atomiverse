@@ -271,8 +271,9 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
     if (!hist_)
         return; // No interior in a two-replica set.
     const int dim = static_cast<int>(dir_.size());
-    const auto* x = x_.data() + 3 * n;
-    const auto* g = g_.data() + 3 * n;
+    const auto offset = std::size_t{3} * n;
+    const auto* x = x_.data() + offset;
+    const auto* g = g_.data() + offset;
     hist_->push(x, g, dim);
     hist_->direction(g, dir_.data(), dim);
     hist_->save(x, g, dim);
