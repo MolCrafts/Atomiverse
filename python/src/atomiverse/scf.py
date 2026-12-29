@@ -133,6 +133,10 @@ Constructors
     n_beta = (N_e - M + 1)/2. ``n_alpha + n_beta`` must equal the frame's
     N_e; a mismatch raises ``ValueError`` at ``calc_energy`` / ``calc_forces``, once the
     frame fixes N_e.
+    ``polarizability(frame)`` runs the zero-field SCF and returns an owned
+    3 by 3 array in atomic units, indexed by dipole and field axes.
+    Use stable, integer-occupation all-electron UHF in vacuum with exact
+    Coulomb and exchange. On success it publishes the energy and preserves forces.
 
 ``RKS(basis, xc, charge=0, tol=1e-9, max_iter=100)``
     Closed-shell Kohn-Sham DFT.

@@ -1016,6 +1016,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/two_electron_hessian.cpp
             src/cpu/scf/internal/cphf_pack.cpp
             src/cpu/scf/internal/ucphf_pack.cpp
+            src/cpu/scf/internal/uhf_polarizability.cpp
             src/cpu/scf/internal/gradient.cpp
             src/cpu/scf/mp2.cpp
             src/cpu/scf/npa.cpp

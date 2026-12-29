@@ -237,3 +237,4 @@ scf.uks-tddft-forces,cpu,"C5H7 doublet, 12 atoms, STO-3G LSDA 99x770, state 1",1
 md.berendsen,cpu,"46,656 LJ atoms, density 0.8, 100 Verlet steps with Berendsen coupling",1,AMD EPYC 9655 96-Core Processor,0.609114,LAMMPS 2025-07-22,1.67256,2.75,9f867857b,2026-12-29
 md.deform-wiggle,cpu,"46,656 LJ atoms, density 0.8, 100 steps, sinusoidal x extension",1,AMD EPYC 9655 96-Core Processor,0.697599,LAMMPS 2025-07-22,2.26701,3.25,357e7fc16,2026-12-29
 md.bond-harmonic-restrain,cpu,10 evaluations of 46656 beads in 1296 LJ chains at density 0.8,1,AMD EPYC 9655 96-Core Processor,0.255148,LAMMPS 22 Jul 2025 Update 4,0.985292,3.86,6c09ac62e,2026-12-29
+scf.uhf-polarizability,cpu,OH·H2O (5 atoms) aug-cc-pVDZ,1,AMD EPYC 9655 96-Core Processor,1.44427,PySCF 2.15.1,38.9127,26.94,3b4ea6f05,2026-12-29
