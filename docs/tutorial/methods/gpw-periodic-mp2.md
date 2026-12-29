@@ -284,19 +284,24 @@ and \(W\) from the converged KS solution, no self-consistency. \(W\) is the
 dRPA screening above; the diagonal correlation self-energy
 \(\mathrm{Re}\,\Sigma_c(\omega)\) is the frequency-exact sum over RPA poles and
 transition densities (same form as the molecular [G0W0](scf-green-function.md#g0w0-h2-sto3g) / PySCF
-`GWExact`), with spectral broadening \(\eta = 10^{-8}\) Ha (`kBroadening` in
-`src/cpu/gpw/internal/correlation.cpp`). Exact-exchange diagonals \(\Sigma_{x,p}\) use
+`GWExact`), without broadening. Exact-exchange diagonals \(\Sigma_{x,p}\) use
 the Coulomb interaction cut off at the boundary of the crystal of the mesh
 (\(N_1\times N_2\times N_3\) cells, Martyna–Tuckerman kernel), so
 \(q+G=0\) is finite and the sum converges fast with the mesh. They sum the
 occupied orbitals of all \(k\) points, which needs a mesh along the axes of the
 cell. \(v_{\mathrm{xc},p}\) is the SCF functional's local
-potential on the (BZ-weighted) density. Each MO is solved by Newton iteration
-(residual tol \(10^{-8}\) Ha), **not** the linearized \(Z\)-factor form:
+potential on the (BZ-weighted) density. Each MO is solved to
+\(10^{-8}\) Ha, **not** in the linearized \(Z\)-factor form:
 
 \[
 \omega = \varepsilon_p + \mathrm{Re}\,\Sigma_{c,p}(\omega) + \Sigma_{x,p} - v_{\mathrm{xc},p}.
 \]
+
+The equation has one root between each two neighbouring poles of
+\(\Sigma_c\). Their pole strengths \(Z = 1/(1-\Sigma_c'(\omega))\) add up to one;
+the root with the largest is the quasiparticle and is the one reported. High
+virtual orbitals can have no dominant root: their strength is spread over many
+satellites.
 
 A finite KS HOMO–LUMO gap (\(\ge 10^{-6}\) Ha) keeps \((A-B)\) non-singular.
 Multi-k uses finite-\(q\) inter-\(k\) \(W\); UKS uses same-spin
@@ -311,7 +316,7 @@ the **gap**, not the absolute HOMO/LUMO positions.
 | `sigma_x_ha` / `vxc_ha` | \(\Sigma_{x,p}\) / \(v_{\mathrm{xc},p}\) | Ha |
 | `gap_ev` / `mf_gap_ev` | (minimum direct) QP / KS HOMO→LUMO gap | eV |
 | `ip_ev` / `ea_ev` | \(-\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | eV |
-| `n_occ` / `n_virt` / `n_kpts` / `ri` / `converged` | counts (UKS: \(n_\alpha\) and \(n_{\mathrm{virt}}^\alpha+n_{\mathrm{virt}}^\beta\)); mesh size (0 at real Γ); RI path; all Newton solves converged | — |
+| `n_occ` / `n_virt` / `n_kpts` / `ri` / `converged` | counts (UKS: \(n_\alpha\) and \(n_{\mathrm{virt}}^\alpha+n_{\mathrm{virt}}^\beta\)); mesh size (0 at real Γ); RI path; all QP equations solved | — |
 
 `RpaResult` carries `e_corr`, `e_scf`, `e_total`, `tr_A` [Ha], `n_occ`,
 `n_virt` (spin-orbital totals for URPA), `ri`, `n_kpts` and `omega_ha` (all
@@ -735,7 +740,7 @@ const RpaResult& r = mk.direct_rpa(/*max_virt=*/2);   // multi-k URPA
 
 Closed-shell spectral \(G_0W_0\)@PBE at Γ on the sc-Si₂ cell: dRPA screening
 on the RI-GPW \((ia|jb)\) of [periodic-rpa-si](#periodic-rpa-si), spectral
-\(\Sigma_c\), MT \(\Sigma_x\), Newton QP equation (Common setup). QP levels
+\(\Sigma_c\), MT \(\Sigma_x\), QP equation (Common setup). QP levels
 for every MO; primary observable the HOMO–LUMO QP gap.
 
 ```cpp
