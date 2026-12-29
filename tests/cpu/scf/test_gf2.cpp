@@ -9,9 +9,9 @@ namespace
 {
 using namespace ATV::cpu::scf;
 
-TEST(GF2, RunRejectsMissingReference)
+TEST(GF2, SolveRejectsMissingReference)
 {
     const RHF rhf{BasisSet::STO3G};
-    EXPECT_THROW(static_cast<void>(GF2<RHF>{rhf}.run()), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(GF2<RHF>{rhf}.solve()), std::runtime_error);
 }
 } // namespace

@@ -964,8 +964,9 @@ def test_cpu_gf2_uncompressed_spectrum(size, mf, poles, indices, ip, ea, gap, co
     del rhf
     gc.collect()
     for _ in range(2):
-        result = solver.run()
-        assert isinstance(result, atv.scf.GF2Result) and result.converged
+        result = solver.solve()
+        assert isinstance(result, atv.scf.GF2Result)
+        assert result.converged is (abs(error) < 1e-6)
         assert frame.meta["energy"] == energy
         assert result.n_occ == size // 2
         assert result.mf_energy_ha == pytest.approx(mf, abs=1e-7, rel=0)
@@ -1002,24 +1003,24 @@ def test_cpu_gf2_requires_converged_rhf():
     rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=1)
     solver = atv.scf.GF2(rhf)
     with pytest.raises(RuntimeError, match="completed RHF"):
-        solver.run()
+        solver.solve()
     rhf.calc_energy(water_frame())
     assert not rhf.converged()
     with pytest.raises(RuntimeError, match="converge RHF"):
-        solver.run()
+        solver.solve()
 
 
 def test_cpu_gf2_rejects_stale_reference_and_recovers():
     rhf = atv.scf.RHF("STO-3G", tol=1e-11)
     solver = atv.scf.GF2(rhf)
     rhf.calc_energy(h2_frame())
-    assert solver.run().n_occ == 1
+    assert solver.solve().n_occ == 1
     with pytest.raises(RuntimeError, match="from_molpy"):
         rhf.calc_energy(molpy.Frame())
     with pytest.raises(RuntimeError, match="completed RHF"):
-        solver.run()
+        solver.solve()
     rhf.calc_energy(water_frame())
-    assert solver.run().n_occ == 5
+    assert solver.solve().n_occ == 5
 
 
 def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():

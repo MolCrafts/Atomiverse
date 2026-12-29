@@ -2,7 +2,7 @@
 /// @brief One-shot second-order Green's function (G0F2 / GF2) quasiparticle
 ///        energies.
 ///
-/// Use `GF2<RHF>{mf}.run()` after `mf.calc_energy`.
+/// Use `GF2<RHF>{mf}.solve()` after `mf.calc_energy`.
 /// Builds the second-order self-energy in the auxiliary (Lehmann) representation
 /// from the HF Green's function (2h1p + 2p1h), solves the Dyson equation once
 /// with the HF Fock matrix, and reports the physical poles as quasiparticle
@@ -57,7 +57,7 @@ struct GF2Result
     ///        A one-shot calculation need not conserve particle number exactly.
     double electron_count_error = 0.0;
 
-    /// @brief A separated cut and all Dyson residuals at most 1e-9 Hartree.
+    /// @brief True if the absolute electron count error is below 1e-6 electrons.
     bool converged = false;
 };
 
@@ -77,11 +77,13 @@ class GF2
 
     /// @brief One-shot Dyson poles from the HF Green's function.
     /// @return QP energies [Hartree], HOMO–LUMO gap / IP / EA [eV],
-    ///         Galitskii–Migdal e_corr [Hartree].
+    ///         Galitskii–Migdal e_corr [Hartree] and all poles even if the
+    ///         electron count misses tolerance. A result requires a separated
+    ///         cut and all Dyson residuals at most 1e-9 Hartree.
     /// @throws std::runtime_error for an unconverged reference or unusable spectrum.
     /// @throws std::invalid_argument unless occupied and virtual orbitals form separate
     ///         integer-occupation blocks in ascending energy order.
-    [[nodiscard]] GF2Result run() const;
+    [[nodiscard]] GF2Result solve() const;
 
   private:
     const Method* mf_ = nullptr;

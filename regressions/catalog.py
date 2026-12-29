@@ -193,7 +193,7 @@ def _gf2_gap(frame):
     rhf = atv.scf.RHF("STO-3G", tol=1e-11)
     rhf.set_convergence(1e-11, residual=1e-9)
     rhf.calc_energy(frame)
-    return atv.scf.GF2(rhf).run().gap_ev
+    return atv.scf.GF2(rhf).solve().gap_ev
 
 
 def _vv10(frame):

@@ -1467,7 +1467,8 @@ void bind_scf(nb::module_& m)
     nb::class_<GF2Result>(m, "GF2Result",
                           "One-shot Dyson poles, MO energies and correlation and total energies in Hartree. "
                           "IP (-HOMO), addition energy (+LUMO) and gap in eV. electron_count_error is "
-                          "the target minus the integrated removal weight in electrons.")
+                          "the target minus the integrated removal weight in electrons. "
+                          "converged requires an absolute count error below 1e-6 electrons.")
         .def_ro("mf_energy_ha", &GF2Result::mf_energy_ha)
         .def_ro("qp_energy_ha", &GF2Result::qp_energy_ha)
         .def_ro("pole_energy_ha", &GF2Result::pole_energy_ha)
@@ -1482,15 +1483,16 @@ void bind_scf(nb::module_& m)
     nb::class_<GF2>(m, "GF2", "One-shot uncompressed second-order Green's function on closed-shell RHF.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
-            "run",
+            "solve",
             [](const GF2& self) {
                 if (!self.reference.completed)
-                    throw std::runtime_error("GF2::run requires a completed RHF solve");
+                    throw std::runtime_error("GF2::solve requires a completed RHF solve");
                 nb::gil_scoped_release release;
-                return self.solver.run();
+                return self.solver.solve();
             },
             "Reuse the latest converged RHF determinant without changing the Frame. "
-            "Return GF2Result with all poles, including satellites.");
+            "A failed Dyson eigensolve raises RuntimeError. Return all poles, including "
+            "satellites, even when the electron count misses tolerance.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",

@@ -39,13 +39,13 @@ std::size_t occupied_count(const RealVector& occ, const RealVector& eps)
         }
         else if (occ(p) != 0.0)
         {
-            throw std::invalid_argument("GF2::run: expected integer occupied-first orbitals");
+            throw std::invalid_argument("GF2::solve: expected integer occupied-first orbitals");
         }
         if (!std::isfinite(eps(p)) || (p > 0 && eps(p) < eps(p - 1)))
-            throw std::invalid_argument("GF2::run: expected finite canonical energies in ascending order");
+            throw std::invalid_argument("GF2::solve: expected finite canonical energies in ascending order");
     }
     if (occupied == 0 || occupied == n || eps(occupied - 1) >= eps(occupied))
-        throw std::invalid_argument("GF2::run: need separated occupied and virtual orbitals");
+        throw std::invalid_argument("GF2::solve: need separated occupied and virtual orbitals");
     return occupied;
 }
 
@@ -107,7 +107,7 @@ SelfEnergy self_energy(const RealVector& eps, std::size_t occupied, const xt::xt
         for (std::size_t x = 0; x < n; ++x)
             weight += vt(q, x) * vt(q, x);
         if (!std::isfinite(weight) || !std::isfinite(d[q]))
-            throw std::runtime_error("GF2::run: non-finite self-energy");
+            throw std::solvetime_error("GF2::solve: non-finite self-energy");
         if (weight < kWeightTol)
             continue;
         d[kept] = d[q];
@@ -140,7 +140,7 @@ void diagonalize(const RealVector& eps, const SelfEnergy& se, RealVector& w, Rea
     for (int k = 0; k < m; ++k)
         u(n + k, n + k) = se.energy[k];
     if (xt::lapack::syevd(u, 'V', 'L', w) != 0)
-        throw std::runtime_error("GF2::run: Dyson eigensolve failed");
+        throw std::solvetime_error("GF2::solve: Dyson eigensolve failed");
 
     constexpr int block = 64;
     RealMatrix r = xt::zeros<double>({w.size(), static_cast<std::size_t>(std::min(block, dim))});
@@ -164,7 +164,7 @@ void diagonalize(const RealVector& eps, const SelfEnergy& se, RealVector& w, Rea
                 norm2 += residual * residual;
             }
             if (!std::isfinite(norm2) || norm2 > 1e-18)
-                throw std::runtime_error("GF2::run: Dyson residual exceeds 1e-9 Hartree");
+                throw std::solvetime_error("GF2::solve: Dyson residual exceeds 1e-9 Hartree");
         }
     }
 }
@@ -194,11 +194,11 @@ GF2<Method>::GF2(const Method& mf) : mf_(&mf)
 }
 
 template <typename Method>
-GF2Result GF2<Method>::run() const
+GF2Result GF2<Method>::solve() const
 {
     const Method& mf = *mf_;
     if (!mf.has_result() || !mf.converged())
-        throw std::runtime_error("GF2::run: call calc_energy(frame) and converge RHF first");
+        throw std::solvetime_error("GF2::solve: call calc_energy(frame) and converge RHF first");
 
     const auto& det = mf.determinant();
     using Spin = SlaterDeterminant::Spin;
@@ -207,12 +207,12 @@ GF2Result GF2<Method>::run() const
     const auto& occ = det.occupations(Spin::alpha);
     const auto n = eps.size();
     if (!det.restricted() || det.generalized() || c.shape(1) != n || occ.size() != n)
-        throw std::runtime_error("GF2::run: invalid closed-shell RHF determinant");
+        throw std::solvetime_error("GF2::solve: invalid closed-shell RHF determinant");
     const auto occupied = occupied_count(occ, eps);
 
     constexpr auto limit = std::numeric_limits<int>::max();
     if (n > limit || occupied > (limit - n) / n / (n - occupied))
-        throw std::length_error("GF2::run: auxiliary space exceeds BLAS index range");
+        throw std::length_error("GF2::solve: auxiliary space exceeds BLAS index range");
     const auto pack = mf.integral_view_();
     const int nmo = static_cast<int>(n);
     const auto se = self_energy(
@@ -220,7 +220,7 @@ GF2Result GF2<Method>::run() const
     const auto dim = n + se.energy.size();
     // DSYEVD with eigenvectors requires 1 + 6D + 2D^2 work elements.
     if (1 + 6 * dim + 2 * dim * dim > limit)
-        throw std::length_error("GF2::run: uncompressed Dyson workspace exceeds LAPACK index range");
+        throw std::length_error("GF2::solve: uncompressed Dyson workspace exceeds LAPACK index range");
     RealMatrix u = xt::zeros<double>({dim, dim});
     auto w = RealVector::from_shape({dim});
     diagonalize(eps, se, w, u);
@@ -246,7 +246,7 @@ GF2Result GF2<Method>::run() const
         error = next;
     }
     if (cut == 0 || cut == dim || w(cut - 1) >= w(cut))
-        throw std::runtime_error("GF2::run: no separated Dyson chemical-potential cut");
+        throw std::solvetime_error("GF2::solve: no separated Dyson chemical-potential cut");
 
     for (std::size_t p = 0; p < n; ++p)
     {
@@ -264,7 +264,7 @@ GF2Result GF2<Method>::run() const
                 break;
         }
         if (best == end)
-            throw std::runtime_error("GF2::run: no physical pole on required side of cut");
+            throw std::solvetime_error("GF2::solve: no physical pole on required side of cut");
         out.qp_energy_ha.push_back(w(best));
     }
     out.ip_ev = -out.qp_energy_ha[occupied - 1] * units::kHartreeInEv;
@@ -272,7 +272,7 @@ GF2Result GF2<Method>::run() const
     out.gap_ev = out.ip_ev + out.ea_ev;
     out.e_corr = energy_mp2_gm(eps, se, occupied);
     out.e_tot = mf.energy() + out.e_corr;
-    out.converged = true;
+    out.converged = std::abs(out.electron_count_error) < 1e-6;
     return out;
 }
 

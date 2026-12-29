@@ -9,7 +9,7 @@ Frame (`RHF::calc_energy(frame)`), mirroring its PySCF counterpart:
 `cpu::scf::G0W0<RHF>{rhf}.run()` → `G0W0Result` (`g0w0.h`),
 `cpu::scf::BSE<RHF>{rhf}.solve(n_states, tda)` → `BSEResult` (`bse.h`),
 `cpu::scf::DirectRPA<RHF>{rhf}.run()` → `DirectRPAResult` (`rpa.h`) and
-`cpu::scf::GF2<RHF>{rhf}.run()` → `GF2Result` (`gf2.h`); implementations in
+`cpu::scf::GF2<RHF>{rhf}.solve()` → `GF2Result` (`gf2.h`); implementations in
 `src/cpu/scf/{g0w0,bse,rpa,gf2}.cpp`.
 
 The H₂/STO-3G examples cover the \(G_0W_0\) and GF2 QP
@@ -359,7 +359,7 @@ ATV = RHF + dRPA plasmon; PySCF = RHF + exact MO-ERI plasmon.
 
 ## gf2-h2-sto3g — One-shot GF2 (G0F2), H₂ / STO-3G {#gf2-h2-sto3g}
 
-Use `atv.scf.GF2(rhf).run()` after a converged closed-shell RHF calculation.
+Use `atv.scf.GF2(rhf).solve()` after a converged closed-shell RHF calculation.
 The solver keeps the reference alive and leaves the Frame at the RHF energy.
 It uses all orbitals and requires integer occupations with a gap between
 the occupied and virtual orbitals. A failed RHF calculation invalidates
@@ -384,7 +384,7 @@ frame["atoms"] = atoms
 rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
 rhf.set_convergence(1e-11, residual=1e-9)
 rhf.calc_energy(frame)
-gf = atv.scf.GF2(rhf).run()
+gf = atv.scf.GF2(rhf).solve()
 print(gf.ip_ev, gf.ea_ev, gf.gap_ev)
 print(gf.pole_energy_ha)
 ```
@@ -399,11 +399,16 @@ The read-only `GF2Result` contains the following quantities.
   convention, plus the addition edge. Their sum is `gap_ev`.
 - `e_corr` is the one-shot Galitskii–Migdal correlation energy in Hartree,
   equal to canonical MP2 up to the auxiliary cutoff. `e_tot` adds it to RHF.
-- `converged` indicates a successful eigensolve with a separated physical
-  cut. Invalid spectra raise an exception. `electron_count_error` is the
-  target electron count minus the integrated removal weight including spin.
-  This diagnostic can be nonzero because neither the Fock matrix nor the
-  chemical potential is iteratively optimized.
+- `electron_count_error` is the target electron count minus the integrated
+  removal weight including spin. `converged` is true only when the absolute
+  error is below \(10^{-6}\) electrons.
+
+A failed Dyson eigensolve or a missing physical cut raises `RuntimeError`.
+A successful solve returns the full spectrum and energies even when
+`converged` is false. For example, H₂ above meets the count tolerance.
+The asymmetric H₄ test returns all twenty poles with a signed error of
+about −3.22 × 10⁻⁶ electrons. A one-shot calculation can miss the target
+because it does not iterate the chemical potential or Fock matrix.
 
 ### Constructing and selecting poles
 
