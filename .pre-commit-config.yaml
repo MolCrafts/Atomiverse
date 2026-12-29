@@ -89,6 +89,18 @@ repos:
         language: system
         pass_filenames: false
         files: ^docs/roadmap/
+      - id: benchmark-suite
+        name: benchmark suite, results and case names
+        entry: python3 benchmarks/suite.py check
+        language: system
+        pass_filenames: false
+        files: ^(benchmarks|docs/roadmap)/
+      - id: regression-suite
+        name: regression suite
+        entry: python3 regressions/suite.py check
+        language: system
+        pass_filenames: false
+        files: ^(benchmarks/suite\.py|regressions/|docs/roadmap/)
       - id: agent-skills
         name: validate Agent Skills and local links
         entry: uv run --script .github/check_harness.py --skills-only

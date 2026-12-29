@@ -12,6 +12,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
 using namespace ATV;
@@ -107,4 +108,17 @@ TEST(FramePairs, ContextPublishesOnlyTheRequestedList)
     EXPECT_EQ(ctx.runtime.md.full_pair_list, nullptr);
     EXPECT_EQ(ctx.runtime.md.pair_list->cutoff, 5);
     EXPECT_EQ(ctx.frame.nlocal(), 4);
+}
+
+TEST(FramePairs, ConstructorBuildsFullListOnRegisteredProviderIncludingSkin)
+{
+    auto frame = scattered(10);
+    frame.box = cpu::Box::cubic(8.);
+    cpu::NeighborList<> neighbor(3., .5);
+    cpu::FramePairs pairs(frame, neighbor);
+    EXPECT_EQ(neighbor.n_rebuilds(), 1);
+    EXPECT_EQ(entries(pairs, cpu::NeighborListMode::Full), ordered_pairs(frame, 3.5, 4));
+    EXPECT_EQ(pairs.context().runtime.md.pair_list, nullptr);
+    ASSERT_NE(pairs.context().runtime.md.full_pair_list, nullptr);
+    EXPECT_DOUBLE_EQ(pairs.context().runtime.md.full_pair_list->cutoff, 3.);
 }

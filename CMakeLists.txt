@@ -447,6 +447,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/volume_move.cpp
         src/cpu/montecarlo/wang_landau.cpp
         src/cpu/montecarlo/insert_delete_move.cpp
+        src/cpu/observe/widom_mixture.cpp
     )
 endif()
 
@@ -474,6 +475,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_viscous.cpp
         src/cpu/dynamics/fix_move.cpp
         src/cpu/dynamics/fix_wall_reflect.cpp
+        src/cpu/dynamics/fix_wall_region.cpp
         src/cpu/dynamics/fix_dfield.cpp
         src/cpu/dynamics/fix_gravity.cpp
         src/cpu/dynamics/fix_oscillating_efield.cpp
