@@ -327,3 +327,55 @@ def test_rmsd_metadynamics_dilation(gamma, turn):
             )
         if height:
             assert bias.last_bias_energy() - previous == pytest.approx(height, rel=1e-8, abs=0)
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("dt", [0.0, 0.001])
+def test_rmsd_metadynamics_continues_sorted_trajectory(dt):
+    # Deliberately interleave opposite corners. The neighbor list may reorder
+    # the atoms, but the caller sees the original tags after every chunk.
+    xyz = np.array([[17, 17, 17], [3, 3, 3], [17, 3, 17], [3, 17, 3], [17, 17, 3]])
+    tags = [4, 99, 8, 2, 7]
+    initial = _rmsd_frame(tags, xyz)
+    initial["atoms"]["vx"][:] = [1, 0, 3, -4, 2]
+    reference = _rmsd_frame([7, 2, 8, 4], xyz[[4, 3, 2, 0]])
+    results = []
+    for chunks in ((7,), (2, 1, 0, 2, 2)):
+        frame = initial.copy()
+        bias = atv.bias.Metadynamics1D(atv.bias.RmsdCV(reference), 0.1, 0.25, 300, pace=2)
+        md = atv.md.MD(units="metal")
+        md.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+        md.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+        md.set_evaluator(bias)
+        total = 0
+        for steps in chunks:
+            md.run(frame, steps)
+            total += steps
+            assert bias.n_hills() == (total - 1) // 2
+            np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+        assert (bias.last_cv() > 0) == (dt > 0)
+        results.append(
+            np.concatenate(
+                [
+                    [bias.last_cv(), bias.last_bias_energy(), frame.meta["energy"]],
+                    frame.meta["stress"],
+                    *(frame["atoms"][prefix + axis].copy() for prefix in ("", "v", "f") for axis in "xyz"),
+                ]
+            )
+        )
+        md.run(frame.copy(), 0)
+        assert bias.n_hills() == bias.last_bias_energy() == 0
+    np.testing.assert_allclose(*results, rtol=1e-10, atol=1e-12)
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+def test_rmsd_metadynamics_requires_unique_current_tags():
+    xyz = [[2, 2, 2], [3, 2, 2]]
+    bias = atv.bias.Metadynamics1D(atv.bias.RmsdCV(_rmsd_frame([3, 5], xyz)), 0.1, 0.25, 300)
+    md = atv.md.MD(units="metal")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    md.set_evaluator(bias)
+    with pytest.raises(ValueError, match="all reference tags"):
+        md.run(_rmsd_frame([3, 6], xyz), 0)
+    with pytest.raises(RuntimeError, match="duplicate atom tag"):
+        md.run(_rmsd_frame([3, 3], xyz), 0)

@@ -232,7 +232,7 @@ shows the fixed displacement per unit force in metal units.
 `ATV::cuda::minimizer::CG` takes the same arguments, defaults and
 `set_line_search(...)` policy as the CPU class.
 
-## Harmonic RMSD restraint
+## Aligned RMSD biases
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
 The reference tags select the atoms to fit. Supply whole molecules in Cartesian
@@ -246,9 +246,18 @@ Each `atv.bias.HarmonicBias(cv, k, center)` owns its own copy of the CV. Attach
 the window with `driver.set_evaluator(window)`. On one rank, each selected
 tag must occur once in the current Frame. Extra atoms receive no bias force.
 
-In C++, both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
+In C++, both harmonic evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
 Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 `last_bias_energy()` after `Evaluate::run` returns.
+
+For [RMSD metadynamics](../tutorial/sampling.md#deposit-hills-on-aligned-rmsd),
+register `atv.bias.Metadynamics1D(cv, height=0.1, sigma=0.25, temperature=300, bias_factor=10, pace=2)`
+once with `md.set_evaluator` on a top-level single-rank MD driver in metal units.
+Here the initial height is 0.1 eV and the width is 0.25 Å. The bias copies
+the CV. Use whole tagged coordinates in a physical run style with Å lengths.
+Read `n_hills()`, `last_cv()` and `last_bias_energy()` after `md.run`.
+With the same Frame, zero steps evaluate the current bias, forces and virial
+without depositing. A different Frame resets the history.
 
 ::: ATV::cpu::bias::RmsdCV
 
