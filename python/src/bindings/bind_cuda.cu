@@ -451,6 +451,8 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::KSpaceEwaldParams& p) {
             self.require_configurable();
+            if (p.slab_factor)
+                throw nb::value_error("Slab Ewald requires local CPU Evaluate or MD");
             // FFT-free reciprocal half; same alpha as the paired CoulLong.
             self.driver.set_evaluator(cuda::KSpaceEwald{p.alpha, p.accuracy});
         },

@@ -129,7 +129,7 @@ void bind_live_evaluators(nb::class_<Handle>& cls)
             nb::arg("comp"), nb::keep_alive<1, 2>());
 }
 
-template <bool Direct = false, typename Handle>
+template <bool Direct = false, bool AllowSlab = false, typename Handle>
 void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char* pw_doc)
 {
     bind_live_evaluators(cls);
@@ -204,7 +204,11 @@ void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_kspace_ewald"),
         [](Handle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
-            self.set_unmirrored_evaluator(ATV::cpu::KSpaceEwald{p.alpha, p.accuracy}, "KSpaceEwald", true);
+            if (!AllowSlab && p.slab_factor)
+                throw nb::value_error("Slab Ewald requires local Evaluate or MD");
+            ATV::cpu::KSpaceEwald ewald{p.alpha, p.accuracy};
+            ewald.set_slab_factor(p.slab_factor);
+            self.set_unmirrored_evaluator(std::move(ewald), "KSpaceEwald", true);
         },
         nb::arg("comp"),
         "Append the direct reciprocal-space Ewald sum. build() requires "

@@ -18,8 +18,16 @@
 #include <type_traits>
 #include <variant>
 
+#include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/molpy.hpp"
+
+/// An installed direct slab sum permits open z without a wall.
+inline bool is_slab_ewald(const ATV::cpu::Component* component)
+{
+    const auto* ewald = dynamic_cast<const ATV::cpu::KSpaceEwald*>(component);
+    return ewald && ewald->slab_factor().has_value();
+}
 
 /// @brief Does `block` of a molpy Frame carry the column `key`?
 ///

@@ -414,11 +414,12 @@ NB_MODULE(_atomiverse, m)
                 using ATV::cpu::internal::SpecialList;
                 auto special = SpecialList::build;
                 const auto components = self.driver.plan().components();
+                views.allowed_open_axes[2] = std::ranges::any_of(components, is_slab_ewald);
 #ifdef ATV_HAS_MD
                 for (const auto* c : components)
                 {
                     if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallHarmonic*>(c))
-                        views.wall_axes[wall->axis()] = true;
+                        views.allowed_open_axes[wall->axis()] = true;
                 }
 #endif
                 views.defer_tag_index = std::ranges::none_of(
@@ -613,7 +614,10 @@ NB_MODULE(_atomiverse, m)
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
-            self.driver.set_evaluator(ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
+            ATV::cpu::KSpaceEwald ewald{p.alpha, p.accuracy};
+            ewald.set_slab_factor(p.slab_factor);
+            self.driver.set_evaluator(std::move(ewald));
+            self.requires_charge = true;
         },
         nb::arg("evaluator"));
     evaluate.def(
