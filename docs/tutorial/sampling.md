@@ -1116,6 +1116,64 @@ import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
 and include a per-atom `charge` column in elementary charges. Collect the
 energy differences over an ensemble for subsequent free-energy analysis.
 
+### Thermodynamic integration across windows
+
+For a selective build, run `python -m atomiverse config evaluate potentials neighbor --src .`
+from the Atomiverse checkout root with the molpy checkout available.
+
+For thermodynamic integration (TI), measure the energy and its derivative
+at the coupling where each snapshot was sampled. Supply windows in the
+order you want to read them. They can have different numbers of samples
+and need no regular spacing in λ.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def snapshot(distance):
+    frame = molpy.Frame()
+    atv.units.annotate(frame, "real")
+    frame.box = molpy.Box.cube(30.0)
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([1.0, 1.0 + distance]))
+    atoms.insert("y", np.ones(2))
+    atoms.insert("z", np.ones(2))
+    atoms.insert("mass", np.full(2, 12.0))
+    atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+    atoms.insert("charge", np.array([0.5, -0.5]))
+    frame["atoms"] = atoms
+    return frame
+
+
+windows = [
+    ("off", 0.0, 300.0, [(1, snapshot(3.1))]),
+    ("middle", 0.4, 300.0, [(1, snapshot(3.2)), (2, snapshot(3.3))]),
+    ("on", 1.0, 300.0, [(1, snapshot(3.0))]),
+]
+neighbor = atv.neighbor.NeighborList(8, 0.3)
+term = atv.potentials.pair.LJSoft(0.5, 3, 8, p=2)
+for row in atv.sampling.ti_windows(term, neighbor, windows, units="real"):
+    print(row.state, row.sample_id, row.lambda_, row.temperature, row.units_style, row.energy, row.dU_dlambda)
+```
+
+Each window supplies a nonempty state label, λ, a finite positive
+temperature and an iterable of (ID, Frame) pairs. Use integers or nonempty
+strings for IDs, unique within each window. Keep atom order, charges,
+topology, annotated unit style and any reduced LJ reference fixed. The
+neighbor cutoff must cover the interaction. For the Coulomb contribution
+replace the term with `atv.potentials.pair.CoulSoft(8, 3, p=2)`, keeping
+the charge column. Each call measures one interaction.
+
+Each immutable `TIRecord` holds the sample's energy and analytic dU/dλ
+in run energy units (kcal/mol here, with temperature in K). The pair loop
+accumulates both in one evaluation on a copy. Earlier Frame results and
+the caller's term stay unchanged. At λ = 0 the energy vanishes but the
+derivative can be nonzero. At λ = 1 use p ≥ 1 and avoid overlapping sites.
+For an isothermal free energy, average dU/dλ within each equilibrium
+window at the same temperature and integrate those means over λ externally.
+
 ## Measure switching work
 
 Call `switching_work` once per trajectory. For $K$ switches, pass $K+1$

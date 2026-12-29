@@ -47,7 +47,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Soft-core λ TI (`dU/dλ`) | ✓ | ○ | Primitive, not multi-window campaign |
+| Soft-core λ TI (`dU/dλ`) | ✓ | ○ | Primitive, not multi-window campaign Per-sample soft-core energy and coupling derivative records across windows. Quadrature is external. [evidence](../../python/tests/test_ti_window_records.py) |
 | FEP (same soft-core path) | ✓ | ✓ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/free-energy) |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
 | Widom insertion | ✓ | ◐ | Snapshots in reduced LJ units on CPU and CUDA (`Widom.sample`); end-of-step observer on CPU only. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/widom_snapshot.py) |
