@@ -62,7 +62,7 @@ inline void bind_gks(nb::module_& m)
                 const auto& a = (self.*accessor)();
                 return to_owned_array<Output>(std::span(a.data(), a.size()), {a.shape()[0], a.shape()[1]});
             },
-            doc);
+            nb::rv_policy::move, doc);
     };
     matrix("density", &GKS::density, "Evaluated spinor density in blocked AO order.");
     matrix("vxc", &GKS::vxc, "Exchange-correlation potential in Hartree.");
