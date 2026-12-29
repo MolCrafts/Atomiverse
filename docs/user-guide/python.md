@@ -2837,7 +2837,13 @@ For 3D periodic point charges, supply one positive finite RMS force target.
 real) and can exceed one. For a fraction of the force between two elementary
 charges one ångström apart in vacuum, use
 `atv.longrange.KSpacePPPM.from_accuracy(frame, 1e-4, 3.4, order=5, units="metal")`.
-Relative accuracy is at most one. Both forms require the real-space cutoff.
+Relative accuracy is at most one. Both forms require the real-space cutoff
+in run length units. The selector converts the frame's cell and charges to
+the run units without changing the input frame.
+
+A very loose absolute target can leave the automatic split without a
+positive finite initial `alpha`. In that case the call raises `ValueError`.
+Supplying a fixed positive `alpha` bypasses this initial estimate.
 By default the call returns the reciprocal evaluator alone.
 
 The optional estimate describes the selection frame. Rounding the mesh or

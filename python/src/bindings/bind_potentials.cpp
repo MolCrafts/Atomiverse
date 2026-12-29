@@ -1147,8 +1147,9 @@ void bind_potentials(nb::module_& m)
                     throw nb::value_error("KSpacePPPM.from_accuracy: the frame has no 'charge' "
                                           "column");
                 }
-                const cpu::Frame work = cpu::from_molpy(*frame);
                 longrange::PppmAccuracyRequest req;
+                req.unit_system = units::from_style(ATV::python::resolve_units(units_style));
+                const cpu::Frame work = cpu::from_molpy_for_run(*frame, req.unit_system.name());
                 if (absolute_force)
                 {
                     req.kind = longrange::PppmAccuracyKind::absolute;
@@ -1173,10 +1174,6 @@ void bind_potentials(nb::module_& m)
                     req.alpha = *alpha;
                 if (mesh)
                     std::ranges::copy(*mesh, req.mesh);
-                // The charge and Coulomb constants of the run's unit style.
-                // No `units=`: the style new drivers adopt
-                // (atomiverse.units.units_style()), never a fixed one.
-                req.unit_system = units::from_style(ATV::python::resolve_units(units_style));
                 const auto r = longrange::pppm_from_accuracy(req);
                 auto params =
                     nb::cast(cpu::task::KSpacePppmParams{r.alpha, 1.0, r.order, {r.mesh[0], r.mesh[1], r.mesh[2]}});
@@ -1190,7 +1187,9 @@ void bind_potentials(nb::module_& m)
             "Choose PPPM parameters for a charged periodic frame and required real-space cutoff. "
             "Give exactly one positive RMS target, accuracy (relative, at most one) or absolute_force "
             "(in run force units). Match units to the driver, defaulting to atomiverse.units.units_style(). "
-            "Fix alpha or mesh independently. Mesh counts stay fixed as the cell changes. "
+            "The cell and charges are converted to run units. Fix alpha or mesh independently. "
+            "Automatic selection raises ValueError if the target gives no finite positive initial alpha. "
+            "A fixed positive alpha bypasses that estimate. Mesh counts stay fixed as the cell changes. "
             "Install CoulLong(params.alpha, cutoff) alongside the returned params. "
             "With return_estimate=True, return (params, estimated RMS force error) in run force units "
             "for the selection frame. This estimate can differ from the target.")

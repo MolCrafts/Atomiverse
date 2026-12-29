@@ -92,10 +92,13 @@ def four_ions():
         ("metal", 0.4, (20, 21, 22), 0.4, (20, 24, 24), 0.0010590296798638293),
     ],
 )
-def test_absolute_force_selection(four_ions, style, fixed_alpha, fixed_mesh, alpha, mesh, estimate):
+@pytest.mark.parametrize("source", [None, "nano", "micro"])
+def test_absolute_force_selection(four_ions, style, fixed_alpha, fixed_mesh, alpha, mesh, estimate, source):
     four_ions.meta["units_style"] = style
+    # Nano changes the length scale. Micro also changes the charge scale.
+    frame = atv.units.convert(four_ions, source) if source else four_ions
     p, error = KSpacePPPM.from_accuracy(
-        four_ions,
+        frame,
         cutoff=6.0,
         absolute_force=1e-3,
         order=5,
@@ -107,6 +110,7 @@ def test_absolute_force_selection(four_ions, style, fixed_alpha, fixed_mesh, alp
     assert (p.order, tuple(p.mesh)) == (5, mesh)
     assert p.alpha == pytest.approx(alpha, rel=1e-8, abs=0)
     assert error == pytest.approx(estimate, rel=1e-8, abs=0)
+    assert frame.meta["units_style"] == (source or style)
 
 
 # Same LAMMPS 20250722 input and automatic split as above. For analytic
@@ -195,6 +199,8 @@ def test_from_accuracy_requires_one_target_and_cutoff(ions):
 def test_absolute_force_can_exceed_one(ions):
     p, estimate = KSpacePPPM.from_accuracy(ions, cutoff=3.4, absolute_force=2.0, units="lj", return_estimate=True)
     assert p.alpha > 0 and np.isfinite(estimate)
+    fixed = KSpacePPPM.from_accuracy(ions, cutoff=3.4, absolute_force=1e5, units="lj", alpha=0.4)
+    assert fixed.alpha == 0.4
     with pytest.raises(ValueError, match="relative"):
         KSpacePPPM.from_accuracy(ions, 2.0, 3.4, units="lj")
 

@@ -43,17 +43,17 @@ struct PppmAccuracyRequest
     double accuracy = 0.0;
     /// Target units. Relative accuracy multiplies unit_system.two_charge_force().
     PppmAccuracyKind kind = PppmAccuracyKind::relative;
-    /// Real-space Coulomb cutoff [Å], > 0.
+    /// Real-space Coulomb cutoff [run length], > 0.
     double cutoff = 0.0;
     /// Charge-assignment order (count), in [3, 7] (the solvers start at 3).
     int order = 6;
-    /// Row-major cell H [Å], lattice vectors in columns (s = H⁻¹ r).
+    /// Row-major cell H [run length], lattice vectors in columns (s = H⁻¹ r).
     double cell[9] = {};
     /// Number of atoms (count), > 0.
     long long natoms = 0;
-    /// Σ q_i² over every atom [e²].
+    /// Σ q_i² over every atom [run charge squared].
     double qsqsum = 0.0;
-    /// Fixed α [1/Å]; ≤ 0 derives it.
+    /// Fixed α [1/run length]. A nonpositive value requests automatic selection.
     double alpha = 0.0;
     /// Fixed mesh; all three > 0 fixes it, all zero derives it. Raised to 2·3·5
     /// sizes.
@@ -65,7 +65,7 @@ struct PppmAccuracyRequest
 /// @brief The chosen α and mesh with the final error estimate.
 struct PppmAccuracyResult
 {
-    double alpha = 0.0;      ///< G vector α [1/Å] (`g_ewald`).
+    double alpha = 0.0;      ///< Ewald splitting parameter α [1/run length].
     int mesh[3] = {0, 0, 0}; ///< Grid points per axis (`n{x,y,z}_pppm`).
     int order = 0;           ///< Stencil order (count).
     /// Estimated absolute RMS force accuracy in the request's force unit
@@ -79,8 +79,8 @@ struct PppmAccuracyResult
 };
 
 /// @brief ik RMS force error of one axis.
-/// @param h      Mesh spacing along the axis [Å] (or its lamda equivalent).
-/// @param prd    Box extent along the axis [Å].
+/// @param h      Mesh spacing along the axis [run length] (or its lamda equivalent).
+/// @param prd    Box extent along the axis [run length].
 /// @param natoms Atom count (count); 0 returns 0.
 /// @param q2     Σq² · qqrd2e, in the request's energy·length.
 /// @param alpha  α [1/length].
@@ -93,7 +93,8 @@ double pppm_estimate_ik_error(double h, double prd, long long natoms, double q2,
 /// @return Selected split and mesh with RMS errors in the request units.
 /// @throws std::invalid_argument on an invalid target, non-positive cutoff, natoms
 ///         or cell volume, an order outside [3, 7], a mesh that is neither
-///         all-zero nor all-positive, or Σq² = 0 without a fixed α.
+///         all-zero nor all-positive, or automatic selection without a
+///         finite positive initial α (including Σq² = 0).
 /// @throws std::runtime_error when the Newton iteration on α does not converge.
 PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& request);
 
