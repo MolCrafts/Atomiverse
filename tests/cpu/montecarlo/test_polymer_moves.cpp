@@ -636,6 +636,12 @@ TEST(InterphaseRotationMove, LaunchRecoversBothDirectedClosuresByTag)
     }
 }
 
+TEST(InterphaseRotationMove, MaxAngleReturnsConfiguredRadians)
+{
+    const cpu::mc::InterphaseRotationMove move(.35);
+    EXPECT_EQ(move.max_angle(), .35);
+}
+
 TEST(InterphaseRotationMove, ConstructorRejectsInvalidAngularRange)
 {
     for (double angle :

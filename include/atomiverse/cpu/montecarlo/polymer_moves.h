@@ -161,6 +161,7 @@ class ConRotMove : public PolymerClosureMove
 /// @brief Concerted rotation of a four-bead window between frozen stems.
 /// Supply linear chains with immutable atoms.group_mask (0 mobile, 1 or 2
 /// frozen lamella) and fixed connectivity and population throughout the run.
+/// Use a separate mover for each live sampler.
 class InterphaseRotationMove : public Mover
 {
   public:
@@ -173,9 +174,13 @@ class InterphaseRotationMove : public Mover
     [[nodiscard]] bool requires_tag_index() const override { return true; }
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
+    void destroy(const DestroyContext&) override { active_ = false; }
 
     [[nodiscard]] bool requires_fixed_connectivity() const override { return true; }
 
+    /// @brief Read the configured driver rotation limit.
+    /// @return Maximum absolute rotation in radians.
+    [[nodiscard]] double max_angle() const { return max_angle_; }
     /// @brief Count mobile segments returning to the same lamella.
     /// @return Number of loops at build time.
     [[nodiscard]] int loop_count() const { return loops_; }
@@ -194,6 +199,7 @@ class InterphaseRotationMove : public Mover
 
   private:
     double max_angle_;
+    bool active_ = false;
     int loops_ = 0, ties_ = 0, population_ = 0;
     std::vector<std::array<TagInt, 8>> windows_;
     std::vector<Vec3> original_, rotated_;

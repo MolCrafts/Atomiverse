@@ -1,8 +1,11 @@
 #include "../core/timer.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <array>
@@ -19,11 +22,15 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
                   "NVT concerted rotation of equal numbers of loops and ties",
                   {"polymer"}})
 {
-    constexpr int strands = 6250;
-    const std::array<Vec3, 8> points{
-        {{4, 4, 4}, {5, 4, 4}, {5, 5, 4.125}, {6, 5, 4}, {6, 6, 4}, {6, 6, 5}, {7, 6, 5}, {7, 7, 5}}};
+    // Tile two frozen slabs at z = (0.5, 1.5) and (4.5, 5.5) at number density 0.8.
+    constexpr int nx = 125, ny = 50, strands = nx * ny;
+    constexpr double dy = 5. / 6.;
+    const std::array<Vec3, 8> loop{
+        {{0, 0, 0}, {0, 0, 1}, {.125, 0, 2}, {0, 0, 3}, {0, dy, 3}, {-.125, dy, 2}, {0, dy, 1}, {0, dy, 0}}};
+    const std::array<Vec3, 8> tie{
+        {{0, 0, 0}, {0, 0, 1}, {.125, 0, 2}, {0, dy, 2}, {0, dy, 3}, {-.125, 0, 3}, {0, 0, 4}, {0, 0, 5}}};
     cpu::Frame frame(8 * strands);
-    frame.box = cpu::Box::cubic(160);
+    frame.box = cpu::Box::orthorhombic(nx, 2 * dy * ny, 6);
     units::annotate(frame, "lj");
     frame.block("atoms").insert(cpu::kAtomGroupMask.key,
                                 cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
@@ -31,13 +38,15 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     {
         const int j = i / 8;
         const int k = i % 8;
-        const int layer = j / 625;
+        const auto& point = (j % 2 ? tie : loop)[k];
+        const bool upper = j % 4 == 2;
         frame.span(kAtom_tag)[i] = i;
+        frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = 1;
-        frame.span(kAtom_x)[i] = points[k].x() + 6 * (j % 25);
-        frame.span(kAtom_y)[i] = points[k].y() + 6 * (j / 25 % 25);
-        frame.span(kAtom_z)[i] = points[k].z() + 6 * layer;
-        frame.span(cpu::kAtomGroupMask)[i] = k < 2 ? 1 : (k < 6 ? 0 : 1 + j % 2);
+        frame.span(kAtom_x)[i] = point.x() + .5 + j % nx;
+        frame.span(kAtom_y)[i] = point.y() + (.5 + 2 * (j / nx)) * dy;
+        frame.span(kAtom_z)[i] = upper ? 5.5 - point.z() : .5 + point.z();
+        frame.span(cpu::kAtomGroupMask)[i] = k < 2 || k >= 6 ? (frame.span(kAtom_z)[i] < 3 ? 1 : 2) : 0;
     }
     frame.rebuild_tag_index(0, frame.nlocal());
     for (int i = 0; i < frame.nlocal(); ++i)
@@ -47,12 +56,17 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     }
     frame.build_special_list();
     const cpu::Frame initial(frame);
+    const auto interactions = [](auto& driver) {
+        driver.set_units("lj");
+        driver.set_neighbor(cpu::NeighborList<>{2.5, .3, 1, 0, true});
+        driver.set_evaluator(cpu::BondHarmonic{{.75}, {1.}});
+        driver.set_evaluator(cpu::PairLJCut{1., .8, 2.5});
+    };
     cpu::mc::MC chain(1., 191);
-    chain.set_units("lj");
-    chain.set_evaluator(cpu::BondHarmonic{{.75}, {1.}});
+    interactions(chain);
     chain.set_mover(cpu::mc::InterphaseRotationMove{.35});
     chain.build();
-    const auto steps = s.steps(100);
+    const auto steps = s.steps(200);
     chain.run(frame, 0);
     Timer timer(s, chain, frame, steps);
     timer.warmup();
@@ -67,11 +81,25 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
             distance = std::max(distance, std::abs(frame.span(key)[i] - initial.span(key)[i]));
         }
     }
-    const double stretch = std::sqrt(65. / 64.) - 1;
+    double bond_energy = 0;
+    for (const auto* strand : {&loop, &tie})
+    {
+        for (std::size_t k = 1; k < strand->size(); ++k)
+        {
+            const double stretch = ((*strand)[k] - (*strand)[k - 1]).norm() - 1;
+            bond_energy += (strands / 2) * .75 * stretch * stretch;
+        }
+    }
     s.metric("atoms", frame.nlocal(), "count");
     s.check_invariant("mobile", mobile > 0 ? 0 : 1, 0, "flag", "Mobile beads moved");
     s.check_invariant("stems", frozen, 0, "lj", "Frozen coordinates");
-    s.check_invariant("energy", std::abs(chain.current_energy() - strands * 1.5 * stretch * stretch), 1e-10, "lj",
-                      "Two stretched bonds per chain");
+    s.check_invariant("bonds", frame.meta.get(kEnergyBond) - bond_energy, 1e-10, "lj", "Bond lengths are conserved");
+    cpu::Frame fresh(frame);
+    cpu::Evaluate evaluation;
+    interactions(evaluation);
+    evaluation.build();
+    evaluation.run(fresh);
+    s.check_cpu_twin("energy", chain.current_energy(), fresh.meta.get(kEnergy), 1e-10, 0., "lj",
+                     "Harmonic and shifted LJ energy with a fresh neighbor list");
 }
 } // namespace

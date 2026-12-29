@@ -751,6 +751,36 @@ def test_interphase_angle_trial(s, seed, limit, base, draw):
     assert frame.meta["energy"] == pytest.approx(1 + cosine, rel=1e-8)
 
 
+def test_interphase_max_angle_is_read_only():
+    move = atv.montecarlo.InterphaseRotationMove(max_angle=0.35)
+    assert move.max_angle == 0.35
+    with pytest.raises(AttributeError):
+        move.max_angle = 0.5
+
+
+def test_interphase_rejects_a_second_live_sampler():
+    move = atv.montecarlo.InterphaseRotationMove(1.0678253770727746)
+    first = MC(1.0, 96, units="lj")
+    second = MC(1.0, 96, units="lj")
+    for sampler in (first, second):
+        sampler.set_mover(move)
+        sampler.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
+    frame = _interphase_frame(0.125)
+    other = _interphase_frame(0.125)
+    other["atoms"]["group_mask"][-2:] = 1
+    first.run(frame, 1)
+    assert (move.forward_count, move.reverse_count) == (10, 8)
+    with pytest.raises(RuntimeError, match="already active"):
+        second.run(other, 0)
+    assert (move.loop_count, move.tie_count) == (1, 1)
+    assert (move.forward_count, move.reverse_count) == (10, 8)
+    assert first.run(frame, 1) == 1
+    assert first.attempts() == 2
+    del first
+    second.run(other, 0)
+    assert (move.loop_count, move.tie_count) == (2, 0)
+
+
 def test_interphase_empty_trial_clears_diagnostics():
     # Seed 2 drives pi/2, putting P2 beyond the sum of the two fixed two-bond distances to P6 via P4.
     limit = 0.3550604306493742 * math.pi / (4 * math.atan(0.125))

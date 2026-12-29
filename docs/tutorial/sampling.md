@@ -745,6 +745,7 @@ frame["atoms"], frame["bonds"] = atoms, bonds
 
 mc = atv.montecarlo.MC(1.0, seed=191, units="lj")
 move = atv.montecarlo.InterphaseRotationMove(max_angle=0.35)
+print(move.max_angle)  # Read-only rotation limit in radians
 mc.set_mover(move)
 mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
 mc.run(frame, 100)
@@ -752,7 +753,10 @@ print(move.loop_count, move.tie_count, mc.accepts("displace"))
 print(move.forward_count, move.reverse_count, move.log_proposal_ratio)
 ```
 
-Use a single rank and a fixed NVT ensemble. Keep tags, labels, box and
+Use a single rank and a fixed NVT ensemble. Give each live sampler its own
+mover. The mover caches windows for the first sampler and raises
+`RuntimeError` if another sampler tries to use it before the first is
+destroyed. Keep tags, labels, box and
 bonds fixed for the run. Branches, rings and unanchored ends are invalid.
 The move preserves stem coordinates and images, strand winding, backbone
 lengths and consecutive bends. It never exchanges chains. A move selector

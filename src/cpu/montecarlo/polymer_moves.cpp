@@ -1116,6 +1116,8 @@ std::vector<DefaultBinding> InterphaseRotationMove::default_bindings() const { r
 
 void InterphaseRotationMove::build(const BuildContext& ctx)
 {
+    if (active_)
+        throw std::logic_error("InterphaseRotationMove: already active in a run");
     auto& frame = ctx.frame;
     if (!frame.has("atoms", kAtomGroupMask.key))
         throw std::invalid_argument("Supply atoms.group_mask with mobile (0) and frozen stem (1 or 2) labels");
@@ -1184,6 +1186,7 @@ void InterphaseRotationMove::build(const BuildContext& ctx)
     rotated_.resize(8);
     if (auto* proposal = ctx.runtime.mc.proposal)
         proposal->reserve_rows(frame, 4);
+    active_ = true;
 }
 
 void InterphaseRotationMove::launch(const LaunchContext& ctx)

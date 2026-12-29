@@ -700,8 +700,11 @@ void bind_mc(nb::module_& m)
         m, "InterphaseRotationMove",
         "Rotate four consecutive mobile beads by complete concerted closure. "
         "Use fixed linear chains and atoms.group_mask labels 0 (mobile) and 1 or 2 (frozen lamella). "
-        "Each mobile span needs at least four beads and two matching frozen labels at each end.")
+        "Each mobile span needs at least four beads and two matching frozen labels at each end. "
+        "Use a separate mover for each live sampler.")
         .def(nb::init<double>(), nb::arg("max_angle"), "Maximum absolute driver rotation in radians, in (0, pi].")
+        .def_prop_ro("max_angle", &cpu::mc::InterphaseRotationMove::max_angle,
+                     "Maximum absolute driver rotation in radians.")
         .def_prop_ro("loop_count", &cpu::mc::InterphaseRotationMove::loop_count, "Segments returning to one lamella.")
         .def_prop_ro("tie_count", &cpu::mc::InterphaseRotationMove::tie_count, "Segments joining different lamellae.")
         .def_prop_ro("forward_count", &cpu::mc::InterphaseRotationMove::forward_count, "Forward choices or None.")
