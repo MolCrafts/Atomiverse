@@ -392,17 +392,21 @@ void bind_potentials(nb::module_& m)
     using Table = cpu::PairTable;
     using Column = std::vector<double>;
     nb::class_<Table, cpu::Component>(m, "PairTable",
-                                      "Linear energy and F/r in squared distance. Supply increasing radii, "
+                                      "Interpolate energy and F/r independently in squared distance with "
+                                      "interpolation='linear' (default) or 'spline' (clamped cubic). "
+                                      "Supply increasing radii, "
                                       "energies and radial forces in run units, or map every unordered type "
                                       "pair to (radii, energy, force, cutoff, fprime, rsq). Use None for "
                                       "the last radius and secant slopes. rsq regenerates radii uniformly "
                                       "in squared distance. Special weights apply to 1-2, 1-3 and 1-4.")
         .def(nb::init<Column, Column, Column, int, std::optional<double>, std::optional<std::array<double, 2>>, bool,
-                      Weights>(),
+                      Weights, const std::string&>(),
              nb::arg("radii"), nb::arg("energy"), nb::arg("force"), nb::arg("length"), nb::arg("cutoff") = nb::none(),
-             nb::arg("fprime") = nb::none(), nb::arg("rsq") = false, nb::arg("special") = Weights{1, 1, 1})
-        .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int, Weights>(), nb::arg("coeffs"),
-             nb::arg("length"), nb::arg("special") = Weights{1, 1, 1})
+             nb::arg("fprime") = nb::none(), nb::arg("rsq") = false, nb::arg("special") = Weights{1, 1, 1},
+             nb::arg("interpolation") = "linear")
+        .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int, Weights, const std::string&>(),
+             nb::arg("coeffs"), nb::arg("length"), nb::arg("special") = Weights{1, 1, 1},
+             nb::arg("interpolation") = "linear")
         .def_prop_ro(
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
