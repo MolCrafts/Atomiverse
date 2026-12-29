@@ -19,6 +19,7 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
+#include <numbers>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -65,20 +66,28 @@ bool real_bloch(const Complex* v, std::span<const int> partner)
     return error <= kRealBlochDefect2 * scale;
 }
 
-void project_real(Complex* v, std::span<const int> partner)
+} // namespace
+
+/// An isometry from Bloch-real columns to the real Euclidean metric:
+/// the pair (z, conj(z)) contributes 2 Re(conj(z) w) to an inner product.
+/// Store sqrt(2) z once, or just the real coefficient for a fixed point.
+/// This halves the leading dimension of all real subspace and projector
+/// products. Only the local FFT and the external orbitals need both modes.
+Complex ReflectedPair::pack(const Complex* v) const
 {
-    for (std::size_t i = 0; i < partner.size(); ++i)
-    {
-        const auto j = static_cast<std::size_t>(partner[i]);
-        if (i <= j)
-        {
-            v[i] = (v[i] + std::conj(v[j])) * .5;
-            v[j] = std::conj(v[i]);
-        }
-    }
+    return i == j ? Complex(v[i].real(), 0) : (v[i] + std::conj(v[j])) * (std::numbers::sqrt2 / 2);
 }
 
-} // namespace
+void ReflectedPair::expand(Complex z, Complex* v) const
+{
+    if (i == j)
+    {
+        v[i] = z.real();
+        return;
+    }
+    v[i] = z * (std::numbers::sqrt2 / 2);
+    v[j] = std::conj(v[i]);
+}
 
 namespace
 {
@@ -131,7 +140,8 @@ int fft_workers(int bands, int nr)
 }
 
 /// The calling worker's slice of a workers·nr scratch buffer.
-fftw_complex* worker_grid(fftw_complex* work_buf, int nr)
+template <class T>
+T* worker_grid(T* work_buf, int nr)
 {
 #ifdef _OPENMP
     return work_buf + static_cast<std::size_t>(omp_get_thread_num()) * nr;
@@ -216,19 +226,19 @@ void add_projectors_one(const PWWorkspace& ws, const Complex* psi_g, Complex* Hp
 
 /// Add V_nl ψ of a block of vectors with the packed projectors.
 /// @param real Every vector and projector is real in the Bloch sense.
-void add_projectors(const Complex* psi_g, Complex* Hpsi_g, int ng, int columns, ProjectorPanel& panel, bool real)
+void add_projectors(const Complex* psi_g, Complex* Hpsi_g, int ng, int columns, ProjectorPanel& panel, bool real,
+                    const Complex* projectors)
 {
     const int np = static_cast<int>(panel.coupling.size());
     if (!np)
         return;
-    // For Bloch-real columns the imaginary terms cancel in pairs. Interleaved
-    // real and imaginary parts already form the 2G-row real matrix.
+    // Interleaved components of the normalized half sphere form real rows.
     const auto gemm = real ? dgemm_ : zgemm_;
     const char* adjoint = real ? "T" : "C";
     const int rows = real ? 2 * ng : ng;
     constexpr double one[] = {1, 0};
     constexpr double zero[] = {0, 0};
-    const auto* beta = reinterpret_cast<const double*>(panel.beta.data());
+    const auto* beta = reinterpret_cast<const double*>(projectors);
     const int width = real ? 1 : 2;
 
     // Give BLAS the full panel so it can reuse packed beta across bands
@@ -254,59 +264,69 @@ void add_projectors(const Complex* psi_g, Complex* Hpsi_g, int ng, int columns, 
     }
 }
 
-void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* Hpsi_g,
-                       fftw_complex* work_buf, int columns, const WaveFFT& fft, ProjectorPanel& panel,
-                       std::span<const int> partner = {}, int workers = 1)
+void apply_hamiltonian(const PWWorkspace& ws, const Complex* psi_g, Complex* Hpsi_g, fftw_complex* work_buf,
+                       int columns, const WaveFFT& fft, ProjectorPanel& panel,
+                       std::span<const ReflectedPair> pairs = {}, int workers = 1, Complex* scratch = nullptr,
+                       const Complex* packed_beta = nullptr)
 {
     const int ng = ws.n_g;
     const int nr = ws.nr;
-    // The real scalar local operator commutes with Bloch conjugation J.
-    // Use the second output as scratch for a+i b, then split y and Jy.
-    const int pairs = partner.empty() ? 0 : columns / 2;
     (void)workers; // only read by the OpenMP clauses
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && pairs > 1)
-#endif
-    for (int pair = 0; pair < pairs; ++pair)
+    if (pairs.empty())
     {
-        const int band = 2 * pair;
-        const auto* a = psi_g + static_cast<std::ptrdiff_t>(band) * ng;
-        auto* y = Hpsi_g + static_cast<std::ptrdiff_t>(band) * ng;
-        auto* packed = y + ng;
-        for (int i = 0; i < ng; ++i)
-            packed[i] = a[i] + Complex(-a[ng + i].imag(), a[ng + i].real());
-        fft.apply_local(ws, packed, y, worker_grid(work_buf, nr));
-        for (int i = 0; i < ng; ++i)
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && columns > 1)
+#endif
+        for (int b = 0; b < columns; ++b)
         {
-            const int j = partner[i];
-            if (i > j)
-                continue;
-            const Complex u = (y[i] + std::conj(y[j])) * .5;
-            const Complex v = (y[i] - std::conj(y[j])) * Complex(0, -.5);
-            y[i] = u;
-            y[j] = std::conj(u);
-            packed[i] = v;
-            packed[j] = std::conj(v);
+            const auto offset = static_cast<std::ptrdiff_t>(b) * ng;
+            fft.apply_local(ws, psi_g + offset, Hpsi_g + offset, worker_grid(work_buf, nr));
         }
-    }
-    const int singles = columns - 2 * pairs;
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && singles > 1)
-#endif
-    for (int single = 0; single < singles; ++single)
-    {
-        const std::ptrdiff_t band = 2 * pairs + single;
-        fft.apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng, worker_grid(work_buf, nr));
-    }
-
-    // Keep the rank-one path for single-vector callers (Sternheimer CG).
-    if (columns == 1 && partner.empty())
-    {
-        add_projectors_one(ws, psi_g, Hpsi_g);
+        // Keep the rank-one path for single-vector callers (Sternheimer CG).
+        if (columns == 1)
+            add_projectors_one(ws, psi_g, Hpsi_g);
+        else
+            add_projectors(psi_g, Hpsi_g, ng, columns, panel, false, panel.beta.data());
         return;
     }
 
-    add_projectors(psi_g, Hpsi_g, ng, columns, panel, !partner.empty());
+    // H commutes with Bloch conjugation J. Transform two real bands as
+    // a+i b and recover their images from (y+Jy)/2 and (y-Jy)/(2i).
+    // The previous Ritz block is dead until the next rotation and has
+    // room for one full column per worker.
+    const int width = static_cast<int>(pairs.size());
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && columns > 2)
+#endif
+    for (int b = 0; b < columns; b += 2)
+    {
+        const auto offset = static_cast<std::ptrdiff_t>(b) * width;
+        const auto* a = psi_g + offset;
+        auto* y = worker_grid(scratch, ng);
+        const bool second = b + 1 < columns;
+        for (int k = 0; k < width; ++k)
+        {
+            const auto [i, j] = pairs[k];
+            const auto z = second ? a[width + k] : Complex{};
+            const Complex iz(-z.imag(), z.real());
+            const double scale = i == j ? 1. : std::numbers::sqrt2 / 2;
+            y[i] = (a[k] + iz) * scale;
+            y[j] = std::conj(a[k] - iz) * scale;
+        }
+        fft.apply_local(ws, y, y, worker_grid(work_buf, nr));
+        auto* out = Hpsi_g + offset;
+        for (int k = 0; k < width; ++k)
+        {
+            out[k] = pairs[k].pack(y);
+            if (second)
+            {
+                const auto [i, j] = pairs[k];
+                out[width + k] =
+                    i == j ? Complex(y[i].imag(), 0) : (y[i] - std::conj(y[j])) * Complex(0, -std::numbers::sqrt2 / 2);
+            }
+        }
+    }
+    add_projectors(psi_g, Hpsi_g, width, columns, panel, true, packed_beta);
 }
 
 } // namespace
@@ -357,6 +377,8 @@ void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh)
         const auto seeds = atomic >= nb ? atomic : std::min(ng, 8 * nb);
         const auto columns = seeds + nb;
         const auto capacity = std::max(columns, std::min(ng, 8 * nb));
+        pairs_.reserve((ng + 1) / 2);
+        kinetic_.reserve((ng + 1) / 2);
         basis_.reserve(capacity * ng);
         applied_.reserve(capacity * ng);
         // Up to half a block of scratch for a thick restart.
@@ -543,12 +565,12 @@ class SubspaceHamiltonian
 
 /// δ = −R/D with a preconditioner on the kinetic diagonal. The smooth positive
 /// denominator stays finite at T = ε and approaches T − ε for high-energy modes.
-void precondition(const PWWorkspace& ws, const Complex* residual, AccReal eigenvalue, Complex* delta)
+void precondition(std::span<const AccReal> kinetic, const Complex* residual, AccReal eigenvalue, Complex* delta)
 {
     constexpr AccReal ry = rounded_units::rydberg_to_hartree;
-    for (int ig = 0; ig < ws.n_g; ++ig)
+    for (std::size_t ig = 0; ig < kinetic.size(); ++ig)
     {
-        const AccReal x = ws.gvec->ekin[ig] - eigenvalue;
+        const AccReal x = kinetic[ig] - eigenvalue;
         const AccReal d = x - ry;
         const AccReal denom = (ry + x + std::sqrt(ry * ry + d * d)) / 2;
         delta[ig] = -residual[ig] / denom;
@@ -597,24 +619,19 @@ DavidsonSolver::Start DavidsonSolver::start_basis_(const PWWorkspace& ws, std::v
         if (!real_bloch(basis_.data() + static_cast<std::ptrdiff_t>(b) * ng, partner))
             partner.clear();
     }
-    if (!partner.empty())
-    {
-        for (int b = 0; b < count; ++b)
-            project_real(basis_.data() + static_cast<std::ptrdiff_t>(b) * ng, partner);
-    }
     return {count, warm};
 }
 
-AccReal DavidsonSolver::form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues)
+AccReal DavidsonSolver::form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues, int width)
 {
     residual_norm2_.assign(n_bands_, 0);
     for (int b = 0; b < n_bands_; ++b)
     {
-        auto* residual = residuals_.data() + static_cast<std::ptrdiff_t>(b) * ws.n_g;
-        for (int ig = 0; ig < ws.n_g; ++ig)
+        auto* residual = residuals_.data() + static_cast<std::ptrdiff_t>(b) * width;
+        for (int ig = 0; ig < width; ++ig)
         {
             auto& R = residual[ig];
-            R -= eigenvalues[b] * ws.wfc(b, ig);
+            R -= eigenvalues[b] * ws.wfc.data()[static_cast<std::ptrdiff_t>(b) * width + ig];
             residual_norm2_[b] += std::norm(R);
         }
         if (!std::isfinite(residual_norm2_[b]))
@@ -624,25 +641,25 @@ AccReal DavidsonSolver::form_residuals_(PWWorkspace& ws, std::span<const double>
     return *std::ranges::max_element(residual_norm2_);
 }
 
-void DavidsonSolver::restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues)
+void DavidsonSolver::restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues, int width)
 {
     // Keep any adjacent Ritz vectors already rotated into the following
     // columns. append_corrections_ resizes both arrays to the new rank.
-    std::ranges::copy(ws.wfc, basis_.begin());
+    std::copy_n(ws.wfc.data(), residuals_.size(), basis_.begin());
     for (int b = 0; b < n_bands_; ++b)
     {
-        const auto first = static_cast<std::ptrdiff_t>(b) * ws.n_g;
+        const auto first = static_cast<std::ptrdiff_t>(b) * width;
         const auto* residual = residuals_.data() + first;
         auto* image = applied_.data() + first;
-        for (int ig = 0; ig < ws.n_g; ++ig)
-            image[ig] = residual[ig] + eigenvalues[b] * ws.wfc(b, ig);
+        for (int ig = 0; ig < width; ++ig)
+            image[ig] = residual[ig] + eigenvalues[b] * ws.wfc.data()[first + ig];
     }
 }
 
-int DavidsonSolver::append_corrections_(const PWWorkspace& ws, std::span<const double> eigenvalues, int count,
-                                        int capacity, std::span<const int> partner)
+int DavidsonSolver::append_corrections_(std::span<const AccReal> kinetic, std::span<const double> eigenvalues,
+                                        int count, int capacity, bool real)
 {
-    const int ng = ws.n_g;
+    const int ng = static_cast<int>(kinetic.size());
     bands_.clear();
     for (int b = 0; b < n_bands_ && count + static_cast<int>(bands_.size()) < capacity; ++b)
     {
@@ -664,16 +681,15 @@ int DavidsonSolver::append_corrections_(const PWWorkspace& ws, std::span<const d
             auto* delta = basis_.data() + static_cast<std::ptrdiff_t>(j) * ng;
             if (preconditioned)
             {
-                precondition(ws, residual, eigenvalues[b], delta);
+                precondition(kinetic, residual, eigenvalues[b], delta);
             }
             else
             {
                 std::copy_n(residual, ng, delta);
             }
-            project_real(delta, partner);
             normalize(delta, ng);
         }
-        count = orthonormalize(basis_, ng, first, end, panel_.overlaps, !partner.empty(), kNullCorrection2,
+        count = orthonormalize(basis_, ng, first, end, panel_.overlaps, real, kNullCorrection2,
                                preconditioned ? &dropped_ : nullptr);
         if (!preconditioned || dropped_.empty())
             break;
@@ -684,6 +700,38 @@ int DavidsonSolver::append_corrections_(const PWWorkspace& ws, std::span<const d
     basis_.resize(static_cast<std::size_t>(count) * ng);
     applied_.resize(basis_.size());
     return count;
+}
+
+void DavidsonSolver::pack_basis_(const PWWorkspace& ws, std::span<const int> partner, int count,
+                                 const ProjectorPanel& panel)
+{
+    pairs_.clear();
+    kinetic_.clear();
+    if (partner.empty())
+        return;
+    const int ng = ws.n_g;
+    for (int i = 0; i < ng; ++i)
+    {
+        if (i <= partner[i])
+        {
+            pairs_.push_back({i, partner[i]});
+            kinetic_.push_back(ws.gvec->ekin[i]);
+        }
+    }
+    // Pairs are ordered by their smaller index, so packing left to
+    // right never overwrites unread input, even for an in-place pack.
+    const auto pack = [&](const Complex* input, Complex* output, std::size_t columns) {
+        for (std::size_t b = 0; b < columns; ++b)
+        {
+            for (const auto& pair : pairs_)
+                *output++ = pair.pack(input + b * ng);
+        }
+    };
+    pack(basis_.data(), basis_.data(), count);
+    basis_.resize(count * pairs_.size());
+    if (&panel != &panel_)
+        panel_.beta.resize(panel.coupling.size() * pairs_.size());
+    pack(panel.beta.data(), panel_.beta.data(), panel.coupling.size());
 }
 
 void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
@@ -713,32 +761,42 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     auto partner = conjugate_indices(ws);
     auto [n_sub, warm] = start_basis_(ws, seeds, predict, partner);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
-    // Bound the subspace: once another expansion would exceed this many
-    // columns, restart from the current Ritz block and its cached images.
-    int capacity = std::min(ng, std::max(n_sub, 8 * nb));
-    basis_.reserve(static_cast<std::size_t>(capacity) * ng);
-    applied_.resize(static_cast<std::size_t>(n_sub) * ng);
-    applied_.reserve(basis_.capacity());
-    residuals_.resize(static_cast<std::size_t>(nb) * ng);
     if (!panel)
+    {
         panel_.prepare(ws.point(), std::max(n_sub, nb));
+        panel = &panel_;
+    }
+    pack_basis_(ws, partner, n_sub, *panel);
+    const std::span<const AccReal> kinetic = pairs_.empty() ? ws.gvec->ekin : kinetic_;
+
+    // Bound the rank by the full sphere, even for packed columns.
+    const int width = static_cast<int>(kinetic.size());
+    int capacity = std::min(ng, std::max(n_sub, 8 * nb));
+    basis_.reserve(static_cast<std::size_t>(capacity) * width);
+    applied_.resize(basis_.size());
+    applied_.reserve(static_cast<std::size_t>(capacity) * width);
+    residuals_.resize(static_cast<std::size_t>(nb) * width);
 
     // ── Davidson iteration ──
-    SubspaceHamiltonian subspace(ng, !partner.empty());
+    SubspaceHamiltonian subspace(width, !pairs_.empty());
     const AccReal tolerance2 = tol_ * tol_;
     AccReal initial_worst = 0;
     AccReal initial_block2 = 0;
+    bool finished = false;
     for (int idavid = 0; idavid < max_iter_; ++idavid)
     {
-        const auto offset = static_cast<std::size_t>(subspace.size()) * ng;
+        const auto offset = static_cast<std::size_t>(subspace.size()) * width;
         apply_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work_buf, n_sub - subspace.size(),
-                          wave_fft_, panel ? *panel : panel_, partner, workers);
+                          wave_fft_, *panel, pairs_, workers, ws.wfc.data(), panel_.beta.data());
         subspace.extend(basis_, applied_, n_sub);
         subspace.rotate(basis_, nb, ws.wfc.data());
         subspace.rotate(applied_, nb, residuals_.data());
-        const auto worst = form_residuals_(ws, subspace.eigenvalues());
+        const auto worst = form_residuals_(ws, subspace.eigenvalues(), width);
         if (worst <= tolerance2)
-            return;
+        {
+            finished = true;
+            break;
+        }
         if (idavid == 0)
         {
             initial_worst = worst;
@@ -766,7 +824,10 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             else
             {
                 if (block2 < initial_block2)
-                    return;
+                {
+                    finished = true;
+                    break;
+                }
                 if (idavid == 2 && initial_worst > kPoorWarmStart2)
                     break;
             }
@@ -794,7 +855,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             const int extra = subspace.retain_neighbors(nb, unconverged, basis_, applied_, residuals_);
             if (needs_restart || extra > 0)
             {
-                restart_basis_(ws, subspace.eigenvalues());
+                restart_basis_(ws, subspace.eigenvalues(), width);
                 n_sub = nb + extra;
                 subspace.restart(n_sub);
             }
@@ -802,12 +863,25 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (n_sub >= capacity)
             continue;
         const int start = n_sub;
-        n_sub = append_corrections_(ws, subspace.eigenvalues(), n_sub, capacity, partner);
+        n_sub = append_corrections_(kinetic, subspace.eigenvalues(), n_sub, capacity, !pairs_.empty());
         if (n_sub == start)
             break; // all bands converged / spanned — done
     }
-    if (warm)
-        step(ws, seeds, false, panel);
+    if (!pairs_.empty() && max_iter_ > 0)
+    {
+        // The packed Ritz block occupies the prefix of wfc. Its residuals
+        // are now dead, so use that storage to expand without aliasing.
+        std::copy_n(ws.wfc.data(), residuals_.size(), residuals_.data());
+        for (int b = 0; b < nb; ++b)
+        {
+            const auto* row = residuals_.data() + static_cast<std::ptrdiff_t>(b) * width;
+            auto* out = ws.wfc.data() + static_cast<std::ptrdiff_t>(b) * ng;
+            for (int k = 0; k < width; ++k)
+                pairs_[k].expand(row[k], out);
+        }
+    }
+    if (warm && !finished)
+        step(ws, seeds, false, panel == &panel_ ? nullptr : panel);
 }
 
 } // namespace ATV::cpu::pw::internal

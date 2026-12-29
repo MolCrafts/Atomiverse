@@ -36,6 +36,15 @@ struct ProjectorPanel
     void prepare(PWKPointView point, int bands);
 };
 
+/// One representative of a conjugate pair in a real Bloch column.
+struct ReflectedPair
+{
+    int i, j;
+
+    [[nodiscard]] std::complex<AccReal> pack(const std::complex<AccReal>* v) const;
+    void expand(std::complex<AccReal> z, std::complex<AccReal>* v) const;
+};
+
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
 ///
 /// Diagonalizes the current-k-point Hamiltonian (T_G diagonal +
@@ -91,15 +100,17 @@ class DavidsonSolver
     /// Fill `basis_`. Clears @p partner when a vector is not Bloch-real.
     Start start_basis_(const PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
                        std::vector<int>& partner);
+    /// Compress the starting basis, projectors and kinetic diagonal in the same order.
+    void pack_basis_(const PWWorkspace& ws, std::span<const int> partner, int count, const ProjectorPanel& panel);
     /// Turn the images H ψ in `residuals_` into Hψ − εψ and store the energies.
     /// @return Largest squared residual norm.
-    AccReal form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues);
+    AccReal form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues, int width);
     /// Replace the basis and its images by the Ritz block.
-    void restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues);
+    void restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues, int width);
     /// Append orthonormal corrections for the unconverged bands.
     /// @return New number of basis vectors.
-    int append_corrections_(const PWWorkspace& ws, std::span<const double> eigenvalues, int count, int capacity,
-                            std::span<const int> partner);
+    int append_corrections_(std::span<const AccReal> kinetic, std::span<const double> eigenvalues, int count,
+                            int capacity, bool real);
 
     int n_bands_;
     AccReal tol_;
@@ -108,6 +119,8 @@ class DavidsonSolver
     device::FftBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;
     ProjectorPanel panel_;
+    std::vector<ReflectedPair> pairs_;
+    std::vector<AccReal> kinetic_;
     std::vector<int> bands_, dropped_;
     std::vector<std::complex<AccReal>> basis_, applied_, residuals_;
     std::vector<AccReal> residual_norm2_;
