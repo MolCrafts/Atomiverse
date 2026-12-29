@@ -13,9 +13,11 @@ inline cpu::Frame mixed_liquid(int side)
                                 {ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     const auto group = values(frame, cpu::kAtomGroupMask);
     const auto charge = values(frame, kAtom_charge);
+    // A central 4 x 4 x 4 solute has 32 charges of either sign at every size.
+    const auto central = [side](int k) { return k >= side / 2 - 2 && k < side / 2 + 2; };
     for (int i = 0; i < frame.nlocal(); ++i)
     {
-        group[i] = i % 8 == 0 ? 1 : 2;
+        group[i] = central(i % side) && central(i / side % side) && central(i / side / side) ? 1 : 2;
         charge[i] = i % 2 == 0 ? 0.75 : -0.75;
     }
     return frame;

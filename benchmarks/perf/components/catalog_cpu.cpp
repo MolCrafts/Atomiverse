@@ -111,18 +111,19 @@ cpu::DihedralTable tabulated_dihedral()
 // Pair terms
 // For style=lj and style=coul, run
 // atv_perf run --case component.pair.$style-soft-cross-cpu --size 36 --steps 10 --threads 1 --warmup 1 --repeats 5
-// 46,656 sites, density 0.8, every eighth solute, charges ±0.75, cutoff 3, skin 0.75, p=2, lambda=0.375.
-// AMD EPYC 9655, one thread. Native LJ and Coulomb took 0.15349 and 0.30654 s for ten steps.
-// OpenMM 8.6.1.dev-b399af4 CPU CustomNonbondedForce, binary flag, ten energy/force/derivative calls took
-// 1.98953 and 2.89324 s. Single Python Evaluate calls took 0.04223 and 0.05356 s, or 0.06775 s together,
-// against 0.11024, 0.23033 and 0.29073 s respectively, best of three alternating runs.
+// 46,656 sites at density 0.8, central 64 neutral in total, charges ±0.75, cutoff 2.5, skin 0.75, p=2, lambda=0.375.
+// Python Evaluate.run(frame) sweep on AMD EPYC 9655, one busy thread, best of five alternating warmed runs.
+// 50 x 40 x 25 sites at density 0.8, uniform jitter ±0.02 (PCG64 seed 1985), same solute, skin 0.3.
+// Set lambda = i/7 for i = 0..7 on mounted terms and read energy, forces and derivative at each point.
+// LJ, Coulomb and both took 0.105645, 0.185080 and 0.213700 s for 50,000 sites. OpenMM 8.6.1.dev-b399af4
+// CPU CustomNonbondedForce with a binary group flag took 0.828115, 1.703330 and 1.067102 s.
 ATV_COMPONENT("pair.lj-soft-cross", kMixedLiquid, [] {
-    backend::PairLJSoft pair{0.8, 1, 3, 0.5, 2, true};
+    backend::PairLJSoft pair{0.8, 1, 2.5, 0.5, 2, true};
     pair.set_lambda(0.375);
     return pair;
 }());
 ATV_COMPONENT("pair.coul-soft-cross", kMixedLiquid, [] {
-    backend::PairCoulSoft pair{3, 0.875, 0.5, 2, true};
+    backend::PairCoulSoft pair{2.5, 0.875, 0.5, 2, true};
     pair.set_lambda(0.375);
     return pair;
 }());
