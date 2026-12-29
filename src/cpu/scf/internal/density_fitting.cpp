@@ -6,6 +6,8 @@
 #include "atomiverse/cpu/scf/internal/density_fitting.h"
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
+#include "dummy_s.h"
 
 #include <omp.h>
 
@@ -34,32 +36,6 @@ namespace ATV::cpu::scf::internal
 
 namespace
 {
-
-// Unit zero-exponent s dummy shell: exp(-0·r²)·1 is the constant
-// function 1, so a 4-center quartet with this shell on one ket slot evaluates
-// the 3-center Coulomb integral (μν|P) exactly (the usual 3c2e construction).
-// Coefficient 1, not normalized (a zero-exponent Gaussian has no
-// finite norm); centered on its partner so every center difference the kernel
-// forms is 0.
-struct DummyS
-{
-    double zero = 0.0;
-    double one = 1.0;
-    native::ShellBlock block(const double center[3]) const
-    {
-        native::ShellBlock b{};
-        b.n_prim = 1;
-        b.alpha = &zero;
-        b.coeff = &one;
-        b.center[0] = center[0];
-        b.center[1] = center[1];
-        b.center[2] = center[2];
-        b.l = 0;
-        b.n_cart = 1;
-        b.ao_start = 0;
-        return b;
-    }
-};
 
 // Contracted same-center Cartesian overlap of two components of one aux
 // shell block (needed to self-normalize the spherical aux columns the
@@ -240,8 +216,8 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     // ── Auxiliary shells (throws for elements without a JKFIT row) ────
     AtomList aux_atoms;
     aux_atoms.atoms = atoms;
-    const ShellList aux_list(aux_atoms, aux);
-    const auto aux_blocks = blocks_from_shells(aux_list.shells);
+    aux_list_ = ShellList(aux_atoms, aux);
+    const auto aux_blocks = blocks_from_shells(aux_list_.shells);
     const auto orb_blocks = blocks_from_shells(orbital_shells);
 
     n_ao_ = static_cast<int>(orbital_shells.size());
@@ -256,15 +232,15 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     //    the raw Cartesian aux span would span extra lower-l functions and give
     //    other numbers (see density_fitting.h).
     const CartToSph c2s_tables;
-    std::vector<RealMatrix> aux_c2s(aux_blocks.size());
-    std::vector<int> aux_sph_start(aux_blocks.size());
+    aux_c2s_.resize(aux_blocks.size());
+    aux_sph_start_.resize(aux_blocks.size());
     {
         int col = 0;
         for (std::size_t ib = 0; ib < aux_blocks.size(); ++ib)
         {
             const auto& b = aux_blocks[ib];
-            aux_c2s[ib] = normalized_transform(b, c2s_tables);
-            aux_sph_start[ib] = col;
+            aux_c2s_[ib] = normalized_transform(b, c2s_tables);
+            aux_sph_start_[ib] = col;
             col += 2 * b.l + 1;
         }
     }
@@ -273,16 +249,15 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     const auto t_v = LogClock::now();
 
     // ── 2-center Coulomb metric V_PQ = (P|Q), spherical aux basis ─────
-    V_ = coulomb_metric(aux_blocks, aux_c2s, aux_sph_start, n_aux_);
+    V_ = coulomb_metric(aux_blocks, aux_c2s_, aux_sph_start_, n_aux_);
 
     ATV_DEBUG("[df] 2-center metric ms={:.1f}", elapsed_ms(t_v));
     const auto t_chol = LogClock::now();
 
     // ── Cholesky V = L·Lᵀ → whitening factor W = L⁻¹ ──────────────────
-    RealMatrix L;
     try
     {
-        L = xt::linalg::cholesky(V_);
+        W_ = xt::linalg::cholesky(V_);
     }
     catch (const std::exception& e)
     {
@@ -292,8 +267,15 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                                              "functions?): ") +
                                  e.what());
     }
-    check_metric_condition(L, lindep_threshold_);
-    W_ = xt::linalg::solve(L, RealMatrix(xt::eye<double>(static_cast<std::size_t>(n_aux_))));
+    check_metric_condition(W_, lindep_threshold_);
+    // Cholesky clears the upper triangle. Invert L in place, avoiding
+    // a second factorization and a dense identity right-hand side.
+    int info = 0;
+    dtrtri_("L", "N", &n_aux_, W_.data(), &n_aux_, &info);
+    if (info != 0)
+    {
+        throw std::runtime_error("internal::DensityFitting: auxiliary Cholesky factor inversion failed");
+    }
     ATV_DEBUG("[df] cholesky+whiten ms={:.1f}", elapsed_ms(t_chol));
     const auto t_3c = LogClock::now();
 
@@ -304,13 +286,13 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
 
     // Canonical orbital block pairs (bi >= bj); each pair writes a
     // disjoint set of (μν) rows of M3, so the pair loop is race-free.
-    std::vector<std::pair<int, int>> pairs;
+
     const int n_orb_blocks = static_cast<int>(orb_blocks.size());
-    pairs.reserve(static_cast<std::size_t>(n_orb_blocks) * static_cast<std::size_t>(n_orb_blocks + 1) / 2);
+    pairs_.reserve(static_cast<std::size_t>(n_orb_blocks) * static_cast<std::size_t>(n_orb_blocks + 1) / 2);
     for (int bi = 0; bi < n_orb_blocks; ++bi)
     {
         for (int bj = 0; bj <= bi; ++bj)
-            pairs.emplace_back(bi, bj);
+            pairs_.emplace_back(bi, bj);
     }
 
     // Cauchy-Schwarz prescreen: |(μν|P)| ≤ Q_AB·Q_P with
@@ -318,43 +300,42 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     // bra pairs drop out for EVERY auxiliary block; the 1e-11 Hartree
     // product threshold perturbs the fitted energy far below the 50 μHa
     // regression gate.
-    constexpr double kSchwarzThr = 1e-11;
-    std::vector<double> q_pair(pairs.size(), 0.0);
+    q_pair_.resize(pairs_.size());
 #pragma omp parallel for schedule(dynamic)
-    for (std::ptrdiff_t ip = 0; ip < static_cast<std::ptrdiff_t>(pairs.size()); ++ip)
+    for (std::ptrdiff_t ip = 0; ip < static_cast<std::ptrdiff_t>(pairs_.size()); ++ip)
     {
-        const auto& A = orb_blocks[static_cast<std::size_t>(pairs[static_cast<std::size_t>(ip)].first)];
-        const auto& Bb = orb_blocks[static_cast<std::size_t>(pairs[static_cast<std::size_t>(ip)].second)];
-        q_pair[static_cast<std::size_t>(ip)] = schwarz_bound(A, Bb);
+        const auto& A = orb_blocks[static_cast<std::size_t>(pairs_[static_cast<std::size_t>(ip)].first)];
+        const auto& Bb = orb_blocks[static_cast<std::size_t>(pairs_[static_cast<std::size_t>(ip)].second)];
+        q_pair_[static_cast<std::size_t>(ip)] = schwarz_bound(A, Bb);
     }
-    std::vector<double> q_aux(aux_blocks.size(), 0.0);
+    q_aux_.resize(aux_blocks.size());
     double max_aux = 0.0;
     for (std::size_t ipb = 0; ipb < aux_blocks.size(); ++ipb)
     {
         const auto& P = aux_blocks[ipb];
         const auto Pd = dummy.block(P.center);
-        q_aux[ipb] = schwarz_bound(P, Pd);
-        max_aux = std::max(max_aux, q_aux[ipb]);
+        q_aux_[ipb] = schwarz_bound(P, Pd);
+        max_aux = std::max(max_aux, q_aux_[ipb]);
     }
 
-    std::vector<std::size_t> offsets(pairs.size());
-    const auto indices = retained_pairs(orb_blocks, pairs, q_pair, max_aux, kSchwarzThr, n_ao_, offsets);
+    std::vector<std::size_t> offsets(pairs_.size());
+    auto indices = retained_pairs(orb_blocks, pairs_, q_pair_, max_aux, kSchwarzThr, n_ao_, offsets);
     RealMatrix M3 = xt::zeros<double>({indices.size(), static_cast<std::size_t>(n_aux_)});
 
 #pragma omp parallel for schedule(dynamic)
-    for (std::ptrdiff_t ipair = 0; ipair < static_cast<std::ptrdiff_t>(pairs.size()); ++ipair)
+    for (std::ptrdiff_t ipair = 0; ipair < static_cast<std::ptrdiff_t>(pairs_.size()); ++ipair)
     {
-        const auto& A = orb_blocks[static_cast<std::size_t>(pairs[static_cast<std::size_t>(ipair)].first)];
-        const auto& Bb = orb_blocks[static_cast<std::size_t>(pairs[static_cast<std::size_t>(ipair)].second)];
+        const auto& A = orb_blocks[static_cast<std::size_t>(pairs_[static_cast<std::size_t>(ipair)].first)];
+        const auto& Bb = orb_blocks[static_cast<std::size_t>(pairs_[static_cast<std::size_t>(ipair)].second)];
         const int na = A.n_cart;
         const int nb = Bb.n_cart;
-        const double q_ab = q_pair[static_cast<std::size_t>(ipair)];
+        const double q_ab = q_pair_[static_cast<std::size_t>(ipair)];
         if (q_ab * max_aux < kSchwarzThr)
             continue;
         std::vector<double> buf;
         for (std::size_t ipb = 0; ipb < aux_blocks.size(); ++ipb)
         {
-            if (q_ab * q_aux[ipb] < kSchwarzThr)
+            if (q_ab * q_aux_[ipb] < kSchwarzThr)
                 continue;
             const auto& P = aux_blocks[ipb];
             const auto Pd = dummy.block(P.center);
@@ -364,9 +345,9 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             // Spherical transform of the aux index + scatter, fused as
             // plain loops (no per-call heap temporaries — this triple
             // loop runs once per surviving (pair, aux-block)).
-            const RealMatrix& C = aux_c2s[ipb];
+            const RealMatrix& C = aux_c2s_[ipb];
             const int ns = 2 * P.l + 1;
-            const int q0 = aux_sph_start[ipb];
+            const int q0 = aux_sph_start_[ipb];
             auto packed = offsets[static_cast<std::size_t>(ipair)];
             for (int ia = 0; ia < na; ++ia)
             {
@@ -423,6 +404,8 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             slice[mn] = slice[nm] = fitted(r, q);
         }
     }
+    pair_rows_ = std::move(indices);
+    packed_B_ = std::move(fitted);
     ATV_DEBUG("[df] B contraction ms={:.1f}", elapsed_ms(t_gemm));
 }
 
@@ -431,17 +414,31 @@ RealMatrix DensityFitting::j_fitted(const RealMatrix& P_total) const
     const auto n = static_cast<std::size_t>(n_ao_);
     if (P_total.shape(0) != n || P_total.shape(1) != n)
         throw std::invalid_argument("DensityFitting::j_fitted: expected square AO density");
-    // B indexes pairs as μ*n + ν. Transpose into column-major storage
-    // and reuse the input buffer for J = B (Bᵀ p).
-    RealMatrix pairs = xt::transpose(P_total);
-    const int rows = n_ao_ * n_ao_;
+    // B = E packed_B, where E expands reflected rows and leaves screened
+    // rows zero. Contract Eᵀ p first, so both GEMVs read only the retained
+    // pairs. Within a diagonal shell each orientation has its own row.
+    const int rows = static_cast<int>(pair_rows_.size());
+    auto pairs = RealVector::from_shape({pair_rows_.size()});
+    for (std::size_t r = 0; r < pair_rows_.size(); ++r)
+    {
+        const auto [mn, nm] = pair_rows_[r];
+        pairs(r) = P_total(mn / n_ao_, mn % n_ao_);
+        if (mn != nm)
+            pairs(r) += P_total(nm / n_ao_, nm % n_ao_);
+    }
     RealVector gamma = RealVector::from_shape({static_cast<std::size_t>(n_aux_)});
     const int inc = 1;
     const double one = 1.0;
     const double zero = 0.0;
-    dgemv_("T", &rows, &n_aux_, &one, B_.data(), &rows, pairs.data(), &inc, &zero, gamma.data(), &inc);
-    dgemv_("N", &rows, &n_aux_, &one, B_.data(), &rows, gamma.data(), &inc, &zero, pairs.data(), &inc);
-    return xt::transpose(pairs);
+    dgemv_("T", &rows, &n_aux_, &one, packed_B_.data(), &rows, pairs.data(), &inc, &zero, gamma.data(), &inc);
+    dgemv_("N", &rows, &n_aux_, &one, packed_B_.data(), &rows, gamma.data(), &inc, &zero, pairs.data(), &inc);
+    RealMatrix J = xt::zeros<double>({n, n});
+    for (std::size_t r = 0; r < pair_rows_.size(); ++r)
+    {
+        const auto [mn, nm] = pair_rows_[r];
+        J(mn / n_ao_, mn % n_ao_) = J(nm / n_ao_, nm % n_ao_) = pairs(r);
+    }
+    return J;
 }
 
 RealMatrix DensityFitting::k_fitted(const RealMatrix& C_occ) const

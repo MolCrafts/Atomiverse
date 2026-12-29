@@ -32,6 +32,7 @@
 #include "atomiverse/cpu/component/constraint_protocol.h"
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
+#include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
@@ -288,6 +289,72 @@ TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias)
     auto frame = make_trivial_frame();
     d.run(frame, 4);
     EXPECT_EQ(bias.budget, 8);
+}
+
+TEST(MD, UnfixReturnsDrivenTypeToVerletBetweenChunks)
+{
+    using namespace ATV;
+    auto frame = make_trivial_frame();
+    cpu::md::MD sim;
+    sim.set_integrator(cpu::md::VelocityVerlet{0.5});
+    sim.set_evaluator(NoOpForce{});
+    sim.set_observer(cpu::md::FixMove{1, 0, 0, 0});
+    sim.run(frame, 1);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 0.5);
+    sim.unfix("fix_move");
+    // Free drift continues at the last prescribed velocity.
+    sim.run(frame, 1);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 1);
+}
+
+TEST(MD, RunRejectsSecondLiveMotionForSameType)
+{
+    using namespace ATV;
+    auto frame = make_trivial_frame();
+    cpu::md::MD sim;
+    sim.set_integrator(cpu::md::VelocityVerlet{0.5});
+    sim.set_evaluator(NoOpForce{});
+    sim.set_observer(cpu::md::FixMove{1, 0, 0, 0});
+    sim.run(frame, 1);
+    struct Duplicate : cpu::md::FixMove
+    {
+        using FixMove::FixMove;
+        void build(const cpu::BuildContext& /*ctx*/) override { ADD_FAILURE() << "Duplicate motion reached build"; }
+    };
+    sim.set_observer(Duplicate{0, 1, 0, 0});
+    EXPECT_THROW(sim.run(frame, 1), std::invalid_argument);
+}
+
+TEST(MD, RunNestedUsesChildMotionAndRestoresParentSelection)
+{
+    using namespace ATV;
+    struct CheckParent : cpu::Component
+    {
+        [[nodiscard]] std::string name() const override { return "check_parent"; }
+        void launch(const cpu::LaunchContext& ctx) override
+        {
+            const auto types = ctx.runtime.md.driven_types;
+            ASSERT_EQ(types.size(), 1u);
+            EXPECT_EQ(types.front(), 0);
+        }
+    };
+    auto frame = make_trivial_frame(2);
+    frame.span(kAtom_type)[1] = 1;
+    cpu::md::MD child;
+    cpu::md::MD parent;
+    for (auto* sim : {&parent, &child})
+    {
+        sim->set_integrator(cpu::md::VelocityVerlet{0.5});
+        sim->set_evaluator(NoOpForce{});
+    }
+    parent.set_observer(cpu::md::FixMove{1, 0, 0, 0});
+    child.set_observer(cpu::md::FixMove{0, 1, 0, 1});
+    parent.on(md::Phase::end_of_step).add_ref(child, 0, 1);
+    parent.on(md::Phase::end_of_step).add(CheckParent{}, 1);
+    parent.run(frame, 1);
+    // Type 0 moves once under prescription and once freely in the child.
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 1);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_y)[1], 0.5);
 }
 
 TEST(MD, RunRejectsNestedHistoryBiasBeforeStepping)
@@ -902,7 +969,6 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         const auto dir = atv_test::data_path("unit_styles") / row.style;
         const auto ff = cpu::load_lammps_coeffs((dir / "system.ff").string());
         const double* sl = ff.special_lj;
-        const double* sc = ff.special_coul;
         cpu::md::MD sim;
         sim.set_units(row.style);
         sim.set_threads(1);
@@ -910,6 +976,7 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         if (row.mesh)
         {
 #ifdef ATV_HAS_KSPACE
+            const double* sc = ff.special_coul;
             auto shifted = cpu::PairLJCutCoulLong{ff.lj, row.gewald, ff.pair_cut_lj};
             shifted.set_special_bonds(sl[0], sl[1], sl[2], sc[0], sc[1], sc[2]);
             shifted.set_energy_shift(ff.energy_shift);

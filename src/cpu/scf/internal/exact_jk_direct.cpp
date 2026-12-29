@@ -55,7 +55,14 @@ void digest(const double* eri, const std::array<int, 4>& dim, const TileView (&j
     // Finish a J shell tile before touching its output. The common single-J
     // request keeps the bra sum in a register and the ket sums in reusable,
     // shell-sized owner scratch.
-    if constexpr (MJ == 1 && Mirror)
+    // With J alone the ket density, integrals and partial J all have the
+    // same packed cd order. Contract the entire ket as one row, seeding
+    // J_cd from the first bra product instead of clearing it per quartet.
+    // Exchange still needs separate c and d indices for its cross terms.
+    constexpr bool packed_ket = MJ == 1 && MK == 0;
+    const int rows = packed_ket ? 1 : dim[2];
+    const int columns = packed_ket ? dim[2] * width : width;
+    if constexpr (MJ == 1 && Mirror && !packed_ket)
         std::fill_n(coulomb, dim[2] * width, 0.);
     std::size_t index = 0;
     for (int a = 0; a < dim[0]; ++a)
@@ -66,7 +73,7 @@ void digest(const double* eri, const std::array<int, 4>& dim, const TileView (&j
             double density_ab = 0.;
             if constexpr (MJ == 1 && Mirror)
                 density_ab = *pj[0][1].at(a, b, 1);
-            for (int c = 0; c < dim[2]; ++c)
+            for (int c = 0; c < rows; ++c)
             {
                 // nrs8_li_s1kj keeps four exchange contractions in registers
                 // across the contiguous integral index. Preserve the source's
@@ -92,14 +99,20 @@ void digest(const double* eri, const std::array<int, 4>& dim, const TileView (&j
                         fixed_p[3] = pk[2][0].at(c, a, MK);
                     }
                 }
-                for (int d = 0; d < width; ++d)
+                for (int d = 0; d < columns; ++d)
                 {
                     const double v = eri[index++];
                     if constexpr (MJ == 1)
                     {
                         sum_ab += v * *pj[2][3].at(c, d, 1);
-                        if constexpr (Mirror)
+                        if constexpr (Mirror && packed_ket)
+                        {
+                            coulomb[d] = (a == 0 && b == 0 ? 0. : coulomb[d]) + v * density_ab;
+                        }
+                        else if constexpr (Mirror)
+                        {
                             coulomb[c * width + d] += v * density_ab;
+                        }
                     }
                     else if (mj)
                     {

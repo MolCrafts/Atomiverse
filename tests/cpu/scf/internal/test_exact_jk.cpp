@@ -188,6 +188,20 @@ TEST(ExactJK, ExpandUnscreenedCoulombRejectsScreenedSphericalCache)
     EXPECT_EQ(packed.size(), 0u);
 }
 
+TEST(ExactJK, UnpackCoulombCacheRowClearsScreenedPair)
+{
+    internal::IntegralWorkspace ints(separated_water(), BasisSet::STO3G, 0, false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 4000.);
+    ASSERT_TRUE(engine.cached());
+    // The last two AOs are H 1s functions 60 Å apart. Their product is
+    // below the Schwarz cutoff, so every entry of this row is zero.
+    const auto n = static_cast<std::size_t>(ints.n_basis);
+    std::vector<double> row(n * n, 1.);
+    engine.unpack_coulomb_cache_row(n * (n - 1) / 2 + n - 2, row.data());
+    EXPECT_TRUE(std::ranges::all_of(row, [](double value) { return value == 0.; }));
+}
+
 TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource)
 {
     auto f = water();
@@ -384,6 +398,43 @@ TEST(ExactJK, ComputeMatchesLiteralJKWithFourThreads)
     omp_set_num_threads(previous);
 }
 
+TEST(ExactJK, ComputeExchangeOnlyMatchesLiteralSkewAndGeneralDensities)
+{
+    for (const auto& frame : {water(), separated_water(12.), separated_water()})
+    {
+        internal::IntegralWorkspace ints(frame, BasisSet::Def2SVP, 0, true);
+        const RealMatrix p = test_density(ints.n_basis, 0.7);
+        const RealMatrix skew = p - xt::transpose(p);
+        const RealMatrix symmetric = p + xt::transpose(p);
+        RealMatrix j;
+        RealMatrix k;
+        RealMatrix ks;
+        RealMatrix ksym;
+        literal_jk(ints.ERI, p, j, k);
+        literal_jk(ints.ERI, skew, j, ks);
+        literal_jk(ints.ERI, symmetric, j, ksym);
+        ints.ERI = {};
+        internal::ExactJK engine;
+        engine.prepare(ints.view());
+        ASSERT_TRUE(engine.cached());
+        RealMatrix general;
+        RealMatrix imaginary;
+        RealMatrix real;
+        const internal::JKRequest requests[] = {
+            {&p, nullptr, &general, -0.3}, {&skew, nullptr, &imaginary, 0.8}, {&symmetric, nullptr, &real, -1.}};
+        const int previous = omp_get_max_threads();
+        for (int threads : {1, 4})
+        {
+            omp_set_num_threads(threads);
+            engine.compute(requests);
+            expect_close(general, RealMatrix(-0.3 * k), 2e-10);
+            expect_close(real, RealMatrix(-ksym), 2e-10);
+            expect_close(imaginary, RealMatrix(0.8 * ks), 2e-10);
+        }
+        omp_set_num_threads(previous);
+    }
+}
+
 // One pass over several densities: J-only, scaled K-only and J+K requests
 // reproduce the literal contractions (cached and streamed, spherical d).
 TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
@@ -476,6 +527,14 @@ TEST(ExactJK, ComputeServesSeparateDensitiesFromCache)
     expect_close(J, Jref, 2e-10);
     expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
     expect_close(KB, RealMatrix(0.5 * KBref), 2e-10);
+
+    // K[B + B^T] = K[B] + K[B]^T by pair interchange in the literal sum.
+    const RealMatrix symmetric = PB + xt::transpose(PB);
+    const internal::JKRequest folded[] = {requests[0], requests[1], {&symmetric, nullptr, &KB, 0.5, 2}};
+    engine.compute(folded);
+    expect_close(J, Jref, 2e-10);
+    expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
+    expect_close(KB, RealMatrix(0.5 * (KBref + xt::transpose(KBref))), 2e-10);
 }
 
 // Per-block-pair density screening must keep every quartet a sparse density

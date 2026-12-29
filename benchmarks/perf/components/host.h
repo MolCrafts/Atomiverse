@@ -35,6 +35,8 @@ namespace atv_perf::component
 {
 using namespace ATV;
 
+inline constexpr double kSkin = 0.3;
+
 /// @brief A system a component runs on.
 struct Workload
 {
@@ -45,6 +47,7 @@ struct Workload
     /// Whether the forces are the gradient of the energy. Not so for friction and
     /// noise, nor where force and energy are cut off differently.
     bool gradient = true;
+    double skin = kSkin; ///< Neighbor skin for pair components in reduced length units.
 };
 
 /// @brief The values of the local atoms in a column.
@@ -195,7 +198,6 @@ inline constexpr Workload kOpenLiquid{open_liquid, 32, 100, 0.002};
 inline constexpr Workload kCrystal{crystal, 32, 20, 0.002};
 
 inline constexpr double kLjCutoff = 2.5;
-inline constexpr double kSkin = 0.3;
 
 /// Inverse splitting length of the long-range terms; the real-space half that
 /// mount() puts beside one is negligible at its cutoff.
@@ -216,14 +218,21 @@ double reach(const typename B::NeighborConsumer& pairs)
 
 /// @brief Put @p part where it belongs in an MD run.
 template <class B, class C>
-void mount(typename B::MD& md, C& part, double dt)
+void mount(typename B::MD& md, C& part, double dt, double skin = kSkin)
 {
     md.set_units("lj");
     constexpr bool force = is_force_term<B, C>;
     if constexpr (force)
     {
         if constexpr (std::derived_from<C, typename B::NeighborConsumer>)
-            md.set_neighbor(typename B::NeighborList{reach<B>(part), kSkin});
+            md.set_neighbor(typename B::NeighborList{reach<B>(part), skin});
+        else if constexpr (B::kBackend == Backend::cpu)
+        {
+            // Use the same skin test as bulk MD. Without a list every step
+            // rebuilds the halo and invalidates the resolved bond rows.
+            if (part.profile_category() == ProfileCategory::bond)
+                md.set_neighbor(typename B::NeighborList{kLjCutoff, kSkin});
+        }
         if constexpr (requires { typename B::KSpace; })
         {
             if constexpr (std::derived_from<C, typename B::KSpace>)
@@ -410,7 +419,7 @@ void measure_in_md(Session& s, const Workload& w, Make& make, MakeTwin& make_twi
     cpu::Frame frame = w.make(side);
     auto part = make(); // outlives the driver that borrows it
     typename B::MD md;
-    mount<B>(md, part, w.dt);
+    mount<B>(md, part, w.dt, w.skin);
     if constexpr (is_force_term<B, decltype(make())>)
     {
         if constexpr (B::kBackend == Backend::cuda)
