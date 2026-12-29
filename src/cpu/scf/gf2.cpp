@@ -26,6 +26,29 @@ namespace
 {
 constexpr double kWeightTol = 1e-11;
 
+/// The two contiguous MO ranges are also the two sectors of G0.
+std::size_t occupied_count(const RealVector& occ, const RealVector& eps)
+{
+    const auto n = eps.size();
+    std::size_t occupied = 0;
+    for (std::size_t p = 0; p < n; ++p)
+    {
+        if (occ(p) == 1.0 && p == occupied)
+        {
+            ++occupied;
+        }
+        else if (occ(p) != 0.0)
+        {
+            throw std::invalid_argument("GF2::run: expected integer occupied-first orbitals");
+        }
+        if (!std::isfinite(eps(p)) || (p > 0 && eps(p) < eps(p - 1)))
+            throw std::invalid_argument("GF2::run: expected finite canonical energies in ascending order");
+    }
+    if (occupied == 0 || occupied == n || eps(occupied - 1) >= eps(occupied))
+        throw std::invalid_argument("GF2::run: need separated occupied and virtual orbitals");
+    return occupied;
+}
+
 /// Canonical G0 has unit couplings, so the three internal lines simply index
 /// the MO tensor. Store V transposed for contiguous runs of the third line.
 struct SelfEnergy
@@ -66,8 +89,10 @@ SelfEnergy self_energy(const RealVector& eps, std::size_t occupied, const xt::xt
             for (std::size_t a = 0; a < width; ++a)
                 d[k + a] = 2 * eps(i) - eps(other + a);
             for (std::size_t x = 0; x < n; ++x)
+            {
                 for (std::size_t a = 0; a < width; ++a)
                     vt(k + a, x) = eri(x, i, i, other + a);
+            }
             k += width;
         }
     };
@@ -87,8 +112,10 @@ SelfEnergy self_energy(const RealVector& eps, std::size_t occupied, const xt::xt
             continue;
         d[kept] = d[q];
         if (kept != q)
+        {
             for (std::size_t x = 0; x < n; ++x)
                 vt(kept, x) = vt(q, x);
+        }
         ++kept;
     }
     d.resize(kept);
@@ -147,12 +174,16 @@ double energy_mp2_gm(const RealVector& eps, const SelfEnergy& se, std::size_t oc
 {
     double corr = 0.0;
     for (std::size_t p = 0; p < occupied; ++p)
+    {
         for (std::size_t k = 0; k < se.energy.size(); ++k)
+        {
             if (se.energy[k] >= eps(occupied))
             {
                 const double v = se.coupling_transpose(k, p);
                 corr += v * v / (eps(p) - se.energy[k]);
             }
+        }
+    }
     return corr;
 }
 } // namespace
@@ -177,18 +208,7 @@ GF2Result GF2<Method>::run() const
     const auto n = eps.size();
     if (!det.restricted() || det.generalized() || c.shape(1) != n || occ.size() != n)
         throw std::runtime_error("GF2::run: invalid closed-shell RHF determinant");
-    std::size_t occupied = 0;
-    for (std::size_t p = 0; p < n; ++p)
-    {
-        if (occ(p) == 1.0 && p == occupied)
-            ++occupied;
-        else if (occ(p) != 0.0)
-            throw std::invalid_argument("GF2::run: expected integer occupied-first orbitals");
-        if (!std::isfinite(eps(p)) || (p > 0 && eps(p) < eps(p - 1)))
-            throw std::invalid_argument("GF2::run: expected finite canonical energies in ascending order");
-    }
-    if (occupied == 0 || occupied == n || eps(occupied - 1) >= eps(occupied))
-        throw std::invalid_argument("GF2::run: need separated occupied and virtual orbitals");
+    const auto occupied = occupied_count(occ, eps);
 
     constexpr auto limit = std::numeric_limits<int>::max();
     if (n > limit || occupied > (limit - n) / n / (n - occupied))
