@@ -21,6 +21,7 @@
 
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/complex.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
@@ -291,11 +292,14 @@ void bind_semiempirical(nb::module_& m)
     bind_bcc<cuda::semiempirical::AM1BCCCharges>(m, "_CudaAM1BCCCharges");
 #endif
 
-    nb::class_<GFN0, cpu::Component> gfn0(m, "GFN0",
-                                          "Non-SCC GFN0-xTB for isolated closed-shell H/C/N/O molecules with "
-                                          "integer occupations. Pass the net charge in e. Every evaluation "
-                                          "replaces the atom charges with Hamiltonian EEQ charges (e).");
-    gfn0.def(nb::init<int>(), nb::arg("charge") = 0).def_prop_ro("charge", &GFN0::charge, "Net molecular charge (e).");
+    nb::class_<GFN0, cpu::Component> gfn0(
+        m, "GFN0",
+        "Non-SCC GFN0-xTB for isolated H/C/N/O molecules with restricted "
+        "integer occupations at 0 K. Set multiplicity to one plus the number of unpaired electrons. Every evaluation "
+        "replaces the atom charges with Hamiltonian EEQ charges (e).");
+    gfn0.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
+        .def_prop_ro("charge", &GFN0::charge, "Net molecular charge (e).")
+        .def_prop_ro("multiplicity", &GFN0::multiplicity, "Spin multiplicity 2S+1.");
     bind_entries(gfn0);
     bind_last_results(gfn0);
 
@@ -366,9 +370,8 @@ void bind_semiempirical(nb::module_& m)
                "DFTB.org mio-1-1 H/C/N/O — onsite energies, Hubbard U, the "
                "two-centre grids and the spline repulsive.")
         .value("threeob", DftbSkSet::ThreeOb,
-               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 has it for clusters only: it "
-               "has no lattice sum, so it rejects boundary=lattice and any "
-               "k-mesh beyond Gamma.");
+               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts neutral closed-shell "
+               "clusters and fully periodic Gamma cells at zero temperature.");
 
     nb::class_<DftbSpinConstant>(m, "DftbSpinConstant",
                                  "One element's shell-resolved collinear spin constants W^A_ll' "
@@ -406,6 +409,10 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("pair_virt", &TdDftbResult::pair_virt)
         .def_ro("transition_charge", &TdDftbResult::transition_charge)
         .def_ro("casida_ev2", &TdDftbResult::casida_ev2)
+        .def_ro("bloch_transition_charge", &TdDftbResult::bloch_transition_charge, "Mesh charges [e], pair by atom.")
+        .def_ro("bloch_casida_ev2", &TdDftbResult::bloch_casida_ev2, "Hermitian mesh response [eV²], pair by pair.")
+        .def_ro("pair_k_frac", &TdDftbResult::pair_k_frac, "Three fractional k coordinates per mesh pair.")
+        .def_ro("pair_k_weight", &TdDftbResult::pair_k_weight, "Unfolded point weight per mesh pair.")
         .def_ro("n_pair", &TdDftbResult::n_pair)
         .def_ro("n_atoms", &TdDftbResult::n_atoms)
         .def_ro("channel", &TdDftbResult::channel)
@@ -415,13 +422,18 @@ void bind_semiempirical(nb::module_& m)
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
-                            "(default) or lattice Γ Ewald "
-                            "DampXH and call set_hubbard_derivatives. Pass the "
+                            "(default) or lattice Γ Ewald and call set_hubbard_derivatives. "
+                            "Both use hydrogen damping with exponent 4.0 by default. "
+                            "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
                             "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic Γ lattice. MioSketch is always a lattice.")
+        .def("set_hydrogen_damping", &DFTB3::set_hydrogen_damping, nb::arg("exponent").none(),
+             "Set a finite positive exponent for 3ob X-H and H-H screening (default 4.0) in clusters or lattices. "
+             "Pass None to keep full third order without damping. MioSketch accepts only None.")
+        .def_prop_ro("hydrogen_damping", &DFTB3::hydrogen_damping, "Dimensionless damping exponent or None.")
         .def("set_hubbard_derivatives", &DFTB3::set_hubbard_derivatives, nb::arg("derivatives_ha"),
              "Set the Hubbard derivatives by atomic number [Ha]. Every element of the "
              "frame needs one; k3obHubbardDerivsHa is the published 3ob table.")
@@ -476,7 +488,9 @@ void bind_semiempirical(nb::module_& m)
              "spin multiplicity 2S+1 and electronic_temperature [K]. A "
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
-             "closed-shell cluster, and threeob a neutral one.")
+             "closed-shell cluster. Threeob requires a neutral closed shell. Its lattice "
+             "uses undamped second-order SCC at Gamma and needs a NeighborList in a driver.")
+        .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Required periodic 3ob neighbor cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
         .def_prop_ro("charge", &DFTB2::charge, "Net molecular charge [e].")
@@ -500,7 +514,7 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("u_eff", &DFTB2::u_eff, "Effective Hubbard parameter per atomic number [eV].")
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
-             "needs boundary=lattice.")
+             "needs mio with boundary=lattice.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
@@ -556,9 +570,10 @@ void bind_semiempirical(nb::module_& m)
             },
             nb::arg("frame"), nb::arg("n_states"), nb::arg("channel") = TdDftbChannel::singlet,
             nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0, nb::arg("coupling_scale") = 1.0,
-            "Return the lowest closed-shell mio Gamma excitations [eV] without "
+            "Return the lowest closed-shell mio vertical excitations [eV] without "
             "writing to frame. Geometry uses Frame units (Å if unspecified). "
-            "Windows count frontier orbitals (0 means all, "
+            "On insulating meshes only the Bloch arrays carry charges and response. Length-form optics are empty. "
+            "Windows count frontier orbitals per k (0 means all, "
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
             "the constants of set_spin.")
         .def("last_e_band", &DFTB2::last_e_band,

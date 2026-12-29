@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
+#include "atomiverse/cpu/scf/internal/orbital_canonicalization.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
 
 #include <algorithm>
@@ -677,7 +678,7 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
 
 MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, const RealMatrix& F_alpha,
                        const RealMatrix& F_beta, double e_scf_ha, double os_scale, double ss_scale,
-                       const internal::ExactJK* cached_jk)
+                       const internal::ExactJK* cached_jk, bool semicanonical)
 {
     using Spin = SlaterDeterminant::Spin;
     if (ints.ERI.size() == 0 && !cached_jk)
@@ -710,18 +711,38 @@ MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDetermina
         throw std::invalid_argument("romp2_energy: electron counts out of range for the MO space.");
     }
 
-    // Semi-canonical denominators:
-    //   ε_i^σ = (C† F_σ C)_ii
-    // Roothaan F_eff eigenvalues on the det are intentionally NOT used.
-    const RealMatrix Fmo_a = xt::linalg::dot(xt::transpose(Cref), xt::linalg::dot(F_alpha, Cref));
-    const RealMatrix Fmo_b = xt::linalg::dot(xt::transpose(Cref), xt::linalg::dot(F_beta, Cref));
-    RealVector eps_a = xt::zeros<double>({static_cast<std::size_t>(n_mo)});
-    RealVector eps_b = xt::zeros<double>({static_cast<std::size_t>(n_mo)});
-    for (int i = 0; i < n_mo; ++i)
-    {
-        eps_a(i) = Fmo_a(i, i);
-        eps_b(i) = Fmo_b(i, i);
-    }
+    // Rotate copies only. The reference retains its shared Roothaan orbitals.
+    double singles = 0.0;
+    const auto prepare = [&](const RealMatrix& fock, RealMatrix& coeff, int occupied) {
+        RealVector eps;
+        if (!semicanonical)
+        {
+            const RealMatrix mo = xt::linalg::dot(xt::transpose(coeff), xt::linalg::dot(fock, coeff));
+            eps.resize({coeff.shape(1)});
+            for (int i = 0; i < n_mo; ++i)
+                eps(i) = mo(i, i);
+            return eps;
+        }
+
+        // Knowles et al., Chem. Phys. Lett. 186, 130 (1991). The separate
+        // spin F_ai blocks need not vanish at an ROHF stationary point.
+        const auto vo = internal::semicanonicalize(fock, coeff, eps, occupied);
+        for (int a = occupied; a < n_mo; ++a)
+        {
+            for (int i = 0; i < occupied; ++i)
+            {
+                const double ai = vo(a - occupied, i);
+                if (!std::isfinite(ai))
+                    throw std::invalid_argument("romp2_energy: nonfinite spin Fock coupling.");
+                singles += ai * ai / mp_denominator(eps(i), 0.0, eps(a), 0.0);
+            }
+        }
+        return eps;
+    };
+    RealMatrix ca = Cref;
+    RealMatrix cb = Cref;
+    auto eps_a = prepare(F_alpha, ca, n_occ_a);
+    auto eps_b = prepare(F_beta, cb, n_occ_b);
 
     RealVector occ_a = xt::zeros<double>({static_cast<std::size_t>(n_mo)});
     RealVector occ_b = xt::zeros<double>({static_cast<std::size_t>(n_mo)});
@@ -730,11 +751,15 @@ MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDetermina
     for (int i = 0; i < n_occ_b; ++i)
         occ_b(i) = 1.0;
 
-    // Independent α/β channels with identical spatial C (UHF-shaped view of
-    // the ROHF solution) for the shared ump2_energy kernel.
-    SlaterDeterminant udet(Cref, std::move(eps_a), std::move(occ_a), n_occ_a, Cref, std::move(eps_b), std::move(occ_b),
-                           n_occ_b);
-    return ump2_energy(ints, udet, e_scf_ha, os_scale, ss_scale, cached_jk);
+    SlaterDeterminant udet(std::move(ca), std::move(eps_a), std::move(occ_a), n_occ_a, std::move(cb), std::move(eps_b),
+                           std::move(occ_b), n_occ_b);
+    auto result = ump2_energy(ints, udet, e_scf_ha, os_scale, ss_scale, cached_jk);
+    result.e_corr_singles = singles;
+    result.e_corr += singles;
+    result.e_tot = e_scf_ha + result.e_corr;
+    if (!std::isfinite(result.e_tot))
+        throw std::invalid_argument("romp2_energy: nonfinite total energy.");
+    return result;
 }
 
 MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,

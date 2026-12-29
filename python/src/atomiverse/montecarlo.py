@@ -3,8 +3,7 @@
 What these samplers do
 ----------------------
 Molecular dynamics moves atoms by integrating Newton's equations. Monte
-Carlo does not: it produces configurations by a guided random walk, and
-never computes a force. The walk is a *Markov chain* — each configuration
+Carlo samples configurations by a random walk. The walk is a *Markov chain* — each configuration
 is proposed from the previous one and from nothing else — and one step of
 it is called a **trial**:
 
@@ -28,7 +27,7 @@ reachable. Read ``wang_landau_log_dos`` for relative log densities and
 is true, subsequent trials sample at fixed weights.
 
 An *ensemble* is the set of macroscopic quantities held fixed. Configure
-``MC(seed=...)`` with ``set_nvt(T)``, ``set_npt(T, P)`` or
+``MC(seed=...)`` with ``set_nvt(T)``, ``set_npt(T, P)``, ``set_semigrand(T, delta_mu)`` or
 ``set_gcmc(T, mu, m)``. The following constructors configure the same driver:
 
 ===========================  =================================================
@@ -36,6 +35,7 @@ An *ensemble* is the set of macroscopic quantities held fixed. Configure
 ``NptMC(T, P, seed)``        isothermal-isobaric — fixed N, P, T; V sampled
 ``GCMC(T, mu, m, seed)``     grand-canonical muVT — fixed mu, V, T; N sampled
 ``TranslateMove(delta)``     displace one random atom in [-delta, delta]^3
+``TransmutationMove(a,b)``   flip one force-field label at fixed N and V
 ``VolumeMove(dv_max)``       isotropic volume change (NPT)
 ``InsertDeleteMove(t,z,m)``  insert / delete one atom: type t, species z
 ``MoveSelector()``           weighted mix — fires exactly ONE child per trial
@@ -50,8 +50,7 @@ and T fixed and samples N, treating the cell as being in contact with an
 infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
-Canonical deep paths are ``atomiverse.montecarlo.<Name>``; the top-level
-``atomiverse.<Name>`` are the same objects. They exist on an extension built
+Access the samplers as ``atv.montecarlo.<Name>`` on an extension built
 with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
 importing this module raises ``MissingDomainError`` (an ``ImportError``)
 naming the flag, and ``atomiverse.montecarlo.MC`` raises ``AttributeError`` with the
@@ -106,11 +105,15 @@ checked.
 
 Acceptance rules
 ----------------
-One symbol set for all three: ``dE`` in run energy units is the trial energy minus the
+Common notation: ``dE`` in run energy units is the trial energy minus the
 last accepted energy, ``beta = 1/(k_B T)``, ``N`` the particle
 count, ``V`` the cell volume and ``V'`` the trial volume.
 
 * NVT displacement — ``min(1, exp(-beta dE))``.
+* Semigrand transmutation — ``min(1, exp(-beta (dE - s delta_mu)))``,
+  where ``delta_mu = mu_B - mu_A`` and s is +1 for A to B or -1 for B to A.
+  Register the move directly with equal-mass A and B sites, an unbonded
+  frame, a neighbor list and LJCut without tails. Other types are spectators.
 * NPT volume move —
   ``min(1, exp(-beta [dE + P (V' - V) - N k_B T ln(V'/V)]))``. The middle
   term is the work done against the external pressure P converted to energy per volume; the last
@@ -174,21 +177,21 @@ particle" sweeps.
 Statistics are handle accessors, not frame metadata (the C++ loop keeps no
 acceptance keys): ``attempts()``, ``accepts()`` and ``acceptance_ratio()``
 take an optional *verb* — the kind of move a trial turned out to be:
-``"displace"``, ``"box"``, ``"insert"``, ``"delete"`` — and aggregate over
+``"displace"``, ``"box"``, ``"insert"``, ``"delete"``, ``"a_to_b"``, ``"b_to_a"`` — and aggregate over
 every verb when called with none. An unknown name raises ``ValueError``.
 The aggregate also counts the trials that ended with no verb at all (a
 deletion drawn on an empty cell, a volume draw that would take V <= 0;
 both always rejected), so ``attempts()`` is exactly the number of trials
-run while the four named verbs can sum to less.
+run while the named verbs can sum to less.
 
 What comes back on the frame
 ---------------------------
 After every ``run()`` the same ``molpy.Frame`` holds the current
 configuration: positions [A], the box, and the last accepted energy in
 ``frame.meta["energy"]`` in run energy units (bit-identical to ``current_energy()`` — a
-rejected trial's energy never survives). Because the sampler scores
-energies and never assembles a gradient, ``fx``/``fy``/``fz`` come back
-**zeroed**; they are not physical forces. Velocities are left untouched
+rejected trial's energy never survives). Semigrand sampling writes back ``type_id`` and physical
+forces, including after a rejection. Other equilibrium samplers return
+zeroed ``fx``/``fy``/``fz``. Velocities are left untouched
 (an inserted atom gets zero velocity), since nothing here moves in time.
 
 Variable particle number
@@ -198,8 +201,7 @@ existing block. After a ``GCMC.run()`` that inserted or deleted atoms, the
 frame's ``atoms`` block is therefore *rebuilt* at the new N — every column
 comes back, including ``mass`` and whichever identity columns the frame
 carried (``atomic_number`` for the species, ``type_id`` for the force-field
-type), which the fixed-N path treats as immutable inputs and does not
-write. An identity column the input frame lacked is not invented. Accumulate ``n_atoms()``
+type), which are otherwise inputs except for semigrand label flips. An identity column the input frame lacked is not invented. Accumulate ``n_atoms()``
 along the chain for <N>.
 
 Single rank
@@ -268,10 +270,21 @@ class KMC(_cpp.KMC):
 class Widom(_cpp.Widom):
     """Sample a periodic orthorhombic snapshot in reduced LJ units.
 
+    Every model requires a finite, strictly positive temperature.
     Use (temperature, epsilon, sigma, cutoff, n_trials=1000, seed=1)
     for shifted LJ or (temperature, diameter, n_trials, seed,
     WidomPotential.hard_sphere) for exclusion. Pass device="cuda" for
     GPU insertion or omit device for CPU. Use one estimator per thread.
+
+    For a mixture use (temperature, probe_type, coeffs, cutoff,
+    n_trials=1000, seed=1) with one explicit LJTypeCoeff per occupied
+    host type_id. The read-only properties probe_type and coeffs preserve
+    the probe ID, row order and optional cutoff overrides.
+    Call set_neighbor with a NeighborList covering every
+    pair cutoff. sample(host) draws uniform sites. sample(host, sites)
+    reads positions from a second Frame in the same box without drawing.
+    Both update the running mean and replace trial_energies, trial_weights
+    and trial_forces in site order. reset() clears both and rewinds the RNG.
     """
 
     def __new__(cls, *args, device="cpu", **kwargs):
@@ -300,6 +313,7 @@ def GCMC(temperature: float, mu: float, mass: float, seed: int, units: str | Non
 #: Single-particle displacement Mover —
 #: ``cpu::mc::TranslateMove(delta [A])``.
 TranslateMove = _cpp.TranslateMove
+TransmutationMove = _cpp.TransmutationMove
 
 #: Isotropic volume-change Mover — ``cpu::mc::VolumeMove(dv_max [A^3])``.
 VolumeMove = _cpp.VolumeMove
@@ -349,6 +363,7 @@ __all__ = [
     "StateTransitions",
     "TorsionMove",
     "TranslateMove",
+    "TransmutationMove",
     "VolumeMove",
     "Widom",
     "WidomPotential",
