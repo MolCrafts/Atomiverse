@@ -61,31 +61,20 @@ the way to measure, compare and profile in
 
 ### Harmonic phonon mesh
 
-`vibration.phonon-harmonic-thermodynamics` took 0.1841 s on one AMD EPYC
-9655 thread (Python 3.12.3, NumPy 2.5.5, best of five after warm-up).
-The 32-site basis gives 96 branches on 8,000 q points at 30 temperatures.
-The SI-2019 oscillator partition function gives 1.8450560502 eV/cell and
-0.006058568024 eV/(cell K) at 300 K. This closed form has no comparison time.
+Build with `ATV_BUILD_VIB`, `ATV_BUILD_PYTHON` and `ATV_BUILD_BENCHMARKS` enabled.
+The configured Python interpreter needs NumPy, molpy and the matching Atomiverse
+package on its import path. The case times one `atv.vibration.phonon_thermodynamics`
+call for 32 sites (96 branches), a 20 × 20 × 20 mesh and 30 temperatures from
+10 to 300 K. Interpreter startup and mesh construction precede warm-up.
 
 ```bash
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python - <<'PY'
-import timeit
-import numpy as np
-import atomiverse as atv
-
-q = np.indices((20, 20, 20)).reshape(3, -1).T / 20
-d = (np.sin(np.pi * q)**2).sum(axis=1)[:, None]
-s = np.hstack((np.sqrt(d) * [80, 100, 120], 150 + 5 * np.arange(93) + 20 * d))
-w, t = np.ones(len(q)), np.arange(10, 301, 10)
-def run():
-    return atv.vibration.phonon_thermodynamics(s, q, w, t, gamma_tolerance_cm=0)
-
-free, cv = run()
-assert np.isfinite([free, cv]).all() and (cv > 0).all()
-np.testing.assert_allclose([free[-1], cv[-1]], [1.8450560502, 0.006058568024], rtol=1e-8, atol=0)
-print(min(timeit.repeat(run, number=1, repeat=5)))
-PY
+build/perf/bin/atv_perf run --case vibration.phonon-harmonic-thermodynamics-cpu --threads 1
 ```
+
+The public call took 0.105717 s on one AMD EPYC 9655 thread (Python 3.12.3,
+NumPy 2.5.5, best of five after warm-up). The SI-2019 oscillator partition
+function gives 1.8450560502 eV/cell and 0.006058568024 eV/(cell K) at 300 K.
+This closed form has no comparison time.
 
 ## Next to another program
 

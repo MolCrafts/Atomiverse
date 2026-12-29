@@ -146,6 +146,11 @@ add_dependencies(atv_perf atv_perf_git_info)
 target_include_directories(atv_perf PRIVATE core)
 # nvtx3 is header-only (CUDA toolkit include dir); it needs only dlopen.
 target_link_libraries(atv_perf PRIVATE atomiverse nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS})
+if(ATV_BUILD_VIB AND ATV_BUILD_PYTHON)
+    find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Embed)
+    target_link_libraries(atv_perf PRIVATE Python::Python)
+    target_compile_definitions(atv_perf PRIVATE ATV_PERF_PYTHON="${Python_EXECUTABLE}")
+endif()
 if(ATV_BUILD_CUDA)
     target_link_libraries(atv_perf PRIVATE CUDA::nvml) # GPU clock while samples run
 endif()
