@@ -293,8 +293,9 @@ retains the elastic bulk modulus. During plastic flow its deviatoric
 eigenvalues are $2GH/(3G+H)$ along $s_t$ and $2G(1-3G\Delta\alpha/q)$
 in perpendicular directions.
 
-Newton corrections use the free components only. Each trial starts with
-the same committed history. The returned residual is the norm of the free
+Newton corrections use the free components only. If the full correction
+overshoots during unloading, the solver halves the step until the force
+imbalance decreases. Each trial starts with the same committed history. The returned residual is the norm of the free
 force imbalance divided by the norm of the applied free loads. When those
 loads vanish, the denominator is $Y V^{2/3}$ for reference volume $V$.
 Support reactions are excluded. Even a fully prescribed mesh updates its

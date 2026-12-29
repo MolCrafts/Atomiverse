@@ -174,7 +174,7 @@ class NewtonSystem
         return residual;
     }
 
-    void correct(const LinearSolver& solver)
+    double correct(const LinearSolver& solver, const J2Plasticity& material, const PointFields& fields, double residual)
     {
         std::size_t entries = 0;
         for (const auto& row : rows_)
@@ -187,13 +187,24 @@ class NewtonSystem
         const auto correction = solver.solve(SparseMatrix(rows_), imbalance_);
         if (correction.size() != load_.size())
             throw std::runtime_error("J2Plasticity: wrong correction size");
-        for (std::size_t i = 0; i < u_.size(); ++i)
+        // At unloading the plastic tangent can overshoot the entire
+        // elastic interval. Along a Newton direction the residual has
+        // derivative -r, so backtrack until its norm decreases.
+        previous_u_ = u_;
+        for (double step = 1; step >= std::numeric_limits<double>::epsilon(); step *= 0.5)
         {
-            if (equation_[i] >= 0)
-                u_[i] += correction(equation_[i]);
-            if (!std::isfinite(u_[i]))
-                throw std::runtime_error("J2Plasticity: nonfinite displacement");
+            for (std::size_t i = 0; i < u_.size(); ++i)
+            {
+                if (equation_[i] >= 0)
+                    u_[i] = previous_u_[i] + step * correction(equation_[i]);
+                if (!std::isfinite(u_[i]))
+                    throw std::runtime_error("J2Plasticity: nonfinite displacement");
+            }
+            const double next = assemble(material, fields);
+            if (next < residual)
+                return next;
         }
+        throw std::runtime_error("J2Plasticity: Newton correction failed to reduce the force imbalance");
     }
 
     void scatter(Frame& frame) const
@@ -264,7 +275,7 @@ class NewtonSystem
     }
 
     std::vector<int> equation_;
-    std::vector<double> u_;
+    std::vector<double> u_, previous_u_;
     std::size_t size_, width_, points_;
     double bulk_, shear_, scale_{};
     std::vector<Vec3> gradients_;
@@ -326,19 +337,16 @@ double J2Plasticity::run(Frame& frame) const
     Block trial = input.block("j2");
     const auto fields = point_fields(input.block("j2"), trial);
     NewtonSystem system(input, *element_, *this);
-    for (int iteration = 0;; ++iteration)
+    double residual = system.assemble(*this, fields);
+    for (int iteration = 0; residual >= tol_; ++iteration)
     {
-        const double residual = system.assemble(*this, fields);
-        if (residual < tol_)
-        {
-            system.scatter(frame);
-            frame.block("j2") = std::move(trial);
-            return residual;
-        }
         if (iteration == max_iter_)
             throw std::runtime_error("J2Plasticity: Newton correction limit reached before equilibrium");
-        system.correct(*linear_solver_);
+        residual = system.correct(*linear_solver_, *this, fields, residual);
     }
+    system.scatter(frame);
+    frame.block("j2") = std::move(trial);
+    return residual;
 }
 
 } // namespace ATV::cpu::fem

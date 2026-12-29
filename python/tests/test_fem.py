@@ -344,6 +344,20 @@ class TestJ2Plasticity:
             observed = (stresses[b] - stresses[a]) / ((_J2_PATH[b][0] - _J2_PATH[a][0]) * 1e-6)
             assert observed == pytest.approx(slope, rel=1e-8)
 
+    def test_run_unloads_from_an_initial_guess_outside_yield(self):
+        element = fe.LinearTetrahedron()
+        frame = _plastic_cube(element)
+        weights = frame["nodes"]["ux_load"].copy()
+        problem = _plastic_problem(element)
+        frame["nodes"]["ux_load"] = weights * 240
+        problem.run(frame)
+        # A full Newton step on the plastic tangent would overshoot into compression.
+        for axis in "xyz":
+            frame["nodes"]["u" + axis] = frame["nodes"]["u" + axis] * 1.01
+        frame["nodes"]["ux_load"] = weights * 120
+        assert problem.run(frame) < 1e-10
+        _check_pin(frame, _J2_PATH[4])
+
     def test_run_checks_equilibrium_after_last_correction(self):
         element = fe.LinearTetrahedron()
         frame = _plastic_cube(element)
