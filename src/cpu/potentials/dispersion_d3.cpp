@@ -37,6 +37,7 @@ int index(int a, int b)
 struct DispersionD3::Projection
 {
     int center = -1;
+    const Pair* pair = nullptr;
     double value[5]{}, derivative[5]{};
     const double* coefficients = nullptr;
     int step_i = 0, step_j = 0;
@@ -107,54 +108,54 @@ void DispersionD3::normalize_weights()
     }
 }
 
-double DispersionD3::interpolate(Projection& proj, int i, int j, int p, double radial)
+void DispersionD3::project(Projection& proj, int i, int partner) const
 {
-    auto& a = sites_[i];
-    auto& b = sites_[j];
+    const auto& a = sites_[i];
     // Contract w_i^T C and w'_i^T C once per centre and partner species.
     // The high-Z state is contiguous in both triangular tables.
-    if (proj.center != i)
+    const int p = index(a.element, partner);
+    proj.center = i;
+    proj.pair = &pairs_[p];
+    const bool shared = p < kSharedPairs;
+    proj.coefficients = shared ? kD3ReferenceC6[p] : kD3OriginalC6[p - kSharedPairs];
+    const int stride = shared ? 7 : count(std::max(a.element, partner));
+    proj.step_i = a.element > partner ? 1 : stride;
+    proj.step_j = a.element > partner ? stride : 1;
+    for (int v = 0; v < count(partner); ++v)
     {
-        proj.center = i;
-        const bool shared = p < kSharedPairs;
-        proj.coefficients = shared ? kD3ReferenceC6[p] : kD3OriginalC6[p - kSharedPairs];
-        const int stride = shared ? 7 : count(std::max(a.element, b.element));
-        proj.step_i = a.element > b.element ? 1 : stride;
-        proj.step_j = a.element > b.element ? stride : 1;
-        for (int v = 0; v < count(b.element); ++v)
+        double value = 0;
+        double derivative = 0;
+        for (int u = 0; u < count(a.element); ++u)
         {
-            double value = 0;
-            double derivative = 0;
-            for (int u = 0; u < count(a.element); ++u)
-            {
-                const double c = proj.coefficients[u * proj.step_i + v * proj.step_j];
-                value += a.weight[u] * c;
-                derivative += a.derivative[u] * c;
-            }
-            proj.value[v] = value * kC6Unit;
-            proj.derivative[v] = derivative * kC6Unit;
+            const double c = proj.coefficients[u * proj.step_i + v * proj.step_j];
+            value += a.weight[u] * c;
+            derivative += a.derivative[u] * c;
         }
+        proj.value[v] = value * kC6Unit;
+        proj.derivative[v] = derivative * kC6Unit;
     }
-    double c6 = 0;
+}
+
+double DispersionD3::interpolate(const Projection& proj, Site& a, Site& b, double radial)
+{
+    // Below the raw normalization floor use the nearest record,
+    // constant in both coordination numbers.
     if (a.norm * b.norm <= 1e-99)
+        return kC6Unit * proj.coefficients[a.nearest * proj.step_i + b.nearest * proj.step_j];
+
+    double c6 = 0;
+    double di = 0;
+    double dj = 0;
+    // Unused weights and derivatives are zero. Keep the reference order
+    // and fused rounding even when the compiler unrolls the fixed extent.
+    for (std::size_t v = 0; v < b.weight.size(); ++v)
     {
-        // Below the raw normalization floor use the nearest record,
-        // constant in both coordination numbers.
-        c6 = kC6Unit * proj.coefficients[a.nearest * proj.step_i + b.nearest * proj.step_j];
+        c6 = std::fma(proj.value[v], b.weight[v], c6);
+        di = std::fma(proj.derivative[v], b.weight[v], di);
+        dj = std::fma(proj.value[v], b.derivative[v], dj);
     }
-    else
-    {
-        double di = 0;
-        double dj = 0;
-        for (int v = 0; v < count(b.element); ++v)
-        {
-            c6 += proj.value[v] * b.weight[v];
-            di += proj.derivative[v] * b.weight[v];
-            dj += proj.value[v] * b.derivative[v];
-        }
-        a.adjoint += radial * di;
-        b.adjoint += radial * dj;
-    }
+    a.adjoint += radial * di;
+    b.adjoint += radial * dj;
     return c6;
 }
 
@@ -249,10 +250,11 @@ void DispersionD3::launch(const LaunchContext& ctx)
         visit(cut2, std::less<>{}, [&](int i, int j, double dx, double dy, double dz, double rr) {
             auto& a = sites_[i];
             auto& b = sites_[j];
-            const int p = index(a.element, b.element);
             auto& proj = cache[b.element];
-            const auto radial_pair = radial(pairs_[p], rr);
-            const double c6 = interpolate(proj, i, j, p, radial_pair.value);
+            if (proj.center != i)
+                project(proj, i, b.element);
+            const auto radial_pair = radial(*proj.pair, rr);
+            const double c6 = interpolate(proj, a, b, radial_pair.value);
             energy -= radial_pair.value * c6;
             if (gradient)
                 scatter(i, j, dx, dy, dz, radial_pair.slope * c6);

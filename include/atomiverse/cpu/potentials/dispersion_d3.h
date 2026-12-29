@@ -49,7 +49,8 @@ class DispersionD3 final : public Potential, public NeighborConsumer
     };
     struct Projection;
     void normalize_weights();
-    double interpolate(Projection& projection, int i, int j, int pair, double radial);
+    void project(Projection& projection, int i, int partner) const;
+    static double interpolate(const Projection& projection, Site& a, Site& b, double radial);
 
     std::string damping_;
     double cutoff_, cn_cutoff_;
