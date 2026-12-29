@@ -9,9 +9,9 @@
 #include "atomiverse/cpu/scf/internal/xc_response_kernel.h"
 #include "atomiverse/cpu/scf/rks.h"
 
-#include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <vector>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
@@ -27,7 +27,8 @@ TsRksResponse::TsRksResponse(const SlaterDeterminant& det, IntegralView ints) : 
     const auto& f = det.occupations(spin);
     if (!det.restricted() || c.shape()[0] != ints.S.shape()[0] || det.n_electrons_total() != ints.n_electrons)
         throw std::invalid_argument("TS response requires a matching restricted determinant");
-    std::vector<std::size_t> occ, virt;
+    std::vector<std::size_t> occ;
+    std::vector<std::size_t> virt;
     for (std::size_t p = 0; p < f.size(); ++p)
     {
         if (f(p) != 0 && f(p) != 1)
@@ -38,8 +39,10 @@ TsRksResponse::TsRksResponse(const SlaterDeterminant& det, IntegralView ints) : 
     virtuals_ = xt::view(c, xt::all(), xt::keep(virt));
     gaps_.resize({occ.size() * virt.size()});
     for (std::size_t a = 0; a < virt.size(); ++a)
+    {
         for (std::size_t i = 0; i < occ.size(); ++i)
             gaps_(a * occ.size() + i) = eps(virt[a]) - eps(occ[i]);
+    }
 }
 
 RealVector TsRksResponse::apply_lhs(const RealVector& rotations, const ExactJK& jk,
@@ -89,7 +92,8 @@ RealMatrix TsRksResponse::contract_density_response(const Frame& frame, const RK
     // first-order orbitals for all 3N coordinates. The same occupied-space
     // normalization applies at both signs. Bound the rotation to limit O(t²) error.
     const double norm = std::sqrt(std::inner_product(response.begin(), response.end(), response.begin(), 0.0));
-    constexpr double max_step = 0.05, max_rotation = 1e-4;
+    constexpr double max_step = 0.05;
+    constexpr double max_rotation = 1e-4;
     const double step = norm * max_step > max_rotation ? max_rotation / norm : max_step;
     const auto no = occupied_.shape()[1];
     const RealMatrix u = step * xt::reshape_view(response, {virtuals_.shape()[1], no});
