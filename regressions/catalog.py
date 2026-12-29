@@ -151,7 +151,7 @@ def _mp2(frame):
 def _wb97x():
     # Resolve the angular variation of the B97 gradient enhancements for the torque check.
     method = atv.scf.RKS("6-31G*", "WB97X", tol=1e-11)
-    method.set_grid(99, 770)
+    method.set_grid(99, 1454)
     return method
 
 

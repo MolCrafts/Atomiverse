@@ -982,14 +982,17 @@ XCOutput wb97x_semilocal(double ra, double rb, double aa, double bb)
         if (density <= kSpinDensMin)
             return s;
         const double rs = radius / root;
-        double ec = 0, radial = 0;
+        double ec = 0;
+        double radial = 0;
         pw92_G<true>(rs, kPW92_F, ec, radial);
         s.correlation = density * ec;
         s.potential = ec - rs * radial / 3;
 
         // ITYH on unenhanced Slater exchange gives a = mu/(2 k_F).
         const double slater = -kCx * electronic::internal::kCubeRootTwo * power;
-        double ex = 0, vx = 0, unused = 0;
+        double ex = 0;
+        double vx = 0;
+        double unused = 0;
         attenuate_b88_spin(density, mu, slater, (4.0 / 3.0) * slater / density, 0, ex, vx, unused);
         const auto x = enhance(exchange, 0.004, q);
         const auto c = enhance(same_spin, 0.2, q);
@@ -1000,7 +1003,9 @@ XCOutput wb97x_semilocal(double ra, double rb, double aa, double bb)
     };
     const auto a = channel(n.alpha, n.alpha13, aa);
     const auto b = n.alpha == n.beta && aa == bb ? a : channel(n.beta, n.beta13, bb);
-    double corr = 0, va = 0, vb = 0;
+    double corr = 0;
+    double va = 0;
+    double vb = 0;
     pw92_correlation<true, true>(n.alpha, n.beta, corr, va, vb);
     double pair = corr - (a.correlation + b.correlation);
     // Near full polarization the opposite-spin energy is O(minority).
@@ -1014,7 +1019,11 @@ XCOutput wb97x_semilocal(double ra, double rb, double aa, double bb)
         const double t = small / rho;
         const double rs = radius / std::cbrt(rho);
         const double mid = radius / std::cbrt(rho - 0.5 * small);
-        double p = 0, f = 0, stiffness = 0, fm = 0, radial = 0;
+        double p = 0;
+        double f = 0;
+        double stiffness = 0;
+        double fm = 0;
+        double radial = 0;
         pw92_G<true>(rs, kPW92_P, p, radial);
         pw92_G<true>(rs, kPW92_F, f, radial);
         pw92_G<true>(rs, kPW92_A, stiffness, radial);

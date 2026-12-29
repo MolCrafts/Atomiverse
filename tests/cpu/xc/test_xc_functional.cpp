@@ -837,8 +837,8 @@ TEST(BuiltinXc, EvaluateBatchWb97x)
         in.sigma_ab = {&p.ab, 1};
         in.sigma_bb = {&p.bb, 1};
         std::array<double, 6> values{};
-        XcOutput out{{&values[0], 1}, {&values[1], 1}, {&values[2], 1},
-                     {&values[3], 1}, {&values[4], 1}, {&values[5], 1}};
+        XcOutput out{{values.data(), 1}, {&values[1], 1}, {&values[2], 1},
+                     {&values[3], 1},    {&values[4], 1}, {&values[5], 1}};
         functional.evaluate(in, XcOrder::First, out);
         double energy = 0;
         XcOutput only{{&energy, 1}};

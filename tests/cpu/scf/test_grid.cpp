@@ -39,6 +39,22 @@ double integrate_radial(const MolecularGrid& grid, F f)
 
 } // namespace
 
+TEST(MolecularGrid, ConstructorIntegratesDegree64AngularMoment)
+{
+    // On a unit sphere z = cos(theta) is uniform on [-1,1], so E[z^64] = 1/65.
+    native::Atom h = {1, {0.0, 0.0, 0.0}};
+    const MolecularGrid grid(&h, 1, GridLevel::SG0, 1, 1454);
+    ASSERT_EQ(grid.points.size(), 1454U);
+    double weight = 0;
+    double moment = 0;
+    for (const auto& p : grid.points)
+    {
+        weight += p.weight;
+        moment += p.weight * std::pow(p.z / std::hypot(p.x, p.y, p.z), 64);
+    }
+    EXPECT_NEAR(moment / weight, 1.0 / 65, 1e-14);
+}
+
 // ∫ exp(-α r²) dτ = (π/α)^{3/2} on a one-atom SG0 50x302 grid.
 TEST(MolecularGrid, ConstructorIntegratesGaussian)
 {

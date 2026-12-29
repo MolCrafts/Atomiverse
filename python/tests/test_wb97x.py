@@ -28,8 +28,8 @@ if extension_available() and hasattr(_cpp, "RKS"):
 
     def test_unpruned_grid():
         mf = atv.scf.RKS("def2-SVP", xc="WB97X")
-        mf.set_grid(99, 770)
-        assert (mf.grid, mf.n_radial, mf.n_angular) == ("SG0", 99, 770)
+        mf.set_grid(99, 1454)
+        assert (mf.grid, mf.n_radial, mf.n_angular) == ("SG0", 99, 1454)
         with pytest.raises(ValueError, match="at least 1"):
             mf.set_grid(0, 770)
         mf.set_grid("Fine")
