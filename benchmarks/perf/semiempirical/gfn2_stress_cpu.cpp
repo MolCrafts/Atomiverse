@@ -7,8 +7,10 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case semiempirical.gfn2-stress-cpu --threads 1 --size 4
-// One sample is a fresh Gamma SCC and stress on a distorted water supercell.
+// atv_perf run --case semiempirical.gfn2-stress-cpu --threads 1 --size 5
+// 750 atoms, distorted 5 x 5 x 5 water supercell, fresh Gamma stress, one thread.
+// AMD EPYC 9655, best of five alternating calls: native 49.772947 s, Python 56.260649 s, tblite 0.8.0 57.803102 s.
+// Zero temperature, mixing 0.4, 250 iterations, residual 1e-9, reference accuracy 5e-5.
 ATV_PERF_CASE(s, {"semiempirical.gfn2-stress-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
