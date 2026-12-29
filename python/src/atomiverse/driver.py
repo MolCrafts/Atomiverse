@@ -17,7 +17,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     For a method with ``calc_energy(frame)`` this calls that method directly. The energy
     goes to the frame's typed ``meta`` map in run units, charge-capable
     methods write the atom charges, and force columns are neither created nor
-    changed. Call ``evaluator.calc_forces(frame)`` for forces. The evaluator is
+    changed. Where available, ``calc_forces(frame)`` gives forces. The evaluator is
     borrowed; read its ``last_*()`` methods afterwards for further results.
 
     A force-field component goes through one ``Evaluate`` pass,

@@ -55,3 +55,15 @@ TEST(PbMolecular, PbFaceAddsSignedExteriorPotential)
     EXPECT_DOUBLE_EQ(pb::pb_face(-2, 4, 0), -.5);
     EXPECT_DOUBLE_EQ(pb::pb_face(2, 4, std::log(2.) / 4), .25);
 }
+
+TEST(PbMolecular, PbFluxHasZeroResidualForManufacturedPotential)
+{
+    // u = 3 - x² - y² - z² on a unit lattice. At the origin,
+    // -2 Laplacian u + 5u = 12 + 15. Each axial neighbor has u = 2.
+    std::vector<double> u(27, 2.);
+    u[13] = 3;
+    std::array<std::vector<double>, 3> edges;
+    for (auto& edge : edges)
+        edge.assign(27, 2.);
+    EXPECT_DOUBLE_EQ(27 - pb::pb_flux(edges, u, 17, 13, 3, 9), 0.);
+}

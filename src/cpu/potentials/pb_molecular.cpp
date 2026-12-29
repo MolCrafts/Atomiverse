@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
@@ -33,8 +34,10 @@ Grid lattice(const Shape& n)
     for (int side : n)
     {
         if (side < 1 || side > std::numeric_limits<int>::max() / count - 2)
+        {
             throw std::invalid_argument(
                 "PbMolecular: supply positive grid dimensions fitting signed indexing with halos");
+        }
         count *= side + 2;
     }
     return {n, n[0] + 2, (n[0] + 2) * (n[1] + 2), count};
@@ -44,12 +47,16 @@ template <class Visit>
 void interior(const Grid& g, Visit visit)
 {
     for (int z = 1; z <= g.n[2]; ++z)
+    {
         for (int y = 1; y <= g.n[1]; ++y)
         {
             const int base = z * g.plane + y * g.row;
             for (int x = 1; x <= g.n[0]; ++x)
+            {
                 visit(base + x);
+            }
         }
+    }
 }
 
 // A restriction stencil centered on every second node. Its transpose is trilinear
@@ -58,9 +65,15 @@ template <class Visit>
 void coarse_nodes(const Grid& fine, const Grid& coarse, Visit visit)
 {
     for (int z = 1; z <= coarse.n[2]; ++z)
+    {
         for (int y = 1; y <= coarse.n[1]; ++y)
+        {
             for (int x = 1; x <= coarse.n[0]; ++x)
+            {
                 visit(2 * (z * fine.plane + y * fine.row + x), z * coarse.plane + y * coarse.row + x);
+            }
+        }
+    }
 }
 
 double restrict_node(const Grid& g, const Field& f, int i)
@@ -73,7 +86,7 @@ double restrict_node(const Grid& g, const Field& f, int i)
 class Level
 {
   public:
-    explicit Level(Grid grid) : g_(grid), b_(grid.size), x_(grid.size), scratch_(grid.size) {}
+    explicit Level(Grid grid) : g_(grid), x_(grid.size), scratch_(grid.size) {}
 
     void setup(double uniform, const Field& eps, const Field& salt)
     {
@@ -81,32 +94,46 @@ class Level
         if (uniform == 0)
         {
             for (auto& e : edge_)
+            {
                 e.resize(g_.size);
+            }
             diag_.resize(g_.size);
             inverse_.resize(g_.size);
             const Shape stride{1, g_.row, g_.plane};
             for (int d = 0; d < 3; ++d)
+            {
                 for (int i = 0; i < g_.size - stride[d]; ++i)
+                {
                     edge_[d][i] = internal::pb_edge(eps[i], eps[i + stride[d]]);
+                }
+            }
             interior(g_, [&](int i) {
                 double sum = salt[i];
                 for (int d = 0; d < 3; ++d)
+                {
                     sum += edge_[d][i] + edge_[d][i - stride[d]];
+                }
                 diag_[i] = sum;
                 inverse_[i] = 1 / sum;
             });
         }
         if (*std::ranges::min_element(g_.n) < 5)
+        {
             return;
-        if (coarse_.empty())
+        }
+        if (!coarse_)
         {
             Shape n = g_.n;
             for (int& side : n)
+            {
                 side = (side - 1) / 2;
-            coarse_.emplace_back(lattice(n));
+            }
+            coarse_ = std::make_unique<Level>(lattice(n));
+            restricted_.resize(coarse_->g_.size);
         }
-        auto& next = coarse_.front();
-        Field dielectric, screening;
+        auto& next = *coarse_;
+        Field dielectric;
+        Field screening;
         if (uniform == 0)
         {
             const int size = next.g_.size;
@@ -125,7 +152,8 @@ class Level
     template <class Visit>
     void apply(const Field& u, Visit visit) const
     {
-        const int r = g_.row, p = g_.plane;
+        const int r = g_.row;
+        const int p = g_.plane;
         if (uniform_ != 0)
         {
             interior(g_, [&](int i) {
@@ -134,12 +162,7 @@ class Level
             });
             return;
         }
-        const auto& [a, b, c] = edge_;
-        interior(g_, [&](int i) {
-            const double neighbors = a[i - 1] * u[i - 1] + a[i] * u[i + 1] + b[i - r] * u[i - r] + b[i] * u[i + r] +
-                                     c[i - p] * u[i - p] + c[i] * u[i + p];
-            visit(i, diag_[i] * u[i] - neighbors, inverse_[i]);
-        });
+        interior(g_, [&](int i) { visit(i, internal::pb_flux(edge_, u, diag_[i], i, r, p), inverse_[i]); });
     }
 
     // Symmetric V-cycle from zero. Equal weighted-Jacobi sweeps on either
@@ -148,27 +171,34 @@ class Level
     {
         constexpr double omega = 0.8;
         if (uniform_ != 0)
+        {
             interior(g_, [&](int i) { x_[i] = omega * rhs[i] / (6 * uniform_); });
+        }
         else
+        {
             interior(g_, [&](int i) { x_[i] = omega * rhs[i] * inverse_[i]; });
+        }
         const auto smooth = [&] {
             apply(x_, [&](int i, double ax, double inv) { scratch_[i] = x_[i] + omega * inv * (rhs[i] - ax); });
             x_.swap(scratch_);
         };
         smooth();
-        if (coarse_.empty())
+        if (!coarse_)
         {
             for (int sweep = 0; sweep < 10; ++sweep)
+            {
                 smooth();
+            }
             return x_;
         }
-        auto& next = coarse_.front();
+        auto& next = *coarse_;
         apply(x_, [&](int i, double ax, double) { scratch_[i] = rhs[i] - ax; });
         // P^T / 8 averages the residual. Multiply by four for the doubled spacing.
-        coarse_nodes(g_, next.g_, [&](int i, int j) { next.b_[j] = 0.5 * restrict_node(g_, scratch_, i); });
-        const Field& correction = next.cycle(next.b_);
+        coarse_nodes(g_, next.g_, [&](int i, int j) { restricted_[j] = 0.5 * restrict_node(g_, scratch_, i); });
+        const Field& correction = next.cycle(restricted_);
         coarse_nodes(g_, next.g_, [&](int i, int j) {
             for (int dz = -1; dz <= 1; ++dz)
+            {
                 for (int dy = -1; dy <= 1; ++dy)
                 {
                     const int k = i + dz * g_.plane + dy * g_.row;
@@ -177,6 +207,7 @@ class Level
                     x_[k] += value;
                     x_[k + 1] += 0.5 * value;
                 }
+            }
         });
         smooth();
         smooth();
@@ -186,9 +217,10 @@ class Level
   private:
     Grid g_;
     double uniform_ = 0;
-    Field b_, x_, scratch_, diag_, inverse_;
+    Field x_, scratch_, diag_, inverse_;
     std::array<Field, 3> edge_;
-    std::vector<Level> coarse_;
+    std::unique_ptr<Level> coarse_;
+    Field restricted_;
 };
 
 struct Result
@@ -209,10 +241,17 @@ Result solve(Level& level, const Field& rhs, const Field& charge, double toleran
 {
     const double scale = norm(rhs);
     if (scale == 0)
+    {
         return {};
+    }
     if (!std::isfinite(scale))
+    {
         throw std::runtime_error("PbMolecular: nonfinite source");
-    Field u(rhs.size()), r = rhs, p(rhs.size()), ap(rhs.size());
+    }
+    Field u(rhs.size());
+    Field r = rhs;
+    Field p(rhs.size());
+    Field ap(rhs.size());
     double previous = 0;
     for (int step = 0; step < limit; ++step)
     {
@@ -220,11 +259,15 @@ Result solve(Level& level, const Field& rhs, const Field& charge, double toleran
         const double rho = dot(r, z);
         const double beta = previous == 0 ? 0 : rho / previous;
         for (std::size_t i = 0; i < p.size(); ++i)
+        {
             p[i] = z[i] + beta * p[i];
+        }
         level.apply(p, [&](int i, double value, double) { ap[i] = value; });
         const double alpha = rho / dot(p, ap);
         if (!(alpha > 0 && std::isfinite(alpha)))
+        {
             throw std::runtime_error("PbMolecular: invalid search direction");
+        }
         double error = 0;
         for (std::size_t i = 0; i < p.size(); ++i)
         {
@@ -238,7 +281,9 @@ Result solve(Level& level, const Field& rhs, const Field& charge, double toleran
             level.apply(u, [&](int i, double value, double) { r[i] = rhs[i] - value; });
             const double relative = norm(r) / scale;
             if (relative <= tolerance)
+            {
                 return {dot(charge, u), step + 1, relative};
+            }
             previous = 0;
         }
     }
@@ -254,17 +299,21 @@ void paint(const Grid& g, const Point& center, double radius, double value, Fiel
     {
         const double disc = radius * radius - (k - z) * (k - z);
         if (disc < 0)
+        {
             continue;
+        }
         const double span = std::sqrt(disc);
         for (int j = static_cast<int>(std::ceil(y - span)); j <= y + span; ++j)
         {
             const double chord = disc - (j - y) * (j - y);
             if (chord < 0)
+            {
                 continue;
+            }
             const double dx = std::sqrt(chord);
             const int start = static_cast<int>(std::ceil(x - dx));
             const int end = static_cast<int>(std::floor(x + dx));
-            std::fill_n(field.begin() + k * g.plane + j * g.row + start, end - start + 1, value);
+            std::fill_n(field.begin() + (k * g.plane + j * g.row + start), end - start + 1, value);
         }
     }
 }
@@ -309,43 +358,68 @@ PbMolecular::PbMolecular(Field radii, Shape shape, Point origin, double spacing,
     const auto positive = [](double v) { return v > 0 && std::isfinite(v); };
     if (!positive(h_) || !positive(inside_) || !positive(outside_) || radii_.empty() ||
         !std::ranges::all_of(radii_, positive))
+    {
         throw std::invalid_argument("PbMolecular: supply finite positive radii, spacing and permittivities");
+    }
     for (double c : origin_)
+    {
         if (!std::isfinite(c))
+        {
             throw std::invalid_argument("PbMolecular: supply a finite origin");
+        }
+    }
     if (!(solvent_ >= 0 && ion_ >= solvent_ && std::isfinite(ion_) && kappa_ >= 0 &&
           std::isfinite(internal::pb_screening(outside_, kappa_ * h_, true))))
+    {
         throw std::invalid_argument(
             "PbMolecular: require finite ion probe >= solvent probe >= 0 and nonnegative screening");
+    }
     if (boundary_ != Boundary::Grounded && boundary_ != Boundary::Screened)
+    {
         throw std::invalid_argument("PbMolecular: unknown boundary");
+    }
     if (!(tolerance_ > 0 && tolerance_ <= 1e-12 && limit_ > 0))
+    {
         throw std::invalid_argument("PbMolecular: supply 0 < tolerance <= 1e-12 and a positive iteration limit");
+    }
 }
 
 void PbMolecular::calc_energy(Frame& frame)
 {
     if (frame.nlocal() == 0 || frame.nghost() != 0)
+    {
         throw std::invalid_argument("PbMolecular: supply a complete isolated molecule without ghosts");
+    }
     for (const char* column : {"type", "charge", "x", "y", "z"})
+    {
         if (!frame.has("atoms", column) || frame.block("atoms").unset(column))
+        {
             throw std::invalid_argument("PbMolecular: supply atom types, charges and coordinates");
+        }
+    }
     const auto style = units::frame_profile(frame);
     const auto run =
         units::for_frame(style == "electronic" ? units::UnitSystem::electronic() : units::from_style(style), frame);
     internal::OpenPositions open(frame);
     const auto& input = std::as_const(frame);
-    const auto x = input.span(kAtom_x), y = input.span(kAtom_y), z = input.span(kAtom_z);
+    const auto x = input.span(kAtom_x);
+    const auto y = input.span(kAtom_y);
+    const auto z = input.span(kAtom_z);
     const auto types = input.span(kAtom_type);
     const auto q = input.span(kAtom_charge);
     const Grid grid = lattice(shape_);
     const double kh = kappa_ * h_;
-    Field eps(grid.size, outside_), salt(grid.size, internal::pb_screening(outside_, kh, true));
-    Field charge(grid.size), wet(grid.size), dry(grid.size);
+    Field eps(grid.size, outside_);
+    Field salt(grid.size, internal::pb_screening(outside_, kh, true));
+    Field charge(grid.size);
+    Field wet(grid.size);
+    Field dry(grid.size);
     for (int atom = 0; atom < frame.nlocal(); ++atom)
     {
         if (static_cast<std::size_t>(types[atom]) >= radii_.size() || !std::isfinite(q[atom]))
+        {
             throw std::invalid_argument("PbMolecular: supply finite charges and a radius for each type");
+        }
         const double radius = radii_[types[atom]];
         const double exclusion = (radius + ion_) / h_;
         Point center{x[atom], y[atom], z[atom]};
@@ -354,21 +428,31 @@ void PbMolecular::calc_energy(Frame& frame)
         {
             center[d] = (center[d] - origin_[d]) / h_;
             if (!(center[d] - exclusion > 1 && center[d] + exclusion < shape_[d]))
+            {
                 throw std::invalid_argument(
                     "PbMolecular: supply finite positions with a solvent margin inside the grid");
+            }
             cell[d] = static_cast<int>(center[d]);
         }
         paint(grid, center, (radius + solvent_) / h_, inside_, eps);
         if (kh != 0)
+        {
             paint(grid, center, exclusion, 0, salt);
+        }
         if (q[atom] == 0)
+        {
             continue;
+        }
         const auto weights = internal::pb_weights(center[0] - cell[0], center[1] - cell[1], center[2] - cell[2]);
         const int base = cell[0] + grid.row * cell[1] + grid.plane * cell[2];
         for (int j = 0; j < 8; ++j)
+        {
             charge[base + j % 2 + (j / 2 % 2) * grid.row + (j / 4) * grid.plane] += q[atom] * weights[j];
+        }
         if (boundary_ == Boundary::Screened)
+        {
             faces(grid, center, q[atom], kh, wet, dry);
+        }
     }
     // Solve for h times the potential. Identical deposition cancels the grid
     // self energy and direct interaction, leaving only the polar reaction.
@@ -378,7 +462,8 @@ void PbMolecular::calc_energy(Frame& frame)
         wet[i] += source;
         dry[i] += source;
     }
-    Result solution{}, reference{};
+    Result solution{};
+    Result reference{};
     if (inside_ != outside_ || kh != 0)
     {
         Level level(grid);
@@ -389,7 +474,9 @@ void PbMolecular::calc_energy(Frame& frame)
     }
     const double energy = 0.5 * run.coulomb_constant() * (solution.work - reference.work) / h_;
     if (!std::isfinite(energy))
+    {
         throw std::runtime_error("PbMolecular: nonfinite reaction energy");
+    }
     frame.meta.get(kEnergy) = energy;
     iterations_ = std::max(solution.iterations, reference.iterations);
     residual_ = std::max(solution.residual, reference.residual);

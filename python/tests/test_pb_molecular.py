@@ -1,0 +1,235 @@
+"""Molecular reaction energy through the standalone Frame interface."""
+
+import molpy
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+from gb_obc_helpers import _frame
+
+skip_module_unless("ATV_BUILD_POTENTIALS")
+
+import atomiverse as atv
+
+PB = atv.potentials.PbMolecular
+# AmberTools 26.0, tleap ff14SB ACE ALA NME, mbondi2. One trajectory
+# frame rounded to 0.001 Å. All sites form the cavity even when uncharged.
+XYZ = np.array(
+    [
+        [2, 1, 0],
+        [2, 2.09, 0],
+        [1.486, 2.454, 0.89],
+        [1.486, 2.454, -0.89],
+        [3.427, 2.641, 0],
+        [4.391, 1.877, 0],
+        [3.555, 3.97, 0],
+        [2.733, 4.556, 0],
+        [4.853, 4.614, 0],
+        [5.408, 4.316, 0.89],
+        [5.661, 4.221, -1.232],
+        [5.123, 4.521, -2.131],
+        [6.63, 4.719, -1.206],
+        [5.809, 3.141, -1.241],
+        [4.713, 6.129, 0],
+        [3.601, 6.653, 0],
+        [5.846, 6.835, 0],
+        [6.737, 6.359, 0],
+        [5.846, 8.284, 0],
+        [4.819, 8.648, 0],
+        [6.36, 8.648, 0.89],
+        [6.36, 8.648, -0.89],
+    ],
+    dtype=float,
+)
+RADII = [1.2, 1.7, 1.2, 1.2, 1.7, 1.5, 1.55, 1.3, 1.7, 1.2, 1.7, 1.2, 1.2, 1.2, 1.7, 1.5, 1.55, 1.3, 1.7, 1.2, 1.2, 1.2]
+# Inverse Å at 150 mM, 300 K using the reference's internal constants.
+EPS0 = 8.8542e-12 * 1.6606e-27 * 1e24 / (1.6022e-19**2 * 1e30)
+KB = 1.3807e-23 / 1.6606e-27 * 1e-4
+KAPPA = (2 * 6.0220e-7 * 150 / (78.5 * EPS0 * KB * 300)) ** 0.5
+METAL = 8.9875517923e9 * 1.602176634e-19 * 1e10
+REAL = METAL * 1.602176634e-19 * 6.02214076e23 / 4184
+
+
+def _molecule(xyz, charges, units="metal"):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = units
+    atoms = molpy.Block()
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("type_id", np.arange(len(xyz), dtype=np.uint64))
+    atoms.insert("charge", np.asarray(charges, dtype=float))
+    atoms.insert("fx", np.arange(len(xyz), dtype=float))
+    frame["atoms"] = atoms
+    return frame
+
+
+def _method(kappa=0.0, boundary=PB.Boundary.Grounded, **settings):
+    return PB(
+        RADII,
+        [47, 63, 47],
+        [-8, -11, -12.5],
+        0.5,
+        solute_dielectric=2,
+        solvent_dielectric=78.5,
+        solvent_probe=1.4,
+        ion_probe=2,
+        kappa=kappa,
+        boundary=boundary,
+        **settings,
+    )
+
+
+# Sander 26.0, igb=10 ipb=1 inp=0 npbopt=0 solvopt=2 nfocus=1 accept=1e-12
+# fillratio=3 space=0.5 radiopt=0 sasopt=1 smoothopt=0 intopt=1 eneopt=1
+# dprob=1.4 iprob=2 epsin=2 epsout=78.5 bcopt=1/4 istrng=0/150 pbtemp=300.
+# Trilinear charge contraction of phiform=1 potentials minus the matching
+# epsout=2, istrng=0 grid, divided by two. Scaling both permittivities
+# and ionic strength together and intersecting the rescaled rounding
+# intervals bounds the printed potential error before subtraction.
+# At space=0.5, the exported bcopt=4 field carries half the specified
+# Debye boundary contribution. By linearity the physical value is
+# E1 + (E4 - E1) / 0.5. Also pin unmodified E4 at space=1 below.
+@pytest.mark.parametrize(
+    "net, screened, salt, reference",
+    [
+        (0, False, False, -32.77545049893139),
+        (0, False, True, -32.838920189573514),
+        (0, True, False, 2 * (-33.58661497193603) - (-32.77545049893139)),
+        (0, True, True, 2 * (-33.66802591126796) - (-32.838920189573514)),
+        (1, False, False, -20.15263863456829),
+        (1, False, True, -20.201039813834825),
+        (1, True, False, 2 * (-23.068979820738434) - (-20.15263863456829)),
+        (1, True, True, 2 * (-23.18477713066312) - (-20.201039813834825)),
+    ],
+)
+def test_calc_energy_matches_polar_work(net, screened, salt, reference):
+    frame = _molecule(XYZ, [1] + [0] * 20 + [net - 1], "real" if net else "metal")
+    method = _method(KAPPA if salt else 0.0, PB.Boundary.Screened if screened else PB.Boundary.Grounded)
+    if screened:
+        atv.single_point(frame, method)
+    else:
+        method.calc_energy(frame)
+    scaled = frame.meta["energy"] * 18.2223**2 / (REAL if net else METAL)
+    assert scaled == pytest.approx(reference, rel=1e-8, abs=0.0)
+    assert 0 < method.iterations <= 500
+    assert 0 <= method.residual <= 1e-12
+    np.testing.assert_array_equal(frame["atoms"]["fx"], np.arange(len(XYZ)))
+
+
+# Same AmberTools 26.0 deck, fillratio=4, space=1, bcopt=4. Both
+# exported grids have origin (-12,-19,-17) and 31 x 47 x 31 unknowns.
+@pytest.mark.parametrize(
+    "net, salt, reference",
+    [
+        (0, False, -36.14266632924233),
+        (0, True, -36.24773510325707),
+        (1, False, -26.766677750021103),
+        (1, True, -26.94913784373503),
+    ],
+)
+def test_calc_energy_matches_unscaled_screened_boundary(net, salt, reference):
+    frame = _molecule(XYZ, [1] + [0] * 20 + [net - 1])
+    method = PB(
+        RADII,
+        [31, 47, 31],
+        [-12, -19, -17],
+        1.0,
+        solute_dielectric=2,
+        solvent_dielectric=78.5,
+        solvent_probe=1.4,
+        ion_probe=2,
+        kappa=KAPPA if salt else 0.0,
+        boundary=PB.Boundary.Screened,
+    )
+    atv.single_point(frame, method)
+    assert frame.meta["energy"] * 18.2223**2 / METAL == pytest.approx(reference, rel=1e-8, abs=0.0)
+
+
+@pytest.mark.parametrize("missing", ["charge", "type_id"])
+def test_calc_energy_requires_explicit_columns(missing):
+    with pytest.raises(ValueError, match=missing):
+        _method().calc_energy(_frame(missing=missing))
+
+
+def test_calc_energy_rejects_missing_radius():
+    frame = _molecule(XYZ, [0] * len(XYZ))
+    method = PB(
+        [1.2],
+        [47, 63, 47],
+        [-8, -11, -12.5],
+        0.5,
+        solute_dielectric=2,
+        solvent_dielectric=78.5,
+        solvent_probe=1.4,
+        ion_probe=2,
+        kappa=0,
+    )
+    with pytest.raises(ValueError, match="radius"):
+        method.calc_energy(frame)
+
+
+def test_calc_energy_rechecks_geometry_and_charges():
+    method = _method()
+    frame = _molecule(XYZ, [1] + [0] * 21)
+    method.calc_energy(frame)
+    assert frame.meta["energy"] < 0
+    with pytest.raises(ValueError, match="margin"):
+        method.calc_energy(_molecule(XYZ + 20, [1] + [0] * 21))
+    with pytest.raises(ValueError, match="finite"):
+        method.calc_energy(_molecule(XYZ, [np.nan] + [0] * 21))
+    empty = _molecule(XYZ, [0] * 22)
+    method.calc_energy(empty)
+    assert empty.meta["energy"] == method.iterations == method.residual == 0
+
+
+def test_calc_energy_does_not_publish_unconverged_result():
+    frame = _molecule(XYZ, [1] + [0] * 21)
+    frame.meta["energy"] = 123.0
+    with pytest.raises(RuntimeError, match="iteration limit"):
+        _method(max_iterations=1).calc_energy(frame)
+    assert frame.meta["energy"] == 123.0
+
+
+def test_calc_energy_vanishes_without_contrast():
+    frame = _molecule(XYZ, [1] + [0] * 21)
+    method = PB(
+        RADII,
+        [47, 63, 47],
+        [-8, -11, -12.5],
+        0.5,
+        solute_dielectric=2,
+        solvent_dielectric=2,
+        solvent_probe=1.4,
+        ion_probe=2,
+        kappa=0,
+    )
+    method.calc_energy(frame)
+    assert frame.meta["energy"] == 0.0
+
+
+def test_calc_energy_centered_sphere_separates_mesh_and_boundary_errors():
+    # Matching radial potential and normal displacement at a for q=1.
+    a = 2.8
+    exact = METAL * (1 / (78.5 * (1 + KAPPA * a)) - 1 / 2) / (2 * a)
+
+    def error(h, half_width, boundary):
+        frame = _molecule(np.zeros((1, 3)), [1])
+        n = round(2 * half_width / h) - 1
+        method = PB(
+            [1.4],
+            [n] * 3,
+            [-half_width] * 3,
+            h,
+            solute_dielectric=2,
+            solvent_dielectric=78.5,
+            solvent_probe=1.4,
+            ion_probe=1.4,
+            kappa=KAPPA,
+            boundary=boundary,
+        )
+        method.calc_energy(frame)
+        return abs(frame.meta["energy"] - exact)
+
+    fine = error(0.375, 12, PB.Boundary.Screened)
+    assert fine < error(1.5, 12, PB.Boundary.Screened)
+    assert fine < 0.04 * abs(exact)
+    assert error(0.5, 12, PB.Boundary.Grounded) < error(0.5, 6, PB.Boundary.Grounded)

@@ -24,18 +24,25 @@ ATV_PERF_CASE(s, {"multiscale.pb-molecular-cpu",
     units::annotate(frame, "real");
     int i = 0;
     for (int z = -12; z <= 12; ++z)
+    {
         for (int y = -12; y <= 12; ++y)
+        {
             for (int x = -12; x <= 12; ++x)
+            {
                 for (double dx : {0., .757, -.757})
                 {
-                    frame.span(kAtom_type)[i] = dx != 0;
+                    frame.span(kAtom_type)[i] = dx == 0 ? 0 : 1;
                     frame.span(kAtom_charge)[i] = dx == 0 ? -.834 : .417;
-                    frame.span(kAtom_x)[i] = 3.1 * x + dx;
-                    frame.span(kAtom_y)[i] = 3.1 * y;
-                    frame.span(kAtom_z)[i] = 3.1 * z + (dx == 0 ? 0 : (x + y) % 2 != 0 ? .586 : -.586);
+                    frame.span(kAtom_x)[i] = 3.1 * x + dx + .013;
+                    frame.span(kAtom_y)[i] = 3.1 * y + .017;
+                    frame.span(kAtom_z)[i] = 3.1 * z + (dx == 0 ? 0 : (x + y) % 4 != 0 ? .586 : -.586) + .029;
                     ++i;
                 }
-    double energy = 0, residual = 0;
+            }
+        }
+    }
+    double energy = 0;
+    double residual = 0;
     auto run = [&] {
         cpu::PbMolecular pb({1.5, 1.2}, {127, 127, 127}, {-64, -64, -64}, 1, 2, 78.5, 1.4, 2, kappa);
         pb.calc_energy(frame);
