@@ -51,7 +51,7 @@ void CG::set_line_search(LineSearchMode mode, double c1, double c2, double max_s
 
 void CG::build(const cpu::BuildContext& ctx)
 {
-    mobile_ = internal::mobile_count(ctx.frame, multi_rank_dd(ctx.runtime));
+    mask_.build(ctx.frame, ctx.runtime.mpi_size > 1 || multi_rank_dd(ctx.runtime));
     // Capacity-sized buffers (atoms.size() ≥ n_local under multi-rank) —
     // all per-step work happens here, no allocation in launch().
     const int dim = ctx.frame.nlocal() * 3;
@@ -59,7 +59,8 @@ void CG::build(const cpu::BuildContext& ctx)
     g_prev_.assign(dim, 0.0);
     d_prev_.assign(dim, 0.0);
     x_ws_.assign(dim, 0.0);
-    reactions_.force.resize(mobile_ ? dim : 0);
+    reactions_.force.resize(mask_.data() ? dim : 0);
+    reactions_.images.resize(mask_.data() ? dim : 0);
     g_ws_.assign(dim, 0.0);
     d_ws_.assign(dim, 0.0);
     has_prev_ = false;
@@ -84,7 +85,7 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     // Fixed mode (or no re-eval handle): single step x + alpha0*d.
     if (ls_mode_ == LineSearchMode::Fixed || !ctx.runtime.opt.reeval_forces)
     {
-        rows.move(x_prev_.data(), d_prev_.data(), alpha0_);
+        rows.move(x_prev_.data(), d_prev_.data(), alpha0_, reactions_.images.data());
         return;
     }
     if (!(ls_gd0_ < 0))
@@ -95,7 +96,7 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     bool last_valid = false;
     auto phi = [&](double alpha, bool need_slope) -> LsSample {
         last_valid = false;
-        rows.move(x_prev_.data(), d_prev_.data(), alpha);
+        rows.move(x_prev_.data(), d_prev_.data(), alpha, reactions_.images.data());
         ctx.runtime.opt.reeval_forces(need_slope);
         if (need_slope)
             require_finite_forces(ctx, fx, fy, fz);
@@ -120,7 +121,8 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
         const double alpha_init = std::min(1.0, alpha_max);
         if (ls_mode_ == LineSearchMode::StrongWolfe)
         {
-            return detail::optimizer_wolfe(phi, mobile_.value_or(n) < n, ls_phi0_, ls_gd0_, alpha_init, ls_c1_, ls_c2_,
+            return detail::optimizer_wolfe(phi, mask_.free_count(n) < 3 * n, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
+                                           ls_c2_,
                                            /*budget=*/20, alpha_max);
         }
         return armijo_backtrack(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_, ls_contract_, /*max_evals=*/20,
@@ -129,7 +131,6 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     // Trials never own the accepted geometry.
     auto restore_origin = [&] {
         rows.restore(x_prev_.data(), g_prev_.data(), reactions_, f);
-        f.meta.get(kEnergy) = ls_phi0_;
         last_valid = false;
     };
     LineSearchResult lr;
@@ -190,14 +191,14 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
         ctx.runtime.opt.forces_current = true;
         return;
     }
-    rows.move(x_prev_.data(), d_prev_.data(), alpha);
+    rows.move(x_prev_.data(), d_prev_.data(), alpha, reactions_.images.data());
 }
 
 void CG::launch(const cpu::LaunchContext& ctx)
 {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
+    const auto* axes = mask_.data();
     const int dim = n * 3;
 
     // Hoisted once for all three phases below (convergence_check, line_search,
@@ -208,7 +209,8 @@ void CG::launch(const cpu::LaunchContext& ctx)
     AccReal* __restrict sp_fx = f.span(kAtom_fx);
     AccReal* __restrict sp_fy = f.span(kAtom_fy);
     AccReal* __restrict sp_fz = f.span(kAtom_fz);
-    const internal::TrialRows rows{n, fixed, sp_x, sp_y, sp_z, sp_fx, sp_fy, sp_fz};
+    const internal::TrialRows rows{n,     nullptr, sp_x,  sp_y, sp_z,
+                                   sp_fx, sp_fy,   sp_fz, axes, axes ? f.span(kAtom_image).data() : nullptr};
     require_finite_forces(ctx, sp_fx, sp_fy, sp_fz);
 
     // Capacity growth is the one legal re-allocation point.
@@ -238,7 +240,7 @@ void CG::launch(const cpu::LaunchContext& ctx)
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
         const double* previous = step_ > 0 && x_prev_valid_ ? x_prev_.data() : nullptr;
-        const auto rec = internal::measure_step(ctx, step_, mobile_, previous,
+        const auto rec = internal::measure_step(ctx, step_, mask_, previous,
                                                 trace_.empty() ? std::nullopt : std::optional(energy_prev_));
         trace_.push_back(rec);
         max_force_ = rec.max_force;

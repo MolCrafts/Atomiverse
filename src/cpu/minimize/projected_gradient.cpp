@@ -36,6 +36,9 @@ std::vector<DefaultBinding> ProjectedGradient::default_bindings() const
 
 void ProjectedGradient::build(const BuildContext& ctx)
 {
+    if (ctx.frame.blocks.contains("fixed_axes"))
+        throw std::invalid_argument(
+            "ProjectedGradient cannot preserve fixed_axes. Use fixed-cell Cartesian minimization.");
     auto& f = ctx.frame;
     if (ctx.runtime.mpi_size != 1)
         throw std::invalid_argument("ProjectedGradient requires a single rank");

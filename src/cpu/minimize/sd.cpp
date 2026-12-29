@@ -20,13 +20,14 @@ SteepestDescent::SteepestDescent(double alpha, std::optional<double> max_step) :
 void SteepestDescent::build(const BuildContext& ctx)
 {
     auto& f = ctx.frame;
-    mobile_ = internal::mobile_count(f, multi_rank_dd(ctx.runtime));
-    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
+    mask_.build(ctx.frame, ctx.runtime.mpi_size > 1 || multi_rank_dd(ctx.runtime));
+    mask_.require_independent_wrapping(f);
+    const auto* axes = mask_.data();
     const StorageReal* mass = f.span(kAtom_mass);
     bool invalid = false;
     for (int i = 0; i < owned_count(ctx); ++i)
     {
-        if (fixed && fixed[i])
+        if (axes && axes[i] == 7)
             continue;
         if (!std::isfinite(mass[i]) || mass[i] <= 0)
         {
@@ -45,7 +46,7 @@ void SteepestDescent::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
+    const auto* axes = mask_.data();
     const AccReal* fx = f.span(kAtom_fx);
     const AccReal* fy = f.span(kAtom_fy);
     const AccReal* fz = f.span(kAtom_fz);
@@ -55,11 +56,11 @@ void SteepestDescent::launch(const LaunchContext& ctx)
     {
         double sum2 = 0;
         double max2 = 0;
-        force_norms_local(fx, fy, fz, n, sum2, max2, fixed);
-        double sums[] = {sum2, static_cast<double>(mobile_.value_or(n))};
+        force_norms_local(fx, fy, fz, n, sum2, max2, nullptr, axes);
+        double sums[] = {sum2, static_cast<double>(mask_.free_count(n))};
         global_sum(ctx, sums, 2);
         metrics_.max_force = std::sqrt(global_max(ctx, max2));
-        metrics_.rms_force = std::sqrt(sums[0] / (3 * std::max(1., sums[1])));
+        metrics_.rms_force = std::sqrt(sums[0] / std::max(1., sums[1]));
         const double energy = f.meta.get(kEnergy);
         metrics_.energy_change = measured_ ? std::abs(energy - metrics_.energy) : 1e30;
         metrics_.energy = energy;
@@ -81,12 +82,13 @@ void SteepestDescent::launch(const LaunchContext& ctx)
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
     {
-        if (fixed && fixed[i])
+        const int bits = axes ? axes[i] : 0;
+        if (bits == 7)
             continue;
         double scale = impulse / mass[i];
-        double dx = fx[i];
-        double dy = fy[i];
-        double dz = fz[i];
+        double dx = bits & 1 ? 0 : fx[i];
+        double dy = bits & 2 ? 0 : fy[i];
+        double dz = bits & 4 ? 0 : fz[i];
         if (limit > 0)
         {
             // Bound the largest component before forming the displacement.
@@ -114,10 +116,24 @@ void SteepestDescent::launch(const LaunchContext& ctx)
         double px = x[i] + scale * dx;
         double py = y[i] + scale * dy;
         double pz = z[i] + scale * dz;
-        f.box.wrap_into(px, py, pz, image + std::ptrdiff_t{3} * i);
-        x[i] = px;
-        y[i] = py;
-        z[i] = pz;
+        auto* row = image + std::ptrdiff_t{3} * i;
+        ImageInt next[3] = {row[0], row[1], row[2]};
+        f.box.wrap_into(px, py, pz, next);
+        if (!(bits & 1))
+        {
+            x[i] = px;
+            row[0] = next[0];
+        }
+        if (!(bits & 2))
+        {
+            y[i] = py;
+            row[1] = next[1];
+        }
+        if (!(bits & 4))
+        {
+            z[i] = pz;
+            row[2] = next[2];
+        }
     }
 }
 } // namespace ATV::cpu::minimizer

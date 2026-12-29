@@ -35,6 +35,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -52,9 +53,9 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/driver/driver.h"
-#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/minimize/internal/search_axes.h"
 #ifdef ATV_HAS_MOLPY
-#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
+#include "atomiverse/cpu/minimize/internal/search_frame.h"
 #endif
 
 namespace ATV::cpu::minimizer
@@ -111,8 +112,7 @@ class Minimize : public Driver<ATV::minimizer::Phase>
 #ifdef ATV_HAS_MOLPY
     BigInt run(molrs::FrameRef& frame, BigInt max_iter)
     {
-        cpu::Frame work = cpu::internal::materialize(frame, cpu::internal::EmptyHost::reject, std::move(import_index_),
-                                                     this->units().name(), {}, cpu::internal::FixedAtoms::import_mask);
+        cpu::Frame work = internal::import_search_frame(frame, std::move(import_index_), this->units().name());
         const BigInt iters = run(work, max_iter);
         cpu::to_molpy(work, frame);
         import_index_ = std::move(work.meta.get(kTagIndex));
@@ -213,10 +213,16 @@ class Minimize : public Driver<ATV::minimizer::Phase>
             throw std::invalid_argument("Minimize iteration budget must be nonnegative");
         // Neighbor rebuilds wrap owned rows before force evaluation. Reject
         // anchors that would change coordinates or image at that boundary.
-        if (frame.has("atoms", "fixed") && this->scan_pending_infra_().has_neighbor_list)
+        if ((frame.has("atoms", "fixed") || frame.blocks.contains("fixed_axes")) &&
+            this->scan_pending_infra_().has_neighbor_list)
         {
-            internal::mobile_count(frame, false);
-            const auto fixed = frame.span(internal::kAtomFixed);
+            internal::SearchAxes mask;
+            mask.build(frame, false);
+            mask.require_independent_wrapping(frame);
+            const auto* fixed = mask.data();
+            const auto changed = [](StorageReal before, StorageReal after) {
+                return std::memcmp(&before, &after, sizeof(before)) != 0;
+            };
             const auto x = frame.span(kAtom_x);
             const auto y = frame.span(kAtom_y);
             const auto z = frame.span(kAtom_z);
@@ -228,9 +234,10 @@ class Minimize : public Driver<ATV::minimizer::Phase>
                 double b = y[i];
                 double c = z[i];
                 frame.box.wrap_into(a, b, c, nullptr);
-                if (a != x[i] || b != y[i] || c != z[i])
+                if (((fixed[i] & 1) && changed(x[i], a)) || ((fixed[i] & 2) && changed(y[i], b)) ||
+                    ((fixed[i] & 4) && changed(z[i], c)))
                 {
-                    throw std::invalid_argument("Neighbor rebuild would move atoms.fixed. Supply "
+                    throw std::invalid_argument("Neighbor rebuild would move atoms.fixed or fixed_axes. Supply "
                                                 "anchors invariant under box wrapping.");
                 }
             }

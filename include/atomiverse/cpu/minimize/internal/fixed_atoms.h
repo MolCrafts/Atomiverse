@@ -1,8 +1,10 @@
 #pragma once
 
 #include "atomiverse/core/fixed_atoms.h"
+#include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
+#include <algorithm>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -39,7 +41,9 @@ inline std::optional<int> mobile_count(const Frame& f, bool migrating)
 struct FixedReactions
 {
     std::vector<double> force;
+    std::vector<ImageInt> images;
     MetaF64x6 stress{};
+    std::array<double, std::size(kEnergyAccumulators)> energies{};
 };
 
 // A launch-local view. The optimizer owns the origin and direction buffers.
@@ -50,10 +54,16 @@ struct TrialRows
     StorageReal *x, *y, *z;
     AccReal *fx, *fy, *fz;
 
+    const unsigned char* axes = nullptr;
+    ImageInt* image = nullptr;
+
+    [[nodiscard]] int locks(int i) const { return axes ? axes[i] : (fixed && fixed[i] ? 7 : 0); }
+
     void capture(double* pos, double* grad, FixedReactions& saved, const Frame& frame) const
     {
-        if (fixed)
-            saved.stress = frame.meta.get(kStress);
+        saved.stress = frame.meta.get(kStress);
+        for (std::size_t i = 0; i < saved.energies.size(); ++i)
+            saved.energies[i] = frame.meta.get(*kEnergyAccumulators[i]);
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
         {
@@ -61,45 +71,58 @@ struct TrialRows
             pos[j] = x[i];
             pos[j + 1] = y[i];
             pos[j + 2] = z[i];
-            if (fixed && fixed[i])
+            if (image)
+                std::copy_n(image + j, 3, saved.images.data() + j);
+            const int bits = locks(i);
+            if (bits)
             {
                 saved.force[j] = fx[i];
                 saved.force[j + 1] = fy[i];
                 saved.force[j + 2] = fz[i];
-                grad[j] = grad[j + 1] = grad[j + 2] = 0;
             }
-            else
-            {
-                grad[j] = -fx[i];
-                grad[j + 1] = -fy[i];
-                grad[j + 2] = -fz[i];
-            }
+            grad[j] = bits & 1 ? 0 : -fx[i];
+            grad[j + 1] = bits & 2 ? 0 : -fy[i];
+            grad[j + 2] = bits & 4 ? 0 : -fz[i];
         }
     }
 
-    void move(const double* pos, const double* dir, double alpha) const
+    void move(const double* pos, const double* dir, double alpha, const ImageInt* origin_images = nullptr) const
     {
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
         {
-            if (fixed && fixed[i])
-                continue;
             const int j = 3 * i;
-            x[i] = pos[j] + alpha * dir[j];
-            y[i] = pos[j + 1] + alpha * dir[j + 1];
-            z[i] = pos[j + 2] + alpha * dir[j + 2];
+            if (image)
+                std::copy_n(origin_images + j, 3, image + j);
+            const int bits = locks(i);
+            if (!(bits & 1))
+                x[i] = pos[j] + alpha * dir[j];
+            if (!(bits & 2))
+                y[i] = pos[j + 1] + alpha * dir[j + 1];
+            if (!(bits & 4))
+                z[i] = pos[j + 2] + alpha * dir[j + 2];
         }
     }
 
     void restore(const double* pos, const double* grad, const FixedReactions& saved, Frame& frame) const
     {
-        if (fixed)
-            frame.meta.get(kStress) = saved.stress;
+        frame.meta.get(kStress) = saved.stress;
+        for (std::size_t i = 0; i < saved.energies.size(); ++i)
+            frame.meta.get(*kEnergyAccumulators[i]) = saved.energies[i];
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
         {
             const int j = 3 * i;
-            if (fixed && fixed[i])
+            if (image)
+                std::copy_n(saved.images.data() + j, 3, image + j);
+            const int bits = locks(i);
+            if (!(bits & 1))
+                x[i] = pos[j];
+            if (!(bits & 2))
+                y[i] = pos[j + 1];
+            if (!(bits & 4))
+                z[i] = pos[j + 2];
+            if (bits)
             {
                 fx[i] = saved.force[j];
                 fy[i] = saved.force[j + 1];
@@ -107,9 +130,6 @@ struct TrialRows
             }
             else
             {
-                x[i] = pos[j];
-                y[i] = pos[j + 1];
-                z[i] = pos[j + 2];
                 fx[i] = -grad[j];
                 fy[i] = -grad[j + 1];
                 fz[i] = -grad[j + 2];
@@ -120,9 +140,9 @@ struct TrialRows
 
 inline void require_unconstrained_cell(const Frame& f)
 {
-    if (f.has(kAtomFixed.block, kAtomFixed.key))
+    if (f.has(kAtomFixed.block, kAtomFixed.key) || f.blocks.contains("fixed_axes"))
     {
-        throw std::invalid_argument("Cell relaxation cannot preserve atoms.fixed. Use fixed-cell CG, "
+        throw std::invalid_argument("Cell relaxation cannot preserve atoms.fixed or fixed_axes. Use fixed-cell CG, "
                                     "LBFGS or FIRE.");
     }
 }

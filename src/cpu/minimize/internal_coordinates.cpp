@@ -146,6 +146,9 @@ BigInt InternalCoordinates::inner_iterations() const
 
 void InternalCoordinates::build(const BuildContext& ctx)
 {
+    if (ctx.frame.blocks.contains("fixed_axes"))
+        throw std::invalid_argument(
+            "InternalCoordinates cannot preserve fixed_axes. Use fixed-cell Cartesian minimization.");
     if (ctx.runtime.mpi_size > 1 || multi_rank_dd(ctx.runtime))
         throw std::invalid_argument("InternalCoordinates requires a single rank without migration");
     auto& f = ctx.frame;
@@ -307,7 +310,6 @@ void InternalCoordinates::State::aim(const LaunchContext& ctx, const internal::T
 {
     const auto& f = ctx.frame;
     rows.capture(position.data(), gradient.data(), reactions, f);
-    reactions.stress = f.meta.get(kStress);
     std::copy_n(f.span(kAtom_image).data(), images.size(), images.data());
     energy = f.meta.get(kEnergy);
     step = 0;
@@ -358,15 +360,9 @@ void InternalCoordinates::State::search(const LaunchContext& ctx, const internal
     auto& opt = ctx.runtime.opt;
     auto* image = f.span(kAtom_image).data();
     const auto& now = f.meta.get(kEnergy);
-    double saved[std::size(kEnergyAccumulators)];
-    for (size_t i = 0; i < std::size(saved); ++i)
-        saved[i] = f.meta.get(*kEnergyAccumulators[i]);
     auto restore = [&] {
         rows.restore(position.data(), gradient.data(), reactions, f);
-        f.meta.get(kStress) = reactions.stress;
         std::ranges::copy(images, image);
-        for (size_t i = 0; i < std::size(saved); ++i)
-            f.meta.get(*kEnergyAccumulators[i]) = saved[i];
     };
     // Cancellation in periodic energies can obscure a sub-ulp
     // decrease. Require descent at both ends in this regime.

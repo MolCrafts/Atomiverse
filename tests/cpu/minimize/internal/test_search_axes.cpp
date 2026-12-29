@@ -1,18 +1,18 @@
-/// @file tests/cpu/path/internal/test_search_axes.cpp
-/// @brief Unit tests of `free_axes` (cpu/path/internal/search_axes.h).
+/// @file tests/cpu/minimize/internal/test_search_axes.cpp
+/// @brief Unit tests of `free_axes` (cpu/minimize/internal/search_axes.h).
 #include <gtest/gtest.h>
 
 #include <stdexcept>
 #include <vector>
 
 #include "atomiverse/core/fixed_atoms.h"
-#include "atomiverse/cpu/path/internal/search_axes.h"
+#include "atomiverse/cpu/minimize/internal/search_axes.h"
 
 namespace
 {
 using namespace ATV;
-using cpu::path::internal::axis_columns;
-using cpu::path::internal::free_axes;
+using cpu::minimizer::internal::axis_columns;
+using cpu::minimizer::internal::free_axes;
 
 /// Atoms 7 and 2, with one `fixed_axes` row for @p tag that freezes y.
 cpu::Frame masked(int tag, int y = 1)

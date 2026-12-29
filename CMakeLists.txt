@@ -569,6 +569,7 @@ if(ATV_BUILD_MINIMIZER)
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
         src/cpu/minimize/projected_gradient.cpp
+        src/cpu/minimize/internal/search_axes.cpp
         src/cpu/minimize/internal_coordinates.cpp
         src/cpu/minimize/fire.cpp
         src/cpu/minimize/sd.cpp
@@ -607,7 +608,6 @@ if(ATV_BUILD_PATH)
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rpmd.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_contraction.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_modes.cpp>
-        src/cpu/path/internal/search_axes.cpp
         src/cpu/path/internal/static_forces.cpp
         src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
