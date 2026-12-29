@@ -1047,6 +1047,65 @@ writes forces and charges back in the original molpy row order. You can
 edit charges and run again on the same frame without moving types, species,
 masses or topology endpoints.
 
+## GBn implicit solvent
+
+`GbN` evaluates the original [GB-neck model](https://doi.org/10.1021/ct600085e)
+(`igb=7`) at zero salt on a single rank. It adds solvent energy and forces.
+Use the GBn screening factors for your atom types. The numbers here illustrate
+two types with opposite charges.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([12, 7], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("charge", np.array([0.4, -0.4]))
+atoms.insert("x", np.array([10.0, 13.0]))
+for axis in "yz":
+    atoms.insert(axis, np.array([10.0, 10.0]))
+frame["atoms"] = atoms
+
+gb = atv.potentials.GbN(
+    [1.5, 1.7],
+    [0.8, 0.9],
+    atv.potentials.GbN.Mode.CutoffPeriodic,
+    10.0,
+    solute=1.0,
+    solvent=78.3,
+)
+driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(10.0, 0.5))
+driver.set_evaluator(gb).run(frame)
+print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
+print(dict(zip(gb.radius_tags, gb.born_radii)))
+```
+
+Each zero-based `type_id` indexes an intrinsic radius from 1 to 2 Å
+inclusive and a positive dimensionless screening factor. Supply radii and
+cutoffs in run lengths. Each atom screens its neighbors, including neutral
+atoms and bonded pairs. The neck correction interpolates the 0.05 Å grid
+in both radii, with the screening atom along rows and the screened atom
+along columns. Reversing a pair can change the correction.
+
+Mount a half neighbor list in every mode. For the default `Mode.NoCutoff`,
+leave the solvent cutoff at zero and choose a list reach greater than the
+largest separation in the unwrapped solute. For `Mode.CutoffNonPeriodic`
+or `Mode.CutoffPeriodic`, the list cutoff must cover the solvent cutoff
+before adding skin. Both modes omit pairs at and beyond the cutoff from
+screening and energy. Only the polar pair energy is shifted. Periodic mode
+uses minimum images and requires cell widths at least twice the cutoff.
+
+Use distinct positions, unique tags and finite charges in elementary
+charge units. Relative permittivities default to the values shown.
+The ACE coefficient `gamma` defaults to 28.3919551/(4π) kJ/mol/nm².
+Set `gamma=0` for polar solvation alone. Energies and Born radii use
+run units. Match radii to atoms by tag after each evaluation.
+
 ## Force fields from molpy
 
 molpy composes a force field from LAMMPS-standard styles
@@ -1516,6 +1575,15 @@ means more beta than alpha
 electrons on that atom. Mulliken populations depend on the basis set, so
 compare results at the same basis and geometry.
 
+### Hirshfeld charges
+
+With a sampled electron density, use
+`atv.scf.hirshfeld_charge(frame, rho, origin, lengths, beta)` to obtain
+one net charge per atom without an SCF solve. The charges preserve the
+electron count on the supplied grid, including any loss from truncating
+the density. See the [Gaussian proatom example](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid)
+for the array layout, grid units and species exponents.
+
 ### Spin-conserving UHF excitations
 
 After `mf.calc_energy(frame)` converges a UHF reference, call
@@ -1812,23 +1880,52 @@ Choose one fixed-cell optimizer.
 | --- | --- | --- |
 | `LBFGS(memory, alpha0, max_ls)` | quasi-Newton with a line search | the default; fastest near a minimum |
 | `CG(alpha0)` | Polak-Ribière⁺ conjugate gradient | low memory, or L-BFGS curvature keeps getting discarded |
-| `CG(alpha0, fixed_fletcher_reeves=True)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
+| `CG(alpha0, formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
 | `SteepestDescent(alpha, device=…, max_step=None)` | mass-weighted fixed step | you want to bound each atom’s move independently |
 | `FIRE(dt0, dt_max, …)` | damped dynamics, no line search | far from the minimum, or the force source is noisy |
 | `InternalCoordinates(inverse_curvature, max_step)` | descent in bonds, angles and torsions | a bonded molecule on CUDA; see [Methods](methods.md#minimizing-in-molecular-coordinates) |
 
-When an `LBFGS` or `CG` line search finds no lower energy within its trial
-budget, the optimizer drops its curvature history (CG restarts) and searches
-once more along steepest descent from the same geometry. If that fails too,
-the run stops at the last accepted geometry with `converged == False` and
-`stop_reason` `"lbfgs_line_search_failed"` / `"cg_line_search_failed"`. Only an evaluator error during a trial is an exception.
+Choose the direction and the step independently. The following example
+constructs Fletcher–Reeves with backtracking and L-BFGS with a tighter
+curvature test. Read the selections back as attributes of the optimizer.
 
-`memory` and `max_ls` are counts; `alpha0` is a step size in Å²/eV for `LBFGS`
-and `CG` — the displacement per unit force of a fixed step — but a dimensionless
-velocity-mixing fraction for `FIRE`, whose own step scale is the
-pseudo-timestep `dt0` / `dt_max`. `FIRE` integrates with unit mass and no unit
-factor (`v += dt·F`, `Δx = dt·v`), so `dt²` is likewise a displacement per
-unit force; it is not a time in the run's units.
+```python
+import atomiverse as atv
+
+m = atv.minimizer
+cg = m.CG(formula=m.CGFormula.fletcher_reeves, line_search=m.LineSearchMode.armijo)
+qn = m.LBFGS(5, 0.01, 12, line_search=m.LineSearchMode.strong_wolfe, c2=0.5)
+assert cg.line_search == m.LineSearchMode.armijo and qn.max_ls == 12
+```
+
+Both searches use `c1=1e-4` for sufficient decrease, `max_step=0.2` in the
+run's length unit for the largest displacement component, and
+`min_alpha=1e-8` for the minimum Armijo multiplier. Strong Wolfe also
+checks curvature with `c2=0.1` for CG or `0.9` for L-BFGS. Choose
+`0 < c1 < c2 < 1`. Omit `c2` with Armijo and all four search keywords
+with `LineSearchMode.fixed`. Fixed CG has no displacement cap. Fixed
+L-BFGS limits each component to 0.1 in the run's length unit.
+
+CG allows 20 trials per search. L-BFGS defaults to `memory=5` and
+`max_ls=10` trials. Strong Wolfe can keep an evaluated endpoint that
+satisfies sufficient decrease if curvature is unreachable. If no trial
+qualifies, the optimizer restores the origin, clears history and tries once
+along the force unless that was already the direction. Exhaustion restores
+coordinates, energy and forces, leaves `converged` false and reports
+`lbfgs_line_search_failed` or `cg_line_search_failed`.
+
+For `CG` and `LBFGS`, `alpha0` sets the displacement per unit force of a
+fixed step (Å²/eV in metal units). Both constructors require a finite,
+positive `alpha0` in every mode, even when a line search chooses the step.
+If supplied, `max_step` and `min_alpha` must also be finite and positive.
+`LBFGS` requires positive integers for `memory` and `max_ls` even with
+fixed steps. Out-of-range values raise `ValueError` at construction.
+
+For `FIRE`, `alpha0` is a dimensionless velocity-mixing fraction.
+The pseudo-timestep `dt0` / `dt_max` sets the step scale. `FIRE` integrates
+with unit mass and no unit factor (`v += dt·F`, `Δx = dt·v`). Here `dt²`
+represents displacement per unit force. The pseudo-timestep has no direct
+interpretation as elapsed time in the run's units.
 
 Tolerances are **not** an optimizer argument. An optimizer publishes force /
 displacement / energy metrics and a *criterion* judges them, which is what
@@ -1891,16 +1988,16 @@ For **fixed-step Fletcher–Reeves**, run locally without the MPI launcher. Each
 weighted by the ratio of successive squared force norms. An uphill or
 flat direction restarts along the force. The update uses `alpha0` directly
 (Å²/eV in metal units), without a line search or displacement cap. Reduce
-it if the energy rises. Omitting the keyword keeps Polak–Ribière⁺ with a
+it if the energy rises. Omitting both keywords keeps Polak–Ribière⁺ with a
 strong Wolfe line search.
 
 This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
 toward the other on the first step. To run the same exact check on a double-precision GPU build,
 change the driver to `atv.minimizer.Minimize(device="cuda", units="metal")`. Keep the
-same harmonic bond coefficients and pass `fixed_fletcher_reeves=True`.
+same harmonic bond coefficients and optimizer settings.
 
-On CUDA the optimizer decides which evaluators fit. `LBFGS` and `CG` with its
-line search take `bond.Harmonic` and `pair.LJCut`. `FIRE`, fixed-step `CG`,
+On CUDA use the default strong Wolfe settings with `LBFGS` or Polak–Ribière⁺
+`CG`. Both take `bond.Harmonic` and `pair.LJCut`. `FIRE`, fixed-step `CG`,
 `AnisotropicCellRelax` and `JointIsotropicRelax` take harmonic bonds only.
 Electronic evaluators such as AM1 need `SteepestDescent`. A combination outside
 this list raises `ValueError` at the second setter, whichever component you
@@ -1928,7 +2025,13 @@ for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
 frame["bonds"] = bonds
 
 opt = atv.minimizer.Minimize(device="cpu", units="metal")
-opt.set_optimizer(atv.minimizer.CG(alpha0=0.25, fixed_fletcher_reeves=True))
+opt.set_optimizer(
+    atv.minimizer.CG(
+        alpha0=0.25,
+        formula=atv.minimizer.CGFormula.fletcher_reeves,
+        line_search=atv.minimizer.LineSearchMode.fixed,
+    )
+)
 opt.set_evaluator(Harmonic([0.25], [8.0]))
 opt.run(frame, 1)
 np.testing.assert_array_equal(frame["atoms"]["x"], [15.25, 24.75])
@@ -2136,8 +2239,9 @@ iterations generously and check `result.converged`.
 
 The multi-rank MPI launcher sends the configuration to the workers on
 every `run()`. Its payload supports `atv.potentials.pair.LJCut`, `NeighborList` and the
-cell relaxers, LBFGS, FIRE and default CG.
-Steepest descent, fixed Fletcher–Reeves and unsupported evaluators raise `RuntimeError`
+cell relaxers, FIRE, and LBFGS or Polak–Ribière⁺ CG with the default strong
+Wolfe settings. Explicit defaults work too. Custom searches, fixed steps,
+Fletcher–Reeves, steepest descent and unsupported evaluators raise `RuntimeError`
 naming the components. Run these configurations locally. Before the first
 run, `opt.set_optimizer(CG())` replaces fixed-step CG and restores launcher
 support if the other components are supported. A rejected optimizer change
@@ -2748,6 +2852,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.WCA(epsilon, sigma)` | Purely repulsive LJ, cut and shifted at `2^(1/6)·σ` — the cutoff is **derived**, not an argument. `epsilon` [eV], `sigma` [Å] |
 | `set_evaluator` | `pair.Dpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD — a *thermostat* as well as a potential, so install it instead of one; stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·ps/Å²], `temperature` [K], `cutoff` [Å], `dt` [ps] and must equal the integrator's |
 | `set_evaluator` | `bond.Harmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
+| `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear energy and torque lookup. |
@@ -3538,6 +3643,53 @@ each grid interval, including the last to the first. The torque can
 therefore differ from the negative slope of the reported energy.
 Collinear triples with undefined torsion contribute zero. The table adds
 no endpoint pair interaction.
+
+#### Bonds harmonic in squared distance
+
+Use `atv.potentials.bond.SquaredDistance(K, r0)` in `Evaluate` or `MD` for
+$E = K(r^2-r_0^2)^2$. If your force field gives $k(r^2-r_0^2)^2/4$,
+pass `K = k/4`. In the run's units, `K` has dimensions of energy divided
+by length to the fourth power and `r0` is a nonnegative length. Supply
+finite, nonempty lists of equal length. Each bond's `type_id` indexes
+both lists directly. For types starting at 1, pad index 0 in both lists.
+The read-only properties `K` and `r0` return copies of the supplied lists.
+Editing a copy leaves the bond parameters unchanged.
+
+Each row in the bonds block connects two atom rows once. The evaluator
+uses the nearest periodic image with no radial cutoff. At equilibrium
+the energy and force vanish. At coincidence the energy is $K r_0^4$
+and the force is zero. Setting `r0` to zero gives a pure quartic bond.
+Start a new run if the topology outgrows the initial bond storage.
+
+Here the two atoms are 1.5 length units apart across the periodic boundary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.5, 11.0]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.Evaluate(device="cpu", units="lj")
+bond = atv.potentials.bond.SquaredDistance(K=[2.0], r0=[1.0])
+print(bond.K, bond.r0)  # [2.0] [1.0]
+driver.set_evaluator(bond)
+driver.run(frame)
+print(frame.meta["energy_bond"])  # 3.125
+print(np.asarray(frame["atoms"]["fx"]))  # [-15.  15.]
+```
 
 #### Morse bonds
 
@@ -4686,8 +4838,10 @@ python examples/python/am1_ch4.py
 AM1-BCC charges with `atomiverse.semiempirical.AM1BCCCharges` (needs the `am1`
 module) and writes `ethanol.mol2` / `ethanol.frcmod` to the working directory.
 
-`cantilever.py` solves a loaded beam with four finite elements and compares the
-deflection with beam theory. It needs the `fem` module.
+`cantilever.py` compares standard and enhanced eight-node hexahedra, quadratic
+hexahedra and two tetrahedral elements. A transverse end force bends and
+shears the beam, so the reference deflection includes both effects. The
+example needs the `fem` module.
 
 ## Next steps
 

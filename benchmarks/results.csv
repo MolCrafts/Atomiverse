@@ -65,6 +65,7 @@ gpw.si-kpoints,cpu,8 atoms,,,,CP2K,,1.19,,2026-12-28
 gpw.smearing,cpu,,,,,CP2K,,1.05,,2026-12-28
 gpw.stress,cpu,24 atoms,,,,CP2K,,5.99,,2026-12-28
 gpw.uks,cpu,,,,,CP2K,,2.86,,2026-12-28
+md.gb-n,cpu,"50,653 atoms, periodic GBn with ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.265577,OpenMM 8.6.1.dev-b399af4 CPU,1.21376,4.57,bfb9b5c91,2026-12-29
 md.gb-obc1,cpu,,,,,OpenMM,,3.53,,2026-12-27
 md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27
 md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
@@ -129,7 +130,6 @@ scf.fci,cuda,5 atoms,,,,PySCF,,15.91,,2026-12-27
 scf.g0w0,cpu,11 waters,,,,PySCF,,2.58,,2026-12-27
 scf.ghf,cpu,73 atoms,8,,,PySCF 2.15.1,,1.15,,2026-12-27
 scf.hf-damping,cpu,16 waters,,,,PySCF 2.15.1,,1.54,,2026-12-27
-scf.hf-diis,cpu,16 waters,,,,PySCF,,2.20,,2026-12-27
 scf.hf-ecp,cpu,12 atoms,,,,PySCF 2.15.1,,1.40,,2026-12-27
 scf.hf-level-shift,cpu,30 atoms,,,,PySCF,,1.13,,2026-12-27
 scf.hf-stability,cpu,32 waters,,,,PySCF,,4.12,,2026-12-27
@@ -194,3 +194,5 @@ semiempirical.xtb-bomd,cpu,,,,,xtb,,1.08,,2026-12-27
 vibration.hessian-lj,cuda,"1,000 atoms",,,,OpenMM,,54.83,,2026-12-27
 md.pair-table-spline,cpu,"50653 atoms, binary liquid, 2048 RSQ nodes",1,AMD EPYC 9655 96-Core Processor,0.0230261,LAMMPS 2025.7.22.4.0,0.0478639,2.08,87101b42f,2026-12-29
 semiempirical.gfn0-spin,cpu,"C960H1921 terminal doublet (2881 atoms), 0 K GFN0 forces, accuracy 1",1,AMD EPYC 9655 96-Core Processor,54.8575,xtb 6.8.0,87.8284,1.60,a1dff3447,2026-12-29
+component.bond.squared-distance,cpu,"46,656 atoms, 23,328 dimers, 2000 steps, density 0.8, K=2, r0=1, dt=1e-5, cutoff 2.5, skin 0.3",1,AMD EPYC 9655 96-Core Processor,0.184303,LAMMPS 22 Jul 2025 Update 4,0.22734,1.23,67cd2d257,2026-12-29
+scf.hf-diis,cpu,"88 waters, STO-3G, second oxygen z +0.0001 Bohr",1,AMD EPYC 9655 96-Core Processor,16.8723,PySCF 2.15.1,86.0292,5.10,dc669ba39,2026-12-29

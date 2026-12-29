@@ -54,6 +54,7 @@ gpw.si-kpoints,dft/k-point-rks,CP2K,
 gpw.smearing,dft/metallic-smearing,CP2K,
 gpw.stress,dft/periodic-cell-stress,CP2K,
 gpw.uks,dft/γ-k-point-uks,CP2K,
+md.gb-n,multiscale/gbn-generalized-born-with-ace,OpenMM,--size 37 --threads 1
 md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
@@ -110,7 +111,6 @@ scf.fci,post-hf/fci-determinant-driven,PySCF,
 scf.g0w0,excited-states/g0w0-spectral,PySCF,
 scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,
 scf.hf-damping,hartree-fock/linear-damping,PySCF,
-scf.hf-diis,hartree-fock/diis,PySCF,
 scf.hf-ecp,hartree-fock/effective-core-potentials,PySCF,
 scf.hf-level-shift,hartree-fock/level-shift,PySCF,
 scf.hf-stability,hartree-fock/hf-stability-analysis,PySCF,
@@ -168,3 +168,5 @@ semiempirical.xtb-bomd,molecular-dynamics/dftb-xtb-md,xtb,
 vibration.hessian-lj,molecular-dynamics/fd-hessian-cpu-vib-hessian-cuda-vib-hessian,OpenMM,
 md.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline,LAMMPS,--threads 1
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells,xtb,--size 960 --threads 1
+component.bond.squared-distance,force-fields/harmonic-bond-in-squared-distance,LAMMPS,--size 36 --steps 2000 --threads 1
+scf.hf-diis,hartree-fock/diis,PySCF,--size 88 --variant plus --threads 1

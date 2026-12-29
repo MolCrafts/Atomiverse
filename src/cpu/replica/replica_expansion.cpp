@@ -1,18 +1,21 @@
 /// @file cpu/replica/replica_expansion.cpp
-/// @brief LinearInterpolation / IdentityReplication — the two expansions.
+/// @brief Band and identity expansions.
 
 #include "atomiverse/cpu/replica/replica_expansion.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/replica/internal/band_rows.h"
+#include "atomiverse/cpu/replica/internal/prescribed_band.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
 namespace ATV::cpu
@@ -159,10 +162,12 @@ std::vector<Replica> LinearInterpolation::expand(const cpu::Frame& initial) cons
     return replicas;
 }
 
-void LinearInterpolation::collapse(const std::vector<Replica>& replicas, cpu::Frame& out) const
+namespace
+{
+void collapse_highest(const std::vector<Replica>& replicas, Frame& out)
 {
     if (replicas.empty())
-        throw std::logic_error("LinearInterpolation::collapse: no replicas");
+        throw std::logic_error("Cannot collapse an empty band");
 
     int best = 0;
     for (int i = 1; i < static_cast<int>(replicas.size()); ++i)
@@ -186,6 +191,70 @@ void LinearInterpolation::collapse(const std::vector<Replica>& replicas, cpu::Fr
         out_z[i] = sad_z[i];
     }
     out.meta.copy_serializable_from(saddle.meta);
+}
+
+} // namespace
+
+void LinearInterpolation::collapse(const std::vector<Replica>& replicas, Frame& out) const
+{
+    collapse_highest(replicas, out);
+}
+
+internal::PrescribedBand::PrescribedBand(const Frame& initial, std::span<const Frame> tail) : tail_(tail)
+{
+    if (tail.size() < 2 || tail.size() >= std::numeric_limits<int>::max())
+        throw std::invalid_argument("PrescribedBand requires interior images followed by the final image");
+    const int n = initial.nlocal();
+    if (n <= 0 || n_replicas() > std::numeric_limits<int>::max() / 3 / n)
+        throw std::invalid_argument("PrescribedBand requires a nonempty system within band capacity");
+    for (std::size_t i = 0; i < tail_.size(); ++i)
+    {
+        const auto& previous = i == 0 ? initial : tail_[i - 1];
+        const auto& current = tail_[i];
+        if (current.nlocal() != n)
+        {
+            throw std::invalid_argument("PrescribedBand image " + std::to_string(i + 1) +
+                                        " has a different atom count");
+        }
+        bool same = true;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const auto* x = current.span(key).data();
+            if (!std::equal(x, x + n, previous.span(key).data()))
+            {
+                same = false;
+                break;
+            }
+        }
+        if (same)
+        {
+            throw std::invalid_argument("PrescribedBand images " + std::to_string(i) + " and " + std::to_string(i + 1) +
+                                        " coincide");
+        }
+    }
+}
+
+std::vector<Replica> internal::PrescribedBand::expand(const Frame& initial) const
+{
+    std::vector<Replica> replicas;
+    replicas.reserve(n_replicas());
+    replicas.push_back({initial, 0.0});
+    BandRows rows;
+    for (const auto& image : tail_)
+    {
+        // Check each supplied mask before the initial Frame supplies the shared columns.
+        rows.build(initial, image);
+        const double t = static_cast<double>(replicas.size()) / static_cast<double>(tail_.size());
+        auto& replica = replicas.emplace_back(initial, t);
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            std::copy_n(image.span(key).data(), initial.nlocal(), replica.frame.span(key).data());
+    }
+    return replicas;
+}
+
+void internal::PrescribedBand::collapse(const std::vector<Replica>& replicas, Frame& out) const
+{
+    collapse_highest(replicas, out);
 }
 
 IdentityReplication::IdentityReplication(std::vector<double> parameters) : parameters_(std::move(parameters))

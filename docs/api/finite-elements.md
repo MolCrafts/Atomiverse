@@ -49,7 +49,11 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::QuadraticTetrahedron
 
+::: ATV::cpu::fem::HexahedronStrain
+
 ::: ATV::cpu::fem::LinearHexahedron
+
+::: ATV::cpu::fem::LinearHexahedron::strain
 
 ::: ATV::cpu::fem::QuadraticHexahedron
 

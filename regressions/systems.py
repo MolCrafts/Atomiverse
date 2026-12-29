@@ -129,6 +129,28 @@ def silicon() -> System:
     return System(np.full(len(xyz), 14), _jiggled(xyz, 0.1), np.eye(3) * 2 * 5.431, "metal")
 
 
+def oxygen_cage() -> System:
+    """A distorted Si cage with an oxygen near a periodic face, in Å."""
+    xyz = np.array(
+        [
+            [0, 0, 0],
+            [1.52, 0.1, -0.2],
+            [-1.87, 0.08, 0.12],
+            [0.15, 1.7, 0.21],
+            [-0.3, -1.55, -0.12],
+            [0.21, 0.15, 1.63],
+            [-0.13, 0.18, -1.75],
+        ]
+    )
+    return System(
+        np.array([8] + [14] * 6),
+        (xyz + np.array([0.5, 5, 5])) % 10,
+        10 * np.eye(3),
+        "metal",
+        types=np.array([0] + [1] * 6),
+    )
+
+
 def salt() -> System:
     xyz = _lattice(2, np.vstack([_FCC, _FCC + np.array([0.5, 0, 0])])) * 5.64
     numbers = np.tile([11] * 4 + [17] * 4, 8)
@@ -170,6 +192,15 @@ def branched_chain() -> System:
 def water() -> System:
     """One molecule without symmetry, away from the minimum."""
     return System(np.array([8, 1, 1]), np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]]))
+
+
+def displaced_water_chain() -> System:
+    """Eight parallel waters, with the second oxygen moved by +1e-4 Bohr along z."""
+    xyz = np.array(
+        [(4.0 * j, y, z) for j in range(8) for y, z in ((0.0, 0.1173), (0.7572, -0.4692), (-0.7572, -0.4692))]
+    )
+    xyz[3, 2] += 1e-4 / 1.8897261245650618
+    return System(np.array([8, 1, 1] * 8), xyz)
 
 
 def polar_water() -> System:

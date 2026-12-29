@@ -24,6 +24,7 @@ montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.rmsd-metadynamics,sampling/well-tempered-metad-1d
+path.neb-initial-band,optimization/neb-prescribed-initial-band
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
@@ -91,3 +92,12 @@ semiempirical.pm3,semiempirical/pm3
 semiempirical.rm1,semiempirical/rm1
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells
+fem.enhanced-hex8,finite-elements/linear-hexahedron-8-nodes
+potentials.born-solvent-gbn,multiscale/gbn-generalized-born-with-ace
+semiempirical.td-dftb-kpoints,semiempirical/td-dftb
+potentials.bond-squared-distance,force-fields/harmonic-bond-in-squared-distance
+potentials.daim,electrodes/aim-daim
+scf.rhf-cdiis,hartree-fock/diis
+minimizer.fletcher-reeves,optimization/fletcher-reeves-cg
+minimizer.lbfgs,optimization/l-bfgs
+minimizer.polak-ribiere,optimization/polak-ribière-cg

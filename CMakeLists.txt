@@ -399,6 +399,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp
         src/cpu/semiempirical/td_dftb2.cpp
+        src/cpu/semiempirical/td_dftb2_kmesh.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
@@ -540,6 +541,7 @@ if(ATV_BUILD_FEM)
     list(
         APPEND ATOMIVERSE_SRCS
         src/cpu/finite_element/element.cpp
+        src/cpu/finite_element/internal/enhanced_strain.cpp
         src/cpu/finite_element/weak_form.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
