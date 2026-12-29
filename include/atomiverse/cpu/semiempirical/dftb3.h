@@ -179,10 +179,10 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
   private:
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
-    void validate_derivatives_(const Frame& frame) const;
+    const std::array<double, 96>& require_derivatives_(const Frame& frame) const;
     void prepare_(Frame& frame, Runtime* host);
     void evaluate_(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, Runtime* /*host*/);
-    double molecular(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/);
+    double molecular(Frame& f, const std::array<double, 96>& derivatives, bool want_forces, bool accumulate);
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;

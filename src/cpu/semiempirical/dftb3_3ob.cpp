@@ -149,7 +149,7 @@ struct DFTB3::Molecular
     Molecular(const Molecular&) = delete;
     Molecular& operator=(const Molecular&) = delete;
 
-    double prepare_geometry(Frame& f, const DFTB3& method)
+    double prepare_geometry(Frame& f, const DFTB3& method, const std::array<double, 96>& derivatives)
     {
         const auto z = f.span(kAtom_atomic_number);
         if (bind_atoms(f) != occ || offset.back() != m)
@@ -164,7 +164,7 @@ struct DFTB3::Molecular
         const auto source_z = f.span(kAtom_z);
         for (int a = 0; a < n; ++a)
         {
-            du[a] = (*method.hubbard_du_ha_)[z[a]];
+            du[a] = derivatives[z[a]];
             x[a] = source_x[a] * to_angstrom * units::kAngstromInBohr;
             y[a] = source_y[a] * to_angstrom * units::kAngstromInBohr;
             bz[a] = source_z[a] * to_angstrom * units::kAngstromInBohr;
@@ -204,9 +204,9 @@ struct DFTB3::Molecular
         return rep;
     }
 
-    std::pair<double, int> solve(Frame& f, const DFTB3& method)
+    std::pair<double, int> solve(Frame& f, const DFTB3& method, const std::array<double, 96>& derivatives)
     {
-        const double rep = prepare_geometry(f, method);
+        const double rep = prepare_geometry(f, method, derivatives);
         const auto iterations = driver.run_nested(host->context(), host->frame(), method.max_iter());
         return {rep, static_cast<int>(iterations)};
     }
@@ -247,11 +247,9 @@ void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
     if (sk_set_ != DftbSkSet::ThreeOb)
         return;
-    if (boundary_ == DftbBoundary::lattice)
-        validate_derivatives_(frame);
     workspace_ = std::make_shared<Molecular>(frame, host, mix_beta(), boundary_, true);
     if (workspace_->lattice)
-        workspace_->prepare_geometry(frame, *this);
+        workspace_->prepare_geometry(frame, *this, require_derivatives_(frame));
 }
 
 void DFTB3::destroy(const DestroyContext& ctx)
@@ -261,7 +259,7 @@ void DFTB3::destroy(const DestroyContext& ctx)
     workspace_.reset();
 }
 
-double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
+double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, bool want_forces, bool accumulate)
 {
     std::optional<Molecular> local;
     if (!accumulate)
@@ -273,7 +271,7 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
         throw std::logic_error("DFTB3: build before molecular launch");
     }
     auto& w = local ? *local : *workspace_;
-    const auto [rep, iterations] = w.solve(f, *this);
+    const auto [rep, iterations] = w.solve(f, *this, derivatives);
     mutable_scc_iterations_() = iterations;
     scc_residual_ = w.residual;
     w.require_convergence();
@@ -290,14 +288,14 @@ TdDftbResult DFTB3::td_casida(const Frame& frame, int n_states, int n_occ_window
 {
     if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB3::td_casida requires a ThreeOb cluster");
-    validate_derivatives_(frame);
+    const auto& derivatives = require_derivatives_(frame);
     Frame whole = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
     const cpu::internal::OpenPositions open(whole);
     Molecular w(whole, nullptr, mix_beta(), boundary_, false);
     TdDftbResult out;
     out.n_atoms = w.n;
     internal::select_casida_pairs(out, n_states, w.occ, w.m, n_occ_window, n_virt_window);
-    w.solve(whole, *this);
+    w.solve(whole, *this, derivatives);
     w.require_convergence();
     auto kernel = w.kernel.molecular_hessian(w.q);
     for (double& value : kernel)
