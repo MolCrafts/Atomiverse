@@ -449,6 +449,37 @@ ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();
 });
+/// Neutral doublet H(2p+1) with alternating 0.74 and 1.50 Å separations.
+Frame hydrogen_doublet(int pairs)
+{
+    if (pairs > 32)
+        throw UsageError("hydrogen doublet supports 1 to 32 pairs");
+    Frame frame(2 * pairs + 1);
+    frame.box = cpu::Box::cubic(200.);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = 0;
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = (i / 2) * 2.24 + (i % 2) * 0.74;
+    }
+    return frame;
+}
+
+ATV_CALL("ueom-ea-ccsd", hydrogen_doublet, 7, {
+    const int pairs = frame.nlocal() / 2;
+    UHF hf(BasisSet::STO3G, pairs + 1, pairs, 0, 1e-11, 200);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_convergence(1e-11, 1e-8);
+    CCSD cc{hf};
+    cc.set_max_iter(200);
+    const auto result = cc.eom_ea_ccsd(frame, 4);
+    if (result.energy_ev.size() != 4 || !std::ranges::is_sorted(result.energy_ev) ||
+        !std::ranges::all_of(result.residual_norm_ha, [](double r) { return r < 1e-9; }))
+        throw std::runtime_error("Invalid attachment roots");
+    return std::accumulate(result.energy_ev.begin(), result.energy_ev.end(), 0.);
+});
 ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
     auto hf = rhf();
     CCSD cc{hf};

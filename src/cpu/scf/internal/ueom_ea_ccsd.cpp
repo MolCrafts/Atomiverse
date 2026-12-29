@@ -39,10 +39,13 @@ void UeomEa::check_count(const CCSDSolution& s, int roots)
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): explicit index permutations of the transformed Hamiltonian
 UeomEa::UeomEa(const UccsdCycle& cycle)
     : s_(cycle.solution), fov_(cycle.trivial ? s_.fov : cycle.Fme), foo_(cycle.trivial ? s_.foo : cycle.Foo),
-      fvv_(cycle.trivial ? s_.fvv : cycle.Fvv), wvvvv_(cycle.trivial ? s_.vvvv : cycle.Wabef)
+      fvv_(cycle.trivial ? s_.fvv : cycle.Fvv), wvvvv_(s_.vvvv)
 {
     const auto& s = s_;
-    const int o = s.no, v = s.nv, ov = o * v, vv = v * v;
+    const int o = s.no;
+    const int v = s.nv;
+    const int ov = o * v;
+    const int vv = v * v;
     ring_.resize(s.ovov.shape());     // [jb,me] = W_mbej
     coupling_.resize(s.ovvv.shape()); // [ie,ab] = W_abei
     if (cycle.trivial)
@@ -51,42 +54,79 @@ UeomEa::UeomEa(const UccsdCycle& cycle)
         coupling_ = -s.ovvv;
         return;
     }
-    // The amplitude update removes the orbital diagonals and uses half
-    // the Fov and tau dressings of the similarity-transformed operator.
-    for (int i = 0; i < o; ++i)
-        foo_(i, i) += s.eps_so[i];
-    for (int a = 0; a < v; ++a)
-        fvv_(a, a) += s.eps_so[o + a];
+    // The ladder packs both antisymmetric pairs and assigns the full
+    // quadratic term to the occupied block. Restore both permutations
+    // and add the virtual tau dressing once for the EOM operator.
+    int p = 0;
+    for (int a = 1; a < v; ++a)
+    {
+        for (int b = 0; b < a; ++b)
+        {
+            for (int e = 1; e < v; ++e)
+            {
+                for (int f = 0; f < e; ++f)
+                {
+                    const double w = cycle.Wabef.data()[p++];
+                    wvvvv_(a, b, e, f) = wvvvv_(b, a, f, e) = w;
+                    wvvvv_(a, b, f, e) = wvvvv_(b, a, e, f) = -w;
+                }
+            }
+        }
+    }
+    // Restore the orbital diagonals and complete the Fov dressing.
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, o, v, 0.5, fov_.data(), v, s.t1.data(), v, 1., foo_.data(),
                 o);
     cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, v, v, o, -0.5, s.t1.data(), v, fov_.data(), v, 1., fvv_.data(),
                 v);
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, vv, vv, o * o, 0.25, cycle.tau.data(), vv, s.oovv.data(), vv,
+    for (int i = 0; i < o; ++i)
+        foo_(i, i) += s.eps_so[i];
+    for (int a = 0; a < v; ++a)
+        fvv_(a, a) += s.eps_so[o + a];
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, vv, vv, o * o, 0.5, cycle.tau.data(), vv, s.oovv.data(), vv,
                 1., wvvvv_.data(), vv);
 
     // Q(me,ib) = G(mn,ef) t(ni,bf). Reuse it in both W_mbei and W_abei
     // to keep setup at sixth order, including the t1 t2 G term.
-    xt::xtensor<double, 4> pairs(s.ovov.shape()), q(s.ovov.shape());
+    xt::xtensor<double, 4> pairs(s.ovov.shape());
+    xt::xtensor<double, 4> q(s.ovov.shape());
     for (int n = 0; n < o; ++n)
+    {
         for (int f = 0; f < v; ++f)
+        {
             for (int i = 0; i < o; ++i)
+            {
                 for (int b = 0; b < v; ++b)
                     pairs(n, f, i, b) = s.t2(n, i, b, f);
+            }
+        }
+    }
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., cycle.interaction.data(), ov, pairs.data(),
                 ov, 0., q.data(), ov);
     for (int m = 0; m < o; ++m)
+    {
         for (int e = 0; e < v; ++e)
+        {
             for (int i = 0; i < o; ++i)
+            {
                 for (int b = 0; b < v; ++b)
                     q(m, e, i, b) += s.ovov(m, b, i, e);
+            }
+        }
+    }
 
     // [be,mf] [mf,ia] supplies the ovvv t2 exchange term.
-    xt::xtensor<double, 4> integrals({size_t(v), size_t(v), size_t(o), size_t(v)});
+    xt::xtensor<double, 4> integrals({s.t1.shape(1), s.t1.shape(1), s.t1.shape(0), s.t1.shape(1)});
     for (int b = 0; b < v; ++b)
+    {
         for (int e = 0; e < v; ++e)
+        {
             for (int m = 0; m < o; ++m)
+            {
                 for (int f = 0; f < v; ++f)
                     integrals(b, e, m, f) = s.ovvv(m, b, e, f);
+            }
+        }
+    }
     xt::xtensor<double, 4> exchange(integrals.shape());
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, vv, ov, ov, 1., integrals.data(), ov, pairs.data(), ov, 0.,
                 exchange.data(), ov);
@@ -110,12 +150,15 @@ UeomEa::UeomEa(const UccsdCycle& cycle)
             }
         }
     }
-    xt::xtensor<double, 4> contraction({size_t(o), size_t(o), size_t(v), size_t(o)});
+    xt::xtensor<double, 4> contraction({s.t1.shape(0), s.t1.shape(0), s.t1.shape(1), s.t1.shape(0)});
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o * o * v, o, v, 1., s.oovv.data(), v, s.t1.data(), v, 0.,
                 contraction.data(), o);
     for (int i = 0; i < o; ++i)
+    {
         for (int b = 0; b < v; ++b)
+        {
             for (int m = 0; m < o; ++m)
+            {
                 for (int e = 0; e < v; ++e)
                 {
                     double w = -q(m, e, i, b);
@@ -125,6 +168,9 @@ UeomEa::UeomEa(const UccsdCycle& cycle)
                         w += s.t1(n, b) * (s.ooov(m, n, i, e) - contraction(m, n, e, i));
                     ring_(i, b, m, e) = w;
                 }
+            }
+        }
+    }
 }
 
 UeomEa::Vector UeomEa::diagonal(const Sector& space) const
@@ -147,13 +193,25 @@ UeomEa::Vector UeomEa::diagonal(const Sector& space) const
 
 UeomEa::Vector UeomEa::apply(const Sector& space, const Vector& x) const
 {
-    const int o = s_.no, v = s_.nv, ov = o * v, vv = v * v;
-    Vector r1(v), r2(ov * v), y1(v), y2(r2.size()), tmp(r2.size()), z(o);
+    if (x.size() != space.size())
+        throw std::invalid_argument("Invalid unrestricted EOM-EA trial dimension");
+    const int o = s_.no;
+    const int v = s_.nv;
+    const int ov = o * v;
+    const int vv = v * v;
+    Vector r1(v);
+    Vector r2(static_cast<size_t>(ov) * v);
+    Vector y1(v);
+    Vector y2(r2.size());
+    Vector tmp(r2.size());
+    Vector z(o);
     for (size_t p = 0; p < space.size(); ++p)
     {
         const auto [j, a, b] = space[p];
         if (j < 0)
+        {
             r1[a] = x[p];
+        }
         else
         {
             r2[j * vv + a * v + b] = x[p];
@@ -165,7 +223,7 @@ UeomEa::Vector UeomEa::apply(const Sector& space, const Vector& x) const
     cblas_dgemv(CblasRowMajor, CblasNoTrans, o, ov * v, 0.5, s_.oovv.data(), ov * v, r2.data(), 1, 0., z.data(), 1);
     cblas_dgemv(CblasRowMajor, CblasNoTrans, v, v, 1., fvv_.data(), v, r1.data(), 1, 0., y1.data(), 1);
     cblas_dgemv(CblasRowMajor, CblasTrans, o, v, -1., s_.t1.data(), v, z.data(), 1, 1., y1.data(), 1);
-    for (int l = 0; l < o; ++l)
+    for (std::ptrdiff_t l = 0; l < o; ++l)
     {
         cblas_dgemv(CblasRowMajor, CblasNoTrans, v, v, 1., r2.data() + l * vv, v, fov_.data() + l * v, 1, 1., y1.data(),
                     1);
@@ -193,6 +251,7 @@ UeomEa::Vector UeomEa::apply(const Sector& space, const Vector& x) const
 
 EOMEACCSDResult UeomEa::solve(int roots) const
 {
+    check_count(s_, roots);
     std::vector<std::pair<double, double>> states;
     for (bool beta : {false, true})
     {

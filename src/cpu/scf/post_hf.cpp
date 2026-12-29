@@ -1390,7 +1390,9 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
         constexpr bool ip = std::is_same_v<Result, EOMIPCCSDResult>;
         int active = 0;
         if constexpr (unrestricted)
+        {
             internal::UeomEa::check_count(cycle.solution, n_states);
+        }
         else
         {
             const int pairs = ip ? cycle.no : cycle.nv;
@@ -1402,7 +1404,9 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
         const auto ground = walk_amplitudes(frame, Write::None, prior, max_iter());
         Result result;
         if constexpr (unrestricted)
+        {
             result = internal::UeomEa(cycle).solve(n_states);
+        }
         else
         {
             const auto& eps = mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha);

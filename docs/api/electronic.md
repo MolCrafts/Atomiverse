@@ -63,6 +63,11 @@ solve writes the total energy in eV to this Frame. Failure leaves its
 previous energy intact. UCCSD correlates all electrons. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
 
+For vertical electron attachment, call `cc.eom_ea_ccsd(frame, n_states=1)`.
+The result pairs ascending signed gaps in eV with normalized right residuals
+in Hartree. The [water cation example](../tutorial/methods/scf-eom-cc.md#vertical-attachment-to-an-open-shell)
+explains how the two spin channels contribute and which energy the Frame receives.
+
 ## Coupled cluster
 
 ::: ATV::cpu::scf::CCSD
