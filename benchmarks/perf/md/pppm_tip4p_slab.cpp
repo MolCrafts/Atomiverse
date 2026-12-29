@@ -34,10 +34,12 @@ ATV_PERF_CASE(
     {
         const double x = (j % side + .5) * spacing + .07 * std::sin(.61 * j);
         const double y = (j / side % side + .5) * spacing + .07 * std::cos(.73 * j);
-        const double z = 32 + (j / (side * side) - 7.5) * spacing + .09 * std::sin(.37 * j);
+        const int layer = j / (side * side);
+        const double z = 32 + (layer - 7.5) * spacing + .09 * std::sin(.37 * j);
         const double tilt = .19 + .92 * std::sin(1.37 * j);
         const double azimuth = 2.4 * j;
-        const double c = std::cos(azimuth), sn = std::sin(azimuth);
+        const double c = std::cos(azimuth);
+        const double sn = std::sin(azimuth);
         dipole += 1.04 * (along - .15) * std::sin(tilt);
         for (int k = 0; k < 3; ++k)
         {
