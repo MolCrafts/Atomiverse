@@ -44,9 +44,11 @@ ATV_PERF_CASE(s, {"md.ewald-slab-cpu", Backend::cpu, Scope::warm_e2e, "Direct sl
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_charge)[i] = 1 - 2 * (i % 2);
     }
+    cpu::NeighborList<> list{10., .5};
+    list.set_atom_sort(1, std::nullopt, false);
     cpu::Evaluate eval;
     eval.set_units("metal");
-    eval.set_neighbor(cpu::NeighborList<>{10., .5});
+    eval.set_neighbor_ref(list);
     eval.set_evaluator(cpu::CoulLong{alpha, 10.});
     cpu::KSpaceEwald reciprocal{alpha, accuracy};
     reciprocal.set_slab_factor(3.);
@@ -56,10 +58,14 @@ ATV_PERF_CASE(s, {"md.ewald-slab-cpu", Backend::cpu, Scope::warm_e2e, "Direct sl
     timer.warmup();
     timer.measure();
     s.metric("ions", n, "atoms");
+    s.metric("half_list", list.pairs().total_pairs, "pairs");
+    longrange::EwaldSum modes(alpha, accuracy);
+    modes.rebuild(cpu::Box::orthorhombic(length, length, 1.5 * length).inv_cell());
+    s.metric("modes", static_cast<double>(modes.size()), "vectors");
     s.metric("energy", frame.meta.get(kEnergy), "eV");
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
-        const auto* force = frame.span(key);
+        const AccReal* force = frame.span(key);
         s.check_invariant(std::string(key.key), std::accumulate(force, force + n, 0.), 1e-8, "eV/Angstrom",
                           "Uniform translation leaves the slab energy unchanged");
     }
