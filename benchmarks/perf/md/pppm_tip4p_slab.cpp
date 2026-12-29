@@ -1,7 +1,9 @@
-// atv_perf run --case md.pppm-tip4p-slab-cpu --threads 1 --repeats 5
+// atv_perf run --case md.pppm-tip4p-slab-cpu --threads 1 --warmup 1 --repeats 1
 // 32 x 32 x 16 waters at 3.104 spacing, lj units, periodic xy, open z.
 // Match lj/cut/tip4p/long with table 0 shift yes and pppm/tip4p slab 3,
-// skin 1, one warm-up and run 0 pre yes post no.
+// skin 1 and run 0 pre yes post no. Best of five alternating samples,
+// 49,152 atoms on one AMD EPYC 9655 thread. Native Evaluate 0.578175 s,
+// Python Evaluate.run 0.637465 s, LAMMPS 22 Jul 2025 Update 4 1.07207 s.
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
