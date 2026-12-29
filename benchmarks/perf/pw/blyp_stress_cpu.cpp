@@ -1,5 +1,9 @@
 /// @file benchmarks/perf/pw/blyp_stress_cpu.cpp
 /// @brief BLYP Gaussian stress of sheared diamond silicon, including setup.
+/// atv_perf run --case pw.blyp-occupation-stress --size 2 --threads 1
+/// 64 Si, 160 bands, 50^3 grid, 12/48 Ry, Gaussian width 0.02 Ry, tolerance 1e-8.
+/// AMD EPYC 9655, one thread, best of five alternating fresh calls after warm-up:
+/// Python PW.calc_stress 48.938 s, Quantum ESPRESSO 7.6 pw.x -in pin.in 10.041 s.
 #include "si_supercell.h"
 
 #include <algorithm>
