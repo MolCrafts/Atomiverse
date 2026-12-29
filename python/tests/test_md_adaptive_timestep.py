@@ -42,6 +42,26 @@ def _driver(**options):
     return sim.set_adaptive_timestep(0.015, **options)
 
 
+def test_adaptive_timestep_readback():
+    sim = atv.md.MD(dt=0.005, units="lj")
+    assert sim.adaptive_timestep is None
+    sim.set_adaptive_timestep(0.015)
+    limits = sim.adaptive_timestep
+    assert limits.xmax == 0.015
+    assert limits.every == 1
+    assert limits.tmin is limits.tmax is limits.emax is limits.group_mask is None
+    with pytest.raises(AttributeError):
+        limits.xmax = 1.0
+    with pytest.raises(AttributeError):
+        sim.adaptive_timestep = None
+    configured = _driver(every=3, tmin=0.0, tmax=0.04, emax=0.003, group_mask=2).adaptive_timestep
+    assert configured.every == 3
+    assert configured.tmin == 0.0
+    assert configured.tmax == 0.04
+    assert configured.emax == 0.003
+    assert configured.group_mask == 2
+
+
 # LAMMPS 22 Jul 2025 Update 4 (wheel 2025.7.22.4.0). Input as above,
 # units lj, periodic, unshifted lj/cut, fix nve and fix dt/reset
 # 3 NULL 0.04 0.015 emax 0.003 units box. Thermo norm no: time, dt, pe, ke,

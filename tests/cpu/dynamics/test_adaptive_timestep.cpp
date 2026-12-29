@@ -71,6 +71,22 @@ TEST_F(AdaptiveTimestep, SelectAlignedDriftCorrectsOnce)
     EXPECT_DOUBLE_EQ(sim().timestep(), 0.5);
 }
 
+TEST_F(AdaptiveTimestep, UnfixContinuesWithLastSelectedInterval)
+{
+    frame().span(kAtom_vx)[0] = 1;
+    sim().set_evaluator(cpu::md::FixAddForce{2, 0, 0, 0});
+    sim().set_adaptive_timestep(1);
+    sim().run(frame(), 1);
+    // Constant a=2 gives h=1/2, then v=2 and h=1/(2+1/2).
+    EXPECT_DOUBLE_EQ(sim().time(), 0.5);
+    EXPECT_DOUBLE_EQ(sim().timestep(), 0.4);
+    sim().unfix("adaptive_timestep");
+    sim().run(frame(), 2);
+    EXPECT_DOUBLE_EQ(sim().timestep(), 0.4);
+    EXPECT_DOUBLE_EQ(sim().time(), 1.3);
+    EXPECT_NEAR(frame().span(kAtom_vx)[0], 3.6, 1e-6);
+}
+
 TEST_F(AdaptiveTimestep, SelectPerpendicularWorkUsesNormProduct)
 {
     frame().span(kAtom_vx)[0] = 2;
