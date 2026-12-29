@@ -15,9 +15,9 @@ using namespace atv_perf;
 
 // atv_perf run --case sampling.flat-bottom-bias-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 5
 // 46,656 atoms, 23,328 windows, density 0.8, dt=0.001. AMD EPYC 9655, one thread each.
-// Best of five alternating warm 100-step samples (one repeat per invocation), revision f88d1b8a2.
-// Native 0.126120 s, Python MD.run 0.136653 s, OpenMM 8.6.1.dev-b399af4 CPU 0.143223 s
-// with one periodic CustomBondForce and Verlet velocities shifted back by half a kick.
+// Best of five alternating warm 100-step samples (one repeat per invocation), revision 0b6e6236e.
+// Native 0.064663 s, Python MD.run 0.075418 s, OpenMM 8.6.1.dev-b399af4 CPU 0.144701 s
+// with one periodic CustomBondForce (k and both bounds per bond) and Verlet velocities shifted back by half a kick.
 ATV_PERF_CASE(s, {"sampling.flat-bottom-bias-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
