@@ -30,7 +30,9 @@ std::array<double, 5> xdm_panel(std::array<int, 3> powers, std::array<double, 3>
 {
     // Differentiate x^l by the product rule without dividing by x, including
     // at a nodal plane. Screen the diagonal terms before taking the trace.
-    std::array<double, 3> p{1, 1, 1}, dp{}, ddp{};
+    std::array<double, 3> p{1, 1, 1};
+    std::array<double, 3> dp{};
+    std::array<double, 3> ddp{};
     for (int k = 0; k < 3; ++k)
     {
         for (int l = 0; l < powers[k]; ++l)
@@ -134,7 +136,7 @@ double xdm_energy(const GpwGeometry& geometry, int occupied, std::span<const dis
                 for (const auto& [powers, col] : group.columns)
                 {
                     const auto panel = xdm_panel(powers, d, group.alpha, gaussian, mesh.max_c[col]);
-                    std::copy(panel.begin(), panel.end(), out + 5 * (col * points.size() + g));
+                    std::ranges::copy(panel, out + 5 * (col * points.size() + g));
                 }
             }
         }
@@ -156,10 +158,12 @@ double xdm_energy(const GpwGeometry& geometry, int occupied, std::span<const dis
     const NearestPairs pairs(list.context(), NeighborListMode::Half, reach, "GPW XDM");
     double energy = 0;
     for (int i = 0; i < n; ++i)
+    {
         pairs.for_each(i, [&](int j, double, double, double, double) {
             const double r = mesh.sep[static_cast<std::size_t>(i) * n + j];
             energy += dispersion::internal::damped_pair(result.xdm_pair(i, j), r * r).energy;
         });
+    }
     if (!std::isfinite(energy))
         throw std::runtime_error("XDM nonfinite pair energy");
     return energy;

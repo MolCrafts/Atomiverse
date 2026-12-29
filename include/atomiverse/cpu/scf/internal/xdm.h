@@ -34,8 +34,9 @@ struct XDMQuadrature
     explicit XDMQuadrature(std::span<const native::Atom> centers);
     using Panel = std::function<void(std::span<const std::array<double, 3>>, double*)>;
     // One tile of values, spatial gradients and Laplacians per basis function.
-    std::vector<XDM::Atom> integrate(std::span<const native::Atom> centers, std::span<const XDM::Reference* const> refs,
-                                     int no, const Panel& panel) const;
+    [[nodiscard]] std::vector<XDM::Atom> integrate(std::span<const native::Atom> centers,
+                                                   std::span<const XDM::Reference* const> refs, int no,
+                                                   const Panel& panel) const;
     XDMQuadrature(const XDMInput& input, const SlaterDeterminant& det);
 };
 } // namespace ATV::cpu::scf::internal

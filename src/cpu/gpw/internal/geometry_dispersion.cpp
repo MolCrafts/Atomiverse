@@ -105,7 +105,7 @@ bool needs_volumes(const ATV::gpw::Dispersion& dispersion)
 {
     const auto* ts = std::get_if<ATV::gpw::TS>(&dispersion);
     const auto* mbd = std::get_if<ATV::gpw::MBD>(&dispersion);
-    return ATV::gpw::xdm_references(dispersion) || (ts != nullptr && ts->hirshfeld) ||
+    return ATV::gpw::xdm_references(dispersion) != nullptr || (ts != nullptr && ts->hirshfeld) ||
            (mbd != nullptr && mbd->hirshfeld);
 }
 

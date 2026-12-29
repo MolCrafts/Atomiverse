@@ -221,8 +221,10 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     auto atoms =
         quadrature.integrate(input.mol.atoms, input.refs, input.no, [&](std::span<const Vec> points, double* out) {
             for (int i = 0; i < input.shells.n_basis; ++i)
+            {
                 for (std::size_t g = 0; g < points.size(); ++g)
                     panels(input.shells.shells[i], points[g], quadrature.max_c[i], out + 5 * (points.size() * i + g));
+            }
         });
     return pair_energy_(std::move(atoms), input, quadrature);
 }

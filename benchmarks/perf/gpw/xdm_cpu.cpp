@@ -25,7 +25,7 @@ ATV_PERF_CASE(s, {"gpw.xdm-cpu", Backend::cpu, Scope::kernel, "GPW orbital XDM o
         int k = 0;
         for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
-            const double offset = sites[i % 6][k] - sites[i / 3 % 2 * 3][k];
+            const double offset = sites[i % 6][k] - sites[i % 6 < 3 ? 0 : 3][k];
             frame.span(key)[i] =
                 edge * .5 + 3.05 * (index % side - .5 * (side - 1)) + .045 * std::sin((i / 3 + 1) * (k + 1)) + offset;
             index /= side;
@@ -34,8 +34,10 @@ ATV_PERF_CASE(s, {"gpw.xdm-cpu", Backend::cpu, Scope::kernel, "GPW orbital XDM o
     }
     std::vector<cpu::gpw::Kind> kinds;
     for (auto z : {molrs::Element::H, molrs::Element::O})
+    {
         kinds.emplace_back(z, cpu::gpw::GaussianBasis(z, "DZVP-MOLOPT-GTH"),
                            cpu::gpw::GthPotential(z, z == molrs::Element::H ? "GTH-PBE-q1" : "GTH-PBE-q6"));
+    }
     cpu::gpw::GpwDft method{std::move(kinds), 110., cpu::xc::XCType::PBE};
     method.set_nonperiodic(true);
     method.set_grid(1);

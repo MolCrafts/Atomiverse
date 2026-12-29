@@ -261,8 +261,10 @@ void GpwParameters::validate_combination() const
 {
     if (ATV::gpw::xdm_references(dispersion_) &&
         (!nonperiodic_ || mt_wrap_products_ || uses_kpath() || is_uks() || xc_ != xc::XCType::PBE || max_iter_ == 0))
+    {
         throw std::invalid_argument("Density-derived XDM requires an isolated restricted PBE Gamma solve "
                                     "without wrapping, smearing or fixed density");
+    }
     if (nonperiodic_)
     {
         const auto* mbd = std::get_if<ATV::gpw::MBD>(&dispersion_);

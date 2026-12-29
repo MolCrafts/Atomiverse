@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/scf/basis_data/xdm_neutral.h"
 #include "support/reference.h"
 #include <gtest/gtest.h>
+#include <numbers>
 
 namespace
 {
@@ -40,7 +41,7 @@ struct Dimer
 };
 
 // The first two fields are WFX inputs in Bohr and the matching AO coefficients,
-// occupied columns in GPW order. Two isolated water dimers (second translated
+// occupied columns in GPW order. Two isolated water dimers (second monomer translated
 // by 0.45, 0.17, -0.11 Å), PBE, 14 Å cube, one 400 Ry grid (180^3),
 // Martyna–Tuckerman without wrapping, thresholds 1e-10/1e-9 Ha.
 // postg 1c227da0fa5490e44e3b2a5b0c9156d5aaf22cc5 BJ 0.4283 2.4690 A.wfx pbe
@@ -85,7 +86,7 @@ TEST(XdmMoments, XdmEnergyMatchesValenceDeterminants)
             }
         }
         // Counting a doubly occupied orbital twice in one spin breaks the pin.
-        r.C *= std::sqrt(2.);
+        r.C *= std::numbers::sqrt2;
         EXPECT_GT(std::abs(internal::xdm_energy(geometry, 8, *refs, r) - deck.energy), 1e-6);
         r.C = deck.occupied;
         auto wrong = *refs;
