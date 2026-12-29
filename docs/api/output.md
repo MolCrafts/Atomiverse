@@ -36,3 +36,15 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::WidomPotential
 
 ::: ATV::cpu::Widom
+
+For a shifted LJ mixture, construct `Widom(temperature, probe_type, coeffs,
+cutoff, n_trials, seed)` with explicit `ATV::LJTypeCoeff` rows in reduced
+units. Register a dedicated list with `set_neighbor(ATV::cpu::NeighborList<>{cutoff, skin})`.
+Its cutoff must cover every row. Use `sample(host)` for uniform positions
+or `sample(host, sites)` for a second Frame of prescribed positions in the
+same periodic orthorhombic cell. Typed estimators require standalone snapshots.
+
+`trial_energies()`, `trial_weights()` and `trial_forces()` return the last
+batch in site order. Copy these values before sampling again or calling
+`reset()`. See the [mixture example](../tutorial/sampling.md#insert-one-probe-species-into-a-mixture)
+for the overlap convention and running statistics.

@@ -371,3 +371,12 @@ def test_typed_constructor_rejects_invalid_parameters():
     ]:
         with pytest.raises(ValueError, match=r"LJ type table|Widom"):
             atv.montecarlo.Widom(temperature, probe, [valid], cutoff, trials)
+
+
+def test_typed_sample_preserves_site_order_across_batches():
+    # Repeat the Decimal deck, including one exclusion per four attempts.
+    w = _mixture()
+    w.sample(_snapshot(_HOST, [0, 3, 6]), _snapshot(_SITES * 100))
+    assert w.n_insertions == 400
+    assert w.mu_ex == pytest.approx(0.24552016740029764, rel=1e-8, abs=0)
+    np.testing.assert_allclose(w.trial_weights, [1.2297305392828866, 1.0569504153870805, 0, 1] * 100, rtol=1e-8, atol=0)
