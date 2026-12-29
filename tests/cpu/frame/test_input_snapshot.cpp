@@ -41,8 +41,12 @@ TEST(FrameInputSnapshot, ChangesTracksPermanentMomentsAndIgnoresTorque)
     snapshot.capture(frame, cpu::FrameInputSnapshot::state_input);
     frame.span(cpu::kPointTorques[2])[0] = 3;
     EXPECT_EQ(snapshot.changes(frame, cpu::FrameInputSnapshot::state_input), InputChange::None);
-    frame.span(cpu::kPointMoments[2])[0] = 3;
-    EXPECT_NE(snapshot.changes(frame, cpu::FrameInputSnapshot::state_input), InputChange::None);
+    for (auto key : cpu::kPointMoments)
+    {
+        frame.span(key)[0] = 3;
+        EXPECT_EQ(snapshot.changes(frame, cpu::FrameInputSnapshot::state_input), InputChange::Charge);
+        snapshot.capture(frame, cpu::FrameInputSnapshot::state_input);
+    }
 }
 
 /// Outputs (forces, energy) are ignored; geometry, velocity, charge and cell

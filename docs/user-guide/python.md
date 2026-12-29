@@ -831,8 +831,11 @@ Use `LJDipoleCut` for sites with both charge and a fixed electric moment.
 Supply `type_id`, `charge` and all three floating-point columns `mux`, `muy`,
 `muz` in charge times length. An uncharged or nonpolar site takes explicit
 zeros. Local `MD` translates the sites and keeps the moments fixed in the
-laboratory frame. The evaluator reports torque without integrating rotations.
-Distributed task replay is unavailable.
+laboratory frame during each run. You can edit existing `mux`, `muy` or `muz`
+values on the same frame between calls. The next `MD.run` refreshes forces
+and torques before the first kick. Use `driver.run(frame, 0)` on an MD
+driver to inspect them without advancing time. The evaluator reports torque
+without integrating rotations. Distributed task replay is unavailable.
 
 ```python
 import atomiverse as atv

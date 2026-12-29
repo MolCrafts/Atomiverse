@@ -549,9 +549,11 @@ void bind_potentials(nb::module_& m)
              nb::arg("order") = 5);
 #endif
     using Dipole = cpu::PairLJDipoleCut;
-    nb::class_<Dipole>(m, "PairLJDipoleCut",
-                       "LJ and permanent point dipoles. Supply charge and mux, muy, muz (charge times length). "
-                       "Returns tqx, tqy, tqz in energy units. Local Evaluate and MD keep moments fixed.")
+    nb::class_<Dipole>(
+        m, "PairLJDipoleCut",
+        "LJ and permanent point dipoles. Supply charge and mux, muy, muz (charge times length). "
+        "Returns tqx, tqy, tqz in energy units. Local Evaluate and MD keep moments fixed during each run. "
+        "Edit moment values between MD calls to refresh forces and torques before the next kick.")
         .def(nb::init<std::vector<LJTypeCoeff>, double, std::optional<double>>(), nb::arg("coeffs"), nb::arg("cut_lj"),
              nb::arg("cut_coul") = nb::none())
         .def_prop_ro("cut_lj", &Dipole::cut_lj)

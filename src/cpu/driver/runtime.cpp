@@ -150,6 +150,19 @@ int linear_force_slot(PhaseKind kind)
     }
 }
 
+// Level forces migrate with the atoms but are rebuilt by prepare_run()
+// when an edited caller frame arrives without the cached columns.
+struct RunInputs
+{
+    const std::vector<std::string>& level_forces;
+
+    bool operator()(std::string_view block, const ColumnRef& column) const
+    {
+        return FrameInputSnapshot::state_input(block, column) &&
+               (block != "atoms" || std::ranges::find(level_forces, column.key) == level_forces.end());
+    }
+};
+
 } // namespace
 
 Runtime::Runtime() = default;
@@ -262,7 +275,7 @@ InputChange Runtime::refresh_external_inputs()
     };
     try
     {
-        flags[0] |= static_cast<unsigned>(input_snapshot_.changes(*frame_, FrameInputSnapshot::state_input));
+        flags[0] |= static_cast<unsigned>(input_snapshot_.changes(*frame_, RunInputs{respa_force_keys_}));
     }
     catch (...)
     {
@@ -338,7 +351,7 @@ InputChange Runtime::refresh_external_inputs()
 
 void Runtime::checkpoint_inputs()
 {
-    input_snapshot_.capture(*frame_, FrameInputSnapshot::state_input);
+    input_snapshot_.capture(*frame_, RunInputs{respa_force_keys_});
     input_changes_pending_ = InputChange::None;
 }
 

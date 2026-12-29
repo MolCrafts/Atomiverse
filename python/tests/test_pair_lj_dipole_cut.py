@@ -176,6 +176,31 @@ if has_domain("md"):
             frame["atoms"].insert(axis, np.array(values))
         return frame
 
+    @pytest.mark.parametrize("level", [None, 1, 2])
+    def test_md_refreshes_force_and_torque_after_moment_edit(level):
+        frame = two_sites()
+        driver = install(atv.md.MD(dt=0.001, units="lj"))
+        if level is not None:
+            driver.set_respa([2], {"pair": level})
+        driver.run(frame, 0)
+        # At r = 2, reversing mu_2 from +y to -y reverses both
+        # (mu_2 x E_1)_z and F_2y = mu_2y / r**3.
+        check_pin(frame["atoms"]["tqz"], [0, -0.25])
+        frame["atoms"].insert("muy", np.array([0.0, -1.0]))
+        driver.run(frame, 0)
+        check_pin(frame["atoms"]["tqz"], [0, 0.25])
+        check_pin(frame["atoms"]["fy"], [0.125, -0.125])
+
+    def test_md_uses_edited_moment_for_first_kick():
+        frame = two_sites()
+        dt = 0.001
+        driver = install(atv.md.MD(dt=dt, units="lj"))
+        driver.run(frame, 0)
+        frame["atoms"].insert("muy", np.array([0.0, -1.0]))
+        driver.run(frame, 1)
+        # Verlet drift from rest with m_1 = 1 and F_1y = 1 / 2**3.
+        check_pin(frame["atoms"]["y"][:1], [dt**2 / 16])
+
     @pytest.mark.parametrize("level", [1, 2])
     def test_md_respa_keeps_pair_torque_and_energy_shares(level):
         frame = two_sites()
