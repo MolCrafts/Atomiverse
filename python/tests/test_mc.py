@@ -659,6 +659,146 @@ def _linear_polymer_frame(chains, extra_bonds=()):
     return frame
 
 
+def _rotation_frame(s):
+    points = np.array([[4, 4, 4], [5, 4, 4], [5, 5, 4 + s], [6, 5, 4], [6, 6, 4], [6, 6, 5], [7, 6, 5], [7, 7, 5]])
+    frame = _linear_polymer_frame([points, points + 10])
+    frame["atoms"].insert("group_mask", np.array([1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2], dtype=np.uint64))
+    frame["atoms"].insert("tag", np.arange(16, dtype=np.int32))
+    for axis in "xyz":
+        frame["atoms"].insert("i" + axis, np.zeros(16, dtype=np.int32))
+    return frame
+
+
+# SymPy 1.14.0, b8e7e3a61c7e:regressions/mc/metropolis/complete_closure/pins.jsonl, local.
+# Replay draws.cpp for two windows, delta = -2 atan(s), rank 7 of 10 or 5 of 8.
+# Seeds 774 and 1377 draw between exp(-delta_U)*44/71 and 44/71, testing the energy term.
+@pytest.mark.parametrize(
+    "s,seed,limit,base,draw",
+    [
+        (0.125, 96, 1.0678253770727746, 0, 0.60580055374196362),
+        (0.125, 17, 0.26231095886105216, 8, 0.67060824088000459),
+        (-0.125, 48, 0.67037322571204139, 0, 0.048658940051913978),
+        (-0.125, 76, 0.59187400361797304, 8, 0.18552087282838745),
+        (-0.125, 774, 0.84035204150141718, 8, 0.57596015538186274),
+        (-0.125, 1377, 0.68230603517885113, 0, 0.59852912173653627),
+    ],
+)
+def test_interphase_angle_trial(s, seed, limit, base, draw):
+    frame = _rotation_frame(s)
+    angle = molpy.Block()
+    for key, index in zip(("atomi", "atomj", "atomk", "type_id"), (base + 2, base + 1, base + 6, 0), strict=True):
+        angle.insert(key, np.array([index], dtype=np.uint32))
+    frame["angles"] = angle
+    move = atv.montecarlo.InterphaseRotationMove(max_angle=limit)
+    mc = atv.montecarlo.MC(1.0, seed, units="lj")
+    mc.set_mover(move)
+    mc.set_evaluator(atv.potentials.angle.Cosine([1.0]))
+    mc.run(frame, 0)
+    assert (move.loop_count, move.tie_count) == (1, 1)
+    assert move.log_proposal_ratio is None
+    keys = ("x", "y", "z", "ix", "iy", "iz", "group_mask", "tag")
+    before = np.column_stack([frame["atoms"][key] for key in keys])
+    topology = {
+        (name, key): np.array(frame[name][key], copy=True)
+        for name, fields in (
+            ("bonds", ("atomi", "atomj", "type_id")),
+            ("angles", ("atomi", "atomj", "atomk", "type_id")),
+        )
+        for key in fields
+    }
+    old = mc.current_energy()
+    length = math.sqrt(1 + s * s)
+    assert old == pytest.approx(1 + (2 + s) / (3 * length), rel=1e-8)
+    assert mc.run(frame, 1) == mc.attempts("displace") == 1
+    nf, nr, ratio = (10, 8, 71 / 44) if s > 0 else (8, 10, 44 / 71)
+    assert (move.forward_count, move.reverse_count) == (nf, nr)
+    assert math.exp(move.log_proposal_ratio) == pytest.approx(ratio, rel=1e-8)
+    delta_u = -2 * s / (3 * length)
+    accepted = draw < ratio * math.exp(-delta_u)
+    assert mc.accepts("displace") == accepted
+    after = np.column_stack([frame["atoms"][key] for key in keys])
+    for (name, key), values in topology.items():
+        np.testing.assert_array_equal(frame[name][key], values)
+    np.testing.assert_array_equal(after[:, 3:], before[:, 3:])
+    fixed = np.ones(16, dtype=bool)
+    expected = before[:, :3].copy()
+    if accepted:
+        fixed[base + 2 : base + 6] = False
+        expected[base + 2, 2] -= 2 * s
+        assert mc.current_energy() - old == pytest.approx(delta_u, rel=1e-8)
+    else:
+        assert mc.current_energy() == old
+    np.testing.assert_array_equal(after[fixed], before[fixed])
+    np.testing.assert_allclose(after[:, :3], expected, rtol=1e-8, atol=1e-10)
+    # The one- and two-bond distances fix all lengths and bends.
+    start, end = before[base : base + 8, :3], after[base : base + 8, :3]
+    for offset in (1, 2):
+        lengths = np.linalg.norm(end[offset:] - end[:-offset], axis=1)
+        reference = np.linalg.norm(start[offset:] - start[:-offset], axis=1)
+        np.testing.assert_allclose(lengths, reference, rtol=1e-8, atol=1e-10)
+    assert frame.meta["energy"] == mc.current_energy()
+
+    # Differentiate U=1+cos(theta) analytically at the exact returned branch.
+    a, b = np.array([0, 1, -s if accepted else s]), np.array([2, 2, 1])
+    cosine = (2 + a[2]) / (3 * length)
+    force = np.zeros((16, 3))
+    force[base + 2] = cosine * a / length**2 - b / (3 * length)
+    force[base + 6] = cosine * b / 9 - a / (3 * length)
+    force[base + 1] = -force[base + 2] - force[base + 6]
+    atv.Evaluate(units="lj").set_evaluator(atv.potentials.angle.Cosine([1.0])).run(frame)
+    actual = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+    np.testing.assert_allclose(actual, force, rtol=1e-8, atol=1e-10)
+    assert frame.meta["energy"] == pytest.approx(1 + cosine, rel=1e-8)
+
+
+def test_interphase_max_angle_is_read_only():
+    move = atv.montecarlo.InterphaseRotationMove(max_angle=0.35)
+    assert move.max_angle == 0.35
+    with pytest.raises(AttributeError):
+        move.max_angle = 0.5
+
+
+def test_interphase_rejects_a_second_live_sampler():
+    move = atv.montecarlo.InterphaseRotationMove(1.0678253770727746)
+    first = MC(1.0, 96, units="lj")
+    second = MC(1.0, 96, units="lj")
+    for sampler in (first, second):
+        sampler.set_mover(move)
+        sampler.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
+    frame = _rotation_frame(0.125)
+    other = _rotation_frame(0.125)
+    other["atoms"]["group_mask"][-2:] = 1
+    first.run(frame, 1)
+    assert (move.forward_count, move.reverse_count) == (10, 8)
+    with pytest.raises(RuntimeError, match="already active"):
+        second.run(other, 0)
+    assert (move.loop_count, move.tie_count) == (1, 1)
+    assert (move.forward_count, move.reverse_count) == (10, 8)
+    assert first.run(frame, 1) == 1
+    assert first.attempts() == 2
+    del first
+    second.run(other, 0)
+    assert (move.loop_count, move.tie_count) == (2, 0)
+
+
+def test_interphase_empty_trial_clears_diagnostics():
+    # Seed 2 drives pi/2, putting P2 beyond the sum of the two fixed two-bond distances to P6 via P4.
+    limit = 0.3550604306493742 * math.pi / (4 * math.atan(0.125))
+    move = atv.montecarlo.InterphaseRotationMove(limit)
+    frame = _rotation_frame(0.125)
+    mc = atv.montecarlo.MC(1.0, 2, units="lj")
+    mc.set_mover(move)
+    mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
+    mc.run(frame, 0)
+    keys = ("x", "y", "z", "ix", "iy", "iz")
+    before = np.column_stack([frame["atoms"][key] for key in keys])
+    assert mc.run(frame, 1) == mc.attempts() == 1
+    assert mc.attempts("displace") == mc.accepts() == 0
+    assert move.forward_count is move.reverse_count is move.log_proposal_ratio is None
+    np.testing.assert_array_equal(np.column_stack([frame["atoms"][key] for key in keys]), before)
+    assert mc.current_energy() == pytest.approx(3 * (math.sqrt(65 / 64) - 1) ** 2, rel=1e-8)
+
+
 @pytest.mark.parametrize("stiffness, accepted", [(0.0, True), (1e6, False)])
 def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
     import molpy

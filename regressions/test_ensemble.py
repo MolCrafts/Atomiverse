@@ -120,6 +120,40 @@ def _spring():
         yield frame.meta["energy"]
 
 
+def _interphase_rotation():
+    """By exchange symmetry half of the accepted moves select the loop."""
+    strand = np.array([[4, 4, 4], [5, 4, 4], [5, 5, 4.125], [6, 5, 4], [6, 6, 4], [6, 6, 5], [7, 6, 5], [7, 7, 5]])
+    labels = np.array([1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2], dtype=np.uint64)
+    starts = np.r_[0:7, 8:15]
+    system = System(
+        np.full(16, 18),
+        np.vstack((strand, strand + 10)),
+        np.eye(3) * 30,
+        "lj",
+        columns={"group_mask": labels},
+        topology={"bonds": np.column_stack((starts, starts + 1))},
+    )
+    seed = 0
+    while True:
+        for _ in range(100):
+            seed += 1
+            frame = system.frame()
+            chain = atv.montecarlo.MC(1.0, seed, units="lj")
+            chain.set_mover(atv.montecarlo.InterphaseRotationMove(0.35))
+            chain.set_evaluator(atv.potentials.bond.Harmonic([0.0, 0.75], [0.0, 1.0]))
+            chain.run(frame, 1)
+            xyz = np.column_stack([frame["atoms"][k] for k in "xyz"])
+            changed = np.any(xyz != system.xyz, axis=1)
+            assert not changed[labels != 0].any()
+            moved = changed.reshape(2, 8).any(axis=1)
+            assert moved.sum() == chain.accepts("displace")
+            if moved.any():
+                yield float(moved[0])
+                break
+        else:
+            raise AssertionError("No mobile segment moved in 100 independent proposals")
+
+
 def _diffusion():
     """The same spring under Brownian motion. The step lowers the stiffness by 2 D dt = 0.5 %."""
     frame = _pair_on_a_spring()
@@ -205,6 +239,33 @@ def _ring_polymer():
         yield polymer.radius_of_gyration_sq() / exact
 
 
+def _rpmd_pile():
+    """Normalized pair COM kinetic energies follow chi-square(3) / 3 in both centroid and Nyquist modes."""
+    count = 32
+    xyz = np.tile([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], (count, 1))
+    frame = System(
+        np.tile([1, 8], count), xyz, units="lj", topology={"bonds": np.arange(2 * count).reshape(count, 2)}
+    ).frame()
+    mass = np.array(frame["atoms"]["mass"]).reshape(count, 2)
+    ring = atv.path.Rpmd(RING, 1.0, 0.005, units="lj")
+    ring.set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
+    ring.set_slow_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]), 1)
+    ring.set_local_pile(0.02, seed=41)
+    ring.run(frame, 100)
+    # Bond forces cancel within each pair. Alternating signs select the Nyquist
+    # mode, which the one-bead contraction omits.
+    signs = (-1.0) ** np.arange(RING)
+    while True:
+        ring.run(frame, 20)
+        atoms = [frame["atoms"], *(ring.bead(b)["atoms"] for b in range(RING))]
+        v = np.array([[a["v" + axis] for axis in "xyz"] for a in atoms])
+        centroid = v[0]
+        nyquist = (v[1:] * signs[:, None, None]).mean(axis=0)
+        for mode in (centroid, nyquist):
+            momentum = (mode.reshape(3, count, 2) * mass).sum(axis=2)
+            yield from (momentum**2).sum(axis=0) / (3 * mass.sum(axis=1))
+
+
 STIFFNESS = 5.0
 _STRETCH = np.linspace(-1, 5, 60001)
 _WEIGHT = (1 + _STRETCH) ** 2 * np.exp(-STIFFNESS * _STRETCH**2)
@@ -228,6 +289,20 @@ def _exchange():
         ladder.run(frame, 50)
         arms = np.diff(np.column_stack([frame["atoms"][k] for k in "xyz"]), axis=0)
         yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
+
+
+def _gibbs():
+    """Ideal gas in fixed volumes 512 and 1024. N_A follows Binomial(6, 1/3)."""
+    a, b = _gas(3, 8.0), _gas(3, 1024.0 ** (1 / 3))
+    b["atoms"].insert("tag", np.arange(4, 7, dtype=np.int32))
+    chain = atv.montecarlo.Gibbs(1.0, 19, units="lj")
+    for box in (0, 1):
+        chain.set_neighbor(box, atv.neighbor.NeighborList(2.5, 0.3))
+        chain.set_evaluator(box, atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    a, b = chain.run(a, b, 200)
+    while True:
+        a, b = chain.run(a, b, 5)
+        yield len(a["atoms"]["tag"])
 
 
 def _semigrand():
@@ -319,9 +394,12 @@ ROWS = [
     Sampler("brownian", _diffusion, 1.5, 1.5, (_MD,)),
     Sampler("barostat", _barostat, 32.0, 32.0, (_MD,), 100),
     Sampler("ring-polymer", _ring_polymer, 1.0, 2 / 3 / 16 * (_MODES**2).sum() / _MODES.sum() ** 2, (_MD, _PATH)),
+    Sampler("rpmd-pile", _rpmd_pile, 1.0, 2 / 3, (_MD, _PATH), 640),
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
+    Sampler("gibbs", _gibbs, 2.0, 4 / 3, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    Sampler("interphase-rotation", _interphase_rotation, 0.5, 0.25, (_MC,), 32),
     # Sum exp(-U)/D over axial signs per path. The products of these sums
     # are 0.000762271184560268 (straight) and 0.000511302313488706 (crossed).
     Sampler("interphase-interchain", _interphase, 0.4014705977095044, 0.2402919568842777, (_MC,)),

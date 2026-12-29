@@ -68,7 +68,7 @@ link cuts derived from mask × bonds.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Counterpoise correction | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf) |
+| Counterpoise correction | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf) [evidence](../../python/tests/test_counterpoise.py) |
 | SAPT / EDA families | ○ | ○ | |
 
 ## 6. Atoms and continuum
@@ -81,4 +81,4 @@ moves; the elements and materials are listed under [Finite elements](finite-elem
 | ---------- | :-: | :--: | ----- |
 | Atoms tied to an elastic solid | ✓ | ○ | `ContinuumTie` with `ElasticSolid`. 1D against an exact normal mode to 1e-11 of the amplitude; 3D conserves energy to second order (`examples/cpp/13_continuum_3d.cpp`). Follows a barostat and runs on several MPI ranks, but the Python launcher does not carry it [evidence](../../examples/cpp/12_continuum_1d.cpp) |
 | Atoms tied to a solid in another program | ✓ | ○ | Text protocol over a pipe, reduced units; within 1e-13 of a separate reference at every step [evidence](../../examples/extensions/continuum_coupling/elastic_block.py) |
-| Static coupling, heat exchange, moving contact | ○ | ○ | |
+| Static coupling, heat exchange, moving contact | ◐ | ○ | Static elastic coupling to prescribed atoms. Heat exchange and moving contact remain open. [evidence](../../python/tests/test_static_continuum_tie.py) |

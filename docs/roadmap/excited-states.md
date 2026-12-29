@@ -20,6 +20,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Full LR-TDDFT (UKS) | ✓ | ○ | `TDDFT<UKS>::solve` (`pyscf.tdscf.uks.TDDFT`). Pure LSDA via Python `TDDFT(mf).run`. The PySCF pin uses `tdscf.TDDFT`, which selects `CasidaTDDFT` for LSDA. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/uks-tddft.jsonl) |
 | Spin-flip TDA / TDDFT | ✓ | ○ | `SfTDA<UHF>::solve` / `SfTDHF<UHF>::solve` [evidence](../../python/tests/test_sf_td.py) |
 | CIS/TDA analytic forces | ✓ | ○ | `TDA<RHF>::calc_forces`, analytic by default with optional central differences: total forces on isolated RHF singlets. First two roots of Cartesian water/STO-3G and formaldehyde/6-31G* against PySCF 2.15.1 within 1e-5 Ha/Bohr per component. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/cis-grad) |
+| UKS LSDA TDDFT total forces | ✓ | ○ | [evidence](../../python/tests/test_uks_tddft_forces.py) |
 | TDA NAC vectors | ✓ | ○ | RHF singlet vectors and norms through `TDA<RHF>::nac_vectors` and Python `TDA.nac_vectors` / `TDA.nac_strength`. No FSSH uses them. PySCF 2.15.1 spin determinant overlaps for water and formaldehyde. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/tda-nac) |
 | Real-time TDHF (RHF) | ◐ | ◐ | `RTTDHF::run(frame)` with fixed nuclei and an electric impulse. Frozen and self-consistent evolution. CUDA requires conditional graphs, unshifted molecular RHF through g and a dense ERI tensor with at most 215 Cartesian orbitals. H₂ and water STO-3G pins in [`scf/rt-td`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rt-td). |
 | Real-time TDDFT | ○ | ○ | |
@@ -37,6 +38,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Unrestricted CVS-IP-ADC(2) | ✓ | ○ | [evidence](../../python/tests/test_uadc.py) |
 | EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` and Python `ADC(rhf).ea_adc2(n_states)`: signed energies and spin-summed pole strengths. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc) |
 | ADC(3) / other CVS channels / ADC gradient | ○ | ○ | |
+| Unrestricted ADC(3) neutral excitations | ✓ | ○ | [evidence](../../python/tests/test_uadc3.py) |
 
 ## 3. EOM coupled cluster
 
@@ -62,6 +64,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | G0W0 (spectral) | ✓ | ○ | `G0W0<RHF>::run` (`pyscf.gw.gw_exact.GWExact`). Not an `RHF` member. Periodic GPW is `GpwDft::g0w0` and molecular Python uses `scf.G0W0(rhf).run()` after `rhf.calc_energy(frame)`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/green-function) With `linearized=True`, all orbital energies and Z factors for H₂ and water/STO-3G agree with PySCF 2.15.1. [evidence](../../python/tests/test_hf_bindings.py) |
+| G0W0 (contour deformation) | ✓ | ○ | Nonlinear `G0W0(rhf).solve_cd(orbitals)` with all orbitals and spherical def2-universal-jkfit screening on unfitted RHF. Water/STO-3G against PySCF 2.15.1 GWCD. [evidence](../../python/tests/test_hf_bindings.py) |
 | Direct RPA | ✓ | ✓ | `DirectRPA<RHF>::run` after standalone closed-shell RHF. Dense all-electron correlation and total energies, trace and complete singlet spectrum verified for Cartesian H₂ and water/STO-3G against PySCF 2.15.1 and between backends in FP64. CPU Python exposes `DirectRPA(rhf).run()`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/green-function) |
 | BSE@G0W0 | ✓ | ○ | `BSE<RHF>::solve` |
 | Spin-conserving BSE@G0W0 (UHF) | ✓ | ○ | UHF with spectral G0W0 and static screening. Full and TDA roots pinned to PySCF 2.15.1 for H₆⁺ and H₈⁺. [evidence](../../python/tests/test_ubse.py) |

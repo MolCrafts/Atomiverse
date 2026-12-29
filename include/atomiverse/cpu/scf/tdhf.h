@@ -23,6 +23,7 @@ class Frame;
 namespace scf
 {
 class RKS;
+class UKS;
 
 /// @brief Spin symmetry of the excitation out of a closed-shell reference
 ///        (dimensionless selector): `singlet` (spin-conserving, dipole-
@@ -182,7 +183,7 @@ class TDHF
 
 /// @brief Full linear-response TDDFT (Casida A/B) on a KS reference.
 ///
-/// Not a method of `RKS` or `UKS`. Call `mf.calc_energy` first. Instantiated for `RKS`
+/// Call `mf.calc_energy` before `solve`. Forces use a fresh reference. Instantiated for `RKS`
 /// and `UKS`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
@@ -190,8 +191,15 @@ class TDDFT
 {
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
-    /// @param mf Mean-field method that has already been run (not copied).
+    /// @param mf Mean-field method (borrowed).
     explicit TDDFT(const Method& mf);
+
+    /// @brief Analytic total forces of one isolated spin-conserving LSDA excitation.
+    /// @param frame Molecular geometry in Frame units, left unchanged.
+    /// @param state Zero-based excitation in ascending energy order.
+    /// @return Negative gradient of E_UKS + omega, 3N values in Frame force units.
+    [[nodiscard]] std::vector<double> calc_forces(cpu::Frame& frame, int state = 0) const
+        requires std::same_as<Method, UKS>;
 
     /// @brief Lowest `n_states` Casida RPA roots.
     /// @param n_states Number of roots.

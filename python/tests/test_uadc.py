@@ -90,8 +90,10 @@ def test_cvs_ip_adc2_requires_current_reference_and_valid_counts():
     frame = _make_frame([8, 1, 1], [15.999, 1.008, 1.008], _WATER)
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=300)
     mf.set_init_guess("minao")
-    solver = atv.scf.UADC(mf)
+    solver = atv.scf.UADC(uhf=mf)
     mf.calc_energy(frame)
+    assert atv.scf.UADC is atv.scf.UADC3
+    assert len(atv.scf.UADC3(mf=mf).solve(1).energy_ev) == 1
     for core in (-1, 0, 5):
         with pytest.raises(ValueError, match="n_core"):
             solver.cvs_ip_adc2(core)
@@ -102,6 +104,13 @@ def test_cvs_ip_adc2_requires_current_reference_and_valid_counts():
     mf.set_damping(0.2)
     with pytest.raises(RuntimeError, match="calc_energy"):
         solver.cvs_ip_adc2(1)
+    mf.calc_energy(frame)
+    assert len(solver.cvs_ip_adc2(1).energy_ev) == 1
+    # Changing the Hamiltonian settings invalidates the reference without rewiring SCF stages.
+    mf.set_ecp("def2-ECP")
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        solver.cvs_ip_adc2(1)
+    mf.set_ecp("")
     mf.calc_energy(frame)
     assert len(solver.cvs_ip_adc2(1).energy_ev) == 1
     failed = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=1)

@@ -2,7 +2,7 @@
 
 For an open shell, see [spin-conserving BSE on UHF](#open-shell-bse).
 The closed-shell methods on an RHF reference include
-quasiparticle (QP) energies from one-shot spectral \(G_0W_0\) and from one-shot
+quasiparticle (QP) energies from one-shot spectral or contour-deformation \(G_0W_0\) and from one-shot
 second-order Green's function theory (G0F2), neutral excitations from the
 Bethe–Salpeter equation on \(G_0W_0\) poles, and the direct-RPA correlation
 energy. Each is a class template wrapping an `RHF` that has already run on the
@@ -23,8 +23,8 @@ Record of the comparison with the reference program: [`regressions/scf/green-fun
 ### System and reference
 
 H₂, \(r(\mathrm{H–H})=0.74\) Å, H at \((0,0,0)\), \((0,0,0.74)\), Z = 1,
-`Box::cubic(20.0)`; STO-3G (1 occupied, 1 virtual spatial MO). Every section
-runs the same reference, \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha
+`Box::cubic(20.0)`; STO-3G (1 occupied, 1 virtual spatial MO). The H₂ examples
+use the same reference, \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha
 (tolerance 1e-6 Ha):
 
 ```cpp
@@ -68,7 +68,8 @@ PySCF **2.15.1**.
 
 ### Shared limitations
 
-- **Closed-shell RHF only** — no UHF/UKS/ROHF/GHF variants.
+- The H₂ and water examples use closed-shell RHF. For open shells,
+  [spin-conserving BSE](#open-shell-bse) uses UHF.
 - The H₂ and water pins cover STO-3G. Varying the water-chain length tests
   performance within that basis.
 - Backends: [excited-states.md](../../roadmap/excited-states.md)
@@ -190,6 +191,65 @@ The quasiparticle gap exceeds the RHF gap for this molecule.
 
 - van Setten et al., *J. Chem. Theory Comput.* **11**, 5665 (2015).
 - PySCF spectral: Berkelbach et al., `pyscf.gw.gw_exact`.
+
+## Contour deformation for selected orbitals
+
+Use `solve_cd` when you want individual quasiparticle energies. This water
+example requests the oxygen core level, HOMO and LUMO in that order.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+rhf = atv.scf.RHF("STO-3G", max_iter=200)
+rhf.set_convergence(1e-11, 1e-9)
+rhf.calc_energy(frame)
+gw = atv.scf.G0W0(rhf)
+gw.set_contour(nw=64, eta_ha=0.002)
+print(gw.nw, gw.eta_ha)
+core, homo, lumo = gw.solve_cd([0, 4, 5])
+print(core, homo, lumo)  # about -20.03642, -0.33071, 0.60887 Ha
+```
+
+In C++, use `G0W0 gw{rhf};`, `gw.set_contour(64, 0.002);` and
+`gw.solve_cd({0, 4, 5})`. Read the settings with `gw.nw()` and
+`gw.eta_ha()`. Indices are zero-based.
+The returned list follows the requested order and the Frame retains the
+RHF energy. Rerun RHF after changing the reference settings.
+Start from converged, unfitted closed-shell molecular RHF with integer
+occupations and a positive gap. Periodic RHF is excluded because the screening
+integrals omit lattice images. All orbitals contribute to screening, which
+uses spherical def2-universal-jkfit on supported elements. Exact exchange
+cancels the RHF mean-field contribution.
+
+By default the imaginary-axis integral uses 100 mapped Gauss–Legendre
+points (scale 0.5 Ha) and a broadening of 0.001 Ha. `set_contour` takes a
+positive integer `nw` and a finite positive `eta_ha` in Hartree. The settings
+apply to subsequent `solve_cd` calls and leave the spectral `run()` unchanged.
+Each secant trial adds residues of the orbital poles strictly
+between the trial energy and midgap. This selects a local nonlinear root
+near the RHF level and excludes `linearized=True`. The solve raises an
+error if a step of at most 1e-11 Ha and a residual of at most 1e-9 Ha
+are not reached within 100 iterations.
+
+Near a pole, multiple roots can satisfy the residual test. Roundoff in the
+RHF exchange cancellation can then change which root the secant iteration
+finds. For example, orbital 12 of six parallel STO-3G waters 4 Å apart
+has roots at −0.61477536352 and −0.61491034067 Ha with the default grid.
+The first is obtained with exact cancellation. Check grid and broadening
+sensitivity when interpreting such levels. See Zhu and Chan,
+[JCTC 17, 727 (2021)](https://doi.org/10.1021/acs.jctc.0c00704).
 
 ## bse-h2-sto3g — BSE@G0W0, H₂ / STO-3G {#bse-h2-sto3g}
 

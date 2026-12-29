@@ -257,6 +257,16 @@ NB_MODULE(_atomiverse, m)
             [](EvaluateHandle& self, ATV::cpu::Tersoff& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
+            "set_evaluator", [](EvaluateHandle& self, ATV::cpu::UF3& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::PimInducedDipole& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::PbSphere& method) {
                 self.driver.set_evaluator_ref(method);

@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
@@ -60,6 +61,16 @@ class RHF : public MeanFieldMethod<RHF>
     void resolve_occupation(int n_electrons) override;
 
   private:
+    friend class Counterpoise;
+
+    // Rows come from a validated partition or the saved caller state.
+    void set_counterpoise_leg(int charge, std::vector<int> ghosts) noexcept
+    {
+        charge_ = charge;
+        ghost_atoms_ = std::move(ghosts);
+        reset_history();
+    }
+
     bool periodic_ = false;
     std::optional<double> density_tol_;
 };

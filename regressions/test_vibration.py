@@ -109,6 +109,14 @@ ROWS = [
     Curvature(
         "lj-phonon-asr", argon_crystal, lambda s: _phonon(s, acoustic_sum_rule=True), "lj", ("ATV_BUILD_VIB",), 1e-5
     ),
+    Curvature(
+        "lj-phonon-supplied-ifc",
+        argon_crystal,
+        lambda s: atv.vibration.Phonon().run_from_cartesian(s.frame(), _phonon(s)).hessian,
+        "lj",
+        ("ATV_BUILD_VIB",),
+        1e-5,
+    ),
     # Complex-step derivatives of the Si energy give directional errors of
     # 1.72e-6 and 4.29e-7 eV/Å² at h = 0.001 and 0.0005 Å on this crystal.
     Curvature("sw-phonon", method("sw").system, _sw_phonon, "sw", ("ATV_BUILD_VIB",), 2e-6),

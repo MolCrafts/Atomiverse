@@ -44,8 +44,12 @@ using namespace ATV::cpu::gpw;
 // Keep Python results independent of the next solve without copying AO matrices.
 struct Summary : ATV::electronic::EnergyResult
 {
+    using Grid = nb::ndarray<nb::numpy, const double, nb::ndim<3>>;
     std::vector<GapwCenter> gapw_centers;
     double e_disp;
+    nb::object vv10_density = nb::none();
+    nb::object vv10_potential = nb::none();
+    decltype(GpwResult::vv10_shape) vv10_shape;
     std::vector<double> mulliken_spin;
 
     decltype(GpwResult::k_frac) k_frac;
@@ -58,10 +62,16 @@ struct Summary : ATV::electronic::EnergyResult
 
     explicit Summary(const GpwResult& r)
         : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)),
-          gapw_centers(r.gapw_centers), e_disp(r.e_disp), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
-          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
-          fixed_rks_columns(r.fixed_rks_columns())
+          gapw_centers(r.gapw_centers), e_disp(r.e_disp), vv10_shape(r.vv10_shape), mulliken_spin(r.mulliken_spin),
+          k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k),
+          f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
     {
+        if (vv10_shape)
+        {
+            const auto [nx, ny, nz] = *vv10_shape;
+            vv10_density = to_owned_array<Grid, double>(r.vv10_density, {nx, ny, nz}).cast();
+            vv10_potential = to_owned_array<Grid, double>(r.vv10_potential, {nx, ny, nz}).cast();
+        }
     }
 };
 
@@ -492,7 +502,136 @@ void bind_values(nb::module_& m)
     nb::enum_<NonlocalCorrelation>(m, "GpwNonlocalCorrelation", "Nonlocal correlation in the SCF; periodic cells only.")
         .value("vdw_df", NonlocalCorrelation::vdw_df)
         .value("vdw_df2", NonlocalCorrelation::vdw_df2)
-        .value("rvv10", NonlocalCorrelation::rvv10);
+        .value("rvv10", NonlocalCorrelation::rvv10)
+        .value("vv10", NonlocalCorrelation::vv10, "Original VV10, b=5.9 and C=0.0093, added to the selected XC.");
+}
+
+molrs::Element checked_element(int z)
+{
+    if (z < 1 || z > 118)
+        throw std::invalid_argument("atomic_number must be in 1..118");
+    return static_cast<molrs::Element>(z);
+}
+
+using Rows = std::vector<std::vector<double>>;
+
+std::vector<double> flatten_rows(const Rows& rows, std::size_t width)
+{
+    if (width != 0 && rows.size() > std::numeric_limits<int>::max() / width)
+        throw std::invalid_argument("GPW matrix is too large");
+    std::vector<double> values;
+    values.reserve(rows.size() * width);
+    for (const auto& row : rows)
+    {
+        if (row.size() != width)
+            throw std::invalid_argument("GPW matrix row has the wrong number of columns");
+        values.insert(values.end(), row.begin(), row.end());
+    }
+    return values;
+}
+
+Rows matrix_rows(const std::vector<double>& values, int width)
+{
+    Rows rows;
+    for (auto it = values.begin(); it != values.end(); it += width)
+        rows.emplace_back(it, it + width);
+    return rows;
+}
+
+void bind_kind(nb::module_& m)
+{
+    nb::class_<GaussianBasisSet>(
+        m, "GaussianBasisSet",
+        "Shared exponents [Bohr^-2]. Raw coef rows follow exps, columns follow increasing l then shell.")
+        .def(
+            "__init__",
+            [](GaussianBasisSet* self, int n, int lmin, std::vector<int> nshell, std::vector<double> exps,
+               const Rows& coef) {
+                if (lmin < 0 || lmin > GaussianBasisSet::kMaxL || nshell.empty() ||
+                    nshell.size() > static_cast<std::size_t>(GaussianBasisSet::kMaxL + 1 - lmin))
+                    throw std::invalid_argument("nshell must span angular momenta in 0..6");
+                const int lmax = lmin + static_cast<int>(nshell.size()) - 1;
+                int width = 0;
+                for (int count : nshell)
+                {
+                    if (count < 0 || count > std::numeric_limits<int>::max() - width)
+                        throw std::invalid_argument("invalid shell count");
+                    width += count;
+                }
+                if (width == 0 || exps.empty() || coef.size() != exps.size())
+                    throw std::invalid_argument("supply one coef row per exponent and at least one shell");
+                new (self) GaussianBasisSet{
+                    n, lmin, lmax, std::move(exps), std::move(nshell), width, flatten_rows(coef, width)};
+            },
+            nb::arg("n"), nb::arg("lmin"), nb::arg("nshell"), nb::arg("exps"), nb::arg("coef"))
+        .def_ro("n", &GaussianBasisSet::n)
+        .def_ro("lmin", &GaussianBasisSet::lmin)
+        .def_ro("lmax", &GaussianBasisSet::lmax)
+        .def_ro("nshell", &GaussianBasisSet::nshell)
+        .def_ro("exps", &GaussianBasisSet::exps)
+        .def_prop_ro("nexp", &GaussianBasisSet::nexp)
+        .def_ro("ncoef", &GaussianBasisSet::ncoef)
+        .def_prop_ro("coef", [](const GaussianBasisSet& s) { return matrix_rows(s.coef, s.ncoef); });
+    nb::class_<GaussianBasis>(m, "GaussianBasis", "Explicit contraction sets for one element. The name is a label.")
+        .def(
+            "__init__",
+            [](GaussianBasis* self, int z, std::string name, std::vector<GaussianBasisSet> sets) {
+                new (self) GaussianBasis(checked_element(z), std::move(name), std::move(sets));
+            },
+            nb::arg("atomic_number"), nb::arg("name"), nb::arg("sets"))
+        .def_prop_ro("atomic_number", [](const GaussianBasis& b) { return static_cast<int>(b.element); })
+        .def_ro("name", &GaussianBasis::name)
+        .def_ro("sets", &GaussianBasis::sets);
+    nb::class_<GthNonlocalChannel>(
+        m, "GthNonlocalChannel",
+        "Projectors for angular momentum l with radius r [Bohr] and full symmetric coupling h [Ha].")
+        .def(
+            "__init__",
+            [](GthNonlocalChannel* self, int l, double r, const Rows& h) {
+                auto values = flatten_rows(h, h.size());
+                new (self) GthNonlocalChannel{l, r, static_cast<int>(h.size()), std::move(values)};
+            },
+            nb::arg("l"), nb::arg("r"), nb::arg("h"))
+        .def_ro("l", &GthNonlocalChannel::l)
+        .def_ro("r", &GthNonlocalChannel::r)
+        .def_ro("nproj", &GthNonlocalChannel::nproj)
+        .def_prop_ro("h", [](const GthNonlocalChannel& c) { return matrix_rows(c.h, c.nproj); });
+    nb::class_<GthPotential>(
+        m, "GthPotential",
+        "Explicit valence charge, rloc [Bohr], unscaled cloc [Ha] and channels in increasing l. The name is a label.")
+        .def(
+            "__init__",
+            [](GthPotential* self, int z, std::string name, int zion, double rloc, std::vector<double> cloc,
+               std::vector<GthNonlocalChannel> channels) {
+                new (self)
+                    GthPotential(checked_element(z), std::move(name), zion, rloc, std::move(cloc), std::move(channels));
+            },
+            nb::arg("atomic_number"), nb::arg("name"), nb::arg("zion"), nb::arg("rloc"), nb::arg("cloc"),
+            nb::arg("channels"))
+        .def_prop_ro("atomic_number", [](const GthPotential& p) { return static_cast<int>(p.element); })
+        .def_ro("name", &GthPotential::name)
+        .def_ro("zion", &GthPotential::zion)
+        .def_ro("rloc", &GthPotential::rloc)
+        .def_ro("cloc", &GthPotential::cloc)
+        .def_ro("channels", &GthPotential::channels);
+    nb::class_<Kind>(m, "Kind", "Validate one element with a Gaussian basis and GTH potential, each named or explicit.")
+        .def(
+            "__init__",
+            [](Kind* self, int z, std::variant<std::string, GaussianBasis> basis,
+               std::variant<std::string, GthPotential> potential) {
+                const auto element = checked_element(z);
+                new (self) Kind(element,
+                                std::holds_alternative<std::string>(basis)
+                                    ? GaussianBasis(element, std::get<std::string>(basis))
+                                    : std::get<GaussianBasis>(std::move(basis)),
+                                std::holds_alternative<std::string>(potential)
+                                    ? GthPotential(element, std::get<std::string>(potential))
+                                    : std::get<GthPotential>(std::move(potential)));
+            },
+            nb::arg("atomic_number"), nb::arg("basis"), nb::arg("potential"))
+        .def_prop_ro("atomic_number", [](const Kind& k) { return static_cast<int>(k.element); })
+        .def_ro("basis", &Kind::basis)
+        .def_ro("potential", &Kind::pot);
 }
 } // namespace
 
@@ -537,17 +676,7 @@ void bind_gpw(nb::module_& m)
             nb::arg("frame"),
             "Return the correction in Ha from lower triangular gapw rows (tag, i, j, hard, soft). Publish energy in "
             "Frame units only if absent.");
-    nb::class_<Kind>(m, "Kind", "One species with a named Gaussian basis and GTH potential.")
-        .def(
-            "__init__",
-            [](Kind* self, int atomic_number, const std::string& basis, const std::string& potential) {
-                if (atomic_number < 1 || atomic_number > 118)
-                    throw std::invalid_argument("atomic_number must be in 1..118");
-                auto element = static_cast<molrs::Element>(atomic_number);
-                new (self) Kind(element, GaussianBasis(element, basis), GthPotential(element, potential));
-            },
-            nb::arg("atomic_number"), nb::arg("basis"), nb::arg("potential"))
-        .def_prop_ro("atomic_number", [](const Kind& k) { return static_cast<int>(k.element); });
+    bind_kind(m);
     bind_energy_result(m);
     nb::class_<Summary, ATV::electronic::EnergyResult>(
         m, "GpwResult",
@@ -557,6 +686,11 @@ void bind_gpw(nb::module_& m)
         .def_ro("gapw_centers", &Summary::gapw_centers,
                 "Frozen populations and Hartree terms in atom order. Empty for GPW.")
         .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in energy_ha, in Hartree.")
+        .def_ro("vv10_shape", &Summary::vv10_shape, "Fine mesh dimensions (x, y, z), or None without VV10.")
+        .def_ro("vv10_density", &Summary::vv10_density,
+                "Read-only total valence density in electrons/Bohr³, z fastest, or None without VV10.")
+        .def_ro("vv10_potential", &Summary::vv10_potential,
+                "Read-only VV10 potential in Ha, z fastest, or None without VV10.")
         .def_ro("mulliken_spin", &Summary::mulliken_spin,
                 "Alpha minus beta Mulliken populations in electrons, in atom "
                 "order. Empty for RKS.")

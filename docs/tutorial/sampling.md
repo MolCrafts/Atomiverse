@@ -35,6 +35,69 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
   [`mc`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc) and
   [`sampling`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling) records.
 
+## Transfer particles between two boxes
+
+The [Gibbs particle transfer move](https://doi.org/10.1080/00268978700101491)
+keeps both volumes, the temperature and the total particle count fixed.
+Each attempt chooses a direction with equal probability. An empty donor
+counts as a rejection. Otherwise one uniformly chosen atom moves to a
+uniform fractional position in the receiving cell. Its tag, mass, type,
+species, charge and velocity travel with it when present. If the boxes
+track periodic images, the transferred atom’s counters restart at zero.
+
+The forward proposal density is \(1/(2 N_a V_b)\) and the reverse is
+\(1/[2 (N_b + 1) V_a]\), using the populations before the move. The same
+particle appears on both sides, so its thermal wavelength cancels.
+Both boxes accept together with probability
+
+\[
+\min\left(1,\frac{N_a V_b}{(N_b+1)V_a}
+  \exp\left[-\frac{(U'_a-U_a)+(U'_b-U_b)}{k_B T}\right]\right).
+\]
+
+The boxes have no interactions across their boundaries. Each attempt with
+a nonempty donor costs two full evaluations. Accepted energies are reused
+within the batch. A single decision protects both sets of coordinates,
+forces and virials from rejected trials.
+
+Set the well depth to zero to sample an ideal gas. With six atoms and
+volumes 512 and 1024 the population of the first box is binomial with
+probability \(1/3\), mean 2 and variance \(4/3\). Sample at fixed attempt
+intervals, including rejections.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+boxes = []
+for side, tags in [(8.0, [1, 2, 3]), (1024.0 ** (1 / 3), [4, 5, 6])]:
+    f = molpy.Frame()
+    f.meta["units_style"] = "lj"
+    f.box = molpy.Box.cube(side)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array(tags, dtype=np.int32))
+    atoms.insert("type_id", np.ones(3, dtype=np.uint32))
+    atoms.insert("mass", np.ones(3))
+    for axis in "xyz":
+        atoms.insert(axis, np.array([1.0, 3.0, 5.0]))
+    f["atoms"] = atoms
+    boxes.append(f)
+
+chain = atv.montecarlo.Gibbs(temperature=1.0, seed=19, units="lj")
+for i in (0, 1):
+    chain.set_neighbor(i, atv.neighbor.NeighborList(2.5, 0.3))
+    chain.set_evaluator(i, atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+
+a, b = chain.run(*boxes, 100)
+a, b = chain.run(a, b, 100)
+assert len(a["atoms"]["tag"]) + len(b["atoms"]["tag"]) == 6
+print(chain.accepts, chain.attempts, chain.last)
+```
+
+Only particle exchange is sampled here. For the input schema, continuation
+and limits see [Gibbs transfers](../user-guide/python.md#gibbs-transfers).
+
 ## Estimate the radial mean force
 
 For two unconstrained atoms in three dimensions a complete spherical shell
@@ -953,6 +1016,81 @@ solve retraces it. Both counts then equal one. The read-only
 the last valid proposal even if Metropolis rejected it and restored the
 coordinates, images and energy. They return `None` before the first attempt
 and after a failed closure.
+
+### Rotate an anchored loop or tie
+
+Use `InterphaseRotationMove` for a linear polymer between crystalline stems.
+Set `atoms.group_mask` to 0 for mobile beads and to 1 or 2 for the two
+lamellae. These labels describe the material. The move imposes no geometric
+wall. Each uninterrupted mobile segment needs at least four beads, with
+two consecutive frozen beads of the same label at each end. Equal end
+labels make a loop and different labels make a tie.
+
+This example makes one tie. Set the last two labels to 1 to make a loop.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+xyz = np.array(
+    [
+        [4, 4, 4],
+        [5, 4, 4],
+        [5, 5, 4.125],
+        [6, 5, 4],
+        [6, 6, 4],
+        [6, 6, 5],
+        [7, 6, 5],
+        [7, 7, 5],
+    ],
+    dtype=float,
+)
+atoms = molpy.Block()
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+atoms.insert("mass", np.ones(8))
+atoms.insert("tag", np.arange(8, dtype=np.int32))
+atoms.insert("group_mask", np.array([1, 1, 0, 0, 0, 0, 2, 2], dtype=np.uint64))
+bonds = molpy.Block()
+bonds.insert("atomi", np.arange(7, dtype=np.uint32))
+bonds.insert("atomj", np.arange(1, 8, dtype=np.uint32))
+bonds.insert("type_id", np.zeros(7, dtype=np.uint32))
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(30.0)
+frame.meta["units_style"] = "lj"
+frame["atoms"], frame["bonds"] = atoms, bonds
+
+mc = atv.montecarlo.MC(1.0, seed=191, units="lj")
+move = atv.montecarlo.InterphaseRotationMove(max_angle=0.35)
+print(move.max_angle)  # Read-only rotation limit in radians
+mc.set_mover(move)
+mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
+mc.run(frame, 100)
+print(move.loop_count, move.tie_count, mc.accepts("displace"))
+print(move.forward_count, move.reverse_count, move.log_proposal_ratio)
+```
+
+Use a single rank and a fixed NVT ensemble. Give each live sampler its own
+mover. The mover caches windows for the first sampler and raises
+`RuntimeError` if another sampler tries to use it before the first is
+destroyed. Keep tags, labels, box and
+bonds fixed for the run. Branches, rings and unanchored ends are invalid.
+The move preserves stem coordinates and images, strand winding, backbone
+lengths and consecutive bends. It never exchanges chains. A move selector
+rejects combinations with movers that change connectivity.
+
+The mover orders each chain from the endpoint with the smaller tag and
+draws uniformly from all runs of four consecutive mobile beads. A segment
+of $m$ mobile beads contributes $m-3$ choices but counts once in
+`loop_count` or `tie_count`. Two beads on each side stay still for that
+trial. The driver rotates uniformly within ±`max_angle` radians, up to π.
+The target is the Boltzmann distribution in flat torsion measure conditioned
+on fixed endpoint position and outgoing direction. Integrating out the five
+dependent torsions gives the factor $1/D$. Complete closure uses the
+acceptance rule above after excluding roots with incompatible bond images.
+An empty, singular, unresolved or non-invertible closure consumes one
+attempt, leaves the frame unchanged and clears all three proposal diagnostics.
 
 ## Exchange terminal sites
 
