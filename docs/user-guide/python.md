@@ -477,6 +477,50 @@ Use positive `dt`, `D` and temperature in the run's time, length²/time and
 temperature units. For example, `metal` uses ps, Å²/ps and K. The read-only
 `dt` and `D` properties retain those units.
 
+## Reactive hydrocarbon bonds
+
+Use `atv.potentials.REBO()` for the fixed second-generation C/H parameter
+set (3 July 2018) in metal units. The evaluator reads `atomic_number`
+(6 for C, 1 for H) and stable tags. It determines bonds from the current
+positions, so no bond topology is needed. Supply a neighbour list with
+at least 2 Å of interaction coverage, excluding the skin.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[9.31, 10.0, 10.0], [10.69, 10.0, 10.0], [8.75, 10.9, 10.0], [11.25, 9.1, 10.2]])
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("atomic_number", np.array([6, 6, 1, 1], dtype=np.uint64))
+atoms.insert("type_id", np.array([0, 0, 1, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+term = atv.potentials.REBO()
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The term adds its full energy to both `energy` and `energy_pair` (eV).
+Forces are in eV/Å and `stress` holds the extensive virial in eV in
+xx, yy, zz, xy, xz, yz order. The
+[bond order](../tutorial/ch16-many-body-potentials.md#reactive-hydrocarbon-bonds)
+includes conjugation and an internal C–C dihedral. There is no independent
+torsion or dispersion energy. See the
+[force-field roadmap](../roadmap/force-fields.md) for backend coverage.
+
+For dynamics, use the same neighbour and evaluator setters on `atv.md.MD`
+with metal units, masses, velocities and an integrator. Run REBO dynamics
+locally because the MPI task launcher cannot send this evaluator to workers.
+
 ## Nanotube axial stretch
 
 Use `atv.potentials.bond.NanotubeStretch` for the axial elasticity of a
@@ -3180,6 +3224,31 @@ in the MC-correct form (`every=1, delay=0, check=yes`): an accepted trial
 move can cross the skin at any trial, so unlike MD the rebuild check is
 never deferred.
 
+### Whole-molecule moves
+
+Use `atv.montecarlo.RigidTranslateMove(delta)` for a common shift with each
+component uniform in `[-delta, delta]` in run length units. Use
+`atv.montecarlo.RigidRotateMove(max_angle)` for a turn around the mass center.
+Supply finite positive `atoms.mass` on all bonded sites. The angular limit
+is in radians and must lie in $(0,\pi]$. The displacement limit must be
+finite and positive.
+
+Each trial selects one connected component of the Frame's bonds uniformly,
+regardless of its size. Supply at least one bond and distinct atom tags.
+Isolated atoms remain stationary. Branches and rings are allowed when
+minimum-image bonds unfold consistently. The initial image flags need
+only describe each atom's own trajectory. Crossing a face advances that
+atom's image. A trial whose wrapped bonds would unfold differently is
+rejected before moving any site and counts only in the aggregate tally.
+A valid trial counts as `"displace"`, even if rejected by Metropolis.
+
+Use a [fixed-weight selector](../tutorial/sampling.md#translating-and-rotating-a-molecule)
+to sample both translation and orientation. These moves preserve the
+current internal geometry. Other moves in a mixture may change it.
+Give each live chain its own rigid mover, including movers inside a selector.
+The mover caches the chain's bonded components between calls to `run`.
+You can reuse it once the chain has been destroyed.
+
 ### Mixed ensembles: one move per trial
 
 A trial is one proposal, so a mixed ensemble goes through a `MoveSelector`
@@ -3713,6 +3782,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `angle.WormLikeChain(K1, K2, mu, temperature)` | Meltable wormlike chain bending at a fixed reference temperature |
 | `set_evaluator` | `angle.Table(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
 | `set_evaluator` | `angle.Cosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
 | `set_evaluator` | `angle.CosineSquared(K, theta0)` | LAMMPS `angle_style cosine/squared` uses `K(cos θ − cos θ₀)²`. Supply K in run energy units and θ₀ in radians per angle type. |
@@ -4110,6 +4180,57 @@ driver.set_evaluator(
 )
 driver.run(frame)
 print(frame.meta["energy_angle"])
+```
+
+#### Meltable wormlike chain angles
+
+Use `atv.potentials.angle.WormLikeChain(K1, K2, mu, temperature)` with a local
+`Evaluate` or `MD` driver to model a chain whose bends can melt.
+Each zero-based `angles.type_id` selects one entry from each of four
+equally long, nonempty tables of finite numbers. The intact and melted
+stiffnesses $K_1$ and $K_2$ and the melting cost $\mu$ have energy units.
+The positive reference temperature $T$ stays fixed in run temperature
+units, independent of the kinetic temperature.
+
+For the angle $\theta$ at `atomj`, let $s=1+\cos\theta$ and $\tau=k_B T$.
+The [two-state model](https://doi.org/10.1103/PhysRevLett.133.148101) gives
+
+$$
+U=-\tau\log\frac{\exp(-K_1s/\tau)+\exp[-(K_2s+\mu)/\tau]}
+                       {1+\exp(-\mu/\tau)}.
+$$
+
+A straight chain has zero energy. Equal stiffnesses give the cosine law
+$U=K_1s$. Both minimum-image arms must have nonzero length. The example
+uses reduced units and a right angle, where the two states have equal
+weight because $K_1=K_2+\mu$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([2.0, 1.0, 1.0]))
+atoms.insert("y", np.array([1.0, 1.0, 2.0]))
+atoms.insert("z", np.ones(3))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+
+bend = atv.potentials.angle.WormLikeChain(K1=[5.0], K2=[0.8], mu=[4.2], temperature=[1.0])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(bend).run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["fy"])
 ```
 
 #### Fourier angles

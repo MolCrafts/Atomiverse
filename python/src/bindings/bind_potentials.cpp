@@ -102,6 +102,17 @@ void bind_angle_cosine_shift(nb::module_& m)
                      [](const Shift& p) { return p.convention() == Shift::Convention::shift ? "shift" : "delta"; });
 }
 
+void bind_rebo(nb::module_& m)
+{
+    nb::class_<cpu::REBO>(m, "REBO",
+                          "Second-generation reactive C/H bond order in metal units. Supply atomic_number "
+                          "and a neighbor list. Includes the internal dihedral, without dispersion.")
+        .def(nb::init<>())
+        .def_prop_ro("neighbor_cutoff", &cpu::REBO::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::REBO&) { return "cpu"; });
+}
+
 void bind_ewald_group_group(nb::module_& m)
 {
     using Group = cpu::EwaldGroupGroup;
@@ -337,6 +348,7 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    bind_rebo(m);
     nb::class_<cpu::AGNI>(m, "AGNI",
                           "Elemental AGNI force predictor for Evaluate and local MD in metal units. "
                           "Pass generation 1 or 2 model text and one atomic_number-to-label mapping. "
@@ -1683,6 +1695,18 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>, const cpu::AngleSDK::Coefficients&,
                       const std::vector<double>&>(),
              nb::arg("K"), nb::arg("theta0"), nb::arg("coeffs"), nb::arg("repscale") = std::vector<double>{});
+
+    nb::class_<cpu::AngleWormLikeChain, cpu::Component>(
+        m, "AngleWormLikeChain",
+        "Meltable wormlike chain bending, zero at a straight angle. Supply equal nonempty finite tables "
+        "indexed by angles.type_id from zero. K1 (intact), K2 (melted) and mu (melting cost) have run "
+        "energy units. The positive reference temperature is fixed in run temperature units.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
+             nb::arg("K1"), nb::arg("K2"), nb::arg("mu"), nb::arg("temperature"))
+        .def_prop_ro("K1", &cpu::AngleWormLikeChain::K1)
+        .def_prop_ro("K2", &cpu::AngleWormLikeChain::K2)
+        .def_prop_ro("mu", &cpu::AngleWormLikeChain::mu)
+        .def_prop_ro("temperature", &cpu::AngleWormLikeChain::temperature);
 
     nb::class_<cpu::AngleFourier, cpu::Component>(m, "AngleFourier",
                                                   "Local Fourier angle K(C0 + C1 cos(theta) + C2 cos(2 theta)). "

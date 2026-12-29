@@ -48,6 +48,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Harmonic bond / angle | ✓ | ✓ | CPU harmonic bonds retain K r₀² with zero force and virial at coincidence, including zero-rest tethers. [LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/bond-harmonic-coincident-zero-rest/REFERENCE.md) CPU harmonic bonds check equal table lengths at construction and raw type bounds collectively before evaluation. Both backends support sparse angle types and periodic legs with the LAMMPS sine floor. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/harmonic-angle-proof) CPU harmonic bonds preserve exact zero normal forces for unshifted planar displacements in tilted cells. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/mic-structural-zero) CUDA matches the harmonic bond coincidence rule for both isolated and adjacent mixed-type bonds. |
+| Meltable wormlike chain angle (MWLC) | ✓ | ○ | [evidence](../../python/tests/test_angle_mwlc.py) |
 | Restrained harmonic bonds | ✓ | ○ | Single-rank Evaluate and MD retain initial positions by tag and reimage them in the current cell. [evidence](../../python/tests/test_bond_harmonic_restrain.py) |
 | Harmonic bond in squared distance | ✓ | ○ | SquaredDistance in Evaluate and MD uses K(r² − r₀²)², including coincident endpoints. [evidence](../../tests/cpu/potentials/test_bond_squared_distance.cpp) |
 | Fourier angle | ✓ | ✓ | Local Evaluate and MD with per-type K, C0, C1 and C2, including straight angles. Single GPU, one angle style per CUDA MD run. [LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-fourier/REFERENCE.md) |
@@ -151,6 +152,7 @@ stack, which reduces the total only.
 | Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See [`forcefield/sw/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/sw/REFERENCE.md). CPU Python Evaluate supports both tables and angular settings. |
 | Angular-dependent potential (ADP) | ✓ | ○ | Tabulated alloy site energies, forces and virial in metal units. [evidence](../../python/tests/test_adp.py) |
 | MEAM / ReaxFF / AIREBO | ○ | ○ |  |
+| REBO | ✓ | ○ | [evidence](../../python/tests/test_rebo.py) |
 | E3B explicit three-body water correction | ✓ | ○ | [evidence](../../python/tests/test_pair_e3b.py) |
 | ReaxFF corrected bond orders and bond energy | ✓ | ○ | Single rank, real or metal units. Dissociation and terminal triple-bond stabilization only. [evidence](../../python/tests/test_reaxff_bonds.py) |
 | Tabulated three-body potentials | ✓ | ○ | [evidence](../../python/tests/test_three_body_table.py) |

@@ -197,6 +197,16 @@ The closed-form constrained measure has no executable timing.
 
 ### path
 
+`path.neb-evaluators-python-cpu` (PATH, PYTHON, FP64) embeds the configured
+Python interpreter. Make the matching Atomiverse extension and molpy importable
+in that environment. Each sample calls `NEB.run` with 17 prebuilt images and
+two Python callbacks for the local quartic and harmonic coupling to the mean.
+The case checks convergence and a barrier of 1 eV per site.
+
+```sh
+atv_perf run --case path.neb-evaluators-python-cpu --size 256 --steps 500 --threads 1 --warmup 1 --repeats 5 --json -
+```
+
 `atv_perf run --case path.dimer-cpu --threads 1 --warmup 1 --repeats 5`
 requires PATH and FP64. Each sample times one Dimer search on a coupled
 quadratic with one unstable mode. The case checks convergence, zero energy

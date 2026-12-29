@@ -24,6 +24,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
+#include "atomiverse/cpu/scf/internal/mp2_density.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
@@ -115,47 +116,6 @@ xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2, const 
 namespace
 {
 
-/// One spin of the reference. Columns [0, nocc) of C are occupied.
-struct SpinOrbitals
-{
-    SpinOrbitals(const SlaterDeterminant& det, SlaterDeterminant::Spin spin)
-        : C(det.coefficients(spin)), eps(det.orbital_energies(spin)), nmo(static_cast<int>(C.shape(1))),
-          nocc(det.n_electrons(spin)), nvir(nmo - nocc), Co(xt::view(C, xt::all(), xt::range(0, nocc))),
-          Cv(xt::view(C, xt::all(), xt::range(nocc, nmo)))
-    {
-    }
-
-    /// C X Cᵀ
-    [[nodiscard]] RealMatrix to_ao(const RealMatrix& X) const
-    {
-        return xt::linalg::dot(C, xt::linalg::dot(X, xt::transpose(C)));
-    }
-
-    RealMatrix C;
-    RealVector eps;
-    int nmo, nocc, nvir;
-    RealMatrix Co, Cv;
-};
-
-/// Unrelaxed correlation density factor · (D + Dᵀ) over the MOs.
-RealMatrix unrelaxed_density(const RealMatrix& doo, const RealMatrix& dvv, double factor)
-{
-    const int nocc = static_cast<int>(doo.shape(0));
-    const int nvir = static_cast<int>(dvv.shape(0));
-    RealMatrix dm1 = xt::zeros<double>({nocc + nvir, nocc + nvir});
-    for (int i = 0; i < nocc; ++i)
-    {
-        for (int j = 0; j < nocc; ++j)
-            dm1(i, j) = factor * (doo(i, j) + doo(j, i));
-    }
-    for (int a = 0; a < nvir; ++a)
-    {
-        for (int b = 0; b < nvir; ++b)
-            dm1(nocc + a, nocc + b) = factor * (dvv(a, b) + dvv(b, a));
-    }
-    return dm1;
-}
-
 /// −Cᵀ I S C
 RealMatrix lagrangian_mo(const RealMatrix& Imat, const RealMatrix& S, const RealMatrix& C)
 {
@@ -238,61 +198,6 @@ void add_one_electron(const IntegralDerivPack& derivatives, int A, int d, const 
     de += xt::sum(dH * xt::transpose(density))();
     de -= xt::sum(dS * zeta)();
     de -= xt::sum(dS * vhf_s1occ)();
-}
-
-/// Unrelaxed 1-RDM blocks of closed-shell amplitudes.
-struct CorrelationBlocks
-{
-    RealMatrix oo, vv;
-};
-
-CorrelationBlocks restricted_correlation(const xt::xtensor<double, 4>& t2)
-{
-    const int nocc = static_cast<int>(t2.shape(0));
-    const int nvir = static_cast<int>(t2.shape(2));
-    RealMatrix doo = xt::zeros<double>({nocc, nocc});
-    RealMatrix dvv = xt::zeros<double>({nvir, nvir});
-    for (int i = 0; i < nocc; ++i)
-    {
-        // dm1occ(p,q) += Σ_ab [2 t[i,p,a,b] t[i,q,a,b] − t[i,p,a,b] t[i,q,b,a]]
-        for (int p = 0; p < nocc; ++p)
-        {
-            for (int q = 0; q < nocc; ++q)
-            {
-                double s2 = 0.0;
-                double sx = 0.0;
-                for (int a = 0; a < nvir; ++a)
-                {
-                    for (int b = 0; b < nvir; ++b)
-                    {
-                        s2 += t2(i, p, a, b) * t2(i, q, a, b);
-                        sx += t2(i, p, a, b) * t2(i, q, b, a);
-                    }
-                }
-                doo(p, q) += 2.0 * s2 - sx;
-            }
-        }
-        // dm1vir: einsum('jca,jcb->ba') → out(b,a) += t[i,j,c,a] t[i,j,c,b]
-        for (int a = 0; a < nvir; ++a)
-        {
-            for (int b = 0; b < nvir; ++b)
-            {
-                double s2 = 0.0;
-                double sx = 0.0;
-                for (int j = 0; j < nocc; ++j)
-                {
-                    for (int c = 0; c < nvir; ++c)
-                    {
-                        s2 += t2(i, j, c, a) * t2(i, j, c, b);
-                        sx += t2(i, j, c, a) * t2(i, j, b, c);
-                    }
-                }
-                dvv(b, a) += 2.0 * s2 - sx;
-            }
-        }
-    }
-    doo = -doo;
-    return {std::move(doo), std::move(dvv)};
 }
 
 /// First-index integral derivatives: adds the non-separable 2-RDM part to `de`
@@ -602,65 +507,6 @@ xt::xtensor<double, 4> opposite_spin_amplitudes(const xt::xtensor<double, 4>& er
     return t2;
 }
 
-/// Σ_mef t(i,m,e,f) t(j,m,e,f)
-double occupied_overlap(const xt::xtensor<double, 4>& t, int i, int j)
-{
-    double s = 0.0;
-    for (std::size_t m = 0; m < t.shape(1); ++m)
-    {
-        for (std::size_t e = 0; e < t.shape(2); ++e)
-        {
-            for (std::size_t f = 0; f < t.shape(3); ++f)
-                s += t(i, m, e, f) * t(j, m, e, f);
-        }
-    }
-    return s;
-}
-
-/// Σ_mne t(m,n,a,e) t(m,n,b,e)
-double virtual_overlap(const xt::xtensor<double, 4>& t, int a, int b)
-{
-    double s = 0.0;
-    for (std::size_t m = 0; m < t.shape(0); ++m)
-    {
-        for (std::size_t n = 0; n < t.shape(1); ++n)
-        {
-            for (std::size_t e = 0; e < t.shape(3); ++e)
-                s += t(m, n, a, e) * t(m, n, b, e);
-        }
-    }
-    return s;
-}
-
-/// Unrelaxed 1-RDM blocks of one spin: D_oo = −½ t_ss t_ss − t_os t_os and
-/// D_vv = ½ t_ss t_ss + t_os t_os. `by_occupied` and `by_virtual` are the
-/// opposite-spin amplitudes with this spin first in that index pair.
-CorrelationBlocks spin_correlation(const xt::xtensor<double, 4>& same, const xt::xtensor<double, 4>& by_occupied,
-                                   const xt::xtensor<double, 4>& by_virtual)
-{
-    const int nocc = static_cast<int>(same.shape(0));
-    const int nvir = static_cast<int>(same.shape(2));
-    RealMatrix oo = xt::zeros<double>({nocc, nocc});
-    RealMatrix vv = xt::zeros<double>({nvir, nvir});
-    for (int i = 0; i < nocc; ++i)
-    {
-        for (int j = 0; j < nocc; ++j)
-        {
-            oo(i, j) -= 0.5 * occupied_overlap(same, i, j);
-            oo(i, j) -= occupied_overlap(by_occupied, i, j);
-        }
-    }
-    for (int a = 0; a < nvir; ++a)
-    {
-        for (int b = 0; b < nvir; ++b)
-        {
-            vv(b, a) += 0.5 * virtual_overlap(same, a, b);
-            vv(b, a) += virtual_overlap(by_virtual, a, b);
-        }
-    }
-    return {std::move(oo), std::move(vv)};
-}
-
 /// part[i,u,v,j] = Σ_ab t2[i,j,a,b] C1[u,a] C2[v,b]
 xt::xtensor<double, 4> virtuals_to_ao(const xt::xtensor<double, 4>& t2, const RealMatrix& C1, const RealMatrix& C2)
 {
@@ -956,9 +802,8 @@ GradientResult ump2_analytic_forces(const Frame& frame, const internal::Integral
     const xt::xtensor<double, 4> t2aa = same_spin_amplitudes(eri, alpha, "αα");
     const xt::xtensor<double, 4> t2bb = same_spin_amplitudes(eri, beta, "ββ");
     const xt::xtensor<double, 4> t2ab = opposite_spin_amplitudes(eri, alpha, beta);
-    const CorrelationBlocks blocks_a = spin_correlation(t2aa, t2ab, t2ab);
-    const CorrelationBlocks blocks_b =
-        spin_correlation(t2bb, xt::transpose(t2ab, {1, 0, 2, 3}), xt::transpose(t2ab, {0, 1, 3, 2}));
+    const CorrelationBlocks blocks_a = spin_correlation(t2aa, t2ab, Spin::alpha);
+    const CorrelationBlocks blocks_b = spin_correlation(t2bb, t2ab, Spin::beta);
     const PairDensities Gamma(eri, alpha, beta, t2aa, t2bb, t2ab);
 
     xt::xtensor<double, 2> de = xt::zeros<double>({natm, 3});

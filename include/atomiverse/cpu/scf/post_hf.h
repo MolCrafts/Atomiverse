@@ -110,6 +110,14 @@ class MP2
     /// @return Correlation and total energy [Hartree].
     MP2Result calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
+    /// @brief Solve molecular HF and unscaled all-electron canonical MP2 once.
+    /// @param frame Geometry in run units. Receives the correlated total in run units.
+    /// @param order 1 for the one-body density, 2 to include dense pair blocks (8 n_AO⁴ bytes each).
+    /// @param guess Optional starting density for HF.
+    /// @return MP2 energies [Hartree] and unrelaxed AO densities (dimensionless).
+    MP2DensityResult calc_density(Frame& frame, int order = 1, const SCFInitialGuess* guess = nullptr)
+        requires(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);
+
     /// @brief Analytic nuclear forces on E_HF + E_corr [eV/Å].
     /// @param frame Geometry; forces written to fx/fy/fz, energy to meta.
     /// @param guess Optional density guess for the reference SCF.

@@ -225,3 +225,10 @@ potentials.angle-cosine-delta,force-fields/displaced-cosine-angle-cosine-shift-a
 potentials.angle-cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta
 scf.gf2,excited-states/one-shot-gf2
 md.electrode-slab-cg,electrodes/full-2d-pbc-ewald-electrochemical-cell
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
+potentials.rebo,force-fields/rebo
+path.neb-evaluators,optimization/ci-neb
+scf.mol-ts,dft/python-access-to-molecular-ts-volumes-and-forces-with-retained-rhf
+fem.brick-mesh,finite-elements/structured-brick-meshes
+scf.mp2-density,post-hf/canonical-mp2-reduced-densities
+potentials.angle-mwlc,force-fields/meltable-wormlike-chain-angle-mwlc

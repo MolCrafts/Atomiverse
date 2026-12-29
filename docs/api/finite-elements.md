@@ -29,6 +29,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::ElasticModes::run
 
+::: ATV::cpu::fem::add_brick_mesh
+
 ::: ATV::cpu::fem::Element
 
 ::: ATV::cpu::fem::Element::order
