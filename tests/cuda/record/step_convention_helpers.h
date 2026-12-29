@@ -21,12 +21,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -40,6 +38,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "cpu/record/mrec_helpers.h"
 #include "cuda/precision_helpers.h"
 
 namespace atv_test::record
@@ -106,20 +105,6 @@ inline cpu::Frame cpu_state_after(cpu::Frame frame, int steps)
     sim.build();
     sim.run(frame, steps);
     return frame;
-}
-
-inline std::string fresh_tmp(const char* name)
-{
-    const auto p = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove(p, ec);
-    return p.string();
-}
-
-inline void remove_file(const std::string& path)
-{
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 /// @brief Data rows of a whitespace table, `#` lines skipped.

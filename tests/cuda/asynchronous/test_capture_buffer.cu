@@ -22,7 +22,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <future>
 #include <map>
@@ -30,7 +29,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -43,6 +41,7 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/recorder.cuh"
+#include "cpu/record/mrec_helpers.h"
 #include "cuda/precision_helpers.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
@@ -194,14 +193,6 @@ CaptureColumns probe_columns()
     return c;
 }
 
-std::string fresh_tmp(const char* name)
-{
-    const auto p = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove_all(p, ec);
-    return p.string();
-}
-
 /// @brief x of every XYZ frame, rows in file (device) order.
 std::vector<std::vector<double>> read_xyz_x(const std::string& path)
 {
@@ -243,12 +234,12 @@ TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers)
 {
     constexpr int n = 8;
     constexpr int k = 2;
-    const std::string xyz = fresh_tmp("atv_cuda_capture_shared.xyz");
+    const std::string xyz = atv_test::fresh_tmp_store("atv_cuda_capture_shared.xyz");
     Probe probe{"probe", k};
     cuda::XyzRecorder xyz_rec{xyz, k};
     CaptureColumns columns = probe_columns() | xyz_rec.capture_columns();
 #ifdef ATV_HAS_IO
-    const std::string store = fresh_tmp("atv_cuda_capture_shared.mrec");
+    const std::string store = atv_test::fresh_tmp_store("atv_cuda_capture_shared.mrec");
     cuda::MrecRecorder mrec{store, k, 0, false};
     columns = columns | mrec.capture_columns();
 #endif
@@ -307,10 +298,9 @@ TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers)
         for (std::size_t r = 0; r < xs.size(); ++r)
             EXPECT_NEAR(xs[r], oracle.at(static_cast<std::int64_t>(tags[r])), tolerance()) << "mrec frame " << i;
     }
-    std::error_code ec;
-    std::filesystem::remove_all(store, ec);
+    atv_test::remove_store(store);
 #endif
-    std::filesystem::remove(xyz);
+    atv_test::remove_store(xyz);
 }
 
 namespace

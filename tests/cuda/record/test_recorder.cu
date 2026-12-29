@@ -20,7 +20,7 @@ using namespace atv_test::record;
 TEST(XyzRecorder, ConsumeWritesStatesAfterZeroThroughNSteps)
 {
     expect_oracle_separates_consecutive_steps();
-    const std::string path = fresh_tmp("atv_cuda_xyz_steps.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_xyz_steps.xyz");
     {
         cpu::Frame frame = make_frame();
         cuda::md::MD sim;
@@ -37,13 +37,13 @@ TEST(XyzRecorder, ConsumeWritesStatesAfterZeroThroughNSteps)
         SCOPED_TRACE("frame " + std::to_string(f));
         expect_positions_are(frames[f], cuda_state_after(want[f]));
     }
-    remove_file(path);
+    atv_test::remove_store(path);
 }
 
 // Continued runs: the boundary state is written once (LAMMPS `last_dump`).
 TEST(XyzRecorder, ConsumeWritesContinuedRunBoundaryStepOnce)
 {
-    const std::string path = fresh_tmp("atv_cuda_xyz_continued.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_xyz_continued.xyz");
     {
         cpu::Frame frame = make_frame();
         cuda::md::MD sim;
@@ -60,5 +60,5 @@ TEST(XyzRecorder, ConsumeWritesContinuedRunBoundaryStepOnce)
         SCOPED_TRACE("frame " + std::to_string(f));
         expect_positions_are(frames[f], cuda_state_after(static_cast<int>(2 * f)));
     }
-    remove_file(path);
+    atv_test::remove_store(path);
 }

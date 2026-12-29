@@ -10,13 +10,13 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <system_error>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/record/density_recorder.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
+#include "cpu/record/mrec_helpers.h"
 
 using namespace ATV;
 
@@ -45,9 +45,7 @@ cpu::Frame make_h2()
 
 TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers)
 {
-    const auto dir = std::filesystem::temp_directory_path() / "atv_cuda_density_recorder";
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
+    const std::filesystem::path dir = atv_test::fresh_tmp_store("atv_cuda_density_recorder");
     const auto cube = dir / "rho.step-1.cube";
     {
         cpu::Frame frame = make_h2();
@@ -104,5 +102,5 @@ TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers)
     while (in >> v)
         ++values;
     EXPECT_EQ(values, 6 * 5 * 4);
-    std::filesystem::remove_all(dir, ec);
+    atv_test::remove_store(dir.string());
 }
