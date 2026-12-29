@@ -171,7 +171,6 @@ def _dispersion(mix="geometric", cross=False, part="full"):
     )
 
 
-@needs("ATV_BUILD_MD")
 @pytest.mark.parametrize("part", ["real", "reciprocal", "full"])
 @pytest.mark.parametrize(
     "mix,cross,index",
@@ -186,7 +185,6 @@ def test_run_triclinic_dispersion(part, mix, cross, index):
     np.testing.assert_allclose(_observables(frame), _PIN[0, split, index], rtol=1e-8, atol=0)
 
 
-@needs("ATV_BUILD_MD")
 def test_run_reverses_shear_and_wraps_lattice_translation():
     driver = atv.Evaluate(device="cpu", units="metal").set_neighbor(atv.neighbor.NeighborList(10.0, 1.0))
     driver.set_evaluator(_dispersion())
@@ -202,7 +200,6 @@ def test_run_reverses_shear_and_wraps_lattice_translation():
             assert frame.meta["energy"] == pytest.approx(-0.025394193723641878, rel=1e-8, abs=0)
 
 
-@needs("ATV_BUILD_MD")
 def test_run_single_site_respects_reflection_in_xy():
     frame = _prism([24, 25, 26, 3.4, 0, 0], _SITES[:1])
     driver = atv.Evaluate(device="cpu", units="metal").set_neighbor(atv.neighbor.NeighborList(10.0, 1.0))
