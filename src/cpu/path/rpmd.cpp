@@ -199,7 +199,8 @@ void lift_triclinic(ReplicaSet& band, bool infer)
     if (infer)
     {
         for (int t = 1; t < 8; ++t)
-            shifts[t - 1] = box.to_cartesian({double(t & 1), double((t >> 1) & 1), double(t >> 2)});
+            shifts[t - 1] = box.to_cartesian(
+                {static_cast<double>(t & 1), static_cast<double>((t >> 1) & 1), static_cast<double>(t >> 2)});
     }
     auto unique_link = [&](const Vec3& delta) {
         Vec3 e = delta;
@@ -245,8 +246,9 @@ void lift_triclinic(ReplicaSet& band, bool infer)
             Vec3 q{x[i], y[i], z[i]};
             if (!infer)
             {
-                const auto* image = images.data() + 3 * i;
-                q = q + box.to_cartesian({double(image[0]), double(image[1]), double(image[2])});
+                const auto* image = images.data() + 3 * static_cast<size_t>(i);
+                q = q + box.to_cartesian({static_cast<double>(image[0]), static_cast<double>(image[1]),
+                                          static_cast<double>(image[2])});
             }
             else if (b > 0)
             {
@@ -275,7 +277,10 @@ void lift_triclinic(ReplicaSet& band, bool infer)
 void lift_ring(ReplicaSet& band, bool infer)
 {
     if (!band.frame(0).box.is_orthorhombic())
-        return lift_triclinic(band, infer);
+    {
+        lift_triclinic(band, infer);
+        return;
+    }
     const int p = band.size();
     const int n = band.frame(0).nlocal();
     const auto axes = band.frame(0).box.periodic();
