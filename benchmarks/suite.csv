@@ -148,6 +148,7 @@ scf.selected-ci,post-hf/variational-selected-ci,PySCF,
 scf.tda-nac,excited-states/tda-nac-vectors,PySCF,
 scf.tdhf,excited-states/tdhf-rpa-rhf,PySCF,--size 30
 scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,
+scf.uhf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 15 --threads 1
 scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.uks-tddft,excited-states/full-lr-tddft-uks,PySCF,

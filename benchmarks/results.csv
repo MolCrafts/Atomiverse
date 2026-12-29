@@ -171,6 +171,7 @@ scf.tda-nac,cpu,21 atoms,,,,PySCF,,21.34,,2026-12-27
 scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
 scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
 scf.uhf,cuda,,,,,PySCF,,25.15,,2026-12-28
+scf.uhf-stability,cpu,"C15H17 doublet, 32 atoms, 169 Cartesian 6-31G AOs, three roots, SCF excluded",1,AMD EPYC 9655 96-Core Processor,11.5724,PySCF 2.15.1,83.4519,7.21,fd3fe126c,2026-12-29
 scf.uhf-tda,cpu,,,,,PySCF,,9.37,,2026-12-27
 scf.uks-tda,cpu,,,,,PySCF,,6.06,,2026-12-27
 scf.uks-tddft,cpu,,,,,PySCF,,19.36,,2026-12-27
