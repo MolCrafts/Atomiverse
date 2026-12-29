@@ -132,14 +132,18 @@ void ConstPotBO::refresh_slab_(const Frame& frame, const Kernel& slab)
             A_[static_cast<size_t>(i) * m + j] = A_[static_cast<size_t>(j) * m + i] = qqrd2e_ * pair.value;
         }
     }
+    add_thomas_fermi_(frame);
     if (m > 1)
     {
         project_slab_(A_work_.data(), cg_r_.data());
-        int n = m - 1;
-        int info = 0;
-        dpotrf_("L", &n, A_work_.data(), &n, &info);
-        if (info != 0)
-            throw std::runtime_error("ConstPotBO: singular neutral slab elastance");
+        if (!use_cg_())
+        {
+            int n = m - 1;
+            int info = 0;
+            dpotrf_("L", &n, A_work_.data(), &n, &info);
+            if (info != 0)
+                throw std::runtime_error("ConstPotBO: singular neutral slab elastance");
+        }
     }
     ++matrix_generation_;
     matrix_ready_ = true;
@@ -198,9 +202,15 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
     }
     reflect_(Q_.data());
     Q_.back() = 0;
-    if (m > 1)
+    int iterations = 0;
+    int n = m - 1;
+    if (n > 0 && use_cg_())
     {
-        int n = m - 1;
+        iterations = cg_solve_(A_work_, n, Q_, cg_guess_);
+        std::copy_n(cg_guess_.begin(), n, Q_.begin());
+    }
+    else if (n > 0)
+    {
         int one = 1;
         int info = 0;
         dpotrs_("L", &n, &one, A_work_.data(), &n, Q_.data(), &n, &info);
@@ -229,8 +239,9 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
     for (int i = 0; i < m; ++i)
         projected_error_ = std::max(projected_error_, std::abs(cg_r_[i] - offset_));
     offset_ -= reference;
-    if (neutrality_residual() > 1e-12 || projected_error_ > 1e-12)
+    if (neutrality_residual() > 1e-12 || projected_error_ > kSlabPotentialTolerance)
         throw std::runtime_error("ConstPotBO: unsatisfied slab constraints");
+    last_iters_ = iterations;
 }
 
 void ConstPotBO::slab_forces_(const LaunchContext& ctx, const Kernel& slab)

@@ -150,7 +150,7 @@ struct IntegralWorkspace
     /// n_core per atom, and the semi-local ECP matrix U is added into the
     /// nuclear-attraction block of Hcore (before any spherical sandwich).
     /// Atoms absent from the table stay all-electron (def2 convention:
-    /// Z ≤ 36). S/T/ERI are untouched by the ECP. Def2TZVPPD selects
+    /// Z ≤ 36). S/T/ERI are untouched by the ECP. MINIX, Def2MSVP and both Def2TZVPPD variants select
     /// def2-ECP by default; other orbital bases default to all-electron.
     ///
     /// @param frame       CPU Frame with atom positions and types (atoms.atomic_number = Z).

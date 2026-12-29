@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/core/field_units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/induced_dipole.h"
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/npa_columns.h"
 #endif
@@ -117,13 +118,17 @@ void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUni
                     wire_id = kAtom_charge.wire_id;
             }
 #endif
-            if (block_name != "atoms" || wire_id == kDynamicFieldId)
+            const bool induced = wire_id == kDynamicFieldId && col.dtype == ColDType::Acc && col.cols == 1 &&
+                                 cpu::internal::is_induced_dipole(col.key);
+            if (block_name != "atoms" || (wire_id == kDynamicFieldId && !induced))
             {
                 throw std::invalid_argument("Frame unit conversion: no units for floating column '" + block_name + "." +
                                             std::string(col.key) + "'");
             }
             const auto field = static_cast<AtomFieldId>(wire_id);
-            const double ratio = units::convert(1., units::field_unit(field, from), units::field_unit(field, to));
+            const double ratio = induced
+                                     ? units::convert(1., from.charge() * from.length(), to.charge() * to.length())
+                                     : units::convert(1., units::field_unit(field, from), units::field_unit(field, to));
             const std::size_t count = static_cast<std::size_t>(std::min(block.rows(), out.n_total())) * col.cols;
             auto scale = [count, ratio]<class T>(T* values) {
                 for (std::size_t i = 0; i < count; ++i)

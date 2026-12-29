@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/device/fft_buffer.h"
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <fftw3.h>
 #include <memory>
 #include <stdexcept>
@@ -82,6 +83,13 @@ class FFTPlan3D
 /// @param n Axis length (points), positive.
 /// @return The FFT array index in [0, n).
 inline int fft_index(int mode, int n) { return (mode % n + n) % n; }
+
+/// @brief Whether a Fourier mode lies strictly below Nyquist on every axis.
+/// A truncated band mesh must not fold high augmentation modes onto orbital products.
+inline bool below_nyquist(int h, int k, int l, int nx, int ny, int nz)
+{
+    return std::abs(h) < (nx + 1) / 2 && std::abs(k) < (ny + 1) / 2 && std::abs(l) < (nz + 1) / 2;
+}
 
 /// @brief Half-complex (r2c) storage index of a signed Fourier mode.
 ///

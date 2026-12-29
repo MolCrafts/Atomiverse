@@ -85,6 +85,9 @@ Q = \Bigl(A^{-1} - \frac{A^{-1}ee^{\mathsf T}A^{-1}}{e^{\mathsf T}A^{-1}e}\Bigr)
 
 so \(\sum_i Q_i = 0\). The default solver is a dense Cholesky factorization;
 residual and group totals are diagnostics on the component.
+With `bo.set_solver("cg")`, tightening `bo.set_convergence(tol)` between
+runs refreshes the finite-cell constraint responses and their Schur
+factor before the next velocity update, even on the same Frame.
 
 ## Finite xy image sum
 
@@ -150,6 +153,81 @@ cell periodic in x and y. The solver reconstructs physical z from the
 wrapped position and image counter. Changing the empty height has no
 effect if the physical coordinates stay fixed.
 
+```python
+import molpy
+import numpy as np
+import atomiverse as atv
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.from_lengths_tilts([6, 7, 18], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2, 3], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2, 3], dtype=np.uint32))
+atoms.insert("mass", np.array([197.0, 197.0, 23.0]))
+atoms.insert("charge", np.array([0.0, 0.0, 0.3]))
+atoms.insert("x", np.array([1.0, 1.0, 2.0]))
+atoms.insert("y", np.array([2.0, 2.0, 3.0]))
+atoms.insert("z", np.array([2.0, 6.0, 4.0]))
+frame["atoms"] = atoms
+
+bo = atv.md.ConstPotBO(eta=1.4, alpha=0.5, cutoff=10, accuracy=1e-20)
+bo.add_electrode(1, -0.35)
+bo.add_electrode(2, 0.6, 1.9)
+bo.set_solver("cg")
+bo.set_convergence(1e-13)
+bo.set_max_iter(50)
+bo.set_thomas_fermi(l_tf=0.5, site_volume=[12.0, 24.0, 0.0])  # last row is an ion
+sim = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.0001))
+sim.set_observer(bo)
+sim.run(frame, 0)
+print(frame["atoms"]["charge"], frame.meta["energy"])
+print(bo.last_iters, bo.potential_offset, bo.constrained_residual)
+```
+
+Here eta and alpha are inverse Å. The real sum includes at least
+`cutoff` Å and expands to cover the broadest Gaussian. The dimensionless
+`accuracy` between zero and one controls the Gaussian tails in both sums.
+Use a complete Frame and fixed planar lengths. Moving electrode sites
+automatically refresh the matrix. Both solvers require applied potentials
+(V) and global neutrality. Leave finite-image, partial-force and
+predictor options disabled.
+
+Choose `"cholesky"` (default) to reuse a factorization on fixed plates,
+or `"cg"` to avoid factoring the dense matrix. For \(m\) sites, first
+share the compensating charge \(-\sum q_{\rm ion}\) equally as \(Q_0\).
+A Householder reflection supplies an orthonormal basis \(Z\) for changes
+with zero sum. Both methods solve
+
+\[
+(Z^T A Z)y = Z^T(\Psi + E_z z - b - A Q_0), \qquad Q=Q_0+Zy.
+\]
+
+The reduced matrix takes \(O(m^2)\) storage and work to form. CG starts
+from zero and costs \(O(m^2)\) per iteration. The relative residual
+tolerance (`bo.tol`, default `1e-10`) applies to the reduced right-hand
+side. The residual 2-norm must also be at most `1e-12` in run potential
+units. When the recurrence meets both bounds, CG recomputes the residual
+from the reduced matrix and the candidate solution. If either bound fails,
+CG restarts from that residual with the remaining iterations.
+The solver checks the net charge and maximum potential error
+after removing the common shift independently, each to `1e-12`.
+Breakdown or exhaustion of `bo.max_iter` (default 500) raises
+`RuntimeError` before charges are written. `bo.last_iters` remains
+readable after driver release and is zero for Cholesky or a single site.
+
+The example uses [Thomas–Fermi screening](md-thomas-fermi.md) with a
+length of 0.5 Å. To use one density instead, replace the volume call with
+`bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` [1/Å³].
+Omit the call or set the length to zero for a perfect metal.
+
+The slab already supplies **all** Coulomb forces, virials and energy U,
+including ion images, self corrections and the screening energy. Do not attach another Coulomb
+or Ewald evaluator. To obtain the fixed-voltage energy Ω, subtract
+the sum of applied voltages times group charges in metal units, or use
+`ChargingWork` once. The one-argument constructor keeps its original
+charge-update behavior.
+
 ### Normal electric field
 
 For a uniform field along z, pass the same field to two components.
@@ -188,21 +266,7 @@ print(frame["atoms"]["charge"])  # about [-0.068947, -0.056053, 0.125] e
 print(bo.potential_offset, bo.constrained_residual)
 ```
 
-Here eta and alpha are inverse Å. The real sum includes at least
-`cutoff` Å and expands to cover the broadest Gaussian. The dimensionless
-`accuracy` between zero and one controls the Gaussian tails in both sums.
-Use a complete Frame and fixed planar lengths. Moving electrode sites
-automatically refresh the matrix. This dense solver requires applied
-potentials and global neutrality. Leave finite-image, partial-force,
-Thomas–Fermi, CG and predictor options disabled.
-
-The slab supplies all Coulomb forces, virials and energy, including ion
-images and self corrections. Do not attach another Coulomb or Ewald
-evaluator. The applied field contributes no virial through `FixEfield`.
-For nonzero voltages, include the separate voltage-source work
-\(-\sum_g \Psi_g Q_g\) once with `ChargingWork` or subtract the voltage
-times charge of each group from the reported energy in metal units.
-
+The applied field contributes no virial through `FixEfield`.
 The gauge is the finite part of Parry’s zero mode, without a background.
 In ascending site-tag order, reshape `bo.last_matrix` to a square matrix
 \(A\) in eV/e². The ionic potentials \(b\) in `bo.ion_potentials` exclude
@@ -1567,6 +1631,85 @@ the Gaussian and damping tails as well as erfc(βr). Check convergence by
 changing β and increasing both sums. This dense solve is intended for
 small cells. Its work grows cubically with the number of charge and
 dipole unknowns at fixed reciprocal grid.
+
+### Joint solve with open z
+
+The read-only `joint.boundary` property reports `Boundary.conducting` by
+default for Ewald, `Boundary.slab` for open z, and `None` for the
+two-argument finite-cell solver.
+
+Choose `Boundary.slab` for a film that repeats in x and y. The box can
+still wrap atoms along z. The electrostatics follows each atom's unwrapped
+height \(z+H_{zz}i_z\), so changing the empty space above a film leaves
+its energy unchanged. Supply the image counters when restarting a wrapped film.
+Register a half neighbor list covering the real cutoff, including when the
+cutoff exceeds a planar period.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+xyz = np.array([[6.0, 6.0, 2.0], [6.0, 6.0, 10.0], [7.2, 5.1, 5.0]])
+for axis, values in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, values.copy())
+atoms.insert("type_id", np.array([1, 2, 3], dtype=np.uint32))
+atoms.insert("mass", np.ones(3))
+atoms.insert("charge", np.array([0.0, 0.0, 0.3]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.ortho([12.0, 12.0, 24.0])
+atv.units.annotate(frame, "metal")
+joint = atv.md.DipoleElectrodeJoint(
+    1.5,
+    [0.0, 0.0, 0.0, 0.8],
+    1.4,
+    5.0,
+    1e-20,
+    boundary=atv.md.DipoleElectrodeJoint.Boundary.slab,
+)
+assert joint.boundary == atv.md.DipoleElectrodeJoint.Boundary.slab
+joint.add_electrode(1, -0.35)
+joint.add_electrode(2, 0.60)
+joint.set_thole(0.0)
+sim = atv.md.MD(units="metal")
+sim.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+sim.set_observer(joint)
+sim.run(frame, 0)
+print(joint.total_charge(1), joint.charging_work, frame.meta["energy"])
+```
+
+The two plates neutralize the 0.3 e ion. The upper plate carries
+−0.1042192775 e. The energy 0.1167557467 eV includes the applied work
+\(-\sum_a\Psi_a Q_a=-0.0059916863\) eV once. Use this component alone
+for electrostatics. Both Ewald choices have the same units, single-rank
+and fixed orthorhombic cell requirements, and positive curvature condition.
+The direct solve checks both stationarity errors against `tol`.
+Rebuild the slab before its occupied height range grows by more than
+\(1/\beta\) from the initial span. Converge the real cutoff for all
+three tails (screening, Gaussian smearing and Thole damping) and decrease
+the reciprocal truncation factor until charges and forces are stable.
+
+The slab uses Parry's open-boundary Green function (Surface Science **49**
+(1975) 433, correction **54** (1976) 195). For area \(A\), planar reciprocal
+vector \(G\) and \(K=(G,t)\), the reciprocal energy is
+
+\[
+\frac{k_e}{A}\sum_G \int_{-\infty}^{\infty}
+  \frac{\exp(-K^2/(4\beta^2))}{K^2}
+  \left|\sum_j(q_j+i K\cdot\mu_j)\exp(iK\cdot r_j)\right|^2\,dt .
+\]
+
+The neutral constraint allows subtraction of one from each charge phase
+at \(G=0\). This removes cancellation near zero frequency. The normal
+integral uses Gaussian quadrature with the phases cached separately in
+the plane and along z. For \(d\) unknowns and \(M\) wave samples the matrix
+costs \(O(Md^2)\) after forming the coefficients. Eliminating one charge
+leaves a Cholesky solve of cost \(O(d^3)\). Stationarity allows forces
+and the configurational virial to hold the solved charges and moments fixed.
+No z replicas or background charge enter the sum.
 
 ### Minimum-image iteration
 
