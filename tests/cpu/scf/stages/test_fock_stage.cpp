@@ -8,6 +8,7 @@
 #ifdef ATV_HAS_HF
 
 #include <cmath>
+#include <numbers>
 #include <type_traits>
 #include <utility>
 
@@ -248,13 +249,16 @@ TEST(FockStage, LaunchCorrectsOnlySpinSummedCoulombInGeneralizedFock)
     frame.box = cpu::Box::cubic(200);
     for (int i = 0; i < 6; ++i)
     {
+        const int fragment = i / 3;
         frame.span(kAtom_atomic_number)[i] = 1;
         frame.span(kAtom_x)[i] = i % 3 == 2 ? 0.7 : 1.4 * (i % 3);
-        frame.span(kAtom_y)[i] = i % 3 == 2 ? 0.7 * std::sqrt(3.0) : 0;
-        frame.span(kAtom_z)[i] = 40.0 * (i / 3);
+        frame.span(kAtom_y)[i] = i % 3 == 2 ? 0.7 * std::numbers::sqrt3 : 0;
+        frame.span(kAtom_z)[i] = 40.0 * fragment;
     }
     cpu::scf::internal::IntegralWorkspace ints(frame, BasisSet::Pople631G, 0, false);
-    RealMatrix input, ref_j, ref_k;
+    RealMatrix input;
+    RealMatrix ref_j;
+    RealMatrix ref_k;
     atv_test::Reference pin("ghf_cfmm");
     pin(input, ref_j, ref_k);
     const RealMatrix h = DensityBuilder::spinor_embed(ints.Hcore);
@@ -265,8 +269,15 @@ TEST(FockStage, LaunchCorrectsOnlySpinSummedCoulombInGeneralizedFock)
     for (double memory : {0.0, 4000.0})
     {
         RealMatrix density = input;
-        RealMatrix fa, fb, j;
-        double grid = 0, ex = 0, na = 0, nb = 0, solvent = 0, pcm = 0;
+        RealMatrix fa;
+        RealMatrix fb;
+        RealMatrix j;
+        double grid = 0;
+        double ex = 0;
+        double na = 0;
+        double nb = 0;
+        double solvent = 0;
+        double pcm = 0;
         FockStage stage(true, true, cpu::xc::XCType::LSDA, GridLevel::SG0, 0, 0, -1, nullptr, ints, density, density,
                         fa, fb, j, grid, ex, na, nb, RI::None, AuxBasis::Def2JKFIT, true, nullptr, solvent, pcm,
                         Coulomb::CFMM, 10, 1e-9, nullptr, memory);
@@ -299,8 +310,16 @@ TEST(FockStage, ConstructorRejectsBothGeneralizedDensityFittingRoutes)
     using namespace cpu::scf;
     auto frame = make_h2_frame();
     cpu::scf::internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
-    RealMatrix density, fa, fb, j;
-    double grid = 0, ex = 0, na = 0, nb = 0, solvent = 0, pcm = 0;
+    RealMatrix density;
+    RealMatrix fa;
+    RealMatrix fb;
+    RealMatrix j;
+    double grid = 0;
+    double ex = 0;
+    double na = 0;
+    double nb = 0;
+    double solvent = 0;
+    double pcm = 0;
     for (auto ri : {RI::None, RI::J, RI::JK})
     {
         const auto route = ri == RI::None ? Coulomb::RI : Coulomb::Direct;

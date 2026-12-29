@@ -99,8 +99,8 @@ class CfmmJ
     struct Primitive
     {
         Vec3 center;
-        double charge;
-        double extent;
+        double charge = 0;
+        double extent = 0;
     };
 
     struct Dist

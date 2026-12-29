@@ -46,10 +46,11 @@ cpu::Frame geometry(const std::string& system, int waters)
         frame.box = cpu::Box::cubic(100.0 * waters);
         for (int i = 0; i < frame.nlocal(); ++i)
         {
+            const int fragment = i / 3;
             frame.span(kAtom_atomic_number)[i] = 1;
             frame.span(kAtom_x)[i] = i % 3 == 2 ? 0.7 : 1.4 * (i % 3);
             frame.span(kAtom_y)[i] = i % 3 == 2 ? 0.7 * std::numbers::sqrt3 : 0;
-            frame.span(kAtom_z)[i] = 40.0 * (i / 3);
+            frame.span(kAtom_z)[i] = 40.0 * fragment;
         }
         return frame;
     }
@@ -102,7 +103,9 @@ Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool fo
             mf.set_diis(8, 0);
         }
         else
+        {
             mf.set_guess_spin_rotation(mf.n_electrons() == 3 ? 2 * std::acos(-1.0) / 3 : 0.0);
+        }
     }
     else
     {
@@ -160,6 +163,44 @@ Outcome sample(const std::string& method, const std::string& basis_name, const s
     return solve(mf, frame, threads, memory, forces, mpi);
 }
 
+void check_samples(Session& s, const std::vector<Outcome>& outcomes, const std::string& method,
+                   const std::string& variant, int waters, bool forces)
+{
+    const bool cfmm = variant == "cfmm-631g";
+    // Every sample solves the same problem: all must agree with the last.
+    for (const auto& o : outcomes)
+    {
+        if (std::abs(o.energy - outcomes.back().energy) > 1e-9)
+            throw std::runtime_error("samples disagree on the SCF energy");
+    }
+    std::string pinned = method;
+    pinned.append("-").append(variant);
+    for (const auto& pin : pyscf_pins::hf())
+    {
+        if (pin.variant != pinned || pin.waters != waters)
+            continue;
+        const std::string source = cfmm ? "PySCF 2.15.1 direct GHF, 6-31G, 1e-11 Ha, gradient 1e-8"
+                                        : std::string(pyscf_pins::kVersion) + ", same geometry/basis, SCF converged "
+                                                                              "to 1e-12 Ha";
+        // 16 STO-3G waters: SCF stopping at 1e-10 leaves ~1e-7 Ha.
+        s.check_oracle("energy", outcomes.back().energy, pin.energy_ha, !cfmm && waters >= 16 ? 1e-6 : 1e-8, 0.0, "Ha",
+                       source);
+        if (forces && !pin.forces_ev_a.empty())
+        {
+            const auto& f = outcomes.back().forces;
+            std::size_t worst = 0;
+            for (std::size_t k = 0; k < f.size(); ++k)
+            {
+                if (!(std::abs(f[k] - pin.forces_ev_a[k]) <= std::abs(f[worst] - pin.forces_ev_a[worst])))
+                    worst = k;
+            }
+            // 1e-6 Ha/Bohr = 5.1e-5 eV/Å: the gradient threshold 1e-8
+            // propagated through the response-free HF gradient.
+            s.check_oracle("max_force", f[worst], pin.forces_ev_a[worst], 5.2e-5, 0.0, "eV/A", source);
+        }
+    }
+}
+
 /// The case of one method; its variants are SYSTEM-BASIS.
 void measure(Session& s, const std::string& method)
 {
@@ -168,7 +209,7 @@ void measure(Session& s, const std::string& method)
     const std::string system = variant.substr(0, dash);
     const std::string basis = variant.substr(dash + 1);
     const bool cfmm = system == "cfmm";
-    const int waters = cfmm ? s.size(2) : system == "water" ? s.size(4) : 1;
+    const int waters = (cfmm || system == "water") ? s.size(cfmm ? 16 : 4) : 1;
     if (cfmm && waters % 2 != 0)
         throw UsageError("cfmm-631g requires an even number of fragments");
     if (waters < 1)
@@ -211,38 +252,7 @@ void measure(Session& s, const std::string& method)
         }
     });
 
-    // Every sample solves the same problem: all must agree with the last.
-    for (const auto& o : outcomes)
-    {
-        if (std::abs(o.energy - outcomes.back().energy) > 1e-9)
-            throw std::runtime_error("samples disagree on the SCF energy");
-    }
-    std::string pinned = method;
-    pinned.append("-").append(variant);
-    for (const auto& pin : pyscf_pins::hf())
-    {
-        if (pin.variant != pinned || pin.waters != waters)
-            continue;
-        const std::string source = cfmm ? "PySCF 2.15.1 direct GHF, 6-31G, 1e-11 Ha, gradient 1e-8"
-                                        : std::string(pyscf_pins::kVersion) + ", same geometry/basis, SCF converged "
-                                                                              "to 1e-12 Ha";
-        // 16 STO-3G waters: SCF stopping at 1e-10 leaves ~1e-7 Ha.
-        s.check_oracle("energy", outcomes.back().energy, pin.energy_ha, !cfmm && waters >= 16 ? 1e-6 : 1e-8, 0.0, "Ha",
-                       source);
-        if (forces && !pin.forces_ev_a.empty())
-        {
-            const auto& f = outcomes.back().forces;
-            std::size_t worst = 0;
-            for (std::size_t k = 0; k < f.size(); ++k)
-            {
-                if (!(std::abs(f[k] - pin.forces_ev_a[k]) <= std::abs(f[worst] - pin.forces_ev_a[worst])))
-                    worst = k;
-            }
-            // 1e-6 Ha/Bohr = 5.1e-5 eV/Å: the gradient threshold 1e-8
-            // propagated through the response-free HF gradient.
-            s.check_oracle("max_force", f[worst], pin.forces_ev_a[worst], 5.2e-5, 0.0, "eV/A", source);
-        }
-    }
+    check_samples(s, outcomes, method, variant, waters, forces);
 }
 
 ATV_PERF_CASE(s, {"scf.rhf-cpu",
