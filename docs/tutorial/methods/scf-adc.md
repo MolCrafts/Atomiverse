@@ -3,8 +3,8 @@
 The algebraic diagrammatic construction expands a propagator — the
 polarization propagator for excitations, the one-particle Green's function for
 ionization and attachment — in perturbation order and diagonalizes its
-intermediate-state representation (ISR). ATV implements ADC on a closed-shell
-RHF reference through `cpu::scf::ADC<RHF>`, constructed from an `RHF` that has
+intermediate-state representation (ISR). For [open-shell neutral excitations](#neutral-adc3-on-uhf), use `atv.scf.UADC3(mf)`.
+For a closed-shell RHF reference, use `cpu::scf::ADC<RHF>`, constructed from an `RHF` that has
 already run on the Frame: `adc2(n_states)` (strict ADC(2) excitation
 energies), `adc2x(n_states)` (extended ADC(2)-x), `ip_adc2(n_states)`
 (ionization potentials) and `ea_adc2(n_states)` (electron attachment). The
@@ -16,6 +16,69 @@ the lowest attachment root of H₂, all in STO-3G.
 
 The [linked record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc) holds the PySCF
 inputs, reference values and a standalone C++ IP example, `cvs-ip-adc2.cpp`.
+
+## Neutral ADC(3) on UHF
+
+Use a converged real canonical UHF determinant with integer, occupied-first
+orbitals. Within each spin channel, every virtual orbital must lie strictly
+above every occupied orbital. A zero or negative gap makes the reference
+invalid. The correlated excitation energies can be negative or zero.
+
+The following OH doublet has five alpha and four beta electrons. Its lowest
+root is slightly negative. Sorting by magnitude or applying a positive-energy
+cutoff would change the spectrum.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+frame["atoms"] = molpy.Block(
+    {
+        "atomic_number": np.array([8, 1], dtype=np.uint32),
+        "mass": np.array([15.999, 1.008]),
+        "x": np.zeros(2),
+        "y": np.zeros(2),
+        "z": np.array([0.0, 0.96966]),
+    }
+)
+mf = atv.scf.UHF("STO-3G", 5, 4, max_iter=200)
+mf.set_init_guess("minao")
+mf.set_convergence(1e-11, 1e-10)
+mf.calc_energy(frame)
+roots = atv.scf.UADC3(mf).solve(4)
+print(roots.energy_ev)
+print(roots.residual_norm_ha)
+```
+
+The C++ call is `ADC<UHF>{mf}.solve(4)`. The two fields of `ADC3Result`
+give signed energies in ascending order (`energy_ev`) and the corresponding
+full residual norms (`residual_norm_ha`). Python retains the reference.
+Each solve reads the latest converged determinant and preserves the Frame.
+The spin projection stays fixed. The roots can mix different total spins.
+The calculation correlates all occupied orbitals with exact in-core integrals.
+It has no frozen orbital selection, spin flips, core separation, transition
+properties or gradients.
+
+For the intermediate-state representation of Schirmer (1982), expand
+the symmetrically orthogonalized matrix in the fluctuation potential.
+Keep the singles block through third order, the coupling through second
+order and the doubles block through first order. Treating occupied holes
+and virtual particles as fermions lets one pair interaction apply both
+ladders and the particle–hole terms. Contracting that interaction with
+the first-order doubles before forming the singles block keeps the cost
+at sixth order in orbital count and the integral and amplitude storage
+at fourth order. Block Davidson uses independent antisymmetric pairs
+and rechecks the full residual of each normalized root against 1e-9 Ha.
+A failed solve raises an exception.
+
+For this geometry the four energies are approximately −0.016556,
+6.027507, 10.734292 and 12.581991 eV. The comparison uses PySCF 2.15.1
+UHF and neutral ADC(3), Cartesian STO-3G, the settings above and an
+absolute tolerance of 1e-5 eV per root.
 
 ## Neutral singlet excitations in Python
 
@@ -75,9 +138,9 @@ has two ADC(2)-x states at 4.84024 eV. Calling `adc.adc2x(2)` includes
 the first of these, and `adc.adc2x(3)` includes both. Only the
 requested states must meet the Davidson residual threshold of 1e-8.
 
-## Common setup
+## Common setup for the RHF methods
 
-### Theory shared by all variants
+### Theory for ADC(2) and its variants
 
 - **Reference:** restricted closed-shell HF; canonical MOs and chemist
   MO ERIs after `RHF::calc_energy`.
@@ -104,7 +167,7 @@ shared by `adc2` and `adc2x`.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.set_convergence(1e-12);
 rhf.set_max_iter(200);
-rhf.calc_energy(frame);                       // required before any ADC call
+rhf.calc_energy(frame);                       // required before any ADC<RHF> call
 
 const cpu::scf::ADC2Result adc =
     cpu::scf::ADC<cpu::scf::RHF>{rhf}.adc2(/*n_states=*/1);
@@ -130,10 +193,10 @@ The timings use `OMP_NUM_THREADS=8` and are medians of three or more runs;
 \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\). Both sides include RHF. These
 small systems do not show how ADC scales in a large basis.
 
-### Shared limitations
+### Limitations of the RHF methods
 
-- Closed-shell RHF only; no UHF/ROHF, triplet, spin-flip or open-shell ADC.
-- CVS is limited to IP-ADC(2). ADC(3) and neutral core excitations are outside this method.
+- The neutral ADC(2) and ADC(2)-x solvers target closed-shell singlets.
+- CVS is limited to IP-ADC(2).
 - Energies, and pole strengths for EA: no oscillator strengths, Dyson orbitals,
   densities, or analytic gradients.
 - No frozen-core option.
