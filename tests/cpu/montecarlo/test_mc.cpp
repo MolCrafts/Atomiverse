@@ -511,6 +511,60 @@ TEST(MC, PrepareSamplingPreservesRigidPatchAfterPeriodicGhostGrowth)
     check(cpu::mc::MoveSelector{}.add(cpu::mc::RigidTranslateMove{0.1}, 1).add(cpu::mc::RigidRotateMove{0.2}, 1));
 }
 
+TEST(MC, AdvanceStepPreservesRigidPatchDuringLaunchAfterTrialGhostGrowth)
+{
+    class BeforeMove final : public cpu::Component
+    {
+      public:
+        [[nodiscard]] const StorageReal* storage() const { return storage_; }
+        [[nodiscard]] std::string name() const override { return "before_move"; }
+        void launch(const cpu::LaunchContext& ctx) override
+        {
+            if (ctx.step != 1)
+                return;
+            EXPECT_GT(ctx.frame.nghost(), 0);
+            EXPECT_GT(ctx.frame.capacity(), ctx.frame.nlocal());
+            storage_ = ctx.runtime.mc.proposal->patch().span(kAtom_x).data();
+        }
+
+      private:
+        const StorageReal* storage_ = nullptr;
+    };
+
+    const auto check = [](auto mover) {
+        SCOPED_TRACE(mover.name());
+        auto frame = atv_test::make_trivial_frame(2);
+        frame.box = cpu::Box::cubic(8.);
+        // Start 0.01 beyond the 2.5 + 0.3 ghost layer. The first trial creates periodic ghosts.
+        frame.span(kAtom_x)[0] = frame.span(kAtom_x)[1] = 2.81;
+        frame.span(kAtom_y)[0] = 3.5;
+        frame.span(kAtom_y)[1] = 4.5;
+        frame.span(kAtom_z)[0] = frame.span(kAtom_z)[1] = 4.;
+        frame.rebuild_tag_index(0, 2);
+        frame.add_bond(1, 2, 0);
+        const int capacity = frame.capacity();
+        BeforeMove before;
+        PatchProbe mc;
+        mc.set_units("lj");
+        mc.set_nvt(1.);
+        mc.on(sampling::Phase::propose).add_ref(before, -1);
+        mc.set_mover(std::move(mover));
+        mc.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+        mc.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
+        mc.build();
+        mc.run(frame, 0);
+        ASSERT_EQ(frame.nghost(), 0);
+        ASSERT_EQ(frame.capacity(), capacity);
+        ASSERT_EQ(mc.run(frame, 2), 2);
+        ASSERT_NE(before.storage(), nullptr);
+        EXPECT_EQ(mc.transaction_().size(), 2U);
+        EXPECT_EQ(mc.transaction_().patch().span(kAtom_x).data(), before.storage());
+    };
+    check(cpu::mc::RigidTranslateMove{1.});
+    check(cpu::mc::RigidRotateMove{3.});
+    check(cpu::mc::MoveSelector{}.add(cpu::mc::RigidTranslateMove{1.}, 1).add(cpu::mc::RigidRotateMove{3.}, 1));
+}
+
 TEST(MC, BuildRejectsPairWithoutNeighborList)
 {
     cpu::mc::MC mc{300.0, 1u};

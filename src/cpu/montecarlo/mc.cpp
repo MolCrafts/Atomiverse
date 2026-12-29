@@ -227,6 +227,10 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
         if (derived_index && !reuse)
             frame.rebuild_tag_index(0, frame.nlocal());
     };
+    // A previous trial's ghost rebuild can invalidate the patch layout. Refresh the
+    // largest mover reservation before launching the next proposal.
+    if (const int rows = proposal_.patch().capacity(); rows > 0)
+        proposal_.reserve_rows(frame, rows);
     proposal_.begin(Transaction::Verb::None, frame);
     auto outcome = Outcome::Rollback;
     try
