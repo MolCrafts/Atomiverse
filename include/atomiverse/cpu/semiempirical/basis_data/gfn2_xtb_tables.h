@@ -157,9 +157,6 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      0.60},
 };
 
-inline constexpr std::size_t kGfn2NElements =
-    sizeof(kGfn2Elements) / sizeof(kGfn2Elements[0]);
-
 /// @brief Global GFN2 Hamiltonian scales.
 inline constexpr double kGfn2Ks = 1.85;
 inline constexpr double kGfn2Kp = 2.23;

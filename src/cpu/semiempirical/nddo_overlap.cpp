@@ -54,16 +54,6 @@ int parity_sign(int n) noexcept { return (n % 2 == 0) ? 1 : -1; }
 
 double parity_two(int n) noexcept { return (n % 2 == 0) ? 0.0 : 2.0; }
 
-const ATV::semiempirical::AM1Parameter& require_am1_parameter(int z)
-{
-    const auto* p = ATV::semiempirical::am1_parameter(z);
-    if (p == nullptr)
-    {
-        throw std::runtime_error("AM1 parameters unavailable for overlap atom");
-    }
-    return *p;
-}
-
 int principal_for(const ATV::semiempirical::AM1Parameter& p, int shell) noexcept
 {
     if (shell == 1)
@@ -899,17 +889,6 @@ std::array<NDDOLocalMatrix9, 3> internal::one_electron_two_center_derivative(con
         }
     }
     return out;
-}
-
-NDDOLocalMatrix9 diatomic_overlap(int z_i, int z_j, const std::array<double, 3>& x_j_minus_i)
-{
-    return diatomic_overlap(require_am1_parameter(z_i), require_am1_parameter(z_j), x_j_minus_i);
-}
-
-NDDOLocalMatrix9 one_electron_two_center(int z_i, int z_j, const std::array<double, 3>& x_i,
-                                         const std::array<double, 3>& x_j)
-{
-    return one_electron_two_center(require_am1_parameter(z_i), require_am1_parameter(z_j), x_i, x_j);
 }
 
 } // namespace ATV::cpu::semiempirical

@@ -4,6 +4,8 @@
 
 #include <cstddef>
 
+#include <iterator>
+
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
@@ -12,7 +14,7 @@ using namespace ATV::cpu::semiempirical::basis_data;
 
 TEST(Gfn2XtbTables, ElementsCoverHcnof)
 {
-    EXPECT_EQ(kGfn2NElements, 5u);
+    EXPECT_EQ(std::size(kGfn2Elements), 5u);
     int mask = 0;
     for (const auto& row : kGfn2Elements)
         mask |= (1 << row.z);

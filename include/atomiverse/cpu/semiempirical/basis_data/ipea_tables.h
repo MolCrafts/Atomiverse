@@ -132,9 +132,6 @@ inline constexpr IpeaElement kIpeaElements[] = {
      5},
 };
 
-inline constexpr std::size_t kIpeaNElements =
-    sizeof(kIpeaElements) / sizeof(kIpeaElements[0]);
-
 /// @brief Global IPEA Hamiltonian / D3 / repulsion numbers.
 inline constexpr double kIpeaKs = 2.15;
 inline constexpr double kIpeaKp = 2.30;

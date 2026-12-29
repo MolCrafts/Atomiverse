@@ -17379,8 +17379,6 @@ inline constexpr MioSkPairData kMioSkPairs[] = {
      {1.7888674529772171e+00, 3.0892850992533401e+00, -4.7674436476273158e-01},
      kMioSk_OO_xStart, kMioSk_OO_spCoeffs, kMioSk_OO_spLast},
 };
-inline constexpr std::size_t kMioSkNPairs = sizeof(kMioSkPairs) / sizeof(kMioSkPairs[0]);
-
 } // namespace basis_data
 } // namespace semiempirical
 } // namespace cpu

@@ -4,6 +4,8 @@
 
 #include <cstddef>
 
+#include <iterator>
+
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
@@ -12,7 +14,7 @@ using namespace ATV::cpu::semiempirical::basis_data;
 
 TEST(IpeaTables, ElementsCoverHcnoWithExtraDiffuseShell)
 {
-    EXPECT_EQ(kIpeaNElements, 4u);
+    EXPECT_EQ(std::size(kIpeaElements), 4u);
     int mask = 0;
     for (const auto& row : kIpeaElements)
         mask |= (1 << row.z);

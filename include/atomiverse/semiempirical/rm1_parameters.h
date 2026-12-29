@@ -12,7 +12,4 @@ namespace ATV::semiempirical
 /// @brief Return RM1 parameters for atomic number `z`, or null when absent.
 const AM1Parameter* rm1_parameter(int z) noexcept;
 
-/// @brief True when this build carries RM1 parameters for atomic number `z`.
-bool rm1_has_parameter(int z) noexcept;
-
 } // namespace ATV::semiempirical

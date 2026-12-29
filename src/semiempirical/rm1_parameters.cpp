@@ -279,6 +279,4 @@ const AM1Parameter* rm1_parameter(int z) noexcept
     return nullptr;
 }
 
-bool rm1_has_parameter(int z) noexcept { return rm1_parameter(z) != nullptr; }
-
 } // namespace ATV::semiempirical

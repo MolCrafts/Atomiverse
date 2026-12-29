@@ -51,24 +51,6 @@ void NDDOMatrixBuilder::packed_to_dense(const std::vector<double>& packed, int n
     }
 }
 
-std::vector<double> NDDOMatrixBuilder::dense_to_packed(const cpu::linalg::RealMatrix& dense) const
-{
-    if (dense.dimension() != 2 || dense.shape(0) != dense.shape(1))
-    {
-        throw std::runtime_error("dense NDDO matrix must be square");
-    }
-    const int n = static_cast<int>(dense.shape(0));
-    std::vector<double> packed(static_cast<std::size_t>(n) * static_cast<std::size_t>(n + 1) / 2u, 0.0);
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j <= i; ++j)
-        {
-            packed[packed_index(i, j)] = dense(i, j);
-        }
-    }
-    return packed;
-}
-
 void NDDODiagonalizer::build(int n)
 {
     // syevd('V') needs at least 1 + 6*n + 2*n*n double workspace entries.
