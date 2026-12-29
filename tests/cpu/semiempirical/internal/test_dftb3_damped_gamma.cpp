@@ -55,7 +55,8 @@ TEST(DampedGamma, ConstructorScreensOnlyHydrogenPairsAtFractionalExponent)
     // gamma = (2/pi) integral sinc(pR) f_A f_B dp, f = [1+(p/(3.2 U))^2]^-2.
     // Differentiate under the integral (both f at equal U), then apply the Gaus (2011)
     // product rule to (gamma - 1/R) exp(-mean(U)^3.5 R^2), with dmean/dU_A=1/2.
-    constexpr double h = .4195, o = .4954;
+    constexpr double h = .4195;
+    constexpr double o = .4954;
     auto check = [](int za, int zb, double a, double b, std::optional<double> exponent, double value, double radial,
                     double u, double ur) {
         const GammaScreening pair(za, zb, a, b, exponent);

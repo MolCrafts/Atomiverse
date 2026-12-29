@@ -105,7 +105,9 @@ TEST_F(Dftb3Lattice, RefreshChangesOnlyShortRangeImageForces)
     x[1] = x[0] + 2.;
     y[1] = y[0];
     z[1] = z[0];
-    AccReal fx[2]{}, fy[2]{}, fz[2]{};
+    AccReal fx[2]{};
+    AccReal fy[2]{};
+    AccReal fz[2]{};
     refresh(lattice, std::nullopt);
     lattice.add_forces(q, fx, fy, fz);
     const double off = fx[0];

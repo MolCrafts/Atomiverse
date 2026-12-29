@@ -37,10 +37,13 @@ ATV_PERF_CASE(s, {"semiempirical.dftb3.cpu",
         const double co = sign * std::cos(angle);
         const double si = sign * std::sin(angle);
         const int o = 3 * w;
-        const double ox = x[o], oy = y[o], oz = z[o];
+        const double ox = x[o];
+        const double oy = y[o];
+        const double oz = z[o];
         for (int a = o; a < o + 3; ++a)
         {
-            const double dx = x[a] - ox, dy = y[a] - oy;
+            const double dx = x[a] - ox;
+            const double dy = y[a] - oy;
             x[a] = 2.85 * (w % width) + co * dx - si * dy;
             y[a] = 2.85 * (w / width % width) + si * dx + co * dy;
             z[a] = 2.85 * layer + (z[a] - oz) + .04 * std::cos(.3 * w);

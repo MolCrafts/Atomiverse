@@ -14,9 +14,8 @@ struct HydrogenDamping
     double k, c;
 
     HydrogenDamping(double mean, double exponent)
+        : k(exponent == 4.0 ? mean * mean * mean * mean : std::pow(mean, exponent)), c(exponent * k / (2 * mean))
     {
-        k = exponent == 4.0 ? mean * mean * mean * mean : std::pow(mean, exponent);
-        c = exponent * k / (2 * mean);
     }
 };
 

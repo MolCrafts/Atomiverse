@@ -68,7 +68,8 @@ TEST(Dftb3Scc, RefreshChangesDirectedDerivativesWithoutChangingOnsiteOrTail)
 {
     // Slater integral and product rule at 2 Bohr as in DampedGamma, multiplied by the first site's dU/dq.
     internal::Dftb3Scc k(2);
-    const std::vector<double> u{.4195, .4954}, du{-.1857, -.1575};
+    const std::vector<double> u{.4195, .4954};
+    const std::vector<double> du{-.1857, -.1575};
     k.refresh(u, du, {0, 2, 2, 0}, {1, 8}, 3.5);
     EXPECT_NEAR(k.gamma_charge_derivative(0, 1), du[0] * .338248253937458, 1e-12);
     EXPECT_NEAR(k.gamma_charge_derivative(1, 0), du[1] * .255594370193879, 1e-12);
