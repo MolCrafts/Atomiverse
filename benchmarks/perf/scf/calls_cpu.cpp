@@ -297,7 +297,12 @@ ATV_CALL("uks-tddft", oxygen, 2, {
     const auto ks = solved(uks(frame, XCType::LSDA), frame);
     return TDDFT{ks}.solve(1).energy_ev.front();
 });
-ATV_CALL("cvs-ip-adc2x", waters, 18, {
+// atv_perf run --case scf.cvs-ip-adc2x-cpu --size 20 --threads 1
+// 20 waters 4 Å apart, Cartesian STO-3G, RHF and two roots, 20 core orbitals.
+// AMD EPYC 9655, one thread, best of five after warm-up. Native 44.8185 s.
+// Alternating Python calls took 47.4463 s here and 67.5036 s with PySCF 2.15.1
+// (no properties, approximate transition moments, residual 1e-9 Ha).
+ATV_CALL("cvs-ip-adc2x", waters, 20, {
     RHF reference{BasisSet::STO3G, 0, 1e-11, 200};
     reference.set_convergence(1e-11, 1e-9);
     const auto hf = solved(std::move(reference), frame);
