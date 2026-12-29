@@ -19,6 +19,7 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
+#include <numeric>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -699,6 +700,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     SubspaceHamiltonian subspace(ng, !partner.empty());
     const AccReal tolerance2 = tol_ * tol_;
     AccReal initial_worst = 0;
+    AccReal initial_block2 = 0;
     for (int idavid = 0; idavid < max_iter_; ++idavid)
     {
         const auto offset = static_cast<std::size_t>(subspace.size()) * ng;
@@ -715,14 +717,21 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
 
-        // A trial density will change H again. Carry the improved Ritz
-        // block forward after two corrections instead of converging empty
-        // states of this temporary H. Stagnation and accepting sweeps still
-        // use the full solver with independent seeds.
         if (idavid == 0)
             initial_worst = worst;
-        if (!converge_trial && warm && idavid == 2 && worst < initial_worst)
-            return;
+        // A rotation within a cluster can concentrate the residual in
+        // one band. Measure progress of the whole trial subspace with
+        // ||HΨ − ΨΛ||²_F, invariant under rotations of degenerate bands.
+        // Only a predictor may stop here. Convergence still requires the
+        // worst-band test above and a sweep with independent seeds.
+        if (warm && !converge_trial && (idavid == 0 || idavid == 2))
+        {
+            const auto block2 = std::accumulate(residual_norm2_.begin(), residual_norm2_.end(), AccReal{});
+            if (idavid == 0)
+                initial_block2 = block2;
+            else if (block2 < initial_block2)
+                return;
+        }
         if (idavid == max_iter_ - 1)
             break;
 
