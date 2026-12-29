@@ -288,6 +288,58 @@ void NeutralADC3::ladders(const double* x, double* y, Matrix* intermediate) cons
     }
 }
 
+void NeutralADC3::contract_pair_density(const Matrix& density, Matrix& lift, const std::vector<int>& charges)
+{
+    // F(pr,sq) = sum_kb W(pb,rk) G(bs,kq). All three ordered pairs pr,
+    // kb and sq carry the same charge difference. One product per
+    // difference supplies both -P(pq)P(rs)F and its one-body trace.
+    std::map<int, std::vector<Pair>> transfers;
+    for (int p = 0; p < n_; ++p)
+    {
+        for (int r = 0; r < n_; ++r)
+        {
+            transfers[charges[p] - charges[r]].push_back({p, r});
+        }
+    }
+    for (const auto& [charge, group] : transfers)
+    {
+        const int size = static_cast<int>(group.size());
+        Matrix left = xt::empty<double>({size, size});
+        Matrix right = xt::empty<double>({size, size});
+        Matrix product = xt::empty<double>({size, size});
+        for (int i = 0; i < size; ++i)
+        {
+            const auto [p, r] = group[i];
+            for (int j = 0; j < size; ++j)
+            {
+                const auto [k, b] = group[j];
+                left(i, j) = element(w_, p, b, r, k);
+                right(i, j) = element(density, b, p, k, r);
+            }
+        }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, size, size, size, 1., left.data(), size, right.data(),
+                    size, 0., product.data(), size);
+        for (int i = 0; i < size; ++i)
+        {
+            const auto [p, r] = group[i];
+            for (int j = 0; j < size; ++j)
+            {
+                const auto [s, q] = group[j];
+                const double value = product(i, j);
+                if (r == q)
+                {
+                    // G(bs,kr) = -G(rk,bs). The trace counts both orders of rk.
+                    lift(s, p) -= 0.5 * value;
+                }
+                if (charges[p] + charges[q] == 0)
+                {
+                    a_(index_(p, q) - start, index_(r, s) - start) += (p < q) == (r < s) ? -value : value;
+                }
+            }
+        }
+    }
+}
+
 // For pair creators X,Y use <X†[H,Y]> in the normalized ground state.
 // Symmetrizing cancels the Fock metric and the G(2) W term against
 // G^(-1/2) on the two sides. The g† commutator leaves a pair density
@@ -360,54 +412,7 @@ void NeutralADC3::singles_block(const Matrix& g, const Matrix& first_order, cons
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ns, ns, ns, -1., &first_order(start, start), m, crossed.data(),
                 ns, 0., a_.data(), ns);
 
-    // F(pr,sq) = sum_kb W(pb,rk) G(bs,kq). All three ordered pairs pr,
-    // kb and sq carry the same charge difference. One product per
-    // difference supplies both -P(pq)P(rs)F and its one-body trace.
-    std::map<int, std::vector<Pair>> transfers;
-    for (int p = 0; p < n_; ++p)
-    {
-        for (int r = 0; r < n_; ++r)
-        {
-            transfers[charges[p] - charges[r]].push_back({p, r});
-        }
-    }
-    for (const auto& [charge, group] : transfers)
-    {
-        const int size = static_cast<int>(group.size());
-        Matrix left = xt::empty<double>({size, size});
-        Matrix right = xt::empty<double>({size, size});
-        Matrix product = xt::empty<double>({size, size});
-        for (int i = 0; i < size; ++i)
-        {
-            const auto [p, r] = group[i];
-            for (int j = 0; j < size; ++j)
-            {
-                const auto [k, b] = group[j];
-                left(i, j) = element(w_, p, b, r, k);
-                right(i, j) = element(G, b, p, k, r);
-            }
-        }
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, size, size, size, 1., left.data(), size, right.data(),
-                    size, 0., product.data(), size);
-        for (int i = 0; i < size; ++i)
-        {
-            const auto [p, r] = group[i];
-            for (int j = 0; j < size; ++j)
-            {
-                const auto [s, q] = group[j];
-                const double value = product(i, j);
-                if (r == q)
-                {
-                    // G(bs,kr) = -G(rk,bs). The trace counts both orders of rk.
-                    lift(s, p) -= 0.5 * value;
-                }
-                if (charges[p] + charges[q] == 0)
-                {
-                    a_(index_(p, q) - start, index_(r, s) - start) += (p < q) == (r < s) ? -value : value;
-                }
-            }
-        }
-    }
+    contract_pair_density(G, lift, charges);
     const auto commutator = [&](int p, int q, int r, int s) {
         double v = 0.;
         if (q == s)
