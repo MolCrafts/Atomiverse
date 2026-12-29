@@ -85,7 +85,7 @@ struct ShellOverlap
                     term *= -q.a / g;
                 if (lb == 2)
                     term *= p.a / g;
-                if (la && lb)
+                if (la != 0 && lb != 0)
                 {
                     const double variance = term * (0.5 / g);
                     diagonal += variance;
@@ -132,15 +132,15 @@ struct ShellOverlap
         // An s orbital has no Cartesian factor.
         const double x = la == 0 ? 1. : d[i];
         const double y = lb == 0 ? 1. : d[j];
-        const bool same_axis = la && lb && i == j;
+        const bool same_axis = la == 1 && lb == 1 && i == j;
         if (grad)
         {
             const double slope = d_radial * x * y + (same_axis ? d_diagonal : 0.);
             for (int k = 0; k < 3; ++k)
                 grad[k] = slope * d[k];
-            if (la)
+            if (la == 1)
                 grad[i] += radial * y;
-            if (lb)
+            if (lb == 1)
                 grad[j] += radial * x;
         }
         return radial * x * y + (same_axis ? diagonal : 0.);
