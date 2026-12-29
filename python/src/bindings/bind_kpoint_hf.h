@@ -11,7 +11,7 @@
 #include <nanobind/stl/vector.h>
 
 template <class Method>
-void bind_kpoint_operations(nb::class_<Method, ATV::cpu::DriverNode>& cls)
+void bind_kpoint_operations(nb::class_<Method>& cls)
 {
     cls.def("set_k_points", &Method::set_k_points, nb::arg("mesh"),
             "Set the complete Monkhorst-Pack mesh with time_reversal=False.")
@@ -60,8 +60,7 @@ inline void bind_kpoint_hf(nb::module_& m)
 {
     using namespace ATV::cpu::scf;
     bind_monkhorst_pack(m);
-    nb::class_<KRHF, ATV::cpu::DriverNode> r(m, "KRHF",
-                                             "Restricted periodic HF on a full mesh. Forces require sigma_ha=0.");
+    nb::class_<KRHF> r(m, "KRHF", "Restricted periodic HF on a full mesh. Forces require sigma_ha=0.");
     r.def(
          "__init__",
          [](KRHF* self, const std::string& basis, int charge, double tol, int max_iter, double sigma) {
@@ -73,8 +72,7 @@ inline void bind_kpoint_hf(nb::module_& m)
         .def_prop_ro("occupations", &KRHF::occupations)
         .def_prop_ro("free_energy", &KRHF::free_energy);
     bind_kpoint_operations(r);
-    nb::class_<KUHF, ATV::cpu::DriverNode> u(
-        m, "KUHF", "Unrestricted periodic HF with alpha and beta counts summed over the mesh.");
+    nb::class_<KUHF> u(m, "KUHF", "Unrestricted periodic HF with alpha and beta counts summed over the mesh.");
     u.def(
          "__init__",
          [](KUHF* self, const std::string& basis, int na, int nbeta, int charge, double tol, int max_iter) {
