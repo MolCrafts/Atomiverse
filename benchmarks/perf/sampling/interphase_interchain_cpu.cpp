@@ -25,7 +25,7 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
     cpu::Frame frame(n);
     frame.box = cpu::Box::cubic(length);
     frame.block("atoms").insert(cpu::kAtomGroupMask.key,
-                                ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     const std::array<Vec3, 6> path = {
         Vec3{0, 0, 1}, {0, 0, 0},  {5. / 12, .909059342886309, 0}, {13. / 12, .60349317721024, -.679841800678349},
         {1.5, 0, 0},   {3.5, 0, 1}};

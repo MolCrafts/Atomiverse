@@ -736,9 +736,7 @@ void InterchainBridgeMove::build(const BuildContext& ctx)
         contour = shape;
         pivots_.push_back(pivot);
     }
-    if (pivots_.size() < 2 || std::count_if(mask.begin(), mask.begin() + frame.nlocal(), [](int value) {
-                                  return value != 0;
-                              }) != static_cast<std::ptrdiff_t>(2 * pivots_.size()))
+    if (pivots_.size() < 2)
         throw std::invalid_argument(selection);
     paths_.resize(pivots_.size());
     by_left_.resize(frame.nlocal());
