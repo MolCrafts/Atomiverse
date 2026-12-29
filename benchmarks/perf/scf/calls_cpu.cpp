@@ -319,6 +319,10 @@ ATV_CALL("g0w0", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return G0W0{hf}.run().ip_ev;
 });
+// Five Cartesian STO-3G waters, 4 Å apart. Native case: atv_perf run --case scf.gf2-cpu --threads 1.
+// Python RHF.calc_energy(frame) + GF2(rhf).solve() vs PySCF 2.15.1 RHF + uncompressed RAGF2
+// (build_se, eig, chemical potential, pole assignments, energy_mp2). AMD EPYC 9655, one thread,
+// best of three alternating calls after warm-up: 49.1696 s and 65.6882 s respectively.
 ATV_CALL("gf2", waters, 5, {
     auto hf = rhf();
     hf.set_convergence(1e-11, 1e-9);
