@@ -131,7 +131,7 @@ scf.ri-mp2,post-hf/ri-mp2,PySCF,
 scf.rks,dft/rks-molecular-energy,PySCF,
 scf.rks-b2plyp,dft/b2plyp,PySCF,
 scf.rks-optb88,dft/optb88,PySCF,
-scf.rks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--variant exchange --threads 1
+scf.rks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--variant exchange --size 48 --threads 1
 scf.rks-pbesol,dft/pbesol-revpbe-rpbe,PySCF,
 scf.rks-pw86pbe,dft/molecular-pw86pbe,PySCF,
 scf.rks-pw92,dft/pw92-correlation-base,PySCF,
@@ -150,7 +150,7 @@ scf.tda-nac,excited-states/tda-nac-vectors,PySCF,
 scf.tdhf,excited-states/tdhf-rpa-rhf,PySCF,--size 30
 scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,
 scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
-scf.uks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--threads 1
+scf.uks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--size 26 --threads 1
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.uks-tddft,excited-states/full-lr-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
