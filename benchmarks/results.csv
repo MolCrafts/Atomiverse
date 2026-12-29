@@ -257,3 +257,4 @@ md.fix-move,cpu,"46,656 LJ atoms, 1,296 driven, 100 steps",1,AMD EPYC 9655 96-Co
 component.pair.coul-soft-cross,cpu,"46,656 atoms, 64 solute, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.196321,OpenMM 8.6.1.dev-b399af4,2.34812,11.96,7b324bd21,2026-12-29
 component.pair.lj-soft-cross,cpu,"46,656 atoms, 64 solute, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.0928376,OpenMM 8.6.1.dev-b399af4,1.36587,14.71,7b324bd21,2026-12-29
 scf.qd-nevpt2,cpu,"Asymmetric H8, 6-31G, SA-CAS(6,6), roots 1 and 2",1,AMD EPYC 9655 96-Core Processor,0.174927,PySCF 2.15.1,1.77483,10.15,28314ec13,2026-12-29
+component.angle.cosine-shift,cpu,"46,656 atoms, 23,328 angles, 600 steps",1,AMD EPYC 9655 96-Core Processor,0.185119,LAMMPS 2025.7.22.4.0,0.2389,1.29,1968eb8d8,2026-12-29
