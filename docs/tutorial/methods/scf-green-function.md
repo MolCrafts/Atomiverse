@@ -1,7 +1,8 @@
 # Green's-function and RPA methods
 
-Many-body Green's-function methods on a closed-shell RHF reference:
-quasiparticle (QP) energies from one-shot spectral \(G_0W_0\) and from one-shot
+For an open shell, see [spin-conserving BSE on UHF](#open-shell-bse).
+The closed-shell methods on an RHF reference include
+quasiparticle (QP) energies from one-shot spectral or contour-deformation \(G_0W_0\) and from one-shot
 second-order Green's function theory (G0F2), neutral excitations from the
 Bethe–Salpeter equation on \(G_0W_0\) poles, and the direct-RPA correlation
 energy. Each is a class template wrapping an `RHF` that has already run on the
@@ -22,8 +23,8 @@ Record of the comparison with the reference program: [`regressions/scf/green-fun
 ### System and reference
 
 H₂, \(r(\mathrm{H–H})=0.74\) Å, H at \((0,0,0)\), \((0,0,0.74)\), Z = 1,
-`Box::cubic(20.0)`; STO-3G (1 occupied, 1 virtual spatial MO). Every section
-runs the same reference, \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha
+`Box::cubic(20.0)`; STO-3G (1 occupied, 1 virtual spatial MO). The H₂ examples
+use the same reference, \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha
 (tolerance 1e-6 Ha):
 
 ```cpp
@@ -36,7 +37,7 @@ cpu::scf::G0W0Result gw = cpu::scf::G0W0<cpu::scf::RHF>{rhf}.run();
 // gw.gap_ev, gw.ip_ev, gw.ea_ev, gw.qp_energy_ha, gw.converged
 ```
 
-The post-SCF entries require a prior successful `calc_energy()` on a closed-shell
+The closed-shell entries require a prior successful `calc_energy()` on a closed-shell
 restricted reference and throw otherwise (and, for G0W0 / dRPA, when
 \(n_{\mathrm{occ}}=0\) or \(n_{\mathrm{vir}}=0\)). Mean-field reference values
 used across sections: \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{HF}}\) =
@@ -67,7 +68,8 @@ PySCF **2.15.1**.
 
 ### Shared limitations
 
-- **Closed-shell RHF only** — no UHF/UKS/ROHF/GHF variants.
+- The H₂ and water examples use closed-shell RHF. For open shells,
+  [spin-conserving BSE](#open-shell-bse) uses UHF.
 - The H₂ and water pins cover STO-3G. Varying the water-chain length tests
   performance within that basis.
 - Backends: [excited-states.md](../../roadmap/excited-states.md)
@@ -190,6 +192,65 @@ The quasiparticle gap exceeds the RHF gap for this molecule.
 - van Setten et al., *J. Chem. Theory Comput.* **11**, 5665 (2015).
 - PySCF spectral: Berkelbach et al., `pyscf.gw.gw_exact`.
 
+## Contour deformation for selected orbitals
+
+Use `solve_cd` when you want individual quasiparticle energies. This water
+example requests the oxygen core level, HOMO and LUMO in that order.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+rhf = atv.scf.RHF("STO-3G", max_iter=200)
+rhf.set_convergence(1e-11, 1e-9)
+rhf.calc_energy(frame)
+gw = atv.scf.G0W0(rhf)
+gw.set_contour(nw=64, eta_ha=0.002)
+print(gw.nw, gw.eta_ha)
+core, homo, lumo = gw.solve_cd([0, 4, 5])
+print(core, homo, lumo)  # about -20.03642, -0.33071, 0.60887 Ha
+```
+
+In C++, use `G0W0 gw{rhf};`, `gw.set_contour(64, 0.002);` and
+`gw.solve_cd({0, 4, 5})`. Read the settings with `gw.nw()` and
+`gw.eta_ha()`. Indices are zero-based.
+The returned list follows the requested order and the Frame retains the
+RHF energy. Rerun RHF after changing the reference settings.
+Start from converged, unfitted closed-shell molecular RHF with integer
+occupations and a positive gap. Periodic RHF is excluded because the screening
+integrals omit lattice images. All orbitals contribute to screening, which
+uses spherical def2-universal-jkfit on supported elements. Exact exchange
+cancels the RHF mean-field contribution.
+
+By default the imaginary-axis integral uses 100 mapped Gauss–Legendre
+points (scale 0.5 Ha) and a broadening of 0.001 Ha. `set_contour` takes a
+positive integer `nw` and a finite positive `eta_ha` in Hartree. The settings
+apply to subsequent `solve_cd` calls and leave the spectral `run()` unchanged.
+Each secant trial adds residues of the orbital poles strictly
+between the trial energy and midgap. This selects a local nonlinear root
+near the RHF level and excludes `linearized=True`. The solve raises an
+error if a step of at most 1e-11 Ha and a residual of at most 1e-9 Ha
+are not reached within 100 iterations.
+
+Near a pole, multiple roots can satisfy the residual test. Roundoff in the
+RHF exchange cancellation can then change which root the secant iteration
+finds. For example, orbital 12 of six parallel STO-3G waters 4 Å apart
+has roots at −0.61477536352 and −0.61491034067 Ha with the default grid.
+The first is obtained with exact cancellation. Check grid and broadening
+sensitivity when interpreting such levels. See Zhu and Chan,
+[JCTC 17, 727 (2021)](https://doi.org/10.1021/acs.jctc.0c00704).
+
 ## bse-h2-sto3g — BSE@G0W0, H₂ / STO-3G {#bse-h2-sto3g}
 
 One-shot BSE@G0W0: spectral \(G_0W_0\) QP energies (the
@@ -228,7 +289,7 @@ cpu::scf::BSEResult bse =
 // bse.energy_ev[0] — S1 [eV]; bse.gw.gap_ev — G0W0 QP gap [eV]
 ```
 
-Not included: DF/RI BSE in the public API, dynamic \(W(\omega)\), triplet /
+The RHF path excludes DF/RI BSE, dynamic \(W(\omega)\), triplet /
 spin-flip BSE. BSE is not TDDFT/TDHF (different response kernels; see
 [scf-tddft.md](scf-tddft.md) for those entry points).
 
@@ -262,6 +323,62 @@ exact-ERI static BSE (G0W0 included on both sides).
 - Hillenbrand, Li & Zhu, *J. Chem. Phys.* **162**, 174117 (2025) (PySCF BSE).
 - *J. Comput. Chem.* **38**, 383 (2017) (molecular BSE / static \(W\)).
 - PySCF BSE module: `pyscf.gw.bse` (density-fitted).
+
+## Spin-conserving BSE on UHF {#open-shell-bse}
+
+For a doublet ion, a neutral excitation leaves the charge and spin projection
+unchanged. The example requests the three lowest excitations of H₆⁺.
+The alpha and beta transitions mix through their Coulomb interaction and
+contribute to one dielectric. The roots have no singlet label.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(6, dtype=np.uint32))
+atoms.insert("mass", np.full(6, 1.008))
+atoms.insert("x", np.repeat([0.0, 3.0, 6.0], 2))
+atoms.insert("y", np.zeros(6))
+atoms.insert("z", np.array([0.0, 1.10, 0.0, 0.74, 0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+mf = atv.scf.UHF("STO-3G", 3, 2, charge=1, max_iter=300)
+mf.set_init_guess("minao")
+mf.set_convergence(1e-11, residual=1e-11)
+mf.calc_energy(frame)
+solver = atv.scf.UBSE(mf)
+full = solver.solve(3)
+print(full.energy_ev)  # about [2.764507, 3.267094, 10.592601]
+print(full.qp_energy_ha)  # alpha and beta rows in original orbital order
+print(solver.solve(3, tda=True).energy_ev)
+```
+
+In C++, `BSE<UHF>{mf}.solve(3)` returns a `UBSEResult`. Keep the reference
+alive while using the solver. Each result owns its data. The solver leaves
+the ground-state Frame unchanged.
+
+Use converged real UHF with direct Coulomb, no density fitting and integer
+Aufbau occupations. Run `mf.calc_energy(frame)` again after changing the
+integral settings, even if you switch back to direct integrals. The solver
+rejects stale orbitals until UHF has converged again.
+Spectral \(G_0W_0\) uses all orbitals, spherical def2-universal-jkfit factors,
+direct RPA and a diagonal secant solve starting at each UHF orbital energy.
+The self-energy uses a width of \(3\eta\) with \(\eta=0.005\) Ha.
+With the concatenated occupied–virtual factors \(F\) and positive
+quasiparticle gaps \(\Delta\), static screening uses
+\(E=I+2F\operatorname{diag}(1/\Delta)F^T\).
+Only equal spins receive the screened attraction.
+TDA omits coupling to de-excitations.
+
+Request between one and \(M=\sum_s n_{\mathrm{occ},s} n_{\mathrm{virt},s}\)
+roots. The dense response takes quadratic storage and cubic time in \(M\).
+Nonpositive gaps, failed quasiparticle solves and unstable response modes
+raise errors. Spin flips and frequency-dependent BSE screening are excluded.
 
 ## direct-rpa-h2-sto3g — Direct RPA correlation energy, H₂ / STO-3G {#direct-rpa-h2-sto3g}
 

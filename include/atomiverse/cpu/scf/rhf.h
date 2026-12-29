@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
@@ -28,6 +29,12 @@ class RHF : public MeanFieldMethod<RHF>
     explicit RHF(BasisSet basis, int charge = 0, double tol = 1e-9, int max_iter = 100);
 
     [[nodiscard]] std::string_view name() const { return "rhf"; }
+
+    /// @brief Inspect the cold start without running SCF or changing the last result.
+    /// @param frame Geometry in the Frame's length units.
+    /// @param overlap Optional output for the dimensionless AO overlap matrix.
+    /// @return Owned total density [electrons] in the working AO basis.
+    [[nodiscard]] RealMatrix initial_density(const Frame& frame, RealMatrix* overlap = nullptr) const;
 
     /// @brief Γ-point periodic RHF.
     ///
@@ -54,6 +61,16 @@ class RHF : public MeanFieldMethod<RHF>
     void resolve_occupation(int n_electrons) override;
 
   private:
+    friend class Counterpoise;
+
+    // Rows come from a validated partition or the saved caller state.
+    void set_counterpoise_leg(int charge, std::vector<int> ghosts) noexcept
+    {
+        charge_ = charge;
+        ghost_atoms_ = std::move(ghosts);
+        reset_history();
+    }
+
     bool periodic_ = false;
     std::optional<double> density_tol_;
 };
