@@ -9,6 +9,7 @@
 #include "snapshot.h"
 
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <random>
 #include <utility>
@@ -75,8 +76,8 @@ ATV_PERF_CASE(s, {"md.improper-umbrella-cpu",
     const auto tag = initial.span(kAtom_tag);
     for (int row = 0; row < n; ++row)
     {
-        const auto i = tag[row];
-        frame.span(kAtom_tag)[i] = i;
+        const auto i = static_cast<std::size_t>(tag[row]);
+        frame.span(kAtom_tag)[i] = tag[row];
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = 1;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
