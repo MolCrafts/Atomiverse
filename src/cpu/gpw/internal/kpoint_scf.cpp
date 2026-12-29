@@ -1099,11 +1099,11 @@ void KpointScf::finish_()
     }
     res_.energy_ha += res_.e_disp;
 
-    // The forces of a closed shell read the density that built the last
-    // Hamiltonian only when it is converged; smeared Bloch tables rebuild it
-    // from the orbitals. Two spin channels always read it, and an unconverged
-    // solve gives them the density of its final orbitals.
-    if (spins_ == 1 && (!res_.converged || cfg_.max_iter() == 0 || (smear_ && !products_)))
+    // The forces read the density that built the last Hamiltonian. An
+    // unconverged solve gives them the density of its final orbitals. A closed
+    // shell does not read it after an evaluation at a given density, and its
+    // smeared Bloch tables rebuild it from the orbitals.
+    if (spins_ == 1 && (cfg_.max_iter() == 0 || (smear_ && !products_)))
         return;
     if (!res_.converged)
     {

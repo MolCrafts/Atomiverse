@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -232,6 +233,32 @@ TEST(GPWEvaluator, TimestepInFemtosecondsHoldsBehindCarParrinello)
     cpu::Component& component = cp;
     ASSERT_NE(component.as_timestep_consumer(), nullptr);
     EXPECT_TRUE(component.as_timestep_consumer()->timestep_in_femtoseconds());
+}
+
+// A corrector with one iteration is not converged. Its density still gives the
+// forces of a closed shell at k points, near those of the converged start.
+TEST(GPWEvaluator, LaunchGivesClosedShellCorrectorForcesAtKPoints)
+{
+    auto frame = make_h2();
+    auto energy = h2_eval();
+    energy.method().set_max_iter(40);
+    energy.method().set_k_points(electronic::KPointList{{{0.1, 0.0, 0.0}}, {1.0}});
+    cpu::electronic::SecondGenCp second(cpu::gpw::GPWEvaluator(std::move(energy.method()), /*compute_forces=*/true),
+                                        /*aspc_k=*/0,
+                                        /*corrector_max_iter=*/1);
+    cpu::Context context;
+    second.build({context, frame});
+    second.launch({context, frame, 0, 0});
+    const double converged = frame.span(kAtom_fx)[0];
+    ASSERT_GT(std::abs(converged), 0.1);
+    // The predictor of order 0 needs two densities.
+    second.launch({context, frame, 0, 1});
+    frame.span(kAtom_x)[1] += 1e-3;
+    frame.span(kAtom_fx)[0] = 0.0;
+    second.launch({context, frame, 0, 2});
+    ASSERT_EQ(second.last_result().iterations, 1);
+    ASSERT_FALSE(second.last_result().converged);
+    EXPECT_NEAR(frame.span(kAtom_fx)[0], converged, 0.05 * std::abs(converged));
 }
 
 // Both spins of a singlet fill the same orbital at each k point.
