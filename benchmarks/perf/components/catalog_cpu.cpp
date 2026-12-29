@@ -45,6 +45,7 @@
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_e3b.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
+#include "atomiverse/cpu/potentials/pair_lj_pirani.h"
 #include "atomiverse/cpu/potentials/pair_lj_smooth.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
@@ -198,6 +199,11 @@ ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut
 ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
 #endif
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
+// atv_perf run --case component.pair.lj-pirani-cpu --size 36 --threads 1
+// AMD EPYC 9655, 46,656 sites, density 0.8, 100 Verlet steps, one thread each.
+// Best of five alternating sessions vs LAMMPS 22 Jul 2025 update 4 (lj/pirani, thermo 1, step pe).
+// Component vs Pair 1.33846 s vs 7.6384 s. Python MD vs Loop 1.64598 s vs 9.1502 s.
+ATV_COMPONENT("pair.lj-pirani", kLattice, backend::PairLJPirani{4, 8, 6, 1.12, 1, 2.5});
 // atv_perf run --case component.pair.lj-smooth-cpu --size 36 --threads 1
 // Single-type lattice, 46,656 atoms at density 0.8. Best of five alternating trials on AMD EPYC 9655,
 // one thread each. For 100 MD steps the pair component took 0.626751 s here and 1.347 s in

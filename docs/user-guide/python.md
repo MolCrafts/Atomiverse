@@ -3212,6 +3212,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `longrange.CoulLong(alpha, cutoff, s12=1, s13=1, s14=1)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `longrange.KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
 | `set_evaluator` | `pair.ZBL(inner, outer)` | [Screened nuclear repulsion](#zbl-nuclear-repulsion) from atomic numbers |
+| `set_evaluator` | `pair.LJPirani(alpha, beta, gamma, rm, epsilon, cutoff)` | [Improved Lennard-Jones potential](#pirani-pairs) with a variable exponent |
 | `set_evaluator` | `pair.MieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
@@ -3823,6 +3824,75 @@ sim.set_evaluator(pair)
 sim.run(frame)
 print(frame.meta["energy"])  # eV
 ```
+
+#### Pirani pairs
+
+Use `atv.potentials.pair.LJPirani` when the repulsive exponent changes
+with distance. The following example evaluates two sites at the reference
+separation in reduced units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(24.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([2.0, 3.0]))
+atoms.insert("y", np.array([3.0, 3.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair.LJPirani(4, 8, 6, 1.0, 1.25, cutoff=9.0)
+print(pair.coeffs[0, 0])  # [4.0, 8.0, 6.0, 1.0, 1.25, 9.0]
+sim = atv.Evaluate(device="cpu", units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+sim.set_evaluator(pair)
+sim.run(frame)
+print(frame.meta["energy"])  # -1.25
+```
+
+The arguments are `alpha, beta, gamma, rm, epsilon, cutoff`. The first
+three are dimensionless, `rm` and `cutoff` are lengths and `epsilon` is
+an energy in the run's units. All must be finite. Require positive lengths
+and `gamma`, and nonnegative `epsilon`. With $q=(r/r_m)^2$,
+$n=\beta+\alpha q$, $L=-\log(q)/2$ and $g=\gamma$, the unshifted
+potential of Pirani et al. (*Phys. Chem. Chem. Phys.* **10**, 5489–5503,
+2008) is
+
+$$
+H=\frac{e^{nL}-e^{gL}}{n-g},\qquad U=\epsilon(gH-e^{gL}).
+$$
+
+The force on the first site is $-\partial U/\partial\log r$ times
+$(\mathbf r_i-\mathbf r_j)/r^2$. Its derivative includes
+$\partial n/\partial\log r=2\alpha q$. At $n=g$ the continuous limits are
+$H=L e^{gL}$ and $\partial H/\partial n=L^2 e^{gL}/2$.
+For $(\alpha,\beta,\gamma)=(0,12,6)$ this is the ordinary 12–6 well
+with its minimum at `rm`. Choose exponents appropriate for a repulsive core.
+Arbitrary slopes and intercepts can give an unbounded potential. Powers
+and the requested energy offset must fit in floating-point range.
+
+For mixed systems use `LJPirani(coeffs, cutoff)`. Supply every unordered pair
+of zero-based `atoms.type_id` values once, including diagonals. Each
+`coeffs[(i, j)]` holds the first five arguments and optionally a pair cutoff.
+There is no mixing or tail correction. The read-only `pair.cutoff` is the
+largest resolved radius. Pairs at or beyond their own cutoff contribute zero.
+Both constructors accept `shift=True` to subtract each cutoff energy without
+changing forces, and `special=(1, 1, 1)` to weight 1–2, 1–3 and 1–4 energies,
+forces and virials in the range [0, 1]. The default is unshifted.
+Coincident sites raise an error unless the weight or well depth is zero.
+For local dynamics mount the same pair and a covering list on `atv.md.MD`.
+
+Read `pair.shift` and `pair.special` to inspect the shift flag and weights.
+`pair.coeffs` returns a copy of the wells in run units, with each resolved
+cutoff in the sixth position. A uniform well uses the key `(0, 0)`. A typed
+table keeps the keys you supplied, so an override for `(1, 0)` is available
+at `pair.coeffs[1, 0][5]`. These properties are read-only.
 
 #### Soft-core class-II 9–6 pairs
 

@@ -1007,6 +1007,7 @@ _MD_EVALUATORS = (
     _cpp.PairCoulSoft,
     _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
+    _cpp.PairLJPirani,
     _cpp.PairMieCut,
     _cpp.PairZBL,
     _cpp.PairSDK,

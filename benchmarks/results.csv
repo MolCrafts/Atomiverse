@@ -43,6 +43,7 @@ component.pair.coul-dsf,cuda,"48,668 atoms",,,,LAMMPS 20250722,,31.24,,2026-12-2
 component.pair.e3b,cpu,"15625 waters, E3B 2015, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.317224,LAMMPS 2025-07-22 update 4,0.38047,1.20,b64ea95eb,2026-12-29
 component.pair.lj-class2-soft,cpu,"46,656 atoms, density 0.8, 50 NVE steps",1,AMD EPYC 9655 96-Core Processor,1.10577,LAMMPS 2025.7.22.4.0,4.7291,4.28,085dff8b1,2026-12-29
 component.pair.lj-expand,cpu,"48,668 atoms",,,,LAMMPS 20250722,,1.08,,2026-12-27
+component.pair.lj-pirani,cpu,"46656 sites, density 0.8, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,1.33846,LAMMPS 22 Jul 2025 update 4,7.6384,5.71,5bf7c6388,2026-12-29
 component.pair.mie-cut,cpu,,,,,LAMMPS,,1.80,,2026-12-28
 component.pair.mie-cut,cuda,,,,,LAMMPS,,22.73,,2026-12-28
 component.pair.sdk,cpu,"46656 atoms, mixed SDK liquid, 100 steps",1,AMD EPYC 9655 96-Core Processor,1.18109,LAMMPS 20250722,1.5984,1.35,288770e9e,2026-12-29

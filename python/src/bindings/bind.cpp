@@ -508,6 +508,10 @@ NB_MODULE(_atomiverse, m)
             self.requires_charge |= coulomb;
         });
     evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairLJPirani& pair) { self.driver.set_evaluator_ref(pair); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
         "set_evaluator", [](EvaluateHandle& self, ATV::cpu::PairMieCut& pair) { self.driver.set_evaluator_ref(pair); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
