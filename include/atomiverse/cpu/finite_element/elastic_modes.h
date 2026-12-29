@@ -39,13 +39,17 @@ class ElasticModes
     [[nodiscard]] std::span<const Unknown> unknowns() const;
 
     /// @brief Solve K φ = ω² M φ on the free components without modifying the mesh.
+    ///
+    /// With 32-bit integers, more than 32,766 free displacement components require a workspace
+    /// length that the eigensolver cannot represent. The solve throws std::length_error in this case.
+    ///
     /// @param frame Mesh with all displacement, load and hold columns. Only holds constrain increments.
     /// @return Ascending angular frequencies [rad/s] and a flat array of mass-normalized modes [kg⁻¹ᐟ²],
     ///         one node-major vector per frequency, with zeros on held components.
     /// @throws std::logic_error for missing parts.
     /// @throws std::invalid_argument for incompatible parts, an invalid mesh or no free components.
     /// @throws std::length_error if the total component count exceeds the index range or the eigensolver
-    ///         workspace exceeds the integer range (at most 32,766 free components with 32-bit integers).
+    ///         workspace length exceeds the integer range.
     /// @throws std::runtime_error for solver failure or an invalid spectrum.
     [[nodiscard]] std::pair<std::vector<double>, std::vector<double>> run(const Frame& frame) const;
 
