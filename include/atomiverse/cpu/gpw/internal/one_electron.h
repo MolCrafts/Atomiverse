@@ -33,6 +33,15 @@ double pair_overlap_bound(const GridBasisFunction& mu, const GridBasisFunction& 
 /// @return Matrix element of -erfc(r/(sqrt(2) radius))/r per unit positive nuclear charge [Ha].
 double screened_attraction(const GridPrimitive& a, const GridPrimitive& b, const double center[3], double radius);
 
+/// @brief Contracted short-range nuclear potential for one AO pair and one nuclear image.
+/// @param a Bra orbital in atomic units.
+/// @param b Ket orbital in atomic units.
+/// @param center Nuclear image position [bohr].
+/// @param radius Gaussian nuclear width [bohr].
+/// @return Short-range potential per unit positive nuclear charge [Ha].
+double screened_attraction(const GridBasisFunction& a, const GridBasisFunction& b, const double center[3],
+                           double radius);
+
 } // namespace internal
 
 /// @brief Overlap integral ⟨a|b⟩ of two primitive Cartesian Gaussians.

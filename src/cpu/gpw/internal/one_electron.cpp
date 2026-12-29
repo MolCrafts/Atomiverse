@@ -1035,7 +1035,9 @@ double internal::screened_attraction(const GridPrimitive& a, const GridPrimitive
         throw std::invalid_argument("Gaussian nuclear width must be finite and positive");
     const double gamma = a.alpha + b.alpha;
     const double alpha = 0.5 / (radius * radius);
-    double pa[3], pb[3], pc[3];
+    double pa[3];
+    double pb[3];
+    double pc[3];
     double ab2 = 0;
     for (int d = 0; d < 3; ++d)
     {
@@ -1056,6 +1058,18 @@ double internal::screened_attraction(const GridPrimitive& a, const GridPrimitive
         std::pow(alpha / std::numbers::pi, 1.5) * scf::native::eri_prim(a.l, b.l, s, s, a.alpha, a.center, b.alpha,
                                                                         b.center, alpha / 2, center, alpha / 2, center);
     return a.coeff * b.coeff * (smooth - point);
+}
+
+double internal::screened_attraction(const GridBasisFunction& a, const GridBasisFunction& b, const double center[3],
+                                     double radius)
+{
+    double value = 0;
+    for (const auto& bra : a)
+    {
+        for (const auto& ket : b)
+            value += screened_attraction(bra, ket, center, radius);
+    }
+    return value;
 }
 
 double prim_overlap(const GridPrimitive& a, const GridPrimitive& b)

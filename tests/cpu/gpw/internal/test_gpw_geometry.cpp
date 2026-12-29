@@ -39,9 +39,13 @@ TEST(GpwAtom, ConstructorExpandsAllElectronOrbitals)
         EXPECT_TRUE(atom->nonlocal.empty());
         ASSERT_EQ(atom->basis_l.size(), atom->basis.size());
         for (const auto& orbital : atom->basis)
+        {
             for (const auto& primitive : orbital)
+            {
                 for (int axis = 0; axis < 3; ++axis)
                     EXPECT_DOUBLE_EQ(primitive.center[axis], position[axis]);
+            }
+        }
     }
 }
 
