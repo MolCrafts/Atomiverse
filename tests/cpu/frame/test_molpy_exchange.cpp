@@ -26,6 +26,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/pw_species.h"
+#include "atomiverse/cpu/frame/body_id.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
@@ -1443,4 +1444,23 @@ TEST(MolpyExchange, FromMolpyPreservesZeroBasedPwSlotsAndRejectsOverflow)
             EXPECT_EQ(frame.span(ATV::kAtomPwSpecies)[2], 1);
         }
     }
+}
+
+TEST(MolpyExchange, FromMolpyImportsOptionalBodyIds)
+{
+    auto fr = positions_only_frame();
+    EXPECT_FALSE(from_molpy(*fr).has("atoms", "body_id"));
+    const std::array<std::uint64_t, 3> ids{17, 4, 17};
+    molrs::frame_set_column_u64(*fr, "atoms", "body_id", ::rust::Slice<const std::uint64_t>(ids.data(), ids.size()));
+    const auto frame = from_molpy(*fr);
+    EXPECT_EQ(frame.span(ATV::cpu::kAtomBodyId)[1], 4);
+    EXPECT_EQ(frame.span(ATV::cpu::kAtomBodyId)[2], 17);
+}
+
+TEST(MolpyExchange, FromMolpyRejectsBodyIdOverflow)
+{
+    auto fr = positions_only_frame();
+    const std::array<std::uint64_t, 3> ids{17, 1ULL << 31, 17};
+    molrs::frame_set_column_u64(*fr, "atoms", "body_id", ::rust::Slice<const std::uint64_t>(ids.data(), ids.size()));
+    EXPECT_THROW(from_molpy(*fr), std::runtime_error);
 }

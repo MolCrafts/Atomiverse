@@ -458,9 +458,7 @@ struct MinimizeHandle
                         if (!has_molpy_column(*frame, "atoms", field))
                             throw std::runtime_error(std::string("QM/MM requires atoms.") + field);
                     }
-                    auto work = cpu::internal::materialize(
-                        *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(), {},
-                        cpu::internal::FixedAtoms::import_mask, cpu::internal::SpecialList::build, true);
+                    auto work = cpu::minimizer::internal::import_search_frame(*frame, {}, driver.units().name(), true);
                     iterations = driver.run(work, max_iter);
                     cpu::to_molpy(work, *frame);
                 }
@@ -484,6 +482,8 @@ struct MinimizeHandle
             cpu::task::MinimizeTask{mirror, static_cast<std::int64_t>(max_iter), conv, driver.units().style}};
         auto frame = borrow_molpy_frame(frame_obj);
         require_charge_column(*frame);
+        if (molrs::frame_has_block(*frame, "fixed_axes"))
+            throw std::invalid_argument("Use a local Minimize run for fixed_axes");
         cpu::Frame work = cpu::from_molpy_for_run(*frame, driver.units().name());
         cpu::task::DispatchResult dispatched{cpu::Frame(0), {}};
         {

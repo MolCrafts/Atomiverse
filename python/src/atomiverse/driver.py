@@ -90,6 +90,7 @@ class Evaluate:
         self._gasteiger = None
         self._qeq = None
         self._has_terms = False
+        self._has_group_observer = False
         self._multipole_source = None
         self._harmonic_only = False
         self._work_cache = None
@@ -222,6 +223,29 @@ class Evaluate:
         self._built = False
         return self
 
+    def set_observer(self, observer: object):
+        """Measure a group interaction alongside evaluators or on its own.
+
+        Register at most one EwaldGroupGroup per driver and install a
+        covering NeighborList. The observer writes ``ewald_group_energy``
+        and ``ewald_group_force`` to Frame metadata. Each run clears both
+        keys before input validation, so they remain absent if validation
+        fails. Save any values you need before rerunning.
+        """
+        if getattr(observer, "device", None) != self.device:
+            raise ValueError("Observer and driver must use the same device")
+        if self._qeq is not None or self._gasteiger is not None:
+            raise ValueError("Charge equilibration requires a separate Evaluate pass")
+        if self._has_group_observer:
+            raise ValueError("Register EwaldGroupGroup only once")
+        self._cpp.set_observer(observer)
+        self._has_group_observer = True
+        self._has_terms = True
+        self._harmonic_only = False
+        self._work_cache = None
+        self._built = False
+        return self
+
     def set_neighbor(self, component: object):
         """Install the neighbor list for short-range interactions.
 
@@ -250,6 +274,10 @@ class Evaluate:
         ``dU_dlambda()`` after a successful run, before changing the
         coupling, starting another run or releasing the driver.
         """
+        if self._has_group_observer:
+            for key in ("ewald_group_energy", "ewald_group_force"):
+                if key in frame.meta:
+                    del frame.meta[key]
         if self._multipole_source is not None:
             # A failed solve or a not-ready observer must leave no stale result.
             for key in ("dipole", "quadrupole", "multipole_origin"):

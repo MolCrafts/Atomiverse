@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/core/field_units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/frame/point_dipole.h"
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/npa_columns.h"
@@ -119,9 +120,10 @@ void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUni
             }
 #endif
             const auto matches = [&](auto key) {
-                return col.key == key.key && col.dtype == key.dtype && col.cols == 1;
+                return wire_id == kDynamicFieldId && col.key == key.key && col.dtype == key.dtype && col.cols == 1;
             };
-            const bool moment = std::ranges::any_of(cpu::kPointMoments, matches);
+            const bool moment = std::ranges::any_of(cpu::kPointMoments, matches) ||
+                                std::ranges::any_of(cpu::kAtomInducedDipole, matches);
             const bool torque = std::ranges::any_of(cpu::kPointTorques, matches);
             if (block_name != "atoms" || (wire_id == kDynamicFieldId && !moment && !torque))
             {

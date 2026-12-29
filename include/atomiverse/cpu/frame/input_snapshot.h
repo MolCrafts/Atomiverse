@@ -10,6 +10,7 @@
 
 #include "atomiverse/core/input_change.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/frame/point_dipole.h"
 
 namespace ATV::cpu
@@ -25,8 +26,9 @@ class FrameInputSnapshot
     static bool state_input(std::string_view block, const ColumnRef& column)
     {
         return ((column.flags & kColMigrate) != 0u) &&
-               !(block == "atoms" && (column.key == "fx" || column.key == "fy" || column.key == "fz" ||
-                                      column.key == "tqx" || column.key == "tqy" || column.key == "tqz"));
+               !(block == "atoms" &&
+                 (column.key == "fx" || column.key == "fy" || column.key == "fz" || column.key == "tqx" ||
+                  column.key == "tqy" || column.key == "tqz" || internal::is_induced_dipole(column.key)));
     }
 
     template <class Select>

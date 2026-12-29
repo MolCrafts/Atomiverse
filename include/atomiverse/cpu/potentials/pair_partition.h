@@ -83,7 +83,8 @@ class PairRowPartition
         return team * per;
     }
 
-    /// @brief Reserve owner-row prefix storage before the first list is published.
+    /// @brief Reserve the prefix sum, including its leading zero.
+    /// @param rows Maximum number of rows walked.
     void reserve(int rows) { prefix_.reserve(static_cast<std::size_t>(rows) + 1); }
 
     /// @brief Rebuild from a CSR half list.

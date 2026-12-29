@@ -85,8 +85,7 @@ PoissonResult poisson(const UniformGrid& grid, const std::vector<double>& n_tot,
 } // namespace
 
 KsGridRks ks_grid_build_rks(const UniformGrid& grid, const std::vector<double>& rho, const std::vector<double>& n_ion,
-                            const std::vector<double>& v_locsr, xc::XCType xc, bool nonperiodic,
-                            std::optional<ATV::gpw::NonlocalCorrelation> nonlocal)
+                            const std::vector<double>& v_locsr, xc::XCType xc, bool nonperiodic, NonlocalGrid* nonlocal)
 {
     check_density_sizes(grid, rho.size(), n_ion.size(), "ks_grid_build_rks");
     std::vector<double> n_tot(rho.size());
@@ -112,10 +111,9 @@ KsGridRks ks_grid_build_rks(const UniformGrid& grid, const std::vector<double>& 
     }
     out.e_locgrid *= grid.weight();
 
-    if (nonlocal)
+    if (nonlocal && *nonlocal)
     {
-        NonlocalVdwOnGrid nl = nonlocal_vdw_on_grid(grid, rho, *nonlocal,
-                                                    /*potential=*/true);
+        const auto& nl = nonlocal->evaluate(rho, /*potential=*/true);
         out.e_nl_vdw = nl.energy;
         for (std::size_t g = 0; g < rho.size(); ++g)
             out.veff[g] += nl.v_r[g];
@@ -125,7 +123,7 @@ KsGridRks ks_grid_build_rks(const UniformGrid& grid, const std::vector<double>& 
 
 KsGridUks ks_grid_build_uks(const UniformGrid& grid, const std::vector<double>& rho_a, const std::vector<double>& rho_b,
                             const std::vector<double>& n_ion, const std::vector<double>& v_locsr, xc::XCType xc,
-                            bool nonperiodic, std::optional<ATV::gpw::NonlocalCorrelation> nonlocal)
+                            bool nonperiodic, NonlocalGrid* nonlocal)
 {
     if (rho_a.size() != rho_b.size())
         throw std::runtime_error("GPW ks_grid_build_uks: rho_a / rho_b size mismatch");
@@ -175,10 +173,9 @@ KsGridUks ks_grid_build_uks(const UniformGrid& grid, const std::vector<double>& 
         out.e_locgrid += e_loc;
     out.e_locgrid *= grid.weight();
 
-    if (nonlocal)
+    if (nonlocal && *nonlocal)
     {
-        NonlocalVdwOnGrid nl = nonlocal_vdw_on_grid(grid, rho, *nonlocal,
-                                                    /*potential=*/true);
+        const auto& nl = nonlocal->evaluate(rho, /*potential=*/true);
         out.e_nl_vdw = nl.energy;
 #pragma omp parallel for schedule(static) if (ng > 4096)
         for (std::size_t g = 0; g < ng; ++g)
