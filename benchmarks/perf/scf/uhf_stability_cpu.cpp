@@ -1,4 +1,9 @@
 /// Three lowest orbital curvatures on a converged polyenyl radical.
+// atv_perf run --case scf.uhf-stability-cpu --size 15 --threads 1
+// C15H17, 32 atoms, 169 Cartesian AOs. Python UHFStability(mf).run() versus
+// PySCF 2.15.1 UHF stability operators with Davidson, one root each, residual 1e-7 Ha.
+// SCF excluded (1e-11 Ha, residual 1e-8). AMD EPYC 9655, one thread, warm then
+// best of five alternating calls. Atomiverse 11.8976 s, PySCF 84.7725 s.
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
