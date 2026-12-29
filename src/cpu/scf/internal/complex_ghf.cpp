@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 #include "atomiverse/cpu/linalg/pulay.h"
 #include "atomiverse/cpu/scf/cart.h"
@@ -32,6 +33,8 @@ namespace
 
 using Cplx = std::complex<double>;
 using CMat = ComplexMatrix;
+constexpr double one[] = {1., 0.};
+constexpr double zero[] = {0., 0.};
 
 double frobenius_re(const CMat& A, const CMat& B)
 {
@@ -321,8 +324,7 @@ Spnucsp int1e_spnucsp(const ShellList& shells, const AtomList& atoms)
         if (sh.l > kMaxLOrbital)
         {
             throw std::runtime_error("complex_ghf: shell l=" + std::to_string(sh.l) +
-                                     " exceeds the pVp buffer (missing kernel "
-                                     "complex_ghf_ao_lgt3)");
+                                     " exceeds the pVp orbital limit l=" + std::to_string(kMaxLOrbital));
         }
     }
     const int n = shells.n_basis;
@@ -495,8 +497,8 @@ struct ComplexGhfCycle
 {
     IntegralWorkspace pack;
     SpinorJK jk;
-    CMat occupied;
-    CMat virtuals;
+    CMat fock_occupied;
+    CMat gradient;
     double residual = 0.;
     CMat h;
     CMat S;
@@ -521,8 +523,9 @@ struct ComplexGhfCycle
             throw std::invalid_argument("complex_ghf: electron count " + std::to_string(n_elec) + " does not fit in " +
                                         std::to_string(2 * nao) + " spinors");
         }
-        occupied = zeros(2 * nao, n_elec);
-        virtuals = zeros(2 * nao, 2 * nao - n_elec);
+        P = zeros(2 * nao, 2 * nao);
+        fock_occupied = zeros(2 * nao, n_elec);
+        gradient = zeros(2 * nao - n_elec, n_elec);
         if (x2c)
         {
             // GHF.x2c1e → SpinOrbitalX2CHelper.get_hcore / _x2c1e_get_hcore.
@@ -559,13 +562,27 @@ void complex_ghf_cycle_delete(ComplexGhfCycle* cycle) { std::default_delete<Comp
 void complex_ghf_cycle_fock(ComplexGhfCycle& c)
 {
     c.jk.step(c.P);
-    c.F = c.h + c.jk.coulomb() - c.jk.exchange();
+    c.F.assign(c.h + c.jk.coulomb() - c.jk.exchange());
     hermitize(c.F);
     c.energy = c.pack.V_nuc + 0.5 * (real_trace_ji(c.h, c.P) + real_trace_ji(c.F, c.P));
     // The mixed Fock diagonalizes a different density. Measure stationarity
     // here, in the orbitals that produced P, before the mix stage.
-    const auto gradient = linalg::c_dagger_mul(c.virtuals, linalg::c_mul(c.F, c.occupied));
-    c.residual = std::sqrt(frobenius_re(gradient, gradient));
+    if (c.gradient.size() == 0)
+    {
+        c.residual = 0.;
+        return;
+    }
+    // BLAS sees each row-major matrix transposed. Read the occupied and
+    // virtual rows of C^T in place, both with the full spinor stride.
+    const int n = static_cast<int>(c.F.shape(0));
+    const int occ = c.n_elec;
+    const int virt = n - occ;
+    auto* fc = reinterpret_cast<double*>(c.fock_occupied.data());
+    zgemm_("N", "N", &occ, &n, &n, one, reinterpret_cast<const double*>(c.orbitals.V.data()), &n,
+           reinterpret_cast<const double*>(c.F.data()), &n, zero, fc, &occ);
+    zgemm_("N", "C", &occ, &virt, &n, one, fc, &occ, reinterpret_cast<const double*>(c.orbitals.V.data() + occ), &n,
+           zero, reinterpret_cast<double*>(c.gradient.data()), &occ);
+    c.residual = std::sqrt(frobenius_re(c.gradient, c.gradient));
 }
 
 double complex_ghf_cycle_residual(const ComplexGhfCycle& c) { return c.residual; }
@@ -584,17 +601,11 @@ void complex_ghf_cycle_diagonalize(ComplexGhfCycle& c)
 
 void complex_ghf_cycle_density(ComplexGhfCycle& c)
 {
-    // Eigenvalues ascend, so a stable sort on rounded energies leaves this
-    // order unchanged. Each occupied spinor contributes one electron.
+    // P^T = (C_occ^T)^H C_occ^T. The lowest eigenvectors occupy the
+    // first n_elec columns of the row-major eigenvector matrix.
     const int n = static_cast<int>(c.orbitals.V.shape(0));
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < c.n_elec; ++j)
-            c.occupied(i, j) = c.orbitals.V(i, j);
-        for (int j = c.n_elec; j < n; ++j)
-            c.virtuals(i, j - c.n_elec) = c.orbitals.V(i, j);
-    }
-    c.P = linalg::c_mul(c.occupied, adjoint(c.occupied));
+    const auto* coeff = reinterpret_cast<const double*>(c.orbitals.V.data());
+    zgemm_("C", "N", &n, &n, &c.n_elec, one, coeff, &n, coeff, &n, zero, reinterpret_cast<double*>(c.P.data()), &n);
     hermitize(c.P);
 }
 

@@ -8,9 +8,7 @@
 /// matrices).
 ///
 /// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
-/// Analytic nuclear gradients are not this product — `forces` throws
-/// `complex_ghf_nuclear_forces` (`GHF.nuc_grad_method` /
-/// `x2c.SCF.nuc_grad_method` raise NotImplementedError).
+/// `calc_forces` throws because analytic spinor nuclear gradients are unavailable.
 #pragma once
 
 #include <memory>
@@ -35,7 +33,9 @@ namespace ATV::cpu::scf
 /// complex GHF (`get_hcore` = block-diagonal T+V). Two-electron
 /// integrals stay non-relativistic and stream directly from AO shells.
 /// `calc_energy` writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is
-/// Hartree. l > 3 on the X2C path throws `complex_ghf_ao_lgt3`.
+/// Hartree. X2C-1e requires an all-electron basis with full-rank overlap.
+/// The spinor integral accepts shells through g (`kMaxLOrbital` = 4).
+/// The total energy has not been validated for g shells.
 class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:

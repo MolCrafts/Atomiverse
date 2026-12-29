@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
@@ -131,6 +132,25 @@ TEST(ComplexGhf, Int1eSpnucspScalarPartMatchesPvp)
     EXPECT_LT(max, 1e-10);
 }
 
+TEST(ComplexGhf, Int1eSpnucspAcceptsGAndRejectsAboveOrbitalLimit)
+{
+    using namespace cpu::scf;
+    // A proton at the origin and the unnormalized Cartesian x^4 exp(-r²).
+    // -∫ |∇φ|²/r d³r = -4π (3/7 - 2/3 + 5/12) = -5π/7.
+    AtomList atoms;
+    atoms.atoms.push_back({1, {0., 0., 0.}});
+    ShellList shells;
+    constexpr double exponent = 1.;
+    constexpr double coefficient = 1.;
+    shells.n_basis = n_cart_of(4);
+    for (int i = 0; i < shells.n_basis; ++i)
+        shells.shells.push_back({1, &exponent, &coefficient, {0., 0., 0.}, 4, i});
+    const auto q = internal::int1e_spnucsp(shells, atoms);
+    EXPECT_NEAR(q.s(0, 0), -5. * std::numbers::pi / 7., 1e-12);
+    shells.shells.front().l = kMaxLOrbital + 1;
+    EXPECT_THROW(internal::int1e_spnucsp(shells, atoms), std::runtime_error);
+}
+
 TEST(ComplexGhf, X2c1eGetHcoreMatchesPyscfForWater)
 {
     // PySCF 2.14.0 GHF(mol).x2c1e(); with_x2c.xuncontract = False;
@@ -161,12 +181,14 @@ TEST(ComplexGhf, CycleFockAtCoreGuess)
 {
     // PySCF 2.15.1, neutral HCl (1.275 Å), Cartesian 6-31G*, contracted
     // X2C-1e, direct GHF energy_tot(init_guess_by_1e()) before any mixing.
+    // Norm of get_grad(C, occ, hcore + get_veff(dm)) for the same core orbitals.
     auto frame = h2();
     frame.span(kAtom_atomic_number)[0] = 17;
     frame.span(kAtom_z)[1] = 1.275;
     auto cycle = cpu::scf::internal::complex_ghf_cycle_open(frame, cpu::scf::BasisSet::Pople631Gs, 0, true);
     complex_ghf_cycle_fock(*cycle);
     EXPECT_NEAR(complex_ghf_cycle_energy(*cycle), -454.3657420500783, 1e-8);
+    EXPECT_NEAR(complex_ghf_cycle_residual(*cycle), 3.817977159906256, 1e-8);
 }
 
 TEST(ComplexGhf, PulayRetainsSmallIndependentErrors)

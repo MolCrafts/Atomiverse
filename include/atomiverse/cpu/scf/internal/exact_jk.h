@@ -72,6 +72,10 @@ class ExactJK
     /// Single-density J and K (both built, unit exchange scale).
     void compute(const RealMatrix& P, RealMatrix& J, RealMatrix& K) const;
 
+    /// Size direct contraction scratch, histories and outputs for a fixed
+    /// request layout at the current thread count. Starts fresh histories.
+    void prepare_step(std::span<const JKRequest> requests);
+
     /// SCF update: cached ERIs contract full densities; the bounded-memory
     /// route contracts per-channel delta densities and accumulates. A channel
     /// must keep the same J/K/scale shape between calls.
@@ -138,7 +142,7 @@ class ExactJK
     mutable ScreenedCache screened_;
     struct History
     {
-        RealMatrix P, J, K;
+        RealMatrix P, J, K, delta;
         double k_scale = 1.0;
         bool valid = false;
     };
@@ -178,8 +182,17 @@ class ExactJK
     mutable std::vector<QuartetRow> quartet_rows_;
     mutable std::vector<unsigned char> quartet_ready_;
     void prepare_direct(double available_bytes);
-    void compute_direct(std::span<const JKRequest> requests, const std::vector<const double*>& pj,
-                        const std::vector<const double*>& pk, Profile* profile) const;
+    void size_direct(std::span<const JKRequest> requests) const;
+    void compute_direct(std::span<const JKRequest> requests, Profile* profile) const;
+    struct DirectScratch
+    {
+        std::vector<JKRequest> work;
+        std::vector<const double*> pj, pk;
+        std::vector<double> scales;
+        std::vector<RealMatrix> cartesian;
+        RealMatrix transform;
+    };
+    mutable DirectScratch direct_;
     std::vector<int> block_ao_, shell_block_;
     std::vector<std::size_t> density_offsets_;
     std::vector<PairBucket> pair_buckets_;

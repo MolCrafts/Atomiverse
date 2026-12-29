@@ -78,8 +78,10 @@ The result and the read-only `method.energy` are in Hartree, including
 nuclear repulsion. The Frame receives the energy in its own units (eV
 above). Supply the whole molecule. Each call starts from the core
 Hamiltonian and clears the J/K and mixing histories. The method provides
-energy only. X2C-1e requires all-electron shells through f and a full-rank
-metric. Set `x2c=False` to use the nonrelativistic core \(T+V\) in both
+energy only. X2C-1e requires an all-electron basis and a full-rank
+metric. The spinor integral accepts shells through g (l = 4) and rejects
+higher angular momenta. The HCl energy check uses shells through d.
+The g-shell check covers the integral alone. Set `x2c=False` to use the nonrelativistic core \(T+V\) in both
 spin channels.
 
 The overlap is \(\operatorname{diag}(S,S)\). Each of the lowest occupied

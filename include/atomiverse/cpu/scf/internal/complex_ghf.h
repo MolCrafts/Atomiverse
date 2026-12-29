@@ -35,8 +35,7 @@ struct Spnucsp
 };
 
 /// @brief ⟨σ·p | V_nuc | σ·p⟩ on real GTOs, four real matrices.
-/// @param shells Cartesian shells (Bohr). l > 3 is rejected by the
-///        nuclear primitive (`complex_ghf_ao_lgt3`).
+/// @param shells Cartesian shells (Bohr) up to `kMaxLOrbital` inclusive.
 /// @param atoms Nuclei (Bohr, charge Z).
 Spnucsp int1e_spnucsp(const ShellList& shells, const AtomList& atoms);
 

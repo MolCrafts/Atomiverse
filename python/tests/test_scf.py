@@ -1484,6 +1484,17 @@ class TestComplexGHF:
         with pytest.raises(ValueError, match="residual"):
             atv.scf.ComplexGHF("STO-3G", residual=0.0)
 
+    def test_calc_energy_requires_unmixed_residual(self):
+        # Neutral HCl, Cartesian 6-31G*, contracted X2C-1e. With a loose
+        # energy threshold both changes pass by step three. Only the
+        # occupied–virtual threshold differs between the two solves.
+        frame = _make_frame([17, 1], [35.45, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.275)])
+        loose = atv.scf.ComplexGHF("6-31G*", tol=10.0, max_iter=3, residual=10.0)
+        assert loose.calc_energy(frame).iterations == 3
+        strict = atv.scf.ComplexGHF("6-31G*", tol=10.0, max_iter=3, residual=1e-8)
+        with pytest.raises(RuntimeError, match="did not converge in 3 iterations"):
+            strict.calc_energy(frame)
+
     def test_calc_energy_publishes_result(self):
         # PySCF 2.15.1 direct GHF, neutral HCl 1.275 Å, Cartesian 6-31G*,
         # contracted X2C-1e, hcore guess, conv_tol=1e-11, conv_tol_grad=1e-8.

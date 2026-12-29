@@ -560,6 +560,32 @@ TEST(ExactJK, PrepareRejectsNegativeOmega)
 
 // ── step ─────────────────────────────────────────────────────────────
 
+TEST(ExactJK, PrepareStepReusesDirectOutputStorage)
+{
+    // At zero density all J and K entries vanish. Neither the initial
+    // build nor the incremental update may replace prepared output buffers.
+    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 0.);
+    RealMatrix p = xt::zeros<double>({ints.n_basis, ints.n_basis});
+    RealMatrix j;
+    RealMatrix k;
+    const internal::JKRequest requests[] = {{&p, &j, &k}};
+    engine.prepare_step(requests);
+    ASSERT_EQ(j.shape(), p.shape());
+    ASSERT_EQ(k.shape(), p.shape());
+    const auto* j_data = j.data();
+    const auto* k_data = k.data();
+    for (int i = 0; i < 2; ++i)
+    {
+        engine.step(requests);
+        EXPECT_EQ(j.data(), j_data);
+        EXPECT_EQ(k.data(), k_data);
+        EXPECT_EQ(xt::amax(xt::abs(j))(), 0.);
+        EXPECT_EQ(xt::amax(xt::abs(k))(), 0.);
+    }
+}
+
 TEST(ExactJK, StepMatchesComputePerChannelAcrossGeometryReset)
 {
     auto f = water();

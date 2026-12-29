@@ -4,7 +4,6 @@
 #include "exact_jk_contraction.h"
 #include "rys_pair.h"
 
-#include "ao_transform.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -12,6 +11,7 @@
 #include <fstream>
 #include <limits>
 #include <stdexcept>
+#include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/cart.h"
@@ -300,6 +300,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         throw std::invalid_argument("ExactJK: range-separation omega must be finite and >= 0");
     const auto start = LogClock::now();
     history_.clear();
+    direct_ = {};
     omega_ = omega;
     rank_ = 0;
     ranks_ = 1;
@@ -633,30 +634,18 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
         throw std::logic_error("ExactJK::compute before prepare");
     const std::size_t nao = c2s_.size() ? c2s_.shape()[1] : n_;
     const std::size_t nr = requests.size();
-    // Engine-basis densities (Cartesian on the streamed spherical route).
-    std::vector<RealMatrix> engine(nr);
-    std::vector<const double*> j_densities;
-    std::vector<const double*> k_densities;
-    for (std::size_t r = 0; r < nr; ++r)
+    for (const auto& q : requests)
     {
-        const JKRequest& q = requests[r];
         if (!q.P)
             throw std::invalid_argument("ExactJK request without density");
         if (q.P->shape()[0] != nao || q.P->shape()[1] != nao)
             throw std::invalid_argument("ExactJK density dimension mismatch");
-        if (c2s_.size())
-            engine[r] = transform_ao_matrix(*q.P, c2s_);
-        if (q.J)
-            j_densities.push_back(c2s_.size() ? engine[r].data() : q.P->data());
-        if (q.K)
-            k_densities.push_back(c2s_.size() ? engine[r].data() : q.P->data());
     }
-    const auto density = [&](std::size_t r) { return c2s_.size() ? engine[r].data() : requests[r].P->data(); };
     if (profile)
         profile->density_s = elapsed_ms(start) * .001;
     if (!cached())
     {
-        compute_direct(requests, j_densities, k_densities, profile);
+        compute_direct(requests, profile);
         return;
     }
     const int nt = omp_get_max_threads();
@@ -678,7 +667,7 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
         std::vector<double> packed(nn * m);
         for (std::size_t t = 0; t < m; ++t)
         {
-            const double* p = density(rows[t]);
+            const double* p = requests[rows[t]].P->data();
             for (std::size_t i = 0; i < nn; ++i)
                 packed[i * m + t] = p[i];
         }
@@ -709,8 +698,6 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
         if (ranks_ > 1)
             sum_over_ranks(M.data(), nn);
 #endif
-        if (c2s_.size())
-            M = transform_ao_matrix(M, xt::transpose(c2s_));
         *out = std::move(M);
     };
     for (int t = 0; t < mj; ++t)
@@ -753,14 +740,15 @@ void ExactJK::step(std::span<const JKRequest> requests) const
         return h.valid && (h.J.size() > 0) == (q.J != nullptr) && (h.K.size() > 0) == (q.K != nullptr) &&
                (!q.K || h.k_scale == q.k_scale) && h.P.shape() == q.P->shape();
     };
-    std::vector<RealMatrix> delta(requests.size());
-    std::vector<JKRequest> work(requests.begin(), requests.end());
+    auto& work = direct_.work;
+    work.assign(requests.begin(), requests.end());
     for (std::size_t r = 0; r < requests.size(); ++r)
     {
         if (usable(requests[r]))
         {
-            delta[r] = *requests[r].P - history_[requests[r].channel].P;
-            work[r].P = &delta[r];
+            auto& h = history_[requests[r].channel];
+            h.delta.assign(*requests[r].P - h.P);
+            work[r].P = &h.delta;
         }
     }
     compute(work);
@@ -772,13 +760,19 @@ void ExactJK::step(std::span<const JKRequest> requests) const
         if (usable(q))
         {
             if (q.J)
-                *q.J += h.J;
+                q.J->plus_assign(h.J);
             if (q.K)
-                *q.K += h.K;
+                q.K->plus_assign(h.K);
         }
-        h.P = *q.P;
-        h.J = q.J ? *q.J : RealMatrix{};
-        h.K = q.K ? *q.K : RealMatrix{};
+        h.P.assign(*q.P);
+        if (q.J)
+            h.J.assign(*q.J);
+        else
+            h.J = {};
+        if (q.K)
+            h.K.assign(*q.K);
+        else
+            h.K = {};
         h.k_scale = q.k_scale;
         h.valid = true;
     }

@@ -18,6 +18,15 @@ SpinorJK::SpinorJK(const IntegralView& ints)
         p.resize({n, n});
     j_ = zeros(2 * ints.n_basis, 2 * ints.n_basis);
     k_.resize(j_.shape());
+    engine_.prepare_step(requests());
+}
+
+std::array<JKRequest, 4> SpinorJK::requests()
+{
+    std::array<JKRequest, 4> batch;
+    for (std::size_t t = 0; t < batch.size(); ++t)
+        batch[t] = {&densities_[t], t == 0 ? &coulomb_ : nullptr, &exchange_[t], 1., static_cast<int>(t)};
+    return batch;
 }
 
 void SpinorJK::step(const ComplexMatrix& density)
@@ -53,10 +62,7 @@ void SpinorJK::step(const ComplexMatrix& density)
             densities_[3](i, j) = b.imag();
         }
     }
-    std::array<JKRequest, 4> requests;
-    for (std::size_t t = 0; t < requests.size(); ++t)
-        requests[t] = {&densities_[t], t == 0 ? &coulomb_ : nullptr, &exchange_[t], 1., static_cast<int>(t)};
-    engine_.step(requests);
+    engine_.step(requests());
     for (std::size_t i = 0; i < n; ++i)
     {
         for (std::size_t j = 0; j < n; ++j)

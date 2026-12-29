@@ -20,6 +20,7 @@ class SpinorJK
     const ExactJK& engine() const { return engine_; }
 
   private:
+    std::array<JKRequest, 4> requests();
     ExactJK engine_;
     std::array<RealMatrix, 4> densities_, exchange_;
     RealMatrix coulomb_;
