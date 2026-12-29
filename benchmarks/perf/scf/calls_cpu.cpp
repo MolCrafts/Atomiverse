@@ -7,21 +7,24 @@
 ///
 /// The body gets a fresh `Frame& frame` and builds its methods, so a sample is
 /// everything a user waits for. The default --size counts waters 4 Å apart
-/// or hydrogen atoms for the chain cation. The number (an energy, an
+/// or hydrogen atoms for the neutral and cationic chains. The number (an energy, an
 /// excitation, a norm) is the metric `value`, to set beside another program. It
 /// must stay the same when the axes are exchanged, which every case checks.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <utility>
 #include <vector>
 
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
+#include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
@@ -39,6 +42,28 @@ using cpu::Frame;
 using cpu::xc::XCType;
 
 Frame waters(int count) { return water_chain::make(count); }
+
+/// Alternating 1.4 and 2.8 bohr bonds. Each consecutive triple forms a fragment.
+Frame hydrogen_chain(int count)
+{
+    if (count % 2 != 0 || count > 3 * std::numeric_limits<int>::digits)
+        throw UsageError("DMET needs an even --size with one positive group bit per fragment");
+    Frame frame(count);
+    frame.box = cpu::Box::cubic(150.0);
+    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < count; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = 0;
+        frame.span(kAtom_y)[i] = 0;
+        const int pair_index = i / 2;
+        frame.span(kAtom_z)[i] = (4.2 * pair_index + 1.4 * (i % 2)) / units::kAngstromInBohr;
+        frame.span(cpu::kAtomGroupMask)[i] = 1 << (i / 3);
+    }
+    return frame;
+}
 
 /// Replace the last water with OH pointing along negative x.
 Frame waters_with_oh(int count)
@@ -633,6 +658,11 @@ ATV_CALL("g0w0-linearized", waters, 16, {
 });
 
 // Charges and surroundings
+ATV_CALL("dmet", hydrogen_chain, 92, {
+    RHF hf{BasisSet::STO3G, 0, 1e-12};
+    hf.set_convergence(1e-12, 1e-9);
+    return DMET{hf}.calc_energy(frame).e_tot;
+});
 // atv_perf run --case scf.counterpoise-cpu --variant ions --size 42 --threads 1
 // Proton transfer in 42 waters (126 atoms, 294 AOs), five cold RHF/STO-3G solves per call.
 // AMD EPYC 9655, one thread, best of five: native 10.0551 s, Python 11.1545 s, PySCF 2.15.1 87.9353 s.

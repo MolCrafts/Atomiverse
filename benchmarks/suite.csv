@@ -243,3 +243,4 @@ component.pair.lj-cubic,force-fields/cubic-lennard-jones-lj-cubic,LAMMPS,--size 
 vibration.phonon-polar,dft/directional-γ-lo-to-splitting-from-supplied-born-tensors,Closed-form spring spectrum,--size 66 --threads 1
 sampling.remd,sampling/t-remd,closed form,--variant composite --size 50 --steps 50 --threads 1
 md.brownian-lj,molecular-dynamics/brownian-dynamics,LAMMPS,--size 37 --steps 100 --threads 1
+scf.dmet,multiscale/fde-dmet-pbe-embedding,PySCF,--size 92 --threads 1
