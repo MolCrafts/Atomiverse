@@ -991,7 +991,9 @@ if(ATV_BUILD_HF)
             src/cpu/scf/adc.cpp
             src/cpu/scf/uadc3.cpp
             src/cpu/scf/internal/uadc3.cpp
+            src/cpu/scf/internal/adc_amplitudes.cpp
             src/cpu/scf/internal/ea_adc.cpp
+            src/cpu/scf/internal/ip_adc_density.cpp
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/rpa.cpp
             src/cpu/scf/bse.cpp

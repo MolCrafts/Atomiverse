@@ -36,6 +36,7 @@
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/ip_adc.h"
+#include "atomiverse/cpu/scf/internal/ip_adc_density.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
@@ -514,7 +515,7 @@ void matvec_(const xt::xtensor<double, 2>& Mss, const MoBlocks& bl, const RealVe
 
 /// Dense non-symmetric eigenproblem via the shared `linalg::eig_nonsymmetric`.
 /// Returns real eigenvalues sorted ascending (complex discarded if |Im|>tol).
-std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow)
+std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow, xt::xtensor<double, 2>* rows = nullptr)
 {
     const int n = static_cast<int>(Hrow.shape(0));
     // RealMatrix is column-major, so A(i,j) = Hrow(i,j) reproduces the old
@@ -527,15 +528,23 @@ std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow)
     }
     linalg::RealVector wr;
     linalg::RealVector wi;
-    linalg::eig_nonsymmetric(A, wr, wi, nullptr, "ADC::adc2");
-    std::vector<double> real_eigs;
-    real_eigs.reserve(static_cast<std::size_t>(n));
+    linalg::RealMatrix vr;
+    linalg::eig_nonsymmetric(A, wr, wi, rows ? &vr : nullptr, "ADC::adc2");
+    std::vector<std::size_t> order;
     for (std::size_t i = 0; i < wr.size(); ++i)
     {
         if (std::abs(wi(i)) <= 1e-8 && ATV::scf::internal::IpAdcSpace::eligible_root(wr(i)))
-            real_eigs.push_back(wr(i));
+            order.push_back(i);
     }
-    std::ranges::sort(real_eigs);
+    std::ranges::sort(order, {}, [&](std::size_t i) { return wr(i); });
+    std::vector<double> real_eigs;
+    real_eigs.reserve(order.size());
+    for (const auto i : order)
+    {
+        if (rows && real_eigs.size() < rows->shape(0))
+            std::copy_n(vr.data() + i * n, n, rows->data() + real_eigs.size() * n);
+        real_eigs.push_back(wr(i));
+    }
     return real_eigs;
 }
 
@@ -1076,94 +1085,192 @@ xt::xtensor<double, 2> internal::ip_adc_matrix(ATV::scf::internal::IpAdcSpace sp
 }
 
 std::vector<double> internal::ip_adc_roots(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,
-                                           const xt::xtensor<double, 4>& ovoo, const RealVector& eps, int count)
+                                           const xt::xtensor<double, 4>& ovoo, const RealVector& eps, int count,
+                                           IpAdcVectors* vectors)
 {
     const int c = space.core();
     const int o = space.occupied();
     const int d = space.dimension();
+    if (vectors)
+        vectors->right = xt::empty<double>({count, d});
     const auto dense = [&] {
-        auto roots = dgeev_real_sorted_(ip_adc_matrix(space, mij, ovoo, eps));
+        auto roots = dgeev_real_sorted_(ip_adc_matrix(space, mij, ovoo, eps), vectors ? &vectors->right : nullptr);
         if (static_cast<int>(roots.size()) < count)
             throw std::runtime_error("IP-ADC returned fewer real roots than requested");
         roots.resize(count);
         return roots;
     };
-    // Compare ~50 Schur evaluations per root (d*c² each) with a dense
-    // eigensolve (d³). At most c eigenvalues can lie below the first pole.
-    if (count > c || 50.0 * count * c * c >= static_cast<double>(d) * d)
-        return dense();
+    const auto solve = [&]() -> std::vector<double> {
+        // Compare ~10 Schur evaluations per root (d*c² each) with a dense
+        // eigensolve (d³). At most c eigenvalues can lie below the first pole.
+        if (count > c || 10.0 * count * c * c >= static_cast<double>(d) * d)
+            return dense();
 
-    // The two contractions in M are transposes up to roundoff. Do not
-    // discard a significant skew part when taking a symmetric eigenvalue.
-    for (int i = 0; i < c; ++i)
-    {
-        for (int j = 0; j < i; ++j)
-        {
-            if (std::abs(mij(i, j) - mij(j, i)) > 1e-12)
-                return dense();
-        }
-    }
-
-    // Similarity by diag(I,sqrt(2I-P)) makes both couplings -S B.
-    // P exchanges the holes and commutes with the doubles diagonal.
-    const double minus = (1 - std::numbers::sqrt3) / 2;
-    const double plus = 1 - minus;
-    const int n = d - c;
-    xt::xtensor<double, 2> coupling = xt::empty<double>({n, c});
-    std::vector<double> diagonal(n);
-    for (int r = 0; r < n; ++r)
-    {
-        const auto [a, j, k] = space.unpack(c + r);
-        diagonal[r] = eps(o + a) - eps(j) - eps(k);
+        // The two contractions in M are transposes up to roundoff. Do not
+        // discard a significant skew part when taking a symmetric eigenvalue.
         for (int i = 0; i < c; ++i)
-            coupling(r, i) = plus * ovoo(j, a, k, i) + minus * ovoo(k, a, j, i);
-    }
+        {
+            for (int j = 0; j < i; ++j)
+            {
+                if (std::abs(mij(i, j) - mij(j, i)) > 1e-12)
+                    return dense();
+            }
+        }
 
-    // Stay clear of poles. Above the guard the dense solve also captures
-    // uncoupled and repeated two-hole roots, which a secular equation misses.
-    const double pole = *std::ranges::min_element(diagonal);
-    const double upper = pole - 1e-5 * std::max(1.0, std::abs(pole));
-    if (upper <= 0)
-        return dense();
-    xt::xtensor<double, 2> scaled = xt::empty_like(coupling);
-    const auto below = [&](double x) {
+        // Similarity by diag(I,sqrt(2I-P)) makes both couplings -S B.
+        // P exchanges the holes and commutes with the doubles diagonal.
+        const double minus = (1 - std::numbers::sqrt3) / 2;
+        const double plus = 1 - minus;
+        const int n = d - c;
+        xt::xtensor<double, 2> coupling = xt::empty<double>({n, c});
+        std::vector<double> diagonal(n);
         for (int r = 0; r < n; ++r)
         {
-            const double weight = 1 / (diagonal[r] - x);
+            const auto [a, j, k] = space.unpack(c + r);
+            diagonal[r] = eps(o + a) - eps(j) - eps(k);
             for (int i = 0; i < c; ++i)
-                scaled(r, i) = weight * coupling(r, i);
+                coupling(r, i) = plus * ovoo(j, a, k, i) + minus * ovoo(k, a, j, i);
         }
-        // The doubles block of H-xI is positive definite, so the negative
-        // inertia equals that of its c-by-c Schur complement.
-        xt::xtensor<double, 2> h = -mij;
-        linalg::internal::gemm('N', 'T', c, c, n, -1, coupling.data(), c, scaled.data(), c, 1, h.data(), c);
-        const auto eig = xt::linalg::eigvalsh(h);
-        return static_cast<int>(std::ranges::lower_bound(eig, x) - eig.begin());
-    };
-    if (below(0) || below(upper) < count)
-        return dense();
-    std::vector<double> roots;
-    for (int k = 1; k <= count; ++k)
-    {
-        double lo = 0;
-        double hi = upper;
-        while (hi - lo > 1e-13)
+
+        // Stay clear of poles. Above the guard the dense solve also captures
+        // uncoupled and repeated two-hole roots, which a secular equation misses.
+        const double pole = *std::ranges::min_element(diagonal);
+        const double upper = pole - 1e-5 * std::max(1.0, std::abs(pole));
+        if (upper <= 0)
+            return dense();
+        xt::xtensor<double, 2> scaled = xt::empty_like(coupling);
+        const auto schur = [&](double x) {
+            for (int r = 0; r < n; ++r)
+            {
+                const double weight = 1 / (diagonal[r] - x);
+                for (int i = 0; i < c; ++i)
+                    scaled(r, i) = weight * coupling(r, i);
+            }
+            // The doubles block of H-xI is positive definite, so the negative
+            // inertia equals that of its c-by-c Schur complement.
+            xt::xtensor<double, 2> h = -mij;
+            linalg::internal::gemm('N', 'T', c, c, n, -1, coupling.data(), c, scaled.data(), c, 1, h.data(), c);
+            return h;
+        };
+        if (xt::linalg::eigvalsh(schur(0))(0) < 0 || xt::linalg::eigvalsh(schur(upper))(count - 1) >= upper)
+            return dense();
+        std::vector<double> roots;
+        for (int k = 0; k < count; ++k)
         {
-            const double mid = std::midpoint(lo, hi);
-            if (mid == lo || mid == hi)
-                break;
-            if (below(mid) < k)
+            double lo = 0;
+            double hi = upper;
+            double x = std::midpoint(lo, hi);
+            for (int step = 0;; ++step)
             {
-                lo = mid;
-            }
-            else
-            {
-                hi = mid;
+                const auto [values, u] = xt::linalg::eigh(schur(x));
+                const double f = values(k) - x;
+                if (std::abs(f) <= 1e-13 || hi - lo <= 1e-13)
+                {
+                    roots.push_back(x);
+                    if (vectors)
+                    {
+                        auto& right = vectors->right;
+                        for (int i = 0; i < c; ++i)
+                            right(k, i) = u(i, k);
+                        for (int r = 0; r < n; ++r)
+                        {
+                            const auto [a, j, l] = space.unpack(c + r);
+                            double bu = 0;
+                            for (int i = 0; i < c; ++i)
+                                bu += ovoo(j, a, l, i) * u(i, k);
+                            right(k, c + r) = bu / (diagonal[r] - x);
+                        }
+                    }
+                    break;
+                }
+                // The ordered kth eigenvalue crosses x exactly once. Its slope
+                // minus one is -1 - ||(D-x)^(-1) S B u||^2. Keep the inertia
+                // bracket across crossings and finish by bisection if needed.
+                if (f > 0)
+                    lo = x;
+                else
+                    hi = x;
+                double slope = 1;
+                for (int r = 0; r < n; ++r)
+                {
+                    double y = 0;
+                    for (int i = 0; i < c; ++i)
+                        y += scaled(r, i) * u(i, k);
+                    slope += y * y;
+                }
+                const double next = x + f / slope;
+                if (step > 80)
+                    throw std::runtime_error("IP-ADC secular root did not converge");
+                x = step < 12 && next > lo && next < hi ? next : std::midpoint(lo, hi);
             }
         }
-        roots.push_back(std::midpoint(lo, hi));
+        return roots;
+    };
+    auto roots = solve();
+    if (vectors)
+    {
+        auto& right = vectors->right;
+        vectors->residual_norm_ha.resize(count);
+        for (int k = 0; k < count; ++k)
+        {
+            // Degenerate dense eigenvectors need not be metric orthogonal.
+            for (int p = 0; p <= k; ++p)
+            {
+                if (std::abs(roots[p] - roots[k]) > 1e-11)
+                    continue;
+                double dot = 0;
+                for (int i = 0; i < c; ++i)
+                    dot += right(p, i) * right(k, i);
+                for (int r = c; r < d; ++r)
+                {
+                    const auto [a, j, l] = space.unpack(r);
+                    dot += right(p, r) * (2 * right(k, r) - right(k, space.index(a, l, j)));
+                }
+                if (p == k)
+                {
+                    if (!(dot > 0) || !std::isfinite(dot))
+                        throw std::runtime_error("Invalid IP-ADC eigenvector norm");
+                    xt::view(right, k, xt::all()) /= std::sqrt(dot);
+                }
+                else
+                    xt::view(right, k, xt::all()) -= dot * xt::view(right, p, xt::all());
+            }
+            std::vector<double> singles(c);
+            for (int i = 0; i < c; ++i)
+            {
+                singles[i] = -roots[k] * right(k, i);
+                for (int j = 0; j < c; ++j)
+                    singles[i] -= mij(i, j) * right(k, j);
+            }
+            double norm2 = 0;
+            for (int r = c; r < d; ++r)
+            {
+                const auto [a, j, l] = space.unpack(r);
+                const double w = 2 * right(k, r) - right(k, space.index(a, l, j));
+                double residual = (eps(o + a) - eps(j) - eps(l) - roots[k]) * right(k, r);
+                for (int i = 0; i < c; ++i)
+                {
+                    residual -= ovoo(j, a, l, i) * right(k, i);
+                    singles[i] -= ovoo(j, a, l, i) * w;
+                }
+                norm2 += residual * residual;
+            }
+            for (double value : singles)
+                norm2 += value * value;
+            vectors->residual_norm_ha[k] = std::sqrt(norm2);
+            if (!(vectors->residual_norm_ha[k] <= 1e-9))
+                throw std::runtime_error("IP-ADC right residual exceeds 1e-9 Ha");
+        }
     }
     return roots;
+}
+
+template <typename Method>
+IPADC2DensityResult ADC<Method>::ip_adc2_density(int n_states) const
+{
+    IPADC2DensityResult result;
+    result.spectrum = solve_ip(n_states, 0, &result);
+    return result;
 }
 
 template <typename Method>
@@ -1181,7 +1288,7 @@ IPADC2Result ADC<Method>::cvs_ip_adc2(int n_core, int n_states) const
 }
 
 template <typename Method>
-IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const
+IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, IPADC2DensityResult* density) const
 {
     const Method& mf = *mf_;
     if (!mf.has_result())
@@ -1208,8 +1315,34 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const
     // Reuse the bare RHF cache only if the omitted integrals cannot move
     // either MP2 or an eigenvalue by more than 1e-8 Ha.
     using Block = xt::xtensor<double, 4>;
+    Block integrals;
     const auto [ovvo, ovoo] = [&]() -> std::pair<Block, Block> {
         const auto* cache = mf.post_hf_coulomb_cache_();
+        if (density)
+        {
+            if (!mf.converged())
+                throw std::runtime_error("IP-ADC density requires converged RHF");
+            for (int i = 0; i < n_mo; ++i)
+            {
+                if (f(i) != (i < n_occ ? 1. : 0.) || !std::isfinite(eps(i)))
+                    throw std::invalid_argument("IP-ADC density requires occupied-first integer RHF");
+            }
+            if (*std::min_element(eps.begin() + n_occ, eps.end()) <=
+                *std::max_element(eps.begin(), eps.begin() + n_occ))
+                throw std::invalid_argument("IP-ADC density requires a positive RHF gap");
+            // Eigenvalue error bounds alone cannot certify state densities near degeneracy.
+            const xt::xtensor<double, 2> co = xt::view(C, xt::all(), xt::range(0, n_occ));
+            const xt::xtensor<double, 2> cv = xt::view(C, xt::all(), xt::range(n_occ, n_mo));
+            if (!pack.ERI.size() && cache && cache->coulomb_cache_frobenius_bound() == 0.)
+                integrals = ao2mo_cached_ov(*cache, C, C, cv, co);
+            else
+                integrals = pack.ERI.size() ? internal::ao2mo_block(pack.ERI, C, C, cv, co)
+                                            : internal::ao2mo_block(pack.eri_working(), C, C, cv, co);
+            const auto occupied = xt::range(0, n_occ);
+            return {xt::transpose(xt::view(integrals, xt::range(n_occ, n_mo), occupied, xt::all(), xt::all()),
+                                  {3, 2, 0, 1}),
+                    xt::transpose(xt::view(integrals, occupied, occupied, xt::all(), xt::all()), {3, 2, 0, 1})};
+        }
         const double gap = 2 * (eps(n_occ) - eps(n_occ - 1));
         if (!pack.ERI.size() && cache && gap > 0)
         {
@@ -1243,7 +1376,14 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const
     const auto Mij = compute_mij_ip_(t2, ovvo, eps, n_occ, n_vir, space.core());
     IPADC2Result out;
     out.e_corr_mp2_ha = mp2_corr_ha_(t2, ovvo, n_occ, n_vir);
-    out.energy_ev = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
+    internal::IpAdcVectors vectors;
+    out.energy_ev = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states, density ? &vectors : nullptr);
+    if (density)
+    {
+        density->mo_coeff = C;
+        density->residual_norm_ha = std::move(vectors.residual_norm_ha);
+        density->density_mo = internal::ip_adc_density(integrals, t2, eps, vectors.right);
+    }
     for (double& energy : out.energy_ev)
         energy *= units::kHartreeInEv;
     return out;

@@ -266,6 +266,9 @@ Constructors
     (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
     all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
     Frame energy unchanged.
+    Use ``ip_adc2_density(n_states=1)`` for the paired ``spectrum``, full
+    ``residual_norm_ha``, reference ``mo_coeff`` and unrelaxed spin-summed
+    N-1 state densities ``density_mo[root, p, q]`` on converged integer RHF.
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 

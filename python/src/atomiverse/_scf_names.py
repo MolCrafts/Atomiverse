@@ -42,6 +42,7 @@ HF3c = _cpp.HF3c
 HF3cResult = _cpp.HF3cResult
 Hessian = _cpp.ScfHessian
 hirshfeld_charge = _cpp.hirshfeld_charge
+IPADC2DensityResult = _cpp.IPADC2DensityResult
 IPADC2Result = _cpp.IPADC2Result
 MKCharges = _cpp.MKCharges
 MomStyle = _cpp.MomStyle

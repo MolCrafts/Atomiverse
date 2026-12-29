@@ -422,6 +422,17 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _ip_adc2_density(frame):
+    mf = atv.scf.RHF("STO-3G", max_iter=200)
+    mf.set_convergence(1e-11, 1e-10)
+    mf.calc_energy(frame)
+    state = atv.scf.ADC(mf).ip_adc2_density()
+    dm = state.density_mo[0]
+    np.testing.assert_allclose(dm, dm.T, atol=1e-10, rtol=0)
+    np.testing.assert_allclose(dm.trace(), 9, atol=1e-10, rtol=0)
+    return state.spectrum.energy_ev[0]
+
+
 def _uadc3(frame):
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=200)
     mf.set_init_guess("minao")
@@ -1526,6 +1537,7 @@ METHODS = [
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("ip-adc2-density", water, energy_only(_ip_adc2_density), frozenset({SYMMETRY}), (_HF,)),
     Method("uadc3-ee", water, energy_only(_uadc3), frozenset({SYMMETRY}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),

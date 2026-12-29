@@ -9,6 +9,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/adc_amplitudes.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -75,26 +76,8 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps
             }
         }
     }
-    // radc_amplitudes.compute_amplitudes: -t1^(2), using simultaneous
-    // exchange of the two occupied and two virtual indices of t2.
-    for (int i = 0; i < o; ++i)
-    {
-        for (int a = 0; a < v; ++a)
-        {
-            double numerator = 0;
-            for (int k = 0; k < o; ++k)
-            {
-                for (int c = 0; c < v; ++c)
-                {
-                    for (int d = 0; d < v; ++d)
-                        numerator += g(o + a, o + c, d, k) * (2 * t(i, k, c, d) - t(k, i, c, d));
-                    for (int l = 0; l < o; ++l)
-                        numerator -= g(k, i, c, l) * (2 * t(k, l, a, c) - t(l, k, a, c));
-                }
-            }
-            occupied_(i, a) = numerator / (eps(o + a) - eps(i));
-        }
-    }
+    // Electron attachment uses the negative second-order singles.
+    xt::view(occupied_, xt::all(), xt::range(0, v)) = -AdcAmplitudes(g, t, eps).singles;
 }
 
 void EaAdc::apply(const double* x, double* y, int count) const

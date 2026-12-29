@@ -350,6 +350,22 @@ are in ascending order. `ADC` keeps the reference alive and reads its most
 recent calculation. Finish each call before rerunning RHF. Neither projection
 reruns RHF or changes `frame.meta["energy"]`.
 
+To inspect the ionized states, continue with the same converged RHF reference.
+
+```python
+states = adc.ip_adc2_density(n_states=2)
+for ip, dm in zip(states.spectrum.energy_ev, states.density_mo):
+    print(ip, np.trace(dm))  # eV, 9 electrons for ionized water
+```
+
+`IPADC2DensityResult` pairs each IP with its unrelaxed, spin-summed one-particle
+density in the canonical spatial MO basis. The arrays `density_mo[root, p, q]`
+and `mo_coeff[ao, p]` are read-only copies. Each full right residual in
+`residual_norm_ha` is at most 1e-9 Ha. Use all electrons, occupied-first integer
+occupations and a positive RHF gap. The ordinary IP root limit applies. CVS
+densities and orbital relaxation are excluded. Within a degenerate state
+subspace, individual densities depend on the chosen eigenvectors.
+
 Both methods default to one root. For o occupied and v virtual
 orbitals, choose a core count c (`n_core`) between 1 and o. The CVS root
 count ranges from 1 through `c + v*c*(2*o - c)`. Selecting all occupied orbitals

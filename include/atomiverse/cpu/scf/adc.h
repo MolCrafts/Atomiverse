@@ -17,6 +17,7 @@
 #pragma once
 
 #include <vector>
+#include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf
 {
@@ -43,6 +44,15 @@ struct IPADC2Result
     /// @brief MP2 ground-state correlation energy of the same reference
     ///        [Hartree] (doubles-only MP2).
     double e_corr_mp2_ha = 0.0;
+};
+
+/// @brief Unrelaxed, spin-summed N-1 state densities in ascending IP order.
+struct IPADC2DensityResult
+{
+    IPADC2Result spectrum;                ///< Ionizations [eV] and MP2 correlation [Ha].
+    std::vector<double> residual_norm_ha; ///< Full right residual norms [Ha].
+    xt::xtensor<double, 2> mo_coeff;      ///< Reference coefficients [AO, MO].
+    xt::xtensor<double, 3> density_mo;    ///< One-particle densities [root, MO, MO], trace N-1.
 };
 
 /// @brief Strict EA-ADC(2) electron-attachment energies on a closed-shell RHF
@@ -101,6 +111,11 @@ class ADC
     ///         the system has no virtual orbitals.
     [[nodiscard]] IPADC2Result ip_adc2(int n_states = 1) const;
 
+    /// @brief Compute all-electron IP-ADC(2) state densities on the latest converged RHF reference.
+    /// @param n_states Number of lowest ionizations, from one through the occupied count.
+    /// @return Spectrum, residuals [Ha], canonical orbitals and unrelaxed spatial MO densities.
+    [[nodiscard]] IPADC2DensityResult ip_adc2_density(int n_states = 1) const;
+
     /// @brief Core-valence separated IP-ADC(2) with all-electron MP2.
     /// @param n_core Count c of lowest-energy occupied orbitals (1 to o).
     /// @param n_states Lowest roots to return, including satellites, up to
@@ -120,7 +135,7 @@ class ADC
     [[nodiscard]] EAADC2Result ea_adc2(int n_states = 1) const;
 
   private:
-    [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core) const;
+    [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core, IPADC2DensityResult* density = nullptr) const;
     const Method* mf_ = nullptr;
 };
 
