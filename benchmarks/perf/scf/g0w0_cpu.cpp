@@ -11,7 +11,7 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::scf;
 
-ATV_PERF_CASE(s, {"scf.g0w0-cpu",
+ATV_PERF_CASE(s, {"scf.g0w0-linearized-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "RHF + spectral G0W0, STO-3G water chain",

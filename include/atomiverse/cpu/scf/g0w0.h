@@ -51,8 +51,7 @@ struct G0W0Result
 
 /// @brief Spectral G0W0 quasiparticle energies of a converged closed-shell RHF.
 ///
-/// dRPA screening is built inside the call to `run` ( `tdmf` is None). Not a
-/// method of `RHF` or `MeanFieldMethod`. Call `mf.calc_energy` first.
+/// Call `mf.calc_energy` first. Each call to `run` builds the full dRPA screening.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
 class G0W0
@@ -64,13 +63,14 @@ class G0W0
     ///        By default solve for the strongest nonlinear root.
     explicit G0W0(const Method& mf, bool linearized = false);
 
-    /// @brief Whether the quasiparticle equation is linearized at the RHF energies.
+    /// @brief Report the selected treatment of the quasiparticle equation.
+    /// @return True for linearization at the RHF energies.
     [[nodiscard]] bool linearized() const { return linearized_; }
 
     /// @brief Diagonal G0W0 quasiparticle spectrum.
     /// @return QP energies [Hartree], HOMO–LUMO gap / IP / EA [eV].
-    /// @throws std::runtime_error when called before `mf.calc_energy`, on a
-    ///         non-restricted reference, ill-conditioned dRPA, or a singular or nonfinite linearization.
+    /// @throws std::runtime_error for a missing or unrestricted reference,
+    ///         ill-conditioned dRPA, or a singular or nonfinite linearization.
     /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
     [[nodiscard]] G0W0Result run() const;
 

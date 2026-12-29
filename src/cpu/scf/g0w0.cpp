@@ -31,6 +31,42 @@
 namespace ATV::cpu::scf
 {
 
+namespace
+{
+// Return the quasiparticle energy [Hartree] and dimensionless Z at the RHF energy.
+std::pair<double, double> linearized_level(int p, int n_occ, const RealVector& eps_raw, const auto& omega,
+                                           const RealMatrix& tdm)
+{
+    // Re[1/(d ± iη)] and its derivative share one reciprocal.
+    // Accumulate all modes in O(n_mo * nov) per orbital without storing poles.
+    constexpr double eta = 1e-8; // Hartree
+    constexpr double eta2 = eta * eta;
+    const double ep = eps_raw(p);
+    const int nov = static_cast<int>(omega.size());
+    const int n_mo = static_cast<int>(eps_raw.size());
+    double sigma = 0.0;
+    double derivative = 0.0;
+    for (int s = 0; s < nov; ++s)
+    {
+        for (int m = 0; m < n_mo; ++m)
+        {
+            const double d = ep - eps_raw(m) + (m < n_occ ? omega(s) : -omega(s));
+            const double inverse = 1.0 / (d * d + eta2);
+            const double weight = tdm(m, s) * tdm(m, s) * inverse;
+            sigma += weight * d;
+            derivative += weight * (eta2 - d * d) * inverse;
+        }
+    }
+    if (!std::isfinite(sigma) || !std::isfinite(derivative) || derivative == 1.0)
+        throw std::runtime_error("G0W0::run: nonfinite or singular self-energy linearization");
+    const double z = 1.0 / (1.0 - derivative);
+    const double energy = ep + z * sigma;
+    if (!std::isfinite(z) || !std::isfinite(energy))
+        throw std::runtime_error("G0W0::run: nonfinite linearized quasiparticle result");
+    return {energy, z};
+}
+} // namespace
+
 template <typename Method>
 G0W0<Method>::G0W0(const Method& mf, bool linearized) : mf_(&mf), linearized_(linearized)
 {
@@ -144,30 +180,7 @@ G0W0Result G0W0<Method>::run() const
         }
         if (linearized_)
         {
-            // Re[1/(d ± iη)] and its derivative share one reciprocal.
-            // Accumulate all modes in O(n_mo * nov) per orbital without storing poles.
-            constexpr double eta = 1e-8; // Hartree
-            constexpr double eta2 = eta * eta;
-            const double ep = eps_raw(p);
-            double sigma = 0.0;
-            double derivative = 0.0;
-            for (int s = 0; s < nov; ++s)
-            {
-                for (int m = 0; m < n_mo; ++m)
-                {
-                    const double d = ep - eps_raw(m) + (m < n_occ ? Om(s) : -Om(s));
-                    const double inverse = 1.0 / (d * d + eta2);
-                    const double weight = tdm(m, s) * tdm(m, s) * inverse;
-                    sigma += weight * d;
-                    derivative += weight * (eta2 - d * d) * inverse;
-                }
-            }
-            if (!std::isfinite(sigma) || !std::isfinite(derivative) || derivative == 1.0)
-                throw std::runtime_error("G0W0::run: nonfinite or singular self-energy linearization");
-            const double z = 1.0 / (1.0 - derivative);
-            const double energy = ep + z * sigma;
-            if (!std::isfinite(z) || !std::isfinite(energy))
-                throw std::runtime_error("G0W0::run: nonfinite linearized quasiparticle result");
+            const auto [energy, z] = linearized_level(p, n_occ, eps_raw, Om, tdm);
             (*out.z_factors)[static_cast<std::size_t>(p)] = z;
             out.qp_energy_ha[static_cast<std::size_t>(p)] = energy;
             continue;
