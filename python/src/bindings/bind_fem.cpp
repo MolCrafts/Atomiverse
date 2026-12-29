@@ -197,9 +197,8 @@ void bind_fem(nb::module_& m)
         .def_prop_ro("contact", &fem::StaticProblem::contact, nb::rv_policy::copy, "The current RigidPlane or None.")
         .def(
             "run",
-            [](const fem::StaticProblem& problem, nb::object frame_obj) {
-                // Keep the chosen components and plane alive while the GIL is released.
-                const auto self = problem;
+            // NOLINTNEXTLINE(performance-unnecessary-value-param): snapshot plane and components before releasing the GIL
+            [](fem::StaticProblem self, nb::object frame_obj) {
                 auto frame = borrow_molpy_frame(std::move(frame_obj));
                 const auto unknowns = self.unknowns();
                 const bool contact = self.contact().has_value();
