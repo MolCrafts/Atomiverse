@@ -105,6 +105,13 @@ Atomiverse.
 - [Regressions](regressions) check complete calculations against physical principles such as energy conservation. [Benchmarks](benchmarks) time Atomiverse and check each timed answer.
 - [Developer manual](docs/developer/index.md) · [Source](src) · [Tests](tests)
 
+## Speed
+
+<p align="center"><a href="benchmarks/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmarks/speed-dark.svg"><img src="docs/assets/benchmarks/speed-light.svg" alt="Speed of Atomiverse next to other programs" width="100%"></picture></a></p>
+
+Each dot is one capability, timed on the same input as the other program, which runs
+on the CPU. [Benchmarks](benchmarks/README.md) says what is timed and how.
+
 ## Methods
 
 This index groups the method families. Each linked chapter records the

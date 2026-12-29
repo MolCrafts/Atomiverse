@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/external_field.h"
@@ -137,22 +139,45 @@ internal::IntegralView MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame
 template <typename D>
 bool MeanFieldMethod<D>::prepare_projection_(const Frame& frame)
 {
-    // UHF::initial_density owns a fresh method. A supported MINAO
+    // RHF and UHF inspect seeds on fresh methods. A supported MINAO
     // projection consumes only S and the normalized target shells. Keep
     // the full rebuild for Hcore fallback and environment validation.
-    if constexpr (std::is_same_v<D, UHF>)
+    if constexpr (std::is_same_v<D, RHF>)
+    {
+        if (static_cast<const D*>(this)->periodic())
+            return false;
+    }
+    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>)
     {
         if (init_guess_ == InitGuess::MINAO && !x2c_ && ecp_.empty() && internal::default_orbital_ecp(basis_).empty() &&
-            point_charges_.empty() && external_field_ == std::array<double, 3>{} &&
-            angular_convention(basis_) == basis_data::AngularConvention::Cartesian)
+            point_charges_.empty() && external_field_ == std::array<double, 3>{} && solvent_eps_ == 0)
         {
             AtomList atoms{frame, charge_, ghost_atoms_};
-            ShellList shells{atoms, basis_, /*normalize_sto3g=*/true};
+            ShellList shells{atoms, basis_, std::is_same_v<D, UHF>};
             ints_atoms_ = std::move(atoms.atoms);
             if (minao_supported(integral_view_()))
             {
-                ints_S_ = internal::IntegralWorkspace::overlap(shells);
-                ints_n_basis_ = shells.n_basis;
+                const bool spherical = angular_convention(basis_) == basis_data::AngularConvention::Spherical;
+                ints_n_basis_cart_ = shells.n_basis;
+                ints_S_ = internal::IntegralWorkspace::overlap(shells, spherical ? ints_c2s_sp_.get() : nullptr);
+                ints_n_basis_ = static_cast<int>(ints_S_.shape(0));
+                const int n = ints_n_basis_;
+                if (n == 0 || !(ints_S_(0, 0) > lindep_threshold_))
+                    return false;
+                if (spherical && lindep_threshold_ > 0)
+                {
+                    // S - tau I positive definite certifies that every mode survives.
+                    // Leave a roundoff margin for the normalized metric. At the
+                    // boundary, let the full SCF eigensolve decide (including ties).
+                    RealMatrix shifted = ints_S_;
+                    const double margin = 16 * std::numeric_limits<double>::epsilon() * n * n;
+                    for (int i = 0; i < n; ++i)
+                        shifted(i, i) -= lindep_threshold_ + margin;
+                    int info = 0;
+                    dpotrf_("L", &n, shifted.data(), &n, &info);
+                    if (info != 0)
+                        return false;
+                }
                 ints_n_electrons_ = atoms.n_electrons;
                 ints_shell_data_ = std::move(shells.shell_storage);
                 *ints_shells_sp_ = std::move(shells.shells);

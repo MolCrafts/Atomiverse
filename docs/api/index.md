@@ -63,9 +63,10 @@ use; each has a CUDA counterpart under `cuda/` with the same name):
 The CUDA equivalents are `cuda::md::MD` (`cuda/dynamics/md.cuh`),
 `cuda::PairLJCut`, `cuda::minimizer::Minimize`, etc. — same API, GPU-resident.
 
-### Solve a static finite-element problem
+### Solve a finite-element problem
 
 - [`cpu::fem::StaticProblem`](finite-elements.md) joins the three parts and solves
+- [`cpu::fem::ElasticModes`](finite-elements.md) returns angular frequencies and mass-normalized displacement modes
 - [`cpu::fem::Element`](finite-elements.md), [`WeakForm`](finite-elements.md) and
   [`LinearSolver`](finite-elements.md) are the interfaces to derive from
 
@@ -128,7 +129,7 @@ the UHF default. Both methods accept OS/SS scaling and compute energy only. Muta
 correlated total in the Frame [eV] and return spin channels and energies
 [Hartree]. The extra correlation scratch budget defaults to 512 MiB,
 excluding HF and library contexts. See the [CUDA MP2 example](../tutorial/methods/scf-mp2.md#cuda-closed-shell-mp2)
-and the `atv_perf` case `scf.mp2` (`benchmarks/perf/scf/mp2.cu`).
+and the `atv_perf` case `scf.mp2-cuda` (`benchmarks/perf/scf/mp2.cu`).
 
 ### Record output and analyze results
 
