@@ -28,6 +28,7 @@
 ::: ATV::cpu::ElectrodeChargeObserver
 ::: ATV::cpu::Ewald2D
 ::: ATV::cpu::EwaldGroupGroup
+::: ATV::cpu::GbHct
 ::: ATV::cpu::GbN
 ::: ATV::cpu::FramePairs
 ::: ATV::cpu::GbObc1

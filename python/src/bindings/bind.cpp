@@ -265,6 +265,13 @@ NB_MODULE(_atomiverse, m)
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbHct& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::GbN& method) {
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;
@@ -424,8 +431,8 @@ NB_MODULE(_atomiverse, m)
                 // A single pass cannot amortize sorting and restoring molpy
                 // rows. Born radii carry their spatial order in radius_tags.
                 const bool spatial = std::ranges::any_of(components, [](const ATV::cpu::Component* c) {
-                    return dynamic_cast<const ATV::cpu::GbN*>(c) || dynamic_cast<const ATV::cpu::GbObc1*>(c) ||
-                           dynamic_cast<const ATV::cpu::GbObc2*>(c);
+                    return dynamic_cast<const ATV::cpu::GbHct*>(c) || dynamic_cast<const ATV::cpu::GbN*>(c) ||
+                           dynamic_cast<const ATV::cpu::GbObc1*>(c) || dynamic_cast<const ATV::cpu::GbObc2*>(c);
                 });
                 for (auto* c : components)
                 {

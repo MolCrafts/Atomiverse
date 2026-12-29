@@ -341,6 +341,14 @@ void bind_potentials(nb::module_& m)
                                          "Solute and solvent are relative "
                                          "permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
     first.attr("Mode") = gb.attr("Mode");
+    auto hct =
+        nb::class_<cpu::GbHct>(m, "GbHct",
+                               "Zero-salt HCT solvent with ACE for Evaluate. Index intrinsic radii (above 0.009 nm, "
+                               "in run lengths) and dimensionless screens by type_id. Supply a half list covering "
+                               "the whole solute or the exclusive cutoff in run lengths. Solute and solvent are "
+                               "relative permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
+    hct.attr("Mode") = gb.attr("Mode");
+    python::bind_obc(hct, python::obc1_gamma);
     auto neck = nb::class_<cpu::GbN>(m, "GbN",
                                      "Original zero-salt GB-neck solvent with ACE for Evaluate. Supply intrinsic radii "
                                      "(1 to 2 Å in run lengths) and dimensionless scales indexed by type_id. "

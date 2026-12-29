@@ -14,6 +14,14 @@
 
 namespace ATV::cpu::internal
 {
+enum class GbModel
+{
+    Obc1,
+    Obc2,
+    Neck,
+    Hct
+};
+
 struct ObcWalk
 {
     static void build(auto& self, const char* name, const BuildContext& ctx)
@@ -27,6 +35,7 @@ struct ObcWalk
         self.tags_.resize(n);
         self.born_.resize(n);
         self.chain_.resize(n);
+        self.offsets_.resize(n);
         int threads = 1;
 #ifdef _OPENMP
         threads = omp_get_max_threads();
@@ -36,18 +45,22 @@ struct ObcWalk
         self.partials_.resize(static_cast<size_t>(threads) * n);
     }
 
-    template <bool obc1, bool neck = false>
+    template <GbModel model>
     // NOLINTNEXTLINE(readability-function-cognitive-complexity): the pair loops of one model, each reading the radii the last one made
     static void launch(auto& self, const LaunchContext& ctx)
     {
         using namespace potentials::internal;
         using Mode = ObcModel::Mode;
-        constexpr auto name = neck ? "GbN" : obc1 ? "GbObc1" : "GbObc2";
+        constexpr bool neck = model == GbModel::Neck;
+        constexpr bool hct = model == GbModel::Hct;
+        constexpr bool listed = neck || hct;
+        constexpr bool exclusive = model != GbModel::Obc2;
+        constexpr auto name = hct ? "GbHct" : neck ? "GbN" : exclusive ? "GbObc1" : "GbObc2";
         auto& f = ctx.frame;
         const int n = f.nlocal();
         const bool cut = self.model_.cutoff > 0;
-        const auto* list = (neck || cut) ? ctx.runtime.md.pair_list : nullptr;
-        if ((neck || cut) && !list)
+        const auto* list = (listed || cut) ? ctx.runtime.md.pair_list : nullptr;
+        if ((listed || cut) && !list)
             throw std::runtime_error(std::string(name) + ": install a half neighbor list");
         if (self.model_.mode == Mode::CutoffPeriodic)
         {
@@ -64,7 +77,7 @@ struct ObcWalk
         if (list)
         {
             const double outer = list->cutoff + ctx.runtime.md.neighbor_skin;
-            if constexpr (obc1)
+            if constexpr (exclusive)
             {
                 if (!(list->cutoff >= self.model_.cutoff))
                     throw std::invalid_argument(std::string(name) + ": neighbor list must cover the cutoff");
@@ -81,7 +94,7 @@ struct ObcWalk
         std::optional<OpenPositions> open;
         bool torn = false;
         double same_image_sq = 0;
-        if (!neck && self.model_.mode == Mode::NoCutoff)
+        if (!listed && self.model_.mode == Mode::NoCutoff)
         {
             open.emplace(f);
         }
@@ -89,13 +102,9 @@ struct ObcWalk
                  !f.block("atoms").unset(kAtom_image.key))
         {
             const auto image = std::as_const(f).span(kAtom_image);
-            if constexpr (!neck)
+            if (self.offsets_.size() != static_cast<size_t>(n))
             {
-                self.offsets_.resize(n);
-            }
-            else if (self.offsets_.size() != static_cast<size_t>(n))
-            {
-                throw std::runtime_error("GbN: rebuild after changing atom count");
+                throw std::runtime_error(std::string(name) + ": rebuild after changing atom count");
             }
             for (int i = 0; i < n; ++i)
             {
@@ -124,10 +133,10 @@ struct ObcWalk
         {
             if (static_cast<size_t>(type[i]) >= self.types_.size() || !std::isfinite(q[i]))
                 throw std::invalid_argument(std::string(name) + ": supply covered types and finite charges");
-            if constexpr (neck)
+            if constexpr (listed)
             {
                 if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i]))
-                    throw std::invalid_argument("GbN: supply finite positions");
+                    throw std::invalid_argument(std::string(name) + ": supply finite positions");
             }
             self.tags_[i] = tag[i];
         }
@@ -155,6 +164,7 @@ struct ObcWalk
         const double inv_cutoff = cut ? 1 / self.model_.cutoff : 0;
         BigInt covered = 0;
         bool coincident = false;
+        bool invalid_radius = false;
         pass.open(team, team, n);
 #pragma omp parallel num_threads(team) if (team > 1) reduction(|| : coincident) reduction(+ : covered)
         {
@@ -211,12 +221,12 @@ struct ObcWalk
                             continue;
                         }
                         const double rc2 = self.model_.cutoff * self.model_.cutoff;
-                        if (cut && (obc1 ? r2 >= rc2 : r2 > rc2))
+                        if (cut && (exclusive ? r2 >= rc2 : r2 > rc2))
                             continue;
                         // At half a cell both opposite images can be in the
                         // list. Keep the one selected from the owned rows, as
                         // in the CUDA walk, regardless of half-list orientation.
-                        if (!obc1 && owners && r2 == rc2)
+                        if (!exclusive && owners && r2 == rc2)
                         {
                             double mx = x[i] - x[j];
                             double my = y[i] - y[j];
@@ -253,7 +263,7 @@ struct ObcWalk
                 auto directed = [&](double offset, double scaled) {
                     const double lower = r - scaled;
                     if (lower < offset)
-                        return obc_screen<derivative, obc1>(offset, scaled, r);
+                        return obc_screen<derivative, exclusive>(offset, scaled, r);
                     // For disjoint spheres L = r - s and U = r + s. Substituting
                     // into the integral gives T = p/2 + log(L/U)/(4r), p = s/(LU).
                     // Its negative derivative is (T + s*p*p)/r.
@@ -281,7 +291,7 @@ struct ObcWalk
             // The first reduction converts directed screening sums to B and dB/dsum.
             std::fill_n(sums, n, 0.);
             pairs([&](int i, int j, double r2, double, double, double) {
-                if constexpr (neck)
+                if constexpr (listed)
                 {
                     if (!cut)
                         ++covered;
@@ -290,41 +300,69 @@ struct ObcWalk
                 sums[i] += ij;
                 sums[j] += ji;
             });
-#pragma omp for schedule(static)
+#pragma omp for schedule(static) reduction(|| : invalid_radius)
             for (int i = 0; i < n; ++i)
             {
                 const auto& a = self.types_[type[i]];
-                const auto result =
-                    neck ? gbn_radius(a.radius, a.offset, reduce(i)) : obc_radius<obc1>(a.radius, a.offset, reduce(i));
-                self.born_[i] = result.radius;
-                self.chain_[i] = result.chain;
+                const double sum = reduce(i);
+                if constexpr (hct)
+                {
+                    // Hawkins, Cramer & Truhlar, J. Phys. Chem. 100, 19824 (1996).
+                    // The inverse radius is linear in the screening sum, so dB/dI = B².
+                    const double inverse = 1 / a.offset - sum;
+                    if (!(inverse > 0) || !std::isfinite(inverse))
+                    {
+                        invalid_radius = true;
+                        continue;
+                    }
+                    const double born = 1 / inverse;
+                    const double chain = born * born;
+                    if (!(chain > 0) || !std::isfinite(chain))
+                    {
+                        invalid_radius = true;
+                        continue;
+                    }
+                    self.born_[i] = born;
+                    self.chain_[i] = chain;
+                }
+                else
+                {
+                    const auto result =
+                        neck ? gbn_radius(a.radius, a.offset, sum) : obc_radius<exclusive>(a.radius, a.offset, sum);
+                    self.born_[i] = result.radius;
+                    self.chain_[i] = result.chain;
+                }
             }
-            // Reuse the slots for dE/dB after the radius loop's implicit barrier.
-            std::fill_n(sums, n, 0.);
-            pairs([&](int i, int j, double r2, double dx, double dy, double dz) {
-                const auto p = obc_pair(r2, self.born_[i] * self.born_[j], self.k_ * q[i] * q[j], inv_cutoff);
-                polar += p.energy;
-                sums[i] += self.born_[j] * p.d_product;
-                sums[j] += self.born_[i] * p.d_product;
-                add(i, j, dx, dy, dz, p.force);
-            });
-#pragma omp for schedule(static)
-            for (int i = 0; i < n; ++i)
+            // The reduction barrier makes this decision common to the whole team.
+            if (!invalid_radius)
             {
-                const auto& a = self.types_[type[i]];
-                const double self_energy = 0.5 * self.k_ * q[i] * q[i] / self.born_[i];
-                const double surface = obc_ace(a.area_energy, a.radius / self.born_[i]);
-                polar += self_energy;
-                ace += surface;
-                self.chain_[i] *= reduce(i) - (self_energy + 6 * surface) / self.born_[i];
-            }
-            if (ctx.forces_requested || ctx.stress_requested)
-            {
+                // Reuse the slots for dE/dB after the radius loop's implicit barrier.
+                std::fill_n(sums, n, 0.);
                 pairs([&](int i, int j, double r2, double dx, double dy, double dz) {
-                    const double r = std::sqrt(r2);
-                    const auto [ij, ji] = screen.template operator()<true>(i, j, r, r2);
-                    add(i, j, dx, dy, dz, (self.chain_[i] * ij + self.chain_[j] * ji) / r);
+                    const auto p = obc_pair(r2, self.born_[i] * self.born_[j], self.k_ * q[i] * q[j], inv_cutoff);
+                    polar += p.energy;
+                    sums[i] += self.born_[j] * p.d_product;
+                    sums[j] += self.born_[i] * p.d_product;
+                    add(i, j, dx, dy, dz, p.force);
                 });
+#pragma omp for schedule(static)
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto& a = self.types_[type[i]];
+                    const double self_energy = 0.5 * self.k_ * q[i] * q[i] / self.born_[i];
+                    const double surface = obc_ace(a.area_energy, a.radius / self.born_[i]);
+                    polar += self_energy;
+                    ace += surface;
+                    self.chain_[i] *= reduce(i) - (self_energy + 6 * surface) / self.born_[i];
+                }
+                if (ctx.forces_requested || ctx.stress_requested)
+                {
+                    pairs([&](int i, int j, double r2, double dx, double dy, double dz) {
+                        const double r = std::sqrt(r2);
+                        const auto [ij, ji] = screen.template operator()<true>(i, j, r, r2);
+                        add(i, j, dx, dy, dz, (self.chain_[i] * ij + self.chain_[j] * ji) / r);
+                    });
+                }
             }
             pass.store(tid, polar, virial, ace);
         }
@@ -332,8 +370,10 @@ struct ObcWalk
             throw std::invalid_argument(std::string(name) + ": supply distinct finite positions");
         // A half list supplies each physical image once. Missing even one
         // unwrapped pair invalidates NoCutoff, including pairs of neutral atoms.
-        if (neck && !cut && covered != static_cast<BigInt>(n) * (n - 1) / 2)
-            throw std::invalid_argument("GbN: enlarge the neighbor list to cover the whole solute");
+        if (listed && !cut && covered != static_cast<BigInt>(n) * (n - 1) / 2)
+            throw std::invalid_argument(std::string(name) + ": enlarge the neighbor list to cover the whole solute");
+        if (invalid_radius)
+            throw std::invalid_argument("GbHct: screening must yield finite positive Born radii");
         self.polar_ = pass.energy();
         self.ace_ = pass.extra();
         f.meta.get(kEnergy) += self.polar_ + self.ace_;

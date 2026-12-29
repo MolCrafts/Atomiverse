@@ -49,7 +49,6 @@ void GbN::build(const BuildContext& ctx)
         if (!std::isfinite(t.scaled) || !std::isfinite(t.area_energy) || !std::isfinite(k_))
             throw std::invalid_argument("GbN: scaled parameters must be finite");
     }
-    offsets_.resize(ctx.frame.nlocal());
     auto radii = model_.radii;
     std::ranges::sort(radii);
     radii.erase(std::ranges::unique(radii).begin(), radii.end());
@@ -66,5 +65,5 @@ void GbN::build(const BuildContext& ctx)
     }
 }
 
-void GbN::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<true, true>(*this, ctx); }
+void GbN::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<internal::GbModel::Neck>(*this, ctx); }
 } // namespace ATV::cpu
