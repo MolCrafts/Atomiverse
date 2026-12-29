@@ -1197,25 +1197,10 @@ void PW::evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* force
 void PW::electronic_derivatives_(const Frame& frame, std::vector<std::array<double, 3>>* forces_out,
                                  std::array<double, 6>* stress_out, internal::FinalBandState* analytic_state)
 {
-    // Qualified semilocal ensembles share all-k tensor assembly, for
-    // populated and empty spin channels alike: an exactly empty channel has
-    // zero orbital density and a constant zero-density XC tangent.
-    // MP1 keeps its signed occupations; qualifies_mp_tensor names the qualified
-    // functionals. Multiplicity seeds the common-mu solve and cannot predict
-    // whether all minority weights vanish. Independent external evidence covers
-    // Gamma and full2x2x2 meshes.
-    const bool qualified_model =
-        xc() == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc()) || xc() == cpu::xc::XCType::BLYP ||
-        (xc() == cpu::xc::XCType::PZ81 &&
-         (smearing() == electronic::Smearing::none || smearing() == electronic::Smearing::fermi_dirac));
     const bool empty_seed = spin_polarized() && setup_ &&
                             internal::collinear_occupations(setup_->ions.n_elec, multiplicity(), "PW stress")[1] == 0;
-    const bool qualified_filling = smearing() == electronic::Smearing::none ||
-                                   smearing() == electronic::Smearing::fermi_dirac ||
-                                   smearing() == electronic::Smearing::gaussian ||
-                                   (smearing() == electronic::Smearing::methfessel_paxton &&
-                                    internal::qualifies_mp_tensor(xc(), mp_order(), empty_seed));
-    const bool closed_form = (stress_out != nullptr) && qualified_model && qualified_filling && setup_;
+    const bool closed_form =
+        stress_out && setup_ && internal::qualifies_stress_tensor(xc(), smearing(), mp_order(), empty_seed);
     const auto& setup = *setup_;
     const auto& ws = *workspace_;
     if (!closed_form && stress_out)
