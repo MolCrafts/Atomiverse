@@ -146,9 +146,21 @@ Pair make_coul_long(const CoulLongParams& p)
 ///          weights, shift flag, r⁻⁴ rows).
 /// @return The configured component.
 /// @throws std::invalid_argument on bad rows or a non-positive α / cutoff.
-inline cpu::PairLJCutCoulLong make_pair_lj_cut_coul_long(const PairLJCutCoulLongParams& p)
+template <class Pair = cpu::PairLJCutCoulLong>
+Pair make_pair_lj_cut_coul_long(const PairLJCutCoulLongParams& p)
 {
-    cpu::PairLJCutCoulLong pair{p.coeffs, p.alpha, p.cutoff, p.mix};
+    auto pair = [&]() -> Pair {
+        if constexpr (std::is_same_v<Pair, cpu::PairLJCutCoulLong>)
+        {
+            return Pair{p.coeffs, p.alpha, p.cutoff, p.mix};
+        }
+        else
+        {
+            if (p.mix != LJCutMix::arithmetic)
+                throw std::invalid_argument("This backend supports only arithmetic LJ mixing");
+            return Pair{p.coeffs, p.alpha, p.cutoff};
+        }
+    }();
     pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14);
     pair.set_energy_shift(p.energy_shift);
     pair.set_tail_correction(p.tail);

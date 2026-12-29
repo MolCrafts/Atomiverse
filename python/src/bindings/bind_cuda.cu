@@ -385,17 +385,7 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutCoulLongParams& p) {
             self.require_configurable();
-            // Fused typed LJ + Ewald real space; pairs with KSpacePME.
-            if (p.mix != LJCutMix::arithmetic)
-                throw std::invalid_argument("This backend supports only arithmetic LJ mixing");
-            auto pair = cuda::PairLJCutCoulLong{p.coeffs, p.alpha, p.cutoff};
-            pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14);
-            pair.set_energy_shift(p.energy_shift);
-            pair.set_force_switch(p.switch_inner);
-            pair.set_tail_correction(p.tail);
-            if (!p.r4.empty())
-                pair.set_r4_attraction(p.r4);
-            self.driver.set_evaluator(std::move(pair));
+            self.driver.set_evaluator(cpu::task::internal::make_pair_lj_cut_coul_long<cuda::PairLJCutCoulLong>(p));
         },
         nb::arg("evaluator"));
     cls.def(
