@@ -26,10 +26,13 @@
 #include <vector>
 
 #include "atomiverse/core/internal/lj_force_switch.h"
+#include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "bind_modules.h"
 #include "damped_coulomb_setters.h"
+#include "frame_guards.h"
+#include "molpy_frame_bridge.h"
 #include "obc_bindings.h"
 #include "potential_headers.h"
 #include "radial_setters.h"
@@ -46,11 +49,8 @@
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
-#include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/longrange/pppm.h"
-#include "frame_guards.h"
 #include "lj_pme_params.h"
-#include "molpy_frame_bridge.h"
 #endif
 
 namespace nb = nanobind;
@@ -374,6 +374,36 @@ void bind_potentials(nb::module_& m)
         .value("NoCutoff", Gb::Mode::NoCutoff)
         .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
         .value("CutoffPeriodic", Gb::Mode::CutoffPeriodic);
+    using Pb = cpu::PbMolecular;
+    auto pb = nb::class_<Pb>(m, "PbMolecular",
+                             "Linear molecular Poisson-Boltzmann polar energy on a fixed, isolated grid. "
+                             "Index radii by type_id. Supply lengths in frame units, kappa in inverse lengths, "
+                             "relative permittivities and the lower halo origin. Shape counts interior nodes.");
+    nb::enum_<Pb::Boundary>(pb, "Boundary")
+        .value("Grounded", Pb::Boundary::Grounded)
+        .value("Screened", Pb::Boundary::Screened);
+    pb.def(nb::init<std::vector<double>, std::array<int, 3>, std::array<double, 3>, double, double, double, double,
+                    double, double, Pb::Boundary, double, int>(),
+           nb::arg("radii"), nb::arg("shape"), nb::arg("origin"), nb::arg("spacing"), nb::kw_only(),
+           nb::arg("solute_dielectric"), nb::arg("solvent_dielectric"), nb::arg("solvent_probe"), nb::arg("ion_probe"),
+           nb::arg("kappa"), nb::arg("boundary") = Pb::Boundary::Grounded, nb::arg("tolerance") = 1e-12,
+           nb::arg("max_iterations") = 500)
+        .def_prop_ro("iterations", &Pb::iterations, "Maximum iterations of either solve.")
+        .def_prop_ro("residual", &Pb::residual, "Maximum relative L1 residual of either solve.")
+        .def(
+            "calc_energy",
+            [](Pb& self, nb::handle frame) {
+                auto ref = borrow_molpy_frame(frame);
+                if (!has_molpy_column(*ref, "atoms", "charge") || !has_molpy_column(*ref, "atoms", "type_id"))
+                    throw nb::value_error("PbMolecular requires atoms.charge and atoms.type_id");
+                auto work = cpu::from_molpy(*ref);
+                {
+                    nb::gil_scoped_release release;
+                    self.calc_energy(work);
+                }
+                cpu::to_molpy(work, *ref);
+            },
+            nb::arg("frame"), "Write the polar reaction to frame.meta['energy'] without computing forces.");
     nb::class_<cpu::PbSphere>(m, "PbSphere",
                               "Linearized Poisson-Boltzmann reaction energy and forces for an "
                               "isolated fixed sphere. Center and radius use run lengths, kappa "

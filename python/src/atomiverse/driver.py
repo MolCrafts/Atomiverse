@@ -14,14 +14,13 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     """Compute the energy of one fixed geometry — a *single point*, as
     opposed to a trajectory or an optimization.
 
-    For a method with ``run(frame)`` (Gaussian SCF, plane waves, every
-    semiempirical method) this is exactly ``evaluator.run(frame)``: the energy
+    For a method with ``calc_energy(frame)`` this calls that method directly. The energy
     goes to the frame's typed ``meta`` map in run units, charge-capable
     methods write the atom charges, and force columns are neither created nor
     changed. Call ``evaluator.calc_forces(frame)`` for forces. The evaluator is
     borrowed; read its ``last_*()`` methods afterwards for further results.
 
-    A force-field term has no ``run``. It goes through one ``Evaluate`` pass,
+    A force-field component goes through one ``Evaluate`` pass,
     which writes energy and forces, and it rejects the MPI launcher when no
     task payload can represent it. Under the launcher AM1 runs as an MPI task.
 
@@ -30,7 +29,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     frame : molpy.Frame
         System state, updated in place in the run's units.
     evaluator : method or evaluator component
-        A method with ``run(frame)``, or a native evaluator Component.
+        A method with ``calc_energy(frame)``, or a native evaluator Component.
     device : str, optional
         Execution backend, ``"cpu"`` or ``"cuda"``. The method must use
         the same backend; unavailable bindings fail before compute.

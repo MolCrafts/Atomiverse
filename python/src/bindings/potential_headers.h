@@ -57,6 +57,7 @@
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #include "atomiverse/cpu/potentials/pair_zbl.h"
 #include "atomiverse/cpu/potentials/periodic_fmm.h"
+#include "atomiverse/cpu/potentials/pb_molecular.h"
 #include "atomiverse/cpu/potentials/pb_sphere.h"
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
 #include "atomiverse/cpu/potentials/sw.h"

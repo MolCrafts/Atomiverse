@@ -825,6 +825,25 @@ def _rpmd(frame, want):
     ring.run(frame, 0)
 
 
+def pb_dielectric():
+    """Increasing solvent edge coefficients decreases bᵀ A⁻¹ b at fixed grounded boundaries."""
+    for solvent in (2, 5, 20, 78.5):
+        frame = polar_water().frame()
+        method = atv.potentials.PbMolecular(
+            [1.5, 1.2],
+            [31] * 3,
+            [-8.0] * 3,
+            0.5,
+            solute_dielectric=2,
+            solvent_dielectric=solvent,
+            solvent_probe=1.4,
+            ion_probe=2,
+            kappa=0,
+        )
+        method.calc_energy(frame)
+        yield f"dielectric {solvent}", frame.meta["energy"]
+
+
 def paw_cutoff():
     """Nested plane-wave spaces with fixed PAW augmentation and XC grids."""
     cell = System(np.array([2]), np.zeros((1, 3)), np.eye(3) * (4.5 / 1.8897261245650618))

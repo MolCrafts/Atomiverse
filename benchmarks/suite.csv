@@ -68,6 +68,7 @@ md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls,LA
 minimize.cell,optimization/variable-cell-iso-aniso-joint-atom-cell,OpenMM,
 minimize.cell-triclinic,optimization/variable-cell-triclinic,OpenMM,
 minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,
+multiscale.pb-molecular,multiscale/molecular-linearized-poisson-boltzmann-polar-energy,AmberTools,--threads 1
 multiscale.qeq,multiscale/qeq-population-analysis,LAMMPS,
 multiscale.qmmm-mechanical,multiscale/mechanical-embedding,OpenMM,
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,
