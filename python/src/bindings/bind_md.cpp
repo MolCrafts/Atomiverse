@@ -1454,7 +1454,8 @@ void bind_md(nb::module_& m)
     nb::class_<cpu::md::TempRescale>(
         m, "TempRescale",
         "Rescale all velocities every N completed steps outside an inclusive temperature window. "
-        "Set MD.set_run_span before splitting a ramp. Heat removed accumulates in thermostat_energy.")
+        "Use MD(device='cpu') and set MD.set_run_span before splitting a ramp. Heat removed accumulates in "
+        "thermostat_energy. At setup and after each step, conserved includes potential, kinetic and bath energy.")
         .def(nb::init<BigInt, double, double, double, double>(), nb::arg("every"), nb::arg("T_start"),
              nb::arg("T_stop"), nb::arg("window"), nb::arg("fraction"),
              "Targets and window use run temperature units. The positive fraction is dimensionless.")

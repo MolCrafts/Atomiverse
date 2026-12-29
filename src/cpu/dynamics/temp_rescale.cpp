@@ -33,6 +33,12 @@ void TempRescale::set_run_span(BigInt first, BigInt last)
     span_.emplace(first, last);
 }
 
+void TempRescale::initialize_forces(const cpu::LaunchContext& ctx)
+{
+    auto& meta = ctx.frame.meta;
+    meta.get(kConserved) = meta.get(kEnergy) + meta.get(kKinetic) + meta.get(kThermostatEnergy);
+}
+
 void TempRescale::launch(const cpu::LaunchContext& ctx)
 {
     if (!ctx.at(ATV::md::Phase::end_of_step))
@@ -81,7 +87,7 @@ void TempRescale::launch(const cpu::LaunchContext& ctx)
             bath += capacity * (temperature - next);
         }
     }
-    f.meta.get(kConserved) = f.meta.get(kEnergy) + kinetic + bath;
+    initialize_forces(ctx);
 }
 
 } // namespace ATV::cpu::md

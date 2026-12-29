@@ -44,6 +44,13 @@ def _system(params, *, interacting=False, rigid=False):
     return md, frame
 
 
+def test_device_error_identifies_supported_driver(monkeypatch):
+    md = atv.md.MD(units="lj")
+    monkeypatch.setattr(md, "_device", "cuda")
+    with pytest.raises(ValueError, match=r"TempRescale requires MD\(device='cpu'\)"):
+        md.set_thermostat(atv.md.thermostat.TempRescale(1, 1, 1, 0, 1))
+
+
 def test_parameters_are_read_only():
     bath = atv.md.thermostat.TempRescale(every=2, T_start=3, T_stop=0, window=0.05, fraction=0.5)
     assert (bath.every, bath.T_start, bath.T_stop, bath.window, bath.fraction) == (2, 3, 0, 0.05, 0.5)

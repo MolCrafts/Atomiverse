@@ -52,6 +52,8 @@ class TempRescale final : public cpu::Thermostat
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -49)};
     }
 
+    /// @brief Publish potential, kinetic and bath energy at setup without changing velocities.
+    void initialize_forces(const cpu::LaunchContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
   private:

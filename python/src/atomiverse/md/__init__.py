@@ -370,7 +370,8 @@ class MD:
                 "NoseHooverNH with tau_T = 0 for NPH)"
             )
         if type(component) is _cpp.TempRescale:
-            self._require_same_device("TempRescale", "cpu")
+            if self.device != "cpu":
+                raise ValueError("TempRescale requires MD(device='cpu')")
         elif type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
             raise TypeError(
                 f"set_thermostat expects TempRescale, NoseHoover, Langevin, or CSVR, got {type(component).__name__}"

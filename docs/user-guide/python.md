@@ -3414,7 +3414,7 @@ for steps in (0, 3, 5):
 print(frame.meta["kinetic"], frame.meta["thermostat_energy"])  # eV
 ```
 
-Use a local CPU run. Supply nonnegative numeric targets and window in
+Choose `MD(device="cpu")` for this thermostat. Supply nonnegative numeric targets and window in
 run temperature units. Without an explicit span, the first positive
 `run(frame, n)` sets the ramp from step 0 to step n. The target stays at
 its final value afterwards. For C++ ramps, call `TempRescale::set_run_span`
@@ -3431,8 +3431,8 @@ overshoot and a negative or nonfinite result raises an error.
 The thermostat multiplies all velocities by \(\sqrt{T'/T}\) after velocity
 constraints. It leaves forces and potential energy unchanged.
 `thermostat_energy` accumulates heat removed, positive for cooling and
-negative for heating. `conserved` adds this heat to potential and kinetic
-energy. Use deterministic rescaling for temperature control. For canonical
+negative for heating. At setup (`run(frame, 0)`) and after each step,
+`conserved` adds this heat to potential and kinetic energy. Use deterministic rescaling for temperature control. For canonical
 sampling with kinetic energy fluctuations, use `CSVR`.
 
 #### Constant-temperature Langevin dynamics

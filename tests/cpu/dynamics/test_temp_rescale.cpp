@@ -40,6 +40,22 @@ TEST(TempRescale, SetRunSpanRejectsEmptySpan)
     EXPECT_THROW(bath.set_run_span(3, 3), std::invalid_argument);
 }
 
+TEST(TempRescale, InitializeForcesPublishesSumWithoutRescaling)
+{
+    auto f = two_movers(1, 1);
+    f.meta.get(kEnergy) = 3;
+    f.meta.get(kKinetic) = 1;
+    f.meta.get(kThermostatEnergy) = -2;
+    auto ctx = make_ctx(2);
+    ctx.units = units::from_style("lj");
+    TempRescale bath(1, 4, 4, 0, 1);
+    bath.initialize_forces({ctx, f, kEnd, 0});
+    EXPECT_DOUBLE_EQ(f.meta.get(kConserved), 2);
+    EXPECT_DOUBLE_EQ(f.meta.get(kKinetic), 1);
+    EXPECT_DOUBLE_EQ(f.meta.get(kThermostatEnergy), -2);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], 1);
+}
+
 TEST(TempRescale, LaunchUsesLiveDofAndExcludesGhosts)
 {
     auto f = two_movers(1, 1);
