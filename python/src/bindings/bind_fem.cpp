@@ -103,6 +103,12 @@ void bind_fem(nb::module_& m)
         "so number the nodes along the longest side.")
         .def(nb::init<>());
 
+    nb::class_<fem::SparseCholesky, fem::LinearSolver>(
+        m, "SparseCholesky",
+        "Sparse direct LDLᵀ with automatic reordering. Requires a positive-definite reduced stiffness. "
+        "Rejects numerically singular pivots even for zero load.")
+        .def(nb::init<>());
+
     nb::class_<fem::StaticProblem>(m, "StaticProblem", "A linear static problem K u = f on the mesh of a molpy.Frame.")
         .def(nb::init<double>(), nb::arg("tol") = 1e-6, "tol is the largest relative residual accepted from a solver.")
         .def("set_element", &fem::StaticProblem::set_element, nb::arg("element"))

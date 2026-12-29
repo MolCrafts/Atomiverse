@@ -361,7 +361,7 @@ def _tied_atoms(frame, want):
     )
 
 
-def _enhanced_hex8(frame, want):
+def _enhanced_hex8(frame, want, solver=None):
     """A clamped brick under an end couple controlled by three y coordinates."""
     weights = np.array([1.0, -2.0, 1.0])
     q = float(weights @ frame["atoms"]["y"])
@@ -386,7 +386,7 @@ def _enhanced_hex8(frame, want):
     problem = fem.StaticProblem()
     problem.set_element(element)
     problem.set_weak_form(fem.Elasticity(young, 0))
-    problem.set_linear_solver(fem.BandCholesky())
+    problem.set_linear_solver(fem.BandCholesky() if solver is None else solver)
     problem.run(frame)
     # For the nodal load q p, the end rotation p^T u is -dV/dq.
     rotation = float(p @ frame["nodes"]["ux"])
@@ -580,6 +580,7 @@ METHODS = [
         atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
+    Method("sparse-cholesky", three_atoms, lambda frame, want: _enhanced_hex8(frame, want, atv.finite_element.SparseCholesky()), frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

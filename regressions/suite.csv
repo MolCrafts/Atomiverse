@@ -92,6 +92,7 @@ semiempirical.rm1,semiempirical/rm1
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells
 fem.enhanced-hex8,finite-elements/linear-hexahedron-8-nodes
+fem.sparse-cholesky,finite-elements/sparse-direct-multigrid
 potentials.born-solvent-gbn,multiscale/gbn-generalized-born-with-ace
 semiempirical.td-dftb-kpoints,semiempirical/td-dftb
 potentials.bond-squared-distance,force-fields/harmonic-bond-in-squared-distance

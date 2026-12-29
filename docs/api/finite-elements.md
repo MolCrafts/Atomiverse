@@ -83,6 +83,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::BandCholesky
 
+::: ATV::cpu::fem::SparseCholesky
+
 ::: ATV::cpu::fem::SparseMatrix
 
 ::: ATV::cpu::fem::for_each_element

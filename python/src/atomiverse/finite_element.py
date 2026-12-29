@@ -14,7 +14,7 @@ parts, each replaceable on its own::
                       ``QuadraticTetrahedron``, ``LinearHexahedron``,
                       ``QuadraticHexahedron``
 ``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
-``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
+``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``, ``SparseCholesky``
 ====================  ========================================================
 
 The mesh is a ``molpy.Frame``
@@ -74,6 +74,7 @@ Conduction = _cpp.Conduction
 #: Linear solvers — ``cpu::fem::LinearSolver``.
 ConjugateGradient = _cpp.ConjugateGradient
 BandCholesky = _cpp.BandCholesky
+SparseCholesky = _cpp.SparseCholesky
 
 __all__ = [
     "AxialBar",
@@ -87,5 +88,6 @@ __all__ = [
     "LinearTetrahedron",
     "QuadraticHexahedron",
     "QuadraticTetrahedron",
+    "SparseCholesky",
     "StaticProblem",
 ]
