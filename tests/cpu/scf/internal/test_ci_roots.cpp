@@ -37,7 +37,9 @@ TEST(CiRoots, DenseCiSolveOrdersExchangeSplitSpinStates)
         EXPECT_EQ(ground.energy, roots.energies.front());
         EXPECT_NEAR(ground.energy, 1. - exchange, 1e-14);
         if (count == 2)
+        {
             EXPECT_NEAR(roots.energies[1], 1. + exchange, 1e-14);
+        }
     }
 }
 
