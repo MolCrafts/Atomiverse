@@ -10,6 +10,11 @@ using namespace ATV;
 using namespace ATV::cpu::scf;
 using namespace atv_perf;
 
+// atv_perf run --case scf.rks-def2-msvp-cpu --size 32 --threads 8
+// Public Python calls on the same 96 atoms (608 spherical AOs), AMD EPYC 9655,
+// 8 OpenMP threads, single-thread BLAS, best of five alternating runs after warmup.
+// Atomiverse 0.1.0 RKS.calc_energy 6.739 s, PySCF 2.15.1 RKS.kernel 83.302 s.
+// Both use Hcore, exact J, Fine/level 3, 1e-11 Ha energy and 1e-8 residual.
 ATV_PERF_CASE(s, {"scf.rks-def2-msvp-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
