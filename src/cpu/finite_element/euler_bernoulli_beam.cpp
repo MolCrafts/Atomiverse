@@ -25,8 +25,10 @@ void EulerBernoulliBeam::add(std::span<const Vec3> gradient, double length, std:
     if (gradient[0].z() != 0 || gradient[1].z() != 0 || gradient[0].x() != -gradient[1].x() ||
         gradient[0].y() != -gradient[1].y() ||
         !(std::abs(t.norm_squared() - 1) <= 16 * std::numeric_limits<double>::epsilon()))
+    {
         throw std::invalid_argument(
             "EulerBernoulliBeam needs opposite gradients of magnitude 1/length in the xy plane");
+    }
 
     // For nodal vector q, A.q is axial extension, B.q is the sum of end
     // rotations minus twice the chord slope along n = (-ty, tx), and R.q

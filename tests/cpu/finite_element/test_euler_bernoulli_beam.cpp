@@ -78,7 +78,8 @@ TEST(EulerBernoulliBeam, AddAccumulatesSymmetricStiffness)
 TEST(EulerBernoulliBeam, AddReversesByPermutingNodes)
 {
     const EulerBernoulliBeam beam(30000, 1000);
-    Matrix forward{}, reverse{};
+    Matrix forward{};
+    Matrix reverse{};
     beam.add(kGradient, 5, forward);
     beam.add(std::array{kGradient[1], kGradient[0]}, 5, reverse);
     for (int i = 0; i < 6; ++i)
