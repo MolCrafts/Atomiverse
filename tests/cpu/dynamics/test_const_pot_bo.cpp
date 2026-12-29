@@ -1405,9 +1405,13 @@ TEST(ConstPotBO, ForceRevisionRefreshesScreenedSlabBeforeFirstKick)
         const auto bare = bo.total_charge(1);
 
         if (per_site)
+        {
             bo.set_thomas_fermi(1, std::vector<double>{12, 24});
+        }
         else
+        {
             bo.set_thomas_fermi(1, 1.0 / 16);
+        }
         sim.run(f, 0);
         // Q = ΔΨ / (A11 + A22 - 2 A12) decreases when the diagonals increase.
         EXPECT_LT(bo.total_charge(1), bare);
