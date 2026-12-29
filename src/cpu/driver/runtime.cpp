@@ -463,7 +463,7 @@ void Runtime::walk_slot_(int phase, BigInt step_idx, bool skip_engine, int respa
     const auto& slot = plan_->slots[s];
     for (std::size_t o = 0; o < slot.ops.size(); ++o)
     {
-        if (skip_engine && slot.ops[o].component && slot.ops[o].component->verlet_engine())
+        if (skip_engine && slot.ops[o].component->verlet_engine())
             continue;
         if (respa_level >= 0 && s < respa_op_level_.size())
         {
@@ -630,9 +630,9 @@ bool Runtime::force_slot_trial_invariant_() const
         for (const auto& op : slot.ops)
         {
             // The neighbor engine is driven by run_slot_/step_linear_ itself.
-            if (op.component && op.component->verlet_engine())
+            if (op.component->verlet_engine())
                 continue;
-            if (!op.component || !op.component->trial_invariant())
+            if (!op.component->trial_invariant())
                 return false;
         }
     }
@@ -773,6 +773,7 @@ void Runtime::setup_verlet_comm_(BigInt step_idx)
 
 void Runtime::step_linear_(BigInt step_idx)
 {
+    // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): it lets ~DispatchScope unwind on a normal return too
     const int force_slot = linear_force_slot(plan_->kind);
     const bool wrap = force_slot >= 0;
     if (!wrap)
@@ -1484,7 +1485,7 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx)
             continue;
         for (const auto& op : slot.ops)
         {
-            if (wrap && op.component && op.component->verlet_engine())
+            if (wrap && op.component->verlet_engine())
                 continue;
             LaunchContext ctx{context_,
                               *frame_,

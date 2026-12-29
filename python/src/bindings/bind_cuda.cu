@@ -281,9 +281,13 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls)
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.require_electronic_compatible();
             if constexpr (requires { method.evaluator(); })
+            {
                 self.driver.set_evaluator_ref(method.evaluator());
+            }
             else
+            {
                 self.driver.set_evaluator_ref(method);
+            }
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_electronic = true;
             if constexpr (columns != RequiredColumns::None)
