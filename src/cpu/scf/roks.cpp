@@ -15,6 +15,8 @@ namespace ATV::cpu::scf
 
 ROKS::ROKS(BasisSet basis, int n_alpha, int n_beta, xc::XCType xc, int charge) : MeanFieldMethod<ROKS>(basis, charge)
 {
+    if (xc == xc::XCType::WB97X)
+        throw std::invalid_argument("ROKS: WB97X requires RKS or UKS");
     if (xc == xc::XCType::WB97M)
         throw std::invalid_argument("ROKS: WB97M requires RKS or UKS");
     spin_ = SpinType::RestrictedOpen;

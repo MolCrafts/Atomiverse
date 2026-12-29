@@ -15,6 +15,7 @@ QmmmElectrostatic::QmmmElectrostatic(const std::vector<LJTypeCoeff>& cross_lj, d
 
 void QmmmElectrostatic::build(const BuildContext& ctx)
 {
+    sub_.set_image_molecule(true);
     sub_.build(ctx, cpu::multi_rank_dd(ctx.runtime) ? ctx.runtime.mpi_size : 1);
 }
 
