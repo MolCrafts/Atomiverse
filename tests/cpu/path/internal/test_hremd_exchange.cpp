@@ -18,6 +18,8 @@ TEST(HRemdExchange, HremdExchangeRoundUsesReceivingEnergiesOnlyOnAcceptance)
     b.span(kAtom_x)[1] = 1;
     a.span(kAtom_vx)[0] = 5;
     b.span(kAtom_vx)[1] = 7;
+    a.span(kAtom_image)(0, 2) = -4;
+    b.span(kAtom_image)(1, 2) = 7;
     auto energy = [](const cpu::Frame& frame, double k, void*) {
         double x = frame.span(kAtom_x)[frame.span(kAtom_tag)[0] == 73 ? 0 : 1];
         return 0.5 * k * x * x;
@@ -35,7 +37,18 @@ TEST(HRemdExchange, HremdExchangeRoundUsesReceivingEnergiesOnlyOnAcceptance)
     for (double draw : {0.5, 0.001})
     {
         exchange::hremd_exchange_round(
-            band, 1., true, energy, nullptr, [draw] { return draw; }, refresh, attempts, accepts);
+            band, 1., true,
+            [&](int, const cpu::Frame& x, const cpu::Frame& y) {
+                return exchange::Proposal{energy(x, 1, nullptr), energy(y, 4, nullptr), energy(y, 1, nullptr),
+                                          energy(x, 4, nullptr), 4.5};
+            },
+            [draw] { return draw; }, refresh,
+            [&](const auto& d) {
+                ++attempts;
+                accepts += d.accepted;
+            });
+        EXPECT_EQ(a.span(kAtom_image)(0, 2), draw == 0.5 ? -4 : 7);
+        EXPECT_EQ(b.span(kAtom_image)(1, 2), draw == 0.5 ? 7 : -4);
         EXPECT_NEAR(a.meta.get(kEnergy), energy(a, 1, nullptr), 1e-12);
         EXPECT_NEAR(b.meta.get(kEnergy), energy(b, 4, nullptr), 1e-12);
         EXPECT_DOUBLE_EQ(a.span(kAtom_x)[0], draw == 0.5 ? 2 : 1);
@@ -89,4 +102,12 @@ TEST(HRemdExchange, ExchangeProbabilityUsesFourEnergiesAndCapsDownhillMoves)
 {
     EXPECT_DOUBLE_EQ(exchange::exchange_probability(2, 2), std::exp(-4.));
     EXPECT_EQ(exchange::exchange_probability(2, -2), 1.);
+}
+
+TEST(HRemdExchange, DecideRejectsEqualityAndNonfiniteTrials)
+{
+    exchange::Proposal trial{1, 2, 3, 4, 4};
+    EXPECT_FALSE(trial.decide(0, 1, std::exp(-4.)).accepted);
+    trial.ui_x = std::numeric_limits<double>::infinity();
+    EXPECT_THROW((void)trial.decide(0, 1, 0.), std::invalid_argument);
 }

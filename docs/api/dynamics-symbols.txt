@@ -92,6 +92,7 @@
 ::: ATV::cpu::path::EigenvectorFollowing
 ::: ATV::cpu::path::SaddleConverged
 ::: ATV::cpu::path::HRemd
+::: ATV::cpu::path::HRemd::Decision
 ::: ATV::cpu::path::MECP
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Pimd::set_local_pile
