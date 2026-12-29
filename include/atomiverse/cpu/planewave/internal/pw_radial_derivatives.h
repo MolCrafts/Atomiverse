@@ -47,8 +47,6 @@ inline LocalFourierJet operator*(AccReal s, LocalFourierJet a) { return {s * a.v
 /// @param omega Cell volume [Bohr³].
 /// @return v(g) [Ha] and dv/dg [Ha·Bohr].
 LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g, AccReal omega);
-/// Same local transform without derivative scratch or derivative quadrature.
-AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g, AccReal omega);
 /// @brief Smooth short-range part of the local transform.
 ///
 /// S(g) = ∫₀^{r_msh} r [r V(r) + Z erf(r)] j₀(gr) dr and dS/dg, regular and

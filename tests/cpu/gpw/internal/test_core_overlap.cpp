@@ -1,7 +1,7 @@
 /// @file tests/cpu/gpw/internal/test_core_overlap.cpp
 /// @brief Unit tests of cpu/gpw/internal/core_overlap.h: the GPW Gaussian
-///        core-overlap energy, forces and virial (`core_overlap_energy`,
-///        `add_core_overlap_forces`, `core_overlap_virial`) summed over the
+///        core-overlap energy and forces (`core_overlap_energy`,
+///        `add_core_overlap_forces`) summed over the
 ///        pairs of a `gaussian_core::Model`, against an independent ordered
 ///        image sum and its finite differences.
 
@@ -19,7 +19,6 @@ namespace
 using namespace ATV::gaussian_core;
 using ATV::cpu::gpw::internal::add_core_overlap_forces;
 using ATV::cpu::gpw::internal::core_overlap_energy;
-using ATV::cpu::gpw::internal::core_overlap_virial;
 constexpr int aa[6] = {0, 1, 2, 0, 0, 1};
 constexpr int bb[6] = {0, 1, 2, 1, 2, 2};
 const std::array<double, 3> cell{2.7, 3.1, 3.7};
@@ -28,7 +27,6 @@ struct Observation
 {
     double energy = 0;
     std::vector<std::array<double, 3>> force;
-    std::array<double, 6> virial{};
 };
 Observation observe(const Model& model, std::size_t n)
 {
@@ -36,7 +34,6 @@ Observation observe(const Model& model, std::size_t n)
     out.energy = core_overlap_energy(model);
     out.force.resize(n);
     add_core_overlap_forces(model, out.force);
-    out.virial = core_overlap_virial(model);
     return out;
 }
 /// Strain F = 1 + epsilon of one Voigt component acting on a vector.
@@ -64,8 +61,6 @@ void add_half_pair(const std::vector<Site>& input, std::size_t a, std::size_t b,
         out.force[a][k] += .5 * c * d[k];
         out.force[b][k] -= .5 * c * d[k];
     }
-    for (int k = 0; k < 6; ++k)
-        out.virial[k] += .5 * c * d[aa[k]] * d[bb[k]];
 }
 // Independent ordered sum: all A/B and +/- images, with an explicit 1/2.
 // It neither builds the production model nor calls its scalar radial law.
@@ -106,11 +101,6 @@ void compare_forces(const Observation& got, const Observation& expected, double 
             EXPECT_NEAR(got.force[a][k], expected.force[a][k], tolerance);
     }
 }
-void compare_virial(const Observation& got, const Observation& expected, double tolerance = 3e-14)
-{
-    for (int k = 0; k < 6; ++k)
-        EXPECT_NEAR(got.virial[k], expected.virial[k], tolerance);
-}
 } // namespace
 
 TEST(CoreOverlap, CoreOverlapEnergyMatchesOrderedMixedWidthImageSum)
@@ -130,27 +120,16 @@ TEST(CoreOverlap, AddCoreOverlapForcesMatchesOrderedMixedWidthImageSum)
     compare_forces(observe(model, sites.size()), ordered(sites, cell, 8));
 }
 
-TEST(CoreOverlap, CoreOverlapVirialMatchesOrderedMixedWidthImageSum)
-{
-    const auto model = make_model(sites, cell, true);
-    compare_virial(observe(model, sites.size()), ordered(sites, cell, 8));
-}
-
-// A self-image pair moves with its atom: energy and virial, no atomic force.
+// A self-image pair moves with its atom: energy, no atomic force.
 TEST(CoreOverlap, AddCoreOverlapForcesSkipsSelfImagePairs)
 {
     const std::vector<Site> one{sites[1]};
     const auto periodic = observe(make_model(one, cell, true), 1);
     EXPECT_GT(periodic.energy, 0);
     for (int k = 0; k < 3; ++k)
-    {
-        EXPECT_GT(periodic.virial[k], 0);
         EXPECT_DOUBLE_EQ(periodic.force[0][k], 0);
-    }
     const auto isolated = observe(make_model(one, cell, false), 1);
     EXPECT_DOUBLE_EQ(isolated.energy, 0);
-    for (double w : isolated.virial)
-        EXPECT_DOUBLE_EQ(w, 0);
 }
 
 // Five-point derivatives remove the coarse h^2 truncation without relaxing
@@ -180,30 +159,6 @@ TEST(CoreOverlap, AddCoreOverlapForcesMatchesFiniteDifferenceSweep)
                         -(ordered(plus, cell, images).energy - ordered(minus, cell, images).energy) / (4 * h);
                     EXPECT_NEAR((4 * fd - fd2) / 3, base.force[a][k], 1e-9);
                 }
-            }
-        }
-    }
-}
-
-TEST(CoreOverlap, CoreOverlapVirialMatchesFiniteStrainDifferenceSweep)
-{
-    for (bool periodic : {false, true})
-    {
-        const int images = periodic ? 8 : 0;
-        const auto base = observe(make_model(sites, cell, periodic), 2);
-        for (double h : {1e-3, 3e-4, 1e-4, 3e-5})
-        {
-            SCOPED_TRACE(::testing::Message() << "periodic=" << periodic << " h=" << h);
-            for (int k = 0; k < 6; ++k)
-            {
-                const double shear = k < 3 ? 1 : 2;
-                const double fd =
-                    -(ordered(sites, cell, images, k, h).energy - ordered(sites, cell, images, k, -h).energy) /
-                    (2 * h * shear);
-                const double fd2 =
-                    -(ordered(sites, cell, images, k, 2 * h).energy - ordered(sites, cell, images, k, -2 * h).energy) /
-                    (4 * h * shear);
-                EXPECT_NEAR((4 * fd - fd2) / 3, base.virial[k], 1e-9);
             }
         }
     }

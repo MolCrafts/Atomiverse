@@ -108,7 +108,6 @@ class OtOrbitalDiis
 
     [[nodiscard]] int depth() const { return depth_; }
     [[nodiscard]] double stepsize() const { return stepsize_; }
-    [[nodiscard]] int n_hist() const { return static_cast<int>(hist_e_.size()); }
 
   private:
     int depth_;

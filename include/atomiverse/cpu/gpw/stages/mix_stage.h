@@ -50,21 +50,9 @@ class MixStage : public cpu::Component
         op_();
     }
 
-    /// @brief Clear path-owned DIIS history (Op may capture reset hooks).
-    void reset()
-    {
-        if (reset_)
-            reset_();
-    }
-
-    /// @brief Optional reset hook for DIIS history at the start of a run.
-    /// @param r Reset callable.
-    void set_reset(std::function<void()> r) { reset_ = std::move(r); }
-
   private:
     Op op_;
     const bool& skip_update_;
-    std::function<void()> reset_;
 };
 
 } // namespace ATV::cpu::gpw

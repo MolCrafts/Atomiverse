@@ -41,34 +41,4 @@ void collint_collocate_group_idx(const UniformGrid& grid, const GridProduct* pro
 void collint_integrate_group(const UniformGrid& grid, const GridProduct* prods, int n, double mag, double eps,
                              const double* V, double* out_acc, double fixed_radius = -1);
 
-/// @brief True if a and b share collint geometry (same pol table).
-inline bool collint_same_geometry(const GridProduct& a, const GridProduct& b)
-{
-    return a.p == b.p && a.pc[0] == b.pc[0] && a.pc[1] == b.pc[1] && a.pc[2] == b.pc[2] && a.ra[0] == b.ra[0] &&
-           a.ra[1] == b.ra[1] && a.ra[2] == b.ra[2] && a.rb[0] == b.rb[0] && a.rb[1] == b.rb[1] && a.rb[2] == b.rb[2];
-}
-
-/// @brief Stable total order for geometry batching (build_products sorts by this).
-inline bool collint_geom_less(const GridProduct& a, const GridProduct& b)
-{
-    if (a.p != b.p)
-        return a.p < b.p;
-    for (int d = 0; d < 3; ++d)
-    {
-        if (a.pc[d] != b.pc[d])
-            return a.pc[d] < b.pc[d];
-    }
-    for (int d = 0; d < 3; ++d)
-    {
-        if (a.ra[d] != b.ra[d])
-            return a.ra[d] < b.ra[d];
-    }
-    for (int d = 0; d < 3; ++d)
-    {
-        if (a.rb[d] != b.rb[d])
-            return a.rb[d] < b.rb[d];
-    }
-    return false;
-}
-
 } // namespace ATV::cpu::gpw::internal

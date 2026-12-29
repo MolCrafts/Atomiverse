@@ -50,11 +50,6 @@ struct MultiGrid
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids, double progression_factor = 3.0,
                          std::span<const double> subgrid_cutoffs_ry = {}, bool commensurate = false);
 
-/// @brief Assign each basis function to the coarsest level that resolves its
-///        sharpest primitive using rel_cutoff times the Gaussian exponent.
-/// @return level index per basis function, length basis.size().
-std::vector<int> assign_levels(const MultiGrid& mg, const std::vector<GridBasisFunction>& basis, double rel_cutoff);
-
 /// @brief Prolong (interpolate) a coarse-grid field onto the fine grid by
 ///        periodic trilinear interpolation. @p periodic wraps indices.
 std::vector<double> prolong_trilinear(const UniformGrid& coarse, const UniformGrid& fine,
@@ -209,9 +204,8 @@ struct ProductSet
 
 /// @brief Build the geometry-fixed primitive-pair product list (the product-based
 ///        density expansion), assigning each product to the coarsest grid level
-///        whose cutoff resolves its combined exponent p (mirrors `assign_levels`
-///        with the exponent = p). Periodic image pairs are expanded so the
-///        collocated density reproduces the Γ-point cross-image product.
+///        whose cutoff resolves its combined exponent p. Periodic image pairs
+///        are expanded so the collocated density reproduces the Γ-point cross-image product.
 /// @param mg The multigrid (levels finest-first).
 /// @param basis Global contracted-Gaussian basis.
 /// @param L Box lengths [Bohr].

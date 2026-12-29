@@ -18,8 +18,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 
 using namespace ATV;
@@ -44,6 +46,23 @@ cpu::Box cubic_bohr(double a)
     c(2, 2) = a;
     b.set_cell(c);
     return b;
+}
+
+/// Goedecker et al. (1996) Eq. 5: V_loc(G) [Hartree] per atom in the volume
+/// omega [Bohr³]. At G = 0 the divergent -4 pi Z/(Omega G²) is cancelled
+/// against the Ewald and Hartree terms and the finite remainder stays.
+double gth_vloc_gspace(const cpu::gpw::GthPotential& pot, double g, double omega)
+{
+    const double rl = pot.rloc;
+    const double gr2 = g * g * rl * rl;
+    const double env = std::exp(-0.5 * gr2);
+    const auto c = [&](std::size_t i) { return i < pot.cloc.size() ? static_cast<double>(pot.cloc[i]) : 0.0; };
+    const double poly = c(0) + c(1) * (3 - gr2) + c(2) * (15 - 10 * gr2 + gr2 * gr2) +
+                        c(3) * (105 - 105 * gr2 + 21 * gr2 * gr2 - gr2 * gr2 * gr2);
+    const double gauss = std::pow(2 * std::numbers::pi, 1.5) * rl * rl * rl / omega * env * poly;
+    if (g * g < 1e-16)
+        return 2 * std::numbers::pi * pot.zion * rl * rl / omega + gauss;
+    return -4 * std::numbers::pi * pot.zion / (omega * g * g) * env + gauss;
 }
 
 /// Compare the quadrature route against the closed form for one potential.

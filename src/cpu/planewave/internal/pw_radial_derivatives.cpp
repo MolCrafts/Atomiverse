@@ -109,18 +109,6 @@ LocalFourierJet local_from_short_range(LocalFourierJet sr, AccReal z, AccReal g,
 }
 
 template <bool NeedDerivative>
-LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g, AccReal omega)
-{
-    require_nonnegative_finite(g);
-    require_volume(omega);
-    require_local(data);
-    if (g * g < static_cast<AccReal>(1e-16)) // same branch as current operator
-        return local_zero(data, omega);
-    return local_from_short_range(nc_vloc_short_range_jet(data, g, NeedDerivative), static_cast<AccReal>(data.z_val), g,
-                                  omega, NeedDerivative);
-}
-
-template <bool NeedDerivative>
 ProjectorRadialJet projector_radial_transform(const NcPotentialData& data, std::size_t projector, AccReal q)
 {
     require_nonnegative_finite(q);
@@ -185,11 +173,13 @@ LocalFourierJet LocalFourierTable::operator()(AccReal g)
 
 LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g, AccReal omega)
 {
-    return local_fourier_transform<true>(data, g, omega);
-}
-AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g, AccReal omega)
-{
-    return local_fourier_transform<false>(data, g, omega).value;
+    require_nonnegative_finite(g);
+    require_volume(omega);
+    require_local(data);
+    if (g * g < static_cast<AccReal>(1e-16)) // same branch as LocalFourierTable
+        return local_zero(data, omega);
+    return local_from_short_range(nc_vloc_short_range_jet(data, g, true), static_cast<AccReal>(data.z_val), g, omega,
+                                  true);
 }
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data, std::size_t projector, AccReal q)
 {

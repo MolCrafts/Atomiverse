@@ -1149,7 +1149,6 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/rvv10.cpp
             src/cpu/gpw/internal/rvv10_kernel_data.cpp
             src/cpu/gpw/internal/poisson_fft.cpp
-            src/cpu/gpw/internal/hartree_grid.cpp
             src/cpu/gpw/internal/grid_fft.cpp
             src/cpu/gpw/internal/xc_grid_gga.cpp
             src/cpu/gpw/internal/mt_poisson.cpp

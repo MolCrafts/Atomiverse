@@ -31,7 +31,6 @@
 #include "cpu/gpw/internal/thread_width_helpers.h"
 
 using ATV::cpu::electronic::KPoint;
-using ATV::cpu::gpw::assign_levels;
 using ATV::cpu::gpw::build_products;
 using ATV::cpu::gpw::collocate_products;
 using ATV::cpu::gpw::collocate_products_cells;
@@ -373,30 +372,6 @@ TEST(Multigrid, MakeMultigridRejectsInvalidProgressionFactor)
     for (double factor :
          {0.0, 0.5, 1.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
         EXPECT_THROW(make_multigrid(cell, 320.0, 3, factor), std::invalid_argument);
-}
-
-// Sharp Gaussians need the fine level; diffuse ones go coarse.
-TEST(Multigrid, AssignLevelsPutsSharpExponentsFineAndDiffuseCoarse)
-{
-    const double cell[3] = {10.0, 10.0, 10.0};
-    MultiGrid mg = make_multigrid(cell, 320.0, 5);
-    std::vector<GridBasisFunction> basis = {
-        s_gauss(20.0, 5, 5, 5), // sharp -> fine
-        s_gauss(0.1, 5, 5, 5),  // diffuse -> coarse
-    };
-    auto lev = assign_levels(mg, basis, 50.0);
-    EXPECT_EQ(lev[0], 0);      // sharp on the finest
-    EXPECT_GT(lev[1], lev[0]); // diffuse on a coarser level
-}
-
-TEST(Multigrid, AssignLevelsIncludesCp2kCutoffTolerance)
-{
-    const double cell[3] = {8, 8, 8};
-    const auto mg = make_multigrid(cell, 96, 2, 2);
-    const double rel = 24;
-    const auto inside = s_gauss((48 + 1.5e-6) / rel, 4, 4, 4);
-    const auto outside = s_gauss((48 + 2.5e-6) / rel, 4, 4, 4);
-    EXPECT_EQ(assign_levels(mg, {inside, outside}, rel), (std::vector<int>{1, 0}));
 }
 
 TEST(Multigrid, BuildProductsLevelIncludesCp2kCutoffTolerance)

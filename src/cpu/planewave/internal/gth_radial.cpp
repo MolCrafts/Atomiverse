@@ -177,33 +177,4 @@ NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
     return upf;
 }
 
-AccReal gth_vloc_gspace(const gpw::GthPotential& pot, AccReal g, AccReal omega)
-{
-    const auto rl = static_cast<AccReal>(pot.rloc);
-    const auto z = static_cast<AccReal>(pot.zion);
-    const AccReal gr = g * rl;
-    const AccReal gr2 = gr * gr;
-    const AccReal env = std::exp(static_cast<AccReal>(-0.5) * gr2);
-
-    // Gaussian-polynomial part, Goedecker et al. (1996) Eq. 5.
-    auto c = [&](std::size_t i) {
-        return i < pot.cloc.size() ? static_cast<AccReal>(pot.cloc[i]) : static_cast<AccReal>(0);
-    };
-    const AccReal poly = c(0) + c(1) * (static_cast<AccReal>(3) - gr2) +
-                         c(2) * (static_cast<AccReal>(15) - static_cast<AccReal>(10) * gr2 + gr2 * gr2) +
-                         c(3) * (static_cast<AccReal>(105) - static_cast<AccReal>(105) * gr2 +
-                                 static_cast<AccReal>(21) * gr2 * gr2 - gr2 * gr2 * gr2);
-    const AccReal sqrt_8pi3 =
-        std::sqrt(static_cast<AccReal>(8) * std::numbers::pi * std::numbers::pi * std::numbers::pi);
-    const AccReal gauss = sqrt_8pi3 * rl * rl * rl / omega * env * poly;
-
-    if (g * g < static_cast<AccReal>(1e-16))
-    {
-        // G = 0: the divergent -4 pi Z/(Omega G^2) piece is cancelled against
-        // the Ewald / Hartree conventions, leaving the finite remainder.
-        return static_cast<AccReal>(2) * std::numbers::pi * z * rl * rl / omega + gauss;
-    }
-    return -static_cast<AccReal>(4) * std::numbers::pi * z / (omega * g * g) * env + gauss;
-}
-
 } // namespace ATV::cpu::pw::internal
