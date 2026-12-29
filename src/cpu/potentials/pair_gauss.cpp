@@ -61,8 +61,10 @@ PairGauss::PairGauss(const std::map<std::pair<int, int>, std::vector<double>>& c
     if (mix != "geometric" && mix != "arithmetic" && mix != "sixthpower")
         throw std::invalid_argument("gauss mix must be geometric, arithmetic or sixthpower");
     for (double w : special)
+    {
         if (!(w >= 0 && w <= 1))
             throw std::invalid_argument("gauss requires special weights in [0,1]");
+    }
     const auto well = [cutoff](const auto& v) { return Well{v[0], v[1], v.size() == 3 ? v[2] : cutoff}; };
     for (const auto& [key, v] : coeffs)
     {
@@ -75,8 +77,10 @@ PairGauss::PairGauss(const std::map<std::pair<int, int>, std::vector<double>>& c
         width_ = std::max(width_, static_cast<std::size_t>(std::max(i, j)) + 1);
     }
     for (std::size_t i = 0; i < width_; ++i)
+    {
         if (!coeffs.contains({i, i}))
             throw std::invalid_argument("gauss needs a diagonal for every type starting at 0");
+    }
 
     entries_.resize(width_ * width_);
     for (std::size_t i = 0; i < width_; ++i)
@@ -89,7 +93,7 @@ PairGauss::PairGauss(const std::map<std::pair<int, int>, std::vector<double>>& c
                 it = coeffs.find({j, i});
             const auto [a, b, rc] = it == coeffs.end() ? mixed(x, well(coeffs.at({j, j})), mix) : well(it->second);
             const double rc2 = rc * rc;
-            const double force = static_cast<double>(-2.L * a * b);
+            const auto force = static_cast<double>(-2.L * a * b);
             if (!(b > 0 && rc2 > 0 && std::isfinite(rc2) && std::isfinite(force)) || (a != 0 && force == 0))
                 throw std::invalid_argument("gauss squared cutoff or force coefficient out of range");
             entries_[i * width_ + j] =
@@ -123,8 +127,10 @@ void PairGauss::compute(const LaunchContext& ctx)
             throw std::invalid_argument("gauss requires atoms.type_id for typed coefficients");
         types = f.span(kAtom_type).data();
         for (int i = 0; i < f.n_total(); ++i)
+        {
             if (static_cast<std::size_t>(types[i]) >= width_)
                 throw std::invalid_argument("gauss needs coefficients for every atoms.type_id");
+        }
     }
     const double rc2 = pair_cutoff() * pair_cutoff();
     const auto& list = md::PairLoop::covering_list(ctx, rc2, "gauss");
@@ -138,7 +144,7 @@ void PairGauss::compute(const LaunchContext& ctx)
         const double* scales;
         [[nodiscard]] double cutoff_sq() const { return outer; }
         [[nodiscard]] const Entry* row(int i) const { return type ? table + width * type[i] : table; }
-        [[nodiscard]] static bool singular_at_zero(int, int) { return false; }
+        [[nodiscard]] static bool singular_at_zero(int /*unused*/, int /*unused*/) { return false; }
         md::PairTerm term(const Entry* ri, int j, double w, double r2) const
         {
             const auto& e = ri[type ? type[j] : 0];
@@ -147,15 +153,19 @@ void PairGauss::compute(const LaunchContext& ctx)
             const double g = std::exp(-e.decay * r2);
             return {w * e.force * g, w * (e.offset - e.amplitude * g)};
         }
-        md::PairTerm operator()(const Entry* ri, const md::PairSite& p, const md::PairChunk&) const
+        md::PairTerm operator()(const Entry* ri, const md::PairSite& p, const md::PairChunk& /*unused*/) const
         {
             return term(ri, p.j, scales ? scales[p.entry] : 1, p.r2);
         }
     };
     const Kernel kernel{entries_.data(), width_, types, rc2, view.scales};
     if (view.direct)
+    {
         loop_.run(ctx, view.rows, internal::SpecialPairRows::Direct{kernel, special_.topology(f)}).flush_to(ctx);
+    }
     else
+    {
         loop_.run(ctx, view.rows, kernel).flush_to(ctx);
+    }
 }
 } // namespace ATV::cpu
