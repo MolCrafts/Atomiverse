@@ -482,6 +482,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_wall_morse.cpp
         src/cpu/dynamics/berendsen.cpp
         src/cpu/dynamics/fix_csvr.cpp
+        src/cpu/dynamics/temp_rescale.cpp
         src/cpu/dynamics/fix_rattle.cpp
         src/cpu/dynamics/fix_lincs.cpp
         src/cpu/dynamics/fix_setforce.cpp

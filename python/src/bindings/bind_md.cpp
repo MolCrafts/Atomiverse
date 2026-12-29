@@ -93,6 +93,7 @@
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 #include "atomiverse/cpu/dynamics/qeq.h"
+#include "atomiverse/cpu/dynamics/temp_rescale.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
@@ -191,6 +192,7 @@ class MdHandle
     // Declared BEFORE `driver_`: members are destroyed in reverse declaration
     // order, so a borrowed component outlives the driver that references it.
     std::optional<cpu::md::NoseHooverNH> npt_owned_;
+    std::vector<std::unique_ptr<cpu::md::TempRescale>> rescale_owned_;
     std::vector<std::unique_ptr<cpu::md::FixLangevin>> langevin_owned_;
 #ifdef ATV_HAS_IO
     // Borrowed by the driver so `run()` can commit them: after a run returns
@@ -288,6 +290,14 @@ class MdHandle
         require_configurable_("set_deform");
         ATV::python::register_deform<cpu::md::Deform>(driver_, mode, rate, dt, axis);
         unmirrored_.emplace_back("deform");
+    }
+
+    void set_temp_rescale(const cpu::md::TempRescale& bath)
+    {
+        require_configurable_("set_thermostat");
+        rescale_owned_.push_back(std::make_unique<cpu::md::TempRescale>(bath));
+        driver_.set_thermostat_ref(*rescale_owned_.back());
+        unmirrored_.emplace_back("TempRescale");
     }
 
     void set_nvt_sllod_(cpu::md::NvtSllod integrator)
@@ -650,14 +660,14 @@ class MdHandle
 #endif
     }
 
-    /// @brief Fix the ramp span of the Langevin thermostats and the NPT
+    /// @brief Fix the ramp span of the thermostats and the NPT
     ///        `T_stop` ramp to `[nfirst, nlast]` for every trajectory.
     void set_run_span(std::int64_t nfirst, std::int64_t nlast)
     {
         require_configurable_("set_run_span");
-        if (!npt_owned_ && langevin_owned_.empty())
+        if (!npt_owned_ && langevin_owned_.empty() && rescale_owned_.empty())
         {
-            throw std::runtime_error("set_run_span requires a Langevin "
+            throw std::runtime_error("set_run_span requires a TempRescale or Langevin "
                                      "thermostat or a NoseHooverNH "
                                      "integrator");
         }
@@ -667,6 +677,8 @@ class MdHandle
             npt_owned_->set_run_span(nfirst, nlast);
         for (auto& langevin : langevin_owned_)
             langevin->set_run_span(nfirst, nlast);
+        for (auto& bath : rescale_owned_)
+            bath->set_run_span(nfirst, nlast);
         span_fixed_ = true;
     }
 
@@ -681,7 +693,8 @@ class MdHandle
     inline static std::set<const cpu::Bias*> attached_springs_;
     std::vector<const cpu::Bias*> springs_;
 
-    bool span_fixed_ = false; ///< `set_run_span` chose the ramp span
+    bool span_pending_ = false; ///< Only setup has run on this trajectory.
+    bool span_fixed_ = false;   ///< `set_run_span` chose the ramp span
 
     /// @brief One `run()` without the launcher.
     ///
@@ -727,6 +740,15 @@ class MdHandle
 #endif
         cpu::Frame incoming = read_atoms_(*frame);
         std::unique_ptr<cpu::Frame> fresh;
+        if (!span_fixed_ && (!continued || span_pending_))
+        {
+            span_pending_ = n_steps == 0;
+            if (n_steps > 0)
+            {
+                for (auto& bath : rescale_owned_)
+                    bath->set_run_span(0, n_steps);
+            }
+        }
         if (!continued)
         {
             // A new address: the driver tears the previous run down (it
@@ -1429,6 +1451,19 @@ void bind_md(nb::module_& m)
             "timestep (full VelocityVerlet step or outer rRESPA step). dt "
             "applies only if no timestep is published.");
 
+    nb::class_<cpu::md::TempRescale>(
+        m, "TempRescale",
+        "Rescale all velocities every N completed steps outside an inclusive temperature window. "
+        "Set MD.set_run_span before splitting a ramp. Heat removed accumulates in thermostat_energy.")
+        .def(nb::init<BigInt, double, double, double, double>(), nb::arg("every"), nb::arg("T_start"),
+             nb::arg("T_stop"), nb::arg("window"), nb::arg("fraction"),
+             "Targets and window use run temperature units. The positive fraction is dimensionless.")
+        .def_prop_ro("every", &cpu::md::TempRescale::every)
+        .def_prop_ro("T_start", &cpu::md::TempRescale::T_start)
+        .def_prop_ro("T_stop", &cpu::md::TempRescale::T_stop)
+        .def_prop_ro("window", &cpu::md::TempRescale::window)
+        .def_prop_ro("fraction", &cpu::md::TempRescale::fraction);
+
     nb::class_<cpu::task::FixCsvrParams>(m, "CSVR", "Bussi canonical-sampling velocity-rescale thermostat.")
         .def(
             "__init__",
@@ -1905,6 +1940,8 @@ void bind_md(nb::module_& m)
                     cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed, p.types, cpu::task::csvr_bias(p.bias)});
             },
             nb::arg("comp"), "Set the thermostat (CSVR).")
+        .def("set_thermostat", &MdHandle::set_temp_rescale, nb::arg("comp"),
+             "Install a deterministic TempRescale thermostat for a local run.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::Brownian>, nb::arg("comp"),
              nb::keep_alive<1, 2>(), "Borrow a Brownian integrator for a local run.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::NVELimit>, nb::arg("comp"),
@@ -2110,7 +2147,7 @@ void bind_md(nb::module_& m)
         .def(
             "build", [](MdHandle& self) { self.driver().build(); }, "Compile the execution plan.")
         .def("set_run_span", &MdHandle::set_run_span, nb::arg("nfirst"), nb::arg("nlast"),
-             "Fix the Langevin / NoseHooverNH T_stop ramp to [nfirst, "
+             "Fix the TempRescale / Langevin / NoseHooverNH T_stop ramp to [nfirst, "
              "nlast] completed steps for a trajectory of several run() "
              "calls.")
         .def("run", &MdHandle::run, nb::arg("frame"), nb::arg("n_steps"),
