@@ -25,7 +25,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "cpu/dynamics/electrode_registration_helpers.h"
 
-// This file has its own executable so no other suite replaces operator new.
+// This file has its own executable: in atv_tests this operator new would replace that of every
+// suite, and AddressSanitizer would no longer see a new that is released by the wrong delete.
 namespace
 {
 thread_local std::size_t allocations = 0;

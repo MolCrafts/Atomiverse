@@ -8,7 +8,7 @@
 ///            device whether the current positions and cell (reduced by the
 ///            box-corner motion) need a rebuild and sets a conditional node
 ///            whose body is the full Hilbert → CSR → mask pipeline. No host
-///            readback (iron law 10).
+///            readback.
 /// destroy(): frees PairList, graph and buffers.
 
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -280,7 +280,7 @@ void NeighborList::build(const BuildContext& ctx)
     ++s.epoch;
 
     // Publish the pair list to the execution context for downstream pair
-    // mirroring cpu::md::NeighborList.
+    // mirroring cpu::NeighborList.
     ctx.runtime.md.pair_list = &pairs_;
     ctx.runtime.md.neighbor_cutoff = cutoff_;
     ctx.runtime.md.exclusions_baked = false;

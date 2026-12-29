@@ -25,7 +25,7 @@ namespace ATV::cpu::scf
 /// split-occupation density (E_one + E_J + E_x + E_xc + V_nn) [Hartree] —
 /// same functional as UKS at the constrained RO density.
 ///
-/// **Convention (binding):** F_eff uses the same projector assembly as ROHF
+/// **Convention:** F_eff uses the same projector assembly as ROHF
 /// (Guest–Saunders). Total energy is portable; orbital energies are
 /// convention-bound.
 ///

@@ -73,8 +73,7 @@ absent column stays absent (never zero-filled, never a type written as Z).
 `budget_bytes`, `frame_bytes`, `peak_bytes`, `blocked_episodes`,
 `blocked_seconds`). Under the MPI launcher every rank gathers its owned rows
 to rank 0 in tag order (`md::mpi::gather_for_root_io`) and rank 0 alone
-writes. CUDA path — asynchronous but lossless (iron law 10 and its one
-sanctioned exception), through the driver's shared capture buffer (below).
+writes. CUDA path — asynchronous but lossless, through the driver's shared capture buffer (below).
 Open: no multi-GPU path; molpy's own chunk buffer (`flush_every`) sits
 outside the capture budget. The `status` group is written by the engine in
 the spec's reference binding because molcxx has no status door yet.
@@ -109,7 +108,7 @@ write synchronously on the stepping thread and do not use it.
   waits on a condition variable (CUDA: in `before_launch`, before the step is
   enqueued, never inside a graph) while the consumers keep draining;
   consumers never wait on the producer, and nothing is dropped. With space,
-  admission is host counters only (iron law 10's zero-sync fast path). The
+  admission is host counters only. The
   first wait of a run is logged (naming the consumers behind), the run's waits
   are summarised at its end, and the cumulative blocked time, blocking
   episodes and peak occupancy are returned by `Driver::capture_stats()`
@@ -126,7 +125,7 @@ write synchronously on the stepping thread and do not use it.
   `MD::run` / the driver teardown).
 - **Step labels** follow the LAMMPS output convention above for every
   consumer (initial state when on cadence, every k-th completed step, never a
-  step twice; LAMMPS e8c4c278a8). An analysis observer at cadence k therefore
+  step twice). An analysis observer at cadence k therefore
   samples steps 0, k, …, n.
 
 Tests: `tests/cpu/asynchronous/test_capture_buffer.cpp`,

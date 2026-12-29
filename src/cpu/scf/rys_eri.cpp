@@ -5,19 +5,12 @@
 /// dimensions and the horizontal shift, on roots from `native::rys_roots` (see
 /// rys_roots.cpp).
 ///
-/// Design choices:
-///  * Output buffer layout and normalization conventions match the
-///    existing `native::eri_block` so this engine is a drop-in
-///    replacement (callers, tests, and contracted coefficients do not
-///    need to change).
-///  * Shell-level swaps are avoided: we pick `i_base = li >= lj` and
-///    `k_base = lk >= ll` and run the 2D-VRR in the base direction,
-///    then apply HRR in the shift direction.
-///  * Support range: s, p, d, f shells (l ≤ 3) on all four centers;
-///    g shells (l = 4) on the 2-/3-center density-fitting paths, where
-///    the root demand stays within kRysMaxRoots (see rys_eri.h).
-///  * Scalar fast path first; SIMD and BLAS optimisations are layered on top
-///    without changing the public API.
+/// Conventions:
+///  * Output buffer layout and normalization are those of `native::eri_block`.
+///  * No shell-level swaps: the 2D-VRR runs in the direction of the larger angular momentum
+///    (`i_base = li >= lj`, `k_base = lk >= ll`), then HRR shifts to the other.
+///  * Range: s, p, d, f shells (l ≤ 3) on all four centers; g shells (l = 4) on the 2-/3-center
+///    density-fitting paths, where the root demand stays within kRysMaxRoots (see rys_eri.h).
 
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cpu/scf/cart.h"

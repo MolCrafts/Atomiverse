@@ -39,10 +39,11 @@ TEST(Semiempirical, RunKeepsForcesAndOverwritesEnergyAndCharges)
 {
     for_each_method([](auto method) {
         auto frame = qm::make_water();
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz, kAtom_charge})
+        for (int i = 0; i < 3; ++i)
         {
-            for (int i = 0; i < 3; ++i)
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
                 frame.span(key)[i] = 7;
+            frame.span(kAtom_charge)[i] = 7;
         }
         frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = 42;
         method.calc_energy(frame);

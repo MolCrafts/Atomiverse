@@ -49,9 +49,9 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
     /// @param P_target Target hydrostatic pressure [style
     ///                 pressure](`+trace (σ)/(3V)`, positive ⇔ compressive).
     ///                 The run's pressure unit (metal: bar, real: atm).
-    /// @param tau_T Thermostat coupling time [fs].
-    /// @param tau_P Barostat coupling time [fs].
-    /// @param dt       Timestep [fs].
+    /// @param tau_T Thermostat coupling time [run time units].
+    /// @param tau_P Barostat coupling time [run time units].
+    /// @param dt       Timestep [run time units].
     /// @param W_cell   Optional barostat mass \(W\) [eV·fs²], > 0. When
     ///                 absent, the MTK mass \((N_f+3)\,kT\,\tau_P^2\).
     ParrinelloRahmanNPT(double T_target, double P_target, double tau_T, double tau_P, double dt,
@@ -76,7 +76,7 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
     [[nodiscard]] bool requires_system_stress() const override { return true; }
     [[nodiscard]] std::string name() const override { return "parrinello_rahman_npt"; }
     [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
-    /// @brief Published nuclear timestep [fs] (the constructor `dt`).
+    /// @brief Published nuclear timestep [run time units] (the constructor `dt`).
     [[nodiscard]] double timestep() const override { return dt_; }
 
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
@@ -89,10 +89,8 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
-    /// @brief Live strain-rate tensor \(\dot{\varepsilon}\) [1/fs] (diagnostic).
+    /// @brief Live strain-rate tensor \(\dot{\varepsilon}\) [1 / run time unit] (diagnostic).
     [[nodiscard]] const Mat3& strain_rate() const { return eps_dot_; }
-    /// @brief Alias of @ref strain_rate.
-    [[nodiscard]] const Mat3& cell_velocity() const { return eps_dot_; }
 
   private:
     double nktv2p_ = 1.0; ///< The run's nktv2p (pressure → energy/volume).
@@ -119,7 +117,7 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
     std::vector<double> eta_t_;
     std::vector<double> eta_b_dot_;
     std::vector<double> eta_b_;
-    /// @brief Symmetric strain-rate tensor [1/fs].
+    /// @brief Symmetric strain-rate tensor [1 / run time unit].
     Mat3 eps_dot_{};
 
     double KE_global_ = 0.0;

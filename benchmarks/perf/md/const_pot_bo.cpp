@@ -11,6 +11,6 @@
 #include <chrono>
 
 namespace backend = ATV::cpu;
-using PlateList = ATV::cpu::md::NeighborList<>;
+using PlateList = ATV::cpu::NeighborList<>;
 constexpr auto plate_backend = atv_perf::Backend::cpu;
 #include "const_pot_bo.h"

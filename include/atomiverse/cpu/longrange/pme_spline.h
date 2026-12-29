@@ -3,7 +3,7 @@
 ///        spreading (no Frame / Component / MPI / FFT engine).
 ///
 /// Smooth PME of Essmann et al., *J. Chem. Phys.* **103**, 8577 (1995).
-/// DOI: 10.1063/1.470117 — cardinal B-spline weights (`fill_bspline` appendix),
+/// DOI: 10.1063/1.470117 — cardinal B-spline weights (appendix),
 /// Euler spline moduli, FFT-friendly grid sizing, and Q-grid charge spreading.
 /// Units: positions [Å], charges [e], fractional coords dimensionless.
 #pragma once
@@ -27,8 +27,7 @@ namespace ATV::longrange
 /// @brief Cardinal B-spline weights and derivatives on the n-point stencil.
 ///
 /// For fractional offset @p frac ∈ [0, 1), fills @p theta[k] = M_n(frac+k) and
-/// @p dtheta[k] = dM_n/d(frac) at frac+k, k = 0..n−1. Canonical Essmann/Amber
-/// `fill_bspline` (J. Chem. Phys. 103, 8577 (1995), appendix).
+/// @p dtheta[k] = dM_n/d(frac) at frac+k, k = 0..n−1 (J. Chem. Phys. 103, 8577 (1995), appendix).
 ///
 /// @param frac   Fractional offset in [0, 1).
 /// @param n      B-spline order, ≥ 3 (the recursion seeds order 2 and

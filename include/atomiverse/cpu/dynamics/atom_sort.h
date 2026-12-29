@@ -108,15 +108,9 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize);
 /// when there are no ghosts (serial). Zeroing `n_ghost` without invalidating
 /// the swap table makes CommBrick layout checks fail.
 ///
-/// A reorder invalidates every cached row index in the process, and the two
-/// places that hold them are the DD's `tag_to_local` and the **Frame's own tag
-/// index**. Those are not the same lifetime: the Frame index is published even
-/// when no decomposition exists, and a component that resolves tags per step
-/// (`FixSettle`) reads it, not the DD's. So the Frame side is republished
-/// unconditionally — an early return on `dd == nullptr` left it naming the
-/// pre-sort rows, which is silent corruption rather than a failure. (No
-/// in-tree pipeline reaches here with a null `dd` today; that is exactly why
-/// it would not have been noticed.)
+/// A reorder invalidates every cached row index: the decomposition's `tag_to_local` and the Frame's own
+/// tag index. The Frame index also exists without a decomposition, and a component that resolves
+/// tags per step (`FixSettle`) reads it, so it is republished also when `dd` is null.
 ///
 /// Runtime invokes this after exchange and sorting, immediately before borders
 /// reconstructs the communicator's send lists. A direct caller can supply its

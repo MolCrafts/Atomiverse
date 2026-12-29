@@ -60,7 +60,7 @@ ATV_COMPONENT("thermostat.nose-hoover", kLiquid, backend::md::NoseHoover{1.0, 0.
 ATV_COMPONENT("thermostat.langevin", kLiquid, backend::md::FixLangevin{1.0, 1.0, 0.2, 0.002, 5});
 ATV_COMPONENT("thermostat.csvr", kLiquid, backend::md::FixCSVR{1.0, 0.2, 0.002, 5});
 
-// Optimizers. The step suits CUDA, where CG and L-BFGS take it as it is; the CPU searches along the line.
+// Optimizers
 ATV_COMPONENT("optimizer.fire", kCrystal, backend::minimizer::FIRE{});
-ATV_COMPONENT("optimizer.cg", kCrystal, backend::minimizer::CG{1e-4});
-ATV_COMPONENT("optimizer.lbfgs", kCrystal, backend::minimizer::LBFGS{5, 1e-4});
+ATV_COMPONENT("optimizer.cg", kCrystal, backend::minimizer::CG{});
+ATV_COMPONENT("optimizer.lbfgs", kCrystal, backend::minimizer::LBFGS{});

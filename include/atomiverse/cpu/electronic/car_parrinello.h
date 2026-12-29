@@ -42,6 +42,7 @@ class CarParrinello : public cpu::GPW, public cpu::TimestepConsumer
 
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return true; }
+    bool timestep_in_femtoseconds() const override { return method_.timestep_in_femtoseconds(); }
     void set_timestep(double dt_fs) override { method_.set_timestep(dt_fs); }
 
     void build(const cpu::BuildContext& ctx) override { method_.build(ctx); }

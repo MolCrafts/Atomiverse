@@ -2,24 +2,11 @@
 /// @brief cpu::md::NVT — canonical-ensemble setup that bundles velocity-Verlet
 ///        integration with a selectable thermostat.
 ///
-/// One call, `sim.set_nvt(cpu::md::NVT(dt, T, tau))`,
-/// configures the canonical ensemble; no separate `set_integrator` +
-/// `set_thermostat` is needed.
+/// `sim.set_nvt(cpu::md::NVT(dt, T, tau))` configures the canonical ensemble in one call.
 ///
-/// `NVT` is a configuration carrier, not a component: `MD::set_nvt` expands it
-/// into the existing `VelocityVerlet` integrator + the chosen thermostat
-/// (`NoseHoover` or `FixCSVR`), each registered with its own validated phase
-/// bindings. This is deliberate — a single bundled component cannot reproduce
-/// Nose-Hoover's operator splitting (its thermostat half-steps bind to BOTH
-/// `initial_integrate` and `final_integrate` at order +100, interleaved with
-/// the integrator at order 0; a lone component sees only the phase, not the
-/// order, so it cannot drive integrator-then-thermostat within one phase).
-/// Composing the proven components keeps each thermostat's physics exactly as
-/// validated standalone.
-///
-/// @note `NVT` holds both thermostat choices under one abstraction; the
-/// standalone `VelocityVerlet` / `NoseHoover` / `FixCSVR` components plus the
-/// `set_integrator` + `set_thermostat` model remain available.
+/// `NVT` is a configuration, not a component: `MD::set_nvt` expands it into `VelocityVerlet` and the
+/// chosen thermostat (`NoseHoover` or `FixCSVR`), each with its own phase bindings. The same
+/// components can be registered one by one with `set_integrator` and `set_thermostat`.
 #pragma once
 
 #include <cmath>
@@ -51,16 +38,17 @@ class NVT
     };
 
     /// @brief Constant-temperature setup.
-    /// @param dt Timestep [fs].
+    /// @param dt Timestep [run time units].
     /// @param T Target temperature [K], also the start of a ramp.
-    /// @param tau Coupling time [fs].
+    /// @param tau Coupling time [run time units].
     /// @param thermostat Thermostat kind.
     /// @param seed Random seed of CSVR. Nosé–Hoover draws no numbers.
     NVT(double dt, double T, double tau, Thermostat thermostat = Thermostat::CSVR, std::uint32_t seed = 0)
         : dt_(dt), T_(T), tau_(tau), thermostat_(thermostat), seed_(seed)
     {
         if (!(dt > 0.0) || !std::isfinite(dt) || !(T > 0.0) || !std::isfinite(T) || !(tau > 0.0) || !std::isfinite(tau))
-            throw std::invalid_argument("NVT: dt [fs], T [K] and tau [fs] must be finite and > 0");
+            throw std::invalid_argument(
+                "NVT: dt [run time units], T [K] and tau [run time units] must be finite and > 0");
     }
 
     /// @brief Move the target linearly from `T` to `T_stop` over the MD steps
@@ -77,11 +65,11 @@ class NVT
         ramp_ = Ramp{T_stop, first, last};
     }
 
-    [[nodiscard]] double dt() const noexcept { return dt_; }                         ///< Timestep [fs].
-    [[nodiscard]] double T() const noexcept { return T_; }                           ///< Target temperature [K].
-    [[nodiscard]] double tau() const noexcept { return tau_; }                       ///< Coupling time [fs].
-    [[nodiscard]] Thermostat thermostat() const noexcept { return thermostat_; }     ///< Thermostat kind.
-    [[nodiscard]] std::uint32_t seed() const noexcept { return seed_; }              ///< Random seed of CSVR.
+    [[nodiscard]] double dt() const noexcept { return dt_; }                     ///< Timestep [run time units].
+    [[nodiscard]] double T() const noexcept { return T_; }                       ///< Target temperature [K].
+    [[nodiscard]] double tau() const noexcept { return tau_; }                   ///< Coupling time [run time units].
+    [[nodiscard]] Thermostat thermostat() const noexcept { return thermostat_; } ///< Thermostat kind.
+    [[nodiscard]] std::uint32_t seed() const noexcept { return seed_; }          ///< Random seed of CSVR.
     [[nodiscard]] const std::optional<Ramp>& ramp() const noexcept { return ramp_; } ///< Temperature ramp, if any.
 
   private:

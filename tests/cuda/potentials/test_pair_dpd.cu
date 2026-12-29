@@ -37,7 +37,7 @@ TEST(PairDpd, DestroyRestoresSinglePointNoiseScale)
     {
         cpu::Evaluate cpu_eval;
         cuda::Evaluate gpu_eval;
-        cpu_eval.set_neighbor(cpu::md::NeighborList<>{3, 0.3});
+        cpu_eval.set_neighbor(cpu::NeighborList<>{3, 0.3});
         gpu_eval.set_neighbor(cuda::NeighborList{3, 0.3});
         cpu_eval.set_evaluator_ref(host);
         gpu_eval.set_evaluator_ref(device);
@@ -144,14 +144,14 @@ TEST(PairDpd, LaunchPreservesSmallForceAfterThermostatCancellation)
     auto b = a;
     cpu::PairDpd host_pair{25, 4.5, 1, 2.5, 0.005, 37291};
     cuda::PairDpd device_pair{25, 4.5, 1, 2.5, 0.005, 37291};
-    // At this draw the old single-word deposit lost over 1e-9 of Fz.
+    // At this draw a single-word deposit loses over 1e-9 of Fz.
     host_pair.set_step(25126);
     device_pair.set_step(25126);
     cpu::Evaluate host;
     cuda::Evaluate device;
     host.set_units("lj");
     device.set_units("lj");
-    host.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
+    host.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
     device.set_neighbor(cuda::NeighborList{2.5, 0.3});
     host.set_evaluator_ref(host_pair);
     device.set_evaluator_ref(device_pair);
@@ -195,7 +195,7 @@ TEST(PairDpd, LaunchMatchesCpuAcrossPartialTile)
     cuda::Evaluate device;
     host.set_units("metal");
     device.set_units("metal");
-    host.set_neighbor(cpu::md::NeighborList<>{3, 0.3});
+    host.set_neighbor(cpu::NeighborList<>{3, 0.3});
     device.set_neighbor(cuda::NeighborList{3, 0.3});
     // A restarted stream must retain the high bits of its step offset.
     constexpr BigInt origin = (BigInt{1} << 32) + 17;

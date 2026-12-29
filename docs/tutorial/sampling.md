@@ -1,9 +1,9 @@
 # Sampling and Free Energy
 
-Tutorial twin of the [Sampling roadmap](../roadmap/sampling.md).
+Status tables: [Sampling roadmap](../roadmap/sampling.md).
 
-Monte Carlo and enhanced sampling share the same Frame currency as MD, but
-the loop topology differs: MC proposes a trial and accepts or rejects; bias
+Monte Carlo and enhanced sampling use the same Frame as MD, but
+the loop differs: MC proposes a trial and accepts or rejects; bias
 methods reshape the effective free-energy surface along collective variables.
 
 ## What problem this solves
@@ -13,7 +13,7 @@ laboratory timescales. Sampling methods either change the ensemble (GCMC,
 REMD) or add a history-dependent or windowed bias (umbrella, metadynamics)
 and reconstruct the unbiased free energy afterwards (WHAM, TI).
 
-## Roadmap spine
+## Status by topic
 
 | Topic | Roadmap |
 | ----- | ------- |
@@ -21,7 +21,7 @@ and reconstruct the unbiased free energy afterwards (WHAM, TI).
 | Umbrella, metaD, REMD | [Sampling §2](../roadmap/sampling.md#2-enhanced-sampling) |
 | TI, WHAM, Widom | [Sampling §3](../roadmap/sampling.md#3-free-energy) |
 
-Related pedagogy: [Statistical ensembles](ch11-ensembles.md) (thermodynamic
+Related chapters: [Statistical ensembles](ch11-ensembles.md) (thermodynamic
 contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 
 ## Practice pointers
@@ -31,8 +31,9 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
   the run lifecycle and uses `set_event` and `set_selector` for continuous-time sampling.
 - Bias: `DistanceCV` / `AngleCV` / `DihedralCV` + `HarmonicBias` or
   `Metadynamics` / `Metadynamics1D`.
-- Regression reports: [method catalog](methods/catalog.md) (search `umbrella`,
-  `metad`, `wham`, `gcmc`, `remd`).
+- Recorded comparisons: the
+  [`mc`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc) and
+  [`sampling`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling) records.
 
 ## Deposit hills on a tagged distance
 

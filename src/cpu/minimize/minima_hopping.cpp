@@ -253,19 +253,6 @@ void require_matching_velocities(const Frame& frame, const Frame& direction)
         throw std::invalid_argument("Expected nonzero relative velocity");
 }
 
-// Open axes need positive lengths for halo setup. Size the bin grid
-// from coordinate spans without translating atoms or creating images.
-// CellList clamps outlying rows to edge bins and checks raw distances.
-void enclose(Frame& frame, double padding)
-{
-    auto extent = [&](auto key) {
-        const auto* q = frame.span(key).data();
-        const auto [lo, hi] = std::minmax_element(q, q + frame.nlocal());
-        return *hi - *lo + 2 * padding;
-    };
-    frame.box = Box(Mat3::diagonal(extent(kAtom_x), extent(kAtom_y), extent(kAtom_z)), {false, false, false});
-}
-
 // Velocities without net momentum: those of direction, or drawn at a common
 // temperature. kinetic is their total energy in run units.
 template <class Draw>
@@ -355,17 +342,6 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> 
         require_matching_velocities(frame, direction);
     }
     Frame initial(frame);
-    if (initial.box.volume() == 0)
-    {
-        for (auto* component : local_.plan().components())
-        {
-            if (auto* neighbors = component->neighbor_provider())
-            {
-                enclose(initial, neighbors->supported_cutoff());
-                break;
-            }
-        }
-    }
     local_.run(initial, iterations_);
     policy_.converged = local_.converged();
     last_steps_ = 0;
@@ -401,7 +377,6 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> 
         if (decide_outcome_(trial, step, context) == Outcome::Commit)
             snapshots.promote(std::move(trial), policy_.improved);
     }
-    snapshots.best.box = frame.box;
     frame = std::move(snapshots.best);
     return accepted();
 }

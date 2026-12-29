@@ -1,16 +1,11 @@
 /// @file cpu/frame/box.h
 /// @brief cpu::Box -- canonical simulation cell + min-image + wrap.
 ///
-/// Single source of truth for cell data and periodic-boundary helpers on
-/// the CPU backend. Lives in the `frame/` pillar because it is part of the
-/// Frame's physical `box` region and is consumed across method domains.
+/// The simulation cell and the periodic-boundary helpers of the CPU backend.
 ///
-/// **Hot-path discipline.** Box stores fundamental cell data
-/// (`Mat3 cell_`) plus a per-step-immutable cache (`Mat3 inv_cell_`,
-/// per-axis `inv_L`, face heights and reduced lattice). The cache is refreshed
-/// exactly when a mutation method is called (`set_cell`, `scale_*`),
-/// which is at most once per MD step under NPT. No allocation, no
-/// indirection in any inline method.
+/// Box stores the cell (`Mat3 cell_`) and quantities derived from it (`Mat3 inv_cell_`, per-axis
+/// `inv_L`, face heights, reduced lattice). These are refreshed only when a mutation method
+/// (`set_cell`, `scale_*`) is called. The inline methods do not allocate.
 ///
 /// Cell columns are lattice vectors: Cartesian r = H * fractional s.
 /// Orthogonal cells retain an inline scalar fast path. General triclinic

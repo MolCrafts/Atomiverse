@@ -36,10 +36,9 @@ struct HessianResult
     ///        for the numerical-Hessian link.
     std::string units = "eV/Angstrom^2";
 
-    // ── Vibrational-frequency link (phase4-vibrations-02) ──────────────
+    // ── Vibrational frequencies ──────────────
     //
-    // Populated by `cpu::vib::HessianDiagonalizer` after `cpu::vib::MassWeighting`
-    // has mass-weighted the Hessian. Empty until the frequency link runs.
+    // Populated by `cpu::vib::HessianDiagonalizer`; empty before.
 
     /// @brief Vibrational wavenumbers [cm^-1], length `3N-6` (nonlinear)
     ///        or `3N-5` (linear), ascending — and EMPTY for a single atom,
@@ -61,18 +60,18 @@ struct HessianResult
     ///        first-order saddle point.
     int n_imaginary = 0;
 
-    /// @brief True when `_get_rotor_type` classified the molecule as
+    /// @brief True when `HessianDiagonalizer` classified the molecule as
     ///        linear (`3N-5` vibrational modes), false for a regular
     ///        nonlinear rotor (`3N-6` modes).
     bool is_linear = false;
 
-    // ── Dipole derivatives / IR intensities (hf-parity-04) ─────────────
+    // ── Dipole derivatives / IR intensities ─────────────
     //
     // The atomic polar tensor (APT) ∂μ_a/∂R_x, populated by the analytic
     // gradient method (scf::Hessian<RHF>) alongside the Hessian, reusing the CPHF
     // density response. IR intensities per normal mode follow by projecting
     // this tensor onto `normal_modes`. Empty for the finite-difference
-    // vib::Hessian driver (which never solves CPHF).
+    // vib::Hessian driver.
 
     /// @brief Atomic polar tensor ∂μ_a/∂R_x, shape `[3N, 3]` in atomic units
     ///        (e·Bohr per Bohr = e). Row `x = 3·atom + axis` is the nuclear
@@ -81,19 +80,15 @@ struct HessianResult
     ///        derivative). Empty unless produced by the analytic Hessian.
     xt::xtensor<double, 2> dipole_derivatives;
 
-    // ── Thermochemistry link (phase4-vibrations-03) ────────────────────
+    // ── Thermochemistry ────────────────────
     //
     // Populated by `cpu::vib::Thermochem` during the `thermochem` pass. All
-    // quantities are reported in Hartree (Eh) / Eh/K. Zero until the
-    // thermochemistry link runs, and zero for good on the
-    // `Hessian::run_from_cartesian` path, which never runs that pass.
+    // quantities are reported in Hartree (Eh) / Eh/K. Zero on the
+    // `Hessian::run_from_cartesian` path, which does not run that pass.
     //
-    // THE ELECTRONIC ENERGY E0 IS CARRIED AS ZERO (`thermochem.cpp`): this
-    // driver never adds the potential energy of the equilibrium geometry.
-    // `u_tot`, `h_tot` and `g_tot` are therefore the THERMAL parts of U, H
-    // and G, not absolute energies — add your own E0 [Hartree] for those.
-    // One visible consequence: `g_tot` and `g_thermal` are identically the
-    // same number.
+    // The electronic energy E0 is not included: `u_tot`, `h_tot` and `g_tot` are the thermal parts
+    // of U, H
+    // and G. Add E0 [Hartree] for absolute values. `g_tot` equals `g_thermal`.
 
     /// @brief Harmonic zero-point energy `ZPE = 0.5 R_Eh sum_i theta_i`
     ///        [Hartree]. Imaginary modes are excluded from the sum.

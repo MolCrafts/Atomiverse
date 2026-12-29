@@ -1,24 +1,12 @@
 /// @file python/src/bindings/owned_buffer.h
-/// @brief The one allocate → copy → capsule → release primitive every numpy
-///        array these bindings hand back is built from.
+/// @brief The primitive that every numpy array returned by these bindings is built from.
 ///
-/// Nothing the engine holds may be aliased into Python: an engine buffer is
-/// either reused by the next solve (`AM1Result::forces_ev_a`), overwritten by
-/// the next `run()` (`HessianResult`), a temporary (`GradientResult::forces`),
-/// or a live working frame that keeps evolving (`cpu::mc` columns). So every
-/// array crossing the boundary is a *copy* whose buffer numpy owns: allocate,
-/// copy element by element, attach an `nb::capsule` — the owner object,
-/// a raw pointer plus the function that frees it, which numpy keeps alive as
-/// the array's base — and release the temporary owner to it. The buffer's
-/// lifetime then follows the array and nothing in the engine has to outlive
-/// the call.
+/// No engine buffer may be aliased into Python: it is reused by the next solve
+/// (`AM1Result::forces_ev_a`), overwritten by the next `run()` (`HessianResult`), a temporary
+/// (`GradientResult::forces`) or a live working frame (`cpu::mc` columns). Every array is a copy whose
+/// buffer numpy owns through an `nb::capsule`, so the engine need not outlive the call.
 ///
-/// That four-step sequence is what lives here, once. It is deliberately below
-/// `force_array.h` (the typed `(n_atoms, 3)` [eV/Å] force currency) and
-/// `result_array.h` (dense 1-D/2-D double results): those headers carry the
-/// semantics — element type, shape, units, size checks — and this one carries
-/// none. It is also the only one of the three usable for a non-`double`
-/// element, which is what `bind_mc.cpp`'s `uint32` identity columns need.
+/// `force_array.h` and `result_array.h` add element type, shape, units and size checks.
 #pragma once
 
 #include <nanobind/ndarray.h>

@@ -78,6 +78,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -252,23 +253,27 @@ void build_STVpp(const std::vector<GpwAtom>& atoms, const std::vector<GridBasisF
 // Γ UKS final payload: dual eigen_from_device (uks-payload-device) — no host
 // diagonalize_fock re-diag of Ha/Hb.
 
-/// @brief ⟨S²⟩ from boundary-downloaded α/β MO coefficients (payload only).
-double spin_contamination_s2(const RealMatrix& Ca, const RealMatrix& Cb, const RealMatrix& S, int n_alpha, int n_beta)
+/// @brief ⟨S²⟩ from boundary-downloaded α/β MO coefficients (payload only),
+///        real at Γ and complex at a k point.
+template <class Matrix>
+double spin_contamination_s2(const Matrix& Ca, const Matrix& Cb, const Matrix& S, int n_alpha, int n_beta)
 {
     const double sz = 0.5 * static_cast<double>(n_alpha - n_beta);
     double ov = 0.0;
     if (n_alpha > 0 && n_beta > 0)
     {
-        const RealMatrix Ca_occ = xt::view(Ca, xt::all(), xt::range(0, n_alpha));
-        const RealMatrix Cb_occ = xt::view(Cb, xt::all(), xt::range(0, n_beta));
-        const RealMatrix Sab = xt::linalg::dot(xt::transpose(Ca_occ), xt::linalg::dot(S, Cb_occ));
+        Matrix Ca_occ = xt::view(Ca, xt::all(), xt::range(0, n_alpha));
+        if constexpr (std::is_same_v<Matrix, cpu::gpw::internal::CplxMatrix>)
+        {
+            for (auto& c : Ca_occ)
+                c = std::conj(c);
+        }
+        const Matrix Cb_occ = xt::view(Cb, xt::all(), xt::range(0, n_beta));
+        const Matrix Sab = xt::linalg::dot(xt::transpose(Ca_occ), xt::linalg::dot(S, Cb_occ));
         for (int i = 0; i < n_alpha; ++i)
         {
             for (int j = 0; j < n_beta; ++j)
-            {
-                const double s = Sab(i, j);
-                ov += s * s;
-            }
+                ov += std::norm(Sab(i, j));
         }
     }
     return sz * (sz + 1.0) + static_cast<double>(n_beta) - ov;
@@ -452,7 +457,7 @@ class EnergyWorkspace
         result.e_loc_sr = host.potential;
         result.e_es = host.electrostatic;
         result.e_xc = host.xc;
-        result.e_total = host.total;
+        result.energy_ha = host.total;
     }
 };
 
@@ -1105,7 +1110,7 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
     metrics_ = host.metrics;
     if (window)
         window->finish();
-    result_.iters = static_cast<int>(host.completed);
+    result_.iterations = static_cast<int>(host.completed);
     this->publish_verdict_(host.decision);
     result_.converged = this->converged();
 }
@@ -1465,6 +1470,10 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
     {
         store_spin(kdiis_beta, occ_beta, fine.d_veff_b(), res.eps_k_beta, res.C_k_beta, res.C_occ_k_beta, res.P_k_beta,
                    workspace.accepted_P_k_beta);
+        res.s2 = 0.0;
+        for (std::size_t k = 0; k < S_k.size(); ++k)
+            res.s2 +=
+                res.k_weights[k] * spin_contamination_s2(res.C_k[k], res.C_k_beta[k], S_k[k], occ_alpha, occ_beta);
     }
     return res;
 }
@@ -1692,7 +1701,7 @@ GpwResult& GpwDft::calc_energy(cpu::Frame& frame, const RealMatrix* guess_C, con
         });
     }
     standalone_(frame, guess_C, guess_P, guess_P_beta, nullptr, nullptr);
-    frame.meta.get(kEnergy) = result_.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = result_.energy_ha * units::kHartreeInEv;
     return result_;
 }
 GpwResult& GpwDft::calc_forces(cpu::Frame& frame)
@@ -1713,7 +1722,7 @@ GpwResult& GpwDft::calc_forces(cpu::Frame& frame)
         fy[i] = force[i][1] * units::kHartreePerBohrInEvPerAngstrom;
         fz[i] = force[i][2] * units::kHartreePerBohrInEvPerAngstrom;
     }
-    frame.meta.get(kEnergy) = result_.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = result_.energy_ha * units::kHartreeInEv;
     return result_;
 }
 std::array<double, 6> GpwDft::calc_stress(cpu::Frame& frame)
@@ -1732,7 +1741,7 @@ std::array<double, 6> GpwDft::calc_stress(cpu::Frame& frame)
     }
     std::array<double, 6> sigma{};
     standalone_(frame, nullptr, nullptr, nullptr, nullptr, &sigma);
-    frame.meta.get(kEnergy) = result_.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = result_.energy_ha * units::kHartreeInEv;
     auto& virial = frame.meta.get(kStress);
     for (std::size_t k = 0; k < 6; ++k)
         virial[k] = sigma[k] * frame.box.volume();
@@ -1766,7 +1775,7 @@ void GpwDft::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
     }
     this->destroy_borrowed_(ctx, frame);
 }
-int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
+BigInt GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget)
 {
     if (!loop_ || !this->borrowed_backend_ || ctx.exec.backend != this->borrowed_backend_ ||
         this->borrowed_frame_ != &frame)
@@ -1782,12 +1791,12 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget
     built_ = true;
     const bool resident = uses_resident_forces();
     std::array<double, 6> sigma{};
-    solve_(assembly, workspace, nullptr, nullptr, nullptr, ctx, frame, budget, nullptr,
+    solve_(assembly, workspace, nullptr, nullptr, nullptr, ctx, frame, ATV::detail::iteration_cap(budget), nullptr,
            resident && ctx.exec.forces_requested ? &frame : nullptr,
            resident && ctx.exec.stress_requested ? &sigma : nullptr);
     if (!result_.converged)
     {
-        throw std::runtime_error("cuda::gpw::GpwDft: SCF did not converge in " + std::to_string(result_.iters) +
+        throw std::runtime_error("cuda::gpw::GpwDft: SCF did not converge in " + std::to_string(result_.iterations) +
                                  " iterations — a nested evaluation requires a converged SCF. "
                                  "Raise max_iter or adjust the mixing settings");
     }
@@ -1796,12 +1805,12 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget
     if (ctx.exec.forces_requested && !resident)
         forces_from_state_(assembly.geometry, result_, workspace, stream, &frame);
     ScalarPublication value{};
-    value.energy = result_.e_total * units::kHartreeInEv;
+    value.energy = result_.energy_ha * units::kHartreeInEv;
     for (int k = 0; k < 6; ++k)
         value.virial[k] = sigma[k] * units::kHartreePerBohr3InEvPerAngstrom3 * geometry.box.volume();
     accumulate_scalars<<<1, 1, 0, stream>>>(frame.scalars, value, ctx.exec.stress_requested);
     check_cuda(cudaGetLastError(), "publish nested GPW scalars");
-    return result_.iters;
+    return result_.iterations;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): set-up, loop and payload in the order they run; the loop's phases borrow every buffer
@@ -2019,7 +2028,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
             download_hamiltonian(d_Ha, d_Hb);
             result_.S = S;
             result_.converged = true;
-            result_.iters = 0;
+            result_.iterations = 0;
             return result_;
         }
 
@@ -2136,7 +2145,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
         download_hamiltonian(d_H_work);
         result_.S = S;
         result_.converged = true;
-        result_.iters = 0;
+        result_.iterations = 0;
         return result_;
     }
 

@@ -2,12 +2,8 @@
 /// @brief cuda::minimizer::SteepestDescent — steepest-descent Optimizer
 ///        component.
 ///
-/// `SteepestDescent` is an `Optimizer`-role component that moves atoms
-/// along the force (negative gradient) direction each iteration:
-/// `x += alpha * f / m * ftm2v`. It is hot-swappable: it plugs into the
-/// single `cuda::minimizer::Minimize` driver exactly as the CPU
-/// `cpu::minimizer::LBFGS` / `CG` Optimizer components plug into
-/// `cpu::minimizer::Minimize`.
+/// An `Optimizer`-role component of `cuda::minimizer::Minimize` that moves atoms along the force
+/// (negative gradient) direction each iteration: `x += alpha * f / m * ftm2v`.
 ///
 /// Phase sequence per iteration (driven by `cuda::minimizer::Minimize`):
 ///   search_direction (SD step) -> line_search -> force ->
@@ -16,17 +12,11 @@
 /// The driver evaluates the starting forces before the first move. A finite
 /// step can raise the energy and is never rolled back.
 ///
-/// ## It measures, it does not decide
+/// ## Metrics
 ///
-/// At `convergence_check` it runs the shared `ConvCheck` reduction and PUBLISHES the
-/// force + energy metrics into `ctx.runtime.loop.metrics`, where the loop's
-/// `cuda::Criterion`s judge them. It keeps no previous geometry (the step is applied
-/// in place, with nothing to roll back to), so it measures **no displacement** and says
-/// so — `has_displacement = false` — and `cuda::ForceConverged` then simply leaves the
-/// two displacement criteria out of its test rather than guessing.
-///
-/// A component that published nothing would be worse than useless here: the handler
-/// would read an all-zero `ConvergenceMetrics` and declare an untouched system converged.
+/// At `convergence_check` it runs the shared `ConvCheck` reduction and publishes the force and energy
+/// metrics into `ctx.runtime.loop.metrics` for the `cuda::Criterion`. It keeps no previous geometry, so
+/// it sets `has_displacement = false` and `cuda::ForceConverged` skips the two displacement criteria.
 ///
 /// @see cuda::minimizer::Minimize for the driver that owns the loop
 /// @see cuda/driver/criterion.cuh for the handler that judges the metrics
@@ -94,7 +84,7 @@ class SteepestDescent : public cuda::Optimizer
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Step-size parameter.
-    /// @return alpha [fs].
+    /// @return alpha [run time units].
     [[nodiscard]] double alpha() const { return alpha_; }
 
     /// @brief Max force magnitude at the latest convergence check [eV/Angstrom].

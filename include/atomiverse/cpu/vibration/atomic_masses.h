@@ -1,21 +1,11 @@
 /// @file cpu/vibration/atomic_masses.h
 /// @brief IUPAC-2013 standard atomic weights for vibrational analysis.
 ///
-/// Isotope-averaged standard atomic weights. A mass mismatch shifts every
-/// frequency (`nu ~ m^(-1/2)`) — using 12.000 for carbon costs ~0.7 cm^-1 at
-/// 1500 cm^-1 — so the exact IUPAC-2013 values are mandatory.
+/// Isotope-averaged. A mass error shifts every frequency (`nu ~ m^(-1/2)`): 12.000 for carbon costs
+/// ~0.7 cm^-1 at 1500 cm^-1.
 ///
-/// The table is keyed by atomic number `Z`. `mass_amu(Z)` throws on an
-/// unsupported element rather than returning a fallback, per the
-/// project's no-fallback convention.
-///
-/// Both lookups throw `std::invalid_argument`, not `std::out_of_range`: `Z`
-/// is a *value* the caller supplied that this table cannot honour, not an
-/// index into a container the caller may probe. The distinction is load-
-/// bearing at the Python boundary, where the binding maps `invalid_argument` to
-/// `ValueError` (a bad argument) and `out_of_range` to `IndexError` (a bad
-/// subscript) — a frame carrying an unsupported element must surface as the
-/// former.
+/// The table is keyed by atomic number `Z`. Both lookups throw `std::invalid_argument` (`ValueError` in
+/// Python) on an unsupported element.
 #pragma once
 
 #include <stdexcept>

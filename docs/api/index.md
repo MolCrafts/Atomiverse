@@ -56,7 +56,7 @@ use; each has a CUDA counterpart under `cuda/` with the same name):
 
 - [`cpu::md::MD`](dynamics.md)
 - [`cpu::md::VelocityVerlet`](dynamics.md)
-- [`cpu::md::NeighborList`](dynamics.md)
+- [`cpu::NeighborList`](dynamics.md)
 - [`cpu::PairLJCut`](dynamics.md)
 - [`cpu::minimizer::Minimize`](dynamics.md) + `LBFGS` / `CG`
 
@@ -80,7 +80,7 @@ Start with these CPU headers:
 - [`gradient_result.h` — GradientResult (the `calc_forces()` return)](electronic.md)
 - [`XCType`](electronic.md)
 - [`cpu::pw::PW`](electronic.md) — plane-wave DFT
-- [`cpu::gpw::GpwDft`](electronic.md) — GPW DFT: a `Driver<gpw::Phase>` node with Frame `run` / `forces` / `stress`; mount the method directly for Born–Oppenheimer work. [`GPWEvaluator`](electronic.md) remains for electronic propagators and unmigrated callers.
+- [`cpu::gpw::GpwDft`](electronic.md) — GPW DFT with `calc_energy` / `calc_forces` / `calc_stress`; mount the method directly for Born–Oppenheimer work. [`GPWEvaluator`](electronic.md) wraps it for the electronic propagators.
 - [`cpu::semiempirical::AM1` / `RM1`](electronic.md) — NDDO
 - [`cpu::semiempirical::DFTB2`](electronic.md) (also `DFTB0`, `DFTB3`) — SCC-DFTB on in-tree Slater-Koster tables
 - [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding, energy + analytic forces (H/C/N/O, plus F for `GFN2`)
@@ -101,17 +101,14 @@ The [independent consumer example](https://github.com/MolCrafts/Atomiverse/tree/
 uses only installed headers and `find_package(Atomiverse CONFIG REQUIRED
 COMPONENTS HF EVALUATE)`. Rho/sigma are supported for CPU molecular KS;
 tau/Laplacian, custom hybrid operators, second-order response kernels and CUDA
-callbacks require further implementation. No new Driver or per-plugin enum
-member is needed.
+callbacks are not supported.
 
 ### Run SCF workflows on the CUDA backend
 
 CUDA SCF presents the same public shape as CPU —
 `cuda::scf::RHF{basis}.calc_energy(frame)` / `.calc_forces(frame)` and
 `cuda::scf::UHF{basis, n_alpha, n_beta, charge}.calc_energy(frame)` / `.calc_forces(frame)`,
-`Frame` in and out. The iteration is `cuda::Driver<scf::Phase>` (`fock`,
-`mix`, `diagonalize`, `density`, `check`). `set_evaluator` mounts that
-driver in one Plan slot. See the [HF roadmap](../roadmap/hartree-fock.md)
+`Frame` in and out. `set_evaluator` mounts the method in one Plan slot. See the [HF roadmap](../roadmap/hartree-fock.md)
 for basis and gradient coverage. See also
 [Switching backends](../user-guide/backend-switching.md). Start with these
 headers:

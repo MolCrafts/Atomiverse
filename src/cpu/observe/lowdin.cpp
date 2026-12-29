@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -163,12 +164,16 @@ std::vector<double> internal::LowdinAnalysis::populations(const Frame& frame, co
     {
         const ShellBlock& blk = blocks[static_cast<std::size_t>(b)];
         int atom = -1;
+        const auto same = [](double center, double stored) {
+            // The Frame may hold the coordinate in single precision.
+            constexpr double kRounding = std::numeric_limits<StorageReal>::epsilon();
+            return std::abs(center - stored) < kCenterTol + kRounding * std::abs(stored);
+        };
         for (int A = 0; A < natm; ++A)
         {
             const double pos[3] = {x[A] * units::kAngstromInBohr, y[A] * units::kAngstromInBohr,
                                    z[A] * units::kAngstromInBohr};
-            if (std::abs(blk.center[0] - pos[0]) < kCenterTol && std::abs(blk.center[1] - pos[1]) < kCenterTol &&
-                std::abs(blk.center[2] - pos[2]) < kCenterTol)
+            if (same(blk.center[0], pos[0]) && same(blk.center[1], pos[1]) && same(blk.center[2], pos[2]))
             {
                 atom = A;
                 break;

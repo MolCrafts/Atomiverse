@@ -1683,7 +1683,7 @@ void GFN2::launch(const LaunchContext& ctx)
     const auto out = solve(ctx);
     set_energy_ev_(out.energy_eh * units::kHartreeInEv);
     scc_residual_ = out.residual;
-    scc_iterations_ = out.iterations;
+    mutable_scc_iterations_() = out.iterations;
     mutable_charges_() = output_.q;
     accept_results_(f);
     f.meta.get(kEnergy) += energy_ev_();

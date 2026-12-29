@@ -151,9 +151,9 @@ eigenproblem grows as its cube. A handful of orbitals is already thousands of
 determinants; a real molecule is astronomically out of reach. Atomiverse
 therefore caps `FCI::calc_energy` at a hard TINY limit ($n_\text{mo} \le 14$,
 $N_\text{det} \le 2000$) and throws past it. Its job is to be *exactly right*
-on toy systems, as the golden yardstick that validates MP2 today and coupled
-cluster tomorrow — the same role Szabo & Ostlund's hand-worked H2 table plays
-in the textbook. For correlation at scale, use DFT (above) or MP2. This is
+on toy systems, as the golden yardstick for MP2 and coupled
+cluster — the same role Szabo & Ostlund's hand-worked H2 table plays
+in the textbook. For correlation at scale, use DFT or MP2. This is
 Knowles & Handy's determinant-driven FCI in its simplest dense form, with no
 Davidson/direct-CI machinery, deliberately: correctness over scale.
 
@@ -179,8 +179,8 @@ majority of ground-state structures, energies, and forces — and for every
 gradient-driven workflow in this manual (AIMD, geometry optimization,
 vibrations) — DFT is the method of choice.
 
-On top of the SCF reference, Atomiverse also implements two **wavefunction**
-correlation methods as post-SCF steps on the concrete method:
+This chapter uses two **wavefunction** correlation methods that run after the
+SCF:
 
 - **Closed-shell MP2** — `MP2{rhf}.calc_energy(frame)` returns an `MP2Result` with the
   second-order correlation energy from the `(ia|jb)` MO integral block built by
@@ -188,53 +188,32 @@ correlation methods as post-SCF steps on the concrete method:
   E_corr = −0.03554565 Ha → E_MP2 = −74.99856879 Ha. `test_mp2_spin_scaling`
   in `python/tests/test_hf_bindings.py` checks these energies.
 - **Exact tiny full CI** — `FCI{rhf}.calc_energy(frame)` gives the *exact*
-  in-basis energy for a handful of orbitals (the "Exact correlation in a finite
-  basis" section below); for H₂/STO-3G, E_FCI = −1.1372702 Ha.
+  in-basis energy for a handful of orbitals (see
+  [Full configuration interaction](#full-configuration-interaction)); for H₂/STO-3G, E_FCI = −1.1372702 Ha.
 
-What remains out of scope is the expensive tail of the hierarchy: **no coupled
-cluster, no multi-reference, no large-scale (Davidson/direct) CI**. If your
-science *requires* CCSD(T)-quality correlation or a genuine multi-reference
-treatment at production scale, Atomiverse is not the right tool today — but MP2
-and full CI give you honest wavefunction reference points to calibrate against.
+`CCSD` with (T), `CC2`, `SelectedCI`, `CASCI`, `CASSCF` and `NEVPT2` take the
+SCF object in the same way; see [Scope and references](#scope-and-references).
 
 ## Post-SCF evaluation
 
-It is worth seeing where a correlation method fits, because the answer
-reinforces the architectural through-line of the whole manual — and because
-`mp2()` and `fci()` occupy exactly this slot.
-
-A post-Hartree-Fock method is not a new kind of loop. It is a **post-SCF
+A post-Hartree-Fock method is not a new kind of outer loop. It is a **post-SCF
 step**: it consumes the *converged* output of an SCF solve — the occupied and
 virtual molecular orbitals, their orbital energies, and the two-electron
-integrals transformed into the MO basis — and returns a correlation energy (and,
-in principle, a correlated density and gradient).
+integrals transformed into the MO basis — and returns a correlation energy.
 
-In Atomiverse's vocabulary that is not a new `Driver` at all. The Gaussian SCF
-engine already exposes exactly the inputs such a method needs:
+`MP2` and `FCI` are separate types that take the SCF method, not members of it:
 
-- `cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G}; MP2{rhf}.calc_energy(frame);` (or `FCI{rhf}.calc_energy(frame)`) drives a fresh
-  SCF with the dense two-electron (ERI) tensor materialized in the method's
-  private workspace — the same integrals CUDA `RHF` evaluates on the device.
-- `rhf.calc_energy(frame)` puts the orbitals and their energies on
-  `rhf.determinant()` and the total energy on `rhf.energy()`.
+```cpp
+cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+cpu::scf::MP2Result mp2 = cpu::scf::MP2{rhf}.calc_energy(frame); // also writes kEnergy [eV]
+cpu::scf::FCIResult fci = cpu::scf::FCI{rhf}.calc_energy(frame); // kEnergy stays the SCF energy
+// mp2.e_corr, fci.e_fci, fci.e_corr [Hartree]; rhf.energy() is the SCF energy
+```
 
-A correlation method would therefore be a component that **reads the SCF result
-and writes a corrected energy into typed `frame.meta`** — architecturally an
-*evaluator that runs after the SCF evaluator*, in the same slot pattern that
-[Trajectory Analysis](ch13-observables.md)'s observers occupy after the integrator. It
-would reuse the existing integral engine rather than introduce a parallel one,
-exactly as the hybrid-gradient routine in [Hybrid Functionals](ch06-hybrid-dft.md) reuses
-the ERI machinery. "One loop, many physics" extends cleanly to "one SCF result,
-many post-processings" — and `mp2()` / `fci()` are exactly that: post-SCF
-members of the concrete method that read the converged `SlaterDeterminant` and
-return a correlation energy, in the same family as `calc_forces()`, registered in
-no Plan. Both throw `std::invalid_argument` when the SCF reference did not
-converge — a correlation correction on top of a non-stationary mean field is
+Each call first runs the SCF at the geometry of the Frame. Both throw
+`std::invalid_argument` when that SCF did not converge — a correlation
+correction on top of a non-stationary mean field is
 meaningless, and there is no fallback.
-
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
 
 ## Reference results
 
@@ -256,35 +235,6 @@ before using it as a validation target.
 
 FCI in STO-3G is the **exact** non-relativistic energy inside that two-function
 space — the gold reference for how much correlation RHF misses on H₂.
-
-Every electronic-structure method in the previous chapters — Hartree-Fock
-([Hartree–Fock Theory](ch02-rhf.md), [Open-Shell Systems](ch03-open-shell.md)) and Kohn-Sham DFT
-([Density Functional Theory](ch05-kohn-sham-dft.md), [Hybrid Functionals](ch06-hybrid-dft.md)) — is a **mean-field**
-theory. Each electron moves in the *average* field of all the others. That
-averaging is what makes the SCF loop tractable, and it is also its central
-approximation: real electrons avoid each other instantaneously, and mean-field
-theory does not fully capture that avoidance.
-
-This chapter explains what mean-field theories miss, sketches the hierarchy of
-methods built to recover it, and then puts two of them to work: Atomiverse
-implements **closed-shell MP2** (`MP2{rhf}.calc_energy(frame)`) and an **exact tiny full
-CI** (`FCI{rhf}.calc_energy(frame)`) as post-SCF steps on the concrete method. Both require a
-converged SCF reference and return a correlation energy — real, runnable, and
-validated against reference values. What remains out of scope is the expensive
-tail of the hierarchy: coupled cluster, multi-reference, and large-scale CI. DFT
-([Hybrid Functionals](ch06-hybrid-dft.md)) stays the engine's affordable workhorse for
-correlation at production scale; MP2 and full CI are the wavefunction reference
-points that let you *measure* it.
-
-You will learn:
-
-1. **The concept** of electron correlation and the correlation energy.
-2. **The hierarchy** — MP2, configuration interaction, coupled cluster — and the
-   cost-versus-accuracy trade that orders them.
-3. **What Atomiverse provides today**: DFT for production, plus MP2 and tiny full
-   CI as the implemented wavefunction reference methods.
-4. **Where correlation lives** in the Driver/Component architecture — as post-SCF
-   pure functions, reinforcing the same pattern the rest of the book teaches.
 
 ## Scope and references
 

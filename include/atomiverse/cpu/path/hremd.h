@@ -21,23 +21,17 @@ namespace ATV::cpu::path
 /// @brief Hamiltonian REMD: outer exchange loop + per-replica MD programs.
 ///
 /// Exchange uses the fixed-T Hamiltonian criterion with dual energy
-/// evaluation U_i(x_j), U_j(x_i) on adjacent λ pairs. Sibling of `Remd`
-/// (temperature ladder); does not replace it.
+/// evaluation U_i(x_j), U_j(x_i) on adjacent λ pairs. `Remd` is the temperature ladder.
 ///
-/// ## Every replica is thermostatted, and that is not optional
+/// ## Thermostat
 ///
 /// The exchange test
 /// `P = min(1, exp[−β((U_i(x_j) + U_j(x_i)) − (U_i(x_i) + U_j(x_j)))])`
-/// is the Metropolis rule for swapping configurations between two systems that
-/// are each sampling the **canonical** ensemble at the same β with different
-/// Hamiltonians. Replicas integrated at constant energy sample nothing of the
-/// sort: each holds whatever energy its initial velocity draw gave it, β is a
-/// constant rather than a property of a distribution, and the acceptance ratio
-/// measures nothing. This is the same defect `Remd` carried — see its class
-/// comment — and it is worth stating twice because the two ladders fail
-/// identically and silently, with a plausible-looking acceptance ratio.
+/// is the Metropolis rule for swapping configurations between two systems that each sample the
+/// **canonical** ensemble at the same β with different Hamiltonians. It is meaningless for replicas at
+/// constant energy.
 ///
-/// So `HRemd` attaches a CSVR thermostat (Bussi–Donadio–Parrinello, *J. Chem.
+/// `HRemd` therefore attaches a CSVR thermostat (Bussi–Donadio–Parrinello, *J. Chem.
 /// Phys.* **126**, 014101 (2007)) at `temperature` to every replica;
 /// `set_thermostat_tau` sets its coupling time.
 class HRemd
@@ -50,7 +44,7 @@ class HRemd
     /// @param steps_per_exchange Nested MD steps between exchanges (≥ 1).
     /// @param seed Master RNG seed.
     explicit HRemd(std::vector<double> lambdas, double temperature = 300.0, double dt = 1.0,
-                   int steps_per_exchange = 10, std::uint64_t seed = 1);
+                   BigInt steps_per_exchange = 10, std::uint64_t seed = 1);
 
     /// @brief Choose the unit style of every replica program (default lj). The
     ///        temperatures, `dt` and the exchange test are in this style.
@@ -72,7 +66,7 @@ class HRemd
     /// @return MD timestep [style time].
     [[nodiscard]] double dt() const { return dt_; }
     /// @return MD steps between exchange rounds.
-    [[nodiscard]] int steps_per_exchange() const { return steps_per_exchange_; }
+    [[nodiscard]] BigInt steps_per_exchange() const { return steps_per_exchange_; }
     /// @return Master seed.
     [[nodiscard]] std::uint64_t seed() const { return seed_; }
     /// @return CSVR coupling time [style time].
@@ -113,7 +107,7 @@ class HRemd
     std::vector<double> lambdas_;
     double temperature_;
     double dt_;
-    int steps_per_exchange_;
+    BigInt steps_per_exchange_;
     std::uint64_t seed_;
     double thermostat_tau_ = 100.0;
     units::UnitSystem units_ = units::UnitSystem::lj();

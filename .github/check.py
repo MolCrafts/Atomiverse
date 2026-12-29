@@ -146,6 +146,16 @@ def tool_path(env: dict[str, str]) -> dict[str, str]:
     return env
 
 
+def share_rust(tree: Path) -> Path:
+    """Compile the Rust side of molpy once for all build trees: its sources are the same (molpy_cache)."""
+    tree.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix" and not (tree / "cargo").exists():
+        shared = molpy_cache() / "cargo"
+        shared.mkdir(parents=True, exist_ok=True)
+        (tree / "cargo").symlink_to(shared)
+    return tree
+
+
 built: set[str] = set()
 
 
@@ -163,10 +173,11 @@ def configuration(kind: str) -> dict[str, str]:
     from atomiverse.cli.config import PRODUCT_MODULES, InstallConfig
     from atomiverse.cli.source import resolve_source
 
+    real = "float" if kind == "float" else "double"
     modules = {name: name not in ("cuda", "hip") or name == kind for name in PRODUCT_MODULES}
     config = InstallConfig(
         modules=modules,
-        options={"mpi": False, "real_storage": "double", "real_work": "double", "id_size": "bigbig"},
+        options={"mpi": False, "real_storage": real, "real_work": real, "id_size": "bigbig"},
         unbound={
             "ATV_BUILD_ANALYSIS": "ON",
             "ATV_BUILD_IO": "ON",
@@ -183,6 +194,8 @@ def configuration(kind: str) -> dict[str, str]:
             "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
             "BLA_VENDOR": "OpenBLAS",
             "CMAKE_CXX_COMPILER_LAUNCHER": shutil.which("ccache") or "",
+            # Every commit links the module and the benchmarks again: the revision is in them.
+            "CMAKE_LINKER_TYPE": "LLD" if platform.system() == "Linux" and shutil.which("ld.lld") else "DEFAULT",
             "Rust_TOOLCHAIN": rust(),
             "CORROSION_TOOLS_RUST_TOOLCHAIN": rust(),
         },
@@ -208,12 +221,14 @@ def native(kind: str = "cpu") -> Path:
     defines = configuration(kind)
     from atomiverse.cli.build import build_env, build_wheel_command
 
+    share_rust(build / "cmake")
     shutil.rmtree(build / "dist", ignore_errors=True)
     command = build_wheel_command(ROOT / "python", build, defines, python=str(PYTHON))
     run(*command, env=tool_path(build_env(jobs())))
     wheel = only(build / "dist", "atomiverse-*.whl")
     ships(wheel, "py.typed", "_atomiverse.pyi")
     install(wheel)
+    built.clear()  # the environment holds one wheel
     built.add(kind)
     return build / "cmake"
 
@@ -330,9 +345,12 @@ def check_tidy_diff() -> None:
     )
     head = os.environ.get("PRE_COMMIT_TO_REF") or "HEAD"
     changed = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=d", base, head]
-    # What the CPU build compiles, and the headers that stand on their own. ``master`` reads every file.
-    skipped = [":!*cuda/*", ":!*basis_data/*", ":!*lebedev_data.h", ":!examples/*", ":!app/*", ":!*portable/*"]
-    skipped += [":!src/cpu/xc/wb97m/*", ":!benchmarks/*.h", ":!tests/cpu/xc/oracle/*", ":!tests/mpi/*"]
+    # What the CPU build compiles, and the headers that stand on their own.
+    skipped = [":!benchmarks/*.h"]  # each needs what its includer defines
+    # Other builds compile them.
+    skipped += [":!*cuda/*", ":!*portable/*", ":!examples/extensions/*", ":!tests/cpu/xc/oracle/*", ":!tests/mpi/*"]
+    # Published tables, and generated kernels that their includer configures with macros.
+    skipped += [":!*basis_data/*", ":!*lebedev_data.h", ":!src/cpu/xc/wb97m/*"]
     names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
     if not names:
         return
@@ -348,7 +366,7 @@ def check_tidy_diff() -> None:
 
 def cpp_build(kind: str, **extra: str) -> Path:
     """Compile the C++ library and its unit tests, without the Python package."""
-    tree = WORK / kind / "cmake"
+    tree = share_rust(WORK / kind / "cmake")
     off = dict.fromkeys(("ATV_BUILD_PYTHON", "ATV_BUILD_EXAMPLES", "ATV_BUILD_BENCHMARKS"), "OFF")
     defines = configuration(kind) | off | extra
     options = [f"-D{name}={value}" for name, value in defines.items()]
@@ -362,7 +380,7 @@ def check_sanitize() -> None:
     tree = cpp_build("sanitize", ATV_SANITIZE="address,undefined", ATV_TEST_TIMEOUT_SECONDS="120")
     # A test asks for more memory than there is; like malloc, AddressSanitizer must answer with a null pointer.
     os.environ["ASAN_OPTIONS"] = "allocator_may_return_null=1"
-    ctest(tree, "-LE", "mpi|regression|cuda", timeout="120")
+    ctest(tree, "-LE", "mpi|cuda", timeout="120")
 
 
 def check_mpi() -> None:
@@ -393,7 +411,7 @@ def check_cpp() -> None:
     if skipped := examples - compiled(tree):
         sys.exit(f"the build leaves out {', '.join(sorted(skipped))}")
     build_extensions(tree)
-    ctest(tree, "-LE", "mpi|regression|cuda")
+    ctest(tree, "-LE", "mpi|cuda")
 
 
 def check_python() -> None:
@@ -406,6 +424,11 @@ def check_regressions() -> None:
     """The laws of physics, end to end (regressions/README.md)."""
     native()
     run(PYTHON, "-m", "pytest", "regressions", "-q")
+
+
+def check_float() -> None:
+    """Everything compiles with single-precision atom columns; the tests have tolerances for double."""
+    native("float")
 
 
 def check_docs() -> None:

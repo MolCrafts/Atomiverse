@@ -173,44 +173,24 @@ The reference fragments below illustrate several controls, not instructions
 to combine them into one run. Choose the ensemble from the physical question
 before choosing the corresponding software components.
 
-## Setup fragments
-
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
-
-```molplot preset="molplot" theme="auto" width="100%" aspect="16:10"
-mark: {type: line, point: true}
-data:
-  values:
-    - {step: 0, E: -9.622484}
-    - {step: 200, E: -9.622481}
-    - {step: 400, E: -9.622482}
-    - {step: 600, E: -9.622480}
-    - {step: 800, E: -9.622481}
-    - {step: 1000, E: -9.622481}
-encoding:
-  x: {field: step, type: quantitative, title: Step}
-  y: {field: E, type: quantitative, title: "E_total (eV)", scale: {zero: false}}
-```
-
 ## Control components
 
 There is no `NVTDriver` or `NPTDriver`. The ensemble is assembled from
-components attached to the one `cpu::md::MD` driver, each tagged by its
-structural `role()`:
+components attached to the one `cpu::md::MD` driver, each of its own kind:
 
-| component | role | what it does |
+| component | kind | what it does |
 |---|---|---|
 | `VelocityVerlet` | Integrator | symplectic time stepping (the NVE core) |
 | `NoseHoover` | Thermostat | deterministic single-chain canonical thermostat |
 | `FixLangevin` | Thermostat | stochastic friction + random kick (also writes Force) |
 | `FixCSVR` | Thermostat | Bussi stochastic velocity rescaling (canonical, with a conserved quantity) |
+| `Berendsen` | Thermostat | weak coupling; for equilibration, not canonical |
 | `Barostat` | Barostat | Berendsen isotropic pressure coupling |
 | `NoseHooverNH` | Integrator | MTK integrator that *is* thermostat + barostat + integration in one |
+| `ParrinelloRahmanNPT` | Integrator | the same with a full cell matrix, so the cell may shear |
 
-The role tag is what the driver validates against: `cpu::md::MD` requires
-*something* that produces forces and *an* integrator, and it schedules each
-component at the LAMMPS-style phase its physics belongs to (thermostat
+`cpu::md::MD` requires *something* that produces forces and *an* integrator,
+and it schedules each component at the phase its physics belongs to (thermostat
 half-steps interleave with the velocity-Verlet kicks; the Berendsen barostat
 runs at `end_of_step` after the global reductions). You compose the ensemble;
 the driver sequences it.
@@ -218,9 +198,9 @@ the driver sequences it.
 One consequence worth stating up front: **most thermostats need a separate
 integrator.** `NoseHoover`, `FixLangevin`, and `FixCSVR` each thermostat an
 existing NVE trajectory, so you pair them with `VelocityVerlet`.
-`NoseHooverNH` is the exception — it subsumes integration, thermostat, and
-barostat into one Trotter splitting, so it *replaces* `VelocityVerlet` and is
-registered as the integrator.
+`NoseHooverNH` and `ParrinelloRahmanNPT` are the exceptions — they hold
+integration, thermostat and barostat in one Trotter splitting, so they *replace*
+`VelocityVerlet` and are registered as the integrator.
 
 ## Ensemble configurations
 
@@ -231,6 +211,10 @@ The categorical setters on `cpu::md::MD` are the primary API:
 own — `InitVelocity` below, for instance — is bound with the explicit
 `sim.on(phase).add(component, order)`. There is no bare `sim.add(...)`: the
 phase is always either implied by a setter or written out.
+
+Every number is in the unit style of the run. The default is the reduced `lj`
+style. The NVE and NVT snippets use `metal` (eV, Å, ps, K), the pressure
+snippets `real` (kcal/mol, Å, fs, K, atm).
 
 ### NVE — the baseline
 
@@ -243,11 +227,12 @@ using namespace ATV;
 auto frame = make_fcc_argon(4, /*a=*/5.32);   // 256 Ar atoms, Å
 
 cpu::md::MD sim;
+sim.set_units("metal");                       // eV, Å, ps, K, bar
 sim.on(md::Phase::initial_integrate)
    .add(cpu::md::InitVelocity{100.0, /*seed=*/42u}, /*order=*/-999);
 sim.set_evaluator(cpu::PairLJCut{/*eps=*/0.0104, /*sigma=*/3.4, /*cutoff=*/6.8});
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt=*/4.0});
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.004});
 sim.set_thermo(100);
 sim.build();
 sim.run(frame, 10000);
@@ -256,21 +241,21 @@ sim.run(frame, 10000);
 ### NVT with Nosé-Hoover — canonical, deterministic
 
 Add a `NoseHoover` thermostat via `set_thermostat`. Its constructor is
-`(T_start, tau_T, dt)`: the target temperature (K), the coupling time
-constant (fs) (LAMMPS `Tdamp` — how quickly the bath responds), and the time
-step (fs).
+`(T_start, tau_T, dt)`: the target temperature, the coupling time
+constant (LAMMPS `Tdamp` — how quickly the bath responds), and the time
+step.
 
 ```cpp
-sim.set_integrator(cpu::md::VelocityVerlet{4.0});
-sim.set_thermostat(cpu::md::NoseHoover{/*T=*/100.0, /*tau_T=*/200.0, /*dt=*/4.0});
+sim.set_integrator(cpu::md::VelocityVerlet{0.004});
+sim.set_thermostat(cpu::md::NoseHoover{/*T=*/100.0, /*tau_T=*/0.2, /*dt=*/0.004});
 ```
 
 Nosé–Hoover couples motion to a deterministic auxiliary variable whose
-evolution responds to a kinetic-energy deviation from the target. The
-inherited interface describes an extended-energy diagnostic through
-`frame.meta.get(kConserved)`. Check its definition and time-step dependence
-for the selected implementation. A small drift is not proof of canonical
-sampling or adequate exploration of configuration space.
+evolution responds to a kinetic-energy deviation from the target. This
+single-chain thermostat publishes no conserved quantity. For Nosé–Hoover chains
+with an extended energy in `frame.meta.get(kConserved)`, use `NoseHooverNH` with
+`tau_P = 0`. A small drift is not proof of canonical sampling or adequate
+exploration of configuration space.
 
 Deterministic control avoids explicit random forcing, but it does not
 guarantee an unperturbed vibrational spectrum or bitwise agreement across
@@ -281,7 +266,7 @@ A linear temperature ramp — anneal from `T_start` to `T_stop` over a run — i
 opt-in through one setter, mirroring LAMMPS `fix nvt temp Tstart Tstop`:
 
 ```cpp
-auto nh = cpu::md::NoseHoover{300.0, 200.0, 4.0};
+auto nh = cpu::md::NoseHoover{300.0, 0.2, 0.004};
 nh.set_ramp(/*T_stop=*/100.0, /*nfirst=*/0, /*nlast=*/10000);
 sim.set_thermostat(std::move(nh));
 ```
@@ -296,9 +281,9 @@ rescaling — it carries a conserved quantity (accumulated in
 `frame.meta.get(kConserved)`), so it genuinely samples the canonical ensemble.
 
 ```cpp
-sim.set_integrator(cpu::md::VelocityVerlet{4.0});
-sim.set_thermostat(cpu::md::FixCSVR{/*T=*/100.0, /*tau=*/100.0,
-                                    /*dt=*/4.0, /*seed=*/12345u});
+sim.set_integrator(cpu::md::VelocityVerlet{0.004});
+sim.set_thermostat(cpu::md::FixCSVR{/*T=*/100.0, /*tau=*/0.1,
+                                    /*dt=*/0.004, /*seed=*/12345u});
 ```
 
 **Groups and streaming velocity.** `FixCSVR(T, tau, dt, seed, types, bias)`
@@ -314,8 +299,8 @@ and draws the same random numbers.
 
 ```cpp
 using ATV::md::TemperatureBias;
-sim.set_thermostat(cpu::md::FixCSVR{420.0, 100.0, 1.0, 11u, {19}, TemperatureBias::Com});
-sim.set_thermostat(cpu::md::FixCSVR{420.0, 100.0, 1.0, 12u, {13, 14, 15, 16, 17}, TemperatureBias::Com});
+sim.set_thermostat(cpu::md::FixCSVR{420.0, 0.1, 0.001, 11u, {19}, TemperatureBias::Com});
+sim.set_thermostat(cpu::md::FixCSVR{420.0, 0.1, 0.001, 12u, {13, 14, 15, 16, 17}, TemperatureBias::Com});
 ```
 
 CSVR provides a canonical velocity-rescaling scheme. Even if the rescaling
@@ -333,9 +318,9 @@ fluctuation-dissipation theorem. Note the **five** arguments: pass
 temperature with `set_run_span`).
 
 ```cpp
-sim.set_integrator(cpu::md::VelocityVerlet{4.0});
+sim.set_integrator(cpu::md::VelocityVerlet{0.004});
 sim.set_thermostat(cpu::md::FixLangevin{/*T_start=*/100.0, /*T_stop=*/std::nullopt,
-                                        /*damp=*/100.0, /*dt=*/4.0,
+                                        /*damp=*/0.1, /*dt=*/0.004,
                                         /*seed=*/0xDEADBEEFu});
 ```
 
@@ -345,8 +330,8 @@ Langevin run (free diffusion in a box, no pair potential at all) still
 satisfies the driver's "something must produce forces" check. Pick Langevin
 when you want trajectories from different seeds to be *independent* canonical
 samples — useful for free-energy estimators or for hopping out of metastable
-wells. The three stochastic-vs-deterministic thermostats are mutually
-exclusive; attach exactly one.
+wells. Attach one thermostat per group of atoms: `set_thermostat` appends, and
+the driver does not refuse a second one.
 
 ### NPT — thermostat plus barostat
 
@@ -374,14 +359,13 @@ statistics, prefer the MTK integrator below.
 
 `NoseHooverNH` is a Martyna-Tobias-Klein integrator that fuses velocity
 integration, an M-chain Nosé-Hoover thermostat, and an NHC barostat into one
-symplectic Trotter step. It **replaces** `VelocityVerlet` / `NoseHoover` /
-`Barostat` and is set as the *integrator*. Its parameters are plain
-constructor arguments — there is no `Config` bag:
+Trotter step. It **replaces** `VelocityVerlet` / `NoseHoover` /
+`Barostat` and is set as the *integrator*:
 
 ```cpp
 sim.set_units("real");                    // kcal/mol, Å, fs, K, atm
 sim.set_evaluator(cpu::PairLJCut{0.2381, 3.4, 6.8});
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
 sim.set_integrator(cpu::md::NoseHooverNH{
     /*T_target*/ 100.0,
     /*tau_T*/ 200.0,
@@ -392,9 +376,10 @@ sim.set_thermo(100);
 ```
 
 The first five constructor arguments (`T_target`, `tau_T`, `P_target`, `tau_P`,
-`dt`) are required; the rest default sensibly (`drag = 0`, `mtchain = mpchain =
+`dt`) are required. `tau_T = 0` turns the thermostat off (NPH) and `tau_P = 0`
+the barostat (NVT). The rest have defaults (`drag = 0`, `mtchain = mpchain =
 3`, `couple_axis = {true,true,true}` for isotropic coupling, no `T_stop` and so
-no ramp). Like the Berendsen barostat it declares
+no ramp). With the barostat on it declares
 `requires_system_stress()`. It writes the full MTK
 extended Hamiltonian to `frame.meta.get(kConserved)` — the flat trace of *that*
 quantity is the rigorous correctness check for an NPT run. Pass `couple_axis`
@@ -407,7 +392,7 @@ For the common canonical case, `set_nvt` bundles integrator + thermostat into
 one call, mirroring LAMMPS `fix nvt`:
 
 ```cpp
-sim.set_nvt(cpu::md::NVT(/*dt=*/4.0, /*T=*/100.0, /*tau=*/100.0,
+sim.set_nvt(cpu::md::NVT(/*dt=*/0.004, /*T=*/100.0, /*tau=*/0.1,   // metal: ps
                          cpu::md::NVT::Thermostat::CSVR, /*seed=*/12345u));
 ```
 
@@ -421,13 +406,15 @@ bindings — exactly the two explicit calls, so it composes with `set_evaluator`
 Every ensemble in this chapter was built on classical `PairLJCut` forces, but
 nothing in the thermostat or barostat touches the force *source*. Replace the
 pair potential with an `RHF` on the force phase and every line about
-temperature and pressure control stays exactly as written — that is **ab
-initio molecular dynamics in the canonical or isothermal-isobaric ensemble**:
+temperature control stays exactly as written — that is **ab
+initio molecular dynamics in the canonical ensemble**. Pressure control needs an
+electronic evaluator that writes a stress:
 
 ```cpp
 cpu::md::MD aimd;
-aimd.set_integrator(cpu::md::VelocityVerlet{0.5});
-aimd.set_thermostat(cpu::md::NoseHoover{300.0, 100.0, 0.5});   // NVT, unchanged
+aimd.set_units("metal");                                       // eV, Å, ps, K
+aimd.set_integrator(cpu::md::VelocityVerlet{0.0005});          // 0.5 fs
+aimd.set_thermostat(cpu::md::NoseHoover{300.0, 0.1, 0.0005});  // NVT, unchanged
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.set_predictor(3);
 aimd.on(md::Phase::force).add(std::move(rhf));                 // quantum forces
@@ -438,14 +425,8 @@ aimd.run(frame, n_steps);
 The thermostat does not know, and does not care, whether the forces it is
 regulating came from a Lennard-Jones cutoff or a converged Kohn-Sham
 calculation. This is the same "swap the evaluator, keep the loop" invariant
-that unifies the whole engine — [Comparing Models](ch15-cross-method.md) runs it end-to-end,
-and [Comparing Models](ch15-cross-method.md) makes the pattern explicit as a design
-principle. Learn the ensembles once, on cheap classical forces; apply them
-unchanged to any level of theory.
-
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
+of [Comparing Models](ch15-cross-method.md). Learn the ensembles once, on cheap
+classical forces; apply them unchanged to any level of theory.
 
 ## Interpreting the diagnostics
 
@@ -464,9 +445,10 @@ particularly near a phase transition.
 When a component reports an extended conserved quantity, examine its
 time-step dependence rather than demanding an exactly flat discrete trace.
 Drift can indicate inadequate resolution, force or stress inconsistency,
-or an implementation problem; it does not identify a unique cause. The
-availability and definition of `kConserved` must be checked for the selected
-method and source revision.
+or an implementation problem; it does not identify a unique cause.
+`FixCSVR`, `NoseHooverNH` and `ParrinelloRahmanNPT` write their conserved
+quantity to `kConserved`; the thermo keyword `econserve` prints it. `Berendsen`
+writes a sum there that is not conserved.
 
 Separate three questions in the report: are the mean and fluctuations
 consistent with the intended distribution, is numerical error controlled,
@@ -480,24 +462,17 @@ individual stochastic trajectories is neither expected nor required. Compare
 equilibrated distributions and means with quantified uncertainty, and use
 independent initial conditions where practical.
 
-The inherited material names LAMMPS comparisons and component tests as
-reference routes. Their presence is not a new execution of those tests, nor
-does a shared algorithm name guarantee identical scheduling or conventions.
+A shared algorithm name does not guarantee identical scheduling or conventions.
 Treat any quoted percentage threshold as belonging to its documented case,
 not as a general definition of correct ensemble sampling.
 
 ## Reference provenance
 
-The thermostats and barostats are exercised end-to-end by the ensemble
-regressions — `lj_argon` (NVE
-drift), `npt_lj_mtk` (diagonal
-MTK NPT), `pr_npt_lj`
-(full-cell Parrinello-Rahman) and
-`nph_lj` (thermostat-free NPH).
-The LAMMPS units comparison includes NPH trajectories in real, metal and LJ units.
-The ensemble-means-vs-LAMMPS comparison is the designated external validation
-case; the LJ comparison lives in
-[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps).
+`regressions/test_ensemble.py` compares the mean and variance of samplers with
+the exact values of their ensembles, and `regressions/test_conservation.py`
+checks the conserved energy of runs without a thermostat. A recorded comparison
+with LAMMPS for the Lennard-Jones fluid is in
+[`lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps).
 
 ## Further reading
 

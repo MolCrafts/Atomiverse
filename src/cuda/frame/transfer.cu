@@ -752,9 +752,7 @@ void to_cpu(const Frame& src, cpu::Frame& dst, bool copy_forces)
         download_force(dst.span(kAtom_fz).data(), src.atoms.fz, n);
     }
 
-    // Global atom tags — round-trip so they survive a device round trip (used
-    // by multi-GPU gather/migration to identify atoms after they move between
-    // subdomains; previously only copied H2D, leaving stale host tags on D2H).
+    // Global atom tags, copied both ways: multi-GPU gather and migration identify atoms by them.
     if (src.atoms.tag)
         carry(kAtom_tag, [&](auto* tag) { copy_d2h(tag, src.atoms.tag, n); });
 

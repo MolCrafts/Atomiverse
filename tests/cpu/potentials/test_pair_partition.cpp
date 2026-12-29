@@ -15,35 +15,14 @@
 
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_partition.h"
+#include "cpu/neighbor/all_pairs_list.h"
 
 using namespace ATV;
 
 namespace
 {
 
-/// All-pairs half list over rows [0, n): row i holds i+1 .. n-1.
-cpu::md::PairList all_pairs(int n)
-{
-    cpu::md::PairList p;
-    p.inum = n;
-    p.n_rows = n;
-    p.ilist.resize(n);
-    p.numneigh.resize(n);
-    p.firstneigh.resize(n);
-    for (int i = 0; i < n; ++i)
-    {
-        p.ilist[i] = i;
-        p.firstneigh[i] = static_cast<int>(p.neighbors.size());
-        for (int j = i + 1; j < n; ++j)
-            p.neighbors.push_back(j);
-        p.numneigh[i] = n - 1 - i;
-    }
-    p.total_pairs = static_cast<int>(p.neighbors.size());
-    p.version = 1;
-    return p;
-}
-
-std::int64_t pairs_in(const cpu::md::PairList& p, int begin, int end)
+std::int64_t pairs_in(const cpu::PairList& p, int begin, int end)
 {
     std::int64_t s = 0;
     for (int ii = begin; ii < end; ++ii)
@@ -55,7 +34,7 @@ std::int64_t pairs_in(const cpu::md::PairList& p, int begin, int end)
 
 TEST(PairRowPartition, RangeTilesRowsAndBalancesPairs)
 {
-    const auto p = all_pairs(700);
+    const auto p = atv_test::all_pairs_half(700);
     cpu::md::PairRowPartition part;
     part.rebuild(p.inum, p.ilist.data(), p.numneigh.data(), p.firstneigh.data(), p.neighbors.data());
     ASSERT_EQ(part.total(), p.total_pairs);
@@ -83,12 +62,12 @@ TEST(PairRowPartition, TeamIsEveryThreadOrOne)
     // for the next larger one (`device::team_for`).
     using Part = cpu::md::PairRowPartition;
     cpu::md::PairRowPartition part;
-    const auto small = all_pairs(40); // 780 pairs
+    const auto small = atv_test::all_pairs_half(40); // 780 pairs
     part.rebuild(small.inum, small.ilist.data(), small.numneigh.data(), small.firstneigh.data(),
                  small.neighbors.data());
     EXPECT_EQ(part.team(10), 1) << "a small list runs on one thread";
 
-    auto big = all_pairs(700); // 244,650 pairs over 700 rows
+    auto big = atv_test::all_pairs_half(700); // 244,650 pairs over 700 rows
     part.rebuild(big.inum, big.ilist.data(), big.numneigh.data(), big.firstneigh.data(), big.neighbors.data());
     for (int threads : {2, 3, 16, 64, 1000})
         EXPECT_EQ(part.team(threads), threads) << "the whole team, however few pairs each thread gets";
@@ -114,7 +93,7 @@ TEST(PairRowPartition, TeamIsEveryThreadOrOne)
 TEST(PairRowPartition, NTouchIsOnePastHighestNamedRow)
 {
     // Rows 0..2 name partners up to 5; rows past that (ghosts) are untouched.
-    cpu::md::PairList p;
+    cpu::PairList p;
     p.inum = 3;
     p.ilist = {0, 1, 2};
     p.numneigh = {2, 1, 0, 0, 0, 0, 0, 0};

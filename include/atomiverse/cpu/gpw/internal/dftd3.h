@@ -27,6 +27,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -123,8 +124,17 @@ struct D3ZeroDamping
 ///
 /// Rational damping with the complete reference set. The periodic model in
 /// `dftd3_pbe` / `dftd3_pbe_bj` keeps its distinct CN and radius conventions.
+///
+/// The atoms stand in open space. Their pairs come from a `CellList` over the
+/// larger of the two cutoffs.
 struct D3MolecularWorkspace
 {
+    D3MolecularWorkspace();
+    ~D3MolecularWorkspace();
+    /// The copy finds its own neighbors.
+    D3MolecularWorkspace(const D3MolecularWorkspace& other);
+    D3MolecularWorkspace& operator=(const D3MolecularWorkspace&) = delete;
+
     std::vector<int> z;                            ///< Elemental Z per atom.
     std::vector<std::array<double, 3>> pos;        ///< Positions [Bohr].
     std::vector<double> cn;                        ///< Coordination numbers.
@@ -148,6 +158,10 @@ struct D3MolecularWorkspace
     void evaluate(const D3MolecularReference& ref, double s6, double s8, double a1, double a2, double cn_cutoff,
                   double pair_cutoff, double& energy, std::vector<std::array<double, 3>>& forces,
                   const D3ZeroDamping* zero = nullptr, double width = 0);
+
+  private:
+    struct Neighbors;
+    std::unique_ptr<Neighbors> neighbors_;
 };
 
 /// @brief PBE-D3 (zero damping) dispersion energy and forces.
@@ -182,7 +196,7 @@ D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<doubl
 /// @param cell_bohr Orthorhombic box lengths a,b,c [Bohr] (used iff periodic).
 /// @param periodic  Lattice images within `rcut_bohr` when true; isolated else.
 /// @param params    D3 reference parameters (`D3Params{}`).
-/// @param rcut_bohr Pair cutoff [Bohr] (default 94.2 ≈ 50 Å; GPW uses 40).
+/// @param rcut_bohr Pair cutoff [Bohr] (default 94.2 ≈ 50 Å).
 /// @param s6        C6 scale (default 1.0 for PBE).
 /// @param s8        C8 scale (default 0.7875 for PBE-BJ).
 /// @param a1        BJ steepness (default 0.4289 for PBE).

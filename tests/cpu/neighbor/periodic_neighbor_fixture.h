@@ -6,6 +6,8 @@
 #include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/frame/pbc.h"
+#include "atomiverse/cpu/neighbor/cell_list.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 
 namespace ATV::test
 {
@@ -36,6 +38,28 @@ struct PeriodicNeighborFixture
         context.md.comm->setup(launch);
         context.md.comm->exchange(launch);
         context.md.comm->borders(launch);
+    }
+};
+
+// The images plus the half and the full list of the frame, published as a
+// driver with a NeighborList would.
+struct ListedFrame : PeriodicNeighborFixture
+{
+    cpu::PairList half, full;
+
+    static constexpr double kSkin = 0.1;
+
+    ListedFrame(cpu::Frame& frame, double cutoff) : PeriodicNeighborFixture(frame, cutoff + kSkin)
+    {
+        cpu::CellList cells(cutoff, kSkin);
+        cells.init(frame, cutoff + kSkin);
+        cells.build(frame);
+        full = cells.build_full(frame);
+        half = cells.build_half(frame);
+        full.cutoff = half.cutoff = cutoff;
+        context.md.neighbor_skin = kSkin;
+        context.md.pair_list = &half;
+        context.md.full_pair_list = &full;
     }
 };
 

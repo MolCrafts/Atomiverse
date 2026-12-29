@@ -5,7 +5,7 @@
 /// by transforming the collocated density to reciprocal space, applying
 /// V(G) = 4π ρ(G)/|G|² (with the G=0 component set to zero — the usual neutral-
 /// background convention for a periodic cell), and transforming back. This is
-/// the Hartree step of the GPW chain (spec D2), sitting on top of the
+/// the Hartree step of the GPW chain, sitting on top of the
 /// `collocate.h` density grid.
 ///
 /// Periodic only; `mt_poisson.h` solves the isolated problem.

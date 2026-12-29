@@ -2,20 +2,13 @@
 /// @brief **PRIVATE** shared determinant-basis CI engine for the TINY reference
 ///        solvers (FCI / CASCI / CASSCF / NEVPT2).
 ///
-/// One home for the determinant combinatorics, Slater–Condon matrix elements
-/// (with Jordan–Wigner phases), the dense CI eigensolve, and the spin-summed
-/// active-space 1-/2-RDM build shared by `fci.cpp` and `casscf.cpp`. The
-/// Slater–Condon evaluators are the canonical `fci.cpp` implementations. The
-/// integral index convention is `h(p,q)` one-electron and CHEMIST-notation
-/// two-electron `g(p,q,r,s) = (pq|rs)` (Coulomb = g(i,i,j,j),
-/// exchange = g(i,j,j,i)) — this is the axis on which the deleted casscf
-/// transposed fork differed. Excitation level is
-/// `popcount(a_i & ~a_j) ∈ {0,1,2}`; the container/solver superset is adopted
-/// from `casscf.cpp`. Reference: Szabo & Ostlund, *Modern Quantum Chemistry*
-/// §2.3.
+/// Holds the determinant combinatorics, Slater–Condon matrix elements (with Jordan–Wigner phases),
+/// the dense CI eigensolve, and the spin-summed active-space 1-/2-RDM build used by `fci.cpp` and
+/// `casscf.cpp`. The integral index convention is `h(p,q)` one-electron and CHEMIST-notation
+/// two-electron `g(p,q,r,s) = (pq|rs)` (Coulomb = g(i,i,j,j), exchange = g(i,j,j,i)). Excitation level
+/// is `popcount(a_i & ~a_j) ∈ {0,1,2}`. Reference: Szabo & Ostlund, *Modern Quantum Chemistry* §2.3.
 ///
-/// Not a public API — only CPU/CUDA SCF internals and kernel unit tests consume it.
-/// TINY caps (n_mo ≤ 14, N_det ≤ 2000) throw with no fallback.
+/// Not a public API. Above the caps (n_mo ≤ 14, N_det ≤ 2000) it throws.
 #pragma once
 
 #include "atomiverse/cpu/scf/fci.h"

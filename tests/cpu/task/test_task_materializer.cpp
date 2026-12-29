@@ -264,7 +264,9 @@ void expect_frames_bitwise_equal(const cpu::Frame& got, const cpu::Frame& want)
     for (int i = 0; i < want.nlocal(); ++i)
     {
         SCOPED_TRACE("atom " + std::to_string(i));
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz, kAtom_fx, kAtom_fy, kAtom_fz})
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+            EXPECT_EQ(got.span(key)[i], want.span(key)[i]);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             EXPECT_EQ(got.span(key)[i], want.span(key)[i]);
     }
 }
@@ -300,7 +302,7 @@ std::vector<MDComponentEntry> lj_entries(std::vector<MDComponentEntry> extra)
 void compose_lj(cpu::md::MD& sim)
 {
     sim.on(md::Phase::force)
-        .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10)
+        .add(cpu::NeighborList<>{kCutoff, kSkin}, -10)
         .add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
 }
@@ -385,7 +387,7 @@ std::vector<MdCase> md_cases()
                      make_lj_frame(),
                      {kNeighbor, kVerlet, kInitVelocity, {typed, std::nullopt}},
                      [=](cpu::md::MD& sim) {
-                         sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+                         sim.on(md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
                          sim.set_integrator(cpu::md::VelocityVerlet{kDt});
                          sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
                          auto with_tail = cpu::PairLJCut{rows, kCutoff};
@@ -394,12 +396,12 @@ std::vector<MdCase> md_cases()
                          sim.set_evaluator(std::move(with_tail));
                      }});
     verlet_row("PairBuck, PairYukawa, PairWCA", make_lj_frame(),
-               {{PairBuckParams{5000.0, 0.35, 20.0, 8.0}, std::nullopt},
-                {PairYukawaParams{2.0, 0.5, 7.0}, std::nullopt},
+               {{PairBuckParams{5000.0, 0.35, 20.0, 6.0}, std::nullopt},
+                {PairYukawaParams{2.0, 0.5, 5.5}, std::nullopt},
                 {PairWcaParams{0.0125, 3.6}, std::nullopt}},
                [](cpu::md::MD& sim) {
-                   sim.set_evaluator(cpu::PairBuck{5000.0, 0.35, 20.0, 8.0});
-                   sim.set_evaluator(cpu::PairYukawa{2.0, 0.5, 7.0});
+                   sim.set_evaluator(cpu::PairBuck{5000.0, 0.35, 20.0, 6.0});
+                   sim.set_evaluator(cpu::PairYukawa{2.0, 0.5, 5.5});
                    sim.set_evaluator(cpu::PairWCA{0.0125, 3.6});
                });
     verlet_row("PairMorse, PairBorn, PairDpd", make_lj_frame(),
@@ -457,7 +459,7 @@ std::vector<MdCase> md_cases()
            std::nullopt},
           {KSpacePmeParams{kAlpha, kPmeSpacing, kPmeOrder}, std::nullopt}},
          [=](cpu::md::MD& sim) {
-             sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+             sim.on(md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
              sim.set_integrator(cpu::md::VelocityVerlet{kDt});
              sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
              auto with_r4 = cpu::PairLJCutCoulLong{rows, kAlpha, kCutoff};
@@ -626,10 +628,9 @@ TEST(TaskMaterializer, ConstructorRejectsZeroCaptureBufferBytes)
     }
 }
 #else
-// Gating contract (py-recorder-xyz ac-001): the params struct and the wire ID
-// are unconditional, so an IO-less build still DECODES a payload naming the
-// recorder — and must then refuse it loudly at materialize time rather than
-// running a trajectory-less MD. Same shape as `throw_kspace_not_built`.
+// The params struct and the wire ID are unconditional, so an IO-less build still
+// DECODES a payload naming the recorder — and must then refuse it at materialize
+// time rather than running an MD without a trajectory.
 TEST(TaskMaterializer, ConstructorRejectsXyzRecorderWithoutIo)
 {
     std::vector<MDComponentEntry> entries;
@@ -939,7 +940,7 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMinimize)
         cpu::Frame direct_frame = c.frame;
         cpu::minimizer::Minimize direct;
         direct.on(minimizer::Phase::force)
-            .add(cpu::md::NeighborList<>{c.cutoff, kSkin}, -10)
+            .add(cpu::NeighborList<>{c.cutoff, kSkin}, -10)
             .add(cpu::PairLJCut{kEps, kSigma, c.cutoff}, 0);
         c.compose(direct);
         direct.build();

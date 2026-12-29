@@ -6,19 +6,17 @@
 /// Runs at N=1, 2, 4, 8; each test skips at the counts its geometry is not
 /// built for.
 ///
-/// Dual-image guard (silent LJ double-count):
+/// Dual-image guard:
 ///
 /// With 2 ranks along an axis the +d and -d neighbour are the SAME rank;
 /// when 2*halo_cutoff exceeds the subdomain span, every overlap-band atom
 /// ships through BOTH faces and arrives as two periodic images of one tag.
-/// The full-stencil neighbor fallback then min-images the decomposed axis,
-/// folds both images onto one separation, and the same physical pair is
-/// counted TWICE — observed as a silent ~16% LJ energy error on a
-/// 3^3-lattice 15.78 A box at cutoff 6 (2026-07-15). The fix: the
-/// full-stencil neighbor paths min-image ONLY non-extended axes (ghosts
-/// sit at their true periodic image; the far duplicate is rejected by its
-/// real distance). This test pins the fixed behavior in BOTH geometries
-/// against an O(N^2) minimum-image brute force.
+/// A full-stencil neighbor build that min-imaged the decomposed axis would fold
+/// both images onto one separation and count the same physical pair TWICE. The
+/// full-stencil neighbor paths therefore min-image ONLY non-extended axes (ghosts
+/// sit at their true periodic image; the far duplicate is rejected by its real
+/// distance). This test pins that in BOTH geometries against an O(N^2)
+/// minimum-image brute force.
 
 #include <gtest/gtest.h>
 
@@ -123,7 +121,7 @@ double brute_force_energy(const cpu::Frame& frame, double cutoff)
 // several rounds instead of refusing the decomposition.
 
 /// @brief Scoped `ATV_FORCE_DIMS` override — the single parse point is
-/// `DomainDecomposition::choose_dims` (`src/cpu/communication/domain.cpp:74`),
+/// `DomainDecomposition::choose_dims` (`src/cpu/communication/domain.cpp`),
 /// read when the runtime builds its topology, so the variable must be set
 /// before the domain is allocated and cleared afterwards (an early `ASSERT_*`
 /// return must not leak it into the next TEST).
@@ -138,8 +136,7 @@ class ForcedDims
 
 /// @brief Reads this rank's owned / ghost counts out of the decomposition
 /// after the halo has run. `dd` is engine-private, so the user-extension
-/// path (a `Component` reading `ctx.runtime.md.dd`) is how a test observes
-/// it — same shape as the const-pot regression's `GhostChargeChecker`.
+/// path (a `Component` reading `ctx.runtime.md.dd`) is how a test observes it.
 class GhostCountProbe : public cpu::Component
 {
   public:
@@ -182,7 +179,7 @@ void evaluate_frozen(cpu::Frame& frame, double cutoff, GhostCountProbe* probe = 
     domain.allocate(context);
     cpu::md::wrap_owned(frame, frame.nlocal());
     domain.bind_frame(frame, context);
-    cpu::md::NeighborList<> neighbors{cutoff, skin};
+    cpu::NeighborList<> neighbors{cutoff, skin};
     cpu::PairLJCut pair{kEps, kSigma, cutoff};
     domain.comm()->set_ghost_cutoff(std::max(1.1 * cutoff, neighbors.neighbor_reach()));
     const cpu::LaunchContext launch{context, frame, 0, 0};
@@ -251,10 +248,10 @@ void expect_narrow_subdomain_matches_brute_force(const char* grid, cpu::Frame fr
 
 } // namespace
 
-// The formerly-defective geometry: 3^3 lattice, box 15.78 A, cutoff 6 ->
+// Dual-image geometry: 3^3 lattice, box 15.78 A, cutoff 6 ->
 // auto halo 6.6 A; at 2 ranks the split-axis span is 7.89 A < 2*6.6, so
-// every rank-partner atom arrives as TWO periodic images. Before the fix
-// this silently computed E 16% too negative; now it must match the oracle.
+// every rank-partner atom arrives as TWO periodic images. The energy must match
+// the oracle.
 TEST(Halo, SetupDualImageOverlapMatchesBruteForceOnOneOrTwoRanks)
 {
     int world = 0;
@@ -300,10 +297,7 @@ TEST(Halo, SetupNonOverlappingSplitMatchesBruteForceOnOneOrTwoRanks)
 // Same 3^3 lattice and same 6 A cutoff (auto halo 6.6 A) as the dims == 2
 // case above, cut finer along x. The shell is now WIDER than a subdomain,
 // so filling it needs ghosts forwarded through intermediate ranks —
-// `max_hops = ceil(6.6 / sub)` rounds per direction. comm-topology-02
-// fills the shell by forwarding ghosts over that many rounds; the only
-// remaining refusal is the minimum-image bound
-// (`Halo` refuse_minimum_image). The `1e-9` oracle window is the
+// `max_hops = floor(6.6 / sub) + 1` rounds per direction. The `1e-9` oracle window is the
 // same one the n1 / n2 cases use: spatial decomposition may not move
 // the total energy at all.
 
@@ -317,8 +311,7 @@ TEST(Halo, SetupTwoHopShellMatchesBruteForceOnFourRanks)
     expect_narrow_subdomain_matches_brute_force("4,1,1", make_sc_lattice(3, 5.26));
 }
 
-// 8 ranks: sub = 15.78 / 8 = 1.9725 A => max_hops = 4 along x, still inside
-// the minimum-image bound (4 <= dims - 1 = 7). 27 atoms over 8 ranks also
+// 8 ranks: sub = 15.78 / 8 = 1.9725 A => max_hops = 4 along x. 27 atoms over 8 ranks also
 // covers the zero-owned-rank edge: the x planes of the lattice sit at
 // 2.63 / 7.89 / 13.15 A, so several slabs own nothing and must still take
 // part in every swap round.
@@ -331,9 +324,8 @@ TEST(Halo, SetupFourHopShellMatchesBruteForceOnEightRanks)
     expect_narrow_subdomain_matches_brute_force("8,1,1", make_sc_lattice(3, 5.26));
 }
 
-// ── production proxy: TWO decomposed axes at once ──────────────────────
+// ── TWO decomposed axes at once ──────────────────────
 //
-// The 8x8x4 / 256-rank shape of `comm-topology-03` reduced to 8 ranks:
 // `ATV_FORCE_DIMS=4,2,1` over a 24 x 14 x 14 A box at cutoff 6.0 A with an
 // EXPLICIT 0.6 A skin, so the auto-injected shell is
 // `max(1.1 * 6.0, 6.0 + 0.6) = 6.6 A` — the number the geometry below is
@@ -342,24 +334,13 @@ TEST(Halo, SetupFourHopShellMatchesBruteForceOnEightRanks)
 //
 //   * x: dims 4, span 24/4 = 6.0 A < 6.6 A  => `max_hops = 2`. The shell
 //     cannot be filled by one face exchange; round 2 forwards what round 1
-//     received (comm-topology-02), and 2 <= dims - 1 = 3 keeps it inside
-//     the minimum-image bound.
+//     received.
 //   * y: dims 2, span 14/2 = 7.0 A >= 6.6 A => a SINGLE hop, but
 //     2 * 6.6 = 13.2 A > 7.0 A, so the +y and -y partner are the same rank
 //     and every atom in the 6.2 A overlap band ships through BOTH faces —
 //     the dual-image branch this file exists for.
-//   * z: dims 1 => zero hops; periodicity there is the pair kernel's
-//     minimum image.
-//
-// Why 14 A on y and not the 12 A of a 24x12x12 box: at dims_y = 2 the deepest
-// legal hop is dims - 1 = 1 (round 2 would wrap onto this rank's own periodic
-// image), so `Halo::derive_hops` refuses `ceil(6.6 / 6.0) = 2`
-// (`Halo::refuse_minimum_image`, src/cpu/communication/halo.cpp) with
-//   "the requested ghost shell (6.6 A) violates the minimum-image convention
-//    on periodic axis 1 ... the bound is shell <= L - w_self = 12 - 6 = 6 A".
-// A 2-hop x axis and a 2-hop y axis at dims_y = 2 therefore cannot coexist;
-// span_y >= halo is the legality condition, and 7.0 A is the narrowest span
-// that keeps y inside it while still overlapping its own two faces.
+//   * z: dims 1 => one hop onto this rank itself, which supplies the local
+//     periodic images.
 //
 // Lattice: 8 x 4 x 4 sites at (3.0, 3.5, 3.5) A spacing = 128 atoms. Two
 // sites per x subdomain (planes at 1.5 + 3k A vs cuts at 0/6/12/18 A: no

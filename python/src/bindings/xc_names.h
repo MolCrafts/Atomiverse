@@ -1,30 +1,12 @@
 /// @file python/src/bindings/xc_names.h
-/// @brief The one exchange-correlation functional name table the bindings
-///        expose to Python, both directions.
+/// @brief The exchange-correlation functional names of the bindings, in both directions.
 ///
-/// An *exchange-correlation functional* is the recipe a density-functional
-/// method uses to supply everything its non-interacting reference system
-/// leaves out; it is named by a string on the Python surface and by
-/// `cpu::xc::XCType` in C++. Two bindings now need that mapping — the
-/// Gaussian SCF methods (`RKS(xc=...)`, `UKS`) and the plane-wave method
-/// (`PW(xc=...)`) — so the table lives here rather than being spelled twice
-/// and drifting.
+/// One table maps the strings of the Python surface to `cpu::xc::XCType` and back, so the round trip
+/// `PW(..., xc="LSDA")`, `pw.xc == "LSDA"` holds. The Gaussian SCF methods and the plane-wave method
+/// share it. An unsupported name raises `std::invalid_argument` (Python `ValueError`) listing the
+/// supported ones.
 ///
-/// Both directions come off ONE table, which is the point: a name that
-/// `xc_from_name` accepts is exactly the name `xc_name` gives back, so the
-/// round-trip a Python property promises (`PW(..., xc="LSDA")` then
-/// `pw.xc == "LSDA"`) cannot be broken by editing one list and forgetting the
-/// other. Every binding takes `xc=` as a constructor argument and reads it
-/// back through a read-only property, so both directions are used.
-///
-/// No-fallback rule: an unsupported name raises `std::invalid_argument`
-/// (Python `ValueError`) listing every supported one. Silently substituting a
-/// functional would report a converged energy for a model the caller never
-/// asked for.
-///
-/// This header is included only from translation units compiled with a
-/// density-functional domain built in (`ATV_HAS_HF` / `ATV_HAS_PW`) — the
-/// enum it maps to belongs to those domains.
+/// Only for translation units compiled with `ATV_HAS_HF` or `ATV_HAS_PW`, which own the enum.
 #pragma once
 
 #include "atomiverse/cpu/xc/xc_functional.h"

@@ -1,11 +1,5 @@
 # SCC-DFTB2
 
-The archived cases and external records are in
-[`regressions/semiempirical/dftb2/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2).
-Run the water trajectory comparison from the repository root with
-`python -m regressions.semiempirical.dftb2.bomd` after installing the
-MD and semiempirical modules. It reads the stored DFTB+ output.
-
 Self-consistent-charge **DFTB2** (Elstner et al., *Phys. Rev. B* **58**, 7260
 (1998)): minimal valence LCAO with two-centre Slater–Koster hoppings and
 overlaps, second-order charge self-consistency on Mulliken fluctuations
@@ -17,8 +11,7 @@ is `cpu::semiempirical::DFTB2`. Its constructor fixes the physical system: SK
 set, boundary, charge, multiplicity and electronic temperature. The setters
 `set_convergence`, `set_max_iter`, `set_mixing`, `set_spin` (spin constants and
 +U), `set_k_points`, `set_dispersion`, `set_ewald` and `set_predictor` tune the
-calculation. The method is bound into `cpu::Evaluate` at
-`evaluate::Phase::evaluate`. `calc_energy(frame)` overwrites energy
+calculation. `calc_energy(frame)` overwrites energy
 [eV] and charges [e], preserving forces; `calc_forces(frame)` also overwrites
 forces [eV/Å]. In electronic units, `calc_stress(frame)` returns intensive
 stress [eV/Å³] and writes
@@ -31,24 +24,13 @@ through `last_charges()` / `last_mulliken_spin()`. Linear-response
 excitations on the same object are on [TD-DFTB](semiempirical-td-dftb.md#td-dftb-h2);
 the third-order extension is [DFTB3](semiempirical-dftb3.md#dftb3-water-mio).
 
-Archived sections include
-[`dftb2-dftbplus-energy-pin`](#dftb2-dftbplus-energy-pin) (H₂ energy vs
-DFTB+), [`dftb2-3ob-organic`](#dftb2-3ob-organic) (CH₄ on 3ob-3-1),
-[`dftb2-analytic-forces`](#dftb2-analytic-forces) (H₂O closed-form forces),
-[`spin-dftb2-o2`](#spin-dftb2-o2) (O₂ triplet energy and spin) and
-[`dftb2-spin-analytic-forces`](#dftb2-spin-analytic-forces) (O₂ open-shell
-forces). Other sections have oracle records in the
-case `REFERENCE.md`: `h2o_dftb2_mio` (H₂O mio-1-1 energy vs DFTB+ 24.1,
-−110.9589675208 eV, tol 1e-4 eV), `dftb2-analytic-stress` (H₂O pair-virial stress
-vs strain-FD, 1×10⁻⁸ eV/Å³), `dftb2-ewald-gamma` (8-water 7.0 Å cell, Ewald γ
-energy, SCC energy and forces vs DFTB+), `dftb2-scc-guess` (ASPC charge
-extrapolation: energy unchanged, ≥ 1.25× fewer SCC iterations),
-`dftb2-dispersion-d3` and `dftb2-dispersion-d3-periodic` (D3(BJ) cluster and
-lattice sums vs s-dftd3 1.2.1), `dftb2-spin-analytic-stress` (O₂ triplet and
-NO doublet stress vs strain-FD, `tol = 1e-12`) and `dftb-plus-u` (Dudarev \(E_U\) identity).
-The variants under [`dftb2-kpoints`](#dftb2-kpoints),
-[`dftb2-periodic-forces`](#dftb2-periodic-forces) and
-[`dftb2-periodic-gamma`](#dftb2-periodic-gamma) have no section in the case.
+The [reference record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2)
+holds the inputs and outputs behind the numbers on this page. It also compares
+H₂O on mio-1-1 with DFTB+ 24.1 (−110.9589675208 eV, tol 1e-4 eV), an eight-water
+7.0 Å cell with DFTB+ (Ewald \(\gamma\), SCC energy and forces), the D3(BJ)
+cluster and lattice sums with s-dftd3 1.2.1, and the analytic stress of H₂O, O₂
+and NO with strain differences. There, charge extrapolation (`set_predictor`)
+leaves the energy unchanged and needs at least 1.25 times fewer SCC iterations.
 
 ## Three-body dispersion
 
@@ -145,11 +127,11 @@ that exceeds the iteration cap raises an exception.
 
 **SK sets.** `DftbSkSet::MioSketch` is DFTB.org **mio-1-1** H/C/N/O — onsite
 energies, Hubbard \(U\), the full two-centre SK grids and the spline
-repulsive for every ordered pair, transcribed from the released `.skf` by
-[`tools/gen_dftb_mio_tables.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/gen_dftb_mio_tables.py)
-into `basis_data/dftb_mio_sk_tables.h`; despite the name, no pair is a sketch.
+repulsive for every ordered pair, transcribed from the released `.skf`
+(`basis_data/dftb_mio_sk_tables.h`). Despite the name, no pair is a sketch.
+Python calls it `DftbSkSet.mio`.
 `DftbSkSet::ThreeOb` is DFTB.org **3ob-3-1** organic CHNO
-(`basis_data/dftb_3ob_tables.h`). There is no runtime `.skf` parser; tables
+(`basis_data/dftb_3ob_tables.h`), `DftbSkSet.threeob` in Python. There is no runtime `.skf` parser; tables
 store length in Bohr and energy in Ha, converted at the use site. Elements
 outside H/C/N/O throw.
 
@@ -185,17 +167,13 @@ Hamiltonian.
 1 Ha = 27.211386245988 eV (`kHartreeInEv`, DFTB+ printout / CODATA);
 1 Ha/Bohr = 51.42206747467393 eV/Å.
 
-**Build.** SE-only closure (`-DATV_BUILD_SEMIEMPIRICAL=ON
--DATV_BUILD_EVALUATE=ON -DATV_BUILD_REGRESSIONS=ON`, every other domain and
-CUDA OFF) in the CPU environment `buildenv-gcc/2026.03-mpich`.
+**Build.** Set `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` to mount the
+method on `cpu::Evaluate`.
 
-## Oracle
-
-Family oracle for every DFTB row is **DFTB+** (24.1 unless stated) — never
-OpenMOPAC, never xtb, and GFN-xTB is not a DFTB3 successor. Pins are offline
-transcripts; ctest never launches DFTB+. Where no DFTB+ number exists for a
-geometry, the gate is a formula-level identity (analytic vs re-SCC FD of the
-same ATV energy) and the oracle line says `literature`.
+**Reference program.** Every DFTB number on this page comes from **DFTB+** (24.1
+unless stated). Where no DFTB+ number exists for a geometry, the check compares
+the analytic result with re-SCC finite differences of the same energy, and the
+oracle line says `literature`.
 
 ## dftb2-dftbplus-energy-pin — SCC-DFTB2 H₂ total energy vs DFTB+ / mio-1-1 {#dftb2-dftbplus-energy-pin}
 
@@ -206,10 +184,8 @@ oracle_version: 24.1
 
 ### Summary
 
-SCC-DFTB2 on isolated H₂ at \(r(\mathrm{H–H}) = 0.74\) Å is pinned to an
-offline **DFTB+ 24.1** total energy obtained with the published **mio-1-1**
-`H-H.skf`, on the public Evaluate surface (eV on `frame.meta[kEnergy]`). This
-is the absolute-energy hygiene pin for H–H.
+SCC-DFTB2 on isolated H₂ at \(r(\mathrm{H–H}) = 0.74\) Å is compared with a
+**DFTB+ 24.1** total energy obtained with the published **mio-1-1** `H-H.skf`.
 
 ### Method
 
@@ -224,9 +200,9 @@ E_{\mathrm{rep}} = \sum_{A<B} V_{\mathrm{rep}}^{AB}(R_{AB}).
 \(H^0_{μν}\) and \(S_{μν}\) come from the H \(s\) SK radial tables;
 \(\gamma_{AB}\) is the DFTB+ Elstner screened kernel with atomic \(U_A\). At
 homonuclear H₂ symmetry \(\Delta q_A = 0\), so \(E_{\mathrm{SCC}} = 0\) and the
-pin reduces to band + repulsive.
+energy reduces to band + repulsive.
 
-| Piece | Source in ATV | Oracle twin |
+| Piece | Source | DFTB+ input |
 | ----- | ------------- | ----------- |
 | H–H \(H_{ss}\), \(S_{ss}\) radial grids | `dftb_mio_sk_tables.h` (mio-1-1) | DFTB+ `H-H.skf` |
 | H onsite \(E_s\), Hubbard \(U\) | `dftb_mio_tables.h` | mio-1-1 |
@@ -240,7 +216,8 @@ pin reduces to band + repulsive.
 | SCC | `tol = 1e-8`, `max_iter = 50`; forces off |
 
 ```cpp
-cpu::Frame frame = make_h2(0.74);   // box = cpu::Box::cubic(30.0)
+cpu::Frame frame(2);   // H (0,0,0), H (0.74,0,0) [Å]; kAtom_atomic_number = 1
+frame.box = cpu::Box::cubic(30.0);
 
 cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch,
                                cpu::semiempirical::DftbBoundary::cluster};
@@ -248,48 +225,30 @@ dftb.set_convergence(1e-8);
 dftb.set_max_iter(50);
 dftb.calc_energy(frame);
 
-const double E_eV = frame.meta.get(kEnergy);
-// gate: |E_eV − (−18.36635052)| ≤ 1e−3 eV
+const double E_eV = frame.meta.get(kEnergy);  // −18.36635052
 ```
 
 ### Validation
 
 DFTB+ 24.1, mio-1-1, `SCC = Yes`, `SCCTolerance = 1e-8`,
-`MaxAngularMomentum { H = "s" }`, Type2 SK names; SK: dftbparams/mio
-`H-H.skf` (operator host; not vendored as binary).
+`MaxAngularMomentum { H = "s" }`, Type2 SK names, dftbparams/mio `H-H.skf`.
 
 | Quantity | Value | Unit |
 | -------- | ----: | ---- |
 | Total energy | −0.6749509324 | Ha |
-| Total energy (pin) | **−18.36635052** | eV |
+| Total energy | **−18.36635052** | eV |
 | Band energy | −0.6807883427 | Ha |
 | Repulsive | +0.0058374104 | Ha |
 | SCC energy | 0 (\(\Delta q = 0\)) | Ha |
 
-| Quantity | Atomiverse / pin | DFTB+ 24.1 | Tol | Notes |
-| -------- | ---------------: | ---------: | --- | ----- |
-| \(E_{\mathrm{tot}}\) | `kEnergy` | **−18.36635052 eV** | **1×10⁻³ eV** | `kTol_eV = 1.0e-3` |
-| Host residual | \(\lvert E_{\mathrm{ATV}}-E_{\mathrm{pin}}\rvert\) | — | — | ~**3×10⁻⁹ eV** |
-
-The tolerance is intentionally loose against the residual (mHa-scale hygiene
-for SK interpolation / unit-conversion drift); the measured residual is near
-machine identity for the transcribed tables + DFTB+ "new" SK interpolation +
-spline repulsive.
-
-### Performance
-
-Informative only — not asserted in ctest.
-
-| Twin | \(T_{\mathrm{oracle}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{oracle}}\) | ≤10× | Caveat |
-| ---- | --------------------------: | ----------------------: | ----------------------------------------: | ---- | ------ |
-| H₂ SCC-DFTB2 Evaluate (forces off) | ~0.15 (DFTB+ 24.1 cold, incl. I/O) | ~0.06 | **≈ 0.4** | ✓ | Cold DFTB+ includes SK/I/O; ATV tables are static |
+The Atomiverse energy differs by about 3×10⁻⁹ eV. The unit test allows
+5×10⁻³ eV.
 
 ### Limitations
 
-This pin establishes absolute oracle identity for H–H only, where
-\(\Delta q = 0\) and \(\gamma_{AB}\) never enters the energy; polar mio-1-1
-identity is the `h2o_dftb2_mio` section, 3ob identity is
-[`dftb2-3ob-organic`](#dftb2-3ob-organic).
+This covers H–H only, where \(\Delta q = 0\) and \(\gamma_{AB}\) never enters
+the energy. The H₂O comparison of the reference record covers a polar molecule,
+[`dftb2-3ob-organic`](#dftb2-3ob-organic) the 3ob set.
 
 ## dftb2-3ob-organic — SCC-DFTB2 — CH₄ / 3ob-3-1 organic SK {#dftb2-3ob-organic}
 
@@ -301,16 +260,10 @@ oracle_version: 24.1
 ### Summary
 
 SCC-DFTB2 total energy for isolated methane using the DFTB.org **3ob-3-1**
-organic H/C/N/O tables, via `DFTB2{DftbSkSet::ThreeOb}`. The section asserts
-
-\[
-\bigl|E_{\mathrm{ATV}} - (-87.86856831\,\mathrm{eV})\bigr| \le 0.05\,\mathrm{eV}
-\]
-
-against an offline DFTB+ 24.1 pin (pure SCC-DFTB2, **no** ThirdOrder). This is
-**SK fidelity under DFTB2** for production 3ob tables — not a DFTB3 claim (3ob
-was trained with third-order corrections; the twin is deliberately DFTB2).
-`perf_exempt`.
+organic H/C/N/O tables, via `DFTB2{DftbSkSet::ThreeOb, DftbBoundary::cluster}`.
+Atomiverse gives −87.86856823 eV, DFTB+ 24.1 −87.86856831 eV (pure SCC-DFTB2,
+**no** ThirdOrder). 3ob was fitted with third-order corrections, so use
+[DFTB3](semiempirical-dftb3.md) for its published accuracy.
 
 ### Method
 
@@ -321,9 +274,7 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ) → repulsive �
 **SK set — 3ob-3-1 organic CHNO** (Gaus, Goez, Elstner, *J. Chem. Theory
 Comput.* **9**, 338 (2013); DOI
 [10.1021/ct300849w](https://doi.org/10.1021/ct300849w)). The in-tree header
-is a CC-BY-SA 4.0 transcription of the DFTB.org `.skf`
-([`tools/gen_dftb_3ob_tables.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/gen_dftb_3ob_tables.py), `Dftb3obSkPoint` stored as `double` at 17
-significant digits).
+transcribes the DFTB.org `.skf` with 17 significant digits.
 
 **ThreeOb Hamiltonian and overlap.** Each element pair has its own SK
 cutoff. DFTB2 uses eight-point Lagrange interpolation on the pair's radial
@@ -334,9 +285,6 @@ derivatives of both polynomials.
 For unlike heavy atoms, the two orbital orders use distinct tables. For
 example, \(s_\mathrm{C}\)–\(p_\mathrm{O}\) uses C–O, while
 \(p_\mathrm{C}\)–\(s_\mathrm{O}\) uses O–C with the bond direction reversed.
-These changes can shift molecular ThreeOb energies, forces and stress from
-earlier releases, especially for C–N, C–O and N–O bonds and for pairs near
-the cutoff.
 
 | Item | Setting |
 | ---- | ------- |
@@ -349,7 +297,8 @@ the cutoff.
 | Forces | off (`calc_energy(frame)`) |
 
 ```cpp
-cpu::Frame frame = make_ch4();   // s = 1.09 / std::sqrt(3.0); box = cpu::Box::cubic(20.0)
+cpu::Frame frame(5);   // C and four H as above, s = 1.09 / std::sqrt(3.0)
+frame.box = cpu::Box::cubic(20.0);
 
 cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::ThreeOb,
                                cpu::semiempirical::DftbBoundary::cluster};
@@ -362,7 +311,7 @@ const double e_eV = frame.meta.get(kEnergy);  // [eV]
 
 ### Validation
 
-DFTB+ 24.1 total energy −3.2291103259 Ha. Decomposition (documentation):
+DFTB+ 24.1 total energy −3.2291103259 Ha. Decomposition:
 
 | Term | Ha | eV |
 | ---- | --: | --: |
@@ -371,34 +320,27 @@ DFTB+ 24.1 total energy −3.2291103259 Ha. Decomposition (documentation):
 | Repulsive | −0.0605459065 | −1.6475 |
 | **Total** | **−3.2291103259** | **−87.8686** |
 
-| Quantity | Atomiverse / pin | DFTB+ 24.1 | Tol | Notes |
-| -------- | ---------------: | ---------: | --- | ----- |
-| \(E_{\mathrm{tot}}\) | **−87.86856831 eV** | **−87.86856831 eV** (−3.2291103259 Ha) | **0.05 eV** | `\|E − pin\| ≤ 0.05` |
-| Finite energy | required | — | finite | |
-
-The methane check retains the **50 meV** absolute energy tolerance. Methane
+The Atomiverse energy is −87.86856823 eV; the check allows 0.05 eV. Methane
 contains only C–H and H–H pairs, so this check cannot detect errors in the
 ordered channels for unlike heavy atoms.
 
-To reproduce the pin, run DFTB+ 24.1 with `SCC = Yes`, ThirdOrder off and
+To reproduce the reference, run DFTB+ 24.1 with `SCC = Yes`, ThirdOrder off and
 3ob-3-1 SK tables at \(r_{\mathrm{CH}}=1.09\) Å. Multiply the total energy
 in hartree by 27.211386245988 to obtain eV.
 
 ### Performance
 
-`perf_exempt: true` — energy pin only. DFTB+ wall for this molecule ~0.12 s
-(single core, release); ATV expected well under 10× (small dense
-eigenproblem).
+DFTB+ takes about 0.12 s for this molecule (single core, release).
 
 ### Limitations
 
 - **DFTB2 + 3ob SK**, not DFTB3 accuracy for the 3ob training set.
-- Energy-only gate. ThreeOb forces and cell stress are closed-form on the
-  product path, with no standing ThreeOb regression; ThreeOb is molecular
-  only (a k mesh beyond Γ throws) and closed shell only.
+- This check covers the energy only. ThreeOb forces and cell stress are
+  closed-form. ThreeOb needs `DftbBoundary::cluster` and a neutral closed shell;
+  the constructor throws otherwise.
 - Organic CHNO only; other 3ob extensions (S, P, …) are not in-tree.
 - Related narrative: [ch17-semiempirical-am1](../ch17-semiempirical-am1.md)
-  (NDDO/AM1; different family — OpenMOPAC oracle).
+  (NDDO/AM1, a different family).
 
 ## dftb2-analytic-forces — SCC-DFTB2 analytic forces — H₂O (mio-1-1) {#dftb2-analytic-forces}
 
@@ -414,9 +356,8 @@ family_oracle: dftb+
 Closed-shell SCC-DFTB2 nuclear forces on off-equilibrium water. After one SCC
 solve, forces are the closed-form gradient at the SCC density, written to
 `frame.span(kAtom_f*)` in eV/Å — **not** a \(6N\) re-SCC finite difference of
-\(E\). No DFTB+ run produced an absolute energy or force for this geometry:
-the gate is analytic \(F\) vs re-SCC central FD of the same ATV energy.
-`perf_exempt: true`.
+\(E\). The check compares the analytic \(F\) with re-SCC central differences of
+the same energy; there is no DFTB+ number for this geometry.
 
 ### Method
 
@@ -445,17 +386,19 @@ combine the radial derivative of the SK grids with directional factors for
 | Cell | Cubic 20 Å, `boundary = cluster` |
 | Method | SCC-DFTB2, closed shell (`multiplicity = 1`, `charge = 0`), `DftbSkSet::MioSketch` |
 | SCC | `tol = 1e-10` |
-| Forces | a parent force request |
+| Forces | requested by the driver |
 | FD protocol | Central re-SCC energy-only, \(h=10^{-4}\) Å |
 
 ```cpp
-cpu::Frame frame = make_water();   // geometry above, box = cpu::Box::cubic(20.0)
+cpu::Frame frame(3);   // geometry above; kAtom_atomic_number = Z
+frame.box = cpu::Box::cubic(20.0);
 
 cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch,
                                cpu::semiempirical::DftbBoundary::cluster};
 dftb.set_convergence(1e-10);
 
 cpu::Evaluate eval;
+eval.set_units("metal");  // Å, eV
 eval.on(evaluate::Phase::evaluate).add(std::move(dftb));
 eval.build();
 eval.run(frame);
@@ -464,23 +407,19 @@ eval.run(frame);
 
 ### Validation
 
-| Quantity | Pin / gate | Tol | Notes |
-| -------- | ---------: | --- | ----- |
-| \(E\) [eV] | finite, \(\|E\| > 10^{-3}\) | hard | ATV twin, not an absolute DFTB+ \(E\) |
-| \(\|F\|^2\) [eV²/Å²] | \(> 10^{-8}\) | hard | Off-eq geometry must produce force |
-| \(\|\sum_i F_{i,d}\|\) [eV/Å] | \(\le 10^{-6}\) | hard | Translation invariance, each Cartesian |
+| Quantity | Expected | Tol | Notes |
+| -------- | -------: | --- | ----- |
+| \(\|\sum_i F_{i,d}\|\) [eV/Å] | 0 | \(10^{-6}\) | Translation invariance, each Cartesian |
 | \(F_{\mathrm{O},x}\) vs re-SCC FD [eV/Å] | identity | \(1\times10^{-5}\) | measured 2.5e-07 |
 | \(F_{\mathrm{H1},y}\) vs re-SCC FD [eV/Å] | identity | \(1\times10^{-5}\) | measured 4.9e-09 |
 
-Measured energy −91.70909683 eV (ATV twin snapshot, not gated). The
-analytic path replaces \(6N\) full re-SCC force evaluations with **one**
+The analytic path replaces \(6N\) full re-SCC force evaluations with **one**
 post-SCC contraction of \(P\), \(W\), \(\partial H_0\), \(\partial S\),
 \(\partial\gamma\), and \(\partial E_{\mathrm{rep}}\).
 
 ### Limitations
 
-- Not an absolute DFTB+ force pin; the absolute mio-1-1 energy on a
-  polar water geometry is the `h2o_dftb2_mio` section.
+- This is not an absolute comparison with DFTB+ forces.
 - Molecular cluster only here; periodic and open-shell analytic forces use
   the same assembly (see [`dftb2-periodic-forces`](#dftb2-periodic-forces),
   [`dftb2-spin-analytic-forces`](#dftb2-spin-analytic-forces)).
@@ -502,13 +441,11 @@ Fock matrices and Mulliken charge/spin populations. Collinear spin constants
 (as in DFTB+ HubbardDerivs / SpinConstants — NOT eV), assigned from
 `basis_data::kDftbSpinConstantsPbeHa` (`basis_data/dftb_spin_constants.h`,
 included by `dftb2.h`). `multiplicity = 3` without spin constants throws.
-Gates: total energy vs DFTB+ 24.1, \(E_{\mathrm{spin}}\), and total Mulliken
-spin \(\sum_A m_A \approx 2\).
 
 ### Method
 
 - Charge SCC: DFTB+ Elstner \(\gamma_{AB}\) + onsite Hubbard \(U\).
-- Spin: `launch()` converts the spin constants Ha→eV and collapses the shell matrix
+- Spin: the method converts the spin constants Ha→eV and collapses the shell matrix
   to the highest-occupied atomic orbital (HOAO) diagonal (H \(W_{ss}\), O
   \(W_{pp}\)), matching DFTB+ `ShellResolvedSpin = No`. Published PBE table for
   O \(\{W_{ss},W_{sp},W_{ps},W_{pp}\}=\{-0.035,-0.030,-0.030,-0.028\}\) Ha (DFTB+
@@ -541,7 +478,7 @@ has the same eigenvectors as \(H^0\), so \(\rho^\alpha,\rho^\beta\),
 only \(E_{\mathrm{spin}}=W_{\mathrm{pp}}(\mathrm{O},\mathrm{PBE})\) moves
 (\(m_A=1\)). Against a \(W=-1\) eV reference energy −177.2425823576 eV, the
 published \(W=-0.028\) Ha \(=-0.761918814888\) eV shifts the total by exactly
-\(+0.238081185112\) eV; the section gates that identity at 1e-4 eV.
+\(+0.238081185112\) eV.
 
 | Observable | Definition | Unit | Access |
 | ---------- | ---------- | ---- | ------ |
@@ -552,7 +489,8 @@ published \(W=-0.028\) Ha \(=-0.761918814888\) eV shifts the total by exactly
 ### Implementation
 
 ```cpp
-cpu::Frame frame(2);   // O (0,0,0), O (1.21,0,0) Å; box = cpu::Box::cubic(30.0)
+cpu::Frame frame(2);   // O (0,0,0), O (1.21,0,0) [Å]; kAtom_atomic_number = 8
+frame.box = cpu::Box::cubic(30.0);
 
 cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch,
                                cpu::semiempirical::DftbBoundary::cluster, // DFTB+ `C` geometry
@@ -569,8 +507,8 @@ const auto& m = dftb.last_mulliken_spin();         // m_A [e]
 const auto q = dftb.last_charges();                // gross charge [e]
 ```
 
-`add_ref(lvalue)` keeps the component with the caller after `run` (Mulliken
-accessors); `add(rvalue)` transfers ownership into the plan.
+In a driver, `add_ref(dftb)` keeps the method with the caller, so that its
+accessors stay readable; `add(std::move(dftb))` transfers ownership.
 
 ### Validation
 
@@ -586,19 +524,18 @@ O = { -0.028 } }`, `UnpairedElectrons = 2`, cluster geometry; O₂ at
 | Energy SCC | 0 (Δq = 0) | 0 |
 | Gross atomic spins | 1.000, 1.000 | e |
 
-| Quantity | Atomiverse / pin | Reference | Tol | Notes |
-| -------- | ---------------: | --------: | --- | ----- |
-| \(E\) [eV] | **−177.004501172488** (measured −177.004501172479) | DFTB+ 24.1 **−177.004501133607** | **\(10^{-4}\)** | \(\lvert\Delta\rvert=3.9\times10^{-8}\) eV |
+| Quantity | Atomiverse | Reference | Tol | Notes |
+| -------- | ---------: | --------: | --- | ----- |
+| \(E\) [eV] | **−177.004501172479** | DFTB+ 24.1 **−177.004501133607** | **\(10^{-4}\)** | \(\lvert\Delta\rvert=3.9\times10^{-8}\) eV |
 | \(E_{\mathrm{spin}}\) [eV] | **−0.761918814888** | DFTB+ Energy SPIN \(=-0.028\) Ha | **\(10^{-9}\)** | \(W_{pp}(\mathrm{O},\mathrm{PBE})\); \(m_A=1\) |
 | \(E-E_{\mathrm{ref}}\) [eV] | +0.238081185121 | +0.238081185112 | \(10^{-4}\) | \(W=-1\) eV reference −177.2425823576 eV |
-| \(\sum_A m_A\) [e] | **2.0** (observed \([1.0, 1.0]\)) | 2 (triplet occupations) | **0.25** | Mulliken spin sum |
-| Per-atom \(\lvert m_A\rvert\) | \(> 0.3\) each | both atoms spin-polarized | — | asymmetry gate \(\lvert m_0-m_1\rvert < 0.2\) |
-| \(\Delta q_A\) | observed \([0, 0]\) | homonuclear | finite | not hard-pinned beyond finiteness |
+| \(m_A\) [e] | \([1.0, 1.0]\) | 1.000, 1.000 | — | sum 2 (triplet occupations) |
+| \(\Delta q_A\) [e] | \([0, 0]\) | 0 | — | homonuclear |
 
 ### Performance
 
-`perf_exempt: true` — DFTB+ 24.1 wall is a cold process + I/O (~0.3 s); ATV
-Evaluate+DFTB2 is ~0.02 s. Not a fair kernel-vs-kernel wall.
+DFTB+ 24.1 takes about 0.3 s, process start and I/O included; `DFTB2` in
+`Evaluate` takes about 0.02 s. This does not compare the kernels.
 
 ### Limitations
 
@@ -673,30 +610,27 @@ O₂ at a stretched bond: dual \(\alpha/\beta\) Hellmann–Feynman + Pulay with
 spin-dependent onsite shifts on \(\partial S\) + fixed-\(\Delta q\) SCC
 \(\gamma\) + repulsive. \(W_A\) is geometry-independent and the fixed-\(m\)
 spin energy contributes no extra nuclear term. Same public surface as
-[`spin-dftb2-o2`](#spin-dftb2-o2) with a parent force request.
+[`spin-dftb2-o2`](#spin-dftb2-o2), with `calc_forces(frame)`.
 
-### Settings and gates
+### Settings and checks
 
 O₂ at (0, 0, 0) and (1.30, 0, 0) Å, cubic 30 Å box, `boundary = cluster`,
 `multiplicity = 3`, `set_spin(kDftbSpinConstantsPbeHa)`,
 `tol = 1e-10`, `max_iter = 80`.
 
-| Gate | Tol |
-| ---- | --- |
-| \(E\) finite, \(\lvert E\rvert > 10^{-3}\) eV | hard |
-| \(\lvert F\rvert^2 > 10^{-8}\) at the off-eq geometry | hard |
+| Check | Tol |
+| ----- | --- |
 | \(\lvert\sum_i F_{i,d}\rvert\) per Cartesian | \(10^{-6}\) eV/Å |
 | \(F_{0,x}\), \(F_{1,x}\) vs re-SCC central FD (\(h=10^{-4}\) Å) | 0.05 eV/Å |
 
 Measured: \(E = -176.77425642\) eV, \(F_{0,x} = 4.91147291\) eV/Å
-(re-SCC FD 4.91147232, \(\lvert d\rvert = 5.9\times10^{-7}\) eV/Å). Recorded
-DFTB+ 24.1 comparison (archived `dftb.out.txt`, not gated): total energy
+(re-SCC FD 4.91147232, \(\lvert d\rvert = 5.9\times10^{-7}\) eV/Å). DFTB+ 24.1
+gives a total energy of
 −6.4963341184 H = −176.774256878772 eV, \(F_{0,x} = +0.095512870310\) Ha/Bohr
 = +4.9114692618 eV/Å; \(\lvert\Delta E\rvert = 4.6\times10^{-7}\) eV,
 \(\lvert\Delta F_{0,x}\rvert = 3.6\times10^{-6}\) eV/Å. Homonuclear O₂ has
 \(\Delta q\equiv 0\), so this does not exercise the charge-dependent
-\(\gamma\) gradient; the NO doublet in `dftb2-spin-analytic-stress` does.
-`perf_exempt: true`.
+\(\gamma\) gradient.
 
 ## dftb2-kpoints — Periodic polar water on a 3×1×1 mesh {#dftb2-kpoints}
 
@@ -801,9 +735,6 @@ ThreeOb and DFTB2+U require the Γ mesh.
 
 ## dftb2-periodic-forces — Γ-PBC SCC-DFTB2 analytic forces — off-eq 1-D C chain {#dftb2-periodic-forces}
 
-
-Roadmap: Γ-point periodic DFTB2 ✓ with analytic F/σ on MioSketch.
-
 ### Method
 
 Closed-form nuclear forces for Γ-point periodic SCC-DFTB2 under the **same
@@ -830,28 +761,19 @@ geometry-independent) but enter the virial.
 Two C atoms at (0, 0, 0) and (1.20, 0, 0) Å, orthorhombic \(L_x=2.8\),
 \(L_y=L_z=12.0\) Å, so left/right image contacts sit at 1.20 Å and 1.60 Å
 (plus farther shells inside \(r_\mathrm{cut}\approx 4.5\) Å) and
-\(F_x\neq 0\); a parent force request, `tol = 1e-10`, `max_iter = 50`,
-no dispersion. Oracle `literature` (formula level: Elstner 1998; Hourahine et
-al. 2020), family dftb+.
+\(F_x\neq 0\); `calc_forces(frame)`, `tol = 1e-10`, `max_iter = 50`,
+no dispersion.
 
-| Quantity | Pin / gate | Tol | Notes |
-| -------- | ---------: | --- | ----- |
-| \(E\) [eV] | finite, \(\|E\| > 10^{-3}\) | hard | ATV twin |
-| \(\|F\|^2\) [eV²/Å²] | \(> 10^{-8}\) | hard | off-eq geometry |
-| \(\|\sum_i F_{i,d}\|\) [eV/Å] | \(\le 10^{-6}\) | hard | each Cartesian |
+| Quantity | Expected | Tol | Notes |
+| -------- | -------: | --- | ----- |
+| \(\|\sum_i F_{i,d}\|\) [eV/Å] | 0 | \(10^{-6}\) | each Cartesian |
 | \(F_{0,x}\), \(F_{1,x}\) vs re-SCC FD [eV/Å] | identity | **\(1\times 10^{-5}\)** | \(h=10^{-4}\) Å, lattice-summed \(E\) |
-| \(\lvert E_{\mathrm{PBC}}-E_{\mathrm{mol}}\rvert\) [eV] | \(> 0.05\) | hard | same dimer in a 20 Å cubic box must separate |
+| \(\lvert E_{\mathrm{PBC}}-E_{\mathrm{mol}}\rvert\) [eV] | \(> 0.05\) | — | the same dimer in a 20 Å cubic box |
 
 The equilibrium \(r=1.4\) chain of [dftb2-periodic-gamma](#dftb2-periodic-gamma)
-has vanishing force by symmetry and is not used. The same geometry with
-`DFTB3` is the `dftb3-periodic-forces` section of
-[DFTB3](semiempirical-dftb3.md#dftb3-water-mio). `perf_exempt: true`.
+has vanishing force by symmetry and is not used.
 
 ## dftb2-periodic-gamma — Γ-point periodic SCC-DFTB2 — 1-D carbon chain {#dftb2-periodic-gamma}
-
-
-Γ-point periodic DFTB2 energy is pinned against DFTB+ by the
-`dftb2-ewald-gamma` section.
 
 ### Method
 
@@ -862,20 +784,13 @@ only \(\mathbf{T}=\mathbf{0}\) contributes to \(H^0\)/\(S\). On this
 homonuclear chain \(\Delta q\equiv 0\), so \(\gamma\) does not enter the
 energy.
 
-### Recorded check
+### Geometry
 
 Two C atoms at (0, 0, 0) and (1.40, 0, 0) Å, orthorhombic \(L_x=2.8\) Å,
 \(L_y=L_z=12.0\) Å: each carbon has nearest-neighbour contacts along \(\pm x\)
-from the partner **and** its periodic images. `tol = 1e-10`,
-`max_iter = 50`, forces off, charge 0, multiplicity 1. Oracle `literature`
-(ATV Hamiltonian twin), family dftb+.
-
-| Quantity | Recorded value | Tol | Notes |
-| -------- | -------------: | --- | ----- |
-| Total energy \(E\) [eV] | **−113.5976598145** | ±0.05 eV | removed end-to-end case, exponential-sketch C–C tables |
-| \(\lvert E-E_{\mathrm{mol}}\rvert\) [eV] | \(> 0.05\) | — | same dimer in a 20 Å cubic box; lattice images must matter |
-
-Not a DFTB+ digit match. `perf_exempt: true`.
+from the partner **and** its periodic images. The energy differs by several eV
+from the same dimer with `DftbBoundary::cluster`. The reference record compares a
+periodic polar cell with DFTB+.
 
 ## References
 
@@ -937,6 +852,6 @@ are incompatible with thermal filling. Molecular D3 contributes equally to
 both energies. Restricted Γ occupations include both spins and sum to
 `last_electron_count()`. Entropy is in units of Boltzmann's constant.
 `last_internal_energy()` reports U and `last_energy()` reports F = U − TS,
-both in the Frame's energy unit. Both `run` and `forces` publish F in Frame units and gross atomic charges
+both in the Frame's energy unit. `calc_energy` and `calc_forces` publish F in Frame units and gross atomic charges
 in electrons. Forces are the negative gradient of F at fixed temperature
 and electron count.

@@ -153,10 +153,8 @@ void MeanFieldMethod<D>::ensure_driver_built_()
         reset_built_driver_();
     }
 
-    // Wire each stage to this method's PLAINLY-NAMED members by reference (no
-    // state bag); the discrete method config is captured by value now that all
-    // knobs are finalized. restricted_ / is_hf_ are set by the caller
-    // (drive_scf_) before this runs.
+    // Each stage holds references to members of this method; the settings are captured by value.
+    // The caller (drive_scf_) sets restricted_ and is_hf_ before.
     //
     // ROHF (RestrictedOpen) is the same stage sequence with a hybrid wiring:
     // unrestricted Fock build → RohfCoupleStage (F_α/F_β → Roothaan F_eff in
@@ -172,12 +170,9 @@ void MeanFieldMethod<D>::ensure_driver_built_()
     // spinor commutator).
     const bool rohf = (spin_ == SpinType::RestrictedOpen);
     const bool generalized = (spin_ == SpinType::Generalized);
-    // RI (density fitting) is wired for the RHF/UHF and RKS/UKS Fock
-    // builds only. ROHF routes through the unrestricted Fock build but is
-    // deliberately refused until its RI path is validated; GHF uses
-    // the exact spin-block J/K engine; the SOSCF stepper builds its own
-    // exact-ERI Fock internally and would silently desynchronize from a
-    // fitted loop. No silent fallback — throw with the reason.
+    // RI (density fitting) covers the RHF/UHF and RKS/UKS Fock builds only. ROHF with RI is not
+    // validated, GHF uses the exact spin-block J/K engine, and the SOSCF stepper builds an exact Fock
+    // matrix that would not match a fitted loop.
     if (ri_ != RI::None)
     {
         if (rohf)
@@ -499,9 +494,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     const bool restricted = restricted_;
     const bool is_hf = is_hf_;
 
-    // Ghost atoms are HF-only in this link: KS grids key atomic radii off Z,
-    // and a ghost Z=0 would silently pick the wrong radius. Refuse — no
-    // fallback (counterpoise for KS is a follow-up chain link).
+    // KS grids take the atomic radii from Z, and a ghost atom has Z = 0.
     if (!ghost_atoms_.empty() && !is_hf)
     {
         throw std::invalid_argument("MeanFieldMethod::calc_energy: ghost_atoms is non-empty but the "
@@ -701,17 +694,18 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
 // ── Entry points ─────────────────────────────────────────────────────────────
 
 template <typename D>
-void MeanFieldMethod<D>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
+ATV::electronic::EnergyResult MeanFieldMethod<D>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
 {
     refuse_standalone_cpmd(cpmd_, "MeanFieldMethod::calc_energy");
     DriveOpts opts;
     opts.write_energy = true; // Frame-out: the mutating entry always writes.
     opts.forces = false;
     drive_scf_(frame, guess, opts);
+    return {e_total_, this->converged(), iterations_};
 }
 
 template <typename D>
-void MeanFieldMethod<D>::calc_energy(const Frame& frame, const SCFInitialGuess* guess)
+ATV::electronic::EnergyResult MeanFieldMethod<D>::calc_energy(const Frame& frame, const SCFInitialGuess* guess)
 {
     refuse_standalone_cpmd(cpmd_, "MeanFieldMethod::calc_energy");
     // The SCF writes no field, but it moves wrapped atoms while it runs.
@@ -720,6 +714,7 @@ void MeanFieldMethod<D>::calc_energy(const Frame& frame, const SCFInitialGuess* 
     opts.write_energy = false;
     opts.forces = false;
     drive_scf_(whole, guess, opts);
+    return {e_total_, this->converged(), iterations_};
 }
 
 template <typename D>
@@ -734,7 +729,7 @@ GradientResult MeanFieldMethod<D>::calc_forces(Frame& frame, const SCFInitialGue
     return last_grad_;
 }
 
-// ── QmEvaluator / EmbeddingEvaluator (esmm-qmmm-02) ──────────────────────────
+// ── QmEvaluator / EmbeddingEvaluator ──────────────────────────
 
 template <typename D>
 std::string MeanFieldMethod<D>::qm_evaluator_name() const

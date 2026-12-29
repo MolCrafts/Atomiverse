@@ -39,9 +39,9 @@ class TimestepConsumer
     [[nodiscard]] virtual bool timestep_in_femtoseconds() const { return false; }
 
     /// @brief Receive the integrator timestep in run time units (before component build).
-    /// @param dt_fs Nuclear MD timestep in run time units.
-    /// @throws std::invalid_argument when dt_fs is not finite and > 0.
-    virtual void set_timestep(double dt_fs) = 0;
+    /// @param dt Nuclear MD timestep in run time units.
+    /// @throws std::invalid_argument when dt is not finite and > 0.
+    virtual void set_timestep(double dt) = 0;
 };
 
 } // namespace ATV::cuda

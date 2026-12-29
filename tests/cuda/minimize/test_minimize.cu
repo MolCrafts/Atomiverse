@@ -1,8 +1,8 @@
 /// @file tests/cuda/minimize/test_minimize.cu
 /// @brief Unit tests of `cuda::minimizer::Minimize` (cuda/minimize/minimize.cuh):
 ///        the iteration budget of `run`, the default convergence requirement
-///        `build` installs (and keeps out when the user set one), and the LAMMPS `minimize` output step convention
-///        of the loop (`cuda::MrecRecorder`, `cuda::XyzRecorder`,
+///        `build` installs (and keeps out when the user set one), and the
+///        LAMMPS `minimize` output step convention
 ///        `cuda::Thermo`).
 ///
 /// LAMMPS (src/min.cpp, src/min_cg.cpp, src/output.cpp, e8c4c278a8):
@@ -297,7 +297,7 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index, const c
     auto tag = molrs::frame_column_i32(*fr, "atoms", "tag");
     ASSERT_EQ(tag.size(), static_cast<std::size_t>(kN));
     const auto* rtag = ref.span(kAtom_tag).data();
-    const std::pair<const char*, const double*> cols[] = {
+    const std::pair<const char*, const StorageReal*> cols[] = {
         {"x", ref.span(kAtom_x)}, {"y", ref.span(kAtom_y)}, {"z", ref.span(kAtom_z)}};
     for (const auto& [name, want] : cols)
     {
@@ -423,8 +423,8 @@ TEST(Minimize, RunAdvancesStateOnEveryIteration)
         double d = 0.0;
         for (int j = 0; j < kN; ++j)
         {
-            d = std::max(d, std::abs(a.span(kAtom_x)[j] - b.span(kAtom_x)[j]) +
-                                std::abs(a.span(kAtom_y)[j] - b.span(kAtom_y)[j]));
+            d = std::max<double>(d, std::abs(a.span(kAtom_x)[j] - b.span(kAtom_x)[j]) +
+                                        std::abs(a.span(kAtom_y)[j] - b.span(kAtom_y)[j]));
         }
         EXPECT_GT(d, 100 * kTol) << "iterations " << i << " and " << i + 1;
         const double ea = a.meta.get(kEnergy);
@@ -583,7 +583,7 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu)
             host.span(kAtom_tag)[i] = i + 1;
             host.span(kAtom_mass)[i] = 12;
             host.span(kAtom_type)[i] = 0;
-            host.span(kAtom_x)[i] = i == 0 ? 17 : 3;
+            host.span(kAtom_x)[i] = i == 0 ? 17 : 3.5;
             host.span(kAtom_image)(i, 0) = 7;
             host.span(minimizer::kAtomFixed)[i] = static_cast<int>(i == 0 || all_fixed);
         }
@@ -660,12 +660,21 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu)
         };
         cpu::minimizer::CG cg(0.125);
         cg.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
-        compare(cg, cuda::minimizer::CG{0.125}, 1);
+        cuda::minimizer::CG gpu_cg(0.125);
+        gpu_cg.set_line_search(cuda::minimizer::LineSearchMode::Fixed);
+        compare(cg, gpu_cg, 1);
+        // The default search moves only the mobile atom as well.
+        cpu::minimizer::CG searching;
+        compare(searching, cuda::minimizer::CG{}, 1);
+        cpu::minimizer::LBFGS quasi_newton;
+        compare(quasi_newton, cuda::minimizer::LBFGS{}, 1);
         // Fresh CG has beta zero. SD scales the force by alpha / mass.
         compare(cg, cuda::minimizer::SteepestDescent{1.5}, 1);
         cpu::minimizer::LBFGS lbfgs(5, 0.0625);
         lbfgs.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
-        compare(lbfgs, cuda::minimizer::LBFGS{5, 0.0625}, 1);
+        cuda::minimizer::LBFGS gpu_lbfgs(5, 0.0625);
+        gpu_lbfgs.set_line_search(cuda::minimizer::LineSearchMode::Fixed);
+        compare(lbfgs, gpu_lbfgs, 1);
         // The second move also detects an anchor in the FIRE mixing norm.
         cpu::minimizer::FIRE fire;
         cuda::minimizer::FIRE gpu_fire;

@@ -25,7 +25,7 @@ void compare(HostPair host, DevicePair device, void (*prepare)(cpu::Frame&) = nu
     cuda::Evaluate gpu_eval;
     cpu_eval.set_units("metal");
     gpu_eval.set_units("metal");
-    cpu_eval.set_neighbor(cpu::md::NeighborList<>{3, 0.3});
+    cpu_eval.set_neighbor(cpu::NeighborList<>{3, 0.3});
     gpu_eval.set_neighbor(cuda::NeighborList{3, 0.3});
     cpu_eval.set_evaluator_ref(host);
     gpu_eval.set_evaluator_ref(device);

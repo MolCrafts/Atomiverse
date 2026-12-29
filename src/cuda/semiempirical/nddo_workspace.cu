@@ -1073,7 +1073,7 @@ void NddoWorkspace::check(cudaStream_t stream) const
 void NddoWorkspace::record_energy(double energy)
 {
     result.total_energy_ev = energy;
-    result.electronic_energy_hartree = energy * units::kEvInHartree;
+    result.energy_ha = energy * units::kEvInHartree;
     result.heat_of_formation_kcal_mol = (energy - sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol + sum_atomic_heat;
 }
 void NddoWorkspace::stage(cudaStream_t stream)

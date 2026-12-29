@@ -408,7 +408,7 @@ void MP2::set_spin_scaling(double opposite, double same)
     device_.reset();
 }
 
-int MP2::default_budget() const { return uhf_ ? uhf_->max_iter() : (mf_ ? mf_->max_iter() : 0); }
+BigInt MP2::default_budget() const { return uhf_ ? uhf_->max_iter() : (mf_ ? mf_->max_iter() : 0); }
 
 void MP2::build_on(cuda::Context& ctx, cuda::Frame& frame)
 {
@@ -427,7 +427,7 @@ void MP2::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
         mf_->destroy_on(ctx, frame);
 }
 
-int MP2::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
+BigInt MP2::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget)
 {
     if (!mf_)
         throw std::logic_error("cuda::scf::MP2: moved-from reference");
@@ -439,7 +439,7 @@ int MP2::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
     }
     try
     {
-        return mf_->drive_loop_(ctx, frame, budget, false, false, this, true);
+        return mf_->drive_loop_(ctx, frame, ATV::detail::iteration_cap(budget), false, false, this, true);
     }
     catch (...)
     {

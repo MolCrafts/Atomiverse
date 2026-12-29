@@ -8,24 +8,17 @@ the adequacy of a physical model. None replaces the others.
 The source revision, geometry, charge and spin, boundaries, basis or potential
 data, numerical controls, units, and stopping reason belong with every result.
 For sampled quantities, include equilibration and uncertainty analysis.
-Distinguish newly measured values from historical references; the present
-editorial revision does not rerun the inherited result tables.
 
 Rules for the **Results** block of every tutorial chapter: how to cite PySCF
 (or other references) without making them build dependencies.
 
 ## 1. External codes are not build dependencies
 
-Reference energies, properties, and basis parameters are computed offline by
-developers and written into tables, regression comments, or pin notes
-files. CMake, ctest, and unit tests must not import, invoke, or read PySCF or
-its data files. Version strings and provenance in comments are allowed.
-
-Optional local setup for offline comparison:
-
-```bash
-bash <pyscf env setup>
-```
+Reference energies, properties, and basis parameters are computed offline.
+The values are constants in the unit tests, or files in `tests/data/`, and
+appear in the tables of this manual. CMake, ctest, and unit tests must not
+import, invoke, or read PySCF or its data files. Name the program, its version,
+and the input in a comment beside each constant.
 
 ## 2. Every tabulated reference should be independently reproducible
 
@@ -54,17 +47,12 @@ Scalar results belong in tables. Continuous data (convergence histories, basis
 ladders) may use figures when a figure clarifies the argument; figures should
 not merely restate numbers already in a table.
 
-## 5. Basis tables and the generator
+## 5. Basis tables
 
-Consistency of static basis headers with the PySCF basis library is checked
-with the generator:
-
-```bash
-python <basis-data generator> --check sto-3g sto3g H He …
-```
-
-When editing tables, prefer regenerating them and keep the generator command
-and version in the header comment.
+The basis sets are static headers in `include/atomiverse/cpu/scf/basis_data/`.
+The tests in `tests/cpu/scf/basis_data/` check their shell structure and
+selected exponents and coefficients, most of them against the PySCF basis
+library.
 
 ### Further reading
 

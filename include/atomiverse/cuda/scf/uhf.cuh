@@ -15,8 +15,7 @@
 /// solve. Only geometry-independent element constants are uploaded at setup. An
 /// element without a MINAO table keeps the core-Hamiltonian start.
 ///
-/// ΔSCF uses a promoted alpha determinant and independent spin selectors. `Hessian<UHF>`,
-/// `SfTDA<UHF>`, and `CCSD<UHF>` are not members.
+/// ΔSCF uses a promoted alpha determinant and independent spin selectors.
 ///
 /// Units: `kEnergy` [eV]; forces `kAtom_f*` [eV/Å]; `energy()` [Hartree].
 ///
@@ -47,6 +46,7 @@
 #include "atomiverse/cuda/driver/driver_node.h"
 #include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
+#include "atomiverse/electronic/energy_result.h"
 
 namespace ATV::cpu::scf
 {
@@ -123,15 +123,20 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
 
     bool provides_energy() const override { return true; }
     bool provides_force() const override { return compute_force_; }
-    int default_budget() const override { return max_iter_; }
+    BigInt default_budget() const override { return max_iter_; }
 
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget) override;
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
     /// @brief One-shot SCF. Writes `kEnergy` [eV].
     /// @param frame Geometry [Å, Z].
-    void calc_energy(cpu::Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(cpu::Frame& frame);
+    /// @brief Same SCF without writing the Frame.
+    /// @param frame Geometry [Å, Z].
+    /// @return As above.
+    ATV::electronic::EnergyResult calc_energy(const cpu::Frame& frame);
 
     /// @brief Promote an alpha electron and solve both UHF states.
     /// @param frame Geometry [Å, Z]. Receives the excited energy in run units.

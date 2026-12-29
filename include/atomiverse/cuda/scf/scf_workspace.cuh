@@ -3,9 +3,7 @@
 ///        scratch.
 ///
 /// Method-specific computed scratch (Fock/ERI/eigenvector buffers, basis
-/// data) for the CUDA SCF self-consistency cycle. Per the docs/developer/project-contract.md Frame
-/// purity rule ("hot-path data structures carry only fundamental physical
-/// quantities -- never precomputed indices, caches, or derived maps") this
+/// data) for the CUDA SCF self-consistency cycle. It
 /// is **not** part of `cuda::Frame`: it is owned by the concrete method's
 /// private workspace (`internal::RhfScfCycle` or `internal::UhfScfCycle`).
 ///
@@ -39,7 +37,7 @@ struct SCFWorkspace
     prec_t* C_prime = nullptr; ///< Previous-iteration orthonormal-basis eigenvectors C'
                                ///< [device, n*n, col-major]. Snapshotted after each
                                ///< diagonalize; the occupied block builds the level-shift
-                               ///< projector P'_occ = C'_occ C'_occ^T (hf-robust-03).
+                               ///< projector P'_occ = C'_occ C'_occ^T.
     prec_t* eig = nullptr;     ///< Eigenvalues / orbital energies [device, n].
     prec_t* work = nullptr;    ///< Scratch buffer [device, n*n].
     int n = 0;                 ///< Matrix dimension (host-cached).

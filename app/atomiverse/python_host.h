@@ -7,18 +7,13 @@
 /// as `__main__` via `Py_RunMain`. Only the launcher executable links
 /// libpython; libatomiverse and `_atomiverse.so` are untouched.
 ///
-/// Interpreter discovery (04 contract): the BUILD-TIME Python — CMake's
-/// `Python3_EXECUTABLE` is compiled in as the interpreter identity, so
-/// `PyConfig`'s path computation resolves that environment's stdlib and
-/// site-packages (a venv's `pyvenv.cfg` included). Runtime discovery /
-/// relocation is chain link 05.
+/// The interpreter is found at run time by `InterpreterLocator`; its environment decides the stdlib and
+/// site-packages (a venv's `pyvenv.cfg` included).
 #pragma once
 
 #include <string>
 
-namespace ATV
-{
-namespace app
+namespace ATV::app
 {
 
 /// @brief Embeds CPython and runs one script as `__main__`.
@@ -43,5 +38,4 @@ class PythonHost
     char** argv_;
 };
 
-} // namespace app
-} // namespace ATV
+} // namespace ATV::app

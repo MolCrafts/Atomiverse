@@ -1,11 +1,11 @@
 /// @file cuda/gpw/gpw.cuh
 /// @brief `cuda::gpw::GpwDft` — concrete GPW DFT method on CUDA (product).
 ///
-/// Public twin of `cpu::gpw::GpwDft` for periodic Γ and multi-k DIIS with
+/// Twin of `cpu::gpw::GpwDft` for periodic Γ and multi-k DIIS with
 /// fixed occupations, Padé or PBE-family XC (PBE, PBEsol, RevPBE, RPBE), and
 /// Monkhorst–Pack or explicit k points. RKS supports single-grid and
 /// REL_CUTOFF multigrid, and collinear UKS supports single-grid. Stages under
-/// `cuda/gpw/internal/` are composed inside `calc_energy()` and are never the user API.
+/// `cuda/gpw/internal/` are composed inside `calc_energy()`.
 ///
 /// The SCF iterates on the device in every supported case. The host computes:
 ///   * geometry setup, once per geometry: Γ S, T and nonlocal matrices, basis
@@ -24,7 +24,7 @@
 /// SCF setup rejects additional phase components and criteria without a
 /// device_policy(). Energy and residual tolerances are in Ha.
 ///
-/// Unsupported parameters throw with a how-to (no silent CPU-SCF fallback).
+/// Unsupported parameters throw.
 ///
 /// @code
 ///   cuda::gpw::GpwDft m({{el, basis, pot}}, /*cutoff_ry=*/100.0,
@@ -163,11 +163,11 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode, pu
     bool provides_energy() const { return true; }
     bool provides_force() const { return true; }
     bool provides_system_stress() const { return true; }
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     /// @brief Evaluate on the parent's stream, accumulating requested outputs.
     /// @throws std::runtime_error if the SCF does not converge in `budget`.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget) override;
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
   protected:

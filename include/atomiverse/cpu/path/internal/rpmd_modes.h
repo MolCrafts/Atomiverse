@@ -20,7 +20,8 @@ class RpmdModes
     };
     struct Axis
     {
-        StorageReal *q, *v, *f;
+        StorageReal *q, *v;
+        AccReal* f;
     };
     std::vector<Rotation> rows_;
     std::vector<Axis> axes_;

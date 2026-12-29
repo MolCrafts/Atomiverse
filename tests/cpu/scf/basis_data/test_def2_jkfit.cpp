@@ -54,7 +54,7 @@ TEST(Def2Jkfit, Def2JkfitMatchesWeigendSpotValues)
     EXPECT_EQ(o.shells[24].l, 4);
     EXPECT_DOUBLE_EQ(o.shells[24].alpha[0], 1.6934809);
 
-    // He (Z=2) is deliberately absent (not shipped; no fallback).
+    // He (Z=2) is absent from the table.
     EXPECT_TRUE(tab[2].shells.empty());
 }
 

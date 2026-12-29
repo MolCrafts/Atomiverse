@@ -15,7 +15,7 @@
 ///          an empty list instead of throwing in `launch()`.
 ///
 /// The gate is decided on the device for the current step and selects a
-/// conditional rebuild graph; the host never reads it (iron law 10).
+/// conditional rebuild graph; the host never reads it.
 /// `cuda::NeighborList::rebuild_count()` reads the device rebuild counter.
 
 #include <gtest/gtest.h>
@@ -496,7 +496,7 @@ TEST(NeighborList, LaunchSkipsRebuildForFrozenLattice)
 
 TEST(NeighborList, LaunchRebuildsWhenDisplacementExceedsHalfSkin)
 {
-    // Same geometry as `FrozenLatticeStaysAtOneRebuild`. We perturb
+    // Same geometry as `LaunchSkipsRebuildForFrozenLattice`. We perturb
     // atom 0 by 0.5 Å (just above half_skin = 0.45) so the gate must
     // fire on the next-launch-after-lag.
     auto frame = make_frozen_lattice(4, 1.5);
@@ -610,7 +610,7 @@ TEST(NeighborList, LaunchRebuildsWhenCellChangeConsumesSkin)
     EXPECT_EQ(rebuilds_after_strain(6.6, 0.0), 2);
 }
 
-// ── MD cadence: the constructor shared with `cpu::md::NeighborList` ────────
+// ── MD cadence: the constructor shared with `cpu::NeighborList` ────────
 
 namespace
 {

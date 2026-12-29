@@ -24,18 +24,13 @@ namespace ATV::cpu::scf
 /// Pople–Nesbet functional E = ½Tr[P_α(H+F_α)] + ½Tr[P_β(H+F_β)] + V_nn
 /// [Hartree], evaluated on the TRUE spin Focks.
 ///
-/// **Convention (binding):** F_eff uses the canonical ROHF projector assembly
-/// (Guest–Saunders coupling: diagonal blocks cc = oo = vv = F_c ≡ (F_α+F_β)/2,
-/// off-diagonal co = F_β, ov = F_α, cv = F_c). **PITFALL:** the Roothaan /
-/// Guest–Saunders / McWeeny–Diercksen coupling-coefficient families give the
-/// SAME total energy but DIFFERENT orbital energies — ε is a convention-bound
-/// quantity. Orbital energies from this class are only comparable to references
-/// using the same canonical convention.
+/// **Convention:** F_eff uses the Guest–Saunders coupling: diagonal blocks
+/// cc = oo = vv = F_c ≡ (F_α+F_β)/2, off-diagonal co = F_β, ov = F_α, cv = F_c. The Roothaan /
+/// Guest–Saunders / McWeeny–Diercksen coupling coefficients give the SAME total energy but DIFFERENT
+/// orbital energies, so compare ε only with results of the same convention.
 ///
-/// Not yet supported for ROHF (throws, no fallback): `soscf` and
-/// `level_shift`. Analytic nuclear forces (`forces`) are on this method.
-/// The nuclear Hessian is `Hessian<ROHF>` (finite difference of those forces),
-/// not a member.
+/// Not supported for ROHF (throws): `soscf` and `level_shift`. The nuclear Hessian is
+/// `Hessian<ROHF>`, a finite difference of the analytic forces.
 ///
 /// References: Roothaan, Rev. Mod. Phys. 32, 179 (1960),
 /// DOI 10.1103/RevModPhys.32.179; Guest & Saunders, Mol. Phys. 28, 819

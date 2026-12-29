@@ -165,18 +165,10 @@ TEST(TranslateMove, LaunchProposesNothingOnEmptyFrame)
     // GCMC can empty the cell (μ very negative), and the shared MoveSelector
     // still hands the trial to TranslateMove. With `nlocal() == 0` the move has
     // no atom to pick: it must stamp `Verb::None` — the same "empty proposal"
-    // shape InsertDeleteMove already uses for a deletion from N = 0
-    // (src/cpu/montecarlo/insert_delete_move.cpp:103) — so the OutcomePolicy
-    // rejects the trial without a Boltzmann draw.
-    //
-    // PRE-FIX THIS IS UNDEFINED BEHAVIOUR, not merely a wrong verb:
-    // src/cpu/montecarlo/translate_move.cpp:46 builds
-    // `std::uniform_int_distribution<int> pick(0, n - 1)` with n == 0, whose
-    // precondition is a <= b, then indexes the frame with the garbage draw.
-    // Observed pre-fix on this Release build: the garbage index escapes as
-    // std::out_of_range("Frame pack row is outside capacity") from
-    // src/cpu/communication/atom_pack.cpp:182 — a capacity guard, not a
-    // memory-safety guarantee (see the capacity > 0 case below).
+    // shape InsertDeleteMove uses for a deletion from N = 0 — so the OutcomePolicy
+    // rejects the trial without a Boltzmann draw. Drawing from
+    // `std::uniform_int_distribution<int>(0, n - 1)` with n == 0 would be undefined
+    // behaviour (its precondition is a <= b).
     cpu::Frame frame(0);
     frame.box.set_cell(Mat3::diagonal(20.0, 20.0, 20.0));
 
@@ -205,12 +197,9 @@ TEST(TranslateMove, LaunchProposesNothingOnEmptiedFrameWithSpareCapacity)
     // its way down to N = 0, so `capacity() > 0` while `nlocal() == 0` and row
     // 0 still holds the last deleted atom's stale data.
     //
-    // Pre-fix the index comes from `pick(0, -1)`, whose value is unspecified:
-    // on this build it lands past the capacity and surfaces as the packer's
-    // std::out_of_range, but nothing bounds it to the used rows. A draw that
-    // falls inside a larger capacity is snapshotted, displaced and stamped
-    // `Displace` — a trial move on an atom that is not in the system, judged
-    // and possibly committed by the policy, with no diagnostic at all.
+    // Drawing an index would be undefined there, and a draw inside the capacity would propose a
+    // trial move
+    // on an atom that is not in the system.
     cpu::Frame frame(1);
     frame.box.set_cell(Mat3::diagonal(20.0, 20.0, 20.0));
     frame.span(ATV::kAtom_x)[0] = 1.0;

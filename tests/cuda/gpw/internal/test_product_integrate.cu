@@ -245,7 +245,7 @@ TEST(ProductIntegrate, IntegrateProductsMatchesContinuousShapeAndCollintForSS)
     ASSERT_GT(peak_h, 1e-6);
     EXPECT_LE(max_h, 1e-12 * peak_h + 1e-14) << "device vs continuous host max|Δacc|=" << max_h << " peak=" << peak_h;
 
-    // Collint sphere/pol path vs continuous: tol stated for foothold.
+    // Collint sphere/pol path vs continuous.
     const double peak = max_abs(acc_cpu);
     ASSERT_GT(peak, 1e-6);
     const double max_c = max_abs_diff(acc_dev, acc_cpu);

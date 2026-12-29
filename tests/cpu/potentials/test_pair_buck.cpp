@@ -12,6 +12,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
 using namespace ATV;
@@ -64,6 +65,8 @@ TEST(PairBuck, LaunchMatchesAnalyticShiftedEnergyAndForce)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairBuck buck(A, rho, C, rc);
     buck.build({ctx, f});
     buck.launch({ctx, f, 0, 0});
@@ -92,6 +95,8 @@ TEST(PairBuck, LaunchEnergyVanishesAtCutoff)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairBuck buck(A, rho, C, rc);
     buck.build({ctx, f});
     buck.launch({ctx, f, 0, 0});
@@ -114,10 +119,11 @@ TEST(PairBuck, NameIsBuck)
     EXPECT_EQ(buck.name(), "buck");
 }
 
-TEST(PairBuck, AsNeighborConsumerIsNull)
+TEST(PairBuck, AsNeighborConsumerReportsCutoff)
 {
     cpu::PairBuck buck(1.0, 0.3, 1.0, 5.0);
-    EXPECT_EQ(buck.as_neighbor_consumer(), nullptr);
+    ASSERT_NE(buck.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(buck.as_neighbor_consumer()->neighbor_cutoff(), buck.pair_cutoff());
 }
 
 // ── Virial and requests ──────────────────────────────────────────────────

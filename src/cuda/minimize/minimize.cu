@@ -30,7 +30,7 @@ __global__ void decide(State* state, const Verdict* votes, const bool* required,
     if (!state->enabled)
         return;
     driver::internal::DeviceVerdict decision;
-    decision.stopped = state->internal_invalid || state->internal_exhausted || state->distance_failed;
+    decision.stopped = state->internal_invalid || state->search_exhausted || state->distance_failed;
     for (std::size_t i = 0; i < count; ++i)
         decision.add(i, votes[i], required[i]);
     if (fault && fault->kinds)
@@ -281,8 +281,8 @@ std::pair<BigInt, bool> Minimize::run_resident_(internal::Batch& batch,
     }
     if (result.internal_invalid)
         throw std::runtime_error("Invalid internal geometry or unresolved Wilson gradient");
-    if (result.internal_exhausted)
-        mutable_outer_status().reason = "internal_line_search_failed";
+    if (result.search_exhausted)
+        mutable_outer_status().reason = batch.exhausted_reason;
     if (status_.stop_requested)
     {
         result.decision.stopped = true;
@@ -372,11 +372,21 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter)
         if (resident)
             arm_(batch, retain_trace);
         this->backend_->prepare_run();
-        // Enqueue only: the caller (the L-BFGS line search) judges the
-        // trial on the device, the force fault included.
+        // Enqueue only: the line search judges the trial on the device, the
+        // force fault included.
         opt.reeval_forces = [this] {
             const int phase = slot_of(ATV::minimizer::Phase::force);
             this->backend_->execute_phases(0, phase, phase + 1);
+        };
+        opt.trial_graph_key = [this]() -> std::optional<std::uint64_t> {
+            std::uint64_t key = 0;
+            for (const auto& op : this->plan_.slots[slot_of(ATV::minimizer::Phase::force)].ops)
+            {
+                if (op.scheduling == Scheduling::deferrable || op.frequency > 1 || !op.component->graph_capturable())
+                    return std::nullopt;
+                key = key * 31 + op.component->graph_epoch();
+            }
+            return key;
         };
         // The initial state is written as step 0; iteration s ends at completed
         // iteration s + 1. Thermo prints the budget's last iteration whatever

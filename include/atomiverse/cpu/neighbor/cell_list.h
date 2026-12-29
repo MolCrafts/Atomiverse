@@ -5,7 +5,8 @@
 /// Comm supplies periodic ghost coordinates; the index never wraps coordinates
 /// or manufactures images. Owned rows are centres, ghosts are neighbours.
 /// DD subdomain bounds are fractional; the grid is their Cartesian bounding
-/// box padded by the greater of neighbor reach and communication shell.
+/// box padded by the greater of neighbor reach and communication shell. A Frame
+/// without a cell gets a grid around its atoms and has no images.
 // Each thread owns its row arena; full lists can be reduced to half lists.
 #pragma once
 
@@ -16,13 +17,13 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace ATV::cpu::md
+namespace ATV::cpu
 {
 
-namespace mpi
+namespace md::mpi
 {
 struct DomainDecomposition;
-} // namespace mpi
+} // namespace md::mpi
 
 /// @brief Cell list spatial index.
 ///
@@ -49,7 +50,8 @@ class CellList
 
     /// Prepare a local Cartesian window around DD's fractional subdomain.
     /// Counts/capacity belong to Frame; DD supplies only partition geometry.
-    void init_extended(const cpu::Frame& frame, double cutoff_skin, const mpi::DomainDecomposition* dd, int capacity);
+    void init_extended(const cpu::Frame& frame, double cutoff_skin, const md::mpi::DomainDecomposition* dd,
+                       int capacity);
 
     /// @brief Full rebuild: bin atoms, build stencil.
     /// @param frame Frame to bin.
@@ -59,6 +61,7 @@ class CellList
 
     /// @brief True when the grid extents no longer match the live box /
     /// subdomain bounds (NPT rescale or RCB rebalance since last build).
+    /// Always true without a cell, where the grid follows the atoms.
     ///
     /// This is the predicate `build()` uses to resize bins. It is true for
     /// any cell-matrix change, including a Berendsen step of order 1e-4 Å.
@@ -145,11 +148,8 @@ class CellList
     int cell_of(int row) const { return atom_cell_[row]; }
 
     /// @brief Verlet skin width [Angstrom] currently held by this strategy.
-    /// Used by infrastructure auto-injection (e.g. MD::install_defaults
-    /// extending the halo cutoff by skin so atoms in the skin band stay
-    /// ghosts across full-rebuild boundaries — without this, ghosts
-    /// flicker in/out of the cutoff as atoms drift, injecting per-rebuild
-    /// energy jumps into the NPT extended Hamiltonian).
+    /// MD extends the halo cutoff by it, so that atoms in the skin band stay ghosts between
+    /// rebuilds.
     double skin() const { return skin_; }
 
     /// @brief Resident heap bytes owned by the cell index (per-atom bin
@@ -178,7 +178,7 @@ class CellList
 
     /// @brief Domain decomposition (multi-rank only; nullptr single-rank).
     /// Extended axes derive the grid extent from `dd_->sublo/subhi`.
-    const mpi::DomainDecomposition* dd_ = nullptr;
+    const md::mpi::DomainDecomposition* dd_ = nullptr;
 
     /// @brief `dd_->sublo/subhi` captured at the last `compute_grid()`.
     /// `grid_stale()` compares against the live values so NPT rescaling
@@ -234,13 +234,9 @@ class CellList
     /// @brief Prefix offsets of the thread arenas in the final public CSR.
     mutable std::vector<int> thread_offsets_;
 
-    /// @brief Per-rebuild bin-scatter cursor: a `std::vector<int>` of
-    /// length `total_cells_` reused across `bin_atoms` calls. Sized
-    /// monotonically in `bin_atoms` itself; the contents are
-    /// overwritten from `cell_offset_` at the start of each call so
-    /// the per-cell scatter offsets stay in lockstep with the prefix
-    /// sum. Replaces the per-call `auto write_ptr = cell_offset_;` array copy
-    /// that previously leaked one heap allocation per neighbor-list rebuild
+    /// @brief Scatter cursor of `bin_atoms`, length `total_cells_`. A member, so that a rebuild
+    ///   does not
+    /// allocate; the contents are overwritten from `cell_offset_` at the start of each call.
     /// into the MD hot loop.
     std::vector<int> bin_write_ptr_;
 
@@ -249,4 +245,4 @@ class CellList
     void build_stencil();
 };
 
-} // namespace ATV::cpu::md
+} // namespace ATV::cpu

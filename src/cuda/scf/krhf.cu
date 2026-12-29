@@ -1558,13 +1558,12 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int b
     return iterations_;
 }
 
-void KRHF::calc_energy(const cpu::Frame& frame)
+ATV::electronic::EnergyResult KRHF::calc_energy(const cpu::Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
         auto native = units::convert(frame, "electronic");
-        calc_energy(std::as_const(native));
-        return;
+        return calc_energy(std::as_const(native));
     }
     cpu::Frame scratch(frame);
     this->setup_pass(scratch);
@@ -1578,14 +1577,14 @@ void KRHF::calc_energy(const cpu::Frame& frame)
         release_backend_();
         throw;
     }
+    return {energy_ha_, true, iterations_};
 }
 
-void KRHF::calc_energy(cpu::Frame& frame)
+ATV::electronic::EnergyResult KRHF::calc_energy(cpu::Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
-        units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { calc_energy(native); });
-        return;
+        return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { return calc_energy(native); });
     }
     this->setup_pass(frame);
     try
@@ -1598,15 +1597,16 @@ void KRHF::calc_energy(cpu::Frame& frame)
         release_backend_();
         throw;
     }
+    return {energy_ha_, true, iterations_};
 }
 
-int KRHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
+BigInt KRHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget)
 {
     if (sigma_ha_ > 0)
         throw std::invalid_argument("KRHF: Fermi filling requires standalone calc_energy(frame)");
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     cpu::Frame host = host_geometry(frame, stream);
-    return drive(ctx, host, &frame, budget, Write::Accumulate);
+    return drive(ctx, host, &frame, ATV::detail::iteration_cap(budget), Write::Accumulate);
 }
 
 cpu::scf::GradientResult KRHF::calc_forces(cpu::Frame& /*frame*/)

@@ -21,7 +21,7 @@
 /// parameters are the CPU backend's (`cpu/dynamics/gauss_thermostat.h`).
 ///
 /// Every step launch only enqueues kernels: the multiplier, the projection
-/// scale and \(\xi\) are device scalars (iron law 10). The Nordsieck start
+/// scale and \(\xi\) are device scalars. The Nordsieck start
 /// runs at the backend's initial force evaluation, so a run on unchanged
 /// inputs continues the history and \(\xi\) of the previous run on both
 /// backends. An input edit restarts them. Diagnostics are read back when

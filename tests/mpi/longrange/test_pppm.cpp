@@ -9,9 +9,8 @@
 /// 6^3 rock-salt lattice does not double-count: the static energy matches
 /// Madelung on 1 and 2 ranks and the tag-gathered forces vanish by symmetry.
 ///
-/// Mesh-arm selector: pins the arms of the `KSpacePPPM` mesh selector: the FFT pencils live on
-/// every rank by default, and on cart ranks `[0, fft_ranks)` when the
-/// constructor names fewer.
+/// Mesh-arm selector: the FFT pencils live on every rank by default, and on cart
+/// ranks `[0, fft_ranks)` when the constructor names fewer.
 ///
 ///   * world 1 → `mesh_arm() == Replicated`, explicit `fft_ranks = 1` is a
 ///     no-op on the energy (same code path ⇒ bitwise identical);
@@ -26,7 +25,7 @@
 ///     ghost extents of LAMMPS's centred stencil (`Grid3d::ghost_grid` with
 ///     `set_stencil_atom(-nlower, nupper)` and the odd-order 0.5 shift).
 ///
-/// Geometry (grilling-corrected): cubic L = 18 Å with spacing 3.2 Å gives
+/// Geometry: cubic L = 18 Å with spacing 3.2 Å gives
 /// `ceil(18 / 3.2) = 6`, `pppm_fft_size(6) = 6`; order 5 needs K ≥ 6 so the
 /// order clamp leaves it alone. Eight ±1 e point charges, net neutral, off every cell edge and off the
 /// 2×2×1 domain cuts at 9 Å.
@@ -109,7 +108,7 @@ cpu::Frame make_nacl()
 void build_static_pppm(cpu::md::MD& sim)
 {
     sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-    sim.set_neighbor(cpu::md::NeighborList<>{kCutoff, /*skin=*/0.3});
+    sim.set_neighbor(cpu::NeighborList<>{kCutoff, /*skin=*/0.3});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kCutoff});
     sim.set_evaluator(cpu::KSpacePPPM{kAlpha, kSpacing, kOrder});
 }
@@ -210,7 +209,7 @@ ArmRun run_arm(std::optional<int> fft_ranks, int order = kOrder)
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-    sim.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kCutoff});
     sim.set_evaluator_ref(kspace);
     sim.build();
@@ -497,9 +496,9 @@ ArmRun run_drift(int axis, int order)
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{kDriftDt});
-    sim.set_neighbor(cpu::md::NeighborList<>{kDriftCutoff, kDriftSkin,
-                                             /*every=*/1, /*delay=*/0,
-                                             /*check=*/true});
+    sim.set_neighbor(cpu::NeighborList<>{kDriftCutoff, kDriftSkin,
+                                         /*every=*/1, /*delay=*/0,
+                                         /*check=*/true});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kDriftCutoff});
     sim.set_evaluator_ref(kspace);
     sim.build();
@@ -520,7 +519,7 @@ int cut_axis()
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-    sim.set_neighbor(cpu::md::NeighborList<>{kDriftCutoff, kDriftSkin});
+    sim.set_neighbor(cpu::NeighborList<>{kDriftCutoff, kDriftSkin});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kDriftCutoff});
     sim.set_evaluator(cpu::KSpacePPPM{kAlpha, kDriftSpacing, kOrder});
     sim.build();
@@ -611,9 +610,9 @@ TEST(KSpacePPPM, ComputeThrowsEverywhereForOutOfRangeAtomOnTwoOrFourRanks)
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{kDriftDt});
-    sim.set_neighbor(cpu::md::NeighborList<>{kDriftCutoff, /*skin=*/0.2,
-                                             /*every=*/1000, /*delay=*/0,
-                                             /*check=*/false});
+    sim.set_neighbor(cpu::NeighborList<>{kDriftCutoff, /*skin=*/0.2,
+                                         /*every=*/1000, /*delay=*/0,
+                                         /*check=*/false});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kDriftCutoff});
     sim.set_evaluator_ref(kspace);
     sim.build();

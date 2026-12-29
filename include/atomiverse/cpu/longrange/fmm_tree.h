@@ -6,8 +6,7 @@
 /// well-separated criterion (≥ 1 cell width of separation), downward L2L,
 /// leaf L2P + near-field direct sum. Open boundaries — no periodic images.
 ///
-/// Kernel: dimensionless Σ_{i<j} q_i q_j / r_ij. Unit conversion to eV is
-/// deferred to the HF/CFMM wiring (chain link 21).
+/// Kernel: dimensionless Σ_{i<j} q_i q_j / r_ij; the caller converts units.
 ///
 /// References:
 /// - Greengard & Rokhlin, *J. Comput. Phys.* **73**, 325 (1987),

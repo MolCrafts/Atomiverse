@@ -30,9 +30,10 @@ Choose one optimizer. For a fixed cell use one of the following.
 
 ``LBFGS(memory, alpha0, max_ls)``
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
-    surface from the last ``memory`` steps and backtracks along the resulting
-    direction. CPU uses strong Wolfe with a steepest-descent retry on failure.
-    CUDA uses Armijo backtracking and raises RuntimeError on exhaustion.
+    surface from the last ``memory`` steps and searches along the resulting
+    direction under the strong Wolfe conditions. When the search fails, it
+    drops the history and retries along steepest descent; when that fails too,
+    the run stops without convergence.
 ``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
     Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
     CPU or CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
@@ -384,10 +385,6 @@ class Minimize:
         return f"Minimize({state})"
 
 
-# Optimizers (`cpu/minimize/`) and the loop-termination criteria
-# (`cpu/driver/criteria.h`) share this module: `cpu/minimize/` is the one
-# backend-root directory the whole geometry-optimization surface belongs to,
-# and ForceConverged has been re-exported from here since the first binding.
 def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda", max_step: float | None = None):
     """Move each mobile atom by alpha times its acceleration, even uphill.
 

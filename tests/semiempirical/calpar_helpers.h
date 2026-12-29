@@ -8,10 +8,7 @@
 /// and `am`/`ad`/`aq` (multipole additive terms) are **not** published
 /// parameters. MOPAC derives all six in `src/models/calpar.F90` from the active
 /// parameter set. A method that rewrites the two-electron parameters therefore
-/// cannot inherit any of them from another method — which is exactly how RM1
-/// shipped a free-atom energy carrying AM1's `gss/gsp/gpp/gp2/hsp`
-/// (ΔHf(H2O) was 19 kcal/mol too positive). These helpers make that
-/// unwritable.
+/// cannot inherit any of them from another method; these helpers check it.
 #pragma once
 
 #include <algorithm>

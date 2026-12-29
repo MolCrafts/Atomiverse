@@ -1,5 +1,6 @@
 /// @file Periodic GPW on a borrowed molpy Frame.
 #include "bind_modules.h"
+#include "energy_result.h"
 #include "force_array.h"
 #include "k_points.h"
 #include "molpy_frame_bridge.h"
@@ -38,12 +39,9 @@ namespace
 using namespace ATV::cpu::gpw;
 
 // Keep Python results independent of the next solve without copying AO matrices.
-struct Summary
+struct Summary : ATV::electronic::EnergyResult
 {
-    double e_total;
     double e_disp;
-    bool converged;
-    int iters;
     std::vector<double> mulliken_spin;
 
     decltype(GpwResult::k_frac) k_frac;
@@ -55,9 +53,9 @@ struct Summary
     std::vector<std::size_t> fixed_rks_columns;
 
     explicit Summary(const GpwResult& r)
-        : e_total(r.e_total), e_disp(r.e_disp), converged(r.converged), iters(r.iters), mulliken_spin(r.mulliken_spin),
-          k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k),
-          f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
+        : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)), e_disp(r.e_disp),
+          mulliken_spin(r.mulliken_spin), k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k),
+          eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
     {
     }
 };
@@ -423,12 +421,12 @@ void bind_gpw(nb::module_& m)
             },
             nb::arg("atomic_number"), nb::arg("basis"), nb::arg("potential"))
         .def_prop_ro("atomic_number", [](const Kind& k) { return static_cast<int>(k.element); });
-    nb::class_<Summary>(m, "GpwResult",
-                        "Independent SCF snapshot. Multi-k eps_k and eps_k_beta are in Ha. f_k "
-                        "and f_k_beta are empty for fixed occupations.")
-        .def_ro("e_total", &Summary::e_total, "Energy in Hartree, including -TS for Fermi-Dirac smearing.")
-        .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in e_total, in Hartree.")
-        .def_ro("converged", &Summary::converged, "Whether the SCF converged.")
+    bind_energy_result(m);
+    nb::class_<Summary, ATV::electronic::EnergyResult>(
+        m, "GpwResult",
+        "Independent SCF snapshot. Multi-k eps_k and eps_k_beta are in Ha. f_k "
+        "and f_k_beta are empty for fixed occupations.")
+        .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in energy_ha, in Hartree.")
         .def_ro("mulliken_spin", &Summary::mulliken_spin,
                 "Alpha minus beta Mulliken populations in electrons, in atom "
                 "order. Empty for RKS.")
@@ -440,8 +438,7 @@ void bind_gpw(nb::module_& m)
         .def_ro("f_k_beta", &Summary::f_k_beta)
         .def_ro("fixed_rks_columns", &Summary::fixed_rks_columns,
                 "Doubly occupied columns per fixed RKS mesh point. Empty for "
-                "Gamma-only, UKS or smeared calculations.")
-        .def_ro("iters", &Summary::iters, "SCF iteration count.");
+                "Gamma-only, UKS or smeared calculations.");
     nb::class_<RpaResult>(m, "GpwRpaResult", "Direct RPA snapshot. Energies and roots in Hartree.")
         .def_ro("e_corr", &RpaResult::e_corr)
         .def_ro("e_scf", &RpaResult::e_scf)

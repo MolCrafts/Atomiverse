@@ -4,10 +4,10 @@
 ///        (cpu/planewave/norm_conserving_potential.h): construction guards and
 ///        the radial local potential they evaluate.
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
+#include "support/data_path.h"
 
 #include <array>
 #include <cmath>
-#include <filesystem>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <vector>
@@ -48,9 +48,7 @@ TEST(UpfPseudopotential, ConstructorRejectsEmptyPath)
 
 TEST(UpfPseudopotential, LocalRInterpolatesTableWithMatchingDerivativeAndTail)
 {
-    // tests/cpu/planewave/<this file> -> tests/data/pw/Si_lda_nc.upf
-    const auto path =
-        std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "data/pw/Si_lda_nc.upf";
+    const auto path = atv_test::data_path("pw/Si_lda_nc.upf");
     cpu::pw::UpfPseudopotential potential(path.string());
     EXPECT_EQ(potential.atomic_number(), 14);
     EXPECT_EQ(potential.valence(), 4);

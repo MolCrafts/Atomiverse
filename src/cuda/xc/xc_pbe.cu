@@ -15,7 +15,7 @@
 ///     bound the LSDA kernel carries.
 ///   * `nvcc` FMA contraction may fuse products the host keeps separate —
 ///     absorbed by the same bound (this file introduces no reduction; E_xc
-///     reuses `xc_energy` from xc_lda.cu unchanged).
+///     reuses `xc_energy` from xc_lsda.cu).
 #include <numbers>
 
 #include "atomiverse/cpu/xc/xc_internal.h"

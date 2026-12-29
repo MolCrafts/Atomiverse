@@ -1,4 +1,4 @@
-"""Pure-Python / soft-extension import contract (spec 02-pure-wheel).
+"""Pure-Python / soft-extension import contract.
 
 Without the ``_atomiverse`` C++ extension the package must still import,
 expose ``__version__``, and fail compute paths with an install-oriented

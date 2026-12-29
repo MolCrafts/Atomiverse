@@ -87,7 +87,7 @@ void expect_launch_matches_brute_force(bool mixed_lj)
     domain.allocate(context);
     cpu::md::wrap_owned(frame, n);
     domain.bind_frame(frame, context);
-    cpu::md::NeighborList<> neighbors{rc, 0.3, 1, 0, true};
+    cpu::NeighborList<> neighbors{rc, 0.3, 1, 0, true};
     neighbors.configure_lists(mixed_lj, true);
     domain.comm()->set_ghost_cutoff(neighbors.neighbor_reach());
     const cpu::LaunchContext launch{context, frame, 0, 0, true, true};
@@ -283,7 +283,7 @@ void expect_skin_image_is_not_another_interaction(bool mixed_lj)
         ::setenv("ATV_FORCE_DIMS", previous_value.c_str(), 1);
     else
         ::unsetenv("ATV_FORCE_DIMS");
-    cpu::md::NeighborList<> neighbors{rc, 0.3, 1, 0, true};
+    cpu::NeighborList<> neighbors{rc, 0.3, 1, 0, true};
     neighbors.configure_lists(mixed_lj, true);
     domain.comm()->set_ghost_cutoff(neighbors.neighbor_reach());
     const cpu::LaunchContext launch{context, frame, 0, 0, true, true};

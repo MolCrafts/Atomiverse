@@ -10,9 +10,9 @@
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 
 #include "cpu/planewave/internal/pw_test_helpers.h"
+#include "support/data_path.h"
 
 #include <cmath>
-#include <filesystem>
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
@@ -46,9 +46,7 @@ TEST(NcPotentialData, ConstructorSnapshotsRadialDataAndSamplesOneLocalBatch)
 
 TEST(NcPotentialData, ConstructorSamplesUpfLocalPotentialOnItsOwnMesh)
 {
-    // tests/cpu/planewave/internal/<this file> -> tests/data/pw/Si_lda_nc.upf
-    const auto path = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() /
-                      "data/pw/Si_lda_nc.upf";
+    const auto path = atv_test::data_path("pw/Si_lda_nc.upf");
     cpu::pw::UpfPseudopotential potential(path.string());
     const auto view = potential.projectors();
     std::vector<AccReal> v(view.radius.size());

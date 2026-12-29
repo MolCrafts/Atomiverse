@@ -73,7 +73,7 @@ inline void mount(cpu::md::MD& sim, const Terms& t)
 {
     using namespace nacl_fixture;
     sim.set_units("metal");
-    sim.set_neighbor(cpu::md::NeighborList<>{kCut, kSkin});
+    sim.set_neighbor(cpu::NeighborList<>{kCut, kSkin});
     if (t.born)
     {
         cpu::PairBorn pair{tosi_fumi(), kCut};

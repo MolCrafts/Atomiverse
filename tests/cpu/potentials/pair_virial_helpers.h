@@ -15,18 +15,12 @@
 /// 1. **Against a direct pair sum.** The six Voigt components must equal
 ///    \(\sum f_{\text{pair}}\,\Delta_a \Delta_b\) recomputed here over the same
 ///    pair list. This is what catches a kernel that gets energy and forces
-///    right and the virial wrong — the shape of the defect that shipped: the
-///    `PairLJCut` xsimd ket loop guarded its six batch reduction chains with a
-///    loop-invariant `if (do_virial)`, and GCC 14.3 at the project's own
-///    Release flags (`-O3 -march=native`, AVX-512) dropped most of the
-///    accumulation. Energy and forces were exact to 1e-17; the virial trace was
-///    60 % short.
+///    right and the virial wrong, for example when the compiler drops part of a
+///    SIMD reduction chain.
 ///
 /// 2. **Against \(-3V\,\mathrm{d}E/\mathrm{d}V\).** Scale every coordinate and
 ///    the cell by the same \(\lambda\) and the virial trace is fixed by the
-///    energy alone. This is what catches a style that writes no virial at all —
-///    the shape `PairBorn`, `PairBuck`, `PairMorse`, `PairWCA`, `PairYukawa`,
-///    `PairGaussianCoul`, `PairDpd` and `PairLJCutTip4pCut` all shipped with.
+///    energy alone. This is what catches a style that writes no virial at all.
 ///    Both statements are exact algebra: no literature value, no golden, and
 ///    no dependence on optimisation flags.
 ///
@@ -53,6 +47,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#include "cpu/neighbor/all_pairs_list.h"
 
 namespace atv_test::potentials
 {
@@ -102,31 +97,6 @@ inline ATV::cpu::Frame charged_cluster(double lambda)
         f.span(kAtom_charge)[i] = (i % 2 == 0) ? 1.0 : -1.0;
     }
     return f;
-}
-
-/// @brief Dense half list: every ordered pair i < j, exactly once.
-inline ATV::cpu::md::PairList all_pairs_half(int n)
-{
-    ATV::cpu::md::PairList p;
-    p.cutoff = std::numeric_limits<double>::infinity(); // complete graph
-    p.inum = n;
-    p.n_rows = n;
-    p.ilist.resize(n);
-    p.numneigh.resize(n);
-    p.firstneigh.resize(n);
-    int off = 0;
-    for (int i = 0; i < n; ++i)
-    {
-        p.ilist[static_cast<std::size_t>(i)] = i;
-        p.firstneigh[static_cast<std::size_t>(i)] = off;
-        p.numneigh[static_cast<std::size_t>(i)] = n - 1 - i;
-        for (int j = i + 1; j < n; ++j)
-            p.neighbors.push_back(j);
-        off += n - 1 - i;
-    }
-    p.total_pairs = off;
-    p.version = 1;
-    return p;
 }
 
 struct Voigt
@@ -204,7 +174,7 @@ template <class Style>
 void run_style(Style& style, ATV::cpu::Frame& f, double& energy, Voigt& stress)
 {
     using namespace ATV;
-    cpu::md::PairList pairs = all_pairs_half(f.nlocal());
+    cpu::PairList pairs = atv_test::all_pairs_half(f.nlocal());
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     style.build({ctx, f});
@@ -289,7 +259,7 @@ void expect_force_and_stress_requests_independent(Pair pair)
     using namespace ATV;
     SCOPED_TRACE(pair.name());
     auto f = charged_cluster(1.0);
-    auto pairs = all_pairs_half(f.nlocal());
+    auto pairs = atv_test::all_pairs_half(f.nlocal());
     cpu::Context runtime;
     runtime.md.pair_list = &pairs;
     pair.build({runtime, f});

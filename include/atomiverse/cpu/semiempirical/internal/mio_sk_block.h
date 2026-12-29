@@ -17,21 +17,17 @@ namespace ATV::cpu::semiempirical::internal
 /// radial mio-1-1 channels \f$H_{ss\sigma},H_{sp\sigma},H_{pp\sigma},H_{pp\pi}\f$
 /// (and their overlap partners) from `MioSkTable`, the direction-cosine
 /// rotation into the AO block, and the **analytic derivative of that same
-/// block** with respect to the bond vector. All H/C/N/O ordered pairs read the
-/// transcribed mio-1-1 grids (no exponential sketch on this path).
+/// block** with respect to the bond vector.
 ///
-/// The value routine (@ref add_block) and the derivative routine
-/// (@ref set_block_derivative) live on one type on purpose: DFTB2 and DFTB3
-/// previously carried private copies of the value kernel, and a third copy of
-/// the derivative would have made \f$F=-\nabla E\f$ a coincidence rather than
-/// an identity.
+/// @ref add_block (value) and @ref set_block_derivative must stay consistent, or \f$F=-\nabla E\f$ is
+/// lost.
 ///
 /// Bond convention: the vector argument is \f$\mathbf{R}=\mathbf{R}_B -
 /// \mathbf{R}_A\f$ and the written block is the **directed** A→B block
 /// `(ia0+i, ib0+j)`; the transpose is the caller's (lattice sum walks both
 /// orders, a min-image walk mirrors).
 ///
-/// Internal — never on a public include path. Units: distances [Å], H⁰ [eV],
+/// Units: distances [Å], H⁰ [eV],
 /// S dimensionless, derivatives per Å.
 class MioSketchPair
 {

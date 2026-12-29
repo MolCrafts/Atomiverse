@@ -55,7 +55,7 @@ class OuterLoop : public cpu::Driver<md::Phase>
 class InnerLoop : public cpu::Driver<minimizer::Phase>
 {
   public:
-    int default_budget() const override { return 10; }
+    BigInt default_budget() const override { return 10; }
 
   protected:
     void validate_components() const override {}
@@ -151,13 +151,27 @@ struct ClockNode : cpu::DriverNode, cpu::TimestepConsumer
 {
     void build_on(cpu::Runtime& /*rt*/) override {}
     void destroy_on(cpu::Runtime& /*rt*/) override {}
-    int run_nested_erased(cpu::Context& /*ctx*/, cpu::Frame& /*f*/, int /*budget*/) override
+    BigInt run_nested_erased(cpu::Context& /*ctx*/, cpu::Frame& /*f*/, BigInt /*budget*/) override
     {
         throw std::runtime_error("nested failure");
     }
     [[nodiscard]] bool timestep_required() const override { return true; }
     void set_timestep(double value) override { dt = value; }
     double dt = 0;
+};
+
+/// Records the budget it is given and returns it as its iteration count.
+struct BudgetNode : cpu::DriverNode
+{
+    void build_on(cpu::Runtime& /*rt*/) override {}
+    void destroy_on(cpu::Runtime& /*rt*/) override {}
+    BigInt run_nested_erased(cpu::Context& /*ctx*/, cpu::Frame& /*f*/, BigInt budget) override
+    {
+        given = budget;
+        return budget;
+    }
+    [[nodiscard]] bool provides_force() const override { return true; }
+    BigInt given = 0;
 };
 
 template <typename PhaseEnum>
@@ -439,4 +453,19 @@ TEST(BackendTraits, NestedSlotLaunchRestoresCallerStateWhenNestedMdThrows)
     EXPECT_EQ(after.budget, before.budget);
     EXPECT_EQ(after.count, before.count);
     node->destroy({runtime.context(), frame});
+}
+
+/// More steps than an `int` holds reach the nested loop and come back.
+TEST(BackendTraits, NestedSlotLaunchKeepsBudgetsAboveIntRange)
+{
+    constexpr BigInt budget = BigInt{1} << 40;
+    BudgetNode child;
+    cpu::Frame frame = atv_test::make_trivial_frame(2);
+    atv_test::StubIntegrator integrator;
+    cpu::md::MD sim;
+    sim.on(md::Phase::initial_integrate).add_ref(integrator);
+    sim.on(md::Phase::force).add_ref(child, /*order=*/0, budget);
+    sim.build();
+    sim.run(frame, /*n_steps=*/1);
+    EXPECT_EQ(child.given, budget);
 }

@@ -47,7 +47,7 @@ double inf_norm(const std::vector<double>& v)
 
 ConstPotMaZe::ConstPotMaZe(double eta) : bo_(eta)
 {
-    // Foothold-twin defaults (used only when symplectic == false).
+    // Defaults of the adiabatic variant (used only when symplectic == false).
     bo_.set_solver(ConstPotBO::Solver::ConjugateGradient);
     bo_.set_predictor(2);
 }
@@ -101,7 +101,7 @@ void ConstPotMaZe::launch(const LaunchContext& ctx)
         launch_symplectic_(ctx);
         return;
     }
-    // Adiabatic foothold twin: CG + ASPC BO solve each step.
+    // Adiabatic variant: CG + ASPC BO solve each step.
     bo_.launch(ctx);
     ChargePacker::forward(ctx);
     if (ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation)

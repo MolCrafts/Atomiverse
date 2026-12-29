@@ -10,6 +10,7 @@
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/path/internal/static_evaluation.cuh"
 #include "atomiverse/cuda/path/string_method.cuh"
+#include <array>
 #include <climits>
 #include <cub/block/block_reduce.cuh>
 #include <cub/device/device_reduce.cuh>
@@ -499,11 +500,15 @@ void StringMethod::image(int i, cpu::Frame& out) const
     out = ends_[i == count_ - 1];
     const size_t n = out.nlocal();
     size_t offset = i * n;
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
-    {
-        std::copy_n(band_.data() + offset, n, out.span(key).data());
-        offset += count_ * n;
-    }
+    const auto extract = [&](const auto& keys) {
+        for (auto key : keys)
+        {
+            std::copy_n(band_.data() + offset, n, out.span(key).data());
+            offset += count_ * n;
+        }
+    };
+    extract(std::array{kAtom_x, kAtom_y, kAtom_z});
+    extract(std::array{kAtom_fx, kAtom_fy, kAtom_fz});
     out.meta.get(kEnergy) = value;
 }
 std::vector<double> StringMethod::projected_force(int i) const

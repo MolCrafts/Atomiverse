@@ -397,7 +397,7 @@ TEST(OneElectron, PrimOverlapFourierRetainsImaginaryPartOfOddProducts)
 // Same-center even moments, with nonzero q in every Cartesian direction:
 // m2(q)=1/(2p)−q²/(4p²),
 // m4(q)=3/(4p²)−3q²/(4p³)+q⁴/(16p⁴).
-// The old S(q=0)*form-factor approximation misses the q-dependent terms.
+// An S(q=0)*form-factor approximation misses the q-dependent terms.
 TEST(OneElectron, PrimOverlapFourierMatchesSameCenterPAndDMoments)
 {
     using ATV::cpu::gpw::prim_overlap_fourier;

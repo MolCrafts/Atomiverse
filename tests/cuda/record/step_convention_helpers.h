@@ -99,7 +99,7 @@ inline cpu::Frame cuda_state_after(int steps)
 inline cpu::Frame cpu_state_after(cpu::Frame frame, int steps)
 {
     cpu::md::MD sim;
-    sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
     sim.build();
@@ -198,7 +198,7 @@ inline void expect_oracle_separates_consecutive_steps()
     const cpu::Frame b = cuda_state_after(3);
     double dx = 0.0;
     for (int i = 0; i < kN; ++i)
-        dx = std::max(dx, std::abs(a.span(kAtom_x)[i] - b.span(kAtom_x)[i]));
+        dx = std::max<double>(dx, std::abs(a.span(kAtom_x)[i] - b.span(kAtom_x)[i]));
     EXPECT_GT(dx, 1e-4);
     const double ka = a.meta.get(kKinetic);
     const double kb = b.meta.get(kKinetic);

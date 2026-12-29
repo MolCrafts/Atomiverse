@@ -350,9 +350,9 @@ void primitive_rows(std::FILE* output, const char* selected)
             pair.n_orbitals = pi->n_orbitals + pj->n_orbitals;
             for (const auto pos : {std::array{0.73, -0.38, 1.17}, std::array{0.0, 0.0, 1.43}})
             {
-                const std::array<StorageReal, 2> x{0, pos[0]};
-                const std::array<StorageReal, 2> y{0, pos[1]};
-                const std::array<StorageReal, 2> z{0, pos[2]};
+                const std::array<StorageReal, 2> x{0, static_cast<StorageReal>(pos[0])};
+                const std::array<StorageReal, 2> y{0, static_cast<StorageReal>(pos[1])};
+                const std::array<StorageReal, 2> z{0, static_cast<StorageReal>(pos[2])};
                 constexpr int repeats = 1000;
                 for (int kernel = 0; kernel < 2; ++kernel)
                 {

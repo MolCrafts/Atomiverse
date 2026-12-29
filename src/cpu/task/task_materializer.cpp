@@ -222,15 +222,10 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p)
 #ifdef ATV_HAS_MD
 /// @brief Build a `FixLangevin` with its temperature-ramp span installed.
 ///
-/// A *temperature ramp* moves the thermostat setpoint linearly from
-/// `T_start` to `T_stop` over a *run span* — the first and last MD step index
-/// of the run. The component cannot know that span from its constructor
-/// arguments, so whoever owns the step budget installs it: this materializer on
-/// the launcher path, `MdHandle::run` on the Python path, and the caller itself
-/// in hand-written C++.
-///
-/// The span is installed unconditionally: without a ramp both of its ends are
-/// `T_start`, so the span is inert.
+/// The ramp moves the thermostat setpoint linearly from `T_start` to `T_stop` over the first and
+/// last MD step of the run. The component cannot know the span from its constructor arguments, so the
+/// owner of the step budget installs it: this materializer on the launcher path, `MdHandle::run` on
+/// the Python path, the caller in C++. Without a ramp the span has no effect.
 ///
 /// @param p       Typed Langevin params (temperatures [K], damp/dt [fs]).
 /// @param n_steps Step budget of the owning MDTask — ramp span `[0, n_steps]`.
@@ -293,11 +288,8 @@ cpu::semiempirical::AM1 am1_method(const AM1Params& p)
 /// ionic forces (local Hellmann-Feynman + Ewald + Kleinman-Bylander) from that
 /// one SCF whenever the phase requests them.
 ///
-/// Identity fields go to the constructor; the knobs are assigned in the
-/// params' declaration order, so a dropped or swapped field is a visible diff
-/// rather than a silent C++ default. The two enum mirrors are cast back from
-/// their wire integers here, the one place that knows both the flag-gated
-/// enums and the flagless wire struct.
+/// Identity fields go to the constructor; the setters follow the declaration order of the params.
+/// The two enum mirrors are cast back from their wire integers here.
 ///
 /// @param p Typed plane-wave params (cutoff [Ry], k-mesh, SCF tolerance and
 ///          cap, mixing, functional, spin, smearing [Ry]).
@@ -342,16 +334,11 @@ cpu::pw::PW pw_method(const PWParams& p)
 /// with one, the component goes to `on(phase).add(component, order)`;
 /// without one, to the categorical setter for its kind (`set_integrator`,
 /// `set_thermostat`, `set_barostat`, …). Both paths construct the same
-/// component from the same fields — the span-wiring helpers above exist so
-/// that a ramping component cannot reach only one of the two with its run
-/// span installed.
+/// component from the same fields, with the run span installed on a ramping component.
 ///
-/// Nothing is cross-validated here: this function replays one entry and
-/// knows nothing about the others. The rule that `CoulLong` and
-/// `KSpacePME` are the two halves of one Ewald split — exactly one of each,
-/// at the same splitting parameter α — is checked once by `md_->build()`
-/// in the `TaskMaterializer` constructor, so a payload naming only one half
-/// registers cleanly and then fails at build with a named diagnostic.
+/// Nothing is cross-validated here. `md_->build()` in the `TaskMaterializer` constructor checks that
+/// `CoulLong` and `KSpacePME`, the two halves of one Ewald split, are both present with the same
+/// splitting parameter α.
 ///
 /// @param driver  Target MD driver.
 /// @param entry   Typed params + optional explicit phase binding.
@@ -375,7 +362,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
                 }
                 else if constexpr (std::is_same_v<P, NeighborListParams>)
                 {
-                    bind(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                    bind(cpu::NeighborList<>{p.cutoff, p.skin});
                 }
                 else if constexpr (std::is_same_v<P, BondHarmonicParams>)
                 {
@@ -570,7 +557,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
             }
             else if constexpr (std::is_same_v<P, NeighborListParams>)
             {
-                driver.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                driver.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
             }
             else if constexpr (std::is_same_v<P, BondHarmonicParams>)
             {
@@ -781,7 +768,7 @@ void register_minimize_entry(minimizer::Minimize& driver, const MinimizeComponen
                 }
                 else if constexpr (std::is_same_v<P, NeighborListParams>)
                 {
-                    bind(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                    bind(cpu::NeighborList<>{p.cutoff, p.skin});
                 }
                 else if constexpr (std::is_same_v<P, LBFGSParams>)
                 {
@@ -823,7 +810,7 @@ void register_minimize_entry(minimizer::Minimize& driver, const MinimizeComponen
             }
             else if constexpr (std::is_same_v<P, NeighborListParams>)
             {
-                driver.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                driver.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
             }
             else if constexpr (std::is_same_v<P, LBFGSParams>)
             {

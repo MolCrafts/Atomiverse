@@ -40,8 +40,8 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer
   public:
     /// @brief Whole-system thermostat, no bias.
     /// @param T_start Target / ramp-start temperature [K].
-    /// @param tau Coupling time constant [fs].
-    /// @param dt      Time step [fs]; replaced by the integrator's dt.
+    /// @param tau Coupling time constant [run time units].
+    /// @param dt      Time step [run time units]; replaced by the integrator's dt.
     /// @param seed    RNG seed.
     FixCSVR(double T_start, double tau, double dt, std::uint32_t seed);
     /// @brief Group thermostat.

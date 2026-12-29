@@ -65,19 +65,21 @@ class WithSolvent
     /// @brief SCF with the reaction field in the Fock build.
     /// @param frame Geometry [Å]. Energy [eV] written to `kEnergy`.
     /// @param guess Optional density guess.
-    void calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr)
+    /// @return Total free energy [Hartree] and convergence record.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr)
     {
         bind_();
-        mf_.calc_energy(frame, guess);
+        return mf_.calc_energy(frame, guess);
     }
 
     /// @brief Const-geometry SCF. Does not write Frame meta.
     /// @param frame Geometry [Å], left untouched.
     /// @param guess Optional density guess.
-    void calc_energy(const Frame& frame, const SCFInitialGuess* guess = nullptr)
+    /// @return Total free energy [Hartree] and convergence record.
+    ATV::electronic::EnergyResult calc_energy(const Frame& frame, const SCFInitialGuess* guess = nullptr)
     {
         bind_();
-        mf_.calc_energy(frame, guess);
+        return mf_.calc_energy(frame, guess);
     }
 
     /// @brief Free-energy forces [eV/Å], including ΔG_el.

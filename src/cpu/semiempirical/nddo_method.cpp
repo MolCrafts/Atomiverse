@@ -133,10 +133,10 @@ void NddoMethod::destroy_on(cpu::Runtime& rt)
     cpu::Driver<ATV::nddo::Phase>::destroy_on(rt);
 }
 
-int NddoMethod::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt NddoMethod::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     publish_in_context_({ctx, frame, 0, 0, ctx.exec.forces_requested, ctx.exec.stress_requested},
-                        /*accumulate=*/true, budget);
+                        /*accumulate=*/true, ATV::detail::iteration_cap(budget));
     return iterations_;
 }
 
@@ -260,7 +260,8 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
             host->build_plan(this->plan());
             temporary_plan = true;
         }
-        iterations_ = cpu::Driver<ATV::nddo::Phase>::run_nested(host->context(), host->frame(), max_iter);
+        iterations_ =
+            static_cast<int>(cpu::Driver<ATV::nddo::Phase>::run_nested(host->context(), host->frame(), max_iter));
         release();
         solver.result().converged = this->converged();
         if (!solver.result().converged)

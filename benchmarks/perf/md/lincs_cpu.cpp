@@ -11,6 +11,6 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 namespace backend = ATV::cpu;
-using LincsList = ATV::cpu::md::NeighborList<>;
+using LincsList = ATV::cpu::NeighborList<>;
 constexpr auto lincs_backend = atv_perf::Backend::cpu;
 #include "lincs.h"

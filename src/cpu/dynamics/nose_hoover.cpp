@@ -33,8 +33,9 @@ NoseHoover::NoseHoover(double T_start, double tau_T, double dt)
     if (!(T_start > 0.0) || !std::isfinite(T_start) || !(tau_T > 0.0) || !std::isfinite(tau_T) || !(dt > 0.0) ||
         !std::isfinite(dt))
     {
-        throw std::invalid_argument("cpu::md::NoseHoover: T_start [K], tau_T [fs] and dt [fs] must "
-                                    "be finite and > 0");
+        throw std::invalid_argument(
+            "cpu::md::NoseHoover: T_start [K], tau_T [run time units] and dt [run time units] must "
+            "be finite and > 0");
     }
     T_live_ = T_start_;
 }
@@ -106,8 +107,7 @@ void NoseHoover::launch(const cpu::LaunchContext& ctx)
     if (ctx.at(ATV::md::Phase::initial_integrate) || ctx.at(ATV::md::Phase::final_integrate))
     {
 
-        // Hoisted once for both loops in this branch -- the
-        // launch-boundary rule.
+        // Column pointers are taken once for both loops of this branch.
         const StorageReal* __restrict sp_mass = f.span(kAtom_mass);
         StorageReal* __restrict sp_vx = f.span(kAtom_vx);
         StorageReal* __restrict sp_vy = f.span(kAtom_vy);
@@ -129,11 +129,8 @@ void NoseHoover::launch(const cpu::LaunchContext& ctx)
         }
         ke_local = .5 * ctx.runtime.units.kinetic_energy(ke_local);
 
-        // Phase 0.5: under multi-rank reduce KE across the Cartesian comm so
-        // the thermostat couples to the *global* bath rather than this
-        // rank's slab. Adds two MPI_Allreduces per integration step (one in
-        // initial_integrate, one in final_integrate); the cost is a single
-        // double per call.
+        // With several ranks, reduce KE over the Cartesian communicator, so that the thermostat couples
+        // to the whole system: one MPI_Allreduce of one double per half-step.
         double ke = ke_local;
 #ifdef ATV_HAS_MPI
         if (ctx.runtime.mpi_size > 1 && ctx.runtime.md.dd && ctx.runtime.md.dd->cart_comm != MPI_COMM_NULL)

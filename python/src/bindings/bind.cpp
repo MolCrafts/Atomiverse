@@ -391,7 +391,7 @@ NB_MODULE(_atomiverse, m)
                 });
                 for (auto* c : components)
                 {
-                    if (auto* list = dynamic_cast<ATV::cpu::md::NeighborList<>*>(c))
+                    if (auto* list = dynamic_cast<ATV::cpu::NeighborList<>*>(c))
                         list->set_atom_sort(1, std::nullopt, spatial);
                 }
 #endif
@@ -607,7 +607,7 @@ NB_MODULE(_atomiverse, m)
     evaluate.def(
         "set_neighbor",
         [](EvaluateHandle& self, const ATV::cpu::task::NeighborListParams& p) {
-            self.driver.set_neighbor(ATV::cpu::md::NeighborList<>{p.cutoff, p.skin});
+            self.driver.set_neighbor(ATV::cpu::NeighborList<>{p.cutoff, p.skin});
         },
         nb::arg("comp"));
 #endif

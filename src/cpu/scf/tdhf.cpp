@@ -930,9 +930,9 @@ internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B, 
 
 /// Package pack roots into the public result: eV energies for both
 /// channels; singlet channel adds length-gauge transition dipoles through
-/// the link-03 MultipoleIntegrals kernel (μ_0n = √2 Σ_ia (X+Y)_ia ⟨i|r|a⟩)
+/// the MultipoleIntegrals kernel (μ_0n = √2 Σ_ia (X+Y)_ia ⟨i|r|a⟩)
 /// and f = (2/3)·ω[Ha]·|μ|²; the triplet channel is spin-forbidden (μ = 0,
-/// f = 0). Two callers (tda / tdhf) — second-caller extraction rule.
+/// f = 0).
 ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const internal::IntegralView& pack,
                                           const internal::TDHFPack::Roots& roots, ExcitationChannel channel,
                                           bool tda_flag)
@@ -1360,7 +1360,7 @@ ExcitedStatesResult TDHF<Method>::solve(int n_states, ExcitationChannel channel)
     const internal::OrbitalHessian hessian{det, pack.ERI.size() ? pack.ERI : scratch, cache};
     const internal::Channel ch = internal_channel(channel);
 
-    // Link-08 stability pre-check: an unstable (A + B) block makes the full
+    // Stability check: an unstable (A + B) block makes the full
     // RPA ω imaginary in this channel — fail loudly before solving.
     const internal::StabilityAnalysis analysis{hessian};
     const double lowest = analysis.lowest(ch);
@@ -2133,9 +2133,7 @@ std::vector<double> sf_rpa_positive_roots_(const RealMatrix& A, const RealMatrix
         throw std::invalid_argument("SfTDHF::solve: A/B must be square and equal size");
     // Non-Hermitian RPA: [[A, B], [-B, -A]] (X;Y) = ω (X;Y). Spectrum is
     // ± pairs when stable; collinear SF may leave (A−B) indefinite so the
-    // Hermitian Casida reduction is not used. RealMatrix is column-major, so
-    // the logical block layout below matches the old hand-rolled column-major
-    // buffer bit-for-bit under dgeev.
+    // Hermitian Casida reduction is not used. RealMatrix is column-major, as dgeev expects.
     const auto n = std::size_t{2} * nov;
     RealMatrix M = xt::zeros<double>({n, n});
     for (int i = 0; i < nov; ++i)

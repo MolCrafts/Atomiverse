@@ -1,5 +1,6 @@
 /// @brief Shared Python interface for concrete native CPU/CUDA NDDO methods.
 #pragma once
+#include "atomiverse/semiempirical/nddo_result.h"
 #include "method_entry.h"
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -10,7 +11,7 @@
 // The binding cannot adjust that cast; mount them through concrete typed setters.
 template <class Method>
 void bind_nddo_method(nb::module_& m, const char* name, const char* device, bool local_forces_in_launcher = false,
-                      void (*energy)(Method&, const nb::object&) = &method_energy<Method>)
+                      ATV::semiempirical::NDDOResult (*energy)(Method&, const nb::object&) = &method_energy<Method>)
 {
     nb::class_<Method> cls(m, name);
     if constexpr (requires { &Method::sto6g; })
@@ -36,7 +37,8 @@ void bind_nddo_method(nb::module_& m, const char* name, const char* device, bool
         .def_prop_ro("energy_tol", &Method::energy_tol, "Energy tolerance of the solve [eV].")
         .def_prop_ro("max_iter", &Method::max_iter, "Iteration cap.")
         .def_prop_ro("device", [device](const Method&) { return device; });
-    cls.def("calc_energy", energy, nb::arg("frame"), "Write energy and charges; keep existing forces.");
+    cls.def("calc_energy", energy, nb::arg("frame"),
+            "Write energy and charges, keep existing forces, and return the result of the solve.");
     // AM1/RM1 keep their local CPU force entry under the MPI launcher. The
     // other methods and CUDA have no MPI force payload.
     cls.def("calc_forces", local_forces_in_launcher ? &method_forces<Method> : &local_forces<Method>, nb::arg("frame"),

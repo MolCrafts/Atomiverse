@@ -321,7 +321,7 @@ __global__ void finish(State* batch, const TrialState* t)
         return;
     batch->enabled = 1;
     batch->internal_invalid = t->invalid;
-    batch->internal_exhausted = !t->search.accepted && t->search.attempt == 24;
+    batch->search_exhausted = !t->search.accepted && t->search.attempt == 24;
 }
 } // namespace
 
@@ -644,6 +644,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
     trials.restore(stream);
     if (batch)
     {
+        opt.batch->exhausted_reason = "internal_line_search_failed";
         internal::finish<<<1, 1, 0, stream>>>(batch, trials.device());
     }
     else

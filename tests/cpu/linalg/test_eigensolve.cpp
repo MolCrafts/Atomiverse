@@ -84,7 +84,7 @@ RealMatrix closed_shell_density(const RealMatrix& S, RealMatrix& C)
 
 /// Injected near-null eigenvalue (dimensionless overlap eigenvalue).
 constexpr double kTinyEig = 1e-12;
-/// Default linear-dependence threshold from the spec (method-member default).
+/// Default linear-dependence threshold (method-member default).
 constexpr double kTau = 1e-8;
 
 /// 4x4 Givens rotation in the (i,j) plane with literal cosine/sine.
@@ -405,7 +405,7 @@ TEST(Eigensolve, NaturalOrbitalsRecoverClosedShellDensity)
 //    the tight 1e-12 identity bound for the keep-all case therefore uses a
 //    well-conditioned D through the same Q.
 
-// [ac-001] One ~1e-12 eigen-direction below tau=1e-8 is dropped: exactly one
+// One ~1e-12 eigen-direction below tau=1e-8 is dropped: exactly one
 // column goes and X is n x (n-1).
 TEST(CanonicalOrth, ConstructorDropsSubThresholdDirection)
 {
@@ -415,7 +415,7 @@ TEST(CanonicalOrth, ConstructorDropsSubThresholdDirection)
     EXPECT_EQ(r.n_dropped, 1);
 }
 
-// [ac-001] Domain validation: X^T S X = I_m — the Roothaan-Hall
+// X^T S X = I_m — the Roothaan-Hall
 // well-conditioning invariant that makes F' = X^T F X an ordinary
 // symmetric eigenproblem on the kept subspace.
 TEST(CanonicalOrth, ConstructorSOrthonormalizesKeptColumns)
@@ -426,7 +426,7 @@ TEST(CanonicalOrth, ConstructorSOrthonormalizesKeptColumns)
     EXPECT_LT(max_abs_dev_from_identity(xt_s_x(s, r.X)), 1e-12) << "kept columns must S-orthonormalize the subspace";
 }
 
-// [ac-001] s_min reports the raw smallest eigenvalue of S (before
+// s_min reports the raw smallest eigenvalue of S (before
 // filtering), although that direction is dropped. Rotated fixture: absolute
 // pin, eigh carries Weyl noise |ds| <= eps * ||S||_2 ~ 3e-16 (measured), so
 // 1e-14 gives ~30x margin while still proving s_min is the injected 1e-12
@@ -459,8 +459,8 @@ TEST(CanonicalOrth, ConstructorKeepsEveryColumnForZeroTau)
     EXPECT_EQ(near_singular.n_dropped, 0);
 }
 
-// [ac-001] tau above the largest eigenvalue (1.5) drops every column ->
-// std::runtime_error (repo "no fallback values" convention).
+// tau above the largest eigenvalue (1.5) drops every column ->
+// std::runtime_error.
 TEST(CanonicalOrth, ConstructorRejectsTauDroppingEveryColumn)
 {
     RealMatrix s = make_near_singular_s();

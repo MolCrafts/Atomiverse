@@ -72,8 +72,8 @@ state (CPU rebuild wrap, SLLOD and the MC translate move; CUDA velocity
 Verlet, NVE limit, MTK NPT, SLLOD, Brownian and the `sd` / `cg` / `lbfgs`
 minimizer steps) adds the lattice translation to `image`, so
 \(r + H\,\mathrm{image}\) is continuous and is what a retrieved Frame carries
-(unwrapped transport, `FixEfield` energy). A rejected MC move and an L-BFGS
-Armijo rollback restore the images they changed. Each image component is an
+(unwrapped transport, `FixEfield` energy). A rejected MC move and a
+rejected line-search trial restore the images they changed. Each image component is an
 `ImageInt` (int32) on both backends, so a run may cross the cell ±2³¹ times
 per axis; LAMMPS data files and molpy frames carry `ix/iy/iz` in and out
 exactly.

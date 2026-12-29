@@ -1,10 +1,11 @@
 /// @file tests/cpu/dynamics/test_dipole_electrode_joint.cpp
 /// @brief Unit tests of `cpu::md::DipoleElectrodeJoint`
-///        (cpu/dynamics/dipole_electrode_joint.h, E5 joint Q–μ): constructor
+///        (cpu/dynamics/dipole_electrode_joint.h): constructor
 ///        and build checks and what one `launch()` solves and writes.
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -20,7 +21,7 @@ using md::ElectrodeNeutrality;
 namespace
 {
 
-/// Minimal parallel-plate + two electrolyte ions (spec geometry, R=0).
+/// Minimal parallel-plate + two electrolyte ions (R=0).
 cpu::Frame toy_cell()
 {
     cpu::Frame f(4);
@@ -114,6 +115,51 @@ TEST(DipoleElectrodeJoint, LaunchConvergesJointChargesAndDipoles)
     EXPECT_GT(std::fabs(mu[3 * 3 + 2]), 1e-4);
 }
 
+// A driver sorts the rows in space. The moments keep the order of the tags, in
+// both solvers.
+TEST(DipoleElectrodeJoint, LastMuIsInTagOrder)
+{
+    for (const bool periodic : {false, true})
+    {
+        auto sorted = toy_cell();
+        auto reversed = toy_cell();
+        for (int i = 0; i < 4; ++i)
+        {
+            const int j = 3 - i;
+            reversed.span(kAtom_tag)[i] = sorted.span(kAtom_tag)[j];
+            reversed.span(kAtom_type)[i] = sorted.span(kAtom_type)[j];
+            reversed.span(kAtom_mass)[i] = sorted.span(kAtom_mass)[j];
+            reversed.span(kAtom_charge)[i] = sorted.span(kAtom_charge)[j];
+            reversed.span(kAtom_z)[i] = sorted.span(kAtom_z)[j];
+        }
+        const auto solve = [&](cpu::Frame& f) {
+            cpu::Context ctx;
+            ctx.units = units::from_style("metal");
+            std::optional<cpu::md::DipoleElectrodeJoint> joint;
+            if (periodic)
+            {
+                joint.emplace(2, std::vector<double>{0, 0, 0, 1, 1.5}, .3, 25, 1e-21);
+            }
+            else
+            {
+                joint.emplace(2.0, std::vector<double>{0, 0, 0, 1, 1.5});
+                joint->set_convergence(1e-12);
+            }
+            joint->add_electrode(1, 0);
+            joint->add_electrode(2, 1);
+            joint->build({ctx, f});
+            joint->launch({ctx, f, 0, 0});
+            return std::vector<double>(joint->last_mu());
+        };
+        const auto expected = solve(sorted);
+        const auto got = solve(reversed);
+        ASSERT_EQ(got.size(), 12u);
+        EXPECT_GT(std::fabs(expected[8]), 1e-3);
+        for (std::size_t k = 0; k < got.size(); ++k)
+            EXPECT_NEAR(got[k], expected[k], 1e-10) << "periodic " << periodic << ", component " << k;
+    }
+}
+
 TEST(DipoleElectrodeJoint, LaunchPolarizabilityShiftsElectrodeCharge)
 {
     auto f0 = toy_cell();
@@ -178,7 +224,7 @@ TEST(DipoleElectrodeJoint, LaunchProjectsPeriodicChargeAndDipoles)
     joint.add_electrode(2, 1);
     joint.build({ctx, f});
     joint.launch({ctx, f, 0, 0});
-    // Conducting periodic E5 scalar pin.
+    // Conducting periodic scalar pin.
     EXPECT_NEAR(joint.total_charge(1), .06717861781082564, 1e-12);
     EXPECT_NEAR(joint.last_mu()[8], .0664529252837237, 1e-12);
     EXPECT_NEAR(f.span(kAtom_fz)[2], 1.022993677574729, 1e-12);

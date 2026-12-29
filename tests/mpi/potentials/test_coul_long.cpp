@@ -3,15 +3,13 @@
 ///        real-space Coulomb with ghost charges:
 ///        distributed energy == O(N²) brute force, at 1 and 8 ranks.
 ///
-/// This is the proof for force-infra-02: ghost charges are now carried in the
-/// `build_halo` border message (x,y,z,tag,q) and CoulLong reads them directly
-/// from `frame.span(ATV::kAtom_charge)` — the old `MPI_Allgatherv` tag→charge table is
-/// gone. If ghost charge were missing or wrong, a neighbor `j` that is a ghost
-/// (its owner on another rank) would contribute the wrong erfc term and the
+/// Ghost charges travel in the halo border message and CoulLong reads them from
+/// `frame.span(ATV::kAtom_charge)`. If a ghost charge were missing or wrong, a
+/// neighbor `j` owned by another rank would contribute the wrong erfc term and the
 /// 8-rank energy would diverge from the 1-rank / brute-force value.
 ///
 /// Same configuration is checked at 1 and 8 ranks against the same erfc oracle,
-/// so it doubles as the "1-rank vs 8-rank" CoulLong parity (ac-005).
+/// so it doubles as the "1-rank vs 8-rank" CoulLong parity.
 
 #include <gtest/gtest.h>
 
@@ -145,7 +143,7 @@ TEST(CoulLong, LaunchMatchesBruteForceEnergyWithGhostChargesOnOneOrEightRanks)
 
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{0.0}); // dt = 0 → positions frozen
-    sim.set_neighbor(cpu::md::NeighborList<>{cutoff});
+    sim.set_neighbor(cpu::NeighborList<>{cutoff});
     sim.on(ATV::md::Phase::force).add(cpu::CoulLong{alpha, cutoff});
     sim.on(ATV::md::Phase::force).add(NullReciprocal{alpha});
     sim.build();

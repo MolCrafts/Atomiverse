@@ -7,9 +7,8 @@
 ///
 /// Convention judge (test OppositeSpinDoubleElementUsesCanonicalIntegralOrder):
 /// the canonical fci evaluator returns the opposite-spin double element as (pa ra|qb sb) =
-/// g(pa,ra,qb,sb). The old casscf fork returned g(ra,pa,sb,qb) instead, which
-/// is equal ONLY when the integral tensor obeys real (pq|rs)=(qp|sr) symmetry.
-/// The symmetric g used here pins the canonical value.
+/// g(pa,ra,qb,sb). g(ra,pa,sb,qb) is equal ONLY when the integral tensor obeys
+/// real (pq|rs)=(qp|sr) symmetry. The symmetric g used here pins the canonical value.
 
 #include <gtest/gtest.h>
 

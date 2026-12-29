@@ -1,9 +1,9 @@
 # AGENTS.md — Atomiverse
 
-This file holds the project's shared instructions for coding agents. Step-by-step
-procedures live in `.agents/skills/`. Codex reads `AGENTS.md` by name. Claude Code
-v2.1.277 and later can load it directly according to its
-[project instruction settings](https://code.claude.com/docs/en/memory#agentsmd).
+The rules of this repository, each stated once, here. Step-by-step procedures are in
+`.agents/skills/`; the mechanisms behind the rules are in
+[`docs/developer/project-contract.md`](docs/developer/project-contract.md) and the other
+pages of `docs/developer/`.
 
 ## What this is
 
@@ -15,22 +15,19 @@ one staged loop over one system object. Static finite elements
 and `ContinuumTie` (`cpu/multiscale/`) move an elastic mesh with the atoms of an
 MD run. C++20, namespace `ATV::`, with a
 nanobind Python package on top and a Rust toolchain for the molpy CXX bridge.
-Two backends, CPU and CUDA, sit behind one Driver/Component/Frame API; the
-CPU side is far ahead, and the CUDA electronic-structure surface is narrow.
-
-The full binding contract is `docs/developer/project-contract.md`; this file
-carries its stable core; the contract holds the full mechanism detail.
+Two backends, CPU and CUDA, sit behind one Driver/Component/Frame API.
+`ATV_BUILD_HIP` compiles the CUDA sources for AMD GPUs.
 
 | Path | What |
 |---|---|
-| `include/atomiverse/`, `src/` | mirrored header / implementation trees: `core/` (the CUDA-free contract both backends share), `cpu/`, `cuda/` |
+| `include/atomiverse/`, `src/` | mirrored header / implementation trees: `cpu/`, `cuda/`, and what both read: `core/`, `electronic/`, `potentials/`, `semiempirical/`, `portable/` |
 | `tests/` | unit tests only (gtest `atv_tests`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
 | `regressions/` | end-to-end checks against physical principles, one file each (`pytest regressions`); a new method is one row in `catalog.py` |
-| `benchmarks/` | timing of Atomiverse itself (`perf/`: `atv_perf` cases via `ATV_PERF_CASE`); no other program runs here; never registered with ctest; no results in git |
+| `benchmarks/` | timing of Atomiverse itself: one program, `atv_perf`, with one case per driver or component (`ATV_PERF_CASE`); no other program runs here; never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` + `zensical.toml` | the manual (Zensical); `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | the `atomiverse` CLI and the nanobind wheel (`python/tests/` for Python tests) |
-| `.github/`, `.agents/skills/` | what a commit, a push and `master` check; task guides with the cluster job templates |
+| `.github/`, `.agents/skills/` | what a commit, a push and `master` check; task guides and batch-job templates |
 | `cmake/AtvProductModules.cmake` | the `ATV_BUILD_<DOMAIN>` flags and module DAG |
 
 **molpy** (MolCrafts/molpy) supplies the Frame, I/O and analysis. The engine
@@ -51,7 +48,10 @@ in a comment, message, identifier or file name, and no copyright line or licence
 notice. One exception: code that reads or writes another program's files keeps the name
 of that format (`cpu/io/lammps_data.h`, `load_lammps_data`), and texts elsewhere may say
 "a LAMMPS data file". `.github/check_program_names.py` (a commit hook) lists the allowed
-names; a new format reader is added there.
+names; a new format reader or writer is added to its `FORMAT_FILES` and `FORMAT_NAMES`.
+
+**No site in the repository.** No Dockerfile, no host name, address, mirror or proxy, no
+module or partition name of one cluster. What a machine needs is set in its environment.
 
 ## Design preferences
 
@@ -131,14 +131,16 @@ registered as tests.
    never skip-mark, never weaken an assert, never land on known rot. Name it
    in the summary (found / fixed / blocking). Outranks "stay in scope" and
    "minimal diff".
-10. **CUDA-only means no device→host synchronization** inside a run loop (MD
-    step, SCF iteration, force body): no stream/event/device synchronize, no
-    synchronous `cudaMemcpy` / `cudaMemset`, no D2H into pageable memory, no
-    allocation, no host branch on a value computed this step. Decisions are
-    made on the device; host consumers get data asynchronously. Only setup,
-    the end-of-run retrieve and the error path may synchronize. The one
-    sanctioned wait is lossless capture backpressure on a host condition
-    variable in `Component::before_launch`.
+10. **A CUDA loop stays on the device** (MD step, SCF iteration, line search,
+    force body). State does not go to the host and back, and the host does not
+    wait: no stream/event/device synchronize, no synchronous `cudaMemcpy` /
+    `cudaMemset`, no D2H into pageable memory, no allocation, no host branch on a
+    value computed this step. The device decides; the host gets output, faults
+    and stop flags asynchronously. Only setup, the end-of-run retrieve and the
+    error path may synchronize. The host may wait only on a host condition
+    variable: for a free place in the capture buffer (`Component::before_launch`),
+    or for an earlier chunk of steps to finish. The mechanism is in the
+    contract, "CUDA execution".
 
 ### Defaults
 
@@ -148,17 +150,18 @@ registered as tests.
   one concern → read result. No `run_everything` / `compute_all` /
   `pipeline` façade.
 - **Inline until the second real use** (or until a unit test must target it).
-- **No fallback values.** Lookup tables throw on unsupported input.
+- **No fallback values.** Lookup tables throw on unsupported input. A pair style
+  needs a registered `NeighborList`; `build()` throws without one.
+- **CPU and CUDA are written separately.** A CUDA class never inherits from or
+  copies a CPU class; `core/` and the shared trees hold only the rules, tables and
+  scalar laws that both read.
 - **Hot-path data carry only fundamental physical quantities**, never
   indices, caches or derived maps.
 - **No backward compatibility**: no shims, alias headers, deprecated
   forwarding or `#error` tombstones.
 - **No analysis math in C++** on either backend; it belongs to molpy.
-- **Known debt is not extended.** The CPU/CUDA execution split, CUDA
-  multi-GPU (`cuda::MultiGpu`), nested electronic methods, residual `int`
-  step counters and divergent ES public shapes are listed in the contract's
-  "Known debt"; do not build on them. Namespace/directory alignment is a
-  deliberate follow-up, not a drive-by.
+- **Known debt is not extended.** The contract lists it ("Known debt"); do not
+  build on it.
 
 ### Conventions
 
@@ -174,7 +177,7 @@ registered as tests.
 - **Precision**: state it or state the integer role (`LocalInt`, `TagInt`,
   `ImageInt`, `BigInt`); `Real`/`Int` do not exist. Step counters are
   `BigInt`.
-- **SIMD is portable xsimd only** (14.3.0): no arch intrinsics, per-arch
+- **SIMD is portable xsimd only**: no arch intrinsics, per-arch
   kernels or global `XTENSOR_USE_XSIMD`. A vectorized reduction lands only
   with a stated tolerance; never behind a loop-invariant branch.
 - **Exchange–correlation**: native functionals agree with the reference library of
@@ -184,7 +187,8 @@ registered as tests.
   banned; use `ATV::slot_of(phase)` and `ATV::make_binding(phase, order)`.
 - **Directories**: each backend root holds directories only, full English
   names, mirrored across backends; a CPU-only domain is absent under `cuda/`,
-  never renamed. Shared code goes in the matching pillar directory.
+  never renamed.
+- **Messages** of the library go through `core/log.h`, never to `stderr` or `stdout`.
 - **C++ style** follows Microsoft: `.clang-format` (their style, pointers at the
   type) and `.clang-tidy` (the checks of Microsoft's CCF, each deviation with its
   reason in the file). Zero findings and zero compiler warnings (`-Wall -Wextra
@@ -196,12 +200,8 @@ registered as tests.
 `tests/` holds only single-function / single-method unit tests mirroring the
 source layout, linked into one gtest executable `atv_tests` (plus
 `atv_tests_cuda` / `atv_tests_mpi`; a dedicated executable only for a test
-that needs its own link line). The suite runs in seconds; presets time out a
-test at 10 s. The test presets run 8 tests at a time (`OMP_NUM_THREADS=2`
-each for the CPU presets, so 16 threads): the 10 s budget assumes a test that
-is not starved by an oversubscribed host, and ctest's unbounded default
-(`jobs: 0`, one test per core plus their OpenMP teams) breaks that on large
-nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
+that needs its own link line). The suite runs in seconds: a test has 10 s. The
+presets run 8 tests at a time; `ctest --preset cpu-unit -j N` changes it for one run.
 
 - **One test file per source file**: `tests/<path>/test_<stem>.{cpp,cu}` tests
   `include/atomiverse/<path>/<stem>.*` (or `src/<path>/<stem>.*`);
@@ -221,8 +221,7 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
   [OWN_EXE ...])`).
 - **Hardware is a configure-time fact, never a runtime skip.** A CUDA test
   named `*On<Two|Four|Eight>Gpus` needs that many devices; it is registered
-  (label `multigpu`) only when `-DATV_TEST_GPUS=<count>` (default 1, the
-  GPUs of every host that runs the build) covers it, and asserts the count.
+  (label `multigpu`) only when `-DATV_TEST_GPUS=<count>` (default 1) covers it, and asserts the count.
   `atv_tests_cuda` fails at start-up on a host with fewer devices than
   `ATV_TEST_GPUS`. MPI files list their world sizes in `RANKS`; a test that
   holds only at some of them is named `*On<One|Two|...>[Or<...>]Rank(s)`
@@ -230,7 +229,6 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
   asserts the size with `atv_test::world_size_is` (`tests/mpi/world_size.h`).
   Build-config facts (OpenMP, ID width) gate a test at compile time, never
   by `GTEST_SKIP`.
-
 - **No end-to-end of any kind** in `tests/`: no full SCF/MD/vib/MC solve,
   convergence loop, timing or external-engine comparison.
 - **No reading outside the repository** at build or test time. In-tree
@@ -260,10 +258,14 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 
 `uvx pre-commit install` once per clone. A commit, a merge included, checks its own files; a push
 runs the checks of `.github/ci.toml` that it affects (`.github/check.py cpp python regressions`,
-incremental, in `build/check`). Nothing else runs before `dev`. `master` runs every
-check on every platform. Do not run the same tests by hand before a push. CUDA and
-MPI run on the GPU node through `.agents/skills/atomiverse-cluster/gpu_job.sh`.
-Never bypass the hooks with `--no-verify`.
+incremental, in `build/check`). Nothing else runs before `dev`; `master` runs every
+check on every platform. Do not run the same tests by hand before a push. Never bypass
+the hooks with `--no-verify`. The hooks call `molci`, installed with
+`uv tool install git+https://github.com/MolCrafts/molcrafts-ci@v1`.
+
+GitHub has no GPU: run `.github/check.py cuda` on a host with one, or the job script of
+the `atomiverse-cluster` skill. A change to CUDA numerics also runs with
+`-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
 
 | Tool | Files | When |
 |---|---|---|
@@ -274,35 +276,22 @@ Never bypass the hooks with `--no-verify`.
 | AddressSanitizer, UndefinedBehaviorSanitizer | the unit tests | `master` (`check.py sanitize`, `-DATV_SANITIZE=address,undefined`) |
 
 `master` also builds with MPI and runs the multi-rank tests (`check.py mpi`). A build without MPI
-does not see that code: a parameter that looks unused there may be needed.
+does not see that code: a parameter that looks unused there may be needed. It also compiles
+single-precision atom columns (`check.py float`): spell a column type `StorageReal`, never `double`.
 `check.py versions` keeps the pins of `python/pyproject.toml` and the hooks together.
-A change to CUDA numerics also runs the GPU job with
-`-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
+Worktrees share compiled objects through `ccache` and link with `lld`, when these are
+installed.
 
 ```bash
 cmake --workflow --preset cpu-unit # classical configure+build+test
 cmake --preset cpu-unit-hf && cmake --build --preset cpu-unit-hf && ctest --preset cpu-unit-hf
+cmake --workflow --preset cuda-unit # CUDA unit tests, on a host with a GPU
 ```
 
-Presets (`CMakePresets.json`): `cpu-unit` (classical, optional physics OFF),
-`cpu-unit-hf`, `cpu-unit-pw`, `cpu-unit-gpw`, `cpu-unit-kspace`,
-`cpu-unit-all`. Work on one domain with its closure only (e.g. SE-only:
-`SEMIEMPIRICAL` + `EVALUATE` ON, everything else OFF). Key options:
-`ATV_BUILD_CUDA`, `ATV_BUILD_HF` (needs OpenMP), `ATV_USE_MPI`,
-`ATV_BUILD_PW` / `ATV_BUILD_KSPACE` (FFTW3), `ATV_BUILD_GPW` (HF + PW),
-`ATV_BUILD_TESTS` / `_EXAMPLES`, `ATV_REAL_STORAGE` / `ATV_REAL_WORK`,
-`ATV_ID_SIZE`. `-march=native` is required for the SCF ERI kernels.
-
-**Cluster.** Interactive builds run in a login shell (`bash -lc`) so Lmod is
-defined: `module load buildenv-gcc/2026.03-mpich`, export
-`OPENBLAS_ROOT="$OPENBLASDIR"`,
-`RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu` and mirror `LIBRARY_PATH` into `LD_LIBRARY_PATH` (skipping that is the usual
-cause of `libopenblas.so.0` / `GLIBCXX` errors). Never pipe `module load`.
-CUDA builds and runs only on the aarch64 GH200 node: submit and inspect jobs
-through the public `molq` CLI within the authorized budget, reuse a running
-job, never duplicate an uncertain submission. `gpu_job.sh` /
-`cpu_job.sh` in `.agents/skills/atomiverse-cluster/` are parameterised templates (`ATV_CMAKE_FLAGS`,
-`ATV_TARGETS`, `ATV_CTEST_RE`), not one script per task.
+`CMakePresets.json` holds the presets. Work on one domain with its closure only (e.g.
+semiempirical: `ATV_BUILD_SEMIEMPIRICAL` and `ATV_BUILD_EVALUATE` ON, everything else OFF).
+The options are listed in the contract, "Build options". C++ is compiled with
+`-march=native`: build on the kind of CPU that runs the program.
 
 ### Lists that many branches extend
 
@@ -358,11 +347,9 @@ operation), **Frame** (state). `core/` holds only what both backends name.
 - **Electronic-structure order**: CPU architecture → CPU performance → CUDA
   by method slice (same-settings CPU is the correctness oracle, plus external
   pins) → large-system CUDA performance. Small molecules are
-  correctness-only. Mid-path device↔host exchange is a defect.
+  correctness-only.
 
-Mechanism detail lives in `docs/developer/` (`architecture.md`,
-`cpu-internals.md`, `md-execution-model.md`, `frame-architecture.md`,
-`extending-components.md`) and the contract.
+Detail: the contract and [`docs/developer/index.md`](docs/developer/index.md).
 
 ## Documentation
 
@@ -404,18 +391,10 @@ uv run --with zensical --with molcrafts-zensical-theme zensical serve   # live p
 
 ## Workflow
 
-Develop on `dev`; worktrees branch off `dev` explicitly. `master` is the
-released snapshot, advanced only by merging `dev` — never commit to it. When
-they diverge, `dev` describes current behaviour. Dev changes go through PRs:
-push a feature branch to `MolCrafts/Atomiverse` and open the PR against
-`dev` (the `Roy-Kid/Atomiverse` mirror is outside the fork network and cannot
-open one).
+Develop on `dev`; worktrees branch off `dev`. `dev` takes direct pushes. `master` is the
+released state: it takes only pull requests from `dev`, never a commit of its own. Where
+they differ, `dev` describes the current behaviour. A contributor without write access
+opens a pull request against `dev`.
 
-Releases ship the pure `atomiverse` wheel + sdist to PyPI; the native
-extension is built on the user's machine from the matching tag. The single
-version source is `__version__` in `python/src/atomiverse/__init__.py`. To
-cut one: bump `__version__` on `dev` (keep the CMake project version
-consistent), build and test it with `cpu-unit-all` and the GPU job, merge `dev` into `master`, then tag
-`master` (`git tag -a vX.Y.Z -m "atomiverse X.Y.Z" master`) and push the tag
-upstream. There is no release workflow in the repository: build the packages
-with `python -m build python --outdir dist && twine check --strict dist/*` and publish them by hand.
+Releases ship the pure `atomiverse` wheel and sdist to PyPI; the native extension is built
+on the user's machine from the matching tag. The steps are in the `atomiverse-release` skill.

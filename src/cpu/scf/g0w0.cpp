@@ -7,7 +7,7 @@
 /// amplitude). Diagonal self-energy Σ_c(ω) is the spectral sum over RPA poles;
 /// the QP equation
 ///   ω = ε_p + Re Σ_c(ω) + v_x,p − v_mf,p
-/// is solved by secant iteration (for pure HF, v_x − v_mf cancels to ~0).
+/// is solved for its strongest root (for pure HF, v_x − v_mf cancels to ~0).
 
 #include "atomiverse/cpu/scf/g0w0.h"
 
@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
 
@@ -29,27 +30,6 @@
 
 namespace ATV::cpu::scf
 {
-namespace
-{
-
-constexpr double kEta = 1e-8; ///< Spectral broadening [Hartree].
-/// Diagonal Re Σ_c(ω) from the transition densities (orbital, excitation).
-double sigma_c_diag(double w, std::size_t n_occ, const RealVector& eps, const RealVector& Om, const RealMatrix& tdm)
-{
-    double sigma = 0.0;
-    for (std::size_t s = 0; s < Om.size(); ++s)
-    {
-        for (std::size_t m = 0; m < eps.size(); ++m)
-        {
-            const double d = w + (m < n_occ ? Om(s) : -Om(s)) - eps(m);
-            const double t = tdm(m, s);
-            sigma += t * t * d / (d * d + kEta * kEta);
-        }
-    }
-    return sigma;
-}
-
-} // namespace
 
 template <typename Method>
 G0W0<Method>::G0W0(const Method& mf) : mf_(&mf)
@@ -160,10 +140,16 @@ G0W0Result G0W0<Method>::run() const
             for (int m = p + 1; m < n_mo; ++m)
                 eri(s / n_vir, n_occ + s % n_vir, m, p) = tdm(m, s);
         }
-        const auto sigma_c = [&](double w) { return sigma_c_diag(w, n_occ, eps_raw, Om, tdm); };
+        std::vector<internal::SelfEnergyPole> poles;
+        poles.reserve(static_cast<std::size_t>(n_mo) * nov);
+        for (int s = 0; s < nov; ++s)
+        {
+            for (int m = 0; m < n_mo; ++m)
+                poles.push_back({eps_raw(m) + (m < n_occ ? -Om(s) : Om(s)), tdm(m, s) * tdm(m, s)});
+        }
         // The exact exchange cancels against that of the mean field.
-        if (!internal::solve_quasiparticle(eps_raw(p), 0.0, sigma_c, out.qp_energy_ha[static_cast<std::size_t>(p)]))
-            out.converged = false;
+        out.converged &=
+            internal::solve_quasiparticle(eps_raw(p), std::move(poles), out.qp_energy_ha[static_cast<std::size_t>(p)]);
     }
 
     const int homo = n_occ - 1;

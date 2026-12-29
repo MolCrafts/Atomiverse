@@ -1,5 +1,5 @@
 /// @file cpu/scf/internal/periodic_hf.h
-/// @brief Γ-point truncated lattice sums for periodic RHF (v1 foothold).
+/// @brief Γ-point truncated lattice sums for periodic RHF.
 ///
 /// Image half-counts follow the GPW `image_counts` rule
 /// (`cpu/gpw/internal/periodic.h`): |t_d| ≤ ceil(rcut / L_d). The same

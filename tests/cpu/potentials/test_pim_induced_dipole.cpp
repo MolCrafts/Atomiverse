@@ -12,7 +12,9 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
+#include "cpu/neighbor/periodic_neighbor_fixture.h"
 
 using namespace ATV;
 
@@ -42,6 +44,26 @@ cpu::Frame ion_pair(double r, double q0, double q1, int t0, int t1)
     return f;
 }
 
+/// Both rows of a two-atom list, for a pair much closer than its images.
+const cpu::PairList kPair = [] {
+    cpu::PairList list;
+    list.inum = list.n_rows = list.total_pairs = 2;
+    list.ilist = {0, 1};
+    list.numneigh = {1, 1};
+    list.firstneigh = {0, 1};
+    list.neighbors = {1, 0};
+    list.cutoff = 20;
+    return list;
+}();
+
+/// Launch on the images and the full list that a driver would prepare.
+void launch_with_images(cpu::PimInducedDipole& pim, cpu::Frame& f)
+{
+    ATV::test::ListedFrame fixture(f, pim.cutoff());
+    pim.build({fixture.context, f});
+    pim.launch({fixture.context, f, 0, 0, true, true});
+}
+
 struct PolResult
 {
     double e_pol = 0;
@@ -55,6 +77,7 @@ PolResult run_pim(double r, std::optional<double> thole_a, std::optional<double>
 {
     auto f = ion_pair(r, q0, q1, 1, 2);
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     cpu::PimInducedDipole pim(20.0, alpha);
     pim.set_damping(thole_a, tt_b);
     pim.set_convergence(1e-12);
@@ -188,6 +211,106 @@ TEST(PimInducedDipole, LaunchForceMatchesFiniteDifference)
     }
 }
 
+TEST(PimInducedDipole, AsNeighborConsumerRequestsFullList)
+{
+    const cpu::PimInducedDipole pim(20.0, {0.0, 1.0});
+    ASSERT_NE(pim.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(pim.as_neighbor_consumer()->neighbor_cutoff(), pim.cutoff());
+    EXPECT_EQ(pim.as_neighbor_consumer()->neighbor_list_mode(), cpu::NeighborListMode::Full);
+}
+
+TEST(PimInducedDipole, LaunchRejectsMissingList)
+{
+    auto f = ion_pair(3.0, 1.0, -1.0, 1, 2);
+    cpu::Context ctx;
+    cpu::PimInducedDipole pim(20.0, {0.0, 1.0, 1.5});
+    pim.build({ctx, f});
+    EXPECT_THROW(pim.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+/// Dipoles, energy, forces and virial of an ionic crystal against the direct
+/// sum over the nearest images, in cells wider and narrower than twice the cutoff.
+TEST(PimInducedDipole, LaunchMatchesDirectSumOverNearestImages)
+{
+    constexpr int n = 27;
+    for (const double cutoff : {3.9, 6.0})
+    {
+        SCOPED_TRACE(cutoff);
+        cpu::Frame f(n);
+        Mat3 cell = Mat3::diagonal(9., 9., 9.);
+        cell(0, 1) = 1.5;
+        f.box = cpu::Box(cell);
+        std::vector<Vec3> x(n);
+        const double alpha[] = {0.4, 0.7};
+        std::vector<double> q(n);
+        for (int i = 0; i < n; ++i)
+        {
+            const int layer = i / 9;
+            const double e = 0.03 * std::sin(12.9 * i);
+            x[i] = f.box.to_cartesian({(i % 3) / 3. + e, (i / 3 % 3) / 3. - e, layer / 3. + e});
+            q[i] = i % 2 ? -1 : 1;
+            f.span(kAtom_x)[i] = x[i][0];
+            f.span(kAtom_y)[i] = x[i][1];
+            f.span(kAtom_z)[i] = x[i][2];
+            f.span(kAtom_charge)[i] = q[i];
+            f.span(kAtom_type)[i] = 1 + i % 2;
+            f.span(kAtom_tag)[i] = i + 1;
+            f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
+        }
+        for (int c = 0; c < 6; ++c)
+            f.meta.get(kStress)[c] = 0;
+        cpu::PimInducedDipole pim(cutoff, {0, alpha[0], alpha[1]});
+        pim.set_damping(std::nullopt);
+        pim.set_convergence(1e-13);
+        launch_with_images(pim, f);
+
+        const auto& mu = pim.last_mu();
+        const double k = units::UnitSystem::lj().coulomb_constant();
+        double energy = 0;
+        double stress[6]{};
+        const auto dipole = [&](std::size_t i) { return Vec3{mu[3 * i], mu[3 * i + 1], mu[3 * i + 2]}; };
+        for (int i = 0; i < n; ++i)
+        {
+            const Vec3 mi = dipole(i);
+            Vec3 permanent;
+            Vec3 induced;
+            Vec3 force;
+            for (int j = 0; j < n; ++j)
+            {
+                Vec3 d = x[i] - x[j];
+                f.box.min_image(d[0], d[1], d[2]);
+                const double r = d.norm();
+                if (i == j || r >= cutoff)
+                    continue;
+                const Vec3 mj = dipole(j);
+                const double r3 = r * r * r;
+                const double r5 = r3 * r * r;
+                const double u = mi.dot(d);
+                const double v = mj.dot(d);
+                permanent = permanent + d * (q[j] / r3);
+                induced = induced + d * (3 * v / r5) - mj * (1 / r3);
+                // Minus the gradient of the charge-dipole and dipole-dipole energies.
+                const Vec3 pair = (mi * q[j] - mj * q[i]) * (1 / r3) + d * (3 * (q[i] * v - q[j] * u) / r5) +
+                                  (d * mi.dot(mj) + mi * v + mj * u) * (3 / r5) - d * (15 * u * v / (r5 * r * r));
+                force = force + pair;
+                const double w[] = {d[0] * pair[0], d[1] * pair[1], d[2] * pair[2],
+                                    d[0] * pair[1], d[0] * pair[2], d[1] * pair[2]};
+                for (int c = 0; c < 6; ++c)
+                    stress[c] += 0.5 * k * w[c];
+            }
+            energy -= 0.5 * k * mi.dot(permanent);
+            for (int c = 0; c < 3; ++c)
+                EXPECT_NEAR(mi[c], alpha[i % 2] * (permanent[c] + induced[c]), 1e-12);
+            EXPECT_NEAR(f.span(kAtom_fx)[i], k * force[0], 1e-11);
+            EXPECT_NEAR(f.span(kAtom_fy)[i], k * force[1], 1e-11);
+            EXPECT_NEAR(f.span(kAtom_fz)[i], k * force[2], 1e-11);
+        }
+        EXPECT_NEAR(pim.last_pol_energy(), energy, 1e-11);
+        for (int c = 0; c < 6; ++c)
+            EXPECT_NEAR(f.meta.get(kStress)[c], stress[c], 1e-10);
+    }
+}
+
 TEST(PimInducedDipole, ConstructorRejectsBadCutoffOrPolarizability)
 {
     EXPECT_THROW(cpu::PimInducedDipole(-1.0, {1.0}), std::invalid_argument);
@@ -198,6 +321,7 @@ TEST(PimInducedDipole, LaunchThrowsWhenSelfConsistencyUnconverged)
 {
     auto f = ion_pair(0.8, 1.0, -1.0, 1, 2);
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     // Huge α + tight tol + max_iter=1 → throw
     cpu::PimInducedDipole pim(20.0, {0.0, 80.0, 80.0});
     pim.set_damping(std::nullopt);
@@ -216,6 +340,7 @@ TEST(PimInducedDipole, LaunchVirialMatchesDimerPairForm)
     for (int c = 0; c < 6; ++c)
         f.meta.get(kStress)[c] = 0;
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     cpu::PimInducedDipole pim(20.0, {0.0, 1.0, 1.5});
     pim.set_convergence(1e-12);
     pim.set_max_iter(200);
@@ -260,13 +385,11 @@ TEST(PimInducedDipole, LaunchVirialTraceMatchesFiniteDifferenceScaling)
         f.meta.get(kEnergy) = 0;
         for (int c = 0; c < 6; ++c)
             f.meta.get(kStress)[c] = 0;
-        cpu::Context ctx;
         cpu::PimInducedDipole pim(3.9, alpha);
         pim.set_damping(std::nullopt);
         pim.set_convergence(1e-13);
         pim.set_max_iter(500);
-        pim.build({ctx, f});
-        pim.launch({ctx, f, 0, 0});
+        launch_with_images(pim, f);
         if (w6)
         {
             for (int c = 0; c < 6; ++c)
@@ -290,6 +413,7 @@ TEST(PimInducedDipole, LaunchLeavesVirialUntouchedWhenUnpolarizable)
     for (int c = 0; c < 6; ++c)
         f.meta.get(kStress)[c] = 0;
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     cpu::PimInducedDipole pim(20.0, {0.0, 0.0, 0.0});
     pim.set_convergence(1e-12);
     pim.set_max_iter(200);
@@ -304,6 +428,7 @@ TEST(PimInducedDipole, LaunchUsesInitialDipolesOnce)
     auto fa = ion_pair(3.0, 1.0, -1.0, 1, 2);
     auto fb = ion_pair(3.0, 1.0, -1.0, 1, 2);
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     const std::vector<double> alpha{0.0, 1.0, 1.5};
 
     cpu::PimInducedDipole cold(20.0, alpha);
@@ -335,6 +460,7 @@ TEST(PimInducedDipole, LaunchIgnoresInitialDipolesOfWrongSize)
     auto fa = ion_pair(3.0, 1.0, -1.0, 1, 2);
     auto fb = ion_pair(3.0, 1.0, -1.0, 1, 2);
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     const std::vector<double> alpha{0.0, 1.0, 1.5};
 
     cpu::PimInducedDipole a(20.0, alpha);
@@ -373,6 +499,7 @@ TEST(PimInducedDipole, SettersRejectInvalidValues)
 TEST(PimInducedDipole, LaunchDifferentiatesScreenedTensorOffAxis)
 {
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     for (double second : {0.0, 1.5})
     {
         cpu::PimInducedDipole pim(20, {0, 1, second});
@@ -400,6 +527,7 @@ TEST(PimInducedDipole, LaunchDifferentiatesScreenedTensorOffAxis)
 TEST(PimInducedDipole, LaunchRequiresStrictUpdateThreshold)
 {
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     auto f = ion_pair(2, 1, -1, 1, 2);
     cpu::PimInducedDipole pim(20, {0, 1, 0});
     pim.set_damping(std::nullopt);
@@ -416,6 +544,7 @@ TEST(PimInducedDipole, LaunchRequiresStrictUpdateThreshold)
 TEST(PimInducedDipole, LaunchRejectsNonfiniteUpdate)
 {
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     auto f = ion_pair(2, 1, NAN, 1, 2);
     cpu::PimInducedDipole pim(20, {0, 1, 0});
     pim.build({ctx, f});
@@ -426,6 +555,7 @@ TEST(PimInducedDipole, LaunchRejectsNonfiniteUpdate)
 TEST(PimInducedDipole, LaunchRejectsGrowthBeyondBuiltWorkspace)
 {
     cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
     auto f = ion_pair(3, 1, -1, 1, 2);
     cpu::PimInducedDipole pim(20, {0, 1, 1.5});
     pim.build({ctx, f});

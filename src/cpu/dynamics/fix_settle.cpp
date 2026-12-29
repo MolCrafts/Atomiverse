@@ -131,13 +131,9 @@ void FixSettle::resolve_rows_(Frame& f)
         rows_revision_ = f.row_revision();
         return;
     }
-    // The index is published and maintained by the engine: this component
-    // declares `requires_tag_index()`, so `DomainRuntime` keeps it alive for
-    // the run (and rebuilds it for the owned rows after the initial partition),
-    // and `md::notify_sorted` republishes it after every spatial reorder.
-    // Reaching here therefore means a tag this fix was given is not on this
-    // frame — a registration error, not a bookkeeping gap, and rebuilding the
-    // map would only hide it.
+    // The engine publishes and maintains the index: this component declares `requires_tag_index()`,
+    // so `DomainRuntime` keeps it alive for the run and `md::notify_sorted` republishes it after every
+    // spatial reorder. Reaching here means that a tag given to this fix is not on the frame.
     for (const auto& w : waters_)
     {
         const TagIndex& tag_index = f.meta.get(kTagIndex);
@@ -547,7 +543,8 @@ void FixSettle::settle_velocities_(Frame& f) const
         throw std::runtime_error("FixSettle: singular velocity-constraint system (collinear "
                                  "water)");
     }
-    if (!(worst < 1e-8))
+    // Half the digits of the velocity columns.
+    if (!(worst < std::sqrt(std::numeric_limits<StorageReal>::epsilon())))
     {
         throw std::runtime_error("FixSettle: the velocity stage left a bond-direction velocity of " +
                                  std::to_string(worst) +

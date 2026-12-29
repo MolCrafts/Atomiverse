@@ -88,7 +88,7 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame)
 
         const GpwResult& res = method.calc_energy(frame);
         out.scf_converged = out.scf_converged && res.converged;
-        out.energy_ha = res.e_total;
+        out.energy_ha = res.energy_ha;
         if (!res.converged)
         {
             ATV_WARN("BerryPolarization: SCF did not converge on string "

@@ -1,9 +1,8 @@
 /// @file cpu/frame/molpy_exchange.h
 /// @brief cpu::from_molpy / cpu::to_molpy -- molpy.Frame <-> cpu::Frame.
 ///
-/// `molpy.Frame` is the canonical exchange layer; `cpu::Frame` is the CPU
-/// backend's execution frame. The materializer belongs to the CPU `frame/`
-/// pillar and runs once per `run()` -- never inside a step loop.
+/// `molpy.Frame` is the exchange format; `cpu::Frame` is the CPU execution frame. The conversion
+/// runs once per `run()`, never inside a step loop.
 ///
 /// `from_molpy()` accepts only the canonical
 /// atoms/bonds/angles/dihedrals/impropers blocks and their declared columns.
@@ -81,8 +80,7 @@ Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_pro
 
 /// @brief Export a cpu::Frame into an existing molpy.Frame.
 ///
-/// Round-trip field contract (the test in
-/// tests/cpu/frame/test_molpy_exchange.cpp asserts both directions):
+/// Fields (checked by tests/cpu/frame/test_molpy_exchange.cpp):
 ///
 /// | field | from_molpy (molpy→cpu) | to_molpy (cpu→molpy) |
 /// |---|---|---|
@@ -108,10 +106,8 @@ Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_pro
 /// default-constructed `Box` has): it is skipped, because molpy rejects a
 /// singular cell matrix and a frame that never carried a box must not
 /// acquire one from the export.
-/// Metadata is part of the Frame boundary itself.  Energy, kinetic energy,
-/// conserved energy, step, and the two six-component stress tensors retain
-/// their exact typed values in `Frame::meta`; there is no string side channel
-/// and no synthetic one-row scalar/stress block.
+/// Energy, kinetic energy, conserved energy, step and the two six-component stress tensors keep
+/// their exact typed values in `Frame::meta`.
 ///
 /// @param src cpu::Frame whose state is exported.
 /// @param dst molpy.Frame to update in place (must be the same frame that

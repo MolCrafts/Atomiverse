@@ -1,7 +1,6 @@
 /// @file cuda/component/context.cuh
 /// @brief cuda::Context -- CUDA execution context: flat core state (streams
-/// + host-side box + the active loop's status/metrics) plus the classical
-/// force-pipeline slice (arch-refactor-05-context).
+/// + host-side box + the active loop's status/metrics) plus the classical force-pipeline slice.
 ///
 /// Holds stream handles as void* to keep this header CUDA-free.
 /// Components cast to cudaStream_t in their .cu implementations.
@@ -12,7 +11,9 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <type_traits>
 
 #include "atomiverse/core/evaluation_history.h"
@@ -41,8 +42,7 @@ class EventRing;
 ///        split live here because they belong to the same
 ///        publish-consume chain as `pair_list`.
 ///
-/// CUDA MD nonbonded path is the **cluster/tile engine** only (see
-/// docs/developer/project-contract.md). There is no style enum.
+/// CUDA MD nonbonded path is the **cluster/tile engine** only. There is no style enum.
 struct DynamicsServices
 {
     /// Global thermal DOF, published by the backend before component build.
@@ -149,6 +149,9 @@ struct OptimizationServices
     /// one force-phase evaluation on the stream (no sync, no fault check —
     /// the caller judges the trial on the device).
     std::function<void()> reeval_forces;
+    /// Identity of what a graph of `reeval_forces` bakes in, or nothing when
+    /// an evaluator cannot be recorded. Null outside a minimizer.
+    std::function<std::optional<std::uint64_t>()> trial_graph_key;
 };
 
 /// @brief CUDA execution context passed to components via
@@ -176,13 +179,9 @@ struct Context
 
     /// @brief The **active loop node's** status and metrics.
     ///
-    /// Both are OWNED BY THE LOOP (`cuda::Driver` holds them as members), not by
-    /// the Context — the Context only points at whichever loop is currently running.
-    /// It used to be an `IterationStatus` here BY VALUE, and that is the shape of a bug
-    /// that shipped twice on the CPU side: a component (there `LBFGS`, here
-    /// `ConvCheck`) wrote `converged = true` onto the one shared status, so an inner
-    /// loop's convergence could stop the loop ABOVE it. A pointer that points at the
-    /// current loop cannot reach the loop above it.
+    /// Both are owned by the loop (`cuda::Driver` holds them as members); the Context only points
+    /// at the
+    /// loop that is running, so an inner loop cannot stop the loop above it.
     ///
     /// A component **measures** into `metrics` and may **request a stop** via `status`.
     /// It does not declare convergence: that is a `cuda::Criterion`'s job.

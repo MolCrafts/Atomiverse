@@ -1,13 +1,12 @@
 /// @file cpu/scf/gf2.h
 /// @brief One-shot second-order Green's function (G0F2 / GF2) quasiparticle
-///        energies (public, result-only header — g0w0.h / mp2.h precedent).
+///        energies.
 ///
-/// User path: `GF2<RHF>{mf}.run()` after `mf.calc_energy` (not a member of `RHF`).
+/// Use `GF2<RHF>{mf}.run()` after `mf.calc_energy`.
 /// Builds the second-order self-energy in the auxiliary (Lehmann) representation
 /// from the HF Green's function (2h1p + 2p1h), solves the Dyson equation once
 /// with the HF Fock matrix, and reports the physical poles as quasiparticle
-/// energies. This is the one-shot (non-self-consistent) form. Self-consistent
-/// AGF2 is a separate roadmap item.
+/// energies. One-shot: the self-energy is not iterated to self-consistency.
 ///
 /// References: Backhouse, Holzmann & Booth, JCTC **17**, 3414 (2021); Galitskii
 /// & Migdal, Sov. Phys. JETP **7**, 96 (1958).

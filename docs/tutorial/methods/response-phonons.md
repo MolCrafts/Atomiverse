@@ -18,9 +18,8 @@ Force engines are **user-bound** on `vib::Phase::force` (classical
 vibrations. The sections below pin the classical Stillinger–Weber (SW) force
 engine on diamond Si on the CPU backend: the Γ spectrum of a 64-atom supercell
 (`fd-phonon-supercell`) and the Γ → X → L dispersion from the same IFCs
-(`phonon-dispersion-si`). The case also carries a `gpw-fd-phonon-si` section
-(Si₂ FD spectrum with GPW analytic forces); its oracle record is in the case
-`REFERENCE.md`. Analytic Γ and finite-\(q\) DFPT live on
+(`phonon-dispersion-si`). The archived case also has a `gpw-fd-phonon-si` section
+(Si₂ FD spectrum with GPW analytic forces). Analytic Γ and finite-\(q\) DFPT live on
 [response-dfpt.md](response-dfpt.md#dfpt-phonon-si).
 
 ## Crystal phonons in Python
@@ -144,11 +143,12 @@ cpu::SWPotential pot(molrs::Element::Si, "stillinger-weber");
 const double cutoff = pot.cutoff();  // a*σ ≈ 3.7712 Å; need L > 2×cutoff
 
 cpu::vib::Phonon phonon(/*na=*/1, /*nb=*/1, /*nc=*/1);  // Γ of the 64-atom SC
-phonon.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, false});
+phonon.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, false});
 phonon.on(ATV::vib::Phase::force).add(cpu::StillingerWeber{pot});
 // PW/GPW: .add(std::move(pw));  // cpu::pw::PW mounted directly
 phonon.build();
-cpu::vib::PhononResult pr = phonon.run(sc);
+// frame: the 64-atom supercell
+cpu::vib::PhononResult pr = phonon.run(frame);
 // pr.frequencies [cm^-1], length 3*N; pr.hessian [eV/Å²]; pr.n_atoms
 ```
 
@@ -162,10 +162,7 @@ path for a CP2K energy/frequency twin.
 
 ### Oracle
 
-Preferred oracle is offline **CP2K `VIBRATIONAL_ANALYSIS`** (plus phonon band
-structure) on diamond Si at the same \(a\), comparable force model or
-Quickstep; never live CP2K in ctest. The pin host has no CP2K module, so the
-surrogate oracle is the **Γ acoustic sum rule** (an `analytic` identity: at a
+The reference is the **Γ acoustic sum rule** (an `analytic` identity: at a
 stress-free crystal minimum the three acoustic branches vanish at
 \(\mathbf{q}=0\); residual \(|\omega|\) is FD / force noise) plus the published
 **SW optical scale**. The optical band rejects unit disasters (Hz vs cm⁻¹,
@@ -173,28 +170,17 @@ free-atom zero spectrum, NaN) without freezing Atomiverse's own digits as a
 golden snapshot. Experimental Si TO/LO(Γ) ≈ 520 cm⁻¹ is **not** the pin — SW is
 classical and systematically stiffer.
 
-When `cp2k.psmp` is available offline: run a fixed `VIBRATIONAL_ANALYSIS` /
-phonon band input on diamond Si, record \(\omega\) [cm⁻¹] and wall time in
-`REFERENCE.md` with the CP2K version, and time a comparable twin for
-\(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\), requiring \(r \le 10\). Skeleton inputs
-may live under [`tools/cp2k_oracle/inputs`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/cp2k_oracle/inputs).
-
-**Performance.** Both sections are `perf_exempt` = **true**: no CP2K
-module/binary on the build host for a fair wall twin;
-`ratio_atv_over_cp2k` and `within_10x` are n/a (correctness gates only). Wall
-budget: e2e ≤ 60 s single-rank CPU (PASS; twin ≪ 1 s).
+Each section takes much less than 1 s. There is no timing comparison.
 
 ### Common exclusions and limitations
 
 - The pins are **classical SW**, not PW/GPW FD frequencies vs CP2K Quickstep
-  (the composition path for ab initio forces is public; that pin is future
-  work).
+  (the composition path for ab initio forces is public).
 - Acoustic sum-rule **projection** is not a product step (full \(3N\)
   branches; near-zero acoustics at Γ are an acceptance check, not imposed).
 - Molecular thermochemistry / IR / free-molecule TR projection stay on
   `cpu::vib::Hessian`.
-- No public `*Config` bags or `make_*` / `build_*` factories; no CUDA phonon
-  path; no MPI multi-rank FD scaling gate.
+- No CUDA phonon path; no MPI multi-rank FD scaling gate.
 - SW optical \(\omega\) is systematically stiffer than experimental Si
   (~520 cm⁻¹); compare SW literature, not Raman experiment.
 
@@ -285,9 +271,12 @@ path.set_qfrac({
 // or: path.set_diamond_path(/*n_seg=*/4);
 
 const cpu::vib::PhononDispersionResult r =
-    path.compute(pr.hessian, unit, /*na=*/2, /*nb=*/2, /*nc=*/2);
+    path.compute(pr.hessian, frame, /*na=*/2, /*nb=*/2, /*nc=*/2);
 // r.frequencies_cm[iq][ibranch] [cm^-1]; r.n_branches == 24
 ```
+
+Here `frame` is the conventional 8-atom unit cell and `pr` the result of the
+shared sequence.
 
 ### Accuracy
 
@@ -306,21 +295,15 @@ mid → L (5 points). Measured pins (Release, `OMP_NUM_THREADS=4`):
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| SW 64-atom FD IFC + Fourier Γ/X/L | n/a | ≈ **0.07** (informative) | n/a | n/a (**exempt**) | No CP2K binary on pin host |
-
-Cost class: the FD cost of `fd-phonon-supercell` (64-atom SW, \(6N\)
+ATV wall ≈ 0.07 s: the FD cost of `fd-phonon-supercell` (64-atom SW, \(6N\)
 displacements) plus a cheap Fourier path.
 
 ### Limitations
 
 - **IFC Fourier**, not finite-\(\mathbf{q}\) DFPT Sternheimer; analytic
   \(q\neq 0\) response is on [response-dfpt.md](response-dfpt.md#dfpt-finite-q-si).
-- Conventional cubic unit cell for the SW neighbor path; triclinic primitive
-  diamond hangs classical min-image (infra debt).
-- No LO–TO splitting / Born effective charges (nonpolar Si does not need them;
-  polar materials are future work).
+- The sections use the conventional cubic cell for the SW neighbor list.
+- No LO–TO splitting / Born effective charges (nonpolar Si does not need them).
 
 ### References
 
@@ -402,9 +385,7 @@ Measured twin (Release, `OMP_NUM_THREADS=8`):
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| SW 64-atom Γ FD | n/a | ≈ **0.06** (informative) | n/a | n/a (**exempt**) | No CP2K `VIBRATIONAL_ANALYSIS` binary on pin host |
+ATV wall ≈ 0.06 s.
 
 ### Limitations
 

@@ -36,7 +36,7 @@ ATV_PERF_CASE(s,
     cpu::SWPotential p{molrs::Element::Si, "stillinger-weber"};
     cpu::Evaluate eval;
     eval.set_units("metal");
-    eval.set_neighbor(cpu::md::NeighborList<>{p.cutoff(), .3});
+    eval.set_neighbor(cpu::NeighborList<>{p.cutoff(), .3});
     eval.set_evaluator(cpu::StillingerWeber{p});
     eval.build();
     Timer timer(s, eval, f, 1);

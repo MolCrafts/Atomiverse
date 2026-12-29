@@ -11,7 +11,7 @@
 ///
 /// Build:  -DATV_BUILD_MD=ON -DATV_BUILD_EXAMPLES=ON, target `08_md_lj`
 ///
-/// Units: eV, Å, fs, amu, K (core/units.h). Energy is conserved in NVE,
+/// Units: `metal` — eV, Å, ps, g/mol, K. Energy is conserved in NVE,
 /// so the reported total-energy drift over the run should be tiny.
 
 #include <cmath>
@@ -106,7 +106,7 @@ try
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_evaluator(cpu::PairLJCut{eps, sigma, cutoff});
-    sim.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
+    sim.set_neighbor(cpu::NeighborList<>{cutoff, skin});
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     sim.set_thermo(200); // print a thermo line every 200 steps
     sim.build();

@@ -4,10 +4,8 @@
 ///        frequency) and `cuda::md::InitVelocity` (Maxwell–Boltzmann draw at
 ///        the target temperature with zero momentum).
 ///
-/// Covers `msu-pe-cuda-components-01-fidelity-and-momentum` ac-002:
-/// after one `end_of_step` invocation, the device-side Σ m_i v_i must
-/// be zero per axis to FP tolerance; with `freq>1` the alternate steps
-/// must leave momentum un-touched.
+/// After one `end_of_step` invocation the device-side Σ m_i v_i must be zero per
+/// axis to FP tolerance.
 
 #include <cmath>
 #include <cstdint>
@@ -135,20 +133,15 @@ TEST(ZeroMomentum, LaunchZeroesCenterOfMassMomentum)
 
     double p1[3];
     com_momentum(frame, p1);
-    // Per ac-002: |Σ m v_α| < 1e-5 (FP32) / < 1e-10 (FP64). Velocities are
+    // |Σ m v_α| < 1e-5 (FP32) / < 1e-10 (FP64). Velocities are
     // cuda::mixed_t (FP64 in the default build); 1e-8 (eV·fs/Å) leaves headroom.
     EXPECT_LT(std::fabs(p1[0]), 1e-8);
     EXPECT_LT(std::fabs(p1[1]), 1e-8);
     EXPECT_LT(std::fabs(p1[2]), 1e-8);
 }
 
-// freq>1 behaviour is verified by code review of `step_++ % freq_ != 0`
-// in `cuda::md::ZeroMomentum::launch` rather than by a runtime test:
-// constructing a setup where the SECOND step is observably non-zero
-// (skipped by freq=2) requires injecting a velocity perturbation
-// between steps that the integrator can't reproduce on its own from
-// already-zero COM. The CPU sibling `cpu::md::ZeroLinearMomentum` ships
-// with the same modulo gate and rides on its own test coverage.
+// freq>1 is not tested at run time: a SECOND step that is observably non-zero
+// (skipped by freq=2) needs a velocity perturbation injected between the steps.
 
 TEST(InitVelocity, BuildDrawsTargetTemperatureWithZeroMomentum)
 {
@@ -185,8 +178,8 @@ TEST(InitVelocity, BuildDrawsTargetTemperatureWithZeroMomentum)
                     ((3 * n - 3) * units::UnitSystem::lj().boltzmann_constant()),
                 300, atv_test::tolerance<ATV::cuda::mixed_t>(1e-9, 8 * 300));
     // The COM residual is roundoff on velocities of size sigma, so bound it
-    // relative to sigma (unit mass). The bound is the old absolute one
-    // divided by the metal-unit sigma, sqrt(kB 300 / mvv2e) = 0.0158 A/fs.
+    // relative to sigma (unit mass):
+    // the metal-unit sigma is sqrt(kB 300 / mvv2e) = 0.0158 A/fs.
     const double sigma =
         std::sqrt(units::UnitSystem::lj().boltzmann_constant() * 300 / units::UnitSystem::lj().kinetic_energy.scale());
     // The mean residual is bounded at half an FP32 epsilon times the velocity

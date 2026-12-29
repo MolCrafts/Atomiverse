@@ -7,7 +7,7 @@
 /// `CUDA::nvtx3` target, so no CMake 3.25 requirement); the library links
 /// only `${CMAKE_DL_LIBS}`. Without an attached tool (Nsight Systems,
 /// Nsight Compute) every call is a load and a branch, so ranges are emitted
-/// whatever the `ProfileLevel` (decision E3 of the profiler design).
+/// whatever the `ProfileLevel`.
 /// Ranges come from Backend code only (`cuda::Backend`, the
 /// `cuda::ProfileScope` guard, `cuda::md::MultiGpu`); components never emit
 /// them. On HIP the layer is a no-op. @see docs/developer/profiling.md
@@ -150,7 +150,7 @@ class Range
     bool pushed_;
 };
 
-#else // ATV_GPU_HIP: annotations are a no-op (decision E3).
+#else // ATV_GPU_HIP: annotations are a no-op.
 
 using String = const void*;
 using RangeId = std::uint64_t;

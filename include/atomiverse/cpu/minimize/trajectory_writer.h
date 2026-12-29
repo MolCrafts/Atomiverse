@@ -52,12 +52,8 @@ class TrajectoryWriter : public cpu::Recorder
     /// @brief Construct.
     /// @param filename Output XYZ path (appended; existing file is overwritten
     ///                 on the first launched step).
-    /// @param stride   Write every `stride` iterations. Any value below 1
-    ///                 is silently clamped to 1 (write every step) — this
-    ///                 constructor never throws. Its MD-side sibling
-    ///                 `cpu::XyzRecorder` deliberately does the opposite and
-    ///                 throws on `freq < 1`, so do not read a shared
-    ///                 contract into the two.
+    /// @param stride Write every `stride` iterations. A value below 1 is clamped to 1. Note that
+    /// `cpu::XyzRecorder` throws on `freq < 1` instead.
     explicit TrajectoryWriter(std::string filename, int stride = 1);
 
     [[nodiscard]] std::string name() const override { return "trajectory_writer"; }

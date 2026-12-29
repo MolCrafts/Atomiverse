@@ -56,7 +56,10 @@ in one phase (two `PairLJCut` with different type masks). Sites are
 registered with the instance pointer: the first keeps the plain key, the
 `n`-th distinct instance gets `#<n>` appended to its component
 (`md/force/lj/cut`, `md/force/lj/cut#2`). The same instance registered
-again maps to its existing site.
+again maps to its existing site. When a component is destroyed, the driver
+calls `Profile::release`, and the next instance under the same key continues
+its site. An electronic method builds new stages for every solve, so a
+trajectory keeps one site per stage.
 
 ## Levels
 
@@ -201,7 +204,7 @@ waits on the device:
   (`harvest_all`) and folds the device counter block; an interval that never
   closed is counted as dropped.
 - A full ring drops the new sample and counts it in `dropped_samples`; it
-  never waits (owner decision E5). Raise the capacity rather than lowering
+  never waits. Raise the capacity rather than lowering
   the level when `dropped_samples` is not 0.
 
 The loop wall and step count are closed at `retrieve()`.
@@ -225,12 +228,11 @@ ordinary ring entry that `harvest_ready` collects with `cudaEventQuery`.
 When the ring is full the nodes are pointed back at their placeholder events
 and the sample is dropped.
 
-Measured on an RTX 5090 (driver 590.48.01, CUDA 13.0) before this design was
-adopted:
+Measured on an RTX 5090 (driver 590.48.01, CUDA 13.0):
 
 | Question | Finding |
 | --- | --- |
-| Does `cudaGraphLaunch` block the host until the previous launch of the same exec retires? | No. With one fixed event set per `GraphRing` instance, a host that queries before re-launching lost 297 of 300 samples; the events had been re-recorded by later replays. (The old `graph_ring.cuh` comment claiming the block was wrong and is corrected.) |
+| Does `cudaGraphLaunch` block the host until the previous launch of the same exec retires? | No. With one fixed event set per `GraphRing` instance, a host that queries before re-launching lost 297 of 300 samples; the events had been re-recorded by later replays. |
 | Is the elapsed time between two event-record nodes accurate? | Yes: 0.141 ms against 0.148 ms for the same kernel bracketed eagerly. |
 | Inside a conditional (IF) body, and from an eager origin event to a graph event? | Both work (`trace` offsets use the latter). |
 | Re-pointing nodes at ring events per replay? | 1000 of 1000 replays harvested, 0 dropped, min/max 0.139/0.142 ms. `SetEvent` costs about 0.06 µs per node. |
@@ -314,7 +316,7 @@ Checked on the RTX 5090 with an LJ MD run of 32,768 atoms and 1,000 steps at
 
 ### Multi-GPU
 
-`cuda::MultiGpu::enable_profiling(level)` registers one site per phase and
+`cuda::md::MultiGpu::enable_profiling(level)` registers one site per phase and
 device, `multi_gpu/<group>/<phase>@gpu<s>` (for example
 `multi_gpu/step/compute_forces@gpu1`). The group is `step`
 (`integrate_first`, `forward_comm`, `compute_forces`, `integrate_final`, ...) or
@@ -332,13 +334,14 @@ inside `multi_gpu/run` (iron law 10).
 
 The engine records; the `atv_perf` executable times the native cases
 ([benchmarks/perf/README.md](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/perf/README.md)). It
-needs a build with `-DATV_BUILD_BENCHMARKS=ON`.
+needs a build with `-DATV_BUILD_BENCHMARKS=ON`; the preset `cuda-perf` makes one in
+`build-cuda-perf`.
 
 ### Run
 
 ```bash
-build/cuda-perf/bin/atv_perf list
-build/cuda-perf/bin/atv_perf run --case md.residency --variant lj-nve \
+build-cuda-perf/bin/atv_perf list
+build-cuda-perf/bin/atv_perf run --case md.residency --variant lj-nve \
   --steps 2000 --repeats 7 --threads 1 --json before.json
 ```
 
@@ -384,7 +387,7 @@ build lacks the architecture of the card.
 # Timeline of one sample
 nsys profile --capture-range=cudaProfilerApi --capture-range-end=stop \
   --trace=cuda,nvtx --cuda-graph-trace=node -o residency \
-  build/cuda-perf/bin/atv_perf run --case md.residency --variant lj-nve \
+  build-cuda-perf/bin/atv_perf run --case md.residency --variant lj-nve \
   --threads 1 --repeats 1 --profile
 ```
 

@@ -210,11 +210,11 @@ inline void append_images(std::vector<Pair>& pairs, const Pair& base, const std:
 }
 } // namespace detail
 
-// Only the presently admitted GPW orthorhombic cell is accepted. Periodic:
+// Only the orthorhombic GPW cell is accepted. Periodic:
 // A<B, every retained image; A=B, one positive half lattice excluding origin.
 // Isolated/MT: A<B at their actual unwrapped separation, with no image wrap.
-// The fixed accuracy budgets are primitive summation errors, not SCF/oracle
-// comparison tolerances. They are deliberately independent of eps_default.
+// The fixed accuracy budgets bound the summation error of the primitives; they do not depend on
+// eps_default.
 inline Model make_model(const std::vector<Site>& sites, const std::array<double, 3>& cell, bool periodic)
 {
     constexpr double summation_budget = 1e-14; // Hartree and Bohr, for the energy, each force and the virial.

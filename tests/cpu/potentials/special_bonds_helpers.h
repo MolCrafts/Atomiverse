@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <gtest/gtest.h>
 
@@ -47,9 +48,10 @@ inline ATV::cpu::Frame four_atom_chain()
 }
 
 /// @brief Pair list containing only the 1-4 pair (atoms 0 and 3).
-inline ATV::cpu::md::PairList only_14()
+inline ATV::cpu::PairList only_14()
 {
-    ATV::cpu::md::PairList pairs;
+    ATV::cpu::PairList pairs;
+    pairs.cutoff = std::numeric_limits<double>::infinity();
     pairs.inum = 4;
     pairs.ilist = {0, 1, 2, 3};
     pairs.numneigh = {1, 0, 0, 0};
@@ -126,7 +128,7 @@ void expect_filtered_source_change(Pair pair)
     for (int i = 0; i < 3; ++i)
         f.add_bond(i, i + 1, 0);
     f.build_special_list();
-    cpu::md::PairList first;
+    cpu::PairList first;
     first.inum = 1;
     first.ilist = {4};
     first.numneigh.assign(13, 0);

@@ -8,7 +8,8 @@ Fock pair into one Roothaan effective Fock (Guest–Saunders / PySCF canonical
 coupling, `get_roothaan_fock`), and the total energy is the coupling-free UKS
 functional on that constrained RO density. It is the KS analogue of
 [ROHF](scf-rohf.md). The public method is
-`cpu::scf::ROKS{basis, n_alpha, n_beta, xc}` (members `tol`, `max_iter`) with
+`cpu::scf::ROKS{basis, n_alpha, n_beta, xc}` (settings
+`set_convergence`, `set_max_iter`) with
 `calc_energy(frame)` for the energy and `calc_forces(frame)` → `GradientResult` [eV/Å].
 
 ## Triplet oxygen in Python
@@ -52,7 +53,7 @@ For the triplet, add 2 to this deviation to obtain ⟨S²⟩.
 
 The comparison with PySCF, with its moving-grid response, agrees in
 energy within 1e-8 Ha and in each force within 1e-6 Ha/Bohr. The
-[archived case](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks/REFERENCE.md)
+[linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks/REFERENCE.md)
 uses PySCF's default gradient convention as described below.
 
 ## Common setup and oracle
@@ -64,7 +65,7 @@ uses PySCF's default gradient convention as described below.
 | Method | ROKS(9,7) / LSDA (`XCType::LSDA` ≡ PySCF `LDA,VWN`) |
 | Spin | triplet, \(\langle S^2\rangle = 2\) exactly |
 | `conv_tol` | \(1\times 10^{-12}\), `max_iter = 200` |
-| Oracle | PySCF **2.14.0** `dft.ROKS`, offline (`docs/tutorial/appendix-pyscf-oracle.md`); never in ctest |
+| Oracle | PySCF **2.14.0** `dft.ROKS`, see [External References](../appendix-pyscf-oracle.md) |
 | Build | `-DATV_BUILD_HF=ON -DATV_BUILD_PYTHON=ON` |
 
 ```cpp
@@ -107,8 +108,7 @@ roks.calc_energy(frame);   // O₂ r = 1.2075 Å
 
 ROKS analytic nuclear forces on high-spin O₂. `ROKS::calc_forces` returns a
 `GradientResult` in eV/Å. Convert to Ha/Bohr for the pin
-(PySCF `dft.ROKS.nuc_grad_method`). The ROHF counterpart is
-the `o2_rohf_grad` section of [scf/rohf](scf-rohf.md).
+(PySCF `dft.ROKS.nuc_grad_method`).
 
 ### Method
 
@@ -132,7 +132,7 @@ W = O_\alpha F_\alpha O_\alpha + O_\beta F_\beta O_\beta,
 
 **Scope.**
 
-- Functional: LSDA only; no hybrid or GGA on this section.
+- Functional: LSDA only; no hybrid or GGA in this section.
 - Analytic nuclear gradient only; no Hessian, no ROMP2 forces.
 - XC grid discretization: PySCF analytic vs FD of the same PySCF energy differ
   by \(\sim 1\times 10^{-5}\) Ha/Bohr here; ATV analytic tracks the **FD**
@@ -155,13 +155,12 @@ Oracle: `dft.ROKS` + `nuc_grad_method().kernel()`.
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
 | \(E_{\mathrm{ROKS}}\) | −147.193715448518 Ha | \(1\times 10^{-6}\) Ha | as in `roks-o2-sto3g` |
-| \(\partial E/\partial z\) [atom 0] | **+0.16292653404646806** Ha/Bohr | element-wise **\(2\times 10^{-5}\)** Ha/Bohr | gate |
+| \(\partial E/\partial z\) [atom 0] | **+0.16292653404646806** Ha/Bohr | element-wise **\(2\times 10^{-5}\)** Ha/Bohr | |
 | \(\partial E/\partial z\) [atom 1] | **−0.16292653404646806** Ha/Bohr | same | equal–opposite |
 | \(\partial E/\partial x\), \(\partial E/\partial y\) | ~0 | same | diatomic on \(z\) |
-| Translational invariance \(\lvert\sum_A g_A\rvert_{\max}\) | — | \(1\times 10^{-8}\) Ha/Bohr | gate |
+| Translational invariance \(\lvert\sum_A g_A\rvert_{\max}\) | — | \(1\times 10^{-8}\) Ha/Bohr | |
 
-The nominal element-wise tol is \(1\times 10^{-5}\) Ha/Bohr; the gate is
-**\(2\times 10^{-5}\)** because PySCF analytic and central FD of the PySCF
+The element-wise tolerance is **\(2\times 10^{-5}\)** Ha/Bohr because PySCF analytic and central FD of the PySCF
 energy (\(h=10^{-4}\) Bohr, atom 0 \(z\)) differ by **1.004e-5** Ha/Bohr on
 this system (LDA grid response). Atomiverse analytic matches that FD value to
 \(\sim 7\times 10^{-9}\) Ha/Bohr and sits \(\sim 1.005\times 10^{-5}\) from
@@ -169,10 +168,8 @@ the PySCF analytic pin. A wrong \(W\) still fails by \(\ge 10^{-1}\).
 
 ### Limitations
 
-- Archived pin for triplet O₂, STO-3G cart, LSDA only; no hybrid ROKS
-  gradient or GGA/meta-GGA force pin.
-- The grid-response residual vs PySCF analytic forces the \(2\times 10^{-5}\)
-  gate rather than a hard \(1\times 10^{-5}\) match to analytic PySCF.
+- The reference values cover triplet O₂, STO-3G cart, LSDA only; there is no
+  hybrid or GGA/meta-GGA ROKS force reference.
 - `MP2`, `FCI`, SOSCF, level shift, MOM and density fitting throw for a
   ROKS reference.
 - No Hessian / vibrational analysis on the ROKS density (the ROHF Hessian is

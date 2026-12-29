@@ -63,12 +63,12 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     bool provides_force() const { return true; }
     bool updates_owned_charges() const { return true; }
     bool provides_system_stress() const { return false; }
-    int default_budget() const override { return -1; }
+    BigInt default_budget() const override { return -1; }
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     bool supports_input_changes(InputChange changes) const override;
     void invalidate_inputs(InputChange /*changes*/, cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override;
 
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget) override;
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
     void shutdown() override;
     void commit_evaluation() noexcept override;

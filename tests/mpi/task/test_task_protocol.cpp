@@ -1,7 +1,7 @@
 /// @file tests/mpi/task/test_task_protocol.cpp
 /// @brief Multi-rank tests of the cpu::task RUN_TASK/SHUTDOWN protocol
 ///        (`TaskDispatcher`, `WorkerLoop`) — TaskDispatcher on
-///        rank 0, WorkerLoop on ranks > 0 (mpi-launcher-embedded-python-03).
+///        rank 0, WorkerLoop on ranks > 0.
 ///
 /// Launched under `mpirun -n N`. Runs at N=1, 2, 4 per CTest config.
 ///
@@ -23,7 +23,7 @@
 ///   - every N:  energy relative 1e-10; result-frame shape (n atoms, the
 ///     full tag set in ascending order); passive columns (mass, type,
 ///     charge, image, box) exact against the fixture — this pins the
-///     charge+image gather extension of this chain link;
+///     charge+image gather;
 ///   - N == 1:   additionally positions/velocities per atom within 1e-10
 ///     (absolute) against the whole direct frame. NOT bitwise: the protocol
 ///     path is a different code path with identical physics.
@@ -31,13 +31,13 @@
 /// comparison sees no scheduler noise.
 ///
 /// Verifies:
-///   - (a) dispatched ~10-atom LJ MD task ≡ direct run          [ac-002/003]
-///   - (b) clean SHUTDOWN releases every worker, exit 0          [ac-004]
-///   - (c) two sequential tasks in one session, worker loop-back [ac-005]
+///   - (a) dispatched ~10-atom LJ MD task ≡ direct run
+///   - (b) clean SHUTDOWN releases every worker, exit 0
+///   - (c) two sequential tasks in one session, worker loop-back
 ///   - (e) materialize-failing TaskSpec → dispatch() throws on
-///         rank 0, workers survive, next valid task succeeds     [ac-007]
+///         rank 0, workers survive, next valid task succeeds
 ///   - (f) Minimize uses the same result/gather protocol shape
-///   - wrong-side validating ctors                               [ac-001]
+///   - wrong-side validating ctors
 ///
 /// Not testable here: the MPI-uninitialized WorkerLoop ctor throw (this
 /// binary's main initializes MPI before any test runs) — covered by the
@@ -188,7 +188,7 @@ TaskSpec make_minimize_spec()
 
 /// @brief Run `spec` directly (no protocol) on a fresh fixture frame. A
 ///        COLLECTIVE over every rank when world > 1 (the materializer's
-///        Backend decomposes MPI_COMM_WORLD exactly like the protocol's
+///        Runtime decomposes MPI_COMM_WORLD exactly like the protocol's
 ///        post-broadcast execution path) — every rank must call this at the
 ///        same point. After it returns, `scalars` holds the globally
 ///        reduced values on EVERY rank.
@@ -223,8 +223,7 @@ void expect_result_frame_contract(const cpu::Frame& result, const cpu::Frame& di
         ASSERT_EQ(result.span(ATV::kAtom_tag)[i], TagInt(i));
         EXPECT_EQ(result.span(ATV::kAtom_mass)[i], StorageReal(39.948));
         EXPECT_EQ(result.span(ATV::kAtom_type)[i], 18);
-        // Passive columns ride the gather exactly (the charge+image gather
-        // extension of this chain link; LJ MD never touches either).
+        // Passive columns ride the gather exactly (LJ MD never touches charge or image).
         EXPECT_EQ(result.span(ATV::kAtom_charge)[i], fixture_charge(i));
         for (int d = 0; d < 3; ++d)
             EXPECT_EQ(result.span(ATV::kAtom_image)(i, d), fixture_image(i, d)) << "image axis " << d;
@@ -305,7 +304,7 @@ TEST(TaskDispatcher, ConstructorRejectsWorkerRankOnTwoOrFourRanks)
     }
 }
 
-// ── (a) Dispatch ≡ direct run: ac-002 (N=2/4) and ac-003 (N=1) ──────────────
+// ── (a) Dispatch ≡ direct run ──────────────
 
 TEST(TaskDispatcher, DispatchMdTaskMatchesDirectRun)
 {
@@ -339,7 +338,7 @@ TEST(TaskDispatcher, DispatchMdTaskMatchesDirectRun)
     }
 }
 
-// ── (b) Clean SHUTDOWN: ac-004 ──────────────────────────────────────────────
+// ── (b) Clean SHUTDOWN ──────────────────────────────────────────────
 //
 // A zero-task session: SHUTDOWN right after constructing the pair must
 // release every worker's run() and let every rank fall
@@ -455,7 +454,7 @@ TEST(TaskDispatcher, DispatchMinimizeTaskReturnsControlAndGatheredFrame)
     }
 }
 
-// ── (c) Two sequential tasks in one session: ac-005 ─────────────────────────
+// ── (c) Two sequential tasks in one session ─────────────────────────
 //
 // Workers must loop back to the blocking Bcast after the first RUN_TASK.
 // Each dispatch starts from a fresh copy of the same initial frame with the
@@ -505,7 +504,7 @@ TEST(TaskDispatcher, DispatchTwiceInOneSessionMatchesBitwise)
     }
 }
 
-// ── (e) Bad TaskSpec propagates, session survives: ac-007 ───────────────────
+// ── (e) Bad TaskSpec propagates, session survives ───────────────────
 //
 // The bad spec is VALID at TaskSpec construction (integrator only, n_steps
 // fine) but fails materialization deterministically on every rank:

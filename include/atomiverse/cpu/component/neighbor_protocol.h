@@ -4,7 +4,7 @@
 ///
 /// Kept out of `Component`: the consumer side
 /// (pair styles, real-space electrostatics) and the supply side
-/// (`cpu::md::NeighborList`) are disjoint populations, so they get two
+/// (`cpu::NeighborList`) are disjoint populations, so they get two
 /// independent protocols — mirroring the halo protocol's send/recv split.
 /// A component that participates inherits the protocol alongside
 /// `Component` and overrides the matching `as_*` accessor to return
@@ -55,7 +55,7 @@ class NeighborConsumer
 
     /// @brief Require neighbour rows centred on ghosts as well as owners.
     /// Independent of full/half pair counting; ordinary full lists (e.g. SW)
-    /// only need owned centres. Currently supported for full lists.
+    /// only need owned centres. Supported for full lists.
     [[nodiscard]] virtual bool requires_ghost_neighbor_rows() const { return false; }
 
     /// @brief How far the MPI halo must reach for this component [Å].

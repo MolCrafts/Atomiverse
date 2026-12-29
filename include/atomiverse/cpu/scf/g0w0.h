@@ -5,7 +5,7 @@
 /// User path: `G0W0<RHF>{mf}.run()` after `mf.calc_energy` (not a member of
 /// `RHF`). Spectral (frequency-exact) G0W0 with direct-RPA (dRPA) screening of
 /// W. The reference is HF. Quasiparticle equation solved orbit-by-orbit
-/// (nonlinear secant iteration, not linearized).
+/// for the root of the largest pole strength (not linearized).
 ///
 /// References: Hybertsen & Louie, Phys. Rev. B 34, 5390 (1986),
 /// DOI 10.1103/PhysRevB.34.5390; van Setten et al., JCTC 11, 5665 (2015);

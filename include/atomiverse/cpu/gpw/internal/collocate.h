@@ -2,7 +2,7 @@
 /// @brief Gaussian density collocation onto a uniform real-space grid, and the
 ///        adjoint integration of a grid potential back into KS matrix elements.
 ///
-/// This is the core GPW bridge (spec D2): the density matrix in the contracted
+/// This is the core GPW bridge: the density matrix in the contracted
 /// Gaussian basis is mapped to ρ(r) on a uniform grid (`collocate_density`), and
 /// a real-space potential V(r) is integrated back to V_μν = ∫ φ_μ V φ_ν dr
 /// (`integrate_potential`). `poisson_fft.h` turns ρ into V_Hartree; this module

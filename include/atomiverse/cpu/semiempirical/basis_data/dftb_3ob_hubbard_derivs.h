@@ -2,10 +2,8 @@
 /// @brief Published 3ob-3-1 Hubbard derivatives \(U^{\mathrm d}=dU/dq\) [Ha]
 ///        (atomic units — NOT eV).
 ///
-/// In-tree scientific parameter data — **nothing is parsed at build, test, or
-/// run time**. Consumed only when the caller assigns
-/// `DFTB3::hubbard_du_ha = basis_data::k3obHubbardDerivsHa` (never applied
-/// silently).
+/// Used only when the caller passes `basis_data::k3obHubbardDerivsHa` to
+/// `DFTB3::set_hubbard_derivatives`.
 ///
 /// Provenance:
 ///   * Source artifact: DFTB.org **3ob-3-1** parameter-release README,
@@ -23,10 +21,7 @@
 ///   * No published mio-1-1 \(U^{\mathrm d}\) set exists; 3ob supersedes MIO
 ///     and ships its own derivatives.
 ///
-/// Unverified: DOI 10.1021/ct300849w is paywalled and was not opened; the
-/// numbers below are taken from the parameter release (the published Hubbard
-/// derivatives), not from a paper table. This header does not claim a paper
-/// table number.
+/// The numbers are taken from the parameter release, not from a table of the paper.
 #pragma once
 
 #include <array>

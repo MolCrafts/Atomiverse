@@ -1,10 +1,9 @@
 # Electrodes
 
-Tutorial twin of the [Electrodes roadmap](../roadmap/electrodes.md).
+Status tables: [Electrodes roadmap](../roadmap/electrodes.md).
 
 Constant-potential and constant-charge electrodes are **MD Components**, not
-a separate driver. This page is the short physical entry; the status tables
-and MetalWalls / LAMMPS anchors live on the roadmap.
+a separate driver.
 
 ## What problem this solves
 
@@ -30,7 +29,7 @@ walls and cell. For moving walls or a changing cell, call
 on one GPU without ghosts. See the [mixed-control MD example](methods/md-constant-potential.md#mixed-control)
 for registration at `pre_force`.
 
-## Roadmap spine
+## Status by topic
 
 | Topic | Roadmap |
 | ----- | ------- |
@@ -39,13 +38,15 @@ for registration at `pre_force`.
 | PIM ⊕ electrode | [Electrodes §3](../roadmap/electrodes.md#3-polarizable-coupling) |
 | Observers (Q(t), capacitance, Ψ(z)) | [Electrodes §4](../roadmap/electrodes.md#4-observers) |
 
-Related pedagogy: [Molecules and environment](molecular-environment.md)
+Related chapters: [Molecules and environment](molecular-environment.md)
 (fields, continuum solvent, QM/MM) and [classical MD](ch10-classical-md.md).
 
 ## Practice pointers
 
 - Select electrode groups by Frame type with `bo.add_electrode(type, psi)`.
   See the [mixed-control example](methods/md-constant-potential.md#mixed-control).
-- Worked regression reports: [method catalog](methods/catalog.md) (search
-  `const-pot`, `maze`, `pim`, `electrode`).
+- Worked examples and results: the [constant potential](methods/md-constant-potential.md),
+  [constant charge](methods/md-constant-charge.md),
+  [electrode observables](methods/md-electrode-observables.md) and
+  [polarizable models](methods/md-polarizable.md) pages.
 - See [Electrodes](../roadmap/electrodes.md) for backend coverage.

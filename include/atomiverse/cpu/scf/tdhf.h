@@ -1,13 +1,8 @@
 /// @file cpu/scf/tdhf.h
-/// @brief Excited-state result types of the TDHF/RPA and TDA (CIS) solvers
-///        (public, result-only header — mp2.h precedent).
+/// @brief Excited-state result types of the TDHF/RPA and TDA (CIS) solvers.
 ///
-/// User path: `TDA<RHF>{mf}.solve` and `TDHF<RHF>{mf}.solve` after `mf.calc_energy`.
-/// Neither is a member of `RHF`. KS linear response is `TDA<RKS>` /
-/// `TDDFT<RKS>` / `TDA<UKS>` / `TDDFT<UKS>`. Spin-flip is `SfTDA<UHF>` /
-/// `SfTDHF<UHF>`. The eigenproblem machinery is private
-/// (`internal::TDHFPack` over the link-08 `internal::OrbitalHessian` A/B
-/// kernel) and is not part of this header.
+/// Use `TDA<RHF>{mf}.solve` and `TDHF<RHF>{mf}.solve` after `mf.calc_energy`. KS linear response is
+/// `TDA<RKS>` / `TDDFT<RKS>` / `TDA<UKS>` / `TDDFT<UKS>`; spin-flip is `SfTDA<UHF>` / `SfTDHF<UHF>`.
 ///
 /// References: Dreuw & Head-Gordon, Chem. Rev. 105, 4009 (2005),
 /// DOI 10.1021/cr0505627 (TDHF/RPA response formalism); Hirata &

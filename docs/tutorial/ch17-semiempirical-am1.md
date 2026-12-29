@@ -49,7 +49,7 @@ sum are refused before the SCF, naming the pairs.
 | Quantity | Units | Where |
 |----------|-------|--------|
 | Total energy \(E_\mathrm{elec}+E_\mathrm{nuc}\) | eV | `frame.meta.get(kEnergy)` |
-| Heat of formation \(\Delta H_f\) (MOPAC-style) | kcal/mol in C++, Frame energy unit in Python | `last_result().heat_of_formation_kcal_mol` / `last_heat_of_formation()` |
+| Heat of formation \(\Delta H_f\) (MOPAC-style) | kcal/mol, or Frame energy unit | `last_result().heat_of_formation_kcal_mol` (C++), or `last_heat_of_formation()` |
 | Mulliken-like charges | e | `kAtom_charge` |
 | Nuclear forces | eV/Å | `kAtom_fx/fy/fz` when the phase requests forces |
 
@@ -61,8 +61,7 @@ Heat of formation follows the OpenMOPAC convention:
 \]
 
 with \(e_\mathrm{isol}\) from the selected method's parameter table,
-\(E_\mathrm{atom}\) the experimental gas-phase atomic heats at 298 K, and
-the repository's shared eV-to-kcal/mol conversion. Keep this convention and
+and \(E_\mathrm{atom}\) the experimental gas-phase atomic heats at 298 K. Keep this convention and
 the reference program's printed precision with any numerical comparison.
 
 Forces use **three-direction analytic differentiation** of the same pair
@@ -83,30 +82,24 @@ internal to one diagonalization and do not count toward `max_iter`.
 
 At electronic stationarity the orbital-response term vanishes. NDDO treats its
 secular orbital basis as orthonormal, so no overlap Pulay term is needed.
-Finite SCF tolerances still affect force accuracy; CPU AM1/RM1 require both
-`density_tol` and `energy_tol` to be met. The method parameters are unchanged.
+Finite SCF tolerances still affect force accuracy.
 
 Each pair contributes equal-and-opposite forces, giving zero net force to
-round-off. Independent CPU/CUDA full-vector checks use executed OpenMOPAC 23.2.5
-outputs for distorted H₂O, tilted CO and NH₃, for both AM1 and RM1. The
-oracle numerical-gradient error is qualified separately from Atomiverse.
-These fixtures cover CHNO molecules; broader elements require their own
-external evidence. The [fixture record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/mopac/live-23.2.5/README.md)
-contains the exact inputs, outputs and oracle gradient qualification. The
-vibrational Hessian remains a finite difference of forces.
+round-off. The AM1 and RM1 forces were compared with OpenMOPAC 23.2.5
+for distorted H₂O, tilted CO and NH₃. These molecules cover CHNO only; check
+other elements yourself. The [fixture record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/mopac/live-23.2.5/README.md)
+contains the inputs, the outputs and the error of the OpenMOPAC numerical gradient. The
+vibrational Hessian is a finite difference of forces.
 
 ## Model selection
 
 - Cost and accuracy depend on the system, parameter coverage and convergence.
   Measure complete calls at the required accuracy before choosing a backend.
-- CPU AM1/RM1 mount directly in Evaluate, MD and Minimize
-  ([Comparing Models](ch15-cross-method.md)). CUDA analytic forces and Evaluate
-  are verified in the CHNO envelope. Both CUDA methods also pass short MD
-  continuation and three-step steepest-descent checks. The examples below use CPU.
+- CPU and CUDA AM1/RM1/MNDO/PM3 mount directly in Evaluate, MD and Minimize
+  ([Comparing Models](ch15-cross-method.md)). The examples below use CPU unless
+  they set `device="cuda"`.
 - For metals and covalent solids prefer many-body classical potentials
   ([Many-Body Potentials](ch16-many-body-potentials.md)) or GPW/PW DFT.
-
-DFTB/xTB stay out of the NDDO family by design.
 
 ## Backend and method boundaries
 
@@ -143,39 +136,27 @@ neutral isolated CHNO radicals in FP64 with at most 32 valence orbitals.
 Keep open shells on the standalone AM1 entry points.
 
 CPU AM1 also accepts charged molecules. RM1's
-shipped table covers H/C/N/O/P/S; a parameter row is not evidence that every
-chemical environment has been externally validated. The independent complete
-force fixtures currently cover CHNO. A wrapping box can be used to unwrap one
-isolated CPU fragment; it does not introduce periodic electronic interactions.
+table covers H/C/N/O/P/S; a parameter row does not show that the method is accurate in every
+chemical environment. A box serves only to join one
+isolated fragment that was wrapped; it does not introduce periodic electronic interactions.
 There is no NDDO lattice stress or solvent model.
 
-The C++ CUDA types are `cuda::semiempirical::AM1` and `RM1`. They provide total
+The C++ CUDA types are `cuda::semiempirical::AM1`, `RM1`, `MNDO` and `PM3`. They provide total
 energy, Mulliken charges, heat of formation and analytic forces for **neutral
 closed-shell CHNO isolated molecules in FP64**. `calc_energy(frame)` writes energy and charges while
 preserving existing forces. `calc_energy(const Frame&)` updates only the method result.
 `calc_forces(frame)` overwrites energy, charges and forces. An explicit
 `last_result()` after a nested solve can download charges and requested forces.
 Stress, non-CHNO species, nonzero charge and periodic cells are
-rejected. CUDA Evaluate mounts the method directly and accumulates requested
-energy/force contributions; its results and failure/retry behavior are checked
-against standalone calls. Both CUDA methods pass initial-force preparation,
-2+2 versus four-step MD continuation and CPU/CUDA four-step agreement at
-`dt = 0.01 fs`. Three steepest-descent steps lower energy; this is not a
-converged optimization result. Trial evaluations stage electronic history;
+rejected. In a driver, trial evaluations stage the electronic history;
 only a successful complete parent step accepts it. Between chunks, changes to
-coordinates, velocities, elements or atom count invalidate affected state before
-force preparation. Unsupported cell changes raise an error and can be corrected
-on the same object. Consult the roadmap for method-specific numerical,
-longer-NVE and performance evidence.
+coordinates, velocities, elements or atom count are picked up before the
+forces are prepared. Unsupported cell changes raise an error and can be corrected
+on the same object.
 
-These methods implement NDDO scientific models using Atomiverse's own Driver,
-workspace and derivative flow. They do not provide the whole SQM method set or
-its input-file format. MNDO and PM3 use their own fitted CHNO parameter tables
-with the same native NDDO integral, SCF and derivative machinery; their initial
-public envelope is neutral closed-shell molecules on both backends. They do not
-inherit AM1's broader element or charged-system support. PM6/PM7 and additional
-SQM facilities remain separate work; acceptance is recorded per method in the
-roadmap.
+MNDO and PM3 use their own fitted CHNO parameter tables with the same integrals,
+SCF and derivatives. On both backends they accept neutral closed-shell molecules only.
+See the [roadmap](../roadmap/semiempirical.md) for the state of each method.
 
 ## Practice plan
 
@@ -200,7 +181,7 @@ Preset (Evaluate / MD / Minimize / Hessian)
 
 The method itself is mounted in the outer loop; it runs its SCF on the
 parent's Runtime. Mounted calls accumulate energy and requested forces, and
-write the method's atomic charges. There is no evaluator wrapper. Successful
+write the method's atomic charges. Successful
 normal calls retain the accepted density as the next guess; initialization,
 trial evaluations and failed solves do not advance that accepted history.
 
@@ -256,16 +237,15 @@ method = atv.semiempirical.AM1(device="cuda")
 method.set_convergence(density_tol=1e-10, energy_tol=1e-12)
 method.set_max_iter(1000)
 force = method.calc_forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
-method.calc_energy(frame)  # returns None; overwrites E/q, preserves frame forces
+result = method.calc_energy(frame)  # energy_ha, converged, iterations; overwrites E/q, preserves frame forces
 energy_ev = frame.meta["energy"]
 
 evaluation = atv.Evaluate(device="cuda", units="metal").set_evaluator(method)
 evaluation.run(frame)
 ```
 
-Python CUDA composition currently exposes VelocityVerlet MD and steepest
-descent Minimize. The native C++ CUDA path also provides LBFGS. Unsupported
-Python optimizer or MPI-launcher combinations reject explicitly. Continue a
+Python CUDA `Minimize` accepts these methods with `SteepestDescent` only; other
+optimizers raise. In C++ the CUDA driver also takes LBFGS. Continue a
 Python CUDA MD run with the same Frame object; mutate its input columns between
 chunks. Replacing that Python object is not a continuation operation.
 
@@ -276,19 +256,20 @@ chunks. Replacing that Python object is not a continuation operation.
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/core/stage.h"
 
-cpu::Frame frame = /* water: type = Z, positions (Å) */;
+cpu::Frame frame(3);  // water: kAtom_atomic_number = 8, 1, 1 and positions in Å
 
 cpu::Evaluate eval;
+eval.set_units("metal");                       // Å, eV
 eval.on(evaluate::Phase::evaluate)
     .add(cpu::semiempirical::AM1{});
 eval.build();
 eval.run(frame);
 
-double E_eV = frame.meta.get(ATV::kEnergy);
+double E_eV = frame.meta.get(kEnergy);
 // charges in kAtom_charge; forces in kAtom_fx/fy/fz
 ```
 
-Like Gaussian SCF, bind it with `.on(phase).add(...)` (or `set_evaluator`).
+Like Gaussian SCF, bind it with `.on(phase).add(...)` or `set_evaluator`.
 
 ## A short AM1 water trajectory
 
@@ -347,6 +328,7 @@ Same `Minimize` preset as classical or RHF — only the force component changes:
 
 ```cpp
 cpu::minimizer::Minimize opt;
+opt.set_units("metal");
 opt.set_optimizer(cpu::minimizer::LBFGS{5, 0.02, 8});
 opt.add_criterion(cpu::ForceConverged{/*max_f*/0.2, /*rms_f*/0.1,
                                       /*max_d*/0.1, /*rms_d*/0.05, /*dE*/1e-3});
@@ -356,22 +338,18 @@ opt.build();
 opt.run(frame, 50);
 ```
 
-## Validation and performance evidence
+## Validation and performance
 
-Use the executed OpenMOPAC fixtures for reproducible numerical targets, rather
-than mixing experimental heat of formation with a model total energy. The
-AM1 regression checks energy, heat of formation, charges and complete CPU
-force vectors for both AM1 and RM1 on CPU and CUDA, using the same six molecular
-fixtures. The numerical-gradient
-oracle's error budget is documented independently of Atomiverse's analytic
-implementation.
+`regressions/test_force.py` checks that the AM1 and RM1 forces are the derivative of
+the energy, and `test_semiempirical.py` compares energies and charges with
+reference programs. The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/am1/REFERENCE.md)
+compares energy, heat of formation, charges and all force components with OpenMOPAC.
+Do not mix an experimental heat of formation with a model total energy.
 
-The [standing force benchmark](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/perf/semiempirical/nddo_forces/README.md)
-records CPU complete-call timings and measured C++ allocation counts. The
-[energy benchmark](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/perf/semiempirical/nddo_energy/README.md) separates
-CPU/CUDA host-Frame calls from nested resident CUDA solves. Benchmark source
-alone establishes neither device residency nor a speedup; follow the current
-validation status in the roadmap before relying on a backend.
+The [force benchmark](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/perf/semiempirical/nddo_forces/README.md)
+times complete calls and counts C++ allocations. The
+[energy benchmark](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/perf/semiempirical/nddo_energy/README.md) separates
+CPU and CUDA calls with a host Frame from nested CUDA solves.
 
 ## Questions for reflection
 

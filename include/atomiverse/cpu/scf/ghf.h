@@ -19,26 +19,25 @@ namespace ATV::cpu::scf
 ///        only the charge density P^αα + P^ββ while the exchange acts on all
 ///        four blocks: F^{σσ'} = δ_{σσ'}(h + J[P^αα+P^ββ]) − K[P^{σσ'}].
 ///
-/// GHF is the last rung of the constraint-removal ladder RHF → UHF → ROHF →
-/// GHF (Fukutome's classification of the eight broken-symmetry HF classes:
+/// GHF removes the last spin constraint of the series RHF → UHF → ROHF → GHF (Fukutome's
+/// classification of the eight broken-symmetry HF classes:
 /// Int. J. Quantum Chem. 20, 955 (1981), DOI 10.1002/qua.560200502; general
 /// spin orbitals: Helgaker–Jørgensen–Olsen, *Molecular Electronic-Structure
 /// Theory*, §10). Without spin–orbit terms every UHF solution is a GHF
 /// stationary point, so on spin-unfrustrated systems the GHF minimum is
-/// collinear and E_GHF = E_UHF (collapse theorem — the correctness
-/// sentinel); only spin-frustrated systems (e.g. the equilateral H3
-/// triangle) gain energy through a genuinely noncollinear spin arrangement.
+/// collinear and E_GHF = E_UHF; only spin-frustrated systems (e.g. the equilateral H3
+/// triangle) gain energy through a noncollinear spin arrangement.
 ///
 /// The initial guess must break collinearity explicitly
 /// (`set_guess_spin_rotation`): a collinear guess is preserved by the SCF map,
 /// and DIIS then converges onto the collinear UHF stationary point — a
-/// saddle on frustrated systems (test-pinned trap).
+/// saddle on frustrated systems.
 ///
-/// This link is real-algebra only (planar noncollinear spin; no complex
+/// Real algebra only (planar noncollinear spin; no complex
 /// coefficients, no spin–orbit coupling). Analytic nuclear gradients are
 /// supported via the spinor energy-weighted density and the unsymmetrized
-/// four-block exchange contraction (`calc_forces()`). Not supported (throws, no
-/// fallback): `mp2()`, `fci()`, SOSCF, a level shift, EDIIS/ADIIS mixers,
+/// four-block exchange contraction (`calc_forces()`). Not supported (throws):
+/// `mp2()`, `fci()`, SOSCF, a level shift, EDIIS/ADIIS mixers,
 /// the ASPC predictor, and non-Hcore initial guesses. Uses
 /// the automatic exact J/K engine, including nonsymmetric spin blocks.
 class GHF : public MeanFieldMethod<GHF>

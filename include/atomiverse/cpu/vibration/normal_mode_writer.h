@@ -8,7 +8,7 @@
 /// along that normal-mode eigenvector through a sinusoidal sweep —
 /// suitable for visualization in any XYZ-trajectory viewer.
 ///
-/// Single responsibility (docs/developer/project-contract.md): this component performs I/O only.
+/// This component performs I/O only.
 /// The eigenvectors are taken from the shared workspace; un-mass-
 /// weighting (`dx_i = mode_i / sqrt(m_i)`) is the only arithmetic, and is the
 /// standard Cartesian-displacement form.
@@ -32,8 +32,7 @@ namespace ATV::cpu::vib
 
 /// @brief Recorder that writes per-mode XYZ animations.
 ///
-/// `role() == ComponentRole::Recorder` — I/O only; `capabilities()` is
-/// empty (it writes no `cpu::Frame` field).
+/// I/O only; it writes no `cpu::Frame` field.
 class NormalModeWriter : public cpu::Recorder
 {
   public:
@@ -60,8 +59,6 @@ class NormalModeWriter : public cpu::Recorder
 
     [[nodiscard]] std::string name() const override { return "vib_normal_mode_writer"; }
 
-    /// @brief Structural role — Recorder (writes I/O only).
-    /// @return `ComponentRole::Recorder`.
     /* role via Recorder base */
 
     /// @brief Default binding: `vib::Phase::end_of_step` @ +1.

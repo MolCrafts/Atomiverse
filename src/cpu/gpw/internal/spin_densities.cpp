@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <xtensor-blas/xlinalg.hpp>
+
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 
 namespace ATV::cpu::gpw::internal
@@ -82,6 +84,34 @@ struct Channel
 
 } // namespace
 
+template <class Matrix>
+double spin_squared(std::span<const Matrix> P_alpha, std::span<const Matrix> P_beta, std::span<const Matrix> S,
+                    std::span<const double> weights)
+{
+    double n_alpha = 0.0;
+    double n_beta = 0.0;
+    double overlap = 0.0;
+    for (std::size_t k = 0; k < P_alpha.size(); ++k)
+    {
+        const Matrix a = xt::linalg::dot(P_alpha[k], S[k]);
+        const Matrix b = xt::linalg::dot(P_beta[k], S[k]);
+        for (std::size_t i = 0; i < a.shape(0); ++i)
+        {
+            n_alpha += weights[k] * std::real(a(i, i));
+            n_beta += weights[k] * std::real(b(i, i));
+            for (std::size_t j = 0; j < a.shape(1); ++j)
+                overlap += weights[k] * std::real(a(i, j) * b(j, i));
+        }
+    }
+    const double sz = 0.5 * (n_alpha - n_beta);
+    return sz * (sz + 1.0) + n_beta - overlap;
+}
+
+template double spin_squared(std::span<const linalg::RealMatrix>, std::span<const linalg::RealMatrix>,
+                             std::span<const linalg::RealMatrix>, std::span<const double>);
+template double spin_squared(std::span<const CplxMatrix>, std::span<const CplxMatrix>, std::span<const CplxMatrix>,
+                             std::span<const double>);
+
 BlochDensities::BlochDensities(const GpwGeometry& geometry, const GpwDft& cfg, const GpwResult& scf,
                                const GpwWorkspace& workspace)
     : spins_(cfg.is_uks() ? 2 : 1)
@@ -97,14 +127,14 @@ BlochDensities::BlochDensities(const GpwGeometry& geometry, const GpwDft& cfg, c
         if (nk == 0 || !channels[s].covers(nk) || (smeared && !channels[s].fractional()))
             throw std::logic_error("GPW k points: the result does not hold the orbitals of every k point");
     }
-    if (spins_ == 2 && scf.iters > 0)
+    if (spins_ == 2 && scf.iterations > 0)
     {
         accepted_[0] = &workspace.accepted_P_k;
         accepted_[1] = &workspace.accepted_P_k_beta;
     }
     else if (spins_ == 1 && (!channels[0].fractional() || !geometry.product_grid.levels.empty()))
     {
-        accepted_[0] = scf.iters > 0 ? &workspace.accepted_P_k : &scf.P_k;
+        accepted_[0] = scf.iterations > 0 ? &workspace.accepted_P_k : &scf.P_k;
     }
     for (int s = 0; s < spins_; ++s)
     {

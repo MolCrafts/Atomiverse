@@ -25,7 +25,7 @@ namespace ATV::cpu::md
 /// same deterministic scaling, so the box stays consistent across ranks without
 /// any explicit collective.
 ///
-/// **Reference length `L0` (load-bearing).** `Deform` snapshots `L0` for the
+/// **Reference length `L0`.** `Deform` snapshots `L0` for the
 /// deformed axis on the *first* `launch()` (Deform activation) and records that
 /// step as the time origin. Strain is therefore referenced to the box at Deform
 /// activation, even if earlier MD stages (e.g. an NPT compression) changed the
@@ -46,7 +46,7 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    /// @brief Consume the enclosing integrator's timestep [fs].
+    /// @brief Consume the enclosing integrator's timestep [run time units].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double timestep) override
@@ -72,7 +72,7 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
     ///        the two semantics cannot be silently confused.
     /// @param rate  Strain rate `R` along the chosen axis [1 / fs].
     ///        Positive = stretch, negative = compress. `0` disables.
-    /// @param dt    MD step size [fs] -- converts elapsed steps to time.
+    /// @param dt    MD step size [run time units] -- converts elapsed steps to time.
     /// @param axis  Box axis to deform: 0 = x, 1 = y, 2 = z.
     Deform(Mode mode, double rate, double dt, int axis = 0);
 
@@ -99,7 +99,7 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
     /// Setting `rate` to 0 disables deformation while keeping the
     /// component registered (no driver rebuild required). The `Mode`
     /// and `L0` snapshot are unchanged.
-    /// @param rate New strain rate `R` [1/fs].
+    /// @param rate New strain rate `R` [1 / run time unit].
     void set_rate(double rate)
     {
         if (!std::isfinite(rate))
@@ -107,7 +107,7 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
         rate_ = rate;
     }
 
-    /// @return Current strain rate `R` [1/fs].
+    /// @return Current strain rate `R` [1 / run time unit].
     [[nodiscard]] double rate() const noexcept { return rate_; }
 
     /// @return Current strain mode.
@@ -115,8 +115,8 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
 
   private:
     Mode mode_;              ///< erate (engineering) or trate (true strain)
-    double rate_;            ///< strain rate R [1/fs]
-    double dt_;              ///< MD step size [fs]
+    double rate_;            ///< strain rate R [1 / run time unit]
+    double dt_;              ///< MD step size [run time units]
     int axis_;               ///< deformed axis: 0=x, 1=y, 2=z
     double L0_{0.0};         ///< deformed-axis edge at activation [Angstrom]
     BigInt origin_step_{-1}; ///< step index at activation; -1 = not yet snapshotted

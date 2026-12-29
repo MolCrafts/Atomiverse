@@ -28,11 +28,16 @@ def helium(mask, omit=None):
     return frame
 
 
+def evaluate(term):
+    driver = atv.Evaluate(units="metal").set_evaluator(term)
+    return driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+
+
 def test_evaluate_retains_method_and_coupling():
     frame = helium(np.array([1, 0], np.uint64))
     coupling = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 1, 0.001, 2.0)], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
-    driver = atv.Evaluate(units="metal").set_evaluator(coupling)
+    driver = evaluate(coupling)
     gc.collect()
     driver.run(frame)
     assert coupling.last_n_links() == 0
@@ -44,12 +49,19 @@ def test_evaluate_retains_method_and_coupling():
     assert frame.meta["energy"] == pytest.approx(total)
 
 
+def test_evaluate_requires_neighbor_list():
+    coupling = atv.scf.QmmmMechanical([], 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
+    with pytest.raises(RuntimeError, match="no neighbor list was registered"):
+        atv.Evaluate(units="metal").set_evaluator(coupling).run(helium(np.array([1, 0], np.uint64)))
+
+
 @pytest.mark.parametrize("mask", [None, np.array([0, 0], np.uint64), np.array([2, 0], np.uint64), [1.0, 0.0]])
 def test_evaluate_rejects_invalid_mask(mask):
     coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(RuntimeError, match=r"qm|Qm|dtype"):
-        atv.Evaluate(units="metal").set_evaluator(coupling).run(helium(mask))
+        evaluate(coupling).run(helium(mask))
 
 
 @pytest.mark.parametrize("field", ["x", "y", "z", "charge"])
@@ -63,7 +75,7 @@ def test_evaluate_rejects_nonfinite_mechanical_inputs(field, row, value):
     coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(ValueError, match=rf"atoms\.{field} must be finite at row {row}"):
-        atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+        evaluate(coupling).run(frame)
 
 
 def test_evaluate_rejects_duplicate_tags_without_topology():
@@ -72,7 +84,7 @@ def test_evaluate_rejects_duplicate_tags_without_topology():
     coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(RuntimeError, match="duplicate atom tag"):
-        atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+        evaluate(coupling).run(frame)
 
 
 def test_other_evaluations_keep_strict_schema():
@@ -109,7 +121,7 @@ def test_evaluate_rejects_zero_length_link_before_rhf(host, partner, lj):
     coupling = atv.scf.QmmmMechanical(coeffs, 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(ValueError, match="zero-length link bond at QM row 1 and MM row 2"):
-        atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+        evaluate(coupling).run(frame)
 
 
 def test_evaluate_preserves_capped_geometry_across_periodic_images():
@@ -119,7 +131,7 @@ def test_evaluate_preserves_capped_geometry_across_periodic_images():
         # Start every image from the same SCF guess.
         coupling = atv.scf.QmmmMechanical([], 5.0)
         coupling.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
-        atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+        evaluate(coupling).run(frame)
         assert coupling.last_n_links() == 1
         result = np.hstack(
             [
@@ -141,7 +153,7 @@ def test_evaluate_preserves_distinct_image_columns():
         frame["atoms"].insert(key, np.array(values, np.int32))
     coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
-    atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+    evaluate(coupling).run(frame)
     for key, values in images.items():
         np.testing.assert_array_equal(frame["atoms"][key], values)
 
@@ -150,7 +162,7 @@ def test_evaluate_refreshes_borrowed_inputs_between_calls():
     frame = helium(np.array([1, 0], np.uint64))
     coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
-    driver = atv.Evaluate(units="metal").set_evaluator(coupling)
+    driver = evaluate(coupling)
     driver.run(frame)
     energy = coupling.last_coul_energy()
     frame["atoms"].insert("x", np.array([0.0, 4.0]))
@@ -167,7 +179,7 @@ def mechanical_minimize():
     driver.set_optimizer(LBFGS())
     coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
-    return driver.set_evaluator(coupling)
+    return driver.set_evaluator(coupling).set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
 
 
 @needs("ATV_BUILD_MINIMIZER")
@@ -226,6 +238,7 @@ def test_minimize_rejects_mechanical_virial_consumers(optimizer, criterion):
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     driver = minimizer.Minimize(units="metal")
     driver.set_evaluator(coupling)
+    driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
     driver.set_optimizer(getattr(minimizer, optimizer)())
     if criterion:
         driver.add_criterion(getattr(minimizer, criterion)())

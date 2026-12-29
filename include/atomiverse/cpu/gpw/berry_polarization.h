@@ -24,7 +24,7 @@
 /// total wrapped with quantum 1. Metallic smearing is rejected (insulator
 /// required).
 ///
-/// Product: closed-shell or collinear UKS insulator, orthorhombic cell (GPW
+/// Scope: closed-shell or collinear UKS insulator, orthorhombic cell (GPW
 /// convention).
 ///
 /// @code

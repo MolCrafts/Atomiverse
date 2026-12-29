@@ -1,11 +1,9 @@
 /// @file cpu/observe/electrode_charge.h
 /// @brief ElectrodeChargeObserver — per-electrode total charge Q.
 ///
-/// E1 map §8: electrode charge time series. Frame-immutable Observer that
-/// sums `kAtom_charge` over owned atoms whose `kAtom_type` matches each
-/// electrode type id. Does **not** solve constant-potential charges — it
-/// measures whatever is already on the Frame (fixed charges or a prior
-/// const-pot Component).
+/// Time series of the electrode charge. The Observer does not change the Frame; it sums
+/// `kAtom_charge` over owned atoms whose `kAtom_type` matches each electrode type id. It does **not**
+/// solve constant-potential charges: it measures what is on the Frame.
 ///
 /// Ref: Marin-Laflèche et al., JOSS 5, 2373 (2020), DOI 10.21105/joss.02373.
 #pragma once
@@ -44,7 +42,7 @@ class ElectrodeChargeObserver : public Observer
   public:
     /// @brief Construct with one type id per electrode.
     /// @param electrode_types Atom type ids (one entry per electrode); must be
-    ///        non-empty. Parallel-plate foothold: `{left_type, right_type}`.
+    ///        non-empty. Parallel plates: `{left_type, right_type}`.
     /// @param capture_every Step stride, zero disables retention.
     explicit ElectrodeChargeObserver(std::vector<int> electrode_types, BigInt capture_every = 0);
 

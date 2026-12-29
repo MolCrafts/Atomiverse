@@ -1,12 +1,7 @@
 /// @file cuda/evaluate/single_point.cuh
-/// @brief cuda::single_point — free-function syntactic sugar for one-shot
-///        CUDA evaluator runs.
+/// @brief cuda::single_point — one CUDA evaluation with one evaluator.
 ///
-/// **NOT a class.** The CUDA driver-taxonomy chain permits a helper
-/// function as sugar for the `cuda::Evaluate + Evaluator` pattern, but
-/// explicitly forbids a `cuda::scf::SinglePoint` driver class —
-/// single-point CUDA energy is one outer `cuda::Evaluate` task, not its
-/// own driver category. Mirrors `cpu::single_point`.
+/// Builds a `cuda::Evaluate`, runs it once and returns. Mirrors `cpu::single_point`.
 ///
 /// Usage:
 /// @code

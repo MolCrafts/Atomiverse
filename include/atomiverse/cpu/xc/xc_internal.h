@@ -44,7 +44,7 @@ int restricted_pbe_batches(int n, const double* rho, const double* const grad[3]
 
 /// @brief RPA-parametrized Vosko-Wilk-Nusair LDA correlation, spin-polarized.
 ///
-/// Same Pade functional form as `vwn5_correlation` with the RPA
+/// Same Pade functional form as VWN5 with the RPA
 /// parameter columns of the VWN paper (Can. J. Phys. 58, 1200, 1980).
 /// Closed-shell-correct as the `rho_a == rho_b` (zeta = 0) limit, where
 /// it reduces to the paramagnetic Pade term.

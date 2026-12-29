@@ -75,8 +75,8 @@ __host__ __device__ __forceinline__ T brownian_mobility(T D, T temperature, T bo
 }
 
 /// @brief Noise amplitude √(2 D Δt) [Å].
-/// @param D Diffusion constant [Å²/fs].
-/// @param dt Timestep [fs].
+/// @param D Diffusion constant [Å² / run time unit].
+/// @param dt Timestep [run time units].
 /// @return √(2 D Δt) [Å].
 template <typename T>
 __host__ __device__ __forceinline__ T brownian_noise_amplitude(T D, T dt)
@@ -100,7 +100,7 @@ __host__ __device__ __forceinline__ bool brownian_forces_finite(T fx, T fy, T fz
 /// @param f Force [eV/Å]. Ignored when @p force_finite is false.
 /// @param force_finite Whether the force may enter the drift term.
 /// @param mobility D/kT [Å²/fs / eV].
-/// @param dt Timestep [fs].
+/// @param dt Timestep [run time units].
 /// @param noise √(2 D Δt) [Å].
 /// @param xi Standard normal sample.
 /// @return Updated position [Å], not wrapped.

@@ -156,19 +156,18 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
       spin_w_ha_(std::move(other.spin_w_ha_)), shell_resolved_spin_(other.shell_resolved_spin_), u_eff_(other.u_eff_),
       workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
       internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_),
-      e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_),
-      scc_iterations_(other.scc_iterations_), last_stress_(other.last_stress_), stress_scale_(other.stress_scale_),
-      last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
+      e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_), last_stress_(other.last_stress_),
+      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
 {
     workspace_->owner = this;
 }
 
-int DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     const ATV::detail::ScopeExit restore([this, old = workspace_->budget] { workspace_->budget = old; });
-    workspace_->budget = budget;
+    workspace_->budget = ATV::detail::iteration_cap(budget);
     launch({ctx, frame, 0, 0, ctx.exec.forces_requested, ctx.exec.stress_requested});
-    return scc_iterations_;
+    return last_scc_iterations();
 }
 
 void DFTB2::set_predictor(int order)
@@ -221,23 +220,18 @@ void DFTB2::destroy(const DestroyContext& ctx)
         destroy_on(*ctx.runtime.exec.runtime);
 }
 
-void DFTB2::calc_energy(const Frame& frame)
-{
-    Frame scratch(frame);
-    calc_energy(scratch);
-}
-
-void DFTB2::calc_energy(Frame& frame)
+ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_energy(native); });
         accept_units(frame);
-        return;
+        return result_();
     }
     workspace_->prepare_dispersion(frame);
     compute(frame, false, false, true, nullptr);
     publish(frame, false, false, false);
+    return result_();
 }
 
 void DFTB2::calc_forces(Frame& frame)
@@ -478,7 +472,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         if (want_forces && !host)
             w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
-                                              last_stress_, scc_residual_, scc_iterations_, terms, host));
+                                              last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host));
         last_spin_.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
     }
     else
@@ -486,7 +480,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         set_energy_ev_(workspace_->launch_mio(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, charge_,
                                               multiplicity_, k_points_, lattice_bc, ewald_cutoff_, ewald_accuracy_,
                                               guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
-                                              scc_residual_, scc_iterations_, terms, host));
+                                              scc_residual_, mutable_scc_iterations_(), terms, host));
     }
     // Keep the accepted predictor input independent of displaced +U probes.
     if (record)

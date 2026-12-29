@@ -4,7 +4,7 @@
 ///        categorical setters against the raw `on().add()` bindings, the
 ///        `set_integrator()` replace / reject discipline, and the
 ///        infrastructure `build()` mounts (the default per-phase plan, per-step
-///        stress zeroing, the missing-neighbor-list check, no retired halo
+///        stress zeroing, the missing-neighbor-list check, no halo
 ///        ops, a nested HF method driver accepted at the force phase when HF
 ///        is built), the rRESPA schedule, and the units of a run at step 0 in
 ///        every unit style.
@@ -15,7 +15,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <filesystem>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -61,6 +60,7 @@
 #endif
 
 #include "cpu/driver/driver_test_helpers.h"
+#include "support/data_path.h"
 
 using atv_test::make_trivial_frame;
 using atv_test::NoOpForce;
@@ -79,9 +79,8 @@ constexpr double kT = 300.0;
 constexpr double kP = 0.0;
 
 /// @brief MD subclass that snapshots the pending component multiset
-/// at the moment `validate_components()` runs (i.e. *after*
-/// `install_infra()` has injected canonical providers but before the
-/// Plan is compiled). The snapshot lets us assert the auto-injection
+/// at the moment `validate_components()` runs (i.e. *after* the
+/// infrastructure components are added but before the
 /// rules through introspection rather than runtime side effects.
 class IntrospectMD : public ATV::cpu::md::MD
 {
@@ -96,8 +95,8 @@ class IntrospectMD : public ATV::cpu::md::MD
     }
 };
 
-/// A component may REQUEST a stop. It may not declare convergence — there is no longer
-/// any field it could write to do so.
+/// A component may REQUEST a stop. It cannot declare convergence: it has no
+/// field to write to do so.
 struct StopAtStep : ATV::cpu::Component
 {
     int stop_at;
@@ -113,8 +112,7 @@ struct StopAtStep : ATV::cpu::Component
     }
 };
 
-/// A user-written criterion, defined outside the library's own vocabulary. THIS is the
-/// thing that was impossible before: "stop or not" was a private `if` inside a driver.
+/// A user-written criterion, defined outside the library's own vocabulary.
 class ConvergeAtIteration : public ATV::cpu::Criterion
 {
   public:
@@ -376,7 +374,7 @@ TEST(MD, SetIntegratorBindsVelocityVerletLikeRawAddPath)
     using namespace ATV;
     cpu::md::MD via_setters;
     via_setters.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
-    via_setters.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    via_setters.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     via_setters.set_integrator(cpu::md::VelocityVerlet{kDt});
     via_setters.build();
 
@@ -388,7 +386,7 @@ TEST(MD, SetIntegratorBindsVelocityVerletLikeRawAddPath)
     via_raw.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     // set_neighbor binds at the dedicated `neighbor` phase @ -10 (the
     // LAMMPS-granular skeleton), so the raw mirror must too.
-    via_raw.on(md::Phase::neighbor).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    via_raw.on(md::Phase::neighbor).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     // VelocityVerlet::default_bindings() = {initial_integrate @ 0,
     // final_integrate @ 0} — the kick-drift-kick split. BOTH, one instance.
     via_raw.on(md::Phase::initial_integrate).add_ref(vv, 0);
@@ -406,7 +404,7 @@ TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath)
 
     cpu::md::MD via_setters;
     via_setters.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
-    via_setters.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    via_setters.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     via_setters.set_integrator(cpu::md::NoseHooverNH{300.0, 100.0, 0.0, 1000.0, kDt});
     via_setters.build();
 
@@ -416,7 +414,7 @@ TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath)
 
     cpu::md::MD via_raw;
     via_raw.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
-    via_raw.on(md::Phase::neighbor).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    via_raw.on(md::Phase::neighbor).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     // NoseHooverNH::default_bindings() = {initial_integrate @ 0,
     // final_integrate @ 0, end_of_step @ -40} — the MTK half-steps plus the
     // chain/barostat bookkeeping. All three, one instance.
@@ -435,7 +433,7 @@ TEST(MD, OnAddPlacesCustomHookBesideSetterComponents)
     using namespace ATV;
     cpu::md::MD sim;
     sim.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
     // User-defined hook through the public escape hatch:
     sim.on(md::Phase::end_of_step).add(CustomEndOfStepHook{}, +50);
@@ -477,7 +475,7 @@ TEST(MD, SetIntegratorReplacesIntegratorOfSameType)
     frame.box = ATV::cpu::Box::cubic(40.0);
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{0.5});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{2.0});
     sim.build();
@@ -529,13 +527,13 @@ TEST(MD, BuildMountsDefaultPlanShape)
 }
 
 // With a pair evaluator and a neighbor list the plan keeps `reduce` and
-// mounts none of the retired halo / migration plugins.
+// mounts no halo / migration component.
 TEST(MD, BuildMountsReduceWithoutHaloPluginsForNeighborList)
 {
     ATV::cpu::md::MD sim;
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{1.0});
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
     sim.build();
 
     EXPECT_TRUE(plan_has_name(sim, "reduce")) << "Reduce must stay on the MD Plan";
@@ -548,7 +546,7 @@ TEST(MD, BuildMountsZeroStressOnceBeforeForce)
 {
     IntrospectMD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
     for (int compile = 0; compile < 2; ++compile)
     {
@@ -588,7 +586,7 @@ TEST(MD, RunLeavesPerStepVirialInUnconsumedStress)
         frame.box = ATV::cpu::Box::cubic(30.0);
         ATV::cpu::md::MD sim;
         sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-        sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+        sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
         sim.set_integrator(ATV::cpu::md::VelocityVerlet{1e-9});
         sim.build();
         sim.run(frame, steps);
@@ -606,7 +604,7 @@ TEST(MD, BuildRejectsPairPotentialWithoutNeighborList)
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
-    // No set_neighbor → install_infra throws naming the offending evaluator.
+    // No set_neighbor → build() throws naming the offending evaluator.
     try
     {
         sim.build();
@@ -625,7 +623,7 @@ TEST(MD, BuildAcceptsPairPotentialWithNeighborList)
 {
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
     EXPECT_NO_THROW(sim.build());
 }
@@ -638,7 +636,7 @@ TEST(MD, BuildAddsNoHaloRefreshOpForConstraintOrChargeUpdater)
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{1.0});
     sim.set_evaluator(cpu::PairLJCut{0.0103, 3.4, 2.5});
-    sim.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
+    sim.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
     StubConstraint constraint;
     StubCharge charge;
     sim.on(ATV::md::Phase::post_integrate).add_ref(constraint);
@@ -901,14 +899,14 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         if (row.mesh)
             continue;
 #endif
-        const auto dir = std::filesystem::path(__FILE__).parent_path() / "../../data/unit_styles" / row.style;
+        const auto dir = atv_test::data_path("unit_styles") / row.style;
         const auto ff = cpu::load_lammps_coeffs((dir / "system.ff").string());
         const double* sl = ff.special_lj;
         const double* sc = ff.special_coul;
         cpu::md::MD sim;
         sim.set_units(row.style);
         sim.set_threads(1);
-        sim.set_neighbor(cpu::md::NeighborList<>{ff.pair_cut_lj, row.skin, 1, 0, false});
+        sim.set_neighbor(cpu::NeighborList<>{ff.pair_cut_lj, row.skin, 1, 0, false});
         if (row.mesh)
         {
 #ifdef ATV_HAS_KSPACE
@@ -961,7 +959,7 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
                 EXPECT_NEAR(force[d][i], forces[3 * f.span(kAtom_tag)[i] + d], 1e-6 * largest);
         }
 
-        // The reference with the constants of today instead of its rounded ones.
+        // The reference with the engine's constants instead of its rounded ones.
         const auto u = units::from_style(row.style);
         const double kinetic = row.kinetic / row.mass_v2 * u.kinetic_energy(1.0);
         EXPECT_NEAR(f.meta.get(kKinetic), kinetic, 1e-12 * kinetic);

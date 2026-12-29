@@ -43,9 +43,7 @@ struct Replica
     /// would write the temperature [K], PIMD the bead index. The coupling component
     /// reads it back and knows what it means because it was written for that component.
     ///
-    /// A scalar covers every expansion listed in the file header. Umbrella sampling with
-    /// a multi-dimensional bias centre would need more — at which point this becomes a
-    /// small struct, not a double. It is not one today because nothing needs it to be.
+    /// A scalar covers every expansion listed in the file header.
     double parameter = 0.0;
 };
 
@@ -116,11 +114,8 @@ class LinearInterpolation : public ReplicaExpansion
 
 /// @brief N identical copies of the input Frame, each tagged with its own parameter.
 ///
-/// The shape PIMD (bead index), REMD (temperature) and umbrella sampling (bias centre)
-/// all need. **Nothing in this repository uses it yet**, and it ships anyway: it is the
-/// proof that `ReplicaExpansion` is a general strategy and not an NEB constructor
-/// wearing a strategy's name. If the abstraction only ever admitted one implementation,
-/// it would not have earned the indirection.
+/// For replica sets that differ in one parameter only: bead index (PIMD), temperature (REMD), bias
+/// centre (umbrella sampling).
 class IdentityReplication : public ReplicaExpansion
 {
   public:

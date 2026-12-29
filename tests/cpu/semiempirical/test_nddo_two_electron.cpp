@@ -38,9 +38,9 @@ void for_each_block_case(Fn&& fn)
                            pj->core_charge, pj}};
             pair.n_orbitals = pi->n_orbitals + pj->n_orbitals;
             const bool polar = (++step % 2 == 1);
-            std::array<ATV::StorageReal, 2> x{0, polar ? 0.0 : 0.73};
-            std::array<ATV::StorageReal, 2> y{0, polar ? 0.0 : -0.38};
-            std::array<ATV::StorageReal, 2> z{0, polar ? 1.43 : 1.17};
+            std::array<ATV::StorageReal, 2> x{0, static_cast<ATV::StorageReal>(polar ? 0.0 : 0.73)};
+            std::array<ATV::StorageReal, 2> y{0, static_cast<ATV::StorageReal>(polar ? 0.0 : -0.38)};
+            std::array<ATV::StorageReal, 2> z{0, static_cast<ATV::StorageReal>(polar ? 1.43 : 1.17)};
             fn(pair, *pi, *pj, x, y, z);
         }
     }

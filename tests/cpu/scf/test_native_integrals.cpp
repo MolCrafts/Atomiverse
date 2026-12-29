@@ -341,8 +341,8 @@ TEST(NativeIntegrals, NuclearPrimIsPositiveAtProductCenter)
 
 TEST(NativeIntegrals, NuclearBlockNearProductCenterMatchesCoincidentLimit)
 {
-    // T=(alpha+beta)|P-C|^2=1.8e-12 is just above the old upward-only
-    // threshold: cancellation in F_1 and F_2 corrupted the p-shell block.
+    // T=(alpha+beta)|P-C|^2=1.8e-12: upward recursion alone would lose F_1 and
+    // F_2 to cancellation and corrupt the p-shell block.
     const double alpha = 1.0;
     const double beta = 0.8;
     const double coefficient = 1.0;

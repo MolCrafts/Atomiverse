@@ -1,25 +1,18 @@
 /// @file cuda/frame/molpy_exchange.cuh
 /// @brief cuda::from_molpy / cuda::to_molpy -- molpy.Frame <-> cuda::Frame.
 ///
-/// `molpy.Frame` is the canonical exchange layer; `cuda::Frame` is the CUDA
-/// backend's device-resident execution frame. The materializer is shared
-/// infrastructure (sibling of `cuda/frame/transfer.cuh` at the backend root, per
-/// the docs/developer/project-contract.md backend-layering rule) and is meant to run once per
-/// `run()` -- never inside a step loop.
+/// `molpy.Frame` is the exchange format; `cuda::Frame` is the device-resident execution frame. The
+/// conversion runs once per `run()`, never inside a step loop.
 ///
-/// Structurally symmetric with `cpu/materialize`: `from_molpy()` reads the
-/// fixed molpy field set into a transient host frame and performs an
-/// explicit H2D transfer onto the device; `to_molpy()` performs an
-/// explicit D2H transfer and pushes the results back into the molpy.Frame.
-/// The molpy column reading/writing is reused from `cpu/materialize` so the
-/// block/column-name contract stays in one place.
+/// `from_molpy()` reads the molpy fields into a transient host frame (`cpu::from_molpy`) and copies
+/// it to
+/// the device; `to_molpy()` copies the device state back and writes it with `cpu::to_molpy`.
 ///
 /// @see cpu::from_molpy / cpu::to_molpy for the host-side bridge
 /// @see cuda::Frame for the CUDA execution frame
 /// @see molpy_cxx/bridge.h (molpy molcxx) for the molpy CXX FFI bridge
 //
-// Contract inheritance: cuda::to_molpy == cuda::to_cpu into a host frame
-// read from the target + cpu::to_molpy, so it writes the columns and the
+// cuda::to_molpy == cuda::to_cpu into a host frame
 // metadata of the cpu round-trip field contract (see
 // cpu/frame/molpy_exchange.h) and leaves out what the caller did not give
 // and the device did not compute.

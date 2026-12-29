@@ -50,7 +50,7 @@ TEST(PairLJPME, LaunchMatchesCpuWithExcludedAndScaledPairs)
             f->build_special_list();
         }
         cpu::Evaluate ref;
-        ref.set_neighbor(cpu::md::NeighborList<>{5., .3});
+        ref.set_neighbor(cpu::NeighborList<>{5., .3});
         ref.set_evaluator(cpu::PairLJPME{rows, 5., .67, mesh, 5, LJMix::geometric, part, special});
         ref.build();
         ref.run(host);

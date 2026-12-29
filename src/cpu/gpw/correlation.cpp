@@ -251,8 +251,8 @@ const Mp2Result& GpwDft::mp2(std::optional<int> max_virt, bool ri, double os_sca
         mp2_result_ = {.e_corr = e_corr,
                        .e_corr_os = e.opposite_spin,
                        .e_corr_ss = e.same_spin,
-                       .e_scf = result_.e_total,
-                       .e_total = result_.e_total + e_corr,
+                       .e_scf = result_.energy_ha,
+                       .e_total = result_.energy_ha + e_corr,
                        .n_occ = count_occupied(orbitals),
                        .n_virt = count_virtual(orbitals),
                        .ri = use_ri,
@@ -282,8 +282,8 @@ const RpaResult& GpwDft::direct_rpa(std::optional<int> max_virt, bool ri)
     const auto evaluate = [&](const auto& orbitals) {
         internal::RpaEnergy e = rpa_energy(orbitals, use_ri ? PairAssembly::stored : PairAssembly::direct);
         rpa_result_ = {.e_corr = e.correlation,
-                       .e_scf = result_.e_total,
-                       .e_total = result_.e_total + e.correlation,
+                       .e_scf = result_.energy_ha,
+                       .e_total = result_.energy_ha + e.correlation,
                        .tr_A = e.trace,
                        .n_occ = count_occupied(orbitals),
                        .n_virt = count_virtual(orbitals),

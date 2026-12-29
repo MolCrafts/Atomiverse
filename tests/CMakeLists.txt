@@ -239,7 +239,10 @@ function(atv_unit_test file)
             set_property(GLOBAL APPEND PROPERTY ATV_HIP_TEST_TARGETS test_${name})
         endif()
         add_executable(test_${name} ${file} ${T_SOURCES})
-        target_link_libraries(test_${name} PRIVATE atomiverse GTest::gtest_main ${T_LINK})
+        target_link_libraries(
+            test_${name}
+            PRIVATE atomiverse atv_test_data GTest::gtest_main ${T_LINK}
+        )
         set_target_properties(test_${name} PROPERTIES CXX_STANDARD 20 CUDA_SEPARABLE_COMPILATION ON)
         target_include_directories(test_${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${T_INCLUDES})
         target_compile_definitions(test_${name} PRIVATE ${T_DEFINES})
@@ -264,6 +267,16 @@ function(atv_unit_test file)
     endif()
 endfunction()
 
+add_library(atv_test_data STATIC support/data_path.cpp)
+target_compile_features(atv_test_data PRIVATE cxx_std_20)
+target_compile_definitions(
+    atv_test_data
+    PRIVATE ATV_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+target_include_directories(atv_test_data PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# support/reference.h, which its users include, reads .npy files.
+target_link_libraries(atv_test_data PUBLIC xtensor)
+
 # ── the unit tests, one line per file ─────────────────────────────────
 include(unit_tests.cmake)
 get_property(listed GLOBAL PROPERTY ATV_UNIT_TESTS_LISTED)
@@ -284,13 +297,9 @@ endif()
 
 get_property(_atv_unit_sources GLOBAL PROPERTY ATV_UNIT_SOURCES)
 add_executable(atv_tests ${_atv_unit_sources})
-target_link_libraries(atv_tests PRIVATE atomiverse GTest::gtest_main)
+target_link_libraries(atv_tests PRIVATE atomiverse atv_test_data GTest::gtest_main)
 target_include_directories(atv_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(atv_tests PROPERTIES CXX_STANDARD 20)
-target_precompile_headers(
-    atv_tests
-    PRIVATE <gtest/gtest.h> "${CMAKE_SOURCE_DIR}/include/atomiverse/cpu/frame/frame.h"
-)
 get_property(_atv_serial_suites GLOBAL PROPERTY ATV_UNIT_SERIAL_SUITES)
 if(_atv_serial_suites)
     # SERIAL suites fit the timeout on their own; concurrent tests otherwise
@@ -337,7 +346,7 @@ if(_atv_unit_cuda_sources)
                 "LINKER:--wrap=hipMemcpy"
         )
     endif()
-    target_link_libraries(atv_tests_cuda PRIVATE atomiverse GTest::gtest)
+    target_link_libraries(atv_tests_cuda PRIVATE atomiverse atv_test_data GTest::gtest)
     target_include_directories(atv_tests_cuda PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(atv_tests_cuda PRIVATE ATV_TEST_GPUS=${ATV_TEST_GPUS})
     set_target_properties(atv_tests_cuda PROPERTIES CXX_STANDARD 20 CUDA_SEPARABLE_COMPILATION ON)
@@ -382,7 +391,7 @@ endif()
 get_property(_atv_unit_mpi_sources GLOBAL PROPERTY ATV_UNIT_MPI_SOURCES)
 if(_atv_unit_mpi_sources)
     add_executable(atv_tests_mpi mpi/main.cpp ${_atv_unit_mpi_sources})
-    target_link_libraries(atv_tests_mpi PRIVATE atomiverse GTest::gtest MPI::MPI_CXX)
+    target_link_libraries(atv_tests_mpi PRIVATE atomiverse atv_test_data GTest::gtest MPI::MPI_CXX)
     target_include_directories(atv_tests_mpi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_target_properties(atv_tests_mpi PROPERTIES CXX_STANDARD 20)
 endif()

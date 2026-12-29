@@ -33,7 +33,7 @@ namespace ATV
 class VACF : public cpu::md::AsyncObserver
 {
   public:
-    /// @param dt         time between captured frames [fs] (> 0).
+    /// @param dt         time between captured frames [run time units] (> 0).
     /// @param resolution max lag [captured frames] (>= 1); bounds the velocity
     ///                   ring to O(resolution · n_atoms) memory. The run must
     ///                   capture at least `resolution + 1` frames — molpy
@@ -60,10 +60,10 @@ class VACF : public cpu::md::AsyncObserver
     void on_snapshot(const cpu::FrameSnapshot& snap) override;
     void finalize() override;
 
-    /// @brief The VACF(t) curve [(Å/fs)²] over lags `0..=resolution`; empty
+    /// @brief The VACF(t) curve [(Å / run time unit)²] over lags `0..=resolution`; empty
     /// until a successful `finalize()`. For inspection/tests.
     [[nodiscard]] const std::vector<double>& curve() const { return vacf_curve_; }
-    /// @brief Lag times [fs] of `curve()`.
+    /// @brief Lag times [run time units] of `curve()`.
     [[nodiscard]] const std::vector<double>& lag_times() const { return lag_times_; }
     [[nodiscard]] int n_frames() const { return n_frames_; }
 

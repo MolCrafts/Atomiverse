@@ -227,7 +227,7 @@ void CoulLong::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows
     kernel.rc_sq = cutoff_sq_;
     kernel.alpha = alpha_;
     kernel.qqr2e = ctx.runtime.units.coulomb_constant();
-    curvature_.run(ctx, rows, /*use_list=*/true, "CoulLong", kernel);
+    curvature_.run(ctx, rows, "CoulLong", kernel);
 }
 
 void CoulLong::destroy(const DestroyContext& /*ctx*/)

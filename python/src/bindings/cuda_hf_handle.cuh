@@ -52,17 +52,19 @@ class CudaHfHandle
             throw std::runtime_error("CUDA HF methods do not support MPI launcher tasks");
     }
 
-    void run(const nb::object& frame_obj)
+    ATV::electronic::EnergyResult run(const nb::object& frame_obj)
     {
         require_local();
         auto frame = borrow_molpy_frame(frame_obj);
         auto work = ATV::cpu::from_molpy(*frame);
+        ATV::electronic::EnergyResult result;
         {
             nb::gil_scoped_release release;
-            energy_(work);
+            result = energy_(work);
             ATV_CUDA_CHECK(cudaDeviceSynchronize());
         }
         ATV::cpu::to_molpy(work, *frame);
+        return result;
     }
 
     ForceArray forces(const nb::object& frame_obj)
@@ -82,18 +84,18 @@ class CudaHfHandle
 
   private:
     /// A driver that holds the method asks for forces; a call for the energy does not.
-    void energy_(ATV::cpu::Frame& work)
+    ATV::electronic::EnergyResult energy_(ATV::cpu::Frame& work)
     {
         if constexpr (kHasForces)
         {
             const ATV::detail::ScopeExit restore(
                 [this, old = method.compute_force()] { method.set_compute_force(old); });
             method.set_compute_force(false);
-            method.calc_energy(work);
+            return method.calc_energy(work);
         }
         else
         {
-            method.calc_energy(work);
+            return method.calc_energy(work);
         }
     }
 };

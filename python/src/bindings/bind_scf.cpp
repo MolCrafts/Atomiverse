@@ -2,31 +2,15 @@
 /// @brief Gaussian SCF single-point bindings: the concrete mean-field methods
 ///        `RHF` / `UHF` / `ROHF` / `GHF` / `RKS` / `UKS` / `ROKS`.
 ///
-/// **SCF** = *self-consistent field*. A **mean-field** electronic-structure
-/// model replaces the mutual repulsion of the electrons by an averaged field
-/// that each electron moves in. That averaged field is itself built from the
-/// orbitals it determines, so the equations are solved by iterating —
-/// build the field, diagonalize, rebuild — until the total energy and the
-/// residual stop changing. That loop is the SCF.
+/// Two axes: **R**estricted methods share one set of spatial orbitals between the α and β
+/// electrons, **U**nrestricted ones give each spin its own. **HF** (Hartree–Fock) has exact exchange
+/// and no correlation; **KS** (Kohn–Sham) uses the exchange–correlation functional of the `xc`
+/// argument.
 ///
-/// The four bound methods differ along two axes. **R**estricted means the
-/// spin-up (α) and spin-down (β) electrons share one set of spatial orbitals
-/// (closed shell, every occupied orbital doubly filled); **U**nrestricted
-/// gives α and β their own orbitals, which is what an open-shell system with
-/// unpaired electrons needs. **HF** = Hartree–Fock treats electron exchange
-/// exactly and omits correlation; **KS** = Kohn–Sham density-functional
-/// theory replaces both by an approximate exchange–correlation *functional*
-/// (a recipe mapping the electron density to an energy), named by the
-/// `xc` argument.
-///
-/// One Python class per concrete method — there is no `SCF` facade, no
-/// `SCFConfig` bag and no factory. Parameters are constructor arguments
-/// whose keywords match the C++ parameter names; the identity (basis,
-/// charge, α / β counts, functional) is read-only afterwards. The basis set
-/// (the fixed set of Gaussian functions the orbitals are expanded in) and the
-/// exchange–correlation functional are strings resolved against the C++
-/// enums (unknown names throw `ValueError` listing the supported ones — no
-/// silent fallback).
+/// One Python class per method. Parameters are constructor arguments whose keywords match the C++
+/// parameter names; the identity (basis, charge, α / β counts, functional) is read-only afterwards.
+/// Basis and functional names are strings resolved against the C++ enums; an unknown name throws
+/// `ValueError` listing the supported ones.
 ///
 /// `calc_energy(frame)` writes the total energy [eV] to the borrowed molpy.Frame's
 /// typed meta and leaves fx/fy/fz untouched; `calc_forces(frame)` additionally
@@ -42,6 +26,7 @@
 /// dtype.
 
 #include "bind_modules.h"
+#include "energy_result.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
@@ -142,7 +127,7 @@ class MethodHandle : public ATV::cpu::DriverNode
 
     [[nodiscard]] bool provides_energy() const override { return method.provides_energy(); }
     [[nodiscard]] bool provides_force() const override { return method.provides_force(); }
-    [[nodiscard]] int default_budget() const override { return method.default_budget(); }
+    [[nodiscard]] ATV::BigInt default_budget() const override { return method.default_budget(); }
     [[nodiscard]] bool requires_tag_index() const override { return method.requires_tag_index(); }
     ATV::cpu::TimestepConsumer* timestep_consumer() override { return &method; }
     void build_on(ATV::cpu::Runtime& runtime) override
@@ -150,10 +135,10 @@ class MethodHandle : public ATV::cpu::DriverNode
         completed = false;
         method.build_on(runtime);
     }
-    int run_nested_erased(ATV::cpu::Context& context, ATV::cpu::Frame& frame, int budget) override
+    ATV::BigInt run_nested_erased(ATV::cpu::Context& context, ATV::cpu::Frame& frame, ATV::BigInt budget) override
     {
         completed = false;
-        const int steps = method.run_nested_erased(context, frame, budget);
+        const ATV::BigInt steps = method.run_nested_erased(context, frame, budget);
         mark_completed();
         return steps;
     }
@@ -171,21 +156,23 @@ class MethodHandle : public ATV::cpu::DriverNode
     /// @brief Run one SCF on a borrowed molpy.Frame.
     /// @param frame_obj A `molpy.Frame`; total energy [eV] lands on its meta.
     ///        Forces are not computed here — fx/fy/fz round-trip unchanged.
+    /// @return Total energy [Hartree] and convergence record.
     /// @throws std::runtime_error (Python `RuntimeError`) from the Frame
     ///         boundary on a missing / wrong-dtype column.
     /// @throws std::invalid_argument (Python `ValueError`) when the α / β
     ///         occupation does not sum to the electron count ΣZ − charge.
-    void run(const nb::object& frame_obj)
+    ATV::electronic::EnergyResult run(const nb::object& frame_obj)
     {
         completed = false;
         auto fref = borrow_molpy_frame(frame_obj);
         ATV::cpu::Frame work = ATV::cpu::from_molpy(*fref);
-        {
-            nb::gil_scoped_release release;
-            method.calc_energy(work);
-        }
+        const auto result = [&] {
+            const nb::gil_scoped_release release;
+            return method.calc_energy(work);
+        }();
         ATV::cpu::to_molpy(work, *fref);
         mark_completed();
+        return result;
     }
 
     /// @brief Run one SCF and return the analytic nuclear forces
@@ -227,8 +214,10 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
     cls.def("calc_energy", &Handle::run, nb::arg("frame"),
             "Iterate the SCF (self-consistent field) loop to convergence at "
             "the frame's geometry. Writes the total energy [eV] to "
-            "frame.meta['energy']; the same number in Hartree, the atomic "
-            "unit the solver works in (1 Ha = 27.211386 eV), is on energy(). "
+            "frame.meta['energy'] and returns an EnergyResult: energy_ha is the "
+            "same number in Hartree, the atomic unit the solver works in (1 Ha = "
+            "27.211386 eV), also on energy(). A run that stops at max_iter returns "
+            "converged = False. "
             "Forces are NOT computed here: fx/fy/fz stay as they were, absent "
             "if the frame had none — call forces() for those. "
             "The GIL is released during the solve. Local to this process — "
@@ -638,6 +627,7 @@ void bind_scf(nb::module_& m)
 {
 
 #ifdef ATV_HAS_HF
+    bind_energy_result(m);
     using ATV::cpu::scf::aux_basis_name;
     using ATV::cpu::scf::AuxBasis;
     using ATV::cpu::scf::MP2Result;
@@ -827,7 +817,8 @@ void bind_scf(nb::module_& m)
     nb::class_<QmmmMechanical, ATV::cpu::Component>(
         m, "QmmmMechanical",
         "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
-        "Use with Evaluate. Energies and cutoff follow run units. "
+        "Use with Evaluate and a NeighborList that covers lj_cutoff. "
+        "Energies and cutoff follow run units. "
         "Coordinates and classical charges must be finite on every row. "
         "Periodic QM regions must fit in the nearest images around the first "
         "QM atom. Each link uses the nearest MM image to its QM host. "
@@ -964,14 +955,16 @@ void bind_scf(nb::module_& m)
                 self.completed = false;
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
-                {
-                    nb::gil_scoped_release release;
-                    self.solvent.calc_energy(work);
-                }
+                const auto result = [&] {
+                    const nb::gil_scoped_release release;
+                    return self.solvent.calc_energy(work);
+                }();
                 ATV::cpu::to_molpy(work, *fref);
                 self.completed = true;
+                return result;
             },
-            nb::arg("frame"), "Solve self-consistently and write total energy in Frame units.")
+            nb::arg("frame"),
+            "Solve self-consistently, write the total energy in Frame units and return the EnergyResult.")
         .def(
             "calc_forces",
             [](CPCM& self, const nb::object& frame) {
@@ -1864,7 +1857,8 @@ void bind_scf(nb::module_& m)
         .def(nb::init<>());
     nb::class_<QmmmElectrostatic, ATV::cpu::Component>(
         m, "QmmmElectrostatic",
-        "Embedded QM energy and optional shifted cross LJ for Evaluate. "
+        "Embedded QM energy and optional shifted cross LJ for Evaluate "
+        "with a NeighborList that covers both cutoffs. "
         "Supply atoms.qm and zero classical charges on QM rows. Cutoffs "
         "use run lengths. A site within embed_cutoff of any real QM atom "
         "interacts with the whole region. Use a dedicated engine.")

@@ -113,8 +113,7 @@ struct Registry
 
     void ensure_lazy_default()
     {
-        // Called when a logger is requested before log_init: rank-0 console,
-        // info -- matches the historical "safe to skip init" behavior.
+        // Called when a logger is requested before log_init: rank-0 console, level info.
         if (initialized || default_logger)
             return;
         rebuild_sinks();

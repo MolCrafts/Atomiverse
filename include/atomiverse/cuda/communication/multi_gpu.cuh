@@ -19,8 +19,8 @@
 /// setup-sized reserve of rows (a header word carries the live count), so the
 /// host issues the same work whatever the device decided. A reserve that a
 /// transfer outgrows raises `ForceFault::kDomainReserve` and freezes the run.
-/// The step loop therefore never synchronizes the host with a device (iron
-/// law 10): cross-device order is carried by events on the copies. Only
+/// The step loop therefore never synchronizes the host with a device: cross-device order is carried by
+/// events on the copies. Only
 /// setup (`partition`, `setup_force_engine`, `setup_bonded`,
 /// `enable_special_bonds`, the first `build_halo` of a wider cutoff) and the
 /// end-of-run retrieve synchronize. The accessors (`n_local`, `n_ghost`,
@@ -249,8 +249,8 @@ class MultiGpu
 
     /// Attach a reciprocal-space `cuda::KSpace` component per subdomain (built
     /// by `kspace_factory` and `build()`-initialized). Optional; call after
-    /// `setup_force_engine`. The reciprocal sum needs a cross-GPU structure-
-    /// factor reduction on >1 GPU (force-infra-04) — single-GPU only today.
+    /// `setup_force_engine`. Single GPU only: the reciprocal sum would need a
+    /// structure-factor reduction across GPUs.
     void set_kspace(const KSpaceFactory& kspace_factory);
 
     /// Reneighbor step: migrate atoms that crossed subdomain boundaries to

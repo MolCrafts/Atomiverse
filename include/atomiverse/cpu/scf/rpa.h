@@ -1,9 +1,7 @@
 /// @file cpu/scf/rpa.h
-/// @brief Direct RPA (dRPA) correlation energy (public, result-only header —
-///        mp2.h / g0w0.h / mp3.h precedent).
+/// @brief Direct RPA (dRPA) correlation energy.
 ///
-/// User path: `DirectRPA<RHF>{mf}.run()` after `mf.calc_energy` (not a member of
-/// `RHF`).
+/// Use `DirectRPA<RHF>{mf}.run()` after `mf.calc_energy`.
 /// Correlation energy via the Furche plasmon formula on the full direct-RPA
 /// (Coulomb-only, α_hf = 0) Casida spectrum:
 /// \f[

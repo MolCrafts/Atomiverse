@@ -7,7 +7,7 @@
 /// `Context::capture`. Admission, fan-out, release and failure semantics are
 /// `ATV::CaptureLedger`'s (core/capture_ledger.h) — identical to
 /// `cpu::CaptureBuffer`; this class adds pinned, host-mapped storage the
-/// device writes directly and the capture kernels (iron law 10).
+/// device writes directly and the capture kernels.
 ///
 /// @code
 ///   run boundary   ensure(): lay out the union of the consumers' columns
@@ -18,8 +18,7 @@
 ///                  join(step) on the host ledger: the first consumer of a
 ///                  step opens a capture — with space this is host counters
 ///                  only, no device read, no wait; full: wait on a condition
-///                  variable for a release (the sanctioned exception to iron
-///                  law 10) — the others join it
+///                  variable for a release — the others join it
 ///   compute stream, each due consumer (graph-capturable, device step)
 ///     acquire_k    the first launch of a step takes slot captures % capacity
 ///                  (a later one of the same step label reuses it)

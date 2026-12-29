@@ -2,8 +2,8 @@
 /// @brief DFPT phonons for the plane-wave method (Γ and finite q; CPU).
 ///
 /// Analytic dynamical matrix from density-functional perturbation theory
-/// (self-consistent Sternheimer response) instead of `6N` finite-displacement
-/// SCF solves. Pure LSDA **or pure GGA** (PBE, PBEsol, revPBE, RPBE, BLYP)
+/// (self-consistent Sternheimer response), without finite displacements. Pure LSDA **or pure GGA**
+/// (PBE, PBEsol, revPBE, RPBE, BLYP)
 /// with a UPF norm-conserving pseudopotential. **Fixed occupations** or
 /// **metallic smearing** (restricted or collinear spin) (`PW::set_smearing` with
 /// Fermi–Dirac or Gaussian and `PW::set_extra_bands`) at

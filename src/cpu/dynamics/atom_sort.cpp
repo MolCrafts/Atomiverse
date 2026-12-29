@@ -101,26 +101,8 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize)
     if (!changed)
         return false;
 
-    // Apply permutation via cycle-following + Frame::copy_row (migrate cols).
-    // Need one free slot: use capacity-1 if free, else do out-of-place with
-    // a temp row at n_local if capacity allows, else double-buffer index map.
-    //
-    // Safest portable approach: inverse map + temp storage at a scratch index.
-    // If capacity == n_local (tight), use std::vector swaps via two-pass:
-    // follow cycles with a single scratch row at the end of capacity when
-    // capacity > n_local; otherwise allocate a temporary Frame row via
-    // grow(n_local+1) is too heavy — use element-wise cycle with heap scratch
-    // for the largest migrate column set via copy_row to a reserved ghost slot.
-    //
-    // Policy: if capacity > n_local, use slot n_local as scratch (ghosts may
-    // occupy it under MPI — only use when n_ghost==0 OR scratch beyond
-    // n_local+n_ghost). When ghosts present, use capacity-1 if free, else
-    // rebuild-style out-of-place permute into a temp order of copy_row via
-    // an index vector and a boolean visited with in-place cycle + one
-    // heap-backed "tmp atom" using a temporary column buffer.
-    //
-    // Simpler: out-of-place using a second index array and copy_row into
-    // temporary storage at the high end of capacity after growing by 1 if needed.
+    // Apply the permutation by following its cycles with Frame::copy_row. This needs one scratch row:
+    // the first unused row past the ghosts, else a row added by grow().
 
     const int cap = f.capacity();
     int scratch = 0;

@@ -362,10 +362,9 @@ void UCphfPack::solve()
     }
 
     // Preconditioned conjugate gradient per right-hand side (shared
-    // linalg::solve_pcg). solve_pcg stops at tol·‖b‖, whereas the pre-refactor
-    // loop stopped at cg_tol·max(1,‖b‖); scaling tol per RHS reproduces that
-    // exact absolute threshold (behavior-preserving). The null-RHS skip is
-    // kept — solve_pcg would divide 0/0 on b = 0.
+    // linalg::solve_pcg). solve_pcg stops at tol·‖b‖; scaling tol per right-hand side gives the
+    // absolute threshold cg_tol·max(1,‖b‖). Zero right-hand sides are skipped: solve_pcg would
+    // divide 0/0.
     const RealVector diag = diagonal_lhs_();
     for (int x = 0; x < n3; ++x)
     {

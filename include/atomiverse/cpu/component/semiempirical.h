@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/electronic/energy_result.h"
 
 namespace ATV::cpu
 {
@@ -34,7 +35,12 @@ class Semiempirical : public Component
     /// @brief Overwrite energy and charges; keep the forces of the Frame.
     /// @param frame Geometry in, results out, in Frame units. A failed
     ///        evaluation leaves it unchanged.
-    virtual void calc_energy(Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged solve.
+    virtual ATV::electronic::EnergyResult calc_energy(Frame& frame);
+    /// @brief Evaluate the energy and charges without writing the Frame.
+    /// @param frame Geometry; the results stay on the method.
+    /// @return As above.
+    virtual ATV::electronic::EnergyResult calc_energy(const Frame& frame);
     /// @brief Overwrite energy, charges and forces.
     /// @param frame Geometry in, results out, in Frame units. A failed
     ///        evaluation leaves it unchanged.
@@ -48,6 +54,9 @@ class Semiempirical : public Component
     /// @return Charges [e] in Frame order, valid until the next evaluation;
     ///         empty before the first evaluation and after a failed one.
     [[nodiscard]] std::span<const double> last_charges() const { return charges_; }
+    /// @brief Self-consistency iterations of the last solve.
+    /// @return Count through convergence; 0 for a method without a loop.
+    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
 
   protected:
     /// @brief Drop the last results: energies read as NaN, charges as empty.
@@ -69,6 +78,13 @@ class Semiempirical : public Component
     /// @brief Gross atomic charges [e] of the running evaluation, to fill.
     /// @return The storage behind `last_charges`.
     [[nodiscard]] std::vector<double>& mutable_charges_() { return charges_; }
+    /// @brief Iteration count of the running evaluation, to fill.
+    /// @return The storage behind `last_scc_iterations`.
+    [[nodiscard]] int& mutable_scc_iterations_() { return scc_iterations_; }
+    /// @brief What `calc_energy` returns after an accepted evaluation. A solve that
+    ///        does not converge throws, so an accepted one has converged.
+    /// @return Energy [Hartree] and iterations.
+    [[nodiscard]] ATV::electronic::EnergyResult result_() const;
 
   private:
     void evaluate_alone_(Frame& frame, bool forces);
@@ -79,6 +95,8 @@ class Semiempirical : public Component
     double energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     /// Last gross atomic charges [e].
     std::vector<double> charges_;
+    /// Self-consistency iterations of the last solve.
+    int scc_iterations_ = 0;
 };
 
 } // namespace ATV::cpu

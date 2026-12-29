@@ -312,7 +312,7 @@ std::array<double, 6> pw_stress_from_state(const cpu::Frame& frame, const PW& me
     const double band_tolerance = cpu::pw::internal::band_residual_target(method.tol());
 
     // Hellmann–Feynman strain-FD of the NSCF free/total energy (one SCF).
-    // Same step as CPU `pw_stress_analytic_impl`.
+    // Same step as CPU `pw_stress_from_density`.
     constexpr double h = 2e-3;
     const auto vol = frame.box.volume();
     const double ry_to_ev = cpu::pw::rounded_units::rydberg_to_ev;

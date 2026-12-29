@@ -477,7 +477,11 @@ void Backend::destroy_plan(const Plan<Component>& plan)
 {
     forget_graphs_();
     DestroyContext ctx{context_, frame_};
-    lifecycle_.destroy(plan, [&](Component& c) { c.destroy(ctx); });
+    std::erase_if(plan_sites_, [&](const auto& sites) { return sites->plan == &plan; });
+    lifecycle_.destroy(plan, [&](Component& c) {
+        profile_.release(&c);
+        c.destroy(ctx);
+    });
 }
 
 void Backend::prepare_run(BigInt step_idx)
@@ -508,7 +512,7 @@ void Backend::prepare_run(BigInt step_idx)
     };
     if (respa_events_.empty())
     {
-        plan_->prepare_forces([](int) {}, visit);
+        prepare_forces(*plan_, visit);
     }
     else
     {
@@ -623,19 +627,10 @@ void Backend::execute_phases(const Plan<Component>& plan, BigInt step_idx, int f
     for (int phase = first_phase; phase < end_phase; ++phase)
     {
         walk_slot_(plan, phase, -1, -1, step_idx);
-        // Per-phase syncs intentionally removed
-        // (cuda-md-review-cleanup-03-launch-purity ac-005):
-        //   - Components within a phase already serialize via CUDA's
-        //     in-stream FIFO ordering. The previous unconditional
-        //     `cudaStreamSynchronize(stream) + cudaStreamSynchronize(defer)`
-        //     drained both streams 6× per step (per-phase × main + defer),
-        //     ~80 µs/step pure host wait on Hopper for no semantic gain.
-        //   - Asynchronous consumers freeze their step on the compute
-        //     stream into the pinned capture buffer (in stream order, after
-        //     the step's physics), so no cross-stream sync is needed.
-        //   - End-of-run sync happens in Backend::sync() / retrieve(). No
-        //     component waits on the device inside a step (iron law 10);
-        //     host-consumed values arrive through async copies.
+        // No synchronization per phase: components of a phase are ordered by the stream, asynchronous
+        // consumers copy their step on the compute stream into the pinned capture buffer, and the
+        // run is
+        // synchronized at its end (Backend::sync() / retrieve()).
     }
 }
 
@@ -920,9 +915,8 @@ void Backend::walk_slot_(const Plan<Component>& plan, int phase, int level, int 
         ctx.stress_requested &= slot.stress_requested;
         apply_demand_(ctx, step_idx);
         // Host admission once per execution, replayed or not, before the
-        // segment holding this launch is enqueued: the one point where a
-        // full capture buffer may hold the stepping thread (iron law 10's
-        // sanctioned exception), never inside a graph.
+        // segment holding this launch is enqueued: the only point where a
+        // full capture buffer may hold the stepping thread, never inside a graph.
         op.component->before_launch(ctx);
         const bool box = op.component->changes_box(slot.phase);
         const SiteId site = site_of_(sites, plan, phase, o);

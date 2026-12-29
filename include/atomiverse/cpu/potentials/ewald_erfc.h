@@ -12,9 +12,7 @@
 /// intervals are selected per lane, a branch skipped when no lane of the batch
 /// needs it.
 ///
-/// This replaces the linear-in-r² `ErfcTable` (relative error ≈ 4e-6 on a
-/// partially cancelling real-space sum) and matches the CUDA kernels'
-/// erfcx(x)·e^{−x²} to rounding.
+/// The result matches the CUDA kernels' erfcx(x)·e^{−x²} to rounding.
 #pragma once
 
 #include <bit>

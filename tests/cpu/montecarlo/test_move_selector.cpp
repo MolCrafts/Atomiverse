@@ -96,17 +96,14 @@ TEST(MoveSelector, LaunchSkipsBootstrapPassWithoutDrawing)
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 TEST(MoveSelector, AddOnTemporaryKeepsChainOwnedByDriver)
 {
-    // Regression pin for a real dangling-pointer bug: `MoveSelector{}.add(…)`
-    // used to yield an LVALUE reference to the temporary, so Driver::add took
-    // its non-owning branch and kept a raw pointer into a dead object —
-    // role() then read a trashed vtable and build() threw "Mover missing"
-    // (release builds jumped to address 0). The ref-qualified `add` overloads
-    // keep the chain an rvalue, forcing the owning branch. This test drives
+    // `MoveSelector{}.add(…)` must stay an rvalue, so that Driver takes the owning
+    // branch: an lvalue reference to the temporary would leave a raw pointer into a
+    // dead object. The ref-qualified `add` overloads guarantee it. This test drives
     // exactly that temporary-chain path through build().
     cpu::mc::MC mc{1u};
     mc.set_gcmc(120.0, -0.1, 39.948);
     mc.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 8.5});
-    mc.set_neighbor(cpu::md::NeighborList<>{8.5, 1.0, 1, 0, true});
+    mc.set_neighbor(cpu::NeighborList<>{8.5, 1.0, 1, 0, true});
     mc.set_mover(cpu::mc::MoveSelector{}
                      .add(cpu::mc::TranslateMove{0.2}, 0.5)
                      .add(cpu::mc::InsertDeleteMove{1, 18, 39.948}, 0.5));

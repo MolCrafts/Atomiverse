@@ -81,7 +81,7 @@ struct GearScalars
     double gain;                     ///< ξ of the last evaluation.
     double kick;                     ///< Start-up h²/2 · ξ̇.
     double t_c1;                     ///< T_C1 of the last evaluation [K].
-    int status;                      ///< `GearFault` bits.
+    int status;                      ///< Error bits (`kZeroKinetic`, …).
 };
 
 /// Frame columns the integration reads and writes (kernel argument).

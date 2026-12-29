@@ -40,9 +40,9 @@ cpu::Frame ion_dimer(double r, double q0, double q1)
     return f;
 }
 
-cpu::md::PairList half_list()
+cpu::PairList half_list()
 {
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {0};
     pairs.numneigh = {1, 0};
@@ -103,7 +103,7 @@ TEST(PairCoulSoft, LaunchAtLambdaOneMatchesShiftedHardCoulomb)
 
 TEST(PairCoulSoft, LaunchAtIntermediateLambdaMatchesClosedForm)
 {
-    // Goldens from Beutler map (python3, 2026-07-23).
+    // Goldens from the Beutler map.
     const double r = 3.0;
     const double rc = 10.0;
     const double lam = 0.5;

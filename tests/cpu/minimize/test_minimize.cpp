@@ -12,11 +12,10 @@
 /// walks the force slot: Zero* → evaluator → reduce (`Runtime::run_stage` →
 /// `Runtime::run_slot_`). A nested method node (`Driver<scf::Phase>` + the
 /// pure `HF` kind tag, the shape `cpu::scf::RHF` presents) sits in that slot
-/// as a driver op, and `run_slot_` once skipped driver ops — so each trial saw
-/// the zeroed frame, E = 0 and f = 0, and the line search was degenerate. The
-/// witness is a call counter on the node: with a working replay the node is
+/// as a driver op. If `run_slot_` skipped it, each trial would see the zeroed
+/// frame, E = 0 and f = 0. The witness is a call counter on the node: it is
 /// entered once per iteration (from `Runtime::step`) PLUS once per trial. The
-/// physics is a closed-form harmonic well, so the case is a unit, not an SCF.
+/// physics is a closed-form harmonic well, so no SCF runs.
 ///
 /// Output convention: see `minimize_output_helpers.h`.
 
@@ -141,7 +140,7 @@ class HarmonicMethodNode : public cpu::Driver<ATV::scf::Phase>, public cpu::HF, 
         pending = false;
     }
 
-    int run_nested_erased(cpu::Context& context, cpu::Frame& f, int /*budget*/) final
+    BigInt run_nested_erased(cpu::Context& context, cpu::Frame& f, BigInt /*budget*/) final
     {
         ++calls;
         // Park the resolution window like a real method node does
@@ -302,7 +301,7 @@ TEST(Minimize, UnfixAllowsOptimizerReplacement)
 {
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
-    opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
+    opt.set_neighbor(cpu::NeighborList<>{mo::kCutoff, mo::kSkin});
     opt.set_optimizer(cpu::minimizer::LBFGS{});
     opt.build();
     // Removing the only optimizer reports an incomplete plan, but removes it.
@@ -317,7 +316,7 @@ TEST(Minimize, BuildAcceptsPairPotentialWithNeighborList)
 {
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
-    opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
+    opt.set_neighbor(cpu::NeighborList<>{mo::kCutoff, mo::kSkin});
     opt.set_optimizer(cpu::minimizer::LBFGS{});
     EXPECT_NO_THROW(opt.build());
 }
@@ -690,7 +689,7 @@ TEST(Minimize, RunRejectsNeighborWrapOfFixedAnchor)
     f.span(kAtom_x)[0] = 41;
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
-    opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
+    opt.set_neighbor(cpu::NeighborList<>{mo::kCutoff, mo::kSkin});
     opt.set_optimizer(cpu::minimizer::LBFGS{});
     opt.build();
     EXPECT_THROW(opt.run(f, 0), std::invalid_argument);
@@ -716,7 +715,7 @@ TEST(Minimize, RunProjectsBothSidesOfPeriodicPairAfterReverseCommunication)
     cpu::minimizer::Minimize opt;
     opt.set_units("lj");
     opt.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
-    opt.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
+    opt.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
     opt.set_optimizer(cpu::minimizer::ProjectedGradient({{1, 1}}, 0.1));
     opt.add_criterion(cpu::minimizer::DistanceConverged(1e-10));
     opt.build();

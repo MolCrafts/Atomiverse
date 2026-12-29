@@ -1,8 +1,8 @@
 /// @file tests/cpu/scf/test_slater_determinant.cpp
 /// @brief Unit tests for the `cpu::scf::SlaterDeterminant` value type
-///        (cpu/scf/slater_determinant.h; spec scf-slater-determinant-01-type).
+///        (cpu/scf/slater_determinant.h).
 ///
-/// Contract under test (target shape — validating constructors, no factory):
+/// Contract under test:
 ///   class SlaterDeterminant {
 ///       enum class Spin { alpha, beta };                       // nested
 ///       SlaterDeterminant(RealMatrix C, RealVector epsilon,    // restricted
@@ -29,8 +29,7 @@
 /// with_occupation requires f_from == 1 && f_to == 0, else throws.
 /// validate(S) checks Tr(P^s S) = N^s per channel and idempotency
 /// P^s S P^s = P^s only when every f in the channel is integer; violation
-/// throws std::runtime_error (runtime numerical invariant — the
-/// CanonicalOrth precedent), never a silent fallback.
+/// throws std::runtime_error (runtime numerical invariant).
 ///
 /// Fixtures: 3x3 orthonormal C from Pythagorean-triple Givens rotations
 /// (exact short decimals), ascending eps in Hartree, toy occupations.
@@ -86,7 +85,7 @@ RealMatrix make_c_beta()
     return c;
 }
 
-/// Ascending orbital energies [Ha] — the spec's known-eps sequence.
+/// Ascending orbital energies [Ha].
 RealVector make_eps() { return {-1.0, -0.5, 0.3}; }
 
 /// Beta-channel orbital energies [Ha] (distinct from alpha on purpose).
@@ -158,8 +157,7 @@ TEST(SlaterDeterminant, RestrictedIsFalseAfterUnrestrictedConstructor)
 
 // Edge case: Pauli lower bound — any f_i < 0 is rejected. f = (1, -0.5, 0.5)
 // sums to N = 1 exactly, so ONLY the negative-occupation invariant fires;
-// the message must carry the offending numeric value (spec: throw with
-// context, no fallback).
+// the message must carry the offending numeric value.
 TEST(SlaterDeterminant, ConstructorRejectsNegativeOccupationNamingValue)
 {
     try
@@ -412,8 +410,7 @@ TEST(SlaterDeterminant, ValidateSkipsIdempotencyForFractionalOccupation)
 
 // Edge case: a deliberately NON-orthonormal C (column 0 scaled by 2) with
 // S = I — Tr(PS) = 4 + 1 = 5 != N = 2, so validate throws
-// (std::runtime_error: runtime numerical invariant, CanonicalOrth
-// precedent). The constructor cannot catch this (it has no S).
+// (std::runtime_error). The constructor cannot catch this (it has no S).
 TEST(SlaterDeterminant, ValidateRejectsNonOrthonormalCoefficients)
 {
     RealMatrix c = make_c_alpha();

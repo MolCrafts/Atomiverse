@@ -71,7 +71,7 @@ void MC::build_on(cpu::Runtime& runtime)
     bootstrapped_ = false;
 }
 
-int MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (!ctx.exec.runtime)
         throw std::runtime_error("MC nested execution requires a parent Runtime");
@@ -87,14 +87,14 @@ int MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     ctx.loop.status = &this->mutable_outer_status();
     ctx.loop.metrics = &this->metrics();
     cpu::Runtime::ScopedPlan active(runtime, this->plan(), 0);
-    return static_cast<int>(advance_(runtime, frame, budget));
+    return advance_(runtime, frame, budget);
 }
 
 void MC::install_defaults()
 {
     const auto scan = this->scan_pending_infra_();
     this->throw_if_missing_neighbor_list_(scan, "MC",
-                                          "Add `mc.set_neighbor(cpu::md::NeighborList<>{cutoff, skin, 1, 0, "
+                                          "Add `mc.set_neighbor(cpu::NeighborList<>{cutoff, skin, 1, 0, "
                                           "true})`.");
     // A geometry patch is indexed by row. Scoring must preserve row order
     // until the trial has been committed or rolled back.

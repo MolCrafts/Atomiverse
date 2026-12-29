@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "atomiverse/core/lj_type_coeff.h"
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/multiscale/internal/classical_nonbonded.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
@@ -39,12 +40,18 @@ namespace ATV::cpu
 /// Do **not** also bind the same classical low table via a second evaluator
 /// (double-counts \(E_{\mathrm{low}}(\mathrm{real})\)).
 ///
-/// v1 is mechanical ONIOM (no electrostatic embedding of high in the MM
+/// The coupling is mechanical ONIOM (no electrostatic embedding of high in the MM
 /// environment). Svensson et al., *J. Phys. Chem.* **100**, 19357 (1996).
-class QmmmOniom : public Potential
+///
+/// The low level walks the driver's neighbor list, which must cover the
+/// cutoff. Two atoms interact through their nearest image.
+class QmmmOniom : public Potential, public NeighborConsumer
 {
   public:
     bool requires_full_frame() const override { return true; }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    AccReal neighbor_cutoff() const override { return low_.cutoff(); }
+    NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Half; }
     /// @param low_lj Low-level LJ diagonals/pairs (Lorentz–Berthelot fill).
     /// @param cutoff Low-level nonbonded cutoff [Å].
     /// @param with_coulomb Include classical Coulomb among low pairs.

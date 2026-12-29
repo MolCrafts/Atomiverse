@@ -28,6 +28,7 @@
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/nvtx.cuh"
+#include "atomiverse/cuda/driver/plan_walk.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 
 namespace ATV
@@ -133,7 +134,7 @@ class Backend
 
     /// @brief Execute one simulation step (launch all components by phase).
     ///
-    /// Never waits on the device (iron law 10): the step ends with an async
+    /// Never waits on the device: the step ends with an async
     /// copy of the fault word into a pinned ring, observed later by
     /// `fault_observed()`.
     /// @param step_idx Zero-based step index within the simulation.
@@ -319,7 +320,7 @@ class Backend
     /// their bytes on (`Metric::bytes_d2h`); registered by `load`.
     SiteId fault_site_ = kNoSite;
     bool fault_observed_ = false;
-    ATV::detail::ComponentLifecycle<Component> lifecycle_;
+    ComponentLifecycle<Component> lifecycle_;
     EvaluationTransaction evaluation_;
     cpu::FrameInputSnapshot input_snapshot_;
     bool inputs_dirty_ = false;

@@ -2,20 +2,16 @@
 /// @brief `BondedTupleCache` — resolved-tuple cache shared by the bonded
 ///        force kernels (BondHarmonic / AngleHarmonic / DihedralMultiHarmonic).
 ///
-/// The bonded kernels store partner atoms as **global tags** and used to
-/// resolve every tag through the `tag_to_local` hash map on **every step**
-/// (1 lookup per bond partner, 2 per angle, 3 per dihedral/charmm — each a
-/// cache-missing `unordered_map::find`). Local row indices are stable
-/// between topology-relevant events, so the resolution is hoisted here:
-/// each kernel keeps one cache of fully-resolved local-index tuples and
-/// re-resolves only when the cache goes stale.
+/// The topology stores partner atoms as **global tags**. Local row indices are stable between
+/// topology-relevant events, so each kernel keeps one cache of resolved local-index tuples and
+/// resolves the tags again only when the cache goes stale.
 ///
 /// **Staleness contract:** `Frame::row_revision()` changes whenever a row
 /// may hold a different atom — migration (`CommBrick::exchange`), ghost
 /// rebuilds (`borders`), spatial sort, MC insert/delete, rebinding — and
 /// stays put across position-only halo refreshes. Frame identity and the
 /// atom-block generation catch rebinding and topology/schema changes. The
-/// check is O(1); it replaced a per-step O(n_force) tag comparison.
+/// check is O(1).
 ///
 /// Missing partners are recorded while rebuilding; require_complete() checks
 /// every rank before the partial tuple set can be used for a force evaluation.

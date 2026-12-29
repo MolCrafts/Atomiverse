@@ -4,7 +4,7 @@
 ///        reneighbor migrates atoms. A sample is --steps (default 200) NVE
 ///        steps of a --size³ lattice (default 32); --param reneigh=K
 ///        (default 10). Each sample's step loop is the `multi_gpu/run` NVTX
-///        range, the window of the iron-law-10 nsys check (no host
+///        range, the window of the nsys check (no host
 ///        synchronization, no blocking copy). Check: atoms are conserved
 ///        across the migrations. Needs 2 visible GPUs.
 #include <algorithm>
@@ -103,7 +103,7 @@ ATV_PERF_CASE(s, {"md.multi-gpu-nve",
     mg.setup_force_engine(2.5, 1.0, 1.0, 0.3);
     mg.setup_bonded({100.0}, {1.2});
     mg.enable_special_bonds();
-    const auto sample = [&] { mg.run_nve_pe(static_cast<int>(steps), 0.005, reneigh); };
+    const auto sample = [&] { mg.run_nve_pe(steps, 0.005, reneigh); };
     s.warmup(sample);
     s.measure(static_cast<double>(steps), "step", sample);
     int owned = 0;

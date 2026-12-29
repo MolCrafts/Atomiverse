@@ -1,22 +1,12 @@
 /// @file cpu/observe/density.h
 /// @brief Electron density grid evaluation on the CPU (STO-3G basis).
 ///
-/// Called by cuda::DensityRecorder after async D2H of the density matrix P.
-/// The CUDA component owns no computation -- it lives here.
+/// Called by `cuda::DensityRecorder`, which copies the density matrix P to the host. Basis functions
+/// come from the STO-3G table (`scf/basis_data/sto3g.h`) through `scf::ShellList` and
+/// `scf::eval_basis` (`scf/basis_eval.h`), as in the cube writers. Compiled only with `ATV_BUILD_HF`
+/// (`ATV_HAS_HF`).
 ///
-/// The implementation resolves shells from the canonical auto-generated
-/// STO-3G table (`scf/basis_data/sto3g.h`) via `scf::ShellList`
-/// and evaluates basis functions with the shared `scf::eval_basis`
-/// (`scf/basis_eval.h`) -- the same path the cube writers use. Like the
-/// cube writers, the implementation is compiled only under
-/// `ATV_BUILD_HF` (`ATV_HAS_HF`); its sole consumer,
-/// `cuda::DensityRecorder`, is gated the same way.
-///
-/// **Not an asynchronous consumer on CPU:** the evaluation needs the SCF
-/// density matrix P, which is not a `cpu::Frame` column, so it is not
-/// captured by `cpu::CaptureBuffer`. The CUDA `cuda::DensityRecorder`
-/// captures P as its own payload block of the shared `cuda::CaptureBuffer`.
-///
+/// P is not a `cpu::Frame` column, so there is no asynchronous CPU recorder for it.
 /// @see cuda::DensityRecorder (cuda/record/density_recorder.cuh)
 #pragma once
 

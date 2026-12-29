@@ -28,13 +28,9 @@ namespace
 {
 
 /// @brief Publish the two Car-Parrinello electronic energies [eV] on the frame
-///        so Thermo, observers and `cpu::md::CpmdConserved` see the
-///        adiabaticity signal (which `CpmdConserved` requires: it throws on an
-///        absent key rather than silently dropping T_e from E_cons).
+///        for Thermo, observers and `cpu::md::CpmdConserved`, which throws on an absent key.
 ///
-/// The keys are open-schema (not pre-inserted by `Frame(int)`), so the first
-/// step inserts and later steps overwrite — the `kDipole` pattern, mirrored
-/// from the GPW CPMD twin (src/cpu/gpw/gpw_evaluator.cpp).
+/// The first step inserts the keys, later steps overwrite them.
 /// @param frame     Frame to write.
 /// @param te_ev     Fictitious electronic kinetic energy T_e [eV].
 /// @param etherm_ev Electronic Nosé–Hoover thermostat energy [eV].
@@ -102,7 +98,7 @@ void MeanFieldMethod<D>::destroy_on(cpu::Runtime& rt)
 }
 
 template <typename D>
-int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int budget)
+BigInt MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, BigInt budget)
 {
     // The ASPC predictor is MD-only, and this is the only place that can see
     // otherwise. `mc::Transaction::rollback` restores a rejected trial's
@@ -155,7 +151,7 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int 
         opts.write_energy = true;
         opts.accumulate = true; // in-plan: the driver zeroed; we are a co-author
         if (budget > 0)
-            opts.max_iter = budget;
+            opts.max_iter = ATV::detail::iteration_cap(budget);
         drive_scf_(f, nullptr, opts);
         if (!this->converged())
         {
@@ -198,7 +194,7 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int 
     // converged(). Only a budget below the method's own cap asks for a
     // truncated solve.
     if (budget > 0)
-        opts.max_iter = budget;
+        opts.max_iter = ATV::detail::iteration_cap(budget);
     opts.unconverged = budget > 0 && budget < max_iter_ ? Unconverged::accept : Unconverged::refuse;
     drive_scf_(f, nullptr, opts);
     return iterations_;
@@ -238,7 +234,7 @@ void MeanFieldMethod<D>::engage_xl_bomd_()
 
     // Seat the propagators (the constructor is the Table-I lookup, so an
     // unsupported dissipation order throws here — before the first SCF —
-    // rather than after the first converged solve). A changed `xl_bomd_k`
+    // rather than after the first converged solve). A changed `xl_bomd_k_`
     // re-seats: the history belongs to one recursion, not two.
     const bool dual_channel = (spin_ == SpinType::Unrestricted) || (spin_ == SpinType::RestrictedOpen);
     if (!xl_alpha_ || xl_alpha_->order() != xl_bomd_k_)
@@ -355,13 +351,8 @@ void MeanFieldMethod<D>::validate_cpmd_config_() const
                                     "productized — clear external_field.");
     }
 
-    // Energy terms the CP functional does not carry. `ScfGradient` now has
-    // analytic D3(BJ)/D4 legs (BOMD is conservative with them), but the CP
-    // step evaluates `mean_field_energy_at_density`, which folds in no E_disp
-    // — so under CP the dispersion would be a force with no energy, the exact
-    // mirror of the BOMD defect this refusal was written for. Lifting it means
-    // adding E_disp to the CP total and to the conserved-energy bookkeeping,
-    // not deleting these lines.
+    // Energy terms that the CP functional does not carry: `mean_field_energy_at_density` has no
+    // E_disp, so the dispersion of `ScfGradient` would be a force without an energy.
     if (dispersion_)
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd with d4 is refused — the "
@@ -548,13 +539,8 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons)
     //    weight is the full Lagrange-multiplier form, not sum_i eps_i c_i c_i^T.
     //    Accumulate with `+=`: MD zeroes forces and energy at pre_force, so
     //    this method is one contributor among however many the loop binds.
-    // No D4 dispersion leg here (`false`): the Car-Parrinello energy
-    // functional evaluated at step 5 — `mean_field_energy_at_density` — carries
-    // no E_disp (e_disp_ is zeroed above), so its gradient must not carry one
-    // either. `validate_cpmd_config_` rejects d4 before this point, so
-    // the flag is false anyway; the literal is what keeps force and energy
-    // describing the same surface if that refusal is ever lifted without also
-    // folding E_disp into the CP total.
+    // No D4 term here (`false`): `mean_field_energy_at_density` of step 5 carries no E_disp, so its
+    // gradient must not either. `validate_cpmd_config_` rejects d4 before this point.
     internal::ScfGradient gradient{method_,
                                    spin_,
                                    xc_type_,
@@ -595,7 +581,7 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons)
 #define ATV_INST_MEAN_FIELD(T)                                                                                         \
     template void MeanFieldMethod<T>::build_on(cpu::Runtime& rt);                                                      \
     template void MeanFieldMethod<T>::destroy_on(cpu::Runtime& rt);                                                    \
-    template int MeanFieldMethod<T>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int budget);                  \
+    template BigInt MeanFieldMethod<T>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, BigInt budget);            \
     template void MeanFieldMethod<T>::engage_xl_bomd_();                                                               \
     template void MeanFieldMethod<T>::set_timestep(double dt_fs);                                                      \
     template void MeanFieldMethod<T>::validate_cpmd_config_() const;                                                   \

@@ -452,6 +452,8 @@ TEST(KSpacePME, LaunchVirialMatchesStrainDerivativeOnEvenTriclinicNyquistMesh)
 
 TEST(KSpacePME, LaunchRefreshesTablesWhenCellChanges) { lr::check_changed_cell<cuda::KSpacePME>(); }
 
+TEST(KSpacePME, InvalidateInputsRenewsBackgroundOfChangedCharges) { lr::check_changed_charges<cuda::KSpacePME>(); }
+
 TEST(KSpacePME, LaunchRecordsStageScopesWithoutChangingResult) { check_stage_scopes(); }
 
 // ── KSpacePPPM ─────────────────────────────────────────────────────────────

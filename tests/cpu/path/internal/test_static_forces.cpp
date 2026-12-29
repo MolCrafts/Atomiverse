@@ -50,7 +50,7 @@ class Counter final : public cpu::Potential
 TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild)
 {
     StaticForces forces;
-    forces.set_neighbor(cpu::md::NeighborList<>{2.5, .3});
+    forces.set_neighbor(cpu::NeighborList<>{2.5, .3});
     auto shifted = cpu::PairLJCut{1, 1, 2.5};
     shifted.set_energy_shift(false);
     forces.set_evaluator(std::move(shifted));

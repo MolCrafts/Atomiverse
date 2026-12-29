@@ -33,7 +33,7 @@ void ScreenedLJWalk::build(const BuildContext& ctx, std::array<double, 3> lj, st
     scale_version_ = 0;
 }
 
-void ScreenedLJWalk::rebuild_filtered_list(const Frame& f, const md::PairList& pairs)
+void ScreenedLJWalk::rebuild_filtered_list(const Frame& f, const PairList& pairs)
 {
     // One byte per pair, parallel to pairs.neighbors[] (no compact copy):
     // the special tier of (i, j), 0 for an ordinary pair. Rebuilt with the

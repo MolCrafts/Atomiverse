@@ -1,5 +1,5 @@
 /// @file tests/cpu/neighbor/test_cell_list.cpp
-/// @brief Unit tests of `cpu::md::CellList` (cpu/neighbor/cell_list.h): the
+/// @brief Unit tests of `cpu::CellList` (cpu/neighbor/cell_list.h): the
 ///        extended-axis window of `init_extended`, the `grid_stale` geometry
 ///        query, and the half / full / derived pair enumerators checked
 ///        against an independent lattice-image oracle.
@@ -136,7 +136,7 @@ std::set<Key> oracle(const cpu::Frame& f, double reach)
 }
 
 /// The legs a `PairList` holds, as owner indices plus lattice image.
-std::multiset<Key> listed(const cpu::Frame& f, const cpu::md::PairList& pairs, bool half)
+std::multiset<Key> listed(const cpu::Frame& f, const cpu::PairList& pairs, bool half)
 {
     std::map<TagInt, int> owners;
     for (int i = 0; i < f.nlocal(); ++i)
@@ -167,10 +167,10 @@ enum class Enumerator
 };
 
 /// Build one list with `which` and compare it with the oracle's legs.
-void expect_matches_oracle(cpu::Frame& f, const cpu::md::CellList& cells, const std::set<Key>& expected_full,
+void expect_matches_oracle(cpu::Frame& f, const cpu::CellList& cells, const std::set<Key>& expected_full,
                            Enumerator which)
 {
-    cpu::md::PairList list;
+    cpu::PairList list;
     bool half = true;
     switch (which)
     {
@@ -182,7 +182,7 @@ void expect_matches_oracle(cpu::Frame& f, const cpu::md::CellList& cells, const 
         cells.refresh_half(f, f.n_total(), list);
         break;
     case Enumerator::DeriveHalf: {
-        cpu::md::PairList full;
+        cpu::PairList full;
         cells.refresh_full(f, f.n_total(), full);
         cells.derive_half(f, f.n_total(), full, list);
         break;
@@ -207,7 +207,7 @@ struct ImageScenario
 {
     cpu::Frame frame;
     test::PeriodicNeighborFixture fixture;
-    cpu::md::CellList cells;
+    cpu::CellList cells;
 
     ImageScenario(cpu::Frame f, double cutoff, double skin, double reach)
         : frame(std::move(f)), fixture(frame, reach), cells(cutoff, skin)
@@ -404,7 +404,7 @@ cpu::Frame probe_frame(const std::vector<double>& xs)
 }
 
 /// Bin the probes and return each row's x cell index.
-std::vector<int> x_bins(const cpu::Frame& frame, cpu::md::CellList& cl, const DomainDecomposition& dd)
+std::vector<int> x_bins(const cpu::Frame& frame, cpu::CellList& cl, const DomainDecomposition& dd)
 {
     const int n = frame.nlocal();
     // All axes carry halo cells plus one safety bin on either side.
@@ -440,7 +440,7 @@ TEST(CellList, InitExtendedWindowCoversGhostShell)
     const cpu::Frame frame = probe_frame(
         {kSublo - 6.5, kSublo - 6.5 + cs, kSublo - 6.5 + 2.0 * cs, kSublo + 0.1, kSubhi + 6.5 - cs, kSubhi + 6.5});
 
-    cpu::md::CellList cl(kCutoff, kSkin);
+    cpu::CellList cl(kCutoff, kSkin);
     const std::vector<int> bins = x_bins(frame, cl, dd);
     ASSERT_EQ(bins.size(), 6u);
 
@@ -463,7 +463,7 @@ TEST(CellList, InitExtendedPadsByCutoffSkinWithoutGhostShell)
     const DomainDecomposition dd = stub_dd(0.0);
     const cpu::Frame frame = probe_frame({kSublo - 6.5, kSublo - 6.5 + cs, kSublo + 0.1});
 
-    cpu::md::CellList cl(kCutoff, kSkin);
+    cpu::CellList cl(kCutoff, kSkin);
     const std::vector<int> bins = x_bins(frame, cl, dd);
     ASSERT_EQ(bins.size(), 3u);
 
@@ -489,7 +489,7 @@ TEST(CellList, InitExtendedKeepsCellEdgesOnGlobalLattice)
     const DomainDecomposition dd = stub_dd(kShell);
     const cpu::Frame frame = probe_frame({2.0 * cs - delta, 2.0 * cs + delta, 2.5 * cs - delta, 2.5 * cs + delta});
 
-    cpu::md::CellList cl(kCutoff, kSkin);
+    cpu::CellList cl(kCutoff, kSkin);
     const std::vector<int> bins = x_bins(frame, cl, dd);
     ASSERT_EQ(bins.size(), 4u);
 
@@ -499,15 +499,15 @@ TEST(CellList, InitExtendedKeepsCellEdgesOnGlobalLattice)
 
 // ── grid_stale ───────────────────────────────────────────────────────────
 
-/// A change to ONLY the y or z edge must stale the grid. Before the fix
-/// `grid_stale` compared `length(0)` alone, so an anisotropic volume move
-/// silently kept a grid sized for the old box and dropped pair candidates.
+/// A change to ONLY the y or z edge must stale the grid. Comparing
+/// `length(0)` alone would, for an anisotropic volume move,
+/// keep a grid sized for the previous box and drop pair candidates.
 TEST(CellList, GridStaleDetectsSingleEdgeStretch)
 {
     for (int axis = 0; axis < 3; ++axis)
     {
         cpu::Frame frame = make_frame(10.0, 10.0, 10.0);
-        cpu::md::CellList cl(/*cutoff=*/3.0, /*skin=*/0.5);
+        cpu::CellList cl(/*cutoff=*/3.0, /*skin=*/0.5);
         cl.init(frame, 3.5);
         cl.build(frame);
         ASSERT_FALSE(cl.grid_stale(frame)) << "axis " << axis;
@@ -524,7 +524,7 @@ TEST(CellList, GridStaleDetectsSingleEdgeStretch)
 TEST(CellList, GridStaleDetectsShearUntilNextBuild)
 {
     auto frame = make_frame(10.0, 10.0, 10.0);
-    cpu::md::CellList cells(3.0, 0.5);
+    cpu::CellList cells(3.0, 0.5);
     cells.init(frame, 3.5);
     cells.build(frame);
     Mat3 cell = frame.box.cell();
@@ -545,7 +545,7 @@ TEST(CellList, GridStaleTracksCapturedGhostShellWidth)
     const cpu::Frame frame = probe_frame({kSublo + 0.1, kSublo + 1.0, kSublo + 2.0});
     const int n = frame.nlocal();
 
-    cpu::md::CellList cl(kCutoff, kSkin);
+    cpu::CellList cl(kCutoff, kSkin);
     cl.init_extended(frame, kCutoffSkin, &dd, n);
     cl.build(frame, n);
     ASSERT_FALSE(cl.grid_stale(frame)) << "nothing moved: the grid must be fresh right after build()";
@@ -570,7 +570,7 @@ TEST(CellList, BuildFullFindsTiltedBoundaryPairInTriclinicCell)
     frame.box.min_image(dx, dy, dz);
     ASSERT_LT(dx * dx + dy * dy + dz * dz, 0.8 * 0.8);
     test::PeriodicNeighborFixture fixture(frame, 1.0);
-    cpu::md::CellList cells(0.8, 0.2);
+    cpu::CellList cells(0.8, 0.2);
     cells.init(frame, 1.0);
     cells.build(frame);
     EXPECT_EQ(cells.build_full(frame).total_pairs, 2);
@@ -580,7 +580,7 @@ TEST(CellList, BuildHalfListsTiltedBoundaryPairOnceAtImageDistance)
 {
     auto frame = tilted_boundary_pair();
     test::PeriodicNeighborFixture fixture(frame, 1.0);
-    cpu::md::CellList cells(0.8, 0.2);
+    cpu::CellList cells(0.8, 0.2);
     cells.init(frame, 1.0);
     cells.build(frame);
     const auto half = cells.build_half(frame);
@@ -609,7 +609,7 @@ TEST(CellList, BuildFullKeepsSkinBandImagesOfOneAtom)
     }
     f.set_nlocal(1);
     f.set_nghost(2);
-    cpu::md::CellList cells(3.77118, .3);
+    cpu::CellList cells(3.77118, .3);
     cells.init(f, 4.07118);
     cells.build(f);
     const auto full = cells.build_full(f);
@@ -623,11 +623,37 @@ TEST(CellList, BuildFullKeepsSkinBandImagesOfOneAtom)
     EXPECT_EQ(inside, 1);
 }
 
+/// Without a cell the grid follows the atoms, also when they move far out.
+TEST(CellList, BuildFullListsClusterWithoutCell)
+{
+    auto frame = lattice(4);
+    frame.box = cpu::Box{};
+    cpu::CellList cells(2.6, .3);
+    cells.init(frame, 2.9);
+    for (const double scale : {1.0, -30.0, 0.7})
+    {
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            for (int i = 0; i < frame.nlocal(); ++i)
+                frame.span(key)[i] = scale * frame.span(key)[i] + 100;
+        }
+        cells.build(frame);
+        int within = 0;
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            for (int j = 0; j < i; ++j)
+                within += (position(frame, i) - position(frame, j)).norm_squared() < 2.9 * 2.9 ? 1 : 0;
+        }
+        EXPECT_EQ(cells.build_full(frame).total_pairs, 2 * within);
+        EXPECT_EQ(cells.build_half(frame).total_pairs, within);
+    }
+}
+
 TEST(CellList, BuildFullOfEmptyFrameHasNoPairs)
 {
     cpu::Frame f(0);
     f.box = cpu::Box::cubic(10);
-    cpu::md::CellList cells(2, .3);
+    cpu::CellList cells(2, .3);
     cells.init(f, 2.3);
     cells.build(f);
     EXPECT_EQ(cells.build_full(f).total_pairs, 0);
@@ -637,7 +663,7 @@ TEST(CellList, BuildHalfOfEmptyFrameHasNoPairs)
 {
     cpu::Frame f(0);
     f.box = cpu::Box::cubic(10);
-    cpu::md::CellList cells(2, .3);
+    cpu::CellList cells(2, .3);
     cells.init(f, 2.3);
     cells.build(f);
     EXPECT_EQ(cells.build_half(f).total_pairs, 0);
@@ -659,8 +685,8 @@ TEST(CellList, RefreshFullRestrictsCentresButKeepsNeighborRows)
 {
     ImageScenario s(lattice(2), 2.6, .4, 3.0);
     auto& f = s.frame;
-    cpu::md::PairList full;
-    cpu::md::PairList one;
+    cpu::PairList full;
+    cpu::PairList one;
     s.cells.refresh_full(f, f.n_total(), full);
     s.cells.refresh_full(f, f.n_total(), one, 1);
     EXPECT_EQ(one.inum, 1);
@@ -671,7 +697,7 @@ TEST(CellList, RefreshFullRestrictsCentresButKeepsNeighborRows)
 TEST(CellList, RefreshFullWithZeroCentresListsNoPairs)
 {
     ImageScenario s(lattice(2), 2.6, .4, 3.0);
-    cpu::md::PairList full;
+    cpu::PairList full;
     s.cells.refresh_full(s.frame, s.frame.n_total(), full, 0);
     EXPECT_EQ(full.total_pairs, 0);
 }
@@ -679,7 +705,7 @@ TEST(CellList, RefreshFullWithZeroCentresListsNoPairs)
 TEST(CellList, RefreshFullRejectsMoreCentresThanActiveRows)
 {
     ImageScenario s(lattice(2), 2.6, .4, 3.0);
-    cpu::md::PairList one;
+    cpu::PairList one;
     EXPECT_THROW(s.cells.refresh_full(s.frame, s.frame.n_total(), one, s.frame.n_total() + 1), std::invalid_argument);
 }
 
@@ -697,7 +723,7 @@ TEST(CellList, RefreshHalfMatchesImageOracleUnderAnyThreadTeam)
 TEST(CellList, RefreshHalfWithZeroOwnersListsNoPairs)
 {
     ImageScenario s(lattice(2), 2.6, .4, 3.0);
-    cpu::md::PairList half;
+    cpu::PairList half;
     s.cells.refresh_half(s.frame, s.frame.n_total(), half, 0);
     EXPECT_EQ(half.total_pairs, 0);
 }
@@ -714,11 +740,11 @@ TEST(CellList, RefreshHalfReusesBuffersInSteadyState)
 
     // cutoff = 2.6 Å, skin = 0.4 Å ⇒ cutoff_skin = 3.0 Å (covers multiple
     // cell layers in the 10 Å box so the cell list is non-trivial).
-    cpu::md::CellList cl{2.6, 0.4};
+    cpu::CellList cl{2.6, 0.4};
     cl.init(frame, 3.0);
     cl.build(frame, n);
 
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     cl.refresh_half(frame, n, pairs); // warmup 1
 
     // Steady-state reference: pointers + capacity after the first real
@@ -795,10 +821,10 @@ int pairs_over_ranks(const std::array<double, 2>& pos, int axis, int ranks, bool
             frame.span(kAtom_z)[row] = axis == 2 ? q : 1.0;
             frame.span(kAtom_tag)[row] = reverse_tags ? 2 - atom : atom + 1;
         }
-        cpu::md::CellList cl(12.0, 0.0);
+        cpu::CellList cl(12.0, 0.0);
         cl.init_extended(frame, 12.0, &dd, 2);
         cl.build(frame, 2);
-        cpu::md::PairList list;
+        cpu::PairList list;
         cl.refresh_half(frame, 2, list, owned);
         for (int i = 0; i < owned; ++i)
             pairs += list.numneigh[i];
@@ -896,10 +922,10 @@ TEST(CellList, RefreshHalfKeepsPeriodicUpperEdgePairUnderRounding)
                     frame.span(kAtom_z)[row] = 1;
                     frame.span(kAtom_tag)[row] = reverse_tags ? 2 - atom : atom + 1;
                 }
-                cpu::md::CellList cl(2.2, 0);
+                cpu::CellList cl(2.2, 0);
                 cl.init_extended(frame, 2.2, &dd, 2);
                 cl.build(frame, 2);
-                cpu::md::PairList list;
+                cpu::PairList list;
                 cl.refresh_half(frame, 2, list, 1);
                 pairs += list.numneigh[0];
             }
@@ -921,3 +947,24 @@ TEST(CellList, DeriveHalfMatchesImageOracleUnderAnyThreadTeam)
     expect_enumerator_matches_oracle_under_any_team(Enumerator::DeriveHalf);
 }
 #endif
+
+TEST(CellList, BuildNamesTheNonfinitePositionWithoutCell)
+{
+    for (const int row : {0, 2})
+    {
+        cpu::Frame frame(3);
+        frame.span(kAtom_y)[row] = std::numeric_limits<double>::quiet_NaN();
+        cpu::CellList cells(3, 0);
+        try
+        {
+            cells.init(frame, 3);
+            FAIL() << "accepted a position that is not a number";
+        }
+        catch (const std::invalid_argument& error)
+        {
+            EXPECT_NE(std::string(error.what()).find("atoms.y must be finite at row " + std::to_string(row)),
+                      std::string::npos)
+                << error.what();
+        }
+    }
+}

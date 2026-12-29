@@ -87,7 +87,7 @@ TEST(Rpmd, RunCountsBothExplicitPeriodicLinks)
     auto shifted = cpu::PairLJCut{1., 1., 2.5};
     shifted.set_energy_shift(false);
     ring.set_evaluator(shifted);
-    ring.set_neighbor(cpu::md::NeighborList<>{2.5, .3});
+    ring.set_neighbor(cpu::NeighborList<>{2.5, .3});
     ring.initialize({f, other});
     ring.run(f, 0);
     const double omega = 4 * std::numbers::pi;

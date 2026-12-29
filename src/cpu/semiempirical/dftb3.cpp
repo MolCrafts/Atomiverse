@@ -637,13 +637,18 @@ void DFTB3::set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha
 
 void DFTB3::launch(const LaunchContext& ctx)
 {
-    evaluate(ctx.frame, ctx.forces_requested, true, ctx.runtime.exec.runtime);
+    evaluate_(ctx.frame, ctx.forces_requested, true, ctx.runtime.exec.runtime);
 }
 
-void DFTB3::calc_energy(Frame& frame) { evaluate(frame, false, false, nullptr); }
-void DFTB3::calc_forces(Frame& frame) { evaluate(frame, true, false, nullptr); }
+ATV::electronic::EnergyResult DFTB3::calc_energy(Frame& frame)
+{
+    evaluate_(frame, false, false, nullptr);
+    return result_();
+}
 
-void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
+void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, false, nullptr); }
+
+void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, Runtime* host)
 {
     if (sk_set_ != DftbSkSet::ThreeOb && units::needs_conversion(f, "electronic"))
     {
@@ -651,7 +656,7 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
             std::optional<Runtime::ScopedFrame> binding;
             if (host)
                 binding.emplace(*host, native);
-            evaluate(native, want_forces, accumulate, host);
+            evaluate_(native, want_forces, accumulate, host);
         });
         accept_results_(f);
         return;
@@ -732,7 +737,7 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
     e2_ = sol.e2;
     e3_ = sol.e3;
     scc_residual_ = sol.residual;
-    scc_iterations_ = sol.iterations;
+    mutable_scc_iterations_() = sol.iterations;
     // E = Tr(ρH⁰) + E² + E³ + E_rep. The band energy is NOT the starting
     // point: Tr(ρH) = Tr(ρH⁰) + Σ_A V_A q_A carries the GROSS Mulliken
     // population, so subtracting a double-counting built from Δq alone

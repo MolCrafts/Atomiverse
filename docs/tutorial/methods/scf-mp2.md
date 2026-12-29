@@ -16,12 +16,8 @@ on it (`cpu/scf/post_hf.h`, mirroring `pyscf.mp.MP2(mf)`):
   `calc_energy(frame)` → `MP3Result` / `MP4Result`.
 
 See the [post-HF roadmap](../../roadmap/post-hf.md) for backend coverage.
-The [MP2 archive](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2)
-also contains
-`mp2-grad-h2o-sto3g` (H₂O RMP2/STO-3G analytic gradient) and
-`posthf-eri-block-mp2` (H₂O RMP2/STO-3G through the block-assembled dense
-ERI tensor), whose oracle records live in the case `REFERENCE.md`. The
-double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
+Record of the comparison with the reference program: [`regressions/scf/mp2/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2).
+The double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
 
@@ -29,7 +25,7 @@ Background: [Ch. 7 Correlation](../ch07-correlation.md),
 
 Use `scf.UMP2(uhf)` for UHF and `scf.ROMP2(rohf)` for ROHF. The generic
 `scf.MP2(mf)` selects the same method from the reference type.
-Each call to `run` solves the reference
+Each call to `calc_energy` solves the reference
 again at the Frame geometry. Use MINAO to reach the low-energy triplet
 with nine α and seven β electrons. The UHF solution has independent spin
 orbitals. ROHF shares its spatial orbitals between spins.
@@ -183,8 +179,8 @@ Keep the RHF reference alive for the lifetime of the correlation object.
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 
-cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 200, 0.0, false};
-cuda::scf::MP2 correlation{rhf};
+ATV::cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 200, 0.0, false};
+ATV::cuda::scf::MP2 correlation{rhf};
 correlation.set_spin_scaling(1.2, 1.0 / 3.0);  // SCS; both are 1 for plain MP2
 const auto result = correlation.calc_energy(frame);
 ```
@@ -250,7 +246,7 @@ in a `cpu::scf::SCFInitialGuess` to `mp2.calc_energy(frame, &guess)`. See
 
 ## Common setup and oracle
 
-- The historical examples below use PySCF **2.14.0**. The separate
+- The examples below use PySCF **2.14.0**. The separate
   [UMP2 spin-channel record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/REFERENCE.md#open-shell-ump2-spin-channels)
   uses PySCF **2.15.1** and includes a second set of pins with
   a gradient threshold of 1e-11. Both use Cartesian AOs and `conv_tol=1e-12`.
@@ -264,7 +260,7 @@ in a `cpu::scf::SCFInitialGuess` to `mp2.calc_energy(frame, &guess)`. See
   canonical, no frozen core; `tol = 1e-12`, `max_iter = 100`.
 - Configure with `-DATV_BUILD_HF=ON`. For the CUDA examples also set
   `-DATV_BUILD_CUDA=ON`.
-- The historical timing tables report \(T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\).
+- The timing tables report \(T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\).
   These small systems are sensitive to timing noise.
 
 **Multi-minima O₂ UHF.** Cold UHF from the core Hamiltonian often lands on a
@@ -347,13 +343,13 @@ Water geometry; cart 6-31G\*; frozen=1.
 | \(E_{\mathrm{corr}}\) (frozen) | **−0.186119540118** | **1e-6** |
 | \(E_{\mathrm{tot}}\) | **−76.196624528375** | **1e-6** |
 
-Unfrozen RMP2 \(E_{\mathrm{corr}}\approx -0.18852\) Ha on the same setup (diagnostic).
+Unfrozen RMP2 \(E_{\mathrm{corr}}\approx -0.18852\) Ha on the same setup.
 
 #### Speed
 
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| `mp2` | 3.10 s | 0.23 s | **0.073** | ✓ |
+| Calculation | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) |
+| ---- | ---------------------: | -------------------: | ----: |
+| `mp2` | 3.10 s | 0.23 s | **0.073** |
 
 ## scs-mp2-h2o-sto3g — SCS-MP2, H₂O / STO-3G {#scs-mp2-h2o-sto3g}
 
@@ -391,9 +387,9 @@ const cpu::scf::MP2Result mp = mp_corr.calc_energy(frame);
 
 #### Speed
 
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| plain `mp2` | 2.05 s | 0.026 s | **0.012** | ✓ |
+| Calculation | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) |
+| ---- | ---------------------: | -------------------: | ----: |
+| plain `mp2` | 2.05 s | 0.026 s | **0.012** |
 
 ## ump2-o2-sto3g — UMP2, triplet O₂ / STO-3G {#ump2-o2-sto3g}
 
@@ -442,15 +438,15 @@ for the alternating two-program measurement.
 
 | Quantity | Pin (Ha) | Tol |
 | -------- | -------: | --- |
-| \(E_{\mathrm{UHF}}\) | −147.633946785450 | 1e-8 (diag.) |
+| \(E_{\mathrm{UHF}}\) | −147.633946785450 | 1e-8 |
 | \(E_{\mathrm{corr}}\) (UMP2) | **−0.096393144130** | **1e-6** |
 | \(E_{\mathrm{tot}}\) | **−147.730339929580** | **1e-6** |
 
-#### Speed (fair wall)
+#### Speed
 
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| `ump2` | 2.51 s | 0.57 s | **0.23** | ✓ |
+| Calculation | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) |
+| ---- | ---------------------: | -------------------: | ----: |
+| `ump2` | 2.51 s | 0.57 s | **0.23** |
 
 ## ump2-grad-o2-sto3g — UMP2 analytic gradient, triplet O₂ / STO-3G {#ump2-grad-o2-sto3g}
 
@@ -459,10 +455,9 @@ for the alternating two-program measurement.
 Analytic nuclear forces on the **total UMP2 energy**
 \(E_{\mathrm{UHF}} + E_{\mathrm{corr}}\) for high-spin triplet O₂ with
 Cartesian STO-3G, via `MP2<UHF>::calc_forces`. Forces return as `GradientResult`
-([eV/Å]); the section converts to Ha/Bohr for the pin. UHF is warm-started
+([eV/Å]); the pin is in Ha/Bohr. UHF is warm-started
 from ROHF densities as in [`ump2-o2-sto3g`](#ump2-o2-sto3g). Oracle: PySCF
-`mp.UMP2(...).nuc_grad_method().kernel()`. Fair wall
-\(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} = 1.37\).
+`mp.UMP2(...).nuc_grad_method().kernel()`.
 
 ### Method
 
@@ -505,7 +500,7 @@ const cpu::scf::GradientResult res =
 
 ### Validation (vs PySCF)
 
-Oracle: `mp.UMP2(mf).calc_energy(); m2.nuc_grad_method().kernel()`. Energy pins are
+Oracle: `m2 = mp.UMP2(mf).run(); m2.nuc_grad_method().kernel()`. Energy pins are
 those of [`ump2-o2-sto3g`](#ump2-o2-sto3g):
 
 | Quantity | Pin [Ha] | Notes |
@@ -522,7 +517,7 @@ Analytic gradient \(\partial E/\partial R\) [Ha/Bohr] (collinear diatomic on
 | O (0) | 0 | 0 | **+1.665132663664e−01** |
 | O (1) | 0 | 0 | **−1.665132663664e−01** |
 
-| Gate | Tol | Notes |
+| Check | Tol | Notes |
 | ---- | --: | ----- |
 | Element-wise \(\lvert g_{\mathrm{ATV}} - g_{\mathrm{PySCF}}\rvert\) | **\(1\times 10^{-5}\)** Ha/Bohr | expected match \(\sim 10^{-6}\)–\(10^{-8}\) |
 | Translational invariance \(\lvert\sum_A g_A\rvert_{\max}\) | **\(1\times 10^{-8}\)** Ha/Bohr | \(\sum_A g_A \approx 0\) to \(\sim 10^{-15}\) on pin |
@@ -533,17 +528,14 @@ without masking a missing Z-vector or 2-RDM term (those errors are typically
 
 ### Performance
 
-`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`, `--method ump2_grad --repeat 3`.
+One thread, median of 3 runs.
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| `ump2_grad` (UHF + UMP2 + analytic grad) | **0.296** | **0.404** | **1.37** | ✓ | matched method |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| ---- | -------------------------: | -----------------------: | ----: |
+| `ump2_grad` (UHF + UMP2 + analytic grad) | **0.296** | **0.404** | **1.37** |
 
-**Twin caveats.** The section binary includes the ROHF warm-start, full
-element-wise + translational checks, and unit conversion; the PySCF side is
-UHF + UMP2 + `nuc_grad_method` only. Walls are short (\(\sim 0.3\)–\(0.4\) s).
-The energy section `ump2-o2-sto3g` has a separate (energy-only) fair wall; do
-not conflate the two ratios.
+The ATV time includes the ROHF warm-start; the PySCF side is
+UHF + UMP2 + `nuc_grad_method` only.
 
 ### Selecting the UHF solution
 
@@ -562,8 +554,7 @@ ROMP2 is second-order Møller–Plesset correlation on a **spin-pure ROHF**
 reference: shared spatial orbitals, occupations \(n_\alpha / n_\beta\), and
 diagonal spin-Fock orbital energies in the UMP2 doubles sum (PySCF
 2.14.0 `mp.UMP2(ROHF)` convention). Use it when open-shell spin purity of the
-reference matters and a full UHF/UMP2 path is not required. Roadmap:
-[post-hf.md](../../roadmap/post-hf.md) — Restricted open-shell MP2.
+reference matters and a full UHF/UMP2 path is not required.
 
 ### Method
 
@@ -573,8 +564,7 @@ reference matters and a full UHF/UMP2 path is not required. Roadmap:
   (here \(S=1 \Rightarrow \langle S^2\rangle=2\)).
 - **Denominators:** not Roothaan eigenvalues. Semi-canonical
   \(\varepsilon_i^\sigma = (C^\dagger F_\sigma C)_{ii}\) from the **true** spin
-  Focks \(F_\alpha\), \(F_\beta\) (Atomiverse: `F_alpha_uncoupled_` /
-  `F_beta_uncoupled_`).
+  Focks \(F_\alpha\), \(F_\beta\).
 - **Correlation:** unprojected UMP2 doubles on that UHF-shaped view of the ROHF
   MOs:
 
@@ -607,24 +597,23 @@ const ATV::cpu::scf::MP2Result mp2 =
 
 ### Validation (vs PySCF)
 
-Post-HF oracle: `pyscf.mp.UMP2(mf_rohf).calc_energy()`.
+Post-HF oracle: `pyscf.mp.UMP2(mf_rohf).run()`.
 
 | Quantity | Pin (Ha) | Tol | Notes |
 | -------- | -------: | --- | ----- |
 | \(E_{\mathrm{ROHF}}\) | −147.632166990682 | 1e-8 Ha | reference consistency |
-| \(E_{\mathrm{corr}}\) (ROMP2) | −0.096718716392 | **1e-6 Ha** | gate |
-| \(E_{\mathrm{tot}}\) | −147.728885707074 | **1e-6 Ha** | gate; \(= E_{\mathrm{ROHF}}+E_{\mathrm{corr}}\) |
+| \(E_{\mathrm{corr}}\) (ROMP2) | −0.096718716392 | **1e-6 Ha** | |
+| \(E_{\mathrm{tot}}\) | −147.728885707074 | **1e-6 Ha** | \(= E_{\mathrm{ROHF}}+E_{\mathrm{corr}}\) |
 
-Cross-check: the ROHF energy matches the `o2_rohf_sto3g` section of
-[scf/rohf](scf-rohf.md); UMP2 on UHF ([`ump2-o2-sto3g`](#ump2-o2-sto3g))
+The ROHF energy is that of [`rohf-hessian-o2`](scf-rohf.md#rohf-hessian-o2). UMP2 on UHF ([`ump2-o2-sto3g`](#ump2-o2-sto3g))
 differs (\(E_{\mathrm{UHF}}\) lower, different \(E_{\mathrm{corr}}\)) because
 the reference orbitals/energies differ.
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| `romp2` (O₂ / STO-3G) | 0.118 | 0.162 | **1.37** | ✓ | Median ≥3; `OMP_NUM_THREADS=1`; STO-3G wall is noise-dominated |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | Caveat |
+| ---- | -------------------------: | -----------------------: | ----: | ------ |
+| `romp2` (O₂ / STO-3G) | 0.118 | 0.162 | **1.37** | Median of three or more runs; one thread |
 
 ### Memory planning
 
@@ -643,8 +632,7 @@ space proportional to the fourth power of the basis size.
 
 Canonical closed-shell third-order Møller–Plesset (RMP3) correlation energy on
 a converged RHF reference: \(E_{\mathrm{corr}}=E^{(2)}+E^{(3)}\). A cheap
-post-HF step beyond MP2 when a full CCSD is not required; the gate is total
-\(E_{\mathrm{corr}}\). The offline pin rebuilds Szabo–Ostlund / Psi4NumPy
+post-HF step beyond MP2 when a full CCSD is not required. The pin rebuilds Szabo–Ostlund / Psi4NumPy
 diagrams on PySCF RHF orbitals.
 
 ### Method
@@ -662,7 +650,7 @@ antisymmetrized spin-orbital integrals \(\langle pq\|rs\rangle\).
 - **Third order:** residual \(u_{ijab}\) from ladder + ring (and partner)
   diagrams; \(E^{(3)}=\frac14\sum_{ijab} t_{ij}^{ab}\,u_{ijab}\). The spatial
   reduction of the same diagrams is the Psi4NumPy / Szabo–Ostlund 12-diagram
-  sum used by the offline pin.
+  sum used by the pin.
 - **Total:**
 
 $$
@@ -700,10 +688,10 @@ const ATV::cpu::scf::MP3Result mp3 =
 | Quantity | Pin (Ha) | Tol | Notes |
 | -------- | -------: | --- | ----- |
 | \(E_{\mathrm{RHF}}\) | −1.116759307396 | 1e-7 Ha | reference consistency |
-| \(E^{(2)}\) (RMP2) | −0.013138073590 | 1e-6 Ha | diagnostic; matches `mp.MP2` |
-| \(E^{(3)}\) | −0.004836072637 | 1e-6 Ha | diagnostic |
-| \(E_{\mathrm{corr}}=E^{(2)}+E^{(3)}\) | **−0.017974146227** | **1e-6 Ha** | gate |
-| \(E_{\mathrm{tot}}^{\mathrm{MP3}}\) | −1.134733453623 | 1e-6 Ha | gate |
+| \(E^{(2)}\) (RMP2) | −0.013138073590 | 1e-6 Ha | matches `mp.MP2` |
+| \(E^{(3)}\) | −0.004836072637 | 1e-6 Ha | |
+| \(E_{\mathrm{corr}}=E^{(2)}+E^{(3)}\) | **−0.017974146227** | **1e-6 Ha** | |
+| \(E_{\mathrm{tot}}^{\mathrm{MP3}}\) | −1.134733453623 | 1e-6 Ha | |
 
 Cross-check (same geom/basis): FCI/CISD correlation −0.020524527092 Ha
 (PySCF `fci.FCI` / `ci.CISD`); MP3 recovers ~87.6% of the correlation and
@@ -711,14 +699,9 @@ lies between MP2 and FCI.
 
 ### Performance
 
-`OMP_NUM_THREADS=1`, `--method mp3 --geom h2 --basis sto-3g --repeat 5`.
-
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| `mp3` (H₂ / STO-3G) | 0.01602 | 0.01241 | **0.774** | ✓ | Median of 5; `OMP_NUM_THREADS=1`; oracle = RHF + diagram sum |
-
-Absolute times are sub-20 ms; the ATV side includes RHF + MP3 + the section
-asserts.
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | Caveat |
+| ---- | -------------------------: | -----------------------: | ----: | ------ |
+| `mp3` (H₂ / STO-3G) | 0.01602 | 0.01241 | **0.774** | Median of 5; one thread; PySCF = RHF + diagram sum |
 
 ### Limitations
 
@@ -739,8 +722,8 @@ Canonical closed-shell fourth-order Møller–Plesset MP4(SDTQ) correlation
 energy on a converged RHF reference:
 \(E_{\mathrm{corr}}=E^{(2)}+E^{(3)}+E^{(4)}\) with
 \(E^{(4)}=E_S^{(4)}+E_D^{(4)}+E_T^{(4)}+E_Q^{(4)}\). The next rung above RMP3
-when full CCSD is not required; the gate is total \(E_{\mathrm{corr}}\). The
-offline pin rebuilds intermediate-normalization RSPT through order 4 on PySCF
+when full CCSD is not required. The
+pin rebuilds intermediate-normalization RSPT through order 4 on PySCF
 RHF orbitals.
 
 ### Method
@@ -767,6 +750,7 @@ $$
 - **H₂ (2e) specialization:** \(n_{\mathrm{occ}}^{\mathrm{SO}}=2\), so true
   triples and connected quadruples vanish; \(E^{(4)}\) is carried by the
   doubles residual channel plus \(E_Q^{(4)}\).
+
 The closed-shell H₂ example correlates both electrons. Pass the number
 of occupied orbitals to freeze to `MP4::set_frozen` and check `MP4Result::frozen`
 after the run. The pin uses `frozen=0`.
@@ -799,11 +783,11 @@ const ATV::cpu::scf::MP4Result mp4 =
 | Quantity | Pin (Ha) | Tol | Notes |
 | -------- | -------: | --- | ----- |
 | \(E_{\mathrm{RHF}}\) | −1.116759307396 | 1e-7 Ha | reference consistency |
-| \(E^{(2)}\) (RMP2) | −0.013138073590 | 1e-6 Ha | diagnostic; matches `mp.MP2` |
-| \(E^{(3)}\) | −0.004836072637 | 1e-6 Ha | diagnostic; matches MP3 pin |
-| \(E^{(4)}\) | −0.001711078792 | 1e-6 Ha | diagnostic; \(E_S+E_D+E_T+E_Q\) |
-| \(E_{\mathrm{corr}}=E^{(2)}+E^{(3)}+E^{(4)}\) | **−0.019685225019** | **1e-6 Ha** | gate |
-| \(E_{\mathrm{tot}}^{\mathrm{MP4}}\) | −1.136444532416 | 1e-6 Ha | gate |
+| \(E^{(2)}\) (RMP2) | −0.013138073590 | 1e-6 Ha | matches `mp.MP2` |
+| \(E^{(3)}\) | −0.004836072637 | 1e-6 Ha | matches MP3 pin |
+| \(E^{(4)}\) | −0.001711078792 | 1e-6 Ha | \(E_S+E_D+E_T+E_Q\) |
+| \(E_{\mathrm{corr}}=E^{(2)}+E^{(3)}+E^{(4)}\) | **−0.019685225019** | **1e-6 Ha** | |
+| \(E_{\mathrm{tot}}^{\mathrm{MP4}}\) | −1.136444532416 | 1e-6 Ha | |
 
 Cross-check (same geom/basis): FCI/CISD correlation −0.020524527092 Ha; MP4
 recovers ~95.9% of the correlation and lies between MP3
@@ -811,16 +795,12 @@ recovers ~95.9% of the correlation and lies between MP3
 
 ### Performance
 
-`OMP_NUM_THREADS=1`, `--method mp4 --geom h2 --basis sto-3g --repeat 3`;
-`perf_exempt=false`.
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | Caveat |
+| ---- | -------------------------: | -----------------------: | ----: | ------ |
+| `mp4` (H₂ / STO-3G) | 0.747 | 0.023 | **0.031** | Median of 3; one thread |
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| `mp4` (H₂ / STO-3G) | 0.747 | 0.023 | **0.031** | ✓ | Median of 3; `OMP_NUM_THREADS=1`; oracle = det-space RSPT-4 twin on PySCF RHF+ao2mo |
-
-The PySCF twin is the full determinant-space RSPT-4 rebuild (not a shipped
-`mp.MP4` module), so its absolute time is higher than the algebraic ATV path.
-The ATV side includes RHF + MP4 + the section asserts.
+The PySCF side is a full determinant-space RSPT-4 rebuild on PySCF RHF orbitals
+(PySCF has no `mp.MP4`), so it is slower than the algebraic ATV path.
 
 ### Limitations
 

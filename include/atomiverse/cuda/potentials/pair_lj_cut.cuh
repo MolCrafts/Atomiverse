@@ -106,7 +106,7 @@ class PairLJCut : public Pair
     /// other than 0 and 1 is then restored by a sparse exception pass
     /// (minimum image) as
     /// w · (LJ − offset) inside the pair's own cutoff plus w · r⁻⁴ inside
-    /// its r⁻⁴ cutoff — the CPU `factor_lj` result. Fractional weights need
+    /// its r⁻⁴ cutoff — the CPU special-bond result. Fractional weights need
     /// a single GPU (`build()` throws `std::invalid_argument` on ghost rows).
     ///
     /// Partner shells come from the device special list

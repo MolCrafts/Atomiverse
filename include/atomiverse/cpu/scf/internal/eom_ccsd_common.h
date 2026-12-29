@@ -3,12 +3,9 @@
 ///        full Gauss–Stanton one-/two-body intermediates, and the dense dgeev
 ///        glue used by EOM-EE / EA / IP / CC2 / SF.
 ///
-/// Sits beside `internal/ccsd_pack.h` (namespace `ATV::cpu::scf`). The
-/// intermediates are built by the computing constructor
-/// `EomImds(const CCSDSolution&)` — there is no free `build_imds` factory. The
-/// FULL intermediate set (including `Wvvvo`/`Wvvvv`/`Wvovv`) is always built;
-/// EE/EA read every field, IP reads all but those three (values are bit-identical
-/// to the former IP subset build).
+/// The intermediates are built by the constructor `EomImds(const CCSDSolution&)`. The full set
+/// (including `Wvvvo`/`Wvvvv`/`Wvovv`) is always built; EE/EA read every field, IP reads all but those
+/// three.
 ///
 /// References: Gauss & Stanton, J. Chem. Phys. 103, 3561 (1995) Table III (EOM
 /// section (b)).

@@ -2,11 +2,8 @@
 /// @brief cpu::communication::DomainRuntime — owns the spatial DomainDecomposition
 ///        and its per-run lifecycle (allocate, bind-to-frame, adopt/release).
 ///
-/// backend-mirror-05-dissolve pulled this out of the former CPU execution
-/// engine: domain decomposition is a communication concern, so it is owned and
-/// driven here, not by a god-class. The driver-level Runtime composes one of
-/// these and calls into it; components still reach the DD through
-/// `Context::md.dd`, which this type publishes.
+/// `cpu::Runtime` owns one of these; components reach the decomposition through `Context::md.dd`, which
+/// this type publishes.
 #pragma once
 
 #include <cstddef>

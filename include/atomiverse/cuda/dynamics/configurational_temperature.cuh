@@ -84,7 +84,7 @@ class CurvatureAssembly
 ///
 /// The averaged temperature is the ratio of the averaged sums,
 /// \(\langle N\rangle / (k_B \langle D\rangle)\). Values are read back from
-/// the device when `run()` returns (iron law 10).
+/// the device when `run()` returns.
 class ConfigurationalTemperature : public Observer, public CurvatureConsumer
 {
   public:

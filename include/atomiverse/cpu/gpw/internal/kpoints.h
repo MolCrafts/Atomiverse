@@ -6,11 +6,9 @@
 ///        generalized eigensolve `diagonalize_k` (built on the shared complex
 ///        Hermitian eigensolver in `cpu/linalg/eigensolve.h`).
 ///
-/// **Internal GPW helper** — never on the public include path. Owned by the
-/// GPW SCF (`GpwDft`) k-point branch and by unit tests (direct include).
+/// Internal to the GPW SCF.
 ///
-/// Conventions (all consumers must agree — a mixed convention breaks the
-/// Hermiticity of H_k and is caught by the acceptance identities):
+/// Conventions (a mixed convention breaks the Hermiticity of H_k):
 ///   - Bloch AO:  χ_μ^k(r) = Σ_T e^{i k·T} φ_μ(r − T),  T = (t₁L₁,t₂L₂,t₃L₃),
 ///     k = 2π diag(1/L) κ with fractional κ ∈ (−1/2, 1/2]³.
 ///   - Analytic sums: S_k(μν) = Σ_T e^{+2πi κ·t} ⟨φ_μ|φ_ν(·−T)⟩ (image shifts

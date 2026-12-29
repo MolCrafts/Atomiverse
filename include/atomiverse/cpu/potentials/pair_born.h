@@ -67,13 +67,9 @@ struct BornTypeCoeff
 ///   +6\rho^2r_c+6\rho^3)+2C/r_c^3-8D/(5r_c^5)]\). The single-type form
 /// counts every atom as its one type. Independent of the energy shift.
 ///
-/// Two walks: both arms take the published half list `ctx.md.pair_list` when
-/// it covers the cutoff (`PairList::cutoff`, set by `NeighborList`; the
-/// production bulk path, the partner's type read from the ghost rows), and
-/// fall back to an O(N²) all-pairs walk at minimum image otherwise. A list
-/// that does not cover the cutoff is never walked: `as_neighbor_consumer()`
-/// returns null, so no run is ever REQUIRED to install a `NeighborList` for
-/// this style and no build-time check compares the two radii.
+/// Both arms walk the published half list `ctx.md.pair_list`, so the driver
+/// needs a `NeighborList` that covers the cutoff. The partner's type is read
+/// from the ghost rows.
 ///
 /// Coulomb is a separate component (`PairCoulCut` / `CoulLong` + a reciprocal
 /// partner).
@@ -90,11 +86,7 @@ struct BornTypeCoeff
 /// volume only and adds nothing.
 ///
 /// Writes energy to `kEnergy` + `kEnergyPair` and the pair virial
-/// \(\sum \Delta r \otimes f\) to `kStress` (Voigt xx yy zz xy xz yz [eV]). The
-/// virial is what makes this style usable under a barostat: in a
-/// molten/crystalline salt the Born–Mayer wall is the entire repulsive half of
-/// the pressure, and a constant-pressure run without it collapses the cell onto
-/// the Madelung attraction.
+/// \(\sum \Delta r \otimes f\) to `kStress` (Voigt xx yy zz xy xz yz [eV]).
 class PairBorn : public Pair, public CurvatureSource
 {
   public:
@@ -149,9 +141,6 @@ class PairBorn : public Pair, public CurvatureSource
             return kTypedGhosts;
         return {};
     }
-
-    /// @brief O(N²) path: withdraw neighbor-list gate.
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
 
     /// @brief Forget the walks' cached row partitions and the tail's type
     ///        counts (they belong to the frame of this build).

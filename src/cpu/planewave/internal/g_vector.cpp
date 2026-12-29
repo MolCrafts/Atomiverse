@@ -35,12 +35,8 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const V
     // Index window per axis. The integer index of G along axis i is
     // exactly h_i = (a_i . G) / 2pi, so over the cutoff ball
     // |k + G| <= gmax the index runs in -f_i +/- gmax |a_i| / 2pi, where
-    // f_i = (a_i . k) / 2pi is the fractional coordinate of k. The
-    // historical bound +/-(gmax/|b_i| + 1) ignored both the k offset and
-    // the obliquity of the reciprocal basis (gmax/|b_i| underestimates
-    // the projection extent for non-orthogonal cells), silently clipping
-    // sphere-edge G-vectors — harmless-looking for small |k| but fatal
-    // for Berry-phase strings sampled at fractional labels near 1.
+    // The bound uses the lattice vectors, not gmax/|b_i|, which is too small for a non-orthogonal
+    // cell and ignores k; both would drop G-vectors at the edge of the sphere.
     const Mat3& A = cell_bohr.cell(); // columns a_i [Bohr]
     constexpr int half_limit = limit / 2;
     int lo[3];

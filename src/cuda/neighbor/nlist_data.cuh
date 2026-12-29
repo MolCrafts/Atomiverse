@@ -5,7 +5,7 @@
 ///
 /// Canonical CUDA MD neighbor representation: kClusterSize=32 tiles, FULL CSR
 /// of neighboring clusters, multi-word interaction masks (32×32 bit flags per
-/// CSR entry). See docs/developer/project-contract.md.
+/// CSR entry).
 
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
@@ -24,7 +24,7 @@ static_assert(kClusterSize == warp::kSubgroupSize, "One GPU subgroup processes e
 
 /// @brief uint64 words of interaction mask per CSR cluster-pair.
 ///
-/// Layout (locked for force kernels, phase 02–03):
+/// Layout, shared with the force kernels:
 ///   For CSR entry `p` (cluster pair ci→cj), bits live in
 ///   `mask + p * kMaskWords` … `+ kMaskWords - 1`.
 ///   Bit for (i_slot, j_slot) is at linear index `i_slot * kClusterSize + j_slot`

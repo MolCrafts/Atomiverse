@@ -39,7 +39,9 @@ Module                 What it holds
 =====================  =====================================================
 
 An *evaluator* takes a frame and yields its energy, forces or stress. Every
-method has ``calc_energy(frame)``; the ones with gradients add
+method has ``calc_energy(frame)``; an electronic one returns its result, for a
+self-consistent method ``energy_ha``, ``converged`` and ``iterations``. The ones
+with gradients add
 ``calc_forces(frame)`` and ``calc_stress(frame)``. Force-field terms are
 combined by ``Evaluate`` or mounted on a driver with ``set_evaluator``.
 Drivers (``MD``, ``Minimize``, ``MC``, ``NEB`` ...) loop, so they ``run``.

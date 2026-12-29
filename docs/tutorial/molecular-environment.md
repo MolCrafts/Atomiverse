@@ -56,10 +56,6 @@ For continuum water, compare gas and solvent models at a common geometry
 before comparing relaxed structures. Record radii, cavity discretization,
 dielectric, convergence controls, and the precise reported energy.
 
-The original field, solvent, and QM/MM examples are retained below in their
-new subject location. Their numerical values remain historical references,
-not newly executed benchmarks for this revision.
-
 ## External field and point-charge embedding
 
 ### Theory
@@ -78,17 +74,15 @@ For a fixed charge distribution, the field coupling is
 polarizes, so its total energy generally contains quadratic and higher
 field terms; the linear expression is not an exact finite-field identity.
 Test a range of small fields and electronic tolerances. Strong fields and
-diffuse bases can destabilize the intended state. The companion snapshot
-documents analytic forces for fixed
-point charges (`embed_h2o_grad`), uniform field (`field_h2o_grad`), and
-C-PCM free energy (`pcm-grad-h2o`).
+diffuse bases can destabilize the intended state. The forces are analytic for
+fixed point charges, a uniform field, and the C-PCM free energy.
 
 ### Practice
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.set_point_charges({{0.0, 0.0, 3.0, 0.5}, {0.0, 0.0, -3.0, -0.5}});
-rhf.set_external_field({0.0, 0.0, 1e-4});
+rhf.set_point_charges({{0.0, 0.0, 3.0, 0.5}, {0.0, 0.0, -3.0, -0.5}});  // x, y, z [Å], q [e]
+rhf.set_external_field({0.0, 0.0, 1e-4});                                // a.u.
 rhf.calc_energy(frame);
 ```
 
@@ -99,7 +93,7 @@ rhf.calc_energy(frame);
 | H₂O STO-3G finite-field \(\mu_z\) vs analytic | agree to \(10^{-5}\) a.u. |
 | H₂O STO-3G + ±0.5 \(e\) charges vs PySCF `qmmm.mm_charge` | \(10^{-8}\) Ha after MM–MM bookkeeping |
 
-Regression: `h2o_embedding_field`. PySCF omits MM–MM self-energy by default;
+See the [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/embedding/REFERENCE.md). PySCF omits MM–MM self-energy by default;
 this engine includes it in nuclear repulsion.
 
 ---
@@ -190,7 +184,7 @@ first successful solve and after a failed or unconverged run, it returns
 | H₂O RHF/6-31G* IEF-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / Ha | −0.012667 | −0.012658 | \(1.2\times10^{-5}\) Ha |
 | H₂O RHF/6-31G* C-PCM | forces vs FD of \(G\) | — | — | \(2\times10^{-5}\) eV/Å |
 
-Regressions: `h2o_rhf_631gs_cpcm`, `ief-pcm-h2o`, `pcm-grad-h2o`.
+See the [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/solvation/REFERENCE.md).
 
 ---
 
@@ -221,7 +215,9 @@ frame["atoms"] = atoms
 
 term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 1, 0.001, 2.0)], lj_cutoff=5.0)
 term.set_evaluator(atv.scf.RHF("STO-3G"))
-atv.Evaluate(units="metal").set_evaluator(term).run(frame)
+driver = atv.Evaluate(units="metal").set_evaluator(term)
+driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 print(term.last_qm_energy(), term.last_mm_energy(), term.last_coul_energy())
 ```
@@ -230,6 +226,9 @@ Supply a `uint64` mask with 1 for QM and 0 for MM, including at least one
 QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,
 POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF method.
 Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
+
+The cross terms walk the neighbor list of the driver. `build()` fails without
+one, or when it is shorter than `lj_cutoff`. A pair counts through its nearest image.
 
 Coordinates and classical charges must be finite on both sides, even outside
 the cutoff. A NaN or infinity raises `ValueError` with the field name and
@@ -292,7 +291,9 @@ frame["atoms"] = atoms
 
 term = atv.scf.QmmmElectrostatic([], lj_cutoff=5.0, embed_cutoff=3.0)
 term.set_evaluator(atv.scf.RHF("STO-3G"))
-atv.Evaluate(units="metal").set_evaluator(term).run(frame)
+driver = atv.Evaluate(units="metal").set_evaluator(term)
+driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 print(term.last_qm_energy(), term.last_vdw_energy())
 print(term.last_n_links(), term.last_force_residual())
@@ -305,8 +306,9 @@ use `term.set_evaluator(atv.scf.NuclearSiteEvaluator())` instead. This diagnosti
 omits electrons and internal QM energy. All three choices return reciprocal
 forces on the selected sites and omit MM self-energy.
 
-Run on one rank with the molecule and sites in a common image. Both cutoffs
-must be positive. A non-link MM site at or within `embed_cutoff` of any
+Run on one rank with the molecule whole. Both cutoffs must be positive, and
+the neighbor list must cover the larger one. Each site stands at the image
+next to its closest QM atom. A non-link MM site at or within `embed_cutoff` of any
 real QM atom interacts with the entire capped region. Supply a list of
 `atv.potentials.pair.LJTypeCoeff` entries for shifted cross LJ or leave it empty as above.
 With metal units distances are in Å, energies in eV and forces in eV/Å.
@@ -327,7 +329,7 @@ site forces.
 
 ```cpp
 frame.block("atoms").insert("qm",
-    cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
 auto qm = frame.span(cpu::kAtomQm);
 qm[0] = qm[1] = qm[2] = 1;                  // water QM
 auto z = frame.span(kAtom_atomic_number);
@@ -340,18 +342,20 @@ rhf.set_predictor(3);
 qmmm.set_evaluator(std::move(rhf));
 // Optional MC posture: qmmm.set_reset_history_each_launch(true);
 
-sim.set_evaluator(cpu::PairLJCut{...}); // MM–MM
-sim.set_evaluator(std::move(qmmm));     // QM + cross (+ auto links)
+sim.set_evaluator(cpu::PairLJCut{0.0065, 3.15, 10.0});  // MM–MM
+sim.set_neighbor(cpu::NeighborList<>{12.0, 2.0}); // covers both cutoffs
+sim.set_evaluator(std::move(qmmm));                     // QM + cross (+ auto links)
 ```
 
-See sections `qmmm_es_h2o_pyscf`, `qmmm_link_ch3oh` and `qmmm_md_conservation`
-of case `multiscale/qmmm`.
+With these numbers the driver needs `sim.set_units("metal")`. The
+[linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm/REFERENCE.md) compares water in point
+charges with PySCF and checks a link atom and an MD run.
 
 ### Geometry checks for other QM/MM couplings
 
 For `QmmmElectrostatic`, `QmmmPolarizable` and `QmmmOniom`, supply each
 cut bond with its endpoints in the intended images. These couplings place
-the link hydrogen using the coordinates as stored in the frame. They
+the link hydrogen using the coordinates you supplied. They
 reject a bond whose endpoints have identical coordinates. Only
 `QmmmMechanical` reconstructs the molecule and checks the minimum-image
 bond length.
@@ -391,6 +395,7 @@ term.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
 opt = Minimize(units="metal", convergence=ForceConverged())
 opt.set_optimizer(LBFGS())
 opt.set_evaluator(term)
+opt.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
 result = opt.run(frame, 100)
 print(result.stop_reason, frame.meta["energy"], frame["atoms"]["fx"])
 ```
@@ -407,8 +412,8 @@ fixed cell. This calculation cannot be sent to an MPI launcher.
 
 - Barone & Cossi, *J. Phys. Chem. A* **102**, 1995 (1998).
 - Jensen, *Introduction to Computational Chemistry*, environmental models.
-- [Reference provenance](appendix-pyscf-oracle.md) and the companion field,
-  solvent, and embedding regression records should accompany comparisons.
+- [Reference provenance](appendix-pyscf-oracle.md) describes how to compare with
+  other programs.
 
 ## Questions for reflection
 

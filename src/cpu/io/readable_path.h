@@ -1,24 +1,14 @@
 /// @file src/cpu/io/readable_path.h
 /// @brief Path pre-flight and molpy error translation for the FFI boundary.
 ///
-/// The molpy bridge readers and writers are fallible —
-/// `fn read_xyz(path: &str) -> Result<Box<FrameRef>>` and the same for
-/// `read_mrec_frame`, `read_mrec_trajectory_frame`, `write_xyz`,
-/// `write_mrec_frame`, `frame_set_box`, the four `frame_set_column_*` and
-/// the four `frame_column_*` readers (a column of another dtype).
-/// cxx maps `Result<T>` to a C++ function returning `T` that throws
-/// `rust::Error`, which derives from `std::exception`, so a caller's `catch`
-/// sees these failures.
+/// The molpy bridge readers and writers return `Result<T>` in Rust; cxx maps that to a C++ function
+/// that throws `rust::Error`, derived from `std::exception`. This header adds what is missing:
+///   * `require_readable_file` checks the file first, so that a wrong file name is reported with
+///     the path;
+///   * `with_molpy_context` attaches the operation and the path to a `rust::Error`, because the
+///     messages of the bridge do not name the file.
 ///
-/// Two things are still wanted on this side, and both live here:
-///   * `require_readable_file` — a pre-flight check so the overwhelmingly
-///     common "wrong filename" case reports the path in our own wording
-///     instead of whatever the Rust I/O error happens to say;
-///   * `with_molpy_context` — attach the operation and path to a `rust::Error`
-///     that does cross, because the bridge messages do not name the file.
-///
-/// Internal to `src/cpu/io/` and its neighbours (same status as
-/// `src/cpu/io/molpy_meta.h`) — not a public header, not part of the API.
+/// Internal to `src/cpu/io/` and its neighbours.
 #pragma once
 
 #include <filesystem>
@@ -30,7 +20,7 @@
 // `rust::Error` is not emitted into the generated bridge header (Result<T>
 // maps to T + throw, so Error never appears in a signature). This is a
 // private header, so including the cxx runtime here is allowed — the ban
-// in docs/developer/project-contract.md is on `rust/cxx.h` in PUBLIC headers.
+// is on `rust/cxx.h` in public headers.
 #include "rust/cxx.h"
 
 namespace ATV::cpu::internal

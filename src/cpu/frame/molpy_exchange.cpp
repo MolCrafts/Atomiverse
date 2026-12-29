@@ -278,13 +278,13 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
         // a borrowed spectator column will stay on the molpy Frame.
         if (direct && !required && views.real.contains(key.key))
             return;
-        auto* destination = frame.span(key).data();
         if (required && !staging.empty())
         {
-            destination = staging.data() + offset;
+            std::copy_n(values.data(), n, staging.data() + offset);
             offset += count;
+            return;
         }
-        std::copy_n(values.data(), n, destination);
+        std::copy_n(values.data(), n, frame.span(key).data());
     };
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         copy_real(key, true);
@@ -349,7 +349,8 @@ bool import_int_column(const molrs::FrameRef& src, const Columns& columns, Frame
 {
     if (!has_column(columns, key.key))
         return false;
-    frame.block("atoms").insert(key.key, {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    // The value belongs to the atom, so it follows its row through a sort.
+    frame.block("atoms").insert(key.key, {ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     return copy_identity(src, columns, key.key, max, frame.span(key), frame.nlocal());
 }
 

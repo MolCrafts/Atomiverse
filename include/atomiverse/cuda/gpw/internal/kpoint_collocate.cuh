@@ -22,7 +22,7 @@ namespace ATV::cuda::gpw::internal
 ///
 /// Borrows χ and owns the P_k scratch (nb · nb).
 /// Caller owns `d_rho` and zeros it before the first `collocate_k` of an
-/// SCF iteration (or use `collocate_zero` to clear).
+/// SCF iteration .
 class KpointCollocateDevice
 {
   public:
@@ -54,7 +54,7 @@ class KpointCollocateDevice
     /// @brief Accumulate w_k · ρ_k from **device col-major** P (DIIS layout).
     ///
     /// Transposes CM→RM into internal scratch (D2D only), then same kernel
-    /// as `collocate_k`. CUDA-only iron law path for multi-k mid-SCF.
+    /// as `collocate_k`.
     ///
     /// @param ik       k index.
     /// @param d_P_cm   Device Hermitian density, **column-major** nb×nb

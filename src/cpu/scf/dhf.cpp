@@ -273,15 +273,20 @@ void DHF::solve(Frame& frame, Write write)
     }
 }
 
-void DHF::calc_energy(const Frame& frame)
+ATV::electronic::EnergyResult DHF::calc_energy(const Frame& frame)
 {
     Frame scratch(frame);
     solve(scratch, Write::None);
+    return {energy_ha_, this->converged(), iterations_};
 }
 
-void DHF::calc_energy(Frame& frame) { solve(frame, Write::Overwrite); }
+ATV::electronic::EnergyResult DHF::calc_energy(Frame& frame)
+{
+    solve(frame, Write::Overwrite);
+    return {energy_ha_, this->converged(), iterations_};
+}
 
-int DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
@@ -294,8 +299,8 @@ int DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
         throw std::runtime_error("cpu::scf::DHF: nested run has no Runtime");
     const cpu::internal::OpenPositions open(frame);
     Loop::Hold hold(*loop_, frame, basis_, charge_);
-    const int cap = budget > 0 ? budget : max_iter_;
-    const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
+    const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter_;
+    const auto executed = static_cast<int>(cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap));
     commit(frame, executed, cap, Write::Accumulate);
     return executed;
 }

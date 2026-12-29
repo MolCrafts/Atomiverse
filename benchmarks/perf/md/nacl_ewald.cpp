@@ -101,7 +101,7 @@ EwaldSetting ewald_setting(std::string_view name, double length)
     if (name == "paper")
     {
         // κ = 1.8π/L and |k| ≤ 6·2π/L: 2κ·sqrt(−ln δ) = 12π/L ⇔ δ = e^{−100/9}
-        // (the repro decision rounds it to 1.4947e-5).
+        // (rounded to 1.4947e-5).
         return {"paper", 0.5 * length, 1.8 * units::pi / length, 1.4947e-5, 2.0};
     }
     if (name == "accuracy")
@@ -269,7 +269,7 @@ double lattice_coulomb_energy(cpu::Frame f, const EwaldSetting& es)
 {
     cpu::Evaluate eval;
     eval.set_units("metal");
-    eval.set_neighbor(cpu::md::NeighborList<>{es.cutoff, es.skin, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{es.cutoff, es.skin, 1, 0, true});
     eval.set_evaluator(cpu::CoulLong{es.alpha, es.cutoff});
     eval.set_evaluator(cpu::KSpaceEwald{es.alpha, es.accuracy});
     eval.build();
@@ -316,7 +316,7 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
 
     cpu::md::MD sim;
     sim.set_units("metal");
-    sim.set_neighbor(cpu::md::NeighborList<>{es.cutoff, es.skin, 1, 0, true});
+    sim.set_neighbor(cpu::NeighborList<>{es.cutoff, es.skin, 1, 0, true});
     sim.set_evaluator(cpu::PairBorn{tosi_fumi(), es.cutoff});
     sim.set_evaluator(cpu::CoulLong{es.alpha, es.cutoff});
     sim.set_evaluator(cpu::KSpaceEwald{es.alpha, es.accuracy});

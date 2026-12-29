@@ -640,21 +640,22 @@ void KUHF::solve(cpu::Frame& frame)
     }
     release_backend_();
 }
-void KUHF::calc_energy(const cpu::Frame& frame)
+ATV::electronic::EnergyResult KUHF::calc_energy(const cpu::Frame& frame)
 {
     auto scratch =
         units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : cpu::Frame(frame);
     solve(scratch);
+    return {energy_ha_, true, iterations_};
 }
-void KUHF::calc_energy(cpu::Frame& frame)
+ATV::electronic::EnergyResult KUHF::calc_energy(cpu::Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
-        units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { calc_energy(native); });
-        return;
+        return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { return calc_energy(native); });
     }
     solve(frame);
     frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = energy_ha_ * units::kHartreeInEv;
+    return {energy_ha_, true, iterations_};
 }
 cpu::scf::GradientResult KUHF::calc_forces(cpu::Frame& /*unused*/)
 {

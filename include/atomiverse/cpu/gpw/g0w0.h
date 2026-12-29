@@ -1,8 +1,8 @@
 /// @file cpu/gpw/g0w0.h
 /// @brief GPW spectral G0W0 quasiparticle result (public value type).
 ///
-/// User path: `GpwDft::g0w0(atoms)` after a converged `calc_energy()` — the GPW
-/// analogue of molecular `G0W0<RHF>::run()` (`cpu/scf/g0w0.h`). Supports:
+/// Returned by `GpwDft::g0w0(atoms)` after a converged `calc_energy()`; the molecular counterpart
+/// is `G0W0<RHF>::run()` (`cpu/scf/g0w0.h`). Supports:
 /// - **Γ RKS** (real MOs; RI-GPW or Poisson) and **multi-k RKS**
 ///   (complex Bloch + **finite-\(q\) inter-\(k\)** dRPA; RI-GPW product);
 /// - **Γ / multi-k UKS** unrestricted spectral G0W0 (UGW): spin-conserving
@@ -19,14 +19,14 @@
 /// interaction cut off at the boundary of the crystal of the mesh (MT kernel),
 /// which has no divergence at q + G = 0.
 ///
-/// Quasiparticle equation (Newton, orbit-by-orbit, per \(k\)):
+/// Quasiparticle equation, solved for every orbital and \(k\) for the root of the
+/// largest pole strength:
 /// \f[
 ///   \omega = \varepsilon_p + \mathrm{Re}\,\Sigma_{c,p}(\omega)
 ///            + \Sigma_{x,p} - v_{\mathrm{xc},p}.
 /// \f]
-///
-/// References: Hybertsen & Louie, Phys. Rev. B **34**, 5390 (1986); Furche, J.
-/// Chem. Phys. **114**, 5982 (2001); the molecular counterpart is
+/// References: Hybertsen & Louie, Phys. Rev. B **34**, 5390 (1986); Furche, J. Chem. Phys. **114**,
+/// 5982 (2001).
 /// `G0W0<RHF>::run`.
 #pragma once
 
@@ -89,7 +89,7 @@ struct G0W0Result
     /// @brief Sampled k-points used (0 = real Γ path; multi-k count otherwise).
     int n_kpts = 0;
 
-    /// @brief true when every orbital's Newton QP solve converged
+    /// @brief true when every orbital's QP equation was solved
     ///        (all \(k\) in the multi-k path).
     bool converged = false;
 };

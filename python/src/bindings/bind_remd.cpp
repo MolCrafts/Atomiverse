@@ -21,14 +21,14 @@ struct RemdHandle
 {
     const std::vector<double> temperatures;
     const double dt;
-    const int steps;
+    const BigInt steps;
     const std::uint64_t seed;
     const double tau;
     const units::UnitSystem system;
     std::optional<cpu::task::BondHarmonicParams> spring;
     BigInt attempts = 0, accepts = 0;
 
-    RemdHandle(std::vector<double> temperatures_, double dt_, int steps_, std::uint64_t seed_, double tau_,
+    RemdHandle(std::vector<double> temperatures_, double dt_, BigInt steps_, std::uint64_t seed_, double tau_,
                const std::optional<std::string>& style)
         : temperatures(std::move(temperatures_)), dt(dt_), steps(steps_), seed(seed_), tau(tau_), system([&] {
               cpu::path::internal::validate_ladder(temperatures, dt, steps);

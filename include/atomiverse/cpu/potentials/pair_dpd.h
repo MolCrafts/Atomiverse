@@ -39,11 +39,8 @@ namespace ATV::cpu
 /// **Random stream:** \(F^R\) is redrawn every loop step from the pairwise
 /// stream \(\{\text{seed}, \text{step}, i, j\}\), and the step is the one the
 /// launch carries (`LaunchContext::step`, plus the `set_step` shift that is 0
-/// by default) — the only step a Component sees when a Driver owns the loop. A
-/// stream frozen at one draw would turn the thermostat into a constant,
-/// position-independent kick: \(F^R\) is what injects the energy \(F^D\)
-/// removes, so the system would heat or cool monotonically instead of sampling
-/// `temperature`.
+/// by default). A stream frozen at one draw would make \(F^R\) a constant kick, and the
+/// temperature would drift.
 ///
 /// The pair key uses the sorted global atom tags, so sorting and spatial
 /// decomposition preserve the stochastic realization.
@@ -57,9 +54,9 @@ class PairDpd : public Pair, public cpu::TimestepConsumer
     /// velocities. This is the ONLY style in the tree that reads a neighbour
     /// velocity; a run without it does not ship them.
     ///
-    /// `each_step`, not `stable`: what DPD needs is not "send velocities
+    /// `read_each_step`, not `read_stable`: what DPD needs is not "send velocities
     /// once per rebuild" but "\(v_j\) is the owner's current value when I
-    /// compute \(F^D\)". Under a `stable` guarantee it would be up to
+    /// compute \(F^D\)". With `read_stable` it would be up to
     /// `every` steps old for the whole reneighbour interval — a
     /// systematically wrong friction that no energy-conservation check
     /// catches, because DPD is not energy-conserving by construction.
@@ -137,8 +134,6 @@ class PairDpd : public Pair, public cpu::TimestepConsumer
     ///
     /// @param step Signed stream offset [steps].
     void set_step(BigInt step) { stream_origin_ = step; }
-
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
 
     /// @brief Forget the walk's cached row partition.
     void build(const BuildContext& /*ctx*/) override { loop_.reset(); }

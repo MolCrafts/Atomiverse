@@ -2,13 +2,13 @@
 /// @brief Unit tests of cuda::from_molpy / cuda::to_molpy
 ///        (cuda/frame/molpy_exchange.cuh): round trip and field alignment.
 ///
-/// Covers the rust-frame-lowering-04 acceptance criteria:
-///   - ac-002: a cuda::Frame produced by cuda::from_molpy carries the
-///             aligned field set -- per-atom charge / tag / image plus a
-///             device-resident SystemScalars -- matching cpu::Frame.
-///   - ac-003: molpy.Frame -> cuda::Frame -> molpy.Frame round-trips
-///             positions / velocities / charge element-wise (explicit
-///             H2D on from_molpy, explicit D2H on to_molpy).
+/// Covers:
+///   - a cuda::Frame produced by cuda::from_molpy carries the aligned field
+///     set -- per-atom charge / tag / image plus a device-resident
+///     SystemScalars -- matching cpu::Frame;
+///   - molpy.Frame -> cuda::Frame -> molpy.Frame round-trips positions /
+///     velocities / charge element-wise (explicit H2D on from_molpy, explicit
+///     D2H on to_molpy).
 ///
 /// The suite is `MolpyExchange`: the header declares free functions. A
 /// missing required column is refused by cpu::from_molpy before any device
@@ -130,7 +130,7 @@ std::set<std::string> meta_keys(const molrs::FrameRef& fr)
 
 } // namespace
 
-// ── ac-002: the materialized cuda::Frame carries the aligned field set ──
+// ── The materialized cuda::Frame carries the aligned field set ──
 
 TEST(MolpyExchange, FromMolpyAllocatesAlignedFieldSet)
 {
@@ -152,7 +152,7 @@ TEST(MolpyExchange, FromMolpyAllocatesAlignedFieldSet)
     cuda::destroy(d);
 }
 
-// ── ac-003: molpy.Frame -> cuda::Frame -> to_molpy round-trips ────────
+// ── molpy.Frame -> cuda::Frame -> to_molpy round-trips ────────
 
 TEST(MolpyExchange, ToMolpyRoundTripsFromMolpyColumns)
 {

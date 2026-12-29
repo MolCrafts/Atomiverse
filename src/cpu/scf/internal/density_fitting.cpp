@@ -38,7 +38,7 @@ namespace
 // Unit zero-exponent s dummy shell: exp(-0·r²)·1 is the constant
 // function 1, so a 4-center quartet with this shell on one ket slot evaluates
 // the 3-center Coulomb integral (μν|P) exactly (the usual 3c2e construction).
-// Coefficient 1, deliberately UNNORMALIZED (a zero-exponent Gaussian has no
+// Coefficient 1, not normalized (a zero-exponent Gaussian has no
 // finite norm); centered on its partner so every center difference the kernel
 // forms is 0.
 struct DummyS

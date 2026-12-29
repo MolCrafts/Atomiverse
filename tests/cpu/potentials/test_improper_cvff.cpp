@@ -111,7 +111,7 @@ TEST(ImproperCvff, LaunchForceMatchesFiniteDifference)
     auto frame = make_improper();
     eval_torsion(frame, pot);
     const ColKey<StorageReal> pos[3] = {kAtom_x, kAtom_y, kAtom_z};
-    const ColKey<StorageReal> frc[3] = {kAtom_fx, kAtom_fy, kAtom_fz};
+    const ColKey<AccReal> frc[3] = {kAtom_fx, kAtom_fy, kAtom_fz};
     constexpr double h = 1e-6;
     double net[3] = {0, 0, 0};
     for (int i = 0; i < 4; ++i)

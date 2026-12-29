@@ -856,7 +856,7 @@ struct CudaMinimizeHandle
         Unset,
         Steepest,
         Harmonic,
-        LBFGS
+        Searching ///< LBFGS, or CG with its line search.
     };
     Plan plan = Plan::Unset;
     bool has_pair = false;
@@ -865,16 +865,16 @@ struct CudaMinimizeHandle
     void require_pair_compatible() const
     {
         if (plan == Plan::Harmonic || plan == Plan::Steepest || has_electronic)
-            throw nb::value_error("CUDA Minimize requires LBFGS for PairLJCut");
+            throw nb::value_error("CUDA Minimize requires LBFGS or CG with its line search for PairLJCut");
     }
     void require_electronic_compatible() const
     {
-        require_compatible(plan == Plan::Harmonic || plan == Plan::LBFGS || has_pair);
+        require_compatible(plan == Plan::Harmonic || plan == Plan::Searching || has_pair);
     }
     void require_no_pair() const
     {
         if (has_pair)
-            throw nb::value_error("CUDA Minimize requires LBFGS for PairLJCut");
+            throw nb::value_error("CUDA Minimize requires LBFGS or CG with its line search for PairLJCut");
     }
 
     // Nested electronic forces cannot predicate work after device convergence.
@@ -882,10 +882,10 @@ struct CudaMinimizeHandle
     {
         if (conflict)
         {
-            throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
-                                  "only, as do AnisotropicCellRelax and "
-                                  "JointIsotropicRelax. LBFGS "
-                                  "requires classical forces. Use "
+            throw nb::value_error("CUDA FIRE and fixed-step CG require harmonic "
+                                  "bonds only, as do AnisotropicCellRelax and "
+                                  "JointIsotropicRelax. LBFGS and CG "
+                                  "require classical forces. Use "
                                   "SteepestDescent for electronic evaluators.");
         }
     }
@@ -1213,7 +1213,7 @@ void bind_cuda(nb::module_& m)
             [](CudaMdHandle& self, const ATV::md::NvtSllodSpec& p) {
                 self.require_configurable();
                 self.driver.set_integrator(
-                    cuda::md::NvtSllod{p.temperature_K, p.tau_fs, p.dt_fs, p.rate_per_fs, p.direction, p.tchain});
+                    cuda::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain});
             },
             nb::arg("integrator"))
         .def(
@@ -1541,10 +1541,8 @@ void bind_cuda(nb::module_& m)
             [](CudaMinimizeHandle& self, const cpu::task::LBFGSParams& p) {
                 self.require_configurable();
                 CudaMinimizeHandle::require_compatible(self.has_electronic);
-                cuda::minimizer::LBFGS optimizer{p.memory, p.alpha0, p.max_ls};
-                optimizer.set_line_search();
-                self.driver.set_optimizer(std::move(optimizer));
-                self.plan = CudaMinimizeHandle::Plan::LBFGS;
+                self.driver.set_optimizer(cuda::minimizer::LBFGS{p.memory, p.alpha0, p.max_ls});
+                self.plan = CudaMinimizeHandle::Plan::Searching;
             },
             nb::arg("optimizer"))
         .def(
@@ -1566,15 +1564,17 @@ void bind_cuda(nb::module_& m)
             "set_optimizer",
             [](CudaMinimizeHandle& self, const ATV::python::PythonCG& p) {
                 self.require_configurable();
+                CudaMinimizeHandle::require_compatible(self.has_electronic);
                 if (!p.fixed_fletcher_reeves)
                 {
-                    throw nb::type_error("CUDA CG requires fixed_fletcher_reeves=True. "
-                                         "The CPU line search is unavailable.");
+                    self.driver.set_optimizer(cuda::minimizer::CG{p.params.alpha0});
+                    self.plan = CudaMinimizeHandle::Plan::Searching;
+                    return;
                 }
-                CudaMinimizeHandle::require_compatible(self.has_electronic);
                 self.require_no_pair();
-                self.driver.set_optimizer(
-                    cuda::minimizer::CG{p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves});
+                cuda::minimizer::CG cg{p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves};
+                cg.set_line_search(cuda::minimizer::LineSearchMode::Fixed);
+                self.driver.set_optimizer(std::move(cg));
                 self.plan = CudaMinimizeHandle::Plan::Harmonic;
             },
             nb::arg("optimizer"))

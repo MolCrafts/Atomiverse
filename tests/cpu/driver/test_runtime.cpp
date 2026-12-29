@@ -256,7 +256,7 @@ class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider
     int n_launch = 0;
     int delay = 10;
     double reach = 0;
-    const cpu::md::PairList* published = nullptr;
+    const cpu::PairList* published = nullptr;
     [[nodiscard]] std::string name() const override { return "spy_neighbor"; }
     [[nodiscard]] bool verlet_engine() const override { return true; }
     NeighborProvider* neighbor_provider() override { return this; }
@@ -404,7 +404,7 @@ class TagNamingPotential : public cpu::Potential
     bool declares_;
 };
 
-/// @brief A component that breaks the 13.7x rule on purpose: resolves a key
+/// @brief A component that breaks the resolve-once rule on purpose: resolves a key
 ///        per "atom" inside its loop. Kind is Potential so Evaluate accepts it.
 class KeyLookupInALoop : public cpu::Potential
 {
@@ -1126,7 +1126,7 @@ TEST(Runtime, LoadReconfiguresNeighborListsFromLiveConsumers)
         cpu::NeighborListMode mode_;
     } half(cpu::NeighborListMode::Half), full(cpu::NeighborListMode::Full);
     auto frame = two_atoms();
-    cpu::md::NeighborList<> nl(2.0, 0.4);
+    cpu::NeighborList<> nl(2.0, 0.4);
     PlanBuilder<cpu::Component> builder;
     builder.add({0, 0, &nl});
     builder.add({0, 1, &half});
@@ -1904,6 +1904,40 @@ TEST(Runtime, StepPlanRecordsNestedElectronicSites)
     EXPECT_EQ(fock.n_launch, 9);  // and the setup pass ran its 3 untimed
 }
 
+/// An electronic method rebuilds its stages for every solve inside the plan of
+/// its host. A long run must not add profile sites for them.
+TEST(Runtime, DestroyPlanFreesTheProfileSitesOfItsComponents)
+{
+    LifecycleProbe host("host");
+    PlanBuilder<cpu::Component> outer;
+    outer.add({0, 0, &host});
+    const auto outer_plan = outer.build(1);
+    cpu::Frame frame(1);
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(outer_plan);
+    runtime.set_frame(frame);
+    runtime.build_components();
+    // All alive until the end: no address is used twice.
+    std::vector<std::unique_ptr<LifecycleProbe>> stages;
+    std::vector<std::unique_ptr<const Plan<cpu::Component>>> plans;
+    std::vector<std::size_t> sites;
+    for (int solve = 0; solve < 3; ++solve)
+    {
+        stages.push_back(std::make_unique<LifecycleProbe>("stage"));
+        PlanBuilder<cpu::Component> inner;
+        inner.add({0, 0, stages.back().get()});
+        const auto& plan = *plans.emplace_back(std::make_unique<const Plan<cpu::Component>>(inner.build(1)));
+        runtime.build_plan(plan);
+        runtime.step_plan(plan, 0);
+        runtime.destroy_plan(plan);
+        EXPECT_EQ(stages.back()->launches, 1);
+        sites.push_back(runtime.profile().size());
+    }
+    EXPECT_EQ(sites, std::vector<std::size_t>(3, sites.front()));
+    runtime.destroy_components();
+}
+
 TEST(Runtime, RunStageRestoresResolutionWindowOnException)
 {
     class Throwing : public cpu::Component
@@ -1936,8 +1970,8 @@ TEST(Runtime, StepPlanRunsNestedMdWithVerletCommAndRestoresParent)
     SpyComm comm;
     SpyNeighbor parent_neighbor;
     SpyNeighbor child_neighbor;
-    cpu::md::PairList parent_pairs;
-    cpu::md::PairList child_pairs;
+    cpu::PairList parent_pairs;
+    cpu::PairList child_pairs;
     parent_neighbor.published = &parent_pairs;
     child_neighbor.published = &child_pairs;
     Hook parent_observer;
@@ -1993,8 +2027,8 @@ TEST(Runtime, StepPlanRestoresParentAfterNestedForceFailure)
     SpyComm comm;
     SpyNeighbor parent_neighbor;
     SpyNeighbor child_neighbor;
-    cpu::md::PairList parent_pairs;
-    cpu::md::PairList child_pairs;
+    cpu::PairList parent_pairs;
+    cpu::PairList child_pairs;
     parent_neighbor.published = &parent_pairs;
     child_neighbor.published = &child_pairs;
     Hook parent_observer;

@@ -22,13 +22,13 @@ class ScreenedLJWalk
     [[nodiscard]] std::size_t memory_bytes() const;
 
   private:
-    void rebuild_filtered_list(const Frame& /*f*/, const md::PairList& /*pairs*/);
+    void rebuild_filtered_list(const Frame& /*f*/, const PairList& /*pairs*/);
     bool any_special_ = false;
     bool list_every_special_ = false;
     double tier_lj_[4] = {1, 1, 1, 1}, tier_coul_[4] = {1, 1, 1, 1};
     bool tail_ready_ = false;
     double etail_pref_ = 0, ptail_pref_ = 0;
-    const md::PairList* types_source_ = nullptr;
+    const PairList* types_source_ = nullptr;
     unsigned long long types_version_ = 0;
     /// Owner row → (partner tag, tier) CSR from kAtom_special, rebuilt with
     /// the pair list (sort / migration reorder rows). Tier 1/2/3 = 1-2/1-3/
@@ -42,7 +42,7 @@ class ScreenedLJWalk
     /// 0 for an ordinary pair. One byte per pair instead of two floats.
     std::vector<std::uint8_t> pair_tier_;
     // Null source denotes an unbuilt cache; version zero is a valid list.
-    const md::PairList* scale_source_ = nullptr;
+    const PairList* scale_source_ = nullptr;
     unsigned long long scale_version_ = 0;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };

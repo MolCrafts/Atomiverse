@@ -1,8 +1,6 @@
 # Semiempirical and Tight-Binding Methods
 
 Tutorial: [Semiempirical models](../tutorial/ch17-semiempirical-am1.md).
-This chapter records the current `dev` implementation and executed evidence as
-of 2026-10-25; it is not a claim about the released `master` snapshot.
 
 CPU AM1/RM1/MNDO/PM3 provide molecular closed-shell energy, charges, heat of
 formation and analytic forces. Native CUDA versions of all four methods
@@ -79,24 +77,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ○ | ○ | `--gbsa` is not ALPB. Extra-Z tables too |
 | GFN-FF | ○ | ○ | Classical FF scope-out |
 
-### Verification snapshot and remaining acceptance gates
-
-The 2026-10-24 CPU SE+MD+Minimize build passed 1,299 unit checks and all
-16 selected semiempirical/minimizer/MD regressions. Python passed 49 interface
-checks (four CUDA-only skips) and the AM1/RM1/MNDO/PM3 external/composition
-scripts, covering twelve independent molecular fixtures. The isolated
-two-rank MPI build passed the new input-change and existing Criterion gates.
-GH200 passed 113 SE-only CUDA checks, then 229 checks in the combined build
-with thirteen multi-GPU skips. The complete composed AM1/RM1 force section
-and each new MNDO/PM3 method section passed memcheck with zero errors.
-Affected MD, RHF and minimizer regressions passed. CUDA Python passed all
-53 interface checks and all twelve external fixtures,
-plus each method's same-owner MD input edits/retry, initial forces, split
-continuation and short Minimize.
-The earlier SE-disabled HF/MD/CUDA build also passed build/link, thirteen
-shared execution checks and the RHF/MD initial-force sections. A passing case
-means its current assertions passed, not that every capability of the named
-reference program is implemented.
+### Evidence and remaining work
 
 | Method / case | Executed evidence | Main remaining gate |
 | --- | --- | --- |
@@ -114,7 +95,7 @@ reference program is implemented.
 | IPEA | `semiempirical/ipea-xtb` passed | CUDA and further element/variant coverage |
 | TD-DFTB | `semiempirical/td-dftb` H₄ and H₂O against DFTB+ 26.1 | Excited-state gradients and nonadiabatic couplings |
 
-The historical DFTB3 MioSketch snapshots combine
+The DFTB3 MioSketch snapshots combine
 mio-style tables with 3ob Hubbard derivatives. They serve only as internal
 checks. The external molecular pins use 3ob throughout.
 
@@ -170,11 +151,10 @@ kinetic energy is recomputed from host velocities at every sample.
 | PM3 | 3.02258991e-6 | 3.02259002e-6 | 0.249691 / 0.249691 |
 
 Matching-time E+K/kinetic energies and final positions, velocities, charges and
-forces pass the stated CPU/CUDA tolerances in each method's `REFERENCE.md`.
+forces agree between CPU and CUDA.
 Each combined CPU/CUDA NVE section completes in 0.7–1.5 seconds on the tested
 GH200 allocation. These are acceptance runtimes for tiny systems, not a
-performance comparison. The local 16-case affected regression selection also
-passes. No continuous-time error bound, long-time trajectory agreement or
+performance comparison. No continuous-time error bound, long-time trajectory agreement or
 force-path device-residency claim follows from these sampled trajectories.
 
 ### Current force resources and performance
@@ -206,8 +186,7 @@ end-to-end speedup**; lower allocation traffic is the accepted benefit.
 Medians pool three runs per revision, twenty warm calls per mode/run. Backend
 SCF counts differ; these are complete-call measurements, not a kernel-only
 speedup or a portable GPU advantage. The benchmark report contains the full
-3–48 atom cold/fixed/moving table and iteration statistics. These measurements predate the conditional graph. The earlier benchmark
-rejected a candidate library eigensolver on complete AM1 acceptance.
+3–48 atom cold/fixed/moving table and iteration statistics.
 
 For each method, a full-process Nsight capture verifies the **48-atom,
 twenty-call moving resident force interval**: no H2D copies, only
@@ -220,18 +199,8 @@ library allocations and is not a measure of reserved VRAM or method ownership.
 The source and trace checks do not establish zero allocations at arbitrary
 sizes, all host allocations, or absence of other-device faults.
 
-Current acceptance also passed 1,301 local units, 16 affected regressions,
-49 local Python checks (four CUDA-only skips), 113 SE-only and 32 targeted
-combined CUDA unit checks, all four external/native composition and NVE cases,
-and all 53 CUDA-build Python checks plus external/composition scripts.
-AM1/RM1 combined forces and MNDO/PM3 cases passed memcheck with zero errors.
-Existing external tolerances are unchanged. Scientific arrays are validated
-against the CPU at `1e-6 eV / 1e-7 e / 1e-5 eV/Å`, separately from the
-OpenMOPAC oracle gates. No unverified eigensolver optimization is retained.
-
-The older [energy-only report](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/perf/semiempirical/nddo_energy/README.md)
-remains historical evidence for the revision it names; current force residency
-and memory claims come from the force captures above.
+Forces are checked against the CPU at `1e-6 eV / 1e-7 e / 1e-5 eV/Å`,
+separately from the OpenMOPAC comparison.
 
 ### Gaps
 

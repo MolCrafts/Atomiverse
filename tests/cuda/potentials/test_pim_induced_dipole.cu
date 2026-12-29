@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -52,6 +53,7 @@ TEST(PimInducedDipole, LaunchMatchesCpu)
         ATV::cuda::Evaluate gpu_eval;
         cpu_eval.set_units("real");
         gpu_eval.set_units("real");
+        cpu_eval.set_neighbor(cpu::NeighborList<>{6, 0.5});
         gpu_eval.set_neighbor(ATV::cuda::NeighborList{6, 0.5});
         cpu_eval.set_evaluator_ref(host);
         gpu_eval.set_evaluator_ref(device);

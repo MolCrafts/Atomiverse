@@ -1,30 +1,17 @@
 /// @file cpu/longrange/pppm.h
 /// @brief Particle–mesh reciprocal electrostatics — brick PPPM (CPU).
 ///
-/// ## Vocabulary
+/// The Coulomb sum is split into a short-ranged part summed pair by pair and a smooth part solved on
+/// a mesh. PPPM spreads each charge onto the mesh points near it, solves the smooth part in reciprocal
+/// space, and interpolates the field back onto the atoms. Forces use **ik** differentiation: the
+/// gradient i·k·G(k)·ρ̂(k) is inverse-transformed and gathered with the same B-spline θ that spread the
+/// charge.
 ///
-/// Coulomb interactions are split ("Ewald splitting") into a short-ranged part
-/// summed atom by atom and a smooth long-ranged part evaluated on a regular
-/// grid — the **mesh**. PPPM (particle–particle particle–mesh) spreads each
-/// charge onto the mesh points near it, solves the smooth part in **reciprocal
-/// space** (the Fourier picture of the periodic cell, where that part needs
-/// only a few terms), and interpolates the result back onto the atoms as a
-/// force. The **FFT** (fast Fourier transform) is what moves the mesh between
-/// the two pictures; r2c/c2r are its real→complex / complex→real forms. **MPI**
-/// (Message Passing Interface) runs the job as `nprocs` processes called
-/// **ranks**, numbered `0 … nprocs-1`. A **brick** is the block of mesh points
-/// one rank owns under the spatial domain decomposition — the ranks laid out as
-/// a 3-D grid, the **Cartesian communicator** — ringed by the **ghost** layers
-/// that its owned atoms' stencils reach and its neighbours also write into;
-/// **reverse_comm** sums those ghosts back into their owners and
-/// **forward_comm** refills them from the owners afterwards. A **pencil** is a
-/// block of whole mesh lines along one axis; the distributed FFT (`PencilFft`)
-/// transforms one axis at a time on pencils along it and moves the data between
-/// pencil layouts, and between bricks and pencils, with a **remap** (a
-/// plan-based point-to-point exchange between overlapping ranks). Forces are
-/// **ik** differentiation: the mesh potential's Cartesian gradient is
-/// i·k·G(k)·ρ̂(k), inverse-transformed, and gathered with the same B-spline θ
-/// that spread the charge.
+/// A **brick** is the block of mesh points one rank owns under the domain decomposition, ringed by the
+/// **ghost** layers that the stencils of its atoms reach; the reverse pass sums the ghosts into their
+/// owners and the forward pass refills them. A **pencil** is a block of whole mesh lines along one
+/// axis; the distributed FFT (`PencilFft`) transforms one axis at a time and moves the data between
+/// layouts with a **remap** (`GridRemap`).
 ///
 /// Charge assignment is the centred stencil (`core/pppm_ik.h`): an order-p
 /// charge at grid coordinate u covers nx + nlower … nx + nupper, nx = ⌊u⌋ for
@@ -43,7 +30,7 @@
 /// | 2 | Spread **owned atoms only** onto brick |
 /// | 3 | **mesh reverse fold**: ghost density to owners (Grid3d plan, p2p) |
 /// | 4 | Pencil r2c FFT of the owned brick cells (remap into pencils inside) |
-/// | 5 | Hockney–Eastwood G(k) → three ik backward transforms, each landing in its field brick |
+/// ## Steps
 /// | 6 | One **mesh forward fill** of the three field bricks |
 /// | 7 | θ interpolation of the Cartesian electric field |
 ///

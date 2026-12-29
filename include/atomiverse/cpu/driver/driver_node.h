@@ -4,13 +4,14 @@
 /// A Driver is an executable node (build → launch × N → destroy). Type erasure
 /// lives at the **node** boundary so a Plan slot can hold a component or a
 /// nested driver without agreeing on Phase enums. `Driver<PhaseEnum>`
-/// implements this interface; the Plan / Backend dispatch through it.
+/// implements this interface; the Plan / Runtime dispatch through it.
 ///
 /// @see Driver::run_nested for the status-isolation contract (an inner
 ///      loop cannot stop its enclosing loop).
 #pragma once
 
 #include "atomiverse/core/input_change.h"
+#include "atomiverse/core/precision.h"
 
 namespace ATV
 {
@@ -36,7 +37,7 @@ class DriverNode
     virtual ~DriverNode() = default;
 
     /// @brief Compile this loop's Plan and build its components on `rt`.
-    /// @param rt Parent Backend — one Runtime for the whole driver tree.
+    /// @param rt Parent Runtime — one Runtime for the whole driver tree.
     virtual void build_on(Runtime& rt) = 0;
 
     /// @brief Run this loop on a borrowed Runtime / Context / Frame.
@@ -44,10 +45,10 @@ class DriverNode
     /// @param f   System state.
     /// @param budget Iteration budget for this nested run.
     /// @return Iterations actually executed (≤ budget).
-    virtual int run_nested_erased(Context& ctx, Frame& f, int budget) = 0;
+    virtual BigInt run_nested_erased(Context& ctx, Frame& f, BigInt budget) = 0;
 
     /// @brief Destroy this loop's components on `rt` (reverse Plan order).
-    /// @param rt Parent Backend.
+    /// @param rt Parent Runtime.
     virtual void destroy_on(Runtime& rt) = 0;
 
     /// Synchronize live bindings before the enclosing tree begins dispatch.
@@ -63,7 +64,7 @@ class DriverNode
 
     /// @brief Default nested-run budget when the caller passes budget < 0.
     /// @return Preset-specific default (0 unless overridden).
-    [[nodiscard]] virtual int default_budget() const { return 0; }
+    [[nodiscard]] virtual BigInt default_budget() const { return 0; }
 
     /// Energy/force and clock contracts survive node type erasure.
     [[nodiscard]] virtual bool provides_energy() const { return false; }

@@ -6,7 +6,7 @@
 ///
 /// This is not a `Component` and it is not wired into `cpu::md::MD`. Positions
 /// are used as given: the pair kernel does not apply the minimum image; that is
-/// the neighbor list's job, and this foothold does not build one.
+/// the neighbor list's job, and this kernel does not build one.
 #pragma once
 
 #include <span>

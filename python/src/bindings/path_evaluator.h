@@ -122,7 +122,7 @@ void bind_path_evaluators(nb::class_<Handle>& cls)
             "set_neighbor",
             [](Handle& self, const cpu::task::NeighborListParams& p) {
                 self.require_idle();
-                self.method.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                self.method.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
             },
             nb::arg("comp"), "Install the neighbor list of the pair evaluators.");
 }

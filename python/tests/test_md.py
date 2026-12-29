@@ -1,26 +1,23 @@
 """Python integration tests for the MD driver running on a molpy.Frame.
 
-Covers rust-frame-lowering-03 ac-002: a Python MD run starts from a
-molpy.Frame end to end — the driver borrows the molpy.Frame, advances it,
-and writes positions / velocities / energy back into that same frame.
+A run borrows the molpy.Frame, advances it, and writes positions,
+velocities and energy back into that same frame. No C++ frame type is
+exposed.
 
-Also asserts ac-001's structural deliverable from the Python side: no
-legacy C++ frame type is exposed and atomiverse._convert no longer exists.
-
-Imports use the deep canonical namespaces (spec python-api-namespaces-am1);
+Imports use the deep canonical namespaces;
 ``TestTopLevelConvenience`` keeps ONE full run on the top-level re-exports
 to prove the two spellings drive the same objects.
 
-``TestCoulombPme`` (spec py-coulomb-pme) covers charged systems: the
+``TestCoulombPme`` covers charged systems: the
 ``CoulCut`` pair style and the matched ``CoulLong`` + ``KSpacePME`` pair.
 Those names are imported INSIDE the test bodies so that this module keeps
 collecting on a build whose extension does not bind them yet.
 
-``TestXyzRecorder`` (spec py-recorder-xyz) covers trajectory output: an
+``TestXyzRecorder`` covers trajectory output: an
 ``XYZ`` recorder installed through ``MD.set_record``, parsed back off
 disk. Same in-body import discipline.
 
-``TestPairStyleCatalogue`` (spec py-pair-styles) covers the nine styles
+``TestPairStyleCatalogue`` covers the nine styles
 that widen the bound force-field catalogue — Morse, Buck, Born, Yukawa,
 WCA, Dpd, BondFene, DihedralCharmm, ImproperHarmonic — each against a
 closed-form energy written out in the test. Same in-body import
@@ -95,7 +92,7 @@ class TestMDDriverBuild:
         assert "built" in repr(sim)
 
 
-# ── ac-002: MD on a molpy.Frame, end to end ─────────────────────────
+# ── MD on a molpy.Frame, end to end ─────────────────────────
 
 
 class TestMDRunOnMolpyFrame:
@@ -365,14 +362,14 @@ class TestTopLevelConvenience:
         assert np.isfinite(energy)
 
 
-# ── ac-001: no legacy frame binding / no _convert on the surface ────
+# ── No C++ frame on the surface ────
 
 
 class TestFrameBindingRemoved:
     def test_no_cpuframe_on_extension(self):
         from atomiverse._binding import _cpp
 
-        assert not hasattr(_cpp, "Cpu" + "Frame")  # token split: ac-002 grep gate
+        assert not hasattr(_cpp, "CpuFrame")
 
     def test_no_frame_attr_on_package(self):
         # Frame and Block have one owner: molpy.
@@ -743,7 +740,7 @@ def nacl_frame() -> "molpy.Frame":
 
 
 class TestCoulombPme:
-    """Charged periodic MD from Python (spec py-coulomb-pme).
+    """Charged periodic MD from Python.
 
     The new names are imported inside each test body: until the bindings
     land the import IS the failure, and the rest of this module still
@@ -905,8 +902,7 @@ class TestCoulombPme:
 # Nine styles widen the bound catalogue: the pair styles Morse, Buck,
 # Born, Yukawa, WCA and Dpd, and the bonded styles BondFene,
 # DihedralCharmm and ImproperHarmonic. Every case here is a STATIC
-# single point against a closed form written out in the test — the
-# spec's ac-002 — never a value read back off ATV.
+# single point against a closed form written out in the test — never a value read back off ATV.
 #
 # Two structural facts these cases rely on:
 #
@@ -997,11 +993,30 @@ class TestPairStyleCatalogue:
         """
         sim = MD()
         sim.set_integrator(VelocityVerlet(_STATIC_DT))
+        sim.set_neighbor(NeighborList(10.0, 0.3))
         sim.set_evaluator(evaluator)
         sim.run(frame, 0)
         return float(frame.meta["energy"])
 
     # ── pair styles ────────────────────────────────────────────────
+
+    def test_missing_neighbor_list_is_an_error(self) -> None:
+        """No pair style walks all pairs in place of a list."""
+        from atomiverse.potentials import pair
+
+        styles = (
+            pair.Buck(A=1000.0, rho=0.3, C=50.0, cutoff=8.0),
+            pair.LJExpand(1.0, 1.0, 0.25, 2.5),
+            pair.Morse(D=0.5, alpha=1.5, r0=2.0, cutoff=6.0),
+            pair.WCA(epsilon=1.0, sigma=1.0),
+            pair.Yukawa(A=2.0, kappa=0.5, cutoff=8.0),
+        )
+        for style in styles:
+            sim = MD()
+            sim.set_integrator(VelocityVerlet(_STATIC_DT))
+            sim.set_evaluator(style)
+            with pytest.raises(RuntimeError, match="no neighbor list was registered"):
+                sim.run(_pair_frame(2.5), 0)
 
     def test_buck_energy(self) -> None:
         """Buckingham U = A e^{-r/ρ} − C/r⁶, shifted to zero at the cutoff.
@@ -1075,11 +1090,6 @@ class TestPairStyleCatalogue:
         −0.358325792596… eV (the shift is larger than the well term at
         this separation, so the shifted value is negative).
 
-        Morse is the tree's "one new pair style = two files"
-        demonstration and walks all pairs O(N²) by design
-        (cpu/potentials/pair_morse.h:1-15) — a two-atom energy is
-        exactly the scale that claim is honest at, and the binding's own
-        docstring is expected to carry the same caveat.
         """
         from atomiverse.potentials.pair import Morse
 
@@ -1368,7 +1378,7 @@ def _xyz_frame_atom_counts(path: Path) -> list[int]:
 
 
 class TestXyzRecorder:
-    """XYZ trajectory output from Python (spec py-recorder-xyz)."""
+    """XYZ trajectory output from Python."""
 
     def test_xyz_writes_trajectory(self, argon_frame: "molpy.Frame", n_atoms: int, tmp_path: Path) -> None:
         """An MD run with ``XYZ(path, freq)`` leaves a parseable trajectory

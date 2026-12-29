@@ -108,7 +108,7 @@ TypedResult evaluate_typed(ATV::cpu::Frame f, Pair pair, Extra extra = {})
 {
     using namespace ATV;
     cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{typed_lj_cases::kNeighbor, 0.5, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{typed_lj_cases::kNeighbor, 0.5, 1, 0, true});
     eval.set_evaluator(std::move(pair));
     extra(eval);
     eval.enable_profiling(ATV::ProfileLevel::off);

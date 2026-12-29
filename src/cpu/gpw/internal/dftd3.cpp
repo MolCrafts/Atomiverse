@@ -18,10 +18,14 @@
 #include <limits>
 #include <stdexcept>
 
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/dispersion_pairs.h"
+#include "atomiverse/cpu/neighbor/cell_list.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 
 namespace ATV::cpu::gpw
 {
@@ -758,6 +762,65 @@ const D3MolecularReference& d3_molecular_reference()
     return reference;
 }
 
+/// Half list of the atoms at their positions in Bohr, without a cell.
+struct D3MolecularWorkspace::Neighbors
+{
+    Frame frame{0};
+    CellList cells{1, 0};
+    PairList list;
+
+    void refresh(const std::vector<std::array<double, 3>>& points, double reach)
+    {
+        const int n = static_cast<int>(points.size());
+        if (frame.nlocal() != n)
+            frame = Frame(n);
+        const auto x = frame.span(kAtom_x);
+        const auto y = frame.span(kAtom_y);
+        const auto z_column = frame.span(kAtom_z);
+        for (int i = 0; i < n; ++i)
+        {
+            x[i] = points[i][0];
+            y[i] = points[i][1];
+            z_column[i] = points[i][2];
+        }
+        cells.init(frame, reach);
+        cells.build(frame);
+        cells.refresh_half(frame, n, list);
+    }
+
+    /// Call `visit(i, j, v, r2)` with v from j to i for each pair within the cutoff.
+    template <class Visit>
+    void for_each(const std::vector<std::array<double, 3>>& points, double cutoff, Visit&& visit) const
+    {
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
+            const int* row = list.neighbors.data() + list.firstneigh[i];
+            for (int k = 0; k < list.numneigh[i]; ++k)
+            {
+                const int j = row[k];
+                std::array<double, 3> v{};
+                double r2 = 0;
+                for (int d = 0; d < 3; ++d)
+                {
+                    v[d] = points[i][d] - points[j][d];
+                    r2 += v[d] * v[d];
+                }
+                if (r2 > cutoff * cutoff)
+                    continue;
+                visit(i, j, v, r2);
+            }
+        }
+    }
+};
+
+D3MolecularWorkspace::D3MolecularWorkspace() : neighbors_(std::make_unique<Neighbors>()) {}
+D3MolecularWorkspace::~D3MolecularWorkspace() = default;
+D3MolecularWorkspace::D3MolecularWorkspace(const D3MolecularWorkspace& other)
+    : z(other.z), pos(other.pos), cn(other.cn), dedcn(other.dedcn), weight(other.weight), derivative(other.derivative),
+      neighbors_(std::make_unique<Neighbors>())
+{
+}
+
 void D3MolecularWorkspace::resize(std::size_t n)
 {
     z.resize(n);
@@ -802,23 +865,41 @@ void reference_weights(const D3MolecularReference& ref, int element, double cn, 
         dw[r] = w[r] * (8.0 * (rcn[r] - cn) - mean);
 }
 
-PairC6 weighted_c6(const D3MolecularReference& ref, int zi, int zj, const std::array<double, 7>& wi,
-                   const std::array<double, 7>& di, const std::array<double, 7>& wj, const std::array<double, 7>& dj)
+/// C6 of one atom with every reference state of a partner element, contracted
+/// over the states of the atom.
+struct AtomC6
 {
-    const auto& refs = ref.c6[zi][zj];
-    PairC6 c6;
-    for (int a = 0; a < ref.reference_count[zi]; ++a)
+    std::size_t atom = std::numeric_limits<std::size_t>::max();
+    std::array<double, 7> value{}, derivative{};
+
+    void contract(const D3MolecularReference& ref, int zi, int zj, const std::array<double, 7>& w,
+                  const std::array<double, 7>& dw)
     {
-        for (int b = 0; b < ref.reference_count[zj]; ++b)
+        const auto& refs = ref.c6[zi][zj];
+        value.fill(0);
+        derivative.fill(0);
+        for (int a = 0; a < ref.reference_count[zi]; ++a)
         {
-            const double value = refs[7 * a + b];
-            c6.value += wi[a] * wj[b] * value;
-            c6.da += di[a] * wj[b] * value;
-            c6.db += wi[a] * dj[b] * value;
+            for (int b = 0; b < ref.reference_count[zj]; ++b)
+            {
+                value[b] += w[a] * refs[7 * a + b];
+                derivative[b] += dw[a] * refs[7 * a + b];
+            }
         }
     }
-    return c6;
-}
+
+    [[nodiscard]] PairC6 with(int count, const std::array<double, 7>& w, const std::array<double, 7>& dw) const
+    {
+        PairC6 c6;
+        for (int b = 0; b < count; ++b)
+        {
+            c6.value += value[b] * w[b];
+            c6.da += derivative[b] * w[b];
+            c6.db += value[b] * dw[b];
+        }
+        return c6;
+    }
+};
 } // namespace
 
 void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, double s8, double a1, double a2,
@@ -840,104 +921,75 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
                 throw std::invalid_argument("Molecular D3: positions must be finite");
         }
     }
-    const double cn2 = cn_cutoff * cn_cutoff;
-    const double pair2 = pair_cutoff * pair_cutoff;
+    if (n == 0)
+        return;
+    // The list excludes its outer radius, both cutoffs include theirs.
+    neighbors_->refresh(pos, std::max(cn_cutoff, pair_cutoff) * (1 + 1e-12));
     // Every contribution within the independent CN cutoff survives.
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        for (std::size_t j = 0; j < i; ++j)
-        {
-            double r2 = 0;
-            for (int d = 0; d < 3; ++d)
-            {
-                const double v = pos[i][d] - pos[j][d];
-                r2 += v * v;
-            }
-            if (r2 < 1e-12)
-                throw std::invalid_argument("Molecular D3: coincident atomic positions");
-            if (r2 > cn2)
-                continue;
-            const double rc = ref.rcov[z[i]] + ref.rcov[z[j]];
-            const double count = 1.0 / (1.0 + std::exp(-16.0 * (rc / std::sqrt(r2) - 1.0)));
-            cn[i] += count;
-            cn[j] += count;
-        }
-    }
+    neighbors_->for_each(pos, cn_cutoff, [&](std::size_t i, int j, const std::array<double, 3>&, double r2) {
+        if (r2 < 1e-12)
+            throw std::invalid_argument("Molecular D3: coincident atomic positions");
+        const double rc = ref.rcov[z[i]] + ref.rcov[z[j]];
+        const double count = 1.0 / (1.0 + std::exp(-16.0 * (rc / std::sqrt(r2) - 1.0)));
+        cn[i] += count;
+        cn[j] += count;
+    });
     for (std::size_t i = 0; i < n; ++i)
         reference_weights(ref, z[i], cn[i], weight[i], derivative[i]);
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        for (std::size_t j = 0; j < i; ++j)
+    std::array<AtomC6, kD3MolecularMaxElem + 1> rows;
+    neighbors_->for_each(pos, pair_cutoff, [&](std::size_t i, int j, const std::array<double, 3>& v, double r2) {
+        auto& row = rows[z[j]];
+        if (row.atom != i)
         {
-            std::array<double, 3> v{};
-            double r2 = 0;
-            for (int d = 0; d < 3; ++d)
-            {
-                v[d] = pos[i][d] - pos[j][d];
-                r2 += v[d] * v[d];
-            }
-            if (r2 > pair2)
-                continue;
-            const PairC6 c6 = weighted_c6(ref, z[i], z[j], weight[i], derivative[i], weight[j], derivative[j]);
-            double edisp = 0.0;
-            double gdisp = 0.0;
-            if (zero)
-            {
-                const auto term = zero->pairs[z[i]][z[j]].radial(r2, s6, s8);
-                edisp = term.value;
-                gdisp = term.slope;
-            }
-            else
-            {
-                const double rr = 3 * ref.r2r4[z[i]] * ref.r2r4[z[j]];
-                const double r0 = a1 * std::sqrt(rr) + a2;
-                const double r02 = r0 * r0;
-                const double r06 = r02 * r02 * r02;
-                const double r08 = r06 * r02;
-                const double r4 = r2 * r2;
-                const double t6 = 1.0 / (r4 * r2 + r06);
-                const double t8 = 1.0 / (r4 * r4 + r08);
-                edisp = s6 * t6 + s8 * rr * t8;
-                gdisp = -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
-            }
-            ATV::dispersion::internal::switch_d3_pair(r2, pair_cutoff, width, edisp, gdisp);
-            energy -= c6.value * edisp;
-            dedcn[i] -= c6.da * edisp;
-            dedcn[j] -= c6.db * edisp;
-            for (int d = 0; d < 3; ++d)
-            {
-                const double force = c6.value * gdisp * v[d];
-                forces[i][d] += force;
-                forces[j][d] -= force;
-            }
+            row.atom = i;
+            row.contract(ref, z[i], z[j], weight[i], derivative[i]);
         }
-    }
+        const PairC6 c6 = row.with(ref.reference_count[z[j]], weight[j], derivative[j]);
+        double edisp = 0.0;
+        double gdisp = 0.0;
+        if (zero)
+        {
+            const auto term = zero->pairs[z[i]][z[j]].radial(r2, s6, s8);
+            edisp = term.value;
+            gdisp = term.slope;
+        }
+        else
+        {
+            const double rr = 3 * ref.r2r4[z[i]] * ref.r2r4[z[j]];
+            const double r0 = a1 * std::sqrt(rr) + a2;
+            const double r02 = r0 * r0;
+            const double r06 = r02 * r02 * r02;
+            const double r08 = r06 * r02;
+            const double r4 = r2 * r2;
+            const double t6 = 1.0 / (r4 * r2 + r06);
+            const double t8 = 1.0 / (r4 * r4 + r08);
+            edisp = s6 * t6 + s8 * rr * t8;
+            gdisp = -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
+        }
+        ATV::dispersion::internal::switch_d3_pair(r2, pair_cutoff, width, edisp, gdisp);
+        energy -= c6.value * edisp;
+        dedcn[i] -= c6.da * edisp;
+        dedcn[j] -= c6.db * edisp;
+        for (int d = 0; d < 3; ++d)
+        {
+            const double force = c6.value * gdisp * v[d];
+            forces[i][d] += force;
+            forces[j][d] -= force;
+        }
+    });
     // Contract the entire CN chain.
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        for (std::size_t j = 0; j < i; ++j)
+    neighbors_->for_each(pos, cn_cutoff, [&](std::size_t i, int j, const std::array<double, 3>& v, double r2) {
+        const double r = std::sqrt(r2);
+        const double rc = ref.rcov[z[i]] + ref.rcov[z[j]];
+        const double count = 1.0 / (1.0 + std::exp(-16.0 * (rc / r - 1.0)));
+        const double dcdr = -count * (1.0 - count) * 16.0 * rc / r2;
+        for (int d = 0; d < 3; ++d)
         {
-            std::array<double, 3> v{};
-            double r2 = 0;
-            for (int d = 0; d < 3; ++d)
-            {
-                v[d] = pos[i][d] - pos[j][d];
-                r2 += v[d] * v[d];
-            }
-            if (r2 > cn2)
-                continue;
-            const double r = std::sqrt(r2);
-            const double rc = ref.rcov[z[i]] + ref.rcov[z[j]];
-            const double count = 1.0 / (1.0 + std::exp(-16.0 * (rc / r - 1.0)));
-            const double dcdr = -count * (1.0 - count) * 16.0 * rc / r2;
-            for (int d = 0; d < 3; ++d)
-            {
-                const double force = -(dedcn[i] + dedcn[j]) * dcdr * v[d] / r;
-                forces[i][d] += force;
-                forces[j][d] -= force;
-            }
+            const double force = -(dedcn[i] + dedcn[j]) * dcdr * v[d] / r;
+            forces[i][d] += force;
+            forces[j][d] -= force;
         }
-    }
+    });
 }
 
 } // namespace ATV::cpu::gpw

@@ -203,7 +203,7 @@ TEST(KSpacePME, LaunchStressMatchesFiniteStrainEnergyDerivative)
 
 TEST(KSpacePME, LaunchAfterCellScaleMatchesFreshBuild)
 {
-    // ac-003: cell refresh must recompute energy/force/stress to match a
+    // Cell refresh must recompute energy/force/stress to match a
     // freshly built component at the new cell (no stale influence data).
     const double d = 2.82;
     auto frame = make_rocksalt(d, /*n=*/4);
@@ -311,7 +311,7 @@ TEST(KSpacePME, LaunchSeparatesCellRefreshFromCapacityRebuild)
     pme.destroy({ctx, frame});
 }
 
-// ac-008: after warmup, same-shape cell refresh is replan-free and does not
+// After warmup, same-shape cell refresh is replan-free and does not
 // grow KSpace-owned storage. Capacity rebuild is a separate, counted event.
 TEST(KSpacePME, LaunchKeepsMemoryOnStableGridRefresh)
 {

@@ -236,9 +236,7 @@ void PairZBL::launch(const LaunchContext& ctx)
                         cutoff_ * cutoff_,
                         bins / (cutoff_ * cutoff_),
                         units.two_charge_force() * angstrom * angstrom / metal_scale};
-    const auto* list = md::PairLoop::covering_list(ctx, kernel.rc2);
-    if (!list)
-        throw std::runtime_error("zbl requires a NeighborList covering outer");
-    loop_.run(ctx, md::PairRows::of(*list), kernel).flush_to(ctx);
+    const auto& list = md::PairLoop::covering_list(ctx, kernel.rc2, "zbl");
+    loop_.run(ctx, md::PairRows::of(list), kernel).flush_to(ctx);
 }
 } // namespace ATV::cpu

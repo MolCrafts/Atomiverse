@@ -35,11 +35,11 @@ class Brownian : public cuda::Integrator, public cuda::TimestepProvider
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
     [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
-    /// @return The constructor `dt` [fs].
+    /// @return The constructor `dt` [run time units].
     [[nodiscard]] double timestep() const override { return dt_; }
     /// @brief Construct the integrator.
-    /// @param dt Timestep [fs]. Must be > 0.
-    /// @param D Diffusion constant [Å²/fs]. Must be > 0.
+    /// @param dt Timestep [run time units]. Must be > 0.
+    /// @param D Diffusion constant [Å² / run time unit]. Must be > 0.
     /// @param temperature Temperature [K] for the drift term. Must be > 0.
     /// @param seed RNG seed. Mixed with the step and the atom tag.
     Brownian(double dt, double D, double temperature = 300.0, std::uint64_t seed = 1)
@@ -60,10 +60,10 @@ class Brownian : public cuda::Integrator, public cuda::TimestepProvider
     /// @return 0.
     [[nodiscard]] Role role() const override { return 0; }
 
-    /// @brief Published timestep [fs].
+    /// @brief Published timestep [run time units].
     /// @return The constructor `dt`.
     [[nodiscard]] double dt() const { return dt_; }
-    /// @brief Diffusion constant [Å²/fs].
+    /// @brief Diffusion constant [Å² / run time unit].
     /// @return The constructor `D`.
     [[nodiscard]] double D() const { return D_; }
 

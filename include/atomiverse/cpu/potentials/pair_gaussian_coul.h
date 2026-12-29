@@ -6,9 +6,7 @@
 /// [Å⁻¹]: \(\eta>0\) ⇒ Gaussian electrode site; \(\eta\le 0\) ⇒ point charge
 /// (electrolyte). Optional Gaussian self-energy (default on).
 ///
-/// A `NeighborConsumer` through `Pair`: the driver requires a `NeighborList`
-/// rather than letting the style drop, unannounced, onto the O(N²) sweep it
-/// keeps for the no-list case.
+/// A `NeighborConsumer` through `Pair`: the driver requires a `NeighborList`.
 #pragma once
 
 #include <array>
@@ -25,9 +23,7 @@
 namespace ATV::cpu
 {
 
-/// @brief Gaussian / point Coulomb pair potential for electrode MD footholds.
-///
-/// Parameters are constructor arguments — no public `*Config` bag.
+/// @brief Gaussian / point Coulomb pair potential for electrode MD.
 class PairGaussianCoul : public Pair
 {
   public:
@@ -61,9 +57,6 @@ class PairGaussianCoul : public Pair
 
     [[nodiscard]] std::string name() const override { return "gaussian/coul"; }
 
-    // NeighborConsumer via Pair — production depth uses ctx.md.pair_list when
-    // published; falls back to O(N²) if no list (small textbook cells).
-
     /// @brief Whether Gaussian self-energy is included.
     [[nodiscard]] bool include_self() const { return include_self_; }
 
@@ -83,12 +76,8 @@ class PairGaussianCoul : public Pair
 
     /// @brief Width for one atom type [Å⁻¹].
     ///
-    /// An **empty** table is the documented "every atom is a point charge"
-    /// mode, so it answers 0 for every type. A **non-empty** table that does
-    /// not cover the type is a specification error and throws: the fallback it
-    /// used to return silently reclassified an electrode site as a point
-    /// charge, which changes the energy, the force and the induced charge
-    /// without any sign that a parameter was missing.
+    /// An **empty** table means that every atom is a point charge, so it answers 0 for every type. A
+    /// **non-empty** table must cover the type.
     /// @throws std::out_of_range if the table is non-empty and @p type is
     ///         outside it.
     [[nodiscard]] double eta_of(int type) const

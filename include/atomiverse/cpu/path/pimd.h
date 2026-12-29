@@ -30,7 +30,7 @@ class Pimd
     /// @param steps_per_block MD steps between outer blocks.
     /// @param seed Thermal seed.
     /// @param k_external Per-bead trap [energy/length²]; 0 = free particle.
-    explicit Pimd(int n_beads = 4, double temperature = 300.0, double dt = 0.5, int steps_per_block = 10,
+    explicit Pimd(int n_beads = 4, double temperature = 300.0, double dt = 0.5, BigInt steps_per_block = 10,
                   std::uint64_t seed = 1, double k_external = 0.0);
 
     /// @brief Choose the unit style of the run (default lj).
@@ -59,7 +59,7 @@ class Pimd
     /// @return Timestep [run time units].
     [[nodiscard]] double dt() const { return dt_; }
     /// @return Steps in one block.
-    [[nodiscard]] int steps_per_block() const { return steps_per_block_; }
+    [[nodiscard]] BigInt steps_per_block() const { return steps_per_block_; }
     /// @return Thermal seed.
     [[nodiscard]] std::uint64_t seed() const { return seed_; }
     /// @return Stiffness of the trap on each bead [energy/length²], 0 for a free particle.
@@ -80,7 +80,7 @@ class Pimd
     int n_beads_;
     double temperature_;
     double dt_;
-    int steps_per_block_;
+    BigInt steps_per_block_;
     std::uint64_t seed_;
     double k_external_;
     units::UnitSystem units_ = units::UnitSystem::lj();

@@ -42,7 +42,7 @@ namespace
 /// Which force terms an evaluation mounts.
 enum class Terms
 {
-    BornTable,      ///< multi-type PairBorn (all pairs, minimum image)
+    BornTable,      ///< multi-type PairBorn on the neighbor list
     BornListed,     ///< single-type PairBorn on the neighbor list (ghost rows)
     Coulomb,        ///< CoulLong + KSpaceEwald
     CoulombSpecial, ///< Coulomb with 1-2/1-3/1-4 scales on a bonded chain
@@ -83,12 +83,9 @@ Result evaluate_terms(const std::vector<double>& pos, Terms terms, int side = kS
     }
     cpu::Evaluate eval;
     eval.set_units("metal");
-    if (terms != Terms::BornTable)
-    {
-        cpu::md::NeighborList<> list{kCut, 0.5};
-        list.set_atom_sort(1000, std::nullopt, /*enabled=*/false);
-        eval.set_neighbor(std::move(list));
-    }
+    cpu::NeighborList<> list{kCut, 0.5};
+    list.set_atom_sort(1000, std::nullopt, /*enabled=*/false);
+    eval.set_neighbor(std::move(list));
     if (terms == Terms::BornTable || terms == Terms::Melt)
         eval.set_evaluator(cpu::PairBorn{tosi_fumi(), kCut});
     if (terms == Terms::BornListed)
@@ -262,9 +259,8 @@ TEST(CurvatureAssembly, EvaluateMatchesDifferencesOfForcesForSpecialBondCoulomb)
 #ifdef _OPENMP
 // The pair walks open the whole team once their pairs repay it
 // (`md::CurvatureLoop`, `PairRowPartition::team_for`: 6·10³ entries for 1000
-// rows). 1000 ions give the list ≈ 1.7·10⁴ entries and the all-pairs walk
-// (BornTable) 5·10⁵, so both run threaded here, each thread into its own
-// accumulator. Every thread count must reproduce the one-thread sums to
+// rows). 1000 ions give the list ≈ 1.7·10⁴ entries, so it runs threaded here,
+// each thread into its own accumulator. Every thread count must reproduce the one-thread sums to
 // rounding.
 TEST(CurvatureAssembly, EvaluateIsIndependentOfThreadCount)
 {
@@ -334,7 +330,7 @@ TEST(ConfigurationalTemperature, LaunchAveragesRatioOfMeansOverEachRun)
     cpu::Frame frame = nacl(1500.0, 11);
     cpu::md::MD sim;
     sim.set_units("metal");
-    sim.set_neighbor(cpu::md::NeighborList<>{kCut, 0.5});
+    sim.set_neighbor(cpu::NeighborList<>{kCut, 0.5});
     sim.set_evaluator(cpu::PairBorn{tosi_fumi(), kCut});
     sim.set_evaluator(cpu::CoulLong{kAlpha, kCut});
     sim.set_evaluator(cpu::KSpaceEwald{kAlpha, 1e-4});

@@ -16,11 +16,9 @@
 /// real/metal/electron 2.0, si 0.001, cgs/micro/nano 0.1. With `check` false
 /// the list is rebuilt on every step that `every` and `delay` allow.
 ///
-/// A delayed check is not safe for MD: a bead that moves more than half the
-/// skin inside the delay window meets partners the list does not hold, and
-/// their force switches on mid-range (measured: a DPD fluid at dt = 0.04 τ
-/// heats from T* = 1 to 13 in 2 τ with `delay` 10, and holds T* = 1 with
-/// `delay` 0).
+/// A delay is not safe for MD in general: a particle that moves more than half the skin inside the
+/// delay window meets partners the list does not hold, and their force switches on mid-range. A DPD
+/// fluid at dt = 0.04 τ heats up with `delay` 10 and holds its temperature with `delay` 0.
 ///
 /// There is no neighbor-count limit: the CSR arena (`PairList::neighbors`)
 /// grows on demand. The cell size is not exposed either: `CellList` derives it
@@ -54,7 +52,7 @@
 #include "atomiverse/cpu/neighbor/cell_list.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace ATV::cpu::md
+namespace ATV::cpu
 {
 
 /// @brief Neighbor list component -- builds and maintains spatial index.
@@ -343,7 +341,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
 
     Strategy strategy_;
     bool skin_explicit_ = false;
-    const mpi::DomainDecomposition* strategy_dd_ = nullptr;
+    const md::mpi::DomainDecomposition* strategy_dd_ = nullptr;
     std::vector<Vec3> saved_positions_;
     /// Cell at the last enumeration.
     std::array<double, 9> saved_cell_{};
@@ -351,7 +349,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     int saved_active_ = -1;
     PairList pairs_;
     PairList full_pairs_;
-    AtomSortState sort_state_{}; ///< spatial sort (at reneighbor)
+    md::AtomSortState sort_state_{}; ///< spatial sort (at reneighbor)
     bool want_half_ = true;
     bool want_full_ = false;
     bool want_ghost_rows_ = false;
@@ -371,4 +369,4 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     std::uint64_t last_halo_generation_ = 0;
 };
 
-} // namespace ATV::cpu::md
+} // namespace ATV::cpu

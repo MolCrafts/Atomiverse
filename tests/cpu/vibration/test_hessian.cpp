@@ -362,7 +362,7 @@ TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch)
 TEST(Hessian, BuildDisablesNeighborSortingForCartesianColumns)
 {
     using namespace ATV;
-    cpu::md::NeighborList<> neighbors{6.0, 0.0005};
+    cpu::NeighborList<> neighbors{6.0, 0.0005};
     neighbors.set_atom_sort(1);
     cpu::vib::Hessian driver;
     driver.set_neighbor_ref(neighbors);

@@ -67,7 +67,7 @@ inline cpu::Frame make_frame()
 
 inline void mount_lj(cpu::md::MD& sim)
 {
-    sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
 }

@@ -63,7 +63,7 @@ XcOnGridSpin evaluate_xc_uks(const UniformGrid& grid, const std::vector<double>&
 /// @param nonperiodic  Use Martyna–Tuckerman Poisson when true.
 /// @param nonlocal     Nonlocal correlation functional, if any.
 /// @return V_eff and energy pieces (Hartree energy is raw Poisson; subtract
-///         e_self at the call site as today).
+///         e_self at the call site).
 KsGridRks ks_grid_build_rks(const UniformGrid& grid, const std::vector<double>& rho, const std::vector<double>& n_ion,
                             const std::vector<double>& v_locsr, xc::XCType xc, bool nonperiodic,
                             std::optional<ATV::gpw::NonlocalCorrelation> nonlocal = {});

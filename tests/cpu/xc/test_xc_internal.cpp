@@ -38,7 +38,7 @@ TEST(XcInternal, B88ShortRangeExchangeSpinMatchesLibxcItyhPins)
         atv_test::xc::compare_ityh({energy, vrho, vsigma}, spin.output, "LibXC", spin.input[0]);
     }
 
-    // Historical band: libxc evaluates the attenuation's closed form in double just
+    // Band around the series switch: libxc evaluates the attenuation's closed form in double just
     // below its a = 1.35 series switch, where the terms cancel. Against a
     // 60-digit evaluation of the same expression the pin at rho = 3.2e-5
     // (a = 1.333) is off by 7.1e-12 relative in vsigma, so an independently
@@ -64,7 +64,7 @@ TEST(XcInternal, B88ShortRangeExchangeSpinMatchesLibxcItyhPins)
 TEST(XcInternal, B88ShortRangeExchangeSpinIsAccurateAcrossSeriesSwitch)
 {
     // vsigma of ITYH-B88 (mu = 0.33, sigma = 0) on both sides of the
-    // current and historical switches between closed form and series.
+    // switches (native and libxc) between closed form and series.
     // Reference: the libxc maple attenuation expression evaluated with
     // mpmath at 60 significant digits (A(a) and A'(a) exactly, then
     // vsigma = -beta rho^{-4/3} (A + a A'/2)). Holds without extended
@@ -77,7 +77,7 @@ TEST(XcInternal, B88ShortRangeExchangeSpinIsAccurateAcrossSeriesSwitch)
         {7.5e-5, -1.2703222488519170428},                 // a = 1.0038
         {7.6e-5, -1.2695440388483076174},                 // a = 0.9994
         {3.0000000000000001e-05, -1.3113306765390006835}, // a = 1.3624 (series)
-        {3.1999999999999999e-05, -1.3091450472014801258}, // a = 1.3334 (formerly closed)
+        {3.1999999999999999e-05, -1.3091450472014801258}, // a = 1.3334
     }};
     for (const auto& e : exact)
     {

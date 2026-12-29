@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/dipole_electrode_joint.h
-/// @brief Coupled PIM induced dipoles ⊕ constant-potential electrode \(Q\) (E5).
+/// @brief Coupled PIM induced dipoles ⊕ constant-potential electrode \(Q\).
 ///
 /// Alternating BO electrode solve and Thole-damped induced-dipole SCC until
 /// joint residual converges. Component on `cpu::md::MD` at `pre_force` —
@@ -31,7 +31,7 @@ struct PairTotals;
 
 /// @brief Joint electrode \(Q\) + electrolyte induced-dipole Component.
 ///
-/// Parallel-plate (E5 foothold):
+/// Parallel-plate cell:
 /// @code
 /// cpu::md::DipoleElectrodeJoint joint(/*eta=*/2.0, /*alpha=*/{0,0,0,1.0,1.5});
 /// joint.add_electrode(1, 0.0);
@@ -106,8 +106,10 @@ class DipoleElectrodeJoint : public cpu::Component
     /// @brief Whether the joint loop met `tol()` on the last launch.
     [[nodiscard]] bool last_joint_converged() const { return last_joint_converged_; }
 
-    /// @brief Induced dipoles of the last launch (packed xyz, e·Å; full nlocal).
-    [[nodiscard]] const std::vector<double>& last_mu() const { return last_mu_; }
+    /// @brief Induced dipoles of the last launch in ascending order of the atom
+    ///        tags, because a driver may sort the rows of the Frame.
+    /// @return Packed xyz of every owned atom [e·Å].
+    [[nodiscard]] std::vector<double> last_mu() const;
 
     /// @brief Number of electrode atoms in the last solve.
     [[nodiscard]] int n_electrode() const { return static_cast<int>(elec_atoms_.size()); }
@@ -201,7 +203,8 @@ class DipoleElectrodeJoint : public cpu::Component
     std::vector<double> A_work_;
     std::vector<double> total_Q_;
     std::vector<char> is_elec_;
-    std::vector<double> last_mu_;
+    std::vector<double> last_mu_;     ///< packed xyz by row [e·Å]
+    std::vector<TagInt> dipole_tags_; ///< tag of every row of last_mu_
     bool matrix_ready_ = false;
 
     double charge_residual_ = 0.0;
@@ -224,6 +227,10 @@ class DipoleElectrodeJoint : public cpu::Component
     };
 
     void collect_electrodes_(const cpu::Frame& frame);
+    /// @brief Whether `last_mu_` still belongs to the rows of @p frame.
+    [[nodiscard]] bool dipoles_match_(const cpu::Frame& frame) const;
+    /// @brief Drop the dipoles and record the rows of @p frame.
+    void reset_dipoles_(const cpu::Frame& frame);
     void build_matrix_(const cpu::Frame& frame);
     void build_rhs_(const Spans& s, const std::vector<double>& mu);
     /// @brief `bi` plus the potential of every dipole at electrode row `ia`.

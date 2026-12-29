@@ -30,12 +30,8 @@ namespace ATV::cpu::md
 /// unset. With `tau_P == 0` there is no barostat (NVT): the atom chain, kicks
 /// and drift run unchanged; the box, the barostat chain and the virial are not
 /// touched. Each of the two NHC objects (one for the atom KE, one for the
-/// barostat KE) is a **Nosé-Hoover chain of length M** (default `M = 3`). The
-/// chain provides natural damping of the innermost thermostat-momentum
-/// oscillation that a single-chain integrator cannot absorb, which is what
-/// keeps an over-compressed start-state (large `P_target − P_int`) from
-/// ringing: amorphous polyethylene went to 8000 K and froze again under
-/// length-1 chains.
+/// chain damps the oscillation of the innermost thermostat momentum, which a single-chain
+/// integrator cannot absorb; an over-compressed start (large `P_target − P_int`) rings with M = 1.
 ///
 /// Algorithm (Tuckerman 2006, *J. Phys. A* 39, 5629; Shinoda 2004,
 /// *Phys. Rev. B* 69, 134103):
@@ -74,7 +70,7 @@ namespace ATV::cpu::md
 ///                                 (after `Reduce @ -50` so
 ///                                  pressure & KE are global)
 ///
-/// ── Anisotropic per-axis barostat (msu-pe-align-01) ──────────────────
+/// ── Anisotropic per-axis barostat ──────────────────
 /// `couple_axis` (`std::array<bool,3>`, default `{true,true,true}`)
 /// selects which of x, y, z are barostatted. The barostat momentum is a
 /// per-axis vector `ε̇_α` (member `eps_dot_`). For each active axis α the
@@ -85,7 +81,7 @@ namespace ATV::cpu::md
 /// Each enabled axis uses the corresponding coupled pressure. Disabled
 /// axes keep their initial edge length.
 ///
-/// ── Couple xy + constant surface tension (surface-tension-coupling) ─
+/// ── Couple xy + constant surface tension ─
 ///
 /// `set_couple_xy(true)` couples x and y: average the lateral stresses
 /// \f$(P_{xx}+P_{yy})/2\f$, keep \f$\dot\varepsilon_x=\dot\varepsilon_y\f$, and
@@ -99,7 +95,7 @@ namespace ATV::cpu::md
 /// with \f$γ\f$ in eV/Å² and \f$P\f$ in eV/Å³. Instantaneous planar
 /// \f$\gamma_\mathrm{inst} = L_z/2 · (P_{zz} - (P_{xx}+P_{yy})/2)\f$.
 ///
-/// ── Continuous temperature ramp (msu-pe-align-01) ────────────────────
+/// ── Continuous temperature ramp ────────────────────
 ///
 /// `T_stop` enables a linear thermostat
 /// setpoint ramp. With the run span `[nfirst, nlast]` supplied via
@@ -108,9 +104,7 @@ namespace ATV::cpu::md
 ///     delta    = (step − nfirst) / (nlast − nfirst)   ∈ [0,1]
 ///     T_target = T_start + delta·(T_stop − T_start)
 ///
-/// With `T_stop ==
-/// T_target` (the default) the ramp is the constant `T_start`, i.e. no
-/// behavioural change for existing callers.
+/// With `T_stop == T_target` (the default) the setpoint is constant.
 ///
 /// **Replaces (do not add alongside)** `VelocityVerlet`, `NoseHoover`,
 /// and `Barostat`. Compatible with `KineticEnergy` -- this component
@@ -202,7 +196,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     /// @return Thermostat target or barostat reference temperature [run temperature units].
     [[nodiscard]] double reference_temperature() const { return thermostat_ ? T_live_ : t0_; }
     [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
-    /// @brief Published nuclear timestep [fs] (the constructor `dt`).
+    /// @brief Published nuclear timestep [run time units] (the constructor `dt`).
     [[nodiscard]] double timestep() const override { return dt_; }
     /// @brief Role tag — Integrator. Although this component subsumes
     /// VelocityVerlet + NoseHoover + Barostat in one Trotter splitting,
@@ -288,11 +282,11 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     std::vector<double> eta_t_dotdot_, eta_b_dotdot_;
 
     // Extended-Lagrangian state (per-step)
-    std::vector<double> eta_t_dot_; ///< Atom-NHC momenta [1/fs]
+    std::vector<double> eta_t_dot_; ///< Atom-NHC momenta [1 / run time unit]
     std::vector<double> eta_t_;     ///< Atom-NHC positions
-    std::vector<double> eta_b_dot_; ///< Baro-NHC momenta [1/fs]
+    std::vector<double> eta_b_dot_; ///< Baro-NHC momenta [1 / run time unit]
     std::vector<double> eta_b_;     ///< Baro-NHC positions
-    /// @brief Per-axis box log-length momenta `ε̇_{x,y,z}` [1/fs]. An axis with
+    /// @brief Per-axis box log-length momenta `ε̇_{x,y,z}` [1 / run time unit]. An axis with
     /// `couple_axis_[α]==false` stays exactly 0. For the all-axes-coupled case
     /// all three entries are equal and the integrator reduces to the isotropic
     /// scheme.

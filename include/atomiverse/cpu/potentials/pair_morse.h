@@ -28,9 +28,6 @@ class PairMorse : public Pair
 
     [[nodiscard]] std::string name() const override { return "morse"; }
 
-    /// @brief Use a covering half list when available or all owned pairs.
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
-
     /// @brief Forget the walk's cached row partition.
     void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 

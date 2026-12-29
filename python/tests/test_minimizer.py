@@ -10,7 +10,7 @@ claimed CPU minimize domain:
   optimizer publishes metrics, a criterion judges them).
 * the four variable-cell relaxers plus ``PressureConverged`` /
   ``StressConverged``.
-* ac-003: ``Minimize.set_evaluator`` accepts every component type
+* ``Minimize.set_evaluator`` accepts every component type
   ``MD.set_evaluator`` accepts, because both facades read ONE dispatch
   table.
 * the late-setter contract already pinned for MD
@@ -180,7 +180,7 @@ def _lj_dimer_minimize(optimizer: object, criterion: object) -> Minimize:
     return opt
 
 
-# ── ac-001: CG and FIRE reach the analytic LJ minimum ───────────────
+# ── CG and FIRE reach the analytic LJ minimum ───────────────
 
 
 @pytest.mark.parametrize("replace_fixed", [False, True])
@@ -262,17 +262,24 @@ def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
 
 if hasattr(_cpp, "_CudaMinimize"):
 
-    def test_cuda_lbfgs_names_a_tolerance_below_roundoff() -> None:
-        opt, frame = _stationary_dimer("cuda", ForceConverged(1e-20, 1e-20, 1e-9, 1e-9, 1e-30))
-        with pytest.raises(RuntimeError, match="above the rounding of the forces"):
-            opt.run(frame, 250)
+    @pytest.mark.parametrize("optimizer", [LBFGS, atv.minimizer.CG])
+    def test_cuda_search_relaxes_lj_like_cpu(optimizer) -> None:
+        """The default search reaches the same dimer on both devices."""
+        frames = {device: _dimer_frame(1.2 * _R_STAR) for device in ("cpu", "cuda")}
+        for device, frame in frames.items():
+            opt = Minimize(device=device)
+            opt.set_optimizer(optimizer())
+            opt.set_neighbor(NeighborList(8.5))
+            opt.set_evaluator(LJCut(0.0103, 3.4, 8.5))
+            opt.add_criterion(ForceConverged(1e-4, 1e-4, 1e-2, 1e-2, 1e-3))
+            assert opt.run(frame, 200).converged
+        for axis in "xyz":
+            np.testing.assert_allclose(frames["cuda"]["atoms"][axis], frames["cpu"]["atoms"][axis], atol=1e-2)
 
     def test_cuda_optimizer_registration() -> None:
         from atomiverse.minimizer import SteepestDescent
 
         opt = Minimize(device="cuda")
-        with pytest.raises(TypeError, match="fixed_fletcher_reeves=True"):
-            opt.set_optimizer(atv.minimizer.CG())
         with pytest.raises(ValueError, match="same device"):
             opt.set_evaluator(CoulCut(3))
         opt.set_optimizer(SteepestDescent())
@@ -381,12 +388,12 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
         electronic = getattr(atv.semiempirical, method)(device="cuda")
         if optimizer_first:
             opt.set_optimizer(optimizer)
-            with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):
+            with pytest.raises(ValueError, match="CUDA FIRE and fixed-step CG require harmonic"):
                 opt.set_evaluator(electronic)
             opt.set_evaluator(BondHarmonic([0.25], [8.0]))
         else:
             opt.set_evaluator(electronic)
-            with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):
+            with pytest.raises(ValueError, match="CUDA FIRE and fixed-step CG require harmonic"):
                 opt.set_optimizer(optimizer)
             opt.set_optimizer(SteepestDescent())
         opt.build()
@@ -474,7 +481,7 @@ def test_fire_minimizes_dimer_to_rmin() -> None:
     assert "force_converged" in result.stop_reason
 
 
-# ── ac-002: variable-cell relaxation ────────────────────────────────
+# ── variable-cell relaxation ────────────────────────────────
 #
 # Two Ar atoms 3.0 A apart in a
 # 6.0 A cubic cell — compressed well inside the LJ minimum, so the virial
@@ -489,8 +496,7 @@ _CELL_BULK_MOD: float = 0.5  # [eV/A^3] soft modulus
 _CELL_PTOL: float = 5e-4  # [eV/A^3] PressureConverged tolerance
 
 #: Pass gates: L1 > L0 + 0.05 A and |P1| < 5e-2 eV/A^3 — a skeleton
-#: expansion test, deliberately NOT an EOS equilibrium (spec
-#: py-minimize-full, DECIDED 2026-08-15).
+#: expansion test, deliberately NOT an EOS equilibrium.
 _CELL_MIN_EXPANSION: float = 0.05  # [A]
 _CELL_MAX_ABS_P: float = 5e-2  # [eV/A^3]
 
@@ -693,20 +699,14 @@ def test_joint_isotropic_relax_scales_the_atomic_step(device) -> None:
     np.testing.assert_array_equal(frame.meta["stress"], np.zeros(6))
 
 
-# ── ac-003: ONE evaluator dispatch table ────────────────────────────
+# ── ONE evaluator dispatch table ────────────────────────────
 #
 # Both facades read ONE table (`atomiverse._dispatch`), so every force
 # source MD accepts, Minimize accepts. A second copy would be free to
 # drift; these cases pin the shared object, not two agreeing dicts.
 #
-# IDENTITY ASSERTION, chosen deliberately: the contract pinned below is
-# `atomiverse.md._EVALUATOR_DISPATCH is atomiverse.minimizer._EVALUATOR_DISPATCH`
-# — both facade attributes already exist under those names today, so the
-# assertion adds no new naming, and it holds for ANY internal module the
-# shared table ends up living in (spec says python/src/atomiverse/
-# _dispatch.py). Importing the internal module by name and pinning the
-# table's name there would overfit a private detail the spec leaves to
-# the implementer.
+# The assertion compares the attributes of the two public modules, so it does
+# not depend on the internal module that holds the table.
 
 
 @needs("ATV_BUILD_MD")
@@ -725,7 +725,7 @@ def test_evaluator_dispatch_is_one_shared_table() -> None:
 
 @needs("ATV_BUILD_MD")
 def test_minimize_dispatch_covers_every_md_type() -> None:
-    """The behavioral half of ac-003, including capability-gated types.
+    """Including capability-gated types.
 
     ``KSpacePME`` / ``AM1`` / ``PW`` join MD's table only
     on an extension that carries them; asserting key-set equality covers
@@ -746,21 +746,9 @@ def test_set_evaluator_still_rejects_unknown_type() -> None:
 
 # ── A chargeless frame under a Coulomb model is refused ─────────────
 #
-# ONE dispatch table (ac-003 above) means Minimize accepts every force
-# source MD accepts — including the three Coulomb styles. It does NOT yet
-# mean Minimize *guards* them: `MdHandle::require_charge_column`
-# (python/src/bindings/bind_md.cpp) rejects a molpy Frame with no `charge`
-# column before an electrostatic MD run, and `MinimizeHandle::run`
-# (python/src/bindings/bind_minimizer.cpp:215) has no equivalent. The
-# consequence is the exact failure mode that guard was written for:
-# `cpu::from_molpy` allocates the optional `charge` column and zero-fills
-# it, so a forgotten charge column and a deliberately neutral system are
-# indistinguishable by the time the optimizer runs — the geometry relaxes
-# under LJ (or under nothing) while the electrostatics the caller asked
-# for is silently absent, and the result looks plausible.
-#
-# The refusal belongs to the SAME boundary for both drivers: the molpy
-# Frame is the last place where a column's absence is visible.
+# `cpu::from_molpy` fills an absent `charge` column with zeros, so the molpy
+# Frame is the last place where a forgotten column differs from a neutral
+# system.
 
 
 class TestMinimizeFailsLoud:
@@ -811,7 +799,7 @@ class TestMinimizeLateSetters:
     """Reconfiguring a Minimize after its first ``run()`` fails loud.
 
     Re-running an UNCHANGED configuration stays legal — Minimize is
-    re-runnable by contract (spec py-minimize-full, DECIDED 2026-08-15),
+    re-runnable by contract,
     and chunked optimization is the normal way to interleave analysis.
     """
 

@@ -179,9 +179,9 @@ def Hessian(
     symmetry number for RRHO. Attach BondHarmonic, AngleHarmonic, PairLJCut
     or CoulLong plus KSpaceEwald. Pair terms require a NeighborList.
     Use run_from_cartesian(frame, hessian_ev_ang2) on either device for supplied
-    symmetric float64 curvature in eV/Å². CPU accepts AM1, IPEA and optional
-    TSV and XYZ output paths. CUDA uses
-    metal units. run(frame) preserves the frame and returns HessianResult.
+    symmetric float64 curvature in eV/Å². CPU also accepts every other bound
+    force source, such as the semiempirical methods, and optional TSV and XYZ
+    output paths. CUDA uses metal units. run(frame) preserves the frame and returns HessianResult.
     """
     native = backend_type(device, "Hessian", "_CudaHessian")
     if device == "cuda":

@@ -2,8 +2,7 @@
 /// @brief MullikenObs -- header-only Mulliken population observer (an
 ///        asynchronous consumer of the shared capture buffer).
 ///
-/// Pure observer: computes and stores per-atom charges.  Does NOT write to
-/// any file format — that is the recorder's job.
+/// Computes and stores per-atom charges; writes no file.
 ///
 /// Registers on a `cuda::Evaluate` driver alongside a `cuda::scf::RHF`; it
 /// runs in the `evaluate::Phase::finalize` pass, after the density has

@@ -37,6 +37,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 #include "core/typed_lj_cases.h"
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/neighbor/periodic_neighbor_fixture.h"
 #include "cpu/potentials/alkane_chain_helpers.h"
 #include "cpu/potentials/force_determinism_helpers.h"
@@ -75,7 +76,7 @@ cpu::Frame plain_dimer(int ta, int tb, double r)
 double energy_of(cpu::Frame& f, cpu::PairLJCut pair, double cutoff)
 {
     cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, true});
     eval.set_evaluator(std::move(pair));
     eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
@@ -108,7 +109,7 @@ double evaluate_lj_only(cpu::Frame& frame, double eps, double sig, double cutoff
     cpu::BuildContext bctx{ctx, frame};
     cpu::LaunchContext lctx{ctx, frame, 0, 0};
 
-    cpu::md::NeighborList<> nlist(cutoff);
+    cpu::NeighborList<> nlist(cutoff);
     nlist.build(bctx);
     nlist.launch(lctx);
 
@@ -222,12 +223,10 @@ TEST(PairLJCut, LaunchMixesUnlikePairsByLorentzBerthelot)
     EXPECT_NEAR(energy_of(f11, make(), rc), lj_ref(e2, s2, r, rc), kEnergyTolerance);
 }
 
-/// THE POINT: a type with no LJ site (TIP3P hydrogen) must not interact.
+/// A type with no LJ site (TIP3P hydrogen) must not interact.
 ///
-/// An unset pair with no diagonal to mix from gets eps = 0 — NOT a silent
-/// fallback to the single-sigma value, which would reintroduce the exact bug
-/// this exists to fix (hydrogens wearing the oxygen's sigma, and a
-/// liquid-density water box exploding).
+/// An unset pair with no diagonal to mix from gets eps = 0, NOT a silent
+/// fallback to the single-sigma value (hydrogens wearing the oxygen's sigma).
 TEST(PairLJCut, LaunchSkipsTypeWithoutLJSite)
 {
     const double rc = 9.0;
@@ -235,9 +234,8 @@ TEST(PairLJCut, LaunchSkipsTypeWithoutLJSite)
     // Per-type mode: there IS no system-wide sigma to leak into the hydrogens.
     auto pair = cpu::PairLJCut{{{8, 8, 0.1521 * 0.04336, 3.1507}}, rc};
 
-    // H-H at 0.96 A — an intramolecular distance. Under the old single-sigma
-    // design the hydrogens wore the oxygen's sigma = 3.15 A and this pair was a
-    // catastrophic overlap; that is what tore a liquid-density water box apart.
+    // H-H at 0.96 A — an intramolecular distance. With the oxygen's sigma = 3.15 A
+    // on the hydrogens this pair would be a catastrophic overlap.
     cpu::Frame hh = plain_dimer(1, 1, 0.96);
     EXPECT_NEAR(energy_of(hh, pair, rc), 0.0, 1e-14) << "hydrogens are interacting — they have no LJ site";
 
@@ -268,7 +266,7 @@ TEST(PairLJCut, LaunchSkipsTypeAboveTable)
 TEST(PairLJCut, LaunchThrowsWhenRebuildIntroducesUnknownType)
 {
     cpu::Frame f = plain_dimer(0, 0, 4.0);
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 2;
     pairs.ilist = {0, 1};
     pairs.firstneigh = {0, 1};
@@ -306,7 +304,7 @@ TEST(PairLJCut, BuildRecomputesEnergyShiftAfterToggle)
             auto f = pot_test::typed_dimer(0, 1, r);
             pair.set_energy_shift(shift);
             cpu::Evaluate eval;
-            eval.set_neighbor(cpu::md::NeighborList<>{kNeighbor, 0.5});
+            eval.set_neighbor(cpu::NeighborList<>{kNeighbor, 0.5});
             eval.set_evaluator_ref(pair);
             eval.enable_profiling(ProfileLevel::off);
             eval.build();
@@ -538,7 +536,7 @@ TEST(PairLJCut, LaunchRefreshesShortPartnersBesideFullRowsOnRebuild)
         frame.span(kAtom_x)[i] = 1.25 * i;
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
     }
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 2;
     pairs.n_rows = 11;
     pairs.ilist = {10, 0};
@@ -581,7 +579,7 @@ TEST(PairLJCut, LaunchKeepsExplicitCentreRowsOfFilteredSubset)
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0.0;
         frame.span(kAtom_tag)[i] = i + 1;
     }
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.n_rows = 3;
     pairs.ilist = {2};
@@ -655,7 +653,7 @@ TEST(PairLJCut, LaunchVirialMatchesPairSumInSimdKetLoop)
 TEST(PairLJCut, LaunchAppliesForceAndStressRequestsIndependently)
 {
     constexpr int kN = pot_test::kVirialN;
-    auto pairs = pot_test::all_pairs_half(kN);
+    auto pairs = atv_test::all_pairs_half(kN);
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     auto reference = pot_test::cluster(1.0);
@@ -699,7 +697,7 @@ TEST(PairLJCut, LaunchIsBitReproduciblePerThreadCount)
     // PairLJCut walks its rows with the xsimd ket loop (PairLoop::walk).
     constexpr int kAtoms = 900;
     cpu::Frame f = pot_test::jittered_chain(kAtoms, 1.1, 500.0);
-    const auto pairs = pot_test::all_pairs_half_list(kAtoms);
+    const auto pairs = atv_test::all_pairs_half(kAtoms);
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     pot_test::expect_launch_bit_reproducible([] { return cpu::PairLJCut(0.01, 1.0, 60.0); }, f, ctx);
@@ -710,7 +708,7 @@ TEST(PairLJCut, LaunchWithTypedTableAndSpecialsOnFourThreadsMatchesOneThread)
 {
     const int n = pot_test::kThreadedAtoms;
     const int ghosts = pot_test::kThreadedGhosts;
-    const auto pairs = pot_test::all_pairs_half_list(n);
+    const auto pairs = atv_test::all_pairs_half(n);
     auto make = [] {
         auto scaled = cpu::PairLJCut({{0, 0, 0.004, 3.4}, {1, 1, 0.007, 3.0}}, 60.0);
         scaled.set_special_bonds(0.0, 0.0, 0.5);
@@ -745,7 +743,7 @@ TEST(PairLJCut, LaunchUsesOnlyActiveTeamWithinBuiltCapacity)
         f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 5.0;
         f.span(kAtom_type)[i] = 0;
     }
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = pairs.n_rows = 4;
     pairs.ilist = {0, 1, 2, 3};
     pairs.numneigh = {1, 0, 1, 0};
@@ -803,7 +801,7 @@ TEST(PairLJCut, LaunchUsesExplicitTriclinicImageRowsInBatchAndTail)
     Mat3 cell = Mat3::diagonal(8.0, 9.0, 10.0);
     cell(0, 1) = 1.2;
     frame.box = cpu::Box(cell);
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {0};
     pairs.numneigh.assign(10, 0);
@@ -900,7 +898,7 @@ TEST(PairLJCut, LaunchKeepsResolvedSkinImagesOutsideCutoff)
         {
             SCOPED_TRACE(::testing::Message() << "threads=" << threads << " filtered=" << filtered);
             cpu::Frame frame = pot_test::skin_image_frame();
-            cpu::md::PairList pairs = pot_test::skin_image_pairs();
+            cpu::PairList pairs = pot_test::skin_image_pairs();
             cpu::Context context;
             context.md.pair_list = &pairs;
             cpu::PairLJCut lj{0.1, 2.0, cutoff};

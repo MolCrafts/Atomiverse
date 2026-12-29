@@ -4,7 +4,7 @@ Density-functional perturbation theory (DFPT) computes the phonon dynamical
 matrix analytically from self-consistent first-order density response
 (Sternheimer equations) instead of \(6N\) finite-displacement SCF solves. It
 runs on top of the plane-wave method `cpu::pw::PW`
-(`PW{std::make_shared<UpfPseudopotential>(path), ecut_Ry, cpu::scf::XCType}` and its
+(`PW{std::make_shared<UpfPseudopotential>(path), ecut_Ry, cpu::xc::XCType}` and its
 `set_*` functions for the SCF, the spin and the smearing). The calculator is
 `cpu::pw::DfptPhonon` — `set_q` (default Γ), `set_convergence`,
 `set_max_iter`, `set_cg`, `set_mixing` — and
@@ -19,8 +19,7 @@ incommensurate \(\mathbf{q}=(0.3,0,0)\) via direct Sternheimer), XC kernel
 dispersions are on [response-phonons.md](response-phonons.md#fd-phonon-supercell).
 
 Record of the comparison with the reference program: [`regressions/response/dfpt/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/dfpt).
-Every section requires the PW module (`ATV_BUILD_PW=ON`, `ATV_BUILD_REGRESSIONS=ON`;
-standard CPU configure in module environment `buildenv-gcc/2026.03-mpich`).
+Every section requires the PW module (`ATV_BUILD_PW=ON`).
 
 ## Python at Γ
 
@@ -75,6 +74,7 @@ extra bands together until adding empty bands leaves the spectrum unchanged.
 pw.set_smearing("methfessel_paxton", width_ry=0.15)  # Ry
 pw.set_extra_bands(16)
 phonon.set_convergence(1e-8)
+phonon.set_cg(max_iter=200, tol=1e-8)
 metal = phonon.compute(pw, frame)
 if not (metal.scf_converged and metal.response_converged):
     raise RuntimeError("Unconverged metallic response")
@@ -219,7 +219,7 @@ otherwise. Their response density is
 and the Sternheimer projector (at \(\mathbf{k}+\mathbf{q}\)) removes the full
 bands. The theory is that of de Gironcoli, *Phys. Rev. B* **51**, 6773 (1995).
 `extra_bands` pads empty states above the valence manifold (open
-metals); the historical Fermi–Dirac Si examples use `extra_bands = 0` because gapped Si keeps
+metals); the Fermi–Dirac Si examples use `extra_bands = 0` because gapped Si keeps
 near-integer occupations at these settings, so \(F \approx E_{\mathrm{KS}}\)
 and each smeared section tracks its fixed-occupation twin. Cold /
 Marzari–Vanderbilt smearing is not gated by any DFPT section (Fermi–Dirac is
@@ -279,7 +279,7 @@ frame.box.set_cell(cell);
 
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0,                      // [Ry]
-          cpu::scf::XCType::LSDA};   // or XCType::PBE
+          cpu::xc::XCType::LSDA};   // or XCType::PBE
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-8);
 method.set_max_iter(200);
@@ -327,14 +327,11 @@ I/O (an empty UPF throws).
   (10 Ry, small k-mesh, experimental \(a\)) biases optical \(\omega(\Gamma)\)
   ~+12 % high; the windows reject unit disasters and wrong path selection,
   they do not claim production-converged frequencies.
-- **CP2K.** The preferred external oracle is offline CP2K Quickstep
-  `VIBRATIONAL_ANALYSIS` / DFPT on the same cell (never live CP2K in ctest).
-  The PBE spin sections carry a real CP2K 2026.1 FD-vib anchor and a fair wall
-  ratio \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}} \le 10\). The other sections
-  are `perf_exempt` (no CP2K binary/module on their pin host,
-  `module avail cp2k` empty): when a binary is available, record \(\omega\)
-  [cm⁻¹], version and wall in `REFERENCE.md` and require \(r\le 10\) on the
-  same host/core count. The CP2K smearing sketches are **not**
+- **CP2K.** The PBE spin sections and
+  [dfpt-gga-finite-q-si](#dfpt-gga-finite-q-si) are compared with CP2K 2026.1
+  finite-difference vibrations, with the wall ratio
+  \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}}\). The other sections have no CP2K
+  comparison. The CP2K smearing sketches are **not**
   absolute-\(\omega\)/\(E\) twins: GTH-GPW and NC-UPF PW are different
   Hamiltonians; they document that CP2K can combine `VIBRATIONAL_ANALYSIS`
   with LSD and `&SMEAR METHOD FERMI_DIRAC` on a Si-like solid.
@@ -343,19 +340,19 @@ I/O (an empty UPF throws).
 
 | Section | \(\mathbf{q}\) | XC | Spin | Smear | ATV wall | CP2K \(r\) |
 | ------- | -------------- | -- | ---- | ----- | -------: | ---------- |
-| [dfpt-phonon-si](#dfpt-phonon-si) | Γ | LSDA | — | — | ≈ 25 s | exempt |
-| [dfpt-gga-si](#dfpt-gga-si) | Γ | PBE | — | — | ≈ 15 s | exempt |
-| [dfpt-spin-si](#dfpt-spin-si) | Γ | LSDA | ✓ | — | ≈ 34 s | exempt |
+| [dfpt-phonon-si](#dfpt-phonon-si) | Γ | LSDA | — | — | ≈ 25 s | — |
+| [dfpt-gga-si](#dfpt-gga-si) | Γ | PBE | — | — | ≈ 15 s | — |
+| [dfpt-spin-si](#dfpt-spin-si) | Γ | LSDA | ✓ | — | ≈ 34 s | — |
 | [dfpt-gga-spin-si](#dfpt-gga-spin-si) | Γ | PBE | ✓ | — | 44.7 s | 0.20 |
-| [dfpt-metallic-si](#dfpt-metallic-si) | Γ | LSDA | — | FD | ≈ 16.5 s | exempt |
-| [dfpt-spin-smearing](#dfpt-spin-smearing) | Γ | LSDA | ✓ | FD | ≈ 35 s | exempt |
+| [dfpt-metallic-si](#dfpt-metallic-si) | Γ | LSDA | — | FD | ≈ 16.5 s | — |
+| [dfpt-spin-smearing](#dfpt-spin-smearing) | Γ | LSDA | ✓ | FD | ≈ 35 s | — |
 | [dfpt-gga-spin-smearing](#dfpt-gga-spin-smearing) | Γ | PBE | ✓ | FD | 48.3 s | 0.21 |
-| [dfpt-incommensurate-si](#dfpt-incommensurate-si) | (0.3,0,0) | LSDA | — | — | ≈ 7 s | exempt |
-| [dfpt-spin-incommensurate](#dfpt-spin-incommensurate) | (0.3,0,0) | LSDA | ✓ | — | ≈ 11 s | exempt |
-| [dfpt-finite-q-si](#dfpt-finite-q-si) | X | LSDA | — | — | ≈ 43 s | exempt |
+| [dfpt-incommensurate-si](#dfpt-incommensurate-si) | (0.3,0,0) | LSDA | — | — | ≈ 7 s | — |
+| [dfpt-spin-incommensurate](#dfpt-spin-incommensurate) | (0.3,0,0) | LSDA | ✓ | — | ≈ 11 s | — |
+| [dfpt-finite-q-si](#dfpt-finite-q-si) | X | LSDA | — | — | ≈ 43 s | — |
 | [dfpt-gga-finite-q-si](#dfpt-gga-finite-q-si) | X | PBE | — | — | 49.8 s | 0.17 |
-| [dfpt-finite-q-smearing](#dfpt-finite-q-smearing) | X | LSDA | — | FD | ≈ 40 s | exempt |
-| [dfpt-finite-q-spin-smearing](#dfpt-finite-q-spin-smearing) | (0.3,0,0) | LSDA | ✓ | FD | ≈ 11 s | exempt |
+| [dfpt-finite-q-smearing](#dfpt-finite-q-smearing) | X | LSDA | — | FD | ≈ 40 s | — |
+| [dfpt-finite-q-spin-smearing](#dfpt-finite-q-spin-smearing) | (0.3,0,0) | LSDA | ✓ | FD | ≈ 11 s | — |
 | [dfpt-gga-spin-finite-q-si](#dfpt-gga-spin-finite-q-si) | X | PBE | ✓ | — | 107.9 s | 0.19 |
 | [dfpt-gga-spin-finite-q-smearing](#dfpt-gga-spin-finite-q-smearing) | X | PBE | ✓ | FD | 148.1 s | 0.25 |
 
@@ -428,7 +425,7 @@ FFT grid).
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};   // pure GGA kernel
+          10.0, cpu::xc::XCType::PBE};   // pure GGA kernel
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ```
 
@@ -448,9 +445,7 @@ Measured pins (Release, OMP=8):
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| Γ DFPT Si PBE (2-atom, 10 Ry, 2×2×2) | n/a | ≈ 15 | n/a | n/a | **`perf_exempt`** — no CP2K binary on pin host |
+ATV wall ≈ 15 s (2 atoms, 10 Ry, 2×2×2).
 
 ## dfpt-spin-si — Γ phonons, collinear spin, LSDA {#dfpt-spin-si}
 
@@ -485,12 +480,7 @@ bias.
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| Si Γ collinear DFPT (10 Ry, 2×2×2) | n/a | ≈ **34** (informative) | n/a | n/a (**exempt**) | No CP2K DFPT binary on pin host |
-
-Informative wall: 2-atom Si, 6 responses × 2 spins, 8 k-points; e2e ≤ 60 s
-single-rank CPU (PASS).
+ATV wall ≈ 34 s (2 atoms, 6 responses × 2 spins, 8 k-points, one rank).
 
 ## dfpt-gga-spin-si — Γ phonons, collinear spin × pure GGA {#dfpt-gga-spin-si}
 
@@ -505,7 +495,7 @@ regression checks against both parents' pins
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};   // pure GGA kernel
+          10.0, cpu::xc::XCType::PBE};   // pure GGA kernel
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_spin(true);              // joint spin × GGA response
 ```
@@ -536,7 +526,7 @@ response while exercising the full spin-resolved `step_spin` FD path.
 | ---- | ------------------------: | ----------------------: | ----: | ---- |
 | Γ spin×PBE phonons Si (CP2K FD vib, `EPS_SCF 1e-8`, serial) | 221.8 | 44.7 | **0.20** | yes |
 
-CP2K binary `~/.local/bin/cp2k`, CP2K 2026.1 rev `85b8a9b49c`.
+CP2K 2026.1, revision `85b8a9b49c`.
 
 ## dfpt-metallic-si — Γ phonons, restricted metallic smearing {#dfpt-metallic-si}
 
@@ -557,7 +547,7 @@ method.set_extra_bands(0);  // gapped twin; open metals use > 0
 
 ### Accuracy
 
-Pinned on Arrhenius x86_64, Release, OMP=8:
+Measured on x86_64, Release, OMP=8:
 
 | Quantity | Atomiverse / pin | Oracle / twin | Tol | Notes |
 | -------- | ---------------: | ------------: | --- | ----- |
@@ -571,16 +561,11 @@ Pinned on Arrhenius x86_64, Release, OMP=8:
 **CP2K sketch** (not an absolute twin): `VIBRATIONAL_ANALYSIS` + `&SMEAR
 METHOD FERMI_DIRAC`, diamond Si primitive \(a \approx 5.43\) Å, GPW PADE +
 GTH-PADE + DZVP-MOLOPT-SR-GTH (Si q4), \(T_e \approx 3158\) K for
-`degauss ≈ 0.02` Ry, `ADDED_MOS` ≥ 4, MP \(2\times2\times2\). No CP2K module
-on the Arrhenius login node used for this pin.
+`degauss ≈ 0.02` Ry, `ADDED_MOS` ≥ 4, MP \(2\times2\times2\).
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| DFPT+`&SMEAR` vs `dfpt-metallic-si` | n/a | **≈ 16.5** | n/a | n/a | **`perf_exempt`** — no CP2K binary on pin host |
-
-Informative wall: 2-atom Si, 6 responses, 8 k-points, OMP=8.
+ATV wall ≈ 16.5 s (2 atoms, 6 responses, 8 k-points, OMP=8).
 
 ## dfpt-spin-smearing — Γ phonons, collinear spin + metallic smearing {#dfpt-spin-smearing}
 
@@ -627,11 +612,7 @@ unrestricted (mult. 1) + `&SMEAR` FERMI_DIRAC \(\sim 0.02\) Ry \(k_B T\)
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| CP2K vib+LSD+SMEAR vs `dfpt-spin-smearing` | n/a | ≈ **30–35** | n/a | **perf_exempt** | no CP2K module on pin host; correctness gates only |
-
-Informative wall ~30 s (2-atom Si, 6 responses × 2 spins, 8 k-points, OMP=8).
+ATV wall ≈ 30–35 s (2 atoms, 6 responses × 2 spins, 8 k-points, OMP=8).
 
 ## dfpt-gga-spin-smearing — Γ phonons, collinear spin × pure GGA × smearing {#dfpt-gga-spin-smearing}
 
@@ -645,7 +626,7 @@ match the fixed-occupation spin × GGA parent to four decimals.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};
+          10.0, cpu::xc::XCType::PBE};
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_spin(true, 1);
 method.set_smearing(Smearing::fermi_dirac, 0.02);
@@ -671,7 +652,7 @@ Measured (Release, OMP=1):
 | ---- | ----- |
 | ATV | 48.3 s (serial) |
 | CP2K twin | 232.5 s (1 MPI × OMP=1) |
-| ratio | **0.21** (`within_10x`, not `perf_exempt`) |
+| ratio | **0.21** |
 
 ### Limitations
 
@@ -690,7 +671,7 @@ terms. Restricted LSDA, fixed occupations, 1×1×1 k-mesh.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};
+          10.0, cpu::xc::XCType::LSDA};
 method.set_convergence(1e-8);
 method.set_max_iter(200);
 
@@ -704,8 +685,8 @@ dfpt.set_mixing(0.2);
 
 ### Accuracy
 
-No CP2K \(\omega(q)\) digits exist on the pin host, so the gate uses measured
-ATV spectrum windows under the minimal twin (Release, OMP=8):
+There is no CP2K \(\omega(q)\) reference, so the gate uses windows around the
+measured ATV spectrum under the minimal twin (Release, OMP=8):
 
 | Quantity | Atomiverse | Oracle / pin | Tol / gate | Notes |
 | -------- | ---------: | -----------: | ---------- | ----- |
@@ -718,15 +699,9 @@ ATV spectrum windows under the minimal twin (Release, OMP=8):
 | SCF / response | both converged | — | `true` | Hard |
 | Literature mid-ΓX (LDA) | — | ~100–500 cm⁻¹ acoustic/optic band (converged) | **not** a tight pin | Twin biases **high** at 10 Ry / Γ-only \(k\) |
 
-When CP2K DFPT / phonon at fractional \(q\approx(0.3,0,0)\) is available
-offline, record \(\omega\) + wall into the oracle note and tighten the
-windows.
-
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -----------------------: | ----------------------: | ----: | ---- | ------ |
-| Si DFPT \(q=(0.3,0,0)\), 10 Ry, \(k=1\) | — | ≈ 7 | **exempt** | n/a | No CP2K binary at pin; remeasure when available |
+ATV wall ≈ 7 s.
 
 ### Limitations
 
@@ -744,7 +719,7 @@ acceptance is identity with that restricted spectrum plus the same windows.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};
+          10.0, cpu::xc::XCType::LSDA};
 method.set_spin(true, 1);   // M = 0 closed-shell collinear
 method.set_convergence(1e-6);
 method.set_mixing(0.4);
@@ -773,9 +748,7 @@ Measured (Release, OMP=8):
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| diamond Si collinear incommensurate DFPT | n/a (no binary) | ≈ **11** | n/a | **perf_exempt** | no fair CP2K DFPT wall |
+ATV wall ≈ 11 s.
 
 ## dfpt-finite-q-si — Commensurate q = X, restricted LSDA {#dfpt-finite-q-si}
 
@@ -787,7 +760,7 @@ LA, LO, TO (doublet) in the literature LDA ordering. The minimal settings
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};  // Γ on 2×1×1 SC ≡ fold of primitive X
+          10.0, cpu::xc::XCType::LSDA};  // Γ on 2×1×1 SC ≡ fold of primitive X
 
 DfptPhonon dfpt;
 dfpt.set_q({0.5, 0.0, 0.0});       // X of the primitive cell
@@ -814,15 +787,11 @@ Release, OMP=8; k-mesh 1×1×1 on the 2×1×1 supercell:
 | Wall | ≈ 43 s | ≤ 60 s e2e | hard | OMP=8 |
 
 Gates use magnitude windows rather than signed literature digits: the
-10 Ry / Γ-SC twin is tutorial-class and can report a soft TA doublet. When a
-CP2K Quickstep DFPT / `VIBRATIONAL_ANALYSIS` twin is available, record
-\(\omega(X)\) for all 6 branches + wall under matched OMP.
+10 Ry / Γ-SC twin is tutorial-class and can report a soft TA doublet.
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | -----------------------: | ----: | ---- | ------ |
-| Si X finite-q DFPT | n/a (no binary) | ≈ 43 | n/a | n/a | **`perf_exempt`** |
+ATV wall ≈ 43 s.
 
 ## dfpt-gga-finite-q-si — Commensurate q = X, pure GGA (PBE) kernel {#dfpt-gga-finite-q-si}
 
@@ -837,7 +806,7 @@ eigenvector phases identify the folded X branch.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};  // pure GGA kernel
+          10.0, cpu::xc::XCType::PBE};  // pure GGA kernel
 // dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
 ```
 
@@ -861,7 +830,7 @@ Measured (Release; identical numbers at OMP=1 and OMP=8):
 | ---- | ------------------------: | ----------------------: | ----: | ---- |
 | X phonons Si 2×1×1 supercell (CP2K FD vib, `EPS_SCF 1e-8`, serial) | 288.7 | 49.8 | **0.17** | yes |
 
-CP2K binary `~/.local/bin/cp2k`, CP2K 2026.1 rev `85b8a9b49c`.
+CP2K 2026.1, revision `85b8a9b49c`.
 
 ### Limitations
 
@@ -879,7 +848,7 @@ API but not gated here).
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};  // on the 2×1×1 supercell path
+          10.0, cpu::xc::XCType::LSDA};  // on the 2×1×1 supercell path
 method.set_smearing(Smearing::fermi_dirac, 0.02);             // Ry
 method.set_extra_bands(0);            // gapped twin; open metals use > 0
 // dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
@@ -887,7 +856,7 @@ method.set_extra_bands(0);            // gapped twin; open metals use > 0
 
 ### Accuracy
 
-Pinned on Arrhenius x86_64, Release, OMP=8:
+Measured on x86_64, Release, OMP=8:
 
 | Quantity | Pin / gate | Tol / window | Notes |
 | -------- | ---------: | ------------ | ----- |
@@ -907,11 +876,7 @@ compared): CP2K + `&SMEAR` (FD \(T_e\) matched to `degauss ≈ 0.02` Ry
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| CP2K DFPT+smear wall (when available) | n/a | **≈ 40** | n/a | n/a | **`perf_exempt`** — no CP2K binary on pin host |
-
-ATV wall: 2-atom primitive → 4-atom SC, 12 responses, OMP=8; ≤ 60 s budget.
+ATV wall ≈ 40 s: 2-atom primitive → 4-atom SC, 12 responses, OMP=8; ≤ 60 s budget.
 
 ### Limitations
 
@@ -932,7 +897,7 @@ spin + smear path is covered by
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};
+          10.0, cpu::xc::XCType::LSDA};
 method.set_spin(true, 1);
 method.set_smearing(Smearing::fermi_dirac, 0.02); // Ry
 method.set_extra_bands(0);
@@ -961,11 +926,7 @@ FERMI_DIRAC \(T_e \approx 3158\) K (\(\approx 0.02\) Ry \(k_B T\)), fractional
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| CP2K DFPT spin+smear @ q≈(0.3,0,0) vs `dfpt-finite-q-spin-smearing` | n/a | **≈ 11** | **perf_exempt** | n/a | no CP2K wall twin on pin host |
-
-ATV wall: 2-atom primitive, 6 responses × 2 spin, OMP=8; ≤ 60 s budget.
+ATV wall ≈ 11 s: 2-atom primitive, 6 responses × 2 spin, OMP=8; ≤ 60 s budget.
 
 ## dfpt-gga-spin-finite-q-si — Commensurate q = X, collinear spin × pure GGA {#dfpt-gga-spin-finite-q-si}
 
@@ -980,7 +941,7 @@ joint kernel must reproduce the restricted finite-q GGA parent.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};  // pure GGA kernel
+          10.0, cpu::xc::XCType::PBE};  // pure GGA kernel
 method.set_spin(true);              // joint spin × GGA response
 // dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
 ```
@@ -1004,7 +965,7 @@ Measured (Release; OMP=1):
 | ---- | ------------------------: | ----------------------: | ----: | ---- |
 | X phonons Si 2×1×1 supercell UKS-PBE (CP2K FD vib, `EPS_SCF 1e-8`, serial) | 577.8 | 107.9 | **0.19** | yes |
 
-CP2K binary `~/.local/bin/cp2k`, CP2K 2026.1 rev `85b8a9b49c`.
+CP2K 2026.1, revision `85b8a9b49c`.
 
 ### Limitations
 
@@ -1025,7 +986,7 @@ kernel must reproduce the fixed-occupation finite-q spin × GGA parent.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};
+          10.0, cpu::xc::XCType::PBE};
 method.set_spin(true);
 method.set_smearing(Smearing::fermi_dirac, 0.02);
 method.set_extra_bands(0);
@@ -1051,7 +1012,7 @@ Measured (Release; OMP=1):
 | ---- | ------------------------: | ----------------------: | ----: | ---- |
 | X phonons Si 2×1×1 supercell UKS-PBE+SMEAR (CP2K FD vib, `EPS_SCF 1e-8`, serial) | 585.9 | 148.1 | **0.25** | yes |
 
-CP2K binary `…/cp2k/install/bin/cp2k.psmp`, CP2K 2026.1 rev `git:5e54ba2`.
+CP2K 2026.1, revision `5e54ba2`.
 
 ### Limitations
 

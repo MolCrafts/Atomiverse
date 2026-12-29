@@ -48,7 +48,7 @@ cpu::Frame water()
 
 } // namespace
 
-/// ac-002: the spherical derivative pack reports spherical AO dimensions —
+/// The spherical derivative pack reports spherical AO dimensions —
 /// dS/dT/dV collapse to n_sph (24 for H2O/def2-SVP), not n_cart (25).
 TEST(IntegralDerivPack, ConstructorUsesSphericalAoDimension)
 {
@@ -64,7 +64,7 @@ TEST(IntegralDerivPack, ConstructorUsesSphericalAoDimension)
     EXPECT_EQ(static_cast<int>(dp.dV.shape(3)), p.n_basis);
 }
 
-/// ac-001: the analytic derivatives match the matrices used to build
+/// The analytic derivatives match the matrices used to build
 /// the spherical one-electron Hamiltonian (the c2s sandwich is applied
 /// correctly to the derivative). Discriminates a correct sandwich from a
 /// missing/wrong one; no SCF solve, just three integral-pack builds.

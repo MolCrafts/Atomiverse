@@ -5,24 +5,16 @@
 /// etc.) avoids D2H transfers during the simulation loop.
 /// CUDA-free header (contains only pointer declarations).
 ///
-/// One backend, one Frame type: this is `cuda::Frame`, not a shared layout
-/// with CPU. The SEMANTIC field set mirrors `cpu::Frame`
-/// (same physical quantities), but the topology REPRESENTATION is
-/// deliberately dual on this backend: the single-GPU path uses the flat
-/// `BondList/AngleList/DihedralList` device arrays (transfer-friendly; the CUDA
-/// kernels do not read per-atom topology, so `cpu::to_cuda` re-flattens from
-/// the CPU per-atom layout on every H2D transfer), while the multi-GPU
-/// domain-decomposition path carries the per-atom SoA (global-tag partners)
-/// needed for migration. CPU is blocks+meta+box with per-atom topology columns
-/// only. Per the docs/developer/project-contract.md Frame purity rule the frame
-/// carries only fundamental physical quantities: method-specific scratch (the
-/// SCF workspace, the neighbor pair list) is owned by the components that
-/// compute it, not by the frame.
+/// The field set mirrors `cpu::Frame` (same physical quantities), but there are two topology forms: the
+/// single-GPU path uses the flat `BondList/AngleList/DihedralList` device arrays, which `cpu::to_cuda`
+/// fills from the CPU per-atom layout on every H2D transfer, and the multi-GPU domain decomposition
+/// carries the per-atom SoA (global-tag partners) needed for migration. Method-specific scratch (the
+/// SCF workspace, the neighbor pair list) is owned by the components that compute it.
 ///
 /// @see cpu::Frame for the host-side counterpart
 /// @see core/system_scalars.h for the shared system-scalar bundle
-/// @see cuda/scf/scf_workspace.cuh for the relocated SCF scratch
-/// @see cuda/neighbor/neighbor_list.cuh for the relocated neighbor pair list
+/// @see cuda/scf/scf_workspace.cuh for the SCF scratch
+/// @see cuda/neighbor/neighbor_list.cuh for the neighbor pair list
 /// @see cpu::to_cuda / cuda::to_cpu for transfer
 #pragma once
 

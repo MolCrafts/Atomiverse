@@ -18,39 +18,27 @@ arguments and `set_*` calls (no `*Config` bag, no factory). Energies land on
   a reciprocal partner).
 
 For backend coverage see the [force-field roadmap](../../roadmap/force-fields.md).
-The archived pair case also registers the sections `coul_soft_dimer` and
-`lj_soft_dimer` (see `case.cmake`), which have no section on this page.
 
 Record of the comparison with the reference program: [`regressions/forcefield/pair-styles/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pair-styles).
 
 ## Common setup
 
-- **Build:** every section requires the `POTENTIALS` module; CPU login shell
-  with `buildenv-gcc/2026.03-mpich`, as in the top-level build instructions.
-- **Oracle: LAMMPS** for every section — the styles exist in LAMMPS, so LAMMPS
-  is the binding oracle (MetalWalls is reserved for MetalWalls-only physics; the
-  styles belong to the electrochemical force-field slice E8 of
-  [metalwalls-capability-map.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md)). Version: **30 Mar 2026 -
-  Development** (`develop` / `patch_30Mar2026-1074-g7f680de296`), local binary
-  `/home/jicli594/.local/x86_64/bin/lmp`, `units metal` (eV, Å — the public
-  Atomiverse surface), `run 0`, thermo PE + forces dumped with `%.16e`. Offline
-  pins only — ctest never launches LAMMPS. Each pin is also checked against an
-  independent analytic evaluation of the same algebra.
-- **Energy shift.** `PairBorn` and `PairBuck` always shift so \(U(r_c)=0\)
-  (LAMMPS `pair_modify shift yes`); forces use the unshifted derivative (the
+- **Build:** every section requires `-DATV_BUILD_POTENTIALS=ON`.
+- **Reference: LAMMPS** for every section, version **30 Mar 2026 -
+  Development**, `units metal` (eV, Å), `run 0`, thermo PE + forces dumped with
+  `%.16e`. Each pin is also checked against an independent analytic evaluation
+  of the same algebra. See also the
+  [capability map](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md).
+- **Energy shift.** `PairBorn` and `PairBuck` shift so \(U(r_c)=0\)
+  (LAMMPS `pair_modify shift yes`); `PairBorn::set_energy_shift(false)` turns
+  the shift off. Forces use the unshifted derivative (the
   shift is constant). `PairCoulCut` is unshifted.
-- **Neighbor list.** `as_neighbor_consumer()` returns null on `PairBorn` and
-  `PairBuck`, so no run is required to install a `NeighborList`. Single-type
-  `PairBorn` walks `ctx.md.pair_list` when a `NeighborList` published one and
-  falls back to an O(N²) all-pairs walk otherwise; the multi-type `PairBorn`
-  table and `PairBuck` walk all pairs, O(N²).
-- **Performance: `perf_exempt`** for every section — each pin is a 1–4-atom
-  single point whose wall is dominated by process startup (LAMMPS `run 0`
-  ~ms, ATV `Evaluate` ~µs–ms), not the pair kernel (`ratio_atv_over_oracle`
-  n/a, `within_10x` exempt). A fair bulk twin (molten-salt box or multi-atom
-  slab) against LAMMPS on the same lattice is not measured.
-- **Out of scope:** special-bond scaling tables, long-range Coulomb in these
-  pins, CUDA.
+- **Neighbor list.** Every pair style walks the list of the registered
+  `NeighborList`, the multi-type `PairBorn` included. Without one, `build()`
+  raises an error.
+- **Units.** `set_units("metal")` makes the numbers below eV and Å and selects
+  the Coulomb constant of `PairCoulCut`. The default style is `lj`.
+- **Out of scope:** special-bond scaling tables and long-range Coulomb.
 
 ## born-repulsion-foothold — Born–Mayer–Huggins ion dimer (LAMMPS `pair_style born`) {#born-repulsion-foothold}
 
@@ -124,6 +112,8 @@ for (int i = 0; i < 2; ++i) {
 f.box = cpu::Box::cubic(40.0);
 
 cpu::Evaluate eval;
+eval.set_units("metal");
+eval.set_neighbor(cpu::NeighborList<>{rc, /*skin=*/0.3});
 eval.set_evaluator(cpu::PairBorn{A, rho, sigma, C, D, rc});
 eval.build();
 eval.run(f);
@@ -134,12 +124,13 @@ const double E = f.meta.get(kEnergy);  // [eV]
 Multi-type Fumi–Tosi table:
 
 ```cpp
-std::vector<cpu::BornTypeCoeff> coeffs{
-    {/*type_i=*/0, /*type_j=*/0, A00, rho00, sigma00, C00, D00},
-    {0, 1, A01, rho01, sigma01, C01, D01},
-    {1, 1, A11, rho11, sigma11, C11, D11},
+// type_i, type_j, A [eV], rho [Å], sigma [Å], C [eV·Å⁶], D [eV·Å⁸]
+const std::vector<cpu::BornTypeCoeff> coeffs{
+    {0, 0, 25.4435, 0.317, 2.340, 101.1719, 48.1771},
+    {0, 1, 20.3548, 0.317, 2.755, 48.1771, 48.1771},
+    {1, 1, 25.4435, 0.317, 3.170, 278.122, 694.480},
 };
-cpu::PairBorn born(std::move(coeffs), /*cutoff [Å]=*/rc);
+cpu::PairBorn born(coeffs, /*cutoff [Å]=*/12.0);
 ```
 
 On classical MD the same component binds with `sim.set_evaluator(...)`. Files:
@@ -147,7 +138,7 @@ On classical MD the same component binds with `sim.set_evaluator(...)`. Files:
 unit tests in `tests/cpu/potentials/test_pair_born.cpp` (analytic shifted \(U\)
 and \(\mathrm{d}U/\mathrm{d}r\) to \(10^{-12}\)).
 
-### Validation (oracle: LAMMPS)
+### Validation (reference: LAMMPS)
 
 | Quantity | Atomiverse / pin | LAMMPS pin | Tol | Notes |
 | -------- | ---------------: | ---------: | --- | ----- |
@@ -197,7 +188,7 @@ Newton third-law pair forces along \(\mathbf{r}_{ij}\); min-image under PBC.
 | \(\rho\) | 0.3 Å |
 | \(C\) | 50.0 eV·Å⁶ |
 | \(r_c\) | 8.0 Å |
-| LAMMPS twin | `lmp -in in.buckingham_dimer` |
+| LAMMPS twin | `pair_style buck 8.0`, `pair_coeff 1 1 1000.0 0.3 50.0`, `pair_modify shift yes` |
 
 **Out of scope:** multi-type coefficients / mixing (the multi-type salt path is
 `PairBorn`, [`fumi-tosi-nacl`](#fumi-tosi-nacl)).
@@ -208,6 +199,8 @@ Same frame as [`born-repulsion-foothold`](#born-repulsion-foothold):
 
 ```cpp
 cpu::Evaluate eval;
+eval.set_units("metal");
+eval.set_neighbor(cpu::NeighborList<>{/*cutoff=*/8.0, /*skin=*/0.3});
 eval.set_evaluator(cpu::PairBuck{/*A=*/1000.0, /*rho=*/0.3, /*C=*/50.0,
                                  /*rc=*/8.0});
 eval.build();
@@ -220,9 +213,9 @@ const double fx1 = f.span(kAtom_fx)[1];         // eV/Å
 
 Files: `pair_buck.h`, `src/cpu/potentials/pair_buck.cpp`; unit tests in
 `tests/cpu/potentials/test_pair_buck.cpp` (analytic \(E,F\); zero at \(r_c\);
-invalid parameters). Roadmap: `docs/roadmap/force-fields.md` (Buckingham CPU ✓).
+invalid parameters).
 
-### Validation (oracle: LAMMPS)
+### Validation (reference: LAMMPS)
 
 | Quantity | Atomiverse / pin | LAMMPS offline pin | Tol | Notes |
 | -------- | ---------------: | -----------------: | --- | ----- |
@@ -314,18 +307,17 @@ cpu::PairBorn born(
     rc);
 
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.set_evaluator(std::move(born));
 eval.set_evaluator(cpu::PairCoulCut{rc});
-eval.set_neighbor(cpu::md::NeighborList<>{rc, /*skin=*/0.3});
+eval.set_neighbor(cpu::NeighborList<>{rc, /*skin=*/0.3});
 eval.build();
 eval.run(f);
 ```
 
-The multi-type `PairBorn` walks all pairs; `PairCoulCut` uses the list.
+Both terms walk the same neighbor list.
 
-### Validation (oracle: LAMMPS)
-
-Twin: `lmp -in in.fumi_tosi_nacl4` (run 0; metal units).
+### Validation (reference: LAMMPS)
 
 | Quantity | Atomiverse / pin | LAMMPS | Tol | Notes |
 | -------- | ---------------: | -----: | --- | ----- |
@@ -338,8 +330,7 @@ Twin: `lmp -in in.fumi_tosi_nacl4` (run 0; metal units).
 | Atom 2 force | \(-F_0\) | symmetry | \(1\times 10^{-8}\) eV/Å | opposite-corner Na |
 
 The section asserts \(E\), \(F_0\), \(F_1\), zero \(F_z\) and the opposite-corner
-Na force; the \(E_{\mathrm{vdwl}}\) / \(E_{\mathrm{coul}}\) split is recorded in
-`REFERENCE.md` only.
+Na force; the \(E_{\mathrm{vdwl}}\) / \(E_{\mathrm{coul}}\) split is a diagnostic.
 
 ### Limitations
 
@@ -351,7 +342,6 @@ Na force; the \(E_{\mathrm{vdwl}}\) / \(E_{\mathrm{coul}}\) split is recorded in
 
 - LAMMPS `pair_style born`, `pair_style coul/cut`, `pair_style hybrid/overlay`
 - F. G. Fumi, M. P. Tosi, *J. Phys. Chem. Solids* **25**, 31 (1964); M. P. Tosi, F. G. Fumi, *J. Phys. Chem. Solids* **25**, 45 (1964)
-- Roadmap: `docs/roadmap/force-fields.md` (Born–Mayer–Huggins / Fumi–Tosi)
 
 ## Fixed LJ 9-3 and 12-6 walls in Python
 
@@ -501,6 +491,7 @@ f.span(kAtom_tag)[0] = 1;
 f.box = cpu::Box::orthorhombic(20.0, 20.0, 30.0);
 
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.on(evaluate::Phase::evaluate)
     .add(cpu::md::FixWallLJ1043{/*axis=*/2, /*side=*/-1, /*wall_pos=*/0.0,
                                 /*epsilon [eV]=*/0.010338,
@@ -518,7 +509,7 @@ pair/bonded/kspace forces. Files: `fix_wall_lj1043.h`,
 `src/cpu/dynamics/fix_wall_lj1043.cpp` (precompute + `launch` with the LAMMPS
 coefficients).
 
-### Validation (oracle: LAMMPS)
+### Validation (reference: LAMMPS)
 
 | Quantity | Atomiverse / pin | LAMMPS pin | Tol | Notes |
 | -------- | ---------------: | ---------: | --- | ----- |
@@ -548,4 +539,3 @@ Cross-check heights (same \(\varepsilon,\sigma,r_c\); not asserted):
 ### References
 
 - W. A. Steele, *Surf. Sci.* **36**, 317 (1973); LAMMPS `fix wall` / `wall/lj1043` documentation
-- Roadmap: [`docs/roadmap/force-fields.md`](../../roadmap/force-fields.md) (Steele 10-4-3 / `FixWallLJ1043`)

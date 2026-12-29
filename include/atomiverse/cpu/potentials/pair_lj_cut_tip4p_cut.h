@@ -112,7 +112,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential
     void compute(const LaunchContext& ctx) override;
 
   private:
-    void rebuild_filtered_list_(const Frame& frame, const md::PairList& pairs);
+    void rebuild_filtered_list_(const Frame& frame, const PairList& pairs);
 
     int type_O_ = 0;
     int type_H_ = 0;
@@ -145,7 +145,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential
     std::vector<double> filtered_scale_;
     int filtered_inum_ = 0;
     // Null source denotes an unbuilt cache; version zero is a valid list.
-    const md::PairList* filtered_source_ = nullptr;
+    const PairList* filtered_source_ = nullptr;
     unsigned long long filtered_version_ = 0;
 };
 

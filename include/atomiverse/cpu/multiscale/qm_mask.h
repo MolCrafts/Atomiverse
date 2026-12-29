@@ -1,10 +1,10 @@
 /// @file cpu/multiscale/qm_mask.h
 /// @brief Per-atom QM region mask column for multiscale couplings.
 ///
-/// **How to declare a QM region (v1 runtime column):**
+/// **How to declare a QM region:**
 /// @code
 ///   frame.block("atoms").insert(
-///       "qm", ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
+///       "qm", ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate,
 ///                        kDynamicFieldId});
 ///   auto qm = frame.span(cpu::kAtomQm);
 ///   qm[0] = 1;  // QM

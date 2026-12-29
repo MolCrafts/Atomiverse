@@ -283,7 +283,7 @@ struct ThermalScc
         if (overlap_band + 128 >= sys.n_ao / 2)
             overlap_band = sys.n_ao - 1;
         out.residual = 0;
-        out.iterations = scc.run_nested(host.context(), host.frame(), max_iter);
+        out.iterations = static_cast<int>(scc.run_nested(host.context(), host.frame(), max_iter));
         if (!scc.converged())
         {
             throw std::runtime_error(fmt::format("GFN1: SCC did not converge in {} iterations (residual {:.12e} "
@@ -495,7 +495,7 @@ void GFN1::launch(const LaunchContext& ctx)
     set_energy_ev_(internal_energy_ - thermal.filling->ts_eh() * units::kHartreeInEv);
     accept_results_(f);
     scc_residual_ = out.residual;
-    scc_iterations_ = out.iterations;
+    mutable_scc_iterations_() = out.iterations;
     f.meta.get(kEnergy) += energy_ev_() * work_->energy;
     f.meta.get(kEnergyElectronic) += energy_ev_() * work_->energy;
 

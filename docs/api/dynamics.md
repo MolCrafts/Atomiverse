@@ -11,7 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 For [fixed-geometry charges](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry),
 call `QEq::run(frame, "metal")` after registering the atom types. In MD,
-attach the component at `pre_force` to refresh charges as atoms move.
+attach the component at `pre_force` to refresh charges as atoms move. It then
+needs a neighbor list that covers its cutoff.
 
 ::: ATV::cpu::md::QEq
 
@@ -30,7 +31,8 @@ supply a neighbor list covering the cutoff. For example, with types 0 and 1
 and lengths in the run's units, use
 
 ```cpp
-driver.set_neighbor(ATV::cpu::md::NeighborList<>{5., .3});
+ATV::cpu::Evaluate driver;
+driver.set_neighbor(ATV::cpu::NeighborList<>{5., .3});
 driver.set_evaluator(ATV::cpu::PairLJPME{
     {{0, 0, .7, 1.1}, {1, 1, 1.3, .95}}, 5., .67, {24, 20, 30}, 6,
     ATV::longrange::LJMix::arithmetic, ATV::longrange::LJPart::full,
@@ -77,7 +79,7 @@ eval.run(f);
 
 ### Variable-cell minimization
 
-Use the C++ cell optimizers with a periodic Frame, a positive volume and
+Use the cell optimizers with a periodic Frame, a positive volume and
 an evaluator that supplies the extensive virial. Omit `atoms.fixed`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
 requires an orthorhombic box and at least one active axis. Use the same
@@ -114,13 +116,13 @@ int main() {
     frame.rebuild_tag_index(0, 2);
     frame.add_bond(1, 2, 0);
     frame.build_special_list();
-    cuda::minimizer::IsotropicCellRelax cell(0);
+    ATV::cuda::minimizer::IsotropicCellRelax cell(0);
     cell.set_cell_step(1024, 0.125);
-    cuda::minimizer::Minimize opt;
+    ATV::cuda::minimizer::Minimize opt;
     opt.set_units("lj");
     opt.set_optimizer_ref(cell);
-    opt.set_evaluator(cuda::BondHarmonic{{2}, {2.25}});
-    opt.add_criterion(cuda::PressureConverged{0, 1e-12});
+    opt.set_evaluator(ATV::cuda::BondHarmonic{{2}, {2.25}});
+    opt.add_criterion(ATV::cuda::PressureConverged{0, 1e-12});
     opt.build();
     return opt.run(frame, 100) == 1 && opt.converged() ? 0 : 1;
 }
@@ -217,8 +219,8 @@ Both formulas restart along the force if the direction fails to descend.
 
 In Python, `atomiverse.minimizer.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
 this formula together with `LineSearchMode::Fixed`. Use it locally without
-the MPI launcher. With `Minimize(device="cuda")` this flag is required for
-CG and only harmonic bonds are supported as force sources for this optimizer.
+the MPI launcher. With `Minimize(device="cuda")` the fixed step supports only
+harmonic bonds as force sources; the default CG also supports `LJCut`.
 Pass `atomiverse.potentials.bond.Harmonic(K, r0)` directly to
 `set_evaluator` on either device. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
 shows the fixed displacement per unit force in metal units.
@@ -227,10 +229,8 @@ shows the fixed displacement per unit force in metal units.
 
 ::: ATV::cpu::minimizer::CG
 
-`ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
-uses a fixed step and restarts along the force on a non-descent direction.
-Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
-`ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.set_line_search(...)`.
+`ATV::cuda::minimizer::CG` takes the same arguments, defaults and
+`set_line_search(...)` policy as the CPU class.
 
 ## Harmonic RMSD restraint
 

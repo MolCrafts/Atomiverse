@@ -82,10 +82,8 @@ Verb verb_from_name(std::string_view name)
 /// @brief Copy one Frame column into a fresh, numpy-owned 1-D array.
 ///
 /// The array owns its buffer through the shared `to_owned_array()` primitive
-/// (`owned_buffer.h`): molpy copies the data into its own column storage on
-/// `Block.insert`, and the engine's working frame keeps evolving afterwards,
-/// so nothing may alias either side. This wrapper adds the engine-column
-/// spelling (pointer + row count) and the dtype conversion the molpy schema
+/// so nothing may alias either side. Unlike `result_array.h`, this converts to
+/// the dtype that the molpy schema asks for.
 /// asks for — the one call site that needs a non-`double` element type, which
 /// is why it cannot go through `result_array.h`.
 ///
@@ -151,17 +149,14 @@ class McHandle
 
     /// @brief Install the neighbor list in its MC-correct form.
     ///
-    /// delay = 0 (the NeighborList default, spelled out because a deferred
-    /// displacement check is a correctness bug here): an accepted trial move
-    /// can push an atom past the skin at any trial, and the very next trial's
-    /// energy would then be scored against a stale list — the sampled
-    /// Hamiltonian would silently stop being the one the user configured.
+    /// delay = 0, because an accepted trial move can push an atom past the skin at any
+    /// trial. A deferred displacement check would score the next trial against a stale list.
     ///
     /// @param p Cutoff [Å] and skin [Å], as the shared task mirror.
     void set_neighbor(const cpu::task::NeighborListParams& p) const
     {
         require_configurable_("set_neighbor");
-        driver_->set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
+        driver_->set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
     }
 
     void set_mover(std::shared_ptr<cpu::Mover> mover)
@@ -378,14 +373,10 @@ class McHandle
     /// @brief Replace the molpy `atoms` block with one at the chain's current
     ///        population, through the molpy Python API (GIL held).
     ///
-    /// Every column is rebuilt so the new block is internally consistent at
-    /// the new N — a partial rebuild would leave the untouched columns at the
-    /// old length and molpy would reject the block. `mass` and the identity
-    /// columns (`atomic_number`, `type_id`) are here because `to_molpy`
-    /// deliberately does NOT write them (per-run immutable inputs on the
-    /// fixed-N path); after an insertion they are outputs, stamped on the new
-    /// row by `InsertDeleteMove`. An identity column the input frame did not
-    /// carry is not invented on the way back.
+    /// Every column is rebuilt, because molpy rejects a block with columns of different
+    /// lengths. `mass` and the identity columns (`atomic_number`, `type_id`), which `to_molpy` does not
+    /// write, are included: `InsertDeleteMove` stamps them on an inserted row. An identity column that
+    /// the input frame did not carry is not added.
     ///
     /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
     void rebuild_atoms_block_(const nb::object& frame_obj)
@@ -568,9 +559,7 @@ void bind_mc(nb::module_& m)
 
     // ── Movers ──
     //
-    // Bound as the real C++ components, not as task-spec params mirrors: MC
-    // has no launcher task to stay wire-compatible with, so there is nothing
-    // for a mirror to buy.
+    // The real C++ components, not task params mirrors: MC has no launcher task.
 
     nb::class_<cpu::Mover>(m, "_Mover");
 

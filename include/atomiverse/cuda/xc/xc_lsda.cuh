@@ -67,9 +67,8 @@ inline constexpr int kXcEnergyPartials = 256;
 /// Mirrors the E_xc accumulation in `cpu::pw::internal::XCBuilder`'s grid loop,
 /// where the volume element is dV = Ω/nr. The reduction is a **fixed-grid**
 /// two-stage tree (`kXcEnergyPartials` blocks × 256 threads, grid-stride), so
-/// the summation partition — and therefore the result — is bitwise
-/// reproducible run-to-run for a given `nr`. The previous `atomicAdd` form was
-/// not. The CPU accumulates `ρ·ε_xc·dV` per point while this scales the total
+/// so the summation partition, and therefore the result, is bitwise reproducible run-to-run for a given
+/// `nr`. The CPU accumulates `ρ·ε_xc·dV` per point while this scales the total
 /// once; both agree to rounding, and neither is bit-identical to the other
 /// (serial vs tree summation, ~1e-16 relative).
 ///

@@ -1099,7 +1099,7 @@ void PW::destroy_on(cpu::Runtime& rt)
         host_runtime_ = nullptr;
 }
 
-int PW::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt PW::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (units::needs_conversion(frame, "electronic"))
     {

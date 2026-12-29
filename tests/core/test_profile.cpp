@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -85,6 +86,39 @@ TEST(Profile, RegisterSiteAppendsOrdinalForSecondInstance)
     EXPECT_EQ(p.key(b).path(), "md/force/lj_cut#2");
     EXPECT_EQ(p.register_site(key("lj_cut"), &second), b);
     EXPECT_EQ(p.register_site(key("lj_cut"), &first), a);
+}
+
+// A nested solver builds new components for every solve; they continue the
+// sites of the ones they replace.
+TEST(Profile, ReleaseLetsTheNextInstanceTakeOverTheSite)
+{
+    Profile p("cpu", "steady_clock");
+    const ProfileKey key{"scf", "fock", ProfileCategory::electronic, "fock", ""};
+    const std::array<int, 3> objects{};
+    const SiteId first = p.register_site(key, objects.data());
+    p.record(first, 1.0);
+    p.release(objects.data());
+    EXPECT_EQ(p.stat_of(objects.data()).calls, 1u); // still readable
+    EXPECT_EQ(p.register_site(key, &objects[1]), first);
+    EXPECT_EQ(p.stat(first).calls, 1u);
+    // The site is in use again: a second live instance gets its own.
+    const SiteId second = p.register_site(key, &objects[2]);
+    EXPECT_NE(second, first);
+    EXPECT_EQ(p.key(second).component, "fock#2");
+    EXPECT_EQ(p.size(), 2u);
+}
+
+TEST(Profile, RegisterSitePrefersTheReleasedSiteOfTheSameInstance)
+{
+    Profile p("cpu", "steady_clock");
+    const ProfileKey key{"scf", "fock", ProfileCategory::electronic, "fock", ""};
+    const std::array<int, 2> objects{};
+    const SiteId first = p.register_site(key, objects.data());
+    const SiteId second = p.register_site(key, &objects[1]);
+    p.release(objects.data());
+    p.release(&objects[1]);
+    EXPECT_EQ(p.register_site(key, &objects[1]), second);
+    EXPECT_EQ(p.register_site(key, objects.data()), first);
 }
 
 TEST(Profile, CategoryOfScopeSiteIsParentCategory)

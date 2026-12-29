@@ -37,10 +37,8 @@ constexpr double kOmega2Tol = 1e-10;
 /// Composite OV index matching OrbitalHessian / g0w0: `a * n_occ + i`.
 inline int ov(int a, int i, int n_occ) { return a * n_occ + i; }
 
-/// (A−B)^{p} via the shared `linalg::sym_power`, guarding positive-
-/// definiteness first: the pre-refactor local sym_power THREW when
-/// λ_min(A−B) ≤ kAmBFloor, whereas linalg::sym_power CLAMPS — keep the throw
-/// so behavior is unchanged (the power math is bit-identical on a PD basis).
+/// (A−B)^{p} through `linalg::sym_power`. That function clamps small eigenvalues, so test first for
+/// λ_min(A−B) ≤ kAmBFloor and throw.
 RealMatrix checked_sym_power(const RealMatrix& M, double p, const char* what)
 {
     auto [s, U] = xt::linalg::eigh(M);

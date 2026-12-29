@@ -89,9 +89,13 @@ inline std::array<std::vector<double>, 3> sample_noise(bool langevin, int step, 
     std::array<std::vector<double>, 3> result;
     for (auto& axis : result)
         axis.resize(n);
-    const auto x = langevin ? host.span(kAtom_fx) : host.span(kAtom_x);
-    const auto y = langevin ? host.span(kAtom_fy) : host.span(kAtom_y);
-    const auto z = langevin ? host.span(kAtom_fz) : host.span(kAtom_z);
+    const auto column = [&](auto force, auto position) {
+        const auto copy = [n](const auto& span) { return std::vector<double>(span.data(), span.data() + n); };
+        return langevin ? copy(host.span(force)) : copy(host.span(position));
+    };
+    const auto x = column(kAtom_fx, kAtom_x);
+    const auto y = column(kAtom_fy, kAtom_y);
+    const auto z = column(kAtom_fz, kAtom_z);
     for (int i = 0; i < n; ++i)
     {
         const int tag_index = reversed ? n - 1 - i : i;

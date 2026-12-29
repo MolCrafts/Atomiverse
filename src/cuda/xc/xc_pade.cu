@@ -1,9 +1,7 @@
 /// @file cuda/xc/xc_pade.cu
 /// @brief Device port of GTH Padé LDA used by cpu::gpw::xc_grid_pade /
-///        evaluate_xc(XCType::PADE). Constants and formulas are transcribed verbatim
-///        from src/cpu/xc/pade.cpp so device results match the CPU oracle to
-///        ~1e-12. All scientific loops are device kernels — no host loops over
-///        grid points.
+///        evaluate_xc(XCType::PADE), with the constants and formulas of src/cpu/xc/pade.cpp. Device and
+///        host agree to ~1e-12.
 #include <numbers>
 
 #include "atomiverse/cuda/device/error.cuh"

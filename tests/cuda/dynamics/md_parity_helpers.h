@@ -584,7 +584,7 @@ inline double cut_of(System s)
 
 inline void mount_cpu_forces(cpu::md::MD& sim, System s)
 {
-    sim.set_neighbor(cpu::md::NeighborList<>{cut_of(s), kLjSkin, 1, 0, true});
+    sim.set_neighbor(cpu::NeighborList<>{cut_of(s), kLjSkin, 1, 0, true});
     switch (s)
     {
     case System::lj:
@@ -758,7 +758,7 @@ inline std::vector<Case> cases()
                    [](cuda::md::MD& s, const Style& u) {
                        s.set_integrator(cuda::md::NoseHooverNH{u.T(kT), u.time(40.0), 0.0, 0.0, u.time(kDt)});
                    }});
-    // A temperature ramp over the run span (host-side target today).
+    // A temperature ramp over the run span (host-side target).
     out.push_back(
         {"NoseHooverNHRamp", System::lj,
          [](cpu::md::MD& s, const Style& u) {

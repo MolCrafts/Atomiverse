@@ -21,8 +21,8 @@ namespace ATV::cpu::md
 /// At each call it computes the pressure from the final kinetic tensor and
 /// force virial, before changing volume V. Positive pressure is compressive.
 ///
-///     P = nktv2p · trace(stress + stress_kinetic) / (3 V) μ³ = clamp(1 + dt (P
-///     − P_target) / (tau_P · bulk_modulus), 0.5, 2)
+///     P = nktv2p · trace(stress + stress_kinetic) / (3 V)
+///     μ³ = clamp(1 + dt (P − P_target) / (tau_P · bulk_modulus), 0.5, 2)
 ///
 /// The safety clamp limits extreme volume changes. Positions are scaled about
 /// zero. Remapping preserves velocities and the force for the next half-kick.
@@ -33,9 +33,7 @@ namespace ATV::cpu::md
 /// the box stays consistent across ranks without any extra collective.
 ///
 /// `bulk_modulus` defaults to 10.0, in the run's pressure unit like the target
-/// (real: atm, metal: bar). The earlier default of 1.0 dated from pressures in
-/// eV/Å³, where it meant ~1.6 Mbar; read in bar or atm it made the dilation
-/// ~10⁶ times more aggressive than intended.
+/// (real: atm, metal: bar).
 ///
 /// Pressure sign: `P = +trace/(3V)`, positive when compressive, as in
 /// `NoseHooverNH`.

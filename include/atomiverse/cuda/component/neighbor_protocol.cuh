@@ -1,13 +1,9 @@
 /// @file cuda/component/neighbor_protocol.cuh
-/// @brief cuda::NeighborConsumer / cuda::NeighborProvider — opt-in
-///        protocols for the neighbor-list contract. Deliberately
-///        CUDA-free header, same discipline as component.cuh.
+/// @brief cuda::NeighborConsumer / cuda::NeighborProvider — protocols between a neighbor list and the
+///        components that read it. CUDA-free header.
 ///
-/// Mirror of the CPU protocols (cpu/component/neighbor_protocol.h) with the
-/// cutoff in `double` (matching `cuda::Pair::pair_cutoff()`). Closes the
-/// historical CUDA gap: the CUDA base never exposed a cutoff hint, so
-/// `cuda::Pair` now reports its cutoff through the protocol like its CPU
-/// sibling.
+/// Mirror of the CPU protocols (cpu/component/neighbor_protocol.h) with the cutoff in `double`.
+/// `cuda::Pair` reports its cutoff through it.
 #pragma once
 
 namespace ATV::cuda

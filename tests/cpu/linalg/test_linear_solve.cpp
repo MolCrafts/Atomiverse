@@ -2,9 +2,6 @@
 /// @brief Unit tests of the shared preconditioned conjugate-gradient solver
 ///        `ATV::cpu::linalg::solve_pcg` (cpu/linalg/linear_solve.h).
 ///
-/// Pins the current contract of the solver (written RED-first for spec
-/// scf-review-01-linalg; the contract below is the delivered API).
-///
 /// ── Contract under test ──────────────────────────────────────────────────
 ///
 ///   /// Solve A x = b for symmetric-positive-definite A given only its action
@@ -12,8 +9,7 @@
 ///   /// Jacobi preconditioner `diag` (the diagonal of A; applied as the
 ///   /// element-wise division r/diag). Iterates from x = 0 to relative
 ///   /// residual `tol`, at most `max_iter` steps. Throws std::runtime_error
-///   /// when it does not converge within `max_iter` (the non-convergence
-///   /// contract inherited from CphfPack::solve — "no fallback").
+///   /// when it does not converge within `max_iter`.
 ///   template <typename MatVec>
 ///   RealVector solve_pcg(MatVec&& matvec, const RealVector& diag,
 ///                        const RealVector& b, double tol, int max_iter);

@@ -1,5 +1,5 @@
 /// @file cpu/replica/replica_expansion.cpp
-/// @brief LinearInterpolation / IdentityReplication — the two shipped expansions.
+/// @brief LinearInterpolation / IdentityReplication — the two expansions.
 
 #include "atomiverse/cpu/replica/replica_expansion.h"
 

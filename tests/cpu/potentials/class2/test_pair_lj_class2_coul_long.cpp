@@ -13,7 +13,7 @@ struct PairSlot
 {
     cpu::Frame frame{4};
     cpu::Context runtime;
-    cpu::md::PairList list;
+    cpu::PairList list;
     PairSlot()
     {
         frame.box = cpu::Box::cubic(32);

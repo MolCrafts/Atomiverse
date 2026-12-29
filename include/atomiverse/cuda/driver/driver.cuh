@@ -1,37 +1,11 @@
 /// @file cuda/driver/driver.cuh
-/// @brief cuda::Driver — a loop node: stages + plan + handlers. **Not a category.**
+/// @brief cuda::Driver — a loop node: stages, plan and criteria.
 ///
-/// ## There is no category any more
-///
-/// There used to be three classes here — `cuda::EvaluateDriver`, `cuda::DynamicsDriver`,
-/// `cuda::OptimizeDriver` — one per "task type", and they differed from one another by
-/// an `if`. Evaluate ran one pass. Dynamics ran a budget. Optimize stopped when a
-/// component had written `outer_status.converged`. Every new method demanded a fourth,
-/// and no user could write a fifth, because "when do we stop" was a private `if` inside
-/// a driver class.
-///
-/// Stripped to the bone, a Driver is only three things:
-///
-///   1. **Stages**      — a typed phase sequence (an enum); the Plan binds nodes to it.
-///   2. **Iteration**   — walk the stages, repeatedly.
-///   3. **Termination** — when to stop.
-///
-/// (3) was the one welded into the class hierarchy, and it is the only thing the three
-/// classes disagreed about. Take it out and hand it to a policy object, and there is
-/// nothing left for a category to be. So:
-///
-/// @code
-///   Driver<PhaseEnum, DeviceTag>       ← plan / dispatch primitive (core/driver_template.h)
-///     ├─ cpu::Driver<PhaseEnum>     ← the CPU loop node
-///     └─ cuda::Driver<PhaseEnum>   ← THE loop node             (this file)
-///          └─ {cuda::Evaluate, cuda::md::MD, cuda::minimizer::Minimize}  ← presets
-/// @endcode
-///
-/// Four levels became two. A **preset** is not an architectural layer: it is a class
-/// whose *constructor* (or `install_defaults()`) attaches the default handler and
-/// infrastructure that a given kind of run wants (`Minimize` attaches `ForceConverged`;
-/// `MD` attaches none — a step budget IS its termination). It contributes defaults, not
-/// semantics, and a user can override every one of them.
+/// A Driver has a typed phase sequence (an enum) to which the Plan binds nodes, walks it repeatedly,
+/// and stops when a criterion says so. `cuda::Evaluate`, `cuda::md::MD` and `cuda::minimizer::Minimize`
+/// are presets: their constructor or `install_defaults()` adds the default criterion and infrastructure
+/// of that kind of run, which the user can override. `Minimize` adds `ForceConverged`; `MD` adds none
+/// and stops at its step budget.
 ///
 /// ## What this class provides
 ///
@@ -50,9 +24,7 @@
 /// Categorical setters (`set_evaluator` / `set_neighbor` / `set_observer` /
 /// `set_record`) live here, same as `cpu::Driver`. Presets add only
 /// loop-specific slots (`set_integrator`, `set_optimizer`, `set_thermo`).
-/// There is no MPI: the CUDA driver loop is single-rank, so
-/// `poll_criteria_` reduces nothing. When a multi-GPU driver loop lands,
-/// the reduction goes in `poll_criteria_` and no handler changes.
+/// The CUDA driver loop is single-rank, so `poll_criteria_` reduces nothing.
 ///
 /// User code does not subclass this directly — it constructs a preset.
 #pragma once
@@ -194,12 +166,11 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
 
     // ── Termination policy ─────────────────────────────────────────────────
 
-    /// @brief Attach a termination policy. Plural — handlers compose.
+    /// @brief Add a criterion; several compose.
     ///
     /// `min.add_criterion(cuda::ForceConverged{0.01});`
     /// `sim.add_criterion(cuda::StopOnNaN{});`
     ///
-    /// This is the seam that used to be a class hierarchy.
     /// @see cuda/driver/criterion.cuh
     /// @param h A Criterion subclass, moved in.
     /// @return Reference to self, for chaining.

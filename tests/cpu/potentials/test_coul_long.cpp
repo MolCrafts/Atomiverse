@@ -56,7 +56,7 @@ cpu::Frame two_charge_14()
     return f;
 }
 
-double run_coul(cpu::Frame& f, cpu::md::PairList& pairs, double s14, double alpha = 0.3)
+double run_coul(cpu::Frame& f, cpu::PairList& pairs, double s14, double alpha = 0.3)
 {
     f.meta.get(kEnergy) = 0;
     f.meta.get(kEnergyPair) = 0;
@@ -96,7 +96,7 @@ TEST(CoulLong, LaunchKeepsEwaldCompensationForExcludedBondedPair)
     f.add_bond(0, 1, 0);
     f.build_special_list();
 
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 2;
     pairs.ilist = {0, 1};
     pairs.numneigh = {1, 0};
@@ -172,10 +172,8 @@ TEST(CoulLong, LaunchAppliesForceAndStressRequestsIndependently)
 
 TEST(CoulLong, AsNeighborConsumerReportsRealSpaceCutoff)
 {
-    // CoulLong previously joined the missing-NL gate without
-    // forwarding its cutoff — halo sizing silently skipped it. Under the
-    // protocol it must report its real-space ctor cutoff [Å] (deliberate
-    // behavior delta of arch-refactor-03-neighbor).
+    // CoulLong must report its real-space ctor cutoff [Å] through the neighbor
+    // protocol; halo sizing depends on it.
     constexpr double kAlpha = 0.3;       // Ewald splitting [1/Å]
     constexpr double kCoulCutoff = 10.0; // real-space cutoff [Å]
     cpu::CoulLong coul(kAlpha, kCoulCutoff);

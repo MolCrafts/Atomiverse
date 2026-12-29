@@ -116,7 +116,7 @@ inline cpu::Frame liquid(int side)
         const auto v = values(frame, key);
         std::ranges::generate(v, [&] { return thermal(rng); });
         const double mean = std::accumulate(v.begin(), v.end(), 0.0) / static_cast<double>(v.size());
-        for (double& x : v)
+        for (auto& x : v)
             x -= mean;
     }
     return frame;
@@ -271,7 +271,7 @@ void check_gradient(Session& s, const Workload& w, Make& make)
         std::size_t k = 0;
         for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
         {
-            for (double& x : values(frame, key))
+            for (auto& x : values(frame, key))
                 x += shift * direction[k++];
         }
         auto part = make();

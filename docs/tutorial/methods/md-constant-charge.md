@@ -46,7 +46,7 @@ bo = ConstPotBO(eta=2.0)  # inverse angstroms
 bo.add_electrode_charge(1, -0.25)
 bo.add_electrode_charge(2, 0.25)
 sim = MD(units="metal")
-sim.set_integrator(VelocityVerlet(0.1))
+sim.set_integrator(VelocityVerlet(0.001))
 sim.set_evaluator(FixEfield(0, 0, 0))
 sim.set_observer(bo)
 sim.run(frame, 0)
@@ -66,23 +66,12 @@ disables neutrality projection for the entire solve. Choose the targets
 accordingly. Keep electrode sites fixed in this example. The zero field
 provides no forces for the electrolyte.
 
-## Historical parallel-plate evidence
+## Parallel-plate comparison
 
-The archived C++ case in [`md/constant-charge`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-charge) uses the same
-pre-force solve. Commands for the retired regression runner are historical.
-
-### Oracle
-
-**LAMMPS** ELECTRODE package, 3 Nov 2022: the madelung example log
-`log.1Dec2022.madelung-ewald-ew3dc.g++.1` plus `graph-il/in.conq`
-`fix electrode/conq` semantics, as an offline log pin (never live LAMMPS in
-ctest). The local `lmp` lacks `PKG_ELECTRODE` (installed packages: EXTRA-*,
-KSPACE, MANYBODY, MISC, MOLECULE, OPENMP, QEQ, REPLICA, RIGID), so the pin uses
-the shipped official logs plus the package's documented conq↔conp inverse
-contract — the same sourcing as `const-pot-bo-parallel-plate`. LAMMPS is the
-oracle because constant-charge control overlaps the ELECTRODE package;
-MetalWalls is reserved for MetalWalls-only physics (e.g. the
-[Thomas–Fermi](md-thomas-fermi.md#thomas-fermi-electrode) electrodes).
+The section below compares the solve with the LAMMPS ELECTRODE package
+(3 Nov 2022 release): the shipped log `log.1Dec2022.madelung-ewald-ew3dc.g++.1`
+and the `fix electrode/conq` semantics of `graph-il/in.conq`. See the
+[record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-charge).
 
 ## const-charge-electrode — Parallel-plate conq twin {#const-charge-electrode}
 
@@ -163,7 +152,7 @@ half-range 250 (real-space elastance — not full `ewald/electrode`).
    extrapolation of the lattice sum reproduces 651.81 V; at \(R = 250\) the
    real-space tail leaves −0.8%.
 
-### Archived C++ example (historical API)
+### C++ example
 
 Select `metal` units so the box lengths are in Å, charges in e and potentials
 in volts. The default Lennard-Jones units are reduced. In metal units,
@@ -196,7 +185,7 @@ conp.set_xy_image_range(250);
 
 cpu::md::MD initial;
 initial.set_units("metal");
-initial.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
+initial.set_neighbor(cpu::NeighborList<>{12.0, 0.5});
 initial.set_evaluator(cpu::PairCoulCut{12.0});
 initial.set_integrator(cpu::md::VelocityVerlet{0.0001});
 initial.on(md::Phase::pre_force).add_ref(conp, -50);
@@ -212,7 +201,7 @@ conq.set_rebuild_matrix_every_step(true);   // electrodes move / small twin
 
 cpu::md::MD sim;
 sim.set_units("metal");
-sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
+sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
 sim.on(md::Phase::pre_force).add_ref(conq, -50);   // default binding: pre_force @ -50
@@ -226,60 +215,40 @@ const double psi_bot = conq.electrode_potential(0); // [V] — f_conq[1]
 // electrode rows; electrolyte rows are untouched.
 ```
 
-Parameters are constructor arguments and `set_*` functions. Solved per-site
-charges land on `kAtom_charge`; electrolyte rows are never mutated.
-
 ### Accuracy
 
-| Quantity | Atomiverse gate | Oracle pin | Tol | Notes |
+| Quantity | Atomiverse check | Reference | Tol | Notes |
 | -------- | --------------: | ---------: | --- | ----- |
-| conp \(Q^{*}_{\mathrm{top}}\) [e] | within **1%** of pin | **+0.279214485147238** | rel ≤ **0.01** | LAMMPS conp log anchor (real-space A-matrix gate) |
+| conp \(Q^{*}_{\mathrm{top}}\) [e] | within **1%** of pin | **+0.279214485147238** | rel ≤ **0.01** | LAMMPS conp log (real-space A matrix) |
 | conq group totals [e] | equal the targets \(\mp Q^{*}\) | targets ("Q fixed") | **1e-12** | constraint exact by construction |
-| conq \(\Delta\Psi(\pm Q^{*})\) [V] | \(= 1\) V | **1.0** (inverse contract) | **1e-8** | the tight, well-conditioned gate |
+| conq \(\Delta\Psi(\pm Q^{*})\) [V] | \(= 1\) V | **1.0** (inverse contract) | **1e-8** | the tight, well-conditioned check |
 | conq per-site charges [e] | equal conp per-site charges | duality | **1e-10** | same distribution both directions |
-| conq \(\Delta\Psi(Q_{\mathrm{pin}})\) [V] | \(1 \pm 0.25\) | **1.0** | **±0.25** | coarse gate; see error budget |
+| conq \(\Delta\Psi(Q_{\mathrm{pin}})\) [V] | \(1 \pm 0.25\) | **1.0** | **±0.25** | coarse check; see error budget |
 | Empty-capacitor \(\Delta\Psi\) at \(Q=\pm1\) e [V] | within **1.5%** | **651.8103** (Madelung sum) | rel ≤ **0.015** | R=250 real-space tail ≈ 0.8% |
 | MD-bound path (1 Verlet step) | totals exact / \(\Delta\Psi\approx1\) V | — | **1e-10 e** / **±0.05 V** | Component on `cpu::md::MD` at `pre_force` |
 | Electrolyte charges [e] | ±0.5 untouched | — | **1e-14** | solver never mutates non-electrode rows |
 
-**Error budget (why the raw-\(Q_{\mathrm{pin}}\) gate is ±0.25 V):** the
+**Error budget (why the raw-\(Q_{\mathrm{pin}}\) tolerance is ±0.25 V):** the
 plate stiffness \(d\Delta\Psi/dQ \approx 4\pi k_e d / A_{\mathrm{cell}}
 \approx 724\) V/e amplifies the real-space-A vs `ewald/electrode` charge
 difference (~2×10⁻⁴ e, 0.07%) to ≈ 0.14 V at fixed \(Q\). The
-well-conditioned oracle observable is therefore the inverse contract
-\(\Delta\Psi(\pm Q^{*}) = 1\) V (1e−8), with \(Q^{*}\) itself gated at 1%
-against the LAMMPS log; the raw-\(Q_{\mathrm{pin}}\) response is coarse-gated
-to catch sign/scale regressions only.
-
-### Offline pin repro (never ctest)
-
-```bash
-# Requires LAMMPS built with -D PKG_ELECTRODE=ON
-cd $LAMMPS_DIR/examples/PACKAGES/electrode/madelung
-lmp -in in.ewald-ew3dc            # conp: Q_top at dV = 1 V (run 0)
-cd ../graph-il && lmp -in in.conq # conq: f_conq[e] potentials, v_dv
-```
-
-### Performance
-
-No fair wall-clock ratio: the madelung conq BO solve is `perf_exempt` because
-the local `lmp` lacks `PKG_ELECTRODE`, so there is no `fix electrode/conq` twin
-binary. When a `PKG_ELECTRODE` LAMMPS binary is available, the fair twin is
-re-run offline and its version and walls recorded in `REFERENCE.md`.
+well-conditioned observable is therefore the inverse contract
+\(\Delta\Psi(\pm Q^{*}) = 1\) V (1e−8), with \(Q^{*}\) itself checked to 1%
+against the LAMMPS log; the raw-\(Q_{\mathrm{pin}}\) response only catches sign
+and scale errors.
 
 ### Limitations
 
-- **Real-space elastance only.** Real-space Gaussian + 2D \(xy\) images; no
-  full `ewald/electrode` reciprocal matrix — the ~0.07% charge-scale difference
-  is amplified by the plate stiffness (error budget above), so the tight gate
-  is the inverse contract, not the raw pin response.
+- **Real-space elastance.** This section uses the Gaussian matrix with direct 2D
+  \(xy\) images. The four-argument `ConstPotBO(eta, alpha, cutoff, accuracy)` sums
+  a neutral constant-potential slab with 2D Ewald instead.
 - **Uniform-shift gauge.** Individual `electrode_potential(e)` values carry
   the same gauge freedom LAMMPS documents for `symm on/off` — only potential
   *differences* are physical observables.
 - **Toy twin geometry.** Four atoms, one madelung cell; a production EDL box
   is [`const-pot-il-edl-box`](md-constant-potential.md#const-pot-il-edl-box).
-- **Dense \(O(N_{\mathrm{elec}}^3)\) default** for the BO solve (CG + ASPC
-  warm-start serve large electrodes; the reduced \(M\psi = r\) system itself is
+- **Dense \(O(N_{\mathrm{elec}}^3)\) default** for the BO solve (use CG + ASPC
+  warm-start for large electrodes; the reduced \(M\psi = r\) system itself is
   tiny — one row per const-Q group).
 - Perfect-metal conp, Thomas–Fermi metallicity, CG large electrodes, MPI halo
   and MaZe dynamics are covered by the

@@ -7,7 +7,7 @@
 ///
 /// @code{.cpp}
 ///   cpu::vib::Phonon phonon(/*na=*/1, /*nb=*/1, /*nc=*/1);
-///   phonon.set_neighbor(cpu::md::NeighborList<>{rc, 0.3, 1, 0, true});
+///   phonon.set_neighbor(cpu::NeighborList<>{rc, 0.3, 1, 0, true});
 ///   phonon.on(ATV::vib::Phase::force).add(cpu::StillingerWeber{pot});
 ///   phonon.build();
 ///   cpu::vib::PhononResult r = phonon.run(unit_cell);
@@ -99,7 +99,7 @@ class Phonon : public Driver<ATV::vib::Phase>
     {
         const auto s = this->scan_pending_infra_();
         this->throw_if_missing_neighbor_list_(s, "Phonon",
-                                              "Add `phonon.set_neighbor(cpu::md::NeighborList<>{cutoff, "
+                                              "Add `phonon.set_neighbor(cpu::NeighborList<>{cutoff, "
                                               "skin})`.");
         // The workspace (R0, Hessian rows/columns, normal modes) is indexed
         // by the row order the caller handed in, and DisplaceStep restores R0

@@ -1,8 +1,7 @@
 /// @file cuda/potentials/class2/improper_class2.cuh
 /// @brief Class2 improper on CUDA (single GPU): the law of
 ///        `potentials/class2/terms.h`, one thread per tuple.
-///        A 4-body style on the Dihedral kind (as `PeriodicTorsion` for
-///        impropers); its energy is `energy_improper`.
+/// A 4-body style on the Dihedral kind; its energy is `energy_improper`.
 #pragma once
 
 #include <memory>

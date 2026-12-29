@@ -4,8 +4,7 @@
 /// Mirrors CPU `prolong_fft` / `restrict_fft` (c2c band-limited embedding with
 /// Nyquist half/half split; prolong scales by N_fine/N_coarse; restrict is the
 /// exact adjoint w.r.t. grid inner products, inverse-normalized by 1/N_fine).
-/// Orthorhombic + periodic only. Stage foothold for multi-grid product
-/// collocate/integrate — not a full GPW method product.
+/// Orthorhombic + periodic only.
 #pragma once
 
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"

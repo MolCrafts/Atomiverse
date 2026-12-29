@@ -7,13 +7,8 @@
 /// force/displacement/energy metrics onto `ConvergenceMetrics`, until a criterion
 /// judges them converged or `max_iter` is reached.
 ///
-/// Exposes the same categorical setter API as `cpu::md::MD` (minus the
-/// time-evolution setters): set_evaluator, set_evaluator, set_angle,
-/// set_dihedral, set_neighbor, set_optimizer, set_observer, set_record,
-/// set_thermo — all except set_optimizer are inherited from Driver.
-///
-/// `add()` and `on(phase).add()` from the underlying `Driver<>`
-/// remain public for user-defined hooks.
+/// The setters set_evaluator, set_neighbor, set_observer, set_record and set_thermo come from
+/// Driver; `Minimize` adds set_optimizer. `on(phase).add()` binds any other component.
 ///
 /// **MPI / domain decomposition.** Halo / exchange / reverse live on
 /// `ctx.md.comm` (`Runtime::step_linear_` / `run_slot_` wrap the force
@@ -77,10 +72,8 @@ namespace ATV::cpu::minimizer
 /// (e.g. `SCF`).
 ///
 /// Inheritance: Minimize → Driver<minimizer::Phase> →
-/// Driver<minimizer::Phase, cpu::device_tag>. There is no `OptimizeDriver` category in
-/// between any more: "stop when converged" is a `ForceConverged` criterion this preset
-/// attaches in `install_defaults()`, and the user can replace it without touching a
-/// driver class or an optimizer.
+/// Driver<minimizer::Phase, cpu::device_tag>. The convergence test is a `ForceConverged`
+/// criterion that `install_defaults()` attaches; the user can replace it.
 /// Driver provides the shared categorical setters and slot variables.
 // NOLINTNEXTLINE(bugprone-exception-escape): moving a driver that is bound to a Runtime has to throw.
 class Minimize : public Driver<ATV::minimizer::Phase>
@@ -95,12 +88,9 @@ class Minimize : public Driver<ATV::minimizer::Phase>
 
     /// @brief Iterate to convergence, or up to `max_iter` iterations.
     ///
-    /// Unlike MD (continuable: consecutive calls extend one trajectory), each `run()`
-    /// here is a complete, self-contained optimization — `setup_pass` re-runs component
-    /// `build()`, wiping the optimizer's curvature history, and `teardown_pass` runs
-    /// before returning. That is deliberate: a converged geometry has no useful
-    /// "continuation state", so re-running means re-optimizing (possibly after the caller
-    /// perturbed the system) and stale L-BFGS history would be wrong to keep.
+    /// Each `run()` is a complete optimization, unlike MD: `setup_pass` re-runs the component
+    /// `build()`, which clears the optimizer's curvature history, and `teardown_pass` runs before
+    /// returning.
     ///
     /// @param frame Host-resident system state, updated in place.
     /// @param max_iter Iteration budget.
@@ -199,7 +189,7 @@ class Minimize : public Driver<ATV::minimizer::Phase>
             this->on(ATV::minimizer::Phase::force).add(md::mpi::Reduce{}, +20);
 
         this->throw_if_missing_neighbor_list_(s, "Minimize",
-                                              "Add `opt.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
+                                              "Add `opt.set_neighbor(cpu::NeighborList<>{cutoff, skin})`.");
         // CG / L-BFGS keep row-indexed histories (x_prev, g_prev, s/y pairs),
         // so a sort at a rebuild or a line-search replay would silently
         // scramble the search direction. Drop sorting for this provider's life,

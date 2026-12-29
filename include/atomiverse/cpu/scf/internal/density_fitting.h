@@ -2,8 +2,6 @@
 /// @brief internal::DensityFitting — RI-J / RI-JK workspace over the def2
 ///        universal JKFIT auxiliary basis.
 ///
-/// **Internal SCF helper.** Does NOT inherit `cpu::Component`.
-///
 /// Robust Coulomb-metric density fitting (resolution of the identity):
 ///   (μν|λσ) ≈ Σ_PQ (μν|P) [V⁻¹]_PQ (Q|λσ),   V_PQ = (P|Q),
 /// which makes the Coulomb-metric fit error in J second order in the

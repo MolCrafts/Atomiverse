@@ -264,7 +264,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
 
     /// @brief Nested budget is the macro-iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
 
     /// @brief Orbital stages do not assemble nuclear forces.
     /// @return False.
@@ -295,7 +295,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     /// @param frame Parent frame.
     /// @param budget Macro iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations the orbital driver walked.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
   protected:
     /// @brief The method is the energy source; no extra component is required.
@@ -435,7 +435,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
 
     /// @brief Nested budget is the amplitude iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
 
     /// @brief Amplitude stages do not assemble nuclear forces.
     /// @return False. `run_nested_erased` writes forces when the parent asks.
@@ -457,9 +457,19 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     ///         excludes triples. At least one occupied orbital must remain.
     CCSDTResult ccsd_t(Frame& frame);
 
-    /// @brief Nuclear forces on E_HF + E_CCSD [eV/Å].
+    /// @brief Nuclear forces on E_HF + E_CCSD [eV/Å], by central differences
+    ///        of the total energy over 1e-4 Bohr.
+    ///
+    /// Every displaced energy has the basis, the charge and the settings of
+    /// the reference and of this object. The SCF tolerance is at most 1e-12 Ha
+    /// and the amplitude tolerance at most 1e-10 there, and the iteration caps
+    /// at least 200 and 100, because the difference divides the energy error by
+    /// the step.
     /// @param frame Geometry; forces written to fx/fy/fz, energy to meta [eV].
     /// @return Forces [eV/Å] and total CCSD energy [eV].
+    /// @throws std::invalid_argument for anything but RHF, for density
+    ///         fitting, frozen orbitals, point charges, a continuum solvent, a
+    ///         MOM reference, and Car–Parrinello or XL-BOMD propagation.
     GradientResult calc_forces(Frame& frame);
 
     /// @brief Singlet EOM-EE-CCSD. Not a member of `RHF`.
@@ -507,7 +517,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     /// @param frame Parent frame.
     /// @param budget Amplitude iterations; `<= 0` uses `max_iter`.
     /// @return Iterations the amplitude driver walked.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
   protected:
     /// @brief The method is the energy source; no extra component is required.
@@ -546,6 +556,11 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     CCSDResult finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
     /// @brief Reference SCF plus finite-difference forces.
     GradientResult compute_forces(Frame& frame, Write write, cpu::Context* nested);
+    /// @brief Energy derivatives over the nuclear coordinates by central differences.
+    /// @param frame Geometry [Å].
+    /// @return dE/dR [Hartree/Bohr], one row per atom.
+    [[nodiscard]] xt::xtensor<double, 2> differentiate_(const Frame& frame) const
+        requires std::is_same_v<Method, RHF>;
 
     Method* mf_ = nullptr;
     int frozen_ = 0;
@@ -600,7 +615,7 @@ class CC2 : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeIterat
 
     /// @brief Nested budget is the amplitude iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
 
     /// @brief Amplitude stages do not assemble nuclear forces.
     /// @return False.
@@ -632,7 +647,7 @@ class CC2 : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeIterat
     /// @param frame Parent frame.
     /// @param budget Amplitude iterations; `<= 0` uses `max_iter`.
     /// @return Iterations the amplitude driver walked.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
   protected:
     /// @brief The method is the energy source; no extra component is required.

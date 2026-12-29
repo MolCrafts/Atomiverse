@@ -13,9 +13,9 @@
 ///   sim.build(); sim.run(frame, n_steps);
 /// @endcode
 ///
-/// Component classes are bound as ``cpu::task::*Params`` mirrors so the MPI
-/// launcher TaskSpec path stays byte-compatible. ``MdHandle`` materializes the
-/// real C++ components on each setter and records the mirror entry.
+/// Component classes are bound as ``cpu::task::*Params`` mirrors, the payload of the MPI
+/// launcher's TaskSpec. ``MdHandle`` materializes the C++ component on each setter and records the
+/// mirror entry.
 
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #include "bind_modules.h"
@@ -117,10 +117,8 @@
 #include "dfield.h"
 #include "qeq.h"
 #include "units_binding.h"
-// The eighteen force sources this file used to spell out are registered from
-// `evaluator_setters.h`, which owns their build gates. `potential_headers.h`
-// is still included HERE because the `PhaseBuilder` escape hatch at the
-// bottom of this file constructs four of those components directly.
+// `evaluator_setters.h` registers the force sources; `potential_headers.h` is for the
+// `PhaseBuilder` at the bottom of this file, which constructs some of them directly.
 #include "atomiverse/cpu/record/thermo.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cpu/record/xyz_recorder.h"
@@ -578,22 +576,10 @@ class MdHandle
 
     /// @brief Reject a chargeless frame before an electrostatic run starts.
     ///
-    /// The two boundaries deliberately differ:
-    ///
-    /// - At the **C++ boundary** `charge` is an *optional* per-atom column.
-    ///   `cpu::from_molpy` allocates it either way and zero-fills it when the
-    ///   molpy Frame did not carry it, because a C++ caller that hands over a
-    ///   frame with no charges is stating a neutral system on purpose.
-    /// - At the **Python boundary** that same silence is the common mistake:
-    ///   an all-zero charge column and a forgotten charge column produce
-    ///   identical, plausible-looking output (energy finite, forces finite,
-    ///   electrostatics simply absent), and by the time `from_molpy` has run
-    ///   the difference is gone. So the binding checks the molpy Frame — the
-    ///   last place where absence is still visible — and throws with a how-to
-    ///   instead of running a Coulomb model on charges nobody supplied.
-    ///
-    /// Intentional zeros stay expressible: insert an explicit zero `charge`
-    /// column and the check passes.
+    /// At the C++ boundary `charge` is an optional per-atom column: `cpu::from_molpy` zero-fills
+    /// it when the molpy Frame has none, and a missing column then looks like a neutral system. The
+    /// molpy Frame is the last place where the absence is visible, so the binding refuses it here.
+    /// An explicit zero `charge` column passes.
     ///
     /// @param frame Borrowed molpy Frame about to be advanced.
     /// @throws std::runtime_error for missing charge or electrode type inputs.
@@ -1221,7 +1207,8 @@ void bind_md(nb::module_& m)
         .def_prop_ro("neutrality_residual", &Joint::neutrality_residual)
         .def_prop_ro("charge_residual", &Joint::charge_residual)
         .def_prop_ro("dipole_residual", &Joint::dipole_residual)
-        .def_prop_ro("last_mu", &Joint::last_mu)
+        .def_prop_ro("last_mu", &Joint::last_mu,
+                     "Induced dipoles [e·Å] of the last solve, packed xyz in ascending order of the atom tags.")
         .def_prop_ro("charging_work", &Joint::charging_work)
         .def_prop_ro("last_joint_iters", &Joint::last_joint_iters)
         .def_prop_ro("last_joint_converged", &Joint::last_joint_converged)
@@ -1882,8 +1869,7 @@ void bind_md(nb::module_& m)
         .def(
             "set_integrator",
             [](MdHandle& self, const ATV::md::NvtSllodSpec& p) {
-                self.set_nvt_sllod_(
-                    cpu::md::NvtSllod{p.temperature_K, p.tau_fs, p.dt_fs, p.rate_per_fs, p.direction, p.tchain});
+                self.set_nvt_sllod_(cpu::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain});
             },
             nb::arg("comp"), "NVT SLLOD. Not mirrored into the MPI task payload.")
         .def("set_deform", &MdHandle::set_deform, nb::arg("mode"), nb::arg("rate"), nb::arg("dt"), nb::arg("axis") = 0)
@@ -2073,7 +2059,7 @@ void bind_md(nb::module_& m)
     md.def(
           "set_neighbor",
           [](MdHandle& self, const cpu::task::NeighborListParams& p) {
-              self.set_categorical("set_neighbor", p, cpu::md::NeighborList<>{p.cutoff, p.skin});
+              self.set_categorical("set_neighbor", p, cpu::NeighborList<>{p.cutoff, p.skin});
           },
           nb::arg("comp"), "Set the neighbor list.")
         .def("set_thermo", &MdHandle::set_thermo, nb::arg("every"), nb::arg("keywords") = std::vector<std::string>{},
@@ -2194,7 +2180,7 @@ void bind_md(nb::module_& m)
         .def(
             "add_neighbor_list",
             [](MdPhaseBuilder& self, const cpu::task::NeighborListParams& p, int order) -> MdPhaseBuilder& {
-                self.handle->add_on_phase(p, cpu::md::NeighborList<>{p.cutoff, p.skin}, MDBinding{self.phase, order});
+                self.handle->add_on_phase(p, cpu::NeighborList<>{p.cutoff, p.skin}, MDBinding{self.phase, order});
                 return self;
             },
             nb::arg("comp"), nb::arg("order") = 0, nb::rv_policy::reference)

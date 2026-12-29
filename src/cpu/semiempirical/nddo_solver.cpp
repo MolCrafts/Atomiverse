@@ -130,7 +130,7 @@ void NDDOSolver::build(const cpu::Frame& reference)
     scf_delta_ = std::numeric_limits<double>::infinity();
     scf_energy_delta_ = std::numeric_limits<double>::infinity();
     result_.iterations = 0;
-    result_.electronic_energy_hartree = 0.0;
+    result_.energy_ha = 0.0;
     result_.total_energy_ev = 0.0;
     result_.heat_of_formation_kcal_mol = 0.0;
     result_.mulliken_charges.assign(static_cast<std::size_t>(n_atoms_), 0.0);
@@ -427,7 +427,7 @@ void NDDOSolver::scf_check()
 
     result_.iterations = scf_iter_;
     result_.total_energy_ev = total_ev;
-    result_.electronic_energy_hartree = total_ev * units::kEvInHartree;
+    result_.energy_ha = total_ev * units::kEvInHartree;
     atomic_charges_from_packed_density(system_, scf_density_, result_.mulliken_charges);
     scf_energy_delta_ = energy_delta;
     if (scf_delta_ <= density_tol() && energy_delta <= energy_tol())

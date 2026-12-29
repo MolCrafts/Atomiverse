@@ -20,7 +20,6 @@
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/casscf_gradient.h"
-#include "atomiverse/cpu/scf/internal/ccsd_gradient.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 #include "atomiverse/cpu/scf/internal/cvs_eom_ip.h"
@@ -839,7 +838,7 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap, cpu::Co
     loop_->criterion.set_tolerance(tol());
     if (nested)
     {
-        const int executed = cpu::Driver<ATV::mc::Phase>::run_nested(*nested, frame, cap);
+        const auto executed = static_cast<int>(cpu::Driver<ATV::mc::Phase>::run_nested(*nested, frame, cap));
         return finish(frame, executed, cap, write, prior);
     }
     this->setup_pass(frame);
@@ -893,7 +892,7 @@ CASSCFResult CASSCF<Method>::calc_energy(const Frame& frame)
 }
 
 template <typename Method>
-int CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::CASSCF: nested run has no Runtime");
@@ -902,7 +901,7 @@ int CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int 
         throw std::invalid_argument("CASSCF: nested forces are unsupported. "
                                     "Call standalone forces(frame).");
     }
-    const int cap = budget > 0 ? budget : max_iter();
+    const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter();
     solve(frame, Write::Accumulate, cap, &ctx);
     return executed_;
 }
@@ -1104,7 +1103,7 @@ CCSDResult CCSD<Method>::solve_amplitudes(Frame& frame, Write write, const Prior
     typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
     if (nested)
     {
-        const int executed = cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap);
+        const auto executed = static_cast<int>(cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap));
         return finish(frame, executed, cap, write, prior);
     }
     return walk_amplitudes(frame, write, prior, cap);
@@ -1161,6 +1160,46 @@ CCSDResult CCSD<Method>::calc_energy(const Frame& frame)
 }
 
 template <typename Method>
+xt::xtensor<double, 2> CCSD<Method>::differentiate_(const Frame& frame) const
+    requires std::is_same_v<Method, RHF>
+{
+    constexpr double step_bohr = 1e-4;
+    constexpr double step = step_bohr * units::kBohrInAngstrom;
+    const RHF& reference = *mf_;
+    Frame displaced(frame);
+    const auto energy = [&] {
+        // A fresh solver per geometry leaves the reference state alone.
+        RHF rhf{reference.basis(), reference.charge()};
+        rhf.copy_settings_(reference);
+        const auto residual = reference.residual_;
+        rhf.set_convergence(std::min(reference.tol(), 1e-12), residual, reference.density_tol());
+        rhf.set_max_iter(std::max(reference.max_iter(), 200));
+        rhf.set_compute_force(false);
+        CCSD<RHF> ccsd{rhf};
+        ccsd.set_convergence(std::min(tol(), 1e-10));
+        ccsd.set_max_iter(std::max(max_iter(), 100));
+        ccsd.set_diis(diis_history());
+        return ccsd.calc_energy(displaced).e_tot;
+    };
+    const auto n_atoms = static_cast<std::size_t>(frame.nlocal());
+    xt::xtensor<double, 2> gradient = xt::zeros<double>({n_atoms, std::size_t{3}});
+    for (std::size_t atom = 0; atom < n_atoms; ++atom)
+    {
+        std::size_t axis = 0;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const double center = frame.span(key)[atom];
+            displaced.span(key)[atom] = center + step;
+            const double plus = energy();
+            displaced.span(key)[atom] = center - step;
+            gradient(atom, axis++) = (plus - energy()) / (2.0 * step_bohr);
+            displaced.span(key)[atom] = center;
+        }
+    }
+    return gradient;
+}
+
+template <typename Method>
 GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Context* nested)
 {
     Method& mf = *mf_;
@@ -1182,13 +1221,26 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Cont
                                     "gradients are not implemented — "
                                     "set frozen=0");
     }
+    if (!mf.point_charges().empty())
+        throw std::invalid_argument("CCSD::calc_forces: the forces on point charges are not implemented");
+    if (mf.solvent_eps_ > 0 || mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd())
+    {
+        throw std::invalid_argument("CCSD::calc_forces: supports neither a continuum solvent, a MOM reference nor an "
+                                    "orbital propagator");
+    }
     const PriorEnergy prior = capture(frame);
     drive_converged(mf, frame, nullptr, "CCSD::calc_forces");
     mf.materialize_eri_();
-    const CCSDResult corr = solve_amplitudes(frame, Write::None, prior, max_iter(), nested);
-    GradientResult gr =
-        internal::ccsd_analytic_forces(frame, mf.integral_view_(), mf.determinant(), mf.energy(), corr.e_corr);
-    internal::add_dispersion_forces(frame, mf.dispersion(), gr);
+    const CCSDResult ccsd = solve_amplitudes(frame, Write::None, prior, max_iter(), nested);
+    GradientResult gr;
+    if constexpr (std::is_same_v<Method, RHF>)
+    {
+        gr = GradientResult{FromHartreeBohr{}, differentiate_(frame), ccsd.e_tot};
+    }
+    else
+    {
+        throw std::invalid_argument("CCSD::calc_forces: use RHF");
+    }
     mf.last_grad_ = gr;
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
@@ -1222,7 +1274,7 @@ GradientResult CCSD<Method>::calc_forces(Frame& frame)
 }
 
 template <typename Method>
-int CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
@@ -1247,7 +1299,7 @@ int CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int bu
     using ReferenceFrame = std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
     drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr, "CCSD::calc_energy");
     mf.materialize_eri_();
-    const int cap = budget > 0 ? budget : max_iter();
+    const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter();
     solve_amplitudes(frame, Write::Accumulate, prior, cap, &ctx);
     return executed_;
 }
@@ -1564,7 +1616,7 @@ CC2Result CC2<Method>::solve(Frame& frame, Write write, int cap, cpu::Context* n
     typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
     if (nested)
     {
-        const int executed = cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap);
+        const auto executed = static_cast<int>(cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap));
         return finish(frame, executed, cap, write, prior);
     }
     return walk_amplitudes(frame, write, prior, cap);
@@ -1612,7 +1664,7 @@ CC2Result CC2<Method>::calc_energy(const Frame& frame)
 }
 
 template <typename Method>
-int CC2<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt CC2<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::CC2: nested run has no Runtime");
@@ -1621,7 +1673,7 @@ int CC2<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int bud
         throw std::invalid_argument("CC2: nuclear forces are not implemented — this method "
                                     "provides energy only");
     }
-    const int cap = budget > 0 ? budget : max_iter();
+    const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter();
     solve(frame, Write::Accumulate, cap, &ctx);
     return executed_;
 }

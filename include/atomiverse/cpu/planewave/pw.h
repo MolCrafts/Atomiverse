@@ -4,12 +4,9 @@
 /// Pseudopotential, cutoff, k-mesh, functional and the dispersion term are
 /// constructor arguments; the `set_*` functions of `PWParameters` tune the
 /// SCF. Frame is the only I/O.
-/// Self-consistency is a **Driver loop**: `PW` derives
-/// `cpu::Driver<ATV::pw::Phase>`. All product SCF paths (restricted
-/// fixed-occupation, collinear fixed-occupation, restricted metallic
-/// smearing, collinear + metallic smearing) are owned as stages
-/// (`veff → diagonalize → density → mix → check`) with path-local StepFns.
-/// Workflow entry: mount it with `outer.on(phase).add(pw)` or call
+/// Self-consistency is a Driver loop: `PW` derives from `cpu::Driver<ATV::pw::Phase>`, and the SCF
+/// runs the stages `veff → diagonalize → density → mix → check` for fixed occupations and metallic
+/// smearing, restricted or collinear. Mount it with `outer.on(phase).add(pw)` or call
 /// `build`/`calc_energy` directly.
 ///
 /// @code
@@ -41,6 +38,7 @@
 #include "atomiverse/cpu/planewave/stages/mix_stage.h"
 #include "atomiverse/cpu/planewave/stages/pw_converged.h"
 #include "atomiverse/cpu/planewave/stages/veff_stage.h"
+#include "atomiverse/electronic/energy_result.h"
 
 namespace ATV::cpu::pw
 {
@@ -65,12 +63,9 @@ class DensityBuilder;
 } // namespace internal
 
 /// @brief Result of a plane-wave DFT total energy calculation.
-struct PWResult
+struct PWResult : ATV::electronic::EnergyResult
 {
-    double energy = 0;      ///< Total energy [Ry], dispersion included.
-    double energy_ha = 0;   ///< Total energy [Hartree].
-    bool converged = false; ///< Whether SCF converged within max_iter.
-    int iterations = 0;     ///< Actual SCF iterations taken.
+    double energy = 0; ///< `energy_ha` in Rydberg.
     /// @brief Collinear magnetization N↑ − N↓ [electrons] after SCF.
     ///        Zero when `spin_polarized == false`. Fixed occupations set this
     ///        exactly to `multiplicity - 1`. With metallic smearing it is the
@@ -256,7 +251,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @return SCF iterations.
     /// @throws std::runtime_error when the SCF does not converge within
     ///         `max_iter`; nothing is added to the frame.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
     /// @brief Detach from the parent Runtime.
     /// @param rt Parent Runtime.
     void destroy_on(cpu::Runtime& rt) override;
@@ -340,9 +335,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
 /// Central differences of the SCF total energy in each Cartesian coordinate:
 /// \(F_{i\alpha} = -[E(R_{i\alpha}+h) - E(R_{i\alpha}-h)] / 2h\), with \(E\)
 /// converted from the solver's Ry to eV by `rounded_units::rydberg_to_ev` so the
-/// result is in the engine's eV/Å. That is \(6N\) full SCF solves for \(N\)
-/// atoms, so this is the correctness oracle for `PW::calc_forces`, never
-/// the production path.
+/// result is in the engine's eV/Å. That is \(6N\) full SCF solves for \(N\) atoms: a check of
+/// `PW::calc_forces`, not a production path.
 ///
 /// @param frame  Geometry [Å]; not mutated (each solve runs on a displaced
 ///               copy).

@@ -46,9 +46,8 @@
 /// is also molpy's `ix/iy/iz` dtype, so the molpy boundary copies images with
 /// no narrowing.
 ///
-/// Atomiverse defaults to BIGBIG (64-bit IDs) to preserve the legacy
-/// always-int64 tag width — a byte-identical default; SMALLBIG (32-bit IDs, the
-/// default) is the memory-saving opt-in.
+/// Atomiverse defaults to BIGBIG (64-bit IDs); SMALLBIG (32-bit IDs) is the
+/// memory-saving opt-in.
 ///
 /// Configure at build time with `-DATV_REAL_STORAGE=float|double`,
 /// `-DATV_REAL_WORK=float|double`, and `-DATV_ID_SIZE=smallbig|bigbig`
@@ -103,7 +102,7 @@ using ImageInt = std::int32_t;
 #ifdef ATV_ID_BIGBIG
 /// @brief Global atom / molecule ID type, 64-bit under BIGBIG.
 using TagInt = std::int64_t;
-#else // ATV_ID_SMALLBIG (default)
+#else // SMALLBIG
 /// @brief Global atom / molecule ID type, 32-bit under SMALLBIG.
 using TagInt = std::int32_t;
 #endif

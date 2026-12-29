@@ -15,8 +15,7 @@
 /// Free-atom α, M1–M3 from in-tree `basis_data/xdm_tables.h`. Default damping
 /// is that of norm-conserving PBE (a1=0.4283, a2=2.4690 Å). Periodic lattice
 /// sums are pure real-space (orthorhombic) out to `rcut_bohr` via
-/// `pair_image_counts`. Density-dependent Hirshfeld / BR hole moments are out
-/// of scope (foothold).
+/// `pair_image_counts`. Density-dependent Hirshfeld / BR hole moments are not supported.
 #pragma once
 
 #include <array>

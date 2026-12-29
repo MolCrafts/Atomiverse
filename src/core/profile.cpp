@@ -199,9 +199,10 @@ SiteId Profile::register_site(ProfileKey key, const void* instance)
     // Sites of other instances under the same key carry "#<ordinal>"; the
     // first instance keeps the bare name.
     std::uint16_t instances = 0;
+    SiteId freed = kNoSite;
     for (std::size_t i = 0; i < sites_.size(); ++i)
     {
-        const Site& s = sites_[i];
+        Site& s = sites_[i];
         if (is_scope(static_cast<SiteId>(i)) || s.key.node != key.node || s.key.phase != key.phase ||
             s.key.category != key.category)
             continue;
@@ -210,8 +211,19 @@ SiteId Profile::register_site(ProfileKey key, const void* instance)
         if (base != key.component)
             continue;
         if (s.instance == instance)
+        {
+            s.released = false;
             return static_cast<SiteId>(i);
+        }
+        if (s.released && freed == kNoSite)
+            freed = static_cast<SiteId>(i);
         ++instances;
+    }
+    if (freed != kNoSite)
+    {
+        sites_[freed].instance = instance;
+        sites_[freed].released = false;
+        return freed;
     }
     if (sites_.size() >= kMaxSites)
         throw std::length_error("Profile: more than " + std::to_string(kMaxSites) + " sites (" + key.path() + ")");
@@ -223,6 +235,15 @@ SiteId Profile::register_site(ProfileKey key, const void* instance)
     site.key = std::move(key);
     sites_.push_back(std::move(site));
     return static_cast<SiteId>(sites_.size() - 1);
+}
+
+void Profile::release(const void* instance) noexcept
+{
+    for (Site& site : sites_)
+    {
+        if (instance != nullptr && site.instance == instance)
+            site.released = true;
+    }
 }
 
 void Profile::record(SiteId site, double seconds) noexcept

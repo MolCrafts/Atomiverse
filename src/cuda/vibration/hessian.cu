@@ -38,19 +38,20 @@ namespace
 using ATV::vib::Phase;
 constexpr double h = cpu::vib::kHessianStepAngstrom;
 
-__global__ void displace(Frame::Atoms a, const double* ref, int n, int step)
+__global__ void displace(Frame::Atoms a, const double* ref, int n, BigInt step)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (3 * i >= n)
         return;
-    int axis = step / 2 - 3 * i;
+    auto axis = step / 2 - 3 * i;
     double delta = step % 2 ? -h : h;
     store_position(a.x, a.x_corr, i, ref[3 * i] + (axis == 0 ? delta : 0));
     store_position(a.y, a.y_corr, i, ref[3 * i + 1] + (axis == 1 ? delta : 0));
     store_position(a.z, a.z_corr, i, ref[3 * i + 2] + (axis == 2 ? delta : 0));
 }
 
-__global__ void difference(Frame::Atoms a, ForceFault* fault, const long long* clock, int n, int step, double* matrix)
+__global__ void difference(Frame::Atoms a, ForceFault* fault, const long long* clock, int n, BigInt step,
+                           double* matrix)
 {
     if (!forces_consumable(fault, a.tag, clock, step))
         return;
@@ -404,7 +405,7 @@ struct Hessian::Pass final : Component
         int blocks = grid_size(n / 3);
         if (ctx.at(Phase::displace))
         {
-            displace<<<blocks, kDefaultBlock, 0, ws->stream>>>(ctx.frame.atoms, ws->ref, n, static_cast<int>(ctx.step));
+            displace<<<blocks, kDefaultBlock, 0, ws->stream>>>(ctx.frame.atoms, ws->ref, n, ctx.step);
         }
         else
         {
@@ -413,8 +414,7 @@ struct Hessian::Pass final : Component
             if (ctx.step == 2 * n)
                 return;
             difference<<<blocks, kDefaultBlock, 0, ws->stream>>>(ctx.frame.atoms, ctx.frame.force_fault,
-                                                                 ctx.runtime.device_step, n, static_cast<int>(ctx.step),
-                                                                 ws->matrix);
+                                                                 ctx.runtime.device_step, n, ctx.step, ws->matrix);
         }
         ATV_CUDA_CHECK(cudaGetLastError());
     }

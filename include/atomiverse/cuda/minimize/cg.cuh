@@ -2,43 +2,35 @@
 /// @brief cuda::minimizer::CG — Polak-Ribière+ or Fletcher–Reeves conjugate-gradient
 ///        Optimizer component.
 ///
-/// CUDA mirror of `cpu::minimizer::CG`: a hot-swappable alternative to
-/// `cuda::minimizer::LBFGS` / `SteepestDescent` inside
-/// `cuda::minimizer::Minimize`. Same outer contract as the CPU class —
-/// binds `search_direction` (computes and applies the step) and
-/// `convergence_check` (PUBLISHES its metrics into `ctx.runtime.loop.metrics`;
-/// a `cuda::Criterion` judges them — the component decides nothing).
+/// CUDA mirror of `cpu::minimizer::CG`: an alternative to `cuda::minimizer::LBFGS` /
+/// `SteepestDescent` inside `cuda::minimizer::Minimize`. Binds `search_direction`, `line_search` (picks
+/// the step and moves) and `convergence_check`, which publishes its metrics into
+/// `ctx.runtime.loop.metrics` for the `cuda::Criterion`.
 ///
 /// Default algorithm (Polak-Ribière+):
 ///   d_0 = -g_0
 ///   For k ≥ 1:
 ///     β = max(0, (g_k · (g_k − g_{k−1})) / (g_{k−1} · g_{k−1}))
 ///     d_k = -g_k + β · d_{k−1}
-///   x_{k+1} = x_k + α · d_k
+///   x_{k+1} = x_k + α · d_k with α from the line search
 ///
-/// Fletcher–Reeves uses β = ‖g_k‖² / ‖g_{k−1}‖² and restarts with
+/// Fletcher–Reeves uses β = ‖g_k‖² / ‖g_{k−1}‖². Both restart with
 /// β = 0 for zero denominator or a non-descent direction.
 ///
-/// Execution-model classification: the `search_direction` phase is
-/// **GPU-pure compute** — β is produced and consumed entirely on the
+/// Execution model: the iteration is **GPU-pure compute** — β is produced and consumed entirely on the
 /// device (a fused dot-product reduction feeds a single-thread β kernel
 /// whose result the step kernel reads by pointer, the same
-/// device-scalar chaining as `cuda::md::NoseHoover`'s scale factor).
+/// device-scalar chaining as `cuda::md::NoseHoover`'s scale factor), and the
+/// line search is a loop the device controls (`internal/line_search.cuh`).
 /// The shared `ConvCheck` publishes metrics for device or host policies.
 ///
-/// **Tolerances are not here.** They belong to the termination policy —
-/// `cuda::ForceConverged`, which `cuda::minimizer::Minimize` attaches by default and
-/// which the user replaces with `min.add_criterion(cuda::ForceConverged{ftol, …})`. This
-/// component measures; it does not decide. That is why it no longer carries five of its
-/// six constructor arguments, and why `CG::converged()` is gone: ask the loop
-/// (`min.converged()`), which is the thing that actually knows.
+/// The tolerances belong to the criterion: `cuda::ForceConverged` by default, replaced with
+/// `min.add_criterion(cuda::ForceConverged{ftol, …})`. Ask the loop for the verdict
+/// (`min.converged()`).
 ///
-/// @note Like its CPU mirror, CG applies a FIXED step `x += α₀·d` with
-/// no per-atom displacement cap (`LBFGS` caps at 0.1 Å, CG does not).
-/// α₀ must therefore be sized to the stiffness of the landscape:
-/// `α₀ · |F|_max` should stay well below the shortest interaction
-/// length scale, or the trajectory diverges. For stiff starts prefer
-/// `LBFGS` or shrink α₀.
+/// A search that finds no lower energy restarts along steepest descent. If that
+/// fails too, the atoms stay at the origin and the loop stops without
+/// convergence (`cg_line_search_failed`).
 ///
 /// References:
 ///   Polak & Ribière, ESAIM Math. Modelling Numer. Anal. 3, 35 (1969)
@@ -50,14 +42,17 @@
 
 #include "atomiverse/cuda/component/optimizer.cuh"
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "atomiverse/core/cg_formula.h"
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
+#include "atomiverse/cuda/minimize/internal/line_search.cuh"
 
 namespace ATV::cuda::minimizer
 {
@@ -72,11 +67,32 @@ class CG : public cuda::Optimizer
 {
   public:
     /// @brief Construct CG optimizer.
-    /// @param alpha0    Step size [Angstrom^2/eV] (default 0.01).
+    /// @param alpha0  Step size of `LineSearchMode::Fixed` [Angstrom^2/eV] (default 0.01).
     /// @param formula Direction recurrence (default Polak–Ribière+).
     explicit CG(double alpha0 = 0.01, ATV::minimizer::CGFormula formula = ATV::minimizer::CGFormula::PolakRibierePlus)
         : alpha0_(alpha0), formula_(formula)
     {
+        set_line_search();
+    }
+
+    /// @brief Select the line-search policy. Call before `build()`.
+    ///
+    /// `StrongWolfe` and `Armijo` search along the direction from a multiplier
+    /// of 1, with 20 force evaluations at most. `Fixed` moves by `alpha0`
+    /// without a trial or a displacement cap, so `alpha0` times the largest
+    /// force must stay well below the shortest interaction length.
+    /// @param mode      Fixed / Armijo / StrongWolfe (default StrongWolfe).
+    /// @param c1        Sufficient-decrease constant in (0,1) (default 1e-4).
+    /// @param c2        Wolfe curvature constant, c1<c2<1 (default 0.1).
+    /// @param max_step  Largest trial displacement [Å] (default 0.2).
+    /// @param min_alpha Smallest Armijo multiplier (default 1e-8).
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.1,
+                         double max_step = 0.2, double min_alpha = 1e-8)
+    {
+        ATV::minimizer::internal::require_line_search(
+            "CG", c1, mode == LineSearchMode::StrongWolfe ? std::optional(c2) : std::nullopt, max_step, min_alpha);
+        rule_ = {mode, c1, c2, max_step, min_alpha, 20};
     }
 
     /// @brief Component name.
@@ -88,17 +104,18 @@ class CG : public cuda::Optimizer
     /// @return ComponentRole::Optimizer.
     /* role via Optimizer base */
 
-    /// @brief Default bindings: search_direction + convergence_check.
+    /// @brief Default bindings: direction, line search, measurement.
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
+                ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
     }
 
     /// @brief Allocate + zero the optimizer state buffers.
     void build(const BuildContext& ctx) override;
 
-    /// @brief Dispatch the bound phase (search_direction / convergence_check).
+    /// @brief Dispatch direction, line search, or convergence measurement.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Release all device buffers.
@@ -111,9 +128,12 @@ class CG : public cuda::Optimizer
     [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
-    double alpha0_; ///< Step size [Angstrom^2/eV].
+    double alpha0_; ///< Step size of the fixed mode [Angstrom^2/eV].
 
     ATV::minimizer::CGFormula formula_;
+    internal::LineSearchRule rule_;
+    internal::LineSearch search_;
+    [[nodiscard]] bool searches_() const { return rule_.mode != LineSearchMode::Fixed; }
 
     int n_ = 0;       ///< Atom count.
     BigInt step_ = 0; ///< Optimizer step counter.
@@ -125,7 +145,7 @@ class CG : public cuda::Optimizer
     mixed_t* d_xprev_ = nullptr; ///< Pre-step positions (3N).
     mixed_t* d_gprev_ = nullptr; ///< Previous gradient (3N).
     mixed_t* d_dprev_ = nullptr; ///< Previous search direction (3N).
-    acc_t* d_pr_ = nullptr;      ///< Device {num, den, beta, g·d_prev (FR only)}.
+    acc_t* d_pr_ = nullptr;      ///< Device {num, den, beta, g·d_prev, ‖g‖²}.
 
     ConvCheck conv_;
     std::vector<ATV::minimizer::OptRecord> trace_;

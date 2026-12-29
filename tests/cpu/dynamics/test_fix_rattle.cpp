@@ -341,7 +341,7 @@ TEST(FixRattle, LaunchUpdatesImageAndRequestsNewGhostsOnCrossing)
     auto f = make_clusters();
     auto rattle = make_rattle();
     cpu::Context ctx;
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     ctx.md.pair_list = &pairs;
     rattle.build({ctx, f});
     rattle.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});

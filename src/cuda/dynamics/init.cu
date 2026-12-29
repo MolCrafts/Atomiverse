@@ -91,8 +91,7 @@ __global__ void remove_com(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, m
 /// used by the build()-time path with a single per-atom division. Cost:
 /// 3 FP64 divisions per atom (~60 cycles total on Hopper), dwarfed by the
 /// surrounding atomic-accumulate cost. Used by `ZeroMomentum::launch()`
-/// to keep the hot path GPU-pure (`docs/developer/project-contract.md ## Architecture § CUDA
-/// execution model` "launch() must be GPU-pure" rule).
+/// to keep the hot path GPU-pure.
 ///
 /// Each thread reads the 4-word scratch as broadcast — coalesced across
 /// the whole grid, served from L1 after the first warp.
@@ -255,7 +254,7 @@ void InitVelocity::launch(const LaunchContext& /*ctx*/)
 
 // ── ZeroMomentum ────────────────────────────────────────────────────
 //
-// CUDA sibling of `cpu::md::ZeroLinearMomentum`. Drops the net COM
+// CUDA sibling of `cpu::md::ZeroMomentum`. Drops the net COM
 // linear momentum every `freq` `end_of_step` invocations. Same kernels
 // as `InitVelocity::build`'s helpers (`accumulate_momentum`,
 // `remove_com` in the anonymous namespace above) — they are file-local
@@ -273,7 +272,7 @@ void ZeroMomentum::build(const BuildContext& /*ctx*/)
 
 void ZeroMomentum::launch(const LaunchContext& ctx)
 {
-    // Frequency gate matches `cpu::md::ZeroLinearMomentum`: skip every
+    // Frequency gate matches `cpu::md::ZeroMomentum`: skip every
     // step that is not a multiple of `freq_`. step counter is local so
     // a shared lvalue ZeroMomentum can be re-registered into successive
     // per-stage drivers without the gate getting confused by out-of-band
@@ -305,14 +304,7 @@ void ZeroMomentum::launch(const LaunchContext& ctx)
                                                     d_px, d_py, d_pz, d_M, frame.atoms.d_size);
 
     // 3. On-device v_cm broadcast — reads the 4-word scratch, computes
-    //    v_cm = Σmv/Σm, subtracts. No D2H, no sync — keeps launch()
-    //    GPU-pure per the docs/developer/project-contract.md "## Architecture § CUDA execution
-    //    model" contract (cuda-md-review-cleanup-03-launch-purity).
-    //    The previous host-divide + H2D-as-arg pattern was the last
-    //    `cudaStreamSynchronize` on the MD hot path; this rewrite
-    //    eliminates it. For multi-rank operation a single-GPU range
-    //    (umbrella scope decision §1) means no MPI_Allreduce is needed;
-    //    device-local sums are already the global sums.
+    //    v_cm = Σmv/Σm, subtracts. No D2H, no sync.
     remove_com_from_scratch<<<grid, block, 0, stream>>>(frame.atoms.vx, frame.atoms.vy, frame.atoms.vz, scratch,
                                                         frame.atoms.d_size, frame.force_fault);
 }

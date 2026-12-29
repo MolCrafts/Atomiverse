@@ -24,26 +24,19 @@ namespace ATV::cpu::path
 
 /// @brief Simple REMD driver: outer exchange loop + per-replica MD programs.
 ///
-/// Not a new Driver category — a method preset that owns N `cpu::md::MD`
-/// instances and a `ReplicaSet`. The constructor takes the
-/// ladder and its schedule.
+/// Owns N `cpu::md::MD` instances and a `ReplicaSet`. The constructor takes the ladder and its
+/// schedule.
 ///
-/// ## Every replica is thermostatted, and that is not optional
+/// ## Thermostat
 ///
 /// The Sugita–Okamoto exchange test
 /// `P = min(1, exp[(β_i − β_j)(U_i − U_j)])` is the Metropolis rule for
 /// swapping configurations between two systems that are each sampling the
-/// **canonical** ensemble at their own β. Replicas integrated at constant
-/// energy sample nothing of the sort: they hold whatever energy their initial
-/// velocity draw gave them, `β_i` is a label on a slot rather than a property
-/// of a distribution, and the acceptance ratio measures nothing. (Concretely,
-/// with an NVE ladder every replica of a small system drifts to the same
-/// potential energy, `(β_i − β_j)(U_i − U_j)` loses its sign structure and the
-/// exchange accepts *everything*.)
+/// **canonical** ensemble at their own β. It is meaningless for replicas at constant energy: a small
+/// system then drifts to the same potential energy in every slot and accepts every exchange.
 ///
-/// So `Remd` attaches a CSVR thermostat (Bussi–Donadio–Parrinello, *J. Chem.
-/// Phys.* **126**, 014101 (2007)) at `temperatures[i]` to replica `i` — the
-/// standard REMD choice, canonical-correct and gentle on the dynamics.
+/// `Remd` therefore attaches a CSVR thermostat (Bussi–Donadio–Parrinello, *J. Chem. Phys.* **126**,
+/// 014101 (2007)) at `temperatures[i]` to replica `i`.
 /// `set_thermostat_tau` sets its coupling time.
 class Remd
 {
@@ -53,7 +46,7 @@ class Remd
     /// @param dt Nested MD timestep [style time].
     /// @param steps_per_exchange Nested MD steps between exchanges (≥ 1).
     /// @param seed Master RNG seed.
-    explicit Remd(std::vector<double> temperatures, double dt = 1.0, int steps_per_exchange = 10,
+    explicit Remd(std::vector<double> temperatures, double dt = 1.0, BigInt steps_per_exchange = 10,
                   std::uint64_t seed = 1);
 
     /// @brief Choose the unit style of every replica program (default lj). The
@@ -74,7 +67,7 @@ class Remd
     /// @return MD timestep [style time].
     [[nodiscard]] double dt() const { return dt_; }
     /// @return MD steps between exchange rounds.
-    [[nodiscard]] int steps_per_exchange() const { return steps_per_exchange_; }
+    [[nodiscard]] BigInt steps_per_exchange() const { return steps_per_exchange_; }
     /// @return Master seed.
     [[nodiscard]] std::uint64_t seed() const { return seed_; }
     /// @return CSVR coupling time [style time].
@@ -107,7 +100,7 @@ class Remd
 
     std::vector<double> temperatures_;
     double dt_;
-    int steps_per_exchange_;
+    BigInt steps_per_exchange_;
     std::uint64_t seed_;
     double thermostat_tau_ = 100.0;
     units::UnitSystem units_ = units::UnitSystem::lj();

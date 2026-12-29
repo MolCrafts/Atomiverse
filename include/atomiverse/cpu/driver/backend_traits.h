@@ -53,7 +53,7 @@ struct backend_traits<cpu::device_tag>
     }
 
     template <typename Node>
-    static std::unique_ptr<component_type> nested_slot(std::unique_ptr<Node> owned, Node* node, int cap,
+    static std::unique_ptr<component_type> nested_slot(std::unique_ptr<Node> owned, Node* node, BigInt cap,
                                                        bool /*unused*/, bool /*unused*/)
     {
         cpu::TimestepConsumer* step = nullptr;
@@ -68,7 +68,7 @@ struct backend_traits<cpu::device_tag>
 
         struct Slot : component_type
         {
-            Slot(std::unique_ptr<Node> owned, Node* borrowed, cpu::TimestepConsumer* consumer, int cap)
+            Slot(std::unique_ptr<Node> owned, Node* borrowed, cpu::TimestepConsumer* consumer, BigInt cap)
                 : owned_node_(std::move(owned)), node_(borrowed), step_(consumer), budget_(cap)
             {
             }
@@ -114,7 +114,7 @@ struct backend_traits<cpu::device_tag>
                 ctx.frame.restore_resolution_window(cpu::ResolutionWindow{});
                 ctx.runtime.exec.forces_requested = saved_forces && ctx.forces_requested;
                 ctx.runtime.exec.stress_requested = saved_stress && ctx.stress_requested;
-                const int iterations = node_->run_nested_erased(ctx.runtime, ctx.frame, budget_);
+                const BigInt iterations = node_->run_nested_erased(ctx.runtime, ctx.frame, budget_);
                 // The nested loop's iterations (SCF cycles of an electronic
                 // node) on this slot's site, the one running now.
                 if (Profile* profile = ctx.runtime.profile)
@@ -140,7 +140,7 @@ struct backend_traits<cpu::device_tag>
             std::unique_ptr<cpu::DriverNode> owned_node_;
             Node* node_;
             cpu::TimestepConsumer* step_;
-            int budget_;
+            BigInt budget_;
         };
 
         return std::make_unique<Slot>(std::move(owned), node, step, cap);

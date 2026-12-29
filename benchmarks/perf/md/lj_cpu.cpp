@@ -381,7 +381,7 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
 
     cpu::md::MD sim;
     add_model(sim, m, md::Phase::force);
-    sim.set_neighbor(cpu::md::NeighborList<>{m.cutoff, 0.3, 1, 0, true});
+    sim.set_neighbor(cpu::NeighborList<>{m.cutoff, 0.3, 1, 0, true});
     sim.set_units(m.units);
     sim.set_integrator(cpu::md::VelocityVerlet{m.dt});
     if (s.threads() > 0)
@@ -423,7 +423,7 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
                 initial_checks(st);
             }
         }});
-        workflow.on(scf::Phase::diagonalize).add_ref(sim, 0, static_cast<int>(steps));
+        workflow.on(scf::Phase::diagonalize).add_ref(sim, 0, steps);
         if (s.threads() > 0)
             workflow.set_threads(s.threads());
         workflow.build();
@@ -476,7 +476,7 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     cpu::Evaluate eval;
     eval.set_units(m.units);
     add_model(eval, m, evaluate::Phase::evaluate);
-    eval.set_neighbor(cpu::md::NeighborList<>{m.cutoff, 0.3, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{m.cutoff, 0.3, 1, 0, true});
     eval.build();
     eval.run(fresh);
     const char* why = "fresh cpu::Evaluate at the final positions: the MD "

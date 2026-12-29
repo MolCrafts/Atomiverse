@@ -16,9 +16,7 @@
 /// that preset.
 ///
 /// Status is per loop: a nested loop's verdict lands on its own
-/// `IterationStatus` and cannot stop its parent (the bug shipped twice: LBFGS
-/// once wrote the outer `converged` unconditionally, and the first converged
-/// NEB image would have stopped the whole band).
+/// `IterationStatus` and cannot stop its parent.
 
 #include <gtest/gtest.h>
 
@@ -542,11 +540,11 @@ class PollDriver : public cpu::Driver<md::Phase>
 /// primitives: `budget` iterations, polling after the stages of each.
 struct ScfPhaseProbe : cpu::Driver<scf::Phase>
 {
-    int run(cpu::Frame& frame, int budget)
+    BigInt run(cpu::Frame& frame, BigInt budget)
     {
         setup_pass(frame);
-        int iters = 0;
-        for (int s = 0; s < budget; ++s)
+        BigInt iters = 0;
+        for (BigInt s = 0; s < budget; ++s)
         {
             mutable_outer_status().reset();
             step_once(s);
@@ -566,11 +564,11 @@ struct ScfPhaseProbe : cpu::Driver<scf::Phase>
 class OuterLoop : public cpu::Driver<md::Phase>
 {
   public:
-    int run(cpu::Frame& frame, int budget)
+    BigInt run(cpu::Frame& frame, BigInt budget)
     {
         setup_pass(frame);
-        int iters = 0;
-        for (int s = 0; s < budget; ++s)
+        BigInt iters = 0;
+        for (BigInt s = 0; s < budget; ++s)
         {
             mutable_outer_status().reset();
             step_once(s);
@@ -590,7 +588,7 @@ class OuterLoop : public cpu::Driver<md::Phase>
 class InnerLoop : public cpu::Driver<minimizer::Phase>
 {
   public:
-    int default_budget() const override { return 10; }
+    BigInt default_budget() const override { return 10; }
 
   protected:
     void validate_components() const override {}
@@ -902,9 +900,8 @@ TEST(Driver, BuildRetainsMountsAndRecompilesSamePlan)
     eval.on(evaluate::Phase::evaluate).add_ref(a);
     eval.on(evaluate::Phase::evaluate).add_ref(b);
     eval.build();
-    // 2 user probes + 4 preset-mounted infrastructure components. The halo
-    // adapters stopped being auto-mounted when Comm moved onto the Runtime
-    // (lammps-comm-brick-05), dropping the count from 7.
+    // 2 user probes + 4 preset-mounted infrastructure components. The halo is not
+    // a component: it lives on the Runtime.
     EXPECT_EQ(eval.mounted().size(), 6u);
     EXPECT_TRUE(eval.is_mounted(PluginIdentity{&a}));
     EXPECT_TRUE(eval.is_mounted(PluginIdentity{&b}));
@@ -1036,6 +1033,7 @@ TEST(Driver, BuildRejectsForceTermWithoutCurvatureSource)
 {
     cpu::Evaluate eval;
     eval.set_units("metal");
+    eval.set_neighbor(cpu::NeighborList<>{nacl_fixture::kCut});
     eval.set_evaluator(cpu::PairBorn{nacl_fixture::tosi_fumi(), nacl_fixture::kCut});
     eval.on(evaluate::Phase::evaluate).add(UndeclaredPush{}, 5);
     cpu::ConfigurationalTemperature observer;
@@ -1464,8 +1462,8 @@ TEST(Driver, SetEvaluatorAcceptsSecondCallOfSameType)
 TEST(Driver, SetNeighborAcceptsSecondCallOfSameType)
 {
     cpu::md::MD sim;
-    EXPECT_NO_THROW(sim.set_neighbor(cpu::md::NeighborList<>{6.0, 0.3}));
-    EXPECT_NO_THROW(sim.set_neighbor(cpu::md::NeighborList<>{6.0, 0.3}));
+    EXPECT_NO_THROW(sim.set_neighbor(cpu::NeighborList<>{6.0, 0.3}));
+    EXPECT_NO_THROW(sim.set_neighbor(cpu::NeighborList<>{6.0, 0.3}));
 }
 #endif
 

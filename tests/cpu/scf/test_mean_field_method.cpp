@@ -40,7 +40,7 @@ namespace
 {
 
 /// @brief XC provider that needs the density Laplacian, which the
-///        molecular grids cannot supply (τ is now supplied for meta-GGAs).
+///        molecular grids cannot supply (τ is supplied for meta-GGAs).
 class LaplacianFunctional final : public ATV::electronic::XcFunctional
 {
   public:
@@ -203,9 +203,13 @@ TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy)
         SCOPED_TRACE(method.name());
         auto frame = make_h2o();
         method.set_max_iter(2);
-        EXPECT_NO_THROW(method.calc_energy(frame));
+        const auto result = method.calc_energy(frame);
+        EXPECT_FALSE(result.converged);
         EXPECT_FALSE(method.converged());
+        EXPECT_EQ(result.iterations, 2);
         EXPECT_EQ(method.iterations(), 2);
+        EXPECT_EQ(result.energy_ha, method.energy());
+        EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), result.energy_ha * units::kHartreeInEv);
     });
 }
 

@@ -86,7 +86,7 @@ ATV_PERF_CASE(s, {"vibration.hessian-lj.cpu",
                   {"dense", "bulk-force"}})
 {
     cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
-    measure_lj<cpu::Evaluate, cpu::md::NeighborList<>, cpu::PairLJCut>(s, driver);
+    measure_lj<cpu::Evaluate, cpu::NeighborList<>, cpu::PairLJCut>(s, driver);
 }
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)

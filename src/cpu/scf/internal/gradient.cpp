@@ -121,40 +121,13 @@ void accumulate_common_gradient(xt::xtensor<double, 2>& grad, const xt::xtensor<
 /// additionally contracts vsigma with d(grad_rho)/dR_A, whose nuclear
 /// derivative needs the basis-function Hessian (Term2 below).
 ///
-/// The GGA route follows the provider's Sigma ingredient declaration.
-/// The vsigma chain rule is functional-agnostic given the
-/// `vsigma_*` arrays returned by `XcFunctional::evaluate`, so the B3LYP B88 / LYP
-/// and PBE0 0.75*PBE-X semi-local exchange-correlation pieces flow through
-/// unchanged — only the exact-exchange admixture (handled in the two-electron
-/// gradient, not here) distinguishes a hybrid from the pure GGA.
+/// The GGA route follows the provider's Sigma ingredient declaration. The chain rule uses the
+/// `vsigma_*` arrays of `XcFunctional::evaluate` for every functional; exact exchange is handled in
+/// the two-electron gradient.
 ///
-/// @par Diagnosed defect (spec phase1-productization-02-ks-dshell-gradient)
-/// The KS gradient was wrong by ~4 orders of magnitude. The defect was NOT in
-/// the d-shell polynomial-lowering term — the `poly_grad`/`poly_hess` tables in
-/// `basis_eval.h` are FD-verified correct (`test_basis_eval_dshell`), and it
-/// was not l-dependent at all. Two independent root causes were found, both
-/// restricted-KS-wide; they only surfaced on d-bearing bases because the sole
-/// restricted-KS gradient exercise (`default_config`) happened to use one:
-///
-///  1. **Spin-density convention.** The XC functional is spin-resolved and
-///     must be fed the per-spin factor-1 densities (restricted:
-///     `rho_alpha = rho_beta = rho_total/2`). The old result bag stored the
-///     factor-2 total density in its alpha slot for restricted runs and this
-///     gradient assembly once fed it unhalved into the density build, so
-///     `vrho`/`vsigma` were evaluated at twice the density — the dominant
-///     ~24 eV/Å error. `SlaterDeterminant::density(Spin)` returns the
-///     per-spin factor-1 density in BOTH spin treatments, which is exactly
-///     what this assembly needs — no scale factor remains.
-///
-///  2. **GGA XC-potential factor of 2.** The GGA contribution to the XC
-///     potential matrix in `xc_grid_engine.h` carried a spurious `* 2.0`,
-///     so the SCF converged at a density where `Vxc != dE_xc/dP`. The
-///     analytic nuclear gradient relies on the variational identity
-///     `dE/dP = 0` (occ-virt) to drop the density-relaxation terms; with an
-///     inconsistent `Vxc` that cancellation failed, leaving a residual
-///     ~0.15 eV/Å on the KS gradient even after fix (1). Fixed in
-///     `xc_grid_engine.h` (the `ga_d`/`gb_d` coefficients). LSDA was never
-///     affected (no `vsigma`), which is how the GGA-only nature was isolated.
+/// `SlaterDeterminant::density(Spin)` gives the per-spin factor-1 density in both spin treatments
+/// (restricted: `rho_alpha = rho_beta = rho_total/2`), as the spin-resolved functional needs it. The
+/// gradient drops the density relaxation by `dE/dP = 0`, so `Vxc` of the SCF must equal `dE_xc/dP`.
 ///
 /// @param grad_out      [natm,3] gradient accumulator, units Hartree/Bohr.
 /// @param integrals     Integral pack at the current geometry.
@@ -591,10 +564,8 @@ GradientResult ScfGradient::compute(const Frame& frame, const internal::Integral
         Pb = det.density(SlaterDeterminant::Spin::beta);
     }
 
-    // Row-major copies of the MO coefficients for accumulate_W (restricted
-    // determinants answer the beta query with the alpha channel, matching
-    // the old C_beta == C_alpha convention). Generalized: C_a is the 2n×N_mo
-    // spinor coefficient matrix.
+    // Row-major copies of the MO coefficients for accumulate_W (restricted determinants answer the beta
+    // query with the alpha channel). Generalized: C_a is the 2n×N_mo spinor coefficient matrix.
     using Spin = SlaterDeterminant::Spin;
     const xt::xtensor<double, 2> C_a = det.coefficients(Spin::alpha);
     const xt::xtensor<double, 2> C_b = det.coefficients(Spin::beta);
@@ -828,10 +799,9 @@ void add_ecp_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView
 }
 
 // ── Point-charge embedding (QM/MM) gradient ──────────────────────────
-// Analytic both legs (esmm-qmmm-01):
+// Analytic both legs:
 //   QM nuclei: Tr[P·dV/dR_A] + classical nucleus–MM Coulomb
 //   MM sites:  Tr[P·dV/dR_C] + classical (third law) + optional MM–MM
-// No central-difference core_matrix rebuild.
 /// @return The gradient on the MM sites.
 xt::xtensor<double, 2> add_embedding_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
                                               const xt::xtensor<double, 2>& P)

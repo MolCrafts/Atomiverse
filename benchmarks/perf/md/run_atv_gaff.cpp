@@ -1,7 +1,7 @@
 /// @file benchmarks/perf/md/run_atv_gaff.cpp
-/// @brief MPI GAFF MD timing bench vs LAMMPS paper config.
+/// @brief MPI timing of GAFF MD.
 ///
-/// Aligns with figures/flexible (Gudla–Zhang) / ref_lammps packmol_n100:
+/// The defaults are the following LAMMPS settings:
 ///   units real (the run is `units real`: kcal/mol, Å, fs, atm, K)
 ///   atom_style full, special_bonds amber
 ///   pair_style lj/cut/coul/long 10 10  (fused PairLJCutCoulLong)
@@ -78,8 +78,8 @@ struct Args
     std::string data = "/home/jicli594/work/molpack-paper/figures/relaxation/"
                        "ref_lammps/runs/packmol_n100_r2/melt/melt.data";
     std::string ff; // coefficient file; empty → built-in PEO tables
-    int warmup = 50;
-    int steps = 500;
+    BigInt warmup = 50;
+    BigInt steps = 500;
     double cutoff = 10.0;         // overridden by --ff pair_style cutoff
     double accuracy = 1.0e-4;     // overridden by --ff kspace_style accuracy
     double alpha = -1.0;          // <0 → LAMMPS PPPM::init (pppm_from_accuracy)
@@ -125,9 +125,9 @@ Args parse(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--ff"))
             a.ff = next("--ff");
         else if (!std::strcmp(argv[i], "--steps"))
-            a.steps = std::atoi(next("--steps"));
+            a.steps = std::atoll(next("--steps"));
         else if (!std::strcmp(argv[i], "--warmup"))
-            a.warmup = std::atoi(next("--warmup"));
+            a.warmup = std::atoll(next("--warmup"));
         else if (!std::strcmp(argv[i], "--cutoff"))
             a.cutoff = std::atof(next("--cutoff"));
         else if (!std::strcmp(argv[i], "--accuracy"))
@@ -229,9 +229,10 @@ int main(int argc, char** argv)
     if (rank == 0)
     {
         std::printf("[atv] ranks=%d OMP_NUM_THREADS=%s atoms=%d L=%.3f cut=%.1f "
-                    "acc=%.1e steps=%d warmup=%d\n",
+                    "acc=%.1e steps=%lld warmup=%lld\n",
                     nrank, std::getenv("OMP_NUM_THREADS") ? std::getenv("OMP_NUM_THREADS") : "1", n_atoms,
-                    frame.box.length(0), args.cutoff, args.accuracy, args.steps, args.warmup);
+                    frame.box.length(0), args.cutoff, args.accuracy, static_cast<long long>(args.steps),
+                    static_cast<long long>(args.warmup));
         std::printf("[atv] data=%s\n", args.data.c_str());
     }
 
@@ -404,7 +405,7 @@ int main(int argc, char** argv)
         const double skin = 2.0;
         cpu::Evaluate eval;
         eval.set_units("real");
-        eval.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
+        eval.set_neighbor(cpu::NeighborList<>{cutoff, skin});
         install(eval);
         eval.build();
         eval.run(frame);
@@ -425,12 +426,8 @@ int main(int argc, char** argv)
         // sqrt at the end (the max of the squares is the square of the max);
         // `fnorm` reduces the sum of squares with SUM, then takes the sqrt.
         //
-        // The reverse halo this relies on is `ctx.md.comm` (Evaluate
-        // linear wrap) plus `md::mpi::Reduce` on the evaluate slot.
-        // Before that wrap this branch ran
-        // with ZERO ghost atoms at np > 1 and every quantity here silently
-        // lost its cross-rank part (MIL0PEGM18 24k: E = 1684.070 eV at np=1
-        // vs 1241.720 eV at np=8); `widebox_parity.sh` is what reports it.
+        // The reverse halo is `ctx.md.comm` (the linear step of Evaluate) plus `md::mpi::Reduce`
+        // on the evaluate slot.
         {
             const AccReal* fx = frame.span(kAtom_fx);
             const AccReal* fy = frame.span(kAtom_fy);
@@ -517,8 +514,8 @@ int main(int argc, char** argv)
     // Match paper in.workflow: neighbor 2.0 bin; neigh_modify delay 0 every 1
     // check yes. atom_modify sort: LAMMPS default nfreq=1000 (paper does not
     // set sort 1); every-reneighbor sort thrash-rebuilds BondedTupleCache.
-    auto list = cpu::md::NeighborList<>{cutoff, /*skin=*/2.0, /*every=*/1,
-                                        /*delay=*/0, /*check=*/true};
+    auto list = cpu::NeighborList<>{cutoff, /*skin=*/2.0, /*every=*/1,
+                                    /*delay=*/0, /*check=*/true};
     list.set_atom_sort(/*nfreq=*/1000);
     sim.set_neighbor(std::move(list));
     install(sim);
@@ -643,7 +640,7 @@ int main(int argc, char** argv)
 
     if (rank == 0)
     {
-        const double steps_s = args.steps / wall;
+        const double steps_s = static_cast<double>(args.steps) / wall;
         const double matom = static_cast<double>(n_atoms) * steps_s / 1e6;
         const double ns_day = steps_s * args.dt * 1e-6 * 86400.0;
         std::printf("[atv] PERFORMANCE  wall=%.4f s  steps/s=%.3f  "

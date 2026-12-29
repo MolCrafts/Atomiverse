@@ -1,17 +1,10 @@
 /// @file python/src/bindings/bind_pw.cpp
 /// @brief Plane-wave DFT bindings for the native PW methods.
 ///
-/// **Plane-wave DFT** solves the Kohn-Sham equations of density-functional
-/// theory — the one-electron eigenvalue problem whose orbitals reproduce the
-/// interacting system's electron density — in a basis of plane waves
-/// \(e^{i(k+G)r}\), the natural basis for a *periodic* system, since every
-/// plane wave already has the periodicity of the cell. That is also the
-/// binding's hardest boundary: without a cell there is no basis, so every
-/// entry point here refuses a frame with no box instead of converging on
-/// nothing and reporting NaN.
+/// The basis is defined by the cell, so every entry point refuses a frame with no box.
 ///
-/// The surface is the C++ one, member for member: construct `PW` from its
-/// identity (pseudopotentials, `ecut_ry`, `xc`, `dispersion`), tune it
+/// The surface is that of C++: construct `PW` from its identity (pseudopotentials, `ecut_ry`, `xc`,
+/// `dispersion`), tune it
 /// with the `set_*` methods, `build(frame)` once,
 /// then ask for what you need at a geometry —
 ///
@@ -38,6 +31,7 @@
 /// accumulates energy and analytic forces from that one SCF.
 
 #include "bind_modules.h"
+#include "energy_result.h"
 #include "force_array.h"
 #include "k_points.h"
 #include "molpy_frame_bridge.h"
@@ -139,16 +133,8 @@ std::string smearing_name(ATV::electronic::Smearing smearing)
 
 /// @brief Materialize a borrowed molpy.Frame and refuse a non-periodic one.
 ///
-/// A plane-wave basis is *defined* by the cell: the basis functions are the
-/// plane waves commensurate with it, and the cutoff `ecut_ry` selects them by
-/// their reciprocal-lattice length. With no cell there is no reciprocal
-/// lattice, so the run has nothing to expand in — today it would grind
-/// through its iteration budget and report a NaN energy, which is exactly the
-/// failure a user cannot diagnose.
-///
-/// The check is on the materialized Frame rather than on the molpy handle
-/// because that is where "no box at all" and "a box with zero volume" become
-/// the same, well-defined question.
+/// The plane waves are those commensurate with the cell, so without one there is no basis. The
+/// check is on the materialized Frame, where "no box" and "a box with zero volume" are the same.
 ///
 /// @param src Borrowed molpy.Frame.
 /// @return The materialized execution Frame (positions [Å], Z, cell).
@@ -649,7 +635,8 @@ void bind_pw(nb::module_& m)
             "of valence electrons. Increase ecut_ry if the basis cannot fit "
             "the SCF bands or an extra empty band on the strings.");
 
-    nb::class_<PWResult>(m, "PWResult", "Result of a plane-wave DFT calculation.")
+    bind_energy_result(m);
+    nb::class_<PWResult, ATV::electronic::EnergyResult>(m, "PWResult", "Result of a plane-wave DFT calculation.")
         .def_ro("ts_energy_ha", &PWResult::ts_energy_ha,
                 "Explicit TS correction included in the total [Ha], zero "
                 "without TS.")
@@ -660,13 +647,6 @@ void bind_pw(nb::module_& m)
             "Total energy [Ry]. With metallic smearing this is the Mermin "
             "free energy E - TS, the quantity the forces and stress are the "
             "derivatives of.")
-        .def_prop_ro(
-            "energy_ha", [](const PWResult& r) { return r.energy_ha; },
-            "The same total energy in Hartree (1 Ha = 2 Ry).")
-        .def_prop_ro(
-            "converged", [](const PWResult& r) { return r.converged; }, "Whether SCF converged within max_iter.")
-        .def_prop_ro(
-            "iterations", [](const PWResult& r) { return r.iterations; }, "Number of SCF iterations taken.")
         .def_prop_ro(
             "magnetization", [](const PWResult& r) { return r.magnetization; },
             "Collinear magnetization N_up - N_down [electrons]. Exactly 0 on "

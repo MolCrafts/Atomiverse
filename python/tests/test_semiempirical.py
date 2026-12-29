@@ -215,7 +215,10 @@ class TestContract:
 
     def test_run_writes_no_force_columns(self, make) -> None:
         frame, method = self.frame(), make()
-        method.calc_energy(frame)
+        result = method.calc_energy(frame)
+        assert isinstance(result, atv.semiempirical.EnergyResult)
+        assert result.converged and result.iterations >= 0
+        assert result.energy_ha * 27.211386245988 == pytest.approx(frame.meta["energy"], rel=1e-9)
         assert not {"fx", "fy", "fz"} & set(frame["atoms"].keys())
         other = self.frame()
         atv.single_point(other, make())
@@ -654,31 +657,44 @@ class TestImpossibleGeometry:
         assert np.isfinite(method.last_energy())
 
 
+def _make_h2_frame(length: float) -> molpy.Frame:
+    """H2 along z with bond *length* [Å]."""
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(30.0)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+    for key, column in zip("xyz", ([0.0, 0.0], [0.0, 0.0], [0.0, length]), strict=True):
+        atoms.insert(key, np.array(column))
+    frame["atoms"] = atoms
+    return frame
+
+
 @needs("ATV_BUILD_VIB")
 def test_hessian_uses_the_sto6g_overlaps_of_am1():
     """The curvature of H2 is the slope of the forces of the same method."""
-
-    def h2(length):
-        frame = molpy.Frame()
-        frame.meta["units_style"] = "electronic"
-        frame.box = molpy.Box.cube(30.0)
-        atoms = molpy.Block()
-        atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
-        for key, column in zip("xyz", ([0.0, 0.0], [0.0, 0.0], [0.0, length]), strict=True):
-            atoms.insert(key, np.array(column))
-        frame["atoms"] = atoms
-        return frame
-
     curvature = {}
     for sto6g in (False, True):
         method = atv.semiempirical.AM1(sto6g=sto6g)
         method.set_convergence(1e-11)
         driver = atv.vibration.Hessian()
         driver.set_evaluator(method)
-        curvature[sto6g] = driver.run(h2(0.74)).hessian[5, 5]
-        slope = [method.calc_forces(h2(0.74 + shift))[1, 2] for shift in (-1e-3, 1e-3)]
+        curvature[sto6g] = driver.run(_make_h2_frame(0.74)).hessian[5, 5]
+        slope = [method.calc_forces(_make_h2_frame(0.74 + shift))[1, 2] for shift in (-1e-3, 1e-3)]
         assert curvature[sto6g] == pytest.approx((slope[0] - slope[1]) / 2e-3, abs=1e-4)
     assert abs(curvature[True] - curvature[False]) > 1e-3  # eV/Å², far above the tolerance
+
+
+@needs("ATV_BUILD_VIB")
+@pytest.mark.parametrize("name", ["GFN0", "GFN1", "GFN2", "PM3"])
+def test_hessian_differentiates_the_forces_of_the_method(name) -> None:
+    method = getattr(atv.semiempirical, name)()
+    driver = atv.vibration.Hessian()
+    driver.set_evaluator(method)
+    curvature = driver.run(_make_h2_frame(0.74)).hessian[5, 5]
+    slope = [method.calc_forces(_make_h2_frame(0.74 + shift))[1, 2] for shift in (-1e-3, 1e-3)]
+    assert curvature > 1.0
+    assert curvature == pytest.approx((slope[0] - slope[1]) / 2e-3, rel=1e-4)
 
 
 class TestScfExhaustion:

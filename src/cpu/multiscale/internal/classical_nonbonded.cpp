@@ -1,6 +1,7 @@
 /// @file src/cpu/multiscale/internal/classical_nonbonded.cpp
 #include "atomiverse/cpu/multiscale/internal/classical_nonbonded.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <stdexcept>
@@ -9,6 +10,8 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/neighbor/nearest_pairs.h"
 
 namespace ATV::cpu::multiscale::internal
 {
@@ -52,22 +55,14 @@ ClassicalNonbonded::PairParam ClassicalNonbonded::lookup_(int ti, int tj) const
                                 "an explicit pair)");
 }
 
-double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows, bool forces_requested, double qqrd2e,
-                                  double force_sign) const
+ClassicalNonbonded::Energies ClassicalNonbonded::launch(const LaunchContext& ctx, const std::vector<int>& model_rows,
+                                                        bool forces_requested) const
 {
-    const int n = frame.nlocal();
-    if (n == 0)
-        return 0.0;
-
-    const int m = rows.empty() ? n : static_cast<int>(rows.size());
-    if (m < 2)
-        return 0.0;
-
+    auto& frame = ctx.frame;
+    const NearestPairs pairs(ctx, NeighborListMode::Half, cutoff_, "ONIOM low level");
     const auto type = frame.span(kAtom_type);
     const auto charge = std::as_const(frame).span(kAtom_charge);
-    const StorageReal* x = frame.span(kAtom_x);
-    const StorageReal* y = frame.span(kAtom_y);
-    const StorageReal* z = frame.span(kAtom_z);
+    const double qqrd2e = ctx.runtime.units.coulomb_constant();
     AccReal* fx = nullptr;
     AccReal* fy = nullptr;
     AccReal* fz = nullptr;
@@ -77,35 +72,28 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows, bo
         fy = frame.span(kAtom_fy);
         fz = frame.span(kAtom_fz);
     }
+    std::vector<char> in_model(frame.nlocal());
+    for (const int i : model_rows)
+        in_model[i] = 1;
 
-    double e = 0.0;
-    for (int a = 0; a < m; ++a)
+    Energies total;
+    for (int i = 0; i < frame.nlocal(); ++i)
     {
-        const int i = rows.empty() ? a : rows[a];
-        const int ti = type[i];
         const double qi = with_coulomb_ ? charge[i] : 0.0;
-        for (int b = a + 1; b < m; ++b)
-        {
-            const int j = rows.empty() ? b : rows[b];
-            const int tj = type[j];
-            double dx = x[j] - x[i];
-            double dy = y[j] - y[i];
-            double dz = z[j] - z[i];
-            frame.box.min_image(dx, dy, dz);
-            const double r2 = dx * dx + dy * dy + dz * dz;
+        pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
             if (r2 >= cutoff2_)
-                continue;
-
-            const PairParam p = lookup_(ti, tj);
+                return;
+            const PairParam p = lookup_(type[i], type[j]);
             const bool coulomb = qi != 0.0 && charge[j] != 0.0;
             if (p.eps == 0.0 && !coulomb)
-                continue;
+                return;
             if (r2 == 0.0)
             {
                 throw std::invalid_argument("ClassicalNonbonded: coincident interacting sites at rows " +
-                                            std::to_string(i) + " and " + std::to_string(j));
+                                            std::to_string(std::min(i, j)) + " and " + std::to_string(std::max(i, j)));
             }
 
+            double e = 0.0;
             double fpair = 0.0;
             if (p.eps > 0.0)
             {
@@ -126,19 +114,25 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows, bo
                 e += qq / r;
                 fpair += qq / (r2 * r);
             }
-            if (fx && fpair != 0.0)
+            total.real += e;
+            if (in_model[i] && in_model[j])
             {
-                const double s = force_sign * fpair;
-                fx[i] -= s * dx;
-                fy[i] -= s * dy;
-                fz[i] -= s * dz;
-                fx[j] += s * dx;
-                fy[j] += s * dy;
-                fz[j] += s * dz;
+                // The forces of the two sums cancel.
+                total.model += e;
+                return;
             }
-        }
+            if (fx)
+            {
+                fx[i] += fpair * dx;
+                fy[i] += fpair * dy;
+                fz[i] += fpair * dz;
+                fx[j] -= fpair * dx;
+                fy[j] -= fpair * dy;
+                fz[j] -= fpair * dz;
+            }
+        });
     }
-    return e;
+    return total;
 }
 
 } // namespace ATV::cpu::multiscale::internal

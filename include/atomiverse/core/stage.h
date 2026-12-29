@@ -63,12 +63,6 @@ namespace minimizer
 {
 
 /// @brief Phase order for one minimization iteration.
-///
-/// @note `line_search` is a reserved slot with no current binder: the
-///       built-in optimizers (LBFGS Armijo backtracking) implement their
-///       line search inline across successive driver iterations, because
-///       each trial energy needs a full `force` pass. The slot stays for
-///       future exact / dedicated line-search components.
 enum class Phase
 {
     search_direction,  ///< Compute descent direction
@@ -149,23 +143,14 @@ inline void require_output(const auto& outputs, void (*throw_missing)(const char
 
 /// @brief Self-consistent-field (SCF) iteration phases.
 ///
-/// The old NOTE here concluded there was *deliberately* no `scf::Phase`: SCF
-/// was treated as an *inner* solver behind an Evaluator component, so it carried
-/// no outer phase enum. **That conclusion is reversed.** A self-consistency loop
-/// is a staged loop with a termination criterion — exactly a Driver — so the
-/// gaussian-basis SCF iteration becomes a `cpu::Driver<scf::Phase>`, and the
-/// concrete methods (`RHF`/`UHF`/`RKS`/`UKS`) supply the components that fill its
-/// stages. `cuda::scf::RHF` is `cuda::Driver<scf::Phase>` on the same enum
-/// (device stages; nested under Evaluate/MD). GPW uses `gpw::Phase` below;
-/// plane-wave `cpu::pw::PW` uses `pw::Phase` (restricted fixed-occ path).
+/// `cpu::scf` and `cuda::scf` methods are a `Driver<scf::Phase>`: the concrete methods (`RHF`, `UHF`,
+/// `RKS`, `UKS`, …) supply the components of the stages. GPW uses `gpw::Phase` below, plane waves
+/// `pw::Phase`.
 ///
 /// The phase order reflects what runs within one self-consistent iteration:
-/// build the Fock/Hamiltonian matrix (`fock`), extrapolate it in **Fock space**
-/// via DIIS (Direct Inversion in the Iterative Subspace; `mix`) — which must
-/// precede diagonalization, matching the shipping solver (build F →
-/// DIIS-extrapolate F + level shift → diagonalize) — then
-/// diagonalize (`diagonalize`), build the new density (`density`), and test
-/// convergence (`check`). DIIS in Fock space: Pulay, *Chem. Phys. Lett.* **73**,
+/// build the Fock/Hamiltonian matrix (`fock`), extrapolate it in Fock space
+/// by DIIS and apply the level shift (`mix`), diagonalize (`diagonalize`), build the new density
+/// (`density`) and test convergence (`check`). DIIS: Pulay, *Chem. Phys. Lett.* **73**,
 /// 393 (1980); *J. Comp. Chem.* **3**, 556 (1982). `COUNT` is the sentinel for
 /// `slot_count`.
 namespace scf
@@ -394,8 +379,8 @@ enum class Phase
     displace,    ///< Apply +/-h displacement for the current coordinate (DisplaceStep).
     force,       ///< Force evaluation (user-registered evaluator runs here).
     accumulate,  ///< Central-difference Hessian-row assembly (HessianAccumulator).
-    diagonalize, ///< Symmetrization / future diagonalization (Symmetrize).
-    thermochem,  ///< Reserved — thermochemistry link; no component here.
+    diagonalize, ///< Symmetrization, mass weighting, diagonalization.
+    thermochem,  ///< Thermochemistry from the frequencies (Thermochem).
     end_of_step, ///< Per-pass observers / recorders.
     COUNT        ///< Sentinel -- total number of phases.
 };
@@ -432,11 +417,8 @@ namespace sampling
 
 /// @brief Phase order for one Monte Carlo sweep (one trial move).
 ///
-/// @note There is deliberately **no** `accept` phase. Accept/reject is not a
-///       per-phase component slot: it is an `OutcomePolicy` (`Metropolis`),
-///       asked once after the stages have run, and it decides whether the
-///       proposed state survives — not whether the loop ends. Exactly as MD's
-///       step budget is not a phase. See `cpu/driver/outcome_policy.h`.
+/// @note There is no `accept` phase: accept/reject is an `OutcomePolicy` (`Metropolis`), asked once
+///       after the stages have run. See `cpu/driver/outcome_policy.h`.
 enum class Phase
 {
     propose,     ///< Mover mutates the frame in place and records the changeset
@@ -474,19 +456,10 @@ constexpr PhaseKind kind_of(Phase phase_tag)
 /// an AND over the band, judged from the `ConvergenceMetrics::replicas_converged`
 /// fraction the driver publishes each iteration.
 ///
-/// @note **These names are deliberately generic, and that is load-bearing.**
-///       There is no `tangent` phase, no `spring` phase, and no `climb` phase —
-///       naming one would weld this phase enum to NEB, exactly the mistake the
-///       architecture exists to prevent (a *method* is never a workflow). The
-///       NEB tangent estimator (`cpu::path::NebCoupling`), the spring force and
-///       the climbing-image flip are all **components** bound at `couple`, and
-///       the band optimizer (`cpu::path::BandLBFGS`) is a component too.
-///
-///       `couple` is the slot where a replica sees its neighbours in the chain.
-///       The same slot hosts PIMD's ring-polymer spring (mathematically the very
-///       same k±1 harmonic coupling) and REMD's exchange operator, neither of
-///       which is in scope here — but both of which would have needed a new
-///       phase enum had this one been named after NEB.
+/// @note The phase names are independent of the method. The NEB tangent estimator, spring force and
+///       climbing-image flip (`cpu::path::NebCoupling`) and the ring-polymer spring of path-integral
+///       MD are components bound at `couple`, the slot where a replica sees its neighbours; the band
+///       optimizer (`cpu::path::BandLBFGS`) is a component too.
 namespace path
 {
 
@@ -527,9 +500,9 @@ constexpr PhaseKind kind_of(Phase phase_tag)
 /// @brief Closed-shell coupled-cluster amplitude iterations.
 ///
 /// `cpu::scf::CCSD` and `cpu::scf::CC2` are `cpu::Driver<cc::Phase>`. One
-/// iteration is: `update_amps` → `run_diis` → `energy`, then the residual is
+/// iteration is: amplitude update → DIIS → `energy`, then the residual is
 /// published for a Criterion. CC2 differs in the doubles residual of
-/// `update_amps`. `kind_of` returns `PhaseKind::SCF` (a self-consistency loop,
+/// the amplitude update. `kind_of` returns `PhaseKind::SCF` (a self-consistency loop,
 /// same discriminant as NDDO).
 namespace cc
 {
@@ -605,14 +578,8 @@ constexpr PhaseKind kind_of(Phase phase_tag)
 
 } // namespace mc
 
-/// @brief Phase enum → Plan slot index. **The one conversion in the codebase.**
-///
-/// A Plan is a dense array of slots, so somewhere the typed phase has to become an
-/// index. That "somewhere" is here, and nowhere else: every other site — a component
-/// asking "is this my stage?", a driver replaying a phase, a binding being declared —
-/// goes through a typed entry point that calls this. The rule is enforceable by grep,
-/// which is the point: `static_cast<int>` applied to a Phase enum anywhere else is a
-/// bug, because the Phase enums all start at 0 and an `int` cannot tell them apart.
+/// @brief Phase enum → Plan slot index. The only conversion: do not `static_cast` a Phase to int
+///        elsewhere, since all Phase enums start at 0 and an `int` cannot tell them apart.
 ///
 /// @tparam PhaseEnum One of the workflow Phase enums in this header.
 /// @param p Typed phase value.

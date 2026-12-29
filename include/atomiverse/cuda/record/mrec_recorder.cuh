@@ -7,14 +7,13 @@
 /// same constructor, cadence, columns, time axis, flush/close behaviour and
 /// the same molpy writer (`cpu::MrecWriter`). What differs is only how a
 /// frame reaches the host: the recorder is a `cuda::AsyncConsumer` of the
-/// driver's one `cuda::CaptureBuffer` (iron law 10):
+/// driver's one `cuda::CaptureBuffer`:
 ///
 /// @code
 ///   stepping thread  admit the step's capture on the host ledger — with
 ///                    space: host counters only, no device read, no wait;
 ///                    budget full: wait for a consumer to release a frame
-///                    (lossless backpressure, the sanctioned exception to
-///                    iron law 10), or throw a consumer's failure
+///                    (lossless backpressure), or throw a consumer's failure
 ///   compute stream   [graph-capturable] the step's state is frozen once into
 ///                    a pinned slot shared by every consumer due on the step
 ///   worker thread    converts the slot to a cpu::Frame (rows in tag order),

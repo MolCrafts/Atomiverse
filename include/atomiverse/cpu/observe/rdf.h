@@ -35,7 +35,7 @@ namespace ATV
 /// @code{.cpp}
 /// cpu::md::MD sim;
 /// sim.set_integrator(cpu::md::VelocityVerlet{0.001});
-/// sim.on(md::Phase::force).add(cpu::md::NeighborList{6.0}, -10);
+/// sim.on(md::Phase::force).add(cpu::NeighborList{6.0}, -10);
 /// sim.on(md::Phase::force).add(cpu::PairLJCut{0.0104, 3.4, 6.8});
 ///
 /// RDF rdf{5.5, 200, 100};  // r_max, bins, freq

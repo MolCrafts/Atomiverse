@@ -269,8 +269,7 @@ __global__ void build_ST_k_kernel(const DevPrim* __restrict__ prims, const DevBf
     const double reach = a.radius + b.radius;
     const double reach2 = reach * reach;
 
-    // Accumulators: nk is small (≤ ~64 typical); stack for nk≤16, else phase
-    // into global via atomics would be needed — foothold uses nk=2.
+    // Per-k accumulators on the stack: nk ≤ kMaxKStack.
     constexpr int kMaxKStack = 32;
     double s_re[kMaxKStack];
     double s_im[kMaxKStack];

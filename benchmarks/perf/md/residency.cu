@@ -1,6 +1,6 @@
 /// @file benchmarks/perf/md/residency.cu
 /// @brief Steady-state CUDA MD (md.residency) and the CUDA L-BFGS loop
-///        (minimize.lbfgs), the cases of the iron-law-10 residency audit
+///        (minimize.lbfgs), the cases of the device-residency audit
 ///        (docs/developer/profiling.md, Nsight).
 ///
 /// md.residency: build one MD driver for the variant, run --warmup warm-up
@@ -243,7 +243,7 @@ void write_state(std::ostream& out, const cpu::Frame& f, int rebuilds)
 /// the initial-energy check are assembled by the same code.
 struct CpuFF
 {
-    using NeighborList = cpu::md::NeighborList<>;
+    using NeighborList = cpu::NeighborList<>;
     using PairLJCut = cpu::PairLJCut;
     using PairLJCutCoulLong = cpu::PairLJCutCoulLong;
     using KSpacePME = cpu::KSpacePME;
@@ -492,6 +492,7 @@ class ForceProbe final : public cuda::Component, public cuda::minimizer::interna
     /// Force launches of the last run.
     [[nodiscard]] BigInt calls() const { return calls_; }
     [[nodiscard]] std::string name() const override { return "force_probe"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const cuda::BuildContext& /*ctx*/) override
     {
         ATV_CUDA_CHECK(cuda::device_malloc(&device_, sizeof(BigInt)));
@@ -538,8 +539,8 @@ ATV_PERF_CASE(s, {"minimize.lbfgs",
         min.set_neighbor(cuda::NeighborList{kCutoff});
         min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
         cuda::minimizer::LBFGS lbfgs{5, 0.01, 10};
-        if (line_search)
-            lbfgs.set_line_search();
+        using cuda::minimizer::LineSearchMode;
+        lbfgs.set_line_search(line_search ? LineSearchMode::Armijo : LineSearchMode::Fixed, 1e-4, 0.9, 0.1, 1e-6);
         min.set_optimizer(std::move(lbfgs));
         min.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
         min.build();

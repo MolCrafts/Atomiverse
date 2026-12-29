@@ -410,7 +410,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
 {
     const ATV::detail::ScopeExit clear_callbacks([loop = loop_.get()] { loop->clear(); });
     const bool frozen_slice = frozen_functional_admitted(spin_polarized(), smearing(), xc(), prob);
-    // The legacy device force path has no core-charge term; NLCC forces come
+    // The general device force path has no core-charge term; NLCC forces come
     // only from the closed-form slice. Strain-FD stress is energy based and
     // carries the core through every strained setup.
     if (!prob.ions.core.empty() && !frozen_slice && (forces_out || force_target))
@@ -479,8 +479,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
         n_bands = std::max({n_bands, n_occ_ceil + extra_bands(), 1});
     }
     const AccReal vol_bohr = prob.ions.vol_bohr;
-    // The prepared cell volume is
-    // stable for the whole run; the k-loop no longer touches ws at all.
+    // The cell volume is constant for the whole run.
     const AccReal omega_bohr = ws.omega;
 
     const auto smear_kind = smearing();
@@ -835,19 +834,15 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
             e_band = 0;
             for (int ik = 0; ik < n_kpts; ++ik)
             {
-                // The per-k workspace rebinding that used to live here — G-sphere,
-                // KB/atomic-wfc table copies, the T(G) refill — was rebuilding
-                // geometry that cannot change inside the SCF. It now happens once
-                // in build_kpoints(); binding is a pointer swap.
+                // The per-k tables are bound once in build_kpoints(); binding is a pointer swap.
                 solver.bind_kpoint(ik);
                 solver.solve(ws.eigenvalues, 40, cpu::pw::internal::fixed_band_solve_target(band_tol.current()),
                              iter > 0, 0);
                 solver.stash_ritz(0);
 
                 const AccReal weight = prob.mesh.kg.weights[ik];
-                // Eigenvalues are the only band-side quantity the host needs;
-                // they are already in ws (the Davidson subspace solve is a host
-                // step). No wavefunction or density array is read back.
+                // Eigenvalues are the only band-side quantity the host needs; solve() writes them
+                // to ws.
                 for (int b = 0; b < n_bands; ++b)
                     e_band += weight * ws.eigenvalues[b] * static_cast<AccReal>(2);
 
@@ -861,15 +856,15 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
             const auto s = den.reduce(static_cast<double>(vol_bohr), true);
             den.mix(iter);
 
-            // The shared logger reads ws.E_xc; every other host density-side
-            // array is stale after W2 and is deliberately never read again.
+            // The shared logger reads ws.E_xc; the other density arrays in ws are stale on the host and
+            // are not read again.
             ws.E_xc = static_cast<AccReal>(s.e_xc);
 
-            // The SHARED decomposition. `iteration_energy` itself cannot be
-            // called: its Parseval G-loop reads ws.rho_G / ws.V_*_G, which after
-            // W2 live only on the device. Its combiner half can, and does — one
-            // definition of e_one / total for both backends, so the
-            // catastrophic-cancellation term order cannot drift apart.
+            // `iteration_energy` itself cannot be called: its Parseval G-loop reads ws.rho_G /
+            // ws.V_*_G,
+            // which live only on the device. `combine_energy_terms` is the half both backends
+            // share, so the order
+            // of the terms (and their cancellation) is the same.
             const auto terms = cpu::pw::internal::combine_energy_terms(
                 e_band, static_cast<AccReal>(s.e_h), static_cast<AccReal>(s.e_xc_int), static_cast<AccReal>(s.e_loc),
                 ws.E_xc, prob.ions.ew_total);
@@ -922,8 +917,8 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
         }
         std::array<double, 6> legacy_sigma{};
         std::vector<std::array<double, 3>> legacy_force;
-        // Unsupported finite XC domain only: retain the old same-accepted-state
-        // stress then force ordering, and stage both candidates before commit.
+        // Unsupported finite XC domain only: stress first, then forces, on the same accepted state;
+        // stage both candidates before commit.
         if (stress_out)
             legacy_sigma = internal::pw_stress_from_state(frame, *this, prob.strain_reference(), den, n_alpha, n_beta);
         if (forces_out || force_target)
@@ -1062,7 +1057,7 @@ void PW::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
     }
     this->destroy_borrowed_(ctx, frame);
 }
-int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget)
+BigInt PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, BigInt budget)
 {
     require_loop_();
     if (!this->borrowed_backend_ || ctx.exec.backend != this->borrowed_backend_ || this->borrowed_frame_ != &device)
@@ -1076,7 +1071,7 @@ int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget)
     const auto occupations = prepare_(geometry, problem, ws);
     std::array<double, 6> sigma{};
     const auto publication =
-        evaluate_(geometry, problem, ws, occupations, ctx, device, budget, nullptr,
+        evaluate_(geometry, problem, ws, occupations, ctx, device, ATV::detail::iteration_cap(budget), nullptr,
                   ctx.exec.stress_requested ? &sigma : nullptr, ctx.exec.forces_requested ? &device : nullptr);
     if (!device.scalars)
         throw std::invalid_argument("cuda::pw::PW: parent Frame has no scalars");

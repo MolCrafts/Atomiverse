@@ -82,7 +82,7 @@ cpu::Frame make_lj_frame()
 /// @brief Mount the fixture's force recipe + integrator on `sim`.
 void mount_lj(cpu::md::MD& sim)
 {
-    sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(ATV::md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
 }
@@ -185,9 +185,9 @@ TEST(MrecRecorder, LaunchWritesCoordinatesSpeciesMassAndBox)
     ASSERT_EQ(mass.size(), static_cast<std::size_t>(kN));
     ASSERT_EQ(tag.size(), static_cast<std::size_t>(kN));
     // The engine sorts rows spatially; the reference frame is matched by tag.
-    const double* rx = reference.span(ATV::kAtom_x);
-    const double* ry = reference.span(ATV::kAtom_y);
-    const double* rz = reference.span(ATV::kAtom_z);
+    const StorageReal* rx = reference.span(ATV::kAtom_x);
+    const StorageReal* ry = reference.span(ATV::kAtom_y);
+    const StorageReal* rz = reference.span(ATV::kAtom_z);
     const TagInt* rtag = reference.span(ATV::kAtom_tag).data();
     for (int i = 0; i < kN; ++i)
     {
@@ -320,7 +320,7 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index, const c
     auto tag = molrs::frame_column_i32(*fr, "atoms", "tag");
     ASSERT_EQ(tag.size(), static_cast<std::size_t>(kN));
     const TagInt* rtag = ref.span(ATV::kAtom_tag).data();
-    const std::pair<const char*, const double*> cols[] = {
+    const std::pair<const char*, const StorageReal*> cols[] = {
         {"x", ref.span(ATV::kAtom_x)},   {"y", ref.span(ATV::kAtom_y)},   {"z", ref.span(ATV::kAtom_z)},
         {"vx", ref.span(ATV::kAtom_vx)}, {"vy", ref.span(ATV::kAtom_vy)}, {"vz", ref.span(ATV::kAtom_vz)}};
     for (const auto& [name, want] : cols)
@@ -351,7 +351,7 @@ double max_dx(const cpu::Frame& a, const cpu::Frame& b)
         for (int j = 0; j < kN; ++j)
         {
             if (a.span(ATV::kAtom_tag)[i] == b.span(ATV::kAtom_tag)[j])
-                d = std::max(d, std::abs(a.span(ATV::kAtom_x)[i] - b.span(ATV::kAtom_x)[j]));
+                d = std::max<double>(d, std::abs(a.span(ATV::kAtom_x)[i] - b.span(ATV::kAtom_x)[j]));
         }
     }
     return d;

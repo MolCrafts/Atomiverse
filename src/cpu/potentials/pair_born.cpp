@@ -352,7 +352,7 @@ void PairBorn::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows
                         multi_ ? ctx.frame.span(kAtom_type).data() : nullptr,
                         {A_, inv_rho_, sigma_, C_, D_, v_shift_, true},
                         cutoff_sq_};
-    curvature_.run(ctx, rows, md::PairLoop::covering_list(ctx, cutoff_sq_) != nullptr, "PairBorn", kernel);
+    curvature_.run(ctx, rows, "PairBorn", kernel);
 }
 
 } // namespace ATV::cpu

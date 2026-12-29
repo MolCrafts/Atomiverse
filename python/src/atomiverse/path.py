@@ -131,7 +131,6 @@ if has_domain("md"):
         unambiguous shortest links when all image columns are absent. Each block advances steps_per_block steps.
         For ordinary PIMD (mode="pimd"), pass device="cuda" for GPU propagation.
         Local PILE requires device="cpu".
-        CUDA accepts positive signed 64-bit steps_per_block values.
         Continue on the same unchanged Frame. Seeds are backend-specific.
         """
 

@@ -68,8 +68,8 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer
 
     /// @brief Whole-system thermostat, no bias.
     /// @param T_start Target / ramp-start temperature [K].
-    /// @param tau Coupling time constant [fs].
-    /// @param dt      Timestep [fs].
+    /// @param tau Coupling time constant [run time units].
+    /// @param dt      Timestep [run time units].
     /// @param seed    RNG seed; reproducible across rank counts.
     FixCSVR(double T_start, double tau, double dt, std::uint32_t seed);
 
@@ -126,8 +126,8 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer
 
     double T_start_;     ///< Ramp start / target temperature [K].
     double T_stop_;      ///< Ramp end temperature [K].
-    double tau_;         ///< Coupling time constant [fs].
-    double dt_;          ///< Timestep [fs].
+    double tau_;         ///< Coupling time constant [run time units].
+    double dt_;          ///< Timestep [run time units].
     std::uint32_t seed_; ///< RNG seed (rank-count invariant).
     std::vector<int> types_;
     std::vector<char> member_; ///< member_[type] != 0 ⇔ type in group.

@@ -1,8 +1,8 @@
 /// @file cpu/gpw/rpa.h
 /// @brief GPW direct RPA (dRPA) correlation energy result (public value type).
 ///
-/// User path: `GpwDft::direct_rpa()` after a converged `calc_energy()` — the
-/// GPW analogue of molecular `DirectRPA<RHF>::run()` (`cpu/scf/rpa.h`). Supports:
+/// Returned by `GpwDft::direct_rpa()` after a converged `calc_energy()`; the molecular counterpart is
+/// `DirectRPA<RHF>::run()` (`cpu/scf/rpa.h`). Supports:
 /// - **Γ RKS** (real MOs; RI-GPW or Poisson)
 /// - **multi-k RKS** (complex Bloch + finite-\(q\) inter-\(k\) Casida;
 ///   RI-GPW product only)
@@ -17,11 +17,11 @@
 ///   E_{\mathrm{c}}^{\mathrm{dRPA}}
 ///     = \tfrac12\Bigl(\sum_s \Omega_s - \mathrm{Tr}\,A\Bigr),
 /// \f]
-/// multi-k product: \(E_c=\sum_q w_q\,\tfrac12\bigl(\sum_s
+/// multi-k: \(E_c=\sum_q w_q\,\tfrac12\bigl(\sum_s
 /// \Omega_{q,s}-\mathrm{Tr}\,A_q\bigr)\) with transitions \(i_k\to a_{k+q}\)
 /// and Coulomb at transfer \(q\). Total energy is the dRPA@KS sum
-/// \(E_{\mathrm{SCF}}+E_c\) (no EXX replacement — periodic exact exchange
-/// remains blocked). When \(C^\alpha\approx C^\beta\) and
+/// \(E_{\mathrm{SCF}}+E_c\); the exchange is not replaced by exact exchange. When
+/// \(C^\alpha\approx C^\beta\) and
 /// \(n_\alpha=n_\beta\), \(E_c\) is that of the closed shell.
 ///
 /// References: Furche, J. Chem. Phys. **114**, 5982 (2001); Ren et al.,

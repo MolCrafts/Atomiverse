@@ -179,7 +179,7 @@ TEST(GhostContract, EngineFieldsSplitByAxis)
     EXPECT_FALSE(c.contains("atomic_number"));
     ASSERT_TRUE(c.contains("fx"));
     EXPECT_EQ(c.find("fx")->access, GhostAccess::reduce);
-    // and NOT the two the old global table shipped with no consumer
+    // and NOT fields without a consumer
     EXPECT_FALSE(c.contains("mass"));
     EXPECT_FALSE(c.contains("vx"));
 }

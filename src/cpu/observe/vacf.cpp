@@ -18,7 +18,7 @@ namespace
 double require_positive_dt(double dt)
 {
     if (!(dt > 0.0))
-        throw std::invalid_argument("VACF: dt (time between captured frames, fs) must be > 0");
+        throw std::invalid_argument("VACF: dt (time between captured frames) must be > 0");
     return dt;
 }
 } // namespace

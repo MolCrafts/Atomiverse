@@ -42,11 +42,11 @@ class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
     [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
-    /// @return The constructor `dt` [fs].
+    /// @return The constructor `dt` [run time units].
     [[nodiscard]] double timestep() const override { return dt_; }
     [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Construct with a time step.
-    /// @param dt Time step [fs].
+    /// @param dt Time step [run time units].
     explicit VelocityVerlet(double dt) : dt_(dt) {}
 
     /// @brief Component name.
@@ -83,7 +83,7 @@ class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider
     void launch(const LaunchContext& ctx) override;
 
   private:
-    double dt_; ///< Time step [fs].
+    double dt_; ///< Time step [run time units].
 };
 
 } // namespace ATV::cuda::md

@@ -54,8 +54,7 @@ class ZeroEnergy : public cpu::Component
 
 /// @brief Zero stress tensor. Phase-agnostic — driver binds to its own phase.
 ///
-/// Stress accumulation by force kernels (LJ pair virial, future bonded
-/// virials) requires a clean baseline at the start of each step.
+/// Stress accumulation by force kernels requires a clean baseline at the start of each step.
 class ZeroStress : public cpu::Component
 {
   public:

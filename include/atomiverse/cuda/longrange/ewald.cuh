@@ -47,12 +47,10 @@ class KSpaceEwald : public KSpace, public CurvatureSource
     /// @brief Record whether a consumer reads stress (enables the virial).
     /// @param required True iff a downstream consumer reads stress.
 
-    // Charge-dependent background data (PME also captures it in a graph)
-    // is fixed at build; reject edits until that cache has an update path.
-    [[nodiscard]] bool supports_input_changes(InputChange changes) const override
-    {
-        return !has_input_change(changes, InputChange::Identity) && !has_input_change(changes, InputChange::Charge);
-    }
+    /// @brief Renew the neutralizing background after a change of the charges.
+    /// @param changes Input fields that changed since the last run.
+    /// @param ctx Live context and device frame.
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     CurvatureSource* as_curvature_source() override { return this; }
     /// @brief Reciprocal-space \(H u\), Laplacian and Laplacian gradient
     ///        from the structure factor of the step's force launch.
@@ -67,8 +65,6 @@ class KSpaceEwald : public KSpace, public CurvatureSource
   private:
     double alpha_;
     double accuracy_;
-    /// Background energy times volume, k_e π Q² / (2α²) [eV·Å³].
-    double background_coef_ = 0;
 
     int ng_ = 0;                 ///< Number of reciprocal vectors.
     int* d_modes_ = nullptr;     ///< Integer modes (m0, m1, m2) per vector.

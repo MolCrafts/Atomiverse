@@ -2,14 +2,11 @@
 /// @brief Boys–Bernardi counterpoise (CP) correction for BSSE.
 ///
 /// Pure orchestration over a concrete mean-field method: five serial SCF
-/// runs on a dimer Frame (dimer, monomer A, monomer B, A-in-AB-basis with B
-/// ghost, B-in-AB-basis with A ghost). No Driver subclass, no Component, no
-/// Plan registration. Ghost markers live on the method (`set_ghost_atoms`),
-/// never on Frame.
-///
+/// Five serial SCF runs of a concrete mean-field method on a dimer Frame (dimer, monomer A, monomer B,
+/// A-in-AB-basis with B ghost, B-in-AB-basis with A ghost). Ghost markers live on the method
+/// (`set_ghost_atoms`), never on the Frame.
 /// Sign convention (locked; matches the CounterpoiseResult comment, unit tests,
-/// and the tutorial BSSE section):
-///   bsse = (E_A^{AB} − E_A^A) + (E_B^{AB} − E_B^B) ≤ 0
+/// Sign convention:
 /// Monomer energy necessarily lowers in the larger dimer basis; |bsse| is
 /// the basis-set superposition error magnitude.
 ///

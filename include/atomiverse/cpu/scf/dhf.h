@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/electronic/energy_result.h"
 
 namespace ATV::cpu::scf
 {
@@ -71,25 +72,27 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
 
     /// @brief Nested budget is the SCF iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter_; }
+    BigInt default_budget() const override { return max_iter_; }
 
     /// @brief One SCF on the parent's Runtime. Accumulates `kEnergy` [eV].
     /// @param ctx Parent context. Loop status is restored on exit.
     /// @param frame Parent frame.
     /// @param budget SCF iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations executed.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
     /// @brief Drop a cycle left open when a nested solve is interrupted.
     void destroy_on(cpu::Runtime& rt) override;
 
     /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Positions [Å], species in `kAtom_atomic_number`.
-    void calc_energy(Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame);
 
     /// @brief Run SCF without writing the Frame.
     /// @param frame Geometry (read only).
-    void calc_energy(const Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(const Frame& frame);
 
     /// @brief Analytic forces are not implemented.
     /// @param frame Unused.

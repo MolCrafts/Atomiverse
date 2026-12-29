@@ -72,6 +72,7 @@ class GbObc2 final : public Potential, public NeighborConsumer
     std::vector<potentials::internal::ObcType> types_;
     std::vector<TagInt> tags_;
     std::vector<double> born_, chain_, partials_;
+    std::vector<Vec3> offsets_; ///< Lattice shift from each wrapped atom to the whole solute.
     double polar_ = 0, ace_ = 0;
 };
 } // namespace ATV::cpu

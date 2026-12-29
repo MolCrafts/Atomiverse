@@ -1,8 +1,7 @@
 /// @file core/frame_schema.h
 /// @brief Canonical semantic schema for Frame blocks and typed metadata.
 ///
-/// The schema describes meaning and wire identity only.  It deliberately has
-/// no CPU member-name column: every backend owns an independent Block/Column
+/// The schema describes meaning and wire identity only: every backend has its own Block/Column
 /// representation and resolves these keys at its launch boundary.
 #pragma once
 
@@ -86,13 +85,9 @@ inline constexpr unsigned kColIdentityTail = 1u << 2;
 ///        image stay a separate i32 identity path (narrowing + ix/iy/iz split).
 inline constexpr unsigned kColWriteBack = 1u << 3;
 inline constexpr unsigned kColMigrate = 1u << 4;
-// Wire membership for the comm / border / reverse wires used to live here
-// as kColComm / kColBorder / kColReverse — a global guess, made once, about
-// what some consumer might want. It is now derived per run from what the
-// mounted components declare (`Component::declare_ghosts`,
-// `core/ghost_contract.h`).
-// kColExchange stays a flag because migration carries what an atom IS, which
-// is a property of the Frame rather than of whoever happens to be mounted.
+// The columns of the comm / border / reverse wires follow from what the mounted components declare
+// (`Component::declare_ghosts`, `core/ghost_contract.h`). kColExchange is a flag, because what
+// migrates with an atom is a property of the Frame.
 inline constexpr unsigned kColExchange = 1u << 5;
 inline constexpr unsigned kColState = kColMigrate | kColExchange;
 /// @brief This column is a Cartesian coordinate and takes a PBC image
@@ -328,10 +323,8 @@ inline constexpr MetaKey<double> kEnergyElectronThermostat{"energy_electron_ther
 ///        (xx, yy, zz, xy, xz, yz), in **eV**, **compression-positive**,
 ///        **excluding** the kinetic term (that is `kStressKinetic`).
 ///
-/// Extensive is forced, not chosen. Every evaluator `+=`-accumulates onto this
-/// one key, and the driver MPI-`Reduce`s it by summing rank-local partials —
-/// both are defined only for an extensive quantity (summing rank-local
-/// *intensive* stresses would multiply σ by the rank count).
+/// Extensive, because every evaluator `+=`-accumulates onto this one key and the driver sums the
+/// rank-local partials.
 ///
 /// Consequences for producers and consumers:
 /// - Classical pair/bond/long-range writers already accumulate \(W\) directly.

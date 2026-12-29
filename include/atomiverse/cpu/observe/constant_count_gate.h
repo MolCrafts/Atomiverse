@@ -1,13 +1,10 @@
 /// @file cpu/observe/constant_count_gate.h
-/// @brief Shared measure-side skeleton for trajectory observers: the
-/// constant-atom-count admission gate, the molpy-rejection tally and the
-/// blocked-x|y|z / cell-matrix snapshot packers.
+/// @brief Shared part of the trajectory observers: the constant-atom-count check, the tally of
+/// frames molpy rejects, and the packers of the blocked-x|y|z / cell-matrix snapshot.
 ///
-/// The async trajectory observers (RDF/MSD/VACF) require a constant atom count
-/// across the captured window (single-rank MVP; no migration). Each previously
-/// copy-pasted the first-frame latch + mismatch rejection; this header is the
-/// single implementation. Count-rejected and molpy-rejected frames are
-/// counted so `finalize()` warns instead of losing data silently.
+/// The asynchronous trajectory observers (RDF/MSD/VACF) require a constant atom count over the
+/// captured window (single rank, no migration). Rejected frames are counted, so that `finalize()` can
+/// warn about them.
 #pragma once
 
 #include <algorithm>

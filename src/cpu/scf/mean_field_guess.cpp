@@ -189,7 +189,7 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
     }
 
     // A projected density needs no Hcore orbitals for inspection.
-    // The SCF loop still initializes its orbital buffers as before.
+    // The SCF loop initializes its orbital buffers itself.
     RealVector eig0;
     RealMatrix C0;
     if (!seed_only || !want_minao)

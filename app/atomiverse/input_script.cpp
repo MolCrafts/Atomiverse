@@ -241,7 +241,7 @@ void read_velocity(InputDeck& d, const Tokens& t)
 void read_run(InputDeck& d, const Tokens& t)
 {
     usage(t.size() == 2, "run <steps>");
-    d.run_steps = number<int>(t[1], "run");
+    d.run_steps = number<BigInt>(t[1], "run");
     if (d.run_steps < 0)
         refuse("run: steps >= 0");
     d.have_run = true;
@@ -378,7 +378,7 @@ void run_input_deck(const InputDeck& d, std::ostream& log)
     ATV::cpu::md::MD sim;
     sim.set_units(units::style_name(d.units));
     sim.set_evaluator(ATV::cpu::PairLJCut{pair.eps, pair.sigma, d.pair_cut});
-    sim.set_neighbor(ATV::cpu::md::NeighborList<>{d.pair_cut, d.neighbor_skin});
+    sim.set_neighbor(ATV::cpu::NeighborList<>{d.pair_cut, d.neighbor_skin});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{d.timestep});
     if (d.velocity_T > 0)
         sim.set_observer(ATV::cpu::md::InitVelocity{d.velocity_T, d.velocity_seed});

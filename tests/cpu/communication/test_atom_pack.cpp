@@ -172,8 +172,7 @@ TEST(AtomPack, MakeWirePlanOfEngineCommWireIsThreeCoordinates)
     EXPECT_EQ(plan.bytes(8), std::size_t{24} * sizeof(StorageReal));
 }
 
-/// Adding a declarer widens the wire, and by exactly that field. This is the
-/// property the old global table could not express at all.
+/// Adding a declarer widens the wire, and by exactly that field.
 TEST(AtomPack, MakeWirePlanWidensByEachDeclaredField)
 {
     cpu::Frame frame(4);
@@ -234,8 +233,7 @@ TEST(AtomPack, MakeWirePlanRejectsPassThatSelectsNothing)
     EXPECT_THROW((void)cpu::comm::make_wire_plan(frame, cpu::comm::PackKind::Comm, c), std::exception);
 }
 
-/// The reverse wire is the three force accumulators, so one row is three
-/// `AccReal` and `reverse_payload_bytes` is linear in the row count.
+/// The reverse wire is the three force accumulators, so one row is three `AccReal`.
 TEST(AtomPack, MakeWirePlanOfEngineReverseWireIsThreeAccumulators)
 {
     cpu::Frame f = forces_frame(4);
@@ -459,7 +457,7 @@ TEST(PackPlan, UnpackRestoresBorderImageTriple)
 
 /// A scalar Storage plugin column whose `wire_id` is *numerically* `x` (0)
 /// must still travel unshifted: PBC displacement is `kColPbcShift`, not
-/// `wire_id <= z`. The old comparison would have added a box length here.
+/// `wire_id <= z`.
 TEST(PackPlan, PackShiftsOnlyPbcFlaggedColumns)
 {
     cpu::Frame f(4);
@@ -528,10 +526,7 @@ TEST(PackPlan, PackLaysScalarCommColumnsOutFieldMajor)
 }
 
 /// A plan compiled from a const Frame cannot be unpacked into, and that is
-/// refused up front rather than by routing to a different layout. The
-/// asymmetric `&& plan.writable` term that used to live inside the fast-path
-/// condition is what made a conforming non-writable plan pack field-major and
-/// unpack row-major.
+/// refused up front rather than by routing to a different layout.
 TEST(PackPlan, UnpackRejectsPlanOfConstFrame)
 {
     cpu::Frame f(4);

@@ -1,8 +1,7 @@
 /// @file tests/app/test_interpreter_locator.cpp
 /// @brief Unit tests of app/atomiverse/interpreter_locator.h: the class
-///        `ATV::app::InterpreterLocator` (constructor, `check_abi`) — runtime discovery
-///        of the Python interpreter the launcher embeds
-///        (mpi-launcher-embedded-python-05, ac-004 / ac-005).
+///        `ATV::app::InterpreterLocator` (constructor, `check_abi`), which finds
+///        the Python interpreter the launcher embeds.
 ///
 /// Contract under test (pure path/string logic, Python.h-free, no process
 /// spawning — the injection constructor is the test seam):

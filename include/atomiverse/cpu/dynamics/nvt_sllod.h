@@ -23,8 +23,8 @@ namespace ATV::cpu::md
 /// peculiar velocities on input. After integration the Frame holds laboratory
 /// velocities. Extension uses the reversible split drift.
 ///
-/// `temperature_K` is the thermostat target, `tau_fs` is the coupling time (100
-/// fs in the mechanical protocol), `dt_fs` is the timestep, and `rate_per_fs`
+/// `temperature_K` is the thermostat target, `tau` is the coupling time (100
+/// fs in the mechanical protocol), `dt` is the timestep, and `rate`
 /// is the engineering rate. `direction` is the Voigt index 0..5
 /// (`x y z yz xz xy`). `tchain` is the Nosé–Hoover chain length (default 1).
 ///
@@ -46,12 +46,12 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
 {
   public:
     /// @param temperature_K Target temperature [K].
-    /// @param tau_fs Thermostat damping time [fs].
-    /// @param dt_fs Timestep [fs].
-    /// @param rate_per_fs Engineering strain rate [1/fs].
+    /// @param tau Thermostat damping time [run time units].
+    /// @param dt Timestep [run time units].
+    /// @param rate Engineering strain rate [1 / run time unit].
     /// @param direction Voigt index 0..5: x y z yz xz xy.
     /// @param tchain Nosé–Hoover chain length (>= 1).
-    NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain = 1);
+    NvtSllod(double temperature_K, double tau, double dt, double rate, int direction, int tchain = 1);
 
     [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     [[nodiscard]] std::string name() const override { return "nvt_sllod"; }
@@ -70,7 +70,7 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Current Nosé–Hoover chain.
-    /// @return Chain positions [1] and velocities [1/fs], innermost first.
+    /// @return Chain positions [1] and velocities [1 / run time unit], innermost first.
     [[nodiscard]] ATV::md::SllodChainState thermostat_chain() const { return {eta_, eta_dot_}; }
 
   private:
@@ -94,8 +94,8 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     long long step_ = 0;
     ATV::md::SllodFlow flow_{};
     std::vector<double> eta_;      ///< Chain positions.
-    std::vector<double> eta_dot_;  ///< Chain velocities [1/fs].
-    std::vector<double> eta_mass_; ///< Chain masses [eV fs^2].
+    std::vector<double> eta_dot_;  ///< Chain velocities [1 / run time unit].
+    std::vector<double> eta_mass_; ///< Chain masses [eV · (run time unit)²].
     /// Peculiar KE [eV] carried between half-steps.
     double ke_current_ = 0;
     bool ke_valid_ = false;

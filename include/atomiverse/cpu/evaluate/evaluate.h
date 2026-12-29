@@ -6,10 +6,7 @@
 /// exactly once on the current `cpu::Frame` and returns. One pass IS the
 /// termination: no time advance, no minimization loop.
 ///
-/// Single-point energy / force / property workflows go here. Exposes the same
-/// categorical setter API as `cpu::md::MD` (minus the time-evolution and
-/// optimizer setters): set_evaluator, set_evaluator, set_angle, set_dihedral,
-/// set_neighbor, set_observer, set_record — all inherited from Driver.
+/// The setters set_evaluator, set_neighbor, set_observer and set_record come from Driver.
 ///
 /// Auto-adds ZeroForces and ZeroEnergy at `evaluate::Phase::prepare`
 /// (orders -1000 / -999) so frame fields start clean before evaluators
@@ -32,20 +29,10 @@
 ///                                        them)
 /// @endcode
 ///
-/// Without the Runtime wrap a multi-rank single point is silently wrong
-/// rather than loud: `Runtime::set_frame` still slabs the Frame, so every
-/// rank owns a ghost-free slab, the neighbor list enumerates intra-slab
-/// pairs only, and `frame.meta.get(kEnergy)` is a rank-local partial
-/// masquerading as a system total.
+/// Every rank owns only its slab of the Frame (`Runtime::set_frame`), so without the halo
+/// exchange and the `Reduce` the pair energy would be a rank-local partial sum.
 ///
-/// `add()` and `on(phase).add()` from the underlying `Driver<>`
-/// remain public for user-defined hooks (e.g. a concrete SCF method
-/// registered via `add(cpu::scf::RHF{BasisSet::STO3G})`).
-///
-/// Inheritance: Evaluate → Driver<evaluate::Phase> →
-/// Driver<evaluate::Phase, cpu::device_tag>. There is no `EvaluateDriver` category in
-/// between any more — a class whose whole contribution was "loop exactly once" is a
-/// *budget of one*, not a taxonomy.
+/// `on(phase).add()` binds any other component, for example a concrete SCF method.
 ///
 /// @code{.cpp}
 ///   // SCF energy + forces (default) — bind a concrete method
@@ -55,9 +42,10 @@
 ///   eval.build();
 ///   eval.run(frame);
 ///
-///   // Force-field force evaluation cpu::Evaluate eval2;
+/// // Force-field energy and forces
+/// cpu::Evaluate eval2;
 ///   eval2.set_evaluator(cpu::PairLJCut{eps, sigma, cutoff});
-///   eval2.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
+///   eval2.set_neighbor(cpu::NeighborList<>{cutoff, skin});
 ///   eval2.build();
 ///   eval2.run(frame);
 /// @endcode
@@ -196,7 +184,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
             this->on(ATV::evaluate::Phase::evaluate).add(md::mpi::Reduce{}, +20);
 
         this->throw_if_missing_neighbor_list_(s, "Evaluate",
-                                              "Add `eval.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
+                                              "Add `eval.set_neighbor(cpu::NeighborList<>{cutoff, skin})`.");
     }
 
     void validate_components() const override

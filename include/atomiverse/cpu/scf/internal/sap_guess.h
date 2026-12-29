@@ -3,10 +3,6 @@
 ///        initial-guess Fock matrix, F = T + V_SAP, assembled by quadrature
 ///        on the molecular DFT grid.
 ///
-/// **Internal SCF helper.** Does NOT inherit `cpu::Component` and is not
-/// registered into any Plan. Owned transiently by the concrete method's
-/// initial-guess dispatch (`MeanFieldMethod::drive_scf_core_`) and by tests.
-///
 /// SAP guess (S. Lehtola, J. Chem. Theory Comput. 15, 1593 (2019),
 /// DOI 10.1021/acs.jctc.8b01089): the effective one-electron potential is a
 /// superposition of tabulated exchange-only LDA effective atomic radial
@@ -26,7 +22,7 @@
 /// HOMO-LUMO-mixing rule at the dispatch site); the guess cannot break spin
 /// symmetry by itself.
 ///
-/// Unsupported elements throw (`SapAtomicPotential`) — no fallback values.
+/// Unsupported elements throw (`SapAtomicPotential`).
 #pragma once
 
 #include <vector>

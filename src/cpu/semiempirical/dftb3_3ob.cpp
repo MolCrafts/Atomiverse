@@ -221,12 +221,14 @@ struct DFTB3::Molecular
     }
 };
 
-void DFTB3::build(const BuildContext& ctx)
+void DFTB3::build(const BuildContext& ctx) { prepare_(ctx.frame, ctx.runtime.exec.runtime); }
+
+void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
     if (sk_set_ == DftbSkSet::ThreeOb)
-        workspace_ = std::make_shared<Molecular>(ctx.frame, ctx.runtime.exec.runtime, mix_beta(), boundary_);
+        workspace_ = std::make_shared<Molecular>(frame, host, mix_beta(), boundary_);
     if (workspace_ && workspace_->lattice)
-        workspace_->prepare_geometry(ctx.frame, *this);
+        workspace_->prepare_geometry(frame, *this);
 }
 
 void DFTB3::destroy(const DestroyContext& ctx)
@@ -249,7 +251,7 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
     }
     auto& w = local ? *local : *workspace_;
     const double rep = w.prepare_geometry(f, *this);
-    scc_iterations_ = w.driver.run_nested(w.host->context(), w.host->frame(), max_iter());
+    mutable_scc_iterations_() = static_cast<int>(w.driver.run_nested(w.host->context(), w.host->frame(), max_iter()));
     scc_residual_ = w.residual;
     if (!w.driver.converged())
         throw std::runtime_error("DFTB3: SCC did not converge; raise max_iter or lower the mixing fraction");

@@ -2,8 +2,7 @@
 /// @brief Unit tests of `ATV::longrange::EwaldSum` (cpu/longrange/ewald_sum.h)
 ///        pure math.
 ///
-/// Expected values are pinned to the pre-refactor reciprocal-space
-/// implementation (bit-identical formulas moved into the facade).
+/// Expected values are frozen reference outputs of the direct Ewald sum.
 /// No Frame/Component/MPI.
 
 #include <gtest/gtest.h>
@@ -37,8 +36,8 @@ struct Reciprocal
 
 /// The phase-table kernels (`EwaldSum::phases` + `structure_factor` +
 /// `add_forces`) with `threads` OpenMP threads available.
-Reciprocal tabulated(const EwaldSum& sum, const std::vector<double>& x, const std::vector<double>& y,
-                     const std::vector<double>& z, const std::vector<double>& q, double volume, int threads)
+Reciprocal tabulated(const EwaldSum& sum, const std::vector<StorageReal>& x, const std::vector<StorageReal>& y,
+                     const std::vector<StorageReal>& z, const std::vector<StorageReal>& q, double volume, int threads)
 {
 #ifdef _OPENMP
     const int saved = omp_get_max_threads();
@@ -67,8 +66,8 @@ Reciprocal tabulated(const EwaldSum& sum, const std::vector<double>& x, const st
 
 /// The textbook sum the tables replace: one cosine and one sine of k·r per
 /// (k, atom) pair, S(k) = Σ q e^{ik·r}, F_i = 2K q_i Σ A_k Im(e^{ik·r_i} S̄_k) k.
-Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x, const std::vector<double>& y,
-                  const std::vector<double>& z, const std::vector<double>& q, double volume)
+Reciprocal direct(const EwaldSum& sum, const std::vector<StorageReal>& x, const std::vector<StorageReal>& y,
+                  const std::vector<StorageReal>& z, const std::vector<StorageReal>& q, double volume)
 {
     const std::size_t nk = sum.size();
     const std::size_t n = q.size();
@@ -127,7 +126,8 @@ struct GeneralCell
     Mat3 h = Mat3::diagonal(14.0, 12.5, 13.3);
     EwaldSum sum{0.4, 1e-9};
     double volume = 0;
-    std::vector<double> x, y, z, q, ux, uy, uz;
+    std::vector<StorageReal> x, y, z, q;
+    std::vector<double> ux, uy, uz;
 
     GeneralCell()
     {
@@ -279,15 +279,15 @@ TEST(EwaldSum, ConstructorRejectsAccuracyOutsideUnitInterval)
 
 TEST(EwaldSum, RecommendAlphaMatchesLammpsHeuristic)
 {
-    // Pin: (1.35 − 0.15·ln(1e-5)) / 10  from pre-refactor KSpaceEwald.
+    // Pin: (1.35 − 0.15·ln(1e-5)) / 10.
     const double expected = (1.35 - 0.15 * std::log(1e-5)) / 10.0;
     EXPECT_DOUBLE_EQ(EwaldSum::recommend_alpha(10.0, 1e-5), expected);
     EXPECT_GT(expected, 0.3);
     EXPECT_LT(expected, 0.32);
 }
 
-// Two opposite charges in a 10 Å cubic box, α = 0.3, accuracy 1e-5: pins
-// from the pre-refactor direct-Ewald kernel (same gcut/α/accuracy).
+// Two opposite charges in a 10 Å cubic box, α = 0.3, accuracy 1e-5: frozen
+// direct-Ewald values.
 
 TEST(EwaldSum, RebuildKeepsPositiveHalfSphereOfCubicKVectors)
 {
@@ -314,10 +314,10 @@ TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy)
     const double L = 10.0;
     EwaldSum sum(0.3, 1e-5);
     sum.rebuild(inv_cubic(L));
-    const double x[2] = {2.0, 7.0};
-    const double y[2] = {3.0, 6.0};
-    const double z[2] = {4.0, 5.0};
-    const double q[2] = {1.0, -1.0};
+    const StorageReal x[2] = {2.0, 7.0};
+    const StorageReal y[2] = {3.0, 6.0};
+    const StorageReal z[2] = {4.0, 5.0};
+    const StorageReal q[2] = {1.0, -1.0};
     std::vector<double> sr(sum.size());
     std::vector<double> si(sum.size());
     ATV::longrange::EwaldPhases ph;
@@ -328,9 +328,8 @@ TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy)
     double stress[6];
     sum.reciprocal_energy_virial(sr.data(), si.data(), L * L * L, e_recip, stress);
 
-    // Pin from pre-refactor implementation output (same formula, same α/acc)
-    // in lj units (qqrd2e = 1): the metal-unit pin 1.5075250344529976
-    // divided by k_e = 14.399645.
+    // Frozen value in lj units (qqrd2e = 1): the metal-unit pin
+    // 1.5075250344529976 divided by k_e = 14.399645.
     EXPECT_NEAR(e_recip, 0.10469181944784046, 1e-12);
 }
 
@@ -366,10 +365,10 @@ TEST(EwaldSum, AddForcesObeysNewtonThirdLawOnNeutralPair)
     const double L = 10.0;
     EwaldSum sum(0.3, 1e-5);
     sum.rebuild(inv_cubic(L));
-    const double x[2] = {2.0, 7.0};
-    const double y[2] = {3.0, 6.0};
-    const double z[2] = {4.0, 5.0};
-    const double q[2] = {1.0, -1.0};
+    const StorageReal x[2] = {2.0, 7.0};
+    const StorageReal y[2] = {3.0, 6.0};
+    const StorageReal z[2] = {4.0, 5.0};
+    const StorageReal q[2] = {1.0, -1.0};
     std::vector<double> sr(sum.size());
     std::vector<double> si(sum.size());
     ATV::longrange::EwaldPhases ph;

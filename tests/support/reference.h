@@ -9,13 +9,14 @@
 #pragma once
 #include <algorithm>
 #include <cstddef>
-#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <vector>
 #include <xtensor/containers/xarray.hpp>
 #include <xtensor/io/xnpy.hpp>
+
+#include "support/data_path.h"
 
 namespace atv_test
 {
@@ -24,9 +25,7 @@ class Reference
 {
   public:
     explicit Reference(const std::string& name)
-        : values_(xt::load_npy<double>(
-              (std::filesystem::path(__FILE__).parent_path().parent_path() / "data/reference" / (name + ".npy"))
-                  .string()))
+        : values_(xt::load_npy<double>(data_path("reference/" + name + ".npy").string()))
     {
     }
 

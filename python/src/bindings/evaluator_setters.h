@@ -1,27 +1,17 @@
 /// @file python/src/bindings/evaluator_setters.h
-/// @brief Evaluator registration shared by MD, Minimize and MC.
+/// @brief Evaluator registration shared by MD, Minimize and MC, and in part by
+///        the vibrational Hessian.
 ///
-/// A force source is a force source: whatever drives molecular dynamics drives
-/// a geometry optimization, so both handles expose the SAME eighteen method
-/// names with the same argument types and the same construction — that is what
-/// lets `atomiverse/_dispatch.py` be one table keyed by component type rather
-/// than two. Registering them from one place is what keeps the two facades from
-/// drifting apart when a nineteenth force source lands.
+/// MD and Minimize expose the same method names with the same argument types, so that
+/// `atomiverse/_dispatch.py` is one table keyed by component type. The `#ifdef` arms follow the
+/// build (`ATV_HAS_KSPACE` / `ATV_HAS_SEMIEMPIRICAL` / `ATV_HAS_PW`), not the driver.
 ///
-/// The `#ifdef` arms live here too, for the same reason: which of the eighteen
-/// exist is a property of the build (`ATV_HAS_KSPACE` / `ATV_HAS_SEMIEMPIRICAL`
-/// / `ATV_HAS_PW`), never of the driver.
+/// `Handle` needs one member template, `set_categorical(const char* setter, const Params&,
+/// Component)`: it registers the component on the driver's evaluator slot and records the TaskSpec
+/// mirror entry.
 ///
-/// The requirement on `Handle` is one member template,
-/// `set_categorical(const char* setter, const Params&, Component)`, which both
-/// `MdHandle` and `MinimizeHandle` satisfy: it registers the component on the
-/// driver's plural evaluator slot and records the TaskSpec mirror entry.
-///
-/// The plane-wave docstring belongs to the caller: plane-wave DFT
-/// cost one self-consistent-field solve per *step* under MD and per *iteration*
-/// under a minimizer, and only an MD run also needs a per-atom mass column, so
-/// that guidance cannot be written once. The sixteen classical setters describe
-/// pair styles and topology terms, whose story does not change with the loop.
+/// The caller gives the plane-wave docstring: the cost is one self-consistent-field solve per step
+/// under MD and per iteration under a minimizer, and only MD needs a mass column.
 #pragma once
 
 #include <nanobind/nanobind.h>
@@ -91,8 +81,12 @@ constexpr const char* evaluator_setter_name(const char* name)
     return Direct ? "set_evaluator" : name;
 }
 
-template <bool Direct = false, typename Handle>
-void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char* pw_doc)
+/// @brief Register `set_evaluator` for live components and nested methods. The
+///        driver borrows the object and Python keeps it alive.
+/// @tparam Handle Anything with `set_local_evaluator(Evaluator&, const char*)`.
+/// @param cls The bound handle class.
+template <typename Handle>
+void bind_live_evaluators(nb::class_<Handle>& cls)
 {
 #ifdef ATV_HAS_SEMIEMPIRICAL
     // Concrete casts preserve the nonzero DriverNode base offset. The driver
@@ -133,6 +127,12 @@ void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char
                 self.set_local_evaluator(evaluator, "nested electronic method");
             },
             nb::arg("comp"), nb::keep_alive<1, 2>());
+}
+
+template <bool Direct = false, typename Handle>
+void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char* pw_doc)
+{
+    bind_live_evaluators(cls);
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_lj_cut"),

@@ -57,7 +57,7 @@ void expect_isolated_self()
     f.span(kAtom_charge)[0] = 2;
     f.span(kAtom_charge)[1] = 2;
     cpu::Context ctx;
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     ctx.md.pair_list = &pairs;
     Pair pair(.25, 4);
     pair.build({ctx, f});

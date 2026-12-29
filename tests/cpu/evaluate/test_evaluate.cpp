@@ -179,7 +179,7 @@ TEST(Evaluate, InstallDefaultsMountsReduceWithoutHaloPlugins)
 {
     cpu::Evaluate eval;
     eval.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
-    eval.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    eval.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     eval.build();
 
     const auto names = plan_names(eval.plan());
@@ -294,7 +294,7 @@ TEST(Evaluate, RunWritesItsStateAsStepZero)
     {
         cpu::Frame frame = mo::make_frame();
         cpu::Evaluate eval;
-        eval.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
+        eval.set_neighbor(cpu::NeighborList<>{mo::kCutoff, mo::kSkin});
         eval.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
         eval.on(ATV::evaluate::Phase::finalize).add(cpu::XyzRecorder{path, /*freq=*/3}, +10);
         eval.set_thermo(0, {"step", "pe"});
@@ -340,7 +340,7 @@ TEST(Evaluate, RunPreservesMolpyRowsAcrossSpatialSort)
     cpu::GbObc2 gb({1.5, 1.7}, {0.8, 0.9}, cpu::GbObc2::Mode::CutoffPeriodic, 8);
     cpu::Evaluate eval;
     eval.set_units("real");
-    eval.set_neighbor(cpu::md::NeighborList<>{8, 0.5});
+    eval.set_neighbor(cpu::NeighborList<>{8, 0.5});
     eval.set_evaluator_ref(gb);
     eval.build();
     for (int pass = 0; pass < 2; ++pass)

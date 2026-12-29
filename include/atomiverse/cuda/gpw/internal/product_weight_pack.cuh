@@ -1,8 +1,8 @@
 /// @file cuda/gpw/internal/product_weight_pack.cuh
 /// @brief Device P→product weight + acc→V_AO scatter for GPW mid-SCF.
 ///
-/// CUDA twin of host `product_density_weight` / `scatter_product_acc` in
-/// `gpw.cu`. Geometry-fixed product descriptors and prim/contrib
+/// CUDA twin of the host product density weight and V_AO scatter.
+/// Geometry-fixed product descriptors and prim/contrib
 /// tables live on device for the run; each SCF iteration only refreshes
 /// `DeviceProduct.weight` from a resident density `d_P` and scatters the
 /// integrate accumulator into the AO potential matrix.

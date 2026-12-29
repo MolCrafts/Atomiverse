@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/potentials/pair_sdk.h"
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 #include "cpu/potentials/special_bonds_helpers.h"
 #include <cmath>
@@ -74,7 +75,7 @@ TEST(PairSDK, LaunchGathersPermutedNeighborsAcrossCutoff)
 {
     cpu::Frame f(10);
     f.box = cpu::Box::cubic(20);
-    auto pairs = pt::all_pairs_half(f.nlocal());
+    auto pairs = atv_test::all_pairs_half(f.nlocal());
     pairs.inum = 1;
     // The first row has nine neighbors, including a scalar tail.
     for (int j = 1; j <= 9; ++j)
@@ -107,7 +108,7 @@ TEST(PairSDK, LaunchRejectsCoincidenceInsideForceBatch)
     auto f = pt::cluster(1.);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         f.span(key)[1] = f.span(key)[0];
-    auto pairs = pt::all_pairs_half(f.nlocal());
+    auto pairs = atv_test::all_pairs_half(f.nlocal());
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     PairSDK pair(1, 1, pt::kVirialCutoff);

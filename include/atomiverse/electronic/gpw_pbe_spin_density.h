@@ -8,7 +8,7 @@ namespace ATV::electronic
 /// @brief Smallest density of a spin channel in a point that is evaluated [Bohr^-3].
 inline constexpr double kGpwPbeDensityFloor = 1.0e4 * std::numeric_limits<double>::epsilon();
 
-/// @brief Prepare collinear GPW PBE densities for a point evaluationwith the XC
+/// @brief Prepare collinear GPW PBE densities for a point evaluation with the XC
 /// density cutoff.
 /// @param alpha Alpha spin density [Bohr^-3], replaced by its functional input.
 /// @param beta Beta spin density [Bohr^-3], replaced by its functional input.

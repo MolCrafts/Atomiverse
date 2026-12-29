@@ -10,7 +10,7 @@ Frame (`RHF::calc_energy(frame)`), mirroring its PySCF counterpart:
 `cpu::scf::BSE<RHF>{rhf}.solve(n_states, tda)` → `BSEResult` (`bse.h`),
 `cpu::scf::DirectRPA<RHF>{rhf}.run()` → `DirectRPAResult` (`rpa.h`) and
 `cpu::scf::GF2<RHF>{rhf}.run()` → `GF2Result` (`gf2.h`); implementations in
-`src/cpu/scf/{g0w0,bse,rpa,gf2}.cpp`. No `*Config` bag, no factory.
+`src/cpu/scf/{g0w0,bse,rpa,gf2}.cpp`.
 
 The H₂/STO-3G examples cover the \(G_0W_0\) and GF2 QP
 gap / IP / EA, the BSE singlet S1 and the dRPA correlation energy.
@@ -21,16 +21,16 @@ Record of the comparison with the reference program: [`regressions/scf/green-fun
 
 ### System and reference
 
-H₂, \(r(\mathrm{H–H})=0.74\) Å, H at \((0,0,0)\), \((0,0,0.74)\), type = Z,
+H₂, \(r(\mathrm{H–H})=0.74\) Å, H at \((0,0,0)\), \((0,0,0.74)\), Z = 1,
 `Box::cubic(20.0)`; STO-3G (1 occupied, 1 virtual spatial MO). Every section
-runs the same reference and gates \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha to
-1e-6 Ha:
+runs the same reference, \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha
+(tolerance 1e-6 Ha):
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.set_convergence(1e-12);
 rhf.set_max_iter(100);
-rhf.calc_energy(f);
+rhf.calc_energy(frame);
 
 cpu::scf::G0W0Result gw = cpu::scf::G0W0<cpu::scf::RHF>{rhf}.run();
 // gw.gap_ev, gw.ip_ev, gw.ea_ev, gw.qp_energy_ha, gw.converged
@@ -54,25 +54,23 @@ QP observables (G0W0, GF2):
 | IP | \(-\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) | eV |
 | EA | \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | eV |
 
-### Historical H₂ comparison
+### H₂ comparison
 
-The archived H₂/STO-3G comparison used PySCF **2.14.0** with Cartesian
+The H₂/STO-3G reference values use PySCF **2.14.0** with Cartesian
 functions and `conv_tol = 1e-12`. Both timings include RHF and the matching
-post-SCF calculation. The tables report the median of five runs with
-`OMP_NUM_THREADS=1` and a target of
-\(T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\).
+post-SCF calculation. The tables report the median of five runs on one thread,
+with \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\).
 These two-orbital timings say little about throughput on larger systems.
 
-For the current [direct-RPA pins and water-chain benchmarks](#direct-rpa-h2-sto3g),
-use PySCF **2.15.1** for the H₂ and water reference values. The benchmarks
-time Atomiverse independently of PySCF.
+The [direct-RPA](#direct-rpa-h2-sto3g) reference values for H₂ and water use
+PySCF **2.15.1**.
 
 ### Shared limitations
 
 - **Closed-shell RHF only** — no UHF/UKS/ROHF/GHF variants.
 - The H₂ and water pins cover STO-3G. Varying the water-chain length tests
   performance within that basis.
-- Roadmap: [excited-states.md](../../roadmap/excited-states.md)
+- Backends: [excited-states.md](../../roadmap/excited-states.md)
 
 ### References
 
@@ -87,20 +85,21 @@ One-shot \(G_0W_0\): Green's function and screened interaction built from the
 RHF solution, no self-consistency in \(G\) or \(W\). \(W\) is direct-RPA
 screening (no exchange in the RPA kernel, \(\alpha_{\mathrm{hf}}=0\)) on the
 full dRPA spectrum. The diagonal correlation self-energy
-\(\Sigma_c(\omega)\) is the spectral (frequency-exact) sum over RPA poles with
-broadening \(\eta = 10^{-8}\) Ha, and for each MO \(p\)
+\(\Sigma_c(\omega)\) is the spectral (frequency-exact) sum over RPA poles, and for
+each MO \(p\)
 
 \[
 \varepsilon_p^{\mathrm{QP}} = \varepsilon_p^{\mathrm{HF}} +
   \Sigma_{c,pp}(\varepsilon_p^{\mathrm{QP}})
 \]
 
-is solved by secant iteration starting at the RHF energy. Each orbital
-has up to 100 updates. Both the step and the residual must reach
-\(10^{-8}\) Ha. Near a self-energy pole the equation may have several
-roots, so the starting point matters. For closely spaced levels, tighten
-the RHF gradient threshold (for example, call `rhf.set_convergence(1e-12, 1e-9)`
-before `rhf.calc_energy(frame)`) and check that the roots remain stable.
+is solved to \(10^{-8}\) Ha. It has one root between each two neighbouring
+poles of the self-energy. Their pole strengths
+\(Z = 1/(1-\Sigma_c'(\omega))\) add up to one, and the reported level is the root
+with the largest. When two roots are about equally strong, a small change of the
+reference can exchange them; tighten the RHF gradient threshold for such levels
+(for example, call `rhf.set_convergence(1e-12, 1e-9)` before
+`rhf.calc_energy(frame)`).
 
 ### Python example
 
@@ -143,17 +142,17 @@ denotes an unbound electron.
 
 ### Pins
 
-Twin: `gw.gw_exact.GWExact` + `tdscf.dRPA` on the HF density (`dft.RKS` with
+Reference: `gw.gw_exact.GWExact` + `tdscf.dRPA` on the HF density (`dft.RKS` with
 `xc='hf'`), not the analytic-continuation `gw.GW` path.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{G0W0}}\) | **−0.596957673490** Ha | 1e-5 Ha | product |
-| \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{G0W0}}\) | **+0.689547305573** Ha | 1e-5 Ha | product |
-| **QP gap** | **35.007583892680 eV** | **1e-4 eV** | **primary gate** |
-| IP \(-\varepsilon_H^{\mathrm{QP}}\) | **16.244045825851 eV** | 1e-4 eV | product |
-| EA \(\varepsilon_L^{\mathrm{QP}}\) | **18.763538066829 eV** | 1e-4 eV | product |
-| AC twin gap (`gw.GW`) | 35.007177297967 eV | — | ~0.4 meV off spectral; not the gate |
+| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{G0W0}}\) | **−0.596957673490** Ha | 1e-5 Ha | |
+| \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{G0W0}}\) | **+0.689547305573** Ha | 1e-5 Ha | |
+| **QP gap** | **35.007583892680 eV** | **1e-4 eV** | |
+| IP \(-\varepsilon_H^{\mathrm{QP}}\) | **16.244045825851 eV** | 1e-4 eV | |
+| EA \(\varepsilon_L^{\mathrm{QP}}\) | **18.763538066829 eV** | 1e-4 eV | |
+| AC gap (`gw.GW`) | 35.007177297967 eV | — | ~0.4 meV off spectral |
 
 The quasiparticle gap exceeds the RHF gap for this molecule.
 
@@ -206,36 +205,34 @@ spin-flip BSE. BSE is not TDDFT/TDHF (different response kernels; see
 
 ### Pins
 
-Twin: PySCF exact-ERI BSE on spectral G0W0 (`GWExact` + dRPA), not the DF-only
+Reference: PySCF exact-ERI BSE on spectral G0W0 (`GWExact` + dRPA), not the DF-only
 stock `pyscf.gw.bse.BSE(gw.GW(...))` path.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{G0W0}}\) | −0.596957673490 Ha | — | info (same as G0W0 pin) |
-| \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{G0W0}}\) | +0.689547305573 Ha | — | info |
-| G0W0 QP gap | 35.007583892680 eV | **1e-4 eV** | sanity / secondary gate |
-| **BSE S1** (full, exact ERI) | **25.956271542931 eV** | **1e-4 eV** | **primary gate** |
-| BSE-TDA S1 | 26.809052342076 eV | 1e-4 eV | companion |
-| DF stock twin `gw.bse.BSE` S1 | ~25.954 eV | — | info only; ~2 meV DF error |
+| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{G0W0}}\) | −0.596957673490 Ha | — | same as G0W0 pin |
+| \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{G0W0}}\) | +0.689547305573 Ha | — | |
+| G0W0 QP gap | 35.007583892680 eV | **1e-4 eV** | |
+| **BSE S1** (full, exact ERI) | **25.956271542931 eV** | **1e-4 eV** | |
+| BSE-TDA S1 | 26.809052342076 eV | 1e-4 eV | |
+| Density-fitted `gw.bse.BSE` S1 | ~25.954 eV | — | ~2 meV DF error |
 
-Sanity enforced in the binary: full BSE S1 < TDA S1; BSE S1 < QP gap.
+Full BSE S1 lies below TDA S1, and both lie below the QP gap.
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | ------------------------: | ----------------------: | ----: |
 | exact-ERI BSE@spectral-G0W0 | 0.2233 | 0.0134 | **0.060** |
 
-ATV binary = RHF + spectral G0W0 + BSE; PySCF = RKS(hf) + dRPA + GWExact +
-exact-ERI static BSE (G0W0 included on both sides). Do not A/B against DF
-stock `gw.bse.BSE`.
+ATV = RHF + spectral G0W0 + BSE; PySCF = RKS(hf) + dRPA + GWExact +
+exact-ERI static BSE (G0W0 included on both sides).
 
 ### References
 
 - Hillenbrand, Li & Zhu, *J. Chem. Phys.* **162**, 174117 (2025) (PySCF BSE).
 - *J. Comput. Chem.* **38**, 383 (2017) (molecular BSE / static \(W\)).
-- PySCF BSE module: `pyscf.gw.bse` (DF production path; exact-ERI twin in the
-  case `REFERENCE.md`).
+- PySCF BSE module: `pyscf.gw.bse` (density-fitted).
 
 ## direct-rpa-h2-sto3g — Direct RPA correlation energy, H₂ / STO-3G {#direct-rpa-h2-sto3g}
 
@@ -324,15 +321,11 @@ integral using exact Coulomb factors for H₂ and water. The record is
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
 | dRPA \(\Omega_1\) | **1.570852128278** Ha (42.745063997913 eV) | 1e-6 Ha | same pole as G0W0 screening |
-| \(\mathrm{Tr}\,A\) | **1.612118275776** Ha | 1e-6 Ha | diagnostic |
-| **\(E_{\mathrm{c}}^{\mathrm{dRPA}}\)** | **−0.020633073749** Ha | **1e-6 Ha** | **primary gate** |
+| \(\mathrm{Tr}\,A\) | **1.612118275776** Ha | 1e-6 Ha | |
+| **\(E_{\mathrm{c}}^{\mathrm{dRPA}}\)** | **−0.020633073749** Ha | **1e-6 Ha** | |
 | \(E_{\mathrm{tot}}^{\mathrm{dRPA}}\) | **−1.137392381145** Ha | 1e-6 Ha | \(E_{\mathrm{RHF}}+E_{\mathrm{c}}\) |
-| DF twin (`gw.rpa.RPA`, `nw=100`) | −0.020624247051 Ha | — | info; ~9e-6 Ha DF residual |
-| RMP2 (context) | −0.013138073590 Ha | — | sanity: \(E_c^{\mathrm{dRPA}} < E_c^{\mathrm{MP2}}\) |
-
-Additional gates: plasmon identity
-\(|E_c - \tfrac12(\Omega_1-\mathrm{Tr}A)| < 10^{-12}\) Ha; \(e_{\mathrm{tot}}\)
-from pieces within \(10^{-12}\) Ha.
+| Density-fitted (`gw.rpa.RPA`, `nw=100`) | −0.020624247051 Ha | — | ~9e-6 Ha DF residual |
+| RMP2 (context) | −0.013138073590 Ha | — | \(E_c^{\mathrm{dRPA}} < E_c^{\mathrm{MP2}}\) |
 
 ### Water-chain benchmarks
 
@@ -351,14 +344,13 @@ bin/atv_perf run --case scf.rpa-cpu --variant response --size 10
 bin/atv_perf run --case scf.rpa-cuda --variant response --size 10
 ```
 
-### Historical H₂ performance (PySCF 2.14.0)
+### H₂ timing (PySCF 2.14.0)
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | ------------------------: | ----------------------: | ----: |
 | exact MO-ERI plasmon dRPA | 0.0217 | 0.0165 | **0.760** |
 
-ATV = RHF + dRPA plasmon; PySCF twin = RHF + exact MO-ERI plasmon. Do not A/B
-against DF + Legendre `gw.rpa.RPA` for the accuracy gate.
+ATV = RHF + dRPA plasmon; PySCF = RHF + exact MO-ERI plasmon.
 
 ### References
 
@@ -391,8 +383,8 @@ self-energy equals canonical MP2 on a pure HF reference.
 `GF2Result`: `qp_energy_ha`, `mf_energy_ha`, `pole_energy_ha`, `gap_ev`,
 `ip_ev`, `ea_ev`, `e_corr`, `e_tot`, `n_occ`, `converged`. Not G0W0 (bare
 \(v\)) and not ADC(2) (no ADC propagator; see
-[adc2-h2co-sto3g](scf-adc.md#adc2-h2co-sto3g)); self-consistent AGF2 is a
-separate open roadmap row (GF2 ✓ CPU; self-consistent GF2 ○).
+[adc2-h2co-sto3g](scf-adc.md#adc2-h2co-sto3g)). Self-consistent AGF2 is not
+included.
 
 ```cpp
 cpu::scf::GF2Result gf = cpu::scf::GF2<cpu::scf::RHF>{rhf}.run();
@@ -401,30 +393,29 @@ cpu::scf::GF2Result gf = cpu::scf::GF2<cpu::scf::RHF>{rhf}.run();
 
 ### Pins
 
-Twin: PySCF `agf2.RAGF2` **one-shot** path (SE from `init_gf()` →
+Reference: PySCF `agf2.RAGF2` **one-shot** path (SE from `init_gf()` →
 `se.get_greens_function(F_HF)`), not full self-consistent AGF2.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{GF2}}\) | **−0.591623589738** Ha | 1e-5 Ha | product |
-| \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{GF2}}\) | **+0.684213221821** Ha | 1e-5 Ha | product |
-| **QP gap** | **34.717288266166 eV** | **1e-4 eV** | **primary gate** |
-| IP \(-\varepsilon_H^{\mathrm{QP}}\) | **16.098898012595 eV** | 1e-4 eV | product |
-| EA \(\varepsilon_L^{\mathrm{QP}}\) | **18.618390253572 eV** | 1e-4 eV | product |
+| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{GF2}}\) | **−0.591623589738** Ha | 1e-5 Ha | |
+| \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{GF2}}\) | **+0.684213221821** Ha | 1e-5 Ha | |
+| **QP gap** | **34.717288266166 eV** | **1e-4 eV** | |
+| IP \(-\varepsilon_H^{\mathrm{QP}}\) | **16.098898012595 eV** | 1e-4 eV | |
+| EA \(\varepsilon_L^{\mathrm{QP}}\) | **18.618390253572 eV** | 1e-4 eV | |
 | \(E_{\mathrm{corr}}\) (GM / MP2) | **−0.013138073590** Ha | 1e-6 Ha | Galitskii–Migdal |
-| SC-AGF2 gap (info) | ≈ 34.451051 eV | — | full `RAGF2.kernel()`; **not** the gate |
+| SC-AGF2 gap | ≈ 34.451051 eV | — | full `RAGF2.kernel()` |
 
-Sanity enforced in the binary: gap > 0 and finite. Related:
+Related:
 [mp3-h2-sto3g](scf-mp2.md#mp3-h2-sto3g).
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | ------------------------: | ----------------------: | ----: |
 | one-shot GF2 | 0.2449 | 0.0174 | **0.071** |
 
-ATV binary = RHF + one-shot GF2; PySCF = RHF + RAGF2 SE + Dyson. Do not A/B
-against full self-consistent `RAGF2.kernel()`.
+ATV = RHF + one-shot GF2; PySCF = RHF + RAGF2 SE + Dyson.
 
 ### References
 

@@ -6,8 +6,6 @@ MD machinery (neighbor lists, DD, halo, PME, specials, virial) is
 LAMMPS-shaped. The tables below state what runs on which backend. Legend:
 [Roadmap index](index.md).
 
-**⚡** — only LJ 12-6 (CPU xsimd + CUDA OpenMM tile engine vs LAMMPS/Kokkos).
-
 A molpy GAFF/GAFF2 force field runs from Python through
 `atomiverse.forcefield.compile` — one molpy style to one evaluator: `lj/cut` →
 per-type `PairLJCut`, `coul/cut` → `PairCoulCut` (special weights, stated
@@ -76,7 +74,7 @@ to its LAMMPS thermo term on both backends — `energy_pair` (pair styles,
 LJ tail, Ewald/PME/PPPM self, reciprocal and background), `energy_bond`,
 `energy_angle`, `energy_dihedral`, `energy_improper` — so `cuda::to_cpu` and
 the recorders report the CPU breakdown (CUDA `cuda::EnergyTerm`,
-`tests/cuda/potentials/energy_term_helpers.h`). Not on the `cuda::MultiGpu`
+`tests/cuda/potentials/energy_term_helpers.h`). Not on the `cuda::md::MultiGpu`
 stack, which reduces the total only.
 
 ## 2. Nonbonded
@@ -122,7 +120,7 @@ stack, which reduces the total only.
 | ---------- | :-: | :--: | ----- |
 | PIM induced dipoles (SCF) | ✓ | ✓ | [Thole and Tang–Toennies damping](electrodes.md#3-polarizable-coupling) |
 | Extended-Lagrangian dipoles | ✓ | ○ | |
-| QEq fluctuating charge | ✓ | ✓ | LAMMPS 22 Jul 2025 `fix qeq/point` + `coul/cut`, static and moving H₂CO. CPU PCG uses a covering half list (dense Cholesky otherwise), single-GPU PCG the full geometric list. Both replays use unshifted `PairCoulCut`. |
+| QEq fluctuating charge | ✓ | ✓ | LAMMPS 22 Jul 2025 `fix qeq/point` + `coul/cut`, static and moving H₂CO. CPU PCG uses a covering half list (dense Cholesky otherwise), single-GPU PCG the full geometric list. Both replays use unshifted `PairCoulCut`. The CPU driver requires that list. Dense Cholesky is left for small or strongly coupled fixed geometries (`QEq::run`). [evidence](../../tests/cpu/dynamics/test_qeq.cpp) |
 | Drude / AMOEBA | ○ | ○ | |
 
 ## 4. Many-body / reactive

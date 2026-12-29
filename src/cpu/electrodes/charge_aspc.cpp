@@ -9,12 +9,10 @@
 ///
 /// `omega_[k]` stores B_{K+1-k}, i.e. index 0 = oldest of the window.
 ///
-/// These are **not** the Lagrange (polynomial) extrapolation coefficients.
-/// Kolafa's construction deliberately gives up exactness beyond degree 1
-/// (sum_j B_j = 1, sum_j j B_j = 0, but sum_j j^2 B_j != 0) in exchange for
-/// unconditional stability and time-reversibility of the predictor-corrector
-/// pair; plain Lagrange extrapolation is exactly the scheme that paper shows
-/// to be unstable in a self-consistent loop.
+/// These are not the Lagrange extrapolation coefficients. Kolafa's weights give up exactness
+/// beyond degree 1 (sum_j B_j = 1, sum_j j B_j = 0, but sum_j j^2 B_j != 0) for a stable and
+/// time-reversible predictor-corrector pair; plain Lagrange extrapolation is unstable in a
+/// self-consistent loop.
 ///
 /// For K=5 the weights are B = {22/7, -55/14, 55/21, -22/21, 5/21, -1/42}.
 

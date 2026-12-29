@@ -11,6 +11,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
 #include "atomiverse/cpu/potentials/pim_xl_dipole.h"
 
@@ -55,6 +56,27 @@ void zero_forces(cpu::Frame& f)
     f.meta.get(kEnergy) = 0;
 }
 
+/// Full list of `n` atoms that are all within the cutoff.
+cpu::PairList complete_list(int n)
+{
+    cpu::PairList list;
+    list.inum = list.n_rows = n;
+    list.total_pairs = n * (n - 1);
+    list.cutoff = 20;
+    for (int i = 0; i < n; ++i)
+    {
+        list.ilist.push_back(i);
+        list.numneigh.push_back(n - 1);
+        list.firstneigh.push_back(i * (n - 1));
+        for (int j = 0; j < n; ++j)
+        {
+            if (j != i)
+                list.neighbors.push_back(j);
+        }
+    }
+    return list;
+}
+
 const std::vector<double> kAlpha{0.0, 1.0, 1.5};
 
 cpu::PimXlDipole tight_xl()
@@ -79,6 +101,12 @@ TEST(PimXlDipole, ConstructorRejectsBadPimParameters)
     EXPECT_THROW(cpu::PimXlDipole(20.0, {0.0, -1.0}), std::invalid_argument);
 }
 
+TEST(PimXlDipole, AsNeighborConsumerIsTheOwnedSolver)
+{
+    const cpu::PimXlDipole xl(20.0, kAlpha);
+    EXPECT_EQ(xl.as_neighbor_consumer(), xl.solver().as_neighbor_consumer());
+}
+
 TEST(PimXlDipole, NameIsPimXlDipole)
 {
     cpu::PimXlDipole xl(20.0, kAlpha, /*xl_order=*/7);
@@ -97,6 +125,8 @@ TEST(PimXlDipole, LaunchColdMatchesPimInducedDipole)
     auto fa = ion_pair(3.0);
     auto fb = ion_pair(3.0);
     cpu::Context ctx;
+    const auto pairs = complete_list(2);
+    ctx.md.full_pair_list = &pairs;
 
     cpu::PimInducedDipole pim(20.0, kAlpha);
     pim.set_convergence(1e-12);
@@ -127,6 +157,8 @@ TEST(PimXlDipole, LaunchWarmStartConvergesFasterAtFixedGeometry)
 {
     auto f = ion_pair(3.0);
     cpu::Context ctx;
+    const auto pairs = complete_list(2);
+    ctx.md.full_pair_list = &pairs;
     cpu::PimXlDipole xl = tight_xl();
     xl.build({ctx, f});
 
@@ -149,6 +181,8 @@ TEST(PimXlDipole, LaunchColdRestartsOnAtomCountChange)
 {
     auto f2 = ion_pair(3.0);
     cpu::Context ctx;
+    const auto pairs = complete_list(2);
+    ctx.md.full_pair_list = &pairs;
     cpu::PimXlDipole xl = tight_xl();
     xl.build({ctx, f2});
     xl.launch({ctx, f2, 0, 0});
@@ -174,15 +208,47 @@ TEST(PimXlDipole, LaunchColdRestartsOnAtomCountChange)
     g.box = cpu::Box::cubic(50.0);
     g.meta.get(kEnergy) = 0;
 
+    const auto more = complete_list(3);
+    ctx.md.full_pair_list = &more;
     xl.launch({ctx, g, 0, 2}); // must not throw; cold restart
     EXPECT_FALSE(xl.last_warm());
     EXPECT_EQ(xl.last_mu().size(), 9u);
+}
+
+/// The neighbor list sorts the rows of a run in space; the dipoles stay with their atoms.
+TEST(PimXlDipole, LaunchKeepsAuxHistoryAcrossRowSort)
+{
+    auto f = ion_pair(3.0);
+    cpu::Context ctx;
+    const auto pairs = complete_list(2);
+    ctx.md.full_pair_list = &pairs;
+    cpu::PimXlDipole xl = tight_xl();
+    xl.build({ctx, f});
+    xl.launch({ctx, f, 0, 0});
+
+    auto sorted = f;
+    zero_forces(sorted);
+    const auto source = f;
+    for (const auto key : {kAtom_x, kAtom_charge})
+    {
+        sorted.span(key)[0] = source.span(key)[1];
+        sorted.span(key)[1] = source.span(key)[0];
+    }
+    sorted.span(kAtom_type)[0] = 2;
+    sorted.span(kAtom_type)[1] = 1;
+    sorted.span(kAtom_tag)[0] = 2;
+    sorted.span(kAtom_tag)[1] = 1;
+    xl.launch({ctx, sorted, 0, 1});
+    EXPECT_TRUE(xl.last_warm());
+    EXPECT_LT(xl.last_aux_error(), 1e-10);
 }
 
 TEST(PimXlDipole, ResetDropsAuxHistory)
 {
     auto f = ion_pair(3.0);
     cpu::Context ctx;
+    const auto pairs = complete_list(2);
+    ctx.md.full_pair_list = &pairs;
     cpu::PimXlDipole xl = tight_xl();
     xl.build({ctx, f});
     xl.launch({ctx, f, 0, 0});
@@ -202,6 +268,8 @@ TEST(PimXlDipole, LaunchDuringForceInitializationPreservesAuxHistory)
 {
     auto frame = ion_pair(3.0);
     cpu::Context context;
+    const auto pairs = complete_list(2);
+    context.md.full_pair_list = &pairs;
     cpu::PimXlDipole xl = tight_xl();
     xl.build({context, frame});
     context.exec.initializing_forces = true;
@@ -231,6 +299,8 @@ TEST(PimXlDipole, LaunchDuringTrialEvaluationPreservesAuxHistory)
 {
     auto frame = ion_pair(3.0);
     cpu::Context context;
+    const auto pairs = complete_list(2);
+    context.md.full_pair_list = &pairs;
     cpu::PimXlDipole xl = tight_xl();
     xl.build({context, frame});
     context.exec.trial_evaluation = true;

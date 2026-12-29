@@ -1,23 +1,19 @@
 /// @file tests/cuda/record/test_mrec_recorder.cu
 /// @brief Unit tests for `cuda::MrecRecorder` — the CUDA `*.mrec` sink.
 ///
-/// One concern per test: constructor guards; captured frame size; frame count with step / time
-/// axis / cell / images on a free-flight trajectory; CPU↔CUDA column parity
-/// of the same two-step LJ run; a held writer never stalls the step loop
-/// while the buffer has room; a run on a closed recorder is refused; the
-/// LAMMPS step convention (frame `s` is the state after `s` steps, checked
-/// against an independent run of exactly `s` steps; steps 0, k, …, n;
-/// time = s·dt; a continued run writes its boundary step once); and the
-/// lossless backpressure of the driver's shared capture buffer — a
-/// deliberately slow writer behind a two-frame and a one-frame budget blocks
-/// the run yet every frame lands, each equal to an independent run; a failing
-/// writer stops the run promptly with an I/O error and a failed status; a
-/// normal run drains completely without blocking; a budget below one frame is
-/// refused when the run starts. The
-/// recorder is driven through a minimal `cuda::md::MD` because its kernels
-/// read the backend's device step and compute stream — there is no smaller
-/// way to drive it. Nothing here is a physics claim. Second-scale, tmp
-/// stores.
+/// Covers the constructor guards; captured frame size; frame count with step /
+/// time axis / cell / images on a free-flight trajectory; CPU↔CUDA column parity
+/// of the same two-step LJ run; a held writer that never stalls the step loop
+/// while the buffer has room; a run on a closed recorder (refused); the LAMMPS
+/// step convention (frame `s` is the state after `s` steps, checked against an
+/// independent run of exactly `s` steps; steps 0, k, …, n; time = s·dt; a
+/// continued run writes its boundary step once); the lossless backpressure of
+/// the driver's shared capture buffer (a slow writer behind a two-frame and a
+/// one-frame budget blocks the run, yet every frame lands); a failing writer
+/// (stops the run with an I/O error and a failed status); a normal run that
+/// drains without blocking; and a budget below one frame (refused at run start).
+/// The recorder is driven through a minimal `cuda::md::MD` because its kernels
+/// read the backend's device step and compute stream. Tmp stores only.
 
 #include <gtest/gtest.h>
 
@@ -122,7 +118,7 @@ void mount_cuda_lj(cuda::md::MD& sim)
 
 void mount_cpu_lj(cpu::md::MD& sim)
 {
-    sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
 }
@@ -616,9 +612,9 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index, const c
     auto tag = molrs::frame_column_i32(*fr, "atoms", "tag");
     ASSERT_EQ(tag.size(), static_cast<std::size_t>(ref.nlocal()));
     const auto* rtag = ref.span(kAtom_tag).data();
-    const std::pair<const char*, const double*> cols[] = {{"x", ref.span(kAtom_x)},   {"y", ref.span(kAtom_y)},
-                                                          {"z", ref.span(kAtom_z)},   {"vx", ref.span(kAtom_vx)},
-                                                          {"vy", ref.span(kAtom_vy)}, {"vz", ref.span(kAtom_vz)}};
+    const std::pair<const char*, const StorageReal*> cols[] = {{"x", ref.span(kAtom_x)},   {"y", ref.span(kAtom_y)},
+                                                               {"z", ref.span(kAtom_z)},   {"vx", ref.span(kAtom_vx)},
+                                                               {"vy", ref.span(kAtom_vy)}, {"vz", ref.span(kAtom_vz)}};
     for (const auto& [name, want] : cols)
     {
         auto got = molrs::frame_column_f64(*fr, "atoms", name);
@@ -666,7 +662,7 @@ TEST(MrecRecorder, ConsumeRecordsStatesAfterZeroThroughNSteps)
             for (int j = 0; j < b.nlocal(); ++j)
             {
                 if (a.span(kAtom_tag)[i] == b.span(kAtom_tag)[j])
-                    d = std::max(d, std::abs(a.span(kAtom_x)[i] - b.span(kAtom_x)[j]));
+                    d = std::max<double>(d, std::abs(a.span(kAtom_x)[i] - b.span(kAtom_x)[j]));
             }
         }
         ASSERT_GT(d, 1e-4);

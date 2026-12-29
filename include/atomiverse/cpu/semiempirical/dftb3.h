@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
@@ -22,10 +23,8 @@ namespace ATV::cpu::semiempirical
 /// Elstner DFTB2 skeleton: electronic tight-binding + second-order SCC +
 /// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
-/// static 3ob-3-1 or mio-style tables (no runtime
-/// `.skf` parser, no public factory). Third-order Hubbard derivatives
-/// \(U^{\mathrm d}=dU/dq\) are **not** in that table — they are explicit
-/// `set_hubbard_derivatives` input [Ha] (atomic units — NOT eV). Supported Z: 1, 6, 7, 8;
+/// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
+/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: they are explicit
 /// any other element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
@@ -41,10 +40,8 @@ namespace ATV::cpu::semiempirical
 /// on \f$\partial S/\partial R\f$, the fixed-Δq
 /// \f$\partial(E^{(2)}+E^{(3)})/\partial R\f$ (both the \f$\gamma\f$ and the
 /// non-symmetric \f$\Gamma\f$ radial derivatives), and the pair repulsive
-/// gradient. Because \f$H=\partial E/\partial P\f$ exactly, the density is
-/// stationary and no coupled-perturbed charge response is needed; gated
-/// against re-SCC finite differences. This is **not** a
-/// finite-difference path: one SCC solve per force evaluation, not \f$6N+1\f$.
+/// gradient. Because \f$H=\partial E/\partial P\f$ exactly, the density is stationary and no
+/// coupled-perturbed charge response is needed.
 ///
 /// **ThreeOb:** The default cluster ignores the Frame cell. Select
 /// DftbBoundary::lattice for full 3D Γ sampling, Ewald electrostatics,
@@ -64,7 +61,7 @@ namespace ATV::cpu::semiempirical
 ///   dftb3.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb3));
 /// @endcode
-class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
+class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
 {
   public:
     /// @brief DFTB3.
@@ -111,11 +108,11 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
 
     /// @brief Replace the energy and gross charges, preserving forces.
     /// @param frame Atomic numbers and positions in Frame units.
-    /// @return Results on frame in its unit style.
-    void calc_energy(Frame& frame) override;
+    /// @return Total energy [Hartree] and iterations of the converged solve.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
+    using cpu::Semiempirical::calc_energy;
     /// @brief Replace energy, gross charges and nuclear forces.
     /// @param frame Atomic numbers and positions in Frame units.
-    /// @return Results on frame in its unit style.
     void calc_forces(Frame& frame) override;
 
     /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.
@@ -136,6 +133,13 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
     /// @throws std::runtime_error on SCC nonconvergence.
     void launch(const LaunchContext& ctx) override;
 
+    [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
+    /// @brief Prepare the 3ob storage with an SCC plan of its own: nothing stays
+    ///        attached to the Runtime of the coupling.
+    /// @param qm_ctx Build context with the private QM frame.
+    void prepare(const BuildContext& qm_ctx) override { prepare_(qm_ctx.frame, nullptr); }
+    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+
     /// @brief Last second-order SCC double-counting term \(E^{(2)}\) in the
     ///        units of last_energy().
     [[nodiscard]] double last_e2() const { return in_frame_units_(e2_); }
@@ -147,18 +151,15 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
     ///        whenever `launch` returned (it throws otherwise).
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
-    /// @brief SCC iterations the last solve took (dimensionless).
-    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
-
   private:
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
-    void evaluate(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, Runtime* /*host*/);
+    void prepare_(Frame& frame, Runtime* host);
+    void evaluate_(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, Runtime* /*host*/);
     double molecular(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/);
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;
-    int scc_iterations_ = 0;
     bool warned_mixed_set_ = false;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;

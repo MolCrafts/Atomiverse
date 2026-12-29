@@ -168,7 +168,7 @@ Synthetic make_synthetic(int n, int no, std::uint64_t seed)
 
 TEST(StabilityAnalysis, LowestIsNonnegativeInBothChannelsOfEquilibriumH2)
 {
-    // ac-003 anchor: R = 0.735 Å — both channels non-negative, and the
+    // R = 0.735 Å — both channels non-negative, and the
     // eigenvalues match the PySCF pins to 1e-6 Ha.
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri};

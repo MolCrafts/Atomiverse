@@ -102,16 +102,13 @@ TaskSpec make_md_spec()
     // is the one `SinglePointTask` already writes (i32 charge, i32
     // multiplicity, i32 max_iter, f64 density_tol, f64 energy_tol).
     entries.push_back(MDComponentEntry{AM1Params{-1, 2, 50, 1e-6, 1e-8}, std::nullopt});
-    // Plane-wave DFT as an MD force source (py-pw-forces): like AM1 above it
+    // Plane-wave DFT as an MD force source : like AM1 above it
     // rides the categorical (`std::nullopt`) evaluator slot, giving
-    // plane-wave BOMD from a launcher payload. Wire ID 20 with a fresh
-    // payload.
+    // plane-wave BOMD from a launcher payload. Wire ID 20.
     //
-    // Fifteen fields — the widest mirror on the wire — so every one is
-    // spelled with a NON-DEFAULT value (the NPT house rule): a codec that
+    // Every one of the fifteen fields has a NON-DEFAULT value: a codec that
     // drops a tail field would otherwise decode back into the `cpu::pw::PW`
-    // default and the roundtrip would pass on a hole. Two traps that make
-    // the rule concrete here:
+    // default and the roundtrip would pass on a hole. Two cases to watch:
     //   * `xc = 0` is LSDA. `XCType::PBE == 1` is the default, so a `1`
     //     here would be exactly the silent-drop hole this entry closes.
     //   * `smearing = 2` is Methfessel-Paxton (`Smearing::none == 0` is the
@@ -168,8 +165,8 @@ TaskSpec make_md_spec()
     // (11 and 17, deliberately not 0/1): a Na-Cl row and a Cl-Cl row. `type_i` and `type_j` therefore differ from
     // each other AND row to row, so a codec that swapped the two integer
     // vectors, or wrote one row twice, cannot survive the roundtrip. Five
-    // parallel double vectors on top of that is the widest parallel-vector
-    // payload on the wire. Both flags carry their NON-default values, so a
+    // vectors, or wrote one row twice, cannot survive the roundtrip. Both flags
+    // carry their NON-default values, so a
     // codec that dropped either byte decodes the defaults and fails.
     entries.push_back(MDComponentEntry{PairBornParams{/*type_i=*/{11, 17},
                                                       /*type_j=*/{17, 17},
@@ -273,15 +270,15 @@ TaskSpec make_minimize_spec()
     entries.push_back(
         MinimizeComponentEntry{PairLJCutParams{0.0104, 3.4, 6.0}, MinimizeBinding{ATV::minimizer::Phase::force, 0}});
     entries.push_back(MinimizeComponentEntry{LBFGSParams{7, 0.02, 12}, std::nullopt});
-    // ALL SEVEN optimizer mirrors ride one spec. A Minimize driver accepts
+    // One spec carries every optimizer mirror. A Minimize driver accepts
     // exactly one Optimizer — but the codec layer is validation-free: an
     // entry list is a list, and singularity is the driver's rule, enforced
     // at `Minimize::build()` (`validate_components`), not on the wire. So
-    // one spec is the cheapest way to make the roundtrip cover every new
+    // one spec is the cheapest way to make the roundtrip cover every
     // payload AND their relative order in the byte stream.
     //
-    // Every field of every mirror is spelled with a NON-DEFAULT value (the
-    // `NoseHooverNhParams` house rule): a codec that drops a tail field
+    // Every field of every mirror is spelled with a NON-DEFAULT value: a codec
+    // that drops a tail field
     // would otherwise decode back into the C++ default and the field-exact
     // roundtrip would pass on a hole.
     entries.push_back(MinimizeComponentEntry{CGParams{/*alpha0=*/0.03}, std::nullopt});
@@ -302,9 +299,7 @@ TaskSpec make_minimize_spec()
     // The per-axis mask is the only bool triple on the Minimize wire, so it
     // gets an ASYMMETRIC pattern: {false, false, true} survives neither a
     // codec that writes one bool for all three nor one that swaps two of
-    // them. Not all-false on purpose — that would be a cell relax that
-    // relaxes nothing, which is not a payload anyone should be able to
-    // point at as precedent.
+    // them. Not all-false: that would be a cell relax that relaxes nothing.
     entries.push_back(MinimizeComponentEntry{AnisotropicCellRelaxParams{/*P_target=*/2e-4,
                                                                         /*alpha0=*/0.09,
                                                                         /*max_scale=*/0.06,
@@ -515,7 +510,7 @@ TEST(TaskCodec, UnpackRejectsComponentOfAnotherTaskKindNamingBoth)
     // CG is Minimize-only, so an MD payload naming it is refused by NAME,
     // not by a bare "unknown component". One representative is enough — the
     // six share the `read_md_params` default arm — and both standalone Coulomb
-    // entries on the MD side now carry five doubles.
+    // entries on the MD side carry five doubles.
     md_bytes = pack(make_md_spec());
     write_scalar<std::uint16_t>(md_bytes, kFirstComponentIdOffset, static_cast<std::uint16_t>(ComponentId::CG));
     expect_runtime_error(md_bytes, "belongs to Minimize, not MD");

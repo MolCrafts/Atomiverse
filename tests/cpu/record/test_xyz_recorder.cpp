@@ -93,10 +93,9 @@ struct XyzFrame
 
 /// @brief Parse every frame of an XYZ trajectory, strictly.
 ///
-/// Strict on purpose: a malformed count line, a truncated frame or an atom
-/// line that does not read as `symbol x y z` throws rather than silently
-/// yielding fewer frames — a recorder that half-writes must not read as a
-/// recorder that wrote fewer frames.
+/// A malformed count line, a truncated frame or an atom line that does not read
+/// as `symbol x y z` throws, so a half-written file does not pass as a shorter
+/// trajectory.
 std::vector<XyzFrame> parse_xyz(const std::string& path)
 {
     std::ifstream is(path);
@@ -139,7 +138,7 @@ void run_lj_md_with_recorder(const std::string& path, int freq, int n_steps)
 {
     cpu::Frame frame = make_lj_frame();
     cpu::md::MD sim;
-    sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(ATV::md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
     sim.set_record(cpu::XyzRecorder{path, freq});
@@ -167,7 +166,7 @@ TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk)
     {
         cpu::Frame frame = make_lj_frame();
         cpu::md::MD sim;
-        sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+        sim.on(ATV::md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
         sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
         sim.set_integrator(cpu::md::VelocityVerlet{kDt});
         sim.set_record_ref(rec);
@@ -288,7 +287,7 @@ cpu::Frame make_moving_lj_frame()
 
 void mount_lj(cpu::md::MD& sim)
 {
-    sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(ATV::md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
 }
@@ -366,7 +365,7 @@ TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep)
         const cpu::Frame b = state_after(4);
         double d = 0.0;
         for (int j = 0; j < kN; ++j)
-            d = std::max(d, std::abs(a.span(ATV::kAtom_x)[j] - b.span(ATV::kAtom_x)[j]));
+            d = std::max<double>(d, std::abs(a.span(ATV::kAtom_x)[j] - b.span(ATV::kAtom_x)[j]));
         ASSERT_GT(d, 1e-5);
     }
     for (std::size_t f = 0; f < frames.size(); ++f)

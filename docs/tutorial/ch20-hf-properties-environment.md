@@ -54,35 +54,19 @@ Use a small molecular ion to test the predicted origin shift, and compare
 supported population schemes at a common geometry and basis. Keep the
 charge sum, molecular dipole, and individual populations distinct in the report.
 
-## Setup fragments
-
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
-
-> **Build flag.** Everything in this chapter lives behind `ATV_BUILD_HF`, which
-> is **OFF by default** — with it off the `cpu::scf::…` headers, sources, tests
-> and regressions are excluded from the build entirely.
->
-> ``bash
-> cmake -B build -DCMAKE_BUILD_TYPE=Release \
->       -DATV_BUILD_HF=ON -DBLA_VENDOR=OpenBLAS
-> cmake --build build -j$(nproc)
-> ``
+> **Build flag.** The molecular examples in this chapter need a CPU build with
+> `-DATV_BUILD_HF=ON`.
 
 ## Multipole moments
 
 ### Theory
 
-For a single determinant, \(\langle\hat O\rangle=\operatorname{Tr}(P O)\). Dipole
-and traceless quadrupole (Buckingham):
+The quadrupole is traceless (Buckingham):
 
 \[
-\boldsymbol\mu = \sum_A Z_A \mathbf R_A - \operatorname{Tr}(P\,\mathbf r),\qquad
 \Theta_{ab}=\tfrac12\sum q\,(3r_ar_b-r^2\delta_{ab}).
 \]
 
-Origin shift \(\mathbf d\): \(\boldsymbol\mu'=\boldsymbol\mu-q_{\mathrm{tot}}\mathbf d\).
-A neutral molecule’s dipole is independent of the origin. Its quadrupole can still change when the dipole is nonzero. For an ion, both moments depend on the origin.
 This engine uses the **centre of nuclear charge** (`kMultipoleOrigin`).
 
 ### Practice
@@ -140,7 +124,7 @@ print(frame.meta["quadrupole"])  # e Å², xx xy xz yy yz zz
 | H₂O RHF/6-31G* | \(\mu_z\) / a.u. | −0.87578587 | −0.87578587 | \(10^{-6}\) |
 
 HF overestimates the water dipole vs experiment (~2.23 D vs ~1.85 D)—method
-error, not an implementation bug. Regression: `h2o_rhf_dipole`.
+error. See the [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/properties/REFERENCE.md).
 
 ---
 
@@ -167,7 +151,7 @@ eigenvectors of the symmetric constrained system.
 After a converged `RHF` or `UHF` calculation, use the same Frame with
 unchanged species and positions. Both methods read the retained density
 without running SCF again or changing the Frame. A failed or unconverged
-`run` or `forces` call makes the populations unavailable until the next
+`calc_energy` or `calc_forces` call makes the populations unavailable until the next
 successful solve.
 
 For an effective core potential (ECP), `lowdin_charge` subtracts the
@@ -262,7 +246,7 @@ Keep the geometry, species and atom order unchanged between the solve
 and the fit. The fit does not check that they match the density. Rerun RHF
 after any change. A failed or unconverged run makes the fit unavailable.
 
-With HF and CUDA enabled, pass the RHF method itself to `fit`. The method
+With a CUDA build and `-DATV_BUILD_HF=ON`, pass the RHF method itself to `fit`. The method
 runs once and evaluates the potential from the density on the device.
 This C++20 example fits neutral H₂ and prints both charges in units of e.
 
@@ -323,7 +307,7 @@ H₂O RHF/6-31G* (oxygen charge / \(e\)):
 | MK | −0.8071 | −0.8071 | \(10^{-3}\) |
 | CHELPG | −0.8050 | −0.8050 | \(10^{-3}\) |
 
-Regression: `h2o_charges_pyscf`.
+The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/properties/REFERENCE.md) has the geometry and the PySCF input.
 
 ### Restrained ESP charges from samples
 
@@ -426,10 +410,12 @@ is the Coulomb constant divided by minimum-image distance through the
 inclusive cutoff and zero beyond it. When Frame and run units differ,
 QEq finds the minimum-image displacement in Frame units and converts it
 to run units before checking the cutoff. The complete hardness matrix must
-be positive definite. Avoid coincident sites. For eligible periodic cells where spatial
-bins can exclude distant pairs and each sum of off-diagonal couplings
-is at most 90% of the site's hardness, QEq uses a sparse iterative solve.
-Other geometries use dense Cholesky (quadratic storage, cubic time).
+be positive definite. Avoid coincident sites. On the CPU, `run` finds the pairs
+with a cell list. More than 16 atoms, each with a sum of off-diagonal
+couplings of at most 90% of its hardness, use a sparse iterative solve. Other
+systems use dense Cholesky (quadratic storage, cubic time). Under `MD` or
+`Minimize` the CPU model walks the neighbor list of the driver, which must
+cover the cutoff, and always solves iteratively.
 Read `model.pcg_iterations` for the number of conjugate-gradient updates
 for the electronegativity and charge-constraint equations, in that order.
 A direct solve reports two zeros. The counts reset on each solve.
@@ -531,7 +517,7 @@ Population and spin count electrons. Charge uses the Frame charge unit
 (elementary charges here). Repeating `npa` replaces these three columns
 and preserves the force columns. For a different calculation keep a copy
 of the input Frame before calling `npa`, since the general Frame importer
-does not accept property columns. With `CudaUHF`, call `run` again on that
+does not accept property columns. With `CudaUHF`, call `calc_energy` again on that
 input before a response calculation because NPA releases the UHF reference.
 
 ## Further reading
@@ -542,7 +528,7 @@ input before a response calculation because NPA releases the UHF reference.
 - Solvent references accompany [Molecules and Environment](molecular-environment.md).
 - Scalar-relativistic references accompany [Basis Sets](ch04-basis-sets.md).
 
-External pinning rules: [Appendix](appendix-pyscf-oracle.md).
+How to compare with other programs: [Appendix](appendix-pyscf-oracle.md).
 
 ## Questions for reflection
 

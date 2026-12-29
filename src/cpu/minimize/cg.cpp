@@ -81,7 +81,7 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     const AccReal* __restrict fx = rows.fx;
     const AccReal* __restrict fy = rows.fy;
     const AccReal* __restrict fz = rows.fz;
-    // Fixed mode (or no re-eval handle): legacy single step x + alpha0*d.
+    // Fixed mode (or no re-eval handle): single step x + alpha0*d.
     if (ls_mode_ == LineSearchMode::Fixed || !ctx.runtime.opt.reeval_forces)
     {
         rows.move(x_prev_.data(), d_prev_.data(), alpha0_);

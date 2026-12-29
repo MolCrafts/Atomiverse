@@ -93,8 +93,8 @@ K^{T}_{ia,jb} = \sum_{A} q^{ia}_A\,W_A\,q^{jb}_A
 — the singlet kernel is the **same** \(\gamma_{AB}\) the second-order SCC
 energy uses; the triplet magnetization kernel is on-site,
 \(\gamma^{m}_{AB}=\delta_{AB}W_A\), with \(W_A\) [eV] the highest-occupied
-atomic-orbital diagonal of the `DFTB2::set_spin` constants (Ha, converted with
-`units::kHartreeInEv`). Here these are `basis_data::kDftbSpinConstantsPbeHa`,
+atomic-orbital diagonal of the `DFTB2::set_spin` constants [Ha], converted
+to eV. Here these are `basis_data::kDftbSpinConstantsPbeHa`,
 the published PBE \(W_{\mathrm{ss}}(\mathrm{H})=-0.072\) Ha
 \(= -1.959219809711\) eV; the triplet channel throws without
 spin constants. The Hermitian Casida eigenproblem [eV²]
@@ -116,14 +116,13 @@ Singlet oscillator strengths are length-form from pair dipoles
 dipole-dark (\(f = 0\)).
 
 `td_casida` is **stateless**: it runs its own converged SCC at the geometry
-in `frame`, through the same routine `launch()` uses, so it never depends on
-whether or where `launch()` last ran. Cost is one extra SCC solve.
+in `frame`, so it does not depend on earlier evaluations. Cost is one extra SCC
+solve.
 
 ### Systems and settings
 
 - **H₂** — at (0,0,0) and (r,0,0) Å, cubic box 20 Å,
-  `boundary = DftbBoundary::cluster`; r = 0.74 Å (pinned) and r = 1.20 Å
-  (stretched check). Minimal basis ⇒ one σ_g → σ_u channel, a 1×1 Casida
+  `boundary = DftbBoundary::cluster`; r = 0.74 Å and r = 1.20 Å (stretched). Minimal basis ⇒ one σ_g → σ_u channel, a 1×1 Casida
   matrix.
 - **H₂O** — O (0,0,0), H (1.05,0,0), H (−0.26,1.0,0) Å, cubic box 20 Å;
   n_ao = 6, n_occ = 4, n_virt = 2 ⇒ **8** pairs.
@@ -138,7 +137,8 @@ dftb.set_convergence(1e-12);
 dftb.set_max_iter(120);
 dftb.set_spin(cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa);
 
-cpu::Frame h2 = make_h2(0.74);          // box = cpu::Box::cubic(20.0)
+cpu::Frame h2(2);                        // H (0,0,0), H (0.74,0,0) [Å]
+h2.box = cpu::Box::cubic(20.0);
 const auto s = dftb.td_casida(h2, /*n_states=*/1);
 const auto t = dftb.td_casida(h2, 1,
                               cpu::semiempirical::TdDftbChannel::triplet);
@@ -154,7 +154,7 @@ Optional arguments narrow the active window and scale the kernel:
 
 ```cpp
 // HOMO -> LUMO only, coupling switched off (non-interacting limit).
-const auto bare = dftb.td_casida(h2o, 1,
+const auto bare = dftb.td_casida(h2, 1,
                                  cpu::semiempirical::TdDftbChannel::singlet,
                                  /*n_occ_window=*/1, /*n_virt_window=*/1,
                                  /*coupling_scale=*/0.0);

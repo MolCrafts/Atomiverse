@@ -53,12 +53,9 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx)
 
 void ZeroEnergy::launch(const cpu::LaunchContext& ctx)
 {
-    // Each evaluator accumulates into both `energy` and its term-specific
-    // field, so all of them clear in lockstep. The honest invariant is
-    //     energy == Σ per-term + unclassified,
-    // NOT `energy == Σ per-term`: a `Bias` component accumulates into
-    // `energy` and carries no per-term key of its own (named debt,
-    // esmm-contract-05, "Out of scope").
+    // Each evaluator accumulates into both `energy` and its term-specific field, so all of them are
+    // cleared together. A `Bias` component adds to `energy` only, so `energy` can differ from the sum
+    // of the terms.
     for (const auto* key : kEnergyAccumulators)
         ctx.frame.meta.get(*key) = 0;
 }

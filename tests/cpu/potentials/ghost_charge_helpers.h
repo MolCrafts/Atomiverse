@@ -5,13 +5,11 @@
 ///        test_pair_gaussian_coul.cpp, test_pair_lj_cut_tip4p_cut.cpp,
 ///        test_pair_lj_cut_coul_long.cpp).
 ///
-/// EVERY style that reads `q[j]` must declare it, not just the two that
-/// happened to be converted first. When the wire moved from a global
-/// `kColBorder` flag to a per-component declaration, `charge` stopped riding
-/// the border pass unless somebody asked for it — and four styles that read a
-/// neighbour's charge never did. On one rank nothing changed (there are no
-/// ghosts); at 8 ranks `coul/cut` read whatever those ghost rows happened to
-/// hold and pumped 44% onto the total energy, with `sum_i F_i` still exactly
+/// EVERY style that reads `q[j]` must declare it: `charge` rides the border
+/// pass only when a mounted component asks for it. An undeclared read is
+/// invisible on one rank (there are no ghosts); on several ranks the ghost rows
+/// hold arbitrary charges, with `sum_i F_i` still exactly zero because the bogus
+/// `q_i q_j` is symmetric.
 /// zero because the bogus `q_i q_j` is symmetric.
 #pragma once
 

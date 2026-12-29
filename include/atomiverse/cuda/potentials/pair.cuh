@@ -24,14 +24,11 @@ class Pair : public cuda::Potential, public NeighborConsumer
     ~Pair() override = default;
 
     /* role via Potential/kind base */
-    /// @brief Pair styles depend on a neighbor list — used by
-    ///        `cuda::md::MD::install_infra_` to detect a missing
-    ///        `cuda::NeighborList` registration without `dynamic_cast`.
+    /// @brief Pair styles depend on a neighbor list; `cuda::Driver` uses this to detect a missing
+    ///        `cuda::NeighborList` without `dynamic_cast`.
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return this; }
 
-    /// @brief The neighbor list must cover the pair interaction cutoff —
-    ///        the CUDA side now reports it through the protocol like the
-    ///        CPU `PairPotential`.
+    /// @brief The neighbor list must cover the pair interaction cutoff.
     /// @return `pair_cutoff()` [Å].
     [[nodiscard]] double neighbor_cutoff() const final { return pair_cutoff(); }
 

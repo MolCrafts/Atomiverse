@@ -63,9 +63,6 @@ class GFN1 final : public Semiempirical,
     /// @brief Shell charge residual of the last accepted SCC solve.
     /// @return Maximum absolute shell charge change [electrons].
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
-    /// @brief Iteration count of the last accepted SCC solve.
-    /// @return Number of SCC iterations through convergence.
-    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
 
   private:
     InputGeometry* as_input_geometry() override { return this; }
@@ -76,7 +73,6 @@ class GFN1 final : public Semiempirical,
     std::vector<double> occupations_;
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double scc_residual_ = 0;
-    int scc_iterations_ = 0;
     int charge_;
     int multiplicity_;
     double electronic_temperature_;

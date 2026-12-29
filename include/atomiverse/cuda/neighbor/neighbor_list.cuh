@@ -46,11 +46,10 @@ __host__ __device__ inline std::uint32_t cluster_mask_jbits(const std::uint64_t*
 
 /// @brief Neighbor pair list -- all arrays on device.
 ///
-/// Computed method-specific scratch, **not** part of `cuda::Frame` (see the
-/// docs/developer/project-contract.md Frame purity rule). Owned by `NeighborList` -- allocated in
+/// Not part of `cuda::Frame`. Owned by `NeighborList` -- allocated in
 /// `build()`, populated in `launch()`, freed in `destroy()` -- and published
 /// to consumers as a non-owning `const PairList*` on `cuda::Context`,
-/// mirroring `cpu::md::NeighborList` / `cpu::Context::pair_list`.
+/// mirroring `cpu::NeighborList` / `cpu::Context::pair_list`.
 ///
 /// @brief Rebuild-time work a consumer attaches to its neighbor list.
 ///
@@ -186,7 +185,7 @@ class NeighborList : public Component, public NeighborProvider
     [[nodiscard]] Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
 
     /// @brief Identifies this component as the neighbor-list supplier
-    ///        for `cuda::md::MD::install_infra_`'s typed query.
+    ///        for the typed query of `cuda::Driver`.
     [[nodiscard]] const NeighborProvider* as_neighbor_provider() const override { return this; }
 
     /// @brief Allocate the owned PairList + all internal GPU buffers, and
@@ -263,11 +262,8 @@ class NeighborList : public Component, public NeighborProvider
 
     /// @brief Number of full neighbor-list rebuilds since `build()`.
     ///
-    /// Test introspection only — used by `test_neighborlist_skin_gating`
-    /// to assert that a quiescent system rebuilds at most O(1) times
-    /// over many steps. Production code should not depend on this
-    /// counter (the rebuild cadence is a perf-tuning detail, not a
-    /// public contract).
+    /// For tests: a quiescent system rebuilds at most O(1) times over many steps. Not a public
+    /// contract.
     /// Reads the device counter; call outside a run (it synchronizes).
     /// @return Rebuild count over the lifetime of this component.
     [[nodiscard]] int rebuild_count() const;

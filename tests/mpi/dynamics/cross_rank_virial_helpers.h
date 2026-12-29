@@ -67,7 +67,7 @@ void with_constrained_dimers(Check&& check)
     auto f = straddling_dimers();
     cpu::md::MD sim;
     sim.set_units("lj");
-    sim.set_neighbor(cpu::md::NeighborList<>{2.0, 0.5});
+    sim.set_neighbor(cpu::NeighborList<>{2.0, 0.5});
     sim.set_evaluator(cpu::BondHarmonic{{0.0}, {1.0}});
     sim.set_integrator(cpu::md::VelocityVerlet{0.002});
     Constraint fix{0.002, 1e-13};

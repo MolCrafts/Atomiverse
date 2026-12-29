@@ -17,8 +17,7 @@
 /// Public surface units: length [Å], \f$\eta\f$ [Å⁻¹], charge [e].
 /// Energy prefactor is caller-supplied (qqrd2e for eV).
 ///
-/// Header-only pure math — no Frame, no Component. Consumed by
-/// `PairGaussianCoul` and (later) constant-potential BO private \(A\).
+/// Pure math, header-only.
 #pragma once
 
 #include <algorithm>
@@ -39,8 +38,7 @@ class GaussianChargeKernel
     ///
     /// @param eta_i Width of site \(i\) [Å⁻¹]; \(\le 0\) ⇒ point.
     /// @param eta_j Width of site \(j\) [Å⁻¹]; \(\le 0\) ⇒ point.
-    /// @return \(\eta_{ij}\); \(+\infty\) (as a large sentinel path) is not
-    ///         returned — use `is_point_pair` / `greens` instead.
+    /// @return \(\eta_{ij}\). For two points use `greens`.
     /// @throws std::invalid_argument if both are point (no finite \(\eta_{ij}\)).
     static double eta_eff(double eta_i, double eta_j)
     {

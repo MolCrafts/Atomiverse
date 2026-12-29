@@ -358,6 +358,14 @@ TEST(Halo, DeriveHopsOnCutAxisIncludesCompletePeriodicRings)
     }
 }
 
+TEST(Halo, DeriveHopsNeedsLengthsOfPeriodicAxesOnly)
+{
+    const auto dd = uniform_dd({1, 1, 1}, {0, 0, 0}, cpu::Box::cubic(20));
+    const auto hops = cpu::comm::Halo::derive_hops(dd, cpu::Box{}, 5.);
+    for (int d = 0; d < 3; ++d)
+        EXPECT_EQ(hops.minus[d] + hops.plus[d], 0);
+}
+
 // ═════════════════════════════════════════════════════════════════════════
 // Halo::derive_uniform_rounds
 // ═════════════════════════════════════════════════════════════════════════
@@ -504,8 +512,7 @@ TEST(Halo, SetupExpandsOneFacePairPerAxis)
     cpu::comm::Halo list;
     list.setup(dd, test_box(), kHaloCutoff, /*my_rank=*/0);
 
-    // need_d = ceil(r_halo * dims_d / L_d): x -> ceil(0.3), y -> ceil(0.3),
-    // z -> ceil(0.1875), all 1 => nswap = 2 * (1 + 1 + 1).
+    // hops_d = floor(r_halo * dims_d / L_d) + 1 = 1 on every axis => nswap = 2 * (1 + 1 + 1).
     EXPECT_EQ(list.maxneed(0), 1);
     EXPECT_EQ(list.maxneed(1), 1);
     EXPECT_EQ(list.maxneed(2), 1);
@@ -598,8 +605,7 @@ TEST(Halo, SetupMakesEverySwapSendselfOnSingleRank)
 
 TEST(Halo, SetupDerivesMultiHopWhenShellExceedsSubdomain)
 {
-    // 20 A box split 4 ways: sub = 5 A, shell 6 A => ceil(1.2) = 2 hops,
-    // and 2 <= dims - 1 = 3, so the minimum-image bound is satisfied.
+    // 20 A box split 4 ways: sub = 5 A, shell 6 A => 2 hops, fewer than the ring of 4.
     DomainDecomposition four_way;
     four_way.dims[0] = 4;
     four_way.dims[1] = 1;
@@ -618,8 +624,7 @@ TEST(Halo, SetupDerivesMultiHopWhenShellExceedsSubdomain)
     ASSERT_NO_THROW(list.setup(four_way, test_box(), 6.0, /*my_rank=*/1));
     EXPECT_EQ(list.max_hops(0), 2);
 
-    // Minimum-image bound: 10.5 A > L - w_self = 20 - 10 A. Still refused,
-    // and no longer with the "fewer ranks" how-to.
+    // Shell 10.5 A on a 10 A subdomain (two ranks along x): two hops.
     const DomainDecomposition dd = split_x_dd(/*rank=*/0);
     cpu::comm::Halo over;
     ASSERT_NO_THROW(over.setup(dd, test_box(), 10.5, /*my_rank=*/0));
@@ -645,12 +650,12 @@ TEST(Halo, SetupGivesUndecomposedAxisPeriodicRingHops)
 {
     const DomainDecomposition dd = thin_y_axis_dd(/*rank=*/0);
     cpu::comm::Halo list;
-    // 12 A shell: fits the 15 A x sub-slab, but L_y = 8 A would give a naive
-    // ceil(12 * 1 / 8) = 2 on the undecomposed y axis.
+    // 12 A shell: fits the 15 A x sub-slab, but L_y = 8 A takes two hops on the
+    // undecomposed y axis.
     ASSERT_NO_THROW(list.setup(dd, thin_y_axis_box(), 12.0, /*my_rank=*/0));
 
-    EXPECT_EQ(list.maxneed(0), 1); // ceil(12 * 2 / 30) = 1, decomposed
-    EXPECT_EQ(list.maxneed(1), 2); // forced by dims[1] == 1, not derived
+    EXPECT_EQ(list.maxneed(0), 1); // floor(12 * 2 / 30) + 1, decomposed
+    EXPECT_EQ(list.maxneed(1), 2); // floor(12 * 1 / 8) + 1
     EXPECT_EQ(list.maxneed(2), 1);
     ASSERT_EQ(static_cast<int>(list.size()), 8);
 
@@ -1086,8 +1091,7 @@ TEST(Halo, InvalidateClearsIndicesKeepsGeometry)
     ASSERT_FALSE(list[0].sendlist.empty());
     ASSERT_EQ(list.total_recv(), 5);
 
-    // Snapshot the geometry as plain scalars: `operator[]` is the only
-    // element accessor the spec declares.
+    // Snapshot the geometry as plain scalars through `operator[]`.
     int was_dim[6];
     int was_sign[6];
     int was_sendproc[6];

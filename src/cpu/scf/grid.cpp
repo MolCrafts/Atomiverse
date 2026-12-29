@@ -143,11 +143,7 @@ double bragg_slater_radius(int Z)
 // ── Lebedev angular quadrature ──────────────────────────────────────────
 //
 // All angular grids come from the tabulated Lebedev-Laikov data in
-// lebedev_data.h (orders 6, 50, 110, 194, 302, 590). The earlier
-// in-source octahedral-generator code and the Gauss-Legendre x uniform-phi
-// product grid that was used as a placeholder for "Lebedev-110" have
-// been removed -- they produced wrong weight distributions for spherical
-// harmonics. See the `MolecularGrid` constructor below for the dispatch.
+// lebedev_data.h. See the `MolecularGrid` constructor below for the dispatch.
 
 namespace
 {
@@ -162,7 +158,7 @@ double treutler_ahlrichs_xi(int Z, GridLevel level)
                                     1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5,  1.5,  1.5,
                                     1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5};
     static_assert(sizeof(xi) / sizeof(*xi) == 87);
-    // The legacy uniform grid used an unscaled transform beyond Kr.
+    // The uniform grids use an unscaled transform beyond Kr.
     return Z > 36 && level != GridLevel::Fine ? 1.0 : xi[Z];
 }
 
@@ -258,15 +254,13 @@ std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R)
 
 // ── Becke partitioning ──────────────────────────────────────────────────
 //
-// Audited against Becke, JCP 88, 2547 (1988). The switching function
-//   s(mu) = 1/2 [1 - f(f(f(mu)))],  f(mu) = (3/2) mu - (1/2) mu^3
-// iterated exactly k = 3 times is correct and unchanged.
+// Becke, JCP 88, 2547 (1988). The switching function is
+//   s(mu) = 1/2 [1 - f(f(f(mu)))],  f(mu) = (3/2) mu - (1/2) mu^3.
 //
 // The atomic-size adjustment is grid-level dependent:
-//   - GridLevel::SG0 / SG1 use the *original Becke 1988* heteronuclear
-//     adjustment of the Domain basis: chi = R_A/R_B, u = (chi-1)/(chi+1),
-//     a = u/(u^2-1), clamped to |a| <= 1/2. (Audited against the spec
-//     formula -- no discrepancy; SG0 stays bit-for-bit identical.)
+//   - GridLevel::SG0 / SG1 use the original Becke 1988 heteronuclear
+//     adjustment: chi = R_A/R_B, u = (chi-1)/(chi+1),
+//     a = u/(u^2-1), clamped to |a| <= 1/2.
 //   - GridLevel::Fine uses the Treutler-Ahlrichs adjustment (JCP 102, 346
 //     (1995)): with rad = sqrt(BRAGG_RADII[Z]), a_ij = (1/4)(rad_j/rad_i -
 //     rad_i/rad_j), clamped to |a| <= 1/2.
@@ -304,7 +298,7 @@ double becke_size_adjust(int Z_a, int Z_b, GridLevel level)
 }
 
 // Becke cell weights at r. Fine returns the raw cell products and
-// reciprocal sum separately to preserve the rounding of the weights. The legacy
+// reciprocal sum separately to preserve the rounding of the weights. The other
 // grids normalize in place and return 1.
 double becke_raw_weights(const native::Atom* atoms, int natm, double rx, double ry, double rz, double* weights,
                          GridLevel level = GridLevel::SG0)
@@ -672,7 +666,7 @@ internal::BeckeGrid::BeckeGrid(const native::Atom* atoms, int natm, GridLevel le
     pairs_.reserve(static_cast<std::size_t>(natm) * (natm > 0 ? natm - 1 : 0) / 2);
     for (const auto& atom : atoms_)
         (void)bragg_slater_radius(atom.Z);
-    // Legacy partition has a different pair orientation. Response always uses
+    // The non-response partition has a different pair orientation. Response always uses
     // the lower triangle.
     for (int a = 0; a < natm; ++a)
     {
@@ -796,7 +790,7 @@ std::vector<GridPoint> internal::BeckeGrid::raw_points(int n_radial, int n_angul
     }
     else
     {
-        // Preserve legacy pair orientation and division/reduction arithmetic.
+        // SG0 / SG1: their pair orientation and arithmetic.
         std::vector<double> weights(atoms_.size());
         for (auto& p : result)
         {
@@ -946,9 +940,8 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
 
 // ── Grid assembly (MolecularGrid constructor) ────────────────────────────
 //
-// `level` selects the radial scheme and the per-shell angular order; for
-// GridLevel::SG0 the legacy uniform-order Treutler-Ahlrichs path is
-// reproduced verbatim.
+// `level` selects the radial scheme and the per-shell angular order; GridLevel::SG0 is a
+// uniform-order Treutler-Ahlrichs grid.
 MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int radial_points,
                              int angular_points)
     : n_radial(radial_count(level, natm > 0 ? atoms[0].Z : 1, radial_points)), n_angular(angular_points)
@@ -972,7 +965,7 @@ MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm, GridLevel leve
             p.y += atoms[a].pos[1];
             p.z += atoms[a].pos[2];
             p.parent_atom = a;
-            // Legacy partition keeps its pair orientation and arithmetic.
+            // SG0 / SG1: their pair orientation and arithmetic.
             const double inverse_sum = becke_raw_weights(atoms, natm, p.x, p.y, p.z, becke_w.data(), level);
             p.weight = (p.volume * becke_w[a]) * inverse_sum;
             if (std::abs(p.weight) > 1e-30)

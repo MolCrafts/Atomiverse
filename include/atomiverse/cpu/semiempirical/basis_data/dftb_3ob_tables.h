@@ -12,9 +12,7 @@
 /// DFTB2 converts to eV/Å on the public surface. Grid: nGrid = fileN − 1 points
 /// at r = i * gridDist.
 ///
-/// Deferred layout: 3ob stays point-major (`Dftb3obSkPoint`); mio stays
-/// channel-major. Unifying the two is postponed to spec 1 (runtime SKF
-/// reader). Do not "fix" the layouts in passing.
+/// 3ob is point-major (`Dftb3obSkPoint`), unlike mio, which is channel-major.
 #pragma once
 
 #include <cstddef>

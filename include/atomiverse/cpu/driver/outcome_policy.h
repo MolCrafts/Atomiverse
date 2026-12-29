@@ -1,29 +1,16 @@
 /// @file cpu/driver/outcome_policy.h
-/// @brief OutcomePolicy — "does this iteration count?", the loop's *other* policy slot.
+/// @brief OutcomePolicy — "does this iteration count?", the loop's second policy slot.
 ///
-/// A loop has two policy slots, and they are orthogonal:
+///   - `Criterion`     — should the loop stop?        (`component/criterion.h`)
+///   - `OutcomePolicy` — does this iteration count?   (here)
 ///
-///   - `Criterion`     — *should the loop stop?*        (`component/criterion.h`)
-///   - `OutcomePolicy` — *does this iteration count?*   (here)
+/// The accept/reject test of Monte Carlo is not a termination: a rejected trial discards one
+/// iteration's work and the loop continues. `cpu::mc::MC` attaches `Metropolis` in its constructor.
 ///
-/// Monte Carlo is why the second one exists. Its accept/reject test is **not** a
-/// termination: rejecting a trial move discards one iteration's work and keeps going.
-/// Because the two were conflated, `SamplingDriver` had to exist as a class whose entire
-/// contribution was an `if` sitting between the stages and the termination test —
-/// hardcoded Metropolis, unreachable from any other loop, and impossible to swap for the
-/// REMD/GCMC acceptance rules that were already on the roadmap.
-///
-/// Split apart, `SamplingDriver` has nothing left to be, and `cpu::mc::MC` becomes what
-/// it always was: a preset that attaches `Metropolis` in its constructor.
-///
-/// ## The division of labour on a rejected iteration
-///
-/// The policy **decides**; whoever recorded the change **undoes** it. `Metropolis` never
-/// touches the frame — it reads an energy and returns `Outcome::Rollback`. The undo is
-/// performed by the preset that owns the changeset (`mc::Transaction`, published on
-/// `ctx.mc.proposal` by the Mover). A policy that could reach into the frame would have
-/// to know what kind of move it was undoing, which is exactly the coupling this seam
-/// exists to prevent.
+/// The policy decides; whoever recorded the change undoes it. `Metropolis` does not touch the frame:
+/// it reads an energy and returns `Outcome::Rollback`. The preset that owns the changeset
+/// (`mc::Transaction`, published on `ctx.mc.proposal` by the Mover) performs the undo, so the policy
+/// does not need to know the kind of move.
 #pragma once
 
 #include <cmath>
@@ -43,8 +30,7 @@ namespace ATV::cpu
 
 /// @brief Per-iteration commit/rollback policy. Asked once, after the stages have run.
 ///
-/// Like `Criterion`, deliberately **not** a template: it sees a `LoopState` and never
-/// a phase, so one policy serves any workflow.
+/// Like `Criterion` it sees a `LoopState` and never a phase, so one policy serves any workflow.
 class OutcomePolicy
 {
   public:
@@ -69,12 +55,8 @@ class OutcomePolicy
 /// @brief The Metropolis acceptance test — `min(1, exp(-ΔE / k_B T))`.
 ///
 /// Accepts every downhill move and an uphill move with probability `exp(-ΔE/k_B T)`,
-/// against the energy of the last **accepted** configuration. Owns that cached energy,
-/// its own RNG stream, and the accept/attempt tallies — all of which used to sit on
-/// `SamplingDriver` because there was nowhere else to put them.
-///
-/// This is a `Sampling`-flavoured policy but nothing in the loop knows that: it reads
-/// `frame.meta.get(kEnergy)` and returns an `Outcome`.
+/// against the energy of the last accepted configuration. Owns that energy, its RNG stream and the
+/// accept/attempt tallies.
 class Metropolis : public OutcomePolicy
 {
   public:
@@ -109,14 +91,11 @@ class Metropolis : public OutcomePolicy
 
     /// @brief Apply the acceptance test to the trial energy now in the frame.
     ///
-    /// `exp(-βΔE)` is the acceptance factor for a symmetric canonical trial —
-    /// one that changes neither the volume nor the particle number. A `Box`
-    /// trial carries the `P·ΔV` and `N·ln(V'/V)` terms and an `Insert`/`Delete`
-    /// trial the `V/(Λ³N)` chemical-potential prefactor; judging either by the
-    /// energy alone samples no defined ensemble, and a downhill draw would be
-    /// committed silently. Those verbs therefore throw, naming the policy that
-    /// does own them — the same guard `NptMetropolis` (`cpu/montecarlo/
-    /// npt_mc.h`) and `GcmcMetropolis` (`cpu/montecarlo/gcmc.h`) already carry.
+    /// `exp(-βΔE)` is the acceptance factor of a symmetric canonical trial, which changes neither the
+    /// volume nor the particle number. A `Box` trial needs the `P·ΔV` and `N·ln(V'/V)` terms, an
+    /// `Insert`/`Delete` trial the `V/(Λ³N)` chemical-potential prefactor. Those verbs throw and
+    /// name the policy to use: `NptMetropolis` (`cpu/montecarlo/npt_mc.h`) or `GcmcMetropolis`
+    /// (`cpu/montecarlo/gcmc.h`).
     ///
     /// @param s Loop state; `s.frame.meta.get(kEnergy)` is the trial energy
     ///        [eV] and `s.runtime.mc.proposal` carries the trial verb.
@@ -135,12 +114,9 @@ class Metropolis : public OutcomePolicy
         switch (txn->verb())
         {
         case mc::Transaction::Verb::None:
-            // An empty proposal (a Mover with nothing to propose: TranslateMove
-            // on `nlocal() == 0`, InsertDeleteMove deleting from N == 0) is
-            // rejected outright — no Boltzmann draw, nothing to undo. Same
-            // disposal as the siblings (npt_mc.h, gcmc.h) and what the bound
-            // docs promise ("both always rejected"). It is still a DECIDED
-            // trial, so it counts as an attempt and never as an accept.
+            // An empty proposal (TranslateMove on `nlocal() == 0`, InsertDeleteMove deleting from N
+            // == 0) is
+            // rejected without a Boltzmann draw. It counts as an attempt.
             ++n_attempts_;
             return Outcome::Rollback;
         case mc::Transaction::Verb::Displace:

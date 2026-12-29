@@ -4,9 +4,7 @@
 /// **Internal SCF helper.** Does NOT inherit `cpu::Component`.
 ///
 /// Thin stateful wrapper around `diagonalize_fock_generalized` (LAPACK dsygvd).
-/// Held by the diagonalize stage inside the driver-ized RHF/UHF/RKS/UKS loop so
-/// future LAPACK workspace pre-allocation can land in `prepare()` without
-/// touching call sites.
+/// Held by the diagonalize stage of the RHF/UHF/RKS/UKS loop.
 #pragma once
 
 #include <utility>
@@ -22,9 +20,7 @@ class EigenSolver
   public:
     EigenSolver() = default;
 
-    /// @brief Pre-allocate workspaces sized for `n_basis`. Currently a no-op
-    /// (LAPACK workspaces are allocated per call); reserved for Phase 4
-    /// in-place dsygvd integration.
+    /// @brief No-op: LAPACK workspaces are allocated per call.
     void prepare(int /*n_basis*/) {}
 
     /// @brief Solve F C = S C ε.

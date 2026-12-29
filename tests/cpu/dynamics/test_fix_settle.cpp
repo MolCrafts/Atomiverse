@@ -237,9 +237,7 @@ TEST(FixSettle, LaunchFinalIntegrateConservesMomentumForSymmetricKick)
 ///
 /// Reconstructing the ideal triangle from the unconstrained geometry alone
 /// passes every bond-length check and still fails this one: with no memory of
-/// the reference orientation the reconstruction is free to mirror the
-/// molecule, which is what the pre-2026-07 implementation did — a 1e-4 Å
-/// perturbation teleported a hydrogen 1.8 Å across the molecule.
+/// the reference orientation the reconstruction is free to mirror the molecule.
 TEST(FixSettle, LaunchPostIntegrateLeavesRigidBodyMotionUntouched)
 {
     auto f = tip3p_ideal(5.0, 5.0, 5.0);

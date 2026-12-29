@@ -14,6 +14,8 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -224,7 +226,31 @@ void DipoleElectrodeJoint::collect_electrodes_(const cpu::Frame& frame)
     Q_.assign(static_cast<std::size_t>(m), 0.0);
     b_.assign(static_cast<std::size_t>(m), 0.0);
     A_.assign(static_cast<std::size_t>(m) * m, 0.0);
-    last_mu_.assign(3 * static_cast<std::size_t>(n), 0.0);
+    reset_dipoles_(frame);
+}
+
+bool DipoleElectrodeJoint::dipoles_match_(const cpu::Frame& frame) const
+{
+    return std::ranges::equal(dipole_tags_, std::span(frame.span(kAtom_tag).data(), frame.nlocal()));
+}
+
+void DipoleElectrodeJoint::reset_dipoles_(const cpu::Frame& frame)
+{
+    const TagInt* tag = frame.span(kAtom_tag);
+    dipole_tags_.assign(tag, tag + frame.nlocal());
+    last_mu_.assign(3 * dipole_tags_.size(), 0.0);
+}
+
+std::vector<double> DipoleElectrodeJoint::last_mu() const
+{
+    std::vector<std::size_t> rows(dipole_tags_.size());
+    std::iota(rows.begin(), rows.end(), std::size_t{0});
+    std::ranges::stable_sort(rows, {}, [this](std::size_t row) { return dipole_tags_[row]; });
+    std::vector<double> ordered;
+    ordered.reserve(last_mu_.size());
+    for (const std::size_t row : rows)
+        ordered.insert(ordered.end(), &last_mu_[3 * row], &last_mu_[3 * row] + 3);
+    return ordered;
 }
 
 void DipoleElectrodeJoint::build_matrix_(const cpu::Frame& frame)
@@ -583,7 +609,7 @@ double DipoleElectrodeJoint::scc_mu_(const Spans& s)
     bool any_pol = false;
     for (int i = 0; i < n; ++i)
     {
-        // Electrode sites are never polarizable in the joint foothold.
+        // Electrode sites are never polarizable.
         if (is_elec_[static_cast<std::size_t>(i)])
         {
             alpha[static_cast<std::size_t>(i)] = 0.0;
@@ -695,8 +721,8 @@ void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
         matrix_ready_ = true;
     }
     {
-        // Rows moved (sort / migration): re-resolve the sites, re-mark the
-        // electrode rows, and drop the row-indexed dipole warm start.
+        // Rows moved (sort / migration): re-resolve the sites and re-mark the
+        // electrode rows.
         const std::vector<int> before = elec_atoms_;
         sites_.refresh(ctx, elec_atoms_, "DipoleElectrodeJoint");
         if (elec_atoms_ != before)
@@ -704,9 +730,11 @@ void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
             std::ranges::fill(is_elec_, 0);
             for (int ia : elec_atoms_)
                 is_elec_[static_cast<std::size_t>(ia)] = 1;
-            std::ranges::fill(last_mu_, 0.0);
         }
     }
+    // The warm start is by row.
+    if (!dipoles_match_(ctx.frame))
+        reset_dipoles_(ctx.frame);
 
     // Resolve Frame columns once per launch (resolution budget).
     Spans s;
@@ -719,8 +747,6 @@ void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
     s.box = &ctx.frame.box;
 
     const int m = static_cast<int>(elec_atoms_.size());
-    if (static_cast<int>(last_mu_.size()) != 3 * s.n)
-        last_mu_.assign(3 * static_cast<std::size_t>(s.n), 0.0);
 
     std::vector<double> Q_prev(static_cast<std::size_t>(m), 0.0);
     last_joint_converged_ = false;

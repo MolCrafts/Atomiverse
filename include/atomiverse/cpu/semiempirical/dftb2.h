@@ -33,10 +33,6 @@ enum class DftbSkSet
     /// two-centre SK grids and the spline repulsive, all transcribed from the
     /// released `.skf`
     /// (`basis_data/dftb_mio_sk_tables.h`).
-    ///
-    /// The name is historical: this path carried exponential sketches before
-    /// the SK transcription landed, and every pair has been real mio-1-1
-    /// since.
     MioSketch = 0,
     /// DFTB.org 3ob-3-1 organic CHNO radial tables (static header).
     ThreeOb = 1,
@@ -96,45 +92,25 @@ struct DftbD3
 /// - `DftbSkSet::MioSketch`: full mio-1-1 H/C/N/O SK + repulsive
 ///   (`basis_data/dftb_mio_sk_tables.h`).
 ///   **Γ-point PBC** (`DftbBoundary::lattice`): lattice-summed H⁰/S and
-///   repulsive within the SK cutoffs, and an **Ewald-summed** γ — the 1/R
-///   half of the SCC kernel is only conditionally convergent, so truncating it
-///   at a sphere is not an approximation but a different (non-positive-definite)
-///   operator. Use `DftbBoundary::cluster` for an isolated molecule; a large box
-///   is **not** a substitute, because Ewald has no cutoff to hide behind.
-///   **k-mesh beyond Γ:** give `set_k_points` a Monkhorst–Pack mesh for
-///   Bloch-phased complex \(H^0(\mathbf{k})\), \(S(\mathbf{k})\), and
-///   k-weighted SCC energy (`reg_dftb2-kpoints`). Default `{1,1,1}` keeps the
-///   real Γ solver (pin-safe). Multi-k also carries **analytic nuclear forces
-///   and cell stress** (restricted MioSketch): the Bloch-sum gradient contracts
-///   the image-resolved densities
+///   repulsive within the SK cutoffs, and an **Ewald-summed** γ, since the 1/R
+///   half of the SCC kernel is only conditionally convergent. Use
+///   `DftbBoundary::cluster` for an isolated molecule.
+///   **k-mesh beyond Γ** (`set_k_points`): Bloch-phased complex
+///   \(H^0(\mathbf{k})\), \(S(\mathbf{k})\) and k-weighted SCC energy; the
+///   default `{1,1,1}` uses the real Γ solver. Forces and stress contract the
+///   image-resolved densities
 ///   \(\tilde P(\mathbf T)=\sum_k w_k\,\mathrm{Re}[P(k)e^{-2\pi i\kappa\cdot n}]\)
-///   (and the energy-weighted \(\tilde W\)) with the same lattice-image walk
-///   the energy used, so \(F=-\nabla E\) of the sampled functional and
-///   \(\sigma\) is its pair virial (`reg_dftb2-multi-k-forces`). Collinear
-///   open-shell multi-k ships (`scc_energy_unrestricted_kmesh`,
-///   `dftb2-multi-k-open-shell`). **ThreeOb throws** on a mesh beyond Γ
-///   (no lattice sum / no Bloch H0(k)/S(k) — `dftb2-threeob-periodic` then
-///   `dftb2-threeob-multi-k`).
-///   **Analytic** nuclear forces for closed shell **and** collinear open shell
-///   (HF + Pulay + SCC γ + repulsive; spin shifts on ∂S) use the **same
-///   lattice-image walk** as the energy — not min-image only — so
-///   \(F=-\nabla E\) under Γ-PBC (`reg_dftb2-periodic-forces`,
-///   `reg_dftb2-analytic-forces`, `reg_dftb2-spin-analytic-forces`). Both spin
-///   cases also offer an **analytic** intensive cell stress through `last_stress()`
-///   [eV/Å³], with extensive virial on `kStress` [eV] — the pair virial of those same image bond terms, spin-resolved
-///   over the α/β channels (`reg_dftb2-analytic-stress`,
-///   `reg_dftb2-spin-analytic-stress`). No strain-FD is left on the MioSketch
-///   product path.
+///   (and the energy-weighted \(\tilde W\)) over the lattice images of the
+///   energy. Collinear open shells are supported.
+///   Nuclear forces are analytic for closed and collinear open shells
+///   (HF + Pulay + SCC γ + repulsive; spin shifts on ∂S). The analytic
+///   intensive cell stress is `last_stress()` [eV/Å³], with the extensive
+///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
-///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed shell: **analytic**
-///   nuclear forces (same HF + Pulay + γ + repulsive assembly as MioSketch, on
-///   the Ha/Bohr 3ob tables; `reg_dftb2-analytic-forces-threeob`) **and** an
-///   analytic intensive cell stress through `last_stress()` — the pair virial of
-///   those same bond terms, same sign and Voigt order as the MioSketch path
-///   (`reg_dftb2-analytic-stress-threeob`). The 3ob path is a **molecular
-///   cluster** sum (no lattice images), so its virial is the isolated-molecule
-///   virial and the cell enters only through Ω. Spin / nonzero charge are not
-///   supported on the ThreeOb path.
+///   repulsive (Gaus et al., JCTC 2013; organic CHNO). A **molecular cluster**
+///   sum with a neutral closed shell only; a lattice, a k mesh, spin or charge
+///   throws. Analytic nuclear forces, and `last_stress()` with the virial of
+///   the isolated molecule, where the cell enters only through Ω.
 ///
 /// Optional **Grimme DFT-D3(BJ)** (`set_dispersion`) is a geometry-only additive
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
@@ -142,7 +118,7 @@ struct DftbD3
 /// path, with its own analytic gradient and (when requested) image-aware virial
 /// stress, so \(F = -\nabla E\) and
 /// \(\sigma = -(1/\Omega)\partial E/\partial\varepsilon\) hold for the total.
-/// Three-body ATM is opt-in through `DftbD3::three_body`. By default:
+/// Three-body ATM is opt-in through `DftbD3::three_body`. By default
 /// the sum covers the isolated cluster; `DftbD3::periodic` sums the images of an
 /// orthorhombic box.
 ///
@@ -162,19 +138,15 @@ struct DftbD3
 /// @endcode
 ///
 /// Periodic cell sampled beyond Γ — energy + analytic forces + analytic stress
-/// (collinear open shell ships on MioSketch; `ThreeOb` throws):
+/// (MioSketch only):
 /// @code
 ///   cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 ///   dftb.set_k_points({.mesh = {4, 1, 1}});
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb));
 /// @endcode
 ///
-/// `cpu::Semiempirical` (the Component identity) is the FIRST base on purpose:
-/// the Python binding upcasts without a pointer adjustment, so the Python
-/// `DFTB2` (bound with `cpu::Component` as its base) is only a valid
-/// `Component&` when that subobject sits at offset zero. With the Driver first,
-/// every Python `set_evaluator(dftb2)` handed the engine a misaligned
-/// Component.
+/// `cpu::Semiempirical` (the Component identity) must be the FIRST base: the Python binding upcasts
+/// without a pointer adjustment, so the `Component` subobject must sit at offset zero.
 ///
 /// SccControls: the tolerance bounds the change of every atomic charge and
 /// active spin [e]; the cap defaults to 50 iterations and β to 0.3, which
@@ -334,11 +306,9 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Evaluate energy and charges, preserving existing forces.
     /// @param frame Geometry and overwritten energy/charge outputs.
-    void calc_energy(Frame& frame) override;
-    /// @brief Evaluate method results without changing the input Frame.
-    /// @param frame Read-only geometry [Å] and species.
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the base has no entry for a read-only Frame
-    void calc_energy(const Frame& frame);
+    /// @return Total (free) energy [Hartree] and iterations of the converged solve.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
+    using cpu::Semiempirical::calc_energy;
     /// @brief Evaluate and overwrite energy, charges and forces.
     /// @param frame Geometry and physical output fields.
     void calc_forces(Frame& frame) override;
@@ -363,13 +333,13 @@ class DFTB2 : public cpu::Semiempirical,
     cpu::DriverNode* nested_node() const override { return const_cast<DFTB2*>(this); }
     /// @brief Default nested SCC budget.
     /// @return `max_iter()` iterations.
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
     /// @brief Evaluate on the parent's Runtime with a bounded SCC budget.
     /// @param ctx Parent execution services.
     /// @param frame Parent geometry and additive output fields.
     /// @param budget Maximum SCC iterations.
     /// @return SCC iterations executed for the physical geometry.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
     /// @brief Extrapolate the SCC starting charges from previous launches.
     ///
@@ -467,9 +437,6 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Largest absolute SCC input-output change at exit [e] over atomic
     /// charges and active spins (atomic for HOAO, per shell for resolved spin).
     double last_scc_residual() const { return scc_residual_; }
-
-    /// @brief SCC iterations the last solve took (dimensionless).
-    int last_scc_iterations() const { return scc_iterations_; }
 
     /// @brief Last intensive Voigt stress, as returned by stress().
     /// @return Stress in Frame pressure units [eV/Å³ without units]; zero if
@@ -572,7 +539,6 @@ class DFTB2 : public cpu::Semiempirical,
     double e_disp_ = 0;
     double e_u_ = 0;
     double scc_residual_ = 0;
-    int scc_iterations_ = 0;
     std::array<double, 6> last_stress_{}; // eV/Å³
     double stress_scale_ = 1;
     std::vector<double> last_dq_; // population minus reference

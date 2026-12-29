@@ -1,5 +1,5 @@
 /// @file cuda/gpw/internal/product_integrate.cuh
-/// @brief Thin CUDA foothold: integrate V against product Gaussian shapes.
+/// @brief Integrate V against product Gaussian shapes.
 ///
 /// Transpose of product collocation. Mirrors the continuous product that CPU
 /// `collint_integrate_group` contracts against a real-space potential on
@@ -8,8 +8,8 @@
 ///   acc_q    = Σ_g V_g · shape_q(r_g)
 /// (no `DeviceProduct.weight`, no grid weight — matches collint; caller folds
 /// k · w_cell later). Device kernels evaluate the formula at every grid point
-/// (z-fast layout matching `cpu::gpw::UniformGrid::point`). Not a full GPW
-/// SCF product: no multigrid, no P-scatter, no geometry batching.
+/// (z-fast layout matching `cpu::gpw::UniformGrid::point`). No multigrid, no P-scatter, no geometry
+/// batching.
 #pragma once
 
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"

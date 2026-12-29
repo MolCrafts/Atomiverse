@@ -44,17 +44,19 @@ inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame)
 /// @brief Evaluate the energy and charges over a borrowed molpy.Frame.
 /// @param method Borrowed method; its `last_*()` accessors are populated.
 /// @param frame_obj A `molpy.Frame`, unchanged when the evaluation fails.
+/// @return Copy of the result of the method.
 template <class Method>
-void method_energy(Method& method, const nb::object& frame_obj)
+auto method_energy(Method& method, const nb::object& frame_obj)
 {
     require_no_launcher();
     auto frame = borrow_molpy_frame(frame_obj);
     auto work = ATV::cpu::from_molpy(*frame);
-    {
-        nb::gil_scoped_release release;
-        method.calc_energy(work);
-    }
+    auto result = [&] {
+        const nb::gil_scoped_release release;
+        return method.calc_energy(work);
+    }();
     publish_energy(work, *frame);
+    return result;
 }
 
 /// @brief Evaluate and return the forces as an (n_atoms, 3) array in Frame
@@ -97,7 +99,8 @@ ForceArray local_forces(Method& method, const nb::object& frame_obj)
 template <class Method, class... Extra>
 void bind_entries(nb::class_<Method, Extra...>& cls)
 {
-    cls.def("calc_energy", &method_energy<Method>, nb::arg("frame"), "Write energy and charges; keep existing forces.")
+    cls.def("calc_energy", &method_energy<Method>, nb::arg("frame"),
+            "Write energy and charges, keep existing forces, and return the EnergyResult.")
         .def("calc_forces", &local_forces<Method>, nb::arg("frame"),
              "Write energy, charges and forces; return the (N, 3) forces in "
              "Frame units.");

@@ -1,9 +1,8 @@
 /// @file cpu/scf/bse.h
-/// @brief Bethe–Salpeter equation (BSE) excitation energies (public,
-///        result-only header — tdhf.h / g0w0.h precedent).
+/// @brief Bethe–Salpeter equation (BSE) excitation energies.
 ///
-/// User path: `BSE<RHF>{mf}.solve(n_states, tda)` after `mf.calc_energy` (not a member
-/// of `RHF`). Spectral G0W0 quasiparticle poles replace the mean-field
+/// Use `BSE<RHF>{mf}.solve(n_states, tda)` after `mf.calc_energy`.
+/// Spectral G0W0 quasiparticle poles replace the mean-field
 /// orbital energies in the ph/hp Casida matrices; the particle–hole
 /// attraction is the **static direct-RPA** screened Coulomb \(W\) (exact
 /// 4-centre form, no density fitting). Working equations: Hillenbrand, Li &
@@ -39,7 +38,7 @@ struct BSEResult
     /// @brief true = Tamm–Dancoff BSE (B = 0); false = full BSE/RPA.
     bool tda = false;
 
-    /// @brief Spin channel (v1: singlet only).
+    /// @brief Spin channel (singlet only).
     ExcitationChannel channel = ExcitationChannel::singlet;
 
     /// @brief G0W0 quasiparticle data used for the poles and static W.

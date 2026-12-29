@@ -40,7 +40,7 @@ inline double dist2(const double a[3], const double b[3])
 
 } // namespace
 
-// ── Phase 1: GTO normalization ────────────────────────────────────────
+// ── GTO normalization ────────────────────────────────────────
 
 double phys_norm(double alpha) { return ATV::phys_norm_s(alpha); }
 double phys_norm_p(double alpha) { return ATV::phys_norm_p(alpha); }
@@ -48,7 +48,7 @@ double phys_norm_d(double alpha) { return ATV::phys_norm_d(alpha); }
 double phys_norm_f(double alpha) { return ATV::phys_norm_f(alpha); }
 double phys_norm_g(double alpha) { return ATV::phys_norm_g(alpha); }
 
-// ── Phase 4 prerequisite: Boys function ───────────────────────────────
+// ── Boys function ───────────────────────────────
 
 double boys_f0(double x) { return ATV::boys_f0(x); }
 double boys_fn(int n, double x) { return ATV::boys_fn(n, x); }
@@ -129,7 +129,7 @@ void os_overlap_1d(double PA, double PB, double inv2g, double S00, int imax, int
 
 } // namespace
 
-// ── Phase 6: General overlap integral ────────────────────────────────
+// ── General overlap integral ────────────────────────────────
 
 double overlap(const Shell& a, const Shell& b)
 {
@@ -150,7 +150,7 @@ double overlap(const Shell& a, const Shell& b)
     return result;
 }
 
-// ── Phase 7: General kinetic energy integral ─────────────────────────
+// ── General kinetic energy integral ─────────────────────────
 
 double kinetic(const Shell& a, const Shell& b)
 {
@@ -171,9 +171,9 @@ double kinetic(const Shell& a, const Shell& b)
     return result;
 }
 
-// ── Phase 8: General nuclear attraction integral ─────────────────────
+// ── General nuclear attraction integral ─────────────────────
 
-// ── Phase 9: General two-electron repulsion integral ─────────────────
+// ── General two-electron repulsion integral ─────────────────
 
 namespace
 {
@@ -530,8 +530,8 @@ double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a, c
     const int jstride = jm + 1;   // max 6
 
     // Build 1D overlap tables in each direction with uniform size.
-    // Sized for the SECOND-derivative path (hf-capability-gaps-13-cphf),
-    // which raises the bra angular momentum by up to +2 on one axis:
+    // Sized for the second derivatives,
+    // which raise the bra angular momentum by up to +2 on one axis:
     // im ≤ kMaxLOrbital+2 and jm ≤ kMaxLOrbital+2, so the table needs
     // (kMaxLOrbital+3)² = 36 cells per direction for f-shells.
     constexpr int kMaxKineticCells = (kMaxLOrbital + 3) * (kMaxLOrbital + 3);

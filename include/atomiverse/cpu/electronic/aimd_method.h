@@ -31,9 +31,10 @@ class MethodNode : public cpu::DriverNode, public cpu::TimestepConsumer
     [[nodiscard]] bool provides_force() const override { return method_.provides_force(); }
     [[nodiscard]] bool requires_full_frame() const override { return method_.requires_full_frame(); }
     [[nodiscard]] bool requires_tag_index() const override { return method_.requires_tag_index(); }
-    [[nodiscard]] int default_budget() const override { return method_.default_budget(); }
+    [[nodiscard]] BigInt default_budget() const override { return method_.default_budget(); }
     cpu::TimestepConsumer* timestep_consumer() override { return this; }
     [[nodiscard]] bool timestep_required() const override { return method_.timestep_required(); }
+    [[nodiscard]] bool timestep_in_femtoseconds() const override { return method_.timestep_in_femtoseconds(); }
     void set_timestep(double dt_fs) override { method_.set_timestep(dt_fs); }
     void build_on(cpu::Runtime& runtime) override { method_.build_on(runtime); }
     void refresh_on(cpu::Runtime& runtime) override
@@ -47,7 +48,7 @@ class MethodNode : public cpu::DriverNode, public cpu::TimestepConsumer
             return method_.execution_plan();
         return nullptr;
     }
-    int run_nested_erased(cpu::Context& context, cpu::Frame& frame, int budget) override
+    BigInt run_nested_erased(cpu::Context& context, cpu::Frame& frame, BigInt budget) override
     {
         return method_.run_nested_erased(context, frame, budget);
     }
