@@ -622,16 +622,14 @@ void bind_minimizer(nb::module_& m)
                                        "never builds the matrix of second derivatives, it reconstructs that "
                                        "matrix's action on the gradient from how the gradient has changed "
                                        "over the last few steps. The limited-memory variant keeps only the "
-                                       "last `memory` such pairs, then backtracks along the resulting "
-                                       "direction. CPU uses strong Wolfe by default. CUDA uses Armijo "
-                                       "backtracking starting at alpha0 with at most max_ls trials.\n\n"
+                                       "last `memory` such pairs, then searches along the resulting "
+                                       "direction (strong Wolfe).\n\n"
                                        "At a stationary starting geometry, roundoff can leave a tiny "
                                        "force. LBFGS may measure the unchanged geometry twice to obtain "
                                        "an energy change. ForceConverged applies your tolerances. If the "
                                        "criterion continues, a nonzero descent direction goes through "
-                                       "the usual search. Exhaustion after retry on CPU returns "
-                                       "lbfgs_line_search_failed. CUDA restores the origin and raises "
-                                       "RuntimeError on exhaustion.")
+                                       "the usual search. Exhaustion after retry stops the run with "
+                                       "lbfgs_line_search_failed.")
         .def(
             "__init__",
             [](cpu::task::LBFGSParams* p, int memory, double alpha0, int max_ls) {
@@ -641,9 +639,9 @@ void bind_minimizer(nb::module_& m)
             "Construct with the C++ defaults:\n"
             "  memory   stored curvature pairs [count]; more buys a better "
             "estimate at a linear cost in storage and work.\n"
-            "  alpha0   initial step size [A^2/eV] — the trial displacement "
-            "per unit force, before the line search backtracks.\n"
-            "  max_ls   cap on backtracking attempts within one step "
+            "  alpha0   step size of a fixed step [A^2/eV]; the line search "
+            "starts from the full quasi-Newton step instead.\n"
+            "  max_ls   cap on force evaluations of one line search "
             "[count].");
 
     nb::class_<PythonCG>(m, "CG",
@@ -659,7 +657,7 @@ void bind_minimizer(nb::module_& m)
                 new (p) PythonCG{{alpha0}, fixed_fletcher_reeves};
             },
             nb::arg("alpha0") = 0.01, nb::kw_only(), nb::arg("fixed_fletcher_reeves") = false,
-            "alpha0 is the trial or fixed step in length squared per energy "
+            "alpha0 is the fixed step in length squared per energy "
             "(A^2/eV in metal units).");
 
     nb::class_<cpu::task::FIREParams>(m, "FIRE",

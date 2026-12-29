@@ -583,7 +583,7 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu)
             host.span(kAtom_tag)[i] = i + 1;
             host.span(kAtom_mass)[i] = 12;
             host.span(kAtom_type)[i] = 0;
-            host.span(kAtom_x)[i] = i == 0 ? 17 : 3;
+            host.span(kAtom_x)[i] = i == 0 ? 17 : 3.5;
             host.span(kAtom_image)(i, 0) = 7;
             host.span(minimizer::kAtomFixed)[i] = static_cast<int>(i == 0 || all_fixed);
         }
@@ -660,12 +660,21 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu)
         };
         cpu::minimizer::CG cg(0.125);
         cg.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
-        compare(cg, cuda::minimizer::CG{0.125}, 1);
+        cuda::minimizer::CG gpu_cg(0.125);
+        gpu_cg.set_line_search(cuda::minimizer::LineSearchMode::Fixed);
+        compare(cg, gpu_cg, 1);
+        // The default search moves only the mobile atom as well.
+        cpu::minimizer::CG searching;
+        compare(searching, cuda::minimizer::CG{}, 1);
+        cpu::minimizer::LBFGS quasi_newton;
+        compare(quasi_newton, cuda::minimizer::LBFGS{}, 1);
         // Fresh CG has beta zero. SD scales the force by alpha / mass.
         compare(cg, cuda::minimizer::SteepestDescent{1.5}, 1);
         cpu::minimizer::LBFGS lbfgs(5, 0.0625);
         lbfgs.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
-        compare(lbfgs, cuda::minimizer::LBFGS{5, 0.0625}, 1);
+        cuda::minimizer::LBFGS gpu_lbfgs(5, 0.0625);
+        gpu_lbfgs.set_line_search(cuda::minimizer::LineSearchMode::Fixed);
+        compare(lbfgs, gpu_lbfgs, 1);
         // The second move also detects an anchor in the FIRE mixing norm.
         cpu::minimizer::FIRE fire;
         cuda::minimizer::FIRE gpu_fire;

@@ -1,19 +1,38 @@
 /// @file tests/cuda/minimize/test_cg.cu
-/// @brief Unit tests of `cuda::minimizer::CG` (cuda/minimize/cg.cuh): the
-///        step wraps with image bookkeeping.
+/// @brief Unit tests of `cuda::minimizer::CG` (cuda/minimize/cg.cuh): its
+///        default line search against the CPU one, the end of a search that
+///        finds no lower energy, the recurrence with a fixed step, and the
+///        image bookkeeping.
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cuda/minimize/cg.cuh"
 #include "cuda/minimize/image_flag_helpers.h"
+#include "cuda/minimize/line_search_helpers.h"
 
 using namespace ATV;
+
+TEST(CG, LaunchFollowsCpuSearchFromCompressedCrystal)
+{
+    using Mode = cuda::minimizer::LineSearchMode;
+    atv_test::minimize::expect_follows_cpu<cpu::minimizer::CG, cuda::minimizer::CG>(
+        cpu::minimizer::LineSearchMode::StrongWolfe, Mode::StrongWolfe);
+    atv_test::minimize::expect_follows_cpu<cpu::minimizer::CG, cuda::minimizer::CG>(
+        cpu::minimizer::LineSearchMode::Armijo, Mode::Armijo);
+}
+
+TEST(CG, LaunchStopsAtOriginWhenLineSearchFails)
+{
+    atv_test::minimize::expect_stops_at_origin<cuda::minimizer::CG>("cg_line_search_failed");
+}
 
 TEST(CG, LaunchWrapsAtomAndCountsImageCrossing)
 {
     // First CG step is steepest descent: Δx = α0 F = 0.2 Å.
-    atv_test::minimize::expect_step_counts_crossing(ATV::cuda::minimizer::CG(0.2), 0.2);
+    cuda::minimizer::CG optimizer(0.2);
+    optimizer.set_line_search(cuda::minimizer::LineSearchMode::Fixed);
+    atv_test::minimize::expect_step_counts_crossing(std::move(optimizer), 0.2);
 }
 
 TEST(CG, LaunchMatchesCpuFletcherReevesAcrossBlocksAndRestart)
@@ -41,6 +60,7 @@ TEST(CG, LaunchMatchesCpuFletcherReevesAcrossBlocksAndRestart)
     reference.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
     reference.build({context, host});
     ATV::cuda::minimizer::CG cg(alpha, formula);
+    cg.set_line_search(cuda::minimizer::LineSearchMode::Fixed);
     cg.build({dev.context, dev.frame});
     // Clear history with zero force, then test zero slope with gradients
     // (3,3) and (-11,5) distributed across the same two active rows.

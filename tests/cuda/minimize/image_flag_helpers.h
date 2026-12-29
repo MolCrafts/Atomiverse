@@ -58,14 +58,18 @@ struct EdgeDevice
         }
         context.host_box.assign_cell(cell);
         // Upload resets forces; set the unit +x force directly.
-        ATV::cuda::fixed_t fx{};
-        if (!ATV::cuda::encode_force(1.0, fx))
-            throw std::logic_error("unit force not representable");
-        ATV_CUDA_CHECK(cudaMemcpy(frame.atoms.fx, &fx, sizeof(fx), cudaMemcpyHostToDevice));
+        set_force(1.0);
     }
     ~EdgeDevice() { ATV::cuda::destroy(frame); }
     EdgeDevice(const EdgeDevice&) = delete;
     EdgeDevice& operator=(const EdgeDevice&) = delete;
+    void set_force(double value) const
+    {
+        ATV::cuda::fixed_t fx{};
+        if (!ATV::cuda::encode_force(value, fx))
+            throw std::logic_error("force not representable");
+        ATV_CUDA_CHECK(cudaMemcpy(frame.atoms.fx, &fx, sizeof(fx), cudaMemcpyHostToDevice));
+    }
     void set_energy(double e) const
     {
         ATV_CUDA_CHECK(cudaMemcpy(&frame.scalars->energy, &e, sizeof(e), cudaMemcpyHostToDevice));

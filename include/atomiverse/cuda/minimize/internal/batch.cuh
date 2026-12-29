@@ -26,7 +26,9 @@ struct State
 {
     int enabled = 1;
     int failure = 0;
-    bool internal_invalid = false, internal_exhausted = false;
+    bool internal_invalid = false;
+    bool search_exhausted = false; ///< The line search found no lower energy.
+    bool forces_current = false;   ///< The Frame holds the forces of the accepted trial.
     bool distance_failed = false;
     ForceFault fault;
     BigInt completed = 0;
@@ -101,6 +103,7 @@ struct Batch
     bool* requirements = nullptr;
     ConvCheck* check = nullptr;
     std::vector<ATV::minimizer::OptRecord>* trace = nullptr;
+    const char* exhausted_reason = ""; ///< Stop reason when `search_exhausted`.
     Batch() = default;
     ~Batch();
     Batch(const Batch&) = delete;

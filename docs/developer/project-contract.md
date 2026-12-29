@@ -814,15 +814,16 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   are not covered by the direct NDDO input-refresh contract.
 - **CUDA minimizer host waits.** With device policies and predicate-aware
   components, `Minimize::run` allows two outstanding chunks of up to 32
-  moves. Device predicates gate Armijo trials and freeze the first terminal
-  state. The trace callback also retires the chunk using an asynchronous
+  moves. Device predicates freeze the first terminal state. The trace callback also retires the chunk using an asynchronous
   pinned copy of the enable flag. FIRE transfers only that flag. Delivery
   errors close admission and propagate at retrieval. The final state
   supplies the verdict, metrics and exact move count. A host-only
   criterion or a component without predicate support selects the synchronous
   path for the whole run. On that path `ConvCheck::measure` waits for metrics
-  each iteration and L-BFGS waits for each Armijo verdict before replaying
-  forces.
+  each iteration. The line search of CG and L-BFGS is a WHILE node of a CUDA
+  graph on both paths. Only an evaluator that cannot be captured, such as an
+  SCF method, makes it read one word per trial. HIP has no conditional nodes and
+  launches the whole trial budget behind the predicate.
 - **CUDA multi-GPU** has no Runtime/DomainRuntime: `cuda::MultiGpu`
   (partition/halo/`run_nve_pe`) is a second MD stack outside the Plan.
 - **Nested electronic methods:** electronic propagators (CPMD, second-gen CP,

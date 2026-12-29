@@ -12,7 +12,9 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <type_traits>
 
 #include "atomiverse/core/evaluation_history.h"
@@ -149,6 +151,9 @@ struct OptimizationServices
     /// one force-phase evaluation on the stream (no sync, no fault check —
     /// the caller judges the trial on the device).
     std::function<void()> reeval_forces;
+    /// Identity of what a graph of `reeval_forces` bakes in, or nothing when
+    /// an evaluator cannot be recorded. Null outside a minimizer.
+    std::function<std::optional<std::uint64_t>()> trial_graph_key;
 };
 
 /// @brief CUDA execution context passed to components via
