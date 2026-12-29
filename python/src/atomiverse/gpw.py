@@ -18,6 +18,7 @@ GapwAugmentation = _cpp.GapwAugmentation
 GapwCenter = _cpp.GapwCenter
 GapwKind = _cpp.GapwKind
 GpwDft = _cpp.GpwDft
+GpwMp2Result = _cpp.GpwMp2Result
 GpwResult = _cpp.GpwResult
 GpwRpaResult = _cpp.GpwRpaResult
 Bands = _cpp.GpwBands
@@ -39,6 +40,7 @@ __all__ = [
     "GapwCenter",
     "GapwKind",
     "GpwDft",
+    "GpwMp2Result",
     "GpwResult",
     "GpwRpaResult",
     "KPointList",
