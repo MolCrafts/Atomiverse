@@ -37,19 +37,21 @@ class Curvature:
     system: Callable[[], System]
     hessian: Callable[[System], np.ndarray]
     forces: str  # the row of the catalogue with the same energy
-    needs: str
+    extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
 
 
 ROWS = [
-    Curvature("rhf-analytic", water, _rhf, "rhf", "ATV_BUILD_HF", 1e-4),
-    Curvature("mp2-analytic", water, _mp2, "mp2", "ATV_BUILD_HF", 1e-4),
-    Curvature("am1-displacements", water, _am1, "am1", "ATV_BUILD_VIB", 1e-3),
-    Curvature("lj-phonon", argon_crystal, _phonon, "lj", "ATV_BUILD_VIB", 1e-5),
+    Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
+    Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
+    Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
 ]
 
 
-@pytest.mark.parametrize("row", [pytest.param(r, id=r.name, marks=needs(r.needs)) for r in ROWS])
+@pytest.mark.parametrize(
+    "row", [pytest.param(r, id=r.name, marks=needs(*method(r.forces).needs, *r.extra)) for r in ROWS]
+)
 def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row):
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)

@@ -4,6 +4,8 @@ One row for each kind of dynamics. Whether the forces of a method fit its
 energy is the business of ``test_force.py``.
 """
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
