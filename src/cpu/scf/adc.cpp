@@ -1218,7 +1218,9 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, IpOrder order) cons
     // Reuse the bare RHF cache only if the omitted integrals cannot move
     // either MP2 or an eigenvalue by more than 1e-8 Ha.
     using Block = xt::xtensor<double, 4>;
-    Block oovv, coco, ccoo;
+    Block oovv;
+    Block coco;
+    Block ccoo;
     const auto [ovvo, ovoo] = [&]() -> std::pair<Block, Block> {
         const auto* cache = mf.post_hf_coulomb_cache_();
         const double gap = 2 * (eps(n_occ) - eps(n_occ - 1));

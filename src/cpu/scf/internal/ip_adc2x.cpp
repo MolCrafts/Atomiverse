@@ -25,12 +25,15 @@ IpAdc2x::IpAdc2x(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double,
                  const Block& ovoc, const Block& ovvo, const Block& oovv, const Block& coco, const Block& ccoo)
     : space_(space), virtuals_(static_cast<int>(ovvo.shape(1))), diagonal_(space.dimension()), singles_(-mij)
 {
-    const int c = space.core(), o = space.occupied(), v = virtuals_;
-    const int doubles = space.dimension() - c, pairs = doubles / v;
+    const int c = space.core();
+    const int o = space.occupied();
+    const int v = virtuals_;
+    const int doubles = space.dimension() - c;
+    const int pairs = doubles / v;
     coupling_.resize({static_cast<std::size_t>(doubles), static_cast<std::size_t>(c)});
     const auto p = static_cast<std::size_t>(pairs);
     holes_.resize({p, p});
-    const auto ov = static_cast<std::size_t>(o * v);
+    const auto ov = static_cast<std::size_t>(o) * v;
     attraction_.resize({ov, ov});
     exchange_.resize({ov, ov});
     for (int i = 0; i < c; ++i)
@@ -47,32 +50,47 @@ IpAdc2x::IpAdc2x(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double,
     for (int t = 0; t < pairs; ++t)
     {
         const auto in = space.unpack(c + t);
-        const int i = in.j, l = in.k;
+        const int i = in.j;
+        const int l = in.k;
         for (int r = 0; r < pairs; ++r)
         {
             const auto out = space.unpack(c + r);
-            const int j = out.j, k = out.k;
+            const int j = out.j;
+            const int k = out.k;
             if (j < c)
+            {
                 holes_(r, t) = i < c ? ccoo(j, i, k, l) : coco(j, i, l, k);
+            }
             else
+            {
                 holes_(r, t) = i < c ? coco(i, j, k, l) : ccoo(k, l, j, i);
+            }
         }
     }
     for (int l = 0; l < o; ++l)
+    {
         for (int b = 0; b < v; ++b)
+        {
             for (int j = 0; j < o; ++j)
+            {
                 for (int a = 0; a < v; ++a)
                 {
                     attraction_(j * v + a, l * v + b) = -oovv(j, l, b, a);
                     exchange_(j * v + a, l * v + b) = ovvo(j, a, b, l);
                 }
+            }
+        }
+    }
 }
 
 IpAdc2x::Vector IpAdc2x::apply(const Vector& x) const
 {
     using linalg::internal::gemm;
-    const int c = space_.core(), o = space_.occupied(), v = virtuals_;
-    const int doubles = space_.dimension() - c, pairs = doubles / v;
+    const int c = space_.core();
+    const int o = space_.occupied();
+    const int v = virtuals_;
+    const int doubles = space_.dimension() - c;
+    const int pairs = doubles / v;
     Vector y(space_.dimension());
     gemm('N', 'N', c, 1, c, 1, singles_.data(), c, x.data(), c, 0, y.data(), c);
     gemm('T', 'N', c, 1, doubles, 1, coupling_.data(), doubles, x.data() + c, doubles, 1, y.data(), c);
@@ -92,27 +110,36 @@ IpAdc2x::Vector IpAdc2x::apply(const Vector& x) const
             continue;
         const int width = (first == 0 ? o : c) * v;
         const auto size = static_cast<std::size_t>(width) * n;
-        Vector input(3 * size), output(3 * size);
+        Vector input(3 * size);
+        Vector output(3 * size);
         for (int s = 0; s < n; ++s)
+        {
             for (int h = 0; h < width; ++h)
             {
                 const auto t = static_cast<std::size_t>(s) * width + h;
-                const int a = h % v, j = h / v, k = first + s;
+                const int a = h % v;
+                const int j = h / v;
+                const int k = first + s;
                 input[t] = x[space_.index(a, j, k)];
                 input[size + t] = x[space_.index(a, k, j)];
                 input[2 * size + t] = alpha * input[t] + beta * input[size + t];
             }
+        }
         gemm('N', 'N', width, 2 * n, width, 1, attraction_.data(), o * v, input.data(), width, 0, output.data(), width);
         gemm('N', 'N', width, n, width, 1, exchange_.data(), o * v, input.data() + 2 * size, width, 0,
              output.data() + 2 * size, width);
         for (int s = 0; s < n; ++s)
+        {
             for (int h = 0; h < width; ++h)
             {
                 const auto t = static_cast<std::size_t>(s) * width + h;
-                const int a = h % v, j = h / v, k = first + s;
+                const int a = h % v;
+                const int j = h / v;
+                const int k = first + s;
                 y[space_.index(a, j, k)] += output[t] + alpha * output[2 * size + t];
                 y[space_.index(a, k, j)] += output[size + t] + beta * output[2 * size + t];
             }
+        }
     }
     return y;
 }
@@ -143,7 +170,8 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
     for (int step = 0; step < 150; ++step)
     {
         const auto [values, vectors] = xt::linalg::eigh(basis.project(store));
-        std::vector<Vector> retained, corrections;
+        std::vector<Vector> retained;
+        std::vector<Vector> corrections;
         for (int k = 0; k < count; ++k)
         {
             auto [x, residual] = basis.combine(vectors, k);
@@ -158,7 +186,7 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
             retained.push_back(std::move(x));
         }
         if (corrections.empty())
-            return Vector(values.data(), values.data() + count);
+            return {values.data(), values.data() + count};
         if (basis.size() + static_cast<int>(corrections.size()) > limit)
         {
             // Retain neighbours too. In a cluster of equivalent core
