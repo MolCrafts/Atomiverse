@@ -367,6 +367,17 @@ also accept ``PW86PBE``, ``WB97X`` and ``WB97M`` (without dispersion corrections
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
 
+On molecular ``RKS`` and ``UKS``, ``set_exact_exchange(fraction)`` changes
+the full-range HF exchange coefficient in energies and analytic forces.
+For example, ``ks = atv.scf.RKS("STO-3G", "PBE0")`` followed by
+``ks.set_exact_exchange(0.40)`` gives 0.40 HF exchange + 0.75 PBE exchange
++ full PBE correlation. Zero removes full-range HF exchange. Semilocal
+weights and any additional long-range term stay fixed. The dimensionless
+fraction must be finite and nonnegative. ``ks.set_exact_exchange(None)``
+restores the functional default and clears the read-only override
+``ks.exact_exchange``. VV10 rejects any override at solve time and custom
+XC providers reject positive overrides.
+
 For the original 2008 range-separated hybrid use
 ``atv.scf.RKS("def2-SVP", xc="WB97X")`` or pass ``xc="WB97X"`` to UKS.
 Analytic forces include grid response. Dispersion-corrected variants

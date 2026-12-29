@@ -80,6 +80,55 @@ The word "global" means the fraction is a single constant everywhere in
 space, as opposed to range-separated hybrids such as CAM-B3LYP, where it varies
 with interelectronic distance.
 
+### Changing only the full-range exchange
+
+Use `set_exact_exchange(a)` on molecular `atv.scf.RKS` or `atv.scf.UKS` to
+vary the dimensionless coefficient of full-range HF exchange. With PBE0
+this gives
+
+$$
+E_{\mathrm{xc}}(a) = a E_x^{\mathrm{HF}} + 0.75 E_x^{\mathrm{PBE}} + E_c^{\mathrm{PBE}}.
+$$
+
+The PBE exchange weight stays at 0.75 even at $a=0$, so that limit differs
+from pure PBE. Each solve relaxes the density for the selected coefficient.
+Analytic forces use the same coefficient. The example computes water
+energies in Hartree and forces in eV/Å, then restores stock PBE0.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+ks = atv.scf.RKS("STO-3G", "PBE0", max_iter=200)
+ks.set_grid("Fine")
+ks.set_convergence(1e-11, residual=1e-8)
+for a in (0.0, 0.40, None):
+    ks.set_exact_exchange(a)
+    result = ks.calc_energy(frame)
+    assert result.converged
+    print(ks.exact_exchange, result.energy_ha)
+    forces = ks.calc_forces(frame)
+```
+
+The read-only `exact_exchange` property reports the override. It returns
+`None` when the functional supplies the coefficient. Explicit values must
+be finite and nonnegative. For range-separated hybrids the additional
+long-range coefficient and screening parameter stay fixed. VV10 rejects
+every explicit override, including zero. Custom XC providers reject
+positive coefficients.
+
 ## Original ωB97X
 
 [Chai and Head-Gordon (2008)](https://doi.org/10.1063/1.2834918)

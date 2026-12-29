@@ -401,6 +401,14 @@ def _xc_provider(a, b, aa, ab, bb):
     return f, va, vb, derivative, 2 * derivative, derivative
 
 
+def _pbe0_exchange():
+    method = atv.scf.RKS("STO-3G", "PBE0", max_iter=200)
+    method.set_grid("Fine")
+    method.set_convergence(1e-11, residual=1e-8)
+    method.set_exact_exchange(0.40)
+    return method
+
+
 def _provider_ks(open_shell):
     xc = atv.scf.XcFunctional(_xc_provider, ingredients="rho_sigma")
     if open_shell:
@@ -1425,6 +1433,7 @@ METHODS = [
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("rks-exchange", water, evaluator(_pbe0_exchange), _ISOLATED, (_HF,), grid=3e-4),
     Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
     Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),

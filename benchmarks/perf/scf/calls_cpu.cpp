@@ -306,7 +306,26 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 // Density functionals
 ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
-ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
+ATV_PERF_CASE(s, {"scf.rks-pbe0-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"default", "exchange"}, 0.03, 1e-4})
+{
+    if (s.variant() == "default")
+    {
+        measure(s, waters, 16, [](Frame& frame) { return energy(rks(XCType::PBE0), frame); });
+        return;
+    }
+    measure(s, waters, 16, [](Frame& frame) {
+        auto ks = rks(XCType::PBE0);
+        ks.set_exact_exchange(0.40);
+        ks.set_convergence(1e-11, 1e-8);
+        return energy(std::move(ks), frame);
+    });
+}
+ATV_CALL("uks-pbe0", oxygen, 16, {
+    auto ks = uks(frame, XCType::PBE0);
+    ks.set_exact_exchange(0.40);
+    ks.set_convergence(1e-11, 1e-8);
+    return energy(std::move(ks), frame);
+});
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
 ATV_CALL("rks-optb88", waters, 16, { return energy(rks(XCType::OptB88VdW), frame); });
 ATV_CALL("rks-wb97m", waters, 4, { return energy(rks(XCType::WB97M), frame); });

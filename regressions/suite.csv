@@ -77,6 +77,7 @@ scf.mp2-analytic,post-hf/mp2-hessian
 scf.rhf,hartree-fock/rhf-analytic-gradient
 scf.rhf-analytic,hartree-fock/rhf-analytic-hessian
 scf.rks,dft/rks-molecular-gradient
+scf.rks-exchange,dft/rks-uks-exact-exchange-override
 scf.spin,hartree-fock/uhf-molecular-energy
 scf.wb97m-v,dft/ωb97m-v-ωb97m-no-vv10
 semiempirical.am1,semiempirical/am1
