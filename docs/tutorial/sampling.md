@@ -740,6 +740,107 @@ specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
 
+### Exchange tails between fixed interphase anchors
+
+Use `atv.montecarlo.InterchainBridgeMove(search_radius, min_exit_angle=0.0)`
+to change which labelled polymer tails connect across an interphase.
+For a path H–L–P–Q–R–T, mark P with 1 and Q with 2 in the unsigned
+`atoms.group_mask` column. All other beads have value 0. The move cuts two
+P–Q bonds and connects each P to the other Q. Only the four marked beads
+move. H, L, R, T and any longer outer segments remain fixed.
+
+Supply at least two marked linear homopolymers with the same number of
+beads on either side of their cuts. Use identical beads, a single bond
+type, and either no angles or one uniform bend at every interior bead.
+Leave unselected chains entirely unmarked. Rings, branches, dihedrals,
+impropers and varying topology annotations are unsupported. Use a neighbor
+list covering the positive search radius in run length units. Keep this
+radius below half each periodic face height. The minimum exit angle
+Q–R–T is in radians in $[0,\pi)$. Start with admissible exit angles.
+Read the configured values from the read-only properties
+`move.search_radius` and `move.min_exit_angle`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+path = np.array(
+    [
+        [0, 0, 1],
+        [0, 0, 0],
+        [5 / 12, 0.909059342886309, 0],
+        [13 / 12, 0.60349317721024, -0.679841800678349],
+        [1.5, 0, 0],
+        [3.5, 0, 1],
+    ]
+)
+xyz = 8 + np.vstack([path, path - [0.3, 0, 0]])
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+for axis, values in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, values.copy())
+atoms.insert("mass", np.ones(12))
+atoms.insert("group_mask", np.array([0, 0, 1, 2, 0, 0] * 2, dtype=np.uint64))
+frame["atoms"] = atoms
+for name, keys in [("bonds", "ij"), ("angles", "ijk")]:
+    starts = np.array([i for i in range(12) if i % 6 <= 6 - len(keys)], dtype=np.uint32)
+    block = molpy.Block()
+    for offset, key in enumerate(keys):
+        block.insert("atom" + key, starts + offset)
+    block.insert("type_id", np.zeros(len(starts), dtype=np.uint32))
+    frame[name] = block
+
+move = atv.montecarlo.InterchainBridgeMove(0.5, min_exit_angle=np.pi / 2)
+mc = atv.montecarlo.MC(1.0, 42, units="lj")
+mc.set_neighbor(atv.neighbor.NeighborList(move.search_radius, 0.1))
+mc.set_mover(move)
+mc.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
+mc.set_evaluator(atv.potentials.angle.Harmonic([1.0], [np.pi / 2]))
+mc.run(frame, 1)
+print(mc.accepts(), mc.current_energy(), move.last_proposal)
+```
+
+The sampler assigns equal prior weight to labelled graphs. Each left
+path carries its six half-squared distances LP, HP, PR, LQ, PQ and RQ to
+the new connection. This keeps the three bridge lengths and bends at
+L, P and Q fixed even when the two original bridges differ. The bend at
+R contributes to the energy and can change.
+
+The move draws uniformly among $M_x$ unordered L pairs strictly within
+the radius for which both crossed bridges are geometrically feasible.
+Intersecting spheres about L, H, R gives two positions for P. Intersecting
+spheres about L, P, R then gives up to two Q positions per P. Each path
+draws uniformly from its $f_i$ roots after filtering exit angles and
+periodic images. The inverse uses the new graph to count $M_y$ pairs and
+$r_i$ roots. Empty, singular or ambiguous closures and trials without
+unique recovery of the original branches leave the frame unchanged.
+
+The six constraints have a block triangular derivative with absolute
+determinant
+
+$$
+D=|(P-L)\cdot((P-H)\times(P-R))|\,
+  |(Q-L)\cdot((Q-P)\times(Q-R))|.
+$$
+
+Integrating the constraint deltas gives each root weight $1/D$. The
+read-only `last_proposal` reports the L tags, the two pair counts,
+forward and reverse root counts and old and new determinants. Its
+`log_ratio` is
+
+$$
+\log\frac{M_x f_1 f_2}{M_y r_1 r_2}
++\sum_i\log\frac{D_{i,\mathrm{old}}}{D_{i,\mathrm{new}}}.
+$$
+
+Metropolis adds $-\beta\Delta U$ once. A rejected proposal retains its
+statistics. A null attempt sets `last_proposal` to `None`. To obtain
+forces after sampling, run a fresh `atv.Evaluate(units="lj")` with the
+same two harmonic terms on the returned frame.
+
 ### Transfer an end bead with bending angles
 
 Supply one angle at every interior bead or omit angles entirely. Each angle

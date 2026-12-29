@@ -38,6 +38,7 @@
 ::: ATV::cpu::mc::ConRotMove
 ::: ATV::cpu::mc::CBMCMove
 ::: ATV::cpu::mc::ExtendedCBMCMove
+::: ATV::cpu::mc::InterchainBridgeMove
 ::: ATV::cpu::mc::MC
 ::: ATV::cpu::mc::ParallelRotationMove
 ::: ATV::cpu::mc::PolymerClosureMove

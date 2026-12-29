@@ -336,6 +336,7 @@ DimerFlipMove = _cpp.DimerFlipMove
 PivotMove = _cpp.PivotMove
 ReptationMove = _cpp.ReptationMove
 GeneralizedReptationMove = _cpp.GeneralizedReptationMove
+InterchainBridgeMove = _cpp.InterchainBridgeMove
 CBMCMove = _cpp.CBMCMove
 ExtendedCBMCMove = _cpp.ExtendedCBMCMove
 
@@ -351,6 +352,7 @@ __all__ = [
     "ExtendedCBMCMove",
     "GeneralizedReptationMove",
     "InsertDeleteMove",
+    "InterchainBridgeMove",
     "LibrationMove",
     "LinearEventSelector",
     "MoveSelector",
