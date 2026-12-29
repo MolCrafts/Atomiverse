@@ -291,6 +291,10 @@ inline constexpr MetaKey<MetaF64x3> kScfDipole{"scf_dipole", true};
 /// transform. Same publication rules as kScfDipole; const run writes neither.
 inline constexpr MetaKey<MetaF64x9> kScfQuadrupoleRaw{"scf_quadrupole_raw", true};
 inline constexpr MetaKey<double> kEnergyPair{"energy_pair", true};
+/// @brief Point-site pair energies in run energy units, ordered LJ, q-q, q-μ and μ-μ.
+inline constexpr std::array kPointEnergies = {
+    MetaKey<double>{"energy_point_lj", true}, MetaKey<double>{"energy_point_qq", true},
+    MetaKey<double>{"energy_point_qmu", true}, MetaKey<double>{"energy_point_mumu", true}};
 inline constexpr MetaKey<double> kEnergyBond{"energy_bond", true};
 inline constexpr MetaKey<double> kEnergyAngle{"energy_angle", true};
 inline constexpr MetaKey<double> kEnergyDihedral{"energy_dihedral", true};

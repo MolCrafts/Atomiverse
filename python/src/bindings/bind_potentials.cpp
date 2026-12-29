@@ -895,6 +895,24 @@ void bind_pairs(nb::module_& m)
         .def(nb::init<const LongWater&, std::array<int, 3>, int>(), nb::arg("pair"), nb::arg("mesh"),
              nb::arg("order") = 5);
 #endif
+    using Dipole = cpu::PairLJDipoleCut;
+    nb::class_<Dipole>(
+        m, "PairLJDipoleCut",
+        "LJ and permanent point dipoles. Supply charge and mux, muy, muz (charge times length). "
+        "Returns tqx, tqy, tqz in energy units. Local Evaluate and MD keep moments fixed during each run. "
+        "Edit moment values between MD calls to refresh forces and torques before the next kick.")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, std::optional<double>>(), nb::arg("coeffs"), nb::arg("cut_lj"),
+             nb::arg("cut_coul") = nb::none())
+        .def_prop_ro("cut_lj", &Dipole::cut_lj)
+        .def_prop_ro("cut_coul", &Dipole::cut_coul)
+        .def_prop_ro("neighbor_cutoff", [](const Dipole& pair) { return pair.neighbor_cutoff(); })
+        .def_prop_ro("energy_shift", &Dipole::energy_shift)
+        .def_prop_ro("special_bonds", &Dipole::special_bonds, "LJ then electrostatic weights for shells 1-2 to 1-4.")
+        .def("set_energy_shift", &Dipole::set_energy_shift, nb::arg("on"), "Before build, shift only the LJ energy.")
+        .def("set_special_bonds", &Dipole::set_special_bonds, nb::arg("lj12"), nb::arg("lj13"), nb::arg("lj14"),
+             nb::arg("c12"), nb::arg("c13"), nb::arg("c14"),
+             "Before build, set LJ and electrostatic shell weights (default zero).");
+
     using Tip4p = cpu::PairLJCutTip4pCut;
     nb::class_<Tip4p>(m, "PairLJCutTip4pCut",
                       "Implicit TIP4P for local Evaluate. Use run-style lengths, energies "

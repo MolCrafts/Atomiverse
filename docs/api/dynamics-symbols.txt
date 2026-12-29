@@ -128,6 +128,7 @@
 ::: ATV::cpu::PairLJCutSoft
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJCutTip4pLong
+::: ATV::cpu::PairLJDipoleCut
 ::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJPirani
 ::: ATV::cpu::PairLJSmooth

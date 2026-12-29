@@ -990,6 +990,69 @@ On CUDA, each positive inverse width in `eta_by_type` must remain finite
 and nonzero when converted to the force precision (`float` in mixed and
 single builds). Otherwise, `set_evaluator` raises `ValueError` at registration.
 
+### Cutoff permanent dipoles with Lennard-Jones sites
+
+Use `LJDipoleCut` for sites with both charge and a fixed electric moment.
+Supply `type_id`, `charge` and all three floating-point columns `mux`, `muy`,
+`muz` in charge times length. An uncharged or nonpolar site takes explicit
+zeros. Local `MD` translates the sites and keeps the moments fixed in the
+laboratory frame during each run. You can edit existing `mux`, `muy` or `muz`
+values on the same frame between calls. The next `MD.run` refreshes forces
+and torques before the first kick. Use `driver.run(frame, 0)` on an MD
+driver to inspect them without advancing time. The evaluator reports torque
+without integrating rotations. Distributed task replay is unavailable.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.array([1.0, 3.0]))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("muy", np.array([0.0, 1.0]))
+for key in ("y", "z", "mux", "muz"):
+    atoms.insert(key, np.zeros(2))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair
+term = pair.LJDipoleCut([pair.LJTypeCoeff(1, 1, 0.36, 1.05)], cut_lj=2.5, cut_coul=3.4)
+driver = atv.Evaluate(units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["tqz"])  # second torque is -0.25
+```
+
+The electrostatic cutoff defaults to `cut_lj`. Each interaction vanishes
+at and beyond its cutoff. Explicit LJ rows override geometric mixing of
+well depths and arithmetic mixing of diameters and LJ cutoffs. Before
+registration, use `term.set_energy_shift(True)` to subtract only the LJ
+energy at its cutoff. Use `term.set_special_bonds(lj12, lj13, lj14, c12, c13, c14)`
+to scale the first three bonded shells independently for LJ and electrostatics.
+Read the six weights in that order from `term.special_bonds`. All default
+to zero. Other pairs have unit weight. Both setters raise `RuntimeError`
+while a driver holds the built evaluator. Release the driver before
+reconfiguring the term.
+
+With rRESPA, the torque and energy breakdown come from the last evaluation
+on the pair level. Do not combine `LJDipoleCut` with `QmmmOniom` in
+`Evaluate`. Even with ONIOM Coulomb disabled, both would compute LJ.
+
+Read the torque components `tqx`, `tqy`, `tqz` in run energy units.
+The metadata `energy_point_lj`, `energy_point_qq`, `energy_point_qmu` and
+`energy_point_mumu` give this term's LJ, charge–charge, charge–dipole
+(both directions) and dipole–dipole contributions to `energy_pair`.
+For noncentral forces, `stress` reports the extensive upper triangle of
+the displacement–force outer product in xx, yy, zz, xy, xz, yz order.
+For example, xy uses the x displacement times the y force without averaging
+with yx.
+
 ### Implicit TIP4P water with cutoff electrostatics
 
 Give each oxygen tag `t` and its hydrogens tags `t+1` and `t+2`. Put

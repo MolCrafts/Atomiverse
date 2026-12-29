@@ -126,6 +126,22 @@ def argon(side: int = 6) -> System:
     return System(np.full(len(xyz), 18), _jiggled(xyz, 0.2), np.eye(3) * side * spacing, "metal")
 
 
+def point_dipoles() -> System:
+    """Three fixed, nonparallel moments [e Å] in a neutral periodic cell."""
+    return System(
+        np.full(3, 18),
+        np.array([[0.31, 1.18, 3.20], [10.97, 2.04, 2.43], [1.07, 3.24, 4.33]]),
+        np.eye(3) * 12,
+        "metal",
+        columns={
+            "charge": [0.7, -0.4, -0.3],
+            "mux": [0.37, -0.41, 0.13],
+            "muy": [-0.23, 0.62, 0.29],
+            "muz": [0.51, 0.17, -0.54],
+        },
+    )
+
+
 def three_atoms() -> System:
     return System(np.full(3, 18), np.array([[4.1, 4.9, 5.2], [6.0, 5.1, 5.0], [7.8, 5.0, 4.8]]), np.eye(3) * 20, "lj")
 
