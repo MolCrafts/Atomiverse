@@ -519,12 +519,26 @@ void bind_gpw(nb::module_& m)
         .def_ro("e_z", &GapwCenter::e_z)
         .def_ro("e_s", &GapwCenter::e_s)
         .def_ro("e_0", &GapwCenter::e_0);
-    nb::class_<Gapw>(m, "GapwAugmentation", "Frozen one-center GAPW Hartree correction.")
-        .def(nb::init<std::vector<GapwKind>, int>(), nb::arg("kinds"), nb::arg("radial_points") = 160)
+    nb::enum_<GapwTerm>(m, "GapwTerm", "One-center contribution for a frozen projection.")
+        .value("hartree", GapwTerm::hartree)
+        .value("pbe_xc", GapwTerm::pbe_xc);
+    nb::class_<GapwXcCenter>(m, "GapwXcCenter", "Unsigned PBE energies (Ha) and primitive potentials (atomic units).")
+        .def_ro("e_h", &GapwXcCenter::e_h)
+        .def_ro("e_s", &GapwXcCenter::e_s)
+        .def_ro("v_h", &GapwXcCenter::v_h, "Hard symmetric lower triangle in row order.")
+        .def_ro("v_s", &GapwXcCenter::v_s, "Soft symmetric lower triangle, subtracted in the variation.");
+    nb::class_<Gapw>(m, "GapwAugmentation", "Frozen one-center GAPW Hartree or restricted PBE XC correction.")
+        .def(nb::init<std::vector<GapwKind>, int, GapwTerm>(), nb::arg("kinds"), nb::arg("radial_points") = 160,
+             nb::arg("term") = GapwTerm::hartree)
+        .def_prop_ro("term", &Gapw::term)
+        .def_prop_ro(
+            "xc_centers", [](const Gapw& self) { return self.xc_centers(); },
+            "PBE snapshots in atom order, empty for Hartree.")
         .def_prop_ro("kinds", &Gapw::kinds)
         .def_prop_ro("radial_points", &Gapw::radial_points)
         .def_prop_ro(
-            "centers", [](const Gapw& self) { return self.centers(); }, "Snapshot in atom row order.")
+            "centers", [](const Gapw& self) { return self.centers(); },
+            "Hartree snapshots in atom order, empty for PBE.")
         .def(
             "calc_energy",
             [](Gapw& self, const nb::object& frame) {

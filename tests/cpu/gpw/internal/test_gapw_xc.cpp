@@ -7,6 +7,7 @@
 
 namespace
 {
+using ATV::cpu::gpw::internal::GapwProducts;
 using ATV::cpu::gpw::internal::GapwXc;
 
 TEST(GapwXc, EvaluateFrozenWater)
@@ -68,7 +69,7 @@ TEST(GapwXc, EvaluateFrozenWater)
                 for (auto& v : triangle)
                     in(v);
             }
-            const GapwXc xc(shells[kind - 1], grid);
+            const GapwXc xc(GapwProducts{shells[kind - 1]}, grid);
             double delta = 0;
             double contraction = 0;
             for (int side = 0; side < 2; ++side)
@@ -103,7 +104,7 @@ TEST(GapwXc, EvaluateVacuum)
 {
     // Below the density cutoff both the functional and its variation vanish.
     const std::array shells{std::pair{0, 1.}, std::pair{1, 0.5}};
-    const GapwXc xc(shells, 17);
+    const GapwXc xc(GapwProducts{shells}, 17);
     std::array<double, 10> density{};
     std::array<double, 10> potential{};
     potential.fill(1);

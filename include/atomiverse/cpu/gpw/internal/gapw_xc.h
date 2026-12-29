@@ -2,19 +2,54 @@
 /// @brief One-center restricted PBE quadrature on electronic primitive products.
 #pragma once
 
+#include <cmath>
+#include <numbers>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/real_harmonics.h"
+
 namespace ATV::cpu::gpw::internal
 {
+// GC_SIMPLE node and radial volume weight, without the solid angle.
+inline std::pair<double, double> radial_node(int j, int points)
+{
+    const double step = std::numbers::pi / (points + 1);
+    const double theta = (j + 1) * step;
+    const double u = std::cos(theta);
+    const double r = (1 + u) / (1 - u);
+    return {r, 2 * step * std::sin(theta) * r * r / ((1 - u) * (1 - u))};
+}
+
+/// @brief Electronic primitive products before electrostatic profiles are added.
+struct GapwProducts
+{
+    struct Entry
+    {
+        int pair;
+        int radial;
+        double gaunt;
+        double weight;
+    };
+    struct Degree
+    {
+        std::vector<RealHarmonic> harmonics;
+        std::vector<std::pair<int, double>> terms;
+        std::vector<std::vector<Entry>> angular;
+    };
+    explicit GapwProducts(std::span<const std::pair<int, double>> shells);
+    int count;
+    std::vector<Degree> degrees;
+};
+
 /// @brief Species tables shared by hard and soft densities and all centers of one kind.
 class GapwXc
 {
   public:
-    /// @param shells Ordered spherical primitives (l, exponent in bohr^-2), s through f.
+    /// @param products Validated electronic products through twice the largest shell degree.
     /// @param points Gauss-Chebyshev radial grid size.
-    GapwXc(std::span<const std::pair<int, double>> shells, int points);
+    GapwXc(const GapwProducts& products, int points);
 
     /// @brief Evaluate one unsigned branch and its discrete derivative in atomic units.
     /// @param density Spin-summed lower triangle in row order, m = 0,+1,-1,... .
@@ -31,7 +66,6 @@ class GapwXc
         double gaunt;
         double weight;
     };
-    [[nodiscard]] double gaunt(int x, int y, int k) const;
     int pairs_ = 0;
     int modes_ = 0;
     int terms_ = 0;
@@ -42,3 +76,5 @@ class GapwXc
     std::vector<Coupling> couplings_;
 };
 } // namespace ATV::cpu::gpw::internal
+
+namespace ATV::cpu::gpw::internal

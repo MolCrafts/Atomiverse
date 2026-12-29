@@ -56,84 +56,39 @@ void sample(const RealHarmonic& harmonic, int l, double* column)
 }
 } // namespace
 
-GapwXc::GapwXc(std::span<const std::pair<int, double>> shells, int points)
+GapwXc::GapwXc(const GapwProducts& products, int points)
 {
-    if (shells.empty() || points < 2 || points > 4096)
-        throw std::invalid_argument("GapwXc: supply primitive shells and 2..4096 radial points");
-    struct Primitive
-    {
-        int l;
-        int mode;
-        double exponent;
-    };
-    std::vector<Primitive> primitives;
-    int highest = 0;
-    for (const auto& [l, exponent] : shells)
-    {
-        if (l < 0 || l > 3 || !(exponent > 0) || !std::isfinite(exponent) ||
-            primitives.size() + 2 * static_cast<std::size_t>(l) + 1 > 128)
-        {
-            throw std::invalid_argument(
-                "GapwXc: supply at most 128 s through f primitives with positive finite exponents");
-        }
-        highest = std::max(highest, 2 * l);
-        for (int m = 0; m <= 2 * l; ++m)
-            primitives.push_back({l, l * l + m, exponent});
-    }
-    modes_ = (highest + 1) * (highest + 1);
+    if (points < 2 || points > 4096)
+        throw std::invalid_argument("GapwXc: supply 2..4096 radial points");
+    pairs_ = products.count * (products.count + 1) / 2;
+    const auto degrees = static_cast<int>(products.degrees.size());
+    modes_ = degrees * degrees;
     angular_.resize(std::size_t{4} * stride * modes_);
-    std::size_t mode = 0;
-    for (int l = 0; l <= highest; ++l)
-    {
-        for (const auto& harmonic : real_spherical_harmonics_normalized(l))
-            sample(harmonic, l, angular_.data() + mode++ * 4 * stride);
-    }
-
-    // Lebedev degree 29 integrates every triple exactly (maximum degree 3+3+6).
-    // Cache the angular products independently of the shell exponents.
-    std::map<std::pair<int, int>, std::vector<std::pair<int, double>>> products;
+    // The same radial factor can occur in several angular channels.
     std::map<std::pair<int, double>, int> terms;
-    const int count = static_cast<int>(primitives.size());
-    for (int i = 0; i < count; ++i)
+    for (int l = 0; l < degrees; ++l)
     {
-        for (int j = 0; j <= i; ++j)
+        const auto& degree = products.degrees[l];
+        std::vector<int> indices;
+        for (const auto& key : degree.terms)
+            indices.push_back(terms.try_emplace(key, static_cast<int>(terms.size())).first->second);
+        for (int m = 0; m <= 2 * l; ++m)
         {
-            const auto& x = primitives[i];
-            const auto& y = primitives[j];
-            const int power = x.l + y.l;
-            const int term =
-                terms.try_emplace({power, x.exponent + y.exponent}, static_cast<int>(terms.size())).first->second;
-            auto [it, inserted] = products.try_emplace(std::minmax(x.mode, y.mode));
-            if (inserted)
-            {
-                // The triangle rule and parity leave only these product degrees.
-                for (int l = std::abs(x.l - y.l); l <= power; l += 2)
-                {
-                    for (int k = l * l; k < (l + 1) * (l + 1); ++k)
-                    {
-                        const double g = gaunt(x.mode, y.mode, k);
-                        if (std::abs(g) > 1e-13)
-                            it->second.emplace_back(k, g);
-                    }
-                }
-            }
-            for (const auto& [k, g] : it->second)
-                couplings_.push_back({pairs_, term * modes_ + k, g, i == j ? g : 2 * g});
-            ++pairs_;
+            const int mode = l * l + m;
+            sample(degree.harmonics[m], l, angular_.data() + mode * 4 * stride);
+            for (const auto& entry : degree.angular[m])
+                couplings_.push_back({entry.pair, indices[entry.radial] * modes_ + mode, entry.gaunt, entry.weight});
         }
     }
     terms_ = static_cast<int>(terms.size());
     inverse_radius_.resize(points);
     weights_.resize(points);
     radial_.resize(2 * static_cast<std::size_t>(points) * terms_);
-    const double step = std::numbers::pi / (points + 1);
     for (int j = 0; j < points; ++j)
     {
-        const double theta = (j + 1) * step;
-        const double u = std::cos(theta);
-        const double r = (1 + u) / (1 - u);
+        const auto [r, weight] = radial_node(j, points);
         inverse_radius_[j] = 1 / r;
-        weights_[j] = solid_angle * 2 * step * std::sin(theta) * r * r / ((1 - u) * (1 - u));
+        weights_[j] = solid_angle * weight;
         for (const auto& [key, k] : terms)
         {
             const auto [power, exponent] = key;
@@ -142,16 +97,6 @@ GapwXc::GapwXc(std::span<const std::pair<int, double>> shells, int points)
             radial_[(2 * j + 1) * terms_ + k] = value == 0 ? 0 : value * (power / r - 2 * exponent * r);
         }
     }
-}
-
-double GapwXc::gaunt(int x, int y, int k) const
-{
-    double g = 0;
-    for (int a = 0; a < angles; ++a)
-    {
-        g += grid_302[a].w * angular_[4 * stride * x + a] * angular_[4 * stride * y + a] * angular_[4 * stride * k + a];
-    }
-    return solid_angle * g;
 }
 
 double GapwXc::evaluate(std::span<const double> density, std::span<double> potential,
