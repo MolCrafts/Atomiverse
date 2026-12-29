@@ -1,4 +1,10 @@
 /// @brief Two blocks of shear with a pending flip at the boundary.
+// atv_perf run --case md.sllod-continuation-cpu --size 36 --steps 100 --threads 1 --warmup 0 --repeats 1
+// 46,656 atoms at density 0.8, centered y layers, affine xy tilt. Shifted LJ 1/1/2.5,
+// skin .3, check yes, dt .002, T 1, damping .1, tchain 3, xy erate .01, remap v.
+// Add .01*y to reference vx. One warm-up then five alternating samples, one AMD EPYC 9655 thread.
+// Best native 50+50 steps 0.825976 s, Python MD.run 50+50 0.894887 s and 100 0.913827 s.
+// LAMMPS 2025.7.22.4.0 run 100 post no 1.587053 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 
@@ -47,6 +53,7 @@ ATV_PERF_CASE(s, {"md.sllod-continuation-cpu",
     sim.set_integrator(cpu::md::NvtSllod{1, .1, dt, rate, md::kFlowXY, 3});
     sim.build();
     s.set_timed("driver", sim.plan().node_name(), "");
+    s.instrument(sim);
     Measurement sample;
     sample.units = static_cast<double>(steps);
     sample.unit = "step";
@@ -65,6 +72,7 @@ ATV_PERF_CASE(s, {"md.sllod-continuation-cpu",
         sample.run();
     });
     s.measure(sample);
+    s.attach(sim);
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("final_energy", frame.meta.get(kEnergy), "lj");
     s.check_invariant("pending", pending - (.5 + .5 * rate * dt), 1e-12, "lj", "Flip waits until the next drift");
