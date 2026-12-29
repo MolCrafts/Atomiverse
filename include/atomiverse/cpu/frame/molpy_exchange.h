@@ -81,8 +81,8 @@ Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_pro
 
 /// @brief Export a cpu::Frame into an existing molpy.Frame.
 ///
-/// Round-trip field contract (arch-refactor-06-frame; the golden test in
-/// tests/cpu/test_molpy_exchange.cpp asserts both directions):
+/// Round-trip field contract (the test in
+/// tests/cpu/frame/test_molpy_exchange.cpp asserts both directions):
 ///
 /// | field | from_molpy (molpy→cpu) | to_molpy (cpu→molpy) |
 /// |---|---|---|

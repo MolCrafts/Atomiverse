@@ -97,8 +97,8 @@ class DiagonalizeStage : public cpu::Component
 
     /// @brief Solve F C = S C ε into the wired C/eig references.
     ///
-    /// Path selection by the wired `n_dropped` reference and restricted β reuse
-    /// are bit-identical to `scf_solver.cpp` (`:145-147`, `:285-291`).
+    /// The wired `n_dropped` reference selects the path; a restricted method
+    /// reuses the α result for β.
     /// @param ctx Launch context; self-guarded by `ctx.at(scf::Phase::diagonalize)`.
     void launch(const cpu::LaunchContext& ctx) override
     {

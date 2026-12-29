@@ -100,9 +100,6 @@ struct PWWorkspace
     std::vector<xt::xarray<std::complex<AccReal>>> V_xc_spin_G;
     /// Real-space Vxc for the active spin channel (Davidson / Veff).
     xt::xarray<AccReal> V_xc_spin_r[2];
-    /// Wavefunctions per spin (owned copies after each spin solve when needed).
-    std::vector<xt::xarray<std::complex<AccReal>>> wfc_spin;
-    std::vector<xt::xarray<AccReal>> eigenvalues_spin;
     /// Double-counting ∫(ρ↑ Vxc↑ + ρ↓ Vxc↓) [Hartree] for spin energy.
     AccReal e_xc_int_spin = static_cast<AccReal>(0);
 

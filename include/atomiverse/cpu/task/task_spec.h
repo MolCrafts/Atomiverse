@@ -1632,23 +1632,6 @@ inline MinimizeCriterionId criterion_id(const MinimizeCriterionParams& criterion
         criterion);
 }
 
-/// @brief Human-readable name of a criterion wire id, for diagnostics.
-/// @param id A decoded criterion id.
-/// @return The C++ class name, or `"unknown"`.
-inline const char* criterion_name(MinimizeCriterionId id) noexcept
-{
-    switch (id)
-    {
-    case MinimizeCriterionId::ForceConverged:
-        return "ForceConverged";
-    case MinimizeCriterionId::PressureConverged:
-        return "PressureConverged";
-    case MinimizeCriterionId::StressConverged:
-        return "StressConverged";
-    }
-    return "unknown";
-}
-
 using MDComponentParams =
     std::variant<PairLJCutParams, NeighborListParams, BondHarmonicParams, AngleHarmonicParams,
                  DihedralMultiHarmonicParams, VelocityVerletParams, InitVelocityParams, NoseHooverParams, ThermoParams,

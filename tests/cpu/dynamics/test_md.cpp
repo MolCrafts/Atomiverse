@@ -601,7 +601,7 @@ TEST(MD, RunLeavesPerStepVirialInUnconsumedStress)
         EXPECT_NEAR(three[c], one[c], 1e-12 + 1e-9 * std::abs(one[c])) << "stress[" << c << "]";
 }
 
-TEST(MD, BuildRejectsPairEvaluatorWithoutNeighborList)
+TEST(MD, BuildRejectsPairPotentialWithoutNeighborList)
 {
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
@@ -621,7 +621,7 @@ TEST(MD, BuildRejectsPairEvaluatorWithoutNeighborList)
     }
 }
 
-TEST(MD, BuildAcceptsPairEvaluatorWithNeighborList)
+TEST(MD, BuildAcceptsPairPotentialWithNeighborList)
 {
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});

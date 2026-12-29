@@ -55,6 +55,4 @@ inline constexpr SuttonChenRow kSuttonChen[] = {
     {79, "Au", "sutton-chen", 10, 8, 1.2793e-2, 34.408, 4.08},
 };
 
-inline constexpr unsigned long kSuttonChenCount = sizeof(kSuttonChen) / sizeof(kSuttonChen[0]);
-
 } // namespace ATV::cpu::eam_data

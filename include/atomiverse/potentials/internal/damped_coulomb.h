@@ -49,7 +49,7 @@ struct DampedCoulomb
         return fixed_constant ? *fixed_constant : units.coulomb_constant();
     }
 
-    // ewald_const.h, evaluated in the work precision.
+    // erfc of Abramowitz & Stegun 7.1.26 in the work precision.
     template <class T>
     ATV_PAIR_HD static T dsf_erfc(T x, T gaussian)
     {

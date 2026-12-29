@@ -84,10 +84,6 @@ std::string_view category_name(ProfileCategory category) noexcept;
 /// @param level Level.
 /// @return Static name.
 std::string_view level_name(ProfileLevel level) noexcept;
-/// @brief Name of a metric ("launches", ..., "neighbor_rebuilds").
-/// @param metric Metric.
-/// @return Static name.
-std::string_view metric_name(Metric metric) noexcept;
 /// @brief The level named `name` (the inverse of `level_name`).
 /// @param name "off", "components", "scopes" or "trace".
 /// @return The level.

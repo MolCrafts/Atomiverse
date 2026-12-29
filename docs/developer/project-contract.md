@@ -356,8 +356,7 @@ feature lives in the same directory on every backend.
 ### Driver — a staged loop, not a category
 
 A Driver is **stages** (typed phase enum) + **iteration** + **termination**
-(a policy object). No category bases — `EvaluateDriver` / `DynamicsDriver` /
-`OptimizeDriver` are never the answer.
+(a policy object). No base class per kind of run.
 
 | | What it is | How many |
 | --- | --- | --- |
@@ -529,7 +528,7 @@ rhf.calc_energy(frame); // Frame in / Frame out; workspace private
 | Kind | Default Role | Examples |
 | --- | --- | --- |
 | `Potential` | required | PairLJCut, BondHarmonic, CoulLong, KSpace |
-| `HF` (tag on the Driver node) / `Semiempirical` / `PlaneWave` / `GPW` | required | concrete methods |
+| `HF` (tag on the Driver node) / `Semiempirical` / `GPW` | required | concrete methods |
 | `Bias` / `PathCoupling` | required | HarmonicBias, NebCoupling |
 | `Observer` | FrameImmutable\|Deferred | RDF, MSD, KineticEnergy |
 | `Recorder` | +ExternalIO | Thermo, XYZ |
@@ -537,7 +536,7 @@ rhf.calc_energy(frame); // Frame in / Frame out; workspace private
 
 - **Opt-in protocols** the engine probes for (no `dynamic_cast`):
   `NeighborConsumer`, `NeighborProvider`, `LongRangeParticipant` (exactly one
-  matched real/reciprocal pair), `PairEvaluator`, `ConstraintProvider`,
+  matched real/reciprocal pair), `ConstraintProvider`,
   `TimestepProvider` / `TimestepConsumer`. `AsyncConsumer` (the one base of
   every asynchronous recorder / observer, per backend) is a class.
 - `Component` carries default-false **declared-requirement** virtuals

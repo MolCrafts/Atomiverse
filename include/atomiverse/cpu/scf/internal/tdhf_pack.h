@@ -106,10 +106,8 @@ class TDHFPack
     [[nodiscard]] Roots tda_dense_(int n_states) const;    ///< Explicit A build + eigh.
     [[nodiscard]] Roots tda_davidson_(int n_states) const; ///< Matrix-free block Davidson.
     [[nodiscard]] Roots rpa_dense_(int n_states, std::span<const Transition> pairs = {}) const; ///< Dense reduced form.
-    [[nodiscard]] Roots rpa_davidson_(int n_states) const;      ///< Reduced-subspace scheme.
-    void check_n_states_(int n_states) const;                   ///< [1, n_ov] gate (throws).
-    [[nodiscard]] RealVector plus_(const RealVector& v) const;  ///< (A+B)·v.
-    [[nodiscard]] RealVector minus_(const RealVector& v) const; ///< (A−B)·v.
+    [[nodiscard]] Roots rpa_davidson_(int n_states) const; ///< Reduced-subspace scheme.
+    void check_n_states_(int n_states) const;              ///< [1, n_ov] gate (throws).
 
     const OrbitalHessian& hessian_;         ///< Borrowed kernel.
     Channel ch_;                            ///< Bound excitation channel.

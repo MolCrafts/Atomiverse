@@ -86,24 +86,6 @@ int level_for_exponent(const MultiGrid& mg, double rel_cutoff, double exponent)
 }
 } // namespace
 
-std::vector<int> assign_levels(const MultiGrid& mg, const std::vector<GridBasisFunction>& basis, double rel_cutoff)
-{
-    std::vector<int> level(basis.size(), 0);
-    if (mg.levels.size() <= 1)
-        return level;
-    // REL_CUTOFF calibrates the required cutoff for unit exponent.
-    // A basis function goes on the COARSEST level whose cutoff still meets the
-    // need of its SHARPEST primitive (so the function is never under-resolved).
-    for (std::size_t u = 0; u < basis.size(); ++u)
-    {
-        double amax = 0.0;
-        for (const auto& p : basis[u])
-            amax = std::max(amax, p.alpha);
-        level[u] = level_for_exponent(mg, rel_cutoff, amax);
-    }
-    return level;
-}
-
 namespace
 {
 // Periodic wrap of an integer grid index into [0, n).

@@ -88,8 +88,6 @@ template <typename T>
 class Span
 {
   public:
-    using element_type = T;
-
     Span() = default;
     Span(T* ptr, int cols, const std::uint64_t* generation, std::uint64_t captured) noexcept
         : ptr_(ptr), cols_(cols), generation_(generation), captured_(captured)

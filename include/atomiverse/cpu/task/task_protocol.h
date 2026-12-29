@@ -43,8 +43,8 @@
 /// before the worker re-enters its blocking broadcast. The caller (the
 /// launcher's `main`) owns `MPI_Finalize`.
 ///
-/// @see cpu/task/task_spec.h / task_codec.h / task_materializer.h  (02)
-/// @see cpu/comm/bcast_frame.h                                     (01)
+/// @see cpu/task/task_spec.h / task_codec.h / task_materializer.h
+/// @see cpu/communication/bcast_frame.h
 #pragma once
 
 #ifdef ATV_HAS_MPI

@@ -167,9 +167,6 @@ class Runtime
         run_slot_(ATV::slot_of(phase), step_idx);
     }
 
-    /// @brief Execute multiple simulation steps.
-    void run(BigInt n_steps);
-
     /// @brief Destroy all components in reverse Plan order.
     void destroy_components();
 

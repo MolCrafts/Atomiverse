@@ -7,9 +7,7 @@ namespace ATV::cpu::gpw::rvv10_data
 
 constexpr int kNAlpha = 20;
 constexpr int kNKpoints = 1025; // 0..1024 inclusive
-/// @brief r_max [Bohr] of the table (dk = 2π/r_max).
-constexpr double kRMax = 100.0;
-/// @brief Δk = 2π/r_max [1/Bohr].
+/// @brief Δk = 2π/r_max [1/Bohr], r_max = 100 Bohr.
 constexpr double kDeltaK = 6.28318530717958647692528676655900576e-02;
 /// @brief q-mesh length kNAlpha (ascending).
 const double* qmesh();

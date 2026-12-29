@@ -395,6 +395,14 @@ void expect_pin(double got, double want, const char* what)
     EXPECT_NEAR(got, want, tol) << what;
 }
 
+/// Norm of the radial function r^l exp(-alpha r²): libcint's primitive convention.
+double radial_norm(int l, double alpha)
+{
+    const double n = l + 1.5;
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): only signgam is shared, and nothing reads it
+    return std::sqrt(2.0 * std::pow(2.0 * alpha, n) / std::exp(std::lgamma(n)));
+}
+
 /// Single-primitive Cartesian shell block in the ENGINE normalization
 /// (coeff = raw_coeff × phys_norm_l(α)), mirroring ShellList's emission.
 struct PrimBlock
@@ -406,7 +414,7 @@ struct PrimBlock
         const double n = (l == 0)   ? native::phys_norm(alpha)
                          : (l == 3) ? native::phys_norm_f(alpha)
                          : (l == 4) ? native::phys_norm_g(alpha)
-                                    : native::gto_norm(l, alpha);
+                                    : radial_norm(l, alpha);
         coeff_store = n;
         blk.n_prim = 1;
         blk.alpha = &alpha_store;
@@ -880,7 +888,7 @@ TEST(RysEri, RysEriBlockFourCenterGQuartet)
     const double c0[3] = {};
     PrimBlock g(4, 0.9, c0);
     // Match libcint's radial normalization before the spherical sandwich.
-    g.coeff_store = native::gto_norm(4, 0.9);
+    g.coeff_store = radial_norm(4, 0.9);
     std::vector<double> buf(std::size_t{15} * 15 * 15 * 15);
     native::rys_eri_block(g.blk, g.blk, g.blk, g.blk, buf.data());
     EXPECT_NEAR(buf.front(), 1.47170156351025, 1e-12);
@@ -1307,7 +1315,7 @@ namespace
 
 const std::vector<eri_derivative_fixture::Case>& derivative_cases()
 {
-    static const auto cases = eri_derivative_fixture::load("eri_derivatives");
+    static const auto cases = eri_derivative_fixture::load();
     return cases;
 }
 

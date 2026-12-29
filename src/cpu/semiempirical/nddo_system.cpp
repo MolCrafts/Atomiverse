@@ -17,18 +17,6 @@
 namespace ATV::cpu::semiempirical
 {
 
-int am1_orbital_count(int z) noexcept
-{
-    const auto* p = ATV::semiempirical::am1_parameter(z);
-    return p == nullptr ? 0 : p->n_orbitals;
-}
-
-double am1_core_charge(int z) noexcept
-{
-    const auto* p = ATV::semiempirical::am1_parameter(z);
-    return p == nullptr ? 0.0 : p->core_charge;
-}
-
 namespace
 {
 // Dipole and quadrupole screening roots at 27.21 eV/Hartree (same five secant

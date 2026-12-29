@@ -1,9 +1,8 @@
 /// @file cpu/scf/stages/density_stage.h
 /// @brief DensityStage — the `scf::Phase::density` stage component.
 ///
-/// Wraps the shipping solver's density-build + damping + energy block
-/// (`scf_solver.cpp` step 4-6) as a config-free `cpu::Component` bound at
-/// `scf::Phase::density`, WITHOUT any driver wiring (that is sub-spec 03).
+/// Density build, damping and energy as a `cpu::Component` bound at
+/// `scf::Phase::density`; the method wires it into its driver.
 /// State flows through named ctor references — no config struct, no workspace
 /// bag: reads are `const&`, the density and energy outputs are `&`.
 ///

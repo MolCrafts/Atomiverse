@@ -281,7 +281,6 @@ the last iteration, |ΔE| — and publishes those numbers into the loop's
 `ConvergenceMetrics`. The criterion reads them and returns a verdict. That split
 is why you ask the *driver*, never the optimizer, whether the run
 succeeded: `opt.converged()` and `opt.stop_reason()`.
-(`LBFGS::converged()` used to exist; it is gone.)
 
 Build-time validation at `Minimize::build()` checks that:
 

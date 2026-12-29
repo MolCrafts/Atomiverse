@@ -29,8 +29,7 @@ using ATV::cpu::Box;
 namespace
 {
 
-/// @brief Reference: branchy single-period min-image (matches the form
-///        copied across pre-refactor bonded/ and lj.cpp scalar tail).
+/// @brief Reference: branchy single-period min-image .
 ///        Valid for `|d_*| <= 1.5 * L_*`.
 void min_image_reference(double& dx, double& dy, double& dz, const Mat3& cell)
 {
@@ -184,8 +183,7 @@ TEST(Box, ConstructorFromTriclinicCellCachesInverse)
 }
 
 /// @brief `recip = 2π (cell^{-1})^T` ⇒ `recip^T · cell = 2π I`.
-///        Hard-coded analytical identity — covers the cold path retained
-///        when `core/box.h` was deleted in favour of `cpu::Box`.
+///        Analytical identity.
 TEST(Box, RecipCellTransposeTimesCellIsTwoPiIdentity)
 {
     using ATV::units::pi;

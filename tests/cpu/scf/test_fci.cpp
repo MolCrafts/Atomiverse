@@ -25,15 +25,14 @@ TEST(Fci, FciEnergyReturnsExactReferenceForFilledShell)
     EXPECT_THROW(fci_energy(ints, det, -2.99), std::runtime_error);
 }
 
-TEST(Fci, FciHamiltonianRejectsMissingEriAndUnsupportedReferences)
+TEST(Fci, FciEnergyRejectsMissingEriAndUnsupportedReferences)
 {
     internal::IntegralWorkspace ints;
     const RealMatrix c{{1.0}};
     const SlaterDeterminant det{c, {0.0}, {1.0}, 1};
-    EXPECT_THROW(fci_hamiltonian(ints, det), std::invalid_argument);
+    EXPECT_THROW(fci_energy(ints, det, 0.), std::invalid_argument);
     ints.ERI = {{{{1.0}}}};
     const SlaterDeterminant open{c, {0.0}, {1.0}, 1, c, {0.0}, {0.0}, 0};
-    EXPECT_THROW(fci_hamiltonian(ints, open), std::invalid_argument);
     EXPECT_THROW(fci_energy(ints, open, 0.), std::invalid_argument);
 }
 

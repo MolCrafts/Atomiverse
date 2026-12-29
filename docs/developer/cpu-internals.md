@@ -14,19 +14,15 @@ the developer-level rules require it.
 
 ## Why There Is No Driver Category
 
-There used to be five "category" base classes here — `EvaluateDriver`,
-`DynamicsDriver`, `OptimizeDriver`, `ResponseDriver`, `SamplingDriver`
-— one per kind of run. They are **deleted**, and so are their headers.
-They differed from one another by a single `if`: *when does the loop
-stop?* Evaluate ran one pass, Dynamics ran a budget, Optimize stopped
-on convergence. Every new method wanted a sixth, and no user could
-write a seventh, because that `if` was private to a driver class.
+There is no base class per kind of run. One pass, a step budget and a
+convergence test differ only in one question: *when does the loop stop?*
+A base class would make that answer private to the library; a user could
+not add a new one.
 
 Stripped to the bone, a Driver is three things: **stages** (a typed
 phase enum), **iteration** (walk them repeatedly), and **termination**
-(when to stop). Only the third was welded into the hierarchy. Hand it
-to a policy object and there is nothing left for a category to be. The
-CPU backend now has three collaborating pieces:
+(when to stop). The third is a policy object. The CPU backend has three
+collaborating pieces:
 
 | | What it is | How many |
 |---|---|---|
@@ -34,8 +30,7 @@ CPU backend now has three collaborating pieces:
 | **Driver** (`cpu::Driver<P>`) | one **loop node**: stages + plan + criteria | any number, nestable |
 | **Criterion** (`cpu::Criterion`) | a Component polled once per iteration: stop or not? | any number, composable, user-definable |
 
-What survives of the old table is the list of **presets** — the classes
-users actually construct. A preset is *not* an architectural layer: it
+The classes that users construct are **presets**. A preset is *not* an architectural layer: it
 is a class whose **constructor** attaches the default criterion and the
 infrastructure a given kind of run wants. It contributes defaults, not
 semantics, and every one of them can be overridden.
@@ -62,13 +57,13 @@ That is a `Criterion`, and it is about ten lines.
 
 ```text
 Driver<PhaseEnum, DeviceTag>            core/driver_template.h — Plan/Backend ownership
-    └─ cpu::Driver<PhaseEnum>        cpu/driver/cpu_driver.h — THE loop node
-         ├─ cpu::Evaluate               cpu/driver/evaluate.h
+    └─ cpu::Driver<PhaseEnum>        cpu/driver/driver.h — THE loop node
+         ├─ cpu::Evaluate               cpu/evaluate/evaluate.h
          ├─ cpu::md::MD                 cpu/dynamics/md.h
          ├─ cpu::minimizer::Minimize    cpu/minimize/minimize.h
          ├─ cpu::vib::Hessian           cpu/vibration/hessian.h
          ├─ cpu::mc::MC                 cpu/montecarlo/mc.h
-         └─ cpu::PathDriver             cpu/driver/path_driver.h
+         └─ cpu::PathDriver             cpu/path/path_driver.h
 ```
 
 Two levels, not four. `Driver<>` is the underlying primitive — it owns
@@ -138,7 +133,8 @@ the next collective, and that is not a hazard a criterion author should
 have to know about.
 
 The loop's *other* policy slot is the `OutcomePolicy`
-([`cpu/driver/outcome_policy.hset_outcome(...)` and **singular**. It answers a different
+([`cpu/driver/outcome_policy.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/driver/outcome_policy.h)),
+set with `set_outcome(...)` and **singular**. It answers a different
 question — *does this iteration count?* — with `Commit` or `Rollback`.
 Monte Carlo's accept/reject is the reason it exists: rejecting a trial
 move does not end the run, it discards one iteration's work and keeps
@@ -148,17 +144,19 @@ constructor. Swapping in a GCMC or REMD acceptance rule is a
 
 ## Kind (type) + Role (flags) — not Capability
 
-There is **no `Capability` write-set** and no exclusive `ComponentRole`
-enum. Two orthogonal mechanisms remain:
+There is **no `Capability` write-set** and no exclusive role
+enum. There are two orthogonal mechanisms:
 
 1. **Kind** — a C++ intermediate class (one header under
-   `cpu/component/`: `Potential`, `HF`, `Semiempirical`, `PlaneWave`,
-   `GPW`, `Bias`, `PathCoupling`, `Observer`, `Recorder`, `Integrator`,
+   `cpu/component/`: `Potential`, `HF`, `Semiempirical`, `GPW`,
+   `Bias`, `PathCoupling`, `Observer`, `Recorder`, `Integrator`,
    `Thermostat`, `Barostat`, `Optimizer`, `Constraint`, `Mover`).
    Presets validate with `dynamic_cast` to those types.
 2. **Role** — a `RoleFlag` bitset on `role()` (`FrameImmutable`,
    `Deferred`, `ExternalIO`). Unset `Deferred` ⇒ main-loop required.
-   See [`core/role.hkEnergy`, `kAtom_fx`, …), not capability bits.
+   See [`core/role.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/role.h).
+
+Outputs are Frame keys (`kEnergy`, `kAtom_fx`, …), not capability bits.
 
 - The concrete mean-field methods (`cpu::scf::RHF` / `UHF` / `RKS` /
   `UKS`) carry the `cpu::HF` kind tag. With `set_compute_force(true)` (default) a
@@ -192,7 +190,7 @@ The contract is:
    or derived from `frame.box`.
 2. **`launch` runs once per iteration.** No allocation. Re-use only —
    everything a component needs is allocated in `build`. This is a review
-   rule (the project iron laws), not an automated gate: there is no allocation-counting
+   rule (`AGENTS.md`), not an automated gate: there is no allocation-counting
    test in the suite today.
 3. **`destroy` runs once, after the last iteration.** RAII handles most
    cleanup automatically (xtensor destructors, `std::vector` going out
@@ -230,8 +228,12 @@ Two practical consequences:
 
 Two small structs carry the loop's verdict and the evidence for it.
 `ATV::IterationStatus`
-([`core/iteration_status.hATV::ConvergenceMetrics`
-([`core/verdict.h``cpp
+([`core/iteration_status.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/iteration_status.h))
+is the verdict; `ATV::ConvergenceMetrics`
+([`core/verdict.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/verdict.h))
+is the evidence.
+
+```cpp
 struct IterationStatus {
     bool converged       = false;
     bool stop_requested  = false;
@@ -265,12 +267,10 @@ Ownership rules:
 - **Components measure, they do not judge.** `LBFGS` and `CG` publish
   `max_force`, `rms_force`, the displacements and ΔE into
   `ctx.loop.metrics`. They do not decide whether those numbers mean
-  convergence — a `Criterion` does. `LBFGS::converged()` and
-  `CG::converged()` are deleted; ask the driver: `opt.converged()` and
-  `opt.stop_reason()`.
+  convergence — a `Criterion` does. Ask the driver for the verdict:
+  `opt.converged()` and `opt.stop_reason()`.
 - A component may **request** a stop (`stop_requested = true` with a
-  `reason`), but it **cannot declare convergence** — there is no field
-  left for it to write. `converged` is set by the driver, and only when
+  `reason`), but it **cannot declare convergence**. `converged` is set by the driver, and only when
   a criterion returns `Verdict::Converged`.
 - **SCF is not an exception.** The self-consistency cycle inside
   `RHF`/`UHF`/`RKS`/`UKS` is itself a `Driver<scf::Phase>` loop whose
@@ -287,11 +287,8 @@ minimization is only which criteria happen to be attached.
 
 ## SCF Is a Driver; the Method Owns the Loop
 
-CPU Gaussian SCF used to be an *inner solver* (`cpu::scf::SCFSolver`)
-hidden behind an `SCF` component. That shape is gone — the solver, the
-`SCFConfig` bag, the `SCFResult` bag and the `#error` tombstones that
-briefly marked their graves have all been deleted, so the names simply
-do not resolve. The concrete methods `RHF` / `UHF` / `RKS` / `UKS` share the
+There is no inner SCF solver class and no configuration or result struct.
+The concrete methods `RHF` / `UHF` / `RKS` / `UKS` share the
 CRTP base `cpu::scf::MeanFieldMethod<D>`, and that base **is** a
 `cpu::Driver<scf::Phase>` — the same loop-node shape as MD and
 Minimize, with the typed stage enum
@@ -325,9 +322,9 @@ design feared:
    can: `ensure_driver_built_()` wires the five stages itself and
    `validate_components()` is deliberately empty because nothing is
    user-suppliable. The stages are an implementation, not a pluggable
-   extension surface — that half of the old rationale survives intact.
-2. **Nesting replaced wrapping.** AIMD and minimization no longer need
-   an adapter component: a Driver is an executable node, so the method
+   extension surface.
+2. **Methods nest; they are not wrapped.** AIMD and minimization need
+   no adapter component: a Driver is an executable node, so the method
    binds directly at the outer `force` phase
    (`aimd.on(md::Phase::force).add(cpu::scf::RHF{…})`) and runs via
    `run_nested` on the parent's Runtime — no second Backend, no re-bound
@@ -396,9 +393,8 @@ void   set_cell(const Mat3& M);
 The Box also caches `inv_cell`, the inverse length and face height of
 each axis, and an `ortho` flag. The cache is rebuilt only on `set_cell()` — never inside
 `launch()` — so a force kernel reads the cached inverses without paying
-for a recomputation each time. Nine call sites that used to inline
-their own `static inline minimum_image()` helper have been folded into
-this single class.
+for a recomputation each time. Do not write another minimum-image helper;
+this class is the only one.
 
 For a triclinic cell with lattice vectors in the columns of $H$,
 `Box::min_image` returns $d-Hn$ of minimum length for $d=r_i-r_j$.
@@ -415,7 +411,10 @@ orthorhombic min-image branch instead of calling through `Box::min_image`. This
 is because member loads through `this` defeat the compiler's ability to
 hoist the per-axis $L^{-1}$ out of the loop, and the cost was measured
 at ~7% per MD step. The xsimd batch overload `min_image_batch<B>` in
-[`cpu/frame/box_simd.hcpu::Box`
+[`cpu/frame/box_simd.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/box_simd.h) gives non-LJ
+SIMD callers a vectorized path without that cost.
+
+The takeaway when adding new pair-loop code: prefer `cpu::Box`
 helpers; only inline the math when you can show the compiler is failing
 to hoist the loads, and document the reason.
 

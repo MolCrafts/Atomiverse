@@ -3,10 +3,8 @@
 ///
 /// libxc is NOT an Atomiverse dependency. This oracle exists solely to
 /// validate the native `xc::evaluate_xc()` implementation in
-/// `src/cpu/scf/xc_functional.cpp` against a reference library at the
-/// primitive level (single-point exc/vrho/vsigma). After sub-spec 03's
-/// primitive parity gate stays green, this directory is deletable
-/// without touching libatomiverse.
+/// `src/cpu/xc/xc_functional.cpp` against a reference library at the
+/// primitive level (single-point exc/vrho/vsigma).
 ///
 /// Production code MUST NOT include this header.
 #pragma once

@@ -49,21 +49,6 @@ long long fci_dimension(const internal::IntegralView& ints, const SlaterDetermin
 }
 } // namespace
 
-xt::xtensor<double, 2> fci_hamiltonian(const internal::IntegralView& ints, const SlaterDeterminant& det)
-{
-    fci_dimension(ints, det);
-    const xt::xtensor<double, 2> C = det.coefficients(Spin::alpha);
-    const int n_mo = static_cast<int>(C.shape(1));
-    const int n_alpha = det.n_electrons(Spin::alpha);
-
-    // MO-basis one- and two-electron integrals (chemists' notation).
-    const xt::xtensor<double, 2> h = mo_hcore(ints.Hcore, C, n_mo);
-    const xt::xtensor<double, 4> g = ao2mo_full(ints.ERI, C, n_mo);
-
-    const std::vector<std::uint64_t> alphas = enumerate_strings(n_mo, n_alpha);
-    return ci_matrix(alphas, alphas, h, g, ints.V_nuc);
-}
-
 FCIResult fci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha)
 {
     const auto n_det = fci_dimension(ints, det);

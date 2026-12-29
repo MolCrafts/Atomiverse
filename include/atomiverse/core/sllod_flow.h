@@ -23,13 +23,9 @@ namespace ATV::md
 /// Voigt-6 upper triangle: lx, ly, lz, yz, xz, xy.
 inline constexpr int kFlowX = 0;
 inline constexpr int kFlowY = 1;
-inline constexpr int kFlowZ = 2;
 inline constexpr int kFlowYZ = 3;
 inline constexpr int kFlowXZ = 4;
 inline constexpr int kFlowXY = 5;
-
-/// Row-major cell slot of one Voigt component. Lower triangle is not a slot.
-inline constexpr int kFlowBoxSlot[6] = {0, 4, 8, 5, 2, 1};
 
 /// Flow state of one NvtSllod run. `h` is the live cell; `h0` the strain
 /// origin. `flip` / `h_flip` hold a box flip decided at end_of_step and

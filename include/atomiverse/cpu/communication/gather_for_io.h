@@ -6,7 +6,7 @@
 /// gather (`gather_to_root`, tag-ordered) and only rank 0 materializes the
 /// gathered result; single-rank runs write the local frame directly.
 ///
-/// @see cpu/comm/gather.h
+/// @see cpu/communication/gather.h
 #pragma once
 
 namespace ATV::cpu

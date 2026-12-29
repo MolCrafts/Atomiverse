@@ -53,17 +53,4 @@ inline void add_core_overlap_forces(const gaussian_core::Model& model, std::vect
         }
     }
 }
-inline std::array<double, 6> core_overlap_virial(const gaussian_core::Model& model)
-{
-    constexpr int aa[6] = {0, 1, 2, 0, 0, 1};
-    constexpr int bb[6] = {0, 1, 2, 1, 2, 2};
-    std::array<double, 6> virial{};
-    for (const auto& pair : model.pairs())
-    {
-        const auto value = gaussian_core::evaluate_pair(pair);
-        for (int k = 0; k < 6; ++k)
-            virial[k] += value.force_over_r * pair.displacement[aa[k]] * pair.displacement[bb[k]];
-    }
-    return virial;
-}
 } // namespace ATV::cpu::gpw::internal

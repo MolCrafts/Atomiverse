@@ -542,7 +542,6 @@ class PollDriver : public cpu::Driver<md::Phase>
 /// primitives: `budget` iterations, polling after the stages of each.
 struct ScfPhaseProbe : cpu::Driver<scf::Phase>
 {
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the entry point of this loop; the base one is protected
     int run(cpu::Frame& frame, int budget)
     {
         setup_pass(frame);
@@ -567,7 +566,6 @@ struct ScfPhaseProbe : cpu::Driver<scf::Phase>
 class OuterLoop : public cpu::Driver<md::Phase>
 {
   public:
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the entry point of this loop; the base one is protected
     int run(cpu::Frame& frame, int budget)
     {
         setup_pass(frame);
@@ -633,7 +631,6 @@ class ContractDriver : public cpu::Driver<md::Phase>
     ContractDriver(ContractDriver&&) = delete;
     ContractDriver& operator=(ContractDriver&&) = delete;
     ~ContractDriver() override { this->flush_live_(); }
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the entry point of this loop; the base one is protected
     void run(cpu::Frame& frame, int /*unused*/) { this->begin_run_(frame); }
 
   protected:

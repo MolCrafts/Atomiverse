@@ -26,7 +26,6 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/component/path_coupling.h"
-#include "atomiverse/cpu/component/plane_wave.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"

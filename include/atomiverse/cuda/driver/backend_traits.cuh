@@ -2,10 +2,8 @@
 /// @brief CUDA backend_traits specialization.
 #pragma once
 #include "atomiverse/core/internal/scope_exit.h"
-#include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 
-#include "atomiverse/core/plan.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/driver/driver_node.h"
 #include <memory>
@@ -27,29 +25,10 @@ struct backend_traits<cuda::device_tag>
 {
     using component_type = cuda::Component;
     using backend_type = cuda::Backend;
-    using frame_type = cpu::Frame;
     using driver_node_type = cuda::DriverNode;
     /// Serialized `backend` and `clock` of this backend's profiles.
     static constexpr const char* profile_backend = "cuda";
     static constexpr const char* profile_clock = "cuda_event";
-
-    static void run(backend_type& backend, frame_type& frame, const Plan<component_type>& plan,
-                    const units::UnitSystem& units, BigInt steps)
-    {
-        if (!ATV::units::has_frame_units(frame))
-            ATV::units::annotate(frame, units.name());
-        if (ATV::units::has_frame_units(frame))
-            ATV::units::require_frame_units(frame, units.style);
-        backend.init();
-        backend.context().units = ATV::units::for_frame(units, frame);
-        backend.load(plan);
-        backend.materialize(frame);
-        backend.build_components();
-        backend.run(steps);
-        backend.retrieve(frame);
-        backend.destroy_components();
-        backend.shutdown();
-    }
 
     template <typename Node>
     static std::pair<bool, bool> node_outputs(const Node& node)

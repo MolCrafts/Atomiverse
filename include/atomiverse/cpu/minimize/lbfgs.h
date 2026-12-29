@@ -10,7 +10,7 @@
 /// operates on the owned rows `[0, frame.nlocal())` only; every inner
 /// product of the two-loop recursion, the step-size cap, the Armijo
 /// directional derivative, and the convergence metrics are reduced
-/// across ranks (`minimizer/global_reduce.h`), so all ranks take the
+/// across ranks (`minimize/global_reduce.h`), so all ranks take the
 /// identical step and reach the identical convergence verdict. Atom
 /// migration reshuffles local row indexing, so on every
 /// `dd->neighbor_generation` bump the curvature history and the

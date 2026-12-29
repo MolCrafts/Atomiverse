@@ -2,8 +2,7 @@
 /// @brief NeighborConsumer / NeighborProvider — opt-in protocols for the
 ///        neighbor-list contract. CUDA-free header.
 ///
-/// Split out of `Component` (arch-refactor-03-neighbor), following the
-/// `PairEvaluator` opt-in precedent: the consumer side
+/// Kept out of `Component`: the consumer side
 /// (pair styles, real-space electrostatics) and the supply side
 /// (`cpu::md::NeighborList`) are disjoint populations, so they get two
 /// independent protocols — mirroring the halo protocol's send/recv split.

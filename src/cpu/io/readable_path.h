@@ -11,9 +11,9 @@
 /// sees these failures.
 ///
 /// Two things are still wanted on this side, and both live here:
-///   * `require_readable_file` / `require_readable_store` — a pre-flight check
-///     so the overwhelmingly common "wrong filename" case reports the path in
-///     our own wording instead of whatever the Rust I/O error happens to say;
+///   * `require_readable_file` — a pre-flight check so the overwhelmingly
+///     common "wrong filename" case reports the path in our own wording
+///     instead of whatever the Rust I/O error happens to say;
 ///   * `with_molpy_context` — attach the operation and path to a `rust::Error`
 ///     that does cross, because the bridge messages do not name the file.
 ///
@@ -89,33 +89,6 @@ auto with_molpy_context(const char* who, const std::string& path, F&& f) -> decl
     {
         throw std::runtime_error(std::string(who) + "('" + path + "'): " + e.what());
     }
-}
-
-/// @brief Throw unless `path` is an existing readable store (directory or file).
-///
-/// A Zarr store is a directory tree, but may also be a single archive file, so
-/// both shapes are accepted; only unreadability is rejected.
-///
-/// @param who  Public function name used as the message prefix.
-/// @param path Filesystem path about to be handed to a molpy reader.
-/// @throws std::runtime_error if the path does not exist or cannot be read.
-inline void require_readable_store(const char* who, const std::string& path)
-{
-    const std::filesystem::path fs_path{path};
-    std::error_code ec;
-    const auto status = std::filesystem::status(fs_path, ec);
-    if (ec || !std::filesystem::exists(status))
-        throw std::runtime_error(unreadable_message(who, path, "no such file or directory"));
-    if (std::filesystem::is_directory(status))
-    {
-        std::filesystem::directory_iterator entries(fs_path, ec);
-        if (ec)
-            throw std::runtime_error(unreadable_message(who, path, "directory is not listable (permission denied?)"));
-        return;
-    }
-    std::ifstream probe(path, std::ios::binary);
-    if (!probe)
-        throw std::runtime_error(unreadable_message(who, path, "not a readable file (permission denied?)"));
 }
 
 } // namespace ATV::cpu::internal

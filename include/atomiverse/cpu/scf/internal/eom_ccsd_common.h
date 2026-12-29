@@ -60,8 +60,7 @@ struct EomImds
 };
 
 /// @brief Dense right-eigenpair of a real nonsymmetric matrix (LAPACK dgeev via
-///        `linalg::eig_nonsymmetric`). `vr` is empty unless eigenvectors were
-///        requested.
+///        `linalg::eig_nonsymmetric`).
 struct EigPair
 {
     double wr = 0.0;        ///< Eigenvalue real part.
@@ -69,20 +68,11 @@ struct EigPair
     std::vector<double> vr; ///< Right eigenvector (real part when wi≈0).
 };
 
-/// @brief Real nonsymmetric dense eigenvalues only (JOBVR='N'). Column-major
-///        fill reproduces the former hand-rolled buffer bit-for-bit.
+/// @brief Real nonsymmetric dense eigenvalues + right eigenvectors (JOBVR='V').
 /// @param H     Row-of-rows dense matrix (n × n).
 /// @param label Diagnostic tag folded into the dgeev throw message.
-/// @return Per-column eigenpairs (.vr left empty); complex conjugate pairs
-///         occupy adjacent entries in dgeev order.
-std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const char* label);
-
-/// @brief Real nonsymmetric dense eigenvalues + right eigenvectors (JOBVR='V').
-/// @param H            Row-of-rows dense matrix (n × n).
-/// @param label        Diagnostic tag folded into the dgeev throw message.
-/// @param want_vectors Must be true to select this overload (fills each `.vr`).
 /// @return Per-column eigenpairs, .vr filled with the right-eigenvector column
 ///         (real part when wi≈0).
-std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const char* label, bool want_vectors);
+std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const char* label);
 
 } // namespace ATV::cpu::scf

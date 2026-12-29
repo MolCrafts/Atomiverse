@@ -175,19 +175,4 @@ xt::xtensor<double, 4> IntegralView::eri_working() const
     return eri;
 }
 
-void IntegralWorkspace::fill_rhf_matrices(const Frame& frame, BasisSet basis, int charge, bool compute_eri,
-                                          xt::xtensor<double, 2>& S, xt::xtensor<double, 2>& Hcore,
-                                          xt::xtensor<double, 4>& ERI, double& V_nuc, int& n_basis, int& n_electrons)
-{
-    // One-shot fill of the discrete matrices the method owns. No pack is
-    // returned; callers (cuda::scf::RHF, …) store S/Hcore/ERI as members.
-    IntegralWorkspace tmp(frame, basis, charge, compute_eri);
-    S = std::move(tmp.S);
-    Hcore = std::move(tmp.Hcore);
-    ERI = std::move(tmp.ERI);
-    V_nuc = tmp.V_nuc;
-    n_basis = tmp.n_basis;
-    n_electrons = tmp.n_electrons;
-}
-
 } // namespace ATV::cpu::scf::internal

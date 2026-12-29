@@ -78,7 +78,7 @@ CartToSph::CartToSph()
 
     // l = 4 — rows xxxx,xxxy,xxxz,xxyy,xxyz,xxzz,xyyy,xyyz,xyzz,xzzz,
     //              yyyy,yyyz,yyzz,yzzz,zzzz; cols m = -4..+4. Digit-exact
-    // Exercised end-to-end by tests/cpu/scf/test_density_fitting.cpp. g shells
+    // Exercised end-to-end by tests/cpu/scf/internal/test_density_fitting.cpp. g shells
     // also occur in def2-TZVPPD orbital bases.
     static const double kG[15][9] = {
         {0.0, 0.0, 0.0, 0.0, 0.31735664074561293, 0.0, -0.47308734787878, 0.0, 0.6258357354491761},

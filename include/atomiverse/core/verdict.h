@@ -13,21 +13,18 @@
 namespace ATV
 {
 
-/// @brief What a criterion says after an iteration. Ordered by severity.
+/// @brief What a criterion says after an iteration.
 ///
 /// Stop represents failure and must take precedence over successful convergence.
 /// Composition belongs to the backend's criterion contract: CPU requires all
 /// declared convergence requirements on all ranks, while stop-only guards are
-/// neutral. The numeric ordering remains available to severity-based callers.
+/// neutral.
 enum class Verdict
 {
     Continue = 0,  ///< Keep looping.
     Converged = 1, ///< Terminate — successfully. The answer is the current state.
     Stop = 2       ///< Terminate — without success (budget, NaN, wall clock, interrupt).
 };
-
-/// @brief The most severe of two verdicts.
-constexpr Verdict worse_of(Verdict a, Verdict b) { return (static_cast<int>(a) >= static_cast<int>(b)) ? a : b; }
 
 /// @brief What becomes of the iteration just executed. **Not a termination.**
 ///

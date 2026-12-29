@@ -1,7 +1,5 @@
 /// @file cpu/scf/gradient_result.h
-/// @brief `GradientResult` — the public forces-API return type (rehomed from the
-///        since-deleted scf_result.h; the public gradient.h stays a
-///        tombstone).
+/// @brief `GradientResult` — the return type of `calc_forces`.
 #pragma once
 
 #include <utility>

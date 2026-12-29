@@ -55,12 +55,6 @@ struct NDDOSystem
                bool sto6g = false);
 };
 
-/// @brief Number of AM1 valence orbitals for atomic number `z`.
-int am1_orbital_count(int z) noexcept;
-
-/// @brief AM1 valence/core charge for atomic number `z`.
-double am1_core_charge(int z) noexcept;
-
 /// @brief Packed lower-triangle index for 0-based AO indices.
 /// Inline: every Fock, density and force contraction indexes through it.
 inline std::size_t packed_index(int i, int j) noexcept

@@ -153,7 +153,9 @@ hybrids use a GGA grid, so a polarized basis such as
 
 Forces come from `calc_forces(frame)` on the same method object, which runs a
 fresh SCF and then the analytic gradient. The return type is
-[`gradient_result.h`cpp
+[`GradientResult`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/gradient_result.h):
+
+```cpp
 cpu::scf::GradientResult grad = rks.calc_forces(frame);
 
 // grad.forces : xtensor [n_atoms, 3] in eV/Å   (FORCE = -dE/dR)

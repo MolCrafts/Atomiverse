@@ -34,7 +34,7 @@ ProfileCategory profile_category() const override { return ProfileCategory::bond
 The Kind bases give the defaults: `Potential` → pair, `Recorder` and
 `AsyncConsumer` → output; `Integrator`, `Thermostat`, `Barostat`,
 `Constraint`, `Observer`, `Optimizer`, `Mover`, `Bias`, `PathCoupling` →
-modify; `NeighborList` → neigh; `Semiempirical`, `PlaneWave`, `GPW` and the
+modify; `NeighborList` → neigh; `Semiempirical`, `GPW` and the
 CUDA `SCF` → electronic. Bonded styles (the bond / angle / dihedral /
 improper bases) override to bond, `KSpace` to kspace, and the standalone
 components (`Deform`, `FixMove`, `QEq`, `ConstPot*`,

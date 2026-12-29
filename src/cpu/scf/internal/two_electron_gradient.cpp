@@ -259,7 +259,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
 
     // ── Native 2e gradient: block-level + Schwarz + OpenMP + Rys ───────
     //
-    // Mirrors the SCF Fock build's direct-SCF pattern in operators.cpp:
+    // Mirrors the SCF Fock build's direct-SCF pattern:
     //   1. Iterate canonical shell-BLOCK pairs (bra × ket, canonical).
     //   2. Cauchy-Schwarz gate each block quartet against Q_ij·Q_kl·|P|max.
     //   3. For each surviving quartet, compute ∂/∂R_A, ∂/∂R_B, ∂/∂R_C via

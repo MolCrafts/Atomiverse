@@ -50,19 +50,6 @@ LatticeSpec lattice_spec(const double L[3], double rcut);
 /// @return Pair reach [Bohr].
 double shell_pair_rcut(const std::vector<native::Shell>& shells, double log_eps = 18.420680743952367);
 
-/// @brief Lattice-summed exchange K (includes T = 0).
-///
-/// K_μν = Σ_λσ P_λσ Σ_T (μλ | ν^T σ^T) with |t_d| ≤ m[d]. No Schwarz
-/// screening — v1 is for tiny Cartesian systems.
-/// @param blocks Shell blocks (home-cell centres, Bohr).
-/// @param P      Total RHF density [n × n].
-/// @param spec   Image window.
-/// @param[out] K Bare exchange (same normalization as `ShellBlockPairList::k`).
-/// @param omega  If > 0, use erfc(ω r)/r = 1/r − erf(ω r)/r so the
-///               lattice sum is cutoff-stable (AC-001). ω = 0 is bare 1/r.
-void exchange_lattice(const std::vector<native::ShellBlock>& blocks, const RealMatrix& P, const LatticeSpec& spec,
-                      RealMatrix& K, double omega = 0.0);
-
 /// @brief Fill a dense chemist-notation ERI including every image T.
 ///
 /// ERI(i,j,k,l) = Σ_T (ij | k^T l^T). Used when extra images exist so the

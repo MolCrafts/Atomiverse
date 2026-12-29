@@ -31,7 +31,7 @@ Frame in is an orthorhombic cell: positions [Å], species in `kAtom_atomic_numbe
 `calc_energy(Frame&)` overwrites `kEnergy` and `kEnergyElectronic` [eV].
 `calc_energy(const Frame&)` writes nothing. `energy()` is the total in Hartree,
 nuclear repulsion included. `iterations()` is the count of that run.
-`forces(Frame&)` throws `krhf_nuclear_forces`. An outer driver that mounts
+`calc_forces(Frame&)` throws `krhf_nuclear_forces`. An outer driver that mounts
 the method with `on(phase).add` accumulates energy instead of overwriting it.
 Shells with l > 0 throw `krhf_ao_lgt0`. CPU `requires_full_frame()` is true.
 `KUHF::calc_forces` throws `kuhf_nuclear_forces`.

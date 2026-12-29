@@ -127,12 +127,6 @@ std::string_view level_name(ProfileLevel level) noexcept
     return i < kLevelNames.size() ? kLevelNames[i] : "off";
 }
 
-std::string_view metric_name(Metric metric) noexcept
-{
-    const auto i = static_cast<std::size_t>(metric);
-    return i < kMetricNames.size() ? kMetricNames[i] : "";
-}
-
 ProfileLevel parse_profile_level(std::string_view name)
 {
     for (std::size_t i = 0; i < kLevelNames.size(); ++i)

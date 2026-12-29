@@ -90,9 +90,14 @@ cpu::Frame frame_with_comm_aux(int n)
     return f;
 }
 
-/// @brief The reverse wire of a run with no declaring components: the force
-/// accumulators the engine folds back regardless.
-ATV::GhostContract reverse_contract() { return ATV::base_fields::engine_contract(); }
+/// @brief The contract of a run with no declaring components: the fields the
+/// engine sends and the force accumulators it folds back regardless.
+ATV::GhostContract engine_contract()
+{
+    ATV::GhostContract contract;
+    contract.declare(ATV::base_fields::kEngine);
+    return contract;
+}
 
 /// @brief Frame with `n` rows and a known force pattern: row i carries
 /// (i + 1, 10 * (i + 1), 100 * (i + 1)) eV/A.
@@ -159,7 +164,7 @@ TEST(AtomPack, MakeWirePlanPreservesDeclarationOrder)
 TEST(AtomPack, MakeWirePlanOfEngineCommWireIsThreeCoordinates)
 {
     cpu::Frame frame(4);
-    const GhostContract s = base_fields::engine_contract();
+    const GhostContract s = engine_contract();
 
     const cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(frame, cpu::comm::PackKind::Comm, s);
     EXPECT_EQ(plan.fields.size(), 3u);
@@ -172,7 +177,7 @@ TEST(AtomPack, MakeWirePlanOfEngineCommWireIsThreeCoordinates)
 TEST(AtomPack, MakeWirePlanWidensByEachDeclaredField)
 {
     cpu::Frame frame(4);
-    const GhostContract lean = base_fields::engine_contract();
+    const GhostContract lean = engine_contract();
     GhostContract fat = lean;
     constexpr std::array extra = {
         GhostField::read_stable(kAtom_charge, "CoulLong"),
@@ -234,7 +239,7 @@ TEST(AtomPack, MakeWirePlanRejectsPassThatSelectsNothing)
 TEST(AtomPack, MakeWirePlanOfEngineReverseWireIsThreeAccumulators)
 {
     cpu::Frame f = forces_frame(4);
-    const cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, reverse_contract());
+    const cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, engine_contract());
 
     EXPECT_EQ(plan.fields.size(), 3u);
     EXPECT_EQ(plan.row_bytes(), 3 * sizeof(AccReal));
@@ -341,7 +346,7 @@ TEST(PackPlan, UnpackRestoresAllScalarBorderRows)
         f.span(kAtom_type)[i] = i;
     }
     // The engine fields plus the force-field type a per-type style declares.
-    ATV::GhostContract contract = ATV::base_fields::engine_contract();
+    ATV::GhostContract contract = engine_contract();
     constexpr std::array typed = {
         ATV::GhostField::read_stable(kAtom_type, "test"),
     };
@@ -372,7 +377,7 @@ TEST(PackPlan, PackGathersEverySendIndex)
     const double shift[] = {5.0, 0.0, 0.0};
     for (const auto kind : {cpu::comm::PackKind::Comm, cpu::comm::PackKind::Border})
     {
-        const auto plan = cpu::comm::make_wire_plan(f, kind, base_fields::engine_contract());
+        const auto plan = cpu::comm::make_wire_plan(f, kind, engine_contract());
         std::vector<std::byte> wire(plan.bytes(3));
         plan.pack(f, send, 3, shift, wire.data(), wire.size());
         plan.unpack(f, 3, 5, wire.data(), wire.size());
@@ -393,7 +398,7 @@ TEST(PackPlan, PackRejectsSendIndexOutsideFrame)
     const double shift[] = {5.0, 0.0, 0.0};
     for (const auto kind : {cpu::comm::PackKind::Comm, cpu::comm::PackKind::Border})
     {
-        const auto plan = cpu::comm::make_wire_plan(f, kind, base_fields::engine_contract());
+        const auto plan = cpu::comm::make_wire_plan(f, kind, engine_contract());
         std::vector<std::byte> wire(plan.bytes(3));
         const int invalid[] = {0, f.capacity(), 2};
         EXPECT_THROW(plan.pack(f, invalid, 3, shift, wire.data(), wire.size()), std::out_of_range);
@@ -531,7 +536,7 @@ TEST(PackPlan, UnpackRejectsPlanOfConstFrame)
 {
     cpu::Frame f(4);
     const cpu::Frame& cf = f;
-    const ATV::GhostContract fwd = ATV::base_fields::engine_contract();
+    const ATV::GhostContract fwd = engine_contract();
     const cpu::comm::PackPlan ro = cpu::comm::make_wire_plan(cf, cpu::comm::PackKind::Comm, fwd);
     ASSERT_FALSE(ro.writable);
 
@@ -586,7 +591,7 @@ TEST(PackPlan, AccumulateRecoversPackedGhostForces)
         f.span(kAtom_fy)[i] = 0.0;
         f.span(kAtom_fz)[i] = 0.0;
     }
-    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, reverse_contract());
+    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, engine_contract());
 
     std::vector<std::byte> wire;
     plan.pack_rows(/*first=*/3, /*count=*/3, wire);
@@ -618,7 +623,7 @@ TEST(PackPlan, AccumulateAddsRatherThanOverwrites)
         f.span(kAtom_fy)[i] = 0.0;
         f.span(kAtom_fz)[i] = 0.0;
     }
-    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, reverse_contract());
+    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, engine_contract());
 
     std::vector<std::byte> wire;
     plan.pack_rows(/*first=*/2, /*count=*/2, wire);
@@ -641,7 +646,7 @@ TEST(PackPlan, AccumulateFoldsRepeatedOwnerRows)
     f.span(kAtom_fx)[0] = 0.0;
     f.span(kAtom_fy)[0] = 0.0;
     f.span(kAtom_fz)[0] = 0.0;
-    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, reverse_contract());
+    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, engine_contract());
 
     std::vector<std::byte> wire;
     plan.pack_rows(/*first=*/1, /*count=*/3, wire);
@@ -657,7 +662,7 @@ TEST(PackPlan, AccumulateFoldsRepeatedOwnerRows)
 TEST(PackPlan, PackRowsOfZeroRowsWritesNothing)
 {
     cpu::Frame f = forces_frame(3);
-    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, reverse_contract());
+    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, engine_contract());
 
     std::vector<std::byte> wire;
     plan.pack_rows(/*first=*/0, /*count=*/0, wire);
@@ -668,7 +673,7 @@ TEST(PackPlan, PackRowsOfZeroRowsWritesNothing)
 TEST(PackPlan, AccumulateOfEmptyPayloadLeavesOwners)
 {
     cpu::Frame f = forces_frame(3);
-    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, reverse_contract());
+    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, engine_contract());
 
     const std::vector<std::byte> wire;
     plan.accumulate(std::vector<int>{}, wire);
@@ -681,7 +686,7 @@ TEST(PackPlan, AccumulateOfEmptyPayloadLeavesOwners)
 TEST(PackPlan, AccumulateRejectsRowCountMismatch)
 {
     cpu::Frame f = forces_frame(4);
-    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, reverse_contract());
+    cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(f, cpu::comm::PackKind::Reverse, engine_contract());
 
     std::vector<std::byte> wire;
     plan.pack_rows(/*first=*/0, /*count=*/2, wire);

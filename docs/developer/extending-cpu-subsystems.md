@@ -207,13 +207,9 @@ RMS displacement, ΔE — **all five** must hold), with the tolerances now
 living on the criterion where the policy belongs. A user who wants
 different tolerances writes `opt.add_criterion(cpu::ForceConverged{0.01})`
 and never touches the optimizer; a user who wants a genuinely different
-criterion writes their own `Criterion`. `LBFGS::converged()` and
-`CG::converged()` used to exist and are deleted — ask the loop:
-`opt.converged()`, `opt.stop_reason()`.
-
-This is why FIRE is easier to add than it used to be: the exotic
-convergence definition that once demanded "its own convergence
-component" is now just a criterion, and it is about ten lines.
+criterion writes their own `Criterion`, about ten lines. The loop, not the
+optimizer, answers whether the run converged: `opt.converged()`,
+`opt.stop_reason()`.
 
 **Lifecycle.** `build()` allocates `v_`, `x_prev_`, and `trace_` to
 sizes proportional to `frame.capacity()`. `launch()` reads forces
@@ -254,7 +250,8 @@ in the namespace `cpu::scf::internal`.
 
 What *is* a Component is the stage that calls it. SCF is a Driver loop
 (`fock → mix → diagonalize → density → check`), and each stage under
-[`cpu/scf/stages/MixStage` — derives `cpu::Component` and is owned by the
+[`cpu/scf/stages/`](https://github.com/MolCrafts/Atomiverse/tree/dev/include/atomiverse/cpu/scf/stages)
+— including `MixStage` — derives `cpu::Component` and is owned by the
 method as a direct member. So the asymmetry is not "SCF has no
 components"; it is that the **stage sequence is fixed by the method**,
 while the **algorithm inside a stage** is swapped by a setting of that
@@ -326,8 +323,7 @@ rhf.calc_energy(frame);
 ```
 
 Do **not** introduce a `SCFConfig` / `DIISVariant` bag to carry the
-choice — public `*Config` bags are banned by the iron law in
-the project iron laws; parameters are constructor arguments or
+choice — `AGENTS.md` does not allow public `*Config` bags; parameters are constructor arguments or
 `set_*` functions of the concrete method. If the new mixer is strictly
 better than an existing one, retire the loser by deleting it rather
 than keeping both behind a switch.
@@ -392,12 +388,11 @@ matching one of them is usually faster than improvising.
 When you ship a new component, update at least three places:
 
 1. The `@brief` and `@param` lines on every public method.
-   Per the project iron laws, every public symbol needs `@brief`, `@param` with
+   Per `AGENTS.md`, every public symbol needs `@brief`, `@param` with
    units, and `@return`.
-2. The the project iron laws component table in
-   [`/the project iron laws](https://github.com/MolCrafts/Atomiverse/blob/master/the project iron laws) — under "Implemented components" —
-   so that downstream readers see the new option without searching the
-   tree.
+2. The [roadmap](../roadmap/index.md), with `molci roadmap add` and
+   `molci roadmap mark`. It is the only place that states what runs on
+   which backend.
 3. A reference in the relevant tutorial. If you add FIRE, the
    geometry-optimization tutorial
    ([Chapter 12](../tutorial/ch12-geometry-optimization.md)) gains a
@@ -405,7 +400,7 @@ When you ship a new component, update at least three places:
    ([ch02-rhf.md](../tutorial/ch02-rhf.md) onward) gets a footnote on the
    alternate accelerator.
 
-The tutorial reference is what users see first; the the project iron laws table is
-what AI-driven workflows see; the header comment blocks are what API readers
+The tutorial reference is what users see first; the roadmap says
+what runs where; the header comment blocks are what API readers
 see. Skipping any of the three leaves the new component invisible to
 one population of consumers.

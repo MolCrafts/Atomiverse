@@ -52,7 +52,6 @@
 #include "atomiverse/cpu/component/optimizer.h"
 #include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/component/path_coupling.h"
-#include "atomiverse/cpu/component/plane_wave.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/component/zero.h"
@@ -69,7 +68,7 @@ namespace ATV::cpu::minimizer
 /// @brief Energy-minimization driver — convergence-aware Optimize loop.
 ///
 /// Auto-adds ZeroForces and ZeroEnergy at force phase. Asynchronous
-/// observers (`cpu::minimizer::AsyncObserver`) read their iterations from
+/// consumers (`cpu::AsyncConsumer`) read their iterations from
 /// the driver's shared capture buffer. `install_defaults()` injects the MPI infrastructure
 /// documented in the file header (single-rank: structural no-ops).
 ///

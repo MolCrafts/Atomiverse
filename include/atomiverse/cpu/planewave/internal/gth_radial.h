@@ -45,21 +45,4 @@ void gth_local_r(const gpw::GthPotential& potential, std::span<const AccReal> ra
 /// @param n_r     Number of log-spaced mesh points.
 /// @return Canonical scalar NC data for this analytic potential.
 NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max = static_cast<AccReal>(12), int n_r = 2000);
-
-/// @brief Closed-form GTH local potential form factor \f$V_{loc}(G)\f$
-///        [Hartree], per atom, already divided by the cell volume.
-///
-/// Goedecker et al. (1996) Eq. 5. This is an **independent** evaluation of the
-/// same quantity `nc_vloc_to_gspace(sample_gth(pot), …)` produces by radial
-/// quadrature; the unit test compares the two, so a mistake in the radial
-/// synthesis or an inadequate mesh cannot pass silently.
-///
-/// @param pot   Published GTH parameterization.
-/// @param g     Reciprocal-lattice vector magnitude \f$|G|\f$ [1/Bohr].
-/// @param omega Cell volume [Bohr³].
-/// @return \f$V_{loc}(G)\f$ [Hartree]; at `g == 0` the divergent
-///         \f$-4\pi Z/(\Omega G^2)\f$ piece is omitted, matching the
-///         jellium-cancelled convention `nc_vloc_to_gspace` returns.
-AccReal gth_vloc_gspace(const gpw::GthPotential& pot, AccReal g, AccReal omega);
-
 } // namespace ATV::cpu::pw::internal

@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/stability.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
+#include "fock_build_helpers.h"
 
 using namespace ATV;
 using cpu::scf::RealMatrix;
@@ -82,9 +83,7 @@ H2Reference make_h2_reference(double r_angstrom)
         for (int nu = 0; nu < 2; ++nu)
             P(mu, nu) = 2.0 * C(mu, 0) * C(nu, 0);
     }
-    RealMatrix G = xt::zeros<double>({2, 2});
-    pack.coulomb_exchange_fused(P, G);
-    const RealMatrix F = pack.Hcore + G;
+    const RealMatrix F = atv_test::scf::closed_shell_fock(pack, P);
     RealVector eps = xt::zeros<double>({2});
     for (int p = 0; p < 2; ++p)
     {

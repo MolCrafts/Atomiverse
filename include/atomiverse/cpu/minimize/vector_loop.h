@@ -3,7 +3,7 @@
 ///        owned-row reductions LBFGS / CG / FIRE / LbfgsHistory share.
 ///
 /// Every reduction here is a per-rank partial; the caller combines it with
-/// `global_sum` / `global_max` (`minimizer/global_reduce.h`).
+/// `global_sum` / `global_max` (`minimize/global_reduce.h`).
 ///
 /// **Reassociation.** The library builds with strict IEEE FP, under which a
 /// `s += a*b` loop is one serial add chain the compiler may not reorder — about

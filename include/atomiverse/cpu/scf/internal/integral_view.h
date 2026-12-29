@@ -73,9 +73,6 @@ struct IntegralView
     /// @return Atoms in the integral workspace's order, with positions in Bohr.
     [[nodiscard]] std::vector<native::Atom> elemental_atoms() const;
 
-    /// @brief Fused G = J − ½K (RHF stored-ERI path). Requires non-empty ERI.
-    void coulomb_exchange_fused(const RealMatrix& P_total, RealMatrix& G) const;
-
     /// @brief Materialize dense (ij|kl) in the working AO dimension from shells.
     /// @return (n_basis)^4 chemist-notation tensor [Hartree].
     /// @throws std::runtime_error when shells are empty.

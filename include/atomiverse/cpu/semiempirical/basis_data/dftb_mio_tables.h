@@ -44,9 +44,6 @@ inline constexpr DftbElementRow kDftbElements[] = {
     {7, "N", 4, 5.0, -17.415287197432, -7.094769768916, 11.725386333396, 5.810366},
     {8, "O", 4, 6.0, -23.914249514572, -9.037763156895, 13.480520746262, 5.810366},
 };
-inline constexpr std::size_t kDftbNElements =
-    sizeof(kDftbElements) / sizeof(kDftbElements[0]);
-
 } // namespace basis_data
 } // namespace semiempirical
 } // namespace cpu

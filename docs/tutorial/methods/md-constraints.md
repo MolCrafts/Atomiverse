@@ -47,7 +47,7 @@ vsites).
 | \(\theta_{\mathrm{HOH}}\) | 104.52° |
 | \(q_{\mathrm{dist}}\) (OM) | 0.15 Å |
 | \(q_M\) (\(q_O\) on M), \(q_H\) | −1.04 e, +0.52 e |
-| \(\varepsilon_{\mathrm{OO}}\) | 0.1550 kcal/mol → eV via `kcal_per_mol_to_ev` |
+| \(\varepsilon_{\mathrm{OO}}\) | 0.1550 kcal/mol → eV via `kKcalPerMolInEv` |
 | \(\sigma_{\mathrm{OO}}\) | 3.15365 Å |
 | \(r_{c,\mathrm{LJ}} = r_{c,\mathrm{Coul}}\) | 10.0 Å, cutoff LJ + cutoff Coulomb (no PME/PPPM) |
 | LJ shift | yes, \(V(r_c)=0\) (`pair_modify shift yes`) |

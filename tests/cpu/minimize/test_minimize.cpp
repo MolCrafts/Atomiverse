@@ -313,7 +313,7 @@ TEST(Minimize, UnfixAllowsOptimizerReplacement)
 
 // ── build (install_defaults) ──────────────────────────────────────────────
 
-TEST(Minimize, BuildAcceptsPairEvaluatorWithNeighborList)
+TEST(Minimize, BuildAcceptsPairPotentialWithNeighborList)
 {
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
@@ -322,7 +322,7 @@ TEST(Minimize, BuildAcceptsPairEvaluatorWithNeighborList)
     EXPECT_NO_THROW(opt.build());
 }
 
-TEST(Minimize, BuildRejectsPairEvaluatorWithoutNeighborList)
+TEST(Minimize, BuildRejectsPairPotentialWithoutNeighborList)
 {
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});

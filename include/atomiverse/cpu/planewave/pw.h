@@ -49,7 +49,6 @@ class PW;
 namespace internal
 {
 std::array<double, 6> pw_stress_fd_impl(const Frame& /*frame*/, const PW& /*method*/, double /*h*/);
-struct StressProbe;
 struct FinalBandState;
 struct PWSetup;
 struct PWWorkspace;
@@ -268,7 +267,6 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
   private:
     friend class internal::Derivatives;
     friend PW internal::copy_pw_params(const PW& /*method*/);
-    friend struct internal::StressProbe;
     friend internal::GroundState internal::solve_ground_state(const Frame& /*frame*/, const PW& /*method*/);
     friend std::array<double, 6> internal::pw_stress_fd_impl(const Frame& /*frame*/, const PW& /*method*/,
                                                              double /*h*/);

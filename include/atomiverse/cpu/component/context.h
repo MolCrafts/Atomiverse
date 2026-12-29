@@ -1,6 +1,6 @@
 /// @file cpu/component/context.h
 /// @brief cpu::Context -- CPU execution context: flat core state plus
-/// per-workflow service slices (arch-refactor-05-context).
+/// per-workflow service slices.
 ///
 /// The core execution state (threads, MPI identity, profile, the borrowed
 /// `loop` slice)
@@ -16,7 +16,7 @@
 ///
 /// The grouping is zero-cost: one aggregate, stack-constructible,
 /// constant-offset member access — no virtual dispatch, no registry, no
-/// heap (hot-path invariant of the arch-refactor chain).
+/// heap (hot-path invariant).
 #pragma once
 
 #include "atomiverse/core/ghost_contract.h"

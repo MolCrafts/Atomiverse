@@ -26,8 +26,8 @@
 ///     was consumed (at the consumer's destruction).
 ///
 /// This base declares no default binding (the phase enum is
-/// driver-specific); bind explicitly or derive from the driver wrappers
-/// `cpu::md::AsyncObserver` / `cpu::minimizer::AsyncObserver`.
+/// driver-specific); bind explicitly or derive from the MD wrapper
+/// `cpu::md::AsyncObserver`.
 #pragma once
 
 #include <string>

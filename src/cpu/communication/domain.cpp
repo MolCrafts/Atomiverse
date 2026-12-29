@@ -192,7 +192,7 @@ namespace
 {
 
 // Orthorhombic PBC wrap into [0, L) is provided by `Box::wrap_axis`
-// (`cpu/box.h`) — the single canonical implementation. partition_atoms()
+// (`cpu/frame/box.h`) — the single canonical implementation. partition_atoms()
 // below calls `frame.box.wrap_axis(coord, axis)` directly.
 
 // Rank index (along one dim) that owns wrapped position `q` with `dims_d`

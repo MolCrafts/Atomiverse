@@ -126,9 +126,6 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      4},
 };
 
-inline constexpr std::size_t kGfn1NElements =
-    sizeof(kGfn1Elements) / sizeof(kGfn1Elements[0]);
-
 /// @brief Global GFN1 Hamiltonian / D3 / repulsion numbers.
 inline constexpr double kGfn1Ks = 1.85;
 inline constexpr double kGfn1Kp = 2.25;

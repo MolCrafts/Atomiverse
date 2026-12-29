@@ -12,7 +12,7 @@
 /// (observe/rdf_curve.h) writes a finished curve for a caller that wants a
 /// file.
 ///
-/// @see cpu::VACF (observer/vacf.h) for the same streaming async pattern
+/// @see cpu::VACF (observe/vacf.h) for the same streaming async pattern
 #pragma once
 
 #include <string>

@@ -4,6 +4,8 @@
 
 #include <cstddef>
 
+#include <iterator>
+
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
@@ -15,7 +17,7 @@ TEST(Gfn1Tables, ElementsCoverHcnoWithPublishedValues)
     EXPECT_NEAR(kGfn1Elements[0].zeff, 1.116244, 1e-8);
     EXPECT_NEAR(kGfn1Elements[1].zeff, 4.428763, 1e-8);
     EXPECT_NEAR(kGfn1Elements[1].alpha, 1.281954, 1e-8);
-    EXPECT_EQ(kGfn1NElements, 4u);
+    EXPECT_EQ(std::size(kGfn1Elements), 4u);
     int mask = 0;
     for (const auto& row : kGfn1Elements)
         mask |= (1 << row.z);

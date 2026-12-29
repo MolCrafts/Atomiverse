@@ -73,66 +73,6 @@ double shell_pair_rcut(const std::vector<native::Shell>& shells, double log_eps)
     return 2.0 * std::sqrt(log_eps / a_min);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over lattice images and shell pairs
-void exchange_lattice(const std::vector<native::ShellBlock>& blocks, const RealMatrix& P, const LatticeSpec& spec,
-                      RealMatrix& K, double omega)
-{
-    const auto n = P.shape()[0];
-    K = RealMatrix({n, n});
-    K.fill(0.0);
-    const int nb = static_cast<int>(blocks.size());
-
-    foreach_image(spec, /*include_zero=*/true, [&](const double T[3]) {
-        for (int ia = 0; ia < nb; ++ia)
-        {
-            const auto& A = blocks[static_cast<std::size_t>(ia)];
-            for (int ib = 0; ib < nb; ++ib)
-            {
-                const auto& B = blocks[static_cast<std::size_t>(ib)];
-                for (int ic = 0; ic < nb; ++ic)
-                {
-                    const auto C = shift_block(blocks[static_cast<std::size_t>(ic)], T);
-                    for (int id = 0; id < nb; ++id)
-                    {
-                        const auto D = shift_block(blocks[static_cast<std::size_t>(id)], T);
-                        const int na = A.n_cart;
-                        const int nb_c = B.n_cart;
-                        const int nc = C.n_cart;
-                        const int nd = D.n_cart;
-                        std::vector<double> buf(static_cast<std::size_t>(na * nb_c * nc * nd), 0.0);
-                        native::rys_eri_block(A, B, C, D, buf.data());
-                        if (omega > 0.0)
-                        {
-                            std::vector<double> erf(buf.size(), 0.0);
-                            native::rys_eri_erf_block(A, B, C, D, omega, erf.data());
-                            for (std::size_t i = 0; i < buf.size(); ++i)
-                                buf[i] -= erf[i];
-                        }
-                        for (int a = 0; a < na; ++a)
-                        {
-                            const int mu = A.ao_start + a;
-                            for (int b = 0; b < nb_c; ++b)
-                            {
-                                const int lam = B.ao_start + b;
-                                for (int c = 0; c < nc; ++c)
-                                {
-                                    const int nu = C.ao_start + c;
-                                    for (int d = 0; d < nd; ++d)
-                                    {
-                                        const int sig = D.ao_start + d;
-                                        const double val = buf[((a * nb_c + b) * nc + c) * nd + d];
-                                        K(mu, nu) += val * P(lam, sig);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    });
-}
-
 void apply_gamma_images(IntegralWorkspace& ws, const LatticeSpec& spec)
 {
     if (!spec.has_extra())

@@ -1,8 +1,8 @@
 /// @file core/driver_template_impl.h
 /// @brief Driver method definitions -- shared between CPU and CUDA instantiation units.
 ///
-/// Backend traits own materialization, execution and retrieval. The shared
-/// driver owns registration and delegates execution through that contract.
+/// The shared driver owns registration and the profile; the backend loop node
+/// (`cpu::Driver` / `cuda::Driver`) owns materialization, execution and retrieval.
 ///
 /// Include this file in BOTH src/cpu/driver/driver.cpp AND src/cuda/driver/driver.cu,
 /// then provide the explicit instantiations for the appropriate DeviceTag.
@@ -15,14 +15,6 @@
 
 namespace ATV
 {
-
-template <typename PhaseEnum, typename DeviceTag>
-void Driver<PhaseEnum, DeviceTag>::run_plan_(frame_type& frame, BigInt n_steps)
-{
-    if (!backend_)
-        backend_ = std::make_unique<BackendT>();
-    traits::run(*backend_, frame, plan_, units_, n_steps);
-}
 
 template <typename PhaseEnum, typename DeviceTag>
 void Driver<PhaseEnum, DeviceTag>::enable_profiling(ProfileLevel level)

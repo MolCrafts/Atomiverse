@@ -19,7 +19,7 @@ TEST(Dftd4, FixedChargeDispersionUsesPairedReferencesAndNeutralTriples)
     std::vector<double> eeq;
     std::vector<double> shift;
     std::vector<double> full;
-    const auto original = cpu::scf::dftd4_fixed_charges(z, xyz, q, 1, 2.7, 0.52, 5, 0, eeq);
+    const auto original = fixed_charge_dispersion(D4Reference::EEQ, z, xyz, q, 1, 2.7, 0.52, 5, 0, eeq);
     const auto pair = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1, 2.7, 0.52, 5, 0, shift);
     const auto atm = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1, 2.7, 0.52, 5, 5, full);
     EXPECT_NE(original.energy, pair.energy);

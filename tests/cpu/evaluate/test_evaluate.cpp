@@ -189,7 +189,7 @@ TEST(Evaluate, InstallDefaultsMountsReduceWithoutHaloPlugins)
 
 // ─── build(): validation ────────────────────────────────────────────────
 
-TEST(Evaluate, BuildRejectsPairEvaluatorWithoutNeighborList)
+TEST(Evaluate, BuildRejectsPairPotentialWithoutNeighborList)
 {
     cpu::Evaluate eval;
     eval.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});

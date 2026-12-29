@@ -53,7 +53,7 @@ constexpr double kPinFz[6] = {0.023047558770996984245, -0.02189096183059165493, 
 
 double theta_rad() { return kThetaDeg * units::kDegreeInRad; }
 
-double eps_ev() { return cpu::kcal_per_mol_to_ev(kEpsKcal); }
+double eps_ev() { return kEpsKcal * cpu::kKcalPerMolInEv; }
 
 cpu::PairLJCutTip4pCut make_tip4p()
 {

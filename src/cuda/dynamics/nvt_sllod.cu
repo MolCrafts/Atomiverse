@@ -98,7 +98,7 @@ void read_upper(const geom_t* box, double h[6])
     h[5] = static_cast<double>(box[1]);
 }
 
-// Row-major cell slots of the Voigt upper triangle (ATV::md::kFlowBoxSlot).
+// Row-major cell slots of the Voigt upper triangle.
 __device__ __forceinline__ void write_upper(geom_t* box, const double* h)
 {
     box[0] = static_cast<geom_t>(h[0]);

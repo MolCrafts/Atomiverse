@@ -7,7 +7,7 @@
 ///     identities, d/f carry the real-Y_lm normalization. They are real solid
 ///     harmonics in the m = −l..+l ordering (Schlegel & Frisch, Int. J. Quantum
 ///     Chem. 54, 83 (1995), DOI 10.1002/qua.560540202; Helgaker–Jørgensen–Olsen
-///     ch. 6) and are pinned to 1e-12 by tests/cpu/scf/test_cart2sph.cpp.
+///     ch. 6) and are pinned to 1e-12 by tests/cpu/scf/internal/test_cart2sph.cpp.
 ///
 ///   - `block(l)` — the same transform expressed in THIS engine's Cartesian
 ///     convention (each Cartesian component unit-normalized by `ShellList`):

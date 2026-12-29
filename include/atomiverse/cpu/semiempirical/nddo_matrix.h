@@ -20,7 +20,6 @@ class NDDOMatrixBuilder
     /// @param n Positive matrix dimension.
     /// @param dense Already-sized n by n matrix, overwritten without allocation.
     void packed_to_dense(const std::vector<double>& packed, int n, cpu::linalg::RealMatrix& dense) const;
-    [[nodiscard]] std::vector<double> dense_to_packed(const cpu::linalg::RealMatrix& dense) const;
 };
 
 /// @brief Diagonalizes a packed symmetric NDDO Fock matrix.

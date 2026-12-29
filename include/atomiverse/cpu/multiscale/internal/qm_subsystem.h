@@ -70,7 +70,6 @@ class QmSubsystem
 
     [[nodiscard]] double link_scale() const { return link_scale_; }
     [[nodiscard]] double embed_cutoff() const { return embed_cutoff_; }
-    [[nodiscard]] bool image_molecule() const { return image_molecule_; }
     [[nodiscard]] bool reset_history_each_launch() const { return reset_history_each_launch_; }
 
     /// @brief Resolve mask, derive links from bond topology, allocate private
@@ -93,7 +92,6 @@ class QmSubsystem
     void launch(const LaunchContext& ctx, double& e_qm, bool accumulate = true);
 
     int last_n_links() const { return static_cast<int>(resolved_links_.size()); }
-    int n_qm() const { return n_qm_real_; }
     /// @brief User-frame rows of real QM atoms (valid after build/launch).
     const std::vector<int>& qm_rows() const { return qm_rows_; }
 

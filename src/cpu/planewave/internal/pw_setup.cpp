@@ -1,6 +1,5 @@
 /// @file cpu/planewave/internal/pw_setup.cpp
-/// @brief Host-side plane-wave SCF problem assembly (moved verbatim from
-///        the pre-loop section of the solver) shared by both backends.
+/// @brief Host-side plane-wave SCF problem assembly shared by both backends.
 
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 
@@ -673,8 +672,6 @@ PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std
     compact.bind(full.point());
     return compact;
 }
-
-bool is_gamma_only(const PWKMesh& mesh) { return mesh.gv_k.size() == 1 && mesh.gv_k.front().kvec.norm_squared() == 0; }
 
 void seed_strained_spin_density(const PWSetup& reference, PWDensityView density, const PWSetup& strained,
                                 PWWorkspace& ws)

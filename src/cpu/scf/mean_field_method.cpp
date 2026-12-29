@@ -3,7 +3,7 @@
 ///        Driver<scf::Phase> over the stages of `scf/stages/`. Settings, integrals,
 ///        guess, results and dynamics are in the mean_field_*.cpp files; the
 ///        per-method constructor defaults and resolve_occupation are in
-///        rhf/uhf/rks/uks.cpp.
+///        rhf.cpp, uhf.cpp, rks.cpp, uks.cpp and the like.
 
 #include "atomiverse/cpu/scf/methods.h"
 #include "mean_field_vv10.h"

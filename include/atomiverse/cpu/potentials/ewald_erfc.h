@@ -139,7 +139,7 @@ inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x, Ba
 /// is qq·e[k] and the force on i is qq·f[k]·(r_i − r_j).
 ///
 /// @param r2    Squared distances [Å²], > 0, readable up to the next
-///              multiple of the batch width (`ewald_batch_width()`).
+///              multiple of the SIMD batch width.
 /// @param n     Pair count.
 /// @param alpha Ewald α [1/Å].
 /// @param[out] e,f Same padded length as @p r2; padding lanes are written.
@@ -165,9 +165,5 @@ inline void ewald_pair_factors(const double* r2, int n, double alpha, double* e,
         fv.store_unaligned(f + k);
     }
 }
-
-/// @brief Lanes per batch of ewald_pair_factors (pad arrays to a multiple).
-/// @return The SIMD double batch width of this build (count).
-constexpr int ewald_batch_width() { return static_cast<int>(xsimd::batch<double>::size); }
 
 } // namespace ATV::cpu::md

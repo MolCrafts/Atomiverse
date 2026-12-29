@@ -7,7 +7,7 @@
 /// result via `run()` / `last_result()`.
 ///
 /// Usage — register any force/energy kind (`Potential` / `Bias` / `HF` /
-/// `Semiempirical` / `PlaneWave` / `GPW`) on `vib::Phase::force` (an FF
+/// `Semiempirical` / `GPW`) on `vib::Phase::force` (an FF
 /// evaluator or a concrete SCF method such as `cpu::scf::RHF`), exactly as
 /// AIMD registers a force evaluator into `cpu::md::MD`:
 ///
@@ -38,7 +38,6 @@
 #include "atomiverse/cpu/component/gpw.h"
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/component/path_coupling.h"
-#include "atomiverse/cpu/component/plane_wave.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/driver/driver.h"

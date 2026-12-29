@@ -19,7 +19,7 @@ optional third argument `cpu::electronic::ElectronicThermostat{ekin_target_ha,
 tau_e_fs}`. On
 the Gaussian SCF side `cpu::electronic::CarParrinelloMethod<Method>{method,
 mu_au}` for `cpu::scf::{RHF, RKS, UHF, UKS}` (`cpu/electronic/aimd_method.h`),
-with optional `ScfElectronicThermostat{ekin_target_ha, tau_e_fs}`. Either
+with optional `ElectronicThermostat{ekin_target_ha, tau_e_fs}`. Either
 wrapper is bound to `cpu::md::MD` + NVE `cpu::md::VelocityVerlet` with
 `set_evaluator_ref` (a borrow, so readbacks stay live after `calc_energy()`), and
 `cpu::md::CpmdConserved` publishes the conserved energy. The sections cover
@@ -267,7 +267,7 @@ through `wrapper.method()`.
 | Public surface | Meaning |
 | --- | --- |
 | `CarParrinelloMethod<Method>{Method method, double mu_au}` | Move a configured `RHF` / `RKS` / `UHF` / `UKS` in and enable CP with fictitious electronic mass μ [a.u. electron mass]. Throws `std::invalid_argument` unless μ is finite and > 0. **Nested MD force slot only** — a standalone `run()` / `forces()` on a CP-enabled method throws `std::logic_error` (there is no nuclear trajectory for the electrons to follow at a single point) |
-| `CarParrinelloMethod<Method>{Method, double mu_au, ScfElectronicThermostat{ekin_target_ha, tau_e_fs}}` | Same, plus a Nosé–Hoover thermostat on the fictitious DOF: target fictitious kinetic energy \(K_0\) [Hartree] and coupling time τ_e [fs]. The two-argument constructor is NVE electrons |
+| `CarParrinelloMethod<Method>{Method, double mu_au, ElectronicThermostat{ekin_target_ha, tau_e_fs}}` | Same, plus a Nosé–Hoover thermostat on the fictitious DOF: target fictitious kinetic energy \(K_0\) [Hartree] and coupling time τ_e [fs]. The two-argument constructor is NVE electrons |
 | `double last_electronic_ke_ev() const` | \(T_e\) [eV] of the last step; also on `frame.meta[kEnergyElectronKinetic]` |
 | `double last_electronic_thermostat_ev() const` | \(E^{e}_{\mathrm{therm}}\) [eV]; exactly 0 without the thermostat; also on `frame.meta[kEnergyElectronThermostat]` |
 
@@ -573,7 +573,7 @@ md.build();
 md.run(frame, /*steps=*/6);        // 1 SCF seed + 1 CP baseline + 4 production
 ```
 
-Headers: `cpu/electronic/car_parrinello.h`, `cpu/electronic/cpmd_cplx.h`,
+Headers: `cpu/electronic/car_parrinello.h`, `cpu/electronic/cpmd.h`,
 `cpu/gpw/gpw_evaluator.h`.
 
 ### Validation (CP2K-anchored surface + literature envelope)

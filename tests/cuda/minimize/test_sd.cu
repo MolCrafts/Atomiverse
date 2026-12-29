@@ -14,7 +14,7 @@ using namespace ATV;
 
 TEST(SteepestDescent, LaunchWrapsAtomAndCountsImageCrossing)
 {
-    // Δx = α F / m · force_to_accel = 0.2 Å.
+    // Δx = α F / m · velocity_impulse = 0.2 Å.
     atv_test::minimize::expect_step_counts_crossing(
         ATV::cuda::minimizer::SteepestDescent(0.2 / units::UnitSystem::lj().velocity_impulse.scale()), 0.2);
 }

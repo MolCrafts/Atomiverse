@@ -87,7 +87,7 @@ TEST(EwaldErfc, EwaldErfcExpIsUlpAccurateOnEveryInterval)
 TEST(EwaldErfc, EwaldPairFactorsMatchExactFormulaAndPadding)
 {
     const double alpha = 0.35;
-    const int W = cpu::md::ewald_batch_width();
+    constexpr int W = xsimd::batch<double>::size;
     const int n = 3 * W + 1; // a partial last batch
     std::vector<double> r2(n + W, 1.0);
     std::vector<double> e(n + W);

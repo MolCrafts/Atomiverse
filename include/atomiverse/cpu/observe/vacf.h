@@ -10,7 +10,7 @@
 /// No analysis math in C++. The VACF is the VDOS / Green-Kubo-diffusion input,
 /// complementing the Einstein route in cpu::MSD.
 ///
-/// @see cpu::MSD (observer/msd.h) for the streaming async-observer pattern.
+/// @see cpu::MSD (observe/msd.h) for the streaming async-observer pattern.
 #pragma once
 
 #include <string>

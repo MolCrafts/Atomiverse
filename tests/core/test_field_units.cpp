@@ -12,7 +12,7 @@ using namespace ATV;
 
 TEST(FieldUnits, FieldUnitInterpretsEveryCanonicalAtomColumn)
 {
-    const auto u = units::UnitContext::from_style("real");
+    const auto u = units::PhysicalUnits::from_style("real");
     for (unsigned i = 0; i < static_cast<unsigned>(AtomFieldId::COUNT); ++i)
         EXPECT_NO_THROW(units::field_unit(static_cast<AtomFieldId>(i), u));
     EXPECT_EQ(units::field_unit(AtomFieldId::fx, u).dimension, u.force().dimension);

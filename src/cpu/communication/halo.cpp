@@ -421,11 +421,6 @@ void Halo::expand(const md::mpi::DomainDecomposition& dd, const Box& box, double
     }
 }
 
-void Halo::rebuild_sendlist(int iswap, const Frame& frame, int sources_end)
-{
-    rebuild_sendlist(iswap, frame, /*first=*/0, /*last=*/sources_end);
-}
-
 void Halo::rebuild_sendlist(int iswap, const Frame& frame, int first, int last)
 {
     if (iswap < 0 || static_cast<std::size_t>(iswap) >= swaps_.size())

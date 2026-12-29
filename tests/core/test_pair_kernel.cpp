@@ -1,7 +1,7 @@
 /// @file tests/core/test_pair_kernel.cpp
 /// @brief Unit tests of core/pair_kernel.h: `operator()` of the pair
-///        kernels `potentials::LJKernel`, `potentials::CoulKernel` and
-///        `potentials::SumKernel`, in the scalar and the CPU xsimd batch
+///        kernels `potentials::LJKernel` and `potentials::CoulKernel`,
+///        in the scalar and the CPU xsimd batch
 ///        instantiation (host only; the CUDA instantiation is the same
 ///        template).
 
@@ -17,7 +17,6 @@
 using namespace ATV;
 using potentials::CoulKernel;
 using potentials::LJKernel;
-using potentials::SumKernel;
 
 namespace
 {
@@ -155,22 +154,6 @@ TEST(CoulKernel, CallBatchLanesMatchScalar)
         EXPECT_NEAR(cof[k], sco.fpair, 1e-12) << "coul lane " << k;
         EXPECT_NEAR(coe[k], sco.energy, 1e-12) << "coul lane " << k;
     }
-}
-
-// ── SumKernel ─────────────────────────────────────────────────────────────
-
-TEST(SumKernel, CallAddsTermContributions)
-{
-    auto lj = make_lj(0.0104, 3.4, 10.0);
-    CoulKernel coul{units::UnitSystem::lj().coulomb_constant(), 0.30, 100.0};
-    SumKernel<LJKernel, CoulKernel> both{lj, coul};
-    const double r2 = 4.0 * 4.0;
-
-    auto cs = both.operator()<double>(r2, 1.0, -1.0);
-    auto cl = lj.operator()<double>(r2, 1.0, -1.0);
-    auto cc = coul.operator()<double>(r2, 1.0, -1.0);
-    EXPECT_NEAR(cs.fpair, cl.fpair + cc.fpair, 1e-12);
-    EXPECT_NEAR(cs.energy, cl.energy + cc.energy, 1e-12);
 }
 
 TEST(YukawaKernel, RawUsesAmplitudeIndependentlyOfCharge)

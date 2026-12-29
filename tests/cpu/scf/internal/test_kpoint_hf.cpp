@@ -218,19 +218,6 @@ TEST(KpointHf, KrhfCycleDensityOverwritesPreviousFractionalDensity)
     EXPECT_NEAR(krhf_cycle_energy(*cycle), first, 1e-12);
 }
 
-TEST(KpointHf, KuhfCycleFockRecordsTraceAndEmptyBetaMask)
-{
-    using namespace cpu::scf::internal;
-    HydrogenCell h;
-    auto cycle = kuhf_cycle_open(h.frame, HydrogenCell::basis, h.mesh, 1, 0, 0);
-    kuhf_cycle_fock(*cycle);
-    const auto& occ = kuhf_cycle_occupations(*cycle);
-    EXPECT_EQ(occ[0], std::vector<std::vector<double>>{{1}});
-    EXPECT_EQ(occ[1], std::vector<std::vector<double>>{{0}});
-    const auto packed = kuhf_assemble(h.frame, HydrogenCell::basis, h.mesh, 1, 0, 0);
-    EXPECT_DOUBLE_EQ(kuhf_cycle_energy(*cycle), kuhf_cycle_electronic_energy(*cycle) + packed.enuc);
-}
-
 TEST(KpointHf, KuhfCycleDeltaStartsAtInfinity)
 {
     HydrogenCell h;

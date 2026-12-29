@@ -488,38 +488,7 @@ std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const 
     const int n = static_cast<int>(H.size());
     if (n == 0)
         return {};
-    // RealMatrix is column-major, so A(i,j) = H[i][j] reproduces the old
-    // hand-rolled column-major buffer bit-for-bit under dgeev.
-    linalg::RealMatrix A = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
-    for (int j = 0; j < n; ++j)
-    {
-        for (int i = 0; i < n; ++i)
-        {
-            A(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) =
-                H[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)];
-        }
-    }
-    linalg::RealVector wr;
-    linalg::RealVector wi;
-    linalg::eig_nonsymmetric(A, wr, wi, nullptr, label);
-    std::vector<EigPair> out(static_cast<std::size_t>(n));
-    for (int j = 0; j < n; ++j)
-    {
-        out[static_cast<std::size_t>(j)].wr = wr(static_cast<std::size_t>(j));
-        out[static_cast<std::size_t>(j)].wi = wi(static_cast<std::size_t>(j));
-    }
-    return out;
-}
-
-std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const char* label, bool want_vectors)
-{
-    const int n = static_cast<int>(H.size());
-    if (n == 0)
-        return {};
-    // RealMatrix is column-major, so A(i,j) = H[i][j] reproduces the old
-    // hand-rolled column-major buffer bit-for-bit under dgeev. eig_nonsymmetric
-    // returns vr with column j = right eigenvector j, matching the old
-    // vr[i + j*n] read.
+    // eig_nonsymmetric returns vr with column j = right eigenvector j.
     linalg::RealMatrix A = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     for (int j = 0; j < n; ++j)
     {
@@ -532,21 +501,17 @@ std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const 
     linalg::RealVector wr;
     linalg::RealVector wi;
     linalg::RealMatrix vr;
-    linalg::RealMatrix* vr_ptr = want_vectors ? &vr : nullptr;
-    linalg::eig_nonsymmetric(A, wr, wi, vr_ptr, label);
+    linalg::eig_nonsymmetric(A, wr, wi, &vr, label);
     std::vector<EigPair> out(static_cast<std::size_t>(n));
     for (int j = 0; j < n; ++j)
     {
         out[static_cast<std::size_t>(j)].wr = wr(static_cast<std::size_t>(j));
         out[static_cast<std::size_t>(j)].wi = wi(static_cast<std::size_t>(j));
-        if (want_vectors)
+        out[static_cast<std::size_t>(j)].vr.resize(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i)
         {
-            out[static_cast<std::size_t>(j)].vr.resize(static_cast<std::size_t>(n));
-            for (int i = 0; i < n; ++i)
-            {
-                out[static_cast<std::size_t>(j)].vr[static_cast<std::size_t>(i)] =
-                    vr(static_cast<std::size_t>(i), static_cast<std::size_t>(j));
-            }
+            out[static_cast<std::size_t>(j)].vr[static_cast<std::size_t>(i)] =
+                vr(static_cast<std::size_t>(i), static_cast<std::size_t>(j));
         }
     }
     return out;

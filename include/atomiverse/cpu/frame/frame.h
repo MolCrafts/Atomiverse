@@ -131,7 +131,6 @@ class Frame
     /// @brief Append one improper owned by atom `tj` (central atom).
     void add_improper(TagInt ti, TagInt tj, TagInt tk, TagInt tl, int type);
     void build_special_list();
-    void reshuffle_topology_to_tags();
     /// Permute owned rows so row i holds `original[i]`. Returns false and
     /// leaves the frame unchanged unless `n == nlocal()`, `n > 1`, and the
     /// two tag lists are the same unique set. Ghost rows are not touched;

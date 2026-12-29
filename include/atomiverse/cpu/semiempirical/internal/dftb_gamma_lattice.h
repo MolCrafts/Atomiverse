@@ -154,14 +154,6 @@ class GammaLattice
     /// @brief Whether the lattice sum (Ewald) path was taken.
     [[nodiscard]] bool periodic() const noexcept { return periodic_; }
 
-    /// @brief Range at which the exponential short-range piece was dropped
-    ///        [Å]; 0 in cluster mode, where nothing is dropped.
-    ///
-    /// Derived from \(S\)'s own decay, not from the SK grid range — the two
-    /// are unrelated quantities that used to share one number, which silently
-    /// truncated \(S\) at 5.81 Å and cost 0.4 meV on a 24-atom water cell.
-    [[nodiscard]] double short_cutoff() const noexcept { return short_cutoff_; }
-
   private:
     void add_reciprocal_(double recip_pref);
     void add_cluster_gradient_(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;

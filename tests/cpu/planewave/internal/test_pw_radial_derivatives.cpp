@@ -415,7 +415,7 @@ TEST(LocalFourierTable, OperatorOmitsSlopesWhenNotRequested)
     LocalFourierTable table(data, 64, false);
     const auto got = table(.7);
     EXPECT_EQ(got.slope, 0);
-    EXPECT_NEAR(got.value, nc_vloc_fourier_value(data, .7, 64), 1e-9);
+    EXPECT_NEAR(got.value, nc_vloc_fourier_jet(data, .7, 64).value, 1e-9);
 }
 
 TEST(PwRadialDerivatives, NcVlocShortRangeJetIgnoresSamplesBeyondCutoff)

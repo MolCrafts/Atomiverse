@@ -49,6 +49,16 @@ double point_distance(const GridPoint& p, const double* xyz)
     return std::max({std::abs(p.x - xyz[0]), std::abs(p.y - xyz[1]), std::abs(p.z - xyz[2])});
 }
 
+/// Normalized partition weight of `parent` at one point.
+double partition_weight(const std::vector<native::Atom>& atoms, const double* xyz, int parent, GridLevel level)
+{
+    const GridPoint point{xyz[0], xyz[1], xyz[2], 0.0, parent, 1.0};
+    std::vector<double> dw(atoms.size() * 3);
+    double weight = 0.0;
+    internal::BeckeGrid(atoms.data(), static_cast<int>(atoms.size()), level).response(&point, 1, dw.data(), &weight);
+    return weight;
+}
+
 /// Compare the weight derivatives of one retained point per atom with central differences.
 void expect_weight_differences(const std::vector<native::Atom>& atoms, const MolecularGrid& grid,
                                const std::vector<std::size_t>& fd_indices,
@@ -242,9 +252,9 @@ TEST(BeckeGrid, ResponseTileTailsAndThreadsAreDeterministic)
         {
             double scalar[9];
             const auto& p = raw[i];
-            becke_weight_derivative(atoms, 3, p.x, p.y, p.z, p.parent_atom, GridLevel::Fine, scalar);
+            engine.response(&p, 1, scalar);
             for (int k = 0; k < 9; ++k)
-                EXPECT_NEAR(prefix[1 + i * 9 + k], scalar[k] * p.volume, 1e-12);
+                EXPECT_NEAR(prefix[1 + i * 9 + k], scalar[k], 1e-12);
         }
     }
 }
@@ -287,21 +297,21 @@ TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom)
                 plus[a].pos[d] += h;
                 minus[a].pos[d] -= h;
                 double xyz[3] = {p.x, p.y, p.z};
-                double scratch[9];
                 if (a == p.parent_atom)
                     xyz[d] += h;
-                const double wp =
-                    becke_weight_derivative(plus.data(), 3, xyz[0], xyz[1], xyz[2], p.parent_atom, level, scratch);
+                const double wp = partition_weight(plus, xyz, p.parent_atom, level);
                 if (a == p.parent_atom)
                     xyz[d] -= 2 * h;
-                const double wm =
-                    becke_weight_derivative(minus.data(), 3, xyz[0], xyz[1], xyz[2], p.parent_atom, level, scratch);
+                const double wm = partition_weight(minus, xyz, p.parent_atom, level);
                 EXPECT_NEAR(dw[a * 3 + d], (wp - wm) / (2 * h) * p.volume, 1e-8);
             }
         }
     }
     double dw[3] = {9, 9, 9};
-    EXPECT_EQ(becke_weight_derivative(atoms, 1, 0, 0, 0, 0, GridLevel::Fine, dw), 1);
+    double weight = 0;
+    const GridPoint centre{0, 0, 0, 0, 0, 1};
+    internal::BeckeGrid(atoms, 1, GridLevel::Fine).response(&centre, 1, dw, &weight);
+    EXPECT_EQ(weight, 1);
     for (double v : dw)
         EXPECT_EQ(v, 0);
     EXPECT_TRUE(internal::BeckeGrid(nullptr, 0, GridLevel::Fine).raw_points().empty());

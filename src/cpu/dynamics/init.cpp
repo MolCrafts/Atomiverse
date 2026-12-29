@@ -1,6 +1,6 @@
 /// @file cpu/dynamics/init.cpp
 /// @brief CPU MD infrastructure component implementations.
-/// Zero* implementations moved to the backend root (`src/cpu/zero.cpp`).
+/// The Zero* components are in `src/cpu/component/zero.cpp`.
 
 #include "atomiverse/cpu/dynamics/init.h"
 
