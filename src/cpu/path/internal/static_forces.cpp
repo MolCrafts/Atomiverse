@@ -8,6 +8,7 @@
 
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/potentials/bond.h"
 #include "atomiverse/cpu/units/frame.h"
 
 namespace ATV::cpu::path::internal
@@ -16,11 +17,41 @@ namespace ATV::cpu::path::internal
 StaticForces::Session::Session(StaticForces& forces, const Frame& like) : forces_(&forces)
 {
     forces.build();
-    // The previous copy is released only now, after its components.
-    forces.frame_.emplace(like);
-    const auto tags = std::as_const(like).span(kAtom_tag);
-    forces.tags_.assign(tags.data(), tags.data() + like.nlocal());
+    forces.prepare_frame(like);
     forces.setup_pass(*forces.frame_);
+}
+
+void StaticForces::prepare_frame(const Frame& like)
+{
+    frame_.emplace(like);
+    const auto tags = like.span(kAtom_tag);
+    tags_.assign(tags.data(), tags.data() + like.nlocal());
+}
+
+bool StaticForces::has_bond_term() const
+{
+    bool found = false;
+    for_each_pending([&](const Component& term) { found |= dynamic_cast<const BondPotential*>(&term) != nullptr; });
+    return found;
+}
+
+void StaticForces::build_on(Runtime& runtime)
+{
+    prepare_frame(runtime.frame());
+    const auto style = runtime.context().units;
+    Runtime::ScopedFrame binding(runtime, *frame_, style);
+    Evaluate::build_on(runtime);
+}
+
+BigInt StaticForces::run_nested_erased(Context& ctx, Frame& at, BigInt budget)
+{
+    // A physical child rebuilds the halo on entry. Start with this replica's
+    // image flags, even when the previous replica crossed a periodic boundary.
+    load_positions(at, false);
+    Runtime::ScopedFrame binding(*ctx.exec.runtime, *frame_, units());
+    const auto passes = run_nested(ctx, *frame_, budget);
+    publish_results(at);
+    return passes;
 }
 
 StaticForces::Session::~Session()
@@ -53,6 +84,14 @@ void StaticForces::evaluate(Frame& at, BigInt step)
 {
     if (!frame_)
         throw std::logic_error("Path: evaluate within a session");
+    const auto& md = backend_->context().md;
+    load_positions(at, md.pair_list || md.full_pair_list);
+    step_once(step);
+    publish_results(at);
+}
+
+void StaticForces::load_positions(Frame& at, bool reuse_neighbors)
+{
     Frame& work = *frame_;
     const int n = static_cast<int>(tags_.size());
     if (at.nlocal() != n)
@@ -66,8 +105,7 @@ void StaticForces::evaluate(Frame& at, BigInt step)
     }
     const auto* input = at.span(kAtom_image).data();
     auto* image = work.span(kAtom_image).data();
-    const auto& md = backend_->context().md;
-    if ((md.pair_list || md.full_pair_list) && work.box.periodic() != std::array<bool, 3>{})
+    if (reuse_neighbors && work.box.periodic() != std::array<bool, 3>{})
     {
         // Keep the image chosen at the last neighbor rebuild. Restoring the
         // unwrapped path coordinates would look like a box-length displacement
@@ -91,9 +129,12 @@ void StaticForces::evaluate(Frame& at, BigInt step)
     {
         std::copy_n(input, 3 * n, image);
     }
+}
 
-    step_once(step);
-
+void StaticForces::publish_results(Frame& at)
+{
+    Frame& work = *frame_;
+    const int n = static_cast<int>(tags_.size());
     if (work.nlocal() != n || (!std::equal(tags_.begin(), tags_.end(), std::as_const(work).span(kAtom_tag).data()) &&
                                !work.restore_import_order(tags_.data(), n)))
         throw std::domain_error("Path: evaluator changed atom identities");

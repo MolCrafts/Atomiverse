@@ -47,7 +47,14 @@ class StaticForces : public Evaluate
     Verdict judge(BigInt iteration, const Frame& at);
 
     using Evaluate::metrics;
-    bool has_force() const { return this->scan_pending_infra_().has_force; }
+    bool provides_force() const override { return this->scan_pending_infra_().has_force; }
+    bool provides_energy() const override { return this->scan_pending_infra_().has_energy; }
+    bool has_bond_term() const;
+
+    /// One pass per replica on the path runtime, with wrapping confined to the work Frame.
+    BigInt default_budget() const override { return 1; }
+    void build_on(Runtime& runtime) override;
+    BigInt run_nested_erased(Context& ctx, Frame& at, BigInt budget) override;
     bool has_neighbor_list() const { return this->scan_pending_infra_().has_neighbor_list; }
 
   protected:
@@ -55,6 +62,9 @@ class StaticForces : public Evaluate
     void validate_components() const override;
 
   private:
+    void prepare_frame(const Frame& like);
+    void load_positions(Frame& at, bool reuse_neighbors);
+    void publish_results(Frame& at);
     std::optional<Frame> frame_;
     std::vector<TagInt> tags_;
     std::array<std::vector<StorageReal>, 3> last_; ///< Last measured point.

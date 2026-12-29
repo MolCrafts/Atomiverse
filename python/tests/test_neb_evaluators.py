@@ -255,3 +255,22 @@ def test_each_callback_adds_its_own_virial_on_a_fresh_frame():
         check(f.meta["stress"], [xx, yy, 0, 0, 0, 0])
     check(band.images[1].meta["energy"], 2 - 63 / 1024)
     check(start.meta["stress"], [99] * 6)
+
+
+@pytest.mark.parametrize("omitted", ["energy", "fz"])
+def test_callback_cannot_reuse_an_earlier_images_output(omitted):
+    start = image(-1.0)
+    quartic(start)
+    band = atv.path.NEB(image(1.0), 3, 2.0)
+
+    def term(f):
+        middle = f["atoms"]["x"][0] == 0
+        if not middle or omitted != "energy":
+            f.meta["energy"] = 0.0
+        for key in ("fx", "fy", "fz"):
+            if not middle or omitted != key:
+                f["atoms"][key] = np.zeros(1)
+
+    band.set_evaluator(term)
+    with pytest.raises(ValueError, match="finite energy" if omitted == "energy" else "finite forces"):
+        band.run(start, 1)

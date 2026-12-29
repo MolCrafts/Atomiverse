@@ -137,6 +137,16 @@ provides the reference without an executable timing.
 
 ### path
 
+`path.neb-evaluators-python-cpu` (PATH, PYTHON, FP64) embeds the configured
+Python interpreter. Make the matching Atomiverse extension and molpy importable
+in that environment. Each sample calls `NEB.run` with 17 prebuilt images and
+two Python callbacks for the local quartic and harmonic coupling to the mean.
+The case checks convergence and a barrier of 1 eV per site.
+
+```sh
+atv_perf run --case path.neb-evaluators-python-cpu --size 256 --steps 500 --threads 1 --warmup 1 --repeats 5 --json -
+```
+
 `path.neb-initial-band-cpu` (PATH, CLASS2) times a prescribed band of quartic
 dimers. The default `class2` variant checks the energy and projected force of
 five images after one evaluation. Its `--size` is the side of a cube of dimers

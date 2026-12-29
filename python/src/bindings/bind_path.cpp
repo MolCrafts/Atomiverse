@@ -198,19 +198,6 @@ struct PythonIrc : python::PathHandle<cpu::path::Irc>
 
 using cpu::path::internal::StaticForces;
 
-// Evaluate prepares periodic halos on its own work Frame. Copy the physical
-// result back before callbacks add to it at the continuous band positions.
-class NativeImageForces final : public cpu::Potential
-{
-  public:
-    explicit NativeImageForces(StaticForces& pass) : pass_(pass) {}
-    [[nodiscard]] std::string name() const override { return "native_image_forces"; }
-    void launch(const cpu::LaunchContext& ctx) override { pass_.evaluate(ctx.frame, ctx.step); }
-
-  private:
-    StaticForces& pass_;
-};
-
 struct NEB
 {
     python::PathHandle<StaticForces> evaluators;
@@ -222,7 +209,6 @@ struct NEB
     double ftol;
     double max_step;
     int memory;
-    bool needs_bonds = false;
     BigInt iterations = 0;
     bool converged = false;
     int climbing_image = -1;
@@ -282,7 +268,7 @@ struct NEB
     {
         evaluators.require_idle();
         auto& method = evaluators.method;
-        const bool native = method.has_force();
+        const bool native = method.provides_force();
         if ((!native && evaluators.functions.empty()) || budget < 1)
             throw std::invalid_argument("NEB requires set_evaluator and max_iter >= 1");
         decltype(evaluators)::Running guard(evaluators.running);
@@ -330,7 +316,7 @@ struct NEB
                 throw std::invalid_argument(label + " bonds differ");
         }
 
-        if (needs_bonds && topology.empty())
+        if (topology.empty() && method.has_bond_term())
             throw std::invalid_argument("NEB bond evaluators require bonds on every image");
         if (method.has_neighbor_list() && initial.has("atoms", "fixed"))
             cpu::internal::BandRows{}.build(initial, aligned.back(), true);
@@ -350,13 +336,11 @@ struct NEB
         cpu::path::EvaluatedBand result(coupling, optimizer, count);
         cpu::PathDriver driver;
         driver.set_units(style);
-        driver.on(Phase::force).add(cpu::ZeroStress{}, -998);
         evaluators.prototype = start.attr("copy")();
         if (native)
-        {
-            method.set_units(style);
-            driver.on(Phase::force).add(NativeImageForces{method}, -1);
-        }
+            driver.on(Phase::force).add_ref(method, -1);
+        else
+            driver.on(Phase::force).add(cpu::ZeroStress{}, -998);
         for (const auto& function : evaluators.functions)
             driver.on(Phase::force).add(python::PythonEvaluator{function, evaluators.prototype});
         driver.on(Phase::couple).add_ref(coupling);
@@ -365,13 +349,8 @@ struct NEB
         BigInt steps = 0;
         {
             nb::gil_scoped_release release;
-            std::optional<StaticForces::Session> session;
-            if (native)
-                session.emplace(method, initial);
             driver.build();
             steps = driver.run(initial, *expansion, budget);
-            if (session)
-                session->close();
         }
         nb::list output;
         for (int i = 0; i < count; ++i)
@@ -494,7 +473,6 @@ void bind_path(nb::module_& m)
                 if (!std::ranges::all_of(p.K, finite) || !std::ranges::all_of(p.r0, finite))
                     throw std::invalid_argument("NEB requires finite K and r0 for each bond type");
                 self.evaluators.method.set_evaluator(cpu::BondHarmonic{p.K, p.r0});
-                self.needs_bonds = true;
             },
             nb::arg("evaluator"), "Append a harmonic stretch. Supply bonds and coefficients indexed by raw bond type.")
 #ifdef ATV_HAS_CLASS2
@@ -503,7 +481,6 @@ void bind_path(nb::module_& m)
             [](NEB& self, const cpu::BondClass2& term) {
                 self.evaluators.require_idle();
                 self.evaluators.method.set_evaluator(cpu::BondClass2{term.rows()});
-                self.needs_bonds = true;
             },
             nb::arg("evaluator"), "Append a Class2 bond term. Supply matching bonds on every image.")
 #endif

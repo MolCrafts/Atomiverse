@@ -8,7 +8,9 @@
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/internal/static_forces.h"
+#include "atomiverse/cpu/path/path_driver.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "cpu/driver/driver_test_helpers.h"
 
 #include "../../../support/model_surfaces.h"
 
@@ -46,6 +48,39 @@ class Counter final : public cpu::Potential
     void launch(const cpu::LaunchContext& /*ctx*/) override { ++launches; }
     void destroy(const cpu::DestroyContext& /*ctx*/) override { --live; }
 };
+
+TEST(StaticForces, RunNestedErasedUsesPathRuntimeAndPrivateFrame)
+{
+    class Probe final : public cpu::Potential
+    {
+      public:
+        [[nodiscard]] std::string name() const override { return "image_probe"; }
+        void launch(const cpu::LaunchContext& ctx) override
+        {
+            const auto& path = ctx.runtime.path;
+            ASSERT_NE(path.replicas, nullptr);
+            ASSERT_EQ(path.active, calls);
+            ++calls;
+            const auto& replica = path.replicas->frame(path.active);
+            EXPECT_NE(&ctx.frame, &replica);
+            EXPECT_EQ(&ctx.runtime.exec.runtime->frame(), &ctx.frame);
+            EXPECT_EQ(ctx.frame.span(kAtom_x)[1], replica.span(kAtom_x)[1]);
+            ctx.frame.meta.get(kEnergy) = ctx.frame.span(kAtom_x)[1];
+            ctx.frame.span(kAtom_x)[1] = 0;
+        }
+        int calls = 0;
+    } probe;
+    StaticForces forces;
+    forces.set_evaluator_ref(probe);
+    cpu::PathDriver driver;
+    driver.on(path::Phase::force).add_ref(forces);
+    driver.on(path::Phase::search_direction).add(atv_test::StubOptimizer{});
+    auto start = lj_pair(1, 2);
+    driver.run(start, cpu::LinearInterpolation(lj_pair(1, 4), 3), 1);
+    EXPECT_EQ(probe.calls, 3);
+    EXPECT_EQ(start.span(kAtom_x)[1], 4);
+    EXPECT_EQ(start.meta.get(kEnergy), 4);
+}
 
 TEST(StaticForces, EvaluateReplacesStaleEnergyShares)
 {
