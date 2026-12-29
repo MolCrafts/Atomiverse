@@ -20,6 +20,7 @@ md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
@@ -33,6 +34,7 @@ potentials.born,force-fields/born-fumi-tosi
 potentials.born-solvent,multiscale/obc-ii-generalized-born-with-ace
 potentials.born-solvent-obc1,multiscale/obc-i-generalized-born-with-ace
 potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
+potentials.colloid,force-fields/integrated-colloid-interactions
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
@@ -153,8 +155,6 @@ semiempirical.dftb0-periodic,semiempirical/dftb0-periodic
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf
 scf.periodic-oniom,multiscale/periodic-pme-qm-mm
 scf.qmmm-electrostatic,multiscale/electrostatic-embedding
-montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
-potentials.colloid,force-fields/integrated-colloid-interactions
 montecarlo.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
 potentials.born-solvent-gbn2,multiscale/gbn2-generalized-born-with-ace
 scf.rhf-ir,molecular-dynamics/harmonic-infrared-intensities
