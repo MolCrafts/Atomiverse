@@ -942,6 +942,7 @@ _MD_EVALUATORS = (
     _cpp.FixSetForce,
     _cpp.FixSMD,
     _cpp.FixSpringSelf,
+    _cpp.FixSpringTether,
     _cpp.FixViscous,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,

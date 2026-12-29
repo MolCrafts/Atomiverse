@@ -81,6 +81,7 @@
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
+#include "atomiverse/cpu/dynamics/fix_spring_tether.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
@@ -316,7 +317,8 @@ class MdHandle
     {
         require_configurable_("set_evaluator");
         requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
-        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf> || std::is_same_v<Wall, cpu::md::FixSmdCvel>)
+        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf> || std::is_same_v<Wall, cpu::md::FixSmdCvel> ||
+                      std::is_same_v<Wall, cpu::md::FixSpringTether>)
         {
             if (!attached_springs_.insert(&wall).second)
                 throw std::invalid_argument(wall.name() + " already attached to MD");
@@ -1840,6 +1842,27 @@ void bind_md(nb::module_& m)
         .def_prop_ro("device", [](const Spring&) { return "cpu"; })
         .def_prop_ro("last_energy", &Spring::last_energy, "Spring energy in run units.");
     md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"), nb::keep_alive<1, 2>());
+    using Tether = cpu::md::FixSpringTether;
+    nb::class_<Tether>(m, "FixSpringTether",
+                       "Restrain the unwrapped center of mass in single-rank Verlet. "
+                       "Register each spring once with MD.set_evaluator. "
+                       "Use a separate instance for each live MD driver. "
+                       "K is energy/length². anchor and r0 are lengths. None excludes an axis. "
+                       "Match any shared bit in atoms.group_mask or omit group_mask for all atoms. "
+                       "The radius has a floor of 1e-10 in run units. No virial is added.")
+        .def(nb::init<double, std::array<std::optional<double>, 3>, double, std::optional<int>>(), nb::arg("K"),
+             nb::arg("anchor"), nb::arg("r0") = 0., nb::arg("group_mask") = nb::none())
+        .def_prop_ro("device", [](const Tether&) { return "cpu"; })
+        .def_prop_ro("K", &Tether::stiffness)
+        .def_prop_ro("anchor", &Tether::anchor)
+        .def_prop_ro("r0", &Tether::r0)
+        .def_prop_ro("group_mask", &Tether::group_mask)
+        .def_prop_ro("com", &Tether::com, "Unwrapped center of mass [length].")
+        .def_prop_ro("force", &Tether::force, "Total force on the group [energy/length].")
+        .def_prop_ro("reaction", &Tether::reaction, "Force on the support [energy/length].")
+        .def_prop_ro("signed_force", &Tether::signed_force, "Force magnitude, negative in compression [energy/length].")
+        .def_prop_ro("last_energy", &Tether::last_energy, "Spring energy in run units.");
+    md.def("set_evaluator", &MdHandle::set_wall<Tether>, nb::arg("spring"), nb::keep_alive<1, 2>());
     using Region = cpu::md::FixWallRegion;
     nb::class_<Region>(m, "FixWallRegion",
                        "Single-rank harmonic wall about center. Omit axis for a sphere or choose 0/1/2 "

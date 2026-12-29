@@ -59,6 +59,7 @@
 ::: ATV::cpu::kAtomGroupMask
 ::: ATV::cpu::md::FixSmdCvel
 ::: ATV::cpu::md::FixSpringSelf
+::: ATV::cpu::md::FixSpringTether
 ::: ATV::cpu::md::FixViscous
 ::: ATV::cpu::md::FixWallLJ
 ::: ATV::cpu::md::FixWallLJ1043
