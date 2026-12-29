@@ -213,21 +213,29 @@ frame.box = molpy.Box.cube(40.0)
 rhf = atv.scf.RHF("STO-3G", max_iter=200)
 rhf.set_convergence(1e-11, 1e-9)
 rhf.calc_energy(frame)
-core, homo, lumo = atv.scf.G0W0(rhf).solve_cd([0, 4, 5])
+gw = atv.scf.G0W0(rhf)
+gw.set_contour(nw=64, eta_ha=0.002)
+print(gw.nw, gw.eta_ha)
+core, homo, lumo = gw.solve_cd([0, 4, 5])
 print(core, homo, lumo)  # about -20.03642, -0.33071, 0.60887 Ha
 ```
 
-The C++ call is `G0W0{rhf}.solve_cd({0, 4, 5})`. Indices are zero-based.
+In C++, use `G0W0 gw{rhf};`, `gw.set_contour(64, 0.002);` and
+`gw.solve_cd({0, 4, 5})`. Read the settings with `gw.nw()` and
+`gw.eta_ha()`. Indices are zero-based.
 The returned list follows the requested order and the Frame retains the
 RHF energy. Rerun RHF after changing the reference settings.
-Start from converged, unfitted closed-shell RHF with integer
-occupations and a positive gap. All orbitals contribute to screening, which
+Start from converged, unfitted closed-shell molecular RHF with integer
+occupations and a positive gap. Periodic RHF is excluded because the screening
+integrals omit lattice images. All orbitals contribute to screening, which
 uses spherical def2-universal-jkfit on supported elements. Exact exchange
 cancels the RHF mean-field contribution.
 
-The imaginary-axis integral uses `nw` mapped Gauss–Legendre points
-(default 100, scale 0.5 Ha). The positive broadening `eta_ha` defaults to
-0.001 Ha. Each secant trial adds residues of the orbital poles strictly
+By default the imaginary-axis integral uses 100 mapped Gauss–Legendre
+points (scale 0.5 Ha) and a broadening of 0.001 Ha. `set_contour` takes a
+positive integer `nw` and a finite positive `eta_ha` in Hartree. The settings
+apply to subsequent `solve_cd` calls and leave the spectral `run()` unchanged.
+Each secant trial adds residues of the orbital poles strictly
 between the trial energy and midgap. This selects a local nonlinear root
 near the RHF level and excludes `linearized=True`. The solve raises an
 error if a step of at most 1e-11 Ha and a residual of at most 1e-9 Ha

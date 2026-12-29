@@ -293,12 +293,21 @@ double secant_root(int p, double initial, const auto& residual)
 } // namespace
 
 template <typename Method>
-std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals, int nw, double eta_ha) const
+void G0W0<Method>::set_contour(int nw, double eta_ha)
+{
+    if (nw <= 0 || !(eta_ha > 0) || !std::isfinite(eta_ha))
+        throw std::invalid_argument("G0W0: positive grid size and finite positive eta_ha required");
+    nw_ = nw;
+    eta_ha_ = eta_ha;
+}
+
+template <typename Method>
+std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals) const
 {
     if (linearized())
         throw std::invalid_argument("G0W0: contour deformation does not support linearized roots");
-    if (nw <= 0 || !(eta_ha > 0) || !std::isfinite(eta_ha))
-        throw std::invalid_argument("G0W0: positive grid size and finite positive eta_ha required");
+    if (mf_->periodic())
+        throw std::invalid_argument("G0W0: contour deformation requires molecular RHF");
     if (!mf_->has_result() || !mf_->converged() || mf_->stages_stale_)
         throw std::runtime_error("G0W0: no SCF result — call calc_energy(frame) first");
     const auto& det = mf_->determinant();
@@ -323,11 +332,11 @@ std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals, int
         throw std::invalid_argument("G0W0: supply nonempty zero-based orbital indices in range");
     if (orbitals.size() > static_cast<std::size_t>(std::numeric_limits<int>::max() / m))
         throw std::length_error("G0W0: too many target pairs");
-    const auto grid = frequencies(nw);
+    const auto grid = frequencies(nw_);
     const auto w = screening(mf_->integral_view_(), c, eps, occ, orbitals);
     const auto pairs = orbitals.size() * m;
-    std::vector<double> cache(pairs * nw);
-    for (int j = 0; j < nw; ++j)
+    std::vector<double> cache(pairs * nw_);
+    for (int j = 0; j < nw_; ++j)
         w.imaginary(grid[j].nu, std::span(cache).subspan(j * pairs, pairs));
 
     const double mu = std::midpoint(eps(occ - 1), eps(occ));
@@ -343,13 +352,13 @@ std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals, int
             for (int i = 0; i < m; ++i)
             {
                 const int pair = static_cast<int>(k) * m + i;
-                const Complex z(energy - eps(i), i < occ ? -eta_ha : eta_ha);
-                for (int j = 0; j < nw; ++j)
+                const Complex z(energy - eps(i), i < occ ? -eta_ha_ : eta_ha_);
+                for (int j = 0; j < nw_; ++j)
                 {
                     const auto [nu, h] = grid[j];
                     sigma -= (h / std::numbers::pi) * cache[j * pairs + pair] * z / (z * z + nu * nu);
                 }
-                sigma += w.residue(pair, energy, mu, eps(i), eta_ha);
+                sigma += w.residue(pair, energy, mu, eps(i), eta_ha_);
             }
             return energy - eps(p) - sigma.real();
         };
@@ -358,6 +367,7 @@ std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals, int
     return roots;
 }
 
-template std::vector<double> G0W0<RHF>::solve_cd(const std::vector<int>&, int, double) const;
+template void G0W0<RHF>::set_contour(int, double);
+template std::vector<double> G0W0<RHF>::solve_cd(const std::vector<int>&) const;
 
 } // namespace ATV::cpu::scf

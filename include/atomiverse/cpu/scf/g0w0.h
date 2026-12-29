@@ -73,20 +73,33 @@ class G0W0
     /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
     [[nodiscard]] G0W0Result run() const;
 
-    /// @brief Solve nonlinear diagonal G0W0 by contour deformation on unfitted RHF.
+    /// @brief Set the imaginary-axis quadrature and pole broadening for subsequent contour solves.
+    /// @param nw Positive number of mapped Gauss–Legendre nodes (default 100).
+    /// @param eta_ha Positive finite broadening [Hartree] (default 0.001).
+    /// @throws std::invalid_argument If either setting is invalid, both retain their previous values.
+    void set_contour(int nw, double eta_ha);
+
+    /// @brief Report the imaginary-axis grid size.
+    /// @return Number of mapped Gauss–Legendre nodes.
+    [[nodiscard]] int nw() const { return nw_; }
+
+    /// @brief Report the contour broadening.
+    /// @return Pole broadening [Hartree].
+    [[nodiscard]] double eta_ha() const { return eta_ha_; }
+
+    /// @brief Solve nonlinear diagonal G0W0 by contour deformation on unfitted molecular RHF.
     ///        Screen with all orbitals and spherical def2-universal-jkfit.
     /// @param orbitals Nonempty list of zero-based molecular orbital indices.
-    /// @param nw Positive number of mapped Legendre nodes.
-    /// @param eta_ha Positive finite broadening [Hartree].
     /// @return Quasiparticle energies [Hartree] in the requested order.
-    /// @throws std::invalid_argument For linearization, invalid inputs or unsupported occupations.
+    /// @throws std::invalid_argument For linearization, invalid indices or unsupported references.
     /// @throws std::runtime_error For a missing result, failed factorization or unconverged root.
-    [[nodiscard]] std::vector<double> solve_cd(const std::vector<int>& orbitals, int nw = 100,
-                                               double eta_ha = 0.001) const;
+    [[nodiscard]] std::vector<double> solve_cd(const std::vector<int>& orbitals) const;
 
   private:
     const Method* mf_;
     bool linearized_;
+    int nw_ = 100;
+    double eta_ha_ = 0.001;
 };
 
 } // namespace ATV::cpu::scf

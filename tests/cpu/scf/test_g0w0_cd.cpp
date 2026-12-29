@@ -12,6 +12,24 @@ namespace
 {
 using namespace ATV::cpu::scf;
 
+TEST(G0W0, SetContourUpdatesGridAndBroadeningTogether)
+{
+    const RHF rhf{BasisSet::STO3G};
+    G0W0 gw{rhf};
+    EXPECT_EQ(gw.nw(), 100);
+    EXPECT_DOUBLE_EQ(gw.eta_ha(), 0.001);
+    gw.set_contour(64, 0.002);
+    EXPECT_EQ(gw.nw(), 64);
+    EXPECT_DOUBLE_EQ(gw.eta_ha(), 0.002);
+}
+
+TEST(G0W0, SolveCdRejectsPeriodicReference)
+{
+    RHF rhf{BasisSet::STO3G};
+    rhf.set_periodic(true);
+    EXPECT_THROW(static_cast<void>(G0W0{rhf}.solve_cd({0})), std::invalid_argument);
+}
+
 TEST(G0W0, SolveCdRejectsMissingReference)
 {
     const RHF rhf{BasisSet::STO3G};

@@ -249,9 +249,11 @@ Constructors
     within double-precision machine epsilon of zero or a nonfinite linearization
     raises RuntimeError.
 
-    For selected levels, call ``G0W0(rhf).solve_cd(orbitals, nw=100, eta_ha=0.001)``.
+    For selected levels, use ``gw = G0W0(rhf)`` and ``gw.solve_cd(orbitals)``.
+    The read-only properties ``gw.nw`` and ``gw.eta_ha`` default to 100 nodes and
+    0.001 Hartree. Change both with ``gw.set_contour(nw=64, eta_ha=0.002)``.
     Contour deformation returns energies in Hartree in the supplied zero-based
-    orbital order. It requires converged unfitted RHF and nonlinear roots.
+    orbital order. It requires converged unfitted molecular RHF and nonlinear roots.
     Screening uses all orbitals and spherical def2-universal-jkfit. A failed
     RHF call invalidates both routes until the next successful solve.
 

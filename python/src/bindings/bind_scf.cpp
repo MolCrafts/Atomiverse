@@ -1488,14 +1488,15 @@ void bind_scf(nb::module_& m)
 
     struct GW
     {
-        MethodHandle<RHF>& rhf;
-        bool linearized;
+        const bool& completed;
+        ATV::cpu::scf::G0W0<RHF> solver;
 
-        [[nodiscard]] const RHF& reference() const
+        GW(const MethodHandle<RHF>& rhf, bool linearized) : completed(rhf.completed), solver(rhf.method, linearized) {}
+
+        void require_result() const
         {
-            if (!rhf.completed)
+            if (!completed)
                 throw std::runtime_error("G0W0: no SCF result — call calc_energy(frame) first");
-            return rhf.method;
         }
     };
     using ATV::cpu::scf::G0W0Result;
@@ -1514,19 +1515,31 @@ void bind_scf(nb::module_& m)
     nb::class_<GW>(m, "G0W0", "Spectral or contour-deformation G0W0 on a closed-shell RHF reference.")
         .def(nb::init<MethodHandle<RHF>&, bool>(), nb::arg("rhf"), nb::arg("linearized") = false,
              nb::keep_alive<1, 2>())
-        .def_ro("linearized", &GW::linearized)
+        .def_prop_ro("linearized", [](const GW& self) { return self.solver.linearized(); })
+        .def_prop_ro("nw", [](const GW& self) { return self.solver.nw(); })
+        .def_prop_ro("eta_ha", [](const GW& self) { return self.solver.eta_ha(); })
+        .def(
+            "set_contour", [](GW& self, int nw, double eta_ha) { self.solver.set_contour(nw, eta_ha); }, nb::arg("nw"),
+            nb::arg("eta_ha"),
+            "Set the positive Legendre node count and finite positive broadening (Hartree) for contour solves.")
         .def(
             "solve_cd",
-            [](const GW& self, const std::vector<int>& orbitals, int nw, double eta_ha) {
-                return ATV::cpu::scf::G0W0{self.reference(), self.linearized}.solve_cd(orbitals, nw, eta_ha);
+            [](const GW& self, const std::vector<int>& orbitals) {
+                self.require_result();
+                const auto solver = self.solver;
+                const nb::gil_scoped_release release;
+                return solver.solve_cd(orbitals);
             },
-            nb::arg("orbitals"), nb::arg("nw") = 100, nb::arg("eta_ha") = 0.001,
-            nb::call_guard<nb::gil_scoped_release>(),
+            nb::arg("orbitals"),
             "Return nonlinear contour-deformation energies (Hartree) in requested zero-based MO order. "
-            "Requires converged unfitted RHF. Use nw mapped Legendre nodes and broadening eta_ha (Hartree). "
+            "Requires converged unfitted molecular RHF. Configure nw and eta_ha with set_contour. "
             "Raises RuntimeError for an unconverged root.")
         .def(
-            "run", [](const GW& self) { return ATV::cpu::scf::G0W0{self.reference(), self.linearized}.run(); },
+            "run",
+            [](const GW& self) {
+                self.require_result();
+                return self.solver.run();
+            },
             nb::call_guard<nb::gil_scoped_release>(),
             "Reuse the converged RHF determinant without changing the Frame. "
             "Solve for the strongest root by default. With linearized=True, expand at each RHF "

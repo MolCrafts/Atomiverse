@@ -1102,7 +1102,9 @@ def test_cpu_g0w0_cd_selected_orbitals(nw, eta, expected):
     gw = atv.scf.G0W0(rhf)
     del rhf
     gc.collect()
-    qp = gw.solve_cd(list(range(6)), nw=nw, eta_ha=eta)
+    gw.set_contour(nw=nw, eta_ha=eta)
+    assert (gw.nw, gw.eta_ha) == (nw, eta)
+    qp = gw.solve_cd(list(range(6)))
     np.testing.assert_allclose(qp, expected, rtol=0, atol=1e-6)
     assert frame.meta["energy"] == energy
 
@@ -1129,6 +1131,20 @@ def test_cpu_g0w0_cd_rejects_stale_reference_and_recovers():
     )
 
 
+def test_cpu_g0w0_cd_settings_are_read_only_and_validated_together():
+    gw = atv.scf.G0W0(atv.scf.RHF("STO-3G"))
+    assert (gw.nw, gw.eta_ha) == (100, 0.001)
+    with pytest.raises(AttributeError):
+        gw.nw = 64
+    with pytest.raises(AttributeError):
+        gw.eta_ha = 0.002
+    gw.set_contour(64, 0.002)
+    for nw, eta in [(0, 0.001), (-1, 0.001), (5, 0.0), (5, -0.001), (5, np.inf), (5, np.nan)]:
+        with pytest.raises(ValueError, match="eta_ha"):
+            gw.set_contour(nw, eta)
+        assert (gw.nw, gw.eta_ha) == (64, 0.002)
+
+
 def test_cpu_g0w0_cd_rejects_invalid_inputs():
     rhf = atv.scf.RHF("STO-3G")
     rhf.calc_energy(water_frame())
@@ -1136,9 +1152,6 @@ def test_cpu_g0w0_cd_rejects_invalid_inputs():
     for ids in ([], [-1], [7]):
         with pytest.raises(ValueError, match="orbital"):
             gw.solve_cd(ids)
-    for nw, eta in [(0, 0.001), (5, 0.0), (5, -0.001), (5, np.inf), (5, np.nan)]:
-        with pytest.raises(ValueError, match="eta_ha"):
-            gw.solve_cd([0], nw, eta)
     with pytest.raises(ValueError, match="linearized"):
         atv.scf.G0W0(rhf, linearized=True).solve_cd([0])
     rhf.set_density_fitting("JK")
