@@ -201,7 +201,12 @@ Constructors
     After ``rhf.calc_energy(frame)``, use ``adc2(n_states=1)`` or ``adc2x(n_states=1)``
     for neutral singlet excitations (``ADC2Result``). Request at most the
     occupied count times the virtual count. For ionizations use
-    ``ip_adc2(n_states=1)`` or ``cvs_ip_adc2(n_core, n_states=1)``
+    ``ip_adc2(n_states=1)``, ``cvs_ip_adc2(n_core, n_states=1)`` or
+    ``cvs_ip_adc2x(n_core, n_states=1)`` for first-order doubles interactions
+    in the core-ionized space. Both CVS methods keep configurations with
+    a hole among the c = n_core lowest occupied orbitals. For o occupied
+    and v virtual orbitals, select 1 to o cores and up to c + v*c*(2*o-c)
+    roots including satellites
     (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
     all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
     Frame energy unchanged.

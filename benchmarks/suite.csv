@@ -96,6 +96,7 @@ scf.cis-gradient,excited-states/cis-tda-analytic-forces,PySCF,
 scf.counterpoise,multiscale/counterpoise-correction,PySCF,
 scf.cpcm,multiscale/c-pcm-cosmo-ief-pcm,PySCF,
 scf.cvs-eom-ip-ccsd,excited-states/cvs-eom-ip-ccsd,PySCF,
+scf.cvs-ip-adc2x,excited-states/cvs-ip-adc-2-x,PySCF,--size 18 --threads 1
 scf.delta-scf,hartree-fock/delta-scf-mom-imom,PySCF,
 scf.ea-adc2,excited-states/ea-adc-2,PySCF,
 scf.ee-adc2,excited-states/adc-2,PySCF,

@@ -297,6 +297,13 @@ ATV_CALL("uks-tddft", oxygen, 2, {
     const auto ks = solved(uks(frame, XCType::LSDA), frame);
     return TDDFT{ks}.solve(1).energy_ev.front();
 });
+ATV_CALL("cvs-ip-adc2x", waters, 18, {
+    RHF reference{BasisSet::STO3G, 0, 1e-11, 200};
+    reference.set_convergence(1e-11, 1e-9);
+    const auto hf = solved(std::move(reference), frame);
+    const auto roots = ADC{hf}.cvs_ip_adc2x(frame.nlocal() / 3, 2);
+    return roots.energy_ev.at(0) + roots.energy_ev.at(1);
+});
 ATV_CALL("ea-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.ea_adc2().energy_ev.front();

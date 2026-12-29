@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import math
 from functools import partial
+from pathlib import Path
 
 import atomiverse as atv
 import numpy as np
@@ -1346,10 +1347,58 @@ def test_adc_rejects_invalid_projection_and_root_counts():
             adc.ip_adc2(count)
         with pytest.raises(ValueError, match="core"):
             adc.cvs_ip_adc2(count)
+        with pytest.raises(ValueError, match="core"):
+            adc.cvs_ip_adc2x(count)
     assert len(adc.cvs_ip_adc2(1, n_states=2).energy_ev) == 2
     for count in (0, 3):
         with pytest.raises(ValueError, match="n_states"):
             adc.cvs_ip_adc2(1, count)
+        with pytest.raises(ValueError, match="n_states"):
+            adc.cvs_ip_adc2x(1, count)
+
+
+# PySCF 2.15.1, Cartesian STO-3G, RHF tol 1e-11, gradient 1e-9.
+# ADC(method='adc(2)-x', method_type='ip', ncvs=c, frozen=None),
+# compute_properties=False, approx_trans_moments=True, residual 1e-9.
+# All eigenvalues of kernel(nroots=d), sorted and multiplied by 27.211386245988.
+@pytest.mark.parametrize(
+    "molecule,counts,correlation",
+    [("h2o", (1,), -0.03554565164401797), ("h2co", (1, 2), -0.11721403007640908)],
+)
+def test_cvs_ip_adc2x_full_spectrum_and_lowest_roots(molecule, counts, correlation):
+    if molecule == "h2o":
+        frame = water_frame()
+    else:
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.cube(30.0)
+        atoms = molpy.Block()
+        atoms.insert("atomic_number", np.array([6, 8, 1, 1], dtype=np.uint32))
+        atoms.insert("mass", np.array([12.0, 16.0, 1.0, 1.0]))
+        atoms.insert("x", np.zeros(4))
+        atoms.insert("y", np.array([0.0, 0.0, 0.943, -0.943]))
+        atoms.insert("z", np.array([0.0, 1.21, -0.587, -0.587]))
+        frame["atoms"] = atoms
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    rhf.set_convergence(rhf.tol, residual=1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    energy = frame.meta["energy"]
+    adc = atv.scf.ADC(rhf)
+    del rhf
+    gc.collect()
+    root = Path(__file__).resolve().parents[2] / "tests/data/reference"
+    for c in counts:
+        expected = np.load(root / f"cvs_ip_adc2x_{molecule}_{c}.npy")
+        result = adc.cvs_ip_adc2x(n_core=c, n_states=len(expected))
+        assert isinstance(result, atv.scf.IPADC2Result)
+        np.testing.assert_allclose(result.energy_ev, expected, rtol=0, atol=1e-5)
+        assert result.e_corr_mp2_ha == pytest.approx(correlation, abs=1e-8, rel=0)
+        np.testing.assert_allclose(adc.cvs_ip_adc2x(c).energy_ev, expected[:1], rtol=0, atol=1e-5)
+        np.testing.assert_allclose(adc.cvs_ip_adc2x(c, 3).energy_ev, expected[:3], rtol=0, atol=1e-5)
+        with pytest.raises(ValueError, match="n_states"):
+            adc.cvs_ip_adc2x(c, len(expected) + 1)
+    assert frame.meta["energy"] == energy
 
 
 def test_ea_adc2_reads_latest_retained_reference():

@@ -51,6 +51,7 @@ pw.cutoff,dft/plane-wave-dft
 pw.pw,dft/plane-wave-dft
 scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
+scf.cvs-ip-adc2x,excited-states/cvs-ip-adc-2-x
 scf.d3,
 scf.d4,
 scf.excited-state,excited-states/cis-tda-analytic-forces
