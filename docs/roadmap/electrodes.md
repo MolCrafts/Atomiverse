@@ -23,7 +23,7 @@ under `md`.
 | Constant charge (conq) | ✓ | ✓ | Prescribed totals, mixed control and solved potentials. [Python evidence](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-charge) |
 | Electroneutrality (electrode / global) | ✓ | ✓ | Zero and nonzero totals; a constant-charge (conq) group replaces it |
 | Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in [`md/constant-potential/gaussian-coul-tiles.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-potential/gaussian-coul-tiles.cpp) and CPU Python Evaluate replay in [`md/constant-potential/gaussian-coul-python.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-potential/gaussian-coul-python.py). Pass `cuda` to that replay for one GPU or `both` to compare directly with CPU, including the five-site plate. |
-| Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes |
+| Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes and uniform density for finite images and exact open-z Ewald slabs. [evidence](../../python/tests/test_md_electrode_ewald_2d.py) [evidence](../../python/tests/test_md_electrode_thomas_fermi.py) |
 | Charge ASPC predictor | ✓ | ○ | |
 | Electrode atom forces / charging work | ✓ | ✓ | Point-ion force and applied-potential work, checked separately from Gaussian pair forces. [Evidence](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/electrode-observables) |
 | Frozen electrode atoms | ✓ | ○ | |
@@ -45,9 +45,9 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| PIM self-consistent dipoles | ✓ | ✓ | `PimInducedDipole` via C++ Evaluate and MD (single GPU), including Thole and Tang–Toennies damping. See [`md/polarizable/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/polarizable/REFERENCE.md). |
+| PIM self-consistent dipoles | ✓ | ✓ | `PimInducedDipole` via C++ Evaluate and MD (single GPU), including Thole and Tang–Toennies damping. See [`md/polarizable/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/polarizable/REFERENCE.md). Local Python Evaluate and MD with Thole and Tang–Toennies damping [evidence](../../python/tests/test_pim_induced_dipole.py) |
 | XL dipoles | ✓ | ○ | |
-| Dipole ⊕ electrode joint SCF | ✓ | ○ | Minimum images or neutral 3D conducting Ewald including forces, virial and work. [evidence](../../python/tests/test_dipole_electrode_joint.py) Python supports moving electrodes in the minimum-image iteration. |
+| Dipole ⊕ electrode joint SCF | ✓ | ○ | Minimum images or neutral 3D conducting Ewald including forces, virial and work. [evidence](../../python/tests/test_dipole_electrode_joint.py) Python supports moving electrodes in the minimum-image iteration. Open-z planar Ewald also includes forces, virial and applied work. |
 | AIM / DAIM | ◐ | ○ | Blocked for quadrupolar AIM. Dipolar DAIM supports one deformable type with nearest-image energy, forces and virial. [evidence](../../python/tests/test_aspherical_ion.py) |
 
 ## 4. Observers
