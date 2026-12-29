@@ -23,6 +23,7 @@ Response and many-body methods on HF/KS references. Legend:
 | UKS LSDA TDDFT total forces | ✓ | ○ | [evidence](../../python/tests/test_uks_tddft_forces.py) |
 | TDA NAC vectors | ✓ | ○ | RHF singlet vectors and norms through `TDA<RHF>::nac_vectors` and Python `TDA.nac_vectors` / `TDA.nac_strength`. No FSSH uses them. PySCF 2.15.1 spin determinant overlaps for water and formaldehyde. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/tda-nac) |
 | Real-time TDHF (RHF) | ◐ | ◐ | `RTTDHF::run(frame)` with fixed nuclei and an electric impulse. Frozen and self-consistent evolution. CUDA requires conditional graphs, unshifted molecular RHF through g and a dense ERI tensor with at most 215 Cartesian orbitals. H₂ and water STO-3G pins in [`scf/rt-td`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rt-td). |
+| Real-time TDHF (UHF) | ○ | ○ |  |
 | Real-time TDDFT | ○ | ○ | |
 | CVS TDDFT | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/cvs-rew) |
 | REW TDDFT | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/cvs-rew) |

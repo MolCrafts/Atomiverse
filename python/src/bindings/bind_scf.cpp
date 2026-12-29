@@ -1401,13 +1401,14 @@ void bind_scf(nb::module_& m)
         .def_ro("time", &RTSample::time)
         .def_ro("dipole", &RTSample::dipole)
         .def_ro("electrons", &RTSample::electrons)
+        .def_ro("spin_electrons", &RTSample::spin_electrons,
+                "Measured alpha and beta electron counts for UHF, None for RHF.")
         .def_ro("hermiticity", &RTSample::hermiticity)
         .def_ro("idempotency", &RTSample::idempotency)
-        .def_ro("density", &RTSample::density, "Column-major complex AO density, empty between snapshots.");
+        .def_ro("density", &RTSample::density, "Column-major total complex AO density, empty between snapshots.");
     nb::class_<RTTrajectory>(m, "RTTrajectory", "Pre-kick, post-kick and completed-step samples.")
         .def_ro("nao", &RTTrajectory::nao)
         .def_ro("samples", &RTTrajectory::samples);
-    bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>>(m, "RTTDHF");
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
         m, "MP2",
         "Closed-shell MP2. e_corr = os_scale * e_corr_os + ss_scale * "
@@ -1780,6 +1781,7 @@ void bind_scf(nb::module_& m)
         "Whether delta_scf also returns the excited-state Löwdin charge and spin "
         "(default False).");
     bind_single_point(uhf);
+    bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>, nullptr, MethodHandle<UHF>>(m, "RTTDHF");
     bind_rhf_polarizability(uhf, [](UHF& method, ATV::cpu::Frame& work) {
         method.calc_energy(work);
         return ATV::cpu::scf::Polarizability<UHF>{method}.run();

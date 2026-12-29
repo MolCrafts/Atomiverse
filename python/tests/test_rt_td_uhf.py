@@ -1,0 +1,51 @@
+"""Open-shell real-time HF impulse response through the public Python API."""
+
+from pathlib import Path
+
+import atomiverse as atv
+import numpy as np
+import pytest
+from test_scf import _h2o_pyscf_frame, _o2_frame
+
+KICK = [0.003, -0.002, 0.004]
+
+
+# PySCF 2.15.1, Cartesian STO-3G, MINAO (no symmetry breaking), DIIS(8,1),
+# energy 1e-11 Ha and get_grad 1e-12/sqrt(2) Ha. O2 triplet at 1.2075 Å,
+# water cation doublet at O(0,0,.1173), H(0,±.7572,-.4692) Å.
+# kernel() energies below. Each table row is nuclear minus Tr(r P) and
+# Tr(S P_spin) at 0-, 0+, then 20 steps of .02 au. Full density conjugation
+# by Hermitian eigendecomposition, first frozen, then exponential midpoint
+# using UHF.get_jk(hermi=1) and get_fock(cycle=-1) at start and half time.
+@pytest.mark.parametrize(
+    "index, geometry, counts, charge, energy",
+    [(0, _o2_frame, (9, 7), 0, -147.63394678545026), (2, _h2o_pyscf_frame, (5, 4), 1, -74.65589871362083)],
+)
+def test_run_spin_response(index, geometry, counts, charge, energy):
+    pin = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/rt_td_uhf.npy")
+    traces = []
+    for offset, frozen in enumerate((True, False)):
+        hf = atv.scf.UHF("STO-3G", *counts, charge=charge, tol=1e-11, max_iter=500)
+        hf.set_init_guess("minao")
+        hf.set_diis(8, 1)
+        hf.set_damping(0.0)
+        old = hf.residual_tol
+        frame = geometry()
+        trace = atv.scf.RTTDHF(hf, 0.02, 20, KICK, frozen=frozen, stride=6).run(frame)
+        assert hf.converged() and hf.residual_tol == old
+        assert hf.energy() == pytest.approx(energy, rel=0, abs=1e-8)
+        assert frame.meta["energy"] == pytest.approx(hf.energy() * 27.211386245988, rel=1e-12)
+        samples = trace.samples
+        assert [s.time for s in samples] == [0.0] + [0.02 * i for i in range(21)]
+        assert [i for i, s in enumerate(samples) if s.density] == [0, 1, 7, 13, 19, 21]
+        assert len(samples[-1].density) == trace.nao**2
+        expected = pin[index + offset]
+        dipoles = np.array([s.dipole for s in samples])
+        spins = np.array([s.spin_electrons for s in samples])
+        np.testing.assert_allclose(dipoles, expected[:, :3], rtol=0, atol=1e-6)
+        np.testing.assert_allclose(spins, expected[:, 3:], rtol=0, atol=1e-9)
+        assert np.max(np.abs(spins - counts)) <= 1e-9
+        assert max(s.hermiticity for s in samples) <= 1e-11
+        assert max(s.idempotency for s in samples) <= 1e-9
+        traces.append(dipoles)
+    assert np.max(np.abs(traces[0][2:] - traces[1][2:])) > 1e-4
