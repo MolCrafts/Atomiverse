@@ -67,7 +67,8 @@ class DavidsonBasis
     /// Rotating the cached images saves one operator application per retained column.
     void restart_orthonormal(const linalg::RealMatrix& coefficients, int count)
     {
-        std::vector<Vector> vectors, images;
+        std::vector<Vector> vectors;
+        std::vector<Vector> images;
         for (int k = 0; k < count; ++k)
         {
             auto [x, image] = combine(coefficients, k);
