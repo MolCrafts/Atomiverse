@@ -229,3 +229,98 @@ def test_switching_work_moving_dimer(switching):
         result.steps[0].step = 0
     with pytest.raises(AttributeError):
         result.total_work = 0
+
+
+def test_switching_work_frozen_reversal_and_cycle(switching):
+    kind, window = switching
+    # Same Decimal pin at d = (1, 0, 0) throughout. U(0) = 0.
+    increments = {
+        "LJ": (-0.09941401963673731, 0, 0.015369330972464594, 0.08952413040851148),
+        "Coul": (-0.07675998857706112, 0, -0.41940340073854104, -0.17050327735106452),
+    }[kind]
+    total = {"LJ": 0.005479441744238777, "Coul": -2 / 3}[kind]
+    forward = window.switching_work((_snapshot(i, trajectory=0) for i in range(4)), _COUPLINGS)
+    reverse = window.switching_work((_snapshot(i, trajectory=1) for i in reversed(range(4))), reversed(_COUPLINGS))
+    cycle = window.switching_work((_snapshot(i, trajectory=2) for i in range(8)), _COUPLINGS + _COUPLINGS[-2::-1])
+    assert (forward.trajectory_id, reverse.trajectory_id, cycle.trajectory_id) == (0, 1, 2)
+    assert [s.step for s in reverse.steps] == [3, 2, 1, 0]
+    assert reverse.last_step == 0
+    _check_pin([s.increment for s in forward.steps], increments)
+    _check_pin([s.increment for s in reverse.steps], -np.array(increments[::-1]))
+    _check_pin(forward.total_work, total)
+    _check_pin(reverse.total_work, -total)
+    _check_pin(cycle.total_work, 0)
+
+
+@pytest.mark.parametrize(
+    "count, schedule, error",
+    [
+        (0, [], "two couplings"),
+        (0, [0], "two couplings"),
+        (1, [0, 0.5, 1], "shorter"),
+        (2, [0, 1], "longer"),
+        (1, [0, np.nan], "lambda"),
+        (1, [-1, 0], "lambda"),
+    ],
+)
+def test_switching_work_invalid_schedule(switching, count, schedule, error):
+    _, window = switching
+    with pytest.raises(ValueError, match=error):
+        window.switching_work((_snapshot(i) for i in range(count)), schedule)
+
+
+@pytest.mark.parametrize(
+    "key, value, error",
+    [
+        ("trajectory_id", None, "trajectory_id"),
+        ("trajectory_id", " ", "trajectory_id"),
+        ("trajectory_id", 0.5, "trajectory_id"),
+        ("trajectory_id", "other", "trajectory_id"),
+        ("step", None, "step"),
+        ("step", 3.5, "step"),
+        ("step", 17, "step"),
+        ("units_style", None, "unit style"),
+        ("units_style", "metal", "unit style"),
+    ],
+)
+def test_switching_work_invalid_metadata(switching, key, value, error):
+    kind, window = switching
+    first, second = _snapshot(17), _snapshot(24)
+    if value is None:
+        del second.meta[key]
+    else:
+        second.meta[key] = value
+    with pytest.raises(ValueError, match=error):
+        window.switching_work([first, second], [0, 0.125, 1])
+    _check_pin(first.meta["energy"], _MOVING_PINS[kind][0][0][1])
+    assert "energy" not in second.meta
+
+
+@pytest.mark.parametrize("change", ["charge", "tag", "reference"])
+def test_switching_work_rejects_changed_model(switching, change):
+    _, window = switching
+    first, second = _snapshot(1), _snapshot(2)
+    if change == "reference":
+        reference = atv.units.ReducedReference("argon", 6.63e-26, 3.4e-10, 1.65e-21)
+        atv.units.annotate(second, "lj", reference=reference)
+    else:
+        second["atoms"][change][:] = second["atoms"][change][::-1].copy()
+    with pytest.raises(ValueError, match="LJ reference" if change == "reference" else "topology"):
+        window.switching_work([first, second], [0, 0.5, 1])
+    assert "energy" not in second.meta
+
+
+def test_switching_work_recovers_after_singular_endpoint(switching):
+    kind, window = switching
+    with pytest.raises(RuntimeError, match="coincident"):
+        window.switching_work([_snapshot(17), _snapshot(24, (0, 0, 0))], [0, 0.125, 1])
+    result = window.switching_work([_snapshot(17)], [0, 0.125])
+    _check_pin(result.total_work, _MOVING_PINS[kind][0][0][2])
+
+
+def test_switching_work_rejects_nonfinite_derivative(switching, monkeypatch):
+    _, window = switching
+    bad = atv.perturbation.PerturbationResult(0.0, 0.0, 0.0, np.inf, 0.0)
+    monkeypatch.setattr(window, "run", lambda frame, a, b: bad)
+    with pytest.raises(ValueError, match="nonfinite"):
+        window.switching_work([_snapshot(1)], [0, 0.125])
