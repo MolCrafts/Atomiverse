@@ -143,13 +143,13 @@ void AdaptiveTimestep::select_(const LaunchContext& ctx, BigInt completed)
     if (group_mask_ && !frame.has("atoms", "group_mask"))
         throw std::invalid_argument("AdaptiveTimestep: supply atoms.group_mask");
     const int* masks = group_mask_ ? frame.span(kAtomGroupMask).data() : nullptr;
-    const auto mass = frame.span(kAtom_mass);
-    const auto vx = frame.span(kAtom_vx);
-    const auto vy = frame.span(kAtom_vy);
-    const auto vz = frame.span(kAtom_vz);
-    const auto fx = frame.span(kAtom_fx);
-    const auto fy = frame.span(kAtom_fy);
-    const auto fz = frame.span(kAtom_fz);
+    const auto* mass = frame.span(kAtom_mass).data();
+    const auto* vx = frame.span(kAtom_vx).data();
+    const auto* vy = frame.span(kAtom_vy).data();
+    const auto* vz = frame.span(kAtom_vz).data();
+    const auto* fx = frame.span(kAtom_fx).data();
+    const auto* fy = frame.span(kAtom_fy).data();
+    const auto* fz = frame.span(kAtom_fz).data();
     const auto& units = ctx.runtime.units;
     const double c = units.velocity_impulse.scale();
     const double x = xmax_;
@@ -178,9 +178,7 @@ void AdaptiveTimestep::select_(const LaunchContext& ctx, BigInt completed)
 #pragma omp parallel for schedule(static) num_threads(team) reduction(min : dt)
             for (int i = 0; i < n; ++i)
             {
-                const double trial = candidate(i);
-                if (trial < dt)
-                    dt = trial;
+                dt = std::min(dt, candidate(i));
             }
         }
     };
