@@ -484,11 +484,9 @@ The order of work is in AGENTS.md, Architecture. Each method slice:
   no conditional graph nodes and launches the whole trial budget behind the predicate.
 - **CUDA multi-GPU.** `cuda::md::MultiGpu` (`cuda/communication/multi_gpu.cuh`: partition,
   halo, `run_nve_pe`) is a second MD stack outside the Plan.
-- **Nested electronic methods.** CPMD, second-generation CP and XL-BOMD run on GPW only
-  through `GPWEvaluator` (`cpu/gpw/gpw_evaluator.h`), which repeats the write-back of a
-  mounted `GpwDft`. QM/MM drives its QM method on a private Context
+- **Nested electronic methods.** QM/MM drives its QM method on a private Context
   (`cpu/multiscale/internal/qm_subsystem.h`).
-- **Shapes of the electronic methods.** `calc_energy` returns nothing for Gaussian SCF and
-  DFTB, but a result for PW, GPW and NDDO. DFTB2 is itself a `Driver<scc::Phase>`; DFTB3,
-  GFN1 and GFN2 use the helper `SccDriver` (`cpu/semiempirical/scc_method.h`). DFTB0, DFTB3
-  and GFN0 are no `QmEvaluator`, so QM/MM cannot use them.
+- **Shapes of the electronic methods.** DFTB2 is itself a `Driver<scc::Phase>`; DFTB3, GFN1
+  and GFN2 use the helper `SccDriver` (`cpu/semiempirical/scc_method.h`). No semiempirical
+  method takes external point charges (`as_embedding()` is null), so electrostatic QM/MM
+  needs a Gaussian method.

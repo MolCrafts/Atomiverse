@@ -41,6 +41,7 @@
 ::: ATV::cpu::Semiempirical::calc_forces
 ::: ATV::cpu::Semiempirical::last_charges
 ::: ATV::cpu::Semiempirical::last_energy
+::: ATV::cpu::Semiempirical::last_scc_iterations
 ::: ATV::cpu::Semiempirical::calc_energy
 ::: ATV::cpu::NuclearSiteEvaluator
 ::: ATV::cpu::kAtomQmIntermediate
@@ -122,7 +123,6 @@
 ::: ATV::cpu::semiempirical::GFN1::last_entropy
 ::: ATV::cpu::semiempirical::GFN1::last_internal_energy
 ::: ATV::cpu::semiempirical::GFN1::last_occupations
-::: ATV::cpu::semiempirical::GFN1::last_scc_iterations
 ::: ATV::cpu::semiempirical::GFN1::last_scc_residual
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::IPEA
@@ -143,6 +143,7 @@
 ::: ATV::cuda::Semiempirical::calc_forces
 ::: ATV::cuda::Semiempirical::last_charges
 ::: ATV::cuda::Semiempirical::last_energy
+::: ATV::cuda::Semiempirical::last_scc_iterations
 ::: ATV::cuda::semiempirical::AM1BCCCharges
 ::: ATV::cuda::semiempirical::DFTB0
 ::: ATV::cuda::semiempirical::GFN0
@@ -151,10 +152,10 @@
 ::: ATV::cuda::semiempirical::GFN1::last_entropy
 ::: ATV::cuda::semiempirical::GFN1::last_internal_energy
 ::: ATV::cuda::semiempirical::GFN1::last_occupations
-::: ATV::cuda::semiempirical::GFN1::last_scc_iterations
 ::: ATV::cuda::semiempirical::GFN1::last_scc_residual
 ::: ATV::dispersion::d2_element
 ::: ATV::dispersion::D2Element
+::: ATV::electronic::EnergyResult
 ::: ATV::electronic::ExchangeEnhancement
 ::: ATV::electronic::PbeEndpoint
 ::: ATV::electronic::XcFunctional

@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -31,7 +32,7 @@ namespace ATV::cpu::semiempirical
 ///   dftb0.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add_ref(dftb0);
 /// @endcode
-class DFTB0 : public cpu::Semiempirical
+class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator
 {
   public:
     /// @brief Construct the neutral closed-shell mio-1-1 method.
@@ -50,11 +51,12 @@ class DFTB0 : public cpu::Semiempirical
 
     /// @brief Overwrite energy and charges; preserve existing forces.
     /// @param frame Input geometry and result destination.
-    void calc_energy(Frame& frame) override;
+    /// @return Total energy [Hartree]; no iterations.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
     /// @brief Evaluate energy and charges without modifying the input Frame.
     /// @param frame Input geometry; results remain on the method.
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the base has no entry for a read-only Frame
-    void calc_energy(const Frame& frame);
+    /// @return As above.
+    ATV::electronic::EnergyResult calc_energy(const Frame& frame) override;
     /// @brief Overwrite energy, charges and analytic forces.
     /// @param frame Input geometry and result destination.
     void calc_forces(Frame& frame) override;
@@ -67,12 +69,16 @@ class DFTB0 : public cpu::Semiempirical
     /// @param ctx Parent launch context.
     void launch(const LaunchContext& ctx) override;
 
+    [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
+    void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
+    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+
   private:
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
-    void prepare(const Frame& frame);
-    void evaluate(const Frame& frame, bool want_forces);
-    void publish(Frame& frame, bool want_forces, bool accumulate) const;
+    void prepare_(const Frame& frame);
+    void evaluate_(const Frame& frame, bool want_forces);
+    void publish_(Frame& frame, bool want_forces, bool accumulate) const;
 };
 
 } // namespace ATV::cpu::semiempirical

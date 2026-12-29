@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -32,7 +33,7 @@ namespace ATV::cpu::semiempirical
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn0));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN0 : public cpu::Semiempirical
+class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
 {
   public:
     /// @brief GFN0-xTB.
@@ -47,6 +48,10 @@ class GFN0 : public cpu::Semiempirical
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
+
+    [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
+    void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
+    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
   private:
     std::vector<double> eeq_lu_;

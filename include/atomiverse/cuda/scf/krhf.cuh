@@ -20,6 +20,7 @@
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/electronic/energy_result.h"
 #include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cuda::scf
@@ -103,11 +104,13 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
 
     /// @brief SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Orthorhombic cell, positions [Å].
-    void calc_energy(cpu::Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(cpu::Frame& frame);
 
     /// @brief SCF without writing the Frame.
     /// @param frame Orthorhombic cell (read only).
-    void calc_energy(const cpu::Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(const cpu::Frame& frame);
 
     /// @brief Throws `krhf_nuclear_forces`.
     /// @param frame Unused.

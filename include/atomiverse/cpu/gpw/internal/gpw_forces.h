@@ -86,7 +86,7 @@ linalg::RealMatrix energy_weighted_gamma(const linalg::RealMatrix& C, const std:
 /// V_eff) and ionic-core Hellmann–Feynman (∫V_es ∂n_c) terms. Covers Γ and
 /// multi-k RKS/UKS; under metallic smearing these are free-energy forces
 /// (\(F=-\partial F_{\mathrm{Mermin}}/\partial R\) via fractional \(P_k,W_k\)).
-/// Forces match the density that produced `scf.e_total`.
+/// Forces match the density that produced `scf.energy_ha`.
 ///
 /// @param atoms Geometry + basis/PP [Bohr].
 /// @param cfg   Grid / XC / occupations (must match the SCF that produced `scf`).

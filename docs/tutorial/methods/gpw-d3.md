@@ -4,7 +4,7 @@ Grimme's DFT-D3 London correction on the GPW path, on top of PBE: two-body
 zero ("original") damping, two-body Becke–Johnson (rational) damping, and the
 optional Axilrod–Teller–Muto (ATM) three-body C9 term. D3 is geometry-only —
 it never enters the Kohn–Sham potential — so it is reported on
-`GpwResult::e_disp` [Hartree], folded into `e_total`, and its exact gradient
+`GpwResult::e_disp` [Hartree], folded into `energy_ha`, and its exact gradient
 and strain derivative are added to the analytic ionic forces and cell stress.
 
 `GpwDft::set_dispersion` takes a `gpw::D3` value: `damping` (zero or
@@ -364,7 +364,7 @@ gpw.set_dispersion(ATV::gpw::D3{.three_body = true});  // zero damping and the C
 
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);
-// res.e_disp [Ha]; res.e_total includes it
+// res.e_disp [Ha]; res.energy_ha includes it
 ```
 
 ### Validation
@@ -569,7 +569,7 @@ gpw.set_dispersion(ATV::gpw::D3{.damping = ATV::pw::D3Damping::bj});
 
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);
-// res.e_disp [Ha]; res.e_total includes it
+// res.e_disp [Ha]; res.energy_ha includes it
 ```
 
 ### Validation

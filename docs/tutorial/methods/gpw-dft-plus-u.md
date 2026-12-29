@@ -432,7 +432,7 @@ m.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});  // MP 1×1×2 (TR �
 m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 
 m.build(frame);
-const GpwResult& er = m.calc_energy(frame);   // er.e_total, er.e_dftu [Ha], er.C_occ_k / C_occ_k_beta
+const GpwResult& er = m.calc_energy(frame);   // er.energy_ha, er.e_dftu [Ha], er.C_occ_k / C_occ_k_beta
 
 m.set_stress_strain(2e-3);
 const auto san = m.calc_stress(frame);                  // analytic [eV/Å³]
@@ -506,7 +506,7 @@ m.set_mixing(0.35);
 m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});  // MP 2×2×2
 m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 m.build(frame);
-const GpwResult r = m.calc_energy(frame);   // r.e_total, r.e_dftu [Ha], r.n_kpts; frame kEnergy [eV]
+const GpwResult r = m.calc_energy(frame);   // r.energy_ha, r.e_dftu [Ha], r.n_kpts; frame kEnergy [eV]
 ```
 
 ### Validation

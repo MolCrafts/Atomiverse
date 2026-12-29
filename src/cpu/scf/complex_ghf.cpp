@@ -273,13 +273,18 @@ void ComplexGHF::solve(Frame& frame, Write write)
     }
 }
 
-void ComplexGHF::calc_energy(const Frame& frame)
+ATV::electronic::EnergyResult ComplexGHF::calc_energy(const Frame& frame)
 {
     Frame scratch(frame);
     solve(scratch, Write::None);
+    return {energy_ha_, this->converged(), iterations_};
 }
 
-void ComplexGHF::calc_energy(Frame& frame) { solve(frame, Write::Overwrite); }
+ATV::electronic::EnergyResult ComplexGHF::calc_energy(Frame& frame)
+{
+    solve(frame, Write::Overwrite);
+    return {energy_ha_, this->converged(), iterations_};
+}
 
 BigInt ComplexGHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {

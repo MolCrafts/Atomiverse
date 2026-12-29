@@ -41,7 +41,7 @@ using linalg::RealMatrix;
 void internal::GpwWorkspace::apply_d2(pw::internal::DispersionTerm term, GpwResult& result)
 {
     result.e_disp += term.energy_ha;
-    result.e_total += term.energy_ha;
+    result.energy_ha += term.energy_ha;
     d2_forces = std::move(term.forces_ha_bohr);
     d2_virial = term.virial_ha;
 }
@@ -356,7 +356,7 @@ GpwResult& GpwDft::calc_energy(Frame& frame)
     }
 
     GpwResult& res = calc_energy(std::as_const(frame));
-    frame.meta.get(kEnergy) = res.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = res.energy_ha * units::kHartreeInEv;
     return res;
 }
 
@@ -387,7 +387,7 @@ GpwResult& GpwDft::calc_forces(Frame& frame)
         fy[i] = f[1] * units::kHartreePerBohrInEvPerAngstrom;
         fz[i] = f[2] * units::kHartreePerBohrInEvPerAngstrom;
     }
-    frame.meta.get(kEnergy) = res.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = res.energy_ha * units::kHartreeInEv;
     return res;
 }
 
@@ -429,12 +429,7 @@ BigInt GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt bu
         throw std::invalid_argument("GpwDft: zero nested budget requires max_iter==0 warm "
                                     "fixed-density mode");
     }
-    if (ctx.exec.serial_on_replica && ctx.mpi_size > 1)
-    {
-        throw std::runtime_error("GpwDft: independent serial replicas under "
-                                 "multi-rank MPI are unsupported; GPW "
-                                 "collective execution uses MPI_COMM_WORLD");
-    }
+    internal::refuse_serial_replicas(ctx);
     const bool warm_start = has_reference_();
     result_.converged = false;
     // Variable-cell paths write the cell between launches; re-read it.
@@ -491,34 +486,12 @@ BigInt GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt bu
             internal::gpw_stress_at_state_impl(*geometry_, *this, res, workspace_, stress_strain_h(), stress_axes());
     }
     // The hosting phase owns zeroing, so every write is `+=`.
-    frame.meta.get(kEnergy) += res.e_total * units::kHartreeInEv;
-    frame.meta.get(kEnergyElectronic) += res.e_total * units::kHartreeInEv;
+    internal::add_energy_to_frame(frame, res);
     if (ctx.exec.forces_requested)
-    {
-        AccReal* __restrict fx = frame.span(kAtom_fx);
-        AccReal* __restrict fy = frame.span(kAtom_fy);
-        AccReal* __restrict fz = frame.span(kAtom_fz);
-        const int n = frame.nlocal();
-        for (int i = 0; i < n; ++i)
-        {
-            const auto& f = forces[static_cast<std::size_t>(i)];
-            fx[i] += f[0] * units::kHartreePerBohrInEvPerAngstrom;
-            fy[i] += f[1] * units::kHartreePerBohrInEvPerAngstrom;
-            fz[i] += f[2] * units::kHartreePerBohrInEvPerAngstrom;
-        }
-    }
+        internal::add_forces_to_frame(frame, forces);
     if (want_stress)
-    {
-        // kStress is the extensive virial W = σΩ [eV].
-        const double vol = frame.box.volume();
-        auto& st = frame.meta.get(kStress);
-        for (int k = 0; k < 6; ++k)
-        {
-            st[static_cast<std::size_t>(k)] +=
-                sigma[static_cast<std::size_t>(k)] * units::kHartreePerBohr3InEvPerAngstrom3 * vol;
-        }
-    }
-    return res.iters;
+        internal::add_stress_to_frame(frame, sigma);
+    return res.iterations;
 }
 
 // ── internal::GpwDftAccess — the atom-level door ────────────────────────────
@@ -535,6 +508,43 @@ void require_converged(const GpwResult& result, int max_iter)
                                  "parent loop. Raise max_iter, loosen set_convergence, or "
                                  "change the mixing, level shift or smearing");
     }
+}
+
+void refuse_serial_replicas(const Context& context)
+{
+    if (context.exec.serial_on_replica && context.mpi_size > 1)
+    {
+        throw std::runtime_error("GPW: independent serial replicas under multi-rank MPI are "
+                                 "unsupported; GPW collective execution uses MPI_COMM_WORLD");
+    }
+}
+
+void add_energy_to_frame(Frame& frame, const GpwResult& result)
+{
+    const double energy_ev = result.energy_ha * units::kHartreeInEv;
+    frame.meta.get(kEnergy) += energy_ev;
+    frame.meta.get(kEnergyElectronic) += energy_ev;
+}
+
+void add_forces_to_frame(Frame& frame, const std::vector<std::array<double, 3>>& forces)
+{
+    AccReal* __restrict fx = frame.span(kAtom_fx);
+    AccReal* __restrict fy = frame.span(kAtom_fy);
+    AccReal* __restrict fz = frame.span(kAtom_fz);
+    for (std::size_t i = 0; i < forces.size(); ++i)
+    {
+        fx[i] += forces[i][0] * units::kHartreePerBohrInEvPerAngstrom;
+        fy[i] += forces[i][1] * units::kHartreePerBohrInEvPerAngstrom;
+        fz[i] += forces[i][2] * units::kHartreePerBohrInEvPerAngstrom;
+    }
+}
+
+void add_stress_to_frame(Frame& frame, const std::array<double, 6>& sigma)
+{
+    const double volume = frame.box.volume();
+    auto& virial = frame.meta.get(kStress);
+    for (std::size_t k = 0; k < 6; ++k)
+        virial[k] += sigma[k] * units::kHartreePerBohr3InEvPerAngstrom3 * volume;
 }
 
 std::array<double, 3> cell_from_box(const Box& box)
@@ -797,11 +807,11 @@ void GpwDft::iterate_(cpu::Runtime& runtime, const std::function<void(int)>& ste
         mutable_outer_status().reset();
         loop_iteration_ = iter;
         loop_prev_energy_ = iter > 0 ? loop_e_total_ : std::numeric_limits<double>::quiet_NaN();
-        res.iters = iter + 1;
+        res.iterations = iter + 1;
         step(iter);
-        res.iters = iter + 1;
+        res.iterations = iter + 1;
         if (!loop_ot_path_)
-            res.e_total = loop_e_total_;
+            res.energy_ha = loop_e_total_;
         this->metrics_.energy = loop_e_total_ * units::kHartreeInEv;
         this->metrics_.residual = loop_err_norm_;
         if (trace)
@@ -839,7 +849,7 @@ bool GpwDft::drive_stage_loop_(GpwResult& res)
     }
     res.converged = this->converged();
     if (!loop_ot_path_)
-        res.e_total = loop_e_total_;
+        res.energy_ha = loop_e_total_;
     return res.converged;
 }
 
@@ -868,7 +878,7 @@ bool GpwDft::drive_path_ot_(OtMeasure measure, OtUpdate update, GpwResult& res)
     ensure_path_stages_(
         [&, measure = std::move(measure)] {
             std::tie(loop_err_norm_, loop_residual_tol_) = measure(loop_iteration_);
-            loop_e_total_ = res.e_total;
+            loop_e_total_ = res.energy_ha;
         },
         [] {}, [] {},
         [&, update = std::move(update)] {

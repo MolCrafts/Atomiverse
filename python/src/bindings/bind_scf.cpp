@@ -42,6 +42,7 @@
 /// dtype.
 
 #include "bind_modules.h"
+#include "energy_result.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
@@ -171,21 +172,23 @@ class MethodHandle : public ATV::cpu::DriverNode
     /// @brief Run one SCF on a borrowed molpy.Frame.
     /// @param frame_obj A `molpy.Frame`; total energy [eV] lands on its meta.
     ///        Forces are not computed here — fx/fy/fz round-trip unchanged.
+    /// @return Total energy [Hartree] and convergence record.
     /// @throws std::runtime_error (Python `RuntimeError`) from the Frame
     ///         boundary on a missing / wrong-dtype column.
     /// @throws std::invalid_argument (Python `ValueError`) when the α / β
     ///         occupation does not sum to the electron count ΣZ − charge.
-    void run(const nb::object& frame_obj)
+    ATV::electronic::EnergyResult run(const nb::object& frame_obj)
     {
         completed = false;
         auto fref = borrow_molpy_frame(frame_obj);
         ATV::cpu::Frame work = ATV::cpu::from_molpy(*fref);
-        {
-            nb::gil_scoped_release release;
-            method.calc_energy(work);
-        }
+        const auto result = [&] {
+            const nb::gil_scoped_release release;
+            return method.calc_energy(work);
+        }();
         ATV::cpu::to_molpy(work, *fref);
         mark_completed();
+        return result;
     }
 
     /// @brief Run one SCF and return the analytic nuclear forces
@@ -227,8 +230,10 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
     cls.def("calc_energy", &Handle::run, nb::arg("frame"),
             "Iterate the SCF (self-consistent field) loop to convergence at "
             "the frame's geometry. Writes the total energy [eV] to "
-            "frame.meta['energy']; the same number in Hartree, the atomic "
-            "unit the solver works in (1 Ha = 27.211386 eV), is on energy(). "
+            "frame.meta['energy'] and returns an EnergyResult: energy_ha is the "
+            "same number in Hartree, the atomic unit the solver works in (1 Ha = "
+            "27.211386 eV), also on energy(). A run that stops at max_iter returns "
+            "converged = False. "
             "Forces are NOT computed here: fx/fy/fz stay as they were, absent "
             "if the frame had none — call forces() for those. "
             "The GIL is released during the solve. Local to this process — "
@@ -638,6 +643,7 @@ void bind_scf(nb::module_& m)
 {
 
 #ifdef ATV_HAS_HF
+    bind_energy_result(m);
     using ATV::cpu::scf::aux_basis_name;
     using ATV::cpu::scf::AuxBasis;
     using ATV::cpu::scf::MP2Result;
@@ -964,14 +970,16 @@ void bind_scf(nb::module_& m)
                 self.completed = false;
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
-                {
-                    nb::gil_scoped_release release;
-                    self.solvent.calc_energy(work);
-                }
+                const auto result = [&] {
+                    const nb::gil_scoped_release release;
+                    return self.solvent.calc_energy(work);
+                }();
                 ATV::cpu::to_molpy(work, *fref);
                 self.completed = true;
+                return result;
             },
-            nb::arg("frame"), "Solve self-consistently and write total energy in Frame units.")
+            nb::arg("frame"),
+            "Solve self-consistently, write the total energy in Frame units and return the EnergyResult.")
         .def(
             "calc_forces",
             [](CPCM& self, const nb::object& frame) {

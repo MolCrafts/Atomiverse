@@ -4213,7 +4213,7 @@ method.set_convergence(1e-10)
 method.build(frame)
 result = method.calc_energy(frame)
 if result.converged:
-    print(result.e_total, result.e_disp)  # Ha, total includes dispersion
+    print(result.energy_ha, result.e_disp)  # Ha, total includes dispersion
     print(method.calc_forces(frame))  # eV/Å
     print(method.calc_stress(frame))  # eV/Å³
 ```

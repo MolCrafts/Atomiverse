@@ -452,7 +452,7 @@ class EnergyWorkspace
         result.e_loc_sr = host.potential;
         result.e_es = host.electrostatic;
         result.e_xc = host.xc;
-        result.e_total = host.total;
+        result.energy_ha = host.total;
     }
 };
 
@@ -1105,7 +1105,7 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
     metrics_ = host.metrics;
     if (window)
         window->finish();
-    result_.iters = static_cast<int>(host.completed);
+    result_.iterations = static_cast<int>(host.completed);
     this->publish_verdict_(host.decision);
     result_.converged = this->converged();
 }
@@ -1692,7 +1692,7 @@ GpwResult& GpwDft::calc_energy(cpu::Frame& frame, const RealMatrix* guess_C, con
         });
     }
     standalone_(frame, guess_C, guess_P, guess_P_beta, nullptr, nullptr);
-    frame.meta.get(kEnergy) = result_.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = result_.energy_ha * units::kHartreeInEv;
     return result_;
 }
 GpwResult& GpwDft::calc_forces(cpu::Frame& frame)
@@ -1713,7 +1713,7 @@ GpwResult& GpwDft::calc_forces(cpu::Frame& frame)
         fy[i] = force[i][1] * units::kHartreePerBohrInEvPerAngstrom;
         fz[i] = force[i][2] * units::kHartreePerBohrInEvPerAngstrom;
     }
-    frame.meta.get(kEnergy) = result_.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = result_.energy_ha * units::kHartreeInEv;
     return result_;
 }
 std::array<double, 6> GpwDft::calc_stress(cpu::Frame& frame)
@@ -1732,7 +1732,7 @@ std::array<double, 6> GpwDft::calc_stress(cpu::Frame& frame)
     }
     std::array<double, 6> sigma{};
     standalone_(frame, nullptr, nullptr, nullptr, nullptr, &sigma);
-    frame.meta.get(kEnergy) = result_.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = result_.energy_ha * units::kHartreeInEv;
     auto& virial = frame.meta.get(kStress);
     for (std::size_t k = 0; k < 6; ++k)
         virial[k] = sigma[k] * frame.box.volume();
@@ -1787,7 +1787,7 @@ BigInt GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt 
            resident && ctx.exec.stress_requested ? &sigma : nullptr);
     if (!result_.converged)
     {
-        throw std::runtime_error("cuda::gpw::GpwDft: SCF did not converge in " + std::to_string(result_.iters) +
+        throw std::runtime_error("cuda::gpw::GpwDft: SCF did not converge in " + std::to_string(result_.iterations) +
                                  " iterations — a nested evaluation requires a converged SCF. "
                                  "Raise max_iter or adjust the mixing settings");
     }
@@ -1796,12 +1796,12 @@ BigInt GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt 
     if (ctx.exec.forces_requested && !resident)
         forces_from_state_(assembly.geometry, result_, workspace, stream, &frame);
     ScalarPublication value{};
-    value.energy = result_.e_total * units::kHartreeInEv;
+    value.energy = result_.energy_ha * units::kHartreeInEv;
     for (int k = 0; k < 6; ++k)
         value.virial[k] = sigma[k] * units::kHartreePerBohr3InEvPerAngstrom3 * geometry.box.volume();
     accumulate_scalars<<<1, 1, 0, stream>>>(frame.scalars, value, ctx.exec.stress_requested);
     check_cuda(cudaGetLastError(), "publish nested GPW scalars");
-    return result_.iters;
+    return result_.iterations;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): set-up, loop and payload in the order they run; the loop's phases borrow every buffer
@@ -2019,7 +2019,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
             download_hamiltonian(d_Ha, d_Hb);
             result_.S = S;
             result_.converged = true;
-            result_.iters = 0;
+            result_.iterations = 0;
             return result_;
         }
 
@@ -2136,7 +2136,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
         download_hamiltonian(d_H_work);
         result_.S = S;
         result_.converged = true;
-        result_.iters = 0;
+        result_.iterations = 0;
         return result_;
     }
 

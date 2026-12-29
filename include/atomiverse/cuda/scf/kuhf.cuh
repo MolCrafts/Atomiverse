@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
+#include "atomiverse/electronic/energy_result.h"
 #include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cuda::scf
@@ -74,11 +75,13 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF
 
     /// @brief SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Orthorhombic cell, positions [Å].
-    void calc_energy(cpu::Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(cpu::Frame& frame);
 
     /// @brief SCF without writing the Frame.
     /// @param frame Orthorhombic cell (read only).
-    void calc_energy(const cpu::Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(const cpu::Frame& frame);
 
     /// @brief Throws `kuhf_nuclear_forces`.
     /// @param frame Unused.

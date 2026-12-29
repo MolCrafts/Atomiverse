@@ -41,6 +41,7 @@
 #include "atomiverse/cpu/planewave/stages/mix_stage.h"
 #include "atomiverse/cpu/planewave/stages/pw_converged.h"
 #include "atomiverse/cpu/planewave/stages/veff_stage.h"
+#include "atomiverse/electronic/energy_result.h"
 
 namespace ATV::cpu::pw
 {
@@ -65,12 +66,9 @@ class DensityBuilder;
 } // namespace internal
 
 /// @brief Result of a plane-wave DFT total energy calculation.
-struct PWResult
+struct PWResult : ATV::electronic::EnergyResult
 {
-    double energy = 0;      ///< Total energy [Ry], dispersion included.
-    double energy_ha = 0;   ///< Total energy [Hartree].
-    bool converged = false; ///< Whether SCF converged within max_iter.
-    int iterations = 0;     ///< Actual SCF iterations taken.
+    double energy = 0; ///< `energy_ha` in Rydberg.
     /// @brief Collinear magnetization N↑ − N↓ [electrons] after SCF.
     ///        Zero when `spin_polarized == false`. Fixed occupations set this
     ///        exactly to `multiplicity - 1`. With metallic smearing it is the

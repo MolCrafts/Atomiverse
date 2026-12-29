@@ -11,7 +11,7 @@ electronic forces.
 `GpwDft::set_dispersion(gpw::XDM{})` selects it (one `Kind` per element
 from `GaussianBasis` / `GthPotential`, `cutoff_ry` and `xc` as constructor
 arguments; `build(frame)` → `calc_energy(frame)`). Dispersion is reported on
-`GpwResult::e_disp` [Hartree] and folded into `e_total`; `calc_forces(frame)`
+`GpwResult::e_disp` [Hartree] and folded into `energy_ha`; `calc_forces(frame)`
 adds \(\mathbf F^{\mathrm{XDM}}\) to the electronic
 forces. Driver work binds the configured `GpwDft` through
 `cpu::gpw::GPWEvaluator` (pass `compute_forces=true` for forces). The sections below
@@ -107,7 +107,7 @@ supercell), matching `gpw-ts-ice` / `gpw-pbe-d3bj-ice`:
 | Occupations | RKS, 16 valence e⁻ → `n_occ = 8` |
 | SCF | cutoff 200 Ry, `max_iter=8`, `tol=1e-6`, mix 0.4 |
 
-The short Γ-RKS SCF reports `e_disp` on `GpwResult` and in `e_total`:
+The short Γ-RKS SCF reports `e_disp` on `GpwResult` and in `energy_ha`:
 
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å; kinds = {O, H}

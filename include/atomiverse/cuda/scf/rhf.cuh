@@ -48,6 +48,7 @@
 #include "atomiverse/cuda/driver/driver_node.h"
 #include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
+#include "atomiverse/electronic/energy_result.h"
 
 namespace ATV::cuda::scf
 {
@@ -170,7 +171,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     /// The total is the electronic energy plus the nuclear repulsion.
     /// Overwrites `kEnergy` [eV]. Hartree stays on `energy()`.
     /// @param frame System state [Å, Z]; energy written back [eV on meta].
-    void calc_energy(cpu::Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(cpu::Frame& frame);
 
     /// @brief Same SCF as `calc_energy(Frame&)`, geometry read-only.
     ///
@@ -178,7 +180,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     /// are not assembled, and the device frame is not retrieved, so
     /// positions, forces, and meta (including `kEnergy`) are unchanged.
     /// @param frame System state [Å, Z]. Not written.
-    void calc_energy(const cpu::Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(const cpu::Frame& frame);
 
 #ifndef ATV_GPU_HIP
     /// @brief Run energy-only RHF and solve static singlet CPHF.

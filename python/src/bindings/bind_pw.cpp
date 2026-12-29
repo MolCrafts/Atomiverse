@@ -38,6 +38,7 @@
 /// accumulates energy and analytic forces from that one SCF.
 
 #include "bind_modules.h"
+#include "energy_result.h"
 #include "force_array.h"
 #include "k_points.h"
 #include "molpy_frame_bridge.h"
@@ -649,7 +650,8 @@ void bind_pw(nb::module_& m)
             "of valence electrons. Increase ecut_ry if the basis cannot fit "
             "the SCF bands or an extra empty band on the strings.");
 
-    nb::class_<PWResult>(m, "PWResult", "Result of a plane-wave DFT calculation.")
+    bind_energy_result(m);
+    nb::class_<PWResult, ATV::electronic::EnergyResult>(m, "PWResult", "Result of a plane-wave DFT calculation.")
         .def_ro("ts_energy_ha", &PWResult::ts_energy_ha,
                 "Explicit TS correction included in the total [Ha], zero "
                 "without TS.")
@@ -660,13 +662,6 @@ void bind_pw(nb::module_& m)
             "Total energy [Ry]. With metallic smearing this is the Mermin "
             "free energy E - TS, the quantity the forces and stress are the "
             "derivatives of.")
-        .def_prop_ro(
-            "energy_ha", [](const PWResult& r) { return r.energy_ha; },
-            "The same total energy in Hartree (1 Ha = 2 Ry).")
-        .def_prop_ro(
-            "converged", [](const PWResult& r) { return r.converged; }, "Whether SCF converged within max_iter.")
-        .def_prop_ro(
-            "iterations", [](const PWResult& r) { return r.iterations; }, "Number of SCF iterations taken.")
         .def_prop_ro(
             "magnetization", [](const PWResult& r) { return r.magnetization; },
             "Collinear magnetization N_up - N_down [electrons]. Exactly 0 on "

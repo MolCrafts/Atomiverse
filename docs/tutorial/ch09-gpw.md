@@ -180,9 +180,9 @@ dft.set_nonperiodic(true);  // isolated: Martyna-Tuckerman electrostatics
 dft.build(f);                              // fail-fast validation
 const cpu::gpw::GpwResult& r = dft.calc_energy(f); // kEnergy now set (eV)
 
-const double e_ha = r.e_total;             // total energy (Hartree)
+const double e_ha = r.energy_ha;             // total energy (Hartree)
 const bool   ok   = r.converged;
-const int    n    = r.iters;
+const int    n    = r.iterations;
 ```
 
 Leave out `set_nonperiodic` for a periodic cell. Use `dft.calc_forces(f)` to
@@ -211,7 +211,7 @@ roundoff amplification when residuals are nearly dependent. If the
 shifted solve fails, DIIS keeps the latest physical Hamiltonian.
 The stopping thresholds stay the same.
 
-Check `r.converged` before using derivatives. The count `r.iters` includes
+Check `r.converged` before using derivatives. The count `r.iterations` includes
 the last KS build. Reaching `max_iter` alone does not establish convergence.
 
 ### Periodic GPW on CUDA
@@ -243,7 +243,7 @@ int main() {
     const auto& result = method.calc_energy(frame);
     if (!result.converged)
         return 1;
-    std::cout << result.iters << " builds, " << result.e_total << " Ha\n";
+    std::cout << result.iterations << " builds, " << result.energy_ha << " Ha\n";
 }
 ```
 
@@ -252,7 +252,7 @@ at a time and keeps at most two chunks in flight. The device freezes the
 accepted orbitals, density, mixing history and metrics at the first stop.
 A conditional graph skips later KS builds. At most seven extra orbital
 solves can run in scratch storage, even for a large `max_iter`.
-`result.iters` counts only completed iterations through the stop.
+`result.iterations` counts only completed iterations through the stop.
 Set `ATV_GPW_CUDA_TRACE=1` to log those records (logger `gpw`, level info) in
 order as chunks finish.
 Driver energy and energy change use eV. The SCF thresholds and
@@ -334,7 +334,7 @@ dft.set_mixing(0.3)
 dft.build(frame)
 forces = dft.calc_forces(frame)
 assert dft.last_result.converged
-print(dft.last_result.e_total, forces)  # Ha and eV/Å
+print(dft.last_result.energy_ha, forces)  # Ha and eV/Å
 ```
 
 The example uses a closed-shell Γ calculation. For an unrestricted

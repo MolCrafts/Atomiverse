@@ -89,8 +89,6 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
 
     /// @brief Last SCC residual max|Δq| [e].
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
-    /// @brief SCC iterations of the last N-electron solve.
-    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
     /// @brief Last vertical IP in the units of last_energy() (NaN if
     ///        `compute_vip()` is false).
     [[nodiscard]] double last_vip() const { return in_frame_units_(vip_); }
@@ -102,7 +100,6 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
     double scc_residual_ = 0;
-    int scc_iterations_ = 0;
     double vip_ = 0;
     double vea_ = 0;
     int charge_;

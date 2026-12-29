@@ -224,7 +224,7 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     out.kfrac = kfrac_;
     out.nspin = uks ? 2 : 1;
     out.scf_converged = scf.converged;
-    out.energy_ha = scf.e_total;
+    out.energy_ha = scf.energy_ha;
     out.e_fermi_ha = use_smear ? scf.e_fermi : 0.0;
     out.eigenvalues_ha.resize(path.size());
     if (uks)
@@ -363,7 +363,7 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
 
     DosResult out;
     out.scf_converged = scf.converged;
-    out.scf_energy_ha = scf.e_total;
+    out.scf_energy_ha = scf.energy_ha;
     out.n_kpts = scf.n_kpts;
     out.e_fermi_ha = scf.e_fermi;
 

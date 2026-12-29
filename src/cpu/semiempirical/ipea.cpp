@@ -355,9 +355,8 @@ IPEA::IPEA(IPEA&&) noexcept = default;
 IPEA::IPEA(const IPEA& other)
     : Semiempirical(other), QmEvaluator(other), SccControls(other),
       workspace_(other.workspace_ ? std::make_unique<Workspace>(*other.workspace_) : nullptr),
-      scc_residual_(other.scc_residual_), scc_iterations_(other.scc_iterations_), vip_(other.vip_), vea_(other.vea_),
-      charge_(other.charge_), multiplicity_(other.multiplicity_), compute_vip_(other.compute_vip_),
-      compute_vea_(other.compute_vea_)
+      scc_residual_(other.scc_residual_), vip_(other.vip_), vea_(other.vea_), charge_(other.charge_),
+      multiplicity_(other.multiplicity_), compute_vip_(other.compute_vip_), compute_vea_(other.compute_vea_)
 {
 }
 
@@ -444,7 +443,7 @@ void IPEA::launch(const LaunchContext& ctx)
                 kPairRangeBohr, dispersion, forces, nullptr, kSwitchWidthBohr);
     set_energy_ev_((neutral + repulsive_energy(sys, kPairTerms) + dispersion) * kHa2eV);
     scc_residual_ = w.out.residual;
-    scc_iterations_ = w.out.iterations;
+    mutable_scc_iterations_() = w.out.iterations;
     f.meta.get(kEnergy) += energy_ev_();
     f.meta.get(kEnergyElectronic) += energy_ev_();
     // Shell charges are populations minus reference.

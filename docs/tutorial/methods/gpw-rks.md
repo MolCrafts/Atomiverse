@@ -512,7 +512,7 @@ auto make_cfg = [&] {
 };
 cpu::gpw::GpwDft energy = make_cfg();
 energy.build(frame);
-const auto& er = energy.calc_energy(frame);            // er.e_total [Ha], er.C_occ_k
+const auto& er = energy.calc_energy(frame);            // er.energy_ha [Ha], er.C_occ_k
 
 cpu::gpw::GpwDft sm = make_cfg();
 sm.set_stress_strain(2e-3);
@@ -593,7 +593,7 @@ m.set_convergence(1e-8);
 m.set_eps_default(1e-7);
 m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});  // 4 k, w = ¼
 m.build(frame);
-const auto& r = m.calc_energy(frame);   // r.e_total, r.converged, r.k_frac / r.k_weights / r.eps_k
+const auto& r = m.calc_energy(frame);   // r.energy_ha, r.converged, r.k_frac / r.k_weights / r.eps_k
 ```
 
 ### Validation
@@ -653,7 +653,7 @@ m.set_eps_default(1e-6);
 m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
 m.build(frame);
 const auto& r = m.calc_energy(frame);
-// r.e_total identical on every rank; r.n_kpts == 4; sum of r.n_kpts_local == n_kpts
+// r.energy_ha identical on every rank; r.n_kpts == 4; sum of r.n_kpts_local == n_kpts
 ```
 
 ### Validation
@@ -665,7 +665,7 @@ The check is an identity: 1 and 4 ranks must give the same energy,
 
 
 Water setup above with `XCType::BLYP`, run directly as
-`dft.build(frame); dft.calc_energy(frame)` (`GpwResult::e_total` [Ha]). BLYP (Becke,
+`dft.build(frame); dft.calc_energy(frame)` (`GpwResult::energy_ha` [Ha]). BLYP (Becke,
 *Phys. Rev. A* **38**, 3098 (1988) + Lee–Yang–Parr, *Phys. Rev. B* **37**, 785
 (1988)) is the pure GGA
 
@@ -750,7 +750,7 @@ k-UKS energy is [gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks);
 Fractional band occupations with a chemical potential \(\mu\) shared over all
 k. `GpwDft::set_smearing` takes the kind (`Smearing::fermi_dirac` /
 `methfessel_paxton`), the width [Ry] and the Methfessel–Paxton order;
-results `GpwResult::{e_total, e_fermi, n_elec_occ, e_entropy}`. Occupations
+results `GpwResult::{energy_ha, e_fermi, n_elec_occ, e_entropy}`. Occupations
 reuse the plane-wave fill (`electronic/smearing.h`: Fermi
 bisection + FD / MP kernels). `calc_forces` and
 `calc_stress` accept smearing. Plane waves:
@@ -775,7 +775,7 @@ F = E_{\mathrm{KS}} - TS,\qquad
 E_{\mathrm{entropy}} = -TS = -\sigma\sum_{k,b} w_k\, s_{kb},
 \]
 
-with FD entropy \(s = -2[f\ln f+(1-f)\ln(1-f)]\) in band form; `e_total` [Ha]
+with FD entropy \(s = -2[f\ln f+(1-f)\ln(1-f)]\) in band form; `energy_ha` [Ha]
 is \(F\), `e_entropy` the \(-TS\) piece, `e_fermi` \(\mu\) [Ha], `n_elec_occ`
 \(\sum w f\). GPW fills the full AO spectrum, so there is no number of empty
 bands to choose. `Smearing::none` keeps integer fillings. Smearing
@@ -799,7 +799,7 @@ m.set_mixing(0.4);
 m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
 m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry (≈ CP2K ELECTRONIC_TEMPERATURE 3157.75 K)
 m.build(frame);
-const auto& r = m.calc_energy(frame);   // r.e_total = F [Ha], r.e_fermi, r.n_elec_occ, r.e_entropy
+const auto& r = m.calc_energy(frame);   // r.energy_ha = F [Ha], r.e_fermi, r.n_elec_occ, r.e_entropy
 ```
 
 ### Validation
@@ -859,7 +859,7 @@ method.set_local_pp_on_grid(False)
 method.build(frame)
 forces = method.calc_forces(frame)
 result = method.last_result
-print(result.e_total, result.iters, forces)
+print(result.energy_ha, result.iterations, forces)
 print(np.dot(result.k_weights, np.sum(result.f_k, axis=1)))  # 12 electrons
 ```
 
@@ -999,7 +999,7 @@ method.set_convergence(1e-10)
 method.set_eps_default(1e-10)
 method.build(frame)
 forces = method.calc_forces(frame)
-print(method.last_result.e_total, method.last_result.iters)
+print(method.last_result.energy_ha, method.last_result.iterations)
 print(frame.meta["energy"], forces)
 sigma = method.calc_stress(frame)
 print(sigma[:3])  # xx, yy, zz in eV/Å³
@@ -1007,7 +1007,7 @@ np.testing.assert_allclose(frame.meta["stress"], sigma * frame.box.volume())
 ```
 
 For energy alone, call `result = method.calc_energy(frame)` after `build`. Check
-`result.converged` before using `result.e_total` (Ha). Existing forces are
+`result.converged` before using `result.energy_ha` (Ha). Existing forces are
 preserved. For both quantities, `calc_forces` runs one SCF, writes energy and
 `fx`, `fy`, `fz` in Frame units and returns an independent N × 3 array in
 eV/Å. Unconverged forces raise `RuntimeError` without publishing results.
@@ -1021,7 +1021,7 @@ request forces directly. The earlier force array remains independent.
 ```python
 frame["atoms"]["x"][0] = 5.05 * bohr
 moved = method.calc_forces(frame)
-print(method.last_result.e_total, moved)  # about −1.137567 Ha
+print(method.last_result.energy_ha, moved)  # about −1.137567 Ha
 ```
 
 Reuse the method at new positions. Call `build` again if the ordered atomic

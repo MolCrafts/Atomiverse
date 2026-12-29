@@ -3,7 +3,7 @@
 Tkatchenko–Scheffler (TS) pairwise London dispersion added to Γ-point GPW DFT
 on top of PBE, in the free-atom limit (\(V/V_{\mathrm{free}}=1\)). The
 correction is geometry-only: it never enters the Kohn–Sham potential, is
-reported on `GpwResult::e_disp` [Hartree] and folded into `e_total`, and its
+reported on `GpwResult::e_disp` [Hartree] and folded into `energy_ha`, and its
 analytic ionic forces and cell stress are added to the electronic terms.
 
 `GpwDft::set_dispersion(gpw::TS{})` selects it.
@@ -73,7 +73,7 @@ real-space sum by \({\sim}7\times 10^{-8}\) Ha (long-range \(1/R^6\) tail).
 
 **SCF.** Free-atom TS does not depend on the density. Each section runs a
 short Γ-RKS GPW calculation (PBE, `DZVP-MOLOPT-SR-GTH` + `GTH-PBE-q*`), so that
-`e_disp` is reported on `GpwResult` and included in `e_total`.
+`e_disp` is reported on `GpwResult` and included in `energy_ha`.
 
 ## Common setup
 
@@ -157,7 +157,7 @@ cell; the SCF dominates the time.
 ## gpw-ts-ice — periodic water-dimer TS dispersion energy {#gpw-ts-ice}
 
 The periodic **dispersion energy** of the water-dimer cell; `e_disp` is part of
-`e_total`.
+`energy_ha`.
 
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å
@@ -170,7 +170,7 @@ gpw.set_dispersion(ATV::gpw::TS{});  // replaces any other model
 
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);
-// res.e_disp [Ha]; res.e_total includes it
+// res.e_disp [Ha]; res.energy_ha includes it
 ```
 
 ### Validation
@@ -199,7 +199,7 @@ gpw.set_dispersion(ATV::gpw::TS{});
 
 gpw.build(frame);
 const auto& res = gpw.calc_forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
-// res.e_disp [Ha], also part of res.e_total
+// res.e_disp [Ha], also part of res.energy_ha
 // ÷ units::kHartreePerBohrInEvPerAngstrom gives Ha/Bohr
 ```
 

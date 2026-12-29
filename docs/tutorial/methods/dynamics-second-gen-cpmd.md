@@ -99,7 +99,7 @@ relative drift is
 
 with \(E_0\) after the first ASPC-warm production step. In the short runs below
 it should stay below 0.10; the partial SCF heats more than full-SCF BOMD. Once
-the ASPC history is full, `last_result().iters` stays at or below
+the ASPC history is full, `last_result().iterations` stays at or below
 `corrector_max_iter`.
 
 Common protocol: ASPC \(K = 1\) (3 seed steps with full SCF), corrector budget
@@ -117,7 +117,7 @@ sim.set_integrator(cpu::md::VelocityVerlet{0.0005});  // ps (0.5 fs)
 sim.set_evaluator_ref(eval);
 sim.build();
 sim.run(frame, 3);   // seed: full SCF fills ASPC history (K+2 = 3)
-sim.run(frame, 1);   // first ASPC-warm step → baseline E0; eval.last_result().iters <= 5
+sim.run(frame, 1);   // first ASPC-warm step → baseline E0; eval.last_result().iterations <= 5
 sim.run(frame, 2);   // production drift window
 // E = frame.meta.get(kEnergy) + frame.meta.get(kKinetic)  [eV]
 ```
@@ -329,7 +329,7 @@ cpu::electronic::SecondGenCp eval{std::move(gpw), /*aspc_k=*/1,
                                   /*corrector_max_iter=*/5};
 // … 3 seed steps, then 1 + 2 steps
 const double s2 = eval.method().last_s2();
-const int iters = eval.last_result().iters;
+const int iters = eval.last_result().iterations;
 ```
 
 \(\langle S^2\rangle\) stays close to 2, the potential energy is below −100 eV and

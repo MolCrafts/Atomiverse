@@ -13,7 +13,9 @@ For closed-shell H/C/N/O molecules, pass ``IPEA()`` to
 
 Every method has the same entries. ``calc_energy(frame)`` writes the energy and the
 atom charges and leaves force columns alone; ``single_point(frame, method)`` is
-the same call. ``calc_forces(frame)`` also writes the forces and returns them as an
+the same call. It returns the total energy [Hartree], ``converged`` and ``iterations``:
+an ``EnergyResult``, which for the NDDO methods also has the terms of ``AM1Result``.
+``calc_forces(frame)`` also writes the forces and returns them as an
 (N, 3) array. ``last_energy()``, ``last_charges()`` and the further ``last_*()``
 methods read the last evaluation back, energies in the units of its frame.
 Mounted with ``set_evaluator`` on a driver, a method computes forces when the
@@ -135,7 +137,10 @@ def PM3(
     return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
 
 
-#: Uncorrected NDDO results of the charge models (``last_am1_result()``):
+#: What ``calc_energy(frame)`` of the DFTB and xTB methods returns.
+EnergyResult = _cpp.EnergyResult
+
+#: Result of an NDDO solve, also of the charge models (``last_am1_result()``):
 #: energies [eV / Hartree / kcal·mol⁻¹], Mulliken charges [e], iterations.
 AM1Result = _cpp.AM1Result
 RM1Result = _cpp.RM1Result
@@ -252,6 +257,7 @@ __all__ = [
     "DftbD3",
     "DftbSkSet",
     "DftbSpinConstant",
+    "EnergyResult",
     "GasteigerCharges",
     "MNDOResult",
     "MonkhorstPack",

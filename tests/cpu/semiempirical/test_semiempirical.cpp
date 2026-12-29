@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -65,6 +66,25 @@ TEST(Semiempirical, LastEnergyUsesFrameUnits)
     method.calc_energy(real);
     EXPECT_DOUBLE_EQ(real.meta.get(kEnergy), method.last_energy());
     EXPECT_NEAR(method.last_energy() / ev, 23.0605478, 1e-6); // kcal/mol per eV
+}
+
+TEST(Semiempirical, CalcEnergyReturnsHartreeAndLeavesConstFrame)
+{
+    auto real = qm::make_water();
+    units::annotate(real, "metal");
+    real = units::convert(real, "real");
+    real.meta.get(kEnergy) = 42;
+    GFN0 single_pass;
+    const auto energy = single_pass.calc_energy(std::as_const(real));
+    EXPECT_EQ(real.meta.get(kEnergy), 42);
+    EXPECT_TRUE(energy.converged);
+    EXPECT_EQ(energy.iterations, 0);
+    EXPECT_NEAR(energy.energy_ha * 627.5094740631, single_pass.last_energy(), 1e-6); // kcal/mol per Hartree
+    GFN2 iterative;
+    const auto converged = iterative.calc_energy(real);
+    EXPECT_TRUE(converged.converged);
+    EXPECT_GT(converged.iterations, 1);
+    EXPECT_EQ(converged.iterations, iterative.last_scc_iterations());
 }
 
 TEST(Semiempirical, FailedRunLeavesFrameAndDropsLastResults)

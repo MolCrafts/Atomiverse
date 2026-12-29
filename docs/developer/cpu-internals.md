@@ -321,10 +321,11 @@ Two boundaries keep the nested loops apart:
    frame. The child keeps its own phase enum and its own status, so the
    inner SCF verdict cannot stop the outer loop.
 
-There is no result object. `calc_energy(frame)` is `void`: the eV energy always lands on
-`frame.meta.get(kEnergy)`; `energy()` reports Hartree; loop state is
-`converged()` / `stop_reason()` / `iterations()` on the method
-(Driver-owned); and the wavefunction is `determinant()` — a
+`calc_energy(frame)` returns an `ATV::electronic::EnergyResult` (`energy_ha`, `converged`,
+`iterations`; `electronic/energy_result.h`), the same small value as every other electronic
+method; PW, GPW and NDDO results derive from it and add their own terms. The eV energy also
+lands on `frame.meta.get(kEnergy)`. The method keeps the rest: `energy()` in Hartree, the
+Driver-owned `converged()` / `stop_reason()` / `iterations()`, and the wavefunction is `determinant()` — a
 `const SlaterDeterminant&` carrying per-spin coefficients, orbital
 energies, occupations, `homo()`/`lumo()`, the derived densities, and
 the cached `spin_contamination()`.

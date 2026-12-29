@@ -47,6 +47,7 @@
 #include "atomiverse/cuda/driver/driver_node.h"
 #include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
+#include "atomiverse/electronic/energy_result.h"
 
 namespace ATV::cpu::scf
 {
@@ -131,7 +132,12 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
 
     /// @brief One-shot SCF. Writes `kEnergy` [eV].
     /// @param frame Geometry [Å, Z].
-    void calc_energy(cpu::Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(cpu::Frame& frame);
+    /// @brief Same SCF without writing the Frame.
+    /// @param frame Geometry [Å, Z].
+    /// @return As above.
+    ATV::electronic::EnergyResult calc_energy(const cpu::Frame& frame);
 
     /// @brief Promote an alpha electron and solve both UHF states.
     /// @param frame Geometry [Å, Z]. Receives the excited energy in run units.

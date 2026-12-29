@@ -334,11 +334,9 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Evaluate energy and charges, preserving existing forces.
     /// @param frame Geometry and overwritten energy/charge outputs.
-    void calc_energy(Frame& frame) override;
-    /// @brief Evaluate method results without changing the input Frame.
-    /// @param frame Read-only geometry [Å] and species.
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the base has no entry for a read-only Frame
-    void calc_energy(const Frame& frame);
+    /// @return Total (free) energy [Hartree] and iterations of the converged solve.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
+    using cpu::Semiempirical::calc_energy;
     /// @brief Evaluate and overwrite energy, charges and forces.
     /// @param frame Geometry and physical output fields.
     void calc_forces(Frame& frame) override;
@@ -468,9 +466,6 @@ class DFTB2 : public cpu::Semiempirical,
     /// charges and active spins (atomic for HOAO, per shell for resolved spin).
     double last_scc_residual() const { return scc_residual_; }
 
-    /// @brief SCC iterations the last solve took (dimensionless).
-    int last_scc_iterations() const { return scc_iterations_; }
-
     /// @brief Last intensive Voigt stress, as returned by stress().
     /// @return Stress in Frame pressure units [eV/Å³ without units]; zero if
     ///         the last evaluation did not request it.
@@ -572,7 +567,6 @@ class DFTB2 : public cpu::Semiempirical,
     double e_disp_ = 0;
     double e_u_ = 0;
     double scc_residual_ = 0;
-    int scc_iterations_ = 0;
     std::array<double, 6> last_stress_{}; // eV/Å³
     double stress_scale_ = 1;
     std::vector<double> last_dq_; // population minus reference

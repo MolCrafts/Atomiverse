@@ -437,7 +437,7 @@ and 1.5 Å.
 Nuclear forces of the shadow Born–Oppenheimer potential with **no iterative
 SCF** on warm MD steps, on the system of [xl-bomd-water](#xl-bomd-water) (only
 the `XlBomdLinearized{}` tag differs). Warm steps report
-`last_result().iters == 0`.
+`last_result().iterations == 0`.
 
 ### Method
 
@@ -448,7 +448,7 @@ the `XlBomdLinearized{}` tag differs). Warm steps report
 | 2. One diag | Generalized Fock diagonalization → \(D = q[n]\), \(C_{\mathrm{occ}}\) |
 | 3. Shadow \(E\) | \(\mathcal{E} = \mathrm{Tr}(H D) - \mathrm{Tr}(H n) + E_{\mathrm{KS}}[n]\) → `kEnergy` [eV] |
 | 4. Forces | Analytic at \((D, C_{\mathrm{occ}}, H[n])\) → eV/Å |
-| 5. XL advance | \(D\) enters the recursion (Table-I \(K=5\)); `last_result().iters = 0`, `converged = true` |
+| 5. XL advance | \(D\) enters the recursion (Table-I \(K=5\)); `last_result().iterations = 0`, `converged = true` |
 
 The cold seed needs a full SCF. A warm step costs one \(H\) build and one
 diagonalization.
@@ -464,7 +464,7 @@ cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 // shadow-BO force path (and turns forces on) at construction.
 cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5,
                                   cpu::electronic::XlBomdLinearized{}};
-// sim.run(frame, 1): cold seed, iters > 0; then 2 chunks × 2 production steps
+// sim.run(frame, 1): cold seed, iterations > 0; then 2 chunks × 2 production steps
 ```
 
 ### Expected result
@@ -510,7 +510,7 @@ shadow potential follows the BO surface to \(O((D-n)^2)\).
 | 2. Diagonalizations | One per (k, σ) → \(D_k^\sigma\), \(\varepsilon_k^\sigma\) (occ 2 RKS / 1 per spin) |
 | 3. Shadow \(E\) | k-weighted formula above → `kEnergy` [eV] |
 | 4. Forces | Analytic at \((D_k, \varepsilon_k, C_k^{\mathrm{occ}})\) → eV/Å |
-| 5. XL advance | One per (k, σ); `last_result().iters = 0`, `converged = true` |
+| 5. XL advance | One per (k, σ); `last_result().iterations = 0`, `converged = true` |
 
 System: the periodic H₂ of [xl-bomd-kpoints](#xl-bomd-kpoints) at the
 [gpw-bomd-kpoints](dynamics-bomd.md#gpw-bomd-kpoints) settings — CUTOFF
@@ -585,7 +585,7 @@ its recursion.
 | 3. Shadow \(E\) | \(\mathcal{E}\) per the dual-spin formula → `kEnergy` [eV] |
 | 4. Forces | Analytic at \((D^\sigma, C^\sigma, H^\sigma)\) → eV/Å |
 | 5. ⟨S²⟩ | Löwdin at the shadow densities (Szabo & Ostlund §2.5) |
-| 6. XL advance | One per spin; `last_result().iters = 0`, `converged = true` |
+| 6. XL advance | One per spin; `last_result().iterations = 0`, `converged = true` |
 
 ```cpp
 cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};

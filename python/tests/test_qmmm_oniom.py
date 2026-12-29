@@ -26,6 +26,21 @@ def test_set_evaluator_borrows_method(method):
     assert term.link_scale == pytest.approx(0.709)
 
 
+def threeob_dftb3():
+    method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
+    method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+    return method
+
+
+@pytest.mark.parametrize("make", [atv.semiempirical.DFTB0, threeob_dftb3, atv.semiempirical.GFN0])
+def test_last_high_energy_is_that_of_the_method(make):
+    term = coupling().set_evaluator(make())
+    atv.Evaluate(units="metal").set_evaluator(term).run(hydrogen(np.ones(2, np.uint64)))
+    alone = hydrogen()
+    make().calc_energy(alone)
+    assert term.last_high_energy() == pytest.approx(alone.meta["energy"], abs=1e-8)
+
+
 @pytest.mark.parametrize("first", [True, False])
 @pytest.mark.parametrize("pair", [atv.potentials.pair.LJCut(0.016, 0.69, 6), atv.potentials.pair.CoulCut(6)])
 def test_set_evaluator_rejects_repeated_low_interaction(first, pair):

@@ -117,7 +117,7 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
-    double last_energy_hartree() const { return last_.e_total; }
+    double last_energy_hartree() const { return last_.energy_ha; }
     /// @brief ⟨S²⟩ from the last UKS run (0 for closed-shell).
     double last_s2() const { return last_.s2; }
     const GpwResult& last_result() const { return last_; }
@@ -224,7 +224,6 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer
     /// @brief Forces at the density of a truncated SCF, converged or not.
     [[nodiscard]] std::vector<std::array<double, 3>> forces_at_corrector_() const;
     [[nodiscard]] std::vector<std::array<double, 3>> second_gen_forces_() const;
-    void add_energy_(cpu::Frame& frame) const;
     void add_stress_at_state_(cpu::Frame& frame);
     void publish_electronic_(cpu::Frame& frame, double kinetic_ha, double thermostat_ha);
 

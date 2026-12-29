@@ -97,14 +97,14 @@ BlochDensities::BlochDensities(const GpwGeometry& geometry, const GpwDft& cfg, c
         if (nk == 0 || !channels[s].covers(nk) || (smeared && !channels[s].fractional()))
             throw std::logic_error("GPW k points: the result does not hold the orbitals of every k point");
     }
-    if (spins_ == 2 && scf.iters > 0)
+    if (spins_ == 2 && scf.iterations > 0)
     {
         accepted_[0] = &workspace.accepted_P_k;
         accepted_[1] = &workspace.accepted_P_k_beta;
     }
     else if (spins_ == 1 && (!channels[0].fractional() || !geometry.product_grid.levels.empty()))
     {
-        accepted_[0] = scf.iters > 0 ? &workspace.accepted_P_k : &scf.P_k;
+        accepted_[0] = scf.iterations > 0 ? &workspace.accepted_P_k : &scf.P_k;
     }
     for (int s = 0; s < spins_; ++s)
     {

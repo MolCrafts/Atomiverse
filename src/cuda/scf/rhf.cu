@@ -733,7 +733,12 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
 }
 #endif
 
-void RHF::calc_energy(cpu::Frame& frame) { run_(frame, {}); }
+ATV::electronic::EnergyResult RHF::calc_energy(cpu::Frame& frame)
+{
+    run_(frame, {});
+    return {energy(), converged(), iterations_};
+}
+
 void RHF::run_(cpu::Frame& frame, const AfterSCF& after, Populations* populations)
 {
     energy_available_ = false;
@@ -759,7 +764,11 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after, Populations* population
     }
 }
 
-void RHF::calc_energy(const cpu::Frame& frame) { run_readonly_(frame, nullptr); }
+ATV::electronic::EnergyResult RHF::calc_energy(const cpu::Frame& frame)
+{
+    run_readonly_(frame, nullptr);
+    return {energy(), converged(), iterations_};
+}
 
 void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip, internal::EspFit* esp)
 {

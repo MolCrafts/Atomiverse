@@ -188,15 +188,15 @@ def test_run_preserves_forces_and_returns_snapshot(h):
     method.build(frame)
     result = method.calc_energy(frame)
     assert result.mulliken_spin == []
-    energy = result.e_total
-    assert result.converged and result.iters > 0
+    energy = result.energy_ha
+    assert result.converged and result.iterations > 0
     assert frame.meta["energy"] == pytest.approx(energy * 27.211386245988)
     for axis in "xyz":
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
-    assert method.calc_energy(hydrogen(shift=0.1)).e_total != energy
-    assert result.e_total == energy
+    assert method.calc_energy(hydrogen(shift=0.1)).energy_ha != energy
+    assert result.energy_ha == energy
     with pytest.raises(AttributeError):
-        result.e_total = 0
+        result.energy_ha = 0
 
 
 def test_forces_publishes_and_owns_array(h):
@@ -206,7 +206,7 @@ def test_forces_publishes_and_owns_array(h):
     forces = method.calc_forces(frame)
     saved = forces.copy()
     assert forces.shape == (2, 3)
-    assert frame.meta["energy"] == pytest.approx(method.last_result.e_total * 27.211386245988)
+    assert frame.meta["energy"] == pytest.approx(method.last_result.energy_ha * 27.211386245988)
     for i, axis in enumerate("xyz"):
         np.testing.assert_allclose(frame["atoms"]["f" + axis], forces[:, i])
     np.testing.assert_allclose(frame["atoms"]["x"], [2.8, 3.5])
@@ -236,12 +236,12 @@ def test_forces_weighted_fermi_snapshot(h):
     method.build(frame)
     forces = method.calc_forces(frame)
     result = method.last_result
-    assert result.converged and result.iters > 0
+    assert result.converged and result.iterations > 0
     np.testing.assert_allclose(result.k_weights, np.array([1, 1, 2, 2]) / 6)
     occupations = np.array(result.f_k)
     assert np.any((occupations > 1e-5) & (occupations < 2 - 1e-5))
     assert np.dot(result.k_weights, occupations.sum(axis=1)) == pytest.approx(2)
-    assert frame.meta["energy"] == pytest.approx(result.e_total * 27.211386245988)
+    assert frame.meta["energy"] == pytest.approx(result.energy_ha * 27.211386245988)
     assert forces.shape == (2, 3) and np.isfinite(forces).all()
     for i, axis in enumerate("xyz"):
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], forces[:, i])
@@ -261,7 +261,7 @@ def test_stress_publishes_virial_and_owns_array(h):
     repeated = method.calc_stress(frame)
     np.testing.assert_allclose(repeated, saved)
     np.testing.assert_allclose(frame.meta["stress"], repeated * frame.box.volume())
-    assert frame.meta["energy"] == pytest.approx(method.last_result.e_total * 27.211386245988)
+    assert frame.meta["energy"] == pytest.approx(method.last_result.energy_ha * 27.211386245988)
     real = hydrogen()
     real.meta["units_style"] = "real"
     np.testing.assert_allclose(method.calc_stress(real), saved)
@@ -331,7 +331,7 @@ def test_concurrent_run_and_forces_match_serial(h, bloch):
     method = make_method()
     method.build(frame)
     expected = method.calc_forces(frame)
-    energy = method.last_result.e_total
+    energy = method.last_result.energy_ha
     start = Barrier(6, timeout=5)
 
     def solve(with_forces):
@@ -346,7 +346,7 @@ def test_concurrent_run_and_forces_match_serial(h, bloch):
         else:
             result = method.calc_energy(frame)
         assert result.converged
-        assert result.e_total == pytest.approx(energy, abs=1e-12)
+        assert result.energy_ha == pytest.approx(energy, abs=1e-12)
 
     with ThreadPoolExecutor(max_workers=start.parties) as pool:
         list(pool.map(solve, [False, True] * 9))
@@ -416,9 +416,9 @@ def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     method.build(frame)
     result = method.calc_energy(frame)
     assert result.converged
-    assert result.e_total == pytest.approx(-1.158402818256711, abs=5e-6)
+    assert result.energy_ha == pytest.approx(-1.158402818256711, abs=5e-6)
     assert result.e_disp == pytest.approx(-0.00001771699841, abs=1e-9)
-    assert result.e_total - off.e_total == pytest.approx(result.e_disp, abs=1e-9)
+    assert result.energy_ha - off.energy_ha == pytest.approx(result.e_disp, abs=1e-9)
     hartree = 27.211386
     forces = method.calc_forces(frame)
     assert forces[0, 0] * bohr / hartree == pytest.approx(0.201425144514393, abs=5e-5)
@@ -582,7 +582,7 @@ def test_direct_rpa_snapshot(h):
     assert (result.n_occ, result.n_virt, result.n_kpts) == (1, 3, 0)
     assert result.ri and len(roots) == 3 and min(roots) > 0
     assert roots == sorted(roots)
-    assert result.e_scf == scf.e_total
+    assert result.e_scf == scf.energy_ha
     assert result.e_corr == pytest.approx((sum(roots) - result.tr_A) / 2, abs=1e-12)
     assert result.e_total == pytest.approx(result.e_scf + result.e_corr, abs=1e-12)
     with pytest.raises(AttributeError):

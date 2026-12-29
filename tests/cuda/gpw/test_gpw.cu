@@ -297,7 +297,7 @@ TEST(GpwDft, HostAssembledForcesAndStressMatchCpu)
         device.build(on_device);
         host.calc_forces(on_cpu);
         device.calc_forces(on_device);
-        EXPECT_EQ(device.last_result().iters, host.last_result().iters);
+        EXPECT_EQ(device.last_result().iterations, host.last_result().iterations);
         EXPECT_NEAR(on_device.meta.get(kEnergy), on_cpu.meta.get(kEnergy), 1e-9);
         for (int i = 0; i < 2; ++i)
         {

@@ -84,8 +84,6 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     [[nodiscard]] double last_internal_energy() const { return in_frame_units_(internal_energy_); }
     /// @brief Last SCC residual max|Δq_shell| [e].
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
-    /// @brief SCC iterations of the last solve.
-    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
 
   private:
     struct Workspace;
@@ -93,7 +91,6 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     std::vector<double> occupations_;
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double scc_residual_ = 0;
-    int scc_iterations_ = 0;
     int charge_;
     int multiplicity_;
     double electronic_temperature_;

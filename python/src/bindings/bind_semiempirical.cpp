@@ -8,6 +8,7 @@
 /// (`method_entry.h`).
 
 #include "bind_modules.h"
+#include "energy_result.h"
 #include "k_points.h"
 #include "method_entry.h"
 #include "molpy_frame_bridge.h"
@@ -63,9 +64,9 @@ namespace
 
 /// @brief AM1 energy and charges; the MPI launcher dispatches a task.
 ///
-/// The task solves on the worker ranks, so only the Frame receives results
-/// there and the `last_*()` accessors read as empty.
-void run_am1(cpu::semiempirical::AM1& method, const nb::object& frame_obj)
+/// The task solves on the worker ranks, so the `last_*()` accessors read as empty
+/// there, and the result holds what the task sends back: energy and charges.
+ATV::semiempirical::NDDOResult run_am1(cpu::semiempirical::AM1& method, const nb::object& frame_obj)
 {
 #ifdef ATV_HAS_MPI
     if (cpu::task::LauncherGate{}.active())
@@ -100,11 +101,17 @@ void run_am1(cpu::semiempirical::AM1& method, const nb::object& frame_obj)
         for (auto key : {kEnergy, kEnergyElectronic})
             work.meta.get(key) = result.meta.get(key);
         std::copy_n(result.span(kAtom_charge).data(), work.nlocal(), work.span(kAtom_charge).data());
+        // A solve that does not converge fails the task.
+        ATV::semiempirical::NDDOResult solved;
+        solved.converged = true;
+        solved.total_energy_ev = units::convert(work, "electronic").meta.get(kEnergy);
+        solved.energy_ha = solved.total_energy_ev * units::kEvInHartree;
+        solved.mulliken_charges.assign(work.span(kAtom_charge).data(), work.span(kAtom_charge).data() + work.nlocal());
         publish_energy(work, *frame);
-        return;
+        return solved;
     }
 #endif
-    method_energy(method, frame_obj);
+    return method_energy(method, frame_obj);
 }
 
 /// @brief Convergence, iteration cap and mixing of an SCC method.
@@ -241,6 +248,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::TdDftbResult;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
+    bind_energy_result(m);
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_gfn1<cuda::semiempirical::GFN1>(m, "_CudaGFN1", "cuda");
@@ -251,18 +259,7 @@ void bind_semiempirical(nb::module_& m)
     bind_nddo_method<cpu::semiempirical::PM3>(m, "PM3", "cpu");
 
     // ── AM1Result (= NDDOResult) ──
-    nb::class_<AM1Result>(m, "AM1Result", "Converged AM1 solve results (read-only).")
-        .def_ro("converged", &AM1Result::converged,
-                "True only when both density_tol and energy_tol are met. "
-                "Failed calculations clear convergence and do not publish "
-                "Frame results.")
-        .def_ro("iterations", &AM1Result::iterations, "SCF iterations performed.")
-        .def_ro("electronic_energy_hartree", &AM1Result::electronic_energy_hartree,
-                "Total energy [Hartree] — electrons plus core-core "
-                "repulsion, i.e. the SAME quantity as total_energy_ev in the "
-                "atomic unit of energy (1 Hartree = 27.211386 eV). The field "
-                "name says 'electronic' for historical reasons; it is not an "
-                "electrons-only energy.")
+    nb::class_<AM1Result, ATV::electronic::EnergyResult>(m, "AM1Result", "Converged AM1 solve results (read-only).")
         .def_ro("heat_of_formation_kcal_mol", &AM1Result::heat_of_formation_kcal_mol,
                 "Heat of formation [kcal/mol]: the energy released or "
                 "consumed in forming this molecule from its elements in their "
@@ -271,8 +268,7 @@ void bind_semiempirical(nb::module_& m)
                 "recipe (subtract the tabulated isolated-atom energies, add "
                 "the experimental atomic heats of formation).")
         .def_ro("total_energy_ev", &AM1Result::total_energy_ev,
-                "Total energy [eV] — the number AM1 writes to "
-                "frame.meta['energy'].")
+                "Total energy [eV]: electrons plus core-core repulsion, energy_ha in eV.")
         .def_ro("mulliken_charges", &AM1Result::mulliken_charges,
                 "Per-atom partial charges [e] by Mulliken population "
                 "analysis — each electron's population is split among the "
@@ -625,6 +621,9 @@ void bind_semiempirical(nb::module_& m)
     bind_engine.operator()<cpu::semiempirical::RM1>();
     bind_engine.operator()<cpu::semiempirical::MNDO>();
     bind_engine.operator()<cpu::semiempirical::PM3>();
+    bind_engine.operator()<cpu::semiempirical::DFTB0>();
     bind_engine.operator()<DFTB2>();
+    bind_engine.operator()<cpu::semiempirical::DFTB3>();
+    bind_engine.operator()<cpu::semiempirical::GFN0>();
 #endif
 }

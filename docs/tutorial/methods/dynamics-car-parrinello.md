@@ -375,7 +375,7 @@ T_{\mathrm{e}} = T_{\mathrm{e}}^\alpha + T_{\mathrm{e}}^\beta
 \]
 
 After one cold UKS SCF seed, production steps evaluate dual-spin KS
-energy/forces at the current densities (`iters==0`). Spin densities
+energy/forces at the current densities (`iterations == 0`). Spin densities
 \(\rho_\alpha,\rho_\beta\); Hartree from the total density; spin-resolved
 **PADE LSD** XC (Goedecker, Teter, Hutter, *Phys. Rev. B* **54**, 1703
 (1996)); dual KS matrices \(H_\alpha,H_\beta\). Occupations are set
@@ -446,7 +446,7 @@ one `CpmdCplx` propagator per sampled Bloch \(k\), complex coefficients
 \(C_k\), with the holonomic constraint \(C_k^\dagger S_k C_k = I\) enforced by
 electronic RATTLE and the velocity constraint killing
 \(\mathrm{Herm}(C_k^\dagger S_k \dot C_k)\). Production steps run at fixed
-density (`iters == 0`). Electronic kinetic energy is
+density (`iterations == 0`). Electronic kinetic energy is
 \(T_e = \sum_k w_k \tfrac12 \mu \lVert \dot C_k\rVert_F^2\).
 
 ### System
@@ -486,7 +486,7 @@ RATTLE, and the spin-diagonal occupancy-1 EOM
 
 on the spin-resolved KS matrices \(H_k^\alpha / H_k^\beta\) from the
 **dual-spin fixed-density multi-k evaluation** at the propagated
-\(\{P_k^\alpha, P_k^\beta\}\) (`iters == 0` on every production step). \(T_e = \sum_k w_k \sum_\sigma \tfrac12 \mu \lVert \dot C_k^\sigma
+\(\{P_k^\alpha, P_k^\beta\}\) (`iterations == 0` on every production step). \(T_e = \sum_k w_k \sum_\sigma \tfrac12 \mu \lVert \dot C_k^\sigma
 \rVert_F^2\). Electrons are NVE here; the electronic thermostat is added in
 [cpmd-uks-thermostat-kpoints](#cpmd-uks-thermostat-kpoints).
 
@@ -636,7 +636,7 @@ E_{\mathrm{therm}} = \sum_k w_k \sum_\sigma E_{\mathrm{therm}}^{(k,\sigma)}.
 The conserved diagnostic is
 \(E_{\mathrm{ext}} = T_n + T_e + E_{\mathrm{KS}} + E_{\mathrm{therm}}\); nuclei
 stay NVE; production steps use dual-spin fixed-density multi-k KS evals
-(`iters == 0`). System as [cpmd-uks-kpoints](#cpmd-uks-kpoints) (H₂, 12 Bohr ≈
+(`iterations == 0`). System as [cpmd-uks-kpoints](#cpmd-uks-kpoints) (H₂, 12 Bohr ≈
 6.350 Å, UKS \(n_\alpha = n_\beta = 1\), PADE, 100 Ry, 1×1×2 unreduced,
 \(\mu = 400\) a.u., dt 0.1 fs, 1 + 4 steps) plus the thermostat
 \(K_0 = 10^{-5}\) Ha, \(\tau_e = 50\) fs per (k, σ).
