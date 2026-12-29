@@ -83,20 +83,20 @@ Repulsion repulsion(double gap, const IonLigand& p)
 // Each deformed gap touches only one variable site. Its gradient is S w and
 // its Hessian P'' w w^T, w = (1,u). The positive self curvature makes each
 // four-dimensional block SPD. Store only its lower triangle (column-major).
-struct Block
+struct ShapeBlock
 {
     double energy;
     Shape gradient{};
     std::array<double, 16> hessian{};
 };
 
-Block self_block(const Shape& x, DipolarShape p)
+ShapeBlock self_block(const Shape& x, DipolarShape p)
 {
     const double plus = p.D * std::exp(p.beta * x[0]);
     const double minus = p.D * std::exp(-p.beta * x[0]);
     const double z2 = p.zeta * p.zeta;
     const double shape = std::exp(z2 * std::inner_product(x.begin() + 1, x.end(), x.begin() + 1, 0.0));
-    Block block{plus + minus + (shape - 1)};
+    ShapeBlock block{plus + minus + (shape - 1)};
     block.gradient[0] = p.beta * (plus - minus);
     block.hessian[0] = p.beta * p.beta * (plus + minus);
     const double factor = 2 * z2 * shape;
@@ -110,7 +110,7 @@ Block self_block(const Shape& x, DipolarShape p)
     return block;
 }
 
-double residual(const Block& block)
+double residual(const ShapeBlock& block)
 {
     double norm = 0;
     for (double g : block.gradient)
@@ -128,7 +128,7 @@ double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
     constexpr int n = 4, rhs = 1;
     constexpr double failed = std::numeric_limits<double>::infinity();
     x = {};
-    Block current = evaluate(x);
+    ShapeBlock current = evaluate(x);
     for (int iter = 0;; ++iter)
     {
         const double norm = residual(current);
@@ -153,7 +153,7 @@ double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
             Shape trial{};
             for (int d = 0; d < n; ++d)
                 trial[d] = x[d] - scale * step[d];
-            const Block next = evaluate(trial);
+            const ShapeBlock next = evaluate(trial);
             if (next.energy < current.energy - 1e-4 * scale * descent ||
                 (next.energy <= current.energy + noise && residual(next) < norm))
             {
@@ -239,7 +239,7 @@ void AsphericalIon::launch(const LaunchContext& ctx)
             continue;
         }
         total += relax(trial_[i], tol_, max_iter_, [&](const Shape& x) {
-            Block block = self_block(x, shape_);
+            ShapeBlock block = self_block(x, shape_);
             pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
                 if (!(r2 > 0))
                 {
