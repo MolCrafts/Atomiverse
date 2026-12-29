@@ -423,13 +423,18 @@ void bind_semiempirical(nb::module_& m)
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
-                            "(default) or lattice Γ Ewald "
-                            "DampXH and call set_hubbard_derivatives. Pass the "
+                            "(default) or lattice Γ Ewald and call set_hubbard_derivatives. "
+                            "Both use hydrogen damping with exponent 4.0 by default. "
+                            "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
                             "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic Γ lattice. MioSketch is always a lattice.")
+        .def("set_hydrogen_damping", &DFTB3::set_hydrogen_damping, nb::arg("exponent").none(),
+             "Set a finite positive exponent for 3ob X-H and H-H screening (default 4.0) in clusters or lattices. "
+             "Pass None to keep full third order without damping. MioSketch accepts only None.")
+        .def_prop_ro("hydrogen_damping", &DFTB3::hydrogen_damping, "Dimensionless damping exponent or None.")
         .def("set_hubbard_derivatives", &DFTB3::set_hubbard_derivatives, nb::arg("derivatives_ha"),
              "Set the Hubbard derivatives by atomic number [Ha]. Every element of the "
              "frame needs one; k3obHubbardDerivsHa is the published 3ob table.")
