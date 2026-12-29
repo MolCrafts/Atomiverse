@@ -86,11 +86,53 @@ Q = \Bigl(A^{-1} - \frac{A^{-1}ee^{\mathsf T}A^{-1}}{e^{\mathsf T}A^{-1}e}\Bigr)
 so \(\sum_i Q_i = 0\). The default solver is a dense Cholesky factorization;
 residual and group totals are diagnostics on the component.
 
-**One-argument constructor.** \(A\) and \(b\) use **real-space 2D \(xy\) Gaussian
-lattice images** with half-range `xy_image_range()` (0 = primary cell /
-min-image). The truncated image sum
-converges to the 2D-periodic elastance only as \(O(1/R)\), so each section
-states the image range it runs and how far that sits from the reference.
+## Finite xy image sum
+
+With `ConstPotBO(eta)`, the default \(R=0\) uses the minimum image.
+For an orthorhombic cell, `set_xy_image_range(R)` with \(R>0\) sums
+\(-R\le n_x,n_y\le R\) in both \(A\) and \(b\), including each noncentral
+self image once. There are \((2R+1)^2\) cells and no copies along z.
+Read the current half-range from `bo.xy_image_range`. Negative values raise
+`ValueError`. The four-argument Ewald solver below accepts only zero,
+which leaves its periodic sum unchanged.
+
+This example solves for two stationary plates at a bias of 1 V. The zero
+field supplies an evaluator without adding an external force.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.from_lengths_tilts([6, 6, 40], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.zeros(2))
+atoms.insert("x", np.array([3.0, 3.0]))
+atoms.insert("y", np.array([3.0, 3.0]))
+atoms.insert("z", np.array([18.0, 22.0]))
+frame["atoms"] = atoms
+atv.units.annotate(frame, "metal")
+
+bo = atv.md.ConstPotBO(0.35)
+bo.add_electrode(1, 0.0)
+bo.add_electrode(2, 1.0, 0.65)
+bo.set_xy_image_range(2)
+sim = atv.md.MD(units="metal")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.1))
+sim.set_evaluator(atv.md.FixEfield(0, 0, 0))
+sim.set_observer(bo)
+sim.run(frame, 0)
+print(bo.xy_image_range, bo.total_charge(1))  # 2, about 0.095714 e
+```
+
+For these two sites in vacuum, neutrality gives
+\(Q_2=-Q_1=(\Psi_2-\Psi_1)/(A_{11}+A_{22}-2A_{12})\).
+The printed charge is for 25 cells. Check convergence by increasing \(R\)
+at fixed geometry. The neutral capacitor response converges only as
+\(O(1/R)\), while the cost per site pair grows as \(O(R^2)\).
 
 ## Open-z Ewald cell
 

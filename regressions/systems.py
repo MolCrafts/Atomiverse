@@ -119,6 +119,18 @@ def three_atoms() -> System:
     return System(np.full(3, 18), np.array([[4.1, 4.9, 5.2], [6.0, 5.1, 5.0], [7.8, 5.0, 4.8]]), np.eye(3) * 20, "lj")
 
 
+def electrode_plates() -> System:
+    """One carbon site per plate, with distinct types for the applied potentials."""
+    return System(
+        np.array([6, 6]),
+        np.array([[6.0, 6.0, 18.0], [6.0, 6.0, 22.0]]),
+        np.diag([12.0, 12.0, 40.0]),
+        "metal",
+        types=np.array([1, 2]),
+        columns={"charge": np.zeros(2)},
+    )
+
+
 def argon_crystal() -> System:
     xyz = _lattice(4, _FCC) * 5.3
     return System(np.full(len(xyz), 18), xyz, np.eye(3) * 4 * 5.3, "metal")
