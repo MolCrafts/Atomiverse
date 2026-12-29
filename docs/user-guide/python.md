@@ -4087,7 +4087,7 @@ The minimum-image distance `r` joins two atoms identified by distinct tags.
 Provide a finite positive `atoms.mass` for every atom, including those outside
 the selected pair. If a tag or mass is missing, correct the Frame and retry
 the first call on the same ladder.
-Supply at least two positive spring constants with different adjacent values.
+Supply at least two distinct positive spring constants.
 In `metal` units the center is in Å, stiffnesses in eV/Å², temperature in K
 and both the timestep and CSVR coupling time in ps.
 
@@ -4123,15 +4123,87 @@ ladder.run(frame, n_exchanges=2)
 print(ladder.exchange_accepts(), ladder.exchange_attempts(), frame.meta["energy"])
 ```
 
-Each call starts with even pairs such as (0, 1) and (2, 3), then alternates
-with odd pairs such as (1, 2). Counters accumulate across calls. The Frame receives
-slot zero's coordinates in input tag order and its potential energy under
-`lambdas[0]`, including after a swap. The virial describes the final coordinates.
-The kinetic energy and kinetic tensor use the final velocities after CSVR,
-even when slot zero rejects a swap or sits out the last round.
-The bath keeps its accumulated heat, so `conserved` equals `energy + kinetic + thermostat_energy`.
-Replica velocities stay internal.
-Continue on that unchanged Frame or construct a new ladder for new inputs.
+For three or more slots the first round proposes (0, 1), (2, 3), … and
+the next proposes (1, 2), (3, 4), …. The parity continues across calls.
+For a two-slot ladder each call proposes (0, 1) on its first, third and
+subsequent odd-numbered rounds. Counters accumulate across calls. The Frame
+receives slot zero's coordinates, images and forces in input tag order and
+its potential energy under `lambdas[0]`, including after a swap.
+The virial describes the final coordinates. The kinetic energy and kinetic
+tensor use the final velocities after CSVR, even when slot zero rejects a
+swap or sits out the last round. The bath keeps its accumulated heat, so
+`conserved` equals `energy + kinetic + thermostat_energy`. Replica velocities
+stay internal. Continue on that unchanged Frame or construct a new ladder
+for new inputs.
+
+### Soft-core coupling ladder
+
+Omit the spring tags and center to vary the dimensionless coupling of a
+single LJSoft pair potential. Build with the path, MD, potentials, neighbor
+and evaluate modules. Configure the ladder before its first run. The pair
+supplies coefficients only, so leave `lambda_` at 1. Use distinct couplings
+in $[0,1]$ and a positive power $p$ ($p \ge 1$ at the hard endpoint).
+Register a neighbor list covering the raw cutoff. Bonded neighbors also
+participate in LJ. For a bonded system supply harmonic tables indexed by
+the raw bond type, including row zero. Other bonded terms are unsupported.
+
+This example uses reduced LJ units ($k_B=1$). For `metal`, use eV for
+$\epsilon$, Å for all lengths, eV/Å² for $K$, K for temperature and ps
+for both times.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([73, 11], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+for axis, delta in zip("xyz", [0.54, 0.72, 0.0]):
+    atoms.insert(axis, np.array([4.0 + delta, 4.0]))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 0)]:
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+h = atv.path.HRemd([0.2, 0.6, 1.0], 1.0, 0.002, 3, 11, 0.1, units="lj")
+h.set_evaluator(atv.potentials.pair.LJSoft(1.0, 1.0, 3.0, alpha=0.5, p=2))
+h.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.1]))
+h.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
+h.run(frame, 3)
+print(h.assignment, [d.accepted for d in h.trace])
+x, y = h.replica(0), h.replica(1)
+decision = h.attempt(x, y, left=0, draw=0.5)
+print(decision.probability, x.meta["energy_pair"], x.meta["energy_bond"])
+```
+
+For minimum-image distance $r < r_c$, let
+$t=\sigma^6/[r^6+\alpha\sigma^6(1-\lambda)^p]$ and $c=(\sigma/r_c)^6$.
+The pair contributes $4\epsilon\lambda(t^2-t-c^2+c)$ and vanishes outside
+the cutoff. Each stored bond adds $K(r-r_0)^2$ at every coupling.
+
+For configurations $x,y$ at adjacent slots $i,j$, the four decision fields
+`ui_x`, `uj_y`, `ui_y`, `uj_x` give the two local and two proposed potentials
+in run units. The log ratio is
+$[U_i(x)+U_j(y)-U_i(y)-U_j(x)]/(k_BT)$. The common bond terms cancel
+before the difference is formed. A swap occurs when `draw` is strictly below
+`probability = exp(min(0, log_ratio))`. Positions, image counters and
+unscaled velocities move by tag. Couplings, topology and baths stay in
+their slots. `trace` holds only the latest call's decisions, with zero-based
+`left` and `right` indices. `assignment` gives the initial walker index at
+each slot.
+
+`replica(index)` returns a detached snapshot including velocities in the
+caller's units and row order. For `attempt`, supply two distinct detached
+Frames in **run units** with matching tags, species, masses, typed bond graph
+and box. Rows may differ in order. The draw must lie in $[0,1)$. Replay writes
+the selected configurations, forces, potential components and configurational
+virial (`stress` in xx, yy, zz, xy, xz, yz order) to both Frames even on
+rejection. It leaves the ladder, RNG, trace and counters unchanged.
 
 ## Free and trapped ring polymers
 

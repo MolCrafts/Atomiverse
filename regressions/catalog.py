@@ -371,6 +371,29 @@ def fixed_band(method):
     return solve
 
 
+def _hremd_system():
+    return System(
+        np.full(2, 18),
+        np.array([[4.0, 4.0, 4.0], [6.2, 6.7, 4.8]]),
+        np.eye(3) * 20,
+        "metal",
+        topology={"bonds": [[0, 1]]},
+    )
+
+
+def _hremd_soft(frame, _want):
+    """Follow the displaced walker from the right slot into the left on a guaranteed swap."""
+    h = atv.path.HRemd([0.6, 1.0], 120.0, 0.001, 5, 11, 0.1, units="metal")
+    h.set_evaluator(atv.potentials.pair.LJSoft(0.0104, 3.4, 8.5, p=2))
+    h.set_evaluator(atv.potentials.bond.Harmonic([0, 0.2], [0, 3.64]))
+    h.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
+    incoming = frame.copy()
+    other = _hremd_system().moved(np.array([[0.0, 0.0, 0.0], [0.5, 0.5, 0.0]])).frame()
+    assert h.attempt(other, incoming, 0, 0.0).accepted
+    frame["atoms"] = other["atoms"]
+    frame.meta["energy"] = other.meta["energy"]
+
+
 def switching_work(frame, _want):
     """At fixed geometry U(0) = 0, so work and the final potential share all derivatives."""
     window = atv.perturbation.SoftCorePerturbation(
@@ -406,6 +429,7 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 METHODS = [
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
+    Method("hremd-soft", _hremd_system, _hremd_soft, frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD", *_PAIRS, "ATV_BUILD_EVALUATE")),
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.
