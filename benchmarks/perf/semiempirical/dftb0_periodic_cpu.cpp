@@ -37,11 +37,12 @@ ATV_PERF_CASE(s, {"semiempirical.dftb0-periodic-cpu",
         {
             const int cell = i / 8;
             const auto& site = fcc[i % 4];
-            const double shift = (i % 8) / 4 * .25;
+            const double shift = i % 8 < 4 ? 0. : .25;
+            const int ix = cell / (edge * edge);
             frame.span(ATV::kAtom_atomic_number)[i] = 6;
             frame.span(ATV::kAtom_tag)[i] = i + 1;
             frame.span(ATV::kAtom_mass)[i] = 12.011;
-            frame.span(ATV::kAtom_x)[i] = a * (cell / (edge * edge) + site[0] + shift);
+            frame.span(ATV::kAtom_x)[i] = a * (ix + site[0] + shift);
             frame.span(ATV::kAtom_y)[i] = a * (cell / edge % edge + site[1] + shift);
             frame.span(ATV::kAtom_z)[i] = a * (cell % edge + site[2] + shift);
         }
