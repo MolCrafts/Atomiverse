@@ -682,6 +682,56 @@ The Python properties `wang_landau_current_bin` (zero-based),
 `wang_landau_refinements` and `wang_landau_log_factor` track progress.
 The histogram and log density properties return independent copies.
 
+## Translating and rotating a molecule
+
+A bond that crosses a periodic face can place the two halves of a molecule
+on opposite sides of the box. The rigid movers follow minimum-image bonds
+from one site to the next before computing the mass center. A whole molecule
+may span more than half a box. A ring must close in the unfolded coordinates.
+
+This example mixes equal numbers of translation and rotation proposals
+on average. The dimer starts across the x boundary. Its only energy term
+is a spring at its rest length, so every rigid trial should be accepted.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.5, 0.5]))
+atoms.insert("y", np.array([4.0, 4.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+atoms.insert("mass", np.array([1.0, 3.0]))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0], dtype=np.uint32))
+bonds.insert("atomj", np.array([1], dtype=np.uint32))
+bonds.insert("type_id", np.array([0], dtype=np.uint32))
+frame["bonds"] = bonds
+
+mc = atv.montecarlo
+chain = mc.MC(1.0, 23, units="lj")
+moves = mc.MoveSelector().add(mc.RigidTranslateMove(delta=0.3), 1)
+moves.add(mc.RigidRotateMove(max_angle=np.pi / 4), 1)
+chain.set_mover(moves)
+chain.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+chain.run(frame, 100)
+assert chain.accepts("displace") == 100
+```
+
+The first molecule's center is at $x=10.25$ in the unfolded image.
+Each rotation uses a unit axis drawn isotropically and an angle uniform
+in $[-\alpha,\alpha]$. Negating the angle or the common translation
+inverts the proposal. Both preserve volume in configuration space.
+The component probabilities and fixed move weights cancel in the reverse
+ratio, so the NVT acceptance probability is $\min(1,\exp(-\Delta U/k_BT))$.
+For intermolecular interactions, register a neighbor list and configure
+the pair evaluator's bonded exclusions as required by the force field.
+
 ## Mixing polymer moves
 
 Pass one `MoveSelector` to `set_mover`. Each `add(mover, weight)` gives a
