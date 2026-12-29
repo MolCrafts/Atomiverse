@@ -164,83 +164,132 @@ Supercell supercell_model()
     return model;
 }
 
+constexpr std::array kTileGrids{std::array{6, 6, 6}, std::array{8, 8, 8}, std::array{16, 16, 8},
+                                std::array{15, 15, 15}};
+constexpr double kTileLength = 5.0;
+const double kTileNorm = 1.0 / (kTileLength * std::sqrt(kTileLength));
+
 /// In a cubic cell of side L, the normalized first harmonic paired with
-/// the constant orbital has V = 4π / (L³ |2π/L|²). A running wave has
-/// zero MP2 self-pair integral because the two momenta do not sum to zero.
+/// the constant orbital has V = 4π / (L³ |2π/L|²).
+constexpr double kHarmonicIntegral = 1.0 / (std::numbers::pi * kTileLength);
+
 template <class T>
-void check_grid_tiles()
+CorrelationOrbitals<T> harmonic_model(const std::array<int, 3>& dims)
 {
-    constexpr double length = 5.0;
-    const double norm = 1.0 / (length * std::sqrt(length));
-    constexpr double v = 1.0 / (std::numbers::pi * length);
-    const double omega = std::sqrt(1.0 + 4.0 * v);
-    for (const auto dims : {std::array{6, 6, 6}, std::array{8, 8, 8}, std::array{16, 16, 8}, std::array{15, 15, 15}})
+    CorrelationOrbitals<T> model;
+    model.k_frac = {{0.0, 0.0, 0.0}};
+    for (int d = 0; d < 3; ++d)
     {
-        SCOPED_TRACE(::testing::PrintToString(dims));
-        CorrelationOrbitals<T> model;
-        model.k_frac = {{0.0, 0.0, 0.0}};
-        for (int d = 0; d < 3; ++d)
+        model.grid.n[d] = dims[d];
+        model.grid.L[d] = kTileLength;
+    }
+    auto& channel = model.channels.emplace_back();
+    channel.n_occ = 1;
+    channel.n_virt = 1;
+    channel.energies = {{-0.5, 0.5}};
+    auto& values = channel.values.emplace_back(model.grid.npts(), kTileNorm);
+    for (long g = 0; g < model.grid.npts(); ++g)
+    {
+        double r[3];
+        model.grid.point(g, r);
+        const double angle = 2.0 * std::numbers::pi * r[0] / kTileLength;
+        if constexpr (std::is_same_v<T, double>)
         {
-            model.grid.n[d] = dims[d];
-            model.grid.L[d] = length;
+            values.push_back(kTileNorm * std::numbers::sqrt2 * std::cos(angle));
         }
-        auto& channel = model.channels.emplace_back();
-        channel.n_occ = 1;
-        channel.n_virt = 1;
-        channel.energies = {{-0.5, 0.5}};
-        auto& values = channel.values.emplace_back(model.grid.npts(), norm);
+        else
+        {
+            values.push_back(std::polar(kTileNorm, angle + 0.37));
+        }
+    }
+    return model;
+}
+
+/// A short second ket panel and a rectangular 35 by 6 spin block.
+template <class T>
+CorrelationOrbitals<T> spin_panel_model(const std::array<int, 3>& dims)
+{
+    auto model = harmonic_model<T>(dims);
+    auto& channel = model.channels.front();
+    auto& values = channel.values.front();
+    channel.n_occ = 2;
+    channel.n_virt = 3;
+    for (int p = 2; p < 12; ++p)
+    {
+        channel.energies[0].push_back(0.5 + 0.1 * p);
         for (long g = 0; g < model.grid.npts(); ++g)
         {
-            double r[3];
-            model.grid.point(g, r);
-            const double angle = 2.0 * std::numbers::pi * r[0] / length;
+            const double angle = (0.013 * p + 0.01) * g;
             if constexpr (std::is_same_v<T, double>)
             {
-                values.push_back(norm * std::numbers::sqrt2 * std::cos(angle));
+                values.push_back(kTileNorm * std::cos(angle));
             }
             else
             {
-                values.push_back(std::polar(norm, angle + 0.37));
+                values.push_back(std::polar(kTileNorm, angle + p));
             }
         }
+    }
+    auto& beta = model.channels.emplace_back(channel);
+    beta.n_occ = 5;
+    beta.n_virt = 7;
+    return model;
+}
+
+template <class T>
+void check_rpa_harmonic()
+{
+    const double omega = std::sqrt(1.0 + 4.0 * kHarmonicIntegral);
+    for (const auto& dims : kTileGrids)
+    {
+        SCOPED_TRACE(::testing::PrintToString(dims));
+        const auto model = harmonic_model<T>(dims);
         const auto rpa = rpa_energy(model, PairAssembly::stored);
         ASSERT_EQ(rpa.excitations.size(), 1U);
         EXPECT_NEAR(rpa.excitations.front(), omega, 1e-12);
-        EXPECT_NEAR(rpa.trace, 1.0 + 2.0 * v, 1e-12);
-        EXPECT_NEAR(rpa.correlation, 0.5 * (omega - 1.0 - 2.0 * v), 1e-12);
+        EXPECT_NEAR(rpa.trace, 1.0 + 2.0 * kHarmonicIntegral, 1e-12);
+        EXPECT_NEAR(rpa.correlation, 0.5 * (omega - 1.0 - 2.0 * kHarmonicIntegral), 1e-12);
+    }
+}
+
+/// A running wave has zero MP2 self-pair integral because the momenta do not sum to zero.
+template <class T>
+void check_mp2_harmonic()
+{
+    for (const auto& dims : kTileGrids)
+    {
+        SCOPED_TRACE(::testing::PrintToString(dims));
+        const auto model = harmonic_model<T>(dims);
         const auto mp2 = mp2_energies(model, PairAssembly::stored);
-        const double expected = std::is_same_v<T, double> ? -v * v / 2.0 : 0.0;
+        const double expected = std::is_same_v<T, double> ? -kHarmonicIntegral * kHarmonicIntegral / 2.0 : 0.0;
         EXPECT_NEAR(mp2.opposite_spin, expected, 1e-12);
         EXPECT_EQ(mp2.same_spin, 0.0);
+    }
+}
 
-        // A short second ket panel and a rectangular 35 by 6 spin block.
-        channel.n_occ = 2;
-        channel.n_virt = 3;
-        for (int p = 2; p < 12; ++p)
-        {
-            channel.energies[0].push_back(0.5 + 0.1 * p);
-            for (long g = 0; g < model.grid.npts(); ++g)
-            {
-                const double angle = (0.013 * p + 0.01) * g;
-                if constexpr (std::is_same_v<T, double>)
-                {
-                    values.push_back(norm * std::cos(angle));
-                }
-                else
-                {
-                    values.push_back(std::polar(norm, angle + p));
-                }
-            }
-        }
-        auto& beta = model.channels.emplace_back(channel);
-        beta.n_occ = 5;
-        beta.n_virt = 7;
+template <class T>
+void check_mp2_panels()
+{
+    for (const auto& dims : kTileGrids)
+    {
+        SCOPED_TRACE(::testing::PrintToString(dims));
+        const auto model = spin_panel_model<T>(dims);
         const auto stored = mp2_energies(model, PairAssembly::stored);
         const auto direct = mp2_energies(model, PairAssembly::direct);
         EXPECT_LT(direct.opposite_spin, 0.0);
         EXPECT_LT(direct.same_spin, 0.0);
         EXPECT_NEAR(stored.opposite_spin, direct.opposite_spin, 1e-10);
         EXPECT_NEAR(stored.same_spin, direct.same_spin, 1e-10);
+    }
+}
+
+template <class T>
+void check_rpa_panels()
+{
+    for (const auto& dims : kTileGrids)
+    {
+        SCOPED_TRACE(::testing::PrintToString(dims));
+        const auto model = spin_panel_model<T>(dims);
         const auto assembled = rpa_energy(model, PairAssembly::stored);
         const auto reference = rpa_energy(model, PairAssembly::direct);
         EXPECT_NEAR(assembled.correlation, reference.correlation, 1e-10);
@@ -444,8 +493,17 @@ TEST(Correlation, StoredAndDirectAssemblyAgree)
     }
 }
 
-TEST(Correlation, StoredAssemblyIntegratesRealGridTiles) { check_grid_tiles<double>(); }
-TEST(Correlation, StoredAssemblyIntegratesComplexGridTiles) { check_grid_tiles<Cplx>(); }
+TEST(Correlation, RpaEnergyMatchesHarmonicOnRealGridTiles) { check_rpa_harmonic<double>(); }
+TEST(Correlation, RpaEnergyMatchesHarmonicOnComplexGridTiles) { check_rpa_harmonic<Cplx>(); }
+
+TEST(Correlation, Mp2EnergiesMatchHarmonicOnRealGridTiles) { check_mp2_harmonic<double>(); }
+TEST(Correlation, Mp2EnergiesMatchHarmonicOnComplexGridTiles) { check_mp2_harmonic<Cplx>(); }
+
+TEST(Correlation, Mp2EnergiesMatchDirectOnRealGridTiles) { check_mp2_panels<double>(); }
+TEST(Correlation, Mp2EnergiesMatchDirectOnComplexGridTiles) { check_mp2_panels<Cplx>(); }
+
+TEST(Correlation, RpaEnergyMatchesDirectOnRealGridTiles) { check_rpa_panels<double>(); }
+TEST(Correlation, RpaEnergyMatchesDirectOnComplexGridTiles) { check_rpa_panels<Cplx>(); }
 
 TEST(Correlation, RpaEnergyRejectsOversizedStoredGrid)
 {
