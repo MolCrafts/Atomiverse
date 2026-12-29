@@ -20,6 +20,7 @@ from systems import (
     branched_chain,
     chain,
     charged_chain,
+    hydrogen,
     hydrogen_cell,
     polar_water,
     salt,
@@ -146,6 +147,16 @@ def dftb2(boundary: str):
 
 def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
+
+
+def _casci_root(frame):
+    return (
+        atv.scf.CASCI(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame, 2, 2, n_states=2).root_energies[1] * HARTREE
+    )
+
+
+def _fci_root(frame):
+    return atv.scf.FCI(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame, n_states=2).root_energies[1] * HARTREE
 
 
 def _vv10(frame):
@@ -339,6 +350,8 @@ METHODS = [
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
+    Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),

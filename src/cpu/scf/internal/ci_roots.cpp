@@ -33,18 +33,22 @@ Spectrum lowest(const Matrix& h, int count)
     const int n = static_cast<int>(h.shape(0));
     if (n == 0)
         return {};
-    const int first = 1, lw = 64 * n, liw = 10 * n;
+    const int first = 1;
+    const int lw = 64 * n;
+    const int liw = 10 * n;
     const double zero = 0;
     std::vector<double> work(lw);
-    std::vector<int> iwork(liw), support(2 * n);
+    std::vector<int> iwork(liw);
+    std::vector<int> support(2 * h.shape(0));
     Spectrum result;
     result.values.resize(n);
     int last = std::min(n, count + 1);
     for (;;)
     {
         auto copy = h;
-        result.vectors.resize(n * last);
-        int found = 0, info = 0;
+        result.vectors.resize(h.shape(0) * last);
+        int found = 0;
+        int info = 0;
         dsyevr_("V", "I", "L", &n, copy.data(), &n, &zero, &zero, &first, &last, &zero, &found, result.values.data(),
                 result.vectors.data(), &n, support.data(), work.data(), &lw, iwork.data(), &liw, &info);
         if (info != 0 || found != last ||
@@ -67,8 +71,10 @@ Spectrum parity_block(const Matrix& h, int strings, int parity, int count)
     const int d = strings * strings;
     std::vector<std::pair<int, int>> pairs;
     for (int i = 0; i < strings; ++i)
-        for (int j = i + (parity < 0); j < strings; ++j)
+    {
+        for (int j = i + (parity < 0 ? 1 : 0); j < strings; ++j)
             pairs.emplace_back(i * strings + j, j * strings + i);
+    }
     const auto n = pairs.size();
     auto block = Matrix::from_shape({n, n});
     for (std::size_t i = 0; i < n; ++i)
@@ -79,9 +85,13 @@ Spectrum parity_block(const Matrix& h, int strings, int parity, int count)
             const auto [u, v] = pairs[j];
             double element = h(a, u);
             if (a != b && u != v)
+            {
                 element += parity * h(a, v);
+            }
             else if (a != b || u != v)
+            {
                 element *= std::numbers::sqrt2;
+            }
             block(i, j) = block(j, i) = element;
         }
     }
@@ -106,7 +116,8 @@ Spectrum balanced_spectrum(const Matrix& h, int strings, int count)
     const auto even = parity_block(h, strings, 1, count);
     const auto odd = parity_block(h, strings, -1, count);
     const auto d = h.shape(0);
-    std::size_t i = 0, j = 0;
+    std::size_t i = 0;
+    std::size_t j = 0;
     Spectrum merged;
     while (i < even.values.size() || j < odd.values.size())
     {
@@ -133,7 +144,8 @@ std::vector<double> spin_action(const Spectrum& roots, const std::vector<std::ui
         return action;
     const auto plus = enumerate_strings(orbitals, occupied + 1);
     const auto minus = enumerate_strings(orbitals, occupied - 1);
-    std::vector<std::size_t> alpha(1U << orbitals), beta(1U << orbitals);
+    std::vector<std::size_t> alpha(1U << orbitals);
+    std::vector<std::size_t> beta(1U << orbitals);
     for (std::size_t i = 0; i < plus.size(); ++i)
         alpha[plus[i]] = i;
     for (std::size_t i = 0; i < minus.size(); ++i)
@@ -147,7 +159,8 @@ std::vector<double> spin_action(const Spectrum& roots, const std::vector<std::ui
     const auto d = strings.size() * strings.size();
     for (std::size_t i = 0; i < d; ++i)
     {
-        const auto a = strings[i / strings.size()], b = strings[i % strings.size()];
+        const auto a = strings[i / strings.size()];
+        const auto b = strings[i % strings.size()];
         for (int p : occ_list(b & ~a))
         {
             const auto bit = std::uint64_t{1} << p;
@@ -160,7 +173,7 @@ std::vector<double> spin_action(const Spectrum& roots, const std::vector<std::ui
     std::vector<double> raised(plus.size() * minus.size());
     for (std::size_t r = 0; r < roots.values.size(); ++r)
     {
-        std::fill(raised.begin(), raised.end(), 0.);
+        std::ranges::fill(raised, 0.);
         for (auto link : links)
             raised[link.destination] += link.sign * roots.vectors[r * d + link.source];
         for (auto link : links)
@@ -182,15 +195,15 @@ void resolve_spin(Spectrum& roots, std::vector<double>& spin, int d)
             continue;
         const auto size = static_cast<std::size_t>(k);
         auto projected = Matrix::from_shape({size, size});
-        auto* c = roots.vectors.data() + start * d;
-        auto* sc = spin.data() + start * d;
+        auto* c = roots.vectors.data() + static_cast<std::size_t>(start) * d;
+        auto* sc = spin.data() + static_cast<std::size_t>(start) * d;
         gemm('T', 'N', k, k, d, 1., c, d, sc, d, 0., projected.data(), k);
         const auto rotation = lowest(projected, k);
-        std::vector<double> rotated(k * d);
+        std::vector<double> rotated(size * d);
         for (double* columns : {c, sc})
         {
             gemm('N', 'N', d, k, k, 1., columns, d, rotation.vectors.data(), k, 0., rotated.data(), d);
-            std::copy(rotated.begin(), rotated.end(), columns);
+            std::ranges::copy(rotated, columns);
         }
     }
 }
@@ -214,17 +227,21 @@ int multiplicity(const double* c, const double* sc, int d)
 
 double check_roots(const Matrix& h, const Spectrum& roots)
 {
-    const int d = static_cast<int>(h.shape(0)), k = static_cast<int>(roots.values.size());
+    const int d = static_cast<int>(h.shape(0));
+    const int k = static_cast<int>(roots.values.size());
     const auto* c = roots.vectors.data();
-    std::vector<double> hc(d * k), gram(k * k);
+    std::vector<double> hc(roots.vectors.size());
+    std::vector<double> gram(roots.values.size() * k);
     gemm('N', 'N', d, k, d, 1., h.data(), d, c, d, 0., hc.data(), d);
     gemm('T', 'N', k, k, d, 1., c, d, c, d, 0., gram.data(), k);
     double ground = 0.;
     for (int r = 0; r < k; ++r)
     {
         for (int j = 0; j <= r; ++j)
-            if (!(std::abs(gram[r * k + j] - (r == j)) <= 1e-10))
+        {
+            if (!(std::abs(gram[r * k + j] - (r == j ? 1. : 0.)) <= 1e-10))
                 throw std::runtime_error("CI: roots are not orthonormal");
+        }
         double residual = 0.;
         for (int i = r * d; i < (r + 1) * d; ++i)
         {
@@ -255,11 +272,15 @@ CiSolution dense_ci_solve(const Matrix& h, const xt::xtensor<double, 4>& g, doub
         throw std::logic_error("CI: incomplete determinant sector");
     // Each normalized column has these populations because every determinant does.
     for (auto a : sol.alphas)
+    {
         if (std::popcount(a) != n_alpha)
             throw std::logic_error("CI: invalid alpha population");
+    }
     for (auto b : sol.betas)
+    {
         if (std::popcount(b) != n_beta)
             throw std::logic_error("CI: invalid beta population");
+    }
     const auto matrix = ci_matrix(sol.alphas, sol.betas, h, g, 0.);
     auto eigen = n_alpha == n_beta ? balanced_spectrum(matrix, static_cast<int>(sol.alphas.size()), n_states)
                                    : lowest(matrix, 1);
@@ -271,7 +292,8 @@ CiSolution dense_ci_solve(const Matrix& h, const xt::xtensor<double, 4>& g, doub
         roots->energies.resize(n_states);
         for (int r = 0; r < n_states; ++r)
         {
-            roots->multiplicities[r] = multiplicity(eigen.vectors.data() + r * d, spin.data() + r * d, d);
+            const auto offset = static_cast<std::size_t>(r) * d;
+            roots->multiplicities[r] = multiplicity(eigen.vectors.data() + offset, spin.data() + offset, d);
             roots->energies[r] = eigen.values[r] + v_shift;
         }
     }

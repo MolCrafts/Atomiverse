@@ -150,17 +150,24 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
         const auto density = linalg::build_density_matrix(det.coefficients(Spin::alpha), ncore, n);
         if (ints.ERI.size() == 0)
         {
-            RealMatrix coulomb, exchange;
+            RealMatrix coulomb;
+            RealMatrix exchange;
             cached_jk->compute(density, coulomb, exchange);
             inactive += 2.0 * coulomb - exchange;
         }
         else
         {
             for (int i = 0; i < n; ++i)
+            {
                 for (int j = 0; j < n; ++j)
+                {
                     for (int k = 0; k < n; ++k)
+                    {
                         for (int l = 0; l < n; ++l)
                             inactive(i, j) += density(k, l) * (2.0 * ints.ERI(i, j, k, l) - ints.ERI(i, k, j, l));
+                    }
+                }
+            }
         }
         e_core += xt::sum(density * (ints.Hcore + inactive))();
     }
