@@ -1276,6 +1276,14 @@ void bind_potentials(nb::module_& m)
             "Construct with force constants K [energy/rad^2] and equilibrium "
             "angles chi0 [rad] per improper type.");
 
+    nb::class_<cpu::ImproperInversionHarmonic, cpu::Component>(
+        m, "ImproperInversionHarmonic",
+        "K times the mean squared deviation of three unsigned elevations about the first atom. "
+        "Supply K [energy/rad²] and omega0 [rad] by zero-based improper type.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("omega0"))
+        .def_prop_ro("K", &cpu::ImproperInversionHarmonic::K)
+        .def_prop_ro("omega0", &cpu::ImproperInversionHarmonic::omega0);
+
     auto damped = [&]<class Pair>(const char* name, const char* doc) {
         nb::class_<ATV::python::DampedParams<Pair>>(m, name, doc)
             .def(nb::init<double, double, double, double, double, std::optional<double>>(), nb::arg("alpha"),

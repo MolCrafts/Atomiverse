@@ -24,7 +24,10 @@ Harmonic = _cpp.ImproperHarmonic
 #: not carried by the MPI task wire.
 Cvff = _cpp.ImproperCvff
 
-__all__ = ["Cvff", "Harmonic"]
+#: Mean of three harmonic inversion energies about the first atom.
+InversionHarmonic = _cpp.ImproperInversionHarmonic
+
+__all__ = ["Cvff", "Harmonic", "InversionHarmonic"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2
