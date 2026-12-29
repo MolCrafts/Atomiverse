@@ -1,5 +1,13 @@
 include(GoogleTest)
 
+# CTest assigns properties by test name. In a mixed build a CPU test with
+# the same Suite.Case as a GPU test can inherit its cuda label. Keep the
+# native GPU names and the names in CPU-only builds stable.
+set(ATV_CPU_TEST_PREFIX)
+if(ATV_BUILD_GPU)
+    set(ATV_CPU_TEST_PREFIX TEST_PREFIX "cpu.")
+endif()
+
 # One OpenMP thread per unit test: the systems are tiny, and some tests compare
 # two runs bit for bit.
 set(ATV_TEST_OMP_THREADS 1 CACHE STRING "OMP_NUM_THREADS for single-process unit tests")
@@ -246,8 +254,13 @@ function(atv_unit_test file)
         set_target_properties(test_${name} PROPERTIES CXX_STANDARD 20 CUDA_SEPARABLE_COMPILATION ON)
         target_include_directories(test_${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${T_INCLUDES})
         target_compile_definitions(test_${name} PRIVATE ${T_DEFINES})
+        set(prefix ${ATV_CPU_TEST_PREFIX})
+        if(labels STREQUAL "cuda")
+            set(prefix)
+        endif()
         gtest_discover_tests(
             test_${name}
+            ${prefix}
             DISCOVERY_MODE PRE_TEST
             PROPERTIES
                 TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
@@ -307,12 +320,14 @@ if(_atv_serial_suites)
     list(JOIN _atv_serial_suites ":" _atv_serial_filter)
     gtest_discover_tests(
         atv_tests
+        ${ATV_CPU_TEST_PREFIX}
         DISCOVERY_MODE PRE_TEST
         TEST_FILTER "*-${_atv_serial_filter}"
         PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
     )
     gtest_discover_tests(
         atv_tests
+        ${ATV_CPU_TEST_PREFIX}
         DISCOVERY_MODE PRE_TEST
         TEST_FILTER "${_atv_serial_filter}"
         PROPERTIES RUN_SERIAL TRUE TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
@@ -320,6 +335,7 @@ if(_atv_serial_suites)
 else()
     gtest_discover_tests(
         atv_tests
+        ${ATV_CPU_TEST_PREFIX}
         DISCOVERY_MODE PRE_TEST
         PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
     )

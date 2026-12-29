@@ -31,7 +31,10 @@ Add one row; write no new file and no new check.
   system, the call and the principles that the method claims. All files that state
   these principles pick it up. Systems are in `systems.py`; use one that is there.
   `strain` names the strains a stress is tested with, `grid` what a real-space grid
-  adds to the errors.
+  adds to the errors. Use `_PAIRS` for force fields that set a neighbor list.
+  Keep each system factory deterministic. Force, symmetry, size and Hessian tests
+  share the read-only starting result for each method's default system in one pytest
+  session. Each displaced, rotated, permuted or doubled system gets a fresh calculation.
 - **Dynamics, samplers, energy ladders, Hessians:** a row in the list `ROWS` of the file.
   Conservation has one row for each *kind* of dynamics, not one for each method:
   `test_force.py` already shows that the forces of a method fit its energy.
