@@ -14,7 +14,7 @@ CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 | Steady heat conduction | ◐ | ○ | Exact for uniform heat flow in unit tests; no end-to-end pin |
 | Several materials in one mesh | ○ | ○ | |
 | Body forces, thermal strain | ○ | ○ | Node loads only |
-| Plasticity, large strain, contact | ○ | ○ | |
+| Plasticity, large strain, contact | ◐ | ○ | Small-strain associative J2 with linear isotropic hardening. Large strain and contact remain open. [evidence](../../python/tests/test_fem.py) |
 | Dynamics, vibration modes | ✓ | ○ | Verlet with lumped masses inside `ElasticSolid` only; no modes are discarded by `ElasticModes`, which retains all free rigid motions under the prescribed constraints. [evidence](../../python/tests/test_fem_modes.py) |
 | Stress and flux output | ○ | ○ | Only the unknowns are written back |
 

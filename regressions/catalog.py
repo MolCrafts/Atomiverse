@@ -823,6 +823,39 @@ def _tet4_nodal(frame, want):
         frame["atoms"]["fz"] = np.array([up, -up - um, um])
 
 
+def _j2_plasticity(frame, want):
+    """Differentiate one tensile plastic increment from the virgin state."""
+    fem = atv.finite_element
+    x = frame["atoms"]["x"]
+    strain = 0.001 * (x[2] - x[0])
+    element = fem.LinearTetrahedron()
+    nodes, elements, points = molpy.Block(), molpy.Block(), molpy.Block()
+    for axis, position in zip("xyz", element.nodes().T, strict=True):
+        nodes[axis] = position.copy()
+        nodes["u" + axis] = strain * position if axis == "x" else np.zeros(4)
+        nodes[f"u{axis}_held"] = ((position == 0) | (axis == "x")).astype(np.int32)
+        nodes[f"u{axis}_load"] = np.zeros(4)
+    elements["nodes"] = np.arange(4, dtype=np.uint64).reshape(1, 4)
+    for suffix in ("xx", "yy", "zz", "xy", "yz", "xz"):
+        points["plastic_" + suffix] = np.zeros(1)
+    points["equivalent_plastic_strain"] = np.zeros(1)
+    frame["nodes"], frame["elements"], frame["j2"] = nodes, elements, points
+    young, initial, hardening = 200000, 200, 20000
+    problem = fem.J2Plasticity(young, 0.3, initial, hardening)
+    problem.set_element(element)
+    problem.set_linear_solver(fem.BandCholesky())
+    problem.run(frame)
+    stress = frame["j2"]["stress_xx"][0]
+    alpha = frame["j2"]["equivalent_plastic_strain"][0]
+    # The minimized incremental potential includes dissipation Y Δα.
+    volume = 1 / 6
+    frame.meta["energy"] = volume * (stress**2 / (2 * young) + hardening * alpha**2 / 2 + initial * alpha)
+    if FORCE in want:
+        frame["atoms"]["fx"] = volume * stress * np.array([0.001, 0, -0.001])
+        frame["atoms"]["fy"] = np.zeros(3)
+        frame["atoms"]["fz"] = np.zeros(3)
+
+
 def _thin_shell(frame, want):
     """Minimize qᵀ K q / 2 − fᵀ q with f = P (R − R0) on a clamped strip."""
     fem = atv.finite_element
@@ -1466,6 +1499,7 @@ METHODS = [
     Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("sparse-cholesky", three_atoms, lambda frame, want: _enhanced_hex8(frame, want, atv.finite_element.SparseCholesky()), frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("euler-bernoulli-beam", three_atoms, _euler_bernoulli_beam, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
+    Method("j2-plasticity", three_atoms, _j2_plasticity, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("thin-shell", three_atoms, _thin_shell, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("electrode-xy-images", electrode_plates, _electrode_xy_images, frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),

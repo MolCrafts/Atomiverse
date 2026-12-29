@@ -562,6 +562,8 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/element.cpp
         src/cpu/finite_element/euler_bernoulli_beam.cpp
         src/cpu/finite_element/internal/enhanced_strain.cpp
+        src/cpu/finite_element/internal/j2_return.cpp
+        src/cpu/finite_element/j2_plasticity.cpp
         src/cpu/finite_element/weak_form.cpp
         src/cpu/finite_element/thin_shell.cpp
         src/cpu/finite_element/sparse_matrix.cpp

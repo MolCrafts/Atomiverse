@@ -66,6 +66,7 @@ The CUDA equivalents are `cuda::md::MD` (`cuda/dynamics/md.cuh`),
 ### Solve a finite-element problem
 
 - [`cpu::fem::StaticProblem`](finite-elements.md) joins the three parts and solves
+- [`cpu::fem::J2Plasticity`](finite-elements.md) equilibrates one small-strain load increment and commits point history
 - [`cpu::fem::ElasticModes`](finite-elements.md) returns angular frequencies and mass-normalized displacement modes
 - [`cpu::fem::Element`](finite-elements.md), [`WeakForm`](finite-elements.md) and
   [`LinearSolver`](finite-elements.md) are the interfaces to derive from

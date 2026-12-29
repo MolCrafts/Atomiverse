@@ -244,3 +244,151 @@ def test_hexahedron_stretches_and_narrows() -> None:
     strain = force / youngs
     for d, (axis, exact) in enumerate(zip("xyz", (strain, -poisson * strain, -poisson * strain), strict=True)):
         np.testing.assert_allclose(frame["nodes"][f"u{axis}"], exact * position[:, d], atol=1e-14)
+
+
+# Exact uniaxial stress law evaluated with Python 3.12.3 fractions.Fraction.
+# E=200000, ν=0.3, Y=200, H=20000 (MPa). For t=E(e-p) and virgin p=α=0,
+# d=max(0, |t|-Y-Hα)/(E+H), p+=sign(t)d, α+=d, σ=E(e-p), ey=-νσ/E-p/2.
+# Total axial and lateral microstrain, stress [MPa], signed axial plastic
+# microstrain and accumulated equivalent plastic microstrain.
+_J2_PATH = [
+    (500, -150, 100, 0, 0),
+    (1550, -565, 210, 500, 500),
+    (2100, -830, 220, 1000, 1000),
+    (3200, -1360, 240, 2000, 2000),
+    (2600, -1180, 120, 2000, 2000),
+    (2000, -1000, 0, 2000, 2000),
+    (2500, -1150, 100, 2000, 2000),
+    (3750, -1625, 250, 2500, 2500),
+    (4300, -1890, 260, 3000, 3000),
+    (3000, -1500, 0, 3000, 3000),
+    (1150, -845, -270, 2500, 3500),
+    (2500, -1250, 0, 2500, 3500),
+]
+_COMPONENTS = ("xx", "yy", "zz", "xy", "yz", "xz")
+
+
+def _plastic_cube(element):
+    frame = _pulled_cube(element, 1.0)
+    points = molpy.Block()
+    count = 6 * element.points_per_element
+    for name in _COMPONENTS:
+        points["plastic_" + name] = np.zeros(count)
+    points["equivalent_plastic_strain"] = np.zeros(count)
+    points["marker"] = np.arange(count, dtype=np.int32)
+    frame["j2"] = points
+    return frame
+
+
+def _plastic_problem(element, max_iter=30):
+    problem = fe.J2Plasticity(200000, 0.3, 200, 20000, max_iter=max_iter)
+    problem.set_element(element)
+    problem.set_linear_solver(fe.BandCholesky())
+    return problem
+
+
+def _free_residual(frame):
+    # Constant tetrahedral gradients from inversion of the nodal affine basis.
+    nodes = frame["nodes"]
+    xyz = np.column_stack([nodes[k] for k in "xyz"])
+    applied = np.column_stack([nodes[f"u{k}_load"] for k in "xyz"])
+    held = np.column_stack([nodes[f"u{k}_held"] for k in "xyz"])
+    imbalance = applied.copy()
+    for i, rows in enumerate(frame["elements"]["nodes"]):
+        basis = np.column_stack([np.ones(4), xyz[rows]])
+        gradients = np.linalg.inv(basis)[1:].T
+        xx, yy, zz, xy, yz, xz = (frame["j2"]["stress_" + name][i] for name in _COMPONENTS)
+        stress = np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
+        imbalance[rows] -= np.linalg.det(basis) / 6 * gradients @ stress
+    return np.linalg.norm(imbalance[held == 0]) / (np.linalg.norm(applied[held == 0]) or 200)
+
+
+def _check_pin(frame, pin):
+    ex, ey, sigma, p, alpha = pin
+    nodes, points = frame["nodes"], frame["j2"]
+    for axis, strain in zip("xyz", (ex, ey, ey), strict=True):
+        np.testing.assert_allclose(nodes["u" + axis], nodes[axis] * (strain * 1e-6), rtol=1e-8, atol=1e-15)
+    for name, plastic in zip(_COMPONENTS, (p, -p / 2, -p / 2, 0, 0, 0), strict=True):
+        expected = sigma if name == "xx" else 0
+        np.testing.assert_allclose(points["stress_" + name], expected, rtol=1e-8, atol=0 if expected else 1e-10)
+        np.testing.assert_allclose(points["plastic_" + name], plastic * 1e-6, rtol=1e-8, atol=0 if plastic else 1e-15)
+    np.testing.assert_allclose(points["equivalent_plastic_strain"], alpha * 1e-6, rtol=1e-8, atol=0 if alpha else 1e-15)
+    np.testing.assert_array_equal(points["marker"], np.arange(6))
+    assert _free_residual(frame) < 1e-10
+
+
+class TestJ2Plasticity:
+    @pytest.mark.parametrize("prescribed", [False, True])
+    def test_run_uniaxial_cycle(self, prescribed):
+        element = fe.LinearTetrahedron()
+        frame = _plastic_cube(element)
+        weights = frame["nodes"]["ux_load"].copy()
+        problem = _plastic_problem(element)
+        stresses = []
+        for i, pin in enumerate(_J2_PATH):
+            if i == 6:
+                frame = frame.copy()
+                problem = _plastic_problem(element)
+            nodes = frame["nodes"]
+            if prescribed:
+                nodes["ux_held"] = np.ones(8, dtype=np.int32)
+                nodes["ux"] = nodes["x"] * (pin[0] * 1e-6)
+                nodes["ux_load"] = np.zeros(8)
+            else:
+                nodes["ux_load"] = weights * pin[2]
+            assert problem.run(frame) < 1e-10
+            _check_pin(frame, pin)
+            stresses.append(frame["j2"]["stress_xx"][0])
+        # Secants with both ends on the same branch only.
+        for a, b, slope in [(1, 3, 200000 / 11), (3, 5, 200000), (5, 6, 200000), (7, 8, 200000 / 11), (10, 11, 200000)]:
+            observed = (stresses[b] - stresses[a]) / ((_J2_PATH[b][0] - _J2_PATH[a][0]) * 1e-6)
+            assert observed == pytest.approx(slope, rel=1e-8)
+
+    def test_run_rolls_back_plastic_trial_and_retries(self):
+        element = fe.LinearTetrahedron()
+        frame = _plastic_cube(element)
+        weights = frame["nodes"]["ux_load"].copy()
+        problem = _plastic_problem(element)
+        for pin in _J2_PATH[:6]:
+            frame["nodes"]["ux_load"] = weights * pin[2]
+            problem.run(frame)
+        frame["nodes"]["ux_load"] = weights * 250
+        before = frame.copy()
+        # The first elastic correction crosses the hardened yield stress of 240 MPa.
+        with pytest.raises(RuntimeError, match="correction limit"):
+            _plastic_problem(element, 1).run(frame)
+        for block in ("nodes", "j2"):
+            for name in before[block]:
+                np.testing.assert_array_equal(frame[block][name], before[block][name])
+        assert problem.run(frame) < 1e-10
+        _check_pin(frame, _J2_PATH[7])
+
+    def test_run_all_held_uses_each_points_own_history(self):
+        element = fe.QuadraticTetrahedron()
+        frame = _plastic_cube(element)
+        for axis in "xyz":
+            frame["nodes"][f"u{axis}_held"] = np.ones(frame["nodes"].n_rows, dtype=np.int32)
+        # Pure shear at different points below yield, σxy = -2G εp_xy.
+        p = np.arange(24) * 1e-6
+        frame["j2"]["plastic_xy"] = p
+        frame["j2"]["equivalent_plastic_strain"] = 2 * p / np.sqrt(3)
+        assert _plastic_problem(element).run(frame) == 0
+        np.testing.assert_allclose(frame["j2"]["stress_xy"], -200000 / 1.3 * p, rtol=1e-12)
+        np.testing.assert_array_equal(frame["j2"]["plastic_xy"], p)
+
+    @pytest.mark.parametrize(
+        "key,bad",
+        [
+            ("plastic_xx", np.ones(6)),
+            ("plastic_yz", np.full(6, np.nan)),
+            ("equivalent_plastic_strain", -np.ones(6)),
+            ("plastic_xy", np.zeros((6, 2))),
+            ("stress_xz", np.zeros((6, 2))),
+        ],
+    )
+    def test_run_rejects_bad_point_column(self, key, bad):
+        element = fe.LinearTetrahedron()
+        frame = _plastic_cube(element)
+        frame["j2"][key] = bad
+        with pytest.raises(ValueError, match=r"plastic strain|one value per row"):
+            _plastic_problem(element).run(frame)

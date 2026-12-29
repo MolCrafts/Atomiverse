@@ -19,6 +19,17 @@ parts, each replaceable on its own::
                       ``SparseCholesky``
 ====================  ========================================================
 
+For one load increment of a small-strain solid, set the element and linear
+solver on ``J2Plasticity(E, nu, Y, H)``. Supply E, Y and H in Pa, displacements
+in m and total nodal forces in N, or use consistent units. Its ``run(frame)``
+returns the scaled free force imbalance. The ``j2`` block stores dimensionless
+``plastic_xx``, ``plastic_yy``, ``plastic_zz``, ``plastic_xy``, ``plastic_yz``,
+``plastic_xz`` (tensor shear) and ``equivalent_plastic_strain``. Initialize these
+float64 fields to zero, with ``element.points_per_element`` consecutive rows
+per element. Success writes ``stress_*`` in Pa and commits the new history.
+Restart on a copy of the Frame with unchanged mesh and point order. A failed
+solve leaves the previous state intact.
+
 For free vibrations, set the element and elastic weak form on
 ``ElasticModes(density)``. Its ``run(frame)`` returns angular frequencies and
 mass-normalized modes without changing the mesh. Held components are zero.
@@ -73,6 +84,7 @@ require_domain(__name__, "fem")
 #: Mesh problems.
 StaticProblem = _cpp.StaticProblem
 ElasticModes = _cpp.ElasticModes
+J2Plasticity = _cpp.J2Plasticity
 
 #: Elements — ``cpu::fem::Element``.
 LinearSegment = _cpp.LinearSegment
@@ -105,6 +117,7 @@ __all__ = [
     "Elasticity",
     "EulerBernoulliBeam",
     "HexahedronStrain",
+    "J2Plasticity",
     "LinearHexahedron",
     "LinearSegment",
     "LinearTetrahedron",

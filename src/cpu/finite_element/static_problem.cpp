@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -11,22 +12,23 @@
 #include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/cpu/finite_element/assembly.h"
+#include "atomiverse/cpu/finite_element/internal/number_equations.h"
 
 namespace ATV::cpu::fem
 {
 
-namespace
-{
-
-/// Equation of each unknown, or -1 where it is held.
-std::vector<int> number_equations(const Frame& frame, std::span<const Unknown> unknowns)
+std::vector<int> internal::number_equations(const Frame& frame, std::span<const Unknown> unknowns)
 {
     const std::size_t nodes = frame.block("nodes").rows();
     const std::size_t width = unknowns.size();
+    if (nodes && width > std::numeric_limits<int>::max() / nodes)
+        throw std::invalid_argument("finite elements: too many nodal components for equation indices");
     std::vector<int> equation(nodes * width, -1);
     for (std::size_t i = 0; i < width; ++i)
     {
         const auto held = frame.span(unknowns[i].held);
+        if (held.cols() != 1)
+            throw std::invalid_argument("finite elements: supply one hold flag per node and component");
         bool any = false;
         for (std::size_t n = 0; n < nodes; ++n)
         {
@@ -49,6 +51,9 @@ std::vector<int> number_equations(const Frame& frame, std::span<const Unknown> u
     }
     return equation;
 }
+
+namespace
+{
 
 double relative_residual(const SparseMatrix& k, const linalg::RealVector& u, const linalg::RealVector& f)
 {
@@ -107,7 +112,7 @@ double StaticProblem::run(Frame& frame) const
                                "and set_linear_solver before run");
     }
     const auto unknowns = weak_form_->unknowns();
-    const std::vector<int> equation = number_equations(frame, unknowns);
+    const std::vector<int> equation = internal::number_equations(frame, unknowns);
     const auto [k, f] = assemble_(frame, equation);
     const linalg::RealVector u = linear_solver_->solve(k, f);
     const double residual = relative_residual(k, u, f);
