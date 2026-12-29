@@ -75,6 +75,7 @@ function(atv_install_headers target)
         # Direct Ewald/FMM and common operator contracts are always compiled.
         list(
             APPEND excluded
+            "^cpu/longrange/multilevel_summation\\.h$"
             "^cpu/longrange/(pme[^/]*|pppm[^/]*)\\.h$"
             "^cuda/longrange/pme\\.cuh$"
         )

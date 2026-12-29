@@ -720,6 +720,7 @@ if(ATV_BUILD_KSPACE)
         src/cpu/longrange/grid_remap.cpp # pencil remap (MPI)
         src/cpu/longrange/pencil_fft.cpp # pencil FFT (MPI)
         src/cpu/longrange/lj_pme.cpp
+        src/cpu/longrange/multilevel_summation.cpp
         src/cpu/longrange/pppm.cpp
     ) # true Hockney–Eastwood PPPM (r2c + HE green)
 endif()
