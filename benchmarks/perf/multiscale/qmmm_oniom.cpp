@@ -23,7 +23,7 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-oniom-cpu",
                   "Periodic LJ and Coulomb with a capped RHF/STO-3G cluster",
                   {"water"}})
 {
-    const int waters = s.size(25);
+    const int waters = s.size(27);
     if (waters < 1 || waters > 45)
         throw UsageError("Choose 1 to 45 waters for the five layers in the solvent cavity");
     constexpr double cutoff = 9.;

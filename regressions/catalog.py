@@ -930,12 +930,14 @@ def _embedded_hydrogen():
 
 def _wrapped_oniom():
     return System(
-        np.array([1, 8, 6, 18]),
-        np.array([[0.69, 0.76, 0.46], [15.85, 0.40, 0.12], [13.10, 3.43, 17.65], [1.65, -1.55, 1.8]]),
+        np.array([1, 8, 6, 18, 18]),
+        np.array(
+            [[0.69, 0.76, 0.46], [15.85, 0.40, 0.12], [13.10, 3.43, 17.65], [1.65, -1.55, 1.8], [-2.3, -0.6, 0.8]]
+        ),
         cell=np.array([[16.0, 3.0, -2.0], [0.0, 17.0, 2.0], [0.0, 0.0, 18.0]]),
         units="metal",
-        types=np.arange(1, 5),
-        columns={"charge": [0.24, -0.41, 0.19, -0.15], "qm": np.array([1, 1, 0, 0], np.uint64)},
+        types=np.array([1, 2, 3, 4, 4]),
+        columns={"charge": [0.24, -0.41, 0.19, -0.15, 0.09], "qm": np.array([1, 1, 0, 0, 0], np.uint64)},
         topology={"bonds": np.array([[1, 2]])},
     )
 

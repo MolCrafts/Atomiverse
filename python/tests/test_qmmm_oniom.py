@@ -266,3 +266,32 @@ def test_minimize_rejects_oniom_stress():
     driver.add_criterion(atv.minimizer.StressConverged())
     with pytest.raises(RuntimeError, match=r"QmmmOniom.*virial"):
         driver.run(frame, 0)
+
+
+@needs("ATV_BUILD_MINIMIZER", "ATV_BUILD_HF")
+def test_minimize_imports_both_oniom_masks():
+    frame = hydrogen(np.ones(2, np.uint64))
+    frame.box = molpy.Box.cube(16.0)
+    frame["atoms"].insert("x", np.array([0.0, 15.22]))
+    frame["atoms"].insert("qm_intermediate", np.ones(2, np.uint64))
+    term = coupling().set_evaluator(atv.scf.RHF("STO-3G"))
+    driver = atv.minimizer.Minimize(units="metal").set_optimizer(atv.minimizer.LBFGS())
+    driver.set_evaluator(term)
+    term.set_middle_evaluators(atv.scf.RHF("STO-3G"), atv.scf.RHF("STO-3G"))
+    driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    driver.run(frame, 0)
+    assert term.last_high_energy() < 0
+    assert frame.meta["energy"] == pytest.approx(term.last_high_energy(), abs=1e-10)
+    np.testing.assert_array_equal(frame["atoms"]["qm_intermediate"], [1, 1])
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_minimize_requires_oniom_charges():
+    term = coupling(True).set_evaluator(atv.semiempirical.AM1())
+    driver = atv.minimizer.Minimize(units="metal").set_optimizer(atv.minimizer.LBFGS())
+    driver.set_evaluator(term)
+    with pytest.raises(ValueError, match="only once"):
+        driver.set_evaluator(coupling())
+    driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    with pytest.raises(RuntimeError, match="charge"):
+        driver.run(hydrogen(np.ones(2, np.uint64)), 0)
