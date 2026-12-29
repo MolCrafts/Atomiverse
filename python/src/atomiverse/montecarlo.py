@@ -52,6 +52,8 @@ infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
 For two periodic boxes at fixed volumes use ``Gibbs(T, seed, units=...)``.
+To exchange volume, also pass ``dv_max`` (positive half-width in length cubed)
+and ``volume_probability`` in (0, 1]. Use 1 to fix both particle counts.
 Register a neighbor list and LJCut for each box (0 and 1). Continue with
 ``a, b = chain.run(a, b, n_trials)``. The returned copies carry the accepted
 energies and forces. The inputs remain unchanged.

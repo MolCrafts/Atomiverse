@@ -260,3 +260,60 @@ def test_run_volume_shifted_pairs(seed, width, dv, du, jacobian, log_ratio, acce
                 )
             elif key not in ("fx", "fy", "fz"):
                 np.testing.assert_array_equal(frame["atoms"][key], column)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"dv_max": 1.0},
+        {"volume_probability": 0.5},
+        *({"dv_max": w, "volume_probability": 0.5} for w in (0, -1, math.inf, math.nan)),
+        *({"dv_max": 1.0, "volume_probability": p} for p in (0, -1, 1.01, math.inf, math.nan)),
+    ],
+)
+def test_constructor_requires_paired_finite_volume_options(options):
+    with pytest.raises(ValueError, match=r"dv_max|volume_probability"):
+        atv.montecarlo.Gibbs(1.0, 19, units="lj", **options)
+
+
+def test_run_mixed_uses_current_counts_and_volumes_and_replays_split_calls():
+    start = _box(8, [11, 22], [[1, 1, 1], [2, 2, 2]]), _box(8, [33, 44], [[2, 2, 2], [4, 4, 4]])
+    options = {"dv_max": 64.0, "volume_probability": 0.5}
+    split = _chain(19, 0, **options)
+    pair = start
+    accepted = []
+    for _ in range(80):
+        counts = [len(f["atoms"]["tag"]) for f in pair]
+        volumes = [f.box.volume() for f in pair]
+        pair = split.run(*pair, 1)
+        trial = split.last
+        donor, dv = trial["donor"], trial["delta_volume"]
+        if dv is not None:
+            assert donor is trial["tag"] is trial["position"] is None
+            ratio = counts[0] * math.log1p(dv / volumes[0]) + counts[1] * math.log1p(-dv / volumes[1])
+            if trial["accepted"]:
+                volumes[0] += dv
+                volumes[1] -= dv
+                accepted.append("V")
+        elif counts[donor]:
+            recipient = 1 - donor
+            ratio = math.log(counts[donor] * volumes[recipient] / ((counts[recipient] + 1) * volumes[donor]))
+            if trial["accepted"]:
+                counts[donor] -= 1
+                counts[recipient] += 1
+                accepted.append("T")
+        else:
+            assert not trial["accepted"] and trial["log_ratio"] is trial["delta_energy"] is None
+            continue
+        assert trial["log_ratio"] == pytest.approx(ratio, abs=1e-12)
+        assert trial["delta_energy"] == 0
+        assert [len(f["atoms"]["tag"]) for f in pair] == counts
+        np.testing.assert_allclose([f.box.volume() for f in pair], volumes, rtol=1e-12)
+    assert "TVT" in "".join(accepted)
+    full = _chain(19, 0, **options)
+    batch = full.run(*start, 80)
+    assert full.accepts == split.accepts == len(accepted)
+    assert full.last == split.last
+    for x, y in zip(pair, batch, strict=True):
+        assert x.box.volume() == y.box.volume()
+        _same(x, _snapshot(y))

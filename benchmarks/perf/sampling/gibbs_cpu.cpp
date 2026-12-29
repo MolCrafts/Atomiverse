@@ -17,7 +17,8 @@ using namespace atv_perf;
 // Native, 48,952 atoms, 100 attempts, 2.202 s.
 // atv.montecarlo.Gibbs.run(a, b, 200) on two 25 x 25 x 40 lattices
 // (50,000 atoms) took 3.747 s at system load 146–164.
-ATV_PERF_CASE(s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Two-box particle or volume exchange", {"mc"}})
+ATV_PERF_CASE(
+    s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Two-box particle or volume exchange", {"mc", "volume"}})
 {
     using cpu::mc::Gibbs;
     std::optional<Gibbs::VolumeExchange> volume;
@@ -61,7 +62,9 @@ ATV_PERF_CASE(s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Two-box 
             const double b = boxes[1].box.volume();
             if (!chain.accepts() || a == initial[0].box.volume() || boxes[0].nlocal() != initial[0].nlocal() ||
                 boxes[1].nlocal() != initial[1].nlocal() || !(std::abs(a + b - count / .8) < 1e-6))
+            {
                 throw std::runtime_error("Invalid Gibbs volume exchange");
+            }
         }
         if (boxes[0].nlocal() + boxes[1].nlocal() != count || chain.attempts() != batch || chain.accepts() > batch ||
             !std::isfinite(boxes[0].meta.get(kEnergy)) || !std::isfinite(boxes[1].meta.get(kEnergy)))

@@ -40,6 +40,8 @@
 ::: ATV::cpu::mc::CBMCMove
 ::: ATV::cpu::mc::ExtendedCBMCMove
 ::: ATV::cpu::mc::Gibbs
+::: ATV::cpu::mc::Gibbs::Trial
+::: ATV::cpu::mc::Gibbs::VolumeExchange
 ::: ATV::cpu::mc::InterchainBridgeMove
 ::: ATV::cpu::mc::MC
 ::: ATV::cpu::mc::ParallelRotationMove

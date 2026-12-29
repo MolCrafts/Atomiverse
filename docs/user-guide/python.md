@@ -3030,7 +3030,15 @@ column.
 ### Gibbs transfers
 
 Use `atv.montecarlo.Gibbs(temperature, seed, units="lj")` for two periodic
-boxes at fixed volumes and a common temperature. Register a separate
+boxes at a common temperature. By default the chain transfers particles
+at fixed volumes. Supply both keyword arguments `dv_max` and
+`volume_probability` to exchange volume at fixed total volume.
+For example, `atv.montecarlo.Gibbs(1.0, 19, units="lj", dv_max=400.0, volume_probability=0.5)`
+chooses either move with equal probability. Use a finite positive half-width
+in run length cubed and a probability in (0, 1]. A probability of 1
+keeps each particle count fixed.
+
+Register a separate
 `set_neighbor(i, list)` and `set_evaluator(i, pair)` for each box index 0
 and 1, even when one is empty. Each list must cover its `LJCut` cutoff.
 Use one rank and the same unit style and reduced reference for both Frames.
@@ -3046,16 +3054,20 @@ With 64-bit native tags (`bigbig`, the CMake default), all int32 tags fit.
 Use matching identity columns (`type_id` and/or
 `atomic_number`) and the same optional charge, velocity and image fields.
 Absent optional fields stay absent. When supplied, image counters reset
-to zero for the transferred particle. Bonds, additional annotations and
-volume moves are unsupported.
+to zero for the transferred particle. Volume exchange scales both cell matrices and
+positions isotropically and leaves particle attributes and image counters
+unchanged. Bonds and additional annotations are unsupported.
 
 `a, b = chain.run(a, b, n_trials)` returns two new Frames with energies and
 forces and leaves both inputs unchanged. Pass the returned pair to the same chain to
 continue its seeded stream. Zero trials score both boxes without a draw.
-Read cumulative `attempts` and `accepts`, and `last` for the donor index,
-tag, proposed position, joint energy change, log ratio and decision.
-An empty donor leaves the tag, position and both energy-related fields
-unset. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
+Read cumulative `attempts` and `accepts` across both move types. Before the
+first attempt `last` is `None`. Afterwards this dictionary reports
+`delta_energy`, the unclipped `log_ratio` and `accepted`. A transfer sets
+`donor`, `tag` and `position`. A volume attempt sets `delta_volume`, the
+signed proposal for box 0, even on rejection. Unused entries are `None`.
+An empty donor or invalid volume counts as a rejection without scoring
+a trial, so both energy-related entries remain `None`. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
 
 ### Semigrand transmutation
 
