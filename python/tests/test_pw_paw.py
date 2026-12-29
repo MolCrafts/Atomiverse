@@ -49,6 +49,36 @@ def test_calc_energy_paw():
     np.testing.assert_allclose(result.paw_density, [[1.77809905781, 0.07107712858, 0.00071030326]], atol=1e-5, rtol=0)
 
 
+def test_calc_energy_displaced_silicon():
+    # QE 7.6, Si.paw.UPF, displaced primitive cell (angstrom), Gamma, PBE,
+    # four fixed bands, 20/180 Ry, 32³ dense and smooth grids, nosym, noinv,
+    # conv_thr=1d-12 Ry. Total and signed PAW energies in Ry / 2, then the
+    # first two s-s and three s-p entries of the first atom in si.save/paw.txt.
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    cell = (np.ones((3, 3)) - np.eye(3)) * (5.43 / 2)
+    frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+    atoms = molpy.Block()
+    for axis, first, second in zip("xyz", (0.04, 0.02, 0.01), (-0.03, 0.01, -0.02), strict=True):
+        atoms.insert(axis, np.array([first, 5.43 / 4 + second]))
+    atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
+    frame["atoms"] = atoms
+    provider = atv.pw.PawPseudopotential(str(DATA.with_name("Si.paw.UPF")))
+    pw = atv.pw.PW(potentials=[provider], ecut_ry=20, ecutrho_ry=180, rounded_pw92=True)
+    pw.set_grid([32] * 3)
+    pw.set_mixing(0.25, 8)
+    pw.set_convergence(1e-7)
+    pw.set_max_iter(250)
+    result = pw.calc_energy(frame)
+    assert result.converged
+    assert result.paw_residual < 1e-11
+    assert result.energy_ha == pytest.approx(-46.05658217, abs=1e-5)
+    terms = [4.531433375, -4.520851425, -41.302345715, 3.912710895]
+    np.testing.assert_allclose(result.paw_terms_ha, terms, atol=1e-5, rtol=0)
+    packed = [1.56250358712, -1.11784343602, -0.06179604856, 0.13689673188, 0.03027106913]
+    np.testing.assert_allclose(result.paw_density[0][:5], packed, atol=1e-5, rtol=0)
+
+
 @pytest.mark.parametrize("name", ["calc_forces", "calc_stress"])
 def test_paw_rejects_derivatives_before_publication(name):
     frame = helium()

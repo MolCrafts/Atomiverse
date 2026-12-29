@@ -5,6 +5,11 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
+// atv_perf run --case pw.paw-cpu --size 2 --threads 1 --warmup 0 --repeats 1
+// Alternate five calls after warming both solvers. For pw.x 7.6 use Gamma,
+// nosym, noinv, 32 fixed bands, both grids 64³ and conv_thr=1e-14 Ry.
+// 16 Si on AMD EPYC 9655, one thread each, load 104–155 on 176 CPUs.
+// Minima in results.csv measure calc_energy and the complete pw.x command.
 ATV_PERF_CASE(s, {"pw.paw-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
