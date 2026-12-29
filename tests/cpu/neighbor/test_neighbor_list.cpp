@@ -18,6 +18,9 @@
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/frame/frame.h"
+#ifdef ATV_HAS_MC
+#include "atomiverse/cpu/montecarlo/transaction.h"
+#endif
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 
 using namespace ATV;
@@ -240,6 +243,48 @@ TEST(NeighborList, LaunchAlwaysRebuilds)
     EXPECT_EQ(nl.n_rebuilds(), 2);
     EXPECT_GT(ctx.md.pair_list->version, previous_version);
 }
+
+#ifdef ATV_HAS_MC
+TEST(NeighborList, LaunchRestoresTrialViewsOnlyForMatchingOwnerAndImageRows)
+{
+    auto frame = two_atoms();
+    cpu::Context ctx;
+    cpu::mc::Transaction proposal;
+    ctx.mc.proposal = &proposal;
+    cpu::NeighborList<> nl(2.0, 0.4);
+    nl.configure_lists(true, true);
+    nl.build({ctx, frame});
+    nl.launch({ctx, frame, 0, -1});
+    const auto* half = ctx.md.pair_list;
+    const auto* full = ctx.md.full_pair_list;
+    ASSERT_NE(half, nullptr);
+    ASSERT_NE(full, nullptr);
+    const auto version = half->version;
+
+    // A trial deletion followed by rollback restores a pair at distance 0.5.
+    frame.set_nlocal(1);
+    nl.launch({ctx, frame, 0, 0});
+    EXPECT_EQ(half->total_pairs, 0);
+    frame.set_nlocal(2);
+    nl.launch({ctx, frame, 0, 0});
+    EXPECT_EQ(half->total_pairs, 1);
+    EXPECT_EQ(full->total_pairs, 2);
+    EXPECT_EQ(half->version, version + 2);
+    EXPECT_EQ(full->version, version + 2);
+
+    // Same positions with a different owner boundary require a single full
+    // row. Moving just the image past the reach must remove its pair.
+    frame.set_nlocal(1);
+    frame.set_nghost(1);
+    nl.launch({ctx, frame, 0, 1});
+    nl.launch({ctx, frame, 0, 2});
+    EXPECT_EQ(full->total_pairs, 1);
+    frame.span(kAtom_x)[1] = 5.0;
+    nl.launch({ctx, frame, 0, 3});
+    EXPECT_EQ(full->total_pairs, 0);
+    EXPECT_EQ(half->total_pairs, 0);
+}
+#endif
 
 TEST(NeighborList, DestroyUnpublishesListAndAtomSort)
 {
