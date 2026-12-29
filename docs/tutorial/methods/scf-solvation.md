@@ -104,7 +104,7 @@ double e_solv = sol.e_solvent();   // ΔG_el [Ha]
 
 | Quantity | Pin (Ha) | Tol |
 | -------- | -------: | --- |
-| \(\Delta G_{\mathrm{el}}\) | **−0.01265803490853** | **1.2e-5** (point against Gaussian surface charges in the AO potential) |
+| \(\Delta G_{\mathrm{el}}\) | **−0.01265803490853** | **1e-8** |
 | \(E_{\mathrm{gas}}\) | −76.010504988256 | diagnostic |
 | \(E_{\mathrm{IEF}}\) total | −76.022025167150 | diagnostic |
 

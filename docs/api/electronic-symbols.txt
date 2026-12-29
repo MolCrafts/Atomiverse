@@ -151,6 +151,8 @@
 ::: ATV::cpu::scf::UHF::initial_density
 ::: ATV::cpu::scf::UKS
 ::: ATV::cpu::scf::WithSolvent
+::: ATV::cpu::scf::WithSolvent::eps_optical
+::: ATV::cpu::scf::WithSolvent::set_nonequilibrium
 ::: ATV::cpu::scf::XDM
 ::: ATV::cpu::semiempirical::AM1
 ::: ATV::cpu::semiempirical::AM1BCCCharges
