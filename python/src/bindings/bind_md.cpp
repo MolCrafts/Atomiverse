@@ -319,9 +319,7 @@ class MdHandle
         requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
         if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf> || std::is_same_v<Wall, cpu::md::FixSmdCvel>)
         {
-            if (!attached_springs_.insert(&wall).second)
-                throw std::invalid_argument(wall.name() + " already attached to MD");
-            springs_.push_back(&wall);
+            attach_exclusive_(wall, wall.name());
         }
         driver_.on(ATV::md::Phase::post_force).add_ref(wall, wall.default_bindings().front().order);
         unmirrored_.push_back(wall.name());
@@ -356,10 +354,8 @@ class MdHandle
 
     ~MdHandle()
     {
-        for (const auto* move : moves_)
-            attached_moves_.erase(move);
-        for (const auto* spring : springs_)
-            attached_springs_.erase(spring);
+        for (const auto* component : exclusive_components_)
+            attached_components_.erase(component);
         if (electrode_solver_)
             attached_solvers_.erase(electrode_solver_);
     }
@@ -418,12 +414,8 @@ class MdHandle
                                             "registered with this MD driver");
             }
         }
-        if constexpr (std::is_same_v<Observer, cpu::md::FixMove>)
-        {
-            if (!attached_moves_.insert(&observer).second)
-                throw std::invalid_argument("FixMove already attached to MD");
-            moves_.push_back(&observer);
-        }
+        else if constexpr (std::is_same_v<Observer, cpu::md::FixMove>)
+            attach_exclusive_(observer, "FixMove");
         unmirrored_.push_back(observer.name());
         driver_.set_observer_ref(observer);
         if constexpr (std::is_same_v<Observer, cpu::md::FixWallReflect>)
@@ -714,10 +706,15 @@ class MdHandle
     python::ElectrodeAttachments<cpu::ElectrodeChargeObserver> charges_;
     std::set<const cpu::Component*> electrode_observers_;
 
-    inline static std::set<const cpu::md::FixMove*> attached_moves_;
-    std::vector<const cpu::md::FixMove*> moves_;
-    inline static std::set<const cpu::Bias*> attached_springs_;
-    std::vector<const cpu::Bias*> springs_;
+    inline static std::set<const cpu::Component*> attached_components_;
+    std::vector<const cpu::Component*> exclusive_components_;
+
+    void attach_exclusive_(const cpu::Component& component, const std::string& name)
+    {
+        if (!attached_components_.insert(&component).second)
+            throw std::invalid_argument(name + " already attached to MD");
+        exclusive_components_.push_back(&component);
+    }
 
     bool span_pending_ = false; ///< Only setup has run on this trajectory.
     bool span_fixed_ = false;   ///< `set_run_span` chose the ramp span
@@ -1761,7 +1758,9 @@ void bind_md(nb::module_& m)
     using Move = cpu::md::FixMove;
     nb::class_<Move>(m, "FixMove",
                      "Prescribe one type's motion with MD.set_observer. The integrator supplies dt. "
-                     "Forces on that type are zeroed, retaining interaction energy and virial. "
+                     "FixMove clears forces on that type during post_force, retaining interaction energy and virial. "
+                     "Do not combine with Langevin. Its later drag and noise change the prescribed velocity "
+                     "in the final Verlet kick. "
                      "Reuse the same driver and Frame to continue from the original unwrapped positions.")
         .def(nb::init<double, double, double, int, double>(), nb::arg("vx"), nb::arg("vy"), nb::arg("vz"),
              nb::arg("type_id"), nb::arg("dt"), "Translate at constant velocity [length/time].")

@@ -502,6 +502,8 @@ class MD:
         Species density requires a local CPU driver.
         Register FixMove with VelocityVerlet to prescribe translation or
         rotation of one atom type. Each instance belongs to one live driver.
+        Do not combine FixMove with Langevin. Its drag and noise change
+        the prescribed velocity in the final Verlet kick.
         Register one FixWallReflect per nonperiodic face for specular reflection after drift.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``

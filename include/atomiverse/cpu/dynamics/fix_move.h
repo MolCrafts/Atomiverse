@@ -25,7 +25,8 @@ namespace ATV::cpu::md
 /// (+200) and at `post_force` (+150). The first drift advances by one
 /// timestep. Origins are unwrapped at build and follow tags through sorting.
 /// Force projection at setup and after each force evaluation leaves the
-/// interaction energy and virial intact. No pulling spring is applied.
+/// interaction energy and virial intact. Do not combine with FixLangevin,
+/// whose later forces change the prescribed velocity in the final kick.
 class FixMove : public cpu::Component, public cpu::TimestepConsumer
 {
   public:

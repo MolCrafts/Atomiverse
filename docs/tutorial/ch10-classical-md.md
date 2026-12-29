@@ -616,10 +616,15 @@ avoids accumulating angular errors. The `axis` property returns the unit
 direction. For straight motion use `atv.md.FixMove(vx, vy, vz, type_id, dt)`
 instead. Only that form has constant velocity properties.
 
-Both forms zero the selected atoms' forces before the Verlet kicks. Other
+Both forms clear the selected atoms' forces during `post_force`. Other
 atoms still feel their interactions, and energy and virial include them.
-External driving can change the total energy. Attach each instance to one
-live driver and use a full Frame on one rank. The
+External driving can change the total energy.
+
+Do not combine `FixMove` with `Langevin`. The thermostat runs after
+`FixMove` and adds drag and noise to every atom. Even at zero target
+temperature, drag changes the prescribed velocity in the final Verlet kick.
+
+Attach each instance to one live driver and use a full Frame on one rank. The
 [roadmap](../roadmap/molecular-dynamics.md#4-nonequilibrium) lists backend support.
 
 ## Tether atoms to their starting positions
