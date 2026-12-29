@@ -419,6 +419,10 @@ mask × Frame bond topology (no `set_links`; no bonds ⇒ zero links). MM–MM
 uses ordinary pair styles; the coupling owns QM–MM cross terms and third-law
 site forces.
 
+For `MD`, use fixed-cell NVE or NVT dynamics. `QmmmElectrostatic` supplies
+no cell virial, so the driver rejects integrators and barostats that require
+system stress, such as `ParrinelloRahmanNPT`, at setup.
+
 ```cpp
 frame.block("atoms").insert("qm",
     cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
