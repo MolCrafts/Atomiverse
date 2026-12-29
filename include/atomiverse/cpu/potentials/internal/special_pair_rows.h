@@ -66,9 +66,13 @@ class SpecialPairRows
                 return {};
             const auto ri = kernel.row(i);
             if constexpr (requires { kernel.term(ri, p, sc, chunk); })
+            {
                 return kernel.term(ri, p, sc, chunk);
+            }
             else
+            {
                 return kernel.term(ri, p.j, sc, p.r2);
+            }
         }
     };
 
