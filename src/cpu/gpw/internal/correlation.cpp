@@ -106,10 +106,10 @@ struct Pair
     const T* right;
     double gap; ///< Orbital energy of the virtual minus the occupied one [Hartree].
 
-    void density(long npts, T* rho) const
+    void density(std::size_t npts, T* rho, std::size_t offset = 0) const
     {
-        for (long g = 0; g < npts; ++g)
-            rho[g] = conjugate(left[g]) * right[g];
+        for (std::size_t g = 0; g < npts; ++g)
+            rho[g] = conjugate(left[offset + g]) * right[offset + g];
     }
 };
 
@@ -233,13 +233,13 @@ double integral_weight(const CorrelationOrbitals<T>& orbitals)
     return orbitals.grid.weight() / orbitals.nk();
 }
 
-/// C = A B† with rows of n values, for matrices stored by rows.
+/// C = factor A B† + beta C. A is packed, B and C retain their row strides.
 template <class T>
 void multiply_adjoint(std::ptrdiff_t rows, std::ptrdiff_t columns, std::ptrdiff_t n, double factor, const T* a,
-                      const T* b, T* c, std::ptrdiff_t row_stride)
+                      const T* b, std::ptrdiff_t b_stride, double beta, T* c, std::ptrdiff_t row_stride)
 {
     cxxblas::gemm<xt::blas_index_t>(cxxblas::RowMajor, cxxblas::NoTrans, cxxblas::ConjTrans, rows, columns, n,
-                                    T(factor), a, n, b, n, T(0.0), c, row_stride);
+                                    T(factor), a, n, b, b_stride, T(beta), c, row_stride);
 }
 
 /// Copy the triangle bra ≤ ket of a Hermitian matrix to the other one.
@@ -264,16 +264,24 @@ std::vector<T> repulsion(const CorrelationOrbitals<T>& orbitals, const std::vect
     const auto npts = static_cast<std::size_t>(orbitals.grid.npts());
     const std::size_t n_bra = potentials.size() / npts;
     std::vector<T> result(kets.size() * n_bra);
-    std::vector<T> densities(std::min(kets.size(), kPanel) * npts);
-    for (std::size_t first = 0; first < kets.size(); first += kPanel)
+    // V = (w / nk) sum_t rho[:, t] potentials[:, t]†. Keep a grid slice
+    // hot across ket panels and bound density scratch to 32 x 2048 scalars.
+    constexpr std::size_t kTile = 2048;
+    std::vector<T> densities(std::min(kets.size(), kPanel) * std::min(npts, kTile));
+    for (std::size_t start = 0; start < npts; start += kTile)
     {
-        const std::size_t count = std::min(kPanel, kets.size() - first);
-        for (std::size_t p = 0; p < count; ++p)
-            kets[first + p].density(orbitals.grid.npts(), densities.data() + p * npts);
-        const std::size_t columns = hermitian ? first + count : n_bra;
-        multiply_adjoint(static_cast<std::ptrdiff_t>(count), static_cast<std::ptrdiff_t>(columns),
-                         static_cast<std::ptrdiff_t>(npts), integral_weight(orbitals), densities.data(),
-                         potentials.data(), result.data() + first * n_bra, static_cast<std::ptrdiff_t>(n_bra));
+        const std::size_t width = std::min(kTile, npts - start);
+        for (std::size_t first = 0; first < kets.size(); first += kPanel)
+        {
+            const std::size_t count = std::min(kPanel, kets.size() - first);
+            for (std::size_t p = 0; p < count; ++p)
+                kets[first + p].density(width, densities.data() + p * width, start);
+            const std::size_t columns = hermitian ? first + count : n_bra;
+            multiply_adjoint(static_cast<std::ptrdiff_t>(count), static_cast<std::ptrdiff_t>(columns),
+                             static_cast<std::ptrdiff_t>(width), integral_weight(orbitals), densities.data(),
+                             potentials.data() + start, static_cast<std::ptrdiff_t>(npts), start == 0 ? 0.0 : 1.0,
+                             result.data() + first * n_bra, static_cast<std::ptrdiff_t>(n_bra));
+        }
     }
     if (hermitian)
         mirror(result, n_bra);
@@ -554,7 +562,7 @@ void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
                     product[g] = screened[g] * orbital[g];
             }
             multiply_adjoint(n_orb, n_orb, npts, integral_weight(orbitals), products.data(), channel.orbital(to, 0),
-                             elements.data(), n_orb);
+                             npts, 0.0, elements.data(), n_orb);
             for (int m = 0; m < n_orb; ++m)
             {
                 const double sign = m < channel.n_occ ? -1.0 : 1.0;
