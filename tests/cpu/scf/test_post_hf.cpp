@@ -146,6 +146,23 @@ TEST(CASSCF, CalcForcesRejectsOpenShellBeforeScf)
     EXPECT_FALSE(ref.has_result());
 }
 
+TEST(NEVPT2, CalcEnergyRejectsOpenShellBeforeScf)
+{
+    cpu::scf::ROHF ref{cpu::scf::BasisSet::STO3G, 2, 1};
+    cpu::scf::NEVPT2 method{ref};
+    cpu::Frame frame;
+    try
+    {
+        method.calc_energy(frame, 2, 1);
+        FAIL() << "NEVPT2 must reject an open-shell reference before SCF";
+    }
+    catch (const std::invalid_argument& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("closed-shell RHF"), std::string::npos);
+    }
+    EXPECT_FALSE(ref.has_result());
+}
+
 TEST(CASSCF, ConstructorChecksEnsembleWeights)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};

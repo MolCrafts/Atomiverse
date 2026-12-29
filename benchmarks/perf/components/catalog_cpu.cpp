@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/potentials/angle_cosine_shift.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
@@ -44,6 +45,8 @@
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_e3b.h"
+#include "atomiverse/cpu/potentials/pair_gauss.h"
+#include "atomiverse/cpu/potentials/pair_lj_cubic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_pirani.h"
@@ -69,12 +72,23 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+#include "mixed_liquid.h"
 #include "pore.h"
 
 namespace atv_perf::component
 {
 namespace
 {
+#ifdef ATV_HAS_KSPACE
+constexpr Workload kStaggeredIons{[](int side) {
+                                      auto frame = crystal(side);
+                                      auto charges = values(frame, kAtom_charge);
+                                      for (int i = 0; i < frame.nlocal(); ++i)
+                                          charges[i] = i % 2 ? -1 : 1;
+                                      return frame;
+                                  },
+                                  36, 10, 1e-5, false};
+#endif
 constexpr Workload kChargedLiquid{[](int side) {
                                       auto frame = liquid(side);
                                       for (int i = 0; i < frame.nlocal(); ++i)
@@ -207,6 +221,40 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+// For style=lj and style=coul, run
+// atv_perf run --case component.pair.$style-soft-cross-cpu --size 36 --steps 10 --threads 1 --warmup 1 --repeats 1
+// 46,656 sites at density 0.8, central 64 neutral in total, charges ±0.75, cutoff 2.5, skin 0.75, p=2, lambda=0.375.
+// Best of five alternating runs on AMD EPYC 9655, one thread. Native LJ and Coulomb took 0.092838 and 0.196321 s.
+// OpenMM 8.6.1.dev-b399af4 CPU took 1.36587 and 2.34812 s for ten energy, force and derivative calls.
+//
+// Python Evaluate.run(frame) sweep on AMD EPYC 9655, one busy thread, best of five alternating warmed runs.
+// 50 x 40 x 25 sites at density 0.8, uniform jitter ±0.02 (PCG64 seed 1985), same solute, skin 0.3.
+// The one-minute load during the combined samples was 150 to 154 on 384 logical CPUs.
+// Set lambda = i/7 for i = 0..7 on mounted terms and read energy, forces and derivative at each point.
+// LJ, Coulomb and both took 0.105645, 0.185080 and 0.213700 s for 50,000 sites. OpenMM 8.6.1.dev-b399af4
+// CPU CustomNonbondedForce with a binary group flag took 0.828115, 1.703330 and 1.067102 s.
+ATV_COMPONENT("pair.lj-soft-cross", kMixedLiquid, [] {
+    backend::PairLJSoft pair{0.8, 1, 2.5, 0.5, 2, true};
+    pair.set_lambda(0.375);
+    return pair;
+}());
+ATV_COMPONENT("pair.coul-soft-cross", kMixedLiquid, [] {
+    backend::PairCoulSoft pair{2.5, 0.875, 0.5, 2, true};
+    pair.set_lambda(0.375);
+    return pair;
+}());
+// 46,656 atoms, density 0.8, skin 0.3, one thread on AMD EPYC 9655.
+// atv_perf run --case component.pair.gauss-cpu --size 36 --steps 100 --threads 1 --repeats 1
+// Best of five alternating warmed samples, 2.10182 s here and 2.5629 s for
+// LAMMPS 20250722 pair time (gauss, NVE, dt 0.002, run 100 after 100 warm-up steps).
+ATV_COMPONENT("pair.gauss", kSdkLiquid,
+              backend::PairGauss{{{{0, 0}, {1.7, 0.49}},
+                                  {{0, 1}, {1.1, 0.72, 2.7}},
+                                  {{0, 2}, {-1.2, 1.1, 2.8}},
+                                  {{1, 1}, {-0.85, 1.21, 2.5}},
+                                  {{1, 2}, {0.9, 0.91, 2.9}},
+                                  {{2, 2}, {-1.4, 0.81}}},
+                                 3.0});
 // AMD EPYC 9655, one thread each on the same core, b64ea95eb and LAMMPS 2025-07-22 update 4, E3B 2015.
 // atv_perf run --case component.pair.e3b-cpu --threads 1 --steps 10 --repeats 5
 // 46,875 atoms, five alternating batches, component 0.317224 s vs run 10 Pair 0.380470 s (1.20x faster than LAMMPS).
@@ -221,6 +269,12 @@ ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut
 #ifdef ATV_HAS_CLASS2
 ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
 #endif
+// atv_perf run --case component.pair.lj-cubic-cpu --size 36 --steps 100 --threads 1
+// Three-type liquid, 46,656 atoms at density 0.8. Best of five alternating samples after 100 warm-up steps.
+// AMD EPYC 9655, 100 launches, one thread each. Component 0.652673 s, LAMMPS 2025.7.22.4.0 Pair 0.86076 s.
+// Warm Python MD 0.780260 s, reference loop 1.05127 s with energy and pressure every step.
+ATV_COMPONENT("pair.lj-cubic", kSdkLiquid,
+              backend::PairLJCubic{{{0, 0, 0.85, 1.0}, {1, 1, 1.2, 1.01}, {2, 2, 1.03, 0.99}, {0, 2, 0.93, 1.04}}});
 // atv_perf run --case component.pair.lj-cut-soft-cpu --threads 1 --repeats 1
 // 46,656 atoms, cutoff 2.5, skin 0.3. Pair energy, forces and virial every step.
 // Best of five alternating 20-step samples after 20 warm-up steps each on one AMD EPYC 9655 thread.
@@ -265,6 +319,10 @@ ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2
 ATV_COMPONENT("bond.table", kNoGradientLattice, tabulated_bond());
 ATV_COMPONENT("angle.harmonic", kChains, backend::AngleHarmonic{{5.}, {1.8}});
 ATV_COMPONENT("angle.charmm", kChains, backend::AngleCharmm{{5.}, {1.8}, {2.}, {1.6}});
+// atv_perf run --case component.angle.cosine-shift-cpu --size 36 --steps 600 --threads 1 --warmup 1 --repeats 5
+// 46,656 atoms, 23,328 bends. Five alternating groups of five on one AMD EPYC 9655 thread.
+// Best times were 0.185119 s here and 0.2389 s for LAMMPS 22 Jul 2025 Update 4 (Bond timer, only angles active).
+ATV_COMPONENT("angle.cosine-shift", kChains, backend::AngleCosineShift{{5.}, {107 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.}, {1.8}});
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
@@ -305,6 +363,13 @@ ATV_COMPONENT("optimizer.steepest-descent", kCrystal, backend::minimizer::Steepe
 ATV_COMPONENT("kspace.ewald", kIonic, backend::KSpaceEwald{::atv_perf::component::kSplitting, 1e-4});
 ATV_COMPONENT("kspace.pme", kNoGradientIonic, backend::KSpacePME{::atv_perf::component::kSplitting, 0.8, 6});
 ATV_COMPONENT("kspace.pppm", kNoGradientIonic, backend::KSpacePPPM{::atv_perf::component::kSplitting, 0.8, 5});
+// atv_perf run --case component.kspace.pppm-stagger-cpu --size 36 --threads 1 --warmup 1 --repeats 5
+// 46,656 alternating ions at density 0.8, order 5, 50³ grid, alpha 0.9, cutoff 3.5, skin 0.3.
+// AMD EPYC 9655, one thread, 10 warm-up + 10 NVE steps (dt 1e-5), best of five alternating trials.
+// Staggered PPPM took 0.222672 s here and 0.296050 s in LAMMPS 22 Jul 2025 Update 4
+// (pppm/stagger ik, KISS FFT, pair_modify table 0). Python MD measured 0.229401 s for PPPM.
+ATV_COMPONENT("kspace.pppm-stagger", kStaggeredIons,
+              backend::KSpacePPPM{::atv_perf::component::kSplitting, 0.8, 5, std::nullopt, std::nullopt, true});
 ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 #endif
 

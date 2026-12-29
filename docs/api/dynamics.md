@@ -45,8 +45,15 @@ list from the bonds first. Each occupied type needs a diagonal row. Cross
 rows override mixing. The default `full` sums `real` (unshifted repulsion
 and screened attraction with special corrections) and `reciprocal` (mesh,
 zero mode and self energy). Each selection contributes to the energy, pair
-energy, forces and virial. Keep the mesh, topology and atom set fixed and
-all three periodic orthorhombic lengths above twice the cutoff.
+energy, forces and virial. Keep the mesh, topology and atom set fixed.
+The mesh requires three periodic directions. For an orthorhombic or
+triclinic cell, keep each perpendicular distance between opposite faces
+above twice the cutoff, including after any deformation.
+
+The mesh follows fractional coordinates. When the cell matrix $H$ changes,
+the solver updates the Cartesian wavevectors $2\pi H^{-T} h$ for integer
+modes $h$ and the six virial coefficients. A shear can change both even
+when the volume stays constant.
 
 For diffuse charges, `PairCoulSlaterCut` uses the approximation of
 González-Melchor et al. (J. Chem. Phys. **125**, 224107, 2006). With
@@ -270,6 +277,27 @@ for the units, search constants and launcher restrictions.
 `ATV::cuda::minimizer::CG` takes the same arguments, defaults and
 `set_line_search(...)` policy as the CPU class.
 
+## Periodic torsion biases
+
+For a signed `atv.bias.DihedralCV`, pass the keyword `periodic=True` to
+`atv.bias.HarmonicBias(cv, k, center, periodic=True)` or
+`atv.bias.Metadynamics1D(cv, height, sigma, temperature, periodic=True)`.
+The C++ constructors take the same option as the last argument, after
+`center` or `pace`. The read-only `periodic` property reports the choice.
+
+Both biases subtract directly by default. Periodic mode uses the shortest
+signed difference in (−π, π] radians, with +π at a tie. Periodic windows
+reduce the finite center modulo 2π. For example, at a torsion of π/4,
+centers of −3π/4 and 5π/4 both give a displacement of +π and the same force.
+Specify the center and Gaussian width in radians, the
+spring constant in run energy per radian squared and the height in run
+energy. The signed measurement returned by `last_cv()` is unchanged.
+
+In single-rank MD, setup and trial calls read the old hills. Each
+deposit uses their periodic energy for tempering. Continue with the same
+driver and Frame to retain history. See the
+[example crossing trans](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window).
+
 ## Adaptive biasing force
 
 Attach `atv.bias.ABF(cv, lower, upper, bins, temperature, full_samples)` once
@@ -391,6 +419,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cpu::md::NoseHooverNH
 
 ::: ATV::cuda::md::NoseHooverNH
+
+## Displaced cosine angles
+
+::: ATV::cpu::AngleCosineShift
 
 ## Squared cosine angles
 

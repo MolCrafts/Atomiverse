@@ -125,6 +125,62 @@ the same clock as the integrator, so pass the same `dt`.
 See [Chapter 10](../tutorial/ch10-classical-md.md) and
 [Chapter 11](../tutorial/ch11-ensembles.md).
 
+### Displaced cosine angles
+
+Use `atv.potentials.angle.CosineShift(scale, theta0, convention="shift")` for
+a bend centered at $\theta_0$. Give one finite scale in run energy units
+and one reference angle in radians for every raw `angles.type_id`. The two
+tables must have the same nonzero length. For types 1 and 3, include unused
+entries at 0 and 2. The middle atom is the vertex. Each minimum-image leg
+must have nonzero length.
+
+| Convention | Scale | Energy away from collinearity | Energy at an interior minimum |
+| --- | --- | --- | --- |
+| `shift` | Well depth $U$ | $-U[1+\cos(\theta-\theta_0)]/2$ | $-U$ |
+| `delta` | Amplitude $K$ | $K[1-\cos(\theta-\theta_0)]$ | $0$ |
+
+For $U=2K$ the forces agree. When $\sin\theta\ge 0.001$, the delta energy
+exceeds the shift energy by $U$. Near a straight or folded angle, both
+conventions use $h=\max(\sin\theta,0.001)$ in the force denominator.
+Shift also replaces $\sin\theta$ by $h$ in the energy term
+$-U\sin\theta\sin\theta_0/2$. Delta keeps the true sine in its energy.
+Below the floor, the regularized forces need not equal the energy gradient.
+
+The first leg in this example crosses the periodic boundary. The angle is
+$90^\circ$, so each evaluation gives the energy at the minimum.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.25, 0.25, 0.25]))
+atoms.insert("y", np.array([9.75, 9.75, 1.25]))
+atoms.insert("z", np.full(3, 0.5))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for field, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(field, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+for mode, scale in (("shift", 5.0), ("delta", 2.5)):
+    term = atv.potentials.angle.CosineShift([scale], [np.pi / 2], convention=mode)
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_evaluator(term)
+    driver.run(frame)
+    print(mode, frame.meta["energy_angle"])  # -5 and 0 to roundoff
+```
+
+For dynamics, pass the same term to `atv.md.MD.set_evaluator` and set a
+time integrator. See the [bonded roadmap](../roadmap/force-fields.md#1-bonded)
+for backend support.
+
 ## Gaussian-basis SCF
 
 Hartree-Fock and Kohn-Sham DFT for molecules, with analytic gradients. Basis
@@ -172,6 +228,72 @@ uks.calc_energy(frame);
 
 Chapters [2](../tutorial/ch02-rhf.md)–[7](../tutorial/ch07-correlation.md)
 cover this arc, from a bare fixed-point loop to hybrid functionals.
+
+### HF-3c molecular energies
+
+[Sure and Grimme's HF-3c](https://doi.org/10.1002/jcc.23317) adds three
+geometry terms to exact Hartree–Fock in the spherical MINIX basis. The
+following example evaluates an isolated water molecule.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.757, -0.757]))
+atoms.insert("y", np.zeros(3))
+atoms.insert("z", np.array([0.0, 0.586, 0.586]))
+frame["atoms"] = atoms
+result = atv.scf.HF3c(tol=1e-10).calc_energy(frame)
+print(result.e_hf, result.e_d3, result.e_gcp, result.e_srb, result.e_tot)
+print(result.iterations, frame.meta["energy"])
+```
+
+The five result energies are in Hartree. On success, `calc_energy` writes the
+same total to `frame.meta["energy"]` and `frame.meta["energy_electronic"]`
+in Frame units (eV for `electronic`). The reference includes nuclear
+repulsion. The corrections are pairwise
+D3 with Becke–Johnson damping, geometric counterpoise (gCP) and the short-range
+basis correction (SRB). Compare a combined gCP/SRB value with
+`result.e_gcp + result.e_srb`. For frozen binding, subtract the two isolated
+fragment energies from the dimer energy, keeping the fragment coordinates
+fixed and using each fragment's own basis.
+
+The dispersion and counterpoise terms retain the original fit’s rounded
+element tables and coordinate conversion of 0.52917726 Å per Bohr. The
+short-range pair radii use 0.5291772083 Å per Bohr. These conventions
+can affect the last digits compared with standalone corrections.
+
+For comparisons with archived gCP output, use the coordinates that the
+XYZ reader actually read. The legacy reader truncates each coordinate
+toward zero after ten decimal places in Å. For example, in the centered
+S22-16 acetylene fragment this shortens the C–C distance from 1.207263 Å
+to 1.2072629999 Å and changes the last printed digit of gCP + SRB.
+`HF3c` uses the coordinates supplied in the Frame without this truncation.
+
+HF-3c uses fixed distance cutoffs of 40 Bohr for D3 coordination numbers,
+60 Bohr for gCP and SRB, and $\sqrt{9000}$ Bohr (about 94.87 Bohr) for
+D3 pair energies. If every distance between atoms on different fragments
+exceeds the last cutoff, the interfragment dispersion is exactly zero.
+The cutoffs do not truncate the HF/MINIX energy.
+
+Use `charge` in elementary charges. The default reference is restricted.
+For an unrestricted doublet water cation use
+`atv.scf.HF3c(charge=1, occupations=(5, 4))`, where the counts are alpha
+and beta electrons. The method covers H through Xe, uses def2 effective
+cores for Rb through Xe and the lighter homologues for their gCP parameters.
+Only H through Ar contribute to SRB. The basis is also available separately
+as `atv.scf.RHF("MINIX")`.
+
+HF-3c evaluates energies only, with no periodic images, ghost centers,
+density fitting or adjustable corrections. A failed SCF raises an exception
+and leaves both Frame energies unchanged. Set `tol` in Hartree and `max_iter`
+to control convergence.
 
 ## Ab-initio MD
 
@@ -431,7 +553,9 @@ PM3, DFTB0, GFN0 and GFN1.
   dipoles are available only at Γ.
   For [DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
-  closed-shell energy, gross charges and nuclear forces. Cluster and periodic
+  closed-shell energy, gross charges and nuclear forces. For an isolated
+  molecule, call [`method.td_casida(frame, n_states)`](../tutorial/methods/semiempirical-td-dftb.md#third-order-singlets)
+  for vertical singlets with the full charge Hessian. Cluster and periodic
   3ob calculations damp short-range H–X and H–H screening with exponent 4.0
   by default. Call `method.set_hydrogen_damping(3.5)` to change it or
   `method.set_hydrogen_damping(None)` to keep full third order without
