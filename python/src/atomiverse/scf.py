@@ -244,6 +244,13 @@ Constructors
     reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
 
+``GF2(rhf)``
+    After a converged ``rhf.calc_energy(frame)``, call ``GF2(rhf).run()`` for
+    a one-shot ``GF2Result`` without changing the Frame. All Dyson poles,
+    MO energies, ``e_corr`` and ``e_tot`` are in Hartree. IP (minus HOMO),
+    addition energy (plus LUMO) and gap are in eV. The signed
+    ``electron_count_error`` is the target minus the removal weight in electrons.
+
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
     orbitals and an even electron count. Returned energies are in Hartree,
