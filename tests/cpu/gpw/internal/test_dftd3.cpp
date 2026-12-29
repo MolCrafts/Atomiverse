@@ -173,9 +173,9 @@ TEST(D3PeriodicWorkspace, EvaluateCountsRotatedSelfImagesAndRepeatedOwners)
         }
         FramePairs rows(f, cutoff * bohr, NeighborListMode::Full);
         const double heights[]{2. * n, 10., 10.};
-        gpw::AtmWorkspace atm;
+        ATV::cpu::gpw::AtmWorkspace atm;
         atm.resize(n, heights, cutoff);
-        gpw::D3PeriodicWorkspace work;
+        ATV::cpu::gpw::D3PeriodicWorkspace work;
         work.resize(n);
         const std::vector<int> helium(n, 2);
         const auto& answer = work.evaluate(rows.context(), helium, params, cutoff, 0, 0, 0, 1, &atm, true);
