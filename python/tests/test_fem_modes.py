@@ -44,15 +44,18 @@ def _check_modes(omega, modes, mass, stiffness_action, free):
     assert np.max(np.linalg.norm(residual[:, free], axis=1) / scale) < 1e-10
 
 
-def test_fixed_free_bar():
+@pytest.mark.parametrize("order", [list(range(9)), [0, 1, 2, 3, 4, 6, 5, 7, 8]])
+def test_fixed_free_bar(order):
     # Each segment has stiffness k and mass m, with m/2 at the free tip.
     # The spring recurrence on sin(j θ) gives ω² = 4k/m sin²(θ/2).
     # The half-mass tip requires cos(N θ) = 0 and the modal mass is Nm/2.
     n, h, ea, density = 8, 0.5, 18.0, 4.0
     k, m = ea / h, density * h
     xyz = np.zeros((n + 1, 3))
-    xyz[:, 0] = h * np.arange(n + 1)
-    frame = _mesh(xyz, [[j, j + 1] for j in range(n)], "x")
+    # Renumbering two interior nodes leaves a tridiagonal prefix coupled
+    # to a block that requires both reduction and back-transformation.
+    xyz[order, 0] = h * np.arange(n + 1)
+    frame = _mesh(xyz, np.column_stack((order[:-1], order[1:])), "x")
     nodes = frame["nodes"]
     nodes["ux_held"] = (xyz[:, 0] == 0).astype(np.int32)
     frame["nodes"] = nodes
@@ -65,6 +68,7 @@ def test_fixed_free_bar():
     problem.set_element(fem.LinearSegment())
     problem.set_weak_form(fem.AxialBar(ea))
     omega, modes = problem.run(frame)
+    modes = modes[:, order]
     theta = [(2 * r - 1) * math.pi / (2 * n) for r in range(1, n + 1)]
     _check_spectrum(omega, np.array([4 * k / m * math.sin(t / 2) ** 2 for t in theta]))
     exact = math.sqrt(2 / (n * m)) * np.sin(np.outer(theta, np.arange(n + 1)))
@@ -73,7 +77,7 @@ def test_fixed_free_bar():
     mass[[0, -1]] *= 0.5
     tension = k * np.diff(modes, axis=1)
     action = -np.diff(tension, axis=1, prepend=0, append=0)
-    _check_modes(omega, modes, mass, action, xyz[:, 0] != 0)
+    _check_modes(omega, modes, mass, action, xyz[order, 0] != 0)
     for key, values in before.items():
         np.testing.assert_array_equal(frame["nodes"][key], values)
     np.testing.assert_array_equal(frame["elements"]["nodes"], connectivity)

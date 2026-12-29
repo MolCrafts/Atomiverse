@@ -103,6 +103,7 @@ std::pair<std::vector<double>, std::vector<double>> ElasticModes::run(const Fram
     // A = M_f^(-1/2) K_ff M_f^(-1/2). Both triangles are stored in K, so
     // each sparse row supplies one contiguous lower column and its norm sum.
     linalg::RealMatrix a = xt::zeros<double>({free_count, free_count});
+    int first = free_count;
     double norm = 0;
     for (int r = 0; r < k.size(); ++r)
     {
@@ -118,23 +119,61 @@ std::pair<std::vector<double>, std::vector<double>> ElasticModes::run(const Fram
             sum += std::abs(value);
             if (j >= i)
                 a(j, i) = value;
+            if (j > i + 1 && value != 0)
+                first = std::min(first, i);
         });
         if (!std::isfinite(sum))
             throw std::invalid_argument("ElasticModes: nonfinite mass-weighted stiffness");
         norm = std::max(norm, sum);
     }
 
+    // A leading column with zeros below the first subdiagonal needs no
+    // Householder reflector. Reduce only the remaining t by t block: its
+    // first coordinate is fixed by Q, so the coupling to the prefix survives.
+    // This costs O(t³) for reduction and O(f t²) to lift all f eigenvectors.
     std::vector<double> omega(f);
     {
-        const int lw = static_cast<int>(workspace);
+        // As in DSYEVD, keep the matrix in the safe range for reduction.
+        const double small = std::sqrt(std::numeric_limits<double>::min() / std::numeric_limits<double>::epsilon());
+        const bool rescale = norm > 0 && (norm < small || norm > 1 / small);
+        if (rescale)
+        {
+            for (double& value : a)
+                value /= norm;
+        }
+
+        const int tail = free_count - first;
+        // Split the DSYEVD workspace into eigenvectors, the off-diagonal,
+        // reflector coefficients and DSTEDC scratch (1 + 4f + f²).
+        auto vectors = linalg::RealMatrix::from_shape(a.shape());
+        const int lw = static_cast<int>(workspace - f * f - 2 * f);
         const int liw = 3 + 5 * free_count;
-        std::vector<double> work(lw);
+        std::vector<double> off_diagonal(f), tau(tail), work(lw);
         std::vector<int> iwork(liw);
+        for (int i = 0; i < first; ++i)
+        {
+            omega[i] = a(i, i);
+            if (i + 1 < free_count)
+                off_diagonal[i] = a(i + 1, i);
+        }
         int info = 0;
-        dsyevd_("V", "L", &free_count, a.data(), &free_count, omega.data(), work.data(), &lw, iwork.data(), &liw,
-                &info);
+        if (tail > 0)
+            dsytrd_("L", &tail, &a(first, first), &free_count, omega.data() + first, off_diagonal.data() + first,
+                    tau.data(), work.data(), &lw, &info);
+        if (info == 0)
+            dstedc_("I", &free_count, omega.data(), off_diagonal.data(), vectors.data(), &free_count, work.data(), &lw,
+                    iwork.data(), &liw, &info);
+        if (info == 0 && tail > 0)
+            dormtr_("L", "L", "N", &tail, &free_count, &a(first, first), &free_count, tau.data(), &vectors(first, 0),
+                    &free_count, work.data(), &lw, &info);
         if (info != 0)
             throw std::runtime_error("ElasticModes: eigensolver failed with info " + std::to_string(info));
+        a = std::move(vectors);
+        if (rescale)
+        {
+            for (double& value : omega)
+                value *= norm;
+        }
     }
 
     // Allow roundoff on either side of zero at the backward error scale.
