@@ -141,14 +141,12 @@ GradientResult contract_cas_gradient(const CasscfCycle& c, const Matrix& D, cons
     {
         for (int ax = 0; ax < 3; ++ax)
         {
-            for (int i = 0; i < n; ++i)
-            {
-                for (int j = 0; j < n; ++j)
-                {
-                    de(atom, ax) +=
-                        one(i, j) * (d.dT(atom, ax, i, j) + d.dV(atom, ax, i, j)) - W(i, j) * d.dS(atom, ax, i, j);
-                }
-            }
+            // Each coordinate owns one contiguous row-major AO panel.
+            const auto* kinetic = &d.dT(atom, ax, 0, 0);
+            const auto* potential = &d.dV(atom, ax, 0, 0);
+            const auto* overlap = &d.dS(atom, ax, 0, 0);
+            for (std::size_t ij = 0; ij < one.size(); ++ij)
+                de(atom, ax) += one.data()[ij] * (kinetic[ij] + potential[ij]) - W.data()[ij] * overlap[ij];
         }
     }
     // Visit each shell quartet once. Translation fixes the fourth centre.
