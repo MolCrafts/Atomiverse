@@ -5,34 +5,45 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace
 {
 using namespace atv_perf;
 using namespace ATV;
-// atv_perf run --case sampling.interphase-interchain-cpu --threads 1 --steps 100 --warmup 1 --repeats 5
-// AMD EPYC 9655, 50,004 beads, one thread, best of five blocks of 100 trials after warm-up.
-// Native 1.780 s, Python MC.run 1.766 s for the same deck. Analytic reference, no reference timing.
+// atv_perf run --case sampling.interphase-interchain-cpu --variant lj --threads 1 --steps 100 --warmup 1 --repeats 5
 ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
                   "Exchange matched polymer tails at density 0.8",
-                  {"harmonic"}})
+                  {"lj", "harmonic"}})
 {
-    const int pairs = s.size(4167);
+    const bool lj = s.variant() == "lj";
+    // LJ size counts complete layers of 24 by 16 matched chain pairs.
+    const int size = s.size(lj ? 11 : 4167);
+    const int per_layer = lj ? 24 * 16 : 1;
+    if (size < (lj ? 2 : 1) || size > std::numeric_limits<int>::max() / (12 * per_layer))
+        throw UsageError("Use at least two LJ layers or one harmonic pair within the bead index range");
+    const int pairs = per_layer * size;
     const int n = 12 * pairs;
     const int side = static_cast<int>(std::ceil(std::cbrt(pairs)));
     const double length = std::cbrt(n / .8);
     cpu::Frame frame(n);
-    frame.box = cpu::Box::cubic(length);
+    const double spacing = std::cbrt(.5 / .8);
+    frame.box = lj ? cpu::Box::orthorhombic(48 * spacing, 48 * spacing, 4 * size * spacing) : cpu::Box::cubic(length);
     frame.block("atoms").insert(cpu::kAtomGroupMask.key,
                                 cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     const std::array<Vec3, 6> path = {
         Vec3{0, 0, 1}, {0, 0, 0},  {5. / 12, .909059342886309, 0}, {13. / 12, .60349317721024, -.679841800678349},
         {1.5, 0, 0},   {3.5, 0, 1}};
+    // Two paths tile a 2 x 3 x 4 block of the FCC half-cell grid. Mirror
+    // alternate blocks along x to keep even parity across the odd y stride.
+    const std::array<Vec3, 12> sites = {Vec3{0, 0, 0}, {1, 0, 1}, {0, 0, 2}, {1, 0, 3}, {0, 1, 3}, {0, 1, 1},
+                                        {0, 2, 0},     {1, 2, 1}, {0, 2, 2}, {1, 2, 3}, {1, 1, 2}, {1, 1, 0}};
     for (int k = 0; k < pairs; ++k)
     {
         const int layer = k / side / side;
@@ -42,9 +53,25 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
         for (int i = 0; i < 12; ++i)
         {
             const int row = k * 12 + i;
-            const auto p = path[i % 6] - Vec3{i >= 6 ? .3 : 0., 0, 0};
-            auto r = center + Vec3{c * p.x() - sn * p.y(), sn * p.x() + c * p.y(), p.z()};
-            frame.box.wrap_into(r.x(), r.y(), r.z(), nullptr);
+            Vec3 r;
+            if (lj)
+            {
+                const int y = k / 24 % 16;
+                r = sites[i];
+                if (y % 2)
+                    r.x() = 1 - r.x();
+                r = (r + Vec3{.5 + 2 * (k % 24), .5 + 3 * y, .5 + 4 * (k / per_layer)}) * spacing;
+                // Break exact lattice symmetries without close contacts.
+                for (int d = 0; d < 3; ++d)
+                    r[d] += .005 * std::sin(3. * row + d);
+                frame.span(kAtom_type)[row] = 0;
+            }
+            else
+            {
+                const auto p = path[i % 6] - Vec3{i >= 6 ? .3 : 0., 0, 0};
+                r = center + Vec3{c * p.x() - sn * p.y(), sn * p.x() + c * p.y(), p.z()};
+                frame.box.wrap_into(r.x(), r.y(), r.z(), nullptr);
+            }
             frame.span(kAtom_x)[row] = r.x();
             frame.span(kAtom_y)[row] = r.y();
             frame.span(kAtom_z)[row] = r.z();
@@ -66,10 +93,12 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
     mc.set_units("lj");
     if (s.threads() > 0)
         mc.set_threads(s.threads());
-    mc.set_neighbor(cpu::NeighborList<>{.5, .1});
-    mc.set_mover(cpu::mc::InterchainBridgeMove{.5, std::numbers::pi / 2});
+    mc.set_neighbor(cpu::NeighborList<>{lj ? 2.5 : .5, lj ? .3 : .1});
+    mc.set_mover(cpu::mc::InterchainBridgeMove{lj ? 1.8 : .5, lj ? 1.4 : std::numbers::pi / 2});
     mc.set_evaluator(cpu::BondHarmonic{{.5}, {0.}});
     mc.set_evaluator(cpu::AngleHarmonic{{1.}, {std::numbers::pi / 2}});
+    if (lj)
+        mc.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
     mc.build();
     mc.run(frame, 0);
     Timer timer(s, mc, frame, s.steps(100));
