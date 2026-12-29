@@ -220,8 +220,9 @@ TEST(DensityFitting, JFittedSumsBothDensityOrientationsAndLeavesScreenedPairsZer
             density(i, j) = (4 * i + j + 1) / 16.0;
     }
     f.box = cpu::Box::cubic(50.0);
-    internal::IntegralWorkspace pack{f, BasisSet::STO3G};
-    internal::DensityFitting df(pack.shells, pack.atoms, AuxBasis::Def2JKFIT);
+    const AtomList atoms(f);
+    const ShellList basis(atoms, BasisSet::STO3G, /*normalize_sto3g=*/true);
+    internal::DensityFitting df(basis.shells, atoms.atoms, AuxBasis::Def2JKFIT);
     const RealMatrix J = df.j_fitted(density);
     const double expected[][4] = {{0.529288582463911, 0.3735258512880786, 0, 0},
                                   {0.3735258512880786, 0.5959297049816712, 0, 0},
