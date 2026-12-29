@@ -228,6 +228,7 @@ semicanonical ROMP2 total energy in Ha and checks both doubles components and si
 | `scf.xdm-cpu`, `scf.xdm-cuda` | `scf/xdm_cpu.cpp` | HF, FP64 | `bj` | One XDM call on a STO-3G chain of `--size` waters with five occupied Löwdin orbitals per water. Supply `--param atoms=PATH`, the free-atom densities (format: `read_atoms` in the source). Reports orbital preparation separately and checks net force. |
 | `scf.mp2-cpu` | `scf/mp2_cpu.cpp` | HF | `cold warm` | one complete CPU RHF + canonical MP2 call, STO-3G water chain, `--size` waters (4). Checks: E_tot, E_corr, E_os, E_ss against the PySCF pins (1, 2, 4, 8 waters). |
 | `scf.mp2-cuda` | `scf/mp2.cu` | CUDA, HF | `cold warm` | the same call on CUDA; `--param workspace_mb` (4096). Checks: the CPU call and the PySCF pins. Metrics: device free memory before and after (not peaks). |
+| `scf.mp4-cpu` | `scf/mp4_cpu.cpp` | HF | `warm` | Fresh RHF and all-electron MP4(SDTQ) on a STO-3G water chain. `--size` counts waters (8). The 14-water total is checked against PySCF tensor contractions. |
 | `scf.tdhf-cuda` | `scf/tdhf.cu` | CUDA, HF | `warm` | Alternate CPU and GPU RHF plus lowest singlet TDHF for a STO-3G chain of `--size` waters (7 by default). Reports response and total seconds separately. |
 | `scf.ccsd-cuda` | `scf/ccsd.cu` | CUDA, HF | `diis` | Public RHF + CCSD energy on a STO-3G chain of `--size` waters (4). Checks correlation and total energies against CPU. For a device capacity run use `--size 22 --param twin=0 --warmup 0 --repeats 1` (unverified timing). |
 

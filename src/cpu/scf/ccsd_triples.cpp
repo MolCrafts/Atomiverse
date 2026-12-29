@@ -1,7 +1,6 @@
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
 #include <algorithm>
-#include <array>
 #include <vector>
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -42,27 +41,16 @@ double CcsdSpatialCycle::triples() const
         }
     }
     constexpr int perm[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
-    std::vector<std::array<int, 6>> offsets(cube);
-    for (int i = 0; i < no; ++i)
-    {
-        for (int j = 0; j < no; ++j)
-        {
-            for (int k = 0; k < no; ++k)
-            {
-                const int idx[] = {i, j, k};
-                for (int p = 0; p < 6; ++p)
-                {
-                    const auto& q = perm[p];
-                    offsets[(i * no + j) * no + k][p] = (idx[q[0]] * no + idx[q[1]]) * no + idx[q[2]];
-                }
-            }
-        }
-    }
+    // Three strides per permutation replace six lookups per occupied
+    // triple. For zero singles (in particular MP4) both projected
+    // moments are identical, so accumulate just W with contiguous stores.
+    const bool singles = std::any_of(t1.begin(), t1.end(), [](double value) { return value != 0.; });
+    const int stride[] = {oo, no, 1};
     double energy_t = 0.;
 #pragma omp parallel reduction(+ : energy_t)
     {
         std::vector<double> w(cube);
-        std::vector<double> z(cube);
+        std::vector<double> z(singles ? cube : 0);
         std::vector<double> tmp(cube);
 #pragma omp for schedule(dynamic)
         for (int pair = 0; pair < nv * nv; ++pair)
@@ -87,22 +75,43 @@ double CcsdSpatialCycle::triples() const
                          tmp.data(), oo);
                     gemm('T', 'N', no, oo, no, -1., &doubles[(y * Nv + u) * oo], no, &ovoo[x * cube], no, 1.,
                          tmp.data(), no);
+                    const auto& q = perm[p];
+                    if (!singles)
+                    {
+                        // tmp(i_q0,i_q1,i_q2) contributes to W(i,j,k).
+                        int step[3]{};
+                        step[q[0]] = oo;
+                        step[q[1]] = no;
+                        step[q[2]] = 1;
+                        for (int i = 0; i < no; ++i)
+                        {
+                            for (int j = 0; j < no; ++j)
+                            {
+                                const int src = i * step[0] + j * step[1];
+                                const int dst = i * oo + j * no;
+                                for (int k = 0; k < no; ++k)
+                                    w[dst + k] += tmp[src + k * step[2]];
+                            }
+                        }
+                        continue;
+                    }
                     for (int i = 0; i < no; ++i)
                     {
                         for (int j = 0; j < no; ++j)
                         {
                             const double v = .5 * eri(i, no + x, j, no + y);
+                            const int base = i * stride[q[0]] + j * stride[q[1]];
                             for (int k = 0; k < no; ++k)
                             {
                                 const int r = (i * no + j) * no + k;
-                                // Scatter to the inverse simultaneous permutation.
-                                const int dst = offsets[r][p == 3 ? 4 : p == 4 ? 3 : p];
+                                const int dst = base + k * stride[q[2]];
                                 w[dst] += tmp[r];
                                 z[dst] += tmp[r] + v * t1(k, u);
                             }
                         }
                     }
                 }
+                const auto& moment = singles ? z : w;
                 double sum = 0.;
                 for (int i = 0; i < no; ++i)
                 {
@@ -110,9 +119,12 @@ double CcsdSpatialCycle::triples() const
                     {
                         for (int k = 0; k < no; ++k)
                         {
-                            const auto& q = offsets[(i * no + j) * no + k];
-                            const double r = 4 * z[q[0]] + z[q[3]] + z[q[4]] - 2 * (z[q[1]] + z[q[2]] + z[q[5]]);
-                            sum += w[q[0]] * r / (eia(i, a) + eia(j, b) + eia(k, c));
+                            const int ijk = i * oo + j * no + k;
+                            const double r = 4 * moment[ijk] + moment[j * oo + k * no + i] +
+                                             moment[k * oo + i * no + j] -
+                                             2 * (moment[i * oo + k * no + j] + moment[j * oo + i * no + k] +
+                                                  moment[k * oo + j * no + i]);
+                            sum += w[ijk] * r / (eia(i, a) + eia(j, b) + eia(k, c));
                         }
                     }
                 }

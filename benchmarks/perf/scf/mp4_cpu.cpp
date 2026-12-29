@@ -31,6 +31,9 @@ ATV_PERF_CASE(
     s.measure(1, "call", sample);
     if (!std::isfinite(result.e_tot) || std::abs(result.e_tot - hf.energy() - result.e_corr) > 1e-10)
         throw std::runtime_error("inconsistent MP4 energy");
+    if (waters == 14)
+        s.check_oracle("e_tot", result.e_tot, -1050.1399132573765, 1e-8, 0., "Ha",
+                       "PySCF 2.15.1, 14 waters 4 A apart, STO-3G, RHF and MP4 via RCCSD moments");
     s.metric("nao", 7 * waters, "count");
     s.metric("e_tot", result.e_tot, "Ha");
     s.metric("scf_iterations", hf.iterations(), "count");

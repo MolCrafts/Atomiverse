@@ -118,7 +118,7 @@ scf.ks-hessian,dft/rks-uks-hessian,PySCF,
 scf.lowdin,multiscale/löwdin-charge-and-spin,PySCF,
 scf.mp2-frozen-core,post-hf/frozen-core-mp2,PySCF,
 scf.mp2-hessian,post-hf/mp2-hessian,PySCF,
-scf.mp4,post-hf/rmp4-sdtq,PySCF,--size 8 --threads 1
+scf.mp4,post-hf/rmp4-sdtq,PySCF,--size 14 --threads 1
 scf.mulliken,multiscale/mulliken,PySCF,
 scf.nevpt2,post-hf/sc-nevpt2,PySCF,
 scf.npa,multiscale/npa,PySCF,--size 30
