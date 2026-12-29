@@ -611,6 +611,13 @@ std::optional<double> ExactJK::coulomb_cache_frobenius_bound() const
 void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const
 {
     const auto n = static_cast<std::size_t>(n_);
+    // A screened-out bra has no stored quartets. Clear the reused AO
+    // buffer without gathering zeros from the packed pair triangle.
+    if (!screened_.bounds.empty() && screened_.bounds[pair] == 0.)
+    {
+        std::fill_n(ao, n * n, 0.);
+        return;
+    }
     const double* const eri = eri_.get();
     std::size_t other = 0;
     for (std::size_t a = 0; a < n; ++a)
