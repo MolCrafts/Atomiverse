@@ -58,7 +58,7 @@ gpw.bands,cpu,54 Na atoms,,,,CP2K,,1.37,,2026-12-28
 gpw.geometry,cpu,192 atoms,,,,CP2K 2026.2,,1.16,,2026-12-29
 gpw.rks,cpu,,,,,CP2K,,2.91,,2026-12-28
 gpw.rks,cuda,,,,,CP2K,,3.10,,2026-12-28
-gpw.rpa,cpu,,,,,CP2K,,33.09,,2026-12-28
+gpw.rpa,cpu,"16 H atoms, 320 Ry, 192 transitions after PBE",16,AMD EPYC 9655 96-Core Processor,6.29721,CP2K 2026.2,27.916,4.43,48b24b6c7,2026-12-29
 gpw.si-kpoints,cpu,8 atoms,,,,CP2K,,1.19,,2026-12-28
 gpw.smearing,cpu,,,,,CP2K,,1.05,,2026-12-28
 gpw.stress,cpu,24 atoms,,,,CP2K,,5.99,,2026-12-28

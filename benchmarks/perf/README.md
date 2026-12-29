@@ -153,6 +153,13 @@ highest excitation and total oscillator strength.
 | `gpw.products-cpu` | `gpw/gpw_cpu.cpp` | GPW | `collocate integrate` | `--steps` (200) passes over 36 groups of Gaussian products of s, p and d shells and one 48³ grid, on one thread. Check: the integrals over all space in closed form. |
 | `gpw.rpa-cpu` | `gpw/correlation_cpu.cpp` | GPW | `gamma` | one `direct_rpa()` call after PBE convergence on eight periodic hydrogen dimers, 320 Ry, all 192 transitions. Checks the correlation energy against CP2K RI-RPA. |
 
+For the 16-atom row in [results.csv](../results.csv), run
+`OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 atv_perf run --case gpw.rpa-cpu --warmup 0 --repeats 1`
+once to warm up and five more times, alternating with `mpiexec -n 16 cp2k.psmp -i timed.inp`
+using one thread per rank. Compare the call with the maximum total time of `mp2_main`
+for the same 80³ grid, DZV-GTH-PADE, GTH-PBE-q1 and 32-point RI-RPA with RI_63.
+On an AMD EPYC 9655 the best times were 6.29721 s and 27.916 s (CP2K 2026.2).
+
 ### semiempirical
 
 Every semiempirical case requires `--threads 1` (one OpenMP and BLAS
