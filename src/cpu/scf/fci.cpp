@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -36,20 +37,20 @@ namespace
 {
 using Spin = SlaterDeterminant::Spin;
 
-long long fci_dimension(const internal::IntegralView& ints, const SlaterDeterminant& det)
+long long fci_dimension(const internal::IntegralView& ints, const SlaterDeterminant& det, int n_states)
 {
     if (ints.ERI.size() == 0)
         throw std::invalid_argument("FCI requires materialized ERIs (compute_eri=true)");
     if (!det.restricted() || det.generalized() || det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta))
         throw std::invalid_argument("FCI requires a closed-shell RHF reference");
     return ci_dimension(static_cast<int>(det.coefficients(Spin::alpha).shape(1)), det.n_electrons(Spin::alpha),
-                        det.n_electrons(Spin::beta));
+                        det.n_electrons(Spin::beta), n_states);
 }
 } // namespace
 
-FCIResult fci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha)
+FCIResult fci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int n_states)
 {
-    const auto n_det = fci_dimension(ints, det);
+    const auto n_det = fci_dimension(ints, det, n_states);
     const xt::xtensor<double, 2> C = det.coefficients(Spin::alpha);
     const int n_mo = static_cast<int>(C.shape(1));
     const int n_alpha = det.n_electrons(Spin::alpha);
@@ -59,8 +60,13 @@ FCIResult fci_energy(const internal::IntegralView& ints, const SlaterDeterminant
     const xt::xtensor<double, 2> h = mo_hcore(ints.Hcore, C, n_mo);
     const xt::xtensor<double, 4> g = ao2mo_full(ints.ERI, C, n_mo);
     CiDiagnostics state{};
-    const CiSolution sol = dense_ci_solve(h, g, ints.V_nuc, n_alpha, n_alpha, &state);
-    return state.checked_fci_result("FCI", n_mo, n_det, n_alpha, sol.energy, e_scf_ha);
+    internal::CiRoots roots;
+    const CiSolution sol = dense_ci_solve(h, g, ints.V_nuc, n_alpha, n_alpha, &state, &roots, n_states);
+    auto result = state.checked_fci_result("FCI", n_mo, n_det, n_alpha, sol.energy, e_scf_ha);
+    roots.energies.front() = result.e_fci;
+    result.root_energies = std::move(roots.energies);
+    result.multiplicities = std::move(roots.multiplicities);
+    return result;
 }
 
 FCIResult CiDiagnostics::checked_fci_result(const char* label, int orbitals, long long dimension, int occupied,
@@ -85,7 +91,7 @@ FCIResult CiDiagnostics::checked_fci_result(const char* label, int orbitals, lon
 }
 
 CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int ncas,
-                         int nelecas, const internal::ExactJK* cached_jk)
+                         int nelecas, const internal::ExactJK* cached_jk, int n_states)
 {
     if (ints.ERI.size() == 0 && (!cached_jk || !cached_jk->coulomb_cache_screening_bound()))
     {
@@ -130,7 +136,7 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
                                     " exceeds n_mo=" + std::to_string(n_mo));
     }
 
-    ci_dimension(ncas, n_act_a, n_act_b);
+    ci_dimension(ncas, n_act_a, n_act_b, n_states);
     // Only the core and active orbitals enter the Hamiltonian.
     const int retained = ncore + ncas;
     const auto h_full = mo_hcore(ints.Hcore, C, retained);
@@ -175,11 +181,16 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
         }
     }
 
-    // When ncas==n_mo and ncore==0 this is identical to full CI.
-    // Active CI shift is e_core (already includes V_nuc); pass 0 as V in the
-    // diagonal and fold e_core into the constant instead via v_shift=e_core.
-    const double e_casci = dense_ci_solve(h_eff, g_act, e_core, n_act_a, n_act_b).energy;
-    return CASCIResult{e_casci, e_casci - e_scf_ha, ncas, nelecas, ncore, e_casci - e_core};
+    internal::CiRoots roots;
+    const double energy = dense_ci_solve(h_eff, g_act, e_core, n_act_a, n_act_b, nullptr, &roots, n_states).energy;
+    return {energy,
+            energy - e_scf_ha,
+            ncas,
+            nelecas,
+            ncore,
+            energy - e_core,
+            std::move(roots.energies),
+            std::move(roots.multiplicities)};
 }
 
 } // namespace ATV::cpu::scf

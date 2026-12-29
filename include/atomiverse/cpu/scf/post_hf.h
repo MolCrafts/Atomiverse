@@ -160,10 +160,14 @@ template <typename Method>
 class FCI
 {
   public:
+    /// @brief Borrow a closed-shell RHF reference.
+    /// @param mf Reference that must outlive this calculation.
     explicit FCI(Method& mf);
+    /// @brief Determine the lowest full-CI roots on fixed RHF orbitals.
     /// @param frame Geometry [Å]. Drives a fresh SCF, then the CI.
-    /// @return Full-CI total and correlation energy [Hartree].
-    FCIResult calc_energy(Frame& frame);
+    /// @param n_states Number of lowest roots, from one to the determinant count.
+    /// @return Total energies [Hartree], multiplicities and ground-state correlation [Hartree].
+    FCIResult calc_energy(Frame& frame, int n_states = 1);
 
   private:
     Method* mf_ = nullptr;
@@ -181,8 +185,9 @@ class CASCI
     /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
-    /// @return CASCI active, total and correlation energies [Hartree].
-    CASCIResult calc_energy(Frame& frame, int ncas, int nelecas);
+    /// @param n_states Number of lowest roots, from one to the determinant count.
+    /// @return Total energies [Hartree], multiplicities and ground-state active and correlation energies [Hartree].
+    CASCIResult calc_energy(Frame& frame, int ncas, int nelecas, int n_states = 1);
 
   private:
     Method* mf_ = nullptr;

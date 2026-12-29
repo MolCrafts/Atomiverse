@@ -22,7 +22,6 @@
 #include <string>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf
@@ -190,7 +189,7 @@ double ci_element(std::uint64_t a_i, std::uint64_t b_i, std::uint64_t a_j, std::
     return 0.0; // Case D (differ by >= 3 spin-orbitals)
 }
 
-long long ci_dimension(int n_mo, int n_alpha, int n_beta)
+long long ci_dimension(int n_mo, int n_alpha, int n_beta, int n_states)
 {
     if (n_mo <= 0 || n_alpha < 0 || n_alpha > n_mo || n_beta < 0 || n_beta > n_mo)
         throw std::invalid_argument("CI: invalid orbital or spin population count");
@@ -205,6 +204,8 @@ long long ci_dimension(int n_mo, int n_alpha, int n_beta)
         throw std::invalid_argument("dense_ci_solve: N_det=" + std::to_string(n_det) +
                                     " exceeds the TINY cap (N_det <= 2000)");
     }
+    if (n_states < 1 || n_states > n_det)
+        throw std::invalid_argument("CI: n_states must be between 1 and " + std::to_string(n_det));
     return n_det;
 }
 
@@ -282,48 +283,6 @@ void internal::DenseCiWorkspace::diagonalize()
         throw std::runtime_error("CI: dsyevd failed, info=" + std::to_string(info));
     ground.energy = eigenvalues.front();
     std::copy_n(matrix.data(), n, ground.c.data());
-}
-
-CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g, double v_shift, int n_alpha,
-                          int n_beta, CiDiagnostics* diagnostics)
-{
-    const int n_mo = static_cast<int>(h.shape(0));
-    internal::DenseCiWorkspace workspace;
-    workspace.prepare(n_mo, n_alpha, n_beta);
-    workspace.assemble(h, g, v_shift);
-    // DSYEVD destroys H. Retain it only for the single-shot FCI residual.
-    xt::xtensor<double, 2> hci;
-    if (diagnostics)
-        hci = workspace.matrix;
-    workspace.diagonalize();
-    auto& sol = workspace.ground;
-    if (diagnostics)
-    {
-        const auto nd = sol.c.size();
-        const auto n_b = sol.betas.size();
-        const auto hc = xt::linalg::dot(hci, sol.c);
-        double norm2 = 0;
-        double residual2 = 0;
-        double alpha = 0;
-        double beta = 0;
-        for (std::size_t i = 0; i < nd; ++i)
-        {
-            const int a = __builtin_popcountll(sol.alphas[i / n_b]);
-            const int b = __builtin_popcountll(sol.betas[i % n_b]);
-            if (a != n_alpha || b != n_beta)
-                throw std::logic_error("CI: invalid determinant population");
-            const double weight = sol.c(i) * sol.c(i);
-            const double r = hc(i) - sol.energy * sol.c(i);
-            norm2 += weight;
-            residual2 += r * r;
-            alpha += weight * a;
-            beta += weight * b;
-        }
-        if (!(std::abs(norm2 - 1) <= 1e-10))
-            throw std::runtime_error("CI: ground state is not normalized");
-        *diagnostics = {std::sqrt(residual2 / norm2), alpha / norm2, beta / norm2};
-    }
-    return std::move(workspace.ground);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the occupied and empty orbitals of each determinant pair
