@@ -173,6 +173,52 @@ uks.calc_energy(frame);
 Chapters [2](../tutorial/ch02-rhf.md)–[7](../tutorial/ch07-correlation.md)
 cover this arc, from a bare fixed-point loop to hybrid functionals.
 
+### HF-3c molecular energies
+
+[Sure and Grimme's HF-3c](https://doi.org/10.1002/jcc.23317) adds three
+geometry terms to exact Hartree–Fock in the spherical MINIX basis. The
+following example evaluates an isolated water molecule.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.757, -0.757]))
+atoms.insert("y", np.zeros(3))
+atoms.insert("z", np.array([0.0, 0.586, 0.586]))
+frame["atoms"] = atoms
+result = atv.scf.HF3c(tol=1e-10).calc_energy(frame)
+print(result.e_hf, result.e_d3, result.e_gcp, result.e_srb, result.e_tot)
+print(result.iterations, frame.meta["energy"])
+```
+
+The five energies are in Hartree. The Frame total is in eV in electronic
+units. The reference includes nuclear repulsion. The corrections are pairwise
+D3 with Becke–Johnson damping, geometric counterpoise (gCP) and the short-range
+basis correction (SRB). Compare a combined gCP/SRB value with
+`result.e_gcp + result.e_srb`. For frozen binding, subtract the two isolated
+fragment energies from the dimer energy, keeping the fragment coordinates
+fixed and using each fragment's own basis.
+
+Use `charge` in elementary charges. The default reference is restricted.
+For an unrestricted doublet water cation use
+`atv.scf.HF3c(charge=1, occupations=(5, 4))`, where the counts are alpha
+and beta electrons. The method covers H through Xe, uses def2 effective
+cores for Rb through Xe and the lighter homologues for their gCP parameters.
+Only H through Ar contribute to SRB. The basis is also available separately
+as `atv.scf.RHF("MINIX")`.
+
+HF-3c evaluates energies only, with no periodic images, ghost centers,
+density fitting or adjustable corrections. A failed SCF raises an exception
+and leaves the Frame energy unchanged. Set `tol` in Hartree and `max_iter`
+to control convergence.
+
 ## Ab-initio MD
 
 The same `MD` driver, with the SCF evaluator bound at the force phase. This is

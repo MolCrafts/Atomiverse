@@ -638,6 +638,39 @@ void bind_scf(nb::module_& m)
     using ATV::cpu::scf::UHF;
     using ATV::cpu::scf::UKS;
 
+    using ATV::cpu::scf::HF3c;
+    using ATV::cpu::scf::HF3cResult;
+    nb::class_<HF3cResult, ATV::electronic::EnergyResult>(m, "HF3cResult", "HF-3c decomposition in Hartree.")
+        .def_ro("e_hf", &HF3cResult::e_hf, "HF/MINIX including nuclear repulsion.")
+        .def_ro("e_d3", &HF3cResult::e_d3, "Pairwise D3(BJ) dispersion.")
+        .def_ro("e_gcp", &HF3cResult::e_gcp, "Geometric counterpoise without SRB.")
+        .def_ro("e_srb", &HF3cResult::e_srb, "Short-range basis correction.")
+        .def_prop_ro("e_tot", &HF3cResult::e_tot, "Total energy in Hartree.");
+    nb::class_<HF3c>(m, "HF3c",
+                     "Isolated HF/MINIX with fixed D3(BJ), gCP and SRB. H through Xe. "
+                     "Omit occupations for RHF or give (n_alpha, n_beta) for UHF.")
+        .def(nb::init<int, std::optional<std::array<int, 2>>, double, int>(), nb::arg("charge") = 0,
+             nb::arg("occupations") = nb::none(), nb::arg("tol") = 1e-9, nb::arg("max_iter") = 100)
+        .def_prop_ro("charge", &HF3c::charge)
+        .def_prop_ro("occupations", &HF3c::occupations)
+        .def_prop_ro("tol", &HF3c::tol)
+        .def_prop_ro("max_iter", &HF3c::max_iter)
+        .def(
+            "calc_energy",
+            [](HF3c& self, const nb::object& frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                const auto result = [&] {
+                    const nb::gil_scoped_release release;
+                    return self.calc_energy(work);
+                }();
+                frame.attr("meta")["energy"] = work.meta.get(ATV::kEnergy);
+                return result;
+            },
+            nb::arg("frame"),
+            "Return HF3cResult in Hartree and publish the total to frame.meta['energy'] "
+            "(eV in electronic units). An unconverged reference raises RuntimeError.");
+
     using ATV::cpu::scf::D4;
     nb::class_<D4>(m, "D4",
                    "Isolated D4 with BJ damping. Requires distinct atomic positions. "

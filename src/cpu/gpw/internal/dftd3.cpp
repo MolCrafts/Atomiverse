@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/dispersion_pairs.h"
 #include "atomiverse/cpu/neighbor/cell_list.h"
+#include "atomiverse/cpu/neighbor/nearest_pairs.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
 namespace ATV::cpu::gpw
@@ -900,7 +901,47 @@ struct AtomC6
         return c6;
     }
 };
+
+dispersion::internal::D3ZeroPair::Radial bj_radial(const D3MolecularReference& ref, int zi, int zj, double r2,
+                                                   double s6, double s8, double a1, double a2)
+{
+    const double rr = 3 * ref.r2r4[zi] * ref.r2r4[zj];
+    const double r0 = a1 * std::sqrt(rr) + a2;
+    const double r02 = r0 * r0;
+    const double r06 = r02 * r02 * r02;
+    const double r08 = r06 * r02;
+    const double r4 = r2 * r2;
+    const double t6 = 1.0 / (r4 * r2 + r06);
+    const double t8 = 1.0 / (r4 * r4 + r08);
+    const double edisp = s6 * t6 + s8 * rr * t8;
+    const double gdisp = -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
+    return {edisp, gdisp};
+}
 } // namespace
+
+double D3MolecularWorkspace::bj_energy(const NearestPairs& pairs, double s6, double s8, double a1, double a2)
+{
+    const auto& ref = d3_molecular_reference();
+    std::array<AtomC6, kD3MolecularMaxElem + 1> rows;
+    for (std::size_t i = 0; i < z.size(); ++i)
+        reference_weights(ref, z[i], cn[i], weight[i], derivative[i]);
+    double energy = 0;
+    for (int i = 0; i < static_cast<int>(z.size()); ++i)
+    {
+        pairs.for_each(i, [&](int j, double, double, double, double distance_sq) {
+            auto& row = rows[z[j]];
+            if (row.atom != static_cast<std::size_t>(i))
+            {
+                row.atom = i;
+                row.contract(ref, z[i], z[j], weight[i], derivative[i]);
+            }
+            const double r2 = distance_sq * units::kAngstromInBohr * units::kAngstromInBohr;
+            const double c6 = row.with(ref.reference_count[z[j]], weight[j], derivative[j]).value;
+            energy -= c6 * bj_radial(ref, z[i], z[j], r2, s6, s8, a1, a2).value;
+        });
+    }
+    return energy;
+}
 
 void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, double s8, double a1, double a2,
                                     double cn_cutoff, double pair_cutoff, double& energy,
@@ -955,16 +996,9 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
         }
         else
         {
-            const double rr = 3 * ref.r2r4[z[i]] * ref.r2r4[z[j]];
-            const double r0 = a1 * std::sqrt(rr) + a2;
-            const double r02 = r0 * r0;
-            const double r06 = r02 * r02 * r02;
-            const double r08 = r06 * r02;
-            const double r4 = r2 * r2;
-            const double t6 = 1.0 / (r4 * r2 + r06);
-            const double t8 = 1.0 / (r4 * r4 + r08);
-            edisp = s6 * t6 + s8 * rr * t8;
-            gdisp = -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
+            const auto term = bj_radial(ref, z[i], z[j], r2, s6, s8, a1, a2);
+            edisp = term.value;
+            gdisp = term.slope;
         }
         ATV::dispersion::internal::switch_d3_pair(r2, pair_cutoff, width, edisp, gdisp);
         energy -= c6.value * edisp;

@@ -77,6 +77,8 @@
 ::: ATV::cpu::scf::G0W0
 ::: ATV::cpu::scf::G0W0Result
 ::: ATV::cpu::scf::GradientResult
+::: ATV::cpu::scf::HF3c
+::: ATV::cpu::scf::HF3cResult
 ::: ATV::cpu::scf::Hessian
 ::: ATV::cpu::scf::InitGuess
 ::: ATV::cpu::scf::IPADC2Result

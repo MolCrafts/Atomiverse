@@ -34,6 +34,11 @@
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
 
+namespace ATV::cpu
+{
+class NearestPairs;
+}
+
 namespace ATV::cpu::gpw
 {
 
@@ -145,6 +150,8 @@ struct D3MolecularWorkspace
     /// @brief Size every per-atom buffer for `n` atoms.
     /// @param n Atom count.
     void resize(std::size_t n);
+    /// @brief BJ pair sum [Hartree] for precomputed z and cn and a half list [Å].
+    [[nodiscard]] double bj_energy(const NearestPairs& pairs, double s6, double s8, double a1, double a2);
     /// @brief Two-body D3 energy and forces for the stored geometry.
     /// @param ref Molecular reference set.
     /// @param s6 C6 scale. @param s8 C8 scale. @param a1 BJ scale.
