@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
+#include <array>
 #include <limits>
 #include <stdexcept>
 
@@ -90,14 +91,14 @@ TEST(CcsdSpatialCycle, UpdateKeepsTheFirstEquationNormAndReusesTheProposals)
     // One pair, all ERIs unity. With t1 = 0 the T2 numerator is
     // 1 - t² and D = -4. At MP2 (t = -1/4), |R2| = 1/16.
     cycle.update();
-    ASSERT_TRUE(cycle.first_residual());
-    EXPECT_DOUBLE_EQ((*cycle.first_residual())[1], 1. / 16.);
+    constexpr std::array<double, 2> first{0., 1. / 16.};
+    EXPECT_EQ(cycle.first_residual(), first);
     EXPECT_DOUBLE_EQ(cycle.residual(), 1. / 64.);
     cycle.mix();
     cycle.update();
     EXPECT_EQ(cycle.t1new.data(), singles);
     EXPECT_EQ(cycle.t2new.data(), doubles);
-    EXPECT_DOUBLE_EQ((*cycle.first_residual())[1], 1. / 16.);
+    EXPECT_EQ(cycle.first_residual(), first);
     constexpr double t = -15. / 64.;
     EXPECT_DOUBLE_EQ(cycle.projected_residual()[1], 1. + 4. * t - t * t);
 }

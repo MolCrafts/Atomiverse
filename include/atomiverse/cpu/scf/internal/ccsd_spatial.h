@@ -75,7 +75,12 @@ struct CcsdSpatialCycle
     [[nodiscard]] double residual() const { return std::max(dt1, dt2); }
 
     [[nodiscard]] bool has_domains() const { return domains_.has_value(); }
-    [[nodiscard]] const std::vector<int>& pno_ranks() const { return domains_.value().ranks(); }
+    [[nodiscard]] const std::vector<int>& pno_ranks() const
+    {
+        if (!domains_)
+            throw std::bad_optional_access();
+        return domains_->ranks();
+    }
     [[nodiscard]] std::optional<std::array<double, 2>> first_residual() const { return first_residual_; }
     [[nodiscard]] std::array<double, 2> projected_residual() const { return projected_residual_; }
 
