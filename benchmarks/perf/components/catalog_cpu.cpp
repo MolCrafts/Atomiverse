@@ -27,9 +27,5 @@
 
 namespace
 {
-// The native case times the dimer component in MD. Separate Python single-point comparison on 46,656 atoms
-// (729 periodic 64-bead chains, density 0.8, K={2,3.5}, r0={0.95,1.1}, cutoff 2.5, skin 0.3, reduced units).
-// Best of five warm alternating calls on one AMD EPYC 9655 thread, Evaluate.run(frame) 11.860 ms,
-// LAMMPS 22 Jul 2025 Update 4 (bond_style gromos, pair_style zero, run 0 pre yes post no) 35.664 ms.
 ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2.0}, {1.0}});
 } // namespace
