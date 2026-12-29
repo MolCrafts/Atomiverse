@@ -1377,6 +1377,8 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_joint_converged", &Joint::last_joint_converged)
         .def_prop_ro("n_electrode", &Joint::n_electrode);
     using BO = cpu::md::ConstPotBO;
+    static constexpr std::array<std::pair<const char*, BO::Solver>, 2> kSolverNames{
+        {{"cholesky", BO::Solver::Cholesky}, {"cg", BO::Solver::ConjugateGradient}}};
     nb::class_<BO, cpu::Component>(m, "ConstPotBO",
                                    "CPU Gaussian electrode solve before forces at fixed potential or "
                                    "charge. "
@@ -1389,6 +1391,37 @@ void bind_md(nb::module_& m)
              "Neutral xy-periodic slab with open z. Width and split in inverse "
              "Å, minimum real radius in Å, dimensionless Gaussian tail. "
              "Includes all electrostatics.")
+        .def(
+            "set_solver",
+            [](BO& bo, const std::string& solver) {
+                for (const auto& [name, value] : kSolverNames)
+                {
+                    if (solver == name)
+                    {
+                        bo.set_solver(value);
+                        return;
+                    }
+                }
+                throw std::invalid_argument("ConstPotBO: solver must be 'cholesky' or 'cg'");
+            },
+            nb::arg("solver"), "Select 'cholesky' (default) or 'cg'. Both solve in the neutral subspace for slabs.")
+        .def_prop_ro("solver",
+                     [](const BO& bo) {
+                         for (const auto& [name, value] : kSolverNames)
+                         {
+                             if (bo.solver() == value)
+                                 return name;
+                         }
+                         throw std::logic_error("ConstPotBO: unnamed solver");
+                     })
+        .def("set_convergence", &BO::set_convergence, nb::arg("tol"),
+             "Set the relative CG residual tolerance. Slabs also cap the reduced residual at 1e-12 in run potential "
+             "units.")
+        .def("set_max_iter", &BO::set_max_iter, nb::arg("max_iter"),
+             "Set the CG iteration limit. Failure raises RuntimeError before charge write-back.")
+        .def_prop_ro("tol", &BO::tol, "Relative CG residual tolerance.")
+        .def_prop_ro("max_iter", &BO::max_iter, "Maximum iterations per CG solve.")
+        .def_prop_ro("last_iters", &BO::last_iters, "Last primary CG iteration count, zero for Cholesky.")
         .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
              nb::arg("site_density"),
              "Set screening length [Å] and common site density [1/Å³] before MD.set_observer. "
