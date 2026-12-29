@@ -24,7 +24,7 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-opt-electrostatic-cpu",
                   "RHF/STO-3G electrostatic embedding with projected L-BFGS",
                   {"water"}})
 {
-    const int waters = s.size(7);
+    const int waters = s.size(8);
     if (waters < 1)
         throw UsageError("size must be a positive water count");
     const int partner = 3 * waters - 1;
@@ -52,7 +52,8 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-opt-electrostatic-cpu",
         for (int i = 0; i < waters; ++i)
         {
             const double x = -3.3 * (i % 3);
-            const double z = 3.3 * (i / 3);
+            const int layer = i / 3;
+            const double z = 3.3 * layer;
             place(row++, 8, x, 0, z, 0);
             place(row++, 1, x - 0.24, 0.93, z, 0);
             if (i > 0)

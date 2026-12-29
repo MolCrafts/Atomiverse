@@ -20,7 +20,7 @@ QmmmElectrostatic::QmmmElectrostatic(const std::vector<LJTypeCoeff>& cross_lj, d
 bool QmmmElectrostatic::trial_invariant() const
 {
     const auto* node = dynamic_cast<const DriverNode*>(sub_.engine());
-    return !reset_history_each_launch() && node && node->trial_invariant();
+    return !reset_history_each_launch() && node != nullptr && node->trial_invariant();
 }
 
 void QmmmElectrostatic::build(const BuildContext& ctx)
