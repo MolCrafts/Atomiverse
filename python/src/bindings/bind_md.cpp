@@ -268,6 +268,7 @@ class MdHandle
         require_configurable_("set_evaluator");
         driver_.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
+        water_tags_ |= std::is_same_v<Evaluator, cpu::PairE3B>;
         requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
         unmirrored_.emplace_back(name);
     }
@@ -785,6 +786,8 @@ class MdHandle
                 }
             }
         }
+        if (water_tags_)
+            require_water_tags(*frame);
         if (requires_mass_ && !has_molpy_column(*frame, "atoms", "mass"))
         {
             throw std::runtime_error("FixGravity requires atoms.mass in run units. Before run(), "
@@ -898,6 +901,7 @@ class MdHandle
     std::array<bool, 3> reflecting_{};
     std::array<bool, 3> wall_axes_{};
     bool requires_mass_ = false;
+    bool water_tags_ = false;
     bool requires_velocity_ = false;
     const char* charge_reader_ = nullptr;
 };
@@ -1349,25 +1353,31 @@ void bind_md(nb::module_& m)
                      "Right minus left edge potential, also in Frame metadata.");
 
     using Joint = cpu::md::DipoleElectrodeJoint;
-    nb::class_<Joint>(m, "DipoleElectrodeJoint",
-                      "Joint electrode charges and induced dipoles. Supply beta, cutoff and "
-                      "accuracy for periodic forces and energy including work.")
-        .def(nb::init<double, std::vector<double>>(), nb::arg("eta"), nb::arg("alpha_by_type"))
-        .def(nb::init<double, std::vector<double>, double, double, double>(), nb::arg("eta"), nb::arg("alpha_by_type"),
-             nb::arg("beta"), nb::arg("cutoff"), nb::arg("accuracy"))
+    auto joint_class = nb::class_<Joint>(m, "DipoleElectrodeJoint",
+                                         "Joint electrode charges and induced dipoles. Supply beta, cutoff and "
+                                         "accuracy for neutral Ewald forces and energy including applied work. "
+                                         "Boundary.slab opens z and needs a NeighborList covering cutoff.");
+    nb::enum_<Joint::Boundary>(joint_class, "Boundary")
+        .value("conducting", Joint::Boundary::conducting)
+        .value("slab", Joint::Boundary::slab);
+    joint_class.def(nb::init<double, std::vector<double>>(), nb::arg("eta"), nb::arg("alpha_by_type"))
+        .def(nb::init<double, std::vector<double>, double, double, double, Joint::Boundary>(), nb::arg("eta"),
+             nb::arg("alpha_by_type"), nb::arg("beta"), nb::arg("cutoff"), nb::arg("accuracy"),
+             nb::arg("boundary") = Joint::Boundary::conducting)
         .def("add_electrode", &Joint::add_electrode, nb::arg("type"), nb::arg("psi"))
         .def("total_charge", &Joint::total_charge)
         .def("set_thole", &Joint::set_thole, nb::arg("a"), "Set the dimensionless Thole damping (zero disables it).")
         .def("set_convergence", &Joint::set_convergence, nb::arg("tol"), nb::arg("dipole_tol") = nb::none(),
-             "Bound absolute changes in charge [e] and dipole [e·Å], or stationarity errors in periodic mode. "
-             "The inner dipole tolerance defaults to tol.")
+             "Bound absolute changes in charge [e] and dipole [e·Å]. The inner dipole tolerance defaults to tol. "
+             "Direct Ewald uses tol for both potential and field stationarity errors.")
         .def("set_max_iter", &Joint::set_max_iter, nb::arg("max_iter"), nb::arg("dipole_max_iter") = nb::none(),
              "Set the limit of the outer iteration. The dipole solve gets twice as many unless dipole_max_iter is "
              "given.")
         .def("set_electroneutrality", &Joint::set_electroneutrality, nb::arg("on"),
-             "Project the total electrode charge to zero.")
+             "Project electrode charge to zero in finite mode. Ewald always neutralizes the entire system.")
         .def("set_xy_image_range", &Joint::set_xy_image_range, nb::arg("range"),
              "Sum this many periodic images on each side along x and y.")
+        .def_prop_ro("boundary", &Joint::boundary, "Ewald boundary, or None for the finite-cell iteration.")
         .def("set_rebuild_matrix_every_step", &Joint::set_rebuild_matrix_every_step, nb::arg("rebuild"),
              "Enable for moving electrodes with the two-argument constructor. The periodic solve always rebuilds.")
         .def_prop_ro("rebuild_matrix_every_step", &Joint::rebuild_matrix_every_step,
@@ -1400,6 +1410,21 @@ void bind_md(nb::module_& m)
              "Neutral xy-periodic slab with open z. Width and split in inverse "
              "Å, minimum real radius in Å, dimensionless Gaussian tail. "
              "Includes all electrostatics.")
+        .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
+             nb::arg("site_density"),
+             "Set Thomas–Fermi screening length [Å] and common site density [1/Å³]. "
+             "Replaces site volumes. Both values must be finite and nonnegative. Positive length requires positive "
+             "density.")
+        .def("set_thomas_fermi", nb::overload_cast<double, std::vector<double>>(&BO::set_thomas_fermi), nb::arg("l_tf"),
+             nb::arg("site_volume"),
+             "Set Thomas–Fermi screening length [Å] and static volumes [Å³] in owned input-row order. "
+             "Replaces the common density. Each new list follows the tags entering the next run, even on a reused "
+             "Frame. "
+             "Zero length disables screening. For positive length, run checks the list size and "
+             "requires finite positive volumes on electrode rows only.")
+        .def_prop_ro("l_tf", &BO::l_tf, "Screening length [Å], zero for a perfect metal.")
+        .def_prop_ro("site_density", &BO::site_density, "Common site density [1/Å³], zero with per-site volumes.")
+        .def_prop_ro("site_volume", &BO::site_volume, "Volume snapshot [Å³] in input order, empty with common density.")
         .def("set_field", &MdHandle::set_electrode_field, nb::arg("Ex"), nb::arg("Ey"), nb::arg("Ez"),
              "Set the uniform field for the charge solve before MD.set_observer (V/Å in metal units). "
              "For the applied force qE also register MD.set_evaluator(atv.md.FixEfield(Ex, Ey, Ez)) once. "
@@ -1423,19 +1448,6 @@ void bind_md(nb::module_& m)
              "Add a Frame atom type at potential psi [V].")
         .def("add_electrode", nb::overload_cast<int, double, double>(&BO::add_electrode), nb::arg("type"),
              nb::arg("psi"), nb::arg("eta"), "Add a type at psi [V] with its own width [1/Å].")
-        .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
-             nb::arg("site_density"),
-             "Set finite-cell screening length [Å] and common site density [1/Å³]. "
-             "Both must be finite and nonnegative. Positive screening requires positive density.")
-        .def("set_thomas_fermi", nb::overload_cast<double, std::vector<double>>(&BO::set_thomas_fermi), nb::arg("l_tf"),
-             nb::arg("site_volume"),
-             "Set finite-cell screening length [Å] and static volumes [Å³] in owned input-row order. "
-             "Each new list follows the tags entering the next run, including on a reused Frame. "
-             "Zero length disables screening. For positive length, run checks the list size and "
-             "requires finite positive volumes on electrode rows only.")
-        .def_prop_ro("l_tf", &BO::l_tf, "Screening length [Å], zero for a perfect metal.")
-        .def_prop_ro("site_density", &BO::site_density, "Common site density [1/Å³], zero with per-site volumes.")
-        .def_prop_ro("site_volume", &BO::site_volume, "Volume snapshot [Å³] in input order, empty with common density.")
         .def("add_electrode_charge", &BO::add_electrode_charge, nb::arg("type"), nb::arg("q_total"),
              "Set a finite total charge [e] for this type. "
              "Any fixed charge takes precedence over neutrality projection.")
@@ -2296,10 +2308,19 @@ void bind_md(nb::module_& m)
         "set_evaluator", [](MdHandle& self, cpu::StillingerWeber& term) { self.set_local_evaluator(term, "sw"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
+        "set_evaluator", [](MdHandle& self, cpu::AGNI& term) { self.set_local_evaluator(term, "agni"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::ADP& term) { self.set_local_evaluator(term, "adp"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
         "set_evaluator", [](MdHandle& self, cpu::ReaxFFBonds& term) { self.set_local_evaluator(term, "reaxff/bonds"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::Tersoff& term) { self.set_local_evaluator(term, "tersoff"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::PairLJPirani& pair) { self.set_local_evaluator(pair, "lj/pirani"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairMieCut& pair) { self.set_local_evaluator(pair, "mie/cut"); },
@@ -2309,6 +2330,9 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairSDK& pair) { self.set_local_evaluator(pair, "lj/spica"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::PairE3B& pair) { self.set_local_evaluator(pair, "e3b"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",

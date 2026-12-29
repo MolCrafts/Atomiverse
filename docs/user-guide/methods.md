@@ -416,7 +416,9 @@ PM3, DFTB0, GFN0 and GFN1.
   the converged density. Convergence requires both the density and the energy
   tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
-  shipped Slater-Koster tables for H/C/N/O. DFTB2 supports mio-1-1 and
+  shipped Slater-Koster tables for H/C/N/O. For insulating cells, see
+  [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
+  DFTB2 supports mio-1-1 and
   [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
   Choose a neutral closed shell for 3ob and use Γ at 0 K for its periodic
   energy, charges, analytic forces and cell stress. Use mio for open

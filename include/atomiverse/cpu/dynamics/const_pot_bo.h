@@ -102,6 +102,8 @@ class ConstPotBO : public cpu::Component
     ///            every electrode group registered without its own width).
     explicit ConstPotBO(double eta);
     /// @brief Globally neutral, dense xy-periodic constant-potential solve with open z.
+    /// The slab energy includes Thomas–Fermi self energy when enabled. Add
+    /// ChargingWork once for the fixed-voltage potential.
     /// @param eta Default electrode width [1/Å].
     /// @param alpha Ewald split [1/Å].
     /// @param cutoff Minimum image-sum radius [Å].
@@ -156,6 +158,10 @@ class ConstPotBO : public cpu::Component
     /// @return True for the four-argument constructor.
     [[nodiscard]] bool provides_energy() const override { return alpha_ > 0; }
 
+    /// @brief Refresh initial charges and forces after screening or image range changes.
+    /// @return Revision of the electrode interaction parameters.
+    [[nodiscard]] std::uint64_t force_revision() const override { return force_revision_; }
+
     /// @brief Declares the mid-step charge rewrite; `launch` posts
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
     [[nodiscard]] bool updates_owned_charges() const override { return true; }
@@ -167,9 +173,6 @@ class ConstPotBO : public cpu::Component
     }
 
     void build(const BuildContext& ctx) override;
-    /// @brief Refresh initial charges and forces after screening or lateral image changes.
-    /// @return Revision shared by Thomas–Fermi screening and the xy image range.
-    [[nodiscard]] std::uint64_t force_revision() const override { return force_revision_; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
     /// @brief Electrode sites are re-resolved by tag after atom sorting.
@@ -323,6 +326,7 @@ class ConstPotBO : public cpu::Component
 
     /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
     ///        l_{\mathrm{TF}}^{2} d\) with one site density for all electrodes.
+    ///        Replaces any per-site volumes.
     /// @param l_tf Screening length \(l_{\mathrm{TF}}\) [Å]. 0 is the perfect metal.
     /// @param site_density Site number density \(d\) [1/Å³], > 0 unless
     ///        `l_tf` is 0. Au FCC with \(a_0=4.07\) Å gives
@@ -334,7 +338,7 @@ class ConstPotBO : public cpu::Component
     /// @param site_volume Static volumes \(v_i\) [Å³] in owned input-row order.
     ///        With positive screening, build checks for one entry per owned atom
     ///        and finite positive electrode volumes. Other rows are ignored.
-    ///        Each volume follows its electrode tag through row reordering.
+    ///        Volumes replace the common density and follow tags across sorts.
     void set_thomas_fermi(double l_tf, std::vector<double> site_volume);
     /// @brief Thomas–Fermi screening length [Å].
     [[nodiscard]] double l_tf() const noexcept { return l_tf_; }
@@ -404,7 +408,7 @@ class ConstPotBO : public cpu::Component
 
     // Maps: electrode local index → frame atom row; group id per electrode atom.
     std::vector<int> elec_atoms_;
-    std::vector<int> input_rows_; ///< Original owned rows in site order for static volumes.
+    std::vector<int> build_rows_; ///< Original row of each tag-ordered site for static volumes.
     ElectrodeRows sites_;         ///< tag order; rows follow sorts
     std::vector<int> elec_group_;
     std::vector<double> psi_vec_; ///< \(\Psi_i\) per electrode atom [V].

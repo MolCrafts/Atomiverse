@@ -119,12 +119,18 @@ CoulCut = _cpp.PairCoulCut
 #: Fixed Gaussian and point charges for Evaluate, with optional self energy.
 GaussianCoul = _cpp.PairGaussianCoul
 
+#: Improved Lennard-Jones well with exponent beta + alpha (r/rm)².
+#: Supply alpha, beta, gamma, rm, epsilon, cutoff or a complete type table and cutoff.
+LJPirani = _cpp.PairLJPirani
+
 #: Normalized Mie well. Use MieCut(epsilon, sigma, n, m, cutoff) or
 #: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
 MieCut = _cpp.PairMieCut
 
 #: SDK 9–6 with explicit cross coefficients and optional energy shift.
 SDK = _cpp.PairSDK
+#: Additive explicit three-body water correction for consecutive O,H,H tags.
+E3B = _cpp.PairE3B
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
 
@@ -189,6 +195,7 @@ CoulSoft = _cpp.PairCoulSoft
 Dpd = _cpp.PairDpd
 
 __all__ = [
+    "E3B",
     "SDK",
     "WCA",
     "ZBL",
@@ -211,6 +218,7 @@ __all__ = [
     "LJCutTip4pCut",
     "LJCutTip4pLong",
     "LJExpand",
+    "LJPirani",
     "LJSmooth",
     "LJSoft",
     "LJTypeCoeff",

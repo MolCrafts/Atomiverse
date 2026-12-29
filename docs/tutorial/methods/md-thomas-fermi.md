@@ -17,7 +17,33 @@ setup-time domain type `cpu::VoronoiVolume::volumes(frame)`
 (`cpu/observe/voronoi_volume.h`). `l_tf > 0` with a zero density or without
 volumes throws.
 
-Both sections use the CPU backend and the same empty gold capacitor:
+## Screening an open-z slab
+
+In Python, configure `atv.md.ConstPotBO` before `MD.set_observer` as in the
+[open-z example](md-constant-potential.md#open-z-ewald-cell). Both constructors
+accept `bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` or
+`bo.set_thomas_fermi(l_tf=0.5, site_volume=volumes)`. Each call replaces
+the previous choice. Read it back with `bo.l_tf`, `bo.site_density` and
+`bo.site_volume`. A zero length restores perfect-metal behavior.
+
+In C++, if MD borrows the solver with `sim.set_observer_ref(bo)`, you can
+change screening between runs. Call `sim.run(frame, 0)` to refresh charges
+and forces on the same Frame without advancing time. A run with steps
+refreshes them before its first half kick.
+
+For nonzero screening, give a finite positive density or one volume per
+owned input row. Electrode volumes must be finite and positive.
+They follow atom tags across sorts and stay fixed when sites move. Ion
+entries are ignored. The slab adds \(h_i=4\pi k_e l_{\mathrm{TF}}^2/v_i\)
+to each diagonal before the neutral solve. Its stored energy includes
+\(\tfrac12\sum_i h_i Q_i^2\). Fixed volumes contribute no explicit force
+or virial. Add `atv.md.ChargingWork` once with the same types and potentials
+to obtain the fixed-voltage potential \(U-\Psi^T Q\). Integral capacitance
+is reported as zero at zero bias.
+
+## Finite-image examples
+
+Both examples use the same empty gold capacitor:
 [`thomas-fermi-electrode`](#thomas-fermi-electrode) pins the induced charge and
 capacitance with a global site density, and
 [`voronoi-volume-tf`](#voronoi-volume-tf) pins the Voronoi tessellation and the
@@ -80,8 +106,8 @@ The screening length must be finite and nonnegative in Å. Zero restores a
 perfect metal. Positive screening requires a finite positive density or a
 nonempty volume list. The setter checks these conditions immediately.
 At run time the solver checks the list length and requires finite positive
-volumes on electrode rows. The four-argument open-z slab constructor
-supports only zero screening.
+volumes on electrode rows. The same input rules apply to the four-argument
+open-z slab constructor.
 
 ## Physics
 
@@ -186,7 +212,7 @@ void solve_once(cpu::Frame& frame, cpu::md::ConstPotBO& conp) {
 
 ### The image range is a convergence knob, not a system property
 
-`ConstPotBO` builds \(A\) as a direct square-image lattice sum truncated at
+The one-argument `ConstPotBO(eta)` builds \(A\) as a direct square-image lattice sum truncated at
 half-range \(R\). The exact 2D-periodic elastance (MetalWalls `num_pbc 2`,
 Ewald) is the \(R\to\infty\) limit, and each pair misses a lattice tail
 \(\simeq \pi z_{ij}^{2}/(R L A_{\mathrm{cell}})\) — an \(O(1/R)\) error that
@@ -207,15 +233,14 @@ At \(R = 40\) the truncated sum is **+6.13 % high** at every
 \(l_{\mathrm{TF}}\): the sum is not converged. Both sections run at
 \(R = 1280\).
 
-## Common limitations
+## Limitations of the gold capacitor examples
 
 - **Discrete 1-site/plane lattice.** Under-samples lateral Au density vs
   continuum capacitor formulas; continuum numbers only show the trend.
-- **Real-space elastance only.** Real-space Gaussian + 2D \(xy\) images. The
-  [open-z Ewald cell](md-constant-potential.md#open-z-ewald-cell) of
-  `ConstPotBO` does not accept positive screening. The \(O(1/R)\)
-  truncation means the image range (`set_xy_image_range`) must be raised until the answer stops
-  moving (1280 here for 0.18 %).
+- **Finite image range.** These examples use `set_xy_image_range`. Raise
+  the range until the \(O(1/R)\) error is small enough (1280 here for 0.18 %).
+  The [open-z Ewald cell](md-constant-potential.md#open-z-ewald-cell)
+  avoids this truncation and also accepts screening.
 - **Empty vacuum only** — no electrolyte \(b\).
 - **Dense \(O(N_{\mathrm{elec}}^3)\) path** for the BO solve (CG is optional on
   the same component for larger electrodes).

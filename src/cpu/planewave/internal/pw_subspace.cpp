@@ -41,14 +41,53 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l, AccReal* out
         out[m] = real_spherical_harmonic(l, m, x, y, z, r);
 }
 
+namespace
+{
+AccReal column_norm2(const std::complex<AccReal>* v, int ng, std::span<const std::complex<AccReal>> metric, int first)
+{
+
+    AccReal norm2 = 0;
+    if (metric.empty())
+    {
+        for (int i = 0; i < ng; ++i)
+            norm2 += std::norm(v[i]);
+    }
+    else
+    {
+        const auto* sv = metric.data() + static_cast<std::ptrdiff_t>(first) * ng;
+        for (int i = 0; i < ng; ++i)
+            norm2 += std::real(std::conj(v[i]) * sv[i]);
+        if (!std::isfinite(norm2) || norm2 < -1e-20)
+            throw std::runtime_error("PW overlap is not positive definite");
+    }
+
+    return norm2;
+}
+void retain_column(std::span<std::complex<AccReal>> image, int width, int first, int kept, AccReal scale)
+{
+    if (image.empty())
+        return;
+    for (int i = 0; i < width; ++i)
+    {
+        image[static_cast<std::size_t>(kept) * width + i] = image[static_cast<std::size_t>(first) * width + i] * scale;
+    }
+}
+} // namespace
+
 // The prefix has already passed both projection sweeps. Compact only
 // independent new directions into the same column storage.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int kept, int n_sub,
-                   std::vector<double>& overlaps, bool real_bloch, AccReal min_norm2, std::vector<int>* dropped)
+                   std::vector<double>& overlaps, bool real_bloch, AccReal min_norm2, std::vector<int>* dropped,
+                   std::span<std::complex<AccReal>> metric, std::span<std::complex<AccReal>> projected)
 {
     // Split each panel in two. Once the left half is orthonormal, project
     // all remaining columns twice with X -= Q (Q† X). For reflected Bloch
     // columns the imaginary part of Q† X cancels pairwise.
+    // The metric projection is (S Q)† X. Apply the same right factor
+    // to X, S X and B† X to preserve both cached images by linearity.
+    if (n_sub <= kept || n_sub <= 0)
+        return kept;
+    const int np = projected.empty() ? 0 : static_cast<int>(projected.size() / n_sub);
     const int rows = real_bloch ? 2 * ng : ng;
     const auto gemm = real_bloch ? dgemm_ : zgemm_;
     constexpr double one[] = {1, 0};
@@ -61,15 +100,30 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
         if (rank > 0)
         {
             const auto* q = reinterpret_cast<const double*>(column(prefix));
+            const auto* sq =
+                metric.empty()
+                    ? q
+                    : reinterpret_cast<const double*>(metric.data() + static_cast<std::ptrdiff_t>(prefix) * ng);
             auto* x = reinterpret_cast<double*>(column(first));
             const auto size = static_cast<std::size_t>(rank) * count * (real_bloch ? 1 : 2);
             if (overlaps.size() < size)
                 overlaps.resize(size);
+            const auto update = [&](std::span<std::complex<AccReal>> image, int width) {
+                const int stride = real_bloch ? 2 * width : width;
+                auto* data = reinterpret_cast<double*>(image.data());
+                gemm("N", "N", &stride, &count, &rank, minus_one,
+                     data + static_cast<std::ptrdiff_t>(prefix) * 2 * width, &stride, overlaps.data(), &rank, one,
+                     data + static_cast<std::ptrdiff_t>(first) * 2 * width, &stride);
+            };
             for (int pass = 0; pass < 2; ++pass)
             {
-                gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, q, &rows, x, &rows, zero, overlaps.data(),
+                gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, sq, &rows, x, &rows, zero, overlaps.data(),
                      &rank);
                 gemm("N", "N", &rows, &count, &rank, minus_one, q, &rows, overlaps.data(), &rank, one, x, &rows);
+                if (!metric.empty())
+                    update(metric, ng);
+                if (np)
+                    update(projected, np);
             }
         }
         if (count > 1)
@@ -80,22 +134,20 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
             return;
         }
         const auto* v = column(first);
-        AccReal norm2 = 0;
-        for (int i = 0; i < ng; ++i)
-            norm2 += std::norm(v[i]);
+        const auto norm2 = column_norm2(v, ng, metric, first);
         if (norm2 < min_norm2)
         {
             if (dropped)
                 dropped->push_back(first);
             return;
         }
-        auto* out = column(kept++);
         const AccReal scale = 1 / std::sqrt(norm2);
-        for (int i = 0; i < ng; ++i)
-            out[i] = v[i] * scale;
+        retain_column(sub_vectors, ng, first, kept, scale);
+        retain_column(metric, ng, first, kept, scale);
+        retain_column(projected, np, first, kept, scale);
+        ++kept;
     };
-    if (n_sub > kept)
-        append(append, 0, kept, n_sub - kept);
+    append(append, 0, kept, n_sub - kept);
     return kept;
 }
 

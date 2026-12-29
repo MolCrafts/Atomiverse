@@ -15,7 +15,7 @@ CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 | Several materials in one mesh | ○ | ○ | |
 | Body forces, thermal strain | ○ | ○ | Node loads only |
 | Plasticity, large strain, contact | ○ | ○ | |
-| Dynamics, vibration modes | ◐ | ○ | Verlet with lumped masses inside `ElasticSolid` only; no modes |
+| Dynamics, vibration modes | ✓ | ○ | Verlet with lumped masses inside `ElasticSolid` only; no modes are discarded by `ElasticModes`, which retains all free rigid motions under the prescribed constraints. [evidence](../../python/tests/test_fem_modes.py) |
 | Stress and flux output | ○ | ○ | Only the unknowns are written back |
 
 ## 2. Elements
@@ -24,7 +24,7 @@ CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | Quadratic tetrahedron (10 nodes) | ✓ | ○ | |
 | Quadratic hexahedron (20 nodes) | ✓ | ○ | 0.12 % from beam theory with ten elements [evidence](../../examples/python/cantilever.py) |
-| Linear tetrahedron (4 nodes) | ◐ | ○ | Exact for uniform strain; 18 % too stiff in the finest cantilever mesh |
+| Linear tetrahedron (4 nodes) | ✓ | ○ | Exact for uniform strain; 18 % too stiff in the finest cantilever mesh with full integration. Nodal volume averaging at ν=0.499 gives tip and work errors below 2% in refined pure bending. [evidence](../../examples/python/tet4_bending.py) |
 | Linear segment (2 nodes) | ✓ | ○ | With `AxialBar`; stretch only [evidence](../../examples/cpp/12_continuum_1d.cpp) |
 | Linear hexahedron (8 nodes) | ✓ | ○ | Exact for uniform strain; too stiff in bending, 3 % in the finest cantilever mesh with standard strain. Enhanced strain relieves shear locking in elastic bending. [evidence](../../python/tests/test_enhanced_hex8.py) |
 | Shells, beams | ◐ | ○ | Flat isotropic triangular shell with membrane and Kirchhoff bending loads. Beams and curved shells remain open. [evidence](../../python/tests/test_fem_thin_shell.py) |

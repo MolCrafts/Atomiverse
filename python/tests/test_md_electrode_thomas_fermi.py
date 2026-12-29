@@ -1,4 +1,4 @@
-"""Static Thomas–Fermi screening of finite Gaussian electrodes."""
+"""Static Thomas–Fermi screening of Gaussian electrodes."""
 
 import math
 
@@ -184,12 +184,32 @@ def test_set_thomas_fermi_rejects_both_sources():
 
 
 @pytest.mark.parametrize("source", [0.0625, [10, 25]])
-def test_set_thomas_fermi_rejects_positive_screening_on_slab(source):
+def test_set_thomas_fermi_updates_slab_hardness_after_reordering(source):
+    frame = cell()
+    frame["atoms"].insert("tag", np.array([42, 17], dtype=np.int32))
     bo = atv.md.ConstPotBO(1.2, 0.25, 15, 1e-18)
+    bo.add_electrode(1, -0.5)
+    bo.add_electrode(2, 1.5)
     bo.set_thomas_fermi(0, source)
-    with pytest.raises(ValueError, match="slab"):
-        bo.set_thomas_fermi(0.75, source)
+    sim = atv.md.MD(dt=0.001, units="metal")
+    sim.set_observer(bo)
+    sim.run(frame, 0)
+    bare = np.asarray(bo.last_matrix).reshape(2, 2).copy()
+    with pytest.raises(ValueError, match="l_tf"):
+        bo.set_thomas_fermi(-0.75, source)
     assert bo.l_tf == 0
+
+    atoms = frame["atoms"]
+    for key in ("tag", "type_id", "z", "charge"):
+        atoms.insert(key, np.asarray(atoms[key])[::-1].copy())
+    bo.set_thomas_fermi(0.75, source)
+    sim.run(frame, 0)
+    # Scalfi et al. (2020), h_i = 4 pi k l_tf² / v_i. Input and matrix now both use tags 17, 42.
+    k = 8.9875517923e9 * 1.602176634e-19 / 1e-10
+    volumes = source if isinstance(source, list) else [1 / source] * 2
+    expected = 4 * math.pi * k * 0.75**2 / np.array(volumes)
+    delta = np.asarray(bo.last_matrix).reshape(2, 2) - bare
+    np.testing.assert_allclose(delta, np.diag(expected), rtol=1e-8, atol=1e-12)
 
 
 @pytest.mark.parametrize("volumes", [[10], [10, 0], [10, -1], [10, np.nan], [10, np.inf]])
