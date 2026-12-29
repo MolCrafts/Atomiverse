@@ -291,11 +291,14 @@ void bind_semiempirical(nb::module_& m)
     bind_bcc<cuda::semiempirical::AM1BCCCharges>(m, "_CudaAM1BCCCharges");
 #endif
 
-    nb::class_<GFN0, cpu::Component> gfn0(m, "GFN0",
-                                          "Non-SCC GFN0-xTB for isolated closed-shell H/C/N/O molecules with "
-                                          "integer occupations. Pass the net charge in e. Every evaluation "
-                                          "replaces the atom charges with Hamiltonian EEQ charges (e).");
-    gfn0.def(nb::init<int>(), nb::arg("charge") = 0).def_prop_ro("charge", &GFN0::charge, "Net molecular charge (e).");
+    nb::class_<GFN0, cpu::Component> gfn0(
+        m, "GFN0",
+        "Non-SCC GFN0-xTB for isolated H/C/N/O molecules with restricted "
+        "integer occupations at 0 K. Set multiplicity to one plus the number of unpaired electrons. Every evaluation "
+        "replaces the atom charges with Hamiltonian EEQ charges (e).");
+    gfn0.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
+        .def_prop_ro("charge", &GFN0::charge, "Net molecular charge (e).")
+        .def_prop_ro("multiplicity", &GFN0::multiplicity, "Spin multiplicity 2S+1.");
     bind_entries(gfn0);
     bind_last_results(gfn0);
 

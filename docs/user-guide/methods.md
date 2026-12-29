@@ -428,7 +428,10 @@ PM3, DFTB0, GFN0 and GFN1.
   closed-shell energy, gross charges and nuclear forces. The separate
   mixed-set MioSketch calculation remains undamped.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
+  analytic forces and an FD Hessian. For an isolated H/C/N/O radical with one
+  unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
+  [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
   The default is 0 K. The device constructor uses the same arguments.
   For GFN1, `mix_beta` controls the net atomic charge update. Neutral
