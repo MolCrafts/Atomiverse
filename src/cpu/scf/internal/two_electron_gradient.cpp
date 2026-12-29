@@ -183,7 +183,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
                                       const xt::xtensor<double, 2>& P_total_sph,
                                       const xt::xtensor<double, 2>& P_alpha_in, const xt::xtensor<double, 2>& P_beta_in,
                                       MeanFieldType method, SpinType spin, xc::XCType xc_type,
-                                      const internal::CisDerivative* cis)
+                                      const internal::ResponseDerivative* response)
 {
     const auto t_total = LogClock::now();
     const int natm = static_cast<int>(integrals.atoms.size());
@@ -221,17 +221,18 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
     // This preserves the no-dERI-materialization charter (only the n×n density
     // is transformed). `P_total` below aliases the Cartesian density for a
     // spherical pack, or the original for a Cartesian pack (no transform).
-    internal::CisDerivative cart;
+    internal::ResponseDerivative cart;
     xt::xtensor<double, 2> P_total_cart;
     if (integrals.spherical())
     {
         const auto& c2s = integrals.c2s;
         const auto ct = xt::transpose(c2s);
-        if (cis)
+        if (response)
         {
-            cart.relaxed = xt::linalg::dot(c2s, xt::linalg::dot(cis->relaxed, ct));
-            cart.transition = xt::linalg::dot(c2s, xt::linalg::dot(cis->transition, ct));
-            cis = &cart;
+            cart.kind = response->kind;
+            cart.relaxed = xt::linalg::dot(c2s, xt::linalg::dot(response->relaxed, ct));
+            cart.transition = xt::linalg::dot(c2s, xt::linalg::dot(response->transition, ct));
+            response = &cart;
         }
         P_total_cart = xt::linalg::dot(c2s, xt::linalg::dot(P_total_sph, ct));
         if (!restricted)
@@ -311,10 +312,10 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
         }
         D_max = std::max(D_max, 1.0); // keep Schwarz conservative at startup
     }
-    if (cis)
+    if (response)
     {
-        const double t = xt::amax(xt::abs(cis->transition))();
-        D_max += 2 * D_max * xt::amax(xt::abs(cis->relaxed))() + 3 * t * t;
+        const double t = xt::amax(xt::abs(response->transition))();
+        D_max += 2 * D_max * xt::amax(xt::abs(response->relaxed))() + 3 * t * t;
     }
     const double schwarz_tol = 1e-15;
 
@@ -471,8 +472,8 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
                                                 Pb(j, k) * Pb(i, l));
                                 }
                             }
-                            const double factor =
-                                factor_J + alpha_hf * factor_K + (cis ? mult * cis->weight(P_total, i, j, k, l) : 0.0);
+                            const double factor = factor_J + alpha_hf * factor_K +
+                                                  (response ? mult * response->weight(P_total, i, j, k, l) : 0.0);
                             const double factor_lr = beta_lr * factor_K;
                             if (std::abs(factor) + std::abs(factor_lr) < 1e-18)
                                 continue;
