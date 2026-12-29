@@ -20,12 +20,12 @@ virtual, so the orbital step runs), all in STO-3G.
 
 ### Full CI from Python
 
-This example computes the ground-state energy of H₂ at 0.74 Å.
+This example computes the three lowest total energies and spin multiplicities of H₂ at 0.74 Å.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -38,18 +38,21 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = scf.RHF("STO-3G", charge=0, tol=1e-12)
-result = scf.FCI(rhf).calc_energy(frame)
+rhf = atv.scf.RHF("STO-3G", charge=0, tol=1e-12)
+result = atv.scf.FCI(rhf).calc_energy(frame, n_states=3)
+for energy, multiplicity in zip(result.root_energies, result.multiplicities):
+    print(energy, multiplicity)  # total in Ha, 2S+1
+print(result.root_energies[1] - result.e_fci)  # first excitation in Ha
 print(result.e_fci, result.e_corr)  # about -1.137284 and -0.020525 Ha
 print(rhf.energy(), frame.meta["energy"])  # RHF in Ha and eV
 ```
 
-`scf.FCI` uses the backend of its reference. For CUDA, pass a `CudaRHF`
-reference or use `scf.CudaFCI(cuda_rhf)` to require one explicitly.
+`atv.scf.FCI` uses the backend of its reference. For CUDA, pass a `CudaRHF`
+reference or use `atv.scf.CudaFCI(cuda_rhf)` to require one explicitly.
 
 ```python
-cuda_rhf = scf.CudaRHF("STO-3G", tol=1e-12)
-cuda_ci = scf.FCI(cuda_rhf)
+cuda_rhf = atv.scf.CudaRHF("STO-3G", tol=1e-12)
+cuda_ci = atv.scf.FCI(cuda_rhf)
 result = cuda_ci.calc_energy(frame)
 print(result.e_fci, result.e_corr, cuda_rhf.energy())  # Hartree
 ```
@@ -58,6 +61,16 @@ The CI object borrows the reference and keeps it alive. Each call solves
 RHF afresh at the supplied geometry and preserves the force columns.
 Read the total from `FCIResult.e_fci` and the difference from RHF from `FCIResult.e_corr`. Both are read-only and
 in Hartree. The Frame retains the RHF energy in the Frame's units.
+
+The optional `n_states` counts the ground state and defaults to one.
+Choose a value from one through the number of determinants. The two
+read-only lists include root zero even for a single state. The scalar
+fields always describe that lowest root. Equal alpha and beta populations
+fix \(M_S=0\), so the spectrum includes triplets and higher integer spins.
+Energies are in ascending order. Within a degenerate group the solver
+orders states by increasing spin, including when the request cuts through
+the group. See the [configuration interaction roadmap](../../roadmap/post-hf.md)
+for backend coverage.
 
 FCI uses every orbital and electron of a closed-shell RHF reference.
 For M spatial orbitals and a electrons of each spin, there are
@@ -591,7 +604,7 @@ Run a fresh RHF calculation and keep its orbitals fixed during CI.
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import CASCI, RHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -602,12 +615,16 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
-rhf = RHF("STO-3G", tol=1e-12)
-result = CASCI(rhf).calc_energy(frame, ncas=2, nelecas=2)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+result = atv.scf.CASCI(rhf).calc_energy(frame, ncas=2, nelecas=2, n_states=3)
+print(result.root_energies, result.multiplicities)
 print(result.e_cas, result.e_casci, result.e_corr, result.ncore)
 ```
 
-All three energies are in Hartree. Subtract nuclear repulsion and the
+Each `root_energies` value is a total in Hartree with the same nuclear and
+frozen-core contribution. The `multiplicities` list follows the same order.
+As for FCI, `n_states` defaults to one and cannot exceed
+`comb(ncas, nelecas // 2) ** 2`. The scalar energies refer to root zero. Subtract nuclear repulsion and the
 frozen-core energy from the total `e_casci` to obtain the active energy
 `e_cas`. Subtract the RHF total instead to obtain `e_corr`.
 The Frame retains the RHF energy in its own units (eV here).
@@ -629,7 +646,7 @@ E_{\mathrm{corr}} = E_{\mathrm{CASCI}} - E_{\mathrm{RHF}}.
 \]
 
 `CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)` returns `CASCIResult{e_casci,
-e_corr, ncas, nelecas, ncore, e_cas}` (`casci.h`; private pack
+e_corr, ncas, nelecas, ncore, e_cas, root_energies, multiplicities}` (`casci.h`; private pack
 `internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Reference:
 `pyscf.mcscf.CASCI(mf, ncas=2, nelecas=2)` on the same RHF orbitals.
 

@@ -14,7 +14,7 @@ namespace internal
 class ExactJK;
 }
 
-/// @brief Closed-shell CASCI ground-state energy (dense active-space CI).
+/// @brief Fixed-orbital CASCI roots (dense active-space CI).
 ///
 /// Active orbitals are the contiguous block
 /// `[ncore, ncore+ncas)` with `ncore = n_occ − nelecas/2` (doubly occupied

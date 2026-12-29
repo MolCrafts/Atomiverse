@@ -15,7 +15,7 @@
 namespace ATV::cpu::scf
 {
 
-/// @brief Closed-shell CASCI ground-state energy on an RHF reference.
+/// @brief Fixed-orbital CASCI energies and spin multiplicities on an RHF reference.
 struct CASCIResult
 {
     /// @brief Total CASCI energy E_CASCI [Hartree] (nuclear + core + active).

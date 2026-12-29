@@ -7,7 +7,7 @@
 namespace ATV::cpu::scf
 {
 
-/// @brief Exact closed-shell full-CI energy.
+/// @brief Exact full-CI energies and spin multiplicities on an RHF reference.
 struct FCIResult
 {
     double e_fci;  ///< Exact (full-CI) total energy [Hartree].
