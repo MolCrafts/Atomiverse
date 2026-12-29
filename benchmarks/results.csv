@@ -80,7 +80,7 @@ multiscale.qeq,cuda,,,,,LAMMPS,,18.53,,2026-12-28
 multiscale.qmmm-electrostatic,cpu,"8,224 atoms",,,,OpenMM,,3.02,,2026-12-27
 multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
 pw.berry,cpu,,,,,Quantum ESPRESSO,,1.52,,2026-12-27
-pw.blyp-occupation-stress,cpu,"64 Si, sheared diamond, Gamma BLYP, GTH-PBE-q4, 12/48 Ry, 50^3 grid, 160 bands, Gaussian 0.02 Ry, tol 1e-8",1,AMD EPYC 9655 96-Core Processor,23.6022,Quantum ESPRESSO 7.6,9.10519,0.39,9298e1c06,2026-12-29
+pw.blyp-occupation-stress,cpu,"64 Si, sheared diamond, Gamma BLYP, GTH-PBE-q4, 12/48 Ry, 50^3 grid, 160 bands, Gaussian 0.02 Ry, tol 1e-8",1,AMD EPYC 9655 96-Core Processor,21.5734,Quantum ESPRESSO 7.6,10.1498,0.47,f773d3a22,2026-12-29
 pw.blyp-stress,cpu,,,,,Quantum ESPRESSO,,2.85,,2026-12-28
 pw.d2,cpu,,,,,Quantum ESPRESSO,,1.27,,2026-12-27
 pw.dfpt,cpu,,,,,Quantum ESPRESSO,,1.41,,2026-12-28
