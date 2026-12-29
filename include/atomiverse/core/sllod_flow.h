@@ -185,9 +185,8 @@ ATV_MD_HD inline void sllod_deform_bias(double x, double y, double z, const doub
     bz = h_rate[2] * lam2 + h_ratelo[2];
 }
 
-/// Plain SLLOD velocity coupling. For shear G is strictly upper triangular.
-/// Form Gc from the original peculiar velocity, before scaling. Edge flow
-/// retains its reversible split in the drift.
+/// Plain SLLOD at fixed position. With G = Hdot H^-1, update the laboratory
+/// velocity by v' = u + scale*c - dt/2 Gc, using c = v - u before scaling.
 template <class T>
 ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, double x, double y, double z, T& vx,
                                           T& vy, T& vz)
@@ -199,11 +198,11 @@ ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, d
     const double cx = vx - bx;
     const double cy = vy - by;
     const double cz = vz - bz;
-    const double half = flow.dir >= 3 ? .5 * flow.dt : 0.;
+    const double half = .5 * flow.dt;
     const auto* g = flow.grad_u;
-    vx = static_cast<T>(bx + (scale * cx - half * (g[5] * cy + g[4] * cz)));
-    vy = static_cast<T>(by + (scale * cy - half * g[3] * cz));
-    vz = static_cast<T>(bz + scale * cz);
+    vx = static_cast<T>(bx + (scale * cx - half * (g[0] * cx + g[5] * cy + g[4] * cz)));
+    vy = static_cast<T>(by + (scale * cy - half * (g[1] * cy + g[3] * cz)));
+    vz = static_cast<T>(bz + (scale * cz - half * g[2] * cz));
 }
 
 /// Streaming velocity from the current position. `dtv = 0` uses boxlo.
@@ -269,26 +268,13 @@ ATV_MD_HD inline void sllod_nve_x(double& x, double& y, double& z, double& vx, d
     vy -= dthalf * grad_u[3] * vz;
 }
 
-/// Drift in laboratory coordinates for shear.
-ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y, double& z, double& vx, double& vy,
-                                  double& vz)
+/// Drift at the half-step laboratory velocity. The origin moves at end_of_step.
+ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y, double& z, double vx, double vy,
+                                  double vz)
 {
-    if (flow.dir >= 3)
-    {
-        x += flow.dt * vx;
-        y += flow.dt * vy;
-        z += flow.dt * vz;
-        return;
-    }
-    double bx = 0;
-    double by = 0;
-    double bz = 0;
-    sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
-    vx -= bx;
-    vy -= by;
-    vz -= bz;
-    sllod_nve_x(x, y, z, vx, vy, vz, flow.h, flow.grad_u, flow.dt);
-    sllod_apply_bias(vx, vy, vz, x, y, z, flow.h, flow.grad_u, flow.dt);
+    x += flow.dt * vx;
+    y += flow.dt * vy;
+    z += flow.dt * vz;
 }
 
 /// Wrap a fractional position. With a null h_rate (after a flip) only the

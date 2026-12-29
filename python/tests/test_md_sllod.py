@@ -102,3 +102,45 @@ def test_run_sllod(direction, rate, links, reuse, chunks):
             _check_state(frame, rows[step - 1], direction, rate)
         else:
             np.testing.assert_array_equal(np.column_stack([frame["atoms"]["v" + k] for k in "xyz"]), c)
+
+
+@pytest.mark.parametrize("field", ["y", "vx"])
+def test_run_remeasures_edited_peculiar_energy(field):
+    sim, frame, _ = _deck(5, 1, 1, True)
+    # Three noninteracting unit masses, initially following the stream.
+    for key, values in zip("xyz", ([3, 6, 9], [2, 4, 6], [2, 4, 6]), strict=True):
+        frame["atoms"][key] = np.array(values, dtype=float)
+        frame["atoms"]["v" + key] = np.zeros(3)
+    sim.run(frame, 1)
+    x = frame["atoms"]["x"][0]
+    edited = frame["atoms"][field].copy()
+    edited[0] += 0.5
+    frame["atoms"][field] = edited
+    sim.run(frame, 0)
+    sim.run(frame, 1)
+    # At K=0 the first step leaves xi=-dt/tau². The next quarter kick
+    # sees 2K=0.25 and Q=6*tau². With cy=0, Gc vanishes in xy shear.
+    xi = (-_DT + _DT / 4 * (0.25 / 6 - 1)) / 0.1**2
+    cx = (-0.5 if field == "y" else 0.5) * np.exp(-xi * _DT / 2)
+    np.testing.assert_allclose(frame["atoms"]["x"][0], x + _DT * (frame["atoms"]["y"][0] + cx), rtol=0, atol=1e-12)
+    assert frame.box.matrix[0][1] == pytest.approx(5, abs=1e-12)
+
+
+@pytest.mark.parametrize("field", ["cell", "mass"])
+def test_run_rejects_incompatible_live_inputs(field):
+    sim, frame, _ = _deck(5, 1, 3, True)
+    sim.run(frame, 3)
+    if field == "cell":
+        frame.box = molpy.Box.cube(10.0)
+    else:
+        frame["atoms"]["mass"] = np.array([1.0, 2.0, 1.0])
+    with pytest.raises(RuntimeError, match="fresh Frame"):
+        sim.run(frame, 1)
+
+
+def test_run_distinct_frame_restarts_strain_and_chain():
+    sim, frame, _ = _deck(5, -1, 3, True)
+    sim.run(frame, 3)
+    _, fresh, _ = _deck(5, -1, 3, True)
+    sim.run(fresh, 1)
+    _check_state(fresh, _PINS[5, 0, 1, 1, 0], 5, -1)

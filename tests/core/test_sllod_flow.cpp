@@ -586,3 +586,33 @@ TEST(SllodFlow, SllodAdvanceBoxDefersFlipAtExactHalfLength)
         EXPECT_EQ(flow.flip[0], -sign);
     }
 }
+
+TEST(SllodFlow, SllodVelocityHalfCouplesDiagonalBeforeScaling)
+{
+    const double h[6] = {8, 8, 8, 0, 0, 0};
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const auto flow = make_flow(h, .25, .5, axis);
+        double v[3] = {2., 2., 2.};
+        ATV::md::sllod_velocity_half(flow, .75, 6., 6., 6., v[0], v[1], v[2]);
+        // u = (6 - 4)/4, c = 2 - u, Gc = c/4 along the extending axis.
+        for (int j = 0; j < 3; ++j)
+            EXPECT_DOUBLE_EQ(v[j], j == axis ? .5 + (.75 - .25 * .25) * 1.5 : 1.5);
+    }
+}
+
+TEST(SllodFlow, SllodDriftUsesLaboratoryVelocityForEveryDirection)
+{
+    const double h[6] = {10, 8, 6, 0, 0, 0};
+    for (int direction = 0; direction < 6; ++direction)
+    {
+        const auto flow = make_flow(h, -.25, .5, direction);
+        double x = 1.;
+        double y = 2.;
+        double z = 3.;
+        ATV::md::sllod_drift(flow, x, y, z, 2., -1., .5);
+        EXPECT_DOUBLE_EQ(x, 2.);
+        EXPECT_DOUBLE_EQ(y, 1.5);
+        EXPECT_DOUBLE_EQ(z, 3.25);
+    }
+}

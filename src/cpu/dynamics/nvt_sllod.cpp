@@ -204,7 +204,7 @@ void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) const
     }
 }
 
-// Drift under shear. Keep coordinates continuous for the Verlet displacement
+// Laboratory drift. Keep coordinates continuous for the Verlet displacement
 // check until a flip guarantees a rebuild.
 void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
 {
@@ -232,20 +232,13 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
             // Only crossings outstanding before this drift need a velocity
             // jump. Translate in the old cell, preserving r + dt*v - H*n.
             // pre_exchange remaps new crossings without a second jump.
-            double dx = ux;
-            double dy = uy;
-            double dz = uz;
             int shift[3];
             ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv, flow_.h_rate, shift);
             ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
             for (int d = 0; d < 3; ++d)
                 flags[d] += shift[d];
-            ATV::md::sllod_drift(flow_, px, py, pz, dx, dy, dz);
         }
-        else
-        {
-            ATV::md::sllod_drift(flow_, px, py, pz, ux, uy, uz);
-        }
+        ATV::md::sllod_drift(flow_, px, py, pz, vx[i], vy[i], vz[i]);
         x[i] = px;
         y[i] = py;
         z[i] = pz;
@@ -306,7 +299,7 @@ void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx)
 
 void NvtSllod::end_of_step_(const cpu::LaunchContext& ctx)
 {
-    const long long next = step_ + 1;
+    const BigInt next = step_ + 1;
     if (dir_ < 3)
     {
         double h_new[6];

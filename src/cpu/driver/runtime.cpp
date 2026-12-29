@@ -285,9 +285,9 @@ InputChange Runtime::refresh_external_inputs()
         {
             if (!component->supports_input_changes(changes))
             {
-                throw std::runtime_error(component->name() + ": cannot refresh changed input "
-                                                             "identity/topology; end this "
-                                                             "run before replacing its inputs");
+                throw std::runtime_error(component->name() +
+                                         ": cannot refresh changed input cell or identity/topology. "
+                                         "Start a new run with a fresh Frame.");
             }
         }
     }
