@@ -1,10 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <random>
 
 #include "atomiverse/cpu/montecarlo/rigid_moves.h"
 #include "mc_test_helpers.h"
+#include "polymer_move_helpers.h"
 
 namespace
 {
@@ -85,5 +88,176 @@ TEST(RigidMove, ProposeTranslationAdvancesOriginalImagesAndRollsBack)
     EXPECT_EQ(f.span(kAtom_x)[1], .5);
     EXPECT_EQ(f.span(kAtom_image)(0, 0), 0);
     EXPECT_EQ(f.span(kAtom_image)(1, 0), -3);
+}
+
+TEST(RigidTranslateMove, ConstructorRejectsInvalidWidths)
+{
+    for (double d : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW((void)RigidTranslateMove{d}, std::invalid_argument);
+}
+
+TEST(RigidRotateMove, ConstructorRejectsInvalidAngles)
+{
+    for (double a : {0., -1., 3.15, std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW((void)RigidRotateMove{a}, std::invalid_argument);
+}
+
+TEST(RigidTranslateMove, BuildRejectsMissingAndInvalidBonds)
+{
+    MoverHarness h(4);
+    RigidTranslateMove move(1);
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    dimers(h.frame);
+    h.frame.span(kAtom_bond_atom)(1, 0) = 2;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    h.frame.span(kAtom_bond_atom)(1, 0) = 51;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::runtime_error);
+    h.frame.span(kAtom_bond_atom)(1, 0) = 7;
+    h.frame.clear_tag_index();
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+}
+
+TEST(RigidRotateMove, BuildRequiresExplicitPositiveFiniteBondedMasses)
+{
+    MoverHarness h(4);
+    dimers(h.frame);
+    RigidRotateMove move(1);
+    h.frame.block("atoms").mark_unset("mass");
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    RigidTranslateMove translate(1);
+    EXPECT_NO_THROW(translate.build({h.ctx, h.frame}));
+    for (StorageReal m : {StorageReal{0}, StorageReal{-1}, std::numeric_limits<StorageReal>::infinity()})
+    {
+        h.frame.span(kAtom_mass)[1] = m;
+        EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    }
+}
+
+TEST(RigidRotateMove, LaunchBootstrapLeavesRandomStreamAndPatchAlone)
+{
+    MoverHarness h(4);
+    dimers(h.frame);
+    RigidRotateMove move(1);
+    const auto original = h.rng;
+    move.build({h.ctx, h.frame});
+    move.launch(h.launch(-1));
+    EXPECT_EQ(original, h.rng);
+    EXPECT_EQ(h.txn.verb(), Transaction::Verb::None);
+}
+
+TEST(RigidRotateMove, BuildRejectsPeriodicWinding)
+{
+    MoverHarness h(3);
+    atv_test::montecarlo::initialize_polymer(h.frame, {{1, 2, 2}, {11, 2, 2}, {21, 2, 2}});
+    h.frame.add_bond(13, 11, 0);
+    RigidRotateMove move(1);
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+}
+
+TEST(RigidMove, ProposeRejectsAChangedMinimumImageBeforeMutation)
+{
+    MoverHarness h(2);
+    atv_test::montecarlo::initialize_polymer(h.frame, {{1, 1, 1}, {5, 5, 1}});
+    h.frame.box = cpu::Box::cubic(10);
+    FixedMove move(FixedMove::Kind::Rotation);
+    move.build({h.ctx, h.frame});
+    h.txn.begin(Transaction::Verb::None, h.frame);
+    // (4,4,0) becomes (sqrt(32),0,0). Its minimum image points backwards.
+    move.propose(h.launch(), 0, Vec3::unit_z(), -std::numbers::pi / 4);
+    EXPECT_EQ(h.txn.verb(), Transaction::Verb::None);
+    EXPECT_EQ(h.txn.size(), 0U);
+    EXPECT_EQ(h.frame.span(kAtom_x)[1], 5);
+}
+
+TEST(RigidMove, ProposeFollowsLongChainsAcrossMultipleFaces)
+{
+    MoverHarness h(5);
+    auto& f = h.frame;
+    atv_test::montecarlo::initialize_polymer(f, {{9, 5, 5}, {2, 5, 5}, {5, 5, 5}, {8, 5, 5}, {1, 5, 5}});
+    f.box = cpu::Box::cubic(10);
+    FixedMove move(FixedMove::Kind::Rotation);
+    move.build({h.ctx, f});
+    move.propose(h.launch(), 0, Vec3::unit_z(), std::numbers::pi / 2);
+    ASSERT_EQ(h.txn.size(), 5U);
+    for (int i = 0; i < 5; ++i)
+    {
+        EXPECT_NEAR(f.span(kAtom_x)[i], 5, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_y)[i] + 10 * f.span(kAtom_image)(i, 1), 3 * i - 1, 1e-12);
+    }
+}
+
+TEST(RigidMove, ProposeTranslatesAcrossTiltedFace)
+{
+    MoverHarness h(2);
+    auto& f = h.frame;
+    atv_test::montecarlo::initialize_polymer(f, {{5, 9, 5}, {3, 0, 5}});
+    Mat3 cell = Mat3::diagonal(10, 10, 10);
+    cell(0, 1) = 2;
+    f.box.set_cell(cell);
+    FixedMove move(FixedMove::Kind::Translation);
+    move.build({h.ctx, f});
+    move.propose(h.launch(), 0, {0, 2, 0}, 0);
+    ASSERT_EQ(h.txn.size(), 2U);
+    for (int i = 0; i < 2; ++i)
+    {
+        EXPECT_NEAR(f.span(kAtom_x)[i], 3, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_y)[i], 1 + i, 1e-12);
+        EXPECT_EQ(f.span(kAtom_image)(i, 1), 1 - i);
+    }
+}
+
+TEST(RigidRotateMove, LaunchSamplesComponentsUniformlyIncludingBranchedRings)
+{
+    MoverHarness h(7);
+    auto& f = h.frame;
+    atv_test::montecarlo::initialize_polymer(
+        f, {{1, 2, 3}, {2, 2, 3}, {2, 3, 3}, {3, 3, 3}, {6, 5, 3}, {7, 5, 3}, {8, 8, 8}});
+    f.span(kAtom_num_bond)[3] = 0;
+    f.span(kAtom_num_bond)[5] = 0;
+    f.add_bond(11, 13, 0);
+    f.span(kAtom_mass)[6] = 0;
+    RigidRotateMove move(1);
+    move.build({h.ctx, f});
+    for (int i = 0; i < 24; ++i)
+    {
+        auto copy = h.rng;
+        const auto component = std::uniform_int_distribution<std::size_t>(0, 1)(copy);
+        move.launch(h.launch());
+        ASSERT_EQ(h.txn.size(), component == 0 ? 4U : 2U);
+        for (std::size_t j = 0; j < h.txn.size(); ++j)
+        {
+            const int row = h.txn.touched(j);
+            EXPECT_EQ(row < 4, component == 0);
+            EXPECT_LT(row, 6);
+        }
+        h.txn.rollback(f);
+    }
+}
+
+TEST(RigidTranslateMove, LaunchRefreshesAfterCommittedAndRejectedGraphEdits)
+{
+    MoverHarness h(4);
+    auto& f = h.frame;
+    dimers(f);
+    RigidTranslateMove move(1);
+    move.build({h.ctx, f});
+    // Join both dimers. Then remove the bridge in a rejected transaction.
+    f.add_bond(7, 19, 0);
+    f.build_special_list();
+    h.txn.mark_connectivity_changed();
+    h.txn.begin(Transaction::Verb::None, f);
+    move.launch(h.launch());
+    EXPECT_EQ(h.txn.size(), 4U);
+    h.txn.rollback(f);
+    h.txn.begin(Transaction::Verb::Displace, f, 4);
+    for (int i = 0; i < 4; ++i)
+        h.txn.record_touch(f, i);
+    h.txn.mark_connectivity_changed();
+    f.span(kAtom_num_bond)[0] = 0;
+    f.build_special_list();
+    h.txn.rollback(f);
+    h.txn.begin(Transaction::Verb::None, f);
+    move.launch(h.launch());
+    EXPECT_EQ(h.txn.size(), 4U);
 }
 } // namespace

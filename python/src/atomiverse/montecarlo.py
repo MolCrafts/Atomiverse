@@ -35,13 +35,16 @@ An *ensemble* is the set of macroscopic quantities held fixed. Configure
 ``MC(T, seed)``              canonical NVT — fixed N, V, T
 ``NptMC(T, P, seed)``        isothermal-isobaric — fixed N, P, T; V sampled
 ``GCMC(T, mu, m, seed)``     grand-canonical muVT — fixed mu, V, T; N sampled
-``RigidTranslateMove(delta)`` translate one uniformly selected bonded molecule
-``RigidRotateMove(max_angle)`` rotate a bonded molecule around its mass center (radians)
 ``TranslateMove(delta)``     displace one random atom in [-delta, delta]^3
 ``VolumeMove(dv_max)``       isotropic volume change (NPT)
 ``InsertDeleteMove(t,z,m)``  insert / delete one atom: type t, species z
 ``MoveSelector()``           weighted mix — fires exactly ONE child per trial
 ===========================  =================================================
+
+Use ``RigidTranslateMove(delta)`` to translate a uniformly selected bonded
+molecule in run length units, or ``RigidRotateMove(max_angle)`` to rotate
+one about its mass center (radians). Both use minimum-image bonds and
+leave isolated sites fixed. Rotation requires positive masses.
 
 **NVT** holds the particle number N, the cell volume V and the temperature
 T fixed — the plain canonical ensemble. **NPT** holds N, the external
@@ -52,8 +55,8 @@ and T fixed and samples N, treating the cell as being in contact with an
 infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
-Canonical deep paths are ``atomiverse.montecarlo.<Name>``; the top-level
-``atomiverse.<Name>`` are the same objects. They exist on an extension built
+Access movers as ``atv.montecarlo.<Name>`` after ``import atomiverse as atv``.
+They exist on an extension built
 with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
 importing this module raises ``MissingDomainError`` (an ``ImportError``)
 naming the flag, and ``atomiverse.montecarlo.MC`` raises ``AttributeError`` with the

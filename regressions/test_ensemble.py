@@ -108,6 +108,21 @@ def _pair_on_a_spring():
     ).frame()
 
 
+def _rigid_dimer():
+    """Independent uniform centre and isotropic unit bond each contribute U(0,1)."""
+    frame = _pair_on_a_spring()
+    mc = atv.montecarlo
+    chain = mc.MC(1.0, 23, units="lj")
+    chain.set_mover(mc.MoveSelector().add(mc.RigidTranslateMove(10.0), 1).add(mc.RigidRotateMove(np.pi), 1))
+    chain.set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
+    chain.run(frame, 100)
+    while True:
+        chain.run(frame, 20)
+        x, y = frame["atoms"]["x"]
+        dx = (y - x + 10) % 20 - 10
+        yield (x + dx / 2) % 20 / 20 + (1 + dx / 0.5) / 2
+
+
 def _spring():
     """Potential energy of two atoms on a spring, U = r^2."""
     frame = _pair_on_a_spring()
@@ -265,6 +280,7 @@ ROWS = [
     Sampler("barostat", _barostat, 32.0, 32.0, (_MD,), 100),
     Sampler("ring-polymer", _ring_polymer, 1.0, 2 / 3 / 16 * (_MODES**2).sum() / _MODES.sum() ** 2, (_MD, _PATH)),
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
+    Sampler("rigid-dimer", _rigid_dimer, 1.0, 1 / 6, (_MC,)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
     Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2, (_MC,)),
