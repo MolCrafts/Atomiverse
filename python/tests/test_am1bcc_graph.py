@@ -10,6 +10,7 @@ import molpy as mp
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import narrowed
 from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
@@ -212,6 +213,14 @@ needs_cuda_bcc = pytest.mark.skipif(
 )
 
 
+def _assert_refused_in_fp32(model, mol) -> None:
+    """The device NDDO has no FP32 path: it refuses before touching the graph."""
+    before = _snapshot(mol)
+    with pytest.raises(ValueError, match="CUDA NDDO requires FP64 Frame storage"):
+        model.assign(mol)
+    assert _snapshot(mol) == before
+
+
 @needs_cuda_bcc
 @pytest.mark.parametrize("correction", ["bcc", "abcg2"])
 @pytest.mark.parametrize("species, charge", [(6, 0), (7, 1)])
@@ -222,6 +231,9 @@ def test_cuda_assignment_matches_cpu_without_graph_mutation(species, charge, cor
     method.set_convergence(1e-10)
     cpu = atv.semiempirical.AM1BCCCharges(method, correction)
     gpu = atv.semiempirical.AM1BCCCharges(method, correction, device="cuda")
+    if narrowed("cuda"):
+        _assert_refused_in_fp32(gpu, mol)
+        return
     np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
     raw = gpu.last_am1_result()
     assert raw.converged and "CUDA" in raw.reference
@@ -242,6 +254,9 @@ def test_cuda_assignment_resolves_small_catalogue_charges(name, correction):
     method.set_convergence(1e-10)
     cpu = atv.semiempirical.AM1BCCCharges(method, correction, device="cpu")
     gpu = atv.semiempirical.AM1BCCCharges(method, correction, device="cuda")
+    if narrowed("cuda"):
+        _assert_refused_in_fp32(gpu, mol)
+        return
     np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
 
 
@@ -252,6 +267,9 @@ def test_cuda_budget_exhaustion_does_not_publish_charges():
     method = atv.semiempirical.AM1(device="cuda")
     method.set_max_iter(1)
     model = atv.semiempirical.AM1BCCCharges(method)
+    if narrowed("cuda"):
+        _assert_refused_in_fp32(model, mol)
+        return
     with pytest.raises(RuntimeError, match="did not converge"):
         model.assign(mol)
     assert not model.last_am1_result().converged
