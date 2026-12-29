@@ -251,7 +251,8 @@ accepted orbitals, density, mixing history and metrics at the first stop.
 A conditional graph skips later KS builds. At most seven extra orbital
 solves can run in scratch storage, even for a large `max_iter`.
 `result.iters` counts only completed iterations through the stop.
-Set `ATV_GPW_CUDA_TRACE=1` to print those records in order as chunks finish.
+Set `ATV_GPW_CUDA_TRACE=1` to log those records (logger `gpw`, level info) in
+order as chunks finish.
 Driver energy and energy change use eV. The SCF thresholds and
 commutator residual use Hartree.
 

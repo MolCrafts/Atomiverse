@@ -4,6 +4,8 @@
 #include <sstream>
 #include <string>
 
+#include "support/log_capture.h"
+
 namespace
 {
 using ATV::cuda::gpw::internal::ScfControl;
@@ -49,7 +51,7 @@ TEST(ScfWindow, FinishDrainsShortTraceAfterSlotReuse)
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, sizeof(Batch)));
     {
         ScfWindow window(stream);
-        testing::internal::CaptureStderr();
+        atv_test::LogCapture log{[]() -> spdlog::logger& { return *ATV::cat_logger("gpw"); }};
         constexpr int budget = ScfWindow::capacity * ScfWindow::chunk + 1;
         for (int i = 0; i < budget; ++i)
         {
@@ -65,8 +67,7 @@ TEST(ScfWindow, FinishDrainsShortTraceAfterSlotReuse)
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         window.finish();
         EXPECT_FALSE(window.acquire());
-        const auto text = testing::internal::GetCapturedStderr();
-        std::istringstream rows(text);
+        std::istringstream rows(log.text());
         std::string line;
         for (int i = 0; i < budget; ++i)
         {
