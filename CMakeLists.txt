@@ -392,6 +392,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/pm3.cpp
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb2_3ob.cpp
+        src/cpu/semiempirical/dftb2_3ob_lattice.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
         src/cpu/semiempirical/dftb2_forces.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
@@ -399,6 +400,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp
         src/cpu/semiempirical/td_dftb2.cpp
+        src/cpu/semiempirical/td_dftb2_kmesh.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
@@ -441,12 +443,14 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/kmc.cpp
         src/cpu/montecarlo/kinetic.cpp
         src/cpu/montecarlo/translate_move.cpp
+        src/cpu/montecarlo/transmutation_move.cpp
         src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
         src/cpu/montecarlo/volume_move.cpp
         src/cpu/montecarlo/wang_landau.cpp
         src/cpu/montecarlo/insert_delete_move.cpp
+        src/cpu/observe/widom_mixture.cpp
     )
 endif()
 
@@ -457,6 +461,7 @@ endif()
 if(ATV_BUILD_MD)
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/dynamics/adaptive_timestep.cpp
         src/cpu/dynamics/init.cpp
         src/cpu/dynamics/cpmd_conserved.cpp
         src/cpu/dynamics/velocity_verlet.cpp
@@ -471,18 +476,23 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_aveforce.cpp
         src/cpu/dynamics/fix_smd_cvel.cpp
         src/cpu/dynamics/fix_spring_self.cpp
+        src/cpu/dynamics/fix_spring_tether.cpp
         src/cpu/dynamics/fix_viscous.cpp
         src/cpu/dynamics/fix_move.cpp
         src/cpu/dynamics/fix_wall_reflect.cpp
+        src/cpu/dynamics/fix_wall_region.cpp
         src/cpu/dynamics/fix_dfield.cpp
         src/cpu/dynamics/fix_gravity.cpp
         src/cpu/dynamics/fix_oscillating_efield.cpp
+        src/cpu/dynamics/fix_wall_harmonic.cpp
         src/cpu/dynamics/fix_wall_lj1043.cpp
         src/cpu/dynamics/fix_wall_lj.cpp
         src/cpu/dynamics/fix_wall_morse.cpp
         src/cpu/dynamics/berendsen.cpp
         src/cpu/dynamics/fix_csvr.cpp
+        src/cpu/dynamics/temp_rescale.cpp
         src/cpu/dynamics/fix_rattle.cpp
+        src/cpu/dynamics/fix_recenter.cpp
         src/cpu/dynamics/fix_lincs.cpp
         src/cpu/dynamics/fix_setforce.cpp
         src/cpu/dynamics/fix_settle.cpp
@@ -502,6 +512,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/barostat.cpp
         src/cpu/dynamics/deform.cpp
         src/cpu/dynamics/nvt_sllod.cpp
+        src/cpu/dynamics/rigid_nvt.cpp
         src/cpu/dynamics/gauss_constraint.cpp
         src/cpu/dynamics/configurational_temperature.cpp
         src/cpu/dynamics/gear_pc.cpp
@@ -520,6 +531,7 @@ if(ATV_BUILD_VIB)
     list(
         APPEND ATOMIVERSE_SRCS
         src/cpu/vibration/hessian.cpp
+        src/cpu/vibration/internal/acoustic_sum_rule.cpp
         src/cpu/vibration/mass_weighting.cpp
         src/cpu/vibration/hessian_diagonalizer.cpp
         src/cpu/vibration/thermochem.cpp
@@ -537,7 +549,9 @@ if(ATV_BUILD_FEM)
     list(
         APPEND ATOMIVERSE_SRCS
         src/cpu/finite_element/element.cpp
+        src/cpu/finite_element/internal/enhanced_strain.cpp
         src/cpu/finite_element/weak_form.cpp
+        src/cpu/finite_element/thin_shell.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
         src/cpu/finite_element/assembly.cpp
@@ -616,6 +630,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/eigenvector_following.cpp
         src/cpu/path/string_method.cpp
         src/cpu/path/irc.cpp
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/bias/abf.cpp>
         src/cpu/bias/distance_cv.cpp
         src/cpu/bias/angle_cv.cpp
         src/cpu/bias/dihedral_cv.cpp
@@ -650,9 +665,10 @@ endif()
 # CPU potentials — globbed so new pair/bond/angle/dihedral styles drop in.
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
-    # Preserve the separate products and sums in the CVFF bond projection.
+    list(APPEND ATOMIVERSE_SRCS src/cpu/longrange/ewald_group_group.cpp)
+    # Preserve the separate products and sums in fitted AGNI kernels and the CVFF bond projection.
     set_property(
-        SOURCE src/cpu/potentials/periodic_torsion.cpp
+        SOURCE src/cpu/potentials/agni.cpp src/cpu/potentials/periodic_torsion.cpp
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
     )
@@ -674,6 +690,7 @@ if(ATV_BUILD_POTENTIALS)
             src/cpu/potentials/class2/dihedral_class2.cpp
             src/cpu/potentials/class2/improper_class2.cpp
             src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp
+            src/cpu/potentials/class2/pair_lj_class2_soft.cpp
             src/potentials/class2/lj_class2_table.cpp
         )
     endif()
@@ -916,6 +933,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/cvs_eom_ip.cpp
             src/cpu/scf/internal/eom_ccsd_common.cpp
             src/cpu/scf/internal/cc_diis.cpp
+            src/cpu/scf/internal/cc_pair_domains.cpp
             src/cpu/scf/internal/ci_engine.cpp
             src/cpu/scf/internal/selected_ci.cpp
             src/cpu/scf/internal/external_field.cpp
@@ -1283,6 +1301,9 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/internal/xc_builder.cpp
             src/cpu/planewave/internal/veff_builder.cpp
             src/cpu/planewave/internal/davidson.cpp
+            src/cpu/planewave/internal/paw_augmentation.cpp
+            src/cpu/planewave/internal/paw_one_center.cpp
+            src/cpu/planewave/internal/paw_overlap.cpp
             src/cpu/planewave/internal/wave_fft.cpp
             src/cpu/planewave/internal/density_builder.cpp
             src/cpu/planewave/internal/convergence.cpp

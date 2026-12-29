@@ -430,10 +430,45 @@ The call evaluates neither forces nor an MD step.
 
 ### Hirshfeld charges from a density grid
 
-CMake installs the Hirshfeld headers only with `ATV_BUILD_HF=ON`. The CUDA
-header also requires a GPU build. Link this C++20 example to `atomiverse`.
 Two hydrogen atoms share one electron equally by symmetry. The single sample represents
 a voxel of one cubic bohr at the midpoint, so each charge is +0.5 e.
+
+With `ATV_BUILD_HF=ON`, pass a molpy Frame and a C-contiguous NumPy
+`float64` array of shape `(nx, ny, nz)` to
+`atv.scf.hirshfeld_charge(frame, rho, origin, lengths, beta)`.
+The Frame must declare `units_style` and supply `x`, `y`, `z` and
+`atomic_number`. The function returns a new one-dimensional array in
+Frame order and charge units. It leaves the Frame unchanged.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bohr = 1 / 1.8897261245650618  # Å
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([-bohr, bohr]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+frame["atoms"] = atoms
+
+rho = np.ones((1, 1, 1))  # e/bohr³
+q = atv.scf.hirshfeld_charge(frame, rho, (0, 0, 0), (bohr, bohr, bohr), beta=[0, 1])
+np.testing.assert_allclose(q, [0.5, 0.5], rtol=0, atol=1e-10)
+```
+
+The grid is nonperiodic, independent of the Frame box. For each
+species supply a positive finite `beta[Z]` in bohr⁻². Index zero is
+unused. The [Hirshfeld partition](https://doi.org/10.1007/BF00549096)
+assigns each atom the fraction of the density contributed by its neutral
+Gaussian in the sum of proatom densities.
+
+CMake installs the Hirshfeld headers only with `ATV_BUILD_HF=ON`. The CUDA
+header also requires a GPU build. Link this C++20 example to `atomiverse`.
 
 ```cpp
 #include "atomiverse/core/unit_constants.h"
@@ -458,9 +493,8 @@ int main() {
 
 For the device call, include `atomiverse/cuda/observe/hirshfeld.cuh` and
 use `ATV::cuda::hirshfeld_charge` with the same arguments. Both return
-charges in local Frame order and Frame charge units. Unannotated Frames
-use Å and e. Supply all atoms of one molecule and a positive exponent
-`beta[Z]` in bohr⁻² for each species. Index zero is unused.
+charges in local Frame order and Frame charge units. Unannotated C++ Frames
+use Å and e. Supply all atoms of one molecule.
 
 For a molecular calculation supply finite, nonnegative spin-summed
 samples in e/bohr³, with z varying fastest. Each axis starts at its

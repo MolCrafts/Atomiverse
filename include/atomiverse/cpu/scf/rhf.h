@@ -41,7 +41,7 @@ class RHF : public MeanFieldMethod<RHF>
 
     /// @brief Set the convergence thresholds.
     /// @param tol Energy change |ΔE| between iterations [Hartree], > 0.
-    /// @param residual Frobenius norm of the DIIS error, > 0; no value takes sqrt(tol).
+    /// @param residual Positive threshold for the DIIS error Frobenius norm [Hartree]. Defaults to sqrt(tol).
     /// @param density Frobenius norm of the change of the total AO density matrix
     ///        [electrons], > 0; no value leaves this test out.
     void set_convergence(double tol, std::optional<double> residual = {}, std::optional<double> density = {});
