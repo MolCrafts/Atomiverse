@@ -4954,9 +4954,12 @@ print(frame.meta["energy_dihedral"])  # 3.78125
 ```
 
 Avoid cis and trans configurations and collinear adjacent bonds.
-Undefined planes and singular torsions raise a run error. The Cartesian
-force projection and cosine use a minimum sine of 0.001 for the two
-adjacent **bond** angles. The torsion denominator has no floor.
+Undefined planes and zero denominators raise a run error. Normally the
+denominator is $\sin^2\phi$, which vanishes for a planar torsion.
+If either adjacent **bond** angle has a sine below 0.001, the evaluator
+uses 0.001 for that sine in the torsion cosine $c$ and the Cartesian
+force projection. It then uses $1-c^2$ as the denominator, so even an
+exactly planar torsion can have finite energy.
 
 #### Tabulated dihedrals
 

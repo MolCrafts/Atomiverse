@@ -97,5 +97,13 @@ TEST_F(DihedralCosineSquaredRestricted, LaunchRejectsSingularGeometry)
         frame.span(kAtom_y)[3] = y;
         EXPECT_THROW(term.launch({ctx, frame}), std::runtime_error);
     }
+
+    // Coplanar with sin(ijk) = 1/sqrt(2048² + 1). The 0.001 floor gives
+    // c = 1000/sqrt(4194305) and U = 2(c + 1/2)² / (1 - c²).
+    frame.span(kAtom_x)[0] = -1;
+    frame.span(kAtom_y)[0] = 1.0 / 2048;
+    frame.span(kAtom_y)[3] = 1;
+    term.launch({ctx, frame});
+    EXPECT_NEAR(frame.meta.get(kEnergyDihedral), 2.564925073930392, 1e-13);
 }
 } // namespace

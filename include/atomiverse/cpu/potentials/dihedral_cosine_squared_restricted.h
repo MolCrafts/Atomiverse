@@ -8,8 +8,9 @@ namespace ATV::cpu
 /// @brief Restricted torsion K(cos φ − cos φ₀)² / sin² φ (Bulacu et al., JCTC 9, 3282–3292, 2013).
 ///
 /// Use noncollinear adjacent bonds and avoid planar torsions. Undefined planes
-/// and singular torsions raise a run error. Adjacent angle sines are bounded
-/// below by 0.001 in both the cosine and its Cartesian projection.
+/// and zero denominators raise a run error. Adjacent bond angle sines are bounded
+/// below by 0.001 in the torsion cosine c and its Cartesian projection. When the
+/// bound applies, the denominator 1 − c² can be positive even for a planar torsion.
 class DihedralCosineSquaredRestricted final : public Dihedral
 {
   public:
