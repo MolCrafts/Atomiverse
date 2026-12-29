@@ -76,7 +76,7 @@ def test_periodic_gaussian_wells(row, mix, cross, shift, charge):
     )
     _evaluate(frame, pair)
     for key in ("energy", "energy_pair"):
-        assert frame.meta[key] == pytest.approx(energies[shift], rel=1e-8, abs=0)
+        assert frame.meta[key] == pytest.approx(energies[int(shift)], rel=1e-8, abs=0)
     atoms = frame["atoms"]
     actual = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
     np.testing.assert_allclose(actual.ravel(), forces, rtol=1e-8, atol=0)
