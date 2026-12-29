@@ -35,7 +35,10 @@ rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
 The default uses higher-precision coefficients except for
 spin-polarized first-order Methfessel–Paxton (MP1) calculations with
 PBE, PBEsol, RevPBE or RPBE. Those use the published rounding regardless of
-``rounded_pw92``. Other functionals reject this option.
+``rounded_pw92``. With fixed or Gaussian spin occupations,
+the rounded convention retains signed density samples and clips local
+polarization. This matters when the minority channel contains only a
+Fourier-truncated core density. Other functionals reject this option.
 
 With unchanged geometry and settings these calls share one SCF. Use
 ``pw.calc_energy(frame)`` for energy alone. The energy includes the entropy term

@@ -385,7 +385,7 @@ struct PW::ScfRun
             ts_correction = ts->step(prob, ws, pw.result_);
     }
 
-    internal::PWEnergyTerms iteration_energy(AccReal e_band) const
+    [[nodiscard]] internal::PWEnergyTerms iteration_energy(AccReal e_band) const
     {
         auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
         // Replace the band sum's integral of n U by the explicit TS energy.

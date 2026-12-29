@@ -149,7 +149,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @brief Resolved charge-density cutoff [Ry].
     [[nodiscard]] double ecutrho_ry() const { return ecutrho_ry_; }
     /// @brief Whether PBE correlation uses the rounded PW92 coefficients.
-    ///        Gaussian spin smearing then uses the signed spin endpoint.
+    ///        Fixed and Gaussian occupations then use the signed spin endpoint.
     [[nodiscard]] bool rounded_pw92() const { return rounded_pw92_; }
 
     /// @brief Allocate step helpers and validate Frame species against the

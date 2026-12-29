@@ -72,6 +72,7 @@ def _method(silicon, case, enabled):
         potentials=[silicon],
         ecut_ry=12,
         xc="PBE",
+        rounded_pw92=case.startswith("ufix"),
         dispersion=atv.pw.TS() if enabled else None,
     )
     pw.set_grid([48] * 3)

@@ -330,7 +330,7 @@ void bind_method(nb::module_& m, const char* name)
             .def_prop_ro("rounded_pw92", &PW::rounded_pw92,
                          "Use the published PW92 rounding in PBE-family correlation "
                          "(default False). Spin-polarized MP1 with PBE, PBEsol, "
-                         "RevPBE or RPBE always uses it. With Gaussian spin smearing, "
+                         "RevPBE or RPBE always uses it. With fixed or Gaussian spin occupations, "
                          "True also selects the signed spin endpoint.");
     }
     else

@@ -517,7 +517,11 @@ print(pw.last_result.energy_ha, pw.last_result.ts_energy_ha, forces)
 ```
 
 For fixed occupations, omit `set_smearing` and `set_extra_bands`. The
-multiplicity then fixes the spin populations. For `atv.pw.CudaPW` with TS,
+multiplicity then fixes the spin populations. With fixed spin occupations
+and `rounded_pw92=True`, PBE retains signed samples and clips the local
+polarization. An empty minority channel can still contain signed samples
+of the Fourier-truncated nonlinear core density.
+For `atv.pw.CudaPW` with TS,
 omit `set_k_points` and `set_spin` and keep Fermi–Dirac occupations.
 
 ## Implementation outline
