@@ -99,6 +99,7 @@ sampling.fep,cuda,"46,656 sites",,,,OpenMM,,5.24,,2026-12-27
 sampling.generalized-reptation,cpu,,,,,OpenMM,,1.81,,2026-12-28
 sampling.identity-exchange,cpu,,,,,OpenMM,,1.89,,2026-12-27
 sampling.rest2,cpu,,,,,OpenMM,,1.48,,2026-12-28
+sampling.ti-window-records,cpu,"50653 atoms, 7 LJSoft samples, 4 windows",1,AMD EPYC 9655 96-Core Processor,0.158028,OpenMM 8.6.1.dev-b399af4 CPU,0.4659,2.95,597a5196f,2026-12-29
 sampling.umbrella,cpu,"32,768 atoms",1,,,OpenMM,,2.39,,2026-12-27
 sampling.umbrella-rmsd,cpu,"4,096 sites",,,,OpenMM,,1.25,,2026-12-28
 sampling.widom,cpu,"46,656 atoms",,,,OpenMM,,5.41,,2026-12-27

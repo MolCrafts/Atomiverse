@@ -1,4 +1,11 @@
 /// @brief Seven independent snapshots at four soft-core couplings.
+/// atv_perf run --case sampling.ti-window-records-cpu --variant lj --threads 1 --repeats 1
+/// 50,653 atoms, density 0.8 in reduced units, five warm runs alternating with
+/// OpenMM 8.6.1.dev-b399af4 CPU CustomNonbondedForce (energy and lambda derivative).
+/// AMD EPYC 9655, one thread each, best seconds (native Evaluate / OpenMM):
+/// lj 0.158028 / 0.465900, coul 0.285385 / 1.177103.
+/// Python ti_window_records with the same inputs, including copies and consumption:
+/// lj 0.170131 / 0.439599, coul 0.290452 / 1.143222.
 #include "../core/perf.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -59,7 +66,8 @@ ATV_PERF_CASE(s, {"sampling.ti-window-records-cpu",
         eval.set_neighbor(cpu::NeighborList<>{cutoff, .3 * sigma});
         eval.set_evaluator_ref(pair);
         eval.build();
-        std::array<double, ids.size()> energy{}, derivative{};
+        std::array<double, ids.size()> energy{};
+        std::array<double, ids.size()> derivative{};
         auto sample = [&] {
             for (std::size_t i = 0; i < frames.size(); ++i)
             {
@@ -85,8 +93,12 @@ ATV_PERF_CASE(s, {"sampling.ti-window-records-cpu",
                           "At unit coupling the softening slope vanishes for p = 2");
     };
     if (s.variant() == "lj")
+    {
         measure(cpu::PairLJSoft{.5, sigma, cutoff, .5, 2});
+    }
     else
+    {
         measure(cpu::PairCoulSoft{cutoff, sigma, .5, 2});
+    }
 }
 } // namespace

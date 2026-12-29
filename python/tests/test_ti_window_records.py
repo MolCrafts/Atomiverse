@@ -38,11 +38,11 @@ def _frame(i, *, charged=True):
 
 
 # OpenMM 8.6.1.dev-b399af4 Reference, CustomNonbondedForce, CutoffPeriodic,
-# no switching or tail. _frame(i) in nm, _WINDOWS in order. With S = r^6 +
+# no switching or tail. _frame(i) converted from Å to nm, _WINDOWS in order. With S = r^6 +
 # 0.5*0.3^6*(1-lam)^p and t = 0.3^6/S, the energies in kJ/mol were
 # lam*4*2.092*(t^2-t-(0.3/0.8)^12+(0.3/0.8)^6) and
 # lam*K*q1*q2*(S^(-1/6)-1/0.8), K = 8.9875517923e9*(1.602176634e-19)^2*6.02214076e23*1e6.
-# Axes: LJ/Coulomb, p=1/2, sample, then getPotentialEnergy(),
+# Axes: LJ/Coulomb, p in {1, 2}, sample, then getPotentialEnergy(),
 # getEnergyParameterDerivatives()['lam'] and getForces() in kcal/mol and Å.
 @pytest.mark.parametrize("power", [1, 2])
 @pytest.mark.parametrize("coulomb", [False, True])
