@@ -158,3 +158,94 @@ def test_md_run_charged_slab():
     install(sim, atv.longrange.KSpaceEwald(0.3, ACCURACY, slab_factor=3.0))
     sim.run(frame, 0)
     check_pin(frame, 3, "charged")
+
+
+@pytest.mark.parametrize("bad", [-1.0, 0.0, 0.5, 1.0, np.nan, np.inf, -np.inf])
+def test_set_slab_factor_rejects_invalid_padding(bad):
+    with pytest.raises(ValueError, match="slab factor"):
+        atv.longrange.KSpaceEwald(0.3, slab_factor=bad)
+    reciprocal = atv.longrange.KSpaceEwald(0.3, slab_factor=2.0)
+    with pytest.raises(ValueError, match="slab factor"):
+        reciprocal.set_slab_factor(bad)
+    assert reciprocal.slab_factor == 2.0
+
+
+def test_slab_factor_is_keyword_only_and_read_only():
+    with pytest.raises(TypeError):
+        atv.longrange.KSpaceEwald(0.3, ACCURACY, 3.0)
+    reciprocal = atv.longrange.KSpaceEwald(0.3)
+    assert reciprocal.slab_factor is None
+    with pytest.raises(AttributeError):
+        reciprocal.slab_factor = 3.0
+
+
+def test_set_evaluator_copies_padding_before_reset():
+    reciprocal = atv.longrange.KSpaceEwald(0.3, ACCURACY)
+    reciprocal.set_slab_factor(3.0)
+    slab = atv.Evaluate(units="metal")
+    install(slab, reciprocal)
+    reciprocal.set_slab_factor(None)
+    assert reciprocal.slab_factor is None
+    frame = ions("charged")
+    slab.run(frame)
+    check_pin(frame, 3, "charged")
+    bulk = atv.Evaluate(units="metal")
+    install(bulk, reciprocal)
+    frame = ions("charged", periodic_z=True)
+    bulk.run(frame)
+    check_pin(frame, None, "charged")
+
+
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_evaluate_run_refuses_open_axes_without_slab_or_wall(axis):
+    frame = ions("charged")
+    frame.box = molpy.Box.cube(24.0, pbc=[d != axis for d in range(3)])
+    sim = atv.Evaluate(units="metal")
+    install(sim, atv.longrange.KSpaceEwald(0.3))
+    with pytest.raises(RuntimeError, match="requires periodicity"):
+        sim.run(frame)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_evaluate_run_refuses_open_in_plane_axis(axis):
+    frame = ions("charged")
+    frame.box = molpy.Box.cube(24.0, pbc=[d != axis and d != 2 for d in range(3)])
+    sim = atv.Evaluate(units="metal")
+    install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
+    with pytest.raises(RuntimeError, match="requires periodicity"):
+        sim.run(frame)
+
+
+def test_evaluate_run_refuses_periodic_z_in_slab():
+    sim = atv.Evaluate(units="metal")
+    install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
+    with pytest.raises(ValueError, match="open z"):
+        sim.run(ions("charged", periodic_z=True))
+
+
+def test_evaluate_run_refuses_tilt_in_slab():
+    frame = ions("charged")
+    frame.box = molpy.Box([[24, 1, 0], [0, 24, 0], [0, 0, 24]], pbc=[True, True, False])
+    sim = atv.Evaluate(units="metal")
+    install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
+    with pytest.raises(ValueError, match="orthorhombic"):
+        sim.run(frame)
+
+
+def test_evaluate_run_requires_charge_in_slab():
+    sim = atv.Evaluate(units="metal")
+    install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
+    with pytest.raises(RuntimeError, match="charge"):
+        sim.run(ions("charged", charge=False))
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_minimize_set_evaluator_refuses_slab():
+    with pytest.raises(ValueError, match="Slab Ewald"):
+        atv.minimizer.Minimize(units="metal").set_evaluator(atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
+
+
+@needs("ATV_BUILD_VIB")
+def test_hessian_set_evaluator_refuses_slab():
+    with pytest.raises(ValueError, match="Slab Ewald"):
+        atv.vibration.Hessian().set_evaluator(atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
