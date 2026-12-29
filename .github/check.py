@@ -24,6 +24,7 @@ import sys
 import tomllib
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -370,9 +371,14 @@ def check_tidy_diff() -> None:
     known = sources(tree)
     files = {str(ROOT / name) for name in changed} & set(known)
     dependencies = subprocess.check_output(["ninja", "-C", tree, "-t", "deps"], text=True)
-    users = {block.split(":", 1)[0]: block for block in dependencies.split("\n\n")}
+    resolved = cache(lambda line: str((tree / line.strip()).resolve()))
+    users: dict[str, set[str]] = {}
+    for block in dependencies.split("\n\n"):
+        paths = {resolved(line) for line in block.splitlines()[1:]}
+        for header in paths:
+            users.setdefault(header, set()).update(paths.intersection(known))
     for header in (name for name in changed if name.endswith(".h")):
-        including = [f for f in known if any(f"{Path(f).name}.o" in user and header in users[user] for user in users)]
+        including = sorted(users.get(str(ROOT / header), ()))
         same_name = [f for f in including if Path(header).stem in Path(f).stem]
         files.update((same_name or including)[:1])
     tidy(tree, sorted(files), changed)
