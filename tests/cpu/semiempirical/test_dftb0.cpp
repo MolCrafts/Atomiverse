@@ -41,12 +41,14 @@ TEST(DFTB0, LaunchRequiresRebuildWhenOccupationChanges)
 {
     auto frame = atv_test::semiempirical::make_water();
     cpu::FramePairs pairs(frame, 6., cpu::NeighborListMode::Full);
-    auto& runtime = pairs.context().runtime;
+    auto ctx = pairs.context();
+    for (int i = 0; i < frame.nlocal(); ++i)
+        ctx.frame.span(kAtom_atomic_number)[i] = frame.span(kAtom_atomic_number)[i];
     DFTB0 method(DftbBoundary::lattice);
-    method.build({runtime, frame});
+    method.build({ctx.runtime, ctx.frame});
     // O -> C preserves the six orbitals but changes the occupied count from four to three.
-    frame.span(kAtom_atomic_number)[0] = 6;
-    EXPECT_THROW(method.launch({runtime, frame, 0, 0}), std::invalid_argument);
+    ctx.frame.span(kAtom_atomic_number)[0] = 6;
+    EXPECT_THROW(method.launch(ctx), std::invalid_argument);
     EXPECT_TRUE(method.last_charges().empty());
     EXPECT_TRUE(std::isnan(method.last_energy()));
 }
