@@ -1417,6 +1417,7 @@ void KSpacePPPM::release_storage() noexcept
     plan_fwd_ = plan_bwd_ = nullptr;
 #ifdef ATV_HAS_MPI
     fft_.reset();
+    std::vector<MPI_Request>().swap(grid_reqs_);
 #endif
     mpi_fft_ready_ = false;
     std::vector<double>().swap(owned_);
@@ -1425,6 +1426,7 @@ void KSpacePPPM::release_storage() noexcept
     std::vector<double>().swap(dens_full_);
     std::vector<double>().swap(field_full_);
     std::vector<std::complex<double>>().swap(work_);
+    std::vector<std::complex<double>>().swap(density_);
     std::vector<std::complex<double>>().swap(spectrum_);
     std::vector<double>().swap(green_);
     std::vector<double>().swap(ik_coef_);
@@ -1461,11 +1463,15 @@ std::size_t KSpacePPPM::memory_bytes() const
                      green_.capacity() + ik_coef_.capacity() + virial_coef_.capacity() + theta_.capacity() +
                      grid_send_.capacity() + grid_recv_.capacity() + grid_self_.capacity()) *
                         sizeof(double) +
-                    (work_.capacity() + spectrum_.capacity()) * sizeof(std::complex<double>) +
+                    (work_.capacity() + density_.capacity() + spectrum_.capacity()) * sizeof(std::complex<double>) +
                     (base_.capacity() + stencil_min_.capacity()) * sizeof(int);
     b += rows_.capacity() * sizeof(LocalInt);
     b += owned_.capacity() * sizeof(double);
+    for (const auto* plan : {&mesh_rev_, &mesh_fwd_})
+        b += (plan->sends.capacity() + plan->recvs.capacity() + plan->self_src.capacity() + plan->self_dst.capacity()) *
+             sizeof(GridMsg);
 #ifdef ATV_HAS_MPI
+    b += grid_reqs_.capacity() * sizeof(MPI_Request);
     if (fft_)
         b += fft_->memory_bytes();
 #endif

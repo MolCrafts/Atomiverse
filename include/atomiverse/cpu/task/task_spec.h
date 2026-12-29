@@ -615,7 +615,7 @@ inline bool operator==(const KSpacePppmParams& a, const KSpacePppmParams& b)
 /// @brief Constructor parameters of `cpu::KSpaceEwald(alpha, accuracy)` —
 ///        the direct reciprocal-space Ewald sum.
 ///
-/// Registered beside the task wire like `KSpacePppmParams`: a launcher
+/// Registered beside the task wire: a launcher
 /// payload cannot name it. Needs no FFT, so it exists in every build.
 struct KSpaceEwaldParams
 {
@@ -632,7 +632,7 @@ inline bool operator==(const KSpaceEwaldParams& a, const KSpaceEwaldParams& b)
 /// @brief Constructor parameters of `cpu::ImproperCvff(K, d, n)` — the
 ///        Amber/GAFF improper V = K (1 + d cos(n φ)), d = ±1.
 ///
-/// Registered beside the task wire like `KSpacePppmParams`: a launcher
+/// Registered beside the task wire: a launcher
 /// payload cannot name it.
 struct ImproperCvffParams
 {
