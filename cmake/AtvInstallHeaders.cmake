@@ -15,6 +15,7 @@ function(atv_install_headers target)
         list(
             APPEND excluded
             "^(cpu|cuda)/dynamics/"
+            "^cpu/record/pressure_series_recorder\\.h$"
             "^cpu/electrodes/"
             "^cuda/communication/multi_gpu\\.cuh$"
             "^cuda/record/(pressure_series|mrec_recorder)\\.cuh$"
