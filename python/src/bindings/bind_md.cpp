@@ -283,6 +283,10 @@ class MdHandle
         require_configurable_("set_evaluator");
         driver_.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
+#ifdef ATV_HAS_KSPACE
+        if constexpr (std::is_same_v<Evaluator, cpu::KSpacePPPM>)
+            open_axes_[2] |= evaluator.slab_factor().has_value();
+#endif
         water_tags_ |= std::is_same_v<Evaluator, cpu::PairE3B>;
         requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
         unmirrored_.emplace_back(name);
@@ -398,7 +402,7 @@ class MdHandle
         }
         driver_.on(ATV::md::Phase::post_force).add_ref(wall, wall.default_bindings().front().order);
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
-            wall_axes_[wall.axis()] = true;
+            open_axes_[wall.axis()] = true;
         unmirrored_.push_back(wall.name());
     }
 
@@ -557,7 +561,7 @@ class MdHandle
         if (has_solid_)
             elsewhere = cpu::kSolidBlocks;
 #endif
-        return cpu::from_molpy_for_run(frame, driver_.units().name(), elsewhere, reflecting_, wall_axes_);
+        return cpu::from_molpy_for_run(frame, driver_.units().name(), elsewhere, reflecting_, open_axes_);
     }
 
     template <typename Params, typename Component>
@@ -964,7 +968,7 @@ class MdHandle
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
     std::array<bool, 3> reflecting_{};
-    std::array<bool, 3> wall_axes_{};
+    std::array<bool, 3> open_axes_{};
     bool requires_mass_ = false;
     bool water_tags_ = false;
     bool requires_velocity_ = false;
