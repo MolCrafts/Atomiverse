@@ -206,7 +206,7 @@ std::span<const std::int32_t> read_i32(const molrs::FrameRef& src, const interna
 }
 
 /// The cell of the source; an empty Box when it defines none.
-Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
+Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting, bool open_solute)
 {
     if (!molrs::frame_has_box(src))
         return {};
@@ -222,7 +222,7 @@ Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
     for (int d = 0; d < 3; ++d)
     {
         periodic[d] = source.pbc[d];
-        if (!periodic[d] && !reflecting[d])
+        if (!periodic[d] && !reflecting[d] && !open_solute)
         {
             throw std::runtime_error("cpu::from_molpy: a defined cell requires periodicity "
                                      "or a reflecting wall on each axis");
@@ -322,7 +322,7 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     if (std::ranges::none_of(axes, [&](const char* axis) { return has_column(columns, axis); }))
         atoms.mark_unset("image");
 
-    frame.box = import_box(src, reflecting);
+    frame.box = import_box(src, reflecting, views.open_solute);
 }
 
 /// Whether the private Frame of a repeated import holds nothing that the next

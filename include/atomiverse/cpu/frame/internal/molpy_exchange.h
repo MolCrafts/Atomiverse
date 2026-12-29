@@ -38,6 +38,8 @@ struct AtomViews
     bool direct_bonded = false;
     // A topology-free evaluation may need only proof of tag uniqueness.
     bool defer_tag_index = false;
+    // An open solute may use a finite nonperiodic cell for neighbor bins.
+    bool open_solute = false;
     GeometryStorage* storage = nullptr;
     std::unordered_map<std::string_view, std::span<const std::uint64_t>> bonds;
     std::unordered_map<std::string_view, std::span<const double>> real;
