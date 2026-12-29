@@ -2,6 +2,8 @@
 #include "force_determinism_helpers.h"
 
 #include <gtest/gtest.h>
+#include <limits>
+#include <stdexcept>
 
 using namespace ATV;
 
@@ -63,5 +65,83 @@ TEST_F(BondSquaredDistance, LaunchImagesPeriodicBondsWithIndependentRequests)
                 EXPECT_NEAR(f.meta.get(kStress)[k], stress ? virial[k] : 0, stress ? 1e-12 : 0);
         }
     }
+}
+
+TEST_F(BondSquaredDistance, ConstructorRejectsInvalidTables)
+{
+    EXPECT_THROW(cpu::BondSquaredDistance({}, {}), std::invalid_argument);
+    EXPECT_THROW(cpu::BondSquaredDistance({1}, {1, 2}), std::invalid_argument);
+    EXPECT_THROW(cpu::BondSquaredDistance({1}, {-1}), std::invalid_argument);
+    EXPECT_THROW(cpu::BondSquaredDistance({1}, {std::numeric_limits<double>::max()}), std::invalid_argument);
+    for (double bad : {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
+        EXPECT_THROW(cpu::BondSquaredDistance({bad}, {1}), std::invalid_argument);
+        EXPECT_THROW(cpu::BondSquaredDistance({1}, {bad}), std::invalid_argument);
+    }
+}
+
+TEST_F(BondSquaredDistance, LaunchRejectsBadCountsBeforeReadingTuples)
+{
+    const int slots = static_cast<int>(f.meta.get(kBondPerAtom));
+    for (int count : {-1, slots + 1})
+    {
+        f.span(kAtom_num_bond)[2] = count;
+        EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+        EXPECT_EQ(f.meta.get(kEnergy), 0);
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+    }
+}
+
+TEST_F(BondSquaredDistance, LaunchRejectsUnknownTypesAndRetriesTheSameRevision)
+{
+    for (int type : {-1, 2})
+    {
+        f.span(kAtom_bond_type)(1, 0) = type;
+        EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+        EXPECT_EQ(f.meta.get(kEnergyBond), 0);
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+    }
+    f.span(kAtom_bond_type)(1, 0) = 1;
+    bond.launch({ctx, f, 0, 0});
+    EXPECT_NEAR(f.meta.get(kEnergyBond), 2.8900146484375, 1e-12);
+}
+
+TEST_F(BondSquaredDistance, LaunchRecoversOriginalFrameAfterMissingPartner)
+{
+    bond.launch({ctx, f, 0, 0});
+    cpu::Frame broken = f;
+    broken.span(kAtom_bond_atom)(1, 0) = 123;
+    for (int step : {1, 2})
+        EXPECT_THROW(bond.launch({ctx, broken, 0, step}), std::runtime_error);
+    EXPECT_NEAR(broken.meta.get(kEnergyBond), 2.8900146484375, 1e-12);
+    bond.launch({ctx, f, 0, 3});
+    EXPECT_NEAR(f.meta.get(kEnergyBond), 2 * 2.8900146484375, 1e-12);
+}
+
+TEST_F(BondSquaredDistance, LaunchRefreshesTopologyAfterAddingABond)
+{
+    bond.launch({ctx, f, 0, 0});
+    f.add_bond(2, 0, 0);
+    f.meta.get(kEnergyBond) = 0;
+    bond.launch({ctx, f, 0, 1});
+    // The closing leg has r² = (11/8)² + (1/4)² + (1/8)² = 126/64.
+    EXPECT_NEAR(f.meta.get(kEnergyBond), 2.8900146484375 + 2 * (90. / 64) * (90. / 64), 1e-12);
+}
+
+TEST_F(BondSquaredDistance, LaunchRejectsTopologyBeyondReservedStorage)
+{
+    f.add_bond(2, 0, 0);
+    f.add_bond(2, 1, 0);
+    EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+    EXPECT_EQ(f.meta.get(kEnergy), 0);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+}
+
+TEST_F(BondSquaredDistance, LaunchIsReproduciblePerThreadCount)
+{
+    auto chain = atv_test::potentials::jittered_chain(8193, 1., 21.);
+    chain.add_bond(8192, 0, 0);
+    atv_test::potentials::expect_launch_bit_reproducible([] { return cpu::BondSquaredDistance({2.}, {1.}); }, chain,
+                                                         ctx);
 }
 } // namespace

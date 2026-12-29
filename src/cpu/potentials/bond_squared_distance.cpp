@@ -49,9 +49,12 @@ std::string_view BondSquaredDistance::resolve_bonds(const LaunchContext& ctx)
     if (total > cache_.flat.capacity() / 3 || total > std::numeric_limits<int>::max())
         return "bond topology exceeds reserved storage, start a new run after expanding the Frame";
 
+    // Keep the allocation but discard the old Frame identity before writing
+    // any tuples. A failed rebind must not publish a partial cache on return.
+    md::BondedTupleCache fresh;
+    fresh.flat.swap(cache_.flat);
+    cache_ = std::move(fresh);
     cache_.flat.clear();
-    cache_.dropped_at_build = 0;
-    cache_.rows = 0;
     if (!total)
         return {};
     const auto partners = f.span(kAtom_bond_atom);
