@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-#include <tuple>
 #include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu
@@ -68,54 +67,57 @@ struct PairLJPirani::Kernel
 
     void prepare(const Entry* ri, const double* r2, const int* js, int count, md::PairChunk& chunk) const
     {
+        if (!type)
+        {
+            if (ri->epsilon == 0)
+            {
+                std::fill_n(chunk.a, count, 0.);
+                std::fill_n(chunk.b, count, 0.);
+                return;
+            }
+            for (int k = 0; k < count; k += lanes)
+            {
+                B s = B::load_unaligned(r2 + k);
+                if (k + lanes > count)
+                {
+                    // Repeat an active separation in unused lanes.
+                    alignas(B) double tail[lanes];
+                    std::copy_n(r2 + k, count - k, tail);
+                    std::fill(tail + (count - k), tail + lanes, r2[k]);
+                    s = B::load_aligned(tail);
+                }
+                const auto [f, u] =
+                    radial(s, B(ri->alpha), B(ri->beta), B(ri->gamma), B(ri->inv_rm2), B(ri->epsilon), B(ri->offset));
+                f.store_aligned(chunk.a + k);
+                u.store_aligned(chunk.b + k);
+            }
+            return;
+        }
+
         for (int k = 0; k < count; k += lanes)
         {
-            B s = B::load_unaligned(r2 + k);
-            B f, u;
-            if (!type)
+            // Inactive lanes have unit reduced distance and zero well depth.
+            alignas(B) double alpha[lanes]{}, beta[lanes]{}, gamma[lanes]{}, inv_rm2[lanes];
+            alignas(B) double epsilon[lanes]{}, offset[lanes]{}, s[lanes];
+            for (int lane = 0; lane < lanes; ++lane)
             {
-                if (ri->epsilon == 0)
-                {
-                    f = u = B(0.);
-                }
-                else
-                {
-                    if (k + lanes > count)
-                    {
-                        // Repeat an active separation in unused lanes.
-                        alignas(B) double tail[lanes];
-                        std::copy_n(r2 + k, count - k, tail);
-                        std::fill(tail + (count - k), tail + lanes, r2[k]);
-                        s = B::load_aligned(tail);
-                    }
-                    std::tie(f, u) = radial(s, B(ri->alpha), B(ri->beta), B(ri->gamma), B(ri->inv_rm2), B(ri->epsilon),
-                                            B(ri->offset));
-                }
+                inv_rm2[lane] = s[lane] = 1.;
+                if (k + lane >= count)
+                    continue;
+                const auto& e = ri[type[js[k + lane]]];
+                if (r2[k + lane] >= e.rc2 || e.epsilon == 0)
+                    continue;
+                alpha[lane] = e.alpha;
+                beta[lane] = e.beta;
+                gamma[lane] = e.gamma;
+                inv_rm2[lane] = e.inv_rm2;
+                epsilon[lane] = e.epsilon;
+                offset[lane] = e.offset;
+                s[lane] = r2[k + lane];
             }
-            else
-            {
-                // Skip padding and inactive lanes before logarithms and powers.
-                alignas(B) double values[7][lanes]{};
-                for (int lane = 0; lane < lanes; ++lane)
-                {
-                    values[3][lane] = 1.;
-                    if (k + lane >= count)
-                        continue;
-                    const auto& e = ri[type[js[k + lane]]];
-                    if (r2[k + lane] >= e.rc2 || e.epsilon == 0)
-                        continue;
-                    values[0][lane] = e.alpha;
-                    values[1][lane] = e.beta;
-                    values[2][lane] = e.gamma;
-                    values[3][lane] = e.inv_rm2;
-                    values[4][lane] = e.epsilon;
-                    values[5][lane] = e.offset;
-                    values[6][lane] = r2[k + lane];
-                }
-                const auto load = [&](int i) { return B::load_aligned(values[i]); };
-                s = xsimd::select(load(4) > 0., load(6), B(1.));
-                std::tie(f, u) = radial(s, load(0), load(1), load(2), load(3), load(4), load(5));
-            }
+            const auto [f, u] =
+                radial(B::load_aligned(s), B::load_aligned(alpha), B::load_aligned(beta), B::load_aligned(gamma),
+                       B::load_aligned(inv_rm2), B::load_aligned(epsilon), B::load_aligned(offset));
             f.store_aligned(chunk.a + k);
             u.store_aligned(chunk.b + k);
         }
@@ -142,8 +144,10 @@ PairLJPirani::PairLJPirani(const std::map<std::pair<int, int>, std::vector<doubl
     if (!(cutoff > 0 && std::isnormal(cutoff * cutoff)) || coeffs.empty())
         throw std::invalid_argument("lj/pirani needs coefficients and a positive finite cutoff");
     for (double w : special)
+    {
         if (!(w >= 0 && w <= 1))
             throw std::invalid_argument("lj/pirani requires special weights in [0,1]");
+    }
     for (const auto& [key, v] : coeffs)
     {
         const auto [i, j] = key;
@@ -152,8 +156,10 @@ PairLJPirani::PairLJPirani(const std::map<std::pair<int, int>, std::vector<doubl
         width_ = std::max(width_, static_cast<std::size_t>(std::max(i, j)) + 1);
         if ((v.size() != 5 && v.size() != 6) || !(v[2] > 0 && v[3] > 0 && v[4] >= 0) ||
             (v.size() == 6 && !(v[5] > 0)) || !std::ranges::all_of(v, [](double x) { return std::isfinite(x); }))
+        {
             throw std::invalid_argument(
                 "lj/pirani needs finite alpha, beta, gamma > 0, rm > 0, epsilon >= 0 and optional cutoff > 0");
+        }
     }
     if (coeffs.size() != width_ * (width_ + 1) / 2)
         throw std::invalid_argument("lj/pirani requires every type pair from zero, including cross coefficients");
@@ -205,8 +211,10 @@ void PairLJPirani::compute(const LaunchContext& ctx)
             throw std::invalid_argument("lj/pirani requires atoms.type_id for typed coefficients");
         types = f.span(kAtom_type).data();
         for (int i = 0; i < f.n_total(); ++i)
+        {
             if (static_cast<std::size_t>(types[i]) >= width_)
                 throw std::invalid_argument("lj/pirani needs coefficients for every atoms.type_id");
+        }
     }
     const double rc2 = pair_cutoff() * pair_cutoff();
     const auto& list = md::PairLoop::covering_list(ctx, rc2, "lj/pirani");
