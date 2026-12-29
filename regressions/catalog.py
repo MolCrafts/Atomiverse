@@ -1754,6 +1754,11 @@ METHODS = [
     Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("three-body-table", silicon, classical(3.2, lambda: atv.potentials.pair.ThreeBodyTable(
+        {0: "Si"}, {("Si", "Si", "Si"): (3.2, 2, 2., 3., [
+            (0.1, 0.1, -0.1, h * 0.01, -0.1, -h * 0.01, 0.05 * (h + 1)) for h in range(12)
+        ])},
+    )), frozenset({SYMMETRY, SIZE}), _PAIRS),
     Method("alchemical-cross-pairs", alchemical_argon, classical(
         4.35,
         lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, 4.35, p=2, lambda_=0.375, cross_only=True),

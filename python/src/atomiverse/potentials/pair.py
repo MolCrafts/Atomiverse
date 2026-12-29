@@ -159,6 +159,8 @@ Colloid = _cpp.PairColloid
 E3B = _cpp.PairE3B
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
+#: Ordered triplet grids with nearest-sample energy and six independent force coefficients.
+ThreeBodyTable = _cpp.ThreeBodyTable
 
 #: Scaled Uhlenbeck–Ford reference fluid with a strict cutoff.
 UhlenbeckFord = _cpp.PairUhlenbeckFord
@@ -263,6 +265,7 @@ __all__ = [
     "PimInducedDipole",
     "R4TypeCoeff",
     "Table",
+    "ThreeBodyTable",
     "UhlenbeckFord",
     "Yukawa",
 ]
