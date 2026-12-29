@@ -133,6 +133,11 @@ class EwaldSum
     /// @return Per-k virial geometric factor vterm = −2(1/k² + 1/4α²) [Å²].
     [[nodiscard]] const double* kvterm() const noexcept { return kvterm_.data(); }
 
+    /// @brief Size the phase workspace before the first measurement.
+    /// @param n Number of atoms.
+    /// @param[out] out Storage for this reciprocal basis.
+    void resize_phases(int n, EwaldPhases& out) const;
+
     /// @brief Phase tables of @p n atoms for the current reciprocal basis.
     /// @param x,y,z Atom coordinates [Å], length @p n.
     /// @param n     Atom count.

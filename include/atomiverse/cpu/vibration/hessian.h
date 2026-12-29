@@ -133,7 +133,7 @@ class Hessian : public Driver<ATV::vib::Phase>
     /// `last_result()` like `run()`.
     ///
     /// @param frame Equilibrium geometry [Å].
-    /// @param hessian_ev_ang2 Dense symmetric `[3N,3N]` Hessian [eV/Å²].
+    /// @param hessian_ev_ang2 Finite symmetric `[3N,3N]` Hessian [eV/Å²].
     /// @return Frequencies [cm⁻¹], normal modes, etc. on `HessianResult`
     ///         (Cartesian `hessian` field copies the input). This path runs
     ///         no `thermochem` pass, so EVERY thermochemistry field comes
@@ -141,7 +141,7 @@ class Hessian : public Driver<ATV::vib::Phase>
     ///         all four entropies. Those are not physical zeros; use the
     ///         full `run()` (or a driver constructed with thermochemistry
     ///         inputs) when they are wanted.
-    /// @throws std::invalid_argument on empty frame or shape mismatch.
+    /// @throws std::invalid_argument on an empty frame, wrong shape, nonfinite entry or asymmetric matrix.
     HessianResult run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2);
 
     /// @brief Most recent `HessianResult` produced by `run()` /

@@ -50,6 +50,20 @@ inline ATV::cpu::Frame make(int count)
     return frame;
 }
 
+/// Open-shell chains have distinguishable ends along the dipole axis.
+inline ATV::cpu::Frame aligned(int waters)
+{
+    using namespace ATV;
+    auto frame = make(waters);
+    // Align the chain with the molecular dipoles to distinguish its ends.
+    for (int i = 0; i < 3 * waters; ++i)
+    {
+        frame.span(kAtom_z)[i] += frame.span(kAtom_x)[i];
+        frame.span(kAtom_x)[i] = 0;
+    }
+    return frame;
+}
+
 /// Throws unless the result is finite, canonical and E_os + E_ss = E_corr.
 inline void require(const Result& r)
 {

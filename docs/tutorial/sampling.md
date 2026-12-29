@@ -124,7 +124,7 @@ With a pace of two, production calls 3, 5 and 7 add hills. Force setup and
 trial evaluations only read the history. Continue with the same MD object
 and Frame to keep the hills. A new Frame starts a fresh history.
 Register the bias once. Each registration advances the same deposition clock.
-Distance, angle and dihedral biases contribute to the configurational
+Distance, angle, dihedral and aligned RMSD biases contribute to the configurational
 virial in `frame.meta["stress"]` (xx, yy, zz, xy, xz, yz in energy units).
 Build with `ATV_BUILD_PATH=ON` and `ATV_BUILD_MD=ON` and run without the
 MPI launcher. The bias owns a copy of the coordinate. For `AngleCV` and
@@ -288,6 +288,57 @@ whole across periodic boundaries because the fit uses Cartesian coordinates
 directly. At a perfect fit the gradient vanishes and a nonzero center
 still contributes $k \xi_0^2/2$. Use Å for the center and eV/Å² for
 `k` in metal units.
+
+### Deposit hills on aligned RMSD
+
+To bias changes of shape, give `Metadynamics1D` an `RmsdCV`. Use the
+same top-level, single-rank MD setup and deposition clock as for distance.
+Supply whole Cartesian coordinates at every step. The fit uses the reference
+tags and does no periodic imaging. Choose a physical run style with Å as
+the length unit, such as `metal`. Both `sigma` and `last_cv()` are in Å.
+
+Here the first hill is centered on a perfect fit. Stretching the coordinates
+by one eighth gives an RMSD of $\sqrt{7}/8$ Å. A zero-step call reads the
+existing hill at that shape without advancing the clock.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(24.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([7, 2, 8, 4], dtype=np.int32))
+atoms.insert("mass", np.ones(4))
+q = np.array([[1, 0, 0], [0, 2, 0], [0, 0, 3], [-1, -2, -3]], dtype=float)
+for axis, column in zip("xyz", q.T, strict=True):
+    atoms.insert(axis, 10 + column)
+    atoms.insert("v" + axis, np.zeros(4))
+frame["atoms"] = atoms
+reference = frame.copy()
+bias = atv.bias.Metadynamics1D(
+    atv.bias.RmsdCV(reference), height=0.1, sigma=0.25, temperature=300, bias_factor=10, pace=2
+)
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+md.set_evaluator(bias)
+md.run(frame, 3)
+for axis, column in zip("xyz", q.T, strict=True):
+    frame["atoms"][axis][:] = 10 + 1.125 * column
+md.run(frame, 0)
+assert bias.n_hills() == 1
+np.testing.assert_allclose(bias.last_bias_energy(), 0.1 * np.exp(-7 / 8))
+print(bias.last_cv(), frame.meta["stress"])
+```
+
+For fitted residuals $d_i$ on $N$ selected sites and RMSD $s>0$,
+stationarity of the fit gives $\nabla_i s=d_i/(Ns)$. The force is
+$-V'(s)\nabla_i s$. The virial uses those same forces. Below $10^{-9}$ Å
+the fit returns zero RMSD and zero gradient, even if another hill gives
+a nonzero slope there. A newly deposited hill contributes its height
+immediately and has zero slope at its center.
 
 ## Continuing a canonical chain
 
