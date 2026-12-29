@@ -18,7 +18,7 @@ namespace
 using ATV::Vec3;
 using namespace ATV::cpu::fem;
 using Cell = std::array<Vec3, 8>;
-using Matrix = std::array<double, 24 * 24>;
+using Matrix = std::array<double, 24U * 24U>;
 
 Vec3 rotate(const Vec3& v)
 {
@@ -43,7 +43,8 @@ void check_load(const Matrix& k, const Cell& u, const Cell& force, double energy
 TEST(EnhancedStrain, EnhancedStiffnessHasOnlySixRigidModes)
 {
     const LinearHexahedron element(HexahedronStrain::Enhanced);
-    Cell rotated, beam;
+    Cell rotated;
+    Cell beam;
     for (int a = 0; a < 8; ++a)
     {
         const auto q = element.nodes()[a];
@@ -57,8 +58,10 @@ TEST(EnhancedStrain, EnhancedStiffnessHasOnlySixRigidModes)
         auto k = xt::xtensor<double, 2>::from_shape({24, 24});
         ASSERT_TRUE(internal::enhanced_stiffness(element, Elasticity(1e7, 0.25), position, {k.data(), k.size()}, 0));
         for (int i = 0; i < 24; ++i)
+        {
             for (int j = 0; j < i; ++j)
                 ASSERT_EQ(k(i, j), k(j, i));
+        }
         const auto eigenvalues = std::get<0>(xt::linalg::eigh(k));
         const double threshold = 1e-10 * eigenvalues(23);
         ASSERT_GT(threshold, 0);
@@ -71,7 +74,8 @@ TEST(EnhancedStrain, EnhancedStiffnessHasOnlySixRigidModes)
             axis[d] = 1;
             for (int i = 0; i < 24; ++i)
             {
-                double translation = 0, rotation = 0;
+                double translation = 0;
+                double rotation = 0;
                 for (int a = 0; a < 8; ++a)
                 {
                     translation += k(i, 3 * a + d);
@@ -91,7 +95,9 @@ TEST(EnhancedStrain, EnhancedStiffnessMatchesRotatedFaceTractions)
     // u = R A q. Hooke's law gives sigma = 1000 * [[52,4,4],[4,60,4],[4,4,68]] Pa.
     // Each corner carries a quarter of the resultant on each adjoining face.
     const LinearHexahedron element(HexahedronStrain::Enhanced);
-    Cell position, u, force;
+    Cell position;
+    Cell u;
+    Cell force;
     for (int a = 0; a < 8; ++a)
     {
         const auto q = element.nodes()[a];
@@ -111,11 +117,14 @@ TEST(EnhancedStrain, EnhancedStiffnessMatchesPureBending)
     // M = 100 N m, I = 1/120000 m^4, curvature = M/(EI) = 0.001/m.
     // Integrating -M z/I on the end gives +/- M/(2h) at its four corners.
     const LinearHexahedron element(HexahedronStrain::Enhanced);
-    Cell position, u, force;
+    Cell position;
+    Cell u;
+    Cell force;
     for (int a = 0; a < 8; ++a)
     {
         const auto q = element.nodes()[a];
-        const double x = 2 * q.x(), z = 0.1 * (q.z() - 0.5);
+        const double x = 2 * q.x();
+        const double z = 0.1 * (q.z() - 0.5);
         position[a] = {x, 0.1 * q.y(), z};
         u[a] = {-0.001 * x * z, 0, 0.0005 * x * x};
         force[a] = {(1 - x) * (2 * q.z() - 1) * 500, 0, 0};

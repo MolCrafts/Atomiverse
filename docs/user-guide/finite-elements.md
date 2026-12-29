@@ -119,9 +119,6 @@ The nodes of an element follow the order of `element.nodes()`, which is that of
 VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
 
-[`examples/python/cantilever.py`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/python/cantilever.py)
-builds the meshes, loads them and compares the deflection with beam theory.
-
 ## Tie atoms to a moving solid
 
 Two components join molecular dynamics to a solid, and each works without the
