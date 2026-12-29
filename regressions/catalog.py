@@ -60,7 +60,7 @@ class ElasticVibration(Case):
     name = "elastic-modes"
     needs = ("ATV_BUILD_FEM",)
 
-    def __call__(self):
+    def translation_residual(self):
         fem = atv.finite_element
         element = fem.LinearHexahedron()
         xyz = element.nodes()
@@ -79,7 +79,12 @@ class ElasticVibration(Case):
         problem = fem.ElasticModes(8)
         problem.set_element(element)
         problem.set_weak_form(fem.Elasticity(10, 0.25))
-        return problem.run(frame)
+        omega, modes = problem.run(frame)
+        rigid = modes[omega == 0]
+        # Unit nodal masses make the rigid modes Euclidean orthonormal.
+        shifts = np.tile(np.eye(3), (len(xyz), 1)) / np.sqrt(len(xyz))
+        leakage = shifts - rigid.T @ (rigid @ shifts)
+        return np.linalg.norm(leakage, axis=0), 1e-10, "1"
 
 
 @dataclass(frozen=True)

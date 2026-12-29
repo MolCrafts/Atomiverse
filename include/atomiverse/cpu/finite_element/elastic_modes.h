@@ -44,6 +44,8 @@ class ElasticModes
     ///         one node-major vector per frequency, with zeros on held components.
     /// @throws std::logic_error for missing parts.
     /// @throws std::invalid_argument for incompatible parts, an invalid mesh or no free components.
+    /// @throws std::length_error if the total component count exceeds the index range or the eigensolver
+    ///         workspace exceeds the integer range (at most 32,766 free components with 32-bit integers).
     /// @throws std::runtime_error for solver failure or an invalid spectrum.
     [[nodiscard]] std::pair<std::vector<double>, std::vector<double>> run(const Frame& frame) const;
 

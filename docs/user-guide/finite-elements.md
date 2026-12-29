@@ -144,6 +144,12 @@ are set to zero, where $\epsilon$ is double-precision machine epsilon.
 Larger negative values raise an error. The dense eigensolve takes
 $O(f^3)$ time and $O(f^2)$ workspace, plus $O(fD)$ storage for the result.
 
+With 32-bit LAPACK integers, the workspace length $1 + 6f + 2f^2$ limits
+the solve to **32,766 free displacement components**, even if more memory
+is available. Count one component per bar node or three per solid node,
+then subtract each held component. For example, a solid with 10,923 nodes
+and three held components has exactly 32,766 free components.
+
 ## Tie atoms to a moving solid
 
 Two components join molecular dynamics to a solid, and each works without the
