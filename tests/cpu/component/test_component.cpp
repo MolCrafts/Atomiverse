@@ -23,7 +23,9 @@
 #include "atomiverse/cpu/component/path_coupling.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/component/recorder.h"
+#ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/component/semiempirical.h"
+#endif
 #include "atomiverse/cpu/component/thermostat.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -102,7 +104,9 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     expect_provides("Potential", ProbeStub<cpu::Potential>{}, true, true);
     expect_provides("Bias", ProbeStub<cpu::Bias>{}, true, true);
     expect_provides("PathCoupling", ProbeStub<cpu::PathCoupling>{}, true, true);
+#ifdef ATV_HAS_SEMIEMPIRICAL
     expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
+#endif
     expect_provides("GPW", ProbeStub<cpu::GPW>{}, true, true);
     expect_provides("HF", HfTag{}, true, true);
 #ifdef ATV_HAS_MD
@@ -144,7 +148,9 @@ TEST(Component, RequiresFullFrameMatchesTheClass)
 {
     EXPECT_FALSE(PlainComponent{}.requires_full_frame());
     EXPECT_FALSE(ProbeStub<cpu::Potential>{}.requires_full_frame());
+#ifdef ATV_HAS_SEMIEMPIRICAL
     EXPECT_TRUE(ProbeStub<cpu::Semiempirical>{}.requires_full_frame());
+#endif
     EXPECT_TRUE(ProbeStub<cpu::GPW>{}.requires_full_frame());
 #ifdef ATV_HAS_HF
     using namespace cpu::scf;
@@ -166,7 +172,9 @@ TEST(Component, ProfileCategoryMatchesTheBaseClass)
     using enum ProfileCategory;
     EXPECT_EQ(category.operator()<cpu::Component>(), other);
     EXPECT_EQ(category.operator()<cpu::Potential>(), pair);
+#ifdef ATV_HAS_SEMIEMPIRICAL
     EXPECT_EQ(category.operator()<cpu::Semiempirical>(), electronic);
+#endif
     EXPECT_EQ(category.operator()<cpu::GPW>(), electronic);
     EXPECT_EQ(category.operator()<cpu::Recorder>(), output);
     EXPECT_EQ(category.operator()<cpu::Bias>(), modify);
