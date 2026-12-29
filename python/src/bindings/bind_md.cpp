@@ -29,6 +29,9 @@
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "potential_headers.h"
+#ifdef ATV_HAS_PATH
+#include "atomiverse/cpu/bias/abf.h"
+#endif
 #include "radial_setters.h"
 #include "respa_schedule.h"
 
@@ -1726,6 +1729,9 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_original_force", &Ave::last_original_force,
                      "XYZ group force sums before the latest replacement.")
         .def_prop_ro("device", [](const Ave&) { return "cpu"; });
+#ifdef ATV_HAS_PATH
+    md.def("set_evaluator", &MdHandle::set_wall<cpu::bias::ABF>, nb::arg("bias"), nb::keep_alive<1, 2>());
+#endif
     md.def("set_evaluator", &MdHandle::set_wall<Ave>, nb::arg("aveforce"), nb::keep_alive<1, 2>());
     auto bind_projection = [&]<typename Fix>(const char* name, const char* doc) {
         nb::class_<Fix>(m, name, doc)
