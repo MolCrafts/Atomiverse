@@ -248,3 +248,4 @@ gpw.gpw-ump2,dft/periodic-ump2-multi-k-mp2
 scf.krhf,hartree-fock/k-point-rhf
 scf.kuhf,hartree-fock/k-point-uhf
 pw.phonon,dft/fd-phonons-ω-q
+gpw.gapw-xc,dft/frozen-gapw-one-center-pbe-xc-correction

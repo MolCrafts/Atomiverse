@@ -1326,7 +1326,7 @@ def _pw(frame, want):
     evaluator(lambda: silicon_pw(frame.box.volume()))(frame, want)
 
 
-def _gapw(frame):
+def _gapw(frame, *, pbe_xc=False):
     atoms = frame["atoms"]
     tags = np.asarray(atoms["tag"], dtype=np.int32)
     z = np.asarray(atoms["atomic_number"], dtype=np.float64)
@@ -1339,7 +1339,7 @@ def _gapw(frame):
     frame["gapw"] = density
     kinds = [atv.gpw.GapwKind(number, [(0, 0.5)], number, 2.0, 1.0, 0) for number in (1, 8)]
     method = atv.gpw.GpwDft([], 600, "PBE", density_treatment="GAPW")
-    method.set_gapw_augmentation(kinds)
+    method.set_gapw_augmentation(kinds, term=atv.gpw.GapwTerm.pbe_xc if pbe_xc else atv.gpw.GapwTerm.hartree)
     method.build(frame)
     return method.calc_energy(frame).energy_ha * HARTREE
 
@@ -2017,6 +2017,7 @@ METHODS = [
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
+    Method("gapw-xc", water, energy_only(lambda f: _gapw(f, pbe_xc=True)), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-scs-mp2", lambda: _hydrogen_cluster(4), energy_only(_gpw_scs_mp2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
