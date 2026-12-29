@@ -406,6 +406,7 @@ atv_unit_test(cpu/potentials/test_pair_lj_cut_coul_long.cpp REQUIRES EVALUATE NE
 atv_unit_test(cpu/potentials/test_pair_lj_cut_tip4p_cut.cpp REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_lj_cut_tip4p_long.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_lj_expand.cpp REQUIRES POTENTIALS)
+atv_unit_test(cpu/potentials/test_pair_lj_smooth.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_lj_soft.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_loop.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_mie_cut.cpp REQUIRES EVALUATE NEIGHBOR POTENTIALS)

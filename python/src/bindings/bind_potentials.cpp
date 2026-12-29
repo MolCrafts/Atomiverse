@@ -389,6 +389,20 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<double, double, double, double, bool>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"),
              nb::arg("cutoff"), nb::arg("energy_shift") = true);
 
+    nb::class_<cpu::PairLJSmooth, cpu::Component>(
+        m, "PairLJSmooth",
+        "Uniform LJ with unit weights and no tail correction. Use epsilon >= 0 (energy), "
+        "sigma > 0 and 0 < inner <= cutoff (lengths). A cubic brings the radial force and "
+        "its slope to zero across the shell. Equal radii give truncated LJ. Set energy_shift "
+        "to remove the cutoff energy jump without changing the forces.")
+        .def(nb::init<double, double, double, double, bool>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("inner"),
+             nb::arg("cutoff"), nb::arg("energy_shift") = false)
+        .def_prop_ro("epsilon", &cpu::PairLJSmooth::epsilon)
+        .def_prop_ro("sigma", &cpu::PairLJSmooth::sigma)
+        .def_prop_ro("inner", &cpu::PairLJSmooth::inner)
+        .def_prop_ro("cutoff", [](const cpu::PairLJSmooth& pair) { return pair.pair_cutoff(); })
+        .def_prop_ro("energy_shift", &cpu::PairLJSmooth::energy_shift);
+
     using Table = cpu::PairTable;
     using Column = std::vector<double>;
     nb::class_<Table, cpu::Component>(m, "PairTable",

@@ -38,6 +38,7 @@
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
+#include "atomiverse/cpu/potentials/pair_lj_smooth.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
@@ -104,6 +105,7 @@ cpu::DihedralTable tabulated_dihedral()
 
 // Pair terms
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
+ATV_COMPONENT("pair.lj-smooth", kLattice, backend::PairLJSmooth{1, 1, 2.0, 2.5, true});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());
 

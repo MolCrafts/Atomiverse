@@ -35,6 +35,7 @@ potentials.improper-cvff,force-fields/cvff-improper-amber-gaff
 potentials.improper-harmonic,force-fields/harmonic-improper
 potentials.lj,force-fields/lj-12-6
 potentials.lj-phonon,dft/fd-phonons-ω-q
+potentials.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth
 potentials.molecule,force-fields/cut-coulomb-special-weights
 potentials.morse,force-fields/buckingham-morse
 potentials.pme,force-fields/direct-ewald-pme-spme
