@@ -16,11 +16,14 @@
 ::: ATV::gpw::MBD
 ::: ATV::gpw::NonlocalCorrelation
 ::: ATV::gpw::TS
+::: ATV::dispersion::XDMReference
 ::: ATV::gpw::XDM
+::: ATV::gpw::xdm_references
 ::: ATV::electronic::KPointList
 ::: ATV::electronic::MonkhorstPack
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
+::: ATV::cpu::gpw::GpwResult::xdm_pair
 ::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU

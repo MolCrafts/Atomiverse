@@ -313,8 +313,13 @@ void GpwParameters::derive_occupation(const std::vector<internal::GpwAtom>& atom
     if (is_uks())
         return;
     double valence = 0.0;
+    const auto* refs = ATV::gpw::xdm_references(dispersion_);
     for (const auto& atom : atoms)
+    {
+        if (refs && std::ranges::find(*refs, atom.z, &dispersion::XDMReference::z) == refs->end())
+            throw std::invalid_argument("XDM missing neutral reference for Z=" + std::to_string(atom.z));
         valence += atom.z_val;
+    }
     const long electrons = std::lround(valence);
     if (electrons % 2 != 0)
     {

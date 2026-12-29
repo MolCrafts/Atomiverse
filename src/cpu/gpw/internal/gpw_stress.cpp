@@ -432,6 +432,8 @@ std::array<double, 6> gpw_stress_fd_impl(const std::vector<GpwAtom>& atoms, cons
 {
     validate_stress_projector(method);
     validate_stress_args(atoms, method.cell_bohr(), h, axes, "gpw_stress_fd");
+    if (ATV::gpw::xdm_references(method.dispersion()))
+        require_fixed_volumes(method.dispersion());
 
     // Every strained solve starts from the same converged reference with the
     // densities of both spins, so the result does not depend on the order.

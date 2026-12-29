@@ -30,7 +30,7 @@ std::array<double, 5> xdm_panel(std::array<int, 3> powers, std::array<double, 3>
 {
     // Differentiate x^l by the product rule without dividing by x, including
     // at a nodal plane. Screen the diagonal terms before taking the trace.
-    double p[3]{1, 1, 1}, dp[3]{}, ddp[3]{};
+    std::array<double, 3> p{1, 1, 1}, dp{}, ddp{};
     for (int k = 0; k < 3; ++k)
     {
         for (int l = 0; l < powers[k]; ++l)

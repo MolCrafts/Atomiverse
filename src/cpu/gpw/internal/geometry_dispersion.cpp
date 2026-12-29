@@ -123,6 +123,8 @@ void require_fixed_volumes(const ATV::gpw::Dispersion& dispersion)
 double geometry_dispersion_energy(const std::vector<GpwAtom>& atoms, const std::array<double, 3>& cell, bool periodic,
                                   const ATV::gpw::Dispersion& dispersion, const std::vector<double>& volume_ratios)
 {
+    if (ATV::gpw::xdm_references(dispersion))
+        throw std::invalid_argument("Density-derived XDM requires occupied orbitals");
     const Sites sites(atoms);
     return std::visit(
         Overloaded{

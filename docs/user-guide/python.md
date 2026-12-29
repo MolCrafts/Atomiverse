@@ -6128,6 +6128,18 @@ a finite value at least this large to keep all norm-conserving orbital
 products, even where another code would accept a smaller one.
 Increasing it can raise FFT memory and runtime without adding orbital modes.
 
+### Isolated GPW with XDM
+
+For neutral restricted PBE at Γ, call `method.set_nonperiodic(True)` and
+pass `atv.gpw.XDM([atv.gpw.XDMReference(1), atv.gpw.XDMReference(8)])`
+to `method.set_dispersion` before building the method. The converged
+`calc_energy(frame)` result includes `e_disp` in Hartree. Inspect
+`xdm_atoms`, `volume_ratios` and `xdm_pair(i, j)` on that snapshot.
+This orbital correction gives energy only. Calling `atv.gpw.XDM()`
+without references selects the fixed free-atom model.
+See the [runnable H₂ example](../tutorial/methods/gpw-xdm.md#isolated-density-derived-energy)
+for spline conventions and units.
+
 ### Periodic GPW with Grimme D2
 
 For a neutral closed-shell Γ calculation, pass a `pw.D2` to
