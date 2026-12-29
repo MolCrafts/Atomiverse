@@ -229,6 +229,20 @@ def _exchange():
         yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
 
 
+def _gibbs():
+    """Ideal gas in fixed volumes 512 and 1024. N_A follows Binomial(6, 1/3)."""
+    a, b = _gas(3, 8.0), _gas(3, 1024.0 ** (1 / 3))
+    b["atoms"].insert("tag", np.arange(4, 7, dtype=np.int32))
+    chain = atv.montecarlo.Gibbs(1.0, 19, units="lj")
+    for box in (0, 1):
+        chain.set_neighbor(box, atv.neighbor.NeighborList(2.5, 0.3))
+        chain.set_evaluator(box, atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    a, b = chain.run(a, b, 200)
+    while True:
+        a, b = chain.run(a, b, 5)
+        yield len(a["atoms"]["tag"])
+
+
 def _soft_box():
     """Volume of an ideal gas at P = 0.1."""
     frame = _gas(10, 5.0)
@@ -266,6 +280,7 @@ ROWS = [
     Sampler("ring-polymer", _ring_polymer, 1.0, 2 / 3 / 16 * (_MODES**2).sum() / _MODES.sum() ** 2, (_MD, _PATH)),
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
+    Sampler("gibbs", _gibbs, 2.0, 4 / 3, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
     Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2, (_MC,)),
 ]

@@ -3,8 +3,7 @@
 What these samplers do
 ----------------------
 Molecular dynamics moves atoms by integrating Newton's equations. Monte
-Carlo does not: it produces configurations by a guided random walk, and
-never computes a force. The walk is a *Markov chain* — each configuration
+Carlo proposes configurations by a random walk. Acceptance uses energies. The walk is a *Markov chain* — each configuration
 is proposed from the previous one and from nothing else — and one step of
 it is called a **trial**:
 
@@ -50,8 +49,12 @@ and T fixed and samples N, treating the cell as being in contact with an
 infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
-Canonical deep paths are ``atomiverse.montecarlo.<Name>``; the top-level
-``atomiverse.<Name>`` are the same objects. They exist on an extension built
+For two periodic boxes at fixed volumes use ``Gibbs(T, seed, units=...)``.
+Register a neighbor list and LJCut for each box (0 and 1). Continue with
+``a, b = chain.run(a, b, n_trials)``. The returned copies carry the accepted
+energies and forces. The inputs remain unchanged.
+
+Use ``atv.montecarlo.<Name>`` on an extension built
 with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
 importing this module raises ``MissingDomainError`` (an ``ImportError``)
 naming the flag, and ``atomiverse.montecarlo.MC`` raises ``AttributeError`` with the

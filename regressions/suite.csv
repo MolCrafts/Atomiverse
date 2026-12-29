@@ -14,6 +14,7 @@ md.multiple-steps,molecular-dynamics/rrespa-lammps-run_style-respa
 md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
 md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
+montecarlo.gibbs,sampling/gibbs
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut

@@ -89,6 +89,11 @@ void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
         throw std::invalid_argument("Gibbs requires finite positive thermal energy and inverse");
     if (units::reduced_reference(a) != units::reduced_reference(b))
         throw std::invalid_argument("Gibbs requires matching reduced references");
+    for (const auto* key : {"vx", "vy", "vz", "charge", "image"})
+    {
+        if (a.block("atoms").unset(key) != b.block("atoms").unset(key))
+            throw std::invalid_argument(std::string("Gibbs requires matching atom fields: ") + key);
+    }
     const auto& left = a.block("atoms").columns();
     const auto& right = b.block("atoms").columns();
     if (left.size() != right.size() ||
@@ -100,11 +105,14 @@ void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
 
     TransferPolicy policy{1 / thermal, {}};
     std::unordered_set<TagInt> seen;
+    seen.reserve(static_cast<std::size_t>(a.nlocal()) + b.nlocal());
     std::int64_t next = std::max(a.meta.get(kNextTag), b.meta.get(kNextTag));
     std::array<Frame, 2> state{a, b};
     for (int box = 0; box < 2; ++box)
     {
         const auto& frame = state[box];
+        if (units::has_frame_units(frame))
+            units::require_frame_units(frame, plans_[box].units().style);
         if (frame.has_bonded() || frame.blocks.size() != 1)
             throw std::invalid_argument("Gibbs requires unbonded atoms without extra blocks");
         const auto volume = frame.box.volume();

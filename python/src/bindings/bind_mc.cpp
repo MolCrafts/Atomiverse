@@ -111,6 +111,7 @@ nb::object array_column(const In* src, std::size_t n)
 /// the input frame did not carry is not added.
 ///
 /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
+/// @param work Accepted native Frame with the new rows.
 void rebuild_atoms_block(const nb::object& frame_obj, const cpu::Frame& work)
 {
     const auto n = static_cast<std::size_t>(work.nlocal());

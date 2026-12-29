@@ -141,3 +141,19 @@ def test_run_refuses_lost_annotations_and_overlapping_tags():
     with pytest.raises(ValueError, match="element"):
         chain.run(a, b, 1)
     assert chain.attempts == 0
+
+
+def test_run_rejects_incompatible_units_and_missing_empty_columns():
+    a = _box(8, [11], [[1, 2, 3]])
+    b = _box(8, [], [])
+    chain = _chain(1)
+    before = _snapshot(a)
+    b.meta["units_style"] = "metal"
+    with pytest.raises(ValueError, match="units"):
+        chain.run(a, b, 1)
+    b.meta["units_style"] = "lj"
+    b["atoms"] = molpy.Block()
+    with pytest.raises(ValueError, match=r"atoms\.x"):
+        chain.run(a, b, 0)
+    _same(a, before)
+    assert chain.attempts == 0

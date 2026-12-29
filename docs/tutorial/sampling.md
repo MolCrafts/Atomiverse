@@ -35,6 +35,68 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
   [`mc`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc) and
   [`sampling`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling) records.
 
+## Transfer particles between two boxes
+
+The [Gibbs particle transfer move](https://doi.org/10.1080/00268978700101491)
+keeps both volumes, the temperature and the total particle count fixed.
+Each attempt chooses a direction with equal probability. An empty donor
+counts as a rejection. Otherwise one uniformly chosen atom moves to a
+uniform fractional position in the receiving cell. Its tag, mass, type,
+species, charge and velocity travel with it. Its image counters restart at zero.
+
+The forward proposal density is \(1/(2 N_a V_b)\) and the reverse is
+\(1/[2 (N_b + 1) V_a]\), using the populations before the move. The same
+particle appears on both sides, so its thermal wavelength cancels.
+Both boxes accept together with probability
+
+\[
+\min\left(1,\frac{N_a V_b}{(N_b+1)V_a}
+  \exp\left[-\frac{(U'_a-U_a)+(U'_b-U_b)}{k_B T}\right]\right).
+\]
+
+The boxes have no interactions across their boundaries. Each attempt with
+a nonempty donor costs two full evaluations. Accepted energies are reused
+within the batch. A single decision protects both sets of coordinates,
+forces and virials from rejected trials.
+
+Set the well depth to zero to sample an ideal gas. With six atoms and
+volumes 512 and 1024 the population of the first box is binomial with
+probability \(1/3\), mean 2 and variance \(4/3\). Sample at fixed attempt
+intervals, including rejections.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+boxes = []
+for side, tags in [(8.0, [1, 2, 3]), (1024.0 ** (1 / 3), [4, 5, 6])]:
+    f = molpy.Frame()
+    f.meta["units_style"] = "lj"
+    f.box = molpy.Box.cube(side)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array(tags, dtype=np.int32))
+    atoms.insert("type_id", np.ones(3, dtype=np.uint32))
+    atoms.insert("mass", np.ones(3))
+    for axis in "xyz":
+        atoms.insert(axis, np.array([1.0, 3.0, 5.0]))
+    f["atoms"] = atoms
+    boxes.append(f)
+
+chain = atv.montecarlo.Gibbs(temperature=1.0, seed=19, units="lj")
+for i in (0, 1):
+    chain.set_neighbor(i, atv.neighbor.NeighborList(2.5, 0.3))
+    chain.set_evaluator(i, atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+
+a, b = chain.run(*boxes, 100)
+a, b = chain.run(a, b, 100)
+assert len(a["atoms"]["tag"]) + len(b["atoms"]["tag"]) == 6
+print(chain.accepts, chain.attempts, chain.last)
+```
+
+Only particle exchange is sampled here. For the input schema, continuation
+and limits see [Gibbs transfers](../user-guide/python.md#gibbs-transfers).
+
 ## Deposit hills on a tagged distance
 
 Use `Metadynamics1D` with a top-level `MD` driver on one rank. Only

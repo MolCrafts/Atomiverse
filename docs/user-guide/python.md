@@ -2367,7 +2367,7 @@ the smallest volume the chain visits, not just at the starting cell.
 
 After every `run()` the frame holds the current positions, the box and the
 last accepted energy in `frame.meta["energy"]`. It does **not** hold forces:
-Monte Carlo scores energies only and never assembles a gradient, so
+The single-box `MC` driver scores energies only and never assembles a gradient, so
 `fx`/`fy`/`fz` come back zeroed. Velocities are left untouched — nothing
 here moves in time.
 
@@ -2466,6 +2466,29 @@ including `mass` and whichever identity columns the frame carried
 inputs and never writes. `InsertDeleteMove(type, atomic_number, mass)`
 stamps each identity on an inserted atom only where the frame carries that
 column.
+
+### Gibbs transfers
+
+Use `atv.montecarlo.Gibbs(temperature, seed, units="lj")` for two periodic
+boxes at fixed volumes and a common temperature. Register a separate
+`set_neighbor(i, list)` and `set_evaluator(i, pair)` for each box index 0
+and 1, even when one is empty. Each list must cover its `LJCut` cutoff.
+Use one rank and the same unit style and reduced reference for both Frames.
+Configuration freezes at the first run.
+
+Pass two distinct Frames with only an `atoms` block. Supply floating
+`x`, `y`, `z` and positive `mass`, and globally unique int32 `tag` columns,
+even at zero rows. Use matching identity columns (`type_id` and/or
+`atomic_number`) and the same optional charge, velocity and image fields.
+Bonds, additional annotations and volume moves are unsupported.
+
+`a, b = chain.run(a, b, n_trials)` returns two new scored Frames and
+leaves both inputs unchanged. Pass the returned pair to the same chain to
+continue its seeded stream. Zero trials score both boxes without a draw.
+Read cumulative `attempts` and `accepts`, and `last` for the donor index,
+tag, proposed position, joint energy change, log ratio and decision.
+An empty donor leaves the tag, position and both energy-related fields
+unset. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
 
 ### Kinetic Monte Carlo
 
