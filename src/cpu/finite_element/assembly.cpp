@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/finite_element/assembly.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <map>
@@ -29,15 +30,21 @@ struct NodalVolume
     std::map<int, Vec3> gradient;
 };
 
-void add_bulk(std::span<const NodalVolume> volumes, double bulk, std::vector<std::map<int, double>>& rows)
+template <typename AppendRow>
+void add_bulk(std::span<NodalVolume> volumes, double bulk, std::vector<std::map<int, double>>& rows,
+              const AppendRow& append)
 {
-    // Coalesce gradients before forming products. For s distinct neighbors
-    // this takes O(s) scratch and O(s²) entries to scatter per vertex.
-    std::vector<std::pair<int, double>> q;
-    for (const auto& [weight, gradient] : volumes)
+    // Store the nonzeros of Q and its transpose in vertex order so each
+    // row of Qᵀ diag(B/W) Q can be accumulated independently, in that order.
+    using Entries = std::vector<std::pair<int, double>>;
+    const int nodes = static_cast<int>(volumes.size());
+    std::vector<Entries> q(nodes);
+    std::vector<Entries> incident(rows.size());
+    std::vector<double> scale(nodes);
+    for (int p = 0; p < nodes; ++p)
     {
-        q.clear();
-        const double scale = bulk / weight;
+        auto& [weight, gradient] = volumes[p];
+        scale[p] = bulk / weight;
         for (const auto& [node, g] : gradient)
         {
             for (int i = 0; i < 3; ++i)
@@ -45,17 +52,44 @@ void add_bulk(std::span<const NodalVolume> volumes, double bulk, std::vector<std
                 if (g[i] == 0)
                     continue;
                 const int row = 3 * node + i;
-                const double factor = scale * g[i];
-                for (const auto& [column, value] : q)
-                {
-                    const double entry = factor * value;
-                    rows[row][column] += entry;
-                    rows[column][row] += entry;
-                }
-                rows[row][row] += factor * g[i];
-                q.emplace_back(row, g[i]);
+                q[p].emplace_back(row, g[i]);
+                incident[row].emplace_back(p, g[i]);
             }
         }
+        gradient.clear();
+    }
+
+    // A row stamp avoids clearing the entire workspace for each row.
+    // Each product costs O(1), then sort only the distinct columns touched.
+    std::vector<int> stamp(rows.size(), -1);
+    std::vector<int> columns;
+    std::vector<double> sum(rows.size());
+    for (int row = 0; row < static_cast<int>(rows.size()); ++row)
+    {
+        columns.clear();
+        const auto add = [&](int column, double value) {
+            if (stamp[column] != row)
+            {
+                stamp[column] = row;
+                columns.push_back(column);
+                sum[column] = value;
+                return;
+            }
+            sum[column] += value;
+        };
+        for (const auto& [column, value] : rows[row])
+            add(column, value);
+        rows[row].clear();
+        for (const auto& [p, g] : incident[row])
+        {
+            for (const auto& [column, h] : q[p])
+            {
+                // Scale the higher index first in both triangles for exact symmetry.
+                add(column, row >= column ? scale[p] * g * h : scale[p] * h * g);
+            }
+        }
+        std::ranges::sort(columns);
+        append(columns, sum);
     }
 }
 
@@ -141,9 +175,19 @@ SparseMatrix stiffness(const Frame& frame, const Element& element, const WeakFor
         if (!used[n])
             throw std::invalid_argument("finite elements: node " + std::to_string(n) + " belongs to no element");
     }
-    if (nodal)
-        add_bulk(volumes, material->bulk_modulus(), rows);
-    return SparseMatrix(rows);
+    if (!nodal)
+        return SparseMatrix(rows);
+
+    SparseMatrix result({});
+    add_bulk(volumes, material->bulk_modulus(), rows, [&](std::span<const int> columns, std::span<const double> sum) {
+        for (const int column : columns)
+        {
+            result.column_.push_back(column);
+            result.value_.push_back(sum[column]);
+        }
+        result.start_.push_back(static_cast<int>(result.column_.size()));
+    });
+    return result;
 }
 
 std::vector<double> lumped_mass(const Frame& frame, const Element& element, double density)
