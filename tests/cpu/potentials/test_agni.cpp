@@ -95,15 +95,16 @@ TEST(AGNI, MemoryBytesIncludesModelAndThreadScratch)
     AGNI term(shifted, {{13, "Al"}});
     const auto fitted = term.memory_bytes();
     // Two centres and normalizations, then two features and a weight per SIMD-padded row.
+    constexpr std::size_t features = 2;
     constexpr auto lanes = xsimd::batch<double>::size;
     constexpr auto rows = ((3 + lanes - 1) / lanes) * lanes;
-    EXPECT_GE(fitted, (2 * 2 + rows * 3) * sizeof(double));
+    EXPECT_GE(fitted, (2 * features + rows * (features + 1)) * sizeof(double));
 
     cpu::Context ctx;
     ctx.units = units::from_style("metal");
     cpu::Frame frame(1);
     term.build({ctx, frame});
-    EXPECT_GE(term.memory_bytes(), fitted + 3 * 2 * sizeof(double) * cpu::device::max_team());
+    EXPECT_GE(term.memory_bytes(), fitted + 3 * features * sizeof(double) * cpu::device::max_team());
     term.destroy({ctx, frame});
 }
 
