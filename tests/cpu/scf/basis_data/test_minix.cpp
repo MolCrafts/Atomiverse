@@ -13,19 +13,24 @@ TEST(Minix, MinixMatchesPublishedShellCounts)
     const auto& table = basis_data::minix();
     ASSERT_EQ(table.size(), 55U);
     atv_test::basis_data::expect_rows_non_empty(table, 1, 54);
-    for (int z = 1; z <= 54; ++z)
+    // Last Z, radial shell count and spherical orbital count per block.
+    struct Row
     {
-        const int count = z <= 2    ? 1
-                          : z <= 10 ? 3
-                          : z <= 12 ? 5
-                          : z <= 18 ? 6
-                          : z <= 20 ? 7
-                          : z <= 30 ? 9
-                          : z <= 36 ? 12
-                          : z == 38 ? 9
-                          : z == 54 ? 16
-                                    : 10;
-        EXPECT_EQ(table[z].shells.size(), static_cast<std::size_t>(count)) << z;
+        int last;
+        std::size_t shells;
+        int orbitals;
+    };
+    constexpr Row blocks[] = {{2, 1, 1},    {10, 3, 5},   {12, 5, 9},  {18, 6, 14},  {20, 7, 11},  {30, 9, 21},
+                              {36, 12, 32}, {37, 10, 24}, {38, 9, 23}, {48, 10, 24}, {53, 10, 26}, {54, 16, 50}};
+    int first = 1;
+    for (const auto& block : blocks)
+    {
+        for (int z = first; z <= block.last; ++z)
+        {
+            EXPECT_EQ(table[z].shells.size(), block.shells) << z;
+            EXPECT_EQ(atv_test::basis_data::n_sph(table[z]), block.orbitals) << z;
+        }
+        first = block.last + 1;
     }
     EXPECT_DOUBLE_EQ(table[1].shells.front().alpha.front(), 7.034063);
     EXPECT_DOUBLE_EQ(table[3].shells.back().alpha.front(), 0.10);

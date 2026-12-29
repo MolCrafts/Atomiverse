@@ -13,7 +13,6 @@ namespace ATV::cpu::scf
 /// @brief Identifier for a Gaussian basis set.
 enum class BasisSet
 {
-    MINIX,               ///< Spherical minimal basis for HF-3c (H–Xe).
     STO3G,               ///< Minimal STO-3G (s/sp). Production baseline.
     Pople631G,           ///< 6-31G split-valence (no polarization).
     Pople631Gs,          ///< 6-31G* (d polarization on heavy atoms).
@@ -24,6 +23,7 @@ enum class BasisSet
     CcPVDZ,              ///< cc-pVDZ (Dunning DZ). Table covers H and O.
     Def2TZVPPD,          ///< def2-TZVPPD (diffuse triple-zeta with polarization).
     Def2TZVPPDCartesian, ///< Same def2-TZVPPD contractions in Cartesian AOs.
+    MINIX,               ///< Spherical minimal basis for HF-3c (H–Xe).
 };
 
 /// @brief Human-readable name for a BasisSet (logs / reports).
