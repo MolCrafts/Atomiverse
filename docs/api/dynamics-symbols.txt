@@ -110,6 +110,7 @@
 ::: ATV::cpu::path::Rpmd
 ::: ATV::cpu::PimInducedDipole
 ::: ATV::cpu::Tersoff
+::: ATV::cpu::UF3
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
 ::: ATV::cpu::vib::Thermochem::heat_capacities

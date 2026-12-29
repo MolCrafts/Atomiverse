@@ -949,6 +949,7 @@ _MD_EVALUATORS = (
     _cpp.PairSDK,
     _cpp.StillingerWeber,
     _cpp.Tersoff,
+    _cpp.UF3,
 )
 if has_domain("kspace"):
     _MD_EVALUATORS += (_cpp.KSpacePPPMTip4p, _cpp.PairLJPME)

@@ -376,6 +376,45 @@ is still necessary: a wrong derivative can coexist with a correct energy
 ordering. Phase stability at equal pressure also requires volume relaxation
 and, at finite temperature, free-energy information.
 
+## UF3 cubic splines
+
+[UF3](https://doi.org/10.1038/s41524-023-01092-7) adds one spline for
+each directed pair and one tensor product for each unordered pair of
+neighbours of a centre. Pass unified parameter text in metal units and
+map each Frame atomic number to its file label. A single-span example
+gives $V_2(r)=8(1-r/4)^3$ eV inside 4 Å. At 2 Å the dimer has 2 eV,
+since each endpoint contributes once.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+text = """#UF3 POT UNITS: metal
+2B Si Si 0 3 uk
+4 8
+0 0 0 0 4 4 4 4
+4
+8 0 0 0
+#
+"""
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, values in zip("xyz", ([4.0, 6.0], [4.0, 4.0], [4.0, 4.0])):
+    atoms.insert(key, np.array(values))
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint64))
+frame["atoms"] = atoms
+term = atv.potentials.UF3(text, {14: "Si"}, threebody=False)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"])
+```
+
 ## Forces and neighbor data
 
 ### Two passes for EAM

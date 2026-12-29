@@ -59,6 +59,7 @@ potentials.switching-work,sampling/nonequilibrium-switching-work
 potentials.sw-phonon,dft/fd-phonons-ω-q
 potentials.tersoff,force-fields/tersoff
 potentials.tip4p,force-fields/implicit-tip4p-cutoff-lj-and-coulomb
+potentials.uf3,force-fields/uf3
 potentials.wca,force-fields/wca-yukawa
 potentials.yukawa,force-fields/wca-yukawa
 potentials.zbl,force-fields/zbl-screened-nuclear-repulsion

@@ -23,8 +23,10 @@ GbObc2 = _cpp.GbObc2
 PbSphere = _cpp.PbSphere
 StillingerWeber = _cpp.StillingerWeber
 Tersoff = _cpp.Tersoff
+UF3 = _cpp.UF3
 
 __all__ = [
+    "UF3",
     "GbN",
     "GbObc1",
     "GbObc2",

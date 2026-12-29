@@ -220,6 +220,14 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::Tersoff::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::Tersoff&) { return "cpu"; });
+    nb::class_<cpu::UF3>(m, "UF3",
+                         "Unified cubic B-spline tables in metal units (eV, angstrom). Map atomic "
+                         "numbers to file labels. Set threebody=False for directed pairs alone.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&, bool>(), nb::arg("text"),
+             nb::arg("mapping"), nb::arg("threebody") = true)
+        .def_prop_ro("neighbor_cutoff", &cpu::UF3::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::UF3&) { return "cpu"; });
     using Gaussian = cpu::PairGaussianCoul;
     nb::class_<Gaussian>(m, "PairGaussianCoul",
                          "Fixed-charge real-space Coulomb for Evaluate with a neighbor list. "
