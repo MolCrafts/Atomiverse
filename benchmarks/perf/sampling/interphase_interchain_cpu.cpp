@@ -16,6 +16,9 @@ namespace
 using namespace atv_perf;
 using namespace ATV;
 // atv_perf run --case sampling.interphase-interchain-cpu --variant lj --threads 1 --steps 100 --warmup 1 --repeats 5
+// AMD EPYC 9655, 50,688 beads, one busy thread, best of five warm 100-trial blocks.
+// Native 2.116 s. Python MC.run(frame, 100) on the same deck 2.448 s before, 2.070 s after
+// (alternating, one-minute load 134–164). Axial two-bridge v1 is a closed form with no timing.
 ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
@@ -44,9 +47,10 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
     // alternate blocks along x to keep even parity across the odd y stride.
     const std::array<Vec3, 12> sites = {Vec3{0, 0, 0}, {1, 0, 1}, {0, 0, 2}, {1, 0, 3}, {0, 1, 3}, {0, 1, 1},
                                         {0, 2, 0},     {1, 2, 1}, {0, 2, 2}, {1, 2, 3}, {1, 1, 2}, {1, 1, 0}};
+    constexpr std::array<int, 6> masks{0, 0, 1, 2, 0, 0};
     for (int k = 0; k < pairs; ++k)
     {
-        const int layer = k / side / side;
+        const int layer = lj ? k / per_layer : k / side / side;
         const Vec3 center = Vec3{.5 + k % side, .5 + k / side % side, .5 + layer} * (length / side);
         const double c = std::cos(.37 * k);
         const double sn = std::sin(.37 * k);
@@ -60,7 +64,7 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
                 r = sites[i];
                 if (y % 2)
                     r.x() = 1 - r.x();
-                r = (r + Vec3{.5 + 2 * (k % 24), .5 + 3 * y, .5 + 4 * (k / per_layer)}) * spacing;
+                r = (r + Vec3{.5 + 2 * (k % 24), .5 + 3 * y, .5 + 4 * layer}) * spacing;
                 // Break exact lattice symmetries without close contacts.
                 for (int d = 0; d < 3; ++d)
                     r[d] += .005 * std::sin(3. * row + d);
@@ -77,7 +81,7 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
             frame.span(kAtom_z)[row] = r.z();
             frame.span(kAtom_mass)[row] = 1;
             frame.span(kAtom_tag)[row] = row + 1;
-            frame.span(cpu::kAtomGroupMask)[row] = i % 6 == 2 ? 1 : i % 6 == 3 ? 2 : 0;
+            frame.span(cpu::kAtomGroupMask)[row] = masks[i % 6];
         }
     }
     frame.rebuild_tag_index(0, n);
@@ -118,7 +122,7 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
     {
         for (int i = 0; i < n; ++i)
         {
-            if (i % 6 != 2 && i % 6 != 3)
+            if (masks[i % 6] == 0)
                 drift = std::max(drift, std::abs(frame.span(key)[i] - original.span(key)[i]));
         }
     }
