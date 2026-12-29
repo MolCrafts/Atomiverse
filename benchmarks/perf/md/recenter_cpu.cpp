@@ -1,4 +1,9 @@
 /// @brief Recenter a liquid on the initial center of alternate atoms.
+/// atv_perf run --case md.recenter-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
+/// Public Python runs used the same exported 50,653 atoms, 100 warm-up and 100 timed steps,
+/// with common reduced units (Å, amu, eV) for a 1 fs step and energy and virial every step.
+/// AMD EPYC 9655, one thread, best of five alternating runs: Atomiverse 0.540680 s,
+/// LAMMPS 22 Jul 2025 Update 4 (nve, recenter INIT INIT INIT shift all) 1.741877 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/fix_recenter.h"
 #include "atomiverse/cpu/dynamics/md.h"
