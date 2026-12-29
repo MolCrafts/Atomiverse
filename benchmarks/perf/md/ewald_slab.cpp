@@ -68,7 +68,7 @@ ATV_PERF_CASE(s, {"md.ewald-slab-cpu", Backend::cpu, Scope::warm_e2e, "Direct sl
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
         const AccReal* force = frame.span(key);
-        s.check_invariant(std::string(key.key), std::accumulate(force, force + n, 0.), 1e-8, "eV/Angstrom",
+        s.check_invariant(key.key, std::accumulate(force, force + n, 0.), 1e-8, "eV/Angstrom",
                           "Uniform translation leaves the slab energy unchanged");
     }
 }
