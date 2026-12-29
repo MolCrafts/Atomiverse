@@ -1199,8 +1199,8 @@ void PW::electronic_derivatives_(const Frame& frame, std::vector<std::array<doub
 {
     const bool empty_seed = spin_polarized() && setup_ &&
                             internal::collinear_occupations(setup_->ions.n_elec, multiplicity(), "PW stress")[1] == 0;
-    const bool closed_form =
-        stress_out && setup_ && internal::qualifies_stress_tensor(xc(), smearing(), mp_order(), empty_seed);
+    const bool closed_form = (stress_out != nullptr) && setup_ &&
+                             internal::qualifies_stress_tensor(xc(), smearing(), mp_order(), empty_seed);
     const auto& setup = *setup_;
     const auto& ws = *workspace_;
     if (!closed_form && stress_out)
