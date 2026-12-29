@@ -234,7 +234,9 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         if (corrections.empty())
         {
             if constexpr (!Hermitian)
+            {
                 result.converged = true;
+            }
             else if (step == 0 && m < n)
             {
                 // An exact seed can miss a lower, disconnected satellite block.
