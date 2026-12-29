@@ -208,7 +208,7 @@ void bind_phonon(nb::module_& m)
                     rows = path.gamma_frequencies_cm(result.hessian, frame, result.na, result.nb, result.nc, directions,
                                                      born_charges, dielectric, result.acoustic_sum_rule);
                 }
-                return rows_array(rows, 3 * result.n_unit);
+                return rows_array(rows, std::size_t{3} * result.n_unit);
             },
             nb::arg("result"), nb::arg("unit"), nb::kw_only(), nb::arg("directions"), nb::arg("born_charges"),
             nb::arg("dielectric"), nb::rv_policy::move,

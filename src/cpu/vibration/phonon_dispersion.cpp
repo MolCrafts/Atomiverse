@@ -485,7 +485,9 @@ std::vector<std::vector<double>> PhononDispersion::gamma_frequencies_cm(
     // Gonze & Lee, Phys. Rev. B 55, 10355 (1997). At Γ the analytic
     // matrix is real symmetric. Add 4π vvᵀ/(Ω dᵀεd) to one triangle,
     // with v = Zᵀd/√m in the same amu convention as the analytic term.
-    std::vector<double> matrix(base.size()), v(dim), eigenvalues(dim);
+    std::vector<double> matrix(base.size());
+    std::vector<double> v(dim);
+    std::vector<double> eigenvalues(dim);
     const int lwork = 3 * dim - 1; // DSYEV minimum for dim >= 3
     std::vector<double> work(lwork);
     std::vector<std::vector<double>> rows;

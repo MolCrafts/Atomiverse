@@ -1,5 +1,7 @@
 // Alternating Na/Cl ring, 16 sites, k = 2 eV/Å² in a 10 Å cube. Gonze & Lee (1997) trace.
 // atv_perf run --case vibration.phonon-polar-cpu --threads 1 --warmup 1 --repeats 5 --json -
+// AMD EPYC 9655, one thread, load 138–143. Best of five samples of 48 calls, per 101 directions:
+// 4.595 ms native and 4.818 ms via PhononDispersion.gamma_frequencies_cm. Closed form has no runtime.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
@@ -59,7 +61,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-polar-cpu",
     s.warmup(compute);
     s.measure(batches * count, "direction", compute);
 
-    const double mass_sum = (sites / 2) * (1 / 22.98976928 + 1 / 35.45);
+    const double mass_sum = (sites / 2.0) * (1 / 22.98976928 + 1 / 35.45);
     const double base = 12 * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2 * mass_sum;
     const double prefactor = 4 * nist::PI * mass_sum * std::pow(nist::BOHR / 10, 3);
     double translation = 0;
