@@ -44,7 +44,7 @@ double CcsdSpatialCycle::triples() const
     // Three strides per permutation replace six lookups per occupied
     // triple. For zero singles (in particular MP4) both projected
     // moments are identical, so accumulate just W with contiguous stores.
-    const bool singles = std::any_of(t1.begin(), t1.end(), [](double value) { return value != 0.; });
+    const bool singles = std::ranges::any_of(t1, [](double value) { return value != 0.; });
     const int stride[] = {oo, no, 1};
     double energy_t = 0.;
 #pragma omp parallel reduction(+ : energy_t)
