@@ -30,14 +30,16 @@ ATV_PERF_CASE(s, {"component.bond.reaxff-cpu",
     f.box = cpu::Box::cubic(side * spacing);
     for (int i = 0; i < n; ++i)
     {
-        const int m = i / 6, k = i % 6;
+        const int m = i / 6;
+        const int layer = m / side / side;
+        const int k = i % 6;
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_atomic_number)[i] = species[k];
         f.span(kAtom_type)[i] = k == 0 ? 0 : k == 1 ? 2 : 1;
         f.span(kAtom_mass)[i] = k == 0 ? 12 : k == 1 ? 15.999 : 1.008;
         f.span(kAtom_x)[i] = spacing * (m % side + .5) + offset[k][0];
         f.span(kAtom_y)[i] = spacing * (m / side % side + .5) + offset[k][1];
-        f.span(kAtom_z)[i] = spacing * (m / side / side + .5) + offset[k][2];
+        f.span(kAtom_z)[i] = spacing * (layer + .5) + offset[k][2];
     }
     std::ifstream input(source_path("tests/data/reaxff_cho.txt"));
     std::ostringstream text;

@@ -41,6 +41,7 @@ TEST(ReaxFFBonds, LaunchSeparatesForceAndStressRequests)
     // reaxff/atom, atom 1 fx and pair pxy * volume / 68568.415.
     ReaxFFBonds term(cho(), {{6, "C"}, {8, "O"}});
     for (bool force : {false, true})
+    {
         for (bool stress : {false, true})
         {
             cpu::Frame frame(2);
@@ -66,5 +67,6 @@ TEST(ReaxFFBonds, LaunchSeparatesForceAndStressRequests)
             EXPECT_NEAR(frame.span(kAtom_fx)[0], force ? 549.7710009311465 : 0., force ? 5e-6 : 0.);
             EXPECT_NEAR(frame.meta.get(kStress)[3], stress ? -65.97252011173758 : 0., stress ? 6e-7 : 0.);
         }
+    }
 }
 } // namespace

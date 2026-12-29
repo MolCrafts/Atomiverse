@@ -11,11 +11,9 @@
 
 namespace ATV::cpu
 {
-namespace
-{
 // A record occupies a fixed number of lines. Do not let a missing value
 // consume the first column of the next record.
-class Records
+class ReaxFFBonds::Records
 {
   public:
     explicit Records(const std::string& text) : input_(text)
@@ -23,8 +21,10 @@ class Records
         auto header = line();
         std::string token;
         while (header >> token)
+        {
             if (token == "UNITS:" && (!(header >> token) || token != "real"))
                 throw std::invalid_argument("ReaxFFBonds: supply real parameter units");
+        }
     }
     std::istringstream line()
     {
@@ -36,7 +36,7 @@ class Records
     int count()
     {
         auto row = line();
-        int n;
+        int n = 0;
         if (!(row >> n) || n < 0 || !(row >> std::ws).eof())
             throw std::invalid_argument("ReaxFFBonds: expected a nonnegative record count");
         return n;
@@ -44,8 +44,10 @@ class Records
     static void read(std::istringstream row, std::span<double> fields)
     {
         for (auto& v : fields)
+        {
             if (!(row >> v) || !std::isfinite(v))
                 throw std::invalid_argument("ReaxFFBonds: expected finite numeric parameters");
+        }
         if (!(row >> std::ws).eof())
             throw std::invalid_argument("ReaxFFBonds: unsupported record width");
     }
@@ -53,7 +55,6 @@ class Records
   private:
     std::istringstream input_;
 };
-} // namespace
 
 ReaxFFBonds::ReaxFFBonds(const std::string& text, const std::map<int, std::string>& mapping)
 {
@@ -74,7 +75,7 @@ ReaxFFBonds::ReaxFFBonds(const std::string& text, const std::map<int, std::strin
         throw std::invalid_argument("ReaxFFBonds: need at least 38 general parameters");
     for (int k = 0; k < globals; ++k)
     {
-        double value;
+        double value = 0;
         Records::read(file.line(), {&value, 1});
         if (k < 38)
             global_[k] = value;
@@ -111,68 +112,12 @@ ReaxFFBonds::ReaxFFBonds(const std::string& text, const std::map<int, std::strin
         elements_[id] = {a[1], a[2] < 21 ? a[10] : a[27], a[2], a[20], a[19], a[21], {a[0], a[6], a[16]}};
     }
     for (const auto& e : elements_)
+    {
         if (e.mass == 0)
             throw std::invalid_argument("ReaxFFBonds: selected label missing from atom table");
-
-    std::vector<bool> present(n * n), overridden(n * n);
-    for (bool off : {false, true})
-    {
-        const int count = file.count();
-        if (!off)
-            file.line();
-        for (int k = 0; k < count; ++k)
-        {
-            auto row = file.line();
-            int u, v;
-            if (!(row >> u >> v) || u < 1 || u > atoms || v < 1 || v > atoms)
-                throw std::invalid_argument("ReaxFFBonds: invalid atom index in pair record");
-            double p[16]{};
-            Records::read(std::move(row), {p, off ? 6U : 8U});
-            if (!off)
-                Records::read(file.line(), {p + 8, 8});
-            const int i = selected[u - 1], j = selected[v - 1];
-            if (i < 0 || j < 0)
-                continue;
-            const auto ij = i * n + j, ji = j * n + i;
-            auto& seen = off ? overridden : present;
-            if (seen[ij])
-                throw std::invalid_argument("ReaxFFBonds: duplicate pair record");
-            seen[ij] = seen[ji] = true;
-            auto& bond = bonds_[ij];
-            if (!off)
-            {
-                const auto& a = elements_[i];
-                const auto& b = elements_[j];
-                bond.be1 = p[3];
-                bond.be2 = p[8];
-                bond.correction13 = p[5] >= 0.001;
-                bond.over = p[14] >= 0.001;
-                bond.terminal = std::trunc(global_[37]) == 2 ||
-                                (std::min(a.mass, b.mass) == 12 && std::max(a.mass, b.mass) == 15.999);
-                bond.boc3 = std::sqrt(a.boc3 * b.boc3);
-                bond.boc4 = std::sqrt(a.boc4 * b.boc4);
-                bond.boc5 = std::sqrt(a.boc5 * b.boc5);
-                if (bond.be2 <= 0 || !std::isfinite(bond.boc3 + bond.boc4 + bond.boc5))
-                    throw std::invalid_argument("ReaxFFBonds: invalid energy or correction parameters");
-                constexpr int exponent[] = {12, 9, 4};
-                for (int h = 0; h < 3; ++h)
-                {
-                    const int c = exponent[h];
-                    if (a.radius[h] > 0 && b.radius[h] > 0)
-                        bond.channels[h] = {2 / (a.radius[h] + b.radius[h]), p[c], p[c + (h == 2 ? 2 : 1)], p[h]};
-                }
-            }
-            else
-            {
-                for (int h = 0; h < 3; ++h)
-                    if (p[3 + h] > 0 && bond.channels[h].inv_radius > 0)
-                        bond.channels[h].inv_radius = 1 / p[3 + h];
-            }
-            bonds_[ji] = bond;
-        }
     }
-    if (std::ranges::find(present, false) != present.end())
-        throw std::invalid_argument("ReaxFFBonds: supply all selected bond pairs");
+
+    read_pairs(file, selected);
     for (auto& pair : bonds_)
     {
         // Beyond the largest crossing every active channel is below c/3.
@@ -187,6 +132,80 @@ ReaxFFBonds::ReaxFFBonds(const std::string& text, const std::map<int, std::strin
             limit = std::max(limit, std::pow(power, 1 / channel.power) / channel.inv_radius);
         }
         pair.cutoff_sq = std::min(25., limit * limit);
+    }
+}
+
+void ReaxFFBonds::read_pairs(Records& file, const std::vector<int>& selected)
+{
+    const auto n = elements_.size();
+    const int atoms = static_cast<int>(selected.size());
+    std::vector<bool> present(n * n);
+    std::vector<bool> overridden(n * n);
+    for (bool off : {false, true})
+    {
+        const int count = file.count();
+        if (!off)
+            file.line();
+        for (int k = 0; k < count; ++k)
+        {
+            auto row = file.line();
+            int u = 0;
+            int v = 0;
+            if (!(row >> u >> v) || u < 1 || u > atoms || v < 1 || v > atoms)
+                throw std::invalid_argument("ReaxFFBonds: invalid atom index in pair record");
+            double p[16]{};
+            Records::read(std::move(row), {p, off ? 6U : 8U});
+            if (!off)
+                Records::read(file.line(), {p + 8, 8});
+            const int i = selected[u - 1];
+            const int j = selected[v - 1];
+            if (i < 0 || j < 0)
+                continue;
+            const auto ij = i * n + j;
+            const auto ji = j * n + i;
+            auto& seen = off ? overridden : present;
+            if (seen[ij])
+                throw std::invalid_argument("ReaxFFBonds: duplicate pair record");
+            seen[ij] = seen[ji] = true;
+            auto& bond = bonds_[ij];
+            if (!off)
+            {
+                mix(bond, elements_[i], elements_[j], p);
+            }
+            else
+            {
+                for (int h = 0; h < 3; ++h)
+                {
+                    if (p[3 + h] > 0 && bond.channels[h].inv_radius > 0)
+                        bond.channels[h].inv_radius = 1 / p[3 + h];
+                }
+            }
+            bonds_[ji] = bond;
+        }
+    }
+    if (std::ranges::find(present, false) != present.end())
+        throw std::invalid_argument("ReaxFFBonds: supply all selected bond pairs");
+}
+
+void ReaxFFBonds::mix(Bond& bond, const Element& a, const Element& b, const double* p) const
+{
+    bond.be1 = p[3];
+    bond.be2 = p[8];
+    bond.correction13 = p[5] >= 0.001;
+    bond.over = p[14] >= 0.001;
+    bond.terminal =
+        std::trunc(global_[37]) == 2 || (std::min(a.mass, b.mass) == 12 && std::max(a.mass, b.mass) == 15.999);
+    bond.boc3 = std::sqrt(a.boc3 * b.boc3);
+    bond.boc4 = std::sqrt(a.boc4 * b.boc4);
+    bond.boc5 = std::sqrt(a.boc5 * b.boc5);
+    if (bond.be2 <= 0 || !std::isfinite(bond.boc3 + bond.boc4 + bond.boc5))
+        throw std::invalid_argument("ReaxFFBonds: invalid energy or correction parameters");
+    constexpr int exponent[] = {12, 9, 4};
+    for (int h = 0; h < 3; ++h)
+    {
+        const int c = exponent[h];
+        if (a.radius[h] > 0 && b.radius[h] > 0)
+            bond.channels[h] = {2 / (a.radius[h] + b.radius[h]), p[c], p[c + (h == 2 ? 2 : 1)], p[h]};
     }
 }
 
@@ -221,10 +240,13 @@ void ReaxFFBonds::correct(Edge& e)
     double f = 1;
     if (pair.over)
     {
-        const double f2 = i.exp1 + j.exp1, sum = i.exp2 + j.exp2;
+        const double f2 = i.exp1 + j.exp1;
+        const double sum = i.exp2 + j.exp2;
         const double f3 = -std::log(.5 * sum) / global_[1];
-        const double u = a.val + f2, v = b.val + f2;
-        const double x = 1 / (u + f3), y = 1 / (v + f3);
+        const double u = a.val + f2;
+        const double v = b.val + f2;
+        const double x = 1 / (u + f3);
+        const double y = 1 / (v + f3);
         f = .5 * (u * x + v * y);
         // Differentiate the two valence quotients separately. The order
         // of operations is observable in isolated pi-channel forces.
@@ -233,10 +255,11 @@ void ReaxFFBonds::correct(Edge& e)
             const double denominator = numerator + site.exp2 / sum;
             const double left = a.val + (f2 + f3);
             const double right = b.val + (f2 + f3);
-            return .5 *
-                   (numerator / left - u / (left * left) * denominator + numerator / right -
-                    v / (right * right) * denominator) /
-                   f;
+            // Round both products before subtraction even on targets
+            // that contract floating-point expressions by default.
+            const volatile double dl = u / (left * left) * denominator;
+            const volatile double dr = v / (right * right) * denominator;
+            return .5 * (numerator / left - dl + numerator / right - dr) / f;
         };
         e.df_i = response(i);
         e.df_j = response(j);
@@ -312,7 +335,8 @@ void ReaxFFBonds::propagate(Edge& e)
     auto& j = sites_[e.j];
     const double db = e.d_order + i.d_total + j.d_total;
     const double pi = e.pi * e.d_pi + e.pipi * e.d_pipi;
-    const double dg = e.corrected * db + pi, df = dg + pi;
+    const double dg = e.corrected * db + pi;
+    const double df = dg + pi;
     i.d_raw += df * e.df_i + dg * e.dg_i;
     j.d_raw += df * e.df_j + dg * e.dg_j;
     e.gradient = (db * e.gradient + pi * e.dg_b) * e.db + e.scale * (e.d_pi * e.dp + e.d_pipi * e.dq);
@@ -342,19 +366,24 @@ void ReaxFFBonds::launch(const LaunchContext& ctx)
         sites_[i] = {};
         sites_[i].type = index_[z];
     }
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     edges_.clear();
     list->for_each_pair([&](int i, int row) {
         const int j = row < owned ? row : runtime.image_owner[row];
         const auto& pair = bonds_[sites_[i].type * elements_.size() + sites_[j].type];
-        const double dx = x[i] - x[row], dy = y[i] - y[row], dz = z[i] - z[row];
+        const double dx = x[i] - x[row];
+        const double dy = y[i] - y[row];
+        const double dz = z[i] - z[row];
         const double rr = dx * dx + dy * dy + dz * dz;
         if (rr > pair.cutoff_sq)
             return;
         if (!(rr > 0))
             throw std::invalid_argument("ReaxFFBonds: require distinct positions");
         const double r = std::sqrt(rr);
-        double order[3]{}, derivative[3]{};
+        double order[3]{};
+        double derivative[3]{};
         for (int h = 0; h < 3; ++h)
         {
             const auto& channel = pair.channels[h];
@@ -408,7 +437,9 @@ void ReaxFFBonds::launch(const LaunchContext& ctx)
         for (const auto& e : edges_)
         {
             const double magnitude = -energy_scale_ * (e.gradient + (sites_[e.i].d_raw + sites_[e.j].d_raw) * e.db);
-            const double fx = magnitude * e.x, fy = magnitude * e.y, fz = magnitude * e.z;
+            const double fx = magnitude * e.x;
+            const double fy = magnitude * e.y;
+            const double fz = magnitude * e.z;
             if (ctx.forces_requested)
             {
                 rows.fx[e.i] += fx;
@@ -429,11 +460,13 @@ void ReaxFFBonds::launch(const LaunchContext& ctx)
     tags_.clear();
     orders_.clear();
     for (const auto& e : edges_)
+    {
         if (e.corrected >= 1e-10)
         {
             tags_.push_back(std::min(tags[e.i], tags[e.j]));
             tags_.push_back(std::max(tags[e.i], tags[e.j]));
             orders_.push_back(e.corrected);
         }
+    }
 }
 } // namespace ATV::cpu

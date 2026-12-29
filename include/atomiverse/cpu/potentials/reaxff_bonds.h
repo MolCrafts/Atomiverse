@@ -64,6 +64,9 @@ class ReaxFFBonds final : public Potential, public NeighborConsumer
         double df_i, df_j, dg_i, dg_j, dg_b; // logarithmic derivatives
         double d_order, d_pi, d_pipi, gradient;
     };
+    class Records;
+    void read_pairs(Records& file, const std::vector<int>& selected);
+    void mix(Bond& bond, const Element& a, const Element& b, const double* p) const;
     void correct(Edge& edge);
     double energy(Edge& edge);
     void propagate(Edge& edge);
