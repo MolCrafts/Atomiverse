@@ -44,7 +44,6 @@
 #endif
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
-#include "bind_modules.h"
 #include "damped_coulomb_setters.h"
 #include "endpoint_energies.h"
 #include "potential_headers.h"
@@ -55,6 +54,7 @@
 #endif
 #endif
 #include "atv_source_stamp.h"
+#include "bind_modules.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
