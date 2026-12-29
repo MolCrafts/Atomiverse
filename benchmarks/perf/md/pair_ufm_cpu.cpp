@@ -1,10 +1,10 @@
-// atv_perf run --case md.pair-ufm-cpu --size 37 --threads 1 --artifacts snapshots
+// atv_perf run --case md.pair-ufm-cpu --size 37 --threads 1 --warmup 1 --repeats 1 --artifacts snapshots
 // Seed 20261029, 100 untimed 5 fs steps, type = tag modulo two.
-// Compare the same snapshot with pair_style ufm 8.5, geometric mixing,
-// neighbor 0.3 bin and run 0 pre yes post no in metal units.
-// AMD EPYC 9655, 50,653 atoms, one busy thread each. Best of five warm calls:
-// Python Evaluate.run(frame) 78.590 ms alternating with LAMMPS 22 Jul 2025
-// update 4 at 93.791 ms. Native Evaluate measured separately at 55.847 ms.
+// LAMMPS 22 Jul 2025 update 4, metal units, pair_style ufm 8.5, geometric mixing,
+// neighbor 0.3 bin and run 0 pre yes post no on the same snapshot.
+// AMD EPYC 9655, 50,653 atoms, one thread each. Best of five warm alternating runs
+// per comparison. Native Evaluate 50.506 ms vs LAMMPS 66.379 ms.
+// Python Evaluate.run(frame) 57.013 ms vs LAMMPS 76.186 ms.
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
