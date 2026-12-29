@@ -5,8 +5,9 @@
 #include "atomiverse/cpu/path/string_method.h"
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
 
+#include <bit>
 #include <cmath>
-#include <cstring>
+#include <cstdint>
 
 namespace
 {
@@ -35,17 +36,19 @@ struct FixedImages
             const int g = i / 4;
             start.span(kAtom_x)[i] = x[i % 4];
             start.span(kAtom_y)[i] = 1 + 3 * (g % 16) + (i % 4 == 0 ? .02 : 0.);
-            start.span(kAtom_z)[i] = 1 + 3 * (g / 16);
+            start.span(kAtom_z)[i] = 1 + 3 * static_cast<double>(g / 16);
             start.span(kAtom_tag)[i] = i + 1;
             start.span(kAtom_mass)[i] = 1;
             start.span(kAtom_type)[i] = 1;
-            start.span(minimizer::kAtomFixed)[i] = i % 4 != 0;
+            start.span(minimizer::kAtomFixed)[i] = static_cast<int>(i % 4 != 0);
         }
         start.clear_tag_index();
         start.rebuild_tag_index(0, start.nlocal());
         for (int i = 1; i <= start.nlocal(); i += 4)
+        {
             for (int j = 1; j <= 3; ++j)
                 start.add_bond(i, i + j, j == 1 ? 1 : 2);
+        }
         end = start;
         for (int i = 0; i < end.nlocal(); i += 4)
             end.span(kAtom_x)[i] = 8 + std::sqrt(.75);
@@ -58,8 +61,11 @@ struct FixedImages
         {
             const auto initial = start.span(key);
             const auto final = peak.span(key);
-            for (int i = 1; i < start.nlocal(); i += 4)
-                moved += std::memcmp(initial.data() + i, final.data() + i, 3 * sizeof(StorageReal)) != 0;
+            for (int i = 0; i < start.nlocal(); ++i)
+            {
+                if (i % 4 != 0 && std::bit_cast<std::uint64_t>(initial[i]) != std::bit_cast<std::uint64_t>(final[i]))
+                    ++moved;
+            }
         }
         s.metric("atoms", start.nlocal(), "count");
         s.metric("bonds", groups * 3, "count");
@@ -75,21 +81,21 @@ struct FixedImages
 ATV_PERF_CASE(s, {"path.fixed-string-cpu", Backend::cpu, Scope::warm_e2e, "String on fixed atoms", {"class2"}})
 {
     FixedImages f;
-    cpu::path::StringMethod string(f.images, .01, f.budget, 0.);
+    cpu::path::StringMethod string(FixedImages::images, .01, FixedImages::budget, 0.);
     string.set_units("metal");
     string.set_evaluator(cpu::BondClass2(f.terms));
     BigInt updates = 0;
     auto run = [&] { updates = string.run(f.start, f.end); };
     s.warmup(run);
-    s.measure(f.budget, "update", run);
+    s.measure(FixedImages::budget, "update", run);
     cpu::Frame peak;
-    string.image(f.images / 2, peak);
-    f.check(s, peak, updates, (updates + 1) * f.images);
+    string.image(FixedImages::images / 2, peak);
+    f.check(s, peak, updates, (updates + 1) * FixedImages::images);
 }
 ATV_PERF_CASE(s, {"path.fixed-neb-cpu", Backend::cpu, Scope::warm_e2e, "Climbing band on fixed atoms", {"class2"}})
 {
     FixedImages f;
-    cpu::LinearInterpolation expansion(f.end, f.images);
+    cpu::LinearInterpolation expansion(f.end, FixedImages::images);
     cpu::PathDriver driver;
     driver.set_units("metal");
     driver.set_threads(s.threads());
@@ -104,11 +110,11 @@ ATV_PERF_CASE(s, {"path.fixed-neb-cpu", Backend::cpu, Scope::warm_e2e, "Climbing
     BigInt updates = 0;
     auto run = [&] {
         peak = f.start;
-        updates = driver.run(peak, expansion, f.budget);
+        updates = driver.run(peak, expansion, FixedImages::budget);
     };
     s.warmup(run);
-    s.measure(f.budget, "update", run);
+    s.measure(FixedImages::budget, "update", run);
     s.attach(driver);
-    f.check(s, peak, updates, updates * f.images);
+    f.check(s, peak, updates, updates * FixedImages::images);
 }
 } // namespace

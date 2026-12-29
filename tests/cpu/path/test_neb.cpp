@@ -91,8 +91,10 @@ TEST_F(NebCoupling, LaunchRemovesReactionsBeforeProjectionAndOnFlatTriplets)
     for (int step : {0, 1, 2})
     {
         if (step == 2)
+        {
             for (int i = 0; i < 3; ++i)
                 band.frame(i).meta.get(kEnergy) = 0;
+        }
         mid.span(kAtom_fy)[0] = .5;
         mid.span(kAtom_fx)[1] = 1;
         coupling.launch({ctx, initial, slot_of(Phase::couple), step});

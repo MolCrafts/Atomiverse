@@ -19,6 +19,9 @@ class BandRows
     [[nodiscard]] int size() const { return count_; }
     [[nodiscard]] int operator[](int j) const { return mobile_.empty() ? j : mobile_[j]; }
 
+    // Physical reactions must not reach a projected force snapshot.
+    void clear_reactions(Frame& image) const;
+
     // The output starts as a copy of the first image, including fixed bits.
     void interpolate(Frame& out, const Frame& start, const Frame& end, double t) const;
 

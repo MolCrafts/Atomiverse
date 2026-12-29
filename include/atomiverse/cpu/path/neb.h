@@ -21,7 +21,6 @@
 #include "atomiverse/cpu/component/optimizer.h"
 #include "atomiverse/cpu/component/path_coupling.h"
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
-
 #include "atomiverse/cpu/replica/internal/band_rows.h"
 
 namespace ATV::cpu::path

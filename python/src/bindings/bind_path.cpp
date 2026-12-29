@@ -66,15 +66,14 @@ class EvaluatedBand final : public Component
         f.meta.get(kEnergy) = energies_[image];
         f.meta.get(kEnergyBond) = energies_[image];
         f.meta.get(kStress) = stresses_[image];
+        const auto& rows = optimizer_.rows_;
+        rows.clear_reactions(f);
         constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
         constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
         for (int d = 0; d < 3; ++d)
         {
             auto x = f.span(positions[d]);
             auto force = f.span(forces[d]);
-            const auto& rows = optimizer_.rows_;
-            if (rows.size() != f.nlocal())
-                std::fill_n(force.data(), f.nlocal(), 0.);
             for (int m = 0; m < rows.size(); ++m)
             {
                 const int i = rows[m];

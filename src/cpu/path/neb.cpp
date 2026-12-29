@@ -8,7 +8,6 @@
 #include <limits>
 #include <stdexcept>
 
-#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
@@ -89,6 +88,9 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
         auto& cur = band.frame(im);
         auto& next = band.frame(im + 1);
 
+        // Clear reactions even if the improved tangent is undefined.
+        rows_.clear_reactions(cur);
+
         // Hoisted once per image iteration (this loop's launch boundary — the frame
         // identity changes every iteration).
         const StorageReal* __restrict prev_x = prev.span(kAtom_x);
@@ -103,15 +105,6 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
         const StorageReal* __restrict next_x = next.span(kAtom_x);
         const StorageReal* __restrict next_y = next.span(kAtom_y);
         const StorageReal* __restrict next_z = next.span(kAtom_z);
-
-        // Clear reactions even if the improved tangent is undefined.
-        if (rows_.size() != n)
-        {
-            const auto fixed = cur.span(ATV::minimizer::kAtomFixed);
-            for (int i = 0; i < n; ++i)
-                if (fixed[i])
-                    cur_fx[i] = cur_fy[i] = cur_fz[i] = 0;
-        }
 
         const double v_prev = prev.meta.get(kEnergy);
         const double v_cur = cur.meta.get(kEnergy);

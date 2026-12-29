@@ -3,8 +3,10 @@
 
 #include "atomiverse/cpu/replica/replica_expansion.h"
 
+#include <array>
+#include <bit>
 #include <cmath>
-#include <cstring>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 
@@ -45,15 +47,19 @@ void BandRows::validate(const Frame& start, const Frame& other, bool wrap) const
             throw std::invalid_argument("Supply matching atoms.fixed on every band image");
         if (!fixed[i])
             continue;
-        if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i]) ||
-            std::memcmp(&x[i], &ox[i], sizeof(StorageReal)) || std::memcmp(&y[i], &oy[i], sizeof(StorageReal)) ||
-            std::memcmp(&z[i], &oz[i], sizeof(StorageReal)))
+        const auto same = [](StorageReal a, StorageReal b) {
+            using Bits = std::array<std::byte, sizeof(StorageReal)>;
+            return std::isfinite(a) && std::bit_cast<Bits>(a) == std::bit_cast<Bits>(b);
+        };
+        if (!same(x[i], ox[i]) || !same(y[i], oy[i]) || !same(z[i], oz[i]))
             throw std::invalid_argument("Supply finite, bit-identical positions for atoms.fixed");
         if (wrap)
         {
-            double a = x[i], b = y[i], c = z[i];
+            double a = x[i];
+            double b = y[i];
+            double c = z[i];
             start.box.wrap_into(a, b, c, nullptr);
-            if (a != x[i] || b != y[i] || c != z[i])
+            if (!same(x[i], a) || !same(y[i], b) || !same(z[i], c))
                 throw std::invalid_argument("Supply atoms.fixed invariant under box wrapping");
         }
     }
@@ -71,8 +77,10 @@ void BandRows::build(const Frame& start, const Frame& end, bool wrap)
         mobile_.reserve(count_);
         const auto fixed = start.span(kAtomFixed);
         for (int i = 0; i < start.nlocal(); ++i)
+        {
             if (!fixed[i])
                 mobile_.push_back(i);
+        }
     }
 }
 
@@ -83,6 +91,21 @@ void BandRows::build(const ReplicaSet& band)
     build(band.frame(0), band.frame(1));
     for (int i = 2; i < band.size(); ++i)
         validate(band.frame(0), band.frame(i), false);
+}
+
+void BandRows::clear_reactions(Frame& image) const
+{
+    if (count_ == image.nlocal())
+        return;
+    const auto fixed = image.span(kAtomFixed);
+    auto fx = image.span(kAtom_fx);
+    auto fy = image.span(kAtom_fy);
+    auto fz = image.span(kAtom_fz);
+    for (int i = 0; i < image.nlocal(); ++i)
+    {
+        if (fixed[i])
+            fx[i] = fy[i] = fz[i] = 0;
+    }
 }
 
 void BandRows::interpolate(Frame& out, const Frame& start, const Frame& end, double t) const

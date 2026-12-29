@@ -1,6 +1,6 @@
 #pragma once
 
-#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "molpy_frame_bridge.h"
 #include "path_handle.h"

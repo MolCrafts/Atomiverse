@@ -8,6 +8,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <stdexcept>
 #include <vector>
 
@@ -15,7 +18,6 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/replica/replica_expansion.h"
-#include <cstring>
 
 using namespace ATV;
 
@@ -188,8 +190,9 @@ TEST(LinearInterpolation, ExpandCopiesFixedBitsAndExactEndpoints)
     const auto images = cpu::LinearInterpolation(end, 8).expand(start);
     for (const auto& image : images)
     {
+        using Bits = std::array<std::byte, sizeof(StorageReal)>;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-            EXPECT_EQ(std::memcmp(image.frame.span(key).data(), start.span(key).data(), sizeof(StorageReal)), 0);
+            EXPECT_EQ(std::bit_cast<Bits>(image.frame.span(key)[0]), std::bit_cast<Bits>(start.span(key)[0]));
     }
     EXPECT_TRUE(std::signbit(images.front().frame.span(kAtom_x)[1]));
     EXPECT_TRUE(std::signbit(images.back().frame.span(kAtom_z)[1]));

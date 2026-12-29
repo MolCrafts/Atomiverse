@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "atomiverse/cpu/path/internal/static_forces.h"
-
 #include "atomiverse/cpu/replica/internal/band_rows.h"
 
 namespace ATV::cpu::path
