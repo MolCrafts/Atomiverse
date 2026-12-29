@@ -312,6 +312,14 @@ def _spin_flip(frame, solver, count):
     return solver(mf).solve(count).energy_ev[-1]
 
 
+def _uhf_stability(frame):
+    """Internal curvature [eV]. Its differences test scalar symmetry and give no molecular forces."""
+    mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=200)
+    mf.set_convergence(1e-13, 1e-11)
+    mf.calc_energy(frame)
+    return atv.scf.UHFStability(mf).run().internal_eigenvalue * HARTREE
+
+
 def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
@@ -1078,6 +1086,7 @@ METHODS = [
     ).doubled([4.0, 1.0, 0.0]), evaluator(rhf_sto3g), _ISOLATED, (_HF,)),
     Method("rhf-cdiis", displaced_water_chain, _rhf_cdiis, frozenset({FORCE}), (_HF,)),
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
+    Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),

@@ -194,6 +194,13 @@ Constructors
     gives the lowest singlet and triplet roots in Hartree, stability flags
     and an owned alpha orbital seed in ``rotated_C``.
 
+``Stability(uhf).run()`` / ``UHFStability(uhf).run()``
+    Read the latest converged real UHF determinant with integer occupations,
+    exact Coulomb and exchange, and no continuum solvent. The owned
+    ``UHFStabilityResult`` reports minima in Hartree and stability flags for
+    real internal, real-to-complex and UHF-to-GHF rotations. A minimum
+    below -1e-5 Ha indicates instability. The orbitals remain unchanged.
+
 ``MP2(rhf)`` / ``CudaMP2(rhf)``
     Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
     For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
@@ -381,6 +388,19 @@ __all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
 if hasattr(_cpp, "QmmmMechanical"):
     QmmmMechanical = _cpp.QmmmMechanical
     __all__.append("QmmmMechanical")
+
+
+class Stability(_cpp.Stability):
+    """Analyze the latest converged RHF or UHF determinant without rerunning SCF.
+
+    For UHF, run() returns UHFStabilityResult with the real, complex and
+    spin-mixing minima in Hartree and their stability flags.
+    """
+
+    def __new__(cls, rhf):
+        if isinstance(rhf, _cpp.UHF):
+            return _cpp.UHFStability(rhf)
+        return super().__new__(cls)
 
 
 class TDA(_cpp.TDA):

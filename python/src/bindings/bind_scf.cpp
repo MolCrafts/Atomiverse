@@ -1632,6 +1632,23 @@ void bind_scf(nb::module_& m)
     bind_single_point(uhf);
     bind_npa<ATV::cpu::scf::NPA>(uhf);
 
+    using UHFStability = ATV::cpu::scf::Stability<UHF>;
+    using ATV::cpu::scf::UHFStabilityResult;
+    nb::class_<UHFStabilityResult>(m, "UHFStabilityResult",
+                                   "Lowest curvatures in Hartree. A minimum below -1e-5 Ha is unstable.")
+        .def_ro("internal_eigenvalue", &UHFStabilityResult::internal_eigenvalue)
+        .def_ro("real_to_complex_eigenvalue", &UHFStabilityResult::real_to_complex_eigenvalue)
+        .def_ro("uhf_to_ghf_eigenvalue", &UHFStabilityResult::uhf_to_ghf_eigenvalue)
+        .def_prop_ro("internal_stable", &UHFStabilityResult::internal_stable)
+        .def_prop_ro("real_to_complex_stable", &UHFStabilityResult::real_to_complex_stable)
+        .def_prop_ro("uhf_to_ghf_stable", &UHFStabilityResult::uhf_to_ghf_stable);
+    nb::class_<UHFStability>(m, "UHFStability", "Orbital stability of a real, integer-occupied UHF determinant.")
+        .def(
+            "__init__", [](UHFStability* self, const MethodHandle<UHF>& mf) { new (self) UHFStability(mf.method); },
+            nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def("run", &UHFStability::run, nb::call_guard<nb::gil_scoped_release>(),
+             "Diagnose real, complex and spin-mixing rotations of the latest converged UHF reference.");
+
     using UHFTDA = ATV::cpu::scf::TDA<UHF>;
     nb::class_<UHFTDA>(m, "UHFTDA",
                        "Spin-conserving CIS on a retained UHF reference. Run "

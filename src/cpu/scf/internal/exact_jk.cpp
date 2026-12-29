@@ -693,8 +693,8 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
     std::vector<std::vector<double>> ks(nt);
     if (!screened_.contract(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(), dk_in.data(),
                             scale.data(), js, ks) &&
-        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(),
-                                                   dk_in.data(), scale.data(), js, ks))
+        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, {eri_.get(), eri_count_}, screened_.bounds, mj,
+                                                   mk, dj_in.data(), dk_in.data(), scale.data(), js, ks))
     {
         contract_packed_rows(n_, rank_, ranks_, eri_.get(), mj, mk, dj_in.data(), dk_in.data(), scale.data(), js, ks);
     }

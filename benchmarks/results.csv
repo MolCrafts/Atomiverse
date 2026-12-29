@@ -223,3 +223,4 @@ scf.local-cc,cpu,"4 waters, STO-3G, projected RCCSD at 1e-5",1,AMD EPYC 9655 96-
 gpw.gapw-augmentation,cpu,"16384 waters (256 periodic images of 64), frozen DZVP-ALL",1,AMD EPYC 9655 96-Core Processor,0.149262,CP2K 2026.2,18.0757,121.10,3ca844f83,2026-12-29
 gpw.rpa,cpu,"16 H atoms, 320 Ry, 192 transitions after PBE",16,AMD EPYC 9655 96-Core Processor,1.86773,CP2K 2026.2,42.855,22.94,88ba79695,2026-12-29
 scf.hf-guess,cpu,"Cl-(H2O)120, 2898 AOs, def2-SVP RHF MINAO seed",1,AMD EPYC 9655 96-Core Processor,0.88955,PySCF 2.15.1,7.8348,8.81,07467d5dc,2026-12-29
+scf.uhf-stability,cpu,"C15H17 doublet, 32 atoms, 169 Cartesian 6-31G AOs, three roots, SCF excluded",1,AMD EPYC 9655 96-Core Processor,10.9864,PySCF 2.15.1,94.9846,8.65,580dd6e7f,2026-12-29
