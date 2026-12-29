@@ -1,5 +1,8 @@
+#include "td_dftb.h"
+
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
@@ -197,6 +200,20 @@ struct DFTB3::Molecular
         return rep;
     }
 
+    double solve(Frame& f, const DFTB3& method, DFTB3* record = nullptr)
+    {
+        const double rep = prepare_geometry(f, method);
+        const auto iterations = driver.run_nested(host->context(), host->frame(), method.max_iter());
+        if (record)
+        {
+            record->mutable_scc_iterations_() = static_cast<int>(iterations);
+            record->scc_residual_ = residual;
+        }
+        if (!driver.converged())
+            throw std::runtime_error("DFTB3: SCC did not converge; raise max_iter or lower the mixing fraction");
+        return rep;
+    }
+
     void publish(Frame& f, bool want_forces, bool accumulate)
     {
         if (want_forces)
@@ -250,11 +267,7 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
         throw std::logic_error("DFTB3: build before molecular launch");
     }
     auto& w = local ? *local : *workspace_;
-    const double rep = w.prepare_geometry(f, *this);
-    mutable_scc_iterations_() = static_cast<int>(w.driver.run_nested(w.host->context(), w.host->frame(), max_iter()));
-    scc_residual_ = w.residual;
-    if (!w.driver.converged())
-        throw std::runtime_error("DFTB3: SCC did not converge; raise max_iter or lower the mixing fraction");
+    const double rep = w.solve(f, *this, this);
     e2_ = w.kernel.second_order_energy(w.q) * units::kHartreeInEv;
     e3_ = w.kernel.third_order_energy(w.q) * units::kHartreeInEv;
     set_energy_ev_((internal::trace_product(w.p, w.h0) + rep) * units::kHartreeInEv + e2_ + e3_);
@@ -262,5 +275,25 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
     std::ranges::transform(w.q, mutable_charges_().begin(), std::negate{});
     w.publish(f, want_forces, accumulate);
     return energy_ev_() * w.from_ev;
+}
+
+TdDftbResult DFTB3::td_casida(const Frame& frame, int n_states, int n_occ_window, int n_virt_window) const
+{
+    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::cluster)
+        throw std::invalid_argument("DFTB3::td_casida requires a ThreeOb cluster");
+    validate_derivatives_(frame);
+    Frame whole = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
+    const cpu::internal::OpenPositions open(whole);
+    Molecular w(whole, nullptr, mix_beta(), boundary_);
+    TdDftbResult out;
+    out.n_atoms = w.n;
+    internal::select_casida_pairs(out, n_states, w.occ, w.m, n_occ_window, n_virt_window);
+    w.solve(whole, *this);
+    auto kernel = w.kernel.molecular_hessian(w.q);
+    for (double& value : kernel)
+        value *= units::kHartreeInEv;
+    const linalg::RealVector eps_ev = w.eigen->eigenvalues() * units::kHartreeInEv;
+    internal::solve_real_casida(out, n_states, whole, w.offset, w.s, w.eigen->eigenvectors(), eps_ev, kernel);
+    return out;
 }
 } // namespace ATV::cpu::semiempirical

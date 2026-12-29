@@ -428,7 +428,9 @@ PM3, DFTB0, GFN0 and GFN1.
   dipoles are available only at Γ.
   For [DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
-  closed-shell energy, gross charges and nuclear forces. Cluster and periodic
+  closed-shell energy, gross charges and nuclear forces. For an isolated
+  molecule, call [`method.td_casida(frame, n_states)`](../tutorial/methods/semiempirical-td-dftb.md#third-order-singlets)
+  for vertical singlets with the full charge Hessian. Cluster and periodic
   3ob calculations damp short-range H–X and H–H screening with exponent 4.0
   by default. Call `method.set_hydrogen_damping(3.5)` to change it or
   `method.set_hydrogen_damping(None)` to keep full third order without

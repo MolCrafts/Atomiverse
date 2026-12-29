@@ -437,9 +437,23 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("hydrogen_damping", &DFTB3::hydrogen_damping, "Dimensionless damping exponent or None.")
         .def("set_hubbard_derivatives", &DFTB3::set_hubbard_derivatives, nb::arg("derivatives_ha"),
              "Set the Hubbard derivatives by atomic number [Ha]. Every element of the "
-             "frame needs one; k3obHubbardDerivsHa is the published 3ob table.")
+             "frame needs one. Use k3obHubbardDerivsHa for 3ob. Only a threeob cluster accepts "
+             "an explicit table of 96 zeros for the second-order limit.")
         .def_prop_ro("hubbard_du_ha", &DFTB3::hubbard_du_ha,
                      "Hubbard derivatives by atomic number [Ha]; 0 for an element without one.")
+        .def(
+            "td_casida",
+            [](const DFTB3& self, nb::object frame_obj, int n_states, int n_occ_window, int n_virt_window) {
+                require_no_launcher();
+                auto fref = borrow_molpy_frame(std::move(frame_obj));
+                auto work = cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return self.td_casida(work, n_states, n_occ_window, n_virt_window);
+            },
+            nb::arg("frame"), nb::arg("n_states"), nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
+            "Return the lowest neutral closed-shell threeob cluster singlets [eV] with the full SCC charge Hessian. "
+            "Uses Frame lengths and preserves the Frame and last results. Windows count frontier orbitals "
+            "(0 means all, 512 pairs maximum).")
         .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy in the units of last_energy().")
         .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy in the units of last_energy().");
     bind_scc_controls(dftb3);
