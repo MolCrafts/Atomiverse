@@ -3,7 +3,9 @@
 #include "atomiverse/cpu/path/internal/rpmd_contraction.h"
 #include "atomiverse/cpu/path/internal/rpmd_modes.h"
 #include "atomiverse/cpu/units/frame.h"
+#include <algorithm>
 #include <exception>
+#include <limits>
 #include <numeric>
 #include <utility>
 
@@ -189,10 +191,101 @@ void require_ring_state(const Frame& f, int n, bool trapped, units::Style style)
     }
 }
 
-// Move every bead by its image flags. infer instead places each bead next to
-// its predecessor, which is unique only for links shorter than half the box.
+constexpr auto kNeedImages = "Rpmd: ambiguous or winding ring requires explicit images";
+
+void lift_triclinic(ReplicaSet& band, bool infer)
+{
+    const auto& box = band.frame(0).box;
+    const int n = band.frame(0).nlocal();
+    const double height = std::min({box.face_height(0), box.face_height(1), box.face_height(2)});
+    std::array<Vec3, 7> shifts;
+    if (infer)
+    {
+        for (int t = 1; t < 8; ++t)
+        {
+            shifts[t - 1] = box.to_cartesian(
+                {static_cast<double>(t & 1), static_cast<double>((t >> 1) & 1), static_cast<double>(t >> 2)});
+        }
+    }
+    auto unique_link = [&](const Vec3& delta) {
+        Vec3 e = delta;
+        box.min_image(e[0], e[1], e[2]);
+        // Every nonzero translation spans at least one face height.
+        constexpr double eps = 64 * std::numeric_limits<double>::epsilon();
+        if (4 * e.norm_squared() < (1 - eps) * height * height)
+            return e;
+
+        // A tied image cannot differ by an all-even translation: its
+        // midpoint would be a closer image. For each other parity t,
+        // 2 MIC((e - Ht)/2) minimizes |e - H(t + 2k)| over integer k.
+        // Factor the squared distance difference before summing axes.
+        for (const auto& shift : shifts)
+        {
+            Vec3 c = (e - shift) * .5;
+            box.min_image(c[0], c[1], c[2]);
+            c = c * 2;
+            const double scale = std::max({delta.norm(), shift.norm(), e.norm()});
+            if ((c - e).dot(c + e) <= eps * scale * (c.norm() + e.norm()))
+                throw std::invalid_argument(kNeedImages);
+        }
+        return e;
+    };
+
+    const auto& first = band.frame(0);
+    const auto x0 = first.span(kAtom_x);
+    const auto y0 = first.span(kAtom_y);
+    const auto z0 = first.span(kAtom_z);
+    for (int b = 0; b < band.size(); ++b)
+    {
+        auto& f = band.frame(b);
+        auto images = f.span(kAtom_image);
+        auto x = f.span(kAtom_x);
+        auto y = f.span(kAtom_y);
+        auto z = f.span(kAtom_z);
+        const auto& prev = band.frame(b ? b - 1 : 0);
+        const auto xp = prev.span(kAtom_x);
+        const auto yp = prev.span(kAtom_y);
+        const auto zp = prev.span(kAtom_z);
+        for (int i = 0; i < n; ++i)
+        {
+            Vec3 q{x[i], y[i], z[i]};
+            if (!infer)
+            {
+                const auto* image = images.data() + 3 * static_cast<size_t>(i);
+                q = q + box.to_cartesian({static_cast<double>(image[0]), static_cast<double>(image[1]),
+                                          static_cast<double>(image[2])});
+            }
+            else if (b > 0)
+            {
+                const Vec3 previous{xp[i], yp[i], zp[i]};
+                q = previous + unique_link(q - previous);
+                if (b == band.size() - 1)
+                {
+                    const Vec3 closing = Vec3{x0[i], y0[i], z0[i]} - q;
+                    const auto winding = box.to_fractional(closing - unique_link(closing));
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        if (std::round(winding[d]) != 0)
+                            throw std::invalid_argument(kNeedImages);
+                    }
+                }
+            }
+            x[i] = q[0];
+            y[i] = q[1];
+            z[i] = q[2];
+        }
+        std::fill_n(images.data(), 3 * n, 0);
+    }
+}
+
+// Use explicit images unless the initial beads omitted them.
 void lift_ring(ReplicaSet& band, bool infer)
 {
+    if (!band.frame(0).box.is_orthorhombic())
+    {
+        lift_triclinic(band, infer);
+        return;
+    }
     const int p = band.size();
     const int n = band.frame(0).nlocal();
     const auto axes = band.frame(0).box.periodic();
@@ -217,8 +310,7 @@ void lift_ring(ReplicaSet& band, bool infer)
                     if (std::abs(delta) == length / 2 ||
                         (b == p - 1 && std::abs(prev[i] + delta - first[i]) >= length / 2))
                     {
-                        throw std::invalid_argument("Rpmd: ambiguous or winding ring requires "
-                                                    "explicit images");
+                        throw std::invalid_argument(kNeedImages);
                     }
                     q[i] = prev[i] + delta;
                 }
@@ -412,8 +504,6 @@ void Rpmd::run(Frame& frame, BigInt steps)
     if (n <= 0)
         throw std::invalid_argument("Rpmd: supply atoms");
     const bool periodic = frame.box.periodic() != std::array<bool, 3>{};
-    if (periodic && !frame.box.is_orthorhombic())
-        throw std::invalid_argument("Rpmd: use an orthorhombic periodic box");
     require_ring_state(frame, n, trap_ != 0, units_.style);
     const bool interacting = !fast_.empty() || !slow_.empty();
     if (pile_ && !interacting)

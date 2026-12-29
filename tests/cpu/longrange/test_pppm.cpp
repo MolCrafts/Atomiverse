@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -391,4 +392,55 @@ TEST(KSpacePPPM, ConstructorCopiesImplicitChargeMapAcrossMove)
     EXPECT_EQ(split.sites.hydrogen, 2);
     EXPECT_DOUBLE_EQ(split.sites.bisector, .15 / (.9572 * std::cos(.9)));
     EXPECT_TRUE(moved.requires_tag_index());
+}
+
+TEST(KSpacePPPM, ConstructorRejectsNonfiniteChargeThreshold)
+{
+    EXPECT_THROW(cpu::KSpacePPPM(0.9, 1.0, 5, std::nullopt, std::numeric_limits<double>::infinity()),
+                 std::invalid_argument);
+    EXPECT_THROW(cpu::KSpacePPPM(0.9, {16, 16, 16}, 5, std::nullopt, std::numeric_limits<double>::quiet_NaN()),
+                 std::invalid_argument);
+}
+
+TEST(KSpacePPPM, LaunchRefreshesSelectionAndCorrectionsAfterMove)
+{
+    auto frame = ATV::test::make_rocksalt(2.82, 2);
+    frame.span(kAtom_x)[3] += 0.25;
+    cpu::Context runtime;
+    cpu::KSpacePPPM initial(0.9, 0.5, 6, std::nullopt, -0.125);
+    initial.build({runtime, frame});
+    const auto bytes = initial.memory_bytes();
+    cpu::KSpacePPPM solver(std::move(initial));
+    EXPECT_EQ(solver.charge_threshold(), 0.125);
+    EXPECT_EQ(solver.memory_bytes(), bytes);
+    for (int step : {0, 1, 2})
+    {
+        zero_force_energy_stress(frame);
+        auto q = frame.span(kAtom_charge);
+        std::fill_n(q.data(), frame.nlocal(), 0.0);
+        q[0] = 0.125;
+        q[2] = -0.0625;
+        if (step == 1)
+        {
+            q[3] = 1;
+            q[7] = -1;
+        }
+        frame.span(kAtom_fx)[0] = 2;
+        solver.launch({runtime, frame, 0, step, true, true});
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 2);
+        if (step == 1)
+        {
+            EXPECT_GT(std::abs(frame.span(kAtom_fx)[3]), 1e-8);
+            continue;
+        }
+        // Empty mesh: only the Gaussian self term and neutralizing background
+        // remain. Only the latter depends on the cell volume.
+        const double self = -0.9 * (0.125 * 0.125 + 0.0625 * 0.0625) / std::sqrt(units::pi);
+        const double background = -units::pi * 0.0625 * 0.0625 / (2 * 0.9 * 0.9 * frame.box.volume());
+        EXPECT_NEAR(frame.meta.get(kEnergy), self + background, 1e-14);
+        EXPECT_NEAR(frame.meta.get(kStress)[0], background, 1e-14);
+        EXPECT_EQ(frame.span(kAtom_fx)[3], 0);
+    }
+    solver.destroy({runtime, frame});
+    EXPECT_EQ(solver.memory_bytes(), 0U);
 }

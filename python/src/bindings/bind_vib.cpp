@@ -45,11 +45,13 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
+#include "atomiverse/cpu/vibration/ir_intensities.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
 #ifdef ATV_HAS_NEIGHBOR
@@ -155,6 +157,26 @@ void bind_vib(nb::module_& m)
 {
     bind_phonon(m);
     using cpu::vib::HessianResult;
+
+    using Matrix = nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
+    m.def(
+        "ir_intensities",
+        [](const nb::object& frame, const Matrix& modes, const Matrix& derivatives) {
+            auto fref = borrow_molpy_frame(frame);
+            const auto work = cpu::from_molpy(*fref);
+            std::vector<double> intensities;
+            {
+                nb::gil_scoped_release release;
+                intensities = cpu::vib::ir_intensities(
+                    work, {modes.data(), modes.size()}, {modes.shape(0), modes.shape(1)},
+                    {derivatives.data(), derivatives.size()}, {derivatives.shape(0), derivatives.shape(1)});
+            }
+            return to_vector_array(intensities);
+        },
+        nb::arg("frame"), nb::arg("normal_modes").noconvert(), nb::arg("dipole_derivatives").noconvert(),
+        "Return harmonic IR intensities [km/mol] in mode order. Supply C-contiguous float64 arrays "
+        "of orthonormal mass-weighted columns (3N, p) and dipole derivatives (3N, 3) [e] "
+        "in the same atom-major xyz frame. Uses standard masses from atomic numbers.");
 
     // ── Result ──
 

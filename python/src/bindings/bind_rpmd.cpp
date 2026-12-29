@@ -218,8 +218,10 @@ void bind_rpmd(nb::module_& m)
         .def_prop_ro("tau_centroid", [](const H& h) { return h.driver.tau_centroid(); })
         .def_prop_ro("pile_seed", [](const H& h) { return h.driver.pile_seed(); })
         .def("initialize", &H::initialize, nb::arg("beads"),
-             "Copy distinct initial bead Frames. For periodic rings supply ix, "
-             "iy, iz on every bead or omit all three for shortest links.")
+             "Copy distinct initial bead Frames. Omit the box for a nonperiodic ring or use "
+             "the same fixed, fully periodic box on every bead. Supply ix, iy, iz to set q = r + H @ image "
+             "even for zero images or long links. Omit all three to infer unique shortest "
+             "Cartesian links from bead zero. Ties and winding require explicit images.")
         .def(
             "set_evaluator", [](H& h, nb::object value) { h.set_fast("set_evaluator", std::move(value)); },
             nb::arg("evaluator"),
@@ -241,7 +243,8 @@ void bind_rpmd(nb::module_& m)
             [](H& h, nb::object value, int contracted) { h.set_slow("set_neighbor", std::move(value), contracted); },
             nb::arg("comp"), nb::arg("contracted_beads"), "Install the neighbor list of the slow pair evaluators.")
         .def("run", &H::run, nb::arg("frame"), nb::arg("steps"),
-             "Write centroid positions, velocities and mean forces. Continue "
+             "Average unwrapped positions, velocities and physical forces. Write wrapped "
+             "centroid positions and image counters. Continue "
              "on the same unchanged Frame.")
         .def(
             "bead",

@@ -39,10 +39,14 @@
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
+#include "atomiverse/cpu/potentials/pair_coul_slater_cut.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
+#include "atomiverse/cpu/potentials/pair_e3b.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
+#include "atomiverse/cpu/potentials/pair_lj_pirani.h"
+#include "atomiverse/cpu/potentials/pair_lj_smooth.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
@@ -68,6 +72,19 @@
 
 namespace atv_perf::component
 {
+namespace
+{
+constexpr Workload kChargedLiquid{[](int side) {
+                                      auto frame = liquid(side);
+                                      for (int i = 0; i < frame.nlocal(); ++i)
+                                      {
+                                          frame.span(kAtom_type)[i] = i % 2;
+                                          frame.span(kAtom_charge)[i] = i % 2 ? -0.75 : 0.75;
+                                      }
+                                      return frame;
+                                  },
+                                  36, 100, 0.002};
+} // namespace
 constexpr Workload kSdkLiquid{[](int side) {
                                   auto frame = liquid(side);
                                   auto types = values(frame, kAtom_type);
@@ -76,6 +93,48 @@ constexpr Workload kSdkLiquid{[](int side) {
                                   return frame;
                               },
                               36, 100, 0.002};
+} // namespace atv_perf::component
+
+namespace atv_perf::component
+{
+namespace
+{
+// Zero-based contiguous O,H,H tags. Vary the orientation and offset to
+// sample the switch without placing oxygen pairs on the sharp cutoff.
+cpu::Frame water_lattice(int side)
+{
+    if (side < 5 || side > 894)
+        throw UsageError("water needs --size in [5, 894]");
+    constexpr double spacing = 3.104;
+    const int count = side * side * side;
+    cpu::Frame frame(3 * count);
+    frame.box = cpu::Box::cubic(side * spacing);
+    for (int i = 0; i < count; ++i)
+    {
+        const double angle = 2.4 * i;
+        const double x = (i % side + .5) * spacing + .05 * std::sin(angle);
+        const double y = (i / side % side + .5) * spacing + .05 * std::cos(angle);
+        const int layer = i / side / side;
+        const double z = (layer + .5) * spacing;
+        for (int h = 0; h < 3; ++h)
+        {
+            const int row = 3 * i + h;
+            const double length = h == 0 ? 0 : .9572;
+            const double theta = angle + (h == 2 ? 104.52 * std::numbers::pi / 180 : 0);
+            frame.span(kAtom_tag)[row] = row;
+            frame.span(kAtom_type)[row] = h == 0 ? 1 : 2;
+            frame.span(kAtom_mass)[row] = h == 0 ? 15.9994 : 1.008;
+            frame.span(kAtom_x)[row] = x + length * std::cos(theta);
+            frame.span(kAtom_y)[row] = y + length * std::sin(theta);
+            frame.span(kAtom_z)[row] = z;
+            frame.span(kAtom_vx)[row] = frame.span(kAtom_vy)[row] = frame.span(kAtom_vz)[row] = 0;
+        }
+    }
+    frame.rebuild_tag_index(0, frame.nlocal());
+    return frame;
+}
+constexpr Workload kWater{water_lattice, 25, 10, 1e-5};
+} // namespace
 } // namespace atv_perf::component
 
 // The rows below run on the CPU only. Move a row to catalog.h, and its header to
@@ -125,10 +184,34 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+// AMD EPYC 9655, one thread each on the same core, b64ea95eb and LAMMPS 2025-07-22 update 4, E3B 2015.
+// atv_perf run --case component.pair.e3b-cpu --threads 1 --steps 10 --repeats 5
+// 46,875 atoms, five alternating batches, component 0.317224 s vs run 10 Pair 0.380470 s (1.20x faster than LAMMPS).
+// Python Evaluate.run vs run 0 post no, 48,330 atoms, 3x3x2 OpenMM 8.6.1 TIP3P boxes at 0.997 g/cm³,
+// skin 1.2 Å, best of five alternating calls 0.086470 s vs 0.151616 s (1.75x faster than LAMMPS).
+ATV_COMPONENT("pair.e3b", kWater,
+              backend::PairE3B{1, 2, 150 / 4.184, -1005 / 4.184, 1880 / 4.184, 453000 / 4.184, 1.907, 4.872, 5., 5.2,
+                               5.2, .966772});
+// Compare the pair timer with the Pair line of a one-thread NVE run (dt 0.002, skin 0.3).
+// Use the same thermal velocities, alternating charges and 36³ starting lattice at density 0.8.
+ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut{0.8, 3});
 #ifdef ATV_HAS_CLASS2
 ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
 #endif
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
+// atv_perf run --case component.pair.lj-pirani-cpu --size 36 --threads 1
+// AMD EPYC 9655, 46,656 sites, density 0.8, 100 Verlet steps, one thread each.
+// Best of five alternating sessions vs LAMMPS 22 Jul 2025 update 4 (lj/pirani, thermo 1, step pe).
+// Component vs Pair 1.33846 s vs 7.6384 s. Python MD vs Loop 1.64598 s vs 9.1502 s.
+ATV_COMPONENT("pair.lj-pirani", kLattice, backend::PairLJPirani{4, 8, 6, 1.12, 1, 2.5});
+// atv_perf run --case component.pair.lj-smooth-cpu --size 36 --threads 1
+// Single-type lattice, 46,656 atoms at density 0.8. Best of five alternating trials on AMD EPYC 9655,
+// one thread each. For 100 MD steps the pair component took 0.626751 s here and 1.347 s in
+// LAMMPS 22 Jul 2025 Update 4 (Pair, thermo every step).
+// Separate two-type liquid, same size, density, hardware, threads and trials, 604,111 cross pairs.
+// With uniform coefficients, radii 2 and 2.5 and skin 0.3, Python Evaluate.run(frame) took 0.026536 s
+// and LAMMPS run 0 took 0.078178 s including neighbor setup. One-minute load averaged 140.
+ATV_COMPONENT("pair.lj-smooth", kLattice, backend::PairLJSmooth{1, 1, 2.0, 2.5, true});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
 ATV_COMPONENT("pair.sdk", kSdkLiquid,
               backend::PairSDK{{{{0, 0}, {"lj9_6", 0.85, 1.00}},

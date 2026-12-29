@@ -16,7 +16,12 @@ namespace ATV::cpu::path
 ///
 /// A free or trapped ring moves by one exact rotation of its modes. With
 /// evaluators the ring is an MD run whose integrator kicks the beads and
-/// rotates the free ring. Local PILE optionally thermostats all its modes.
+/// rotates the free ring. Fast forces act on every bead and slow forces
+/// may use a contracted ring. Local PILE optionally thermostats all modes.
+/// Periodic beads share a fixed cell (fully periodic for triclinic cells).
+/// The centroid averages unwrapped coordinates. At run boundaries each
+/// bead and the centroid store wrapped r and image n with q = r + H n,
+/// where the columns of H are lattice vectors.
 class Rpmd
 {
   public:
@@ -86,7 +91,9 @@ class Rpmd
     Evaluate& slow_evaluators(int bead, int contracted_beads);
     /// @brief Supply independent initial coordinates and velocities in bead order.
     /// @param frames Matching Frames in run units.
-    /// @param infer_images Lift shortest cyclic links when image columns were absent.
+    /// @param infer_images If true, anchor bead zero and infer shortest Cartesian links.
+    ///        Ties or winding require explicit images. The default honors every
+    ///        image counter, including zero, even for long links.
     void initialize(std::vector<Frame> frames, bool infer_images = false);
     /// @brief Advance or initialize at zero steps.
     /// @param frame Same centroid Frame throughout, receiving mean positions, velocities and physical forces.
