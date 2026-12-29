@@ -425,6 +425,9 @@ Here the gap is 0.5, the energy is 5.625 and the wall feels the reaction
 `(-4.5, 6, 0)`, opposite the sum of its forces on the atoms. Pass a positive
 `group_mask` to select atoms sharing any bit with the nonnegative
 `atoms.group_mask` column. By default the wall acts on every owned atom.
+To change membership between Verlet runs, edit `frame["atoms"]["group_mask"]`
+on the same Frame. The wall uses the new selection before the next half-kick.
+Every other component in the run must also accept changes to atom identity.
 
 For radial distance \(\rho\) from the centre or axis and radius \(R\),
 `distance` returns \(d=s(\rho-R)\) in run lengths, with \(s=-1\) inside and

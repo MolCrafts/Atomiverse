@@ -31,6 +31,8 @@ class FixWallRegion final : public Bias
     /// @brief Identify the bias.
     /// @return Component name.
     [[nodiscard]] std::string name() const override { return "fix_wall_region"; }
+    /// @brief Read membership and coordinates from the current Frame on every force evaluation.
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Apply after ordinary forces.
     /// @return MD post-force binding.
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override

@@ -614,6 +614,8 @@ class MD:
 
         Use ``FixWallRegion`` for a fixed harmonic sphere or infinite cylinder
         on one rank. Its ``last_reaction`` is the vector force on the wall.
+        Edits to ``atoms.group_mask`` between Verlet runs take effect before
+        the next half-kick if all components accept identity changes.
 
         Register one ``FixWallLJ93``, ``FixWallLJ126`` or ``FixWallMorse``
         per plane. MD keeps

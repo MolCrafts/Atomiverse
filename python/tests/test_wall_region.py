@@ -119,6 +119,28 @@ def test_verlet_by_tag(step, xy, vxy, fxy, energy, virial):
     assert wall.last_energy == pytest.approx(energy, rel=1e-8)
 
 
+def test_verlet_refreshes_group_before_next_half_kick():
+    frame = _frame((11.5, 10, 10), 10)
+    frame["atoms"]["x"][1] = 8.5
+    wall = atv.md.FixWallRegion((10, 10, 10), 2, "in", 1, 1, group_mask=2)
+    md = atv.md.MD(units="lj")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.25))
+    md.set_evaluator(wall)
+    md.run(frame, 1)
+    np.testing.assert_allclose(wall.last_reaction, [0.9375, 0, 0], rtol=1e-8, atol=1e-10)
+
+    atoms = frame["atoms"]
+    atoms["group_mask"][np.argsort(atoms["tag"])] = [1, 3]
+    md.run(frame, 1)
+    # At gap 1/2, |F| = 2(1 - d) = 1. The first drift is dt²/2 = 1/32,
+    # leaving |F| = 15/16. Once released, tag 1 coasts at -(1 + 15/16) dt/2.
+    atoms = frame["atoms"]
+    order = np.argsort(atoms["tag"])
+    np.testing.assert_allclose(atoms["x"][order], [11.408203125, 8.53125], rtol=1e-8, atol=1e-10)
+    np.testing.assert_allclose(atoms["vx"][order], [-0.2421875, 0.2421875], rtol=1e-8, atol=1e-10)
+    np.testing.assert_allclose(wall.last_reaction, [-0.9375, 0, 0], rtol=1e-8, atol=1e-10)
+
+
 @pytest.mark.parametrize("driver_type", [atv.Evaluate, atv.md.MD])
 def test_set_evaluator_keeps_temporary_wall_alive(driver_type):
     frame = _frame((11, 8, 12), 18)
