@@ -3051,6 +3051,8 @@ unordered pair of zero-based `atoms.type_id` values through the largest
 type exactly once to `(radii, energy, force, cutoff, fprime, rsq)`.
 Use `None` for default cutoff or slopes. There is no mixing. Cover the
 largest radius returned by `pair.cutoff` with the neighbor list.
+For either constructor, the read-only property `pair.interpolation`
+reports `"linear"` (the default) or `"spline"`.
 
 Choose `interpolation="spline"` for a clamped cubic lookup in
 $q=r^2$ for every type pair. This mode always fits the input columns in
@@ -3074,6 +3076,7 @@ and unlike pairs. The cross table has a shorter cutoff.
 like = ([1, 2, 3], [4, 2.5, 0], [1, 2, 3], None, (1, 1), False)
 cross = ([1, 2, 3], [5.25, 2.25, -2.75], [2, 4, 6], 2.5, (2, 2), False)
 pair = atv.potentials.pair.Table({(0, 0): like, (0, 1): cross, (1, 1): like}, length=64, interpolation="spline")
+assert pair.interpolation == "spline"
 driver = atv.Evaluate(device="cpu", units="lj")
 driver.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
 driver.set_evaluator(pair)

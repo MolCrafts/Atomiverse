@@ -47,6 +47,10 @@ class PairTable final : public Potential, public NeighborConsumer
     /// @brief Identify this evaluator.
     /// @return Pair style name.
     [[nodiscard]] std::string name() const override { return "table"; }
+    /// @brief Report the lookup mode on the squared-distance grid.
+    /// @return "linear" or "spline".
+    [[nodiscard]] std::string interpolation() const { return spline_ ? "spline" : "linear"; }
+
     /// @brief Largest interaction radius across all tables.
     /// @return Exclusive cutoff [length].
     [[nodiscard]] AccReal pair_cutoff() const { return cutoff_; }

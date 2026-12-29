@@ -143,6 +143,15 @@ def test_spline_endpoints(distance, types):
     np.testing.assert_allclose(meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)
 
 
+@pytest.mark.parametrize("args", [(_RADII, _ENERGY.tolist(), _FORCE.tolist(), 5), (_COEFFS, 5)])
+def test_table_interpolation(args):
+    assert Table(*args).interpolation == "linear"
+    pair = Table(*args, interpolation="spline")
+    assert pair.interpolation == "spline"
+    with pytest.raises(AttributeError):
+        pair.interpolation = "linear"
+
+
 def test_table_invalid_interpolation():
     with pytest.raises(ValueError, match="linear or spline"):
         Table(_COEFFS, 5, interpolation="cubic")

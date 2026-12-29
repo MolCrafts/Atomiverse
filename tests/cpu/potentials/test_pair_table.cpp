@@ -37,6 +37,15 @@ TEST(PairTable, ConstructorRejectsMalformedSamplesAndGrids)
     EXPECT_THROW(PairTable({{{-1, 0}, s}}, 2), std::invalid_argument);
 }
 
+TEST(PairTable, InterpolationReportsSelectedLookupMode)
+{
+    const PairTable::Samples samples{{1, 2}, {1, 2}, {3, 4}, {}, {}, false};
+    EXPECT_EQ(PairTable({1, 2}, {1, 2}, {3, 4}, 5).interpolation(), "linear");
+    EXPECT_EQ(PairTable({{{0, 0}, samples}}, 5).interpolation(), "linear");
+    EXPECT_EQ(PairTable({1, 2}, {1, 2}, {3, 4}, 5, {}, {}, false, {1, 1, 1}, "spline").interpolation(), "spline");
+    EXPECT_EQ(PairTable({{{0, 0}, samples}}, 5, {1, 1, 1}, "spline").interpolation(), "spline");
+}
+
 TEST(PairTable, LaunchInterpolatesIndependentEnergyAndForceOverRadius)
 {
     cpu::Frame f(2);

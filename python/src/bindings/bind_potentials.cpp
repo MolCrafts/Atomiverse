@@ -407,6 +407,7 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int, Weights, const std::string&>(),
              nb::arg("coeffs"), nb::arg("length"), nb::arg("special") = Weights{1, 1, 1},
              nb::arg("interpolation") = "linear")
+        .def_prop_ro("interpolation", &Table::interpolation, "Squared-distance lookup mode, 'linear' or 'spline'.")
         .def_prop_ro(
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");

@@ -39,7 +39,6 @@ ATV_PERF_CASE(
     const int n = frame.nlocal();
     for (int i = 0; i < n; ++i)
         frame.span(kAtom_type)[i] = static_cast<int>(frame.span(kAtom_tag)[i] % 2);
-    s.artifact("snapshot.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
 
     constexpr int nodes = 2048;
     std::map<std::pair<int, int>, cpu::PairTable::Samples> tables;
@@ -69,6 +68,7 @@ ATV_PERF_CASE(
     Timer timer(s, eval, frame, 1);
     timer.warmup();
     timer.measure();
+    s.artifact("snapshot.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
     const double energy = frame.meta.get(kEnergy);
     s.metric("atoms", n, "atoms");
     s.metric("potential", energy, "eV");
