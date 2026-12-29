@@ -45,8 +45,10 @@ PairLJCubic::PairLJCubic(std::vector<LJTypeCoeff> coeffs, std::array<double, 3> 
     : PairPotential(0), weights_(special)
 {
     for (double weight : special)
+    {
         if (!(weight >= 0 && weight <= 1))
             throw std::invalid_argument("lj/cubic requires special weights in [0,1]");
+    }
     double reach = 0;
     int first = 1;
     for (auto& row : coeffs)
@@ -62,8 +64,10 @@ PairLJCubic::PairLJCubic(std::vector<LJTypeCoeff> coeffs, std::array<double, 3> 
     }
     const CubicTable resolved(std::move(coeffs), reach);
     for (int i = first; i < resolved.n_types(); ++i)
+    {
         if (resolved(i, i).cut_lj == 0)
             throw std::invalid_argument("lj/cubic requires a diagonal for every type");
+    }
     width_ = resolved.n_types();
     table_.reserve(resolved.pairs().size());
     for (const auto& p : resolved.pairs())
@@ -76,8 +80,10 @@ PairLJCubic::PairLJCubic(std::vector<LJTypeCoeff> coeffs, std::array<double, 3> 
         const double join = kJoin * p.sigma;
         const double inv = 1 / (p.cut_lj - join);
         const double scale = (-133.0 / 338) * p.epsilon;
-        const Entry e{p.epsilon, p.sigma * p.sigma, join * join, p.cut_ljsq, p.cut_lj, inv, scale, 3 * scale * inv};
-        if (!std::isnormal(e.sigma2) || !std::isnormal(e.cutoff2) || !std::isnormal(inv) ||
+        // An inactive pair has an empty interaction interval, even at coincidence.
+        const Entry e{p.epsilon, p.sigma * p.sigma, join * join, p.epsilon == 0 ? 0 : p.cut_ljsq, p.cut_lj, inv,
+                      scale,     3 * scale * inv};
+        if (!std::isnormal(e.sigma2) || !std::isnormal(p.cut_ljsq) || !std::isnormal(inv) ||
             !std::isfinite(24 * p.epsilon) ||
             (p.epsilon > 0 && (!std::isnormal(scale) || !std::isnormal(e.force_scale))))
             throw std::invalid_argument("lj/cubic cannot represent derived coefficients");
@@ -132,7 +138,7 @@ void PairLJCubic::compute(const LaunchContext& ctx)
         md::PairTerm term(const Entry* ri, int j, double weight, double r2) const
         {
             const auto& e = ri[type ? type[j] : 0];
-            if (r2 >= e.cutoff2 || e.epsilon == 0)
+            if (r2 >= e.cutoff2)
                 return {};
             if (r2 <= e.join2)
             {
@@ -146,16 +152,20 @@ void PairLJCubic::compute(const LaunchContext& ctx)
             const double wx = weight * x;
             return {e.force_scale * wx * (2 - x) / r, e.energy_scale * wx * x * (3 - x)};
         }
-        md::PairTerm operator()(const Entry* ri, const md::PairSite& p, const md::PairChunk&) const
+        md::PairTerm operator()(const Entry* ri, const md::PairSite& p, const md::PairChunk& /*unused*/) const
         {
             return term(ri, p.j, scales ? scales[p.entry] : 1, p.r2);
         }
     };
     const Kernel kernel{table_.data(), width_, types, rc2, view.scales};
     if (view.direct)
+    {
         loop_.run(ctx, view.rows, internal::SpecialPairRows::Direct{kernel, special_.topology(f)}).flush_to(ctx);
+    }
     else
+    {
         loop_.run(ctx, view.rows, kernel).flush_to(ctx);
+    }
 }
 
 } // namespace ATV::cpu

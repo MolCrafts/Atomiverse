@@ -232,10 +232,9 @@ void bind_potentials(nb::module_& m)
             nb::arg("type_i"), nb::arg("type_j"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff") = nb::none(),
             "Construct with the two types, epsilon [energy], sigma [length] "
             "and an "
-            "optional per-pair LJ cutoff [length]. An unset cutoff on a listed "
-            "row "
-            "is the style's global cutoff; a pair with no row at all mixes "
-            "its cutoff arithmetically from the diagonals.")
+            "optional per-pair LJ cutoff [length]. Leave the cutoff unset for lj/cubic, which derives "
+            "it from sigma. For lj/cut, listed rows default to the global cutoff and missing pairs "
+            "mix cutoffs arithmetically from the diagonals.")
         .def_ro("type_i", &LJTypeCoeff::type_i)
         .def_ro("type_j", &LJTypeCoeff::type_j)
         .def_ro("epsilon", &LJTypeCoeff::epsilon)
