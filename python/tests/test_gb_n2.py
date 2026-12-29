@@ -108,3 +108,18 @@ def test_constructor_rejects_unsupported_salt_and_surface():
         GbN2(*args, kappa=0.2)
     with pytest.raises(TypeError):
         GbN2(*args, ace="LCPO")
+
+
+@pytest.mark.parametrize("fault", ["type", "charge", "coincident", "width"])
+def test_run_rejects_invalid_particle_data_or_periodic_cell(fault):
+    frame = _frame(distance=0.0 if fault == "coincident" else 3.0)
+    if fault == "type":
+        frame["atoms"]["type_id"] = np.array([1, 0], dtype=np.uint64)
+    if fault == "charge":
+        frame["atoms"]["charge"] = np.array([np.nan, -1.0])
+    if fault == "width":
+        frame.box = molpy.Box.cube(9.0)
+    gb = GbN2([1.5], [0.8], [1], [0.8], [0.4], GbN2.Mode.CutoffPeriodic, 5)
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0))
+    with pytest.raises((ValueError, RuntimeError), match=r"types|charge|distinct|width|cutoff"):
+        driver.set_evaluator(gb).run(frame)

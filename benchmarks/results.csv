@@ -63,6 +63,7 @@ gpw.si-kpoints,cpu,8 atoms,,,,CP2K,,1.19,,2026-12-28
 gpw.smearing,cpu,,,,,CP2K,,1.05,,2026-12-28
 gpw.stress,cpu,24 atoms,,,,CP2K,,5.99,,2026-12-28
 gpw.uks,cpu,,,,,CP2K,,2.86,,2026-12-28
+md.gb-n2,cpu,"50,653 atoms, GB-Neck2 + ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.349288,OpenMM 8.6.1.dev-b399af4,1.49648,4.28,0ddc81baf,2026-12-29
 md.gb-obc1,cpu,,,,,OpenMM,,3.53,,2026-12-27
 md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27
 md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
