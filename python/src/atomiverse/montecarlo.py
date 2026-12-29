@@ -50,9 +50,8 @@ and T fixed and samples N, treating the cell as being in contact with an
 infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
-Canonical deep paths are ``atomiverse.montecarlo.<Name>``; the top-level
-``atomiverse.<Name>`` are the same objects. They exist on an extension built
-with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
+Access the samplers at ``atomiverse.montecarlo.<Name>`` on an extension
+built with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
 importing this module raises ``MissingDomainError`` (an ``ImportError``)
 naming the flag, and ``atomiverse.montecarlo.MC`` raises ``AttributeError`` with the
 same message.
@@ -145,9 +144,9 @@ rules only through the *activity* z (a letter clash: the ``z`` argument of
     Lambda = h / sqrt(2 pi m k_B T mvv2e)  [length]
 
 ``Lambda`` is the thermal de Broglie wavelength, the quantum length scale
-of a free particle of mass m at temperature T. The run style sets the kinetic energy conversion mvv2e.
-In these units, it is what
-carries the "per unit volume" in z. For an ideal gas z *is* the number
+of a free particle of mass m at temperature T. The run style sets the
+kinetic energy conversion mvv2e. The factor 1/Lambda³ gives z its units
+of inverse volume. For an ideal gas z *is* the number
 density, so ``mu = k_B T ln(z Lambda**3)`` converts a target density into
 the argument to pass. This is the convention of Frenkel & Smit eq. (5.6.9).
 
@@ -203,12 +202,14 @@ Variable particle number
 ------------------------
 muVT changes N, and ``to_molpy`` cannot write a changed row count into an
 existing block. After a ``GCMC.run()`` that inserted or deleted atoms, the
-frame's ``atoms`` block is therefore *rebuilt* even when opposite moves leave N unchanged. Each standard column
-comes back, including ``mass`` and whichever identity columns the frame
+frame's ``atoms`` block is therefore *rebuilt* even when opposite moves
+leave N unchanged. Each standard column comes back, including ``mass`` and whichever identity columns the frame
 carried (``atomic_number`` for the species, ``type_id`` for the force-field
 type), which the fixed-N path treats as immutable inputs and does not
-write. An identity column the input frame lacked is not invented. ``n_atoms()`` counts all owners, including hosts.
-Count guests by identity and include rejected trials when sampling.
+write. Absent identity columns remain absent. A deletion can move the
+last atom to another row, so track survivors by tag. ``n_atoms()`` counts
+all owners, including hosts. Count guests by identity and include
+rejected trials when sampling.
 
 Single rank
 -----------

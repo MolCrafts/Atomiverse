@@ -106,6 +106,7 @@ TEST(InsertDeleteMove, LaunchDeletionCompactsAndRollbackResurrects)
         if (h.txn.verb() == Verb::Delete)
         {
             EXPECT_EQ(h.frame.nlocal(), 3);
+            EXPECT_EQ(h.txn.require_log_proposal_ratio(), 0.0);
             h.txn.rollback(h.frame);
             ASSERT_EQ(h.frame.nlocal(), 4);
             for (int i = 0; i < 4; ++i)
