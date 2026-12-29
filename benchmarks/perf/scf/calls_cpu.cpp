@@ -259,6 +259,10 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+// atv_perf run --case scf.mp2-density-cpu --size 22 --threads 1
+// 22 waters at 4 Å, STO-3G (154 AOs), AMD EPYC 9655, best of five. Native RHF 12.904 s.
+// Python calc_density(order=2) including copies vs PySCF 2.15.1 fresh HF, MP2 and both AO densities,
+// alternating on one thread with the thresholds below. RHF 15.089 vs 25.745 s, UHF 36.225 vs 68.874 s.
 ATV_CALL("mp2-density", waters, 18, {
     auto hf = rhf();
     hf.set_convergence(1e-12, 1e-10);

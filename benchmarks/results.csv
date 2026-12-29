@@ -137,6 +137,7 @@ scf.hf-x2c,cpu,"16, 32 atoms",8,,,PySCF 11.918,,1.63,,2026-12-27
 scf.ip-adc2,cpu,126 orbitals,,,,PySCF 2.15.1,,1.24,,2026-12-27
 scf.ks-hessian,cpu,,,,,PySCF,,6.39,,2026-12-27
 scf.lowdin,cpu,,,,,PySCF,,6.89,,2026-12-27
+scf.mp2-density,cpu,"22 waters (66 atoms, 154 AOs), STO-3G RHF, order 2",1,AMD EPYC 9655 96-Core Processor,12.9038,PySCF 2.15.1,25.7454,2.00,2146cc6db,2026-12-29
 scf.mp2-frozen-core,cpu,33 atoms,,,,PySCF,,1.89,,2026-12-27
 scf.mp2-hessian,cpu,24 atoms,,,,PySCF,,3.16,,2026-12-27
 scf.mulliken,cpu,40 waters,,,,PySCF,,8.14,,2026-12-27
