@@ -1,0 +1,2 @@
+case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
+component.adp,cpu,48668 Al-Cu atoms 10 steps,1,AMD EPYC 9655 96-Core Processor,1.25471,LAMMPS 20250722 update 4,1.2356,0.98,cdbf64d8c,2026-12-29

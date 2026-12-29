@@ -1,2 +1,2 @@
 case,roadmap,program,options
-component.adp,force-fields/angular-dependent-potential-adp,LAMMPS,--param table=AlCu.adp
+component.adp,force-fields/angular-dependent-potential-adp,LAMMPS,--param table=AlCu.adp --threads 1

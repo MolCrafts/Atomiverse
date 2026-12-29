@@ -78,6 +78,25 @@ TEST(ADP, LaunchDifferentiatesPeriodicImagesForIndependentRequests)
     }
 }
 
+TEST(ADP, LaunchContinuesFirstEmbeddingIntervalForNegativeDensity)
+{
+    // F = 2 rho, f = -r, other channels zero. The dimer has E = -4r.
+    ADP term("a\nb\nc\n1 A\n4 1 4 1 4\n13 27 4 fcc\n0 2 4 6\n0 -1 -2 -3\n0 0 0 0\n0 0 0 0\n0 0 0 0", {{13, "A"}});
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    for (int i = 0; i < 2; ++i)
+    {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_atomic_number)[i] = 13;
+        f.span(kAtom_x)[i] = 5 + 1.5 * i;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 6;
+    }
+    launch(term, f);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), -6);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], -4);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 4);
+}
+
 TEST(ADP, LaunchUsesEndpointValueAndSlopeUntilStrictCutoff)
 {
     // 2048 isolated dimers span two ForcePass chunks with two threads.
