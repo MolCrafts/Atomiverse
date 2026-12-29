@@ -34,7 +34,7 @@ RealMatrix dielectric(const RealMatrix& ov, const RealVector& gaps)
         for (int p = 0; p < aux; ++p)
             g(p, k) *= f;
     }
-    RealMatrix e = RealMatrix::from_shape({aux, aux});
+    RealMatrix e = RealMatrix::from_shape(std::array{aux, aux});
     syrk_lower('N', aux, m, 1., g.data(), aux, 0., e.data(), aux);
     // E >= I, so trace(E) bounds its condition number.
     double trace = 0.;
@@ -84,7 +84,7 @@ std::vector<double> spectrum(const RealMatrix& plus, const RealMatrix& minus, in
     constexpr double zero = 0.;
     int found = 0;
     std::vector<double> values(m);
-    RealMatrix p = RealMatrix::from_shape({m, roots});
+    RealMatrix p = RealMatrix::from_shape(std::array{m, roots});
     // DSYEVR documented minima, including the index-range solve.
     const int lw = 26 * m;
     const int liw = 10 * m;
@@ -115,7 +115,7 @@ std::vector<double> spectrum(const RealMatrix& plus, const RealMatrix& minus, in
     }
     // q = M+ p / omega satisfies the first equation by construction.
     // Test M- q = omega p, or A p = omega p for TDA.
-    RealMatrix image = RealMatrix::from_shape({m, roots});
+    RealMatrix image = RealMatrix::from_shape(std::array{m, roots});
     gemm('N', 'N', m, roots, m, 1., plus.data(), m, p.data(), m, 0., image.data(), m);
     if (full)
     {
@@ -157,7 +157,7 @@ UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
 
     auto gw = internal::unrestricted_gw(det, mf_.integral_view_());
     const int aux = static_cast<int>(gw.ov.shape(0));
-    RealVector gaps = RealVector::from_shape({m});
+    RealVector gaps = RealVector::from_shape(std::array{m});
     int col = 0;
     for (int s = 0; s < 2; ++s)
         for (int i = 0; i < occ[s]; ++i)
@@ -169,7 +169,7 @@ UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
                 gaps(col++) = gap;
             }
 
-    RealMatrix plus = RealMatrix::from_shape({m, m});
+    RealMatrix plus = RealMatrix::from_shape(std::array{m, m});
     RealMatrix minus;
     if (!tda)
         minus = xt::zeros<double>({m, m});
@@ -189,16 +189,16 @@ UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
         const int oo = static_cast<int>(gw.oo[s].shape(1));
         const int vv = static_cast<int>(gw.vv[s].shape(1));
         screen(e, gw.oo[s]);
-        RealMatrix direct = RealMatrix::from_shape({oo, vv});
+        RealMatrix direct = RealMatrix::from_shape(std::array{oo, vv});
         gemm('T', 'N', oo, vv, aux, 1., gw.oo[s].data(), aux, gw.vv[s].data(), aux, 0., direct.data(), oo);
         RealMatrix crossed;
         if (!tda)
         {
             const auto* ov = gw.ov.data() + static_cast<std::size_t>(offset) * aux;
-            RealMatrix bar = RealMatrix::from_shape({aux, count});
+            RealMatrix bar = RealMatrix::from_shape(std::array{aux, count});
             std::copy_n(ov, bar.size(), bar.data());
             screen(e, bar);
-            crossed.resize({count, count});
+            crossed.resize(std::array{count, count});
             gemm('T', 'N', count, count, aux, 1., bar.data(), aux, ov, aux, 0., crossed.data(), count);
         }
         // Within a spin: -W(ij,ab) in A, -W(ib,aj) in B.

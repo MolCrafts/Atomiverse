@@ -27,9 +27,9 @@ RealMatrix transform(const RealMatrix& c, const DensityFitting& df)
     const int n = static_cast<int>(c.shape(1));
     const int nao = df.n_ao();
     const int aux = df.n_aux();
-    RealMatrix l = RealMatrix::from_shape({aux, n * (n + 1) / 2});
-    RealMatrix half = RealMatrix::from_shape({nao, n});
-    RealMatrix mo = RealMatrix::from_shape({n, n});
+    RealMatrix l = RealMatrix::from_shape(std::array{aux, n * (n + 1) / 2});
+    RealMatrix half = RealMatrix::from_shape(std::array{nao, n});
+    RealMatrix mo = RealMatrix::from_shape(std::array{n, n});
     for (int k = 0; k < aux; ++k)
     {
         const auto* b = df.b_tensor().data() + static_cast<std::size_t>(k) * nao * nao;
@@ -96,13 +96,13 @@ UnrestrictedGW unrestricted_gw(const SlaterDeterminant& det, const IntegralView&
         throw std::invalid_argument("UBSE: no same-spin excitations");
 
     UnrestrictedGW result;
-    result.qp.resize({2, n});
+    result.qp.resize(std::array{2, n});
     std::array<RealMatrix, 2> factors;
-    RealVector scale = RealVector::from_shape({m});
+    RealVector scale = RealVector::from_shape(std::array{m});
     {
         const DensityFitting df(ints.shells, ints.atoms, AuxBasis::Def2JKFIT);
         const int aux = df.n_aux();
-        result.ov.resize({aux, m});
+        result.ov.resize(std::array{aux, m});
         int col = 0;
         for (int s = 0; s < 2; ++s)
         {
@@ -121,8 +121,8 @@ UnrestrictedGW unrestricted_gw(const SlaterDeterminant& det, const IntegralView&
             if (ints.spherical())
                 c = xt::linalg::dot(ints.c2s, c);
             factors[s] = transform(c, df);
-            result.oo[s].resize({aux, o * (o + 1) / 2});
-            result.vv[s].resize({aux, v * (v + 1) / 2});
+            result.oo[s].resize(std::array{aux, o * (o + 1) / 2});
+            result.vv[s].resize(std::array{aux, v * (v + 1) / 2});
             const auto* l = factors[s].data();
             std::copy_n(l, result.oo[s].size(), result.oo[s].data());
             for (int a = 0; a < v; ++a)
@@ -144,7 +144,7 @@ UnrestrictedGW unrestricted_gw(const SlaterDeterminant& det, const IntegralView&
     // dRPA: D² + 2 sqrt(D) F^T F sqrt(D), where both spins enter F.
     // U = sqrt(D) Z / sqrt(Omega) carries no closed-shell multiplicity.
     const int aux = static_cast<int>(result.ov.shape(0));
-    RealMatrix h = RealMatrix::from_shape({m, m});
+    RealMatrix h = RealMatrix::from_shape(std::array{m, m});
     linalg::internal::syrk_lower('T', m, aux, 2., result.ov.data(), aux, 0., h.data(), m);
     for (int j = 0; j < m; ++j)
     {
@@ -163,12 +163,12 @@ UnrestrictedGW unrestricted_gw(const SlaterDeterminant& det, const IntegralView&
         for (int i = 0; i < m; ++i)
             u(i, j) *= scale(i) * norm;
     }
-    RealMatrix fu = RealMatrix::from_shape({aux, m});
+    RealMatrix fu = RealMatrix::from_shape(std::array{aux, m});
     gemm('N', 'N', aux, m, m, 1., result.ov.data(), aux, u.data(), m, 0., fu.data(), aux);
-    RealMatrix poles = RealMatrix::from_shape({m, n});
-    RealMatrix weights = RealMatrix::from_shape({m, n});
+    RealMatrix poles = RealMatrix::from_shape(std::array{m, n});
+    RealMatrix weights = RealMatrix::from_shape(std::array{m, n});
     const int pairs = n * (n + 1) / 2;
-    RealMatrix rho = RealMatrix::from_shape({m, pairs});
+    RealMatrix rho = RealMatrix::from_shape(std::array{m, pairs});
     for (int s = 0; s < 2; ++s)
     {
         const auto& eps = det.orbital_energies(s == 0 ? Spin::alpha : Spin::beta);
