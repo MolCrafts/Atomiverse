@@ -1818,9 +1818,13 @@ void bind_md(nb::module_& m)
             md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"), nb::keep_alive<1, 2>());
         }
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        {
             md.def("set_observer", &MdHandle::set_wall<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
+        }
         else
+        {
             md.def("set_observer", &MdHandle::set_local_observer_<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
+        }
     };
     bind_wall.operator()<cpu::md::FixWallHarmonic>("FixWallHarmonic");
     bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
