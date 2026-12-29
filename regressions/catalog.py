@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import atomiverse as atv
 import molpy
@@ -90,6 +92,22 @@ class Method(Case):
             xx, yy, zz, xy, xz, yz = frame.meta["stress"]
             virial = np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
         return State(frame.meta["energy"], forces, virial)
+
+
+def pressure_series(frame, want):
+    """Recover the extensive virial from the initial, stationary argon sample."""
+    epsilon = 0.0104
+    sim = atv.md.MD(units="metal", device="cpu", dt=0.001)
+    sim.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
+    sim.set_evaluator(atv.potentials.pair.LJCut(epsilon, 3.4, 8.5))
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "pressure"
+        sim.set_pressure_series(path, 1, epsilon, 0)
+        sim.run(frame, 0)
+        row = np.loadtxt(path)
+    assert row.shape == (14,) and row[0] == 0
+    virial = -epsilon * np.prod(row[8:11]) * row[[2, 3, 4, 7, 6, 5]]
+    np.testing.assert_allclose(virial, frame.meta["stress"], rtol=1e-12, atol=1e-12)
 
 
 def classical(cutoff: float | None, *terms: Callable[[], object]):
@@ -679,6 +697,7 @@ METHODS = [
         300, [atv.potentials.pair.LJTypeCoeff(i, j, 0.005 + 0.001 * i, 2.1 + 0.2 * j)
               for i in range(3) for j in range(i, 3)], 9, 14.3996454784255, {1: (0.45, 2.4)},
     ).evaluate(frame, 0.25), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PATH", "ATV_BUILD_MD", *_PAIRS), strain="axes"),
+    Method("pressure-series", argon, pressure_series, frozenset({STRESS}), ("ATV_BUILD_MD", *_PAIRS)),
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.
     Method("pair-table-spline", argon, classical(4.35, lambda: atv.potentials.pair.Table(

@@ -3100,10 +3100,72 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
+| `set_pressure_series` | `path, every, epsilon_ev, direction` | [Lab-frame pressure during deformation](#lab-frame-pressure-during-deformation) |
 | `set_thermo` | `N` (int) | Thermo print every N steps: the initial state (step 0), every N-th completed step and the last step of each run; `step` counts completed steps (LAMMPS `thermo`). `N=0` prints the first and last step only (LAMMPS `thermo 0`). Also on `MD(device="cuda")` (`cuda::Thermo`, printed asynchronously) |
 | `on("end_of_step").add` | `Thermo(freq)` | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory (CPU only) — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Lab-frame pressure during deformation
+
+Use `set_pressure_series(path, every, epsilon_ev, direction)` before the first
+local MD run. This example follows xy shear through a cell flip. The first
+row uses the input velocities. On the first integration step, SLLOD adds
+the streaming velocity to the supplied peculiar velocities.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.from_lengths_tilts([10, 9, 8], [4.955, 0, 0])
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.ones(3, dtype=np.uint32))
+atoms.insert("mass", np.ones(3))
+atoms.insert("x", np.array([8.55, 4.3, 3.12]))
+atoms.insert("y", np.array([8.998, 0.95, 1.27]))
+atoms.insert("z", np.array([3.0, 3.55, 3.21]))
+atoms.insert("vx", np.array([0.17, -0.21, 0.32]))
+atoms.insert("vy", np.array([0.6, -0.31, 0.27]))
+atoms.insert("vz", np.array([-0.23, 0.11, 0.18]))
+frame["atoms"] = atoms
+
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
+sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, 0.002, 1, 5))
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "pressure.txt"
+    sim.set_pressure_series(path, every=2, epsilon_ev=2, direction=5)
+    sim.run(frame, 2)
+    sim.run(frame, 5)
+    rows = np.loadtxt(path)
+    assert rows[:, 0].tolist() == [0, 2, 4, 6]
+    print(rows[:, [0, 1, 7]])  # completed step, strain, −Pxy*
+```
+
+Each row gives the step, strain, six values of −P* in xx, yy, zz, yz,
+xz, xy order, then lx, ly, lz, yz, xz, xy. The recorder uses the
+force-phase virial plus the kinetic tensor of the lab velocities, divided
+by the volume after deformation and by the positive energy scale.
+For physical units, supply the scale in eV. The file uses Å and assumes
+σ = 1 Å. Unscaled LJ uses reduced lengths and energies.
+
+Use a finite upper-triangular cell with positive edges. Directions 0, 1
+and 2 measure the fractional change of the x, y or z edge. Directions
+3, 4 and 5 report yz/Lz₀, xz/Lz₀ and xy/Ly₀. Initial tilt therefore
+counts toward shear strain, and a basis flip makes it jump.
+
+A fresh run replaces the file and writes step zero even for a zero-step
+run. Continuing on the same CPU Frame keeps the reference cell and writes
+each multiple of the positive stride once. Use a single continuous run
+on CUDA. The MPI launcher cannot serialize this recorder.
 
 #### Rigid bodies at constant temperature
 
