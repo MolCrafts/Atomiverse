@@ -1,10 +1,9 @@
 /// @brief Eight soft-core states evaluated on 64 snapshots, eight from each source.
 /// atv_perf run --case sampling.mbar-reduced-cpu --threads 1 --repeats 1
 /// 50,653 atoms at reduced density 0.8, cutoff 2.5 sigma, skin 0.3 sigma.
-/// On an AMD EPYC 9655, alternate five warm runs each with OpenMM 8.6.1.dev-b399af4
-/// CPU CustomNonbondedForce, one thread per program. Best times for all 512 evaluations
-/// were 13.871160 s for native Evaluate and 24.125387 s for OpenMM. In a separate
-/// alternating series, Python reduced_potentials took 15.489570 s and OpenMM 25.685109 s.
+/// OpenMM Reference evaluates all targets in one CustomNonbondedForce. For independent
+/// weights w_k, the derivative of sum_j w_j U_j with respect to w_k gives U_k. Divide
+/// each derivative by R T_k to compare all reduced potentials at 1e-8 relative tolerance.
 #include "../core/perf.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -71,6 +70,8 @@ ATV_PERF_CASE(s, {"sampling.mbar-reduced-cpu",
                    "OpenMM 8.6.1.dev-b399af4 Reference CustomNonbondedForce, snapshot 0, lambda=0.15, U/(R*280 K)");
     s.check_oracle("snapshot_13", reduced[13].back(), -164030.10240064323, 0, 1e-8, "1",
                    "OpenMM 8.6.1.dev-b399af4 Reference CustomNonbondedForce, snapshot 13, lambda=1, U/(R*350 K)");
+    s.check_oracle("snapshot_25", reduced[25][6], -144358.65627272663, 0, 1e-8, "1",
+                   "OpenMM 8.6.1.dev-b399af4 Reference CustomNonbondedForce, snapshot 25, lambda=0.85, U/(R*340 K)");
     s.check_oracle("last", reduced.back().back(), -164101.530022812, 0, 1e-8, "1",
                    "OpenMM 8.6.1.dev-b399af4 Reference CustomNonbondedForce, snapshot 63, lambda=1, U/(R*350 K)");
 }
