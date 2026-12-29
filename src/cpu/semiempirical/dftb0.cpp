@@ -411,38 +411,38 @@ DFTB0::~DFTB0() = default;
 DFTB0::DFTB0(DFTB0&&) noexcept = default;
 DFTB0& DFTB0::operator=(DFTB0&&) noexcept = default;
 
-void DFTB0::prepare(const Frame& frame)
+void DFTB0::prepare_(const Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
         auto native = units::convert(frame, "electronic");
-        prepare(native);
+        prepare_(native);
         return;
     }
     if (!workspace_ || !workspace_->matches(frame))
         workspace_ = std::make_unique<Workspace>(frame);
 }
 
-void DFTB0::build(const BuildContext& ctx) { prepare(ctx.frame); }
+void DFTB0::build(const BuildContext& ctx) { prepare_(ctx.frame); }
 
-void DFTB0::evaluate(const Frame& frame, bool want_forces)
+void DFTB0::evaluate_(const Frame& frame, bool want_forces)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
         auto native = units::convert(frame, "electronic");
-        evaluate(native, want_forces);
+        evaluate_(native, want_forces);
         accept_results_(frame);
         return;
     }
     clear_results_();
-    prepare(frame);
+    prepare_(frame);
     workspace_->solve(frame, want_forces);
     set_energy_ev_(workspace_->energy);
     mutable_charges_() = workspace_->charges;
     accept_results_(frame);
 }
 
-void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const
+void DFTB0::publish_(Frame& frame, bool want_forces, bool accumulate) const
 {
     auto q = frame.span(kAtom_charge);
     auto fx = frame.span(kAtom_fx);
@@ -464,7 +464,7 @@ void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const
 
 ATV::electronic::EnergyResult DFTB0::calc_energy(const Frame& frame)
 {
-    evaluate(frame, false);
+    evaluate_(frame, false);
     return result_();
 }
 
@@ -476,8 +476,8 @@ ATV::electronic::EnergyResult DFTB0::calc_energy(Frame& frame)
         accept_results_(frame);
         return result_();
     }
-    evaluate(frame, false);
-    publish(frame, false, false);
+    evaluate_(frame, false);
+    publish_(frame, false, false);
     return result_();
 }
 
@@ -489,8 +489,8 @@ void DFTB0::calc_forces(Frame& frame)
         accept_results_(frame);
         return;
     }
-    evaluate(frame, true);
-    publish(frame, true, false);
+    evaluate_(frame, true);
+    publish_(frame, true, false);
 }
 
 void DFTB0::launch(const LaunchContext& ctx)
@@ -507,8 +507,8 @@ void DFTB0::launch(const LaunchContext& ctx)
         return;
     }
 
-    evaluate(ctx.frame, ctx.forces_requested);
-    publish(ctx.frame, ctx.forces_requested, true);
+    evaluate_(ctx.frame, ctx.forces_requested);
+    publish_(ctx.frame, ctx.forces_requested, true);
 }
 
 } // namespace ATV::cpu::semiempirical

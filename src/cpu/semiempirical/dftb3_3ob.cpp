@@ -221,12 +221,14 @@ struct DFTB3::Molecular
     }
 };
 
-void DFTB3::build(const BuildContext& ctx)
+void DFTB3::build(const BuildContext& ctx) { prepare_(ctx.frame, ctx.runtime.exec.runtime); }
+
+void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
     if (sk_set_ == DftbSkSet::ThreeOb)
-        workspace_ = std::make_shared<Molecular>(ctx.frame, ctx.runtime.exec.runtime, mix_beta(), boundary_);
+        workspace_ = std::make_shared<Molecular>(frame, host, mix_beta(), boundary_);
     if (workspace_ && workspace_->lattice)
-        workspace_->prepare_geometry(ctx.frame, *this);
+        workspace_->prepare_geometry(frame, *this);
 }
 
 void DFTB3::destroy(const DestroyContext& ctx)

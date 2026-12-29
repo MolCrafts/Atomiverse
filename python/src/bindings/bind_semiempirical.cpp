@@ -621,6 +621,9 @@ void bind_semiempirical(nb::module_& m)
     bind_engine.operator()<cpu::semiempirical::RM1>();
     bind_engine.operator()<cpu::semiempirical::MNDO>();
     bind_engine.operator()<cpu::semiempirical::PM3>();
+    bind_engine.operator()<cpu::semiempirical::DFTB0>();
     bind_engine.operator()<DFTB2>();
+    bind_engine.operator()<cpu::semiempirical::DFTB3>();
+    bind_engine.operator()<cpu::semiempirical::GFN0>();
 #endif
 }

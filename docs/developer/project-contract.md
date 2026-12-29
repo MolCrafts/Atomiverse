@@ -491,5 +491,6 @@ The order of work is in AGENTS.md, Architecture. Each method slice:
 - **Residual `int` step counters:** a nested loop takes its budget as `int`
   (`Driver::run_nested`, `run_nested_erased`, the PhaseBuilder budgets).
 - **Shapes of the electronic methods.** DFTB2 is itself a `Driver<scc::Phase>`; DFTB3, GFN1
-  and GFN2 use the helper `SccDriver` (`cpu/semiempirical/scc_method.h`). DFTB0, DFTB3 and
-  GFN0 are no `QmEvaluator`, so QM/MM cannot use them.
+  and GFN2 use the helper `SccDriver` (`cpu/semiempirical/scc_method.h`). No semiempirical
+  method takes external point charges (`as_embedding()` is null), so electrostatic QM/MM
+  needs a Gaussian method.

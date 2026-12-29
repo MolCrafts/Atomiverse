@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
@@ -64,7 +65,7 @@ namespace ATV::cpu::semiempirical
 ///   dftb3.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb3));
 /// @endcode
-class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
+class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
 {
   public:
     /// @brief DFTB3.
@@ -136,6 +137,13 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
     /// @throws std::runtime_error on SCC nonconvergence.
     void launch(const LaunchContext& ctx) override;
 
+    [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
+    /// @brief Prepare the 3ob storage with an SCC plan of its own: nothing stays
+    ///        attached to the Runtime of the coupling.
+    /// @param qm_ctx Build context with the private QM frame.
+    void prepare(const BuildContext& qm_ctx) override { prepare_(qm_ctx.frame, nullptr); }
+    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+
     /// @brief Last second-order SCC double-counting term \(E^{(2)}\) in the
     ///        units of last_energy().
     [[nodiscard]] double last_e2() const { return in_frame_units_(e2_); }
@@ -150,7 +158,8 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
   private:
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
-    void evaluate(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, Runtime* /*host*/);
+    void prepare_(Frame& frame, Runtime* host);
+    void evaluate_(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, Runtime* /*host*/);
     double molecular(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/);
     double e2_ = 0;
     double e3_ = 0;
