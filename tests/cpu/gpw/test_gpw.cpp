@@ -445,7 +445,7 @@ TEST(GpwDft, CalcEnergyWithOrbitalTransformationLeavesAStationaryExcitedState)
 }
 
 /// Triplet O2 in a minimal basis.
-GpwResult oxygen(bool transformation, double u_ev, const ATV::electronic::MonkhorstPack& k_points, int max_iter)
+static GpwResult oxygen(bool transformation, double u_ev, const ATV::electronic::MonkhorstPack& k_points, int max_iter)
 {
     using namespace ATV;
     cpu::Frame frame(2);
