@@ -137,3 +137,73 @@ def test_run_mixed_bodies(steps):
     xyz = np.column_stack([atoms[k] for k in "xyz"])
     for i, j in ((0, 1), (2, 3), (2, 4), (3, 4)):
         assert np.linalg.norm(xyz[i] - xyz[j]) == pytest.approx(np.linalg.norm(XYZ[i] - XYZ[j]), abs=1e-10)
+
+
+def test_run_reordered_chunks_with_subcycles():
+    # Same LAMMPS input and release as PINS, tparam 4 2 5, run 80.
+    frame = _frame()
+    atoms = frame["atoms"]
+    for key in ("tag", "body_id", "x", "y", "z", "vx", "vy", "vz"):
+        atoms.insert(key, np.asarray(atoms[key])[[4, 0, 2, 1, 3]])
+    rb = atv.md.integrator.RigidNVT(0.8, 0.05, 0.001, tchain=4, titer=2, order=5)
+    md = _driver(rb)
+    md.run(frame, 13)
+    md.run(frame, 67)
+    assert rb.body_ids == [7, 23]
+    assert frame.meta["energy"] == pytest.approx(-4.13239192165311, rel=1e-8)
+    assert rb.translational_energy == pytest.approx(0.5164867100098087, rel=1e-8)
+    assert rb.rotational_energy == pytest.approx(0.7382157999984504, rel=1e-8)
+    assert frame.meta["kinetic"] == pytest.approx(1.254702510008252, rel=1e-8)
+
+
+def test_run_initial_image_and_face_crossing():
+    frame = _frame()
+    atoms = frame["atoms"]
+    # Start the dimer across x=12, then drive the trailing atom over the face.
+    x = XYZ[:, 0] + 8.99995
+    atoms.insert("x", x % 12)
+    atoms.insert("ix", (x // 12).astype(np.int32))
+    for k in "yz":
+        atoms.insert("i" + k, np.zeros(5, dtype=np.int32))
+    rb = atv.md.integrator.RigidNVT(0.8, 0.05, 0.001)
+    md = _driver(rb)
+    md.run(frame, 8)
+    atoms = frame["atoms"]
+    continuous = np.asarray(atoms["x"]) + 12 * np.asarray(atoms["ix"])
+    np.testing.assert_allclose(continuous, np.array(PINS[8]["x"])[:, 0] + 8.99995, rtol=1e-8)
+    assert continuous[0] > 12
+    assert rb.rotational_energy == pytest.approx(PINS[8]["kr"], rel=1e-8)
+
+
+@pytest.mark.parametrize("field", ["body_id", "zero_id", "singleton", "mass"])
+def test_run_rejects_invalid_sites(field):
+    frame = _frame()
+    atoms = frame["atoms"]
+    if field == "body_id":
+        del atoms["body_id"]
+    elif field == "mass":
+        atoms.insert("mass", np.array([1.0, 1.0, 1.0, 0.0, 1.0]))
+    else:
+        atoms.insert("body_id", np.array([7, 7, 23, 23, 0 if field == "zero_id" else 8], dtype=np.uint64))
+    with pytest.raises(ValueError, match=r"body_id|mass|two sites"):
+        _driver(atv.md.integrator.RigidNVT(0.8, 0.05, 0.001)).run(frame, 1)
+
+
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("control", ["thermostat", "barostat", "deform"])
+def test_set_integrator_rejects_extra_controls(first, control):
+    driver = atv.md.MD(units="lj")
+    rigid = atv.md.integrator.RigidNVT(0.8, 0.05, 0.001)
+    install = {
+        "thermostat": lambda: driver.set_thermostat(atv.md.thermostat.NoseHoover(0.8, 0.05, 0.001)),
+        "barostat": lambda: driver.set_barostat(atv.md.barostat.BerendsenBarostat(0.0, 1.0, 0.001)),
+        "deform": lambda: driver.set_deform("erate", 0.1, 0.001),
+    }[control]
+    if first:
+        driver.set_integrator(rigid)
+        with pytest.raises(ValueError, match=r"thermostat|fixed box"):
+            install()
+    else:
+        install()
+        with pytest.raises(ValueError, match=r"thermostat|fixed box"):
+            driver.set_integrator(rigid)

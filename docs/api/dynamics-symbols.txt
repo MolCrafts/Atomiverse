@@ -46,6 +46,7 @@
 ::: ATV::cpu::md::FixSettle
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
+::: ATV::cpu::kAtomBodyId
 ::: ATV::cpu::kAtomGroupMask
 ::: ATV::cpu::md::FixSmdCvel
 ::: ATV::cpu::md::FixSpringSelf
@@ -59,6 +60,7 @@
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
+::: ATV::cpu::md::RigidNVT
 ::: ATV::cpu::md::VelocityVerlet
 ::: ATV::cpu::md::VirtualSites
 ::: ATV::cpu::md::VirtualSites::Place

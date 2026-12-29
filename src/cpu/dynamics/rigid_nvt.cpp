@@ -154,6 +154,7 @@ void RigidNVT::build(const BuildContext& ctx)
         throw std::invalid_argument("RigidNVT cannot be combined with additional constraints");
     state_ = std::move(prepared_);
     source_ = nullptr;
+    partials_.resize((state_.bodies.size() + kBodiesPerBlock - 1) / kBodiesPerBlock);
     for (auto& links : chains_)
         links.assign(length_, Link{0, -1 / (tau_ * tau_), 0});
     update_<Stage::project>(ctx);
@@ -226,79 +227,92 @@ void RigidNVT::update_(const BuildContext& ctx)
     const ImageInt* images = std::as_const(frame).span(kAtom_image);
     const int count = static_cast<int>(state_.bodies.size());
     const int team = device::team_for(count, 256);
-    double kt = 0, kr = 0;
-#pragma omp parallel for if (team > 1) num_threads(team) schedule(static) reduction(+ : kt, kr)
-    for (int i = 0; i < count; ++i)
+    // Fixed blocks give the same summation order regardless of the team size.
+    const int blocks = static_cast<int>(partials_.size());
+#pragma omp parallel for if (team > 1) num_threads(team) schedule(static)
+    for (int block = 0; block < blocks; ++block)
     {
-        auto& b = state_.bodies[i];
-        Vec3 linear = Vec3::zeros(), angular = Vec3::zeros();
-        for (int j = b.begin; j < b.end; ++j)
+        double kt = 0, kr = 0;
+        const int end = std::min(count, (block + 1) * kBodiesPerBlock);
+        for (int i = block * kBodiesPerBlock; i < end; ++i)
         {
-            const auto& m = state_.members[j];
-            const int r = m.row;
-            Vec3 value;
-            if constexpr (stage == Stage::project)
-                value = Vec3{vx[r], vy[r], vz[r]} * mass[r];
-            else
-                value = {fx[r], fy[r], fz[r]};
-            linear = linear + value;
-            angular = angular + m.arm.cross(value);
-        }
-        auto& axes = b.axis;
-        if constexpr (stage == Stage::project)
-        {
-            b.velocity = linear / b.mass;
-            b.momentum = angular;
-        }
-        else if constexpr (stage == Stage::initial)
-        {
-            b.velocity = (b.velocity + linear * (impulse / b.mass)) * trans;
-            b.center = b.center + b.velocity * dt_;
-            b.momentum = (b.momentum + angular * impulse) * rot;
-            const auto turn = [&](int k, double delta) {
-                if (b.inverse[k] == 0)
-                    return;
-                const double angle = delta * b.inverse[k] * b.momentum.dot(axes[k]);
-                const double c = std::cos(angle), s = std::sin(angle);
-                auto& a = axes[(k + 1) % 3];
-                auto& d = axes[(k + 2) % 3];
-                const Vec3 next = a * c + d * s;
-                d = d * c - a * s;
-                a = next;
-            };
-            turn(2, 0.5 * dt_);
-            turn(1, 0.5 * dt_);
-            turn(0, dt_);
-            turn(1, 0.5 * dt_);
-            turn(2, 0.5 * dt_);
-        }
-        else
-        {
-            b.velocity = b.velocity * trans + linear * (impulse / b.mass);
-            b.momentum = b.momentum * rot + angular * impulse;
-        }
-        b.omega = Vec3::zeros();
-        for (int k = 0; k < 3; ++k)
-            b.omega = b.omega + axes[k] * (b.inverse[k] * b.momentum.dot(axes[k]));
-        kt += b.mass * b.velocity.norm_squared();
-        kr += b.momentum.dot(b.omega);
-        for (int j = b.begin; j < b.end; ++j)
-        {
-            auto& m = state_.members[j];
-            const int r = m.row;
-            if constexpr (stage == Stage::initial)
+            auto& b = state_.bodies[i];
+            Vec3 linear = Vec3::zeros(), angular = Vec3::zeros();
+            for (int j = b.begin; j < b.end; ++j)
             {
-                m.arm = axes[0] * m.local[0] + axes[1] * m.local[1] + axes[2] * m.local[2];
-                const auto pos = b.center + m.arm - cpu::internal::image_offset(frame.box, images, r);
-                x[r] = pos[0];
-                y[r] = pos[1];
-                z[r] = pos[2];
+                const auto& m = state_.members[j];
+                const int r = m.row;
+                Vec3 value;
+                if constexpr (stage == Stage::project)
+                    value = Vec3{vx[r], vy[r], vz[r]} * mass[r];
+                else
+                    value = {fx[r], fy[r], fz[r]};
+                linear = linear + value;
+                angular = angular + m.arm.cross(value);
             }
-            const auto v = b.velocity + b.omega.cross(m.arm);
-            vx[r] = v[0];
-            vy[r] = v[1];
-            vz[r] = v[2];
+            auto& axes = b.axis;
+            if constexpr (stage == Stage::project)
+            {
+                b.velocity = linear / b.mass;
+                b.momentum = angular;
+            }
+            else if constexpr (stage == Stage::initial)
+            {
+                b.velocity = (b.velocity + linear * (impulse / b.mass)) * trans;
+                b.center = b.center + b.velocity * dt_;
+                b.momentum = (b.momentum + angular * impulse) * rot;
+                const auto turn = [&](int k, double delta) {
+                    if (b.inverse[k] == 0)
+                        return;
+                    const double angle = delta * b.inverse[k] * b.momentum.dot(axes[k]);
+                    const double c = std::cos(angle), s = std::sin(angle);
+                    auto& a = axes[(k + 1) % 3];
+                    auto& d = axes[(k + 2) % 3];
+                    const Vec3 next = a * c + d * s;
+                    d = d * c - a * s;
+                    a = next;
+                };
+                turn(2, 0.5 * dt_);
+                turn(1, 0.5 * dt_);
+                turn(0, dt_);
+                turn(1, 0.5 * dt_);
+                turn(2, 0.5 * dt_);
+            }
+            else
+            {
+                b.velocity = b.velocity * trans + linear * (impulse / b.mass);
+                b.momentum = b.momentum * rot + angular * impulse;
+            }
+            b.omega = Vec3::zeros();
+            for (int k = 0; k < 3; ++k)
+                b.omega = b.omega + axes[k] * (b.inverse[k] * b.momentum.dot(axes[k]));
+            kt += b.mass * b.velocity.norm_squared();
+            kr += b.momentum.dot(b.omega);
+            for (int j = b.begin; j < b.end; ++j)
+            {
+                auto& m = state_.members[j];
+                const int r = m.row;
+                if constexpr (stage == Stage::initial)
+                {
+                    m.arm = axes[0] * m.local[0] + axes[1] * m.local[1] + axes[2] * m.local[2];
+                    const auto pos = b.center + m.arm - cpu::internal::image_offset(frame.box, images, r);
+                    x[r] = pos[0];
+                    y[r] = pos[1];
+                    z[r] = pos[2];
+                }
+                const auto v = b.velocity + b.omega.cross(m.arm);
+                vx[r] = v[0];
+                vy[r] = v[1];
+                vz[r] = v[2];
+            }
         }
+        partials_[block] = {kt, kr};
+    }
+    double kt = 0, kr = 0;
+    for (const auto& part : partials_)
+    {
+        kt += part[0];
+        kr += part[1];
     }
     kt = units.kinetic_energy(kt);
     kr = units.kinetic_energy(kr);

@@ -104,6 +104,8 @@ class RigidNVT final : public Integrator, public TimestepProvider, public Constr
     int length_, iterations_, order_;
     std::array<double, 5> stages_{};
     std::array<std::vector<Link>, 2> chains_;
+    static constexpr int kBodiesPerBlock = 128;
+    std::vector<std::array<double, 2>> partials_;
     std::array<double, 2> kinetic_{};
     double temperature_ = 0;
     Geometry state_;
