@@ -216,3 +216,4 @@ scf.wb97m-triplet,dft/ωb97m-v-ωb97m-no-vv10
 montecarlo.identity-exchange,sampling/atom-identity-exchange
 path.periodic-dihedral-hills,sampling/well-tempered-metad-1d
 path.periodic-dihedral-umbrella,sampling/umbrella-dihedral
+pw.dfpt,dft/dfpt

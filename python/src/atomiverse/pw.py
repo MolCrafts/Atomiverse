@@ -86,10 +86,17 @@ without dispersion. On ``PWResult``, ``paw_terms_ha`` holds signed Hartree AE,
 Hartree PS, XC AE and XC PS terms. Their sum is ``paw_energy_ha``. Forces,
 stress and frozen-Hamiltonian analyses are unavailable for PAW.
 
-Gamma phonons also exclude NLCC. Use ``DfptPhonon().compute(pw, frame)``
+Phonons exclude NLCC and Grimme D2. Use ``phonon = DfptPhonon()`` and
+``phonon.set_q((0.13, 0.21, 0.0))`` for fractional reciprocal coordinates
+(default Gamma). Call ``phonon.compute(pw, frame)``
 for signed frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
-Choose fixed occupations or restricted ``gaussian`` or ``methfessel_paxton``
-(order 1) and converge ``set_extra_bands`` at the chosen width in Ry.
+Direct finite q requires LDA. GGA requires Gamma or a folded supercell.
+Each supercell image retains the primitive ``atoms.pw_species`` slots.
+For a supercell of N copies, set the grid and mesh for that cell and use
+fixed multiplicity ``1 + N * (primitive_multiplicity - 1)``. Restore primitive
+settings for direct q. Finite q requires fixed occupations. Gamma (all
+components below 1e-14 in magnitude) also accepts restricted ``gaussian``
+or ``methfessel_paxton`` (order 1). Converge ``set_extra_bands`` at the chosen width in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``calc_energy`` preserves force columns;

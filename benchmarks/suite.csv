@@ -74,7 +74,6 @@ multiscale.qmmm-mechanical,multiscale/mechanical-embedding,OpenMM,
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,
 pw.blyp-stress,dft/pw-blyp-rks-and-uks-fermi-dirac-stress,Quantum ESPRESSO,
 pw.d2,dft/periodic-dispersion,Quantum ESPRESSO,
-pw.dfpt,dft/dfpt,Quantum ESPRESSO,
 pw.empty-minority-bands,dft/pw-post-force-collinear-minority-eigenvalues-and-occupations,Quantum ESPRESSO,
 pw.empty-minority-forces,dft/pw-signed-mp1-forces-from-an-empty-minority-seed,Quantum ESPRESSO,
 pw.empty-minority-mesh,dft/pw-pbe-fixed-empty-spin-mesh-energy-and-forces,Quantum ESPRESSO,
@@ -247,3 +246,4 @@ scf.dmet,multiscale/fde-dmet-pbe-embedding,PySCF,--size 92 --threads 1
 scf.wb97m-point,dft/ωb97m-v-ωb97m-no-vv10,PySCF,--size 4096 --threads 1
 path.periodic-dihedral-hills,sampling/well-tempered-metad-1d,OpenMM,--threads 1
 path.periodic-dihedral-umbrella,sampling/umbrella-dihedral,OpenMM,--threads 1
+pw.dfpt,dft/dfpt,Quantum ESPRESSO,--threads 1
