@@ -25,9 +25,9 @@
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
+#include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
-#include "atomiverse/cpu/scf/rys_eri.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -342,94 +342,91 @@ CorrelationBlocks restricted_correlation(const xt::xtensor<double, 4>& t2)
     return {std::move(doo), std::move(dvv)};
 }
 
-/// Visit both bra orientations and only one of each equivalent ket.
-/// Each worker owns the entire derivative slice for its atom.
-template <class Accumulate>
-void contract_derivatives(const IntegralView& pack, int natm, Accumulate accumulate)
+/// Exchange averaged over the two ket orders, for symmetric AO densities.
+double exchange(const RealMatrix& P, const RealMatrix& D, int p, int q, int r, int s)
 {
-    const ShellBlockPairList bpl{pack, /*thr=*/1e-14};
-    // A first-centre derivative needs each orientation of the bra.
-    std::vector<std::vector<std::pair<int, int>>> bras(natm);
-    for (const auto& pair : bpl.pairs)
+    return 0.5 * (P(p, s) * D(q, r) + P(q, r) * D(p, s) + P(p, r) * D(q, s) + P(q, s) * D(p, r));
+}
+
+/// Contract the relaxed two-particle density directly, after the Z solve.
+/// Averaging the first-centre formula over the eight ERI permutations
+/// gives each centre 1/4 of the ket-averaged weight. Translation fixes
+/// the fourth derivative. O(n^4) work, one quartet per worker in scratch.
+template <class Weight>
+void contract_derivatives(const IntegralView& pack, xt::xtensor<double, 2>& de, Weight weight)
+{
+    const ShellBlockPairList list{pack, 1e-14};
+    const int pairs = static_cast<int>(list.pairs.size());
+    const int size = static_cast<int>(de.size());
+    double* grad = de.data();
+#pragma omp parallel reduction(+ : grad[ : size])
     {
-        const auto add = [&](int i, int j) {
-            const int atom = pack.shell_atom[bpl.blocks[i].ao_start];
-            bras[atom].emplace_back(i, j);
-        };
-        add(pair.si, pair.sj);
-        if (pair.si != pair.sj)
-            add(pair.sj, pair.si);
-    }
-    // Each atom owns one independent derivative slice of de and vhf1.
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-    for (int A = 0; A < natm; ++A)
-    {
+        std::vector<double> weights;
         std::vector<double> deriv;
-        for (const auto& [bi, bj] : bras[A])
+#pragma omp for schedule(static, 1)
+        for (int left = 0; left < pairs; ++left)
         {
-            const auto& BA = bpl.blocks[bi];
-            const auto& BB = bpl.blocks[bj];
-            for (const auto& ket : bpl.pairs)
+            const auto& bra = list.pairs[left];
+            const auto& A = list.blocks[bra.si];
+            const auto& B = list.blocks[bra.sj];
+            const int ia = pack.shell_atom[A.ao_start];
+            const int ib = pack.shell_atom[B.ao_start];
+            for (int right = 0; right <= left; ++right)
             {
-                const auto& BC = bpl.blocks[ket.si];
-                const auto& BD = bpl.blocks[ket.sj];
-                const int na = BA.n_cart;
-                const int nb = BB.n_cart;
-                const int nc = BC.n_cart;
-                const int nd = BD.n_cart;
-                const int block_n = na * nb * nc * nd;
-                deriv.assign(std::size_t{3} * block_n, 0.);
-                native::rys_eri_block_deriv(BA, BB, BC, BD,
-                                            /*deriv_center=*/0, deriv.data());
-                for (int ia = 0; ia < na; ++ia)
+                const auto& ket = list.pairs[right];
+                const auto& C = list.blocks[ket.si];
+                const auto& D = list.blocks[ket.sj];
+                const int ic = pack.shell_atom[C.ao_start];
+                const int id = pack.shell_atom[D.ao_start];
+                if (ia == ib && ia == ic && ia == id)
+                    continue;
+
+                // Equal blocks already enumerate all their AO orders.
+                const double scale =
+                    (bra.si == bra.sj ? 1 : 2) * (ket.si == ket.sj ? 1 : 2) * (left == right ? 1 : 2) / 4.;
+                const int stride = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
+                weights.resize(stride);
+                double peak = 0.;
+                for (int ij = 0; ij < A.n_cart * B.n_cart; ++ij)
                 {
-                    const int p = BA.ao_start + ia;
-                    for (int ib = 0; ib < nb; ++ib)
+                    const int p = A.ao_start + ij / B.n_cart;
+                    const int q = B.ao_start + ij % B.n_cart;
+                    for (int kl = 0; kl < C.n_cart * D.n_cart; ++kl)
                     {
-                        const int q = BB.ao_start + ib;
-                        for (int ic = 0; ic < nc; ++ic)
-                        {
-                            const int r = BC.ao_start + ic;
-                            for (int id = 0; id < nd; ++id)
-                            {
-                                const int s = BD.ao_start + id;
-                                const int ao = ((ia * nb + ib) * nc + ic) * nd + id;
-                                accumulate(A, deriv, p, q, r, s, ao, block_n);
-                                if (ket.si != ket.sj)
-                                    accumulate(A, deriv, p, q, s, r, ao, block_n);
-                            }
-                        }
+                        const int r = C.ao_start + kl / D.n_cart;
+                        const int s = D.ao_start + kl % D.n_cart;
+                        const double w = scale * weight(p, q, r, s);
+                        weights[ij * C.n_cart * D.n_cart + kl] = w;
+                        peak = std::max(peak, std::abs(w));
                     }
+                }
+                // Density-weighted Schwarz estimate, with guard digits for
+                // the angular raise and subsequent nuclear differences.
+                if (peak * bra.schwarz * ket.schwarz < 1e-18)
+                    continue;
+                deriv.assign(std::size_t{9} * stride, 0.);
+                native::internal::rys_eri_block_deriv_abc(A, B, C, D, deriv.data(),
+                                                          deriv.data() + std::ptrdiff_t{3} * stride,
+                                                          deriv.data() + std::ptrdiff_t{6} * stride);
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    double da = 0.;
+                    double db = 0.;
+                    double dc = 0.;
+                    for (int k = 0; k < stride; ++k)
+                    {
+                        da += weights[k] * deriv[axis * stride + k];
+                        db += weights[k] * deriv[(axis + 3) * stride + k];
+                        dc += weights[k] * deriv[(axis + 6) * stride + k];
+                    }
+                    grad[3 * ia + axis] += da;
+                    grad[3 * ib + axis] += db;
+                    grad[3 * ic + axis] += dc;
+                    grad[3 * id + axis] -= da + db + dc;
                 }
             }
         }
     }
-}
-
-/// First-index integral derivatives: adds the non-separable 2-RDM part to `de`
-/// and returns the reference Fock skeletons [atom, axis, μ, ν].
-xt::xtensor<double, 4> restricted_skeletons(const IntegralView& pack, const xt::xtensor<double, 4>& Gamma,
-                                            const RealMatrix& P_hf, xt::xtensor<double, 2>& de)
-{
-    const int n = static_cast<int>(P_hf.shape(0));
-    const int natm = static_cast<int>(de.shape(0));
-    xt::xtensor<double, 4> vhf1 = xt::zeros<double>({natm, 3, n, n});
-    contract_derivatives(pack, natm,
-                         [&](int A, const std::vector<double>& deriv, int p, int q, int r, int s, int ao, int stride) {
-                             for (int ax = 0; ax < 3; ++ax)
-                             {
-                                 // The integral derivative has the opposite sign to d/dA.
-                                 const double der = -deriv[ax * stride + ao];
-                                 de(A, ax) -= 2 * der * Gamma(p, q, r, s);
-                                 vhf1(A, ax, r, s) += der * P_hf(p, q);
-                                 vhf1(A, ax, r, q) -= 0.5 * der * P_hf(p, s);
-                                 vhf1(A, ax, p, q) += der * P_hf(r, s);
-                                 vhf1(A, ax, p, s) -= 0.5 * der * P_hf(q, r);
-                             }
-                         });
-    return vhf1;
 }
 
 } // namespace
@@ -485,7 +482,6 @@ GradientResult mp2_analytic_forces(const Frame& frame, const internal::IntegralV
     xt::xtensor<double, 2> de = xt::zeros<double>({natm, 3});
     const RealMatrix P_hf = det.density_total();
 
-    const xt::xtensor<double, 4> vhf1 = restricted_skeletons(pack, Gamma, P_hf, de);
     const IntegralDerivPack dpack{pack};
 
     RealMatrix dm1mo = unrelaxed_density(blocks.oo, blocks.vv, 1.0);
@@ -517,14 +513,16 @@ GradientResult mp2_analytic_forces(const Frame& frame, const internal::IntegralV
     const RealMatrix vhf_s1occ = xt::linalg::dot(P_occ, xt::linalg::dot(g_dm1, P_occ));
     const RealMatrix dm1p = P_hf + dm1_ao * 2.0;
     const RealMatrix dm1_tot = P_hf + dm1_ao;
+    contract_derivatives(pack, de, [&](int p, int q, int r, int s) {
+        return 2 * Gamma(p, q, r, s) + P_hf(p, q) * dm1p(r, s) + P_hf(r, s) * dm1p(p, q) -
+               0.5 * exchange(P_hf, dm1p, p, q, r, s);
+    });
 
     for (int A = 0; A < natm; ++A)
     {
         for (int d = 0; d < 3; ++d)
         {
             add_one_electron(dpack, A, d, im1, dm1_tot, zeta, vhf_s1occ, de(A, d));
-            const RealMatrix v1 = xt::view(vhf1, A, d, xt::all(), xt::all());
-            de(A, d) -= xt::sum(v1 * dm1p)();
             de(A, d) += dpack.dV_nuc(A, d);
         }
     }
@@ -708,37 +706,6 @@ CorrelationBlocks spin_correlation(const xt::xtensor<double, 4>& same, const xt:
     return {std::move(oo), std::move(vv)};
 }
 
-/// As `restricted_skeletons`, for two spins: [atom, spin, axis, μ, ν].
-xt::xtensor<double, 5> unrestricted_skeletons(const IntegralView& pack, const xt::xtensor<double, 4>& gamma_a,
-                                              const xt::xtensor<double, 4>& gamma_b, const RealMatrix& P_a,
-                                              const RealMatrix& P_b, xt::xtensor<double, 2>& de)
-{
-    const RealMatrix P = P_a + P_b;
-    const int n = static_cast<int>(P.shape(0));
-    const int natm = static_cast<int>(de.shape(0));
-    xt::xtensor<double, 5> vhf1 = xt::zeros<double>({natm, 2, 3, n, n});
-    contract_derivatives(pack, natm,
-                         [&](int A, const std::vector<double>& deriv, int p, int q, int r, int s, int ao, int stride) {
-                             for (int ax = 0; ax < 3; ++ax)
-                             {
-                                 // The integral derivative has the opposite sign to d/dA.
-                                 const double der = -deriv[ax * stride + ao];
-                                 de(A, ax) -= 2.0 * der * gamma_a(p, q, r, s);
-                                 de(A, ax) -= 2.0 * der * gamma_b(p, q, r, s);
-                                 // J from the total density, −K from the density of the spin.
-                                 vhf1(A, 0, ax, r, s) += der * P(p, q);
-                                 vhf1(A, 1, ax, r, s) += der * P(p, q);
-                                 vhf1(A, 0, ax, r, q) -= der * P_a(p, s);
-                                 vhf1(A, 1, ax, r, q) -= der * P_b(p, s);
-                                 vhf1(A, 0, ax, p, q) += der * P(r, s);
-                                 vhf1(A, 1, ax, p, q) += der * P(r, s);
-                                 vhf1(A, 0, ax, p, s) -= der * P_a(q, r);
-                                 vhf1(A, 1, ax, p, s) -= der * P_b(q, r);
-                             }
-                         });
-    return vhf1;
-}
-
 /// Same-spin block of the unrestricted (A+B) with its rotations from `offset` on.
 void same_spin_hessian(const xt::xtensor<double, 4>& eri, const SpinOrbitals& o, int offset, RealMatrix& H)
 {
@@ -853,7 +820,6 @@ GradientResult ump2_analytic_forces(const Frame& frame, const internal::Integral
     xt::xtensor<double, 2> de = xt::zeros<double>({natm, 3});
     const RealMatrix P_hf_a = det.density(Spin::alpha);
     const RealMatrix P_hf_b = det.density(Spin::beta);
-    const auto vhf1 = unrestricted_skeletons(pack, gamma_a, gamma_b, P_hf_a, P_hf_b, de);
     const IntegralDerivPack dpack{pack};
 
     RealMatrix dm1a = unrelaxed_density(blocks_a.oo, blocks_a.vv, 0.5);
@@ -898,17 +864,20 @@ GradientResult ump2_analytic_forces(const Frame& frame, const internal::Integral
                                         xt::linalg::dot(P_occ_b, xt::linalg::dot(Gb, P_occ_b)));
     const RealMatrix dm1pa = P_hf_a + dm1_ao_a * 2.0;
     const RealMatrix dm1pb = P_hf_b + dm1_ao_b * 2.0;
-    const RealMatrix dm1_tot = P_hf_a + P_hf_b + dm1_ao_a + dm1_ao_b;
+    const RealMatrix P = P_hf_a + P_hf_b;
+    const RealMatrix dm1_tot = P + dm1_ao_a + dm1_ao_b;
+    const RealMatrix dm1p = dm1pa + dm1pb;
+    contract_derivatives(pack, de, [&](int p, int q, int r, int s) {
+        // Only the spin sum of Gamma is symmetric under bra-ket exchange.
+        return 2 * (gamma_a(p, q, r, s) + gamma_b(p, q, r, s)) + P(p, q) * dm1p(r, s) + P(r, s) * dm1p(p, q) -
+               exchange(P_hf_a, dm1pa, p, q, r, s) - exchange(P_hf_b, dm1pb, p, q, r, s);
+    });
 
     for (int A = 0; A < natm; ++A)
     {
         for (int d = 0; d < 3; ++d)
         {
-            const RealMatrix v1a = xt::view(vhf1, A, 0, d, xt::all(), xt::all());
-            const RealMatrix v1b = xt::view(vhf1, A, 1, d, xt::all(), xt::all());
             add_one_electron(dpack, A, d, im1, dm1_tot, zeta, vhf_s1occ, de(A, d));
-            de(A, d) -= xt::sum(v1a * dm1pa)();
-            de(A, d) -= xt::sum(v1b * dm1pb)();
             de(A, d) += dpack.dV_nuc(A, d);
         }
     }
