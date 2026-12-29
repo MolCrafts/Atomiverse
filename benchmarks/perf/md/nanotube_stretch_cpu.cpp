@@ -1,8 +1,4 @@
 /// @brief Four-site nanotube chains at liquid density (sigma/16 Å)^3 = 0.80.
-// atv_perf run --case md.nanotube-stretch-cpu --size 36 --threads 1 --steps 100
-// Same 46,656 sites through Python MD.run(frame, 100) and LAMMPS 22 Jul 2025 Update 4
-// run 100 pre no post no after run 0, energy and virial every step. AMD EPYC 9655,
-// one thread each, best of five alternating runs after warm-up: 0.4060 s and 1.0951 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
