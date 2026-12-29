@@ -37,6 +37,7 @@
 #include "atomiverse/cpu/bias/abf.h"
 #include "atomiverse/cpu/bias/metadynamics.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/bias/opes_1d.h"
 #endif
 
 #ifdef ATV_HAS_POTENTIALS
@@ -69,7 +70,8 @@ void check_adaptive_biases(const Plan<cpu::Component>& plan)
                     throw std::invalid_argument("ABF: register once in MD post_force");
                 has_abf = true;
             }
-            else if (dynamic_cast<const bias::Metadynamics1D*>(term) || dynamic_cast<const bias::Metadynamics*>(term))
+            else if (dynamic_cast<const bias::Metadynamics1D*>(term) || dynamic_cast<const bias::Metadynamics*>(term) ||
+                     dynamic_cast<const bias::OPES1D*>(term))
             {
                 other_adaptive = true;
             }

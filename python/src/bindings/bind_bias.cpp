@@ -2,6 +2,7 @@
 #include <new>
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/vector.h>
 
 #include "bind_modules.h"
 #include "frame_guards.h"
@@ -9,13 +10,13 @@
 
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/bias/abf.h"
-#include <nanobind/stl/vector.h>
 #endif
 #include "atomiverse/cpu/bias/angle_cv.h"
 #include "atomiverse/cpu/bias/dihedral_cv.h"
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/harmonic_bias.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/bias/opes_1d.h"
 #include "atomiverse/cpu/bias/rmsd_cv.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 
@@ -97,7 +98,15 @@ void bind_bias(nb::module_& m)
         "starting at pace + 1. Use run energy for height, CV units for sigma "
         "and kelvin for temperature. Set bias_factor=1 for constant heights. "
         "For RMSD use whole tagged coordinates and sigma in angstroms with an angstrom run style.");
+    auto opes = nb::class_<OPES1D, ATV::cpu::Component>(
+        m, "OPES1D",
+        "Fixed-width OPES in top-level single-rank Verlet MD. Copy cv and deposit on production "
+        "calls 1 + pace, 1 + 2*pace, ... . Use positive sigma in CV units, temperature in run units, "
+        "barrier in run energy units and bias_factor > 1. Torsion differences are unwrapped. "
+        "For RMSD use whole coordinates in angstroms.");
     auto bind_cv = [&]<class CV> {
+        opes.def("__init__", &init_bias<OPES1D, CV, double, double, double, double, ATV::BigInt>, "cv"_a, "sigma"_a,
+                 "temperature"_a, "barrier"_a, "bias_factor"_a = 10.0, "pace"_a = 10);
         meta.def("__init__", &init_bias<Metadynamics1D, CV, double, double, double, double, int>, "cv"_a, "height"_a,
                  "sigma"_a, "temperature"_a, "bias_factor"_a = 10.0, "pace"_a = 10);
     };
@@ -105,6 +114,15 @@ void bind_bias(nb::module_& m)
     bind_cv.operator()<AngleCV>();
     bind_cv.operator()<DihedralCV>();
     bind_cv.operator()<RmsdCV>();
+    opes.def("n_kernels", &OPES1D::n_kernels, "Return the number of deposited kernels.")
+        .def("centers", &OPES1D::centers, "Copy the kernel centers in CV units.")
+        .def("weights", &OPES1D::weights, "Copy the dimensionless deposition weights.")
+        .def("weight_sum", &OPES1D::weight_sum, "Return the total kernel weight.")
+        .def("normalization", &OPES1D::normalization, "Return Z in inverse CV units, zero before deposition.")
+        .def("last_cv", &OPES1D::last_cv, "Return the last coordinate in CV units.")
+        .def("last_bias_energy", &OPES1D::last_bias_energy, "Return the updated bias in run energy units.")
+        .def("last_bias_gradient", &OPES1D::last_bias_gradient, "Return dV/ds in run energy per CV unit.")
+        .def_prop_ro("device", [](const OPES1D&) { return "cpu"; });
     meta.def("n_hills", &Metadynamics1D::n_hills, "Return the number of hills since the last build.")
         .def("last_cv", &Metadynamics1D::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &Metadynamics1D::last_bias_energy,

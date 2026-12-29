@@ -281,6 +281,25 @@ def _start(frame, *evaluators, units="metal", observers=()):
     driver.run(frame, 0)
 
 
+def _opes_1d(frame, want):
+    """Freeze the same two unequal kernels for every displacement and strain."""
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    bias = atv.bias.OPES1D(atv.bias.DistanceCV(1, 2), 0.5, 1, 4, bias_factor=5, pace=1)
+    driver.set_evaluator(bias)
+    xyz = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+    reference = three_atoms().xyz
+    for radius, steps in ((2, 2), (2.5, 1)):
+        reference[0] = reference[1] - [radius, 0, 0]
+        for axis, column in zip("xyz", reference.T, strict=True):
+            frame["atoms"].insert(axis, column.copy())
+        driver.run(frame, steps)
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        frame["atoms"].insert(axis, column.copy())
+    driver.run(frame, 0)
+    assert bias.centers() == [2, 2.5]
+
+
 def _rmsd_metadynamics(frame, want):
     """Hold the same reference and one hill fixed under every displacement and strain."""
     system = argon(3)
@@ -544,6 +563,7 @@ METHODS = [
     Method("born-solvent-gbn", polar_water, classical(12.0, lambda: atv.potentials.GbN([1.5, 1.2], [0.85, 0.85])), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
+    Method("opes-1d", three_atoms, _opes_1d, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("rmsd-metadynamics", lambda: argon(3), _rmsd_metadynamics, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("abf", polar_water, _abf, frozenset({SYMMETRY}), ("ATV_BUILD_MD", "ATV_BUILD_PATH")),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),

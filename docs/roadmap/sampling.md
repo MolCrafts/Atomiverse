@@ -40,7 +40,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |
 | H-REMD (λ ladder) | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |
-| Multi-walker / OPES / ABF | ◐ | ○ | Single-rank distance ABF with analytic harmonic and free pair pins. Multi-walker and OPES remain open. [evidence](../../tests/cpu/bias/test_abf.cpp) |
+| Multi-walker / OPES / ABF | ◐ | ○ | Single-rank distance ABF with analytic harmonic and free pair pins. Multi-walker and OPES remain open. [evidence](../../tests/cpu/bias/test_abf.cpp) Single-rank distance ABF and fixed-width one-dimensional OPES have analytic pins. Multi-walker sampling remains open. [evidence](../../python/tests/test_opes_1d.py) |
 
 ## 3. Free energy
 

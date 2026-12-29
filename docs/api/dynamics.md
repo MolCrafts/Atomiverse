@@ -240,6 +240,15 @@ with `md.set_evaluator(bias)`. In C++ borrow it with
 See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
 for the sign convention, units and sampling window.
 
+## Fixed-width OPES
+
+Attach `atv.bias.OPES1D(cv, sigma, temperature, barrier, bias_factor=10, pace=10)`
+to top-level single-rank Verlet MD. Use positive width in CV units, positive run
+temperature, positive barrier in run energy units and a bias factor above one.
+The first kernel appears on production call `pace + 1`. Subsequent deposits occur
+every `pace` calls. Read `last_bias_energy()` and `last_bias_gradient()` after
+a run for the updated energy and slope in energy per CV unit.
+
 ## Aligned RMSD biases
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
