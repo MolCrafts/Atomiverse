@@ -33,6 +33,7 @@ component.kspace.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,
 component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,
 component.optimizer.steepest-descent,optimization/steepest-descent,OpenMM,
 component.pair.coul-dsf,force-fields/damped-shifted-force-coulomb,LAMMPS,
+component.pair.dispersion-d3,force-fields/classical-two-body-d3-dispersion-pbe,LAMMPS,--threads 1
 component.pair.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6,LAMMPS,--size 36 --steps 50 --threads 1
 component.pair.lj-expand,force-fields/expanded-lennard-jones-lj-expand,LAMMPS,
 component.pair.mie-cut,force-fields/mie-mie-cut,LAMMPS,

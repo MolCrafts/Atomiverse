@@ -34,6 +34,7 @@ potentials.born-solvent-obc1,multiscale/obc-i-generalized-born-with-ace
 potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
+potentials.dispersion-d3,force-fields/classical-two-body-d3-dispersion-pbe
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
 potentials.electrode-finite-field,electrodes/finite-field-single-electrode

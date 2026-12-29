@@ -157,3 +157,87 @@ def test_run_pbe(case, damping, reverse):
     f = np.column_stack([atoms["f" + axis] for axis in "xyz"])
     np.testing.assert_allclose(f[np.argsort(atoms["tag"])], forces, rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
+
+
+def test_constructor_read_only_defaults():
+    term = atv.potentials.DispersionD3()
+    assert (term.damping, term.functional, term.cutoff, term.cn_cutoff, term.device) == ("bj", "pbe", 12.0, 6.0, "cpu")
+    with pytest.raises(AttributeError):
+        term.cutoff = 8.0
+
+
+@pytest.mark.parametrize("damping", ["zero", "bj", "zerom", "bjm"])
+@pytest.mark.parametrize("distance", [9.0, 10.0])
+def test_run_hard_cutoff(damping, distance):
+    frame = _frame([[6, 1, 2, 3], [8, 1 + distance, 2, 3]])
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(9.0, 0.5))
+    driver.set_evaluator(atv.potentials.DispersionD3(damping, cutoff=9.0))
+    driver.run(frame)
+    assert frame.meta["energy"] == frame.meta["energy_pair"] == 0
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], 0)
+    np.testing.assert_array_equal(frame.meta["stress"], 0)
+
+
+def test_md_retains_evaluator_with_short_coordination_cutoff():
+    # Same axis deck and BJ fit, changing only the CN cutoff to 1.25 A.
+    frame = _frame(AXIS)
+    driver = atv.md.MD(units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(9.0, 0.5))
+    driver.set_evaluator(atv.potentials.DispersionD3(cutoff=9.0, cn_cutoff=1.25))
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+    driver.run(frame, 0)
+    np.testing.assert_allclose(frame.meta["energy_pair"], -0.01315946864909881, rtol=1e-8, atol=0)
+    atoms = frame["atoms"]
+    np.testing.assert_allclose(
+        atoms["fx"][np.argsort(atoms["tag"])], [0.00018532111666911993, -0.00018532111666911993], rtol=1e-8, atol=0
+    )
+
+
+@pytest.mark.parametrize(
+    "points,damping,energy,fx",
+    [
+        # Same settings with pair_coeff * * Ra Pu H. The original heavy-element fit.
+        ([[88, 1, 2, 3], [94, 3.9, 2, 3]], "zero", -0.001328617915425551, -0.003668679798417239),
+        ([[88, 1, 2, 3], [94, 3.9, 2, 3]], "bj", -0.061008723819342386, 0.0005048839999795742),
+        # Dense H cluster with high CN and unnormalized weights below the floor.
+        (
+            [[1, 4 + 0.55 * i, 4 + 0.55 * j, 4 + 0.55 * k] for i in range(3) for j in range(2) for k in range(2)],
+            "bj",
+            -0.15837628190084438,
+            0.0001387045910528229,
+        ),
+    ],
+)
+def test_run_reference_states(points, damping, energy, fx):
+    frame = _frame(points)
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(9.0, 0.5))
+    driver.set_evaluator(atv.potentials.DispersionD3(damping, cutoff=9.0, cn_cutoff=4.5))
+    driver.run(frame)
+    np.testing.assert_allclose(frame.meta["energy_pair"], energy, rtol=1e-8, atol=0)
+    atoms = frame["atoms"]
+    np.testing.assert_allclose(atoms["fx"][np.argmin(atoms["tag"])], fx, rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("cutoff", [None, 8.5])
+def test_run_requires_covering_list(cutoff):
+    driver = atv.Evaluate(units="metal")
+    if cutoff is not None:
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 1.0))
+    driver.set_evaluator(atv.potentials.DispersionD3(cutoff=9.0))
+    with pytest.raises((ValueError, RuntimeError), match=r"(?i)neighbor|cutoff"):
+        driver.run(_frame(AXIS))
+
+
+@pytest.mark.parametrize(
+    "points,message",
+    [
+        ([[95, 1, 2, 3], [8, 2, 2, 3]], "atomic_number"),
+        ([[6, 1, 2, 3], [6, 1, 2, 3]], "distinct"),
+    ],
+)
+def test_run_rejects_invalid_sites(points, message):
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(9.0, 0.5))
+    driver.set_evaluator(atv.potentials.DispersionD3(cutoff=9.0))
+    with pytest.raises((ValueError, RuntimeError), match=message):
+        driver.run(_frame(points))
