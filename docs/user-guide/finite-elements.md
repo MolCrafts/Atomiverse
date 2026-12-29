@@ -130,7 +130,7 @@ For $f$ free components out of $D$ total, `omega` has shape `(f,)` and
 `modes` has shape `(f, D)`. Rows follow increasing angular frequency
 (rad/s in SI), including zero-frequency rigid motions. Each row lists the
 components of each node in order (`ux` for bars or `ux, uy, uz` for solids).
-The rows have unit modal mass and units of kg$^{-1/2}$ in SI. Their signs
+The rows have unit modal mass and units of kg⁻¹ᐟ² in SI. Their signs
 are arbitrary and a repeated frequency can have different orthonormal bases.
 
 The solver assembles the full stiffness and lumped nodal masses before

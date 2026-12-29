@@ -11,7 +11,8 @@ parts, each replaceable on its own::
 
 ====================  ========================================================
 ``set_element``       ``LinearSegment``, ``LinearTetrahedron``,
-                      ``QuadraticTetrahedron``, ``LinearHexahedron``
+                      ``QuadraticTetrahedron``, ``LinearHexahedron``,
+                      ``QuadraticHexahedron``
 ``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
@@ -57,7 +58,7 @@ from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "fem")
 
-#: Joins the parts and solves — ``cpu::fem::StaticProblem``.
+#: Mesh problems.
 StaticProblem = _cpp.StaticProblem
 ElasticModes = _cpp.ElasticModes
 

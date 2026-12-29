@@ -132,3 +132,18 @@ def test_bar_rejects_transverse_segment():
     problem.set_weak_form(fem.AxialBar(1))
     with pytest.raises(ValueError, match="x axis"):
         problem.run(frame)
+
+
+def test_free_disconnected_bars_keep_both_translations():
+    # Two independent springs of unit length, each with two unit endpoint masses.
+    # Scaling EA down rules out a fixed absolute cutoff on squared frequency.
+    xyz = np.array([[0.0, 0, 0], [1.0, 0, 0], [2.0, 1, 0], [3.0, 1, 0]])
+    frame = _mesh(xyz, [[0, 1], [2, 3]], "x")
+    fem = atv.finite_element
+    problem = fem.ElasticModes(2)
+    problem.set_element(fem.LinearSegment())
+    problem.set_weak_form(fem.AxialBar(1e-18))
+    omega, modes = problem.run(frame)
+    _check_spectrum(omega, np.array([0.0, 0.0, 2e-18, 2e-18]))
+    shifts = np.repeat(np.eye(2), 2, axis=1) / math.sqrt(2)
+    np.testing.assert_allclose(shifts @ modes[:2].T @ modes[:2], shifts, atol=1e-10, rtol=0)
