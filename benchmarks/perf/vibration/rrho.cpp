@@ -105,7 +105,8 @@ ATV_PERF_CASE(s,
 
 // atv_perf run --case vibration.rrho-capacity-cpu --size 128 --threads 1 --warmup 1 --repeats 5
 // 128 carbons, 378 modes, 50 to 1000 K in 50 K steps. Each sample batches 2048 sweeps.
-// AMD EPYC 9655, one thread. Python best 75.965 us per sweep, 9.656 ms with one projection.
+// AMD EPYC 9655, one thread. Best C++ sweep 78.610 us (1 min load 34.60).
+// Python best 75.965 us per sweep, 9.656 ms with one projection (1 min load 16.84).
 // Reference: ideal-gas RRHO closed form (CODATA 2014), no executable to time.
 ATV_PERF_CASE(s, {"vibration.rrho-capacity-cpu", Backend::cpu, Scope::kernel, "RRHO heat capacity sweep", {"network"}})
 {
