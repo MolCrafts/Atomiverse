@@ -30,8 +30,9 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     constexpr double dy = 5. / 6.;
     const std::array<Vec3, 8> loop{
         {{0, 0, 0}, {0, 0, 1}, {.125, 0, 2}, {0, 0, 3}, {0, dy, 3}, {-.125, dy, 2}, {0, dy, 1}, {0, dy, 0}}};
+    // Offset the fifth bead laterally. A vertical central bond here leaves the tie closure unresolved.
     const std::array<Vec3, 8> tie{
-        {{0, 0, 0}, {0, 0, 1}, {.125, 0, 2}, {0, dy, 2}, {0, dy, 3}, {-.125, 0, 3}, {0, 0, 4}, {0, 0, 5}}};
+        {{0, 0, 0}, {0, 0, 1}, {.125, 0, 2}, {0, dy, 2}, {.0625, dy, 3}, {-.125, 0, 3}, {0, 0, 4}, {0, 0, 5}}};
     cpu::Frame frame(8 * strands);
     frame.box = cpu::Box::orthorhombic(nx, 2 * dy * ny, 6);
     units::annotate(frame, "lj");
@@ -77,15 +78,22 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     chain.run(frame, 0);
     Timer timer(s, chain, frame, steps);
     timer.warmup();
+    constexpr auto displace = cpu::mc::Transaction::Verb::Displace;
+    const auto warmup_trials = chain.attempts();
+    const auto warmup_proposals = chain.attempts(displace);
+    const cpu::Frame sample_start(frame);
     timer.measure();
     double frozen = 0;
-    double mobile = 0;
+    double loop_motion = 0;
+    double tie_motion = 0;
     for (int i = 0; i < frame.nlocal(); ++i)
     {
+        const bool stem = initial.span(cpu::kAtomGroupMask)[i] != 0;
+        const auto& origin = stem ? initial : sample_start;
+        auto& distance = stem ? frozen : ((i / 8) % 2 ? tie_motion : loop_motion);
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
-            auto& distance = initial.span(cpu::kAtomGroupMask)[i] ? frozen : mobile;
-            distance = std::max(distance, std::abs(frame.span(key)[i] - initial.span(key)[i]));
+            distance = std::max(distance, std::abs(frame.span(key)[i] - origin.span(key)[i]));
         }
     }
     double bond_energy = 0;
@@ -98,7 +106,10 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
         }
     }
     s.metric("atoms", frame.nlocal(), "count");
-    s.check_invariant("mobile", mobile > 0 ? 0 : 1, 0, "flag", "Mobile beads moved");
+    s.metric("trials", chain.attempts() - warmup_trials, "count");
+    s.metric("proposals", chain.attempts(displace) - warmup_proposals, "count");
+    s.check_invariant("loops", loop_motion > 0 ? 0 : 1, 0, "flag", "Loop beads moved during measurement");
+    s.check_invariant("ties", tie_motion > 0 ? 0 : 1, 0, "flag", "Tie beads moved during measurement");
     s.check_invariant("stems", frozen, 0, "lj", "Frozen coordinates");
     s.check_invariant("bonds", frame.meta.get(kEnergyBond) - bond_energy, 1e-10, "lj", "Bond lengths are conserved");
     cpu::Frame fresh(frame);
