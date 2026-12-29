@@ -19,7 +19,7 @@ namespace
 void check(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("DeviceManager: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("DeviceManager: ") + what);
 }
 } // namespace
 

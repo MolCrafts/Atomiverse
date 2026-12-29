@@ -5,6 +5,7 @@
 /// `gpw.cu`. All product loops run on device; P is column-major
 /// matching `cpu::linalg::RealMatrix` / `AoDiisEigenDevice::d_P()`.
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/product_weight_pack.cuh"
 #include "grid_energy.cuh"
 
@@ -21,7 +22,7 @@ namespace
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("ProductWeightPackDevice: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("ProductWeightPackDevice: ") + what);
 }
 
 /// @brief Density weight for one product from column-major P.

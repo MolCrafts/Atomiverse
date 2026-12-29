@@ -252,7 +252,7 @@ void accumulate_product_center_forces(const CollocateGridDesc& grid, const Devic
     }
     const auto check = [](cudaError_t error) {
         if (error != cudaSuccess)
-            throw std::runtime_error(std::string("accumulate_product_center_forces: ") + cudaGetErrorString(error));
+            cuda::throw_error(error, "accumulate_product_center_forces");
     };
     const long npts = grid.npts();
     check(cudaMemsetAsync(d_peak, 0, sizeof(double), stream));

@@ -8,6 +8,7 @@
 /// `MultigridTransferDevice` (CPU `prolong_fft` / `restrict_fft`).
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/ks_chain.cuh"
 #include "atomiverse/electronic/gpw_pbe_spin_density.h"
 #include "grid_energy.cuh"
@@ -38,8 +39,7 @@ void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
     {
-        throw std::runtime_error(std::string("cuda::gpw KsChainDevice: ") + what + " failed (" + cudaGetErrorString(e) +
-                                 ")");
+        cuda::throw_error(e, std::string("cuda::gpw KsChainDevice: ") + what + " failed");
     }
 }
 

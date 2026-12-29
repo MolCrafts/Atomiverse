@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 /// @file cuda/gpw/gpw.cu
 /// @brief `cuda::gpw::GpwDft` — Γ and multi-k RKS/UKS DIIS.
@@ -129,7 +130,7 @@ constexpr double kProductWindowEps = 2.0e-2;
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("cuda::gpw::GpwDft: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("cuda::gpw::GpwDft: ") + what);
 }
 
 /// @brief c[i] = a[i] + b[i] (device; used for H0=T+Vpp and H=H0+V).

@@ -14,6 +14,8 @@
 /// so its nodes stay addressable for exec updates (`EventRing::arm`).
 #pragma once
 
+#include "atomiverse/cuda/device/error.cuh"
+
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <cstddef>
@@ -61,7 +63,7 @@ class GraphRing
             {
                 exec = nullptr;
                 reset();
-                throw std::runtime_error(std::string("GraphRing: instantiate: ") + cudaGetErrorString(e));
+                cuda::throw_error(e, "GraphRing: instantiate");
             }
         }
     }
@@ -82,7 +84,7 @@ class GraphRing
             {
                 exec_[i] = nullptr;
                 reset();
-                throw std::runtime_error(std::string("GraphRing: instantiate: ") + cudaGetErrorString(e));
+                cuda::throw_error(e, "GraphRing: instantiate");
             }
         }
     }
@@ -135,7 +137,7 @@ namespace graph_capture
 inline void check(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("graph capture: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("graph capture: ") + what);
 }
 
 /// @brief True while `stream` records into a graph (a step segment).

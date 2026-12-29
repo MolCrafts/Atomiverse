@@ -7,6 +7,7 @@
 /// every k. Vnl: zero-fill on device when no nonlocal channels; otherwise host
 /// `add_nonlocal_kb_k` and a copy to the device.
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_stvnl.cuh"
 
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
@@ -29,7 +30,7 @@ namespace
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("KpointStvnlDevice: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("KpointStvnlDevice: ") + what);
 }
 
 constexpr int kMaxPrimsPerBf = 32;

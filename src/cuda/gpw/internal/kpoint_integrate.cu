@@ -7,6 +7,7 @@
 /// fold). H assemble is elementwise
 /// complex add of resident H0_k (T+Vnl, once) and last Vmat.
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_integrate.cuh"
 
 #include <atomiverse/cuda/device/compat/cuComplex.h>
@@ -22,7 +23,7 @@ namespace
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("KpointIntegrateDevice: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("KpointIntegrateDevice: ") + what);
 }
 
 /// @brief One block per (u,t); threads accumulate over g with shared reduce.

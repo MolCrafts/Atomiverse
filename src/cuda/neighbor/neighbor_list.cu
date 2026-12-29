@@ -431,7 +431,7 @@ void run_hooks(const RebuildHooks& hooks, cudaStream_t stream ATV_REBUILD_GATE_D
 void check_graph(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("NeighborList: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("NeighborList: ") + what);
 }
 } // namespace
 

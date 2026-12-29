@@ -4,6 +4,7 @@
 /// Twin of `cpu::gpw::internal::collocate_density_k`. All scientific loops
 /// over grid points run on device — no host loop over g in the hot path.
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_collocate.cuh"
 
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
@@ -19,7 +20,7 @@ namespace
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("KpointCollocateDevice: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("KpointCollocateDevice: ") + what);
 }
 
 /// @brief ρ(g) += wk · Re[ Σ_u v_u · (P · conj(v))_u ] with v = χ^k(g).
