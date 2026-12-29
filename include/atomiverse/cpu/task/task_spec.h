@@ -219,6 +219,16 @@ struct VelocityVerletParams
 };
 inline bool operator==(const VelocityVerletParams& a, const VelocityVerletParams& b) { return a.dt == b.dt; }
 
+/// @brief Overdamped Gaussian translation in the task's run units.
+struct BrownianParams
+{
+    double dt;
+    double D;
+    double temperature;
+    std::uint64_t seed;
+    bool operator==(const BrownianParams&) const = default;
+};
+
 struct ZeroMomentumParams
 {
     int every;
@@ -1436,6 +1446,7 @@ enum class ComponentId : std::uint16_t
     FixLincs = 43,
     ZeroMomentum = 44,
     KSpacePPPM = 45,
+    Brownian = 46,
 };
 
 inline const char* component_name(ComponentId id) noexcept
@@ -1452,6 +1463,8 @@ inline const char* component_name(ComponentId id) noexcept
         return "AngleHarmonic";
     case ComponentId::DihedralMultiHarmonic:
         return "DihedralMultiHarmonic";
+    case ComponentId::Brownian:
+        return "Brownian";
     case ComponentId::VelocityVerlet:
         return "VelocityVerlet";
     case ComponentId::InitVelocity:
@@ -1568,7 +1581,7 @@ using MDComponentParams =
                  PWParams, PairMorseParams, PairBuckParams, PairBornParams, PairYukawaParams, PairWcaParams,
                  PairDpdParams, BondFeneParams, DihedralCharmmParams, ImproperHarmonicParams, PairLJCutCoulLongParams,
                  AngleCosineParams, FixEfieldParams, MrecRecorderParams, FixShakeParams, FixRattleParams,
-                 FixLincsParams, ZeroMomentumParams, KSpacePppmParams>;
+                 FixLincsParams, ZeroMomentumParams, KSpacePppmParams, BrownianParams>;
 
 using MinimizeComponentParams =
     std::variant<PairLJCutParams, NeighborListParams, LBFGSParams, CGParams, FIREParams, IsotropicCellRelaxParams,
@@ -1604,6 +1617,10 @@ inline ComponentId component_id(const MDComponentParams& params)
             else if constexpr (std::is_same_v<P, DihedralMultiHarmonicParams>)
             {
                 return ComponentId::DihedralMultiHarmonic;
+            }
+            else if constexpr (std::is_same_v<P, BrownianParams>)
+            {
+                return ComponentId::Brownian;
             }
             else if constexpr (std::is_same_v<P, VelocityVerletParams>)
             {

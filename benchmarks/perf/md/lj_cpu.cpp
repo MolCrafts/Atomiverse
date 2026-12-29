@@ -29,6 +29,7 @@
 #include <fstream>
 #include <functional>
 #include <iomanip>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -38,12 +39,16 @@
 
 #include "../core/timer.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "snapshot.h"
+#ifdef ATV_HAS_MPI
+#include <mpi.h>
+#endif
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/potentials/eam.h"
 #include "atomiverse/cpu/potentials/sw.h"
@@ -188,7 +193,7 @@ void write_data(std::ostream& data, const cpu::Frame& frame, const Model& m, dou
                 const std::array<double, 3>& tilt)
 {
     const int n = frame.nlocal();
-    data << std::setprecision(17) << "Shared ATV/LAMMPS CPU state; metal units\n\n"
+    data << std::setprecision(17) << "Shared ATV/LAMMPS CPU state; " << m.units << " units\n\n"
          << n << " atoms\n1 atom types\n\n0 " << length << " xlo xhi\n0 " << length << " ylo yhi\n0 " << length
          << " zlo zhi\n";
     if (tilt[0] != 0 || tilt[1] != 0 || tilt[2] != 0)
@@ -307,6 +312,65 @@ std::vector<double> forces_by_tag(const cpu::Frame& f)
         out[3 * t + 2] = f.span(kAtom_fz)[i];
     }
     return out;
+}
+
+ATV_PERF_CASE(s, {"md.brownian-lj-cpu",
+                  Backend::cpu,
+                  Scope::steady_loop,
+                  "Overdamped Brownian dynamics of a shifted LJ crystal",
+                  {"lj"},
+                  0.03,
+                  1e-5})
+{
+    const Model m = model_of("lj");
+    const int side = s.size(37);
+    if (side < 6 || side > 200)
+        throw UsageError("--size must be in [6, 200] to fit twice the neighbor radius");
+    cpu::Frame frame = make_crystal(m, side, {});
+    s.metric("atoms", frame.nlocal(), "count");
+    s.artifact("data", [&](std::ostream& out) { write_data(out, frame, m, side * m.spacing, {}); });
+    const auto suffix = ".rank" + std::to_string(mpi_rank()) + ".csv";
+    cpu::md::MD sim;
+    sim.set_units(m.units);
+    sim.set_integrator(cpu::md::Brownian{0.0001, 0.125, 1.25, 271828});
+    sim.set_neighbor(cpu::NeighborList<>{m.cutoff, 0.3});
+    add_model(sim, m, md::Phase::force);
+    if (s.threads() > 0)
+        sim.set_threads(s.threads());
+    const cpu::Frame initial = frame;
+    sim.build();
+    sim.run(frame, 0);
+    s.artifact("initial" + suffix, [&](std::ostream& out) { write_snapshot(out, frame); }, true);
+    Timer timer(s, sim, frame, s.steps(100));
+    timer.warmup();
+    timer.measure();
+    s.artifact("final" + suffix, [&](std::ostream& out) { write_snapshot(out, frame); }, true);
+    s.metric("final_energy", frame.meta.get(kEnergy), "LJ");
+    // Check the velocity of each owner by tag even after migration.
+    double change = 0;
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const TagInt tag = frame.span(kAtom_tag)[i];
+        if (tag < 1 || tag > initial.nlocal())
+        {
+            // All ranks must enter the reduction even if one owner has a bad tag.
+            change = std::numeric_limits<double>::infinity();
+            break;
+        }
+        const auto row = static_cast<LocalInt>(tag - 1);
+        for (const auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+        {
+            const double dv = frame.span(key)[i] - initial.span(key)[row];
+            change += dv * dv;
+        }
+    }
+#ifdef ATV_HAS_MPI
+    MPI_Allreduce(MPI_IN_PLACE, &change, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+#endif
+    if (std::isinf(change))
+        throw std::runtime_error("Brownian dynamics returned an unknown atom tag or infinite velocity change");
+    s.check_invariant("velocity_change", change, 0.0, "LJ velocity squared",
+                      "overdamped Brownian translation preserves velocities by tag");
 }
 
 ATV_PERF_CASE(s, {"md.lj-cpu",

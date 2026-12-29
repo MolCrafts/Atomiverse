@@ -254,6 +254,8 @@ TaskSpec make_md_spec()
     entries.push_back(MDComponentEntry{MrecRecorderParams{"run/traj.mrec", /*every=*/25, /*flush_every=*/9,
                                                           /*durable=*/false},
                                        std::nullopt});
+    entries.push_back(MDComponentEntry{BrownianParams{0.01, 0.125, 1.25, 0x123456789abcdef0ULL},
+                                       MDBinding{ATV::md::Phase::initial_integrate, -7}});
     entries.push_back(MDComponentEntry{ZeroMomentumParams{71}, std::nullopt});
     entries.push_back(MDComponentEntry{KSpacePppmParams{0.27, 1.1, 5, {24, 32, 40}}, std::nullopt});
     // The driver's capture budget exceeds 2^32 so a narrowed wire field

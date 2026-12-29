@@ -131,6 +131,25 @@ def _diffusion():
         yield frame.meta["energy"]
 
 
+def _brownian_drift():
+    """One block per fresh trajectory. Scale x by its diffusion width, leaving the drift."""
+    xyz = (2 * np.indices((16, 16, 16)).reshape(3, -1).T + 1).astype(float)
+    system = System(np.full(len(xyz), 18), xyz, np.eye(3) * 32, "lj", columns={"charge": np.ones(len(xyz))})
+    seed = 2**48 + 271828
+    while True:
+        seed += 1009
+        frame = system.frame()
+        driver = atv.md.MD(device="cpu", units="lj")
+        driver.set_integrator(atv.md.integrator.Brownian(0.01, 0.125, temperature=1.25, seed=seed))
+        driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+        driver.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+        driver.set_evaluator(atv.md.FixEfield(5.0, 0.0, 0.0))
+        driver.run(frame, 8)
+        atoms = frame["atoms"]
+        # D F t / T = 0.04 and 2 D t = 0.02. A stronger field resolves the mean to within 5%.
+        yield from (atoms["x"] + 32 * atoms["ix"] - xyz[:, 0]) / np.sqrt(0.02)
+
+
 def _open_gas():
     """Number of argon atoms of an ideal gas at a given chemical potential."""
     temperature, volume, mass = 120.0, 8000.0, 39.948
@@ -262,6 +281,7 @@ ROWS = [
     Sampler("nose-hoover", _dense_argon, (3 * 27 - 3) / 2, (3 * 27 - 3) / 2, (_MD,)),
     Sampler("configurational", _configurational, 1.0, None, (_MD,), 100),
     Sampler("brownian", _diffusion, 1.5, 1.5, (_MD,)),
+    Sampler("brownian-drift", _brownian_drift, 0.04 / np.sqrt(0.02), 1.0, (_MD,), 4096),
     Sampler("barostat", _barostat, 32.0, 32.0, (_MD,), 100),
     Sampler("ring-polymer", _ring_polymer, 1.0, 2 / 3 / 16 * (_MODES**2).sum() / _MODES.sum() ** 2, (_MD, _PATH)),
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
