@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
 
@@ -17,8 +18,8 @@ TEST(Pcm, FreezeGivesTheUniformModeWorkAndVerticalResponse)
     // opposite. Summing the Lange-Herbert kernel row gives this eigenvalue.
     const double a = 1.2 * 1.10 * units::kAngstromInBohr;
     const double xi = 4.84566077868 / (a * std::sqrt(4 * units::pi / 6));
-    const double eigenvalue = xi * std::sqrt(2 / units::pi) + 4 * std::erf(xi * a) / (std::sqrt(2.) * a) +
-                              std::erf(std::sqrt(2.) * xi * a) / (2 * a);
+    const double eigenvalue = xi * std::sqrt(2 / units::pi) + 4 * std::erf(xi * a) / (std::numbers::sqrt2 * a) +
+                              std::erf(std::numbers::sqrt2 * xi * a) / (2 * a);
     // The normalized s density exp(-2 alpha r²) gives erf(sqrt(2 alpha)a)/a.
     const double alpha = 0.5;
     const double coeff = std::pow(2 * alpha / units::pi, 0.75);

@@ -1020,8 +1020,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param opts  Which shared behaviors apply on this entry.
     void drive_scf_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts);
 
-    /// @brief Throw for a request that the VV10 term does not support.
-    void check_vv10_(const DriveOpts& opts) const;
+    /// @brief Validate solvent and nonlocal correlation requests before the SCF starts.
+    void check_drive_options_(const DriveOpts& opts) const;
 
     /// @brief The guess ladder of drive_scf_: the highest rung that is available wins.
     /// @param storage Receives a density that comes from this method's history.

@@ -190,7 +190,7 @@ class Pcm
     /// Fills S and returns the double-layer matrix D (empty for conductors).
     [[nodiscard]] xt::xtensor<double, 2> surface_matrices_();
     void set_iefpcm_kernel_(const xt::xtensor<double, 2>& D);
-    [[nodiscard]] xt::xtensor<double, 1> potential_(const xt::xtensor<double, 2>& density) const;
+    [[nodiscard]] xt::xtensor<double, 1> potential_(const xt::xtensor<double, 2>& P_total) const;
     Result solve_and_contract_(const xt::xtensor<double, 1>& v) const;
 };
 
