@@ -25,6 +25,13 @@ shows the Python equivalent.
 
 ::: ATV::cpu::scf::StabilityResult
 
+For a converged real UHF reference, `Stability<UHF>{uhf}.run()` returns
+three independent diagnoses. See the [UHF example](../tutorial/ch03-open-shell.md#test-a-uhf-determinant).
+
+::: ATV::cpu::scf::Stability< UHF >
+
+::: ATV::cpu::scf::UHFStabilityResult
+
 ## UCCSD ground-state energy
 
 For the all-electron UCCSD ground state, pass a UHF reference with explicit

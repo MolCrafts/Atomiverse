@@ -169,6 +169,13 @@ Constructors
     gives the lowest singlet and triplet roots in Hartree, stability flags
     and an owned alpha orbital seed in ``rotated_C``.
 
+``UHFStability(uhf).run()``
+    Read the latest converged real UHF determinant with integer occupations,
+    exact Coulomb and exchange, and no continuum solvent. The owned
+    ``UHFStabilityResult`` reports minima in Hartree and stability flags for
+    real internal, real-to-complex and UHF-to-GHF rotations. A minimum
+    below -1e-5 Ha indicates instability. The orbitals remain unchanged.
+
 ``MP2(rhf)`` / ``CudaMP2(rhf)``
     Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
     For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.

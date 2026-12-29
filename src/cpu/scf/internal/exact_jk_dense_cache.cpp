@@ -181,8 +181,8 @@ void oriented_exchange(int n, int rank, int ranks, std::span<const double> eri, 
         const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
         const double* const row = eri.data() + ab * (ab + 1) / 2;
         const auto update = [&](int i, int j) {
-            const double* const in = p + j * n;
-            double* const out = k + i * n;
+            const double* const in = p + static_cast<std::ptrdiff_t>(j) * n;
+            double* const out = k + static_cast<std::ptrdiff_t>(i) * n;
             std::size_t cd = 0;
             for (int c = 0; c <= a; ++c)
             {

@@ -20,7 +20,7 @@ std::array<RealMatrix, 2> spin_potentials(const ExactJK& jk, const std::array<Re
     const RealMatrix total = p[0] + p[1];
     RealMatrix j;
     std::array<RealMatrix, 2> w;
-    const JKRequest requests[] = {{&total, &j}, {&p[0], nullptr, &w[0], -1.}, {&p[1], nullptr, &w[1], -1.}};
+    const JKRequest requests[] = {{&total, &j}, {p.data(), nullptr, w.data(), -1.}, {&p[1], nullptr, &w[1], -1.}};
     jk.compute(requests);
     for (auto& potential : w)
         potential += j;
@@ -93,28 +93,34 @@ RealVector UHFStabilityResponse::apply(Mode mode, const RealVector& trial) const
         offset += count;
         const RealMatrix d = dot(RealMatrix(dot(v, x[s])), xt::transpose(o));
         if (mix)
+        {
             p[s] = d;
+        }
         else
+        {
             p[s] = d + (mode == Mode::real ? 1. : -1.) * xt::transpose(d);
+        }
     }
     if (offset != trial.size())
         throw std::invalid_argument("UHF stability trial is too long");
 
     std::array<RealMatrix, 2> w;
     if (mode == Mode::real)
+    {
         w = spin_potentials(jk_, p);
+    }
     else if (mix)
     {
         // P_ab = D_ab + D_ba^T. Pair symmetry gives K(P_ba) = K(P_ab)^T.
         p[0] += xt::transpose(p[1]);
-        const JKRequest request{&p[0], nullptr, &w[0], -1.};
+        const JKRequest request{p.data(), nullptr, w.data(), -1.};
         jk_.compute({&request, 1});
         w[1] = xt::transpose(w[0]);
     }
     else
     {
         // Antisymmetric densities have identically zero Coulomb response.
-        const JKRequest requests[] = {{&p[0], nullptr, &w[0], -1.}, {&p[1], nullptr, &w[1], -1.}};
+        const JKRequest requests[] = {{p.data(), nullptr, w.data(), -1.}, {&p[1], nullptr, &w[1], -1.}};
         jk_.compute(requests);
     }
     RealVector result = xt::empty<double>({trial.size()});
@@ -127,7 +133,7 @@ RealVector UHFStabilityResponse::apply(Mode mode, const RealVector& trial) const
         const auto& o = occupied_[mix ? 1 - s : s];
         const xt::xtensor<double, 2> y = dot(v.fock, x[s]) - dot(x[s], o.fock) +
                                          dot(xt::transpose(v.coefficients), RealMatrix(dot(w[s], o.coefficients)));
-        std::copy(y.begin(), y.end(), result.begin() + offset);
+        std::ranges::copy(y, result.begin() + offset);
         offset += y.size();
     }
     if (mode == Mode::real)
@@ -150,8 +156,10 @@ double UHFStabilityResponse::lowest(Mode mode) const
         const auto& vv = virtual_[s].fock;
         const auto& oo = occupied_[mix ? 1 - s : s].fock;
         for (std::size_t v = 0; v < vv.shape()[0]; ++v)
+        {
             for (std::size_t i = 0; i < oo.shape()[0]; ++i)
                 gaps(index++) = (mode == Mode::real ? 2. : 1.) * (vv(v, v) - oo(i, i));
+        }
     }
     return StabilityAnalysis::lowest_root(gaps, [&](const RealVector& x) { return apply(mode, x); }, 1e-7).value;
 }
