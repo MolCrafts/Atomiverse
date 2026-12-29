@@ -56,6 +56,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
+#include "atomiverse/cpu/potentials/pair_morse_smooth_linear.h"
 #include "atomiverse/cpu/potentials/pair_sdk.h"
 #include "atomiverse/cpu/potentials/pair_table.h"
 #include "atomiverse/cpu/potentials/pair_ufm.h"

@@ -170,6 +170,10 @@ UhlenbeckFord = _cpp.PairUhlenbeckFord
 #: list covering the cutoff for bulk systems.
 Morse = _cpp.PairMorse
 
+#: Morse well with the tangent subtracted at each cutoff. Supply D, alpha, r0 and cutoff
+#: or a complete table of zero-based type pairs and a default cutoff.
+MorseSmoothLinear = _cpp.PairMorseSmoothLinear
+
 #: Buckingham U = A e^{−r/ρ} − C/r⁶, shifted at the cutoff —
 #: ``cpu::PairBuck(A [energy], rho [length], C [energy·length⁶],
 #: cutoff [length])``. Single-type. The Born-Mayer wall is finite while −C/r⁶ is
@@ -262,6 +266,7 @@ __all__ = [
     "LJTypeCoeff",
     "MieCut",
     "Morse",
+    "MorseSmoothLinear",
     "PimInducedDipole",
     "R4TypeCoeff",
     "Table",

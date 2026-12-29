@@ -137,6 +137,7 @@
 ::: ATV::cpu::PairLJSmooth
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairMieCut
+::: ATV::cpu::PairMorseSmoothLinear
 ::: ATV::cpu::PairSDK
 ::: ATV::cpu::PairSDK::Coefficient
 ::: ATV::cpu::PairTable

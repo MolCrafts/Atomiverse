@@ -814,6 +814,22 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("cutoff", [](const cpu::PairLJSmooth& pair) { return pair.pair_cutoff(); })
         .def_prop_ro("energy_shift", &cpu::PairLJSmooth::energy_shift);
 
+    using SmoothMorse = cpu::PairMorseSmoothLinear;
+    nb::class_<SmoothMorse, cpu::Component>(
+        m, "PairMorseSmoothLinear",
+        "Morse well with its cutoff tangent subtracted, so both energy and force vanish at cutoff. "
+        "Supply D >= 0 in energy, alpha > 0 in inverse length and positive r0 and cutoff in length. "
+        "Alternatively supply every unordered zero-based type pair as (D, alpha, r0[, cutoff]). "
+        "Register a NeighborList covering the largest cutoff. Special weights in [0,1] scale "
+        "1-2, 1-3 and 1-4 pairs. Coincident sites with nonzero weight and depth raise RuntimeError.")
+        .def(nb::init<double, double, double, double, Weights>(), nb::arg("D"), nb::arg("alpha"), nb::arg("r0"),
+             nb::arg("cutoff"), nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, Weights>(), nb::arg("coeffs"),
+             nb::arg("cutoff"), nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("coeffs", &SmoothMorse::coeffs, "Copy of the rows with resolved cutoffs, uniform at (0,0).")
+        .def_prop_ro("special", &SmoothMorse::special, "Weights for 1-2, 1-3 and 1-4 pairs.")
+        .def_prop_ro("cutoff", &SmoothMorse::pair_cutoff, "Largest interaction radius in run length units.");
+
     nb::class_<cpu::PairBornGauss, cpu::Component>(
         m, "PairBornGauss",
         "Bomont–Bretonnet A0 exp(-alpha r) - A1 exp(-beta (r-r0)^2). "

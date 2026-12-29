@@ -249,3 +249,4 @@ scf.krhf,hartree-fock/k-point-rhf
 scf.kuhf,hartree-fock/k-point-uhf
 pw.phonon,dft/fd-phonons-ω-q
 gpw.gapw-xc,dft/frozen-gapw-one-center-pbe-xc-correction
+potentials.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear
