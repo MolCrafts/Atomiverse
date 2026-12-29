@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <numeric>
+#include <omp.h>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
@@ -26,7 +28,8 @@ void apply_spin_kernel(std::span<const std::array<double, 3>> kernel, RealMatrix
         for (std::size_t g = 0; g < kernel.size(); ++g)
         {
             const auto& f = kernel[g];
-            const double a = alpha(g, x), b = beta(g, x);
+            const double a = alpha(g, x);
+            const double b = beta(g, x);
             alpha(g, x) = f[0] * a + f[1] * b;
             beta(g, x) = f[1] * a + f[2] * b;
         }
@@ -95,7 +98,7 @@ Directions response(const ExactJK& jk, const XCGridBasis& basis, const Kernel& k
     for (std::size_t x = 0; x < count; ++x)
     {
         total[x] = density[x][0] + density[x][1];
-        requests.push_back({&total[x], &result[x][0]});
+        requests.push_back({&total[x], result[x].data()});
     }
     jk.compute(requests);
     for (auto& v : result)
@@ -132,7 +135,7 @@ struct Derivative
 
     void evaluate(const native::Shell& shell, const GridPoint& p)
     {
-        double value;
+        double value = 0;
         eval_basis_all(shell, p.x, p.y, p.z, value, grad[0], grad[1], grad[2], hess[0][0], hess[0][1], hess[0][2],
                        hess[1][1], hess[1][2], hess[2][2]);
         hess[1][0] = hess[0][1];
@@ -208,13 +211,17 @@ void integrate_tile(const IntegralView& pack, const Block& block, std::span<cons
     const auto m = block.ao.size();
     const auto d = fock.size();
     const auto n = points.size();
-    Spins phi_p, drho, weights;
+    Spins phi_p;
+    Spins drho;
+    Spins weights;
     for (int s = 0; s < 2; ++s)
     {
         RealMatrix sub = RealMatrix::from_shape({m, m});
         for (std::size_t i = 0; i < m; ++i)
+        {
             for (std::size_t j = 0; j < m; ++j)
                 sub(i, j) = density[s](block.ao[i], block.ao[j]);
+        }
         phi_p[s] = dot(block.phi, sub);
         drho[s] = xt::zeros<double>({n, d});
         weights[s].resize({n, d});
@@ -248,8 +255,10 @@ void integrate_tile(const IntegralView& pack, const Block& block, std::span<cons
         for (int k = 0; k < 3; ++k)
             kernel[block.g0 + g][k] = xc.f[k] * p.weight;
         for (int s = 0; s < 2; ++s)
+        {
             for (std::size_t x = 0; x < d; ++x)
                 weights[s](g, x) = dw(g, x) * xc.v[s];
+        }
         basis_terms(pack, block, g, p, deriv, density, phi_p, xc, fock, h);
     }
     becke.accumulate_curvature(points, energy.data(), dw.data(), h.data());
@@ -280,8 +289,10 @@ struct Orbitals
             const auto& eps = det.orbital_energies(spin);
             const auto no = static_cast<std::size_t>(det.n_electrons(spin));
             for (std::size_t i = 0; i < eps.size(); ++i)
+            {
                 if (det.occupations(spin)(i) != (i < no ? 1. : 0.))
                     throw std::invalid_argument("LSDA Hessian requires integer occupations");
+            }
             p[s] = det.density(spin);
             weighted[s] = xt::zeros<double>(p[s].shape());
             if (!no)
@@ -354,19 +365,26 @@ void add_projected_kernel(const Orbitals& mo, const XCGridBasis& basis, const Ke
             const auto project = [&](const RealMatrix& c) -> RealMatrix {
                 RealMatrix sub = RealMatrix::from_shape({block.ao.size(), c.shape()[1]});
                 for (std::size_t j = 0; j < c.shape()[1]; ++j)
+                {
                     for (std::size_t i = 0; i < block.ao.size(); ++i)
                         sub(i, j) = c(block.ao[i], j);
+                }
                 return dot(block.phi, sub);
             };
             const RealMatrix o = project(mo.occ[s]);
             const RealMatrix v = project(mo.virt[s]);
-            const auto no = o.shape()[1], nv = v.shape()[1];
+            const auto no = o.shape()[1];
+            const auto nv = v.shape()[1];
             auto& right = products[s];
             right.resize({static_cast<std::size_t>(rows), no * nv});
             for (std::size_t i = 0; i < no; ++i)
+            {
                 for (std::size_t j = 0; j < nv; ++j)
+                {
                     for (int g = 0; g < rows; ++g)
                         right(g, i * nv + j) = o(g, i) * v(g, j);
+                }
+            }
             const int width = static_cast<int>(no * nv);
             RealMatrix weighted = RealMatrix::from_shape(right.shape());
             int start = 0;
@@ -377,18 +395,22 @@ void add_projected_kernel(const Orbitals& mo, const XCGridBasis& basis, const Ke
                     continue;
                 const int height = static_cast<int>(left.shape()[1]);
                 for (int j = 0; j < width; ++j)
+                {
                     for (int g = 0; g < rows; ++g)
                         weighted(g, j) = kernel[block.g0 + g][s + t] * right(g, j);
+                }
                 linalg::internal::gemm('T', 'N', height, width, rows, 2., left.data(), rows, weighted.data(), rows, 1.,
-                                       a.data() + offset * n + start, n);
+                                       a.data() + static_cast<std::ptrdiff_t>(offset) * n + start, n);
                 start += height;
             }
             offset += width;
         }
     }
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < i; ++j)
             a(i, j) = a(j, i);
+    }
 }
 
 // Static coupled response (Pople et al., Int. J. Quantum Chem. Symp. 13,
@@ -400,7 +422,7 @@ RealMatrix relax(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& basis
     const auto n = mo.gaps.size();
     const auto d = rhs.shape()[1];
     const auto batch = [&](std::size_t count) {
-        const double bytes = 8. * (8 * mo.p[0].size() + 4 * n + 4 * XCGridBasis::kBlockSize);
+        const double bytes = 8. * (8 * mo.p[0].size() + 4 * n + std::size_t{4} * XCGridBasis::kBlockSize);
         return static_cast<std::size_t>(std::clamp(memory_mb * 5e4 / bytes, 1., static_cast<double>(count)));
     };
     const auto action = [&](const RealVector& input, const XCGridBasis& tiles) {
@@ -453,8 +475,10 @@ RealMatrix relax(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& basis
             }
             const auto x = linalg::solve_pcg(apply, diag, b, 1e-11, 200);
             for (std::size_t j = 0; j < width; ++j)
+            {
                 for (std::size_t k = 0; k < n; ++k)
                     u(k, start + j) = x(j * n + k) * scales[j];
+            }
         }
     }
     for (std::size_t start = 0; start < d; start += batch(d))
@@ -492,8 +516,10 @@ void add_relaxation(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& ba
     const auto d = fock.size();
     Directions metric(d);
     for (std::size_t x = 0; x < d; ++x)
+    {
         for (int s = 0; s < 2; ++s)
             metric[x][s] = -dot(mo.p[s], dot(overlap[x], mo.p[s]));
+    }
     auto full = response(jk, basis, kernel, metric);
     RealMatrix b = RealMatrix::from_shape({mo.gaps.size(), d});
     for (std::size_t y = 0; y < d; ++y)
@@ -503,8 +529,10 @@ void add_relaxation(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& ba
             full[y][s] += fock[y][s];
             const RealMatrix t = dot(mo.p[s], dot(overlap[y], mo.weighted[s]));
             for (std::size_t x = 0; x < d; ++x)
+            {
                 h(x, y) += contract(metric[y][s], fock[x][s]) + contract(metric[x][s], full[y][s]) +
                            2 * contract(overlap[x], t);
+            }
         }
         if (!mo.gaps.empty())
             mo.project(full[y], b.data() + y * mo.gaps.size(), &overlap[y]);
@@ -563,26 +591,44 @@ xt::xtensor<double, 2> uks_lsda_hessian(IntegralView pack, const ExactJK& jk, co
     XCGridBasis basis;
     basis.build(grid, pack.shells, pack.n_ao_cart(), true);
     Kernel kernel(grid.points.size());
-#pragma omp parallel
+    const int workers = std::min(omp_get_max_threads(), std::max(1, static_cast<int>(basis.blocks.size())));
+    std::vector<Directions> local(workers, Directions(d));
+    for (auto& directions : local)
     {
-        Directions local(d);
-        for (auto& pair : local)
+        for (auto& pair : directions)
+        {
             for (auto& matrix : pair)
                 matrix = xt::zeros<double>(total.shape());
-        Matrix partial = xt::zeros<double>(h.shape());
-#pragma omp for schedule(static)
-        for (const auto& block : basis.blocks)
+        }
+    }
+    std::vector<Matrix> partial(workers, xt::zeros<double>(h.shape()));
+    std::vector<std::exception_ptr> failures(workers);
+#pragma omp parallel for schedule(static) num_threads(workers)
+    for (const auto& block : basis.blocks)
+    {
+        const int t = omp_get_thread_num();
+        try
         {
             if (!block.ao.empty())
+            {
                 integrate_tile(pack, block, std::span(grid.points).subspan(block.g0, block.ng), becke, mo.p, kernel,
-                               local, partial);
+                               local[t], partial[t]);
+            }
         }
-#pragma omp critical(uks_hessian_grid)
+        catch (...)
         {
-            h += partial;
-            for (std::size_t x = 0; x < d; ++x)
-                for (int s = 0; s < 2; ++s)
-                    fock[x][s] += local[x][s];
+            failures[t] = std::current_exception();
+        }
+    }
+    for (int t = 0; t < workers; ++t)
+    {
+        if (failures[t])
+            std::rethrow_exception(failures[t]);
+        h += partial[t];
+        for (std::size_t x = 0; x < d; ++x)
+        {
+            for (int s = 0; s < 2; ++s)
+                fock[x][s] += local[t][x][s];
         }
     }
     add_relaxation(mo, jk, basis, kernel, overlap, fock, h, memory_mb);

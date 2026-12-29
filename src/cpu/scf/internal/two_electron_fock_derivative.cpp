@@ -9,6 +9,7 @@
 
 #include <omp.h>
 
+#include <exception>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -26,63 +27,76 @@ void coulomb_derivative(xt::xtensor<double, 4>& f, const internal::IntegralView&
     const native::internal::RysDerivativePairs derivatives(list);
     const auto& blocks = list.blocks;
     const int count = static_cast<int>(list.pairs.size());
+    std::vector<xt::xtensor<double, 4>> partial(omp_get_max_threads(), xt::zeros<double>(f.shape()));
+    std::vector<std::exception_ptr> failures(partial.size());
 #pragma omp parallel
     {
-        xt::xtensor<double, 4> local = xt::zeros<double>(f.shape());
+        auto& local = partial[omp_get_thread_num()];
         std::vector<double> buffer;
 #pragma omp for schedule(dynamic)
         for (int left = 0; left < count; ++left)
         {
-            const auto& bra = list.pairs[left];
-            const auto& a = blocks[bra.si];
-            const auto& b = blocks[bra.sj];
-            for (int right = 0; right <= left; ++right)
+            try
             {
-                const auto& ket = list.pairs[right];
-                const auto& c = blocks[ket.si];
-                const auto& d = blocks[ket.sj];
-                const int stride = a.n_cart * b.n_cart * c.n_cart * d.n_cart;
-                const std::array atoms{pack.shell_atom[a.ao_start], pack.shell_atom[b.ao_start],
-                                       pack.shell_atom[c.ao_start], pack.shell_atom[d.ao_start]};
-                buffer.assign(9 * stride, 0.);
-                derivatives.accumulate_abc(left, right, buffer.data(), buffer.data() + 3 * stride,
-                                           buffer.data() + 6 * stride);
-                for (int u = 0; u < stride; ++u)
+                const auto& bra = list.pairs[left];
+                const auto& a = blocks[bra.si];
+                const auto& b = blocks[bra.sj];
+                for (int right = 0; right <= left; ++right)
                 {
-                    int idx = u;
-                    const int l = d.ao_start + idx % d.n_cart;
-                    idx /= d.n_cart;
-                    const int k = c.ao_start + idx % c.n_cart;
-                    idx /= c.n_cart;
-                    const int j = b.ao_start + idx % b.n_cart;
-                    const int i = a.ao_start + idx / b.n_cart;
-                    // Express center D by translation, including coincident centers.
-                    for (int x = 0; x < 9; ++x)
+                    const auto& ket = list.pairs[right];
+                    const auto& c = blocks[ket.si];
+                    const auto& d = blocks[ket.sj];
+                    const int stride = a.n_cart * b.n_cart * c.n_cart * d.n_cart;
+                    const std::array atoms{pack.shell_atom[a.ao_start], pack.shell_atom[b.ao_start],
+                                           pack.shell_atom[c.ao_start], pack.shell_atom[d.ao_start]};
+                    buffer.assign(std::size_t{9} * stride, 0.);
+                    derivatives.accumulate_abc(left, right, buffer.data(), buffer.data() + std::ptrdiff_t{3} * stride,
+                                               buffer.data() + std::ptrdiff_t{6} * stride);
+                    for (int u = 0; u < stride; ++u)
                     {
-                        const int atom = atoms[x / 3];
-                        if (atom == atoms[3])
-                            continue;
-                        const double value = buffer[x * stride + u];
-                        const auto update = [&](int m, int n, double scale) {
-                            local(atom, x % 3, m, n) += scale * value;
-                            local(atoms[3], x % 3, m, n) -= scale * value;
-                        };
-                        const double cd = (ket.si == ket.sj ? 1. : 2.) * p(k, l);
-                        update(i, j, cd);
-                        if (bra.si != bra.sj)
-                            update(j, i, cd);
-                        if (left == right)
-                            continue;
-                        const double ab = (bra.si == bra.sj ? 1. : 2.) * p(i, j);
-                        update(k, l, ab);
-                        if (ket.si != ket.sj)
-                            update(l, k, ab);
+                        int idx = u;
+                        const int l = d.ao_start + idx % d.n_cart;
+                        idx /= d.n_cart;
+                        const int k = c.ao_start + idx % c.n_cart;
+                        idx /= c.n_cart;
+                        const int j = b.ao_start + idx % b.n_cart;
+                        const int i = a.ao_start + idx / b.n_cart;
+                        // Express center D by translation, including coincident centers.
+                        for (int x = 0; x < 9; ++x)
+                        {
+                            const int atom = atoms[x / 3];
+                            if (atom == atoms[3])
+                                continue;
+                            const double value = buffer[x * stride + u];
+                            const auto update = [&](int m, int n, double scale) {
+                                local(atom, x % 3, m, n) += scale * value;
+                                local(atoms[3], x % 3, m, n) -= scale * value;
+                            };
+                            const double cd = (ket.si == ket.sj ? 1. : 2.) * p(k, l);
+                            update(i, j, cd);
+                            if (bra.si != bra.sj)
+                                update(j, i, cd);
+                            if (left == right)
+                                continue;
+                            const double ab = (bra.si == bra.sj ? 1. : 2.) * p(i, j);
+                            update(k, l, ab);
+                            if (ket.si != ket.sj)
+                                update(l, k, ab);
+                        }
                     }
                 }
             }
+            catch (...)
+            {
+                failures[omp_get_thread_num()] = std::current_exception();
+            }
         }
-#pragma omp critical(uks_coulomb_derivative)
-        f += local;
+    }
+    for (std::size_t t = 0; t < partial.size(); ++t)
+    {
+        if (failures[t])
+            std::rethrow_exception(failures[t]);
+        f += partial[t];
     }
 }
 } // namespace

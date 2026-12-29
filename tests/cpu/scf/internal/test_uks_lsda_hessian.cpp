@@ -7,7 +7,8 @@ TEST(UksLsdaHessian, ApplySpinKernelCouplesBothSignedChannels)
 {
     // Hessians of a² + 3ab + 2b² and -(a-b)²/2 applied to two columns.
     const std::array<double, 3> f[] = {{2, 3, 4}, {-1, 1, -1}};
-    RealMatrix a = {{1., -2.}, {4., 1.}}, b = {{2., 1.}, {1., -3.}};
+    RealMatrix a = {{1., -2.}, {4., 1.}};
+    RealMatrix b = {{2., 1.}, {1., -3.}};
     internal::apply_spin_kernel(f, a, b);
     EXPECT_EQ(a(0, 0), 8.);
     EXPECT_EQ(b(0, 0), 11.);

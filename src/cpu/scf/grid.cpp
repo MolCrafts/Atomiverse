@@ -849,7 +849,8 @@ struct Switch
         first *= 0.5;
         second *= 0.5;
         // Differentiate R*mu = ra-rb twice.
-        std::array<double, 6> dir{}, dmu{};
+        std::array<double, 6> dir{};
+        std::array<double, 6> dmu{};
         for (int i = 0; i < 6; ++i)
         {
             const double sign = i < 3 ? 1. : -1.;
@@ -873,6 +874,33 @@ struct Switch
             }
         }
     }
+
+    // Differentiate prefix * (1/2 + sign * value) before advancing the prefix.
+    void multiply(const internal::BeckeGrid::Pair& pair, double sign, double suffix, double& prefix,
+                  std::span<double> gradient, std::span<double> curvature) const
+    {
+        const int dim = static_cast<int>(gradient.size());
+        const auto index = [&](int i) { return 3 * (i < 3 ? pair.a : pair.b) + i % 3; };
+        for (int i = 0; i < 6; ++i)
+        {
+            const int x = index(i);
+            const double factor = sign * suffix;
+            for (int j = 0; j < 6; ++j)
+                curvature[x * dim + index(j)] += factor * prefix * hess[i][j];
+            for (int y = 0; y < dim; ++y)
+            {
+                const double cross = factor * grad[i] * gradient[y];
+                curvature[x * dim + y] += cross;
+                curvature[y * dim + x] += cross;
+            }
+        }
+        const double s = 0.5 + sign * value;
+        for (double& v : gradient)
+            v *= s;
+        for (int i = 0; i < 6; ++i)
+            gradient[index(i)] += prefix * sign * grad[i];
+        prefix *= s;
+    }
 };
 } // namespace
 
@@ -889,7 +917,11 @@ void internal::BeckeGrid::accumulate_curvature(std::span<const GridPoint> points
         cells[pairs_[k].a].push_back(k);
         cells[pairs_[k].b].push_back(k);
     }
-    std::vector<double> product(n), suffix(n + 1), gradient(dim), sum_grad(dim), curvature(dim * dim);
+    std::vector<double> product(n);
+    std::vector<double> suffix(n + 1);
+    std::vector<double> gradient(dim);
+    std::vector<double> sum_grad(dim);
+    std::vector<double> curvature(static_cast<std::size_t>(dim) * dim);
     for (std::size_t g = 0; g < points.size(); ++g)
     {
         const auto& p = points[g];
@@ -935,26 +967,7 @@ void internal::BeckeGrid::accumulate_curvature(std::span<const GridPoint> points
                 const auto& pair = pairs_[k];
                 const auto& t = switches[k];
                 const double sign = pair.a == a ? -1. : 1.;
-                const auto index = [&](int i) { return 3 * (i < 3 ? pair.a : pair.b) + i % 3; };
-                for (int i = 0; i < 6; ++i)
-                {
-                    const int x = index(i);
-                    const double factor = sign * suffix[f + 1];
-                    for (int j = 0; j < 6; ++j)
-                        curvature[x * dim + index(j)] += factor * prefix * t.hess[i][j];
-                    for (int y = 0; y < dim; ++y)
-                    {
-                        const double cross = factor * t.grad[i] * gradient[y];
-                        curvature[x * dim + y] += cross;
-                        curvature[y * dim + x] += cross;
-                    }
-                }
-                const double s = 0.5 + sign * t.value;
-                for (double& v : gradient)
-                    v *= s;
-                for (int i = 0; i < 6; ++i)
-                    gradient[index(i)] += prefix * sign * t.grad[i];
-                prefix *= s;
+                t.multiply(pair, sign, suffix[f + 1], prefix, gradient, curvature);
             }
             for (int i = 0; i < dim; ++i)
                 sum_grad[i] += gradient[i];
@@ -965,8 +978,10 @@ void internal::BeckeGrid::accumulate_curvature(std::span<const GridPoint> points
             const int x = 3 * p.parent_atom + d;
             sum_grad[x] = 0;
             for (int i = d; i < dim; i += 3)
+            {
                 if (i != x)
                     sum_grad[x] -= sum_grad[i];
+            }
         }
         for (int i = 0; i < dim; ++i)
         {

@@ -267,7 +267,8 @@ TEST(BeckeGrid, AccumulateCurvatureMovingMidpoint)
     const native::Atom atoms[] = {{1, {0, 0, 0}}, {1, {r, 0, 0}}};
     const internal::BeckeGrid grid(atoms, 2, GridLevel::Fine);
     const GridPoint points[] = {{r / 2, 0, 0, 0.5, 0, 1}};
-    double dw[6], h[36]{};
+    double dw[6]{};
+    double h[36]{};
     const double energy = 1;
     grid.response(points, 1, dw);
     grid.accumulate_curvature(points, &energy, dw, h);
