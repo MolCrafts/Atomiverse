@@ -112,6 +112,8 @@ ATV_PERF_CASE(s, {"sampling.identity-exchange-cpu",
                .reset = reset,
                .subtract = {},
                .recorded = {}});
+    if (!chain)
+        throw UsageError("Identity exchange requires at least one sample");
     s.metric("atoms", n, "count");
     s.metric("potential", chain->current_energy(), "kcal/mol");
     // Candidate terminals cannot interact with one another across cells.
