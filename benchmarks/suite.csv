@@ -68,7 +68,6 @@ minimize.cell,optimization/variable-cell-iso-aniso-joint-atom-cell,OpenMM,
 minimize.cell-triclinic,optimization/variable-cell-triclinic,OpenMM,
 minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,
 multiscale.qeq,multiscale/qeq-population-analysis,LAMMPS,
-multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,OpenMM,
 multiscale.qmmm-mechanical,multiscale/mechanical-embedding,OpenMM,
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,
 pw.blyp-stress,dft/pw-blyp-rks-and-uks-fermi-dirac-stress,Quantum ESPRESSO,
@@ -206,3 +205,4 @@ scf.uhf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 15 --threads 1
 path.dimer,optimization/dimer,Closed-form quadratic saddle,--threads 1
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic,DFTB+,--variant diamond --size 4 --threads 1
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf,PySCF,--variant full --size 32 --threads 1
+multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,PySCF,--threads 2

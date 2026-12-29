@@ -2092,7 +2092,9 @@ void bind_scf(nb::module_& m)
         "with a NeighborList that covers both cutoffs. "
         "Supply atoms.qm and zero classical charges on QM rows. Cutoffs "
         "use run lengths. A site within embed_cutoff of any real QM atom "
-        "interacts with the whole region. Use a dedicated engine.")
+        "interacts once with the whole region, beside its closest real QM atom. "
+        "Keep the region compact around its first atom. Link hydrogens follow "
+        "minimum-image bonds. No periodic lattice sum. Use a dedicated engine.")
         .def(nb::init<std::vector<ATV::LJTypeCoeff>, double, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"),
              nb::arg("embed_cutoff"))
         .def(

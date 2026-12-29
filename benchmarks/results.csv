@@ -84,7 +84,6 @@ minimize.cell-triclinic,cpu,,,,,OpenMM,,1.05,,2026-12-27
 minimize.internal-coordinates,cpu,24 sites,1,,,OpenMM,,1.65,,2026-12-28
 multiscale.qeq,cpu,,,,,LAMMPS,,1.88,,2026-12-28
 multiscale.qeq,cuda,,,,,LAMMPS,,18.53,,2026-12-28
-multiscale.qmmm-electrostatic,cpu,"8,224 atoms",,,,OpenMM,,3.02,,2026-12-27
 multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
 pw.berry,cpu,,,,,Quantum ESPRESSO,,1.52,,2026-12-27
 pw.blyp-stress,cpu,,,,,Quantum ESPRESSO,,2.85,,2026-12-28
@@ -226,3 +225,4 @@ scf.hf-guess,cpu,"Cl-(H2O)120, 2898 AOs, def2-SVP RHF MINAO seed",1,AMD EPYC 965
 scf.uhf-stability,cpu,"C15H17 doublet, 32 atoms, 169 Cartesian 6-31G AOs, three roots, SCF excluded",1,AMD EPYC 9655 96-Core Processor,10.9864,PySCF 2.15.1,94.9846,8.65,580dd6e7f,2026-12-29
 semiempirical.dftb0-periodic,cpu,"512 C distorted diamond, mio-1-1, folded 2x2x2 forces",1,AMD EPYC 9655 96-Core Processor,15.0817,DFTB+ 26.1,20.3328,1.35,d77ac32c9,2026-12-29
 scf.ubse,cpu,H32+ STO-3G full BSE 3 roots,1,AMD EPYC 9655 96-Core Processor,0.151936,PySCF 2.15.1,0.509423,3.35,5891adac1,2026-12-29
+multiscale.qmmm-electrostatic,cpu,"25 waters, 32 charges, RHF/STO-3G",2,AMD EPYC 9655 96-Core Processor,31.8128,PySCF 2.15.1,47.3102,1.49,e17835477,2026-12-29
