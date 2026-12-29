@@ -214,8 +214,10 @@ class McHandle
                 if (std::ranges::none_of(kAtomFieldSpecs, [key](const FieldSpec& field) {
                         return (field.flags & kColWriteBack) != 0 && key == field.key;
                     }))
+                {
                     throw std::invalid_argument("InsertDeleteMove cannot assign atoms." + std::string(key) +
                                                 " to new guests. Remove this column before run().");
+                }
             }
         }
         if (!materialized_)
