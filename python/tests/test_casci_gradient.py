@@ -75,7 +75,8 @@ def test_calc_forces_recomputes_reference_and_publishes_correlated_total(style, 
         assert abs(result.e_casci - energy) <= 1e-8
         returned = method.calc_forces(frame, ncas=active, nelecas=active)
         published = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
-        assert abs(frame.meta["energy"] / (factor * HARTREE) - energy) <= 1e-8
+        for key in ("energy", "energy_electronic"):
+            assert abs(frame.meta[key] / (factor * HARTREE) - energy) <= 1e-8
         np.testing.assert_allclose(returned / FORCE, forces, atol=1e-6, rtol=0)
         np.testing.assert_allclose(published / (factor * FORCE), forces, atol=1e-6, rtol=0)
 

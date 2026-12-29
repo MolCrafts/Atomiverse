@@ -88,7 +88,7 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
     if (pack.spherical() || pack.has_ecp || !pack.embed_charges.empty() || pack.solvent_eps > 0 ||
         std::ranges::any_of(pack.external_field, [](double x) { return x != 0; }))
         throw std::invalid_argument("CASSCF forces require isolated Cartesian all-electron integrals");
-    if (c.rejected || !(c.residual() <= 1e-8) || !std::isfinite(c.e_cas))
+    if (c.rejected || !(c.residual() <= 1e-8))
         throw std::invalid_argument("CASSCF forces require orbital stationarity within 1e-8 Ha");
     complete_cas_fock(c);
 

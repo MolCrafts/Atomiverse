@@ -702,7 +702,8 @@ print(forces)  # shape (2, 3), eV/Å
 
 Each call converges RHF at the current geometry and solves the ground-state CI
 once. The returned array always uses eV/Å. The Frame receives the correlated
-total and the `fx`, `fy`, `fz` columns in its own units. For a displaced energy
+total in both `energy` and `energy_electronic` and the `fx`, `fy`, `fz` columns
+in its own units. For a displaced energy,
 use `method.calc_energy(frame, 2, 2).e_casci` in Hartree.
 
 The CI coefficients are stationary. The canonical RHF orbitals still change

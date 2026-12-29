@@ -645,6 +645,7 @@ GradientResult CASCI<Method>::calc_forces(Frame& frame, int ncas, int nelecas)
             local.prepare(view, mf.max_memory_mb());
         auto result = internal::casci_gradient(cycle, det, cache ? *cache : local);
         write_gradient(frame, result);
+        frame.meta.get(kEnergyElectronic) = result.energy;
         return result;
     }
 }
