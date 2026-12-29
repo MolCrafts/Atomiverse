@@ -4,7 +4,6 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include <algorithm>
-#include <array>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
@@ -168,44 +167,26 @@ Tensor pair_density(const Density& left, const Density& right, const Tensor& t, 
 #pragma omp parallel for schedule(static, 1) if (n >= 32)
     for (std::size_t p = 0; p < n; ++p)
     {
-        std::array<double, tile * tile> reversed{};
         for (std::size_t q = 0; q <= p; ++q)
         {
             const double total = left.p(p, q) + left.d(p, q);
-            for (std::size_t i = 0; i < n; i += tile)
+            for (std::size_t start = 0; start < n; start += tile)
             {
-                const auto rows = std::min(tile, n - i);
-                for (std::size_t j = 0; j < n; j += tile)
+                for (std::size_t r = 0; r < n; ++r)
                 {
-                    // Read both transition blocks in contiguous rows.
-                    const auto cols = std::min(tile, n - j);
-                    if (x.size() != 0)
+                    for (std::size_t s = start; s < std::min(n, start + tile); ++s)
                     {
-                        for (std::size_t s = 0; s < cols; ++s)
-                            std::copy_n(&x(q, j + s, p, i), rows, reversed.data() + s * tile);
-                    }
-                    for (std::size_t r = i; r < i + rows; ++r)
-                    {
-                        for (std::size_t s = j; s < j + cols; ++s)
+                        double v = total * right.p(r, s) + left.p(p, q) * right.d(r, s);
+                        if (exchange != 0.)
                         {
-                            double v = total * right.p(r, s) + left.p(p, q) * right.d(r, s);
-                            if (exchange != 0.)
-                            {
-                                v -= exchange *
-                                     ((left.p(p, s) + left.d(p, s)) * right.p(r, q) + left.p(p, s) * right.d(r, q));
-                            }
-                            if (x.size() != 0)
-                                v += scale * (x(p, r, q, s) + reversed[(s - j) * tile + r - i]);
-                            result(p, q, r, s) = v;
+                            v -= exchange *
+                                 ((left.p(p, s) + left.d(p, s)) * right.p(r, q) + left.p(p, s) * right.d(r, q));
                         }
-                    }
-                    if (p != q)
-                    {
-                        for (std::size_t s = j; s < j + cols; ++s)
-                        {
-                            for (std::size_t r = i; r < i + rows; ++r)
-                                result(q, p, s, r) = result(p, q, r, s);
-                        }
+                        if (x.size() != 0)
+                            v += scale * (x(p, r, q, s) + x(q, s, p, r));
+                        result(p, q, r, s) = v;
+                        if (p != q)
+                            result(q, p, s, r) = v;
                     }
                 }
             }
