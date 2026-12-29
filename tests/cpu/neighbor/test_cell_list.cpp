@@ -623,6 +623,32 @@ TEST(CellList, BuildFullKeepsSkinBandImagesOfOneAtom)
     EXPECT_EQ(inside, 1);
 }
 
+/// Without a cell the grid follows the atoms, also when they move far out.
+TEST(CellList, BuildFullListsClusterWithoutCell)
+{
+    auto frame = lattice(4);
+    frame.box = cpu::Box{};
+    cpu::CellList cells(2.6, .3);
+    cells.init(frame, 2.9);
+    for (const double scale : {1.0, -30.0, 0.7})
+    {
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            for (int i = 0; i < frame.nlocal(); ++i)
+                frame.span(key)[i] = scale * frame.span(key)[i] + 100;
+        }
+        cells.build(frame);
+        int within = 0;
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            for (int j = 0; j < i; ++j)
+                within += (position(frame, i) - position(frame, j)).norm_squared() < 2.9 * 2.9 ? 1 : 0;
+        }
+        EXPECT_EQ(cells.build_full(frame).total_pairs, 2 * within);
+        EXPECT_EQ(cells.build_half(frame).total_pairs, within);
+    }
+}
+
 TEST(CellList, BuildFullOfEmptyFrameHasNoPairs)
 {
     cpu::Frame f(0);
@@ -921,3 +947,24 @@ TEST(CellList, DeriveHalfMatchesImageOracleUnderAnyThreadTeam)
     expect_enumerator_matches_oracle_under_any_team(Enumerator::DeriveHalf);
 }
 #endif
+
+TEST(CellList, BuildNamesTheNonfinitePositionWithoutCell)
+{
+    for (const int row : {0, 2})
+    {
+        cpu::Frame frame(3);
+        frame.span(kAtom_y)[row] = std::numeric_limits<double>::quiet_NaN();
+        cpu::CellList cells(3, 0);
+        try
+        {
+            cells.init(frame, 3);
+            FAIL() << "accepted a position that is not a number";
+        }
+        catch (const std::invalid_argument& error)
+        {
+            EXPECT_NE(std::string(error.what()).find("atoms.y must be finite at row " + std::to_string(row)),
+                      std::string::npos)
+                << error.what();
+        }
+    }
+}

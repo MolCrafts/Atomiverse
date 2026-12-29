@@ -31,7 +31,7 @@ void QmmmMechanical::launch(const LaunchContext& ctx)
 {
     sub_.launch(ctx, e_qm_);
     std::tie(e_vdw_, e_coul_) =
-        vdw_.cross(ctx.frame, sub_.qm_rows(), ctx.forces_requested && ctx.runtime.exec.forces_requested,
+        vdw_.cross(ctx, sub_.qm_rows(), ctx.forces_requested && ctx.runtime.exec.forces_requested,
                    ctx.runtime.units.coulomb_constant());
     ctx.frame.meta.get(kEnergy) += last_mm_energy();
 }

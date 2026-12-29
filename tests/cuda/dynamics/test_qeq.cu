@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/dynamics/qeq.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "cpu/potentials/force_determinism_helpers.h"
 #include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
@@ -137,6 +138,8 @@ TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff)
     solver.set_type(2, 5, 14);
     solver.set_total_charge(0.5);
     reference.set_total_charge(0.5);
+    const auto pairs = atv_test::potentials::all_pairs_half_list(frame.nlocal());
+    context.md.pair_list = &pairs;
     reference.build({context, frame});
     reference.launch({context, frame, 0, 0});
     // Exclude every pair in the force masks. QEq still needs every

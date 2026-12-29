@@ -131,15 +131,6 @@ Halo::HopNeed Halo::derive_hops(const md::mpi::DomainDecomposition& dd, const Bo
     HopNeed hops;
     for (int d = 0; d < 3; ++d)
     {
-        const double axis_length = box.face_height(d);
-        if (!(axis_length > 0.0))
-        {
-            throw std::runtime_error("Halo::derive_hops: box edge along axis " + std::to_string(d) + " is " +
-                                     std::to_string(axis_length) +
-                                     " A; the slab widths the hop count is measured against are "
-                                     "undefined. Set the box before deriving the swap table.");
-        }
-
         const std::vector<double>& cuts = dd.cuts[static_cast<std::size_t>(d)];
         if (!cuts.empty() && static_cast<int>(cuts.size()) != dd.dims[d] + 1)
         {
@@ -171,6 +162,15 @@ Halo::HopNeed Halo::derive_hops(const md::mpi::DomainDecomposition& dd, const Bo
             if (dd.dims[d] != 1)
                 throw std::invalid_argument("Halo: cannot partition an open axis");
             continue;
+        }
+
+        const double axis_length = box.face_height(d);
+        if (!(axis_length > 0.0))
+        {
+            throw std::runtime_error("Halo::derive_hops: box edge along axis " + std::to_string(d) + " is " +
+                                     std::to_string(axis_length) +
+                                     " A; the slab widths the hop count is measured against are "
+                                     "undefined. Set the box before deriving the swap table.");
         }
 
         // A periodic chain can traverse an entire ring and reach its own
@@ -321,6 +321,7 @@ void Halo::expand(const md::mpi::DomainDecomposition& dd, const Box& box, double
     std::size_t iswap = 0;
     for (int d = 0; d < 3; ++d)
     {
+        // Read by the rounds of a periodic axis only; an open axis may have no length.
         const double slab_cutoff = halo_cutoff / box.face_height(d);
         for (int round = 1; round <= maxneed_[d]; ++round)
         {

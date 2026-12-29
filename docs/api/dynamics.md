@@ -11,7 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 For [fixed-geometry charges](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry),
 call `QEq::run(frame, "metal")` after registering the atom types. In MD,
-attach the component at `pre_force` to refresh charges as atoms move.
+attach the component at `pre_force` to refresh charges as atoms move. It then
+needs a neighbor list that covers its cutoff.
 
 ::: ATV::cpu::md::QEq
 

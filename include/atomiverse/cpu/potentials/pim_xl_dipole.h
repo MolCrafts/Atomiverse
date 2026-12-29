@@ -40,6 +40,8 @@ class PimXlDipole : public Potential
 {
   public:
     [[nodiscard]] bool requires_full_frame() const override { return true; }
+    /// @return The owned solver, which walks the full list of the driver.
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return &pim_; }
     /// @param cutoff Real-space multipole cutoff [Å] (must be > 0).
     /// @param alpha_by_type Isotropic polarizability [Å³] per atom type index
     ///        (`kAtom_type`); types outside the vector → α = 0.
@@ -79,8 +81,8 @@ class PimXlDipole : public Potential
     [[nodiscard]] double last_aux_error() const { return aux_err_; }
 
     /// @brief Drop the auxiliary-dipole history (geometry discontinuity /
-    ///        restart): the next launch cold-starts and re-seeds. Atom-count
-    ///        changes reset automatically.
+    ///        restart): the next launch cold-starts and re-seeds. A change of
+    ///        the atoms resets automatically; a new row order does not.
     void reset();
 
   private:
@@ -88,7 +90,11 @@ class PimXlDipole : public Potential
     electronic::XlBomd xl_;
     double aux_err_ = 0.0;
     bool last_warm_ = false;
-    long n_prev_ = -1;
+    std::vector<TagInt> tags_;     ///< Row order of the last launch.
+    std::vector<int> history_row_; ///< Row of each atom in the auxiliary history.
+
+    /// Follow a spatial sort of the rows. False if the atoms are not those of the history.
+    bool follow_rows_(const Frame& frame);
 };
 
 } // namespace ATV::cpu

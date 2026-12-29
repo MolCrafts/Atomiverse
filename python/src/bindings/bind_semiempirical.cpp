@@ -584,7 +584,8 @@ void bind_semiempirical(nb::module_& m)
     using cpu::QmmmOniom;
     nb::class_<QmmmOniom, cpu::Component> oniom(m, "QmmmOniom",
                                                 "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
-                                                "cutoff in run units. The optional truncated Coulomb terms require "
+                                                "cutoff in run units, which the NeighborList of the driver "
+                                                "must cover. The optional truncated Coulomb terms require "
                                                 "atoms.charge. The fixed atoms.qm mask selects the vacuum model.");
     oniom
         .def(nb::init<std::vector<LJTypeCoeff>, double, bool>(), nb::arg("coeffs"), nb::arg("cutoff"),

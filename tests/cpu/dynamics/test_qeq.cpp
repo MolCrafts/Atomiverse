@@ -1,14 +1,16 @@
 /// @file tests/cpu/dynamics/test_qeq.cpp
 /// @brief Unit tests of `cpu::md::QEq` (cpu/dynamics/qeq.h): constructor,
 ///        setter and `build()` checks, the accessors other code reads,
-///        and the charges and energy of one `launch()` against the two-atom
-///        closed form.
+///        and the charges and energy of `launch()` and `run()` against the
+///        two-atom closed form and the direct sum of a periodic cell.
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
@@ -16,6 +18,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "cpu/neighbor/periodic_neighbor_fixture.h"
+#include "cpu/potentials/force_determinism_helpers.h"
 
 using namespace ATV;
 
@@ -43,8 +47,77 @@ cpu::Frame diatomic(double r)
 void run_once(cpu::md::QEq& qeq, cpu::Frame& f)
 {
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half_list(f.nlocal());
+    ctx.md.pair_list = &pairs;
     qeq.build({ctx, f});
     qeq.launch({ctx, f, /*stage=*/0, /*step=*/0});
+}
+
+/// 27 atoms of two types on a jittered simple cubic lattice, in a cube or a sheared cell of edge 9.
+cpu::Frame crystal(bool sheared)
+{
+    cpu::Frame f(27);
+    Mat3 cell = Mat3::diagonal(9., 9., 9.);
+    if (sheared)
+    {
+        cell(0, 1) = 2.5;
+        cell(1, 2) = -1.5;
+    }
+    f.box = cpu::Box(cell);
+    for (int i = 0; i < 27; ++i)
+    {
+        const int layer = i / 9;
+        const double jitter = 0.02 * std::sin(1.7 * i);
+        const Vec3 r = f.box.to_cartesian({(i % 3) / 3. + jitter, (i / 3 % 3) / 3. - jitter, layer / 3. + jitter});
+        f.span(kAtom_x)[i] = r[0];
+        f.span(kAtom_y)[i] = r[1];
+        f.span(kAtom_z)[i] = r[2];
+        f.span(kAtom_type)[i] = 1 + i % 2;
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_charge)[i] = 0;
+    }
+    return f;
+}
+
+/// The charges minimize the objective: χ_i + η_i q_i + Σ_j k q_j / r_ij is the
+/// same for all atoms, summed over the nearest image of every other atom.
+void expect_equal_electronegativity(const std::function<void(cpu::md::QEq&, cpu::Frame&, double)>& solve)
+{
+    for (const bool sheared : {false, true})
+    {
+        // The cell is wider than twice the first cutoff only.
+        for (const double cutoff : {3.2, 6., 40.})
+        {
+            SCOPED_TRACE(testing::Message() << "sheared " << sheared << " cutoff " << cutoff);
+            auto f = crystal(sheared);
+            const double chi[] = {4., 7.};
+            const double eta[] = {60., 75.};
+            cpu::md::QEq qeq(cutoff, 0.5);
+            qeq.set_type(1, chi[0], eta[0]);
+            qeq.set_type(2, chi[1], eta[1]);
+            const cpu::Frame geometry = f;
+            solve(qeq, f, cutoff);
+            const auto& q = qeq.charges();
+            std::vector<double> mu(27);
+            for (int i = 0; i < 27; ++i)
+            {
+                mu[i] = chi[i % 2] + eta[i % 2] * q[i];
+                for (int j = 0; j < 27; ++j)
+                {
+                    double d[3];
+                    int a = 0;
+                    for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+                        d[a++] = geometry.span(key)[i] - geometry.span(key)[j];
+                    geometry.box.min_image(d[0], d[1], d[2]);
+                    const double r = std::hypot(d[0], d[1], d[2]);
+                    if (i != j && r <= cutoff)
+                        mu[i] += q[j] / r;
+                }
+                EXPECT_NEAR(mu[i], mu[0], 1e-10) << i;
+            }
+            EXPECT_NEAR(qeq.net_charge(), 0.5, 1e-12);
+        }
+    }
 }
 
 } // namespace
@@ -82,6 +155,14 @@ TEST(QEq, DefaultBindingsIsPreForceAtMinusFifty)
     ASSERT_EQ(b.size(), 1u);
     EXPECT_EQ(b[0].phase, ATV::slot_of(ATV::md::Phase::pre_force));
     EXPECT_EQ(b[0].order, -50);
+}
+
+TEST(QEq, AsNeighborConsumerReportsCutoff)
+{
+    cpu::md::QEq qeq(10.0);
+    ASSERT_NE(qeq.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(qeq.as_neighbor_consumer()->neighbor_cutoff(), qeq.cutoff());
+    EXPECT_EQ(qeq.as_neighbor_consumer()->neighbor_list_mode(), cpu::NeighborListMode::Half);
 }
 
 TEST(QEq, BuildRejectsUnregisteredAtomType)
@@ -176,6 +257,7 @@ TEST(QEq, LaunchChargesAgreeAcrossUnitStyles)
     units::annotate(native, "electronic");
     const auto e = units::PhysicalUnits::from_style("electronic");
     const double expected = (7. - 4.) / (120. + 140. - 2. * units::coulomb / 1.5);
+    const auto pairs = atv_test::potentials::all_pairs_half_list(2);
     for (const auto* style : {"metal", "real", "si", "cgs", "electron", "micro", "nano"})
     {
         SCOPED_TRACE(style);
@@ -183,6 +265,7 @@ TEST(QEq, LaunchChargesAgreeAcrossUnitStyles)
         auto work = units::convert(native, style);
         cpu::Context context;
         context.units = units::from_style(style);
+        context.md.pair_list = &pairs;
         const units::Conversion length(e.length(), run.length());
         const units::Conversion chi(e.energy() / e.charge(), run.energy() / run.charge());
         const units::Conversion hardness(e.energy() / (e.charge() * e.charge()),
@@ -203,6 +286,8 @@ TEST(QEq, LaunchTracksChargedMetalDimerAcrossCutoff)
     auto f = diatomic(2.);
     cpu::Context ctx;
     ctx.units = units::from_style("metal");
+    const auto pairs = atv_test::potentials::all_pairs_half_list(2);
+    ctx.md.pair_list = &pairs;
     const double k = ctx.units.coulomb_constant();
     cpu::md::QEq qeq(2.);
     qeq.set_type(1, 4 * k, 12 * k);
@@ -229,6 +314,8 @@ TEST(QEq, LaunchRejectsInvalidGeometryAndIndefiniteHardness)
     qeq.set_type(1, 4., 1.);
     qeq.set_type(2, 7., 1.);
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half_list(2);
+    ctx.md.pair_list = &pairs;
     qeq.build({ctx, f});
     for (double z : {20., 20.5, std::numeric_limits<double>::quiet_NaN()})
     {
@@ -270,11 +357,14 @@ TEST(QEq, LaunchRefreshesHalfListWeightsAcrossPeriodicAndOpenCutoffs)
         list.firstneigh = {0, 1};
         list.neighbors = {periodic ? 2 : 1};
         list.total_pairs = 1;
+        const int owner[] = {0, 1, 1};
         cpu::Context ctx;
         ctx.md.pair_list = &list;
+        ctx.md.image_owner = owner;
+        ctx.md.image_owner_rows = f.n_total();
         cpu::md::QEq sparse(2);
-        cpu::md::QEq dense(2);
-        for (auto* solver : {&sparse, &dense})
+        cpu::md::QEq single(2);
+        for (auto* solver : {&sparse, &single})
         {
             solver->set_total_charge(.25);
             solver->set_type(1, 3, 12);
@@ -286,13 +376,42 @@ TEST(QEq, LaunchRefreshesHalfListWeightsAcrossPeriodicAndOpenCutoffs)
             f.span(kAtom_z)[1] = periodic ? distance - 1 : 20 + distance;
             if (periodic)
                 f.span(kAtom_z)[2] = 39 + distance;
-            run_once(dense, f);
+            single.run(f, "lj");
             sparse.launch({ctx, f, 0, 0});
             for (int i = 0; i < 2; ++i)
-                EXPECT_NEAR(sparse.charges()[i], dense.charges()[i], 1e-12);
-            EXPECT_NEAR(sparse.qeq_energy(), dense.qeq_energy(), 1e-12);
+                EXPECT_NEAR(sparse.charges()[i], single.charges()[i], 1e-12);
+            EXPECT_NEAR(sparse.qeq_energy(), single.qeq_energy(), 1e-12);
         }
     }
+}
+
+TEST(QEq, LaunchRejectsMissingOrShortList)
+{
+    auto f = diatomic(1.5);
+    cpu::md::QEq qeq(10.0);
+    qeq.set_type(1, 4.0, 12.0);
+    qeq.set_type(2, 7.0, 14.0);
+    cpu::Context ctx;
+    qeq.build({ctx, f});
+    EXPECT_THROW(qeq.launch({ctx, f, 0, 0}), std::runtime_error);
+    auto pairs = atv_test::potentials::all_pairs_half_list(2);
+    pairs.cutoff = 9.9;
+    ctx.md.pair_list = &pairs;
+    EXPECT_THROW(qeq.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+TEST(QEq, LaunchEqualizesElectronegativityOverNearestImages)
+{
+    expect_equal_electronegativity([](cpu::md::QEq& qeq, cpu::Frame& f, double cutoff) {
+        ATV::test::ListedFrame fixture(f, cutoff);
+        qeq.build({fixture.context, f});
+        qeq.launch({fixture.context, f, 0, 0});
+    });
+}
+
+TEST(QEq, RunEqualizesElectronegativityOverNearestImages)
+{
+    expect_equal_electronegativity([](cpu::md::QEq& qeq, cpu::Frame& f, double) { qeq.run(f, "lj"); });
 }
 
 TEST(QEq, RunRecomputesChargedObjectiveAcrossCutoff)

@@ -50,3 +50,4 @@ TEST(GbObc2, LaunchIncludesContainedSphereAndAceChain)
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -f.span(kAtom_fx)[0]);
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], f.span(kAtom_fx)[1]);
 }
+TEST(GbObc2, LaunchKeepsTheSoluteWholeInASmallCell) { atv_test::checkLaunchKeepsTheSoluteWholeInASmallCell<GbObc2>(); }

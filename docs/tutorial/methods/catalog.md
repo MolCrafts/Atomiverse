@@ -148,7 +148,8 @@ Use `QmmmOniom` once for the vacuum model and the classical correction.
 It adds the full shifted LJ energy and subtracts the same LJ energy on
 the model atoms. Supply a diagonal per force-field type for
 Lorentz–Berthelot mixing or explicit pair coefficients. The common cutoff
-applies to both terms. Set the third constructor argument to `true` to
+applies to both terms, and the neighbor list of the driver must cover it.
+Set the third constructor argument to `true` to
 include truncated Coulomb in both terms and supply the parent charges.
 Coincident sites with a nonzero LJ well depth or two nonzero charges
 when Coulomb is enabled raise an error that identifies both rows.
@@ -180,7 +181,9 @@ atoms.insert("qm", np.array([1, 0, 1], np.uint64))
 frame["atoms"] = atoms
 lj = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.016, 0.69), atv.potentials.pair.LJTypeCoeff(2, 2, 0.011, 3.38)]
 term = atv.semiempirical.QmmmOniom(lj, 6.0).set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
-atv.Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
+driver = atv.Evaluate(device="cpu", units="metal").set_evaluator(term)
+driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 print(term.last_high_energy(), term.last_low_real_energy(), term.last_low_model_energy())
 ```
@@ -192,6 +195,7 @@ It uses metal units (Å and eV).
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include <iostream>
 
@@ -199,7 +203,7 @@ int main() {
     using namespace ATV;
     cpu::Frame frame(3);
     frame.block("atoms").insert("qm", cpu::ColumnSpec{
-        ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+        ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     for (int i = 0; i < 3; ++i) {
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_atomic_number)[i] = i == 1 ? 18 : 1;
@@ -213,6 +217,7 @@ int main() {
     term.set_evaluator_ref(high);
     cpu::Evaluate eval;
     eval.set_units("metal");
+    eval.set_neighbor(cpu::NeighborList<>{6.0, 0.3});
     eval.on(evaluate::Phase::evaluate).add_ref(term);
     eval.build();
     eval.run(frame);
@@ -262,7 +267,9 @@ frame["atoms"] = atoms
 lj = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.016, 0.69), atv.potentials.pair.LJTypeCoeff(2, 2, 0.011, 3.38)]
 term = atv.semiempirical.QmmmOniom(lj, 6.0).set_evaluator(atv.scf.RHF("6-31G", tol=1e-12))
 term.set_middle_evaluators(atv.scf.RHF("STO-3G", tol=1e-12), atv.scf.RHF("STO-3G", tol=1e-12))
-atv.Evaluate(units="metal").set_evaluator(term).run(frame)
+driver = atv.Evaluate(units="metal").set_evaluator(term)
+driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+driver.run(frame)
 print(frame.meta["energy"], frame.meta["energy_electronic"], frame["atoms"]["fx"])
 print(term.last_middle_model_energy(), term.last_middle_intermediate_energy())
 ```

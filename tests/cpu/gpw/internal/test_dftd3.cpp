@@ -86,4 +86,62 @@ TEST(D3MolecularWorkspace, EvaluateSwitchesEnergyAndRadialForceTogether)
     EXPECT_EQ(energy, 0);
     EXPECT_EQ(forces[1][0], 0);
 }
+
+/// Helium has one reference state, so its C6 does not depend on the
+/// coordination and a cluster is the sum of its pairs.
+TEST(D3MolecularWorkspace, EvaluateSumsPairsWithinCutoff)
+{
+    constexpr int n = 125;
+    D3MolecularWorkspace cluster;
+    cluster.resize(n);
+    for (int i = 0; i < n; ++i)
+    {
+        const int layer = i / 25;
+        const double e = 0.4 * std::sin(12.9 * i);
+        cluster.z[i] = 2;
+        cluster.pos[i] = {6. * (i % 5) + e, 6. * (i / 5 % 5) - e, 6. * layer + e};
+    }
+    std::vector<std::array<double, 3>> forces(n);
+    double energy = 0;
+    const auto& ref = d3_molecular_reference();
+    cluster.evaluate(ref, 1, 1, .4, 4, 9, 14, energy, forces);
+    D3MolecularWorkspace pair;
+    pair.resize(2);
+    pair.z = {2, 2};
+    std::vector<std::array<double, 3>> pair_forces(2);
+    std::vector<std::array<double, 3>> expected(n);
+    double sum = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < i; ++j)
+        {
+            double e = 0;
+            pair.pos = {cluster.pos[i], cluster.pos[j]};
+            pair.evaluate(ref, 1, 1, .4, 4, 9, 14, e, pair_forces);
+            sum += e;
+            for (int d = 0; d < 3; ++d)
+            {
+                expected[i][d] += pair_forces[0][d];
+                expected[j][d] += pair_forces[1][d];
+            }
+        }
+    }
+    ASSERT_LT(sum, 0);
+    EXPECT_NEAR(energy, sum, 1e-13);
+    for (int i = 0; i < n; ++i)
+    {
+        for (int d = 0; d < 3; ++d)
+            EXPECT_NEAR(forces[i][d], expected[i][d], 1e-15);
+    }
+}
+
+TEST(D3MolecularWorkspace, EvaluateRejectsCoincidentAtoms)
+{
+    D3MolecularWorkspace w;
+    w.resize(2);
+    w.z = {1, 1};
+    std::vector<std::array<double, 3>> forces(2);
+    double energy = 0;
+    EXPECT_THROW(w.evaluate(d3_molecular_reference(), 1, 1, .4, 4, 40, 60, energy, forces), std::invalid_argument);
+}
 } // namespace ATV::cpu::gpw

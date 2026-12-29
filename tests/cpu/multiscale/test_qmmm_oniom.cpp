@@ -12,6 +12,7 @@
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "cpu/neighbor/periodic_neighbor_fixture.h"
 
 using namespace ATV;
 
@@ -33,7 +34,8 @@ TEST(QmmmOniom, LaunchAddsHighPlusLowRealMinusLowModelEnergy)
     for (int i = 0; i < 3; ++i)
         f.span(kAtom_charge)[i] = 0;
     f.box = cpu::Box::cubic(30);
-    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.blocks.at("atoms").insert("qm",
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     f.span(cpu::kAtomQm)[0] = 1;
     f.span(cpu::kAtomQm)[1] = 1;
     f.span(cpu::kAtomQm)[2] = 0;
@@ -49,7 +51,8 @@ TEST(QmmmOniom, LaunchAddsHighPlusLowRealMinusLowModelEnergy)
 
     oniom.set_evaluator(std::move(dftb));
 
-    cpu::Context ctx;
+    ATV::test::ListedFrame fixture(f, 12.0);
+    auto& ctx = fixture.context;
     oniom.build({ctx, f});
     cpu::LaunchContext lc{ctx, f, 0, 0};
     lc.forces_requested = false;
@@ -82,7 +85,8 @@ TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     }
     f.box = cpu::Box::cubic(30);
-    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.blocks.at("atoms").insert("qm",
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     f.span(cpu::kAtomQm)[0] = 1;
     f.span(cpu::kAtomQm)[1] = 1;
     f.span(cpu::kAtomQm)[2] = 0;
@@ -92,7 +96,8 @@ TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested)
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 
     oniom.set_evaluator(std::move(dftb));
-    cpu::Context ctx;
+    ATV::test::ListedFrame fixture(f, 12.0);
+    auto& ctx = fixture.context;
     oniom.build({ctx, f});
     cpu::LaunchContext lc{ctx, f, 0, 0};
     lc.forces_requested = true;
@@ -121,13 +126,14 @@ TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces)
         }
         void evaluate(const cpu::LaunchContext& ctx) override
         {
-            ctx.frame.meta.get(kEnergy) = low.launch(ctx.frame, {}, ctx.forces_requested, 1);
+            ATV::test::ListedFrame fixture(ctx.frame, 6);
+            ctx.frame.meta.get(kEnergy) = low.launch({fixture.context, ctx.frame, 0, 0}, {}, ctx.forces_requested).real;
             EXPECT_NE(ctx.frame.span(kAtom_fx)[0], 0);
         }
     };
     cpu::Frame f(3);
     units::annotate(f, "electronic");
-    f.block("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.block("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     for (int i = 0; i < 3; ++i)
     {
         f.span(kAtom_tag)[i] = i + 1;
@@ -137,7 +143,9 @@ TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces)
     f.span(kAtom_x)[1] = 2.8;
     f.span(kAtom_x)[2] = 1.3;
     ClassicalNonbonded low{{{1, 1, 0.02, 1.0}}, 6};
-    const double expected = low.launch(f, {}, true, 1);
+    ATV::test::ListedFrame fixture(f, 6);
+    auto& ctx = fixture.context;
+    const double expected = low.launch({ctx, f, 0, 0}, {}, true).real;
     double forces[3];
     for (int i = 0; i < 3; ++i)
     {
@@ -146,7 +154,6 @@ TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces)
     }
     cpu::QmmmOniom coupling{{{1, 1, 0.02, 1.0}}, 6};
     coupling.set_evaluator(MatchedEngine{});
-    cpu::Context ctx;
     coupling.build({ctx, f});
     coupling.launch({ctx, f, 0, 0, true});
     EXPECT_NE(coupling.last_low_model_energy(), 0);
@@ -178,7 +185,7 @@ TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation)
     for (auto key : {cpu::kAtomQm, cpu::kAtomQmIntermediate})
     {
         f.block("atoms").insert(key.key,
-                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     }
     for (int j = 0; j < 3; ++j)
     {
@@ -192,7 +199,8 @@ TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation)
     f.rebuild_tag_index(0, 3);
     f.add_bond(1, 2, 1);
     f.add_bond(2, 3, 1);
-    cpu::Context ctx;
+    ATV::test::ListedFrame fixture(f, 6);
+    auto& ctx = fixture.context;
     cpu::QmmmOniom term{{{1, 1, 0, 1}}, 6};
     term.set_link_scale(.25);
     term.set_evaluator_ref(high);
@@ -219,4 +227,12 @@ TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation)
     term.launch({ctx, f, 0, 1, false});
     EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 29);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 14);
+}
+
+TEST(QmmmOniom, AsNeighborConsumerRequestsHalfList)
+{
+    const cpu::QmmmOniom oniom{{{1, 1, 0.01, 3.4}}, 6};
+    ASSERT_NE(oniom.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(oniom.neighbor_cutoff(), 6);
+    EXPECT_EQ(oniom.neighbor_list_mode(), cpu::NeighborListMode::Half);
 }

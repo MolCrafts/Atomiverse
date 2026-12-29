@@ -75,3 +75,4 @@ TEST(GbObc1, LaunchExcludesPairAtCutoff)
     EXPECT_DOUBLE_EQ(gb.born_radii()[0], 1);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 0);
 }
+TEST(GbObc1, LaunchKeepsTheSoluteWholeInASmallCell) { atv_test::checkLaunchKeepsTheSoluteWholeInASmallCell<GbObc1>(); }

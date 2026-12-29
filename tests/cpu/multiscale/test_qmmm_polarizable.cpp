@@ -39,3 +39,11 @@ TEST(QmmmPolarizable, SolveInducedDipolesThrowsWhenUnconverged)
                                             /*max_iter=*/1, mu),
                  std::runtime_error);
 }
+
+TEST(QmmmPolarizable, AsNeighborConsumerCoversBothCutoffs)
+{
+    const cpu::QmmmPolarizable qmmm{{}, 10.0, 20.0};
+    ASSERT_NE(qmmm.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(qmmm.neighbor_cutoff(), 20.0);
+    EXPECT_EQ(qmmm.neighbor_list_mode(), cpu::NeighborListMode::Full);
+}

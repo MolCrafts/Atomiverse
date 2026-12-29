@@ -410,10 +410,12 @@ is the Coulomb constant divided by minimum-image distance through the
 inclusive cutoff and zero beyond it. When Frame and run units differ,
 QEq finds the minimum-image displacement in Frame units and converts it
 to run units before checking the cutoff. The complete hardness matrix must
-be positive definite. Avoid coincident sites. For eligible periodic cells where spatial
-bins can exclude distant pairs and each sum of off-diagonal couplings
-is at most 90% of the site's hardness, QEq uses a sparse iterative solve.
-Other geometries use dense Cholesky (quadratic storage, cubic time).
+be positive definite. Avoid coincident sites. On the CPU, `run` finds the pairs
+with a cell list. More than 16 atoms, each with a sum of off-diagonal
+couplings of at most 90% of its hardness, use a sparse iterative solve. Other
+systems use dense Cholesky (quadratic storage, cubic time). Under `MD` or
+`Minimize` the CPU model walks the neighbor list of the driver, which must
+cover the cutoff, and always solves iteratively.
 Read `model.pcg_iterations` for the number of conjugate-gradient updates
 for the electronegativity and charge-constraint equations, in that order.
 A direct solve reports two zeros. The counts reset on each solve.

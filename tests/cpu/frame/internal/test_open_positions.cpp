@@ -60,7 +60,6 @@ TEST(OpenPositions, ConstructorUndoesTheWrapAndDestructorRestoresIt)
     ASSERT_NE(f.span(kAtom_x)[1], whole.span(kAtom_x)[1]);
     {
         const OpenPositions open(f);
-        EXPECT_TRUE(open.moved());
         for (int i = 0; i < 3; ++i)
         {
             for (auto key : {kAtom_x, kAtom_y, kAtom_z})
@@ -70,7 +69,7 @@ TEST(OpenPositions, ConstructorUndoesTheWrapAndDestructorRestoresIt)
         }
         // A second guard finds nothing left to move.
         const OpenPositions again(f);
-        EXPECT_FALSE(again.moved());
+        EXPECT_NEAR(f.span(kAtom_x)[1], whole.span(kAtom_x)[1], 1e-14);
     }
     for (int i = 0; i < 3; ++i)
     {
@@ -86,6 +85,6 @@ TEST(OpenPositions, ConstructorIgnoresFlagsTheCallerNeverGave)
     cpu::Frame f = tilted();
     f.block("atoms").mark_unset("image");
     const OpenPositions open(f);
-    EXPECT_FALSE(open.moved());
+    EXPECT_EQ(f.span(kAtom_x)[1], tilted().span(kAtom_x)[1]);
     EXPECT_TRUE(f.block("atoms").unset("image"));
 }
