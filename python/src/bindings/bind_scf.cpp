@@ -1462,6 +1462,36 @@ void bind_scf(nb::module_& m)
              "Return G0W0Result with converged true only if every nonlinear "
              "root has residual below 1e-8 Hartree.");
 
+    using ATV::cpu::scf::GF2Result;
+    using GF2 = ReferenceRun<ATV::cpu::scf::GF2<RHF>, MethodHandle<RHF>>;
+    nb::class_<GF2Result>(m, "GF2Result",
+                          "One-shot Dyson poles, MO energies and correlation and total energies in Hartree. "
+                          "IP (-HOMO), addition energy (+LUMO) and gap in eV. electron_count_error is "
+                          "the target minus the integrated removal weight in electrons.")
+        .def_ro("mf_energy_ha", &GF2Result::mf_energy_ha)
+        .def_ro("qp_energy_ha", &GF2Result::qp_energy_ha)
+        .def_ro("pole_energy_ha", &GF2Result::pole_energy_ha)
+        .def_ro("n_occ", &GF2Result::n_occ)
+        .def_ro("ip_ev", &GF2Result::ip_ev)
+        .def_ro("ea_ev", &GF2Result::ea_ev)
+        .def_ro("gap_ev", &GF2Result::gap_ev)
+        .def_ro("e_corr", &GF2Result::e_corr)
+        .def_ro("e_tot", &GF2Result::e_tot)
+        .def_ro("electron_count_error", &GF2Result::electron_count_error)
+        .def_ro("converged", &GF2Result::converged);
+    nb::class_<GF2>(m, "GF2", "One-shot uncompressed second-order Green's function on closed-shell RHF.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](const GF2& self) {
+                if (!self.reference.completed)
+                    throw std::runtime_error("GF2::run requires a completed RHF solve");
+                nb::gil_scoped_release release;
+                return self.solver.run();
+            },
+            "Reuse the latest converged RHF determinant without changing the Frame. "
+            "Return GF2Result with all poles, including satellites.");
+
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
         "Unrestricted Hartree-Fock (UHF): the same exact-exchange mean-field "

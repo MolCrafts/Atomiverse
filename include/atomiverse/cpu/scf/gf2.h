@@ -20,9 +20,10 @@ namespace ATV::cpu::scf
 /// @brief One-shot GF2 quasiparticle spectrum of a closed-shell RHF reference.
 struct GF2Result
 {
-    /// @brief Quasiparticle pole energies ε_p^QP [Hartree] for the physical
-    ///        poles with the largest weight near each HF MO (HOMO/LUMO pair
-    ///        always present; full qmo spectrum may be larger).
+    /// @brief One pole per HF MO [Hartree]. HOMO and LUMO are the physical
+    ///        removal and addition edges (total residue >= 1e-11). Other MOs
+    ///        maximize orbital residue on their side of the cut, breaking ties
+    ///        by proximity to the HF energy then by ascending pole index.
     std::vector<double> qp_energy_ha;
 
     /// @brief Mean-field (RHF) orbital energies ε_p [Hartree].
@@ -39,7 +40,7 @@ struct GF2Result
     /// @brief Vertical ionization potential −ε_HOMO^QP [eV].
     double ip_ev = 0.0;
 
-    /// @brief Vertical electron affinity ε_LUMO^QP [eV].
+    /// @brief Vertical addition energy (positive sign convention) ε_LUMO^QP [eV].
     double ea_ev = 0.0;
 
     /// @brief Galitskii–Migdal correlation energy from the one-shot SE
@@ -52,8 +53,11 @@ struct GF2Result
     /// @brief Number of occupied spatial MOs (closed-shell).
     int n_occ = 0;
 
-    /// @brief true when the Dyson spectrum yielded a well-defined HOMO/LUMO
-    ///        chemical-potential cut (N-electron Aufbau).
+    /// @brief Target minus integrated removal weight [electrons, including spin].
+    ///        A one-shot calculation need not conserve particle number exactly.
+    double electron_count_error = 0.0;
+
+    /// @brief A separated cut and all Dyson residuals at most 1e-9 Hartree.
     bool converged = false;
 };
 
@@ -74,9 +78,9 @@ class GF2
     /// @brief One-shot Dyson poles from the HF Green's function.
     /// @return QP energies [Hartree], HOMO–LUMO gap / IP / EA [eV],
     ///         Galitskii–Migdal e_corr [Hartree].
-    /// @throws std::runtime_error when called before `mf.calc_energy` or on a
-    ///         non-restricted reference.
-    /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
+    /// @throws std::runtime_error for an unconverged reference or unusable spectrum.
+    /// @throws std::invalid_argument unless occupied and virtual orbitals form separate
+    ///         integer-occupation blocks in ascending energy order.
     [[nodiscard]] GF2Result run() const;
 
   private:
