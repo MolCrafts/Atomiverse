@@ -141,7 +141,6 @@ void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&
     s.check_invariant("turned", call(turned) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
                       "the same molecules with x, y and z exchanged give the same number");
 }
-} // namespace
 
 #define ATV_CALL(NAME, MOLECULE, SIZE, ...)                                                                            \
     ATV_PERF_CASE(s, {"scf." NAME "-cpu", Backend::cpu, Scope::warm_e2e, #MOLECULE, {"default"}, 0.03, 1e-4})          \
@@ -342,3 +341,5 @@ ATV_CALL("lowdin", waters, 16, {
     const auto hf = solved(rhf(), frame);
     return magnitude(cpu::lowdin_charge(hf.result_handle(), frame));
 });
+
+} // namespace

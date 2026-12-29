@@ -124,8 +124,11 @@ inline cpu::Frame chains(int side)
     constexpr int paths[2][4][3] = {{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {1, 1, 1}},
                                     {{0, 1, 0}, {0, 1, 1}, {0, 0, 1}, {1, 0, 1}}};
     for (int z = 0; z < side; z += 2)
+    {
         for (int y = 0; y < side; y += 2)
+        {
             for (int x = 0; x < side; x += 2)
+            {
                 for (const auto& path : paths)
                 {
                     std::array<int, 4> atom{};
@@ -138,6 +141,9 @@ inline cpu::Frame chains(int side)
                         frame.add_angle(atom[k], atom[k + 1], atom[k + 2], 0);
                     frame.add_dihedral(atom[0], atom[1], atom[2], atom[3], 0);
                 }
+            }
+        }
+    }
     return frame;
 }
 

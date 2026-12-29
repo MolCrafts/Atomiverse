@@ -101,7 +101,6 @@ cpu::DihedralTable tabulated_dihedral()
         [](double phi) { return 3 * std::sin(3 * phi); });
     return {{torsion.x}, {torsion.energy}, {torsion.force}, 1024};
 }
-} // namespace
 
 // Pair terms
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
@@ -149,3 +148,5 @@ ATV_COMPONENT("kspace.pme", kNoGradientIonic, backend::KSpacePME{::atv_perf::com
 ATV_COMPONENT("kspace.pppm", kNoGradientIonic, backend::KSpacePPPM{::atv_perf::component::kSplitting, 0.8, 5});
 ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 #endif
+
+} // namespace

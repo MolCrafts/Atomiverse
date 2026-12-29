@@ -186,9 +186,11 @@ void measure(Session& s, const std::string& method)
         if (std::abs(o.energy - outcomes.back().energy) > 1e-9)
             throw std::runtime_error("samples disagree on the SCF energy");
     }
+    std::string pinned = method;
+    pinned.append("-").append(variant);
     for (const auto& pin : pyscf_pins::hf())
     {
-        if (pin.variant != method + "-" + variant || pin.waters != waters)
+        if (pin.variant != pinned || pin.waters != waters)
             continue;
         const std::string source = std::string(pyscf_pins::kVersion) + ", same geometry/basis, SCF converged "
                                                                        "to 1e-12 Ha";
