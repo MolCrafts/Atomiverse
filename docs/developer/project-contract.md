@@ -27,6 +27,9 @@ ctest --test-dir build --no-tests=error --output-on-failure
   building machine, and without one for all tested generations (`80;90;120`). To build for
   another machine, name its GPU in `ATV_CUDA_ARCHITECTURES` (environment) or
   `-DCMAKE_CUDA_ARCHITECTURES`: 80 for an A100, 90 for a GH200, 120 for an RTX 5090.
+  The `cuda-unit` and `cuda-perf` presets read the environment on each configure.
+  An explicit `-D` overrides it for that invocation. Without a preset, use `-D`
+  to change a cached target.
 - Copying sources into a build tree that is used again must not keep older timestamps:
   the changed files would not be compiled.
 
