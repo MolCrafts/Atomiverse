@@ -1,5 +1,8 @@
 /// @file benchmarks/perf/semiempirical/dftb0_periodic_cpu.cpp
 /// @brief Periodic water and distorted diamond, mio-1-1, non-SCC, folded meshes.
+// atv_perf run --case semiempirical.dftb0-periodic-cpu --variant diamond --size 4 --threads 1 --repeats 1
+// 512 C, folded 2x2x2, AMD EPYC 9655, one thread each, best of five alternating warm runs.
+// Native 15.0817 s, Python calc_forces 16.6429 s, DFTB+ 26.1 (dftb+ including startup and results.tag) 20.3328 s.
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "nddo_water.h"
 
