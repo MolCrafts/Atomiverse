@@ -7,6 +7,11 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-in-python),
+`atv.scf.TkatchenkoScheffler(ks, sr, damping)` retains a PBE/STO-3G RKS reference.
+`calc_energy(frame)` returns the corrected `EnergyResult` in Hartree.
+Read `correction_ha`, `volume_ratios` and `c6` (Ha Bohr⁶) after a successful call.
+
 The [continuum solvation example](../tutorial/molecular-environment.md#continuum-solvation)
 uses `atv.scf.CPCM` for RHF energies and forces and
 `atv.scf.UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)`

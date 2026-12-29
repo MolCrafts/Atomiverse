@@ -221,6 +221,53 @@ and ammonium, including the change when ATM is switched on.
 
 ## Molecular Tkatchenko–Scheffler dispersion
 
+### PBE energy in Python
+
+For a neutral closed-shell molecule containing only H, C and O, supply a
+Frame without a box. The following calculation uses conventional Coulomb
+integrals and the Fine grid. The reference must have no ghost centres,
+effective core potentials, external fields, embedding or other dispersion.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-11, max_iter=150)
+ks.set_convergence(1e-11, residual=1e-10)
+ks.set_grid("Fine")
+ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0)
+result = ts.calc_energy(frame)
+print(ks.energy(), ts.correction_ha, result.energy_ha)
+print(ts.volume_ratios, ts.c6)
+```
+
+The three energies are the bare PBE energy including nuclear repulsion,
+the TS correction and their sum, all in Hartree. Both `energy` and
+`energy_electronic` on the Frame receive the sum in Frame units (here eV).
+A failed solve publishes no energy and invalidates the correction.
+The RKS calculation leaves forces untouched and provides no relaxed TS forces.
+
+TS samples the final density on the signed Fine grid. Each dimensionless
+volume ratio is the third radial moment of the Hirshfeld density divided by
+that of the neutral free atom. The atomic C6 coefficients (Ha Bohr⁶) scale
+with the square of that ratio. Both arrays follow Frame order. The Fermi
+damping uses a radius scale of 0.94 and steepness 20 in this example.
+Every distinct pair contributes once, including pairs within a molecule.
+The correction never enters the Kohn–Sham potential.
+
+### Relaxed RHF forces
+
 For an isolated closed-shell H, C or O molecule use a vacuum STO-3G RHF
 reference with occupied and virtual orbitals. The reference must outlive
 the correction. This example evaluates H₂ at 0.74 Å with radius scale

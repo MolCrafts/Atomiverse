@@ -105,6 +105,12 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
             throw std::invalid_argument("Molecular TS requires H, C or O");
         index[a] = it - species.begin();
     }
+    if constexpr (!forces)
+    {
+        // H is the only supported species with odd nuclear charge.
+        if (std::count(z.data(), z.data() + n, 1) % 2 != 0)
+            throw std::invalid_argument("TS requires a closed-shell RKS reference");
+    }
     const double reach = molecular_reach(frame);
     NeighborList<> neighbor(reach, 0.);
     FramePairs snapshot(frame, neighbor);
