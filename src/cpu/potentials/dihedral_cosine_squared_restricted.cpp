@@ -78,8 +78,12 @@ void DihedralCosineSquaredRestricted::compute(const LaunchContext& ctx)
             };
             for (int m = begin; m < end; ++m)
             {
-                const auto* tuple = cache_.flat.data() + 5 * m;
-                const int i = tuple[0], j = tuple[1], k = tuple[2], l = tuple[3], t = tuple[4];
+                const auto* tuple = cache_.flat.data() + 5 * static_cast<std::size_t>(m);
+                const int i = tuple[0];
+                const int j = tuple[1];
+                const int k = tuple[2];
+                const int l = tuple[3];
+                const int t = tuple[4];
                 dihedral_geom::Geometry g;
                 const bool defined = dihedral_geom::fill(
                     x[i], y[i], z[i], x[j], y[j], z[j], x[k], y[k], z[k], x[l], y[l], z[l],
@@ -101,12 +105,27 @@ void DihedralCosineSquaredRestricted::compute(const LaunchContext& ctx)
                     continue;
                 // dU/dc = 2K(c-p)(1-cp)/q², including the derivative of 1/q.
                 const double derivative = 2 * factor * (1 - c * cos0_[t]) * inv;
-                double ix, iy, iz, jx, jy, jz, kx, ky, kz, lx, ly, lz;
+                double ix = 0;
+                double iy = 0;
+                double iz = 0;
+                double jx = 0;
+                double jy = 0;
+                double jz = 0;
+                double kx = 0;
+                double ky = 0;
+                double kz = 0;
+                double lx = 0;
+                double ly = 0;
+                double lz = 0;
                 if (bounded)
+                {
                     dihedral_geom::forces_from_dV_dcos(g, derivative, ix, iy, iz, jx, jy, jz, kx, ky, kz, lx, ly, lz);
+                }
                 else
+                {
                     dihedral_geom::forces_from_dE_dphi(g, -g.sin_phi * derivative, ix, iy, iz, jx, jy, jz, kx, ky, kz,
                                                        lx, ly, lz);
+                }
                 if (ctx.forces_requested)
                 {
                     scatter(i, ix, iy, iz);
@@ -123,7 +142,7 @@ void DihedralCosineSquaredRestricted::compute(const LaunchContext& ctx)
             }
             pass.store(chunk, energy, virial);
         });
-    int bad = invalid.load(std::memory_order_relaxed);
+    int bad = invalid.load(std::memory_order_relaxed) ? 1 : 0;
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))
         MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);
