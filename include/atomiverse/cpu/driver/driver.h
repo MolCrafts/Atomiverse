@@ -1535,7 +1535,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             (void)neighbor->as_neighbor_provider()->validated_skin();
             this->for_each_pending([&](const cpu::Component& c) {
                 if (const auto* consumer = c.as_neighbor_consumer())
-                    neighbor->as_neighbor_provider()->validate_coverage(*consumer, neighbor->name(), c.name());
+                {
+                    neighbor->as_neighbor_provider()->validate_coverage(*consumer, neighbor->name(), c.name(),
+                                                                        this->units_);
+                }
             });
         }
         if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
