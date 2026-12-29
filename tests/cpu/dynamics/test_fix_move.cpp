@@ -161,4 +161,15 @@ TEST(FixMove, LaunchRotatesUnwrappedOriginsByTagFromSetupStep)
     EXPECT_NEAR(frame.span(kAtom_vx)[1], -std::numbers::pi / 2, 1e-12);
     EXPECT_NEAR(frame.span(kAtom_vy)[1], 0, 1e-12);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_vz)[1], 0);
+
+    // After a change from dt=1 to dt=2, the second drift completes
+    // three quarters of a turn. A force refresh must keep the origin.
+    context.md.clock = {18, 18.0};
+    move.set_timestep(2);
+    move.initialize_forces({context, frame, slot_of(md::Phase::post_force), 18});
+    move.launch({context, frame, slot_of(md::Phase::initial_integrate), 18});
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[1], 8);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_y)[1], -1);
+    EXPECT_NEAR(frame.span(kAtom_vx)[1], std::numbers::pi / 2, 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_vy)[1], 0, 1e-12);
 }

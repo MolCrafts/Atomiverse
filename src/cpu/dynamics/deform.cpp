@@ -23,7 +23,7 @@ void Deform::build(const BuildContext& /*ctx*/)
 {
     // Re-arm the activation snapshot. L0_ is captured on the next launch() so a
     // rebuilt driver references strain to the box at that point.
-    origin_step_ = -1;
+    origin_time_.reset();
     L0_ = 0.0;
 }
 
@@ -34,16 +34,16 @@ void Deform::launch(const cpu::LaunchContext& ctx)
     // Snapshot the deformed-axis reference length on the first launch. Strain
     // is referenced to the box edge at Deform activation, not the
     // simulation-initial box.
-    if (origin_step_ < 0)
+    if (!origin_time_)
     {
         L0_ = f.box.length(axis_);
-        origin_step_ = ctx.step;
+        origin_time_ = ctx.runtime.md.clock.time_at(ctx.step, dt_);
     }
 
     // Elapsed time since activation. The target is set FOR the current
     // step, so after the launch at step s the box reflects (s - origin + 1)
     // integrated steps, the elapsed time at the step end.
-    const double t_elapsed = static_cast<double>(ctx.step - origin_step_ + 1) * dt_;
+    const double t_elapsed = ctx.runtime.md.clock.time_at(ctx.step + 1, dt_) - origin_time_.value_or(0.0);
 
     // Target edge length for the deformed axis.
     double L_target = 0.0;

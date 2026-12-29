@@ -182,6 +182,9 @@ driver = atv.vibration.Hessian()
 result = driver.run_from_cartesian(frame, h)
 print(result.frequencies)  # about [1071.01917] cm⁻¹
 print(result.normal_modes.shape)  # (6, 1)
+# Fixed point charges +0.5 e on H and −0.5 e on O.
+d = 0.5 * np.vstack((np.eye(3), -np.eye(3)))
+print(atv.vibration.ir_intensities(frame, result.normal_modes, d))  # [257.0192] km/mol
 cv, cp = result.cv_tot, result.cp_tot  # default temperature of 298.15 K
 print(cv, cp)  # Hartree/K per molecule
 ```
@@ -472,6 +475,44 @@ H₂O RHF/6-31G* harmonic frequencies / cm⁻¹:
 | Asym. stretch | 4146.38 | 4146.38 | 1 |
 
 The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/vibrations/REFERENCE.md) has the geometry and the PySCF 2.14.0 input.
+
+## Harmonic infrared intensities
+
+A vibration absorbs infrared light when the molecular dipole changes along
+its displacement. In the H–O spring example, the point charges give
+\(\boldsymbol{\mu}=q(\mathbf R_\mathrm{H}-\mathbf R_\mathrm{O})\).
+The stretch intensity is \(Kq^2(1/m_\mathrm{H}+1/m_\mathrm{O})\).
+
+For an electronic calculation, request the atomic polar tensor with
+`atv.scf.RHFHessian(rhf).run(frame, return_dipole_derivatives=True)`.
+The [Python example](../user-guide/python.md) uses one SCF and one nuclear
+CPHF solve for both arrays. The derivative includes nuclear motion, the
+density response and the motion of the basis functions. Only the one-electron dipole integrals
+are differenced at displacements of \(\pm 10^{-4}\) bohr.
+
+Let \(D_{3A+j,a}=\partial\mu_a/\partial R_{Aj}\) in e. With orthonormal
+mass-weighted mode columns \(L\) and the diagonal mass matrix \(M\) in u,
+the Cartesian displacement is \(M^{-1/2}L\,\Delta Q\). The integrated
+isotropic electric-dipole strengths in km/mol are
+
+\[
+B=D^{\mathsf{T}} M^{-1/2} L,\qquad
+I_k=K\sum_{a=x,y,z} B_{ak}^2,\qquad
+K=\frac{\pi N_A e^2}{3(4\pi\epsilon_0)c^2 m_u\,1000}.
+\]
+
+The factor of three averages orientations. With [CODATA 2014](https://doi.org/10.1103/RevModPhys.88.035009),
+\(K\approx974.8801263\) for slopes in e per square root of u.
+Use standard masses from atomic numbers (H through Ar). The projection
+applies the inverse square roots once, so pass the original mass-weighted
+columns without any frequency or reduced-mass factor.
+
+The output follows the signed wavenumber order of `normal_modes` and keeps
+every column. An empty mode space gives an empty array. Mode signs do not
+matter. For a degenerate group compare the sum over the group, since its
+basis may rotate. Interpret positive modes at an optimized minimum as
+harmonic bands. Negative wavenumbers indicate unstable directions.
+The strengths include neither anharmonic corrections nor line broadening.
 
 ## Frequencies and thermochemistry
 

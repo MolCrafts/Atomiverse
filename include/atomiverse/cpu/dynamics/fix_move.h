@@ -124,7 +124,7 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     int type_id_;
     double timestep_;
     std::unordered_map<TagInt, std::array<double, 3>> origins_;
-    std::optional<BigInt> origin_step_;
+    std::optional<double> origin_time_;
     bool origin_set_ = false;
     double last_z_ = 0.0;
 };
