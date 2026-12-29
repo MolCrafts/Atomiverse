@@ -168,16 +168,25 @@ void ConstPotBO::set_field(double Ex, double Ey, double Ez)
 
 void ConstPotBO::set_solver(Solver solver)
 {
-    // Only the dense solver keeps a factorization.
     if (solver != solver_)
+    {
+        solver_ = solver;
         matrix_ready_ = false;
-    solver_ = solver;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_convergence(double tol)
 {
     if (!(tol > 0.0) || !std::isfinite(tol))
         throw std::invalid_argument("ConstPotBO: tol must be finite and > 0");
+    if (use_cg_() && tol < tol_)
+    {
+        // Only finite-cell constraint responses and their Schur factor depend on tol.
+        if (alpha_ == 0.0 && !multipliers_.empty())
+            matrix_ready_ = false;
+        ++force_revision_;
+    }
     tol_ = tol;
 }
 
@@ -648,23 +657,27 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
     auto& r = cg_r_;
     auto& p = cg_p_;
     auto& Ap = cg_product_;
+    const bool slab = alpha_ != 0.0;
+    const auto recompute_residual = [&] {
+        matvec(A, n, x, Ap);
+        for (int i = 0; i < n; ++i)
+            r[i] = b[i] - Ap[i];
+    };
     // The slab uses only the first m-1 entries and always starts at zero.
-    if (alpha_ != 0.0)
+    if (slab)
     {
         std::fill_n(x.begin(), n, 0.0);
         std::copy_n(b.begin(), n, r.begin());
     }
     else
     {
-        matvec(A, n, x, Ap);
-        for (int i = 0; i < n; ++i)
-            r[i] = b[i] - Ap[i];
+        recompute_residual();
     }
     std::copy_n(r.begin(), n, p.begin());
     double rsold = dot(r, r, n);
-    const double bnorm = std::sqrt(std::max(dot(b, b, n), 1e-300));
+    const double bnorm = std::sqrt(slab ? rsold : std::max(dot(b, b, n), 1e-300));
     double target = tol_ * bnorm;
-    if (alpha_ != 0.0)
+    if (slab)
         target = std::min(target, kSlabPotentialTolerance);
     const double tol2 = target * target;
 
@@ -675,7 +688,7 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
     {
         matvec(A, n, p, Ap);
         const double pAp = dot(p, Ap, n);
-        if (alpha_ != 0.0 && (!(pAp > 0.0) || !std::isfinite(pAp)))
+        if (slab && (!(pAp > 0.0) || !std::isfinite(pAp)))
             throw std::runtime_error("ConstPotBO: invalid slab CG curvature");
         if (!(std::abs(pAp) > 1e-300))
             throw std::runtime_error("ConstPotBO: CG breakdown (p·Ap ≈ 0)");
@@ -687,7 +700,17 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
         }
         const double rsnew = dot(r, r, n);
         if (rsnew <= tol2)
-            return it + 1;
+        {
+            if (!slab)
+                return it + 1;
+            // Roundoff can make the recurrence underestimate the reduced residual.
+            recompute_residual();
+            rsold = dot(r, r, n);
+            if (rsold <= tol2)
+                return it + 1;
+            std::copy_n(r.begin(), n, p.begin());
+            continue;
+        }
         const double beta = rsnew / rsold;
         for (int i = 0; i < n; ++i)
             p[static_cast<std::size_t>(i)] = r[static_cast<std::size_t>(i)] + beta * p[static_cast<std::size_t>(i)];

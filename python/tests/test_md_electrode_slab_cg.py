@@ -1,6 +1,7 @@
 """Conjugate gradients on neutral variations of xy-periodic Gaussian electrodes."""
 
 import gc
+import math
 
 import atomiverse as atv
 import molpy
@@ -153,13 +154,36 @@ def test_run_slab_cg_mirror_symmetry():
     np.testing.assert_allclose([*atoms["fx"], *atoms["fy"], atoms["fz"][2]], 0, rtol=0, atol=1e-12)
 
 
-def test_run_slab_cg_exhaustion_preserves_charges():
+@pytest.mark.parametrize("tol, limit", [(1e-13, 1), (1e-22, 6)])
+def test_run_slab_cg_exhaustion_preserves_charges(tol, limit):
     frame, bo, sim = _slab()
-    bo.set_max_iter(1)
+    # At six iterations the recurrence can drop below roundoff while b - A y has not.
+    bo.set_convergence(tol)
+    bo.set_max_iter(limit)
     before = np.array(frame["atoms"]["charge"])
     with pytest.raises(RuntimeError, match="max_iter"):
         sim.set_observer(bo).run(frame, 0)
     np.testing.assert_array_equal(frame["atoms"]["charge"], before)
+
+
+@pytest.mark.parametrize("steps", [0, 1])
+def test_set_convergence_refreshes_finite_cell_response(steps):
+    frame = cell([1, 2], [0.0, 0.0])
+    frame["atoms"]["z"][1] = 14.0  # separation 4 Å
+    bo = atv.md.ConstPotBO(1.0)
+    bo.add_electrode_charge(1, 0.25)
+    bo.add_electrode(2, 0.0)
+    bo.set_solver("cg")
+    bo.set_convergence(0.5)
+    sim = atv.md.MD(dt=0.001, units="metal").set_evaluator(atv.md.FixEfield(0, 0, 0))
+    sim.set_observer(bo).run(frame, 0)
+    # One CG iteration accepts the first constraint column with Q2 still zero.
+    assert bo.total_charge(1) == 0.0
+    bo.set_convergence(1e-12)
+    sim.run(frame, steps)
+    # Gaussian stationarity at zero potential gives Q2 = -Q1 A21 / A22.
+    q2 = -0.25 * math.erf(4 / math.sqrt(2)) / (4 * math.sqrt(2 / math.pi))
+    np.testing.assert_allclose(frame["atoms"]["charge"], [0.25, q2], rtol=1e-12, atol=0)
 
 
 def test_set_solver_validates_options():

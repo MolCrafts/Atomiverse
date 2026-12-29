@@ -85,6 +85,9 @@ Q = \Bigl(A^{-1} - \frac{A^{-1}ee^{\mathsf T}A^{-1}}{e^{\mathsf T}A^{-1}e}\Bigr)
 
 so \(\sum_i Q_i = 0\). The default solver is a dense Cholesky factorization;
 residual and group totals are diagnostics on the component.
+With `bo.set_solver("cg")`, tightening `bo.set_convergence(tol)` between
+runs refreshes the finite-cell constraint responses and their Schur
+factor before the next velocity update, even on the same Frame.
 
 ## Finite xy image sum
 
@@ -204,7 +207,10 @@ The reduced matrix takes \(O(m^2)\) storage and work to form. CG starts
 from zero and costs \(O(m^2)\) per iteration. The relative residual
 tolerance (`bo.tol`, default `1e-10`) applies to the reduced right-hand
 side. The residual 2-norm must also be at most `1e-12` in run potential
-units. The solver checks the net charge and maximum potential error
+units. When the recurrence meets both bounds, CG recomputes the residual
+from the reduced matrix and the candidate solution. If either bound fails,
+CG restarts from that residual with the remaining iterations.
+The solver checks the net charge and maximum potential error
 after removing the common shift independently, each to `1e-12`.
 Breakdown or exhaustion of `bo.max_iter` (default 500) raises
 `RuntimeError` before charges are written. `bo.last_iters` remains

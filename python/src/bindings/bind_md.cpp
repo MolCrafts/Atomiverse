@@ -1420,8 +1420,8 @@ void bind_md(nb::module_& m)
              "Select 'cholesky' (default) or 'cg'. Both solve in the neutral subspace for slabs.")
         .def_prop_ro("solver", &electrode_solver_name, "Selected linear solver.")
         .def("set_convergence", &BO::set_convergence, nb::arg("tol"),
-             "Set the relative CG residual tolerance. Slabs also cap the reduced residual at 1e-12 in run potential "
-             "units.")
+             "Set the relative CG residual tolerance. Tightening it refreshes finite-cell constraint responses "
+             "on the next CG solve. Slabs also cap the recomputed reduced residual at 1e-12 in run potential units.")
         .def("set_max_iter", &BO::set_max_iter, nb::arg("max_iter"),
              "Set the CG iteration limit. Failure raises RuntimeError before charge write-back.")
         .def_prop_ro("tol", &BO::tol, "Relative CG residual tolerance.")

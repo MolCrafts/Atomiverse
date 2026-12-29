@@ -155,7 +155,7 @@ class ConstPotBO : public cpu::Component
     /// @return True for the four-argument constructor.
     [[nodiscard]] bool provides_energy() const override { return alpha_ > 0; }
 
-    /// @brief Refresh initial charges and forces after screening or image range changes.
+    /// @brief Refresh initial charges and forces after interaction or solver changes.
     /// @return Revision of the electrode interaction parameters.
     [[nodiscard]] std::uint64_t force_revision() const override { return force_revision_; }
 
@@ -301,9 +301,10 @@ class ConstPotBO : public cpu::Component
     [[nodiscard]] Solver solver() const noexcept { return solver_; }
 
     /// @brief Convergence of the conjugate gradient.
-    /// For slabs the bound applies to the reduced system, with an additional
-    /// absolute cap of 1e-12 in run energy per charge. Failure throws before
-    /// writing the charges to the Frame.
+    /// Tightening the tolerance refreshes finite-cell CG constraint responses
+    /// on the next solve. Slab CG checks the recomputed reduced residual with
+    /// an additional absolute cap of 1e-12 in run energy per charge. Failure
+    /// throws before writing the charges to the Frame.
     /// @param tol Bound on \(\lVert A Q - \mathrm{rhs}\rVert_2
     ///            / \lVert\mathrm{rhs}\rVert_2\), > 0.
     void set_convergence(double tol);
