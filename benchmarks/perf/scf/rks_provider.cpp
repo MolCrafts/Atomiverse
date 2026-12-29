@@ -24,7 +24,7 @@ ATV_PERF_CASE(s, {"scf.rks-provider-forces-cpu",
     // startup are outside the timing of a warm Python call.
     PyConfig config;
     PyConfig_InitPythonConfig(&config);
-    PyStatus status = PyConfig_SetBytesString(&config, &config.executable, ATV_PERF_PYTHON);
+    PyStatus status = PyConfig_SetBytesString(&config, &config.executable, build_info::kPythonExecutable);
     if (!PyStatus_Exception(status))
         status = Py_InitializeFromConfig(&config);
     PyConfig_Clear(&config);

@@ -118,6 +118,9 @@ else()
     set(ATV_PERF_NVCC "")
     set(_atv_perf_device core/device_none.cpp)
 endif()
+if(ATV_BUILD_HF AND ATV_BUILD_PYTHON)
+    find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Embed)
+endif()
 set(_atv_perf_gen "${CMAKE_CURRENT_BINARY_DIR}/atv_perf")
 configure_file(core/build_info.cpp.in "${_atv_perf_gen}/build_info.cpp" @ONLY)
 add_custom_target(
@@ -147,13 +150,8 @@ target_include_directories(atv_perf PRIVATE core)
 # nvtx3 is header-only (CUDA toolkit include dir); it needs only dlopen.
 target_link_libraries(atv_perf PRIVATE atomiverse nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS})
 if(ATV_BUILD_HF AND ATV_BUILD_PYTHON)
-    find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Embed)
     target_link_libraries(atv_perf PRIVATE Python::Python)
     add_dependencies(atv_perf _atomiverse)
-    set_source_files_properties(
-        scf/rks_provider.cpp
-        PROPERTIES COMPILE_DEFINITIONS "ATV_PERF_PYTHON=\"${Python_EXECUTABLE}\""
-    )
 endif()
 if(ATV_BUILD_CUDA)
     target_link_libraries(atv_perf PRIVATE CUDA::nvml) # GPU clock while samples run
