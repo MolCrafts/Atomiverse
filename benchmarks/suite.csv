@@ -1,2 +1,3 @@
 case,roadmap,program,options
-scf.hf-ri-jk,hartree-fock/ri-jk,PySCF,--variant rhf --size 3 --threads 1
+scf.rhf-ri-jk,hartree-fock/ri-jk,PySCF,--size 12 --threads 1
+scf.uhf-ri-jk,hartree-fock/ri-jk,PySCF,--size 11 --threads 1

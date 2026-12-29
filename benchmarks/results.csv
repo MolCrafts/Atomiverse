@@ -1,2 +1,1 @@
 case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
-scf.hf-ri-jk,cpu,"3 waters, RHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,0.165072,PySCF 2.15.1,0.284496,1.72,91d39e81b,2026-12-29

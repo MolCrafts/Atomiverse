@@ -1,0 +1,378 @@
+/// @file benchmarks/perf/scf/calls_cpu.cpp
+/// @brief One public quantum chemistry call on the CPU, one row each.
+///
+/// A row becomes the case `scf.<name>-cpu`. To add a method, write one row:
+///
+///     ATV_CALL(name, molecule, size, { body that returns one number })
+///
+/// The body gets a fresh `Frame& frame` and builds its methods, so a sample is
+/// everything a user waits for. `size` counts waters 4 Å apart and is the default
+/// of --size; the molecules are the functions below. The number (an energy, an
+/// excitation, a norm) is the metric `value`, to set beside another program. It
+/// must stay the same when the axes are exchanged, which every case checks.
+#include <array>
+#include <cmath>
+#include <numeric>
+#include <utility>
+#include <vector>
+
+#include "atomiverse/cpu/observe/esp_charges.h"
+#include "atomiverse/cpu/observe/lowdin.h"
+#include "atomiverse/cpu/scf/adc.h"
+#include "atomiverse/cpu/scf/counterpoise.h"
+#include "atomiverse/cpu/scf/g0w0.h"
+#include "atomiverse/cpu/scf/methods.h"
+#include "atomiverse/cpu/scf/response.h"
+#include "atomiverse/cpu/scf/tdhf.h"
+#include "water_chain.h"
+
+namespace
+{
+using namespace ATV;
+using namespace ATV::cpu::scf;
+using namespace atv_perf;
+using cpu::Frame;
+using cpu::xc::XCType;
+
+Frame waters(int count) { return water_chain::make(count); }
+
+/// Replace the last water with OH pointing along negative x.
+Frame waters_with_oh(int count)
+{
+    Frame frame = waters(count);
+    frame.set_nlocal(frame.nlocal() - 1);
+    const int h = frame.nlocal() - 1;
+    frame.span(kAtom_x)[h] -= 0.96;
+    frame.span(kAtom_y)[h] = 0.0;
+    frame.span(kAtom_z)[h] = frame.span(kAtom_z)[h - 1];
+    return frame;
+}
+
+/// Two atoms along z, 6 Å beside `count` waters.
+Frame diatomic(int number, double bond, int count)
+{
+    const Frame chain = waters(count);
+    Frame frame(2 + chain.nlocal());
+    frame.box = chain.box;
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = number;
+        frame.span(kAtom_mass)[i] = 2.0 * number;
+        frame.span(kAtom_x)[i] = -6;
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = i * bond;
+    }
+    for (int i = 0; i < chain.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i + 2] = chain.span(kAtom_atomic_number)[i];
+        frame.span(kAtom_mass)[i + 2] = chain.span(kAtom_mass)[i];
+        for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
+            frame.span(key)[i + 2] = chain.span(key)[i];
+    }
+    return frame;
+}
+
+Frame oxygen(int count) { return diatomic(8, 1.207, count); } ///< triplet
+Frame iodine(int count) { return diatomic(53, 2.666, count); }
+
+/// Spin-up and spin-down electrons of `oxygen`.
+std::pair<int, int> triplet(const Frame& frame)
+{
+    const int waters = (frame.nlocal() - 2) / 3;
+    return {5 * waters + 9, 5 * waters + 7};
+}
+
+template <class Method>
+Method ready(Method method)
+{
+    method.set_convergence(1e-10, 1e-7);
+    method.set_max_iter(200);
+    return method;
+}
+
+RHF rhf(BasisSet basis = BasisSet::STO3G) { return ready(RHF{basis}); }
+
+RKS rks(XCType functional) { return ready(RKS{BasisSet::STO3G, functional}); }
+
+UKS uks(const Frame& frame, XCType functional)
+{
+    const auto [up, down] = triplet(frame);
+    return ready(UKS{BasisSet::STO3G, up, down, functional});
+}
+
+/// The method after its SCF.
+template <class Method>
+Method solved(Method method, Frame& frame)
+{
+    method.calc_energy(frame);
+    if (!method.converged())
+        throw std::runtime_error("the SCF did not converge");
+    return method;
+}
+
+/// Hartree energy of a method, or of a density functional.
+template <class Method>
+double energy(Method method, Frame& frame)
+{
+    return solved(std::move(method), frame).energy();
+}
+
+template <class Numbers>
+double magnitude(const Numbers& numbers)
+{
+    return std::sqrt(std::inner_product(numbers.begin(), numbers.end(), numbers.begin(), 0.0));
+}
+
+template <class Method>
+double fitted_force_norm(Method method, Frame& frame, InitGuess guess)
+{
+    method.set_init_guess(guess);
+    method.set_damping(0.0);
+    method.set_diis(8, 1);
+    method.set_density_fitting(RI::JK);
+    method.set_convergence(1e-11, 1e-8);
+    method.set_max_iter(200);
+    const double norm = magnitude(method.calc_forces(frame).forces);
+    // Neither chain is at equilibrium. A zero vector would pass the axis check.
+    if (!method.converged() || !std::isfinite(method.energy()) || !std::isfinite(norm) || norm == 0.0)
+        throw std::runtime_error("Invalid RI-JK force calculation");
+    return norm;
+}
+
+/// The electrons and orbitals of one water: four of each around the gap.
+constexpr int kActive = 4;
+
+void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&))
+{
+    const int count = s.size(size);
+    if (count < 1)
+        throw UsageError("--size must be >= 1");
+    const Frame start = molecule(count);
+    double value = 0;
+    const auto run = [&] {
+        Frame frame = start;
+        value = call(frame);
+    };
+    s.warmup(run);
+    s.measure(1, "call", run);
+    Frame turned = start;
+    const std::array axes{kAtom_x, kAtom_y, kAtom_z};
+    for (std::size_t axis = 0; axis < 3; ++axis)
+    {
+        const auto from = start.span(axes[axis]);
+        auto to = turned.span(axes[(axis + 1) % 3]);
+        for (int i = 0; i < start.nlocal(); ++i)
+            to[i] = from[i];
+    }
+    s.metric("atoms", start.nlocal(), "count");
+    s.metric("value", value, "");
+    s.check_invariant("turned", call(turned) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
+                      "the same molecules with x, y and z exchanged give the same number");
+}
+
+#define ATV_CALL(NAME, MOLECULE, SIZE, ...)                                                                            \
+    ATV_PERF_CASE(s, {"scf." NAME "-cpu", Backend::cpu, Scope::warm_e2e, #MOLECULE, {"default"}, 0.03, 1e-4})          \
+    {                                                                                                                  \
+        measure(s, MOLECULE, SIZE, [](Frame& frame)->double __VA_ARGS__);                                              \
+    }                                                                                                                  \
+    static_assert(true)
+
+// Hartree-Fock and its options
+ATV_CALL("hf-damping", waters, 16, {
+    auto hf = rhf();
+    hf.set_damping(0.2);
+    return energy(std::move(hf), frame);
+});
+ATV_CALL("hf-diis", waters, 16, {
+    auto hf = rhf();
+    hf.set_diis(8, 1);
+    return energy(std::move(hf), frame);
+});
+ATV_CALL("hf-level-shift", waters, 10, {
+    auto hf = rhf(BasisSet::Def2SVP);
+    hf.set_level_shift(0.3);
+    return energy(std::move(hf), frame);
+});
+ATV_CALL("hf-ecp", iodine, 1, {
+    auto hf = rhf(BasisSet::Def2SVP);
+    hf.set_ecp("def2-ECP");
+    return energy(std::move(hf), frame);
+});
+ATV_CALL("hf-x2c", waters, 16, {
+    auto hf = rhf();
+    hf.set_x2c(true);
+    return energy(std::move(hf), frame);
+});
+ATV_CALL("hf-stability", waters, 8, {
+    const auto hf = solved(rhf(), frame);
+    return Stability{hf}.run().internal_eigenvalue;
+});
+ATV_CALL("rhf-gradient", waters, 16, { return magnitude(rhf().calc_forces(frame).forces); });
+ATV_CALL("rhf-ri-jk", waters, 4, { return fitted_force_norm(RHF{BasisSet::Def2SVP}, frame, InitGuess::Hcore); });
+ATV_CALL("uhf-ri-jk", waters_with_oh, 4, {
+    const int up = 5 * ((frame.nlocal() + 1) / 3);
+    return fitted_force_norm(UHF{BasisSet::Def2SVP, up, up - 1}, frame, InitGuess::MINAO);
+});
+ATV_CALL("rhf-hessian", waters, 4, {
+    auto hf = rhf();
+    return magnitude(Hessian{hf}.run(frame).hessian);
+});
+ATV_CALL("rhf-polarizability", waters, 22, {
+    auto hf = solved(rhf(), frame);
+    return magnitude(Polarizability{hf}.run());
+});
+
+// Density functionals
+ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
+ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
+ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
+ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
+ATV_CALL("rks-optb88", waters, 16, { return energy(rks(XCType::OptB88VdW), frame); });
+ATV_CALL("rks-wb97m", waters, 4, { return energy(rks(XCType::WB97M), frame); });
+ATV_CALL("roks", oxygen, 16, {
+    const auto [up, down] = triplet(frame);
+    return energy(ready(ROKS{BasisSet::STO3G, up, down, XCType::PBE}), frame);
+});
+ATV_CALL("ks-hessian", waters, 2, {
+    auto ks = rks(XCType::PBE);
+    return magnitude(Hessian{ks}.run(frame).hessian);
+});
+
+// Correlated ground states
+ATV_CALL("mp2-frozen-core", waters, 11, {
+    auto hf = rhf();
+    MP2 mp2{hf};
+    mp2.set_frozen(frame.nlocal() / 3);
+    return mp2.calc_energy(frame).e_tot;
+});
+ATV_CALL("scs-mp2", waters, 16, {
+    auto hf = rhf();
+    MP2 mp2{hf};
+    mp2.set_spin_scaling(6.0 / 5, 1.0 / 3);
+    return mp2.calc_energy(frame).e_tot;
+});
+ATV_CALL("ri-mp2", waters, 8, {
+    auto hf = rhf(BasisSet::Def2SVP);
+    hf.set_density_fitting(RI::JK);
+    return MP2{hf}.calc_energy(frame).e_tot;
+});
+ATV_CALL("cc2", waters, 4, {
+    auto hf = rhf();
+    return CC2{hf}.calc_energy(frame).e_tot;
+});
+ATV_CALL("ccsd", waters, 4, {
+    auto hf = rhf();
+    return CCSD{hf}.calc_energy(frame).e_tot;
+});
+ATV_CALL("ccsd-t", waters, 4, {
+    auto hf = rhf();
+    return CCSD{hf}.ccsd_t(frame).e_tot;
+});
+ATV_CALL("fci", waters, 1, {
+    auto hf = rhf();
+    return FCI{hf}.calc_energy(frame).e_fci;
+});
+ATV_CALL("casci", waters, 8, {
+    auto hf = rhf();
+    return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
+});
+ATV_CALL("casscf", waters, 1, {
+    auto hf = rhf();
+    return CASSCF{hf, kActive, kActive}.calc_energy(frame).e_casscf;
+});
+ATV_CALL("casscf-gradient", waters, 1, {
+    auto hf = rhf();
+    return magnitude(CASSCF{hf, kActive, kActive}.calc_forces(frame).forces);
+});
+ATV_CALL("sa-casscf", waters, 1, {
+    auto hf = rhf();
+    return CASSCF{hf, kActive, kActive, {0.5, 0.5}}.calc_energy(frame).e_casscf;
+});
+ATV_CALL("nevpt2", waters, 1, {
+    auto hf = rhf();
+    return NEVPT2{hf}.calc_energy(frame, kActive, kActive).e_nevpt2;
+});
+
+// Excited states: the lowest one
+ATV_CALL("cis", waters, 8, {
+    const auto hf = solved(rhf(), frame);
+    return TDA{hf}.solve(1).energy_ev.front();
+});
+ATV_CALL("cis-gradient", waters, 1, {
+    const auto hf = solved(rhf(), frame);
+    return magnitude(TDA{hf}.calc_forces(frame));
+});
+ATV_CALL("tda-nac", waters, 1, {
+    const auto hf = solved(rhf(), frame);
+    return TDA{hf}.nac_strength(frame);
+});
+ATV_CALL("tdhf", waters, 7, {
+    const auto hf = solved(rhf(), frame);
+    return TDHF{hf}.solve(1).energy_ev.front();
+});
+ATV_CALL("rks-tda", waters, 4, {
+    const auto ks = solved(rks(XCType::PBE), frame);
+    return TDA{ks}.solve(1).energy_ev.front();
+});
+ATV_CALL("rks-tddft", waters, 4, {
+    const auto ks = solved(rks(XCType::PBE), frame);
+    return TDDFT{ks}.solve(1).energy_ev.front();
+});
+ATV_CALL("rks-tda-cam-b3lyp", waters, 4, {
+    const auto ks = solved(rks(XCType::CAMB3LYP), frame);
+    return TDA{ks}.solve(1).energy_ev.front();
+});
+ATV_CALL("uks-tda", oxygen, 2, {
+    const auto ks = solved(uks(frame, XCType::LSDA), frame);
+    return TDA{ks}.solve(1).energy_ev.front();
+});
+ATV_CALL("uks-tddft", oxygen, 2, {
+    const auto ks = solved(uks(frame, XCType::LSDA), frame);
+    return TDDFT{ks}.solve(1).energy_ev.front();
+});
+ATV_CALL("ea-adc2", waters, 4, {
+    const auto hf = solved(rhf(), frame);
+    return ADC{hf}.ea_adc2().energy_ev.front();
+});
+ATV_CALL("ee-adc2", waters, 4, {
+    const auto hf = solved(rhf(), frame);
+    return ADC{hf}.adc2().energy_ev.front();
+});
+ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
+    auto hf = rhf();
+    CCSD cc{hf};
+    return cc.eom_ip_ccsd(frame).energy_ev.front() + cc.eom_ea_ccsd(frame).energy_ev.front();
+});
+ATV_CALL("cvs-eom-ip-ccsd", waters, 2, {
+    auto hf = rhf();
+    return CCSD{hf}.cvs_eom_ip_ccsd(frame, frame.nlocal() / 3).energy_ev.front();
+});
+ATV_CALL("g0w0", waters, 4, {
+    const auto hf = solved(rhf(), frame);
+    return G0W0{hf}.run().ip_ev;
+});
+
+// Charges and surroundings
+ATV_CALL("counterpoise", waters, 8, {
+    // The first water beside all others.
+    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < frame.nlocal(); ++i)
+        frame.span(cpu::kAtomGroupMask)[i] = i < 3 ? 1 : 2;
+    auto hf = rhf();
+    return Counterpoise{}.run(frame, hf).e_int_cp;
+});
+ATV_CALL("cpcm", waters, 4, {
+    WithSolvent hf{rhf(), SolventModel::CPCM, 78.3553};
+    return hf.calc_energy(frame).energy_ha;
+});
+ATV_CALL("esp-charges", waters, 8, {
+    const auto hf = solved(rhf(), frame);
+    return magnitude(cpu::ChelpgCharges{}.fit(hf.result_handle(), frame));
+});
+ATV_CALL("lowdin", waters, 16, {
+    const auto hf = solved(rhf(), frame);
+    return magnitude(cpu::lowdin_charge(hf.result_handle(), frame));
+});
+
+} // namespace

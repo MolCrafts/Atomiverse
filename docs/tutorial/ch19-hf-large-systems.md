@@ -127,8 +127,10 @@ rhf.calc_energy(frame);
 For molecular RHF and UHF, `"JK"` differentiates the fitted energy, including
 the motion of the auxiliary basis and its Coulomb metric. Exchange uses
 occupied pairs within each spin channel. Both spins contribute to Coulomb.
-The example uses a MINAO guess for neutral water and its doublet cation.
-The UHF core guess can converge to a different stationary state.
+With spherical def2-SVP, RHF starts neutral water from the core Hamiltonian
+(Hcore). The UHF calculation for the doublet cation retains the full basis
+rank and starts from MINAO. Starting UHF from Hcore can lead to a different
+stationary state.
 
 ```python
 import atomiverse as atv
@@ -146,8 +148,11 @@ atoms.insert("y", np.array([0.02, 0.80, -0.72]))
 atoms.insert("z", np.array([0.11, -0.47, -0.51]))
 frame["atoms"] = atoms
 
-for hf in (atv.scf.RHF("def2-SVP"), atv.scf.UHF("def2-SVP", 5, 4, charge=1)):
-    hf.set_init_guess("minao")
+for hf, guess in (
+    (atv.scf.RHF("def2-SVP"), "hcore"),
+    (atv.scf.UHF("def2-SVP", 5, 4, charge=1), "minao"),
+):
+    hf.set_init_guess(guess)
     hf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
     hf.set_convergence(1e-11, residual=1e-8)
     forces = hf.calc_forces(frame)
