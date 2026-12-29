@@ -1,0 +1,69 @@
+"""Signed periodic helix torsions through the public evaluators."""
+
+from pathlib import Path
+
+import atomiverse as atv
+import molpy
+import numpy as np
+import pytest
+
+# LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units lj, molecular, periodic cube 12,
+# pair_style zero 3.5, dihedral_style helix, type t+1 on atoms t+1 through t+4.
+# run 0, thermo_modify norm no. Each row is pe, edihed, volume * compute pressure
+# NULL dihedral (xx yy zz xy xz yz), gather_atoms f by ID, padded to five sites.
+_PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/dihedral_helix.npy")
+_XYZ = np.array(
+    [(11.15, 0.35, 11.80), (0.35, 11.55, 0.45), (1.40, 11.13, 1.81), (1.85, 0.48, 1.53), (2.94, 1.06, 0.61)]
+)
+_A = (0.73, -0.28, 0.41)
+_B = (-0.32, 0.57, -0.19)
+_ROWS = [[(1, 0, 0)], [(0, 1, 0)], [(0, 0, 1)], [_A], [(0, 0, 0)], [_A, _B], [_B, _A]]
+_CASES = [((xyz * [1, 1, sign]) % 12, rows) for sign in (1, -1) for rows in _ROWS for xyz in [_XYZ[: len(rows) + 3]]]
+_CASES += [
+    (np.array([(5.0, 6, 5), (5, 5, 5), (6, 5, 5), (6, 6, 5 + dz)]), [_A]) for dz in (0, 5e-6, -5e-6, 2e-5, -2e-5)
+]
+
+
+def _evaluate(driver, xyz, order, md):
+    n = len(order)
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.cube(12.0)
+    atoms = molpy.Block()
+    for axis, key in enumerate("xyz"):
+        atoms.insert(key, xyz[order, axis].copy())
+    atoms.insert("mass", np.ones(n))
+    atoms.insert("type_id", np.zeros(n, dtype=np.uint64))
+    atoms.insert("tag", (order + 1).astype(np.int32))
+    frame["atoms"] = atoms
+    block = molpy.Block()
+    ids = np.arange(n - 3, dtype=np.uint32)
+    for axis, key in enumerate("ijkl"):
+        block.insert("atom" + key, np.argsort(order)[ids + axis].astype(np.uint32))
+    block.insert("type_id", ids)
+    frame["dihedrals"] = block
+    if md:
+        driver.run(frame, 0)
+    else:
+        driver.run(frame)
+    forces = np.column_stack([frame["atoms"]["f" + key] for key in "xyz"])
+    forces = forces[np.argsort(frame["atoms"]["tag"])]
+    np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-12)
+    return np.r_[frame.meta["energy"], frame.meta["energy_dihedral"], frame.meta["stress"], forces.ravel()]
+
+
+@pytest.mark.parametrize("md", [False, True])
+@pytest.mark.parametrize("case", range(len(_CASES)))
+def test_run_matches_helix_pin(case, md):
+    xyz, rows = _CASES[case]
+    driver = (atv.md.MD if md else atv.Evaluate)(device="cpu", units="lj")
+    driver.set_evaluator(atv.potentials.dihedral.Helix(*zip(*rows, strict=True)))
+    if md:
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+        driver.set_thermo(1, keywords=["pe", "press"])
+    for order in (np.arange(len(xyz)), np.arange(len(xyz))[::-1]):
+        actual = _evaluate(driver, xyz, order, md)
+        expected = _PINS[case, : len(actual)]
+        zero = expected == 0
+        np.testing.assert_allclose(actual[zero], 0, atol=1e-12)
+        np.testing.assert_allclose(actual[~zero], expected[~zero], rtol=1e-8, atol=0)
