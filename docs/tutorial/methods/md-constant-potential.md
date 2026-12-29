@@ -1103,7 +1103,8 @@ The default tolerance is \(10^{-10}\). Exceeding the iteration cap (default
 `solver`, `tol`, `max_iter` and `predictor_order`. The count `last_iters`
 excludes cached constraint solves. It is zero for Cholesky and for an
 already converged CG guess. Check `last_used_predictor` to see whether
-the last CG solve started from the extrapolated vector.
+the last CG solve started from the extrapolated vector. Both diagnostics
+remain readable after the driver releases the solver. A new build resets them.
 
 For a total charge target \(t\), the solver caches \(u=A^{-1}\mathbf 1\)
 and writes \(Q=v+u(t-\mathbf 1^Tv)/(\mathbf 1^Tu)\) to the Frame.

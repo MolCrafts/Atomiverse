@@ -161,6 +161,19 @@ def test_set_predictor_order_transitions(solver, order):
     assert bo.predictor_history_size == 0
 
 
+@pytest.mark.parametrize("steps", [1, 4])
+def test_last_solve_remains_readable_after_driver_release(steps):
+    bo = atv.md.ConstPotBO(1)
+    bo.set_solver("cg")
+    bo.set_predictor(2)
+    md = _trajectory(bo)
+    md.run(vacuum_pair(), steps)
+    del md
+    assert bo.predictor_history_size == 0
+    assert bo.last_iters == (2 if steps == 1 else 0)
+    assert bo.last_used_predictor is (steps == 4)
+
+
 def test_run_history_follows_frame():
     bo = atv.md.ConstPotBO(1)
     bo.set_solver("cg")

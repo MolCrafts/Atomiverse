@@ -159,6 +159,38 @@ constexpr std::array<std::pair<const char*, ATV::md::ElectrodeNeutrality>, 3> kN
      {"electrodes", ATV::md::ElectrodeNeutrality::Electrodes},
      {"system", ATV::md::ElectrodeNeutrality::System}}};
 
+void set_electrode_solver(cpu::md::ConstPotBO& bo, const std::string& solver)
+{
+    using Solver = cpu::md::ConstPotBO::Solver;
+    if (solver == "cg")
+    {
+        bo.set_solver(Solver::ConjugateGradient);
+    }
+    else if (solver == "cholesky")
+    {
+        bo.set_solver(Solver::Cholesky);
+    }
+    else
+    {
+        throw std::invalid_argument("ConstPotBO: solver must be 'cholesky' or 'cg', got '" + solver + "'");
+    }
+}
+
+const char* electrode_solver_name(const cpu::md::ConstPotBO& bo)
+{
+    return bo.solver() == cpu::md::ConstPotBO::Solver::Cholesky ? "cholesky" : "cg";
+}
+
+std::optional<std::vector<double>> predict_charges(const cpu::electrodes::ChargeASPC& history)
+{
+    std::vector<double> charges;
+    if (!history.predict(charges))
+    {
+        return std::nullopt;
+    }
+    return charges;
+}
+
 /// The profile lives on this process's driver; under the MPI launcher each
 /// run() is a task on fresh rank drivers, which this handle cannot read.
 void require_local_profile()
@@ -1385,16 +1417,7 @@ void bind_md(nb::module_& m)
         .def("coefficient", &ASPC::coefficient, nb::arg("k"), "Weight at index k, from oldest (0) to newest (K).")
         .def("record", &ASPC::record, nb::arg("charges"), "Append one charge vector [e] in consistent site order.")
         .def("reset", &ASPC::reset, "Clear history and forget the site count.")
-        .def(
-            "predict",
-            [](const ASPC& history) -> std::optional<std::vector<double>> {
-                std::vector<double> charges;
-                if (!history.predict(charges))
-                    return std::nullopt;
-                return charges;
-            },
-            "Return predicted charges [e] or None until K+1 samples are "
-            "available.");
+        .def("predict", &predict_charges, "Return predicted charges [e] or None until K+1 samples are available.");
 
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(m, "ConstPotBO",
@@ -1455,18 +1478,9 @@ void bind_md(nb::module_& m)
         .def_prop_ro("delta_psi", &BO::delta_psi, "Last registered potential minus the first [V].")
         .def_prop_ro("solve_residual", &BO::solve_residual,
                      "Infinity norm of AQ + b - Psi including any neutrality shift, in run energy/charge.")
-        .def(
-            "set_solver",
-            [](BO& bo, const std::string& solver) {
-                if (solver == "cg")
-                    bo.set_solver(BO::Solver::ConjugateGradient);
-                else if (solver == "cholesky")
-                    bo.set_solver(BO::Solver::Cholesky);
-                else
-                    throw std::invalid_argument("ConstPotBO: solver must be 'cholesky' or 'cg', got '" + solver + "'");
-            },
-            nb::arg("solver"), "Select 'cholesky' (default) or 'cg' (finite cells only).")
-        .def_prop_ro("solver", [](const BO& bo) { return bo.solver() == BO::Solver::Cholesky ? "cholesky" : "cg"; })
+        .def("set_solver", &set_electrode_solver, nb::arg("solver"),
+             "Select 'cholesky' (default) or 'cg' (finite cells only).")
+        .def_prop_ro("solver", &electrode_solver_name)
         .def("set_convergence", &BO::set_convergence, nb::arg("tol"),
              "Set the positive relative CG residual tolerance.")
         .def_prop_ro("tol", &BO::tol, "Relative two-norm tolerance (default 1e-10).")

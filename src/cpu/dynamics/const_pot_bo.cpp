@@ -353,9 +353,8 @@ void ConstPotBO::destroy(const DestroyContext& /*ctx*/)
     slab_.reset();
     decltype(site_pairs_){}.swap(site_pairs_);
     partials_.clear();
+    // Keep last-solve diagnostics readable until the next build.
     aspc_.reset();
-    last_iters_ = 0;
-    last_used_predictor_ = false;
 }
 
 double ConstPotBO::total_charge(std::size_t ie) const
