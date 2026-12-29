@@ -154,6 +154,8 @@ TEST(Remd, CollapseColdRestoresInputOrderAndRejectsUnknownTags)
     exchange::collapse_cold(band, ladder, frame);
     EXPECT_EQ(frame.span(kAtom_x)[0], 12);
     EXPECT_EQ(frame.meta.get(kEnergy), 17);
+    EXPECT_EQ(cold.span(kAtom_tag)[0], 2);
+    EXPECT_EQ(cold.span(kAtom_x)[1], 12);
     cold.span(kAtom_tag)[0] = 99;
-    EXPECT_THROW(exchange::collapse_cold(band, ladder, frame), std::runtime_error);
+    EXPECT_THROW(exchange::collapse_cold(band, ladder, frame), std::invalid_argument);
 }

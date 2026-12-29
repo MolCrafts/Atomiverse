@@ -172,14 +172,14 @@ std::vector<Replica> internal::ordered_output(const ReplicaSet& band, const Fram
     const auto& first = band.frame(0);
     const int n = frame.nlocal();
     if (first.nlocal() != n)
-        throw std::invalid_argument("HRemd: output atom count changed");
+        throw std::invalid_argument("Replica exchange: output atom count changed");
     const auto tags = std::as_const(frame).span(kAtom_tag);
     if (std::equal(tags.data(), tags.data() + n, std::as_const(first).span(kAtom_tag).data()))
         return {};
     std::vector<Replica> output;
     output.push_back({first, band.parameter(0)});
     if (!output.front().frame.restore_import_order(tags.data(), n))
-        throw std::invalid_argument("HRemd: output tags differ from replica");
+        throw std::invalid_argument("Replica exchange: output tags differ from replica");
     return output;
 }
 

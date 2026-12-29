@@ -1,6 +1,9 @@
 """Temperature replica exchange on public molpy frames."""
 
+from pathlib import Path
+
 import atomiverse as atv
+import molpy
 import numpy as np
 import pytest
 from _domains import needs
@@ -80,3 +83,64 @@ def test_run_rejects_invalid_replica_before_writeback(bonded_frame, mass):
     assert driver.exchange_attempts == 0
     for axis in "xyz":
         np.testing.assert_array_equal(bonded_frame["atoms"][axis], original["atoms"][axis])
+
+
+def _dimer(bonded):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.cube(12.0)
+    atoms = molpy.Block()
+    for axis, delta in zip("xyz", (0.75, 1.0, 0.0), strict=True):
+        atoms.insert(axis, 6 + np.array([0.5, -0.5]) * delta)
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+    atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+    frame["atoms"] = atoms
+    if bonded:
+        bonds = molpy.Block()
+        for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+            bonds.insert(key, np.array([value], dtype=np.uint32))
+        frame["bonds"] = bonds
+    return frame
+
+
+@pytest.mark.parametrize("bonded,reverse", [(False, False), (True, False), (True, True)])
+def test_run_matches_canonical_dimer(bonded, reverse):
+    # Independent scalar Verlet solution in LJ units, Sugita & Okamoto (1999),
+    # doi:10.1016/S0009-2614(99)01123-9. mt19937(7 ^ (slot+1)) draws two
+    # Gaussian triples. Normalize their difference to |v|=sqrt(3T/2).
+    # mt19937_64(7) draws once per edge. exp(-dt/tau) rounds to one.
+    # For d=x0-x1, q=|d|^-6, c=2.5^-6, U=4w(q²-q-c²+c)+K(|d|-1)².
+    # Rows hold counts, d, v0, -grad U, energies and d⊗F, 2v⊗v.
+    reference = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/remd.npy")[int(bonded)]
+    frame = _dimer(bonded)
+    driver = atv.md.Remd([1, 2, 4, 8], 0.02, 1, 7, 1e30, "lj")
+    terms = [atv.potentials.pair.LJCut(1.0, 1.0, 2.5, s12=0.5 if bonded else 1.0)]
+    if bonded:
+        terms.append(atv.potentials.bond.Harmonic([2.5], [1.0]))
+    for term in reversed(terms) if reverse else terms:
+        driver.set_evaluator(term)
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.01))
+    for step, slots in enumerate(reference):
+        driver.run(frame, 1, continue_run=step > 0)
+        assert (driver.exchange_attempts, driver.exchange_accepts) == tuple(slots[0, :2])
+        for index, row in enumerate(slots):
+            slot = driver.slot_frame(index)
+            atoms = slot["atoms"]
+            np.testing.assert_array_equal(atoms["tag"], [1, 2])
+            for prefix, values, center in (("", row[2:5], 6), ("v", row[5:8], 0), ("f", row[8:11], 0)):
+                for axis, value in zip("xyz", values, strict=True):
+                    expected = value * (0.5 if not prefix else 1)
+                    np.testing.assert_allclose(
+                        np.asarray(atoms[prefix + axis]) - center, [expected, -expected], rtol=1e-8, atol=0
+                    )
+                    if index == 0 and not prefix:
+                        np.testing.assert_array_equal(frame["atoms"][axis], atoms[axis])
+            for meta in (slot.meta, frame.meta) if index == 0 else (slot.meta,):
+                for key, value in zip(
+                    ("energy_pair", "energy_bond", "energy", "kinetic", "conserved"), row[11:16], strict=True
+                ):
+                    assert meta[key] == pytest.approx(value, rel=1e-8, abs=0 if value else 1e-10)
+                assert abs(meta["thermostat_energy"]) <= 1e-10
+                np.testing.assert_allclose(meta["stress"], row[16:22], rtol=1e-8, atol=0)
+                np.testing.assert_allclose(meta["stress_kinetic"], row[22:], rtol=1e-8, atol=0)
