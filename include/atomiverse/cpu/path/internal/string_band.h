@@ -18,8 +18,8 @@ using Positions = std::array<const StorageReal*, 3>;
 using Forces = std::array<const AccReal*, 3>;
 
 // The unnormalized chord is overwritten with the normal force, in atom-major order.
-double string_chord(const cpu::internal::BandRows& rows, Positions prev, Positions next, std::vector<double>& chord);
-double project_normal(const cpu::internal::BandRows& rows, Forces force, double chord2, std::vector<double>& chord);
+double string_chord(const cpu::internal::BandRows& rows, Positions prev, Positions next, std::vector<double>& tau);
+double project_normal(const cpu::internal::BandRows& rows, Forces force, double chord2, std::vector<double>& tau);
 
 // Project a single evaluated snapshot. Redistribute separately so the caller
 // can accept that snapshot without committing the trial step.

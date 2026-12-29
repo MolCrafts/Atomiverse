@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -79,7 +80,7 @@ BigInt GrowingString::run(const Frame& start, const Frame& end)
     };
     double gap2 = gap_squared();
     // Each pair closes at least h of the gap even with two h/2 relaxations.
-    if (!(gap2 > 0) || !std::isfinite(gap2) || std::sqrt(gap2) / spacing_ > (std::numeric_limits<int>::max() - 3) / 2)
+    if (!(gap2 > 0) || !std::isfinite(gap2) || std::sqrt(gap2) / spacing_ > (std::numeric_limits<int>::max() - 3) / 2.0)
         throw std::invalid_argument("GrowingString needs distinct endpoints and a representable image count");
 
     Session session(*this, start);
@@ -134,15 +135,17 @@ BigInt GrowingString::run(const Frame& start, const Frame& end)
         rows.interpolate(middle, left.back(), right.back(), 0.5);
         left.push_back(std::move(middle));
     }
-    for (auto it = right.rbegin(); it != right.rend(); ++it)
-        left.push_back(std::move(*it));
+    for (auto& image : std::views::reverse(right))
+        left.push_back(std::move(image));
 
     auto evaluate_band = [&] {
         for (auto& image : left)
             evaluate(image);
     };
     if (!joined)
+    {
         evaluate_band();
+    }
     else
     {
         band_.prepare(left, rows, true);
@@ -167,7 +170,9 @@ BigInt GrowingString::run(const Frame& start, const Frame& end)
             } while (sweeps < max_iter_);
         }
         else
+        {
             ++sweeps;
+        }
     }
     session.close();
     images_ = std::move(left);

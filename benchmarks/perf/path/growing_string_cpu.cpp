@@ -27,12 +27,13 @@ ATV_PERF_CASE(s, {"path.growing-string-cpu", Backend::cpu, Scope::warm_e2e, "Dou
     for (int i = 0; i < n; ++i)
     {
         const int j = i / 2;
+        const int layer = j / side / side;
         start.span(kAtom_tag)[i] = i + 1;
         start.span(kAtom_type)[i] = 1;
         start.span(kAtom_mass)[i] = 1;
         start.span(kAtom_x)[i] = 2 + 4 * (j % side) + (i % 2 ? 0.5 : -0.5);
         start.span(kAtom_y)[i] = 2 + 4 * (j / side % side);
-        start.span(kAtom_z)[i] = 2 + 4 * (j / side / side);
+        start.span(kAtom_z)[i] = 2 + 4 * layer;
     }
     start.clear_tag_index();
     start.rebuild_tag_index(0, n);
@@ -52,7 +53,7 @@ ATV_PERF_CASE(s, {"path.growing-string-cpu", Backend::cpu, Scope::warm_e2e, "Dou
         throw std::runtime_error("Expected a stationary 17-image string");
     s.metric("atoms", n, "count");
     s.metric("images", band.n_images(), "count");
-    s.check_invariant("barrier", (band.max_energy() - band.energy(0)) / (n / 2) - 1., 1e-8, "eV",
+    s.check_invariant("barrier", (band.max_energy() - band.energy(0)) / (n / 2.0) - 1., 1e-8, "eV",
                       "Quartic saddle at 2 Angstrom per synchronized dimer");
 }
 } // namespace

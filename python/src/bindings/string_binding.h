@@ -103,8 +103,10 @@ auto bind_string(nb::module_& m, const char* name)
                 "True once the fronts have joined through one midpoint.");
     }
     else
+    {
         cls.def(nb::init<int, double, BigInt, double>(), nb::arg("n_images") = 12, nb::arg("step") = 0.01,
                 nb::arg("max_iter") = 200, nb::arg("f_tol") = 0.05);
+    }
     cls.def(
            "projected_force",
            [](const PythonString& s, int i) {
