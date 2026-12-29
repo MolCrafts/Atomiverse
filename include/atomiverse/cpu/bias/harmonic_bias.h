@@ -52,6 +52,7 @@ class HarmonicBias : public cpu::Bias
     [[nodiscard]] double last_bias_energy() const { return last_u_; }
 
   private:
+    friend class HarmonicWindows;
     std::unique_ptr<CollectiveVariable> cv_;
     double k_;
     std::optional<double> lower_;
@@ -65,6 +66,25 @@ class HarmonicBias : public cpu::Bias
     void invalidate_inputs(InputChange /*unused*/, const BuildContext& /*ctx*/) override;
     double last_cv_ = 0.0;
     double last_u_ = 0.0;
+};
+
+/// @brief Sum tagged harmonic windows in one force stage, sharing tag resolution.
+class HarmonicWindows final : public cpu::Bias
+{
+  public:
+    /// @brief Retain each window and update its individual diagnostics on launch.
+    /// @param windows Nonempty sequence of distance, angle or dihedral restraints.
+    explicit HarmonicWindows(std::vector<std::shared_ptr<HarmonicBias>> windows);
+
+    [[nodiscard]] std::string name() const override { return "harmonic_windows"; }
+    void build(const BuildContext& ctx) override;
+    void launch(const LaunchContext& ctx) override;
+
+  private:
+    void resolve(const Frame& frame);
+    std::vector<std::shared_ptr<HarmonicBias>> windows_;
+    TagIndex rows_;
+    std::uint64_t revision_ = 0;
 };
 
 } // namespace ATV::cpu::bias

@@ -178,4 +178,56 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
     }
 }
 
+HarmonicWindows::HarmonicWindows(std::vector<std::shared_ptr<HarmonicBias>> windows) : windows_(std::move(windows))
+{
+    if (windows_.empty())
+        throw std::invalid_argument("HarmonicWindows: provide at least one window");
+    for (const auto& window : windows_)
+    {
+        if (!window || !internal::BuiltinCV::visit(*window->cv_, [this](const auto& tags, auto) {
+                for (auto tag : tags)
+                    rows_.try_emplace(tag, -1);
+            }))
+            throw std::invalid_argument("HarmonicWindows: use distance, angle or dihedral windows");
+    }
+}
+
+void HarmonicWindows::build(const BuildContext& ctx) { resolve(ctx.frame); }
+
+void HarmonicWindows::resolve(const Frame& frame)
+{
+    // O(atoms + windows), including uniqueness checks for selected tags only.
+    // The map owns all its entries before the first launch, even after sorting.
+    for (auto& entry : rows_)
+        entry.second = -1;
+    const auto tags = frame.span(kAtom_tag);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const auto it = rows_.find(tags[i]);
+        if (it == rows_.end())
+            continue;
+        if (it->second >= 0)
+            throw std::runtime_error("HarmonicWindows: ambiguous local atom tag");
+        it->second = i;
+    }
+    if (std::ranges::any_of(rows_, [](const auto& entry) { return entry.second < 0; }))
+        throw std::runtime_error("HarmonicWindows: missing tag, provide all selected atoms locally");
+    for (const auto& window : windows_)
+    {
+        internal::BuiltinCV::visit(*window->cv_, [&]<class CV>(const auto&, std::type_identity<CV>) {
+            internal::BuiltinCV::bind<CV>(*window->cv_, rows_, frame.row_revision());
+            window->compact_ = &HarmonicBias::launch_impl<CV>;
+        });
+    }
+    revision_ = frame.row_revision();
+}
+
+void HarmonicWindows::launch(const LaunchContext& ctx)
+{
+    if (revision_ != ctx.frame.row_revision())
+        resolve(ctx.frame);
+    for (const auto& window : windows_)
+        (window.get()->*window->compact_)(ctx);
+}
+
 } // namespace ATV::cpu::bias

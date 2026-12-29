@@ -9,6 +9,7 @@ __all__ = [
     "DihedralCV",
     "DistanceCV",
     "HarmonicBias",
+    "HarmonicWindows",
     "Metadynamics1D",
     "RmsdCV",
 ]
@@ -18,6 +19,7 @@ AngleCV = _cpp.AngleCV
 DihedralCV = _cpp.DihedralCV
 RmsdCV = _cpp.RmsdCV
 HarmonicBias = _cpp.HarmonicBias
+HarmonicWindows = _cpp.HarmonicWindows
 Metadynamics1D = _cpp.Metadynamics1D
 
 if has_domain("md"):

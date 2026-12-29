@@ -354,6 +354,16 @@ struct BuiltinCV
         return true;
     }
 
+    // A collection of windows resolves the union of its tags once per row revision.
+    template <class CV>
+    static void bind(const CollectiveVariable& base, const TagIndex& rows, std::uint64_t revision)
+    {
+        const auto& cv = static_cast<const CV&>(base);
+        for (int i = 0; i < count<CV>; ++i)
+            cv.rows_[i] = rows.at(cv.tags_[i]);
+        cv.revision_ = revision;
+    }
+
     template <class CV>
     static constexpr int count = std::extent_v<decltype(CV::tags_)>;
 

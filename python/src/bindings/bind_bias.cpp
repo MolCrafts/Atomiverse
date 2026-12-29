@@ -3,6 +3,8 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/shared_ptr.h>
+#include <nanobind/stl/vector.h>
 
 #include "bind_modules.h"
 #include "frame_guards.h"
@@ -10,7 +12,6 @@
 
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/bias/abf.h"
-#include <nanobind/stl/vector.h>
 #endif
 #include "atomiverse/cpu/bias/angle_cv.h"
 #include "atomiverse/cpu/bias/dihedral_cv.h"
@@ -101,6 +102,12 @@ void bind_bias(nb::module_& m)
         .def("last_cv", &HarmonicBias::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &HarmonicBias::last_bias_energy, "Return this window's last energy in run units.")
         .def_prop_ro("device", [](const HarmonicBias&) { return "cpu"; });
+    nb::class_<HarmonicWindows, ATV::cpu::Component>(
+        m, "HarmonicWindows",
+        "Sum a nonempty sequence of distance, angle and dihedral HarmonicBias objects. "
+        "Retain each window and refresh its diagnostics in sequence.")
+        .def(nb::init<std::vector<std::shared_ptr<HarmonicBias>>>(), "windows"_a)
+        .def_prop_ro("device", [](const HarmonicWindows&) { return "cpu"; });
     auto meta = nb::class_<Metadynamics1D, ATV::cpu::Component>(
         m, "Metadynamics1D",
         "Single-rank top-level MD only. Own a copy of cv. Deposit a Gaussian every pace "
