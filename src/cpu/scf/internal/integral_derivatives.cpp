@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/scf/internal/core_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
+#include "derivative_basis.h"
 #include "nuclear_recurrence.h"
 
 #include <algorithm>
@@ -186,31 +187,6 @@ void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3], doub
 namespace
 {
 
-std::vector<int> build_shell_to_atom_from_integrals(const internal::IntegralView& integrals)
-{
-    const int n = integrals.n_basis;
-    const int natm = static_cast<int>(integrals.atoms.size());
-    std::vector<int> shell_to_atom(n, -1);
-
-    for (int mu = 0; mu < n; ++mu)
-    {
-        const auto& sh = integrals.shells[mu];
-        for (int a = 0; a < natm; ++a)
-        {
-            const double dx = sh.center[0] - integrals.atoms[a].pos[0];
-            const double dy = sh.center[1] - integrals.atoms[a].pos[1];
-            const double dz = sh.center[2] - integrals.atoms[a].pos[2];
-            if (dx * dx + dy * dy + dz * dz < 1e-20)
-            {
-                shell_to_atom[mu] = a;
-                break;
-            }
-        }
-    }
-
-    return shell_to_atom;
-}
-
 /// @brief Shell-center → atom index. Centers are Bohr and come from the
 ///        same Frame, so equality is bit-exact.
 std::vector<int> shell_owner(const std::vector<native::Shell>& shells, const std::vector<native::Atom>& atoms,
@@ -237,58 +213,6 @@ std::vector<int> shell_owner(const std::vector<native::Shell>& shells, const std
         }
     }
     return owner;
-}
-
-/// @brief dO^sph[A,d] = c2sᵀ · dO^cart[A,d] · c2s. `c2s` is (n_cart, n_sph).
-xt::xtensor<double, 4> deriv_to_spherical(const xt::xtensor<double, 4>& d_cart, const xt::xtensor<double, 2>& c2s)
-{
-    // Each spherical AO has support only on its own Cartesian shell.
-    // Keep every nonzero coefficient of the stored transform, including
-    // normalization, in Cartesian order for both sides of the product.
-    const int n_cart = static_cast<int>(c2s.shape(0));
-    const int n_sph = static_cast<int>(c2s.shape(1));
-    std::vector<std::vector<std::pair<int, double>>> columns(n_sph);
-    for (int j = 0; j < n_sph; ++j)
-    {
-        for (int k = 0; k < n_cart; ++k)
-        {
-            if (c2s(k, j) != 0.0)
-                columns[j].emplace_back(k, c2s(k, j));
-        }
-    }
-
-    const int natm = static_cast<int>(d_cart.shape(0));
-    xt::xtensor<double, 4> d_sph = xt::empty<double>({natm, 3, n_sph, n_sph});
-#pragma omp parallel
-    {
-        // One row of C^T dO per worker. The right product then reads
-        // only the entries used by its output column.
-        std::vector<double> row(n_cart);
-#pragma omp for collapse(3) schedule(static)
-        for (int a = 0; a < natm; ++a)
-        {
-            for (int d = 0; d < 3; ++d)
-            {
-                for (int i = 0; i < n_sph; ++i)
-                {
-                    std::ranges::fill(row, 0.0);
-                    for (const auto& [k, coeff] : columns[i])
-                    {
-                        for (int l = 0; l < n_cart; ++l)
-                            row[l] += coeff * d_cart(a, d, k, l);
-                    }
-                    for (int j = 0; j < n_sph; ++j)
-                    {
-                        double sum = 0;
-                        for (const auto& [l, coeff] : columns[j])
-                            sum += row[l] * coeff;
-                        d_sph(a, d, i, j) = sum;
-                    }
-                }
-            }
-        }
-    }
-    return d_sph;
 }
 
 } // namespace
@@ -454,9 +378,9 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) : n_ba
     // with the spherical P/W that ScfGradient::compute contracts against.
     if (ipack.spherical())
     {
-        dS = deriv_to_spherical(dS, ipack.c2s);
-        dT = deriv_to_spherical(dT, ipack.c2s);
-        dV = deriv_to_spherical(dV, ipack.c2s);
+        dS = internal::deriv_to_spherical(dS, ipack.c2s);
+        dT = internal::deriv_to_spherical(dT, ipack.c2s);
+        dV = internal::deriv_to_spherical(dV, ipack.c2s);
         this->n_basis = ipack.n_basis;
     }
 }
@@ -530,7 +454,7 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack)
     }
 
     if (ipack.spherical())
-        return deriv_to_spherical(dW, ipack.c2s);
+        return internal::deriv_to_spherical(dW, ipack.c2s);
     return dW;
 }
 
@@ -636,17 +560,10 @@ double d2_cross_center(const Eval2& eval, const int a_ang[3], const int b_ang[3]
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over shell pairs and center pairs
 IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& ipack)
 {
-    if (ipack.spherical())
-    {
-        throw std::runtime_error("cpu::scf::IntegralSecondDerivPack: spherical-convention packs "
-                                 "are not supported — the derivative c2s sandwich is a follow-up "
-                                 "chain link (no fallback)");
-    }
-
     const int natm = static_cast<int>(ipack.atoms.size());
-    const int n = ipack.n_basis;
+    const int n = ipack.n_ao_cart();
     n_atoms = natm;
-    n_basis = n;
+    n_basis = ipack.n_basis;
     d2S = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2T = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2V = xt::zeros<double>({natm, 3, natm, 3, n, n});
@@ -654,15 +571,7 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
 
     const auto& shells = ipack.shells;
     const auto& atoms = ipack.atoms;
-    const std::vector<int> shell_to_atom = build_shell_to_atom_from_integrals(ipack);
-    for (int mu = 0; mu < n; ++mu)
-    {
-        if (shell_to_atom[mu] < 0)
-        {
-            throw std::runtime_error("cpu::scf::IntegralSecondDerivPack: shell " + std::to_string(mu) +
-                                     " center has no matching atom");
-        }
-    }
+    const std::vector<int> shell_to_atom = shell_owner(shells, atoms, n, "cpu::scf::IntegralSecondDerivPack");
 
     // Scatter helper: one (μν) value into the rank-6 tensor at
     // [(X,i),(Y,j)] and, when μ ≠ ν, into the mirrored (νμ) element.
@@ -672,6 +581,7 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
             t(X, di, Y, dj, nu, mu) += v;
     };
 
+#pragma omp parallel for schedule(dynamic)
     for (int mu = 0; mu < n; ++mu)
     {
         const int atom_a = shell_to_atom[mu];
@@ -819,6 +729,13 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                 }
             }
         }
+    }
+
+    if (ipack.spherical())
+    {
+        d2S = internal::deriv_to_spherical(d2S, ipack.c2s);
+        d2T = internal::deriv_to_spherical(d2T, ipack.c2s);
+        d2V = internal::deriv_to_spherical(d2V, ipack.c2s);
     }
 
     // ── Nuclear repulsion second derivative ─────────────────────────

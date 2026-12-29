@@ -70,6 +70,7 @@ TDDFT = _cpp.TDDFT
 TDHF = _cpp.TDHF
 UCCSD = _cpp.UCCSD
 UHF = _cpp.UHF
+UHFHessian = _cpp.UHFHessian
 UHFTDA = _cpp.UHFTDA
 UKS = _cpp.UKS
 UKSTDA = _cpp.UKSTDA

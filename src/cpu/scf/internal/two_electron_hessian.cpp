@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
+#include "derivative_basis.h"
 #include <omp.h>
 
 #include <algorithm>
@@ -88,26 +89,19 @@ void md_e_table(int ai, int bj, double PA, double PB, double inv2g, double* E)
 /// raise: l + l + 2 ≤ 2·kMaxLOrbital + 2, so dimension 2·kMaxLOrbital + 3.
 constexpr int kSideDim = 2 * kMaxLOrbital + 3; // 9 for f-shells
 
-/// @brief All second derivatives of one contracted shell-block quartet.
-///
-/// Fills `out[combo * 144 + su * 12 + sv]` with ∂²(AB|CD)/∂(su)∂(sv)
-/// [Hartree/Bohr²], where su = center·3 + axis over the supermatrix order
-/// (A, B, C, D) × (x, y, z) and `combo` is the AO tuple
-/// ((ia·nb + ib)·nc + ic)·nd + id. Center-D rows/columns follow from
-/// translational invariance. One shared R-table (built to Ltot+2) and the
-/// bumped Hermite E tables serve every element; nothing four-index is
-/// materialized beyond this quartet block.
+/// @brief Density-weighted second derivatives of one shell quartet.
+/// Weight each AO tuple once and contract into the 45 independent A/B/C
+/// entries before completing D by translation. Linearity reduces storage
+/// from 144 doubles per tuple to one weight per tuple and one 12 × 12 block.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the primitives, Cartesian components and Hermite indices of one quartet
 void quartet_second_derivatives(const native::ShellBlock& A, const native::ShellBlock& B, const native::ShellBlock& C,
-                                const native::ShellBlock& D, std::vector<double>& out, std::vector<double>& R_scratch)
+                                const native::ShellBlock& D, const std::vector<double>& weights, double* M,
+                                std::vector<double>& R_scratch)
 {
     const int na = A.n_cart;
     const int nb = B.n_cart;
     const int nc = C.n_cart;
     const int nd = D.n_cart;
-    const int n_combo = na * nb * nc * nd;
-    out.assign(static_cast<std::size_t>(n_combo) * kSuper * kSuper, 0.0);
-
     int compsA[kMaxNCart][3] = {};
     int compsB[kMaxNCart][3] = {};
     int compsC[kMaxNCart][3] = {};
@@ -192,7 +186,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                         2.0 * std::pow(units::pi, 2.5) / (g1 * g2 * std::sqrt(delta)) * K_AB * K_CD * coeff;
 
                     // Shared R-table to order Ltot + 2.
-                    std::ranges::fill(R_scratch, 0.0);
+
                     {
                         double neg2rho = -2.0 * rho;
                         double pw = 1.0;
@@ -266,7 +260,9 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                 {
                                     const int* dd = compsD[id];
                                     const int combo = ((ia * nb + ib) * nc + ic) * nd + id;
-                                    double* M = &out[static_cast<std::size_t>(combo) * kSuper * kSuper];
+                                    const double weight = weights[combo] * pref;
+                                    if (weight == 0.0)
+                                        continue;
 
                                     // Per-axis vectors: base + derivatives.
                                     double vA[3][kD2EDim];
@@ -330,7 +326,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                     {
                                         for (int u = 0; u <= braP[1] + 2; ++u)
                                         {
-                                            for (int v = 0; v <= braP[2] + 2; ++v)
+                                            for (int v = 0; v <= braP[2] + 2 && t + u + v <= A.l + B.l + 2; ++v)
                                             {
                                                 double acc = 0.0;
                                                 for (int tau = 0; tau <= ketP[0]; ++tau)
@@ -359,7 +355,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                     {
                                         for (int nu = 0; nu <= ketP[1] + 2; ++nu)
                                         {
-                                            for (int ph = 0; ph <= ketP[2] + 2; ++ph)
+                                            for (int ph = 0; ph <= ketP[2] + 2 && tau + nu + ph <= C.l + D.l + 2; ++ph)
                                             {
                                                 double acc = 0.0;
                                                 for (int t = 0; t <= braP[0]; ++t)
@@ -384,14 +380,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                     // (X = A(0) or B(1), first-derivative
                                     // vector on axis i; ket indices free
                                     // to +1).
-                                    static thread_local std::vector<double> Kbuf;
-                                    Kbuf.assign(static_cast<std::size_t>(2) * 3 * kSideDim * kSideDim * kSideDim, 0.0);
-                                    const auto Kat = [&](int X, int i, int tau, int nu, int ph) -> double& {
-                                        return Kbuf[(
-                                            (((static_cast<std::size_t>(X) * 3 + i) * kSideDim + tau) * kSideDim + nu) *
-                                                kSideDim +
-                                            ph)];
-                                    };
+                                    double Kbuf[2][3][kSideDim][kSideDim][kSideDim];
                                     for (int X = 0; X < 2; ++X)
                                     {
                                         for (int i = 0; i < 3; ++i)
@@ -406,7 +395,8 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                             {
                                                 for (int nu = 0; nu <= ketP[1] + 1; ++nu)
                                                 {
-                                                    for (int ph = 0; ph <= ketP[2] + 1; ++ph)
+                                                    for (int ph = 0;
+                                                         ph <= ketP[2] + 1 && tau + nu + ph <= C.l + D.l + 1; ++ph)
                                                     {
                                                         double acc = 0.0;
                                                         for (int t = 0; t <= bx; ++t)
@@ -422,7 +412,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                                 }
                                                             }
                                                         }
-                                                        Kat(X, i, tau, nu, ph) = acc;
+                                                        Kbuf[X][i][tau][nu][ph] = acc;
                                                     }
                                                 }
                                             }
@@ -486,7 +476,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                     if (e2 == 0.0)
                                                         continue;
                                                     const int sg = ((tau + nu + ph) & 1) ? -1 : 1;
-                                                    acc += sg * e2 * Kat(X, i, tau, nu, ph);
+                                                    acc += sg * e2 * Kbuf[X][i][tau][nu][ph];
                                                 }
                                             }
                                         }
@@ -554,10 +544,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                 // (A,C) or (B,C)
                                                 val = mixed_elem(cX, i, j);
                                             }
-                                            val *= pref;
-                                            M[su * kSuper + sv] += val;
-                                            if (su != sv)
-                                                M[sv * kSuper + su] += val;
+                                            M[su * kSuper + sv] += weight * val;
                                         }
                                     }
                                 }
@@ -570,9 +557,10 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
     }
 
     // Translational-invariance completion: center-D rows and columns.
-    for (int combo = 0; combo < n_combo; ++combo)
+    for (int i = 0; i < 9; ++i)
+        for (int j = 0; j < i; ++j)
+            M[i * kSuper + j] = M[j * kSuper + i];
     {
-        double* M = &out[static_cast<std::size_t>(combo) * kSuper * kSuper];
         for (int i = 0; i < 3; ++i)
         {
             for (int sv = 0; sv < 9; ++sv)
@@ -611,14 +599,13 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
     const double schwarz_tol = 1e-14;
     std::vector<xt::xtensor<double, 2>> hess_local(omp_get_max_threads(), xt::zeros<double>({3 * natm, 3 * natm}));
 
-    // One AO tuple: spread its 12 x 12 supermatrix over the atoms.
-    const auto scatter = [](xt::xtensor<double, 2>& H, const std::array<int, 4>& atoms, double factor,
-                            const double* M) {
+    // Scatter once per contracted shell quartet.
+    const auto scatter = [](xt::xtensor<double, 2>& H, const std::array<int, 4>& atoms, const double* M) {
         for (int su = 0; su < kSuper; ++su)
         {
             const int row = 3 * atoms[su / 3] + su % 3;
             for (int sv = 0; sv < kSuper; ++sv)
-                H(row, 3 * atoms[sv / 3] + sv % 3) += factor * M[su * kSuper + sv];
+                H(row, 3 * atoms[sv / 3] + sv % 3) += M[su * kSuper + sv];
         }
     };
 
@@ -626,7 +613,7 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
     for (int left = 0; left < n_bpairs; ++left)
     {
         auto& Hl = hess_local[omp_get_thread_num()];
-        std::vector<double> d2buf;
+        std::vector<double> weights;
         std::vector<double> R_scratch;
         const auto& bra = bpl.pairs[left];
         const auto& BA = bpl.blocks[bra.si];
@@ -641,25 +628,17 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
             const int mult = (bra.si == bra.sj ? 1 : 2) * (ket.si == ket.sj ? 1 : 2) * (left == right ? 1 : 2);
             const std::array atoms{atom_of_block(bra.si), atom_of_block(bra.sj), atom_of_block(ket.si),
                                    atom_of_block(ket.sj)};
-            quartet_second_derivatives(BA, BB, BC, BD, d2buf, R_scratch);
-
-            const double* M = d2buf.data();
+            if (atoms[0] == atoms[1] && atoms[0] == atoms[2] && atoms[0] == atoms[3])
+                continue;
+            weights.clear();
             for (int i = BA.ao_start; i < BA.ao_start + BA.n_cart; ++i)
-            {
                 for (int j = BB.ao_start; j < BB.ao_start + BB.n_cart; ++j)
-                {
                     for (int k = BC.ao_start; k < BC.ao_start + BC.n_cart; ++k)
-                    {
-                        for (int l = BD.ao_start; l < BD.ao_start + BD.n_cart;
-                             ++l, M += std::ptrdiff_t{kSuper} * kSuper)
-                        {
-                            const double factor = pair_factor(mult, i, j, k, l);
-                            if (std::abs(factor) >= 1e-18)
-                                scatter(Hl, atoms, factor, M);
-                        }
-                    }
-                }
-            }
+                        for (int l = BD.ao_start; l < BD.ao_start + BD.n_cart; ++l)
+                            weights.push_back(pair_factor(mult, i, j, k, l));
+            double block[kSuper * kSuper] = {};
+            quartet_second_derivatives(BA, BB, BC, BD, weights, block, R_scratch);
+            scatter(Hl, atoms, block);
         }
     }
 
@@ -680,13 +659,15 @@ double largest_element(const xt::xtensor<double, 2>& P, double bound)
 } // namespace
 
 void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals,
-                                     const xt::xtensor<double, 2>& P_total, double alpha_hf)
+                                     const xt::xtensor<double, 2>& density, double alpha_hf)
 {
     if (alpha_hf < 0.0 || alpha_hf > 1.0 + 1e-14)
     {
         throw std::invalid_argument("accumulate_two_electron_hessian: alpha_hf = " + std::to_string(alpha_hf) +
                                     " outside [0, 1]");
     }
+    xt::xtensor<double, 2> storage;
+    const auto& P_total = internal::cartesian_density(integrals, density, storage);
     accumulate_quartets(hess, integrals, largest_element(P_total, 1.0), [&](int mult, int i, int j, int k, int l) {
         const double factor_J = 0.5 * mult * P_total(i, j) * P_total(k, l);
         const double factor_K = alpha_hf == 0.0 ? 0.0
@@ -697,8 +678,11 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const interna
 }
 
 void accumulate_two_electron_hessian_uhf(xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals,
-                                         const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb)
+                                         const xt::xtensor<double, 2>& alpha, const xt::xtensor<double, 2>& beta)
 {
+    xt::xtensor<double, 2> ca, cb;
+    const auto& Pa = internal::cartesian_density(integrals, alpha, ca);
+    const auto& Pb = internal::cartesian_density(integrals, beta, cb);
     const xt::xtensor<double, 2> P_total = Pa + Pb;
     const double bound = largest_element(Pb, largest_element(Pa, largest_element(P_total, 1.0)));
     accumulate_quartets(hess, integrals, bound, [&](int mult, int i, int j, int k, int l) {
