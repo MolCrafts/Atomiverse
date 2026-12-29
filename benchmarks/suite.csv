@@ -197,7 +197,7 @@ component.adp,force-fields/angular-dependent-potential-adp,LAMMPS,--param table=
 sampling.ti-window-records,sampling/soft-core-λ-ti-du-dλ,OpenMM,--threads 1
 pw.paw,dft/gapw-paw-uspp,Quantum ESPRESSO,--size 2 --threads 1
 scf.local-cc,post-hf/open-shell-df-f12-local-cc,PySCF,--size 4 --threads 1
-md.metad-multi,sampling/multi-cv-well-tempered-metad,Closed form,--size 37 --steps 100 --threads 1
+md.metad-multi,sampling/multi-cv-well-tempered-metad,Closed form,--variant two-distances --size 37 --steps 1001 --threads 1
 md.opes-1d,sampling/multi-walker-opes-abf,Closed form,--size 37 --steps 100 --threads 1
 component.pair.lj-pirani,force-fields/improved-lennard-jones-lj-pirani,LAMMPS,--size 36 --threads 1
 gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction,CP2K,--threads 1 --size 256

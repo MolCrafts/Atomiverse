@@ -19,17 +19,27 @@ ATV_PERF_CASE(s, {"md.metad-multi-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
                   "Velocity Verlet MD with an LJ liquid and joint metadynamics",
-                  {"metadynamics"}})
+                  {"metadynamics", "two-distances"}})
 {
     const int side = s.size(37);
     if (side < 8 || side > 1290)
         throw UsageError("Metadynamics liquid needs a side in [8,1290]");
     const auto initial = liquid::make_liquid(side, 0.0177, false);
     std::vector<std::unique_ptr<cpu::bias::CollectiveVariable>> cvs;
+    const bool two_distances = s.variant() == "two-distances";
+    std::vector<double> widths;
     cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(1, 2));
+    if (two_distances)
+        cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(2, 2 + side));
     cvs.push_back(std::make_unique<cpu::bias::AngleCV>(1, 2, 2 + side));
-    cvs.push_back(std::make_unique<cpu::bias::DihedralCV>(1, 2, 2 + side, 2 + side + side * side));
-    cpu::bias::Metadynamics bias(std::move(cvs), .1, {.5, std::numbers::pi / 6, std::numbers::pi / 3}, 300, 10, 2);
+    if (two_distances)
+        widths = {.5, .5, std::numbers::pi / 6};
+    else
+    {
+        cvs.push_back(std::make_unique<cpu::bias::DihedralCV>(1, 2, 2 + side, 2 + side + side * side));
+        widths = {.5, std::numbers::pi / 6, std::numbers::pi / 3};
+    }
+    cpu::bias::Metadynamics bias(std::move(cvs), .1, std::move(widths), 300, 10, 2);
     cpu::Frame frame(initial);
     cpu::Frame restart(initial);
     cpu::md::MD sim;
@@ -39,7 +49,7 @@ ATV_PERF_CASE(s, {"md.metad-multi-cpu",
     sim.set_evaluator_ref(bias);
     sim.set_integrator(cpu::md::VelocityVerlet{.001});
     sim.build();
-    const BigInt steps = s.steps(100);
+    const BigInt steps = s.steps(two_distances ? 1001 : 100);
     Timer timer(s, sim, frame, steps);
     timer.set_reset([&] {
         // Changing Frame identity starts a fresh history. Exclude setup from the sample.
