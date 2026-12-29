@@ -8,8 +8,8 @@ total energy [eV] into ``frame.meta["energy"]``, ``calc_forces(frame)`` returns 
 (Hartree / flag / count). Parameters are **constructor arguments** — basis and
 functional are strings, there is no Config bag and no factory.
 
-All goldens are hard-coded — nothing here runs
-PySCF, reads a file, or touches the network.
+Reference values are constants or tables in tests/data/reference.
+No test runs PySCF or touches the network.
 
 ===================================  =========================================
 Pinned quantity                      Source (hard-coded golden)
@@ -51,6 +51,7 @@ from __future__ import annotations
 import gc
 import importlib
 import math
+from pathlib import Path
 
 import atomiverse as atv
 import molpy
@@ -169,7 +170,60 @@ def n2_frame() -> molpy.Frame:
     return _n2_frame()
 
 
-# ── The module exists on every build (capability in __all__) ────────
+# PySCF 2.15.1, LibXC 7.2.2, neutral singlets at the geometries below
+# (Å × 1.8897261245650618). Psi4 v1.9.1 def2-msvp.gbs, spherical,
+# def2-ECP for iodine. eigvalsh(int1e_ovlp_sph) concatenated in case order.
+# RKS PBE,PBE with exact J, 1e guess, level 3 grid, small_rho_cutoff=0,
+# conv_tol=1e-11, conv_tol_grad=1e-8. Energies are kernel() in Hartree.
+@pytest.mark.parametrize(
+    "geometry, electrons, start, nao, energy",
+    [
+        pytest.param(_h2o_pyscf_frame, 10, 0, 19, -76.3137755729656, id="water"),
+        pytest.param(_n2_frame, 14, 19, 30, -109.39426552338834, id="N2"),
+        pytest.param(
+            lambda: _make_frame([30, 1, 1], [65.38, 1, 1], [(0, 0, 0), (0, 0, -1.53), (0, 0, 1.53)]),
+            32,
+            49,
+            35,
+            -1780.0072554379317,
+            id="ZnH2",
+        ),
+        pytest.param(
+            lambda: _make_frame([53, 1], [126.90, 1.008], [(0, 0, 0), (0, 0, 1.609)]),
+            26,
+            84,
+            28,
+            -298.27509408015345,
+            id="HI",
+        ),
+    ],
+)
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestDef2Msvp:
+    def test_initial_density_overlap(self, geometry, electrons, start, nao, energy):
+        method = atv.scf.UHF("def2-mSVP", electrons // 2, electrons // 2)
+        method.set_init_guess("hcore")
+        _, _, overlap = method.initial_density(geometry(), with_overlap=True)
+        assert overlap.shape == (nao, nao)
+        reference = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/def2_msvp_overlap.npy")
+        np.testing.assert_allclose(np.linalg.eigvalsh(overlap), reference[start : start + nao], atol=1e-10, rtol=0)
+
+    def test_calc_energy(self, geometry, electrons, start, nao, energy):
+        method = atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11, max_iter=200)
+        method.set_init_guess("hcore")
+        method.set_grid("Fine")
+        method.set_convergence(1e-11, residual=1e-8)
+        result = method.calc_energy(geometry())
+        assert method.converged()
+        assert method.electron_count == electrons
+        assert result.energy_ha == pytest.approx(energy, abs=1e-8, rel=0)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+def test_def2_msvp_rejects_cerium():
+    frame = _make_frame([58], [140.116], [(0, 0, 0)])
+    with pytest.raises(RuntimeError, match=r"def2-mSVP.*Z=58"):
+        atv.scf.RKS("def2-mSVP", "PBE").calc_energy(frame)
 
 
 # ── RHF: the flagship STO-3G water pin ──────────────────────────────
@@ -177,6 +231,47 @@ def n2_frame() -> molpy.Frame:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRHF:
+    @pytest.mark.parametrize(
+        "basis,guess,trace,first",
+        [
+            ("def2-SVP", "minao", 9.986265399988271, -75.78183002201314),
+            ("def2-SVP", "hcore", 10.0, -68.93128306796918),
+            ("6-31G*", "minao", 9.985117246363721, -75.83775714880967),
+            ("6-31G*", "hcore", 10.0, -68.91137186556793),
+        ],
+    )
+    def test_initial_density_and_first_energy(self, basis, guess, trace, first):
+        """PySCF 2.15.1 RHF get_init_guess and energy_tot(dm0), neutral water in Å."""
+        frame = _make_frame([8, 1, 1], [16, 1, 1], [(0, 0, 0.117), (0, 0.757, -0.468), (0, -0.757, -0.468)])
+        method = atv.scf.RHF(basis, max_iter=1)
+        assert method.init_guess == "minao"
+        method.set_init_guess(guess)
+        method.set_damping(0.0)
+        density, metric = method.initial_density(frame, with_overlap=True)
+        assert np.trace(density @ metric) == pytest.approx(trace, abs=1e-9, rel=0)
+        np.testing.assert_allclose(density.T, density, atol=1e-14, rtol=0)
+        assert not np.shares_memory(density, metric)
+        method.calc_energy(frame)
+        assert method.energy() == pytest.approx(first, abs=1e-9, rel=0)
+        assert method.iterations() == 1
+
+    def test_initial_density_isolated_from_history_and_frame_units(self):
+        method = atv.scf.RHF("def2-SVP")
+        frame = _make_frame([1, 1], [1, 1], [(0, 0, 0), (0, 0, 0.74)])
+        seed = method.initial_density(frame)
+        method.calc_energy(frame)
+        assert method.converged()
+        energy, cycles = method.energy(), method.iterations()
+        nano = _make_frame([1, 1], [1, 1], [(0, 0, 0), (0, 0, 0.074)])
+        nano.meta["units_style"] = "nano"
+        copy = method.initial_density(nano)
+        np.testing.assert_allclose(copy, seed, atol=1e-12, rtol=0)
+        copy.fill(0)
+        np.testing.assert_array_equal(method.initial_density(frame), seed)
+        np.testing.assert_array_equal(np.asarray(nano["atoms"]["z"]), [0, 0.074])
+        assert nano.meta["units_style"] == "nano"
+        assert (method.energy(), method.iterations()) == (energy, cycles)
+
     # PySCF 2.15.1, point nuclei, Cartesian STO-3G, spin 0, no symmetry.
     # X at the origin, H coordinates in Å. RHF.kernel() [Ha] and
     # -nuc_grad_method().kernel() [Ha/bohr]. 1e guess, DIIS(8) from cycle 1,
@@ -636,6 +731,19 @@ class TestSpinSquare:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUHF:
+    @pytest.mark.parametrize(
+        "guess,first",
+        [("minao", -147.59685043907135), ("hcore", -145.28734159813226)],
+    )
+    def test_triplet_oxygen_first_energy(self, guess, first):
+        """PySCF 2.15.1 UHF/STO-3G, O2 at 1.2075 Å, spin 2, breaksym=0, energy_tot(dm0)."""
+        frame = _make_frame([8, 8], [16, 16], [(0, 0, 0), (0, 0, 1.2075)])
+        method = atv.scf.UHF("STO-3G", 9, 7, max_iter=1)
+        method.set_init_guess(guess)
+        method.set_damping(0.0)
+        method.calc_energy(frame)
+        assert method.energy() == pytest.approx(first, abs=1e-9, rel=0)
+
     @pytest.mark.parametrize(
         "z, mass, energy",
         [(11, 22.990, -161.78346344062143), (17, 35.45, -459.22724404625984)],

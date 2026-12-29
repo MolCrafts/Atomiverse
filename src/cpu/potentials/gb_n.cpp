@@ -8,11 +8,11 @@ namespace ATV::cpu
 {
 namespace internal
 {
-GbNeck::GbNeck(double ri, double rj, double angstrom)
+GbNeck::GbNeck(double ri, double rj, double angstrom, double scale)
 {
     const double limit = ri + rj + 6.8 * angstrom;
     limit_sq = limit * limit;
-    auto direction = [angstrom](double target, double screen) {
+    auto direction = [angstrom, scale](double target, double screen) {
         const double x = std::clamp(20 * (target / angstrom - 1), 0., 20.);
         const double y = std::clamp(20 * (screen / angstrom - 1), 0., 20.);
         const int col = std::min(19, static_cast<int>(x));
@@ -22,7 +22,7 @@ GbNeck::GbNeck(double ri, double rj, double angstrom)
             return std::lerp(std::lerp(table[k], table[k + 1], x - col),
                              std::lerp(table[k + 21], table[k + 22], x - col), y - row);
         };
-        return Direction{angstrom * interpolate(neck_d0), 0.361825 * interpolate(neck_m0) / angstrom};
+        return Direction{angstrom * interpolate(neck_d0), scale * interpolate(neck_m0) / angstrom};
     };
     ij = direction(ri, rj);
     ji = direction(rj, ri);
@@ -49,7 +49,6 @@ void GbN::build(const BuildContext& ctx)
         if (!std::isfinite(t.scaled) || !std::isfinite(t.area_energy) || !std::isfinite(k_))
             throw std::invalid_argument("GbN: scaled parameters must be finite");
     }
-    offsets_.resize(ctx.frame.nlocal());
     auto radii = model_.radii;
     std::ranges::sort(radii);
     radii.erase(std::ranges::unique(radii).begin(), radii.end());

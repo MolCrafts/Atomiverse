@@ -5,6 +5,8 @@
 
 #include "atomiverse/cpu/scf/rhf.h"
 
+#include <utility>
+
 namespace ATV::cpu::scf
 {
 
@@ -14,6 +16,13 @@ RHF::RHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in) : Mea
     method_ = MeanFieldType::HF;
     set_convergence(tol_in);
     set_max_iter(max_iter_in);
+}
+
+RealMatrix RHF::initial_density(const Frame& frame, RealMatrix* overlap) const
+{
+    RHF start{basis_, charge_};
+    start.cold_start_(*this, frame, overlap);
+    return std::move(start.P_alpha_);
 }
 
 void RHF::set_convergence(double tol, std::optional<double> residual, std::optional<double> density)
