@@ -84,8 +84,11 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-electrostatic-cpu",
         driver.run(frame);
         energy = frame.meta.get(kEnergy);
         selected = 0;
-        for (int i = qm; i < frame.nlocal(); ++i)
+        const auto is_qm = frame.span(cpu::kAtomQm);
+        for (int i = 0; i < frame.nlocal(); ++i)
         {
+            if (is_qm[i])
+                continue;
             if (frame.span(kAtom_fx)[i] != 0. || frame.span(kAtom_fy)[i] != 0. || frame.span(kAtom_fz)[i] != 0.)
                 ++selected;
         }
