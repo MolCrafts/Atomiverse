@@ -164,3 +164,20 @@ TEST(MoveSelector, AddOnTemporaryKeepsChainOwnedByDriver)
     EXPECT_NO_THROW(mc.build());
 }
 #endif // ATV_HAS_POTENTIALS && ATV_HAS_NEIGHBOR
+
+TEST(MoveSelector, BuildRejectsConnectivityChangesWithNestedFixedPaths)
+{
+    MoverHarness h(8);
+    cpu::mc::MoveSelector mix;
+    mix.add(cpu::mc::MoveSelector{}.add(cpu::mc::InterphaseRotationMove(.35), 1), 1)
+        .add(cpu::mc::GeneralizedReptationMove(1.), 1);
+    try
+    {
+        mix.build({h.ctx, h.frame});
+        FAIL() << "Expected incompatible mover rejection";
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("fixed and changing"), std::string::npos);
+    }
+}

@@ -51,7 +51,9 @@ class Transaction
         Displace,
         Insert,
         Delete,
-        Box
+        Box,
+        AtoB,
+        BtoA
     };
 
     /// @brief The trial verb stamped by `begin`.

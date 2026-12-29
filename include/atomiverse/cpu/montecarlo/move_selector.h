@@ -20,6 +20,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
+#include "atomiverse/cpu/montecarlo/transmutation_move.h"
 
 namespace ATV::cpu::mc
 {
@@ -108,6 +109,8 @@ class MoveSelector : public cpu::Mover
             throw std::logic_error("MoveSelector: already active in a run");
         std::unordered_set<const Mover*> seen;
         validate_tree_(seen);
+        if (changes_connectivity() && std::ranges::any_of(seen, &Mover::requires_fixed_connectivity))
+            throw std::invalid_argument("MoveSelector: cannot mix fixed and changing bond graphs");
         std::size_t built = 0;
         auto* proposal = ctx.runtime.mc.proposal;
         int reserved_rows = 0;
@@ -210,6 +213,8 @@ class MoveSelector : public cpu::Mover
     {
         if (active_)
             throw std::logic_error("MoveSelector: cannot add movers during a run");
+        if (dynamic_cast<const TransmutationMove*>(child.get()))
+            throw std::invalid_argument("TransmutationMove requires direct registration with MC::set_mover");
         if (!child || contains_(child.get()) ||
             (dynamic_cast<const MoveSelector*>(child.get()) != nullptr &&
              dynamic_cast<const MoveSelector&>(*child).contains_(this)))
