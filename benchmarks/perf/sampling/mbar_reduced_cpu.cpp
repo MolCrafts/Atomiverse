@@ -4,6 +4,9 @@
 /// OpenMM Reference evaluates all targets in one CustomNonbondedForce. For independent
 /// weights w_k, the derivative of sum_j w_j U_j with respect to w_k gives U_k. Divide
 /// each derivative by R T_k to compare all reduced potentials at 1e-8 relative tolerance.
+/// AMD EPYC 9655, one thread each, best of five warm pairs alternating with OpenMM
+/// 8.6.1.dev-b399af4 Reference. Native Evaluate took 12.759932 s vs 33.145589 s. In a
+/// separate series, Python reduced_potentials took 13.530153 s vs 30.939794 s.
 #include "../core/perf.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
