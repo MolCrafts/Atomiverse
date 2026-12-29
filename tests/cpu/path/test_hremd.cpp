@@ -20,8 +20,20 @@ TEST(HRemd, ConstructorRejectsInvalidParameters)
 {
     constexpr double inf = std::numeric_limits<double>::infinity();
     EXPECT_THROW(cpu::path::HRemd({0.}), std::invalid_argument);
+    EXPECT_THROW(cpu::path::HRemd({0., 1., 0.}), std::invalid_argument);
+    EXPECT_THROW(cpu::path::HRemd({0., inf}), std::invalid_argument);
     EXPECT_THROW(cpu::path::HRemd({1., 1.}), std::invalid_argument);
     EXPECT_THROW(cpu::path::HRemd({0., 1.}, inf), std::invalid_argument);
     EXPECT_THROW(cpu::path::HRemd({0., 1.}, 300, 0), std::invalid_argument);
     EXPECT_THROW(cpu::path::HRemd({0., 1.}, 300, 1, 0), std::invalid_argument);
+}
+
+TEST(HRemd, SetEvaluatorChecksHardEndpointAndCoverage)
+{
+    cpu::path::HRemd h({0., 1.});
+    EXPECT_THROW(h.set_evaluator(1., 1., 3., .5, .5), std::invalid_argument);
+    h.set_evaluator(1., 1., 3., .5, 2.);
+    EXPECT_THROW(h.set_neighbor(2.), std::invalid_argument);
+    EXPECT_THROW(h.set_evaluator({1., 2.}, {1.}), std::invalid_argument);
+    EXPECT_THROW(h.set_energy_fn(nullptr), std::logic_error);
 }
