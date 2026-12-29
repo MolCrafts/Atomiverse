@@ -1466,29 +1466,45 @@ class TestCPCM:
 
     # PySCF 2.15.1 PCM, e_tot and scf_summary["e_solvent"] in Ha. Neutral
     # RKS water (MINAO) and doublet UKS OH (C2v, core guess, no spin breaking).
-    # PBE/Cartesian 6-31G*, level 3 Treutler/Bragg, original Becke, NWChem
+    # PBE and PBE0, Cartesian 6-31G*, level 3 Treutler/Bragg, original Becke, NWChem
     # pruning, small_rho_cutoff=0. SWIG order 29, scale 1.2, zero probe,
     # DIIS(8,1), tol 1e-11, gradient 1e-9/sqrt(2). Coordinates in Å below.
     @pytest.mark.parametrize(
-        "ks,spins,eps,pins",
+        "ks,spins,xc,eps,pins",
         [
             (
                 "RKS",
                 (),
+                "PBE",
                 78.4,
                 ((-76.33188901317384, -0.011108175396364592), (-76.3320919472615, -0.011137901046742537)),
             ),
-            ("RKS", (), 1, ((-76.32184520370646, 0), (-76.3220345602545, 0))),
+            (
+                "RKS",
+                (),
+                "PBE0",
+                78.4,
+                ((-76.33622622619511, -0.011740809330249461), (-76.33554482897289, -0.01181778702702773)),
+            ),
+            ("RKS", (), "PBE", 1, ((-76.32184520370646, 0), (-76.3220345602545, 0))),
             (
                 "UKS",
                 (5, 4),
+                "PBE",
                 78.4,
                 ((-75.64304174052087, -0.007391048157942892), (-75.64340581342613, -0.007470143862985933)),
             ),
-            ("UKS", (5, 4), 1, ((-75.63644317935756, 0), (-75.63677964913026, 0))),
+            (
+                "UKS",
+                (5, 4),
+                "PBE0",
+                78.4,
+                ((-75.64994977596932, -0.007837577314760091), (-75.64968273183693, -0.007965034132561104)),
+            ),
+            ("UKS", (5, 4), "PBE", 1, ((-75.63644317935756, 0), (-75.63677964913026, 0))),
         ],
     )
-    def test_ks_calc_energy(self, ks, spins, eps, pins):
+    def test_ks_calc_energy(self, ks, spins, xc, eps, pins):
         if spins:
             frames = [_make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, z)]) for z in (0.970, 1.000)]
         else:
@@ -1498,12 +1514,16 @@ class TestCPCM:
                     [8, 1, 1], [15.999, 1.008, 1.008], [(0, 0, 0.1173), (0, 0.7872, -0.4692), (0, -0.7872, -0.4692)]
                 ),
             ]
-        method = getattr(atv.scf, ks + "CPCM")("6-31G*", *spins, "PBE", eps=eps)
-        assert (method.xc, method.grid, method.eps, method.radii_scale) == ("PBE", "Fine", eps, 1.2)
+        method = getattr(atv.scf, ks + "CPCM")("6-31G*", *spins, xc, eps=eps)
+        assert (method.xc, method.grid, method.eps, method.radii_scale) == (xc, "Fine", eps, 1.2)
         assert (method.tol, method.max_iter) == (1e-11, 200)
-        method.set_convergence(1e-11, residual=1e-9)
-        method.set_damping(0.0)
-        method.set_diis(8, 1)
+
+        def configure_scf(solver):
+            solver.set_convergence(1e-11, residual=1e-9)
+            solver.set_damping(0.0)
+            solver.set_diis(8, 1)
+
+        configure_scf(method)
         for index in (0, 1, 0) if eps != 1 else (0, 1):
             frame = frames[index]
             total, reaction = pins[index]
@@ -1515,10 +1535,8 @@ class TestCPCM:
             assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(total, abs=1e-8, rel=0)
             if eps == 1:
                 assert method.e_solvent() == 0
-                gas = getattr(atv.scf, ks)("6-31G*", *spins, "PBE", tol=1e-11, max_iter=200)
-                gas.set_convergence(1e-11, residual=1e-9)
-                gas.set_damping(0.0)
-                gas.set_diis(8, 1)
+                gas = getattr(atv.scf, ks)("6-31G*", *spins, xc, tol=1e-11, max_iter=200)
+                configure_scf(gas)
                 assert gas.calc_energy(frame).converged
                 assert method.energy() == pytest.approx(gas.energy(), abs=1e-8, rel=0)
 
