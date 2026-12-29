@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/adc_amplitudes.h"
 #include <numeric>
+#include <xtensor/views/xview.hpp>
 
 namespace ATV::cpu::scf::internal
 {
@@ -54,33 +55,19 @@ xt::xtensor<double, 3> ip_adc_density(const xt::xtensor<double, 4>& g, const xt:
                 dm(r, i, j) += (i == j ? 2. : 0.) - u[i] * u[j] - 2 * q * occ(i, j) + .5 * ou * u[j];
                 dm(r, j, i) += .5 * ou * u[j];
             }
-            for (int a = 0; a < v; ++a)
-            {
-                for (int b = 0; b < v; ++b)
-                {
-                    y(i, a, b) = x(r, i, b, a);
-                    ax(i, a, b) = 2 * x(r, i, a, b) - y(i, a, b);
-                }
-            }
         }
+        const auto root = xt::view(x, r, xt::all(), xt::all(), xt::all());
+        y = xt::transpose(root, {0, 2, 1});
+        ax = 2 * root - y;
         // X (2X-Y)^T on holes, minus both virtual contractions.
         const auto* xr = &x(r, 0, 0, 0);
         gemm('T', 'N', o, o, v * v, 1, ax.data(), v * v, xr, v * v, 1, oo, m);
         gemm('N', 'T', v, v, o * v, -1, ax.data(), v, xr, v, 1, vv, m);
-        for (int i = 0; i < o; ++i)
-        {
-            for (int a = 0; a < v; ++a)
-            {
-                for (int b = 0; b < v; ++b)
-                {
-                    ax(i, a, b) = 2 * y(i, a, b) - x(r, i, a, b);
-                }
-            }
-        }
+        ax = 2 * y - root;
         gemm('N', 'T', v, v, o * v, -1, ax.data(), v, y.data(), v, 1, vv, m);
         for (int a = 0; a < v; ++a)
         {
-            const auto* za = z + a * o * o;
+            const auto* za = z + static_cast<std::size_t>(a) * o * o;
             auto* wa = &w(a, 0, 0);
             for (int i = 0; i < o; ++i)
             {

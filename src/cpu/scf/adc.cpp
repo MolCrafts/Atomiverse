@@ -1086,6 +1086,20 @@ xt::xtensor<double, 2> internal::ip_adc_matrix(ATV::scf::internal::IpAdcSpace sp
 
 namespace
 {
+// ERI pair symmetry gives (pq|ai) = (ia|pq). Both charged channels
+// need three blocks sharing this half transform. An eigenvalue error
+// bound alone cannot certify state densities or transition strengths.
+xt::xtensor<double, 4> charged_integrals(const internal::IntegralView& pack, const internal::ExactJK* cache,
+                                         const RealMatrix& C, int n_occ, int n_mo)
+{
+    const xt::xtensor<double, 2> co = xt::view(C, xt::all(), xt::range(0, n_occ));
+    const xt::xtensor<double, 2> cv = xt::view(C, xt::all(), xt::range(n_occ, n_mo));
+    if (!pack.ERI.size() && cache && cache->coulomb_cache_frobenius_bound() == 0.)
+        return ao2mo_cached_ov(*cache, C, C, cv, co);
+    return pack.ERI.size() ? internal::ao2mo_block(pack.ERI, C, C, cv, co)
+                           : internal::ao2mo_block(pack.eri_working(), C, C, cv, co);
+}
+
 std::vector<double> ip_eigenpairs(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,
                                   const xt::xtensor<double, 4>& ovoo, const RealVector& eps, int count,
                                   internal::IpAdcVectors* vectors)
@@ -1110,14 +1124,8 @@ std::vector<double> ip_eigenpairs(ATV::scf::internal::IpAdcSpace space, const xt
 
     // The two contractions in M are transposes up to roundoff. Do not
     // discard a significant skew part when taking a symmetric eigenvalue.
-    for (int i = 0; i < c; ++i)
-    {
-        for (int j = 0; j < i; ++j)
-        {
-            if (std::abs(mij(i, j) - mij(j, i)) > 1e-12)
-                return dense();
-        }
-    }
+    if (xt::amax(xt::abs(mij - xt::transpose(mij)))() > 1e-12)
+        return dense();
 
     // Similarity by diag(I,sqrt(2I-P)) makes both couplings -S B.
     // P exchanges the holes and commutes with the doubles diagonal.
@@ -1156,19 +1164,6 @@ std::vector<double> ip_eigenpairs(ATV::scf::internal::IpAdcSpace space, const xt
     };
     if (xt::linalg::eigvalsh(schur(0))(0) < 0 || xt::linalg::eigvalsh(schur(upper))(count - 1) >= upper)
         return dense();
-    const auto recover = [&](int k, double x, const auto& u) {
-        auto& right = vectors->right;
-        for (int i = 0; i < c; ++i)
-            right(k, i) = u(i, k);
-        for (int r = 0; r < n; ++r)
-        {
-            const auto [a, j, l] = space.unpack(c + r);
-            double bu = 0;
-            for (int i = 0; i < c; ++i)
-                bu += ovoo(j, a, l, i) * u(i, k);
-            right(k, c + r) = bu / (diagonal[r] - x);
-        }
-    };
     std::vector<double> roots;
     for (int k = 0; k < count; ++k)
     {
@@ -1183,28 +1178,43 @@ std::vector<double> ip_eigenpairs(ATV::scf::internal::IpAdcSpace space, const xt
             {
                 roots.push_back(x);
                 if (vectors)
-                    recover(k, x, u);
+                {
+                    xt::view(vectors->right, k, xt::range(0, c)) = xt::view(u, xt::all(), k);
+                }
                 break;
             }
             // The ordered kth eigenvalue crosses x exactly once. Its slope
             // minus one is -1 - ||(D-x)^(-1) S B u||^2. Keep the inertia
             // bracket across crossings and finish by bisection if needed.
             if (f > 0)
-                lo = x;
-            else
-                hi = x;
-            double slope = 1;
-            for (int r = 0; r < n; ++r)
             {
-                double y = 0;
-                for (int i = 0; i < c; ++i)
-                    y += scaled(r, i) * u(i, k);
-                slope += y * y;
+                lo = x;
             }
+            else
+            {
+                hi = x;
+            }
+            const auto z = xt::linalg::dot(scaled, xt::view(u, xt::all(), k));
+            const double slope = 1 + xt::sum(xt::square(z))();
             const double next = x + f / slope;
             if (step > 80)
                 throw std::runtime_error("IP-ADC secular root did not converge");
             x = step < 12 && next > lo && next < hi ? next : std::midpoint(lo, hi);
+        }
+    }
+    if (vectors)
+    {
+        // Recover physical ordered-hole coordinates from B rather than S B.
+        // Column k is the kth eigenvector even for a repeated Schur root.
+        auto& right = vectors->right;
+        for (int r = 0; r < n; ++r)
+        {
+            const auto [a, j, l] = space.unpack(c + r);
+            const auto* b = &ovoo(j, a, l, 0);
+            for (int k = 0; k < count; ++k)
+            {
+                right(k, c + r) = std::inner_product(b, b + c, &right(k, 0), 0.) / (diagonal[r] - roots[k]);
+            }
         }
     }
     return roots;
@@ -1245,7 +1255,9 @@ std::vector<double> internal::ip_adc_roots(ATV::scf::internal::IpAdcSpace space,
                     xt::view(right, k, xt::all()) /= std::sqrt(dot);
                 }
                 else
+                {
                     xt::view(right, k, xt::all()) -= dot * xt::view(right, p, xt::all());
+                }
             }
             std::vector<double> singles(c);
             for (int i = 0; i < c; ++i)
@@ -1348,16 +1360,7 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, IPADC2DensityResult
         const auto* cache = mf.post_hf_coulomb_cache_();
         if (density)
         {
-            // Eigenvalue error bounds alone cannot certify state densities near degeneracy.
-            const xt::xtensor<double, 2> co = xt::view(C, xt::all(), xt::range(0, n_occ));
-            const xt::xtensor<double, 2> cv = xt::view(C, xt::all(), xt::range(n_occ, n_mo));
-            if (!pack.ERI.size() && cache && cache->coulomb_cache_frobenius_bound() == 0.)
-                integrals = ao2mo_cached_ov(*cache, C, C, cv, co);
-            else
-            {
-                integrals = pack.ERI.size() ? internal::ao2mo_block(pack.ERI, C, C, cv, co)
-                                            : internal::ao2mo_block(pack.eri_working(), C, C, cv, co);
-            }
+            integrals = charged_integrals(pack, cache, C, n_occ, n_mo);
             return {
                 xt::transpose(xt::view(integrals, xt::range(n_occ, n_mo), xt::range(0, n_occ), xt::all(), xt::all()),
                               {3, 2, 0, 1}),
@@ -1442,12 +1445,7 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const
     }
 
     const internal::IntegralView pack = mf.integral_view_();
-    // Contract the occupied index first. ERI symmetry gives (pq|ai) =
-    // (ia|pq), so all three required blocks share a single half transform.
-    const xt::xtensor<double, 2> co = xt::view(C, xt::all(), xt::range(0, n_occ));
-    const xt::xtensor<double, 2> cv = xt::view(C, xt::all(), xt::range(n_occ, n_mo));
-    const auto g = pack.ERI.size() ? internal::ao2mo_block(pack.ERI, C, C, cv, co)
-                                   : internal::ao2mo_block(pack.eri_working(), C, C, cv, co);
+    const auto g = charged_integrals(pack, mf.post_hf_coulomb_cache_(), C, n_occ, n_mo);
     const xt::xtensor<double, 4> ovvo =
         xt::transpose(xt::view(g, xt::range(n_occ, n_mo), xt::range(0, n_occ), xt::all(), xt::all()), {3, 2, 0, 1});
     const auto t2 = mp2_t2_(ovvo, eps);

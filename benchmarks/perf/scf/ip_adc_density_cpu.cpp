@@ -15,7 +15,7 @@ ATV_PERF_CASE(s, {"scf.ip-adc2-density-cpu",
                   "RHF + two IP-ADC(2) state densities on parallel STO-3G waters",
                   {"cold"}})
 {
-    const int waters = s.size(18);
+    const int waters = s.size(23);
     if (waters < 1)
         throw UsageError("--size must be a positive number of waters");
     const auto prototype = water_chain::make(waters);

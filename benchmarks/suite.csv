@@ -114,7 +114,7 @@ scf.hf-level-shift,hartree-fock/level-shift,PySCF,
 scf.hf-stability,hartree-fock/hf-stability-analysis,PySCF,
 scf.hf-x2c,hartree-fock/x2c-one-electron,PySCF,
 scf.ip-adc2,excited-states/ip-adc-2,PySCF,
-scf.ip-adc2-density,excited-states/ip-adc-2-ionized-state-one-particle-densities,PySCF,--size 18 --threads 1
+scf.ip-adc2-density,excited-states/ip-adc-2-ionized-state-one-particle-densities,PySCF,--size 23 --threads 1
 scf.ks-hessian,dft/rks-uks-hessian,PySCF,
 scf.lowdin,multiscale/löwdin-charge-and-spin,PySCF,
 scf.mp2-frozen-core,post-hf/frozen-core-mp2,PySCF,
