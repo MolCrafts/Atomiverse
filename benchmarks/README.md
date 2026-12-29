@@ -68,11 +68,11 @@ call for 32 sites (96 branches), a 20 × 20 × 20 mesh and 30 temperatures from
 10 to 300 K. Interpreter startup and mesh construction precede warm-up.
 
 ```bash
-build/perf/bin/atv_perf run --case vibration.phonon-harmonic-thermodynamics-cpu --threads 1
+build/perf/bin/atv_perf run --case vibration.phonon-harmonic-thermodynamics-cpu --threads 1 --repeats 3
 ```
 
-The public call took 0.105717 s on one AMD EPYC 9655 thread (Python 3.12.3,
-NumPy 2.5.5, best of five after warm-up). The SI-2019 oscillator partition
+The public call took 0.095362 s on one AMD EPYC 9655 thread (Python 3.12.3,
+NumPy 2.5.5, best of three after warm-up). The SI-2019 oscillator partition
 function gives 1.8450560502 eV/cell and 0.006058568024 eV/(cell K) at 300 K.
 This closed form has no comparison time.
 

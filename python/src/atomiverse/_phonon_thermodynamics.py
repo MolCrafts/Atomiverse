@@ -92,15 +92,19 @@ def phonon_thermodynamics(frequencies_cm, qfrac, weights, temperatures, *, gamma
                 x *= _HC / _KB
                 np.minimum(x, 800, out=x)
                 x[skip] = 800
+                # Keep exp(-x/2) for Cv even when its square underflows.
+                np.multiply(x, -0.5, out=work)
+                np.exp(work, out=work)
                 # d = 1 - exp(-x). For cold blocks log1p preserves the small
                 # thermal correction. For soft modes expm1 avoids cancellation.
                 minimum = x.min()
                 if minimum >= np.log(2):
-                    np.negative(x, out=d)
-                    np.exp(d, out=d)
-                    d *= -1
+                    np.square(work, out=d)
+                    np.negative(d, out=d)
+                    x *= work
                     np.log1p(d, out=work)
                     d += 1
+                    x /= d
                 else:
                     if minimum < np.finfo(float).tiny:
                         tiny = x < np.finfo(float).tiny
@@ -108,15 +112,12 @@ def phonon_thermodynamics(frequencies_cm, qfrac, weights, temperatures, *, gamma
                     np.negative(x, out=d)
                     np.expm1(d, out=d)
                     d *= -1
+                    x /= d
+                    x *= work
                     np.log(d, out=work)
                     if minimum < np.finfo(float).tiny:
                         work[tiny] = np.log(s[tiny]) + np.log(_HC / _KB) - np.log(t)
                 free[index] += (_KB * t) * np.sum(weight * work.sum(axis=1))
-                # Squaring only after multiplication retains the cold tail of Cv.
-                np.multiply(x, -0.5, out=work)
-                np.exp(work, out=work)
-                x /= d
-                x *= work
                 np.square(x, out=x)
                 cv[index] += _KB * np.sum(weight * x.sum(axis=1))
     return free, cv
