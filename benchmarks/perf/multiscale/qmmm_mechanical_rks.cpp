@@ -22,7 +22,7 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical-rks-cpu",
                   "Vacuum RKS with one hydrogen link and shifted LJ and Coulomb cross terms",
                   {"water"}})
 {
-    const int waters = s.size(16);
+    const int waters = s.size(17);
     if (waters < 1 || waters > 54)
         throw UsageError("Choose 1 to 54 waters for a compact cluster in the 40 Å cell");
     constexpr double g = .65;
@@ -47,19 +47,21 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical-rks-cpu",
             {
                 // Extend the final O–H bond so its link regenerates the original hydrogen.
                 const int w = i / 3;
+                const int layer = w / 9;
                 constexpr double dx[] = {0., .7572, -.7572};
                 const double scale = i == qm ? g : 1.;
                 frame.span(kAtom_x)[i] = 9. + 3.1 * (w % 3) + .013 * w + dx[i % 3] / scale;
                 frame.span(kAtom_y)[i] = 9. + 3.2 * (w / 3 % 3) + .019 * w;
-                frame.span(kAtom_z)[i] = 9. + 3.3 * (w / 9) + .007 * w + (hydrogen ? .5865 / scale : 0.);
+                frame.span(kAtom_z)[i] = 9. + 3.3 * layer + .007 * w + (hydrogen ? .5865 / scale : 0.);
                 frame.span(kAtom_charge)[i] = hydrogen ? .19 : -.38;
             }
             else
             {
                 const int j = i - qm - 1;
+                const int layer = j / 16;
                 frame.span(kAtom_x)[i] = 7.5 + 1.3 * (j % 8);
                 frame.span(kAtom_y)[i] = 5.7 + 13. * (j / 8 % 2);
-                frame.span(kAtom_z)[i] = 9.4 + 4.3 * (j / 16) + .09 * (j % 8);
+                frame.span(kAtom_z)[i] = 9.4 + 4.3 * layer + .09 * (j % 8);
                 frame.span(kAtom_charge)[i] = j % 2 ? -.12 : .12;
             }
         }
