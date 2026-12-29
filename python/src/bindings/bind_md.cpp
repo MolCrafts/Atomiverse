@@ -148,6 +148,20 @@
 #include "atomiverse/cpu/task/task_protocol.h"
 #endif
 
+namespace ATV::python
+{
+struct ConstPotBinding
+{
+    // A new list refers to the rows entering this run. Keep its index across
+    // later chunks, even if write-back or a spatial sort changes row order.
+    static void bind_volumes(cpu::md::ConstPotBO& bo, const cpu::Frame& input, bool continued)
+    {
+        if (!bo.site_volume_.empty() && (!continued || bo.volume_rows_.empty()))
+            bo.volume_rows_ = input.meta.get(cpu::kTagIndex);
+    }
+};
+} // namespace ATV::python
+
 using namespace ATV;
 using cpu::task::MDBinding;
 using cpu::task::MDComponentEntry;
@@ -783,7 +797,7 @@ class MdHandle
     inline static std::set<const cpu::md::RigidNVT*> attached_rigid_;
     const cpu::md::RigidNVT* rigid_ = nullptr;
     inline static std::set<const cpu::Component*> attached_solvers_;
-    const cpu::Component* electrode_solver_ = nullptr;
+    cpu::Component* electrode_solver_ = nullptr;
     python::ElectrodeAttachments<cpu::ElectrodeChargeObserver> charges_;
     std::set<const cpu::Component*> electrode_observers_;
 
@@ -845,6 +859,9 @@ class MdHandle
         }
 #endif
         cpu::Frame incoming = read_atoms_(*frame);
+        auto* bo = dynamic_cast<cpu::md::ConstPotBO*>(electrode_solver_);
+        if (bo)
+            python::ConstPotBinding::bind_volumes(*bo, incoming, continued);
         std::unique_ptr<cpu::Frame> fresh;
         if (!span_fixed_ && (!continued || span_pending_))
         {
@@ -880,7 +897,11 @@ class MdHandle
             const bool same_atoms = incoming.restore_import_order(engine.data(), static_cast<int>(engine.size()));
             *work_ = std::move(incoming);
             if (!same_atoms)
+            {
                 remember_import_order_(*work_);
+                if (bo)
+                    python::ConstPotBinding::bind_volumes(*bo, *work_, false);
+            }
         }
         cpu::Frame& target = fresh ? *fresh : *work_;
         if (fresh)
@@ -1448,16 +1469,19 @@ void bind_md(nb::module_& m)
              "Includes all electrostatics.")
         .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
              nb::arg("site_density"),
-             "Set screening length [Å] and common site density [1/Å³] before MD.set_observer. "
-             "Replaces site volumes. Zero length restores a perfect metal.")
+             "Set Thomas–Fermi screening length [Å] and common site density [1/Å³]. "
+             "Replaces site volumes. Both values must be finite and nonnegative. Positive length requires positive "
+             "density.")
         .def("set_thomas_fermi", nb::overload_cast<double, std::vector<double>>(&BO::set_thomas_fermi), nb::arg("l_tf"),
              nb::arg("site_volume"),
-             "Set screening length [Å] and static volumes [Å³] before MD.set_observer. "
-             "Supply one per owned Frame row at build. Electrode volumes must be finite and positive. "
-             "Ion entries are ignored. Replaces the common density. Zero length disables screening.")
-        .def_prop_ro("l_tf", &BO::l_tf, "Thomas–Fermi screening length [Å].")
+             "Set Thomas–Fermi screening length [Å] and static volumes [Å³] in owned input-row order. "
+             "Replaces the common density. Each new list follows the tags entering the next run, even on a reused "
+             "Frame. "
+             "Zero length disables screening. For positive length, run checks the list size and "
+             "requires finite positive volumes on electrode rows only.")
+        .def_prop_ro("l_tf", &BO::l_tf, "Screening length [Å], zero for a perfect metal.")
         .def_prop_ro("site_density", &BO::site_density, "Common site density [1/Å³], zero with per-site volumes.")
-        .def_prop_ro("site_volume", &BO::site_volume, "Static volumes [Å³] in build order, empty with common density.")
+        .def_prop_ro("site_volume", &BO::site_volume, "Volume snapshot [Å³] in input order, empty with common density.")
         .def("set_field", &MdHandle::set_electrode_field, nb::arg("Ex"), nb::arg("Ey"), nb::arg("Ez"),
              "Set the uniform field for the charge solve before MD.set_observer (V/Å in metal units). "
              "For the applied force qE also register MD.set_evaluator(atv.md.FixEfield(Ex, Ey, Ez)) once. "

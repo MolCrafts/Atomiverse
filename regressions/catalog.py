@@ -634,7 +634,7 @@ def _displacement_field(frame, want):
     _start(frame, field)
 
 
-def _electrode_finite_field(frame, want):
+def _electrode_finite_field(frame, want, *, screening=False):
     # Only the applied field contributes energy here, so check symmetry at fixed geometry.
     field = (0.08, -0.03, 0.12)
     frame["atoms"].insert("charge", np.zeros(len(frame["atoms"]["x"])))
@@ -642,6 +642,8 @@ def _electrode_finite_field(frame, want):
     bo.add_electrode(0, 0.0)
     bo.set_neutrality("electrodes")
     bo.set_field(*field)
+    if screening:
+        bo.set_thomas_fermi(0.75, site_volume=[16.0] * len(frame["atoms"]["x"]))
     _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
 
 
@@ -1244,6 +1246,7 @@ METHODS = [
     Method("moving-electrodes", _moving_electrodes, _joint_electrodes, frozenset({SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),
     Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("electrode-thomas-fermi", three_atoms, lambda frame, want: _electrode_finite_field(frame, want, screening=True), frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
     Method("spring-tether", salt, _spring_tether, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("wall-region", three_atoms, lambda frame, want: _start(
