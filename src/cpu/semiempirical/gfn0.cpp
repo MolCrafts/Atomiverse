@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/scf/dftd4.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn0_filling.h"
 #include "gfn0_basis.h"
 
 namespace ATV::cpu::semiempirical
@@ -417,9 +418,10 @@ void self_energies(const std::vector<const Gfn0Element*>& el, int n_at, const st
 }
 
 double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<Grad3>& xyz, int n_at,
-                  const std::vector<AO>& aos, const std::vector<std::array<double, 2>>& se, int n_occ, bool want_grad,
-                  const std::vector<std::array<double, 2>>& dSEdcn, const std::vector<std::array<double, 2>>& dSEdq,
-                  const std::vector<Grad3>& dcndr, const Workspace& work, std::vector<Grad3>& g)
+                  const std::vector<AO>& aos, const std::vector<std::array<double, 2>>& se,
+                  internal::Gfn0Filling filling, bool want_grad, const std::vector<std::array<double, 2>>& dSEdcn,
+                  const std::vector<std::array<double, 2>>& dSEdq, const std::vector<Grad3>& dcndr,
+                  const Workspace& work, std::vector<Grad3>& g)
 {
     const int nao = static_cast<int>(aos.size());
     linalg::RealMatrix H = xt::zeros<double>({nao, nao});
@@ -476,28 +478,34 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     solver.solve(H, S);
     const auto& eps = solver.eigenvalues();
     const auto& C = solver.eigenvectors();
+    const int n_occ = filling.occupied();
     double e_ev = 0;
     for (int o = 0; o < n_occ; ++o)
-        e_ev += 2.0 * eps(o);
+        e_ev += filling.occupation(o) * eps(o);
     const double e_ha = e_ev * kXtbEvInHartree;
     if (!want_grad)
         return e_ha;
 
     // H and S are dead after diagonalization. Reuse their storage for
-    // 2 C_occ diag(eps in Hartree) and its product W with C_occ^T.
+    // C_occ diag(f eps in Hartree) and its product W with C_occ^T.
     auto& weighted = H;
     auto& W = S;
     for (int o = 0; o < n_occ; ++o)
     {
-        const double weight = 2.0 * eps(o) * kXtbEvInHartree;
+        const double weight = filling.occupation(o) * eps(o) * kXtbEvInHartree;
         for (int mu = 0; mu < nao; ++mu)
             weighted(mu, o) = weight * C(mu, o);
     }
     linalg::internal::gemm('N', 'T', nao, nao, n_occ, 1.0, weighted.data(), nao, C.data(), nao, 0.0, W.data(), nao);
     // The gradient reads only P(mu, nu) for nu <= mu. Once W is complete,
-    // overwrite the weighted coefficients with that triangle of 2 Cocc Cocc^T.
+    // overwrite the weighted coefficients with that triangle of C diag(f) C^T.
     auto& P = H;
-    linalg::internal::syrk_lower('N', nao, n_occ, 2.0, C.data(), nao, 0.0, P.data(), nao);
+    const int pairs = filling.pairs();
+    if (pairs > 0)
+        linalg::internal::syrk_lower('N', nao, pairs, 2.0, C.data(), nao, 0.0, P.data(), nao);
+    if (pairs < n_occ)
+        linalg::internal::syrk_lower('N', nao, n_occ - pairs, 1.0, &C(0, pairs), nao, pairs > 0 ? 1.0 : 0.0, P.data(),
+                                     nao);
 
     // Each pair contributes to both atoms. Reduce the Cartesian, CN and
     // charge derivatives together before the single EEQ adjoint solve.
@@ -588,18 +596,14 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
 }
 
 double energy_gfn0(std::vector<double>& qat, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-                   const int* type, int n_at, int chrg, bool want_grad, std::vector<Grad3>& g, const Workspace& work)
+                   const int* type, int n_at, int chrg, int multiplicity, bool want_grad, std::vector<Grad3>& g,
+                   const Workspace& work)
 {
     std::vector<const Gfn0Element*> el;
     const auto n_elec = internal::resolve_elements({type, static_cast<std::size_t>(n_at)}, chrg, el);
-    if (n_elec <= 0 || n_elec % 2 != 0)
-        throw std::runtime_error("GFN0: nonpositive or odd valence electron count not supported");
-
     std::vector<AO> aos;
     build_basis(el, n_at, aos);
-    if (n_elec / 2 > static_cast<std::int64_t>(aos.size()))
-        throw std::runtime_error("GFN0: occupied orbital count exceeds basis size");
-    const int n_occ = static_cast<int>(n_elec / 2);
+    const internal::Gfn0Filling filling(n_elec, multiplicity - 1, static_cast<int>(aos.size()));
 
     std::vector<Grad3> xyz(static_cast<std::size_t>(n_at));
     for (int a = 0; a < n_at; ++a)
@@ -649,11 +653,17 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x, const Storage
     std::vector<std::array<double, 2>> dSEdcn;
     std::vector<std::array<double, 2>> dSEdq;
     self_energies(el, n_at, cn, qat, se, dSEdcn, dSEdq, want_grad);
-    const double e_h0 = eht_energy(el, xyz, n_at, aos, se, n_occ, want_grad, dSEdcn, dSEdq, dcndr, work, g);
+    const double e_h0 = eht_energy(el, xyz, n_at, aos, se, filling, want_grad, dSEdcn, dSEdq, dcndr, work, g);
     return e_h0 + e_rep + e_ies + e_d4 + e_srb;
 }
 
 } // namespace
+
+GFN0::GFN0(int charge, int multiplicity) : charge_(charge), multiplicity_(multiplicity)
+{
+    if (multiplicity < 1)
+        throw std::invalid_argument("GFN0: multiplicity must be positive");
+}
 
 void GFN0::build(const BuildContext& ctx)
 {
@@ -704,7 +714,7 @@ void GFN0::launch(const LaunchContext& ctx)
     const bool do_f = ctx.forces_requested;
     std::vector<Grad3> grad;
     const double e_ha =
-        energy_gfn0(mutable_charges_(), x, y, z, type, n_at, charge_, do_f, grad,
+        energy_gfn0(mutable_charges_(), x, y, z, type, n_at, charge_, multiplicity_, do_f, grad,
                     {eeq_lu_, eeq_pivots_, residual_derivative_, extent_, gradient_, cn_gradient_, lambda_});
     std::ranges::copy(last_charges(), f.span(kAtom_charge).data());
     set_energy_ev_(e_ha * units::kHartreeInEv);
