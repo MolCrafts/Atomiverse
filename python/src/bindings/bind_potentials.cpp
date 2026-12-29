@@ -59,6 +59,10 @@ using namespace ATV;
 
 namespace
 {
+using Weights = std::array<double, 3>;
+using Samples = std::vector<std::vector<double>>;
+using Slopes = std::vector<std::optional<std::array<double, 2>>>;
+
 void init_colloid(cpu::PairColloid* self, const std::map<std::pair<int, int>, std::vector<double>>& coeffs,
                   double cutoff, bool shift, std::array<double, 3> special)
 {
@@ -162,7 +166,10 @@ SoftRun::~SoftRun()
 
 } // namespace ATV::python
 
-void bind_potentials(nb::module_& m)
+namespace
+{
+// One function per family keeps each registration within the complexity limit: a new potential goes into the one it belongs to.
+void bind_manybody_and_solvent(nb::module_& m)
 {
     using Ion = cpu::AsphericalIon;
     nb::class_<cpu::DipolarShape>(m, "DipolarShape", "AIM/DAIM self energy scale D (Ha) and beta, zeta (inverse bohr).")
@@ -226,7 +233,6 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<double, double>(), nb::arg("inner"), nb::arg("outer"))
         .def_prop_ro("cutoff", &cpu::PairZBL::pair_cutoff);
     using Mie = cpu::PairMieCut;
-    using Weights = std::array<double, 3>;
     using Pirani = cpu::PairLJPirani;
     nb::class_<Pirani>(
         m, "PairLJPirani",
@@ -497,7 +503,10 @@ void bind_potentials(nb::module_& m)
     python::bind_obc(neck, python::obc1_gamma);
     python::bind_obc(gb, python::obc2_gamma);
     python::bind_obc(first, python::obc1_gamma);
+}
 
+void bind_type_coefficients(nb::module_& m)
+{
     nb::class_<LJTypeCoeff>(m, "LJTypeCoeff",
                             "One Lennard-Jones type-pair row, keyed by the frame's per-atom type "
                             "value.")
@@ -644,6 +653,10 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro(
             "cutoff", [](const Soft& p) { return p.pair_cutoff(); }, "Largest interaction radius in run length units.");
 #endif
+}
+
+void bind_pairs(nb::module_& m)
+{
     nb::class_<cpu::task::PairLJCutParams>(m, "PairLJCut", "Lennard-Jones 12-6 pair potential.")
         .def(
             "__init__",
@@ -864,7 +877,6 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("acceptor_energy", &E3B::acceptor_energy, "Last double acceptance energy in run units.");
 
     using LongWater = cpu::PairLJCutTip4pLong;
-    using Weights = std::array<double, 3>;
     nb::class_<LongWater>(m, "PairLJCutTip4pLong",
                           "Screened implicit TIP4P. Use radians and run units, g in inverse "
                           "length. Shell weights follow bond distance.")
@@ -896,7 +908,10 @@ void bind_potentials(nb::module_& m)
         .def("neighbor_cutoff", &Tip4p::neighbor_cutoff, "Required neighbor reach before skin.")
         .def("alpha", &Tip4p::alpha, "Dimensionless bisector coefficient.")
         .def("qdist", &Tip4p::qdist, "Equilibrium O to M distance in run length units.");
+}
 
+void bind_charged_and_soft_pairs(nb::module_& m)
+{
     nb::class_<cpu::task::PairLJCutCoulLongParams>(
         m, "PairLJCutCoulLong",
         "Fused typed Lennard-Jones + Ewald real-space Coulomb, on CPU and CUDA "
@@ -1145,7 +1160,10 @@ void bind_potentials(nb::module_& m)
             "Use run units for a [force], gamma [energy*time/length^2], "
             "temperature [temperature], cutoff [length] and dt [time]. "
             "The random seed is dimensionless.");
+}
 
+void bind_bonds_and_torsions(nb::module_& m)
+{
     nb::class_<cpu::BondFeneExpand, cpu::Component>(m, "BondFeneExpand",
                                                     "FENE spring and repulsive LJ core at signed r - delta. Per-type K "
                                                     "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
@@ -1156,8 +1174,6 @@ void bind_potentials(nb::module_& m)
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
 
-    using Samples = std::vector<std::vector<double>>;
-    using Slopes = std::vector<std::optional<std::array<double, 2>>>;
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "
@@ -1287,7 +1303,10 @@ void bind_potentials(nb::module_& m)
             nb::arg("K"), nb::arg("chi0"),
             "Construct with force constants K [energy/rad^2] and equilibrium "
             "angles chi0 [rad] per improper type.");
+}
 
+void bind_coulomb(nb::module_& m)
+{
     auto damped = [&]<class Pair>(const char* name, const char* doc) {
         nb::class_<ATV::python::DampedParams<Pair>>(m, name, doc)
             .def(nb::init<double, double, double, double, double, std::optional<double>>(), nb::arg("alpha"),
@@ -1380,7 +1399,10 @@ void bind_potentials(nb::module_& m)
             "the neighbor-list sum into the reciprocal one. The rule of "
             "thumb is alpha ~ 3.5 / cutoff, at which the screened pair term "
             "has fallen to erfc(3.5) ~ 7e-7 of the bare one at the cutoff.");
+}
 
+void bind_long_range(nb::module_& m)
+{
 #ifdef ATV_HAS_KSPACE
     using longrange::LJMix;
     using longrange::LJPart;
@@ -1617,7 +1639,10 @@ void bind_potentials(nb::module_& m)
                     "[1/length].")
         .def_ro("alpha", &cpu::task::KSpaceEwaldParams::alpha, "Ewald alpha [1/length].")
         .def_ro("accuracy", &cpu::task::KSpaceEwaldParams::accuracy, "Relative accuracy target.");
+}
 
+void bind_list_and_angles(nb::module_& m)
+{
     nb::class_<cpu::task::NeighborListParams>(m, "NeighborList", "Cell-list based neighbor list component.")
         .def(
             "__init__",
@@ -1747,4 +1772,17 @@ void bind_potentials(nb::module_& m)
             "row 0 unused but it must be present. Supply a row for every "
             "referenced raw ID. Empty and all-zero rows contribute zero. The "
             "CUDA kernel takes at most five entries (cos^0..cos^4).");
+}
+} // namespace
+
+void bind_potentials(nb::module_& m)
+{
+    bind_manybody_and_solvent(m);
+    bind_type_coefficients(m);
+    bind_pairs(m);
+    bind_charged_and_soft_pairs(m);
+    bind_bonds_and_torsions(m);
+    bind_coulomb(m);
+    bind_long_range(m);
+    bind_list_and_angles(m);
 }
