@@ -307,13 +307,19 @@ pair = atv.potentials.pair
 rows = [pair.LJTypeCoeff(0, 2, 1.0, 1.0), pair.LJTypeCoeff(1, 2, 0.5, 1.0)]
 mc = atv.montecarlo.MC(seed=7, units="lj")
 mc.set_semigrand(temperature=1.0, delta_mu=log(3))
-mc.set_mover(atv.montecarlo.TransmutationMove(0, 1))
+move = atv.montecarlo.TransmutationMove(0, 1)
+mc.set_mover(move)
+print(move.type_a, move.type_b)
 mc.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
 mc.set_evaluator(pair.LJCut(rows, 2.5, energy_shift=True))
 mc.run(frame, 100)
 print(frame["atoms"]["type_id"], frame.meta["energy"], frame["atoms"]["fx"])
 print(mc.attempts("a_to_b"), mc.accepts("b_to_a"))
 ```
+
+The mass check and the random draw require all sites on one rank or a full
+replica. In C++, choose the ensemble and its mover before `build()`. A built
+chain cannot switch into or out of semigrand sampling.
 
 Each trial contributes to the sample, including a rejection. The chemical
 work affects only acceptance. After rejection the driver restores the

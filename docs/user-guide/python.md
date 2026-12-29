@@ -2404,10 +2404,11 @@ To sample composition at fixed N, V and T, use
 `mc.set_semigrand(temperature, delta_mu)` with
 `mc.set_mover(atv.montecarlo.TransmutationMove(type_a, type_b))`.
 Supply the temperature and chemical potential difference μ_B − μ_A in run units. Both must be finite.
-Positive values favour B. Zero still enables flips. See the
+Positive `delta_mu` favours B. Zero still enables flips. The mover's read-only
+`type_a` and `type_b` properties give the IDs in that order. See the
 [periodic three-site example](../tutorial/sampling.md#sample-a-binary-composition-at-fixed-volume).
 
-Use an unbonded frame with distinct nonnegative A and B IDs, equal
+Use a complete, unbonded frame with distinct nonnegative A and B IDs, equal
 positive finite masses on eligible sites and at least one A or B in
 `atoms.type_id`. Either label may initially be absent. Register the mover
 directly, without a `MoveSelector`. Supply a `NeighborList` and `LJCut`

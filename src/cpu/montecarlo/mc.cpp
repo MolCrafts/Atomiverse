@@ -35,9 +35,9 @@ void MC::set_semigrand(AccReal temperature, AccReal delta_mu)
     this->set_outcome(cpu::Metropolis{temperature, rng_, delta_mu});
 }
 
-bool MC::semigrand_() const
+bool MC::semigrand_(const cpu::OutcomePolicy* outcome)
 {
-    const auto* policy = dynamic_cast<const cpu::Metropolis*>(this->outcome_.get());
+    const auto* policy = dynamic_cast<const cpu::Metropolis*>(outcome);
     return policy != nullptr && policy->delta_mu().has_value();
 }
 
@@ -120,7 +120,7 @@ void MC::install_defaults()
 void MC::validate_components() const
 {
     this->require_mover();
-    const bool semigrand = semigrand_();
+    const bool semigrand = semigrand_(this->outcome_.get());
     int generators = 0;
     for (const auto& binding : this->mounted())
     {
@@ -150,7 +150,7 @@ void MC::validate_components() const
     }
 }
 
-bool MC::phase_wants_forces(Phase phase) const { return phase != Phase::energy || semigrand_(); }
+bool MC::phase_wants_forces(Phase phase) const { return phase != Phase::energy || semigrand_(this->outcome_.get()); }
 
 BigInt MC::advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget)
 {
@@ -182,6 +182,9 @@ void MC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame)
     if (bootstrapped_)
         return;
     score_(runtime, -1);
+    // Periodic images can grow the atoms block during the first score, invalidating an earlier patch.
+    if (semigrand_(this->outcome_.get()))
+        proposal_.reserve_rows(frame, 1);
     this->start_outcome_(frame, runtime.context());
     current_energy_ = frame.meta.get(kEnergy);
     bootstrapped_ = true;

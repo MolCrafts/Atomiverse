@@ -578,7 +578,9 @@ void bind_mc(nb::module_& m)
 
     nb::class_<cpu::mc::TransmutationMove, cpu::Mover>(
         m, "TransmutationMove", "Flip one uniformly chosen A or B type_id. Requires equal masses and set_semigrand.")
-        .def(nb::init<int, int>(), nb::arg("type_a"), nb::arg("type_b"));
+        .def(nb::init<int, int>(), nb::arg("type_a"), nb::arg("type_b"))
+        .def_prop_ro("type_a", &cpu::mc::TransmutationMove::type_a, "Reference force-field type ID.")
+        .def_prop_ro("type_b", &cpu::mc::TransmutationMove::type_b, "Type ID favoured by positive delta_mu.");
 
     nb::class_<cpu::mc::TranslateMove, cpu::Mover>(
         m, "TranslateMove",

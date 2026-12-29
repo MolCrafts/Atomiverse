@@ -20,6 +20,15 @@ class TransmutationMove final : public cpu::Mover
     /// @param type_b Type B favoured by positive μ_B − μ_A.
     TransmutationMove(int type_a, int type_b);
 
+    /// @brief Reference force-field type.
+    /// @return The configured type A ID.
+    [[nodiscard]] int type_a() const noexcept { return type_a_; }
+    /// @brief Force-field type favoured by positive μ_B − μ_A.
+    /// @return The configured type B ID.
+    [[nodiscard]] int type_b() const noexcept { return type_b_; }
+
+    /// @brief The mass check and uniform draw both require the full A and B population.
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @brief Component identifier.
     [[nodiscard]] std::string name() const override { return "transmutation"; }
     /// @brief Propose before scoring the trial.

@@ -42,7 +42,6 @@ void TransmutationMove::build(const cpu::BuildContext& ctx)
     }
     if (sites.empty())
         throw std::invalid_argument("TransmutationMove requires at least one owned A or B site in atoms.type_id");
-    ctx.runtime.mc.proposal->reserve_rows(frame, 1);
     sites_.swap(sites);
 }
 
