@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
+#include "atomiverse/cpu/dynamics/fix_wall_region.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/minimize/cg.h"
@@ -23,3 +24,12 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+#include "pore.h"
+
+ATV_COMPONENT("wall.region", kPore,
+              backend::md::FixWallRegion{{atv_perf::component::pore_center, atv_perf::component::pore_center, 0},
+                                         20 * atv_perf::component::pore_spacing,
+                                         "in",
+                                         10,
+                                         1,
+                                         2});
