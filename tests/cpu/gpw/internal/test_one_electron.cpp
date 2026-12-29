@@ -531,3 +531,40 @@ TEST(OneElectron, PrimOverlapFourierMatchesClosedMomentsUnderConcurrentCalls)
     for (int n = 0; n < count; ++n)
         EXPECT_NEAR(std::abs(got[n] - want[n]), 0.0, 2e-13) << "row " << n;
 }
+
+// For a colocated s pair, radial integration gives
+// -4 pi integral r exp(-p r^2) erfc(sqrt(alpha) r) dr
+// = -2 pi / p (1 - sqrt(alpha/(p + alpha))).
+TEST(OneElectron, ScreenedAttractionMatchesCoincidentSIntegral)
+{
+    const auto a = prim(0.75, 1, 2, 3, 0, 0, 0, 2);
+    const auto b = prim(1.25, 1, 2, 3, 0, 0, 0, -0.25);
+    const double expected = 0.5 * M_PI * (1.0 - 1.0 / std::sqrt(2.0));
+    EXPECT_NEAR(ATV::cpu::gpw::internal::screened_attraction(a, b, a.center, 0.5), expected, 2e-14);
+}
+
+// The product of two displaced s Gaussians with equal exponents is centered
+// midway. Its point and Gaussian potentials there differ by two erf terms.
+TEST(OneElectron, ScreenedAttractionMatchesDisplacedSIntegral)
+{
+    const auto a = prim(0.5, -1, 0, 0, 0, 0, 0);
+    const auto b = prim(0.5, 1, 0, 0, 0, 0, 0);
+    const double center[3] = {0, 0, 1};
+    const double expected = std::pow(M_PI, 1.5) * std::exp(-1.0) * (std::erf(std::sqrt(2.0 / 3)) - std::erf(1.0));
+    EXPECT_NEAR(ATV::cpu::gpw::internal::screened_attraction(a, b, center, 0.5), expected, 2e-14);
+}
+
+// A coincident px pair inserts x^2, giving -1/3 of the derivative of
+// the s integral with respect to p. Here p = alpha = 2.
+TEST(OneElectron, ScreenedAttractionMatchesCartesianSecondMoment)
+{
+    const auto a = prim(1, 0, 0, 0, 1, 0, 0);
+    const double expected = -M_PI / 6 * (1.0 - 1.25 / std::sqrt(2.0));
+    EXPECT_NEAR(ATV::cpu::gpw::internal::screened_attraction(a, a, a.center, 0.5), expected, 2e-14);
+}
+
+TEST(OneElectron, ScreenedAttractionRejectsZeroWidth)
+{
+    const auto a = prim(1, 0, 0, 0, 0, 0, 0);
+    EXPECT_THROW(ATV::cpu::gpw::internal::screened_attraction(a, a, a.center, 0), std::invalid_argument);
+}
