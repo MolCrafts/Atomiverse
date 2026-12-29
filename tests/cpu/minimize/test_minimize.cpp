@@ -53,6 +53,7 @@
 
 #include "cpu/driver/driver_test_helpers.h"
 #include "cpu/minimize/minimize_output_helpers.h"
+#include "cpu/minimize/optimizer_test_helpers.h"
 
 using namespace ATV;
 
@@ -871,4 +872,23 @@ TEST(Minimize, RunProjectsBothSidesOfPeriodicPairAfterReverseCommunication)
         EXPECT_NEAR(f.span(minimizer::kProjectedGradient)(i, 0), 0, 1e-10);
     }
     EXPECT_NEAR(f.meta.get(kStress)[0], 0, 1e-10);
+}
+
+TEST(Minimize, RunRejectsNeighborWrappingOfLockedComponentsIncludingSignedZero)
+{
+    for (double y : {-0.0, 41.0})
+    {
+        cpu::Frame f(1);
+        f.box = cpu::Box::cubic(40);
+        atv_test::minimize::lock_y(f);
+        f.span(kAtom_y)[0] = y;
+        cpu::minimizer::Minimize opt;
+        opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
+        opt.set_neighbor(cpu::NeighborList<>{mo::kCutoff, mo::kSkin});
+        opt.set_optimizer(cpu::minimizer::CG{});
+        opt.build();
+        EXPECT_THROW(opt.run(f, 0), std::invalid_argument);
+        EXPECT_EQ(f.span(kAtom_y)[0], y);
+        EXPECT_EQ(std::signbit(f.span(kAtom_y)[0]), std::signbit(y));
+    }
 }

@@ -1,6 +1,7 @@
 #include "atomiverse/cuda/vibration/hessian.cuh"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cartesian_hessian.h"
 #include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
@@ -245,6 +246,7 @@ struct Workspace
         }
         cpu::vib::internal::RigidBasis rigid(mass, xyz);
         output.temperature = t;
+        output.mass_amu = mass;
         thermal = profile != nullptr;
         if (thermal)
             model.prepare(rigid, *profile, t, p, spin, symmetry);
@@ -506,15 +508,13 @@ void Hessian::validate_components() const
 cpu::vib::HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2)
 {
     check_size(frame.nlocal());
-    const size_t n = 3 * frame.nlocal();
-    if (hessian_ev_ang2.shape(0) != n || hessian_ev_ang2.shape(1) != n)
-        throw std::invalid_argument("Expected a [3N,3N] Cartesian Hessian");
     if (units::needs_conversion(frame, "metal"))
     {
         auto work = units::convert(frame, "metal");
         return run_from_cartesian(work, std::move(hessian_ev_ang2));
     }
 
+    ATV::internal::validate_cartesian_hessian(hessian_ev_ang2, std::size_t{3} * frame.nlocal());
     Workspace ws;
     ws.output.hessian = std::move(hessian_ev_ang2);
     ws.prepare(frame, cudaStreamPerThread, nullptr, temperature_, pressure_, multiplicity_, symmetry_number_);

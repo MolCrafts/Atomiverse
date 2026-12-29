@@ -3,7 +3,7 @@
 ///
 /// `Minimize` is the user-facing CPU geometry-optimization preset — a
 /// `Driver<minimizer::Phase>` which selects a stress or force criterion in `install_defaults()`.
-/// It iterates an optimizer component (LBFGS / CG / FIRE), which publishes
+/// It iterates an optimizer component (LBFGS / CG / FIRE / SteepestDescent), which publishes
 /// force/displacement/energy metrics onto `ConvergenceMetrics`, until a criterion
 /// judges them converged or `max_iter` is reached.
 ///
@@ -34,6 +34,10 @@
 /// rank 0 only.
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -53,10 +57,10 @@
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
-#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/minimize/internal/search_axes.h"
 #include "atomiverse/cpu/minimize/triclinic_cell_relax.h"
 #ifdef ATV_HAS_MOLPY
-#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
+#include "atomiverse/cpu/minimize/internal/search_frame.h"
 #endif
 
 namespace ATV::cpu::minimizer
@@ -107,14 +111,19 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     DetachedRun run_detached(cpu::Frame& frame, BigInt max_iter) { return run_impl_(frame, max_iter, true); }
 
     /// @brief User-facing entry — optimize the system stored in a molpy.Frame.
+    /// For single-rank fixed-cell CG, LBFGS, FIRE and SteepestDescent,
+    /// supply unique atoms.tag and a fixed_axes block of scalar int32 tag,
+    /// fixed_x, fixed_y and fixed_z. A 1 freezes that component in addition
+    /// to atoms.fixed. A 0 adds no lock. Match Frame and run units and
+    /// use orthorhombic wrapping for partial locks. The Frame retains
+    /// physical forces while convergence uses free components only.
     /// @param frame molpy.Frame handle (input geometry + output sink).
     /// @param max_iter Iteration budget.
     /// @return Number of iterations actually executed (≤ `max_iter`).
 #ifdef ATV_HAS_MOLPY
     BigInt run(molrs::FrameRef& frame, BigInt max_iter)
     {
-        cpu::Frame work = cpu::internal::materialize(frame, cpu::internal::EmptyHost::reject, std::move(import_index_),
-                                                     this->units().name(), {}, cpu::internal::FixedAtoms::import_mask);
+        cpu::Frame work = internal::import_search_frame(frame, std::move(import_index_), this->units().name());
         const BigInt iters = run(work, max_iter);
         cpu::to_molpy(work, frame);
         import_index_ = std::move(work.meta.get(kTagIndex));
@@ -253,10 +262,17 @@ class Minimize : public Driver<ATV::minimizer::Phase>
             throw std::invalid_argument("Minimize iteration budget must be nonnegative");
         // Neighbor rebuilds wrap owned rows before force evaluation. Reject
         // anchors that would change coordinates or image at that boundary.
-        if (frame.has("atoms", "fixed") && this->scan_pending_infra_().has_neighbor_list)
+        if ((frame.has("atoms", "fixed") || frame.blocks.contains("fixed_axes")) &&
+            this->scan_pending_infra_().has_neighbor_list)
         {
-            internal::mobile_count(frame, false);
-            const auto fixed = frame.span(internal::kAtomFixed);
+            internal::SearchAxes mask;
+            mask.build(frame, false);
+            mask.require_independent_wrapping(frame);
+            const auto* fixed = mask.data();
+            const auto changed = [](StorageReal before, StorageReal after) {
+                using Bits = std::array<std::byte, sizeof(StorageReal)>;
+                return std::bit_cast<Bits>(before) != std::bit_cast<Bits>(after);
+            };
             const auto x = frame.span(kAtom_x);
             const auto y = frame.span(kAtom_y);
             const auto z = frame.span(kAtom_z);
@@ -268,9 +284,10 @@ class Minimize : public Driver<ATV::minimizer::Phase>
                 double b = y[i];
                 double c = z[i];
                 frame.box.wrap_into(a, b, c, nullptr);
-                if (a != x[i] || b != y[i] || c != z[i])
+                if (((fixed[i] & 1) && changed(x[i], a)) || ((fixed[i] & 2) && changed(y[i], b)) ||
+                    ((fixed[i] & 4) && changed(z[i], c)))
                 {
-                    throw std::invalid_argument("Neighbor rebuild would move atoms.fixed. Supply "
+                    throw std::invalid_argument("Neighbor rebuild would move atoms.fixed or fixed_axes. Supply "
                                                 "anchors invariant under box wrapping.");
                 }
             }

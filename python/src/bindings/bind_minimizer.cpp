@@ -41,11 +41,8 @@
 #include <variant>
 #include <vector>
 
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
-// LBFGS and CG are constructed here because their fields ARE their
-// constructor arguments; FIRE, the four cell relaxers and the three criteria
-// come from `task/internal/minimize_builders.h`, and the eighteen force
-// sources from `evaluator_setters.h` — each header owns what it builds.
 #include "atomiverse/cpu/minimize/basin_hopping.h"
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/minimize/minima_hopping.h"
@@ -103,6 +100,40 @@ template <typename P>
 inline constexpr bool wire_carries_v = is_variant_alternative<P, MinimizeComponentParams>::value;
 
 using ATV::python::PythonCG;
+using ATV::python::PythonLBFGS;
+using cpu::minimizer::LineSearchMode;
+using minimizer::CGFormula;
+
+template <typename T>
+void set_search(T& optimizer, const char* owner, LineSearchMode mode, std::optional<double> c1,
+                std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha)
+{
+    minimizer::internal::require_atom_step(owner, optimizer.params.alpha0);
+    if (mode == LineSearchMode::Fixed && (c1 || c2 || max_step || min_alpha))
+        throw std::invalid_argument("fixed steps do not accept c1, c2, max_step or min_alpha");
+    if (mode == LineSearchMode::Armijo && c2)
+        throw std::invalid_argument("c2 requires strong_wolfe");
+    auto& ls = optimizer.search;
+    ls.mode = mode;
+    ls.c1 = c1.value_or(ls.c1);
+    ls.c2 = c2.value_or(ls.c2);
+    ls.max_step = max_step.value_or(ls.max_step);
+    ls.min_alpha = min_alpha.value_or(ls.min_alpha);
+    minimizer::internal::require_line_search(owner, ls.c1,
+                                             mode == LineSearchMode::StrongWolfe ? std::optional(ls.c2) : std::nullopt,
+                                             ls.max_step, ls.min_alpha);
+}
+
+template <typename T>
+void bind_search_properties(nb::class_<T>& cls)
+{
+    cls.def_prop_ro("alpha0", [](const T& p) { return p.params.alpha0; })
+        .def_prop_ro("line_search", [](const T& p) { return p.search.mode; })
+        .def_prop_ro("c1", [](const T& p) { return p.search.c1; })
+        .def_prop_ro("c2", [](const T& p) { return p.search.c2; })
+        .def_prop_ro("max_step", [](const T& p) { return p.search.max_step; })
+        .def_prop_ro("min_alpha", [](const T& p) { return p.search.min_alpha; });
+}
 
 /// Bound Minimize driver + TaskSpec mirror of its registrations.
 struct MinimizeHandle
@@ -124,7 +155,7 @@ struct MinimizeHandle
     void require_saddle_slot() const
     {
         require_configurable_("saddle");
-        if (fixed_cg || !mirror.empty() || !unmirrored.empty() || user_criteria != 0)
+        if (!local_optimizer.empty() || !mirror.empty() || !unmirrored.empty() || user_criteria != 0)
         {
             throw std::invalid_argument("EigenvectorFollowing uses its own set_evaluator and "
                                         "SaddleConverged only");
@@ -205,24 +236,24 @@ struct MinimizeHandle
     {
         require_configurable_("set_optimizer");
         driver.set_optimizer_ref(optimizer);
-        unmirrored.emplace_back("InternalCoordinates");
+        local_optimizer = "InternalCoordinates";
     }
 
     void set_optimizer(cpu::minimizer::SteepestDescent sd)
     {
         require_configurable_("set_optimizer");
         driver.set_optimizer(std::move(sd));
-        unmirrored.emplace_back("SteepestDescent");
+        local_optimizer = "SteepestDescent";
     }
 
     template <typename Params, typename Component>
-    void set_categorical(const char* setter, const Params& p, Component component)
+    void set_categorical(const char* setter, const Params& p, Component component, const char* local_name = nullptr)
     {
         require_configurable_(setter);
         using P = std::decay_t<Params>;
         // Named BEFORE the move, and only for the types the wire cannot
         // carry — `if constexpr` keeps the common path free of the string.
-        if constexpr (!wire_carries_v<P> && !std::is_same_v<P, PythonCG>)
+        if constexpr (!wire_carries_v<P>)
         {
             unmirrored.push_back(component.name());
             // The mirror is the charge guard's evidence, and an unmirrored
@@ -285,7 +316,7 @@ struct MinimizeHandle
             driver.set_neighbor(std::move(component));
         }
         else if constexpr (std::is_same_v<P, cpu::task::LBFGSParams> || std::is_same_v<P, cpu::task::CGParams> ||
-                           std::is_same_v<P, PythonCG> || std::is_same_v<P, cpu::task::FIREParams> ||
+                           std::is_same_v<P, cpu::task::FIREParams> ||
                            std::is_same_v<P, cpu::task::IsotropicCellRelaxParams> ||
                            std::is_same_v<P, cpu::task::AnisotropicCellRelaxParams> ||
                            std::is_same_v<P, cpu::task::TriclinicCellRelaxParams> ||
@@ -296,11 +327,15 @@ struct MinimizeHandle
             driver.set_optimizer(std::move(component));
             // Only a same-name replacement can succeed. Preserve explicit
             // phase registrations and leave the mirror intact on rejection.
-            using WireParams = std::conditional_t<std::is_same_v<P, PythonCG>, cpu::task::CGParams, P>;
             std::erase_if(mirror, [](const MinimizeComponentEntry& entry) {
-                return !entry.binding && std::holds_alternative<WireParams>(entry.params);
+                return !entry.binding && std::holds_alternative<P>(entry.params);
             });
-            fixed_cg = std::is_same_v<P, PythonCG>;
+            if (local_name)
+            {
+                local_optimizer = local_name;
+                return;
+            }
+            local_optimizer.clear();
         }
         else
         {
@@ -349,9 +384,9 @@ struct MinimizeHandle
     /// @throws std::runtime_error when a registered component has no mirror.
     void require_wire_representable_() const
     {
-        if (!fixed_cg && unmirrored.empty())
+        if (local_optimizer.empty() && unmirrored.empty())
             return;
-        std::string names = fixed_cg ? "fixed-step Fletcher-Reeves CG" : "";
+        std::string names = local_optimizer;
         for (const std::string& name : unmirrored)
         {
             if (!names.empty())
@@ -424,9 +459,7 @@ struct MinimizeHandle
                         if (!has_molpy_column(*frame, "atoms", field))
                             throw std::runtime_error(std::string("QM/MM requires atoms.") + field);
                     }
-                    auto work = cpu::internal::materialize(
-                        *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(), {},
-                        cpu::internal::FixedAtoms::import_mask, cpu::internal::SpecialList::build, true);
+                    auto work = cpu::minimizer::internal::import_search_frame(*frame, {}, driver.units().name(), true);
                     iterations = driver.run(work, max_iter);
                     cpu::to_molpy(work, *frame);
                 }
@@ -462,6 +495,8 @@ struct MinimizeHandle
             cpu::task::MinimizeTask{mirror, static_cast<std::int64_t>(max_iter), conv, driver.units().style}};
         auto frame = borrow_molpy_frame(frame_obj);
         require_charge_column(*frame);
+        if (molrs::frame_has_block(*frame, "fixed_axes"))
+            throw std::invalid_argument("Use a local Minimize run for fixed_axes");
         cpu::Frame work = cpu::from_molpy_for_run(*frame, driver.units().name());
         cpu::task::DispatchResult dispatched{cpu::Frame(0), {}};
         {
@@ -477,7 +512,7 @@ struct MinimizeHandle
 #endif
     }
 
-    bool fixed_cg = false;
+    std::string local_optimizer;
     /// Names of registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
     std::vector<std::string> unmirrored;
@@ -607,50 +642,65 @@ void bind_minimizer(nb::module_& m)
         .def_prop_ro("inner_iterations", &InternalCoordinates::inner_iterations,
                      "Total LSQR iterations since the last build.");
 
-    nb::class_<cpu::task::LBFGSParams>(m, "LBFGS",
-                                       "Limited-memory BFGS optimizer — the usual first choice for a "
-                                       "fixed-cell geometry optimization.\n\n"
-                                       "BFGS (Broyden-Fletcher-Goldfarb-Shanno) is a quasi-Newton method: it "
-                                       "never builds the matrix of second derivatives, it reconstructs that "
-                                       "matrix's action on the gradient from how the gradient has changed "
-                                       "over the last few steps. The limited-memory variant keeps only the "
-                                       "last `memory` such pairs, then searches along the resulting "
-                                       "direction (strong Wolfe).\n\n"
-                                       "At a stationary starting geometry, roundoff can leave a tiny "
-                                       "force. LBFGS may measure the unchanged geometry twice to obtain "
-                                       "an energy change. ForceConverged applies your tolerances. If the "
-                                       "criterion continues, a nonzero descent direction goes through "
-                                       "the usual search. Exhaustion after retry stops the run with "
-                                       "lbfgs_line_search_failed.")
-        .def(
-            "__init__",
-            [](cpu::task::LBFGSParams* p, int memory, double alpha0, int max_ls) {
-                new (p) cpu::task::LBFGSParams{memory, alpha0, max_ls};
-            },
-            nb::arg("memory") = 5, nb::arg("alpha0") = 0.01, nb::arg("max_ls") = 10,
-            "Construct with the C++ defaults:\n"
-            "  memory   stored curvature pairs [count]; more buys a better "
-            "estimate at a linear cost in storage and work.\n"
-            "  alpha0   step size of a fixed step [A^2/eV]; the line search "
-            "starts from the full quasi-Newton step instead.\n"
-            "  max_ls   cap on force evaluations of one line search "
-            "[count].");
+    nb::enum_<CGFormula>(m, "CGFormula", "Conjugate-gradient direction recurrence.")
+        .value("polak_ribiere_plus", CGFormula::PolakRibierePlus)
+        .value("fletcher_reeves", CGFormula::FletcherReeves);
+    nb::enum_<LineSearchMode>(m, "LineSearchMode", "Step selection for CG and LBFGS.")
+        .value("fixed", LineSearchMode::Fixed)
+        .value("armijo", LineSearchMode::Armijo)
+        .value("strong_wolfe", LineSearchMode::StrongWolfe);
 
-    nb::class_<PythonCG>(m, "CG",
-                         "Conjugate gradient with Polak-Ribiere+ and strong Wolfe by default. "
-                         "ForceConverged controls stopping.\n\n"
-                         "Set fixed_fletcher_reeves=True for local CPU or CUDA runs with "
-                         "Fletcher-Reeves "
-                         "directions and a fixed step. There is no line search or displacement "
-                         "cap, so a large step can raise the energy. Each run starts fresh.")
+    nb::class_<PythonLBFGS> lbfgs(
+        m, "LBFGS",
+        "Limited-memory BFGS stores memory curvature pairs. Strong Wolfe uses c1=1e-4, c2=0.9, "
+        "max_step=0.2 in run lengths and min_alpha=1e-8. Armijo omits c2. Each search has max_ls trials. "
+        "Fixed steps use alpha0 (length squared per energy) with a 0.1 displacement cap. "
+        "A failed search clears history and retries steepest descent if needed. Exhaustion stops "
+        "with lbfgs_line_search_failed. ForceConverged judges the result.");
+    lbfgs
         .def(
             "__init__",
-            [](PythonCG* p, double alpha0, bool fixed_fletcher_reeves) {
-                new (p) PythonCG{{alpha0}, fixed_fletcher_reeves};
+            [](PythonLBFGS* p, int memory, double alpha0, int max_ls, LineSearchMode mode, std::optional<double> c1,
+               std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha) {
+                if (memory < 1 || max_ls < 1)
+                    throw std::invalid_argument("LBFGS: memory and max_ls must be positive");
+                PythonLBFGS value{{memory, alpha0, max_ls}};
+                set_search(value, "LBFGS", mode, c1, c2, max_step, min_alpha);
+                new (p) PythonLBFGS(value);
             },
-            nb::arg("alpha0") = 0.01, nb::kw_only(), nb::arg("fixed_fletcher_reeves") = false,
-            "alpha0 is the fixed step in length squared per energy "
-            "(A^2/eV in metal units).");
+            nb::arg("memory") = 5, nb::arg("alpha0") = 0.01, nb::arg("max_ls") = 10, nb::kw_only(),
+            nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
+            nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none(),
+            "alpha0 must be finite and positive in every mode. If supplied, max_step and min_alpha "
+            "must also be finite and positive. "
+            "memory and max_ls must be positive integers even for fixed steps. "
+            "Out-of-range values raise ValueError at construction.")
+        .def_prop_ro("memory", [](const PythonLBFGS& p) { return p.params.memory; })
+        .def_prop_ro("max_ls", [](const PythonLBFGS& p) { return p.params.max_ls; });
+    bind_search_properties(lbfgs);
+
+    nb::class_<PythonCG> cg(
+        m, "CG",
+        "Nonlinear conjugate gradients with Polak-Ribiere+ or Fletcher-Reeves directions. "
+        "Strong Wolfe uses c1=1e-4, c2=0.1, max_step=0.2 in run lengths and min_alpha=1e-8. "
+        "Armijo omits c2. Each search has 20 trials. Fixed steps use alpha0 (length squared per energy) "
+        "without a cap. Each run starts along the force. ForceConverged controls stopping.");
+    cg.def(
+          "__init__",
+          [](PythonCG* p, double alpha0, CGFormula formula, LineSearchMode mode, std::optional<double> c1,
+             std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha) {
+              PythonCG value{{alpha0}, formula};
+              set_search(value, "CG", mode, c1, c2, max_step, min_alpha);
+              new (p) PythonCG(value);
+          },
+          nb::arg("alpha0") = 0.01, nb::kw_only(), nb::arg("formula").noconvert() = CGFormula::PolakRibierePlus,
+          nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
+          nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none(),
+          "alpha0 must be finite and positive in every mode. If supplied, max_step and min_alpha "
+          "must also be finite and positive. "
+          "Out-of-range values raise ValueError at construction.")
+        .def_ro("formula", &PythonCG::formula);
+    bind_search_properties(cg);
 
     nb::class_<cpu::task::FIREParams>(m, "FIRE",
                                       "Fast Inertial Relaxation Engine, FIRE 1.0 (Bitzek et al., Phys. Rev. "
@@ -944,21 +994,22 @@ void bind_minimizer(nb::module_& m)
         .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(
             "set_optimizer",
-            [](MinimizeHandle& self, const cpu::task::LBFGSParams& p) {
-                self.set_categorical("set_optimizer", p, cpu::minimizer::LBFGS{p.memory, p.alpha0, p.max_ls});
+            [](MinimizeHandle& self, const PythonLBFGS& p) {
+                cpu::minimizer::LBFGS optimizer{p.params.memory, p.params.alpha0, p.params.max_ls};
+                const auto& ls = p.search;
+                optimizer.set_line_search(ls.mode, ls.c1, ls.c2, ls.max_step, ls.min_alpha);
+                self.set_categorical("set_optimizer", p.params, std::move(optimizer),
+                                     p.uses_default_search() ? nullptr : "LBFGS");
             },
             nb::arg("comp"), "Set the optimizer (LBFGS).")
         .def(
             "set_optimizer",
             [](MinimizeHandle& self, const PythonCG& p) {
-                if (!p.fixed_fletcher_reeves)
-                {
-                    self.set_categorical("set_optimizer", p.params, cpu::minimizer::CG{p.params.alpha0});
-                    return;
-                }
-                cpu::minimizer::CG cg{p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves};
-                cg.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
-                self.set_categorical("set_optimizer", p, std::move(cg));
+                cpu::minimizer::CG optimizer{p.params.alpha0, p.formula};
+                const auto& ls = p.search;
+                optimizer.set_line_search(ls.mode, ls.c1, ls.c2, ls.max_step, ls.min_alpha);
+                self.set_categorical("set_optimizer", p.params, std::move(optimizer),
+                                     p.uses_default_search() ? nullptr : "CG");
             },
             nb::arg("comp"), "Set the optimizer (CG).")
         .def(
@@ -1039,9 +1090,7 @@ void bind_minimizer(nb::module_& m)
             [](MinimizeHandle& self, const cpu::task::StressConvergedParams& c) {
                 self.add_criterion(MinimizeCriterionParams{c});
             },
-            nb::arg("criterion"),
-            "Attach the per-axis diagonal-stress stop policy (replaces the "
-            "build default).")
+            nb::arg("criterion"), "Check the selected normal and shear pressures against their targets.")
         .def(
             "on",
             [](MinimizeHandle& self, minimizer::Phase phase) {

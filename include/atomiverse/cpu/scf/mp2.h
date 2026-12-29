@@ -19,7 +19,7 @@ namespace ATV::cpu::scf
 ///
 /// \f[
 ///   E_{\mathrm{corr}} = c_{\mathrm{OS}}\,E_{\mathrm{OS}}
-///                     + c_{\mathrm{SS}}\,E_{\mathrm{SS}}.
+///                     + c_{\mathrm{SS}}\,E_{\mathrm{SS}} + E_1.
 /// \f]
 ///
 /// Defaults \(c_{\mathrm{OS}}=c_{\mathrm{SS}}=1\) recover plain MP2.
@@ -38,6 +38,8 @@ struct MP2Result
     double e_corr_os = 0.0;
     /// @brief Unscaled same-spin correlation [Hartree].
     double e_corr_ss = 0.0;
+    /// @brief Unscaled singles energy [Hartree], zero outside semicanonical ROMP2.
+    double e_corr_singles = 0.0;
 };
 
 // The AO→MO integral transforms are private post-HF workspace — declared in

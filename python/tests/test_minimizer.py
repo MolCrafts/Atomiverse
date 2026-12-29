@@ -41,7 +41,7 @@ from atomiverse._binding import _cpp
 skip_module_unless("ATV_BUILD_MINIMIZER")
 
 import atomiverse as atv
-from atomiverse.minimizer import LBFGS, ForceConverged, Minimize, MinimizeResult
+from atomiverse.minimizer import LBFGS, CGFormula, ForceConverged, LineSearchMode, Minimize, MinimizeResult
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import Harmonic as BondHarmonic
 from atomiverse.potentials.pair import CoulCut, LJCut
@@ -197,7 +197,7 @@ def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
 
     frame = _dimer_frame(1.2 * _R_STAR)
     opt = _lj_dimer_minimize(
-        CG(fixed_fletcher_reeves=True) if replace_fixed else CG(),
+        CG(formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed) if replace_fixed else CG(),
         ForceConverged(ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6),
     )
     if replace_fixed:
@@ -256,7 +256,7 @@ def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
 
     opt = _lj_dimer_minimize(LBFGS(), ForceConverged())
     with pytest.raises(ValueError, match="set_optimizer already configured"):
-        opt.set_optimizer(CG(fixed_fletcher_reeves=True))
+        opt.set_optimizer(CG(formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed))
     assert opt.run(_dimer_frame(1.2 * _R_STAR), 1).iterations == 1
 
 
@@ -284,12 +284,16 @@ if hasattr(_cpp, "_CudaMinimize"):
             opt.set_evaluator(CoulCut(3))
         opt.set_optimizer(SteepestDescent())
         with pytest.raises(ValueError, match="set_optimizer already configured"):
-            opt.set_optimizer(atv.minimizer.CG(fixed_fletcher_reeves=True))
+            opt.set_optimizer(atv.minimizer.CG(formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed))
 
     @pytest.mark.parametrize("optimizer_first", [True, False])
     @pytest.mark.parametrize(
         "optimizer",
-        [atv.minimizer.CG(fixed_fletcher_reeves=True), atv.minimizer.FIRE(), atv.minimizer.JointIsotropicRelax()],
+        [
+            atv.minimizer.CG(formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed),
+            atv.minimizer.FIRE(),
+            atv.minimizer.JointIsotropicRelax(),
+        ],
     )
     def test_cuda_lj_requires_lbfgs(optimizer_first, optimizer) -> None:
         opt = Minimize(device="cuda")
@@ -374,7 +378,7 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
     @pytest.mark.parametrize(
         "optimizer",
         [
-            atv.minimizer.CG(fixed_fletcher_reeves=True),
+            atv.minimizer.CG(formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed),
             atv.minimizer.FIRE(),
             atv.minimizer.AnisotropicCellRelax(),
             atv.minimizer.JointIsotropicRelax(),
@@ -415,7 +419,7 @@ def test_cg_fixed_steps_and_fresh_history(device, alpha, initial, expected) -> N
 
     assert atv.minimizer.CG is CG
     opt = Minimize(device=device, units="metal")
-    opt.set_optimizer(CG(alpha, fixed_fletcher_reeves=True))
+    opt.set_optimizer(CG(alpha, formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed))
     opt.set_evaluator(BondHarmonic([0.25], [8.0]))
     frame = _dimer_frame(8 + 2 * initial, 40)
     # Keep both endpoints inside the box even on the uphill restart.
@@ -444,7 +448,7 @@ def test_cg_fixed_steps_and_fresh_history(device, alpha, initial, expected) -> N
                     np.testing.assert_array_equal(x, first_step)
 
     with pytest.raises(RuntimeError, match="already run"):
-        opt.set_optimizer(CG(alpha, fixed_fletcher_reeves=True))
+        opt.set_optimizer(CG(alpha, formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed))
     with pytest.raises(RuntimeError, match="already run"):
         opt.set_evaluator(BondHarmonic([0.25], [8.0]))
 

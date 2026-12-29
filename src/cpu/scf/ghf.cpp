@@ -4,6 +4,8 @@
 
 #include "atomiverse/cpu/scf/ghf.h"
 
+#include "atomiverse/cpu/scf/internal/density_builder.h"
+
 #include <stdexcept>
 #include <string>
 
@@ -23,6 +25,13 @@ GHF::GHF(BasisSet basis_in, int n) : MeanFieldMethod<GHF>(basis_in, 0)
     set_diis(6, 5);
     set_convergence(1e-8);
     set_compute_force(false);
+}
+
+RealMatrix GHF::coulomb_matrix() const
+{
+    if (!has_result() || !converged())
+        throw std::logic_error("GHF.coulomb_matrix requires a converged solve");
+    return internal::DensityBuilder::spin_block(J_, 0, 0);
 }
 
 void GHF::set_guess_spin_rotation(double angle)

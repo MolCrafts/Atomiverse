@@ -278,6 +278,14 @@ void write(Writer& w, const DihedralMultiHarmonicParams& p)
     for (const auto& values : p.Cn)
         w.vec(values);
 }
+void write(Writer& w, const BrownianParams& p)
+{
+    w.f64(p.dt);
+    w.f64(p.D);
+    w.f64(p.temperature);
+    w.u64(p.seed);
+}
+
 void write(Writer& w, const VelocityVerletParams& p) { w.f64(p.dt); }
 template <DistanceConstraintAlgorithm V>
 void write(Writer& w, const DistanceConstraintParams<V>& p)
@@ -334,11 +342,14 @@ Params read_constraint(Reader& r, Extra... extra)
 void write(Writer& w, const ZeroMomentumParams& p) { w.i32(p.every); }
 void write(Writer& w, const KSpacePppmParams& p)
 {
+    if (p.staggered)
+        throw std::invalid_argument("Staggered PPPM requires local execution and cannot be serialized");
     w.f64(p.alpha);
     w.f64(p.grid_spacing);
     w.i32(p.order);
     for (int n : p.mesh)
         w.i32(n);
+    w.opt(p.charge_threshold);
 }
 void write(Writer& w, const InitVelocityParams& p)
 {
@@ -805,6 +816,8 @@ ComponentId decode_component_id(std::uint16_t raw)
         return ComponentId::ZeroMomentum;
     case 45:
         return ComponentId::KSpacePPPM;
+    case 46:
+        return ComponentId::Brownian;
     default:
         throw std::runtime_error("task_codec: unknown component_id " + std::to_string(raw));
     }
@@ -979,6 +992,8 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
             p.Cn.push_back(r.vec());
         return p;
     }
+    case ComponentId::Brownian:
+        return BrownianParams{r.f64(), r.f64(), r.f64(), r.u64()};
     case ComponentId::VelocityVerlet:
         return VelocityVerletParams{r.f64()};
     case ComponentId::InitVelocity:
@@ -994,7 +1009,7 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
     case ComponentId::ZeroMomentum:
         return ZeroMomentumParams{r.i32()};
     case ComponentId::KSpacePPPM:
-        return KSpacePppmParams{r.f64(), r.f64(), r.i32(), {r.i32(), r.i32(), r.i32()}};
+        return KSpacePppmParams{r.f64(), r.f64(), r.i32(), {r.i32(), r.i32(), r.i32()}, r.opt()};
     case ComponentId::NoseHoover:
         return NoseHooverParams{r.f64(), r.f64(), r.f64()};
     case ComponentId::Thermo:

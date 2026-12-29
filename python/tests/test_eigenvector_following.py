@@ -158,10 +158,12 @@ def test_curvature_uses_stored_probe_distances():
 @needs("ATV_BUILD_MINIMIZER")
 @pytest.mark.parametrize("optimizer_first", [True, False])
 def test_minimize_rejects_saddle_after_fixed_cg(optimizer_first):
-    from atomiverse.minimizer import CG, LBFGS, Minimize
+    from atomiverse.minimizer import CG, LBFGS, CGFormula, LineSearchMode, Minimize
     from atomiverse.path import SaddleConverged
 
-    driver = Minimize(units="metal").set_optimizer(CG(fixed_fletcher_reeves=True))
+    driver = Minimize(units="metal").set_optimizer(
+        CG(formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed)
+    )
     search = EigenvectorFollowing()
     mount, part = (driver.set_optimizer, search) if optimizer_first else (driver.add_criterion, SaddleConverged(search))
     with pytest.raises(ValueError, match="EigenvectorFollowing"):

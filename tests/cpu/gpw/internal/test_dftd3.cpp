@@ -63,6 +63,16 @@ TEST(Dftd3, ThreeBodyVirialIsTheStrainDerivative)
 
 namespace ATV::cpu::gpw
 {
+TEST(D3BJPair, RadialReturnsDampedSixthAndEighthPowersAndSlope)
+{
+    // Becke–Johnson rational damping, doi:10.1002/jcc.21759.
+    // C8/C6=4, a1=1/2, a2=1 gives d=2 Bohr. At r=d both terms
+    // have denominator 2*d^n and (d/dr)/r scales each by -n/(2*d^2).
+    const auto term = D3BJPair{4, 0.5, 1}.radial(4, 1, 0.5);
+    EXPECT_DOUBLE_EQ(term.value, 1.0 / 128 + 1.0 / 256);
+    EXPECT_DOUBLE_EQ(term.slope, -0.75 / 128 - 1.0 / 256);
+}
+
 TEST(D3MolecularWorkspace, EvaluateSwitchesEnergyAndRadialForceTogether)
 {
     D3MolecularWorkspace w;
