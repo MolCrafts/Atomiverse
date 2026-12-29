@@ -219,18 +219,18 @@ double magnitude(const Numbers& numbers)
 }
 
 template <class Method>
-double fitted_force_norm(Method method, Frame& frame, InitGuess guess)
+double force_norm(Method& method, Frame& frame, InitGuess guess)
 {
     method.set_init_guess(guess);
     method.set_damping(0.0);
     method.set_diis(8, 1);
-    method.set_density_fitting(RI::JK);
     method.set_convergence(1e-11, 1e-8);
     method.set_max_iter(200);
     const double norm = magnitude(method.calc_forces(frame).forces);
-    // Neither chain is at equilibrium. A zero vector would pass the axis check.
+    // These geometries are off equilibrium. A zero vector would pass the axis check.
     if (!method.converged() || !std::isfinite(method.energy()) || !std::isfinite(norm) || norm == 0.0)
-        throw std::runtime_error("Invalid RI-JK force calculation");
+        throw std::runtime_error(method.x2c() ? "Invalid UHF X2C force calculation"
+                                              : "Invalid RI-JK force calculation");
     return norm;
 }
 
@@ -357,16 +357,9 @@ ATV_CALL("hf-x2c", waters, 16, {
 // Native 5.51645 s, Python 6.04916 s, PySCF 2.15.1 UHF.sfx2c1e (xuncontract=False) 17.4552 s.
 ATV_CALL("uhf-x2c", chlorine_cluster, 5, {
     const int up = 9 * (1 + frame.nlocal() / 2);
-    UHF method{BasisSet::Pople631Gs, up, up - 1, 0, 1e-11, 200};
+    UHF method{BasisSet::Pople631Gs, up, up - 1};
     method.set_x2c(true);
-    method.set_init_guess(InitGuess::MINAO);
-    method.set_damping(0.0);
-    method.set_diis(8, 1);
-    method.set_convergence(1e-11, 1e-8);
-    const double norm = magnitude(method.calc_forces(frame).forces);
-    if (!method.converged() || !std::isfinite(method.energy()) || !std::isfinite(norm) || norm == 0.0)
-        throw std::runtime_error("Invalid UHF X2C force calculation");
-    return norm;
+    return force_norm(method, frame, InitGuess::MINAO);
 });
 ATV_CALL("hf-stability", waters, 8, {
     const auto hf = solved(rhf(), frame);
@@ -376,13 +369,19 @@ ATV_CALL("rhf-gradient", waters, 16, { return magnitude(rhf().calc_forces(frame)
 // atv_perf run --case scf.rhf-ri-jk-cpu --size 12 --threads 1 --warmup 0 --repeats 1
 // 12 waters, def2-SVP, AMD EPYC 9655, best of five after warm-up. Native 8.10969 s, Python 8.33759 s,
 // PySCF 2.15.1 density_fit with def2-universal-jkfit and auxiliary response 21.3303 s.
-ATV_CALL("rhf-ri-jk", waters, 4, { return fitted_force_norm(RHF{BasisSet::Def2SVP}, frame, InitGuess::Hcore); });
+ATV_CALL("rhf-ri-jk", waters, 4, {
+    RHF method{BasisSet::Def2SVP};
+    method.set_density_fitting(RI::JK);
+    return force_norm(method, frame, InitGuess::Hcore);
+});
 // atv_perf run --case scf.uhf-ri-jk-cpu --size 11 --threads 1 --warmup 0 --repeats 1
 // 10 waters and OH, def2-SVP, AMD EPYC 9655, best of five after warm-up. Native 14.5527 s, Python 13.1731 s,
 // PySCF 2.15.1 density_fit with def2-universal-jkfit and auxiliary response 31.4541 s.
 ATV_CALL("uhf-ri-jk", waters_with_oh, 4, {
     const int up = 5 * ((frame.nlocal() + 1) / 3);
-    return fitted_force_norm(UHF{BasisSet::Def2SVP, up, up - 1}, frame, InitGuess::MINAO);
+    UHF method{BasisSet::Def2SVP, up, up - 1};
+    method.set_density_fitting(RI::JK);
+    return force_norm(method, frame, InitGuess::MINAO);
 });
 ATV_CALL("rhf-hessian", waters, 4, {
     auto hf = rhf();
