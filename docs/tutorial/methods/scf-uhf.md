@@ -49,6 +49,9 @@ Python runs the reference SCF once and returns an independent \(3\times3\)
 array in atomic units. On success it writes the zero-field energy in Frame
 units and preserves the forces. In C++ call `uhf.calc_energy(frame)` first,
 then `ATV::cpu::scf::Polarizability{uhf}.run()` to reuse that determinant.
+After changing the Hamiltonian or occupation rule, converge UHF again
+before calling `run()`. This includes switching off X2C, returning to exact
+integrals after density fitting, and clearing a MOM reference.
 
 Use a stable real collinear Aufbau determinant with integer occupations,
 positive orbital gaps and at least one occupied–virtual pair across the two

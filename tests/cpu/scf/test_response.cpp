@@ -37,11 +37,16 @@ TEST(Polarizability, RunRejectsUhfAfterDisablingX2c)
     const auto frame = atv_test::scf::make_h2_frame();
     uhf.calc_energy(frame);
     ASSERT_TRUE(uhf.has_result());
+    const auto outputs = uhf.result_handle();
     Polarizability response{uhf};
+    uhf.set_x2c(true);
+    EXPECT_TRUE(*outputs.ready);
     uhf.set_x2c(false);
+    EXPECT_FALSE(*outputs.ready);
     EXPECT_FALSE(uhf.has_result());
     EXPECT_THROW(static_cast<void>(response.run()), std::runtime_error);
     uhf.calc_energy(frame);
+    EXPECT_TRUE(*outputs.ready);
     EXPECT_NO_THROW(static_cast<void>(response.run()));
 }
 

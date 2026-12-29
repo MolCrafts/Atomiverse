@@ -26,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
@@ -97,6 +98,7 @@ class MP4;
 template <typename Method>
 class FCI;
 class SelectedCI;
+class UHF;
 template <typename Method>
 class CASCI;
 template <typename Method>
@@ -305,7 +307,12 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// values of property operators (dipole, ESP, multipoles) are not picture-change
     /// transformed.
     /// @param enabled Use h^X2C.
-    void set_x2c(bool enabled) { x2c_ = enabled; }
+    void set_x2c(bool enabled)
+    {
+        if (x2c_ != enabled)
+            invalidate_uhf_reference_();
+        x2c_ = enabled;
+    }
     /// @brief Whether the core Hamiltonian is h^X2C.
     [[nodiscard]] bool x2c() const { return x2c_; }
 
@@ -725,7 +732,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return SOSCF macro iteration count (dimensionless).
     int soscf_iterations() const { return soscf_stepper_ ? soscf_stepper_->macro_steps() : 0; }
     /// @brief The latest call converged and completed every requested epilogue.
-    /// Failed calls invalidate readiness; the determinant retains its last iterate.
+    /// A failed call or a change to the UHF Hamiltonian or occupation rule
+    /// invalidates readiness. The determinant retains its last iterate.
     bool has_result() const { return *has_result_sp_; }
 
     /// @brief Observer handle (shared_ptrs survive driver ownership moves).
@@ -751,6 +759,14 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief Take over every setting that the caller of `other` tuned, for a solve
     ///        at another geometry. Guess histories and the MOM reference stay behind.
     void copy_settings_(const MeanFieldMethod& other);
+
+    // UHF response combines the retained determinant with the current Hamiltonian.
+    // Keep this separate from stage rewiring because mixer changes leave the reference valid.
+    void invalidate_uhf_reference_()
+    {
+        if constexpr (std::is_same_v<Derived, UHF>)
+            *has_result_sp_ = false;
+    }
 
     /// @brief Set a value that the wired stages hold a copy of.
     template <typename Value>
