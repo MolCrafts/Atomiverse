@@ -1,6 +1,8 @@
 #include <memory>
 #include <new>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/vector.h>
@@ -16,6 +18,7 @@
 #include "atomiverse/cpu/bias/dihedral_cv.h"
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/harmonic_bias.h"
+#include "atomiverse/cpu/bias/metadynamics.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
 #include "atomiverse/cpu/bias/opes_1d.h"
 #include "atomiverse/cpu/bias/rmsd_cv.h"
@@ -98,6 +101,76 @@ void bind_bias(nb::module_& m)
         .def("last_cv", &HarmonicBias::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &HarmonicBias::last_bias_energy, "Return this window's last energy in run units.")
         .def_prop_ro("device", [](const HarmonicBias&) { return "cpu"; });
+    nb::class_<Metadynamics, ATV::cpu::Component>(
+        m, "Metadynamics",
+        "Joint Gaussian bias for one live top-level, single-rank Verlet MD driver. Copy the ordered CVs. "
+        "Use height in run energy, temperature in run units and sigma in matching lengths or radians. "
+        "Use whole angstrom coordinates for RMSD. Torsion differences are unwrapped. Deposit on production "
+        "calls 1 + pace, 1 + 2*pace, ... . Set bias_factor=1 for constant heights. Continue on the same "
+        "Frame, probe with zero steps and start fresh on a new Frame.")
+        .def(
+            "__init__",
+            [](Metadynamics* self, const nb::sequence& cvs, double height, std::vector<double> sigma,
+               double temperature, double bias_factor, ATV::BigInt pace) {
+                std::vector<std::unique_ptr<CollectiveVariable>> owned;
+                owned.reserve(nb::len(cvs));
+                for (nb::handle item : cvs)
+                {
+                    if (nb::isinstance<DistanceCV>(item))
+                    {
+                        owned.push_back(std::make_unique<DistanceCV>(nb::cast<const DistanceCV&>(item)));
+                    }
+                    else if (nb::isinstance<AngleCV>(item))
+                    {
+                        owned.push_back(std::make_unique<AngleCV>(nb::cast<const AngleCV&>(item)));
+                    }
+                    else if (nb::isinstance<DihedralCV>(item))
+                    {
+                        owned.push_back(std::make_unique<DihedralCV>(nb::cast<const DihedralCV&>(item)));
+                    }
+                    else if (nb::isinstance<RmsdCV>(item))
+                    {
+                        owned.push_back(std::make_unique<RmsdCV>(nb::cast<const RmsdCV&>(item)));
+                    }
+                    else
+                    {
+                        throw nb::type_error("Metadynamics: expected DistanceCV, AngleCV, DihedralCV or RmsdCV");
+                    }
+                }
+                new (self) Metadynamics(std::move(owned), height, std::move(sigma), temperature, bias_factor, pace);
+            },
+            "cvs"_a, "height"_a, "sigma"_a, "temperature"_a, "bias_factor"_a = 10., "pace"_a = 10)
+        .def_prop_ro(
+            "cvs",
+            [](const Metadynamics& bias) {
+                nb::list result;
+                for (std::size_t a = 0; a < bias.ndim(); ++a)
+                    result.append(nb::cast(bias.cv(a), nb::rv_policy::copy));
+                return result;
+            },
+            "Independent copies in coordinate order.")
+        .def_prop_ro("height", &Metadynamics::height, "Initial height in run energy units.")
+        .def_prop_ro("sigma", &Metadynamics::sigma, "Fixed widths in CV units.")
+        .def_prop_ro("temperature", &Metadynamics::temperature, "Sampling temperature in run units.")
+        .def_prop_ro("bias_factor", &Metadynamics::bias_factor, "Dimensionless tempering factor.")
+        .def_prop_ro("pace", &Metadynamics::pace, "Production calls between deposits.")
+        .def_prop_ro("ndim", &Metadynamics::ndim, "Number of coordinates per hill.")
+        .def_prop_ro("device", [](const Metadynamics&) { return "cpu"; })
+        .def("n_hills", &Metadynamics::n_hills, "Return the number of deposited hills.")
+        .def(
+            "centers",
+            [](const Metadynamics& bias) {
+                std::vector<std::vector<double>> result;
+                result.reserve(bias.n_hills());
+                const auto& centers = bias.centers();
+                for (std::size_t i = 0; i < centers.size(); i += bias.ndim())
+                    result.emplace_back(centers.data() + i, centers.data() + i + bias.ndim());
+                return result;
+            },
+            "Copy one CV vector per hill in deposition order.")
+        .def("heights", &Metadynamics::heights, "Copy deposited heights in run energy units.")
+        .def("last_cv", &Metadynamics::last_cv, "Copy the last coordinate vector in CV units.")
+        .def("last_bias_energy", &Metadynamics::last_bias_energy, "Return the updated bias in run energy units.");
     auto meta = nb::class_<Metadynamics1D, ATV::cpu::Component>(
         m, "Metadynamics1D",
         "Single-rank top-level MD only. Own a copy of cv. Deposit a Gaussian every pace "
