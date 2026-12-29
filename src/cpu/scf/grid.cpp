@@ -822,6 +822,15 @@ struct Radius
 {
     double r;
     std::array<double, 3> normal;
+
+    void evaluate(const native::Atom& atom, const GridPoint& point)
+    {
+        normal = {atom.pos[0] - point.x, atom.pos[1] - point.y, atom.pos[2] - point.z};
+        r = std::sqrt(std::inner_product(normal.begin(), normal.end(), normal.begin(), 0.));
+        const double inv = response_inverse(r);
+        for (double& x : normal)
+            x *= inv;
+    }
 };
 
 struct Switch
@@ -929,11 +938,7 @@ void internal::BeckeGrid::accumulate_curvature(std::span<const GridPoint> points
             continue;
         for (int a = 0; a < n; ++a)
         {
-            auto& [r, v] = radii[a];
-            v = {atoms_[a].pos[0] - p.x, atoms_[a].pos[1] - p.y, atoms_[a].pos[2] - p.z};
-            r = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            for (double& x : v)
-                x *= response_inverse(r);
+            radii[a].evaluate(atoms_[a], p);
             product[a] = 1.;
         }
         for (std::size_t k = 0; k < pairs_.size(); ++k)
@@ -973,16 +978,13 @@ void internal::BeckeGrid::accumulate_curvature(std::span<const GridPoint> points
                 sum_grad[i] += gradient[i];
         }
         // Pull back relative coordinates and differentiate w sum = volume P.
-        for (int d = 0; d < 3; ++d)
+        std::array<double, 3> parent_grad{};
+        for (int i = 0; i < dim; ++i)
         {
-            const int x = 3 * p.parent_atom + d;
-            sum_grad[x] = 0;
-            for (int i = d; i < dim; i += 3)
-            {
-                if (i != x)
-                    sum_grad[x] -= sum_grad[i];
-            }
+            if (i / 3 != p.parent_atom)
+                parent_grad[i % 3] -= sum_grad[i];
         }
+        std::ranges::copy(parent_grad, sum_grad.begin() + std::ptrdiff_t{3} * p.parent_atom);
         for (int i = 0; i < dim; ++i)
         {
             const int x = 3 * p.parent_atom + i % 3;
