@@ -146,11 +146,11 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
-// AMD EPYC 9655, one thread each, b288ecd1f and LAMMPS 2025-07-22 update 4, E3B 2015.
+// AMD EPYC 9655, one thread each on the same core, b64ea95eb and LAMMPS 2025-07-22 update 4, E3B 2015.
 // atv_perf run --case component.pair.e3b-cpu --threads 1 --steps 10 --repeats 5
-// 46,875 atoms, five alternating batches, component 0.236934 s vs run 10 Pair 0.312070 s (1.32x faster than LAMMPS).
+// 46,875 atoms, five alternating batches, component 0.317224 s vs run 10 Pair 0.380470 s (1.20x faster than LAMMPS).
 // Python Evaluate.run vs run 0 post no, 48,330 atoms, 3x3x2 OpenMM 8.6.1 TIP3P boxes at 0.997 g/cm³,
-// skin 1.2 Å, best of five alternating calls 0.089360 s vs 0.134139 s (1.50x faster than LAMMPS).
+// skin 1.2 Å, best of five alternating calls 0.086470 s vs 0.151616 s (1.75x faster than LAMMPS).
 ATV_COMPONENT("pair.e3b", kWater,
               backend::PairE3B{1, 2, 150 / 4.184, -1005 / 4.184, 1880 / 4.184, 453000 / 4.184, 1.907, 4.872, 5., 5.2,
                                5.2, .966772});
