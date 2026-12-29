@@ -600,7 +600,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     fock_stage_->vv10_ = vv10_;
 
     mix_stage_->reset(diis_history_ > 0, diis_start_, std::max(diis_history_, 1));
-    bool at_accepted_density;
+    bool at_accepted_density = false;
     if constexpr (std::is_same_v<D, RHF>)
     {
         at_accepted_density = pcm_ && solvent_model_ == SolventModel::CPCM && !static_cast<const D*>(this)->periodic();
