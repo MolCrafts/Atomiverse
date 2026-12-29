@@ -122,9 +122,8 @@ ATV_PERF_CASE(s, {"vibration.rrho-capacity.cpu", Backend::cpu, Scope::kernel, "R
     });
     cpu::vib::Hessian driver;
     const auto result = driver.run_from_cartesian(frame, std::move(h));
-    int positive = 0;
-    for (double frequency : result.frequencies)
-        positive += frequency > 0;
+    const auto positive = std::count_if(result.frequencies.begin(), result.frequencies.end(),
+                                        [](double frequency) { return frequency > 0; });
     s.check_invariant("positive_mode_error", positive - (3 * n - 6), 0, "count", "Connected spring network");
 
     std::array<std::pair<double, double>, 20> capacities;
@@ -133,7 +132,7 @@ ATV_PERF_CASE(s, {"vibration.rrho-capacity.cpu", Backend::cpu, Scope::kernel, "R
             capacities[i] = cpu::vib::Thermochem::heat_capacities(result, 50.0 * (i + 1));
     };
     s.warmup(sweep);
-    s.measure(20, "temperature", sweep);
+    s.measure(capacities.size(), "temperature", sweep);
     constexpr double kb = cpu::vib::nist::BOLTZMANN / cpu::vib::nist::HARTREE2J;
     double error = 0;
     for (const auto& [cv, cp] : capacities)

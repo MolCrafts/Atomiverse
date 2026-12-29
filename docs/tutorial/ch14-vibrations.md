@@ -293,14 +293,14 @@ Supply a finite $T>0$ in kelvin. The returned pair is $(C_V,C_p)$ in Hartree/K
 per molecule. You can sweep temperatures without repeating the force evaluations or
 diagonalization. In C++ use `ATV::cpu::vib::Thermochem::heat_capacities(result, T)`.
 
-Translation gives $3k_B/2$. Classical rotations add $d_\mathrm{rot}k_B/2$,
+Translation gives $3k_B/2$. Classical rotations add $d_{\mathrm{rot}}k_B/2$,
 with zero, two or three rotational degrees of freedom for an atom, a linear
 molecule or a nonlinear molecule. For each positive wavenumber $\tilde\nu_i$
 in cm⁻¹, set $x_i = 100 h c \tilde\nu_i/(k_B T)$ with $c$ in m/s.
 Differentiating the independent oscillator energies at fixed frequencies gives
 
 $$
-\frac{C_V}{k_B} = \frac{3+d_\mathrm{rot}}{2}
+\frac{C_V}{k_B} = \frac{3+d_{\mathrm{rot}}}{2}
 + \sum_{\tilde\nu_i>0} \left(\frac{x_i/2}{\sinh(x_i/2)}\right)^2,
 \qquad C_p=C_V+k_B.
 $$

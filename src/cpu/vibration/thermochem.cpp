@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/vibration/hessian_result.h"
 #include "atomiverse/cpu/vibration/internal/rigid_basis.h"
 #include "atomiverse/cpu/vibration/internal/rrho.h"
+#include "atomiverse/cpu/vibration/nist_constants.h"
 
 namespace ATV::cpu::vib
 {
