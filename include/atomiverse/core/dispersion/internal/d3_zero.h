@@ -7,9 +7,10 @@
 
 namespace ATV::dispersion::internal
 {
-inline void validate_d3_zero(double s6, double s8, double rs6, double rs8, double cn_cutoff, double pair_cutoff)
+inline void validate_d3_zero(double s6, double s8, double rs6, double rs8, double cn_cutoff, double pair_cutoff,
+                             double s9 = 0)
 {
-    for (double scale : {s6, s8})
+    for (double scale : {s6, s8, s9})
     {
         if (!std::isfinite(scale) || scale < 0)
             throw std::invalid_argument("D3Zero: scales must be finite and nonnegative");
@@ -24,9 +25,10 @@ inline void validate_d3_zero(double s6, double s8, double rs6, double rs8, doubl
     }
 }
 
-inline void validate_d3_bj(double s6, double s8, double a1, double a2, double cn_cutoff, double pair_cutoff)
+inline void validate_d3_bj(double s6, double s8, double a1, double a2, double cn_cutoff, double pair_cutoff,
+                           double s9 = 0)
 {
-    for (double v : {s6, s8, a1, a2, cn_cutoff, pair_cutoff})
+    for (double v : {s6, s8, s9, a1, a2, cn_cutoff, pair_cutoff})
     {
         if (!std::isfinite(v) || v < 0)
             throw std::invalid_argument("D3BJ: parameters must be finite and nonnegative");

@@ -17,10 +17,10 @@ struct D3Zero::Impl
     Impl(double rs6, double rs8) : damping(rs6, rs8) {}
 };
 
-D3Zero::D3Zero(double s6, double s8, double rs6, double rs8, double cn_cutoff, double pair_cutoff)
-    : s6_(s6), s8_(s8), cn_cutoff_(cn_cutoff), pair_cutoff_(pair_cutoff)
+D3Zero::D3Zero(double s6, double s8, double rs6, double rs8, double cn_cutoff, double pair_cutoff, double s9)
+    : s6_(s6), s8_(s8), cn_cutoff_(cn_cutoff), pair_cutoff_(pair_cutoff), s9_(s9)
 {
-    dispersion::internal::validate_d3_zero(s6, s8, rs6, rs8, cn_cutoff, pair_cutoff);
+    dispersion::internal::validate_d3_zero(s6, s8, rs6, rs8, cn_cutoff, pair_cutoff, s9);
     impl_ = std::make_unique<Impl>(rs6, rs8);
 }
 
@@ -33,7 +33,7 @@ void D3Zero::build(const BuildContext& ctx)
     const auto n = ctx.frame.nlocal();
     if (n)
         (void)static_cast<const Frame&>(ctx.frame).span(kAtom_atomic_number);
-    impl_->workspace.resize(n);
+    impl_->workspace.resize(n, s9_);
     impl_->forces.resize(n);
 }
 
@@ -62,7 +62,7 @@ void D3Zero::launch(const LaunchContext& ctx)
     }
     double energy = 0.0;
     ws.evaluate(gpw::d3_molecular_reference(), s6_, s8_, 0, 0, cn_cutoff_, pair_cutoff_, energy, impl_->forces,
-                &impl_->damping);
+                &impl_->damping, 0, &ctx, units.to_bohr);
     frame.meta.get(kEnergy) += units.from_hartree * energy;
     if (!ctx.forces_requested || !ctx.runtime.exec.forces_requested)
         return;

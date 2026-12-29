@@ -34,6 +34,11 @@
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
 
+namespace ATV::cpu
+{
+struct LaunchContext;
+}
+
 namespace ATV::cpu::gpw
 {
 
@@ -120,13 +125,13 @@ struct D3ZeroDamping
     D3ZeroDamping(double rs6, double rs8);
 };
 
-/// @brief Reusable molecular two-body D3 workspace; setup resizes once.
+/// @brief Reusable molecular D3 workspace; setup resizes once.
 ///
 /// Rational damping with the complete reference set. The periodic model in
 /// `dftd3_pbe` / `dftd3_pbe_bj` keeps its distinct CN and radius conventions.
 ///
-/// The atoms stand in open space. Their pairs come from a `CellList` over the
-/// larger of the two cutoffs.
+/// The atoms stand in open space. Mounted ATM uses the registered half list.
+/// Standalone evaluations use a CellList covering all active cutoffs.
 struct D3MolecularWorkspace
 {
     D3MolecularWorkspace();
@@ -144,8 +149,9 @@ struct D3MolecularWorkspace
 
     /// @brief Size every per-atom buffer for `n` atoms.
     /// @param n Atom count.
-    void resize(std::size_t n);
-    /// @brief Two-body D3 energy and forces for the stored geometry.
+    /// @param s9 Dimensionless ATM scale, zero to omit triple storage.
+    void resize(std::size_t n, double s9 = 0);
+    /// @brief Molecular D3 energy and forces for the stored geometry.
     /// @param ref Molecular reference set.
     /// @param s6 C6 scale. @param s8 C8 scale. @param a1 BJ scale.
     /// @param a2 BJ offset [Bohr].
@@ -155,11 +161,16 @@ struct D3MolecularWorkspace
     /// @param forces Output forces [Hartree/Bohr], presized by the caller.
     /// @param zero Select zero damping instead of BJ (a1 and a2 unused).
     /// @param width Smooth pair cutoff width [Bohr], zero for a hard cutoff.
+    /// @param mounted Parent providing the half list for mounted ATM.
+    /// @param to_bohr Bohr per run length unit.
     void evaluate(const D3MolecularReference& ref, double s6, double s8, double a1, double a2, double cn_cutoff,
                   double pair_cutoff, double& energy, std::vector<std::array<double, 3>>& forces,
-                  const D3ZeroDamping* zero = nullptr, double width = 0);
+                  const D3ZeroDamping* zero = nullptr, double width = 0, const LaunchContext* mounted = nullptr,
+                  double to_bohr = 1);
 
   private:
+    double s9_ = 0;
+    AtmWorkspace atm_;
     struct Neighbors;
     std::unique_ptr<Neighbors> neighbors_;
 };
@@ -215,3 +226,5 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
                       AtmWorkspace* workspace = nullptr, bool energy_only = false);
 
 } // namespace ATV::cpu::gpw
+
+namespace ATV::cpu::gpw
