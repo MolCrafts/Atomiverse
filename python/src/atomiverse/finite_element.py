@@ -11,7 +11,8 @@ parts, each replaceable on its own::
 
 ====================  ========================================================
 ``set_element``       ``LinearSegment``, ``LinearTetrahedron``,
-                      ``QuadraticTetrahedron``, ``LinearHexahedron``
+                      ``QuadraticTetrahedron``, ``LinearHexahedron``,
+                      ``QuadraticHexahedron``
 ``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
@@ -39,8 +40,12 @@ the chosen weak form is required. Any consistent unit system works.
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-The linear tetrahedron and hexahedron are too stiff in bending; use
-``QuadraticTetrahedron`` or ``QuadraticHexahedron`` there.
+For nearly incompressible materials with ``LinearTetrahedron``, use
+``Elasticity(2.998, 0.499, volumetric_strain=VolumetricStrain.Nodal)``.
+This averages volume change at vertices and keeps shear local. The default
+``VolumetricStrain.Element`` integrates the full energy in each element.
+Linear elements can still be stiff in bending. Check mesh convergence or
+use ``QuadraticTetrahedron`` or ``QuadraticHexahedron``.
 
 CPU only: there is no ``device=`` argument. The names exist on an extension
 built with the ``fem`` module (``ATV_BUILD_FEM=ON``); on one built without it,
@@ -66,6 +71,7 @@ QuadraticHexahedron = _cpp.QuadraticHexahedron
 #: Weak forms — ``cpu::fem::WeakForm``.
 AxialBar = _cpp.AxialBar
 Elasticity = _cpp.Elasticity
+VolumetricStrain = _cpp.VolumetricStrain
 Conduction = _cpp.Conduction
 
 #: Linear solvers — ``cpu::fem::LinearSolver``.
@@ -84,4 +90,5 @@ __all__ = [
     "QuadraticHexahedron",
     "QuadraticTetrahedron",
     "StaticProblem",
+    "VolumetricStrain",
 ]

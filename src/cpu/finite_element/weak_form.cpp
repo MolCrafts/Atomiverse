@@ -7,10 +7,12 @@
 namespace ATV::cpu::fem
 {
 
-Elasticity::Elasticity(double youngs_modulus, double poisson_ratio)
+Elasticity::Elasticity(double youngs_modulus, double poisson_ratio, VolumetricStrain volumetric_strain)
     : lambda_(youngs_modulus * poisson_ratio / ((1 + poisson_ratio) * (1 - 2 * poisson_ratio))),
-      mu_(youngs_modulus / (2 * (1 + poisson_ratio)))
+      mu_(youngs_modulus / (2 * (1 + poisson_ratio))), volumetric_strain_(volumetric_strain)
 {
+    if (volumetric_strain != VolumetricStrain::Element && volumetric_strain != VolumetricStrain::Nodal)
+        throw std::invalid_argument("Elasticity needs Element or Nodal volumetric strain");
     if (!(youngs_modulus > 0) || !std::isfinite(youngs_modulus) || !(poisson_ratio > -1 && poisson_ratio < 0.5))
     {
         throw std::invalid_argument("Elasticity needs a positive Young's modulus and a Poisson's "
@@ -20,6 +22,7 @@ Elasticity::Elasticity(double youngs_modulus, double poisson_ratio)
 
 void Elasticity::add(std::span<const Vec3> gradient, double volume, std::span<double> matrix) const
 {
+    const double lambda = volumetric_strain_ == VolumetricStrain::Element ? lambda_ : -2 * mu_ / 3;
     const std::size_t size = 3 * gradient.size();
     for (std::size_t a = 0; a < gradient.size(); ++a)
     {
@@ -33,7 +36,7 @@ void Elasticity::add(std::span<const Vec3> gradient, double volume, std::span<do
                 for (int j = 0; j < 3; ++j)
                 {
                     matrix[(3 * a + i) * size + 3 * b + j] +=
-                        volume * (lambda_ * ga[i] * gb[j] + mu_ * ga[j] * gb[i] + (i == j ? diagonal : 0));
+                        volume * (lambda * ga[i] * gb[j] + mu_ * ga[j] * gb[i] + (i == j ? diagonal : 0));
                 }
             }
         }

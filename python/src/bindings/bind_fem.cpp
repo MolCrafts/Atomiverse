@@ -73,10 +73,17 @@ void bind_fem(nb::module_& m)
         .def(nb::init<>());
 
     nb::class_<fem::WeakForm>(m, "_WeakForm");
+    nb::enum_<fem::VolumetricStrain>(m, "VolumetricStrain")
+        .value("Element", fem::VolumetricStrain::Element)
+        .value("Nodal", fem::VolumetricStrain::Nodal);
     nb::class_<fem::Elasticity, fem::WeakForm>(m, "Elasticity",
                                                "Small-strain isotropic elasticity. Unknowns: ux, uy, uz [m]; loads: "
-                                               "forces [N].")
-        .def(nb::init<double, double>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"));
+                                               "forces [N]. Element uses full integration. Nodal averages volume "
+                                               "change at vertices of LinearTetrahedron only.")
+        .def(nb::init<double, double, fem::VolumetricStrain>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"),
+             nb::arg("volumetric_strain") = fem::VolumetricStrain::Element)
+        .def_prop_ro("volumetric_strain", &fem::Elasticity::volumetric_strain)
+        .def_prop_ro("bulk_modulus", &fem::Elasticity::bulk_modulus, "Bulk modulus [Pa].");
     nb::class_<fem::AxialBar, fem::WeakForm>(m, "AxialBar",
                                              "A straight bar along x that only stretches, for LinearSegment. "
                                              "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "
