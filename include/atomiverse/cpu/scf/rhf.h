@@ -2,6 +2,7 @@
 /// @brief Restricted Hartree–Fock (RHF) concrete mean-field method.
 #pragma once
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -35,6 +36,30 @@ class RHF : public MeanFieldMethod<RHF>
     /// @return Owned total density [electrons] in the working AO basis.
     [[nodiscard]] RealMatrix initial_density(const Frame& frame, RealMatrix* overlap = nullptr) const;
 
+    /// @brief Resolve molecular orbitals in the specified real Abelian point group.
+    /// @param group One of C1, Cs, Ci, C2, C2h, C2v, D2, D2h.
+    /// @param irrep_electrons Fixed electron counts (even, including zero). Other irreps fill by energy.
+    void set_symmetry(std::string group, std::map<std::string, int> irrep_electrons = {});
+    /// @brief Disable symmetry and discard the previous solution.
+    void clear_symmetry();
+    /// @brief Requested point group.
+    /// @return Group name or no value when disabled.
+    [[nodiscard]] std::optional<std::string> symmetry_group() const;
+    /// @brief Fixed populations.
+    /// @return Electron counts by constrained irrep.
+    [[nodiscard]] std::map<std::string, int> irrep_electrons() const;
+    /// @brief Converged populations.
+    /// @return Electron counts by represented irrep.
+    [[nodiscard]] std::map<std::string, int> irrep_populations() const;
+    /// @brief Symmetries of converged orbitals.
+    /// @return Irrep names in determinant column order.
+    [[nodiscard]] std::vector<std::string> orbital_irreps() const;
+    /// @brief Project AO coefficients into a converged irrep.
+    /// @param name Represented irrep.
+    /// @param occupied_only Restrict to occupied orbitals.
+    /// @return Dimensionless matrix C Cᵀ S for the selected columns.
+    [[nodiscard]] RealMatrix irrep_projector(const std::string& name, bool occupied_only = false) const;
+
     /// @brief Γ-point periodic RHF.
     ///
     /// Needs an orthorhombic Frame.box. J, K, S, T, V and E_nn share one truncated
@@ -60,6 +85,9 @@ class RHF : public MeanFieldMethod<RHF>
     void resolve_occupation(int n_electrons) override;
 
   private:
+    friend class MeanFieldMethod<RHF>;
+    std::unique_ptr<internal::RhfSymmetry> symmetry_;
+    const internal::RhfSymmetry& symmetry_result_() const;
     bool periodic_ = false;
     std::optional<double> density_tol_;
 };

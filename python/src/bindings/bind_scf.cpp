@@ -33,6 +33,7 @@
 
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -929,6 +930,56 @@ void bind_scf(nb::module_& m)
                 self.method.set_ghost_atoms(std::move(indices));
             },
             nb::arg("indices"), "Keep only the basis functions of these atoms (zero-based indices).");
+
+    auto solved_symmetry = [](const MethodHandle<RHF>& self) -> const RHF& {
+        if (!self.completed)
+            throw std::runtime_error("A completed RHF calculation is required");
+        return self.method;
+    };
+    rhf.def(
+           "set_symmetry",
+           [](MethodHandle<RHF>& self, const std::string& group, const nb::dict& counts) {
+               std::map<std::string, int> fixed;
+               for (auto [key, value] : counts)
+               {
+                   if (!nb::isinstance<nb::int_>(value) || nb::isinstance<nb::bool_>(value))
+                       throw nb::type_error("Irrep electron counts must be integers");
+                   fixed.emplace(nb::cast<std::string>(key), nb::cast<int>(value));
+               }
+               self.method.set_symmetry(group, std::move(fixed));
+               self.completed = false;
+           },
+           nb::arg("group"), nb::arg("irrep_electrons") = nb::dict(),
+           "Set an Abelian group and optional nonnegative even electron counts. Zero excludes an irrep.")
+        .def(
+            "clear_symmetry",
+            [](MethodHandle<RHF>& self) {
+                self.method.clear_symmetry();
+                self.completed = false;
+            },
+            "Disable symmetry and clear the result.")
+        .def_prop_ro(
+            "symmetry_group", [](const MethodHandle<RHF>& self) { return self.method.symmetry_group(); },
+            "Requested group or None.")
+        .def_prop_ro(
+            "irrep_electrons", [](const MethodHandle<RHF>& self) { return self.method.irrep_electrons(); },
+            "Fixed electron counts.")
+        .def_prop_ro(
+            "irrep_populations",
+            [solved_symmetry](const MethodHandle<RHF>& self) { return solved_symmetry(self).irrep_populations(); },
+            "Converged electron counts.")
+        .def_prop_ro(
+            "orbital_irreps",
+            [solved_symmetry](const MethodHandle<RHF>& self) { return solved_symmetry(self).orbital_irreps(); },
+            "Irrep labels in determinant order.")
+        .def(
+            "irrep_projector",
+            [solved_symmetry](const MethodHandle<RHF>& self, const std::string& name, bool occupied_only) {
+                const xt::xtensor<double, 2> matrix = solved_symmetry(self).irrep_projector(name, occupied_only);
+                return to_matrix_array({matrix.data(), matrix.size()}, matrix.shape(0), matrix.shape(1));
+            },
+            nb::arg("name"), nb::arg("occupied_only") = false,
+            "Return the AO coefficient projector C C.T S as an owned array.");
 
     using ATV::cpu::scf::Counterpoise;
     using ATV::cpu::scf::CounterpoiseResult;

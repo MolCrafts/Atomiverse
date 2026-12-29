@@ -224,9 +224,12 @@ void MeanFieldMethod<D>::ensure_driver_built_()
                                             std::max(diis_history_, 1), level_shift_, mixer_, mixer_switch_tol_, soscf_,
                                             soscf_start_, S_, X_, rohf ? P_total_ : P_alpha_, P_beta_, iter_, e_total_,
                                             F_alpha_, F_beta_, err_alpha_, err_beta_, soscf_active_);
+    internal::RhfSymmetry* symmetry = nullptr;
+    if constexpr (std::is_same_v<D, RHF>)
+        symmetry = static_cast<D*>(this)->symmetry_.get();
     diag_stage_ = std::make_unique<DiagonalizeStage>(restricted_ || rohf || generalized, F_alpha_, F_beta_, S_, X_,
                                                      n_dropped_, C_alpha_, C_beta_, eig_alpha_, eig_beta_,
-                                                     soscf_stepper_.get(), soscf_active_);
+                                                     soscf_stepper_.get(), soscf_active_, symmetry);
     density_stage_ = std::make_unique<DensityStage>(
         restricted_, is_hf_, damping_, C_alpha_, C_beta_,
         rohf ? F_alpha_uncoupled_ : (is_hf_ ? fock_stage_->physical_alpha_ : F_alpha_),
@@ -515,7 +518,10 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
                                     "only in this link. Use RHF/UHF, or clear ghost_atoms.");
     }
 
-    const bool projection_only = opts.seed_only && guess == nullptr && prepare_projection_(frame);
+    internal::RhfSymmetry* symmetry = nullptr;
+    if constexpr (std::is_same_v<D, RHF>)
+        symmetry = static_cast<D*>(this)->symmetry_.get();
+    const bool projection_only = !symmetry && opts.seed_only && guess == nullptr && prepare_projection_(frame);
     const internal::IntegralView ints =
         projection_only ? integral_view_() : rebuild_integrals_(frame, /*compute_pvp=*/x2c_);
     // x2c-1e: replace the non-relativistic core Hamiltonian with the
@@ -574,7 +580,14 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // Orthogonalization matrix X + linear-dependence handling —
     // canonical-orth path only when columns drop.
     n_dropped_ = 0;
-    if (!projection_only)
+    if (symmetry)
+    {
+        X_ = symmetry->prepare(ints, lindep_threshold_);
+        n_dropped_ = n - static_cast<int>(X_.shape(1));
+        if (guess && (!guess->has_alpha || guess->P_alpha.shape() != S_.shape()))
+            throw std::invalid_argument("RHF symmetry requires an AO density for this basis");
+    }
+    else if (!projection_only)
         X_ = orthogonalizer_(S_, &n_dropped_);
 
     if (generalized)
@@ -584,6 +597,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     else
     {
         seed_density_(ints, guess, opts.seed_only);
+        if (symmetry)
+            symmetry->check_seed(P_alpha_, S_);
     }
 
     if (opts.seed_only)

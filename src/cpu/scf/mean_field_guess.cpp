@@ -92,6 +92,13 @@ RealMatrix MeanFieldMethod<D>::orthogonalizer_(const RealMatrix& S, int* dropped
 template <typename D>
 std::pair<RealVector, RealMatrix> MeanFieldMethod<D>::diagonalize_(const RealMatrix& F) const
 {
+    if constexpr (std::is_same_v<D, RHF>)
+        if (auto& symmetry = static_cast<const D*>(this)->symmetry_)
+        {
+            std::pair<RealVector, RealMatrix> result;
+            symmetry->solve(F, result.first, result.second);
+            return result;
+        }
     const internal::EigenSolver eigen;
     return (n_dropped_ > 0) ? eigen.step_orthogonal(F, X_) : eigen.step(F, S_);
 }
