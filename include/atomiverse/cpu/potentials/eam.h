@@ -88,6 +88,7 @@ class EAM : public cpu::Potential, public cpu::NeighborConsumer, private cpu::Fo
     void unpack_reverse_comm(int n, const int* list, const double* buf) override;
 
     EAM(std::istringstream stream, const std::map<int, std::string>& mapping, std::string_view format);
+    void launch_cd(const LaunchContext& ctx, bool distributed);
     template <bool Forces, bool Stress>
     void evaluate_cd(const LaunchContext& ctx, bool distributed);
 

@@ -133,14 +133,7 @@ void EAM::launch(const cpu::LaunchContext& ctx)
         throw std::runtime_error("EAM: spatial decomposition requires a communicator");
     if (!coefficients_.empty())
     {
-        if (ctx.forces_requested && ctx.stress_requested)
-            evaluate_cd<true, true>(ctx, distributed);
-        else if (ctx.forces_requested)
-            evaluate_cd<true, false>(ctx, distributed);
-        else if (ctx.stress_requested)
-            evaluate_cd<false, true>(ctx, distributed);
-        else
-            evaluate_cd<false, false>(ctx, distributed);
+        launch_cd(ctx, distributed);
         return;
     }
     const auto& potential = std::get<EAMPotential>(pot_);

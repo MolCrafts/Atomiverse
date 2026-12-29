@@ -1,5 +1,6 @@
 /// @file cpu/potentials/eam_cd.cpp
 /// @brief One-site concentration-dependent EAM, Stukowski et al., MSMSE 17, 075005 (2009), Eq. 21.
+#ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/potentials/eam.h"
 
 #include "atomiverse/cpu/component/owned_range.h"
@@ -243,4 +244,16 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
     if constexpr (Stress)
         pass.virial().flush_to(frame.meta.get(kStress));
 }
+void EAM::launch_cd(const LaunchContext& ctx, bool distributed)
+{
+    if (ctx.forces_requested && ctx.stress_requested)
+        evaluate_cd<true, true>(ctx, distributed);
+    else if (ctx.forces_requested)
+        evaluate_cd<true, false>(ctx, distributed);
+    else if (ctx.stress_requested)
+        evaluate_cd<false, true>(ctx, distributed);
+    else
+        evaluate_cd<false, false>(ctx, distributed);
+}
 } // namespace ATV::cpu
+#endif
