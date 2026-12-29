@@ -189,6 +189,18 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<std::array<double, 3>, double, double, double, double, int>(), nb::arg("center"),
              nb::arg("radius"), nb::arg("solute_dielectric"), nb::arg("solvent_dielectric"), nb::arg("kappa"),
              nb::arg("order"));
+    auto neck = nb::class_<cpu::GbN2>(
+        m, "GbN2",
+        "Zero-salt GB-Neck2 solvent with optional ACE. Supply intrinsic radii (1 to 2 Å in run lengths), "
+        "signed scales and dimensionless alpha, beta and gamma by type_id. Use Evaluate with a half "
+        "list covering the open solute or the strict cutoff in run lengths. Excludes vacuum Coulomb.");
+    neck.attr("Mode") = gb.attr("Mode");
+    neck.def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>,
+                      std::vector<double>, Gb::Mode, std::optional<double>, double, double, bool>(),
+             nb::arg("radii"), nb::arg("scales"), nb::arg("alpha"), nb::arg("beta"), nb::arg("gamma"),
+             nb::arg("mode") = Gb::Mode::NoCutoff, nb::arg("cutoff") = nb::none(), nb::arg("solute") = 1.,
+             nb::arg("solvent") = 78.5, nb::arg("ace") = true);
+    python::bind_born_results(neck);
     auto first = nb::class_<cpu::GbObc1>(m, "GbObc1",
                                          "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "
                                          "radii (run lengths) and screening scales by type_id. Cutoff uses run "

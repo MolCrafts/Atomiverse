@@ -17,6 +17,7 @@ require_domain(__name__, "potentials")
 
 from atomiverse.potentials import angle, bond, dihedral, improper, pair
 
+GbN2 = _cpp.GbN2
 GbObc1 = _cpp.GbObc1
 GbObc2 = _cpp.GbObc2
 PbSphere = _cpp.PbSphere
@@ -24,6 +25,7 @@ StillingerWeber = _cpp.StillingerWeber
 Tersoff = _cpp.Tersoff
 
 __all__ = [
+    "GbN2",
     "GbObc1",
     "GbObc2",
     "PbSphere",
