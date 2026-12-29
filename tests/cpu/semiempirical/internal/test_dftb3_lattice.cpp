@@ -23,11 +23,11 @@ struct Dftb3Lattice : testing::Test
         h.resize({5, 5});
         s.resize({5, 5});
     }
-    void refresh(se::Dftb3Lattice& sum)
+    void refresh(se::Dftb3Lattice& sum, std::optional<double> exponent = 4.)
     {
         h.fill(0.);
         s.fill(0.);
-        sum.refresh(cpu::Box(cell), {8, 1}, {0, 4, 5}, u, du, x, y, z, h, s, kernel);
+        sum.refresh(cpu::Box(cell), {8, 1}, {0, 4, 5}, u, du, x, y, z, h, s, kernel, exponent);
     }
     [[nodiscard]] double energy() const { return kernel.second_order_energy(q) + kernel.third_order_energy(q); }
 };
@@ -95,6 +95,32 @@ TEST_F(Dftb3Lattice, AddForcesDifferentiatesBothChargeOrders)
         EXPECT_NEAR(f[0], (energy() - plus) * units::kHartreePerBohrInEvPerAngstrom / (2 * step), 1e-7);
         (*coord)[0] += step;
     }
+}
+
+TEST_F(Dftb3Lattice, RefreshChangesOnlyShortRangeImageForces)
+{
+    // Only the bond at R=2 Bohr lies inside the screening cutoff. Subtracting forces
+    // cancels Ewald exactly. Slater integral derivatives as in DampedGamma.
+    cell = Mat3::diagonal(40., 40., 40.);
+    x[1] = x[0] + 2.;
+    y[1] = y[0];
+    z[1] = z[0];
+    AccReal fx[2]{}, fy[2]{}, fz[2]{};
+    refresh(lattice, std::nullopt);
+    lattice.add_forces(q, fx, fy, fz);
+    const double off = fx[0];
+    fx[0] = fx[1] = 0;
+    refresh(lattice, 3.5);
+    EXPECT_DOUBLE_EQ(kernel.gamma_charge_derivative(1, 1), du[1] / 2);
+    EXPECT_NEAR(kernel.gamma_charge_derivative(0, 1), du[0] * .255594370193879, 1e-12);
+    EXPECT_NEAR(kernel.gamma_charge_derivative(1, 0), du[1] * .338248253937458, 1e-12);
+    lattice.add_forces(q, fx, fy, fz);
+    const double radial = -.082784359403656 + .069520309231247;
+    const double oh = du[0] * (-.194888573466976 + .126284967890378);
+    const double ho = du[1] * (-.262413966775679 + .186038102346951);
+    EXPECT_NEAR(fx[0] - off,
+                units::kHartreePerBohrInEvPerAngstrom * q[0] * q[1] * (radial + (q[0] * oh + q[1] * ho) / 3), 1e-11);
+    EXPECT_NEAR(fx[0] + fx[1], 0., 1e-11);
 }
 
 TEST_F(Dftb3Lattice, RefreshRequiresRebuildForNewCell)

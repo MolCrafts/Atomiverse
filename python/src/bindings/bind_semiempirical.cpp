@@ -415,8 +415,9 @@ void bind_semiempirical(nb::module_& m)
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
-                            "(default) or lattice Γ Ewald "
-                            "DampXH and call set_hubbard_derivatives. Pass the "
+                            "(default) or lattice Γ Ewald and call set_hubbard_derivatives. "
+                            "Both use hydrogen damping with exponent 4.0 by default. "
+                            "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
                             "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))

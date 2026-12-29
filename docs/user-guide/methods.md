@@ -423,10 +423,14 @@ PM3, DFTB0, GFN0 and GFN1.
   DFTB+U (forces by finite differences, no stress), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
   through `DFTB2.td_casida(frame, n_states)`.
-  For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
+  For [DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
-  closed-shell energy, gross charges and nuclear forces. The separate
-  mixed-set MioSketch calculation remains undamped.
+  closed-shell energy, gross charges and nuclear forces. Cluster and periodic
+  3ob calculations damp short-range H–X and H–H screening with exponent 4.0
+  by default. Call `method.set_hydrogen_damping(3.5)` to change it or
+  `method.set_hydrogen_damping(None)` to keep full third order without
+  damping. Read `method.hydrogen_damping` to check the setting. The
+  mixed-set MioSketch calculation accepts only `None`.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
   analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
