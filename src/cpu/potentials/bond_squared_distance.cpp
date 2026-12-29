@@ -1,12 +1,11 @@
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
-#include "internal/local_partner.h"
+#include "internal/resolve_bonds.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -40,59 +39,12 @@ void BondSquaredDistance::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-std::string_view BondSquaredDistance::resolve_bonds(const LaunchContext& ctx)
-{
-    const auto& f = ctx.frame;
-    const md::ResolveView view(ctx);
-    const auto counts = f.span(kAtom_num_bond);
-    const auto slots = f.meta.get(kBondPerAtom);
-    std::size_t total = 0;
-    for (int i = 0; i < view.n_local(); ++i)
-    {
-        if (counts[i] < 0 || counts[i] > slots)
-            return "invalid bond count, keep num_bond in [0, bond_per_atom]";
-        total += counts[i];
-    }
-    if (total > cache_.flat.capacity() / 3 || total > std::numeric_limits<int>::max())
-        return "bond topology exceeds reserved storage, start a new run after expanding the Frame";
-
-    // Keep the allocation but discard the old Frame identity before writing
-    // any tuples. A failed rebind must not publish a partial cache on return.
-    md::BondedTupleCache fresh;
-    fresh.flat.swap(cache_.flat);
-    cache_ = std::move(fresh);
-    cache_.flat.clear();
-    if (!total)
-        return {};
-    const auto partners = f.span(kAtom_bond_atom);
-    const auto types = f.span(kAtom_bond_type);
-    if (slots > partners.cols() || slots > types.cols())
-        return "bond_per_atom exceeds the topology column width, reserve bond storage on the Frame";
-    const auto resolve = internal::local_partner(ctx, view);
-    for (int i = 0; i < view.n_local(); ++i)
-    {
-        for (int m = 0; m < counts[i]; ++m)
-        {
-            const int type = types(i, m);
-            if (type < 0 || static_cast<std::size_t>(type) >= coeffs_.size())
-                return "supply K and r0 for every zero-based bond type";
-            const int j = resolve(partners(i, m));
-            if (j < 0)
-            {
-                ++cache_.dropped_at_build;
-                continue;
-            }
-            cache_.flat.insert(cache_.flat.end(), {i, j, type});
-            cache_.rows = std::max({cache_.rows, i + 1, j + 1});
-        }
-    }
-    return {};
-}
-
 void BondSquaredDistance::compute(const LaunchContext& ctx)
 {
     const bool rebuild = cache_.stale(ctx);
-    const auto invalid = rebuild ? resolve_bonds(ctx) : std::string_view{};
+    const auto invalid =
+        rebuild ? internal::resolve_bonds(ctx, cache_, coeffs_.size(), "supply K and r0 for every zero-based bond type")
+                : std::string_view{};
     // All ranks check together. A failed revision remains stale for retry.
     cache_.require_complete(ctx, "BondSquaredDistance", invalid);
     if (rebuild)

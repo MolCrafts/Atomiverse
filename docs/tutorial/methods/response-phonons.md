@@ -135,6 +135,63 @@ result.acoustic_sum_rule)` to select the same behavior.
 The archived Si cases and the analytic chain derivation are in
 [`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).
 
+### Supplying Cartesian force constants
+
+If you already have the full supercell Hessian, call
+`PhononDispersion.compute_from_cartesian` directly. This example uses two
+repeats of a carbon chain. Both nearest neighbours fold onto the same
+partner, so the block includes two springs per Cartesian direction.
+The negative spring gives a negative wavenumber away from Γ.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def carbon_chain(n):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.ortho([2.0 * n, 8.0, 8.0])
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.full(n, 6, dtype=np.uint32))
+    atoms.insert("x", 2.0 * np.arange(n))
+    atoms.insert("y", np.zeros(n))
+    atoms.insert("z", np.zeros(n))
+    frame["atoms"] = atoms
+    return frame
+
+
+unit, supercell = carbon_chain(1), carbon_chain(2)
+block = 2 * np.diag([7.5, 2.0, -1.25])
+hessian = np.block([[block, -block], [-block, block]])
+path = atv.vibration.PhononDispersion()
+path.set_qfrac([[0, 0, 0], [0.125, 0, 0], [0.5, 0, 0]])
+bands = path.compute_from_cartesian(unit, supercell, hessian, 2, 1, 1, hessian_units="eV/Angstrom^2")
+print(bands.frequencies_cm)
+```
+
+Supply periodic frames with nonsingular cells and `atomic_number` (Z = 1–18).
+The method uses IUPAC-2013 masses from these numbers. For a unit cell
+with n atoms, repeat its lattice columns by the positive integers
+`na, nb, nc`. Number the supercell atoms from zero as
+`((ia * nb + ib) * nc + ic) * n + i`, where `i` is the basis index.
+The site must equal the translated basis position modulo the supercell.
+The tolerance on the Cartesian distance and on the Frobenius norm of the
+cell difference is 64 times the atom storage precision's machine epsilon
+times the Frobenius norm of the expected supercell matrix.
+
+Pass a finite, symmetric `float64` array of shape `(3*N, 3*N)` in xyz order
+per atom, with N = n × na × nb × nc. Read-only and strided arrays work.
+The required `hessian_units="eV/Angstrom^2"` declares the units of this
+unweighted energy Hessian. You are responsible for matching the array to
+the supplied frame and units. Every block for cells R and S must equal
+the home block at S − R modulo the repeats, to within
+`1e-10 * max(1, abs(home entry))` in eV/Å². All rows are checked before
+the same shortest-image interpolation as above. The result keeps all
+3n signed branches in cm⁻¹. No evaluator, acoustic sum rule or rigid-mode
+projection is applied.
+
 ### Diamond silicon in Python
 
 The eight sites below form a conventional cubic cell. The edge places the

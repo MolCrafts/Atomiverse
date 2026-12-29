@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "cpu/neighbor/all_pairs_list.h"
 
 using namespace ATV;
 using md::ElectrodeNeutrality;
@@ -263,4 +264,65 @@ TEST(DipoleElectrodeJoint, SettersRejectFiniteCellOptionsInPeriodicMode)
     cpu::md::DipoleElectrodeJoint joint(2, {0, 0, 0, 1, 1.5}, .3, 25, 1e-21);
     EXPECT_THROW(joint.set_electroneutrality(false), std::invalid_argument);
     EXPECT_THROW(joint.set_xy_image_range(1), std::invalid_argument);
+}
+
+TEST(DipoleElectrodeJoint, ConstructorRejectsInvalidSlabSplit)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    constexpr auto slab = Joint::Boundary::slab;
+    EXPECT_THROW(Joint(1.5, {}, 0., 5., 1e-20, slab), std::invalid_argument);
+    EXPECT_THROW(Joint(1.5, {}, 1.4, std::nan(""), 1e-20, slab), std::invalid_argument);
+    EXPECT_THROW(Joint(1.5, {}, 1.4, 5., 1., slab), std::invalid_argument);
+}
+
+TEST(DipoleElectrodeJoint, AsNeighborConsumerRequiresHalfListOnlyForSlab)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    Joint slab(1.5, {}, 1.4, 5., 1e-20, Joint::Boundary::slab);
+    ASSERT_NE(slab.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(slab.neighbor_cutoff(), 5.);
+    EXPECT_EQ(slab.neighbor_list_mode(), cpu::NeighborListMode::Half);
+    EXPECT_TRUE(slab.provides_force());
+    EXPECT_EQ(Joint(1.5, {}, 1.4, 5., 1e-20).as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(Joint(1.5, {}).as_neighbor_consumer(), nullptr);
+}
+
+TEST(DipoleElectrodeJoint, LaunchResolvesSlabColumnsOnceWithStableRows)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    auto f = toy_cell();
+    cpu::Context ctx;
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
+    Joint slab(1.5, {}, 1.4, 5., 1e-20, Joint::Boundary::slab);
+    slab.add_electrode(1, 0.);
+    slab.add_electrode(2, 1.);
+    slab.build({ctx, f});
+    slab.launch({ctx, f, 0, 0});
+
+    // Once the electrode rows are cached, only xyz, charge, type, image, tag and fxyz are needed.
+    f.begin_resolution_window(10);
+    slab.launch({ctx, f, 0, 1});
+    EXPECT_NO_THROW(f.end_resolution_window("joint slab"));
+}
+
+TEST(DipoleElectrodeJoint, SettersRejectFiniteCellOptionsInSlabMode)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    Joint slab(1.5, {}, 1.4, 5., 1e-20, Joint::Boundary::slab);
+    EXPECT_THROW(slab.set_electroneutrality(false), std::invalid_argument);
+    EXPECT_THROW(slab.set_xy_image_range(1), std::invalid_argument);
+}
+
+TEST(DipoleElectrodeJoint, BuildRequiresPeriodicSlabPlane)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    Joint slab(1.5, {}, 1.4, 5., 1e-20, Joint::Boundary::slab);
+    slab.add_electrode(1, 0.);
+    auto f = toy_cell();
+    cpu::Context ctx;
+    f.box = cpu::Box(f.box.cell(), {false, true, true});
+    EXPECT_THROW(slab.build({ctx, f}), std::invalid_argument);
+    f.box = cpu::Box(f.box.cell(), {true, true, false});
+    EXPECT_NO_THROW(slab.build({ctx, f}));
 }

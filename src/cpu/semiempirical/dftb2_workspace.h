@@ -24,7 +24,9 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
@@ -52,7 +54,6 @@ struct Scc3obResult
     double e_rep_ha = 0;
     double residual = 0;
     int iterations = 0;
-    std::vector<double> dq;
     const linalg::RealMatrix* C = nullptr;
     const linalg::RealVector* eps = nullptr;
     int n_occ = 0;
@@ -147,7 +148,7 @@ struct DFTB2::Workspace
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, n);
+            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }
@@ -189,9 +190,16 @@ struct DFTB2::Workspace
     std::vector<double> ps_diag, ps_diag_beta, shift_a, shift_b;
     std::vector<double> mix_in, mix_out;
 
+    std::vector<const basis_data::Dftb3obElement*> elements_3ob;
+    std::vector<int> offsets_3ob;
+    std::array<std::vector<double>, 3> coordinates_3ob;
+    std::optional<internal::GammaLattice> gamma_3ob;
+    linalg::RealMatrix block_h, block_s;
     std::optional<internal::ForceScratch3ob> force_3ob;
     std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
 
+    static Box cell_in_angstrom(const Frame& frame);
+    void prepare_3ob(const Frame& frame);
     void prepare_force_3ob(const Frame& frame)
     {
         if (owner->sk_set_ != DftbSkSet::ThreeOb || frame.nlocal() == 0)
@@ -242,6 +250,8 @@ struct DFTB2::Workspace
             shells.reset();
         if (owner->multiplicity_ == 1)
         {
+            if (owner->sk_set_ == DftbSkSet::ThreeOb && n > 0)
+                prepare_3ob(frame);
             // Both molecular SK sets have at most four orbitals per atom.
             owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
             if (owner->electronic_temperature_ > 0 && n > 0)
@@ -428,15 +438,13 @@ struct DFTB2::Workspace
                       std::vector<double>& out_spin, std::array<double, 6>& out_stress, double& out_residual,
                       int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host = nullptr,
                       const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
-    internal::dftb2::Scc3obResult scc_3ob(const std::vector<const basis_data::Dftb3obElement*>& el,
-                                          const std::vector<int>& ao0, const std::vector<int>& Z,
-                                          const std::vector<double>& x_b, const std::vector<double>& y_b,
-                                          const std::vector<double>& z_b, int n_at, int n_ao, int n_occ, double tol,
-                                          int max_iter, double mix_beta, Runtime* host = nullptr);
+    double assemble_3ob(const internal::DftbImages* images);
+    internal::dftb2::Scc3obResult scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
+                                          const internal::DftbImages* images, const double* guess);
     double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
-                      double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms,
-                      Runtime* host = nullptr);
+                      double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,
+                      const LaunchContext* launch_ctx, const double* guess);
 };
 
 } // namespace ATV::cpu::semiempirical
