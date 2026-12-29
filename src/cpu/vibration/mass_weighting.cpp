@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/vibration/mass_weighting.h"
 
 #include <cmath>
+#include <cstddef>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -39,9 +40,10 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx)
         const double mass = mass_amu(numbers[i]);
         ws_->mass_amu[i] = mass;
         const double weight = 1.0 / std::sqrt(mass);
-        weights[3 * i] = weight;
-        weights[3 * i + 1] = weight;
-        weights[3 * i + 2] = weight;
+        const auto offset = std::size_t{3} * i;
+        weights[offset] = weight;
+        weights[offset + 1] = weight;
+        weights[offset + 2] = weight;
     }
 
     // Keep the Cartesian Hessian in eV/Angstrom^2 for HessianResult.
