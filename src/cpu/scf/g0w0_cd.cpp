@@ -77,9 +77,9 @@ ContourScreening::ContourScreening(RealMatrix x, RealMatrix b, std::vector<doubl
     const int count = static_cast<int>(b.shape(1));
     if (t < a)
     {
-        gram_.resize({t, t});
+        gram_.resize({x.shape(1), x.shape(1)});
         gram_.fill(0);
-        pairs_.resize({t, count});
+        pairs_.resize({x.shape(1), b.shape(1)});
         syrk_lower('T', t, a, one, x.data(), a, 0, gram_.data(), t);
         gemm('T', 'N', t, count, a, one, x.data(), a, b.data(), a, 0, pairs_.data(), t);
     }
@@ -99,7 +99,7 @@ void ContourScreening::imaginary(double nu, std::span<double> values) const
     const int count = static_cast<int>(pairs_.shape(1));
     const int t = static_cast<int>(gaps_.size());
     const bool reduced = gram_.size() != 0;
-    RealMatrix factor = RealMatrix::from_shape({n, n});
+    RealMatrix factor = RealMatrix::from_shape({pairs_.shape(0), pairs_.shape(0)});
     if (reduced)
     {
         factor = gram_;
@@ -137,8 +137,10 @@ void ContourScreening::imaginary(double nu, std::span<double> values) const
         if (reduced)
             value = -value;
         else
+        {
             for (int j = 0; j < n; ++j)
                 value -= pairs_(j, k) * pairs_(j, k);
+        }
         values[k] = value;
     }
 }
@@ -165,8 +167,8 @@ Complex ContourScreening::residue(int pair, double energy, double mu, double pol
     }
     else
     {
-        RealMatrix weighted = RealMatrix::from_shape({n, t});
-        RealMatrix part = RealMatrix::from_shape({n, n});
+        RealMatrix weighted = RealMatrix::from_shape(x_.shape());
+        RealMatrix part = RealMatrix::from_shape({pairs_.shape(0), pairs_.shape(0)});
         for (int axis = 0; axis < 2; ++axis)
         {
             for (int i = 0; i < t; ++i)
@@ -220,9 +222,11 @@ internal::ContourScreening screening(const internal::IntegralView& view, const R
     const int t = occ * virt;
     std::vector<double> gaps(t);
     for (int i = 0; i < occ; ++i)
+    {
         for (int v = 0; v < virt; ++v)
             gaps[i * virt + v] = eps(occ + v) - eps(i);
-    RealMatrix x = RealMatrix::from_shape({a, t});
+    }
+    RealMatrix x = RealMatrix::from_shape({static_cast<std::size_t>(a), gaps.size()});
     RealMatrix b = RealMatrix::from_shape({static_cast<std::size_t>(a), targets.size() * m});
     constexpr int panel = 32;
     std::vector<double> half(static_cast<std::size_t>(n) * m * panel);
@@ -237,11 +241,15 @@ internal::ContourScreening screening(const internal::IntegralView& view, const R
         {
             const auto element = [&](int i, int j) { return mo[(static_cast<std::size_t>(i) * count + k) * m + j]; };
             for (int i = 0; i < occ; ++i)
+            {
                 for (int v = 0; v < virt; ++v)
                     x(p + k, i * virt + v) = element(i, occ + v);
+            }
             for (std::size_t i = 0; i < targets.size(); ++i)
+            {
                 for (int j = 0; j < m; ++j)
                     b(p + k, i * m + j) = element(targets[i], j);
+            }
         }
     }
     return {std::move(x), std::move(b), std::move(gaps)};
@@ -265,15 +273,15 @@ std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals, int
     const auto& occupations = det.occupations(spin);
     const auto& c = det.coefficients(spin);
     const int m = static_cast<int>(eps.size());
-    if (m < 2 || c.shape(1) != eps.size() || occupations.size() != eps.size() ||
-        !std::is_sorted(eps.begin(), eps.end()) ||
-        !std::all_of(eps.begin(), eps.end(), [](double e) { return std::isfinite(e); }))
+    if (m < 2 || c.shape(1) != eps.size() || occupations.size() != eps.size() || !std::ranges::is_sorted(eps) ||
+        !std::ranges::all_of(eps, [](double e) { return std::isfinite(e); }))
         throw std::invalid_argument("G0W0: ordered finite RHF spectrum required");
     int occ = 0;
     while (occ < m && occupations(occ) == 1)
         ++occ;
     if (occ == 0 || occ == m || !(eps(occ) > eps(occ - 1)) ||
-        !std::all_of(occupations.begin() + occ, occupations.end(), [](double f) { return f == 0; }))
+        !std::ranges::all_of(std::span(occupations.data(), occupations.size()).subspan(occ),
+                             [](double f) { return f == 0; }))
         throw std::invalid_argument("G0W0: integer Aufbau occupations with a positive gap required");
     if (orbitals.empty() || std::ranges::any_of(orbitals, [m](int p) { return p < 0 || p >= m; }))
         throw std::invalid_argument("G0W0: supply nonempty zero-based orbital indices in range");
