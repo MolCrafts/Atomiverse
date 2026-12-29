@@ -21,7 +21,7 @@ constexpr int atoms = std::size(positions);
 
 // PySCF 2.15.1, H8/STO-3G FFTDF, 7 Bohr cube, shifted 2x1x1, 45^3,
 // Ewald exchange. Point-charge limit of the local kernel, no projectors.
-void measure(Session& s, int spin, double energy, std::span<const double, 3 * atoms> forces)
+void measure(Session& s, int spin, double energy, std::span<const double, std::size_t{3} * atoms> forces)
 {
     auto call = [&] {
         cpu::Frame frame(atoms);

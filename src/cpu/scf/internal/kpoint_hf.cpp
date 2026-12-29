@@ -827,9 +827,11 @@ void build_k(const std::vector<std::vector<std::complex<double>>>& ao, std::span
                             for (int p = 0; p < nao; ++p)
                             {
                                 for (int l = 0; l < nao; ++l)
+                                {
                                     vk[sp][k1](i, p) +=
                                         block[(i * nao + j) * pairs + static_cast<size_t>(p) * nao + l] *
                                         dm[sp][k2](j, l);
+                                }
                             }
                         }
                     }
@@ -985,8 +987,10 @@ std::vector<PgtoSpec> grid_primitives(std::span<const native::Shell> shells, int
     for (const auto& sh : shells)
     {
         if (sh.l > max_l)
+        {
             throw std::runtime_error(max_l == 0 ? "Device assembly requires s shells (krhf_ao_lgt0)"
                                                 : "FFT collocation requires s or p shells");
+        }
         for (int p = 0; p < sh.n_prim; ++p)
         {
             // Remove the Cartesian angular normalization.

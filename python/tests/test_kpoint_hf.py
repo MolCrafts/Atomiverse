@@ -128,8 +128,8 @@ def test_calc_forces_real_frame_keeps_return_in_ev_per_angstrom():
 
 
 def test_nested_accumulation():
-    frame = _frame(_H2, 4)
-    driver = atv.Evaluate(units="electronic")
+    frame = _frame(_H2, 4, units="metal")
+    driver = atv.Evaluate(units="metal")
     driver.set_evaluator(atv.scf.KRHF("STO-3G", tol=1e-11))
     driver.set_evaluator(atv.scf.KUHF("STO-3G", 1, 1, tol=1e-11))
     driver.run(frame)
