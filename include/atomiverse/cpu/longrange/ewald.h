@@ -56,7 +56,11 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
     ///                 real-space `CoulLong` α.
     /// @param accuracy Relative accuracy target; sets the reciprocal-vector
     ///                 cutoff. Default 1e-5.
-    explicit KSpaceEwald(double alpha, double accuracy = 1e-5);
+    /// @param per_atom Publish reciprocal energies and extensive virials on a local 3D Frame.
+    explicit KSpaceEwald(double alpha, double accuracy = 1e-5, bool per_atom = false);
+
+    /// @return Whether to write the seven per-atom Ewald columns in run energy units.
+    [[nodiscard]] bool per_atom() const noexcept { return per_atom_; }
 
     /// @brief Recommended α for a real-space cutoff and accuracy.
     static double recommend_alpha(double cutoff, double accuracy = 1e-5);
@@ -98,6 +102,7 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
     [[nodiscard]] bool slab_active() const noexcept { return slab_factor_.has_value(); }
 
     longrange::EwaldSum sum_;
+    bool per_atom_;
 
     // Canonical Box mutation revision used to detect NPT/deform changes.
     const cpu::Box* box_identity_ = nullptr;

@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
@@ -500,6 +501,10 @@ NB_MODULE(_atomiverse, m)
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
+    nb::list ewald_columns;
+    for (const auto& key : ATV::cpu::kAtomEwald)
+        ewald_columns.append(key.key);
+    m.attr("_ewald_columns") = nb::tuple(ewald_columns);
     ATV::python::bind_endpoint_energies<ATV::cpu::internal::HarmonicEndpointWork>(m, evaluate,
                                                                                   "_CpuHarmonicEndpointWork");
     // Local FEP only. Equal-order operations retain registration order, so
@@ -619,10 +624,11 @@ NB_MODULE(_atomiverse, m)
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
-        [](EvaluateHandle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
-            self.driver.set_evaluator(ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
+        [](EvaluateHandle& self, const ATV::cpu::task::KSpaceEwaldParams& p, bool per_atom) {
+            self.driver.set_evaluator(ATV::cpu::KSpaceEwald{p.alpha, p.accuracy, per_atom});
+            self.requires_charge = true;
         },
-        nb::arg("evaluator"));
+        nb::arg("evaluator"), nb::kw_only(), nb::arg("per_atom") = false);
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::BondFeneParams& p) {

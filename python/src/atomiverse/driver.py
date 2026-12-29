@@ -119,8 +119,12 @@ class Evaluate:
         """Unit style of this run."""
         return self._cpp.units_style
 
-    def set_evaluator(self, method: object, *, multipoles: bool = False):
-        """Mount a method and optionally measure its RHF moments after convergence.
+    def set_evaluator(self, method: object, *, multipoles: bool = False, per_atom: bool = False):
+        """Mount a method and select optional Frame outputs.
+
+        With KSpaceEwald, per_atom=True requests ewald_energy and the six
+        ewald_virial_* columns in run energy units on a local 3D cell.
+        Each run clears earlier Ewald columns before input validation.
 
         One all-electron RHF may publish dipole (x, y, z), traceless quadrupole
         (xx, xy, xz, yy, yz, zz) and multipole_origin in Frame metadata.
@@ -142,6 +146,13 @@ class Evaluate:
             raise ValueError("Gasteiger requires a separate Evaluate pass")
         if self._qeq is not None:
             raise ValueError("QEq requires a separate Evaluate pass")
+        if per_atom and (
+            multipoles
+            or self.device != "cpu"
+            or not has_domain("potentials")
+            or not isinstance(method, _cpp.KSpaceEwald)
+        ):
+            raise ValueError("per_atom requires a CPU KSpaceEwald evaluator without multipoles")
         if multipoles:
             if self._multipole_source is not None:
                 raise ValueError("Only one multipole source is allowed")
@@ -176,7 +187,9 @@ class Evaluate:
                 self._oniom is not None and (lj or (coul and self._oniom.with_coulomb))
             ):
                 raise ValueError("QmmmOniom already owns this low interaction")
-        if not multipoles:
+        if per_atom:
+            self._cpp.set_evaluator(method, per_atom=True)
+        elif not multipoles:
             self._cpp.set_evaluator(method)
         if check_low:
             self._has_lj |= lj
@@ -272,6 +285,11 @@ class Evaluate:
         ``dU_dlambda()`` after a successful run, before changing the
         coupling, starting another run or releasing the driver.
         """
+        if has_domain("potentials") and "atoms" in frame:
+            atoms = frame["atoms"]
+            for key in _cpp._ewald_columns:
+                if key in atoms:
+                    del atoms[key]
         if self._has_group_observer:
             for key in ("ewald_group_energy", "ewald_group_force"):
                 if key in frame.meta:

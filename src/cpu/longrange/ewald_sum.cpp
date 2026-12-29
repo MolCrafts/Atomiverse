@@ -345,83 +345,165 @@ void EwaldSum::structure_factor(const EwaldPhases& ph, const StorageReal* q, int
 // F_j = 2K q_j Σ_k A_k Im(e^{ik·r_j} S̄_k) k, with k = (m₀b₀ + m₁b₁) + m₂b₂
 // split per column: Σ_k t_k k = (m₀b₀ + m₁b₁) Σ t_k + b₂ Σ m₂ t_k.
 void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n, double volume, const double* sr,
-                          const double* si, AccReal* fx, AccReal* fy, AccReal* fz) const
+                          const double* si, AccReal* fx, AccReal* fy, AccReal* fz,
+                          std::array<std::span<AccReal>, 7> sites) const
 {
-    // Half-sphere: energy prefactor is 4π k_e / V; force factor uses 2·ug.
-    const double K2 = 2.0 * (qqrd2e_ * 4.0 * ATV::units::pi / volume);
-    const double* __restrict kw = kw_.data();
-    const AtomBlocks blocks(n);
-    const int team = atom_team_(n);
+    if ((fx == nullptr) != (fy == nullptr) || (fx == nullptr) != (fz == nullptr))
+        throw std::invalid_argument("EwaldSum: supply all three force arrays or none");
+    for (const auto& site : sites)
+        if (site.size() != sites.front().size() || (!site.empty() && site.size() != static_cast<std::size_t>(n)))
+            throw std::invalid_argument("EwaldSum: expected seven per-atom columns of length n");
+
+    const auto gather = [&]<bool Sites, bool Forces>() {
+        // Half-sphere: energy prefactor is 4π k_e / V; force factor uses 2·ug.
+        const double K2 = 2.0 * (qqrd2e_ * 4.0 * ATV::units::pi / volume);
+        const double* __restrict kw = kw_.data();
+        const AtomBlocks blocks(n);
+        const int team = atom_team_(n);
 #pragma omp parallel num_threads(team) if (team > 1)
-    {
-        int rank = 0;
-        int size = 1;
-#ifdef _OPENMP
-        rank = omp_get_thread_num();
-        size = omp_get_num_threads();
-#endif
-        int b0 = 0;
-        int b1 = 0;
-        team_range(blocks.count, rank, size, b0, b1);
-        alignas(64) double pr[kBlock];
-        alignas(64) double pi[kBlock];
-        alignas(64) double t1[kBlock];
-        alignas(64) double t2[kBlock];
-        alignas(64) double ax[kBlock];
-        alignas(64) double ay[kBlock];
-        alignas(64) double az[kBlock];
-        for (int b = b0; b < b1; ++b)
         {
-            const int j0 = blocks.begin(b);
-            const int jn = blocks.end(b) - j0;
-            std::fill_n(ax, jn, 0.0);
-            std::fill_n(ay, jn, 0.0);
-            std::fill_n(az, jn, 0.0);
-            for (const Column& col : columns_)
+            int rank = 0;
+            int size = 1;
+#ifdef _OPENMP
+            rank = omp_get_thread_num();
+            size = omp_get_num_threads();
+#endif
+            int b0 = 0;
+            int b1 = 0;
+            team_range(blocks.count, rank, size, b0, b1);
+            alignas(64) double pr[kBlock];
+            alignas(64) double pi[kBlock];
+            alignas(64) double t1[kBlock];
+            alignas(64) double t2[kBlock];
+            alignas(64) double ax[kBlock];
+            alignas(64) double ay[kBlock];
+            alignas(64) double az[kBlock];
+            alignas(64) double energy[kBlock];
+            alignas(64) double h0[kBlock];
+            alignas(64) double h1[kBlock];
+            alignas(64) double h2[kBlock];
+            alignas(64) double virial[6][kBlock];
+            for (int b = b0; b < b1; ++b)
             {
-                column_phase(ph, col.mx, col.my, j0, jn, nullptr, pr, pi);
-                std::fill_n(t1, jn, 0.0);
-                std::fill_n(t2, jn, 0.0);
-                for (int k = col.begin; k < col.end; ++k)
+                const int j0 = blocks.begin(b);
+                const int jn = blocks.end(b) - j0;
+                if constexpr (Sites)
                 {
-                    const int mz = col.mz0 + (k - col.begin);
-                    const double* __restrict cz = ph.cos_row(2, mz) + j0;
-                    const double* __restrict sz = ph.sin_row(2, mz) + j0;
-                    const double ar = kw[k] * sr[k];
-                    const double ai = kw[k] * si[k];
-                    const double m2 = mz;
-                    // t = A (sin(k·r) S_r − cos(k·r) S_i)
-#pragma omp simd
-                    for (int j = 0; j < jn; ++j)
+                    std::fill_n(energy, jn, 0.0);
+                    for (auto& component : virial)
+                        std::fill_n(component, jn, 0.0);
+                }
+                std::fill_n(ax, jn, 0.0);
+                std::fill_n(ay, jn, 0.0);
+                std::fill_n(az, jn, 0.0);
+                for (const Column& col : columns_)
+                {
+                    column_phase(ph, col.mx, col.my, j0, jn, nullptr, pr, pi);
+                    if constexpr (Sites)
                     {
-                        const double t = pr[j] * (ar * sz[j] - ai * cz[j]) + pi[j] * (ar * cz[j] + ai * sz[j]);
-                        t1[j] += t;
-                        t2[j] += m2 * t;
+                        std::fill_n(h0, jn, 0.0);
+                        std::fill_n(h1, jn, 0.0);
+                        std::fill_n(h2, jn, 0.0);
+                    }
+                    std::fill_n(t1, jn, 0.0);
+                    std::fill_n(t2, jn, 0.0);
+                    for (int k = col.begin; k < col.end; ++k)
+                    {
+                        const int mz = col.mz0 + (k - col.begin);
+                        const double* __restrict cz = ph.cos_row(2, mz) + j0;
+                        const double* __restrict sz = ph.sin_row(2, mz) + j0;
+                        const double ar = kw[k] * sr[k];
+                        const double ai = kw[k] * si[k];
+                        const double m2 = mz;
+                        // t = A (sin(k·r) S_r − cos(k·r) S_i)
+#pragma omp simd
+                        for (int j = 0; j < jn; ++j)
+                        {
+                            const double a = ar * cz[j] + ai * sz[j];
+                            const double b_im = ar * sz[j] - ai * cz[j];
+                            if constexpr (Forces)
+                            {
+                                const double t = pr[j] * b_im + pi[j] * a;
+                                t1[j] += t;
+                                t2[j] += m2 * t;
+                            }
+                            if constexpr (Sites)
+                            {
+                                // Sum q_j Re(exp(i k.r_j) conj(S)) = |S|², once per +/- pair.
+                                const double p = pr[j] * a - pi[j] * b_im;
+                                const double h = kvterm_[k] * p;
+                                energy[j] += p;
+                                h0[j] += h;
+                                h1[j] += m2 * h;
+                                h2[j] += m2 * m2 * h;
+                            }
+                        }
+                    }
+                    const double g0 = col.mx * b_[0][0] + col.my * b_[1][0];
+                    const double g1 = col.mx * b_[0][1] + col.my * b_[1][1];
+                    const double g2 = col.mx * b_[0][2] + col.my * b_[1][2];
+                    const double c0 = b_[2][0];
+                    const double c1 = b_[2][1];
+                    const double c2 = b_[2][2];
+                    if constexpr (Sites)
+                    {
+                        // k = g + m c. Expand h kk^T once per column using the
+                        // three moments of h, for arbitrary reciprocal bases.
+                        const double g[] = {g0, g1, g2};
+                        const double c[] = {c0, c1, c2};
+                        constexpr int row[] = {0, 1, 2, 0, 0, 1};
+                        constexpr int col_index[] = {0, 1, 2, 1, 2, 2};
+                        for (int d = 0; d < 6; ++d)
+                        {
+                            const int u = row[d];
+                            const int v = col_index[d];
+                            const double gg = g[u] * g[v];
+                            const double gc = g[u] * c[v] + c[u] * g[v];
+                            const double cc = c[u] * c[v];
+#pragma omp simd
+                            for (int j = 0; j < jn; ++j)
+                                virial[d][j] += gg * h0[j] + gc * h1[j] + cc * h2[j];
+                        }
+                    }
+                    if constexpr (Forces)
+                    {
+#pragma omp simd
+                        for (int j = 0; j < jn; ++j)
+                        {
+                            ax[j] += g0 * t1[j] + c0 * t2[j];
+                            ay[j] += g1 * t1[j] + c1 * t2[j];
+                            az[j] += g2 * t1[j] + c2 * t2[j];
+                        }
                     }
                 }
-                const double g0 = col.mx * b_[0][0] + col.my * b_[1][0];
-                const double g1 = col.mx * b_[0][1] + col.my * b_[1][1];
-                const double g2 = col.mx * b_[0][2] + col.my * b_[1][2];
-                const double c0 = b_[2][0];
-                const double c1 = b_[2][1];
-                const double c2 = b_[2][2];
-#pragma omp simd
                 for (int j = 0; j < jn; ++j)
                 {
-                    ax[j] += g0 * t1[j] + c0 * t2[j];
-                    ay[j] += g1 * t1[j] + c1 * t2[j];
-                    az[j] += g2 * t1[j] + c2 * t2[j];
+                    const double s = K2 * q[j0 + j];
+                    if constexpr (Forces)
+                    {
+                        fx[j0 + j] += s * ax[j];
+                        fy[j0 + j] += s * ay[j];
+                        fz[j0 + j] += s * az[j];
+                    }
+                    if constexpr (Sites)
+                    {
+                        sites[0][j0 + j] = .5 * s * energy[j];
+                        for (int d = 0; d < 6; ++d)
+                            sites[d + 1][j0 + j] = .5 * s * (virial[d][j] + (d < 3 ? energy[j] : 0.));
+                    }
                 }
             }
-            for (int j = 0; j < jn; ++j)
-            {
-                const double s = K2 * q[j0 + j];
-                fx[j0 + j] += s * ax[j];
-                fy[j0 + j] += s * ay[j];
-                fz[j0 + j] += s * az[j];
-            }
         }
+    };
+    if (sites.front().empty())
+    {
+        if (fx)
+            gather.operator()<false, true>();
     }
+    else if (fx)
+        gather.operator()<true, true>();
+    else
+        gather.operator()<true, false>();
 }
 
 // T(k) = Σ_j q_j (k·u_j) e^{ik·r_j}; per column k·u = (m₀b₀ + m₁b₁)·u + m₂ b₂·u.

@@ -2,6 +2,9 @@
 #include "atomiverse/core/field_units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/induced_dipole.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
+#endif
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/npa_columns.h"
 #endif
@@ -120,13 +123,19 @@ void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUni
 #endif
             const bool induced = wire_id == kDynamicFieldId && col.dtype == ColDType::Acc && col.cols == 1 &&
                                  cpu::internal::is_induced_dipole(col.key);
-            if (block_name != "atoms" || (wire_id == kDynamicFieldId && !induced))
+            bool ewald = false;
+#ifdef ATV_HAS_POTENTIALS
+            ewald = wire_id == kDynamicFieldId && col.dtype == ColDType::Acc && col.cols == 1 &&
+                    std::ranges::find(cpu::kAtomEwald, col.key, &ColKey<AccReal>::key) != cpu::kAtomEwald.end();
+#endif
+            if (block_name != "atoms" || (wire_id == kDynamicFieldId && !induced && !ewald))
             {
                 throw std::invalid_argument("Frame unit conversion: no units for floating column '" + block_name + "." +
                                             std::string(col.key) + "'");
             }
             const auto field = static_cast<AtomFieldId>(wire_id);
-            const double ratio = induced
+            const double ratio = ewald ? units::convert(1., from.energy(), to.energy())
+                                 : induced
                                      ? units::convert(1., from.charge() * from.length(), to.charge() * to.length())
                                      : units::convert(1., units::field_unit(field, from), units::field_unit(field, to));
             const std::size_t count = static_cast<std::size_t>(std::min(block.rows(), out.n_total())) * col.cols;
