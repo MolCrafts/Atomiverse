@@ -77,6 +77,8 @@
 ::: ATV::cpu::scf::CCSDTResult
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
+::: ATV::cpu::scf::GCP
+::: ATV::cpu::scf::GCP::Method
 ::: ATV::cpu::scf::D4
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult

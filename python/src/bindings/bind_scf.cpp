@@ -752,6 +752,18 @@ void bind_scf(nb::module_& m)
             "Analytic forces [Ha/Bohr] in Frame order as a new (N, 3) array. "
             "Leaves the Frame unchanged.");
 
+    using ATV::cpu::scf::GCP;
+    nb::class_<GCP, ATV::cpu::Component> gcp(
+        m, "GCP",
+        "Molecular geometrical counterpoise energy and forces only. Supply atomic_number and a "
+        "neighbor list covering 60 Bohr with positive skin or extra reach.");
+    nb::enum_<GCP::Method>(gcp, "Method", "Basis and method fit for geometrical counterpoise.")
+        .value("HF3c", GCP::Method::HF3c)
+        .value("PBEh3c", GCP::Method::PBEh3c);
+    gcp.def(nb::init<GCP::Method>(), nb::arg("method"))
+        .def_prop_ro("method", &GCP::method)
+        .def_prop_ro("device", [](const GCP&) { return "cpu"; });
+
     nb::class_<ATV::cpu::scf::D3Zero, ATV::cpu::Component>(
         m, "D3Zero",
         "Isolated two-body PBE-D3(0) energy and analytic forces in physical "

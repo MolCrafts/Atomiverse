@@ -36,6 +36,7 @@ FCI = _cpp.FCI
 FCIResult = _cpp.FCIResult
 G0W0 = _cpp.G0W0
 G0W0Result = _cpp.G0W0Result
+GCP = _cpp.GCP
 GHF = _cpp.GHF
 Hessian = _cpp.ScfHessian
 hirshfeld_charge = _cpp.hirshfeld_charge
