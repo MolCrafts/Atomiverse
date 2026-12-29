@@ -226,5 +226,3 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
                       AtmWorkspace* workspace = nullptr, bool energy_only = false);
 
 } // namespace ATV::cpu::gpw
-
-namespace ATV::cpu::gpw
