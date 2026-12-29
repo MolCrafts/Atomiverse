@@ -741,10 +741,7 @@ TEST(TaskMaterializer, ConstructorRejectsAm1WithoutSemiempirical)
     };
     expect_refused(TaskSpec(SinglePointTask{AM1Params{}}), "a SinglePoint task");
 
-    std::vector<MDComponentEntry> entries;
-    entries.push_back(MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
-    entries.push_back(MDComponentEntry{AM1Params{}, std::nullopt});
-    expect_refused(TaskSpec(MDTask{std::move(entries), 1}), "an AM1 MD entry");
+    expect_refused(md_task_with(AM1Params{}), "an AM1 MD entry");
 }
 #endif // ATV_HAS_SEMIEMPIRICAL
 

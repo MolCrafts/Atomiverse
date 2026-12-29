@@ -18,6 +18,9 @@ class Mover : public Component
     /// @return True when the output must support a change in atom count.
     [[nodiscard]] virtual bool changes_population() const { return false; }
 
+    /// @brief Does this move cache paths that require a fixed bond graph?
+    /// @return True if a selector must exclude connectivity changes.
+    [[nodiscard]] virtual bool requires_fixed_connectivity() const { return false; }
     /// True for proposal generators that can change the bond graph.
     [[nodiscard]] virtual bool changes_connectivity() const { return false; }
 };
