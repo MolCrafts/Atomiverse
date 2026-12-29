@@ -491,6 +491,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_csvr.cpp
         src/cpu/dynamics/temp_rescale.cpp
         src/cpu/dynamics/fix_rattle.cpp
+        src/cpu/dynamics/fix_recenter.cpp
         src/cpu/dynamics/fix_lincs.cpp
         src/cpu/dynamics/fix_setforce.cpp
         src/cpu/dynamics/fix_settle.cpp

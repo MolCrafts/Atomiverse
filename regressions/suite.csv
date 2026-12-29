@@ -125,3 +125,4 @@ potentials.reaxff-bonds,force-fields/reaxff-corrected-bond-orders-and-bond-energ
 semiempirical.dftb2-3ob-periodic,semiempirical/γ-point-periodic-dftb2
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep
 potentials.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction
+md.recenter,molecular-dynamics/recenter-an-unwrapped-center-of-mass-fixrecenter

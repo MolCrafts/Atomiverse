@@ -436,6 +436,16 @@ def _abf(frame, want):
     assert bias.counts() == [4] and bias.last_bias_force() < 0
 
 
+def _recenter(frame, want):
+    driver = atv.md.MD(units="metal")
+    driver.enable_profiling("off")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+    driver.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    driver.set_observer(atv.md.FixRecenter((10.0, 11.0, 12.0)))
+    driver.run(frame, 1)
+
+
 def _displacement_field(frame, want):
     field = atv.md.FixDfield(0.01, -0.02, 0.015, polarization_feedback=True)
     for k in "xyz":  # the dipole moment of the cell needs the unwrapped positions
@@ -689,6 +699,7 @@ METHODS = [
         300, [atv.potentials.pair.LJTypeCoeff(i, j, 0.005 + 0.001 * i, 2.1 + 0.2 * j)
               for i in range(3) for j in range(i, 3)], 9, 14.3996454784255, {1: (0.45, 2.4)},
     ).evaluate(frame, 0.25), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PATH", "ATV_BUILD_MD", *_PAIRS), strain="axes"),
+    Method("recenter", argon, _recenter, frozenset({SYMMETRY}), ("ATV_BUILD_MD", *_PAIRS)),
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     Method("pair-born-gauss", argon, classical(4.35, lambda: atv.potentials.pair.BornGauss(85, 1.8, 0.8, 3.4, 3.6, 4.35)), _CRYSTAL, _PAIRS),
     # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.
