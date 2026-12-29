@@ -150,7 +150,6 @@ scf.tdhf,excited-states/tdhf-rpa-rhf,PySCF,--size 30
 scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,
 scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
-scf.uks-tddft,excited-states/full-lr-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
 semiempirical.dftb-d3-atm,semiempirical/dftb-d3-three-body-atm,DFTB+,
 semiempirical.dftb2,semiempirical/dftb2-scc,DFTB+,
@@ -266,3 +265,4 @@ md.config-temperature-equilibrium,molecular-dynamics/configurational-temperature
 md.three-body-table,force-fields/tabulated-three-body-potentials,LAMMPS,--threads 1
 md.metad-multi,sampling/multi-cv-well-tempered-metad,Closed form,--variant two-distances --size 37 --steps 1001 --threads 1
 gpw.mp2,dft/periodic-ump2-multi-k-mp2,PySCF,--threads 1
+scf.uks-tddft,excited-states/full-lr-tddft-uks,PySCF,--variant pentadienyl --threads 1
