@@ -93,6 +93,7 @@
 ::: ATV::cpu::PairBornGauss
 ::: ATV::cpu::PairCoulSoft
 ::: ATV::cpu::PairDpd
+::: ATV::cpu::PairE3B
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cpu::PairLJCut
 ::: ATV::cpu::PairLJCutTip4pCut

@@ -232,6 +232,31 @@ def water_pair() -> System:
     return replace(water().doubled([2.6, 1.4, 1.9]), units="metal")
 
 
+def water_trimer() -> System:
+    """Three tagged waters across the x boundary, with distinct contact angles."""
+    xyz = np.array(
+        [
+            [19.65, 7.0, 8.0],
+            [0.6072, 7.0, 8.0],
+            [19.41, 7.9266, 8.0],
+            [2.5372, 7.37, 7.741],
+            [2.5372, 7.37, 8.6982],
+            [1.6106, 7.37, 7.501],
+            [1.14, 9.43, 8.71],
+            [1.14, 8.4728, 8.71],
+            [1.14, 9.67, 7.7834],
+        ]
+    )
+    return System(
+        np.tile([8, 1, 1], 3),
+        xyz,
+        np.diag([20.0, 22.0, 24.0]),
+        "metal",
+        types=np.tile([0, 1, 1], 3),
+        columns={"tag": np.arange(1, 10, dtype=np.int32)},
+    )
+
+
 def tip4p_pair() -> System:
     """The tags name the molecules: the hydrogens follow their oxygen."""
     waters = polar_water().doubled([2.6, 1.4, 1.9])

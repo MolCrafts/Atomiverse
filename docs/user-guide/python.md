@@ -988,6 +988,93 @@ two consecutive hydrogen tags. No massless atom is added. For diagnostics
 only, set `isolated=True` on the pair and register just the pair or just
 the mesh to obtain that part's energy, forces and virial.
 
+### E3B water correction
+
+E3B adds a short-range oxygen repulsion and three hydrogen-bond terms
+to a water model. To inspect the correction alone, use a local driver
+with one evaluator. Each oxygen with tag $t$ owns hydrogens with tags
+$t+1,t+2$. Rows may be in any order. The two hydrogens use their nearest
+images relative to their oxygen. No charge, virtual site or bond table
+is needed for the correction.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "real"
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 10, dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2, 2] * 3, dtype=np.uint64))
+atoms.insert("mass", np.array([15.9994, 1.008, 1.008] * 3))
+xyz = np.array(
+    [
+        [19.65, 7, 8],
+        [0.6072, 7, 8],
+        [19.41, 7.9266, 8],
+        [2.5372, 7.37, 7.741],
+        [2.5372, 7.37, 8.6982],
+        [1.6106, 7.37, 7.501],
+        [1.14, 9.43, 8.71],
+        [1.14, 8.4728, 8.71],
+        [1.14, 9.67, 7.7834],
+    ]
+)
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+
+term = atv.potentials.pair.E3B(1, 2, preset=2015)
+sim = atv.Evaluate(units="real")
+sim.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff(), 1.2))
+sim.set_evaluator(term)
+sim.run(frame)
+print(term.type_O, term.type_H, term.preset, term.ea, term.bond_bound)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+print(term.two_body_energy, term.donor_energy, term.chain_energy, term.acceptor_energy)
+```
+
+For a complete model register the base evaluator, for example
+`LJCutTip4pCut`, on the same driver before running. Supply its required
+columns and use the larger of the two neighbor cutoffs. To get initial
+forces with local MD use `atv.md.MD(dt=1.0, units="real", device="cpu")`
+and `sim.run(frame, 0)`. Maintain water geometry with the base model or
+constraints during dynamics. The correction rejects O–H bonds longer
+than the specified bound. Increasing the neighbor skin cannot raise it.
+
+The [2011](https://doi.org/10.1063/1.3587053) and
+[2015](https://doi.org/10.1021/acs.jctc.5b00117) sets use
+$(E_a,E_b,E_c,E_2)$ of $(1745.7,-4565,7606.8,2349000)$ and
+$(150,-1005,1880,453000)$ kJ/mol respectively. The driver converts
+these energies to kcal/mol in `real` and eV in `metal` using
+4.184 kJ/kcal and approximately 96.48533212 kJ/mol per eV.
+Both use $K_3=1.907$ and $K_2=4.872$ in inverse Å,
+$R_s=5$ Å, $R_{c3}=R_{c2}=5.2$ Å and a 0.966772 Å bond bound.
+For other parameters or units supply
+`E3B(type_O, type_H, ea, eb, ec, e2, k3, k2, rs, rc3, rc2, bond_bound)`
+in run energies, inverse lengths and lengths. Each argument has a
+read-only property of the same name. For a preset, `preset` gives the
+year and the coefficients retain their published units (kJ/mol, inverse
+Å and Å) even after a run. For explicit inputs, `preset` is `None` and
+the coefficients retain the supplied run units. The required list radius
+before skin is $\max(R_{c2},R_{c3}+\mathrm{bond\_bound})$.
+
+Each oxygen pair at $r<R_{c2}$ contributes $E_2\exp(-K_2r)$ with a
+sharp, unshifted cutoff. An oxygen accepting from a hydrogen at distance
+$q$ contributes a contact weight $w=\exp(-K_3q)S(q)$. The switch is
+one below $R_s$, zero above $R_{c3}$ and $(1-u)^2(1+2u)$ between them,
+where $u=(q-R_s)/(R_{c3}-R_s)$. Sum products of two contacts on three
+distinct waters once per product. The coefficients are $E_a$ for two
+donations from different hydrogens of one water, $E_b$ for a chain
+through one water and $E_c$ for two donations to the same oxygen.
+An isolated dimer contributes only the oxygen pair term. In a small
+periodic cell, two different images of one partner can both contribute
+contacts, so the second image can supply the third water.
+Forces include the switch derivative. The six extensive virial entries follow
+`xx, yy, zz, xy, xz, yz` in run energy units.
+
 ## Periodic Lennard-Jones dispersion
 
 Use `atv.longrange.PairLJPME` with the `kspace` module for unshifted 12–6 Lennard-Jones

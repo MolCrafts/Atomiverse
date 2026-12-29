@@ -254,6 +254,7 @@ class MdHandle
         require_configurable_("set_evaluator");
         driver_.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
+        water_tags_ |= std::is_same_v<Evaluator, cpu::PairE3B>;
         requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
         unmirrored_.emplace_back(name);
     }
@@ -771,6 +772,8 @@ class MdHandle
                 }
             }
         }
+        if (water_tags_)
+            require_water_tags(*frame);
         if (requires_mass_ && !has_molpy_column(*frame, "atoms", "mass"))
         {
             throw std::runtime_error("FixGravity requires atoms.mass in run units. Before run(), "
@@ -877,6 +880,7 @@ class MdHandle
     std::array<bool, 3> reflecting_{};
     std::array<bool, 3> wall_axes_{};
     bool requires_mass_ = false;
+    bool water_tags_ = false;
     bool requires_velocity_ = false;
     const char* charge_reader_ = nullptr;
 };
@@ -2281,6 +2285,9 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairSDK& pair) { self.set_local_evaluator(pair, "lj/spica"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::PairE3B& pair) { self.set_local_evaluator(pair, "e3b"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",

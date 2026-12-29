@@ -40,6 +40,7 @@ component.optimizer.cg-fletcher-reeves,cuda,,,,,OpenMM,,6.93,,2026-12-27
 component.optimizer.steepest-descent,cpu,"50,001 atoms",,,,OpenMM,,25.70,,2026-12-27
 component.pair.coul-dsf,cpu,"48,668 atoms",,,,LAMMPS 20250722,,3.35,,2026-12-27
 component.pair.coul-dsf,cuda,"48,668 atoms",,,,LAMMPS 20250722,,31.24,,2026-12-27
+component.pair.e3b,cpu,"15625 waters, E3B 2015, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.317224,LAMMPS 2025-07-22 update 4,0.38047,1.20,b64ea95eb,2026-12-29
 component.pair.lj-class2-soft,cpu,"46,656 atoms, density 0.8, 50 NVE steps",1,AMD EPYC 9655 96-Core Processor,1.10577,LAMMPS 2025.7.22.4.0,4.7291,4.28,085dff8b1,2026-12-29
 component.pair.lj-expand,cpu,"48,668 atoms",,,,LAMMPS 20250722,,1.08,,2026-12-27
 component.pair.mie-cut,cpu,,,,,LAMMPS,,1.80,,2026-12-28
