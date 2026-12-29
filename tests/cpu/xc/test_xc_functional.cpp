@@ -860,3 +860,24 @@ TEST(BuiltinXc, EvaluateBatchWb97x)
         }
     }
 }
+
+TEST(XcFunctional, EvaluateXcWb97xPolarizedAndDiluteLimits)
+{
+    // PySCF 2.15.1 / LibXC 7.2.2, eval_xc(464, spin=1, deriv=1).
+    // Gradients (0.15,0.04,0) and zero, then (1e-6,0,0) and (0,2e-6,0).
+    // The absent-spin derivative exceeds 1e22. Use the common XC parity
+    // check on all six raw channels, including that derivative.
+    constexpr auto type = XCType::WB97X;
+    atv_test::xc::compare_pin(evaluate_xc(type, 0.4, 0, 0.0241, 0, 0),
+                              {-0.19017231005721252, -0.6780661094967013, -0.2712864729499108, 0.06729686755623739, 0,
+                               -1.8615469551477714e22},
+                              "empty beta", 0.4);
+    atv_test::xc::compare_pin(evaluate_xc(type, 0.4, 1e-14, 0.0241, 0, 0),
+                              {-0.19017231005721547, -0.6780661094967022, -0.27434579611849197, 0.06729686755623719, 0,
+                               -4.133358241340001e20},
+                              "minority beta", 0.4 + 1e-14);
+    atv_test::xc::compare_pin(
+        evaluate_xc(type, 1e-5, 2e-5, 1e-12, 0, 4e-12),
+        {-1.9833666657661825e-7, -0.012908136141144267, -0.011161827989701634, 928.3363487023526, 0, 8957.674395605698},
+        "dilute", 3e-5);
+}

@@ -1,0 +1,2 @@
+case,roadmap,program,options
+scf.wb97x,dft/molecular-ωb97x,PySCF,--variant rks-def2svp --size 14 --threads 4

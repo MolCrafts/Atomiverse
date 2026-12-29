@@ -13,6 +13,7 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -422,7 +423,7 @@ constexpr auto kLebedev1454 = [] {
         {0.4822510128282994, 0.4822510128282994, 0.7313466491699806, 0.0007509545035841214},
         {0.48773134571522136, 0.6172998195394274, 0.6172998195394274, 0.0007554088969774002},
         {0.5320679333566263, 0.5320679333566263, 0.6586405913601268, 0.0007548535057718401},
-        {0.5773502691896257, 0.5773502691896257, 0.5773502691896257, 0.0007557646413004701},
+        {std::numbers::inv_sqrt3, std::numbers::inv_sqrt3, std::numbers::inv_sqrt3, 0.0007557646413004701},
     };
     std::array<lebedev::Point, 1454> points{};
     std::size_t index = 0;
@@ -432,10 +433,14 @@ constexpr auto kLebedev1454 = [] {
         do
         {
             for (int i = 1; i >= (v[0] == 0 ? 1 : -1); i -= 2)
+            {
                 for (int j = 1; j >= (v[1] == 0 ? 1 : -1); j -= 2)
+                {
                     for (int k = 1; k >= (v[2] == 0 ? 1 : -1); k -= 2)
                         points[index++] = {i * v[0], j * v[1], k * v[2], p.w};
-        } while (std::next_permutation(v.begin(), v.end()));
+                }
+            }
+        } while (std::ranges::next_permutation(v).found);
     }
     return points;
 }();
