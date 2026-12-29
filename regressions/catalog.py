@@ -186,6 +186,14 @@ def _td_dftb_mesh(frame):
     return method.td_casida(frame, 1).energy_ev[0]
 
 
+def _dmet_dimer():
+    return replace(hydrogen(), columns={"group_mask": np.array([1, 2], dtype=np.uint64)}, topology={"bonds": [[0, 1]]})
+
+
+def _hubbard_dmet(frame):
+    return atv.scf.HubbardDMET(t=1.0, u=4.0).calc_energy(frame).e_tot * HARTREE
+
+
 def _dmet(frame):
     return atv.scf.DMET(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
@@ -584,7 +592,8 @@ METHODS = [
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
-    Method("dmet", lambda: replace(hydrogen(), columns={"group_mask": np.array([1, 2], dtype=np.uint64)}), energy_only(_dmet), frozenset({SYMMETRY}), (_HF,)),
+    Method("dmet", _dmet_dimer, energy_only(_dmet), frozenset({SYMMETRY}), (_HF,)),
+    Method("hubbard-dmet", _dmet_dimer, energy_only(_hubbard_dmet), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),

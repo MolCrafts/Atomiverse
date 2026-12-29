@@ -27,7 +27,7 @@ class DMET
 {
   public:
     /// @brief Borrow a molecular restricted Hartree–Fock reference.
-    /// @param rhf All-electron reference that outlives this method.
+    /// @param rhf All-electron RHF with direct Coulomb and no density fitting. Must outlive this method.
     explicit DMET(RHF& rhf) : rhf_(rhf) {}
 
     /// @brief Converge RHF, rebuild each bath and solve the embedded ground states.

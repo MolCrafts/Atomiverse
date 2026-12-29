@@ -131,7 +131,7 @@ using Fragments = std::map<int, std::vector<int>>;
 Fragments fragments(const Frame& frame, std::span<const int> owners)
 {
     constexpr auto message = "DMET: set exactly one positive atoms.group_mask bit on every atom";
-    if (!frame.has("atoms", kAtomGroupMask.key) || frame.nlocal() == 0)
+    if (!frame.has("atoms", kAtomGroupMask.key))
         throw std::invalid_argument(message);
     const auto masks = frame.span(kAtomGroupMask);
     for (int i = 0; i < frame.nlocal(); ++i)

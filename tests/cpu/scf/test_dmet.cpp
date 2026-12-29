@@ -28,6 +28,13 @@ TEST(DMET, CalcEnergyRejectsMultipoleCoulombBeforeSolving)
     }
 }
 
+TEST(DMET, CalcEnergyRejectsEmptyGeometryBeforeSolving)
+{
+    ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::STO3G};
+    ATV::cpu::Frame frame;
+    EXPECT_THROW(ATV::cpu::scf::DMET{rhf}.calc_energy(frame), std::invalid_argument);
+}
+
 TEST(Dmet, SchmidtSpaceSeparatesCoreBathAndEmptyRows)
 {
     // Q_E Q_E^T has occupations 1, 1/2, 0. The third occupied orbital lies entirely on the fragment.

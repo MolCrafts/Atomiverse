@@ -194,9 +194,10 @@ Constructors
 
 ``DMET(rhf)`` and ``HubbardDMET(t, u)``
     Call ``calc_energy(frame)`` for one-shot interacting-bath embedding with
-    one positive ``atoms.group_mask`` bit per atom. Use isolated all-electron
-    RHF or a gapped half-filled bond graph with hopping and interaction in
-    Hartree. ``DMETResult`` gives the total and electronic shares in Hartree.
+    one ``atoms.group_mask`` bit per atom (bits 0 through 30, up to 31 fragments).
+    Use isolated all-electron RHF with direct Coulomb and no density fitting
+    or a gapped half-filled bond graph with hopping and interaction in Hartree.
+    ``DMETResult`` gives the total and electronic shares in Hartree.
     The Frame receives the total in its own units.
 
 ``SelectedCI(rhf)``

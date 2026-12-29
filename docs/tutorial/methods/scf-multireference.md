@@ -653,8 +653,13 @@ On H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
 
 ## One-shot density matrix embedding {#dmet}
 
-Use one positive bit in `atoms.group_mask` for each fragment. All basis
-functions on an atom belong to that fragment. Atoms can occur in any order.
+For both `DMET` and `HubbardDMET`, assign each fragment a distinct power
+of two from $1$ through $2^{30}$ and set `atoms.group_mask` on every atom
+in that fragment to this value. The Frame accepts bits 0 through 30 even
+when the input array uses `uint64`. This allows at most 31 fragments per
+system, independently of the CI limits per fragment. All basis functions
+on an atom belong to its fragment. Atoms can occur in any order.
+
 The following example compares two one-atom fragments in a molecule and
 in a half-filled Hubbard dimer. Both calls write the total energy to the
 Frame in its own units. The returned values are in Hartree.
@@ -691,9 +696,13 @@ result = sites.calc_energy(frame)
 print(result.e_tot, result.max_residual)  # 2 - 2 sqrt(2), residual in Ha
 ```
 
-The molecular calculation converges isolated, full-rank, all-electron RHF
-with exact integrals and integer occupations on each call. Omit ghost atoms,
-external fields, point charges, solvent, dispersion and relativistic corrections.
+Supply at least one atom. The molecular calculation converges isolated,
+full-rank, all-electron RHF with exact integrals and integer occupations
+on each call. Use the default
+direct Coulomb algorithm without density fitting. DMET rejects the CFMM
+multipole approximation. Omit ghost atoms, external fields, point charges,
+solvent, dispersion and relativistic corrections.
+
 The site calculation uses one undirected bond per edge with hopping $-t$
 ($t>0$), on-site repulsion or attraction $U$ and zero nuclear energy.
 It requires an even number of sites and a gap above $10^{-12}t$ at half
