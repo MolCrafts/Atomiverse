@@ -7,12 +7,11 @@
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <limits>
 #include <stdexcept>
-#include <string>
-#include <vector>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
@@ -23,51 +22,8 @@
 
 namespace ATV::cpu::scf::internal
 {
-namespace
-{
 using linalg::c_dagger_mul;
 using linalg::c_mul;
-using CMat = ComplexMatrix;
-std::vector<double> occupy(const std::vector<double>& eps, int n_elec, double c)
-{
-    const int n4 = static_cast<int>(eps.size());
-    const int n2 = n4 / 2;
-    std::vector<double> occ(static_cast<std::size_t>(n4), 0.0);
-    const double cut = -1.999 * c * c;
-    if (eps[static_cast<std::size_t>(n2)] > cut)
-    {
-        if (n2 + n_elec > n4)
-        {
-            throw std::runtime_error("DHF::calc_energy: electron count does "
-                                     "not fit in the positive-energy "
-                                     "spinors");
-        }
-        for (int i = 0; i < n_elec; ++i)
-            occ[static_cast<std::size_t>(n2) + i] = 1.0;
-        return occ;
-    }
-    std::vector<int> pos;
-    for (int i = 0; i < n4; ++i)
-    {
-        if (eps[static_cast<std::size_t>(i)] > cut)
-            pos.push_back(i);
-    }
-    if (static_cast<int>(pos.size()) <= n_elec)
-    {
-        throw std::runtime_error("DHF::calc_energy: variational collapse left too few "
-                                 "positive-energy states");
-    }
-    const double lumo = eps[static_cast<std::size_t>(pos[static_cast<std::size_t>(n_elec)])];
-    for (int i = 0; i < n4; ++i)
-    {
-        const double e = eps[static_cast<std::size_t>(i)];
-        if (e > cut && e < lumo)
-            occ[static_cast<std::size_t>(i)] = 1.0;
-    }
-    return occ;
-}
-
-} // namespace
 
 DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
                    bool check_gradient)
@@ -79,7 +35,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     const auto [Vs, Ws] = dhf_attraction(pack.view(), u, exponents);
     const auto Ts = c_dagger_mul(u, c_mul(block_diag_real(pack.T), u));
     const auto Ss = c_dagger_mul(u, c_mul(block_diag_real(pack.S), u));
-    c = kLightSpeedAU;
+    constexpr double c = kLightSpeedAU;
     const double inv_4c2 = 0.25 / (c * c);
     const double inv_2c2 = 0.5 / (c * c);
     const int n4 = n2 * 2;
@@ -108,79 +64,100 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     // second diagonalization of the same metric on every iteration.
     orbitals = eigh_generalized(H, S4, 1e-9);
     orth = orbitals.V;
+    P.resize(H.shape());
+    F.resize(H.shape());
+    fps.resize(H.shape());
+    transformed.resize(H.shape());
+    occupied.resize({static_cast<std::size_t>(n4), static_cast<std::size_t>(n_elec)});
+    f_occ.resize(occupied.shape());
+    left.resize(occupied.shape());
+    right.resize(occupied.shape());
     density();
     jk = std::make_unique<DhfJK>(pack.view(), std::move(u));
 }
 
 void DhfCycle::fock()
 {
-    const auto [j, k] = jk->compute(P);
-    const CMat v = j - k;
+    const auto& [j, k] = jk->compute(P);
     // A long naive trace can lose more than the energy gate between
     // successive iterates. Hermiticity makes P_ji = conj(P_ij).
     EnergySum total;
     total.add(v_nuc);
     for (std::size_t i = 0; i < P.size(); ++i)
-        total.add(std::real((H.data()[i] + .5 * v.data()[i]) * std::conj(P.data()[i])));
-    energy = total.value();
-    F = H + v;
+    {
+        const auto v = j.data()[i] - k.data()[i];
+        total.add(std::real((H.data()[i] + .5 * v) * std::conj(P.data()[i])));
+        F.data()[i] = H.data()[i] + v;
+    }
+    energy_ = total.value();
     hermitize(F);
+    // Both the residual and the following CDIIS step need F Cocc.
+    spinor_product(f_occ, F, occupied);
     if (measure_gradient)
     {
-        const auto coupling = c_dagger_mul(orbitals.V, c_mul(F, occupied));
+        spinor_product(left, orbitals.V, f_occ, 'C');
         double sum = 0;
         for (int i = 0; i < 2 * n2; ++i)
         {
-            if (occupations[i] != 0)
+            if (i >= first_occupied && i < first_occupied + n_elec)
                 continue;
             for (int a = 0; a < n_elec; ++a)
-                sum += std::norm(coupling(i, a));
+                sum += std::norm(left(i, a));
         }
-        gradient = std::sqrt(sum);
+        gradient_ = std::sqrt(sum);
     }
 }
 
 void DhfCycle::mix()
 {
     // CDIIS commutator in the orthonormal core basis. P = Cocc Cocc†.
-    const auto left = c_dagger_mul(orth, c_mul(F, occupied));
-    const auto right = c_dagger_mul(orth, c_mul(S4, occupied));
-    const auto fps = c_mul(left, adjoint(right));
-    F = diis.next(F, fps - adjoint(fps));
+    spinor_product(left, orth, f_occ, 'C');
+    spinor_product(f_occ, S4, occupied);
+    spinor_product(right, orth, f_occ, 'C');
+    spinor_product(fps, left, right, 'N', 'C');
+    for (int i = 0; i < 2 * n2; ++i)
+        for (int j = 0; j < 2 * n2; ++j)
+            transformed(i, j) = fps(i, j) - std::conj(fps(j, i));
+    F = diis.next(F, transformed);
 }
 
 void DhfCycle::diagonalize()
 {
-    auto transformed = c_dagger_mul(orth, c_mul(F, orth));
+    spinor_product(fps, F, orth);
+    spinor_product(transformed, orth, fps, 'C');
     hermitize(transformed);
-    CMat vectors;
-    linalg::eigh_hermitian(transformed, orbitals.w, vectors);
-    orbitals.V = c_mul(orth, vectors);
+    linalg::eigh_hermitian(transformed, orbitals.w, fps);
+    spinor_product(orbitals.V, orth, fps);
 }
 
 void DhfCycle::density()
 {
-    occupations = occupy(orbitals.w, n_elec, c);
-    occupied = zeros(2 * n2, n_elec);
-    int column = 0;
-    for (int k = 0; k < 2 * n2; ++k)
+    // Eigenvalues are sorted. Normally the upper half holds the positive
+    // branch. If it crosses the cut, retain only states strictly below
+    // the first unoccupied energy, rejecting an incomplete occupation.
+    const auto& eps = orbitals.w;
+    constexpr double cut = -1.999 * kLightSpeedAU * kLightSpeedAU;
+    first_occupied = n2;
+    if (eps[n2] <= cut)
     {
-        if (occupations[k] == 0)
-            continue;
-        for (int i = 0; i < 2 * n2; ++i)
-            occupied(i, column) = orbitals.V(i, k);
-        ++column;
+        first_occupied = static_cast<int>(std::upper_bound(eps.begin(), eps.end(), cut) - eps.begin());
+        const int end = first_occupied + n_elec;
+        if (end >= 2 * n2)
+            throw std::runtime_error("DHF::calc_energy: variational collapse left too few positive-energy states");
+        if (eps[end - 1] == eps[end])
+            throw std::runtime_error("DHF: incomplete positive-energy occupation");
     }
-    if (column != n_elec)
-        throw std::runtime_error("DHF: incomplete positive-energy occupation");
-    P = c_mul(occupied, adjoint(occupied));
+    for (int i = 0; i < 2 * n2; ++i)
+        for (int a = 0; a < n_elec; ++a)
+            occupied(i, a) = orbitals.V(i, first_occupied + a);
+    spinor_product(P, occupied, occupied, 'N', 'C');
     hermitize(P);
 }
 
 double DhfCycle::delta()
 {
-    const double d = have_previous ? std::abs(energy - previous) : std::numeric_limits<double>::infinity();
-    previous = energy;
+    const double d = have_previous ? std::abs(energy_ - previous) : std::numeric_limits<double>::infinity();
+    previous = energy_;
     have_previous = true;
     return d;
 }

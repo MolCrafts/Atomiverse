@@ -15,7 +15,6 @@ namespace
 {
 using C = std::complex<double>;
 using Matrix = ComplexMatrix;
-using linalg::c_dagger_mul;
 using linalg::c_mul;
 constexpr double scale = .25 / (kLightSpeedAU * kLightSpeedAU);
 
@@ -67,52 +66,63 @@ double product_bound(const native::ShellBlock& a, const native::ShellBlock& b)
     return std::sqrt(maximum);
 }
 
-void large_pair(const ExactJK& ll, const Matrix& density, Matrix& j, Matrix& k)
+} // namespace
+
+void DhfJK::large_pair()
 {
-    const int n = static_cast<int>(density.shape(0)) / 2;
+    const int n = static_cast<int>(pll_.shape(0)) / 2;
     // AA and BB are Hermitian and BA = AB†. Six real nonsymmetric
     // exchange channels share a pass with the two diagonal Coulomb terms.
-    std::array<RealMatrix, 6> p;
-    std::array<RealMatrix, 6> exchange;
-    std::array<RealMatrix, 2> coulomb;
     std::array<JKRequest, 6> requests{};
     for (std::size_t s = 0; s < 3; ++s)
     {
         const int row = s == 2 ? n : 0;
         const int col = s == 0 ? 0 : n;
-        auto& re = p[2 * s];
-        auto& im = p[2 * s + 1];
-        re.resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
-        im.resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+        auto& re = density_[2 * s];
+        auto& im = density_[2 * s + 1];
         for (int a = 0; a < n; ++a)
         {
             for (int b = 0; b < n; ++b)
             {
-                re(a, b) = density(row + a, col + b).real();
-                im(a, b) = density(row + a, col + b).imag();
+                re(a, b) = pll_(row + a, col + b).real();
+                im(a, b) = pll_(row + a, col + b).imag();
             }
         }
-        requests[2 * s] = {&re, s == 1 ? nullptr : &coulomb[s / 2], &exchange[2 * s]};
-        requests[2 * s + 1] = {&im, nullptr, &exchange[2 * s + 1]};
+        requests[2 * s] = {&re, s == 1 ? nullptr : &coulomb_[s / 2], &exchange_[2 * s]};
+        requests[2 * s + 1] = {&im, nullptr, &exchange_[2 * s + 1]};
     }
-    ll.compute(requests);
+    ll_.compute(requests);
     for (int a = 0; a < n; ++a)
     {
         for (int b = 0; b < n; ++b)
         {
-            j(a, b) = j(n + a, n + b) = coulomb[0](a, b) + coulomb[1](a, b);
-            k(a, b) = C(exchange[0](a, b), exchange[1](a, b));
-            k(a, n + b) = C(exchange[2](a, b), exchange[3](a, b));
-            k(n + b, a) = std::conj(k(a, n + b));
-            k(n + a, n + b) = C(exchange[4](a, b), exchange[5](a, b));
+            jl_(a, b) = jl_(n + a, n + b) = coulomb_[0](a, b) + coulomb_[1](a, b);
+            kl_(a, b) = C(exchange_[0](a, b), exchange_[1](a, b));
+            kl_(a, n + b) = C(exchange_[2](a, b), exchange_[3](a, b));
+            kl_(n + b, a) = std::conj(kl_(a, n + b));
+            kl_(n + a, n + b) = C(exchange_[4](a, b), exchange_[5](a, b));
         }
     }
 }
-} // namespace
 
 DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints, 0.)
 {
     ll_.prepare(ints);
+    const auto m = u_.shape(1);
+    const auto n = m / 2;
+    for (auto& p : density_)
+        p.resize({n, n});
+    for (auto& k : exchange_)
+        k.resize({n, n});
+    for (auto& j : coulomb_)
+        j.resize({n, n});
+    for (auto* block : {&work_, &pll_, &ss_, &sl_, &jl_, &kl_, &js_, &jc_, &ks_})
+        block->resize({m, m});
+    jl_.fill(0.);
+    result_.first.resize({2 * m, 2 * m});
+    result_.second.resize({2 * m, 2 * m});
+    result_.first.fill(0.);
+    result_.second.fill(0.);
     if (ints.spherical())
         cart_ = c_mul(block_diag_real(ints.c2s), u_);
     derivatives_.reserve(pairs_.blocks.size());
@@ -159,6 +169,14 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints
         auto& row = cache_.emplace_back();
         mixed_row(pair, row);
         bytes += row.capacity() * sizeof(Mixed);
+    }
+    if (cache_.size() < bra_.size())
+    {
+        // At most one entry per Cartesian quartet, with s or p on each bra.
+        std::size_t ket_width = 0;
+        for (const auto& ket : pairs_.pairs)
+            ket_width += pairs_.blocks[ket.si].n_cart * pairs_.blocks[ket.sj].n_cart;
+        scratch_.reserve(n_cart_of(1) * n_cart_of(1) * ket_width);
     }
 }
 
@@ -222,49 +240,48 @@ void DhfJK::mixed_row(const ShellBlockPair& pair, std::vector<Mixed>& row) const
     }
 }
 
-std::pair<Matrix, Matrix> DhfJK::compute(const Matrix& density) const
+const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
 {
     const int m = static_cast<int>(u_.shape(1));
     const int n = m / 2;
     auto large = xt::range(0, m);
     auto small = xt::range(m, 2 * m);
-    auto transform = [&](const Matrix& u, auto rows, auto cols) {
-        return c_mul(c_mul(u, xt::view(density, rows, cols)), adjoint(u));
+    auto transform = [&](Matrix& out, const Matrix& u, auto rows, auto cols) {
+        spinor_product(work_, u, xt::view(density, rows, cols));
+        spinor_product(out, work_, u, 'N', 'C');
     };
-    auto jl = zeros(m, m);
-    auto kl = zeros(m, m);
-    const auto pll = transform(u_, large, large);
-    large_pair(ll_, pll, jl, kl);
+    transform(pll_, u_, large, large);
+    large_pair();
     const auto& basis = cart_.size() ? cart_ : u_;
-    const auto& p = cart_.size() ? transform(basis, large, large) : pll;
-    const auto ss = transform(basis, small, small);
-    const auto sl = transform(basis, small, large);
-    auto js = zeros(m, m);
-    auto jc = zeros(m, m);
-    auto ks = zeros(m, m);
+    if (cart_.size())
+        transform(pll_, basis, large, large);
+    transform(ss_, basis, small, small);
+    transform(sl_, basis, small, large);
+    js_.fill(0.);
+    jc_.fill(0.);
+    ks_.fill(0.);
     // With Q = s I + i σ·v, swapping the bra gives Q†. The ket
     // contributes only the spin trace to J and both columns to K.
     auto contract = [&](int a, int b, int c, int d, C aa, C ab) {
         const C ba = -std::conj(ab);
         const C bb = std::conj(aa);
-        const double charge = p(c, d).real() + p(c + n, d + n).real();
-        js(a, b) += aa * charge;
-        js(a, b + n) += ab * charge;
-        js(a + n, b) += ba * charge;
-        js(a + n, b + n) += bb * charge;
-        jc(c, d) += (aa * ss(b, a) + ab * ss(b + n, a) + ba * ss(b, a + n) + bb * ss(b + n, a + n)).real();
+        const double charge = pll_(c, d).real() + pll_(c + n, d + n).real();
+        js_(a, b) += aa * charge;
+        js_(a, b + n) += ab * charge;
+        js_(a + n, b) += ba * charge;
+        js_(a + n, b + n) += bb * charge;
+        jc_(c, d) += (aa * ss_(b, a) + ab * ss_(b + n, a) + ba * ss_(b, a + n) + bb * ss_(b + n, a + n)).real();
         for (int t : {0, n})
         {
-            ks(a, d + t) += aa * sl(b, c + t) + ab * sl(b + n, c + t);
-            ks(a + n, d + t) += ba * sl(b, c + t) + bb * sl(b + n, c + t);
+            ks_(a, d + t) += aa * sl_(b, c + t) + ab * sl_(b + n, c + t);
+            ks_(a + n, d + t) += ba * sl_(b, c + t) + bb * sl_(b + n, c + t);
         }
     };
-    std::vector<Mixed> scratch;
     for (std::size_t r = 0; r < bra_.size(); ++r)
     {
         if (r >= cache_.size())
-            mixed_row(bra_[r], scratch);
-        for (const auto& q : r < cache_.size() ? cache_[r] : scratch)
+            mixed_row(bra_[r], scratch_);
+        for (const auto& q : r < cache_.size() ? cache_[r] : scratch_)
         {
             const C aa(q.s, q.z);
             const C ab(q.y, q.x);
@@ -282,19 +299,23 @@ std::pair<Matrix, Matrix> DhfJK::compute(const Matrix& density) const
     for (int i = 0; i < n; ++i)
     {
         for (int j = 0; j < n; ++j)
-            jc(n + i, n + j) = jc(i, j);
+            jc_(n + i, n + j) = jc_(i, j);
     }
-    auto back = [](const Matrix& u, const Matrix& a) { return c_dagger_mul(u, c_mul(a, u)); };
-    auto j = zeros(2 * m, 2 * m);
-    auto k = zeros(2 * m, 2 * m);
-    xt::view(j, large, large) = back(u_, jl) + back(basis, jc);
-    xt::view(j, small, small) = back(basis, js);
-    xt::view(k, large, large) = back(u_, kl);
-    const auto mixed = back(basis, ks);
-    xt::view(k, small, large) = mixed;
-    xt::view(k, large, small) = adjoint(mixed);
+    auto back = [&](auto out, const Matrix& u, const Matrix& a, double accumulate = 0.) {
+        spinor_product(work_, a, u);
+        spinor_product(out, u, work_, 'C', 'N', accumulate);
+    };
+    auto& [j, k] = result_;
+    back(xt::view(j, large, large), u_, jl_);
+    back(xt::view(j, large, large), basis, jc_, 1.);
+    back(xt::view(j, small, small), basis, js_);
+    back(xt::view(k, large, large), u_, kl_);
+    back(xt::view(k, small, large), basis, ks_);
+    for (int a = 0; a < m; ++a)
+        for (int b = 0; b < m; ++b)
+            k(a, m + b) = std::conj(k(m + b, a));
     hermitize(j);
     hermitize(k);
-    return {std::move(j), std::move(k)};
+    return result_;
 }
 } // namespace ATV::cpu::scf::internal

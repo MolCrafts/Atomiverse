@@ -97,8 +97,8 @@ class Stage : public cpu::Component
         }
         if (!ctx.runtime.loop.metrics)
             throw std::runtime_error("cpu::scf::DHF: check stage has no ConvergenceMetrics");
-        ctx.runtime.loop.metrics->residual = cycle.gradient;
-        const double ha = cycle.energy;
+        ctx.runtime.loop.metrics->residual = cycle.gradient();
+        const double ha = cycle.energy();
         const double dha = cycle.delta();
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
         ctx.runtime.loop.metrics->energy_change = dha * units::kHartreeInEv;
@@ -240,7 +240,7 @@ void DHF::destroy_on(cpu::Runtime& rt)
 
 void DHF::commit(Frame& frame, int executed, int cap, Write write)
 {
-    const double last = loop_->cycle->energy;
+    const double last = loop_->cycle->energy();
     if (!this->converged())
     {
         throw std::runtime_error("DHF: SCF did not converge in " + std::to_string(cap) +

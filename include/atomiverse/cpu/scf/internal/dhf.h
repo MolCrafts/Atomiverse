@@ -10,7 +10,6 @@
 #include "atomiverse/cpu/scf/internal/dhf_jk.h"
 #include <map>
 #include <memory>
-#include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
@@ -24,8 +23,9 @@ namespace ATV::cpu::scf::internal
 /// Construction is the core-Hamiltonian density (`init_guess_by_1e`:
 /// `eig` of `get_hcore`, then `get_occ` / `make_rdm1`). Each later call
 /// is one SCF stage. This type does not decide convergence.
-struct DhfCycle
+class DhfCycle
 {
+  public:
     /// @brief Assemble `get_hcore`, `get_ovlp`, the (LL|LL)+(SS|LL)
     ///        integrals, and the core-Hamiltonian density.
     /// @param frame Geometry [Å], species in `kAtom_atomic_number`.
@@ -55,6 +55,12 @@ struct DhfCycle
     ///        Does not decide convergence.
     double delta();
 
+    /// Last total energy [Hartree], nuclear repulsion included.
+    [[nodiscard]] double energy() const { return energy_; }
+    /// Occupied–virtual Fock norm [Hartree] before mixing, when requested.
+    [[nodiscard]] double gradient() const { return gradient_; }
+
+  private:
     ComplexMatrix H;
     ComplexMatrix S4;
     ComplexMatrix P;
@@ -64,15 +70,14 @@ struct DhfCycle
     std::unique_ptr<DhfJK> jk;
     ComplexMatrix orth;
     ComplexMatrix occupied;
-    std::vector<double> occupations;
+    ComplexMatrix f_occ, left, right, fps, transformed;
+    int first_occupied = 0;
     bool measure_gradient;
-    double gradient = 0;
+    double gradient_ = 0;
     int n2 = 0;
     int n_elec = 0;
-    double c = 0.0;
     double v_nuc = 0.0;
-    /// @brief Last total energy [Hartree], nuclear repulsion included.
-    double energy = 0.0;
+    double energy_ = 0.0;
     double previous = 0.0;
     bool have_previous = false;
 };
