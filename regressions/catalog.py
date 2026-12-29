@@ -147,6 +147,28 @@ def evaluator(make: Callable[[], object]):
     return solve
 
 
+def _embedded_link():
+    return System(
+        np.ones(3, dtype=int),
+        np.array([[4.0, 4.0, 4.0], [5.45, 4.08, 4.0], [8.45, 4.0, 4.0]]),
+        units="metal",
+        types=np.ones(3, dtype=int),
+        columns={"qm": np.array([1, 0, 0], np.uint64), "charge": [0.0, -0.2, 0.25]},
+        topology={"bonds": [(0, 1)]},
+    )
+
+
+def _qmmm_opt_electrostatic(frame, _want):
+    term = atv.scf.QmmmElectrostatic([], 6, 6)
+    term.set_link_scale(0.5)
+    term.set_evaluator(rhf_sto3g())
+    opt = atv.minimizer.Minimize(units="metal")
+    opt.set_optimizer(atv.minimizer.LBFGS())
+    opt.set_neighbor(atv.neighbor.NeighborList(6, 0.3))
+    opt.set_evaluator(term)
+    opt.run(frame, 0)
+
+
 def rhf_sto3g():
     method = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
     method.set_convergence(1e-11, residual=1e-8)
@@ -867,6 +889,7 @@ METHODS = [
     Method("fletcher-reeves", chain, minimize(lambda: atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves, line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("lbfgs", chain, minimize(lambda: atv.minimizer.LBFGS(line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("polak-ribiere", chain, minimize(lambda: atv.minimizer.CG(c2=0.25)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
+    Method("qmmm-opt-electrostatic", _embedded_link, _qmmm_opt_electrostatic, frozenset({FORCE}), ("ATV_BUILD_MINIMIZER", _HF)),
     # force fields
     Method("daim", oxygen_cage, classical(
         2.2,

@@ -2037,11 +2037,13 @@ void bind_scf(nb::module_& m)
         .def(nb::init<>());
     nb::class_<QmmmElectrostatic, ATV::cpu::Component>(
         m, "QmmmElectrostatic",
-        "Embedded QM energy and optional shifted cross LJ for Evaluate "
+        "Embedded QM energy and optional shifted cross LJ for Evaluate or fixed-cell Minimize "
         "with a NeighborList that covers both cutoffs. "
         "Supply atoms.qm and zero classical charges on QM rows. Cutoffs "
         "use run lengths. A site within embed_cutoff of any real QM atom "
-        "interacts with the whole region. Use a dedicated engine.")
+        "interacts with the whole region. Cut bonds add link hydrogens and exclude "
+        "the MM partners from the field. Use a dedicated engine and register MM terms separately. "
+        "Minimize honors atoms.fixed independently of atoms.qm and requires a local run without stress.")
         .def(nb::init<std::vector<ATV::LJTypeCoeff>, double, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"),
              nb::arg("embed_cutoff"))
         .def(
