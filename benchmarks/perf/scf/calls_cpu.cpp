@@ -63,6 +63,20 @@ Frame diatomic(int number, double bond, int count)
 Frame oxygen(int count) { return diatomic(8, 1.207, count); } ///< triplet
 Frame iodine(int count) { return diatomic(53, 2.666, count); }
 
+/// Replace the first water by OH with a 0.96966 Å bond along the dipole axis.
+Frame hydroxyl_chain(int count)
+{
+    if (count > 64 || water_chain::planned_bytes(7 * count - 1) > 128.0 * (1ULL << 30))
+        throw UsageError("water chain outside 128 GiB dense workspace budget");
+    auto frame = water_chain::aligned(count);
+    for (int i = 3; i < frame.nlocal(); ++i)
+        frame.copy_row(i - 1, i);
+    frame.set_nlocal(frame.nlocal() - 1);
+    frame.span(kAtom_y)[1] = 0;
+    frame.span(kAtom_z)[1] = -0.85236;
+    return frame;
+}
+
 /// Spin-up and spin-down electrons of `oxygen`.
 std::pair<int, int> triplet(const Frame& frame)
 {
@@ -211,6 +225,28 @@ ATV_CALL("mp2-frozen-core", waters, 11, {
     MP2 mp2{hf};
     mp2.set_frozen(frame.nlocal() / 3);
     return mp2.calc_energy(frame).e_tot;
+});
+// atv_perf run --case scf.romp2-cpu --size 29 --threads 1 (OH + 28 waters, 86 atoms, 202 AOs).
+// Fresh Python calls with the settings below, best of five alternating pairs after warm-up,
+// AMD EPYC 9655, one thread each. Atomiverse 0.1.0 ROMP2.calc_energy took 12.042749 s,
+// PySCF 2.15.1 ROHF.kernel + mp.ROMP2.kernel(with_t2=False) took 106.291700 s.
+ATV_CALL("romp2", hydroxyl_chain, 8, {
+    const int alpha = 5 * ((frame.nlocal() + 1) / 3);
+    ROHF hf{BasisSet::STO3G, alpha, alpha - 1};
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_damping(0);
+    hf.set_diis(12, 1);
+    hf.set_convergence(1e-12, 1e-10);
+    hf.set_max_iter(water_chain::kMaxIterations);
+    MP2 mp2{hf};
+    mp2.set_semicanonical(true);
+    const auto result = mp2.calc_energy(frame);
+    const double sum = result.e_corr_os + result.e_corr_ss + result.e_corr_singles;
+    if (!std::isfinite(sum) || !std::isfinite(result.e_corr) || !std::isfinite(result.e_tot) ||
+        !std::isfinite(hf.energy()) || std::abs(result.e_corr - sum) > 1e-10 ||
+        std::abs(result.e_tot - hf.energy() - sum) > 1e-10)
+        throw std::runtime_error("inconsistent semicanonical ROMP2 energy");
+    return result.e_tot;
 });
 ATV_CALL("scs-mp2", waters, 16, {
     auto hf = rhf();
