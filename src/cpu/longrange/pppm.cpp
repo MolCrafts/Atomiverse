@@ -146,8 +146,19 @@ constexpr std::ptrdiff_t kModesPerThread = 4096;
 
 } // namespace
 
-KSpacePPPM::KSpacePPPM(double alpha, double grid_spacing, int order, std::optional<int> fft_ranks, bool staggered)
-    : alpha_(alpha), spacing_(grid_spacing), order_(order), staggered_(staggered), fft_ranks_requested_(fft_ranks)
+std::optional<double> internal::pppm_charge_threshold(std::optional<double> threshold)
+{
+    if (!threshold)
+        return std::nullopt;
+    if (!std::isfinite(*threshold))
+        throw std::invalid_argument("KSpacePPPM: charge_threshold must be finite");
+    return std::abs(*threshold);
+}
+
+KSpacePPPM::KSpacePPPM(double alpha, double grid_spacing, int order, std::optional<int> fft_ranks,
+                       std::optional<double> charge_threshold, bool staggered)
+    : alpha_(alpha), spacing_(grid_spacing), order_(order), staggered_(staggered), fft_ranks_requested_(fft_ranks),
+      charge_threshold_(internal::pppm_charge_threshold(charge_threshold))
 {
     if (!(alpha > 0.0))
         throw std::invalid_argument("KSpacePPPM: alpha must be > 0");
@@ -161,8 +172,9 @@ KSpacePPPM::KSpacePPPM(double alpha, double grid_spacing, int order, std::option
         throw std::invalid_argument("KSpacePPPM: fft_ranks must be at least 1");
 }
 
-KSpacePPPM::KSpacePPPM(double alpha, std::array<int, 3> mesh, int order, std::optional<int> fft_ranks, bool staggered)
-    : KSpacePPPM(alpha, /*grid_spacing=*/1.0, order, fft_ranks, staggered)
+KSpacePPPM::KSpacePPPM(double alpha, std::array<int, 3> mesh, int order, std::optional<int> fft_ranks,
+                       std::optional<double> charge_threshold, bool staggered)
+    : KSpacePPPM(alpha, /*grid_spacing=*/1.0, order, fft_ranks, charge_threshold, staggered)
 {
     for (int d = 0; d < 3; ++d)
     {
@@ -187,13 +199,13 @@ KSpacePPPM::~KSpacePPPM() { release_storage(); }
 KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
     : KSpace(other), sites_(std::move(other.sites_)), oxygen_(other.oxygen_), hydrogen_(other.hydrogen_),
       isolated_(other.isolated_), b_(other.b_), alpha_(other.alpha_), spacing_(other.spacing_), order_(other.order_),
-      staggered_(other.staggered_), fft_ranks_requested_(other.fft_ranks_requested_), part_skin_(other.part_skin_),
-      box_identity_(other.box_identity_), cell_revision_(other.cell_revision_), have_grid_(other.have_grid_),
-      nxlo_in_(other.nxlo_in_), nxhi_in_(other.nxhi_in_), nylo_in_(other.nylo_in_), nyhi_in_(other.nyhi_in_),
-      nzlo_in_(other.nzlo_in_), nzhi_in_(other.nzhi_in_), nxlo_out_(other.nxlo_out_), nxhi_out_(other.nxhi_out_),
-      nylo_out_(other.nylo_out_), nyhi_out_(other.nyhi_out_), nzlo_out_(other.nzlo_out_), nzhi_out_(other.nzhi_out_),
-      nxl_(other.nxl_), nyl_(other.nyl_), nzl_(other.nzl_), brick_(std::move(other.brick_)),
-      field_brick_(std::move(other.field_brick_)),
+      staggered_(other.staggered_), fft_ranks_requested_(other.fft_ranks_requested_),
+      charge_threshold_(other.charge_threshold_), part_skin_(other.part_skin_), box_identity_(other.box_identity_),
+      cell_revision_(other.cell_revision_), have_grid_(other.have_grid_), nxlo_in_(other.nxlo_in_),
+      nxhi_in_(other.nxhi_in_), nylo_in_(other.nylo_in_), nyhi_in_(other.nyhi_in_), nzlo_in_(other.nzlo_in_),
+      nzhi_in_(other.nzhi_in_), nxlo_out_(other.nxlo_out_), nxhi_out_(other.nxhi_out_), nylo_out_(other.nylo_out_),
+      nyhi_out_(other.nyhi_out_), nzlo_out_(other.nzlo_out_), nzhi_out_(other.nzhi_out_), nxl_(other.nxl_),
+      nyl_(other.nyl_), nzl_(other.nzl_), brick_(std::move(other.brick_)), field_brick_(std::move(other.field_brick_)),
       // The serial FFT plans are bound to these two buffers; a vector move
       // keeps the storage they point at.
       dens_full_(std::move(other.dens_full_)), field_full_(std::move(other.field_full_)), work_(std::move(other.work_)),
@@ -207,8 +219,8 @@ KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
       fft_ranks_resolved_(other.fft_ranks_resolved_), mesh_arm_(other.mesh_arm_), mesh_rev_(std::move(other.mesh_rev_)),
       mesh_fwd_(std::move(other.mesh_fwd_)), grid_send_(std::move(other.grid_send_)),
       grid_recv_(std::move(other.grid_recv_)), grid_self_(std::move(other.grid_self_)),
-      mesh_plans_ready_(other.mesh_plans_ready_), atom_capacity_(other.atom_capacity_), base_(std::move(other.base_)),
-      theta_(std::move(other.theta_)), stencil_min_(std::move(other.stencil_min_))
+      mesh_plans_ready_(other.mesh_plans_ready_), atom_capacity_(other.atom_capacity_), rows_(std::move(other.rows_)),
+      base_(std::move(other.base_)), theta_(std::move(other.theta_)), stencil_min_(std::move(other.stencil_min_))
 {
     other.mesh_plans_ready_ = false;
     for (int d = 0; d < 3; ++d)
@@ -325,7 +337,7 @@ void KSpacePPPM::partition_for_decomposition_(const int (&coords)[3], const int 
     setup_brick_partition_(coords, dims, part_dist_cells_);
 }
 
-void KSpacePPPM::fill_stencils_(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n_local,
+void KSpacePPPM::fill_stencils_(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n_sites,
                                 const Mat3& inv_cell, double offset)
 {
     // Grid point and spline weights of the position wrapped into the cell (u in
@@ -335,10 +347,11 @@ void KSpacePPPM::fill_stencils_(const StorageReal* x, const StorageReal* y, cons
     with_stencil_order(order_, [&]<int n> {
         const int nlower = longrange::pppm_stencil_lower(n);
 #pragma omp parallel for schedule(static)
-        for (int i = 0; i < n_local; ++i)
+        for (int i = 0; i < n_sites; ++i)
         {
             double dtheta[12];
-            const double r[3] = {x[i], y[i], z[i]};
+            const auto atom = atom_row_(i);
+            const double r[3] = {x[atom], y[atom], z[atom]};
             for (int d = 0; d < 3; ++d)
             {
                 const double s = inv_cell(d, 0) * r[0] + inv_cell(d, 1) * r[1] + inv_cell(d, 2) * r[2];
@@ -520,6 +533,8 @@ void KSpacePPPM::ensure_atom_capacity(int required, bool initial_build)
         return;
     const int grown = atom_capacity_ > 0 ? atom_capacity_ * 2 : 1;
     const int next = std::max(required, grown);
+    if (charge_threshold_)
+        rows_.resize(next);
     base_.resize(3 * static_cast<std::size_t>(next));
     theta_.resize(3 * static_cast<std::size_t>(next) * order_);
     stencil_min_.resize(3 * static_cast<std::size_t>(next));
@@ -528,12 +543,12 @@ void KSpacePPPM::ensure_atom_capacity(int required, bool initial_build)
         note_capacity_rebuild();
 }
 
-std::string KSpacePPPM::map_stencils_(int n_local)
+std::string KSpacePPPM::map_stencils_(int n_sites)
 {
     const int nm1 = order_ - 1;
     const int lo[3] = {nxlo_out_, nylo_out_, nzlo_out_};
     const int hi[3] = {nxhi_out_, nyhi_out_, nzhi_out_};
-    for (int i = 0; i < n_local; ++i)
+    for (int i = 0; i < n_sites; ++i)
     {
         for (int d = 0; d < 3; ++d)
         {
@@ -552,7 +567,7 @@ std::string KSpacePPPM::map_stencils_(int n_local)
                 }
                 else
                 {
-                    return std::string("KSpacePPPM: atom " + std::to_string(i) +
+                    return std::string("KSpacePPPM: atom " + std::to_string(atom_row_(i)) +
                                        " maps to mesh cells outside this rank's "
                                        "ghost-extended brick on axis " +
                                        std::to_string(d) + " (stencil min " + std::to_string(s) + ", brick [" +
@@ -811,7 +826,7 @@ void KSpacePPPM::build(const BuildContext& ctx)
     // skin the Runtime publishes by then.
 }
 
-void KSpacePPPM::spread_full_mesh_(const StorageReal* q, int n_local)
+void KSpacePPPM::spread_full_mesh_(const StorageReal* q, int n_sites)
 {
     const int K0 = K_[0];
     const int K1 = K_[1];
@@ -834,9 +849,9 @@ void KSpacePPPM::spread_full_mesh_(const StorageReal* q, int n_local)
 #endif
             const int lo = static_cast<int>(static_cast<long long>(K0) * tid / team);
             const int hi = static_cast<int>(static_cast<long long>(K0) * (tid + 1) / team);
-            for (int i = 0; i < n_local; ++i)
+            for (int i = 0; i < n_sites; ++i)
             {
-                const double qi = q[i];
+                const double qi = q[atom_row_(i)];
                 if (qi == 0.0)
                     continue;
                 const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
@@ -961,7 +976,7 @@ double KSpacePPPM::solve_full_mesh_(const LaunchContext& ctx, double vol, double
     return energy;
 }
 
-void KSpacePPPM::interpolate_full_mesh_(const StorageReal* q, int n_local, double coulomb,
+void KSpacePPPM::interpolate_full_mesh_(const StorageReal* q, int n_sites, double coulomb,
                                         const std::array<AccReal*, 3>& f) const
 {
     const int K0 = K_[0];
@@ -973,9 +988,10 @@ void KSpacePPPM::interpolate_full_mesh_(const StorageReal* q, int n_local, doubl
         const double* __restrict ey = ex + ntot;
         const double* __restrict ez = ey + ntot;
 #pragma omp parallel for schedule(static)
-        for (int i = 0; i < n_local; ++i)
+        for (int i = 0; i < n_sites; ++i)
         {
-            const double qi = q[i];
+            const auto atom = atom_row_(i);
+            const double qi = q[atom];
             if (qi == 0.0)
                 continue;
             const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
@@ -1006,9 +1022,9 @@ void KSpacePPPM::interpolate_full_mesh_(const StorageReal* q, int n_local, doubl
                 }
             }
             const double scale = -coulomb * qi;
-            f[0][i] += static_cast<AccReal>(scale * ax);
-            f[1][i] += static_cast<AccReal>(scale * ay);
-            f[2][i] += static_cast<AccReal>(scale * az);
+            f[0][atom] += static_cast<AccReal>(scale * ax);
+            f[1][atom] += static_cast<AccReal>(scale * ay);
+            f[2][atom] += static_cast<AccReal>(scale * az);
         }
     });
 }
@@ -1059,12 +1075,28 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
             fz = s.fz.data();
         }
     }
-    fill_stencils_(x, y, z, n_local, ic, 0.0);
+    // Only the assigned density uses the subset. Rebuild its row map while
+    // taking the full correction moments, even at fixed positions and count.
+    double q_total = 0;
+    double qsq_local = 0;
+    int n_sites = 0;
+    {
+        ATV_PROFILE_SCOPE(ctx, "pppm/selection");
+        for (int i = 0; i < n_local; ++i)
+        {
+            const double charge = q[i];
+            q_total += charge;
+            qsq_local += charge * charge;
+            if (charge_threshold_ && std::abs(charge) > *charge_threshold_)
+                rows_[n_sites++] = i;
+        }
+        if (!charge_threshold_)
+            n_sites = n_local;
+    }
+    fill_stencils_(x, y, z, n_sites, ic, 0.0);
 
     double e_recip = 0;
     bool recip_is_partial = false; // e_recip / stress are this rank's share
-    double q_total = 0;            // net charge of the whole system
-    bool q_total_reduced = false;  // already summed over ranks
     double stress[6]{};
     // ρ̂ here is the unnormalized FFT of q·θ, with no N/V. Stored without that
     // factor, G enters as (G/V) ρ̂ and the energy prefactor is coulomb/(2V),
@@ -1076,6 +1108,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
         ctx.runtime.units.coulomb_constant() * (sites_ ? 12.5663706 / (4 * units::pi) : 1.0) / passes;
     const double energy_scale = coulomb / (2.0 * vol);
 #ifdef ATV_HAS_MPI
+    bool q_total_reduced = false;
     const int K0 = K_[0];
     const int K1 = K_[1];
     const int K2 = K_[2];
@@ -1143,10 +1176,10 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
         for (int pass = 0; pass < passes; ++pass)
         {
             if (pass != 0)
-                fill_stencils_(x, y, z, n_local, ic, 0.5);
+                fill_stencils_(x, y, z, n_sites, ic, 0.5);
             {
                 ATV_PROFILE_SCOPE(ctx, "pppm/spread");
-                spread_full_mesh_(q, n_local);
+                spread_full_mesh_(q, n_sites);
             }
 #ifdef ATV_HAS_MPI
             if (mpi)
@@ -1169,7 +1202,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
             if (ctx.forces_requested)
             {
                 ATV_PROFILE_SCOPE(ctx, "pppm/interp");
-                interpolate_full_mesh_(q, n_local, coulomb, {fx, fy, fz});
+                interpolate_full_mesh_(q, n_sites, coulomb, {fx, fy, fz});
             }
         }
     }
@@ -1187,11 +1220,9 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
             // same reduction carries the net charge the background term needs,
             // so the solve has one collective.
             {
-                const std::string drift = map_stencils_(n_local);
+                const std::string drift = map_stencils_(n_sites);
                 const int bad = drift.empty() ? 0 : 1;
-                double agree[2] = {static_cast<double>(bad), 0.0};
-                for (int i = 0; i < n_local; ++i)
-                    agree[1] += q[i];
+                double agree[2] = {static_cast<double>(bad), q_total};
                 {
                     ATV_PROFILE_SCOPE(ctx, "pppm/agree");
                     MPI_Allreduce(MPI_IN_PLACE, agree, 2, MPI_DOUBLE, MPI_SUM, dd->cart_comm);
@@ -1214,9 +1245,10 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
 #endif
                 const int lo = static_cast<int>(static_cast<long long>(nxl_) * tid / team);
                 const int hi = static_cast<int>(static_cast<long long>(nxl_) * (tid + 1) / team);
-                for (int i = 0; i < n_local; ++i)
+                for (int i = 0; i < n_sites; ++i)
                 {
-                    const double qi = q[i];
+                    const auto atom = atom_row_(i);
+                    const double qi = q[atom];
                     if (qi == 0.0)
                         continue;
                     const double* thx = &theta_[(3 * i + 0) * n];
@@ -1392,9 +1424,10 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
                 const double* __restrict ey = ex + nbrick;
                 const double* __restrict ez = ey + nbrick;
 #pragma omp parallel for schedule(static)
-                for (int i = 0; i < n_local; ++i)
+                for (int i = 0; i < n_sites; ++i)
                 {
-                    const double qi = q[i];
+                    const auto atom = atom_row_(i);
+                    const double qi = q[atom];
                     if (qi == 0.0)
                         continue;
                     const double* thx = &theta_[(3 * i + 0) * n];
@@ -1422,9 +1455,9 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
                         }
                     }
                     const double scale = -coulomb * qi;
-                    fx[i] += static_cast<AccReal>(scale * ax);
-                    fy[i] += static_cast<AccReal>(scale * ay);
-                    fz[i] += static_cast<AccReal>(scale * az);
+                    fx[atom] += static_cast<AccReal>(scale * ax);
+                    fy[atom] += static_cast<AccReal>(scale * ay);
+                    fz[atom] += static_cast<AccReal>(scale * az);
                 }
             }
         }
@@ -1433,19 +1466,10 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
 
     if (sites_ && ctx.forces_requested)
         sites_->scatter(f, n_local, b_);
-    double qsq_local = 0;
-    double q_local = 0;
-    for (int i = 0; i < n_local; ++i)
-    {
-        qsq_local += q[i] * q[i];
-        q_local += q[i];
-    }
     const double e_self = longrange::self_energy_prefactor(alpha_, ctx.runtime.units.coulomb_constant()) * qsq_local;
     f.meta.get(kEnergy) += e_self;
     f.meta.get(kEnergyPair) += e_self;
 
-    if (!q_total_reduced)
-        q_total = q_local;
 #ifdef ATV_HAS_MPI
     if (mpi && !q_total_reduced)
         MPI_Allreduce(MPI_IN_PLACE, &q_total, 1, MPI_DOUBLE, MPI_SUM, dd->cart_comm);
@@ -1488,6 +1512,7 @@ void KSpacePPPM::release_storage() noexcept
     plan_fwd_ = plan_bwd_ = nullptr;
 #ifdef ATV_HAS_MPI
     fft_.reset();
+    std::vector<MPI_Request>().swap(grid_reqs_);
 #endif
     mpi_fft_ready_ = false;
     std::vector<double>().swap(owned_);
@@ -1496,10 +1521,12 @@ void KSpacePPPM::release_storage() noexcept
     std::vector<double>().swap(dens_full_);
     std::vector<double>().swap(field_full_);
     std::vector<std::complex<double>>().swap(work_);
+    std::vector<std::complex<double>>().swap(density_);
     std::vector<std::complex<double>>().swap(spectrum_);
     std::vector<double>().swap(green_);
     std::vector<double>().swap(ik_coef_);
     std::vector<double>().swap(virial_coef_);
+    std::vector<LocalInt>().swap(rows_);
     std::vector<int>().swap(base_);
     std::vector<double>().swap(theta_);
     std::vector<int>().swap(stencil_min_);
@@ -1531,10 +1558,17 @@ std::size_t KSpacePPPM::memory_bytes() const
                      green_.capacity() + ik_coef_.capacity() + virial_coef_.capacity() + theta_.capacity() +
                      grid_send_.capacity() + grid_recv_.capacity() + grid_self_.capacity()) *
                         sizeof(double) +
-                    (work_.capacity() + spectrum_.capacity()) * sizeof(std::complex<double>) +
+                    (work_.capacity() + density_.capacity() + spectrum_.capacity()) * sizeof(std::complex<double>) +
                     (base_.capacity() + stencil_min_.capacity()) * sizeof(int);
+    b += rows_.capacity() * sizeof(LocalInt);
     b += owned_.capacity() * sizeof(double);
+    for (const auto* plan : {&mesh_rev_, &mesh_fwd_})
+    {
+        b += (plan->sends.capacity() + plan->recvs.capacity() + plan->self_src.capacity() + plan->self_dst.capacity()) *
+             sizeof(GridMsg);
+    }
 #ifdef ATV_HAS_MPI
+    b += grid_reqs_.capacity() * sizeof(MPI_Request);
     if (fft_)
         b += fft_->memory_bytes();
 #endif

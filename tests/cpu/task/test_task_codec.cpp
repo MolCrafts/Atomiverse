@@ -256,6 +256,8 @@ TaskSpec make_md_spec()
                                        std::nullopt});
     entries.push_back(MDComponentEntry{ZeroMomentumParams{71}, std::nullopt});
     entries.push_back(MDComponentEntry{KSpacePppmParams{0.27, 1.1, 5, {24, 32, 40}}, std::nullopt});
+    entries.push_back(MDComponentEntry{KSpacePppmParams{0.27, 1.1, 5, {24, 32, 40}, 0.125}, std::nullopt});
+    entries.push_back(MDComponentEntry{KSpacePppmParams{0.27, 1.1, 5, {}, 0.0}, std::nullopt});
     // The driver's capture budget exceeds 2^32 so a narrowed wire field
     // cannot roundtrip either.
     return TaskSpec(MDTask{std::move(entries), 7,
@@ -571,7 +573,7 @@ TEST(TaskCodec, UnpackResultRejectsTruncation)
 
 TEST(TaskCodec, PackRejectsStaggeredPppmWithoutChangingOrdinaryWire)
 {
-    const KSpacePppmParams mesh{0.32, 2.0, 5, {16, 18, 20}, true};
+    const KSpacePppmParams mesh{0.32, 2.0, 5, {16, 18, 20}, std::nullopt, true};
     EXPECT_NE(mesh, (KSpacePppmParams{0.32, 2.0, 5, {16, 18, 20}}));
     const TaskSpec spec(MDTask{{MDComponentEntry{mesh, std::nullopt}}, 1});
     EXPECT_THROW(pack(spec), std::invalid_argument);

@@ -62,6 +62,30 @@ Frame diatomic(int number, double bond, int count)
     return frame;
 }
 
+/// OH radical hydrogen bonded to a water, followed by waters 3.7 Å apart.
+Frame hydrated_oh(int count)
+{
+    Frame frame(2 + 3 * count);
+    frame.box = cpu::Box::cubic(20.0 + 3.7 * count);
+    const auto atom = [&](int i, int number, double x, double y, double z) {
+        frame.span(kAtom_atomic_number)[i] = number;
+        frame.span(kAtom_mass)[i] = number == 8 ? 16 : 1;
+        frame.span(kAtom_x)[i] = x;
+        frame.span(kAtom_y)[i] = y;
+        frame.span(kAtom_z)[i] = z;
+    };
+    atom(0, 8, 0, 0, 0);
+    atom(1, 1, 0.88, 0.36, 0.20);
+    for (int j = 0; j < count; ++j)
+    {
+        const double dx = 3.7 * j;
+        atom(2 + 3 * j, 8, 2.66 + dx, 0.69, 0.41);
+        atom(3 + 3 * j, 1, 3.03 + dx, 1.55, 0.63);
+        atom(4 + 3 * j, 1, 3.20 + dx, 0.03, 0.85);
+    }
+    return frame;
+}
+
 Frame oxygen(int count) { return diatomic(8, 1.207, count); } ///< triplet
 Frame stretched_oxygen(int count)
 {
@@ -264,6 +288,20 @@ ATV_CALL("rhf-polarizability", waters, 22, {
     auto hf = solved(rhf(), frame);
     return magnitude(Polarizability{hf}.run());
 });
+// atv_perf run --case scf.uhf-polarizability-cpu --size 1 --threads 1
+// OH·H2O (5 atoms, 73 spherical AOs), aug-cc-pVDZ, MINAO, 12 DIIS vectors.
+// AMD EPYC 9655, best of five on one thread: native 1.44427 s, public Python 1.40565 s,
+// PySCF 2.15.1 UHF + ucphf.solve with residual refinement 38.9127 s.
+ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
+    const int up = 5 + 5 * ((frame.nlocal() - 2) / 3);
+    UHF hf(BasisSet::AugCcPVDZ, up, up - 1, 0, 1e-11, 300);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_diis(12, 1);
+    hf.set_convergence(1e-11, 1e-8);
+    hf.set_max_memory_mb(4000);
+    hf.calc_energy(frame);
+    return magnitude(Polarizability{hf}.run());
+});
 
 // Density functionals
 ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
@@ -272,6 +310,26 @@ ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
 ATV_CALL("rks-optb88", waters, 16, { return energy(rks(XCType::OptB88VdW), frame); });
 ATV_CALL("rks-wb97m", waters, 4, { return energy(rks(XCType::WB97M), frame); });
+ATV_CALL("wb97x", waters, 4, {
+    RKS ks(BasisSet::Def2SVP, XCType::WB97X);
+    ks.set_grid(GridLevel::Fine);
+    ks.set_init_guess(InitGuess::MINAO);
+    ks.set_damping(0);
+    ks.set_convergence(1e-11, 1e-8);
+    ks.set_max_iter(200);
+    const auto result = ks.calc_forces(frame);
+    if (!ks.converged() || !std::isfinite(ks.energy()))
+        throw std::runtime_error("ωB97X did not converge");
+    for (int d = 0; d < 3; ++d)
+    {
+        double sum = 0;
+        for (int i = 0; i < frame.nlocal(); ++i)
+            sum += result.forces(i, d);
+        if (!std::isfinite(sum) || std::abs(sum) > 1e-6)
+            throw std::runtime_error("ωB97X net force exceeds 1e-6 eV/Å");
+    }
+    return ks.energy();
+});
 ATV_CALL("roks", oxygen, 16, {
     const auto [up, down] = triplet(frame);
     return energy(ready(ROKS{BasisSet::STO3G, up, down, XCType::PBE}), frame);
@@ -473,9 +531,24 @@ ATV_CALL("counterpoise", waters, 8, {
     auto hf = rhf();
     return Counterpoise{}.run(frame, hf).e_int_cp;
 });
+// atv_perf run --case scf.cpcm-cpu --threads 1, four waters (12 atoms), RHF/STO-3G.
+// AMD EPYC 9655, best of five, native 0.229225 s, Python 0.229868 s, PySCF 2.15.1 PCM 5.15109 s.
 ATV_CALL("cpcm", waters, 4, {
     WithSolvent hf{rhf(), SolventModel::CPCM, 78.3553};
     return hf.calc_energy(frame).energy_ha;
+});
+// atv_perf run --case scf.cpcm-uhf-cpu --threads 1, triplet O2 + three waters (11 atoms), UHF/STO-3G.
+// AMD EPYC 9655, best of five, native 0.795161 s, Python 0.625921 s, PySCF 2.15.1 PCM 60.2427 s.
+ATV_CALL("cpcm-uhf", oxygen, 3, {
+    const auto [up, down] = triplet(frame);
+    WithSolvent hf{UHF{BasisSet::STO3G, up, down, 0, 1e-11, 200}, SolventModel::CPCM, 78.4};
+    hf.mf().set_convergence(1e-11, 1e-9);
+    hf.mf().set_damping(0);
+    hf.mf().set_diis(8, 1);
+    const auto result = hf.calc_energy(frame);
+    if (!result.converged)
+        throw std::runtime_error("UHF in C-PCM did not converge");
+    return result.energy_ha;
 });
 ATV_CALL("esp-charges", waters, 8, {
     const auto hf = solved(rhf(), frame);

@@ -23,11 +23,13 @@ _BOX = (32, 36, 40)
 _PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/pppm_stagger.npy")
 
 
-def _driver(order, mesh=_MESH, *, staggered=True):
+def _driver(order, mesh=_MESH, *, staggered=True, charge_threshold=None):
     driver = atv.Evaluate(device="cpu", units="metal")
     driver.set_neighbor(atv.neighbor.NeighborList(10.0, 1.0))
     driver.set_evaluator(atv.longrange.CoulLong(0.32, 10.0))
-    driver.set_evaluator(atv.longrange.KSpacePPPM(0.32, order=order, mesh=mesh, staggered=staggered))
+    driver.set_evaluator(
+        atv.longrange.KSpacePPPM(0.32, order=order, mesh=mesh, staggered=staggered, charge_threshold=charge_threshold)
+    )
     return driver
 
 
@@ -80,6 +82,18 @@ def test_staggered_is_explicit_and_read_only():
     for p in (2, 8):
         with pytest.raises(ValueError, match="order"):
             cls(0.32, order=p, staggered=True)
+
+
+def test_run_staggered_charge_subset():
+    # Insert a site exactly at the threshold into pin 0. It is outside every
+    # real cutoff and both grids, so only the Ewald self and background
+    # energies change. The staggered virial omits the background.
+    q = 0.125
+    positions = [(6.99999, 2, 4.3), (16, 18, 20), (18.9, 5.5, 7.7), (1.1, 22.3, 19.4), (28.8, 32.1, 25.6)]
+    actual = _evaluate(_driver(5, charge_threshold=-q), positions, [1, q, -1, 0.75, -0.75])
+    expected = np.insert(_PINS[0], 4, [0.0] * 3)
+    expected[0] -= 14.399645478487878 * q**2 * (0.32 / np.sqrt(np.pi) + np.pi / (2 * 0.32**2 * np.prod(_BOX)))
+    np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0)
 
 
 def test_run_odd_mesh_symmetry():

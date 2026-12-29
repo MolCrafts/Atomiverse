@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -255,7 +256,8 @@ TEST(KSpacePPPM, LaunchForcesMatchFiniteDifferenceEnergy)
 TEST(KSpacePPPM, LaunchHonoursForceAndStressRequestsIndependently)
 {
     lr_test::expect_force_and_stress_requests_independent(cpu::KSpacePPPM{0.5, 0.7, 6});
-    lr_test::expect_force_and_stress_requests_independent(cpu::KSpacePPPM{0.5, 0.7, 6, std::nullopt, true});
+    lr_test::expect_force_and_stress_requests_independent(
+        cpu::KSpacePPPM{0.5, 0.7, 6, std::nullopt, std::nullopt, true});
 }
 
 TEST(KSpacePPPM, LaunchVirialTraceIsNegativeAffineEnergyDerivative)
@@ -273,7 +275,7 @@ TEST(KSpacePPPM, LaunchIsBitReproduciblePerThreadCount)
     lr_test::expect_launch_bit_reproducible_per_thread_count(
         [] { return cpu::KSpacePPPM(0.35, /*grid_spacing=*/0.47, /*order=*/5); });
     lr_test::expect_launch_bit_reproducible_per_thread_count(
-        [] { return cpu::KSpacePPPM(0.35, 0.47, 5, std::nullopt, true); });
+        [] { return cpu::KSpacePPPM(0.35, 0.47, 5, std::nullopt, std::nullopt, true); });
 }
 #endif
 
@@ -400,7 +402,7 @@ TEST(KSpacePPPM, ConstructorRejectsUnsupportedStaggeredOrder)
 {
     EXPECT_FALSE(cpu::KSpacePPPM(0.32, 2.0, 8).staggered());
     for (int order : {2, 8})
-        EXPECT_THROW(cpu::KSpacePPPM(0.32, 2.0, order, std::nullopt, true), std::invalid_argument);
+        EXPECT_THROW(cpu::KSpacePPPM(0.32, 2.0, order, std::nullopt, std::nullopt, true), std::invalid_argument);
 }
 
 TEST(KSpacePPPM, LaunchAveragesStaggeredMeshesAfterMove)
@@ -413,7 +415,7 @@ TEST(KSpacePPPM, LaunchAveragesStaggeredMeshesAfterMove)
     frame.box = cpu::Box::cubic(28);
     cpu::Context ctx;
     ctx.units = units::from_style(units::Style::metal);
-    cpu::KSpacePPPM original(0.32, 2.0, 5, std::nullopt, true);
+    cpu::KSpacePPPM original(0.32, 2.0, 5, std::nullopt, std::nullopt, true);
     original.build({ctx, frame});
     cpu::KSpacePPPM mesh(std::move(original));
     ASSERT_TRUE(mesh.staggered());
@@ -444,7 +446,7 @@ TEST(KSpacePPPM, LaunchRejectsTiltAfterStaggeredSetup)
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(30);
     cpu::Context ctx;
-    cpu::KSpacePPPM mesh(0.32, {15, 15, 15}, 5, std::nullopt, true);
+    cpu::KSpacePPPM mesh(0.32, {15, 15, 15}, 5, std::nullopt, std::nullopt, true);
     mesh.build({ctx, frame});
     auto cell = frame.box.cell();
     cell(0, 1) = 1.0;
@@ -458,7 +460,7 @@ TEST(KSpacePPPM, BuildRejectsOpenStaggeredCell)
     cpu::Frame frame(2);
     frame.box = cpu::Box(Mat3::diagonal(30, 30, 30), {true, true, false});
     cpu::Context ctx;
-    cpu::KSpacePPPM mesh(0.32, 2.0, 5, std::nullopt, true);
+    cpu::KSpacePPPM mesh(0.32, 2.0, 5, std::nullopt, std::nullopt, true);
     EXPECT_THROW(mesh.build({ctx, frame}), std::invalid_argument);
 }
 
@@ -468,7 +470,58 @@ TEST(KSpacePPPM, BuildRejectsDistributedStaggeredMeshBeforeExchange)
     NonuniformCuts run;
     run.dd.cuts[0] = {0.0, 0.5, 1.0};
     auto frame = make_rocksalt(2.8, 2);
-    cpu::KSpacePPPM mesh(0.32, 2.0, 5, std::nullopt, true);
+    cpu::KSpacePPPM mesh(0.32, 2.0, 5, std::nullopt, std::nullopt, true);
     EXPECT_THROW(mesh.build({run.ctx, frame}), std::invalid_argument);
 }
 #endif
+
+TEST(KSpacePPPM, ConstructorRejectsNonfiniteChargeThreshold)
+{
+    EXPECT_THROW(cpu::KSpacePPPM(0.9, 1.0, 5, std::nullopt, std::numeric_limits<double>::infinity()),
+                 std::invalid_argument);
+    EXPECT_THROW(cpu::KSpacePPPM(0.9, {16, 16, 16}, 5, std::nullopt, std::numeric_limits<double>::quiet_NaN()),
+                 std::invalid_argument);
+}
+
+TEST(KSpacePPPM, LaunchRefreshesSelectionAndCorrectionsAfterMove)
+{
+    auto frame = ATV::test::make_rocksalt(2.82, 2);
+    frame.span(kAtom_x)[3] += 0.25;
+    cpu::Context runtime;
+    cpu::KSpacePPPM initial(0.9, 0.5, 6, std::nullopt, -0.125);
+    initial.build({runtime, frame});
+    const auto bytes = initial.memory_bytes();
+    cpu::KSpacePPPM solver(std::move(initial));
+    EXPECT_EQ(solver.charge_threshold(), 0.125);
+    EXPECT_EQ(solver.memory_bytes(), bytes);
+    for (int step : {0, 1, 2})
+    {
+        zero_force_energy_stress(frame);
+        auto q = frame.span(kAtom_charge);
+        std::fill_n(q.data(), frame.nlocal(), 0.0);
+        q[0] = 0.125;
+        q[2] = -0.0625;
+        if (step == 1)
+        {
+            q[3] = 1;
+            q[7] = -1;
+        }
+        frame.span(kAtom_fx)[0] = 2;
+        solver.launch({runtime, frame, 0, step, true, true});
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 2);
+        if (step == 1)
+        {
+            EXPECT_GT(std::abs(frame.span(kAtom_fx)[3]), 1e-8);
+            continue;
+        }
+        // Empty mesh: only the Gaussian self term and neutralizing background
+        // remain. Only the latter depends on the cell volume.
+        const double self = -0.9 * (0.125 * 0.125 + 0.0625 * 0.0625) / std::sqrt(units::pi);
+        const double background = -units::pi * 0.0625 * 0.0625 / (2 * 0.9 * 0.9 * frame.box.volume());
+        EXPECT_NEAR(frame.meta.get(kEnergy), self + background, 1e-14);
+        EXPECT_NEAR(frame.meta.get(kStress)[0], background, 1e-14);
+        EXPECT_EQ(frame.span(kAtom_fx)[3], 0);
+    }
+    solver.destroy({runtime, frame});
+    EXPECT_EQ(solver.memory_bytes(), 0U);
+}

@@ -94,6 +94,9 @@ class PairLJCutTip4pLong;
 namespace internal
 {
 struct Tip4pSites;
+
+/// Canonical magnitude in run charge units, shared with the task binding.
+std::optional<double> pppm_charge_threshold(std::optional<double> threshold);
 } // namespace internal
 
 /// @brief Which mesh decomposition the reciprocal solve runs on.
@@ -171,23 +174,31 @@ class KSpacePPPM : public cpu::KSpace
     /// @param fft_ranks Ranks that hold FFT pencils (rank count); unset,
     ///        every rank. Ignored on the replicated arm and when
     ///        `ATV_PPPM_BRICK=1` forces the world arm.
+    /// @param charge_threshold Finite threshold in run charge units. Assign and gather
+    ///        only |q| > |threshold|. Unset includes every site. Self and background
+    ///        corrections always use all charges.
     /// @param staggered Average two ik grids for local periodic orthorhombic point charges (orders 3–7).
     /// @throws std::invalid_argument at construction on a non-positive alpha
-    ///         or grid_spacing, an order outside [3, 12], or fft_ranks
+    ///         or grid_spacing, a nonfinite threshold, an order outside [3, 12]
+    ///         ([3, 7] when staggered), or fft_ranks
     ///         below 1; and at the first multi-rank reciprocal solve when
     ///         fft_ranks exceeds the rank count.
     explicit KSpacePPPM(double alpha, double grid_spacing = 1.0, int order = 6,
-                        std::optional<int> fft_ranks = std::nullopt, bool staggered = false);
+                        std::optional<int> fft_ranks = std::nullopt,
+                        std::optional<double> charge_threshold = std::nullopt, bool staggered = false);
     /// @brief Construct on an explicit mesh.
     /// @param alpha Ewald α (Å⁻¹), > 0.
     /// @param mesh Grid points per axis (count), each > 0; raised to sizes with
     ///        factors 2, 3 and 5 and to at least order + 1, as the spacing rule
     ///        does. The mesh does not follow the cell.
-    /// @param order, fft_ranks, staggered As for the spacing constructor.
+    /// @param order Assignment order as for the spacing constructor.
+    /// @param fft_ranks FFT group size as for the spacing constructor.
+    /// @param charge_threshold Mesh selection threshold in run charge units.
+    /// @param staggered Average two grids as for the spacing constructor.
     /// @throws std::invalid_argument as the spacing constructor, and on a
     ///         non-positive mesh entry.
     KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6, std::optional<int> fft_ranks = std::nullopt,
-               bool staggered = false);
+               std::optional<double> charge_threshold = std::nullopt, bool staggered = false);
     /// @brief Assign and gather charges at implicit TIP4P sites.
     /// @param pair Real evaluator supplying geometry and inverse splitting length by value.
     /// @param mesh Periodic grid dimensions in points.
@@ -206,14 +217,23 @@ class KSpacePPPM : public cpu::KSpace
     /// `longrange::pppm_from_accuracy` decides; the same request gives the
     /// same solver on `cuda::KSpacePPPM`. Read the chosen α back from
     /// `long_range_contract().alpha` for the real-space `CoulLong`.
+    /// @param req Accuracy request with moments of all charges.
+    /// @param fft_ranks Optional FFT group size.
+    /// @param charge_threshold Mesh selection threshold in run charge units.
+    /// @return Solver with a fixed mesh.
     /// @throws std::invalid_argument / std::runtime_error from
     ///         `pppm_from_accuracy`.
     static KSpacePPPM from_accuracy(const longrange::PppmAccuracyRequest& req,
-                                    std::optional<int> fft_ranks = std::nullopt)
+                                    std::optional<int> fft_ranks = std::nullopt,
+                                    std::optional<double> charge_threshold = std::nullopt)
     {
         const auto r = longrange::pppm_from_accuracy(req);
-        return KSpacePPPM(r.alpha, {r.mesh[0], r.mesh[1], r.mesh[2]}, r.order, fft_ranks);
+        return KSpacePPPM(r.alpha, {r.mesh[0], r.mesh[1], r.mesh[2]}, r.order, fft_ranks, charge_threshold);
     }
+
+    /// @brief Lower bound for the magnitude of an assigned charge (exclusive).
+    /// @return Magnitude in run charge units, or no value for dense assignment.
+    [[nodiscard]] std::optional<double> charge_threshold() const noexcept { return charge_threshold_; }
 
     /// @brief Whether two interlaced grids are used.
     /// @return True for staggered ik differentiation.
@@ -299,22 +319,22 @@ class KSpacePPPM : public cpu::KSpace
     /// drift distance (and dropping the grid plans) only when the mesh, the
     /// processor grid or the neighbor skin changed — the same on every rank.
     void partition_for_decomposition_(const int (&coords)[3], const int (&dims)[3], double skin, const Mat3& inv_cell);
-    /// @brief Stencil start and θ of every owned atom (centred stencil).
-    void fill_stencils_(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n_local,
+    /// @brief Stencil start and θ of each selected atom (centred stencil).
+    void fill_stencils_(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n_sites,
                         const Mat3& inv_cell, double offset);
     void stagger_modes_();
     /// @brief Image-map every atom's stencil into the contiguous brick.
     /// @return Empty, or the error for an atom that drifted beyond the ghost
     ///         range; the caller agrees on it across ranks before throwing.
-    std::string map_stencils_(int n_local);
+    std::string map_stencils_(int n_sites);
     /// Spread the charges of the owned atoms on the periodic full mesh.
-    void spread_full_mesh_(const StorageReal* q, int n_local);
+    void spread_full_mesh_(const StorageReal* q, int n_sites);
     /// Transform the full mesh, add the virial to @p stress and leave the
     /// three fields in `field_full_` when forces are requested.
     /// @return Mode sum of the energy, without the k_e / 2V prefactor.
     double solve_full_mesh_(const LaunchContext& ctx, double vol, double (&stress)[6]);
     /// Add the forces of the three full-mesh fields to @p f.
-    void interpolate_full_mesh_(const StorageReal* q, int n_local, double coulomb,
+    void interpolate_full_mesh_(const StorageReal* q, int n_sites, double coulomb,
                                 const std::array<AccReal*, 3>& f) const;
 #ifdef ATV_HAS_MPI
     /// @brief Build the two mesh-ghost plans against the Allgathered owned
@@ -339,6 +359,7 @@ class KSpacePPPM : public cpu::KSpace
     int order_;
     bool staggered_;
     std::optional<int> fft_ranks_requested_; ///< Unset: every rank.
+    std::optional<double> charge_threshold_;
     /// Explicit mesh; zeros = derive from spacing_.
     int fixed_K_[3] = {0, 0, 0};
 
@@ -421,6 +442,9 @@ class KSpacePPPM : public cpu::KSpace
     bool mesh_plans_ready_ = false;
 
     int atom_capacity_ = 0;
+    // Stencil arrays use compact indices. Frame columns use the original row.
+    std::vector<LocalInt> rows_;
+    [[nodiscard]] LocalInt atom_row_(int i) const noexcept { return charge_threshold_ ? rows_[i] : i; }
     /// Per-atom first stencil point nx + nlower (3·capacity), nx from the
     /// position wrapped into the cell, so in [nlower, K + nlower].
     std::vector<int> base_;

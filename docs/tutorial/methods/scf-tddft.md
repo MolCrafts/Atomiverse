@@ -20,7 +20,7 @@ Parameters are constructor arguments and `set_*` functions of the SCF object
 closed-shell H₂/STO-3G (B3LYP TDA and RPA, PBE RPA) and triplet O₂/STO-3G
 (UKS-LSDA RPA, SF-RPA, SF-TDA).
 
-Record of the comparison with the reference program: [`regressions/scf/tddft/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft).
+Historical comparison for spin-conserving response in [`regressions/scf/tddft/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft).
 
 ## Common setup
 
@@ -33,7 +33,7 @@ $$
 \begin{pmatrix} \mathbf{A} & \mathbf{B} \\ \mathbf{B}^* & \mathbf{A}^* \end{pmatrix}
 \begin{pmatrix} \mathbf{X} \\ \mathbf{Y} \end{pmatrix}
 = \omega
-\begin{pmatrix} \mathbf{X} \\ \mathbf{Y} \end{pmatrix}.
+\begin{pmatrix} \mathbf{X} \\ -\mathbf{Y} \end{pmatrix}.
 $$
 
 The Tamm–Dancoff approximation drops **B** and solves
@@ -78,7 +78,8 @@ CAM-B3LYP; `TDDFT` rejects range-separated exchange with `ValueError`.
   `max_iter = 100`.
 - **O₂** (triplet, \(2S=2\)): O(0,0,0), O(0,0,1.2075) Å, Z=8, cubic box
   20 Å; \((n_\alpha, n_\beta) = (9, 7)\). UHF/UKS on O₂ has multiple SCF
-  minima, so the O₂ sections start from a restricted open-shell density
+  minima. The spin-flip examples use MINAO. An alternative starting point
+  is a restricted open-shell density
   (same pattern as [ump2-o2-sto3g](scf-mp2.md#ump2-o2-sto3g)):
 
 ```cpp
@@ -103,7 +104,7 @@ Atomiverse needs a CPU build with `-DATV_BUILD_HF=ON`.
 
 ### Oracle
 
-PySCF **2.14.0**; see [External References](../appendix-pyscf-oracle.md). Common settings: STO-3G,
+For the spin-conserving cases, see PySCF **2.14.0** in [External References](../appendix-pyscf-oracle.md). Common settings: STO-3G,
 Cartesian (`cart=True`; no \(d\) shells, so cart/sph is a no-op), SCF
 `conv_tol=1e-12`, Ha→eV 27.211386245988 (CODATA ≡ `units::kHartreeInEv`).
 Ground-state energies are compared at \(1\times 10^{-4}\) Ha and oscillator
@@ -159,6 +160,32 @@ quadratic storage per thread and cubic diagonalization cost. The orbital
 integral transform still uses the full reference. Selecting every pair
 uses the ordinary `solve` path.
 
+### Isolated UKS forces
+
+For an isolated root \(I\), [`calc_forces(frame, state=I)`](../../user-guide/python.md#total-forces-on-an-excited-radical)
+returns \(-\nabla_R(E_{\rm UKS}+\omega_I)\). The calculation follows
+Furche and Ahlrichs, *J. Chem. Phys.* **117**, 7433 (2002). With orbital
+gaps \(D\) and \(H=A+B\), pure LSDA has \(A-B=D\). Diagonalizing
+\(D^{1/2} H D^{1/2}=U\Omega^2U^T\) gives both amplitudes, normalized
+so that \((X+Y)^T(X-Y)=1\) over both spins. The orbital adjoint for
+right hand side \(-b\) is \(-D^{1/2}U\Omega^{-2}U^TD^{1/2}b\).
+Applying these factors takes quadratic work in the number of singles
+after the cubic diagonalization.
+
+The XC derivative includes motion of the atom-centered grid and the
+Becke weights. The integrated energy density is \(e+v^Tr+t^T f t\),
+where \(r\) is the relaxed difference density, \(t\) the transition
+density and \(f\) the spin Hessian of \(e\). This requires third density
+derivatives of Slater exchange and VWN5 correlation.
+
+Use a direct, all-electron vacuum calculation with integer occupations,
+both spins occupied and at most 512 singles. Modified Hamiltonians,
+level shifts, noncanonical occupations, unstable modes and failed
+solves raise errors. Each adjacent root must be farther than
+\(10^{-7}\) Ha from the selected root. The spectrum alone may contain
+degeneracies. The index follows energy order at each geometry, so
+check state identity before following a root through a crossing.
+
 ### Shared limitations
 
 - Closed-shell RKS singlets and triplets include the adiabatic \(f^{xc}\) kernel.
@@ -178,8 +205,9 @@ uses the ordinary `solve` path.
   TDA requires a residual norm below 1e-9 Ha per root.
 - Custom functionals and VV10 throw. Range-separated hybrids throw except
   CAM-B3LYP with `TDA`. UKS and spin-flip response are dense-only.
-- Analytic CIS/TDA forces and NACs live on `TDA<RHF>`; no analytic gradients/NACs
-  for the hybrid, UKS or spin-flip response paths here.
+- Analytic CIS forces and derivative couplings use `TDA<RHF>`.
+  Full LSDA response has the [isolated-root force](#isolated-uks-forces).
+  Hybrid and spin-flip response do not provide these derivatives.
 - See the [excited-state roadmap](../../roadmap/excited-states.md) for backend coverage.
 
 ### References
@@ -385,132 +413,78 @@ root 0 essentially unchanged and **lowers** roots 3–4 by ~0.017 eV through
 One thread on both sides; median of 3 runs. The ATV time includes the ROKS
 warm-start.
 
-## sf-tddft-o2 — Collinear spin-flip full TDDFT (SF-RPA), O₂ UHF / STO-3G {#sf-tddft-o2}
+## Full spin-flip response of triplet O₂ {#sf-tddft-o2}
 
-`SfTDHF<UHF>{uhf}.solve(n_states)` (after `UHF::calc_energy`) solves collinear
-spin-flip full linear response (SF-TDHF / SF-RPA) on the high-spin UHF
-reference. The response space is the same Ms-decreasing singles manifold as
-SF-TDA (majority occupied → minority virtual; for \(n_\alpha\ge n_\beta\)):
+The [oxygen example](../../api/electronic.md#spin-conserving-uhf-excitations)
+uses collinear UHF with integer occupations. After ordinary UHF
+convergence the physical Fock matrix is diagonalized separately within
+each occupied and virtual spin subspace. This preserves the density and
+removes the effect of mixing on the orbital gaps, even for an empty spin
+channel.
 
-\[
-\{i_\alpha \to a_\beta\},\qquad
-n_{\mathrm{ov}} = n_\alpha^{\mathrm{occ}}\,n_\beta^{\mathrm{virt}}
-\]
+With alpha in the majority,
+the forward space \(F\) contains \(i_\alpha\to a_\beta\) and the reverse
+space \(R\) contains \(j_\beta\to b_\alpha\). Interchange the spins for
+a beta majority. Alpha starts the flip on ties. The orbital counts give
+\(p=9\times3=27\) forward and \(q=7\times1=7\) reverse pairs for O₂/STO-3G.
 
-(STO-3G O₂: \(9\times 3 = 27\)). Coulomb vanishes for pure spin-flip; with the
-collinear HF kernel only exchange remains (Shao, Head-Gordon & Krylov 2003):
-
-\[
-A_{ia,jb}
-=
-\delta_{ij}\delta_{ab}
-\bigl(\varepsilon_a^\beta - \varepsilon_i^\alpha\bigr)
-- (ij|ab),
-\qquad
-B_{ia,jb}
-=
--(ib|aj),
-\]
-
-with \(i,j\) majority-occupied and \(a,b\) minority-virtual. The non-Hermitian
-RPA
+The spin-independent Coulomb vertex vanishes between opposite spins.
+Exchange in the excitation block conserves the occupied spin and the
+virtual spin separately. In chemists' notation,
 
 \[
-\begin{bmatrix}A&B\\-B&-A\end{bmatrix}
-\begin{bmatrix}X\\Y\end{bmatrix}
-=
-\omega
-\begin{bmatrix}X\\Y\end{bmatrix}
+(A_F)_{ia,kc}=\delta_{ik}\delta_{ac}(\varepsilon_a-\varepsilon_i)-(ik|ac).
 \]
 
-is solved densely (`dgeev` on the \(2n_{\mathrm{ov}}\) matrix). On this
-reference \((A-B)\) is **not** positive definite
-(\(\lambda_{\min}(A-B)\approx -0.46\) Ha), so the Hermitian Casida reduction
-used by closed-shell `TDDFT<RKS>` is undefined; complex / non-positive poles can
-appear in general open-shell SF-RPA, and the result reports the lowest
-**positive real** roots [eV] (`tda == false`, `alda == false`). Oscillator
-strengths are zero (spin-forbidden from the high-spin reference).
+Exchanging the spin labels gives \(A_R\). Exchange in the coupling block
+requires equal spins on \(i,b\) and on \(a,j\). Thus same-direction coupling
+vanishes and the surviving block \(C_{ia,jb}=-(ib|aj)\) is rectangular.
+With \(z=(X_F,Y_R)^T\), solve
 
-Scope: HF-exchange kernel only — no SF-TDDFT XC kernel, no noncollinear
-spin-flip, no UKS SF path; hard cap \(n_{\mathrm{ov}}\le 256\) (doubled space
-≤ 512, larger throws). Compared with [spin-flip-tda-o2](#spin-flip-tda-o2) on
-the same reference, the \(B\) block reorders the spectrum: the near-zero
-multiplet roots of SF-TDA are no longer the lowest positive RPA poles, so pins
-are not interchangeable between the two methods.
+\[
+H z=\omega J z,\qquad
+H=\begin{pmatrix}A_F&C\\C^T&A_R\end{pmatrix},\qquad
+J=\operatorname{diag}(I_p,-I_q).
+\]
 
-### Pins
+`SfTDHF<UHF>::solve` diagonalizes \(JH\) once. Each nonzero integral block
+uses four successive one-index contractions, at most \(O(N^5)\) work for
+\(N\) basis functions. The dense solve costs \(O((p+q)^3)\) with
+\(p\le256\). An empty reverse space needs only \(A_F\).
 
-PySCF has no SF-TDDFT of its own; the reference values rebuild \(A,B\) from PySCF
-2.14.0 UHF MOs with `ao2mo` (script in the linked record).
-\(n_{\mathrm{ov}}=27\).
+For Euclidean unit vectors keep \(z^\dagger Jz>10^{-10}\),
+\(\mathrm{Re}\,\omega>10^{-8}\) Ha and
+\(|\mathrm{Im}\,\omega|\le10^{-9}\) Ha. This excludes the zero-frequency
+spin rotation. After normalizing to unit positive metric, the residual
+at the reported real frequency must be at most \(10^{-9}\) Ha. Requesting
+more physical poles than survive raises an error. No negative frequency
+is reflected into the forward spectrum.
 
-| Quantity | Pin | Tol | Notes |
-| -------- | --: | --- | ----- |
-| \(E_{\mathrm{UHF}}\) [Ha] | −147.633946785450 | \(10^{-4}\) Ha (sanity) | \(S^2\approx 2.003411\) |
-| \(a_{\min}(A-B)\) [Ha] | −0.461612348195 | (diagnostic) | Casida Hermitian form undefined |
-| \(\omega_0\) [eV] | 4.334691644974 | \(10^{-4}\) eV | lowest positive SF-RPA root |
-| \(\omega_1\) [eV] | 7.155381562193 | \(10^{-4}\) eV | degenerate pair with \(\omega_2\) |
-| \(\omega_2\) [eV] | 7.155381562193 | \(10^{-4}\) eV | |
-| \(\omega_3\) [eV] | 8.181367981325 | \(10^{-4}\) eV | degenerate pair with \(\omega_4\) |
-| \(\omega_4\) [eV] | 8.181367981325 | \(10^{-4}\) eV | |
+## Spin-flip TDA of triplet O₂ {#spin-flip-tda-o2}
 
-SF-TDA roots on the same reference (0.045 / 1.568 / 1.568 / 3.038 / 7.849 eV)
-are **not** interchangeable with these SF-RPA poles.
+`SfTDA<UHF>::solve` diagonalizes \(A_F\) alone for \(p\le512\), keeping
+signed roots and multiplicities. The lowest root can describe a multiplet
+partner near zero or a state below the reference. For example, triplet
+H₂/STO-3G at 0.74 Å has a root at −16.503991 eV and an empty reverse space.
+Both methods use only HF exchange. The spin-diagonal position operator
+gives exactly zero Cartesian transition dipoles and oscillator strengths.
 
-### Performance
+### Reference spectra
 
-Median of 5 runs on one thread. Both sides run the ROHF warm-start, UHF and the
-dense SF \(A,B\) non-Hermitian RPA.
+PySCF 2.15.1 provides the spinor Hessian through
+`tdscf.ghf.get_ab(mf.to_ghf())`. Project its occupied–virtual pairs by
+`orbspin` without reoptimizing the orbitals. Use neutral Cartesian STO-3G,
+MINAO without symmetry breaking, no density fitting, energy tolerance
+\(10^{-11}\) Ha and gradient tolerance \(10^{-10}\). For O₂ at 1.2075 Å,
+the UHF energy is −147.633946785450 Ha. These are the first five roots
+in eV using 27.211386245988 eV/Ha.
 
-| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
-| ---- | -------------------------: | -----------------------: | ----: |
-| O₂ UHF/STO-3G SF-RPA (`sf_tddft`) | **0.0412** | **0.392** | **9.51** |
+| Method | 1 | 2 | 3 | 4 | 5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SF-TDA | 0.045147 | 1.567708 | 1.567708 | 3.038449 | 7.848628 |
+| SF-TDHF | 1.567708 | 1.567708 | 3.038449 | 6.825701 | 6.825701 |
 
-SCF and ERI cost dominates; times on such a small system are noisy.
+The complete spectra for both spin orientations include 27 and 26 roots
+respectively. The absolute tolerance is \(10^{-5}\) eV per root.
 
-## spin-flip-tda-o2 — Collinear spin-flip TDA (SF-CIS), O₂ UHF / STO-3G {#spin-flip-tda-o2}
-
-`SfTDA<UHF>{uhf}.solve(n_states)` (after `UHF::calc_energy`) solves collinear spin-flip
-Tamm–Dancoff (SF-CIS / SF-TDA) on the high-spin UHF reference: Ms-decreasing
-singles \(i_\alpha\to a_\beta\) (or \(\beta\to\alpha\) when
-\(n_\beta>n_\alpha\)), same space and exchange-only \(A\) as
-[sf-tddft-o2](#sf-tddft-o2), with no \(B\) block. Dense Hermitian solve
-\(A X = \omega X\) (`eigh` of full \(A\)), hard cap \(n_{\mathrm{ov}}\le 512\)
-(larger throws); `tda == true`, `alda == false`. Use for open-shell multiplet
-reconstruction. Root 0 may sit near zero (Ms multiplet reconstruction under mild UHF
-spin contamination) — not a spectroscopic "first excited state" without
-analysis. No SF-TDDFT XC kernel, no noncollinear SF, no UKS SF path; energies
-only.
-
-```cpp
-const cpu::scf::ExcitedStatesResult es =
-    cpu::scf::SfTDA<cpu::scf::UHF>{uhf}.solve(/*n_states=*/5);
-```
-
-### Pins
-
-PySCF has no SF-TDA of its own; the reference values rebuild \(A\) from PySCF
-2.14.0 UHF MOs with `ao2mo` (script in the linked record).
-
-| Quantity | Pin | Tol | Notes |
-| -------- | --: | --- | ----- |
-| \(E_{\mathrm{UHF}}\) [Ha] | −147.633946785450 | \(10^{-4}\) Ha (sanity) | \(S^2\approx 2.003411\) |
-| \(\omega_0\) [eV] | 0.045146996469 | \(10^{-4}\) eV | near-zero multiplet / contamination |
-| \(\omega_1\) [eV] | 1.567707515056 | \(10^{-4}\) eV | degenerate pair with \(\omega_2\) |
-| \(\omega_2\) [eV] | 1.567707515056 | \(10^{-4}\) eV | |
-| \(\omega_3\) [eV] | 3.038448959259 | \(10^{-4}\) eV | |
-| \(\omega_4\) [eV] | 7.848628442263 | \(10^{-4}\) eV | |
-
-Related: EOM-SF-CCSD on the same molecule,
-[eom-sf-ccsd-o2](scf-eom-cc.md#eom-sf-ccsd-o2).
-
-### Performance
-
-Median of 5 runs on one thread. Both sides run the ROHF warm-start, UHF and the
-dense SF-CIS \(A\).
-
-| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
-| ---- | -------------------------: | -----------------------: | ----: |
-| O₂ UHF/STO-3G SF-CIS (`sf_tda`) | **0.0326** | **0.311** | **9.56** |
-
-SCF and ERI cost dominates; times on such a small system are noisy.
+See also [spin-flip EOM-CCSD on oxygen](scf-eom-cc.md#eom-sf-ccsd-o2).
