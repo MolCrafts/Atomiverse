@@ -1,4 +1,8 @@
 /// @brief Fixed-composition MC on seven-site cells at liquid density.
+// atv_perf run --case sampling.identity-exchange-cpu --threads 1 --repeats 1 --warmup 0
+// 48,013 atoms, two warm-up trials then 100 uphill returns. Best of five alternating runs on
+// AMD EPYC 9655 with one thread each. Atomiverse 6.1433 s, OpenMM 8.6.1.dev-b399af4 CPU 22.217 s
+// using setPositions and getState(energy=True) on both the trial and the restored state.
 #include "../core/perf.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"

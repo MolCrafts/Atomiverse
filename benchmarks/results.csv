@@ -103,7 +103,7 @@ sampling.cbmc,cpu,,,,,OpenMM,,3.24,,2026-12-27
 sampling.fep,cpu,"46,656 sites",,,,OpenMM,,4.67,,2026-12-27
 sampling.fep,cuda,"46,656 sites",,,,OpenMM,,5.24,,2026-12-27
 sampling.generalized-reptation,cpu,,,,,OpenMM,,1.81,,2026-12-28
-sampling.identity-exchange,cpu,,,,,OpenMM,,1.89,,2026-12-27
+sampling.identity-exchange,cpu,"48013 atoms, 100 terminal swaps, 10 A cutoff",1,AMD EPYC 9655 96-Core Processor,6.1433,OpenMM 8.6.1.dev-b399af4,22.217,3.62,93c61f1c2,2026-12-29
 sampling.rest2,cpu,,,,,OpenMM,,1.48,,2026-12-28
 sampling.umbrella,cpu,"32,768 atoms",1,,,OpenMM,,2.39,,2026-12-27
 sampling.umbrella-rmsd,cpu,"4,096 sites",,,,OpenMM,,1.25,,2026-12-28
