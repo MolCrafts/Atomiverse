@@ -1,4 +1,10 @@
 /// @brief Both occupied operators on a retained spherical def2-SVP water chain.
+// atv_perf run --case scf.f12-pairs-cpu --variant occupied --size 6 --threads 1
+// Six waters, 144 spherical AOs, 30 occupied, zeta=1/Bohr. AMD EPYC 9655, best of five alternating
+// samples on one thread, RHF excluded. Native 5.97146 s, Python F12Pairs.run 5.38491 s,
+// PySCF 2.15.1 int2e_stg and int2e_yp (s1) with mp2f12_slow.trans 58.6457 s.
+// For the energy check only, replace inter-oxygen (1s s|1s s) with the normalized Gaussian
+// convolution in the MP2 guide. The reference plateaus for distant tight primitives.
 #include "atomiverse/cpu/scf/f12.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "water_chain.h"
@@ -16,7 +22,7 @@ ATV_PERF_CASE(s, {"scf.f12-pairs-cpu",
                   0.03,
                   1e-4})
 {
-    const int waters = s.size(4);
+    const int waters = s.size(6);
     if (waters < 1)
         throw UsageError("--size must be positive");
     auto frame = water_chain::make(waters);

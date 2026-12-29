@@ -123,6 +123,7 @@ scf.ea-adc2,cpu,102 AOs,,,,PySCF,,3.97,,2026-12-27
 scf.ee-adc2,cpu,,,,,PySCF,,1.57,,2026-12-27
 scf.eom-ip-ea-ccsd,cpu,,,,,PySCF,,1.35,,2026-12-28
 scf.esp-charges,cpu,90 atoms,,,,PySCF,,4.96,,2026-12-27
+scf.f12-pairs,cpu,"6 waters, def2-SVP, occupied pairs, zeta 1/Bohr",1,AMD EPYC 9655 96-Core Processor,5.97146,PySCF 2.15.1,58.6457,9.82,2470607fa,2026-12-29
 scf.fci,cpu,5 atoms,,,,PySCF,,3.80,,2026-12-27
 scf.fci,cuda,5 atoms,,,,PySCF,,15.91,,2026-12-27
 scf.g0w0,cpu,11 waters,,,,PySCF,,2.58,,2026-12-27

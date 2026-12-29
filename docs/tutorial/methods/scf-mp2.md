@@ -864,6 +864,19 @@ The in-memory transform stores two square matrices of
 \(n(n+1)/2\) Cartesian pairs for \(n\) Cartesian basis functions.
 Allow quartic memory and up to fifth-order work for the transformation.
 
+When comparing different RHF solves, individual entries depend on the
+choice of orbitals within nearly degenerate spaces. Compare the two
+contracted sums above for a rotation-invariant check. For tight, distant
+Gaussian densities, the dimensionless separation \(T\) can be very large.
+An independent check uses two normalized spherical Gaussian densities
+of exponents \(p,q\) separated by \(d\). With \(a=\sqrt U\),
+\(b=\sqrt{\rho}\,d\) and
+\(E_\pm=\exp(U\pm 2ab)\operatorname{erfc}(a\pm b)\), their direct
+elements for \(d>0\) are
+\(Y=(E_- - E_+)/(2d)\) and
+\(R=(E_- + E_+)/2-\zeta Y/(2\rho)\).
+Both decay with separation even for very tight core functions.
+
 For the fixed-amplitude convention see
 [the F12 formulation](https://doi.org/10.1002/jcc.21825) and
 [its implementation](https://doi.org/10.1063/1.4818753).
