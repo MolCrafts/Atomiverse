@@ -86,8 +86,8 @@ minimize.internal-coordinates,cpu,24 sites,1,,,OpenMM,,1.65,,2026-12-28
 multiscale.qeq,cpu,,,,,LAMMPS,,1.88,,2026-12-28
 multiscale.qeq,cuda,,,,,LAMMPS,,18.53,,2026-12-28
 multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
-path.periodic-dihedral-hills,cpu,"50,000 atoms, 512 to 612 hills, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.658699,OpenMM 8.6.1,4.75134,7.21,c15034c61,2026-12-29
-path.periodic-dihedral-umbrella,cpu,"50,000 atoms, 512 windows, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.753037,OpenMM 8.6.1,4.4347,5.89,c15034c61,2026-12-29
+path.periodic-dihedral-hills,cpu,"50,000 atoms, 512 to 612 hills, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.713214,OpenMM 8.6.1,4.93425,6.92,ac1c96f14,2026-12-29
+path.periodic-dihedral-umbrella,cpu,"50,000 atoms, 512 windows, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.766491,OpenMM 8.6.1,4.10893,5.36,ac1c96f14,2026-12-29
 pw.berry,cpu,,,,,Quantum ESPRESSO,,1.52,,2026-12-27
 pw.blyp-stress,cpu,,,,,Quantum ESPRESSO,,2.85,,2026-12-28
 pw.d2,cpu,,,,,Quantum ESPRESSO,,1.27,,2026-12-27

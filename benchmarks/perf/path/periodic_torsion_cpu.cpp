@@ -1,13 +1,14 @@
 /// @file benchmarks/perf/path/periodic_torsion_cpu.cpp
 /// @brief Periodic torsion windows or accumulated hills in a reduced-unit Lennard-Jones liquid.
 ///
-/// atv_perf run --case 'path.periodic-dihedral-*-cpu' --threads 1 --warmup 1 --repeats 5 --artifacts out
+/// atv_perf run --case "path.periodic-dihedral-$kind-cpu" --threads 1 --warmup 0 --repeats 1 --artifacts out
+/// Set kind to umbrella or hills. Discard one warm-up round before the five alternating rounds.
 /// 50,000 atoms, density 0.8, cutoff 2.5, skin 0.3. Repeat the same start.csv in Python with
 /// OMP_NUM_THREADS=1. Time md.run(frame, 100) after 11 steps with 512 windows or 513 steps
 /// with one deposit per step after the first (512 to 612 hills).
-/// AMD EPYC 9655, one thread, load 116–179. Best of five alternating native / Python / OpenMM 8.6.1
+/// AMD EPYC 9655, one thread, load 140–304. Best of five alternating native / Python / OpenMM 8.6.1
 /// CPU runs after warm-up (shifted CustomNonbondedForce and periodic CustomTorsionForce, explicit hills).
-/// Windows 0.753037 / 0.757549 / 4.434698 s. Hills 0.658699 / 0.657591 / 4.751340 s.
+/// Windows 0.766491 / 0.742591 / 4.108930 s. Hills 0.713214 / 0.664905 / 4.934247 s.
 #include <algorithm>
 #include <deque>
 #include <iomanip>
