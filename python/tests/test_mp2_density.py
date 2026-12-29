@@ -85,19 +85,21 @@ def _densities(case):
     first = method.calc_density(frame)
     assert first.rdm2 is None
     result = method.calc_density(frame, order=2)
-    np.testing.assert_allclose(first.rdm1, result.rdm1, atol=1e-10, rtol=0)
     assert isinstance(result, atv.scf.MP2DensityResult)
+    one, pair = result.rdm1, result.rdm2
+    np.testing.assert_allclose(first.rdm1, one, atol=1e-10, rtol=0)
     assert mf.converged()
     energy = result.energy
     assert abs(energy.e_tot - mf.energy() - energy.e_corr) < 1e-12
     assert abs(frame.meta["energy"] / 27.211386245988 - energy.e_tot) < 1e-12
     if case == "rhf":
-        scale = np.outer(_norms(), _norms())
-        d = (result.rdm1 * scale)[None]
-        g = (result.rdm2 * np.multiply.outer(scale, scale))[None]
+        norms = _norms()
+        scale = np.outer(norms, norms)
+        d = (one * scale)[None]
+        g = (pair * np.multiply.outer(scale, scale))[None]
     else:
-        assert isinstance(result.rdm1, tuple) and isinstance(result.rdm2, tuple)
-        d, g = np.asarray(result.rdm1), np.asarray(result.rdm2)
+        assert isinstance(one, tuple) and isinstance(pair, tuple)
+        d, g = np.asarray(one), np.asarray(pair)
     return np.array([energy.e_tot, energy.e_corr]), d, g
 
 

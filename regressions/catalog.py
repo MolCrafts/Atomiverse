@@ -220,7 +220,12 @@ def _mp2(frame):
 
 
 def _mp2_density(frame):
-    atv.scf.MP2(atv.scf.RHF("STO-3G", tol=1e-12)).calc_density(frame, order=2)
+    result = atv.scf.MP2(atv.scf.RHF("STO-3G", tol=1e-12)).calc_density(frame, order=2)
+    one, pair = result.rdm1, result.rdm2
+    assert np.isfinite(one).all() and np.isfinite(pair).all()
+    np.testing.assert_allclose(one, one.T, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(pair, pair.transpose(2, 3, 0, 1), atol=1e-12, rtol=0)
+    np.testing.assert_allclose(pair, pair.transpose(1, 0, 3, 2), atol=1e-12, rtol=0)
     return frame.meta["energy"]
 
 
