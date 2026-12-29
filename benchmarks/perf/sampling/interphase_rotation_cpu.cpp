@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace
 {
@@ -61,7 +62,10 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     const cpu::Frame initial(frame);
     const auto interactions = [](auto& driver) {
         driver.set_units("lj");
-        driver.set_neighbor(cpu::NeighborList<>{2.5, .3, 1, 0, true});
+        // Keep the fresh evaluation in MC row order for the same pair summation order.
+        cpu::NeighborList<> neighbors{2.5, .3};
+        neighbors.forbid_row_reordering();
+        driver.set_neighbor(std::move(neighbors));
         driver.set_evaluator(cpu::BondHarmonic{{.75}, {1.}});
         driver.set_evaluator(cpu::PairLJCut{1., .8, 2.5});
     };
