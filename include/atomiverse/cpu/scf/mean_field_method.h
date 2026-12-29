@@ -1243,6 +1243,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        of the electronic state without transport/history mutations.
     void cpmd_step_(Frame& frame, bool advance_electrons);
 
+    void clear_density_history_();
+
     // ASPC (density extrapolation across outer MD steps)
     bool use_predictor_ = false;
     int corrector_steps_ = 2;

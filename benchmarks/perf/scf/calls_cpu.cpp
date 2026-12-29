@@ -6,13 +6,14 @@
 ///     ATV_CALL(name, molecule, size, { body that returns one number })
 ///
 /// The body gets a fresh `Frame& frame` and builds its methods, so a sample is
-/// everything a user waits for. `size` counts waters 4 Å apart and is the default
+/// everything a user waits for. `size` usually counts waters 4 Å apart and is the default
 /// of --size; the molecules are the functions below. The number (an energy, an
 /// excitation, a norm) is the metric `value`, to set beside another program. It
 /// must stay the same when the axes are exchanged, which every case checks.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 #include <utility>
 #include <vector>
@@ -37,6 +38,39 @@ using cpu::Frame;
 using cpu::xc::XCType;
 
 Frame waters(int count) { return water_chain::make(count); }
+
+/// Regular fused rings, C-C 1.40 Å and outward C-H 1.08 Å.
+Frame acene(int rings)
+{
+    cpu::Frame frame(6 * rings + 6);
+    frame.box = cpu::Box::cubic(1000.);
+    int atom = 0;
+    auto add = [&](int z, double x, double y) {
+        frame.span(kAtom_atomic_number)[atom] = z;
+        frame.span(kAtom_x)[atom] = x;
+        frame.span(kAtom_y)[atom] = y;
+        frame.span(kAtom_z)[atom] = 0;
+        ++atom;
+    };
+    for (int i = 0; i <= 2 * rings; ++i)
+    {
+        const double x = .7 * std::numbers::sqrt3 * (i - rings);
+        for (int sign : {1, -1})
+        {
+            const double y = .7 * (1 + i % 2) * sign;
+            add(6, x, y);
+            if (i % 2)
+            {
+                add(1, x, y + sign * 1.08);
+            }
+            else if (i == 0 || i == 2 * rings)
+            {
+                add(1, x + std::copysign(.54 * std::numbers::sqrt3, x), y + sign * .54);
+            }
+        }
+    }
+    return frame;
+}
 
 /// Two atoms along z, 6 Å beside `count` waters.
 Frame diatomic(int number, double bond, int count)
@@ -160,8 +194,8 @@ double magnitude(const Numbers& numbers)
 /// The electrons and orbitals of one water: four of each around the gap.
 constexpr int kActive = 4;
 
-void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&),
-             void (*check)(Session&, int, double) = nullptr)
+double measure(Session& s, Frame (*molecule)(int), int size, const auto& call,
+               void (*check)(Session&, int, double) = nullptr)
 {
     const int count = s.size(size);
     if (count < 1)
@@ -170,7 +204,7 @@ void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&
     double value = 0;
     const auto run = [&] {
         Frame frame = start;
-        value = call(frame);
+        value = call(frame, false);
     };
     s.warmup(run);
     s.measure(1, "call", run);
@@ -187,14 +221,15 @@ void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&
     s.metric("value", value, "");
     if (check)
         check(s, count, value);
-    s.check_invariant("turned", call(turned) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
+    s.check_invariant("turned", call(turned, true) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
                       "the same molecules with x, y and z exchanged give the same number");
+    return value;
 }
 
 #define ATV_CALL(NAME, MOLECULE, SIZE, ...)                                                                            \
     ATV_PERF_CASE(s, {"scf." NAME "-cpu", Backend::cpu, Scope::warm_e2e, #MOLECULE, {"default"}, 0.03, 1e-4})          \
     {                                                                                                                  \
-        measure(s, MOLECULE, SIZE, [](Frame& frame)->double __VA_ARGS__);                                              \
+        measure(s, MOLECULE, SIZE, [](Frame& frame, bool)->double __VA_ARGS__);                                        \
     }                                                                                                                  \
     static_assert(true)
 
@@ -215,7 +250,7 @@ ATV_PERF_CASE(s, {"scf.hf-diis-cpu",
 {
     if (s.variant() == "default")
     {
-        measure(s, waters, 16, [](Frame& frame) {
+        measure(s, waters, 16, [](Frame& frame, bool) {
             auto hf = rhf();
             hf.set_diis(8, 1);
             return energy(std::move(hf), frame);
@@ -288,6 +323,50 @@ ATV_CALL("rhf-polarizability", waters, 22, {
     auto hf = solved(rhf(), frame);
     return magnitude(Polarizability{hf}.run());
 });
+// Neutral singlet, exact Cartesian 6-31G, MINAO and CDIIS from cycle 1.
+// atv_perf run --case scf.rhf-symmetry-cpu --size 5 --param b1u=6 --threads 1 --repeats 1
+ATV_PERF_CASE(
+    s, {"scf.rhf-symmetry-cpu", Backend::cpu, Scope::warm_e2e, "Constrained closed-shell acene energy", {"acene"}})
+{
+    const int rings = s.size(5);
+    const double requested = s.param_number("b1u", 6);
+    if (rings < 2 || requested < 0 || requested > 26. * rings + 16 || std::fmod(requested, 2) != 0)
+    {
+        throw UsageError("Use at least two fused rings and an even B1u population");
+    }
+    const int count = static_cast<int>(requested);
+    double residual = 0;
+    int cycles = 0;
+    const double energy = measure(s, acene, rings, [&](Frame& frame, bool turned) {
+        // The cyclic exchange moves z (B1u) to x (B3u).
+        const char* irrep = turned ? "B3u" : "B1u";
+        RHF h{BasisSet::Pople631G, 0, 1e-11, 200};
+        h.set_symmetry("D2h", {{irrep, count}});
+        h.set_diis(8, 1);
+        h.set_convergence(h.tol(), 1e-8);
+        h.set_max_memory_mb(4000);
+        if (s.threads() > 0)
+            h.set_threads(s.threads());
+        const auto result = h.calc_energy(frame);
+        if (!result.converged || h.irrep_populations().at(irrep) != count || !(h.diis_error() <= 1e-8))
+            throw std::runtime_error("Constrained RHF failed");
+        if (!turned)
+        {
+            cycles = result.iterations;
+            residual = h.diis_error();
+        }
+        return result.energy_ha;
+    });
+    if (rings == 5 && count == 6)
+    {
+        s.check_oracle("energy", energy, -840.9538186449136, 1e-8, 0., "Ha",
+                       "PySCF 2.15.1 D2h pentacene 6-31G RHF, ground-state B1u=6, kernel()");
+    }
+    s.metric("energy", energy, "Ha");
+    s.metric("cycles", cycles, "count");
+    s.check_invariant("residual", residual, 1e-8, "Ha", "Orthonormal density commutator");
+}
+
 // atv_perf run --case scf.uhf-polarizability-cpu --size 1 --threads 1
 // OH·H2O (5 atoms, 73 spherical AOs), aug-cc-pVDZ, MINAO, 12 DIIS vectors.
 // AMD EPYC 9655, best of five on one thread: native 1.44427 s, public Python 1.40565 s,

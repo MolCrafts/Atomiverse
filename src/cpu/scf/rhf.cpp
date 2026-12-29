@@ -35,7 +35,7 @@ void RHF::clear_symmetry()
 {
     *has_result_sp_ = false;
     stages_stale_ = true;
-    reset_history();
+    clear_density_history_();
     symmetry_.reset();
 }
 std::optional<std::string> RHF::symmetry_group() const

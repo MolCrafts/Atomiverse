@@ -376,7 +376,8 @@ It rejects absent irreps or insufficient capacity after filtering.
 with occupied columns first. The projector acts on AO coefficient vectors
 as $C C^\mathsf{T} S$ for the selected columns, so it need not be symmetric.
 By default it includes virtual orbitals. Changing or clearing the symmetry
-discards the solution and density history.
+discards the solution and density history. In C++, either operation keeps
+the ASPC settings from `set_predictor()` and starts a new sample history.
 
 Use isolated all-electron RHF with exact Coulomb and exchange and a MINAO
 or Hcore guess. Periodic cells in periodic mode, ECPs, X2C, dispersion,

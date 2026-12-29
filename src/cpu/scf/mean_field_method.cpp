@@ -825,8 +825,18 @@ void MeanFieldMethod<D>::reset_history()
 {
     aspc_alpha_.reset();
     aspc_beta_.reset();
-    has_last_density_ = false;
     use_predictor_ = false;
+    clear_density_history_();
+}
+
+template <typename D>
+void MeanFieldMethod<D>::clear_density_history_()
+{
+    has_last_density_ = false;
+    if (aspc_alpha_)
+        aspc_alpha_->reset();
+    if (aspc_beta_)
+        aspc_beta_->reset();
     // XL / CPMD state is owned by AIMD wrappers; clear any residual seed flags
     // that would warm-start a second evaluate after reset.
     xl_alpha_.reset();

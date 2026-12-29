@@ -37,10 +37,11 @@ class RHF : public MeanFieldMethod<RHF>
     [[nodiscard]] RealMatrix initial_density(const Frame& frame, RealMatrix* overlap = nullptr) const;
 
     /// @brief Resolve molecular orbitals in the specified real Abelian point group.
+    /// Clears the solution and density history while retaining ASPC settings.
     /// @param group One of C1, Cs, Ci, C2, C2h, C2v, D2, D2h.
     /// @param irrep_electrons Fixed electron counts (even, including zero). Other irreps fill by energy.
     void set_symmetry(std::string group, std::map<std::string, int> irrep_electrons = {});
-    /// @brief Disable symmetry and discard the previous solution.
+    /// @brief Disable symmetry and clear the solution and density history while retaining ASPC settings.
     void clear_symmetry();
     /// @brief Requested point group.
     /// @return Group name or no value when disabled.

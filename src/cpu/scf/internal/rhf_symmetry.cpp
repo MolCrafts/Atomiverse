@@ -640,26 +640,23 @@ void RhfSymmetry::solve(const RealMatrix& fock, RealVector& energies, RealMatrix
             --pairs;
         }
     }
+    // The determinant, labels and projectors share this column order.
+    std::ranges::sort(order_, [ascending](const Orbital& a, const Orbital& b) {
+        return a.occupied != b.occupied ? a.occupied : ascending(a, b);
+    });
     energies.resize({order_.size()});
     coefficients.resize({fock.shape(0), order_.size()});
     coefficients.fill(0);
-    size_t col = 0;
-    for (bool occupied : {true, false})
+    for (size_t col = 0; col < order_.size(); ++col)
     {
-        for (const auto& o : order_)
+        const auto& o = order_[col];
+        const auto& b = blocks_[o.block];
+        energies(col) = b.values(o.index);
+        for (size_t i = 0; i < b.basis.size(); ++i)
         {
-            if (o.occupied == occupied)
+            for (auto [row, w] : b.basis[i])
             {
-                const auto& b = blocks_[o.block];
-                energies(col) = b.values(o.index);
-                for (size_t i = 0; i < b.basis.size(); ++i)
-                {
-                    for (auto [row, w] : b.basis[i])
-                    {
-                        coefficients(row, col) += w * b.temp(i, o.index);
-                    }
-                }
-                ++col;
+                coefficients(row, col) += w * b.temp(i, o.index);
             }
         }
     }
@@ -677,47 +674,32 @@ RhfSymmetry::Counts RhfSymmetry::populations() const
 std::vector<std::string> RhfSymmetry::labels() const
 {
     std::vector<std::string> result;
-    for (bool occupied : {true, false})
-    {
-        for (const auto& o : order_)
-        {
-            if (o.occupied == occupied)
-            {
-                result.push_back(blocks_[o.block].name);
-            }
-        }
-    }
+    result.reserve(order_.size());
+    for (const auto& o : order_)
+        result.push_back(blocks_[o.block].name);
     return result;
 }
 RealMatrix RhfSymmetry::projector(const std::string& name, bool occupied_only, const RealMatrix& coefficients,
                                   const RealMatrix& overlap) const
 {
-    if (!populations().contains(name))
-    {
-        throw std::invalid_argument("Absent RHF irrep: " + name);
-    }
     RealMatrix density = xt::zeros<double>(overlap.shape());
-    size_t col = 0;
-    for (bool occupied : {true, false})
+    bool represented = false;
+    for (size_t col = 0; col < order_.size(); ++col)
     {
-        for (const auto& o : order_)
+        const auto& o = order_[col];
+        if (blocks_[o.block].name != name)
+            continue;
+        represented = true;
+        if (occupied_only && !o.occupied)
+            continue;
+        for (size_t j = 0; j < overlap.shape(0); ++j)
         {
-            if (o.occupied == occupied)
-            {
-                if ((occupied || !occupied_only) && blocks_[o.block].name == name)
-                {
-                    for (size_t j = 0; j < overlap.shape(0); ++j)
-                    {
-                        for (size_t i = 0; i < overlap.shape(0); ++i)
-                        {
-                            density(i, j) += coefficients(i, col) * coefficients(j, col);
-                        }
-                    }
-                }
-                ++col;
-            }
+            for (size_t i = 0; i < overlap.shape(0); ++i)
+                density(i, j) += coefficients(i, col) * coefficients(j, col);
         }
     }
+    if (!represented)
+        throw std::invalid_argument("Absent RHF irrep: " + name);
     return xt::linalg::dot(density, overlap);
 }
 } // namespace ATV::cpu::scf::internal
