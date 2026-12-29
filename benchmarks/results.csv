@@ -61,7 +61,6 @@ component.wall.morse,cpu,,,,,LAMMPS,,1.04,,2026-12-28
 component.wall.reflect,cpu,"46,656 atoms",,,,LAMMPS,,1.62,,2026-12-27
 gpw.bands,cpu,54 Na atoms,,,,CP2K,,1.37,,2026-12-28
 gpw.geometry,cpu,192 atoms,,,,CP2K 2026.2,,1.16,,2026-12-29
-gpw.rks,cpu,,,,,CP2K,,2.91,,2026-12-28
 gpw.rks,cuda,,,,,CP2K,,3.10,,2026-12-28
 gpw.si-kpoints,cpu,8 atoms,,,,CP2K,,1.19,,2026-12-28
 gpw.smearing,cpu,,,,,CP2K,,1.05,,2026-12-28
@@ -245,3 +244,4 @@ scf.counterpoise,cpu,"42 waters with proton transfer, 126 atoms, STO-3G",1,AMD E
 scf.rhf-ri-jk,cpu,"12 waters, RHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,8.10969,PySCF 2.15.1,21.3303,2.63,f63201924,2026-12-29
 scf.uhf-ri-jk,cpu,"10 waters and OH, UHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,14.5527,PySCF 2.15.1,31.4541,2.16,f63201924,2026-12-29
 scf.uadc3-ee,cpu,"H28+, Cartesian STO-3G, MINAO UHF + four EE roots",1,AMD EPYC 9655 96-Core Processor,3.47767,PySCF 2.15.1,22.0952,6.35,094e116ce,2026-12-29
+gpw.rks,cpu,"72 H, explicit Gaussian + GTH, PBE forces, 400 Ry",8,AMD EPYC 9655 96-Core Processor,14.3893,CP2K 2026.2,74.452,5.17,e4f77a0ed,2026-12-29

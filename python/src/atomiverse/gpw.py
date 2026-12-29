@@ -3,6 +3,10 @@
 from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "gpw")
+GaussianBasis = _cpp.GaussianBasis
+GaussianBasisSet = _cpp.GaussianBasisSet
+GthNonlocalChannel = _cpp.GthNonlocalChannel
+GthPotential = _cpp.GthPotential
 Kind = _cpp.Kind
 MonkhorstPack = _cpp.MonkhorstPack
 KPointList = _cpp.KPointList
@@ -38,9 +42,13 @@ __all__ = [
     "GapwAugmentation",
     "GapwCenter",
     "GapwKind",
+    "GaussianBasis",
+    "GaussianBasisSet",
     "GpwDft",
     "GpwResult",
     "GpwRpaResult",
+    "GthNonlocalChannel",
+    "GthPotential",
     "KPointList",
     "Kind",
     "MonkhorstPack",
