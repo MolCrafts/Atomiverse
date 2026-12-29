@@ -25,7 +25,7 @@ std::vector<double> ir_intensities(const Frame& frame, std::span<const double> n
         throw std::invalid_argument("normal_modes must have shape (3N, p)");
     if (derivative_shape[0] != rows || derivative_shape[1] != 3 || dipole_derivatives.size() != 3 * rows)
         throw std::invalid_argument("dipole_derivatives must have shape (3N, 3)");
-    if (!std::all_of(normal_modes.begin(), normal_modes.end(), [](double x) { return std::isfinite(x); }))
+    if (!std::ranges::all_of(normal_modes, [](double x) { return std::isfinite(x); }))
         throw std::invalid_argument("normal_modes must be finite");
 
     // B = D^T M^(-1/2) L. Scale the three columns of D once, leaving L in place.
@@ -54,7 +54,9 @@ std::vector<double> ir_intensities(const Frame& frame, std::span<const double> n
         nist::PI * nist::AVOGADRO * nist::E_CHARGE * nist::E_CHARGE * 1e-7 / (3.0 * nist::ATOMIC_MASS * 1000.0);
     for (std::size_t k = 0; k < modes; ++k)
     {
-        const double x = slopes[k], y = slopes[modes + k], z = slopes[2 * modes + k];
+        const double x = slopes[k];
+        const double y = slopes[modes + k];
+        const double z = slopes[2 * modes + k];
         slopes[k] = factor * (x * x + y * y + z * z);
     }
     slopes.resize(modes);

@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 
 namespace
@@ -23,7 +24,7 @@ TEST(IrIntensities, IrIntensitiesProjectsSignedOffAxisDipoles)
         frame.span(kAtom_atomic_number)[i] = 1;
         const double coefficient = i == 1 ? -2.0 : 1.0;
         d[9 * i + 2] = 0.5 * coefficient; // x motion changes the z dipole
-        modes[6 * i] = (1 - i) / std::sqrt(2.0);
+        modes[6 * static_cast<std::size_t>(i)] = (1 - i) / std::numbers::sqrt2;
         modes[6 * i + 1] = coefficient / std::sqrt(6.0);
     }
     const auto intensities = ir_intensities(frame, modes, {9, 2}, d, {9, 3});

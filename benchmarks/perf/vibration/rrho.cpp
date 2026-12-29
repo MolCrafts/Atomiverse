@@ -141,7 +141,7 @@ ATV_PERF_CASE(s, {"vibration.ir-projection-cpu", Backend::cpu, Scope::kernel, "I
 
     // Disjoint xy squares have zero charge and first moment, hence no rigid response.
     const int side = static_cast<int>(std::ceil(std::cbrt(n)));
-    std::vector<double> derivatives(9 * n);
+    std::vector<double> derivatives(3 * modes.shape()[0]);
     double squared_charge = 0;
     for (int i = 0; i + side + 1 < n; ++i)
     {
