@@ -32,7 +32,7 @@ def _solve(bo):
     return frame["atoms"]["charge"]
 
 
-@pytest.mark.parametrize("images, slope", enumerate(SLOPES))
+@pytest.mark.parametrize("images, slope", tuple(enumerate(SLOPES)))
 @pytest.mark.parametrize("lo, hi", [(0, 1), (-1, 1), (1, 0), (2, 3), (1, 1)])
 def test_charge_at_fixed_potential(images, slope, lo, hi):
     bo = atv.md.ConstPotBO(0.35)
@@ -51,7 +51,7 @@ def test_charge_at_fixed_potential(images, slope, lo, hi):
     assert bo.neutrality_residual == pytest.approx(0, rel=0, abs=1e-12)
 
 
-@pytest.mark.parametrize("images, voltage", enumerate(VOLTAGES))
+@pytest.mark.parametrize("images, voltage", tuple(enumerate(VOLTAGES)))
 def test_voltage_at_fixed_charge(images, voltage):
     bo = atv.md.ConstPotBO(0.35)
     bo.set_xy_image_range(images)
