@@ -5,6 +5,7 @@
 #include <numbers>
 
 #include "atomiverse/cpu/potentials/pair_ufm.h"
+#include "cpu/potentials/force_determinism_helpers.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 #include "cpu/potentials/special_bonds_helpers.h"
 
@@ -49,6 +50,33 @@ TEST(PairUhlenbeckFord, DeclareGhostsRequestsTypesOnlyForTable)
     EXPECT_TRUE(scalar.declare_ghosts().empty());
     EXPECT_EQ(typed.declare_ghosts().size(), 1u);
 }
+
+#ifdef _OPENMP
+TEST(PairUhlenbeckFord, BuildReservesEveryChunkBeforeFirstLaunch)
+{
+    constexpr int threads = 2;
+    constexpr int n = pt::kThreadedAtoms;
+    auto frame = pt::threaded_molecule(n, 0);
+    const auto pairs = atv_test::all_pairs_half(n);
+    ASSERT_GT(cpu::md::PairRowPartition::chunks_for(pairs.total_pairs, n, threads), threads);
+    cpu::md::ChunkForces arena;
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    ctx.md.chunk_forces = &arena;
+    PairUhlenbeckFord pair(1, 2, 30);
+
+    const int saved = omp_get_max_threads();
+    omp_set_num_threads(threads);
+    pair.build({ctx, frame});
+    const auto reserved = arena.memory_bytes();
+    const auto first = pt::evaluate_with_arena(pair, ctx, arena, frame);
+    omp_set_num_threads(saved);
+
+    EXPECT_TRUE(first.threaded);
+    EXPECT_GT(first.energy, 0);
+    EXPECT_EQ(arena.memory_bytes(), reserved);
+}
+#endif
 
 TEST(PairUhlenbeckFord, LaunchAtHalfGaussian)
 {
