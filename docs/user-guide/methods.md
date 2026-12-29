@@ -419,18 +419,29 @@ PM3, DFTB0, GFN0 and GFN1.
   shipped Slater-Koster tables for H/C/N/O. For insulating cells, see
   [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
   DFTB2 supports mio-1-1 and
-  molecular 3ob-3-1. Its implemented variants carry
-  analytic forces and analytic cell stress for closed and open shell, at Gamma
-  and on a k-mesh. Additional capabilities include two-body D3 dispersion,
+  [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
+  Choose a neutral closed shell for 3ob and use Γ at 0 K for its periodic
+  energy, charges, analytic forces and cell stress. Use mio for open
+  shells or a k mesh. Additional capabilities include two-body D3 dispersion,
   DFTB+U (forces by finite differences, no stress), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
-  through `DFTB2.td_casida(frame, n_states)`.
-  For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
+  through `DFTB2.td_casida(frame, n_states)`. For a closed-shell mio insulator,
+  call `set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))` first to
+  couple vertical transitions across the grid. Oscillator strengths and
+  dipoles are available only at Γ.
+  For [DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
-  closed-shell energy, gross charges and nuclear forces. The separate
-  mixed-set MioSketch calculation remains undamped.
+  closed-shell energy, gross charges and nuclear forces. Cluster and periodic
+  3ob calculations damp short-range H–X and H–H screening with exponent 4.0
+  by default. Call `method.set_hydrogen_damping(3.5)` to change it or
+  `method.set_hydrogen_damping(None)` to keep full third order without
+  damping. Read `method.hydrogen_damping` to check the setting. The
+  mixed-set MioSketch calculation accepts only `None`.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
+  analytic forces and an FD Hessian. For an isolated H/C/N/O radical with one
+  unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
+  [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
   The default is 0 K. The device constructor uses the same arguments.
   For GFN1, `mix_beta` controls the net atomic charge update. Neutral
@@ -573,7 +584,7 @@ serves only for exchange.
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import StringMethod
+import atomiverse as atv
 
 
 def well(x, y):
@@ -598,7 +609,7 @@ def muller_brown(frame):
     atoms["fz"] = np.zeros(1)
 
 
-path = StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
+path = atv.path.StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
 path.set_evaluator(muller_brown)
 updates = path.run(well(-0.558, 1.442), well(0.623, 0.028))
 peak = max(range(path.n_images), key=path.energy)
@@ -633,18 +644,17 @@ import molpy
 import numpy as np
 
 import atomiverse as atv
-from atomiverse.path import NEB
 
 
-def endpoint(r):
+def endpoint(r, y=0.0):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(20.0)
     atoms = molpy.Block()
     atoms.insert("tag", np.array([41, 7], dtype=np.int32))
-    atoms.insert("x", np.array([-r / 2, r / 2]))
-    atoms.insert("y", np.zeros(2))
-    atoms.insert("z", np.zeros(2))
+    atoms.insert("x", 10 + np.array([-r / 2, r / 2]))
+    atoms.insert("y", 10 + np.array([-y / 2, y / 2]))
+    atoms.insert("z", np.full(2, 10.0))
     atoms.insert("mass", np.ones(2))
     frame["atoms"] = atoms
     bonds = molpy.Block()
@@ -654,8 +664,10 @@ def endpoint(r):
     return frame
 
 
-band = NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
-band.set_evaluator(atv.potentials.bond.Class2([atv.potentials.bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+band = atv.path.NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
+bond = atv.potentials.bond
+potential = bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)])
+band.set_evaluator(potential)
 band.run(endpoint(1), max_iter=250)
 if not band.converged:
     raise RuntimeError("The band needs more iterations")
@@ -663,7 +675,85 @@ saddle = band.images[band.climbing_image]
 print(saddle.meta["energy"] - band.images[0].meta["energy"])  # 1 eV
 ```
 
+To steer the starting path away from the straight line, use the same
+bond and supply three interior Frames in path order. The band now has
+five images. Inspect the first evaluation with a budget of one iteration.
+
+```python
+interior = [endpoint(1, 0.75), endpoint(1.875, 1), endpoint(2, 1.5)]
+curved = atv.path.NEB(endpoint(2.875), interior_images=interior, spring_k=2.0, climbing=False)
+curved.set_evaluator(potential)
+curved.run(endpoint(1), max_iter=1)
+print(curved.images[2].meta["energy"])  # -0.031005859375 eV
+print(curved.images[2]["atoms"]["fx"])  # projected forces in eV/Å
+```
+
+The constructor copies the final and interior Frames. Each run starts
+from those coordinates and the supplied initial Frame. Use finite Cartesian
+positions in Å for `metal` units and a spring constant in eV/Å². Choose the
+periodic copies yourself and keep adjacent images distinct. Match tags,
+types, species, bond topology, cell and units throughout. Atom rows can
+change order because the band follows tags.
+
 The endpoints stay fixed. Each image contains the physical energy and
 **projected** forces at the last evaluated positions. Inspect `converged`
 even when `run` returns the full budget. With `climbing=False` the band
 can converge with the saddle between images, underestimating the barrier.
+
+## Locking a substrate
+
+For a fixed-cell path on one rank, put an int32 `fixed` column on
+both endpoints and every supplied interior image. Use 1 for an anchor and
+0 for a mobile atom. Keep at least one mobile atom. Omit the column everywhere to move
+all atoms. The mask locks all three coordinates together. Supply finite,
+bit-identical anchor positions, including the sign of zero. For a neighbor
+list, choose anchors that stay unchanged under periodic wrapping.
+
+In this example the first atom stays at 4 Å as the second crosses a
+quartic barrier. The string samples the saddle at its middle image.
+The six-image climbing band starts with the saddle between images.
+Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+start = molpy.Frame()
+start.meta["units_style"] = "metal"
+start.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+atoms.insert("x", np.array([4.0, 5.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("mass", np.ones(2))
+start["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+start["bonds"] = bonds
+end = start.copy()
+end["atoms"]["x"] = np.array([4.0, 7.0])
+bond = atv.potentials.bond
+term = bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)])
+
+string = atv.path.StringMethod(9, f_tol=1e-10)
+string.set_evaluator(term)
+string.run(start, end)
+band = atv.path.NEB(end, 6, spring_k=2.0, ftol=1e-10)
+band.set_evaluator(term)
+band.run(start, 250)
+assert string.converged and band.converged
+print(string.max_energy() - string.energy(0))  # 1 eV
+print(band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"])
+```
+
+The string requires matching row order and tags. NEB matches the mask
+and positions by tag and returns images in start order. Both methods
+use all atoms for energy and only mobile coordinates for path geometry.
+For the string, `f_tol` bounds each image's full perpendicular force
+norm. Inspect `image(i)` for physical reactions and `projected_force(i)`
+for the last search force. For NEB, `ftol` bounds the largest individual
+mobile atom's projected force norm. Its images report zero force on anchors.

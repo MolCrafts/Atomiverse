@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -298,6 +299,21 @@ TEST(Hessian, RunRejectsEmptyFrame)
     driver.on(ATV::vib::Phase::force).add(AccumulatingHarmonic{kSpring});
     driver.build();
     EXPECT_THROW(driver.run(frame), std::invalid_argument);
+}
+
+TEST(Hessian, RunFromCartesianRejectsInvalidCurvature)
+{
+    ATV::cpu::Frame frame(1);
+    frame.span(ATV::kAtom_atomic_number)[0] = 6;
+    ATV::cpu::vib::Hessian driver;
+    xt::xtensor<double, 2> h = xt::zeros<double>({3, 3});
+    h(0, 2) = 1;
+    EXPECT_THROW(driver.run_from_cartesian(frame, h), std::invalid_argument);
+    h(2, 0) = h(0, 2) = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(driver.run_from_cartesian(frame, h), std::invalid_argument);
+    h(2, 0) = h(0, 2) = 0;
+    h(2, 2) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(driver.run_from_cartesian(frame, h), std::invalid_argument);
 }
 
 TEST(Hessian, RunFromCartesianResolvesSoftModesBesideStiffStretch)
