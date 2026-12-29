@@ -272,6 +272,10 @@ inline constexpr MetaKey<std::int64_t> kNextTag{"next_tag", false};
 
 inline constexpr MetaKey<std::int64_t> kStep{"step", true};
 inline constexpr MetaKey<double> kEnergy{"energy", true};
+/// @brief Selected Ewald interaction [run energy], independent of system totals.
+inline constexpr MetaKey<double> kEwaldGroupEnergy{"ewald_group_energy", true};
+/// @brief Force on group A due to group B [run force], x, y, z.
+inline constexpr MetaKey<MetaF64x3> kEwaldGroupForce{"ewald_group_force", true};
 /// Molecular dipole moment [run charge × length], written by cpu::MultipoleObserver.
 inline constexpr MetaKey<MetaF64x3> kDipole{"dipole", true};
 /// Traceless Buckingham quadrupole [run charge × length²], packed xx,xy,xz,yy,yz,zz.
@@ -306,8 +310,8 @@ inline constexpr MetaKey<double> kEnergyChargingWork{"energy_charging_work", tru
 inline constexpr MetaKey<double> kEnergyElectronic{"energy_electronic", true};
 inline constexpr MetaKey<double> kKinetic{"kinetic", true};
 inline constexpr MetaKey<double> kConserved{"conserved", true};
-/// @brief Accumulated heat-bath energy of the stochastic rescaling thermostats,
-///        \(\tilde H = -\sum \Delta K\) [eV] (Bussi Eq. 15). Every `FixCSVR`
+/// @brief Accumulated heat-bath energy of velocity rescaling,
+///        \(\tilde H = -\sum \Delta K\) [run energy units]. Each `TempRescale` or `FixCSVR`
 ///        instance adds its own transfer, so several group thermostats share
 ///        one bookkeeping term and
 ///        `kConserved = kEnergy + K + kThermostatEnergy`. Persistent across

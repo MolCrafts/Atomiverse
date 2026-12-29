@@ -46,13 +46,18 @@ and ``n_imaginary`` counts them.
 
 Using a supplied Hessian
 ------------------------
-Call ``Hessian(device="cuda").run_from_cartesian(frame, hessian_ev_ang2)``
-or use the default CPU driver. Supply a finite,
-symmetric float64 NumPy array of shape (3N, 3N) in eV/Å². Order coordinates
-as x, y, z for each atom in Frame order. The driver uses standard masses
-from ``atomic_number`` and returns mass-weighted modes in columns. This
-call preserves the force plan and skips thermochemistry. Its zero
-thermochemistry fields are placeholders.
+Supply a finite, symmetric float64 NumPy array of shape (3N, 3N) in eV/Å².
+Order coordinates as x, y, z for each atom in Frame order. The driver uses
+standard masses from ``atomic_number`` and returns mass-weighted modes in
+columns. This
+call preserves the force plan. Energy and entropy fields are zero
+placeholders. Heat capacities are
+computed from the projected spectrum::
+
+    import atomiverse as atv
+
+    result = atv.vibration.Hessian().run_from_cartesian(frame, hessian_ev_ang2)
+    cv, cp = result.cv_tot, result.cp_tot  # Hartree/K per molecule at 298.15 K
 
 Finite differences require a force source
 -----------------------------------------
@@ -90,7 +95,16 @@ because a quantum oscillator cannot be brought to rest — and the
 temperature-dependent internal energy, enthalpy, entropy and Gibbs free
 energy (``u_tot``, ``h_tot``, ``s_*``, ``g_tot``, ``g_thermal``).
 
-Four constructor arguments configure it, all defaulted::
+After either Hessian call, ``result.cv_tot`` and ``result.cp_tot`` give the
+constant-volume and constant-pressure heat capacities in Hartree/K per
+molecule at the configured temperature. At 0 K both raise ``ValueError``.
+Use ``result.heat_capacities(temperature)`` for any finite positive temperature
+in kelvin without changing either property. Rotations are
+classical even at low temperature. Only strictly positive modes contribute,
+with no quasi-RRHO correction. Fixed electronic degeneracy, pressure and
+symmetry number have no effect on the capacities.
+
+Four constructor arguments configure the stored values, all defaulted::
 
     atv.vibration.Hessian(temperature=298.15,   # [K]
                pressure=1.01325,    # [bar], default metal style: 1 atm
@@ -145,9 +159,20 @@ converts internally on its way to the frequencies.)
 
 Scope
 -----
-For crystals, use ``Phonon(na, nb, nc)`` with LJCut and NeighborList.
-Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
-including translations. Pass unit reciprocal coordinates to
+For crystals, use ``Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)``.
+For finite displacements, call ``run(frame)`` with LJCut or
+``atv.potentials.StillingerWeber("Si")`` and a NeighborList covering the
+interaction cutoff before adding skin. The Si potential includes angles
+unless constructed with ``threebody=False``. The driver displaces each
+coordinate by ±0.001 Å.
+
+To supply force constants, pass a finite symmetric float64 supercell
+matrix in eV/Å² to ``run_from_cartesian(frame, hessian_ev_ang2)``.
+Order both axes by ia, ib, ic, unit atom, then xyz. Both calls derive
+masses from the unit frame's atomic numbers (Z = 1–18) and return a
+``PhononResult`` with all 3N supercell modes, including translations.
+With ``acoustic_sum_rule=True`` the driver projects translations out of
+the Cartesian matrix before mass weighting. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
 
@@ -182,6 +207,8 @@ def Hessian(
     symmetric float64 curvature in eV/Å². CPU also accepts every other bound
     force source, such as the semiempirical methods, and optional TSV and XYZ
     output paths. CUDA uses metal units. run(frame) preserves the frame and returns HessianResult.
+    Both paths provide result.cv_tot and result.cp_tot in Hartree/K per molecule at the
+    configured positive temperature. Use result.heat_capacities(temperature) to vary it.
     """
     native = backend_type(device, "Hessian", "_CudaHessian")
     if device == "cuda":

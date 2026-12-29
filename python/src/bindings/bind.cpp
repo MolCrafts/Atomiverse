@@ -35,6 +35,7 @@
 #include "atomiverse/cpu/dynamics/fix_wall_harmonic.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_morse.h"
+#include "atomiverse/cpu/dynamics/fix_wall_region.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #endif
 #ifdef ATV_HAS_KSPACE
@@ -230,6 +231,10 @@ NB_MODULE(_atomiverse, m)
 #ifdef ATV_HAS_POTENTIALS
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::AsphericalIon& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::StillingerWeber& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
@@ -239,6 +244,13 @@ NB_MODULE(_atomiverse, m)
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::PbSphere& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbN& method) {
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;
             },
@@ -393,9 +405,10 @@ NB_MODULE(_atomiverse, m)
         // including torsions that evaluate 1-4 interactions.
 #ifdef ATV_HAS_NEIGHBOR
                 // A single pass cannot amortize sorting and restoring molpy
-                // rows. OBC exposes its spatial order through radius_tags.
+                // rows. Born radii carry their spatial order in radius_tags.
                 const bool spatial = std::ranges::any_of(components, [](const ATV::cpu::Component* c) {
-                    return dynamic_cast<const ATV::cpu::GbObc1*>(c) || dynamic_cast<const ATV::cpu::GbObc2*>(c);
+                    return dynamic_cast<const ATV::cpu::GbN*>(c) || dynamic_cast<const ATV::cpu::GbObc1*>(c) ||
+                           dynamic_cast<const ATV::cpu::GbObc2*>(c);
                 });
                 for (auto* c : components)
                 {
@@ -531,6 +544,13 @@ NB_MODULE(_atomiverse, m)
         },
         nb::arg("evaluator"));
     evaluate.def(
+        "set_observer",
+        [](EvaluateHandle& self, ATV::cpu::EwaldGroupGroup& observer) {
+            self.driver.set_observer_ref(observer);
+            self.requires_charge = true;
+        },
+        nb::arg("observer"), nb::keep_alive<1, 2>());
+    evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::Ewald2D& slab) {
             self.driver.set_evaluator_ref(slab);
@@ -631,6 +651,7 @@ NB_MODULE(_atomiverse, m)
     bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
     bind_wall.operator()<ATV::cpu::md::FixWallMorse>();
+    bind_wall.operator()<ATV::cpu::md::FixWallRegion>();
 #ifdef ATV_HAS_PATH
     bind_hremd(m);
     bind_rest2(m);

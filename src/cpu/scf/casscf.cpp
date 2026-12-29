@@ -1,5 +1,5 @@
 /// @file cpu/scf/casscf.cpp
-/// @brief Closed-shell CASSCF: dense active-space CI + quasi-Newton orbital steps.
+/// @brief Restricted CASSCF: dense active-space CI + quasi-Newton orbital steps.
 ///
 /// Spin-summed RDM convention (matches the Slater–Condon energy used by FCI /
 /// CASCI in `fci.cpp`):
@@ -388,6 +388,21 @@ void internal::casscf_core_active_curvature(const CasscfIntegrals& mo, const xt:
     }
 }
 
+std::pair<int, int> CasscfCycle::active_populations(int orbitals, int electrons, int alpha, int beta)
+{
+    if (orbitals <= 0 || electrons < 0 || beta < 0 || alpha < beta)
+        throw std::invalid_argument("CASSCF: invalid ncas, nelecas or reference populations");
+    // Each inactive orbital removes one electron of each spin, preserving 2 M_S.
+    const int excess = alpha - beta;
+    if (electrons < excess || (electrons - excess) % 2 != 0)
+        throw std::invalid_argument("CASSCF: nelecas is incompatible with the reference spin projection");
+    const int down = (electrons - excess) / 2;
+    const int up = electrons - down;
+    if (down > beta || up > orbitals)
+        throw std::invalid_argument("CASSCF: nelecas exceeds the reference population or active orbital capacity");
+    return {up, down};
+}
+
 CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
                          int nelecas_in, CasscfCycle::Source source, std::span<const double> fractions)
     : ints(view), e_scf(e_scf_ha), ncas(ncas_in), nelecas(nelecas_in)
@@ -401,43 +416,20 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
         throw std::invalid_argument("casscf_energy: ERI is not materialized; "
                                     "call with compute_eri=true.");
     }
-    if (det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta))
-    {
-        throw std::invalid_argument("casscf_energy: closed-shell reference only (n_alpha must equal "
-                                    "n_beta).");
-    }
-    if (ncas <= 0)
-    {
-        throw std::invalid_argument("casscf_energy: ncas must be positive (got " + std::to_string(ncas) + ")");
-    }
-    if (nelecas < 0 || (nelecas % 2) != 0)
-    {
-        throw std::invalid_argument("casscf_energy: closed-shell CAS requires even nelecas (got " +
-                                    std::to_string(nelecas) + ")");
-    }
-
+    const int beta = det.n_electrons(Spin::beta);
+    const auto [up, down] = active_populations(ncas, nelecas, det.n_electrons(Spin::alpha), beta);
+    if (up != down && (!cache || !fractions.empty()))
+        throw std::invalid_argument("CASSCF: state averaging and NEVPT2 require a closed shell");
+    packed_residual = up != down || !fractions.empty();
     const auto& coefficients = det.coefficients(Spin::alpha);
     n_mo = static_cast<int>(coefficients.shape(1));
-    const int n_alpha = det.n_electrons(Spin::alpha);
-    n_act = nelecas / 2;
-    ncore = n_alpha - n_act;
-
-    if (n_act > ncas)
-    {
-        throw std::invalid_argument("casscf_energy: nelecas/2=" + std::to_string(n_act) +
-                                    " exceeds ncas=" + std::to_string(ncas));
-    }
-    if (ncore < 0)
-    {
-        throw std::invalid_argument("casscf_energy: ncore=" + std::to_string(ncore) +
-                                    " is negative (nelecas too large for the reference occupation)");
-    }
+    ncore = beta - down;
     if (ncas > n_mo - ncore)
     {
         throw std::invalid_argument("casscf_energy: ncas=" + std::to_string(ncas) +
                                     " exceeds n_mo - ncore=" + std::to_string(n_mo - ncore));
     }
-    ci.prepare(ncas, n_act, n_act);
+    ci.prepare(ncas, up, down);
     weights = fractions;
     if (weights.size() > ci.ground.c.size())
         throw std::invalid_argument("CASSCF: more weights than active determinants");

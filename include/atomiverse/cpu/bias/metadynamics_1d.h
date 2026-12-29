@@ -12,6 +12,8 @@
 namespace ATV::cpu::bias
 {
 
+class RmsdCV;
+
 namespace internal
 {
 struct Tuple;
@@ -27,7 +29,7 @@ class Metadynamics1D : public cpu::Bias
     /// @brief Bias a single CV in top-level, single-rank MD only.
     /// @param cv Owned collective variable.
     /// @param height Initial hill height h0 [run energy units].
-    /// @param sigma Hill width [CV unit].
+    /// @param sigma Hill width [CV unit]. For RMSD use whole tagged coordinates and a run length unit of Å.
     /// @param temperature T [K] for well-tempered factor.
     /// @param bias_factor γ ≥ 1 (well-tempered; γ=1 → non-WT constant height).
     /// @param pace Deposit one hill every this many launches (≥ 1).
@@ -48,6 +50,7 @@ class Metadynamics1D : public cpu::Bias
 
   private:
     using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&, bool);
+    const RmsdCV* rmsd_ = nullptr;
     Compact compact_ = nullptr;
     [[nodiscard]] bool requires_md_history() const override { return true; }
     void reserve_history(BigInt launches) override;

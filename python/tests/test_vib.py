@@ -285,6 +285,93 @@ def test_run_from_cartesian_owns_result_without_building_plan(ar_dimer_frame, de
     np.testing.assert_array_equal(driver.last_result().hessian, after.hessian)
 
 
+# Ideal-gas RRHO closed form evaluated with 70-digit Decimal arithmetic
+# (Python 3.12.3, CODATA-2014). For m = 1.008 amu and longitudinal springs
+# of stiffness k [eV/Å²], the bond Gram matrix has diagonal 2 and triangle
+# off-diagonals 1/2. Thus lambda = 2k or (3k/2, 3k/2, 3k). Each lambda > 0
+# adds kB*x²*exp(-x)/(1-exp(-x))², x = hbar*sqrt(lambda*e*1e20/m_kg)/(kB*T).
+@pytest.mark.parametrize(
+    "n, k, temperature, cv, cp",
+    [
+        (1, 0, 298.15, 4.750215777928533e-6, 7.917026296547554e-6),
+        (2, 4, 5, 7.917026296547554e-6, 1.1083836815166576e-5),
+        (2, 4, 298.15, 8.049982446186596e-6, 1.1216792964805618e-5),
+        (2, 4, 5000, 1.103709482014842e-5, 1.4203905338767442e-5),
+        (3, 4, 5, 9.500431555857065e-6, 1.2667242074476087e-5),
+        (3, 4, 298.15, 1.0057850045573768e-5, 1.322466056419279e-5),
+        (3, 4, 5000, 1.8860791555851354e-5, 2.2027602074470376e-5),
+        (2, -4, 298.15, 7.917026296547554e-6, 1.1083836815166576e-5),
+        (2, 0, 298.15, 7.917026296547554e-6, 1.1083836815166576e-5),
+        (2, 1e-36, 298.15, 1.1083836815166576e-5, 1.4250647333785598e-5),
+    ],
+)
+def test_heat_capacities_from_hydrogen_springs(n, k, temperature, cv, cp):
+    xyz = np.array([[0, 0, 0], [1, 0, 0], [0.5, np.sqrt(3) / 2, 0]])[:n]
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("atomic_number", np.ones(n, dtype=np.uint32))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(_BOX_A)
+    h = np.zeros((3 * n, 3 * n))
+    for i in range(n):
+        for j in range(i):
+            bond = np.zeros_like(xyz)
+            bond[i] = xyz[i] - xyz[j]  # all bonds have unit length
+            bond[j] = -bond[i]
+            h += k * np.outer(bond, bond)
+    result = atv.vibration.Hessian(temperature=temperature).run_from_cartesian(frame, h)
+    np.testing.assert_allclose((result.cv_tot, result.cp_tot), (cv, cp), rtol=1e-8, atol=0)
+    np.testing.assert_allclose(result.heat_capacities(temperature=temperature), (cv, cp), rtol=1e-8, atol=0)
+    assert result.n_imaginary == int(k < 0)
+    assert result.zpe == result.g_tot == result.s_tot == 0
+
+
+def test_heat_capacities_of_connected_springs(bonded_frame):
+    # Connect all four carbons. Zero-rest springs give every internal mode
+    # positive curvature, so at high T each contributes kB in addition to 3 kB.
+    bonds = molpy.Block()
+    bonds.insert("atomi", np.arange(3, dtype=np.uint32))
+    bonds.insert("atomj", np.arange(1, 4, dtype=np.uint32))
+    bonds.insert("type_id", np.zeros(3, dtype=np.uint32))
+    bonded_frame["bonds"] = bonds
+    bonded_frame.meta["units_style"] = "metal"
+    temperature = 298.15
+    driver = atv.vibration.Hessian(temperature=temperature)
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]))
+    result = driver.run(bonded_frame)
+    kb = (result.h_tot - result.u_tot) / temperature
+    cv, cp = result.heat_capacities(temperature)
+    assert (result.cv_tot, result.cp_tot) == (cv, cp)
+    assert cp - cv == pytest.approx(kb, rel=1e-12, abs=0)
+    hot_cv, _ = result.heat_capacities(1e9)
+    assert hot_cv == pytest.approx((3 * result.n_atoms - 3) * kb, rel=1e-10, abs=0)
+
+
+def test_heat_capacities_reuse_owned_spectrum(ar_dimer_frame):
+    driver = _lj_hessian()
+    first = driver.run(ar_dimer_frame)
+    spectrum = first.frequencies.copy()
+    capacity = first.heat_capacities(298.15)
+    assert first.heat_capacities(5)[0] < capacity[0]
+    driver.run_from_cartesian(ar_dimer_frame, -first.hessian)
+    assert (first.cv_tot, first.cp_tot) == capacity
+    assert first.heat_capacities(298.15) == capacity
+    np.testing.assert_array_equal(first.frequencies, spectrum)
+    assert first.zpe > 0
+    with pytest.raises(ValueError, match="temperature"):
+        first.heat_capacities(0)
+
+
+def test_heat_capacities_at_zero_configured_temperature(ar_dimer_frame):
+    result = Hessian(temperature=0).run_from_cartesian(ar_dimer_frame, np.zeros((6, 6)))
+    for name in ("cv_tot", "cp_tot"):
+        with pytest.raises(ValueError, match="temperature"):
+            getattr(result, name)
+
+
 @pytest.mark.parametrize("device", _DEVICES)
 def test_run_from_cartesian_rejects_invalid_input(ar_dimer_frame, device):
     driver = Hessian(device=device)
