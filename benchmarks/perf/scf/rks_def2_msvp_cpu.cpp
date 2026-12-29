@@ -18,7 +18,7 @@ ATV_PERF_CASE(s, {"scf.rks-def2-msvp-cpu",
                   0.03,
                   1e-4})
 {
-    const int waters = s.size(16);
+    const int waters = s.size(32);
     if (waters < 1)
         throw UsageError("--size must be positive");
     auto frame = water_chain::make(waters);
@@ -39,7 +39,14 @@ ATV_PERF_CASE(s, {"scf.rks-def2-msvp-cpu",
     s.measure(1, "call", [&] { energy = call(); });
     s.metric("energy", energy, "Ha");
     if (waters == 1)
+    {
         s.check_oracle("energy", energy, -76.3137755729656, 1e-8, 0, "Ha",
                        "PySCF 2.15.1 PBE/def2-mSVP, level 3, water chain monomer, Hcore guess");
+    }
+    if (waters == 32)
+    {
+        s.check_oracle("energy", energy, -2441.981330033552, 1e-8, 0, "Ha",
+                       "PySCF 2.15.1 PBE/def2-mSVP, level 3, 32 waters 4 Å apart, Hcore guess");
+    }
 }
 } // namespace
