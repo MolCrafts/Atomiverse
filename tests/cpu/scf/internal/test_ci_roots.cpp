@@ -24,6 +24,21 @@ TEST(CiRoots, DenseCiSolveOrdersExchangeSplitSpinStates)
     EXPECT_NEAR(roots.energies[3], 1.25, 1e-12);
     EXPECT_EQ(sol.energy, roots.energies.front());
     EXPECT_NEAR(sol.c(1) * sol.c(2), -.5, 1e-12);
+
+    // J - K is still the triplet when 2K is below the spin resolution window.
+    constexpr double exchange = 4e-12;
+    g(0, 1, 1, 0) = g(1, 0, 0, 1) = g(0, 1, 0, 1) = g(1, 0, 1, 0) = exchange;
+    for (int count : {1, 2})
+    {
+        const auto ground = dense_ci_solve(h, g, 0., 1, 1, nullptr, &roots, count);
+        ASSERT_EQ(roots.energies.size(), static_cast<std::size_t>(count));
+        EXPECT_EQ(roots.multiplicities, (count == 1 ? std::vector<int>{3} : std::vector<int>{3, 1}));
+        EXPECT_NEAR(ground.c(1) * ground.c(2), -.5, 1e-12);
+        EXPECT_EQ(ground.energy, roots.energies.front());
+        EXPECT_NEAR(ground.energy, 1. - exchange, 1e-14);
+        if (count == 2)
+            EXPECT_NEAR(roots.energies[1], 1. + exchange, 1e-14);
+    }
 }
 
 TEST(CiRoots, DenseCiSolveResolvesCompleteDegeneracyBeforeTruncation)
