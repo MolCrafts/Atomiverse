@@ -690,6 +690,7 @@ METHODS = [
               for i in range(3) for j in range(i, 3)], 9, 14.3996454784255, {1: (0.45, 2.4)},
     ).evaluate(frame, 0.25), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PATH", "ATV_BUILD_MD", *_PAIRS), strain="axes"),
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
+    Method("pair-born-gauss", argon, classical(4.35, lambda: atv.potentials.pair.BornGauss(85, 1.8, 0.8, 3.4, 3.6, 4.35)), _CRYSTAL, _PAIRS),
     # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.
     Method("pair-table-spline", argon, classical(4.35, lambda: atv.potentials.pair.Table(
         [1, 4.35], [-0.179225, 0], [-0.02, -0.087], 17, fprime=(-0.02, -0.02), interpolation="spline",

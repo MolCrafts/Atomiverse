@@ -124,3 +124,4 @@ md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic
 potentials.reaxff-bonds,force-fields/reaxff-corrected-bond-orders-and-bond-energy
 semiempirical.dftb2-3ob-periodic,semiempirical/γ-point-periodic-dftb2
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep
+potentials.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction
