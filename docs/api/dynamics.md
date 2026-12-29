@@ -512,17 +512,18 @@ This nonempty sequence of Frames runs from the first interior image to
 the last. The total count is `len(interior_images) + 2`. Construction
 snapshots the final Frame and any supplied interiors.
 
-Call `set_evaluator` with one `atv.potentials.bond.Harmonic` or
-`atv.potentials.bond.Class2`, then `run(initial_frame, max_iter)`.
+Append force terms with `set_evaluator`, then call `run(initial_frame, max_iter)`.
 All Frames need the same nonempty set of unique atom tags, declared units
 (including any reduced reference), cell and periodicity. Atom types and
 species must agree by tag wherever supplied, including column presence.
-Supply only bonds, with the same tag pairs, types and multiplicities.
+Bonds are optional unless a bond evaluator requires them. When present,
+their tag pairs, types and multiplicities must match across all images.
+Angles, dihedrals and impropers are unsupported.
 Rows and bond orientations may differ. The initial Frame provides the
 common state and output tag order.
 
-Choose periodic images before calling the method. Supplied Cartesian
-coordinates are used as given, without wrapping or redistributing images.
+Choose periodic images before calling the method. The band retains the
+supplied Cartesian coordinates without wrapping or redistributing images.
 Coordinates must be finite. Coincident adjacent configurations raise
 `ValueError` with their zero-based image indices.
 At an energy extremum, the tangent uses the ratio of the two energy
@@ -536,6 +537,33 @@ must be finite and bit-identical. Use one rank, a fixed cell and at least
 one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
 the tangent, spring distances, L-BFGS history and force criterion.
 Energies include every atom. Locked rows have zero projected force.
+
+- Pass a parameter object such as `atv.potentials.pair.LJCut` once for
+  the whole band. Per-image lists of parameter objects are unsupported.
+  A single harmonic or Class2 bond term supplies coefficients to all images.
+- For pair terms, call
+  `set_neighbor(atv.neighbor.NeighborList(cutoff, skin))` once. Each
+  image maintains its own list covering all pair cutoffs. The skin adds
+  a rebuild margin. Fixed sites must be invariant under wrapping.
+- Pass one callable to share it across images, or a list or tuple of
+  distinct callables of one type in image order, including both endpoints.
+  Mutable native methods that retain geometry require the per-image form.
+- Each callback receives a fresh copy of the initial Frame with the working
+  positions used for force evaluation. Write finite `meta["energy"]` and `atoms`
+  columns `fx`, `fy`, `fz` in Frame units, optionally a six-component
+  `meta["stress"]`. Preserve positions, atom identities, row order and
+  units. Write forces on every site, including anchors and endpoints.
+
+When a neighbor list rebuilds, all terms see positions wrapped into
+the periodic cell. A callable can therefore see coordinates that differ
+from the continuous positions in `band.images` by a lattice vector.
+Any `ix`, `iy`, `iz` flags in the callback Frame retain their initial
+values and cannot track this wrapping.
+
+See [callable and pair examples](../user-guide/methods.md#using-a-callable-or-a-pair-potential).
+The energy is the sum of physical terms without spring work. A callable
+adds to the total. Native terms also retain their energy breakdown.
+A failed run leaves the previous successful snapshots available.
 
 The spring constant has units of energy per squared length. Band L-BFGS
 retains `memory` curvature pairs and limits each Cartesian displacement to

@@ -40,7 +40,7 @@ triclinic cell updates require an evaluator with triclinic support.
 | ---------- | :-: | :--: | ----- |
 | Replica storage and expansion | ✓ | ✓ | Linear and identity bands preserve global tags, stop collectively and collapse to one image. CUDA replay supports harmonic bonds and graph-capturable band operations only. Analytic case in [`path/replica-storage`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-storage) |
 | NEB prescribed initial band | ✓ | ○ | [evidence](../../python/tests/test_path.py) |
-| CI-NEB | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/chain-of-states) |
+| CI-NEB | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/chain-of-states) [evidence](../../python/tests/test_path.py) |
 | Dimer | ✓ | ✓ | Cartesian rotation and reflected translation via `Dimer::run`. Signed and coupled quadratic checks in [`path/saddle-search`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/saddle-search). [evidence](../../python/tests/test_dimer.py) |
 | Growing string | ○ | ○ | Growing a path requires inserting images during optimization. |
 | Fixed-image simplified string | ✓ | ✓ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/chain-of-states) |

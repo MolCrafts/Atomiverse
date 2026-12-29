@@ -920,6 +920,32 @@ def anchored_well():
     )
 
 
+def anchored_lj():
+    x = 0.25 - np.sqrt(2 ** (1 / 3) - 1)
+    return System(
+        np.full(3, 18),
+        np.array([[0.25, 3, 4], [0.25, 5, 4], [x, 4, 4]]),
+        np.eye(3) * 8,
+        "metal",
+        columns={"fixed": np.array([1, 1, 0], dtype=np.int32)},
+    )
+
+
+def neb_lj(frame, _want):
+    end = frame.copy()
+    mobile = np.asarray(frame["atoms"]["fixed"]) == 0
+    end["atoms"]["x"] = np.asarray(frame["atoms"]["x"]) + 2 * np.sqrt(2 ** (1 / 3) - 1) * mobile
+    band = atv.path.NEB(end, 5, 2.0, climb_after=0, ftol=1e-10)
+    band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    band.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
+    band.run(frame, 5)
+    assert band.converged and band.climbing_image == 2
+    peak = band.images[band.climbing_image]
+    frame.meta["energy"] = peak.meta["energy"]
+    for key in ("fx", "fy", "fz"):
+        frame["atoms"][key] = np.asarray(peak["atoms"][key])
+
+
 def _dimer_step(frame, _want):
     # One and two isolated bonds both take an uncapped half-force step.
     search = atv.path.Dimer(dR=0.5, rot_tol=1e-12)
@@ -1117,6 +1143,7 @@ METHODS = [
     Method("dimer-fixed-axes", anchored_well, fixed_dimer, frozenset({FORCE}), ("ATV_BUILD_PATH",)),
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
+    Method("neb-lj", anchored_lj, neb_lj, frozenset({SIZE}), ("ATV_BUILD_PATH", *_PAIRS)),
     # Finite optimization maps preserve independent copies. The final forces
     # differentiate the final geometry, not the input to the map.
     Method("fletcher-reeves", chain, minimize(lambda: atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves, line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
