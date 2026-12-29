@@ -268,6 +268,52 @@ void check_omega2(double w2, int root)
 
 } // namespace
 
+void TDHFPack::Roots::pack(ExcitedStatesResult& result, int no, int nv) const
+{
+    auto& [x, y] = result.amplitudes.emplace();
+    const auto k = omega.size();
+    const std::array shape{k, static_cast<std::size_t>(no), static_cast<std::size_t>(nv)};
+    for (auto& block : x)
+        block.resize(shape);
+    for (auto& block : y)
+        block = xt::zeros<double>(shape);
+    const double sign = result.channel == ExcitationChannel::singlet ? 1.0 : -1.0;
+    // Read adjacent roots in the column-major panels while keeping a small
+    // set of destination rows hot during the occupied/virtual permutation.
+    constexpr std::size_t tile = 8;
+    for (std::size_t first = 0; first < k; first += tile)
+        for (int i = 0; i < no; ++i)
+            for (int a = 0; a < nv; ++a)
+            {
+                const int p = a * no + i;
+                for (std::size_t s = first; s < std::min(k, first + tile); ++s)
+                {
+                    x[0](s, i, a) = X(s, p) / std::numbers::sqrt2;
+                    x[1](s, i, a) = sign * x[0](s, i, a);
+                    if (!result.tda)
+                    {
+                        y[0](s, i, a) = Y(s, p) / std::numbers::sqrt2;
+                        y[1](s, i, a) = sign * y[0](s, i, a);
+                    }
+                }
+            }
+}
+
+void TDHFPack::Roots::pack(ExcitedStatesResult& result, std::array<int, 2> no, std::array<int, 2> nv) const
+{
+    auto& [x, y] = result.amplitudes.emplace();
+    int offset = 0;
+    for (std::size_t spin = 0; spin < 2; ++spin)
+    {
+        const int end = offset + no[spin] * nv[spin];
+        const std::array shape{omega.size(), static_cast<std::size_t>(no[spin]), static_cast<std::size_t>(nv[spin])};
+        const auto cols = xt::range(offset, end);
+        x[spin] = xt::reshape_view(xt::view(X, xt::all(), cols), shape);
+        y[spin] = xt::reshape_view(xt::view(Y, xt::all(), cols), shape);
+        offset = end;
+    }
+}
+
 bool TdhfResidual::converged(bool singlet, int root, int count) const
 {
     const double plus = std::sqrt(plus_squared);
@@ -946,15 +992,6 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
     out.transition_dipole_au = xt::zeros<double>({k, static_cast<std::size_t>(3)});
     for (std::size_t s = 0; s < k; ++s)
         out.energy_ev[s] = roots.omega(s) * units::kHartreeInEv;
-    if (channel == ExcitationChannel::triplet)
-        return out; // spin-forbidden from the singlet ground state
-
-    // AO dipole matrices (engine Cartesian convention; spherical bases
-    // sandwich with the pack's c2s), origin at 0 — transition moments
-    // between orthogonal states are origin-independent.
-    const double origin[3] = {0.0, 0.0, 0.0};
-    const MultipoleIntegrals mi{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
-
     // occ/virt split by occupation (f = 1 ⇔ occupied) — the same
     // convention as OrbitalHessian's composite index p = a·n_occ + i.
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);
@@ -967,6 +1004,16 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
         (f(p) > 0.0 ? occ : virt).push_back(p);
     const int no = static_cast<int>(occ.size());
     const int nv = static_cast<int>(virt.size());
+
+    roots.pack(out, no, nv);
+    if (channel == ExcitationChannel::triplet)
+        return out; // spin-forbidden from the singlet ground state
+
+    // AO dipole matrices (engine Cartesian convention; spherical bases
+    // sandwich with the pack's c2s), origin at 0 — transition moments
+    // between orthogonal states are origin-independent.
+    const double origin[3] = {0.0, 0.0, 0.0};
+    const MultipoleIntegrals mi{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
 
     RealMatrix Co = xt::zeros<double>({n_ao, static_cast<std::size_t>(no)});
     RealMatrix Cv = xt::zeros<double>({n_ao, static_cast<std::size_t>(nv)});
@@ -1810,6 +1857,7 @@ ExcitedStatesResult package_unrestricted(const internal::IntegralView& pack, con
     ExcitedStatesResult out;
     out.channel = ExcitationChannel::singlet; // no closed-shell S/T split
     out.tda = tda_flag;
+    roots.pack(out, {w.noa, w.nob}, {w.nva, w.nvb});
     out.alda = w.kernel == internal::UnrestrictedCasida::Kernel::Coulomb;
     out.energy_ev.resize(k);
     out.oscillator_strength.assign(k, 0.0);
@@ -1865,8 +1913,7 @@ ExcitedStatesResult TDA<UHF>::solve(int n_states)
         if (!std::isfinite(f))
             throw std::runtime_error("UHF-TDA: nonfinite transition strength");
     }
-    x_[0] = xt::reshape_view(xt::view(roots.X, xt::all(), xt::range(0, w.na)), {n_states, w.noa, w.nva});
-    x_[1] = xt::reshape_view(xt::view(roots.X, xt::all(), xt::range(w.na, w.nov)), {n_states, w.nob, w.nvb});
+    x_ = result.amplitudes->x;
     return result;
 }
 

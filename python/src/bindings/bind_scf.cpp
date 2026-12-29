@@ -1004,9 +1004,27 @@ void bind_scf(nb::module_& m)
     nb::enum_<ExcitationChannel>(m, "ExcitationChannel", "Closed-shell spin channel.")
         .value("singlet", ExcitationChannel::singlet)
         .value("triplet", ExcitationChannel::triplet);
+    using Amplitudes = ExcitedStatesResult::Amplitudes;
+    const auto spin_blocks = [](const ExcitedStatesResult& r, auto direction) -> nb::object {
+        if (!r.amplitudes)
+            return nb::none();
+        const auto& blocks = (*r.amplitudes).*direction;
+        const auto copy = [](const auto& block) {
+            using Array = nb::ndarray<nb::numpy, double, nb::ndim<3>>;
+            const auto& shape = block.shape();
+            return to_owned_array<Array>(std::span(block.data(), block.size()), {shape[0], shape[1], shape[2]});
+        };
+        return nb::make_tuple(copy(blocks[0]), copy(blocks[1]));
+    };
     nb::class_<ExcitedStatesResult>(m, "ExcitedStatesResult",
                                     "Excitations in ascending energy order. Array properties return "
                                     "independent float64 copies.")
+        .def_prop_ro(
+            "x", [spin_blocks](const ExcitedStatesResult& r) { return spin_blocks(r, &Amplitudes::x); },
+            "Forward (alpha, beta) arrays [root, occupied, virtual], or None. Unit X² − Y² across spins.")
+        .def_prop_ro(
+            "y", [spin_blocks](const ExcitedStatesResult& r) { return spin_blocks(r, &Amplitudes::y); },
+            "Backward arrays with the same shapes as x, zero in TDA, or None when x is absent.")
         .def_ro("channel", &ExcitedStatesResult::channel,
                 "Closed-shell spin channel. For unrestricted response, singlet "
                 "is a placeholder and does not imply spin purity.")

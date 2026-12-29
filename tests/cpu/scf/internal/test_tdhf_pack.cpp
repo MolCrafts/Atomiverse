@@ -659,3 +659,36 @@ TEST(TDHFPack, RpaRejectsNStatesOutOfRange)
     EXPECT_THROW(static_cast<void>(pack.rpa(0)), std::invalid_argument);
     EXPECT_THROW(static_cast<void>(pack.rpa(2)), std::invalid_argument);
 }
+
+TEST(TDHFPack, PackExpandsRestrictedTripletInOccupiedMajorOrder)
+{
+    TDHFPack::Roots roots;
+    roots.omega = {1., 2.};
+    roots.X = {{1., 2., 3., 4., 5., 6.}, {7., 8., 9., 10., 11., 12.}};
+    roots.Y = {{12., 11., 10., 9., 8., 7.}, {6., 5., 4., 3., 2., 1.}};
+    cpu::scf::ExcitedStatesResult result;
+    result.channel = cpu::scf::ExcitationChannel::triplet;
+    roots.pack(result, 2, 3);
+    const auto& [x, y] = result.amplitudes.value();
+    EXPECT_DOUBLE_EQ(x[0](1, 0, 2), 11. / std::sqrt(2.));
+    EXPECT_DOUBLE_EQ(x[1](0, 1, 0), -2. / std::sqrt(2.));
+    EXPECT_DOUBLE_EQ(y[0](1, 1, 1), 3. / std::sqrt(2.));
+    EXPECT_DOUBLE_EQ(y[1](0, 0, 1), -10. / std::sqrt(2.));
+}
+
+TEST(TDHFPack, PackSplitsUnrestrictedRowsWithoutRescaling)
+{
+    TDHFPack::Roots roots;
+    roots.omega = {1., 2.};
+    roots.X = {{1., 2., 3., 4., 5.}, {6., 7., 8., 9., 10.}};
+    roots.Y = {{10., 9., 8., 7., 6.}, {5., 4., 3., 2., 1.}};
+    cpu::scf::ExcitedStatesResult result;
+    roots.pack(result, {2, 1}, {1, 3});
+    const auto& [x, y] = result.amplitudes.value();
+    EXPECT_EQ(x[0](1, 1, 0), 7.);
+    EXPECT_EQ(x[1](0, 0, 2), 5.);
+    EXPECT_EQ(y[0](0, 1, 0), 9.);
+    EXPECT_EQ(y[1](1, 0, 0), 3.);
+    roots.pack(result, {1, 0}, {5, 6});
+    EXPECT_EQ(result.amplitudes->x[1].shape(), (std::array<std::size_t, 3>{2, 0, 6}));
+}
