@@ -48,3 +48,61 @@ TEST(GbN, GbnRadiusHasAnalyticIsolatedSlope)
     EXPECT_DOUBLE_EQ(value.radius, 1.41);
     EXPECT_DOUBLE_EQ(value.chain, 1.41 * 1.41 * 1.41 * 1.09511284 / 1.5);
 }
+
+TEST(GbN, LaunchRejectsInvalidParticleData)
+{
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(20);
+    frame.span(kAtom_x)[1] = 3;
+    frame.span(kAtom_tag)[1] = 1;
+    test::ListedFrame fixture(frame, 5);
+    fixture.context.units = units::from_style("real");
+    GbN gb({1.5}, {0.8});
+    gb.build({fixture.context, frame});
+    const cpu::LaunchContext ctx{fixture.context, frame, 0, 0};
+    frame.span(kAtom_type)[1] = 1;
+    EXPECT_THROW(gb.launch(ctx), std::invalid_argument);
+    frame.span(kAtom_type)[1] = 0;
+    frame.span(kAtom_charge)[1] = std::numeric_limits<StorageReal>::infinity();
+    EXPECT_THROW(gb.launch(ctx), std::invalid_argument);
+    frame.span(kAtom_charge)[1] = 0;
+    frame.span(kAtom_x)[1] = std::numeric_limits<StorageReal>::quiet_NaN();
+    EXPECT_THROW(gb.launch(ctx), std::invalid_argument);
+    frame.span(kAtom_x)[1] = 0;
+    EXPECT_THROW(gb.launch(ctx), std::invalid_argument);
+}
+
+TEST(GbN, LaunchCountsOneUnwrappedPairAndItsVirial)
+{
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(20);
+    frame.span(kAtom_x)[0] = 19;
+    frame.span(kAtom_x)[1] = 22;
+    frame.span(kAtom_tag)[1] = 1;
+    test::ListedFrame fixture(frame, 5);
+    fixture.context.units = units::from_style("real");
+    GbN gb({1.5}, {0.8});
+    gb.build({fixture.context, frame});
+    gb.launch({fixture.context, frame, 0, 0});
+    // The two neutral atoms exert equal and opposite ACE forces across
+    // the face. W_xx uses their unwrapped separation of 3 Å.
+    const auto fx = frame.span(kAtom_fx);
+    EXPECT_NE(fx[0], 0);
+    EXPECT_DOUBLE_EQ(fx[0], -fx[1]);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[0], 3 * fx[1]);
+}
+
+TEST(GbN, LaunchExcludesScreeningAtCutoff)
+{
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(20);
+    frame.span(kAtom_x)[1] = 5;
+    frame.span(kAtom_tag)[1] = 1;
+    test::ListedFrame fixture(frame, 6);
+    fixture.context.units = units::from_style("real");
+    GbN gb({1.5}, {0.8}, GbN::Mode::CutoffNonPeriodic, 5);
+    gb.build({fixture.context, frame});
+    gb.launch({fixture.context, frame, 0, 0});
+    EXPECT_DOUBLE_EQ(gb.born_radii()[0], 1.41);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
+}

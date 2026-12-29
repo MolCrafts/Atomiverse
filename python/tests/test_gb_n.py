@@ -10,6 +10,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from gb_obc_helpers import _frame
 
 GbN = atv.potentials.GbN
 # OpenMM 8.6.1.dev-b399af4 Reference GBSAGBnForce, kappa=0, dielectrics
@@ -50,3 +51,62 @@ def test_run_matches_directed_screening_and_cutoff_pins(mode, part):
         assert sorted(gb.radius_tags) == [7, 11, 42]
         assert gb.polar_energy == pytest.approx(0.0 if part == "ace" else _PINS[mode, 0, index, 0], rel=1e-8, abs=0)
         assert gb.ace_energy == pytest.approx(0.0 if part == "polar" else _PINS[mode, 1, index, 0], rel=1e-8, abs=0)
+
+
+@pytest.mark.parametrize("missing", ["charge", "type_id"])
+def test_run_requires_atom_fields(missing):
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0))
+    with pytest.raises((ValueError, RuntimeError), match=missing.split("_")[0]):
+        driver.set_evaluator(GbN([1.5], [0.8])).run(_frame(missing=missing))
+
+
+@pytest.mark.parametrize("radius", [0.9999, 2.0001])
+def test_run_checks_intrinsic_radius_in_run_lengths(radius):
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0))
+    with pytest.raises(ValueError, match="intrinsic radii"):
+        driver.set_evaluator(GbN([radius], [0.8])).run(_frame())
+
+
+@pytest.mark.parametrize("options", [{"kappa": 0.1}, {"SA": "LCPO"}])
+def test_constructor_rejects_unsupported_models(options):
+    with pytest.raises(TypeError):
+        GbN([1.5], [0.8], **options)
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_run_requires_registered_list(mode):
+    gb = GbN([1.5], [0.8], mode, 0 if mode == GbN.Mode.NoCutoff else 5)
+    with pytest.raises(RuntimeError, match="neighbor"):
+        atv.Evaluate(units="real").set_evaluator(gb).run(_frame())
+
+
+def test_run_rejects_missing_unwrapped_pair():
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0.5))
+    with pytest.raises(ValueError, match="whole solute"):
+        driver.set_evaluator(GbN([1.5], [0.8])).run(_frame(distance=17, charge=0.0))
+
+
+def test_run_rejects_cutoff_covered_only_by_skin():
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(4.5, 0.5))
+    with pytest.raises(RuntimeError, match="Verlet skin"):
+        driver.set_evaluator(GbN([1.5], [0.8], GbN.Mode.CutoffPeriodic, 5)).run(_frame())
+
+
+def test_run_refreshes_charge_and_preserves_symmetry():
+    assert GbN.Mode is atv.potentials.GbObc2.Mode
+    gb = GbN([1.5], [0.8])
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0)).set_evaluator(gb)
+    frame = _frame()
+    driver.run(frame)
+    assert gb.polar_energy < 0
+    previous = gb.born_radii
+    previous[0] = -1
+    assert gb.born_radii[0] > 0
+    frame["atoms"]["charge"][:] = 0
+    driver.run(frame)
+    assert gb.polar_energy == 0
+    assert frame.meta["energy"] == gb.ace_energy > 0
+    np.testing.assert_array_equal(frame["atoms"]["fy"], 0)
+    np.testing.assert_array_equal(frame["atoms"]["fz"], 0)
+    fx = frame["atoms"]["fx"]
+    assert fx[0] == -fx[1] != 0
