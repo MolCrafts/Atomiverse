@@ -136,7 +136,9 @@ ATV_PERF_CASE(s,
     measure(s, driver);
 }
 
-// atv_perf run --case vibration.mass-weighting-cpu --variant mixed-heavy --size 256 --steps 512 --threads 1 --warmup 1 --repeats 5 --json -
+// atv_perf run --case vibration.mass-weighting-cpu --variant mixed-heavy --size 256 --threads 1 --warmup 1 --repeats 5 --json -
+// AMD EPYC 9655, one thread, 256 sites. Best of five 256.413 us per weighting (1 min load 169.24 to 143.81).
+// Each sample used the default 512 weightings and recorded 0.131 to 0.185 s of component time.
 // One weighting includes the component's early returns during finite displacements.
 // Reference: IUPAC 2013 weights and the closed-form harmonic stretch.
 ATV_PERF_CASE(s,
