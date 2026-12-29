@@ -4,6 +4,7 @@
 ::: ATV::cpu::AngleFourier
 ::: ATV::cpu::AngleSDK
 ::: ATV::cpu::AngleTable
+::: ATV::cpu::AngleWormLikeChain
 ::: ATV::cpu::bias::ABF
 ::: ATV::cpu::AsphericalIon
 ::: ATV::cpu::bias::AngleCV
@@ -47,6 +48,8 @@
 ::: ATV::cpu::mc::MC
 ::: ATV::cpu::mc::ParallelRotationMove
 ::: ATV::cpu::mc::PolymerClosureMove
+::: ATV::cpu::mc::RigidRotateMove
+::: ATV::cpu::mc::RigidTranslateMove
 ::: ATV::cpu::mc::TransmutationMove
 ::: ATV::cpu::mc::WangLandau
 ::: ATV::cpu::mc::GeneralizedReptationMove
@@ -125,6 +128,7 @@
 ::: ATV::cpu::PairLJCutSoft
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJCutTip4pLong
+::: ATV::cpu::PairLJDipoleCut
 ::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJPirani
 ::: ATV::cpu::PairLJSmooth
@@ -158,6 +162,7 @@
 ::: ATV::cpu::path::Rpmd::set_local_pile
 ::: ATV::cpu::path::Rpmd::tau_centroid
 ::: ATV::cpu::PimInducedDipole
+::: ATV::cpu::REBO
 ::: ATV::cpu::PimInducedDipole::dipole_tags
 ::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds

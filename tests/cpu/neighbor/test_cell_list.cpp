@@ -713,6 +713,32 @@ TEST(CellList, RefreshFullRejectsMoreCentresThanActiveRows)
 
 TEST(CellList, RefreshHalfMatchesImageOracle) { expect_enumerator_matches_oracle(Enumerator::RefreshHalf); }
 
+// One forward run spans several batches and ends at the last binned atom.
+// Its alternating distances from the origin are √18 and 5, so only
+// odd rows pass the strict reach test, in their original order.
+TEST(CellList, RefreshHalfCompactsForwardRunsAtTheCutoff)
+{
+    cpu::Frame frame(40);
+    frame.box = cpu::Box(Mat3::diagonal(10., 10., 10.));
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_x)[i] = 3;
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = i % 2 ? 3 : 4;
+    }
+    frame.span(kAtom_x)[0] = 0;
+    frame.span(kAtom_z)[0] = 0;
+    cpu::CellList cells(5., 0.);
+    cells.init(frame, 5.);
+    cells.build(frame);
+    cpu::PairList pairs;
+    cells.refresh_half(frame, frame.nlocal(), pairs);
+    ASSERT_EQ(pairs.numneigh[0], 20);
+    for (int k = 0; k < 20; ++k)
+        EXPECT_EQ(pairs.neighbors[pairs.firstneigh[0] + k], 2 * k + 1);
+}
+
 #ifdef _OPENMP
 TEST(CellList, RefreshHalfMatchesImageOracleUnderAnyThreadTeam)
 {

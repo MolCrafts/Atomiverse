@@ -603,10 +603,12 @@ class MD:
         ``binned_counts``, ``density`` and ``mean_density`` in type order.
         Register each density profile instance only once per driver.
         Species density requires a local CPU driver.
-        Register FixMove with VelocityVerlet to prescribe translation or
-        rotation of one atom type. Each instance belongs to one live driver.
-        Do not combine FixMove with Langevin. Its drag and noise change
-        the prescribed velocity in the final Verlet kick.
+        Register ``FixMove(vx, vy, vz, type_id)`` for translation in run
+        length/time units or supply a point, axis and period for rotation.
+        VelocityVerlet supplies the timestep and skips driven atoms.
+        FixMove tracks unwrapped positions by tag and zeros the selected
+        forces even at setup. Register one motion per type and one driver
+        per instance. Later force writers such as Langevin are rejected.
 
         Register ``FixRecenter(("INIT", None, 0.0))`` to restore the initial x
         center of mass and set its z coordinate to zero after each drift.
@@ -782,6 +784,9 @@ class MD:
         step costs one SCF solve (forces reuse its density), so size the
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
+
+        With ``potentials.pair.LJDipoleCut``, local MD keeps ``mux, muy, muz``
+        fixed in the laboratory frame and writes ``tqx, tqy, tqz`` at each force evaluation.
 
         For implicit TIP4P water, register both ``potentials.pair.LJCutTip4pLong`` and
         ``longrange.KSpacePPPMTip4p`` with local CPU MD. Use the pair's
@@ -1066,12 +1071,14 @@ _MD_EVALUATORS = (
     _cpp.FixWallMorse,
     _cpp.FixWallRegion,
     _cpp.PairCoulSoft,
+    _cpp.PairLJDipoleCut,
     _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
     _cpp.PairLJPirani,
     _cpp.PairMieCut,
     _cpp.PairZBL,
     _cpp.PairSDK,
+    _cpp.REBO,
     _cpp.PimInducedDipole,
     _cpp.PairE3B,
     _cpp.StillingerWeber,
