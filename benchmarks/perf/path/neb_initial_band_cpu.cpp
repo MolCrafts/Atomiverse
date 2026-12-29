@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
 #include "atomiverse/cpu/replica/internal/prescribed_band.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -22,7 +23,7 @@ using namespace atv_perf;
 // With --variant relax --size 25000 --steps 20, subdivide each segment in four (17 images).
 // Time the same Python calls with ftol=1e-10 and run(start, 20), using prebuilt Frames and evaluator.
 // AMD EPYC 9655, 1 thread, 17 images of 25,000 dimers, 20 evaluations, warm Python best of three:
-// 1.181 s with full history vectors, 1.112 s with interior history vectors.
+// 1.166 s with full history vectors, 1.100 s with interior history vectors.
 // Reference is the closed-form quartic and Henkelman–Jónsson (2000) projection, with no executable timing.
 ATV_PERF_CASE(
     s, {"path.neb-initial-band-cpu", Backend::cpu, Scope::warm_e2e, "Prescribed Cartesian NEB", {"class2", "relax"}})
@@ -38,7 +39,8 @@ ATV_PERF_CASE(
     const int dimers = relax ? size : side * side * side;
     const int n = 2 * dimers;
     cpu::Frame initial(n);
-    initial.box = cpu::Box::cubic(4.0 * side);
+    // Keep even the longest dimer below half the box length for a one-cell lattice.
+    initial.box = cpu::Box::cubic(4.0 * std::max(2, side));
     for (int i = 0; i < n; ++i)
     {
         initial.span(kAtom_tag)[i] = i + 1;
