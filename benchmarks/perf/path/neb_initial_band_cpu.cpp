@@ -25,6 +25,11 @@ using namespace atv_perf;
 // AMD EPYC 9655, 1 thread, 17 images of 25,000 dimers, 20 evaluations, warm Python best of three:
 // 1.166 s with full history vectors, 1.100 s with interior history vectors.
 // Reference is the closed-form quartic and Henkelman–Jónsson (2000) projection, with no executable timing.
+// Python NEB.run(start, 500), 17 prebuilt images of 256 sites, t=i/16, s=sin(pi*t).
+// q=x-x_ref=2t-1+0.05*(-1)^j*s, x_ref=4j+2, y=0.1s, z=0. Two vectorized callbacks sum
+// (q²-1)²+y²+z² and 3(q-mean(q))² per site. k=2, memory=8, max_step=0.05, climb_after=5, ftol=1e-8.
+// AMD EPYC 9655, one thread, load average 119, perf_counter best of five after one warmup:
+// 0.23545 s, converged in 198 iterations. Closed-form barrier 256, no timed reference.
 ATV_PERF_CASE(
     s, {"path.neb-initial-band-cpu", Backend::cpu, Scope::warm_e2e, "Prescribed Cartesian NEB", {"class2", "relax"}})
 {

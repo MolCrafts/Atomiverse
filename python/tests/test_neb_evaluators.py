@@ -233,3 +233,25 @@ def test_climb_finds_quartic_saddle_from_even_band():
         check([f["atoms"][key][0] for key in ("fx", "fy", "fz")], [0, 0, 0])
     for initial, result in ((start, band.images[0]), (end, band.images[-1])):
         np.testing.assert_array_equal(result["atoms"]["x"], initial["atoms"]["x"])
+
+
+def test_each_callback_adds_its_own_virial_on_a_fresh_frame():
+    start = image(-1.0, pair=True)
+    start.meta["stress"] = [99.0] * 6
+    band = atv.path.NEB(image(1.0, pair=True), 3, 2.0, climb_after=0)
+
+    def term(f):
+        assert "stress" not in f.meta
+        quartic(f)
+        f.meta["stress"] = [0.0, float(f["atoms"]["x"][1]), 0.0, 0.0, 0.0, 0.0]
+
+    band.set_evaluator(term)
+    band.set_evaluator(lj())
+    band.set_evaluator(term)
+    band.set_neighbor(atv.neighbor.NeighborList(2.5))
+    band.run(start, 1)
+    # Native xx = r F_b, for r = 1, 2, 3. Both callbacks supply yy.
+    for f, xx, yy in zip(band.images, (24, -0.36328125, 0), (12, 14, 16), strict=True):
+        check(f.meta["stress"], [xx, yy, 0, 0, 0, 0])
+    check(band.images[1].meta["energy"], 2 - 63 / 1024)
+    check(start.meta["stress"], [99] * 6)
