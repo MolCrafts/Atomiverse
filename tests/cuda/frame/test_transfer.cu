@@ -119,6 +119,35 @@ TEST(Transfer, ToCpuWithoutForcesKeepsHostForces)
     cuda::destroy(resident);
 }
 
+// Positions, velocities and charges may be FP32 on the device. A run must not
+// hand back the rounded value of an input that it only read.
+TEST(Transfer, ToCpuKeepsInputsTheDeviceStillHoldsUnchanged)
+{
+    cpu::Frame frame = make_frame(2, 20.0);
+    const double given[] = {1.0 / 3.0, 0.4}; // neither is an FP32 number
+    for (const auto& key : {kAtom_x, kAtom_vx, kAtom_charge})
+    {
+        frame.span(key)[0] = given[0];
+        frame.span(key)[1] = given[1];
+    }
+    cuda::Frame device = cpu::to_cuda(frame);
+    const auto moved = static_cast<cuda::pos_t>(5.5);
+    const auto kicked = static_cast<cuda::mixed_t>(-2.5);
+    const auto charged = static_cast<cuda::force_t>(0.25);
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.x + 1, &moved, sizeof(moved), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.vx + 1, &kicked, sizeof(kicked), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.charge + 1, &charged, sizeof(charged), cudaMemcpyHostToDevice));
+    cuda::to_cpu(device, frame);
+    EXPECT_EQ(frame.span(kAtom_x)[0], given[0]);
+    EXPECT_EQ(frame.span(kAtom_vx)[0], given[0]);
+    EXPECT_EQ(frame.span(kAtom_charge)[0], given[0]);
+    // Mixed precision keeps the uploaded FP32 remainder of 0.4 beside 5.5.
+    EXPECT_NEAR(frame.span(kAtom_x)[1], 5.5, 1e-7);
+    EXPECT_EQ(frame.span(kAtom_vx)[1], -2.5);
+    EXPECT_EQ(frame.span(kAtom_charge)[1], 0.25);
+    cuda::destroy(device);
+}
+
 TEST(Transfer, ToCpuLeavesColumnsTheCallerDidNotGiveUnset)
 {
     cpu::Frame frame = make_frame(3, 20.0);

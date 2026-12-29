@@ -28,6 +28,10 @@ namespace ATV::cuda
 /// from fixed point. A recorded `ForceFault` throws before anything is
 /// copied: the device state is then invalid.
 ///
+/// The device may store positions, velocities or charges in FP32. A value it
+/// still holds exactly as uploaded was not changed by the run, and `dst` keeps
+/// the caller's FP64 value instead of the rounded one.
+///
 /// @param src CUDA Frame to read from.
 /// @param dst CPU Frame to write into (must be pre-sized).
 /// @param copy_forces Copy device forces; false preserves host force columns.
