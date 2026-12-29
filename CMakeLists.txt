@@ -447,6 +447,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/volume_move.cpp
         src/cpu/montecarlo/wang_landau.cpp
         src/cpu/montecarlo/insert_delete_move.cpp
+        src/cpu/observe/widom_mixture.cpp
     )
 endif()
 

@@ -112,6 +112,16 @@ change.
 | `minimize.lbfgs-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lbfgs`, `lbfgs-ls` | CPU counterpart of `minimize.lbfgs-cuda`. Use `--size 37` for 50,653 atoms. Both use the same displaced LJ lattice, metal skin, 8.5 Å cutoff, history 5, 0.1 Å displacement cap and 200 + `--steps` minus 200 moves. Counts cover the last long run, including setup and trials. Fixed steps start at 0.01. Armijo starts at 1 on both. Compare costs per completed move and report force evaluations separately. |
 | `minimize.optimizers-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lj|rosen-lbfgs|cg|fire` | `--steps` iterations (lj 20, rosen 200) of CPU `Minimize` from a fresh Frame and driver, built before the sample. `rosen`: chained Rosenbrock with an O(N) force, `--size` atoms (1000), so the time is optimizer and driver overhead; `lj`: perturbed fcc crystal, `--size` is the side (4). The criterion never converges; a run that stops early is an error. Metrics: force-phase launches, µs per force call. Checks: final energy against the analytic function or a fresh `cpu::Evaluate`, energy decrease, and an untimed run to convergence against the exact minimum (Rosenbrock: Newton on the analytic Hessian; lj: the fcc lattice sum). |
 
+### observe
+
+`atv_perf run --case observe.widom-mixture-cpu --threads 1 --warmup 1 --repeats 5 --json -`
+requires MC and NEIGHBOR. The case inserts probe 9 at 10,000 seeded sites
+(seed 1, T = 1.25) in 23³ displaced FCC cells (48,668 hosts, density 0.8).
+Types 0 and 3 alternate with (ε, σ) of (0.5, 0.75) and (1, 0.875).
+Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
+skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
+provides the reference without an executable timing.
+
 ### scf
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,

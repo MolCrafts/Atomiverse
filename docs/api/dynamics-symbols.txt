@@ -20,6 +20,7 @@
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
 ::: ATV::cpu::Ewald2D
+::: ATV::cpu::FramePairs
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
 ::: ATV::cpu::KSpacePPPM

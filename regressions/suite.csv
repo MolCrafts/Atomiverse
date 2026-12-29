@@ -18,6 +18,7 @@ md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
+montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
