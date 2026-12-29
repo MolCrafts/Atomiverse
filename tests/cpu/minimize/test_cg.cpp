@@ -35,6 +35,15 @@ TEST(CG, LaunchStopsAtOriginWhenLineSearchFails)
     opt_test::expect_failed_line_search_stops_at_origin(cg, "cg_line_search_failed");
 }
 
+TEST(CG, LaunchRetriesAlongForceAfterRejectedHistoryStep)
+{
+    for (auto formula : {minimizer::CGFormula::PolakRibierePlus, minimizer::CGFormula::FletcherReeves})
+    {
+        cpu::minimizer::CG cg{0.01, formula};
+        opt_test::expect_steepest_retry(cg);
+    }
+}
+
 TEST(CG, LaunchLeavesAcceptedTrialForcesForReuse)
 {
     opt_test::expect_accepted_trial_forces_reused<cpu::minimizer::CG>();
@@ -132,4 +141,23 @@ TEST(CG, LaunchDropsFletcherReevesHistoryAtZeroGradientAndRebuild)
     cg.build({context, f});
     fixed_step(cg, context, f);
     EXPECT_EQ(f.span(kAtom_x)[0], 5);
+}
+
+TEST(CG, LaunchProjectsBeforeClippingAndMeasuresOnlyFreeAxes)
+{
+    cpu::minimizer::CG optimizer;
+
+    atv_test::minimize::expect_axis_step(optimizer, 0.05, true);
+}
+
+TEST(CG, LaunchRestoresPartialLocksAndImagesAfterRejectedTrials)
+{
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::CG>(false, unset);
+}
+
+TEST(CG, LaunchRestoresPartialLocksAndImagesAfterThrowingTrial)
+{
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::CG>(true, unset);
 }

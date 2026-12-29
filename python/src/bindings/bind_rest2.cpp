@@ -3,6 +3,9 @@
 #include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
+#include <nanobind/stl/pair.h>
+#include <nanobind/stl/vector.h>
 #include <utility>
 #include <vector>
 using namespace ATV;
@@ -34,6 +37,12 @@ void bind_rest2(nb::module_& m)
         .def(nb::init<double, double, double, double, double, double, double>(), nb::arg("temperature"),
              nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"), nb::arg("coulomb"), nb::arg("spring"),
              nb::arg("length"))
+        .def(nb::init<double, std::vector<LJTypeCoeff>, double, double, std::map<int, std::pair<double, double>>>(),
+             nb::arg("temperature"), nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("coulomb"), nb::arg("bond_coeffs"),
+             "Supply all LJ type pairs and a bond type to (spring, length) dictionary.")
+        .def_prop_ro("coeffs", &Rest2::coeffs, nb::rv_policy::copy, "LJ rows in input order with original type IDs.")
+        .def_prop_ro("bond_coeffs", &Rest2::bond_coeffs, nb::rv_policy::copy,
+                     "Bond type IDs mapped to (spring [eV/Å²], length [Å]).")
         .def(
             "evaluate",
             [](const Rest2& h, const nb::object& frame, double l) {

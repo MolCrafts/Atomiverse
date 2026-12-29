@@ -595,23 +595,28 @@ struct KSpacePppmParams
     /// `grid_spacing`.
     std::array<int, 3> mesh{0, 0, 0};
 
+    /// Optional exclusive mesh threshold in run charge units.
+    std::optional<double> charge_threshold = std::nullopt;
+    bool staggered = false; ///< Local point charges only, absent from the task wire.
+
     template <typename Solver>
     [[nodiscard]] Solver component() const
     {
         if (mesh[0] > 0)
-            return Solver{alpha, mesh, order};
-        return Solver{alpha, grid_spacing, order};
+            return Solver{alpha, mesh, order, std::nullopt, charge_threshold, staggered};
+        return Solver{alpha, grid_spacing, order, std::nullopt, charge_threshold, staggered};
     }
 };
 inline bool operator==(const KSpacePppmParams& a, const KSpacePppmParams& b)
 {
-    return a.alpha == b.alpha && a.grid_spacing == b.grid_spacing && a.order == b.order && a.mesh == b.mesh;
+    return a.alpha == b.alpha && a.grid_spacing == b.grid_spacing && a.order == b.order && a.mesh == b.mesh &&
+           a.charge_threshold == b.charge_threshold && a.staggered == b.staggered;
 }
 
 /// @brief Constructor parameters of `cpu::KSpaceEwald(alpha, accuracy)` —
 ///        the direct reciprocal-space Ewald sum.
 ///
-/// Registered beside the task wire like `KSpacePppmParams`: a launcher
+/// Registered beside the task wire: a launcher
 /// payload cannot name it. Needs no FFT, so it exists in every build.
 struct KSpaceEwaldParams
 {
@@ -628,7 +633,7 @@ inline bool operator==(const KSpaceEwaldParams& a, const KSpaceEwaldParams& b)
 /// @brief Constructor parameters of `cpu::ImproperCvff(K, d, n)` — the
 ///        Amber/GAFF improper V = K (1 + d cos(n φ)), d = ±1.
 ///
-/// Registered beside the task wire like `KSpacePppmParams`: a launcher
+/// Registered beside the task wire: a launcher
 /// payload cannot name it.
 struct ImproperCvffParams
 {

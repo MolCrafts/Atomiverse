@@ -28,11 +28,17 @@
 
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
+
+namespace ATV::cpu
+{
+class NearestPairs;
+}
 
 namespace ATV::cpu::gpw
 {
@@ -120,6 +126,19 @@ struct D3ZeroDamping
     D3ZeroDamping(double rs6, double rs8);
 };
 
+/// @brief Element-pair factors for rational damping, in atomic units.
+class D3BJPair
+{
+  public:
+    D3BJPair(double q, double a1, double a2);
+    [[nodiscard]] dispersion::internal::D3ZeroPair::Radial radial(double r2, double s6, double s8) const;
+
+  private:
+    double q_;
+    double sixth_;
+    double eighth_;
+};
+
 /// @brief Reusable molecular two-body D3 workspace; setup resizes once.
 ///
 /// Rational damping with the complete reference set. The periodic model in
@@ -145,6 +164,9 @@ struct D3MolecularWorkspace
     /// @brief Size every per-atom buffer for `n` atoms.
     /// @param n Atom count.
     void resize(std::size_t n);
+    /// @brief BJ pair sum [Hartree] for precomputed z and cn and a half list [Å].
+    [[nodiscard]] double bj_energy(const NearestPairs& pairs, std::span<const D3BJPair> damping, double s6, double s8,
+                                   double to_bohr);
     /// @brief Two-body D3 energy and forces for the stored geometry.
     /// @param ref Molecular reference set.
     /// @param s6 C6 scale. @param s8 C8 scale. @param a1 BJ scale.
