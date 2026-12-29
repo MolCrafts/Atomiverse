@@ -588,7 +588,7 @@ grid controls mean occupancy, so individual boxes can hold more atoms.
 Use `Evaluate.set_observer` with `atv.longrange.EwaldGroupGroup` to measure
 the electrostatic interaction of two selections in a conducting, fully
 periodic 3D cell. Set `atoms.group_mask` to a `uint64` column with values
-up to (2^{31}-1). The two lowest bits select A and B. Use 0 for neither,
+up to \(2^{31}-1\). The two lowest bits select A and B. Use 0 for neither,
 1 for A, 2 for B and 3 for both. Higher bits are ignored.
 
 ```python
@@ -616,6 +616,11 @@ sim.run(frame)
 print(frame.meta["ewald_group_energy"])
 print(frame.meta["ewald_group_force"])  # x, y, z on A from B
 ```
+
+Each `Evaluate` driver accepts one `EwaldGroupGroup` observer. With the
+observer installed, `run(frame)` clears both results from `frame.meta`
+before validating the input. If validation fails, both keys remain
+absent. Save any values you need before running the driver again.
 
 The observer uses one split `alpha` (inverse length) for real pairs inside
 `cutoff` (length) and the direct reciprocal sum. The latter keeps modes

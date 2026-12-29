@@ -8,6 +8,9 @@ skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 import molpy
+from atomiverse._binding import _cpp
+
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 # LAMMPS 2025.7.22.4.0, units lj, this cell, charges and positions.
 # compute group/group pair yes kspace yes, special_bonds 1 1 1, table 0,
@@ -44,6 +47,7 @@ def measure(**options):
     return sim
 
 
+@needs_neighbor
 @pytest.mark.parametrize(
     "screening,mask,expected",
     [
@@ -67,6 +71,7 @@ def test_run_crosses_periodic_face(ions, screening, mask, expected):
         )
 
 
+@needs_neighbor
 @pytest.mark.parametrize(
     "mask,energy",
     [
@@ -82,6 +87,7 @@ def test_run_zero_net_force(ions, mask, energy):
     np.testing.assert_allclose(ions.meta["ewald_group_force"], 0.0, atol=1e-12)
 
 
+@needs_neighbor
 def test_run_background_changes_only_energy(ions):
     measure(boundary=False).run(ions)
     off = ions.meta["ewald_group_energy"]
@@ -94,6 +100,7 @@ def test_run_background_changes_only_energy(ions):
     np.testing.assert_array_equal(ions.meta["ewald_group_force"], force)
 
 
+@needs_neighbor
 def test_run_rebuilds_for_charged_frame_and_leaves_system_totals_alone(ions):
     ions["atoms"]["group_mask"] = np.full(6, 3, dtype=np.uint64)
     sim = atv.Evaluate(units="lj")
@@ -116,6 +123,7 @@ def test_run_rebuilds_for_charged_frame_and_leaves_system_totals_alone(ions):
     np.testing.assert_allclose(ions.meta["ewald_group_force"], 0.0, atol=1e-12)
 
 
+@needs_neighbor
 @pytest.mark.parametrize("key", ["group_mask", "charge"])
 def test_run_clears_measurement_on_missing_input(ions, key):
     sim = measure()
@@ -127,6 +135,7 @@ def test_run_clears_measurement_on_missing_input(ions, key):
     assert "ewald_group_energy" not in ions.meta
 
 
+@needs_neighbor
 @pytest.mark.parametrize("bad", [np.full(6, 2**31, dtype=np.uint64), np.ones(6), np.full(6, -1, dtype=np.int32)])
 def test_run_requires_valid_mask(ions, bad):
     del ions["atoms"]["group_mask"]
@@ -135,6 +144,7 @@ def test_run_requires_valid_mask(ions, bad):
         measure().run(ions)
 
 
+@needs_neighbor
 @pytest.mark.parametrize("key", ["x", "charge"])
 def test_run_requires_finite_inputs(ions, key):
     ions["atoms"][key][0] = np.nan
@@ -142,6 +152,7 @@ def test_run_requires_finite_inputs(ions, key):
         measure().run(ions)
 
 
+@needs_neighbor
 def test_run_requires_periodicity(ions):
     ions.box = molpy.Box.cube(24.0, pbc=[True, True, False])
     with pytest.raises(RuntimeError, match="requires periodicity"):
@@ -154,8 +165,9 @@ def test_constructor_validates_screening():
 
 
 def test_set_observer_rejects_duplicate():
+    sim = atv.Evaluate().set_observer(atv.longrange.EwaldGroupGroup(0.3, 10.0))
     with pytest.raises(ValueError, match="only once"):
-        measure().set_observer(atv.longrange.EwaldGroupGroup(0.3, 10.0))
+        sim.set_observer(atv.longrange.EwaldGroupGroup(0.3, 10.0))
 
 
 @pytest.mark.parametrize(
@@ -166,8 +178,9 @@ def test_set_observer_rejects_duplicate():
     ],
 )
 def test_set_observer_requires_separate_charge_pass(factory):
+    sim = atv.Evaluate().set_observer(atv.longrange.EwaldGroupGroup(0.3, 10.0))
     with pytest.raises(ValueError, match="separate"):
-        measure().set_evaluator(factory())
+        sim.set_evaluator(factory())
     sim = atv.Evaluate().set_evaluator(factory())
     with pytest.raises(ValueError, match="separate"):
         sim.set_observer(atv.longrange.EwaldGroupGroup(0.3, 10.0))

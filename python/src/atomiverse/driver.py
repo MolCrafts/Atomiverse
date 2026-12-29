@@ -224,8 +224,11 @@ class Evaluate:
     def set_observer(self, observer: object):
         """Measure a group interaction alongside evaluators or on its own.
 
-        EwaldGroupGroup publishes ewald_group_energy and ewald_group_force
-        on the Frame. Install a covering NeighborList before running.
+        Register at most one EwaldGroupGroup per driver and install a
+        covering NeighborList. The observer writes ``ewald_group_energy``
+        and ``ewald_group_force`` to Frame metadata. Each run clears both
+        keys before input validation, so they remain absent if validation
+        fails. Save any values you need before rerunning.
         """
         if getattr(observer, "device", None) != self.device:
             raise ValueError("Observer and driver must use the same device")
