@@ -234,8 +234,9 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
     }
     else if (want_minao && restricted_)
     {
-        P_alpha = P_minao;
-        P_beta = P_alpha;
+        P_alpha = std::move(P_minao);
+        if (!seed_only)
+            P_beta = P_alpha;
     }
     else if (want_minao)
     {
