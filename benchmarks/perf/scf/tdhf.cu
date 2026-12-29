@@ -8,7 +8,7 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"scf.tdhf",
+ATV_PERF_CASE(s, {"scf.tdhf-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "Paired RHF and lowest singlet RPA on a STO-3G water chain",

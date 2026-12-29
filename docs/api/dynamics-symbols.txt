@@ -2,13 +2,17 @@
 ::: ATV::cpu::AngleFourier
 ::: ATV::cpu::AngleSDK
 ::: ATV::cpu::AngleTable
+::: ATV::cpu::bias::ABF
 ::: ATV::cpu::bias::AngleCV
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV
 ::: ATV::cpu::bias::HarmonicBias
 ::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::BondFeneExpand
+::: ATV::cpu::BondHarmonic
 ::: ATV::cpu::BondMorse
+::: ATV::cpu::BondSquaredDistance
+::: ATV::cpu::BondNanotubeStretch
 ::: ATV::cpu::BondTable
 ::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
@@ -18,6 +22,8 @@
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
 ::: ATV::cpu::Ewald2D
+::: ATV::cpu::GbN
+::: ATV::cpu::FramePairs
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
 ::: ATV::cpu::KSpacePPPM
@@ -56,9 +62,11 @@
 ::: ATV::cpu::md::FixWallLJ93
 ::: ATV::cpu::md::FixWallMorse
 ::: ATV::cpu::md::FixWallReflect
+::: ATV::cpu::md::FixWallRegion
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
+::: ATV::cpu::md::TempRescale
 ::: ATV::cpu::md::VelocityVerlet
 ::: ATV::cpu::md::VirtualSites
 ::: ATV::cpu::md::VirtualSites::Place
@@ -78,7 +86,9 @@
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairMieCut
 ::: ATV::cpu::PairSDK
+::: ATV::cpu::PairSDK::Coefficient
 ::: ATV::cpu::PairTable
+::: ATV::cpu::PairTable::interpolation
 ::: ATV::cpu::PairZBL
 ::: ATV::cpu::PeriodicFMM
 ::: ATV::cpu::path::Dimer
@@ -98,6 +108,7 @@
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
+::: ATV::cpu::vib::Thermochem::heat_capacities
 ::: ATV::cuda::Ewald2D
 ::: ATV::cuda::GbObc1
 ::: ATV::cuda::GbObc2

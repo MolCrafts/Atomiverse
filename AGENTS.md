@@ -35,8 +35,8 @@ Two backends, CPU and CUDA, sit behind one Driver/Component/Frame API.
 |---|---|
 | `include/atomiverse/`, `src/` | mirrored header / implementation trees: `cpu/`, `cuda/`, and what both read: `core/`, `electronic/`, `potentials/`, `semiempirical/`, `portable/` |
 | `tests/` | unit tests only (gtest `atv_tests`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
-| `regressions/` | end-to-end checks with `pytest regressions`, one file per principle, as described in [the regression guide](regressions/README.md) |
-| `benchmarks/` | timing of Atomiverse itself: one program, `atv_perf`, with one case per driver or component (`ATV_PERF_CASE`); no other program runs here; never registered with ctest; no results in git |
+| `regressions/` | end-to-end checks with `pytest regressions`, one file per principle; `suite.csv` names every case and its roadmap row, as described in [the regression guide](regressions/README.md) |
+| `benchmarks/` | timing of Atomiverse itself: one program, `atv_perf`, with one case per driver or component (`ATV_PERF_CASE`); no other program runs here; never registered with ctest; `suite.csv` says what is timed next to other programs and `results.csv`, the only results in git, how fast it was: work that was timed against one renews its row with `suite.py add` in the same commit ([the unit of a case](benchmarks/README.md#the-unit-one-case)) |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` + `zensical.toml` | the manual (Zensical); `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | the `atomiverse` CLI and the nanobind wheel (`python/tests/` for Python tests) |
@@ -358,12 +358,13 @@ isolated environment and needs no Rust toolchain.
   changes. Read the [roadmap](docs/roadmap/index.md) before planning work on
   a method. Reuse existing rows, require evidence for claims and update the
   row in the same commit as the code, tests and docs. The commit hook runs
-  `molci roadmap verify`. Render the map on `dev` only.
+  `molci roadmap verify`. Never render the map by hand: every merge into
+  `master` does it there (`.github/workflows/readme.yml`).
 
 ## Workflow
 
 Develop on `dev`; worktrees branch off `dev`. `dev` takes direct pushes. `master` is the
-released state: it takes only pull requests from `dev`, never a commit of its own. Where
+released state: it takes only pull requests from `dev`, never a commit of its own but the drawn roadmap. Where
 they differ, `dev` describes the current behaviour. A contributor without write access
 opens a pull request against `dev`.
 
