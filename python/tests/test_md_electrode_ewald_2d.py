@@ -125,6 +125,5 @@ def test_run_screened_slab(sign, length, source):
     ]
     expected = [sign * q, -sign * q, -sign * q, sign * q, abs(sign) * energy, abs(sign) * capacitance, sign * offset]
     np.testing.assert_allclose(observed, expected, rtol=1e-8, atol=0 if sign else 1e-12)
-    np.testing.assert_allclose(
-        [charges.sum(), bo.neutrality_residual, *bo.ion_potentials, bo.constrained_residual], 0, rtol=0, atol=1e-12
-    )
+    np.testing.assert_allclose(bo.ion_potentials, [0, 0], rtol=0, atol=1e-12)
+    np.testing.assert_allclose([charges.sum(), bo.neutrality_residual, bo.constrained_residual], 0, rtol=0, atol=1e-12)

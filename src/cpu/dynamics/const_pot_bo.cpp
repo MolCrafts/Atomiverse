@@ -423,8 +423,10 @@ void ConstPotBO::add_thomas_fermi_(int nlocal)
         {
             const double volume = site_volume_[build_rows_[i]];
             if (!(volume > 0.0) || !std::isfinite(volume))
+            {
                 throw std::invalid_argument(
                     "ConstPotBO: site_volume must be finite and > 0 [Å³] on every electrode row");
+            }
             increment = pref / volume;
         }
         if (alpha_ != 0.0)
@@ -436,7 +438,9 @@ void ConstPotBO::add_thomas_fermi_(int nlocal)
             A_[i * m + i] = qqrd2e_ * self.value;
         }
         else
+        {
             A_[i * m + i] += qqrd2e_ * increment;
+        }
     }
 }
 
