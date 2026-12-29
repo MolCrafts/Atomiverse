@@ -179,13 +179,12 @@ def _ewald_group_group(frame, want):
     frame.meta["energy"] = energy
 
 
-def energy_only(energy: Callable[[object], float]):
-    """A method without forces: ``energy(frame)`` [eV]. The forces are its central differences."""
+def energy_only(energy: Callable[[object], float], *, step: float = 0.005):
+    """A method without forces: ``energy(frame)`` [eV]. Fourth-order force differences use step in Å."""
 
     def solve(frame, want):
         value = energy(frame)
         if FORCE in want:
-            step = 0.005  # [Å], error of order step^4
             for k in "xyz":
                 x, slope = np.array(frame["atoms"][k]), np.zeros(len(frame["atoms"][k]))
                 for i in range(len(x)):
@@ -810,7 +809,8 @@ METHODS = [
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
-    Method("eom-ee-ccsd", water, energy_only(_eom_ee_ccsd), frozenset({SYMMETRY}), (_HF,)),
+    # Halving the displacement twice reduces the excited-state force truncation error by two orders.
+    Method("eom-ee-ccsd", water, energy_only(_eom_ee_ccsd, step=0.00125), frozenset({SYMMETRY}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),
     Method("romp2", lambda: System(np.array([8, 8]), np.array([[0., 0., 0.], [0., 0., 1.2075]])), energy_only(_romp2), frozenset({SYMMETRY}), (_HF,)),

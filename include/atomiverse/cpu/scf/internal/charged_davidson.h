@@ -23,27 +23,36 @@ class DavidsonBasis
     /// @brief Orthonormalize x and add it, unless it is linearly dependent.
     void append(Vector x)
     {
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            for (const auto& col : vectors_)
-            {
-                const double scale = dot(x, col);
-                for (std::size_t i = 0; i < x.size(); ++i)
-                    x[i] -= scale * col[i];
-            }
-        }
-        const double norm = std::sqrt(dot(x, x));
-        if (norm < 1e-12)
+        if (!orthogonalize(x, vectors_))
             return;
-        for (auto& value : x)
-            value /= norm;
         images_.push_back(apply_(x));
         vectors_.push_back(std::move(x));
     }
-    void clear()
+    /// @brief Keep neighbouring Ritz vectors and their images across restarts.
+    /// Orthonormalize the nonorthogonal right eigenvectors in the smaller
+    /// coefficient space. Linearity gives J(VQ) = (JV)Q without new images.
+    void restart(const linalg::RealMatrix& coefficients, const std::vector<int>& order, int count)
     {
-        vectors_.clear();
-        images_.clear();
+        const int m = size();
+        linalg::RealMatrix rotation = xt::zeros<double>({m, count});
+        std::vector<Vector> columns, retained, products;
+        for (int col = 0; col < count; ++col)
+        {
+            Vector x(m);
+            for (int i = 0; i < m; ++i)
+                x[i] = coefficients(i, order[col]);
+            if (!orthogonalize(x, columns))
+                continue;
+            const int index = static_cast<int>(columns.size());
+            for (int i = 0; i < m; ++i)
+                rotation(i, index) = x[i];
+            columns.push_back(std::move(x));
+            auto [vector, image] = combine(rotation, index);
+            retained.push_back(std::move(vector));
+            products.push_back(std::move(image));
+        }
+        vectors_ = std::move(retained);
+        images_ = std::move(products);
         cached_ = 0;
     }
     [[nodiscard]] int size() const { return static_cast<int>(vectors_.size()); }
@@ -82,6 +91,25 @@ class DavidsonBasis
     }
 
   private:
+    static bool orthogonalize(Vector& x, const std::vector<Vector>& columns)
+    {
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            for (const auto& col : columns)
+            {
+                const double scale = dot(x, col);
+                for (std::size_t i = 0; i < x.size(); ++i)
+                    x[i] -= scale * col[i];
+            }
+        }
+        const double norm = std::sqrt(dot(x, x));
+        if (norm < 1e-12)
+            return false;
+        for (auto& value : x)
+            value /= norm;
+        return true;
+    }
+
     Action& apply_;
     std::vector<Vector> vectors_, images_;
     int cached_ = 0;
@@ -113,7 +141,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
     const int n = static_cast<int>(diagonal.size());
     if (roots < 1 || roots > n)
         throw std::invalid_argument("Invalid EOM root count");
-    const int limit = static_cast<int>(std::min<long long>(n, std::max(48LL, 8LL * roots)));
+    const int limit = static_cast<int>(std::min<long long>(n, std::max(80LL, 8LL * roots)));
     DavidsonBasis<Action> basis(apply);
     constexpr auto dot = DavidsonBasis<Action>::dot;
     std::vector<int> order(n);
@@ -145,7 +173,6 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         if (static_cast<int>(real.size()) < roots)
             throw std::runtime_error("Insufficient real EOM roots");
         Result result;
-        std::vector<Vector> keep;
         std::vector<Vector> corrections;
         for (int r = 0; r < roots; ++r)
         {
@@ -166,7 +193,6 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
                 throw std::runtime_error("Nonfinite EOM residual");
             result.energy_ev.push_back(wr(k) * units::kHartreeInEv);
             result.residual_norm_ha.push_back(norm);
-            keep.push_back(std::move(x));
             if (norm > 1e-9)
             {
                 precondition(res, wr(k), diagonal);
@@ -182,9 +208,9 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             break;
         if (m + corrections.size() > static_cast<size_t>(limit))
         {
-            basis.clear();
-            for (auto& x : keep)
-                basis.append(std::move(x));
+            // Dropping close neighbours can repeatedly interchange the
+            // target roots after a restart in a dense excitation band.
+            basis.restart(right, real, std::min(guesses, static_cast<int>(real.size())));
         }
         const int before = basis.size();
         for (auto& x : corrections)
