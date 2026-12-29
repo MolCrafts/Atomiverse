@@ -2,7 +2,6 @@
 /// @brief Standalone unrestricted periodic HF with resident FP64 iterations.
 #pragma once
 
-#include <array>
 #include <memory>
 #include <vector>
 
@@ -12,6 +11,7 @@
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
+#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cuda::scf
 {
@@ -28,8 +28,16 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set.
     [[nodiscard]] cpu::scf::BasisSet basis() const { return basis_; }
-    /// @brief Monkhorst–Pack divisions. Each entry ≥ 1.
-    [[nodiscard]] const std::array<int, 3>& k_mesh() const { return k_mesh_; }
+    /// @brief k points of the solve. Default Γ alone.
+    /// @param mesh Uniform mesh. The exchange couples every pair of its points,
+    ///        so `time_reversal` must be false. An even axis avoids Γ unless
+    ///        the mesh is centered on it. A list of points is not accepted:
+    ///        the Ewald correction of the exchange needs a uniform mesh.
+    /// @throws std::invalid_argument when `time_reversal` is set or an axis
+    ///         has less than one point.
+    void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief The sampled k mesh.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
     /// @brief Alpha population across the entire mesh [electrons].
     [[nodiscard]] int n_alpha() const { return n_alpha_; }
     /// @brief Beta population across the entire mesh [electrons].
@@ -43,14 +51,13 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF
 
     /// @brief Construct device k-point UHF.
     /// @param basis_in Gaussian basis (s functions on this path).
-    /// @param k_mesh_in Monkhorst–Pack mesh.
     /// @param alpha Alpha population [electrons].
     /// @param beta Beta population [electrons].
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
-    KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int alpha, int beta, int charge_in = 0,
-         double tol_in = 1e-9, int max_iter_in = 40);
+    KUHF(cpu::scf::BasisSet basis_in, int alpha, int beta, int charge_in = 0, double tol_in = 1e-9,
+         int max_iter_in = 40);
 
     /// @brief Release a live device workspace. Defined in the .cu.
     ~KUHF() override;
@@ -100,7 +107,7 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF
     void release_backend_();
 
     cpu::scf::BasisSet basis_;
-    std::array<int, 3> k_mesh_;
+    ATV::electronic::MonkhorstPack k_points_{{1, 1, 1}, /*gamma_centered=*/false, /*time_reversal=*/false};
     int n_alpha_;
     int n_beta_;
     int charge_;

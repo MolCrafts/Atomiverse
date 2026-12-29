@@ -1,6 +1,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/scf/methods.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "pins.h"
 #include "scaled_slater.h"
 #include <cmath>
@@ -38,12 +39,13 @@ int main(int argc, char** argv)
             frame.span(kAtom_z)[i] = water ? xyz[i][2] : double(i);
         }
         frame.box = cpu::Box::cubic(20);
+        units::annotate(frame, "metal"); // eV and Å, the units of the drivers below
         auto xc = std::make_shared<const xc_example::ScaledSlater>();
         cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, xc);
         cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 1, 0, xc, 1);
         auto check = [&](auto& method) {
             method.set_convergence(1e-12);
-            method.max_iter = 150;
+            method.set_max_iter(150);
             method.set_grid(cpu::scf::GridLevel::Fine);
             const double want = water ? xc_example::water_energy : xc_example::h2plus_energy;
             auto verify = [&](bool with_forces = true) {
@@ -56,7 +58,7 @@ int main(int argc, char** argv)
                 }
                 if (!with_forces)
                 {
-                    std::printf("PASS %s E=%.14f Ha (energy request)\n", method.name().c_str(), energy);
+                    std::printf("PASS %s E=%.14f Ha (energy request)\n", std::string(method.name()).c_str(), energy);
                     return;
                 }
                 auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy), fz = frame.span(kAtom_fz);
@@ -77,7 +79,8 @@ int main(int argc, char** argv)
                             throw std::runtime_error("force pin");
                         }
                     }
-                std::printf("PASS %s E=%.14f Ha; all %d force components\n", method.name().c_str(), energy, 3 * n);
+                std::printf("PASS %s E=%.14f Ha; all %d force components\n", std::string(method.name()).c_str(), energy,
+                            3 * n);
             };
             frame.span(kAtom_fx)[0] = 17;
             method.calc_energy(frame);
@@ -114,6 +117,7 @@ int main(int argc, char** argv)
             // Same concrete SCF loop, nested in the existing one-pass Driver.
             {
                 cpu::Evaluate evaluator;
+                evaluator.set_units("metal");
                 evaluator.on(evaluate::Phase::evaluate).add_ref(method);
                 evaluator.build();
                 evaluator.run(frame);
@@ -133,6 +137,7 @@ int main(int argc, char** argv)
 #ifdef ATV_HAS_MD
             {
                 cpu::md::MD dynamics;
+                dynamics.set_units("metal");
                 dynamics.set_integrator(cpu::md::VelocityVerlet{0.02});
                 dynamics.on(md::Phase::force).add_ref(method);
                 dynamics.build();
@@ -145,6 +150,7 @@ int main(int argc, char** argv)
 #ifdef ATV_HAS_MINIMIZER
             {
                 cpu::minimizer::Minimize optimizer;
+                optimizer.set_units("metal");
                 optimizer.set_optimizer(cpu::minimizer::FIRE{});
                 optimizer.on(minimizer::Phase::force).add_ref(method);
                 optimizer.build();
@@ -170,7 +176,7 @@ int main(int argc, char** argv)
             }();
             peer.set_grid(cpu::scf::GridLevel::Fine);
             peer.set_convergence(1e-12);
-            peer.max_iter = 150;
+            peer.set_max_iter(150);
             peer.calc_energy(frame);
             if (!peer.converged() || std::abs(peer.energy() - want) > xc_example::energy_tol)
                 throw std::runtime_error("shared provider contaminated an independent method");

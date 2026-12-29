@@ -203,9 +203,7 @@ FetchContent_Declare(
     GIT_TAG e88a72831858123924f7118f345dfe5d70d95991 # 14.3.0
     SYSTEM
 )
-if(NOT SKBUILD)
-    set(SPDLOG_INSTALL ON CACHE BOOL "Install public C++ dependency" FORCE)
-endif()
+set(SPDLOG_INSTALL ON CACHE BOOL "Install public C++ dependency" FORCE)
 FetchContent_MakeAvailable(
     xtl
     xtensor
@@ -1909,19 +1907,18 @@ if(ATV_BUILD_PYTHON)
     )
 endif()
 
-# ── Plain `cmake --install` layout (wheel builds carry none of this;
-#    scikit-build-core owns their install tree) ──
-if(NOT SKBUILD)
-    install(
-        TARGETS atomiverse
-        EXPORT AtomiverseTargets
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    )
-    include(cmake/AtvInstallHeaders.cmake)
-    atv_install_headers(atomiverse)
-    include(cmake/AtvPackage.cmake)
-endif()
+# ── Plain `cmake --install` layout. A wheel installs only the `python`
+#    component and carries none of this; `.github/check.py` installs it from
+#    the tree of the wheel to build examples/extensions against it ──
+install(
+    TARGETS atomiverse
+    EXPORT AtomiverseTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
+include(cmake/AtvInstallHeaders.cmake)
+atv_install_headers(atomiverse)
+include(cmake/AtvPackage.cmake)
 
 # ── atomiverse binary: native -in with MD, MPI Python host with LAUNCHER ──
 if(ATV_BUILD_LAUNCHER)

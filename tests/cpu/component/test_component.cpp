@@ -129,8 +129,8 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     using namespace cpu::scf;
     constexpr auto basis = BasisSet::STO3G;
     RHF rhf{basis};
-    expect_provides("KRHF", KRHF{basis, {2, 1, 1}, 0, 1e-9, 40}, true, false);
-    expect_provides("KUHF", KUHF{basis, {2, 1, 1}, 3, 1, 0, 1e-9, 40}, true, false);
+    expect_provides("KRHF", KRHF{basis, 0, 1e-9, 40}, true, false);
+    expect_provides("KUHF", KUHF{basis, 3, 1, 0, 1e-9, 40}, true, false);
     expect_provides("DHF", DHF{basis, 0, 1e-10, 80}, true, false);
     expect_provides("ComplexGHF", ComplexGHF{basis, 0, 1e-10, 80, true}, true, false);
     expect_provides("CASSCF", CASSCF<RHF>{rhf, 2, 4}, true, false);
@@ -150,8 +150,8 @@ TEST(Component, RequiresFullFrameMatchesTheClass)
     using namespace cpu::scf;
     constexpr auto basis = BasisSet::STO3G;
     RHF rhf{basis};
-    EXPECT_TRUE((KRHF{basis, {2, 1, 1}}.requires_full_frame()));
-    EXPECT_TRUE((KUHF{basis, {2, 1, 1}, 3, 1}.requires_full_frame()));
+    EXPECT_TRUE(KRHF{basis}.requires_full_frame());
+    EXPECT_TRUE((KUHF{basis, 3, 1}.requires_full_frame()));
     EXPECT_TRUE(DHF{basis}.requires_full_frame());
     EXPECT_TRUE(ComplexGHF{basis}.requires_full_frame());
     EXPECT_TRUE((CASSCF<RHF>{rhf, 2, 4}.requires_full_frame()));

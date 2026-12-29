@@ -19,6 +19,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -53,9 +54,15 @@ double lattice_rcut(const PgtoSpec* prims, int nprim, double precision);
 /// @param precision Relative cutoff.
 double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const double L_bohr[3], double precision);
 
-/// @brief Γ-centered Monkhorst–Pack points [1/Bohr], not wrapped into the first
-///        zone (the default). Gamma is index 0. `k = s · b`, `b = 2π inv(aᵀ)`.
-void monkhorst_kpts(const int nmesh[3], const double L_bohr[3], std::vector<std::array<double, 3>>& k_out);
+/// @brief Refuse a mesh that the exchange cannot use.
+///
+/// The exchange sums over all pairs of points, and its Ewald correction is
+/// that of the crystal cell repeated by the mesh. Both need every point.
+/// @param mesh Mesh given by the user.
+/// @param owner Class named in the message.
+/// @throws std::invalid_argument when `time_reversal` is set or an axis has
+///         less than one point.
+void require_full_mesh(const ATV::electronic::MonkhorstPack& mesh, const char* owner);
 
 /// @brief In-place 3D FFT, NumPy `fftn` / `ifftn` normalization and
 ///        C-order index `iz + nz*(iy + ny*ix)`.
@@ -120,17 +127,19 @@ struct KrhfGrid
 };
 
 /// @brief Build the density-independent KRHF workspace (no SCF).
-KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis, const int k_mesh[3], int charge, KrhfGrid* grid = nullptr);
+KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points, int charge,
+                         KrhfGrid* grid = nullptr);
 
 /// @brief Pack the same static arrays for mesh-wide unrestricted populations.
 /// @param frame Orthorhombic geometry [Å].
 /// @param basis Gaussian basis (s functions).
-/// @param k_mesh Monkhorst–Pack divisions.
+/// @param k_points Full mesh (`require_full_mesh`).
 /// @param n_alpha Alpha electron count across the mesh.
 /// @param n_beta Beta electron count across the mesh.
 /// @param charge Cell charge [e].
 /// @return Density-independent arrays. Restricted nocc is unused.
-KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis, const int k_mesh[3], int n_alpha, int n_beta, int charge);
+KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
+                         int n_alpha, int n_beta, int charge);
 
 /// @brief One restricted k-point SCF state. The driver walks it; this type
 ///        does not decide convergence.
@@ -149,10 +158,11 @@ using KrhfCycleOwner = std::unique_ptr<KrhfCycle, void (*)(KrhfCycle*)>;
 /// @brief Assemble the cell and the core-Hamiltonian density guess.
 /// @param frame Orthorhombic geometry [Å].
 /// @param basis Gaussian basis (s functions).
-/// @param k_mesh Monkhorst–Pack divisions.
+/// @param k_points Full mesh (`require_full_mesh`).
 /// @param charge Cell charge [e].
 /// @param sigma Fermi width [Ha], zero for integer filling.
-KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const int k_mesh[3], int charge, double sigma = 0);
+KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
+                               int charge, double sigma = 0);
 
 /// Occupations used for the most recent energy trace.
 const KrhfFilling& krhf_cycle_filling(const KrhfCycle& cycle);
@@ -196,13 +206,13 @@ using KuhfCycleOwner = std::unique_ptr<KuhfCycle, void (*)(KuhfCycle*)>;
 /// @brief Assemble the cell and the core-Hamiltonian density guess.
 /// @param frame Orthorhombic geometry [Å].
 /// @param basis Gaussian basis (s functions).
-/// @param k_mesh Monkhorst–Pack divisions.
+/// @param k_points Full mesh (`require_full_mesh`).
 /// @param n_alpha α electrons across the mesh (`KUHF.nelec`).
 /// @param n_beta β electrons across the mesh (`KUHF.nelec`).
 /// @param charge Cell charge [e]. `n_alpha + n_beta` must equal
 ///        `(ΣZ)*nk − charge`.
-KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const int k_mesh[3], int n_alpha, int n_beta,
-                               int charge);
+KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
+                               int n_alpha, int n_beta, int charge);
 
 /// @brief `KUHF.get_veff` + `energy_elec` for the current spin densities.
 ///        J = Ja+Jb, vhf = J−K per spin. Stores the total energy

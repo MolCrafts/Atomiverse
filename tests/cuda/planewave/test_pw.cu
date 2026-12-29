@@ -281,13 +281,15 @@ TEST(PW, ForcesAndStressRejectUnconvergedScf)
 TEST(PW, HostSteppedClosedShellFollowsTheResidentBandTolerance)
 {
     const auto frame = make_h2_cubic(6.0);
-    for (const int k_mesh : {1, 2})
+    for (const int points : {1, 2})
     {
         for (const int iterations : {1, 2, 3})
         {
-            SCOPED_TRACE(::testing::Message() << "k_mesh " << k_mesh << ", iterations " << iterations);
-            auto resident = make_supported(cpu::xc::XCType::LSDA, 5.0, k_mesh);
-            auto stepped = make_supported(cpu::xc::XCType::LSDA, 5.0, k_mesh);
+            SCOPED_TRACE(::testing::Message() << "k points " << points << ", iterations " << iterations);
+            auto resident = make_supported(cpu::xc::XCType::LSDA, 5.0);
+            auto stepped = make_supported(cpu::xc::XCType::LSDA, 5.0);
+            resident.set_k_points({{points, points, points}, true, false});
+            stepped.set_k_points({{points, points, points}, true, false});
             resident.set_max_iter(iterations);
             stepped.set_max_iter(iterations);
             stepped.add_criterion(Observer{});

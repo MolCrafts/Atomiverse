@@ -53,6 +53,8 @@ example with `cmake --build build --target 01_rhf` and run
   to a solid that another program solves.
 
 Copy one outside the checkout and build it against an installed Atomiverse.
+`.github/check.py cpp` builds all of them against an installation of the checked
+tree, so a new directory here needs no other registration.
 
 ## Adding an example
 

@@ -161,9 +161,8 @@ struct KUHF::Loop
     }
 };
 
-KUHF::KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in, int n_beta_in, int charge_in, double tol_in,
-           int max_iter_in)
-    : basis_(basis_in), k_mesh_(k_mesh_in), n_alpha_(n_alpha_in), n_beta_(n_beta_in), charge_(charge_in), tol_(tol_in),
+KUHF::KUHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in, double tol_in, int max_iter_in)
+    : basis_(basis_in), n_alpha_(n_alpha_in), n_beta_(n_beta_in), charge_(charge_in), tol_(tol_in),
       max_iter_(max_iter_in), loop_(std::make_unique<Loop>(tol_))
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
@@ -176,6 +175,12 @@ KUHF::KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in, int 
     this->add_criterion_ref(loop_->criterion);
     this->set_serial_on_replica();
     this->build();
+}
+
+void KUHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
+{
+    internal::require_full_mesh(mesh, "KUHF");
+    k_points_ = mesh;
 }
 
 // NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
@@ -232,8 +237,7 @@ void KUHF::solve(Frame& frame, Write write)
     this->setup_pass(frame);
     try
     {
-        const int mesh[3] = {k_mesh_[0], k_mesh_[1], k_mesh_[2]};
-        loop_->cycle = internal::kuhf_cycle_open(frame, basis_, mesh, n_alpha_, n_beta_, charge_);
+        loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_);
         const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
@@ -276,8 +280,7 @@ int KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     }
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KUHF: nested run has no Runtime");
-    const int mesh[3] = {k_mesh_[0], k_mesh_[1], k_mesh_[2]};
-    loop_->cycle = internal::kuhf_cycle_open(frame, basis_, mesh, n_alpha_, n_beta_, charge_);
+    loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_);
     const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
     const int cap = budget > 0 ? budget : max_iter_;
     const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);

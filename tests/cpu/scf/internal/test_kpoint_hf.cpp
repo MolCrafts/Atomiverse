@@ -1,7 +1,8 @@
 /// @file tests/cpu/scf/internal/test_kpoint_hf.cpp
 /// @brief Unit tests of the FFTDF k-point HF free functions of
 ///        cpu/scf/internal/kpoint_hf.h: `ewald_nuclear`,
-///        `fft_mesh_orthorhombic`, `monkhorst_kpts` and `KpointFft` (no SCF loop).
+///        `fft_mesh_orthorhombic`, `require_full_mesh`, `KpointFft`, the assembled
+///        arrays and one cycle at a time (no SCF loop).
 ///
 /// Ewald and the FFT mesh are the PySCF 2.14.0 numbers for the H₂
 /// cell in a 4 Bohr cube.
@@ -12,6 +13,8 @@
 #include <complex>
 #include <limits>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -23,7 +26,6 @@
 using ATV::cpu::scf::internal::ewald_nuclear;
 using ATV::cpu::scf::internal::fft_mesh_orthorhombic;
 using ATV::cpu::scf::internal::KpointFft;
-using ATV::cpu::scf::internal::monkhorst_kpts;
 using ATV::cpu::scf::internal::PgtoSpec;
 
 using namespace ATV;
@@ -53,19 +55,22 @@ TEST(KpointHf, FftMeshOrthorhombicMatchesPyscfForSto3gHydrogen)
     EXPECT_EQ(mesh[2], 31);
 }
 
-TEST(KpointHf, MonkhorstKptsListsGammaThenHalfReciprocalVector)
+TEST(KpointHf, RequireFullMeshNamesTheOwnerAndTheField)
 {
-    const int n[3] = {1, 1, 2};
-    const double L[3] = {4.0, 4.0, 4.0};
-    std::vector<std::array<double, 3>> k;
-    monkhorst_kpts(n, L, k);
-    ASSERT_EQ(k.size(), 2u);
-    EXPECT_NEAR(k[0][0], 0.0, 1e-14);
-    EXPECT_NEAR(k[0][1], 0.0, 1e-14);
-    EXPECT_NEAR(k[0][2], 0.0, 1e-14);
-    // s_z = 1/2, b_z = 2π/4, wrap_around is off.
-    EXPECT_NEAR(k[1][2], 0.5 * 2.0 * 3.14159265358979323846 / 4.0, 1e-14);
-    EXPECT_NEAR(k[1][0], 0.0, 1e-14);
+    using cpu::scf::internal::require_full_mesh;
+    EXPECT_NO_THROW(require_full_mesh({.mesh = {2, 1, 1}, .time_reversal = false}, "KRHF"));
+    EXPECT_THROW(require_full_mesh({.mesh = {2, 0, 1}, .time_reversal = false}, "KRHF"), std::invalid_argument);
+    try
+    {
+        require_full_mesh({.mesh = {2, 1, 1}}, "KRHF");
+        FAIL() << "accepted a folded mesh";
+    }
+    catch (const std::invalid_argument& error)
+    {
+        const std::string what = error.what();
+        EXPECT_NE(what.find("KRHF"), std::string::npos);
+        EXPECT_NE(what.find("time_reversal = false"), std::string::npos);
+    }
 }
 
 // Forward transform of a constant: all weight in the zero-frequency bin.
@@ -144,7 +149,7 @@ namespace
 struct HydrogenCell
 {
     cpu::Frame frame{1};
-    const int mesh[3]{1, 1, 1};
+    const ATV::electronic::MonkhorstPack mesh{{1, 1, 1}, true, false};
     static constexpr auto basis = cpu::scf::BasisSet::STO3G;
 
     HydrogenCell()
@@ -172,11 +177,14 @@ TEST(KpointHf, KrhfAssemblePreservesBlochPhaseAcrossCellBoundary)
     HydrogenCell h;
     const double a = units::kBohrInAngstrom;
     h.frame.box = cpu::Box::orthorhombic(4 * a, 4 * a, 6 * a);
-    const int mesh[3]{1, 1, 2};
+    const ATV::electronic::MonkhorstPack mesh{{1, 1, 2}, true, false};
     const auto origin = krhf_assemble(h.frame, HydrogenCell::basis, mesh, 0);
     h.frame.span(kAtom_z)[0] = 6 * a;
     const auto shifted = krhf_assemble(h.frame, HydrogenCell::basis, mesh, 0);
-    // Moving the center by L multiplies its Bloch sum by exp(-ikL).
+    // Moving the center by L multiplies its Bloch sum by exp(-ikL). The
+    // points are Γ and kL = π.
+    ASSERT_EQ(origin.kpts[0][2], 0);
+    ASSERT_NEAR(origin.kpts[1][2], std::acos(-1.) / 6, 1e-14);
     for (int k = 0; k < 2; ++k)
     {
         const double phase = k == 0 ? 1.0 : -1.0;
@@ -188,6 +196,32 @@ TEST(KpointHf, KrhfAssemblePreservesBlochPhaseAcrossCellBoundary)
         }
         EXPECT_LT(error, 1e-10);
         EXPECT_LT(std::abs(shifted.H[k] - origin.H[k]), 1e-10);
+    }
+}
+
+// The energy of the density of the core Hamiltonian. PySCF 2.14.0 gives it as
+// `mf.energy_tot(mf.get_init_guess(key="1e"))` with `make_kpts(mesh,
+// with_gamma_point=...)`, FFTDF and exxdiv="ewald".
+TEST(KpointHf, KrhfCycleEnergyMatchesPyscfOnCenteredAndShiftedMeshes)
+{
+    using namespace cpu::scf::internal;
+    cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = i * 1.4 * units::kBohrInAngstrom;
+    }
+    frame.box = cpu::Box::cubic(4 * units::kBohrInAngstrom);
+    for (const auto& [centered, energy] : {std::pair{true, -1.4471748215213551}, {false, -1.4751374324036228}})
+    {
+        const ATV::electronic::MonkhorstPack mesh{{2, 1, 1}, centered, /*time_reversal=*/false};
+        auto restricted = krhf_cycle_open(frame, HydrogenCell::basis, mesh, 0);
+        krhf_cycle_fock(*restricted);
+        EXPECT_NEAR(krhf_cycle_energy(*restricted), energy, 1e-6) << centered;
+        auto unrestricted = kuhf_cycle_open(frame, HydrogenCell::basis, mesh, 2, 2, 0);
+        kuhf_cycle_fock(*unrestricted);
+        EXPECT_NEAR(kuhf_cycle_energy(*unrestricted), energy, 1e-6) << centered;
     }
 }
 
@@ -208,7 +242,7 @@ TEST(KpointHf, KrhfCycleDensityOverwritesPreviousFractionalDensity)
 {
     using namespace cpu::scf::internal;
     HydrogenCell h;
-    const int mesh[3]{1, 1, 2};
+    const ATV::electronic::MonkhorstPack mesh{{1, 1, 2}, true, false};
     auto cycle = krhf_cycle_open(h.frame, HydrogenCell::basis, mesh, 0, 0.1);
     krhf_cycle_fock(*cycle);
     const double first = krhf_cycle_energy(*cycle);
@@ -238,7 +272,7 @@ TEST(KpointHf, KuhfCycleOpenRejectsOccupationOfDiscardedOverlapMode)
         frame.span(kAtom_z)[i] = i * 1e-5 * units::kBohrInAngstrom;
     }
     frame.box = cpu::Box::cubic(4 * units::kBohrInAngstrom);
-    const int mesh[3]{1, 1, 1};
+    const ATV::electronic::MonkhorstPack mesh{{1, 1, 1}, true, false};
     using namespace cpu::scf::internal;
     const auto basis = cpu::scf::BasisSet::STO3G;
     ASSERT_EQ(kuhf_assemble(frame, basis, mesh, 1, 1, 0).nmo, std::vector<int>{1});
@@ -249,7 +283,7 @@ TEST(KpointHf, KrhfCycleFockKeepsEvaluatedFillingAfterDensityUpdate)
 {
     using namespace cpu::scf::internal;
     HydrogenCell h;
-    const int mesh[3]{1, 1, 2};
+    const ATV::electronic::MonkhorstPack mesh{{1, 1, 2}, true, false};
     auto cycle = krhf_cycle_open(h.frame, HydrogenCell::basis, mesh, 0, 0.2);
     krhf_cycle_fock(*cycle);
     const auto snapshot = krhf_cycle_filling(*cycle);

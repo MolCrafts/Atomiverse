@@ -24,21 +24,46 @@
 
 using namespace ATV;
 
-TEST(KUHF, ConstructorStoresKMeshOccupationChargeAndTolerance)
+TEST(KUHF, ConstructorStoresOccupationChargeAndTolerance)
 {
-    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
-    EXPECT_EQ(kuhf.k_mesh()[0], 2);
-    EXPECT_EQ(kuhf.k_mesh()[1], 1);
-    EXPECT_EQ(kuhf.k_mesh()[2], 1);
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, 3, 1, 0, 1e-9, 40};
     EXPECT_EQ(kuhf.n_alpha(), 3);
     EXPECT_EQ(kuhf.n_beta(), 1);
     EXPECT_EQ(kuhf.charge(), 0);
     EXPECT_DOUBLE_EQ(kuhf.tol(), 1e-9);
 }
 
+TEST(KUHF, SetKPointsStoresTheMesh)
+{
+    cpu::scf::KUHF method{cpu::scf::BasisSet::STO3G, 1, 1};
+    EXPECT_EQ(method.k_points().mesh, (std::array<int, 3>{1, 1, 1}));
+    const ATV::electronic::MonkhorstPack mesh{{2, 1, 1}, /*gamma_centered=*/true, /*time_reversal=*/false};
+    method.set_k_points(mesh);
+    EXPECT_EQ(method.k_points(), mesh);
+    method.set_k_points(cpu::scf::KUHF{cpu::scf::BasisSet::STO3G, 1, 1}.k_points());
+    EXPECT_EQ(method.k_points().mesh, (std::array<int, 3>{1, 1, 1}));
+}
+
+TEST(KUHF, SetKPointsRefusesAFoldedOrEmptyMesh)
+{
+    cpu::scf::KUHF method{cpu::scf::BasisSet::STO3G, 1, 1};
+    const auto before = method.k_points();
+    try
+    {
+        method.set_k_points({.mesh = {3, 1, 1}});
+        FAIL() << "accepted a folded mesh";
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("time_reversal = false"), std::string::npos);
+    }
+    EXPECT_THROW(method.set_k_points({.mesh = {2, 0, 1}, .time_reversal = false}), std::invalid_argument);
+    EXPECT_EQ(method.k_points(), before);
+}
+
 TEST(KUHF, DefaultBudgetIsIterationCap)
 {
-    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, 3, 1, 0, 1e-9, 40};
     EXPECT_EQ(kuhf.default_budget(), kuhf.max_iter());
 }
 
@@ -50,7 +75,7 @@ TEST(KUHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)
     static_assert(std::is_base_of_v<cpu::HF, cpu::scf::KUHF>, "cpu::scf::KUHF must carry the HF tag");
     static_assert(!std::is_base_of_v<cpu::Component, cpu::scf::KUHF>, "cpu::scf::KUHF must not be a Component");
 
-    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, 3, 1, 0, 1e-9, 40};
     atv_test::scf::expect_plan_has_one_stage_per_phase(
         kuhf,
         std::array<ATV::scf::Phase, 5>{ATV::scf::Phase::fock, ATV::scf::Phase::mix, ATV::scf::Phase::diagonalize,
@@ -61,7 +86,7 @@ TEST(KUHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)
 
 TEST(KUHF, ForcesThrowsNamingTheMissingKernel)
 {
-    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, 3, 1, 0, 1e-9, 40};
     cpu::Frame frame;
     try
     {
@@ -82,7 +107,8 @@ TEST(KUHF, RunRejectsWrongMeshTotalWithoutWritingFrame)
     frame.box = cpu::Box::cubic(2.0);
     frame.meta.get(kEnergy) = 11;
     frame.meta.get(kEnergyElectronic) = 12;
-    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 1, 0};
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, 1, 0};
+    kuhf.set_k_points({.mesh = {2, 1, 1}, .time_reversal = false});
     EXPECT_THROW(kuhf.calc_energy(frame), std::runtime_error);
     EXPECT_EQ(frame.meta.get(kEnergy), 11);
     EXPECT_EQ(frame.meta.get(kEnergyElectronic), 12);

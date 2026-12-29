@@ -829,7 +829,7 @@ struct Engine
         stream = nullptr;
     }
 
-    void open(const cpu::Frame& frame, cpu::scf::BasisSet basis, const std::array<int, 3>& k_mesh, int charge,
+    void open(const cpu::Frame& frame, cpu::scf::BasisSet basis, const ATV::electronic::MonkhorstPack& mesh, int charge,
               double sigma, double tol, cudaStream_t s)
     {
         if (!s)
@@ -838,10 +838,9 @@ struct Engine
         stream = s;
         cpu::scf::internal::KrhfGrid grid;
 #ifdef ATV_GPU_HIP
-        const auto sys = cpu::scf::internal::krhf_assemble(frame, basis, k_mesh.data(), charge);
+        const auto sys = cpu::scf::internal::krhf_assemble(frame, basis, mesh, charge);
 #else
-        const cpu::scf::internal::KrhfStatic sys =
-            cpu::scf::internal::krhf_assemble(frame, basis, k_mesh.data(), charge, &grid);
+        const cpu::scf::internal::KrhfStatic sys = cpu::scf::internal::krhf_assemble(frame, basis, mesh, charge, &grid);
 #endif
         nk = sys.nk;
         nao = sys.nao;
@@ -1371,10 +1370,9 @@ struct KrhfLoop
     }
 };
 
-KRHF::KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in, double tol_in, int max_iter_in,
-           double sigma_ha_in)
-    : basis_(basis_in), k_mesh_(k_mesh_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in),
-      sigma_ha_(sigma_ha_in), loop_(std::make_unique<KrhfLoop>())
+KRHF::KRHF(cpu::scf::BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, double sigma_ha_in)
+    : basis_(basis_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in), sigma_ha_(sigma_ha_in),
+      loop_(std::make_unique<KrhfLoop>())
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
         throw std::invalid_argument("cuda::scf::KRHF: tol must be finite and > 0, max_iter at least 1");
@@ -1389,10 +1387,16 @@ KRHF::KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge
 
 KRHF::~KRHF() { release_backend_(); }
 
+void KRHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
+{
+    cpu::scf::internal::require_full_mesh(mesh, "cuda::scf::KRHF");
+    k_points_ = mesh;
+}
+
 // NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 KRHF::KRHF(KRHF&& other) noexcept
     : cuda::Driver<ATV::scf::Phase>(static_cast<cuda::Driver<ATV::scf::Phase>&&>(other)), cuda::DriverNode(other),
-      cuda::HF(other), basis_(other.basis_), k_mesh_(other.k_mesh_), charge_(other.charge_), tol_(other.tol_),
+      cuda::HF(other), basis_(other.basis_), k_points_(other.k_points_), charge_(other.charge_), tol_(other.tol_),
       max_iter_(other.max_iter_), sigma_ha_(other.sigma_ha_), loop_(std::move(other.loop_)),
       energy_ha_(other.energy_ha_), iterations_(other.iterations_)
 {
@@ -1471,7 +1475,7 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int b
             op.scheduling != Scheduling::blocking || op.frequency != 0 || op.frequency_phase != 0)
             throw std::invalid_argument("KRHF: unsupported device stage");
     }
-    loop_->owned->open(host, basis_, k_mesh_, charge_, sigma_ha_, tol_, stream);
+    loop_->owned->open(host, basis_, k_points_, charge_, sigma_ha_, tol_, stream);
 
     const ATV::detail::ScopeExit restore([&ctx, saved = ctx.loop] { ctx.loop = saved; });
     ctx.loop.status = &this->status_;
