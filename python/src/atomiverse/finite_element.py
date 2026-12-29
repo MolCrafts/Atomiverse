@@ -1,4 +1,4 @@
-"""Static finite elements (mirrors the ``cpu/finite_element/`` backend dir).
+"""Static finite elements and elastic modes (mirrors the ``cpu/finite_element/`` backend dir).
 
 A ``StaticProblem`` solves ``K u = f`` on a mesh and is assembled from three
 parts, each replaceable on its own::
@@ -10,12 +10,17 @@ parts, each replaceable on its own::
     residual = problem.run(frame)
 
 ====================  ========================================================
-``set_element``       ``LinearSegment``, ``LinearTetrahedron``,
-                      ``QuadraticTetrahedron``, ``LinearHexahedron``,
-                      ``QuadraticHexahedron``
-``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
+``set_element``       ``LinearSegment``, ``LinearTriangle``,
+                      ``LinearTetrahedron``, ``QuadraticTetrahedron``,
+                      ``LinearHexahedron``, ``QuadraticHexahedron``
+``set_weak_form``     ``AxialBar``, ``Elasticity``, ``ThinShell``,
+                      ``EulerBernoulliBeam``, ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
+
+For free vibrations, set the element and elastic weak form on
+``ElasticModes(density)``. Its ``run(frame)`` returns angular frequencies and
+mass-normalized modes without changing the mesh. Held components are zero.
 
 The mesh is a ``molpy.Frame``
 -----------------------------
@@ -34,13 +39,22 @@ block         column        dtype    content
 
 ``X`` is ``ux``, ``uy``, ``uz`` [m] with forces [N] for ``Elasticity``, only
 ``ux`` for ``AxialBar`` (a bar of ``LinearSegment`` along x), and
-``temperature`` [K] with a heat flow [W] for ``Conduction``. Every column of
-the chosen weak form is required. Any consistent unit system works.
+``temperature`` [K] with a heat flow [W] for ``Conduction``. For ``ThinShell`` on xy
+triangles, supply all three displacements with forces and the positive
+derivatives of ``uz``, ``slope_x`` and ``slope_y``, with moments [N m].
+For ``EulerBernoulliBeam`` on xy segments, supply ``ux``, ``uy`` [m] with forces [N]
+and ``rotation_z`` [rad] with moments [N m], positive counterclockwise about +z.
+Every column of the chosen weak form is required. Any consistent unit system works.
 
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-For bending use quadratic elements or
+For nearly incompressible materials with ``LinearTetrahedron``, use
+``Elasticity(2.998, 0.499, volumetric_strain=VolumetricStrain.Nodal)``.
+This averages volume change at vertices and keeps shear local. The default
+``VolumetricStrain.Element`` integrates the full energy in each element.
+
+For solid bending, check mesh convergence and consider quadratic elements or
 ``LinearHexahedron(strain=HexahedronStrain.Enhanced)`` with ``Elasticity``.
 The default ``HexahedronStrain.Standard`` also supports conduction.
 
@@ -55,11 +69,13 @@ from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "fem")
 
-#: Joins the parts and solves — ``cpu::fem::StaticProblem``.
+#: Mesh problems.
 StaticProblem = _cpp.StaticProblem
+ElasticModes = _cpp.ElasticModes
 
 #: Elements — ``cpu::fem::Element``.
 LinearSegment = _cpp.LinearSegment
+LinearTriangle = _cpp.LinearTriangle
 LinearTetrahedron = _cpp.LinearTetrahedron
 QuadraticTetrahedron = _cpp.QuadraticTetrahedron
 HexahedronStrain = _cpp.HexahedronStrain
@@ -68,7 +84,10 @@ QuadraticHexahedron = _cpp.QuadraticHexahedron
 
 #: Weak forms — ``cpu::fem::WeakForm``.
 AxialBar = _cpp.AxialBar
+EulerBernoulliBeam = _cpp.EulerBernoulliBeam
 Elasticity = _cpp.Elasticity
+VolumetricStrain = _cpp.VolumetricStrain
+ThinShell = _cpp.ThinShell
 Conduction = _cpp.Conduction
 
 #: Linear solvers — ``cpu::fem::LinearSolver``.
@@ -80,12 +99,17 @@ __all__ = [
     "BandCholesky",
     "Conduction",
     "ConjugateGradient",
+    "ElasticModes",
     "Elasticity",
+    "EulerBernoulliBeam",
     "HexahedronStrain",
     "LinearHexahedron",
     "LinearSegment",
     "LinearTetrahedron",
+    "LinearTriangle",
     "QuadraticHexahedron",
     "QuadraticTetrahedron",
     "StaticProblem",
+    "ThinShell",
+    "VolumetricStrain",
 ]

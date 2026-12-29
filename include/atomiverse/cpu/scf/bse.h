@@ -23,6 +23,8 @@
 
 #include <vector>
 
+#include <xtensor/containers/xtensor.hpp>
+
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/tdhf.h"
 
@@ -70,6 +72,38 @@ class BSE
 
   private:
     const Method* mf_ = nullptr;
+};
+
+/// @brief Spin-conserving neutral excitations of a UHF reference.
+struct UBSEResult
+{
+    /// @brief Excitation energies in ascending order [eV].
+    std::vector<double> energy_ev;
+    /// @brief Whether the coupling to de-excitations was omitted.
+    bool tda = false;
+    /// @brief Spectral G0W0 energies [Ha], alpha and beta rows in original MO order.
+    xt::xtensor<double, 2> qp_energy_ha;
+};
+
+/// @brief Spin-conserving BSE on UHF with shared direct-RPA screening.
+template <>
+class BSE<UHF>
+{
+  public:
+    /// @brief Borrow the method whose latest converged orbitals supply the reference.
+    /// @param mf UHF method with direct Coulomb and no density fitting. It must outlive this solver.
+    explicit BSE(const UHF& mf) : mf_(mf) {}
+
+    /// @brief Solve the coupled alpha and beta excitation problem.
+    /// @param n_states Number of roots, from one through the total number of same-spin singles.
+    /// @param tda Omit de-excitations for the Tamm–Dancoff approximation.
+    /// @return Lowest positive roots [eV] and spin-resolved quasiparticle energies [Ha].
+    /// @throws std::invalid_argument For invalid counts or incompatible references.
+    /// @throws std::runtime_error For stale or unconverged references, failed roots or unstable response.
+    [[nodiscard]] UBSEResult solve(int n_states, bool tda = false) const;
+
+  private:
+    const UHF& mf_;
 };
 
 } // namespace ATV::cpu::scf
