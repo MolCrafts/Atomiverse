@@ -335,6 +335,11 @@ METHODS = [
     Method("gfn0", water, evaluator(lambda: atv.semiempirical.GFN0()), _ISOLATED, (_SQM,)),
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
+    # Doubling a doublet at fixed multiplicity gives the wrong electron parity.
+    Method("gfn2-open-shell", lambda: System(
+        np.array([6, 1, 1, 1]),
+        np.array([[0, 0, 0], [1.09, 0.03, 0.02], [-0.56, 0.94, -0.04], [-0.51, -0.96, 0.05]]),
+    ), evaluator(lambda: atv.semiempirical.GFN2(multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),

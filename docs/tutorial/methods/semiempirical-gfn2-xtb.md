@@ -13,11 +13,11 @@ differ.
 
 ## Single point with forces
 
-Use an isolated, closed-shell molecule containing H, C, N, O and F in any
+Use an isolated molecule containing H, C, N, O and F in any
 combination. Supply atomic numbers and positions in Å. Use a box large
-enough that no pair wraps across a face. The charge defaults to zero and
-must give an even valence electron count that fits the basis. Occupations
-are integers. This example stretches neutral hydrogen fluoride to 1.12 Å.
+enough that no pair wraps across a face. The defaults are a neutral molecule
+and a singlet, which requires an even valence electron count.
+This example stretches neutral hydrogen fluoride to 1.12 Å.
 
 ```python
 import atomiverse as atv
@@ -56,7 +56,7 @@ the Fock matrix at the same input. The reported residual, energy and
 forces use this final solve.
 
 In C++, set `eval.set_units("metal")` on `cpu::Evaluate` for Å and eV.
-Register `cpu::semiempirical::GFN2{charge}` on `evaluate::Phase::evaluate`.
+Register `cpu::semiempirical::GFN2{charge, multiplicity}` on `evaluate::Phase::evaluate`.
 For a finite-difference Hessian, enable forces and register the method
 on `vib::Phase::force` of `cpu::vib::Hessian`.
 
@@ -73,10 +73,43 @@ components were compared with xtb 6.8.0, including the two water components affe
 by the 6.7.1 orientation error. The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
 
+## Open-shell molecules
+
+Set `multiplicity` explicitly for a radical. Neutral methyl has seven valence
+electrons. The doublet has three doubly occupied orbitals and one singly
+occupied orbital. The following example uses a distorted geometry in Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+xyz = np.array([[0, 0, 0], [1.09, 0.03, 0.02], [-0.56, 0.94, -0.04], [-0.51, -0.96, 0.05]])
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([6, 1, 1, 1], dtype=np.uint32))
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+frame["atoms"] = atoms
+
+method = atv.semiempirical.GFN2(charge=0, multiplicity=2)
+method.set_convergence(2e-9)
+method.set_max_iter(500)
+forces = method.calc_forces(frame)
+print(method.multiplicity, method.last_energy(), method.last_charges())
+print(forces)
+```
+
+The total energy is about −96.92237 eV. For triplet O₂ use
+`multiplicity=3` with the oxygen geometry. The 12 valence electrons
+fill five pairs and two singly occupied orbitals.
+
 ## Method
 
 **GFN2-xTB energy** (Bannwarth et al., *J. Chem. Theory Comput.* **15**, 1652
-(2019), DOI 10.1021/acs.jctc.8b01176) — closed-shell molecular SCC:
+(2019), DOI 10.1021/acs.jctc.8b01176) — restricted molecular SCC:
 
 \[
 E = \operatorname{Tr}(P H^{0})
@@ -107,8 +140,13 @@ D4 + AES. The tables are in `basis_data/gfn2_xtb_tables.h`. Unsupported
 
 \(H^{0}\) is the CN-shifted STO-\(n\)G valence Hamiltonian (tblite
 `get_hamiltonian` scales \(k_{s}=1.85\), \(k_{p}=2.23\),
-\(w_{\mathrm{exp}}=0.5\)). Occupation is restricted integer filling (8 valence
-electrons on H₂O).
+\(w_{\mathrm{exp}}=0.5\)). At 0 K the molecular charge is subtracted
+from the reference valence population to obtain \(N\). For multiplicity
+\(M=2S+1\), set \(u=M-1\) and \(b=(N-u)/2\). In order of increasing
+energy, the first \(b\) spatial orbitals have weight 2, the next \(u\)
+have weight 1 and the rest have weight 0. Both spins share one Hamiltonian.
+These weights \(f_i\) enter both \(P=\sum_i f_i c_i c_i^\top\) and the Pulay
+term through \(W=\sum_i f_i \varepsilon_i c_i c_i^\top\).
 
 ### Anisotropic electrostatics {#anisotropic-electrostatics}
 
@@ -325,10 +363,13 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
 ## Limitations
 
 - **H/C/N/O/F tables only.** Unsupported \(Z\) throws.
-- **Closed-shell even-electron only.** Odd / non-integer valence count throws.
+- **Restricted integer occupations only.** Both \(b\) and \(u\) must be
+  nonnegative integers and \(b+u\) must fit the basis. An odd electron
+  count with the default singlet raises an error. There is no automatic
+  spin assignment, thermal smearing or spin-dependent potential.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
-- No ALPB/GBSA, CPCM-X, spin, PBC, sTDA. GFN-FF is a classical force field and
+- No ALPB/GBSA, CPCM-X, PBC, sTDA. GFN-FF is a classical force field and
   outside this method.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /
