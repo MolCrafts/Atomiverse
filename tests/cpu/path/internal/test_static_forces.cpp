@@ -3,6 +3,7 @@
 ///        (cpu/path/internal/static_forces.h).
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 
 #include "atomiverse/core/fixed_atoms.h"
@@ -172,5 +173,28 @@ TEST(StaticForces, MeasurePublishesFreeAtomsOnly)
     forces.measure(f, false);
     EXPECT_DOUBLE_EQ(forces.metrics().max_displacement, 2);
     EXPECT_DOUBLE_EQ(forces.metrics().energy_change, .5);
+}
+
+TEST(StaticForces, MeasureGroupsFreeAxesByAtomAndCountsOnlyTheirComponents)
+{
+    StaticForces forces;
+    forces.set_evaluator(FrameFunction{[](cpu::Frame&) {}});
+    cpu::Frame f(2);
+    StaticForces::Session session(forces, f);
+    const std::array<std::size_t, 3> axes{0, 2, 4};
+    f.span(kAtom_fx)[0] = 3;
+    f.span(kAtom_fy)[0] = 100;
+    f.span(kAtom_fz)[0] = 4;
+    f.span(kAtom_fy)[1] = -2;
+    forces.measure(f, true, axes);
+    EXPECT_DOUBLE_EQ(forces.metrics().max_force, 5);
+    EXPECT_DOUBLE_EQ(forces.metrics().rms_force, std::sqrt(29. / 3));
+    f.span(kAtom_x)[0] = -3;
+    f.span(kAtom_z)[0] = 4;
+    f.span(kAtom_x)[1] = 100;
+    f.span(kAtom_y)[1] = 6;
+    forces.measure(f, false, axes);
+    EXPECT_DOUBLE_EQ(forces.metrics().max_displacement, 6);
+    EXPECT_DOUBLE_EQ(forces.metrics().rms_displacement, std::sqrt(61. / 3));
 }
 } // namespace

@@ -1,11 +1,11 @@
-"""The Hessian is the derivative of the forces and knows the motions that cost nothing."""
+"""Rigid translations cost no energy. The Hessian also gives the change in forces."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, cases, method
+from catalog import FORCE, Case, ElasticVibration, cases, method
 from systems import System, argon_crystal, chain, water
 
 
@@ -57,6 +57,12 @@ class Curvature(Case):
     def needs(self) -> tuple[str, ...]:
         return (*method(self.forces).needs, *self.extra)
 
+    def translation_residual(self, hessian):
+        # A shift of the whole system changes no force: the acoustic sum rule.
+        n = hessian.shape[0] // 3
+        shifts = np.tile(np.eye(3), (n, 1))
+        return abs(hessian @ shifts), self.error * np.sqrt(n), "eV/A^2"
+
 
 ROWS = [
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
@@ -70,11 +76,20 @@ ROWS = [
     # Complex-step derivatives of the Si energy give directional errors of
     # 1.72e-6 and 4.29e-7 eV/Å² at h = 0.001 and 0.0005 Å on this crystal.
     Curvature("sw-phonon", method("sw").system, _sw_phonon, "sw", ("ATV_BUILD_VIB",), 2e-6),
+    ElasticVibration(),
 ]
 
 
 @cases("row", ROWS)
-def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline, check):
+def test_rigid_translations_cost_no_energy(row, baseline, check):
+    if isinstance(row, Curvature):
+        shift = row.translation_residual(_check_hessian(row, baseline, check))
+    else:
+        shift = row.translation_residual()
+    check("shift", *shift)
+
+
+def _check_hessian(row, baseline, check):
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)
     hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
@@ -86,12 +101,10 @@ def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, base
     slope = (solve(system.moved(step), FORCE).forces - solve(system.moved(-step), FORCE).forces) / 2e-3
     check("slope", abs(hessian @ direction.ravel() + slope.ravel()), row.error, "eV/A^2")
 
-    # A shift of the whole system changes no force: the acoustic sum rule.
-    shifts = np.tile(np.eye(3), (n, 1))
-    check("shift", abs(hessian @ shifts), row.error * np.sqrt(n), "eV/A^2")
     if system.cell is None:
         # A turn takes the forces with it, at rest or not.
         start = baseline(solve) if row.system is solve.system else solve(system, FORCE)
         for name, axis in zip("xyz", np.eye(3), strict=True):
             turned = hessian @ np.cross(axis, system.xyz).ravel()
             check(f"turn_{name}", abs(turned + np.cross(axis, start.forces).ravel()), 2 * row.error, "eV/A")
+    return hessian

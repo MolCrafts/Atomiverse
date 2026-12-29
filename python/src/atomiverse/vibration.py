@@ -84,6 +84,23 @@ MINIMIZE FIRST (:mod:`atomiverse.minimizer`). Running on a non-stationary
 geometry does not fail; it silently returns the curvature of a slope,
 usually with spurious imaginary modes.
 
+Harmonic infrared intensities
+------------------------------
+``ir_intensities(frame, normal_modes, dipole_derivatives)`` returns integrated
+electric-dipole strengths in km/mol in input column order. Pass the
+dimensionless mass-weighted columns of ``result.normal_modes`` directly.
+The (3N, 3) tensor in e has nuclear xyz rows in Frame order and three
+dipole columns. Both inputs must be finite, C-contiguous float64 arrays
+in the same axes. The caller supplies orthonormal modes using standard
+atomic weights (H through Ar). With a compatible closed-shell reference::
+
+    h, d = atv.scf.RHFHessian(rhf).run(frame, return_dipole_derivatives=True)
+    result = atv.vibration.Hessian().run_from_cartesian(frame, h)
+    strengths = atv.vibration.ir_intensities(frame, result.normal_modes, d)
+
+Every column is retained, including those with negative wavenumbers.
+Interpret positive modes at a minimum as harmonic absorption bands.
+
 Thermochemistry: RRHO, and the σ you must supply
 -------------------------------------------------
 The same frequencies give the molecule's finite-temperature thermodynamics
@@ -223,6 +240,7 @@ def Hessian(
 #: harmonic-oscillator (RRHO) thermochemistry [Hartree, Hartree/K] taken
 #: relative to an electronic energy of zero.
 HessianResult = _cpp.HessianResult
+ir_intensities = _cpp.ir_intensities
 
 Phonon = _cpp.Phonon
 PhononResult = _cpp.PhononResult
@@ -236,4 +254,5 @@ __all__ = [
     "PhononDispersion",
     "PhononDispersionResult",
     "PhononResult",
+    "ir_intensities",
 ]

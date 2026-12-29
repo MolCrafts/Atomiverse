@@ -19,7 +19,7 @@ namespace ATV::cpu::md
 
 // ── VelocityVerlet ───────────────────────────────────────────────
 
-VelocityVerlet::VelocityVerlet(double dt) : dt_(dt) {}
+VelocityVerlet::VelocityVerlet(double dt) : initial_dt_(dt), dt_(dt) {}
 
 void VelocityVerlet::build(const BuildContext& ctx)
 {

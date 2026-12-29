@@ -10,7 +10,10 @@
 /// `ROHF`, `RKS`, …) and drives `calc_energy` itself. `MeanFieldMethod` keeps SCF
 /// `calc_energy` / `calc_forces` only.
 #pragma once
+#include <array>
+#include <cmath>
 #include <optional>
+#include <vector>
 
 #include <memory>
 
@@ -425,6 +428,51 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     {
         internal::check_frozen("CCSD", frozen);
         frozen_ = frozen;
+        clear_pno();
+    }
+
+    /// @brief Select fixed MP2 pair domains for molecular RHF energies.
+    /// @param threshold Dimensionless occupation cutoff, zero for all virtuals or nullopt for canonical CCSD.
+    void set_pno_threshold(std::optional<double> threshold)
+        requires std::is_same_v<Method, RHF>
+    {
+        if (threshold && (!std::isfinite(*threshold) || *threshold < 0))
+            throw std::invalid_argument("CCSD: PNO threshold must be finite and nonnegative");
+        pno_threshold_ = threshold;
+        clear_pno();
+    }
+    /// @brief Selected pair occupation cutoff, absent for canonical CCSD.
+    [[nodiscard]] std::optional<double> pno_threshold() const { return pno_threshold_; }
+    /// @brief Retained virtual counts in lower triangular order over active occupied orbitals.
+    [[nodiscard]] const std::vector<int>& pno_ranks() const { return pno_ranks_; }
+    /// @brief Initial max absolute singles and projected doubles residuals [Ha], absent before a PNO solve.
+    [[nodiscard]] std::optional<std::array<double, 2>> pno_first_residual() const { return pno_first_; }
+    /// @brief Same maxima at the returned amplitudes [Ha].
+    [[nodiscard]] std::optional<std::array<double, 2>> pno_residual() const { return pno_final_; }
+
+    /// @brief Set the amplitude tolerance and invalidate pair diagnostics.
+    /// @param tol Positive dimensionless increment bound.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): CCSD also invalidates the pair diagnostics
+    void set_convergence(double tol)
+    {
+        AmplitudeIteration::set_convergence(tol);
+        clear_pno();
+    }
+    /// @brief Change the iteration budget and invalidate pair diagnostics.
+    /// @param cap Positive iteration count.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): CCSD also invalidates the pair diagnostics
+    void set_max_iter(int cap)
+    {
+        AmplitudeIteration::set_max_iter(cap);
+        clear_pno();
+    }
+    /// @brief Change DIIS storage and invalidate pair diagnostics.
+    /// @param history Number of vectors, zero for Jacobi.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): CCSD also invalidates the pair diagnostics
+    void set_diis(int history)
+    {
+        AmplitudeIteration::set_diis(history);
+        clear_pno();
     }
     /// @brief Frozen occupied spatial orbitals (always 0 on UHF).
     [[nodiscard]] int frozen() const { return frozen_; }
@@ -433,7 +481,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     bool provides_energy() const override { return true; }
 
     /// @brief Nuclear forces are `calc_forces(Frame&)`.
-    bool provides_force() const override { return !std::is_same_v<Method, UHF>; }
+    bool provides_force() const override { return !pno_threshold_ && !std::is_same_v<Method, UHF>; }
 
     /// @brief Unmixed update at the returned UHF amplitudes.
     /// @return Packed Euclidean norm [dimensionless].
@@ -582,6 +630,16 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     [[nodiscard]] xt::xtensor<double, 2> differentiate_(const Frame& frame) const
         requires std::is_same_v<Method, RHF>;
 
+    void clear_pno()
+    {
+        pno_ranks_.clear();
+        pno_first_.reset();
+        pno_final_.reset();
+    }
+    void prepare_reference();
+    std::optional<double> pno_threshold_;
+    std::vector<int> pno_ranks_;
+    std::optional<std::array<double, 2>> pno_first_, pno_final_;
     Method* mf_ = nullptr;
     int frozen_ = 0;
     std::unique_ptr<Loop> loop_;

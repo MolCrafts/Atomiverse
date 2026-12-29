@@ -1,5 +1,5 @@
 /// @file python/src/bindings/bind_fem.cpp
-/// @brief Static finite elements: `cpu::fem::StaticProblem` and its parts.
+/// @brief Static finite elements and elastic modes.
 ///
 /// The mesh crosses as a molpy.Frame (`cpu/finite_element/molpy_exchange.h`),
 /// so no mesh type is bound. The abstract parts are registered under private
@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/cpu/finite_element/elastic_modes.h"
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 #include "atomiverse/cpu/finite_element/static_problem.h"
 #include "atomiverse/cpu/finite_element/thin_shell.h"
@@ -83,10 +84,17 @@ void bind_fem(nb::module_& m)
         .def_prop_ro("strain", &fem::LinearHexahedron::strain, "Strain interpolation chosen at construction.");
 
     nb::class_<fem::WeakForm>(m, "_WeakForm");
+    nb::enum_<fem::VolumetricStrain>(m, "VolumetricStrain")
+        .value("Element", fem::VolumetricStrain::Element)
+        .value("Nodal", fem::VolumetricStrain::Nodal);
     nb::class_<fem::Elasticity, fem::WeakForm>(m, "Elasticity",
                                                "Small-strain isotropic elasticity. Unknowns: ux, uy, uz [m]; loads: "
-                                               "forces [N].")
-        .def(nb::init<double, double>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"));
+                                               "forces [N]. Element uses full integration. Nodal averages volume "
+                                               "change at vertices of LinearTetrahedron only.")
+        .def(nb::init<double, double, fem::VolumetricStrain>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"),
+             nb::arg("volumetric_strain") = fem::VolumetricStrain::Element)
+        .def_prop_ro("volumetric_strain", &fem::Elasticity::volumetric_strain)
+        .def_prop_ro("bulk_modulus", &fem::Elasticity::bulk_modulus, "Bulk modulus [Pa].");
     nb::class_<fem::ThinShell, fem::WeakForm>(
         m, "ThinShell",
         "Isotropic membrane and Kirchhoff bending on LinearTriangle parallel to xy. "
@@ -118,6 +126,30 @@ void bind_fem(nb::module_& m)
         "Direct band Cholesky factorization. Memory grows with the bandwidth, "
         "so number the nodes along the longest side.")
         .def(nb::init<>());
+
+    nb::class_<fem::ElasticModes>(
+        m, "ElasticModes",
+        "Free vibrations with lumped masses. Use density in kg/m for AxialBar or kg/m³ for Elasticity.")
+        .def(nb::init<double>(), nb::arg("density"))
+        .def_prop_ro("density", &fem::ElasticModes::density)
+        .def("set_element", &fem::ElasticModes::set_element, nb::arg("element"))
+        .def("set_weak_form", &fem::ElasticModes::set_weak_form, nb::arg("weak_form"))
+        .def(
+            "run",
+            [](fem::ElasticModes self, nb::object frame_obj) {
+                auto frame = borrow_molpy_frame(std::move(frame_obj));
+                const auto mesh = fem::from_molpy(*frame, self.unknowns());
+                auto [omega, modes] = [&] {
+                    nb::gil_scoped_release release;
+                    return self.run(mesh);
+                }();
+                return nb::make_tuple(to_vector_array(omega),
+                                      to_matrix_array(modes, omega.size(), modes.size() / omega.size()));
+            },
+            nb::arg("frame"),
+            "Return (omega, modes) without changing the frame. For f free components and D total, "
+            "omega has shape (f,) in rad/s and modes has shape (f, D) in kg^(-1/2) with SI inputs. "
+            "Rows follow ascending frequency, including zeros. Columns follow node then component.");
 
     nb::class_<fem::StaticProblem>(m, "StaticProblem", "A linear static problem K u = f on the mesh of a molpy.Frame.")
         .def(nb::init<double>(), nb::arg("tol") = 1e-6, "tol is the largest relative residual accepted from a solver.")

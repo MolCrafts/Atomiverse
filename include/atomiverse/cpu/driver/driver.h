@@ -293,6 +293,16 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         }
         // Recompiling the table does not refresh an already-bound Runtime.
         rebind_pending_ = live_;
+        try
+        {
+            compile_schedule_(this->plan_);
+        }
+        catch (...)
+        {
+            // A failed schedule must not satisfy is_built() on a later run.
+            this->plan_ = {};
+            throw;
+        }
     }
 
     /// @brief Cap the OpenMP thread count for this driver.
@@ -358,6 +368,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     /// toward validation.
     virtual bool uses_electronic_frame() const { return false; }
     virtual void install_defaults() {}
+    /// @brief Resolve ownership from ordered slots on initial and live plan compilation.
+    virtual void compile_schedule_(const Plan<cpu::Component>& /*schedule*/) {}
+
     /// @brief Subclass hook — publish the run's integration schedule (MD: the
     /// rRESPA levels) on the Context before any component builds.
     virtual void publish_schedule_(cpu::Context& /*unused*/) {}
@@ -972,8 +985,12 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         // The child's DOF count is the child's; the parent's thermostats read
         // theirs again after return (same guard as `build_on`).
         const ATV::detail::ScopeExit restore_dof([&ctx, saved = ctx.md.n_dof_global] { ctx.md.n_dof_global = saved; });
-        if (this->plan_.kind == PhaseKind::MD)
+        if (continuous)
+        {
+            // ScopedPlan restores the parent's dynamics services on every exit.
+            publish_schedule_(ctx);
             publish_dof_(frame, ctx);
+        }
         runtime->prepare_run(continuous ? step_counter_ : 0);
         // A nested MD run or minimization is a run of its own: its output setup
         // comes first (no-op for other plan kinds).
@@ -1535,7 +1552,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             (void)neighbor->as_neighbor_provider()->validated_skin();
             this->for_each_pending([&](const cpu::Component& c) {
                 if (const auto* consumer = c.as_neighbor_consumer())
-                    neighbor->as_neighbor_provider()->validate_coverage(*consumer, neighbor->name(), c.name());
+                {
+                    neighbor->as_neighbor_provider()->validate_coverage(*consumer, neighbor->name(), c.name(),
+                                                                        this->units_);
+                }
             });
         }
         if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
@@ -1685,11 +1705,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
                 // serialized reference from the execution Frame.
                 if (!prepared && clock.style == units::Style::lj && pc.consumer->timestep_in_femtoseconds())
                     continue;
-                if (pc.consumer->timestep_in_femtoseconds() && clock.style == units::Style::lj)
-                    (void)clock.physical();
-                pc.consumer->set_timestep(pc.consumer->timestep_in_femtoseconds()
-                                              ? clock.time_from_femtoseconds.inverse(published[0].dt_fs)
-                                              : published[0].dt_fs);
+                pc.consumer->publish_timestep(published[0].dt_fs, clock);
             }
         }
     }
@@ -1748,6 +1764,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         if (next == this->plan_ && !rebind_pending_)
             return;
         rebind_pending_ = true;
+        compile_schedule_(next);
         this->plan_ = std::move(next);
         refresh_constraints_();
         if (attached_runtime_)

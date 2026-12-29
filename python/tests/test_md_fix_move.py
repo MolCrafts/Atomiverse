@@ -47,7 +47,7 @@ def _driver(skin=0.3, sign=1, integrator=None):
     sim.set_integrator(integrator or atv.md.integrator.VelocityVerlet(0.005))
     sim.set_neighbor(atv.neighbor.NeighborList(3, skin))
     sim.set_evaluator(atv.potentials.pair.LJCut(0.8, 1, 3, energy_shift=True))
-    sim.set_evaluator(atv.md.FixMove(*(sign * _U), type_id=1))
+    sim.set_observer(atv.md.FixMove(*(sign * _U), type_id=1))
     return sim
 
 
@@ -95,6 +95,22 @@ def test_constructor_exposes_immutable_motion():
         atv.md.FixMove(0, 0, 0, -1)
 
 
+def test_set_observer_owns_both_phases_and_supplies_timestep():
+    move = atv.md.FixMove(1, 0, 0, 1)
+    sim = atv.md.MD(units="lj")
+    with pytest.raises(TypeError):
+        sim.set_evaluator(move)
+    assert move.timestep is None
+    sim.set_observer(move)
+    with pytest.raises(ValueError, match="already attached"):
+        atv.md.MD(units="lj").set_observer(move)
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(0.005))
+    sim.set_neighbor(atv.neighbor.NeighborList(3, 0.3))
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.8, 1, 3))
+    sim.run(_frame(), 0)
+    assert move.timestep == 0.005
+
+
 def test_run_restarts_origins_for_another_frame():
     sim = _driver()
     previous = _frame()
@@ -105,12 +121,12 @@ def test_run_restarts_origins_for_another_frame():
     atoms = frame["atoms"]
     assert atoms["x"][1] == pytest.approx(9.501, abs=1e-12)
     with pytest.raises(RuntimeError, match="already run"):
-        sim.set_evaluator(atv.md.FixMove(0, 0, 0, 2))
+        sim.set_observer(atv.md.FixMove(0, 0, 0, 2))
 
 
 def test_run_disjoint_motions_hold_stationary_axes():
     sim = _driver()
-    sim.set_evaluator(atv.md.FixMove(0, 0, 0, 2))
+    sim.set_observer(atv.md.FixMove(0, 0, 0, 2))
     frame = _frame()
     original = np.array(frame["atoms"]["x"])
     sim.run(frame, 2)
@@ -122,14 +138,14 @@ def test_run_disjoint_motions_hold_stationary_axes():
 
 def test_run_rejects_duplicate_motion():
     sim = _driver()
-    sim.set_evaluator(atv.md.FixMove(0, 0, 0, 1))
+    sim.set_observer(atv.md.FixMove(0, 0, 0, 1))
     with pytest.raises(ValueError, match="one motion"):
         sim.run(_frame(), 0)
 
 
 def test_run_rejects_empty_selection():
     sim = _driver()
-    sim.set_evaluator(atv.md.FixMove(0, 0, 0, 3))
+    sim.set_observer(atv.md.FixMove(0, 0, 0, 3))
     with pytest.raises(RuntimeError, match="no atoms"):
         sim.run(_frame(), 0)
 

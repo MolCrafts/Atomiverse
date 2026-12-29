@@ -403,6 +403,46 @@ class MD:
         self._cpp.set_run_span(int(nfirst), int(nlast))
         return self
 
+    def set_adaptive_timestep(
+        self,
+        xmax: float,
+        *,
+        every: int = 1,
+        tmin: float | None = None,
+        tmax: float | None = None,
+        emax: float | None = None,
+        group_mask: int | None = None,
+    ) -> MD:
+        """Select the next Verlet interval at setup and every *every* completed steps.
+
+        Use run length for *xmax*, run time for bounds and run energy for the
+        optional force-norm times speed work estimate *emax*. A positive
+        *group_mask* restricts estimation to matching atoms.group_mask bits.
+        The selected interval applies to all atoms. Choose before the first run.
+        """
+        self._require_same_device("adaptive timestep", "cpu")
+        self._cpp.set_adaptive_timestep(xmax, every=every, tmin=tmin, tmax=tmax, emax=emax, group_mask=group_mask)
+        self._built = False
+        return self
+
+    @property
+    def adaptive_timestep(self) -> _cpp.AdaptiveTimestep | None:
+        """Read-only interval limits, or None for fixed steps. Omitted limits remain None."""
+        self._require_same_device("adaptive timestep", "cpu")
+        return self._cpp.adaptive_timestep
+
+    @property
+    def timestep(self) -> float:
+        """Interval for the next step in run time units."""
+        self._require_same_device("timestep", "cpu")
+        return self._cpp.timestep
+
+    @property
+    def time(self) -> float:
+        """Time of the last completed step in run time units."""
+        self._require_same_device("time", "cpu")
+        return self._cpp.time
+
     def set_respa(self, loop: list[int], levels: dict[str, int] | None = None) -> MD:
         """Integrate with the multiple-timestep rRESPA scheme.
 
@@ -511,6 +551,16 @@ class MD:
         ``binned_counts``, ``density`` and ``mean_density`` in type order.
         Register each density profile instance only once per driver.
         Species density requires a local CPU driver.
+        Register ``FixMove(vx, vy, vz, type_id)`` for translation in run
+        length/time units or supply a point, axis and period for rotation.
+        VelocityVerlet supplies the timestep and skips driven atoms.
+        FixMove tracks unwrapped positions by tag and zeros the selected
+        forces even at setup. Register one motion per type and one driver
+        per instance. Later force writers such as Langevin are rejected.
+
+        Register ``FixRecenter(("INIT", None, 0.0))`` to restore the initial x
+        center of mass and set its z coordinate to zero after each drift.
+
         Register one FixWallReflect per nonperiodic face for specular reflection after drift.
 
         ``DipoleElectrodeJoint(eta, alpha_by_type)`` writes electrode charges
@@ -550,8 +600,10 @@ class MD:
         cpu_only = isinstance(
             component,
             (
+                _cpp.FixMove,
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallReflect,
+                _cpp.FixRecenter,
                 _cpp.SpeciesDensityProfile,
                 _cpp.FixSettle,
             ),
@@ -594,7 +646,7 @@ class MD:
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
-                "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, "
+                "SpeciesDensityProfile, a fixed LJ wall, FixMove, FixWallReflect, FixRecenter, "
                 "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
@@ -629,12 +681,6 @@ class MD:
         Register one ``atv.bias.ABF`` to estimate the radial mean force on an
         unconstrained pair. It reads conservative forces after the force
         phase and applies feedback before drives and Langevin noise.
-
-        ``FixMove(vx, vy, vz, type_id)`` drives one type at constant velocity
-        in run length/time units. Use fixed-cell VelocityVerlet on one rank.
-        The driver copies the parameters, tracks unwrapped positions by tag
-        and zeros the selected forces even at setup. The first drift sets
-        the velocities. Other types still feel all pair interactions.
 
         ``FixSetForce`` replaces selected axes before each Verlet kick. Use
         None to preserve a component and read original_force for the incoming sum.
@@ -784,7 +830,7 @@ class MD:
         Recorders bind at ``end_of_step`` and own their stride gate. A
         record's
         ``step`` is the number of completed MD steps and it holds the state
-        after exactly that many steps (``time = step · dt``). A run of ``n``
+        after exactly that many steps (elapsed time). A run of ``n``
         steps at cadence ``k`` records the initial state and the states
         after steps ``k, 2k, …`` up to and including ``n`` (``0, k, …, n``
         when ``k`` divides ``n``); a step is never recorded twice.
@@ -954,7 +1000,6 @@ _MD_EVALUATORS = (
     _cpp.FixDfield,
     _cpp.FixGravity,
     _cpp.FixLineForce,
-    _cpp.FixMove,
     _cpp.FixOscillatingEfield,
     _cpp.FixPlaneForce,
     _cpp.FixSetForce,
@@ -970,10 +1015,15 @@ _MD_EVALUATORS = (
     _cpp.PairCoulSoft,
     _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
+    _cpp.PairLJPirani,
     _cpp.PairMieCut,
     _cpp.PairZBL,
     _cpp.PairSDK,
+    _cpp.PairE3B,
     _cpp.StillingerWeber,
+    _cpp.ADP,
+    _cpp.AGNI,
+    _cpp.ReaxFFBonds,
     _cpp.Tersoff,
 )
 if has_domain("kspace"):
