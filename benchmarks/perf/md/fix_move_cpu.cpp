@@ -64,6 +64,7 @@ ATV_PERF_CASE(s, {"md.fix-move-cpu",
             force_error = std::max(force_error, std::abs(f[d]));
         }
     }
+    s.check_invariant("nonfinite", component::count_nonfinite(frame), 0, "count", "Finite positions and velocities");
     s.check_invariant("driven", found - count, 0, "atoms", "All driven tags remain present");
     s.check_invariant("path", path_error, 1e-10, "lj", "Unwrapped positions follow the prescribed path");
     s.check_invariant("velocity", velocity_error, 1e-10, "lj", "The driven velocities stay fixed");

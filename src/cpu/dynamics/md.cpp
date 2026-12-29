@@ -11,7 +11,7 @@ namespace ATV::cpu::md
 
 void MD::resolve_driven_types_()
 {
-    using Phase = ATV::md::Phase;
+    using ATV::md::Phase;
     driven_types_.clear();
     const auto& slots = plan().slots;
     const auto& initial = slots[slot_of(Phase::initial_integrate)].ops;
@@ -39,22 +39,30 @@ void MD::resolve_driven_types_()
         throw std::invalid_argument("FixMove: use ordinary VelocityVerlet without other integration modifiers");
 
     for (const auto& op : initial)
+    {
         if (!verlet(op) && !dynamic_cast<const FixMove*>(op.component) &&
             !dynamic_cast<const InitVelocity*>(op.component))
             throw std::invalid_argument("FixMove: conflicting integration component " + op.component->name());
+    }
 
     bool projected = false;
     for (const auto& op : post)
     {
         if (dynamic_cast<const FixMove*>(op.component))
+        {
             projected = true;
+        }
         else if (projected && !dynamic_cast<const cpu::Observer*>(op.component))
+        {
             throw std::invalid_argument("FixMove: cannot apply " + op.component->name() + " after force projection");
+        }
     }
     for (const auto& op : slots[slot_of(Phase::end_of_step)].ops)
+    {
         if (dynamic_cast<const cpu::Thermostat*>(op.component) || dynamic_cast<const cpu::Barostat*>(op.component) ||
             dynamic_cast<const ZeroMomentum*>(op.component))
             throw std::invalid_argument("FixMove: remove the global update " + op.component->name());
+    }
 }
 
 } // namespace ATV::cpu::md

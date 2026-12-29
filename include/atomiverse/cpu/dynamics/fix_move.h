@@ -20,7 +20,9 @@ namespace ATV::cpu::md
 
 /// @brief Impose \(\mathbf{r}(t)=\mathbf{r}_0+\mathbf{v}t\) on atoms of one type.
 ///
-/// Register the same instance after VelocityVerlet at `initial_integrate`
+/// With ordinary VelocityVerlet use `sim.set_observer(FixMove{vx, vy, vz, type_id})`.
+/// MD excludes this type from both kicks and the Verlet drift. The same
+/// component runs after VelocityVerlet at `initial_integrate`
 /// (+200) and at `post_force` (+150). The first drift advances by one
 /// timestep. Origins are unwrapped at build and follow tags through sorting.
 /// Force projection at setup and after each force evaluation leaves the
@@ -55,7 +57,7 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
         if (type_id < 0)
             throw std::invalid_argument("FixMove: use a nonnegative atom type_id");
         if (dt)
-            set_timestep(*dt);
+            FixMove::set_timestep(*dt);
     }
 
     [[nodiscard]] double vx() const noexcept { return vx_; }        ///< Velocity along x [length/time].
