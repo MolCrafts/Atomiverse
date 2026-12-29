@@ -114,7 +114,8 @@ double magnitude(const Numbers& numbers)
 /// The electrons and orbitals of one water: four of each around the gap.
 constexpr int kActive = 4;
 
-double measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&))
+void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&),
+             void (*check)(Session&, int, double) = nullptr)
 {
     const int count = s.size(size);
     if (count < 1)
@@ -138,9 +139,10 @@ double measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Fram
     }
     s.metric("atoms", start.nlocal(), "count");
     s.metric("value", value, "");
+    if (check)
+        check(s, count, value);
     s.check_invariant("turned", call(turned) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
                       "the same molecules with x, y and z exchanged give the same number");
-    return value;
 }
 
 #define ATV_CALL(NAME, MOLECULE, SIZE, ...)                                                                            \
@@ -205,24 +207,23 @@ ATV_PERF_CASE(s, {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"defa
         measure(s, waters, 16, [](Frame& frame) { return energy(rks(XCType::PBE), frame); });
         return;
     }
-    const double value = measure(s, waters, 32, [](Frame& frame) {
-        RKS method{BasisSet::Def2MSVP, XCType::PBE};
-        method.set_init_guess(InitGuess::Hcore);
-        method.set_max_iter(200);
-        method.set_convergence(1e-11, 1e-8);
-        return energy(std::move(method), frame);
-    });
-    const int count = s.size(32);
-    if (count == 1)
-    {
-        s.check_oracle("energy", value, -76.3137755729656, 1e-8, 0, "Ha",
-                       "PySCF 2.15.1 PBE/def2-mSVP, level 3, water chain monomer, Hcore guess");
-    }
-    if (count == 32)
-    {
-        s.check_oracle("energy", value, -2441.981330033552, 1e-8, 0, "Ha",
-                       "PySCF 2.15.1 PBE/def2-mSVP, level 3, 32 waters 4 Å apart, Hcore guess");
-    }
+    measure(
+        s, waters, 32,
+        [](Frame& frame) {
+            RKS method{BasisSet::Def2MSVP, XCType::PBE};
+            method.set_init_guess(InitGuess::Hcore);
+            method.set_max_iter(water_chain::kMaxIterations);
+            method.set_convergence(1e-11, 1e-8);
+            return energy(std::move(method), frame);
+        },
+        [](Session& session, int count, double value) {
+            if (count == 1)
+                session.check_oracle("energy", value, -76.3137755729656, 1e-8, 0, "Ha",
+                                     "PySCF 2.15.1 PBE/def2-mSVP, level 3, water chain monomer, Hcore guess");
+            else if (count == 32)
+                session.check_oracle("energy", value, -2441.981330033552, 1e-8, 0, "Ha",
+                                     "PySCF 2.15.1 PBE/def2-mSVP, level 3, 32 waters 4 Å apart, Hcore guess");
+        });
 }
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
