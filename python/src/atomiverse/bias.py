@@ -1,4 +1,4 @@
-"""Tag-based collective variables and sampling biases."""
+"""Tag- and group-based collective variables and sampling biases."""
 
 from ._binding import _cpp, has_domain, require_domain
 
@@ -7,6 +7,7 @@ require_domain(__name__, "path")
 __all__ = [
     "OPES1D",
     "AngleCV",
+    "CoordinationCV",
     "DihedralCV",
     "DistanceCV",
     "HarmonicBias",
@@ -14,6 +15,7 @@ __all__ = [
     "RmsdCV",
 ]
 
+CoordinationCV = _cpp.CoordinationCV
 DistanceCV = _cpp.DistanceCV
 AngleCV = _cpp.AngleCV
 DihedralCV = _cpp.DihedralCV

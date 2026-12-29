@@ -4,10 +4,12 @@
 
 #include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/role.h"
 #include "atomiverse/cpu/bias/collective_variable.h"
+#include "atomiverse/cpu/bias/coordination_cv.h"
 #include "atomiverse/cpu/component/bias.h"
 
 namespace ATV::cpu::bias
@@ -15,15 +17,28 @@ namespace ATV::cpu::bias
 
 class RmsdCV;
 
-/// @brief Harmonic restraint. Built-in distance, angle, dihedral and RMSD CVs also
+/// @brief Harmonic restraint. Built-in distance, angle, dihedral, coordination and RMSD CVs also
 /// contribute the requested virial. The signed torsion displacement is unwrapped.
 class HarmonicBias : public cpu::Bias
 {
   public:
     /// @param cv Owned CV (must outlive only via ownership here).
-    /// @param k Force constant [eV / CV-unit²].
+    /// @param k Force constant [run energy / CV-unit²].
     /// @param center Bias centre ξ0 [CV unit].
     HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center);
+
+    /// @brief Restrain the smooth number of contacts on a single rank.
+    /// @param cv Coordination switch in run length units.
+    /// @param k Positive stiffness [run energy].
+    /// @param center Target contact count [dimensionless].
+    HarmonicBias(CoordinationCV cv, double k, double center);
+
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return std::get_if<CoordinationCV>(&cv_);
+    }
+    [[nodiscard]] bool requires_full_frame() const override { return as_neighbor_consumer() != nullptr; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     [[nodiscard]] std::string name() const override { return "harmonic_bias"; }
     /* role via Potential/kind base */
@@ -35,7 +50,8 @@ class HarmonicBias : public cpu::Bias
     [[nodiscard]] double last_bias_energy() const { return last_u_; }
 
   private:
-    std::unique_ptr<CollectiveVariable> cv_;
+    using OwnedCV = std::unique_ptr<CollectiveVariable>;
+    std::variant<OwnedCV, CoordinationCV> cv_;
     double k_;
     double center_;
     std::vector<double> grad_;

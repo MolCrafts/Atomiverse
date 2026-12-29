@@ -16,26 +16,53 @@ namespace ATV::cpu::bias
 HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center)
     : cv_(std::move(cv)), k_(k), center_(center)
 {
-    if (!cv_)
+    if (!std::get<OwnedCV>(cv_))
         throw std::invalid_argument("HarmonicBias: null CV");
     if (!(k_ > 0.0))
         throw std::invalid_argument("HarmonicBias: k must be > 0");
 }
 
+HarmonicBias::HarmonicBias(CoordinationCV cv, double k, double center) : cv_(std::move(cv)), k_(k), center_(center)
+{
+    if (!(k > 0) || !std::isfinite(k) || !std::isfinite(center))
+        throw std::invalid_argument("HarmonicBias: use finite positive k and a finite center for coordination");
+}
+
+std::span<const GhostField> HarmonicBias::declare_ghosts() const
+{
+    if (!as_neighbor_consumer())
+        return {};
+    static constexpr GhostField fields[]{GhostField::read_each_step(kAtom_x, "CoordinationCV"),
+                                         GhostField::read_each_step(kAtom_y, "CoordinationCV"),
+                                         GhostField::read_each_step(kAtom_z, "CoordinationCV")};
+    return fields;
+}
+
 void HarmonicBias::build(const BuildContext& ctx)
 {
-    rmsd_ = dynamic_cast<const RmsdCV*>(cv_.get());
+    if (auto* contacts = std::get_if<CoordinationCV>(&cv_))
+    {
+        if (ctx.runtime.mpi_size > 1)
+            throw std::invalid_argument("CoordinationCV: use a single rank with all atoms");
+        contacts->prepare(ctx.frame, grad_);
+        compact_ = &HarmonicBias::launch_impl<CoordinationCV>;
+        return;
+    }
+    auto& cv = std::get<OwnedCV>(cv_);
+    rmsd_ = dynamic_cast<const RmsdCV*>(cv.get());
     if (rmsd_ && ctx.runtime.mpi_size > 1)
         throw std::invalid_argument("HarmonicBias: use a single rank and whole coordinates for RMSD");
-    cv_->build(ctx.frame);
+    cv->build(ctx.frame);
     if (!internal::BuiltinCV::visit(
-            *cv_, [this]<class CV>(const auto&, std::type_identity<CV>) { compact_ = &HarmonicBias::launch_impl<CV>; }))
+            *cv, [this]<class CV>(const auto&, std::type_identity<CV>) { compact_ = &HarmonicBias::launch_impl<CV>; }))
         grad_.resize(3ULL * (rmsd_ ? rmsd_->rows_.size() : ctx.frame.capacity()));
 }
 
 void HarmonicBias::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
 {
-    if (!compact_ && !rmsd_)
+    if (auto* contacts = std::get_if<CoordinationCV>(&cv_))
+        contacts->prepare(ctx.frame, grad_);
+    else if (!compact_ && !rmsd_)
         grad_.resize(3ULL * ctx.frame.capacity());
 }
 
@@ -70,30 +97,37 @@ void HarmonicBias::launch(const LaunchContext& ctx)
 }
 
 // Keep the tuple extent visible through the virial and force contractions.
-// Only custom CVs need a dense gradient in Frame row order.
+// Custom and coordination CVs use a dense gradient in Frame row order.
 template <class CV>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; each CV compiles only its own branches
 void HarmonicBias::launch_impl(const LaunchContext& ctx)
 {
-    constexpr bool dense = std::is_same_v<CV, CollectiveVariable>;
+    constexpr bool contacts = std::is_same_v<CV, CoordinationCV>;
+    constexpr bool dense = contacts || std::is_same_v<CV, CollectiveVariable>;
     auto& f = ctx.frame;
     const bool force = ctx.forces_requested;
-    const bool stress = (!dense || rmsd_) && ctx.stress_requested;
+    const bool stress = (!dense || contacts || rmsd_) && ctx.stress_requested;
     const bool need_gradient = force || stress;
     Block* block = nullptr;
     internal::Tuple tuple{};
+    md::Voigt6 strain;
     if constexpr (!dense)
     {
         block = &f.block(kAtom_x.block);
-        tuple = internal::BuiltinCV::evaluate<CV>(*cv_, f, need_gradient, *block);
+        tuple = internal::BuiltinCV::evaluate<CV>(*std::get<OwnedCV>(cv_), f, need_gradient, *block);
         last_cv_ = tuple.geometry.value;
     }
     else
     {
-        if (!rmsd_ && need_gradient && grad_.size() < 3ULL * f.nlocal())
+        const auto chunks = contacts ? std::get<CoordinationCV>(cv_).partials_.size() : 1;
+        if (!rmsd_ && need_gradient && grad_.size() < 3ULL * f.nlocal() * chunks)
             throw std::runtime_error("HarmonicBias: rebuild after Frame capacity growth");
         auto* output = need_gradient ? grad_.data() : nullptr;
-        last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true) : cv_->evaluate(f, output);
+        if constexpr (contacts)
+            last_cv_ =
+                std::get<CoordinationCV>(cv_).evaluate(ctx, force ? output : nullptr, stress ? &strain : nullptr);
+        else
+            last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true) : std::get<OwnedCV>(cv_)->evaluate(f, output);
     }
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;
@@ -120,7 +154,16 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
         out.stress = f.meta.ref(kStress);
     if constexpr (dense)
     {
-        if (rmsd_)
+        if constexpr (contacts)
+        {
+            if (stress)
+            {
+                for (double& v : strain.v)
+                    v *= scale;
+                strain.flush_to(out.stress.get());
+            }
+        }
+        else if (rmsd_)
         {
             rmsd_->add_bias(f, grad_.data(), last_cv_, scale,
                             force ? md::ForceRows{out.fx, out.fy, out.fz} : md::ForceRows{},

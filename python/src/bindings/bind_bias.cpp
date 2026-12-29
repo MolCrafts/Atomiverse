@@ -12,6 +12,7 @@
 #include "atomiverse/cpu/bias/abf.h"
 #endif
 #include "atomiverse/cpu/bias/angle_cv.h"
+#include "atomiverse/cpu/bias/coordination_cv.h"
 #include "atomiverse/cpu/bias/dihedral_cv.h"
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/harmonic_bias.h"
@@ -37,6 +38,12 @@ void bind_bias(nb::module_& m)
     using ATV::TagInt;
     using namespace nb::literals;
     nb::class_<CollectiveVariable>(m, "_CollectiveVariable");
+    nb::class_<CoordinationCV>(m, "CoordinationCV",
+                               "Smooth contact count for HarmonicBias on one rank. Use atoms.group_mask bits 1 and 2 "
+                               "and a NeighborList covering cutoff. Distances use run length units.")
+        .def(nb::init<double, double>(), "switch_distance"_a, "cutoff"_a)
+        .def_prop_ro("switch_distance", &CoordinationCV::switch_distance)
+        .def_prop_ro("cutoff", &CoordinationCV::cutoff);
     nb::class_<DistanceCV, CollectiveVariable>(m, "DistanceCV",
                                                "Minimum-image distance between two atom tags in run length units.")
         .def(nb::init<TagInt, TagInt>(), "tag_i"_a, "tag_j"_a);
@@ -84,13 +91,16 @@ void bind_bias(nb::module_& m)
     nb::class_<HarmonicBias, ATV::cpu::Component>(m, "HarmonicBias",
                                                   "Own a copy of cv and add k*(cv-center)**2/2. Use positive k in run "
                                                   "energy per squared CV unit. Torsion differences are unwrapped.")
+        .def(nb::init<CoordinationCV, double, double>(), "cv"_a, "k"_a, "center"_a,
+             "For coordination use dimensionless center and k in run energy units.")
         .def("__init__", &init_bias<HarmonicBias, DistanceCV, double, double>, "cv"_a, "k"_a, "center"_a)
         .def("__init__", &init_bias<HarmonicBias, AngleCV, double, double>, "cv"_a, "k"_a, "center"_a)
         .def("__init__", &init_bias<HarmonicBias, DihedralCV, double, double>, "cv"_a, "k"_a, "center"_a)
         .def("__init__", &init_bias<HarmonicBias, RmsdCV, double, double>, "cv"_a, "k"_a, "center"_a,
              "For RMSD use center in angstroms and k in run energy per square "
              "angstrom.")
-        .def("last_cv", &HarmonicBias::last_cv, "Return the last coordinate in length units or radians.")
+        .def("last_cv", &HarmonicBias::last_cv,
+             "Return the last coordinate in length units, radians or dimensionless contacts.")
         .def("last_bias_energy", &HarmonicBias::last_bias_energy, "Return this window's last energy in run units.")
         .def_prop_ro("device", [](const HarmonicBias&) { return "cpu"; });
     auto meta = nb::class_<Metadynamics1D, ATV::cpu::Component>(
@@ -132,7 +142,8 @@ void bind_bias(nb::module_& m)
         .def("last_bias_gradient", &OPES1D::last_bias_gradient, "Return dV/ds in run energy per CV unit.")
         .def_prop_ro("device", [](const OPES1D&) { return "cpu"; });
     meta.def("n_hills", &Metadynamics1D::n_hills, "Return the number of hills since the last build.")
-        .def("last_cv", &Metadynamics1D::last_cv, "Return the last coordinate in length units or radians.")
+        .def("last_cv", &Metadynamics1D::last_cv,
+             "Return the last coordinate in length units, radians or dimensionless contacts.")
         .def("last_bias_energy", &Metadynamics1D::last_bias_energy,
              "Return the bias including any new hill in run energy units.")
         .def_prop_ro("device", [](const Metadynamics1D&) { return "cpu"; });
