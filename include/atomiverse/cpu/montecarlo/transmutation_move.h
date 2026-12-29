@@ -33,7 +33,7 @@ class TransmutationMove final : public cpu::Mover
     /// @brief Record one row and flip only its force-field label.
     void launch(const cpu::LaunchContext& ctx) override;
     /// @brief Release the row selection when the chain ends.
-    void destroy(const cpu::DestroyContext&) override { sites_.clear(); }
+    void destroy(const cpu::DestroyContext& /*unused*/) override { sites_.clear(); }
 
   private:
     int type_a_;

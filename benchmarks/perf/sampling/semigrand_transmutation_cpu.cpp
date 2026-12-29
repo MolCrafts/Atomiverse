@@ -1,4 +1,7 @@
 /// @brief Binary label flips at reduced density 0.8 with periodic LJ interactions.
+/// atv_perf run --case sampling.semigrand-transmutation-cpu --size 37 --steps 100 --threads 1
+/// AMD EPYC 9655, 50,653 sites, one warm-up then best of five on one thread:
+/// 1.894 s per 100 trials, 1.897 s via Python MC.run. Analytic reference has no runtime.
 #include "../core/timer.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/transmutation_move.h"
@@ -35,7 +38,8 @@ ATV_PERF_CASE(s, {"sampling.semigrand-transmutation-cpu",
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_x)[i] = 0.5 + (i % side) * spacing + 0.04 * std::sin(i);
         f.span(kAtom_y)[i] = 0.5 + (i / side % side) * spacing;
-        f.span(kAtom_z)[i] = 0.5 + (i / side / side) * spacing;
+        const int layer = i / side / side;
+        f.span(kAtom_z)[i] = 0.5 + layer * spacing;
     }
     cpu::mc::MC sim(7);
     sim.set_units("lj");

@@ -2403,7 +2403,7 @@ column.
 To sample composition at fixed N, V and T, use
 `mc.set_semigrand(temperature, delta_mu)` with
 `mc.set_mover(atv.montecarlo.TransmutationMove(type_a, type_b))`.
-Supply the temperature and the finite difference μ_B − μ_A in run units.
+Supply the temperature and chemical potential difference μ_B − μ_A in run units. Both must be finite.
 Positive values favour B. Zero still enables flips. See the
 [periodic three-site example](../tutorial/sampling.md#sample-a-binary-composition-at-fixed-volume).
 

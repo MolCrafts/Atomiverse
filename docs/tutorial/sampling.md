@@ -27,7 +27,7 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 ## Practice pointers
 
 - `cpu::mc::MC` runs single-rank equilibrium sampling with `set_nvt`,
-  `set_npt`, `set_gcmc` or a custom `set_outcome` policy and a mover. `cpu::mc::KMC` inherits
+  `set_npt`, `set_gcmc`, `set_semigrand` or a custom `set_outcome` policy and a mover. `cpu::mc::KMC` inherits
   the run lifecycle and uses `set_event` and `set_selector` for continuous-time sampling.
 - Bias: `DistanceCV` / `AngleCV` / `DihedralCV` + `HarmonicBias` or
   `Metadynamics` / `Metadynamics1D`.

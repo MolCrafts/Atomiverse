@@ -38,7 +38,7 @@ void MC::set_semigrand(AccReal temperature, AccReal delta_mu)
 bool MC::semigrand_() const
 {
     const auto* policy = dynamic_cast<const cpu::Metropolis*>(this->outcome_.get());
-    return policy && policy->delta_mu().has_value();
+    return policy != nullptr && policy->delta_mu().has_value();
 }
 
 void MC::set_npt(AccReal temperature_K, AccReal pressure)
@@ -130,17 +130,18 @@ void MC::validate_components() const
     const bool semigrand = semigrand_();
     for (const auto& binding : bindings)
     {
-        if (dynamic_cast<const cpu::Mover*>(binding.component) &&
-            semigrand != (dynamic_cast<const TransmutationMove*>(binding.component) != nullptr))
+        const auto& component = *binding.component;
+        if (binding.phase == ATV::slot_of(Phase::energy) && component.frequency() > 1)
+            throw std::runtime_error("MC energy components must run at every trial: " + component.name());
+        if (dynamic_cast<const cpu::Mover*>(&component) != nullptr &&
+            semigrand != (dynamic_cast<const TransmutationMove*>(&component) != nullptr))
             throw std::invalid_argument("MC requires set_semigrand and a direct TransmutationMove together");
-        if (semigrand && (binding.component->provides_energy() || binding.component->provides_force()))
+        if (semigrand && (component.provides_energy() || component.provides_force()))
         {
-            const auto* lj = dynamic_cast<const cpu::PairLJCut*>(binding.component);
+            const auto* lj = dynamic_cast<const cpu::PairLJCut*>(&component);
             if (!lj || lj->tail_correction())
                 throw std::invalid_argument("Semigrand MC requires LJCut without tail correction");
         }
-        if (binding.phase == ATV::slot_of(Phase::energy) && binding.component->frequency() > 1)
-            throw std::runtime_error("MC energy components must run at every trial: " + binding.component->name());
     }
     this->require_energy();
     if (!this->outcome_)
