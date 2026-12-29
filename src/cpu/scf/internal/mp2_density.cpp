@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include <algorithm>
+#include <array>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
@@ -138,8 +139,10 @@ struct Density
 
 // Transform only the reference-double transition (O(n^5)). Add the
 // linearized determinant product and its exchange directly in AO space
-// (O(n^4)). Reversing both pairs preserves the transition, reversing
-// only one does not. Tile the last two axes for the transposed read.
+// (O(n^4)). The real reference and correction matrices are symmetric,
+// and simultaneous pair reversal interchanges the two transition terms.
+// Thus Γ(q,p,s,r) = Γ(p,q,r,s) even for unlike spins. Each thread owns
+// both output blocks for one unordered (p,q) pair.
 Tensor pair_density(const Density& left, const Density& right, const Tensor& t, double exchange)
 {
     const auto n = left.p.shape(0);
@@ -162,27 +165,47 @@ Tensor pair_density(const Density& left, const Density& right, const Tensor& t, 
     auto result = Tensor::from_shape({n, n, n, n});
     const double scale = exchange == 0.5 ? 2. : 1.;
     constexpr std::size_t tile = 32;
-#pragma omp parallel for schedule(static) if (n >= 32)
+#pragma omp parallel for schedule(static, 1) if (n >= 32)
     for (std::size_t p = 0; p < n; ++p)
     {
-        for (std::size_t q = 0; q < n; ++q)
+        std::array<double, tile * tile> reversed{};
+        for (std::size_t q = 0; q <= p; ++q)
         {
             const double total = left.p(p, q) + left.d(p, q);
-            for (std::size_t start = 0; start < n; start += tile)
+            for (std::size_t i = 0; i < n; i += tile)
             {
-                for (std::size_t r = 0; r < n; ++r)
+                const auto rows = std::min(tile, n - i);
+                for (std::size_t j = 0; j < n; j += tile)
                 {
-                    for (std::size_t s = start; s < std::min(n, start + tile); ++s)
+                    // Read both transition blocks in contiguous rows.
+                    const auto cols = std::min(tile, n - j);
+                    if (x.size() != 0)
                     {
-                        double v = total * right.p(r, s) + left.p(p, q) * right.d(r, s);
-                        if (exchange != 0.)
+                        for (std::size_t s = 0; s < cols; ++s)
+                            std::copy_n(&x(q, j + s, p, i), rows, reversed.data() + s * tile);
+                    }
+                    for (std::size_t r = i; r < i + rows; ++r)
+                    {
+                        for (std::size_t s = j; s < j + cols; ++s)
                         {
-                            v -= exchange *
-                                 ((left.p(p, s) + left.d(p, s)) * right.p(r, q) + left.p(p, s) * right.d(r, q));
+                            double v = total * right.p(r, s) + left.p(p, q) * right.d(r, s);
+                            if (exchange != 0.)
+                            {
+                                v -= exchange *
+                                     ((left.p(p, s) + left.d(p, s)) * right.p(r, q) + left.p(p, s) * right.d(r, q));
+                            }
+                            if (x.size() != 0)
+                                v += scale * (x(p, r, q, s) + reversed[(s - j) * tile + r - i]);
+                            result(p, q, r, s) = v;
                         }
-                        if (x.size() != 0)
-                            v += scale * (x(p, r, q, s) + x(q, s, p, r));
-                        result(p, q, r, s) = v;
+                    }
+                    if (p != q)
+                    {
+                        for (std::size_t s = j; s < j + cols; ++s)
+                        {
+                            for (std::size_t r = i; r < i + rows; ++r)
+                                result(q, p, s, r) = result(p, q, r, s);
+                        }
                     }
                 }
             }
