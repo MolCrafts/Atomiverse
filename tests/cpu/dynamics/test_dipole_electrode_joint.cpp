@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -112,6 +113,51 @@ TEST(DipoleElectrodeJoint, LaunchConvergesJointChargesAndDipoles)
     EXPECT_NEAR(mu[3 * 3 + 0], 0.0, 1e-10);
     EXPECT_NEAR(mu[3 * 3 + 1], 0.0, 1e-10);
     EXPECT_GT(std::fabs(mu[3 * 3 + 2]), 1e-4);
+}
+
+// A driver sorts the rows in space. The moments keep the order of the tags, in
+// both solvers.
+TEST(DipoleElectrodeJoint, LastMuIsInTagOrder)
+{
+    for (const bool periodic : {false, true})
+    {
+        auto sorted = toy_cell();
+        auto reversed = toy_cell();
+        for (int i = 0; i < 4; ++i)
+        {
+            const int j = 3 - i;
+            reversed.span(kAtom_tag)[i] = sorted.span(kAtom_tag)[j];
+            reversed.span(kAtom_type)[i] = sorted.span(kAtom_type)[j];
+            reversed.span(kAtom_mass)[i] = sorted.span(kAtom_mass)[j];
+            reversed.span(kAtom_charge)[i] = sorted.span(kAtom_charge)[j];
+            reversed.span(kAtom_z)[i] = sorted.span(kAtom_z)[j];
+        }
+        const auto solve = [&](cpu::Frame& f) {
+            cpu::Context ctx;
+            ctx.units = units::from_style("metal");
+            std::optional<cpu::md::DipoleElectrodeJoint> joint;
+            if (periodic)
+            {
+                joint.emplace(2, std::vector<double>{0, 0, 0, 1, 1.5}, .3, 25, 1e-21);
+            }
+            else
+            {
+                joint.emplace(2.0, std::vector<double>{0, 0, 0, 1, 1.5});
+                joint->set_convergence(1e-12);
+            }
+            joint->add_electrode(1, 0);
+            joint->add_electrode(2, 1);
+            joint->build({ctx, f});
+            joint->launch({ctx, f, 0, 0});
+            return std::vector<double>(joint->last_mu());
+        };
+        const auto expected = solve(sorted);
+        const auto got = solve(reversed);
+        ASSERT_EQ(got.size(), 12u);
+        EXPECT_GT(std::fabs(expected[8]), 1e-3);
+        for (std::size_t k = 0; k < got.size(); ++k)
+            EXPECT_NEAR(got[k], expected[k], 1e-10) << "periodic " << periodic << ", component " << k;
+    }
 }
 
 TEST(DipoleElectrodeJoint, LaunchPolarizabilityShiftsElectrodeCharge)
