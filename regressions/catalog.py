@@ -1844,6 +1844,8 @@ METHODS = [
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("uks-tddft-forces", water, _uks_tddft, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
+    # A closer dimer gives a measurable force even with short-range BJ damping.
+    Method("d3bj", lambda: replace(water().doubled([2.8, 0.0, 0.5]), units="metal"), classical(None, lambda: atv.scf.D3BJ()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     Method("mol-ts", water, _mol_ts, frozenset({FORCE}), (_HF,)),
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),

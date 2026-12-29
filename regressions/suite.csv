@@ -233,3 +233,4 @@ scf.mp2-density,post-hf/canonical-mp2-reduced-densities
 potentials.angle-mwlc,force-fields/meltable-wormlike-chain-angle-mwlc
 scf.uhf-qmmm,multiscale/electrostatic-embedding
 scf.uks-qmmm,multiscale/electrostatic-embedding
+scf.d3bj,dft/molecular-d3-bj-through-python-evaluate

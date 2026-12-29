@@ -26,6 +26,7 @@ D4 = _cpp.D4
 DirectRPA = _cpp.DirectRPA
 DirectRPAResult = _cpp.DirectRPAResult
 DeltaScfResult = _cpp.DeltaScfResult
+D3BJ = _cpp.D3BJ
 D3Zero = _cpp.D3Zero
 DMET = _cpp.DMET
 DMETResult = _cpp.DMETResult
