@@ -419,6 +419,9 @@ print(frame.meta["energy"], frame["atoms"]["fx"][0], wall.last_reaction)
 # 7.8125  6.25  -6.25
 ```
 
+The five constructor arguments are read-only properties. For example,
+`wall.wall_pos` is 8 and `wall.cutoff` is 4 in the run's length units.
+
 Choose axis 0, 1 or 2 for x, y or z. With plane coordinate \(p\) and
 side \(s=-1\) (low) or \(+1\) (high), the inward distance is
 \(d=s(p-x_a)\). For \(0<d<c\), the energy is \(\epsilon(c-d)^2\),

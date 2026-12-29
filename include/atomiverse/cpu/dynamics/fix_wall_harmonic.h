@@ -24,6 +24,18 @@ class FixWallHarmonic final : public Bias
     /// @brief Cartesian normal of the wall.
     /// @return Axis index (0, 1 or 2).
     [[nodiscard]] int axis() const noexcept { return wall_.axis; }
+    /// @brief Orientation of the wall.
+    /// @return Low (-1) or high (+1) face.
+    [[nodiscard]] int side() const noexcept { return wall_.side; }
+    /// @brief Position along the normal axis.
+    /// @return Plane coordinate [length].
+    [[nodiscard]] double wall_pos() const noexcept { return wall_.plane; }
+    /// @brief Coefficient of the squared distance from the cutoff.
+    /// @return Quadratic coefficient [energy/length²].
+    [[nodiscard]] double epsilon() const noexcept { return wall_.epsilon; }
+    /// @brief Range of the repulsion.
+    /// @return Cutoff distance from the plane [length].
+    [[nodiscard]] double cutoff() const noexcept { return wall_.cutoff; }
     /// @brief Identify this bias.
     /// @return Component name.
     [[nodiscard]] std::string name() const override { return "fix_wall_harmonic"; }

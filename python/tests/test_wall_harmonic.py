@@ -98,6 +98,15 @@ def test_set_evaluator_keeps_faces_alive(particle, driver_type):
         assert particle["atoms"]["fy"][0] == 5
 
 
+def test_constructor_exposes_read_only_parameters():
+    parameters = {"axis": 2, "side": -1, "wall_pos": 0.5, "epsilon": 1.25, "cutoff": 4.0}
+    face = atv.md.FixWallHarmonic(**parameters)
+    for name, value in parameters.items():
+        assert getattr(face, name) == value
+        with pytest.raises(AttributeError):
+            setattr(face, name, value)
+
+
 def test_constructor_validates_parameters_and_exposes_read_only_reaction():
     with pytest.raises(ValueError, match="positive finite"):
         atv.md.FixWallHarmonic(0, -1, 0, np.nan, 1)

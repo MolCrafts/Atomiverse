@@ -397,8 +397,6 @@ class MdHandle
         driver_.set_observer_ref(observer);
         if constexpr (std::is_same_v<Observer, cpu::md::FixWallReflect>)
             reflecting_[observer.axis()] = true;
-        if constexpr (std::is_same_v<Observer, cpu::md::FixWallHarmonic>)
-            wall_axes_[observer.axis()] = true;
         if constexpr (std::is_same_v<Observer, cpu::PotentialProfile> ||
                       std::is_same_v<Observer, cpu::md::ClassicalPolarization>)
             unmirrored_coulomb_ = true;
@@ -1790,7 +1788,12 @@ void bind_md(nb::module_& m)
             wall.def(nb::init<int, int, double, double, double>(), nb::arg("axis"), nb::arg("side"),
                      nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("cutoff"),
                      "Repel atoms with energy epsilon * (cutoff - d)^2 for 0 < d < cutoff. "
-                     "Use lengths for wall_pos and cutoff and energy/length² for epsilon.");
+                     "Use lengths for wall_pos and cutoff and energy/length² for epsilon.")
+                .def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).")
+                .def_prop_ro("side", &Wall::side, "Low (-1) or high (+1) face.")
+                .def_prop_ro("wall_pos", &Wall::wall_pos, "Plane coordinate in run length units.")
+                .def_prop_ro("epsilon", &Wall::epsilon, "Quadratic coefficient in energy/length².")
+                .def_prop_ro("cutoff", &Wall::cutoff, "Distance from the plane where repulsion ends.");
         }
         else if constexpr (std::is_same_v<Wall, cpu::md::FixWallMorse>)
         {
@@ -1814,9 +1817,10 @@ void bind_md(nb::module_& m)
             wall.def_prop_ro("device", [](const Wall&) { return "cpu"; });
             md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"), nb::keep_alive<1, 2>());
         }
-        md.def(
-            "set_observer", [](MdHandle& self, Wall& face) { self.set_local_observer_(face); }, nb::arg("comp"),
-            nb::keep_alive<1, 2>());
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+            md.def("set_observer", &MdHandle::set_wall<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
+        else
+            md.def("set_observer", &MdHandle::set_local_observer_<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
     };
     bind_wall.operator()<cpu::md::FixWallHarmonic>("FixWallHarmonic");
     bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
