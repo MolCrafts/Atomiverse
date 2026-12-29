@@ -46,8 +46,8 @@ class CollectiveSaddle final : public cpu::Potential
 };
 
 // atv_perf run --case path.dimer-cpu --size 12544 --threads 1 --warmup 1 --repeats 5
-// AMD EPYC 9655, one thread, load 138–142 on 384 logical CPUs. Best of five for
-// 46 iterations was 0.103187 s native and 0.171523 s in Python with the same
+// AMD EPYC 9655, one thread, load 230 on 384 logical CPUs. Best of five for
+// 46 iterations was 0.151835 s native and 0.247846 s in Python with the same
 // start and H in a NumPy callback. Both time search.run(frame, 200) including
 // writeback, with the start copied before timing. The saddle is analytic.
 ATV_PERF_CASE(s, {"path.dimer-cpu", Backend::cpu, Scope::warm_e2e, "Dimer on a collective saddle", {}})
