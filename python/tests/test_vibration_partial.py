@@ -101,6 +101,23 @@ def test_run_partial_dirichlet_eigenspaces(spectrum, width, permuted):
         np.testing.assert_allclose(block @ block.T, projector, rtol=1e-8, atol=1e-11)
 
 
+def test_run_partial_projectors_across_coordinate_precision_boundary():
+    # The 64 mobile sites straddle x = 2048 Å, where the floating-point spacing doubles.
+    fixed = np.ones(4096, dtype=np.int32)
+    fixed[2016:2080] = 0
+    result = driver().run_partial(chain(4094, fixed=fixed))
+    q = result.normal_modes[3 * 2016 : 3 * 2080]
+    # Dirichlet eigenfunctions on sites 1..64 vanish at the two anchors 0 and 65.
+    sites = np.arange(1, 65)
+    for j in sites:
+        sine = np.sqrt(2 / 65) * np.sin(j * np.pi * sites / 65)
+        projector = np.kron(np.outer(sine, sine), np.eye(3))
+        block = q[:, 3 * (j - 1) : 3 * j]
+        actual = block @ block.T
+        assert np.linalg.norm(actual - projector) <= 1e-8 * np.linalg.norm(projector)
+        np.testing.assert_allclose(actual, projector, rtol=1e-8, atol=1e-11)
+
+
 def test_run_partial_uses_original_atom_masses():
     r = driver().run_partial(chain(2, numbers=[6, 1, 8, 6], transverse=True))
     # Characteristic roots of [[8/mH,-4/sqrt(mH*mO)],[-4/sqrt(mH*mO),8/mO]].

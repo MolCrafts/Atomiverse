@@ -208,7 +208,9 @@ For $D$ free coordinates, let $E$ insert a displacement into the full
 Frame in increasing xyz order. With $R=R_0+Eq$, the curvature is
 $H_q=E^T H_R E$. The driver evaluates all forces at two displacements
 of ±0.001 Å per mobile coordinate and once at the restored reference.
-It gathers the mobile force components, symmetrizes the $D\times D$
+It divides each force difference by the separation of the two stored
+positions. Far from the origin, rounding can make that separation differ
+from 0.002 Å. The driver gathers the mobile force components, symmetrizes the $D\times D$
 matrix in eV/Å² and diagonalizes its mass-weighted form. The dense solve
 costs $O(D^3)$. Relaxing the environment would change the curvature.
 

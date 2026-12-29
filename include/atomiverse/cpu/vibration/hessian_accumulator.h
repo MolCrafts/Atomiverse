@@ -10,14 +10,13 @@
 ///   - even `s`: store the `+h` force vector in `HessianWorkspace::f_plus`.
 ///   - odd  `s`: pair with the just-evaluated `-h` forces and write the
 ///     central-difference Hessian row
-///     `H[c,:] = -(f_plus - f_minus) / (2h)` (eV/Angstrom^2).
-///
-/// `f = -g`, so `-(f+ - f-)/(2h) = (g+ - g-)/(2h)` is the second
-/// derivative `d2E/dR dR`.
+///     `H[c,:] = (f_minus - f_plus) / (r_plus - r_minus)` (eV/Angstrom^2),
+///     where the endpoints are rounded to the frame's coordinate precision.
 #pragma once
 
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -65,6 +64,15 @@ class HessianAccumulator : public cpu::Component
         const int dim = ws_->dimension();
         const auto row = static_cast<int>(ctx.step / 2);
         const bool plus = ctx.step % 2 == 0;
+        // Match DisplaceStep before any periodic wrapping. Rounding at large
+        // coordinates can change the separation from 2h differently for each row.
+        const double origin = ws_->r0[ws_->coordinate(row)];
+        const double upper = static_cast<StorageReal>(origin + kHessianStepAngstrom);
+        const double lower = static_cast<StorageReal>(origin - kHessianStepAngstrom);
+        const double span = upper - lower;
+        if (!(span > 0))
+            throw std::invalid_argument("Hessian displacement is too small for the position precision");
+
         // For R=R0+Eq, only E^T F contributes. Pair adjacent signs directly into a contiguous row of E^T H E.
         for (int i = 0; i < dim; ++i)
         {
@@ -78,7 +86,7 @@ class HessianAccumulator : public cpu::Component
             }
             else
             {
-                ws_->hessian(row, i) = (value - ws_->f_plus[i]) / (2 * kHessianStepAngstrom);
+                ws_->hessian(row, i) = (value - ws_->f_plus[i]) / span;
             }
         }
     }
