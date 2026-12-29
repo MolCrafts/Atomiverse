@@ -138,7 +138,7 @@ scf.mulliken,cpu,40 waters,,,,PySCF,,8.14,,2026-12-27
 scf.nevpt2,cpu,,,,,PySCF,,1.18,,2026-12-27
 scf.npa,cpu,30 waters,,,,PySCF,,4.26,,2026-12-28
 scf.npa,cuda,30 waters,,,,PySCF,,6.56,,2026-12-28
-scf.rhf,cpu,16 waters,,,,PySCF,,1.08,,2026-12-27
+scf.rhf,cpu,"Cl-(CH2)13-Cl, 41 atoms, STO-3G forces",1,AMD EPYC 9655 96-Core Processor,17.5028,PySCF 2.15.1,24.7305,1.41,5f328ba8e,2026-12-29
 scf.rhf-gradient,cpu,,,,,PySCF,,2.50,,2026-12-27
 scf.rhf-hessian,cpu,16 waters,,,,PySCF,,1.22,,2026-12-28
 scf.rhf-high-l,cpu,,,,,PySCF,,2.31,,2026-12-28
