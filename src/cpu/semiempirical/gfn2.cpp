@@ -1168,8 +1168,9 @@ void GFN2::Evaluation::diagonalize(int columns)
     dtrmm_("L", "L", "T", "N", &n_ao, &columns, &one, inverse, &n_ao, Cmat.data(), &n_ao);
 }
 
-/// Each tile spans the union of its shells' partner intervals. Entries
-/// outside are exactly zero in H and never read for the moments.
+/// Each tile spans the union of its shells' partner intervals. Outside
+/// the tile the integrals and their gradients vanish, so neither P nor
+/// W is needed there. A tile of r rows and width w costs O(r w n_occ).
 template <class Contract>
 void GFN2::Evaluation::tiles(Contract contract) const
 {
@@ -1252,7 +1253,7 @@ void GFN2::Evaluation::update_density()
     using linalg::internal::gemm;
     const double* c = predicting ? H.data() : Cmat.data();
     const int singles = n_occ - n_paired;
-    const auto contract = [&](int i, int rows, int lo, int width) {
+    tiles([&](int i, int rows, int lo, int width) {
         if (n_paired || !singles)
             gemm('N', 'T', rows, width, n_paired, 2., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
         if (singles)
@@ -1261,11 +1262,7 @@ void GFN2::Evaluation::update_density()
             gemm('N', 'T', rows, width, singles, 1., single + i, n_ao, single + lo, n_ao, n_paired ? 1. : 0., &P(i, lo),
                  n_ao);
         }
-    };
-    if (predicting)
-        tiles(contract);
-    else
-        contract(0, n_ao, 0, n_ao);
+    });
     moments_of_density();
     pack();
 }
@@ -1333,7 +1330,8 @@ double GFN2::Evaluation::energy()
     double e_h0 = 0;
     for (int mu = 0; mu < n_ao; ++mu)
     {
-        for (int nu = 0; nu < n_ao; ++nu)
+        const Shell& shell = shells[U(ao_shell[U(mu)])];
+        for (int nu = shell.partner_begin; nu < shell.partner_end; ++nu)
             e_h0 += P(mu, nu) * H0(mu, nu);
     }
     double e_ies = 0;
@@ -1581,7 +1579,10 @@ std::vector<Grad3> GFN2::Evaluation::gradient()
             H(mu, o) = weight * Cmat(mu, o);
     }
     auto& W = m.core_; // H0 is dead after the energy contraction.
-    linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 1.0, H.data(), n_ao, Cmat.data(), n_ao, 0.0, W.data(), n_ao);
+    tiles([&](int i, int rows, int lo, int width) {
+        linalg::internal::gemm('N', 'T', rows, width, n_occ, 1., H.data() + i, n_ao, Cmat.data() + lo, n_ao, 0.,
+                               &W(i, lo), n_ao);
+    });
 
     g.assign(nat, Grad3{0, 0, 0});
     dEdcn.assign(nat, 0.0);
