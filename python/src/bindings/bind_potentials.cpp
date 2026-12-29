@@ -424,15 +424,19 @@ void bind_potentials(nb::module_& m)
             "Add the analytic LJ tail energy etail/V and pressure beyond "
             "each pair's cutoff (default off).");
 
-    nb::class_<cpu::PairLJCubic, cpu::Component>(
+    using Cubic = cpu::PairLJCubic;
+    nb::class_<Cubic, cpu::Component>(
         m, "PairLJCubic",
         "Lennard-Jones 12-6 with a cubic tail. Energy and force vanish at the derived cutoff. "
         "Supply epsilon and sigma or LJTypeCoeff rows without cutoffs. Missing crosses mix geometrically.")
-        .def(nb::init<double, double, std::array<double, 3>>(), nb::arg("epsilon"), nb::arg("sigma"),
-             nb::arg("special") = std::array<double, 3>{1, 1, 1})
-        .def(nb::init<std::vector<LJTypeCoeff>, std::array<double, 3>>(), nb::arg("coeffs"),
-             nb::arg("special") = std::array<double, 3>{1, 1, 1})
-        .def_prop_ro("cutoff", [](const cpu::PairLJCubic& pair) { return pair.pair_cutoff(); });
+        .def(nb::init<double, double, Weights>(), nb::arg("epsilon"), nb::arg("sigma"),
+             nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<std::vector<LJTypeCoeff>, Weights>(), nb::arg("coeffs"), nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("epsilon", &Cubic::epsilon, "Uniform depth in energy units, or None for typed wells.")
+        .def_prop_ro("sigma", &Cubic::sigma, "Uniform zero crossing in length units, or None for typed wells.")
+        .def_prop_ro("coeffs", &Cubic::coeffs, "Input rows before mixing, with one (0, 0) row for a uniform well.")
+        .def_prop_ro("special", &Cubic::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
+        .def_prop_ro("cutoff", &Cubic::pair_cutoff, "Largest interaction radius in run length units.");
 
     nb::class_<cpu::PairLJExpand, cpu::Component>(
         m, "PairLJExpand",

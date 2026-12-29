@@ -42,7 +42,7 @@ PairLJCubic::PairLJCubic(double epsilon, double sigma, std::array<double, 3> spe
 }
 
 PairLJCubic::PairLJCubic(std::vector<LJTypeCoeff> coeffs, std::array<double, 3> special)
-    : PairPotential(0), weights_(special)
+    : PairPotential(0), weights_(special), coeffs_(coeffs)
 {
     for (double weight : special)
     {

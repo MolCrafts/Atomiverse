@@ -121,6 +121,30 @@ def test_cross_radius(override, r, energy, force, xx, types):
     np.testing.assert_allclose(frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)
 
 
+def test_uniform_parameters():
+    pair = atv.potentials.pair.LJCubic(0, 1.25, special=(0, 0.5, 1))
+    assert (pair.epsilon, pair.sigma) == (0, 1.25)
+    assert pair.special == [0, 0.5, 1]
+    (row,) = pair.coeffs
+    assert (row.type_i, row.type_j, row.epsilon, row.sigma, row.cutoff) == (0, 0, 0, 1.25, None)
+    for name in ("epsilon", "sigma", "coeffs", "special"):
+        with pytest.raises(AttributeError):
+            setattr(pair, name, getattr(pair, name))
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_typed_parameters_before_mixing(override):
+    pair = _pair(override)
+    assert pair.epsilon is pair.sigma is None
+    assert pair.special == [1, 1, 1]
+    expected = [(0, 0, 0.8, 0.8, None), (1, 1, 1.2, 1.25, None)]
+    if override:
+        expected.append((1, 0, 0.93, 1.32, None))
+    assert [(r.type_i, r.type_j, r.epsilon, r.sigma, r.cutoff) for r in pair.coeffs] == expected
+    pair.coeffs.clear()
+    assert len(pair.coeffs) == len(expected)
+
+
 def test_md_registration_and_radius():
     pair = _pair(True)
     assert pair.cutoff == pytest.approx(2.292908448528696, abs=1e-14)

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <vector>
 
 #include "atomiverse/core/lj_type_coeff.h"
@@ -28,6 +29,25 @@ class PairLJCubic final : public PairPotential
     /// @param special Dimensionless 1–2, 1–3 and 1–4 weights in [0,1].
     explicit PairLJCubic(std::vector<LJTypeCoeff> coeffs, std::array<double, 3> special = {1, 1, 1});
 
+    /// @brief Inspect the uniform well depth.
+    /// @return Depth [energy] or no value for typed pairs.
+    [[nodiscard]] std::optional<double> epsilon() const
+    {
+        return width_ ? std::nullopt : std::optional{coeffs_.front().epsilon};
+    }
+    /// @brief Inspect the uniform zero crossing.
+    /// @return Distance [length] or no value for typed pairs.
+    [[nodiscard]] std::optional<double> sigma() const
+    {
+        return width_ ? std::nullopt : std::optional{coeffs_.front().sigma};
+    }
+    /// @brief Inspect the input wells before mixing and cutoff derivation.
+    /// @return Rows in input order, or one (0, 0) row for a uniform well.
+    [[nodiscard]] const std::vector<LJTypeCoeff>& coeffs() const { return coeffs_; }
+    /// @brief Inspect bonded-neighbor scaling.
+    /// @return Dimensionless 1–2, 1–3 and 1–4 weights.
+    [[nodiscard]] std::array<double, 3> special() const { return weights_; }
+
     /// @brief Identify this pair interaction.
     /// @return Style name.
     [[nodiscard]] std::string name() const override { return "lj/cubic"; }
@@ -52,5 +72,6 @@ class PairLJCubic final : public PairPotential
     std::array<double, 3> weights_;
     internal::SpecialPairRows special_;
     md::PairLoop loop_;
+    std::vector<LJTypeCoeff> coeffs_;
 };
 } // namespace ATV::cpu

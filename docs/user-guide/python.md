@@ -286,6 +286,12 @@ zero crossing (length). A zero depth disables that pair. An explicit
 cross row overrides geometric mixing of both parameters in either order.
 Leave all row cutoffs unset.
 
+The read-only properties `pair.epsilon` and `pair.sigma` give the uniform
+well parameters. Both are `None` when you pass rows, even a single row.
+`pair.coeffs` lists the input rows in order, before mixing or deriving
+cutoffs. A uniform well appears as one `(0, 0)` row. Read the bonded
+weights from `pair.special`.
+
 The [Holian–Ravelo potential](https://doi.org/10.1103/PhysRevB.51.11275)
 follows unshifted 12–6 LJ to its inflection point
 $r_s = (26/7)^{1/6} \sigma$. A cubic matches the energy, slope and
@@ -315,6 +321,7 @@ frame["atoms"] = atoms
 
 row = atv.potentials.pair.LJTypeCoeff
 pair = atv.potentials.pair.LJCubic([row(0, 0, 0.8, 0.8), row(1, 1, 1.2, 1.25)])
+print(pair.coeffs[1].sigma, pair.special)
 sim = atv.Evaluate(device="cpu", units="lj")
 sim.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
 sim.set_evaluator(pair)

@@ -27,6 +27,22 @@ TEST(PairLJCubic, ConstructorRejectsInvalidRows)
     EXPECT_THROW(PairLJCubic({{0, 0, 1, 1}, {1, 0, 1, 1}}), std::invalid_argument);
 }
 
+TEST(PairLJCubic, ConstructorDistinguishesUniformAndSingleTypedWell)
+{
+    constexpr std::array weights{0., 0.5, 1.};
+    const PairLJCubic uniform(0.8, 1.25, weights);
+    EXPECT_EQ(uniform.epsilon(), 0.8);
+    EXPECT_EQ(uniform.sigma(), 1.25);
+    EXPECT_EQ(uniform.special(), weights);
+
+    const PairLJCubic typed(uniform.coeffs(), weights);
+    EXPECT_FALSE(typed.epsilon());
+    EXPECT_FALSE(typed.sigma());
+    EXPECT_EQ(typed.special(), weights);
+    ASSERT_EQ(typed.coeffs().size(), 1U);
+    EXPECT_FALSE(typed.coeffs().front().cutoff);
+}
+
 TEST(PairLJCubic, PairCutoffUsesFinalSymmetricOverrides)
 {
     PairLJCubic pair({{0, 0, 1, 1}, {1, 1, 1, 2}, {0, 1, 1, 5}, {1, 0, 1, 3}});
