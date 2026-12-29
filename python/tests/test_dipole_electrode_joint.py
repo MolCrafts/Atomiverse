@@ -12,6 +12,16 @@ import atomiverse as atv
 from test_md_electrode_response import cell
 
 
+def test_boundary_reports_the_solver_mode_and_is_read_only():
+    joint = atv.md.DipoleElectrodeJoint
+    assert joint(1.5, []).boundary is None
+    assert joint(1.5, [], 1.4, 5.0, 1e-20).boundary == joint.Boundary.conducting
+    slab = joint(1.5, [], 1.4, 5.0, 1e-20, boundary=joint.Boundary.slab)
+    assert slab.boundary == joint.Boundary.slab
+    with pytest.raises(AttributeError):
+        slab.boundary = joint.Boundary.conducting
+
+
 def test_run_preserves_joint_diagnostics():
     frame = cell()
     solver = atv.md.DipoleElectrodeJoint(2, [0, 0, 0], 0.2, 32, 1e-18)

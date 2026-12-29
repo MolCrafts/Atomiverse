@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "cpu/neighbor/all_pairs_list.h"
 
 using namespace ATV;
 using md::ElectrodeNeutrality;
@@ -284,6 +285,25 @@ TEST(DipoleElectrodeJoint, AsNeighborConsumerRequiresHalfListOnlyForSlab)
     EXPECT_TRUE(slab.provides_force());
     EXPECT_EQ(Joint(1.5, {}, 1.4, 5., 1e-20).as_neighbor_consumer(), nullptr);
     EXPECT_EQ(Joint(1.5, {}).as_neighbor_consumer(), nullptr);
+}
+
+TEST(DipoleElectrodeJoint, LaunchResolvesSlabColumnsOnceWithStableRows)
+{
+    using Joint = cpu::md::DipoleElectrodeJoint;
+    auto f = toy_cell();
+    cpu::Context ctx;
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
+    Joint slab(1.5, {}, 1.4, 5., 1e-20, Joint::Boundary::slab);
+    slab.add_electrode(1, 0.);
+    slab.add_electrode(2, 1.);
+    slab.build({ctx, f});
+    slab.launch({ctx, f, 0, 0});
+
+    // Once the electrode rows are cached, only xyz, charge, type, image, tag and fxyz are needed.
+    f.begin_resolution_window(10);
+    slab.launch({ctx, f, 0, 1});
+    EXPECT_NO_THROW(f.end_resolution_window("joint slab"));
 }
 
 TEST(DipoleElectrodeJoint, SettersRejectFiniteCellOptionsInSlabMode)
