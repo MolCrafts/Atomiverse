@@ -1,67 +1,15 @@
 #include "atomiverse/cpu/scf/gks.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
-#include "atomiverse/cpu/scf/internal/gks.h"
+#include "atomiverse/cpu/scf/stages/gks_stage.h"
 #include "atomiverse/cpu/units/frame.h"
 
 namespace ATV::cpu::scf
 {
-namespace
-{
 using ATV::scf::Phase;
 using internal::GksCycle;
-
-class Stage : public cpu::Component
-{
-  public:
-    Stage(const std::unique_ptr<GksCycle>& cycle, const char* label, void (GksCycle::*operation)() = nullptr)
-        : cycle_(cycle), label_(label), operation_(operation)
-    {
-    }
-    [[nodiscard]] std::string name() const override { return label_; }
-    void launch(const cpu::LaunchContext& ctx) override
-    {
-        if (!cycle_)
-        {
-            throw std::logic_error("GKS: missing SCF workspace");
-        }
-        if (operation_)
-        {
-            ((*cycle_).*operation_)();
-            return;
-        }
-        auto& metrics = *ctx.runtime.loop.metrics;
-        metrics.energy = cycle_->result().energy * units::kHartreeInEv;
-        metrics.energy_change = cycle_->delta() * units::kHartreeInEv;
-        metrics.residual = cycle_->gradient();
-    }
-
-  private:
-    const std::unique_ptr<GksCycle>& cycle_;
-    const char* label_;
-    void (GksCycle::*operation_)();
-};
-
-class SpinorConverged : public cpu::Criterion
-{
-  public:
-    explicit SpinorConverged(double tol) : threshold_(tol * units::kHartreeInEv) {}
-    [[nodiscard]] std::string name() const override { return "gks_converged"; }
-    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
-    void launch(const cpu::LaunchContext& /*ctx*/) override {}
-    Verdict verdict(const cpu::LoopState& state) override
-    {
-        return state.metrics.energy_change < threshold_ && state.metrics.residual < 1e-8 ? Verdict::Converged
-                                                                                         : Verdict::Continue;
-    }
-
-  private:
-    double threshold_;
-};
-} // namespace
 
 struct GKS::Loop
 {
@@ -69,12 +17,12 @@ struct GKS::Loop
     std::unique_ptr<GksCycle> cycle;
     std::optional<linalg::CplxMatrix> seed;
     std::optional<internal::GksResult> last;
-    Stage fock{cycle, "gks_fock", &GksCycle::fock};
-    Stage mix{cycle, "gks_mix", &GksCycle::mix};
-    Stage diag{cycle, "gks_diagonalize", &GksCycle::diagonalize};
-    Stage density{cycle, "gks_density", &GksCycle::density};
-    Stage check{cycle, "gks_check"};
-    SpinorConverged criterion;
+    internal::GksStage fock{cycle, "gks_fock", &GksCycle::fock};
+    internal::GksStage mix{cycle, "gks_mix", &GksCycle::mix};
+    internal::GksStage diag{cycle, "gks_diagonalize", &GksCycle::diagonalize};
+    internal::GksStage density{cycle, "gks_density", &GksCycle::density};
+    internal::GksStage check{cycle, "gks_check"};
+    internal::SpinorConverged criterion;
     [[nodiscard]] const internal::GksResult& result() const
     {
         if (!last)

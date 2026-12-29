@@ -75,4 +75,40 @@ TEST(GksCycle, FockHasNoMagneticTermAtZeroMagnetization)
     EXPECT_EQ(v(0, 0), v(1, 1));
     EXPECT_EQ(std::abs(v(0, 1)), 0.);
 }
+
+TEST(GksCycle, DensityOccupiesThreeComplexSpinors)
+{
+    // PySCF 2.15.1, GKS ncol, STO-3G, LDA_X,LDA_C_VWN, level 3, small_rho_cutoff=0.
+    // Neutral H3, side 4 Bohr, three Lowdin spins 120 degrees apart in xy.
+    // After the two HeH records, read H3's seed and the final make_rdm1
+    // from eig(hcore + get_veff(seed), S) and get_occ, without mixing.
+    atv_test::Reference in("gks");
+    std::array<double, 198> prefix{};
+    std::array<double, 36> re{}, im{};
+    std::array<double, 144> potentials{};
+    in(prefix, re, im, potentials);
+    auto p = cpu::scf::internal::zeros(6, 6);
+    for (std::size_t i = 0; i < p.size(); ++i)
+        p.data()[i] = {re[i], im[i]};
+    in(re, im);
+    cpu::Frame frame(3);
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
+            frame.span(key)[i] = 0;
+    }
+    frame.span(kAtom_x)[1] = 4 * units::kBohrInAngstrom;
+    frame.span(kAtom_x)[2] = 2 * units::kBohrInAngstrom;
+    frame.span(kAtom_y)[2] = std::sqrt(12.) * units::kBohrInAngstrom;
+    GksCycle cycle(frame, BasisSet::STO3G, 0, &p);
+    cycle.prepare_scf();
+    cycle.fock();
+    cycle.mix();
+    cycle.diagonalize();
+    cycle.density();
+    const auto& next = cycle.next_density();
+    for (std::size_t i = 0; i < next.size(); ++i)
+        EXPECT_LT(std::abs(next.data()[i] - std::complex<double>(re[i], im[i])), 1e-8) << i;
+}
 } // namespace

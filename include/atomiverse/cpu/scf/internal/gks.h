@@ -1,5 +1,6 @@
 #pragma once
 
+#include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
@@ -28,6 +29,7 @@ class GksCycle
     void mix();
     void diagonalize();
     void density();
+    const ComplexMatrix& next_density() const { return next_; }
     const GksResult& result() const { return result_; }
     GksResult take_result() { return std::move(result_); }
     double delta() const { return delta_; }
@@ -45,12 +47,12 @@ class GksCycle
     void integrate_block(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const;
     void integrate();
     IntegralWorkspace ints_;
-    ExactJK jk_;
+    ExactJK::CoulombStep coulomb_;
     MolecularGrid grid_;
     XCGridBasis ao_;
     std::vector<Workspace> workers_;
     Fields pauli_, cart_, potential_;
-    RealMatrix j_;
+    std::vector<double> transform_work_;
     GksResult result_;
 
     ComplexMatrix x_, h_, f_, tmp_, projector_, next_;
@@ -59,7 +61,8 @@ class GksCycle
     std::vector<int> iwork_;
     static constexpr int depth = 8;
     std::array<ComplexMatrix, depth> history_, errors_;
-    std::array<RealMatrix, depth> grams_;
+    RealMatrix gram_;
+    std::optional<linalg::internal::CdiisWorkspace> mixer_;
     int count_ = 0, slot_ = 0;
     double previous_ = std::numeric_limits<double>::infinity();
     double delta_ = std::numeric_limits<double>::infinity();

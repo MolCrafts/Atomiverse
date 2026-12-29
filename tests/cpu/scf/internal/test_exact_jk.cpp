@@ -386,6 +386,27 @@ TEST(ExactJK, ComputeMatchesLiteralJKWithFourThreads)
 
 // One pass over several densities: J-only, scaled K-only and J+K requests
 // reproduce the literal contractions (cached and streamed, spherical d).
+TEST(CoulombStep, StepReusesOutputForCachedAndStreamedSphericalDensities)
+{
+    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP, 0, true);
+    const auto p = test_density(ints.n_basis, 0.);
+    const auto q = test_density(ints.n_basis, 0.7);
+    RealMatrix jp, jq, exchange;
+    literal_jk(ints.ERI, p, jp, exchange);
+    literal_jk(ints.ERI, q, jq, exchange);
+    ints.ERI = {};
+    for (double mb : {4000., 0.})
+    {
+        internal::ExactJK::CoulombStep coulomb(ints.view(), mb, 1e-16);
+        const auto& first = coulomb.step(p);
+        expect_close(first, jp, 2e-10);
+        const auto* storage = first.data();
+        const auto& second = coulomb.step(q);
+        EXPECT_EQ(storage, second.data());
+        expect_close(second, jq, 2e-10);
+    }
+}
+
 TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
 {
     auto f = water();

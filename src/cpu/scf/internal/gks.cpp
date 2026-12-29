@@ -1,7 +1,6 @@
 #include "atomiverse/cpu/scf/internal/gks.h"
 #include "ao_transform.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
-#include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "atomiverse/cpu/scf/internal/xc_density.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
 #include "energy_sum.h"
@@ -28,7 +27,7 @@ void product(ComplexMatrix& out, const ComplexMatrix& a, const ComplexMatrix& b,
 } // namespace
 
 GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const ComplexMatrix* seed)
-    : ints_(frame, basis, charge, false, {}, {}, false, true)
+    : ints_(frame, basis, charge, false, {}, {}, false, true), coulomb_(ints_.view(), 4000., 1e-16)
 {
     const int n = ints_.n_basis;
     const int d = 2 * n;
@@ -55,7 +54,6 @@ GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const Complex
         a->resize(h_.shape());
     }
     const auto view = ints_.view();
-    jk_.prepare(view, 4000., false, 0., 1e-16);
     const auto atoms = view.elemental_atoms();
     grid_ = MolecularGrid(atoms.data(), static_cast<int>(atoms.size()), GridLevel::Fine);
     const int nc = view.n_ao_cart();
@@ -64,6 +62,14 @@ GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const Complex
     for (auto& p : pauli_)
     {
         p.resize(ints_.S.shape());
+    }
+    if (ints_.spherical())
+    {
+        transform_work_.resize(ints_.c2s.size());
+        for (auto& p : cart_)
+            p.resize({static_cast<std::size_t>(nc), static_cast<std::size_t>(nc)});
+        for (auto& p : potential_)
+            p.resize(ints_.S.shape());
     }
     for (auto& w : workers_)
     {
@@ -89,9 +95,9 @@ void GksCycle::prepare_scf()
     {
         history_[i].resize(h_.shape());
         errors_[i].resize(h_.shape());
-        const auto size = static_cast<std::size_t>(i) + 1;
-        grams_[i].resize({size, size});
     }
+    gram_.resize({depth, depth});
+    mixer_.emplace(depth);
     eval_.resize(d);
     work_.resize(h_.size() + 2 * d);
     rwork_.resize(1 + 5 * d + 2 * h_.size());
@@ -213,7 +219,7 @@ void GksCycle::integrate()
         }
         if (ints_.spherical())
         {
-            potential_[k] = transform_ao_matrix(v, xt::transpose(ints_.c2s));
+            transform_ao_matrix(v, xt::transpose(ints_.c2s), potential_[k], transform_work_);
         }
     }
 }
@@ -235,13 +241,12 @@ void GksCycle::fock()
             pauli_[3](i, j) = p(i, j).real() - p(i + n, j + n).real();
         }
     }
-    const JKRequest request{pauli_.data(), &j_, nullptr};
-    jk_.step({&request, 1});
+    const auto& hartree = coulomb_.step(pauli_[0]);
     if (ints_.spherical())
     {
         for (int k = 0; k < 4; ++k)
         {
-            cart_[k] = transform_ao_matrix(pauli_[k], ints_.c2s);
+            transform_ao_matrix(pauli_[k], ints_.c2s, cart_[k], transform_work_);
         }
     }
     integrate();
@@ -256,16 +261,16 @@ void GksCycle::fock()
             xc(i + n, j + n) = v[0](i, j) - v[3](i, j);
             xc(i, j + n) = {v[1](i, j), -v[2](i, j)};
             xc(i + n, j) = std::conj(xc(i, j + n));
-            coulomb.add(j_(i, j) * pauli_[0](j, i));
+            coulomb.add(hartree(i, j) * pauli_[0](j, i));
         }
     }
-    result_.veff = xc;
+    std::copy_n(xc.data(), xc.size(), result_.veff.data());
     for (int i = 0; i < n; ++i)
     {
         for (int j = 0; j < n; ++j)
         {
-            result_.veff(i, j) += j_(i, j);
-            result_.veff(i + n, j + n) += j_(i, j);
+            result_.veff(i, j) += hartree(i, j);
+            result_.veff(i + n, j + n) += hartree(i, j);
         }
     }
     result_.energy = ints_.V_nuc + real_trace_ji(h_, p) + 0.5 * coulomb.value() + result_.exc;
@@ -297,22 +302,9 @@ void GksCycle::mix()
             error(i, j) = tmp_(i, j) - std::conj(tmp_(j, i));
         }
     }
-    history_[slot_] = f_;
-    // Only the replaced residual changes the Gram matrix. Copy its
-    // leading square when the history grows, then recycle physical slots.
-    const int old = count_;
+    std::copy_n(f_.data(), f_.size(), history_[slot_].data());
+    // Only the replaced residual changes the Gram matrix.
     count_ = std::min(count_ + 1, depth);
-    auto& gram = grams_[count_ - 1];
-    if (old > 0 && old < count_)
-    {
-        for (int i = 0; i < old; ++i)
-        {
-            for (int j = 0; j < old; ++j)
-            {
-                gram(i, j) = grams_[old - 1](i, j);
-            }
-        }
-    }
     for (int i = 0; i < count_; ++i)
     {
         double sum = 0;
@@ -320,21 +312,21 @@ void GksCycle::mix()
         {
             sum += std::real(std::conj(error.data()[k]) * errors_[i].data()[k]);
         }
-        gram(slot_, i) = gram(i, slot_) = sum;
+        gram_(slot_, i) = gram_(i, slot_) = sum;
     }
-    gradient_ = std::sqrt(0.5 * gram(slot_, slot_));
+    gradient_ = std::sqrt(0.5 * gram_(slot_, slot_));
     slot_ = (slot_ + 1) % depth;
     if (count_ < 2)
     {
         return;
     }
-    const auto weights = linalg::internal::cdiis_coefficients(gram);
+    const auto weights = mixer_->solve(gram_, count_);
     f_.fill(0.);
     for (int i = 0; i < count_; ++i)
     {
         for (std::size_t k = 0; k < f_.size(); ++k)
         {
-            f_.data()[k] += weights(i) * history_[i].data()[k];
+            f_.data()[k] += weights[i] * history_[i].data()[k];
         }
     }
 }

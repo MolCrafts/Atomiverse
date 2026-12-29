@@ -36,6 +36,7 @@ struct JKRequest
 class ExactJK
 {
   public:
+    class CoulombStep;
     ExactJK() = default;
     /// @brief Refine a screened molecular Coulomb cache for post-HF use.
     /// @param ints Same geometry and basis as the source cache.
@@ -178,8 +179,11 @@ class ExactJK
     mutable std::vector<QuartetRow> quartet_rows_;
     mutable std::vector<unsigned char> quartet_ready_;
     void prepare_direct(double available_bytes);
-    void compute_direct(std::span<const JKRequest> requests, const std::vector<const double*>& pj,
-                        const std::vector<const double*>& pk, Profile* profile) const;
+    void configure_direct(int mj, int mk) const;
+    void compute_direct(std::span<const JKRequest> requests, std::span<const double* const> pj,
+                        std::span<const double* const> pk, Profile* profile) const;
+    mutable RealMatrix direct_matrix_;
+    mutable std::vector<double> transform_work_;
     std::vector<int> block_ao_, shell_block_;
     std::vector<std::size_t> density_offsets_;
     std::vector<PairBucket> pair_buckets_;
@@ -197,6 +201,20 @@ class ExactJK
     std::size_t eri_count_ = 0;
     int rank_ = 0, ranks_ = 1;
     mutable std::vector<History> history_;
+};
+
+/// Single-channel Coulomb build with geometry-local reduction and delta buffers.
+/// Cached integrals act on the full density. Streamed builds accumulate J(delta P).
+class ExactJK::CoulombStep
+{
+  public:
+    CoulombStep(const IntegralView& ints, double memory_mb, double threshold);
+    const RealMatrix& step(const RealMatrix& density);
+
+  private:
+    ExactJK engine_;
+    RealMatrix j_, previous_, delta_, increment_, cart_;
+    std::vector<std::vector<double>> parts_, unused_exchange_;
 };
 
 } // namespace ATV::cpu::scf::internal

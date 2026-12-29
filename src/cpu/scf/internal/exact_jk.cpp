@@ -253,7 +253,7 @@ void contract_packed_rows(int n, int rank, int ranks, const double* eri, int mj,
                           std::vector<std::vector<double>>& ks)
 {
     const std::size_t nn = static_cast<std::size_t>(n) * n;
-#pragma omp parallel
+#pragma omp parallel num_threads(static_cast<int>(js.size()))
     {
         const int tid = omp_get_thread_num();
         js[tid].assign(nn * mj, 0.0);
@@ -622,6 +622,72 @@ void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const
             ao[b * n + a] = value;
         }
     }
+}
+
+ExactJK::CoulombStep::CoulombStep(const IntegralView& ints, double memory_mb, double threshold)
+{
+    engine_.prepare(ints, memory_mb, false, 0., threshold);
+    const auto nao = static_cast<std::size_t>(ints.n_basis);
+    j_.resize({nao, nao});
+    j_.fill(0.);
+    if (engine_.cached())
+    {
+        parts_.resize(omp_get_max_threads());
+        unused_exchange_.resize(parts_.size());
+        for (auto& part : parts_)
+            part.reserve(j_.size());
+        return;
+    }
+
+    previous_.resize(j_.shape());
+    previous_.fill(0.);
+    delta_.resize(j_.shape());
+    increment_.resize(j_.shape());
+    const auto n = static_cast<std::size_t>(engine_.n_);
+    if (engine_.c2s_.size())
+        cart_.resize({n, n});
+    engine_.configure_direct(1, 0);
+    engine_.tiled_pj_.reserve(n * n);
+    const auto shells = engine_.pairs_.blocks.size();
+    const auto blocks = engine_.block_ao_.size() - 1;
+    const auto buckets = engine_.pair_buckets_.size();
+    engine_.shell_dj_.reserve(shells * shells);
+    engine_.shell_dk_.reserve(shells * shells);
+    engine_.block_dj_.reserve(blocks * blocks);
+    engine_.block_dk_.reserve(blocks * blocks);
+    engine_.direct_tasks_.reserve(buckets * (buckets + 1) / 2);
+    RysProducts::reserve_scratch(engine_.pairs_);
+}
+
+const RealMatrix& ExactJK::CoulombStep::step(const RealMatrix& density)
+{
+    if (density.shape() != j_.shape())
+        throw std::invalid_argument("Coulomb density dimension mismatch");
+    if (engine_.cached())
+    {
+        // A smaller OpenMP team must not contribute stale matrices.
+        for (auto& part : parts_)
+            part.clear();
+        contract_packed_rows(engine_.n_, 0, 1, engine_.eri_.get(), 1, 0, density.data(), nullptr, nullptr, parts_,
+                             unused_exchange_);
+        j_.fill(0.);
+        for (const auto& part : parts_)
+            for (std::size_t i = 0; i < part.size(); ++i)
+                j_.data()[i] += part[i];
+        return j_;
+    }
+
+    for (std::size_t i = 0; i < density.size(); ++i)
+        delta_.data()[i] = density.data()[i] - previous_.data()[i];
+    if (engine_.c2s_.size())
+        transform_ao_matrix(delta_, engine_.c2s_, cart_, engine_.transform_work_);
+    const double* p = engine_.c2s_.size() ? cart_.data() : delta_.data();
+    const JKRequest request{&delta_, &increment_, nullptr};
+    engine_.compute_direct({&request, 1}, {&p, 1}, {}, nullptr);
+    std::copy_n(density.data(), density.size(), previous_.data());
+    for (std::size_t i = 0; i < j_.size(); ++i)
+        j_.data()[i] += increment_.data()[i];
+    return j_;
 }
 
 void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) const

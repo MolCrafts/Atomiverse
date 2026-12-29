@@ -462,8 +462,35 @@ void ExactJK::prepare_direct(double available_bytes)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the screened quartet loops of the integral engine
-void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vector<const double*>& pj,
-                             const std::vector<const double*>& pk, Profile* profile) const
+void ExactJK::configure_direct(int mj, int mk) const
+{
+    const int nb = static_cast<int>(block_ao_.size() - 1);
+    const int nt = omp_get_max_threads();
+    workers_.resize(nt);
+    int largest = 0;
+    for (int b = 0; b < nb; ++b)
+        largest = std::max(largest, block_ao_[b + 1] - block_ao_[b]);
+    int shell_dim = 0;
+    for (const auto& shell : pairs_.blocks)
+        shell_dim = std::max(shell_dim, shell.n_cart);
+    for (auto& w : workers_)
+    {
+        w.j.configure(nb, mj, static_cast<std::size_t>(largest) * largest);
+        w.k.configure(nb, mk, static_cast<std::size_t>(largest) * largest);
+        w.integral.resize(static_cast<std::size_t>(shell_dim) * shell_dim * shell_dim * shell_dim);
+        w.coulomb.resize(static_cast<std::size_t>(shell_dim) * shell_dim);
+    }
+    direct_j_.assign(static_cast<std::size_t>(n_) * n_ * mj, 0.);
+    direct_k_.assign(static_cast<std::size_t>(n_) * n_ * mk, 0.);
+    if (c2s_.size())
+    {
+        direct_matrix_.resize({static_cast<std::size_t>(n_), static_cast<std::size_t>(n_)});
+        transform_work_.resize(c2s_.size());
+    }
+}
+
+void ExactJK::compute_direct(std::span<const JKRequest> requests, std::span<const double* const> pj,
+                             std::span<const double* const> pk, Profile* profile) const
 {
     const int ns = static_cast<int>(pairs_.blocks.size());
     const int nb = static_cast<int>(block_ao_.size() - 1);
@@ -598,23 +625,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
         profile->scheduling_s = elapsed_ms(start) * .001;
     }
     start = LogClock::now();
-    const int nt = omp_get_max_threads();
-    workers_.resize(nt);
-    int largest = 0;
-    for (int b = 0; b < nb; ++b)
-        largest = std::max(largest, block_ao_[b + 1] - block_ao_[b]);
-    int shell_dim = 0;
-    for (const auto& shell : pairs_.blocks)
-        shell_dim = std::max(shell_dim, shell.n_cart);
-    for (auto& w : workers_)
-    {
-        w.j.configure(nb, mj, static_cast<std::size_t>(largest) * largest);
-        w.k.configure(nb, mk, static_cast<std::size_t>(largest) * largest);
-        w.integral.resize(static_cast<std::size_t>(shell_dim) * shell_dim * shell_dim * shell_dim);
-        w.coulomb.resize(static_cast<std::size_t>(shell_dim) * shell_dim);
-    }
-    direct_j_.assign(static_cast<std::size_t>(n_) * n_ * mj, 0.);
-    direct_k_.assign(static_cast<std::size_t>(n_) * n_ * mk, 0.);
+    configure_direct(mj, mk);
+    const int nt = static_cast<int>(workers_.size());
     const auto& products = direct_products_->pairs;
     std::vector<Profile> statistics(profile ? nt : 0);
     if (profile)
@@ -823,7 +835,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
         mirror_coulomb(pairs_, n_, mj, direct_j_);
     const auto emit = [&](auto& data, int m, int t, RealMatrix* output) {
         const auto reduction_start = LogClock::now();
-        RealMatrix matrix = RealMatrix::from_shape({static_cast<std::size_t>(n_), static_cast<std::size_t>(n_)});
+        auto& matrix = c2s_.size() ? direct_matrix_ : *output;
+        matrix.resize({static_cast<std::size_t>(n_), static_cast<std::size_t>(n_)});
         const std::size_t nn = static_cast<std::size_t>(n_) * n_;
         for (std::size_t i = 0; i < nn; ++i)
             matrix.data()[i] = data[i * m + t];
@@ -840,8 +853,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             profile->reduction_s += elapsed_ms(reduction_start) * .001;
         const auto output_start = LogClock::now();
         if (c2s_.size())
-            matrix = transform_ao_matrix(matrix, xt::transpose(c2s_));
-        *output = std::move(matrix);
+            transform_ao_matrix(matrix, xt::transpose(c2s_), *output, transform_work_);
         if (profile)
             profile->output_s += elapsed_ms(output_start) * .001;
     };

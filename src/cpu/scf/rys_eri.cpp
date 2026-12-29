@@ -1858,6 +1858,26 @@ void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B, const ShellBloc
 
 namespace internal
 {
+void RysProducts::reserve_scratch(const ShellBlockPairList& shells)
+{
+    // The largest angular momentum on all four centres bounds every
+    // recurrence and output permutation assigned to any worker.
+    const auto& largest = *std::max_element(shells.blocks.begin(), shells.blocks.end(),
+                                            [](const auto& a, const auto& b) { return a.l < b.l; });
+    native::RysEnv env{};
+    native::init_env(env, largest, largest, largest, largest);
+#pragma omp parallel
+    {
+        native::tls_g_buf.reserve(3 * static_cast<std::size_t>(env.g_size));
+        if (largest.l >= native::kCachedAngularKinds)
+        {
+            const auto size = static_cast<std::size_t>(env.nfi) * env.nfj * env.nfk * env.nfl;
+            native::tls_ang_idx.reserve(size);
+            native::tls_swap_scratch.reserve(size);
+        }
+    }
+}
+
 RysPair::RysPair(const native::ShellBlock& first, const native::ShellBlock& second, double schwarz)
     : a(first), b(second)
 {
