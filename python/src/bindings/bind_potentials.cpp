@@ -379,6 +379,22 @@ void bind_potentials(nb::module_& m)
             "Add the analytic LJ tail energy etail/V and pressure beyond "
             "each pair's cutoff (default off).");
 
+    using Soft = cpu::PairLJCutSoft;
+    nb::class_<Soft, cpu::Component>(
+        m, "PairLJCutSoft",
+        "Soft-core LJ with independent couplings. Map every unordered zero-based type pair to "
+        "[epsilon, sigma, lambda, optional cutoff] in run units. Use alpha > 0, amplitude exponent "
+        "n >= 1 and special weights for 1-2, 1-3 and 1-4. Shift subtracts the coupled cutoff energy.")
+        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, double, double, bool,
+                      Weights>(),
+             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 1., nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro(
+            "cutoff", [](const Soft& p) { return p.pair_cutoff(); }, "Largest pair cutoff [length].")
+        .def("coupling", &Soft::coupling, nb::arg("i"), nb::arg("j"), "Dimensionless coupling of types i and j.")
+        .def("dU_dlambda", &Soft::dU_dlambda, nb::arg("i"), nb::arg("j"),
+             "Partial derivative [run energy] at fixed geometry and other couplings after evaluation.");
+
     nb::class_<cpu::PairLJExpand, cpu::Component>(
         m, "PairLJExpand",
         "Single-type LJ at r - delta in run units. Positive epsilon (energy), "

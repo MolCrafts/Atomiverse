@@ -81,6 +81,9 @@ LJCut = _cpp.PairLJCut
 #: inside the Coulomb cutoff).
 LJCutCoulLong = _cpp.PairLJCutCoulLong
 
+#: Independent soft-core couplings and derivatives per unordered type pair.
+LJCutSoft = _cpp.PairLJCutSoft
+
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
 LJCutTip4pLong = _cpp.PairLJCutTip4pLong
@@ -189,6 +192,7 @@ __all__ = [
     "GaussianCoul",
     "LJCut",
     "LJCutCoulLong",
+    "LJCutSoft",
     "LJCutTip4pCut",
     "LJCutTip4pLong",
     "LJExpand",
