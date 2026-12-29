@@ -39,6 +39,7 @@
 namespace ATV::cpu::scf
 {
 class RHF;
+class ROHF;
 class UHF;
 
 /// @brief Canonical MP2 on a mean-field reference.
@@ -63,7 +64,23 @@ class MP2
         frozen_ = frozen;
     }
 
-    /// @brief Scale the two spin channels of the correlation energy.
+    /// @brief Rotate each ROHF spin's occupied and virtual spaces separately and include singles.
+    /// @param enabled True for semicanonical orbitals. False (default) uses shared orbitals and doubles only.
+    void set_semicanonical(bool enabled)
+        requires std::is_same_v<Method, ROHF>
+    {
+        semicanonical_ = enabled;
+    }
+
+    /// @brief ROHF orbital convention.
+    /// @return True for semicanonical doubles plus unscaled singles.
+    [[nodiscard]] bool semicanonical() const
+        requires std::is_same_v<Method, ROHF>
+    {
+        return semicanonical_;
+    }
+
+    /// @brief Scale the two spin channels of the doubles energy. Singles retain unit weight.
     ///        SCS is (1.2, 1/3), SOS is (1.3, 0), a double hybrid takes
     ///        `xc::hybrid_pt2_fraction` for both. Forces need (1, 1).
     /// @param opposite Opposite-spin scale (finite, dimensionless, default 1).
@@ -100,6 +117,7 @@ class MP2
     friend class Hessian;
     Method* mf_ = nullptr;
     int frozen_ = 0;
+    bool semicanonical_ = false;
     double os_scale_ = 1.0;
     double ss_scale_ = 1.0;
 };

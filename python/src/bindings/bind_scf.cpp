@@ -1131,6 +1131,7 @@ void bind_scf(nb::module_& m)
         .def_ro("e_corr", &MP2Result::e_corr)
         .def_ro("e_corr_os", &MP2Result::e_corr_os)
         .def_ro("e_corr_ss", &MP2Result::e_corr_ss)
+        .def_ro("e_corr_singles", &MP2Result::e_corr_singles, "Unscaled singles energy in Hartree.")
         .def_ro("frozen", &MP2Result::frozen)
         .def_ro("ri", &MP2Result::ri);
     using ATV::scf::RTSample;
@@ -1713,7 +1714,9 @@ void bind_scf(nb::module_& m)
     bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(m, "UMP2", "All-electron MP2 on a UHF reference.",
                                                                    "uhf");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
-        m, "ROMP2", "ROHF MP2 with diagonal spin-Fock denominators.", "rohf");
+        m, "ROMP2",
+        "ROHF MP2 with diagonal doubles by default. Use set_semicanonical(True) for rotated doubles and singles.",
+        "rohf");
 
     using ATV::cpu::scf::GHF;
     nb::class_<MethodHandle<GHF>, ATV::cpu::DriverNode> ghf(m, "GHF", "Real two-component generalized Hartree-Fock.");

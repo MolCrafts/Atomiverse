@@ -172,12 +172,13 @@ Constructors
 ``MP2(rhf)`` / ``CudaMP2(rhf)``
     Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
     For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
-    Both correlate all electrons. ROHF uses unprojected
-    doubles with diagonal spin-Fock denominators (no iterative singles).
+    Both correlate all electrons. ROHF defaults to doubles with diagonal
+    spin-Fock denominators. With ``set_semicanonical(True)``, it rotates
+    each spin's occupied and virtual orbitals and includes singles.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``calc_energy(frame)`` performs fresh HF followed by MP2.
     ``set_spin_scaling(os_scale, ss_scale)`` weights the raw channels as
-    ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss``.
+    ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss + e_corr_singles``.
     Use (1.2, 1/3) for SCS or (1.3, 0) for SOS.
     On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
     and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
@@ -358,7 +359,11 @@ class TDA(_cpp.TDA):
 
 
 class MP2(_cpp.MP2):
-    """MP2 on RHF, UHF or ROHF. Open shells correlate all electrons."""
+    """MP2 on RHF, UHF or ROHF. Open shells correlate all electrons.
+
+    On ROHF, call set_semicanonical(True) for rotated doubles and unscaled
+    singles. The default uses diagonal spin-Fock energies and zero singles.
+    """
 
     def __new__(cls, rhf):
         if isinstance(rhf, _cpp.RHF):
