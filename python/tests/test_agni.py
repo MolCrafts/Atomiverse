@@ -183,3 +183,28 @@ def test_run_requires_metal_units():
     driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0.3))
     with pytest.raises(ValueError, match="metal"):
         driver.set_evaluator(_term(2)).run(_frame(units="real"))
+
+
+def test_run_accumulates_across_neighbor_tiles():
+    # Identical neighbours at 4 Å each contribute the same radial weight.
+    count = 301
+    f = _frame([[2, 4, 5]] + [[6, 4, 5]] * count)
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5, 0.3))
+    driver.set_evaluator(_term(1, [(0, 0)], [1], 0))
+    v = count * 0.5 * (1 + np.cos(4 * np.pi / 5)) * np.exp(-np.array([0.125, 0.6]) * 4**2)
+    pin = np.exp(-0.5 * (v @ v))
+    np.testing.assert_allclose(_forces(driver, f)[0], [pin, 1, 1], rtol=1e-8, atol=0)
+
+
+def test_set_evaluator_preserves_other_energy_and_virial():
+    # Two-body Tersoff dimer with b=1, repulsion 30 exp(-2r), attraction 5 exp(-r).
+    f = _frame([[2, 4, 5], [4, 4, 5]])
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5, 0.3))
+    driver.set_evaluator(atv.potentials.Tersoff("Al Al Al 3 1 0.6 2 1 -0.4 1 1 1 5 3 0.25 2 30", {13: "Al"}))
+    driver.set_evaluator(_term(1, [(0, 0)], [0], 0.17))
+    force = _forces(driver, f)
+    repulsion, attraction = 30 * np.exp(-4), 5 * np.exp(-2)
+    radial = 2 * repulsion - attraction
+    np.testing.assert_allclose(force[:, 0], [0.17 - radial, 0.17 + radial], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(f.meta["energy"], repulsion - attraction, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(f.meta["stress"], [2 * radial, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)

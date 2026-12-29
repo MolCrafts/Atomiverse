@@ -41,7 +41,10 @@ ATV_PERF_CASE(s, {"md.agni-cpu", Backend::cpu, Scope::warm_e2e, "Elemental AGNI 
         const auto force = frame.span(key);
         for (int i = 0; i < frame.nlocal(); ++i)
         {
-            nonfinite += !std::isfinite(force[i]);
+            if (!std::isfinite(force[i]))
+            {
+                ++nonfinite;
+            }
         }
     }
     s.check_invariant("nonfinite", static_cast<double>(nonfinite), 0, "components",
