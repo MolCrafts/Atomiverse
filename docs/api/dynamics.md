@@ -232,6 +232,14 @@ shows the fixed displacement per unit force in metal units.
 `ATV::cuda::minimizer::CG` takes the same arguments, defaults and
 `set_line_search(...)` policy as the CPU class.
 
+## Adaptive biasing force
+
+Attach `atv.bias.ABF(cv, lower, upper, bins, temperature, full_samples)` once
+with `md.set_evaluator(bias)`. In C++ borrow it with
+`md.on(ATV::md::Phase::post_force).add_ref(bias, 50)` so it sees complete forces.
+See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
+for the sign convention, units and sampling window.
+
 ## Harmonic RMSD restraint
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.

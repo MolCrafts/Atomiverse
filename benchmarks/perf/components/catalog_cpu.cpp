@@ -1,5 +1,8 @@
 /// @file benchmarks/perf/components/catalog_cpu.cpp
 /// @brief The component cases of the CPU.
+#ifdef ATV_HAS_PATH
+#include "atomiverse/cpu/bias/abf.h"
+#endif
 #include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
@@ -23,3 +26,7 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+
+#ifdef ATV_HAS_PATH
+ATV_COMPONENT("bias.abf", kLiquid, backend::bias::ABF{backend::bias::DistanceCV{1, 2}, 0.5, 8.5, 80, 1, 10});
+#endif

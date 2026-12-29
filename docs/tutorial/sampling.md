@@ -35,6 +35,40 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
   [`mc`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc) and
   [`sampling`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling) records.
 
+## Estimate the radial mean force
+
+For two unconstrained atoms in three dimensions the shell measure is
+$4\pi r^2\,dr$. Along the minimum-image direction $e=(x_i-x_j)/r$,
+moving the atoms by $\pm e\,dr/2$ keeps their midpoint fixed.
+ABF samples $(F_i-F_j)\cdot e/2 + 2k_BT/r$ using the current distance
+and fresh conservative forces. Each bin averages these samples to estimate
+$-A'(r)$. For a free pair at $r=3$ and reduced temperature 1.5 the
+mean is 1. This fixed-position example shows the feedback ramp.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(24.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+for key in "xyz":
+    atoms.insert(key, np.array([9.0 if key == "x" else 6.0, 6.0]))
+    atoms.insert("v" + key, np.zeros(2))
+frame["atoms"] = atoms
+bias = atv.bias.ABF(atv.bias.DistanceCV(1, 2), 2, 5, 3, temperature=1.5, full_samples=4)
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+md.set_evaluator(bias)
+md.run(frame, 4)
+assert bias.counts() == [0, 4, 0]
+print(bias.mean_forces(), bias.last_cv(), bias.last_bias_force())  # [0, 1, 0], 3, -1
+```
+
 ## Deposit hills on a tagged distance
 
 Use `Metadynamics1D` with a top-level `MD` driver on one rank. Only

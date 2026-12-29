@@ -616,6 +616,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/eigenvector_following.cpp
         src/cpu/path/string_method.cpp
         src/cpu/path/irc.cpp
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/bias/abf.cpp>
         src/cpu/bias/distance_cv.cpp
         src/cpu/bias/angle_cv.cpp
         src/cpu/bias/dihedral_cv.cpp
