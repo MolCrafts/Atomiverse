@@ -12,9 +12,8 @@ using namespace ATV;
 namespace
 {
 
-class ImproperUmbrella : public testing::Test
+struct ImproperUmbrella : testing::Test
 {
-  protected:
     cpu::Frame frame{4};
     cpu::Context ctx;
     cpu::ImproperUmbrella pot{{2}, {0}};

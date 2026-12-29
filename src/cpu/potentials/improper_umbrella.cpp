@@ -130,13 +130,20 @@ void ImproperUmbrella::compute(const LaunchContext& ctx)
                     f.box.min_image(r.x(), r.y(), r.z());
                 return r;
             };
-            const Vec3 ji = arm(i1), jk = arm(i3), jl = arm(i4);
-            const Vec3 u = ji * (-1), v = jk - ji, h = jl - ji;
-            const double ij = u.norm(), ik = v.norm();
+            const Vec3 ji = arm(i1);
+            const Vec3 jk = arm(i3);
+            const Vec3 jl = arm(i4);
+            const Vec3 u = ji * (-1);
+            const Vec3 v = jk - ji;
+            const Vec3 h = jl - ji;
+            const double ij = u.norm();
+            const double ik = v.norm();
             const Vec3 area = u.cross(v);
             constexpr double floor = 0.001;
-            const double ir = 1 / std::max(area.norm(), floor), ih = 1 / std::max(h.norm(), floor);
-            const Vec3 n = area * ir, q = h * ih;
+            const double ir = 1 / std::max(area.norm(), floor);
+            const double ih = 1 / std::max(h.norm(), floor);
+            const Vec3 n = area * ir;
+            const Vec3 q = h * ih;
             const double raw = n.dot(q);
             if (!(std::abs(raw) <= 1.05 && ij > 0 && ik > 0))
             {
@@ -157,7 +164,9 @@ void ImproperUmbrella::compute(const LaunchContext& ctx)
             // ds/dc = -c/s. Differentiate the normalized normal and arm.
             const double b = derivative * cosine / s;
             const Vec3 p = q - n * cosine;
-            const Vec3 fj = v.cross(p) * (ir * b), fk = p.cross(u) * (ir * b), fl = (n - q * cosine) * (ih * b);
+            const Vec3 fj = v.cross(p) * (ir * b);
+            const Vec3 fk = p.cross(u) * (ir * b);
+            const Vec3 fl = (n - q * cosine) * (ih * b);
             const Vec3 fi = (fj + fk + fl) * (-1);
             if (ctx.forces_requested)
             {

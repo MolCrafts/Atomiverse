@@ -1,3 +1,10 @@
+// atv_perf run --case md.improper-umbrella-cpu --size 37 --steps 10 --threads 1
+// Add --warmup 1 --repeats 1 --artifacts snapshots. Use the reported edge and melt.csv.
+// 50,653 beads, 46,546 impropers, density 0.8, unshifted LJ cutoff 2.5, skin 0.3, unit special weights.
+// Best of five alternating batches, one AMD EPYC 9655 thread, ten calls per batch.
+// LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no, thermo pe epair eimp and virial.
+// Native 0.301112 s vs 0.789493 s. Python Evaluate.run 0.461155 s vs 0.955167 s.
+
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -86,8 +93,10 @@ ATV_PERF_CASE(s, {"md.improper-umbrella-cpu",
     frame.rebuild_tag_index(0, n);
     // Consecutive quadruplets along each short chain, including wrapped ones.
     for (int i = 0; i < n; ++i)
+    {
         if (i % side < side - 3)
             frame.add_improper(i, i + 1, i + 2, i + 3, i % 2);
+    }
 
     cpu::Evaluate eval;
     attach(eval);
