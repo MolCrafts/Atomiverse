@@ -58,12 +58,13 @@ The *Gate* column lists the CMake options a case needs besides
 ### component
 
 `vibration.mass-weighting-cpu` profiles the mass-weighting component of a
-spring network cycling through Fe, Cu, Br, I and Au. Each sample includes
-one complete weighting and the early returns on all 6N displacement passes.
+spring network cycling through Fe, Cu, Br, I and Au. Each sample batches
+512 weightings. Divide the component seconds by the number of calls to get
+the time per weighting, including the early returns on all 6N displacement passes.
 The reference is the IUPAC 2013 table and the harmonic stretch formula.
 
 ```sh
-"$BUILD/bin/atv_perf" run --case vibration.mass-weighting-cpu --variant mixed-heavy --size 256 --threads 1 --warmup 1 --repeats 5
+"$BUILD/bin/atv_perf" run --case vibration.mass-weighting-cpu --variant mixed-heavy --size 256 --steps 512 --threads 1 --warmup 1 --repeats 5 --json -
 ```
 
 For 100 soft-core switches, time `window.switching_work(frames, [(i/100)**2 for i in range(101)])`

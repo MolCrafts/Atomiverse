@@ -176,7 +176,7 @@ component.pair.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth,LAM
 sampling.rest2,sampling/rest2-solute-tempering,OpenMM,--variant attempt --size 36 --threads 1
 md.spring-tether,molecular-dynamics/fixed-point-center-of-mass-spring-tether,LAMMPS,--size 36 --steps 100 --threads 1
 scf.romp2,post-hf/romp2,PySCF,--size 29 --threads 1
-vibration.mass-weighting,molecular-dynamics/normal-modes,IUPAC 2013 and harmonic stretch closed form,--variant mixed-heavy --size 256 --threads 1 --warmup 1 --repeats 5
+vibration.mass-weighting,molecular-dynamics/normal-modes,IUPAC 2013 and harmonic stretch closed form,--variant mixed-heavy --size 256 --steps 512 --threads 1 --warmup 1 --repeats 5
 vibration.phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
 vibration.phonon-dispersion,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
 md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,--size 25 --param depth=5 --param beads=16 --threads 1 --warmup 3

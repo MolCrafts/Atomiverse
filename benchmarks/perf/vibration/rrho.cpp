@@ -70,7 +70,7 @@ void network(cpu::Frame& frame, AddBond add_bond)
 template <bool Weighting = false, class Driver>
 void measure(Session& s, Driver& driver)
 {
-    const int n = network_size(s, 512);
+    const int n = network_size(s, Weighting ? 256 : 512);
     cpu::Frame frame(n);
     int bonds = 0;
     network(frame, [&](int i, int j) {
@@ -101,7 +101,7 @@ void measure(Session& s, Driver& driver)
             }
             if (!weighting)
                 throw std::logic_error("Missing mass weighting component");
-            return Timer(s, driver, *weighting, frame, 1);
+            return Timer(s, driver, *weighting, frame, s.steps(512));
         }
         else
         {
@@ -136,8 +136,7 @@ ATV_PERF_CASE(s,
     measure(s, driver);
 }
 
-// atv_perf run --case vibration.mass-weighting-cpu --variant mixed-heavy --size 256 --threads 1 --warmup 1 --repeats 5
-// 256 sites on AMD EPYC 9655, one thread, best of five 286.003 us (1 min load 184.28).
+// atv_perf run --case vibration.mass-weighting-cpu --variant mixed-heavy --size 256 --steps 512 --threads 1 --warmup 1 --repeats 5 --json -
 // One weighting includes the component's early returns during finite displacements.
 // Reference: IUPAC 2013 weights and the closed-form harmonic stretch.
 ATV_PERF_CASE(s,

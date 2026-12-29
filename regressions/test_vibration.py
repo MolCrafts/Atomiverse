@@ -110,14 +110,7 @@ ROWS = [
     # and directional stencils together cost h² (√6 + (√2)^3) / 6
     # < 9e-7 eV/Å² for h = 0.001 Å.
     Curvature("mode-properties", _lj_dimer, _mode_properties, "lj", ("ATV_BUILD_VIB",), 1.5e-6),
-    Curvature(
-        "lj-heavy-modes",
-        _heavy_dimer,
-        lambda s: _lj_vibrations(atv.vibration.Hessian(), s).hessian,
-        "lj",
-        ("ATV_BUILD_VIB",),
-        1e-5,
-    ),
+    Curvature("lj-heavy-modes", _heavy_dimer, _mode_properties, "lj", ("ATV_BUILD_VIB",), 1e-5),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
     Curvature(
         "lj-phonon-asr", argon_crystal, lambda s: _phonon(s, acoustic_sum_rule=True), "lj", ("ATV_BUILD_VIB",), 1e-5
