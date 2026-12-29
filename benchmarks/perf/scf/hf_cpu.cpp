@@ -40,6 +40,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "pyscf_pins.h"
+#include "water_chain.h"
 
 namespace
 {
@@ -63,9 +64,14 @@ cpu::Frame geometry(const std::string& system, int size)
         }
         return frame;
     }
-    const bool water = system == "water";
+    if (system == "water")
+    {
+        auto frame = water_chain::make(size);
+        frame.box = cpu::Box::cubic(1000);
+        return frame;
+    }
     const bool chain = system == "fluoroalkane" || system == "chloroalkane";
-    const int n = chain ? 3 * size + 2 : water ? 3 * size : (system == "h3" ? 3 : 2);
+    const int n = chain ? 3 * size + 2 : (system == "h3" ? 3 : 2);
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(1000);
     if (chain)
@@ -99,11 +105,10 @@ cpu::Frame geometry(const std::string& system, int size)
     }
     for (int i = 0; i < n; ++i)
     {
-        const int molecule = i / 3;
-        f.span(kAtom_x)[i] = water ? 4.0 * molecule : i * (system == "o2" ? 1.207 : 0.74);
-        f.span(kAtom_y)[i] = water ? (i % 3 == 1 ? 0.7572 : i % 3 == 2 ? -0.7572 : 0) : 0;
-        f.span(kAtom_z)[i] = water ? (i % 3 == 0 ? 0.1173 : -0.4692) : 0;
-        f.span(kAtom_atomic_number)[i] = water ? (i % 3 == 0 ? 8 : 1) : (system == "o2" ? 8 : 1);
+        f.span(kAtom_x)[i] = i * (system == "o2" ? 1.207 : 0.74);
+        f.span(kAtom_y)[i] = 0;
+        f.span(kAtom_z)[i] = 0;
+        f.span(kAtom_atomic_number)[i] = system == "o2" ? 8 : 1;
     }
     if (system == "h3")
     {
