@@ -326,7 +326,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
             "27.211386 eV), also on energy(). A run that stops at max_iter returns "
             "converged = False. "
             "Forces are NOT computed here: fx/fy/fz stay as they were, absent "
-            "if the frame had none — call forces() for those. "
+            "if the frame had none — call calc_forces(frame) for those. "
             "The GIL is released during the solve. Local to this process — "
             "a mean-field method has no MPI launcher task, so nothing is "
             "dispatched to worker ranks. Raises RuntimeError when the frame "
@@ -340,7 +340,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
              "integrals rather than a finite difference — as an "
              "(n_atoms, 3) array [eV/Å]; the same values are written back to "
              "the frame's fx/fy/fz columns and the energy [eV] to "
-             "frame.meta['energy']. Same error surface as run().")
+             "frame.meta['energy']. Same input requirements as calc_energy(frame).")
         .def(
             "energy", [](const Handle& self) { return self.method.energy(); },
             std::is_same_v<Method, ATV::cpu::scf::RKS> ? "Total KS energy (electronic + nuclear repulsion) [Hartree]. "

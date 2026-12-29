@@ -94,9 +94,9 @@ cpu::scf::internal::IntegralWorkspace contracted_integrals(const CorePin& pin)
     frame.span(kAtom_atomic_number)[0] = pin.element;
     frame.span(kAtom_atomic_number)[1] = 1;
     frame.span(kAtom_atomic_number)[2] = pin.element == 17 ? 17 : 1;
-    std::ranges::copy(pin.x, frame.span(kAtom_x).begin());
-    std::ranges::copy(pin.y, frame.span(kAtom_y).begin());
-    std::ranges::copy(pin.z, frame.span(kAtom_z).begin());
+    std::ranges::copy(pin.x, frame.span(kAtom_x).data());
+    std::ranges::copy(pin.y, frame.span(kAtom_y).data());
+    std::ranges::copy(pin.z, frame.span(kAtom_z).data());
     return {frame, cpu::scf::BasisSet::Pople631Gs, pin.charge, /*compute_eri=*/false, {}, {}, /*compute_pvp=*/true};
 }
 
