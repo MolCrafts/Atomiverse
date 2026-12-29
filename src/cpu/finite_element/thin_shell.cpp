@@ -12,8 +12,10 @@ ThinShell::ThinShell(double youngs_modulus, double poisson_ratio, double thickne
 {
     if (!(youngs_modulus > 0 && std::isfinite(youngs_modulus) && poisson_ > -1 && poisson_ < 0.5 && thickness > 0 &&
           std::isfinite(thickness)))
+    {
         throw std::invalid_argument(
             "ThinShell needs positive finite Young's modulus and thickness and -1 < Poisson's ratio < 0.5");
+    }
     membrane_ = youngs_modulus * thickness / (1 - poisson_ * poisson_);
     bending_ = membrane_ * thickness * thickness / 12;
 }
@@ -33,9 +35,10 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
     const double det = gradient[1].cross(gradient[2]).z();
     if (det == 0 || !std::isfinite(det))
         throw std::invalid_argument("ThinShell needs independent barycentric gradients");
-    std::array<Vec3, 3> edge, direction;
+    std::array<Vec3, 3> edge;
+    std::array<Vec3, 3> direction;
     std::array<Vec3, 6> strain;
-    for (int i = 0; i < 3; ++i)
+    for (std::size_t i = 0; i < 3; ++i)
     {
         const Vec3& opposite = gradient[(i + 2) % 3];
         edge[i] = Vec3(opposite.y(), -opposite.x(), 0) / det;
@@ -75,14 +78,14 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
         std::array<double, 3> l{0.5, 0.5, 0.5};
         l[opposite] = 0;
         std::array<Vec3, 9> curvature{};
-        for (int i = 0; i < 3; ++i)
+        for (std::size_t i = 0; i < 3; ++i)
         {
             curvature[3 * i + 1] = strain[2 * i];
             curvature[3 * i + 2] = strain[2 * i + 1];
         }
-        for (int i = 0; i < 3; ++i)
+        for (std::size_t i = 0; i < 3; ++i)
         {
-            const int j = (i + 1) % 3;
+            const std::size_t j = (i + 1) % 3;
             const Vec3 g = gradient[j] * l[i] + gradient[i] * l[j];
             const Vec3& d = direction[i];
             const Vec3 correction(d.x() * g.x(), d.y() * g.y(), d.x() * g.y() + d.y() * g.x());
@@ -91,7 +94,7 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
             for (int a = 0; a < 2; ++a)
             {
                 const Vec3 slope = correction * (edge[i][a] / 2);
-                for (int node : {i, j})
+                for (std::size_t node : {i, j})
                     curvature[3 * node + 1 + a] = curvature[3 * node + 1 + a] - slope;
             }
         }

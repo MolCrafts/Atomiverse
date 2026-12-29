@@ -237,8 +237,7 @@ def _tied_atoms(frame, want):
 def _thin_shell(frame, want):
     """Minimize qᵀ K q / 2 − fᵀ q with f = P (R − R0) on a clamped strip."""
     fem = atv.finite_element
-    atoms = frame["atoms"]
-    position = np.column_stack([atoms[k] for k in "xyz"])
+    position = np.column_stack([frame["atoms"][k] for k in "xyz"])
     # Consistent reduced units. P has units of force per length.
     coupling = np.array([5.0, 5.0, 0.25])
     load = coupling * (position - [[4, 5, 5], [6, 5, 5], [8, 5, 5]])
@@ -262,7 +261,7 @@ def _thin_shell(frame, want):
     frame.meta["energy"] = float(-0.5 * np.vdot(load, q))
     if FORCE in want:
         for k, column in zip("xyz", (coupling * q).T, strict=True):
-            atoms.insert("f" + k, column.copy())
+            frame["atoms"].insert("f" + k, column.copy())
 
 
 def _pw(frame, want):

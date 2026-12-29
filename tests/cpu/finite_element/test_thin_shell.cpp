@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstddef>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -21,7 +22,7 @@ const std::array<Vec3, 3> kGradient{{{-1, -1, 0}, {1, 0, 0}, {0, 1, 0}}};
 Field action(const Matrix& matrix, const Field& q)
 {
     Field f{};
-    for (int row = 0; row < 15; ++row)
+    for (std::ptrdiff_t row = 0; row < 15; ++row)
         f[row] = std::inner_product(q.begin(), q.end(), matrix.begin() + 15 * row, 0.0);
     return f;
 }
@@ -56,7 +57,8 @@ TEST(ThinShell, AddRejectsIncompatibleGeometry)
 TEST(ThinShell, AddAccumulatesSymmetricUncoupledBlocks)
 {
     const ThinShell shell(11250, 0.25, 0.02);
-    Matrix k{}, thick{};
+    Matrix k{};
+    Matrix thick{};
     shell.add(kGradient, 0.5, k);
     ThinShell(11250, 0.25, 0.04).add(kGradient, 0.5, thick);
     auto twice = k;
@@ -95,8 +97,10 @@ TEST(ThinShell, AddAnnihilatesSixRigidMotions)
     modes[5][6] = 1;
     modes[5][10] = -1;
     for (const auto& q : modes)
+    {
         for (double f : action(k, q))
             EXPECT_NEAR(f, 0, 1e-13);
+    }
 }
 
 TEST(ThinShell, AddBalancesUniformResultantsOnSquare)
