@@ -1,9 +1,12 @@
 /// @file benchmarks/perf/gpw/vv10_cpu.cpp
 /// @brief One self-consistent periodic PBE + original VV10 energy from the atomic guess.
 /// OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 atv_perf run --case gpw.vv10-cpu --warmup 1 --repeats 3
-/// AMD EPYC 9655, 48 waters, 150 Ry, 16 OpenMP threads, one BLAS thread: 61.455 s best of three.
+/// AMD EPYC 9655, 16 OpenMP threads, one BLAS thread, best of five warm calls.
+/// Python method.calc_energy(frame), same 48 waters and 150 Ry as below, took 45.779 s.
 /// CP2K 2026.2 and Quantum ESPRESSO 7.6 offer revised VV10 only for this dispersion term.
-/// PySCF 2.15.1 supplies the fixed-density pins. No matched GPW timing is available.
+/// For the first density of 3×2×2 waters at 25 Ry (30×20×20), Vv10::evaluate with potential
+/// took 0.008605 s per call in batches of 40. PySCF 2.15.1 _vv10nlc with spectral derivatives
+/// and 17³ inner images took 47.298 s on that grid. No matched GPW timing is available.
 #include <cmath>
 #include <stdexcept>
 

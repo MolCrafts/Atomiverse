@@ -20,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -123,13 +124,19 @@ Vv10::Vv10(const UniformGrid& grid) : grid_(grid)
             index /= grid.n[d];
         }
     }
+    // Keep the group indices even when no displacement uses a padded node.
+    spectrum_.resize(count);
+    const auto offsets = std::views::iota(0L, octant);
     for (std::size_t l = 0; l < count; ++l)
     {
+        if (std::ranges::all_of(offsets, [&](long p) { return weights[p * count + l] == 0.; }))
+            continue;
         const double scale = distance2_[l] * std::sqrt(distance2_[l]) / static_cast<double>(grid.npts());
         for (long p = 0; p < grid.npts(); ++p)
             fft.r()[p] = scale * weights[folded[p] * count + l];
         fft.execute_r2c();
-        auto& s = spectrum_.emplace_back(fft.ncplx());
+        auto& s = spectrum_[l];
+        s.resize(fft.ncplx());
         for (long k = 0; k < fft.ncplx(); ++k)
             s[k] = fft.c()[k][0];
     }
@@ -176,6 +183,9 @@ void Vv10::convolve_group(int group, Worker& worker, R2cFft& fft, bool potential
     }
     for (std::size_t l = group; l < distance2_.size(); l += kGroups)
     {
+        const auto& kernel = spectrum_[l];
+        if (kernel.empty())
+            continue;
         const double d = distance2_[l];
         for (std::size_t i = 0; i < sites_.size(); ++i)
         {
@@ -207,7 +217,6 @@ void Vv10::convolve_group(int group, Worker& worker, R2cFft& fft, bool potential
                 real.data()[sites_[i].index] = sites_[i].n * theta[i];
             }
             fft.execute_r2c(real.data(), spectral.data());
-            const auto& kernel = spectrum_[l];
             for (long k = 0; k < fft.ncplx(); ++k)
             {
                 spectral.data()[k][0] *= kernel[k];
