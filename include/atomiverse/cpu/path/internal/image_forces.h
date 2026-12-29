@@ -51,8 +51,8 @@ class ImageForces final : public Potential
             return;
         }
         pass.evaluate(ctx.frame, ctx.step);
-        if (endpoint && ctx.step == 0)
-            reusable_[i == 0 ? 0 : 1] = reusable_endpoint(pass);
+        if (endpoint && ctx.step <= 1)
+            reusable_[i == 0 ? 0 : 1] = reusable_endpoint(pass, ctx.step);
     }
 
     void destroy(const DestroyContext& /*ctx*/) override
@@ -63,7 +63,7 @@ class ImageForces final : public Potential
     }
 
   private:
-    static bool reusable_endpoint(const StaticForces& pass)
+    static bool reusable_endpoint(const StaticForces& pass, BigInt step)
     {
         // Only time-independent classical terms. Trial reuse alone also
         // admits electronic solves whose initial guess can evolve.
@@ -73,7 +73,13 @@ class ImageForces final : public Potential
             {
                 const auto& term = *op.component;
                 if (term.verlet_engine())
+                {
+                    // Pair kernels can prune the list on its second use.
+                    // Preserve the resulting summation order at fixed geometry.
+                    if (step == 0)
+                        return false;
                     continue;
+                }
                 if (op.frequency > 1 || !term.trial_invariant() || (term.provides_force() && !term.respa_term()))
                     return false;
             }
