@@ -415,7 +415,9 @@ class MdHandle
             }
         }
         else if constexpr (std::is_same_v<Observer, cpu::md::FixMove>)
+        {
             attach_exclusive_(observer, "FixMove");
+        }
         unmirrored_.push_back(observer.name());
         driver_.set_observer_ref(observer);
         if constexpr (std::is_same_v<Observer, cpu::md::FixWallReflect>)
