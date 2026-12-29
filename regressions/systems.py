@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 import molpy
 import numpy as np
 
-MASS = {1: 1.008, 6: 12.011, 8: 15.999, 11: 22.990, 14: 28.085, 17: 35.453, 18: 39.948}
+MASS = {1: 1.008, 2: 4.002602, 6: 12.011, 8: 15.999, 11: 22.990, 14: 28.085, 17: 35.453, 18: 39.948}
 
 
 @dataclass(frozen=True)
@@ -119,6 +119,18 @@ def three_atoms() -> System:
     return System(np.full(3, 18), np.array([[4.1, 4.9, 5.2], [6.0, 5.1, 5.0], [7.8, 5.0, 4.8]]), np.eye(3) * 20, "lj")
 
 
+def electrode_plates() -> System:
+    """One carbon site per plate, with distinct types for the applied potentials."""
+    return System(
+        np.array([6, 6]),
+        np.array([[6.0, 6.0, 18.0], [6.0, 6.0, 22.0]]),
+        np.diag([12.0, 12.0, 40.0]),
+        "metal",
+        types=np.array([1, 2]),
+        columns={"charge": np.zeros(2)},
+    )
+
+
 def argon_crystal() -> System:
     xyz = _lattice(4, _FCC) * 5.3
     return System(np.full(len(xyz), 18), xyz, np.eye(3) * 4 * 5.3, "metal")
@@ -127,6 +139,28 @@ def argon_crystal() -> System:
 def silicon() -> System:
     xyz = _lattice(2, np.vstack([_FCC, _FCC + 0.25])) * 5.431
     return System(np.full(len(xyz), 14), _jiggled(xyz, 0.1), np.eye(3) * 2 * 5.431, "metal")
+
+
+def oxygen_cage() -> System:
+    """A distorted Si cage with an oxygen near a periodic face, in Å."""
+    xyz = np.array(
+        [
+            [0, 0, 0],
+            [1.52, 0.1, -0.2],
+            [-1.87, 0.08, 0.12],
+            [0.15, 1.7, 0.21],
+            [-0.3, -1.55, -0.12],
+            [0.21, 0.15, 1.63],
+            [-0.13, 0.18, -1.75],
+        ]
+    )
+    return System(
+        np.array([8] + [14] * 6),
+        (xyz + np.array([0.5, 5, 5])) % 10,
+        10 * np.eye(3),
+        "metal",
+        types=np.array([0] + [1] * 6),
+    )
 
 
 def salt() -> System:
@@ -139,6 +173,13 @@ def salt() -> System:
         "metal",
         columns={"charge": np.where(numbers == 11, 1.0, -1.0)},
     )
+
+
+def sparse_salt() -> System:
+    """One charged cation and anion per conventional cell."""
+    crystal = salt()
+    crystal.columns["charge"].reshape(-1, 4)[:, 1:] = 0
+    return crystal
 
 
 def salt_film() -> System:
@@ -170,6 +211,15 @@ def branched_chain() -> System:
 def water() -> System:
     """One molecule without symmetry, away from the minimum."""
     return System(np.array([8, 1, 1]), np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]]))
+
+
+def displaced_water_chain() -> System:
+    """Eight parallel waters, with the second oxygen moved by +1e-4 Bohr along z."""
+    xyz = np.array(
+        [(4.0 * j, y, z) for j in range(8) for y, z in ((0.0, 0.1173), (0.7572, -0.4692), (-0.7572, -0.4692))]
+    )
+    xyz[3, 2] += 1e-4 / 1.8897261245650618
+    return System(np.array([8, 1, 1] * 8), xyz)
 
 
 def polar_water() -> System:

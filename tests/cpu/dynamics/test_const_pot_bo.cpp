@@ -470,6 +470,22 @@ TEST(ConstPotBO, SetThomasFermiRebuildsTheMatrix)
     EXPECT_NEAR(conp.total_charge(1), fresh.total_charge(1), 1e-12);
 }
 
+TEST(ConstPotBO, ForceRevisionTracksImageRange)
+{
+    cpu::md::ConstPotBO bo(0.35);
+    const auto minimum = bo.force_revision();
+    bo.set_xy_image_range(1);
+    const auto nine_cells = bo.force_revision();
+    EXPECT_NE(nine_cells, minimum);
+    bo.set_xy_image_range(1);
+    EXPECT_EQ(bo.force_revision(), nine_cells);
+    bo.set_xy_image_range(2);
+    const auto twenty_five_cells = bo.force_revision();
+    EXPECT_NE(twenty_five_cells, nine_cells);
+    bo.set_xy_image_range(0);
+    EXPECT_NE(bo.force_revision(), twenty_five_cells);
+}
+
 TEST(ConstPotBO, SettersRejectOutOfRangeValues)
 {
     const double nan = std::nan("");
@@ -1074,6 +1090,29 @@ TEST(ConstPotBO, LaunchAddsFiniteFieldToVacuumSiteRhs)
     }
     // Reversing the field reverses the charge.
     EXPECT_NEAR(q[0], -q[1], 1e-12);
+}
+
+TEST(ConstPotBO, LaunchPolarizesOneNeutralElectrodeInFiniteField)
+{
+    // Reed Gaussian dimer in reduced units (k = 1). Subtracting the site
+    // equations eliminates the common potential and neutrality multiplier.
+    constexpr double eta = 1.2;
+    constexpr double d = 4.0;
+    constexpr double Ez = 0.1;
+    const double mutual = std::erf(eta * d / std::numbers::sqrt2) / d;
+    const double charge = Ez * d / (2 * (A_self(eta) - mutual));
+
+    auto f = vacuum_pair();
+    f.span(kAtom_type)[1] = 1;
+    cpu::md::ConstPotBO conp(eta);
+    conp.add_electrode(1, 1.25);
+    conp.set_neutrality(ElectrodeNeutrality::Electrodes);
+    conp.set_field(0.0, 0.0, Ez);
+    run_once(conp, f);
+
+    EXPECT_NEAR(f.span(kAtom_charge)[0], -charge, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_charge)[1], charge, 1e-12);
+    EXPECT_NEAR(conp.total_charge(0), 0.0, 1e-12);
 }
 
 TEST(ConstPotBO, LaunchLeavesVacuumSiteUnchargedWithoutField)

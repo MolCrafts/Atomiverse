@@ -17,6 +17,7 @@
 #include "atomiverse/cpu/scf/internal/hueckel_guess.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/minao.h"
+#include "atomiverse/cpu/scf/internal/orbital_canonicalization.h"
 #include "atomiverse/cpu/scf/internal/sap_guess.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 
@@ -250,6 +251,11 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
     }
     else
     {
+        // An arbitrary rotation at a partially occupied degeneracy seeds a
+        // different charge on the finite angular grid. Fix the initial axes
+        // before splitting the spin projectors, leaving later Focks unconstrained.
+        if (pcm_ && n_alpha != n_beta)
+            internal::orient_degenerate(eig0, C0);
         RealMatrix C_alpha_init = C0;
         // See the MINAO branch: ROHF skips the UHF symmetry-breaking guess.
         // Different spin occupations already give a polarized Hcore
