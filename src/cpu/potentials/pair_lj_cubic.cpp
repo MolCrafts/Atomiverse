@@ -51,23 +51,30 @@ PairLJCubic::PairLJCubic(std::vector<LJTypeCoeff> coeffs, std::array<double, 3> 
     }
     double reach = 0;
     int first = 1;
+    int last = 0;
+    std::vector<bool> diagonal(coeffs.size() + 1);
     for (auto& row : coeffs)
     {
         if (row.cutoff)
             throw std::invalid_argument("lj/cubic derives its cutoff from sigma. Leave row cutoffs unset");
-        // Reject impossible dense indices before allocating the square table.
-        if (static_cast<std::size_t>(std::max(row.type_i, row.type_j)) > coeffs.size())
+        const auto [lo, hi] = std::minmax(row.type_i, row.type_j);
+        if (lo < 0 || static_cast<std::size_t>(hi) > coeffs.size())
             throw std::invalid_argument("lj/cubic requires a diagonal for every type from zero or one");
-        first = std::min({first, row.type_i, row.type_j});
+        first = std::min(first, lo);
+        last = std::max(last, hi);
+        if (lo == hi)
+            diagonal[lo] = true;
         row.cutoff = kCutoff * row.sigma;
         reach = std::max(reach, *row.cutoff);
     }
-    const CubicTable resolved(std::move(coeffs), reach);
-    for (int i = first; i < resolved.n_types(); ++i)
+    // Check coverage before resolving the square table. Keep duplicate rows
+    // in input order so the last well for each pair still wins.
+    for (std::size_t i = first; i <= static_cast<std::size_t>(last); ++i)
     {
-        if (resolved(i, i).cut_lj == 0)
+        if (!diagonal[i])
             throw std::invalid_argument("lj/cubic requires a diagonal for every type");
     }
+    const CubicTable resolved(std::move(coeffs), reach);
     width_ = resolved.n_types();
     table_.reserve(resolved.pairs().size());
     for (const auto& p : resolved.pairs())
@@ -115,12 +122,15 @@ void PairLJCubic::compute(const LaunchContext& ctx)
         if (!f.has("atoms", kAtom_type.key))
             throw std::invalid_argument("lj/cubic requires atoms.type_id for typed coefficients");
         types = f.span(kAtom_type).data();
+        // Coverage is contiguous. Check local and ghost IDs without gathering
+        // the diagonal coefficients again on every force evaluation.
+        const int first = table_.front().cutoff == 0 ? 1 : 0;
+        const int end = static_cast<int>(width_);
+        unsigned invalid = 0;
         for (int i = 0; i < f.n_total(); ++i)
-        {
-            const auto id = static_cast<std::size_t>(types[i]);
-            if (id >= width_ || table_[id * width_ + id].cutoff == 0)
-                throw std::invalid_argument("lj/cubic needs a diagonal for every atoms.type_id");
-        }
+            invalid |= static_cast<unsigned>(types[i] < first || types[i] >= end);
+        if (invalid != 0)
+            throw std::invalid_argument("lj/cubic needs a diagonal for every atoms.type_id");
     }
     const double rc2 = pair_cutoff() * pair_cutoff();
     const auto& list = md::PairLoop::covering_list(ctx, rc2, "lj/cubic");

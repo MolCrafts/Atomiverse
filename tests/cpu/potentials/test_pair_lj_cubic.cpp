@@ -25,6 +25,8 @@ TEST(PairLJCubic, ConstructorRejectsInvalidRows)
     EXPECT_THROW(PairLJCubic({{-1, 0, 1, 1}}), std::invalid_argument);
     EXPECT_THROW(PairLJCubic({{0, 0, 1, 1, 3}}), std::invalid_argument);
     EXPECT_THROW(PairLJCubic({{0, 0, 1, 1}, {1, 0, 1, 1}}), std::invalid_argument);
+    EXPECT_THROW(PairLJCubic({{2, 2, 1, 1}, {2, 2, 2, 1}}), std::invalid_argument);
+    EXPECT_THROW(PairLJCubic({{1, 1, 1, 1}, {0, 1, 2, 1}}), std::invalid_argument);
 }
 
 TEST(PairLJCubic, ConstructorDistinguishesUniformAndSingleTypedWell)
@@ -45,6 +47,8 @@ TEST(PairLJCubic, ConstructorDistinguishesUniformAndSingleTypedWell)
 
 TEST(PairLJCubic, PairCutoffUsesFinalSymmetricOverrides)
 {
+    PairLJCubic one_based({{1, 1, 1, 5}, {1, 1, 1, 2}});
+    EXPECT_NEAR(one_based.pair_cutoff(), 2 * std::pow(26. / 7, 1. / 6) * 67 / 48, 1e-14);
     PairLJCubic pair({{0, 0, 1, 1}, {1, 1, 1, 2}, {0, 1, 1, 5}, {1, 0, 1, 3}});
     EXPECT_NEAR(pair.pair_cutoff(), 3 * std::pow(26. / 7, 1. / 6) * 67 / 48, 1e-14);
 }
@@ -114,6 +118,11 @@ TEST(PairLJCubic, LaunchRejectsUnknownGhostType)
     PairLJCubic pair({{0, 0, 1, 1}});
     pair.build({ctx, f});
     EXPECT_THROW(pair.launch({ctx, f, 0, 0}), std::invalid_argument);
+    PairLJCubic one_based({{1, 1, 1, 1}});
+    one_based.build({ctx, f});
+    f.span(kAtom_type)[0] = 1;
+    f.span(kAtom_type)[1] = 0;
+    EXPECT_THROW(one_based.launch({ctx, f, 0, 0}), std::invalid_argument);
 }
 
 TEST(PairLJCubic, LaunchWeightsSpecialPairsAndRejectsOnlyActiveCoincidences)
