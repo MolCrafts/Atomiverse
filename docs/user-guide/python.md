@@ -2888,6 +2888,49 @@ print(frame.meta["stress"])  # Six configurational virial components
 An empty list selects the defaults. The MPI launcher does not carry custom
 columns.
 
+For a system with many neutral sites, pass `charge_threshold=0.0` to
+`KSpacePPPM` to build stencils only for nonzero charges. The default
+`None` builds a stencil for every atom. A finite threshold is in the
+run's charge units. Each evaluation selects sites with
+`abs(q) > abs(charge_threshold)`, so charges of either sign exactly at
+the threshold are excluded. Changing charges on the Frame takes effect at
+the next evaluation, even if the neighbor list stays the same.
+
+Only selected sites deposit charge and receive mesh forces. A threshold
+that omits nonzero charges introduces an approximation. The real-space
+`CoulLong` pairs, self energy and uniform background still use every
+charge, so an empty selection can have nonzero energy. The same keyword
+works with `KSpacePPPM.from_accuracy`. Its mesh estimate uses all charges
+and does not bound the extra error from omitting sites. The MD task carries
+the threshold along with the mesh.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+atoms.insert("mass", np.ones(4))
+atoms.insert("charge", np.array([0.75, 0.0, -0.75, 0.0]))
+atoms.insert("x", np.array([2.0, 3.0, 5.0, 6.0]))
+for axis in "yz":
+    atoms.insert(axis, np.full(4, 4.0))
+frame["atoms"] = atoms
+
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(3.5, 0.3))
+driver.set_evaluator(atv.longrange.CoulLong(0.9, 3.5))
+mesh = atv.longrange.KSpacePPPM(0.9, mesh=(24, 24, 24), order=5, charge_threshold=0.0)
+driver.set_evaluator(mesh)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
 To relax a crowded starting configuration, use `NVELimit` in the integrator
 slot. Supply a positive finite timestep and maximum distance in the run’s
 units. After each half-kick, any speed above `xmax / dt` is reduced to that

@@ -175,6 +175,13 @@ def salt() -> System:
     )
 
 
+def sparse_salt() -> System:
+    """One charged cation and anion per conventional cell."""
+    crystal = salt()
+    crystal.columns["charge"].reshape(-1, 4)[:, 1:] = 0
+    return crystal
+
+
 def salt_film() -> System:
     """Periodic in x and y, open in z."""
     film = salt()

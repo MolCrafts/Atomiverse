@@ -62,8 +62,11 @@ boundary between them falls:
     The same split with Hockney–Eastwood PPPM and ik
     differentiation. The mesh Green's function is the alias-sum
     G(k), the energy scale is ``coulomb / (2V)``, and the force is the
-    Cartesian field ``i·k·V`` gathered with the spreading weights. It is
-    not the Essmann solver and it is not carried by the MPI task wire.
+    Cartesian field ``i·k·V`` gathered with the spreading weights. The MD task wire
+    carries the mesh and optional ``charge_threshold`` in run charge units.
+    Only sites with ``abs(q) > abs(charge_threshold)`` contribute to the mesh.
+    The default ``None`` includes all sites. Pair interactions, self energy and
+    the uniform background always use all charges.
 
 Neither half is a Hamiltonian on its own. The driver enforces exactly one
 matched real/reciprocal pair at ``build()``, so installing one without the
@@ -144,9 +147,10 @@ if has_domain("kspace"):
     KSpacePME = _cpp.KSpacePME
     #: ik PPPM reciprocal half —
     #: ``cpu::KSpacePPPM(alpha [1/Å], grid_spacing [Å] = 1.0, order = 6,
-    #: mesh = None)``; ``KSpacePPPM.from_accuracy(frame, accuracy, cutoff,
-    #: order=6, alpha=None, mesh=None, units=None)`` chooses alpha and mesh for
-    #: a relative accuracy, from this frame's cell and charges (``units`` is
+    #: mesh=None, charge_threshold=None)``; ``KSpacePPPM.from_accuracy(frame, accuracy, cutoff,
+    #: order=6, alpha=None, mesh=None, units=None, charge_threshold=None)``
+    #: chooses alpha and mesh for a relative accuracy from all charges and
+    #: the cell (``units`` is
     #: the run's unit style, default :func:`atomiverse.units.units_style`).
     KSpacePPPM = _cpp.KSpacePPPM
     KSpacePPPMTip4p = _cpp.KSpacePPPMTip4p
