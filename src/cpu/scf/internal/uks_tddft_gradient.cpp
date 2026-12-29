@@ -12,6 +12,7 @@
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
@@ -313,6 +314,7 @@ void integrate_points(const IntegralView& pack, const XCGridBasis::Block& block,
 void integrate(const IntegralView& pack, const MolecularGrid& grid, const XCGridBasis& basis, const BeckeGrid& becke,
                Channels& spins, std::vector<LsdaDerivatives>& kernels, xt::xtensor<double, 2>* gradient)
 {
+    using linalg::internal::gemm;
     const auto n = pack.shells.size();
     const auto cart = [&](const RealMatrix& p) -> RealMatrix {
         if (pack.spherical())
@@ -337,6 +339,8 @@ void integrate(const IntegralView& pack, const MolecularGrid& grid, const XCGrid
         if (!m)
             continue;
         const auto& phi = block.phi;
+        const int ng = block.ng;
+        const int width = static_cast<int>(m);
         std::array<RealMatrix, 6> products;
         RealMatrix sub = RealMatrix::from_shape({m, m});
         for (std::size_t j = 0; j < products.size(); ++j)
@@ -346,7 +350,8 @@ void integrate(const IntegralView& pack, const MolecularGrid& grid, const XCGrid
                 for (std::size_t b = 0; b < m; ++b)
                     sub(a, b) = densities[j](ao[a], ao[b]);
             }
-            products[j] = dot(phi, sub);
+            products[j].resize(phi.shape());
+            gemm('N', 'N', ng, width, width, 1., phi.data(), ng, sub.data(), width, 0., products[j].data(), ng);
         }
         const auto* points = grid.points.data() + block.g0;
         if (gradient)
@@ -358,7 +363,7 @@ void integrate(const IntegralView& pack, const MolecularGrid& grid, const XCGrid
         integrate_points(pack, block, points, products, weighted, kernels, dw, gradient);
         for (int j = 0; j < count; ++j)
         {
-            sub = dot(xt::transpose(phi), weighted[j]);
+            gemm('T', 'N', width, width, ng, 1., phi.data(), ng, weighted[j].data(), ng, 0., sub.data(), width);
             for (std::size_t a = 0; a < m; ++a)
             {
                 for (std::size_t b = 0; b < m; ++b)
