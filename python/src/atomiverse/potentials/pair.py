@@ -95,6 +95,8 @@ LJExpand = _cpp.PairLJExpand
 
 #: Damped shifted force Coulomb with polynomial screening and self energy.
 CoulDSF = _cpp.PairCoulDSF
+#: Hard-cut electrostatics between Slater charge distributions.
+CoulSlaterCut = _cpp.PairCoulSlaterCut
 #: Wolf Coulomb with independent energy and force shifts and self energy.
 CoulWolf = _cpp.PairCoulWolf
 
@@ -190,6 +192,7 @@ __all__ = [
     "Buck",
     "CoulCut",
     "CoulDSF",
+    "CoulSlaterCut",
     "CoulSoft",
     "CoulWolf",
     "DipolarShape",
