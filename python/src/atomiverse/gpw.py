@@ -18,6 +18,9 @@ TS = _cpp.GpwTS
 XDM = _cpp.GpwXDM
 MBD = _cpp.GpwMBD
 NonlocalCorrelation = _cpp.GpwNonlocalCorrelation
+GapwAugmentation = _cpp.GapwAugmentation
+GapwCenter = _cpp.GapwCenter
+GapwKind = _cpp.GapwKind
 GpwDft = _cpp.GpwDft
 GpwResult = _cpp.GpwResult
 GpwRpaResult = _cpp.GpwRpaResult
@@ -36,6 +39,9 @@ __all__ = [
     "BandsResult",
     "Dos",
     "DosResult",
+    "GapwAugmentation",
+    "GapwCenter",
+    "GapwKind",
     "GaussianBasis",
     "GaussianBasisSet",
     "GpwDft",

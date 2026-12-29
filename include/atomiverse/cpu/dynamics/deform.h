@@ -4,6 +4,7 @@
 
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 
 #include <string>
@@ -114,12 +115,12 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
     [[nodiscard]] Mode mode() const noexcept { return mode_; }
 
   private:
-    Mode mode_;              ///< erate (engineering) or trate (true strain)
-    double rate_;            ///< strain rate R [1 / run time unit]
-    double dt_;              ///< MD step size [run time units]
-    int axis_;               ///< deformed axis: 0=x, 1=y, 2=z
-    double L0_{0.0};         ///< deformed-axis edge at activation [Angstrom]
-    BigInt origin_step_{-1}; ///< step index at activation; -1 = not yet snapshotted
+    Mode mode_;                         ///< erate (engineering) or trate (true strain)
+    double rate_;                       ///< strain rate R [1 / run time unit]
+    double dt_;                         ///< MD step size [run time units]
+    int axis_;                          ///< deformed axis: 0=x, 1=y, 2=z
+    double L0_{0.0};                    ///< deformed-axis edge at activation [Angstrom]
+    std::optional<double> origin_time_; ///< Time at activation.
 };
 
 } // namespace ATV::cpu::md

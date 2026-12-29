@@ -43,6 +43,14 @@ using ATV::cpu::linalg::RealMatrix;
 namespace
 {
 
+TEST(GpwDft, CalcEnergyRejectsFrozenProjectionBeforeBuild)
+{
+    GpwDft method{{}, 80., ATV::cpu::xc::XCType::PBE, {}, GpwDft::DensityTreatment::GAPW};
+    method.set_gapw_augmentation({{1, {{0, 0.5}}, 0, 1, 4, 0}});
+    const ATV::cpu::Frame frame(1);
+    EXPECT_THROW(method.calc_energy(frame), std::logic_error);
+}
+
 TEST(GpwResult, FixedRksColumnsUsesAORowsAfterRankReduction)
 {
     GpwResult result;

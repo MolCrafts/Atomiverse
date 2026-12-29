@@ -568,6 +568,43 @@ def test_occupied_only_spectral_edges(h, polarized):
         assert result.gap_ha == 0
 
 
+@pytest.mark.parametrize(
+    "extra, e_scf, e_corr",
+    [
+        ([], -1.15686521522302, -0.03903990480608),
+        ([[1.2, 1.4, 1.5], [2.5, 1.6, 1.9]], -2.31783875343050, -0.07963231208635),
+    ],
+)
+def test_direct_rpa_periodic_hydrogen(h, extra, e_scf, e_corr):
+    # CP2K 2026.2 rev 9e9476c, Quickstep PBE, DZV-GTH-PADE/GTH-PBE-q1.
+    # Total energy and RI-RPA energy, Γ, CORE_PPL GRID, 320 Ry throughout.
+    # Coulomb metric, RI_63_7_7_7_0_0_0_0_4.6e-07, 32 Clenshaw-Curtis nodes.
+    xyz = np.array([[5.45, 5.15, 4.4], [6.55, 5.65, 4.8], *extra])
+    bohr = 1 / 1.8897261245650618
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
+    atoms.insert("mass", np.full(len(xyz), 1.008))
+    for axis, positions in zip("xyz", xyz.T, strict=True):
+        atoms.insert(axis, positions * bohr)
+    frame["atoms"] = atoms
+
+    method = GpwDft([h], 320, "PBE")
+    method.set_convergence(1e-11, residual=1e-11)
+    method.set_eps_default(1e-10)
+    method.set_max_iter(200)
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    result = method.direct_rpa()
+    occupied = len(xyz) // 2
+    assert (result.n_occ, result.n_virt) == (occupied, 3 * occupied)
+    assert result.e_scf == pytest.approx(e_scf, abs=5e-6)
+    assert result.e_corr == pytest.approx(e_corr, abs=1e-5)
+    assert result.e_total == pytest.approx(result.e_scf + result.e_corr, abs=1e-12)
+
+
 def test_direct_rpa_snapshot(h):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE")
