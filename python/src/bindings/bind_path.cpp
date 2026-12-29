@@ -330,7 +330,9 @@ struct NEB
                 sorted[i] = flags[it->second];
             }
         }
-        if (!end.restore_import_order(tags.data(), n))
+        if (n != end.nlocal() ||
+            (!std::equal(tags.data(), tags.data() + n, std::as_const(end).span(kAtom_tag).data()) &&
+             !end.restore_import_order(tags.data(), n)))
             throw std::invalid_argument("NEB endpoints need matching unique tags");
         const auto style = python::check_endpoints(initial, end, "NEB");
         const auto topology = bonds(initial);
