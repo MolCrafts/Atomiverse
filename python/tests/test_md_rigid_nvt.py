@@ -1,0 +1,139 @@
+"""Rigid NVT against LAMMPS 22 Jul 2025, wheel 2025.7.22.4.0."""
+
+import atomiverse as atv
+import molpy
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_NEIGHBOR", "ATV_BUILD_POTENTIALS")
+
+XYZ = np.array([[3.0, 3.0, 3.0], [4.125, 3.0, 3.0], [5.35, 3.3, 3.2], [6.52, 3.5, 3.4], [5.62, 4.4, 3.68]])
+VEL = np.array(
+    [[0.13, 0.21, -0.16], [0.13, -0.09, 0.24], [-0.17, 0.16, 0.09], [-0.08, -0.21, -0.11], [-0.01, -0.07, -0.06]]
+)
+
+
+def _frame():
+    atoms = molpy.Block()
+    atoms.insert("tag", np.arange(1, 6, dtype=np.int32))
+    atoms.insert("body_id", np.array([7, 7, 23, 23, 23], dtype=np.uint64))
+    atoms.insert("type_id", np.ones(5, dtype=np.uint64))
+    atoms.insert("mass", np.ones(5))
+    for i, k in enumerate("xyz"):
+        atoms.insert(k, XYZ[:, i].copy())
+        atoms.insert("v" + k, VEL[:, i].copy())
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(12.0)
+    return frame
+
+
+def _driver(rb):
+    md = atv.md.MD(units="lj")
+    md.set_integrator(rb)
+    md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    md.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5, energy_shift=True))
+    return md
+
+
+# Same input as above with molecule IDs 1,2. units lj, periodic, atom sorting off,
+# shifted lj/cut 2.5, skin 0.3, timestep .001, rigid/nvt molecule temp .8 .8 .05
+# tparam 10 1 3. Unnormalized pe/temp, ke/rigid, erotate/rigid, fix columns 4:6
+# and gather_atoms x,v,f. Omega is the minimum-norm fit to v - V = omega x (x - X).
+PINS = {
+    1: {
+        "pe": -4.011900322592565,
+        "kt": 0.03746369366463485,
+        "kr": 0.09764111124037742,
+        "temp": 0.03377620122625306,
+        "vcm": [
+            [0.13123076051921398, 0.06032897893849928, 0.040213405632546606],
+            [-0.08748717367947599, -0.04021931929233285, -0.026808937088364404],
+        ],
+        "omega": [
+            [-1.4567665351769725e-7, -0.355979955872303, -0.26616570093177844],
+            [-0.027614500511441244, 0.11236654038726432, -0.18348088308318417],
+        ],
+        "x": [
+            [3.000130657935742, 3.000210003480905, 2.999840002332715],
+            [4.125130546835813, 2.9999103134863803, 3.0002402032017015],
+            [5.349808104268876, 3.3000415996425887, 3.200039099634778],
+            [6.519867168758561, 3.499832729373961, 3.399902278049875],
+            [5.620063522201009, 4.400005354016166, 3.6799784167809304],
+        ],
+        "v": [
+            [0.13134187586178228, 0.21004717089797947, -0.16002529979277894],
+            [0.13111964517664568, -0.0893892130209809, 0.24045211105787215],
+            [-0.1924429165128439, 0.041613269637966875, 0.039102808702061315],
+            [-0.13332712968823762, -0.16755107893152302, -0.09788981267755206],
+            [0.06330852516265394, 0.005279851416557277, -0.021639807289602693],
+        ],
+        "f": [
+            [0.19632467570249848, 0.006940713811809707, 0.0047099284649501395],
+            [2.2142854252160165, 0.6276474750023311, 0.40625071314582695],
+            [0.4093193093116989, 1.9451242685732077, 0.9312677851003106],
+            [-3.757998087906249, 1.1555206240723086, 0.09863511845391126],
+            [0.9380686776760353, -3.735233081459657, -1.440863545164999],
+        ],
+    },
+    8: {
+        "pe": -4.017428733512077,
+        "kt": 0.042967240728311235,
+        "kr": 0.10107541456055456,
+        "temp": 0.036010663822216446,
+        "vcm": [
+            [0.14139146322414559, 0.06333140583114087, 0.04216552620059618],
+            [-0.09426097548276374, -0.042220937220760604, -0.028110350800397442],
+        ],
+        "omega": [
+            [-0.000009423147162907468, -0.36278144927888173, -0.2654653951013156],
+            [-0.027966005854790758, 0.11547348790763419, -0.1886793511041463],
+        ],
+        "x": [
+            [3.00108666489277, 3.001687016492101, 2.998715089948382],
+            [4.126079502523041, 2.999297401889439, 3.00194077168132],
+            [5.348429876972857, 3.3003344183745145, 3.200313812018463],
+            [6.518906514253984, 3.498642444586055, 3.399206668398855],
+            [5.620497441357347, 4.40003871865789, 3.679823657952981],
+        ],
+        "v": [
+            [0.14229375196345725, 0.21265472469693908, -0.16189775109018453],
+            [0.14048917448483392, -0.08599191303465732, 0.2462288034913769],
+            [-0.202009525392934, 0.042181092767396816, 0.039514926116139056],
+            [-0.1416260438424405, -0.17310144085135926, -0.10118997712719538],
+            [0.060852642787083716, 0.004257536421680329, -0.022656001390136234],
+        ],
+        "f": [
+            [0.1966975816296146, 0.006704500653291923, 0.00513499964195951],
+            [2.22143763773902, 0.6325020197044542, 0.40505651979456936],
+            [0.40646647117669366, 1.937456864025675, 0.9293779751911306],
+            [-3.756666457009187, 1.1603218940201108, 0.1013578323379894],
+            [0.9320647664638588, -3.736985278403532, -1.4409273269656488],
+        ],
+    },
+}
+
+
+@pytest.mark.parametrize("steps", [1, 8])
+def test_run_mixed_bodies(steps):
+    frame = _frame()
+    rb = atv.md.integrator.RigidNVT(0.8, 0.05, 0.001)
+    md = _driver(rb)
+    md.run(frame, steps)
+    pin = PINS[steps]
+    assert rb.body_ids == [7, 23]
+    assert frame.meta["energy"] == pytest.approx(pin["pe"], rel=1e-8, abs=0)
+    assert rb.translational_energy == pytest.approx(pin["kt"], rel=1e-8, abs=0)
+    assert rb.rotational_energy == pytest.approx(pin["kr"], rel=1e-8, abs=0)
+    assert rb.temperature == pytest.approx(pin["temp"], rel=1e-8)
+    np.testing.assert_allclose(rb.com_velocities, pin["vcm"], rtol=1e-8, atol=1e-10)
+    np.testing.assert_allclose(rb.angular_velocities, pin["omega"], rtol=1e-8, atol=1e-10)
+    atoms = frame["atoms"]
+    for prefix, key in (("", "x"), ("v", "v"), ("f", "f")):
+        values = np.column_stack([atoms[prefix + k] for k in "xyz"])
+        np.testing.assert_allclose(values, pin[key], rtol=1e-8, atol=0 if key == "f" else 1e-10)
+    xyz = np.column_stack([atoms[k] for k in "xyz"])
+    for i, j in ((0, 1), (2, 3), (2, 4), (3, 4)):
+        assert np.linalg.norm(xyz[i] - xyz[j]) == pytest.approx(np.linalg.norm(XYZ[i] - XYZ[j]), abs=1e-10)

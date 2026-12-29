@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/body_id.h"
 #include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -93,7 +94,8 @@ Columns validate_exchange_schema(const molrs::FrameRef& src, std::span<const std
                                                  "fz",      "mass",        "charge",     "atomic_number",
                                                  "type_id", "type",        "element",    "formal_charge",
                                                  "h_count", "is_aromatic", "tag",        "ix",
-                                                 "iy",      "iz",          "group_mask", "pw_species"},
+                                                 "iy",      "iz",          "group_mask", "pw_species",
+                                                 "body_id"},
                                   fixed, qm_mask, intermediate, mask);
     validate_columns(src, "bonds", {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
     validate_columns(src, "angles", {"atomi", "atomj", "atomk", "type_id", "type"});
@@ -329,7 +331,8 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
 /// one could miss: topology, optional dynamic fields and unborrowed columns.
 bool can_reuse_storage(const molrs::FrameRef& src, const Columns& columns, const internal::AtomViews& views)
 {
-    if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species"))
+    if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species") ||
+        has_column(columns, "body_id"))
         return false;
     const auto unborrowed = [&](const auto& borrowed) {
         return [&](const char* key) { return has_column(columns, key) && !borrowed.contains(key); };
@@ -572,6 +575,7 @@ try
     }
     constexpr auto any = static_cast<std::uint64_t>(std::numeric_limits<int>::max());
     import_int_column(src, columns, frame, kAtomPwSpecies, any);
+    import_int_column(src, columns, frame, kAtomBodyId, any);
     import_int_column(src, columns, frame, kAtomGroupMask, any);
     if (views.qm_intermediate)
         import_int_column(src, columns, frame, kAtomQmIntermediate, 1);

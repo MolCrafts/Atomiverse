@@ -502,6 +502,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/barostat.cpp
         src/cpu/dynamics/deform.cpp
         src/cpu/dynamics/nvt_sllod.cpp
+        src/cpu/dynamics/rigid_nvt.cpp
         src/cpu/dynamics/gauss_constraint.cpp
         src/cpu/dynamics/configurational_temperature.cpp
         src/cpu/dynamics/gear_pc.cpp

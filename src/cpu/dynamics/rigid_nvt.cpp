@@ -1,0 +1,349 @@
+/// @file cpu/dynamics/rigid_nvt.cpp
+/// @brief Rigid canonical dynamics (Kamberaj et al., JCP 122, 224114, 2005).
+#include "atomiverse/cpu/dynamics/rigid_nvt.h"
+
+#include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
+#include "atomiverse/cpu/frame/body_id.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <unordered_set>
+#include <utility>
+#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/containers/xtensor.hpp>
+
+namespace ATV::cpu::md
+{
+RigidNVT::RigidNVT(double temperature, double tau, double dt, int tchain, int titer, int order)
+    : target_(temperature), tau_(tau), dt_(dt), length_(tchain), iterations_(titer), order_(order)
+{
+    if (!(temperature > 0 && tau > 0 && dt > 0) || !std::isfinite(temperature) || !std::isfinite(tau) ||
+        !std::isfinite(dt))
+        throw std::invalid_argument("RigidNVT requires finite positive temperature, tau and dt");
+    if (tchain < 1 || titer < 1 || (order != 3 && order != 5))
+        throw std::invalid_argument("RigidNVT requires positive tchain and titer and order 3 or 5");
+    const double w = 1.0 / (order - 1 - std::cbrt(order - 1));
+    stages_.fill(w * dt / titer);
+    stages_[order / 2] = (1 - (order - 1) * w) * dt / titer;
+}
+
+std::vector<DefaultBinding> RigidNVT::default_bindings() const
+{
+    return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
+            ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
+}
+
+void RigidNVT::prepare_(const Context& ctx, const Frame& frame) const
+{
+    if (ctx.mpi_size > 1 || ctx.md.respa)
+        throw std::invalid_argument("RigidNVT requires one rank and a single timestep");
+    if (!frame.has("atoms", "body_id") || frame.nlocal() == 0)
+        throw std::invalid_argument("RigidNVT requires atoms.body_id. Supply a positive integer per atom");
+    const auto physical = [](std::string_view block, const ColumnRef& col) {
+        return block == "atoms" && (col.key == "body_id" || col.key == "tag" || col.key == "mass" || col.key == "x" ||
+                                    col.key == "y" || col.key == "z" || col.key == "image");
+    };
+    if (source_ == &frame && prepared_.revision == frame.row_revision() &&
+        inputs_.changes(frame, physical) == InputChange::None)
+        return;
+    source_ = nullptr;
+    internal::require_masses(frame, 0, "RigidNVT");
+    const int n = frame.nlocal();
+    const auto ids = frame.span(kAtomBodyId);
+    const auto tags = frame.span(kAtom_tag);
+    const auto mass = frame.span(kAtom_mass);
+    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const ImageInt* images = frame.span(kAtom_image);
+    std::unordered_set<TagInt> seen;
+    seen.reserve(n);
+    auto& members = prepared_.members;
+    members.clear();
+    members.reserve(n);
+    for (int i = 0; i < n; ++i)
+    {
+        if (ids[i] <= 0)
+            throw std::invalid_argument("RigidNVT requires positive atoms.body_id values");
+        if (tags[i] < 0 || !seen.insert(tags[i]).second)
+            throw std::invalid_argument("RigidNVT requires unique nonnegative atom tags");
+        const Vec3 r = Vec3{x[i], y[i], z[i]} + cpu::internal::image_offset(frame.box, images, i);
+        if (!std::isfinite(r.norm_squared()))
+            throw std::invalid_argument("RigidNVT requires finite positions");
+        members.push_back({tags[i], i, {}, r});
+    }
+    std::sort(members.begin(), members.end(), [&](const Member& a, const Member& b) {
+        return ids[a.row] == ids[b.row] ? a.tag < b.tag : ids[a.row] < ids[b.row];
+    });
+    prepared_.bodies.clear();
+    prepared_.rotations = 0;
+    xt::xtensor<double, 2> tensor = xt::zeros<double>({3, 3});
+    for (int start = 0; start < n;)
+    {
+        Body body{};
+        body.id = ids[members[start].row];
+        body.begin = start;
+        body.center = Vec3::zeros();
+        while (start < n && ids[members[start].row] == body.id)
+        {
+            const auto& member = members[start++];
+            body.mass += mass[member.row];
+            body.center = body.center + member.arm * mass[member.row];
+        }
+        body.end = start;
+        if (body.end - body.begin < 2 || !std::isfinite(body.mass))
+            throw std::invalid_argument("RigidNVT needs at least two sites with finite total mass per body");
+        body.center = body.center / body.mass;
+        tensor.fill(0);
+        for (int i = body.begin; i < body.end; ++i)
+        {
+            auto& r = members[i].arm;
+            r = r - body.center;
+            const double rr = r.norm_squared();
+            for (int j = 0; j < 3; ++j)
+                for (int k = 0; k < 3; ++k)
+                    tensor(j, k) += mass[members[i].row] * ((j == k ? rr : 0.0) - r[j] * r[k]);
+        }
+        auto [moments, axes] = xt::linalg::eigh(tensor);
+        if (!(moments(1) > 0) || !std::isfinite(moments(2)))
+            throw std::invalid_argument("RigidNVT needs distinct sites with nonzero transverse inertia");
+        for (int k = 0; k < 3; ++k)
+        {
+            body.axis[k] = {axes(0, k), axes(1, k), axes(2, k)};
+            const double moment = moments(k) < 1.e-7 * moments(2) ? 0 : moments(k);
+            body.inverse[k] = moment > 0 ? 1 / moment : 0;
+            body.rank += moment > 0;
+            prepared_.rotations += moment >= 1.e-7;
+        }
+        body.axis[2] = body.axis[0].cross(body.axis[1]);
+        for (int i = body.begin; i < body.end; ++i)
+            for (int k = 0; k < 3; ++k)
+                members[i].local[k] = members[i].arm.dot(body.axis[k]);
+        prepared_.bodies.push_back(body);
+    }
+    if (prepared_.rotations == 0)
+        throw std::invalid_argument(
+            "RigidNVT has no active rotational thermostat modes. Check masses and length units");
+    prepared_.revision = frame.row_revision();
+    inputs_.capture(frame, physical);
+    source_ = &frame;
+}
+
+int RigidNVT::n_constraints(const Context& ctx, const Frame& frame) const
+{
+    prepare_(ctx, frame);
+    int count = 0;
+    for (const auto& b : prepared_.bodies)
+        count += 3 * (b.end - b.begin) - 3 - b.rank;
+    return count;
+}
+
+void RigidNVT::count_constraints_by_type(const Context& ctx, const Frame& frame, std::vector<BigInt>& by_type) const
+{
+    prepare_(ctx, frame);
+    const auto types = frame.span(kAtom_type);
+    for (const auto& b : prepared_.bodies)
+        tally_constraints(by_type, types[prepared_.members[b.begin].row], 3 * (b.end - b.begin) - 3 - b.rank);
+}
+
+void RigidNVT::build(const BuildContext& ctx)
+{
+    const int removed = n_constraints(ctx.runtime, ctx.frame);
+    if (ctx.runtime.md.n_dof_global != 3 * ctx.frame.nlocal() - 3 - removed)
+        throw std::invalid_argument("RigidNVT cannot be combined with additional constraints");
+    state_ = std::move(prepared_);
+    source_ = nullptr;
+    for (auto& links : chains_)
+        links.assign(length_, Link{0, -1 / (tau_ * tau_), 0});
+    update_<Stage::project>(ctx);
+}
+
+void RigidNVT::invalidate_inputs(InputChange changes, const BuildContext& ctx)
+{
+    if (has_input_change(changes, InputChange::Geometry) || has_input_change(changes, InputChange::Cell))
+        build(ctx);
+    else if (has_input_change(changes, InputChange::Velocity))
+        update_<Stage::project>(ctx);
+}
+
+// Hold the two physical kinetic energies fixed for this entire bath advance.
+// Cancelling kBT from Q gives Q0/Q1 = modes, Qj/Q(j+1) = 1 thereafter.
+void RigidNVT::chain_(std::vector<Link>& links, double twice_ke, double thermal, int modes) const
+{
+    const double frequency2 = 1 / (tau_ * tau_);
+    links.front().acceleration = (twice_ke / (modes * thermal) - 1) * frequency2;
+    for (int iter = 0; iter < iterations_; ++iter)
+    {
+        for (int stage = 0; stage < order_; ++stage)
+        {
+            const double s = stages_[stage];
+            const auto kick = [&](int j) {
+                const double u = 0.25 * s * links[j + 1].rate;
+                const double v = u * u;
+                const double sinhc = 1 + v * (1. / 6 + v * (1. / 120 + v * (1. / 5040 + v / 362880)));
+                const double e = std::exp(-u);
+                links[j].rate = e * (e * links[j].rate + 0.5 * s * links[j].acceleration * sinhc);
+            };
+            links.back().rate += 0.5 * s * links.back().acceleration;
+            for (int j = length_ - 2; j >= 0; --j)
+                kick(j);
+            for (auto& link : links)
+                link.position += s * link.rate;
+            for (int j = 0; j < length_ - 1; ++j)
+            {
+                kick(j);
+                links[j + 1].acceleration = (j == 0 ? modes : 1) * links[j].rate * links[j].rate - frequency2;
+            }
+            links.back().rate += 0.5 * s * links.back().acceleration;
+        }
+    }
+}
+
+// NO_SQUISH (Miller et al., JCP 116, 8649, 2002) in the space frame.
+// H_k=(L.e_k)^2/(2 I_k) keeps laboratory L and e_k fixed. The quaternion
+// half angle therefore gives a plane rotation of the other two columns by
+// delta*(L.e_k)/I_k. This evolves R directly without a quaternion sign choice.
+template <RigidNVT::Stage stage>
+void RigidNVT::update_(const BuildContext& ctx)
+{
+    auto& frame = ctx.frame;
+    if (state_.revision != frame.row_revision())
+    {
+        const auto& index = frame.meta.get(kTagIndex);
+        for (auto& m : state_.members)
+            m.row = index.at(m.tag);
+        state_.revision = frame.row_revision();
+    }
+    const auto& units = ctx.runtime.units;
+    const double impulse = units.velocity_impulse(0.5 * dt_);
+    const double trans = std::exp(-0.5 * dt_ * chains_[0].front().rate);
+    const double rot = std::exp(-0.5 * dt_ * chains_[1].front().rate);
+    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto vx = frame.span(kAtom_vx), vy = frame.span(kAtom_vy), vz = frame.span(kAtom_vz);
+    const auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy), fz = frame.span(kAtom_fz);
+    const auto mass = frame.span(kAtom_mass);
+    const ImageInt* images = std::as_const(frame).span(kAtom_image);
+    const int count = static_cast<int>(state_.bodies.size());
+    const int team = device::team_for(count, 256);
+    double kt = 0, kr = 0;
+#pragma omp parallel for if (team > 1) num_threads(team) schedule(static) reduction(+ : kt, kr)
+    for (int i = 0; i < count; ++i)
+    {
+        auto& b = state_.bodies[i];
+        Vec3 linear = Vec3::zeros(), angular = Vec3::zeros();
+        for (int j = b.begin; j < b.end; ++j)
+        {
+            const auto& m = state_.members[j];
+            const int r = m.row;
+            Vec3 value;
+            if constexpr (stage == Stage::project)
+                value = Vec3{vx[r], vy[r], vz[r]} * mass[r];
+            else
+                value = {fx[r], fy[r], fz[r]};
+            linear = linear + value;
+            angular = angular + m.arm.cross(value);
+        }
+        auto& axes = b.axis;
+        if constexpr (stage == Stage::project)
+        {
+            b.velocity = linear / b.mass;
+            b.momentum = angular;
+        }
+        else if constexpr (stage == Stage::initial)
+        {
+            b.velocity = (b.velocity + linear * (impulse / b.mass)) * trans;
+            b.center = b.center + b.velocity * dt_;
+            b.momentum = (b.momentum + angular * impulse) * rot;
+            const auto turn = [&](int k, double delta) {
+                if (b.inverse[k] == 0)
+                    return;
+                const double angle = delta * b.inverse[k] * b.momentum.dot(axes[k]);
+                const double c = std::cos(angle), s = std::sin(angle);
+                auto& a = axes[(k + 1) % 3];
+                auto& d = axes[(k + 2) % 3];
+                const Vec3 next = a * c + d * s;
+                d = d * c - a * s;
+                a = next;
+            };
+            turn(2, 0.5 * dt_);
+            turn(1, 0.5 * dt_);
+            turn(0, dt_);
+            turn(1, 0.5 * dt_);
+            turn(2, 0.5 * dt_);
+        }
+        else
+        {
+            b.velocity = b.velocity * trans + linear * (impulse / b.mass);
+            b.momentum = b.momentum * rot + angular * impulse;
+        }
+        b.omega = Vec3::zeros();
+        for (int k = 0; k < 3; ++k)
+            b.omega = b.omega + axes[k] * (b.inverse[k] * b.momentum.dot(axes[k]));
+        kt += b.mass * b.velocity.norm_squared();
+        kr += b.momentum.dot(b.omega);
+        for (int j = b.begin; j < b.end; ++j)
+        {
+            auto& m = state_.members[j];
+            const int r = m.row;
+            if constexpr (stage == Stage::initial)
+            {
+                m.arm = axes[0] * m.local[0] + axes[1] * m.local[1] + axes[2] * m.local[2];
+                const auto pos = b.center + m.arm - cpu::internal::image_offset(frame.box, images, r);
+                x[r] = pos[0];
+                y[r] = pos[1];
+                z[r] = pos[2];
+            }
+            const auto v = b.velocity + b.omega.cross(m.arm);
+            vx[r] = v[0];
+            vy[r] = v[1];
+            vz[r] = v[2];
+        }
+    }
+    kt = units.kinetic_energy(kt);
+    kr = units.kinetic_energy(kr);
+    if constexpr (stage == Stage::initial)
+    {
+        const double thermal = units.thermal_energy(target_);
+        chain_(chains_[0], kt, thermal, 3 * count);
+        chain_(chains_[1], kr, thermal, state_.rotations);
+    }
+    else
+    {
+        kinetic_ = {0.5 * kt, 0.5 * kr};
+        temperature_ = (kt + kr) / (ctx.runtime.md.n_dof_global * units.boltzmann_constant());
+    }
+}
+
+void RigidNVT::launch(const LaunchContext& ctx)
+{
+    if (ctx.at(ATV::md::Phase::initial_integrate))
+        update_<Stage::initial>({ctx.runtime, ctx.frame});
+    else if (ctx.at(ATV::md::Phase::final_integrate))
+        update_<Stage::final>({ctx.runtime, ctx.frame});
+}
+
+std::vector<int> RigidNVT::body_ids() const
+{
+    std::vector<int> ids;
+    for (const auto& b : state_.bodies)
+        ids.push_back(b.id);
+    return ids;
+}
+
+std::vector<std::array<double, 3>> RigidNVT::com_velocities() const
+{
+    std::vector<std::array<double, 3>> result;
+    for (const auto& b : state_.bodies)
+        result.push_back({b.velocity[0], b.velocity[1], b.velocity[2]});
+    return result;
+}
+
+std::vector<std::array<double, 3>> RigidNVT::angular_velocities() const
+{
+    std::vector<std::array<double, 3>> result;
+    for (const auto& b : state_.bodies)
+        result.push_back({b.omega[0], b.omega[1], b.omega[2]});
+    return result;
+}
+} // namespace ATV::cpu::md

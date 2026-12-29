@@ -93,6 +93,7 @@
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 #include "atomiverse/cpu/dynamics/qeq.h"
+#include "atomiverse/cpu/dynamics/rigid_nvt.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
@@ -908,6 +909,27 @@ void bind_md(nb::module_& m)
             "__init__",
             [](cpu::task::VelocityVerletParams* p, double dt) { new (p) cpu::task::VelocityVerletParams{dt}; },
             nb::arg("dt"), "Construct with timestep dt [time].");
+
+    nb::class_<cpu::md::RigidNVT, cpu::Component>(
+        m, "RigidNVT",
+        "Fixed-cell rigid dynamics with separate global translation and rotation chains. "
+        "Supply positive atoms.body_id values, masses and image flags for split bodies. "
+        "Body velocities are in ascending ID order and all outputs use run units.")
+        .def(nb::init<double, double, double, int, int, int>(), nb::arg("temperature"), nb::arg("tau"), nb::arg("dt"),
+             nb::arg("tchain") = 10, nb::arg("titer") = 1, nb::arg("order") = 3)
+        .def_prop_ro("target_temperature", &cpu::md::RigidNVT::target_temperature)
+        .def_prop_ro("tau", &cpu::md::RigidNVT::tau)
+        .def_prop_ro("dt", &cpu::md::RigidNVT::timestep)
+        .def_prop_ro("tchain", &cpu::md::RigidNVT::tchain)
+        .def_prop_ro("titer", &cpu::md::RigidNVT::titer)
+        .def_prop_ro("order", &cpu::md::RigidNVT::order)
+        .def_prop_ro("body_ids", &cpu::md::RigidNVT::body_ids)
+        .def_prop_ro("com_velocities", &cpu::md::RigidNVT::com_velocities)
+        .def_prop_ro("angular_velocities", &cpu::md::RigidNVT::angular_velocities)
+        .def_prop_ro("translational_energy", &cpu::md::RigidNVT::translational_energy)
+        .def_prop_ro("rotational_energy", &cpu::md::RigidNVT::rotational_energy)
+        .def_prop_ro("temperature", &cpu::md::RigidNVT::temperature,
+                     "Constrained kinetic temperature, subtracting three overall translations.");
 
     nb::class_<ATV::md::NvtSllodSpec>(m, "NvtSllod",
                                       "NVT SLLOD integrator at a constant engineering strain rate.\n\n"
@@ -1909,6 +1931,8 @@ void bind_md(nb::module_& m)
              nb::keep_alive<1, 2>(), "Borrow a Brownian integrator for a local run.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::NVELimit>, nb::arg("comp"),
              nb::keep_alive<1, 2>(), "Borrow a displacement-limited Verlet integrator.")
+        .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::RigidNVT>, nb::arg("comp"),
+             nb::keep_alive<1, 2>(), "Borrow a rigid-body integrator for local fixed-cell MD.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::GearPC>, nb::arg("comp"),
              nb::keep_alive<1, 2>(),
              "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
