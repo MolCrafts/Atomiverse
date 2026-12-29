@@ -801,7 +801,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     const AccReal tolerance2 = tol_ * tol_;
     AccReal initial_worst = 0;
     AccReal initial_block2 = 0;
-    bool finished = false;
+    bool reseed = warm;
     for (int idavid = 0; idavid < max_iter_; ++idavid)
     {
         const auto offset = static_cast<std::size_t>(subspace.size()) * width;
@@ -813,7 +813,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         const auto worst = form_residuals_(ws, subspace.eigenvalues(), width);
         if (worst <= tolerance2)
         {
-            finished = true;
+            reseed = false;
             break;
         }
         if (idavid == 0)
@@ -844,7 +844,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             {
                 if (block2 < initial_block2)
                 {
-                    finished = true;
+                    reseed = false;
                     break;
                 }
                 if (idavid == 2 && initial_worst > kPoorWarmStart2)
@@ -887,7 +887,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             break; // all bands converged / spanned — done
     }
     expand_orbitals_(ws);
-    if (warm && !finished)
+    if (reseed)
         step(ws, seeds, false, panel);
 }
 
