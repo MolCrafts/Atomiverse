@@ -480,7 +480,9 @@ struct Rest2::State
         {
             const int i = list.ilist[ii];
             const auto row = kernel.row(i);
-            const double xi = x[i], yi = y[i], zi = z[i];
+            const double xi = x[i];
+            const double yi = y[i];
+            const double zi = z[i];
             int rank = 0;
 #ifdef _OPENMP
             rank = omp_get_thread_num();
