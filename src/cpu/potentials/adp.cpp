@@ -182,7 +182,9 @@ void ADP::evaluate(const LaunchContext& ctx) const
         md::Voigt6 virial;
         double energy = 0;
         constexpr int capacity = 96;
-        Bond cache[capacity];
+        // Compact accepted bonds from the first block. The spare slot
+        // holds the current bond once the entire block is full.
+        Bond cache[capacity + 1];
         for (int ii = begin; ii < end; ++ii)
         {
             const int i = pl.ilist[ii];
@@ -190,26 +192,18 @@ void ADP::evaluate(const LaunchContext& ctx) const
             const int first = pl.firstneigh[i];
             const int last = first + pl.numneigh[i];
             Site site;
-            Bond extra{};
             int size = 0;
-            int replay = last;
+            const int replay = first + std::min(capacity, pl.numneigh[i]);
             for (int k = first; k < last; ++k)
             {
-                Bond& b = size < capacity ? cache[size] : extra;
+                Bond& b = cache[size];
                 if (!read(i, a, k, b))
                 {
                     continue;
                 }
                 energy += b.half_phi;
                 site.add(b);
-                if (size < capacity)
-                {
-                    ++size;
-                }
-                else
-                {
-                    replay = std::min(replay, k);
-                }
+                size += static_cast<int>(k < replay);
             }
             const auto embedding = tables_.embedding(a, site.rho);
             energy += embedding.value + site.project();
@@ -234,6 +228,7 @@ void ADP::evaluate(const LaunchContext& ctx) const
                 {
                     scatter(cache[k]);
                 }
+                Bond& extra = cache[capacity];
                 for (int k = replay; k < last; ++k)
                 {
                     if (read(i, a, k, extra))
