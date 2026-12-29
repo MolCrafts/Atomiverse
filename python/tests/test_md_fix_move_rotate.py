@@ -63,3 +63,30 @@ def test_run_matches_rotor_and_mobile_by_tag(rows):
             assert state.meta["energy"] == pytest.approx(pin[1], rel=1e-8, abs=0)
             tolerance = np.where(forces == 0, 1e-10, 1e-8 * np.abs(forces))
             np.testing.assert_array_less(np.abs(_columns(state, "f") - forces), tolerance)
+
+
+def test_constructor_exposes_only_the_selected_motion():
+    linear = atv.md.FixMove(1, 2, 3, 7, 0.1)
+    assert (linear.vx, linear.vy, linear.vz) == (1, 2, 3)
+    with pytest.raises(RuntimeError, match="translation"):
+        _ = linear.period
+    rotation = atv.md.FixMove((4, 5, 6), (1, 2, 2), 2, 7, 0.1)
+    assert tuple(rotation.point) == (4, 5, 6)
+    assert tuple(rotation.axis) == pytest.approx((1 / 3, 2 / 3, 2 / 3))
+    assert (rotation.period, rotation.type_id, rotation.timestep) == (2, 7, 0.1)
+    with pytest.raises(RuntimeError, match="rotation"):
+        _ = rotation.vx
+    with pytest.raises(AttributeError):
+        rotation.period = 1
+
+
+def test_set_observer_borrows_exclusively():
+    move = atv.md.FixMove((0, 0, 0), (0, 0, 1), 4, 1, 0.1)
+    md = atv.md.MD(units="lj").set_observer(move)
+    other = atv.md.MD(units="lj")
+    with pytest.raises(ValueError, match="already attached"):
+        other.set_observer(move)
+    with pytest.raises(ValueError, match="already attached"):
+        md.set_observer(move)
+    del md
+    other.set_observer(move)

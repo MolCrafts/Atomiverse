@@ -563,6 +563,63 @@ Continue on the same MD and Frame with unchanged masses. A new Frame starts
 a new tether. Use a separate instance per driver. This interface covers a
 single tethered group on one rank with Verlet, excluding rRESPA and restart files.
 
+## Rotate atoms about a fixed line
+
+Use `atv.md.FixMove` with `MD.set_observer` and velocity Verlet to prescribe
+the motion of one atom type. Give a point on the line in run length units, a
+nonzero direction and a positive period in run time units. The direction
+sets the right-hand sense of rotation. In this example the first atom
+starts one unit along $+x$ from the axis and reaches $+y$ after two steps.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 1], dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+for key, values in zip("xyz", ([6.0, 5.0], [5.0, 5.0], [5.0, 6.0]), strict=True):
+    atoms.insert(key, np.array(values))
+    atoms.insert("v" + key, np.zeros(2))
+frame["atoms"] = atoms
+
+dt = 0.01
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+move = atv.md.FixMove(point=(5, 5, 5), axis=(0, 0, 1), period=0.08, type_id=1, dt=dt)
+md.set_observer(move)
+md.run(frame, 1)
+md.run(frame, 1)
+np.testing.assert_allclose(frame["atoms"]["y"], [6.0, 5.0])
+```
+
+The integrator supplies the effective timestep. Keep the same driver and
+unedited Frame across runs. Each tag keeps its initial unwrapped position
+$X_0$, including the translations recorded in `ix`, `iy` and `iz`. A zero-step
+setup leaves velocities unchanged. For axis point $P$, unit direction $u$
+and $\omega=2\pi/T$, each drift sets
+
+$$
+d = R_u(\omega t)(X_0-P), \qquad X=P+d, \qquad v=\omega u\times d.
+$$
+
+The driver forms Rodrigues' rotation matrix once per step and applies it to
+each selected atom. This keeps the cost linear in the number of atoms and
+avoids accumulating angular errors. The `axis` property returns the unit
+direction. For straight motion use `atv.md.FixMove(vx, vy, vz, type_id, dt)`
+instead. Only that form has constant velocity properties.
+
+Both forms zero the selected atoms' forces before the Verlet kicks. Other
+atoms still feel their interactions, and energy and virial include them.
+External driving can change the total energy. Attach each instance to one
+live driver and use a full Frame on one rank. The
+[roadmap](../roadmap/molecular-dynamics.md#4-nonequilibrium) lists backend support.
+
 ## Tether atoms to their starting positions
 
 Use `FixSpringSelf` for a harmonic restraint with a separate origin for each

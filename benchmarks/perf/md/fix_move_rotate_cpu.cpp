@@ -32,8 +32,6 @@ ATV_PERF_CASE(s, {"md.fix-move-rotate-cpu",
         const auto z = component::values(frame, kAtom_z);
         for (int i = 0; i < n; ++i)
         {
-            if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i]))
-                throw std::runtime_error("Nonfinite liquid position");
             if (frame.span(kAtom_type)[i] == 1)
                 result[tags[i]] = std::hypot(x[i] - center, y[i] - center, z[i] - center);
         }
@@ -47,6 +45,7 @@ ATV_PERF_CASE(s, {"md.fix-move-rotate-cpu",
     Timer timer(s, md, frame, s.steps(100));
     timer.warmup();
     timer.measure();
+    s.check_invariant("nonfinite", component::count_nonfinite(frame), 0.0, "count", "Finite positions and velocities");
     const auto final_radii = radii();
     double error = 0;
     for (int i = 0; i < n; ++i)

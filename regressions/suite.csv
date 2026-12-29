@@ -9,6 +9,7 @@ md.constraints,molecular-dynamics/shake-rattle
 md.csvr,molecular-dynamics/bussi-csvr
 md.csvr-group-constraints,molecular-dynamics/bussi-csvr
 md.electronic-structure,molecular-dynamics/dftb-xtb-md
+md.fix-move-rotate,molecular-dynamics/prescribed-rotation-about-a-fixed-axis
 md.force-field,molecular-dynamics/velocity-verlet
 md.langevin,molecular-dynamics/langevin-schneider-stoll
 md.multiple-steps,molecular-dynamics/rrespa-lammps-run_style-respa

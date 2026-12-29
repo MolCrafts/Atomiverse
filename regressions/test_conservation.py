@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import Case, cases, dftb2
+from catalog import ROTATIONS, Case, cases, dftb2
 from systems import argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -171,3 +171,40 @@ def test_constrained_bath_work(row, check):
     check("missing_heat_exchange", float(np.ptp(heat) == 0), 0, "1")
     check("relative_energy_drift", abs(np.array(totals) - totals[0]) / totals[0], 1e-13, "1")
     check("published_energy_error", abs(np.array(published) - totals) / totals[0], 1e-13, "1")
+
+
+@cases("row", ROTATIONS)
+def test_rotation_preserves_rigid_geometry(row, check):
+    """A driven rotor preserves distances and axial projections through a turn."""
+    system = replace(
+        three_atoms(),
+        cell=10 * np.eye(3),
+        xyz=np.array([[9.8, 5, 6.2], [0.3, 6.3, 5], [0.5, 5, 4.9]]),
+        types=np.ones(3, dtype=np.uint64),
+        columns={key: np.array([-int(key == "ix"), 0, 0], dtype=np.int32) for key in ("ix", "iy", "iz")},
+    )
+    dt = row.period / 80
+    axis = row.axis / np.linalg.norm(row.axis)
+    omega = 2 * np.pi * axis / row.period
+    initial = system.xyz + system.columns["ix"][:, None] * system.cell[:, 0] - row.point
+    distances = np.linalg.norm(initial - np.roll(initial, 1, axis=0), axis=1)
+    endpoints = []
+    for chunks in ((1, 16, 37, 26), (80,)):
+        frame = system.frame()
+        driver = atv.md.MD(units="lj")
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+        driver.set_observer(atv.md.FixMove(row.point, row.axis, row.period, 1, dt))
+        for steps in chunks:
+            driver.run(frame, steps)
+            atoms = frame["atoms"]
+            order = np.argsort(atoms["tag"])
+            xyz, images, v = (np.column_stack([atoms[prefix + k] for k in "xyz"])[order] for prefix in ("", "i", "v"))
+            r = xyz + images @ system.cell.T - row.point
+            current = np.linalg.norm(r - np.roll(r, 1, axis=0), axis=1)
+            check("rigid_distances", abs(current - distances), 1e-12, "sigma")
+            check("axis_projection", abs((r - initial) @ axis), 1e-12, "sigma")
+            check("tangential_velocity", abs(v - np.cross(omega, r)), 1e-12, "lj")
+        check("full_turn", abs(r - initial), 1e-12, "sigma")
+        endpoints.append((r, v))
+    check("split_position", abs(endpoints[0][0] - endpoints[1][0]), 1e-12, "sigma")
+    check("split_velocity", abs(endpoints[0][1] - endpoints[1][1]), 1e-12, "lj")
