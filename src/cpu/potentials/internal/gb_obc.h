@@ -32,10 +32,11 @@ struct ObcWalk
         self.k_ = units.coulomb_constant() * self.model_.dielectric_difference;
         self.types_ = self.model_.types(units, name);
         const int n = ctx.frame.nlocal();
+        if (self.model_.mode != potentials::internal::ObcModel::Mode::CutoffPeriodic)
+            self.offsets_.resize(n);
         self.tags_.resize(n);
         self.born_.resize(n);
         self.chain_.resize(n);
-        self.offsets_.resize(n);
         int threads = 1;
 #ifdef _OPENMP
         threads = omp_get_max_threads();
@@ -55,9 +56,12 @@ struct ObcWalk
         constexpr bool hct = model == GbModel::Hct;
         constexpr bool listed = neck || hct;
         constexpr bool exclusive = model != GbModel::Obc2;
+        constexpr bool obc1_screen = model != GbModel::Obc2;
         constexpr auto name = hct ? "GbHct" : neck ? "GbN" : exclusive ? "GbObc1" : "GbObc2";
         auto& f = ctx.frame;
         const int n = f.nlocal();
+        if (self.tags_.size() != static_cast<size_t>(n))
+            throw std::runtime_error(std::string(name) + ": rebuild after changing atom count");
         const bool cut = self.model_.cutoff > 0;
         const auto* list = (listed || cut) ? ctx.runtime.md.pair_list : nullptr;
         if ((listed || cut) && !list)
@@ -66,6 +70,11 @@ struct ObcWalk
         {
             for (int d = 0; d < 3; ++d)
             {
+                if constexpr (hct)
+                {
+                    if (!f.box.periodic()[d])
+                        throw std::invalid_argument("GbHct: CutoffPeriodic requires three periodic axes");
+                }
                 if (!(f.box.face_height(d) >= 2 * self.model_.cutoff))
                 {
                     throw std::invalid_argument(std::string(name) +
@@ -102,10 +111,6 @@ struct ObcWalk
                  !f.block("atoms").unset(kAtom_image.key))
         {
             const auto image = std::as_const(f).span(kAtom_image);
-            if (self.offsets_.size() != static_cast<size_t>(n))
-            {
-                throw std::runtime_error(std::string(name) + ": rebuild after changing atom count");
-            }
             for (int i = 0; i < n; ++i)
             {
                 self.offsets_[i] = image_offset(f.box, image, i);
@@ -121,7 +126,7 @@ struct ObcWalk
         }
         md::ForcePass pass(ctx);
         const int team = pass.team(list ? list->total_pairs : n, list ? 256 : 16);
-        if (self.tags_.size() != static_cast<size_t>(n) || self.partials_.size() < static_cast<size_t>(team) * n)
+        if (self.partials_.size() < static_cast<size_t>(team) * n)
             throw std::runtime_error(std::string(name) + ": rebuild after changing atom or thread count");
         const auto* type = f.span(kAtom_type).data();
         const auto* tag = std::as_const(f).span(kAtom_tag).data();
@@ -263,7 +268,7 @@ struct ObcWalk
                 auto directed = [&](double offset, double scaled) {
                     const double lower = r - scaled;
                     if (lower < offset)
-                        return obc_screen<derivative, exclusive>(offset, scaled, r);
+                        return obc_screen<derivative, obc1_screen>(offset, scaled, r);
                     // For disjoint spheres L = r - s and U = r + s. Substituting
                     // into the integral gives T = p/2 + log(L/U)/(4r), p = s/(LU).
                     // Its negative derivative is (T + s*p*p)/r.
@@ -327,8 +332,8 @@ struct ObcWalk
                 }
                 else
                 {
-                    const auto result =
-                        neck ? gbn_radius(a.radius, a.offset, sum) : obc_radius<exclusive>(a.radius, a.offset, sum);
+                    const auto result = neck ? gbn_radius(a.radius, a.offset, sum)
+                                             : obc_radius<model == GbModel::Obc1>(a.radius, a.offset, sum);
                     self.born_[i] = result.radius;
                     self.chain_[i] = result.chain;
                 }

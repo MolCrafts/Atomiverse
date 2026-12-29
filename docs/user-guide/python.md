@@ -1262,6 +1262,59 @@ writes forces and charges back in the original molpy row order. You can
 edit charges and run again on the same frame without moving types, species,
 masses or topology endpoints.
 
+## HCT implicit solvent
+
+`GbHct` adds the zero-salt Hawkins–Cramer–Truhlar solvent energy and
+forces on a single rank. It includes the polar self and pair terms and
+an optional ACE surface term. Add direct solute interactions separately.
+Supply intrinsic radii and positive dimensionless screening factors in
+zero-based `type_id` order. The example uses Å, elementary charges and kcal/mol.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(40)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([42, 7, 11], dtype=np.int32))
+atoms.insert("type_id", np.arange(3, dtype=np.uint64))
+atoms.insert("charge", np.array([0.37, -0.52, 0.0]))
+atoms.insert("x", np.array([10.0, 13.0, 11.17]))
+atoms.insert("y", np.array([10.0, 10.0, 8.44]))
+atoms.insert("z", np.array([10.0, 10.0, 10.76]))
+frame["atoms"] = atoms
+
+gb = atv.potentials.GbHct([1.0, 2.0, 1.637], [1.0, 1.0, 0.73])
+driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(12.0, 0.5))
+driver.set_evaluator(gb).run(frame)
+print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
+print(dict(zip(gb.radius_tags, gb.born_radii)))
+```
+
+The radius offset is 0.009 nm. For each atom, HCT subtracts the directed
+screening sum from the reciprocal offset radius and inverts the result.
+Each radius must exceed the offset and the resulting inverse Born radius
+must stay positive. Neutral and bonded atoms also screen their neighbors.
+Use distinct positions. The reported radii are in run lengths, paired with
+atom tags because the list can reorder atoms.
+
+The default relative permittivities are `solute=1` and `solvent=78.3`.
+The ACE coefficient `gamma` defaults to $28.3919551/(4\pi)$ kJ/mol/nm²
+with a 0.14 nm probe. Set `gamma=0` for polar energy alone.
+
+Register a half list in all modes. For the default `GbHct.Mode.NoCutoff`,
+leave `cutoff=0` and cover the entire unwrapped solute. For a finite
+`cutoff` in run lengths, select `GbHct.Mode.CutoffNonPeriodic` for whole
+solute coordinates or `GbHct.Mode.CutoffPeriodic` for minimum images.
+The latter requires three periodic axes with cell heights at least twice
+the cutoff. The list cutoff must cover the solvent cutoff before adding
+skin. Both finite modes omit pairs at and beyond the boundary from every
+pass and shift only the polar pair term by replacing $1/f$ with $1/f-1/c$,
+where $f$ is the Still pair distance and $c$ is the cutoff.
+
 ## GBn implicit solvent
 
 `GbN` evaluates the original [GB-neck model](https://doi.org/10.1021/ct600085e)
