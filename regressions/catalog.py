@@ -988,6 +988,16 @@ def _electrode_finite_field(frame, want, *, screening=False):
     _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
 
 
+def _electrode_slab_field(frame, want):
+    # Grounding the sites makes the Frame energy stationary in their charges.
+    field = (0.0, 0.0, 0.5)
+    frame["atoms"].insert("charge", np.zeros(len(frame["atoms"]["x"])))
+    bo = atv.md.ConstPotBO(1.2, 0.4, 9, 1e-18)
+    bo.add_electrode(0, 0.0)
+    bo.set_field(*field)
+    _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
+
+
 def _charged_slab():
     return System(
         np.array([6, 6, 6, 6, 11, 17]),
@@ -1898,6 +1908,7 @@ METHODS = [
     Method("moving-electrodes", _moving_electrodes, _joint_electrodes, frozenset({SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),
     Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("electrode-slab-field", three_atoms, _electrode_slab_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-cg", _charged_slab, _electrode_slab_cg, frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("electrode-thomas-fermi", three_atoms, lambda frame, want: _electrode_finite_field(frame, want, screening=True), frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
