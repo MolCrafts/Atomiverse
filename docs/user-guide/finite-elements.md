@@ -265,10 +265,8 @@ $$
 
 Stationarity adds $k N_t^T N_t$ to the stiffness and $k N_t^T d_t$ to
 the load on each displacement axis. Held displacements move to the right
-hand side. For a row of width $W$ with $m$ nonzero weights on free nodes,
-assembly scans $O(W + mW)$ weights per axis, including padding, and
-updates $m^2$ matrix entries. All rows share one sparse solve.
-An image change at equilibrium
+hand side. A row with $m$ nonzero weights costs $O(m^2)$ per axis to
+assemble. All rows share one sparse solve. An image change at equilibrium
 raises an error. Keep the reference points fixed between calls and move
 the atoms to probe another configuration.
 

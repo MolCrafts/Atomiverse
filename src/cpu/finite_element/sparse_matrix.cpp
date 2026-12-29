@@ -1,24 +1,12 @@
 #include "atomiverse/cpu/finite_element/sparse_matrix.h"
 
-#include <cstddef>
-
 #include <xtensor/generators/xbuilder.hpp>
 
 namespace ATV::cpu::fem
 {
 
-SparseMatrix::SparseMatrix(const std::vector<std::map<int, double>>& rows)
+SparseMatrix::SparseMatrix(const std::vector<std::map<int, double>>& rows) : start_{0}
 {
-    start_.reserve(rows.size() + 1);
-    start_.push_back(0);
-    std::size_t entries = 0;
-    for (const auto& row : rows)
-    {
-        entries += row.size();
-        start_.push_back(static_cast<int>(entries));
-    }
-    column_.reserve(entries);
-    value_.reserve(entries);
     for (const auto& row : rows)
     {
         for (const auto& [column, value] : row)
@@ -26,6 +14,7 @@ SparseMatrix::SparseMatrix(const std::vector<std::map<int, double>>& rows)
             column_.push_back(column);
             value_.push_back(value);
         }
+        start_.push_back(static_cast<int>(column_.size()));
     }
 }
 
