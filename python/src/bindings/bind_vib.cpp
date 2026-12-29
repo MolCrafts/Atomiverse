@@ -36,6 +36,7 @@
 #include "result_array.h"
 
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 
 #include <cmath>
@@ -49,6 +50,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
+#include "atomiverse/cpu/vibration/thermochem.h"
 
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -232,6 +234,10 @@ void bind_vib(nb::module_& m)
             "is_linear", [](const HessianResult& r) { return r.is_linear; },
             "True when the molecule was classified as a linear rotor, which "
             "is what makes the mode count 3N-5 instead of 3N-6.")
+        .def("heat_capacities", &cpu::vib::Thermochem::heat_capacities, nb::arg("temperature"),
+             "Return ideal-gas (Cv, Cp) in Hartree/K per molecule at a finite positive temperature in K. "
+             "Uses classical translation and rotation and only positive harmonic modes. "
+             "Works after run or run_from_cartesian without changing stored thermochemistry.")
         .def_prop_ro(
             "zpe", [](const HessianResult& r) { return r.zpe; },
             "Harmonic zero-point energy (ZPE) [Hartree] — the vibrational "

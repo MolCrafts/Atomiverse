@@ -178,18 +178,21 @@ frame.box = molpy.Box.cube(50.0)
 
 stretch = np.array([1.0, 0.0, 0.0, -1.0, 0.0, 0.0])
 h = 4.0 * np.outer(stretch, stretch)
-driver = atv.vibration.Hessian(device="cuda")  # omit device for the default driver
+driver = atv.vibration.Hessian()
 result = driver.run_from_cartesian(frame, h)
 print(result.frequencies)  # about [1071.01917] cm⁻¹
 print(result.normal_modes.shape)  # (6, 1)
+cv, cp = result.heat_capacities(298.15)
+print(cv, cp)  # Hartree/K per molecule
 ```
 
 Supply a finite symmetric float64 matrix in eV/Å² with xyz coordinates
 grouped by atom. The driver looks up IUPAC 2013 masses by atomic number
 (H through Ar) and projects out rigid motions. Divide each atom's three
 rows of a mass-weighted mode by the square root of its mass in amu to get
-Cartesian displacements. This path skips force evaluation and RRHO.
-The zero thermochemistry fields are placeholders. The solver uses double
+Cartesian displacements. This path skips force evaluation and the usual
+thermochemistry pass. The stored zeros for energy and entropy are placeholders.
+Heat capacities use the spectrum directly and leave those fields unchanged. The solver uses double
 precision for projection and diagonalization. A successful call replaces
 `driver.last_result()` and leaves the input array and frame unchanged.
 Dense CUDA indexing allows 1 to 15,446 atoms, subject to available memory.
@@ -282,6 +285,32 @@ water, 3 for ammonia, 12 for methane).
 Pressure follows the run units. In metal units, pass 1.01325 bar for
 one atmosphere. Each successful call replaces `driver.last_result()`.
 Copy the returned result to keep an earlier spectrum and its corrections.
+
+### Heat capacities from one spectrum
+
+Call `result.heat_capacities(T)` after `run(frame)` or `run_from_cartesian(frame, h)`.
+Supply a finite $T>0$ in kelvin. The returned pair is $(C_V,C_p)$ in Hartree/K
+per molecule. You can sweep temperatures without repeating the force evaluations or
+diagonalization. In C++ use `ATV::cpu::vib::Thermochem::heat_capacities(result, T)`.
+
+Translation gives $3k_B/2$. Classical rotations add $d_\\mathrm{rot}k_B/2$,
+with zero, two or three rotational degrees of freedom for an atom, a linear
+molecule or a nonlinear molecule. For each positive wavenumber $\\tilde\\nu_i$
+in cm⁻¹, set $x_i = 100 h c \\tilde\\nu_i/(k_B T)$ with $c$ in m/s.
+Differentiating the independent oscillator energies at fixed frequencies gives
+
+$$
+\\frac{C_V}{k_B} = \\frac{3+d_\\mathrm{rot}}{2}
++ \\sum_{\\tilde\\nu_i>0} \\left(\\frac{x_i/2}{\\sinh(x_i/2)}\\right)^2,
+\\qquad C_p=C_V+k_B.
+$$
+
+Each soft positive mode approaches $k_B$. Zero and imaginary modes are
+excluded, with no quasi-RRHO correction. Zero-point energy and fixed electronic
+degeneracy have zero energy derivative. Pressure and the symmetry number
+do not affect either capacity. Rotations remain classical at low temperature,
+where rotational quantization can matter. This ideal-gas model applies to
+isolated molecules and atoms and excludes periodic phonons.
 
 ### Configuring a fixed-cell Hessian
 

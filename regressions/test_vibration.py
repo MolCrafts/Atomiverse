@@ -7,7 +7,7 @@ import atomiverse as atv
 import numpy as np
 import pytest
 from catalog import FORCE, method, needs
-from systems import System, argon_crystal, water
+from systems import System, argon_crystal, chain, water
 
 
 def _rhf(system):
@@ -22,6 +22,21 @@ def _am1(system):
     driver = atv.vibration.Hessian()
     driver.set_evaluator(atv.semiempirical.AM1())
     return driver.run(system.frame()).hessian
+
+
+def _rrho_springs(system):
+    temperature = 298.15
+    driver = atv.vibration.Hessian(temperature=temperature)
+    driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]))
+    result = driver.run(system.frame())
+    kb = (result.h_tot - result.u_tot) / temperature
+    cv, cp = result.heat_capacities(temperature)
+    assert cp - cv == pytest.approx(kb, rel=1e-12, abs=0)
+    # The connected zero-rest network has positive curvature on all internal
+    # modes. At high T each contributes kB, in addition to 3 kB for rigid motion.
+    hot_cv, _ = result.heat_capacities(1e9)
+    assert hot_cv == pytest.approx((3 * len(system.numbers) - 3) * kb, rel=1e-10, abs=0)
+    return result.hessian
 
 
 def _phonon(system):
@@ -45,6 +60,7 @@ ROWS = [
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("rrho-springs", chain, _rrho_springs, "rrho-springs", ("ATV_BUILD_VIB",), 1e-8),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
 ]
 

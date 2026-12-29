@@ -5,28 +5,38 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/vibration/hessian.h"
+#include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cpu/vibration/thermochem.h"
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/vibration/hessian.cuh"
 #endif
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace
 {
 using namespace ATV;
 using namespace atv_perf;
 
-template <class Driver>
-void measure(Session& s, Driver& driver)
+int network_size(Session& s, int default_size)
 {
     log_init({.level = spdlog::level::warn});
-    int n = s.size(512);
+    const int n = s.size(default_size);
     if (n < 4)
         throw std::invalid_argument("RRHO needs at least four network sites");
-    int side = static_cast<int>(std::ceil(std::cbrt(n)));
-    cpu::Frame frame(n);
+    return n;
+}
+
+template <class AddBond>
+void network(cpu::Frame& frame, AddBond add_bond)
+{
+    const int n = frame.nlocal();
+    const int side = static_cast<int>(std::ceil(std::cbrt(n)));
     frame.box = cpu::Box::cubic(4 * side);
     for (int i = 0; i < n; ++i)
     {
@@ -40,18 +50,28 @@ void measure(Session& s, Driver& driver)
     }
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, n);
-    int bonds = 0;
     for (int i = 0; i < n; ++i)
     {
         for (int stride : {1, side, side * side})
         {
             if ((i / stride) % side != 0)
             {
-                frame.add_bond(i + 1, i + 1 - stride, 0);
-                ++bonds;
+                add_bond(i, i - stride);
             }
         }
     }
+}
+
+template <class Driver>
+void measure(Session& s, Driver& driver)
+{
+    const int n = network_size(s, 512);
+    cpu::Frame frame(n);
+    int bonds = 0;
+    network(frame, [&](int i, int j) {
+        frame.add_bond(i + 1, j + 1, 0);
+        ++bonds;
+    });
     frame.build_special_list();
     driver.build();
     Timer timer(s, driver, frame, 1);
@@ -82,6 +102,50 @@ ATV_PERF_CASE(s,
     driver.set_threads(s.threads());
     measure(s, driver);
 }
+
+ATV_PERF_CASE(s, {"vibration.rrho-capacity.cpu", Backend::cpu, Scope::kernel, "RRHO heat capacity sweep", {"network"}})
+{
+    const int n = network_size(s, 128);
+    cpu::Frame frame(n);
+    xt::xtensor<double, 2> h = xt::zeros<double>({3 * n, 3 * n});
+    network(frame, [&](int i, int j) {
+        // A zero-rest bond with energy 2|ri-rj|^2 adds 4I to the graph Laplacian blocks.
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const int a = 3 * i + axis;
+            const int b = 3 * j + axis;
+            h(a, a) += 4;
+            h(b, b) += 4;
+            h(a, b) -= 4;
+            h(b, a) -= 4;
+        }
+    });
+    cpu::vib::Hessian driver;
+    const auto result = driver.run_from_cartesian(frame, std::move(h));
+    int positive = 0;
+    for (double frequency : result.frequencies)
+        positive += frequency > 0;
+    s.check_invariant("positive_mode_error", positive - (3 * n - 6), 0, "count", "Connected spring network");
+
+    std::array<std::pair<double, double>, 20> capacities;
+    auto sweep = [&] {
+        for (std::size_t i = 0; i < capacities.size(); ++i)
+            capacities[i] = cpu::vib::Thermochem::heat_capacities(result, 50.0 * (i + 1));
+    };
+    s.warmup(sweep);
+    s.measure(20, "temperature", sweep);
+    constexpr double kb = cpu::vib::nist::BOLTZMANN / cpu::vib::nist::HARTREE2J;
+    double error = 0;
+    for (const auto& [cv, cp] : capacities)
+    {
+        if (!std::isfinite(cv) || !std::isfinite(cp))
+            throw std::runtime_error("Nonfinite RRHO heat capacity");
+        error = std::max(error, std::abs(cp - cv - kb));
+    }
+    s.check_invariant("capacity_gap_error", error, 1e-8 * kb, "Eh/K", "Ideal gas Cp - Cv = kB");
+    s.metric("cv_1000K", capacities.back().first, "Eh/K");
+}
+
 #ifdef ATV_HAS_CUDA
 ATV_PERF_CASE(s,
               {"vibration.rrho.cuda", Backend::cuda, Scope::warm_e2e, "Hessian, projected modes and RRHO", {"network"}})
