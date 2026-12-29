@@ -461,14 +461,32 @@ void ExactJK::prepare_direct(double available_bytes)
     direct_products_ = std::make_shared<const RysProducts>(pairs_, omega_);
 }
 
+void ExactJK::configure_workers(int mj, int mk) const
+{
+    const int nb = static_cast<int>(block_ao_.size() - 1);
+    workers_.resize(omp_get_max_threads());
+    int largest = 0;
+    for (int b = 0; b < nb; ++b)
+        largest = std::max(largest, block_ao_[b + 1] - block_ao_[b]);
+    int shell_dim = 0;
+    for (const auto& shell : pairs_.blocks)
+        shell_dim = std::max(shell_dim, shell.n_cart);
+    for (auto& w : workers_)
+    {
+        w.j.configure(nb, mj, static_cast<std::size_t>(largest) * largest);
+        w.k.configure(nb, mk, static_cast<std::size_t>(largest) * largest);
+        w.integral.resize(static_cast<std::size_t>(shell_dim) * shell_dim * shell_dim * shell_dim);
+        w.coulomb.resize(static_cast<std::size_t>(shell_dim) * shell_dim);
+    }
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the screened quartet loops of the integral engine
-void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vector<const double*>& pj,
-                             const std::vector<const double*>& pk, Profile* profile) const
+void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profile) const
 {
     const int ns = static_cast<int>(pairs_.blocks.size());
     const int nb = static_cast<int>(block_ao_.size() - 1);
-    const int mj = static_cast<int>(pj.size());
-    const int mk = static_cast<int>(pk.size());
+    const int mj = static_cast<int>(pj_.size());
+    const int mk = static_cast<int>(pk_.size());
     if (!mj && !mk)
         return;
     // A density update contributes along every AO row of the energy
@@ -476,12 +494,6 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
     // omitted updates do not accumulate an extensive drift in direct SCF.
     // The geometry-only shell pair list retains its original threshold.
     const double cutoff = pairs_.threshold / n_;
-    std::vector<double> scales;
-    for (const auto& q : requests)
-    {
-        if (q.K)
-            scales.push_back(q.k_scale);
-    }
     // A symmetric density makes the four reverse K contractions the
     // transpose of the forward ones. Equal shell pairs already include
     // both directions, so digest those at half weight before unfolding.
@@ -509,7 +521,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
                         for (int j = B.ao_start; j < B.ao_start + B.n_cart; ++j)
                         {
                             const auto* p = densities[t];
-                            const double scale = exchange ? std::max(1., std::abs(scales[t])) : 1.;
+                            const double scale = exchange ? std::max(1., std::abs(scales_[t])) : 1.;
                             value = std::max(value, scale * std::max(std::abs(p[i + j * n_]), std::abs(p[j + i * n_])));
                         }
                     }
@@ -521,8 +533,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             }
         }
     };
-    bounds(pj, shell_dj_, block_dj_, false);
-    bounds(pk, shell_dk_, block_dk_, true);
+    bounds(pj_, shell_dj_, block_dj_, false);
+    bounds(pk_, shell_dk_, block_dk_, true);
     if (profile)
         profile->bounds_s = elapsed_ms(start) * .001;
     start = LogClock::now();
@@ -550,7 +562,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
                             double v = p[x + y * n_];
                             if (exchange)
                             {
-                                v *= scales[t];
+                                v *= scales_[t];
                             }
                             else if (a != b)
                             {
@@ -563,8 +575,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             }
         }
     };
-    pack(pj, tiled_pj_, false);
-    pack(pk, tiled_pk_, true);
+    pack(pj_, packed_j_, false);
+    pack(pk_, packed_k_, true);
     if (profile)
         profile->reorder_s = elapsed_ms(start) * .001;
     const auto bound = [&](const auto& bra, const auto& ket, const auto& dj, const auto& dk, int n) {
@@ -599,20 +611,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
     }
     start = LogClock::now();
     const int nt = omp_get_max_threads();
-    workers_.resize(nt);
-    int largest = 0;
-    for (int b = 0; b < nb; ++b)
-        largest = std::max(largest, block_ao_[b + 1] - block_ao_[b]);
-    int shell_dim = 0;
-    for (const auto& shell : pairs_.blocks)
-        shell_dim = std::max(shell_dim, shell.n_cart);
-    for (auto& w : workers_)
-    {
-        w.j.configure(nb, mj, static_cast<std::size_t>(largest) * largest);
-        w.k.configure(nb, mk, static_cast<std::size_t>(largest) * largest);
-        w.integral.resize(static_cast<std::size_t>(shell_dim) * shell_dim * shell_dim * shell_dim);
-        w.coulomb.resize(static_cast<std::size_t>(shell_dim) * shell_dim);
-    }
+    configure_workers(mj, mk);
     direct_j_.assign(static_cast<std::size_t>(n_) * n_ * mj, 0.);
     direct_k_.assign(static_cast<std::size_t>(n_) * n_ * mk, 0.);
     const auto& products = direct_products_->pairs;
@@ -741,14 +740,14 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
                             density[x][y] = {packed.data() + density_offsets_[sh[x] * ns + sh[y]] * m, dim[y]};
                         }
                     };
-                    locate(j, j_base, p_j, tiled_pj_, mj, j_orientations);
+                    locate(j, j_base, p_j, packed_j_, mj, j_orientations);
                     if (symmetric)
                     {
-                        locate(k_out, k_base, p_k, tiled_pk_, mk, forward);
+                        locate(k_out, k_base, p_k, packed_k_, mk, forward);
                     }
                     else
                     {
-                        locate(k_out, k_base, p_k, tiled_pk_, mk, k_orientations);
+                        locate(k_out, k_base, p_k, packed_k_, mk, k_orientations);
                     }
 #define DIGEST(MJ, MK, ...)                                                                                            \
     digest_shell<MJ, MK __VA_OPT__(, ) __VA_ARGS__>(integral, dim, sh, j, k_out, p_j, p_k, mj, mk, w.coulomb.data())
@@ -823,7 +822,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
         mirror_coulomb(pairs_, n_, mj, direct_j_);
     const auto emit = [&](auto& data, int m, int t, RealMatrix* output) {
         const auto reduction_start = LogClock::now();
-        RealMatrix matrix = RealMatrix::from_shape({static_cast<std::size_t>(n_), static_cast<std::size_t>(n_)});
+        auto& matrix = c2s_.size() ? cartesian_output_ : *output;
+        matrix.resize({static_cast<std::size_t>(n_), static_cast<std::size_t>(n_)});
         const std::size_t nn = static_cast<std::size_t>(n_) * n_;
         for (std::size_t i = 0; i < nn; ++i)
             matrix.data()[i] = data[i * m + t];
@@ -840,8 +840,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             profile->reduction_s += elapsed_ms(reduction_start) * .001;
         const auto output_start = LogClock::now();
         if (c2s_.size())
-            matrix = transform_ao_matrix(matrix, xt::transpose(c2s_));
-        *output = std::move(matrix);
+            transform_ao_matrix(matrix, xt::transpose(c2s_), transform_work_, *output);
         if (profile)
             profile->output_s += elapsed_ms(output_start) * .001;
     };

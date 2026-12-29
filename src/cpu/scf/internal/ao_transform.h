@@ -11,11 +11,14 @@ namespace ATV::cpu::scf::internal
 // Csp is shell-local. For A = Csp (density) or Cspᵀ (operator),
 // form T = M Aᵀ and A T in O(nnz(A) (rows(A) + cols(A))) work.
 // Skip only exact zeros.
-inline linalg::RealMatrix transform_ao_matrix(const linalg::RealMatrix& M, const auto& A)
+inline void transform_ao_matrix(const linalg::RealMatrix& M, const auto& A, linalg::RealMatrix& T,
+                                linalg::RealMatrix& result)
 {
     const auto [rows, cols] = A.shape();
-    linalg::RealMatrix T = xt::zeros<double>({cols, rows});
-    linalg::RealMatrix result = xt::zeros<double>({rows, rows});
+    T.resize({cols, rows});
+    result.resize({rows, rows});
+    T.fill(0.);
+    result.fill(0.);
     for (std::size_t i = 0; i < rows; ++i)
     {
         for (std::size_t k = 0; k < cols; ++k)
@@ -40,6 +43,12 @@ inline linalg::RealMatrix transform_ao_matrix(const linalg::RealMatrix& M, const
             }
         }
     }
+}
+
+inline linalg::RealMatrix transform_ao_matrix(const linalg::RealMatrix& M, const auto& A)
+{
+    linalg::RealMatrix work, result;
+    transform_ao_matrix(M, A, work, result);
     return result;
 }
 

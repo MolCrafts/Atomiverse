@@ -120,6 +120,7 @@ void DhfJK::large_pair()
 DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints, 0.)
 {
     ll_.prepare(ints);
+    ll_.reserve_contraction(coulomb_.size(), exchange_.size());
     const auto m = u_.shape(1);
     const auto n = m / 2;
     for (auto& p : density_)
