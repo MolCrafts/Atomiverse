@@ -241,6 +241,16 @@ def _electrode_finite_field(frame, want):
     _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
 
 
+def _electrode_slab_hardness(frame, want):
+    # At fixed voltage the differentiated energy includes the charging work once.
+    types, volts = [0, 1], [-2.0, 2.0]
+    bo = atv.md.ConstPotBO(1.3, 0.5, 10, 1e-20)
+    for site_type, psi in zip(types, volts, strict=True):
+        bo.add_electrode(site_type, psi)
+    bo.set_thomas_fermi(l_tf=0.5, site_volume=[12, 16, 24])
+    _start(frame, atv.md.ChargingWork(types, volts), observers=(bo,))
+
+
 def _tied_atoms(frame, want):
     """Springs from the atoms to points of a stretched bar along x."""
     nodes, elements = molpy.Block(), molpy.Block()
@@ -366,6 +376,7 @@ METHODS = [
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

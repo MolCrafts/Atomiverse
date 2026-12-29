@@ -202,8 +202,6 @@ void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
         throw std::invalid_argument("ConstPotBO: l_tf must be finite and >= 0 [Å]");
     if (!(site_density >= 0.0) || !std::isfinite(site_density) || (l_tf > 0.0 && site_density == 0.0))
         throw std::invalid_argument("ConstPotBO: site_density must be finite and > 0 [1/Å³] when l_tf > 0");
-    if (l_tf > 0.0)
-        require_finite_cell_("Thomas-Fermi hardness");
     l_tf_ = l_tf;
     site_density_ = site_density;
     site_volume_.clear();
@@ -216,8 +214,6 @@ void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
         throw std::invalid_argument("ConstPotBO: l_tf must be finite and >= 0 [Å]");
     if (l_tf > 0.0 && site_volume.empty())
         throw std::invalid_argument("ConstPotBO: site_volume needs one volume [Å³] for each frame row when l_tf > 0");
-    if (l_tf > 0.0)
-        require_finite_cell_("Thomas-Fermi hardness");
     l_tf_ = l_tf;
     site_density_ = 0.0;
     site_volume_ = std::move(site_volume);
@@ -383,6 +379,7 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame)
             eta_vec_.push_back(group.eta > 0.0 ? group.eta : eta_);
         });
     sites_.bind(frame, elec_atoms_);
+    build_rows_ = elec_atoms_;
     const int m = static_cast<int>(elec_atoms_.size());
     Q_.assign(static_cast<std::size_t>(m), 0.0);
     b_.assign(static_cast<std::size_t>(m), 0.0);
@@ -413,32 +410,33 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame)
 // volumes supply per-site v_i.
 void ConstPotBO::add_thomas_fermi_(int nlocal)
 {
-    const int m = n_electrode();
-    constexpr double kPi = std::numbers::pi;
-    const double pref = 4.0 * kPi * qqrd2e_ * l_tf_ * l_tf_;
-    if (!site_volume_.empty())
+    if (!site_volume_.empty() && site_volume_.size() != static_cast<std::size_t>(nlocal))
+        throw std::invalid_argument("ConstPotBO: site_volume size must equal the frame's nlocal");
+
+    const double pref = 4.0 * std::numbers::pi * l_tf_ * l_tf_;
+    const double uniform = pref * site_density_;
+    const auto m = build_rows_.size();
+    for (std::size_t i = 0; i < m; ++i)
     {
-        if (site_volume_.size() != static_cast<std::size_t>(nlocal))
+        double increment = uniform;
+        if (!site_volume_.empty())
         {
-            throw std::invalid_argument("ConstPotBO: site_volume size must equal the frame's "
-                                        "nlocal (per-site volumes are indexed by frame row)");
+            const double volume = site_volume_[build_rows_[i]];
+            if (!(volume > 0.0) || !std::isfinite(volume))
+                throw std::invalid_argument(
+                    "ConstPotBO: site_volume must be finite and > 0 [Å³] on every electrode row");
+            increment = pref / volume;
         }
-        for (int a = 0; a < m; ++a)
+        if (alpha_ != 0.0)
         {
-            const double v = site_volume_[static_cast<std::size_t>(elec_atoms_[static_cast<std::size_t>(a)])];
-            if (!(v > 0.0))
-            {
-                throw std::invalid_argument("ConstPotBO: site_volume must be > 0 [Å³] on every "
-                                            "electrode row");
-            }
-            A_[static_cast<std::size_t>(a) * m + a] += pref / v;
+            // The slab energy uses the same self term with weight Q_i²/2.
+            // Static volumes have no force or virial derivative.
+            auto& self = site_pairs_[i * (i + 1) / 2 + i];
+            self.value += increment;
+            A_[i * m + i] = qqrd2e_ * self.value;
         }
-    }
-    else
-    {
-        const double hardness = pref * site_density_;
-        for (int a = 0; a < m; ++a)
-            A_[static_cast<std::size_t>(a) * m + a] += hardness;
+        else
+            A_[i * m + i] += qqrd2e_ * increment;
     }
 }
 

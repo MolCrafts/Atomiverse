@@ -102,8 +102,7 @@ effect if the physical coordinates stay fixed.
 ```python
 import molpy
 import numpy as np
-from atomiverse.md import MD, ConstPotBO
-from atomiverse.md.integrator import VelocityVerlet
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
@@ -118,10 +117,11 @@ atoms.insert("y", np.array([2.0, 2.0, 3.0]))
 atoms.insert("z", np.array([2.0, 6.0, 4.0]))
 frame["atoms"] = atoms
 
-bo = ConstPotBO(eta=1.4, alpha=0.5, cutoff=10, accuracy=1e-20)
+bo = atv.md.ConstPotBO(eta=1.4, alpha=0.5, cutoff=10, accuracy=1e-20)
 bo.add_electrode(1, -0.35)
 bo.add_electrode(2, 0.6, 1.9)
-sim = MD(units="metal").set_integrator(VelocityVerlet(0.0001))
+bo.set_thomas_fermi(l_tf=0.5, site_volume=[12.0, 24.0, 0.0])  # last row is an ion
+sim = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.0001))
 sim.set_observer(bo)
 sim.run(frame, 0)
 print(frame["atoms"]["charge"], frame.meta["energy"])
@@ -134,10 +134,15 @@ Here eta and alpha are inverse Å. The real sum includes at least
 Use a complete Frame and fixed planar lengths. Moving electrode sites
 automatically refresh the matrix. This dense solver requires applied
 potentials (V) and global neutrality. Leave finite-image, partial-force,
-external-field, Thomas–Fermi, CG and predictor options disabled.
+external-field, CG and predictor options disabled.
+
+The example uses [Thomas–Fermi screening](md-thomas-fermi.md) with a
+length of 0.5 Å. To use one density instead, replace the volume call with
+`bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` [1/Å³].
+Omit the call or set the length to zero for a perfect metal.
 
 The slab already supplies **all** Coulomb forces, virials and energy U,
-including ion images and self corrections. Do not attach another Coulomb
+including ion images, self corrections and the screening energy. Do not attach another Coulomb
 or Ewald evaluator. To obtain the fixed-voltage energy Ω, subtract
 the sum of applied voltages times group charges in metal units, or use
 `ChargingWork` once. The one-argument constructor keeps its original
