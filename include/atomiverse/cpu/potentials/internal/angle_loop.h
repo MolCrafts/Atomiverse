@@ -1,5 +1,6 @@
 /// @brief Bending on two minimum-image legs.
 #pragma once
+#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
@@ -117,6 +118,16 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
                 energy_total += energy;
                 if constexpr (Force || Virial)
                 {
+                    // Parallel legs have zero cosine gradient. Test the cross product as well:
+                    // the cosine alone can round to ±1 for a small but nonzero bend.
+                    if (std::abs(cosine) == 1.0)
+                    {
+                        const Vec3 u{d1[0], d1[1], d1[2]};
+                        const Vec3 v{d2[0], d2[1], d2[2]};
+                        const auto normal = u.cross(v);
+                        if (normal.x() == 0 && normal.y() == 0 && normal.z() == 0)
+                            continue;
+                    }
                     double fi[3];
                     double fk[3];
                     const double a11 = a * cosine / aa;

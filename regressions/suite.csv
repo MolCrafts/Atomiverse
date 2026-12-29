@@ -26,6 +26,8 @@ path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
+potentials.angle-cosine-delta,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta
+potentials.angle-cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
 potentials.born,force-fields/born-fumi-tosi

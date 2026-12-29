@@ -125,6 +125,62 @@ the same clock as the integrator, so pass the same `dt`.
 See [Chapter 10](../tutorial/ch10-classical-md.md) and
 [Chapter 11](../tutorial/ch11-ensembles.md).
 
+### Displaced cosine angles
+
+Use `atv.potentials.angle.CosineShift(scale, theta0, convention="shift")` for
+a bend centered at $\theta_0$. Give one finite scale in run energy units
+and one reference angle in radians for every raw `angles.type_id`. The two
+tables must have the same nonzero length. For types 1 and 3, include unused
+entries at 0 and 2. The middle atom is the vertex. Each minimum-image leg
+must have nonzero length.
+
+| Convention | Scale | Energy away from collinearity | Energy at an interior minimum |
+| --- | --- | --- | --- |
+| `shift` | Well depth $U$ | $-U[1+\cos(\theta-\theta_0)]/2$ | $-U$ |
+| `delta` | Amplitude $K$ | $K[1-\cos(\theta-\theta_0)]$ | $0$ |
+
+For $U=2K$ the forces agree. When $\sin\theta\ge 0.001$, the delta energy
+exceeds the shift energy by $U$. Near a straight or folded angle, both
+conventions use $h=\max(\sin\theta,0.001)$ in the force denominator.
+Shift also replaces $\sin\theta$ by $h$ in the energy term
+$-U\sin\theta\sin\theta_0/2$. Delta keeps the true sine in its energy.
+Below the floor, the regularized forces need not equal the energy gradient.
+
+The first leg in this example crosses the periodic boundary. The angle is
+$90^\circ$, so each evaluation gives the energy at the minimum.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.25, 0.25, 0.25]))
+atoms.insert("y", np.array([9.75, 9.75, 1.25]))
+atoms.insert("z", np.full(3, 0.5))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for field, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(field, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+for mode, scale in (("shift", 5.0), ("delta", 2.5)):
+    term = atv.potentials.angle.CosineShift([scale], [np.pi / 2], convention=mode)
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_evaluator(term)
+    driver.run(frame)
+    print(mode, frame.meta["energy_angle"])  # -5 and 0 to roundoff
+```
+
+For dynamics, pass the same term to `atv.md.MD.set_evaluator` and set a
+time integrator. See the [bonded roadmap](../roadmap/force-fields.md#1-bonded)
+for backend support.
+
 ## Gaussian-basis SCF
 
 Hartree-Fock and Kohn-Sham DFT for molecules, with analytic gradients. Basis
