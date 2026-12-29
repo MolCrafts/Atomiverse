@@ -65,7 +65,7 @@ TEST(Metadynamics, LaunchDepositsHillsAndAppliesForcesForTwoCvs)
         meta.launch(lc);
     }
     EXPECT_EQ(meta.ndim(), 2);
-    EXPECT_GE(meta.n_hills(), 4);
+    EXPECT_EQ(meta.n_hills(), 5u);
     EXPECT_EQ(meta.last_cv().size(), 2u);
     EXPECT_GT(meta.last_bias_energy(), 0.0);
     // Move off the last hill centre so ∇V is nonzero, re-evaluate once more.
