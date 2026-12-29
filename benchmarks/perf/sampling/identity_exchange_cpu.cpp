@@ -34,11 +34,12 @@ ATV_PERF_CASE(s, {"sampling.identity-exchange-cpu",
     for (int i = 0; i < n; ++i)
     {
         const int cell = i / 7;
+        const int layer = cell / side / side;
         const int atom = i % 7;
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_type)[i] = atom < 2 ? atom : 2;
         frame.span(kAtom_mass)[i] = mass[atom];
-        frame.span(kAtom_x)[i] = (2 * (cell / side / side) + basis[atom][0] + .25) * spacing;
+        frame.span(kAtom_x)[i] = (2 * layer + basis[atom][0] + .25) * spacing;
         frame.span(kAtom_y)[i] = (2 * (cell / side % side) + basis[atom][1] + .25) * spacing;
         frame.span(kAtom_z)[i] = (2 * (cell % side) + basis[atom][2] + .25) * spacing;
     }
