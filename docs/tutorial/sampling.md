@@ -682,6 +682,56 @@ The Python properties `wang_landau_current_bin` (zero-based),
 `wang_landau_refinements` and `wang_landau_log_factor` track progress.
 The histogram and log density properties return independent copies.
 
+## Translating and rotating a molecule
+
+A bond that crosses a periodic face can place the two halves of a molecule
+on opposite sides of the box. The rigid movers follow minimum-image bonds
+from one site to the next before computing the mass center. A whole molecule
+may span more than half a box. A ring must close in the unfolded coordinates.
+
+This example mixes equal numbers of translation and rotation proposals
+on average. The dimer starts across the x boundary. Its only energy term
+is a spring at its rest length, so every rigid trial should be accepted.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.5, 0.5]))
+atoms.insert("y", np.array([4.0, 4.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+atoms.insert("mass", np.array([1.0, 3.0]))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0], dtype=np.uint32))
+bonds.insert("atomj", np.array([1], dtype=np.uint32))
+bonds.insert("type_id", np.array([0], dtype=np.uint32))
+frame["bonds"] = bonds
+
+mc = atv.montecarlo
+chain = mc.MC(1.0, 23, units="lj")
+moves = mc.MoveSelector().add(mc.RigidTranslateMove(delta=0.3), 1)
+moves.add(mc.RigidRotateMove(max_angle=np.pi / 4), 1)
+chain.set_mover(moves)
+chain.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+chain.run(frame, 100)
+assert chain.accepts("displace") == 100
+```
+
+The first molecule's center is at $x=10.25$ in the unfolded image.
+Each rotation uses a unit axis drawn isotropically and an angle uniform
+in $[-\alpha,\alpha]$. Negating the angle or the common translation
+inverts the proposal. Both preserve volume in configuration space.
+The component probabilities and fixed move weights cancel in the reverse
+ratio, so the NVT acceptance probability is $\min(1,\exp(-\Delta U/k_BT))$.
+For intermolecular interactions, register a neighbor list and configure
+the pair evaluator's bonded exclusions as required by the force field.
+
 ## Mixing polymer moves
 
 Pass one `MoveSelector` to `set_mover`. Each `add(mover, weight)` gives a
@@ -1519,6 +1569,62 @@ is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
 import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
 and include a per-atom `charge` column in elementary charges. Collect the
 energy differences over an ensemble for subsequent free-energy analysis.
+
+## Decouple a solute from its solvent
+
+Pass `cross_only=True` to `LJSoft`, `CoulSoft`, or both on a complete local
+Frame. Set the unsigned integer column `atoms.group_mask` to 1 for each
+solute atom and 2 for each solvent atom. Each atom needs exactly one label.
+The default (`False`) couples every pair and ignores group membership.
+
+Python imports the labels with `kColMigrate` so they follow atoms through
+spatial sorting. When constructing a C++ Frame directly, set this bit in
+`ColumnSpec::flags` when inserting `atoms.group_mask`. Both terms reject
+a column without it in cross-only mode.
+
+At zero coupling the solute and solvent retain their internal interactions.
+Only pairs across the two groups contribute to `dU_dlambda()`, even at full
+coupling. A Frame with just one group therefore has zero derivative.
+Same-group interactions always use the hard potential, so overlapping LJ
+sites or overlapping nonzero charges within a group are singular at any
+coupling. The cutoff applies to the original separation. Subtracting the
+hard potential at the cutoff can leave a jump there for softened pairs.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(8.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.0, 2.2, 1.0, 2.2]))
+atoms.insert("y", np.array([1.0, 1.0, 2.3, 2.3]))
+atoms.insert("z", np.ones(4))
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+atoms.insert("group_mask", np.array([1, 1, 2, 2], dtype=np.uint64))
+atoms.insert("charge", np.array([0.75, -0.75, 0.5, -0.5]))
+frame["atoms"] = atoms
+
+driver = atv.Evaluate(units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(3, 0.3))
+lj = atv.potentials.pair.LJSoft(0.8, 1, 3, p=2, cross_only=True)
+coul = atv.potentials.pair.CoulSoft(3, 0.875, p=2, cross_only=True)
+driver.set_evaluator(lj)
+driver.set_evaluator(coul)
+for coupling in (0, 0.375, 1):
+    lj.set_lambda(coupling)
+    coul.set_lambda(coupling)
+    driver.run(frame)
+    print(coupling, frame.meta["energy"], lj.dU_dlambda() + coul.dU_dlambda())
+```
+
+Use the same terms with local MD, or give a fresh term to
+`SoftCorePerturbation` for paired endpoints. Keep the labels fixed throughout
+a `switching_work` trajectory. Both `cross_only` and `lambda_` are read-only.
+Change the coupling with `set_lambda` between runs.
 
 ### Thermodynamic integration across windows
 

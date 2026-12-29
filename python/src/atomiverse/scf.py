@@ -342,10 +342,29 @@ Constructors
     and ``qp_energy_ha`` (alpha and beta rows in reference orbital order).
     Dense spectral G0W0 uses def2-universal-jkfit and eta = 0.005 Hartree.
 
+``GF2(rhf)``
+    After a converged ``rhf.calc_energy(frame)``, call ``GF2(rhf).solve()`` for
+    a one-shot ``GF2Result`` without changing the Frame. All Dyson poles,
+    MO energies, ``e_corr`` and ``e_tot`` are in Hartree. IP (minus HOMO),
+    addition energy (plus LUMO) and gap are in eV. The signed
+    ``electron_count_error`` is the target minus the removal weight in electrons.
+    A failed Dyson eigensolve raises ``RuntimeError``. The spectrum remains
+    available when the absolute count error reaches or exceeds 1e-6 electrons,
+    in which case ``converged`` is false.
+
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
-    orbitals and an even electron count. Returned energies are in Hartree,
+    orbitals and an even electron count. The orbital gradient tolerance
+    is ``max(rhf.tol, 1e-10)`` Hartree. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
+
+``QDNEVPT2(rhf, ncas, nelecas, weights).calc_energy(frame)``
+    Hermitian strongly contracted QD-NEVPT2 with common closed-shell
+    CASSCF orbitals. Nonnegative weights summing to one optimize the
+    orbitals. Read-only ``ncas``, ``nelecas`` and ``weights`` preserve the input,
+    including zeros for roots omitted from the model. Read selected
+    ``root_energies``, ``effective_hamiltonian`` and sorted ``energies``
+    in Hartree. The Frame retains the RHF total.
 
 ``FCI(rhf)`` / ``CudaFCI(rhf)``
     ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.

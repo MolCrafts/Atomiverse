@@ -68,7 +68,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Direct RPA | ✓ | ✓ | `DirectRPA<RHF>::run` after standalone closed-shell RHF. Dense all-electron correlation and total energies, trace and complete singlet spectrum verified for Cartesian H₂ and water/STO-3G against PySCF 2.15.1 and between backends in FP64. CPU Python exposes `DirectRPA(rhf).run()`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/green-function) |
 | BSE@G0W0 | ✓ | ○ | `BSE<RHF>::solve` |
 | Spin-conserving BSE@G0W0 (UHF) | ✓ | ○ | UHF with spectral G0W0 and static screening. Full and TDA roots pinned to PySCF 2.15.1 for H₆⁺ and H₈⁺. [evidence](../../python/tests/test_ubse.py) |
-| One-shot GF2 | ✓ | ○ | `GF2<RHF>::run` |
+| One-shot GF2 | ✓ | ○ | `GF2<RHF>::run` [evidence](../../python/tests/test_hf_bindings.py) was renamed to `GF2<RHF>::solve()`. Python uses `atv.scf.GF2(rhf).solve()`. |
 | Self-consistent GW / RPAX / SOSEX | ○ | ○ | |
 
 Periodic MP2 / RPA / GW depth is tabulated under

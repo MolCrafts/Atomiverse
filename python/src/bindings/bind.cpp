@@ -254,6 +254,10 @@ NB_MODULE(_atomiverse, m)
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::REBO& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::Tersoff& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(

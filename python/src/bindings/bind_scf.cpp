@@ -45,6 +45,7 @@
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
+#include "bind_tkatchenko_scheffler.h"
 #include "bind_uccsd.h"
 #include "bind_xdm.h"
 #include "method_entry.h"
@@ -1537,6 +1538,29 @@ void bind_scf(nb::module_& m)
              "electrons (even). Return energies in Hartree, e_corr relative to "
              "CASSCF. Frame retains RHF energy in its units.");
 
+    using QdNevpt = ReferenceRun<ATV::cpu::scf::QDNEVPT2<RHF>, MethodHandle<RHF>>;
+    using ATV::cpu::scf::QDNEVPT2Result;
+    nb::class_<QDNEVPT2Result>(m, "QDNEVPT2Result", "Selected CAS and mixed totals in Hartree.")
+        .def_ro("root_energies", &QDNEVPT2Result::root_energies)
+        .def_prop_ro(
+            "effective_hamiltonian",
+            [](const QDNEVPT2Result& result) {
+                const auto& h = result.effective_hamiltonian;
+                return to_matrix_array({h.data(), h.size()}, h.shape(0), h.shape(1));
+            },
+            nb::rv_policy::move, "Copy of the symmetric matrix in selected CAS root order [Hartree].")
+        .def_ro("energies", &QDNEVPT2Result::energies);
+    nb::class_<QdNevpt>(m, "QDNEVPT2", "Hermitian strongly contracted QD-NEVPT2 on closed-shell RHF.")
+        .def(nb::init<MethodHandle<RHF>&, int, int, std::vector<double>>(), nb::arg("rhf"), nb::arg("ncas"),
+             nb::arg("nelecas"), nb::arg("weights"), nb::keep_alive<1, 2>(),
+             "Average the lowest Ms=0 roots with nonnegative weights summing to one. Zero weights skip roots.")
+        .def_prop_ro("ncas", [](const QdNevpt& self) { return self.solver.ncas(); })
+        .def_prop_ro("nelecas", [](const QdNevpt& self) { return self.solver.nelecas(); })
+        .def_prop_ro("weights", [](const QdNevpt& self) { return self.solver.weights(); })
+        .def("calc_energy", &QdNevpt::run<>, nb::arg("frame"),
+             "Return selected CAS totals, effective Hamiltonian and sorted energies in Hartree. Frame retains RHF "
+             "energy.");
+
     using ATV::cpu::scf::CASCIResult;
     using RestrictedCASCI = ReferenceRun<ATV::cpu::scf::CASCI<RHF>, MethodHandle<RHF>>;
     nb::class_<CASCIResult>(m, "CASCIResult", "Closed-shell CASCI energies in Hartree and orbital counts.")
@@ -1787,6 +1811,38 @@ void bind_scf(nb::module_& m)
             "Solve for the strongest root by default. With linearized=True, expand at each RHF "
             "energy (broadening 1e-8 Hartree) and return Z factors. A Z denominator within "
             "machine epsilon of zero or a nonfinite linearization raises RuntimeError.");
+
+    using ATV::cpu::scf::GF2Result;
+    using GF2 = ReferenceRun<ATV::cpu::scf::GF2<RHF>, MethodHandle<RHF>>;
+    nb::class_<GF2Result>(m, "GF2Result",
+                          "One-shot Dyson poles, MO energies and correlation and total energies in Hartree. "
+                          "IP (-HOMO), addition energy (+LUMO) and gap in eV. electron_count_error is "
+                          "the target minus the integrated removal weight in electrons. "
+                          "converged requires an absolute count error below 1e-6 electrons.")
+        .def_ro("mf_energy_ha", &GF2Result::mf_energy_ha)
+        .def_ro("qp_energy_ha", &GF2Result::qp_energy_ha)
+        .def_ro("pole_energy_ha", &GF2Result::pole_energy_ha)
+        .def_ro("n_occ", &GF2Result::n_occ)
+        .def_ro("ip_ev", &GF2Result::ip_ev)
+        .def_ro("ea_ev", &GF2Result::ea_ev)
+        .def_ro("gap_ev", &GF2Result::gap_ev)
+        .def_ro("e_corr", &GF2Result::e_corr)
+        .def_ro("e_tot", &GF2Result::e_tot)
+        .def_ro("electron_count_error", &GF2Result::electron_count_error)
+        .def_ro("converged", &GF2Result::converged);
+    nb::class_<GF2>(m, "GF2", "One-shot uncompressed second-order Green's function on closed-shell RHF.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "solve",
+            [](const GF2& self) {
+                if (!self.reference.completed)
+                    throw std::runtime_error("GF2::solve requires a completed RHF solve");
+                nb::gil_scoped_release release;
+                return self.solver.solve();
+            },
+            "Reuse the latest converged RHF determinant without changing the Frame. "
+            "A failed Dyson eigensolve raises RuntimeError. Return all poles, including "
+            "satellites, even when the electron count misses tolerance.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
@@ -2287,6 +2343,7 @@ void bind_scf(nb::module_& m)
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(rks);
+    bind_tkatchenko_scheffler<MethodHandle<RHF>>(m);
     bind_xdm<MethodHandle<RKS>>(m);
     rks.def(
         "__init__",

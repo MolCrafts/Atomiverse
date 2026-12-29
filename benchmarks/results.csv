@@ -255,3 +255,9 @@ path.periodic-dihedral-hills,cpu,"50,000 atoms, 512 to 612 hills, 100 steps",1,A
 path.periodic-dihedral-umbrella,cpu,"50,000 atoms, 512 windows, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.678091,OpenMM 8.6.1.dev-b399af4,4.15603,6.13,0f7d7e822,2026-12-29
 pw.dfpt,cpu,Si8 LSDA 10/40 Ry q=(0.13 0.21 0),1,AMD EPYC 9655 96-Core Processor,10.1032,Quantum ESPRESSO 7.6,16.6018,1.64,d83fd054b,2026-12-29
 md.fix-move,cpu,"46,656 LJ atoms, 1,296 driven, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.76997,LAMMPS 2025-07-22,1.73712,2.26,75dc79dc5,2026-12-29
+component.pair.coul-soft-cross,cpu,"46,656 atoms, 64 solute, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.196321,OpenMM 8.6.1.dev-b399af4,2.34812,11.96,7b324bd21,2026-12-29
+component.pair.lj-soft-cross,cpu,"46,656 atoms, 64 solute, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.0928376,OpenMM 8.6.1.dev-b399af4,1.36587,14.71,7b324bd21,2026-12-29
+scf.qd-nevpt2,cpu,"Asymmetric H8, 6-31G, SA-CAS(6,6), roots 1 and 2",1,AMD EPYC 9655 96-Core Processor,0.174927,PySCF 2.15.1,1.77483,10.15,28314ec13,2026-12-29
+component.angle.cosine-shift,cpu,"46,656 atoms, 23,328 angles, 600 steps",1,AMD EPYC 9655 96-Core Processor,0.185119,LAMMPS 2025.7.22.4.0,0.2389,1.29,1968eb8d8,2026-12-29
+scf.gf2,cpu,"5 waters, STO-3G",1,AMD EPYC 9655 96-Core Processor,41.871,PySCF 2.15.1,71.5491,1.71,dc1aaab03,2026-12-29
+component.pair.rebo,cpu,"5000 C4H6 molecules, 50000 atoms, 10 force calls",1,AMD EPYC 9655 96-Core Processor,0.352627,LAMMPS 22 Jul 2025 update 4,1.0521,2.98,d1ad1e254,2026-12-29
