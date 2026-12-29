@@ -141,7 +141,7 @@ class MD:
         multi-harmonic, CHARMM and Fourier dihedral, CVFF and harmonic
         improper, Coulomb/PME/PPPM, uniform
         electric field (``FixEfield``), neighbor list, Langevin,
-        NoseHoover, Berendsen and NoseHooverNH (orthorhombic cells)
+        NoseHoover, BerendsenBarostat and NoseHooverNH (orthorhombic cells)
         parameter objects as the CPU driver, plus AM1/RM1/MNDO/PM3. One
         angle style per CUDA run (singular slot). Continuation stays on one
         molpy.Frame; another frame starts an independent simulation (both

@@ -42,11 +42,11 @@ namespace ATV::cpu::md
 ///
 /// ## Bookkeeping
 ///
-/// The Frame accumulates \f$-\sum \Delta K\f$ in `kThermostatEnergy` and publishes it in
-/// `kConserved` alongside the potential and kinetic energy. Read it as the
-/// thermostat's cumulative work, **not** as a conserved quantity: Berendsen
-/// dynamics does not come from a Hamiltonian, so a flat sum here is a
-/// diagnostic, not evidence of a good ensemble.
+/// The Frame accumulates \f$-\sum \Delta K\f$ in `kThermostatEnergy`. With
+/// VelocityVerlet, `kConserved` adds this work to potential and kinetic energy.
+/// A flat sum alone cannot establish canonical sampling. In NPH mode,
+/// NoseHooverNH finishes each step by replacing `kConserved` with its
+/// extended Hamiltonian, which excludes the bath work.
 class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
 {
   public:

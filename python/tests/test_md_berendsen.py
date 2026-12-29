@@ -132,7 +132,6 @@ def test_shifted_lj_by_tag(chunks, case, start, stop):
 @pytest.fixture
 def free_md():
     md = atv.md.MD(device="cpu", units="lj")
-    md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
     md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
     md.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
     return md
@@ -142,7 +141,7 @@ def free_md():
 def test_unclipped_multiplier(free_md, target, factor, work):
     # Same deck with epsilon=0 and fix bath all temp/berendsen T T 0.002.
     frame = bath_frame(interacting=True)
-    md = free_md
+    md = free_md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
     md.set_thermostat(atv.md.thermostat.Berendsen(target, 0.002, 0.002))
     md.run(frame, 1)
     atoms = frame["atoms"]
@@ -157,7 +156,7 @@ def test_unclipped_multiplier(free_md, target, factor, work):
 
 def test_implicit_span_and_heat_belong_to_one_trajectory(free_md):
     # With no forces and dt = tau each step reaches the target exactly (Eq. 11).
-    md = free_md
+    md = free_md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
     md.set_thermostat(atv.md.thermostat.Berendsen(4.0, 0.002, 0.002, T_stop=0.25))
     for length in (4, 1):
         frame = bath_frame(interacting=True)
@@ -225,6 +224,20 @@ def test_nph_accepts_external_bath_and_npt_rejects_it(first, tau):
             b(y)
     else:
         b(y)
+
+
+def test_nph_conserved_excludes_bath_work(free_md):
+    # Motion is along y only. At zero x pressure the x barostat stays at
+    # rest, so its extended Hamiltonian reduces to K. Eq. 11 with dt = tau
+    # doubles all velocities, taking K from 3 to 12 in one step.
+    frame = bath_frame(interacting=True, rigid=True)
+    nph = atv.md.integrator.NoseHooverNH(1.0, 0.0, 0.0, 0.5, 0.002, mpchain=0, couple_axis=(True, False, False))
+    md = free_md.set_integrator(nph)
+    md.set_thermostat(atv.md.thermostat.Berendsen(4.0, 0.002, 0.002))
+    md.run(frame, 1)
+    assert frame.meta["kinetic"] == pytest.approx(12.0, rel=1e-12)
+    assert frame.meta["thermostat_energy"] == pytest.approx(-9.0, rel=1e-12)
+    assert frame.meta["conserved"] == pytest.approx(12.0, rel=1e-12)
 
 
 def test_disjoint_csvr_groups_can_still_share_the_driver():

@@ -3685,9 +3685,16 @@ motion, by \(\sqrt{1+(\Delta t/\tau)(T_*/T-1)}\). The measured temperature
 uses \(3N-3-N_\mathrm{constraints}\) degrees of freedom. With none, the
 bath does nothing. A zero or nonfinite temperature or an invalid square
 root raises an error. The Frame accumulates \(K_\mathrm{before}-K_\mathrm{after}\)
-in `thermostat_energy`, positive for cooling. The diagnostic `conserved`
-adds this work to potential and kinetic energy. Berendsen coupling
-suppresses kinetic fluctuations. Use `CSVR` for canonical sampling.
+in `thermostat_energy`, positive for cooling.
+
+With `VelocityVerlet`, `conserved` is the sum of potential energy, kinetic
+energy and bath work. With `NoseHooverNH` in NPH mode (`tau_T=0`), the
+integrator finishes each step after the bath and writes its extended
+Hamiltonian to `conserved`. This excludes the bath work, which remains
+available in `thermostat_energy`.
+
+Berendsen coupling suppresses kinetic fluctuations. Use `CSVR` for
+canonical sampling.
 
 #### Periodic temperature rescaling
 
