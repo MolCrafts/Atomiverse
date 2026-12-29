@@ -72,6 +72,7 @@ md.rpmd,cpu,,,,,OpenMM,,10.53,,2026-12-28
 md.sw,cpu,,,,,LAMMPS,,1.40,,2026-12-27
 md.virtual-sites,cpu,"48,668 sites",,,,LAMMPS,,1.16,,2026-12-27
 md.virtual-sites,cuda,"48,668 sites",,,,LAMMPS,,3.61,,2026-12-27
+md.wall-region,cpu,"49000 atoms, LJ pore, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,0.527331,LAMMPS 2025-07-22 update 4,0.638658,1.21,e6e26f4f6,2026-12-29
 minimize.cell,cpu,"32,768 atoms",,,,OpenMM,,2.62,,2026-12-28
 minimize.cell,cuda,"32,768 atoms",,,,OpenMM,,28.78,,2026-12-28
 minimize.cell-triclinic,cpu,,,,,OpenMM,,1.05,,2026-12-27
