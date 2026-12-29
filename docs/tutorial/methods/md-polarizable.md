@@ -143,6 +143,94 @@ only — there is no long-range path for the induced-dipole field (pairing with
 - J. Applequist, J. R. Carl, K.-K. Fung, *J. Am. Chem. Soc.* **94**, 2952 (1972) (isotropic damped point-dipole SCC)
 - Capability map: [metalwalls-capability-map.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md)
 
+## Dipole aspherical ion model (DAIM)
+
+Use `atv.potentials.pair.AsphericalIon` to relax the short-range shape of
+one deformable species in a cage of rigid ligands. Each oxygen has a signed
+radius change $s$ and a vector $\boldsymbol\nu$ pointing toward extension.
+These four lengths describe the shape through rank one. The model omits
+quadrupolar deformation. Charges and electric dipoles require separate terms.
+
+For a ligand at displacement $r\mathbf u$ from oxygen, set
+$\rho=r-s-\mathbf u\cdot\boldsymbol\nu$. In atomic units the unlike pair
+contributes $P(\rho)+V(r)$, where
+
+$$
+\begin{aligned}
+P(\rho)&=A e^{-a\rho}+B e^{-k\rho},\\
+V(r)&=H e^{-hr}-\sum_{l=6,8} C_l f_l(m_l r)/r^l,\\
+f_l(x)&=1-e^{-x}\sum_{j=0}^l x^j/j!.
+\end{aligned}
+$$
+
+Oxygen pairs use only their own $V$. Rigid pairs contribute zero. Each
+oxygen also contributes $2D\cosh(\beta s)+\exp(\zeta^2|\boldsymbol\nu|^2)-1$,
+including $2D$ for an isolated oxygen. Use the nearest periodic image on a
+single process and a strict cutoff with no shift or tail correction.
+
+Each gap depends on one oxygen, so the minimization splits into independent
+four-variable Newton solves. With $w=(1,\mathbf u)$ and $S=-P'(\rho)$,
+each ligand adds $S w$ to the gradient and $P'' w w^T$ to the Hessian.
+Adding the positive self curvature gives a positive definite block.
+Each iteration costs linear time in the local neighbor count. Backtracking
+controls the step. The default limit is 50 steps and the maximum absolute
+gradient must reach $10^{-13}$ Ha/bohr. Set `max_iter` and `tol` at construction.
+Failure raises an exception and preserves the last successful shape results.
+
+At stationarity the ligand force includes a transverse contribution from
+rotation of $\mathbf u$,
+
+$$
+\mathbf F=(S-V'(r))\mathbf u-
+\frac{S}{r}(I-\mathbf u\mathbf u^T)\boldsymbol\nu.
+$$
+
+The opposite force acts on oxygen. The pair adds $r\mathbf u\otimes\mathbf F$
+to the configurational virial, stored as xx, yy, zz, xy, xz, yz in
+`frame.meta["stress"]`.
+
+### A distorted Si cage
+
+This example uses [Serva et al., Eqs. 6–10 and Tables I and III](https://doi.org/10.1063/5.0029702).
+Supply the coefficients in atomic units and the cutoff in run length units.
+Give every rigid `type_id` its own ligand row. With metal units the Frame
+reports eV and eV/Å. The two shape properties return copies in bohr in
+Frame order, with zeros on the rigid sites.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bohr = 1 / 1.8897261245650618  # Å
+n, p, q = np.array([[2, 2, 1], [1, -2, 2], [2, -1, -2]]) / 3
+xyz = np.array([[0, 0, 0], 2.9 * n, -3.6 * n, 3.2 * p, -3.2 * p, 3.2 * q, -3.2 * q])
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(24 * bohr)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([0] + [1] * 6, dtype=np.uint64))
+for key, col in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, (12 + col) * bohr)
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair
+oxygen = pair.DipolarShape(0.5287, 1.5723, 1.6838)
+oo = pair.IonRadial(970.7, 2.674, 68.2, 783, 1, 1)
+sio = pair.IonRadial(2930.9, 3.906, 2, 25, 2.2, 2.2)
+silicon = pair.IonLigand(37.15, 1.499, 47863, 9.921, sio)
+term = pair.AsphericalIon(4 * bohr, 0, oxygen, oo, {1: silicon})
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy"], term.radius_changes[0], term.shape_vectors[0])
+```
+
+The radius contracts by about 0.47645 bohr. The vector points away
+from the closest Si, with components approximately
+$(-0.023902,-0.023902,-0.011951)$ bohr.
+
 ## pim-induced-dipole-bulk — Bulk PIM induced dipoles, two-site ion pair {#pim-induced-dipole-bulk}
 
 ### Summary

@@ -2,6 +2,7 @@
 ::: ATV::cpu::AngleFourier
 ::: ATV::cpu::AngleSDK
 ::: ATV::cpu::AngleTable
+::: ATV::cpu::AsphericalIon
 ::: ATV::cpu::bias::AngleCV
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV
@@ -14,12 +15,15 @@
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ChargeSites
 ::: ATV::cpu::DihedralTable
+::: ATV::cpu::DipolarShape
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
 ::: ATV::cpu::Ewald2D
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
+::: ATV::cpu::IonLigand
+::: ATV::cpu::IonRadial
 ::: ATV::cpu::KSpacePPPM
 ::: ATV::cpu::mc::ConRotMove
 ::: ATV::cpu::mc::CBMCMove

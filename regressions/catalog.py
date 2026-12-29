@@ -21,6 +21,7 @@ from systems import (
     chain,
     charged_chain,
     hydrogen_cell,
+    oxygen_cage,
     polar_water,
     salt,
     salt_film,
@@ -269,6 +270,15 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 # fmt: off
 METHODS = [
     # force fields
+    Method("daim", oxygen_cage, classical(
+        2.2,
+        lambda: atv.potentials.pair.AsphericalIon(
+            2.2, 0, atv.potentials.pair.DipolarShape(0.5287, 1.5723, 1.6838),
+            atv.potentials.pair.IonRadial(970.7, 2.674, 68.2, 783, 1, 1),
+            {1: atv.potentials.pair.IonLigand(37.15, 1.499, 47863, 9.921,
+                atv.potentials.pair.IonRadial(2930.9, 3.906, 2, 25, 2.2, 2.2))},
+        ),
+    ), _CRYSTAL, _PAIRS),
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
     Method("bonded", chain, classical(
