@@ -728,9 +728,13 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         {
             const auto block2 = std::accumulate(residual_norm2_.begin(), residual_norm2_.end(), AccReal{});
             if (idavid == 0)
+            {
                 initial_block2 = block2;
+            }
             else if (block2 < initial_block2)
+            {
                 return;
+            }
         }
         if (idavid == max_iter_ - 1)
             break;
