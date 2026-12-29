@@ -5,11 +5,14 @@ import itertools
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
+
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 labels = ("Si", "C")
 pairs = list(itertools.combinations_with_replacement(labels, 2))
@@ -276,10 +279,17 @@ def radial(f):
 
 
 @pytest.mark.parametrize("mode,body,zero,numbers,energy,forces,virial", PINS)
-@pytest.mark.parametrize("md,reverse,transpose", [(False, False, False), (True, True, False), (False, False, True)])
-def test_run(mode, body, zero, numbers, energy, forces, virial, md, reverse, transpose):
+@pytest.mark.parametrize(
+    "md,transpose",
+    [
+        pytest.param(False, False, marks=needs_neighbor),
+        pytest.param(True, False, marks=needs("ATV_BUILD_MD")),
+        pytest.param(False, True, marks=needs_neighbor),
+    ],
+)
+def test_run(mode, body, zero, numbers, energy, forces, virial, md, transpose):
     n = len(numbers)
-    frame = cluster([0, 2, 1] if reverse and n == 3 else list(range(n)), numbers)
+    frame = cluster([0, 2, 1] if md and n == 3 else list(range(n)), numbers)
     term = atv.potentials.UF3(model(mode, body, zero, transpose), {14: "Si", 6: "C"}, threebody=body == 3)
     driver = atv.md.MD(device="cpu", units="metal") if md else atv.Evaluate(units="metal")
     driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
@@ -299,6 +309,7 @@ def test_run(mode, body, zero, numbers, energy, forces, virial, md, reverse, tra
         np.testing.assert_allclose(radial(f), radial(np.array(forces).reshape(n, 3)), rtol=1e-8, atol=0)
 
 
+@needs_neighbor
 def test_run_requires_list_and_mapped_species():
     term = atv.potentials.UF3(model("uk", 3, False), {14: "Si", 6: "C"})
     with pytest.raises(RuntimeError, match="neighbor"):
@@ -309,6 +320,7 @@ def test_run_requires_list_and_mapped_species():
             driver.set_evaluator(term).run(cluster([0, 1], numbers))
 
 
+@needs_neighbor
 def test_run_excludes_zero_pair_dimer():
     term = atv.potentials.UF3(model("nk", 3, True), {14: "Si", 6: "C"})
     frame = cluster([0, 1])
@@ -332,12 +344,20 @@ def test_constructor_rejects_inconsistent_triplet_blocks():
             atv.potentials.UF3(prefix + marker + "\n".join(broken) + "\n", {14: "Si", 6: "C"})
 
 
-def test_pair_selection_ignores_unselected_tables():
-    term = atv.potentials.UF3(model("nk", 3, False), {14: "Si"}, threebody=False)
-    assert term.device == "cpu"
-    assert term.neighbor_cutoff == 6
+@pytest.fixture
+def silicon_pair():
+    return atv.potentials.UF3(model("nk", 3, False), {14: "Si"}, threebody=False)
+
+
+def test_pair_selection_ignores_unselected_tables(silicon_pair):
+    assert silicon_pair.device == "cpu"
+    assert silicon_pair.neighbor_cutoff == 6
+
+
+@needs_neighbor
+def test_run_selected_pair(silicon_pair):
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
     frame = cluster([0, 1])
-    driver.set_evaluator(term).run(frame)
+    driver.set_evaluator(silicon_pair).run(frame)
     # Same dimer as the second reference above.
     np.testing.assert_allclose(frame.meta["energy"], PINS[1][4], rtol=1e-8, atol=0)

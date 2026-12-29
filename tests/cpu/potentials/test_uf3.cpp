@@ -51,7 +51,11 @@ void launch(UF3& term, cpu::Frame& f, bool forces, bool stress)
     list.build({ctx, f});
     list.launch({ctx, f, 0, 0});
     term.build({ctx, f});
+    // One presence check, species and xyz, then three force columns for
+    // each of ForcePass and its bound ChunkForces arena.
+    f.begin_resolution_window(1 + 4 + 3 + 3);
     term.launch({ctx, f, 0, 0, forces, stress});
+    EXPECT_NO_THROW(f.end_resolution_window("uf3"));
     ctx.md.chunk_forces->flush();
     if (forces)
     {

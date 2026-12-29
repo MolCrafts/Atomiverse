@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/vec3.h"
@@ -459,19 +460,9 @@ void UF3::launch(const LaunchContext& ctx)
     {
         throw std::runtime_error("UF3: install a full neighbor list");
     }
-    const auto& f = ctx.frame;
-    if (!f.has("atoms", kAtom_atomic_number.key))
+    if (!ctx.frame.has("atoms", kAtom_atomic_number.key))
     {
         throw std::invalid_argument("UF3: set atomic_number on every atom");
-    }
-    const auto species = f.span(kAtom_atomic_number);
-    for (int i = 0; i < f.n_total(); ++i)
-    {
-        const auto z = species[i];
-        if (z < 1 || z > 118 || model_->index[z] < 0)
-        {
-            throw std::invalid_argument("UF3: map every Frame atomic_number to a file label");
-        }
     }
     if (ctx.forces_requested)
     {
@@ -502,10 +493,19 @@ void UF3::evaluate(const LaunchContext& ctx) const
     const auto& model = *model_;
     const auto& pl = *ctx.runtime.md.full_pair_list;
     auto& frame = ctx.frame;
+    const auto* species = std::as_const(frame).span(kAtom_atomic_number).data();
+    const int n = frame.n_total();
+    for (int i = 0; i < n; ++i)
+    {
+        const int number = species[i];
+        if (number < 1 || number > 118 || model.index[number] < 0)
+        {
+            throw std::invalid_argument("UF3: map every Frame atomic_number to a file label");
+        }
+    }
     const auto* x = frame.span(kAtom_x).data();
     const auto* y = frame.span(kAtom_y).data();
     const auto* z = frame.span(kAtom_z).data();
-    const auto* species = frame.span(kAtom_atomic_number).data();
     struct Leg
     {
         Vec3 delta;
