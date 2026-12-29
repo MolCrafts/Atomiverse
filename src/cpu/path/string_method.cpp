@@ -22,7 +22,10 @@ namespace
 // Keep the low parts when combining lanes, including for cancelling forces.
 double sum_rows(int count, const auto& term)
 {
-    CompensatedSum a{}, b{}, c{}, d{};
+    CompensatedSum a{};
+    CompensatedSum b{};
+    CompensatedSum c{};
+    CompensatedSum d{};
     int j = 0;
     for (; j <= count - 4; j += 4)
     {
