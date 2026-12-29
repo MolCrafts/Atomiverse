@@ -1129,8 +1129,15 @@ void bind_potentials(nb::module_& m)
             "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.")
         .def_static(
             "from_accuracy",
-            [](nb::handle frame_obj, double accuracy, double cutoff, int order, std::optional<double> alpha,
-               std::optional<std::array<int, 3>> mesh, const std::optional<std::string>& units_style) {
+            [](nb::handle frame_obj, std::optional<double> accuracy, std::optional<double> cutoff, int order,
+               std::optional<double> alpha, std::optional<std::array<int, 3>> mesh,
+               const std::optional<std::string>& units_style, std::optional<double> absolute_force,
+               bool return_estimate) -> nb::object {
+                if (!cutoff)
+                    throw nb::type_error("KSpacePPPM.from_accuracy: cutoff is required");
+                if (accuracy.has_value() == absolute_force.has_value())
+                    throw nb::value_error(
+                        "KSpacePPPM.from_accuracy: specify exactly one of accuracy and absolute_force");
                 auto frame = borrow_molpy_frame(frame_obj);
                 if (!has_molpy_column(*frame, "atoms", "charge"))
                 {
@@ -1139,8 +1146,10 @@ void bind_potentials(nb::module_& m)
                 }
                 const cpu::Frame work = cpu::from_molpy(*frame);
                 longrange::PppmAccuracyRequest req;
-                req.accuracy = accuracy;
-                req.cutoff = cutoff;
+                req.kind =
+                    absolute_force ? longrange::PppmAccuracyKind::absolute : longrange::PppmAccuracyKind::relative;
+                req.accuracy = absolute_force ? *absolute_force : *accuracy;
+                req.cutoff = *cutoff;
                 req.order = order;
                 for (int r = 0; r < 3; ++r)
                 {
@@ -1163,21 +1172,22 @@ void bind_potentials(nb::module_& m)
                 // (atomiverse.units.units_style()), never a fixed one.
                 req.unit_system = units::from_style(ATV::python::resolve_units(units_style));
                 const auto r = longrange::pppm_from_accuracy(req);
-                return cpu::task::KSpacePppmParams{r.alpha, 1.0, r.order, {r.mesh[0], r.mesh[1], r.mesh[2]}};
+                auto params =
+                    nb::cast(cpu::task::KSpacePppmParams{r.alpha, 1.0, r.order, {r.mesh[0], r.mesh[1], r.mesh[2]}});
+                if (return_estimate)
+                    return nb::make_tuple(params, r.accuracy_absolute);
+                return params;
             },
-            nb::arg("frame"), nb::arg("accuracy"), nb::arg("cutoff"), nb::arg("order") = 6,
-            nb::arg("alpha") = nb::none(), nb::arg("mesh") = nb::none(), nb::arg("units") = nb::none(),
-            "Choose alpha and mesh for this frame from the relative RMS force "
-            "accuracy, the real-space Coulomb cutoff, the cell and the "
-            "charges. The charge and Coulomb constants come from `units`, the "
-            "unit style of the run that will use the result (pass the "
-            "driver's units_style; None takes atomiverse.units.units_style(), "
-            "the "
-            "style a driver built without units= adopts). The mesh counts "
-            "stay fixed after this call. A later cell change rebuilds the "
-            "Green's function only and does not choose the mesh again. "
-            "`alpha` / `mesh` fix one of them. Install CoulLong(p.alpha, "
-            "cutoff) with the result; the same parameters run on CPU and CUDA.")
+            nb::arg("frame"), nb::arg("accuracy") = nb::none(), nb::arg("cutoff") = nb::none(), nb::arg("order") = 6,
+            nb::arg("alpha") = nb::none(), nb::arg("mesh") = nb::none(), nb::arg("units") = nb::none(), nb::kw_only(),
+            nb::arg("absolute_force") = nb::none(), nb::arg("return_estimate") = false,
+            "Choose PPPM parameters for a charged periodic frame and required real-space cutoff. "
+            "Give exactly one positive RMS target, accuracy (relative, at most one) or absolute_force "
+            "(in run force units). Match units to the driver, defaulting to atomiverse.units.units_style(). "
+            "Fix alpha or mesh independently. Mesh counts stay fixed as the cell changes. "
+            "Install CoulLong(params.alpha, cutoff) alongside the returned params. "
+            "With return_estimate=True, return (params, estimated RMS force error) in run force units "
+            "for the selection frame. This estimate can differ from the target.")
         .def_ro("alpha", &cpu::task::KSpacePppmParams::alpha, "Ewald alpha [1/length].")
         .def_ro("grid_spacing", &cpu::task::KSpacePppmParams::grid_spacing,
                 "Target mesh spacing [length] (unused when mesh is set).")

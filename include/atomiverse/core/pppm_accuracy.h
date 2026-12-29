@@ -1,7 +1,7 @@
 /// @file core/pppm_accuracy.h
 /// @brief Accuracy → (α, mesh) for ik PPPM, shared by both backends.
 ///
-/// The request is a relative accuracy with optional overrides of α, mesh and
+/// The request is a relative or absolute force accuracy with optional overrides of α, mesh and
 /// order, for ik differentiation without staggered meshes, a 3-d periodic cell
 /// and point charges. `two_charge_force` and `q2 = Σq² · qqrd2e` come from
 /// `request.unit_system`. The default system is lj, where both factors are 1.
@@ -29,12 +29,20 @@ namespace ATV::longrange
 /// Largest order of the accuracy estimate (`acons` rows 1 … 7).
 inline constexpr int kPppmAccuracyMaxOrder = 7;
 
-/// @brief One `kspace_style pppm <accuracy>` setup.
+/// @brief Interpretation of the requested RMS force error.
+enum class PppmAccuracyKind
+{
+    relative, ///< Fraction of the two-charge reference force.
+    absolute  ///< Force in the run's unit system.
+};
+
+/// @brief Accuracy target and initial state for periodic ik PPPM.
 struct PppmAccuracyRequest
 {
-    /// Relative RMS force accuracy (dimensionless, in (0, 1]). The absolute
-    /// target is this times `unit_system.two_charge_force()`.
+    /// Positive finite RMS force target. A relative target must be at most one.
     double accuracy = 0.0;
+    /// Target units. Relative accuracy multiplies unit_system.two_charge_force().
+    PppmAccuracyKind kind = PppmAccuracyKind::relative;
     /// Real-space Coulomb cutoff [Å], > 0.
     double cutoff = 0.0;
     /// Charge-assignment order (count), in [3, 7] (the solvers start at 3).
@@ -81,7 +89,9 @@ struct PppmAccuracyResult
 double pppm_estimate_ik_error(double h, double prd, long long natoms, double q2, double alpha, int order);
 
 /// @brief Accuracy to parameters for ik PPPM: α, mesh and the final estimate.
-/// @throws std::invalid_argument on a non-positive accuracy, cutoff, natoms
+/// @param request Initial cell, charges, units, target and any fixed parameters.
+/// @return Selected split and mesh with RMS errors in the request units.
+/// @throws std::invalid_argument on an invalid target, non-positive cutoff, natoms
 ///         or cell volume, an order outside [3, 7], a mesh that is neither
 ///         all-zero nor all-positive, or Σq² = 0 without a fixed α.
 /// @throws std::runtime_error when the Newton iteration on α does not converge.

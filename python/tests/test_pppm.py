@@ -7,6 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_KSPACE", "ATV_BUILD_MD")
 
+import atomiverse as atv
 from atomiverse.longrange import CoulLong, KSpacePPPM
 from atomiverse.md import MD
 from atomiverse.neighbor import NeighborList
@@ -56,3 +57,113 @@ def test_deform_continues_with_selected_grid(ions):
         np.testing.assert_allclose(frame.box.matrix[0], np.array([12, 2.1, -1.7]) * 1.002, rtol=1e-12)
         energies.append(frame.meta["energy"])
     assert energies[1] == pytest.approx(energies[0], rel=1e-12, abs=0)
+
+
+@pytest.fixture
+def four_ions():
+    frame = molpy.Frame()
+    frame.box = molpy.Box.ortho([16.0, 17.0, 18.0])
+    atoms = molpy.Block()
+    xyz = np.array([[2.0, 3.0, 4.0], [4.4, 5.2, 5.1], [9.0, 10.0, 8.0], [11.3, 8.4, 9.7]])
+    for key, coords in zip("xyz", xyz.T, strict=True):
+        atoms.insert(key, coords.copy())
+    atoms.insert("mass", np.ones(4))
+    atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+    atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+    atoms.insert("charge", np.array([1.0, -1.0, 1.0, -1.0]))
+    frame["atoms"] = atoms
+    return frame
+
+
+# LAMMPS 20250722 (2025.7.22.4.0), one rank, four_ions, coul/long 6,
+# table 0, pppm 1e-2, diff ik order 5 force 0.001, listed gewald and mesh.
+# dielectric = native qqr2e / C, C from CODATA 2018 in each unit style.
+# Read g_ewald, n{x,y,z}_pppm and final_accuracy() after run 0.
+@pytest.mark.parametrize(
+    "style,fixed_alpha,fixed_mesh,alpha,mesh,estimate",
+    [
+        ("real", None, None, 0.5065824670871142, (24, 24, 25), 0.0010653698079131618),
+        ("real", None, (20, 21, 22), 0.49491526666751945, (20, 24, 24), 0.001617115671146759),
+        ("real", 0.4, None, 0.4, (20, 20, 20), 0.024426160083655918),
+        ("real", 0.4, (20, 21, 22), 0.4, (20, 24, 24), 0.024421804586545),
+        ("metal", None, None, 0.4267029228804522, (12, 15, 15), 0.0006741266919886291),
+        ("metal", None, (20, 21, 22), 0.49415103010472744, (20, 24, 24), 0.00007075009015442222),
+        ("metal", 0.4, None, 0.4, (12, 15, 15), 0.00109866238964445),
+        ("metal", 0.4, (20, 21, 22), 0.4, (20, 24, 24), 0.0010590296798638293),
+    ],
+)
+def test_absolute_force_selection(four_ions, style, fixed_alpha, fixed_mesh, alpha, mesh, estimate):
+    four_ions.meta["units_style"] = style
+    p, error = KSpacePPPM.from_accuracy(
+        four_ions,
+        cutoff=6.0,
+        absolute_force=1e-3,
+        order=5,
+        units=style,
+        alpha=fixed_alpha,
+        mesh=fixed_mesh,
+        return_estimate=True,
+    )
+    assert (p.order, tuple(p.mesh)) == (5, mesh)
+    assert p.alpha == pytest.approx(alpha, rel=1e-8, abs=0)
+    assert error == pytest.approx(estimate, rel=1e-8, abs=0)
+
+
+# Same LAMMPS 20250722 input and automatic split as above. For analytic
+# erfc and full-precision 4π, replay the selected mesh and alpha with
+# coul/long 0.5 (no neighbors), lepton ±C erfc(alpha*r)/r to 6 Å,
+# dielectric scaled by d = 12.5663706/(4π). Read pe + 4 C alpha
+# (1/d - 1)/sqrt(pi) to restore the self term, and gather f by tag.
+@pytest.mark.parametrize(
+    "style,energy,forces",
+    [
+        (
+            "real",
+            -205.64548027419465,
+            [
+                17.79288740664447,
+                17.728985942545012,
+                8.943400046497178,
+                -17.032356330593178,
+                -15.681540865705017,
+                -8.538220767189033,
+                18.591040281150793,
+                -17.07666228892629,
+                14.605646957456443,
+                -19.35157135720208,
+                15.029217212086294,
+                -15.010826236764593,
+            ],
+        ),
+        (
+            "metal",
+            -8.922597264141752,
+            [
+                0.7725663087750949,
+                0.7690958015930472,
+                0.3878698867076455,
+                -0.739626430108217,
+                -0.6803476045632897,
+                -0.3703263222139693,
+                0.807261366814827,
+                -0.7404570041692138,
+                0.6338451147229277,
+                -0.8402012454817052,
+                0.6517088071394569,
+                -0.6513886792166045,
+            ],
+        ),
+    ],
+)
+def test_absolute_force_evaluate(four_ions, style, energy, forces):
+    four_ions.meta["units_style"] = style
+    p = atv.longrange.KSpacePPPM.from_accuracy(four_ions, cutoff=6.0, absolute_force=1e-3, order=5, units=style)
+    driver = atv.Evaluate(device="cpu", units=style)
+    driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    driver.set_evaluator(atv.longrange.CoulLong(p.alpha, 6.0))
+    driver.set_evaluator(p)
+    driver.run(four_ions)
+    assert four_ions.meta["energy"] == pytest.approx(energy, rel=1e-8, abs=0)
+    atoms = four_ions["atoms"]
+    actual = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
+    np.testing.assert_allclose(actual.ravel(), forces, rtol=1e-8, atol=0)

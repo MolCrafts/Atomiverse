@@ -2820,7 +2820,10 @@ for axis in "xyz":
 frame["atoms"] = atoms
 
 sim = atv.md.MD(device="cpu", units="lj", dt=0.001)  # or "cuda"
-mesh = atv.longrange.KSpacePPPM.from_accuracy(frame, 1e-4, 3.4, order=5, units="lj")
+mesh, estimate = atv.longrange.KSpacePPPM.from_accuracy(
+    frame, cutoff=3.4, absolute_force=1e-4, order=5, units="lj", return_estimate=True
+)
+print(estimate)  # Estimated RMS force error in ε/σ
 sim.set_neighbor(atv.neighbor.NeighborList(3.4, 0.3))
 sim.set_evaluator(atv.longrange.CoulLong(mesh.alpha, 3.4))
 sim.set_evaluator(mesh)
@@ -2828,6 +2831,18 @@ sim.set_thermo(1, keywords=["pe", "press"])
 sim.run(frame, 0)
 print(frame.meta["stress"])  # Six configurational virial components
 ```
+
+For 3D periodic point charges, supply one positive finite RMS force target.
+`absolute_force` uses the run's force unit (eV/Å in metal, kcal/mol/Å in
+real) and can exceed one. For a fraction of the force between two unit
+charges one unit distance apart, use
+`KSpacePPPM.from_accuracy(frame, 1e-4, 3.4, order=5, units="lj")`.
+Relative accuracy is at most one. Both forms require the real-space cutoff.
+By default the call returns the reciprocal evaluator alone.
+
+The optional estimate describes the selection frame. Rounding the mesh or
+fixing `alpha` or `mesh` can put it above or below the target. The selected
+counts stay fixed if the box changes.
 
 An empty list selects the defaults. The MPI launcher does not carry custom
 columns.
