@@ -724,6 +724,8 @@ std::vector<double> orbitals_on_grid(const CompactBasisGrid& basis, const linalg
         throw std::invalid_argument("orbitals_on_grid: the orbitals are not in the matrix");
     const auto npts = static_cast<std::ptrdiff_t>(basis.npts);
     std::vector<double> values(static_cast<std::size_t>(count) * basis.npts, 0.0);
+    // Each active point occurs once, so each thread owns whole orbital sums.
+#pragma omp parallel for schedule(static)
     for (std::size_t point = 0; point < basis.gidx.size(); ++point)
     {
         double* column = values.data() + basis.gidx[point];
@@ -744,6 +746,7 @@ std::vector<Cplx> orbitals_on_grid(const KpointBasisGrid& basis, int ik, const l
         throw std::invalid_argument("orbitals_on_grid: the orbitals are not in the matrix");
     const auto npts = static_cast<std::ptrdiff_t>(basis.npts);
     std::vector<Cplx> values(static_cast<std::size_t>(count) * basis.npts);
+#pragma omp parallel for schedule(static)
     for (std::ptrdiff_t g = 0; g < npts; ++g)
     {
         const Cplx* chi = basis.chi[ik].data() + g * basis.nb;
