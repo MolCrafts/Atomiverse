@@ -62,7 +62,7 @@ struct MolecularGrid
 {
     std::vector<GridPoint> points; ///< Points with abs(weight)>1e-30, including signed weights.
     int n_radial = 0;              ///< Radial points per atom.
-    int n_angular = 0;             ///< Lebedev angular points per atom.
+    int n_angular = 0;             ///< Lebedev points per shell for an unpruned grid.
 
     /// @brief Empty grid (no points); populated later by copy/move
     ///        assignment (e.g. a supplied fixed grid or a level-built one).
@@ -80,7 +80,7 @@ struct MolecularGrid
     /// @param natm  Number of atoms.
     /// @param level Named grid quality level.
     /// @param radial_points Radial point count (only used for `GridLevel::SG0`).
-    /// @param angular_points Angular point count (only used for `GridLevel::SG0`).
+    /// @param angular_points Tabulated Lebedev point count per shell (only used for `GridLevel::SG0`).
     MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int radial_points = 50,
                   int angular_points = 110);
 };
@@ -100,8 +100,7 @@ struct MolecularGrid
 /// @param radial_index Zero-based index of the radial shell.
 /// @param n_radial     Total number of radial shells for this atom.
 /// @param uniform_order Angular order to return for ::GridLevel::SG0.
-/// @return Lebedev angular order; one of
-///         {6, 38, 50, 86, 110, 194, 302, 590, 770}.
+/// @return The requested uniform order for SG0 or the pruned shell's Lebedev point count.
 int lebedev_order_for_shell(GridLevel level, int Z, double r, double R, int radial_index, int n_radial,
                             int uniform_order);
 

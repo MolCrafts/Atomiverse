@@ -102,6 +102,7 @@
 ::: ATV::cpu::scf::SlaterDeterminant
 ::: ATV::cpu::scf::SpinType
 ::: ATV::cpu::scf::TDDFT
+::: ATV::cpu::scf::TDDFT::calc_forces
 ::: ATV::cpu::scf::TDHF
 ::: ATV::cpu::scf::TkatchenkoScheffler
 ::: ATV::cpu::scf::UHF

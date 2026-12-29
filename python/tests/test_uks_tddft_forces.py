@@ -82,6 +82,39 @@ def water_ion():
     return _make_frame([8, 1, 1], [15.999, 1.008, 1.008], RADICALS[0][1])
 
 
+def test_rejected_grid_keeps_reference(water_ion):
+    mf = atv.scf.UKS("STO-3G", 5, 4, charge=1)
+    mf.calc_energy(water_ion)
+    with pytest.raises(ValueError, match="Lebedev"):
+        mf.set_grid(99, 700)
+    assert mf.grid == "Fine"
+    assert atv.scf.TDDFT(mf).solve(1).energy_ev.size == 1
+
+
+def test_grid_change_requires_fresh_reference(water_ion):
+    mf = atv.scf.UKS("STO-3G", 5, 4, charge=1, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, 1e-9)
+    mf.calc_energy(water_ion)
+    tda, td = atv.scf.UKSTDA(mf), atv.scf.TDDFT(mf)
+    mf.set_grid(99, 770)
+    assert td.calc_forces(water_ion).shape == (3, 3)
+    for response in (tda, td):
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            response.solve(1)
+    mf.calc_energy(water_ion)
+    mf.set_grid(99, 770)
+    for response in (tda, td):
+        assert response.solve(1).energy_ev.size == 1
+    mf.set_grid(99, 590)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        td.solve(1)
+    mf.calc_energy(water_ion)
+    mf.set_grid("Fine")
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        tda.solve(1)
+
+
 def test_spectra_and_retained_solution(water_ion):
     # Same PySCF input as above, TDA.kernel and TDDFT.kernel (three roots, Ha).
     mf = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, max_iter=200)

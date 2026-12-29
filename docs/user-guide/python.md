@@ -1676,10 +1676,16 @@ and any earlier solution of `mf` stay intact. You can also use
 uses Frame force units (Ha/bohr for `electron`). To get a spectrum, run
 `mf.calc_energy(frame)` before `td.solve(n_states)`.
 
-The two integers in `set_grid` select an unpruned SG0 grid with that many
-radial and Lebedev points per atom. It uses Treutler radial scaling and
-the original Becke adjustment on Bragg radii. The default remains
-`"Fine"`. See the [response tutorial](../tutorial/methods/scf-tddft.md#isolated-uks-forces)
+`set_grid(n_radial, n_angular)` selects an unpruned SG0 grid with
+`n_radial` radial shells per atom and `n_angular` Lebedev points per shell.
+The radial count must be positive. The supported angular counts are 6, 38, 50, 86, 110, 194,
+266, 302, 350, 434, 590 and 770. Invalid counts raise `ValueError` and
+leave the grid and reference intact. The grid uses Treutler radial scaling
+and the original Becke adjustment on Bragg radii. The default is `"Fine"`.
+
+After changing the grid, run `mf.calc_energy(frame)` again before calling
+`UKSTDA.solve` or `TDDFT.solve`. Calling `td.calc_forces(frame)` still
+solves its own reference. See the [response tutorial](../tutorial/methods/scf-tddft.md#isolated-uks-forces)
 for the isolation criterion and restrictions.
 
 **Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid

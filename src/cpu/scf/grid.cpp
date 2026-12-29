@@ -4,7 +4,7 @@
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
-#include "atomiverse/cpu/scf/lebedev_data.h"
+#include "atomiverse/cpu/scf/internal/lebedev.h"
 
 #include <type_traits>
 #include <xsimd/xsimd.hpp>
@@ -13,6 +13,7 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -376,75 +377,6 @@ double becke_raw_weights(const native::Atom* atoms, int natm, double rx, double 
     return 1.0 / total;
 }
 
-// ── Angular-order dispatch ──────────────────────────────────────────────
-//
-// Resolve a requested Lebedev order to the tabulated grid pointer and its
-// point count. Recognizes {6, 38, 50, 86, 110, 194, 266, 302, 350, 434,
-// 590, 770}; non-tabulated values round DOWN to the next supported order.
-void resolve_lebedev_grid(int order, const lebedev::Point*& pts, int& n_pts)
-{
-    if (order >= 770)
-    {
-        pts = lebedev::grid_770;
-        n_pts = lebedev::n_770;
-    }
-    else if (order >= 590)
-    {
-        pts = lebedev::grid_590;
-        n_pts = lebedev::n_590;
-    }
-    else if (order >= 434)
-    {
-        pts = lebedev::grid_434;
-        n_pts = lebedev::n_434;
-    }
-    else if (order >= 350)
-    {
-        pts = lebedev::grid_350;
-        n_pts = lebedev::n_350;
-    }
-    else if (order >= 302)
-    {
-        pts = lebedev::grid_302;
-        n_pts = lebedev::n_302;
-    }
-    else if (order >= 266)
-    {
-        pts = lebedev::grid_266;
-        n_pts = lebedev::n_266;
-    }
-    else if (order >= 194)
-    {
-        pts = lebedev::grid_194;
-        n_pts = lebedev::n_194;
-    }
-    else if (order >= 110)
-    {
-        pts = lebedev::grid_110;
-        n_pts = lebedev::n_110;
-    }
-    else if (order >= 86)
-    {
-        pts = lebedev::grid_86;
-        n_pts = lebedev::n_86;
-    }
-    else if (order >= 50)
-    {
-        pts = lebedev::grid_50;
-        n_pts = lebedev::n_50;
-    }
-    else if (order >= 38)
-    {
-        pts = lebedev::grid_38;
-        n_pts = lebedev::n_38;
-    }
-    else
-    {
-        pts = lebedev::grid_6;
-        n_pts = lebedev::n_6;
-    }
-}
-
 // SG-1 pruning alpha-quadruple (Gill-Johnson-Pople 1993). The four entries
 // are alpha_1..alpha_4: the radial fractions r/R that delimit the 5
 // Lebedev regions {6, 38, 86, 194, 86}.
@@ -471,6 +403,17 @@ double sg1_atom_radius(int Z)
 }
 
 } // namespace
+
+std::span<const lebedev::Point> internal::lebedev_grid(int count)
+{
+    using namespace lebedev;
+    static constexpr std::span<const Point> grids[] = {grid_6,   grid_38,  grid_50,  grid_86,  grid_110, grid_194,
+                                                       grid_266, grid_302, grid_350, grid_434, grid_590, grid_770};
+    for (const auto grid : grids)
+        if (std::ssize(grid) == count)
+            return grid;
+    throw std::invalid_argument("Unsupported Lebedev point count per shell: " + std::to_string(count));
+}
 
 // ── lebedev_order_for_shell ─────────────────────────────────────────────
 
@@ -571,12 +514,8 @@ std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial, int n
     {
         const auto& r = radial[ir];
         const int order = lebedev_order_for_shell(level, z, r.r, radius, ir, nr, n_angular);
-        const lebedev::Point* angular = nullptr;
-        int na = 0;
-        resolve_lebedev_grid(order, angular, na);
-        for (int ia = 0; ia < na; ++ia)
+        for (const auto& p : internal::lebedev_grid(order))
         {
-            const auto& p = angular[ia];
             const double volume = (level == GridLevel::Fine ? r.w : 4.0 * units::pi * r.w) * p.w;
             points.push_back({r.r * p.x, r.r * p.y, r.r * p.z, 0.0, 0, volume});
         }

@@ -542,7 +542,9 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
            "Name of the XC quadrature: SG0, SG1 or Fine (the default).")
         .def(
             "set_grid", [](Handle& self, int n_radial, int n_angular) { self.method.set_grid(n_radial, n_angular); },
-            nb::arg("n_radial"), nb::arg("n_angular"), "Set unpruned SG0 radial and Lebedev point counts per atom.")
+            nb::arg("n_radial"), nb::arg("n_angular"),
+            "Set SG0 radial shells per atom and tabulated Lebedev points per shell. "
+            "Invalid counts raise ValueError. Changing the grid requires a fresh SCF before response solves.")
         .def(
             "set_grid",
             [](Handle& self, const std::string& level) {
