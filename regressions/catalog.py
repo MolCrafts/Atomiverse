@@ -131,13 +131,12 @@ def ionic(reciprocal: Callable[[], object], repulsion=lambda: atv.potentials.pai
     return classical(5.0, repulsion, lambda: atv.longrange.CoulLong(0.7, 5.0), reciprocal)
 
 
-def energy_only(energy: Callable[[object], float]):
-    """A method without forces: ``energy(frame)`` [eV]. The forces are its central differences."""
+def energy_only(energy: Callable[[object], float], *, step: float = 0.005):
+    """Central differences of ``energy(frame)`` [eV], fourth order in ``step`` [Å]."""
 
     def solve(frame, want):
         value = energy(frame)
         if FORCE in want:
-            step = 0.005  # [Å], error of order step^4
             for k in "xyz":
                 x, slope = np.array(frame["atoms"][k]), np.zeros(len(frame["atoms"][k]))
                 for i in range(len(x)):
@@ -368,7 +367,7 @@ METHODS = [
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
-    Method("td-amplitudes", water, energy_only(_td_amplitudes), frozenset({SYMMETRY}), (_HF,)),
+    Method("td-amplitudes", water, energy_only(_td_amplitudes, step=0.001), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
