@@ -15,10 +15,12 @@ using namespace ATV;
 using namespace atv_perf;
 using namespace cpu::bias;
 
-template <class Bias>
-void measure(Session& s, Bias& bias)
+template <class Bias, class... Params>
+void measure(Session& s, Params... params)
 {
-    const auto start = component::liquid(s.size(36));
+    const int side = s.size(36);
+    const auto start = component::liquid(side);
+    Bias bias(std::make_unique<DihedralCV>(side, 0, 1, 1 + side * side), params..., true);
     // Export the seeded positions and thermal velocities for an identical Python run.
     s.artifact("start.csv", [&](std::ostream& out) {
         out << std::setprecision(17) << "tag,x,y,z,vx,vy,vz\n";
@@ -53,23 +55,19 @@ void measure(Session& s, Bias& bias)
     if constexpr (std::is_same_v<Bias, Metadynamics1D>)
     {
         s.metric("hills", bias.n_hills(), "count");
-        s.check_invariant("hill_count_error", static_cast<double>(bias.n_hills()) - (1 + steps / 10), 0., "count",
-                          "one initial hill and one per ten production steps");
+        s.check_invariant("hill_count_error", static_cast<double>(bias.n_hills()) - static_cast<double>(1 + steps / 10),
+                          0., "count", "one initial hill and one per ten production steps");
     }
 }
 
 ATV_PERF_CASE(s,
               {"path.periodic-dihedral-umbrella-cpu", Backend::cpu, Scope::warm_e2e, "Periodic torsion window", {"lj"}})
 {
-    const int side = s.size(36);
-    HarmonicBias bias(std::make_unique<DihedralCV>(side, 0, 1, 1 + side * side), 2., -3., true);
-    measure(s, bias);
+    measure<HarmonicBias>(s, 2., -3.);
 }
 
 ATV_PERF_CASE(s, {"path.periodic-dihedral-hills-cpu", Backend::cpu, Scope::warm_e2e, "Periodic torsion hills", {"lj"}})
 {
-    const int side = s.size(36);
-    Metadynamics1D bias(std::make_unique<DihedralCV>(side, 0, 1, 1 + side * side), .1, .75, 1., 10., 10, true);
-    measure(s, bias);
+    measure<Metadynamics1D>(s, .1, .75, 1., 10., 10);
 }
 } // namespace

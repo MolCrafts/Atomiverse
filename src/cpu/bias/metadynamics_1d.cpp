@@ -93,9 +93,13 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
         }
     };
     if (periodic_)
+    {
         sum.template operator()<true>();
+    }
     else
+    {
         sum.template operator()<false>();
+    }
 
     const bool production = !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation;
     if (production && step_ > 0 && step_ % pace_ == 0)

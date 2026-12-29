@@ -26,7 +26,13 @@ HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, dou
         if (!std::isfinite(center_))
             throw std::invalid_argument("HarmonicBias: periodic center must be finite");
         if (std::abs(center_) > units::pi)
-            center_ = std::atan2(std::sin(center_), std::cos(center_));
+        {
+            // Preserve exact half turns expressed with the same pi constant.
+            // For general (possibly very large) angles use libm argument reduction.
+            const double reduced = std::remainder(center_, 2 * units::pi);
+            center_ = reduced == 0 || std::abs(reduced) == units::pi ? reduced
+                                                                     : std::atan2(std::sin(center_), std::cos(center_));
+        }
     }
     if (!(k_ > 0.0))
         throw std::invalid_argument("HarmonicBias: k must be > 0");
