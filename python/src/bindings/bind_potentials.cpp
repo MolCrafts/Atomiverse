@@ -91,6 +91,21 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("cutoff", &cpu::PairZBL::pair_cutoff);
     using Mie = cpu::PairMieCut;
     using Weights = std::array<double, 3>;
+    using Pirani = cpu::PairLJPirani;
+    nb::class_<Pirani>(
+        m, "PairLJPirani",
+        "Improved Lennard-Jones well with n = beta + alpha (r/rm)^2. "
+        "Supply scalar parameters or every zero-based {(i,j): [alpha, beta, gamma, rm, epsilon, optional cutoff]}. "
+        "Use run length units for rm and cutoff and energy units for epsilon. "
+        "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and 1-4 pairs.")
+        .def(nb::init<double, double, double, double, double, double, bool, Weights>(), nb::arg("alpha"),
+             nb::arg("beta"), nb::arg("gamma"), nb::arg("rm"), nb::arg("epsilon"), nb::arg("cutoff"),
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, bool, Weights>(),
+             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro(
+            "cutoff", [](const Pirani& p) { return p.pair_cutoff(); },
+            "Largest interaction radius in run length units.");
     nb::class_<Mie>(m, "PairMieCut",
                     "Normalized Mie well with n > m > 0. Epsilon in run energy units, "
                     "sigma and cutoff in run length units. Supply scalar parameters or "

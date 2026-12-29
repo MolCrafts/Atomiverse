@@ -36,6 +36,7 @@ potentials.improper-cvff,force-fields/cvff-improper-amber-gaff
 potentials.improper-harmonic,force-fields/harmonic-improper
 potentials.lj,force-fields/lj-12-6
 potentials.lj-phonon,dft/fd-phonons-ω-q
+potentials.lj-pirani,force-fields/improved-lennard-jones-lj-pirani
 potentials.molecule,force-fields/cut-coulomb-special-weights
 potentials.morse,force-fields/buckingham-morse
 potentials.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality

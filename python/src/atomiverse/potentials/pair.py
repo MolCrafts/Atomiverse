@@ -109,6 +109,10 @@ CoulCut = _cpp.PairCoulCut
 #: Fixed Gaussian and point charges for Evaluate, with optional self energy.
 GaussianCoul = _cpp.PairGaussianCoul
 
+#: Improved Lennard-Jones well with exponent beta + alpha (r/rm)².
+#: Supply alpha, beta, gamma, rm, epsilon, cutoff or a complete type table and cutoff.
+LJPirani = _cpp.PairLJPirani
+
 #: Normalized Mie well. Use MieCut(epsilon, sigma, n, m, cutoff) or
 #: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
 MieCut = _cpp.PairMieCut
@@ -192,6 +196,7 @@ __all__ = [
     "LJCutTip4pCut",
     "LJCutTip4pLong",
     "LJExpand",
+    "LJPirani",
     "LJSoft",
     "LJTypeCoeff",
     "MieCut",

@@ -34,6 +34,7 @@ component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,
 component.optimizer.steepest-descent,optimization/steepest-descent,OpenMM,
 component.pair.coul-dsf,force-fields/damped-shifted-force-coulomb,LAMMPS,
 component.pair.lj-expand,force-fields/expanded-lennard-jones-lj-expand,LAMMPS,
+component.pair.lj-pirani,force-fields/improved-lennard-jones-lj-pirani,LAMMPS,--size 36 --threads 1
 component.pair.mie-cut,force-fields/mie-mie-cut,LAMMPS,
 component.pair.table,force-fields/linear-tabulated-pair-table-linear,LAMMPS,
 component.pair.tersoff,force-fields/tersoff,LAMMPS,
