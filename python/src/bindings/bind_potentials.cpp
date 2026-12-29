@@ -116,12 +116,12 @@ void bind_potentials(nb::module_& m)
              nb::arg("tol") = 1e-13, nb::arg("max_iter") = 50)
         .def_prop_ro("cutoff", &Ion::cutoff)
         .def_prop_ro(
-            "radius_changes", [](const Ion& p) { return to_vector_array(p.radius_changes()); },
+            "radius_changes", [](const Ion& p) { return to_vector_array(p.radius_changes()); }, nb::rv_policy::move,
             "Signed radius changes (bohr) in Frame order from the last successful solve.")
         .def_prop_ro(
             "shape_vectors",
             [](const Ion& p) { return to_matrix_array(p.shape_vectors(), p.radius_changes().size(), 3); },
-            "Dipolar extensions (bohr), shape (N, 3), from the last successful solve.");
+            nb::rv_policy::move, "Dipolar extensions (bohr), shape (N, 3), from the last successful solve.");
     nb::class_<cpu::PairZBL>(m, "PairZBL",
                              "Screened nuclear repulsion from atoms.atomic_number (1–118). Switch "
                              "from inner to outer in run length units.")
