@@ -109,6 +109,7 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     expect_provides("FixLangevin", cpu::md::FixLangevin{300.0, 300.0, 100.0, 1.0, 1}, false, true);
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
+    expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
     using namespace cpu::semiempirical;
     expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
     expect_provides("DFTB0", DFTB0{}, true, true);

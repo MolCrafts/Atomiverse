@@ -38,10 +38,14 @@ GaussThermostat = _cpp.GaussThermostat
 #: [energy^3 time^2/length^4])``. Pass it to ``GearPC(dt, thermostat)``.
 ConfigurationalThermostat = _cpp.ConfigurationalThermostat
 
+#: Deterministic whole-system temperature correction on completed steps.
+TempRescale = _cpp.TempRescale
+
 __all__ = [
     "CSVR",
     "ConfigurationalThermostat",
     "GaussThermostat",
     "Langevin",
     "NoseHoover",
+    "TempRescale",
 ]

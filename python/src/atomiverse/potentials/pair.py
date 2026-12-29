@@ -22,6 +22,12 @@ vanishes there on its own.
 
 from atomiverse._binding import _cpp
 
+#: DAIM short-range potential and its atomic-unit self, ligand and radial coefficients.
+AsphericalIon = _cpp.AsphericalIon
+DipolarShape = _cpp.DipolarShape
+IonLigand = _cpp.IonLigand
+IonRadial = _cpp.IonRadial
+
 #: One Lennard-Jones type-pair row — ``ATV::LJTypeCoeff(type_i, type_j,
 #: epsilon [energy], sigma [length], cutoff=None [length])``. Types are the frame's per-atom type values. An unset
 #: ``cutoff`` on a listed row is the style's global cutoff.
@@ -115,7 +121,7 @@ MieCut = _cpp.PairMieCut
 
 #: SDK 9–6 with explicit cross coefficients and optional energy shift.
 SDK = _cpp.PairSDK
-#: Linear energy and force over radius on a squared-distance grid.
+#: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
 
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
@@ -179,14 +185,18 @@ __all__ = [
     "SDK",
     "WCA",
     "ZBL",
+    "AsphericalIon",
     "Born",
     "Buck",
     "CoulCut",
     "CoulDSF",
     "CoulSoft",
     "CoulWolf",
+    "DipolarShape",
     "Dpd",
     "GaussianCoul",
+    "IonLigand",
+    "IonRadial",
     "LJCut",
     "LJCutCoulLong",
     "LJCutTip4pCut",
@@ -204,3 +214,5 @@ __all__ = [
 if hasattr(_cpp, "PairLJClass2CoulLong"):
     LJClass2CoulLong = _cpp.PairLJClass2CoulLong
     __all__.append("LJClass2CoulLong")
+    LJClass2Soft = _cpp.PairLJClass2Soft
+    __all__.append("LJClass2Soft")
