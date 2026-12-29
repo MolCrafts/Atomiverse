@@ -16,16 +16,22 @@ using ATV::cpu::semiempirical::internal::gfn2_spin;
 
 TEST(Gfn2Spin, Gfn2SpinContractsFullyAlignedValenceShells)
 {
-    // Moradi et al., arXiv:2405.05761, Eqs. (2)-(3). One electron
-    // per AO gives E_H = W_ss/2 and E_sp = (W_ss + 6 W_sp + 9 W_pp)/2.
+    // tblite 0.8.0 GFN2-xTB, isolated atoms at the origin, temperature 0,
+    // accuracy 0.0005, 250 iterations, SAD. H (charge 0, uhf 1) and C, N+,
+    // O2+, F3+ (uhf 4). Difference in Result.get("energy") [Eh] between
+    // spin-polarization scales 1 and 0. One aligned electron per AO fixes
+    // the density, so only W_ss/2 or (W_ss + 6 W_sp + 9 W_pp)/2 remains.
     constexpr std::array<double, 2> aligned{1., 3.};
     std::array<double, 2> b{};
     constexpr std::array<int, 5> z{1, 6, 7, 8, 9};
-    constexpr std::array<double, 5> expected{-0.0358125, -0.1923625, -0.2135625, -0.2314765, -0.2466735};
+    constexpr std::array<double, 5> expected{-0.035812500000000025, -0.1923625, -0.2135625000000001,
+                                             -0.23147650000000008, -0.2466735};
+    static_assert(std::size(kGfn2Elements) == z.size());
     for (std::size_t i = 0; i < z.size(); ++i)
     {
         const auto& atom = kGfn2Elements[i];
         ASSERT_EQ(atom.z, z[i]);
+        ASSERT_EQ(atom.n_shell, atom.z == 1 ? 1 : 2);
         const auto count = static_cast<std::size_t>(atom.n_shell);
         const double energy = gfn2_spin(atom, 1., std::span(aligned).first(count), std::span(b).first(count));
         EXPECT_NEAR(energy, expected[i], 1e-14) << "Z=" << atom.z;
@@ -51,7 +57,8 @@ TEST(Gfn2Spin, Gfn2SpinReturnsScaledDerivativeForOpposingShells)
 TEST(Gfn2Spin, Gfn2SpinRejectsUnsupportedElementOrShells)
 {
     auto atom = kGfn2Elements[1];
-    std::array<double, 2> m{}, b{};
+    const std::array<double, 2> m{};
+    std::array<double, 2> b{};
     EXPECT_THROW(gfn2_spin(atom, 1., std::span(m).first(1), b), std::invalid_argument);
     EXPECT_THROW(gfn2_spin(atom, 1., m, std::span(b).first(1)), std::invalid_argument);
     atom.l[1] = 2;
