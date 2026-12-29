@@ -116,6 +116,8 @@
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
+::: ATV::cpu::vib::Phonon::acoustic_sum_rule
+::: ATV::cpu::vib::Phonon::run_from_cartesian
 ::: ATV::cpu::vib::Thermochem::heat_capacities
 ::: ATV::cuda::Ewald2D
 ::: ATV::cuda::GbObc1
