@@ -2,6 +2,7 @@
 /// @brief Elemental AGNI force prediction from directional fingerprints.
 #pragma once
 
+#include <iosfwd>
 #include <map>
 #include <string>
 #include <vector>
@@ -31,11 +32,13 @@ class AGNI : public Potential, public NeighborConsumer
     void launch(const LaunchContext& ctx) override;
 
   private:
+    std::size_t read_header(std::istream& input, const std::string& element);
+    void read_training(std::istream& input, std::size_t count);
     template <bool Shifted>
     void evaluate(const LaunchContext& ctx);
     int species_{};
     int generation_{};
-    double cutoff_{}, bias_{}, kernel_scale_{}, radial_scale_{};
+    double cutoff_{}, bias_{}, kernel_scale_{}, radial_denominator_{};
     std::vector<double> eta_, normalization_, training_, weights_, scratch_;
 };
 } // namespace ATV::cpu

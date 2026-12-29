@@ -1,8 +1,8 @@
-# Many-body classical potentials (EAM, Stillinger–Weber, Tersoff)
+# Many-body classical potentials (EAM, Stillinger–Weber, Tersoff, AGNI)
 
 Classical force styles whose energy does not decompose into independent pairs:
 the analytic embedded-atom method (Sutton–Chen, a long-range Finnis–Sinclair
-form), Stillinger–Weber and the Tersoff bond-order potential. Derivations and
+form), Stillinger–Weber and the Tersoff bond-order potential. AGNI predicts forces directly. Derivations and
 exercises live in [Many-Body Potentials](../ch16-many-body-potentials.md);
 backend availability is the [force-field roadmap](../../roadmap/force-fields.md).
 
@@ -141,6 +141,78 @@ Use metal units only. Energy is in eV, forces in eV/Å and the extensive
 virial in eV follows xx, yy, zz, xy, xz, yz. The original form accepts
 m = 1 or 3 with positive d and D and positive n for radial records.
 Modified and ZBL variants require different equations.
+
+## Predict elemental AGNI forces
+
+Use `atv.potentials.AGNI(text, mapping)` with one fitted element and metal
+units. Each atom needs the mapped `atomic_number`. Register a neighbour list
+that covers `term.neighbor_cutoff` before skin. This illustrative two-row
+table gives opposite forces along the shortest periodic separation.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+text = """# UNITS: metal
+n_elements 1
+element Al
+interaction Al
+generation 1
+eta 0.125 0.6
+Rc 5
+n_train 2
+sigma 1
+b 0
+endVar
+0 0.5 0 0 1
+1 -0.5 0 0 -1
+"""
+term = atv.potentials.AGNI(text, {13: "Al"})
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20)
+atoms = molpy.Block()
+for key, values in zip("xyz", ([0.5, 18.0], [4.0, 4.0], [5.0, 5.0])):
+    atoms.insert(key, np.array(values))
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("atomic_number", np.full(2, 13, dtype=np.uint64))
+frame["atoms"] = atoms
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame["atoms"]["fx"])  # approximately [0.19721, -0.19721] eV/Å
+```
+
+For production, pass the contents of a fitted AGNI file. Each row after
+`endVar` contains an optional numeric index, one feature per `eta`, a
+training target and a weight. Prediction ignores the target and the
+training metadata `Rs`, `neighbors` and `lambda`. Untagged files use metal
+units. A declared `UNITS:` must specify `metal`.
+
+For displacement $d=x_i-x_j$ to a listed image and $0<r=|d|<R_c$,
+accumulate $V_{uk}=\sum_j (d_u/r)[1+\cos(\pi r/R_c)]\phi_k(r)/2$.
+Generation 1 uses $\phi_k=\exp(-\eta_k r^2)$ with the stored inverse
+squared lengths. Generation 2 uses radial centres in Å and a positive
+`gwidth` $g$ in Å, with
+$\phi_k=\exp[-(r-\eta_k)^2/(2g^2)]/(\eta_k^2 g\sqrt{2\pi})$.
+Each Cartesian component adds
+$F_{iu}=b+\sum_t\alpha_t\exp[-\lVert V_u-U_t\rVert^2/(2\sigma^2)]$.
+With $D$ features, $M$ neighbours and $T$ rows the fingerprint and fit cost
+$O((M+T)D)$ per centre, plus ordering the neighbours in bounded tiles.
+The three components share the training data and sum in file order.
+Large opposite weights can amplify roundoff in the input and sums.
+
+Local MD accepts the same term with `md.set_evaluator(term)` and a covering
+neighbour list. Supply masses, velocities and an integrator as usual.
+The fit adds forces only. It supplies no energy or virial, and even a
+centre without neighbours can receive a force. Net force, torque and
+energy conservation are not guaranteed. Avoid using the reported energy
+or stress of other terms as a total for this model.
+
+See [Botu and Ramprasad (2015)](https://doi.org/10.1103/PhysRevB.92.094306)
+and [Tran et al. (2019)](https://doi.org/10.1021/acs.jpcc.9b04207).
 
 ## eam_cu — EAM copper: lattice constant and cohesive energy {#eam_cu}
 

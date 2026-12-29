@@ -140,3 +140,4 @@ stack, which reduces the total only.
 | SDK 9-6 (lj/spica lj9_6) | ✓ | ○ | Explicit 9–6 pair tables, energy shifts and special weights in local MD and Evaluate. No other nonbonded powers. See SDK angle for bonded repulsion. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/sdk-pair) |
 | SDK angle (SPICA) | ✓ | ○ | Local MD and Evaluate with typed 9–6, 12–4, 12–5 and 12–6 endpoint repulsion and a global repscale switch. [evidence](../../tests/cpu/potentials/test_angle_sdk.cpp) |
 | ML potentials (ANI, MACE, DeepMD, …) | ○ | ○ | Entire catalogue ○ |
+| Elemental AGNI force prediction | ✓ | ○ | Generation 1 and 2 models in metal units through Evaluate and local MD. Forces only. [evidence](../../python/tests/test_agni.py) |

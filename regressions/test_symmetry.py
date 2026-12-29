@@ -1,7 +1,7 @@
 """Moving or turning a system, or renaming equal atoms, changes no physics."""
 
 import numpy as np
-from catalog import FORCE, SYMMETRY, claiming
+from catalog import FORCE, FORCE_SYMMETRY, SYMMETRY, claiming
 
 
 def _rotation():
@@ -37,3 +37,20 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
         check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
         turn = _rotation()
         same(method(system.rotated(turn), FORCE), start.forces @ turn.T, "rotation")
+
+
+@claiming(FORCE_SYMMETRY)
+def test_predicted_forces_follow_translation_and_exchange(method, check):
+    """Independent Cartesian force fits need neither an energy nor a vanishing resultant."""
+
+    def forces(system):
+        frame = system.frame()
+        method.solve(frame, {FORCE})
+        return np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+
+    system = method.system()
+    start = forces(system)
+    check("translation", abs(forces(system.moved([0.37, -0.21, 0.53])) - start), 1e-12, "eV/A")
+    last = len(start) - 1
+    start[[0, last]] = start[[last, 0]]
+    check("exchange", abs(forces(system.swapped(0, last)) - start), 1e-12, "eV/A")

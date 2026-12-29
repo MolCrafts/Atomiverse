@@ -54,4 +54,44 @@ TEST(AGNI, LaunchAddsOnlyThePeriodicCentreForce)
     }
     term.destroy({ctx, f});
 }
+
+TEST(AGNI, ConstructorRejectsMalformedHeadersAndRows)
+{
+    EXPECT_THROW(AGNI(model, {}), std::invalid_argument);
+    EXPECT_THROW(AGNI(model, {{13, "Al"}, {14, "Si"}}), std::invalid_argument);
+    EXPECT_THROW(AGNI(model, {{0, "Al"}}), std::invalid_argument);
+    EXPECT_THROW(AGNI(model, {{13, "Si"}}), std::invalid_argument);
+    EXPECT_THROW(AGNI("# UNITS: real\n" + model, {{13, "Al"}}), std::invalid_argument);
+    EXPECT_THROW(AGNI(model + "3 0 0 0 0\n", {{13, "Al"}}), std::invalid_argument);
+    const std::pair<std::string, std::string> invalid[] = {{"generation 1", "generation 0"},
+                                                           {"generation 1", "generation 2"},
+                                                           {"n_elements 1", "n_elements 2"},
+                                                           {"interaction Al", "interaction Cu"},
+                                                           {"Rc 5", "Rc 0"},
+                                                           {"eta 0.125 0.6", "eta -1 0.6"},
+                                                           {"sigma 1", "sigma nan"},
+                                                           {"sigma 1", "sigma 0"},
+                                                           {"b 0", "b 0\nb 1"},
+                                                           {"b 0", ""},
+                                                           {"n_train 3", "n_train 4"},
+                                                           {"n_train 3", "n_train -1"},
+                                                           {"endVar", ""},
+                                                           {"2 0 0 0 0", "0 0 0"},
+                                                           {"1 -0.5 0 0 -1", "1 -0.5 0 0 inf"}};
+    for (const auto& [key, value] : invalid)
+    {
+        auto text = model;
+        text.replace(text.find(key), key.size(), value);
+        EXPECT_THROW(AGNI(text, {{13, "Al"}}), std::invalid_argument) << key;
+    }
+}
+
+TEST(AGNI, ProvidesForceWithoutEnergy)
+{
+    const AGNI term("# UNITS: metal\n" + model, {{13, "Al"}});
+    EXPECT_TRUE(term.provides_force());
+    EXPECT_FALSE(term.provides_energy());
+    EXPECT_EQ(term.neighbor_list_mode(), cpu::NeighborListMode::Full);
+    EXPECT_DOUBLE_EQ(term.neighbor_cutoff(), 5);
+}
 } // namespace
