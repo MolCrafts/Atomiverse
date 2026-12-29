@@ -27,6 +27,7 @@
 #include "python_cg.h"
 #include "units_binding.h"
 
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -145,7 +146,7 @@ struct MinimizeHandle
     cpu::minimizer::Minimize driver;
     std::vector<MinimizeComponentEntry> mirror;
     MinimizeCriterionParams convergence{};
-    bool user_criterion = false;
+    int user_criteria = 0;
 #ifdef ATV_HAS_PATH
     bool following = false;
     bool saddle = false;
@@ -154,7 +155,7 @@ struct MinimizeHandle
     void require_saddle_slot() const
     {
         require_configurable_("saddle");
-        if (!local_optimizer.empty() || !mirror.empty() || !unmirrored.empty() || user_criterion)
+        if (!local_optimizer.empty() || !mirror.empty() || !unmirrored.empty() || user_criteria != 0)
         {
             throw std::invalid_argument("EigenvectorFollowing uses its own set_evaluator and "
                                         "SaddleConverged only");
@@ -368,7 +369,7 @@ struct MinimizeHandle
         require_configurable_("add_criterion");
         cpu::task::internal::add_minimize_criterion(driver, c);
         convergence = c;
-        user_criterion = true;
+        ++user_criteria;
     }
 
     /// @brief Refuse an MPI-launcher dispatch this handle cannot mirror.
@@ -477,7 +478,19 @@ struct MinimizeHandle
 #ifdef ATV_HAS_MPI
         require_wire_representable_();
         // TaskSpec always carries a convergence policy (defaults if unset).
-        const MinimizeCriterionParams conv = user_criterion ? convergence : MinimizeCriterionParams{};
+        if (user_criteria > 1)
+            throw std::invalid_argument("Minimize launcher carries only one explicit criterion");
+        MinimizeCriterionParams conv = convergence;
+        if (user_criteria == 0)
+        {
+            for (const auto& entry : mirror)
+            {
+                const auto* ortho = std::get_if<cpu::task::AnisotropicCellRelaxParams>(&entry.params);
+                if (std::holds_alternative<cpu::task::TriclinicCellRelaxParams>(entry.params) ||
+                    (ortho && std::holds_alternative<cpu::StressTarget::Diagonal>(ortho->target)))
+                    conv = cpu::task::StressConvergedParams{};
+            }
+        }
         const cpu::task::TaskSpec spec{
             cpu::task::MinimizeTask{mirror, static_cast<std::int64_t>(max_iter), conv, driver.units().style}};
         auto frame = borrow_molpy_frame(frame_obj);
@@ -779,16 +792,24 @@ void bind_minimizer(nb::module_& m)
         "stress components W_dd / V, so the cell changes shape as well as "
         "volume. The tilt factors stay put — shear is TriclinicCellRelax. The "
         "initial virial and stress source follow IsotropicCellRelax.\n\n"
-        "The per-axis mask constrains the cell: a False axis is never scaled "
-        "and never enters the residual. Mask the same axes on a "
-        "StressConverged criterion, or a constrained direction's reaction "
-        "stress blocks convergence forever.")
+        "Use target=(xx, yy, zz) in run pressure units for independent "
+        "normal pressures. None freezes an edge. StressConverged follows "
+        "these components automatically. With scalar P_target, relax_x, "
+        "relax_y and relax_z are independent of the criterion mask.")
+        .def(
+            "__init__",
+            [](cpu::task::AnisotropicCellRelaxParams* p, cpu::StressTarget::Diagonal target, double alpha0,
+               double max_scale, std::optional<double> bulk_mod) {
+                new (p) cpu::task::AnisotropicCellRelaxParams{target, alpha0, max_scale, bulk_mod};
+            },
+            nb::kw_only(), nb::arg("target"), nb::arg("alpha0") = 0.05, nb::arg("max_scale") = 0.05,
+            nb::arg("bulk_mod") = nb::none())
         .def(
             "__init__",
             [](cpu::task::AnisotropicCellRelaxParams* p, double P_target, double alpha0, double max_scale,
                std::optional<double> bulk_mod, bool relax_x, bool relax_y, bool relax_z) {
-                new (p) cpu::task::AnisotropicCellRelaxParams{P_target, alpha0,  max_scale, bulk_mod,
-                                                              relax_x,  relax_y, relax_z};
+                new (p) cpu::task::AnisotropicCellRelaxParams{
+                    cpu::task::UniformStress{P_target, {relax_x, relax_y, relax_z}}, alpha0, max_scale, bulk_mod};
             },
             nb::arg("P_target") = 0.0, nb::arg("alpha0") = 0.05, nb::arg("max_scale") = 0.05,
             nb::arg("bulk_mod") = nb::none(), nb::arg("relax_x") = true, nb::arg("relax_y") = true,
@@ -800,31 +821,22 @@ void bind_minimizer(nb::module_& m)
             "freezes "
             "that box edge).");
 
-    nb::class_<cpu::task::TriclinicCellRelaxParams>(
-        m, "TriclinicCellRelax",
-        "Full-cell (shearable) stress-driven relaxation optimizer.\n\n"
-        "A strain tensor eps proportional to the stress is formed from the "
-        "WHOLE virial, off-diagonals included (eps_ab = alpha0 W_ab / "
-        "(bulk_mod V), the off-diagonals halved), and the cell matrix h is "
-        "updated as h <- (I + eps) h with the atoms mapped affinely. Strain "
-        "is the dimensionless relative deformation of the cell, so the cap is "
-        "max_strain rather than the cubic relaxers' max_scale: the capped "
-        "quantity is a strain component, not a length ratio. Step mechanics, "
-        "including the initial virial evaluation, follow "
-        "IsotropicCellRelax.\n\n"
-        "There is no P_target — this relaxer drives the cell towards ZERO "
-        "stress (the 0 K geometry), so its matching criterion is "
-        "StressConverged.")
+    nb::class_<cpu::task::TriclinicCellRelaxParams>(m, "TriclinicCellRelax",
+                                                    "Full-cell (shearable) stress-driven relaxation optimizer.\n\n"
+                                                    "Set target=(xx, yy, zz, xy, xz, yz) in run pressure units. "
+                                                    "All six default to zero. None freezes that strain component. "
+                                                    "Apply (I + eps) to the cell and sites, with eps = alpha0 times "
+                                                    "the selected pressure errors divided by bulk_mod. Halve shear "
+                                                    "before clipping at max_strain. StressConverged checks the full "
+                                                    "selected errors after the force refresh.")
         .def(
             "__init__",
-            [](cpu::task::TriclinicCellRelaxParams* p, double alpha0, double max_strain,
-               std::optional<double> bulk_mod) {
-                new (p) cpu::task::TriclinicCellRelaxParams{alpha0, max_strain, bulk_mod};
+            [](cpu::task::TriclinicCellRelaxParams* p, double alpha0, double max_strain, std::optional<double> bulk_mod,
+               cpu::StressTarget::Components target) {
+                new (p) cpu::task::TriclinicCellRelaxParams{alpha0, max_strain, bulk_mod, target};
             },
-            nb::arg("alpha0") = 0.02, nb::arg("max_strain") = 0.05, nb::arg("bulk_mod") = nb::none(),
-            "Construct with the strain gain alpha0, the per-step cap "
-            "max_strain on |eps_ab|, and the soft modulus bulk_mod [pressure] "
-            "dividing the step.");
+            nb::arg("alpha0") = 0.02, nb::arg("max_strain") = 0.05, nb::arg("bulk_mod") = nb::none(), nb::kw_only(),
+            nb::arg("target") = cpu::StressTarget{}.values());
 
     nb::class_<cpu::task::JointIsotropicRelaxParams>(
         m, "JointIsotropicRelax",
@@ -886,8 +898,7 @@ void bind_minimizer(nb::module_& m)
         "(3V) [pressure] from the box volume V and declares convergence once "
         "|P - P_target| falls below ptol.\n\n"
         "StressConverged reads the identical entry and divides by the "
-        "identical volume; it differs only in judging each diagonal component "
-        "on its own — with an axis mask — instead of their mean.")
+        "identical volume and checks each selected component separately.")
         .def(
             "__init__",
             [](cpu::task::PressureConvergedParams* p, double P_target, std::optional<double> ptol) {
@@ -901,36 +912,37 @@ void bind_minimizer(nb::module_& m)
             "on it. None (default) is 1e-5 eV/A^3 in the run's style "
             "(16.0 bar in metal, 15.8 atm in real; 1e-5 in lj).");
 
-    nb::class_<cpu::task::StressConvergedParams>(
-        m, "StressConverged",
-        "Per-axis diagonal-stress stop policy for a variable-cell run.\n\n"
-        "Same input as PressureConverged — the extensive Voigt virial W "
-        "[energy] on the frame's 'stress' entry — divided by the same cell "
-        "volume V, but judged per axis: it compares the intensive stress "
-        "sigma_dd = W_dd / V [pressure] of every UNMASKED axis d against "
-        "sigma_target and converges once the largest of those deviations falls "
-        "below stol.\n\n"
-        "Pair the mask with AnisotropicCellRelax's relax_x / relax_y / "
-        "relax_z: mask the same axes on both and a constrained direction's "
-        "reaction stress — the stress a frozen axis pushes back with, which no "
-        "cell step is driving to the target — cannot block convergence.\n\n"
-        "Masking every axis, or a non-positive stol, makes add_criterion "
-        "raise ValueError (the C++ criterion is constructed there, so its "
-        "invariants fire at the call site) — a criterion that judges nothing "
-        "would declare victory on iteration zero.")
+    nb::class_<cpu::task::StressConvergedParams>(m, "StressConverged",
+                                                 "Require max(abs(pressure - target)) < stol on selected components. "
+                                                 "StressConverged(stol=...) inherits the cell's component targets "
+                                                 "or checks zero normal pressures when there are none. "
+                                                 "An explicit target (xx, yy, zz, xy, xz, yz, with None for inactive "
+                                                 "entries) must match the optimizer's component selection and values. "
+                                                 "Setting sigma_target or any of check_x, check_y, check_z selects "
+                                                 "only normal pressures, so even sigma_target=0 or check_x=True "
+                                                 "conflicts with active shears. With scalar AnisotropicCellRelax "
+                                                 "the check mask is independent. All pressures use run units. "
+                                                 "Default stol is 1e-4 eV/A^3 in the run style.")
         .def(
             "__init__",
-            [](cpu::task::StressConvergedParams* p, double sigma_target, std::optional<double> stol, bool check_x,
-               bool check_y, bool check_z) {
-                new (p) cpu::task::StressConvergedParams{sigma_target, style_default(stol), check_x, check_y, check_z};
+            [](cpu::task::StressConvergedParams* p, cpu::StressTarget::Components target, std::optional<double> stol) {
+                new (p) cpu::task::StressConvergedParams{target, style_default(stol)};
             },
-            nb::arg("sigma_target") = 0.0, nb::arg("stol") = nb::none(), nb::arg("check_x") = true,
-            nb::arg("check_y") = true, nb::arg("check_z") = true,
-            "Construct with the target diagonal stress sigma_target [pressure] "
-            "(0 is a relaxed cell), the absolute tolerance stol [pressure] "
-            "(must be > 0; None, the default, is 1e-4 eV/A^3 in the run's "
-            "style: 160 bar in metal, 158 atm in real, 1e-4 in lj) and the "
-            "check_x / check_y / check_z axis mask.");
+            nb::kw_only(), nb::arg("target"), nb::arg("stol") = nb::none())
+        .def(
+            "__init__",
+            [](cpu::task::StressConvergedParams* p, std::optional<double> sigma_target, std::optional<double> stol,
+               std::optional<bool> check_x, std::optional<bool> check_y, std::optional<bool> check_z) {
+                new (p) cpu::task::StressConvergedParams{std::monostate{}, style_default(stol)};
+                if (sigma_target || check_x || check_y || check_z)
+                {
+                    p->target = cpu::task::UniformStress{
+                        sigma_target.value_or(0),
+                        {check_x.value_or(true), check_y.value_or(true), check_z.value_or(true)}};
+                }
+            },
+            nb::arg("sigma_target") = nb::none(), nb::arg("stol") = nb::none(), nb::arg("check_x") = nb::none(),
+            nb::arg("check_y") = nb::none(), nb::arg("check_z") = nb::none());
 
     nb::class_<TaskResult>(m, "MinimizeResult", "Loop-control result; state is written to Frame.")
         .def_ro("iterations", &TaskResult::iterations, "Iterations actually executed [count], at most max_iter.")
@@ -954,8 +966,8 @@ void bind_minimizer(nb::module_& m)
         minimize, [](MinimizeHandle& h) -> cpu::minimizer::Minimize& { return h.driver; },
         [](const MinimizeHandle& h, const char* s) { h.require_configurable_(s); });
     minimize
-        .def(nb::init<>(), "Default construct; ForceConverged is auto-installed at build "
-                           "unless add_criterion is called.")
+        .def(nb::init<>(), "Component pressure targets require StressConverged. "
+                           "Other optimizers default to ForceConverged.")
 #ifdef ATV_HAS_PATH
         .def(
             "set_optimizer",
@@ -1078,9 +1090,7 @@ void bind_minimizer(nb::module_& m)
             [](MinimizeHandle& self, const cpu::task::StressConvergedParams& c) {
                 self.add_criterion(MinimizeCriterionParams{c});
             },
-            nb::arg("criterion"),
-            "Attach the per-axis diagonal-stress stop policy (replaces the "
-            "build default).")
+            nb::arg("criterion"), "Check the selected normal and shear pressures against their targets.")
         .def(
             "on",
             [](MinimizeHandle& self, minimizer::Phase phase) {

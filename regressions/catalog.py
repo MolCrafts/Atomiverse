@@ -32,6 +32,7 @@ from systems import (
     phosphine_sulfide,
     point_dipoles,
     polar_water,
+    rigid_waters,
     salt,
     salt_film,
     silicon,
@@ -1468,6 +1469,18 @@ def switching_work(frame, _want):
     frame.meta["energy"] = result.total_work
 
 
+def _cell_pressure(target):
+    def solve(frame, want):
+        driver = atv.minimizer.Minimize(device="cpu", units="metal")
+        cell = atv.minimizer.TriclinicCellRelax if len(target) == 6 else atv.minimizer.AnisotropicCellRelax
+        driver.set_optimizer(cell(target=target, alpha0=0.2))
+        driver.set_evaluator(atv.potentials.bond.Harmonic([0, 2], [0, 1.05]))
+        driver.add_criterion(atv.minimizer.StressConverged(stol=1e-12))
+        assert driver.run(frame, 3).iterations == 3
+
+    return solve
+
+
 def _sdk_mixture():
     system = argon()
     return replace(system, types=np.arange(len(system.numbers)) % 3)
@@ -1591,6 +1604,8 @@ POLARIZABILITIES = [Polarizability("uhf-polarizability", water, _cation_response
 
 # fmt: off
 METHODS = [
+    Method("anisotropic-targets", lambda: rigid_waters(side=2), _cell_pressure((100, -50, None)), frozenset({SYMMETRY}), ("ATV_BUILD_MINIMIZER",)),
+    Method("triclinic-stress-target", lambda: rigid_waters(side=2), _cell_pressure((100, -50, 20, None, 35, -70)), frozenset({SYMMETRY}), ("ATV_BUILD_MINIMIZER",)),
     Method("phonon-harmonic-thermodynamics", lambda: argon(1), energy_only(_phonon_free_energy), frozenset({SIZE}), ("ATV_BUILD_VIB",)),
     Method("fixed-axes", chain, _relax_free_axes, frozenset({FORCE}), ("ATV_BUILD_MINIMIZER",)),
     Method("dimer", lambda: System(
