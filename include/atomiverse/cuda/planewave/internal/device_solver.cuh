@@ -61,9 +61,9 @@ struct FermiState
 // No allocation or host transfer; device_norms is 2*bands scalars.
 struct FinalBandDestination
 {
-    int ng, bands;
-    cufftDoubleComplex *coefficients, *residual_work;
-    double* device_norms;
+    int ng = 0, bands = 0;
+    cufftDoubleComplex *coefficients = nullptr, *residual_work = nullptr;
+    double* device_norms = nullptr;
     int expected_k = 0;
 };
 struct FinalBandStatus
