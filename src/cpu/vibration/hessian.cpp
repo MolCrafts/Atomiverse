@@ -68,6 +68,8 @@ void Hessian::wire_full_chain_(HessianWorkspace* ws, double temperature, double 
     this->bind_defaults(MassWeighting{ws});
     this->bind_defaults(HessianDiagonalizer{ws});
     this->bind_defaults(Thermochem{ws, temperature, pressure, multiplicity, symmetry_number});
+    // Both analysis paths publish this result, even when the thermochemistry pass is skipped.
+    last_result_.temperature = temperature;
     this->bind_defaults(FrequencyReport{ws, frequency_tsv});
     this->bind_defaults(NormalModeWriter{ws, mode_xyz_prefix});
 }

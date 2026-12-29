@@ -110,7 +110,8 @@ void bind_cartesian_modes(nb::class_<Handle>& cls)
             "Return a HessianResult from a finite symmetric float64 [3N,3N] "
             "Cartesian matrix in eV/Å² (xyz per atom). Masses come from "
             "atomic_number. No evaluator or force plan is needed. "
-            "Thermochemistry is skipped and its fields are zero placeholders.");
+            "Energy and entropy fields are zero placeholders. Read cv_tot and cp_tot "
+            "for heat capacities at the configured positive temperature.");
 }
 
 template <class Bond, class Angle, class Coul, class Handle>

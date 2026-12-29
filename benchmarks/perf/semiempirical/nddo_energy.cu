@@ -3,13 +3,13 @@
 ///        the distorted water clusters of nddo_water.h (AM1, RM1; --size
 ///        waters, default 16; FP64, one host thread).
 ///
-/// semiempirical.nddo-energy.cold (warm_e2e): each sample constructs a fresh
+/// semiempirical.nddo-energy-cold-cuda (warm_e2e): each sample constructs a fresh
 /// CUDA method and calls run(): device solve plus host publication of E and
 /// q. CUDA context start-up is outside every sample.
-/// semiempirical.nddo-energy.warm (steady_loop): one method, kWarmCalls
+/// semiempirical.nddo-energy-warm-cuda (steady_loop): one method, kWarmCalls
 /// untimed calls per --warmup, then --steps calls per sample (accepted
 /// density reused).
-/// semiempirical.nddo-energy.resident (steady_loop): a benchmark-only
+/// semiempirical.nddo-energy-resident-cuda (steady_loop): a benchmark-only
 /// Evaluate author component keeps the method mounted on one device Frame
 /// and requests energy without forces or stress; a sample is --steps
 /// complete mounted steps. E and q are downloaded after the samples.
@@ -86,7 +86,7 @@ void check_all(Session& s, const nddo_water::Result& r, const cpu::Frame& frame,
         check_pin_energy(s, r, method);
 }
 
-ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cold",
+ATV_PERF_CASE(s, {"semiempirical.nddo-energy-cold-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "CUDA NDDO run() (energy, charges): fresh method per call",
@@ -122,7 +122,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cold",
     });
 }
 
-ATV_PERF_CASE(s, {"semiempirical.nddo-energy.warm",
+ATV_PERF_CASE(s, {"semiempirical.nddo-energy-warm-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
                   "CUDA NDDO run() (energy, charges): one reused method",
@@ -154,7 +154,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.warm",
 }
 
 /// Selects the energy/charge boundary: the default Evaluate also requests
-/// forces, whose cost belongs to semiempirical.nddo-forces.resident.
+/// forces, whose cost belongs to semiempirical.nddo-forces-resident-cuda.
 class EnergyIntent final : public cuda::Component
 {
   public:
@@ -207,7 +207,7 @@ class ResidentEvaluate final : public cuda::Evaluate
     }
 };
 
-ATV_PERF_CASE(s, {"semiempirical.nddo-energy.resident",
+ATV_PERF_CASE(s, {"semiempirical.nddo-energy-resident-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
                   "CUDA NDDO energy in a resident Evaluate loop",

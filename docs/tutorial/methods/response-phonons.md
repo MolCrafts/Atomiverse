@@ -68,7 +68,7 @@ print(path.compute(modes, unit).frequencies_cm)
 ```
 
 Configure the driver before the first run. Repeats default to one on each
-axis. The Python force source is `LJCut` (ε in eV, σ and cutoff in Å).
+axis. The chain uses `LJCut` (ε in eV, σ and cutoff in Å).
 Mass weighting uses IUPAC-2013 masses from `atomic_number` (Z = 1–18).
 The input frame stays unchanged. Pass the same unit cell and atom order to
 `compute` each time you reuse the force constants.
@@ -135,6 +135,54 @@ result.acoustic_sum_rule)` to select the same behavior.
 The archived Si cases and the analytic chain derivation are in
 [`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).
 
+### Diamond silicon in Python
+
+The eight sites below form a conventional cubic cell. The edge places the
+nearest neighbours at the minimum of the Stillinger–Weber pair energy.
+A common shift keeps the ±0.001 Å displacements away from the box faces.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+a = 5.430949778405214
+fcc = np.array([[0, 0, 0], [0, 2, 2], [2, 0, 2], [2, 2, 0]])
+xyz = a * (np.vstack([fcc, fcc + 1]) / 4 + 0.125)
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box.cube(a)
+atoms = molpy.Block()
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+atoms.insert("tag", np.arange(1, 9, dtype=np.int32))
+atoms.insert("atomic_number", np.full(8, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(8, 28.085))
+unit["atoms"] = atoms
+
+sw = atv.potentials.StillingerWeber("Si")
+driver = atv.vibration.Phonon(2, 2, 2)
+driver.set_evaluator(sw)
+driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3))
+result = driver.run(unit)
+path = atv.vibration.PhononDispersion()
+path.set_qfrac([[0, 0, 0], [0.5, 0, 0], [0.5, 0.5, 0.5]])
+bands = path.compute(result, unit)
+print(result.hessian.shape, bands.frequencies_cm[:, -1])
+```
+
+The interaction cutoff is 3.77118 Å. The 0.3 Å skin is additional, and
+the list is checked at every displacement. Use `threebody=False` only to
+study the pair term alone. Phonon masses come from atomic numbers 1–18,
+giving Si 28.085 u and excluding GaN.
+
+The 64-atom Hessian has shape `(192, 192)`. Each fractional q point in
+the conventional reciprocal basis has 24 branches. The highest Γ mode
+is about 594.84 cm⁻¹. The three translations can have small residual
+frequencies because no acoustic sum rule is imposed. Increase the repeats
+to check convergence between grid points. The archived calculation below
+used a rounded cell edge and supplied the entire supercell to the driver.
+
 ## Common setup
 
 ### Force constants and dynamical matrix
@@ -168,7 +216,7 @@ Forces on Frame remain eV/Å during the FD loop.
 | `cpu::vib::PhononDispersion` | Fourier of supercell Φ → \(\omega(\mathbf{q})\) on unit cell | crystal **q-path** |
 | `cpu::pw::DfptPhonon` | analytic DFPT dynamical matrix at **q = 0** (PW LSDA) | Γ DFPT |
 
-### Stillinger–Weber diamond Si twin
+### Archived Stillinger–Weber diamond Si twin
 
 | Setting | Value |
 | ------- | ----- |
