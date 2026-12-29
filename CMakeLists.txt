@@ -561,6 +561,7 @@ endif()
 if(ATV_BUILD_FEM)
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/finite_element/brick_mesh.cpp
         src/cpu/finite_element/element.cpp
         src/cpu/finite_element/euler_bernoulli_beam.cpp
         src/cpu/finite_element/internal/enhanced_strain.cpp

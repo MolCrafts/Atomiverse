@@ -1018,6 +1018,45 @@ def _thin_shell(frame, want):
             frame["atoms"].insert("f" + k, column.copy())
 
 
+def _brick_mesh(frame, want):
+    """Uniform axial traction q on a clamped prism at zero Poisson ratio."""
+    q = float(frame["atoms"]["x"][1] - frame["atoms"]["x"][0])
+    length, width, height, young = 3.0, 2.0, 1.0, 100.0
+    area = width * height
+    # Uniform strain q/E minimizes the potential for every q.
+    frame.meta["energy"] = -(q**2) * area * length / (2 * young)
+    if FORCE not in want:
+        return
+
+    fem = atv.finite_element
+    element = fem.QuadraticHexahedron()
+    counts = (3, 2, 2)
+    fem.add_brick_mesh(frame, element, counts, (0, 0, 0), (length, width, height))
+    nodes = frame["nodes"]
+    x = nodes["x"]
+    rows = frame["elements"]["nodes"]
+    p = np.zeros_like(x)
+    face_area = area / (counts[1] * counts[2])
+    for face in element.faces():
+        end = np.all(x[rows[:, [node for node, _ in face]]] == length, axis=1)
+        for node, share in face:
+            np.add.at(p, rows[end, node], face_area * share)
+    for axis in "xyz":
+        nodes["u" + axis] = np.zeros_like(x)
+        nodes[f"u{axis}_held"] = (x == 0).astype(np.int32)
+        nodes[f"u{axis}_load"] = q * p if axis == "x" else np.zeros_like(x)
+    problem = fem.StaticProblem(tol=1e-10)
+    problem.set_element(element)
+    problem.set_weak_form(fem.Elasticity(young, 0))
+    problem.set_linear_solver(fem.BandCholesky())
+    problem.run(frame)
+    # At equilibrium -dΠ/dq = pᵀu, including the negative corner shares.
+    work = float(p @ frame["nodes"]["ux"])
+    frame["atoms"].insert("fx", np.array([-work, work, 0.0]))
+    frame["atoms"].insert("fy", np.zeros(3))
+    frame["atoms"].insert("fz", np.zeros(3))
+
+
 def _euler_bernoulli_beam(frame, want):
     """A clamped beam driven by a tip moment M linear in the atomic y coordinates."""
     weights = np.array([1.0, -2.0, 1.0])
@@ -1676,6 +1715,7 @@ METHODS = [
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("continuum-static", three_atoms, _continuum_static, frozenset({FORCE}), ("ATV_BUILD_FEM", "ATV_BUILD_MD")),
     Method("tet4-nodal", three_atoms, _tet4_nodal, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
+    Method("brick-mesh", three_atoms, _brick_mesh, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("sparse-cholesky", three_atoms, lambda frame, want: _enhanced_hex8(frame, want, atv.finite_element.SparseCholesky()), frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("euler-bernoulli-beam", three_atoms, _euler_bernoulli_beam, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
