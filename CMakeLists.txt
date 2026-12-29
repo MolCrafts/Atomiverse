@@ -1141,6 +1141,7 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/collocate.cpp
             src/cpu/gpw/internal/multigrid.cpp
             src/cpu/gpw/internal/xc_grid.cpp
+            src/cpu/gpw/internal/gapw_xc.cpp
             src/cpu/gpw/internal/one_electron.cpp
         # The propagators of GPWEvaluator (cpu/electronic/) and the D3 engine
         # are in the always-on and HF source lists.
