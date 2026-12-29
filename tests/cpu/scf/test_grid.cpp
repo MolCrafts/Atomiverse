@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 
@@ -38,6 +39,12 @@ double integrate_radial(const MolecularGrid& grid, F f)
 }
 
 } // namespace
+
+TEST(MolecularGrid, ConstructorRejectsUnsupportedLebedevCount)
+{
+    native::Atom h = {1, {0.0, 0.0, 0.0}};
+    EXPECT_THROW(MolecularGrid(&h, 1, GridLevel::SG0, 1, 974), std::invalid_argument);
+}
 
 TEST(MolecularGrid, ConstructorIntegratesDegree64AngularMoment)
 {

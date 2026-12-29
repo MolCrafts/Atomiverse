@@ -80,6 +80,9 @@ if extension_available() and hasattr(_cpp, "RKS"):
             mf.set_grid(0, 770)
         mf.set_grid("Fine")
         assert mf.grid == "Fine"
+        with pytest.raises(ValueError, match=r"Lebedev.*974"):
+            mf.set_grid(75, 974)
+        assert (mf.grid, mf.n_radial, mf.n_angular) == ("Fine", 99, 1454)
 
     @pytest.mark.parametrize("name", ["WB97X-D", "WB97X-V", "WB97X-D3"])
     def test_wb97x_variants_rejected(name):

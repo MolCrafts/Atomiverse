@@ -1739,8 +1739,10 @@ print(mf.calc_forces(frame))  # eV/Å, including grid response
 For closed-shell water, use `atv.scf.RKS("def2-SVP", xc="WB97X")`
 with the water frame. To check the angular convergence of forces, use
 `mf.set_grid(99, 1454)` for an unpruned SG0 grid with 99 radial shells
-and 1454 Lebedev points per shell. Read the requested SG0 counts with
-`mf.n_radial` and `mf.n_angular`.
+and 1454 Lebedev points per shell. Choose at least one radial shell and
+an angular count of 6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590,
+770 or 1454. Other counts raise `ValueError` and leave the previous grid
+unchanged. Read the SG0 counts with `mf.n_radial` and `mf.n_angular`.
 
 The point call
 `atv.xc.evaluate_xc("WB97X", 0.7, 0.12, 0.14, -0.02, 0.059)` gives

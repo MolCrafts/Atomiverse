@@ -141,11 +141,6 @@ double bragg_slater_radius(int Z)
     return radii[Z];
 }
 
-// ── Lebedev angular quadrature ──────────────────────────────────────────
-//
-// All angular grids come from the tabulated Lebedev-Laikov data in
-// lebedev_data.h. See the `MolecularGrid` constructor below for the dispatch.
-
 namespace
 {
 
@@ -446,80 +441,6 @@ constexpr auto kLebedev1454 = [] {
 }();
 static_assert(kLebedev1454.back().w > 0);
 
-// ── Angular-order dispatch ──────────────────────────────────────────────
-//
-// Resolve a requested Lebedev order to the tabulated grid pointer and its
-// point count. Recognizes {6, 38, 50, 86, 110, 194, 266, 302, 350, 434,
-// 590, 770, 1454}; non-tabulated values round DOWN to the next supported order.
-void resolve_lebedev_grid(int order, const lebedev::Point*& pts, int& n_pts)
-{
-    if (order >= 1454)
-    {
-        pts = kLebedev1454.data();
-        n_pts = 1454;
-    }
-    else if (order >= 770)
-    {
-        pts = lebedev::grid_770;
-        n_pts = lebedev::n_770;
-    }
-    else if (order >= 590)
-    {
-        pts = lebedev::grid_590;
-        n_pts = lebedev::n_590;
-    }
-    else if (order >= 434)
-    {
-        pts = lebedev::grid_434;
-        n_pts = lebedev::n_434;
-    }
-    else if (order >= 350)
-    {
-        pts = lebedev::grid_350;
-        n_pts = lebedev::n_350;
-    }
-    else if (order >= 302)
-    {
-        pts = lebedev::grid_302;
-        n_pts = lebedev::n_302;
-    }
-    else if (order >= 266)
-    {
-        pts = lebedev::grid_266;
-        n_pts = lebedev::n_266;
-    }
-    else if (order >= 194)
-    {
-        pts = lebedev::grid_194;
-        n_pts = lebedev::n_194;
-    }
-    else if (order >= 110)
-    {
-        pts = lebedev::grid_110;
-        n_pts = lebedev::n_110;
-    }
-    else if (order >= 86)
-    {
-        pts = lebedev::grid_86;
-        n_pts = lebedev::n_86;
-    }
-    else if (order >= 50)
-    {
-        pts = lebedev::grid_50;
-        n_pts = lebedev::n_50;
-    }
-    else if (order >= 38)
-    {
-        pts = lebedev::grid_38;
-        n_pts = lebedev::n_38;
-    }
-    else
-    {
-        pts = lebedev::grid_6;
-        n_pts = lebedev::n_6;
-    }
-}
-
 // SG-1 pruning alpha-quadruple (Gill-Johnson-Pople 1993). The four entries
 // are alpha_1..alpha_4: the radial fractions r/R that delimit the 5
 // Lebedev regions {6, 38, 86, 194, 86}.
@@ -546,6 +467,18 @@ double sg1_atom_radius(int Z)
 }
 
 } // namespace
+
+std::span<const lebedev::Point> internal::lebedev_grid(int count)
+{
+    static constexpr std::span<const lebedev::Point> rules[] = {
+        lebedev::grid_6,   lebedev::grid_38,  lebedev::grid_50,  lebedev::grid_86,  lebedev::grid_110,
+        lebedev::grid_194, lebedev::grid_266, lebedev::grid_302, lebedev::grid_350, lebedev::grid_434,
+        lebedev::grid_590, lebedev::grid_770, kLebedev1454};
+    for (const auto rule : rules)
+        if (std::ssize(rule) == count)
+            return rule;
+    throw std::invalid_argument("Unsupported Lebedev point count " + std::to_string(count));
+}
 
 // ── lebedev_order_for_shell ─────────────────────────────────────────────
 
@@ -641,17 +574,18 @@ std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial, int n
     const auto radial =
         level == GridLevel::SG1 ? radial_grid_euler_maclaurin(nr, radius) : radial_grid_treutler_ahlrichs(nr, z, level);
     std::vector<GridPoint> points;
-    points.reserve(static_cast<std::size_t>(nr) * (level == GridLevel::Fine ? 434 : n_angular));
+    const auto uniform =
+        level == GridLevel::SG0 ? internal::lebedev_grid(n_angular) : std::span<const lebedev::Point>{};
+    points.reserve(static_cast<std::size_t>(nr) *
+                   (uniform.empty() ? (level == GridLevel::Fine ? 434 : 194) : uniform.size()));
     for (int ir = 0; ir < nr; ++ir)
     {
         const auto& r = radial[ir];
-        const int order = lebedev_order_for_shell(level, z, r.r, radius, ir, nr, n_angular);
-        const lebedev::Point* angular = nullptr;
-        int na = 0;
-        resolve_lebedev_grid(order, angular, na);
-        for (int ia = 0; ia < na; ++ia)
+        const auto angular =
+            uniform.empty() ? internal::lebedev_grid(lebedev_order_for_shell(level, z, r.r, radius, ir, nr, n_angular))
+                            : uniform;
+        for (const auto& p : angular)
         {
-            const auto& p = angular[ia];
             const double volume = (level == GridLevel::Fine ? r.w : 4.0 * units::pi * r.w) * p.w;
             points.push_back({r.r * p.x, r.r * p.y, r.r * p.z, 0.0, 0, volume});
         }

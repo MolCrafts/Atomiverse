@@ -19,7 +19,8 @@ enum class XCScope
     Shared,
     CpuMolecular,
     CpuPw,
-    CpuMolecularAndPw,
+    CpuMolecularAndPoint,
+    CpuAll,
     CpuPoint
 };
 
@@ -32,10 +33,9 @@ struct XCName
     [[nodiscard]] constexpr bool available_in(XCScope requested) const
     {
         return scope == XCScope::Shared || scope == requested ||
-               (requested == XCScope::CpuPoint &&
-                (type == ATV::cpu::xc::XCType::PW92 || type == ATV::cpu::xc::XCType::WB97X)) ||
-               (scope == XCScope::CpuMolecularAndPw &&
-                (requested == XCScope::CpuPw || requested == XCScope::CpuMolecular || requested == XCScope::CpuPoint));
+               (scope == XCScope::CpuAll && requested != XCScope::Shared) ||
+               (scope == XCScope::CpuMolecularAndPoint &&
+                (requested == XCScope::CpuMolecular || requested == XCScope::CpuPoint));
     }
 };
 
@@ -49,7 +49,7 @@ inline constexpr XCName kXCNames[] = {
     {"PBEsol", ATV::cpu::xc::XCType::PBEsol},
     {"RevPBE", ATV::cpu::xc::XCType::RevPBE},
     {"RPBE", ATV::cpu::xc::XCType::RPBE},
-    {"PW86PBE", ATV::cpu::xc::XCType::PW86PBE, XCScope::CpuMolecularAndPw},
+    {"PW86PBE", ATV::cpu::xc::XCType::PW86PBE, XCScope::CpuAll},
     {"BLYP", ATV::cpu::xc::XCType::BLYP},
     {"OptB88VdW", ATV::cpu::xc::XCType::OptB88VdW},
     {"B3LYP", ATV::cpu::xc::XCType::B3LYP},
@@ -58,8 +58,8 @@ inline constexpr XCName kXCNames[] = {
     {"CAMB3LYP", ATV::cpu::xc::XCType::CAMB3LYP},
     {"PADE", ATV::cpu::xc::XCType::PADE},
     {"WB97M", ATV::cpu::xc::XCType::WB97M, XCScope::CpuMolecular},
-    {"WB97X", ATV::cpu::xc::XCType::WB97X, XCScope::CpuMolecular},
-    {"PW92", ATV::cpu::xc::XCType::PW92, XCScope::CpuMolecular},
+    {"WB97X", ATV::cpu::xc::XCType::WB97X, XCScope::CpuMolecularAndPoint},
+    {"PW92", ATV::cpu::xc::XCType::PW92, XCScope::CpuMolecularAndPoint},
 };
 
 /// @brief Functional name → `XCType`.
