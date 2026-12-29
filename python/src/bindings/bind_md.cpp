@@ -65,6 +65,7 @@
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/deform.h"
+#include "atomiverse/cpu/dynamics/deform_wiggle.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
 #include "atomiverse/cpu/dynamics/fix_aveforce.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
@@ -295,6 +296,15 @@ class MdHandle
         require_configurable_("set_deform");
         ATV::python::register_deform<cpu::md::Deform>(driver_, mode, rate, dt, axis);
         unmirrored_.emplace_back("deform");
+    }
+
+    void set_deform_wiggle(int axis, double amplitude, double period, bool velocity, BigInt elapsed_steps)
+    {
+        require_configurable_("set_deform");
+        using Drive = cpu::md::DeformWiggle;
+        const auto remap = velocity ? Drive::Remap::velocity : Drive::Remap::position;
+        driver_.set_observer(Drive{axis, amplitude, period, remap, elapsed_steps});
+        unmirrored_.emplace_back("deform wiggle");
     }
 
     void set_temp_rescale(const cpu::md::TempRescale& bath)
@@ -1985,6 +1995,8 @@ void bind_md(nb::module_& m)
             },
             nb::arg("comp"), "NVT SLLOD. Not mirrored into the MPI task payload.")
         .def("set_deform", &MdHandle::set_deform, nb::arg("mode"), nb::arg("rate"), nb::arg("dt"), nb::arg("axis") = 0)
+        .def("set_deform_wiggle", &MdHandle::set_deform_wiggle, nb::arg("axis"), nb::arg("amplitude"),
+             nb::arg("period"), nb::arg("velocity"), nb::arg("elapsed_steps"))
         .def(
             "set_barostat",
             [](MdHandle& self, const cpu::task::BerendsenBarostatParams& p) {

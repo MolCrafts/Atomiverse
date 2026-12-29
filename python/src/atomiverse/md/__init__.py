@@ -414,8 +414,28 @@ class MD:
         self._built = False
         return self
 
-    def set_deform(self, mode: str, rate: float, dt: float, axis: int = 0) -> MD:
-        """Apply uniaxial strain after drift, preserving fractional coordinates.
+    def set_deform(
+        self,
+        mode: str,
+        rate: float | None = None,
+        dt: float | None = None,
+        axis: int = 0,
+        *,
+        amplitude: float | None = None,
+        period: float | None = None,
+        remap: str | None = None,
+        elapsed_steps: int | None = None,
+    ) -> MD:
+        """Drive one edge or tilt of the periodic cell.
+
+        For "wiggle", omit rate and dt. Add amplitude (run length units)
+        times sin(2πt/period) to entry x, y, z, yz, xz or xy (axis 0..5).
+        The period uses run time units. After each final kick, remap="x"
+        (default) preserves fractional positions. With remap="v", lab
+        positions stay fixed and wrapping corrects velocity at exchange.
+        Use a periodic upper triangular cell that needs no basis flips.
+        For a fresh driver on a saved frame, supply elapsed_steps. Keep
+        the same driver and frame for uninterrupted force and rate history.
 
         For elapsed time t, scale Cartesian row *axis* (0, 1, 2 for x, y, z)
         of the initial cell by 1 + rate*t (erate) or exp(rate*t) (trate).
@@ -431,7 +451,22 @@ class MD:
             or getattr(self, "_nvt_sllod", False)
         ):
             raise ValueError("another component already controls the box")
-        self._cpp.set_deform(mode, rate, dt, axis)
+        if mode == "wiggle":
+            if self.device != "cpu":
+                raise ValueError("set_deform wiggle requires a local CPU driver")
+            if rate is not None or dt is not None or amplitude is None or period is None:
+                raise ValueError("set_deform wiggle requires amplitude and period and uses the integrator timestep")
+            if remap not in (None, "x", "v"):
+                raise ValueError("set_deform wiggle remap must be 'x' or 'v'")
+            self._cpp.set_deform_wiggle(
+                axis, amplitude, period, remap == "v", 0 if elapsed_steps is None else elapsed_steps
+            )
+        else:
+            if mode not in ("erate", "trate"):
+                raise ValueError("set_deform mode must be erate, trate or wiggle")
+            if rate is None or dt is None or any(v is not None for v in (amplitude, period, remap, elapsed_steps)):
+                raise ValueError("set_deform erate and trate take only rate, dt and axis")
+            self._cpp.set_deform(mode, rate, dt, axis)
         self._deforming = True
         self._built = False
         return self

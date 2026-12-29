@@ -6,6 +6,7 @@ atv_perf_cases(SOURCES components/catalog_cuda.cu REQUIRES CUDA MD MINIMIZER POT
 atv_perf_cases(SOURCES gpw/gpw_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/const_pot_bo.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/deform_wiggle_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/gaff.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE EVALUATE)
 atv_perf_cases(SOURCES md/gb_n_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)

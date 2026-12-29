@@ -42,6 +42,7 @@
 ::: ATV::cpu::md::Brownian
 ::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO
+::: ATV::cpu::md::DeformWiggle
 ::: ATV::cpu::md::DipoleElectrodeJoint
 ::: ATV::cpu::md::FixAddForce
 ::: ATV::cpu::md::FixAveForce
