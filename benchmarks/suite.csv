@@ -230,3 +230,4 @@ scf.rks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
 scf.rks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
 scf.uks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
 scf.uks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
+md.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,--size 36 --steps 100 --threads 1

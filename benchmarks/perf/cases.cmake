@@ -39,6 +39,7 @@ atv_perf_cases(SOURCES md/opes_1d_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR F
 atv_perf_cases(SOURCES md/pair_colloid_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/pair_table_spline_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/pressure_series_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/pppm_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR KSPACE FP64)
 atv_perf_cases(SOURCES md/pair_ufm_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/recenter_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/residency.cu REQUIRES CUDA MD KSPACE EVALUATE MINIMIZER)
