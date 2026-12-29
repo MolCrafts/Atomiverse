@@ -48,6 +48,29 @@ zero mode and self energy). Each selection contributes to the energy, pair
 energy, forces and virial. Keep the mesh, topology and atom set fixed and
 all three periodic orthorhombic lengths above twice the cutoff.
 
+For diffuse charges, `PairCoulSlaterCut` uses the approximation of
+González-Melchor et al. (J. Chem. Phys. **125**, 224107, 2006). With
+$t=2r/\lambda$ and $Q=k w q_i q_j$, the energy and force for $r<r_c$ are
+
+$$
+U=\frac{Q}{r}[1-(1+t/2)e^{-t}],\qquad
+\mathbf F_i=\frac{Q}{r^3}[1-(1+t+t^2/2)e^{-t}](\mathbf r_i-\mathbf r_j).
+$$
+
+At coincidence the energy tends to $Q/\lambda$ and the force vanishes.
+Both vanish at and beyond the common cutoff. There is no shift, self
+energy, tail or reciprocal term. Supply Frame charges, a covering neighbor
+list and, for nonunit shell weights $w$, the special list built from bonds.
+
+Configure the pair before the first run. A driver that borrows the pair
+keeps it built across consecutive MD calls. Both setters throw
+`std::logic_error` during that time, so the cached forces and shell weights
+stay consistent. After the driver releases the pair, you can configure it
+again. Read the weights with `special_bonds()` and the explicit override
+with `coulomb_constant()`. The latter stays empty when units supply the value.
+
+::: ATV::cpu::PairCoulSlaterCut
+
 For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
 force) or `PairCoulWolf` (separate energy and force shifts). Both take
 nonnegative damping in inverse length units and a positive cutoff. Supply
@@ -217,13 +240,13 @@ line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
 constructor argument to use the ratio of successive squared gradient norms.
 Both formulas restart along the force if the direction fails to descend.
 
-In Python, `atomiverse.minimizer.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
-this formula together with `LineSearchMode::Fixed`. Use it locally without
-the MPI launcher. With `Minimize(device="cuda")` the fixed step supports only
-harmonic bonds as force sources; the default CG also supports `LJCut`.
-Pass `atomiverse.potentials.bond.Harmonic(K, r0)` directly to
-`set_evaluator` on either device. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
-shows the fixed displacement per unit force in metal units.
+With `import atomiverse as atv`, choose the direction with
+`atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves)`.
+The default is `CGFormula.polak_ribiere_plus`. Both `CG` and `LBFGS` take
+the keyword `line_search` with an `atv.minimizer.LineSearchMode` value
+(`fixed`, `armijo` or the default `strong_wolfe`). The attributes are
+read-only. See the [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
+for the units, search constants and launcher restrictions.
 
 ::: ATV::minimizer::CGFormula
 
@@ -239,6 +262,21 @@ with `md.set_evaluator(bias)`. In C++ borrow it with
 `md.on(ATV::md::Phase::post_force).add_ref(bias, 50)` so it sees complete forces.
 See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
 for the sign convention, units and sampling window.
+
+## Fixed-width OPES
+
+Attach `atv.bias.OPES1D(cv, sigma, temperature, barrier, bias_factor=10, pace=10)`
+to top-level single-rank Verlet MD. Use positive width in CV units, positive run
+temperature, positive barrier in run energy units and a bias factor above one.
+Each constructor argument is a read-only Python property with the same name.
+Python returns an independent copy from `bias.cv`. C++ exposes a const reference
+through `bias.cv()` that remains valid while the bias owns the coordinate.
+The first kernel appears on production call `pace + 1`. Subsequent deposits occur
+every `pace` calls. Read `last_bias_energy()` and `last_bias_gradient()` after
+a run for the updated energy and slope in energy per CV unit.
+See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
+for normalization, the deposition clock and continuation.
+Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
 
 ## Aligned RMSD biases
 
@@ -270,6 +308,35 @@ without depositing. A different Frame resets the history.
 ::: ATV::cpu::bias::RmsdCV
 
 ::: ATV::cuda::bias::HarmonicBias
+
+## Adaptive Verlet clock
+
+Call `sim.set_adaptive_timestep(xmax, every, tmin, tmax, emax)` before
+the first run. Read the active limits through `sim.adaptive_timestep()`.
+The borrowed selector exposes `xmax()`, `frequency()` (the cadence), `tmin()`,
+`tmax()`, `emax()` and `group_mask()`. Omitted options remain empty.
+Calling `sim.unfix("adaptive_timestep")` between chunks invalidates the
+pointer and returns the driver to fixed steps at the last selected interval.
+Elapsed time is preserved. With no selector, the getter returns `nullptr`.
+
+For each integrated atom with speed \(v\), force magnitude
+\(F\) and mass \(m\), the trial interval is
+
+\[
+ h=\min\left(10^{20},\frac{X}{v},\sqrt{\frac{2Xm}{CF}},
+ \frac{E}{Fv\sqrt{CK}}\right).
+\]
+
+Here \(X\) is the displacement limit and \(E\) is the optional work limit.
+\(C\) converts force per mass to acceleration and \(K\) converts mass
+times squared velocity to energy. Omit terms with zero denominators and
+the work term when disabled. Reduce \(h\) once to the smaller of itself
+and \(X/|\mathbf v+hC\mathbf F/(2m)|\) for a nonzero drift.
+The minimum across selected atoms, clamped first from below and then
+from above, becomes the next interval. Selection takes one linear scan
+of owned rows and one minimum reduction across ranks. Both kicks and the
+drift use that same interval. See the
+[Python example](../user-guide/python.md#adaptive-verlet-timesteps).
 
 ## Multiple timesteps
 
@@ -473,6 +540,50 @@ See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-c
 ::: ATV::cpu::path::NebCoupling
 
 ::: ATV::cpu::path::BandLBFGS
+
+## Dimer saddle search
+
+`atv.path.Dimer(delta=0.01, dR=0.05, max_rotations=8, rot_tol=0.001, f_tol=0.05, seed=1)`
+searches locally from one midpoint. The Frame sets the units. The half-separation
+`delta` and translation cap `dR` are lengths. The two tolerances are forces.
+Read these parameters as properties and change the stopping thresholds together
+with `set_convergence(f_tol, rot_tol=0.001)`.
+
+Each `set_evaluator(term)` adds a force term. Supply a pair evaluator's
+neighbor list with `set_neighbor`. A callable receives a fresh Frame copy and
+must fill finite `meta["energy"]` and `atoms` columns `fx`, `fy`, `fz`.
+Keep atom identities, order, positions and units unchanged. See the
+[ridge example](../tutorial/ch12-geometry-optimization.md#finding-a-saddle-with-a-dimer)
+and the
+[fixed-axis example](../tutorial/ch12-geometry-optimization.md#fixing-cartesian-coordinates-in-a-dimer-search).
+
+Use one rank, a fixed cell and stable atom identities. Set binary scalar
+int32 flags in `atoms.fixed` for whole atoms or in a `fixed_axes` block
+with int32 columns `tag`, `fixed_x`, `fixed_y`, `fixed_z`. Each row must
+identify a different atom by its unique `atoms.tag`. Either mask can lock
+a coordinate. Leave at least one free. The selection is read once per
+`run`. All trial probes and translations preserve locked coordinates.
+A periodic neighbor rebuild can wrap the evaluator's private copy.
+Use forces invariant under that wrapping.
+
+`run(frame, max_iter)` requires atoms and a positive iteration budget.
+Each run initializes the mode from `seed` and retains it between steps.
+At each midpoint the search attempts at most `max_rotations` rotations.
+Before translating, it tests for negative curvature, a perpendicular free
+endpoint force difference of norm below `rot_tol` and a reflected free
+midpoint force of norm below `f_tol`. A negative mode alone cannot establish
+the number of negative eigenvalues of the Hessian.
+
+The return value counts iterations, including a final successful check.
+On return the input Frame holds the last evaluated midpoint, energy and
+physical forces, including reactions on locked coordinates. `max_force`
+is the Euclidean norm over all free force components, or all 3N components
+when unconstrained. Reflection preserves this norm.
+On success `converged` is true and `stop_reason` is `"dimer_saddle"`.
+On exhaustion they are false and `""`, even if the last translation reached
+a stationary point. A callback exception propagates without writing a partial
+result. Constructor settings and results are read-only. Result properties
+require a completed run and the search cannot be reentered from a callback.
 
 ## Intrinsic reaction coordinate
 
