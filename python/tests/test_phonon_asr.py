@@ -38,11 +38,11 @@ ZERO = 1e-12 * 4.5 / MASS.min()
 def unit_cell(numbers=(6, 14), *, distorted=False, species=True):
     unit = molpy.Frame()
     unit.meta["units_style"] = "metal"
-    unit.box = molpy.Box.ortho([512.0 if distorted else 8.0, 20.0, 20.0])
+    unit.box = molpy.Box.ortho([4096.0 if distorted else 8.0, 20.0, 20.0])
     atoms = molpy.Block()
     if distorted:
         # Straddle a power of two so FD rounding differs between neighbors.
-        atoms.insert("x", np.array([252.0, 256.17, 260.0]))
+        atoms.insert("x", np.array([2044.0, 2048.17, 2052.0]))
         atoms.insert("y", np.array([0.0, 0.3, 0.0]))
     else:
         atoms.insert("x", 4.0 * np.arange(len(numbers)))

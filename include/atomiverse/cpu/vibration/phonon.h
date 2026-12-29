@@ -43,7 +43,7 @@ namespace ATV::cpu::vib
 
 /// @brief Supercell Γ-point phonons from displacements or supplied Cartesian force constants.
 ///
-/// Termination is a fixed \(6N_\mathrm{sc}\) displacement budget + one finalize
+/// Finite differences take a fixed \(6N_\mathrm{sc}\) displacement budget + one finalize
 /// pass (same budget shape as `Hessian`).
 class Phonon : public Driver<ATV::vib::Phase>
 {
