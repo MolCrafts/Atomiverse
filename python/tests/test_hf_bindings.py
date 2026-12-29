@@ -969,6 +969,96 @@ def test_cpu_direct_rpa_rejects_stale_reference_and_recovers():
     assert len(response.run().omega_ha) == 10
 
 
+# PySCF 2.15.1, Cartesian STO-3G neutral singlets at h2_frame (0.74 Å) and
+# water_frame geometries. RHF (energy 1e-11 Ha, gradient 1e-9), to_rks(xc="HF"),
+# dRPA (all singlets, 1e-9), GWExact(linearized=True, eta=1e-8 Ha), all MOs.
+# mo_energy before and after kernel, 1/(1-Re get_sigma_deriv_element) and
+# Re get_sigma_element evaluated at the RHF energies inside the kernel.
+@pytest.mark.parametrize(
+    "make_frame,n_occ,mf,qp,z,sigma",
+    [
+        (
+            h2_frame,
+            1,
+            [-0.5785538598315291, 0.6711434919142518],
+            [-0.5969568951042477, 0.6895465271869705],
+            [0.9934753722978258, 0.9934753722978258],
+            [-0.01852389680295118, 0.01852389680295118],
+        ),
+        (
+            water_frame,
+            5,
+            [
+                -20.241863045413595,
+                -1.2681619029684847,
+                -0.6175645427720617,
+                -0.45302168840204016,
+                -0.39123677043402694,
+                0.6051718833272978,
+                0.7415975327341573,
+            ],
+            [
+                -20.03871236999622,
+                -1.1898018673496464,
+                -0.6161997536048559,
+                -0.4171750058106229,
+                -0.3307827759747225,
+                0.6088702461189516,
+                0.7439031305911699,
+            ],
+            [
+                0.8919512631563954,
+                0.8043878843819083,
+                0.9803053439533739,
+                0.9675276838757131,
+                0.9651920176645193,
+                0.9823435637886666,
+                0.9781475176688912,
+            ],
+            [
+                0.2277598382432644,
+                0.097415733305145,
+                0.0013922082294298872,
+                0.03704977458404321,
+                0.06263416330937446,
+                0.0037648363851323086,
+                0.002357106484825157,
+            ],
+        ),
+    ],
+)
+def test_cpu_g0w0_linearized_spectrum(make_frame, n_occ, mf, qp, z, sigma):
+    frame = make_frame()
+    rhf = atv.scf.RHF("STO-3G", max_iter=200)
+    rhf.set_convergence(1e-11, 1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    energy = frame.meta["energy"]
+    gw = atv.scf.G0W0(rhf, linearized=True)
+    del rhf
+    gc.collect()
+    assert gw.linearized
+    with pytest.raises(AttributeError):
+        gw.linearized = False
+    result = gw.run()
+    assert result.converged and result.n_occ == n_occ
+    assert frame.meta["energy"] == energy
+    with pytest.raises(AttributeError):
+        result.z_factors = None
+    np.testing.assert_allclose(result.mf_energy_ha, mf, atol=1e-7, rtol=0)
+    np.testing.assert_allclose(result.qp_energy_ha, qp, atol=1e-7, rtol=0)
+    np.testing.assert_allclose(result.z_factors, z, atol=1e-6, rtol=0)
+    shift = np.array(result.qp_energy_ha) - result.mf_energy_ha
+    np.testing.assert_allclose(shift / result.z_factors, sigma, atol=1e-9, rtol=0)
+    homo, lumo = result.qp_energy_ha[n_occ - 1 : n_occ + 1]
+    np.testing.assert_allclose(
+        [result.ip_ev, result.ea_ev, result.gap_ev],
+        np.array([-homo, lumo, lumo - homo]) * 27.211386245988,
+        atol=1e-9,
+        rtol=0,
+    )
+
+
 def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():
     frame = h2_frame()
     rhf = scf.RHF("STO-3G", tol=1e-12)
@@ -978,12 +1068,23 @@ def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():
     energy = frame.meta["energy"]
     assert atv.scf.G0W0 is scf.G0W0 and atv.scf.G0W0Result is scf.G0W0Result
     gw = scf.G0W0(rhf)
+    explicit = scf.G0W0(rhf, linearized=False)
+    assert not gw.linearized and not explicit.linearized
     del rhf
     gc.collect()
     result = gw.run()
     assert isinstance(result, scf.G0W0Result) and result.converged
     assert frame.meta["energy"] == energy
     assert result.n_occ == 1
+    assert result.z_factors is None
+    np.testing.assert_array_equal(result.qp_energy_ha, explicit.run().qp_energy_ha)
+    # PySCF 2.15.1, same H2 input as above. dRPA.e and the nonzero tdm_p**2
+    # in GWExact.get_sigma_element give one pole per orbital by parity.
+    omega, strength = 1.5708521282783123, 0.0522475674955839
+    occupied, virtual = result.mf_energy_ha
+    qp = np.array(result.qp_energy_ha)
+    distance = qp - [virtual + omega, occupied - omega]
+    np.testing.assert_allclose(qp - result.mf_energy_ha, strength / distance, atol=1e-9, rtol=0)
     assert result.mf_energy_ha == pytest.approx([-0.578553859832, 0.671143491914], abs=1e-5)
     assert result.qp_energy_ha == pytest.approx([-0.596957673490, 0.689547305573], abs=1e-5)
     assert result.gap_ev == pytest.approx(35.007583892680, abs=1e-4)

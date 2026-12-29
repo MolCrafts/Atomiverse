@@ -10,6 +10,7 @@
 /// of --size; the molecules are the functions below. The number (an energy, an
 /// excitation, a norm) is the metric `value`, to set beside another program. It
 /// must stay the same when the axes are exchanged, which every case checks.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <numeric>
@@ -369,6 +370,26 @@ ATV_CALL("cvs-eom-ip-ccsd", waters, 2, {
 ATV_CALL("g0w0", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return G0W0{hf}.run().ip_ev;
+});
+ATV_CALL("g0w0-linearized", waters, 16, {
+    const int count = frame.nlocal() / 3;
+    if (count > 32)
+        throw UsageError("--size must be in [1, 32]");
+    auto reference = rhf();
+    reference.set_convergence(1e-11, 1e-9);
+    const auto hf = solved(std::move(reference), frame);
+    const auto spectrum = G0W0{hf, true}.run();
+    const auto& qp = spectrum.qp_energy_ha;
+    const auto finite = [](double x) { return std::isfinite(x); };
+    if (!spectrum.converged || spectrum.n_occ != 5 * count || qp.size() != std::size_t{7} * count ||
+        !spectrum.z_factors || spectrum.z_factors->size() != qp.size() || !std::ranges::all_of(qp, finite) ||
+        !std::ranges::all_of(*spectrum.z_factors, finite))
+        throw std::runtime_error("invalid linearized G0W0 spectrum");
+    const auto lumo = static_cast<std::size_t>(spectrum.n_occ);
+    const double gap = (qp[lumo] - qp[lumo - 1]) * units::kHartreeInEv;
+    if (!(std::abs(spectrum.gap_ev - gap) <= 1e-12))
+        throw std::runtime_error("linearized G0W0 gap disagrees with LUMO minus HOMO");
+    return spectrum.gap_ev;
 });
 
 // Charges and surroundings

@@ -100,3 +100,4 @@ scf.rhf-cdiis,hartree-fock/diis
 minimizer.fletcher-reeves,optimization/fletcher-reeves-cg
 minimizer.lbfgs,optimization/l-bfgs
 minimizer.polak-ribiere,optimization/polak-ribière-cg
+scf.g0w0-linearized-gap,excited-states/g0w0-spectral
