@@ -53,7 +53,7 @@ Use `molci roadmap` for changes. Never edit the marks or drawings by hand.
    fallback leaves the CUDA gap open.
 4. Run `molci roadmap verify` and check the affected ID again. Leave the
    generated assets and the README map alone: every merge into `master` draws them
-   there (`.github/workflows/roadmap.yml`).
+   there (`.github/workflows/readme.yml`).
 
 ## Verify the result
 

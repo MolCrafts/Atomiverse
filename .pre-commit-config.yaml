@@ -89,6 +89,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^docs/roadmap/
+      - id: speed
+        name: speed table
+        entry: python3 benchmarks/speed.py --check
+        language: system
+        pass_filenames: false
+        files: ^benchmarks/speed\.
       - id: agent-skills
         name: validate Agent Skills and local links
         entry: uv run --script .github/check_harness.py --skills-only
