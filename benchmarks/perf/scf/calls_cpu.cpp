@@ -194,7 +194,9 @@ ATV_CALL("rhf-polarizability", waters, 22, {
 // atv_perf run --case scf.rks-cpu --variant def2-msvp --size 32 --threads 8
 // Public Python calls on the same 96 atoms (608 spherical AOs), AMD EPYC 9655,
 // 8 OpenMP threads, single-thread BLAS, best of five alternating runs after warmup.
-// Atomiverse 0.1.0 RKS.calc_energy 6.739 s, PySCF 2.15.1 RKS.kernel 83.302 s.
+// Atomiverse 0.1.0 RKS.calc_energy 8.228 s, PySCF 2.15.1 RKS.kernel 90.708 s.
+// Separate native comparison on the same system with --threads 8, best of five
+// alternating runs on AMD EPYC 9655. atv_perf 11.247 s, PySCF 2.15.1 112.652 s.
 // Both use Hcore, exact J, Fine/level 3, 1e-11 Ha energy and 1e-8 residual.
 ATV_PERF_CASE(s, {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"default", "def2-msvp"}, 0.03, 1e-4})
 {
