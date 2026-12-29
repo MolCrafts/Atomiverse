@@ -1,8 +1,6 @@
 // atv_perf run --case md.bond-harmonic-restrain-cpu --size 36 --threads 1 --artifacts snapshots
 // LJ melt, density 0.8, unshifted cutoff 2.5, skin 0.3, all pair weights one.
-// On 46,656 beads, one AMD EPYC 9655 thread, best of five alternating calls by tag.
-// Python Evaluate.run 0.044685 s vs LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no 0.131156 s.
-// Native command above with --repeats 1 five times, 0.024043 s vs 0.097719 s for the same deck.
+// Each sample repeats the full force evaluation ten times on the same displaced melt.
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -83,7 +81,7 @@ ATV_PERF_CASE(s, {"md.bond-harmonic-restrain-cpu",
     eval.build();
     eval.run(reference);
     s.artifact("reference.csv", [&](std::ostream& out) { write_snapshot(out, reference); });
-    Timer timer(s, eval, frame, 1);
+    Timer timer(s, eval, frame, s.steps(10));
     timer.warmup();
     timer.measure();
     s.artifact("displaced.csv", [&](std::ostream& out) { write_snapshot(out, frame); });

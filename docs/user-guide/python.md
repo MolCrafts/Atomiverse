@@ -3958,8 +3958,12 @@ Store each bond once in the bonds block.
 The first successful setup captures Cartesian coordinates before motion.
 Both the current and reference distances use the current cell's minimum
 image. Reuse the same evaluator to keep the reference across runs. Keep
-the unit style fixed and supply unique, stable `atoms.tag` values when
-reordering rows or removing atoms. Without tags, row order defines identity.
+the unit style fixed. With `lj` units, either omit the reduced reference on
+every run or use the same identity and the same mass, length and energy
+scales on every run. Use a new evaluator if you change this convention.
+
+Supply unique, stable `atoms.tag` values when reordering rows or removing
+atoms. Without tags, row order defines identity.
 Use a new evaluator to add atoms or reset the reference. The snapshot
 lives on the evaluator and is absent from a saved Frame. To resume with a
 new evaluator, run it on the original reference Frame first. This requires
