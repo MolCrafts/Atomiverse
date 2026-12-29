@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -14,21 +16,124 @@
 namespace ATV::cpu::bias
 {
 
+namespace
+{
+void validate_parameters(double height, double sigma, double temperature, double gamma, int pace)
+{
+    if (!std::isfinite(height) || !std::isfinite(sigma) || !std::isfinite(temperature) || !std::isfinite(gamma) ||
+        height <= 0 || sigma <= 0 || temperature <= 0 || gamma < 1 || pace < 1)
+        throw std::invalid_argument("Metadynamics1D: invalid parameters");
+}
+
+const char* kind(std::size_t count)
+{
+    switch (count)
+    {
+    case 2:
+        return "distance";
+    case 3:
+        return "angle";
+    case 4:
+        return "dihedral";
+    default:
+        throw std::invalid_argument("MetadynamicsHistory1D: invalid tag count");
+    }
+}
+
+std::vector<TagInt> history_tags(const CollectiveVariable& cv)
+{
+    std::vector<TagInt> tags;
+    if (!internal::BuiltinCV::visit(cv,
+                                    [&tags](const auto& ids, auto) { tags.assign(std::begin(ids), std::end(ids)); }))
+        throw std::invalid_argument("Metadynamics1D: history requires a built-in distance, angle or dihedral");
+    return tags;
+}
+} // namespace
+
+MetadynamicsHistory1D::MetadynamicsHistory1D(std::vector<double> centers, std::vector<double> heights, double sigma,
+                                             double height, double temperature, double bias_factor, int pace,
+                                             BigInt production_calls, std::string cv_kind, std::vector<TagInt> tags,
+                                             std::string units_style, std::optional<units::ReducedReference> reference)
+    : centers_(std::move(centers)), heights_(std::move(heights)), sigma_(sigma), height_(height),
+      temperature_(temperature), bias_factor_(bias_factor), pace_(pace), production_calls_(production_calls),
+      cv_kind_(std::move(cv_kind)), tags_(std::move(tags)), units_style_(std::move(units_style)),
+      reference_(std::move(reference))
+{
+    validate_parameters(height, sigma, temperature, bias_factor, pace);
+    if (cv_kind_ != kind(tags_.size()))
+        throw std::invalid_argument("MetadynamicsHistory1D: CV kind and tag count disagree");
+    for (const auto tag : tags_)
+        if (std::count(tags_.begin(), tags_.end(), tag) != 1)
+            throw std::invalid_argument("MetadynamicsHistory1D: tags must be distinct");
+    if (units_style_ != "electronic")
+        (void)units::parse_style(units_style_);
+    if (reference_)
+    {
+        if (units_style_ != "lj")
+            throw std::invalid_argument("MetadynamicsHistory1D: only LJ has reference scales");
+        reference_->validate();
+    }
+    // Deposits occur at 1 + k * pace for k >= 1, including when phase is zero.
+    if (production_calls < 0 || centers_.size() != heights_.size() ||
+        !std::cmp_equal(centers_.size(), production_calls == 0 ? 0 : (production_calls - 1) / pace))
+        throw std::invalid_argument("MetadynamicsHistory1D: inconsistent hill count or production clock");
+    for (std::size_t i = 0; i < centers_.size(); ++i)
+        if (!std::isfinite(centers_[i]) || !std::isfinite(heights_[i]) || heights_[i] < 0 || heights_[i] > height)
+            throw std::invalid_argument("MetadynamicsHistory1D: invalid hill");
+}
+
 Metadynamics1D::Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height, double sigma, double temperature,
                                double bias_factor, int pace)
     : cv_(std::move(cv)), h0_(height), sigma_(sigma), temperature_(temperature), gamma_(bias_factor), pace_(pace)
 {
     if (!cv_)
         throw std::invalid_argument("Metadynamics1D: null CV");
-    if (!std::isfinite(h0_) || !std::isfinite(sigma_) || !std::isfinite(temperature_) || !std::isfinite(gamma_) ||
-        !(h0_ > 0.0) || !(sigma_ > 0.0) || !(temperature_ > 0.0) || !(gamma_ >= 1.0) || pace_ < 1)
-        throw std::invalid_argument("Metadynamics1D: invalid parameters");
+    validate_parameters(h0_, sigma_, temperature_, gamma_, pace_);
+}
+
+MetadynamicsHistory1D Metadynamics1D::history() const
+{
+    if (state_ != State::built)
+        throw std::logic_error("Metadynamics1D: run MD before exporting history");
+    auto tags = history_tags(*cv_);
+    const auto* cv_kind = kind(tags.size());
+    std::vector<double> centers, heights;
+    centers.reserve(hills_.size());
+    heights.reserve(hills_.size());
+    for (const auto& hill : hills_)
+    {
+        centers.push_back(hill.center);
+        heights.push_back(hill.height);
+    }
+    return {std::move(centers), std::move(heights), sigma_,    h0_, temperature_, gamma_, pace_, step_, cv_kind,
+            std::move(tags),    units_style_,       reference_};
+}
+
+void Metadynamics1D::set_history(const MetadynamicsHistory1D& history)
+{
+    if (state_ != State::fresh)
+        throw std::logic_error("Metadynamics1D: set history once on a fresh bias");
+    const auto tags = history_tags(*cv_);
+    if (history.cv_kind() != kind(tags.size()) || history.tags() != tags || history.height() != h0_ ||
+        history.sigma() != sigma_ || history.temperature() != temperature_ || history.bias_factor() != gamma_ ||
+        history.pace() != pace_)
+        throw std::invalid_argument("Metadynamics1D: history CV or bias parameters differ");
+    hills_.reserve(history.centers().size());
+    units_style_ = history.units_style();
+    reference_ = history.reference();
+    for (std::size_t i = 0; i < history.centers().size(); ++i)
+        hills_.push_back({history.centers()[i], history.heights()[i]});
+    step_ = history.production_calls();
+    state_ = State::pending;
 }
 
 void Metadynamics1D::build(const BuildContext& ctx)
 {
     if (ctx.runtime.mpi_size > 1)
         throw std::invalid_argument("Metadynamics1D: use a single rank");
+    const auto& run_units = ctx.runtime.units;
+    if (state_ == State::pending && (units_style_ != run_units.name() || reference_ != run_units.reference()))
+        throw std::invalid_argument("Metadynamics1D: history units or LJ reference differ");
     rmsd_ = dynamic_cast<const RmsdCV*>(cv_.get());
     if (rmsd_ && (ctx.runtime.units.style == units::Style::lj || ctx.runtime.units.length_from_angstrom.scale() != 1.))
         throw std::invalid_argument("Metadynamics1D: use angstrom run units such as metal for RMSD");
@@ -39,18 +144,28 @@ void Metadynamics1D::build(const BuildContext& ctx)
             };
         }))
         grad_.resize(3ULL * (rmsd_ ? rmsd_->rows_.size() : ctx.frame.capacity()));
-    hills_.clear();
-    step_ = 0;
+    if (state_ != State::pending)
+    {
+        units_style_ = run_units.name();
+        reference_ = run_units.reference();
+        hills_.clear();
+        step_ = 0;
+    }
+    state_ = State::built;
     last_u_ = last_cv_ = 0;
 }
 
 void Metadynamics1D::reserve_history(BigInt launches)
 {
+    if (launches < 0 || launches > std::numeric_limits<BigInt>::max() - step_)
+        throw std::overflow_error("Metadynamics1D: production clock overflow");
     // At most ceil(launches / pace) deposits regardless of the starting phase.
-    const std::size_t extra = launches / pace_ + static_cast<BigInt>(launches % pace_ != 0);
-    const auto needed = hills_.size() + extra;
+    const BigInt extra = launches / pace_ + static_cast<BigInt>(launches % pace_ != 0);
+    if (std::cmp_greater(extra, hills_.max_size() - hills_.size()))
+        throw std::length_error("Metadynamics1D: history too large");
+    const auto needed = hills_.size() + static_cast<std::size_t>(extra);
     if (needed > hills_.capacity())
-        hills_.reserve(std::max(needed, 2 * hills_.size()));
+        hills_.reserve(std::max(needed, std::min(hills_.max_size(), 2 * hills_.size())));
 }
 
 void Metadynamics1D::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)

@@ -3,6 +3,7 @@
 import gc
 
 import atomiverse as atv
+import molpy
 import numpy as np
 import pytest
 from _domains import needs
@@ -89,3 +90,109 @@ def test_run_evaluates_narrow_hill_at_center_and_in_tail(argon_frame, sigma):
     assert argon_frame.meta["energy"] == 0
     for axis in "xyz":
         np.testing.assert_array_equal(argon_frame["atoms"]["f" + axis], 0)
+
+
+# Laio & Parrinello (PNAS 99, 12562) and Barducci et al. (PRL 100, 020603).
+# Python 3.12.3 Decimal.exp, 60 digits, kB = 1.380649e-23 / 1.602176634e-19 eV/K.
+# Explicit sums for centers 2, 2.15, 2.35 Å. Each row gives energy and F2x.
+_PINS = {
+    10: (
+        (0.1, 0.07229409224443194, 0.07547188411864465),
+        {
+            7: (0.14777805244333267, 0.18870990049725184),
+            8: (0.1583195271180615, 0.08869128638109762),
+            9: (0.10958264865803763, 0.44564413230944944),
+            10: (0.14094698426397465, 0.2723166255252385),
+            11: (0.16704631065402703, 0.21913493672452838),
+        },
+    ),
+    1: (
+        (0.1, 0.1, 0.1),
+        {
+            7: (0.17548396019890072, 0.18870990049725184),
+            8: (0.18517301370609396, 0.06631338089107056),
+            9: (0.13403302643562096, 0.5067700767534078),
+            10: (0.18227958265425206, 0.3283315672216454),
+            11: (0.21254708108836284, 0.24081709594952205),
+        },
+    ),
+}
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("gamma", [10, 1])
+def test_history_restarts_at_phase_two(gamma):
+    frame = molpy.Frame()
+    frame.box = molpy.Box.cube(20.0)
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+    atoms.insert("mass", np.ones(2))
+    for axis in "xyz":
+        atoms.insert(axis, np.full(2, 5.0))
+        atoms.insert("v" + axis, np.zeros(2))
+    frame["atoms"] = atoms
+    heights, pins = _PINS[gamma]
+
+    def segment(history=None):
+        bias = atv.bias.Metadynamics1D(atv.bias.DistanceCV(1, 2), 0.1, 0.2, 300, gamma, 3)
+        if history is not None:
+            bias.set_history(history)
+        md = atv.md.MD(units="metal")
+        md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+        md.set_evaluator(bias)
+        return md, bias
+
+    def probe(driver, bias, f, steps, calls, distance):
+        direction = (3, 0, 0) if calls == 9 else (2, -1, 2)
+        for axis, component in zip("xyz", direction, strict=True):
+            f["atoms"][axis][1] = 5 + distance * component / 3
+        driver.run(f, steps)
+        h = bias.history()
+        count = (calls - 1) // 3
+        assert h.production_calls == calls and h.phase == calls % 3
+        assert bias.n_hills() == count
+        assert h.centers == pytest.approx((2, 2.15, 2.35)[:count], rel=1e-8)
+        assert h.heights == pytest.approx(heights[:count], rel=1e-8)
+        assert h.widths == (0.2,) * count
+        assert bias.last_cv() == pytest.approx(distance, rel=1e-8)
+        energy, fx = pins.get(calls, (0.1, 0))
+        for value in (f.meta["energy"], bias.last_bias_energy()):
+            assert value == pytest.approx(energy, rel=1e-8)
+        for axis, component in zip("xyz", direction, strict=True):
+            force = fx * component / direction[0]
+            assert f["atoms"]["f" + axis] == pytest.approx([-force, force], rel=1e-8, abs=1e-10)
+
+    md, bias = segment()
+    probe(md, bias, frame, 4, 4, 2)
+    probe(md, bias, frame, 3, 7, 2.15)
+    probe(md, bias, frame, 1, 8, 2.10)
+    h = bias.history()
+    assert (h.cv_kind, h.tags, h.units_style, h.reference, h.cv_units) == ("distance", (1, 2), "metal", None, "length")
+    rebuilt = atv.bias.MetadynamicsHistory1D(
+        h.centers,
+        h.heights,
+        h.sigma,
+        h.height,
+        h.temperature,
+        h.bias_factor,
+        h.pace,
+        h.production_calls,
+        h.cv_kind,
+        h.tags,
+        h.units_style,
+        h.reference,
+    )
+    copied = frame.copy()
+    for driver, term, f in [(md, bias, frame), (*segment(rebuilt), copied)]:
+        for _ in range(2):
+            probe(driver, term, f, 0, 8, 2.10)
+        for calls, distance in enumerate((2.25, 2.35, 2.28), 9):
+            probe(driver, term, f, 1, calls, distance)
+    del md, bias
+    gc.collect()
+    assert h.production_calls == 8 and len(h.centers) == 2
+    with pytest.raises(AttributeError):
+        h.phase = 0
+    with pytest.raises(TypeError):
+        h.heights[0] = 0

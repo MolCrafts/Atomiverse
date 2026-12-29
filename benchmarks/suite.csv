@@ -219,6 +219,7 @@ md.berendsen,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMP
 md.deform-wiggle,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free,LAMMPS,--size 36 --steps 100 --threads 1
 sampling.gibbs,sampling/gibbs,Closed form (Panagiotopoulos 1987),--threads 1 --warmup 1 --repeats 5
 sampling.interphase-rotation,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases,Closed-form constrained measure,--threads 1 --steps 200 --warmup 1 --repeats 5
+path.metad-history,sampling/well-tempered-metad-1d,Closed form,--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
 path.neb-evaluators,optimization/ci-neb,Closed form,--size 23 --threads 1 --warmup 1 --repeats 5
 component.pair.gauss,force-fields/short-range-gaussian-wells,LAMMPS,--size 36 --steps 100 --threads 1
 vibration.phonon-supplied,dft/fd-phonons-ω-q,Closed form,--threads 1 --repeats 5

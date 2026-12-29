@@ -11,6 +11,7 @@
 ::: ATV::cpu::bias::DistanceCV
 ::: ATV::cpu::bias::HarmonicBias
 ::: ATV::cpu::bias::Metadynamics1D
+::: ATV::cpu::bias::MetadynamicsHistory1D
 ::: ATV::cpu::bias::OPES1D
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondHarmonic

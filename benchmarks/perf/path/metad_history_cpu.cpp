@@ -1,0 +1,62 @@
+/// @brief Restore a tagged distance bias on a metal-unit LJ liquid.
+#include "../md/lj_liquid.h"
+#include "atomiverse/cpu/bias/distance_cv.h"
+#include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+
+namespace
+{
+using namespace ATV;
+using namespace atv_perf;
+
+ATV_PERF_CASE(s, {"path.metad-history-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Restore a 32-hill distance history and continue LJ liquid MD",
+                  {"metadynamics"}})
+{
+    const int side = s.size(37);
+    if (side < 8 || side > 1290)
+        throw UsageError("Metadynamics liquid needs a side in [8,1290]");
+    auto checkpoint = liquid::make_liquid(side, 0.0177, false);
+    const BigInt steps = s.steps(100);
+    auto run = [](cpu::Frame& frame, BigInt count, cpu::bias::Metadynamics1D& bias) {
+        cpu::md::MD sim;
+        sim.set_units("metal");
+        sim.set_neighbor(cpu::NeighborList<>{liquid::kCutoff, .3});
+        sim.set_evaluator(cpu::PairLJCut{liquid::kEps, liquid::kSigma, liquid::kCutoff});
+        sim.set_evaluator_ref(bias);
+        sim.set_integrator(cpu::md::VelocityVerlet{.001});
+        sim.build();
+        sim.run(frame, count);
+    };
+    cpu::bias::Metadynamics1D seed(std::make_unique<cpu::bias::DistanceCV>(1, 2), .001, .2, 120, 10, 3);
+    run(checkpoint, 98, seed);
+    const auto history = seed.history();
+    cpu::Frame work(checkpoint);
+    std::size_t hills = 0;
+    double energy = 0;
+    s.measure({.units = static_cast<double>(steps),
+               .unit = "step",
+               .run =
+                   [&] {
+                       cpu::bias::Metadynamics1D bias(std::make_unique<cpu::bias::DistanceCV>(1, 2), .001, .2, 120, 10,
+                                                      3);
+                       bias.set_history(history);
+                       run(work, steps, bias);
+                       hills = bias.n_hills();
+                       energy = bias.last_bias_energy();
+                   },
+               .reset = [&] { work = checkpoint; },
+               .subtract = {},
+               .recorded = {}});
+    s.metric("atoms", work.nlocal(), "count");
+    s.metric("hills", static_cast<double>(hills), "count");
+    s.check_invariant("hill-count", std::abs(static_cast<double>(hills) - (97 + steps) / 3), 0, "count",
+                      "One deposit every third call starting at four");
+    s.check_invariant("finite", std::isfinite(energy) ? 0 : 1, 0, "flag", "Finite final bias");
+}
+} // namespace

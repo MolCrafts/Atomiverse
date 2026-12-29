@@ -678,6 +678,19 @@ def _joint_electrodes(frame, want):
     _start(frame, atv.potentials.pair.CoulCut(5.0), observers=(joint,), steps=1)
 
 
+def _metad_history(frame, want):
+    """Hold the history fixed while probing the slope away from the hill center."""
+    system = argon()
+    displacement = np.zeros_like(system.xyz)
+    displacement[1] = 0.05 * (system.xyz[1] - system.xyz[0])
+    cv = atv.bias.DistanceCV(1, 2)
+    seed = atv.bias.Metadynamics1D(cv, 0.1, 0.2, 300, pace=3)
+    _start(system.moved(displacement).frame(), seed, steps=4)
+    restored = atv.bias.Metadynamics1D(cv, 0.1, 0.2, 300, pace=3)
+    restored.set_history(seed.history())
+    _start(frame, restored)
+
+
 def _opes_1d(frame, want):
     """Freeze the same two unequal kernels for every displacement and strain."""
     driver = atv.md.MD(units="lj")
@@ -1513,6 +1526,7 @@ METHODS = [
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
     Method("electrode-joint-slab", _electrode_slab, _joint_slab, frozenset({FORCE, SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("wall-harmonic", argon, classical(None, lambda: atv.md.FixWallHarmonic(0, -1, 0.0, 0.5, 3.0)), frozenset({FORCE, STRESS}), ("ATV_BUILD_MD",), strain="axes"),
+    Method("metad-history", argon, _metad_history, frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("opes-1d", three_atoms, _opes_1d, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("rmsd-metadynamics", lambda: argon(3), _rmsd_metadynamics, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("abf", polar_water, _abf, frozenset({SYMMETRY}), ("ATV_BUILD_MD", "ATV_BUILD_PATH")),
