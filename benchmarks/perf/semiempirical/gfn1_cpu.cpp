@@ -15,9 +15,9 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-cpu",
                   0.03,
                   1e-5})
 {
-    // atv_perf run --case semiempirical.gfn1-cpu --variant phosphorothioate --size 16 --threads 1
-    // 137 atoms, 600 orbitals, AMD EPYC 9655, one preliminary gradient each at 300 K.
-    // Public Python calc_forces 0.728 s, xtb 6.8.0 singlepoint (accuracy 1e-4) 0.824 s.
+    // atv_perf run --case semiempirical.gfn1-cpu --variant phosphorothioate --size 16 --threads 1 --repeats 1 --json -
+    // 137 atoms, 600 orbitals, 300 K, one AMD EPYC 9655 thread. Best of five alternating warm gradients.
+    // Native calc_forces 0.750280 s, xtb 6.8.0 singlepoint (accuracy 1e-4) 0.801694 s, Python calc_forces 0.760033 s.
     if (s.variant() == "phosphorothioate")
     {
         auto frame = phosphorothioate(s.size(16));
