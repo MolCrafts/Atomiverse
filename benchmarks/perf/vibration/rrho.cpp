@@ -128,7 +128,7 @@ cpu::vib::HessianResult network_modes(cpu::Frame& frame)
 
 // atv_perf run --case vibration.ir-projection-cpu --size 256 --threads 1 --warmup 1 --repeats 5
 // 256 carbons, 762 modes, AMD EPYC 9655, one thread. Best time per projection:
-// C++ 333.937 us (512 per sample, 1 min load 128.40).
+// C++ 746.269 us (512 per sample, 1 min load 194.67).
 // Python ir_intensities with prepared arrays 360.239 us (128 per sample, 1 min load 107.19).
 // Reference: point-charge sum rule (CODATA 2014). Diagonalization is outside timing.
 ATV_PERF_CASE(s, {"vibration.ir-projection-cpu", Backend::cpu, Scope::kernel, "IR intensities", {"network"}})
