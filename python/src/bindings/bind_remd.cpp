@@ -88,16 +88,22 @@ struct RemdHandle
         require_idle();
         // Apply the same constructor checks as each replica before retiring a live trajectory.
         if constexpr (std::is_same_v<Params, cpu::task::NeighborListParams>)
+        {
             (void)cpu::NeighborList<>{value.cutoff, value.skin};
+        }
         else if constexpr (std::is_same_v<Params, cpu::task::PairLJCutParams>)
+        {
             (void)cpu::task::internal::make_pair_lj_cut(value);
+        }
         else
+        {
             (void)cpu::BondHarmonic{value.K, value.r0};
+        }
         term = std::move(value);
         trajectory.reset();
     }
 
-    void validate_bonds(const cpu::Frame& work) const
+    static void validate_bonds(const cpu::Frame& work, const cpu::task::BondHarmonicParams& bonds)
     {
         // BondHarmonic indexes both tables directly by raw type.
         bool found = false;
@@ -115,8 +121,8 @@ struct RemdHandle
                 for (int j = 0; j < count[i]; ++j)
                 {
                     const auto t = static_cast<std::size_t>(types(i, j));
-                    if (t >= spring->K.size() || !std::isfinite(spring->K[t]) || spring->K[t] <= 0 ||
-                        !std::isfinite(spring->r0[t]) || spring->r0[t] <= 0)
+                    if (t >= bonds.K.size() || !std::isfinite(bonds.K[t]) || bonds.K[t] <= 0 ||
+                        !std::isfinite(bonds.r0[t]) || bonds.r0[t] <= 0)
                     {
                         throw std::invalid_argument("Remd: provide finite positive K and r0 for every "
                                                     "bond type_id");
@@ -160,7 +166,9 @@ struct RemdHandle
             converted.emplace(units::convert(input, system.name()));
         auto& work = converted ? *converted : input;
         if (!resume && spring)
-            validate_bonds(work);
+        {
+            validate_bonds(work, *spring);
+        }
         // A failed fresh run preserves the last result. Once propagation starts a
         // failed continuation must discard its partially advanced programs.
         auto next = resume ? std::move(trajectory) : std::make_unique<Trajectory>(*this, obj, input);
