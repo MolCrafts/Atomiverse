@@ -24,6 +24,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -358,11 +359,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     // ── Convergence ───────────────────────────────────────────────────
     /// @brief Set the convergence thresholds.
     /// @param tol Energy change |ΔE| between iterations [Hartree], > 0.
-    /// @param residual Frobenius norm of the DIIS error, > 0; no value takes sqrt(tol).
+    /// @param residual Positive threshold for the DIIS error Frobenius norm [Hartree]. Defaults to sqrt(tol).
     void set_convergence(double tol, std::optional<double> residual = {});
     /// @brief Energy threshold [Hartree].
     [[nodiscard]] double tol() const { return tol_; }
-    /// @brief DIIS-error threshold, derived from `tol()` unless it was set.
+    /// @brief DIIS-error threshold [Hartree], derived from `tol()` unless it was set.
     [[nodiscard]] double residual_tol() const { return residual_tol_(tol_); }
 
     /// @brief Cap the SCF iterations.
@@ -479,7 +480,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void set_grid(GridLevel level);
     /// @brief Use the same unpruned grid on every atom (`GridLevel::SG0`).
     /// @param n_radial Radial shells per atom, ≥ 1.
-    /// @param n_angular Lebedev points per shell.
+    /// @param n_angular Lebedev points per shell, as supported by MolecularGrid.
+    /// @throws std::invalid_argument for invalid counts, leaving the grid unchanged.
     void set_grid(int n_radial, int n_angular);
     /// @brief Named grid.
     [[nodiscard]] GridLevel grid_level() const { return grid_level_; }
@@ -690,7 +692,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Analytic forces [eV/Å] after (or including) a fresh SCF.
     /// RHF with Cartesian g shells caps the DIIS residual tolerance at
-    /// 1e-11 for forces, preserving tighter user settings.
+    /// 1e-11 Hartree for forces, preserving tighter user settings.
     /// @param frame  Geometry; forces written to fx/fy/fz and energy to meta.
     /// @param guess  Optional density-matrix guess for the SCF (needed for
     ///               multi-minima / continuous FD paths such as ROHF Hessian).
@@ -718,6 +720,16 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief SCF iterations executed by the most recent run.
     /// @return Iteration count (dimensionless).
     int iterations() const { return iterations_; }
+    /// @brief DIIS residual measured by the last accepted SCF convergence check.
+    /// @return Frobenius norm of the orthonormal commutator in Hartree for every Frame unit style.
+    ///         Unrestricted methods combine both spin channels.
+    /// @throws std::logic_error without a completed, converged SCF iteration.
+    [[nodiscard]] double diis_error() const
+    {
+        if (!converged_stage_ || iterations_ == 0 || !has_result())
+            throw std::logic_error("DIIS error requires a completed, converged SCF iteration");
+        return converged_stage_->diis_error();
+    }
     /// @brief Macro iterations the CIAH stepper executed in the most recent
     ///        run (0 when `soscf()` is off or never activated) — the count
     ///        comparable to a macro-cycle count of a second-order solver, since

@@ -218,6 +218,165 @@ class TestRHF:
         assert nano.meta["units_style"] == "nano"
         assert (method.energy(), method.iterations()) == (energy, cycles)
 
+    # PySCF 2.15.1, point nuclei, Cartesian STO-3G, spin 0, no symmetry.
+    # X at the origin, H coordinates in Å. RHF.kernel() [Ha] and
+    # -nuc_grad_method().kernel() [Ha/bohr]. 1e guess, DIIS(8) from cycle 1,
+    # no damping, conv_tol=1e-11, conv_tol_grad=1e-8, conv_check=False,
+    # max_cycle=200, max_memory=4000 MB, one thread.
+    @pytest.mark.parametrize(
+        "z,mass,charge,hydrogens,energy,forces",
+        [
+            pytest.param(
+                9,
+                18.998,
+                0,
+                [(0.21, -0.13, 0.91)],
+                -98.57263857685983,
+                [
+                    (-0.0039720998016, 0.0024589189248, -0.0172124324736),
+                    (0.0039720998016, -0.0024589189248, 0.0172124324736),
+                ],
+                id="F",
+            ),
+            pytest.param(
+                10,
+                20.18,
+                1,
+                [(0.19, 0.12, 0.98)],
+                -126.79440193875455,
+                [
+                    (0.0032901409636, 0.0020779837665, 0.0169702007597),
+                    (-0.0032901409636, -0.0020779837665, -0.0169702007597),
+                ],
+                id="Ne",
+            ),
+            pytest.param(
+                11,
+                22.99,
+                0,
+                [(0.31, -0.22, 1.85)],
+                -160.3020468756247,
+                [
+                    (0.0090042070319, -0.0063900824097, 0.0537347838998),
+                    (-0.0090042070319, 0.0063900824097, -0.0537347838998),
+                ],
+                id="Na",
+            ),
+            pytest.param(
+                12,
+                24.305,
+                0,
+                [(0.16, 0.1, 1.73), (-0.16, -0.1, -1.73)],
+                -198.19218975442791,
+                [
+                    (-0.0, -0.0, -0.0),
+                    (-0.0060377344933, -0.0037735840583, -0.0652830042088),
+                    (0.0060377344933, 0.0037735840583, 0.0652830042088),
+                ],
+                id="Mg",
+            ),
+            pytest.param(
+                13,
+                26.982,
+                0,
+                [(1.58, 0.0, 0.0), (-0.79, 1.37, 0.0), (-0.79, -1.37, 0.0)],
+                -240.7142175479924,
+                [
+                    (-0.0003836096221, 0.0, 0.0),
+                    (-0.0448278628333, 0.0, 0.0),
+                    (0.0226057362277, -0.0393220789239, 0.0),
+                    (0.0226057362277, 0.0393220789239, -0.0),
+                ],
+                id="Al",
+            ),
+            pytest.param(
+                14,
+                28.085,
+                0,
+                [(0.86, 0.86, 0.86), (0.86, -0.86, -0.86), (-0.86, 0.86, -0.86), (-0.86, -0.86, 0.86)],
+                -287.9077840111649,
+                [
+                    (0.0, -0.0, 0.0),
+                    (-0.0204159267297, -0.0204159267297, -0.0204159267297),
+                    (-0.0204159267297, 0.0204159267297, 0.0204159267297),
+                    (0.0204159267297, -0.0204159267297, 0.0204159267297),
+                    (0.0204159267297, 0.0204159267297, -0.0204159267297),
+                ],
+                id="Si",
+            ),
+            pytest.param(
+                15,
+                30.974,
+                0,
+                [(1.4, 0.0, -0.33), (-0.15, 1.39, -0.33), (-0.22, -0.27, 1.37)],
+                -338.60339893226967,
+                [
+                    (-0.0001993276964, -0.0036628868001, -0.0618644421113),
+                    (-0.0293591663265, -0.0016685357979, 0.036166879866),
+                    (0.0015198562265, -0.0278424544373, 0.0374248086049),
+                    (0.0280386377964, 0.0331738770353, -0.0117272463596),
+                ],
+                id="P",
+            ),
+            pytest.param(
+                16,
+                32.06,
+                0,
+                [(1.33, 0.0, 0.13), (-0.17, 1.32, -0.08)],
+                -394.3103934896644,
+                [
+                    (-0.004691497425, -0.0079138101655, -7.85638877e-05),
+                    (-0.0059978106571, 0.0103034922777, -0.0010810029094),
+                    (0.0106893080821, -0.0023896821122, 0.0011595667971),
+                ],
+                id="S",
+            ),
+            pytest.param(
+                17,
+                35.453,
+                0,
+                [(0.27, -0.19, 1.26)],
+                -455.1359223008671,
+                [
+                    (-0.00183045748, 0.0012880997081, -0.0085421349065),
+                    (0.00183045748, -0.0012880997081, 0.0085421349065),
+                ],
+                id="Cl",
+            ),
+            pytest.param(
+                18,
+                39.948,
+                1,
+                [(0.2, 0.14, 1.3)],
+                -521.3831750883899,
+                [
+                    (-0.0024138981785, -0.0016897287249, -0.0156903381601),
+                    (0.0024138981785, 0.0016897287249, 0.0156903381601),
+                ],
+                id="Ar",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("action", ["calc_energy", "calc_forces"])
+    def test_sto3g_hydrides(self, z, mass, charge, hydrogens, energy, forces, action):
+        n = len(hydrogens)
+        frame = _make_frame([z] + [1] * n, [mass] + [1.008] * n, [(0.0, 0.0, 0.0), *hydrogens])
+        method = atv.scf.RHF("STO-3G", charge=charge, tol=1e-11, max_iter=200)
+        method.set_convergence(1e-11, residual=1e-8)
+        method.set_init_guess("hcore")
+        method.set_diis(8, start=1)
+        method.set_damping(0)
+        if action == "calc_energy":
+            result = method.calc_energy(frame)
+            assert result.energy_ha == pytest.approx(energy, abs=1e-8, rel=0)
+        else:
+            actual = method.calc_forces(frame)
+            np.testing.assert_allclose(actual / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM, forces, atol=1e-6, rtol=0)
+            written = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
+            np.testing.assert_array_equal(written, actual)
+        assert method.converged()
+        assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(energy, abs=1e-8, rel=0)
+
     @pytest.mark.parametrize("basis", ["def2-TZVPPD", "def2-TZVPPD-Cartesian"])
     def test_basis_round_trip(self, basis: str) -> None:
         from atomiverse import scf

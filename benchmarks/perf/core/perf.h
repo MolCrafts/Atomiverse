@@ -6,7 +6,7 @@
 /// A case is one function registered with ATV_PERF_CASE in a source file
 /// linked straight into the atv_perf executable:
 ///
-///     ATV_PERF_CASE(s, {"md.residency", atv_perf::Backend::cuda,
+///     ATV_PERF_CASE(s, {"md.residency-cuda", atv_perf::Backend::cuda,
 ///                       atv_perf::Scope::steady_loop, "steady CUDA MD",
 ///                       {"lj-nve", "lj-nh"}}) {
 ///         ... build ...
@@ -63,7 +63,7 @@ enum class Scope
 /// @brief Static description of a case, shown by `atv_perf list`.
 struct CaseInfo
 {
-    const char* id;                    ///< dotted id, e.g. "md.residency"
+    const char* id;                    ///< dotted id, e.g. "md.residency-cuda"
     Backend backend;                   ///< backend of every variant
     Scope scope;                       ///< what one sample covers
     const char* summary;               ///< one line

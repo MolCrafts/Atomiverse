@@ -177,12 +177,13 @@ Constructors
 ``MP2(rhf)`` / ``CudaMP2(rhf)``
     Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
     For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
-    Both correlate all electrons. ROHF uses unprojected
-    doubles with diagonal spin-Fock denominators (no iterative singles).
+    Both correlate all electrons. ROHF defaults to doubles with diagonal
+    spin-Fock denominators. With ``set_semicanonical(True)``, it rotates
+    each spin's occupied and virtual orbitals and includes singles.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``calc_energy(frame)`` performs fresh HF followed by MP2.
     ``set_spin_scaling(os_scale, ss_scale)`` weights the raw channels as
-    ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss``.
+    ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss + e_corr_singles``.
     Use (1.2, 1/3) for SCS or (1.3, 0) for SOS.
     On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
     and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
@@ -229,10 +230,10 @@ Constructors
     in eV. ``set_frozen(n)`` excludes the lowest occupied orbitals as in ``MP2``.
 
 ``CASSCF(rhf, ncas, nelecas[, weights])``
-    Optimize closed-shell orbitals and active-space CI coefficients.
-    The method keeps the RHF reference alive and solves it afresh on each
+    Optimize common spatial orbitals and active-space CI coefficients.
+    The method keeps the RHF or ROHF reference alive and solves it afresh on each
     call. The read-only result reports ``e_casscf`` and ``e_corr`` in Hartree.
-    The Frame receives the optimized total in its own units. Energy only.
+    The Frame receives the optimized total in its own units. Only RHF supports weights and forces.
     ``set_convergence(tol)`` bounds the orbital gradient in Hartree and
     ``set_max_iter(max_iter)`` the macro-iterations.
 
@@ -243,11 +244,16 @@ Constructors
     ``tr_A`` and all ascending singlet poles ``omega_ha`` are in Hartree.
     A failed solve invalidates the reference until the next successful run.
 
-``G0W0(rhf)``
+``G0W0(rhf, linearized=False)``
     After ``rhf.calc_energy(frame)``, call ``G0W0(rhf).run()`` for the complete
     direct-RPA screened spectrum. Check ``G0W0Result.converged`` before
     reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
+    By default each level is the strongest nonlinear root and ``z_factors``
+    is None. With ``linearized=True``, the result includes dimensionless
+    ``z_factors`` at the RHF energies (broadening 1e-8 Hartree). A Z denominator
+    within double-precision machine epsilon of zero or a nonfinite linearization
+    raises RuntimeError.
 
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
@@ -279,15 +285,23 @@ current-device free/total memory snapshots, and completed synchronization.
 explicit cleanup boundaries. The CUDA functions exist only on CUDA HF builds;
 memory snapshots are not peak-memory measurements.
 
+Cartesian ``STO-3G`` covers H through Ar (Z = 1–18). See the
+`HCl example <https://molcrafts.github.io/Atomiverse/tutorial/ch04-basis-sets/#hcl-in-sto-3g>`_.
+
 ``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
 ``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
 ``aug-cc-pVDZ``, ``cc-pVDZ``;
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
-also accept ``PW86PBE`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
+also accept ``PW86PBE``, ``WB97X`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+For the original 2008 range-separated hybrid use
+``atv.scf.RKS("def2-SVP", xc="WB97X")`` or pass ``xc="WB97X"`` to UKS.
+Analytic forces include grid response. Dispersion-corrected variants
+are distinct functionals.
 
 Molecular ``xc="OptB88VdW"`` combines optB88 exchange with original PW92
 local correlation. It includes no nonlocal vdW-DF
@@ -362,8 +376,29 @@ class TDA(_cpp.TDA):
         return super().__new__(cls)
 
 
+class CASSCF(_cpp.CASSCF):
+    """Optimize the lowest root at the RHF or ROHF spin projection.
+
+    Inactive orbitals are doubly occupied. Only RHF accepts root weights
+    or nuclear forces. ROHF returns no orbital curvature. With equal spin
+    populations and no weights, convergence uses the largest absolute orbital
+    derivative. Otherwise it uses the packed Fock norm (orbital_gradient_norm).
+    """
+
+    def __new__(cls, rhf, ncas, nelecas, *args, **kwargs):
+        if isinstance(rhf, _cpp.RHF):
+            return super().__new__(cls)
+        if isinstance(rhf, _cpp.ROHF):
+            return _cpp._OpenCASSCF(rhf, ncas, nelecas, *args, **kwargs)
+        raise TypeError("CASSCF requires an RHF or ROHF reference")
+
+
 class MP2(_cpp.MP2):
-    """MP2 on RHF, UHF or ROHF. Open shells correlate all electrons."""
+    """MP2 on RHF, UHF or ROHF. Open shells correlate all electrons.
+
+    On ROHF, call set_semicanonical(True) for rotated doubles and unscaled
+    singles. The default uses diagonal spin-Fock energies and zero singles.
+    """
 
     def __new__(cls, rhf):
         if isinstance(rhf, _cpp.RHF):

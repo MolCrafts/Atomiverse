@@ -71,6 +71,38 @@ TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild)
     session.close();
 }
 
+TEST(StaticForces, EvaluateReusesNeighborsAfterTriclinicWrap)
+{
+    cpu::NeighborList<> neighbors{2.5, .3};
+    StaticForces forces;
+    forces.set_neighbor_ref(neighbors);
+    forces.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+    auto f = lj_pair(2, 5);
+    auto h = Mat3::diagonal(10, 10, 10);
+    h(0, 1) = 3;
+    f.box = cpu::Box(h);
+    f.span(kAtom_y)[0] = 1;
+    f.span(kAtom_y)[1] = 12.5;
+    StaticForces::Session session(forces, f);
+    forces.evaluate(f);
+    const int builds = neighbors.n_rebuilds();
+    ASSERT_GT(builds, 0);
+    // Removing lattice vector (3,10,0) leaves a pure y separation of 1.5.
+    // Moving 0.125 stays below half the skin, moving 0.25 exceeds it.
+    for (double dy : {.125, .25})
+    {
+        f.span(kAtom_y)[1] = 12.5 + dy;
+        forces.evaluate(f);
+        EXPECT_EQ(neighbors.n_rebuilds(), builds + (dy > .15));
+        const double r = 1.5 + dy;
+        const double s6 = std::pow(r, -6);
+        EXPECT_NEAR(f.span(kAtom_fy)[1], 24 * s6 * (2 * s6 - 1) / r, 1e-12);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_y)[1], 12.5 + dy);
+        EXPECT_EQ(f.span(kAtom_image)[4], 0);
+    }
+    session.close();
+}
+
 TEST(StaticForces, SessionKeepsComponentsAliveAndReleasesThemOnError)
 {
     Counter counter;

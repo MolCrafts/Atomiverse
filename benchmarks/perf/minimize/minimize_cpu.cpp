@@ -1,6 +1,13 @@
 /// @file benchmarks/perf/minimize/minimize_cpu.cpp
-/// @brief minimize.cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE, SD)
+/// @brief minimize.optimizers-cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE, SD)
 ///        and force-phase launch counts.
+///
+/// Separate Python measurement in metal units, Minimize.run(frame, 100) on
+/// fresh 50,000-site chains, 49,999 harmonic bonds (K alternating 0.25, 1,
+/// r0=1), x_i=10+i+0.01*(sin(i*sqrt(2))+cos(i*sqrt(3))), tolerances 1e-25.
+/// AMD EPYC 9655, one thread, best of five after warm-up. Fletcher-Reeves
+/// Armijo 0.241 s, PR+ strong Wolfe (c2=0.25) 0.188 s, L-BFGS Armijo 0.227 s.
+/// The quadratic reference is analytic and has no executable time.
 ///
 /// Variant MODEL-STYLE. Models:
 ///   - `rosen`: chained Rosenbrock over the 3N coordinates (--size N,
@@ -357,7 +364,7 @@ ATV_PERF_CASE(s, {"minimize.distance-cpu",
     measure_distance<cpu::minimizer::ProjectedGradient, cpu::minimizer::DistanceConverged>(s, opt);
 }
 
-// Same displaced lattice and long-minus-short interval as minimize.lbfgs.
+// Same displaced lattice and long-minus-short interval as minimize.lbfgs-cuda.
 ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
                   Backend::cpu,
                   Scope::difference,
@@ -408,7 +415,7 @@ ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
                       "L-BFGS descends from the displaced lattice");
 }
 
-ATV_PERF_CASE(s, {"minimize.cpu",
+ATV_PERF_CASE(s, {"minimize.optimizers-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "CPU Minimize iterations: Rosenbrock (overhead) or fcc LJ",
@@ -501,7 +508,7 @@ ATV_PERF_CASE(s, {"minimize.cpu",
     }
 }
 
-// Same perturbed FCC liquid density as minimize.cpu. Count every force
+// Same perturbed FCC liquid density as minimize.optimizers-cpu. Count every force
 // evaluation, including setup, and report time per complete run so early
 // termination cannot be mistaken for a faster iteration.
 ATV_PERF_CASE(s, {"minimize.cell-cpu",

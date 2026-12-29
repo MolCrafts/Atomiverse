@@ -1,5 +1,6 @@
 #pragma once
 
+#include "atomiverse/cpu/potentials/pair_coul_slater_cut.h"
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include <nanobind/nanobind.h>
 #include <optional>
@@ -52,6 +53,7 @@ void bind_damped_pairs(nanobind::class_<Handle>& cls)
             nanobind::arg(Direct ? "evaluator" : "comp"));
     };
     bind.template operator()<cpu::PairCoulDSF>("set_evaluator_pair_coul_dsf", "PairCoulDSF");
+    bind.template operator()<cpu::PairCoulSlaterCut>("set_evaluator_pair_coul_slater_cut", "PairCoulSlaterCut");
     bind.template operator()<cpu::PairCoulWolf>("set_evaluator_pair_coul_wolf", "PairCoulWolf");
 }
 } // namespace ATV::python
