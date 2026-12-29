@@ -109,9 +109,10 @@ cpu::Frame endpoint(const nb::object& obj)
         throw std::invalid_argument("NEB requires nonempty images");
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
     {
+        const auto values = std::as_const(f).span(key);
         for (int i = 0; i < f.nlocal(); ++i)
         {
-            if (!std::isfinite(f.span(key)[i]))
+            if (!std::isfinite(values[i]))
                 throw std::invalid_argument("NEB requires finite coordinates");
         }
     }
@@ -121,13 +122,17 @@ cpu::Frame endpoint(const nb::object& obj)
 auto bonds(const cpu::Frame& f)
 {
     std::vector<std::array<TagInt, 3>> rows;
+    const auto counts = f.span(kAtom_num_bond);
+    const auto tags = f.span(kAtom_tag);
+    const auto partners = f.span(kAtom_bond_atom);
+    const auto types = f.span(kAtom_bond_type);
     for (int i = 0; i < f.nlocal(); ++i)
     {
-        for (int j = 0; j < f.span(kAtom_num_bond)[i]; ++j)
+        for (int j = 0; j < counts[i]; ++j)
         {
-            const TagInt a = f.span(kAtom_tag)[i];
-            const TagInt b = f.span(kAtom_bond_atom)(i, j);
-            rows.push_back({std::min(a, b), std::max(a, b), f.span(kAtom_bond_type)(i, j)});
+            const TagInt a = tags[i];
+            const TagInt b = partners(i, j);
+            rows.push_back({std::min(a, b), std::max(a, b), types(i, j)});
         }
     }
     std::ranges::sort(rows);
@@ -264,15 +269,17 @@ struct NEB
         {
             reordered = tail;
             for (auto& image : reordered)
+            {
                 if (!image.restore_import_order(tags, n))
                     throw std::invalid_argument("NEB images need matching atom counts and unique tags");
+            }
             aligned = reordered;
         }
         const auto topology = bonds(initial);
         const auto style = units::frame_profile(initial);
         for (std::size_t i = 0; i < aligned.size(); ++i)
         {
-            auto& image = aligned[i];
+            const auto& image = aligned[i];
             const auto label = "NEB image " + std::to_string(i + 1);
             python::check_endpoints(initial, image, label);
             if (initial.box.periodic() != image.box.periodic())
@@ -284,9 +291,13 @@ struct NEB
         using path::Phase;
         std::unique_ptr<cpu::ReplicaExpansion> expansion;
         if (aligned.size() == 1)
+        {
             expansion = std::make_unique<cpu::LinearInterpolation>(aligned.front(), count);
+        }
         else
+        {
             expansion = std::make_unique<cpu::internal::PrescribedBand>(initial, aligned);
+        }
         cpu::path::NebCoupling coupling(spring, climb, warmup);
         cpu::path::BandLBFGS optimizer(memory, max_step, ftol);
         cpu::path::EvaluatedBand result(coupling, optimizer, count);

@@ -186,8 +186,10 @@ TEST(PrescribedBand, ExpandCopiesOnlyCoordinatesInOrdinalOrder)
         EXPECT_EQ(images[i].parameter, 0.5 * i);
         EXPECT_EQ(images[i].frame.span(kAtom_mass)[0], 1);
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
             for (int j = 0; j < 2; ++j)
                 EXPECT_EQ(images[i].frame.span(key)[j], source.span(key)[j]);
+        }
     }
     images[1].frame.span(kAtom_y)[1] = 8;
     EXPECT_EQ(tail[0].span(kAtom_y)[1], 0.75);

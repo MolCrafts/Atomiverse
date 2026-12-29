@@ -123,8 +123,10 @@ internal::PrescribedBand::PrescribedBand(const Frame& initial, std::span<const F
         const auto& previous = i == 0 ? initial : tail_[i - 1];
         const auto& current = tail_[i];
         if (current.nlocal() != n)
+        {
             throw std::invalid_argument("PrescribedBand image " + std::to_string(i + 1) +
                                         " has a different atom count");
+        }
         bool same = true;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
@@ -136,8 +138,10 @@ internal::PrescribedBand::PrescribedBand(const Frame& initial, std::span<const F
             }
         }
         if (same)
+        {
             throw std::invalid_argument("PrescribedBand images " + std::to_string(i) + " and " + std::to_string(i + 1) +
                                         " coincide");
+        }
     }
 }
 

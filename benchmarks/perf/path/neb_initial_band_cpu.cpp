@@ -36,10 +36,11 @@ ATV_PERF_CASE(s, {"path.neb-initial-band-cpu", Backend::cpu, Scope::warm_e2e, "P
         for (int i = 0; i < n; ++i)
         {
             const int j = i / 2;
+            const int layer = j / side / side;
             const double sign = i % 2 == 0 ? -0.5 : 0.5;
             f.span(kAtom_x)[i] = 2 + 4 * (j % side) + sign * dx;
             f.span(kAtom_y)[i] = 2 + 4 * (j / side % side) + sign * dy;
-            f.span(kAtom_z)[i] = 2 + 4 * (j / side / side);
+            f.span(kAtom_z)[i] = 2 + 4 * layer;
         }
     };
     place(initial, 1, 0);
