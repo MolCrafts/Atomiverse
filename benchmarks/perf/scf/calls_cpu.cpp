@@ -136,8 +136,7 @@ double magnitude(const Numbers& numbers)
 /// The electrons and orbitals of one water: four of each around the gap.
 constexpr int kActive = 4;
 
-void measure(Session& s, Frame (*molecule)(int), int size, double (*call)(Frame&),
-             void (*check)(Session&, int, double) = nullptr)
+void measure(Session& s, auto molecule, int size, auto call, void (*check)(Session&, int, double) = nullptr)
 {
     const int count = s.size(size);
     if (count < 1)
@@ -484,15 +483,49 @@ ATV_CALL("g0w0-linearized", waters, 16, {
 });
 
 // Charges and surroundings
-ATV_CALL("counterpoise", waters, 8, {
-    // The first water beside all others.
-    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
-                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
-    for (int i = 0; i < frame.nlocal(); ++i)
-        frame.span(cpu::kAtomGroupMask)[i] = i < 3 ? 1 : 2;
-    auto hf = rhf();
-    return Counterpoise{}.run(frame, hf).e_int_cp;
-});
+ATV_PERF_CASE(s, {"scf.counterpoise-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "RHF/STO-3G water chain in two fragments",
+                  {"default", "ions"},
+                  0.03,
+                  1e-4})
+{
+    const bool ions = s.variant() == "ions";
+    const auto fragments = [ions](int count) {
+        if (count < 2)
+            throw UsageError("counterpoise requires at least two waters");
+        auto frame = waters(count);
+        frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                    cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+        const int split = ions ? 3 * (count / 2) : 3;
+        auto groups = frame.span(cpu::kAtomGroupMask);
+        for (int i = 0; i < frame.nlocal(); ++i)
+            groups[i] = i < split ? 1 : 2;
+        if (ions)
+        {
+            // Move the first H of the right fragment to the last O of the left one.
+            const int h = split + 1;
+            frame.span(kAtom_x)[h] = frame.span(kAtom_x)[split - 3] + 0.95;
+            frame.span(kAtom_y)[h] = 0.0;
+            frame.span(kAtom_z)[h] = frame.span(kAtom_z)[split - 3] + 0.25;
+            groups[h] = 1;
+        }
+        return frame;
+    };
+    measure(s, fragments, 8, [ions](Frame& frame) {
+        if (!ions)
+        {
+            auto hf = rhf();
+            return Counterpoise{}.run(frame, hf).e_int_cp;
+        }
+        RHF hf{BasisSet::STO3G, 0, 1.e-11, water_chain::kMaxIterations};
+        hf.set_convergence(hf.tol(), 1.e-8);
+        hf.set_diis(8, 1);
+        hf.set_max_memory_mb(4000);
+        return Counterpoise{}.run(frame, hf, {1, -1}).e_int_cp;
+    });
+}
 ATV_CALL("cpcm", waters, 4, {
     WithSolvent hf{rhf(), SolventModel::CPCM, 78.3553};
     return hf.calc_energy(frame).energy_ha;

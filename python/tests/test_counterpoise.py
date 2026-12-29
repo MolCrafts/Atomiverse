@@ -94,6 +94,25 @@ def test_run_rejects_overlap_and_charge(dimer):
         cp.run(dimer, scf.RHF("STO-3G"))
 
 
+@pytest.mark.parametrize(
+    "options, diagnostic",
+    [
+        ({"charges": (2, 0)}, "sum to the RHF charge"),
+        ({"multiplicities": (3, 1)}, "singlet"),
+        ({"charges": (1, -1)}, "positive even"),
+        ({"charges": (2, -2)}, "positive even"),
+        ({"charges": (-4, 4)}, "positive even"),
+    ],
+)
+def test_run_rejects_invalid_fragment_state(dimer, options, diagnostic):
+    method = atv.scf.RHF("STO-3G")
+    method.set_ghost_atoms([1])
+    with pytest.raises(ValueError, match=diagnostic):
+        atv.scf.Counterpoise().run(dimer, method, **options)
+    assert method.charge == 0
+    assert method.ghost_atoms == [1]
+
+
 def test_run_restores_after_ghost_nonconvergence(dimer):
     # Occupying all STO-3G orbitals makes AB, A and B stationary. The
     # ghost partner adds a virtual orbital, so two cycles no longer suffice.

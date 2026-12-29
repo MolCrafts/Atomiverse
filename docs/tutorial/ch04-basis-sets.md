@@ -430,33 +430,42 @@ The BSSE estimate used here is
 
 \[
 \mathrm{bsse}
-  = (E_A^{AB}-E_A^A)+(E_B^{AB}-E_B^B)\le 0;
+  = (E_A^{AB}-E_A^A)+(E_B^{AB}-E_B^B).
 \]
 
-its magnitude is the superposition error. Three limitations are standard:
+The magnitude is the superposition error. Three limitations are standard:
 small bases often **overcorrect**; site–site recipes for clusters are not
 size-consistent with a full-cluster CP; and monomer **deformation** from
 isolated to dimer geometry is a separate correction not included in a
 fixed-geometry CP.
 
-For two neutral closed-shell fragments, set each atom’s `atoms.group_mask`
-to exactly 1 for A or 2 for B. Each fragment must contain atoms and have
-an even electron count. Supply atomic numbers from 1 through 118 and keep
-the coordinates fixed in Å throughout the calculation.
+Set each atom’s `atoms.group_mask` to exactly 1 for A or 2 for B. Supply
+atomic numbers from 1 through 118 and coordinates in Å. Both groups must
+contain atoms. For two neutral fragments, call `run(frame, rhf)`. The
+defaults are `charges=(0, 0)` and `multiplicities=(1, 1)`.
+
+For ions, give the integer fragment charges in (A, B) order. They must sum
+to `rhf.charge`. RHF requires two singlets with positive even electron counts
+(sum of atomic numbers minus fragment charge for all-electron calculations).
+Each monomer keeps its own charge in both bases. The ghost partner supplies
+only basis functions.
+
+In this fixed geometry, the fifth atom belongs to hydronium (A). Hydroxide
+(B) contains the fourth and sixth atoms.
 
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
-from atomiverse import scf
 
 xyz = np.array(
     [
-        [-1.551007, -0.114520, 0],
-        [-1.934259, 0.762503, 0],
-        [-0.599677, 0.040712, 0],
-        [1.350625, 0.111469, 0],
-        [1.680398, -0.373741, -0.758561],
-        [1.680398, -0.373741, 0.758561],
+        [0.0, 0.0, 0.1173],
+        [0.0, 0.7572, -0.4692],
+        [0.0, -0.7572, -0.4692],
+        [4.0, 0.0, 0.1173],
+        [0.95, 0.0, 0.3673],
+        [4.0, -0.7572, -0.4692],
     ]
 )
 frame = molpy.Frame()
@@ -467,25 +476,28 @@ for key, column in zip("xyz", xyz.T):
     atoms.insert(key, column.copy())
 atoms.insert("atomic_number", np.array([8, 1, 1] * 2, dtype=np.uint32))
 atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 2))
-atoms.insert("group_mask", np.array([1, 1, 1, 2, 2, 2], dtype=np.uint64))
+atoms.insert("group_mask", np.array([1, 1, 1, 2, 1, 2], dtype=np.uint64))
 frame["atoms"] = atoms
-rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
-rhf.set_init_guess("hcore")
+rhf = atv.scf.RHF("STO-3G", charge=0, tol=1e-11, max_iter=200)
 rhf.set_convergence(rhf.tol, residual=1e-8)
-r = scf.Counterpoise().run(frame, rhf)
+rhf.set_diis(8, 1)
+r = atv.scf.Counterpoise().run(frame, rhf, charges=(1, -1))
 print(r.e_int_raw, r.e_int_cp, r.bsse)  # Hartree
 ```
 
 The read-only result contains `e_dimer`, `e_a`, `e_b`, `e_a_ghost` and
 `e_b_ghost` in Hartree, including nuclear repulsion. The five entries of
-`iterations` follow this order. Use `e_int_cp = e_int_raw - bsse`.
+`iterations` follow this order. The signed `bsse` is normally negative and
+retains its sign even at roundoff. Here `e_int_cp = e_int_raw - bsse`
+gives approximately −0.15370156 Hartree.
 The input Frame stays unchanged. Each leg starts without density history.
-The method restores its original `ghost_atoms` even when a leg fails.
-Reading this property gives a copy of the zero-based indices. Call
+The method restores its original charge and `ghost_atoms` even when a leg fails.
+Reading `ghost_atoms` gives a copy of the zero-based indices. Call
 `set_ghost_atoms` to change them. RHF diagnostics describe the last attempted leg.
 Run RHF again on the desired system before requesting populations.
-For a monomer in the dimer basis, call `rhf.set_ghost_atoms([3, 4, 5])` and
-`rhf.calc_energy(frame)`, then read `rhf.mulliken()[0]` for charges in atom order.
+To inspect hydronium in the dimer basis, construct
+`a = atv.scf.RHF("STO-3G", charge=1)`, call `a.set_ghost_atoms([3, 5])`
+and `a.calc_energy(frame)`, then read `a.mulliken()[0]` for charges in atom order.
 Löwdin charges and the MK and CHELPG fits use the nuclear charges from
 the Frame, so these Python calls raise `ValueError` for ghost centers.
 Löwdin spin populations remain available.
@@ -498,9 +510,11 @@ using namespace ATV;
 dimer_frame.block("atoms").insert(cpu::kAtomGroupMask.key,
     cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
 for (int i = 0; i < 6; ++i)
-    dimer_frame.span(cpu::kAtomGroupMask)[i] = i < 3 ? 1 : 2;
-cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12};
-auto r = cpu::scf::Counterpoise{}.run(dimer_frame, rhf);
+    dimer_frame.span(cpu::kAtomGroupMask)[i] = (i < 3 || i == 4) ? 1 : 2;
+cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-11, 200};
+rhf.set_convergence(1e-11, 1e-8);
+rhf.set_diis(8, 1);
+auto r = cpu::scf::Counterpoise{}.run(dimer_frame, rhf, {1, -1});
 ```
 
 Ghosts with Kohn–Sham methods are not supported. For the water dimer at
