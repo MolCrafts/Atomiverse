@@ -392,6 +392,48 @@ on local atoms. It starts at zero and updates after each successful
 face evaluation. Drivers retain registered faces. Use a single rank
 without the MPI launcher.
 
+## Fixed harmonic wall
+
+Use `atv.md.FixWallHarmonic` to repel atoms near a fixed plane. For example,
+a particle at \(x=9.5\) is 1.5 length units above this lower wall.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16, pbc=[False, True, True])
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(1, dtype=np.uint32))
+for key, value in zip(("x", "y", "z", "mass"), (9.5, 8.0, 8.0, 1.0)):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+wall = atv.md.FixWallHarmonic(axis=0, side=-1, wall_pos=8, epsilon=1.25, cutoff=4)
+point = atv.Evaluate(units="lj")
+point.set_evaluator(wall)
+point.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"][0], wall.last_reaction)
+# 7.8125  6.25  -6.25
+```
+
+Choose axis 0, 1 or 2 for x, y or z. With plane coordinate \(p\) and
+side \(s=-1\) (low) or \(+1\) (high), the inward distance is
+\(d=s(p-x_a)\). For \(0<d<c\), the energy is \(\epsilon(c-d)^2\),
+the axial force is \(-2s\epsilon(c-d)\), and the normal virial is
+\(2\epsilon d(c-d)\). Energy and force vanish at and beyond the cutoff
+\(c\). Supply finite lengths for the plane and positive cutoff, and a
+positive finite `epsilon` in energy per length squared. Contact or
+penetration raises an error before this face adds any force.
+
+For dynamics, register each face with `MD.set_evaluator` on a single
+rank. The wall acts before the first Verlet kick and after each force
+evaluation. Use a nonperiodic normal axis for confinement. A periodic
+axis still wraps positions. Read `last_reaction` on each face for the
+opposite of its total force on the atoms, in run force units.
+
 ## Fixed Morse wall
 
 Use one `FixWallMorse` per plane with `Evaluate.set_evaluator` or

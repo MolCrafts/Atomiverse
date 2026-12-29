@@ -58,6 +58,7 @@ md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37
+md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic,LAMMPS,
 minimize.cell,optimization/variable-cell-iso-aniso-joint-atom-cell,OpenMM,
 minimize.cell-triclinic,optimization/variable-cell-triclinic,OpenMM,
 minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,

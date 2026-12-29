@@ -50,6 +50,7 @@
 ::: ATV::cpu::md::FixSmdCvel
 ::: ATV::cpu::md::FixSpringSelf
 ::: ATV::cpu::md::FixViscous
+::: ATV::cpu::md::FixWallHarmonic
 ::: ATV::cpu::md::FixWallLJ
 ::: ATV::cpu::md::FixWallLJ1043
 ::: ATV::cpu::md::FixWallLJ126
