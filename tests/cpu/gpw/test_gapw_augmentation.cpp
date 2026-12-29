@@ -83,6 +83,25 @@ TEST(GapwAugmentation, CalcEnergyCancelsEqualCompleteDensities)
     }
 }
 
+TEST(GapwAugmentation, CalcEnergyPreservesResultsWhenLJReferenceIsMissing)
+{
+    cpu::Frame frame(1);
+    set_projection(frame, 1);
+    units::annotate(frame, "electron");
+    // A normalized s density exp(-r^2)/pi^(3/2) has unit monopole.
+    frame.span(GapwAugmentation::hard)[0] = 4 / std::sqrt(pi);
+    GapwAugmentation method({{1, {{0, 0.5}}, 0, 1, 4, 0}});
+    const double energy = method.calc_energy(frame);
+    ASSERT_NEAR(energy, -1 / std::sqrt(2 * pi), 1e-10);
+
+    frame.span(GapwAugmentation::hard)[0] = 0;
+    units::annotate(frame, "lj");
+    EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), energy);
+    ASSERT_EQ(method.centers().size(), 1u);
+    EXPECT_NEAR(method.centers().front().monopole, 1., 1e-13);
+}
+
 TEST(GapwAugmentation, CalcEnergyRetainsCoreWidthDifference)
 {
     // Equal (zero) electronic densities leave the two Gaussian self energies.
