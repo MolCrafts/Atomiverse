@@ -60,3 +60,33 @@ TEST(MultilevelSummation, LaunchEnergyOnlyPreservesForceAndVirial)
     EXPECT_EQ(frame.span(kAtom_fx)[0], 5.);
     EXPECT_EQ(frame.meta.get(kStress)[0], 7.);
 }
+
+TEST(MultilevelSummation, LaunchMatchesOneLevelCubicInterpolation)
+{
+    // Unit spacing, cutoff and Coulomb constant. The node ion contributes
+    // exactly at 0. The midpoint ion has cubic weights (-1,9,9,-1)/16.
+    // The combined grid charge is (1,7,-9,1)/16, and all off-diagonal
+    // interactions are bare. The p=4 Taylor kernel is (15-10u²+3u⁴)/8.
+    cpu::Context ctx;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box(Mat3::diagonal(1., 1., 1.), {false, false, false});
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_x)[i] = .5 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0.;
+        frame.span(kAtom_charge)[i] = i == 0 ? 1. : -1.;
+    }
+    cpu::PairList pairs;
+    test::build_dense_halflist(frame, pairs);
+    pairs.cutoff = 1.;
+    ctx.md.pair_list = &pairs;
+    cpu::MultilevelSummation term(1., {1, 1, 1}, 4);
+    term.build({ctx, frame});
+    test::zero_force_energy_stress(frame);
+    term.launch({ctx, frame});
+    const double smooth = (66. * 15 / 8 + (7 - 63 - 9) + (-9 + 7) / 2. + 1. / 3) / 256 - 15. / 8;
+    const double correction = (15 - 10 * .25 + 3 * .0625) / 8 - 2.;
+    EXPECT_NEAR(frame.meta.get(kEnergy), smooth + correction, 1.e-12);
+    EXPECT_NEAR(frame.span(kAtom_fy)[0], 0., 1.e-12);
+    EXPECT_NEAR(frame.span(kAtom_fz)[1], 0., 1.e-12);
+}

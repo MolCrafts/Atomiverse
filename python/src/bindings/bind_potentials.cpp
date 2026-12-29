@@ -79,6 +79,21 @@ void validate_coulomb_weights(double s12, double s13, double s14)
         throw nb::value_error("Coulomb shell weights must be finite");
 }
 
+#ifdef ATV_HAS_KSPACE
+void bind_multilevel_summation(nb::module_& m)
+{
+    using MSM = cpu::MultilevelSummation;
+    nb::class_<MSM>(m, "MultilevelSummation",
+                    "Open Coulomb sum for neutral point ions. Includes the short-range correction. "
+                    "Use Evaluate with an open orthorhombic cell and a NeighborList covering cutoff.")
+        .def(nb::init<double, std::array<int, 3>, int>(), nb::arg("cutoff"), nb::arg("mesh"), nb::arg("order") = 10)
+        .def_prop_ro(
+            "cutoff", [](const MSM& term) { return term.pair_cutoff(); }, "Split radius in run length units.")
+        .def_prop_ro("mesh", &MSM::mesh, "Finest power-of-two interval counts.")
+        .def_prop_ro("order", &MSM::order, "Interpolation order (4, 6, 8 or 10).");
+}
+#endif
+
 void bind_ewald_group_group(nb::module_& m)
 {
     using Group = cpu::EwaldGroupGroup;
@@ -1344,15 +1359,7 @@ void bind_potentials(nb::module_& m)
             "has fallen to erfc(3.5) ~ 7e-7 of the bare one at the cutoff.");
 
 #ifdef ATV_HAS_KSPACE
-    using MSM = cpu::MultilevelSummation;
-    nb::class_<MSM>(m, "MultilevelSummation",
-                    "Open Coulomb sum for neutral point ions. Includes the short-range correction. "
-                    "Use Evaluate with an open orthorhombic cell and a NeighborList covering cutoff.")
-        .def(nb::init<double, std::array<int, 3>, int>(), nb::arg("cutoff"), nb::arg("mesh"), nb::arg("order") = 10)
-        .def_prop_ro(
-            "cutoff", [](const MSM& term) { return term.pair_cutoff(); }, "Split radius in run length units.")
-        .def_prop_ro("mesh", &MSM::mesh, "Finest power-of-two interval counts.")
-        .def_prop_ro("order", &MSM::order, "Interpolation order (4, 6, 8 or 10).");
+    bind_multilevel_summation(m);
 
     using longrange::LJMix;
     using longrange::LJPart;

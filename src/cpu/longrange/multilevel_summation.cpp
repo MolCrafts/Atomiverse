@@ -86,6 +86,7 @@ struct Weights
 Weights cardinal(double t, int p)
 {
     Weights result;
+    const int margin = p / 2 - 1;
     for (int side = 0; side < 2; ++side)
     {
         for (int i = side; i < side + p - 1; ++i)
@@ -97,7 +98,7 @@ Weights cardinal(double t, int p)
                 if (j == i)
                     continue;
                 const double inv = 1. / (i - j);
-                const double term = (t + (p / 2 - 1 - j)) * inv;
+                const double term = (t + (margin - j)) * inv;
                 slope = slope * term + value * inv;
                 value *= term;
             }
@@ -130,7 +131,7 @@ struct Tap
 // block, and the reverse pass accumulates the identical entries of R^T.
 struct Transfer
 {
-    int inner, outer, fine_stride, coarse_stride;
+    int inner{}, outer{}, fine_stride{}, coarse_stride{};
     std::vector<Tap> taps;
 
     template <bool Reverse>
@@ -145,9 +146,13 @@ struct Transfer
                 for (int k = 0; k < inner; ++k)
                 {
                     if constexpr (Reverse)
+                    {
                         fine[i + k] += weight * coarse[j + k];
+                    }
                     else
+                    {
                         coarse[j + k] += weight * fine[i + k];
+                    }
                 }
             }
             fine += fine_stride;
@@ -171,8 +176,8 @@ struct Offset
 // convolution work per node away from the bounded all-pairs top grid.
 struct Grid
 {
-    Shape size;
-    int padding;
+    Shape size{};
+    int padding{};
     std::vector<double> charge, potential;
     std::vector<Offset> offsets;
     std::array<Transfer, 3> transfer;
@@ -239,10 +244,14 @@ struct Grid
         for (int d = 0; d < 3; ++d)
             limit[d] = top ? size[d] - 1 : std::min(limit[d], size[d] - 1);
         for (int z = 0; z <= limit[2]; ++z)
+        {
             for (int y = z == 0 ? 0 : -limit[1]; y <= limit[1]; ++y)
+            {
                 for (int x = z == 0 && y == 0 ? 0 : -limit[0]; x <= limit[0]; ++x)
                 {
-                    const double dx = x * spacing[0], dy = y * spacing[1], dz = z * spacing[2];
+                    const double dx = x * spacing[0];
+                    const double dy = y * spacing[1];
+                    const double dz = z * spacing[2];
                     const double rr = dx * dx + dy * dy + dz * dz;
                     if (!top && rr >= 4 * b * b)
                         continue;
@@ -264,6 +273,8 @@ struct Grid
                     entry.virial.add_pair(dx, dy, dz, f * dx, f * dy, f * dz);
                     offsets.push_back(entry);
                 }
+            }
+        }
     }
 
     // A displacement has just one charge correlation sum_i Q_i Q_{i+d}.
@@ -280,7 +291,8 @@ struct Grid
             for (int y = 0; y < entry.extent[1]; ++y)
             {
                 const int row = (z * size[1] + y) * size[0];
-                const int i = entry.start + row, j = entry.other + row;
+                const int i = entry.start + row;
+                const int j = entry.other + row;
                 int x = 0;
                 for (; x + width <= entry.extent[0]; x += width)
                 {
@@ -319,15 +331,17 @@ struct Grid
             const double product = factor * correlate(entry);
             totals.energy += product * entry.kernel;
             if (stress)
+            {
                 for (int d = 0; d < 6; ++d)
                     totals.virial.v[d] += product * entry.virial.v[d];
+            }
         }
     }
 };
 
 struct Stencil
 {
-    int start;
+    int start{};
     std::array<Weights, 3> axes;
 
     template <bool Gather>
@@ -336,11 +350,13 @@ struct Stencil
         Point gradient{};
         const auto& [x, y, z] = axes;
         for (int k = 0; k < order; ++k)
+        {
             for (int j = 0; j < order; ++j)
             {
                 const int row = start + grid.size[0] * (j + grid.size[1] * k);
                 const double yz = y.w[j] * z.w[k];
-                double line = 0., slope = 0.;
+                double line = 0.;
+                double slope = 0.;
                 for (int i = 0; i < order; ++i)
                 {
                     if constexpr (Gather)
@@ -349,7 +365,9 @@ struct Stencil
                         slope += grid.potential[row + i] * x.derivative[i];
                     }
                     else
+                    {
                         grid.charge[row + i] += q * yz * x.w[i];
+                    }
                 }
                 if constexpr (Gather)
                 {
@@ -358,6 +376,7 @@ struct Stencil
                     gradient[2] += line * y.w[j] * z.derivative[k];
                 }
             }
+        }
         return gradient;
     }
 };
@@ -375,7 +394,7 @@ Point cell_lengths(const Box& box)
 struct MultilevelSummation::State
 {
     md::PairLoop pairs;
-    Point lengths, inverse_spacing;
+    Point lengths{}, inverse_spacing{};
     std::vector<Grid> levels;
     std::vector<Stencil> stencils;
 };
@@ -388,8 +407,10 @@ MultilevelSummation::MultilevelSummation(double cutoff, Shape mesh, int order)
     if (order < 4 || order > 10 || order % 2 != 0)
         throw std::invalid_argument("MultilevelSummation order must be 4, 6, 8 or 10");
     for (int n : mesh)
+    {
         if (n <= 0 || !std::has_single_bit(static_cast<unsigned>(n)))
             throw std::invalid_argument("MultilevelSummation mesh dimensions must be powers of two");
+    }
     volume({mesh[0] + order - 1, mesh[1] + order - 1, mesh[2] + order - 1});
 }
 
@@ -457,7 +478,8 @@ void MultilevelSummation::compute(const LaunchContext& ctx)
     const double factor = ctx.runtime.units.coulomb_constant();
     auto& fine = s.levels.front();
     std::ranges::fill(fine.charge, 0.);
-    double net = 0., self = 0.;
+    double net = 0.;
+    double self = 0.;
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const double qi = q[i];

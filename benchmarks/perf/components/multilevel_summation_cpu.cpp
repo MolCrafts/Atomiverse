@@ -25,7 +25,9 @@ ATV_PERF_CASE(s, {"component.kspace.multilevel-summation-cpu",
     frame.box = cpu::Box(Mat3::diagonal(length, length, length), {false, false, false});
     for (int i = 0; i < n; ++i)
     {
-        const int x = i % side, y = i / side % side, z = i / side / side;
+        const int x = i % side;
+        const int y = i / side % side;
+        const int z = i / side / side;
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = 1.;
@@ -46,9 +48,11 @@ ATV_PERF_CASE(s, {"component.kspace.multilevel-summation-cpu",
     s.metric("ions", n, "atoms");
     s.metric("potential", frame.meta.get(kEnergy), "eV");
     if (side == 36)
+    {
         s.check_oracle("pe", frame.meta.get(kEnergy), -194856.3525776596, 0., 1.e-8, "eV",
                        "LAMMPS 2025.7.22.4.0, same ions, coul/msm 10 table 0, msm 1e-5 mesh 32^3 order 6, "
                        "cutoff/adjust no pressure/scalar no, dielectric 14.399645/14.399645478487878, run 0 pe");
+    }
     s.check_invariant("energy", frame.meta.get(kEnergy) - frame.meta.get(kEnergyPair), 1e-12, "eV",
                       "All energy belongs to the Coulomb term");
 }
