@@ -45,7 +45,8 @@ struct ProjectorPanel
     void prepare(PWKPointView point, int bands, std::span<const PawBlock> onsite = {});
     void project(const Scalar* vectors, int ng, int first, int count);
     void add(Scalar* images, int ng, int first, int count, bool metric);
-    int orthogonalize(std::vector<Scalar>& basis, std::vector<Scalar>& metric, int ng, int first, int end);
+    int orthogonalize(std::vector<Scalar>& basis, std::vector<Scalar>& metric, int ng, int first, int end,
+                      bool real_bloch = false, std::vector<int>* dropped = nullptr);
 };
 
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.

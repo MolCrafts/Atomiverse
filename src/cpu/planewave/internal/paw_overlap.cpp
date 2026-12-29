@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
+#include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 
 namespace ATV::cpu::pw::internal
 {
@@ -43,69 +44,18 @@ void ProjectorPanel::add(Scalar* images, int ng, int first, int count, bool metr
            reinterpret_cast<const double*>(weighted.data()), &np, one, reinterpret_cast<double*>(images), &ng);
 }
 
-int ProjectorPanel::orthogonalize(std::vector<Scalar>& basis, std::vector<Scalar>& metric, int ng, int first, int end)
+int ProjectorPanel::orthogonalize(std::vector<Scalar>& basis, std::vector<Scalar>& metric, int ng, int first, int end,
+                                  bool real_bloch, std::vector<int>* dropped)
 {
     if (end <= first)
     {
         return first;
     }
-    const int np = static_cast<int>(coupling.size());
     metric.resize(basis.size());
     auto* start = basis.data() + static_cast<std::ptrdiff_t>(first) * ng;
     std::copy_n(start, (end - first) * ng, metric.data() + static_cast<std::ptrdiff_t>(first) * ng);
     project(start, ng, first, end - first);
     add(metric.data() + static_cast<std::ptrdiff_t>(first) * ng, ng, first, end - first, true);
-    int rank = first;
-    for (int j = first; j < end; ++j)
-    {
-        auto* v = basis.data() + static_cast<std::ptrdiff_t>(j) * ng;
-        auto* sv = metric.data() + static_cast<std::ptrdiff_t>(j) * ng;
-        auto* bv = coefficients.data() + static_cast<std::ptrdiff_t>(j) * np;
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            for (int k = 0; k < rank; ++k)
-            {
-                Scalar dot{};
-                for (int g = 0; g < ng; ++g)
-                {
-                    dot += std::conj(basis[k * ng + g]) * sv[g];
-                }
-                for (int g = 0; g < ng; ++g)
-                {
-                    v[g] -= dot * basis[k * ng + g];
-                    sv[g] -= dot * metric[k * ng + g];
-                }
-                for (int i = 0; i < np; ++i)
-                {
-                    bv[i] -= dot * coefficients[k * np + i];
-                }
-            }
-        }
-        double norm = 0;
-        for (int g = 0; g < ng; ++g)
-        {
-            norm += std::real(std::conj(v[g]) * sv[g]);
-        }
-        if (!std::isfinite(norm) || norm < -1e-20)
-        {
-            throw std::runtime_error("PAW overlap is not positive definite");
-        }
-        if (norm < 1e-24)
-        {
-            continue;
-        }
-        const double inv = 1 / std::sqrt(norm);
-        for (int g = 0; g < ng; ++g)
-        {
-            basis[rank * ng + g] = inv * v[g];
-            metric[rank * ng + g] = inv * sv[g];
-        }
-        for (int i = 0; i < np; ++i)
-        {
-            coefficients[rank * np + i] = inv * bv[i];
-        }
-        ++rank;
-    }
-    return rank;
+    return orthonormalize(basis, ng, first, end, overlaps, real_bloch, 1e-24, dropped, metric, coefficients);
 }
 } // namespace ATV::cpu::pw::internal

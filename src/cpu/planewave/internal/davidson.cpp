@@ -668,7 +668,8 @@ int DavidsonSolver::append_corrections_(const PWWorkspace& ws, std::span<const d
             project_real(delta, partner);
             normalize(delta, ng);
         }
-        count = paw_ ? paw_->orthogonalize(basis_, metric_, ng, first, end)
+        count = paw_ ? paw_->orthogonalize(basis_, metric_, ng, first, end, !partner.empty(),
+                                           preconditioned ? &dropped_ : nullptr)
                      : orthonormalize(basis_, ng, first, end, panel_.overlaps, !partner.empty(), kNullCorrection2,
                                       preconditioned ? &dropped_ : nullptr);
         if (!preconditioned || dropped_.empty())
@@ -722,7 +723,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     paw_ = panel && !panel->blocks.empty() ? panel : nullptr;
     if (paw_)
     {
-        n_sub = paw_->orthogonalize(basis_, metric_, ng, 0, n_sub);
+        n_sub = paw_->orthogonalize(basis_, metric_, ng, 0, n_sub, !partner.empty());
         if (n_sub < nb)
             throw std::runtime_error("PAW: insufficient independent starting vectors");
         ritz_metric_.resize(residuals_.size());
