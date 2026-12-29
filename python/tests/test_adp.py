@@ -6,12 +6,14 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
 
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 TEXT = (Path(__file__).resolve().parents[2] / "tests/data/synthetic.adp").read_text()
 MAPPING = {13: "Al", 29: "Cu"}
 
@@ -34,6 +36,13 @@ def _frame(numbers=(13, 29, 29, 13, 29)):
     return f
 
 
+def test_adp_properties():
+    p = atv.potentials.ADP(TEXT, MAPPING)
+    assert p.device == "cpu"
+    assert p.neighbor_cutoff == 6.5
+
+
+@needs_neighbor
 def test_evaluate_repeats_mixed_periodic_site_gradients():
     # LAMMPS 22 Jul 2025 update 4, units metal, _frame(), pair_style adp,
     # pair_coeff * * synthetic.adp Al Cu, neighbor 0.3 bin, run 0.
@@ -67,10 +76,9 @@ def test_evaluate_repeats_mixed_periodic_site_gradients():
         np.testing.assert_allclose(f.meta["stress"], virial, rtol=1e-8, atol=0)
 
 
+@needs("ATV_BUILD_MD")
 def test_md_retains_adp():
     p = atv.potentials.ADP(TEXT, MAPPING)
-    assert p.device == "cpu"
-    assert p.neighbor_cutoff == 6.5
     md = atv.md.MD(device="cpu", units="metal")
     md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
     md.set_neighbor(atv.neighbor.NeighborList(p.neighbor_cutoff, 0.3))
@@ -83,6 +91,7 @@ def test_md_retains_adp():
     assert f.meta["energy"] == pytest.approx(-1.6599266113633653, abs=0, rel=1e-8)
 
 
+@needs_neighbor
 @pytest.mark.parametrize("numbers", [None, (13, 29, 29, 13, 14)])
 def test_evaluate_requires_mapped_atomic_numbers(numbers):
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(6.5, 0.3))
@@ -91,6 +100,7 @@ def test_evaluate_requires_mapped_atomic_numbers(numbers):
         driver.run(_frame(numbers))
 
 
+@needs_neighbor
 def test_evaluate_requires_metal():
     driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6.5, 0.3))
     driver.set_evaluator(atv.potentials.ADP(TEXT, MAPPING))
@@ -100,7 +110,7 @@ def test_evaluate_requires_metal():
         driver.run(f)
 
 
-@pytest.mark.parametrize("cutoff", [None, 6.4])
+@pytest.mark.parametrize("cutoff", [None, pytest.param(6.4, marks=needs_neighbor)])
 def test_evaluate_requires_covering_list(cutoff):
     driver = atv.Evaluate(units="metal").set_evaluator(atv.potentials.ADP(TEXT, MAPPING))
     if cutoff is not None:
@@ -109,6 +119,7 @@ def test_evaluate_requires_covering_list(cutoff):
         driver.run(_frame())
 
 
+@needs_neighbor
 def test_evaluate_rejects_coincident_sites():
     f = _frame()
     for key in "xyz":
