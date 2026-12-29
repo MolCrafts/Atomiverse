@@ -25,6 +25,7 @@ import tomllib
 import zipfile
 from functools import cache, lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build/check"
@@ -310,26 +311,54 @@ def same_tool_versions() -> None:
         sys.exit("Pin clang-tidy in python/pyproject.toml")
 
 
-def tidy(script: str, *arguments: object, **options) -> None:
+def openmp_header(tree: Path) -> Path | None:
+    """Find omp.h for the configured host compiler, even when CXX or PATH has changed."""
+    cache_file = tree / "CMakeCache.txt"
+    entries = cache_file.read_text(encoding="utf-8") if cache_file.is_file() else ""
+    values = dict(re.findall(r"^(CMAKE_CXX_COMPILER|OpenMP_CXX_INCLUDE_DIR):\w+=(.+)$", entries, re.MULTILINE))
+    if directory := values.get("OpenMP_CXX_INCLUDE_DIR"):
+        header = Path(directory) / "omp.h"
+        if header.is_absolute() and header.is_file():
+            return header
+    compiler = values.get("CMAKE_CXX_COMPILER")
+    if not compiler:
+        # A toolchain file can set the compiler without a cache entry. Avoid
+        # guessing between different CMake versions in a reused build tree.
+        files = list(tree.glob("CMakeFiles/*/CMakeCXXCompiler.cmake"))
+        if len(files) != 1:
+            return None
+        match = re.search(r'^set\(CMAKE_CXX_COMPILER "([^"]+)"\)', files[0].read_text(encoding="utf-8"), re.MULTILINE)
+        if not match:
+            return None
+        compiler = match[1]
+    # A driver may not support this query. Let clang-tidy use the build's include paths then.
+    try:
+        output = subprocess.check_output(
+            [compiler, "-print-file-name=include/omp.h"], text=True, stderr=subprocess.DEVNULL
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    header = Path(output.strip())
+    return header if header.is_absolute() and header.is_file() else None
+
+
+def tidy(tree: Path, script: str, *arguments: object, **options) -> None:
     """Run one of the two drivers that LLVM ships with clang-tidy; every finding is an error."""
-    # clang-tidy brings the headers of its own clang, which has no omp.h: use the one of the compiler.
-    header = subprocess.check_output(["c++", "-print-file-name=include/omp.h"], text=True).strip()
-    openmp = WORK / "openmp"
-    openmp.mkdir(exist_ok=True)
-    if Path(header).is_file() and not (openmp / "omp.h").exists():
-        (openmp / "omp.h").symlink_to(header)
     command = [PYTHON, PYTHON.with_name(script), "-clang-tidy-binary", PYTHON.with_name("clang-tidy"), "-j", jobs()]
-    command += ["-quiet", "-hide-progress", "-warnings-as-errors=*", f"-extra-arg=-isystem{openmp}"]
-    if Path(header).is_file():
-        # The C++ library of the same compiler: clang takes the newest GCC of the system, whether g++ belongs to it or not.
-        command.append(f"-extra-arg=--gcc-install-dir={Path(header).parents[1]}")
-    run(*command, *arguments, **options)
+    command += ["-quiet", "-hide-progress", "-warnings-as-errors=*"]
+    # Expose only omp.h. Adding GCC's entire include directory shadows Clang's own headers.
+    with TemporaryDirectory(dir=WORK) as openmp:
+        if header := openmp_header(tree):
+            (Path(openmp) / "omp.h").symlink_to(header)
+            command.append(f"-extra-arg=-isystem{openmp}")
+        run(*command, *arguments, **options)
 
 
 def check_tidy() -> None:
     """clang-tidy on every C++ file."""
     own = f"^{re.escape(str(ROOT))}/(?!build/).*\\.cpp$"
-    tidy("run-clang-tidy.py", "-p", native(), own)
+    tree = native()
+    tidy(tree, "run-clang-tidy.py", "-p", tree, own)
 
 
 def host_side(tree: Path) -> Path:
@@ -360,8 +389,8 @@ def host_side(tree: Path) -> Path:
 
 def check_tidy_cuda() -> None:
     """clang-tidy on every CUDA file. Needs the CUDA toolkit, but no GPU."""
-    database = host_side(native("cuda"))
-    tidy("run-clang-tidy.py", "-p", database)
+    tree = native("cuda")
+    tidy(tree, "run-clang-tidy.py", "-p", host_side(tree))
 
 
 def compiled(tree: Path) -> set[str]:
@@ -394,7 +423,7 @@ def check_tidy_diff() -> Path | None:
         diff = subprocess.check_output([*changed, "--", *files], cwd=ROOT, text=True)
         # The driver takes the last "+N" of a hunk header, so cut the code that git appends to it.
         diff = re.sub(r"(?m)^(@@ [^@]* @@).*", r"\1", diff)
-        tidy("clang-tidy-diff.py", "-p1", "-path", tree, input=diff, text=True)
+        tidy(tree, "clang-tidy-diff.py", "-p1", "-path", tree, input=diff, text=True)
     return tree
 
 
