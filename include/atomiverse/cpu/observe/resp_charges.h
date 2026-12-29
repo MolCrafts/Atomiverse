@@ -54,12 +54,10 @@ class RESPCharges
         std::optional<units::Unit> grid_unit = {}) const;
 
   private:
-    std::pair<std::vector<double>, std::vector<double>> fit(const std::vector<double>& values,
-                                                            const std::vector<std::array<double, 3>>& grid,
-                                                            const Frame& frame, double q_tot,
-                                                            std::optional<double> second_qwt,
-                                                            std::optional<units::Unit> potential_unit,
-                                                            std::optional<units::Unit> grid_unit) const;
+    [[nodiscard]] std::pair<std::vector<double>, std::vector<double>> fit(
+        const std::vector<double>& values, const std::vector<std::array<double, 3>>& grid, const Frame& frame,
+        double q_tot, std::optional<double> second_qwt, std::optional<units::Unit> potential_unit,
+        std::optional<units::Unit> grid_unit) const;
 
     double qwt_;
     bool ihfree_;

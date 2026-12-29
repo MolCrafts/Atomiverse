@@ -98,8 +98,10 @@ ATV_PERF_CASE(s, {"observe.resp-two-stage-cpu",
     for (const auto* stage : {&q.first, &q.second})
         residual = std::max(residual, std::abs(std::accumulate(stage->begin(), stage->end(), 0.)));
     for (int i = 1; i < n - 2; ++i)
+    {
         if (frame.span(Fit::group_2)[i] != 0 && frame.span(Fit::group_2)[i] == frame.span(Fit::group_2)[i - 1])
             residual = std::max(residual, std::abs(q.second[i] - q.second[i - 1]));
+    }
     for (int i = n - 2; i < n; ++i)
         residual = std::max(residual, std::abs(q.second[i] - std::round(q.first[i] * 1e6) / 1e6));
     s.check_invariant("constraints", residual, 1e-10, "e", "Neutral molecule, tied alkyl H and fixed hydroxyl");

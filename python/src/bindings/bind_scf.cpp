@@ -876,7 +876,7 @@ void bind_scf(nb::module_& m)
                     if (data.size() != static_cast<std::size_t>(work.nlocal()))
                         throw std::invalid_argument("Supply scalar int32 resp columns");
                     block.insert(key.key, {.dtype = key.dtype});
-                    std::copy(data.begin(), data.end(), work.span(key).data());
+                    std::ranges::copy(data, work.span(key).data());
                 }
                 nb::gil_scoped_release release;
                 return fit.fit_two_stage(values, grid, work, q_tot, second_qwt);

@@ -62,6 +62,39 @@ bool inverse_distances(const Sites& sites, double px, double py, double pz, doub
     return valid;
 }
 
+std::vector<double> probe_gram(const Sites& sites, const std::vector<std::array<double, 3>>& grid,
+                               const std::vector<double>& v, const units::Conversion& probe, bool need_gram)
+{
+    const int n = static_cast<int>(sites.x.size());
+    const int dim = n + 1;
+    const std::size_t size = static_cast<std::size_t>(dim) * dim;
+    std::vector<double> gram(need_gram ? size : 0);
+    // Each column of the panel holds [1/r_1, ..., 1/r_n, V] for one probe.
+    // One symmetric rank-k update gives both A^T A and A^T V.
+    const auto block = std::min<std::size_t>(grid.size(), 2048);
+    std::vector<double> panel(block * dim);
+    for (std::size_t start = 0; start < grid.size(); start += block)
+    {
+        const int count = static_cast<int>(std::min(block, grid.size() - start));
+        bool invalid = false;
+#pragma omp parallel for schedule(static) if (count * n >= 32768) reduction(|| : invalid)
+        for (int k = 0; k < count; ++k)
+        {
+            const auto& p = grid[start + k];
+            auto* column = panel.data() + static_cast<std::size_t>(k) * dim;
+            if (!inverse_distances(sites, probe(p[0]), probe(p[1]), probe(p[2]), column))
+                invalid = true;
+            column[n] = v[start + k];
+        }
+        if (invalid)
+            throw std::invalid_argument("RESP requires finite, positive probe-site distances");
+        if (need_gram)
+            linalg::internal::syrk_lower('N', dim, count, 1., panel.data(), dim, 1., gram.data(), dim);
+    }
+
+    return gram;
+}
+
 // Only exempt charges can vary along a null direction. Append the
 // total-charge row to their probe matrix A, giving Gram A^T A + m m^T for group multiplicities m.
 // LU alone can accept a roundoff-sized pivot in a singular system.
@@ -87,6 +120,44 @@ void require_independent(const std::vector<double>& gram, std::size_t dim, const
         throw std::runtime_error("Singular RESP system");
 }
 
+// One group index per site, or -1 for a frozen site.
+struct ChargeMap
+{
+    std::vector<int> group;
+    int groups = 0;
+    double target;
+
+    ChargeMap(std::span<const int> labels, std::span<const int> frozen, std::span<const double> seed, double total)
+        : group(seed.size(), -1), target(total)
+    {
+        const int n = static_cast<int>(seed.size());
+        std::map<int, int> first;
+        for (int i = 0; i < n; ++i)
+        {
+            const int label = labels.empty() ? 0 : labels[i];
+            const int fixed = frozen.empty() ? 0 : frozen[i];
+            if (label < 0 || (fixed != 0 && fixed != 1))
+                throw std::invalid_argument("Supply nonnegative resp group labels and binary frozen flags");
+            if (fixed)
+                target -= seed[i];
+            if (label > 0)
+            {
+                const auto [it, inserted] = first.emplace(label, i);
+                if (!inserted)
+                {
+                    const int j = it->second;
+                    if (fixed != frozen[j] || (fixed && seed[i] != seed[j]))
+                        throw std::invalid_argument("Each resp group must be free or frozen at one common charge");
+                    group[i] = group[j];
+                    continue;
+                }
+            }
+            if (!fixed)
+                group[i] = groups++;
+        }
+    }
+};
+
 // Bayly et al., J. Phys. Chem. 97 (1993), 10269. With q = P x + f,
 // each free row of P selects one group. Project the atom Gram once per
 // stage in O(N²), then factor only the group system on each update.
@@ -95,33 +166,7 @@ std::vector<double> solve_stage(const std::vector<double>& gram, std::size_t pro
                                 std::span<const int> labels = {}, std::span<const int> frozen = {})
 {
     const int n = static_cast<int>(seed.size());
-    std::vector<int> group(n, -1);
-    std::map<int, int> first;
-    int groups = 0;
-    double target = total;
-    for (int i = 0; i < n; ++i)
-    {
-        const int label = labels.empty() ? 0 : labels[i];
-        const int fixed = frozen.empty() ? 0 : frozen[i];
-        if (label < 0 || (fixed != 0 && fixed != 1))
-            throw std::invalid_argument("Supply nonnegative resp group labels and binary frozen flags");
-        if (fixed)
-            target -= seed[i];
-        if (label > 0)
-        {
-            const auto [it, inserted] = first.emplace(label, i);
-            if (!inserted)
-            {
-                const int j = it->second;
-                if (fixed != frozen[j] || (fixed && seed[i] != seed[j]))
-                    throw std::invalid_argument("Each resp group must be free or frozen at one common charge");
-                group[i] = group[j];
-                continue;
-            }
-        }
-        if (!fixed)
-            group[i] = groups++;
-    }
+    const auto [group, groups, target] = ChargeMap(labels, frozen, seed, total);
     if (!groups)
     {
         if (std::abs(target) > 1e-10)
@@ -131,7 +176,10 @@ std::vector<double> solve_stage(const std::vector<double>& gram, std::size_t pro
 
     const std::size_t dim = groups + 1;
     const std::size_t stride = n + 1;
-    std::vector<double> base(dim * dim), linear(dim), weights(groups), harmonic(groups);
+    std::vector<double> base(dim * dim);
+    std::vector<double> linear(dim);
+    std::vector<double> weights(groups);
+    std::vector<double> harmonic(groups);
     linear.back() = target;
     for (int i = 0; i < n; ++i)
     {
@@ -153,20 +201,29 @@ std::vector<double> solve_stage(const std::vector<double>& gram, std::size_t pro
         {
             const double entry = gram[std::min(i, j) * stride + std::max(i, j)];
             if (group[j] < 0)
+            {
                 linear[g] -= entry * seed[j];
+            }
             else
+            {
                 base[offset + group[j]] += entry;
+            }
         }
     }
     std::vector<int> exempt;
     for (int g = 0; g < groups; ++g)
+    {
         if (weights[g] == 0.)
             exempt.push_back(g);
+    }
     require_independent(base, dim, exempt, probes);
     // In a two-stage fit tiny positive weights affect only the initial harmonic solve.
     const bool nonlinear = exempt.size() < weights.size() && (labels.empty() || weight > 1e-11);
 
-    std::vector<double> kkt(base.size()), rhs(dim), x(groups);
+    std::vector<double> kkt(base.size());
+    std::vector<double> rhs(dim);
+    std::vector<double> x(groups);
+    const int order = groups + 1;
     std::vector<xt::blas_index_t> pivots(dim);
     for (int iteration = 0; iteration <= 24; ++iteration)
     {
@@ -178,9 +235,10 @@ std::vector<double> solve_stage(const std::vector<double>& gram, std::size_t pro
             if (iteration == 0)
                 rhs[g] += harmonic[g];
         }
-        if (cxxlapack::gesv<xt::blas_index_t>(dim, 1, kkt.data(), dim, pivots.data(), rhs.data(), dim) != 0)
+        if (cxxlapack::gesv<xt::blas_index_t>(order, 1, kkt.data(), order, pivots.data(), rhs.data(), order) != 0)
             throw std::runtime_error("Singular RESP system");
-        double delta2 = 0., sum = 0.;
+        double delta2 = 0.;
+        double sum = 0.;
         for (int g = 0; g < groups; ++g)
         {
             const double m = base[g * dim + groups];
@@ -194,8 +252,10 @@ std::vector<double> solve_stage(const std::vector<double>& gram, std::size_t pro
         if (!nonlinear || (iteration > 1 && std::sqrt(delta2) / n < 1e-6))
         {
             for (int i = 0; i < n; ++i)
+            {
                 if (group[i] >= 0)
                     seed[i] = x[group[i]];
+            }
             return seed;
         }
     }
@@ -265,32 +325,7 @@ std::pair<std::vector<double>, std::vector<double>> RESPCharges::fit(const std::
         eligible[i] = !ihfree_ || species[i] != 1;
         need_gram = need_gram || (eligible[i] && qwt_ > 0.);
     }
-    const int dim = n + 1;
-    const std::size_t size = static_cast<std::size_t>(dim) * dim;
-    std::vector<double> gram(need_gram ? size : 0);
-    // Each column of the panel holds [1/r_1, ..., 1/r_n, V] for one probe.
-    // One symmetric rank-k update gives both A^T A and A^T V.
-    const auto block = std::min<std::size_t>(grid.size(), 2048);
-    std::vector<double> panel(block * dim);
-    for (std::size_t start = 0; start < grid.size(); start += block)
-    {
-        const int count = static_cast<int>(std::min(block, grid.size() - start));
-        bool invalid = false;
-#pragma omp parallel for schedule(static) if (count * n >= 32768) reduction(|| : invalid)
-        for (int k = 0; k < count; ++k)
-        {
-            const auto& p = grid[start + k];
-            auto* column = panel.data() + static_cast<std::size_t>(k) * dim;
-            if (!inverse_distances(sites, probe(p[0]), probe(p[1]), probe(p[2]), column))
-                invalid = true;
-            column[n] = v[start + k];
-        }
-        if (invalid)
-            throw std::invalid_argument("RESP requires finite, positive probe-site distances");
-        if (need_gram)
-            linalg::internal::syrk_lower('N', dim, count, 1., panel.data(), dim, 1., gram.data(), dim);
-    }
-
+    const auto gram = probe_gram(sites, grid, v, probe, need_gram);
     auto check_total = [total](double sum) {
         if (!std::isfinite(sum) || std::abs(sum - total) > 1e-10)
             throw std::runtime_error("RESP failed the total charge constraint");
@@ -302,10 +337,12 @@ std::pair<std::vector<double>, std::vector<double>> RESPCharges::fit(const std::
         for (double qi : q)
             sum += charge(qi);
         check_total(sum);
-        return {std::move(q), {}};
+        return {std::move(q), std::vector<double>{}};
     }
 
-    std::vector<double> seed(n), one, two;
+    std::vector<double> seed(n);
+    std::vector<double> one;
+    std::vector<double> two;
     if (second_qwt)
     {
         if (!frame.blocks.contains("resp") || frame.block("resp").rows() != n ||
@@ -328,7 +365,9 @@ std::pair<std::vector<double>, std::vector<double>> RESPCharges::fit(const std::
             }
         }
         else if (std::ranges::find(fixed, 1) != fixed.end())
+        {
             throw std::invalid_argument("Supply atoms.charge for first-stage frozen sites");
+        }
         one = solve_stage(gram, grid.size(), total, eligible, qwt_, std::move(seed), column(group_1), fixed);
         seed = one;
         // Round the actual binary value to six decimal places in e. Scaling
@@ -344,7 +383,9 @@ std::pair<std::vector<double>, std::vector<double>> RESPCharges::fit(const std::
                           column(frozen_2));
     }
     else
+    {
         one = solve_stage(gram, grid.size(), total, eligible, qwt_, std::move(seed));
+    }
 
     for (auto* result : {&one, &two})
     {
