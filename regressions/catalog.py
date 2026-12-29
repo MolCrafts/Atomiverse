@@ -255,6 +255,13 @@ def _gpw(dispersion=None):
     return method
 
 
+def _gpw_rpa(frame):
+    method = _gpw()
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    return method.direct_rpa().e_corr * HARTREE
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -347,6 +354,7 @@ METHODS = [
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
+    Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
 ]
 # fmt: on

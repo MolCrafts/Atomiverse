@@ -18,6 +18,7 @@
 #include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/quasiparticle_root.h"
 
 namespace ATV::cpu::gpw::internal
@@ -235,11 +236,20 @@ double integral_weight(const CorrelationOrbitals<T>& orbitals)
 
 /// C = factor A B† + beta C. A is packed, B and C retain their row strides.
 template <class T>
-void multiply_adjoint(std::ptrdiff_t rows, std::ptrdiff_t columns, std::ptrdiff_t n, double factor, const T* a,
-                      const T* b, std::ptrdiff_t b_stride, double beta, T* c, std::ptrdiff_t row_stride)
+void multiply_adjoint(int rows, int columns, int n, double factor, const T* a, const T* b, int b_stride, double beta,
+                      T* c, int row_stride)
 {
-    cxxblas::gemm<xt::blas_index_t>(cxxblas::RowMajor, cxxblas::NoTrans, cxxblas::ConjTrans, rows, columns, n,
-                                    T(factor), a, n, b, b_stride, T(beta), c, row_stride);
+    // Column-major BLAS sees the transpose of each row-major buffer.
+    // Compute Cᵀ = (Bᵀ)† Aᵀ directly, including B's full grid stride.
+    if constexpr (std::is_same_v<T, double>)
+        linalg::internal::gemm('T', 'N', columns, rows, n, factor, b, b_stride, a, n, beta, c, row_stride);
+    else
+    {
+        const double scale[2] = {factor, 0.0};
+        const double accumulate[2] = {beta, 0.0};
+        zgemm_("C", "N", &columns, &rows, &n, scale, reinterpret_cast<const double*>(b), &b_stride,
+               reinterpret_cast<const double*>(a), &n, accumulate, reinterpret_cast<double*>(c), &row_stride);
+    }
 }
 
 /// Copy the triangle bra ≤ ket of a Hermitian matrix to the other one.
@@ -277,10 +287,10 @@ std::vector<T> repulsion(const CorrelationOrbitals<T>& orbitals, const std::vect
             for (std::size_t p = 0; p < count; ++p)
                 kets[first + p].density(width, densities.data() + p * width, start);
             const std::size_t columns = hermitian ? first + count : n_bra;
-            multiply_adjoint(static_cast<std::ptrdiff_t>(count), static_cast<std::ptrdiff_t>(columns),
-                             static_cast<std::ptrdiff_t>(width), integral_weight(orbitals), densities.data(),
-                             potentials.data() + start, static_cast<std::ptrdiff_t>(npts), start == 0 ? 0.0 : 1.0,
-                             result.data() + first * n_bra, static_cast<std::ptrdiff_t>(n_bra));
+            multiply_adjoint(static_cast<int>(count), static_cast<int>(columns), static_cast<int>(width),
+                             integral_weight(orbitals), densities.data(), potentials.data() + start,
+                             static_cast<int>(npts), start == 0 ? 0.0 : 1.0, result.data() + first * n_bra,
+                             static_cast<int>(n_bra));
         }
     }
     if (hermitian)
