@@ -1142,6 +1142,19 @@ def test_interchain_bridge_proposal_and_harmonic_gradient(n):
         assert rejected > 0
 
 
+def test_interchain_reverse_count_keeps_disjoint_pair():
+    # Two independent copies of the axial two-bridge construction. Both
+    # L pairs remain feasible after either exchange, with no cross edges.
+    frame = _interphase_frame([0, -0.3, 6, 5.7])
+    mc = atv.montecarlo.MC(1.0, 42, units="lj")
+    _interphase_terms(mc)
+    mc.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    move = atv.montecarlo.InterchainBridgeMove(0.5, np.pi / 2)
+    mc.set_mover(move)
+    mc.run(frame, 1)
+    assert list(move.last_proposal["pairs"]) == [2, 2]
+
+
 @pytest.mark.parametrize("reason", ["one-infeasible", "inverse", "cutoff"])
 def test_interchain_bridge_null_attempt(reason):
     offsets = [0, -0.49 if reason == "one-infeasible" else -0.3]

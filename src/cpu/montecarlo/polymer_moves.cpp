@@ -859,7 +859,8 @@ void InterchainBridgeMove::resolve_paths(const Frame& frame)
     std::ranges::fill(by_left_, -1);
     for (std::size_t k = 0; k < paths_.size(); ++k)
     {
-        auto& [rows, g] = paths_[k];
+        auto& [rows, g, degree] = paths_[k];
+        degree = 0;
         auto& [h, l, p, q, r, t] = rows;
         p = index.at(pivots_[k]);
         if (shell(p, 0) != 2)
@@ -882,36 +883,48 @@ void InterchainBridgeMove::resolve_paths(const Frame& frame)
     }
 }
 
-std::size_t InterchainBridgeMove::count_pairs(const LaunchContext& ctx, std::array<int, 2>& chosen, bool draw) const
+std::size_t InterchainBridgeMove::count_pairs(const LaunchContext& ctx, std::array<int, 2>& chosen,
+                                              std::optional<std::size_t> forward_count)
 {
     const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
     const NearestPairs list(ctx, NeighborListMode::Half, radius_, "InterchainBridgeMove");
     bool inverse = false;
-    // A second scan uses the proposed (rounded) paths in scratch. Count
-    // sphere-feasible pairs before the angle test, including null proposals.
+    // L anchors stay fixed. Only edges incident to either exchanged path
+    // can change feasibility. Their forward degrees count the chosen edge
+    // twice, so retain M - (degree(a) + degree(b) - 1) untouched pairs.
     std::size_t count = 0;
-    for (const auto& path : paths_)
+    if (forward_count)
+        count = *forward_count - (paths_[chosen[0]].degree + paths_[chosen[1]].degree - 1);
+    for (auto& path : paths_)
     {
         const int l = path.rows[1];
         list.for_each(l, [&](int j, double dx, double dy, double dz, double distance2) {
             if (by_left_[j] < 0 || j == l || !(distance2 < radius_ * radius_))
                 return;
+            const int a = by_left_[l];
+            const int b = by_left_[j];
+            if (forward_count && a != chosen[0] && a != chosen[1] && b != chosen[0] && b != chosen[1])
+                return;
             const auto& first = path.geometry;
-            const auto& second = paths_[by_left_[j]].geometry;
+            const auto& second = paths_[b].geometry;
             const Vec3 delta{dx, dy, dz};
             if (!internal::bridge_closure(first, second.r - delta, second.t - delta).count ||
                 !internal::bridge_closure(second, first.r + delta, first.t + delta).count)
                 return;
-            const std::array<int, 2> pair =
-                tags[l] < tags[j] ? std::array{by_left_[l], by_left_[j]} : std::array{by_left_[j], by_left_[l]};
+            const auto pair = tags[l] < tags[j] ? std::array{a, b} : std::array{b, a};
             ++count;
-            if (draw && pick(*ctx.runtime.mc.rng, count) == 0)
+            if (forward_count)
+            {
+                inverse |= pair == chosen;
+                return;
+            }
+            ++path.degree;
+            ++paths_[b].degree;
+            if (pick(*ctx.runtime.mc.rng, count) == 0)
                 chosen = pair;
-            if (!draw && pair == chosen)
-                inverse = true;
         });
     }
-    return draw || inverse ? count : 0;
+    return !forward_count || inverse ? count : 0;
 }
 
 void InterchainBridgeMove::launch(const LaunchContext& ctx)
@@ -936,7 +949,7 @@ void InterchainBridgeMove::launch(const LaunchContext& ctx)
     auto& rng = *ctx.runtime.mc.rng;
     std::array<int, 2> chosen{};
     Proposal stats{};
-    stats.pairs[0] = count_pairs(ctx, chosen, true);
+    stats.pairs[0] = count_pairs(ctx, chosen);
     if (!stats.pairs[0])
         return;
     const std::array old{paths_[chosen[0]], paths_[chosen[1]]};
@@ -947,7 +960,8 @@ void InterchainBridgeMove::launch(const LaunchContext& ctx)
     const auto image = frame.span(kAtom_image);
     for (int i = 0; i < 2; ++i)
     {
-        const auto& [rows, source] = old[i];
+        const auto& rows = old[i].rows;
+        const auto& source = old[i].geometry;
         const auto& tail = old[1 - i];
         stats.tags[i] = tags[rows[1]];
         const auto shift = mic(box, point(tail.rows[1]) - point(rows[1]));
@@ -994,7 +1008,7 @@ void InterchainBridgeMove::launch(const LaunchContext& ctx)
         stats.log_ratio += std::log(static_cast<double>(roots.count) / reverse.count) +
                            std::log(stats.old_determinants[i]) - std::log(stats.new_determinants[i]);
     }
-    stats.pairs[1] = count_pairs(ctx, chosen, false);
+    stats.pairs[1] = count_pairs(ctx, chosen, stats.pairs[0]);
     if (!stats.pairs[1])
         return;
     stats.log_ratio += std::log(static_cast<double>(stats.pairs[0]) / static_cast<double>(stats.pairs[1]));

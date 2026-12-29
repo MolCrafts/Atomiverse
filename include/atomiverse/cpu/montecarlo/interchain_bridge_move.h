@@ -51,9 +51,11 @@ class InterchainBridgeMove final : public Mover, public NeighborConsumer
     {
         std::array<int, 6> rows{};
         internal::Bridge geometry;
+        std::size_t degree = 0;
     };
     void resolve_paths(const Frame& frame);
-    std::size_t count_pairs(const LaunchContext& ctx, std::array<int, 2>& chosen, bool draw) const;
+    std::size_t count_pairs(const LaunchContext& ctx, std::array<int, 2>& chosen,
+                            std::optional<std::size_t> forward_count = std::nullopt);
     double radius_, min_exit_angle_, exit_cos_;
     std::vector<TagInt> pivots_;
     std::vector<PathData> paths_;
