@@ -107,6 +107,7 @@ cluster hardware.
 | External loads on virtual sites | ✓ | ✓ | C++ and Python MD redistribute field and fixed wall loads before distance constraints. LAMMPS TIP4P and LJ 9-3 and 12-6 wall pins cover initial forces and the replay checks continuation. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/virtual-sites-force-order) Single-GPU FP64 Python MD matches CPU for both site geometries, including combined loads, reactions and all six virial components. |
 | General rigid bodies | ○ | ○ | |
 | Fixed specular walls (wall/reflect) | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/wall-reflect) |
+| Harmonic sphere and infinite cylinder walls | ✓ | ○ | Fixed Cartesian surfaces, inside or outside, single rank. Optional group bits and vector reaction. [evidence](../../python/tests/test_wall_region.py) |
 
 ## 4. Nonequilibrium
 

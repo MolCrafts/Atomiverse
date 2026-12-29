@@ -643,6 +643,7 @@ compute potential energy. The iterator ignores any energy stored on the
 input and raises `ValueError` for charge-only evaluators such as `GasteigerCharges`.
 
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
 from atomiverse import Evaluate
@@ -695,6 +696,7 @@ the random sequence. Use a complete single-species snapshot with finite float64
 coordinates and a fully periodic, zero-origin orthorhombic box.
 Declare `lj` units explicitly. All
 lengths, energies and temperatures are reduced, with $k_B = 1$.
+Every Widom model requires a finite, strictly positive temperature.
 
 ```python
 import atomiverse as atv
@@ -742,6 +744,72 @@ weights by the largest weight before summing, so `w.mu_ex` remains finite
 for finite insertion energies. It returns NaN until at least one insertion
 has finite energy. Call
 `w.reset()` to clear both totals and replay the seeded sequence.
+
+### Insert one probe species into a mixture
+
+For a typed snapshot, assign a force-field `type_id` to each host atom and
+give one explicit `LJTypeCoeff` for each occupied type paired with the probe.
+Either order is valid. Duplicate rows, missing rows (even for distant hosts)
+and rows unrelated to the probe raise an error. No mixing rule is applied.
+Register a neighbor list whose cutoff covers every interaction radius,
+including any per-row override. Its skin does not count toward coverage.
+The read-only properties `probe_type` and `coeffs` retain the probe ID and
+the rows in input order. A row with `cutoff=None` uses the default cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def snapshot(positions, types=None):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.cube(8.0)
+    atoms = molpy.Block()
+    for axis, values in zip("xyz", np.asarray(positions, dtype=float).T, strict=True):
+        atoms.insert(axis, values.copy())
+    if types is not None:
+        atoms.insert("type_id", np.asarray(types, dtype=np.uint64))
+    frame["atoms"] = atoms
+    return frame
+
+
+host = snapshot([[7, 0.5, 0.25], [0.25, 7.25, 7.5]], [0, 3])
+sites = snapshot([[0.25, 0.5, 0.25], [4, 4, 4]])
+row = atv.potentials.pair.LJTypeCoeff
+w = atv.montecarlo.Widom(
+    temperature=1.25,
+    probe_type=9,
+    cutoff=2.5,
+    coeffs=[row(9, 0, 0.5, 0.75), row(3, 9, 1.0, 0.875, cutoff=2.0)],
+    n_trials=1000,
+    seed=1,
+)
+print(w.probe_type, [pair.cutoff for pair in w.coeffs])  # 9 [None, 2.0]
+w.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+w.sample(host, sites)
+print(w.trial_energies, w.trial_weights, w.trial_forces)
+w.reset()
+w.sample(host)
+print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
+```
+
+Use complete snapshots with the same periodic orthorhombic box and `lj`
+units. `sample(host, sites)` uses one independent probe per site without
+advancing the random sequence. It leaves both Frames unchanged. Each call
+replaces the trial arrays in site order and adds all attempts to the running
+mean. Use `reset()` to clear both before switching from diagnostic sites to
+uniform random sampling. Only uniformly sampled sites estimate the spatial
+average without additional weighting.
+
+Each trial sums the shifted 12–6 energy over the nearest image of each host
+inside its pair cutoff. Host–host energies cancel and trials never interact.
+The force is the negative gradient with respect to the probe position.
+At and beyond cutoff both contributions vanish. A zero well depth gives
+zero energy and force even at coincidence. A positive well depth at coincidence
+gives infinite energy, zero weight and three NaN force components.
+An empty host needs no type column and gives unit weights.
 
 ## Temperature replica exchange
 
@@ -856,3 +924,57 @@ is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
 import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
 and include a per-atom `charge` column in elementary charges. Collect the
 energy differences over an ensemble for subsequent free-energy analysis.
+
+## Measure switching work
+
+Call `switching_work` once per trajectory. For $K$ switches, pass $K+1$
+couplings in protocol order and $K$ Frames taken just before the switches.
+The window evaluates both endpoints on each Frame, so the signed increment is
+$U(\lambda_{i+1}, x_i) - U(\lambda_i, x_i)$. Motion between Frames contributes
+no work. The sum has the run's energy units. It requires no temperature or
+derivative integration.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+window = atv.perturbation.SoftCorePerturbation(
+    atv.potentials.pair.LJSoft(1, 1, 3, alpha=0.5, p=2),
+    atv.neighbor.NeighborList(3, 0.3),
+    units="lj",
+)
+frames = []
+for step, distance in [(10, 1.0), (20, 1.2), (30, 1.1)]:
+    frame = molpy.Frame()
+    atv.units.annotate(frame, "lj")
+    frame.meta["trajectory_id"] = "pull"
+    frame.meta["step"] = step
+    frame.box = molpy.Box.cube(12.0)
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([5.0, 5.0 + distance]))
+    for axis in "yz":
+        atoms.insert(axis, np.full(2, 5.0))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+    atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+    frame["atoms"] = atoms
+    frames.append(frame)
+
+work = window.switching_work(frames, [0, 0.5, 0.5, 1])
+for switch in work.steps:
+    print(switch.step, switch.increment, switch.endpoints.energy_b)
+print(work.trajectory_id, work.last_step, work.total_work, work.units_style)
+```
+
+Use a common nonempty string or integer `trajectory_id` and distinct integer
+`step` labels. Gaps are fine. The method reads Frames in input order and
+requires the same declared run units, LJ reference, atom order, identities,
+charges and bonded tables throughout. Use tags to distinguish equal atoms.
+The same coupling limits apply as for `run`.
+
+The middle switch here does zero work despite the change in distance.
+Each evaluated Frame retains the energy, forces and virial at its second
+coupling, even for a repeated coupling or if a later input fails.
+On a frozen path the total reduces to the final energy minus the initial
+energy. On a moving path the final forces describe only the final endpoint.

@@ -145,7 +145,11 @@ converts internally on its way to the frequencies.)
 
 Scope
 -----
-For crystals, use ``Phonon(na, nb, nc)`` with LJCut and NeighborList.
+For crystals, use ``Phonon(na, nb, nc)`` with LJCut or
+``atv.potentials.StillingerWeber("Si")`` and a NeighborList covering the
+interaction cutoff before adding skin. The Si potential includes angles
+unless constructed with ``threebody=False``. The driver displaces each
+coordinate by ±0.001 Å and derives masses from atomic numbers (Z = 1–18).
 Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
 including translations. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that

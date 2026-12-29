@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/md/multi_gpu_md.cu
-/// @brief md.multi-gpu-nve: two-GPU `MultiGpu::run_nve_pe` on a bonded LJ
+/// @brief md.multi-gpu-nve-cuda: two-GPU `MultiGpu::run_nve_pe` on a bonded LJ
 ///        lattice whose atoms drift across the subdomain boundary, so every
 ///        reneighbor migrates atoms. A sample is --steps (default 200) NVE
 ///        steps of a --size³ lattice (default 32); --param reneigh=K
@@ -67,7 +67,7 @@ cpu::Frame make_drifting_chains(int side)
     return f;
 }
 
-ATV_PERF_CASE(s, {"md.multi-gpu-nve",
+ATV_PERF_CASE(s, {"md.multi-gpu-nve-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
                   "two-GPU NVE with migration every reneighbor (sync-free loop)",
@@ -80,13 +80,13 @@ ATV_PERF_CASE(s, {"md.multi-gpu-nve",
     const int reneigh = static_cast<int>(s.param_number("reneigh", 10));
     if (side < 8 || steps < 1 || reneigh < 1)
     {
-        throw UsageError("md.multi-gpu-nve: --size >= 8, --steps >= 1 and "
+        throw UsageError("md.multi-gpu-nve-cuda: --size >= 8, --steps >= 1 and "
                          "--param reneigh >= 1 required");
     }
     int visible = 0;
     ATV_CUDA_CHECK(cudaGetDeviceCount(&visible));
     if (visible < 2)
-        throw UsageError("md.multi-gpu-nve needs 2 visible GPUs, found " + std::to_string(visible));
+        throw UsageError("md.multi-gpu-nve-cuda needs 2 visible GPUs, found " + std::to_string(visible));
 
     cuda::md::MultiGpu mg(2);
     const cpu::Frame g = make_drifting_chains(side);
