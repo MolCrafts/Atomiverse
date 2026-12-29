@@ -102,6 +102,15 @@ def classical(cutoff: float | None, *terms: Callable[[], object]):
     return solve
 
 
+def _ti_window(frame, want):
+    term = atv.potentials.pair.CoulSoft(8, 3, p=2, lambda_=0.68)
+    windows = [("water", term.lambda_, 300, [(0, frame)])]
+    record = next(atv.sampling.ti_window_records(term, atv.neighbor.NeighborList(8, 0.3), windows, units="metal"))
+    if FORCE in want:
+        classical(8, lambda: term)(frame, want)
+    frame.meta["energy"] = record.energy
+
+
 def evaluator(make: Callable[[], object]):
     """A method with its own ``calc_energy``, ``calc_forces`` and ``calc_stress``."""
 
@@ -330,6 +339,7 @@ METHODS = [
     ), _ISOLATED, (*_PAIRS, "ATV_BUILD_CLASS2")),
     Method("born", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7), lambda: atv.potentials.pair.Born([0], [0], [0.2], [0.317], [2.7], [7.0], [8.7], 5.0)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("gaussian-charges", polar_water, classical(12.0, lambda: atv.potentials.pair.GaussianCoul(12.0, [0.8, 1.2])), _ISOLATED, _PAIRS),
+    Method("ti-window-records", polar_water, _ti_window, frozenset({SIZE}), _PAIRS),
     Method("tip4p", tip4p_pair, classical(12.3, lambda: atv.potentials.pair.LJCutTip4pCut(0, 1, 0.15, 0.9572, 1.8242, 0.0067, 3.154, 12.0)), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),

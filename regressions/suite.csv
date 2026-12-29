@@ -43,6 +43,7 @@ potentials.sdk,force-fields/sdk-9-6-lj-spica-lj9_6
 potentials.soft-core,force-fields/soft-core-lj-coulomb
 potentials.sw,force-fields/stillinger-weber
 potentials.tersoff,force-fields/tersoff
+potentials.ti-window-records,sampling/soft-core-λ-ti-du-dλ
 potentials.tip4p,force-fields/implicit-tip4p-cutoff-lj-and-coulomb
 potentials.wca,force-fields/wca-yukawa
 potentials.yukawa,force-fields/wca-yukawa
