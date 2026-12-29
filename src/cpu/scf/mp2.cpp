@@ -183,6 +183,19 @@ struct SpinBlock
     [[nodiscard]] bool active() const { return (occ.size() != 0u) && (vir.size() != 0u); }
 };
 
+// Refine only once when the conservative AO norm alone exceeds the
+// absolute tolerance. The transformed gap-weighted bound decides reuse.
+void refine_coulomb(const internal::IntegralView& ints, const internal::ExactJK*& cache,
+                    std::optional<internal::ExactJK>& refined)
+{
+    const double n = ints.n_ao_cart();
+    if (n * n * cache->coulomb_cache_screening_bound().value_or(0.) > 1e-12)
+    {
+        refined.emplace(ints, *cache, 1e-16 / (n * n));
+        cache = &*refined;
+    }
+}
+
 struct Channel
 {
     double energy = 0;
@@ -521,12 +534,8 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
         // Resolve weak quartets before the transform when individual amplitudes
         // are requested. The weighted error test below still decides reuse.
         std::optional<internal::ExactJK> refined;
-        const double n = ints.n_ao_cart();
-        if (doubles && n * n * cached_jk->coulomb_cache_screening_bound().value_or(0.) > 1e-12)
-        {
-            refined.emplace(ints, *cached_jk, 1e-16 / (n * n));
-            cached_jk = &*refined;
-        }
+        if (doubles)
+            refine_coulomb(ints, cached_jk, refined);
         if (const auto ao_error = cached_jk->coulomb_cache_frobenius_bound())
         {
             const xt::xtensor<double, 2> Co = xt::view(C, xt::all(), xt::range(0, n_active));
@@ -565,21 +574,16 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
             const double ss_error = 2.0 * delta * (std::sqrt(2.0 * std::abs(result.e_corr_ss)) + delta);
             const double error =
                 std::max({os_error, ss_error, std::abs(os_scale) * os_error + std::abs(ss_scale) * ss_error});
-            // Reserve most of the 1e-6 Ha oracle tolerance for other errors.
-            constexpr double screening_budget_ha = 1e-7;
-            const bool reuse = result.e_corr_ss <= 0.0 && error <= screening_budget_ha &&
-                               std::isfinite(result.e_corr) && std::isfinite(result.e_corr_ss);
-            ATV_DEBUG("[rmp2] jk_cache={} screening_bound_ha={:.3e} ms={:.3f}", reuse, error, elapsed_ms(start));
             // delta bounds ||δG / sqrt(|Δ|)||. One more inverse square
             // root bounds ||δt||. A dense retry overwrites every amplitude.
-            if (reuse && !doubles)
+            const double v = *std::min_element(eps.data() + n_occ, eps.data() + n_mo);
+            const bool accurate =
+                !doubles || (error <= 1e-10 && delta / std::sqrt(-mp_denominator(h, h, v, v)) <= 1e-12);
+            const bool reuse = accurate && result.e_corr_ss <= 0.0 && error <= 1e-7 && std::isfinite(result.e_corr) &&
+                               std::isfinite(result.e_corr_ss);
+            ATV_DEBUG("[rmp2] jk_cache={} screening_bound_ha={:.3e} ms={:.3f}", reuse, error, elapsed_ms(start));
+            if (reuse)
                 return result;
-            if (reuse && error <= 1e-10)
-            {
-                const double v = *std::min_element(eps.data() + n_occ, eps.data() + n_mo);
-                if (delta / std::sqrt(-mp_denominator(h, h, v, v)) <= 1e-12)
-                    return result;
-            }
         }
     }
 
@@ -630,8 +634,10 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
                           xt::view(Ca, xt::all(), xt::range(n_occ_a, n_mo_a)), eps_a};
     const SpinBlock beta{xt::view(Cb, xt::all(), xt::range(0, n_occ_b)),
                          xt::view(Cb, xt::all(), xt::range(n_occ_b, n_mo_b)), eps_b};
+    std::array<Tensor*, 3> output{};
     if (doubles)
     {
+        output = {doubles->data(), &(*doubles)[1], &(*doubles)[2]};
         (*doubles)[0] = xt::zeros<double>({n_occ_a, n_occ_a, n_vir_a, n_vir_a});
         (*doubles)[1] = xt::zeros<double>({n_occ_a, n_occ_b, n_vir_a, n_vir_b});
         (*doubles)[2] = xt::zeros<double>({n_occ_b, n_occ_b, n_vir_b, n_vir_b});
@@ -659,12 +665,12 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
         {
             const auto rows = half(alpha);
             if (alpha.same_spin())
-                aa = contract_channel(rows, alpha, alpha, !eri, omitted * na * na, doubles ? &(*doubles)[0] : nullptr);
+                aa = contract_channel(rows, alpha, alpha, !eri, omitted * na * na, output[0]);
             if (opposite)
-                ab = contract_channel(rows, alpha, beta, !eri, omitted * na * nb, doubles ? &(*doubles)[1] : nullptr);
+                ab = contract_channel(rows, alpha, beta, !eri, omitted * na * nb, output[1]);
         }
         if (beta.same_spin())
-            bb = contract_channel(half(beta), beta, beta, !eri, omitted * nb * nb, doubles ? &(*doubles)[2] : nullptr);
+            bb = contract_channel(half(beta), beta, beta, !eri, omitted * nb * nb, output[2]);
         const double ss = aa.energy + bb.energy;
         const double corr = os_scale * ab.energy + ss_scale * ss;
         const double total = e_scf_ha + corr;
@@ -683,22 +689,12 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
     };
     if (ints.ERI.size() == 0)
     {
-        if (const auto schwarz = cached_jk->coulomb_cache_screening_bound())
+        std::optional<internal::ExactJK> refined;
+        refine_coulomb(ints, cached_jk, refined);
+        if (const auto bound = cached_jk->coulomb_cache_screening_bound())
         {
-            double bound = *schwarz;
             const double n = ints.n_ao_cart();
-            // Refine once before transforming if the AO norm alone exceeds
-            // the absolute zero tolerance. The MO energy test still decides.
-            std::optional<internal::ExactJK> refined;
-            if (n * n * bound > 1e-12)
-            {
-                // Leave headroom for amplification by diffuse virtual
-                // coefficients before certifying each spin channel.
-                refined.emplace(ints, *cached_jk, 1e-16 / (n * n));
-                // Without a bound nothing is certified and the exact path runs.
-                bound = refined->coulomb_cache_screening_bound().value_or(std::numeric_limits<double>::infinity());
-            }
-            const auto [result, safe] = evaluate(nullptr, refined ? &*refined : cached_jk, n * n * bound);
+            const auto [result, safe] = evaluate(nullptr, cached_jk, n * n * (*bound));
             if (safe)
                 return result;
         }

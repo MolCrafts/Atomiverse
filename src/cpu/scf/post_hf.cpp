@@ -376,15 +376,19 @@ MP2DensityResult MP2<Method>::calc_density(Frame& frame, int order, const SCFIni
     requires(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>)
 {
     if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(frame, "electronic",
                                   [&](Frame& native) { return calc_density(native, order, guess); });
+    }
     Method& mf = *mf_;
     if (order != 1 && order != 2)
         throw std::invalid_argument("MP2::calc_density: order must be 1 or 2");
     if (mf.density_fitting() != RI::None || frozen_ != 0 || os_scale_ != 1. || ss_scale_ != 1. ||
         mf.mom() != MomStyle::Off)
+    {
         throw std::invalid_argument(
             "MP2::calc_density requires canonical all-electron HF without RI, MOM or spin scaling");
+    }
     if constexpr (std::is_same_v<Method, RHF>)
     {
         if (mf.periodic())
@@ -397,8 +401,10 @@ MP2DensityResult MP2<Method>::calc_density(Frame& frame, int order, const SCFIni
     {
         const auto& occupations = det.occupations(spin);
         for (std::size_t i = 0; i < occupations.size(); ++i)
+        {
             if (occupations(i) != (i < static_cast<std::size_t>(det.n_electrons(spin)) ? 1. : 0.))
                 throw std::invalid_argument("MP2::calc_density requires integer Aufbau occupations");
+        }
     }
     // The densest BLAS panel spans three AO axes. Check before n^4 allocation.
     const auto n = det.coefficients(Spin::alpha).shape(0);

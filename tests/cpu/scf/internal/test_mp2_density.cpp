@@ -14,8 +14,10 @@ TEST(Mp2Density, Mp2DensityPreservesDistinctPairOrientations)
     internal::IntegralWorkspace ints;
     ints.ERI = xt::zeros<double>({2, 2, 2, 2});
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
             ints.ERI(i, 1 - i, j, 1 - j) = 1;
+    }
     SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
     const auto result = internal::mp2_density(ints.view(), det, -1., 2);
     EXPECT_DOUBLE_EQ(result.energy.e_corr, -0.25);
@@ -23,6 +25,7 @@ TEST(Mp2Density, Mp2DensityPreservesDistinctPairOrientations)
     EXPECT_DOUBLE_EQ(d(0, 0), 1.875);
     EXPECT_DOUBLE_EQ(d(1, 1), 0.125);
     EXPECT_DOUBLE_EQ(d(0, 1), 0.);
+    ASSERT_TRUE(result.rdm2.has_value());
     const auto& g = result.rdm2.value().at(0);
     EXPECT_DOUBLE_EQ(g(0, 1, 0, 1), -0.5);
     EXPECT_DOUBLE_EQ(g(1, 0, 1, 0), -0.5);
@@ -39,6 +42,7 @@ TEST(Mp2Density, Mp2DensityRetainsReferenceWithoutVirtuals)
     const auto result = internal::mp2_density(ints.view(), det, -2., 2);
     // P=2, d=t=0, Γ=P²/2.
     EXPECT_DOUBLE_EQ(result.rdm1.at(0)(0, 0), 2.);
+    ASSERT_TRUE(result.rdm2.has_value());
     EXPECT_DOUBLE_EQ(result.rdm2.value().at(0)(0, 0, 0, 0), 2.);
 }
 

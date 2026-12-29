@@ -95,9 +95,13 @@ CorrelationBlocks spin_correlation(const Tensor& same, const Tensor& opposite, S
             for (std::size_t i = 0; i < na; ++i)
             {
                 for (std::size_t j = 0; j < nb; ++j)
+                {
                     for (std::size_t a = 0; a < va; ++a)
+                    {
                         for (std::size_t b = 0; b < vb; ++b)
                             slab(j * vb + b, a) = opposite(i, j, a, b);
+                    }
+                }
                 syrk_lower('N', nv, rows, 1., slab.data(), nv, 1., vv.data(), nv);
             }
         }
@@ -110,9 +114,13 @@ CorrelationBlocks spin_correlation(const Tensor& same, const Tensor& opposite, S
         }
     }
     for (auto* block : {&oo, &vv})
+    {
         for (std::size_t i = 0; i < block->shape(0); ++i)
+        {
             for (std::size_t j = 0; j < i; ++j)
                 (*block)(j, i) = (*block)(i, j);
+        }
+    }
     return {std::move(oo), std::move(vv)};
 }
 
@@ -141,11 +149,15 @@ Tensor pair_density(const Density& left, const Density& right, const Tensor& t, 
         // Expand the larger MO pair first to keep intermediates small.
         // Swapping (ij) with (ab) interchanges the two terms in X + Xᵀ.
         if (t.shape(0) * t.shape(1) > t.shape(2) * t.shape(3))
+        {
             x = ao2mo_block(xt::transpose(t, {2, 3, 0, 1}), xt::transpose(left.o.Cv), xt::transpose(right.o.Cv),
                             xt::transpose(left.o.Co), xt::transpose(right.o.Co));
+        }
         else
+        {
             x = ao2mo_block(t, xt::transpose(left.o.Co), xt::transpose(right.o.Co), xt::transpose(left.o.Cv),
                             xt::transpose(right.o.Cv));
+        }
     }
     auto result = Tensor::from_shape({n, n, n, n});
     const double scale = exchange == 0.5 ? 2. : 1.;
@@ -164,8 +176,10 @@ Tensor pair_density(const Density& left, const Density& right, const Tensor& t, 
                     {
                         double v = total * right.p(r, s) + left.p(p, q) * right.d(r, s);
                         if (exchange != 0.)
+                        {
                             v -= exchange *
                                  ((left.p(p, s) + left.d(p, s)) * right.p(r, q) + left.p(p, s) * right.d(r, q));
+                        }
                         if (x.size() != 0)
                             v += scale * (x(p, r, q, s) + x(q, s, p, r));
                         result(p, q, r, s) = v;
@@ -187,7 +201,8 @@ MP2DensityResult mp2_density(const IntegralView& ints, const SlaterDeterminant& 
     const SpinOrbitals alpha(det, Spin::alpha);
     if (det.restricted())
     {
-        Tensor t, w;
+        Tensor t;
+        Tensor w;
         result.energy = mp2_energy(ints, det, energy, 0, 1., 1., cache, &t);
         const Density a(alpha, det.density_total(), restricted_correlation(t, order == 2 ? &w : nullptr), 1.);
         result.rdm1.emplace_back(a.p + a.d);

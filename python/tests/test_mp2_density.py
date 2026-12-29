@@ -78,7 +78,14 @@ def _densities(case):
     mf.set_diis(12, 1)
     mf.set_damping(0)
     mf.set_threads(1)
-    result = atv.scf.MP2(mf).calc_density(frame, order=2)
+    if case != "rhf":
+        _, _, overlap = mf.initial_density(frame, with_overlap=True)
+        np.testing.assert_allclose(overlap, _reference(case)[1], atol=1e-10, rtol=0)
+    method = atv.scf.MP2(mf)
+    first = method.calc_density(frame)
+    assert first.rdm2 is None
+    result = method.calc_density(frame, order=2)
+    np.testing.assert_allclose(first.rdm1, result.rdm1, atol=1e-10, rtol=0)
     assert isinstance(result, atv.scf.MP2DensityResult)
     assert mf.converged()
     energy = result.energy
