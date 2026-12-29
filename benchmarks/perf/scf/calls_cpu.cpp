@@ -317,6 +317,10 @@ ATV_CALL("sa-casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive, {0.5, 0.5}}.calc_energy(frame).e_casscf;
 });
+// atv_perf run --case scf.qd-nevpt2-cpu --variant hydrogen --size 6 --threads 1 --repeats 1
+// H8, 6-31G CAS(6,6), roots 1 and 2. Best of five alternating warm calls on one AMD EPYC 9655 thread.
+// Native 0.443053 s and Python 0.365303 s vs PySCF 2.15.1 SA-CASSCF with polarized SC norms
+// (1.47731 s and 1.51112 s in the respective comparisons).
 // For the hydrogen chain --size is the half-filled active space. Two more H atoms
 // supply one inactive orbital. In 6-31G there are size + 3 external orbitals.
 ATV_PERF_CASE(s, {"scf.qd-nevpt2-cpu",
