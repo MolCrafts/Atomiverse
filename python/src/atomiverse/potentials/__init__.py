@@ -22,6 +22,7 @@ GbN = _cpp.GbN
 GbObc1 = _cpp.GbObc1
 GbObc2 = _cpp.GbObc2
 PbSphere = _cpp.PbSphere
+ReaxFFBonds = _cpp.ReaxFFBonds
 StillingerWeber = _cpp.StillingerWeber
 Tersoff = _cpp.Tersoff
 
@@ -31,6 +32,7 @@ __all__ = [
     "GbObc1",
     "GbObc2",
     "PbSphere",
+    "ReaxFFBonds",
     "StillingerWeber",
     "Tersoff",
     "angle",

@@ -271,6 +271,15 @@ class MdHandle
         driver_.set_evaluator(std::move(comp));
     }
 
+    /// @brief Install a local selector outside the MPI task payload.
+    void set_adaptive_timestep(double xmax, int every, std::optional<double> tmin, std::optional<double> tmax,
+                               std::optional<double> emax, std::optional<int> group_mask)
+    {
+        require_configurable_("set_adaptive_timestep");
+        driver_.set_adaptive_timestep(xmax, every, tmin, tmax, emax, group_mask);
+        unmirrored_.emplace_back("adaptive timestep");
+    }
+
     /// @brief Multiple-timestep rRESPA; single rank, so not mirrored into
     ///        the MPI task payload.
     void set_respa_(std::vector<int> loop, const std::map<std::string, int>& levels)
@@ -964,6 +973,15 @@ void bind_md(nb::module_& m)
         .def_prop_ro("dt", &cpu::md::Brownian::dt, "Timestep [time].")
         .def_prop_ro("D", &cpu::md::Brownian::D, "Diffusion coefficient [length²/time].");
 
+    using Selector = cpu::md::AdaptiveTimestep;
+    nb::class_<Selector>(m, "AdaptiveTimestep", "Read-only interval limits owned by MD.")
+        .def_prop_ro("xmax", &Selector::xmax, "Displacement limit in run length units.")
+        .def_prop_ro("every", &Selector::frequency, "Completed steps between estimates.")
+        .def_prop_ro("tmin", &Selector::tmin, "Optional lower bound in run time units.")
+        .def_prop_ro("tmax", &Selector::tmax, "Optional upper bound in run time units.")
+        .def_prop_ro("emax", &Selector::emax, "Optional work limit in run energy units.")
+        .def_prop_ro("group_mask", &Selector::group_mask, "Selection bits or None for all integrated atoms.");
+
     nb::class_<cpu::task::VelocityVerletParams>(m, "VelocityVerlet", "Symplectic velocity-Verlet integrator.")
         .def(
             "__init__",
@@ -1025,10 +1043,11 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_energy", &Gravity::last_energy, "Potential energy from stored positions in run units.");
 
     using Wave = cpu::md::FixOscillatingEfield;
-    nb::class_<Wave>(m, "FixOscillatingEfield",
-                     "Uniform cosine field on charged atoms in an orthorhombic box. "
-                     "Amplitudes use run field units, the period run time units and the phase radians. "
-                     "The setters may be called between local CPU MD runs. The integrator supplies dt.")
+    nb::class_<Wave>(
+        m, "FixOscillatingEfield",
+        "Uniform cosine field on charged atoms in an orthorhombic box. "
+        "Amplitudes use run field units, the period run time units and the phase radians. "
+        "The setters may be called between local CPU MD runs. The field follows elapsed time across interval changes.")
         .def(nb::init<double, double, double, double, double, double>(), nb::arg("Ex0"), nb::arg("Ey0"), nb::arg("Ez0"),
              nb::arg("period"), nb::arg("dt"), nb::arg("phase") = 0.)
         .def("set_field", &Wave::set_field, nb::arg("Ex0"), nb::arg("Ey0"), nb::arg("Ez0"), "Set the amplitudes.")
@@ -1751,7 +1770,7 @@ void bind_md(nb::module_& m)
                                               "identity columns the frame carries (force-field type as `type_id`, "
                                               "species as `atomic_number`; an absent one stays absent), the cell, "
                                               "the energies/virial in the frame metadata, the step and — with an "
-                                              "integrator — time = step*dt [time]. The step is the number of "
+                                              "integrator — elapsed time [time]. The step is the number of "
                                               "completed MD steps and the frame is the state after exactly that many "
                                               "steps: a run() of n steps at every=k records steps 0, k, 2k, ..., up "
                                               "to and including n. Rows are in ascending tag order. Read it back "
@@ -2006,6 +2025,15 @@ void bind_md(nb::module_& m)
         .def(
             "capture_stats", [](const MdHandle& self) { return capture_stats_dict(self.driver().capture_stats()); },
             "Capture-buffer accounting of the driver's last run.")
+        .def("set_adaptive_timestep", &MdHandle::set_adaptive_timestep, nb::arg("xmax"), nb::kw_only(),
+             nb::arg("every") = 1, nb::arg("tmin") = nb::none(), nb::arg("tmax") = nb::none(),
+             nb::arg("emax") = nb::none(), nb::arg("group_mask") = nb::none(),
+             "Limit the upcoming Verlet interval by predicted displacement and optional work.")
+        .def_prop_ro(
+            "adaptive_timestep", [](const MdHandle& self) { return self.driver().adaptive_timestep(); },
+            nb::rv_policy::reference_internal)
+        .def_prop_ro("timestep", [](const MdHandle& self) { return self.driver().timestep(); })
+        .def_prop_ro("time", [](const MdHandle& self) { return self.driver().time(); })
         .def(
             "set_respa",
             [](MdHandle& self, std::vector<int> loop, const std::map<std::string, int>& levels) {
@@ -2171,6 +2199,9 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::ADP& term) { self.set_local_evaluator(term, "adp"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::ReaxFFBonds& term) { self.set_local_evaluator(term, "reaxff/bonds"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::Tersoff& term) { self.set_local_evaluator(term, "tersoff"); },

@@ -243,6 +243,22 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::ADP::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::ADP&) { return "cpu"; });
+    nb::class_<cpu::ReaxFFBonds>(m, "ReaxFFBonds",
+                                 "Corrected reactive bond orders and bond energy only. Supply real parameter text "
+                                 "and an atomic number to label mapping. Use real or metal units on one rank.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&>(), nb::arg("text"), nb::arg("mapping"))
+        .def_prop_ro("neighbor_cutoff", &cpu::ReaxFFBonds::neighbor_cutoff, "Bond search radius in angstrom.")
+        .def_prop_ro("device", [](const cpu::ReaxFFBonds&) { return "cpu"; })
+        .def_prop_ro(
+            "bond_orders", [](const cpu::ReaxFFBonds& term) { return to_vector_array(term.bond_orders()); },
+            nb::rv_policy::move, "Positive corrected total orders aligned with bond_tags, copied after evaluation.")
+        .def_prop_ro(
+            "bond_tags",
+            [](const cpu::ReaxFFBonds& term) {
+                using Tags = nb::ndarray<nb::numpy, TagInt, nb::ndim<2>>;
+                return to_owned_array<Tags>(term.bond_tags(), {term.bond_orders().size(), 2});
+            },
+            nb::rv_policy::move, "Copy of the endpoint tags, one row per undirected image pair.");
     nb::class_<cpu::Tersoff>(m, "Tersoff",
                              "Original Tersoff in metal units. File units must be metal if "
                              "declared. "
@@ -538,6 +554,29 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("inner", &cpu::PairLJSmooth::inner)
         .def_prop_ro("cutoff", [](const cpu::PairLJSmooth& pair) { return pair.pair_cutoff(); })
         .def_prop_ro("energy_shift", &cpu::PairLJSmooth::energy_shift);
+
+    nb::class_<cpu::PairBornGauss, cpu::Component>(
+        m, "PairBornGauss",
+        "Bomont–Bretonnet A0 exp(-alpha r) - A1 exp(-beta (r-r0)^2). "
+        "Supply amplitudes in energy, positive alpha in inverse length, positive beta in inverse "
+        "length squared and r0 and cutoff in length. Alternatively map every unordered zero-based "
+        "type pair to (A0, alpha, A1, beta, r0). energy_shift subtracts U(cutoff). "
+        "Each special weight for 1-2, 1-3 and 1-4 interactions must be in [0, 1]. "
+        "Zero weight excludes the pair. Other coincident sites raise RuntimeError if A0 != 0 "
+        "or both A1 != 0 and r0 != 0. A pure Gaussian centered at zero has zero force there. "
+        "Register a covering NeighborList.")
+        .def(nb::init<double, double, double, double, double, double, bool, Weights>(), nb::arg("A0"), nb::arg("alpha"),
+             nb::arg("A1"), nb::arg("beta"), nb::arg("r0"), nb::arg("cutoff"), nb::arg("energy_shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const cpu::PairBornGauss::TypePairs&, double, bool, Weights>(), nb::arg("coeffs"),
+             nb::arg("cutoff"), nb::arg("energy_shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("coeffs", &cpu::PairBornGauss::coeffs,
+                     "Copy of the uniform row or a dictionary of rows keyed by (i, j) with i <= j.")
+        .def_prop_ro("energy_shift", &cpu::PairBornGauss::energy_shift, "Whether cutoff energy subtraction is enabled.")
+        .def_prop_ro("special", &cpu::PairBornGauss::special, "Weights for 1-2, 1-3 and 1-4 interactions.")
+        .def_prop_ro(
+            "cutoff", [](const cpu::PairBornGauss& p) { return p.pair_cutoff(); },
+            "Common interaction radius in run length units.");
 
     using Table = cpu::PairTable;
     using Column = std::vector<double>;
