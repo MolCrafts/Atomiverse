@@ -365,6 +365,10 @@ METHODS = [
         lambda: atv.potentials.angle.Harmonic([0.0, 2.5], [0.0, 1.95]),
         lambda: atv.potentials.dihedral.Fourier([[], [atv.potentials.dihedral.TorsionTerm(0.06, 3, 0.0), atv.potentials.dihedral.TorsionTerm(0.02, 1, 0.0)]]),
     ), _ISOLATED, _PAIRS),
+    Method("nanotube-stretch", lambda: System(
+        np.full(3, 6), np.array([[3., 5., 6.], [16.5, 7., 9.], [30., 8., 10.]]),
+        cell=np.diag([72., 80., 96.]), units="metal", topology={"bonds": np.array([[0, 1], [1, 2]])},
+    ), classical(18., lambda: atv.potentials.bond.NanotubeStretch([(32., 14.), (10, 10, 14.)])), _CRYSTAL, _PAIRS),
     Method("molecule", charged_chain, classical(
         12.0,
         lambda: atv.potentials.pair.LJCut(0.005, 3.3, 12.0, s12=0, s13=0, s14=0.5),

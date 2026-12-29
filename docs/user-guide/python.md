@@ -366,6 +366,73 @@ temperature units. For example, `metal` uses ps, Å²/ps and K. The read-only
 stable. The seed, tag and absolute step determine each noise draw, so
 reordering atoms preserves their draws.
 
+## Nanotube axial stretch
+
+Use `atv.potentials.bond.NanotubeStretch` for the axial elasticity of a
+coarse-grained carbon nanotube. Each bond connects two beads. Supply a row
+for each raw `bonds.type_id`, starting at zero. For one-based types, include
+a valid unused row at index zero. A missing coefficient row raises
+`ValueError` during evaluation.
+
+- A carbon row `(n, m, r0)` takes two nonnegative integer chiral indices,
+  conventionally $n \ge m \ge 0$, with at least one nonzero. The run must
+  have a physical unit scale.
+- A custom row `(K, r0)` takes the harmonic coefficient in run energy per
+  length squared. Custom rows alone also work in reduced units.
+- Use finite, positive values for $K$ and for the rest length $r_0$ in run
+  length units. You can mix both kinds of row in one table.
+
+For both `bond.NanotubeStretch` and `bond.Harmonic`, supply a flat
+`bonds` block with one row per bond. Frame conversion counts the rows
+owned by each `atomi` to populate the native `num_bond` field. On each
+topology rebuild, the evaluator raises `RuntimeError` if an owned atom's
+count is negative or exceeds `bond_per_atom`, the number of slots per atom.
+
+The carbon model uses the radius $R$ in Å and axial rigidity $A$ in eV/Å
+from the [mesoscopic nanotube model](https://doi.org/10.1103/PhysRevB.71.165417).
+
+$$
+R = \frac{1.421\sqrt{3(n^2+nm+m^2)}}{2\pi}, \qquad
+A = 86.64 + 100.56 R.
+$$
+
+At setup the evaluator converts $A$ to the run's force unit and sets
+$K=A/(2r_0)$. The energy is $K(r-r_0)^2$ using the closest periodic
+image. The radial force $-2K(r-r_0)$ pushes the beads apart in compression,
+vanishes at equilibrium and pulls them together in tension. At exact
+overlap the force is zero and the energy is $Kr_0^2$. This term has no
+buckling or fracture transition.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(80.0)
+atoms = molpy.Block()
+atoms.insert("mass", np.full(2, 3000.0))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 18.5]))
+for axis in "yz":
+    atoms.insert(axis, np.full(2, 4.0))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+driver = atv.Evaluate(device="cpu", units="metal")
+driver.set_evaluator(atv.potentials.bond.NanotubeStretch([(10, 10, 14.0)]))
+driver.run(frame)
+print(frame.meta["energy_bond"], frame["atoms"]["fx"])
+```
+
+For dynamics, pass the same kind of evaluator to `atv.md.MD.set_evaluator`
+and set an integrator. The example reports eV and eV/Å. See the
+[force-field roadmap](../roadmap/force-fields.md#1-bonded) for backend coverage.
+
 ## Expanded FENE bonds
 
 Use `atv.potentials.bond.FeneExpand` for beads whose spring and repulsive Lennard-Jones
