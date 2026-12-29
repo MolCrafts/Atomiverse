@@ -16,14 +16,17 @@ md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
 md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls
+md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
-path.neb-lj,optimization/ci-neb
 path.rmsd-metadynamics,sampling/well-tempered-metad-1d
+path.neb-initial-band,optimization/neb-prescribed-initial-band
+path.neb-lj,optimization/ci-neb
+potentials.agni,force-fields/elemental-agni-force-prediction
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
@@ -35,6 +38,7 @@ potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
+potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
 potentials.electrode-finite-field,electrodes/finite-field-single-electrode
 potentials.ewald,force-fields/direct-ewald-pme-spme
 potentials.ewald-slab,force-fields/open-z-point-charge-ewald
@@ -90,10 +94,6 @@ semiempirical.pm3,semiempirical/pm3
 semiempirical.rm1,semiempirical/rm1
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells
-md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
-path.neb-initial-band,optimization/neb-prescribed-initial-band
-potentials.agni,force-fields/elemental-agni-force-prediction
-potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
 fem.enhanced-hex8,finite-elements/linear-hexahedron-8-nodes
 potentials.born-solvent-gbn,multiscale/gbn-generalized-born-with-ace
 semiempirical.td-dftb-kpoints,semiempirical/td-dftb
