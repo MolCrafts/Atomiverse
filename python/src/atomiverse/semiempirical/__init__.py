@@ -177,8 +177,8 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
     return backend_type(device, "AM1BCCCharges", "_CudaAM1BCCCharges")(method, correction)
 
 
-#: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
 IPEA = _cpp.IPEA
+#: Non-SCC mio-1-1 for neutral closed-shell CHNO molecules and insulating lattices.
 DFTB0 = _cpp.DFTB0
 GFN0 = _cpp.GFN0
 

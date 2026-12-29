@@ -964,6 +964,66 @@ class TestGFN0:
         with pytest.raises(AttributeError):
             method.charge = 1
 
+        assert method.multiplicity == 1
+        with pytest.raises(AttributeError):
+            method.multiplicity = 2
+        with pytest.raises(ValueError, match="multiplicity"):
+            GFN0(multiplicity=0)
+
+    # xTB 6.8.0, neutral CH3 and CH2 at the first four and three positions below (Å).
+    # --gfn 0 --chrg 0 --uhf (M-1) --etemp 0 --acc 1.0 --grad --json --norestart
+    # gradient: SCF energy (Eh), negative gradients (Eh/bohr), converted to eV and eV/Å.
+    # xtbout.json: partial charges (e).
+    @pytest.mark.parametrize(
+        "multiplicity,energy,charges,forces",
+        [
+            (
+                2,
+                -100.94557497165269,
+                [-0.67826788, 0.22828793, 0.22443507, 0.22554489],
+                [
+                    [-0.3150768159341016, -0.08397182701910612, -0.07269012575011863],
+                    [-0.6974711373204356, -0.35710161896582265, 0.01913392695970291],
+                    [0.16769316744307797, -0.3451388769899207, -0.019699093626812342],
+                    [0.8448547858114438, 0.786212322974834, 0.07325529241722857],
+                ],
+            ),
+            (
+                3,
+                -83.12863146449453,
+                [-0.45470483, 0.22689568, 0.22780915],
+                [
+                    [0.6822017659384456, 0.998163806575555, 0.009483017635655006],
+                    [-0.23655201786240646, -0.5973184211933682, -0.018988668457941286],
+                    [-0.4456497480760341, -0.4008453853822022, 0.00950565082228628],
+                ],
+            ),
+        ],
+        ids=["CH3", "CH2"],
+    )
+    @pytest.mark.parametrize("entry", ["calc_energy", "calc_forces"])
+    def test_open_shell(self, multiplicity, energy, charges, forces, entry):
+        xyz = np.array([[0.01, -0.02, 0.03], [1.09, 0.04, -0.05], [-0.53, 0.91, 0.13], [-0.58, -0.94, -0.07]])
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        atoms = molpy.Block()
+        atoms.insert("atomic_number", np.array([6, 1, 1, 1][: len(charges)], dtype=np.uint32))
+        for key, column in zip("xyz", xyz[: len(charges)].T, strict=True):
+            atoms.insert(key, column.copy())
+        frame["atoms"] = atoms
+        method = atv.semiempirical.GFN0(charge=0, multiplicity=multiplicity)
+        assert method.multiplicity == multiplicity
+        if entry == "calc_energy":
+            result = method.calc_energy(frame)
+            assert result.energy_ha * 27.211386245988 == pytest.approx(energy, abs=1e-4, rel=0)
+        else:
+            np.testing.assert_allclose(method.calc_forces(frame), forces, atol=1e-3, rtol=0)
+            columns = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+            np.testing.assert_allclose(columns, forces, atol=1e-3, rtol=0)
+        assert frame.meta["energy"] == pytest.approx(energy, abs=1e-4, rel=0)
+        np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-6, rtol=0)
+        assert np.sum(frame["atoms"]["charge"]) == pytest.approx(0, abs=1e-6)
+
     def test_single_point_ammonium(self):
         frame = _make_ch4_frame()
         frame.meta["units_style"] = "metal"
@@ -977,15 +1037,17 @@ class TestGFN0:
         assert frame.meta["energy"] == pytest.approx(method.last_energy())
         assert np.sum(frame["atoms"]["charge"]) == pytest.approx(1.0)
 
-    def test_evaluate_reuses_method(self):
+    @pytest.mark.parametrize("charge,multiplicity", [(0, 1), (1, 2)])
+    def test_evaluate_reuses_method(self, charge, multiplicity):
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["units_style"] = "metal"
-        method = atv.semiempirical.GFN0()
+        method = atv.semiempirical.GFN0(charge=charge, multiplicity=multiplicity)
         driver = atv.Evaluate(units="metal").set_evaluator(method)
         driver.run(frame)
         energy = method.last_energy()
         force = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
         assert np.isfinite(force).all() and np.any(force)
+        assert np.sum(frame["atoms"]["charge"]) == pytest.approx(charge, abs=1e-6)
         del method
         frame["atoms"]["x"] = np.array([0.0, 1.1, -0.24])
         driver.run(frame)

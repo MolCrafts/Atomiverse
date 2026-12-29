@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
+#include "atomiverse/cpu/planewave/internal/paw_one_center.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
@@ -30,6 +31,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -114,6 +116,40 @@ void validate_coupling(const internal::NcPotentialData& upf)
         }
     }
 }
+void rotate_nc_channels(const NcPotentialData& upf, int ng, const std::vector<int>& proj_l,
+                        const std::vector<std::vector<AccReal>>& fl_all, std::vector<int>& rotated_l,
+                        std::vector<AccReal>& eff_D, std::vector<std::vector<AccReal>>& fl_trans)
+{
+    const int n_proj = upf.n_proj();
+    std::map<int, std::vector<int>> angular_blocks;
+    for (int ip = 0; ip < n_proj; ++ip)
+        angular_blocks[proj_l[ip]].push_back(ip);
+    int ip_out = 0;
+    for (const auto& [l, indices] : angular_blocks)
+    {
+        const int nl = static_cast<int>(indices.size());
+        linalg::RealMatrix block = xt::zeros<double>({nl, nl});
+        for (int i = 0; i < nl; ++i)
+        {
+            for (int j = 0; j < nl; ++j)
+                block(i, j) = upf.d_ij[static_cast<std::size_t>(indices[i]) * n_proj + indices[j]];
+        }
+        // Canonical LAPACK eigensolve: columns U(:,k), D = U diag(lambda) U^T.
+        // Handles every block size, including already-diagonal permutations.
+        const auto [eigenvalues, eigenvectors] = xt::linalg::eigh(block);
+        for (int k = 0; k < nl; ++k, ++ip_out)
+        {
+            fl_trans[ip_out].assign(ng, static_cast<AccReal>(0));
+            for (int i = 0; i < nl; ++i)
+            {
+                for (int ig = 0; ig < ng; ++ig)
+                    fl_trans[ip_out][ig] += eigenvectors(i, k) * fl_all[indices[i]][ig];
+            }
+            eff_D[ip_out] = eigenvalues(k);
+            rotated_l[ip_out] = l;
+        }
+    }
+}
 } // namespace
 
 /// Build Kleinman-Bylander non-local projectors in G-space for one
@@ -150,47 +186,33 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
         fl_all[ip].resize(ng, static_cast<AccReal>(0));
         // Tabulate R_l=f_l/q^l, as the force/stress jets do, and restore q^l
         // analytically: both paths then share every interpolated value.
-        RadialTable radial([&](AccReal radius) { return nc_projector_reduced_value(upf, ip, radius); });
+        RadialTable radial([&](AccReal radius) {
+            const auto reduced = nc_projector_reduced_value(upf, ip, radius);
+            return upf.paw ? std::pow(radius, kb.l) * reduced : reduced;
+        });
         for (int ig = 0; ig < ng; ++ig)
         {
             const AccReal q = (gv.g[ig] + gv.kvec).norm();
-            fl_all[ip][ig] = std::pow(q, kb.l) * radial(q);
+            fl_all[ip][ig] = upf.paw ? radial(q) : std::pow(q, kb.l) * radial(q);
         }
     }
 
     validate_coupling(upf);
-    std::map<int, std::vector<int>> angular_blocks;
-    for (int ip = 0; ip < n_proj; ++ip)
-        angular_blocks[proj_l[ip]].push_back(ip);
     std::vector<AccReal> eff_D(n_proj);
     std::vector<int> rotated_l(n_proj);
     std::vector<std::vector<AccReal>> fl_trans(n_proj);
-    int ip_out = 0;
-    for (const auto& [l, indices] : angular_blocks)
+    std::optional<PawHarmonics> paw;
+    // PAW occupations and radial products are in the original projector basis.
+    if (upf.paw)
     {
-        const int nl = static_cast<int>(indices.size());
-        linalg::RealMatrix block = xt::zeros<double>({nl, nl});
-        for (int i = 0; i < nl; ++i)
-        {
-            for (int j = 0; j < nl; ++j)
-                block(i, j) = upf.d_ij[static_cast<std::size_t>(indices[i]) * n_proj + indices[j]];
-        }
-        // Canonical LAPACK eigensolve: columns U(:,k), D = U diag(lambda) U^T.
-        // Handles every block size, including already-diagonal permutations.
-        const auto [eigenvalues, eigenvectors] = xt::linalg::eigh(block);
-        for (int k = 0; k < nl; ++k, ++ip_out)
-        {
-            fl_trans[ip_out].assign(ng, static_cast<AccReal>(0));
-            for (int i = 0; i < nl; ++i)
-            {
-                for (int ig = 0; ig < ng; ++ig)
-                    fl_trans[ip_out][ig] += eigenvectors(i, k) * fl_all[indices[i]][ig];
-            }
-            eff_D[ip_out] = eigenvalues(k);
-            rotated_l[ip_out] = l;
-        }
+        paw.emplace(upf.l_max);
+        rotated_l = std::move(proj_l);
+        fl_trans = std::move(fl_all);
     }
-
+    else
+    {
+        rotate_nc_channels(upf, ng, proj_l, fl_all, rotated_l, eff_D, fl_trans);
+    }
     auto ng_sz = static_cast<std::size_t>(ng);
     for (int ia = 0; ia < n_atoms; ++ia)
     {
@@ -216,7 +238,17 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
                     continue;
                 const Vec3 q = gv.g[ig] + gv.kvec;
                 const AccReal phase = q[0] * pos_bohr[ia][0] + q[1] * pos_bohr[ia][1] + q[2] * pos_bohr[ia][2];
-                compute_ylm(q[0], q[1], q[2], std::sqrt(q.norm_squared()), l, ylm.data());
+                const double length = q.norm();
+                if (paw)
+                {
+                    const double inv = length > 0 ? 1 / length : 0;
+                    for (int m = 0; m < nm; ++m)
+                        ylm[m] = (*paw)(l * l + m, q[0] * inv, q[1] * inv, q[2] * inv);
+                }
+                else
+                {
+                    compute_ylm(q[0], q[1], q[2], length, l, ylm.data());
+                }
                 const std::complex<AccReal> atomic_phase(std::cos(phase), -std::sin(phase));
                 for (int m = 0; m < nm; ++m)
                     beta(m, ig) = pref * im_l * ylm[m] * fl * atomic_phase;
@@ -416,6 +448,45 @@ PWKMesh assemble_k_mesh(const PWIons& ions, const cpu::Box& box_bohr, AccReal ec
     return mesh;
 }
 
+void set_density_grid(GVectorList& gv0, const std::array<int, 3>& fft_grid, bool paw)
+{
+    if (fft_grid != std::array<int, 3>{})
+    {
+        std::array minimum{gv0.nx, gv0.ny, gv0.nz};
+        if (paw)
+        {
+            // For an explicit PAW density mesh only the retained G indices
+            // need to lie strictly below Nyquist. The automatic mesh has an extra guard cell.
+            const std::array indices{&gv0.h, &gv0.k, &gv0.l};
+            for (int a = 0; a < 3; ++a)
+            {
+                minimum[a] = 2;
+                for (int g : *indices[a])
+                    minimum[a] = std::max(minimum[a], 2 * (1 + std::abs(g)));
+            }
+        }
+        int points = 1;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const auto extent = fft_grid[axis];
+            if (extent < minimum[axis] || extent % 2 != 0 || extent > std::numeric_limits<int>::max() / points)
+            {
+                if (paw)
+                {
+                    throw std::invalid_argument("PAW fft_grid requires even dimensions of at least 2(1 + max |h|) "
+                                                "per axis for retained density indices h and a representable size");
+                }
+                throw std::invalid_argument("PW fft_grid requires even dimensions at least as large as "
+                                            "the automatic grid");
+            }
+            points *= extent;
+        }
+        gv0.nx = fft_grid[0];
+        gv0.ny = fft_grid[1];
+        gv0.nz = fft_grid[2];
+        gv0.explicit_fft_grid = true;
+    }
+}
 void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<const NcPotentialData>> species,
                            NcComposition composition, double ecut_ry, KPointGrid grid, PWSetup& out, PWWorkspace& ws,
                            const PWStrainReference* reference, std::array<int, 3> fft_grid = {}, double ecutrho_ry = 0)
@@ -448,7 +519,7 @@ void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<
     if (rank0)
     {
         ATV_INFO("[pw] ========== PW SCF ==========");
-        ATV_INFO("[pw] atoms={} elec={} bands={} ecut_ry={} NC species={}", n_atoms, n_elec, out.n_bands, ecut_ry,
+        ATV_INFO("[pw] atoms={} elec={} bands={} ecut_ry={} species={}", n_atoms, n_elec, out.n_bands, ecut_ry,
                  out.ions.species.size());
     }
 
@@ -491,25 +562,7 @@ void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<
                   : internal::enumerate_g_vectors(box_bohr, static_cast<AccReal>(0.5) * ecutrho_ry, Vec3::zeros(),
                                                   fft_grid == std::array<int, 3>{} ? max_points / 27 : max_points);
     auto& gv0 = out.gv0;
-    if (fft_grid != std::array<int, 3>{})
-    {
-        const std::array minimum{gv0.nx, gv0.ny, gv0.nz};
-        int points = 1;
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            const auto extent = fft_grid[axis];
-            if (extent < minimum[axis] || extent % 2 != 0 || extent > std::numeric_limits<int>::max() / points)
-            {
-                throw std::invalid_argument("PW fft_grid requires even dimensions at least as large as "
-                                            "the automatic grid");
-            }
-            points *= extent;
-        }
-        gv0.nx = fft_grid[0];
-        gv0.ny = fft_grid[1];
-        gv0.nz = fft_grid[2];
-        gv0.explicit_fft_grid = true;
-    }
+    set_density_grid(gv0, fft_grid, out.ions.species.front()->paw != nullptr);
     if (rank0)
     {
         ATV_DEBUG("[pw] --- G-vectors ---");
@@ -654,10 +707,16 @@ std::array<int, 3> compact_band_grid(const GVectorList& density, std::span<const
     return grid;
 }
 
-PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std::span<const GVectorList> spheres)
+PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std::span<const GVectorList> spheres,
+                                    bool truncate)
 {
     const std::array<int, 3> original{full.fft_nx, full.fft_ny, full.fft_nz};
-    const auto grid = compact_band_grid(*full.gvec, spheres, original);
+    // <G|V|G'> samples only V(G-G'). Every smooth density product
+    // has this same support. When augmentation extends much farther,
+    // transform only the difference box here, keeping the full V and
+    // rho spheres for the augmentation, Poisson and XC contractions.
+    const GVectorList empty;
+    const auto grid = compact_band_grid(truncate ? empty : *full.gvec, spheres, original);
     if (grid == original)
         return full;
     compact.fft_nx = grid[0];
@@ -757,11 +816,11 @@ double resolve_ecutrho_ry(double ecut, std::optional<double> rho)
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ecut_ry,
                       const ATV::electronic::MonkhorstPack& k_points, PWSetup& out, PWWorkspace& workspace,
-                      std::array<int, 3> fft_grid, std::optional<double> ecutrho_ry)
+                      std::array<int, 3> fft_grid, std::optional<double> ecutrho_ry,
+                      std::vector<std::shared_ptr<const NcPotentialData>> species)
 {
     const double density_cutoff = resolve_ecutrho_ry(ecut_ry, ecutrho_ry);
-    auto composition = assign_nc_species(frame, potentials);
-    std::vector<std::shared_ptr<const NcPotentialData>> species;
+    auto composition = species.empty() ? assign_nc_species(frame, potentials) : assign_nc_species(frame, species);
     species.reserve(potentials.size());
     for (const auto& potential : potentials)
         species.push_back(std::make_shared<const NcPotentialData>(*potential));

@@ -7,7 +7,18 @@ from dataclasses import dataclass, field, replace
 import molpy
 import numpy as np
 
-MASS = {1: 1.008, 6: 12.011, 8: 15.999, 11: 22.990, 14: 28.085, 15: 30.974, 16: 32.06, 17: 35.453, 18: 39.948}
+MASS = {
+    1: 1.008,
+    2: 4.002602,
+    6: 12.011,
+    8: 15.999,
+    11: 22.990,
+    14: 28.085,
+    15: 30.974,
+    16: 32.06,
+    17: 35.453,
+    18: 39.948,
+}
 
 
 @dataclass(frozen=True)
@@ -119,6 +130,18 @@ def three_atoms() -> System:
     return System(np.full(3, 18), np.array([[4.1, 4.9, 5.2], [6.0, 5.1, 5.0], [7.8, 5.0, 4.8]]), np.eye(3) * 20, "lj")
 
 
+def electrode_plates() -> System:
+    """One carbon site per plate, with distinct types for the applied potentials."""
+    return System(
+        np.array([6, 6]),
+        np.array([[6.0, 6.0, 18.0], [6.0, 6.0, 22.0]]),
+        np.diag([12.0, 12.0, 40.0]),
+        "metal",
+        types=np.array([1, 2]),
+        columns={"charge": np.zeros(2)},
+    )
+
+
 def argon_crystal() -> System:
     xyz = _lattice(4, _FCC) * 5.3
     return System(np.full(len(xyz), 18), xyz, np.eye(3) * 4 * 5.3, "metal")
@@ -127,6 +150,28 @@ def argon_crystal() -> System:
 def silicon() -> System:
     xyz = _lattice(2, np.vstack([_FCC, _FCC + 0.25])) * 5.431
     return System(np.full(len(xyz), 14), _jiggled(xyz, 0.1), np.eye(3) * 2 * 5.431, "metal")
+
+
+def oxygen_cage() -> System:
+    """A distorted Si cage with an oxygen near a periodic face, in Å."""
+    xyz = np.array(
+        [
+            [0, 0, 0],
+            [1.52, 0.1, -0.2],
+            [-1.87, 0.08, 0.12],
+            [0.15, 1.7, 0.21],
+            [-0.3, -1.55, -0.12],
+            [0.21, 0.15, 1.63],
+            [-0.13, 0.18, -1.75],
+        ]
+    )
+    return System(
+        np.array([8] + [14] * 6),
+        (xyz + np.array([0.5, 5, 5])) % 10,
+        10 * np.eye(3),
+        "metal",
+        types=np.array([0] + [1] * 6),
+    )
 
 
 def salt() -> System:
@@ -139,6 +184,13 @@ def salt() -> System:
         "metal",
         columns={"charge": np.where(numbers == 11, 1.0, -1.0)},
     )
+
+
+def sparse_salt() -> System:
+    """One charged cation and anion per conventional cell."""
+    crystal = salt()
+    crystal.columns["charge"].reshape(-1, 4)[:, 1:] = 0
+    return crystal
 
 
 def salt_film() -> System:
@@ -180,6 +232,15 @@ def water() -> System:
     return System(np.array([8, 1, 1]), np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]]))
 
 
+def displaced_water_chain() -> System:
+    """Eight parallel waters, with the second oxygen moved by +1e-4 Bohr along z."""
+    xyz = np.array(
+        [(4.0 * j, y, z) for j in range(8) for y, z in ((0.0, 0.1173), (0.7572, -0.4692), (-0.7572, -0.4692))]
+    )
+    xyz[3, 2] += 1e-4 / 1.8897261245650618
+    return System(np.array([8, 1, 1] * 8), xyz)
+
+
 def polar_water() -> System:
     return replace(
         water(), units="metal", types=np.array([0, 1, 1]), columns={"charge": np.array([-0.834, 0.417, 0.417])}
@@ -188,6 +249,31 @@ def polar_water() -> System:
 
 def water_pair() -> System:
     return replace(water().doubled([2.6, 1.4, 1.9]), units="metal")
+
+
+def water_trimer() -> System:
+    """Three tagged waters across the x boundary, with distinct contact angles."""
+    xyz = np.array(
+        [
+            [19.65, 7.0, 8.0],
+            [0.6072, 7.0, 8.0],
+            [19.41, 7.9266, 8.0],
+            [2.5372, 7.37, 7.741],
+            [2.5372, 7.37, 8.6982],
+            [1.6106, 7.37, 7.501],
+            [1.14, 9.43, 8.71],
+            [1.14, 8.4728, 8.71],
+            [1.14, 9.67, 7.7834],
+        ]
+    )
+    return System(
+        np.tile([8, 1, 1], 3),
+        xyz,
+        np.diag([20.0, 22.0, 24.0]),
+        "metal",
+        types=np.tile([0, 1, 1], 3),
+        columns={"tag": np.arange(1, 10, dtype=np.int32)},
+    )
 
 
 def tip4p_pair() -> System:
