@@ -129,13 +129,13 @@ void MeanFieldMethod<D>::publish_determinant_()
 template <typename D>
 void MeanFieldMethod<D>::compute_gradient_(const Frame& frame, bool did_converge)
 {
-    if (ri_ != RI::None)
-    {
-        throw std::runtime_error("MeanFieldMethod: analytic forces are not wired for RI "
-                                 "(density fitting) — the gradient of the fitted energy "
-                                 "needs the 2-/3-center derivative integrals (a later "
-                                 "link). Use set_density_fitting(RI::None) for forces.");
-    }
+    const bool fitted = ri_ != RI::None || coulomb_ == Coulomb::RI;
+    bool molecular_hf = std::is_same_v<D, UHF>;
+    if constexpr (std::is_same_v<D, RHF>)
+        molecular_hf = !static_cast<const D*>(this)->periodic();
+    if (fitted && (ri_ != RI::JK || !molecular_hf))
+        throw std::runtime_error(
+            "MeanFieldMethod: analytic forces with density fitting require molecular RHF or UHF and RI::JK.");
     // The D4 flag carries into the gradient: `e_total_` above
     // already includes E_disp, so the force must include −∂E_disp/∂R.
     internal::ScfGradient gradient{method_,   spin_,      xc_type_,    grid_level_,
@@ -149,7 +149,18 @@ void MeanFieldMethod<D>::compute_gradient_(const Frame& frame, bool did_converge
     bool molecular_aufbau_rhf = false;
     if constexpr (std::is_same_v<D, RHF>)
         molecular_aufbau_rhf = did_converge && mom_ == MomStyle::Off && !static_cast<const D*>(this)->periodic();
-    if (molecular_aufbau_rhf && !level_shift_active_() && !soscf_active_)
+    if (fitted)
+    {
+        const auto ints = integral_view_();
+        using Spin = SlaterDeterminant::Spin;
+        const auto alpha = internal::gather_occupied_columns(*det_sp_, Spin::alpha);
+        const auto beta = restricted_ ? RealMatrix{} : internal::gather_occupied_columns(*det_sp_, Spin::beta);
+        const auto two_e = fock_stage_->hamiltonian_.fit().jk_gradient(ints, alpha, restricted_ ? nullptr : &beta);
+        last_grad_ =
+            gradient.compute_at_density(frame, ints, alpha, fock_stage_->physical_alpha_, beta,
+                                        restricted_ ? RealMatrix{} : fock_stage_->physical_beta_, e_total_, &two_e);
+    }
+    else if (molecular_aufbau_rhf && !level_shift_active_() && !soscf_active_)
     {
         const RealMatrix occupied = xt::view(C_alpha_, xt::all(), xt::range(0, n_alpha_));
         last_grad_ = gradient.compute_at_density(frame, integral_view_(), occupied, fock_stage_->physical_alpha_, {},

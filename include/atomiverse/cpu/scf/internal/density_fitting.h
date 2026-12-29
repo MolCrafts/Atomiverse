@@ -37,7 +37,10 @@
 /// All quantities in atomic units (Bohr, Hartree).
 #pragma once
 
+#include <utility>
 #include <vector>
+
+#include "atomiverse/cpu/scf/internal/basis_workspace.h"
 
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
@@ -45,6 +48,8 @@
 
 namespace ATV::cpu::scf::internal
 {
+
+struct IntegralView;
 
 class DensityFitting
 {
@@ -121,7 +126,24 @@ class DensityFitting
     /// @return Fitted exchange K[P] [n_ao × n_ao, Hartree].
     [[nodiscard]] RealMatrix k_fitted_from_density(const RealMatrix& P) const;
 
+    /// @brief Fixed-orbital RI-JK energy derivative, including auxiliary response.
+    /// @param ints Integral view of the geometry used to build the fit.
+    /// @param alpha Unit-occupation columns in working AO order.
+    /// @param beta Null for restricted spin, otherwise beta columns (possibly empty).
+    /// @return Nuclear gradient of the two-electron energy [Hartree/Bohr].
+    [[nodiscard]] xt::xtensor<double, 2> jk_gradient(const IntegralView& ints, const RealMatrix& alpha,
+                                                     const RealMatrix* beta) const;
+
   private:
+    // Rebuild block views from owned shells after any move. Reuse precisely
+    // the same (orbital pair, auxiliary shell) screen for T and dT.
+    static constexpr double kSchwarzThr = 1e-11;
+    ShellList aux_list_;
+    std::vector<RealMatrix> aux_c2s_;
+    std::vector<int> aux_sph_start_;
+    std::vector<std::pair<int, int>> pairs_;
+    std::vector<double> q_pair_, q_aux_;
+
     /// K[C₊] − K[C₋] in one pass over B: columns [0, n_pos) of C enter with
     /// +1, the rest with −1 (level-3 BLAS per auxiliary block).
     [[nodiscard]] RealMatrix k_signed_(const RealMatrix& C, int n_pos) const;

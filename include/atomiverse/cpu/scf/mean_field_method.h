@@ -449,7 +449,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     // ── Fock build ────────────────────────────────────────────────────
     /// @brief Fit the two-electron integrals (RI). RHF / UHF / RKS / UKS energies;
-    ///        ROHF, GHF, SOSCF and analytic forces throw.
+    ///        molecular RHF/UHF analytic forces require RI::JK and include the
+    ///        auxiliary basis response. ROHF, GHF and SOSCF reject fitting.
     /// @param mode `RI::None` is the exact integrals, `RI::J` fits the Coulomb
     ///        matrix, `RI::JK` also the exchange.
     /// @param aux_basis Auxiliary basis; an element without a row throws in
