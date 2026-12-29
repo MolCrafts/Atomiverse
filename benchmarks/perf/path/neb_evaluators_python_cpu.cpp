@@ -11,6 +11,7 @@ namespace
 using namespace atv_perf;
 
 // atv_perf run --case path.neb-evaluators-python-cpu --size 256 --steps 500 --threads 1 --warmup 1 --repeats 5
+// AMD EPYC 9655, one active thread, load 172, 17 images of 256 sites. Best warm call 0.242845413 s, 197 iterations.
 // The barrier is analytic. At mean(q) = 0 the total is N + sum(q^4 + q^2 + y^2 + z^2).
 // The uniform path reaches this lower bound at its saddle.
 ATV_PERF_CASE(s, {"path.neb-evaluators-python-cpu",

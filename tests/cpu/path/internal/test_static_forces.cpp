@@ -173,6 +173,7 @@ TEST(StaticForces, SessionKeepsComponentsAliveAndReleasesThemOnError)
         session.close();
     }
     EXPECT_EQ(counter.live, 0);
+    EXPECT_THROW(forces.evaluate(f), std::logic_error);
     {
         StaticForces::Session session(forces, f);
         f.span(kAtom_x)[0] = NAN;
@@ -180,6 +181,7 @@ TEST(StaticForces, SessionKeepsComponentsAliveAndReleasesThemOnError)
         EXPECT_EQ(counter.live, 1);
     }
     EXPECT_EQ(counter.live, 0);
+    EXPECT_THROW(forces.evaluate(f), std::logic_error);
     f.span(kAtom_x)[0] = 0;
     StaticForces::Session session(forces, f);
     EXPECT_NO_THROW(forces.evaluate(f));

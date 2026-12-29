@@ -17,15 +17,15 @@ namespace ATV::cpu::path::internal
 StaticForces::Session::Session(StaticForces& forces, const Frame& like) : forces_(&forces)
 {
     forces.build();
-    forces.prepare_frame(like);
-    forces.setup_pass(*forces.frame_);
+    forces.setup_pass(forces.prepare_frame(like));
 }
 
-void StaticForces::prepare_frame(const Frame& like)
+Frame& StaticForces::prepare_frame(const Frame& like)
 {
-    frame_.emplace(like);
+    auto& work = frame_.emplace(like);
     const auto tags = like.span(kAtom_tag);
     tags_.assign(tags.data(), tags.data() + like.nlocal());
+    return work;
 }
 
 bool StaticForces::has_bond_term() const
@@ -37,9 +37,9 @@ bool StaticForces::has_bond_term() const
 
 void StaticForces::build_on(Runtime& runtime)
 {
-    prepare_frame(runtime.frame());
+    auto& work = prepare_frame(runtime.frame());
     const auto style = runtime.context().units;
-    Runtime::ScopedFrame binding(runtime, *frame_, style);
+    Runtime::ScopedFrame binding(runtime, work, style);
     Evaluate::build_on(runtime);
 }
 
@@ -47,10 +47,10 @@ BigInt StaticForces::run_nested_erased(Context& ctx, Frame& at, BigInt budget)
 {
     // A physical child rebuilds the halo on entry. Start with this replica's
     // image flags, even when the previous replica crossed a periodic boundary.
-    load_positions(at, false);
-    Runtime::ScopedFrame binding(*ctx.exec.runtime, *frame_, units());
-    const auto passes = run_nested(ctx, *frame_, budget);
-    publish_results(at);
+    auto& work = load_positions(at, false);
+    Runtime::ScopedFrame binding(*ctx.exec.runtime, work, units());
+    const auto passes = run_nested(ctx, work, budget);
+    publish_results(at, work);
     return passes;
 }
 
@@ -82,16 +82,18 @@ void StaticForces::validate_components() const { this->require_force(); }
 
 void StaticForces::evaluate(Frame& at, BigInt step)
 {
-    if (!frame_)
+    if (!backend_ || !backend_->has_frame())
         throw std::logic_error("Path: evaluate within a session");
     const auto& md = backend_->context().md;
-    load_positions(at, md.pair_list || md.full_pair_list);
+    auto& work = load_positions(at, md.pair_list != nullptr || md.full_pair_list != nullptr);
     step_once(step);
-    publish_results(at);
+    publish_results(at, work);
 }
 
-void StaticForces::load_positions(Frame& at, bool reuse_neighbors)
+Frame& StaticForces::load_positions(const Frame& at, bool reuse_neighbors)
 {
+    if (!frame_)
+        throw std::logic_error("Path: missing work Frame");
     Frame& work = *frame_;
     const int n = static_cast<int>(tags_.size());
     if (at.nlocal() != n)
@@ -129,11 +131,11 @@ void StaticForces::load_positions(Frame& at, bool reuse_neighbors)
     {
         std::copy_n(input, 3 * n, image);
     }
+    return work;
 }
 
-void StaticForces::publish_results(Frame& at)
+void StaticForces::publish_results(Frame& at, Frame& work)
 {
-    Frame& work = *frame_;
     const int n = static_cast<int>(tags_.size());
     if (work.nlocal() != n || (!std::equal(tags_.begin(), tags_.end(), std::as_const(work).span(kAtom_tag).data()) &&
                                !work.restore_import_order(tags_.data(), n)))

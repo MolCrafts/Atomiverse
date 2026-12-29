@@ -62,9 +62,9 @@ class StaticForces : public Evaluate
     void validate_components() const override;
 
   private:
-    void prepare_frame(const Frame& like);
-    void load_positions(Frame& at, bool reuse_neighbors);
-    void publish_results(Frame& at);
+    Frame& prepare_frame(const Frame& like);
+    Frame& load_positions(const Frame& at, bool reuse_neighbors);
+    void publish_results(Frame& at, Frame& work);
     std::optional<Frame> frame_;
     std::vector<TagInt> tags_;
     std::array<std::vector<StorageReal>, 3> last_; ///< Last measured point.

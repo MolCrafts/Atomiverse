@@ -338,9 +338,13 @@ struct NEB
         driver.set_units(style);
         evaluators.prototype = start.attr("copy")();
         if (native)
+        {
             driver.on(Phase::force).add_ref(method, -1);
+        }
         else
+        {
             driver.on(Phase::force).add(cpu::ZeroStress{}, -998);
+        }
         for (const auto& function : evaluators.functions)
             driver.on(Phase::force).add(python::PythonEvaluator{function, evaluators.prototype});
         driver.on(Phase::couple).add_ref(coupling);
