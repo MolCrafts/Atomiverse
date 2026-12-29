@@ -4,8 +4,8 @@
 // 0.001, remap v, dt 0.002, T 1, damping 0.1, tchain 1. Add rate*y to vx
 // for the reference. Write 14 columns every ten steps with 17 significant digits.
 // AMD EPYC 9655, 46,656 atoms, best of five alternating warmed one-thread runs.
-// Native 0.808227 s, Python MD.run(frame, 100) 0.918463 s, LAMMPS 2025.7.22.4.0
-// run 100 post no with custom thermo 2.376223 s. All samples start from the same liquid.
+// Native 0.733005 s, Python MD.run(frame, 100) 0.790340 s, LAMMPS 2025.7.22.4.0
+// run 100 post no with custom thermo 1.704980 s. All samples start from the same liquid.
 #include "../components/host.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
