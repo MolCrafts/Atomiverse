@@ -7,7 +7,7 @@
 namespace
 {
 using namespace atv_perf;
-ATV_PERF_CASE(s, {"scf.cam",
+ATV_PERF_CASE(s, {"scf.cam-cuda",
                   Backend::cuda,
                   Scope::kernel,
                   "CAM-B3LYP scalar energy and five derivatives",
