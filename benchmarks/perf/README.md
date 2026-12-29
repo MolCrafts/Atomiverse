@@ -191,6 +191,15 @@ atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --ste
 
 ### scf
 
+For 14 waters 4 Å apart (42 atoms, 98 STO-3G AOs), run
+`atv_perf run --case scf.mp4-cpu --size 14 --threads 1 --warmup 0 --repeats 1`.
+Alternate fresh RHF plus MP4(SDTQ) calls from Python, PySCF 2.15.1 and the native
+case, discarding the first round. Use hcore, DIIS(8, 1), no damping, 200 cycles,
+energy 1e-12 Ha and residual 1e-8. The reference contracts RCCSD updates at
+±MP2 doubles with zero singles and the leading triples moment.
+On one AMD EPYC 9655 thread, best of five times were 46.8469 s for Python,
+47.6264 s for PySCF and 44.4744 s for native.
+
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
 functionals, correlated ground states, excited states, charges and solvent. Each
 sample starts from a fresh Frame and method; `--size` counts waters. The metric
