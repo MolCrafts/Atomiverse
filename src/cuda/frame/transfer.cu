@@ -534,6 +534,10 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
         }
     }
 
+    // A pageable copy returns once its source is staged, not once the bytes
+    // are on the device. Streams made with cudaStreamNonBlocking do not wait
+    // for the default stream, so the Frame is handed out only when it is there.
+    ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
     complete = true;
     return d;
 }
@@ -703,6 +707,7 @@ void update_inputs(const cpu::Frame& src, Frame& dst, InputChange changes)
         }
         ATV_CUDA_CHECK(cudaMemcpy(dst.box, cell, sizeof(cell), cudaMemcpyHostToDevice));
     }
+    ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr)); // as in cpu::to_cuda
 }
 
 void to_cpu(const Frame& src, cpu::Frame& dst, bool copy_forces)

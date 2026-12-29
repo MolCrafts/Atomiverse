@@ -78,6 +78,28 @@ TEST(Transfer, ToCpuRestoresPositionsCopiedByToCuda)
     cuda::destroy(d_frame);
 }
 
+// A copy from pageable host memory may return before its last bytes reach the
+// device. The solvers read a fresh Frame on their own non-blocking streams,
+// which do not wait for the default stream that carried the upload.
+TEST(Transfer, ToCudaFinishesItsUploadsBeforeReturning)
+{
+    cudaStream_t stream = nullptr;
+    ASSERT_EQ(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), cudaSuccess);
+    int stale = 0;
+    for (int trial = 0; trial < 2000; ++trial)
+    {
+        const double edge = 10.0 + trial;
+        auto resident = cpu::to_cuda(make_frame(1, edge));
+        cuda::geom_t cell[9];
+        ASSERT_EQ(cudaMemcpyAsync(cell, resident.box, sizeof(cell), cudaMemcpyDeviceToHost, stream), cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        stale += static_cast<int>(cell[0] != edge || cell[4] != edge || cell[8] != edge);
+        cuda::destroy(resident);
+    }
+    EXPECT_EQ(stale, 0);
+    EXPECT_EQ(cudaStreamDestroy(stream), cudaSuccess);
+}
+
 TEST(Transfer, ToCpuWithoutForcesKeepsHostForces)
 {
     cpu::Frame frame(1);
