@@ -820,6 +820,18 @@ void bind_potentials(nb::module_& m)
     damped.template operator()<cpu::PairCoulWolf>("PairCoulWolf", "Wolf Coulomb, with independent shifts and self "
                                                                   "energy.");
 
+    using Slater = ATV::python::DampedParams<cpu::PairCoulSlaterCut>;
+    nb::class_<Slater>(m, "PairCoulSlaterCut",
+                       "Hard-cut Slater electrostatics for Evaluate and local MD. Requires atoms.charge and a "
+                       "covering NeighborList. No shift or self energy.")
+        .def(nb::init<double, double, double, double, double, std::optional<double>>(), nb::arg("decay_length"),
+             nb::arg("cutoff"), nb::arg("s12") = 1., nb::arg("s13") = 1., nb::arg("s14") = 1.,
+             nb::arg("coulomb") = nb::none(),
+             "Positive finite decay length and cutoff in run lengths. Shell weights in [0,1] scale the full "
+             "interaction. Supply a positive Coulomb constant or None for run units.")
+        .def_ro("decay_length", &Slater::alpha)
+        .def_ro("cutoff", &Slater::cutoff);
+
     nb::class_<cpu::task::PairCoulCutParams>(m, "PairCoulCut",
                                              "Truncated Coulomb pair style.\n\n"
                                              "The bare q_i q_j / r sum over the neighbor list, hard-cut at cutoff. "

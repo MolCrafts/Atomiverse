@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/potentials/bond_fene.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
+#include "atomiverse/cpu/potentials/pair_coul_slater_cut.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
@@ -23,3 +24,19 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+
+namespace atv_perf::component
+{
+constexpr Workload kChargedLiquid{[](int side) {
+                                      auto frame = liquid(side);
+                                      for (int i = 0; i < frame.nlocal(); ++i)
+                                      {
+                                          frame.span(kAtom_type)[i] = i % 2;
+                                          frame.span(kAtom_charge)[i] = i % 2 ? -0.75 : 0.75;
+                                      }
+                                      return frame;
+                                  },
+                                  36, 100, 0.002};
+} // namespace atv_perf::component
+
+ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut{0.8, 3});

@@ -494,6 +494,26 @@ if the neighbor list reordered the atoms. See the
 Use `coulomb=None` for the run constant or pass a finite positive value in
 energy × length / charge² including any dielectric divisor.
 
+**Slater charges.** Use a finite charge distribution when two sites can
+overlap. All types share a positive decay length and a hard cutoff, both in
+run lengths. Each shell weight in [0, 1] scales the entire pair term. A zero
+weight excludes that shell. With the charged Frame above, evaluate the
+energy, forces and virial as follows.
+
+```python
+sim = atv.Evaluate(units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(7, 0.5))
+sim.set_evaluator(atv.potentials.pair.CoulSlaterCut(decay_length=1.2, cutoff=7))
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The same evaluator works with local MD. Supply a neighbor list covering the
+cutoff and an explicit `charge` column. Use `coulomb=None` for the run
+constant or pass the constant divided by the dielectric. Coincident sites
+have finite energy and zero force. The energy and force drop to zero at the
+cutoff without a shift, so crossing it can change the total energy abruptly.
+
 **Truncation and Ewald.** Choose one of the following instead of a damped model.
 
 ```python
@@ -2656,6 +2676,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.LJCut(ε, σ, cutoff, s12=1, s13=1, s14=1, energy_shift=True)` or `pair.LJCut([LJTypeCoeff(type_i, type_j, ε, σ, cutoff=None), …], cutoff, s12=1, s13=1, s14=1, energy_shift=True)` | Lennard-Jones 12-6, single-type or per-type table |
 | `set_evaluator` | `pair.CoulDSF(alpha, cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Damped shifted force Coulomb with self energy and per-atom charges |
 | `set_evaluator` | `pair.CoulWolf(alpha, cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Wolf Coulomb with self energy and per-atom charges |
+| `set_evaluator` | `pair.CoulSlaterCut(decay_length, cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Slater charges with a common decay length and cutoff, without self energy |
 | `set_evaluator` | `pair.CoulCut(cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Truncated Coulomb — complete on its own; needs a per-atom `charge` column [e] |
 | `set_evaluator` | `longrange.CoulLong(alpha, cutoff, s12=1, s13=1, s14=1)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `longrange.KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |

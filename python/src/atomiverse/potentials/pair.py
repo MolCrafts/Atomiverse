@@ -90,6 +90,7 @@ LJExpand = _cpp.PairLJExpand
 #: Damped shifted force Coulomb with polynomial screening and self energy.
 CoulDSF = _cpp.PairCoulDSF
 #: Wolf Coulomb with independent energy and force shifts and self energy.
+CoulSlaterCut = _cpp.PairCoulSlaterCut
 CoulWolf = _cpp.PairCoulWolf
 
 #: Truncated Coulomb — ``cpu::PairCoulCut(cutoff [length], s12=1, s13=1, s14=1,
@@ -183,6 +184,7 @@ __all__ = [
     "Buck",
     "CoulCut",
     "CoulDSF",
+    "CoulSlaterCut",
     "CoulSoft",
     "CoulWolf",
     "Dpd",

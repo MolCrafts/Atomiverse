@@ -48,6 +48,22 @@ zero mode and self energy). Each selection contributes to the energy, pair
 energy, forces and virial. Keep the mesh, topology and atom set fixed and
 all three periodic orthorhombic lengths above twice the cutoff.
 
+For diffuse charges, `PairCoulSlaterCut` uses the approximation of
+González-Melchor et al. (J. Chem. Phys. **125**, 224107, 2006). With
+$t=2r/\lambda$ and $Q=k w q_i q_j$, the energy and force for $r<r_c$ are
+
+$$
+U=\frac{Q}{r}[1-(1+t/2)e^{-t}],\qquad
+\mathbf F_i=\frac{Q}{r^3}[1-(1+t+t^2/2)e^{-t}](\mathbf r_i-\mathbf r_j).
+$$
+
+At coincidence the energy tends to $Q/\lambda$ and the force vanishes.
+Both vanish at and beyond the common cutoff. There is no shift, self
+energy, tail or reciprocal term. Supply Frame charges, a covering neighbor
+list and, for nonunit shell weights $w$, the special list built from bonds.
+
+::: ATV::cpu::PairCoulSlaterCut
+
 For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
 force) or `PairCoulWolf` (separate energy and force shifts). Both take
 nonnegative damping in inverse length units and a positive cutoff. Supply
