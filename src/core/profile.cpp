@@ -22,8 +22,7 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(ProfileCategory:
     "pair", "bond", "kspace", "neigh", "comm", "output", "modify", "electronic", "other"};
 constexpr std::array<std::string_view, 4> kLevelNames{"off", "components", "scopes", "trace"};
 constexpr std::array<std::string_view, static_cast<std::size_t>(Metric::kCount)> kMetricNames{
-    "launches", "bytes_h2d",    "bytes_d2h",  "allocations",      "allocation_bytes",
-    "flops",    "eri_quartets", "iterations", "neighbor_rebuilds"};
+    "launches", "bytes_h2d", "bytes_d2h", "allocations", "allocation_bytes", "iterations", "neighbor_rebuilds"};
 
 /// Process-global scope literals. Interning happens once per call site
 /// (function-local static), so the mutex never sits on a hot path.

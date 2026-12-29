@@ -64,8 +64,6 @@ enum class Metric : std::uint8_t
     bytes_d2h,
     allocations,
     allocation_bytes,
-    flops,
-    eri_quartets,
     iterations,
     neighbor_rebuilds,
     kCount
