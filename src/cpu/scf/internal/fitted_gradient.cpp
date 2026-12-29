@@ -160,10 +160,19 @@ class ShellPanel
         gemm('N', 'T', nc, nn, ns, 1.0, U.data(), nc, spherical.data(), nn, 0.0, weights.data(), nc);
     }
 
-    void contract(const native::ShellBlock& A, const native::ShellBlock& B, const native::ShellBlock& P,
-                  const native::ShellBlock& unit, int a, int b, int atom, double factor, int n,
-                  xt::xtensor<double, 2>& grad)
+    void contract(const ShellBlockPairList& shells, const native::internal::RysDerivativePairs& derivatives, int left,
+                  int right, const std::vector<int>& shell_atom, int atom, int n, xt::xtensor<double, 2>& grad)
     {
+        const auto& bra = shells.pairs[left];
+        const auto& ket = shells.pairs[right];
+        const auto& A = shells.blocks[bra.si];
+        const auto& B = shells.blocks[bra.sj];
+        const auto& P = shells.blocks[ket.si];
+        const int a = shell_atom[A.ao_start];
+        const int b = shell_atom[B.ao_start];
+        if (a == b && b == atom)
+            return;
+        const double factor = bra.si == bra.sj ? 1.0 : 2.0;
         const int nc = P.n_cart;
         const int width = B.n_cart * nc;
         const int size = A.n_cart * width;
@@ -174,13 +183,12 @@ class ShellPanel
         deriv.assign(static_cast<std::size_t>(axes) * size, 0.0);
         if (lone < 0)
         {
-            native::internal::rys_eri_block_deriv_abc(A, B, P, unit, deriv.data(),
-                                                      deriv.data() + static_cast<std::size_t>(3) * size,
-                                                      deriv.data() + static_cast<std::size_t>(6) * size);
+            const auto stride = static_cast<std::size_t>(3) * size;
+            derivatives.accumulate_abc(left, right, deriv.data(), deriv.data() + stride, deriv.data() + 2 * stride);
         }
         else
         {
-            native::rys_eri_block_deriv(A, B, P, unit, lone, deriv.data());
+            native::rys_eri_block_deriv(A, B, P, shells.blocks[ket.sj], lone, deriv.data());
         }
         const int owners[] = {a, b, atom};
         for (int axis = 0; axis < axes; ++axis)
@@ -241,9 +249,24 @@ xt::xtensor<double, 2> DensityFitting::jk_gradient(const IntegralView& ints, con
                                      metric_weight.data(), m);
     }
     linalg::internal::syrk_lower('N', m, 1, -1.0, q.data(), m, 1.0, metric_weight.data(), m);
-    const auto orb = blocks_from_shells(ints.shells);
     const auto aux = blocks_from_shells(aux_list_.shells);
     const DummyS dummy;
+    // Cache the orbital products and (P,1) products once for all panels.
+    // The dummy and both shell lists outlive the borrowed block descriptors.
+    ShellBlockPairList shells;
+    shells.blocks = blocks_from_shells(ints.shells);
+    shells.blocks.reserve(shells.blocks.size() + 2 * aux.size());
+    shells.pairs.reserve(pairs_.size() + aux.size());
+    for (std::size_t k = 0; k < pairs_.size(); ++k)
+        shells.pairs.push_back({pairs_[k].first, pairs_[k].second, q_pair_[k]});
+    for (std::size_t ip = 0; ip < aux.size(); ++ip)
+    {
+        const int unit = static_cast<int>(shells.blocks.size());
+        shells.blocks.push_back(dummy.block(aux[ip].center));
+        shells.blocks.push_back(aux[ip]);
+        shells.pairs.push_back({unit + 1, unit, q_aux_[ip]});
+    }
+    const native::internal::RysDerivativePairs derivatives{shells};
     const auto natoms = ints.atoms.size();
     std::vector<xt::xtensor<double, 2>> partial(omp_get_max_threads());
     for (auto& g : partial)
@@ -260,7 +283,7 @@ xt::xtensor<double, 2> DensityFitting::jk_gradient(const IntegralView& ints, con
             try
             {
                 const auto& P = aux[ip];
-                const auto unit = dummy.block(P.center);
+                const int right = static_cast<int>(pairs_.size() + ip);
                 const int atom = aux_list_.atom_of[P.ao_start];
                 const int p0 = aux_sph_start_[ip];
                 const auto& U = aux_c2s_[ip];
@@ -268,16 +291,9 @@ xt::xtensor<double, 2> DensityFitting::jk_gradient(const IntegralView& ints, con
                 panel.ao_weights(spins, q, multiplicity, n, p0, U);
                 for (std::size_t k = 0; k < pairs_.size(); ++k)
                 {
-                    if (q_pair_[k] * q_aux_[ip] < kSchwarzThr)
+                    if (shells.pairs[k].schwarz * shells.pairs[right].schwarz < kSchwarzThr)
                         continue;
-                    const auto [i, j] = pairs_[k];
-                    const auto& A = orb[i];
-                    const auto& B = orb[j];
-                    const int a = ints.shell_atom[A.ao_start];
-                    const int b = ints.shell_atom[B.ao_start];
-                    if (a == b && b == atom)
-                        continue;
-                    panel.contract(A, B, P, unit, a, b, atom, i == j ? 1.0 : 2.0, n, grad);
+                    panel.contract(shells, derivatives, static_cast<int>(k), right, ints.shell_atom, atom, n, grad);
                 }
             }
             catch (...)
