@@ -533,14 +533,8 @@ void FixSettle::settle_velocities_(Frame& f) const
             const int i = atom[pc[c]];
             const int j = atom[qc[c]];
             const Vec3 stored{vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]};
-            const double along = std::fabs(dot(r[c], stored)) / std::sqrt(dot(r[c], r[c]));
-            // The columns round the velocities themselves, not their difference.
-            const double fastest = std::max({std::fabs(vx[i]), std::fabs(vy[i]), std::fabs(vz[i]), std::fabs(vx[j]),
-                                             std::fabs(vy[j]), std::fabs(vz[j])});
-            const double rounding = 4 * std::numeric_limits<StorageReal>::epsilon() * fastest;
-            // A velocity that is not a number must reach the test below.
-            const double excess = along <= rounding ? 0.0 : along - rounding;
-            const double ratio = excess / std::sqrt(dot(stored, stored) + 1e-300);
+            const double along = dot(r[c], stored) / std::sqrt(dot(r[c], r[c]));
+            const double ratio = std::fabs(along) / std::sqrt(dot(stored, stored) + 1e-300);
             worst = std::max(worst, std::isfinite(ratio) ? ratio : 1e300);
         }
     }
@@ -549,7 +543,8 @@ void FixSettle::settle_velocities_(Frame& f) const
         throw std::runtime_error("FixSettle: singular velocity-constraint system (collinear "
                                  "water)");
     }
-    if (!(worst < 1e-8))
+    // Half the digits of the velocity columns.
+    if (!(worst < std::sqrt(std::numeric_limits<StorageReal>::epsilon())))
     {
         throw std::runtime_error("FixSettle: the velocity stage left a bond-direction velocity of " +
                                  std::to_string(worst) +
