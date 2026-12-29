@@ -24,7 +24,7 @@ measurements fixed and change the source of the forces.
 Displace one atom in a silicon crystal by 0.08 Å. What happens when you let
 it go? Use [molpy](https://github.com/MolCrafts/molpy) to read the primitive
 cell, then run a plane-wave density functional theory (DFT) calculation.
-Pass the same solver to the dynamics driver and follow the first 1.5 fs of motion.
+Pass the same method to the dynamics driver and follow the first 1.5 fs of motion.
 
 This example uses the [Python interface](docs/user-guide/python.md) with
 the `pw` and `md` modules enabled.
@@ -64,16 +64,16 @@ about **0.00324 eV** as the crystal releases some of the energy stored in
 the displacement. The 8 Ry cutoff and single k-point keep this example
 small. For quantitative work, check convergence with respect to both.
 
-## How the solver fits into the simulation
+## How the method fits into the simulation
 
 The key line is `md.set_evaluator(dft)`. Each time the integrator needs
-forces at a new geometry, the solver converges the electron density and
+forces at a new geometry, the method converges the electron density and
 computes forces on the nuclei. That nested loop gives you Born–Oppenheimer
 molecular dynamics.
 
 - **Compose a calculation.** The dynamics driver schedules force evaluation,
   integration, and observation. A classical pair potential and a full
-  electronic solver can occupy the same force stage. Each method owns its
+  electronic-structure method can occupy the same force stage. Each method owns its
   parameters and working memory.
 - **Build the execution plan once.** The driver orders the components by
   stage before the first step. Subsequent steps reuse that plan. You can
@@ -102,7 +102,7 @@ Atomiverse.
 ## Documentation and validation
 
 - [Build Atomiverse](docs/user-guide/getting-started.md) · [Python guide](docs/user-guide/python.md) · [API reference](docs/api/index.md)
-- [Regressions](regressions) check complete calculations against physical principles such as energy conservation. [Benchmarks](benchmarks) report accuracy and timing for specific systems and hardware.
+- [Regressions](regressions) check complete calculations against physical principles such as energy conservation. [Benchmarks](benchmarks) time Atomiverse and check each timed answer.
 - [Developer manual](docs/developer/index.md) · [Source](src) · [Tests](tests)
 
 ## Methods
@@ -278,6 +278,6 @@ current validation status and backend limits.
 - **[Periodic electronic structure](docs/roadmap/dft.md)** · Plane-wave and GPW DFT, k-point sampling, stress, bands, Berry-phase polarization, and phonons.
 - **[Semiempirical and tight binding](docs/roadmap/semiempirical.md)** · MNDO, AM1, PM3, RM1, DFTB, and GFN-xTB.
 - **[Sampling and free energy](docs/roadmap/sampling.md)** · Equilibrium and kinetic Monte Carlo, umbrella sampling, metadynamics, replica exchange, and thermodynamic integration.
-- **[Optimization and reaction paths](docs/roadmap/optimization.md)** · L-BFGS, conjugate gradient, FIRE, NEB, dimer, growing string, and IRC.
+- **[Optimization and reaction paths](docs/roadmap/optimization.md)** · L-BFGS, conjugate gradient, FIRE, NEB, dimer, and IRC.
 - **[Electrochemistry](docs/roadmap/electrodes.md) and [multiscale methods](docs/roadmap/multiscale.md)** · Constant-potential and constant-charge electrodes, electric fields, QM/MM, and ONIOM.
 - **[Properties](docs/roadmap/observables.md)** · Atomic charges, vibrational modes, thermochemistry, and trajectory observables.

@@ -2,9 +2,9 @@
 
 The public analytic XC point evaluator and the derivative of a composed,
 regularized grid energy need explicit, separate contracts at a density floor.
-The current PBE-family point law is preserved. Its negative-density extension
-and its exact floor/fully polarized boundaries do not acquire variational
-qualification from CPU/CUDA parity or ordinary positive-density tests.
+The negative-density extension
+of the PBE-family point law and its exact floor/fully polarized boundaries are not
+variational, whatever CPU/CUDA parity or tests at positive densities show.
 
 ## Choosing the PBE endpoint convention
 
@@ -64,9 +64,9 @@ the Quantum ESPRESSO gradient mask for PW86 exchange. Molecular batches
 retain the analytic exchange derivative at zero gradient. This distinction
 affects the diagonal derivatives and leaves the mixed derivative unchanged.
 
-## Why the raw-energy derivative proposal was not adopted
+## Why the potential is not the derivative of the raw energy
 
-A retained PBE probe at alpha density 0.2 and beta density -0.01 has analytic
+A PBE probe at alpha density 0.2 and beta density -0.01 has analytic
 beta potential about 99.42 Ha, while differentiating its literal raw composite
 energy gives about -0.03354 Ha. A scratch chain-rule implementation preserves
 the primal energies and differentiates that composition, including its smooth
@@ -75,7 +75,7 @@ with the existing public physical operator.
 
 Actual LibXC 7.0.0 evaluations at alpha=0.2, beta=0 and zero gradient give
 beta potential -0.2479485160 Ha with default thresholds, and -0.2479759008 Ha
-with both exchange/correlation density floors set to 1e-15. The current CPU
+with both exchange/correlation density floors set to 1e-15. The CPU
 value is -0.2479758895 Ha; the raw-composite proposal instead gives
 -0.03090038974 Ha. These are distinct limiting conventions, even without a
 minority-gradient singularity. With sigma_aa=0.02 the default LibXC, adjusted
@@ -99,12 +99,6 @@ virtual spectrum. GpwResult publishes beta virtual levels even with no
 occupied beta orbitals. Current Bands/DOS admission requires both spins
 occupied, and current unrestricted TDA/TDDFT is LSDA-only.
 
-The published levels above used the unshifted 80 Ry H2 case from
-`51f6c53ad` with raw grid densities. The GPW density preparation added
-in `70d568fd9` changes the empty-channel operator even at fixed geometry
-and occupations. The recovered input and the comparison with the earlier
-grid evaluator are in [`scf/xc_spin_domain`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/xc_spin_domain/REFERENCE.md).
-
 ## Projected plane-wave and prepared GPW inputs
 
 For raw spin densities $r_s$, the projected point takes $p_s=\max(r_s,0)$
@@ -125,9 +119,7 @@ energy also requires the inner point derivatives to agree.
 GPW PBE instead clips both spins at zero, sets both to zero for a clipped
 sum at or below $10^{-10}$ and otherwise raises each to at least
 $10^4\epsilon_{\rm double}$ in bohr$^{-3}$. It keeps the original gradients
-and both prepared local potentials, including an empty channel. The
-same record distinguishes this convention
-from the projected map and records the LibXC 7.2.2 endpoint comparison.
+and both prepared local potentials, including an empty channel.
 
 ## Requirements for a future discrete extension
 
@@ -142,7 +134,6 @@ one branch's derivative.
 Retain positive, unsaturated-domain qualification separately from raw negative
 compatibility behavior. Qualify occupied-density variations and published
 virtual/response operators separately at an exactly inactive spin channel.
-No global replacement is approved by the present study.
 
 ## Evaluating a spin point in Python
 

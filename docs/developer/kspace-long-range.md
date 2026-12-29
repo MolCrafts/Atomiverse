@@ -1,24 +1,20 @@
-# KSpace long-range electrostatics (CPU)
+# KSpace long-range electrostatics
 
-This note is the durable contract for `CoulLong` + `KSpaceEwald` /
-`KSpacePME` composition, cell refresh, stress, and MPI scope. It closes
-cpu-breadth-03 **ac-009** documentation.
+How `CoulLong` and a reciprocal style (`KSpaceEwald`, `KSpacePME`, `KSpacePPPM`) work
+together: pairing, stress, a changing cell, and MPI. The text is about the CPU unless it says
+CUDA.
 
-## Layout (after hf-capability-gaps-19-longrange)
+## Layout
 
 | Layer | Path | Owns |
 |---|---|---|
-| Reciprocal solvers + their math | `longrange`, `src/cpu/longrange/` | `KSpaceEwald` / `KSpacePME` (complex c2c SPME) / **`KSpacePPPM` (real brick + r2c/c2r, Hockney–Eastwood ik G(k), centred stencil)**, together with `EwaldSum` and the PME B-spline / moduli / influence helpers; the PPPM stencil, G(k) and mesh-size laws both backends call are `core/pppm_ik.h` |
-| CUDA counterpart | `longrange`, `src/cuda/longrange/` | the same split on device (cuFFT); single-GPU only |
+| Reciprocal solvers + their math | `include/atomiverse/cpu/longrange/`, `src/cpu/longrange/` | `KSpaceEwald` / `KSpacePME` (complex c2c SPME) / **`KSpacePPPM` (real brick + r2c/c2r, Hockney–Eastwood ik G(k), centred stencil)**, together with `EwaldSum` and the PME B-spline / moduli / influence helpers; the PPPM stencil, G(k) and mesh-size laws both backends call are `core/pppm_ik.h` |
+| CUDA counterpart | `include/atomiverse/cuda/longrange/`, `src/cuda/longrange/` | the same split on device (cuFFT); single-GPU only |
 | Build flag | `ATV_BUILD_KSPACE` | Gates FFTW3 / mesh reciprocal |
-| Science gate | `tests/cpu/longrange/test_pppm.cpp` | Madelung, Ewald/PME parity, α-independence, FD forces, reference values on odd and even meshes |
+| Tests | `tests/cpu/longrange/` | `test_ewald_sum.cpp`, `test_pme_spline.cpp`, `test_pme_influence.cpp` for the math; `test_ewald.cpp`, `test_pme.cpp`, `test_pppm.cpp` for the styles |
 | Accuracy → (α, mesh) | `core/pppm_accuracy.h`, `src/core/pppm_accuracy.cpp` | mesh size and Ewald parameter from a relative accuracy (ik error estimate of Hockney and Eastwood), used by `cpu::KSpacePPPM::from_accuracy`, `cuda::KSpacePPPM::from_accuracy` and Python `KSpacePPPM.from_accuracy`; gate `tests/core/test_pppm_accuracy.cpp` (reference values) |
 
-Electrostatics is split: real-space pair styles live in
-`potentials/`, reciprocal solvers **and their math** in each backend's own
-`longrange/`. There is deliberately no top-level shared-math module — a
-backend does not reach into another backend's `longrange/`. Citations travel
-with the math:
+A backend does not reach into another backend's `longrange/`. References:
 Ewald 1921 (DOI: 10.1002/andp.19213690304); Essmann et al. 1995
 (DOI: 10.1063/1.470117).
 
@@ -39,8 +35,7 @@ or mismatched partners throw before launch with component names and α values.
 There is no short-range or energy-only fallback.
 
 NPT / any component with `requires_system_stress()` further needs the
-reciprocal style to **write** complete reciprocal stress into system meta.
-PME does so after the Essmann influence-function virial implementation.
+reciprocal style to **write** its complete stress into the system meta.
 
 ## Stress (system virial)
 
@@ -90,42 +85,20 @@ grid plans) are re-derived when the mesh, the processor grid or the skin
 changes. Drift beyond that throws. CUDA PPPM runs on one device with a
 replicated mesh and wraps each atom, so it has no such bound.
 
-Halo still only exchanges immediate neighbour ranks — the charged NPT MPI
-fixture uses a box large enough that `cutoff + skin` fits in each subdomain
-(see `tests/mpi/longrange/test_pppm.cpp`).
+The halo reaches as many ranks along an axis as `cutoff + skin` needs (`Halo::derive_hops`).
 
-## Atom spatial sort (not kspace, but cache locality)
+## Atom spatial sort
 
-Order: **exchange → sort → borders** (not domain
-decomposition). Atomiverse:
+Order: **exchange → sort → borders**.
 
-| Mode | Where sort runs |
-|---|---|
-| **Multi-rank** | `CommBrick` full rebuild, *before* ghost slots / the swap-table sendlists |
-| **Serial** | `NeighborList` reneighbor before cell-list rebuild |
+The Runtime sorts the owned atoms inside the rebuild, on any number of ranks, before the ghost
+rows are created (`Runtime::comm_rebuild_`).
 
 After a successful reorder, `notify_sorted` bumps `neighbor_generation`
-so `BondedTupleCache` re-resolves tag→local (serial MD still has a `dd`).
-Without that bump, nfreq=1 sort leaves bonded forces on stale local
-indices and the trajectory explodes.
+so that `BondedTupleCache` looks up the rows of the tags again.
 
 Cadence: first sort after `nfreq` steps (default 1000), not on step 0.
 
-## Accepted scope
-
-| In scope | Out of scope (explicit) |
-|---|---|
-| General 3D cell transforms; isotropic / orthorhombic NPT regression | Full tilted-cell KSpace/NPT trajectory validation |
-| Neutral ionic crystals | 1-2/1-3/1-4 reciprocal exclusion correction (link 04) |
-| Serial + multi-rank replicated grid | Distributed FFT PME |
-| Soft core + CoulLong + PME composition | CUDA KSpace (deferred) |
-
-## Public consumers
-
-| Consumer | Path |
-|---|---|
-| Core math | `tests/cpu/longrange/test_ewald_sum.cpp`, `test_pme_spline.cpp`, `test_pme_influence.cpp` |
-| Unit + lifecycle | `tests/cpu/longrange/test_pme.cpp` |
-| Literature regression | `npt_pme_nacl` |
+## Build
 
 Build with `-DATV_BUILD_KSPACE=ON` (FFTW3). MPI tests also need `-DATV_USE_MPI=ON`.

@@ -55,25 +55,10 @@ from the installed package) depends on this being the only copy.
 
 ## Cutting a release
 
-1. On `dev`, bump `__version__`, keep the CMake project version consistent,
-   and build and test it with the `cpu-unit-all` preset and the GPU job
-   (`.agents/skills/atomiverse-cluster/gpu_job.sh`) before landing it.
-2. Merge `dev` into `master` (never commit to `master` directly).
-3. Tag `master` and push the tag:
-   ```bash
-   git tag -a vX.Y.Z -m "atomiverse X.Y.Z" master
-   git push upstream vX.Y.Z
-   ```
-4. There is no release workflow in the repository. Build the sdist and wheel
-   from the tag with `python -m build python --outdir dist && twine check --strict dist/*`, upload them to PyPI and
-   create the GitHub release for the tag with the same files.
-
-Native builds require a local molpy checkout.
-
-### One-time setup
-
-- PyPI: register project `atomiverse` and give the publishing maintainer an
-  upload token.
+The steps are in the
+[`atomiverse-release` skill](https://github.com/MolCrafts/Atomiverse/blob/dev/.agents/skills/atomiverse-release/SKILL.md):
+bump the version on `dev`, bring `dev` into `master` with a pull request, tag `master`,
+build from the tag and upload by hand.
 
 ## Checking a release locally
 
