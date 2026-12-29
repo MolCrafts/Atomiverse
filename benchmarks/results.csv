@@ -67,6 +67,7 @@ md.gb-obc1,cpu,,,,,OpenMM,,3.53,,2026-12-27
 md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27
 md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
 md.lj-pme,cpu,"50,653 atoms",,,,LAMMPS 20250722,,7.48,,2026-12-27
+md.rigid-nvt,cpu,"48000 LJ sites, 9600 dimers and 9600 trimers, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.835124,LAMMPS 22 Jul 2025 update 4,1.3116,1.57,e6be5bfa9,2026-12-29
 md.rpmd,cpu,,,,,OpenMM,,10.53,,2026-12-28
 md.sw,cpu,,,,,LAMMPS,,1.40,,2026-12-27
 md.virtual-sites,cpu,"48,668 sites",,,,LAMMPS,,1.16,,2026-12-27
