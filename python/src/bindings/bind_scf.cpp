@@ -269,7 +269,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
             "tol", [](const Handle& self) { return self.method.tol(); }, "Energy threshold [Hartree].")
         .def_prop_ro(
             "residual_tol", [](const Handle& self) { return self.method.residual_tol(); },
-            "Threshold of the orbital-gradient norm, sqrt(tol) unless it was set.")
+            "Threshold of the DIIS error norm, sqrt(tol) unless it was set.")
         .def_prop_ro(
             "max_iter", [](const Handle& self) { return self.method.max_iter(); }, "Iteration cap.")
         .def(
@@ -352,8 +352,17 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>)
     {
         cls.def_prop_ro(
-               "density_tol", [](const Handle& self) { return self.method.density_tol(); },
-               "Threshold of the density change, None when it is not checked.")
+               "diis_error",
+               [](const Handle& self) {
+                   if (!self.completed)
+                       throw std::runtime_error("DIIS error requires a completed, converged SCF iteration");
+                   return self.method.diis_error();
+               },
+               "Frobenius norm of the orthonormal Fock-density commutator at the last "
+               "accepted SCF check. Raises RuntimeError without a converged solve.")
+            .def_prop_ro(
+                "density_tol", [](const Handle& self) { return self.method.density_tol(); },
+                "Threshold of the density change, None when it is not checked.")
             .def(
                 "set_convergence",
                 [](Handle& self, double tol, std::optional<double> residual, std::optional<double> density) {
@@ -361,7 +370,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
                 },
                 nb::arg("tol"), nb::arg("residual") = nb::none(), nb::arg("density") = nb::none(),
                 "Set the thresholds of the energy change [Hartree] and of the "
-                "orbital-gradient norm (sqrt(tol) by default). `density` adds a "
+                "DIIS error Frobenius norm (sqrt(tol) by default). `density` adds a "
                 "limit on the Frobenius norm of the total AO density change in "
                 "electrons.");
     }
@@ -374,7 +383,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
             },
             nb::arg("tol"), nb::arg("residual") = nb::none(),
             "Set the thresholds of the energy change [Hartree] and of the "
-            "orbital-gradient norm (sqrt(tol) by default).");
+            "DIIS error Frobenius norm (sqrt(tol) by default).");
     }
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF> || std::is_same_v<Method, ATV::cpu::scf::UHF>)
     {

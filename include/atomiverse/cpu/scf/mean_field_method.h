@@ -24,6 +24,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -718,6 +719,15 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief SCF iterations executed by the most recent run.
     /// @return Iteration count (dimensionless).
     int iterations() const { return iterations_; }
+    /// @brief DIIS residual measured by the last accepted SCF convergence check.
+    /// @return Frobenius norm of the orthonormal commutator, combining both spin channels when unrestricted.
+    /// @throws std::logic_error without a completed, converged SCF iteration.
+    [[nodiscard]] double diis_error() const
+    {
+        if (!converged_stage_ || iterations_ == 0 || !has_result())
+            throw std::logic_error("DIIS error requires a completed, converged SCF iteration");
+        return converged_stage_->diis_error();
+    }
     /// @brief Macro iterations the CIAH stepper executed in the most recent
     ///        run (0 when `soscf()` is off or never activated) — the count
     ///        comparable to a macro-cycle count of a second-order solver, since
