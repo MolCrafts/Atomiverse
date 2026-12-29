@@ -31,8 +31,12 @@ double AnisotropicCellRelax::P_target() const
 {
     if (component_target_)
         throw std::invalid_argument("AnisotropicCellRelax: component targets already specify the relaxed axes");
-    const auto& values = target_.values();
-    return **std::find_if(values.begin(), values.end(), [](auto value) { return value.has_value(); });
+    for (auto value : target_.values())
+    {
+        if (value)
+            return *value;
+    }
+    throw std::logic_error("AnisotropicCellRelax: missing scalar pressure");
 }
 
 void AnisotropicCellRelax::build(const BuildContext& ctx)
@@ -68,7 +72,7 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx)
         if (!std::isfinite(ds[d]))
             invalid = 1;
     }
-    const double pressure = invalid ? 0 : (stress[0] / V + stress[1] / V + stress[2] / V) * (scale / 3);
+    const double pressure = (invalid != 0.0) ? 0 : (stress[0] / V + stress[1] / V + stress[2] / V) * (scale / 3);
     if (!std::isfinite(pressure))
         invalid = 1;
     // Even a masked-axis NaN is an invalid observable, not zero residual.

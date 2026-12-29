@@ -87,9 +87,13 @@ TaskSpec::TaskSpec(MinimizeTask task) : payload_(std::move(task))
         {
             ATV::minimizer::internal::require_cell_step("AnisotropicCellRelax", a->alpha0, a->max_scale, a->bulk_mod);
             if (const auto* scalar = std::get_if<UniformStress>(&a->target))
+            {
                 (void)StressTarget(scalar->pressure, scalar->axes);
+            }
             else
+            {
                 (void)StressTarget(std::get<StressTarget::Diagonal>(a->target));
+            }
         }
         if (const auto* t = std::get_if<TriclinicCellRelaxParams>(&entry.params))
         {

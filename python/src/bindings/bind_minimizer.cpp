@@ -883,9 +883,11 @@ void bind_minimizer(nb::module_& m)
                std::optional<bool> check_x, std::optional<bool> check_y, std::optional<bool> check_z) {
                 new (p) cpu::task::StressConvergedParams{std::monostate{}, style_default(stol)};
                 if (sigma_target || check_x || check_y || check_z)
+                {
                     p->target = cpu::task::UniformStress{
                         sigma_target.value_or(0),
                         {check_x.value_or(true), check_y.value_or(true), check_z.value_or(true)}};
+                }
             },
             nb::arg("sigma_target") = nb::none(), nb::arg("stol") = nb::none(), nb::arg("check_x") = nb::none(),
             nb::arg("check_y") = nb::none(), nb::arg("check_z") = nb::none());

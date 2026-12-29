@@ -68,11 +68,17 @@ void add_minimize_criterion(minimizer::Minimize& driver, const MinimizeCriterion
             else
             {
                 if (const auto* scalar = std::get_if<UniformStress>(&c.target))
+                {
                     driver.add_criterion(cpu::StressConverged{StressTarget(scalar->pressure, scalar->axes), c.stol});
+                }
                 else if (const auto* values = std::get_if<StressTarget::Components>(&c.target))
+                {
                     driver.add_criterion(cpu::StressConverged{StressTarget(*values), c.stol});
+                }
                 else
+                {
                     driver.add_criterion(cpu::StressConverged{std::nullopt, c.stol});
+                }
             }
         },
         criterion);

@@ -195,7 +195,7 @@ class StressConverged : public Criterion
 
     /// @brief Follow the cell objective when one is mounted.
     /// @param stol Absolute tolerance [style pressure].
-    explicit StressConverged(std::nullopt_t = std::nullopt, double stol = units::kStyleDefault)
+    explicit StressConverged(std::nullopt_t /*follow_optimizer*/ = std::nullopt, double stol = units::kStyleDefault)
         : StressConverged(StressTarget(0.), stol)
     {
         follow_ = true;
@@ -225,9 +225,13 @@ class StressConverged : public Criterion
     void resolve_target(const std::optional<StressTarget>& objective)
     {
         if (follow_)
+        {
             target_ = objective.value_or(StressTarget(0.));
+        }
         else if (objective && target_ != *objective)
+        {
             throw std::invalid_argument("StressConverged target or selection conflicts with cell optimizer");
+        }
     }
 
     /// @brief Identifier reported as the stop reason.

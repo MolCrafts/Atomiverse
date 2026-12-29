@@ -14,8 +14,9 @@ TEST(StressTarget, ResidualConvertsAllVoigtComponentsToStylePressure)
     EXPECT_EQ(lj.errors, (MetaF64x6{0.5, -3, 5, -1, 1, -11}));
     EXPECT_EQ(lj.peak, 11);
     const auto metal = goal.residual(virial, 8, units::from_style("metal").pressure.scale());
+    const MetaF64x6 pressures{0.5, 1, -2, -3, 4, 5};
     for (std::size_t i = 0; i < 6; ++i)
-        EXPECT_NEAR(metal.errors[i], virial[i] / 8 * 1602176.634 - *goal.values()[i], 1e-8);
+        EXPECT_NEAR(metal.errors[i], virial[i] / 8 * 1602176.634 - pressures[i], 1e-8);
     EXPECT_NEAR(metal.peak, 6 * 1602176.634 + 5, 1e-8);
 }
 

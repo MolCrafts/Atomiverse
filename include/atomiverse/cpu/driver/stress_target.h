@@ -63,8 +63,7 @@ class StressTarget
         /// @return True for a valid geometry and six finite errors.
         [[nodiscard]] bool finite() const
         {
-            return std::isfinite(peak) &&
-                   std::all_of(errors.begin(), errors.end(), [](double e) { return std::isfinite(e); });
+            return std::isfinite(peak) && std::ranges::all_of(errors, [](double e) { return std::isfinite(e); });
         }
     };
 
@@ -86,8 +85,10 @@ class StressTarget
             const double error = virial[k] / volume * scale - values_[k].value_or(0);
             result.errors[k] = error;
             if (values_[k])
+            {
                 result.peak = std::isfinite(error) ? std::max(result.peak, std::abs(error))
                                                    : std::numeric_limits<double>::infinity();
+            }
         }
         return result;
     }

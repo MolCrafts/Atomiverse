@@ -636,10 +636,14 @@ void write(Writer& w, const AnisotropicCellRelaxParams& p)
 {
     w.u8(static_cast<std::uint8_t>(p.target.index()));
     if (const auto* scalar = std::get_if<UniformStress>(&p.target))
+    {
         write(w, *scalar);
+    }
     else
+    {
         for (auto value : std::get<StressTarget::Diagonal>(p.target))
             w.opt(value);
+    }
     w.f64(p.alpha0);
     w.f64(p.max_scale);
     w.opt(p.bulk_mod);
@@ -679,8 +683,10 @@ void write(Writer& w, const StressConvergedParams& p)
     if (const auto* scalar = std::get_if<UniformStress>(&p.target))
         write(w, *scalar);
     if (const auto* values = std::get_if<StressTarget::Components>(&p.target))
+    {
         for (auto value : *values)
             w.opt(value);
+    }
     w.f64(p.stol);
 }
 

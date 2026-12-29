@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/device/team.h"
@@ -80,7 +81,7 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx)
         if (global_max(ctx, static_cast<double>(invalid || !(a(0, 0) > 0) || !(a(0, 0) * a(1, 1) > e[3] * e[3]) ||
                                                 !(det > 0) || !std::isfinite(det))) != 0)
             throw std::runtime_error("TriclinicCellRelax: deformation must be finite and positive definite");
-        deformation_ = a;
+        deformation_ = std::move(a);
         strain_ = peak;
         residual_ = r.peak;
         ++step_;
@@ -111,11 +112,15 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx)
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1) reduction(max : peak) reduction(+ : sum)
         for (int i = 0; i < n; ++i)
         {
-            const double rx = x[i], ry = y[i], rz = z[i];
+            const double rx = x[i];
+            const double ry = y[i];
+            const double rz = z[i];
             x[i] = a(0, 0) * rx + a(0, 1) * ry + a(0, 2) * rz;
             y[i] = a(1, 0) * rx + a(1, 1) * ry + a(1, 2) * rz;
             z[i] = a(2, 0) * rx + a(2, 1) * ry + a(2, 2) * rz;
-            const double dx = x[i] - rx, dy = y[i] - ry, dz = z[i] - rz;
+            const double dx = x[i] - rx;
+            const double dy = y[i] - ry;
+            const double dz = z[i] - rz;
             peak = std::max({peak, std::abs(dx), std::abs(dy), std::abs(dz)});
             sum += dx * dx + dy * dy + dz * dz;
         }

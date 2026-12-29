@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,8 @@ ATV_PERF_CASE(s, {"minimize.cell-triclinic-cpu",
     lattice.box.set_cell(basis * side);
     for (int i = 0; i < n; ++i)
     {
-        const auto r = basis * Vec3(i / (side * side), (i / side) % side, i % side);
+        const int layer = i / (side * side);
+        const auto r = basis * Vec3(layer, (i / side) % side, i % side);
         lattice.span(kAtom_tag)[i] = i + 1;
         lattice.span(kAtom_mass)[i] = 1;
         lattice.span(kAtom_type)[i] = 0;
@@ -66,7 +68,7 @@ ATV_PERF_CASE(s, {"minimize.cell-triclinic-cpu",
     const cpu::StressTarget target(cpu::StressTarget::Components{0.01, -0.02, 0.015, 0.006, -0.004, 0.003});
     opt.set_optimizer(cpu::minimizer::TriclinicCellRelax{target, 0.02, 0.02, 1});
     opt.add_criterion(cpu::StressConverged{std::nullopt, 1e-12});
-    opt.set_evaluator(cpu::BondHarmonic{{1., 1.}, {1., std::sqrt(2.)}});
+    opt.set_evaluator(cpu::BondHarmonic{{1., 1.}, {1., std::numbers::sqrt2}});
     opt.build();
     s.warmup([&] {
         auto frame = lattice;
@@ -98,7 +100,9 @@ ATV_PERF_CASE(s, {"minimize.cell-triclinic-cpu",
     }
     s.check_oracle("energy", frame.meta.get(kEnergy), energy, 1e-12, 1e-8, "lj", "six Hooke springs per lattice site");
     for (std::size_t k = 0; k < 6; ++k)
+    {
         s.check_oracle("virial_" + std::to_string(k), frame.meta.get(kStress)[k], virial[k], 1e-12, 1e-8, "lj",
                        "affine derivative of the six spring energies");
+    }
 }
 } // namespace

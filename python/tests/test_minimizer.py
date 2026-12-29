@@ -1193,7 +1193,10 @@ def test_triclinic_first_converged_geometry_satisfies_six_spring_law():
         result = opt.run(frame, budget)
         h = np.asarray(frame.box.matrix)
         xyz = (np.vstack((np.zeros(3), d)) + 6) @ h.T / 16
-        vectors = xyz[1:] - xyz[0]
+        # Evaluate the spring law at the reported sites. The separate
+        # affine coordinate check below also catches fractional drift.
+        actual = np.column_stack([frame["atoms"][k] for k in "xyz"])
+        vectors = actual[1:] - actual[0]
         lengths = np.linalg.norm(vectors, axis=1)
         dr = lengths - rest
         forces = -2 * (dr / lengths)[:, None] * vectors
