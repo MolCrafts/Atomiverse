@@ -27,6 +27,8 @@
 
 namespace atv_perf::component
 {
+namespace
+{
 constexpr Workload kChargedLiquid{[](int side) {
                                       auto frame = liquid(side);
                                       for (int i = 0; i < frame.nlocal(); ++i)
@@ -38,4 +40,5 @@ constexpr Workload kChargedLiquid{[](int side) {
                                   },
                                   36, 100, 0.002};
 ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut{0.8, 3});
+} // namespace
 } // namespace atv_perf::component

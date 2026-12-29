@@ -18,7 +18,7 @@ struct SlaterKernel
     [[nodiscard]] double cutoff_sq() const { return rc_sq; }
     [[nodiscard]] double row(int i) const { return constant * charges[i]; }
     [[nodiscard]] bool skip(double kqi) const { return kqi == 0; }
-    [[nodiscard]] bool singular_at_zero(int, int) const { return false; }
+    [[nodiscard]] bool singular_at_zero(int /*i*/, int /*j*/) const { return false; }
 
     // One exponential supplies U and -U'/r per unit charge product, for
     // both SIMD batches and the scalar walk of uncached special pairs.
@@ -48,7 +48,7 @@ struct SlaterKernel
         return {force, energy};
     }
 
-    void prepare(double, const double* r2, int n, md::PairChunk& chunk) const
+    void prepare(double /*kqi*/, const double* r2, int n, md::PairChunk& chunk) const
     {
         using Batch = xsimd::batch<double>;
         for (int k = 0; k < n; k += Batch::size)
@@ -104,8 +104,10 @@ void PairCoulSlaterCut::build(const BuildContext& ctx)
         const auto bonds = frame.span(kAtom_num_bond);
         const auto counts = frame.span(kAtom_nspecial);
         for (int i = 0; i < owned_count(ctx); ++i)
+        {
             if (bonds[i] && !counts(i, 0))
                 throw std::invalid_argument("Call Frame::build_special_list() after adding bonds");
+        }
     }
     constant_ = coulomb_.value_or(ctx.runtime.units.coulomb_constant());
     special_.build(frame, weights_[0], weights_[1], weights_[2]);
@@ -124,7 +126,7 @@ void PairCoulSlaterCut::compute(const LaunchContext& ctx)
     sums.flush_to(ctx);
 }
 
-void PairCoulSlaterCut::destroy(const DestroyContext&)
+void PairCoulSlaterCut::destroy(const DestroyContext& /*ctx*/)
 {
     special_ = {};
     loop_.reset();
