@@ -10,6 +10,9 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
+
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 # Stillinger & Weber, Phys. Rev. B 31, 5262 (1985), Si.sw (2007-06-11).
 # ε=2.1683 eV, σ=2.0951 Å, rc=1.8σ, A=7.049556277, B=0.6022245584,
@@ -39,6 +42,7 @@ def diamond(repeats=1):
     return unit
 
 
+@needs_neighbor
 def test_displaced_si_force_source():
     frame = diamond(2)
     x = np.array(frame["atoms"]["x"])
@@ -60,6 +64,7 @@ def test_displaced_si_force_source():
     )
 
 
+@needs_neighbor
 def test_run_retains_sw_and_preserves_unit():
     unit = diamond()
     before = {key: np.array(unit["atoms"][key]) for key in ("x", "y", "z", "atomic_number", "mass", "tag")}
@@ -87,6 +92,7 @@ def test_run_retains_sw_and_preserves_unit():
         driver.set_evaluator(atv.potentials.StillingerWeber("Si"))
 
 
+@needs_neighbor
 def test_compute_si_gamma_and_boundaries():
     unit = diamond()
     driver = atv.vibration.Phonon(2, 2, 2)
@@ -109,6 +115,7 @@ def test_compute_si_gamma_and_boundaries():
     )
 
 
+@needs_neighbor
 def test_set_evaluator_preserves_pair_only():
     driver = atv.vibration.Phonon(2, 2, 2)
     sw = atv.potentials.StillingerWeber("Si", threebody=False)
@@ -118,7 +125,7 @@ def test_set_evaluator_preserves_pair_only():
     np.testing.assert_allclose(driver.run(diamond()).hessian[:3, 3:6], 0, atol=1e-10)
 
 
-@pytest.mark.parametrize("short", [False, True])
+@pytest.mark.parametrize("short", [False, pytest.param(True, marks=needs_neighbor)])
 def test_run_requires_full_sw_cutoff(short):
     driver = atv.vibration.Phonon(2, 2, 2)
     sw = atv.potentials.StillingerWeber("Si")

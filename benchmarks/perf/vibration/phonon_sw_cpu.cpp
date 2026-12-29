@@ -16,7 +16,7 @@ using namespace atv_perf;
 
 // atv_perf run --case 'vibration.phonon-sw*' --warmup 1 --repeats 5 --threads 1
 // Python, AMD EPYC 9655, one thread, best of five after one warm-up, full SW Si, 216 atoms:
-// Phonon(3,3,3).run(unit) 65.10 ms, path.compute(result, unit) 11.63 ms for 101 points.
+// Phonon(3,3,3).run(unit) 65.86 ms, path.compute(result, unit) 11.62 ms for 101 points.
 // The reference is a closed form (Stillinger & Weber, Phys. Rev. B 31, 5262, 1985).
 // At the radial minimum only the first two shells couple. Both fit within the
 // 2x2x2 pin of python/tests/test_phonon_sw.py and this 3x3x3 supercell.
@@ -47,7 +47,7 @@ void prepare(Session& s, cpu::Frame& unit, cpu::vib::Phonon& driver)
     s.metric("atoms", 216, "count");
 }
 
-ATV_PERF_CASE(s, {"vibration.phonon-sw.cpu",
+ATV_PERF_CASE(s, {"vibration.phonon-sw-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Diamond Si finite displacements and supercell modes",
@@ -65,7 +65,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-sw.cpu",
     s.check_oracle("highest_mode", result.frequencies.at(647), kOptical, 0, 1e-8, "cm^-1", kSource);
 }
 
-ATV_PERF_CASE(s, {"vibration.phonon-sw-path.cpu",
+ATV_PERF_CASE(s, {"vibration.phonon-sw-path-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Diamond Si dispersion at 101 fractional wave vectors",
