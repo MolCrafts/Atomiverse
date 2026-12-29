@@ -1,46 +1,48 @@
-#include "../md/lj_liquid.h"
-#include "atomiverse/cpu/dynamics/md.h"
-#include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "../minimize/cell_lj.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/internal/image_forces.h"
 #include "atomiverse/cpu/path/neb.h"
 #include "atomiverse/cpu/path/path_driver.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
+#include <limits>
+
 namespace
 {
 using namespace ATV;
 using namespace atv_perf;
-using namespace atv_perf::liquid;
+using namespace atv_perf::minimize;
 
-// atv_perf run --case path.neb-evaluators-cpu --size 37 --threads 1 --warmup 1 --repeats 5
-// Five images of liquid argon, 0.0177 atoms/Å³. Melt outside the timed
-// interval, then displace along the velocities in continuous coordinates.
-// AMD EPYC 9655, one thread, 50,653 atoms per image, load average 155.
-// Best of five after one warmup: 0.37348 s native, 0.32826 s for Python
-// band.run(start, 5) on the same liquid protocol (independent velocities).
+// atv_perf run --case path.neb-evaluators-cpu --size 23 --threads 1 --warmup 1 --repeats 5
+// FCC at unit reduced density, one nearest-neighbor vacancy hop.
 // The barrier and projected-force references are closed forms.
 ATV_PERF_CASE(s, {"path.neb-evaluators-cpu", Backend::cpu, Scope::warm_e2e, "Climbing band with LJ lists", {"lj"}})
 {
-    auto start = make_liquid(s.size(37), .0177, false);
+    constexpr int count = 11;
+    constexpr BigInt budget = 20;
+    const int side = s.size(23);
+    const double a = std::cbrt(4.);
+    if (side * a < 2 * (kLjCutoff + kLjSkin) || side > std::cbrt(std::numeric_limits<int>::max() / (12 * count)))
+        throw UsageError("FCC cell must span twice cutoff plus skin and fit the band coordinates");
+
+    // Omit the final basis site. The last atom on the preceding site hops
+    // by (0, a/2, -a/2) into that vacancy, with all other sites unchanged.
+    cpu::Frame start(4 * side * side * side - 1);
+    start.box = cpu::Box::cubic(side * a);
+    for (int i = 0; i < start.nlocal(); ++i)
     {
-        cpu::md::MD melt;
-        melt.set_units("metal");
-        melt.set_threads(s.threads());
-        melt.set_integrator(cpu::md::VelocityVerlet{.002});
-        melt.set_neighbor(cpu::NeighborList<>{kCutoff, .3});
-        melt.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
-        melt.build();
-        melt.run(start, 100);
+        const int cell = i / 4;
+        const auto& site = kFccBasis[i % 4];
+        start.span(kAtom_tag)[i] = i + 1;
+        start.span(kAtom_type)[i] = 1;
+        start.span(kAtom_mass)[i] = 1.;
+        start.span(kAtom_x)[i] = (cell / (side * side) + site[0] + .25) * a;
+        start.span(kAtom_y)[i] = ((cell / side) % side + site[1] + .25) * a;
+        start.span(kAtom_z)[i] = (cell % side + site[2] + .25) * a;
     }
     auto end = start;
-    for (int i = 0; i < end.nlocal(); ++i)
-    {
-        end.span(kAtom_x)[i] += .02 * start.span(kAtom_vx)[i];
-        end.span(kAtom_y)[i] += .02 * start.span(kAtom_vy)[i];
-        end.span(kAtom_z)[i] += .02 * start.span(kAtom_vz)[i];
-    }
-    constexpr int count = 5;
+    end.span(kAtom_y)[end.nlocal() - 1] = (side - .25) * a;
+    end.span(kAtom_z)[end.nlocal() - 1] = (side - .75) * a;
     cpu::LinearInterpolation expansion(std::move(end), count);
     BigInt updates = 0;
     auto run = [&] {
@@ -51,8 +53,8 @@ ATV_PERF_CASE(s, {"path.neb-evaluators-cpu", Backend::cpu, Scope::warm_e2e, "Cli
         {
             images[i].set_units("metal");
             images[i].set_threads(s.threads());
-            images[i].set_neighbor(cpu::NeighborList<>{kCutoff, .3});
-            images[i].set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
+            images[i].set_neighbor(cpu::NeighborList<>{kLjCutoff, kLjSkin});
+            images[i].set_evaluator(cpu::PairLJCut{1., 1., kLjCutoff});
             passes[i] = &images[i];
         }
         cpu::path::internal::ImageForces forces(passes);
@@ -65,14 +67,15 @@ ATV_PERF_CASE(s, {"path.neb-evaluators-cpu", Backend::cpu, Scope::warm_e2e, "Cli
         driver.on(path::Phase::search_direction).add_ref(optimizer);
         driver.on(path::Phase::convergence_check).add_ref(optimizer);
         driver.build();
-        updates = driver.run(peak, expansion, 5);
+        updates = driver.run(peak, expansion, budget);
         if (!std::isfinite(optimizer.max_force()))
             throw std::runtime_error("NEB: nonfinite projected force");
     };
     s.warmup(run);
-    s.measure(5, "update", run);
+    s.measure(budget, "update", run);
     s.metric("atoms", start.nlocal(), "count");
     s.metric("images", count, "count");
-    s.check_invariant("budget", updates - 5, 0, "count", "Five band updates");
+    s.metric("updates", updates, "count");
+    s.check_invariant("budget", updates - budget, 0, "count", "Full band iteration budget");
 }
 } // namespace

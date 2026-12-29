@@ -70,6 +70,13 @@ void StaticForces::evaluate(Frame& at, BigInt step)
     if (work.nlocal() != n || (!std::equal(tags_.begin(), tags_.end(), std::as_const(work).span(kAtom_tag).data()) &&
                                !work.restore_import_order(tags_.data(), n)))
         throw std::domain_error("Path: evaluator changed atom identities");
+    write_result(at);
+}
+
+void StaticForces::write_result(Frame& at) const
+{
+    const Frame& work = *frame_;
+    const int n = static_cast<int>(tags_.size());
     if (!std::isfinite(work.meta.get(kEnergy)))
         throw std::domain_error("Path: nonfinite energy");
     for (auto key : kForce)

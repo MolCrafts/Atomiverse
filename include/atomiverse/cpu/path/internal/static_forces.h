@@ -54,6 +54,9 @@ class StaticForces : public Evaluate
     void validate_components() const override;
 
   private:
+    friend class ImageForces;
+    void write_result(Frame& at) const;
+
     std::optional<Frame> frame_;
     std::vector<TagInt> tags_;
     std::array<std::vector<StorageReal>, 3> last_; ///< Last measured point.

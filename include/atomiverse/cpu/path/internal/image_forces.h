@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/path/internal/static_forces.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
+#include <array>
 #include <deque>
 #include <span>
 #include <stdexcept>
@@ -32,6 +33,7 @@ class ImageForces final : public Potential
             sessions.emplace_back(*passes_[i], band->frame(i));
         }
         sessions_.swap(sessions);
+        reusable_ = {};
     }
 
     void launch(const LaunchContext& ctx) override
@@ -39,7 +41,18 @@ class ImageForces final : public Potential
         const int i = ctx.runtime.path.active;
         if (i < 0 || static_cast<std::size_t>(i) >= sessions_.size())
             throw std::logic_error("Path: missing active image");
-        passes_[i]->evaluate(ctx.frame, ctx.step);
+        auto& pass = *passes_[i];
+        const bool endpoint = i == 0 || i == ctx.runtime.path.replicas->size() - 1;
+        // NEB never moves the endpoints. Their private working Frames retain
+        // the physical results even after the band projects the forces away.
+        if (endpoint && reusable_[i != 0])
+        {
+            pass.write_result(ctx.frame);
+            return;
+        }
+        pass.evaluate(ctx.frame, ctx.step);
+        if (endpoint && ctx.step == 0)
+            reusable_[i != 0] = reusable_endpoint(pass);
     }
 
     void destroy(const DestroyContext& /*ctx*/) override
@@ -50,6 +63,25 @@ class ImageForces final : public Potential
     }
 
   private:
+    static bool reusable_endpoint(const StaticForces& pass)
+    {
+        // Only time-independent classical terms. Trial reuse alone also
+        // admits electronic solves whose initial guess can evolve.
+        for (const auto& slot : pass.plan().slots)
+        {
+            for (const auto& op : slot.ops)
+            {
+                const auto& term = *op.component;
+                if (term.verlet_engine())
+                    continue;
+                if (op.frequency > 1 || !term.trial_invariant() || (term.provides_force() && !term.respa_term()))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    std::array<bool, 2> reusable_{};
     std::span<StaticForces* const> passes_;
     std::deque<StaticForces::Session> sessions_;
 };

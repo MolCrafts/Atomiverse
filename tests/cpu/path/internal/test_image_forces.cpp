@@ -37,6 +37,60 @@ TEST(ImageForces, LaunchUsesActivePassAndRejectsInvalidIndex)
     forces.destroy({ctx, initial});
 }
 
+TEST(ImageForces, LaunchReusesOnlyInvariantFrozenEndpointsWithinOneRun)
+{
+    struct Quadratic final : atv_test::FrameFunction
+    {
+        explicit Quadratic(int& calls)
+            : FrameFunction([&calls](cpu::Frame& f) {
+                  ++calls;
+                  const double x = f.span(kAtom_x)[0];
+                  f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = x * x;
+                  f.span(kAtom_fx)[0] = -2 * x;
+                  f.meta.get(kStress)[0] = -2 * x * x;
+              })
+        {
+        }
+        bool trial_invariant() const override { return true; }
+        std::optional<md::RespaTerm> respa_term() const override { return md::RespaTerm::bond; }
+    };
+    cpu::Frame initial(1);
+    cpu::ReplicaSet band(initial, cpu::IdentityReplication({0., 1., 2.}));
+    cpu::Context ctx;
+    ctx.path.replicas = &band;
+    int left = 0, middle = 0, right = 0;
+    StaticForces a, b, c;
+    a.set_evaluator(Quadratic(left));
+    b.set_evaluator(Quadratic(middle));
+    c.set_evaluator(atv_test::FrameFunction{[&right](cpu::Frame& f) { f.meta.get(kEnergy) = ++right; }});
+    std::array passes{&a, &b, &c};
+    ImageForces forces(passes);
+    for (int run = 1; run <= 2; ++run)
+    {
+        auto& start = band.frame(0);
+        start.span(kAtom_x)[0] = run;
+        forces.build({ctx, initial});
+        for (BigInt step : {0, 1})
+        {
+            start.meta.get(kEnergy) = start.meta.get(kEnergyBond) = start.meta.get(kStress)[0] = 0;
+            start.span(kAtom_fx)[0] = 0;
+            for (int i = 0; i < band.size(); ++i)
+            {
+                ctx.path.active = i;
+                forces.launch({ctx, band.frame(i), slot_of(path::Phase::force), step});
+            }
+            EXPECT_EQ(start.meta.get(kEnergy), run * run);
+            EXPECT_EQ(start.meta.get(kEnergyBond), run * run);
+            EXPECT_EQ(start.meta.get(kStress)[0], -2 * run * run);
+            EXPECT_EQ(start.span(kAtom_fx)[0], -2 * run);
+        }
+        forces.destroy({ctx, initial});
+    }
+    EXPECT_EQ(left, 2);
+    EXPECT_EQ(middle, 4);
+    EXPECT_EQ(right, 4);
+}
+
 TEST(ImageForces, BuildRequiresOnePassPerImage)
 {
     cpu::Frame initial(1);
