@@ -456,6 +456,10 @@ if hasattr(_cpp, "QmmmMechanical"):
     QmmmMechanical = _cpp.QmmmMechanical
     __all__.append("QmmmMechanical")
 
+if hasattr(_cpp, "QmmmPolarizable"):
+    QmmmPolarizable = _cpp.QmmmPolarizable
+    __all__.append("QmmmPolarizable")
+
 
 class Stability(_cpp.Stability):
     """Analyze the latest converged RHF or UHF determinant without rerunning SCF.

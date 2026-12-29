@@ -1269,6 +1269,24 @@ def _electrostatic():
     return term
 
 
+def _polarizable_cluster():
+    return System(
+        np.array([1, 2, 8, 8, 8]),
+        np.array([[0, 0, 0], [1.1, -0.3, 0.4], [2.4, 1.1, -0.4], [0.25, 2.2, 0.8], [-0.6, -0.75, 2.2]]),
+        units="metal",
+        types=np.ones(5, np.uint64),
+        columns={"charge": [0.0, 0.0, 0.23, -0.31, 0.12], "qm": np.array([1, 1, 0, 0, 0], np.uint64)},
+    )
+
+
+def _polarizable():
+    term = atv.scf.QmmmPolarizable([], 6.0, 6.0)
+    term.set_evaluator(atv.scf.NuclearSiteEvaluator())
+    term.set_polarization(0.85)
+    term.set_convergence(1e-12)
+    return term
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -1580,6 +1598,7 @@ METHODS = [
     # molecular orbitals and densities
     Method("ghf-cfmm", hydrogen, _ghf_cfmm, frozenset({SIZE}), (_HF,)),
     Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),
+    Method("qmmm-polarizable", _polarizable_cluster, classical(6.0, _polarizable), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS)),
     Method("hf-3c", water, energy_only(lambda frame: atv.scf.HF3c(tol=1e-12).calc_energy(frame).e_tot * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rhf-ri-jk", water, evaluator(lambda: _ri_jk(False)), frozenset({FORCE, SYMMETRY}), (_HF,)),

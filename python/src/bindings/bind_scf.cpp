@@ -72,6 +72,7 @@
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#include "atomiverse/cpu/multiscale/qmmm_polarizable.h"
 #endif
 #include "atomiverse/cpu/observe/multipole.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
@@ -2322,9 +2323,10 @@ void bind_scf(nb::module_& m)
 
     using ATV::cpu::NuclearSiteEvaluator;
     using ATV::cpu::QmmmElectrostatic;
-    nb::class_<NuclearSiteEvaluator>(m, "NuclearSiteEvaluator",
-                                     "Bare nuclear Z times MM charge over distance, including reciprocal "
-                                     "forces. No electrons, QM internal energy or MM self energy.")
+    nb::class_<NuclearSiteEvaluator>(
+        m, "NuclearSiteEvaluator",
+        "Bare nuclear Z times MM charge over distance, including reciprocal "
+        "forces. Publishes private charges Z in e. No electrons, QM internal energy or MM self energy.")
         .def(nb::init<>());
     nb::class_<QmmmElectrostatic, ATV::cpu::Component>(
         m, "QmmmElectrostatic",
@@ -2358,6 +2360,49 @@ void bind_scf(nb::module_& m)
         .def("last_force_residual", &QmmmElectrostatic::last_force_residual,
              "Frame force sum after embedding scatter, before cross LJ, in run "
              "units.");
+
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmPolarizable;
+    nb::class_<QmmmPolarizable, ATV::cpu::Component>(
+        m, "QmmmPolarizable",
+        "Embedded QM energy, shifted cross LJ and mutually induced MM dipoles. "
+        "Supply atoms.qm, zero classical QM charges and a NeighborList covering "
+        "both cutoffs and every MM partner. Polarization forces hold the engine "
+        "charges fixed. Evaluate writes atoms.induced_dipole_x/y/z in run units.")
+        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"),
+             nb::arg("embed_cutoff"))
+        .def(
+            "set_evaluator",
+            [](QmmmPolarizable& self, MethodHandle<RHF>& engine) { self.set_evaluator_ref(engine.method); },
+            nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain an RHF engine for relaxed embedding.")
+        .def(
+            "set_evaluator",
+            [](QmmmPolarizable& self, MethodHandle<RKS>& engine) { self.set_evaluator_ref(engine.method); },
+            nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain an RKS engine for relaxed embedding.")
+        .def(
+            "set_evaluator",
+            [](QmmmPolarizable& self, NuclearSiteEvaluator& engine) { self.set_evaluator_ref(engine); },
+            nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain a nuclear-only cross interaction engine.")
+        .def_prop_ro("link_scale", &QmmmPolarizable::link_scale)
+        .def("set_link_scale", &QmmmPolarizable::set_link_scale, nb::arg("g"),
+             "Place each link hydrogen the fraction g (0 < g < 1) from its QM atom to its MM partner.")
+        .def("set_polarization", &QmmmPolarizable::set_polarization, nb::arg("alpha"), nb::arg("thole_a") = 0.39,
+             "Set MM polarizability in cubed run lengths and dimensionless damping. Zero disables each.")
+        .def("set_convergence", &QmmmPolarizable::set_convergence, nb::arg("tol"),
+             "Set the component tolerance in charge times length.")
+        .def("set_max_iter", &QmmmPolarizable::set_max_iter, nb::arg("max_iter"), "Bound the number of dipole updates.")
+        .def("set_reset_history_each_launch", &QmmmPolarizable::set_reset_history_each_launch, nb::arg("reset"),
+             "Discard electronic history before each ordinary evaluation.")
+        .def_prop_ro("alpha", &QmmmPolarizable::alpha)
+        .def_prop_ro("thole_a", &QmmmPolarizable::thole_a)
+        .def_prop_ro("tol", &QmmmPolarizable::tol)
+        .def_prop_ro("max_iter", &QmmmPolarizable::max_iter)
+        .def_prop_ro("reset_history_each_launch", &QmmmPolarizable::reset_history_each_launch)
+        .def("last_qm_energy", &QmmmPolarizable::last_qm_energy, "Engine energy in run units.")
+        .def("last_mm_energy", &QmmmPolarizable::last_mm_energy, "Cross LJ energy in run units.")
+        .def("last_pol_energy", &QmmmPolarizable::last_pol_energy, "Polarization energy in run units.")
+        .def("last_pol_iters", &QmmmPolarizable::last_pol_iters, "Dipole updates, zero if disabled or unsuccessful.");
+#endif
 
     using RestrictedTDA = ATV::cpu::scf::TDA<RKS>;
     nb::class_<RestrictedTDA>(m, "RKSTDA",

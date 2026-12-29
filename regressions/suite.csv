@@ -153,6 +153,7 @@ fem.tet4-nodal,finite-elements/linear-tetrahedron-4-nodes
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf
 scf.qmmm-electrostatic,multiscale/electrostatic-embedding
+scf.qmmm-polarizable,multiscale/polarizable-embedding
 montecarlo.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
 potentials.born-solvent-gbn2,multiscale/gbn2-generalized-born-with-ace
 scf.rhf-ir,molecular-dynamics/harmonic-infrared-intensities
