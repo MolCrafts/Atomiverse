@@ -332,7 +332,7 @@ def check_tidy_diff() -> None:
     changed = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=d", base, head]
     # What the CPU build compiles, and the headers that stand on their own. ``master`` reads every file.
     skipped = [":!*cuda/*", ":!*basis_data/*", ":!*lebedev_data.h", ":!examples/*", ":!app/*", ":!*portable/*"]
-    skipped += [":!src/cpu/xc/wb97m/*", ":!benchmarks/*.h", ":!tests/cpu/xc/oracle/*"]
+    skipped += [":!src/cpu/xc/wb97m/*", ":!benchmarks/*.h", ":!tests/cpu/xc/oracle/*", ":!tests/mpi/*"]
     names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
     if not names:
         return
@@ -341,6 +341,8 @@ def check_tidy_diff() -> None:
     files = [name for name in names.splitlines() if name.endswith(".h") or str(ROOT / name) in built]
     if files:
         diff = subprocess.check_output([*changed, "--", *files], cwd=ROOT, text=True)
+        # The driver takes the last "+N" of a hunk header, so cut the code that git appends to it.
+        diff = re.sub(r"(?m)^(@@ [^@]* @@).*", r"\1", diff)
         tidy("clang-tidy-diff.py", "-p1", "-path", tree, input=diff, text=True)
 
 

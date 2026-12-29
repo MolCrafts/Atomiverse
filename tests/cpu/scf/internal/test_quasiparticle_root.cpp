@@ -22,7 +22,9 @@ TEST(SolveQuasiparticle, ReturnsShiftedEnergyWithoutCorrelation)
 // return the main peak and not the satellite on the far side of the pole.
 TEST(SolveQuasiparticle, SelectsMainPeakBesidePole)
 {
-    const double e = -0.5, pole = -0.9, t = 0.01;
+    const double e = -0.5;
+    const double pole = -0.9;
+    const double t = 0.01;
     const double half = 0.5 * (e - pole);
     const double main_peak = 0.5 * (e + pole) + std::sqrt(half * half + t);
     double root = 0;

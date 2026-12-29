@@ -198,7 +198,9 @@ inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f)
             const int j = static_cast<int>(bond_atom(i, m));
             double rj[3];
             pos(j, rj);
-            double dx = ri[0] - rj[0], dy = ri[1] - rj[1], dz = ri[2] - rj[2];
+            double dx = ri[0] - rj[0];
+            double dy = ri[1] - rj[1];
+            double dz = ri[2] - rj[2];
             min_image_cubic(dx, dy, dz, L);
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             const double dr = r - kBondR0;
@@ -210,11 +212,16 @@ inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f)
         {
             const int pi = static_cast<int>(angle_atom(i, 2 * m + 0));
             const int pk = static_cast<int>(angle_atom(i, 2 * m + 1));
-            double rpi[3], rpk[3];
+            double rpi[3];
+            double rpk[3];
             pos(pi, rpi);
             pos(pk, rpk);
-            double jix = rpi[0] - ri[0], jiy = rpi[1] - ri[1], jiz = rpi[2] - ri[2];
-            double jkx = rpk[0] - ri[0], jky = rpk[1] - ri[1], jkz = rpk[2] - ri[2];
+            double jix = rpi[0] - ri[0];
+            double jiy = rpi[1] - ri[1];
+            double jiz = rpi[2] - ri[2];
+            double jkx = rpk[0] - ri[0];
+            double jky = rpk[1] - ri[1];
+            double jkz = rpk[2] - ri[2];
             min_image_cubic(jix, jiy, jiz, L);
             min_image_cubic(jkx, jky, jkz, L);
             const double rji = std::sqrt(jix * jix + jiy * jiy + jiz * jiz);
@@ -231,13 +238,21 @@ inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f)
             const int i1 = static_cast<int>(dihedral_atom(i, 3 * m + 0));
             const int i3 = static_cast<int>(dihedral_atom(i, 3 * m + 1));
             const int i4 = static_cast<int>(dihedral_atom(i, 3 * m + 2));
-            double r1[3], r3[3], r4[3];
+            double r1[3];
+            double r3[3];
+            double r4[3];
             pos(i1, r1);
             pos(i3, r3);
             pos(i4, r4); // r2 == ri (owner)
-            double b1x = ri[0] - r1[0], b1y = ri[1] - r1[1], b1z = ri[2] - r1[2];
-            double b2x = r3[0] - ri[0], b2y = r3[1] - ri[1], b2z = r3[2] - ri[2];
-            double b3x = r4[0] - r3[0], b3y = r4[1] - r3[1], b3z = r4[2] - r3[2];
+            double b1x = ri[0] - r1[0];
+            double b1y = ri[1] - r1[1];
+            double b1z = ri[2] - r1[2];
+            double b2x = r3[0] - ri[0];
+            double b2y = r3[1] - ri[1];
+            double b2z = r3[2] - ri[2];
+            double b3x = r4[0] - r3[0];
+            double b3y = r4[1] - r3[1];
+            double b3z = r4[2] - r3[2];
             min_image_cubic(b1x, b1y, b1z, L);
             min_image_cubic(b2x, b2y, b2z, L);
             min_image_cubic(b3x, b3y, b3z, L);
@@ -254,7 +269,8 @@ inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f)
                 continue;
             double cosp = (n1x * n2x + n1y * n2y + n1z * n2z) / std::sqrt(n1sq * n2sq);
             cosp = std::max(-1.0, std::min(1.0, cosp));
-            double pw = 1.0, sum = 0.0;
+            double pw = 1.0;
+            double sum = 0.0;
             for (std::size_t k = 0; k < cn.size(); ++k)
             {
                 sum += cn[k] * pw;

@@ -46,8 +46,10 @@ inline const Molecule& molecule(std::string_view name)
 {
     static const auto all = atv_test::Reference::load<std::vector<Molecule>>("def2_tzvppd_overlap");
     for (const auto& m : all)
+    {
         if (m.name == name)
             return m;
+    }
     throw std::out_of_range("no such reference molecule");
 }
 

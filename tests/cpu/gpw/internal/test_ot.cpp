@@ -27,8 +27,10 @@ TEST(OccupiedEigenvectors, SpanLowestOrthonormalSolutionsOfHcEqualsSce)
     const RealMatrix overlap = xt::linalg::dot(xt::transpose(c), sc);
     const RealMatrix eps = xt::linalg::dot(xt::transpose(c), hc);
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
             EXPECT_NEAR(overlap(i, j), i == j ? 1.0 : 0.0, 1e-12);
+    }
     // Stationary: H C lies in the span of S C.
     const RealMatrix residual = hc - RealMatrix(xt::linalg::dot(sc, eps));
     for (const double r : residual)
