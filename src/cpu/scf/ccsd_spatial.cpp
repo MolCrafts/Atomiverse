@@ -469,20 +469,8 @@ void CcsdSpatialCycle::update_ccsd_doubles()
                 {
                     for (int c = 0; c < nv; ++c)
                     {
-                        double w = OVVO(k, c, a, i);
-                        double v = OOVV(k, i, a, c);
-                        for (int d = 0; d < nv; ++d)
-                        {
-                            w += OVVV(k, c, a, d) * t1(i, d);
-                            v += OVVV(k, d, a, c) * t1(i, d);
-                        }
-                        for (int l = 0; l < no; ++l)
-                        {
-                            w -= OVOO(k, c, l, i) * t1(l, a);
-                            v -= OVOO(l, c, k, i) * t1(l, a);
-                        }
-                        W(i, a, k, c) = w;
-                        V(i, a, k, c) = v;
+                        W(i, a, k, c) = OVVO(k, c, a, i);
+                        V(i, a, k, c) = OOVV(k, i, a, c);
                         direct(i, a, k, c) = OVOV(i, a, k, c);
                         crossed(i, a, k, c) = OVOV(i, c, k, a);
                         T(i, a, k, c) = t2(i, k, a, c);
@@ -490,6 +478,40 @@ void CcsdSpatialCycle::update_ccsd_doubles()
                         dressed(i, a, k, c) = 0.5 * t2(i, k, c, a) + t1(i, c) * t1(k, a);
                     }
                 }
+            }
+        }
+        // For each a, add t(i,d) A(kc,d). For each i, subtract t(l,a) B(kc,l).
+        // Pack once per free index in the unused singles buffers. The two
+        // contractions still cost O(o²v³ + o³v²), with contiguous inner sums.
+        for (const bool swap : {false, true})
+        {
+            auto& block = swap ? V : W;
+#pragma omp parallel for
+            for (int a = 0; a < nv; ++a)
+            {
+                double* panel = a_.data() + a * No * Nv * Nv;
+                for (int k = 0; k < no; ++k)
+                {
+                    for (int c = 0; c < nv; ++c)
+                    {
+                        for (int d = 0; d < nv; ++d)
+                            panel[(k * Nv + c) * Nv + d] = swap ? OVVV(k, d, a, c) : OVVV(k, c, a, d);
+                    }
+                }
+                gemm('T', 'N', ov, no, nv, 1., panel, nv, t1.data(), nv, 1., &block(0, a, 0, 0), nv * ov);
+            }
+#pragma omp parallel for
+            for (int i = 0; i < no; ++i)
+            {
+                for (int k = 0; k < no; ++k)
+                {
+                    for (int c = 0; c < nv; ++c)
+                    {
+                        for (int l = 0; l < no; ++l)
+                            b_(i, k, c, l) = swap ? OVOO(l, c, k, i) : OVOO(k, c, l, i);
+                    }
+                }
+                gemm('T', 'T', ov, nv, no, -1., &b_(i, 0, 0, 0), no, t1.data(), nv, 1., &block(i, 0, 0, 0), ov);
             }
         }
         // W += T (direct - crossed/2) - dressed direct
