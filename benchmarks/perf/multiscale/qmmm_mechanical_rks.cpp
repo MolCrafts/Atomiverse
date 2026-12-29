@@ -1,4 +1,10 @@
 /// @brief Fresh PBE/STO-3G mechanical embedding energy and all projected and classical forces.
+/// atv_perf run --case multiscale.qmmm-mechanical-rks-cpu --size 16 --threads 1
+/// 16 waters (47 QM atoms + one link, 112 AOs), 33 MM sites. MINAO, Fine (level 3),
+/// 1e-11 Eh and 1e-8 residual, 100 cycles. AMD EPYC 9655, one thread, best of five after warm-up.
+/// Python Evaluate.run 33.3566 s alternating with PySCF 2.15.1 (grid response) plus
+/// OpenMM 8.6.1.dev-b399af4 Reference (projected forces and shifted cross energy) 101.380 s.
+/// Native atv_perf measured separately at 31.0426 s.
 #include <algorithm>
 #include <cmath>
 #include <utility>
