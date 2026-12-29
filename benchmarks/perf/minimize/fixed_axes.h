@@ -12,8 +12,8 @@
 namespace atv_perf::minimize
 {
 // atv_perf run --case minimize.optimizers-cpu --variant fixed-axes-sd --size 50000 --threads 1
-// AMD EPYC 9655, one thread, load average 119.5. Best of five fresh rings after one warmup,
-// 134 steps on 50000 sites. Native 0.185157 s, Python Minimize.run(frame, 1000) 0.311271 s.
+// AMD EPYC 9655, one thread, load average 162.2. Best of five fresh rings after one warmup,
+// 134 steps on 50000 sites. Native 0.250229 s, Python Minimize.run(frame, 1000) 0.242735 s.
 // The analytic harmonic minimum below has no reference program or comparison time.
 inline void measure_fixed_axes(Session& s)
 {
