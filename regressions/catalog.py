@@ -1194,6 +1194,15 @@ METHODS = [
     Method("polak-ribiere", chain, minimize(lambda: atv.minimizer.CG(c2=0.25)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("hremd-soft", _hremd_system, _hremd_soft, frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD", *_PAIRS, "ATV_BUILD_EVALUATE")),
     # force fields
+    Method("aim", oxygen_cage, classical(
+        2.2,
+        lambda: atv.potentials.pair.AsphericalIon(
+            2.2, 0, atv.potentials.pair.DipolarShape(1, 1, 1),
+            atv.potentials.pair.IonRadial(0, 1, 0, 0, 1, 1),
+            {1: atv.potentials.pair.IonLigand(1, 1, 1, 2,
+                atv.potentials.pair.IonRadial(0, 1, 0, 0, 1, 1))}, eta=2,
+        ),
+    ), _CRYSTAL, _PAIRS),
     Method("daim", oxygen_cage, classical(
         2.2,
         lambda: atv.potentials.pair.AsphericalIon(

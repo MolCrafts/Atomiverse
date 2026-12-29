@@ -25,7 +25,7 @@ vanishes there on its own.
 
 from atomiverse._binding import _cpp
 
-#: DAIM short-range potential and its atomic-unit self, ligand and radial coefficients.
+#: AIM/DAIM short-range potential and its atomic-unit self, ligand and radial coefficients.
 AsphericalIon = _cpp.AsphericalIon
 DipolarShape = _cpp.DipolarShape
 IonLigand = _cpp.IonLigand

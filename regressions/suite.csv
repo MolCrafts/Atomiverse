@@ -183,3 +183,4 @@ potentials.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability
 scf.rks-provider,dft/external-cpu-xc-provider
 scf.uks-provider,dft/external-cpu-xc-provider
+potentials.aim,electrodes/aim-daim
