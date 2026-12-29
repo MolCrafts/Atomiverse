@@ -877,6 +877,41 @@ elements for \(d>0\) are
 \(R=(E_- + E_+)/2-\zeta Y/(2\rho)\).
 Both decay with separation even for very tight core functions.
 
+### Projected linear and bare kinetic terms
+
+For a full-rank Cartesian molecular reference without ghosts, use
+`pair_terms(auxiliary)` to include both projector corrections to the
+linear term. The following uses the water Frame above. All five
+properties are in Hartree.
+
+```python
+hf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200)
+hf.set_init_guess("hcore")
+hf.set_diis(8, 1)
+hf.set_convergence(1e-12, residual=1e-10)
+hf.calc_energy(frame)
+terms = atv.scf.F12Pairs(hf, 1.0).pair_terms("STO-3G")
+print(terms.yukawa, terms.kinetic, terms.orbital, terms.complement)
+print(terms.total)
+```
+
+The Cartesian auxiliary functions \(A\) are projected against **all**
+orbitals \(O\) using \(L=C C^T S_{OA}\), where \(C\) is the square RHF
+coefficient matrix. Diagonalizing \(S_{AA}-S_{AO}L\) and retaining
+eigenvalues above \(10^{-8}\) gives the complementary auxiliary basis
+(CABS) \((A-OL)U\lambda^{-1/2}\). An empty complement raises an error.
+
+Write \(v=1/r_{12}\) and
+\(D_{ijpq}=R_{\zeta,ipjq}(5v_{ipjq}-v_{jpiq})/(4\zeta)\).
+The orbital correction sums \(D\) over occupied \(i,j\) and all
+orbital \(p,q\). The complementary correction sums \(2D\) over
+occupied \(i,j,p\) and complementary \(q\), since either electron
+can occupy the complement. Only one auxiliary index is needed.
+The sum of both corrections, the bare Yukawa term and the bare kinetic
+term above gives `total`. It omits the remaining quadratic terms and
+conventional MP2. The packed transforms take quartic storage and up to
+fifth-order work in the combined basis size.
+
 For the fixed-amplitude convention see
 [the F12 formulation](https://doi.org/10.1002/jcc.21825) and
 [its implementation](https://doi.org/10.1063/1.4818753).

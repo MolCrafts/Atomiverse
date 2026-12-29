@@ -102,3 +102,37 @@ def test_run_rejects_stale_reference_after_failed_frame_borrow():
         hf.calc_energy(object())
     with pytest.raises(RuntimeError, match="completed"):
         obs.run()
+
+
+# PySCF 2.15.1, water() in Angstrom, Cartesian 6-31G RHF, hcore, DIIS(8,1),
+# conv_tol=1e-12, conv_tol_grad=1e-10, direct_scf_tol=1e-14. Project STO-3G
+# with mp2f12_slow.find_cabs (1e-8). int2e_yp_sph and int2e_stg_sph coincide
+# with Cartesian s/p. Contract Y, tau, -R_pq v_pq and both -R_lc v_lc terms
+# separately with the explicit energy_f12 amplitude tensor, in Hartree.
+@pytest.mark.parametrize(
+    "zeta,expected",
+    [
+        (0.5, [-33.28889639717748, 1.4473786623624796, 31.841805721790696, 0.1455337153384714]),
+        (1.0, [-11.554186704170123, 0.5950904178440448, 10.532449503208575, 0.15179191902969846]),
+    ],
+)
+def test_pair_terms_with_complementary_projection(zeta, expected):
+    hf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200)
+    hf.set_init_guess("hcore")
+    hf.set_diis(8, 1)
+    hf.set_convergence(1e-12, residual=1e-10)
+    hf.calc_energy(water())
+    terms = atv.scf.F12Pairs(hf, zeta).pair_terms("STO-3G")
+    np.testing.assert_allclose(
+        [terms.yukawa, terms.kinetic, terms.orbital, terms.complement, terms.total],
+        [*expected, sum(expected)],
+        atol=1e-9,
+        rtol=0,
+    )
+
+
+def test_pair_terms_rejects_empty_complement():
+    hf = atv.scf.RHF("6-31G")
+    hf.calc_energy(water())
+    with pytest.raises(ValueError, match="independent complement"):
+        atv.scf.F12Pairs(hf, 1.0).pair_terms("6-31G")

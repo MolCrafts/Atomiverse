@@ -16,7 +16,8 @@ namespace ATV::cpu::scf
 namespace internal
 {
 class ExactJK;
-/// @brief Transform independently packed bra and ket AO pairs with four coefficient blocks.
+/// @brief Transform packed (row, column) AO pairs. The column pair transforms first,
+/// so the output order is (first, second, left, right).
 xt::xtensor<double, 4> ao2mo_packed(const xt::xtensor<double, 2>& pairs, const xt::xtensor<double, 2>& left,
                                     const xt::xtensor<double, 2>& right, const xt::xtensor<double, 2>& first,
                                     const xt::xtensor<double, 2>& second);

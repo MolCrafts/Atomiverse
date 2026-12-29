@@ -302,7 +302,7 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
-ATV_CALL("f12-pairs", hydrogen_cluster, 24, {
+ATV_CALL("f12-pairs", hydrogen_cluster, 15, {
     RHF hf{BasisSet::Pople631G, 0, 1e-12, water_chain::kMaxIterations};
     hf.set_diis(8, 1);
     hf.set_init_guess(InitGuess::Hcore);

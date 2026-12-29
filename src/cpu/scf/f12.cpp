@@ -173,25 +173,22 @@ RealMatrix extended_orbitals(const ShellList& combined, const RealMatrix& mo)
     using xt::view, xt::range, xt::all, xt::linalg::dot;
     const auto n = mo.shape(0);
     const auto m = combined.shells.size();
-    const auto obs = range(0, n);
-    const auto aux = range(n, m);
     const auto overlap = internal::IntegralWorkspace::overlap(combined);
-    const RealMatrix cross = view(overlap, obs, aux);
+    const RealMatrix cross = view(overlap, range(0, n), range(n, m));
     const RealMatrix projection = dot(mo, dot(xt::transpose(mo), cross));
-    const RealMatrix gram = view(overlap, aux, aux) - dot(xt::transpose(cross), projection);
+    const RealMatrix gram = view(overlap, range(n, m), range(n, m)) - dot(xt::transpose(cross), projection);
     auto [w, u] = xt::linalg::eigh(gram);
     const auto drop = std::upper_bound(w.begin(), w.end(), 1e-8) - w.begin();
     if (drop == static_cast<std::ptrdiff_t>(w.size()))
         throw std::invalid_argument("F12Pairs: auxiliary basis has no independent complement");
     const auto cols = m - drop;
     RealMatrix full = xt::zeros<double>({m, cols});
-    view(full, obs, obs) = mo;
-    const auto keep = range(n, cols);
+    view(full, range(0, n), range(0, n)) = mo;
     RealMatrix c = view(u, all(), range(drop, w.size()));
     for (std::size_t j = 0; j < c.shape(1); ++j)
         view(c, all(), j) /= std::sqrt(w(j + drop));
-    view(full, aux, keep) = c;
-    view(full, obs, keep) = -dot(projection, c);
+    view(full, range(n, m), range(n, cols)) = c;
+    view(full, range(0, n), range(n, cols)) = -dot(projection, c);
     return full;
 }
 } // namespace
