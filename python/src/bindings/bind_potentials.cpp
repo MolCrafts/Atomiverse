@@ -1119,6 +1119,13 @@ void bind_potentials(nb::module_& m)
 
     using Samples = std::vector<std::vector<double>>;
     using Slopes = std::vector<std::optional<std::array<double, 2>>>;
+    nb::class_<cpu::DihedralCosineSquaredRestricted, cpu::Component>(
+        m, "DihedralCosineSquaredRestricted",
+        "Restricted torsion K(cos(phi)-cos(phi0))²/sin²(phi). Supply K in run energy units and phi0 in radians "
+        "per zero-based type. Planar torsions and undefined planes raise a run error.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
+        .def_prop_ro("K", &cpu::DihedralCosineSquaredRestricted::K)
+        .def_prop_ro("phi0", &cpu::DihedralCosineSquaredRestricted::phi0);
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "

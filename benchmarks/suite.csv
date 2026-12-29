@@ -223,6 +223,7 @@ path.neb-evaluators,optimization/ci-neb,Closed form,--size 23 --threads 1 --warm
 component.pair.gauss,force-fields/short-range-gaussian-wells,LAMMPS,--size 36 --steps 100 --threads 1
 vibration.phonon-supplied,dft/fd-phonons-ω-q,Closed form,--threads 1 --repeats 5
 md.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds,LAMMPS,--size 36 --threads 1
+md.dihedral-cosine-squared-restricted,force-fields/restricted-squared-cosine-torsion,LAMMPS,--size 36 --threads 1
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability,PySCF,--threads 1
 scf.rks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
 scf.rks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
