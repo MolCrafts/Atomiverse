@@ -2926,6 +2926,14 @@ before interpolation when projection is enabled. The raw path uses only the
 home cell.
 See the [worked examples](../tutorial/methods/response-phonons.md#crystal-phonons-in-python).
 
+For a weighted integration mesh, call
+`atv.vibration.phonon_thermodynamics(bands.frequencies_cm, bands.qfrac, weights, temperatures)`.
+It returns vibrational Helmholtz energy in eV/cell and constant-volume
+heat capacity in eV/(cell K), in the order of the temperatures in kelvin.
+For a freely translating crystal, use the keyword `gamma_tolerance_cm`
+to omit exactly three translations at each Γ. See the
+[weighted spring example](../tutorial/methods/response-phonons.md#harmonic-crystal-thermodynamics).
+
 ### Crystal phonons from a supplied Hessian
 
 Call `path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")`

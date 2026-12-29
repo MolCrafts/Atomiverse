@@ -190,6 +190,9 @@ With ``acoustic_sum_rule=True`` the driver projects translations out of
 the Cartesian matrix before mass weighting. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
+For a weighted mesh, pass its wavenumbers and q points to
+``phonon_thermodynamics`` with weights and temperatures in K to obtain
+harmonic Helmholtz energies and heat capacities per unit cell.
 
 With a full symmetric float64 Hessian in eV/Å², use
 ``path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")``.
@@ -207,6 +210,7 @@ from __future__ import annotations
 import numpy as np
 
 from atomiverse._binding import _cpp, backend_type, require_domain
+from atomiverse._phonon_thermodynamics import phonon_thermodynamics
 
 require_domain(__name__, "vib")
 
@@ -279,4 +283,5 @@ __all__ = [
     "PhononDispersionResult",
     "PhononResult",
     "ir_intensities",
+    "phonon_thermodynamics",
 ]

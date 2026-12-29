@@ -187,3 +187,4 @@ potentials.aim,electrodes/aim-daim
 md.pressure-series,observables/pressureseries-sllod-p
 potentials.pppm-absolute,force-fields/pppm-hockney-eastwood-ik
 scf.ghf-cfmm,hartree-fock/cfmm-j
+vib.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity

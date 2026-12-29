@@ -231,3 +231,4 @@ scf.uks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
 scf.uks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
 md.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,--size 36 --steps 100 --threads 1
 scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,--variant cfmm-631g --size 16 --threads 1 --param cache_mb=0
+vibration.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity,Closed-form harmonic oscillator,--threads 1
