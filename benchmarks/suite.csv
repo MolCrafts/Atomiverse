@@ -266,3 +266,5 @@ md.three-body-table,force-fields/tabulated-three-body-potentials,LAMMPS,--thread
 md.metad-multi,sampling/multi-cv-well-tempered-metad,Closed form,--variant two-distances --size 37 --steps 1001 --threads 1
 gpw.mp2,dft/periodic-ump2-multi-k-mp2,PySCF,--threads 1
 scf.uks-tddft,excited-states/full-lr-tddft-uks,PySCF,--variant pentadienyl --threads 1
+scf.krhf,hartree-fock/k-point-rhf,PySCF,
+scf.kuhf,hartree-fock/k-point-uhf,PySCF,

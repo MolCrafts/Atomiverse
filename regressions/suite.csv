@@ -245,3 +245,5 @@ potentials.three-body-table,force-fields/tabulated-three-body-potentials
 path.metad-multi,sampling/multi-cv-well-tempered-metad
 gpw.gpw-scs-mp2,dft/periodic-ri-mp2-scs-mp2-γ
 gpw.gpw-ump2,dft/periodic-ump2-multi-k-mp2
+scf.krhf,hartree-fock/k-point-rhf
+scf.kuhf,hartree-fock/k-point-uhf

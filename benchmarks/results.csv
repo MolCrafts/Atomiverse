@@ -269,3 +269,5 @@ md.config-temperature-equilibrium,cpu,"46,656 Born atoms, density 0.8, 100 Verle
 md.three-body-table,cpu,"50653 atoms, binary liquid, 16 radial knots, 5.5 A cutoff",1,AMD EPYC 9655 96-Core Processor,0.136388,LAMMPS 22 Jul 2025 Update 4,0.332138,2.44,6a39a9a92,2026-12-29
 gpw.mp2,cpu,"12 H, PBE, 3 k points, 6 occupied and 18 virtual per k",1,AMD EPYC 9655 96-Core Processor,9.05177,PySCF 2.15.1,48.3078,5.34,235d33941,2026-12-29
 scf.uks-tddft,cpu,"C5H7 doublet, 12 atoms, STO-3G LSDA 99x770, three roots",1,AMD EPYC 9655 96-Core Processor,14.7614,PySCF 2.15.1,70.5901,4.78,24461e40f,2026-12-29
+scf.krhf,cpu,"2 distorted H2O (6 atoms) STO-3G, shifted 2x1x1, 35x35x75, spin 0",1,AMD EPYC 9655 96-Core Processor,7.62909,PySCF 2.15.1,60.313,7.91,2f408ff7a,2026-12-29
+scf.kuhf,cpu,"2 OH radicals (4 atoms) STO-3G, shifted 2x1x1, 35x35x75, spin 4",1,AMD EPYC 9655 96-Core Processor,4.9199,PySCF 2.15.1,73.3057,14.90,2f408ff7a,2026-12-29
