@@ -1,6 +1,6 @@
 /// @file tests/cpu/scf/test_post_hf.cpp
 /// @brief Unit tests of the post-Hartree–Fock products of cpu/scf/post_hf.h:
-///        `MP2`, `CASSCF`, `CCSD` and `CC2`.
+///        `MP2`, `FCI`, `CASCI`, `CASSCF`, `CCSD` and `CC2`.
 ///
 /// Driver shape and argument handling only: what the constructors store and
 /// reject, the plan each
@@ -51,6 +51,28 @@ TEST(MP2, RunPropagatesRefusalOfReferenceRun)
     cpu::scf::MP2<cpu::scf::RHF> mp2(method);
     cpu::Frame frame;
     EXPECT_THROW(mp2.calc_energy(frame), std::logic_error);
+}
+
+TEST(FCI, SetNStatesValidatesBeforeChangingCount)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::scf::FCI ci{rhf};
+    EXPECT_EQ(ci.n_states(), 1);
+    ci.set_n_states(3);
+    EXPECT_THROW(ci.set_n_states(0), std::invalid_argument);
+    EXPECT_THROW(ci.set_n_states(2001), std::invalid_argument);
+    EXPECT_EQ(ci.n_states(), 3);
+}
+
+TEST(CASCI, SetNStatesValidatesBeforeChangingCount)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::scf::CASCI ci{rhf};
+    EXPECT_EQ(ci.n_states(), 1);
+    ci.set_n_states(3);
+    EXPECT_THROW(ci.set_n_states(0), std::invalid_argument);
+    EXPECT_THROW(ci.set_n_states(2001), std::invalid_argument);
+    EXPECT_EQ(ci.n_states(), 3);
 }
 
 // ── CASSCF ────────────────────────────────────────────────────────────────
@@ -175,6 +197,21 @@ TEST(CCSD, SetFrozenRejectsNegativeCounts)
     ccsd.set_frozen(1);
     EXPECT_EQ(ccsd.frozen(), 1);
     EXPECT_THROW(ccsd.set_frozen(-1), std::invalid_argument);
+}
+
+TEST(CCSD, SetPnoThresholdRestrictsTheEvaluatorToEnergy)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    Ccsd cc{rhf};
+    EXPECT_FALSE(cc.pno_threshold());
+    EXPECT_THROW(cc.set_pno_threshold(-1.), std::invalid_argument);
+    cc.set_pno_threshold(0.);
+    EXPECT_FALSE(cc.provides_force());
+    cpu::Frame frame(2);
+    EXPECT_THROW(cc.calc_forces(frame), std::invalid_argument);
+    EXPECT_THROW(cc.eom_ee_ccsd(frame), std::invalid_argument);
+    cc.set_pno_threshold(std::nullopt);
+    EXPECT_TRUE(cc.provides_force());
 }
 
 TEST(CCSD, DefaultBudgetIsIterationCap)
