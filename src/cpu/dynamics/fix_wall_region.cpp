@@ -108,7 +108,7 @@ void FixWallRegion::apply(const LaunchContext& ctx)
             bad = std::min(bad, i);
             continue;
         }
-        if (masks && !(masks[i] & *group_mask_))
+        if (group_mask_ && !(masks[i] & *group_mask_))
             continue;
         const double r2 = norm_squared(radial(i));
         if (!std::isfinite(r2) ||
@@ -137,7 +137,7 @@ void FixWallRegion::apply(const LaunchContext& ctx)
 #pragma omp parallel for schedule(static) if (n >= 1024) reduction(+ : energy, rx, ry, rz, xx, yy, zz, xy, xz, yz)
     for (int i = 0; i < n; ++i)
     {
-        if (masks && !(masks[i] & *group_mask_))
+        if (group_mask_ && !(masks[i] & *group_mask_))
             continue;
         const auto q = radial(i);
         const double r2 = norm_squared(q);
