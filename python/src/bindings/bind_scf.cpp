@@ -1519,6 +1519,10 @@ void bind_scf(nb::module_& m)
         "Whether delta_scf also returns the excited-state Löwdin charge and spin "
         "(default False).");
     bind_single_point(uhf);
+    bind_rhf_polarizability(uhf, [](UHF& method, ATV::cpu::Frame& work) {
+        method.calc_energy(work);
+        return ATV::cpu::scf::Polarizability<UHF>{method}.run();
+    });
     bind_npa<ATV::cpu::scf::NPA>(uhf);
 
     using UHFTDA = ATV::cpu::scf::TDA<UHF>;

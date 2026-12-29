@@ -19,6 +19,7 @@ namespace ATV::cpu::scf
 {
 
 struct SCFInitialGuess;
+class UHF;
 
 /// @brief Nuclear Hessian beside a mean-field method. Not a member of it.
 ///
@@ -50,12 +51,13 @@ class Hessian
     Method* mf_ = nullptr;
 };
 
-/// @brief Static dipole polarizability of a converged closed-shell RHF.
+/// @brief Static dipole polarizability of a converged RHF or UHF reference.
 ///
-/// Mirrors a property object on the mean field, not `RHF` itself. Call
+/// For UHF use a stable, integer-occupation, all-electron vacuum reference
+/// with exact Coulomb and exchange and no applied field. Call
 /// `mf.calc_energy` first. `run` solves the three electric-field CPHF responses
 /// and returns α_ab = ∂μ_a/∂F_b [a.u.].
-/// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
+/// @tparam Method Concrete mean-field type. Instantiated for `RHF` and `UHF`.
 template <typename Method>
 class Polarizability
 {
@@ -72,6 +74,9 @@ class Polarizability
   private:
     Method* mf_ = nullptr;
 };
+
+template <>
+xt::xtensor<double, 2> Polarizability<UHF>::run() const;
 
 /// @brief Result of the Seeger-Pople stability analysis of a converged RHF
 ///        solution (Seeger & Pople, J. Chem. Phys. 66, 3045 (1977),
