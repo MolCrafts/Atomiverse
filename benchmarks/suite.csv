@@ -59,7 +59,6 @@ md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
-md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37
@@ -179,3 +178,4 @@ md.spring-tether,molecular-dynamics/fixed-point-center-of-mass-spring-tether,LAM
 scf.romp2,post-hf/romp2,PySCF,--size 29 --threads 1
 vibration.phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
 vibration.phonon-dispersion,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
+md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,--size 25 --param depth=5 --param beads=16 --threads 1 --warmup 3

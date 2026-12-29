@@ -496,6 +496,17 @@ def _enhanced_hex8(frame, want):
     frame["atoms"].insert("fz", np.zeros(3))
 
 
+def _rpmd(frame, want):
+    """Moving both beads together differentiates the mean physical energy."""
+    other = frame.copy()
+    other["atoms"]["x"][:] += 0.05
+    ring = atv.path.Rpmd(2, 120, 0.001, units="metal")
+    ring.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    ring.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
+    ring.initialize([frame.copy(), other])
+    ring.run(frame, 0)
+
+
 def _pw(frame, want):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 
@@ -627,6 +638,8 @@ METHODS = [
     Method("pair-table-spline", argon, classical(4.35, lambda: atv.potentials.pair.Table(
         [1, 4.35], [-0.179225, 0], [-0.02, -0.087], 17, fprime=(-0.02, -0.02), interpolation="spline",
     )), _CRYSTAL, _PAIRS),
+    Method("rpmd-triclinic", lambda: argon().strained([[0, 0.05, 0], [0, 0, 0], [0, 0, 0]]),
+           _rpmd, frozenset({FORCE}), (*_PAIRS, "ATV_BUILD_MD", "ATV_BUILD_PATH")),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
     Method("bond-squared-distance", chain, classical(None, lambda: atv.potentials.bond.SquaredDistance([0.0, 2.0], [0.0, 1.53])), _ISOLATED, (_FF,)),
     Method("rrho-springs", chain, classical(None, lambda: atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0])), _ISOLATED, (_FF,)),
