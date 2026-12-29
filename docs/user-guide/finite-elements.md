@@ -208,6 +208,77 @@ follows an exact vibration through the junction of a chain and a bar;
 [`13_continuum_3d.cpp`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/cpp/13_continuum_3d.cpp)
 strikes a crystal that stands on a block.
 
+### Hold the atoms fixed and equilibrate the solid
+
+Use `StaticContinuumTie` to find the displacement and the force on each
+prescribed atom in one static solve. This bar of length 2 Å has axial
+stiffness $EA=8$ eV/Å. A spring of stiffness 12 eV/Å² connects its tip to an
+atom 0.25 Å beyond it.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms, nodes, elements = molpy.Block(), molpy.Block(), molpy.Block()
+atoms["tag"] = np.array([17], dtype=np.int32)
+for axis, x in zip("xyz", (2.25, 0.0, 0.0), strict=True):
+    atoms[axis] = np.array([x])
+    nodes[axis] = np.array([0.0, 2.0 if axis == "x" else 0.0])
+nodes["ux"] = np.zeros(2)
+nodes["ux_load"] = np.zeros(2)
+nodes["ux_held"] = np.array([1, 0], dtype=np.int32)
+elements["nodes"] = np.array([[0, 1]], dtype=np.uint64)
+frame["atoms"], frame["nodes"], frame["elements"] = atoms, nodes, elements
+
+segment = fem.LinearSegment()
+atv.multiscale.add_ties(frame, segment, [17], [[2.0, 0.0, 0.0]])
+problem = fem.StaticProblem()
+problem.set_element(segment)
+problem.set_weak_form(fem.AxialBar(8.0))
+problem.set_linear_solver(fem.BandCholesky())
+tie = atv.multiscale.StaticContinuumTie(problem, stiffness=12.0)
+print(tie.calc_energy(frame))  # 0.09375 eV
+print(tie.calc_forces(frame))  # [[-0.75  0.  0.]] eV/Å
+print(frame["nodes"]["ux"])  # [0.  0.1875] Å
+```
+
+Each call solves afresh and writes all results. Use either call when you
+need both energy and forces. The method copies the configured problem,
+including its solver and residual tolerance. Use `AxialBar` along x or
+`Elasticity` in three dimensions, with the usual supports and all atoms
+on one rank. Supply one consistent unit system for mesh, loads and atoms.
+No velocity, mass or time step is needed.
+
+Let $N_t$ interpolate the reference nodes $X$ at attachment $t$.
+Choose the nearest image of $d_t=x_{i(t)}-N_t X$ and keep it fixed.
+With $g_t=d_t-N_t u$, the stored energy and potential are
+
+$$
+U=\tfrac12 u^T K u+\tfrac k2\sum_t |g_t|^2,
+\qquad \Pi=U-f^T u .
+$$
+
+Stationarity adds $k N_t^T N_t$ to the stiffness and $k N_t^T d_t$ to
+the load on each displacement axis. Held displacements move to the right
+hand side. A row with $m$ nonzero weights costs $O(m^2)$ per axis to
+assemble. All rows share one sparse solve. An image change at equilibrium
+raises an error. Keep the reference points fixed between calls and move
+the atoms to probe another configuration.
+
+- `frame.meta["stored_energy"]` holds $U$ and `frame.meta["energy"]` holds
+  $\Pi$, the return value of `calc_energy`.
+- `calc_forces` returns the atom forces in row order, also in `atoms.fx`,
+  `fy` and `fz`. Each tie contributes $-k g_t$ to its atom by tag and
+  $N_t^T k g_t$ to the node forces $q$ in `nodes.fx`, `fy` and `fz`.
+- `nodes.reaction_x`, `reaction_y` and `reaction_z` give the forces of the
+  supports on the mesh, $K u-f-q$. Free rows vanish to solver accuracy.
+  The transverse axes of a bar are rigid and their reactions equal $-q$.
+
 ### Use another solid solver
 
 Leave out `ElasticSolid`. A component of your own sets `ux`, `uy`, `uz` in the

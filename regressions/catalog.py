@@ -365,18 +365,36 @@ def _electrode_finite_field(frame, want):
     _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
 
 
-def _tied_atoms(frame, want):
+def _attach_bar(frame, load=0.0):
     """Springs from the atoms to points of a stretched bar along x."""
     nodes, elements = molpy.Block(), molpy.Block()
     for k, column in zip("xyz", np.transpose([[4.0, 5.0, 5.0], [8.0, 5.0, 5.0]]), strict=True):
         nodes.insert(k, column)
     nodes.insert("ux", np.array([0.2, 0.0]))
-    nodes.insert("ux_load", np.zeros(2))
+    nodes.insert("ux_load", np.array([load, 0.0]))
     nodes.insert("ux_held", np.array([0, 1], dtype=np.int32))
     elements.insert("nodes", np.array([[0, 1]], dtype=np.uint64))
     frame["nodes"], frame["elements"] = nodes, elements
     segment = atv.finite_element.LinearSegment()
     atv.multiscale.add_ties(frame, segment, [1, 2, 3], [[x, 5.0, 5.0] for x in (4.1, 6.0, 7.8)])
+    return segment
+
+
+def _continuum_static(frame, want):
+    fem = atv.finite_element
+    problem = fem.StaticProblem()
+    problem.set_element(_attach_bar(frame, load=0.5))
+    problem.set_weak_form(fem.AxialBar(8.0))
+    problem.set_linear_solver(fem.BandCholesky())
+    coupling = atv.multiscale.StaticContinuumTie(problem, 5.0)
+    if FORCE in want:
+        coupling.calc_forces(frame)
+    else:
+        coupling.calc_energy(frame)
+
+
+def _tied_atoms(frame, want):
+    segment = _attach_bar(frame)
     solid = atv.multiscale.ElasticSolid(1.5)
     solid.set_element(segment)
     solid.set_weak_form(atv.finite_element.AxialBar(8.0))
@@ -608,6 +626,7 @@ METHODS = [
         frame, atv.md.FixWallRegion((6, 5, 5), 2.5, "in", 1, 1.5),
         atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
+    Method("continuum-static", three_atoms, _continuum_static, frozenset({FORCE}), ("ATV_BUILD_FEM", "ATV_BUILD_MD")),
     Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
