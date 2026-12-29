@@ -143,3 +143,4 @@ gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction
 potentials.electrode-slab-hardness,electrodes/thomas-fermi-metallicity
 potentials.electrode-joint-slab,electrodes/dipole-electrode-joint-scf
 gpw.gpw-rpa,dft/periodic-drpa-urpa
+scf.rhf-minao,hartree-fock/hcore-minao-initial-guesses

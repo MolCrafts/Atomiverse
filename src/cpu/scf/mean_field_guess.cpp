@@ -177,8 +177,8 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
                                   static_cast<int>(guess->P_beta.shape()[1]) == n;
     const bool request_minao = init_guess_ == InitGuess::MINAO && !valid_guess_alpha;
     int missing_z = 0;
-    const bool want_minao =
-        request_minao && minao_supported(ints, &missing_z, (!is_hf_ || std::is_same_v<D, UHF>) && n_dropped_ == 0);
+    const bool allow_spherical = (!is_hf_ || std::is_same_v<D, RHF> || std::is_same_v<D, UHF>) && n_dropped_ == 0;
+    const bool want_minao = request_minao && minao_supported(ints, &missing_z, allow_spherical);
     RealMatrix P_minao;
     if (want_minao)
     {
@@ -235,8 +235,9 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
     }
     else if (want_minao && restricted_)
     {
-        P_alpha = P_minao;
-        P_beta = P_alpha;
+        P_alpha = std::move(P_minao);
+        if (!seed_only)
+            P_beta = P_alpha;
     }
     else if (want_minao)
     {
@@ -263,7 +264,7 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
         // that reached this branch because the pack was unsupported.
         const bool polarized_hcore = is_hf_ && n_alpha != n_beta && (init_guess_ == InitGuess::Hcore || request_minao);
         const bool skip_mixing = (!is_hf_ && n_alpha == n_beta) || spin_ == SpinType::RestrictedOpen || polarized_hcore;
-        if (n_alpha > 0 && n_beta > 0 && !skip_mixing)
+        if (n_alpha > 0 && n_beta > 0 && !skip_mixing && n_alpha < static_cast<int>(C0.shape(1)))
             apply_homo_lumo_mixing(C_alpha_init, n_alpha, n);
         P_alpha = density.step(C_alpha_init, n_alpha, n);
         P_beta = density.step(C0, n_beta, n);
