@@ -298,16 +298,13 @@ ATV_CALL("uks-tddft", oxygen, 2, {
     return TDDFT{ks}.solve(1).energy_ev.front();
 });
 // atv_perf run --case scf.cvs-ip-adc2x-cpu --size 20 --threads 1
-// 20 waters 4 Å apart, Cartesian STO-3G, RHF and two roots, 20 core orbitals.
-// AMD EPYC 9655, one thread, best of five after warm-up. Native 44.8185 s.
-// Alternating Python calls took 47.4463 s here and 67.5036 s with PySCF 2.15.1
-// (no properties, approximate transition moments, residual 1e-9 Ha).
+// 20 waters 4 Å apart, Cartesian STO-3G, RHF and three roots, 20 core orbitals.
 ATV_CALL("cvs-ip-adc2x", waters, 20, {
     RHF reference{BasisSet::STO3G, 0, 1e-11, 200};
     reference.set_convergence(1e-11, 1e-9);
     const auto hf = solved(std::move(reference), frame);
-    const auto roots = ADC{hf}.cvs_ip_adc2x(frame.nlocal() / 3, 2);
-    return roots.energy_ev.at(0) + roots.energy_ev.at(1);
+    const auto roots = ADC{hf}.cvs_ip_adc2x(frame.nlocal() / 3, 3);
+    return roots.energy_ev.at(0) + roots.energy_ev.at(1) + roots.energy_ev.at(2);
 });
 ATV_CALL("ea-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);

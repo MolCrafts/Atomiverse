@@ -313,6 +313,9 @@ action on amplitudes \(R\) is
 Set amplitudes without a core hole to zero and retain both orders of
 each mixed pair. Exchanging holes with \(P\) gives the metric \(2I-P\).
 Using its square root on the doubles gives a symmetric Davidson problem.
+The initial trial vectors are ranked by the diagonal of this symmetric
+matrix, including the first-order interactions. These terms can lower a
+satellite below a one-hole state even when the two states do not couple.
 The normalized right residual in the original coordinates is bounded by
 \(10^{-9}\) Ha. A failed solve raises an exception.
 

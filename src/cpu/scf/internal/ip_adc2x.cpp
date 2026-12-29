@@ -152,13 +152,29 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
     auto action = [this](const Vector& x) { return apply(x); };
     DavidsonBasis basis(action);
     const int limit = static_cast<int>(std::min<long long>(d, std::max({96LL, 8LL * count, 4LL * space_.core()})));
+    // A disconnected satellite cannot enter through a residual. Rank the
+    // trial coordinates by the full diagonal, leaving the bare gaps in apply.
+    Vector trial = diagonal_;
+    const int c = space_.core();
+    const int pairs = (d - c) / virtuals_;
+    for (int r = c; r < d; ++r)
+    {
+        const auto [a, j, k] = space_.unpack(r);
+        const int p = (r - c) % pairs;
+        const int ja = j * virtuals_ + a;
+        const int ka = k * virtuals_ + a;
+        // In S E S, the two orientations share a coordinate only for j == k.
+        const double exchange =
+            j == k ? exchange_(ja, ja) : alpha * alpha * exchange_(ja, ja) + beta * beta * exchange_(ka, ka);
+        trial[r] += holes_(p, p) + attraction_(ja, ja) + attraction_(ka, ka) + exchange;
+    }
     std::vector<int> order(d);
     std::iota(order.begin(), order.end(), 0);
-    std::ranges::sort(order, [&](int i, int j) { return diagonal_[i] < diagonal_[j]; });
+    std::ranges::sort(order, [&](int i, int j) { return trial[i] < trial[j]; });
     // Span the full space when the requested subspace already costs as much.
     // Otherwise seed extra low coordinates for satellites and tied roots.
-    int seeds = limit == d ? d : std::max(space_.core(), 2 * count + 4);
-    while (seeds < limit / 2 && diagonal_[order[seeds]] == diagonal_[order[seeds - 1]])
+    int seeds = limit == d ? d : std::max(c, 2 * count + 4);
+    while (seeds < limit / 2 && trial[order[seeds]] == trial[order[seeds - 1]])
         ++seeds;
     for (int k = 0; k < seeds; ++k)
     {
