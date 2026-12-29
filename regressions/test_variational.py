@@ -5,7 +5,7 @@ from itertools import pairwise
 import atomiverse as atv
 import numpy as np
 import pytest
-from catalog import needs
+from catalog import needs, paw_cutoff
 from systems import System, silicon_cell, water
 
 HARTREE = 27.211386245988
@@ -54,6 +54,7 @@ ROWS = [
     ("configurations", _configurations, "ATV_BUILD_HF"),
     ("spin", _spin, "ATV_BUILD_HF"),
     ("cutoff", _cutoff, "ATV_BUILD_PW"),
+    ("paw", paw_cutoff, "ATV_BUILD_PW"),
 ]
 
 

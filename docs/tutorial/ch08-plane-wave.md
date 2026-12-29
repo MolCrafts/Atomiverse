@@ -641,3 +641,63 @@ auto res = pw.last_result();            // Ry / Ha on the result object
 ## Questions for reflection
 
 Which approximation changes when only the k mesh is refined? Why can a large periodic box still differ from a genuinely isolated electrostatic calculation?
+
+## Projector augmented waves
+
+Use `PawPseudopotential` for a scalar PBE UPF version 2 file with a logarithmic
+radial mesh, full all-electron (AE) and pseudo (PS) partial waves, and
+angular-momentum-resolved augmentation functions. Supply a PAW dataset for
+each species. The following example runs from the repository root with the
+helium dataset generated from the atomic input embedded in its header.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix((np.eye(3) * (4.5 / 1.8897261245650618)).tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([2], dtype=np.uint32))
+frame["atoms"] = atoms
+he = atv.pw.PawPseudopotential("tests/data/pw/He.paw.UPF")
+pw = atv.pw.PW(potentials=[he], ecut_ry=64, ecutrho_ry=600, xc="PBE", rounded_pw92=True)
+pw.set_grid([40] * 3)
+pw.set_mixing(0.25, 8)
+pw.set_convergence(1e-8)
+pw.set_max_iter(250)
+result = pw.calc_energy(frame)
+assert result.converged
+print(result.energy_ha, result.paw_terms_ha, result.paw_residual)
+```
+
+The default fills each occupied band with two electrons. For a metal use
+`pw.set_smearing("fermi_dirac", width_ry=0.02)` and converge the number of
+empty bands with `pw.set_extra_bands(12)`. The reported energy then includes
+the entropy term. It excludes the frozen-core constant. The Frame receives
+the same energy in its run units. Check convergence with respect to both
+cutoffs and the FFT grid. The density cutoff must be at least four times
+the orbital cutoff and often needs to be much larger.
+
+Following Blöchl (Phys. Rev. B **50**, 17953, 1994) and Kresse and Joubert
+(Phys. Rev. B **59**, 1758, 1999), the orbitals are orthonormal in the
+overlap metric `I + B q B†`. The augmentation density and its potential
+projection use the same pair functions. The one-centre correction to the
+band expression subtracts the contraction of the on-site density with
+its potential to avoid double counting.
+
+`paw_terms_ha` lists the AE Hartree, negative PS Hartree, AE XC and negative
+PS XC energies in Hartree. Their sum is `paw_energy_ha`. Each entry of
+`paw_density` corresponds to one atom in Frame order. For a dataset with
+N projector components it holds N(N+1)/2 entries of the upper triangle
+in row order, with doubled off-diagonal entries. Shells follow file order
+and components follow m = 0, +1, −1, +2, −2, … (cosine then sine with the
+Condon–Shortley phase). `paw_residual` is the Euclidean norm of the unmixed
+change in these entries.
+
+Use restricted PBE without dispersion. Spin polarization, spin–orbit data,
+other occupations, mixed NC and PAW providers, forces, stress, phonons and
+frozen-Hamiltonian analyses are unsupported.

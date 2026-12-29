@@ -77,7 +77,15 @@ provider must match the atom's ``atomic_number``. Without this column, supply
 exactly one provider for each atomic number in the frame.
 Scalar XML UPFs support nonlinear core correction when core_correction is true
 and PP_NLCC supplies the radial core density. Positional UPF v1 cores, USPP,
-PAW and spin-orbit potentials are refused.
+PAW and spin-orbit potentials are refused by the NC provider.
+
+Use ``PawPseudopotential(path)`` for scalar PBE UPF v2 PAW datasets with
+resolved augmentation and full partial waves. Use PAW providers throughout
+the cell. Restricted ``calc_energy`` accepts fixed or Fermi-Dirac occupations
+without dispersion. On ``PWResult``, ``paw_terms_ha`` holds signed Hartree AE,
+Hartree PS, XC AE and XC PS terms. Their sum is ``paw_energy_ha``. Forces,
+stress and frozen-Hamiltonian analyses are unavailable for PAW.
+
 Gamma phonons also exclude NLCC. Use ``DfptPhonon().compute(pw, frame)``
 for signed frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
 Choose fixed occupations or restricted ``gaussian`` or ``methfessel_paxton``
