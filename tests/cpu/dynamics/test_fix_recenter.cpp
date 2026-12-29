@@ -39,6 +39,16 @@ TEST(FixRecenter, LaunchUsesTriclinicImagesAndChangesOnlyPositions)
     EXPECT_EQ(f.span(kAtom_fx)[1], 9);
 }
 
+TEST(FixRecenter, ConstructorKeepsAxisChoicesAndOnlyDistinctShiftBits)
+{
+    const FixRecenter::Target target{Axis::initial, Axis::disabled, 0.0};
+    const FixRecenter fix(target, 1, 2);
+    EXPECT_EQ(fix.target(), target);
+    EXPECT_EQ(fix.group_mask(), 1);
+    EXPECT_EQ(fix.shift_mask(), 2);
+    EXPECT_FALSE(FixRecenter(target, 1, 1).shift_mask());
+}
+
 TEST(FixRecenter, ConstructorRejectsInvalidTargetsAndMasks)
 {
     const auto inf = std::numeric_limits<double>::infinity();

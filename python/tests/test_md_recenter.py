@@ -88,6 +88,18 @@ def test_run_matches_each_step_by_tag(case):
     _check(frame, fix, _REFERENCE[case, -1])
 
 
+@pytest.mark.parametrize("measured, moved, expected", [(None, None, None), (1, None, None), (1, 1, None), (1, 2, 2)])
+def test_read_only_configuration(measured, moved, expected):
+    target = ("INIT", None, 0.0)
+    fix = atv.md.FixRecenter(target, group_mask=measured, shift_mask=moved)
+    assert fix.target == target
+    assert fix.group_mask == measured
+    assert fix.shift_mask == expected
+    for name in ("target", "group_mask", "shift_mask"):
+        with pytest.raises(AttributeError):
+            setattr(fix, name, getattr(fix, name))
+
+
 @pytest.mark.parametrize("target", [("init", 0, 1), (np.inf, 0, 1), (True, 0, 1)])
 def test_constructor_rejects_invalid_axis(target):
     with pytest.raises(ValueError, match="FixRecenter"):

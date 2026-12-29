@@ -1741,6 +1741,25 @@ void bind_md(nb::module_& m)
             [](Recenter* self, const std::array<nb::object, 3>& target, std::optional<int> group_mask,
                std::optional<int> shift_mask) { new (self) Recenter(recenter_target(target), group_mask, shift_mask); },
             nb::arg("target"), nb::arg("group_mask") = nb::none(), nb::arg("shift_mask") = nb::none())
+        .def_prop_ro(
+            "target",
+            [](const Recenter& fix) {
+                nb::list axes;
+                for (const auto& axis : fix.target())
+                {
+                    if (const auto* coordinate = std::get_if<double>(&axis))
+                        axes.append(*coordinate);
+                    else if (std::get<Recenter::Axis>(axis) == Recenter::Axis::initial)
+                        axes.append("INIT");
+                    else
+                        axes.append(nb::none());
+                }
+                return nb::tuple(axes);
+            },
+            "Requested x, y, z targets as run lengths, 'INIT' or None.")
+        .def_prop_ro("group_mask", &Recenter::group_mask, "Measured group bits, or None for all atoms.")
+        .def_prop_ro("shift_mask", &Recenter::shift_mask,
+                     "Translated group bits, or None if omitted or equal to group_mask.")
         .def_prop_ro("com", &Recenter::com, "Latest unwrapped center before translation in run length units.")
         .def_prop_ro("shift", &Recenter::shift, "Latest translation in run length units.")
         .def_prop_ro("distance", &Recenter::distance, "Euclidean length of the translation in run units.");

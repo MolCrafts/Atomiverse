@@ -12,6 +12,7 @@ md.force-field,molecular-dynamics/velocity-verlet
 md.langevin,molecular-dynamics/langevin-schneider-stoll
 md.multiple-steps,molecular-dynamics/rrespa-lammps-run_style-respa
 md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
+md.recenter,molecular-dynamics/recenter-an-unwrapped-center-of-mass-fixrecenter
 md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
 montecarlo.grand-canonical,sampling/gcmc-μvt

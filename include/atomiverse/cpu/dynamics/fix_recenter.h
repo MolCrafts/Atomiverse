@@ -33,6 +33,16 @@ class FixRecenter final : public Component
     explicit FixRecenter(Target target, std::optional<int> group_mask = std::nullopt,
                          std::optional<int> shift_mask = std::nullopt);
 
+    /// @brief Inspect the requested targets, including initial and disabled axes.
+    /// @return Cartesian targets [length] or axis choices in x, y, z order.
+    [[nodiscard]] const Target& target() const noexcept { return target_; }
+    /// @brief Inspect the group used to measure the center.
+    /// @return Membership bits, or nullopt for all atoms.
+    [[nodiscard]] std::optional<int> group_mask() const noexcept { return group_mask_; }
+    /// @brief Inspect the group translated after drift.
+    /// @return Membership bits, or nullopt when omitted or equal to group_mask().
+    [[nodiscard]] std::optional<int> shift_mask() const noexcept { return shift_mask_; }
+
     /// @brief Identify the component.
     /// @return Diagnostic name.
     [[nodiscard]] std::string name() const override { return "fix_recenter"; }

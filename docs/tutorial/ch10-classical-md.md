@@ -544,8 +544,14 @@ sim.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
 fix = atv.md.FixRecenter(("INIT", None, 4.0), group_mask=1, shift_mask=2)
 sim.set_observer(fix)
 sim.run(frame, 4)
+print(fix.target, fix.group_mask, fix.shift_mask)
 print(fix.com, fix.shift, fix.distance)
 ```
+
+The read-only `target` tuple keeps `"INIT"` and `None` even after a run.
+The read-only `group_mask` is `None` for all atoms. The read-only
+`shift_mask` is `None` when omitted or equal to `group_mask`, since both
+choices move the measured group.
 
 The center uses positive masses and positions $r_i + H n_i$, where the
 integer image counts `ix`, `iy`, `iz` identify the periodic copies. Supply
