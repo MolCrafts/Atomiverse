@@ -361,19 +361,27 @@ ATV_CALL("casci", waters, 8, {
     auto hf = rhf();
     return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
 });
-// atv_perf run --case scf.df-casci-cpu --size 36 --threads 1
-// 36 waters (108 atoms), STO-3G RI-JK RHF + CAS(4e,4o), one root, MINAO, 1e-12/1e-10.
-// AMD EPYC 9655, one thread, best of five. Native 42.121 s. Alternating Python calls
-// took 38.494 s for Atomiverse and 93.598 s for PySCF 2.15.1 DFCASCI.
-ATV_CALL("df-casci", waters, 16, {
-    auto hf = rhf();
-    hf.set_init_guess(InitGuess::MINAO);
-    hf.set_diis(8, 1);
-    hf.set_damping(0);
-    hf.set_convergence(1e-12, 1e-10);
-    hf.set_density_fitting(RI::JK);
-    return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
-});
+// Alternate five atv_perf run --case scf.df-casci-cpu --size 36 --threads 1 --repeats 1
+// calls with PySCF 2.15.1 DFCASCI. Each uses a fresh MINAO RHF, DIIS 8 from cycle 1,
+// no damping and one CAS(4e,4o) root. See results.csv for the paired native times.
+// Separate Python comparison on 36 waters (108 atoms), AMD EPYC 9655, one thread,
+// best of five alternating calls. Atomiverse 38.494 s, PySCF 2.15.1 93.598 s.
+ATV_CALL(
+    "df-casci", waters, 16,
+    {
+        auto hf = rhf();
+        hf.set_init_guess(InitGuess::MINAO);
+        hf.set_diis(8, 1);
+        hf.set_damping(0);
+        hf.set_convergence(1e-12, 1e-10);
+        hf.set_density_fitting(RI::JK);
+        return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
+    },
+    [](Session& session, int count, double value) {
+        if (count == 36)
+            session.check_oracle("total", value, -2698.624203989855, 1e-8, 0., "Ha",
+                                 "PySCF 2.15.1 STO-3G/def2-universal-jkfit RHF + DFCASCI(4e,4o), 1e-12/1e-10");
+    });
 ATV_CALL("casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive}.calc_energy(frame).e_casscf;

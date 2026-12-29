@@ -94,8 +94,7 @@ FCIResult CiDiagnostics::checked_fci_result(const char* label, int orbitals, lon
 
 namespace
 {
-internal::CasciIntegrals exact_casci(const internal::IntegralView& ints, const SlaterDeterminant& det,
-                                     const xt::xtensor<double, 2>& C, int ncore, int ncas,
+internal::CasciIntegrals exact_casci(const internal::IntegralView& ints, const RealMatrix& C, int ncore, int ncas,
                                      const internal::ExactJK* cached_jk)
 {
     if (ints.ERI.size() == 0 && (!cached_jk || !cached_jk->coulomb_cache_screening_bound()))
@@ -112,7 +111,7 @@ internal::CasciIntegrals exact_casci(const internal::IntegralView& ints, const S
     if (ncore > 0)
     {
         const int n = static_cast<int>(C.shape(0));
-        const auto density = linalg::build_density_matrix(det.coefficients(Spin::alpha), ncore, n);
+        const auto density = linalg::build_density_matrix(C, ncore, n);
         if (ints.ERI.size() == 0)
         {
             RealMatrix coulomb;
@@ -161,7 +160,7 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
                                     std::to_string(nelecas) + ")");
     }
 
-    const xt::xtensor<double, 2> C = det.coefficients(Spin::alpha);
+    const auto& C = det.coefficients(Spin::alpha);
     const int n_mo = static_cast<int>(C.shape(1));
     const int n_alpha = det.n_electrons(Spin::alpha);
     const int n_act_a = nelecas / 2;
@@ -188,7 +187,7 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
     const auto* fit = std::get_if<std::reference_wrapper<const RealMatrix>>(&source);
     const auto [e_core, h_eff, g_act] =
         fit ? internal::fitted_casci(ints, C, ncore, ncas, fit->get())
-            : exact_casci(ints, det, C, ncore, ncas, std::get<const internal::ExactJK*>(source));
+            : exact_casci(ints, C, ncore, ncas, std::get<const internal::ExactJK*>(source));
 
     internal::CiRoots roots;
     const double energy =
