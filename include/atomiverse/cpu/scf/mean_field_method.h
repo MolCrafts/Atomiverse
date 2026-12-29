@@ -1046,6 +1046,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     // The steps of drive_scf_core_, in the order in which it calls them.
 
+    /// @brief Run the cold-start prologue on a fresh method, isolated from solve history.
+    void cold_start_(const MeanFieldMethod& source, const Frame& frame, RealMatrix* overlap);
+
     /// @brief Seed-only runs: overlap and shells for a projected guess instead of all integrals.
     /// @return False when the full integrals are needed.
     bool prepare_projection_(const Frame& frame);

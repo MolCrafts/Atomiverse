@@ -1012,3 +1012,174 @@ def test_generalized_reptation_rejects_nonuniform_angle_annotations():
     driver.set_mover(GeneralizedReptationMove(1.0))
     with pytest.raises(ValueError, match="uniform topology annotations"):
         driver.run(frame, 1)
+
+
+def _interphase_frame(offsets):
+    # Axial two-bridge v1, d=1.5 with signs (+,-). H=L+z, T=R+2x+z.
+    path = np.array(
+        [
+            [0, 0, 1],
+            [0, 0, 0],
+            [5 / 12, 0.909059342886309, 0],
+            [13 / 12, 0.60349317721024, -0.679841800678349],
+            [1.5, 0, 0],
+            [3.5, 0, 1],
+        ]
+    )
+    frame = _linear_polymer_frame([path + np.array([8 + a, 8, 8]) for a in offsets])
+    atoms = frame["atoms"]
+    atoms.insert("group_mask", np.tile(np.array([0, 0, 1, 2, 0, 0], dtype=np.uint64), len(offsets)))
+    atoms.insert("tag", np.arange(1, len(offsets) * 6 + 1, dtype=np.int32))
+    frame["atoms"] = atoms
+    starts = np.array([6 * i + j for i in range(len(offsets)) for j in range(4)], dtype=np.uint32)
+    angles = molpy.Block()
+    for i, k in enumerate("ijk"):
+        angles.insert("atom" + k, starts + i)
+    angles.insert("type_id", np.zeros(len(starts), dtype=np.uint32))
+    frame["angles"] = angles
+    return frame
+
+
+def _interphase_terms(driver):
+    driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
+    driver.set_evaluator(atv.potentials.angle.Harmonic([1.0], [np.pi / 2]))
+
+
+def _check_interphase_state(frame, permutation, offsets, energy):
+    # Unit bonds and right angles fix x,y,t,z. Only the exit bend exerts
+    # a nonzero angular force. Differentiate (theta-pi/2)^2 analytically.
+    xyz = np.column_stack([frame["atoms"][k] for k in "xyz"])
+    forces = np.zeros_like(xyz)
+    bonds = set()
+    angles = set()
+    expected = 0.0
+    for i, j in enumerate(permutation):
+        ids = [6 * i, 6 * i + 1, 6 * i + 2, 6 * j + 3, 6 * j + 4, 6 * j + 5]
+        d = 1.5 + offsets[j] - offsets[i]
+        x = (d * d - 1) / (2 * d)
+        y = np.copysign(np.sqrt(1 - x * x), xyz[ids[2], 1] - 8)
+        t = (1 - x * (d - x)) / y
+        z = np.copysign(np.sqrt(2 - (d - x) ** 2 - t * t), xyz[ids[3], 2] - 8)
+        assert z <= 2 * x
+        path = np.array([[0, 0, 1], [0, 0, 0], [x, y, 0], [d - x, t, z], [d, 0, 0], [d + 2, 0, 1]])
+        np.testing.assert_allclose(xyz[ids], path + np.array([8 + offsets[i], 8, 8]), rtol=1e-8, atol=0)
+        for k, delta in enumerate(np.diff(path, axis=0)):
+            bonds.add(frozenset(ids[k : k + 2]))
+            forces[ids[k]] += delta
+            forces[ids[k + 1]] -= delta
+        for k in range(1, 5):
+            angles.add((ids[k], frozenset([ids[k - 1], ids[k + 1]])))
+        u, v = path[3] - path[4], np.array([2, 0, 1]) / np.sqrt(5.0)
+        c = (z - 2 * x) / np.sqrt(5.0)
+        bend = np.arccos(c) - np.pi / 2
+        expected += 4.5 + bend**2
+        g = 2 * bend / np.sqrt(1 - c * c)
+        fq, ft = g * (v - c * u), g * (u - c * v) / np.sqrt(5.0)
+        forces[ids[3]] += fq
+        forces[ids[5]] += ft
+        forces[ids[4]] -= fq + ft
+    edges = frame["bonds"]
+    assert {frozenset(edge) for edge in zip(edges["atomi"], edges["atomj"], strict=True)} == bonds
+    bends = frame["angles"]
+    assert {
+        (b, frozenset((a, c))) for a, b, c in zip(bends["atomi"], bends["atomj"], bends["atomk"], strict=True)
+    } == angles
+    assert energy == pytest.approx(expected, rel=1e-8, abs=0)
+    driver = atv.Evaluate(units="lj")
+    _interphase_terms(driver)
+    driver.run(frame)
+    actual = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])
+    assert frame.meta["energy"] == pytest.approx(expected, rel=1e-8, abs=0)
+    np.testing.assert_allclose(actual[forces != 0], forces[forces != 0], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(actual[forces == 0], 0, rtol=0, atol=1e-10)
+
+
+def test_interchain_bridge_read_only_parameters():
+    # The cosine rounds to one at this angle. Preserve the supplied radians.
+    move = atv.montecarlo.InterchainBridgeMove(0.5, min_exit_angle=1e-9)
+    assert move.search_radius == 0.5
+    assert move.min_exit_angle == 1e-9
+    assert atv.montecarlo.InterchainBridgeMove(0.5).min_exit_angle == 0.0
+    with pytest.raises(AttributeError):
+        move.search_radius = 1.0
+    with pytest.raises(AttributeError):
+        move.min_exit_angle = 0.0
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_interchain_bridge_proposal_and_harmonic_gradient(n):
+    # Axial two-bridge v1, beta=1. D=d^2*y^2*abs(z). A third marked
+    # path at 0.45 loses its feasible partner on exchanging the first two.
+    offsets = [0, -0.3, 0.45][:n]
+    accepted = rejected = 0
+    for seed in range(16):
+        frame = _interphase_frame(offsets)
+        mc = atv.montecarlo.MC(1.0, seed, units="lj")
+        _interphase_terms(mc)
+        mc.set_neighbor(atv.neighbor.NeighborList(0.5, 0.1))
+        move = atv.montecarlo.InterchainBridgeMove(0.5, np.pi / 2)
+        mc.set_mover(move)
+        mc.run(frame, 1)
+        p = move.last_proposal
+        if n == 3 and (p is None or list(p["tags"]) != [2, 8]):
+            continue
+        assert list(p["tags"]) == [2, 8]
+        assert list(p["pairs"]) == [n - 1, 1]
+        assert list(p["forward"]) == [2, 4]
+        assert list(p["reverse"]) == [4, 4]
+        np.testing.assert_allclose(p["old_determinants"], [1.2640808481363048] * 2, rtol=1e-10, atol=0)
+        np.testing.assert_allclose(p["new_determinants"], [0.738207667259017, 1.3989307917120133], rtol=1e-10, atol=0)
+        assert p["log_ratio"] == pytest.approx(-0.25663479155288466 if n == 2 else 0.43651238900706063, abs=1e-10)
+        perm = list(range(n))
+        if mc.accepts():
+            accepted += 1
+            perm[:2] = [1, 0]
+        else:
+            rejected += 1
+        _check_interphase_state(frame, perm, offsets, mc.current_energy())
+    assert accepted > 0
+    if n == 2:
+        assert rejected > 0
+
+
+def test_interchain_reverse_count_keeps_disjoint_pair():
+    # Two independent copies of the axial two-bridge construction. Both
+    # L pairs remain feasible after either exchange, with no cross edges.
+    frame = _interphase_frame([0, -0.3, 6, 5.7])
+    mc = atv.montecarlo.MC(1.0, 42, units="lj")
+    _interphase_terms(mc)
+    mc.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    move = atv.montecarlo.InterchainBridgeMove(0.5, np.pi / 2)
+    mc.set_mover(move)
+    mc.run(frame, 1)
+    assert list(move.last_proposal["pairs"]) == [2, 2]
+
+
+@pytest.mark.parametrize("reason", ["one-infeasible", "inverse", "cutoff"])
+def test_interchain_bridge_null_attempt(reason):
+    offsets = [0, -0.49 if reason == "one-infeasible" else -0.3]
+    frame = _interphase_frame(offsets)
+    atoms = frame["atoms"]
+    if reason == "one-infeasible":
+        # One cross has d=0.935<1. The other has scaled d=1.99/0.95.
+        for key in "xyz":
+            data = np.asarray(atoms[key]).copy()
+            data[6:] = data[7] + 0.95 * (data[6:] - data[7])
+            atoms.insert(key, data)
+    if reason == "inverse":
+        # Reflect the initial Q. Both crosses have valid roots but this
+        # exit angle (1.64 rad) is outside the reverse support.
+        z = atoms["z"].copy()
+        z[3] = 16 - z[3]
+        atoms.insert("z", z)
+    frame["atoms"] = atoms
+    before = {(name, key): frame[name][key].copy() for name in ("atoms", "bonds", "angles") for key in frame[name]}
+    mc = atv.montecarlo.MC(1.0, 7, units="lj")
+    _interphase_terms(mc)
+    mc.set_neighbor(atv.neighbor.NeighborList(0.5, 0.1))
+    move = atv.montecarlo.InterchainBridgeMove(0.25 if reason == "cutoff" else 0.5, 1.7 if reason == "inverse" else 0.0)
+    mc.set_mover(move)
+    mc.run(frame, 1)
+    assert mc.accepts() == 0 and move.last_proposal is None
+    for (name, key), arr in before.items():
+        np.testing.assert_array_equal(frame[name][key], arr)

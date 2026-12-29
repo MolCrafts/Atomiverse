@@ -571,6 +571,68 @@ floor still enters the energy.
 `signed_force` gives the actual force magnitude, positive in extension
 and negative in compression. All three use run energy per length.
 
+## Recenter a group after drift
+
+`FixRecenter` measures the unwrapped center of mass after the Verlet drift
+and translates positions before neighbor handling and force evaluation.
+Use a number in run length units for a fixed coordinate, `"INIT"` to keep
+the center measured before the first drift, or `None` to leave an axis free.
+This example keeps the first two atoms centered along x and shifts all
+three atoms together.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.99, 1.19, 2.53]))
+atoms.insert("ix", np.array([0, 1, 1], dtype=np.int32))
+atoms.insert("vx", np.array([4.0, -0.2, 0.1]))
+for axis in "yz":
+    atoms.insert(axis, np.full(3, 4.0))
+    atoms.insert("v" + axis, np.zeros(3))
+    atoms.insert("i" + axis, np.zeros(3, dtype=np.int32))
+atoms.insert("mass", np.array([1.0, 3.0, 1.0]))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("group_mask", np.array([3, 3, 2], dtype=np.uint64))
+frame["atoms"] = atoms
+
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.005))
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+sim.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+fix = atv.md.FixRecenter(("INIT", None, 4.0), group_mask=1, shift_mask=2)
+sim.set_observer(fix)
+sim.run(frame, 4)
+print(fix.target, fix.group_mask, fix.shift_mask)
+print(fix.com, fix.shift, fix.distance)
+```
+
+The read-only `target` tuple keeps `"INIT"` and `None` even after a run.
+The read-only `group_mask` is `None` for all atoms. The read-only
+`shift_mask` is `None` when omitted or equal to `group_mask`, since both
+choices move the measured group.
+
+The center uses positive masses and positions $r_i + H n_i$, where the
+integer image counts `ix`, `iy`, `iz` identify the periodic copies. Supply
+them when the measured group straddles a boundary. The read-only diagnostics
+give the latest center **before** translation, the applied vector and its
+length, all in run lengths. A zero-step run never translates atoms.
+Continued runs on the same unedited Frame retain the initial target.
+
+The default measurement includes all atoms. A positive mask selects atoms
+sharing any of its bits in `atoms.group_mask` (unsigned integers up to
+$2^{31}-1$). Membership follows tags. By default the measured atoms move.
+With an independent shift mask the measured center moves by the shift times
+the fraction of measured mass that also moves. Partial overlap can therefore
+change relative positions and the next forces. The translation itself leaves
+velocities, forces and image counts untouched. Use static groups and local
+Verlet integration. Fractional and lattice targets are unsupported.
+
 ## Pull a group with a moving spring
 
 `FixSMD` steers the unwrapped center of mass of atoms whose initial

@@ -2,13 +2,14 @@
 
 `StaticProblem` solves the static problem `K u = f` on a mesh: how a body
 deforms under a load, or how heat spreads through it. There is no time step and
-no driver loop. [`ElasticSolid`](#tie-atoms-to-a-moving-solid) moves an elastic
+no driver loop. [`ElasticModes`](#find-the-vibration-modes) computes natural
+frequencies and mode shapes. [`ElasticSolid`](#tie-atoms-to-a-moving-solid) moves an elastic
 mesh together with atoms. What is available on which backend is on the
 [roadmap page](../roadmap/finite-elements.md).
 
 ## Assemble a problem
 
-A problem has three parts. Each has its own setter and can be replaced without
+A static problem has three parts. Each has its own setter and can be replaced without
 touching the other two.
 
 | Setter | Part | Choices |
@@ -49,6 +50,10 @@ touching the other two.
 `run` writes the solution to the frame and returns the relative residual, which
 it computes itself. It throws when the residual exceeds the tolerance given to
 `StaticProblem`; the usual cause is a body that is still free to move.
+
+Linear tetrahedra can be too stiff in bending. Use quadratic elements or,
+for nearly incompressible materials, try the
+[nodal rule](#nearly-incompressible-linear-tetrahedra).
 
 ### Bending with eight nodes
 
@@ -93,6 +98,55 @@ on the same meshes.
 `BandCholesky` needs memory in proportion to the bandwidth, so number the nodes
 along the longest side of the body. `ConjugateGradient` needs memory for the
 nonzero entries only.
+
+## Nearly incompressible linear tetrahedra
+
+When Poisson's ratio approaches 0.5, the bulk modulus grows large. Penalizing
+every tetrahedron's change of volume separately can make a bent mesh much too
+stiff (volumetric locking). With `LinearTetrahedron`, select
+`VolumetricStrain.Nodal` to average volume change at shared vertices.
+
+```python
+import atomiverse as atv
+
+fe = atv.finite_element
+problem = fe.StaticProblem(tol=1e-10)
+problem.set_element(fe.LinearTetrahedron())
+material = fe.Elasticity(2.998, 0.499, volumetric_strain=fe.VolumetricStrain.Nodal)
+problem.set_weak_form(material)
+problem.set_linear_solver(fe.BandCholesky())
+print(material.bulk_modulus)  # 1499 / 3 in the units of Young's modulus
+```
+
+The default `VolumetricStrain.Element` integrates the entire elastic energy
+within each element. The nodal rule keeps the deviatoric strain local. For
+each vertex $p$ it averages the dilation $\theta_e=\nabla\cdot u_e$ of
+incident tetrahedra with weights $w_e=V_e/4$. The total strain energy is
+
+$$
+W_p=\sum_{e\ni p}w_e,\qquad
+\bar\theta_p=\frac{1}{W_p}\sum_{e\ni p} w_e\theta_e,\qquad
+U=\mu\sum_e V_e\,\mathrm{dev}\,\varepsilon_e:\mathrm{dev}\,\varepsilon_e
++\frac{B}{2}\sum_p W_p\bar\theta_p^2 .
+$$
+
+The bulk modulus is $B=E/[3(1-2\nu)]$. Computing it directly from Young's
+modulus and Poisson's ratio avoids cancellation in $\lambda+2\mu/3$ near
+$\nu=-1$. The nodal rule uses the small-strain average nodal pressure
+formulation of Bonet and Burton (1998). For affine displacements all dilations
+agree, so both rules give the same forces. Otherwise the bulk energy decreases
+by the weighted variance $B\sum_p\sum_{e\ni p}w_e(\theta_e-\bar\theta_p)^2/2$.
+Nodes on different elements sharing a vertex can now couple, increasing the
+matrix bandwidth. The rule requires a finite bulk modulus ($-1<\nu<0.5$)
+and only accepts four-node tetrahedra.
+
+Run [`python examples/python/tet4_bending.py`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/python/tet4_bending.py)
+from the repository root. The example builds the Frame and compares both
+rules on successive meshes at $\nu=0.499$. For curvature $\kappa=0.001$,
+the exact displacement $\kappa(-xy,(x^2-z^2)/2,yz)$ gives a tip displacement
+of $2\kappa$ and load work of $\mu\kappa^2/3$. The example checks both
+errors against 2% on the finest nodal mesh. A small linear solver residual
+alone gives no bound on the discretization error.
 
 ## The mesh is a Frame
 
@@ -247,6 +301,70 @@ Here $u_x=N_{xx}x/(Eh)$ and $u_z=M_{xx}x^2/(2D)$ with
 $D=Eh^3/[12(1-\nu^2)]$. Doubling the thickness halves the extension and
 reduces the deflection by a factor of eight. The discrete Kirchhoff triangle
 uses the [edge conditions of Batoz, Bathe and Ho (1980)](https://doi.org/10.1002/nme.1620151205).
+
+## Find the vibration modes
+
+Use `ElasticModes` to find the natural frequencies and displacement shapes
+of an undamped mesh. For a straight bar along x, pair `LinearSegment` with
+`AxialBar` and give mass per length in kg/m. For a solid, pair a volume
+element with `Elasticity` and give mass per volume in kg/m³.
+
+This bar has eight equal segments, one fixed end and a free tip.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+nodes = molpy.Block()
+nodes["x"] = 0.5 * np.arange(9)
+for key in ("y", "z", "ux", "ux_load"):
+    nodes[key] = np.zeros(9)
+nodes["ux_held"] = (np.arange(9) == 0).astype(np.int32)
+elements = molpy.Block()
+j = np.arange(8, dtype=np.uint64)
+elements["nodes"] = np.column_stack((j, j + 1))
+frame = molpy.Frame()
+frame["nodes"] = nodes
+frame["elements"] = elements
+
+problem = fem.ElasticModes(density=4.0)
+problem.set_element(fem.LinearSegment())
+problem.set_weak_form(fem.AxialBar(axial_stiffness=18.0))
+omega, modes = problem.run(frame)
+print(omega[0])  # about 0.831703 rad/s
+print(modes[0])  # nine displacements, starting with zero
+```
+
+A nonzero `X_held` fixes the increment of that component to zero. Leave at
+least one component free. The displacement and load columns are required
+but their values do not enter the linear vibration problem. The mesh stays
+unchanged. You can change the holds and call `run` again.
+
+For $f$ free components out of $D$ total, `omega` has shape `(f,)` and
+`modes` has shape `(f, D)`. Rows follow increasing angular frequency
+(rad/s in SI), including zero-frequency rigid motions. Each row lists the
+components of each node in order (`ux` for bars or `ux, uy, uz` for solids).
+The rows have unit modal mass and units of kg⁻¹ᐟ² in SI. Their signs
+are arbitrary and a repeated frequency can have different orthonormal bases.
+
+The solver assembles the full stiffness and lumped nodal masses before
+restricting to free components. Each component shares its node's mass.
+For the reduced matrices $K_f$ and $M_f$, it diagonalizes
+$A=M_f^{-1/2}K_f M_f^{-1/2}$. An orthonormal eigenvector $q$ gives
+$\phi_f=M_f^{-1/2}q$ with $K_f\phi_f=\omega^2 M_f\phi_f$.
+These are continuous-time frequencies of the discrete mesh.
+Squared frequencies within $8 f \epsilon \lVert A\rVert_\infty$ of zero
+are set to zero, where $\epsilon$ is double-precision machine epsilon.
+Larger negative values raise an error. The dense eigensolve takes
+$O(f^3)$ time and $O(f^2)$ workspace, plus $O(fD)$ storage for the result.
+
+With 32-bit LAPACK integers, the workspace length $1 + 6f + 2f^2$ limits
+the solve to **32,766 free displacement components**, even if more memory
+is available. Count one component per bar node or three per solid node,
+then subtract each held component. For example, a solid with 10,923 nodes
+and three held components has exactly 32,766 free components.
 
 ## Tie atoms to a moving solid
 

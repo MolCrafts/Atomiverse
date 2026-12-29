@@ -10,10 +10,12 @@
 /// **69**, 399 (1987).
 #pragma once
 
+#include <vector>
+
 namespace ATV::cpu::scf
 {
 
-/// @brief Closed-shell CASCI ground-state energy on an RHF reference.
+/// @brief Fixed-orbital CASCI energies and spin multiplicities on an RHF reference.
 struct CASCIResult
 {
     /// @brief Total CASCI energy E_CASCI [Hartree] (nuclear + core + active).
@@ -29,6 +31,10 @@ struct CASCIResult
     int ncore = 0;
     /// @brief Active energy e_casci minus nuclear repulsion and frozen-core energy [Hartree].
     double e_cas = 0.0;
+    /// @brief Lowest fixed-orbital total energies [Hartree], including the ground state.
+    std::vector<double> root_energies{};
+    /// @brief Spin multiplicities 2S+1 in root order (dimensionless).
+    std::vector<int> multiplicities{};
 };
 
 // Pack-based entry is private — see internal/casci_pack.h.

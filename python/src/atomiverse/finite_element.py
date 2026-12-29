@@ -1,4 +1,4 @@
-"""Static finite elements (mirrors the ``cpu/finite_element/`` backend dir).
+"""Static finite elements and elastic modes (mirrors the ``cpu/finite_element/`` backend dir).
 
 A ``StaticProblem`` solves ``K u = f`` on a mesh and is assembled from three
 parts, each replaceable on its own::
@@ -17,6 +17,10 @@ parts, each replaceable on its own::
                       ``EulerBernoulliBeam``, ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
+
+For free vibrations, set the element and elastic weak form on
+``ElasticModes(density)``. Its ``run(frame)`` returns angular frequencies and
+mass-normalized modes without changing the mesh. Held components are zero.
 
 The mesh is a ``molpy.Frame``
 -----------------------------
@@ -45,7 +49,12 @@ Every column of the chosen weak form is required. Any consistent unit system wor
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-For solid bending use quadratic elements or
+For nearly incompressible materials with ``LinearTetrahedron``, use
+``Elasticity(2.998, 0.499, volumetric_strain=VolumetricStrain.Nodal)``.
+This averages volume change at vertices and keeps shear local. The default
+``VolumetricStrain.Element`` integrates the full energy in each element.
+
+For solid bending, check mesh convergence and consider quadratic elements or
 ``LinearHexahedron(strain=HexahedronStrain.Enhanced)`` with ``Elasticity``.
 The default ``HexahedronStrain.Standard`` also supports conduction.
 
@@ -60,8 +69,9 @@ from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "fem")
 
-#: Joins the parts and solves — ``cpu::fem::StaticProblem``.
+#: Mesh problems.
 StaticProblem = _cpp.StaticProblem
+ElasticModes = _cpp.ElasticModes
 
 #: Elements — ``cpu::fem::Element``.
 LinearSegment = _cpp.LinearSegment
@@ -76,6 +86,7 @@ QuadraticHexahedron = _cpp.QuadraticHexahedron
 AxialBar = _cpp.AxialBar
 EulerBernoulliBeam = _cpp.EulerBernoulliBeam
 Elasticity = _cpp.Elasticity
+VolumetricStrain = _cpp.VolumetricStrain
 ThinShell = _cpp.ThinShell
 Conduction = _cpp.Conduction
 
@@ -88,6 +99,7 @@ __all__ = [
     "BandCholesky",
     "Conduction",
     "ConjugateGradient",
+    "ElasticModes",
     "Elasticity",
     "EulerBernoulliBeam",
     "HexahedronStrain",
@@ -99,4 +111,5 @@ __all__ = [
     "QuadraticTetrahedron",
     "StaticProblem",
     "ThinShell",
+    "VolumetricStrain",
 ]

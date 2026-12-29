@@ -266,3 +266,11 @@ TEST(PrunedFFT3D, C2rConsumeMatchesFullTransformOfWindowedModes)
     for (int i = 0; i < full.nr(); ++i)
         EXPECT_NEAR(actual.data()[i], expected.data()[i], 1e-11) << i;
 }
+
+TEST(Fft, BelowNyquistExcludesBothEdgesAndAliasedImages)
+{
+    EXPECT_TRUE(below_nyquist(-3, 2, -1, 8, 6, 4));
+    EXPECT_FALSE(below_nyquist(4, 0, 0, 8, 6, 4));
+    EXPECT_FALSE(below_nyquist(0, -3, 0, 8, 6, 4));
+    EXPECT_FALSE(below_nyquist(0, 0, 4, 8, 6, 4));
+}

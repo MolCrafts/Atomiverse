@@ -50,7 +50,7 @@ struct HessianHandle
     /// @brief Project and diagonalize supplied curvature without building the force plan.
     /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
     /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
-    /// @return Modes and signed frequencies with zero thermochemistry fields.
+    /// @return Modes and signed frequencies with zero energy and entropy fields.
     cpu::vib::HessianResult run_from_cartesian(const nb::object& frame_obj, const CartesianInput& input)
     {
         auto fref = borrow_molpy_frame(frame_obj);
