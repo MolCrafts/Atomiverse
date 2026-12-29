@@ -6,9 +6,11 @@ import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-from _domains import needs
+from _domains import skip_module_unless
+from atomiverse._binding import _cpp
 
-pytestmark = needs("ATV_BUILD_HF")
+skip_module_unless("ATV_BUILD_HF", "ATV_BUILD_POTENTIALS")
+pytestmark = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 
 def embedding_frame(**changes):
