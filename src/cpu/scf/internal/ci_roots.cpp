@@ -214,7 +214,7 @@ void resolve_spin(Spectrum& roots, std::vector<double>& spin, int d)
                 while (last < k && std::round(rotation.values[last]) == std::round(rotation.values[first]))
                     ++last;
                 const int width = last - first;
-                auto* u = rotation.vectors.data() + first * k;
+                auto* u = rotation.vectors.data() + first * size;
                 for (int j = 0; j < width; ++j)
                 {
                     for (int i = 0; i < k; ++i)
@@ -243,7 +243,7 @@ void resolve_spin(Spectrum& roots, std::vector<double>& spin, int d)
             // The original eigenvalues are already sorted. Match the spin
             // columns to them without rounding the energies a second time.
             for (int j = 0; j < k; ++j)
-                std::copy_n(rotation.vectors.data() + order[j] * k, k, projected.data() + j * k);
+                std::copy_n(rotation.vectors.data() + order[j] * size, k, projected.data() + j * size);
             std::ranges::copy(projected, rotation.vectors.begin());
         }
         std::vector<double> rotated(size * d);
