@@ -4404,13 +4404,14 @@ reciprocal. Each internal mode uses twice its free frequency, even in a
 trap. Every timestep applies independent Gaussian velocity updates before
 and after the exact rotation. A free centroid diffuses, so its position
 has no stationary distribution. Reuse the driver and unchanged Frame to
-preserve the modes and random streams. Local PILE supports free and
-harmonically trapped modes only and excludes custom bead programs.
+preserve the modes and random streams. This equal-mass `Pimd` mode
+handles free particles and harmonic traps. For interactions, use `Rpmd` below.
 
 ### Physical-mass ring-polymer dynamics
 
-Use `Pimd(mode="rpmd")` for a deterministic microcanonical trajectory. Temperature sets
-the cyclic spring frequency. It does not resample the velocities.
+By default, `atv.path.Rpmd` and `atv.path.Pimd(mode="rpmd")` generate
+microcanonical trajectories. Temperature sets the cyclic spring frequency.
+Enable local PILE for canonical sampling with interactions.
 The following two beads start on opposite sides of their centroid.
 
 ```python
@@ -4460,7 +4461,7 @@ per bead, `ring.set_evaluator([AM1() for _ in range(n_beads)])`. A Python
 function is an evaluator too: it fills `meta["energy"]` and the columns `fx`,
 `fy`, `fz` of the Frame it receives. The kicks around the exact rotation of the
 free ring make the propagation second order. Reduce `dt` to control energy
-drift. Constraints and thermostats are outside this method.
+drift in microcanonical runs. Constraints are unsupported.
 
 The `Rpmd` driver can evaluate the slow terms on M projected copies of P
 beads. Choose an odd positive M below P
@@ -4471,33 +4472,64 @@ Mount the slow terms with `set_slow_evaluator`, and with `set_slow_neighbor` if
 they need a list, before running, without a trap. Terms from `set_evaluator` still
 act on every physical bead.
 
+#### Sampling an interacting ring with local PILE
+
+This example splits a harmonic bond between a fast term on eight physical
+beads and a slow term on three projected copies. The atoms have different
+masses. Only the slow force evaluation uses the smaller ring.
+
 ```python
 import atomiverse as atv
 import molpy
 import numpy as np
-
-from atomiverse.path import Rpmd
 
 f = molpy.Frame()
 f.meta["units_style"] = "lj"
 atoms = molpy.Block()
 for key in ("x", "y", "z", "vx", "vy", "vz"):
     atoms.insert(key, np.array([0.0, 1.0 if key == "x" else 0.0]))
-atoms.insert("mass", np.ones(2))
+atoms.insert("mass", np.array([1.0, 2.0]))
 atoms.insert("tag", np.array([1, 2], np.int32))
 f["atoms"] = atoms
 bonds = molpy.Block()
-for key, value in zip(("atomi", "atomj", "type_id"), (0, 1, 0)):
+for key, value in zip(("atomi", "atomj", "type_id"), (0, 1, 0), strict=True):
     bonds.insert(key, np.array([value], np.uint32))
 f["bonds"] = bonds
-ring = Rpmd(8, 0.7, 0.001, units="lj")
+
+ring = atv.path.Rpmd(8, 0.7, 0.001, units="lj")
+ring.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.9]))
 ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.9]), contracted_beads=3)
+ring.set_local_pile(tau_centroid=0.04, seed=41)
+ring.run(f, 0)
 ring.run(f, 10)
-print(ring.potential, ring.bead(0)["atoms"]["fx"])
+ring.run(f, 10)
+print(ring.steps, ring.potential, ring.bead(0)["atoms"]["fx"])
 ```
 
-`run(frame, n_blocks)` advances `n_blocks * steps_per_block` steps (default
-10 per block). The direct `Rpmd` entry point takes individual steps.
+Set a finite positive `tau_centroid` in the units of `dt` (reduced time
+for `lj`, ps for `metal`). Supply a fast evaluator, a slow evaluator or
+both and leave `k_external` at zero. The seed defaults to 1. Read the
+settings through `ring.tau_centroid` and `ring.pile_seed`. Both are
+`None` when the thermostat is off. The first run locks the settings,
+even at zero steps. It consumes no random draws at zero steps. Continuing
+on the same unchanged Frame preserves the noise streams and cached forces.
+
+The target weight is $\exp[-H/(P k_B T)]$ for the extensive ring
+Hamiltonian $H$. Independent Langevin half-steps bracket the two force
+kicks and the exact free rotation. They act on all $P$ modes with
+centroid friction $1/\tau$ and internal frictions $2\omega_j$.
+Each atom's bead-averaged velocity has equilibrium variance
+$k_B T/M_i$ per component, where $M_i$ includes the kinetic-energy unit
+conversion. The bath exchanges energy with the ring and changes time
+correlations. Use these trajectories for equilibrium sampling.
+See [Ceriotti et al., equations 26–36](https://doi.org/10.1063/1.3489925).
+
+`Rpmd.run(frame, steps)` takes individual steps. With `Pimd(mode="rpmd")`,
+the same setter applies and `run(frame, n_blocks)` advances
+`n_blocks * steps_per_block` steps (default 10 per block).
+
+#### Periodic rings
+
 For periodic rings, use an orthorhombic box, unique
 atom tags and all three velocities. Free rings wrap only along periodic axes. Either provide integer
 `ix`, `iy`, `iz` on every bead or omit all three everywhere. Explicit images

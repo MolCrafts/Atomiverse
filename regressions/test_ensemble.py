@@ -204,6 +204,26 @@ def _ring_polymer():
         yield polymer.radius_of_gyration_sq() / exact
 
 
+def _rpmd_pile():
+    """Each pair's centroid COM kinetic energy divided by 3 k_B T / 2 follows chi-square(3) / 3."""
+    count = 32
+    xyz = np.tile([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], (count, 1))
+    frame = System(
+        np.tile([1, 8], count), xyz, units="lj", topology={"bonds": np.arange(2 * count).reshape(count, 2)}
+    ).frame()
+    mass = np.array(frame["atoms"]["mass"]).reshape(count, 2)
+    ring = atv.path.Rpmd(RING, 1.0, 0.005, units="lj")
+    ring.set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
+    ring.set_slow_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]), 1)
+    ring.set_local_pile(0.02, seed=41)
+    ring.run(frame, 100)
+    while True:
+        ring.run(frame, 20)
+        v = np.stack([frame["atoms"]["v" + axis] for axis in "xyz"]).reshape(3, count, 2)
+        momentum = (v * mass).sum(axis=2)
+        yield from (momentum**2).sum(axis=0) / (3 * mass.sum(axis=1))
+
+
 STIFFNESS = 5.0
 _STRETCH = np.linspace(-1, 5, 60001)
 _WEIGHT = (1 + _STRETCH) ** 2 * np.exp(-STIFFNESS * _STRETCH**2)
@@ -264,6 +284,7 @@ ROWS = [
     Sampler("brownian", _diffusion, 1.5, 1.5, (_MD,)),
     Sampler("barostat", _barostat, 32.0, 32.0, (_MD,), 100),
     Sampler("ring-polymer", _ring_polymer, 1.0, 2 / 3 / 16 * (_MODES**2).sum() / _MODES.sum() ** 2, (_MD, _PATH)),
+    Sampler("rpmd-pile", _rpmd_pile, 1.0, 2 / 3, (_MD, _PATH), 320),
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),

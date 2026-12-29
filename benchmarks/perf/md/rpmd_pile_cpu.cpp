@@ -1,4 +1,9 @@
 /// @brief Physical-mass LJ ring with local PILE and contracted slow forces.
+// atv_perf run --case md.rpmd-pile-cpu --size 37 --steps 100 --threads 8
+// AMD EPYC 9655, load 159-163, 8 active threads, 50,653 atoms per bead.
+// One warm-up, best of five 100-step runs: native 2.582 s, Python Rpmd.run
+// 2.981 s (same lattice and velocity law, NumPy default_rng seed 20261029).
+// Closed form, Ceriotti et al., JCP 133, 124104 (2010), no reference runtime.
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/rpmd.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"

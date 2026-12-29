@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include <gtest/gtest.h>
+#include <limits>
 #include <numbers>
 
 #include "../../support/model_surfaces.h"
@@ -182,4 +183,39 @@ TEST(Rpmd, RunAfterFailedEvaluationThrows)
     EXPECT_THROW(ring.run(f, 1), std::domain_error);
     EXPECT_EQ(ring.steps(), 1);
     EXPECT_THROW(ring.run(f, 1), std::logic_error);
+}
+
+TEST(Rpmd, SetLocalPileValidatesSettingsAndLocksAtZeroSteps)
+{
+    Rpmd ring(4, .8, .002);
+    EXPECT_FALSE(ring.tau_centroid());
+    EXPECT_FALSE(ring.pile_seed());
+    for (double tau : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(ring.set_local_pile(tau), std::invalid_argument);
+    EXPECT_THROW(Rpmd(4, .8, .002, 1.).set_local_pile(.04), std::invalid_argument);
+    ring.set_local_pile(.04);
+    EXPECT_EQ(ring.pile_seed(), 1U);
+    ring.set_local_pile(.02, 41);
+    EXPECT_EQ(ring.tau_centroid(), .02);
+    EXPECT_EQ(ring.pile_seed(), 41U);
+    auto frame = spread_beads().front();
+    EXPECT_THROW(ring.run(frame, 0), std::invalid_argument);
+    ring.set_evaluator(trap());
+    ring.run(frame, 0);
+    EXPECT_THROW(ring.set_local_pile(.02, 42), std::logic_error);
+}
+
+TEST(Rpmd, RunPlacesFirstPileDrawBeforeThePositionDrift)
+{
+    // Ceriotti et al., JCP 133, 124104 (2010), Eqs. 26-36. For a uniform
+    // start the centroid drifts with the first OU draw plus a half-kick.
+    // Seed 41, first Box-Muller draw of the centroid stream.
+    auto frame = spread_beads().front();
+    Rpmd ring(2, .8, .002);
+    ring.set_evaluator(trap());
+    ring.set_local_pile(.04, 41);
+    ring.run(frame, 1);
+    constexpr double xi = -.0805890976061832;
+    const double drift = std::sqrt(.8 * -std::expm1(-.002 / .04)) * xi - .001 * 2 * .3;
+    EXPECT_NEAR(frame.span(ATV::kAtom_x)[0], .3 + .002 * drift, 1e-12);
 }
