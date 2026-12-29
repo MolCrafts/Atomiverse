@@ -16,7 +16,7 @@ export ATV_MOLPY_PATH="$PWD/../molpy"          # checkout of MolCrafts/molpy, th
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLA_VENDOR=OpenBLAS \
       -DATV_BUILD_TESTS=ON -DATV_BUILD_HF=ON -DATV_BUILD_PW=ON
 cmake --build build --target atv_tests
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --no-tests=error --output-on-failure
 ```
 
 - The molpy bridge (`molcxx/`) and the molpy wheel (`molpy/`) must come from the same
@@ -28,6 +28,13 @@ ctest --test-dir build --output-on-failure
   an RTX 5090; the default is `90;120`.
 - Copying sources into a build tree that is used again must not keep older timestamps:
   the changed files would not be compiled.
+
+For batch builds, run `cpu_job.sh` or `gpu_job.sh` from
+`.agents/skills/atomiverse-cluster/scripts/` in the same checkout as their shared
+`run_job.sh`. Submit from the repository root. Put site-specific settings in a
+file outside the checkout and pass its path in `ATV_ENV_FILE`. The
+[cluster guide](https://github.com/MolCrafts/Atomiverse/blob/dev/.agents/skills/atomiverse-cluster/SKILL.md)
+explains how to select CPU, CUDA and MPI tests.
 
 ### Build options
 
