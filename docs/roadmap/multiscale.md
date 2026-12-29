@@ -24,10 +24,11 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build and Python `scf.CPCM` for molecular RHF energies. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/solvation/cpcm.py) |
+| C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build and Python `scf.CPCM` for molecular RHF energies. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/solvation/cpcm.py) WithSolvent continuum energies, including molecular RHF CPCM and UHF UHFCPCM in Python [evidence](../../python/tests/test_scf.py) |
 | C-PCM free-energy forces | ✓ | ○ | |
 | OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). CPU Python `Evaluate` also preserves shuffled molpy rows across repeated calls. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/gb_obc2) Single-device CUDA Python `Evaluate` also matches the pins after repeated calls with shuffled rows. |
 | OBC-I generalized Born with ACE | ✓ | ✓ | Single-rank zero-salt `GbObc1` through Python `Evaluate`, checked against OpenMM Reference with and without cutoffs, including periodic images. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/gb_obc1) Single-device CUDA Python `Evaluate` also matches the pins after repeated calls with shuffled rows. |
+| GBn2 generalized Born with ACE | ✓ | ○ | [evidence](../../python/tests/test_gb_n2.py) |
 | GBn generalized Born with ACE | ✓ | ○ | Single-rank zero-salt GbN through Python Evaluate with a covering half list. OpenMM Reference energies and forces for open, nonperiodic cutoff and periodic cutoff modes. [evidence](../../python/tests/test_gb_n.py) |
 | Linearized Poisson–Boltzmann reaction in a fixed sphere | ✓ | ○ | PbSphere through Evaluate and single_point, checked against the spherical Green function. [evidence](../../tests/cpu/potentials/test_pb_sphere.cpp) |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
@@ -43,7 +44,7 @@ link cuts derived from mask × bonds.
 | ---------- | :-: | :--: | ----- |
 | Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm) |
 | Three-layer mechanical ONIOM | ✓ | ○ | Nonperiodic QmmmOniom with nested RHF regions, link forces and classical subtraction [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/oniom_three) |
-| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm_electrostatic) |
+| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm_electrostatic) [evidence](../../python/tests/test_qmmm_electrostatic.py) |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` |
 | Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` with vacuum RHF and classical subtraction [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/oniom) |
 | Link atoms | ✓ | ○ | |
@@ -67,7 +68,7 @@ link cuts derived from mask × bonds.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Counterpoise correction | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf) |
+| Counterpoise correction | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf) [evidence](../../python/tests/test_counterpoise.py) |
 | SAPT / EDA families | ○ | ○ | |
 
 ## 6. Atoms and continuum

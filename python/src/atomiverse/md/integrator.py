@@ -49,6 +49,10 @@ ParrinelloRahmanNPT = _cpp.ParrinelloRahmanNPT
 #: add another thermostat. The MPI launcher cannot carry this integrator.
 NvtSllod = _cpp.NvtSllod
 
+#: RigidNVT(temperature, tau, dt, tchain=10, titer=1, order=3) couples rigid
+#: translation and rotation separately. Supply positive atoms.body_id values.
+RigidNVT = _cpp.RigidNVT
+
 
 def GearPC(dt: float, thermostat: object = None, *, device: str = "cpu"):
     """Fifth-order Gear predictor-corrector on the first-order equations of motion.
@@ -76,5 +80,6 @@ __all__ = [
     "NoseHooverNH",
     "NvtSllod",
     "ParrinelloRahmanNPT",
+    "RigidNVT",
     "VelocityVerlet",
 ]

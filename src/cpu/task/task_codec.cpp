@@ -334,11 +334,14 @@ Params read_constraint(Reader& r, Extra... extra)
 void write(Writer& w, const ZeroMomentumParams& p) { w.i32(p.every); }
 void write(Writer& w, const KSpacePppmParams& p)
 {
+    if (p.staggered)
+        throw std::invalid_argument("Staggered PPPM requires local execution and cannot be serialized");
     w.f64(p.alpha);
     w.f64(p.grid_spacing);
     w.i32(p.order);
     for (int n : p.mesh)
         w.i32(n);
+    w.opt(p.charge_threshold);
 }
 void write(Writer& w, const InitVelocityParams& p)
 {
@@ -967,7 +970,7 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
     case ComponentId::ZeroMomentum:
         return ZeroMomentumParams{r.i32()};
     case ComponentId::KSpacePPPM:
-        return KSpacePppmParams{r.f64(), r.f64(), r.i32(), {r.i32(), r.i32(), r.i32()}};
+        return KSpacePppmParams{r.f64(), r.f64(), r.i32(), {r.i32(), r.i32(), r.i32()}, r.opt()};
     case ComponentId::NoseHoover:
         return NoseHooverParams{r.f64(), r.f64(), r.f64()};
     case ComponentId::Thermo:

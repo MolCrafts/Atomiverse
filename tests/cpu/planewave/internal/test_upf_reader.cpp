@@ -2,8 +2,10 @@
 /// @brief Unit tests of `cpu::pw::internal::read_upf_v1`
 ///        (cpu/planewave/internal/upf_reader.h): parsing into Ha units and
 ///        admission errors.
+#include "atomiverse/cpu/planewave/internal/paw_data.h"
 #include "atomiverse/cpu/planewave/internal/upf_reader.h"
 #include "cpu/record/mrec_helpers.h"
+#include "support/data_path.h"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -368,4 +370,17 @@ TEST(UpfReader, ReadUpfV1RejectsInvalidTokensAfterCompleteNumericRows)
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
     }
     std::remove(nc_fixture_path().c_str());
+}
+
+TEST(UpfReader, ReadPawUpfKeepsBothPartialWavesAndSingleAtomicGuess)
+{
+    // QE 7.6 ld1.x with embedded input. PP_DIJ is in Ry.
+    const auto path = atv_test::data_path("pw/He.paw.UPF").string();
+    EXPECT_THROW(read_upf_v1(path), std::invalid_argument);
+    const auto data = read_paw_upf(path);
+    EXPECT_EQ(data.chi.size(), 1u);
+    EXPECT_EQ(data.paw->ae.size(), 2u);
+    EXPECT_EQ(data.paw->ps.size(), 2u);
+    EXPECT_EQ(data.kb[0].radial_points, 643u);
+    EXPECT_DOUBLE_EQ(data.d_ij[1], -0.68101780342784668 / 2);
 }

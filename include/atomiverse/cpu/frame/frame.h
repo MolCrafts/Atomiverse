@@ -91,6 +91,8 @@ class Frame
     /// `FixSettle`) key on it instead of re-reading tags. Permuting raw
     /// columns without republishing the index is not tracked.
     [[nodiscard]] std::uint64_t row_revision() const noexcept { return row_revision_; }
+    /// @brief Invalidate cached bonded row tuples after in-place partner edits.
+    void notify_topology_changed() noexcept { touch_rows_(); }
 
     /// Chunked capacity growth over the canonical atoms Block.
     void grow(int target_capacity);
