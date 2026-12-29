@@ -27,6 +27,7 @@
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
 ::: ATV::cpu::Ewald2D
+::: ATV::cpu::GbN2
 ::: ATV::cpu::EwaldGroupGroup
 ::: ATV::cpu::GbN
 ::: ATV::cpu::FramePairs

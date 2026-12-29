@@ -333,6 +333,28 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<std::array<double, 3>, double, double, double, double, int>(), nb::arg("center"),
              nb::arg("radius"), nb::arg("solute_dielectric"), nb::arg("solvent_dielectric"), nb::arg("kappa"),
              nb::arg("order"));
+    auto neck2 = nb::class_<cpu::GbN2>(
+        m, "GbN2",
+        "Zero-salt GB-Neck2 solvent with optional ACE. Supply intrinsic radii (1 to 2 Å in run lengths), "
+        "signed scales and dimensionless alpha, beta and gamma by type_id. Use Evaluate with a half "
+        "list covering the open solute or the strict cutoff in run lengths. Excludes vacuum Coulomb.");
+    neck2.attr("Mode") = gb.attr("Mode");
+    neck2.def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>,
+                       std::vector<double>, Gb::Mode, std::optional<double>, double, double, bool>(),
+              nb::arg("radii"), nb::arg("scales"), nb::arg("alpha"), nb::arg("beta"), nb::arg("gamma"),
+              nb::arg("mode") = Gb::Mode::NoCutoff, nb::arg("cutoff") = nb::none(), nb::arg("solute") = 1.,
+              nb::arg("solvent") = 78.5, nb::arg("ace") = true);
+    neck2.def_prop_ro("radii", &cpu::GbN2::radii, "Intrinsic radii in run lengths.");
+    neck2.def_prop_ro("scales", &cpu::GbN2::scales, "Signed screening factors.");
+    neck2.def_prop_ro("alpha", &cpu::GbN2::alpha, "Linear transform coefficients.");
+    neck2.def_prop_ro("beta", &cpu::GbN2::beta, "Quadratic transform coefficients.");
+    neck2.def_prop_ro("gamma", &cpu::GbN2::gamma, "Cubic transform coefficients.");
+    neck2.def_prop_ro("cutoff", &cpu::GbN2::cutoff, "Interaction cutoff in run lengths, absent for NoCutoff.");
+    neck2.def_prop_ro("solute", &cpu::GbN2::solute, "Relative solute permittivity.");
+    neck2.def_prop_ro("solvent", &cpu::GbN2::solvent, "Relative solvent permittivity.");
+    neck2.def_prop_ro("ace", &cpu::GbN2::ace, "Whether the ACE surface energy is included.");
+    neck2.def_prop_ro("mode", &cpu::GbN2::mode, "Pair displacement convention.");
+    python::bind_born_results(neck2);
     auto first = nb::class_<cpu::GbObc1>(m, "GbObc1",
                                          "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "
                                          "radii (run lengths) and screening scales by type_id. Cutoff uses run "

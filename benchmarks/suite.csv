@@ -207,3 +207,4 @@ semiempirical.dftb0-periodic,semiempirical/dftb0-periodic,DFTB+,--variant diamon
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf,PySCF,--variant full --size 32 --threads 1
 multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,PySCF,--threads 2
 sampling.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases,Axial two-bridge v1 (closed form),--variant lj --threads 1 --steps 100 --warmup 1 --repeats 5
+md.gb-n2,multiscale/gbn2-generalized-born-with-ace,OpenMM,--size 37 --threads 1
