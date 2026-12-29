@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/metadynamics.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/bias/rmsd_cv.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -22,9 +23,9 @@ using namespace ATV;
 namespace
 {
 
-cpu::Frame make_dimer()
+cpu::Frame make_dimer(int count = 3)
 {
-    cpu::Frame f(3);
+    cpu::Frame f(count);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
     f.span(kAtom_z)[0] = 0;
@@ -34,7 +35,7 @@ cpu::Frame make_dimer()
     f.span(kAtom_x)[2] = 0;
     f.span(kAtom_y)[2] = 2.0;
     f.span(kAtom_z)[2] = 0;
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < count; ++i)
     {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_mass)[i] = 1.0;
@@ -254,6 +255,41 @@ TEST(Metadynamics, LaunchAddsJointGaussianToRequestedOutputsWithoutAdvancingTria
     EXPECT_NEAR(bias.last_bias_energy(), g + 0.1, 1e-13);
 }
 
+TEST(Metadynamics, LaunchSharesPositionsAcrossRmsdFitsAndVirials)
+{
+    cpu::Frame f(2);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_tag)[1] = 2;
+    f.span(kAtom_x)[1] = 2;
+    cpu::Context ctx;
+    ctx.units = units::from_style("metal");
+    Coordinates cvs;
+    for (int i = 0; i < 64; ++i)
+        cvs.push_back(std::make_unique<cpu::bias::RmsdCV>(f));
+    Metadynamics bias(std::move(cvs), 1, std::vector<double>(64, 1), 300, 1, 1);
+    bias.build({ctx, f});
+    f.begin_resolution_window(cpu::kResolveBudgetPerLaunch);
+    bias.launch({ctx, f});
+    EXPECT_NO_THROW(f.end_resolution_window("metadynamics"));
+    bias.launch({ctx, f});
+    ctx.exec.trial_evaluation = true;
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.rebuild_tag_index(0, f.nlocal());
+    f.span(kAtom_x)[0] = 2.25;
+    f.span(kAtom_x)[1] = 0;
+    f.begin_resolution_window(cpu::kResolveBudgetPerLaunch);
+    bias.launch({ctx, f, 0, 0, true, true});
+    EXPECT_NO_THROW(f.end_resolution_window("metadynamics"));
+
+    // Each dimer RMSD is half the extension. The joint Gaussian has 64*(1/8)^2 = 1
+    // in the exponent before the factor -1/2, and F = 64*(1/8)*G/2.
+    const double g = std::exp(-0.5);
+    EXPECT_NEAR(bias.last_bias_energy(), g, 1e-13);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], 4 * g, 1e-13);
+    EXPECT_NEAR(f.span(kAtom_fx)[1], -4 * g, 1e-13);
+    EXPECT_NEAR(f.meta.get(kStress)[0], 9 * g, 1e-13);
+}
+
 TEST(Metadynamics, LaunchHandlesNarrowWidthsAndRejectsNonfiniteCustomCoordinates)
 {
     struct Axial : DistanceCV
@@ -270,7 +306,7 @@ TEST(Metadynamics, LaunchHandlesNarrowWidthsAndRejectsNonfiniteCustomCoordinates
             return f.span(kAtom_x)[1] - f.span(kAtom_x)[0];
         }
     };
-    auto f = make_dimer();
+    auto f = make_dimer(20);
     cpu::Context ctx;
     Coordinates cvs;
     cvs.push_back(std::make_unique<DistanceCV>(1, 3));
@@ -288,7 +324,9 @@ TEST(Metadynamics, LaunchHandlesNarrowWidthsAndRejectsNonfiniteCustomCoordinates
     EXPECT_DOUBLE_EQ(bias.last_bias_energy(), 1);
     f.span(kAtom_x)[1] = 2.25;
     f.meta.get(kStress)[0] = 0;
+    f.begin_resolution_window(cpu::kResolveBudgetPerLaunch);
     bias.launch({ctx, f, 0, 0, true, true});
+    EXPECT_NO_THROW(f.end_resolution_window("metadynamics"));
     EXPECT_NEAR(f.span(kAtom_fx)[1], std::exp(-0.125), 1e-13);
     EXPECT_NEAR(f.meta.get(kStress)[0], 2.25 * std::exp(-0.125), 1e-13);
     f.span(kAtom_y)[2] = 3;
