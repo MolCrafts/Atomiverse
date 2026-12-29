@@ -375,12 +375,12 @@ I/O (an empty UPF throws).
 | [dfpt-metallic-si](#dfpt-metallic-si) | Γ | LSDA | — | FD | ≈ 16.5 s | — |
 | [dfpt-spin-smearing](#dfpt-spin-smearing) | Γ | LSDA | ✓ | FD | ≈ 35 s | — |
 | [dfpt-gga-spin-smearing](#dfpt-gga-spin-smearing) | Γ | PBE | ✓ | FD | 48.3 s | 0.21 |
-| [dfpt-incommensurate-si](#dfpt-incommensurate-si) | (0.3,0,0) | LSDA | — | — | ≈ 7 s | — |
-| [dfpt-spin-incommensurate](#dfpt-spin-incommensurate) | (0.3,0,0) | LSDA | ✓ | — | ≈ 11 s | — |
+| [dfpt-incommensurate-si](#dfpt-incommensurate-si) | (0.3,0,0) | LSDA | — | — | — | — |
+| [dfpt-spin-incommensurate](#dfpt-spin-incommensurate) | (0.3,0,0) | LSDA | ✓ | — | — | — |
 | [dfpt-finite-q-si](#dfpt-finite-q-si) | X | LSDA | — | — | ≈ 43 s | — |
 | [dfpt-gga-finite-q-si](#dfpt-gga-finite-q-si) | X | PBE | — | — | 49.8 s | 0.17 |
 | [dfpt-finite-q-smearing](#dfpt-finite-q-smearing) | X | LSDA | — | FD | ≈ 40 s | — |
-| [dfpt-finite-q-spin-smearing](#dfpt-finite-q-spin-smearing) | (0.3,0,0) | LSDA | ✓ | FD | ≈ 11 s | — |
+| [dfpt-finite-q-spin-smearing](#dfpt-finite-q-spin-smearing) | (0.3,0,0) | LSDA | ✓ | FD | — | — |
 | [dfpt-gga-spin-finite-q-si](#dfpt-gga-spin-finite-q-si) | X | PBE | ✓ | — | 107.9 s | 0.19 |
 | [dfpt-gga-spin-finite-q-smearing](#dfpt-gga-spin-finite-q-smearing) | X | PBE | ✓ | FD | 148.1 s | 0.25 |
 
