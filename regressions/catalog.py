@@ -617,6 +617,16 @@ def _xdm(frame):
     return atv.scf.XDM("STO-3G", 0.754, 1.102).calc_energy(frame, reference) * HARTREE
 
 
+def _xdm_fixed_forces(frame, want):
+    reference = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
+    reference.calc_energy(frame)
+    model = atv.scf.XDM(reference, 0.754, 1.102)
+    frame.meta["energy"] = model.calc_energy(frame) * HARTREE
+    if FORCE in want:
+        for axis, column in zip("xyz", model.fixed_forces.T, strict=True):
+            frame["atoms"].insert("f" + axis, column * HARTREE * 1.8897261245650618)
+
+
 def _d4(frame, want):
     method = atv.scf.D4()
     if FORCE in want:
@@ -1726,6 +1736,7 @@ METHODS = [
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
+    Method("xdm-fixed-forces", water, _xdm_fixed_forces, frozenset({FORCE_SYMMETRY}), (_HF,)),
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
