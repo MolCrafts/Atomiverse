@@ -359,11 +359,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     // ── Convergence ───────────────────────────────────────────────────
     /// @brief Set the convergence thresholds.
     /// @param tol Energy change |ΔE| between iterations [Hartree], > 0.
-    /// @param residual Frobenius norm of the DIIS error, > 0; no value takes sqrt(tol).
+    /// @param residual Positive threshold for the DIIS error Frobenius norm [Hartree]. Defaults to sqrt(tol).
     void set_convergence(double tol, std::optional<double> residual = {});
     /// @brief Energy threshold [Hartree].
     [[nodiscard]] double tol() const { return tol_; }
-    /// @brief DIIS-error threshold, derived from `tol()` unless it was set.
+    /// @brief DIIS-error threshold [Hartree], derived from `tol()` unless it was set.
     [[nodiscard]] double residual_tol() const { return residual_tol_(tol_); }
 
     /// @brief Cap the SCF iterations.
@@ -691,7 +691,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Analytic forces [eV/Å] after (or including) a fresh SCF.
     /// RHF with Cartesian g shells caps the DIIS residual tolerance at
-    /// 1e-11 for forces, preserving tighter user settings.
+    /// 1e-11 Hartree for forces, preserving tighter user settings.
     /// @param frame  Geometry; forces written to fx/fy/fz and energy to meta.
     /// @param guess  Optional density-matrix guess for the SCF (needed for
     ///               multi-minima / continuous FD paths such as ROHF Hessian).
@@ -720,7 +720,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return Iteration count (dimensionless).
     int iterations() const { return iterations_; }
     /// @brief DIIS residual measured by the last accepted SCF convergence check.
-    /// @return Frobenius norm of the orthonormal commutator, combining both spin channels when unrestricted.
+    /// @return Frobenius norm of the orthonormal commutator in Hartree for every Frame unit style.
+    ///         Unrestricted methods combine both spin channels.
     /// @throws std::logic_error without a completed, converged SCF iteration.
     [[nodiscard]] double diis_error() const
     {

@@ -245,8 +245,9 @@ switch to CDIIS when \(\max|e|\) falls below a threshold.
 
 ### Checking the RHF residual
 
-For RHF, `residual_tol` bounds the Frobenius norm of $e_i$ above. The
-read-only property `diis_error` gives the value measured at the last
+For RHF, `residual_tol` bounds the Frobenius norm of $e_i$ above.
+Both the threshold and `diis_error` use Hartree regardless of the Frame unit style.
+The read-only property `diis_error` gives the value measured at the last
 accepted convergence check, before the final density update is reflected
 in a new Fock matrix. Reading it before a solve or after a failed or
 unconverged call raises `RuntimeError`.
