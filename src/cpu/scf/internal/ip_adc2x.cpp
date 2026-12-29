@@ -27,10 +27,12 @@ IpAdc2x::IpAdc2x(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double,
 {
     const int c = space.core(), o = space.occupied(), v = virtuals_;
     const int doubles = space.dimension() - c, pairs = doubles / v;
-    coupling_.resize({doubles, c});
-    holes_.resize({pairs, pairs});
-    attraction_.resize({o * v, o * v});
-    exchange_.resize({o * v, o * v});
+    coupling_.resize({static_cast<std::size_t>(doubles), static_cast<std::size_t>(c)});
+    const auto p = static_cast<std::size_t>(pairs);
+    holes_.resize({p, p});
+    const auto ov = static_cast<std::size_t>(o * v);
+    attraction_.resize({ov, ov});
+    exchange_.resize({ov, ov});
     for (int i = 0; i < c; ++i)
         diagonal_[i] = singles_(i, i);
     for (int r = 0; r < doubles; ++r)

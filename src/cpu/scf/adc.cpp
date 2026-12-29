@@ -1240,8 +1240,8 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, IpOrder order) cons
                 if (extended)
                 {
                     const Matrix cc = xt::view(C, xt::all(), xt::range(0, n_core));
-                    auto ovvo = ao2mo_cached_ov(*cache, co, cv, cv, co);
-                    const double gnorm = std::sqrt(xt::sum(xt::square(ovvo))());
+                    auto cached_ovvo = ao2mo_cached_ov(*cache, co, cv, cv, co);
+                    const double gnorm = std::sqrt(xt::sum(xt::square(cached_ovvo))());
                     // CVS compression cannot increase the norm. Add the hole
                     // ladder, two attractions and exchange with ||S||² = 3.
                     const double error = *ao * occ * std::sqrt(3 * occ * vir) + 3 * delta * (2 * gnorm + delta) / gap +
@@ -1251,7 +1251,7 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, IpOrder order) cons
                         oovv = ao2mo_cached_ov(*cache, co, co, cv, cv);
                         coco = ao2mo_cached_ov(*cache, cc, co, cc, co);
                         ccoo = ao2mo_cached_ov(*cache, cc, cc, co, co);
-                        return {std::move(ovvo), ao2mo_cached_ov(*cache, co, cv, co, cc)};
+                        return {std::move(cached_ovvo), ao2mo_cached_ov(*cache, co, cv, co, cc)};
                     }
                 }
                 else
