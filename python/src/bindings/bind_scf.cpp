@@ -648,7 +648,9 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("e_tot", &HF3cResult::e_tot, "Total energy in Hartree.");
     nb::class_<HF3c>(m, "HF3c",
                      "Isolated HF/MINIX with fixed D3(BJ), gCP and SRB. H through Xe. "
-                     "Omit occupations for RHF or give (n_alpha, n_beta) for UHF.")
+                     "Omit occupations for RHF or give (n_alpha, n_beta) for UHF. "
+                     "Cutoffs in Bohr are 40 for D3 coordination numbers, 60 for gCP and SRB, "
+                     "and sqrt(9000) for D3 pairs. More distant pairs contribute no dispersion.")
         .def(nb::init<int, std::optional<std::array<int, 2>>, double, int>(), nb::arg("charge") = 0,
              nb::arg("occupations") = nb::none(), nb::arg("tol") = 1e-9, nb::arg("max_iter") = 100)
         .def_prop_ro("charge", &HF3c::charge)
@@ -664,12 +666,13 @@ void bind_scf(nb::module_& m)
                     const nb::gil_scoped_release release;
                     return self.calc_energy(work);
                 }();
-                frame.attr("meta")["energy"] = work.meta.get(ATV::kEnergy);
+                ATV::cpu::to_molpy(work, *ref);
                 return result;
             },
             nb::arg("frame"),
-            "Return HF3cResult in Hartree and publish the total to frame.meta['energy'] "
-            "(eV in electronic units). An unconverged reference raises RuntimeError.");
+            "Return HF3cResult in Hartree and write the total to frame.meta['energy'] and "
+            "frame.meta['energy_electronic'] in Frame units (eV for electronic). "
+            "An unconverged reference raises RuntimeError and leaves both values unchanged.");
 
     using ATV::cpu::scf::D4;
     nb::class_<D4>(m, "D4",

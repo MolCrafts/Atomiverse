@@ -868,8 +868,29 @@ void reference_weights(const D3MolecularReference& ref, int element, double cn, 
 
 /// C6 of one atom with every reference state of a partner element, contracted
 /// over the states of the atom.
-struct AtomC6
+class AtomC6
 {
+  public:
+    [[nodiscard]] PairC6 pair(const D3MolecularReference& ref, const D3MolecularWorkspace& work, std::size_t i, int j)
+    {
+        // Each row belongs to one partner element. Only the central atom changes.
+        const int zj = work.z[j];
+        if (atom != i)
+        {
+            atom = i;
+            contract(ref, work.z[i], zj, work.weight[i], work.derivative[i]);
+        }
+        PairC6 c6;
+        for (int b = 0; b < ref.reference_count[zj]; ++b)
+        {
+            c6.value += value[b] * work.weight[j][b];
+            c6.da += derivative[b] * work.weight[j][b];
+            c6.db += value[b] * work.derivative[j][b];
+        }
+        return c6;
+    }
+
+  private:
     std::size_t atom = std::numeric_limits<std::size_t>::max();
     std::array<double, 7> value{}, derivative{};
 
@@ -887,18 +908,6 @@ struct AtomC6
                 derivative[b] += dw[a] * refs[7 * a + b];
             }
         }
-    }
-
-    [[nodiscard]] PairC6 with(int count, const std::array<double, 7>& w, const std::array<double, 7>& dw) const
-    {
-        PairC6 c6;
-        for (int b = 0; b < count; ++b)
-        {
-            c6.value += value[b] * w[b];
-            c6.da += derivative[b] * w[b];
-            c6.db += value[b] * dw[b];
-        }
-        return c6;
     }
 };
 
@@ -937,14 +946,8 @@ double D3MolecularWorkspace::bj_energy(const NearestPairs& pairs, std::span<cons
     for (int i = 0; i < static_cast<int>(z.size()); ++i)
     {
         pairs.for_each(i, [&](int j, double, double, double, double distance_sq) {
-            auto& row = rows[z[j]];
-            if (row.atom != static_cast<std::size_t>(i))
-            {
-                row.atom = i;
-                row.contract(ref, z[i], z[j], weight[i], derivative[i]);
-            }
             const double r2 = distance_sq * to_bohr * to_bohr;
-            const double c6 = row.with(ref.reference_count[z[j]], weight[j], derivative[j]).value;
+            const double c6 = rows[z[j]].pair(ref, *this, i, j).value;
             const auto [lo, hi] = std::minmax(z[i], z[j]);
             energy -= c6 * damping[hi * (hi - 1) / 2 + lo - 1].radial(r2, s6, s8).value;
         });
@@ -988,13 +991,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
         reference_weights(ref, z[i], cn[i], weight[i], derivative[i]);
     std::array<AtomC6, kD3MolecularMaxElem + 1> rows;
     neighbors_->for_each(pos, pair_cutoff, [&](std::size_t i, int j, const std::array<double, 3>& v, double r2) {
-        auto& row = rows[z[j]];
-        if (row.atom != i)
-        {
-            row.atom = i;
-            row.contract(ref, z[i], z[j], weight[i], derivative[i]);
-        }
-        const PairC6 c6 = row.with(ref.reference_count[z[j]], weight[j], derivative[j]);
+        const PairC6 c6 = rows[z[j]].pair(ref, *this, i, j);
         double edisp = 0.0;
         double gdisp = 0.0;
         if (zero)

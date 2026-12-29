@@ -1,4 +1,4 @@
-"""HF-3c single-point energies on frozen, neutral, singlet S22 fragments."""
+"""HF-3c single-point energies and Frame updates for isolated molecules."""
 
 import atomiverse as atv
 import molpy
@@ -73,7 +73,7 @@ def _frame(rows):
     atoms = molpy.Block()
     numbers, *coordinates = zip(*rows, strict=True)
     atoms.insert("atomic_number", np.array(numbers, dtype=np.uint32))
-    masses = {1: 1.008, 6: 12.011, 7: 14.007, 8: 15.999}
+    masses = {1: 1.008, 6: 12.011, 7: 14.007, 8: 15.999, 53: 126.90}
     atoms.insert("mass", np.array([masses[z] for z in numbers]))
     for key, column in zip("xyz", coordinates, strict=True):
         atoms.insert(key, np.array(column, dtype=np.float64))
@@ -102,6 +102,7 @@ def test_calc_energy_frozen_binding(case):
         observed = np.array([result.e_hf, result.e_d3, result.e_gcp, result.e_srb])
         assert result.e_tot == result.energy_ha == sum(observed)
         assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-10)
+        assert frame.meta["energy_electronic"] == frame.meta["energy"]
         assert len(bsse) == len(geometry)
         gcp = sum(bsse) / 627.5099
         tolerance[2] = len(bsse) * 0.00005 / 627.5099
@@ -118,6 +119,20 @@ def test_calc_energy_frozen_binding(case):
     if case is METHANE:
         # NoCP table, output.ref:2938, kcal/mol. Three frozen-leg errors.
         assert sum(binding) * 627.5099 == pytest.approx(-0.568930394730, abs=3 * (1e-6 + 5e-9 + 5e-11) * 627.5099)
+
+
+def test_calc_energy_iodine_pair():
+    # Neutral singlet I2 at 2.666 Å. PySCF 2.15.1 RHF total, conv_tol=1e-9,
+    # 1.8897261245650618 Bohr/Å. Iodine MINIX is spherical def2-SVP with
+    # def2-ECP (50 electrons, 52 orbitals). Half a printed unit for each
+    # correction in Hartree, DFTD3 3.1 Rev 1 -func hf3c -bj (Edisp) and
+    # gCP 2.02 -level hf/minix (Egcp, I mapped to Br). -level hf3c adds no SRB.
+    frame = _frame([(53, 0, 0, 0), (53, 0, 0, 2.666)])
+    result = atv.scf.HF3c(tol=1e-9).calc_energy(frame)
+    assert result.e_hf == pytest.approx(-593.3161818794347, abs=1e-9)
+    assert result.e_d3 == pytest.approx(-0.00799171, abs=5e-9)
+    assert result.e_gcp == pytest.approx(0.0001588509, abs=5e-11)
+    assert result.e_srb == 0.0
 
 
 def test_calc_energy_unrestricted_hydrogen():
@@ -139,12 +154,18 @@ def test_fixed_hamiltonian(option):
         setattr(model, option, True)
 
 
-def test_calc_energy_failure_preserves_energy():
+def test_calc_energy_updates_both_energies_only_on_success():
     frame = _frame(METHANE[0][:5])
     frame.meta["energy"] = 42.0
+    frame.meta["energy_electronic"] = -11.0
     with pytest.raises(RuntimeError, match="converge"):
         atv.scf.HF3c(max_iter=1).calc_energy(frame)
     assert frame.meta["energy"] == 42.0
+    assert frame.meta["energy_electronic"] == -11.0
     with pytest.raises(ValueError, match="occupation"):
         atv.scf.HF3c(occupations=(1, 1)).calc_energy(frame)
     assert frame.meta["energy"] == 42.0
+    assert frame.meta["energy_electronic"] == -11.0
+    result = atv.scf.HF3c().calc_energy(frame)
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-10)
+    assert frame.meta["energy_electronic"] == frame.meta["energy"]

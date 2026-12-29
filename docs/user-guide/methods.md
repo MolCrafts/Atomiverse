@@ -198,8 +198,10 @@ print(result.e_hf, result.e_d3, result.e_gcp, result.e_srb, result.e_tot)
 print(result.iterations, frame.meta["energy"])
 ```
 
-The five energies are in Hartree. The Frame total is in eV in electronic
-units. The reference includes nuclear repulsion. The corrections are pairwise
+The five result energies are in Hartree. On success, `calc_energy` writes the
+same total to `frame.meta["energy"]` and `frame.meta["energy_electronic"]`
+in Frame units (eV for `electronic`). The reference includes nuclear
+repulsion. The corrections are pairwise
 D3 with Becke–Johnson damping, geometric counterpoise (gCP) and the short-range
 basis correction (SRB). Compare a combined gCP/SRB value with
 `result.e_gcp + result.e_srb`. For frozen binding, subtract the two isolated
@@ -211,6 +213,12 @@ element tables and coordinate conversion of 0.52917726 Å per Bohr. The
 short-range pair radii use 0.5291772083 Å per Bohr. These conventions
 can affect the last digits compared with standalone corrections.
 
+HF-3c uses fixed distance cutoffs of 40 Bohr for D3 coordination numbers,
+60 Bohr for gCP and SRB, and $\sqrt{9000}$ Bohr (about 94.87 Bohr) for
+D3 pair energies. If every distance between atoms on different fragments
+exceeds the last cutoff, the interfragment dispersion is exactly zero.
+The cutoffs do not truncate the HF/MINIX energy.
+
 Use `charge` in elementary charges. The default reference is restricted.
 For an unrestricted doublet water cation use
 `atv.scf.HF3c(charge=1, occupations=(5, 4))`, where the counts are alpha
@@ -221,7 +229,7 @@ as `atv.scf.RHF("MINIX")`.
 
 HF-3c evaluates energies only, with no periodic images, ghost centers,
 density fitting or adjustable corrections. A failed SCF raises an exception
-and leaves the Frame energy unchanged. Set `tol` in Hartree and `max_iter`
+and leaves both Frame energies unchanged. Set `tol` in Hartree and `max_iter`
 to control convergence.
 
 ## Ab-initio MD
