@@ -610,6 +610,7 @@ frame.box = molpy.Box.cube(20.0)
 
 rhf = atv.scf.RHF("STO-3G", tol=1e-12)
 method = atv.scf.QDNEVPT2(rhf, ncas=2, nelecas=2, weights=[0.5, 0.0, 0.5])
+print(method.ncas, method.nelecas, method.weights)
 result = method.calc_energy(frame)
 print(result.root_energies)
 print(result.energies, abs(result.effective_hamiltonian[0, 1]))
@@ -625,11 +626,15 @@ The Frame retains the RHF energy in run units.
 Use a closed-shell RHF reference and an even active electron count.
 Nonnegative weights summing to one determine the common orbitals and
 ensemble Fock matrix. Each positive weight selects one model root,
-without scaling its perturbative contribution. Use `[1.0]` for the
+without scaling its perturbative contribution. The read-only properties
+`ncas`, `nelecas` and `weights` retain the construction arguments, including
+zeros in `weights` so you can identify the original roots. Use `[1.0]` for the
 state-specific limit. The orbital gradient tolerance is \(10^{-10}\) Ha
 with at most 200 macroiterations. The determinant representation allows
 64 spatial orbitals in total, up to 14 active orbitals and at most 2,000
-determinants in each required CI sector. This method gives energies only.
+determinants in each required CI sector. For half-filled closed-shell
+spaces, CAS(6,6) fits with 400 determinants. CAS(8,8) exceeds the limit
+with 4,900 determinants. This method gives energies only.
 
 ### Effective Hamiltonian
 

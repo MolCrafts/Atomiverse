@@ -123,7 +123,7 @@ scf.mp2-hessian,post-hf/mp2-hessian,PySCF,
 scf.mulliken,multiscale/mulliken,PySCF,
 scf.nevpt2,post-hf/sc-nevpt2,PySCF,
 scf.npa,multiscale/npa,PySCF,--size 30
-scf.qd-nevpt2,post-hf/caspt2-pc-nevpt2-qd-nevpt2,PySCF,--size 8 --threads 1
+scf.qd-nevpt2,post-hf/caspt2-pc-nevpt2-qd-nevpt2,PySCF,--variant hydrogen --size 6 --threads 1
 scf.rhf,hartree-fock/rhf-molecular-energy,PySCF,--variant water-sto3g --size 16
 scf.rhf-gradient,hartree-fock/rhf-analytic-gradient,PySCF,
 scf.rhf-hessian,hartree-fock/rhf-analytic-hessian,PySCF,

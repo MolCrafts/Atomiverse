@@ -317,14 +317,46 @@ ATV_CALL("sa-casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive, {0.5, 0.5}}.calc_energy(frame).e_casscf;
 });
-// atv_perf run --case scf.qd-nevpt2-cpu --size 8 --threads 1 --repeats 1
-// LiH + 8 waters (26 atoms), STO-3G CAS(2,2), roots 0 and 2. Best of five alternating warm calls on
-// AMD EPYC 9655 with one thread: 1.69199 s here, 1.53412 s for PySCF 2.15.1 SA-CASSCF and polarized SC norms.
-ATV_CALL("qd-nevpt2", lithium_hydride, 8, {
-    auto hf = rhf();
-    hf.set_convergence(1e-12, 1e-6);
-    return QDNEVPT2{hf, 2, 2, {0.5, 0.0, 0.5}}.calc_energy(frame).energies.front();
-});
+// For the hydrogen chain --size is the half-filled active space. Two more H atoms
+// supply one inactive orbital. In 6-31G there are size + 3 external orbitals.
+ATV_PERF_CASE(s, {"scf.qd-nevpt2-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "QD-NEVPT2 on LiH with waters or an asymmetric hydrogen chain",
+                  {"default", "hydrogen"},
+                  0.03,
+                  1e-4})
+{
+    if (s.variant() == "hydrogen")
+    {
+        const auto chain = [](int active) {
+            if (active < 4 || active > 6 || active % 2 != 0)
+                throw UsageError("hydrogen requires --size 4 or 6 (CAS(8,8) exceeds 2000 determinants)");
+            Frame frame(active + 2);
+            frame.box = cpu::Box::cubic(40.);
+            for (int i = 0; i < frame.nlocal(); ++i)
+            {
+                frame.span(kAtom_atomic_number)[i] = 1;
+                frame.span(kAtom_mass)[i] = 1.008;
+                frame.span(kAtom_x)[i] = 0;
+                frame.span(kAtom_y)[i] = 0;
+                frame.span(kAtom_z)[i] = 1.15 * i + 0.015 * i * i;
+            }
+            return frame;
+        };
+        measure(s, chain, 4, [](Frame& frame) {
+            const int active = frame.nlocal() - 2;
+            RHF hf{BasisSet::Pople631G, 0, 1e-12, 200};
+            // Roots 1 and 2 are triplets with nonzero coupling for both sizes.
+            return QDNEVPT2{hf, active, active, {0.0, 0.5, 0.5}}.calc_energy(frame).energies.front();
+        });
+        return;
+    }
+    measure(s, lithium_hydride, 8, [](Frame& frame) {
+        RHF hf{BasisSet::STO3G, 0, 1e-12, 200};
+        return QDNEVPT2{hf, 2, 2, {0.5, 0.0, 0.5}}.calc_energy(frame).energies.front();
+    });
+}
 ATV_CALL("nevpt2", waters, 1, {
     auto hf = rhf();
     return NEVPT2{hf}.calc_energy(frame, kActive, kActive).e_nevpt2;

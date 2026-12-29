@@ -929,7 +929,7 @@ QDNEVPT2<Method>::QDNEVPT2(Method& mf, int ncas, int nelecas, std::vector<double
 template <typename Method>
 QDNEVPT2Result QDNEVPT2<Method>::calc_energy(Frame& frame)
 {
-    return reference_.template perturb<QDNEVPT2Result>(frame, qd_nevpt2_energy);
+    return reference_.template perturb<QDNEVPT2Result>(frame, internal::qd_nevpt2_energy);
 }
 
 template <typename Method>

@@ -14,6 +14,15 @@ def lih(distance):
     return frame
 
 
+def test_constructor_preserves_read_only_active_space_and_root_indices():
+    method = scf.QDNEVPT2(scf.RHF("6-31G"), 4, 2, [0.6, 0.0, 0.4])
+    assert (method.ncas, method.nelecas) == (4, 2)
+    assert method.weights == [0.6, 0.0, 0.4]
+    for field in ("ncas", "nelecas", "weights"):
+        with pytest.raises(AttributeError):
+            setattr(method, field, getattr(method, field))
+
+
 def test_calc_energy_at_singlet_gap_minimum():
     # PySCF 2.15.1, neutral LiH along z, 2.78 Å (1.8897261245650618 bohr/Å).
     # RHF/STO-3G and SA-CASSCF(2,2), 1e-12 Ha, orbital gradient 1e-10,

@@ -382,6 +382,12 @@ class QDNEVPT2
     /// @param nelecas Even number of active electrons.
     /// @param weights Nonnegative orbital weights summing to one. Zero excludes a root from the model.
     QDNEVPT2(Method& mf, int ncas, int nelecas, std::vector<double> weights);
+    /// @brief Number of active spatial orbitals.
+    [[nodiscard]] int ncas() const { return reference_.ncas(); }
+    /// @brief Number of active electrons.
+    [[nodiscard]] int nelecas() const { return reference_.nelecas(); }
+    /// @brief Orbital weights in CAS root order, including zeros for omitted roots.
+    [[nodiscard]] const std::vector<double>& weights() const { return reference_.weights(); }
     /// @brief Solve the reference and mix the positive-weight roots.
     /// @param frame Geometry in run units. Retains the RHF energy in Frame units.
     /// @return CAS energies, effective Hamiltonian and corrected totals [Hartree].

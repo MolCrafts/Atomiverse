@@ -1317,6 +1317,9 @@ void bind_scf(nb::module_& m)
         .def(nb::init<MethodHandle<RHF>&, int, int, std::vector<double>>(), nb::arg("rhf"), nb::arg("ncas"),
              nb::arg("nelecas"), nb::arg("weights"), nb::keep_alive<1, 2>(),
              "Average the lowest Ms=0 roots with nonnegative weights summing to one. Zero weights skip roots.")
+        .def_prop_ro("ncas", [](const QdNevpt& self) { return self.solver.ncas(); })
+        .def_prop_ro("nelecas", [](const QdNevpt& self) { return self.solver.nelecas(); })
+        .def_prop_ro("weights", [](const QdNevpt& self) { return self.solver.weights(); })
         .def("calc_energy", &QdNevpt::run<>, nb::arg("frame"),
              "Return selected CAS totals, effective Hamiltonian and sorted energies in Hartree. Frame retains RHF "
              "energy.");

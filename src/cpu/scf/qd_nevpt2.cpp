@@ -8,10 +8,10 @@
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV::cpu::scf
+namespace ATV::cpu::scf::internal
 {
-void internal::add_dyall_pattern(xt::xtensor<double, 2>& correction, std::span<const double> energies, double shift,
-                                 std::span<const double> gram, std::span<double> moments)
+void add_dyall_pattern(xt::xtensor<double, 2>& correction, std::span<const double> energies, double shift,
+                       std::span<const double> gram, std::span<double> moments)
 {
     const auto n = energies.size();
     for (std::size_t i = 0; i < n; ++i)
@@ -56,8 +56,8 @@ QDNEVPT2Result qd_nevpt2_energy(const CasscfCycle& cycle)
         energies.push_back(cycle.root_energies[r]);
     }
     auto& h = result.effective_hamiltonian;
-    h = internal::nevpt2_matrix(cycle.h_mo, cycle.first, ci.ground, cycle.ncore, cycle.ncas, cycle.ints.V_nuc, cycle.C,
-                                !cycle.packed_eri.empty(), cycle.active_density, roots, energies);
+    h = nevpt2_matrix(cycle.h_mo, cycle.first, ci.ground, cycle.ncore, cycle.ncas, cycle.ints.V_nuc, cycle.C,
+                      !cycle.packed_eri.empty(), cycle.active_density, roots, energies);
     for (std::size_t i = 0; i < count; ++i)
     {
         h(i, i) += energies[i];
@@ -68,4 +68,4 @@ QDNEVPT2Result qd_nevpt2_energy(const CasscfCycle& cycle)
     result.energies.assign(values.begin(), values.end());
     return result;
 }
-} // namespace ATV::cpu::scf
+} // namespace ATV::cpu::scf::internal

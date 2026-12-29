@@ -252,7 +252,8 @@ Constructors
 ``QDNEVPT2(rhf, ncas, nelecas, weights).calc_energy(frame)``
     Hermitian strongly contracted QD-NEVPT2 with common closed-shell
     CASSCF orbitals. Nonnegative weights summing to one optimize the
-    orbitals. Zero weights omit roots from the model. Read selected
+    orbitals. Read-only ``ncas``, ``nelecas`` and ``weights`` preserve the input,
+    including zeros for roots omitted from the model. Read selected
     ``root_energies``, ``effective_hamiltonian`` and sorted ``energies``
     in Hartree. The Frame retains the RHF total.
 
