@@ -38,6 +38,7 @@
 ::: ATV::cpu::mc::MC
 ::: ATV::cpu::mc::ParallelRotationMove
 ::: ATV::cpu::mc::PolymerClosureMove
+::: ATV::cpu::mc::TransmutationMove
 ::: ATV::cpu::mc::WangLandau
 ::: ATV::cpu::mc::GeneralizedReptationMove
 ::: ATV::cpu::md::AdaptiveTimestep

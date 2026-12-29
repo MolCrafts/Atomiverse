@@ -230,6 +230,21 @@ def _exchange():
         yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
 
 
+def _semigrand():
+    """Independent labels at Δμ = ln 3 have binomial B counts with p = 3/4."""
+    n = 16
+    frame = _gas(n, 8.0)
+    chain = atv.montecarlo.MC(seed=7, units="lj")
+    chain.set_semigrand(1.0, np.log(3.0))
+    chain.set_mover(atv.montecarlo.TransmutationMove(1, 2))
+    chain.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    chain.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    chain.run(frame, 30 * n)
+    while True:
+        chain.run(frame, 4 * n)
+        yield np.mean(np.asarray(frame["atoms"]["type_id"]) == 2)
+
+
 def _soft_box():
     """Volume of an ideal gas at P = 0.1."""
     frame = _gas(10, 5.0)
@@ -271,6 +286,7 @@ ROWS = [
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    Sampler("semigrand-transmutation", _semigrand, 0.75, 0.75 * 0.25 / 16, (_MC,)),
     Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2, (_MC,)),
 ]
 
