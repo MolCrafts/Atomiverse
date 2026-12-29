@@ -18,7 +18,7 @@ namespace ATV::cpu::bias
 
 struct Metadynamics::Scratch
 {
-    internal::Tuple (*compact)(const CollectiveVariable&, const Frame&, bool) = nullptr;
+    internal::Tuple (*compact)(const CollectiveVariable&, const Frame&, bool, const Block&) = nullptr;
     internal::Tuple tuple{};
     const RmsdCV* rmsd = nullptr;
     std::vector<double> gradient;
@@ -70,10 +70,7 @@ void Metadynamics::build(const BuildContext& ctx)
             throw std::invalid_argument("Metadynamics: use whole coordinates and angstrom run units for RMSD");
         cvs_[a]->build(ctx.frame);
         if (!internal::BuiltinCV::visit(cv(a), [&work]<class CV>(const auto&, std::type_identity<CV>) {
-                work.compact = [](const CollectiveVariable& coordinate, const Frame& frame, bool derivatives) {
-                    return internal::BuiltinCV::evaluate<CV>(coordinate, frame, derivatives,
-                                                             frame.block(kAtom_x.block));
-                };
+                work.compact = &internal::BuiltinCV::evaluate<CV>;
             }))
             work.gradient.resize(3ULL * (work.rmsd ? work.rmsd->rows_.size() : ctx.frame.capacity()));
     }
@@ -153,13 +150,14 @@ void Metadynamics::update(bool derivatives, bool deposit)
 void Metadynamics::launch(const LaunchContext& ctx)
 {
     auto& frame = ctx.frame;
+    const auto& atoms = frame.block(kAtom_x.block);
     const bool derivatives = ctx.forces_requested || ctx.stress_requested;
     for (std::size_t a = 0; a < ndim(); ++a)
     {
         auto& work = scratch_[a];
         if (work.compact)
         {
-            work.tuple = work.compact(cv(a), frame, derivatives);
+            work.tuple = work.compact(cv(a), frame, derivatives, atoms);
             last_s_[a] = work.tuple.geometry.value;
         }
         else
@@ -205,14 +203,16 @@ void Metadynamics::apply(const LaunchContext& ctx) const
         md::Voigt6 virial;
         if (stress && work.compact)
             tuple.geometry.virial(count, scale, virial.v);
+        const auto positions =
+            stress && !work.compact ? internal::columns.positions(frame) : internal::CVColumns::Positions{};
         for (int i = 0; i < count; ++i)
         {
             const auto* g =
                 work.compact ? tuple.geometry.gradient[i] : work.gradient.data() + 3 * static_cast<std::ptrdiff_t>(i);
-            if (stress && !work.compact)
+            if (positions.x)
             {
-                virial.add_pair(frame.span(kAtom_x)[i], frame.span(kAtom_y)[i], frame.span(kAtom_z)[i], scale * g[0],
-                                scale * g[1], scale * g[2]);
+                virial.add_pair(positions.x[i], positions.y[i], positions.z[i], scale * g[0], scale * g[1],
+                                scale * g[2]);
             }
             if (ctx.forces_requested)
             {
