@@ -43,7 +43,9 @@ ThreeBodyTable::Tables centered()
 {
     ThreeBodyTable::Tables tables;
     for (const std::string i : {"C", "A"})
+    {
         for (const std::string j : {"C", "A"})
+        {
             for (const std::string k : {"C", "A"})
             {
                 const bool active = i == "C" && j == "A" && k == "A";
@@ -52,6 +54,8 @@ ThreeBodyTable::Tables centered()
                     rows[h] = {1, 1, -1, 0, -1, 0, static_cast<double>(h + 1)};
                 tables[{i, j, k}] = {active ? 5.5 : 0, 2, 2, 4, std::move(rows)};
             }
+        }
+    }
     return tables;
 }
 

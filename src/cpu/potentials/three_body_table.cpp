@@ -83,147 +83,173 @@ void ThreeBodyTable::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-void ThreeBodyTable::launch(const LaunchContext& ctx)
+// Immutable column views for one launch. Store only the two current tiles
+// per chunk, even for a centre with arbitrarily many periodic images.
+class ThreeBodyTable::Walk
 {
-    auto& f = ctx.frame;
-    if (!ctx.runtime.md.full_pair_list)
-        throw std::runtime_error("ThreeBodyTable: install a full neighbor list");
-    const auto& list = *ctx.runtime.md.full_pair_list;
-    const auto* type = std::as_const(f).span(kAtom_type).data();
-    for (int i = 0; i < f.n_total(); ++i)
-    {
-        if (!index_.contains(type[i]))
-            throw std::invalid_argument("ThreeBodyTable: map every atoms.type_id to a label");
-    }
-    const auto* tag = std::as_const(f).span(kAtom_tag).data();
-    const auto* x = f.span(kAtom_x).data();
-    const auto* y = f.span(kAtom_y).data();
-    const auto* z = f.span(kAtom_z).data();
-    const auto& grid = sections_.front();
     struct Leg
     {
         Vec3 d, force;
-        double radius;
-        std::size_t label, bin;
-        int atom;
+        double radius{};
+        std::size_t label{}, bin{};
+        int atom{};
     };
-    md::ForcePass pass(ctx);
-    std::atomic<bool> overlap{false};
-    // Bound scratch independently of coordination. The diagonal of each tile
-    // uses its upper triangle, later tiles contribute their full rectangle.
-    // NOLINTNEXTLINE(readability-function-cognitive-complexity): keep the two-tile walk and its local accumulators together
-    pass.for_each_chunk(list.inum, [&](int chunk, int begin, int end, md::ForceRows forces) {
-        double energy = 0;
-        md::Voigt6 virial;
-        constexpr int batch = 64;
-        Leg first[batch], rest[batch];
-        for (int ii = begin; ii < end; ++ii)
+    using Tile = std::array<Leg, 64>;
+
+    const ThreeBodyTable& term_;
+    const PairList& list_;
+    const int* type_;
+    const TagInt* tag_;
+    const StorageReal* x_;
+    const StorageReal* y_;
+    const StorageReal* z_;
+    bool forces_, stress_;
+    std::atomic<bool> overlap_{false};
+
+    std::span<Leg> gather(int& cursor, int stop, Tile& tile, const Section* center, const Vec3& origin)
+    {
+        const auto& grid = term_.sections_.front();
+        std::size_t size = 0;
+        while (cursor < stop && size < tile.size())
         {
-            const int i = list.ilist[ii];
-            const auto* center = sections_.data() + index_.at(type[i]) * width_ * width_;
-            const int stop = list.firstneigh[i] + list.numneigh[i];
-            const Vec3 origin{x[i], y[i], z[i]};
-            Vec3 fi = Vec3::zeros();
-            auto gather = [&](int& cursor, Leg* tile) {
-                int size = 0;
-                while (cursor < stop && size < batch)
-                {
-                    const int j = list.neighbors[cursor++];
-                    const auto label = index_.at(type[j]);
-                    const Vec3 d = Vec3{x[j], y[j], z[j]} - origin;
-                    const double r2 = d.norm_squared();
-                    if (r2 >= center[label * (width_ + 1)].cut_sq)
-                        continue;
-                    if (!(r2 > 0))
-                    {
-                        overlap = true;
-                        continue;
-                    }
-                    const double radius = std::sqrt(r2);
-                    const auto bin = common_grid_ ? grid.bin(radius) : 0;
-                    if (bin != grid.n)
-                        tile[size++] = {d, Vec3::zeros(), radius, label, bin, j};
-                }
-                return size;
-            };
-            auto scatter = [&](Leg* tile, int size) {
-                for (int l = 0; l < size; ++l)
-                {
-                    const auto& [d, force, radius, label, bin, atom] = tile[l];
-                    if (ctx.forces_requested)
-                    {
-                        forces.fx[atom] += force.x();
-                        forces.fy[atom] += force.y();
-                        forces.fz[atom] += force.z();
-                    }
-                    if (ctx.stress_requested)
-                        virial.add_pair(d.x(), d.y(), d.z(), force.x(), force.y(), force.z());
-                }
-            };
-            for (int next = list.firstneigh[i]; next < stop;)
+            const int j = list_.neighbors[cursor++];
+            const auto label = term_.index_.at(type_[j]);
+            const Vec3 d = Vec3{x_[j], y_[j], z_[j]} - origin;
+            const double r2 = d.norm_squared();
+            if (r2 >= center[label * (term_.width_ + 1)].cut_sq)
+                continue;
+            if (!(r2 > 0))
             {
-                const int size = gather(next, first);
-                int cursor = next;
-                Leg* second = first;
-                int count = size;
-                for (;;)
-                {
-                    for (int j = 0; j < size; ++j)
-                    {
-                        auto& a = first[j];
-                        for (int k = second == first ? j + 1 : 0; k < count; ++k)
-                        {
-                            auto& b = second[k];
-                            // Tag order survives list rebuilds. Images of the same tag
-                            // are ordered lexicographically by displacement.
-                            const bool flip = std::tie(tag[a.atom], a.d.x(), a.d.y(), a.d.z()) >
-                                              std::tie(tag[b.atom], b.d.x(), b.d.y(), b.d.z());
-                            const auto& table = center[flip ? b.label * width_ + a.label : a.label * width_ + b.label];
-                            // Work in radial order directly. Swapping the two legs
-                            // reverses (b-a) and swaps their force destinations.
-                            const bool swap = a.radius > b.radius || (a.radius == b.radius && flip);
-                            auto& u = swap ? b : a;
-                            auto& v = swap ? a : b;
-                            const auto p = common_grid_ ? u.bin : table.bin(u.radius);
-                            const auto q = common_grid_ ? v.bin : table.bin(v.radius);
-                            const auto n = table.n;
-                            if (p == n || q == n)
-                                continue;
-                            const auto offset = p * n + q - (a.label == b.label ? p * (p + 1) / 2 : 0);
-                            const double cosine = u.d.dot(v.d) / (u.radius * v.radius);
-                            const double angle = std::acos(std::clamp(cosine, -1.0, 1.0)) * (180 / std::numbers::pi);
-                            const auto h = static_cast<std::size_t>(std::max(0.0, angle - 1e-8) / (90.0 / n));
-                            const auto& row = table.rows[offset * (2 * n) + h];
-                            energy += row[6];
-                            if (ctx.forces_requested || ctx.stress_requested)
-                            {
-                                const Vec3 edge = v.d - u.d;
-                                fi = fi + u.d * row[0] + v.d * row[1];
-                                u.force = u.force + u.d * row[2] + edge * row[3];
-                                v.force = v.force + v.d * row[4] + edge * row[5];
-                            }
-                        }
-                    }
-                    if (second != first)
-                        scatter(second, count);
-                    if (cursor == stop)
-                        break;
-                    second = rest;
-                    count = gather(cursor, rest);
-                }
-                scatter(first, size);
+                overlap_ = true;
+                continue;
             }
-            if (ctx.forces_requested)
+            const double radius = std::sqrt(r2);
+            const auto bin = term_.common_grid_ ? grid.bin(radius) : 0;
+            if (bin != grid.n)
+                tile[size++] = {d, Vec3::zeros(), radius, label, bin, j};
+        }
+        return std::span{tile}.first(size);
+    }
+
+    void scatter(std::span<const Leg> tile, md::ForceRows forces, md::Voigt6& virial) const
+    {
+        for (const auto& leg : tile)
+        {
+            const auto& d = leg.d;
+            const auto& force = leg.force;
+            if (forces_)
             {
-                forces.fx[i] += fi.x();
-                forces.fy[i] += fi.y();
-                forces.fz[i] += fi.z();
+                forces.fx[leg.atom] += force.x();
+                forces.fy[leg.atom] += force.y();
+                forces.fz[leg.atom] += force.z();
+            }
+            if (stress_)
+                virial.add_pair(d.x(), d.y(), d.z(), force.x(), force.y(), force.z());
+        }
+    }
+
+    void interact(const Section* center, std::span<Leg> left, std::span<Leg> right, Vec3& fi, double& energy) const
+    {
+        const bool diagonal = left.data() == right.data();
+        for (std::size_t j = 0; j < left.size(); ++j)
+        {
+            auto& a = left[j];
+            for (auto& b : right.subspan(diagonal ? j + 1 : 0))
+            {
+                // Tag order survives list rebuilds. Images of the same tag
+                // are ordered lexicographically by displacement.
+                const bool flip = std::tie(tag_[a.atom], a.d.x(), a.d.y(), a.d.z()) >
+                                  std::tie(tag_[b.atom], b.d.x(), b.d.y(), b.d.z());
+                const auto& table = center[flip ? b.label * term_.width_ + a.label : a.label * term_.width_ + b.label];
+                // Work in radial order directly. Swapping the two legs
+                // reverses (b-a) and swaps their force destinations.
+                const bool swap = a.radius > b.radius || (a.radius == b.radius && flip);
+                auto& u = swap ? b : a;
+                auto& v = swap ? a : b;
+                const auto p = term_.common_grid_ ? u.bin : table.bin(u.radius);
+                const auto q = term_.common_grid_ ? v.bin : table.bin(v.radius);
+                const auto n = table.n;
+                if (p == n || q == n)
+                    continue;
+                const auto offset = p * n + q - (a.label == b.label ? p * (p + 1) / 2 : 0);
+                const double cosine = u.d.dot(v.d) / (u.radius * v.radius);
+                const double angle = std::acos(std::clamp(cosine, -1.0, 1.0)) * (180 / std::numbers::pi);
+                const auto h = static_cast<std::size_t>(std::max(0.0, angle - 1e-8) / (90.0 / n));
+                const auto& row = table.rows[offset * (2 * n) + h];
+                energy += row[6];
+                if (forces_ || stress_)
+                {
+                    const Vec3 edge = v.d - u.d;
+                    fi = fi + u.d * row[0] + v.d * row[1];
+                    u.force = u.force + u.d * row[2] + edge * row[3];
+                    v.force = v.force + v.d * row[4] + edge * row[5];
+                }
             }
         }
-        pass.store(chunk, energy, virial);
-    });
-    if (overlap)
-        throw std::invalid_argument("ThreeBodyTable: active legs must have positive length");
+    }
+
+  public:
+    Walk(const ThreeBodyTable& term, const LaunchContext& ctx)
+        : term_(term), list_(*ctx.runtime.md.full_pair_list), type_(std::as_const(ctx.frame).span(kAtom_type).data()),
+          tag_(std::as_const(ctx.frame).span(kAtom_tag).data()), x_(ctx.frame.span(kAtom_x).data()),
+          y_(ctx.frame.span(kAtom_y).data()), z_(ctx.frame.span(kAtom_z).data()), forces_(ctx.forces_requested),
+          stress_(ctx.stress_requested)
+    {
+        for (int i = 0; i < ctx.frame.n_total(); ++i)
+        {
+            if (!term_.index_.contains(type_[i]))
+                throw std::invalid_argument("ThreeBodyTable: map every atoms.type_id to a label");
+        }
+    }
+
+    void accumulate(md::ForcePass& pass)
+    {
+        pass.for_each_chunk(list_.inum, [&](int chunk, int begin, int end, md::ForceRows forces) {
+            double energy = 0;
+            md::Voigt6 virial;
+            Tile first;
+            Tile rest;
+            for (int ii = begin; ii < end; ++ii)
+            {
+                const int i = list_.ilist[ii];
+                const auto* center = term_.sections_.data() + term_.index_.at(type_[i]) * term_.width_ * term_.width_;
+                const int stop = list_.firstneigh[i] + list_.numneigh[i];
+                const Vec3 origin{x_[i], y_[i], z_[i]};
+                Vec3 fi = Vec3::zeros();
+                for (int next = list_.firstneigh[i]; next < stop;)
+                {
+                    auto left = gather(next, stop, first, center, origin);
+                    interact(center, left, left, fi, energy);
+                    for (int cursor = next; cursor < stop;)
+                    {
+                        auto right = gather(cursor, stop, rest, center, origin);
+                        interact(center, left, right, fi, energy);
+                        scatter(right, forces, virial);
+                    }
+                    scatter(left, forces, virial);
+                }
+                if (forces_)
+                {
+                    forces.fx[i] += fi.x();
+                    forces.fy[i] += fi.y();
+                    forces.fz[i] += fi.z();
+                }
+            }
+            pass.store(chunk, energy, virial);
+        });
+        if (overlap_)
+            throw std::invalid_argument("ThreeBodyTable: active legs must have positive length");
+    }
+};
+
+void ThreeBodyTable::launch(const LaunchContext& ctx)
+{
+    if (!ctx.runtime.md.full_pair_list)
+        throw std::runtime_error("ThreeBodyTable: install a full neighbor list");
+    Walk walk(*this, ctx);
+    md::ForcePass pass(ctx);
+    walk.accumulate(pass);
+    auto& f = ctx.frame;
     f.meta.get(kEnergy) += pass.energy();
     f.meta.get(kEnergyPair) += pass.energy();
     if (ctx.stress_requested)

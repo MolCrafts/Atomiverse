@@ -46,6 +46,7 @@ class ThreeBodyTable : public Potential, public NeighborConsumer
     void launch(const LaunchContext& ctx) override;
 
   private:
+    class Walk;
     struct Section
     {
         double cut_sq, lower, upper, step;

@@ -231,3 +231,21 @@ def test_constructor_accepts_aliases_and_exposes_read_only_properties():
     assert term.device == "cpu"
     with pytest.raises(AttributeError):
         term.neighbor_cutoff = 4.0
+
+
+def test_run_selects_order_by_tag_before_sorting_radii():
+    # The first two pins have identical positions and opposite neighbour labels.
+    # Reverse the tags on the first pin to select the second pin's table.
+    labels, xyz = _PINS[0][:2]
+    f = _frame(labels, xyz)
+    f["atoms"]["tag"] = np.array([1, 3, 2], dtype=np.int32)
+    sim = atv.Evaluate(units="metal")
+    sim.set_neighbor(atv.neighbor.NeighborList(3.5, 0.3))
+    sim.set_evaluator(atv.potentials.pair.ThreeBodyTable({0: "A", 1: "B"}, _tables()))
+    sim.run(f)
+    _, _, energy, forces, stress = _PINS[1]
+    order = np.argsort(f["atoms"]["tag"])
+    actual = np.column_stack([f["atoms"]["f" + axis][order] for axis in "xyz"])
+    np.testing.assert_allclose(f.meta["energy"], energy, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(actual, np.reshape(forces, (3, 3))[[0, 2, 1]], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(f.meta["stress"], stress, rtol=1e-8, atol=0)

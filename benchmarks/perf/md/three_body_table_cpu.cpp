@@ -3,8 +3,9 @@
 // AMD EPYC 9655, 50,653 atoms, one thread, best of five alternating calls.
 // Native 0.159980 s, Python Evaluate.run 0.167410 s, LAMMPS 22 Jul 2025
 // threebody/table linear 16, neighbor 0.3 bin, run 0 pre yes post no 0.283979 s.
-#include <cmath>
-#include <map>
+#include <algorithm>
+#include <string>
+#include <utility>
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -43,15 +44,19 @@ ATV_PERF_CASE(
     constexpr int nodes = 16;
     cpu::ThreeBodyTable::Tables tables;
     for (const std::string i : {"A", "B"})
+    {
         for (const std::string j : {"A", "B"})
+        {
             for (const std::string k : {"A", "B"})
             {
                 auto& grid = tables[{i, j, k}];
                 grid = {5.5, nodes, 2.5, 5.5, {}};
                 auto& rows = std::get<4>(grid);
-                const double scale = 1e-5 * (1 + (i == "B") + (j == "B") + (k == "B"));
+                const double scale = 1e-5 * (1 + std::ranges::count(i + j + k, 'B'));
                 for (int p = 0; p < nodes; ++p)
+                {
                     for (int q = j == k ? p : 0; q < nodes; ++q)
+                    {
                         for (int h = 0; h < 2 * nodes; ++h)
                         {
                             const double u = scale * (nodes - p);
@@ -59,7 +64,11 @@ ATV_PERF_CASE(
                             const double w = scale * (h + 1);
                             rows.push_back({u, v, -u, w, -v, -w, u + v + w});
                         }
+                    }
+                }
             }
+        }
+    }
     cpu::Evaluate eval;
     eval.set_units("metal");
     eval.set_neighbor(cpu::NeighborList<>{5.5, 0.3});
