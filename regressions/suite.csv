@@ -139,3 +139,4 @@ pw.paw,dft/gapw-paw-uspp
 scf.local-cc,post-hf/open-shell-df-f12-local-cc
 path.opes-1d,sampling/multi-walker-opes-abf
 potentials.lj-pirani,force-fields/improved-lennard-jones-lj-pirani
+gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction
