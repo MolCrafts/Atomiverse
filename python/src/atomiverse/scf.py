@@ -329,7 +329,8 @@ Constructors
 
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
-    orbitals and an even electron count. Returned energies are in Hartree,
+    orbitals and an even electron count. The orbital gradient tolerance
+    is ``max(rhf.tol, 1e-10)`` Hartree. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
 
 ``QDNEVPT2(rhf, ncas, nelecas, weights).calc_energy(frame)``

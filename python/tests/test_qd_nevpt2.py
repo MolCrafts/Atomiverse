@@ -53,7 +53,7 @@ def test_calc_energy_single_state_with_external_space():
     result = method.calc_energy(lih(1.6))
     single = scf.NEVPT2(scf.RHF("STO-3G", tol=1e-12)).calc_energy(lih(1.6), 2, 2)
     np.testing.assert_allclose(result.energies, [-7.881789960896127], atol=1e-8, rtol=0)
-    np.testing.assert_allclose(result.energies, [single.e_nevpt2], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(result.energies, [single.e_nevpt2], atol=1e-12, rtol=0)
 
 
 def test_calc_energy_full_space_owns_read_only_results():

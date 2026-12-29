@@ -43,6 +43,9 @@ namespace ATV::cpu::scf
 namespace
 {
 
+// The PT2 correction is not stationary with respect to CAS orbital rotations.
+constexpr double nevpt2_orbital_tol = 1e-10;
+
 void refuse_ks(MeanFieldType method, const char* entry)
 {
     if (method == MeanFieldType::KS)
@@ -932,6 +935,7 @@ template <typename Method>
 NEVPT2Result NEVPT2<Method>::calc_energy(Frame& frame, int ncas, int nelecas)
 {
     CASSCF<Method> reference(*mf_, ncas, nelecas);
+    reference.set_convergence(std::max(mf_->tol(), nevpt2_orbital_tol));
     return reference.template perturb<NEVPT2Result>(frame, nevpt2_energy);
 }
 
@@ -939,7 +943,7 @@ template <typename Method>
 QDNEVPT2<Method>::QDNEVPT2(Method& mf, int ncas, int nelecas, std::vector<double> weights)
     : reference_(mf, ncas, nelecas, std::move(weights))
 {
-    reference_.set_convergence(1e-10);
+    reference_.set_convergence(nevpt2_orbital_tol);
     reference_.set_max_iter(200);
 }
 
