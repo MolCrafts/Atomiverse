@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/md/multi_gpu.cu
-/// @brief md.multi-gpu-force: two-GPU per-step forward halo plus the
+/// @brief md.multi-gpu-force-cuda: two-GPU per-step forward halo plus the
 ///        combined LJ + bonded force evaluation (MultiGpu) on a bonded 4³
 ///        grid in a 12 σ cube (LJ ε = 0.1, σ = 2, cutoff 5; harmonic bonds
 ///        and angles, multi/harmonic dihedrals along x chains; 1-2/1-3/1-4
@@ -82,7 +82,7 @@ cpu::Frame make_bonded_grid()
     return f;
 }
 
-ATV_PERF_CASE(s, {"md.multi-gpu-force",
+ATV_PERF_CASE(s, {"md.multi-gpu-force-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
                   "two-GPU forward halo + combined LJ/bonded forces",
@@ -96,7 +96,7 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     ATV_CUDA_CHECK(cudaGetDeviceCount(&visible));
     if (gpus < 1 || visible < gpus)
     {
-        throw UsageError("md.multi-gpu-force: --param gpus=" + std::to_string(gpus) +
+        throw UsageError("md.multi-gpu-force-cuda: --param gpus=" + std::to_string(gpus) +
                          " needs that many visible GPUs, found " + std::to_string(visible));
     }
     const std::vector<double> K{100.0};
