@@ -36,19 +36,21 @@ void bind_bias(nb::module_& m)
 {
     using ATV::TagInt;
     using namespace nb::literals;
-    nb::class_<DistanceCV>(m, "DistanceCV", "Minimum-image distance between two atom tags in run length units.")
+    nb::class_<CollectiveVariable>(m, "_CollectiveVariable");
+    nb::class_<DistanceCV, CollectiveVariable>(m, "DistanceCV",
+                                               "Minimum-image distance between two atom tags in run length units.")
         .def(nb::init<TagInt, TagInt>(), "tag_i"_a, "tag_j"_a);
-    nb::class_<AngleCV>(m, "AngleCV", "Angle in radians at the middle atom tag.")
+    nb::class_<AngleCV, CollectiveVariable>(m, "AngleCV", "Angle in radians at the middle atom tag.")
         .def(nb::init<TagInt, TagInt, TagInt>(), "tag_i"_a, "tag_j"_a, "tag_k"_a);
-    nb::class_<DihedralCV>(m, "DihedralCV",
-                           "Signed torsion in radians for four ordered atom tags. Exactly planar "
-                           "trans gives +pi after minimum imaging.")
+    nb::class_<DihedralCV, CollectiveVariable>(m, "DihedralCV",
+                                               "Signed torsion in radians for four ordered atom tags. Exactly planar "
+                                               "trans gives +pi after minimum imaging.")
         .def(nb::init<TagInt, TagInt, TagInt, TagInt>(), "tag_i"_a, "tag_j"_a, "tag_k"_a, "tag_l"_a);
-    nb::class_<RmsdCV>(m, "RmsdCV",
-                       "Snapshot a molpy.Frame with unique atoms.tag and whole Cartesian "
-                       "positions converted from units_style to angstroms. On one rank, fit "
-                       "the same "
-                       "tags with equal weights by translation and proper rotation.")
+    nb::class_<RmsdCV, CollectiveVariable>(m, "RmsdCV",
+                                           "Snapshot a molpy.Frame with unique atoms.tag and whole Cartesian "
+                                           "positions converted from units_style to angstroms. On one rank, fit "
+                                           "the same "
+                                           "tags with equal weights by translation and proper rotation.")
         .def(
             "__init__",
             [](RmsdCV* self, const nb::object& reference) {
