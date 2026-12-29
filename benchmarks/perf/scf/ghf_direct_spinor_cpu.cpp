@@ -15,7 +15,7 @@ using namespace atv_perf;
 // CDIIS(8), energy 1e-11 Ha and occupied–virtual norm 1e-8 Ha.
 // atv_perf run --case scf.ghf-direct-spinor-cpu --size 8 --threads 1 --warmup 0 --repeats 1
 // Five alternating solves after warm-up, AMD EPYC 9655, one thread each.
-// Best of five for 8 HCl (168 AOs) was 72.3455 s here and 58.8467 s for PySCF 2.15.1.
+// Best of five for 8 HCl (168 AOs) was 65.7724 s here and 55.1791 s for PySCF 2.15.1.
 ATV_PERF_CASE(s, {"scf.ghf-direct-spinor-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
