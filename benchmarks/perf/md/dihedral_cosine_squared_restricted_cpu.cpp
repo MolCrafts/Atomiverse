@@ -1,6 +1,6 @@
 // atv_perf run --case md.dihedral-cosine-squared-restricted-cpu --size 36 --threads 1
 // --steps 10 --warmup 1 --repeats 1 --artifacts snapshots
-#include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/potentials/dihedral_cosine_squared_restricted.h"
 #include "chain_melt.h"
 #include "snapshot.h"
@@ -37,33 +37,40 @@ ATV_PERF_CASE(s, {"md.dihedral-cosine-squared-restricted-cpu",
         }
     }
     frame.rebuild_tag_index(0, n);
-    // The preparation has no torsion barrier. Move only the incoming bead
-    // of a nearly planar tuple before freezing the common snapshot.
+    // The melt has no bending or torsion barrier. Condition both angles
+    // before freezing the snapshot. Keep |sin| >= 0.1 to avoid roundoff
+    // amplification in projections onto nearly degenerate planes.
     std::mt19937_64 rng(1287);
-    std::uniform_real_distribution<double> jitter(-0.08, 0.08);
-    for (int i = 0; i < n; ++i)
+    std::uniform_real_distribution<double> jitter(-0.2, 0.2);
+    for (int i = 2; i < n; ++i)
     {
-        if (i % side >= side - 3)
+        const int bead = i % side;
+        if (bead < 2)
             continue;
         const auto x = frame.span(kAtom_x);
         const auto y = frame.span(kAtom_y);
         const auto z = frame.span(kAtom_z);
-        const auto x0 = x[i + 3], y0 = y[i + 3], z0 = z[i + 3];
+        const auto bond = [&](int j) {
+            Vec3 r{x[j] - x[j - 1], y[j] - y[j - 1], z[j] - z[j - 1]};
+            frame.box.min_image(r.x(), r.y(), r.z());
+            return r.normalized();
+        };
+        const auto middle = bond(i - 1);
+        const auto normal = bead == 2 ? Vec3::zeros() : bond(i - 2).cross(middle).normalized();
+        const Vec3 original{x[i], y[i], z[i]};
         for (int trial = 0;; ++trial)
         {
-            dihedral_geom::Geometry g;
-            if (dihedral_geom::fill(
-                    x[i], y[i], z[i], x[i + 1], y[i + 1], z[i + 1], x[i + 2], y[i + 2], z[i + 2], x[i + 3], y[i + 3],
-                    z[i + 3], [&](double& a, double& b, double& c) { frame.box.min_image(a, b, c); }, g) &&
-                std::abs(g.sin_phi) >= 0.05)
+            const auto next = middle.cross(bond(i));
+            if (next.norm() >= 0.1 && (bead == 2 || normal.cross(next.normalized()).norm() >= 0.1))
                 break;
             if (trial == 1000)
                 throw UsageError("could not prepare nonplanar chains");
-            x[i + 3] = x0 + jitter(rng);
-            y[i + 3] = y0 + jitter(rng);
-            z[i + 3] = z0 + jitter(rng);
+            x[i] = original.x() + jitter(rng);
+            y[i] = original.y() + jitter(rng);
+            z[i] = original.z() + jitter(rng);
         }
-        frame.add_dihedral(i, i + 1, i + 2, i + 3, i % 2);
+        if (bead >= 3)
+            frame.add_dihedral(i - 3, i - 2, i - 1, i, (i - 3) % 2);
     }
     cpu::Evaluate eval;
     attach_lj(eval);

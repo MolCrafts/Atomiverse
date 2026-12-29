@@ -5,7 +5,6 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
-
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 #include <cmath>

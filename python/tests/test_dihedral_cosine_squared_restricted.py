@@ -182,9 +182,7 @@ _PINS = [
 ]
 
 
-@pytest.mark.parametrize("xyz, energy, forces, stress", _PINS)
-@pytest.mark.parametrize("driver_type", [atv.Evaluate, atv.md.MD])
-def test_run_torsions(xyz, energy, forces, stress, driver_type):
+def _frame(xyz, reverse=False):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.ortho([12, 13, 14])
@@ -193,12 +191,20 @@ def test_run_torsions(xyz, energy, forces, stress, driver_type):
     for axis, values in zip("xyz", np.array(xyz, dtype=float).T, strict=True):
         atoms.insert(axis, values.copy())
     atoms.insert("mass", np.ones(n))
+    atoms.insert("tag", np.arange(7, 7 + 3 * n, 3, dtype=np.int32))
     frame["atoms"] = atoms
     torsions = molpy.Block()
-    for i, axis in enumerate("ijkl"):
+    for i, axis in enumerate("lkji" if reverse else "ijkl"):
         torsions.insert("atom" + axis, np.arange(i, i + n - 3, dtype=np.uint32))
     torsions.insert("type_id", np.arange(n - 3, dtype=np.uint32))
     frame["dihedrals"] = torsions
+    return frame
+
+
+@pytest.mark.parametrize("xyz, energy, forces, stress", _PINS)
+@pytest.mark.parametrize("driver_type", [atv.Evaluate, atv.md.MD])
+def test_run_torsions(xyz, energy, forces, stress, driver_type):
+    frame = _frame(xyz)
     driver = driver_type(device="cpu", units="lj")
     driver.set_evaluator(atv.potentials.dihedral.CosineSquaredRestricted(K=[2, 0.7], phi0=[radians(120), radians(37)]))
     gc.collect()
@@ -211,5 +217,44 @@ def test_run_torsions(xyz, energy, forces, stress, driver_type):
     np.testing.assert_allclose(
         [frame.meta["energy"], frame.meta["energy_dihedral"]], [energy, energy], rtol=1e-8, atol=0
     )
-    np.testing.assert_allclose(got.ravel(), forces, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(got[np.argsort(frame["atoms"]["tag"])].ravel(), forces, rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], stress, rtol=1e-8, atol=0)
+
+
+def test_coefficients_are_read_only():
+    term = atv.potentials.dihedral.CosineSquaredRestricted([2], [0.7])
+    for key, value in (("K", 2), ("phi0", 0.7)):
+        getattr(term, key)[0] = 99
+        assert getattr(term, key) == [value]
+        with pytest.raises(AttributeError):
+            setattr(term, key, [99])
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_run_reflected_reversed_tuple_and_background(sign):
+    # LAMMPS deck above, derivative case. Reverse the tuple, reflect in z
+    # and tilt the cell while keeping the same x image. A separate bond
+    # across x adds U=2(1-0.5)^2, Fx(j)=+2 and Wxx=-2.
+    xyz = [[11.5, 6, 4], [11.5, 5, 4], [0.5, 5, 4], [0.5, 5.6, 4 + sign * 0.8]]
+    frame = _frame(xyz, reverse=True)
+    frame.box = molpy.Box.from_lengths_tilts([12, 13, 14], [1, -1, 0.5])
+    bonds = molpy.Block()
+    for key, index in (("atomi", 1), ("atomj", 2), ("type_id", 0)):
+        bonds.insert(key, np.array([index], dtype=np.uint32))
+    frame["bonds"] = bonds
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2], [0.5]))
+    driver.set_evaluator(atv.potentials.dihedral.CosineSquaredRestricted([2], [radians(120)]))
+    driver.run(frame)
+    np.testing.assert_allclose(
+        [frame.meta[k] for k in ("energy", "energy_dihedral", "energy_bond")],
+        [4.28125, 3.78125, 0.5],
+        rtol=1e-8,
+        atol=0,
+    )
+    forces = np.column_stack([np.asarray(frame["atoms"][k]) for k in ("fx", "fy", "fz")])
+    expected = np.array([[0, 0, -11.171875], [2, 0, 11.171875], [-2, 8.9375, -6.703125], [0, -8.9375, 6.703125]])
+    expected[:, 2] *= sign
+    # The end forces are normal to their planes, so the four structural zeros are exact.
+    np.testing.assert_allclose(forces, expected, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(frame.meta["stress"], [-2, -5.3625, 5.3625, 0, 0, -7.15 * sign], rtol=1e-8, atol=0)

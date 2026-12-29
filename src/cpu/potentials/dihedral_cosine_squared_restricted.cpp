@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "internal/resolve_dihedrals.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
