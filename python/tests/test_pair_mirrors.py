@@ -14,6 +14,7 @@ from _precision import motion_tolerance, tolerance
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 
+import atomiverse as atv
 import molpy
 from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
@@ -602,15 +603,34 @@ def test_ewald_tilted_cell_retains_cancelling_modes():
 # one-leg Beutler law with the same hard shift and parameter derivative.
 # Axes are p, lambda, force group (LJ, Coulomb, both), then U, dU, F by tag,
 # and W = unwrapped X.T @ F in xx, yy, zz, xy, xz, yz order.
-@pytest.mark.parametrize("driver", [Evaluate, MD])
-@pytest.mark.parametrize("power", [1, 2])
-@pytest.mark.parametrize("mask", [1, 2, 3])
-def test_soft_cross_reference(driver, power, mask):
+@pytest.fixture(params=[1, 2])
+def soft_cross_deck(request):
+    power = request.param
     pins = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/soft_cross.npy")[power - 1]
     xyz = np.array([[0.25, 0.5, 0.75], [1.5, 0.75, 1], [7.125, 1.125, 0.5], [0.875, 2, 1.625], [4, 4, 4]])
     charges = np.array([0.75, -0.5, -0.625, 0.375, 0])
     labels = np.array([1, 1, 2, 2, 2], dtype=np.uint64)
     terms = [LJSoft(0.8, 1, 3, p=power, cross_only=True), CoulSoft(3, 0.875, p=power, cross_only=True)]
+    return pins, terms, xyz, charges, labels
+
+
+@pytest.mark.parametrize("style", [0, 1])
+def test_soft_cross_endpoint_difference(soft_cross_deck, style):
+    pins, terms, xyz, charges, labels = soft_cross_deck
+    frame = _frame(xyz - 10, [0] * 5, charges)
+    frame.box = molpy.Box.cube(8.0)
+    frame["atoms"].insert("group_mask", labels)
+    window = atv.perturbation.SoftCorePerturbation(terms[style], NeighborList(3, 0.3), units="lj")
+    for index, (a, b) in enumerate(((0, 0.375), (0.375, 1))):
+        ua, da = pins[index, style, :2]
+        ub, db = pins[index + 1, style, :2]
+        np.testing.assert_allclose(window.run(frame, a, b), [ua, ub, ub - ua, da, db], rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("driver", [Evaluate, MD])
+@pytest.mark.parametrize("mask", [1, 2, 3])
+def test_soft_cross_reference(driver, soft_cross_deck, mask):
+    pins, terms, xyz, charges, labels = soft_cross_deck
     selected = [i for i in range(2) if mask & (1 << i)]
     sim = _soft_driver(driver, "cpu", *(terms[i] for i in selected))
     steps = (0,) if driver is MD else ()
