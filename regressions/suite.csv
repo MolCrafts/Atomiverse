@@ -34,6 +34,7 @@ potentials.gaussian-charges,force-fields/gaussian-charge-coulomb
 potentials.improper-cvff,force-fields/cvff-improper-amber-gaff
 potentials.improper-harmonic,force-fields/harmonic-improper
 potentials.lj,force-fields/lj-12-6
+potentials.lj-cut-soft,force-fields/pair-specific-soft-core-lennard-jones-lj-cut-soft
 potentials.lj-phonon,dft/fd-phonons-ω-q
 potentials.molecule,force-fields/cut-coulomb-special-weights
 potentials.morse,force-fields/buckingham-morse

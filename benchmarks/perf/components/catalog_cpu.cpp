@@ -37,6 +37,7 @@
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
@@ -55,6 +56,26 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+
+namespace atv_perf::component
+{
+// Periodic dimers at density 0.8 with a reproducible distortion and one
+// solute site in seven. The remaining solvent pairs stay fully coupled.
+constexpr Workload kSoftDimers{
+    [](int side) {
+        auto frame = lattice(side);
+        const double spacing = std::cbrt(1.0 / 0.8);
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            frame.span(kAtom_type)[i] = i % 7 != 0;
+            frame.span(kAtom_x)[i] = 0.25 + (i % side) * spacing + 0.02 * std::sin(1.7 * (i + 1));
+            frame.span(kAtom_y)[i] = 0.25 + (i / side % side) * spacing + 0.02 * std::sin(1.1 * (i + 1));
+            frame.span(kAtom_z)[i] = 0.25 + (i / side / side) * spacing + 0.02 * std::sin(2.3 * (i + 1));
+        }
+        return frame;
+    },
+    36, 20, 1e-5};
+} // namespace atv_perf::component
 
 // The rows below run on the CPU only. Move a row to catalog.h, and its header to
 // both files, once it runs on CUDA too.
@@ -103,6 +124,14 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+ATV_COMPONENT("pair.lj-cut-soft", kSoftDimers,
+              backend::PairLJCutSoft{
+                  {{{0, 0}, {0.85, 0.96, 0.31}}, {{0, 1}, {1.13, 1.04, 0.62}}, {{1, 1}, {0.92, 1.01, 1}}},
+                  2.5,
+                  0.5,
+                  2,
+                  true,
+                  {0.25, 0.35, 0.6}});
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());

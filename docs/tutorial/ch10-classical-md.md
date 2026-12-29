@@ -337,6 +337,67 @@ The driver's auto-added infrastructure — `ZeroForces`, `ZeroEnergy` and
 about them, but if you ever wonder why `frame.meta.get(kEnergy)` is zero before the
 first force component runs each step, that is why.
 
+## Couple one type pair at a time
+
+In a solute insertion calculation, keep the solvent (type 1) fully coupled
+and vary only the solute–solvent interaction. Give `LJCutSoft` one row for
+every unordered pair of zero-based `type_id` values, including explicit
+cross terms. Each row holds $[\epsilon,\sigma,\lambda]$ in run energy,
+run length and dimensionless units. A fourth value overrides the default
+cutoff for that pair. Here the solute self-interaction is disabled.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([0, 1, 1], dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+atoms.insert("x", np.array([2.0, 3.2, 4.5]))
+for key in ("y", "z"):
+    atoms.insert(key, np.ones(3))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair.LJCutSoft(
+    {(0, 0): [0.85, 0.96, 0.0], (0, 1): [1.13, 1.04, 0.62, 2.8], (1, 1): [0.92, 1.01, 1.0]},
+    cutoff=2.5,
+    alpha=0.5,
+    n=2,
+    shift=True,
+)
+sim = atv.Evaluate(units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+sim.set_evaluator(pair)
+sim.run(frame)
+print(frame.meta["energy_pair"], pair.coupling(0, 1), pair.dU_dlambda(0, 1))
+```
+
+For $r<r_c$, the Beutler soft core uses $D=(r/\sigma)^6+\alpha(1-\lambda)^2$
+and $g(r)=D^{-2}-D^{-1}$. The pair energy is
+$4w\epsilon\lambda^n [g(r)-g_c]$. With `shift=True`, $g_c=g(r_c)$
+at the **same coupling**. Otherwise $g_c=0$. The shift leaves the force
+unchanged. Energy, force and derivative vanish at and beyond the cutoff.
+The three `special` weights in $[0,1]$ set $w$ for bonded neighbors one,
+two or three bonds apart. All weights default to one.
+
+Use $\epsilon\geq0$, positive lengths, $\alpha>0$, $n\geq1$ and
+$0\leq\lambda\leq1$. Overlap is finite below full coupling. At one,
+an interacting pair recovers ordinary Lennard-Jones and cannot overlap.
+At zero, the energy and force vanish. The coupling derivative can remain
+nonzero for $n=1$ and vanishes for $n>1$.
+
+Use the same evaluator and neighbor list with local `atv.md.MD`.
+After either driver evaluates forces, `dU_dlambda(i, j)` gives the partial
+in run energy units at the last geometry, including the derivative of
+the shift. Construct a new table for each window. For a path $s$ that
+changes several rows, sum $(\partial U/\partial\lambda_{ij})
+(d\lambda_{ij}/ds)$ once per unordered pair. A fixed solvent row contributes
+nothing to this sum, even if its partial is nonzero.
+
 ## Temperature control
 
 The fragments in this and the next section extend the `metal` run above, so
