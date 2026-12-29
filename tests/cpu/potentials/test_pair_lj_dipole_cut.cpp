@@ -96,6 +96,7 @@ TEST_F(PairLJDipoleCut, LaunchRejectsActiveOverlapButAllowsExcludedPair)
     pair.build({ctx, frame});
     pair.launch({ctx, frame});
     EXPECT_EQ(frame.meta.get(kEnergy), 0);
+    pair.destroy({ctx, frame});
     pair.set_special_bonds(0, 0, 0, 1, 1, 1);
     pair.build({ctx, frame});
     EXPECT_THROW(pair.launch({ctx, frame}), std::runtime_error);

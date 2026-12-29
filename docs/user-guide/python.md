@@ -867,7 +867,14 @@ well depths and arithmetic mixing of diameters and LJ cutoffs. Before
 registration, use `term.set_energy_shift(True)` to subtract only the LJ
 energy at its cutoff. Use `term.set_special_bonds(lj12, lj13, lj14, c12, c13, c14)`
 to scale the first three bonded shells independently for LJ and electrostatics.
-All six weights default to zero. Other pairs have unit weight.
+Read the six weights in that order from `term.special_bonds`. All default
+to zero. Other pairs have unit weight. Both setters raise `RuntimeError`
+while a driver holds the built evaluator. Release the driver before
+reconfiguring the term.
+
+With rRESPA, the torque and energy breakdown come from the last evaluation
+on the pair level. Do not combine `LJDipoleCut` with `QmmmOniom` in
+`Evaluate`. Even with ONIOM Coulomb disabled, both would compute LJ.
 
 Read the torque components `tqx`, `tqy`, `tqz` in run energy units.
 The metadata `energy_point_lj`, `energy_point_qq`, `energy_point_qmu` and

@@ -30,9 +30,22 @@ class PairLJDipoleCut final : public PairPotential
     [[nodiscard]] double cut_coul() const { return cut_coul_; }
     /// @return Whether each LJ energy is shifted to zero at its cutoff.
     [[nodiscard]] bool energy_shift() const { return shift_; }
-    /// @brief Shift only the LJ energy at the next build.
+    /// @brief Configure the LJ energy shift before building.
     /// @param on Enable subtraction of each pair's cutoff energy.
-    void set_energy_shift(bool on) { shift_ = on; }
+    /// @throws std::logic_error while a driver holds the built evaluator.
+    void set_energy_shift(bool on)
+    {
+        require_configurable_();
+        shift_ = on;
+    }
+    /// @brief Read the configured special-bond weights.
+    /// @return Dimensionless LJ then electrostatic weights, each in 1–2, 1–3, 1–4 order.
+    [[nodiscard]] std::array<double, 6> special_bonds() const
+    {
+        const auto& lj = lj_.weights();
+        const auto& c = electro_.weights();
+        return {lj[0], lj[1], lj[2], c[0], c[1], c[2]};
+    }
     /// @brief Set dimensionless weights for bonded neighbours before building.
     /// @param lj12 LJ weight for one bond.
     /// @param lj13 LJ weight for two bonds.
@@ -40,11 +53,13 @@ class PairLJDipoleCut final : public PairPotential
     /// @param c12 Electrostatic weight for one bond.
     /// @param c13 Electrostatic weight for two bonds.
     /// @param c14 Electrostatic weight for three bonds.
+    /// @throws std::logic_error while a driver holds the built evaluator.
     void set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14);
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
   private:
+    void require_configurable_() const;
     void compute(const LaunchContext& ctx) override;
     LJTypeTable table_;
     double cut_coul_;

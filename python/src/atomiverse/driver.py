@@ -128,9 +128,10 @@ class Evaluate:
         Mount QEq alone to replace only atoms.charge using the driver units.
         Read the constrained objective from the method's qeq_energy.
 
-        Register QmmmOniom at most once. Combining it with PairLJCut or
-        PairLJCutCoulLong raises ValueError in either order. A separate
-        PairCoulCut is allowed only when QmmmOniom has Coulomb disabled.
+        Register QmmmOniom at most once. Combining it with
+        atv.potentials.pair.LJCut, LJCutCoulLong or LJDipoleCut raises
+        ValueError in either order. Disabling ONIOM Coulomb allows a
+        separate CoulCut but leaves the LJ conflict in place.
         """
         # A classical parameter mirror has no device. A borrowed electronic
         # method does, and it has to match this driver.
@@ -168,7 +169,7 @@ class Evaluate:
         if check_low:
             oniom = isinstance(method, _cpp.QmmmOniom)
             lj = isinstance(method, (_cpp.PairLJCut, _cpp.PairLJCutCoulLong, _cpp.PairLJDipoleCut))
-            coul = isinstance(method, (_cpp.PairCoulCut, _cpp.PairLJDipoleCut))
+            coul = isinstance(method, _cpp.PairCoulCut)
             if oniom and self._oniom is not None:
                 raise ValueError("Register QmmmOniom only once")
             if (oniom and (self._has_lj or (method.with_coulomb and self._has_coul_cut))) or (

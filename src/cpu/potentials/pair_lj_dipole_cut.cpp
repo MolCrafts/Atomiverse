@@ -30,8 +30,15 @@ std::span<const GhostField> PairLJDipoleCut::declare_ghosts() const
     return fields;
 }
 
+void PairLJDipoleCut::require_configurable_() const
+{
+    if (!parts_.empty())
+        throw std::logic_error("PairLJDipoleCut: configure before build or release the current driver first");
+}
+
 void PairLJDipoleCut::set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14)
 {
+    require_configurable_();
     for (double scale : {lj12, lj13, lj14, c12, c13, c14})
     {
         if (!std::isfinite(scale))
@@ -43,6 +50,7 @@ void PairLJDipoleCut::set_special_bonds(double lj12, double lj13, double lj14, d
 
 void PairLJDipoleCut::build(const BuildContext& ctx)
 {
+    require_configurable_();
     auto& f = ctx.frame;
     const int n = f.nlocal();
     auto& atoms = f.block("atoms");
@@ -89,14 +97,16 @@ void PairLJDipoleCut::build(const BuildContext& ctx)
     for (auto* scales : {&lj_, &electro_})
         scales->rebuild(f, f.has_bonded() ? n : 0);
     const int slots = ctx.runtime.md.chunk_forces ? device::max_team() : 1;
-    parts_.resize(slots);
     torques_.reserve(slots, f.capacity());
     if (ctx.runtime.md.chunk_forces)
         ctx.runtime.md.chunk_forces->reserve(slots, f.capacity());
+    // A built evaluator has at least one energy slot, including serial runs.
+    parts_.resize(slots);
 }
 
 void PairLJDipoleCut::destroy(const DestroyContext& /*ctx*/)
 {
+    parts_.clear();
     torques_.clear();
     source_ = nullptr;
 }
