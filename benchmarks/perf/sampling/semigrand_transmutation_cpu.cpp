@@ -1,7 +1,7 @@
 /// @brief Binary label flips at reduced density 0.8 with periodic LJ interactions.
 /// atv_perf run --case sampling.semigrand-transmutation-cpu --size 37 --steps 100 --threads 1
 /// AMD EPYC 9655, 50,653 sites, one warm-up then best of five on one thread:
-/// 1.894 s per 100 trials, 1.897 s via Python MC.run. Analytic reference has no runtime.
+/// 2.881 s per 100 trials, 2.900 s via Python MC.run. Analytic reference has no runtime.
 #include "../core/timer.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/transmutation_move.h"
