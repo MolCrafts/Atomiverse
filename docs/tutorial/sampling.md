@@ -37,13 +37,19 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 
 ## Estimate the radial mean force
 
-For two unconstrained atoms in three dimensions the shell measure is
-$4\pi r^2\,dr$. Along the minimum-image direction $e=(x_i-x_j)/r$,
+For two unconstrained atoms in three dimensions a complete spherical shell
+has measure $4\pi r^2\,dr$. In a periodic box this estimate requires the
+entire sampling window to lie within the inscribed sphere of the minimum-image
+cell. For a cube of side $L$, keep `upper` at or below $L/2$ throughout
+the run, including when the box changes. Beyond this limit ABF still adds
+$2k_BT/r$ without correcting for clipped shells.
+
+Along the minimum-image direction $e=(x_i-x_j)/r$,
 moving the atoms by $\pm e\,dr/2$ keeps their midpoint fixed.
 ABF samples $(F_i-F_j)\cdot e/2 + 2k_BT/r$ using the current distance
 and fresh conservative forces. Each bin averages these samples to estimate
 $-A'(r)$. For a free pair at $r=3$ and reduced temperature 1.5 the
-mean is 1. This fixed-position example shows the feedback ramp.
+mean is 1. At this fixed distance the full correction is $-2k_BT/r=-1$.
 
 ```python
 import atomiverse as atv
@@ -79,14 +85,17 @@ The window has uniform bins in run length units. The lower bound belongs
 to the window, the upper bound lies outside, and internal edges belong to
 the bin on the right. At positive distances outside the window, the bias
 and sampling both stop. Zero separation is undefined and raises an error.
-Empty bins report zero mean force and zero count.
+Empty bins report zero mean force and zero count. All constructor arguments
+are read-only properties. For example, the bin width is
+`(bias.upper - bias.lower) / bias.bins`, and `bias.cv` returns a copy.
 
 For a bin with $n$ samples including the current one and
 $S=$ `full_samples`, the feedback weight is
 $w=\min(1,\max(0,2n/S-1))$. The first half of the ramp collects data
 without feedback. For mean force $m$, the signed correction $b=-wm$
-adds $b e$ to the first atom and $-b e$ to the second. A free pair at
-full feedback therefore retains an inward radial force of $2k_BT/r$.
+adds $b e$ to the first atom and $-b e$ to the second. For a free pair at
+full feedback, $b=-2k_BT\langle 1/r\rangle_{\mathrm{bin}}$, where the
+average includes every distance sampled in the current bin.
 The correction adds $r b e\otimes e$ to the requested configurational
 virial. Frame energy remains the physical potential energy.
 

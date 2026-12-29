@@ -15,6 +15,8 @@ namespace ATV::cpu::bias
 /// @brief Estimate the radial mean force of an unconstrained pair in three dimensions.
 ///
 /// Register once in top-level Verlet MD at post_force order 50, after conservative forces.
+/// Keep the window inside the minimum-image cell's inscribed sphere throughout the run.
+/// The shell term assumes a complete sphere even when periodic boundaries clip it.
 /// The correction contributes to the virial and leaves the potential energy unchanged.
 class ABF final : public cpu::Bias
 {
@@ -52,6 +54,25 @@ class ABF final : public cpu::Bias
     /// @brief Release the trajectory while keeping the results readable.
     /// @param ctx Ending trajectory.
     void destroy(const DestroyContext& ctx) override;
+
+    /// @brief Read the configured coordinate.
+    /// @return A copy of the tagged distance with independent row caches.
+    [[nodiscard]] DistanceCV cv() const noexcept { return cv_; }
+    /// @brief Read the start of the sampling window.
+    /// @return Inclusive lower bound in run length units.
+    [[nodiscard]] double lower() const noexcept { return lower_; }
+    /// @brief Read the end of the sampling window.
+    /// @return Exclusive upper bound in run length units.
+    [[nodiscard]] double upper() const noexcept { return upper_; }
+    /// @brief Read the histogram resolution.
+    /// @return Number of uniform bins.
+    [[nodiscard]] int bins() const noexcept { return bins_; }
+    /// @brief Read the temperature used for the radial shell term.
+    /// @return Temperature in run units.
+    [[nodiscard]] double temperature() const noexcept { return temperature_; }
+    /// @brief Read the feedback threshold.
+    /// @return Samples per bin needed for full feedback.
+    [[nodiscard]] BigInt full_samples() const noexcept { return full_samples_; }
 
     /// @brief Read the histogram.
     /// @return Production sample counts by increasing radius.

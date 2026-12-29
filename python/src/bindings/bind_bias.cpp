@@ -61,9 +61,17 @@ void bind_bias(nb::module_& m)
     nb::class_<ABF, ATV::cpu::Component>(m, "ABF",
                                          "Adaptive biasing force for an unconstrained distance in top-level Verlet MD. "
                                          "Sample [lower, upper) in run length units at positive run temperature. "
+                                         "Keep upper within the minimum-image inradius throughout the run. "
+                                         "The shell term ignores periodic clipping. "
                                          "Ramp from half to full_samples per bin. Potential energy stays physical.")
         .def(nb::init<DistanceCV, double, double, int, double, ATV::BigInt>(), "cv"_a, "lower"_a, "upper"_a, "bins"_a,
              "temperature"_a, "full_samples"_a)
+        .def_prop_ro("cv", &ABF::cv, "Independent copy of the tagged distance.")
+        .def_prop_ro("lower", &ABF::lower, "Inclusive lower bound in run length units.")
+        .def_prop_ro("upper", &ABF::upper, "Exclusive upper bound in run length units.")
+        .def_prop_ro("bins", &ABF::bins, "Number of uniform bins.")
+        .def_prop_ro("temperature", &ABF::temperature, "Temperature in run units for the shell term.")
+        .def_prop_ro("full_samples", &ABF::full_samples, "Samples per bin needed for full feedback.")
         .def("counts", &ABF::counts, "Return a snapshot of production sample counts.")
         .def("mean_forces", &ABF::mean_forces, "Return a snapshot of radial mean forces including 2 kBT/r.")
         .def("last_cv", &ABF::last_cv, "Return the last distance in run length units.")

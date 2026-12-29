@@ -35,6 +35,18 @@ def _check(actual, expected):
     assert np.all(error <= np.where(expected == 0, 1e-10, 1e-8 * np.abs(expected))), (actual, expected)
 
 
+def test_constructor_exposes_read_only_parameters():
+    cv = atv.bias.DistanceCV(1, 2)
+    bias = atv.bias.ABF(cv, 0.5, 5.5, 10, 1.5, 4)
+    snapshot = bias.cv
+    assert isinstance(snapshot, atv.bias.DistanceCV)
+    assert snapshot is not cv and snapshot is not bias.cv
+    assert (bias.lower, bias.upper, bias.bins, bias.temperature, bias.full_samples) == (0.5, 5.5, 10, 1.5, 4)
+    for name in ("cv", "lower", "upper", "bins", "temperature", "full_samples"):
+        with pytest.raises(AttributeError):
+            setattr(bias, name, getattr(bias, name))
+
+
 @pytest.mark.parametrize("k,first", [(0, True), (2, True), (2, False)])
 def test_run_radial_shell_law(k, first):
     frame = _pair(bonded=bool(k))
