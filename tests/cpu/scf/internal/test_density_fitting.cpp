@@ -229,8 +229,10 @@ TEST(DensityFitting, JFittedSumsBothDensityOrientationsAndLeavesScreenedPairsZer
                                   {0, 0, 1.8724162201292696, 1.265228050940661},
                                   {0, 0, 1.265228050940661, 1.9356008367257633}};
     for (int i = 0; i < 4; ++i)
+    {
         for (int j = 0; j < 4; ++j)
             expect_pin(J(i, j), expected[i][j], "fitted Coulomb");
+    }
 }
 
 // Dense exact K from the stored ERI tensor (chemist notation):
