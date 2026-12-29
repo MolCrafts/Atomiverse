@@ -488,6 +488,20 @@ TEST(ConstPotBO, ForceRevisionTracksImageRange)
     EXPECT_NE(bo.force_revision(), twenty_five_cells);
 }
 
+TEST(ConstPotBO, ForceRevisionTracksSwitchToSiteVolumesAfterImageEdit)
+{
+    cpu::md::ConstPotBO bo(0.35);
+    bo.set_xy_image_range(1);
+    const auto unscreened = bo.force_revision();
+    // Lowering the range must not cancel a screening edit between runs.
+    bo.set_xy_image_range(0);
+    bo.set_thomas_fermi(0.75, 0.0625);
+    const auto uniform = bo.force_revision();
+    EXPECT_NE(uniform, unscreened);
+    bo.set_thomas_fermi(0.75, {10.0, 25.0});
+    EXPECT_NE(bo.force_revision(), uniform);
+}
+
 TEST(ConstPotBO, ForceRevisionTracksCombinedScreeningAndImageEdits)
 {
     cpu::md::ConstPotBO bo(0.35);
@@ -545,6 +559,16 @@ TEST(ConstPotBO, BuildRejectsNonPositiveElectrodeSiteVolume)
     auto f = plate_toy();
     auto volumes = uniform_volumes();
     volumes[2] = 0.0; // an electrode row (type 2)
+    auto conp = tf_conp(std::move(volumes));
+    cpu::Context ctx;
+    EXPECT_THROW(conp.build({ctx, f}), std::invalid_argument);
+}
+
+TEST(ConstPotBO, BuildRejectsInfiniteElectrodeSiteVolume)
+{
+    auto f = plate_toy();
+    auto volumes = uniform_volumes();
+    volumes[2] = std::numeric_limits<double>::infinity();
     auto conp = tf_conp(std::move(volumes));
     cpu::Context ctx;
     EXPECT_THROW(conp.build({ctx, f}), std::invalid_argument);
@@ -1265,6 +1289,35 @@ TEST(ConstPotBO, LaunchUsesFiniteOverlapLimitForDistinctWidths)
     bo.add_electrode_charge(2, 0.25);
     run_once(bo, f);
     EXPECT_NEAR(bo.total_charge(0), -0.25 * std::sqrt(8.0 / 5.0), 1e-12);
+}
+
+TEST(ConstPotBO, LaunchKeepsThomasFermiVolumesWithSitesAfterSort)
+{
+    auto f = vacuum_pair();
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.0);
+    bo.add_electrode(1, 1.0);
+    bo.add_electrode(2, -1.0);
+    bo.set_neutrality(ElectrodeNeutrality::None);
+    bo.set_thomas_fermi(0.75, {10.0, 25.0});
+    bo.set_rebuild_matrix_every_step(true);
+    bo.build({ctx, f});
+    const TagInt order[] = {2, 1};
+    ASSERT_TRUE(f.restore_import_order(order, 2));
+    const auto before = allocations;
+    bo.launch({ctx, f, 0, 0});
+    const auto count = allocations - before;
+    EXPECT_EQ(count, 0u);
+
+    // Gaussian pair (Reed 2007) with Scalfi (2020) hardness, k = 1 in reduced units.
+    // Invert the two-site elastance for potentials (+1, -1) without projection.
+    const double h = 4 * std::numbers::pi * 0.75 * 0.75;
+    const double a = kSqrt2OverPi + h / 10;
+    const double b = kSqrt2OverPi + h / 25;
+    const double g = std::erf(4 / std::numbers::sqrt2) / 4;
+    const double det = a * b - g * g;
+    EXPECT_NEAR(f.span(kAtom_charge)[1], (b + g) / det, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_charge)[0], -(a + g) / det, 1e-12);
 }
 
 TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested)

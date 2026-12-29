@@ -188,6 +188,20 @@ TEST(ExactJK, ExpandUnscreenedCoulombRejectsScreenedSphericalCache)
     EXPECT_EQ(packed.size(), 0u);
 }
 
+TEST(ExactJK, UnpackCoulombCacheRowClearsScreenedPair)
+{
+    internal::IntegralWorkspace ints(separated_water(), BasisSet::STO3G, 0, false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 4000.);
+    ASSERT_TRUE(engine.cached());
+    // The last two AOs are H 1s functions 60 Å apart. Their product is
+    // below the Schwarz cutoff, so every entry of this row is zero.
+    const auto n = static_cast<std::size_t>(ints.n_basis);
+    std::vector<double> row(n * n, 1.);
+    engine.unpack_coulomb_cache_row(n * (n - 1) / 2 + n - 2, row.data());
+    EXPECT_TRUE(std::ranges::all_of(row, [](double value) { return value == 0.; }));
+}
+
 TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource)
 {
     auto f = water();
@@ -501,6 +515,14 @@ TEST(ExactJK, ComputeServesSeparateDensitiesFromCache)
     expect_close(J, Jref, 2e-10);
     expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
     expect_close(KB, RealMatrix(0.5 * KBref), 2e-10);
+
+    // K[B + B^T] = K[B] + K[B]^T by pair interchange in the literal sum.
+    const RealMatrix symmetric = PB + xt::transpose(PB);
+    const internal::JKRequest folded[] = {requests[0], requests[1], {&symmetric, nullptr, &KB, 0.5, 2}};
+    engine.compute(folded);
+    expect_close(J, Jref, 2e-10);
+    expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
+    expect_close(KB, RealMatrix(0.5 * (KBref + xt::transpose(KBref))), 2e-10);
 }
 
 // Per-block-pair density screening must keep every quartet a sparse density

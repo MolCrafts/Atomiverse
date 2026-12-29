@@ -63,9 +63,13 @@ struct SoftParams
 {
     const char* style;
     double power, coupling = 0;
+    bool cross_only;
     std::weak_ptr<SoftAttachment> mounted;
 
-    SoftParams(const char* name, double p, double value) : style(name), power(p) { set_lambda(value); }
+    SoftParams(const char* name, double p, double value, bool cross) : style(name), power(p), cross_only(cross)
+    {
+        set_lambda(value);
+    }
 
     void set_lambda(double value)
     {
@@ -95,16 +99,16 @@ struct SoftParams
 struct LJSoftParams : SoftParams
 {
     double epsilon, sigma, cutoff, alpha;
-    LJSoftParams(double e, double s, double rc, double a, double p, double value)
-        : SoftParams("PairLJSoft", p, value), epsilon(e), sigma(s), cutoff(rc), alpha(a)
+    LJSoftParams(double e, double s, double rc, double a, double p, double value, bool cross)
+        : SoftParams("PairLJSoft", p, value, cross), epsilon(e), sigma(s), cutoff(rc), alpha(a)
     {
     }
 };
 struct CoulSoftParams : SoftParams
 {
     double cutoff, sigma_c, alpha;
-    CoulSoftParams(double rc, double s, double a, double p, double value)
-        : SoftParams("PairCoulSoft", p, value), cutoff(rc), sigma_c(s), alpha(a)
+    CoulSoftParams(double rc, double s, double a, double p, double value, bool cross)
+        : SoftParams("PairCoulSoft", p, value, cross), cutoff(rc), sigma_c(s), alpha(a)
     {
     }
 };
@@ -122,13 +126,25 @@ void bind_soft_pairs(nanobind::class_<Handle>& cls, Install install)
                     throw std::runtime_error("soft pair already attached to a driver");
                 std::shared_ptr<MountedSoft<Pair>> term;
                 constexpr bool coulomb = std::is_same_v<Params, CoulSoftParams>;
-                if constexpr (!coulomb)
+                auto mount = [&](auto... args) {
+                    if constexpr (requires(const Pair& pair) { pair.cross_only(); })
+                    {
+                        return std::make_shared<MountedSoft<Pair>>(args..., p.cross_only);
+                    }
+                    else
+                    {
+                        if (p.cross_only)
+                            throw std::invalid_argument("cross_only requires a backend supporting group selection");
+                        return std::make_shared<MountedSoft<Pair>>(args...);
+                    }
+                };
+                if constexpr (coulomb)
                 {
-                    term = std::make_shared<MountedSoft<Pair>>(p.epsilon, p.sigma, p.cutoff, p.alpha, p.power);
+                    term = mount(p.cutoff, p.sigma_c, p.alpha, p.power);
                 }
                 else
                 {
-                    term = std::make_shared<MountedSoft<Pair>>(p.cutoff, p.sigma_c, p.alpha, p.power);
+                    term = mount(p.epsilon, p.sigma, p.cutoff, p.alpha, p.power);
                 }
                 term->pair.set_lambda(p.coupling);
                 auto& attachments = self.soft_terms.attachments;

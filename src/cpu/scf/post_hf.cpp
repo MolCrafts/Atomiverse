@@ -5,6 +5,7 @@
 ///        only moves the dispatch off MeanFieldMethod.
 
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/dmet.h"
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 
@@ -501,6 +502,30 @@ MP4Result MP4<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
     return mp4_energy(mf.integral_view_(), mf.determinant(), mf.energy(), frozen_);
 }
 
+DMETResult DMET::calc_energy(Frame& frame)
+{
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_energy(native); });
+    if (rhf_.periodic() || rhf_.density_fitting() != RI::None || rhf_.coulomb() != Coulomb::Direct ||
+        rhf_.dispersion() || rhf_.x2c() || !rhf_.point_charges().empty() ||
+        rhf_.external_field() != std::array<double, 3>{} || rhf_.solvent_eps_ != 0 || !rhf_.ecp().empty() ||
+        !rhf_.ghost_atoms().empty() || rhf_.exact_exchange().value_or(1.0) != 1.0)
+    {
+        throw std::invalid_argument("DMET requires isolated all-electron molecular RHF with direct Coulomb, no density "
+                                    "fitting and no extra energy terms");
+    }
+    if (frame.nlocal() == 0)
+        throw std::invalid_argument("DMET requires at least one atom");
+    drive_converged(rhf_, std::as_const(frame), nullptr, "DMET::calc_energy");
+    using Spin = SlaterDeterminant::Spin;
+    const auto& det = rhf_.determinant();
+    if (rhf_.n_dropped_ || det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta) ||
+        !std::ranges::all_of(det.occupations(Spin::alpha), [](double f) { return f == 0 || f == 1; }))
+        throw std::invalid_argument("DMET requires full-rank RHF with integral occupations");
+    const auto occupied = internal::gather_occupied_columns(det, Spin::alpha);
+    return internal::molecular_dmet(frame, rhf_.integral_view_(), rhf_.X_, occupied, rhf_.post_hf_coulomb_cache_());
+}
+
 void SelectedCIResult::publish(Frame& frame, double reference_energy)
 {
     e_corr = e_tot - reference_energy;
@@ -546,10 +571,10 @@ FCI<Method>::FCI(Method& mf) : mf_(&mf)
 }
 
 template <typename Method>
-FCIResult FCI<Method>::calc_energy(Frame& frame)
+FCIResult FCI<Method>::calc_energy(Frame& frame, std::optional<int> n_states)
 {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_energy(native); });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_energy(native, n_states); });
     Method& mf = *mf_;
     refuse_ks(mf.method_, "FCI::calc_energy");
     if (mf.spin_ == SpinType::RestrictedOpen)
@@ -566,7 +591,7 @@ FCIResult FCI<Method>::calc_energy(Frame& frame)
     }
     drive_converged(mf, frame, nullptr, "FCI::calc_energy");
     mf.materialize_eri_();
-    return fci_energy(mf.integral_view_(), mf.determinant(), mf.energy());
+    return fci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), n_states.value_or(n_states_));
 }
 
 template <typename Method>
@@ -575,12 +600,12 @@ CASCI<Method>::CASCI(Method& mf) : mf_(&mf)
 }
 
 template <typename Method>
-CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas)
+CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas, std::optional<int> n_states)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
         return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& native) { return calc_energy(native, ncas, nelecas); });
+                                  [&](Frame& native) { return calc_energy(native, ncas, nelecas, n_states); });
     }
     Method& mf = *mf_;
     refuse_ks(mf.method_, "CASCI::calc_energy");
@@ -605,7 +630,8 @@ CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas)
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
     if (!cached_jk)
         mf.materialize_eri_();
-    return casci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), ncas, nelecas, cached_jk);
+    return casci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), ncas, nelecas, cached_jk,
+                        n_states.value_or(n_states_));
 }
 
 template <typename Method>

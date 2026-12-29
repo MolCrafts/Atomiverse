@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/potentials/gaussian_charge.h"
 
 #include <algorithm>
@@ -38,33 +39,26 @@ double gaussian_green(double r, double eta_i, double eta_j)
     return GaussianChargeKernel::greens(r, eta_i, eta_j);
 }
 
-// Row-major lower triangle. Reject pivots lost to cancellation relative
-// to their own diagonal, including nearly coincident Gaussian sites.
-void cholesky_factor(int n, std::vector<double>& A)
+// The column-major upper factor occupies the row-major lower triangle used by
+// cholesky_solve. Save the diagonal in idle solve scratch to check each squared
+// pivot against its original scale, including nearly coincident Gaussian sites.
+void cholesky_factor(int n, std::vector<double>& A, std::vector<double>& diagonal)
 {
+    if (n == 0)
+        return;
     for (int i = 0; i < n; ++i)
+        diagonal[i] = A[static_cast<std::size_t>(i) * n + i];
+
+    int info = 0;
+    dpotrf_("U", &n, A.data(), &n, &info);
+    bool singular = info != 0;
+    for (int i = 0; i < n && !singular; ++i)
     {
-        for (int j = 0; j <= i; ++j)
-        {
-            double s = A[static_cast<std::size_t>(i) * n + j];
-            for (int k = 0; k < j; ++k)
-                s -= A[static_cast<std::size_t>(i) * n + k] * A[static_cast<std::size_t>(j) * n + k];
-            if (i == j)
-            {
-                const double scale = A[static_cast<std::size_t>(i) * n + i];
-                if (!std::isfinite(s) || s <= n * std::numeric_limits<double>::epsilon() * scale)
-                {
-                    throw std::runtime_error("ConstPotBO: singular or "
-                                             "nonfinite SPD system (Cholesky)");
-                }
-                A[static_cast<std::size_t>(i) * n + j] = std::sqrt(s);
-            }
-            else
-            {
-                A[static_cast<std::size_t>(i) * n + j] = s / A[static_cast<std::size_t>(j) * n + j];
-            }
-        }
+        const double pivot = A[static_cast<std::size_t>(i) * n + i];
+        singular = !std::isfinite(pivot) || pivot * pivot <= n * std::numeric_limits<double>::epsilon() * diagonal[i];
     }
+    if (singular)
+        throw std::runtime_error("ConstPotBO: singular or nonfinite SPD system (Cholesky)");
 }
 
 void cholesky_solve(int n, const std::vector<double>& A, std::vector<double>& x)
@@ -208,6 +202,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
     l_tf_ = l_tf;
     site_density_ = site_density;
     site_volume_.clear();
+    volume_rows_.clear();
     matrix_ready_ = false;
     ++force_revision_;
 }
@@ -221,6 +216,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
     l_tf_ = l_tf;
     site_density_ = 0.0;
     site_volume_ = std::move(site_volume);
+    volume_rows_.clear();
     matrix_ready_ = false;
     ++force_revision_;
 }
@@ -413,22 +409,24 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame)
 // with 1/ε0 = 4π k_e and k_e = qqrd2e_ [eV·Å/e²]. The fixed-
 // density form uses v_i = 1/site_density for every site; the Voronoi
 // volumes supply per-site v_i.
-void ConstPotBO::add_thomas_fermi_(int nlocal)
+void ConstPotBO::add_thomas_fermi_(const Frame& frame)
 {
     if (l_tf_ == 0.0)
         return;
-    if (!site_volume_.empty() && site_volume_.size() != static_cast<std::size_t>(nlocal))
+    if (!site_volume_.empty() && site_volume_.size() != static_cast<std::size_t>(frame.nlocal()))
         throw std::invalid_argument("ConstPotBO: site_volume size must equal the frame's nlocal");
 
     const double pref = 4.0 * std::numbers::pi * l_tf_ * l_tf_;
     const double uniform = pref * site_density_;
+    const auto tags = frame.span(kAtom_tag);
     const auto m = build_rows_.size();
     for (std::size_t i = 0; i < m; ++i)
     {
         double increment = uniform;
         if (!site_volume_.empty())
         {
-            const double volume = site_volume_[build_rows_[i]];
+            const int row = volume_rows_.empty() ? build_rows_[i] : volume_rows_.at(tags[elec_atoms_[i]]);
+            const double volume = site_volume_.at(row);
             if (!(volume > 0.0) || !std::isfinite(volume))
             {
                 throw std::invalid_argument(
@@ -518,7 +516,7 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
         }
     }
 
-    add_thomas_fermi_(frame.nlocal());
+    add_thomas_fermi_(frame);
     factor_matrix_();
 }
 
@@ -532,7 +530,7 @@ void ConstPotBO::factor_matrix_()
     else
     {
         A_work_ = A_;
-        cholesky_factor(m, A_work_);
+        cholesky_factor(m, A_work_, cg_r_);
     }
     // Cache U = A^-1 D and the factor of S = D^T U for this geometry.
     const int n = constrained_.empty() ? static_cast<int>(neutral_()) : static_cast<int>(constrained_.size());
@@ -561,7 +559,7 @@ void ConstPotBO::factor_matrix_()
                 schur_[static_cast<std::size_t>(column_[i]) * n + e] += u[i];
         }
     }
-    cholesky_factor(n, schur_);
+    cholesky_factor(n, schur_, multipliers_);
 }
 
 void ConstPotBO::build_rhs_(const cpu::Frame& frame)

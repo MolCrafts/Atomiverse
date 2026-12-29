@@ -1,10 +1,10 @@
 /// @file tests/cpu/scf/test_response.cpp
-/// @brief Unit tests of cpu/scf/response.h: response methods refuse to analyse a
-///        reference method that has not run.
+/// @brief Unit tests of response methods and their reference requirements.
 
 #ifdef ATV_HAS_HF
 
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
 
@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/solvent.h"
+#include "atomiverse/cpu/scf/uhf.h"
 
 using namespace ATV;
 
@@ -22,6 +23,78 @@ TEST(Polarizability, RunRejectsReferenceThatHasNotRun)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     EXPECT_THROW(static_cast<void>(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run()), std::runtime_error);
+    cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, 5, 4, 1};
+    EXPECT_THROW(static_cast<void>(cpu::scf::Polarizability{uhf}.run()), std::runtime_error);
+}
+
+namespace
+{
+// Seed only the two flags read by the response guard. The last loop stays
+// converged when a setter withdraws its result, so convergence alone cannot
+// explain the rejection. No integrals or SCF iterations are needed.
+class RetainedUhf : public cpu::scf::UHF
+{
+  public:
+    RetainedUhf() : UHF{cpu::scf::BasisSet::STO3G, 1, 0, 1} {}
+
+    void mark_ready()
+    {
+        mutable_outer_status().converged = true;
+        // The method owns a mutable bool and shares a read-only view with observers.
+        *std::const_pointer_cast<bool>(result_handle().ready) = true;
+    }
+};
+} // namespace
+
+TEST(Polarizability, RunRejectsUhfAfterDisablingX2c)
+{
+    using namespace cpu::scf;
+    RetainedUhf uhf;
+    uhf.set_x2c(true);
+    uhf.mark_ready();
+    ASSERT_TRUE(uhf.has_result());
+    const auto outputs = uhf.result_handle();
+    Polarizability<UHF> response{uhf};
+    uhf.set_x2c(true);
+    EXPECT_TRUE(*outputs.ready);
+    uhf.set_x2c(false);
+    EXPECT_FALSE(*outputs.ready);
+    ASSERT_FALSE(uhf.has_result());
+    ASSERT_TRUE(uhf.converged());
+    EXPECT_THROW(static_cast<void>(response.run()), std::runtime_error);
+    uhf.mark_ready();
+    EXPECT_TRUE(*outputs.ready);
+}
+
+TEST(Polarizability, RunRejectsUhfAfterDisablingDensityFitting)
+{
+    using namespace cpu::scf;
+    RetainedUhf uhf;
+    uhf.set_density_fitting(RI::JK);
+    uhf.mark_ready();
+    ASSERT_TRUE(uhf.has_result());
+    uhf.set_density_fitting(RI::None);
+    ASSERT_FALSE(uhf.has_result());
+    ASSERT_TRUE(uhf.converged());
+    EXPECT_THROW(static_cast<void>(Polarizability<UHF>{uhf}.run()), std::runtime_error);
+}
+
+TEST(Polarizability, RunRejectsUhfAfterClearingMom)
+{
+    using namespace cpu::scf;
+    RetainedUhf uhf;
+    const RealMatrix c = {{1., 0.}, {0., 1.}};
+    const RealVector eps = {-0.5, 0.5};
+    uhf.mark_ready();
+    ASSERT_TRUE(uhf.has_result());
+    uhf.set_mom(MomStyle::IMOM, {c, eps, {1., 0.}, 1, c, eps, {0., 0.}, 0});
+    EXPECT_FALSE(uhf.has_result());
+    uhf.mark_ready();
+    ASSERT_TRUE(uhf.has_result());
+    uhf.clear_mom();
+    ASSERT_FALSE(uhf.has_result());
+    ASSERT_TRUE(uhf.converged());
+    EXPECT_THROW(static_cast<void>(Polarizability<UHF>{uhf}.run()), std::runtime_error);
 }
 
 TEST(Stability, RunRejectsReferenceThatHasNotRun)
