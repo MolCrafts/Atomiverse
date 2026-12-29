@@ -95,6 +95,21 @@ TEST(PairGauss, LaunchMixesSignedDepthAndWidthBeforeShifting)
     }
 }
 
+TEST(PairGauss, LaunchPreservesScaledSubnormalExponential)
+{
+    // At r = 1 the analytic energy is -A exp(-B) and the force on the
+    // left site is -2 B times that energy. Only exp(-710) is subnormal.
+    cpu::Frame f(2);
+    f.span(kAtom_x)[1] = 1;
+    PairGauss pair(1e300, 710, 2);
+    double energy = 0;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    const auto expected = static_cast<double>(-1e300L * std::exp(-710.L));
+    EXPECT_NEAR(energy, expected, 1e-12 * std::abs(expected));
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -1420 * expected, 1e-12 * std::abs(1420 * expected));
+}
+
 TEST(PairGauss, LaunchExcludesCutoffAndZeroDepth)
 {
     for (double amplitude : {0., 2.})

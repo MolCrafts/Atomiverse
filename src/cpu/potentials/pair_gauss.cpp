@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu
 {
@@ -143,17 +145,32 @@ void PairGauss::compute(const LaunchContext& ctx)
         [[nodiscard]] double cutoff_sq() const { return outer; }
         [[nodiscard]] const Entry* row(int i) const { return type ? table + width * type[i] : table; }
         [[nodiscard]] static bool singular_at_zero(int /*unused*/, int /*unused*/) { return false; }
-        md::PairTerm term(const Entry* ri, int j, double w, double r2) const
+        const Entry& coeff(const Entry* ri, int j) const { return ri[type ? type[j] : 0]; }
+        void prepare(const Entry* ri, const double* r2, const int* j, int count, md::PairChunk& chunk) const
         {
-            const auto& e = ri[type ? type[j] : 0];
+            using Batch = xsimd::batch<double>;
+            constexpr int lanes = static_cast<int>(Batch::size);
+            for (int k = 0; k < count; ++k)
+                chunk.a[k] = -coeff(ri, j[k]).decay * r2[k];
+            for (int k = count; k % lanes != 0; ++k)
+                chunk.a[k] = 0;
+            for (int k = 0; k < count; k += lanes)
+                xsimd::exp(Batch::load_aligned(chunk.a + k)).store_aligned(chunk.a + k);
+        }
+        md::PairTerm term(const Entry* ri, int j, double w, double r2,
+                          std::optional<double> prepared = std::nullopt) const
+        {
+            const auto& e = coeff(ri, j);
             if (r2 >= e.rc2 || e.amplitude == 0)
                 return {};
-            const double g = std::exp(-e.decay * r2);
+            // Direct special pairs have no batch. A batch may flush a subnormal
+            // exponential to zero even when multiplication by A makes it significant.
+            const double g = prepared && *prepared != 0 ? *prepared : std::exp(-e.decay * r2);
             return {w * e.force * g, w * (e.offset - e.amplitude * g)};
         }
-        md::PairTerm operator()(const Entry* ri, const md::PairSite& p, const md::PairChunk& /*unused*/) const
+        md::PairTerm operator()(const Entry* ri, const md::PairSite& p, const md::PairChunk& chunk) const
         {
-            return term(ri, p.j, scales ? scales[p.entry] : 1, p.r2);
+            return term(ri, p.j, scales ? scales[p.entry] : 1, p.r2, chunk.a[p.k]);
         }
     };
     const Kernel kernel{entries_.data(), width_, types, rc2, view.scales};
