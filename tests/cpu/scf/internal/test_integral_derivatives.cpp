@@ -8,6 +8,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <omp.h>
+#include <stdexcept>
 
 #include <xtensor/views/xview.hpp>
 
@@ -48,6 +49,27 @@ cpu::Frame water()
 }
 
 } // namespace
+
+TEST(IntegralDerivPack, ConstructorRejectsMissingCartesianOwner)
+{
+    cpu::scf::internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP);
+    ints.shell_atom.pop_back();
+    EXPECT_THROW((void)cpu::scf::IntegralDerivPack{ints}, std::runtime_error);
+}
+
+TEST(IntegralSecondDerivPack, ConstructorRejectsNegativeOwner)
+{
+    cpu::scf::internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
+    ints.shell_atom.front() = -1;
+    EXPECT_THROW((void)cpu::scf::IntegralSecondDerivPack{ints}, std::runtime_error);
+}
+
+TEST(IntegralDerivatives, PvpNuclearDerivRejectsOwnerPastLastAtom)
+{
+    cpu::scf::internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
+    ints.shell_atom.back() = static_cast<int>(ints.atoms.size());
+    EXPECT_THROW(cpu::scf::pvp_nuclear_deriv(ints), std::runtime_error);
+}
 
 /// The spherical derivative pack reports spherical AO dimensions —
 /// dS/dT/dV collapse to n_sph (24 for H2O/def2-SVP), not n_cart (25).

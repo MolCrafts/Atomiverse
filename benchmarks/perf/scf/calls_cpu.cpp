@@ -63,6 +63,27 @@ Frame diatomic(int number, double bond, int count)
 Frame oxygen(int count) { return diatomic(8, 1.207, count); } ///< triplet
 Frame iodine(int count) { return diatomic(53, 2.666, count); }
 
+/// OH radical beside asymmetric waters to break the monomer mirror planes.
+Frame hydroxyl(int count)
+{
+    Frame frame(3 * count + 2);
+    frame.box = cpu::Box::cubic(std::max(40., 4. * count + 20.));
+    constexpr double xyz[5][3] = {
+        {-2.77, .23, .39}, {-1.81, .16, .26}, {.05, .02, .11}, {.03, .80, -.47}, {-.06, -.72, -.51}};
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const int site = i < 2 ? i : 2 + (i - 2) % 3;
+        const int molecule = i < 2 ? 0 : (i - 2) / 3;
+        const bool is_oxygen = site == 0 || site == 2;
+        frame.span(kAtom_atomic_number)[i] = is_oxygen ? 8 : 1;
+        frame.span(kAtom_mass)[i] = is_oxygen ? 15.999 : 1.008;
+        frame.span(kAtom_x)[i] = 4. * molecule + xyz[site][0];
+        frame.span(kAtom_y)[i] = xyz[site][1];
+        frame.span(kAtom_z)[i] = xyz[site][2];
+    }
+    return frame;
+}
+
 /// Spin-up and spin-down electrons of `oxygen`.
 std::pair<int, int> triplet(const Frame& frame)
 {
@@ -109,6 +130,16 @@ template <class Numbers>
 double magnitude(const Numbers& numbers)
 {
     return std::sqrt(std::inner_product(numbers.begin(), numbers.end(), numbers.begin(), 0.0));
+}
+
+template <class Method>
+double spherical_hessian(Method hf, Frame& frame)
+{
+    hf.set_convergence(1e-11, 1e-8);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_diis(12, 1);
+    hf.set_damping(0.15);
+    return magnitude(Hessian{hf}.run(frame).hessian);
 }
 
 /// The electrons and orbitals of one water: four of each around the gap.
@@ -183,6 +214,11 @@ ATV_CALL("rhf-gradient", waters, 16, { return magnitude(rhf().calc_forces(frame)
 ATV_CALL("rhf-hessian", waters, 4, {
     auto hf = rhf();
     return magnitude(Hessian{hf}.run(frame).hessian);
+});
+ATV_CALL("rhf-hessian-svp", waters, 2, { return spherical_hessian(RHF{BasisSet::Def2SVP, 0, 1e-11, 200}, frame); });
+ATV_CALL("uhf-hessian-svp", hydroxyl, 2, {
+    const int pairs = 5 * ((frame.nlocal() - 2) / 3) + 4;
+    return spherical_hessian(UHF{BasisSet::Def2SVP, pairs + 1, pairs, 0, 1e-11, 200}, frame);
 });
 ATV_CALL("rhf-polarizability", waters, 22, {
     auto hf = solved(rhf(), frame);

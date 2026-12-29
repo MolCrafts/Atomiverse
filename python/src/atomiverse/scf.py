@@ -134,7 +134,9 @@ Constructors
     Cartesian matrix has shape (3N, 3N) in eV/Å² with atom-major xyz order.
     Only the reference energy is written to the Frame, in its energy units.
     Requires convergence, occupied and virtual orbitals and an all-electron
-    basis (Cartesian or real spherical) without RI or X2C. The matrix is unweighted.
+    basis (Cartesian or real spherical) without RI or X2C. UHF needs at least
+    one occupied and one virtual orbital in each spin channel (alpha and beta).
+    The matrix is unweighted.
 
 ``Hessian(ks).run(frame)``
     Keep an RKS or UKS reference and return its symmetric Cartesian energy

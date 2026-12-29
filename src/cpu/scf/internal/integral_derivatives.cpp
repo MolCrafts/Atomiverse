@@ -32,6 +32,7 @@
 #include <array>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 #include <xtensor-blas/xlinalg.hpp>
@@ -187,32 +188,19 @@ void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3], doub
 namespace
 {
 
-/// @brief Shell-center → atom index. Centers are Bohr and come from the
-///        same Frame, so equality is bit-exact.
-std::vector<int> shell_owner(const std::vector<native::Shell>& shells, const std::vector<native::Atom>& atoms,
-                             int n_shell, const char* who)
+// A coordinate match cannot distinguish shells on coincident centers.
+// Check the Cartesian AO map once before any worker indexes an atom with it.
+const std::vector<int>& shell_owners(const internal::IntegralView& pack)
 {
-    const int natm = static_cast<int>(atoms.size());
-    std::vector<int> owner(static_cast<std::size_t>(n_shell), -1);
-    for (int i = 0; i < n_shell; ++i)
+    const auto& owners = pack.shell_atom;
+    if (owners.size() != pack.shells.size() || owners.size() != static_cast<std::size_t>(pack.n_ao_cart()))
+        throw std::runtime_error("Integral derivatives require one shell owner per Cartesian AO");
+    for (std::size_t i = 0; i < owners.size(); ++i)
     {
-        const double* c = shells[static_cast<std::size_t>(i)].center;
-        for (int a = 0; a < natm; ++a)
-        {
-            const double* p = atoms[static_cast<std::size_t>(a)].pos;
-            if (c[0] == p[0] && c[1] == p[1] && c[2] == p[2])
-            {
-                owner[static_cast<std::size_t>(i)] = a;
-                break;
-            }
-        }
-        if (owner[static_cast<std::size_t>(i)] < 0)
-        {
-            throw std::runtime_error(std::string(who) + ": shell " + std::to_string(i) +
-                                     " center has no matching atom");
-        }
+        if (owners[i] < 0 || static_cast<std::size_t>(owners[i]) >= pack.atoms.size())
+            throw std::runtime_error("Integral derivatives: invalid atom index for shell " + std::to_string(i));
     }
-    return owner;
+    return owners;
 }
 
 } // namespace
@@ -284,10 +272,7 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) : n_ba
     const auto& shells = ipack.shells;
     const auto& atoms = ipack.atoms;
 
-    // Shell → atom mapping via shell-center vs atom-position match.
-    // Both are in Bohr and constructed from the same Frame positions,
-    // so bit-exact equality holds.
-    const std::vector<int> shell_to_atom = shell_owner(shells, atoms, n_basis, "cpu::scf::IntegralDerivPack");
+    const auto& shell_to_atom = shell_owners(ipack);
 
     // ── 1e integral derivatives ──────────────────────────────────────
 
@@ -393,13 +378,7 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack)
 
     const auto& shells = ipack.shells;
     const auto& atoms = ipack.atoms;
-    if (static_cast<int>(shells.size()) != n_cart)
-    {
-        throw std::runtime_error("pvp_nuclear_deriv: shell count does not match the Cartesian "
-                                 "AO dimension");
-    }
-
-    const std::vector<int> shell_to_atom = shell_owner(shells, atoms, n_cart, "pvp_nuclear_deriv");
+    const auto& shell_to_atom = shell_owners(ipack);
 
     // Each triangular row owns both (i,j) and (j,i) for all three centers.
 #pragma omp parallel for schedule(dynamic)
@@ -570,7 +549,7 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
 
     const auto& shells = ipack.shells;
     const auto& atoms = ipack.atoms;
-    const std::vector<int> shell_to_atom = shell_owner(shells, atoms, n, "cpu::scf::IntegralSecondDerivPack");
+    const auto& shell_to_atom = shell_owners(ipack);
 
     // Scatter helper: one (μν) value into the rank-6 tensor at
     // [(X,i),(Y,j)] and, when μ ≠ ν, into the mirrored (νμ) element.

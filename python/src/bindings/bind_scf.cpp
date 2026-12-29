@@ -1526,7 +1526,8 @@ void bind_scf(nb::module_& m)
     using UHFHessian = ScfHessian<UHF>;
     nb::class_<UHFHessian>(
         m, "UHFHessian",
-        "Analytic nuclear Hessian for Cartesian or spherical all-electron AOs. Keeps the UHF reference alive.")
+        "Analytic nuclear Hessian for Cartesian or spherical all-electron AOs. Keeps the UHF reference alive. "
+        "Each spin channel (alpha and beta) needs at least one occupied and one virtual orbital.")
         .def(nb::init<MethodHandle<UHF>&>(), nb::arg("uhf"), nb::keep_alive<1, 2>())
         .def("run", &UHFHessian::run, nb::arg("frame"),
              "Run fresh UHF and nuclear UCPHF. Return an independent float64 "

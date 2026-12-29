@@ -123,6 +123,7 @@ scf.npa,multiscale/npa,PySCF,--size 30
 scf.rhf,hartree-fock/rhf-molecular-energy,PySCF,--variant water-sto3g --size 16
 scf.rhf-gradient,hartree-fock/rhf-analytic-gradient,PySCF,
 scf.rhf-hessian,hartree-fock/rhf-analytic-hessian,PySCF,
+scf.rhf-hessian-svp,hartree-fock/rhf-analytic-hessian,PySCF,
 scf.rhf-high-l,hartree-fock/native-rys-eri,PySCF,
 scf.rhf-multipole,hartree-fock/rhf-dipole-and-traceless-quadrupole-via-python-evaluate,PySCF,
 scf.rhf-polarizability,hartree-fock/rhf-static-polarizability,PySCF,
@@ -148,6 +149,7 @@ scf.selected-ci,post-hf/variational-selected-ci,PySCF,
 scf.tda-nac,excited-states/tda-nac-vectors,PySCF,
 scf.tdhf,excited-states/tdhf-rpa-rhf,PySCF,--size 30
 scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,
+scf.uhf-hessian-svp,hartree-fock/uhf-analytic-hessian,PySCF,
 scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.uks-tddft,excited-states/full-lr-tddft-uks,PySCF,
