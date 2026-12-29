@@ -1305,7 +1305,7 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
-**Analytic RHF Hessians.** `RHFHessian` keeps its RHF reference alive.
+**Analytic RHF and UHF Hessians.** Each driver keeps its reference alive.
 Each call runs a fresh SCF and solves the coupled-perturbed Hartree–Fock
 equations for nuclear displacements. The result is an independent float64
 array in eV/Å². Entry `[3*a+i, 3*b+j]` couples axis `i` of atom `a` to
@@ -1319,20 +1319,29 @@ import numpy as np
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 atoms = molpy.Block()
-atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
-atoms.insert("x", np.zeros(2))
-atoms.insert("y", np.zeros(2))
-atoms.insert("z", np.array([0.0, 0.74]))
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.05, 0.03, -0.06]))
+atoms.insert("y", np.array([0.02, 0.80, -0.72]))
+atoms.insert("z", np.array([0.11, -0.47, -0.51]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
-h = atv.scf.RHFHessian(atv.scf.RHF("STO-3G")).run(frame)
-print(h.shape, h[2, 5], frame.meta["energy"])  # (6, 6), zz coupling, eV
+
+water = atv.scf.RHF("def2-SVP", max_iter=200)
+ion = atv.scf.UHF("def2-SVP", 5, 4, charge=1, max_iter=200)
+for reference in (water, ion):
+    reference.set_convergence(1e-11, 1e-8)
+    reference.set_init_guess("minao")
+neutral_h = atv.scf.RHFHessian(water).run(frame)
+ion_h = atv.scf.UHFHessian(ion).run(frame)
+print(neutral_h.shape, ion_h.shape, frame.meta["energy"])  # (9, 9) twice, then ion energy in eV
 ```
 
-Only the reference energy is written back in the Frame's units. Use a
-closed-shell molecule with a Cartesian all-electron basis, at least one
-virtual orbital, no density fitting and no X2C. A failed SCF raises an
-exception. This matrix is unweighted and includes translations and rotations.
+Only the last reference energy is written back in the Frame's units. Force
+columns stay unchanged. Use an isolated all-electron molecule with occupied
+and virtual orbitals, without density fitting or X2C. A failed SCF raises an
+exception. The basis selects Cartesian or real spherical atomic orbitals.
+Nuclear coordinates remain Cartesian in both cases. This matrix is unweighted
+and includes translations and rotations.
 Frequency analysis is a separate operation.
 
 **Kohn–Sham Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an

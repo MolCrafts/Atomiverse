@@ -36,54 +36,51 @@ constexpr int kD2EDim = 2 * kMaxLOrbital + 3 + 2; // 11 for f-shells
 /// 4 centers × 3 axes.
 constexpr int kSuper = 12;
 
-/// @brief Local McMurchie-Davidson Hermite coefficients E^{ai,bj}_t
-///        supporting ai, bj ≤ kMaxLOrbital + 2 (the +2 derivative raise).
-///        Zero-fills all kD2EDim entries; populated for t = 0..ai+bj.
-/// @param ai,bj  Cartesian powers on the two centers (one axis).
-/// @param PA,PB  Gaussian-product offsets P−A, P−B on this axis [Bohr].
-/// @param inv2g  1/(2γ) [1/Bohr²-exponent units].
-/// @param E      Output, length kD2EDim.
-void md_e_table(int ai, int bj, double PA, double PB, double inv2g, double* E)
+// McMurchie-Davidson coefficients depend only on a primitive pair, not
+// the other two centers. Tabulate up to two raises once per pair and
+// share the immutable rows across all quartets in this geometry.
+class HermitePair
 {
-    for (int t = 0; t < kD2EDim; ++t)
-        E[t] = 0.0;
-
-    double E_buf[kMaxLOrbital + 3][kD2EDim] = {};
-    E_buf[0][0] = 1.0;
-    for (int i = 0; i < ai; ++i)
+  public:
+    HermitePair(const native::ShellBlock& a, const native::ShellBlock& b)
+        : na_(a.l + 3), nb_(b.l + 3), rows_(static_cast<std::size_t>(a.n_prim) * b.n_prim * 3 * na_ * nb_ * kD2EDim, 0.)
     {
-        const int tmax = i + 1;
-        for (int t = 0; t <= tmax; ++t)
-        {
-            const double etm1 = (t > 0) ? E_buf[i][t - 1] : 0.0;
-            const double et = E_buf[i][t];
-            const double etp1 = (t + 1 < kD2EDim) ? E_buf[i][t + 1] : 0.0;
-            E_buf[i + 1][t] = inv2g * etm1 + PA * et + (t + 1) * etp1;
-        }
+        for (int i = 0; i < a.n_prim; ++i)
+            for (int j = 0; j < b.n_prim; ++j)
+            {
+                const double gamma = a.alpha[i] + b.alpha[j];
+                for (int d = 0; d < 3; ++d)
+                {
+                    const double center = (a.alpha[i] * a.center[d] + b.alpha[j] * b.center[d]) / gamma;
+                    auto* base = rows_.data() + offset(i * b.n_prim + j, d);
+                    base[0] = 1.;
+                    for (int u = 0; u < na_; ++u)
+                        for (int v = 0; v < nb_; ++v)
+                        {
+                            if ((u == 0 && v == 0) || u + v > a.l + b.l + 2)
+                                continue;
+                            auto* row = base + (u * nb_ + v) * kD2EDim;
+                            const auto* prev = row - (v ? 1 : nb_) * kD2EDim;
+                            const double shift = center - (v ? b.center[d] : a.center[d]);
+                            for (int t = 0; t <= u + v; ++t)
+                                row[t] = (t ? 0.5 / gamma * prev[t - 1] : 0.) + shift * prev[t] + (t + 1) * prev[t + 1];
+                        }
+                }
+            }
+    }
+    const double* operator()(int primitive, int axis, int i, int j) const
+    {
+        return rows_.data() + offset(primitive, axis) + (i * nb_ + j) * kD2EDim;
     }
 
-    double W[2][kD2EDim] = {};
-    int cur = 0;
-    for (int t = 0; t < kD2EDim; ++t)
-        W[cur][t] = E_buf[ai][t];
-    for (int jj = 0; jj < bj; ++jj)
+  private:
+    std::size_t offset(int primitive, int axis) const
     {
-        const int nxt = 1 - cur;
-        for (int t = 0; t < kD2EDim; ++t)
-            W[nxt][t] = 0.0;
-        const int tmax = ai + jj + 1;
-        for (int t = 0; t <= tmax && t < kD2EDim; ++t)
-        {
-            const double etm1 = (t > 0) ? W[cur][t - 1] : 0.0;
-            const double et = W[cur][t];
-            const double etp1 = (t + 1 < kD2EDim) ? W[cur][t + 1] : 0.0;
-            W[nxt][t] = inv2g * etm1 + PB * et + (t + 1) * etp1;
-        }
-        cur = nxt;
+        return (static_cast<std::size_t>(primitive) * 3 + axis) * na_ * nb_ * kD2EDim;
     }
-    for (int t = 0; t <= ai + bj && t < kD2EDim; ++t)
-        E[t] = W[cur][t];
-}
+    int na_, nb_;
+    std::vector<double> rows_;
+};
 
 /// Max per-axis contraction index of one side (bra or ket) after a +2
 /// raise: l + l + 2 ≤ 2·kMaxLOrbital + 2, so dimension 2·kMaxLOrbital + 3.
@@ -95,8 +92,8 @@ constexpr int kSideDim = 2 * kMaxLOrbital + 3; // 9 for f-shells
 /// from 144 doubles per tuple to one weight per tuple and one 12 × 12 block.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the primitives, Cartesian components and Hermite indices of one quartet
 void quartet_second_derivatives(const native::ShellBlock& A, const native::ShellBlock& B, const native::ShellBlock& C,
-                                const native::ShellBlock& D, const std::vector<double>& weights, double* M,
-                                std::vector<double>& R_scratch)
+                                const native::ShellBlock& D, const HermitePair& bra, const HermitePair& ket,
+                                const std::vector<double>& weights, double* M, std::vector<double>& R_scratch)
 {
     const int na = A.n_cart;
     const int nb = B.n_cart;
@@ -120,20 +117,6 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
         return R_scratch[((static_cast<std::size_t>(m) * Ldim + t) * Ldim + u) * Ldim + v];
     };
 
-    // Hermite E tables, bra and ket, with both indices extended by +2.
-    const int adim = A.l + 3;
-    const int bdim = B.l + 3;
-    const int cdim = C.l + 3;
-    const int ddim = D.l + 3;
-    std::vector<double> Ebra(static_cast<std::size_t>(3) * adim * bdim * kD2EDim);
-    std::vector<double> Eket(static_cast<std::size_t>(3) * cdim * ddim * kD2EDim);
-    const auto EB = [&](int d, int ia, int jb) -> const double* {
-        return &Ebra[((static_cast<std::size_t>(d) * adim + ia) * bdim + jb) * kD2EDim];
-    };
-    const auto EK = [&](int d, int ic, int jd) -> const double* {
-        return &Eket[((static_cast<std::size_t>(d) * cdim + ic) * ddim + jd) * kD2EDim];
-    };
-
     for (int p = 0; p < A.n_prim; ++p)
     {
         for (int q = 0; q < B.n_prim; ++q)
@@ -151,15 +134,8 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                     const double g2 = ac + ad;
                     const double delta = g1 + g2;
                     const double rho = g1 * g2 / delta;
-                    const double inv2g1 = 0.5 / g1;
-                    const double inv2g2 = 0.5 / g2;
-
                     double P[3];
                     double Q[3];
-                    double PA[3];
-                    double PB[3];
-                    double QC[3];
-                    double QD[3];
                     double PQ[3];
                     double R2_AB = 0.0;
                     double R2_CD = 0.0;
@@ -168,10 +144,6 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                     {
                         P[d] = (aa * A.center[d] + ab * B.center[d]) / g1;
                         Q[d] = (ac * C.center[d] + ad * D.center[d]) / g2;
-                        PA[d] = P[d] - A.center[d];
-                        PB[d] = P[d] - B.center[d];
-                        QC[d] = Q[d] - C.center[d];
-                        QD[d] = Q[d] - D.center[d];
                         PQ[d] = P[d] - Q[d];
                         const double dAB = A.center[d] - B.center[d];
                         const double dCD = C.center[d] - D.center[d];
@@ -231,20 +203,8 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                         }
                     }
 
-                    // Bumped Hermite E tables for this primitive quartet.
-                    for (int d = 0; d < 3; ++d)
-                    {
-                        for (int ia = 0; ia < adim; ++ia)
-                        {
-                            for (int jb = 0; jb < bdim; ++jb)
-                                md_e_table(ia, jb, PA[d], PB[d], inv2g1, const_cast<double*>(EB(d, ia, jb)));
-                        }
-                        for (int ic = 0; ic < cdim; ++ic)
-                        {
-                            for (int jd = 0; jd < ddim; ++jd)
-                                md_e_table(ic, jd, QC[d], QD[d], inv2g2, const_cast<double*>(EK(d, ic, jd)));
-                        }
-                    }
+                    const auto EB = [&](int axis, int i, int j) { return bra(p * B.n_prim + q, axis, i, j); };
+                    const auto EK = [&](int axis, int i, int j) { return ket(r * D.n_prim + s, axis, i, j); };
 
                     // Per-AO-combo assembly.
                     for (int ia = 0; ia < na; ++ia)
@@ -597,6 +557,10 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
     const int n_bpairs = static_cast<int>(bpl.pairs.size());
     const auto atom_of_block = [&](int block) { return integrals.shell_atom[bpl.blocks[block].ao_start]; };
     const double schwarz_tol = 1e-14;
+    std::vector<HermitePair> hermite;
+    hermite.reserve(bpl.pairs.size());
+    for (const auto& pair : bpl.pairs)
+        hermite.emplace_back(bpl.blocks[pair.si], bpl.blocks[pair.sj]);
     std::vector<xt::xtensor<double, 2>> hess_local(omp_get_max_threads(), xt::zeros<double>({3 * natm, 3 * natm}));
 
     // Scatter once per contracted shell quartet.
@@ -636,8 +600,10 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
                     for (int k = BC.ao_start; k < BC.ao_start + BC.n_cart; ++k)
                         for (int l = BD.ao_start; l < BD.ao_start + BD.n_cart; ++l)
                             weights.push_back(pair_factor(mult, i, j, k, l));
+            if (std::ranges::all_of(weights, [](double w) { return w == 0.; }))
+                continue;
             double block[kSuper * kSuper] = {};
-            quartet_second_derivatives(BA, BB, BC, BD, weights, block, R_scratch);
+            quartet_second_derivatives(BA, BB, BC, BD, hermite[left], hermite[right], weights, block, R_scratch);
             scatter(Hl, atoms, block);
         }
     }

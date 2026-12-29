@@ -14,8 +14,10 @@ calls `set_spin(n_alpha=2, n_beta=1)` and reads the signed per-atom
 For the correlation energy and full singlet spectrum, see the
 [Direct RPA Python example](../tutorial/methods/scf-green-function.md#direct-rpa-in-python).
 
-The [Python RHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
-uses `Hessian<RHF>::run(frame)` to return the Cartesian energy derivatives.
+The [Python RHFHessian and UHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
+uses `Hessian<RHF>::run(frame)` and `Hessian<UHF>::run(frame)` for the
+unweighted nuclear Hessian in eV/Å². Cartesian and real spherical atomic
+orbitals give the same nuclear indexing, with three rows per atom.
 
 After `rhf.calc_energy(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)

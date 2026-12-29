@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "hessian_helpers.h"
 
 using namespace ATV;
 using cpu::scf::BasisSet;
@@ -277,4 +278,22 @@ TEST(IntegralDerivatives, AccumulateTwoElectronGradientMatchesOrderedSpinorSum)
         }
     }
     EXPECT_NEAR(grad(1, 1), expected, 1e-8);
+}
+
+// PySCF 2.15.1, hessian_water in Å converted with 1.8897261245650618,
+// real harmonics, int1e_ipovlpip and Hessian.hcore_generator()(0,1).
+// For these two distinct centers both overlap derivative signs cancel.
+TEST(IntegralSecondDerivPack, ConstructorProjectsMixedDerivativesOfPureDAndF)
+{
+    const auto check = [](BasisSet basis, int i, int j, double overlap, double core) {
+        const cpu::scf::internal::IntegralWorkspace ints{atv_test::hessian_water(), basis};
+        const cpu::scf::IntegralSecondDerivPack d{ints};
+        ASSERT_EQ(d.n_basis, ints.n_basis);
+        ASSERT_EQ(d.d2S.shape(5), static_cast<std::size_t>(ints.n_basis));
+        EXPECT_NEAR(d.d2S(0, 1, 1, 2, i, j), overlap, 1e-10);
+        EXPECT_NEAR(d.d2T(0, 1, 1, 2, j, i) + d.d2V(0, 1, 1, 2, j, i), core, 1e-9);
+    };
+    // O 3d(z²) and O 4f(m=0), respectively, against the first H 1s.
+    check(BasisSet::Def2SVP, 11, 14, -0.08561263931068819, 0.5518154001595765);
+    check(BasisSet::Def2TZVP, 27, 31, 0.20148939794575205, -0.9834256011127238);
 }

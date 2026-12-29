@@ -6,12 +6,20 @@ from dataclasses import dataclass
 import atomiverse as atv
 import numpy as np
 import pytest
-from catalog import FORCE, method, needs
+from catalog import FORCE, method, needs, spherical_hf
 from systems import System, argon_crystal, water
 
 
 def _rhf(system):
     return atv.scf.RHFHessian(atv.scf.RHF("6-31G*", tol=1e-12)).run(system.frame())
+
+
+def _rhf_svp(system):
+    return atv.scf.RHFHessian(spherical_hf(False)).run(system.frame())
+
+
+def _uhf_svp(system):
+    return atv.scf.UHFHessian(spherical_hf(True)).run(system.frame())
 
 
 def _mp2(system):
@@ -43,6 +51,8 @@ class Curvature:
 
 ROWS = [
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
+    Curvature("rhf-svp-analytic", water, _rhf_svp, "rhf-svp", (), 1e-4),
+    Curvature("uhf-svp-analytic", water, _uhf_svp, "uhf-svp", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
