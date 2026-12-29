@@ -646,8 +646,8 @@ class MD:
         Edits to ``atoms.group_mask`` between Verlet runs take effect before
         the next half-kick if all components accept identity changes.
 
-        Register one ``FixWallLJ93``, ``FixWallLJ126`` or ``FixWallMorse``
-        per plane. MD keeps
+        Register one ``FixWallHarmonic``, ``FixWallLJ93``, ``FixWallLJ126``
+        or ``FixWallMorse`` per plane. MD keeps
         each face alive, applies it before the first kick and after each
         force evaluation, and updates its signed ``last_reaction`` in run
         force units. Run without the MPI launcher.
@@ -955,6 +955,7 @@ _MD_EVALUATORS = (
     _cpp.FixSpringSelf,
     _cpp.FixSpringTether,
     _cpp.FixViscous,
+    _cpp.FixWallHarmonic,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
     _cpp.FixWallMorse,

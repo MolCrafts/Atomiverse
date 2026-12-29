@@ -120,3 +120,4 @@ potentials.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assig
 md.rigid-nvt-rotation,molecular-dynamics/general-rigid-bodies
 md.rigid-nvt-translation,molecular-dynamics/general-rigid-bodies
 scf.wb97x,dft/molecular-ωb97x
+md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic

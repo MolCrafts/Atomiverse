@@ -83,6 +83,7 @@
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_spring_tether.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
+#include "atomiverse/cpu/dynamics/fix_wall_harmonic.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/fix_wall_morse.h"
@@ -326,6 +327,8 @@ class MdHandle
             springs_.push_back(&wall);
         }
         driver_.on(ATV::md::Phase::post_force).add_ref(wall, wall.default_bindings().front().order);
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+            wall_axes_[wall.axis()] = true;
         unmirrored_.push_back(wall.name());
     }
 
@@ -480,7 +483,7 @@ class MdHandle
         if (has_solid_)
             elsewhere = cpu::kSolidBlocks;
 #endif
-        return cpu::from_molpy_for_run(frame, driver_.units().name(), elsewhere, reflecting_);
+        return cpu::from_molpy_for_run(frame, driver_.units().name(), elsewhere, reflecting_, wall_axes_);
     }
 
     template <typename Params, typename Component>
@@ -862,6 +865,7 @@ class MdHandle
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
     std::array<bool, 3> reflecting_{};
+    std::array<bool, 3> wall_axes_{};
     bool requires_mass_ = false;
     bool requires_velocity_ = false;
     const char* charge_reader_ = nullptr;
@@ -1938,7 +1942,19 @@ void bind_md(nb::module_& m)
         nb::class_<Wall> wall(m, name,
                               "Fixed planar wall in run units. Axis 0/1/2, "
                               "side -1 low or +1 high.");
-        if constexpr (std::is_same_v<Wall, cpu::md::FixWallMorse>)
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        {
+            wall.def(nb::init<int, int, double, double, double>(), nb::arg("axis"), nb::arg("side"),
+                     nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("cutoff"),
+                     "Repel atoms with energy epsilon * (cutoff - d)^2 for 0 < d < cutoff. "
+                     "Use lengths for wall_pos and cutoff and energy/length² for epsilon.")
+                .def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).")
+                .def_prop_ro("side", &Wall::side, "Low (-1) or high (+1) face.")
+                .def_prop_ro("wall_pos", &Wall::wall_pos, "Plane coordinate in run length units.")
+                .def_prop_ro("epsilon", &Wall::epsilon, "Quadratic coefficient in energy/length².")
+                .def_prop_ro("cutoff", &Wall::cutoff, "Distance from the plane where repulsion ends.");
+        }
+        else if constexpr (std::is_same_v<Wall, cpu::md::FixWallMorse>)
         {
             wall.def(nb::init<int, int, double, double, double, double, double>(), nb::arg("axis"), nb::arg("side"),
                      nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("alpha"), nb::arg("r0"), nb::arg("cutoff"),
@@ -1960,10 +1976,16 @@ void bind_md(nb::module_& m)
             wall.def_prop_ro("device", [](const Wall&) { return "cpu"; });
             md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"), nb::keep_alive<1, 2>());
         }
-        md.def(
-            "set_observer", [](MdHandle& self, Wall& face) { self.set_local_observer_(face); }, nb::arg("comp"),
-            nb::keep_alive<1, 2>());
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        {
+            md.def("set_observer", &MdHandle::set_wall<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
+        }
+        else
+        {
+            md.def("set_observer", &MdHandle::set_local_observer_<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
+        }
     };
+    bind_wall.operator()<cpu::md::FixWallHarmonic>("FixWallHarmonic");
     bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
     bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
     bind_wall.operator()<cpu::md::FixWallMorse>("FixWallMorse");

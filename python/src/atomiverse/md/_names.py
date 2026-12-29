@@ -31,6 +31,7 @@ FixShake = _cpp.FixShake
 FixSMD = _cpp.FixSMD
 FixSpringTether = _cpp.FixSpringTether
 FixViscous = _cpp.FixViscous
+FixWallHarmonic = _cpp.FixWallHarmonic
 FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallMorse = _cpp.FixWallMorse
 FixWallReflect = _cpp.FixWallReflect

@@ -208,7 +208,7 @@ std::span<const std::int32_t> read_i32(const molrs::FrameRef& src, const interna
 }
 
 /// The cell of the source; an empty Box when it defines none.
-Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
+Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting, std::array<bool, 3> wall_axes)
 {
     if (!molrs::frame_has_box(src))
         return {};
@@ -224,10 +224,10 @@ Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
     for (int d = 0; d < 3; ++d)
     {
         periodic[d] = source.pbc[d];
-        if (!periodic[d] && !reflecting[d])
+        if (!periodic[d] && !reflecting[d] && !wall_axes[d])
         {
             throw std::runtime_error("cpu::from_molpy: a defined cell requires periodicity "
-                                     "or a reflecting wall on each axis");
+                                     "or a confining wall on each axis");
         }
         if (periodic[d] && reflecting[d])
             throw std::invalid_argument("FixWallReflect: make the wall axis nonperiodic");
@@ -324,7 +324,7 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     if (std::ranges::none_of(axes, [&](const char* axis) { return has_column(columns, axis); }))
         atoms.mark_unset("image");
 
-    frame.box = import_box(src, reflecting);
+    frame.box = import_box(src, reflecting, views.wall_axes);
 }
 
 /// Whether the private Frame of a repeated import holds nothing that the next
@@ -651,10 +651,14 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile)
 }
 
 Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_profile,
-                         std::span<const std::string_view> elsewhere, std::array<bool, 3> reflecting)
+                         std::span<const std::string_view> elsewhere, std::array<bool, 3> reflecting,
+                         std::array<bool, 3> wall_axes)
 {
+    internal::AtomViews views;
+    views.wall_axes = wall_axes;
     return internal::materialize(src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
-                                 internal::FixedAtoms::reject, internal::SpecialList::build, false, {}, {}, reflecting);
+                                 internal::FixedAtoms::reject, internal::SpecialList::build, false, views, {},
+                                 reflecting);
 }
 
 } // namespace ATV::cpu
