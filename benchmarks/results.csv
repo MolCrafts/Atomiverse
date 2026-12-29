@@ -109,7 +109,7 @@ scf.casscf-gradient,cpu,,,,,PySCF,,9.86,,2026-12-28
 scf.cc2,cpu,16 waters,,,,PySCF,,16.93,,2026-12-27
 scf.ccsd,cpu,,,,,PySCF,,1.41,,2026-12-27
 scf.ccsd-t,cpu,16 waters,,,,PySCF,,1.44,,2026-12-28
-scf.ci-roots,cpu,"40 waters, STO-3G RHF + CAS(4e,9o), 3 roots and spin",1,AMD EPYC 9655 96-Core Processor,7.06387,PySCF 2.15.1,90.7556,12.85,e9615d88d,2026-12-29
+scf.ci-roots,cpu,"40 waters, STO-3G RHF + CAS(4e,9o), 3 roots and spin",1,AMD EPYC 9655 96-Core Processor,7.86239,PySCF 2.15.1,101.81,12.95,901373cdd,2026-12-29
 scf.cis,cpu,48 atoms,8,,,PySCF 2.15.1,,160.34,,2026-12-28
 scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
 scf.counterpoise,cpu,,,,,PySCF,,13.16,,2026-12-28
