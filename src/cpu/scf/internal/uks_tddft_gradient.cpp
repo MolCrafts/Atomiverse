@@ -351,7 +351,7 @@ RealMatrix overlap_multiplier(const ChannelData& spin, const RealMatrix& jr)
     const auto& c = spin.c;
     const auto& p = spin.p;
     const auto no = p.shape()[1], nm = c.shape()[1];
-    const auto o = xt::range(0, no), v = xt::range(no, nm);
+    auto o = xt::range(0, no), v = xt::range(no, nm);
     const RealMatrix co = xt::view(c, xt::all(), o);
     RealMatrix im = xt::zeros<double>({nm, nm});
     xt::view(im, o, o) = dot(xt::transpose(co), dot(RealMatrix(spin.w + jr), co));
@@ -401,7 +401,7 @@ std::vector<double> uks_tddft_forces(const IntegralView& pack, const ExactJK& jk
         const auto no = p.shape()[1], nv = p.shape()[0];
         if (!nv)
             continue;
-        const auto o = xt::range(0, no), v = xt::range(no, no + nv);
+        auto o = xt::range(0, no), v = xt::range(no, no + nv);
         spin.g = dot(xt::transpose(c), dot(RealMatrix(spin.g + jt), c));
         const RealMatrix wm = dot(xt::transpose(c), dot(RealMatrix(spin.w + jd), c));
         const RealMatrix rhs = 2 * (xt::view(wm, v, o) + dot(RealMatrix(xt::view(spin.g, v, v)), p) -
