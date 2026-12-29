@@ -54,14 +54,10 @@ A value changed by a setter is effective on the next launch. CUDA kernel argumen
 blocks carry prepared numeric coefficients. Numerical loops do not parse names,
 query a registry, allocate quantities or check dimensions.
 
-The optimized assembly was compared with handwritten arithmetic for dynamic
-scaling, identity conversion and compile-time dimension conversion. Identity conversion disappears; the other
-two cases have the same instructions as their handwritten equivalents.
-Actual transformation of arrays still requires reading, scaling and writing
-those arrays. CUDA's fixed-point force representation retains its finite
-resolution; unit conversion does not remove representation error.
+An identity conversion costs nothing: the compiler removes it. CUDA's fixed-point force
+representation keeps its finite resolution; unit conversion does not remove its error.
 
-## Data and solver boundaries
+## Data and method boundaries
 
 Free operations in `cpu/units/frame.h` handle Frame exchange:
 
@@ -117,15 +113,15 @@ new physical outputs must add an explicit schema declaration.
 
 Electronic kernels keep their documented native convention (`electronic`:
 Angstrom, eV, fs, amu, e), distinct from the `electron` style (Bohr, Hartree, fs).
-Solver boundaries prepare native geometry and publish energies, forces, charges
+A method prepares native geometry and publishes energies, forces, charges
 and extensive stress back in the outer run's units. Publication preserves parent
 array allocations and cached column handles. Molecular mean field, post-HF,
-semiempirical, PW/GPW and QM/MM paths use these boundaries. Native wavefunction
+semiempirical, PW/GPW and QM/MM paths work this way. Native wavefunction
 and spectroscopic result objects retain their explicitly documented units;
 Frame results follow the run. Vibrational finalization converts its workspace
 into the units declared by the spectroscopic result before mass weighting.
 
-CUDA nested electronic solvers use a persistent private device buffer only when
+CUDA nested electronic methods use a persistent private device buffer only when
 physical scales differ. One fused import and export surrounds the solve; SCF
 iterations do not perform conversions. Compatible physical scales borrow the
 parent Frame directly. Input and output stay on the device. The integrator owns
@@ -136,13 +132,10 @@ context temporarily uses native units. Asynchronous output caches its prepared
 unit coefficients at build time, so a later native solve cannot change the
 meaning of already captured data.
 
-## Numerical compatibility
+## Fixed points
 
-The physical definitions replace historical rounded equation constants. Small
-changes from old golden outputs are expected and must be explained where those
-goldens are compared. Electric fields follow the declared V/um and V/nm units in
-micro/nano styles; their force conversions are respectively 1000 and
-160.2176634, replacing the inconsistent historical factors of one. QEq uses the
+Electric fields follow the declared V/µm and V/nm units in the micro and nano styles; their
+force conversions are 1000 and 160.2176634. QEq uses the
 run's Coulomb prefactor; electrode solvers convert public voltage before forming
-their energy/charge equations. There is no legacy unannotated external-input
-fallback.
+their energy/charge equations. External input without a unit declaration is
+refused.

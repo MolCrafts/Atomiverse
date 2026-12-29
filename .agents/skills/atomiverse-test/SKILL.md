@@ -21,16 +21,14 @@ be a test, and `## Build and gates` owns presets and domain flags.
    with one `atv_unit_test(...)` line in `tests/unit_tests.cmake`. Python tests
    go in `python/tests/`.
 3. **Pick the preset for the domain.** Use `cpu-unit` for classical code,
-   `cpu-unit-hf` or `cpu-unit-all` otherwise (`CMakePresets.json`); keep a
-   single domain's closure only, the rest OFF.
+   `cpu-unit-hf` or `cpu-unit-all` otherwise (`CMakePresets.json`).
 4. **Build and run.** `cmake --workflow --preset cpu-unit`, or
    `cmake --preset cpu-unit-hf && cmake --build --preset cpu-unit-hf`
    then `ctest --preset cpu-unit-hf -R <regex>` for one test; each test
    must finish under the 10 s preset timeout.
 5. **Rebuild after layout changes.** After a class-layout change rebuild
    every consuming translation unit before trusting a result.
-6. **Run CUDA tests on the GPU node only.** Use the `atomiverse-cluster`
-   skill for `atv_tests_cuda`.
+6. **Run `atv_tests_cuda` on a host with a GPU**, with the `atomiverse-cluster` skill.
 7. **Prove the test bites.** Break the code on purpose, watch it fail,
    restore it.
 

@@ -8,14 +8,13 @@ practical guide to doing that without fighting the architecture.
 Before writing code, decide which of these categories your change belongs to.
 
 If the new feature is part of the staged runtime loop on the GPU, it should be a
-CUDA component under `cuda` and `src/cuda`.
+CUDA component under `include/atomiverse/cuda/` and `src/cuda/`.
 
 If the feature is host-side analysis, formatting, file output, or a reference
-solver that works naturally with xtensor, it usually belongs under `cpu` as a
-plain function or CPU helper type.
+implementation, it belongs under `include/atomiverse/cpu/` and `src/cpu/`.
 
 If the feature changes the public workflow structure itself, such as adding a
-new phase family or changing how plans are compiled, it belongs in `core`.
+new phase family or changing how plans are compiled, it belongs in `include/atomiverse/core/`.
 
 ## Step 2: Choose The Execution Phase
 
@@ -76,14 +75,14 @@ easier to test.
 ## Step 5: Wire The New Component Into Real Usage
 
 A component is not finished when it compiles. It is finished when there is a
-clear way to use it and a regression test that protects it.
+clear way to use it and a unit test that protects it.
 
 The normal checklist is:
 
-1. Add or update the public header under `...`
-2. Implement the source file under `src/...`
+1. Add or update the public header under `include/atomiverse/<backend>/<domain>/`
+2. Implement the source file at the mirrored path under `src/`
 3. Add a runnable example if the feature is user-facing
-4. Add a test under `tests`
+4. Add a unit test under `tests/`, and a row in `regressions/` for a new method
 5. Update the user or developer docs if the public workflow changed
 
 Examples are especially important in this repository because many readers learn
@@ -107,7 +106,7 @@ bugs that look mysterious at runtime but are structurally simple.
 
 ## A Minimal Design Checklist
 
-Before opening a pull request, make sure you can answer yes to these questions.
+Before you push, make sure you can answer yes to these questions.
 
 1. Does the component have a clearly justified phase and ordering?
 2. Does `launch()` avoid one-time work that belongs in `build()`?

@@ -10,13 +10,12 @@ boundary as a `molpy.Frame`.
 
 This package is the pure-Python layer: the API and the `python -m
 atomiverse` CLI, with no compiled code. The C++ extension is built for your
-machine from the matching source tag:
+machine from a checkout of the same version, with molpy next to it:
 
 ```bash
-pip install atomiverse
-V=$(python -m atomiverse --version)
-git clone --recursive --branch v$V https://github.com/MolCrafts/Atomiverse
-pip install 'atomiverse[native]'
+git clone https://github.com/MolCrafts/molpy
+git clone https://github.com/MolCrafts/Atomiverse
+pip install './Atomiverse/python[native]'
 
 python -m atomiverse config md minimize --src Atomiverse
 python -m atomiverse compile -j 8
@@ -28,5 +27,8 @@ from the sibling `../molpy` checkout (`ATV_MOLPY_PATH`) so both sides of the
 frame exchange are the same tree; `install` installs both with pip, so `pip uninstall atomiverse`
 removes the extension.
 
+The molpy commit that is tested with this version is `MOLPY_COMMIT` in
+`.github/ci.toml`.
+
 Toolchain, module list and the full API:
-[Python package guide](https://github.com/MolCrafts/Atomiverse/blob/master/docs/user-guide/python.md).
+[Python package guide](https://github.com/MolCrafts/Atomiverse/blob/dev/docs/user-guide/python.md).
