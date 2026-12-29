@@ -340,6 +340,8 @@ ATV_PERF_CASE(s, {"scf.rohf-stability-cpu",
                   {"default"}})
 {
     const int count = s.size(8);
+    if (count < 1)
+        throw UsageError("--size must be at least one water");
     auto frame = oxygen(count);
     const auto [up, down] = triplet(frame);
     ROHF mf(BasisSet::Def2SVP, up, down);
@@ -358,10 +360,15 @@ ATV_PERF_CASE(s, {"scf.rohf-stability-cpu",
     s.measure(1, "call", sample);
     s.metric("internal", root, "Ha");
     if (count == 8)
+    {
         s.check_oracle("internal", root, -0.02457532142712276, 1e-6, 0., "Ha",
                        "PySCF 2.15.1 rohf_stability, spherical def2-SVP, one root, residual 1e-7 Ha");
+    }
     else
-        s.check_invariant("finite", std::isfinite(root) ? 0. : 1., 0., "Ha", "Finite ROHF curvature");
+    {
+        s.check_invariant("repeat", root - Stability<ROHF>(mf).run().internal_eigenvalue, 1e-7, "Ha",
+                          "Repeated analysis leaves the reference unchanged");
+    }
 }
 
 ATV_CALL("rhf-gradient", waters, 16, { return magnitude(rhf().calc_forces(frame).forces); });
