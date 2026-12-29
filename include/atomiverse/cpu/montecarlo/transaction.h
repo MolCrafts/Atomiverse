@@ -51,7 +51,9 @@ class Transaction
         Displace,
         Insert,
         Delete,
-        Box
+        Box,
+        AtoB,
+        BtoA
     };
 
     /// @brief The trial verb stamped by `begin`.
@@ -80,7 +82,16 @@ class Transaction
     [[nodiscard]] std::optional<double> exchange_mass() const noexcept { return exchange_mass_; }
 
     /// @brief Declare that the trial changed the bond graph.
-    void mark_connectivity_changed() noexcept { connectivity_changed_ = true; }
+    void mark_connectivity_changed() noexcept
+    {
+        connectivity_changed_ = true;
+        ++connectivity_epoch_;
+    }
+
+    /// @brief Revision for derived graph caches. A rejected edit also invalidates them.
+    /// @return Number of graph edits announced across trials.
+    [[nodiscard]] std::uint64_t connectivity_epoch() const noexcept { return connectivity_epoch_; }
+
     /// @brief Whether the trial changed the bond graph.
     [[nodiscard]] bool connectivity_changed() const noexcept { return connectivity_changed_; }
 
@@ -140,6 +151,7 @@ class Transaction
     std::optional<double> log_proposal_ratio_;
     std::optional<double> exchange_mass_;
     bool connectivity_changed_ = false;
+    std::uint64_t connectivity_epoch_ = 0;
     cpu::Frame patch_{0};           ///< Original rows of touched atoms + box.
     std::vector<LocalInt> touched_; ///< Main-frame row of patch row k.
     int nlocal_before_ = -1;        ///< `nlocal` when `begin()` ran.

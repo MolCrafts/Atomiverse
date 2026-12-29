@@ -1,5 +1,5 @@
 /// @file cpu/scf/adc.h
-/// @brief ADC(2) / ADC(2)-x excitation energies (public API, result-only).
+/// @brief Neutral ADC(3) on UHF and the ADC(2) family on RHF.
 ///
 /// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
 /// `cvs_ip_adc2` / `cvs_ip_adc2x` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
@@ -135,6 +135,32 @@ class ADC
     };
     [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core, IpOrder order = IpOrder::Strict) const;
     const Method* mf_ = nullptr;
+};
+
+class UHF;
+
+/// @brief Spin-conserving neutral ADC(3) roots on a UHF determinant.
+struct ADC3Result
+{
+    std::vector<double> energy_ev;        ///< Signed excitation energies [eV], ascending.
+    std::vector<double> residual_norm_ha; ///< Norms of the full secular residuals [Ha].
+};
+
+/// @brief All-electron neutral ADC(3) in the reference spin projection.
+template <>
+class ADC<UHF>
+{
+  public:
+    /// @brief Borrow a reference that must outlive this solver.
+    /// @param mf Real unrestricted Hartree–Fock method.
+    explicit ADC(const UHF& mf) : mf_(mf) {}
+    /// @brief Solve on the latest converged canonical determinant.
+    /// @param n_states Number of lowest roots, including negative and near-zero roots.
+    /// @return Energies [eV] and residual norms [Ha] in ascending energy order.
+    [[nodiscard]] ADC3Result solve(int n_states = 1) const;
+
+  private:
+    const UHF& mf_;
 };
 
 } // namespace ATV::cpu::scf
