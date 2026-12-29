@@ -177,7 +177,9 @@ struct VwnSpinBlend
         const T z = (up - down) / rho;
         T za = 1.0 + z;
         T zb = 1.0 - z;
-        T x, a13, b13;
+        T x;
+        T a13;
+        T b13;
         if constexpr (std::is_same_v<T, double>)
         {
             x = sqrt(std::pow(3.0 / (4.0 * std::numbers::pi * rho), 1.0 / 3.0));

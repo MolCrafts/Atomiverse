@@ -191,14 +191,16 @@ TEST(VwnSpinBlend, CorrelationMatchesInteriorPins)
     constexpr std::array indices{0, 1, 2, 3, 4, 5, 6, 10};
     for (std::size_t i = 0; i < indices.size(); i += Batch::size)
     {
-        std::array<double, Batch::size> a, b;
+        std::array<double, Batch::size> a;
+        std::array<double, Batch::size> b;
         for (std::size_t j = 0; j < Batch::size; ++j)
         {
             const auto& p = cam_extremes::points[indices[(i + j) % indices.size()]];
             a[j] = p.input[0];
             b[j] = p.input[1];
         }
-        Batch va, vb;
+        Batch va;
+        Batch vb;
         const auto ec = VwnSpinBlend<Batch>::correlation<true>(Batch::load_unaligned(a.data()),
                                                                Batch::load_unaligned(b.data()), va, vb);
         for (std::size_t j = 0; j < Batch::size; ++j)

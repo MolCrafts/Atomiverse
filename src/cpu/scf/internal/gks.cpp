@@ -155,7 +155,8 @@ void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, En
             const auto down = 0.5 * (n - norm);
             if (xsimd::all((down >= Batch(xc::kSpinDensityFloor)) & (up + down >= Batch(xc::kXcVacuumDensity))))
             {
-                Batch va, vb;
+                Batch va;
+                Batch vb;
                 const auto ec = xc::VwnSpinBlend<Batch>::correlation<true>(up, down, va, vb);
                 constexpr double cx = -xc::kSlaterExchange * xc::kCubeRootTwo;
                 const auto exa = cx * xsimd::cbrt(up);
