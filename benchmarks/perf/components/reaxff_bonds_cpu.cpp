@@ -12,9 +12,9 @@ using namespace atv_perf;
 
 // 8000 periodic methanols (48000 atoms, 0.79 g/cm^3), 5 A cutoff, 0.5 A skin.
 // atv_perf run --case component.bond.reaxff-cpu --threads 1 --warmup 1 --repeats 1
-// Best of five alternating samples on AMD EPYC 9655, one thread each. Component 0.0147856 s,
-// LAMMPS 22 Jul 2025 Update 4 Pair 0.34085 s (run 1 pre no, no integration). Public
-// Evaluate.run 0.0295242 s vs run 0 post no 0.413069 s. The isolated CHO reference
+// Best of five alternating samples on AMD EPYC 9655, one thread each. Component 0.0199655 s,
+// LAMMPS 22 Jul 2025 Update 4 Pair 0.36073 s (run 1 pre no, no integration). Public
+// Evaluate.run 0.0379398 s vs run 0 post no 0.422648 s. The isolated CHO reference
 // still traverses zero-energy stages with charge equilibration disabled.
 ATV_PERF_CASE(s, {"component.bond.reaxff-cpu",
                   Backend::cpu,

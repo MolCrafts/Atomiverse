@@ -10,7 +10,7 @@ component.bond.fene-expand,cpu,,,,,LAMMPS,,1.20,,2026-12-27
 component.bond.harmonic,cpu,"46,656 atoms",,,,LAMMPS,,1.04,,2026-12-28
 component.bond.harmonic,cuda,"46,656 atoms",,,,LAMMPS,,7.58,,2026-12-28
 component.bond.morse,cpu,"50,653 atoms",,,,LAMMPS,,1.12,,2026-12-28
-component.bond.reaxff,cpu,"8000 methanol molecules (48000 atoms), 0.79 g/cm³, 5 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.0147856,LAMMPS 22 Jul 2025 Update 4,0.34085,23.05,7fd687572,2026-12-29
+component.bond.reaxff,cpu,"8000 methanol molecules (48000 atoms), 0.79 g/cm³, 5 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.0199655,LAMMPS 22 Jul 2025 Update 4,0.36073,18.07,783506697,2026-12-29
 component.bond.table,cpu,,,,,LAMMPS,,1.12,,2026-12-28
 component.constraint.rattle,cpu,,,,,LAMMPS,,1.04,,2026-12-28
 component.constraint.rattle,cuda,,,,,LAMMPS,,11.49,,2026-12-28
