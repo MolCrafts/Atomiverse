@@ -120,8 +120,7 @@ class ForceConverged : public Criterion
 /// `IsotropicCellRelax` / `JointIsotropicRelax` run.
 ///
 /// `StressConverged` is the per-axis sibling: it reads the same extensive key
-/// and divides by the same volume, but judges each diagonal component on its
-/// own instead of their mean, and can mask axes out.
+/// and compares each selected normal or shear pressure with its own target.
 class PressureConverged : public Criterion
 {
   public:

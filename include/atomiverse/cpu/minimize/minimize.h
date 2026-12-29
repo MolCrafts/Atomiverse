@@ -74,8 +74,8 @@ namespace ATV::cpu::minimizer
 /// (e.g. `SCF`).
 ///
 /// Inheritance: Minimize → Driver<minimizer::Phase> →
-/// Driver<minimizer::Phase, cpu::device_tag>. The convergence test is a `ForceConverged`
-/// criterion that `install_defaults()` attaches; the user can replace it.
+/// Driver<minimizer::Phase, cpu::device_tag>. Component stress targets require
+/// matching stress convergence. Other optimizers default to force convergence.
 /// Driver provides the shared categorical setters and slot variables.
 // NOLINTNEXTLINE(bugprone-exception-escape): moving a driver that is bound to a Runtime has to throw.
 class Minimize : public Driver<ATV::minimizer::Phase>

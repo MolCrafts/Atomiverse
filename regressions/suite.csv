@@ -17,6 +17,8 @@ md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
+minimizer.anisotropic-targets,optimization/variable-cell-iso-aniso-joint-atom-cell
+minimizer.triclinic-stress-target,optimization/variable-cell-triclinic
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut

@@ -86,7 +86,25 @@ requires an orthorhombic box and at least one active axis. Use the same
 axes in `StressConverged`. `JointIsotropicRelax` takes a force step
 normalized by the largest atomic force before scaling the displaced atoms.
 
-All three optimizers require finite coordinates, energy and virial components
+For a component objective, construct `ATV::cpu::StressTarget` with
+`StressTarget::Components` in xx, yy, zz, xy, xz, yz order. Use
+`std::nullopt` to freeze a strain. Pass it to `TriclinicCellRelax`, or
+pass `StressTarget::Diagonal` directly to `AnisotropicCellRelax`.
+The default stress criterion follows the selected pressures. To choose
+a tolerance in the run's pressure units, add
+`ATV::cpu::StressConverged{std::nullopt, stol}`. The triclinic
+`stress_residual()` is the maximum selected absolute pressure error.
+`applied_strain()` reports the largest absolute strain entry after clipping.
+
+::: ATV::cpu::StressTarget
+
+::: ATV::cpu::StressConverged
+
+::: ATV::cpu::minimizer::AnisotropicCellRelax
+
+::: ATV::cpu::minimizer::TriclinicCellRelax
+
+All four optimizers require finite coordinates, energy and virial components
 and a finite, positive volume. On CPU, a cell step throws if any of these
 checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
 virial make the step fail and `run()` throws on retrieval. If only the energy

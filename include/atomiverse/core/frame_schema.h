@@ -320,7 +320,7 @@ inline constexpr MetaKey<double> kEnergyElectronKinetic{"energy_electron_kinetic
 inline constexpr MetaKey<double> kEnergyElectronThermostat{"energy_electron_thermostat", true};
 /// @brief Configurational stress: the **extensive Voigt virial**
 ///        \(W_{ab}=\sum_{i<j} r_{ij,a}F_{ij,b}\), Voigt order
-///        (xx, yy, zz, xy, xz, yz), in **eV**, **compression-positive**,
+///        (xx, yy, zz, xy, xz, yz), in **run energy units**, **compression-positive**,
 ///        **excluding** the kinetic term (that is `kStressKinetic`).
 ///
 /// Extensive, because every evaluator `+=`-accumulates onto this one key and the driver sums the
@@ -335,7 +335,10 @@ inline constexpr MetaKey<double> kEnergyElectronThermostat{"energy_electron_ther
 /// - Every consumer divides by \(V\) to obtain a pressure: `IsotropicCellRelax`
 ///   and `JointIsotropicRelax` use \(\mathrm{tr}(W)/(3V)\),
 ///   `AnisotropicCellRelax` and `TriclinicCellRelax` use \(W_{ab}/V\), and
-///   `StressConverged` judges \(W_{dd}/V\) against a target in eV/Å³.
+///   `StressConverged` compares selected components after conversion to
+///   run pressure units. Shear virials appear once, with no factor of two.
+///   Applied pressures affect the strain step and verdict only. The Frame
+///   retains the internal potential energy and unshifted virial.
 ///
 /// Sign and factor follow Nielsen & Martin, Phys. Rev. B **32**, 3780 (1985),
 /// Eqs. (5)–(6) (\(\sigma_{\alpha\beta}=T_{\alpha\beta}/\Omega\)); the DFT

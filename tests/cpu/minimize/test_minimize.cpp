@@ -381,6 +381,23 @@ TEST(Minimize, InstallDefaultsAddsForceConvergedWhenOnlyGuardsExist)
     EXPECT_EQ(driver.poll_criteria_(1, frame, context), Verdict::Converged);
 }
 
+TEST(Minimize, InstallDefaultsAddsStressOnceAlongsideAtomicRequirements)
+{
+    DefaultsMinimize driver;
+    driver.add_criterion(cpu::ForceConverged{});
+    driver.set_optimizer(cpu::minimizer::TriclinicCellRelax{});
+    driver.install_defaults();
+    driver.install_defaults();
+    ASSERT_EQ(driver.criterion_count(), 2u);
+    cpu::Frame frame(1);
+    cpu::Context ctx;
+    frame.box = cpu::Box::cubic(2);
+    frame.meta.get(kStress)[4] = 8;
+    EXPECT_EQ(driver.poll_criteria_(0, frame, ctx), Verdict::Continue);
+    frame.meta.get(kStress)[4] = 0;
+    EXPECT_EQ(driver.poll_criteria_(1, frame, ctx), Verdict::Converged);
+}
+
 /// An explicit convergence criterion suppresses the `ForceConverged` default.
 TEST(Minimize, InstallDefaultsKeepsExplicitConvergenceCriterion)
 {

@@ -912,8 +912,8 @@ void bind_minimizer(nb::module_& m)
         minimize, [](MinimizeHandle& h) -> cpu::minimizer::Minimize& { return h.driver; },
         [](const MinimizeHandle& h, const char* s) { h.require_configurable_(s); });
     minimize
-        .def(nb::init<>(), "Default construct; ForceConverged is auto-installed at build "
-                           "unless add_criterion is called.")
+        .def(nb::init<>(), "Component pressure targets require StressConverged. "
+                           "Other optimizers default to ForceConverged.")
 #ifdef ATV_HAS_PATH
         .def(
             "set_optimizer",

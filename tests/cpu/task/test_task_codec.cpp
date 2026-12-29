@@ -562,3 +562,15 @@ TEST(TaskCodec, UnpackResultRejectsTruncation)
     const auto bytes = pack_result(result);
     EXPECT_THROW((void)unpack_result(bytes.data(), bytes.size() - 1), std::runtime_error);
 }
+
+TEST(TaskCodec, UnpackRestoresIndependentPressuresAndInactiveComponents)
+{
+    const cpu::StressTarget::Components target{1., std::nullopt, 0., -3., 4., std::nullopt};
+    const cpu::StressTarget::Diagonal diagonal{0., std::nullopt, -3.};
+    const std::vector<MinimizeComponentEntry> entries{
+        {AnisotropicCellRelaxParams{diagonal, 0.07, 0.06, 1.}, std::nullopt},
+        {TriclinicCellRelaxParams{0.05, 0.04, 2., target}, std::nullopt}};
+    const TaskSpec spec(MinimizeTask{entries, 8, StressConvergedParams{target, 0.01}});
+    const auto bytes = pack(spec);
+    EXPECT_EQ(unpack(bytes.data(), bytes.size()).minimize(), spec.minimize());
+}

@@ -2044,13 +2044,15 @@ during scaling. Joint relaxation also moves atoms before scaling.
 | Relaxer | Degrees of freedom |
 | --- | --- |
 | `IsotropicCellRelax(P_target, alpha0, max_scale, bulk_mod)` | one scale factor — volume only |
-| `AnisotropicCellRelax(…, relax_x, relax_y, relax_z)` | three independent box edges, maskable per axis |
-| `TriclinicCellRelax(alpha0, max_strain, bulk_mod)` | full symmetric strain, so the cell may shear |
+| `AnisotropicCellRelax(target=(xx, yy, zz))` | three independent box edges, maskable per axis |
+| `TriclinicCellRelax(target=(xx, yy, zz, xy, xz, yz))` | full symmetric strain, so the cell may shear |
 | `JointIsotropicRelax(P_target, atom_step, …)` | volume **and** a steepest-descent atom step |
 
-Use `PressureConverged` for the mean pressure or `StressConverged` for
-individual diagonal pressures. Match its axis mask to the active edges of
-`AnisotropicCellRelax` so stress on a fixed edge cannot block convergence.
+Use `PressureConverged` for the mean pressure and `StressConverged` for
+selected components. For a common normal pressure, set `P_target` and
+`relax_x`, `relax_y`, `relax_z` on `AnisotropicCellRelax`. In that form the
+criterion's `sigma_target` and `check_x`, `check_y`, `check_z` are independent.
+Check the same axes to exclude reactions from frozen edges.
 For `JointIsotropicRelax`, add both `ForceConverged` and `PressureConverged`.
 Both must pass on the same step. The force test uses atomic forces,
 displacements and energy change. The pressure test uses the virial and
@@ -2108,23 +2110,40 @@ result = opt.run(frame, 8)
 print(result.iterations, result.converged)
 ```
 
-For a shear step, choose an evaluator that supports triclinic cells.
-`TriclinicCellRelax` drives all six stress components toward zero.
-It halves the off-diagonal strain entries before applying the component
-cap, then left-multiplies the cell and positions by the same matrix.
-It has no axis mask or applied stress target and rejects Cartesian-fixed
-atoms. The mask and target on `StressConverged` affect only the stopping
-test. It checks selected diagonal pressures with a strict tolerance, so
-check the shear virials separately if they matter for equilibrium.
+For independent pressures on CPU, pass `target` as a keyword. For example,
+`atv.minimizer.AnisotropicCellRelax(target=(100, -50, None))` drives x to
+100 and y to −50 while holding z fixed in an orthorhombic box. Use three
+entries for this optimizer and six for `TriclinicCellRelax`, in the order
+xx, yy, zz, xy, xz, yz. Positive pressure means compression. A zero requests
+zero pressure, while `None` disables that strain increment and excludes its
+reaction from convergence. Supply at least one finite pressure. Omit scalar
+pressure and mask arguments when using `target`.
 
-This compressed bond drives xy shear. The printed stress contains the
-**final** extensive virial in eV, ordered xx, yy, zz, xy, xz, yz.
+Every triclinic run (default six active zeros) and every independent
+orthorhombic run checks the selected pressures automatically.
+`StressConverged(stol=...)` changes the tolerance. An explicit six-entry
+criterion target must agree with the optimizer, including inactive entries.
+The largest selected absolute error must be strictly below `stol` on the
+updated geometry. Additional criteria must pass on that same iteration.
+Reaching the iteration limit alone leaves `result.converged` false.
+
+Use an evaluator that supports the resulting cell. The strain step is
+`alpha0 * (pressure - target) / bulk_mod`. Triclinic shear increments
+are split equally between the two symmetric entries before clipping each
+entry to `max_strain`. The orthorhombic cap is `max_scale`. The deformation
+must be positive definite. It multiplies the cell and positions on the left,
+preserving fractional coordinates. A frozen strain component constrains the
+increment, so other active strains can still change a tilted lattice vector.
+
+This bond drives xy shear. The Frame retains the internal potential energy
+and extensive virial in eV. Compute all six signed errors in bar from the
+final volume, using zero for inactive targets to display their reactions.
+For reduced `lj` units use a conversion factor of 1.
 
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
-from atomiverse.minimizer import Minimize, StressConverged, TriclinicCellRelax
-from atomiverse.potentials.bond import Harmonic
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
@@ -2140,16 +2159,19 @@ for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 0)]:
     bonds.insert(key, np.array([value], dtype=np.uint32))
 frame["bonds"] = bonds
 
-opt = Minimize(units="metal")
-opt.set_evaluator(Harmonic([2.0], [2.5]))  # K in eV/Å², rest length in Å
-opt.set_optimizer(TriclinicCellRelax(alpha0=1.0, bulk_mod=160217.6634))
-opt.add_criterion(StressConverged(stol=1e-8))  # bar
-opt.run(frame, 1)
-print(frame.box.matrix, frame.meta["stress"])
+target = (None, None, None, 100.0, 0.0, 0.0)
+opt = atv.minimizer.Minimize(device="cpu", units="metal")
+opt.set_evaluator(atv.potentials.bond.Harmonic([2.0], [2.5]))
+opt.set_optimizer(atv.minimizer.TriclinicCellRelax(target=target, alpha0=1.0, bulk_mod=160217.6634))
+opt.add_criterion(atv.minimizer.StressConverged(stol=1e-8))
+result = opt.run(frame, 1)
+volume = abs(np.linalg.det(frame.box.matrix))
+pressure = 1602176.634 * np.asarray(frame.meta["stress"]) / volume
+errors = pressure - np.array([0 if t is None else t for t in target])
+print(result.converged, errors)
 ```
 
-On CPU, `IsotropicCellRelax`, `AnisotropicCellRelax` and
-`JointIsotropicRelax` require finite coordinates, energy and virial
+On CPU all four relaxers require finite coordinates, forces, energy and virial
 components and a finite, positive volume. If a cell step encounters invalid
 state, `run()` raises an exception. Check all atom
 coordinates, including those of atoms that contribute no force.
@@ -2160,7 +2182,7 @@ only, which is the term a pressure is built from. `AM1` writes
 none — it is a molecular method with no cell — so it cannot drive a cell step.
 A mounted `PW` computes its analytic virial whenever the plan consumes stress
 (a cell relaxer or a `StressConverged` / `PressureConverged` criterion). With a
-zero virial the cell never moves and `PressureConverged(P_target=0.0, …)`
+zero virial and zero targets the cell never moves and `PressureConverged(P_target=0.0, …)`
 reports success on the untouched cell. (`PW.calc_stress(frame)` standalone returns
 the plane-wave cell stress as a Voigt 6-vector in eV/Å³.)
 

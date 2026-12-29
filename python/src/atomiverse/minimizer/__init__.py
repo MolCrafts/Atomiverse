@@ -67,7 +67,7 @@ optimizers interchangeable: an optimizer publishes force / displacement /
 energy metrics and a *criterion* judges them. ``ForceConverged`` is the
 fixed-cell policy (and the build-time default; all available metrics must
 meet their tolerances together). A variable-cell run judges ``PressureConverged`` (isotropic
-mean) or ``StressConverged`` (per axis, maskable) instead, because a cell
+mean) or ``StressConverged`` (selected components) instead, because a cell
 relaxer moves the box and can sit at zero force while far from the target
 pressure. The slot is plural and verdicts compose by severity, so a joint
 atom-plus-cell relaxation can carry both a force and a pressure test.
@@ -191,8 +191,9 @@ class Minimize:
     Parameters
     ----------
     convergence : ForceConverged | PressureConverged | StressConverged, optional
-        Stop policy. If omitted, C++ ``install_defaults()`` attaches a
-        default ``ForceConverged`` at build time.
+        Triclinic relaxation and independent orthorhombic targets always
+        require stress convergence. Other optimizers default to force
+        convergence. All registered requirements must pass together.
     units : str, optional
         Unit style of the run (see :class:`atomiverse.md.MD`);
         default :func:`atomiverse.units.units_style`.
@@ -252,6 +253,10 @@ class Minimize:
         variable-cell relaxers. Pair a cell relaxer with
         ``PressureConverged`` or ``StressConverged``. For joint relaxation,
         add ``ForceConverged`` to check atomic motion as well.
+        On CPU, use keyword ``target=(xx, yy, zz)`` for independent
+        orthorhombic pressures or append ``xy, xz, yz`` for triclinic
+        strain. None freezes a component. Zero is an active pressure.
+        StressConverged(stol=...) follows these pressures and selection.
         A relaxer needs a force source that writes the virial starting
         with the initial geometry.
         """

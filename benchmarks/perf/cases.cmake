@@ -28,6 +28,7 @@ atv_perf_cases(SOURCES md/sw_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY
 atv_perf_cases(SOURCES md/temp_rescale_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/virtual_sites_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES minimize/cell_cuda.cu REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
+atv_perf_cases(SOURCES minimize/cell_triclinic_cpu.cpp REQUIRES MINIMIZER POTENTIALS)
 atv_perf_cases(SOURCES minimize/distance_cuda.cu REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/internal_coordinates_cpu.cpp REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)

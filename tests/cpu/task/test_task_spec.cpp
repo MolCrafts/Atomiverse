@@ -150,3 +150,17 @@ TEST(TaskSpec, ConstructorRejectsCountPhaseSentinel)
     MinimizeTask min{{MinimizeComponentEntry{LBFGSParams{}, MinimizeBinding{ATV::minimizer::Phase::COUNT, 0}}}, 1, {}};
     EXPECT_THROW(TaskSpec(std::move(min)), std::invalid_argument);
 }
+
+TEST(TaskSpec, ConstructorRejectsEmptyAndNonfiniteComponentTargets)
+{
+    MinimizeTask empty{{}, 1, StressConvergedParams{cpu::StressTarget::Components{}, 0.01}};
+    EXPECT_THROW(TaskSpec(std::move(empty)), std::invalid_argument);
+    TriclinicCellRelaxParams tri;
+    tri.target[5] = std::numeric_limits<double>::infinity();
+    MinimizeTask bad{{{tri, std::nullopt}}, 1, StressConvergedParams{}};
+    EXPECT_THROW(TaskSpec(std::move(bad)), std::invalid_argument);
+    AnisotropicCellRelaxParams ortho;
+    ortho.target = cpu::StressTarget::Diagonal{};
+    MinimizeTask frozen{{{ortho, std::nullopt}}, 1, StressConvergedParams{}};
+    EXPECT_THROW(TaskSpec(std::move(frozen)), std::invalid_argument);
+}

@@ -61,3 +61,64 @@ TEST(TriclinicCellRelax, LaunchHalvesShearBeforeClampingAndMapsAffinely)
         }
     }
 }
+
+TEST(TriclinicCellRelax, LaunchRejectsNonfiniteForcesBeforeUpdate)
+{
+    cpu::minimizer::TriclinicCellRelax cell;
+    atv_test::minimize::expect_nonfinite_force_rejected(cell);
+}
+
+TEST(TriclinicCellRelax, LaunchRejectsNonfiniteStateBeforeRemapping)
+{
+    atv_test::minimize::expect_invalid_cell_state_rejected<cpu::minimizer::TriclinicCellRelax>();
+}
+
+TEST(TriclinicCellRelax, LaunchRejectsSingularAndIndefiniteStrainWithoutMutation)
+{
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(2);
+    f.span(kAtom_x)[0] = 1;
+    cpu::Context ctx;
+    cpu::minimizer::TriclinicCellRelax cell(1, 3, 1);
+    cell.build({ctx, f});
+    for (double w : {-8., -16., std::numeric_limits<double>::infinity()})
+    {
+        f.meta.get(kStress) = {w, w, 0, 0, 0, 0};
+        EXPECT_THROW(cell.launch({ctx, f, slot_of(minimizer::Phase::search_direction), 0}), std::runtime_error);
+        EXPECT_EQ(f.box.volume(), 8);
+        EXPECT_EQ(f.span(kAtom_x)[0], 1);
+    }
+}
+
+TEST(TriclinicCellRelax, LaunchPublishesForceAndAffineDisplacementAtUpdatedVolume)
+{
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(2);
+    f.span(kAtom_x)[0] = 1;
+    f.span(kAtom_fx)[0] = 3;
+    f.span(kAtom_fy)[0] = 4;
+    f.meta.get(kStress) = {2, 0, 0, 0, 0, 0};
+    cpu::Context ctx;
+    ctx.md.reneighbor = false;
+    ConvergenceMetrics m;
+    ctx.loop.metrics = &m;
+    cpu::minimizer::TriclinicCellRelax cell(1, 0.5, 1);
+    cell.build({ctx, f});
+    cell.launch({ctx, f, slot_of(minimizer::Phase::search_direction), 0});
+    cell.launch({ctx, f, slot_of(minimizer::Phase::line_search), 0});
+    f.meta.get(kStress)[3] = -4;
+    cell.launch({ctx, f, slot_of(minimizer::Phase::convergence_check), 0});
+    EXPECT_TRUE(ctx.md.reneighbor);
+    EXPECT_DOUBLE_EQ(cell.stress_residual(), 4. / 10);
+    EXPECT_DOUBLE_EQ(m.max_force, 5);
+    EXPECT_DOUBLE_EQ(m.rms_force, 5 / std::sqrt(3.));
+    EXPECT_DOUBLE_EQ(m.max_displacement, 0.25);
+    EXPECT_DOUBLE_EQ(m.rms_displacement, 0.25 / std::sqrt(3.));
+    EXPECT_TRUE(m.has_displacement);
+    cell.build({ctx, f});
+    EXPECT_EQ(cell.applied_strain(), 0);
+    EXPECT_EQ(cell.stress_residual(), 0);
+    cell.launch({ctx, f, slot_of(minimizer::Phase::convergence_check), 0});
+    EXPECT_FALSE(m.has_displacement);
+    EXPECT_EQ(m.energy_change, 1e30);
+}
