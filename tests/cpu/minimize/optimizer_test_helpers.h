@@ -105,9 +105,13 @@ void expect_axis_rollback(bool throws, bool unset)
     lock_y(f);
     f.span(kAtom_fx)[0] = 1;
     if (unset)
+    {
         f.block("atoms").mark_unset("image");
+    }
     else
+    {
         f.span(kAtom_image)[0] = 2;
+    }
     f.meta.get(kStress)[1] = 4;
     f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 3;
     Optimizer optimizer;
