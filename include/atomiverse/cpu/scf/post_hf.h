@@ -39,6 +39,7 @@
 namespace ATV::cpu::scf
 {
 class RHF;
+class ROHF;
 class UHF;
 
 /// @brief Canonical MP2 on a mean-field reference.
@@ -63,7 +64,23 @@ class MP2
         frozen_ = frozen;
     }
 
-    /// @brief Scale the two spin channels of the correlation energy.
+    /// @brief Rotate each ROHF spin's occupied and virtual spaces separately and include singles.
+    /// @param enabled True for semicanonical orbitals. False (default) uses shared orbitals and doubles only.
+    void set_semicanonical(bool enabled)
+        requires std::is_same_v<Method, ROHF>
+    {
+        semicanonical_ = enabled;
+    }
+
+    /// @brief ROHF orbital convention.
+    /// @return True for semicanonical doubles plus unscaled singles.
+    [[nodiscard]] bool semicanonical() const
+        requires std::is_same_v<Method, ROHF>
+    {
+        return semicanonical_;
+    }
+
+    /// @brief Scale the two spin channels of the doubles energy. Singles retain unit weight.
     ///        SCS is (1.2, 1/3), SOS is (1.3, 0), a double hybrid takes
     ///        `xc::hybrid_pt2_fraction` for both. Forces need (1, 1).
     /// @param opposite Opposite-spin scale (finite, dimensionless, default 1).
@@ -100,6 +117,7 @@ class MP2
     friend class Hessian;
     Method* mf_ = nullptr;
     int frozen_ = 0;
+    bool semicanonical_ = false;
     double os_scale_ = 1.0;
     double ss_scale_ = 1.0;
 };
@@ -188,14 +206,14 @@ class CASCI
     Method* mf_ = nullptr;
 };
 
-/// @brief Closed-shell CASSCF.
+/// @brief Restricted CASSCF at the reference spin projection.
 ///
 /// The orbital macro-iteration is `cpu::Driver<mc::Phase>` (`rotate →
 /// casci → gradient → check`). The constructor mounts the stages with
 /// `on(phase).add`. `OrbitalGradientConverged` requires
-/// `ConvergenceMetrics::residual` to be below `tol()`. Ordinary CASSCF
-/// publishes max |g_pq|, where g_pq = 2(F_pq - F_qp). Weighted CASSCF
-/// publishes the Euclidean norm of the packed antisymmetric generalized
+/// `ConvergenceMetrics::residual` to be below `tol()`. Unweighted RHF and ROHF with
+/// equal populations publish max |g_pq|, where g_pq = 2(F_pq - F_qp).
+/// ROHF with unequal populations and weighted RHF publish the Euclidean norm of the packed antisymmetric generalized
 /// Fock matrix F - F^T, counting each nonredundant orbital pair once.
 ///
 /// Orbital rotations use inverse BFGS with a local symmetric rank-one update
@@ -204,8 +222,8 @@ class CASCI
 /// The active space and the root weights are constructor arguments.
 /// `calc_energy(Frame&)` drives the reference SCF, then overwrites `kEnergy`
 /// with the correlated total [eV]. Hartree stays on `CASSCFResult`.
-/// Standalone forces require a stationary single root.
-/// @tparam Method Concrete mean-field type (`RHF`, …). The reference is
+/// Standalone forces require a stationary single root on RHF.
+/// @tparam Method Concrete mean-field type (`RHF` or `ROHF`). The reference is
 ///         not owned and must outlive `*this`.
 template <typename Method>
 class CASSCF : public cpu::Driver<ATV::mc::Phase>
@@ -215,7 +233,9 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     /// @brief Bind a mean-field reference and an active space.
     /// @param mf Mean-field method (not copied).
     /// @param ncas Active spatial orbitals.
-    /// @param nelecas Active electrons (even, closed-shell).
+    /// @param nelecas Active electrons. Removing the excess alpha electrons
+    ///        must leave a nonnegative even count. Each inactive pair removes
+    ///        one electron of each spin, fixing M_S but not total spin.
     explicit CASSCF(Method& mf, int ncas, int nelecas);
 
     /// @brief Optimize common orbitals for the lowest Ms=0 roots.
@@ -235,8 +255,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
 
     /// @brief Set the tolerance on the orbital gradient.
     /// @param tol Bound [Hartree] (> 0) on max |g_pq|, or on the Euclidean norm
-    ///        of the packed antisymmetric generalized Fock matrix of a weighted
-    ///        average. Not set, it is `max(mf.tol, 1e-8)`, or 1e-8 with weights.
+    ///        of the packed antisymmetric generalized Fock matrix for unequal spin
+    ///        populations or weights. Defaults to `max(mf.tol, 1e-8)`, or 1e-8 with weights.
     void set_convergence(double tol);
     /// @brief Set the macro-iteration cap.
     /// @param max_iter Cap (>= 1). Not set, it is 50, or 500 with weights.
@@ -244,7 +264,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
 
     /// @brief Active spatial orbitals.
     [[nodiscard]] int ncas() const { return ncas_; }
-    /// @brief Active electrons (even, closed-shell).
+    /// @brief Active electrons at the reference spin projection.
     [[nodiscard]] int nelecas() const { return nelecas_; }
     /// @brief Root weights, empty for a single root.
     [[nodiscard]] const std::vector<double>& weights() const { return weights_; }
@@ -273,8 +293,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     /// @brief Fresh SCF on the reference, then the orbital macro-iteration.
     /// @param frame Geometry [Å]. Overwrites `kEnergy` with E_CASSCF [eV].
     /// @return Total and correlation energy [Hartree].
-    /// @throws std::invalid_argument if the reference is not closed-shell
-    ///         RHF, the SCF did not converge, or the orbital gradient did
+    /// @throws std::invalid_argument if the reference is neither RHF nor
+    ///         ROHF, the SCF did not converge, or the orbital gradient did
     ///         not fall under `tol()`.
     CASSCFResult calc_energy(Frame& frame);
 
@@ -325,7 +345,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     /// @brief Write the correlated total [eV] over or onto the saved value.
     static void store_energy(Frame& frame, double e_ev, Write write, const PriorEnergy& prior);
 
-    /// @brief Closed-shell RHF only. `what` names the throwing entry.
+    /// @brief RHF or ROHF. `what` names the throwing entry.
     void require_reference(const char* what) const;
 
     /// @brief Reference SCF, then the orbital driver. A null `nested`

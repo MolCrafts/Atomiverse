@@ -8,7 +8,7 @@ convenience names keep the compound spelling
 
 Parameters use the run's units (kcal/mol under ``real``, eV under
 ``metal``, and Å for length in both). The ACE coefficient ``gamma`` of
-``GbObc1`` and ``GbObc2`` always uses kJ/mol/nm².
+``GbN``, ``GbObc1`` and ``GbObc2`` always uses kJ/mol/nm².
 """
 
 from atomiverse._binding import _cpp, require_domain
@@ -18,17 +18,21 @@ require_domain(__name__, "potentials")
 from atomiverse.potentials import angle, bond, dihedral, improper, pair
 
 AGNI = _cpp.AGNI
+GbN = _cpp.GbN
 GbObc1 = _cpp.GbObc1
 GbObc2 = _cpp.GbObc2
 PbSphere = _cpp.PbSphere
+ReaxFFBonds = _cpp.ReaxFFBonds
 StillingerWeber = _cpp.StillingerWeber
 Tersoff = _cpp.Tersoff
 
 __all__ = [
     "AGNI",
+    "GbN",
     "GbObc1",
     "GbObc2",
     "PbSphere",
+    "ReaxFFBonds",
     "StillingerWeber",
     "Tersoff",
     "angle",

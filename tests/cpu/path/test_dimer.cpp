@@ -5,10 +5,12 @@
 #include <limits>
 #include <stdexcept>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/path/dimer.h"
 #include "atomiverse/cpu/path/internal/dimer.h"
+#include "atomiverse/cpu/path/internal/search_axes.h"
 
 #include "../../support/model_surfaces.h"
 
@@ -178,7 +180,86 @@ TEST(Dimer, RunRequiresAgreementWithAddedCriterion)
     EXPECT_FALSE(strict.converged());
 }
 
-TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndFixedAtoms)
+// V = -x² + y² - 3z² + 3z + coupling*x*z. On z = 0 the free
+// Hessian is diag(-2,2), even when the reaction depends on x.
+void lock_z(cpu::Frame& f)
+{
+    f.span(kAtom_tag)[0] = 7;
+    f.blocks.emplace("fixed_axes", cpu::Block(1));
+    for (auto key : axis_columns)
+        f.block("fixed_axes").insert(key.key, {.dtype = key.dtype});
+    f.span(axis_columns[0])[0] = 7;
+    f.span(axis_columns[1])[0] = 0;
+    f.span(axis_columns[2])[0] = 0;
+    f.span(axis_columns[3])[0] = 1;
+}
+
+void quadratic(cpu::Frame& p, double coupling = 0)
+{
+    const double x = p.span(kAtom_x)[0];
+    const double y = p.span(kAtom_y)[0];
+    const double z = p.span(kAtom_z)[0];
+    EXPECT_EQ(z, 0);
+    p.meta.get(kEnergy) = -x * x + y * y - 3 * z * z + 3 * z + coupling * x * z;
+    p.span(kAtom_fx)[0] = 2 * x - coupling * z;
+    p.span(kAtom_fy)[0] = -2 * y;
+    p.span(kAtom_fz)[0] = 6 * z - 3 - coupling * x;
+}
+
+TEST(Dimer, RunCapsTheFreeStepAndKeepsPhysicalReaction)
+{
+    cpu::Frame f(1);
+    lock_z(f);
+    f.span(kAtom_x)[0] = .15;
+    f.span(kAtom_y)[0] = .20;
+    Dimer d(.01, .05, 8, 1e-10, 1e-10, 42);
+    d.set_evaluator(FrameFunction{[](cpu::Frame& p) { quadratic(p); }});
+    EXPECT_EQ(d.run(f, 1), 1);
+    EXPECT_FALSE(d.converged());
+    // Reflected force (-.3,-.4) gives a capped step (-.03,-.04).
+    EXPECT_NEAR(f.span(kAtom_x)[0], .12, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_y)[0], .16, 1e-12);
+    EXPECT_EQ(f.span(kAtom_z)[0], 0);
+    EXPECT_NEAR(f.meta.get(kEnergy), .0112, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], .24, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fy)[0], -.32, 1e-12);
+    EXPECT_EQ(f.span(kAtom_fz)[0], -3);
+    EXPECT_NEAR(d.max_force(), .4, 1e-12);
+}
+
+TEST(Dimer, RunProjectsVaryingReactionOutOfRotationAndForceCriterion)
+{
+    cpu::Frame f(1);
+    lock_z(f);
+    Dimer d(.01, .05, 8, 1e-10, 1e-10, 42);
+    d.set_evaluator(FrameFunction{[](cpu::Frame& p) { quadratic(p, 5); }});
+    // Disable only the energy change check at the first midpoint.
+    d.add_criterion(cpu::ForceConverged{1e-10, 1e-10, 1, 1, std::numeric_limits<double>::infinity()});
+    EXPECT_EQ(d.run(f, 1), 1);
+    EXPECT_TRUE(d.converged());
+    EXPECT_EQ(f.span(kAtom_fz)[0], -3);
+}
+
+TEST(Dimer, RunRejectsStationaryPointWithOnlyPositiveFreeCurvature)
+{
+    cpu::Frame f(1);
+    lock_z(f);
+    f.span(axis_columns[1])[0] = 1;
+    f.span(kAtom_x)[0] = .15;
+    Dimer d(.01, .05, 8, 1e-10, 1e-10, 42);
+    d.set_evaluator(FrameFunction{[](cpu::Frame& p) {
+        EXPECT_EQ(p.span(kAtom_x)[0], .15);
+        quadratic(p);
+    }});
+    EXPECT_EQ(d.run(f, 1), 1);
+    EXPECT_FALSE(d.converged());
+    EXPECT_EQ(d.max_force(), 0);
+    EXPECT_EQ(f.span(kAtom_y)[0], 0);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), -.0225);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], .3);
+    EXPECT_EQ(f.span(kAtom_fz)[0], -3);
+}
+TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndNoFreeAxes)
 {
     cpu::Frame f(1);
     Dimer d;
@@ -188,6 +269,7 @@ TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndFixedAtoms)
     EXPECT_THROW(d.run(f, 1), std::domain_error);
     f.span(kAtom_y)[0] = 0;
     f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.span(minimizer::kAtomFixed)[0] = 1;
     EXPECT_THROW(d.run(f, 1), std::invalid_argument);
 }
 } // namespace

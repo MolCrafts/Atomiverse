@@ -25,8 +25,8 @@ class WeakForm
     /// @brief Add the contribution of one quadrature point to the element
     ///        matrix.
     /// @param gradient Shape-function gradient of each element node [1/m].
-    /// @param volume   Volume the point stands for [m³]; a length [m] on a
-    ///                 segment.
+    /// @param volume   Measure at the point, a volume [m³], surface area [m²]
+    ///                 or length [m].
     /// @param matrix   Row-major square matrix of size nodes × unknowns;
     ///                 unknown i of node a is row `a * unknowns + i`.
     virtual void add(std::span<const Vec3> gradient, double volume, std::span<double> matrix) const = 0;

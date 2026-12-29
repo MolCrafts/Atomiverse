@@ -507,6 +507,132 @@ forget specials when topology is present, bonded atoms clash through the
 nonbonded wall and the trajectory will explode. `cpu::DihedralFourier` holds the
 multi-term torsions of Amber and GAFF.
 
+## Restrain a group at a fixed point
+
+Use `FixSpringTether` to hold the center of mass near a point, a line or a
+plane while the atoms move relative to one another. This example restrains
+the first two atoms in the xz plane. The second atom has crossed the x face,
+so its unwrapped x coordinate is 10.25. The third atom feels no spring.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("mass", np.array([1.0, 3.0, 1.0]))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("group_mask", np.array([2, 3, 1], dtype=np.uint64))
+atoms.insert("x", np.array([9.75, 0.25, 5.0]))
+atoms.insert("y", np.array([1.0, 3.0, 7.0]))
+atoms.insert("z", np.array([2.0, 4.0, 5.0]))
+for axis in "xyz":
+    atoms.insert("i" + axis, np.array([0, int(axis == "x"), 0], dtype=np.int32))
+    atoms.insert("v" + axis, np.zeros(3))
+frame["atoms"] = atoms
+
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.02))
+md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.01))
+spring = atv.md.FixSpringTether(K=2.0, anchor=(4.0, None, 1.5), r0=2.0, group_mask=2)
+md.set_evaluator(spring)
+md.run(frame, 0)
+print(spring.com, spring.last_energy, spring.force, spring.reaction)
+md.run(frame, 4)
+print(spring.signed_force)
+```
+
+Register the spring once with `md.set_evaluator(spring)`. You can call
+`md.run` repeatedly with that spring. Use a separate spring instance for
+each live MD driver. Once the driver is destroyed, you can register the
+spring with another driver.
+
+Use single-rank Verlet and positive finite masses. Omit `group_mask` to
+include all atoms. A positive selector matches any shared bit of the current
+`atoms.group_mask` (unsigned integers from 0 through 2³¹−1). Select at least
+one atom. The signed image counts `ix`, `iy`, `iz` keep `com` continuous across
+periodic boundaries, including in tilted cells. Choose the anchor in that
+same unwrapped coordinate system. The displacement never folds to the
+nearest image.
+
+Set positive `K` in run energy per squared length, and `anchor` and nonnegative
+`r0` (default zero) in run lengths. Set a coordinate to `None` to zero that
+component of the displacement $d$ from the anchor to the center. Enable at
+least one axis. With $r=\max(\lVert d\rVert,10^{-10})$, the spring adds
+$K(r-r_0)^2/2$ to potential energy and no virial. The group force is
+$-K(r-r_0)d/r$. Each atom receives its mass fraction of this force from
+the first kick onward. At coincidence the force vanishes and the radius
+floor still enters the energy.
+
+`force` acts on the group and `reaction` is its opposite on the support.
+`signed_force` gives the actual force magnitude, positive in extension
+and negative in compression. All three use run energy per length.
+
+## Recenter a group after drift
+
+`FixRecenter` measures the unwrapped center of mass after the Verlet drift
+and translates positions before neighbor handling and force evaluation.
+Use a number in run length units for a fixed coordinate, `"INIT"` to keep
+the center measured before the first drift, or `None` to leave an axis free.
+This example keeps the first two atoms centered along x and shifts all
+three atoms together.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.99, 1.19, 2.53]))
+atoms.insert("ix", np.array([0, 1, 1], dtype=np.int32))
+atoms.insert("vx", np.array([4.0, -0.2, 0.1]))
+for axis in "yz":
+    atoms.insert(axis, np.full(3, 4.0))
+    atoms.insert("v" + axis, np.zeros(3))
+    atoms.insert("i" + axis, np.zeros(3, dtype=np.int32))
+atoms.insert("mass", np.array([1.0, 3.0, 1.0]))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("group_mask", np.array([3, 3, 2], dtype=np.uint64))
+frame["atoms"] = atoms
+
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.005))
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+sim.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+fix = atv.md.FixRecenter(("INIT", None, 4.0), group_mask=1, shift_mask=2)
+sim.set_observer(fix)
+sim.run(frame, 4)
+print(fix.target, fix.group_mask, fix.shift_mask)
+print(fix.com, fix.shift, fix.distance)
+```
+
+The read-only `target` tuple keeps `"INIT"` and `None` even after a run.
+The read-only `group_mask` is `None` for all atoms. The read-only
+`shift_mask` is `None` when omitted or equal to `group_mask`, since both
+choices move the measured group.
+
+The center uses positive masses and positions $r_i + H n_i$, where the
+integer image counts `ix`, `iy`, `iz` identify the periodic copies. Supply
+them when the measured group straddles a boundary. The read-only diagnostics
+give the latest center **before** translation, the applied vector and its
+length, all in run lengths. A zero-step run never translates atoms.
+Continued runs on the same unedited Frame retain the initial target.
+
+The default measurement includes all atoms. A positive mask selects atoms
+sharing any of its bits in `atoms.group_mask` (unsigned integers up to
+$2^{31}-1$). Membership follows tags. By default the measured atoms move.
+With an independent shift mask the measured center moves by the shift times
+the fraction of measured mass that also moves. Partial overlap can therefore
+change relative positions and the next forces. The translation itself leaves
+velocities, forces and image counts untouched. Use static groups and local
+Verlet integration. Fractional and lattice targets are unsupported.
+
 ## Pull a group with a moving spring
 
 `FixSMD` steers the unwrapped center of mass of atoms whose initial
