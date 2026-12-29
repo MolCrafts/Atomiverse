@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/scf/water_chain.h
-/// @brief Shared system, settings and checks of the scf.mp2 cases: STO-3G
+/// @brief Shared system, settings and checks of the scf.mp2-* cases: STO-3G
 ///        water chains (parallel monomers 4 Å apart), RHF + canonical MP2,
 ///        and the PySCF pins (pyscf_pins.h). CUDA-free.
 #pragma once

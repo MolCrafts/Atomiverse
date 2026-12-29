@@ -198,7 +198,7 @@ The optional constructor byte budget limits MP2 scratch space to 512 MiB
 by default. Budget separately for the HF workspace and library contexts.
 For dense indexing, check that `nAO^4 <= INT_MAX` (at most 215 AOs).
 
-The `atv_perf` cases `scf.mp2-cpu` and `scf.mp2` (`benchmarks/perf/scf/`)
+The `atv_perf` cases `scf.mp2-cpu` and `scf.mp2-cuda` (`benchmarks/perf/scf/`)
 measure complete first (`cold`) and repeated (`warm`) RHF→MP2 calls,
 including setup and final output, checked against the CPU call and the PySCF
 pins. Use the reported iteration counts to check that the two calls did
