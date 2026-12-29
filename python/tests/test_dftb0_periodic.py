@@ -290,7 +290,8 @@ def test_unresolved_fermi_level():
 def test_launch_publishes_image_forces_and_virial():
     frame = _water()
     method = _method("fold3")
-    driver = atv.Evaluate(units="electronic")
+    frame.meta["units_style"] = "metal"
+    driver = atv.Evaluate(units="metal")
     driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
     driver.set_evaluator(method)
     driver.run(frame)
@@ -308,9 +309,11 @@ def test_launch_publishes_image_forces_and_virial():
 
 @pytest.mark.parametrize("cutoff", [None, 3.0])
 def test_launch_requires_list_coverage(cutoff):
-    driver = atv.Evaluate(units="electronic")
+    frame = _water()
+    frame.meta["units_style"] = "metal"
+    driver = atv.Evaluate(units="metal")
     if cutoff is not None:
         driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
     driver.set_evaluator(_method("gamma"))
     with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
-        driver.run(_water())
+        driver.run(frame)

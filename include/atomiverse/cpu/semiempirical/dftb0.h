@@ -62,8 +62,9 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     [[nodiscard]] std::array<double, 6> last_stress() const { return stress_; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override;
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    // The physical cutoff depends on the Frame's length unit, unavailable during the plan scan.
-    [[nodiscard]] AccReal neighbor_cutoff() const override { return 0; }
+    /// @brief Interaction reach in run length units once the Frame is bound.
+    /// @return Required mio cutoff or zero before build and for clusters.
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Release the retained numerical workspace.
     ~DFTB0() override;

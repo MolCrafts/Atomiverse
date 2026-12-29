@@ -3,10 +3,8 @@
 /// Nuclear forces are the closed-form non-SCC gradient (Hellmann–Feynman +
 /// Pulay + repulsive). There is no SCC shift and no γ term.
 #include "atomiverse/cpu/semiempirical/dftb0.h"
-#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
-#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "dftb0_lattice.h"
 #include "result_units.h"
@@ -444,6 +442,11 @@ const NeighborConsumer* DFTB0::as_neighbor_consumer() const
     return boundary_ == DftbBoundary::lattice ? this : nullptr;
 }
 
+AccReal DFTB0::neighbor_cutoff() const
+{
+    return workspace_ && workspace_->lattice ? internal::Dftb0Lattice::cutoff() / workspace_->length : 0.;
+}
+
 std::span<const GhostField> DFTB0::declare_ghosts() const
 {
     if (boundary_ == DftbBoundary::cluster)
@@ -460,15 +463,19 @@ std::vector<std::vector<double>> DFTB0::last_eigenvalues() const
         return {};
     std::vector<std::vector<double>> bands;
     if (workspace_->lattice)
+    {
         bands = workspace_->lattice->bands();
+    }
     else
     {
         const auto& eps = workspace_->eigen->eigenvalues();
         bands.emplace_back(eps.begin(), eps.end());
     }
     for (auto& row : bands)
+    {
         for (double& e : row)
             e = in_frame_units_(e);
+    }
     return bands;
 }
 
@@ -489,8 +496,10 @@ void DFTB0::prepare_(const Frame& frame)
     {
         const auto values = frame.span(key);
         for (int a = 0; a < frame.nlocal(); ++a)
+        {
             if (!std::isfinite(values[a]))
                 throw std::invalid_argument("DFTB0: non-finite position");
+        }
     }
     const auto native = units::PhysicalUnits::from_style("electronic");
     const auto run = units::has_frame_units(frame) ? units::PhysicalUnits::from_style(units::frame_profile(frame),
@@ -509,10 +518,7 @@ void DFTB0::build(const BuildContext& ctx)
     mutable_charges_().reserve(workspace_->n_at);
     if (workspace_->lattice)
     {
-        const auto reach = internal::Dftb0Lattice::cutoff() / workspace_->length;
-        if (!ctx.runtime.md.full_pair_list || !(ctx.runtime.md.full_pair_list->cutoff >= reach))
-            throw std::runtime_error("DFTB0: register a NeighborList for lattice mode");
-        workspace_->lattice->reserve(ctx.frame, reach);
+        workspace_->lattice->reserve(ctx.frame, neighbor_cutoff());
     }
 }
 
@@ -520,6 +526,8 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
 {
     clear_results_();
     stress_.fill(0.);
+    if (stress && boundary_ == DftbBoundary::cluster)
+        throw std::invalid_argument("DFTB0: stress requires boundary=lattice");
     if (boundary_ == DftbBoundary::cluster && units::needs_conversion(frame, "electronic"))
     {
         auto native = units::convert(frame, "electronic");
@@ -531,11 +539,19 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
     auto& work = *workspace_;
     if (work.lattice)
     {
-        std::optional<FramePairs> pairs;
-        if (!run)
-            pairs.emplace(frame, internal::Dftb0Lattice::cutoff() / work.length, NeighborListMode::Full);
-        work.energy = work.lattice->solve(run ? *run : pairs->context(), work.length, want_forces || stress,
-                                          work.charges, work.fx, work.fy, work.fz);
+        auto solve = [&](const LaunchContext& ctx) {
+            work.energy =
+                work.lattice->solve(ctx, work.length, want_forces || stress, work.charges, work.fx, work.fy, work.fz);
+        };
+        if (run)
+        {
+            solve(*run);
+        }
+        else
+        {
+            FramePairs pairs(frame, neighbor_cutoff(), NeighborListMode::Full);
+            solve(pairs.context());
+        }
         if (stress)
         {
             const double scale =
@@ -546,8 +562,6 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
     }
     else
     {
-        if (stress)
-            throw std::invalid_argument("DFTB0: stress requires boundary=lattice");
         work.solve(frame, want_forces);
     }
     set_energy_ev_(workspace_->energy);

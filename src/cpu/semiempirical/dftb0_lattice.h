@@ -2,9 +2,12 @@
 /// @brief Geometry and one-k scratch for non-self-consistent Bloch sums.
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <complex>
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 #include "atomiverse/cpu/component/component.h"
@@ -32,9 +35,13 @@ class Dftb0Lattice
     static double image_density(const T* data, int n, int row, int col, std::complex<double> phase)
     {
         if constexpr (std::is_same_v<T, double>)
+        {
             return data[std::max(row, col) + n * std::min(row, col)] * std::copysign(1., phase.real());
+        }
         else
+        {
             return std::real(phase * (col >= row ? data[col + n * row] : std::conj(data[row + n * col])));
+        }
     }
     static void add_virial(Tensor& virial, const Vector& g, const Vector& d);
     double solve(const LaunchContext& ctx, double length, bool derivatives, std::vector<double>& charges,

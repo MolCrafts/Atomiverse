@@ -55,8 +55,9 @@ void Dftb0Lattice::ComplexSolve::diagonalize(int n, int occupied, double* eps)
     zhegst_(&type, "L", &n, c, &n, l, &n, &info);
     if (info)
         throw std::runtime_error("DFTB0: overlap transformation failed");
-    const int lw = static_cast<int>(work.size()), lr = static_cast<int>(rwork.size()),
-              li = static_cast<int>(iwork.size());
+    const int lw = static_cast<int>(work.size());
+    const int lr = static_cast<int>(rwork.size());
+    const int li = static_cast<int>(iwork.size());
     zheevd_("V", "L", &n, c, &n, eps, reinterpret_cast<double*>(work.data()), &lw, rwork.data(), &lr, iwork.data(), &li,
             &info);
     if (info)
@@ -98,8 +99,10 @@ double Dftb0Lattice::cutoff()
     static const double reach = [] {
         double radius = 0;
         for (const auto& pair : basis_data::kMioSkPairs)
+        {
             radius = std::max(
                 {radius, MioSkTable{pair.za, pair.zb}.cutoff(), pair.rep_cutoff_bohr * units::kBohrInAngstrom});
+        }
         return radius;
     }();
     return reach;
@@ -109,7 +112,8 @@ double Dftb0Lattice::cutoff()
 // interval of width 2R/height on each axis. Reserve once at driver build.
 void Dftb0Lattice::reserve(const Frame& frame, double reach)
 {
-    std::size_t copies = 1, translations = 1;
+    std::size_t copies = 1;
+    std::size_t translations = 1;
     for (int axis = 0; axis < 3; ++axis)
     {
         const double span = reach / frame.box.face_height(axis);
@@ -132,8 +136,11 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
         throw std::runtime_error("DFTB0: register a full NeighborList covering the mio cutoff");
     if (f.nghost() && (!md.image_owner || md.image_owner_rows != f.n_total()))
         throw std::runtime_error("DFTB0: lattice requires local image owners");
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
-    bonds_.reserve(static_cast<std::size_t>(list->total_pairs) / 2);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
+    if (bonds_.capacity() == 0)
+        bonds_.reserve(static_cast<std::size_t>(list->total_pairs) / 2);
     images_.clear();
     bonds_.clear();
     const double reach = cutoff();
@@ -169,9 +176,8 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
     const int team = static_cast<int>(workers_.size());
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1) reduction(+ : rep)
 #endif
-    for (std::size_t q = 0; q < bonds_.size(); ++q)
+    for (auto& bond : bonds_)
     { // NOLINT(openmp-exception-escape): all ordered pairs of supported elements have tables
-        auto& bond = bonds_[q];
         const auto& ea = *el_[bond.a];
         const auto& eb = *el_[bond.b];
 #ifdef _OPENMP
@@ -206,8 +212,8 @@ void Dftb0Lattice::unpack(std::size_t ik, T* h, T* s)
     {
         for (int i = offsets_[a]; i < offsets_[a + 1]; ++i)
         {
-            h[i * (n + 1)] = i == offsets_[a] ? el_[a]->e_s : el_[a]->e_p;
-            s[i * (n + 1)] = 1;
+            h[static_cast<std::ptrdiff_t>(i) * (n + 1)] = i == offsets_[a] ? el_[a]->e_s : el_[a]->e_p;
+            s[static_cast<std::ptrdiff_t>(i) * (n + 1)] = 1;
         }
     }
     for (std::size_t i = 0; i < images_.size(); ++i)
@@ -217,9 +223,11 @@ void Dftb0Lattice::unpack(std::size_t ik, T* h, T* s)
     }
     for (const auto& bond : bonds_)
     {
-        const int a = bond.a, b = bond.b;
+        const int a = bond.a;
+        const int b = bond.b;
         const auto phase = phases_[bond.translation];
-        T forward, reverse;
+        T forward;
+        T reverse;
         if constexpr (std::is_same_v<T, double>)
         {
             forward = reverse = std::copysign(1., phase.real());
@@ -233,7 +241,8 @@ void Dftb0Lattice::unpack(std::size_t ik, T* h, T* s)
         {
             for (int j = 0; j < el_[b]->n_ao; ++j)
             {
-                const int row = offsets_[a] + i, col = offsets_[b] + j;
+                const int row = offsets_[a] + i;
+                const int col = offsets_[b] + j;
                 const int m = i + 4 * j;
                 if (col >= row)
                 {
@@ -298,17 +307,19 @@ void Dftb0Lattice::project(std::size_t ik, T* h, T* s, T* p, bool derivatives, s
     for (std::size_t a = 0; a < el_.size(); ++a)
     {
         for (int i = offsets_[a]; i < offsets_[a + 1]; ++i)
-            charges[a] -= std::real(p[i * (n + 1)]);
+            charges[a] -= std::real(p[static_cast<std::ptrdiff_t>(i) * (n + 1)]);
     }
     for (auto& bond : bonds_)
     {
         const auto phase = phases_[bond.translation];
-        const int a = bond.a, b = bond.b;
+        const int a = bond.a;
+        const int b = bond.b;
         for (int i = 0; i < el_[a]->n_ao; ++i)
         {
             for (int j = 0; j < el_[b]->n_ao; ++j)
             {
-                const int row = offsets_[a] + i, col = offsets_[b] + j;
+                const int row = offsets_[a] + i;
+                const int col = offsets_[b] + j;
                 const int m = i + 4 * j;
                 const double population = image_density(p, n, row, col, phase);
                 bond.p[m] += population;
@@ -341,14 +352,13 @@ void Dftb0Lattice::differentiate(std::vector<double>& fx, std::vector<double>& f
     const int team = static_cast<int>(workers_.size());
 #pragma omp parallel for num_threads(team) schedule(static) if (team > 1)
 #endif
-    for (std::size_t q = 0; q < bonds_.size(); ++q)
+    for (const auto& bond : bonds_)
     { // NOLINT(openmp-exception-escape): species and bond lengths were checked before assembly
 #ifdef _OPENMP
         auto& worker = workers_[omp_get_thread_num()];
 #else
         auto& worker = workers_.front();
 #endif
-        const auto& bond = bonds_[q];
         const auto& d = bond.d;
         const auto& ea = *el_[bond.a];
         const auto& eb = *el_[bond.b];
@@ -400,9 +410,13 @@ double Dftb0Lattice::solve(const LaunchContext& ctx, double length, bool derivat
     for (std::size_t ik = 0; ik < points_.size(); ++ik)
     {
         if (real_phases(points_[ik]))
+        {
             project(ik, real_->h.data(), real_->s.data(), real_->p.data(), derivatives, charges);
+        }
         else
+        {
             project(ik, complex_->h.data(), complex_->s.data(), complex_->p.data(), derivatives, charges);
+        }
         energy += 2 * points_[ik].weight * std::accumulate(bands_[ik].begin(), bands_[ik].begin() + occupied_, 0.L);
     }
     cpu::electronic::BandEdges edges;

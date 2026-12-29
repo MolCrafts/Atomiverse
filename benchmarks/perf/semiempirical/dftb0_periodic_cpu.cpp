@@ -20,7 +20,8 @@ ATV_PERF_CASE(s, {"semiempirical.dftb0-periodic-cpu",
 {
     const int waters = s.size(128);
     auto frame = nddo_water::water_cluster(waters);
-    frame.box = ATV::cpu::Box::orthorhombic(16., 16., 4. * ((waters + 15) / 16));
+    const int layers = (waters + 15) / 16;
+    frame.box = ATV::cpu::Box::orthorhombic(16., 16., 4. * layers);
     DFTB0 method(DftbBoundary::lattice);
     method.set_k_points({.mesh = {3, 1, 1}});
     auto call = [&] { method.calc_forces(frame); };
