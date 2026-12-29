@@ -23,7 +23,6 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -473,20 +472,11 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
-        std::optional<FramePairs> standalone;
-        std::optional<internal::DftbImages> images;
-        if (lattice_bc)
-        {
-            const double reach = neighbor_cutoff();
-            if (!launch_ctx)
-                standalone.emplace(f, reach, NeighborListMode::Full);
-            images.emplace(launch_ctx ? *launch_ctx : standalone->context(), reach);
-        }
         if (want_forces && !host)
             w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
                                               last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
-                                              images ? &*images : nullptr, guess_dq));
+                                              launch_ctx, guess_dq));
         last_spin_.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
     }
     else

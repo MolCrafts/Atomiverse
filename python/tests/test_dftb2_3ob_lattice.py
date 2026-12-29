@@ -183,3 +183,21 @@ def test_driver_requires_neighbor_list():
     frame.meta["units_style"] = "metal"
     with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
         atv.Evaluate(units="metal").set_evaluator(model()).run(frame)
+
+
+def test_changed_cell_and_ewald_split_refresh_the_same_method():
+    d = model()
+    d.calc_energy(crystal(1))
+    d.set_ewald(10.0, 1e-12)
+    d.calc_energy(crystal(2))
+    assert d.last_energy() == pytest.approx(PINS[2][0], abs=1e-5, rel=0)
+    d.calc_energy(crystal(1))
+    assert d.last_energy() == pytest.approx(PINS[1][0], abs=1e-5, rel=0)
+
+
+def test_driver_rejects_short_neighbor_list():
+    frame = crystal(1)
+    frame.meta["units_style"] = "metal"
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+    with pytest.raises(RuntimeError, match="cutoff"):
+        driver.set_evaluator(model()).run(frame)

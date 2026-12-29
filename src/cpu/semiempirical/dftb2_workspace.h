@@ -436,16 +436,13 @@ struct DFTB2::Workspace
                       std::vector<double>& out_spin, std::array<double, 6>& out_stress, double& out_residual,
                       int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host = nullptr,
                       const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
-    internal::dftb2::Scc3obResult scc_3ob(const std::vector<const basis_data::Dftb3obElement*>& el,
-                                          const std::vector<int>& ao0, const std::vector<int>& Z,
-                                          const std::vector<double>& x_b, const std::vector<double>& y_b,
-                                          const std::vector<double>& z_b, int n_at, int n_ao, int n_occ, double tol,
-                                          int max_iter, double mix_beta, Runtime* host,
+    double assemble_3ob(const internal::DftbImages* images);
+    internal::dftb2::Scc3obResult scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
                                           const internal::DftbImages* images, const double* guess);
     double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                       double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,
-                      const internal::DftbImages* images, const double* guess);
+                      const LaunchContext* launch_ctx, const double* guess);
 };
 
 } // namespace ATV::cpu::semiempirical

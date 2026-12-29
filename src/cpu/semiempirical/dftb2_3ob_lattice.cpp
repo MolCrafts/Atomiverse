@@ -33,8 +33,10 @@ double internal::DftbImages::bond_cutoff()
     static const double reach = [] {
         double range = 0.;
         for (const auto& p : basis_data::kDftb3obPairs)
+        {
             range =
                 std::max(range, units::kBohrInAngstrom * std::max(p.rep_cutoff, internal::sk_cutoff_3ob(p.z_a, p.z_b)));
+        }
         return range;
     }();
     return reach;

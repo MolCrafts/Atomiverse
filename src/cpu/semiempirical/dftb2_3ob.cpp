@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
 namespace ATV::cpu::semiempirical
@@ -61,12 +62,13 @@ void DFTB2::Workspace::prepare_3ob(const Frame& frame)
     }
 }
 
-Scc3obResult DFTB2::Workspace::scc_3ob(const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
-                                       const std::vector<int>& Z, const std::vector<double>& x_b,
-                                       const std::vector<double>& y_b, const std::vector<double>& z_b, int n_at,
-                                       int n_ao, int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
-                                       const internal::DftbImages* images, const double* guess)
+double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
 {
+    const auto& el = elements_3ob;
+    const auto& ao0 = offsets_3ob;
+    const auto& Z = spin_species;
+    const int n_at = gamma_atoms;
+    const auto& [x_b, y_b, z_b] = coordinates_3ob;
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx = x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
         dy = y_b[static_cast<std::size_t>(j)] - y_b[static_cast<std::size_t>(i)];
@@ -75,7 +77,6 @@ Scc3obResult DFTB2::Workspace::scc_3ob(const std::vector<const Dftb3obElement*>&
     };
 
     double e_repulsive = 0.;
-    pairs = n_occ;
     H0.fill(0.0);
     S.fill(0.0);
 
@@ -132,14 +133,34 @@ Scc3obResult DFTB2::Workspace::scc_3ob(const std::vector<const Dftb3obElement*>&
     }
 
     if (images)
+    {
+        if (!gamma_3ob)
+            throw std::logic_error("DFTB2: periodic 3ob kernel was not prepared");
         gamma_3ob->refresh_points(x_b.data(), y_b.data(), z_b.data(), images->box(), images);
+    }
+    return e_repulsive;
+}
+
+Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
+                                       const internal::DftbImages* images, const double* guess)
+{
+    const auto& el = elements_3ob;
+    const auto& ao0 = offsets_3ob;
+    const int n_at = gamma_atoms;
+    const int n_ao = ao0.back();
+    pairs = n_occ;
+    const double e_repulsive = assemble_3ob(images);
     const auto n = static_cast<std::size_t>(n_at);
     auto& dq = mix_in;
     auto& dq_out = mix_out;
     if (guess)
+    {
         std::copy_n(guess, n, dq.begin());
+    }
     else
+    {
         std::ranges::fill(dq, 0.);
+    }
     eigen->factor(S);
     const auto& C = H;
     double e_scc = 0;
@@ -148,23 +169,24 @@ Scc3obResult DFTB2::Workspace::scc_3ob(const std::vector<const Dftb3obElement*>&
     mixer.reset(n, mix_beta);
 
     auto potentials = [&] {
-        if (images)
+        if (gamma_3ob)
         {
             for (int a = 0; a < n_at; ++a)
                 dV[a] = gamma_3ob->potential(dq, a) * units::kEvInHartree;
             return;
         }
+        const auto& [x, y, z] = coordinates_3ob;
         for (int a = 0; a < n_at; ++a)
         {
             double shift = 0.;
             for (int b = 0; b < n_at; ++b)
             {
-                double dx = 0;
-                double dy = 0;
-                double dz = 0;
+                const double dx = x[b] - x[a];
+                const double dy = y[b] - y[a];
+                const double dz = z[b] - z[a];
+                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
                 const double g =
-                    a == b ? el[a]->hubbard_u
-                           : internal::dftb_gamma::gamma_au(dist(a, b, dx, dy, dz), el[a]->hubbard_u, el[b]->hubbard_u);
+                    a == b ? el[a]->hubbard_u : internal::dftb_gamma::gamma_au(r, el[a]->hubbard_u, el[b]->hubbard_u);
                 shift += g * dq[b];
             }
             dV[a] = shift;
@@ -229,8 +251,23 @@ Scc3obResult DFTB2::Workspace::scc_3ob(const std::vector<const Dftb3obElement*>&
 double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                                     bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                                     double& out_residual, int& out_iterations, EnergyTerms& out_terms, Runtime* host,
-                                    const internal::DftbImages* images, const double* guess)
+                                    const LaunchContext* launch_ctx, const double* guess)
 {
+    std::optional<FramePairs> standalone;
+    std::optional<internal::DftbImages> rows;
+    if (owner->boundary_ == DftbBoundary::lattice)
+    {
+        const double reach = owner->neighbor_cutoff();
+        if (launch_ctx)
+        {
+            rows.emplace(*launch_ctx, reach);
+        }
+        else
+        {
+            rows.emplace(standalone.emplace(f, reach, NeighborListMode::Full).context(), reach);
+        }
+    }
+    const auto* images = rows ? &*rows : nullptr;
     const int n_at = f.nlocal();
     AccReal* fx = force[0].data();
     AccReal* fy = force[1].data();
@@ -259,7 +296,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
         throw std::runtime_error("DFTB2(ThreeOb): odd/non-integer valence electron count");
     const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
 
-    auto res = scc_3ob(el, ao0, Z, xb, yb, zb, n_at, n_ao, n_occ, tol, max_iter, mix_beta, host, images, guess);
+    auto res = scc_3ob(n_occ, tol, max_iter, mix_beta, host, images, guess);
     const double energy = res.energy_ha * units::kHartreeInEv;
     out_terms = {res.e_band_ha * units::kHartreeInEv, res.e_scc_ha * units::kHartreeInEv,
                  res.e_rep_ha * units::kHartreeInEv};
@@ -281,7 +318,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
         analytic_forces_3ob(*force_3ob, n_at, n_ao, res.n_occ, el, ao0, Z, xb, yb, zb, out_dq, *res.C, *res.eps, fx, fy,
                             fz, with_forces, with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P,
                             nullptr, filling.has_value(), images);
-        if (images)
+        if (gamma_3ob)
         {
             // Bond stress is already intensive. The charge kernel adds a
             // strain derivative in eV with the same paired shear convention.

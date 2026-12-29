@@ -528,7 +528,9 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
             }
         };
         if (images)
+        {
             images->bonds(a, bond);
+        }
         else if (lattice)
         {
             for (const auto& image : lattice->bonds(a))
