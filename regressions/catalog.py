@@ -1180,14 +1180,15 @@ def _lj_salt():
 def _lj_mixture(rule, fused):
     def pair():
         row = atv.potentials.pair.LJTypeCoeff
-        rows = [row(1, 1, 0.012, 2.4, 4.5), row(2, 2, 0.021, 2.9, 5.25)]
+        # Keep both mixed cutoffs between the second and third salt shells.
+        rows = [row(1, 1, 0.012, 2.4, 4.35), row(2, 2, 0.021, 2.9, 4.6)]
         if fused:
-            return atv.potentials.pair.LJCutCoulLong(rows, 0.7, 5.0, mix=rule)
+            return atv.potentials.pair.LJCutCoulLong(rows, 0.7, 5.25, mix=rule)
         return atv.potentials.pair.LJCut(rows, 5.0, mix=rule)
 
     if fused:
         return classical(5.25, pair, lambda: atv.longrange.KSpaceEwald(0.7, 1e-12))
-    return classical(5.25, pair)
+    return classical(4.6, pair)
 
 
 def _sdk_mixture():

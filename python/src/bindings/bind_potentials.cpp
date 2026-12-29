@@ -1432,19 +1432,18 @@ void bind_potentials(nb::module_& m)
             "default 6] — the width of the charge-spreading stencil per "
             "dimension.");
 
-    nb::class_<cpu::task::KSpacePppmParams>(
-        m, "KSpacePPPM",
-        "Reciprocal-space half of an Ewald split evaluated as Hockney-Eastwood "
-        "PPPM with ik differentiation.\n\n"
-        "Charge is spread with cardinal B-splines on a centred stencil (for "
-        "odd orders the nearest grid point is the centre; smooth PME's "
-        "one-sided stencil sits half a cell away). The mesh is multiplied by "
-        "the ik Green's function G(k) (alias sum, not the Essmann Euler "
-        "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
-        "q times the Cartesian field i*k*V gathered with the spreading "
-        "weights. Install it with CoulLong or PairLJCutCoulLong at the SAME alpha. The MD task wire "
-        "carries the mesh and charge threshold for ordinary PPPM only.\n\n"
-        "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
+    nb::class_<cpu::task::KSpacePppmParams>(m, "KSpacePPPM",
+                                            "Reciprocal-space half of an Ewald split evaluated as Hockney-Eastwood "
+                                            "PPPM with ik differentiation.\n\n"
+                                            "Charge is spread with cardinal B-splines on a centred stencil (for "
+                                            "odd orders the nearest grid point is the centre; smooth PME's "
+                                            "one-sided stencil sits half a cell away). The mesh is multiplied by "
+                                            "the ik Green's function G(k) (alias sum, not the Essmann Euler "
+                                            "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
+                                            "q times the Cartesian field i*k*V gathered with the spreading "
+                                            "weights. Install it with CoulLong at the SAME alpha. The MD task wire "
+                                            "carries the mesh and charge threshold for ordinary PPPM only.\n\n"
+                                            "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
         .def(
             "__init__",
             [](cpu::task::KSpacePppmParams* p, double alpha, double grid_spacing, int order,
@@ -1468,7 +1467,7 @@ void bind_potentials(nb::module_& m)
             },
             nb::arg("alpha"), nb::arg("grid_spacing") = static_cast<double>(1), nb::arg("order") = 6,
             nb::arg("mesh") = nb::none(), nb::arg("charge_threshold") = nb::none(), nb::arg("staggered") = false,
-            "Construct with alpha [1/length], which must equal the real-space "
+            "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha.\n\n"
             "  grid_spacing  target mesh spacing [length] (default 1.0). "
             "Rounded to sizes whose factors are 2, 3 and 5.\n"
