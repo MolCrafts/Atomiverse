@@ -23,8 +23,10 @@ namespace ATV::cpu::semiempirical
 void DFTB3::set_k_points(Sampling sampling)
 {
     if (const auto* list = std::get_if<ATV::electronic::KPointList>(&sampling))
+    {
         if (std::ranges::any_of(list->weights, [](double weight) { return weight < 0.; }))
             throw std::invalid_argument("DFTB3: occupation weights must be nonnegative");
+    }
     const auto points = cpu::electronic::sample_kpoints(sampling);
     const bool beyond =
         points.size() != 1 || std::ranges::any_of(points.front().frac, [](double x) { return x != 0.; });
@@ -42,8 +44,10 @@ AccReal DFTB3::neighbor_cutoff() const
     static const double reach = [] {
         double radius = internal::Dftb3Lattice::ewald_cutoff;
         for (const auto& a : basis_data::kDftb3obElements)
+        {
             for (const auto& b : basis_data::kDftb3obElements)
                 radius = std::max(radius, internal::Dftb3Scc::screening_cutoff(a.hubbard_u, b.hubbard_u));
+        }
         return std::max(radius * units::kBohrInAngstrom, internal::DftbImages::bond_cutoff());
     }();
     return reach;

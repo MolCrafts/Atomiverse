@@ -159,3 +159,22 @@ TEST(DFTB3, SetHydrogenDampingRejectsInvalidExponentBeforeMutation)
         EXPECT_EQ(method.hydrogen_damping(), 4.);
     }
 }
+
+TEST(DFTB3, SetKPointsRequiresPeriodicThreeObAndNonnegativeWeights)
+{
+    DFTB3 cluster{DftbSkSet::ThreeOb};
+    DFTB3 mio{DftbSkSet::MioSketch};
+    const electronic::MonkhorstPack points{{3, 1, 1}};
+    EXPECT_THROW(cluster.set_k_points(points), std::invalid_argument);
+    EXPECT_THROW(mio.set_k_points(points), std::invalid_argument);
+    DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
+    method.set_k_points(points);
+    EXPECT_GT(method.neighbor_cutoff(), 0.);
+    EXPECT_EQ(method.neighbor_list_mode(), cpu::NeighborListMode::Full);
+    const electronic::KPointList negative{{{0, 0, 0}, {.25, 0, 0}}, {-1., -2.}};
+    EXPECT_THROW(method.set_k_points(negative), std::invalid_argument);
+    EXPECT_EQ(std::get<electronic::MonkhorstPack>(method.k_points()).mesh, points.mesh);
+    method.set_k_points(electronic::KPointList{{{0., 0., 0.}}, {5.}});
+    EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
+}

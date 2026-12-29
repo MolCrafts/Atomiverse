@@ -1,0 +1,70 @@
+#include <gtest/gtest.h>
+
+#include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
+
+namespace
+{
+using ATV::cpu::electronic::sample_kpoints;
+using ATV::cpu::linalg::RealMatrix;
+using ATV::cpu::semiempirical::internal::Dftb3KMesh;
+using ATV::electronic::KPointList;
+
+TEST(Dftb3KMesh, ProjectRecoversSignedDensityAtConjugatePoints)
+{
+    // H_AB = 2 exp(2πik), S = I. The bonding eigenvalue is -2,
+    // P_AB = -exp(2πik), W_AB = -2 P_AB. Reversing n at k=±1/4
+    // changes the sign. Either single point and their average agree.
+    for (const auto& points : {KPointList{{{.25, 0, 0}}, {1}}, KPointList{{{-.25, 0, 0}}, {1}},
+                               KPointList{{{.25, 0, 0}, {-.25, 0, 0}}, {1, 1}}})
+    {
+        Dftb3KMesh mesh(2, 1, sample_kpoints(points), ATV::cpu::Box(ATV::Mat3::diagonal(4., 4., 4.)), 5.);
+        RealMatrix h;
+        h.resize({8, 8});
+        h.fill(0.);
+        RealMatrix s = h;
+        mesh.reset(h);
+        h(0, 4) = 2.;
+        mesh.add_block({1, 0, 0}, 0, 1, 1, 1, h, s);
+        mesh.factor();
+        mesh.solve({0., 0.});
+        EXPECT_NEAR(mesh.band_energy(), -4., 1e-12);
+        mesh.weight_density();
+        Dftb3KMesh::Block p, w;
+        mesh.project({1, 0, 0}, 0, 1, 1, 1, p, w);
+        EXPECT_NEAR(p[0], -1., 1e-12);
+        EXPECT_NEAR(w[0], 2., 1e-12);
+        mesh.project({-1, 0, 0}, 0, 1, 1, 1, p, w);
+        EXPECT_NEAR(p[0], 1., 1e-12);
+        EXPECT_NEAR(w[0], -2., 1e-12);
+    }
+}
+
+TEST(Dftb3KMesh, PopulationsShareOneFermiGroupAcrossUnequalWeights)
+{
+    // Self hopping -1 on each orbital gives two degenerate bands at
+    // -2 (Gamma) and +2 (zone edge). Weight 1/4 fills both Gamma bands.
+    // The remaining half pair fills both edge states by 1/3 each.
+    const KPointList list{{{0, 0, 0}, {.5, 0, 0}}, {1, 3}};
+    Dftb3KMesh mesh(2, 1, sample_kpoints(list), ATV::cpu::Box(ATV::Mat3::diagonal(4., 4., 4.)), 5.);
+    RealMatrix h;
+    h.resize({8, 8});
+    h.fill(0.);
+    RealMatrix s = h;
+    mesh.reset(h);
+    h(0, 4) = -1.;
+    for (int a = 0; a < 2; ++a)
+    {
+        for (int t : {-1, 1})
+        {
+            mesh.add_block({t, 0, 0}, a, a, 1, 1, h, s);
+        }
+    }
+    mesh.factor();
+    mesh.solve({0., 0.});
+    std::vector<double> diag(2);
+    mesh.populations(diag);
+    EXPECT_NEAR(diag[0], 1., 1e-12);
+    EXPECT_NEAR(diag[1], 1., 1e-12);
+    EXPECT_NEAR(mesh.band_energy(), 0., 1e-12);
+}
+} // namespace

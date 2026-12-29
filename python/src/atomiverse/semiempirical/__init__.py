@@ -227,7 +227,7 @@ DftbSkSet = _cpp.DftbSkSet
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
 
-#: Regular k-point mesh for ``DFTB2.set_k_points``.
+#: Regular k-point mesh for periodic DFTB calculations.
 MonkhorstPack = _cpp.MonkhorstPack
 #: Explicit fractional reciprocal coordinates and relative weights.
 KPointList = _cpp.KPointList

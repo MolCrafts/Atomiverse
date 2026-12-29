@@ -29,9 +29,15 @@ Dftb3KMesh::Point::Point(std::size_t n, const cpu::electronic::KPoint& k, Image 
         matrices.emplace<Matrices<Complex>>(n);
     }
     for (int i = -extent[0]; i <= extent[0]; ++i)
+    {
         for (int j = -extent[1]; j <= extent[1]; ++j)
+        {
             for (int l = -extent[2]; l <= extent[2]; ++l)
+            {
                 phases.push_back(dftb2::bloch_phase(k.frac, i, j, l));
+            }
+        }
+    }
 }
 
 Dftb3KMesh::Dftb3KMesh(int n, int occupied, const std::vector<cpu::electronic::KPoint>& points, const Box& box,
@@ -39,12 +45,18 @@ Dftb3KMesh::Dftb3KMesh(int n, int occupied, const std::vector<cpu::electronic::K
     : n_(n), occupied_(occupied)
 {
     if (occupied < 1 || occupied > n || 1. + 6. * n + 2. * n * n > std::numeric_limits<int>::max())
+    {
         throw std::invalid_argument("DFTB3: invalid Bloch matrix size");
+    }
     for (int d = 0; d < 3; ++d)
+    {
         extent_[d] = 1 + static_cast<int>(std::ceil(reach / box.face_height(d)));
+    }
     points_.reserve(points.size());
     for (const auto& k : points)
+    {
         points_.emplace_back(n, k, extent_);
+    }
     levels_.reserve(points.size() * n);
     if (std::ranges::any_of(points_, [](const Point& p) { return !p.real; }))
     {
@@ -62,8 +74,10 @@ std::size_t Dftb3KMesh::index(Image image) const
     for (int d = 0; d < 3; ++d)
     {
         if (std::abs(image[d]) > extent_[d])
+        {
             throw std::logic_error("DFTB3: rebuild for the new cell");
-        idx = idx * (2 * extent_[d] + 1) + image[d] + extent_[d];
+        }
+        idx = idx * (2 * extent_[d] + 1) + static_cast<std::size_t>(image[d] + extent_[d]);
     }
     return idx;
 }
@@ -71,6 +85,7 @@ std::size_t Dftb3KMesh::index(Image image) const
 void Dftb3KMesh::reset(const linalg::RealMatrix& onsite)
 {
     for (auto& k : points_)
+    {
         std::visit(
             [&](auto& m) {
                 m.h0.fill(0.);
@@ -82,6 +97,7 @@ void Dftb3KMesh::reset(const linalg::RealMatrix& onsite)
                 }
             },
             k.matrices);
+    }
 }
 
 // Rows a <= b are unique, except that a self block receives both +T and
@@ -91,23 +107,33 @@ void Dftb3KMesh::add_block(Image image, int a, int b, int na, int nb, const lina
 {
     const auto id = index(image);
     for (auto& k : points_)
+    {
         std::visit(
             [&](auto& m) {
                 using T = typename std::decay_t<decltype(m.h0)>::value_type;
-                T phase;
+                T phase{};
                 if constexpr (std::is_same_v<T, double>)
+                {
                     phase = k.phases[id].real();
+                }
                 else
+                {
                     phase = std::conj(k.phases[id]);
+                }
                 for (int i = 0; i < na; ++i)
+                {
                     for (int j = 0; j < nb; ++j)
+                    {
                         if (b + j >= a + i)
                         {
                             m.h0(b + j, a + i) += phase * h(i, 4 + j);
                             m.s(b + j, a + i) += phase * s(i, 4 + j);
                         }
+                    }
+                }
             },
             k.matrices);
+    }
 }
 
 void Dftb3KMesh::factor()
@@ -124,7 +150,9 @@ void Dftb3KMesh::factor()
         int info = 0;
         zpotrf_("L", &n_, reinterpret_cast<double*>(k.lower.data()), &n_, &info);
         if (info)
+        {
             throw std::runtime_error("DFTB3: Bloch overlap is not positive definite");
+        }
     }
 }
 
@@ -139,7 +167,9 @@ void Dftb3KMesh::fill()
     {
         top = std::max(top, k.eps(occupied_ - 1));
         if (occupied_ < n_)
+        {
             bottom = std::min(bottom, k.eps(occupied_));
+        }
     }
     if (bottom > top + tol)
     {
@@ -155,7 +185,9 @@ void Dftb3KMesh::fill()
     {
         k.count = 0;
         for (int j = 0; j < n_; ++j)
+        {
             levels_.push_back({k.eps(j), &k, j});
+        }
     }
     std::ranges::sort(levels_, {}, &Level::energy);
     long double remaining = occupied_;
@@ -187,8 +219,12 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
         std::visit(
             [&](auto& m) {
                 for (int j = 0; j < n_; ++j)
+                {
                     for (int i = j; i < n_; ++i)
+                    {
                         m.c(i, j) = m.h0(i, j) + m.s(i, j) * (half_shift[i] + half_shift[j]);
+                    }
+                }
             },
             k.matrices);
         if (k.real)
@@ -201,20 +237,26 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
         constexpr int type = 1;
         zhegst_(&type, "L", &n_, c, &n_, reinterpret_cast<double*>(k.lower.data()), &n_, &info);
         if (info)
+        {
             throw std::runtime_error("DFTB3: overlap transformation failed");
+        }
         const int lw = static_cast<int>(work_.size());
         const int lr = static_cast<int>(rwork_.size());
         const int li = static_cast<int>(iwork_.size());
         zheevd_("V", "L", &n_, c, &n_, k.eps.data(), reinterpret_cast<double*>(work_.data()), &lw, rwork_.data(), &lr,
                 iwork_.data(), &li, &info);
         if (info || !std::ranges::all_of(k.eps, [](double x) { return std::isfinite(x); }))
+        {
             throw std::runtime_error("DFTB3: complex diagonalization failed");
+        }
     }
     fill();
     for (auto& k : points_)
     {
         if (k.real)
+        {
             k.real->backtransform(std::get<Matrices<double>>(k.matrices).c, k.count);
+        }
         else
         {
             constexpr double one[] = {1., 0.};
@@ -241,16 +283,24 @@ void Dftb3KMesh::Point::density(int n, bool weighted)
             {
                 const double scale = std::sqrt(weighted ? eps(count - 1) - eps(j) : filling[j]);
                 if (scale != 1.)
+                {
                     for (int i = 0; i < n; ++i)
+                    {
                         m.c(i, j) *= scale;
+                    }
+                }
             }
             const double alpha = 2 * weight;
             constexpr double zero = 0.;
             if constexpr (std::is_same_v<decltype(m.p), linalg::RealMatrix>)
+            {
                 linalg::internal::syrk_lower('N', n, count, alpha, m.c.data(), n, zero, out.data(), n);
+            }
             else
+            {
                 zherk_("L", "N", &n, &count, &alpha, reinterpret_cast<double*>(m.c.data()), &n, &zero,
                        reinterpret_cast<double*>(out.data()), &n);
+            }
         },
         matrices);
 }
@@ -259,6 +309,7 @@ void Dftb3KMesh::populations(std::vector<double>& diag) const
 {
     std::ranges::fill(diag, 0.);
     for (const auto& k : points_)
+    {
         std::visit(
             [&](const auto& m) {
                 for (int j = 0; j < n_; ++j)
@@ -274,32 +325,41 @@ void Dftb3KMesh::populations(std::vector<double>& diag) const
                 }
             },
             k.matrices);
+    }
     const double total = std::accumulate(diag.begin(), diag.end(), 0.);
     if (!std::isfinite(total) || std::abs(total - 2 * occupied_) > 1e-9 * occupied_)
+    {
         throw std::runtime_error("DFTB3: weighted population does not conserve electrons");
+    }
 }
 
 double Dftb3KMesh::band_energy() const
 {
     double sum = 0;
     for (const auto& k : points_)
+    {
         std::visit(
             [&](const auto& m) {
                 for (int j = 0; j < n_; ++j)
                 {
                     sum += std::real(m.p(j, j) * m.h0(j, j));
                     for (int i = j + 1; i < n_; ++i)
+                    {
                         sum += 2 * std::real(m.p(i, j) * std::conj(m.h0(i, j)));
+                    }
                 }
             },
             k.matrices);
+    }
     return sum;
 }
 
 void Dftb3KMesh::weight_density()
 {
     for (auto& k : points_)
+    {
         k.density(n_, true);
+    }
 }
 
 void Dftb3KMesh::project(Image image, int a, int b, int na, int nb, Block& p, Block& w) const
@@ -310,12 +370,15 @@ void Dftb3KMesh::project(Image image, int a, int b, int na, int nb, Block& p, Bl
     for (const auto& k : points_)
     {
         if (!k.count)
+        {
             continue;
+        }
         const auto phase = k.phases[id];
         const double shift = k.eps(k.count - 1);
         std::visit(
             [&](const auto& m) {
                 for (int i = 0; i < na; ++i)
+                {
                     for (int j = 0; j < nb; ++j)
                     {
                         const auto index_ab = 4 * i + j;
@@ -323,6 +386,7 @@ void Dftb3KMesh::project(Image image, int a, int b, int na, int nb, Block& p, Bl
                         p[index_ab] += pop;
                         w[index_ab] += shift * pop - std::real(phase * m.h0(b + j, a + i));
                     }
+                }
             },
             k.matrices);
     }
