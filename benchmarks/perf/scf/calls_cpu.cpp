@@ -6,20 +6,24 @@
 ///     ATV_CALL(name, molecule, size, { body that returns one number })
 ///
 /// The body gets a fresh `Frame& frame` and builds its methods, so a sample is
-/// everything a user waits for. `size` counts waters 4 Å apart and is the default
+/// everything a user waits for. `size` usually counts waters 4 Å apart and is the default
 /// of --size; the molecules are the functions below. The number (an energy, an
 /// excitation, a norm) is the metric `value`, to set beside another program. It
 /// must stay the same when the axes are exchanged, which every case checks.
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
+#include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
@@ -35,6 +39,27 @@ using cpu::Frame;
 using cpu::xc::XCType;
 
 Frame waters(int count) { return water_chain::make(count); }
+
+/// Alternating 1.4 and 2.8 bohr bonds. Each consecutive triple forms a fragment.
+Frame hydrogen_chain(int count)
+{
+    if (count % 2 != 0 || count > 3 * std::numeric_limits<int>::digits)
+        throw UsageError("DMET needs an even --size with one positive group bit per fragment");
+    Frame frame(count);
+    frame.box = cpu::Box::cubic(150.0);
+    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < count; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = 0;
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = (4.2 * (i / 2) + 1.4 * (i % 2)) / units::kAngstromInBohr;
+        frame.span(cpu::kAtomGroupMask)[i] = 1 << (i / 3);
+    }
+    return frame;
+}
 
 /// Two atoms along z, 6 Å beside `count` waters.
 Frame diatomic(int number, double bond, int count)
@@ -320,6 +345,11 @@ ATV_CALL("g0w0", waters, 4, {
 });
 
 // Charges and surroundings
+ATV_CALL("dmet", hydrogen_chain, 92, {
+    RHF hf{BasisSet::STO3G, 0, 1e-12};
+    hf.set_convergence(1e-12, 1e-9);
+    return DMET{hf}.calc_energy(frame).e_tot;
+});
 ATV_CALL("counterpoise", waters, 8, {
     // The first water beside all others.
     frame.block("atoms").insert(cpu::kAtomGroupMask.key,

@@ -151,9 +151,18 @@ atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --ste
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
 functionals, correlated ground states, excited states, charges and solvent. Each
-sample starts from a fresh Frame and method; `--size` counts waters. The metric
+sample starts from a fresh Frame and method. `--size` normally counts waters. The metric
 `value` is the number to compare with another program. Check: the same number after
-x, y and z are exchanged. The cases below have more variants and pinned references.
+x, y and z are exchanged.
+
+`atv_perf run --case scf.dmet-cpu --size 92 --threads 1 --json scf.dmet-cpu.json`
+times one-shot molecular DMET including RHF/STO-3G (energy tolerance 1e-12 Ha,
+residual tolerance 1e-9) and the impurity FCI solves. Here `--size` counts hydrogen
+atoms (even, 2 to 92) spaced alternately 1.4 and 2.8 bohr apart. Consecutive
+triples form fragments, with the last fragment taking any remaining atoms.
+Compare the total energy in Hartree with the PySCF calculation using Löwdin
+orbitals and the same fragment partition. [Results](../results.csv) lists the
+processor, version and best times for both programs.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
