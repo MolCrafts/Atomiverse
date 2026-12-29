@@ -36,10 +36,10 @@ ATV_PERF_CASE(
     s.metric("first_ip", e.at(0), "eV");
     s.metric("second_ip", e.at(1), "eV");
     s.metric("mp2", result.e_corr_mp2_ha, "Ha");
-    if (waters == 20)
+    if (waters == 22)
     {
-        s.check_oracle("ip_1", e.at(0), 542.6641026729764, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)20+");
-        s.check_oracle("ip_2", e.at(1), 542.6641026729794, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)20+");
+        s.check_oracle("ip_1", e.at(0), 542.6364862554486, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)22+");
+        s.check_oracle("ip_2", e.at(1), 542.6364862554506, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)22+");
     }
 }
 } // namespace

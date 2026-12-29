@@ -47,9 +47,11 @@ struct Orbitals
             coeff.shape(0) != static_cast<std::size_t>(n_basis))
             throw std::invalid_argument("UADC inconsistent orbital dimensions");
         for (std::size_t p = 0; p < eps.size(); ++p)
+        {
             if (!std::isfinite(eps(p)) || (p && eps(p) < eps(p - 1)) ||
                 f(p) != (p < static_cast<std::size_t>(o) ? 1. : 0.))
                 throw std::invalid_argument("UADC requires canonical orbitals with integer Aufbau occupations");
+        }
         occ = xt::view(coeff, xt::all(), xt::range(0, o));
         virt = xt::view(coeff, xt::all(), xt::range(o, eps.size()));
         core = xt::view(coeff, xt::all(), xt::range(0, c));
@@ -59,6 +61,31 @@ struct Orbitals
     [[nodiscard]] int v() const { return static_cast<int>(virt.shape(1)); }
     [[nodiscard]] int c() const { return static_cast<int>(core.shape(1)); }
 };
+
+std::array<int, 2> sector_dimensions(const std::array<Orbitals, 2>& spaces, int n_states)
+{
+    std::array<int, 2> dimensions{};
+    long long total = 0;
+    for (int spin = 0; spin < 2; ++spin)
+    {
+        const auto& s = spaces[spin];
+        long long dim = s.c();
+        for (const auto& t : spaces)
+        {
+            dim += UadcIp::doubles(s.o(), s.c(), t.o(), t.c(), t.v(), &s == &t);
+            if (static_cast<long long>(s.v()) * t.o() * t.v() > std::numeric_limits<int>::max())
+                throw std::overflow_error("UADC amplitude width exceeds BLAS integer range");
+        }
+        if (dim > std::numeric_limits<int>::max())
+            throw std::overflow_error("UADC sector exceeds BLAS integer range");
+        dimensions[spin] = static_cast<int>(dim);
+        total += dim;
+    }
+    if (n_states < 1 || n_states > total)
+        throw std::invalid_argument("UADC n_states must be positive and fit the selected ionization space");
+
+    return dimensions;
+}
 
 double cache_error(const internal::IntegralView& ints, const SlaterDeterminant& det, const internal::ExactJK*& cache,
                    std::optional<internal::ExactJK>& refined)
@@ -138,8 +165,10 @@ double contract(const Orbitals& s, const Orbitals& t, const Tensor& ovov, Matrix
     // The positive ionization block is -epsilon - (X + X^T) / 4
     // for like spins, with twice this correction for unlike spins.
     for (int i = 0; i < c; ++i)
+    {
         for (int j = 0; j < c; ++j)
             holes(i, j) -= (same ? .25 : .5) * (x(i, j) + x(j, i));
+    }
     return same ? .25 * energy : energy;
 }
 } // namespace
@@ -154,25 +183,7 @@ IPADC2Result ADC<UHF>::cvs_ip_adc2(std::optional<int> n_core, int n_states) cons
     const auto ints = mf_.integral_view_();
     const std::array spaces{Orbitals(det, Spin::alpha, n_core, ints.n_basis),
                             Orbitals(det, Spin::beta, n_core, ints.n_basis)};
-    std::array<int, 2> dimensions{};
-    long long total = 0;
-    for (int spin = 0; spin < 2; ++spin)
-    {
-        const auto& s = spaces[spin];
-        long long dim = s.c();
-        for (const auto& t : spaces)
-        {
-            dim += UadcIp::doubles(s.o(), s.c(), t.o(), t.c(), t.v(), &s == &t);
-            if (static_cast<long long>(s.v()) * t.o() * t.v() > std::numeric_limits<int>::max())
-                throw std::overflow_error("UADC amplitude width exceeds BLAS integer range");
-        }
-        if (dim > std::numeric_limits<int>::max())
-            throw std::overflow_error("UADC sector exceeds BLAS integer range");
-        dimensions[spin] = static_cast<int>(dim);
-        total += dim;
-    }
-    if (n_states < 1 || n_states > total)
-        throw std::invalid_argument("UADC n_states must be positive and fit the selected ionization space");
+    const auto dimensions = sector_dimensions(spaces, n_states);
 
     const auto* cache = mf_.post_hf_coulomb_cache_();
     std::optional<internal::ExactJK> refined;
@@ -180,10 +191,10 @@ IPADC2Result ADC<UHF>::cvs_ip_adc2(std::optional<int> n_core, int n_states) cons
     Tensor dense;
     if (!cache && !ints.ERI.size())
         dense = ints.eri_working();
-    const auto transform = [&](const Orbitals& left, const Matrix& right, const Matrix& last) {
+    const auto transform = [&](const Orbitals& bra, const Matrix& left, const Matrix& right) {
         if (cache)
-            return ao2mo_cached_ov(*cache, left.occ, left.virt, right, last);
-        return internal::ao2mo_block(ints.ERI.size() ? ints.ERI : dense, left.occ, left.virt, right, last);
+            return ao2mo_cached_ov(*cache, bra.occ, bra.virt, left, right);
+        return internal::ao2mo_block(ints.ERI.size() ? ints.ERI : dense, bra.occ, bra.virt, left, right);
     };
 
     IPADC2Result result;
@@ -234,8 +245,10 @@ IPADC2Result ADC<UHF>::cvs_ip_adc2(std::optional<int> n_core, int n_states) cons
             continue;
         UadcIp sector(std::move(holes[i]), dimensions[i] - s.c());
         for (const auto& t : spaces)
+        {
             if (t.o() && t.v())
                 sector.append(transform(t, s.occ, s.core), s.eps, t.eps, t.c(), &s == &t);
+        }
         const auto roots = sector.solve(std::min(n_states, dimensions[i]));
         for (double root : roots)
             result.energy_ev.push_back(root * units::kHartreeInEv);

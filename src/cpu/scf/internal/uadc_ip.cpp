@@ -145,7 +145,9 @@ std::vector<double> UadcIp::solve(int count) const
                 lo = std::max(lo, values(k));
             }
             else
+            {
                 lo = x;
+            }
             double norm2 = 1;
             for (int r = 0; r < rows; ++r)
             {
