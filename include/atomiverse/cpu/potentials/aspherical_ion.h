@@ -96,7 +96,7 @@ class AsphericalIon : public Potential, public NeighborConsumer
 
   private:
     template <std::size_t N>
-    void launch_shape_(const LaunchContext& ctx);
+    void launch_shape_(const LaunchContext& ctx, auto eta);
     void assign_types_(const Frame& frame);
 
     double cutoff_;

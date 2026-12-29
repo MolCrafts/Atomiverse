@@ -173,11 +173,11 @@ $$
 +\exp(\eta^2\kappa:\kappa)-1.
 $$
 
-The last two terms cancel for DAIM. The double contraction counts both
-entries of each off-diagonal pair. An isolated oxygen contributes $2D$.
+The quadrupolar self energy vanishes for DAIM. The double contraction counts
+both entries of each off-diagonal pair. An isolated oxygen contributes $2D$.
 See [Jahn and Madden, Eqs. 5–6](https://doi.org/10.1016/j.pepi.2007.04.002).
-Use the nearest periodic image on a
-single process and a strict cutoff with no shift or tail correction.
+Use the nearest periodic image on a single process and a strict cutoff
+with no shift or tail correction.
 
 Each gap depends on one oxygen, so the minimization splits into independent
 Newton solves with four variables for DAIM and nine for AIM. Write
@@ -188,6 +188,10 @@ $\kappa:\kappa=\sum_m x_m^2$. Append the five components
 $3\mathbf u^T E_m \mathbf u$ to $w=(1,\mathbf u)$ for AIM. With $S=-P'(\rho)$,
 each ligand adds $S w$ to the gradient and $P'' w w^T$ to the Hessian.
 Adding the positive self curvature gives a positive definite block.
+For a vector of dipole or tensor coordinates $y$ with squared inverse length
+$\lambda=\zeta^2$ or $\eta^2$, the self gradient is
+$2\lambda\exp(\lambda|y|^2)y$ and its Hessian is
+$2\lambda\exp(\lambda|y|^2)(I+2\lambda yy^T)$.
 Each iteration costs linear time in the local neighbor count. Backtracking
 controls the step. The default limit is 50 steps and the maximum absolute
 gradient must reach $10^{-13}$ Ha/bohr. Set `max_iter` and `tol` at construction.

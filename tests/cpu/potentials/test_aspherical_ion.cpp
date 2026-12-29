@@ -31,8 +31,10 @@ TEST(AsphericalIon, ConstructorRejectsInvalidParameters)
 TEST(AsphericalIon, ConstructorRejectsInvalidQuadrupolarExponent)
 {
     for (double eta : {0.0, -1.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
         EXPECT_THROW(cpu::AsphericalIon(4, 0, oxygen, oxygen_pair, {{1, silicon}}, 1e-13, 50, eta),
                      std::invalid_argument);
+    }
 }
 
 void check_cutoff(std::optional<double> eta)

@@ -134,7 +134,7 @@ struct ShapeBlock
 };
 
 template <std::size_t N>
-ShapeBlock<N> self_block(const Shape<N>& x, DipolarShape p, std::optional<double> eta)
+ShapeBlock<N> self_block(const Shape<N>& x, DipolarShape p, auto eta)
 {
     const double plus = p.D * std::exp(p.beta * x[0]);
     const double minus = p.D * std::exp(-p.beta * x[0]);
@@ -157,7 +157,7 @@ ShapeBlock<N> self_block(const Shape<N>& x, DipolarShape p, std::optional<double
     };
     add_self(1, 4, p.zeta);
     if constexpr (N == 9)
-        add_self(4, N, *eta);
+        add_self(4, N, eta);
     return block;
 }
 
@@ -184,6 +184,30 @@ void add_gap(ShapeBlock<N>& block, const Shape<N>& x, double ux, double uy, doub
         for (std::size_t e = 0; e <= d; ++e)
             block.hessian[N * e + d] += rep.curvature * w[d] * w[e];
     }
+}
+
+template <std::size_t N>
+std::array<double, 3> gap_force(const double* x, const double* tensor, const std::array<double, 3>& u, double r,
+                                const IonLigand& ligand)
+{
+    // The shift contains 3 u^T κ u. Its angular derivative contains 6 κ u.
+    std::array<double, 3> angular{x[1], x[2], x[3]};
+    double shift = std::inner_product(u.begin(), u.end(), angular.begin(), 0.0);
+    if constexpr (N == 9)
+    {
+        const std::array<double, 3> ku{tensor[0] * u[0] + tensor[3] * u[1] + tensor[4] * u[2],
+                                       tensor[3] * u[0] + tensor[1] * u[1] + tensor[5] * u[2],
+                                       tensor[4] * u[0] + tensor[5] * u[1] + tensor[2] * u[2]};
+        shift += 3 * std::inner_product(u.begin(), u.end(), ku.begin(), 0.0);
+        for (int d = 0; d < 3; ++d)
+            angular[d] += 6 * ku[d];
+    }
+    const double projection = std::inner_product(u.begin(), u.end(), angular.begin(), 0.0);
+    const double slope = repulsion(r - x[0] - shift, ligand).slope;
+    std::array<double, 3> f{};
+    for (int d = 0; d < 3; ++d)
+        f[d] = slope * (u[d] - (angular[d] - projection * u[d]) / r);
+    return f;
 }
 
 template <std::size_t N>
@@ -310,13 +334,17 @@ void AsphericalIon::assign_types_(const Frame& frame)
 void AsphericalIon::launch(const LaunchContext& ctx)
 {
     if (eta_)
-        launch_shape_<9>(ctx);
+    {
+        launch_shape_<9>(ctx, *eta_);
+    }
     else
-        launch_shape_<4>(ctx);
+    {
+        launch_shape_<4>(ctx, std::nullopt);
+    }
 }
 
 template <std::size_t N>
-void AsphericalIon::launch_shape_(const LaunchContext& ctx)
+void AsphericalIon::launch_shape_(const LaunchContext& ctx, auto eta)
 {
     auto& frame = ctx.frame;
     const int n = frame.nlocal();
@@ -343,7 +371,7 @@ void AsphericalIon::launch_shape_(const LaunchContext& ctx)
         }
         Shape<N> solution{};
         total += relax(solution, tol_, max_iter_, [&](const Shape<N>& x) {
-            auto block = self_block(x, shape_, eta_);
+            auto block = self_block(x, shape_, eta);
             pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
                 if (!(r2 > 0))
                 {
@@ -373,17 +401,19 @@ void AsphericalIon::launch_shape_(const LaunchContext& ctx)
     const std::array<AccReal*, 3> forces = {frame.span(kAtom_fx), frame.span(kAtom_fy), frame.span(kAtom_fz)};
     for (int i = 0; i < n; ++i)
     {
-        auto* tensor = tensors_.data() + 6 * i;
+        const auto row = static_cast<std::size_t>(i);
+        auto* tensor = tensors_.data() + 6 * row;
+        auto* vector = vectors_.data() + 3 * row;
         if (ligand_[i])
         {
             radii_[i] = 0;
-            std::fill_n(vectors_.data() + 3 * i, 3, 0.0);
+            std::fill_n(vector, 3, 0.0);
             std::fill_n(tensor, 6, 0.0);
             continue;
         }
         const auto* x = trial_.data() + N * i;
         radii_[i] = x[0];
-        std::copy_n(x + 1, 3, vectors_.data() + 3 * i);
+        std::copy_n(x + 1, 3, vector);
         if constexpr (N == 9)
         {
             tensor[0] = inv_sqrt2 * x[4] - inv_sqrt6 * x[5];
@@ -394,7 +424,9 @@ void AsphericalIon::launch_shape_(const LaunchContext& ctx)
             tensor[5] = inv_sqrt2 * x[8];
         }
         else
+        {
             std::fill_n(tensor, 6, 0.0);
+        }
         pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
             const auto* p = ligand_[j];
             if (r2 >= cutoff2 || (!p && i >= j))
@@ -406,24 +438,12 @@ void AsphericalIon::launch_shape_(const LaunchContext& ctx)
             total += radial.energy;
             if (!ctx.forces_requested && !ctx.stress_requested)
                 return;
-            // The shift contains 3 u^T κ u. Its angular derivative contains 6 κ u.
-            std::array<double, 3> angular{x[1], x[2], x[3]};
-            double shift = std::inner_product(u.begin(), u.end(), angular.begin(), 0.0);
-            if constexpr (N == 9)
-            {
-                const std::array<double, 3> ku{tensor[0] * u[0] + tensor[3] * u[1] + tensor[4] * u[2],
-                                               tensor[3] * u[0] + tensor[1] * u[1] + tensor[5] * u[2],
-                                               tensor[4] * u[0] + tensor[5] * u[1] + tensor[2] * u[2]};
-                shift += 3 * std::inner_product(u.begin(), u.end(), ku.begin(), 0.0);
-                for (int d = 0; d < 3; ++d)
-                    angular[d] += 6 * ku[d];
-            }
-            const double projection = std::inner_product(u.begin(), u.end(), angular.begin(), 0.0);
-            const double slope = p ? repulsion(r - x[0] - shift, *p).slope : 0;
             std::array<double, 3> f{};
+            if (p)
+                f = gap_force<N>(x, tensor, u, r, *p);
             for (int d = 0; d < 3; ++d)
             {
-                f[d] = (radial.force + slope) * u[d] - slope * (angular[d] - projection * u[d]) / r;
+                f[d] += radial.force * u[d];
                 if (ctx.forces_requested)
                 {
                     forces[d][i] -= force(f[d]);
