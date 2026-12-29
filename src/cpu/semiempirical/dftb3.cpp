@@ -739,7 +739,7 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, const LaunchC
     const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
 
     const SccSolution sol = solve_scc(f, type.data(), x, y, z, el, hubbard_du_ev, ao0, n_at, n_ao, n_occ, tol(),
-                                      max_iter(), mix_beta(), host);
+                                      max_iter(), mix_beta(), launch_ctx ? launch_ctx->runtime.exec.runtime : nullptr);
     e2_ = sol.e2;
     e3_ = sol.e3;
     scc_residual_ = sol.residual;

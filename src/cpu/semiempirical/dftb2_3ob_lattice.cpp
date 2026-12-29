@@ -14,7 +14,7 @@
 
 namespace ATV::cpu::semiempirical
 {
-AccReal DFTB::neighbor_cutoff() const
+AccReal DFTB2::neighbor_cutoff() const
 {
     if (!as_neighbor_consumer())
         return 0.;
@@ -42,7 +42,7 @@ double internal::DftbImages::bond_cutoff()
     return reach;
 }
 
-std::span<const GhostField> DFTB::declare_ghosts() const
+std::span<const GhostField> DFTB2::declare_ghosts() const
 {
     if (!as_neighbor_consumer())
         return {};
