@@ -2,7 +2,10 @@
 // atv_perf run --case component.adp-cpu --param table=AlCu.adp --threads 1 --steps 10
 // 48,668 atoms, 1 fs Verlet, 0.3 angstrom skin, energy and virial every step.
 // AMD EPYC 9655, best of five alternating samples after ten warm steps, one thread.
-// ADP component 1.25471 s, LAMMPS 22 Jul 2025 update 4 pair_style adp (Pair) 1.2356 s.
+// ADP component 0.875637 s, LAMMPS 22 Jul 2025 update 4 pair_style adp (Pair) 1.3025 s.
+// Same CPU, thread, skin and potential, 48,000 molten Al80Cu20 atoms at 1511 K and 0.060 atoms per cubic angstrom.
+// Best of five alternating warm calls including list construction, Python Evaluate.run(frame) 0.158160 s,
+// LAMMPS 22 Jul 2025 update 4 run 0 with energy and pressure tensor 0.201663 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
