@@ -459,6 +459,12 @@ def _uks_tddft(frame, want):
             frame["atoms"].insert("f" + k, column.copy())
 
 
+def _xdm(frame):
+    reference = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
+    reference.calc_energy(frame)
+    return atv.scf.XDM("STO-3G", 0.754, 1.102).calc_energy(frame, reference) * HARTREE
+
+
 def _d4(frame, want):
     method = atv.scf.D4()
     if FORCE in want:
@@ -1239,6 +1245,7 @@ METHODS = [
     Method("uks-tddft-forces", water, _uks_tddft, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
+    Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),

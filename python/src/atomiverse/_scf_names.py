@@ -83,3 +83,4 @@ UKS = _cpp.UKS
 UKSTDA = _cpp.UKSTDA
 UKSTDDFT = _cpp.UKSTDDFT
 UMP2 = _cpp.UMP2
+XDM = _cpp.XDM

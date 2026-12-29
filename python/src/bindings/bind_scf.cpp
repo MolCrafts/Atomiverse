@@ -46,6 +46,7 @@
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
+#include "bind_xdm.h"
 #include "npa.h"
 #include "reference_run.h"
 #include "scf_headers.h"
@@ -2067,6 +2068,7 @@ void bind_scf(nb::module_& m)
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(rks);
+    bind_xdm<MethodHandle<RKS>>(m);
     rks.def(
            "__init__",
            [](MethodHandle<RKS>* self, const std::string& basis, const std::string& xc, int charge, double tol,
