@@ -218,11 +218,15 @@ ATV_PERF_CASE(s, {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"defa
         },
         [](Session& session, int count, double value) {
             if (count == 1)
+            {
                 session.check_oracle("energy", value, -76.3137755729656, 1e-8, 0, "Ha",
                                      "PySCF 2.15.1 PBE/def2-mSVP, level 3, water chain monomer, Hcore guess");
+            }
             else if (count == 32)
+            {
                 session.check_oracle("energy", value, -2441.981330033552, 1e-8, 0, "Ha",
                                      "PySCF 2.15.1 PBE/def2-mSVP, level 3, 32 waters 4 Å apart, Hcore guess");
+            }
         });
 }
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
