@@ -1,5 +1,6 @@
 #pragma once
 
+#include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/scf/gks.h"
 #include "basis_names.h"
 #include "molpy_frame_bridge.h"
@@ -54,11 +55,11 @@ inline void bind_gks(nb::module_& m)
                 return result;
             },
             nb::arg("frame"), "Run SCF and return EnergyResult. Analytic forces are unavailable.");
-    const auto matrix = [&](const char* name, auto getter, const char* doc) {
+    const auto matrix = [&](const char* name, auto accessor, const char* doc) {
         cls.def_prop_ro(
             name,
-            [getter](const GKS& self) {
-                const auto& a = (self.*getter)();
+            [accessor](const GKS& self) {
+                const auto& a = (self.*accessor)();
                 return to_owned_array<Output>(std::span(a.data(), a.size()), {a.shape()[0], a.shape()[1]});
             },
             doc);

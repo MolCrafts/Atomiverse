@@ -136,7 +136,7 @@ double GKS::calc_fixed_energy(const Frame& frame)
     return loop_->last->energy;
 }
 
-electronic::EnergyResult GKS::solve(Frame& frame, cpu::Context* parent, int cap)
+ATV::electronic::EnergyResult GKS::solve(Frame& frame, cpu::Context* parent, int cap)
 {
     loop_->last.reset();
     mutable_outer_status().reset();
@@ -183,7 +183,7 @@ electronic::EnergyResult GKS::solve(Frame& frame, cpu::Context* parent, int cap)
     return {loop_->last->energy, true, steps};
 }
 
-electronic::EnergyResult GKS::calc_energy(Frame& frame) { return solve(frame, nullptr, max_iter_); }
+ATV::electronic::EnergyResult GKS::calc_energy(Frame& frame) { return solve(frame, nullptr, max_iter_); }
 
 BigInt GKS::run_nested_erased(cpu::Context& ctx, Frame& frame, BigInt budget)
 {

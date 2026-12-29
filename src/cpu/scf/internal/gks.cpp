@@ -70,11 +70,11 @@ GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const Complex
     ao_.build(grid_, view.shells, nc, false);
     workers_.resize(omp_get_max_threads());
     for (auto& p : pauli_)
-        p.resize({n, n});
+        p.resize(ints_.S.shape());
     for (auto& w : workers_)
     {
         for (auto& v : w.potential)
-            v.resize({nc, nc});
+            v.resize({static_cast<std::size_t>(nc), static_cast<std::size_t>(nc)});
         w.compact.resize(static_cast<std::size_t>(nc) * nc);
         w.product.resize(static_cast<std::size_t>(nc) * XCGridBasis::kBlockSize);
     }
@@ -118,9 +118,9 @@ void GksCycle::integrate()
                 const double s = std::sqrt(v[1][g] * v[1][g] + v[2][g] * v[2][g] + v[3][g] * v[3][g]);
                 const double a = 0.5 * (v[0][g] + s), beta = 0.5 * (v[0][g] - s);
                 const double weight = grid_.points[block.g0 + g].weight;
-                electronic::internal::LsdaPoint point{};
-                if (a + std::max(0., beta) >= electronic::internal::kXcVacuumDensity)
-                    point = electronic::internal::signed_lsda_point(a, beta);
+                ATV::electronic::internal::LsdaPoint point{};
+                if (a + std::max(0., beta) >= ATV::electronic::internal::kXcVacuumDensity)
+                    point = ATV::electronic::internal::signed_lsda_point(a, beta);
                 sum.add(weight * point.energy_density);
                 v[0][g] = 0.5 * weight * (point.vrho_alpha + point.vrho_beta);
                 const double scale = s < 1e-20 ? 0. : 0.5 * weight * (point.vrho_alpha - point.vrho_beta) / s;

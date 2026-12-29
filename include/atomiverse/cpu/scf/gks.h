@@ -45,7 +45,7 @@ class GKS : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @brief Solve self-consistently and publish energy in the Frame's units.
     /// @param frame Molecular geometry and atomic numbers.
     /// @return Converged total energy [Ha] and iteration count.
-    electronic::EnergyResult calc_energy(Frame& frame);
+    ATV::electronic::EnergyResult calc_energy(Frame& frame);
     /// @brief Analytic nuclear forces are unavailable.
     /// @param frame Unused.
     /// @throws std::runtime_error Always.
@@ -75,6 +75,6 @@ class GKS : public cpu::Driver<ATV::scf::Phase>, public HF
     double tol_;
     int max_iter_;
     std::unique_ptr<Loop> loop_;
-    electronic::EnergyResult solve(Frame& frame, cpu::Context* parent, int cap);
+    ATV::electronic::EnergyResult solve(Frame& frame, cpu::Context* parent, int cap);
 };
 } // namespace ATV::cpu::scf
