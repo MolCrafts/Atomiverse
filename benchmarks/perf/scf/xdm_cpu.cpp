@@ -84,8 +84,13 @@ ATV_PERF_CASE(
     measure_xdm<XDM>(s);
 }
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-ATV_PERF_CASE(
-    s, {"scf.xdm", Backend::cuda, Scope::warm_e2e, "Molecular XDM on a Löwdin STO-3G water chain", {"bj"}, 0.03, 1e-4})
+ATV_PERF_CASE(s, {"scf.xdm-cuda",
+                  Backend::cuda,
+                  Scope::warm_e2e,
+                  "Molecular XDM on a Löwdin STO-3G water chain",
+                  {"bj"},
+                  0.03,
+                  1e-4})
 {
     measure_xdm<ATV::cuda::scf::XDM>(s);
 }
