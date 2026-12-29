@@ -55,7 +55,7 @@ TEST_F(AngleCosineShift, LaunchSumsSharedEndpointsAcrossMixedTypes)
     Bend angle({2, 3}, {0, std::numbers::pi / 6}, Bend::Convention::delta);
     angle.build({context, frame});
     angle.launch({context, frame, 0, 0, true, true});
-    const double transverse = 18 + 12 * std::sqrt(3.);
+    const double transverse = 18 + 12 * std::numbers::sqrt3;
     EXPECT_NEAR(frame.meta.get(kEnergyAngle), 30., 1e-12);
     EXPECT_NEAR(frame.span(kAtom_fy)[0], transverse, 1e-12);
     EXPECT_NEAR(frame.span(kAtom_fy)[1], -transverse, 1e-12);
