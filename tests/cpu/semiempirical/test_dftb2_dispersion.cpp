@@ -79,9 +79,9 @@ TEST(DFTB2, LaunchRejectsMissingOrShortPeriodicDispersionList)
     const auto* consumer = method.as_neighbor_consumer();
     ASSERT_NE(consumer, nullptr);
     EXPECT_EQ(consumer->neighbor_list_mode(), cpu::NeighborListMode::Full);
-    EXPECT_EQ(consumer->neighbor_cutoff(), 5.);
     cpu::Context ctx;
     method.build({ctx, f});
+    EXPECT_EQ(consumer->neighbor_cutoff(), 5.);
     EXPECT_THROW(method.launch({ctx, f, 0, 0}), std::runtime_error);
     cpu::PairList list;
     list.inum = list.n_rows = 2;

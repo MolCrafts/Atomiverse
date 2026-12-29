@@ -70,14 +70,13 @@ struct DFTB2::Workspace : NeighborConsumer
     DFTB2* owner;
     gpw::AtmWorkspace atm;
     gpw::D3PeriodicWorkspace periodic_d3;
-    double length_per_angstrom = 1.;
-    [[nodiscard]] AccReal neighbor_cutoff() const override
-    {
-        return owner->dispersion_ ? owner->dispersion_->cutoff * length_per_angstrom : 0.;
-    }
+    // A driver scans the component before it binds a Frame. The full list
+    // is mandatory then, but its required radius is known only at binding.
+    std::optional<double> mounted_cutoff;
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return mounted_cutoff.value_or(0.); }
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     const dispersion::D3Params* dispersion_params = nullptr;
-    void prepare_dispersion(const Frame& frame)
+    void prepare_dispersion(const Frame& frame, bool mounted = false)
     {
         if (!owner->dispersion_)
             return;
@@ -110,7 +109,7 @@ struct DFTB2::Workspace : NeighborConsumer
         double heights[3]{};
         if (d3.periodic)
         {
-            length_per_angstrom = 1.;
+            double length_per_angstrom = 1.;
             if (units::has_frame_units(frame))
             {
                 const auto run =
@@ -125,6 +124,8 @@ struct DFTB2::Workspace : NeighborConsumer
                     throw std::invalid_argument("DFTB2 D3 requires a finite fully periodic cell");
             }
             periodic_d3.resize(frame.nlocal());
+            if (mounted)
+                mounted_cutoff = d3.cutoff * length_per_angstrom;
         }
         if (d3.three_body)
         {

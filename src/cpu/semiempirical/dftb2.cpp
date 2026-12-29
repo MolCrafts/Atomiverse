@@ -73,6 +73,7 @@ void DFTB2::set_dispersion(std::optional<DftbD3> d3)
     }
     dispersion_ = d3;
     workspace_->dispersion_params = nullptr;
+    workspace_->mounted_cutoff.reset();
 }
 
 void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
@@ -189,14 +190,14 @@ void DFTB2::reset_predictor() { workspace_->recorded = workspace_->next = 0; }
 
 void DFTB2::build_on(Runtime& rt)
 {
-    workspace_->prepare_dispersion(rt.frame());
+    workspace_->prepare_dispersion(rt.frame(), true);
     workspace_->prepare_spin(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
 }
 
 void DFTB2::prepare(const BuildContext& ctx)
 {
-    workspace_->prepare_dispersion(ctx.frame);
+    workspace_->prepare_dispersion(ctx.frame, true);
     workspace_->prepare_spin(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
 }
@@ -216,6 +217,7 @@ void DFTB2::build(const BuildContext& ctx)
 
 void DFTB2::destroy(const DestroyContext& ctx)
 {
+    workspace_->mounted_cutoff.reset();
     if (attached_runtime_)
         destroy_on(*ctx.runtime.exec.runtime);
 }

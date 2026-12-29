@@ -10,6 +10,10 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::semiempirical;
 
+// 352 waters (1056 atoms), mio-1-1, 22 Bohr, AMD EPYC 9655, one busy thread each.
+// atv_perf run --case semiempirical.dftb-d3-triclinic-cpu --variant pair|atm --size 352 --threads 1 --steps 1
+// Best of five alternating Python calc_forces and DFTB+ 26.1 (simple-dftd3 1.7.0) runs after warmup.
+// Pair 15.4723 s vs 34.7446 s, pair plus ATM 17.2239 s vs 36.8864 s.
 ATV_PERF_CASE(s, {"semiempirical.dftb-d3-triclinic-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

@@ -3,7 +3,7 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -288,3 +288,18 @@ def test_periodic_d3_cutoffs(cell, cutoff, pair, triple):
     bj = _periodic_water(cell, _WATER, cutoff, "bj")[-1]
     atm = _periodic_water(cell, _WATER, cutoff, "atm")[-1]
     np.testing.assert_allclose([bj, atm - bj], [pair, triple], atol=1e-7, rtol=0)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+def test_mounted_periodic_d3_neighbor_reach_in_nanometers(hydrogen):
+    hydrogen.meta["units_style"] = "nano"
+    hydrogen["atoms"]["x"][1] = 0.08
+    hydrogen.box = molpy.Box(molpy.core.Cell.matrix([[0.51, 0.07, 0], [0, 0.54, 0.02], [0, 0, 0.58]]))
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+    method.set_dispersion(atv.semiempirical.DftbD3(periodic=True, three_body=True, cutoff=6.0))
+    method.calc_energy(hydrogen)
+    expected = method.last_e_disp()
+    driver = atv.Evaluate(units="nano").set_evaluator(method)
+    driver.set_neighbor(atv.neighbor.NeighborList(0.61, 0.03))
+    driver.run(hydrogen)
+    np.testing.assert_allclose(method.last_e_disp(), expected, atol=1e-10, rtol=0)

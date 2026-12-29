@@ -146,7 +146,8 @@ def dftb2(boundary: str):
 
 def _dftb_d3(three_body: bool):
     method = dftb2("lattice")
-    method.set_dispersion(atv.semiempirical.DftbD3(periodic=True, three_body=three_body, cutoff=10.5))
+    # Keep the finite differences between the image shells at 8.106 and 8.197 Å.
+    method.set_dispersion(atv.semiempirical.DftbD3(periodic=True, three_body=three_body, cutoff=8.15))
     return method
 
 

@@ -58,7 +58,7 @@ double DFTB2::Workspace::add_dispersion(Frame& f, const DftbD3& d3, bool want_fo
     const StorageReal* z = f.span(kAtom_z);
 
     if (!dispersion_params)
-        prepare_dispersion(f);
+        prepare_dispersion(f, mounted != nullptr);
     const double cutoff = d3.cutoff * units::kAngstromInBohr;
     const bool gradients = want_forces || want_stress;
     gpw::D3Result cluster;
@@ -77,7 +77,8 @@ double DFTB2::Workspace::add_dispersion(Frame& f, const DftbD3& d3, bool want_fo
         }
         const auto ctx = standalone ? standalone->context() : *mounted;
         const auto* list = ctx.runtime.md.full_pair_list;
-        if (!list || !(list->cutoff >= neighbor_cutoff()))
+        const double required = mounted ? neighbor_cutoff() : d3.cutoff;
+        if (!list || !(required > 0.) || !(list->cutoff >= required))
             throw std::runtime_error("DFTB2 periodic D3 requires a full NeighborList covering its cutoff");
         output = &periodic_d3.evaluate(ctx, {type, static_cast<std::size_t>(n_at)}, *dispersion_params, cutoff, d3.s6,
                                        d3.s8, d3.a1, d3.a2, d3.three_body ? &atm : nullptr, gradients);
