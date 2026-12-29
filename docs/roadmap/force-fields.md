@@ -156,6 +156,7 @@ stack, which reduces the total only.
 | REBO | ✓ | ○ | [evidence](../../python/tests/test_rebo.py) |
 | E3B explicit three-body water correction | ✓ | ○ | [evidence](../../python/tests/test_pair_e3b.py) |
 | ReaxFF corrected bond orders and bond energy | ✓ | ○ | Single rank, real or metal units. Dissociation and terminal triple-bond stabilization only. [evidence](../../python/tests/test_reaxff_bonds.py) |
+| Tabulated three-body potentials | ✓ | ○ | [evidence](../../python/tests/test_three_body_table.py) |
 | Tersoff | ✓ | ○ | Original style with ordered triples and radial shift through Evaluate in metal units. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/tersoff) |
 
 ## 5. Coarse-grained / ML

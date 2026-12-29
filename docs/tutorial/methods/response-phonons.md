@@ -188,6 +188,61 @@ result.acoustic_sum_rule)` to select the same behavior.
 The archived Si cases and the analytic chain derivation are in
 [`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).
 
+### Plane-wave forces in Python
+
+With VIB and PW enabled, run this example from the repository root. It
+doubles the first primitive lattice vector of diamond silicon. Each of
+the 12 Cartesian coordinates of the four-atom cell gets two independent
+force calculations at ±0.001 Å with the lattice fixed.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+a = 5.43
+cell = (np.ones((3, 3)) - np.eye(3)) * (a / 2)
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, a / 4]))
+atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.085))
+unit["atoms"] = atoms
+
+si = atv.pw.UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = atv.pw.PW(potentials=[si], ecut_ry=20, ecutrho_ry=80, xc="PZ81")
+pw.set_grid([64, 32, 32])
+pw.set_mixing(0.5)
+pw.set_max_iter(200)
+pw.set_convergence(1e-12)
+driver = atv.vibration.Phonon(2, 1, 1)
+driver.set_evaluator(pw)
+result = driver.run(unit)
+print(result.frequencies)
+```
+
+The driver keeps the evaluator alive. Configure both before the first
+run and leave the evaluator idle while the driver uses it. PW needs a
+periodic box and no neighbor list. If more than one potential describes
+one element, supply zero-based `pw_species` indices as a uint64 atom
+column. The driver repeats those indices with the basis. Mass weighting
+uses `atomic_number` (Z = 1–18).
+
+Choose the electronic k points and FFT grid for the **expanded cell**.
+The grid above doubles along the replicated direction. Every displaced
+SCF must converge or the run raises an exception and leaves the input
+unchanged. Force noise is amplified by the inverse displacement, so check
+the spectrum against tighter SCF thresholds, larger cutoffs, denser k
+meshes and larger supercells before interpreting soft modes.
+
+The example returns a 12 by 12 Hessian in eV/Å² and 12 signed wavenumbers
+in cm⁻¹ at supercell Γ. They include translations and modes folded from
+the primitive zone boundary. This coarse electronic Γ-only example has
+two negative wavenumbers, which denote imaginary frequencies.
+
 ### Directional limits at Gamma
 
 In a 3D insulating crystal, a longitudinal polarization creates a macroscopic

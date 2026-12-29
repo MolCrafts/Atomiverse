@@ -382,6 +382,23 @@ def _gibbs():
         yield len(a["atoms"]["tag"])
 
 
+def _gibbs_volume():
+    """At fixed counts, the ideal-gas volume fraction has law Beta(4 + 1, 8 + 1)."""
+    a, b = _gas(4, 8.0), _gas(8, 1024.0 ** (1 / 3))
+    b["atoms"].insert("tag", np.arange(5, 13, dtype=np.int32))
+    total = 1536.0
+    chain = atv.montecarlo.Gibbs(1.0, 19, units="lj", dv_max=0.3 * total, volume_probability=1.0)
+    for box in (0, 1):
+        chain.set_neighbor(box, atv.neighbor.NeighborList(1.0, 0.1))
+        chain.set_evaluator(box, atv.potentials.pair.LJCut(0.0, 1.0, 1.0))
+    a, b = chain.run(a, b, 200)
+    while True:
+        a, b = chain.run(a, b, 5)
+        assert (len(a["atoms"]["tag"]), len(b["atoms"]["tag"])) == (4, 8)
+        assert abs(a.box.volume() + b.box.volume() - total) <= 1e-8 * total
+        yield a.box.volume() / total
+
+
 def _semigrand():
     """Independent labels at Δμ = ln 3 have binomial B counts with p = 3/4."""
     n = 16
@@ -478,6 +495,7 @@ ROWS = [
     Sampler("rigid-dimer", _rigid_dimer, 1.0, 1 / 6, (_MC,)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("gibbs", _gibbs, 2.0, 4 / 3, (_MC,)),
+    Sampler("gibbs-volume", _gibbs_volume, 5 / 14, 3 / 196, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
     Sampler("identity-exchange", _identity_exchange, _IDENTITY_P, _IDENTITY_P * (1 - _IDENTITY_P), (_MC,)),
     Sampler("interphase-rotation", _interphase_rotation, 0.5, 0.25, (_MC,), 32),
@@ -502,3 +520,34 @@ def test_sampler_draws_its_ensemble(row, check):
         error = values.std(ddof=1) / np.sqrt(BLOCKS)
         check(f"{what}_statistical_error", error, 0.05 * exact, "1")  # else too few samples to tell
         check(what, abs(values.mean() - exact), 4 * error, "1")
+
+
+@cases("row", [catalog.ConfigTemperatureEquilibrium()])
+def test_configurational_and_kinetic_temperatures_agree(row, check):
+    """Each independent replica contributes one block of paired samples."""
+    replicas = 16
+    blocks = []
+    max_momentum = 0.0
+    for seed in range(37, 37 + replicas):
+        samples = []
+        for frame, observer in row.samples(seed):
+            atoms = frame["atoms"]
+            kinetic = 2 * _kinetic_energy(frame) / (3 * len(atoms["mass"]) - 3)
+            samples.append((observer.force_sq, observer.laplacian, observer.temperature, kinetic))
+            max_momentum = max(max_momentum, *(abs(np.sum(atoms["v" + c])) for c in "xyz"))
+        blocks.append(np.mean(samples, axis=0))
+    check("total_momentum", max_momentum, 1e-8, "lj")
+    force_sq, trace, instant, kinetic = np.transpose(blocks)
+    # Delete a whole replica from both temperatures to preserve their covariance.
+    ratio = force_sq.sum() / trace.sum()
+    deleted = (force_sq.sum() - force_sq) / (trace.sum() - trace) - (kinetic.sum() - kinetic) / (replicas - 1)
+    jackknife = np.sqrt((replicas - 1) * np.var(deleted))
+    paired = instant - kinetic
+    for name, delta, error in (
+        ("ratio", ratio - kinetic.mean(), jackknife),
+        ("instantaneous", paired.mean(), paired.std(ddof=1) / np.sqrt(replicas)),
+        ("kinetic", kinetic.mean() - 1, kinetic.std(ddof=1) / np.sqrt(replicas)),
+    ):
+        assert error > 0
+        check(f"{name}_statistical_error", error, 0.01, "lj")
+        check(name, abs(delta), 5 * error, "lj")

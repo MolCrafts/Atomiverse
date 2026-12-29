@@ -69,4 +69,5 @@
 #include "atomiverse/cpu/potentials/rebo.h"
 #include "atomiverse/cpu/potentials/reaxff_bonds.h"
 #include "atomiverse/cpu/potentials/tersoff.h"
+#include "atomiverse/cpu/potentials/three_body_table.h"
 #include "atomiverse/cpu/potentials/uf3.h"

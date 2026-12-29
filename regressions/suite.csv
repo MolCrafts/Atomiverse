@@ -240,3 +240,12 @@ scf.adiabatic-propagation,molecular-dynamics/prescribed-path-nonadiabatic-state-
 minimizer.anisotropic-targets,optimization/variable-cell-iso-aniso-joint-atom-cell
 minimizer.triclinic-stress-target,optimization/variable-cell-triclinic
 scf.td-amplitudes,excited-states/spin-resolved-tda-tdhf-and-tddft-amplitudes
+md.config-temperature-equilibrium,molecular-dynamics/configurational-temperature-in-equilibrium
+montecarlo.gibbs-volume,sampling/gibbs
+potentials.three-body-table,force-fields/tabulated-three-body-potentials
+path.metad-multi,sampling/multi-cv-well-tempered-metad
+gpw.gpw-scs-mp2,dft/periodic-ri-mp2-scs-mp2-γ
+gpw.gpw-ump2,dft/periodic-ump2-multi-k-mp2
+scf.krhf,hartree-fock/k-point-rhf
+scf.kuhf,hartree-fock/k-point-uhf
+pw.phonon,dft/fd-phonons-ω-q

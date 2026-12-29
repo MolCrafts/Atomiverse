@@ -93,6 +93,14 @@ that runs on one backend only has its row in the file of that backend.
 
 ### md
 
+`atv_perf run --case md.metad-multi-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
+took 0.865087 s at best for 50,653 atoms on one AMD EPYC 9655 thread (one-minute load 126.69).
+The same liquid through Python `md.run(frame, 100)` after zero-step setup took 0.600503 s
+at best (one thread, load 124.63). Use metal units, density 0.0177 Å⁻³, LJ ε = 0.0104 eV,
+σ = 3.4 Å, cutoff 8.5 Å, skin 2 Å and timestep 0.001 ps. The distance, angle and torsion
+on successive prefixes of tags (1, 2, 39, 1408) use widths (0.5 Å, π/6, π/3), initial height
+0.1 eV, 300 K, factor 10 and pace 2. Barducci et al. (2008), Eq. 3 supplies a closed form for accuracy only.
+
 `atv_perf run --case md.opes-1d-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
 took 0.540294 s at best on one AMD EPYC 9655 thread (one-minute load 261.77) for 50,653 atoms.
 The metal-unit liquid at 0.0177 Å⁻³ uses LJ ε = 0.0104 eV, σ = 3.4 Å, cutoff 8.5 Å, skin 2 Å
@@ -123,9 +131,11 @@ Python `sim.run(frame, 100)` took 0.497696 s versus 1.06051 s for `run 100`.
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
 | `md.agni-cpu` | `md/agni_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One liquid Al evaluation. Pass `--param model=Al_Batra_2019.agni --param input=liquid.data` (molecular data file, metal). For another snapshot set `--param fx=VALUE` to the first input atom’s reference x force in eV/Å. |
+| `md.metad-multi-cpu` | `md/metad_multi_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `metadynamics`, `two-distances` | Time Verlet with joint metadynamics from empty history, excluding setup. Check finite energies and 49 hills after 100 steps or 500 after 1,001 steps, respectively. |
 | `md.opes-1d-cpu` | `md/opes_1d_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `opes` | Time Verlet with fixed-width distance OPES from empty history, excluding setup. Check 49 kernels after 100 steps, positive normalization and finite energy. |
 | `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Each sample starts with the same coordinates and empty history. Setup is untimed. |
 | `md.pair-table-spline-cpu` | `md/pair_table_spline_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Evaluate call on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
+| `md.three-body-table-cpu` | `md/three_body_table_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | Warm Evaluate on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 5.5 Å cutoff and 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
 | `md.berendsen-cpu` | `md/berendsen_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, FP64 | `lj` | Velocity Verlet with Berendsen coupling at density 0.8, `--size`³ atoms (36), `--steps` (100). Checks kinetic energy and reports bath work. |
 | `md.temp-rescale-cpu` | `md/temp_rescale_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, FP64 | `lj` | Whole Verlet loop with temperature correction every ten steps at density 0.8, `--size`³ atoms (36), `--steps` (100). Checks kinetic energy against the final velocities. |
@@ -332,7 +342,17 @@ For the eight-atom case on one AMD EPYC 9655 core, the best of five alternating 
 | `gpw.water-cpu` | `gpw/gpw_cpu.cpp` | GPW | `energy forces` | one PBE `calc_energy` or `calc_forces` of an isolated water molecule in a 10 Å box at 400 Ry. `--param tol` (1e-7), `max_iter` (100). Checks: energy and forces against CP2K. |
 | `gpw.si-kpoints-cpu` | `gpw/gpw_cpu.cpp` | GPW | `multigrid single-grid` | one PBE `calc_energy` of the four-atom silicon cell on a 2×2×2 mesh at 150 Ry, on four density grids or one. `--param tol` (1e-8), `max_iter` (60). Check: energy against CP2K with the same number of grids. |
 | `gpw.products-cpu` | `gpw/gpw_cpu.cpp` | GPW | `collocate integrate` | `--steps` (200) passes over 36 groups of Gaussian products of s, p and d shells and one 48³ grid, on one thread. Check: the integrals over all space in closed form. |
+| `gpw.mp2-cpu` | `gpw/mp2_cpu.cpp` | GPW | `full-mesh` | one `mp2()` call after PBE convergence on six periodic hydrogen dimers, 320 Ry, 6 occupied and 18 virtual orbitals at each of three k points. Checks both spin contributions against PySCF KMP2. |
 | `gpw.rpa-cpu` | `gpw/correlation_cpu.cpp` | GPW | `gamma` | one `direct_rpa()` call after PBE convergence on eight periodic hydrogen dimers, 320 Ry, all 192 transitions. Checks the correlation energy against CP2K RI-RPA. |
+
+For 12 H atoms (3 × 2 × 1 dimers, 5 Bohr spacing), alternate
+`atv_perf run --case gpw.mp2-cpu --threads 1 --warmup 0 --repeats 1`
+with PySCF 2.15.1 `kmp2.kernel(..., with_t2=False)` on one thread.
+Use PBE, DZV-GTH-PADE, GTH-PBE-q1, a 90 × 60 × 30 FFT grid, Γ and
+±⅓ along the first reciprocal axis, SCF energy and residual tolerances
+of 1e-10 and no exchange-divergence correction. After a warm-up pair,
+the best of five pairs on AMD EPYC 9655 took 9.05177 s for Atomiverse
+and 48.3078 s for PySCF, excluding SCF.
 
 For the 16-atom row in [results.csv](../results.csv), run
 `OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 atv_perf run --case gpw.rpa-cpu --warmup 0 --repeats 1`

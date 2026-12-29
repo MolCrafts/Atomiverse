@@ -15,6 +15,10 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
+Periodic ``KRHF`` and ``KUHF`` take a full ``MonkhorstPack`` mesh through
+``set_k_points``. Use ``time_reversal=False`` and an orthorhombic Frame.
+``calc_forces(frame)`` gives fixed-cell forces in eV/Å for integer filling.
+
 For isolated HF-3c energies, ``HF3c().calc_energy(frame)`` returns the
 HF/MINIX, D3(BJ), geometric counterpoise and short-range basis contributions
 in Hartree. Supply ``occupations=(n_alpha, n_beta)`` for unrestricted HF.
