@@ -24,7 +24,9 @@
 #include <vector>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/potentials/internal/pim.h"
 
 namespace ATV::cpu
@@ -32,12 +34,14 @@ namespace ATV::cpu
 
 /// @brief Bulk PIM self-consistent induced-dipole Potential.
 ///
-/// Many-body (SCC) — inherits `Potential`, not `Pair`. O(N²) all-pairs
-/// foothold (NeighborConsumer withdrawn); production neighbor-list path
-/// deferred.
-class PimInducedDipole : public Potential
+/// Many-body (SCC) — inherits `Potential`, not `Pair`. Walks the full rows of
+/// the mounted `NeighborList`; two atoms couple through their nearest image.
+class PimInducedDipole : public Potential, public NeighborConsumer
 {
   public:
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param cutoff Real-space multipole cutoff [Å] (must be > 0).
     /// @param alpha_by_type Isotropic polarizability [Å³] per atom type index
@@ -112,6 +116,13 @@ class PimInducedDipole : public Potential
     int last_pol_iters_ = 0;
     bool last_pol_converged_ = false;
     std::vector<double> alpha_, inv_root_, e_perm_, next_mu_, last_mu_;
+    /// Damped 1/r³ and 1/r⁵ of one pair [1/Å³, 1/Å⁵].
+    struct Tensor
+    {
+        double f3, f5;
+    };
+    std::vector<Tensor> tensor_;
+    PairList nearest_; ///< Nearest images only, in a cell not wider than twice the cutoff.
 };
 
 } // namespace ATV::cpu

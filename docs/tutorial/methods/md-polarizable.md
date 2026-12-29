@@ -134,11 +134,10 @@ form from `tt_b`), and it is always Ewald-periodic (no truncated-Coulomb mode).
 MetalWalls-comparable configurations therefore use no damping
 (`set_damping(std::nullopt)`) and an isolated-limit extrapolation.
 
-**Cost per SCC iteration.** The CPU solver scans all atom pairs, so the
-work grows as \(O(N^2)\) even with a cutoff. The CUDA solver visits the
-cluster pairs in the neighbor list. At fixed density and cutoff, the
-average number of neighboring clusters stays bounded, so the expected
-work grows as \(O(N)\).
+**Cost per SCC iteration.** Both solvers visit the pairs of the mounted
+neighbor list and refuse to run without one: the CPU solver atom pairs, the
+CUDA solver cluster pairs. At fixed density and cutoff the number of
+neighbors stays bounded, so the work grows as \(O(N)\).
 
 **Shared PIM limitations.** Bulk only (no electrode charge solve or joint
 dipole⊕electrode coupling, E5 `dipole-electrode-joint`);
@@ -216,6 +215,7 @@ pim.set_max_iter(200);
 // Thole damping with a = 0.39 is the default; set_damping(0.39, b) adds Tang–Toennies.
 
 cpu::Evaluate eval;
+eval.set_neighbor(cpu::NeighborList<>{20.0, 0.5});
 eval.on(evaluate::Phase::evaluate).add_ref(pim);
 eval.build();
 eval.run(frame);
@@ -279,7 +279,7 @@ disordered rocksalt PIM single point with the same species (q = ±1,
 | | wall | iterations |
 | --- | --- | --- |
 | MetalWalls c8ad175d (`Melt dipoles computation` timer) | 8.0124e-02 s | 17 (preconditioned CG, Ewald) |
-| Atomiverse `PimInducedDipole` launch | 6.17e-02 s | 35 (Jacobi, cutoff O(N²)) |
+| Atomiverse `PimInducedDipole` launch | 6.17e-02 s | 35 (Jacobi, cutoff; measured when it still scanned all pairs) |
 
 `ratio_atv_over_mw = 0.77` (gate ≤ 10). Not an equal-accuracy benchmark: the
 two E_pol differ by 3.0 % because Atomiverse truncates at 11 Å with no
@@ -338,6 +338,7 @@ cpu::PimInducedDipole pim(/*cutoff [Å]=*/4.0,
 pim.set_convergence(1e-13);  // [e·Å]
 pim.set_max_iter(1000);
 cpu::Evaluate eval;
+eval.set_neighbor(cpu::NeighborList<>{4.0, 0.3});
 eval.on(evaluate::Phase::evaluate).add_ref(pim);
 eval.build();
 eval.run(f);
@@ -428,7 +429,7 @@ ktol 1e-7, CG dipoles 1e-7), `mpirun -n 1` vs ATV single rank,
 
 The ratio flatters ATV: MetalWalls does a full Ewald sum over charges,
 charge–dipole and dipole–dipole plus a CG dipole solve, ATV a 4.0 Å-truncated
-\(O(N^2)\) Jacobi SCC plus LJ + coul/cut. A throughput datapoint, not a
+Jacobi SCC (then over all pairs) plus LJ + coul/cut. A throughput datapoint, not a
 like-for-like kernel benchmark. Runtime ≪ 60 s.
 
 ### Limitations
@@ -505,6 +506,7 @@ xl.solver().set_max_iter(200);
 
 cpu::md::MD sim;
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});
+sim.set_neighbor(cpu::NeighborList<>{10.0, 0.5});
 sim.set_evaluator_ref(xl);             // permanent q–q Coulomb added separately
 sim.build();
 sim.run(frame, 150);

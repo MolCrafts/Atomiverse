@@ -9,6 +9,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/nearest_pairs.h"
 #include "atomiverse/potentials/internal/pim.h"
 
 namespace ATV::cpu
@@ -47,9 +48,6 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
         return;
     }
 
-    const StorageReal* x = f.span(kAtom_x);
-    const StorageReal* y = f.span(kAtom_y);
-    const StorageReal* z = f.span(kAtom_z);
     const auto* charge = std::as_const(f).span(kAtom_charge).data();
     const auto* type = f.span(kAtom_type).data();
     AccReal* fx = f.span(kAtom_fx);
@@ -62,6 +60,8 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
         throw std::runtime_error("PimInducedDipole: rebuild after growing the "
                                  "Frame beyond the SCC workspace");
     }
+    // Full rows let each thread write its own atoms only.
+    NearestPairs pairs(ctx, NeighborListMode::Full, cutoff_, "PimInducedDipole");
     // A factor of zero turns either damping off in the kernel.
     const double thole_a = thole_a_.value_or(0);
     const double tt_b = tt_b_.value_or(0);
@@ -85,35 +85,38 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
         return;
     }
 
+    pairs.keep_nearest(nearest_);
     const double rc2 = cutoff_ * cutoff_;
+    const auto outside = [rc2](double r2) { return r2 >= rc2 || !(r2 > 0.0); };
     const double k = ctx.runtime.units.coulomb_constant();
 
     // Permanent field E^perm [e/Å²] (Gaussian electrostatics, damped).
+    // The dipole tensor of each pair is kept: the SCC walks the same pairs at
+    // the same positions in every iteration.
     std::fill_n(e_perm_.begin(), 3 * count, 0.0);
+    tensor_.resize(pairs.list().neighbors.size());
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i)
     {
         if (alpha_[i] == 0)
             continue;
         double* field = e_perm_.data() + 3 * std::ptrdiff_t{i};
-        for (int j = 0; j < n; ++j)
-        {
-            if (i == j)
-                continue;
-            double dx = x[i] - x[j];
-            double dy = y[i] - y[j];
-            double dz = z[i] - z[j];
-            f.box.min_image(dx, dy, dz);
-            const double r2 = dx * dx + dy * dy + dz * dz;
-            if (r2 >= rc2 || !(r2 > 0.0))
-                continue;
+        auto* tensor = tensor_.data() + pairs.list().firstneigh[i];
+        pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
+            if (outside(r2))
+                return;
             const double r = std::sqrt(r2);
             const auto d = pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
             const double fac = d.l3 * d.f3 * charge[j] / (r2 * r);
             field[0] += fac * dx;
             field[1] += fac * dy;
             field[2] += fac * dz;
-        }
+            if (alpha_[j] > 0.0)
+            {
+                const double r3 = r2 * r;
+                *tensor++ = {d.l3 * d.f3 / r3, d.l5 * d.f5 / (r3 * r2)};
+            }
+        });
     }
 
     // SCC: μ = α (E^perm + T·μ) — warm-started from guess_ when supplied
@@ -143,32 +146,17 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
             if (!(ai > 0.0))
                 continue;
             double* next = next_mu_.data() + 3 * std::ptrdiff_t{i};
-            for (int j = 0; j < n; ++j)
-            {
-                if (i == j)
-                    continue;
-                const double aj = alpha_[j];
-                if (!(aj > 0.0))
-                    continue;
-                double dx = x[i] - x[j];
-                double dy = y[i] - y[j];
-                double dz = z[i] - z[j];
-                f.box.min_image(dx, dy, dz);
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 >= rc2 || !(r2 > 0.0))
-                    continue;
-                const double r = std::sqrt(r2);
-                const double r3 = r2 * r;
-                const double r5 = r3 * r2;
-                const auto d = pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
-                const double f3 = d.l3 * d.f3 / r3;
-                const double f5 = d.l5 * d.f5 / r5;
+            const auto* tensor = tensor_.data() + pairs.list().firstneigh[i];
+            pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
+                if (!(alpha_[j] > 0.0) || outside(r2))
+                    return;
+                const auto [f3, f5] = *tensor++;
                 const double* muj = last_mu_.data() + 3 * std::ptrdiff_t{j};
                 const double mdotr = muj[0] * dx + muj[1] * dy + muj[2] * dz;
                 next[0] += 3.0 * f5 * mdotr * dx - f3 * muj[0];
                 next[1] += 3.0 * f5 * mdotr * dy - f3 * muj[1];
                 next[2] += 3.0 * f5 * mdotr * dz - f3 * muj[2];
-            }
+            });
         }
 
         double dmax = 0.0;
@@ -241,22 +229,11 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
         double fiy = 0;
         double fiz = 0;
 
-        for (int j = 0; j < n; ++j)
-        {
-            if (i == j)
-                continue;
+        pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
+            if ((alpha_[i] == 0 && alpha_[j] == 0) || outside(r2))
+                return;
             const double qj = charge[j];
-            if (alpha_[i] == 0 && alpha_[j] == 0)
-                continue;
             const double* muj = last_mu_.data() + 3 * std::ptrdiff_t{j};
-
-            double dx = x[i] - x[j];
-            double dy = y[i] - y[j];
-            double dz = z[i] - z[j];
-            f.box.min_image(dx, dy, dz);
-            const double r2 = dx * dx + dy * dy + dz * dz;
-            if (r2 >= rc2 || !(r2 > 0.0))
-                continue;
             const double r = std::sqrt(r2);
             const auto d = pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
             const double u = mui[0] * dx + mui[1] * dy + mui[2] * dz;
@@ -279,7 +256,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
             v_xy += 0.5 * dx * fpy;
             v_xz += 0.5 * dx * fpz;
             v_yz += 0.5 * dy * fpz;
-        }
+        });
 
         // Convert Gaussian force (e²/Å²) → eV/Å
         if (ctx.forces_requested)
