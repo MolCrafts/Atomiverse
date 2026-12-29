@@ -175,10 +175,9 @@ KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
       field_brick_(std::move(other.field_brick_)),
       // The serial FFT plans are bound to these two buffers; a vector move
       // keeps the storage they point at.
-      dens_full_(std::move(other.dens_full_)), field_full_(std::move(other.field_full_)), work_(std::move(other.work_)),
-      density_(std::move(other.density_)), green_(std::move(other.green_)), ik_coef_(std::move(other.ik_coef_)),
-      virial_coef_(std::move(other.virial_coef_)), plan_fwd_(other.plan_fwd_), plan_bwd_(other.plan_bwd_),
-      mpi_fft_ready_(other.mpi_fft_ready_),
+      field_full_(std::move(other.field_full_)), work_(std::move(other.work_)), green_(std::move(other.green_)),
+      ik_coef_(std::move(other.ik_coef_)), virial_coef_(std::move(other.virial_coef_)), plan_fwd_(other.plan_fwd_),
+      plan_bwd_(other.plan_bwd_), mpi_fft_ready_(other.mpi_fft_ready_),
 #ifdef ATV_HAS_MPI
       fft_(std::move(other.fft_)),
 #endif
@@ -381,15 +380,13 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
             K_[d] = next_K[d];
         const int ntot = K_[0] * K_[1] * K_[2];
         const int ncomplex = K_[0] * K_[1] * (K_[2] / 2 + 1);
-        dens_full_.assign(static_cast<std::size_t>(ntot), 0.0);
         field_full_.assign(3 * static_cast<std::size_t>(ntot), 0.0);
-        work_.assign(static_cast<std::size_t>(ncomplex), std::complex<double>(0, 0));
-        density_.assign(static_cast<std::size_t>(ncomplex), std::complex<double>(0, 0));
+        work_.assign(3 * static_cast<std::size_t>(ncomplex), std::complex<double>(0, 0));
         green_.assign(static_cast<std::size_t>(ncomplex), 0.0);
         ik_coef_.assign(3 * static_cast<std::size_t>(ncomplex), 0.0);
         virial_coef_.assign(6 * static_cast<std::size_t>(ncomplex), 0.0);
 
-        // Serial plans bind to dens_full_ / work_ (reused every step). Plans
+        // Serial plans bind to field_full_ / work_ (reused every step). Plans
         // are estimated: a measured plan is picked by timing, so two processes
         // could run different FFT algorithms and round differently; a
         // minimization then followed a different path from identical input.
@@ -397,10 +394,10 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
         {
             std::scoped_lock planner(device::fft_planner_mutex());
             device::ensure_fft_threads(std::int64_t{K_[0]} * K_[1] * K_[2]);
-            plan_fwd_ = fftw_plan_dft_r2c_3d(K_[0], K_[1], K_[2], dens_full_.data(),
+            plan_fwd_ = fftw_plan_dft_r2c_3d(K_[0], K_[1], K_[2], field_full_.data(),
                                              reinterpret_cast<fftw_complex*>(work_.data()), FFTW_ESTIMATE);
-            plan_bwd_ = fftw_plan_dft_c2r_3d(K_[0], K_[1], K_[2], reinterpret_cast<fftw_complex*>(work_.data()),
-                                             dens_full_.data(), FFTW_ESTIMATE);
+            plan_bwd_ = fftw_plan_many_dft_c2r(3, K_, 3, reinterpret_cast<fftw_complex*>(work_.data()), nullptr, 1,
+                                               ncomplex, field_full_.data(), nullptr, 1, ntot, FFTW_ESTIMATE);
         }
         if (!plan_fwd_ || !plan_bwd_)
         {
@@ -744,13 +741,13 @@ void KSpacePPPM::spread_full_mesh_(const StorageReal* q, int n_sites)
     const int K1 = K_[1];
     const int K2 = K_[2];
     const int n = order_;
-    std::ranges::fill(dens_full_, 0.0);
+    std::fill_n(field_full_.begin(), field_full_.size() / 3, 0.0);
     // Charge spreading on the periodic full mesh: θ[a] lands on grid
     // point base + a (base = nx + nlower), folded into [0, K).
     // Threads own disjoint slabs of x planes and each walks every
     // atom, so every grid point still sums its atoms in index order
     // (bitwise the serial result) with no private grids.
-    double* __restrict dens = dens_full_.data();
+    double* __restrict dens = field_full_.data();
 #pragma omp parallel
     {
         int tid = 0;
@@ -803,9 +800,6 @@ double KSpacePPPM::solve_full_mesh_(const LaunchContext& ctx, double vol, double
         static_cast<std::size_t>(K0) * static_cast<std::size_t>(K1) * static_cast<std::size_t>(n2);
     double energy = 0;
     const int m2_nyquist = (K2 % 2 == 0) ? (K2 / 2) : -1;
-    const double inv_vol = 1.0 / vol;
-    // ρ̂/V; the ik field of axis a is i·ik_a·ρ̂/V (pppm_half_mode).
-    std::complex<double>* __restrict density = density_.data();
     const bool do_virial = ctx.stress_requested;
     const double* __restrict vcoef = virial_coef_.data();
     // Energy and virial: a fixed partition of the (m0, m1) rows into
@@ -836,7 +830,6 @@ double KSpacePPPM::solve_full_mesh_(const LaunchContext& ctx, double vol, double
                 const auto u = m2 + static_cast<std::size_t>(n2) * (m1 + static_cast<std::size_t>(K1) * m0);
                 const double G = green_[u];
                 const auto w = work_[u];
-                density[u] = w * inv_vol;
                 if (G == 0.0)
                     continue;
                 const double q2 = w.real() * w.real() + w.imag() * w.imag();
@@ -869,22 +862,26 @@ double KSpacePPPM::solve_full_mesh_(const LaunchContext& ctx, double vol, double
         for (int d = 0; d < 6; ++d)
             stress[d] += part[c][1 + d];
     }
-    // As in the brick arms: three backward transforms into the three
-    // field grids, then one interpolation pass for all three.
+    // Each mode owns all three i·ik_a·ρ̂/V values. Read ρ̂ once before
+    // overwriting it with the x component, then invert directly into the
+    // three field grids, avoiding a full-grid copy per axis.
     if (ctx.forces_requested)
     {
-        const std::size_t ntot = dens_full_.size();
+        const double inv_vol = 1.0 / vol;
         const auto nh = static_cast<std::ptrdiff_t>(nhalf);
         std::complex<double>* __restrict wk = work_.data();
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            const double* ik = &ik_coef_[axis * nhalf];
+        const double* __restrict ik = ik_coef_.data();
 #pragma omp parallel for schedule(static) num_threads(mode_team) if (mode_team > 1)
-            for (std::ptrdiff_t u = 0; u < nh; ++u)
-                wk[u] = {-ik[u] * density[u].imag(), ik[u] * density[u].real()};
-            fftw_execute(static_cast<fftw_plan>(plan_bwd_));
-            std::ranges::copy(dens_full_, field_full_.begin() + static_cast<std::ptrdiff_t>(axis * ntot));
+        for (std::ptrdiff_t u = 0; u < nh; ++u)
+        {
+            const auto rho = wk[u] * inv_vol;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const auto index = axis * nh + u;
+                wk[index] = {-ik[index] * rho.imag(), ik[index] * rho.real()};
+            }
         }
+        fftw_execute(static_cast<fftw_plan>(plan_bwd_));
     }
     return energy;
 }
@@ -896,7 +893,7 @@ void KSpacePPPM::interpolate_full_mesh_(const StorageReal* q, int n_sites, doubl
     const int K1 = K_[1];
     const int K2 = K_[2];
     const int n = order_;
-    const std::size_t ntot = dens_full_.size();
+    const std::size_t ntot = field_full_.size() / 3;
     const double* __restrict ex = field_full_.data();
     const double* __restrict ey = ex + ntot;
     const double* __restrict ez = ey + ntot;
@@ -1083,7 +1080,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
 
     if (!use_brick_mpi)
     {
-        // ── dens_full path (serial, or multi-rank via Allreduce) ───────
+        // ── full-mesh path (serial, or multi-rank via Allreduce) ───────
         {
             ATV_PROFILE_SCOPE(ctx, "pppm/spread");
             spread_full_mesh_(q, n_sites);
@@ -1095,8 +1092,8 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
             // the cost of agreeing the spread density across ranks, which is
             // the quantity the three-arm comparison is about.
             ATV_PROFILE_SCOPE(ctx, "pppm/halo");
-            MPI_Allreduce(MPI_IN_PLACE, dens_full_.data(), static_cast<int>(dens_full_.size()), MPI_DOUBLE, MPI_SUM,
-                          dd->cart_comm);
+            MPI_Allreduce(MPI_IN_PLACE, field_full_.data(), static_cast<int>(field_full_.size() / 3), MPI_DOUBLE,
+                          MPI_SUM, dd->cart_comm);
         }
 #endif
         // Every rank runs the same forward FFT and G(k) on the Allreduced
@@ -1423,10 +1420,8 @@ void KSpacePPPM::release_storage() noexcept
     std::vector<double>().swap(owned_);
     std::vector<double>().swap(brick_);
     std::vector<double>().swap(field_brick_);
-    std::vector<double>().swap(dens_full_);
     std::vector<double>().swap(field_full_);
     std::vector<std::complex<double>>().swap(work_);
-    std::vector<std::complex<double>>().swap(density_);
     std::vector<std::complex<double>>().swap(spectrum_);
     std::vector<double>().swap(green_);
     std::vector<double>().swap(ik_coef_);
@@ -1459,11 +1454,11 @@ void KSpacePPPM::destroy(const DestroyContext& /*ctx*/) { release_storage(); }
 
 std::size_t KSpacePPPM::memory_bytes() const
 {
-    std::size_t b = (brick_.capacity() + field_brick_.capacity() + dens_full_.capacity() + field_full_.capacity() +
-                     green_.capacity() + ik_coef_.capacity() + virial_coef_.capacity() + theta_.capacity() +
-                     grid_send_.capacity() + grid_recv_.capacity() + grid_self_.capacity()) *
+    std::size_t b = (brick_.capacity() + field_brick_.capacity() + field_full_.capacity() + green_.capacity() +
+                     ik_coef_.capacity() + virial_coef_.capacity() + theta_.capacity() + grid_send_.capacity() +
+                     grid_recv_.capacity() + grid_self_.capacity()) *
                         sizeof(double) +
-                    (work_.capacity() + density_.capacity() + spectrum_.capacity()) * sizeof(std::complex<double>) +
+                    (work_.capacity() + spectrum_.capacity()) * sizeof(std::complex<double>) +
                     (base_.capacity() + stencil_min_.capacity()) * sizeof(int);
     b += rows_.capacity() * sizeof(LocalInt);
     b += owned_.capacity() * sizeof(double);
