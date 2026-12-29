@@ -1,5 +1,8 @@
 // atv_perf run --case md.three-body-table-cpu --threads 1 --artifacts snapshots
 // Seed 20261029, 37³ atoms, 100 untimed 5 fs steps, types by tag parity.
+// AMD EPYC 9655, 50,653 atoms, one thread, best of five alternating calls.
+// Native 0.159980 s, Python Evaluate.run 0.167410 s, LAMMPS 22 Jul 2025
+// threebody/table linear 16, neighbor 0.3 bin, run 0 pre yes post no 0.283979 s.
 #include <cmath>
 #include <map>
 
