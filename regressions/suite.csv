@@ -14,6 +14,9 @@ md.multiple-steps,molecular-dynamics/rrespa-lammps-run_style-respa
 md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
 md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
+minimizer.fletcher-reeves,optimization/fletcher-reeves-cg
+minimizer.lbfgs,optimization/l-bfgs
+minimizer.polak-ribiere,optimization/polak-ribière-cg
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut

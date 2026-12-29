@@ -102,6 +102,19 @@ def classical(cutoff: float | None, *terms: Callable[[], object]):
     return solve
 
 
+def minimize(optimizer: Callable[[], object]):
+    """Two steps on the open harmonic chain keep the final forces nonzero."""
+
+    def solve(frame, want):
+        driver = atv.minimizer.Minimize(device="cpu", units="metal")
+        driver.set_optimizer(optimizer())
+        driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 15.0], [0.0, 1.53]))
+        result = driver.run(frame, 2)
+        assert result.iterations == 2 and not result.converged and "failed" not in result.stop_reason
+
+    return solve
+
+
 def evaluator(make: Callable[[], object]):
     """A method with its own ``calc_energy``, ``calc_forces`` and ``calc_stress``."""
 
@@ -284,6 +297,11 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 
 # fmt: off
 METHODS = [
+    # Finite optimization maps preserve independent copies. The final forces
+    # differentiate the final geometry, not the input to the map.
+    Method("fletcher-reeves", chain, minimize(lambda: atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves, line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
+    Method("lbfgs", chain, minimize(lambda: atv.minimizer.LBFGS(line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
+    Method("polak-ribiere", chain, minimize(lambda: atv.minimizer.CG(c2=0.25)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
