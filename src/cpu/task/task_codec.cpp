@@ -334,6 +334,8 @@ Params read_constraint(Reader& r, Extra... extra)
 void write(Writer& w, const ZeroMomentumParams& p) { w.i32(p.every); }
 void write(Writer& w, const KSpacePppmParams& p)
 {
+    if (p.staggered)
+        throw std::invalid_argument("Staggered PPPM requires local execution and cannot be serialized");
     w.f64(p.alpha);
     w.f64(p.grid_spacing);
     w.i32(p.order);

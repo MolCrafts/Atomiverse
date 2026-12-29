@@ -57,8 +57,12 @@ boundary between them falls:
     The same split with Hockney–Eastwood PPPM and ik
     differentiation. The mesh Green's function is the alias-sum
     G(k), the energy scale is ``coulomb / (2V)``, and the force is the
-    Cartesian field ``i·k·V`` gathered with the spreading weights. It is
-    not the Essmann solver and it is not carried by the MPI task wire.
+    Cartesian field gathered with the spreading weights. The task wire
+    carries ordinary PPPM. For local periodic orthorhombic point charges,
+    ``staggered=True`` averages two grids displaced by half a step on all
+    three axes (orders 3–7). The neutralizing background contributes to
+    energy only in this mode. Choose alpha and mesh or spacing explicitly.
+    The accuracy estimator selects ordinary PPPM.
 
 Neither half is a Hamiltonian on its own. The driver enforces exactly one
 matched real/reciprocal pair at ``build()``, so installing one without the
@@ -138,7 +142,7 @@ if has_domain("kspace"):
     KSpacePME = _cpp.KSpacePME
     #: ik PPPM reciprocal half —
     #: ``cpu::KSpacePPPM(alpha [1/Å], grid_spacing [Å] = 1.0, order = 6,
-    #: mesh = None)``; ``KSpacePPPM.from_accuracy(frame, accuracy, cutoff,
+    #: mesh = None, staggered = False)``; ``KSpacePPPM.from_accuracy(frame, accuracy, cutoff,
     #: order=6, alpha=None, mesh=None, units=None)`` chooses alpha and mesh for
     #: a relative accuracy, from this frame's cell and charges (``units`` is
     #: the run's unit style, default :func:`atomiverse.units.units_style`).

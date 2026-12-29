@@ -29,7 +29,7 @@ component.integrator.velocity-verlet,molecular-dynamics/velocity-verlet,LAMMPS,
 component.kspace.ewald,force-fields/direct-ewald-pme-spme,LAMMPS,
 component.kspace.fmm,force-fields/periodic-fmm-as-md-kspace,LAMMPS,
 component.kspace.pme,force-fields/direct-ewald-pme-spme,LAMMPS,
-component.kspace.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,
+component.kspace.pppm,force-fields/staggered-pppm-ik,LAMMPS,--variant staggered --size 36 --threads 1
 component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,
 component.optimizer.steepest-descent,optimization/steepest-descent,OpenMM,
 component.pair.coul-dsf,force-fields/damped-shifted-force-coulomb,LAMMPS,

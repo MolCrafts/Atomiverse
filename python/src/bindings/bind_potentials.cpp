@@ -1100,13 +1100,15 @@ void bind_potentials(nb::module_& m)
                                             "the ik Green's function G(k) (alias sum, not the Essmann Euler "
                                             "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
                                             "q times the Cartesian field i*k*V gathered with the spreading "
-                                            "weights. Install it with CoulLong at the SAME alpha. It is not "
-                                            "carried by the MPI task wire.\n\n"
+                                            "weights. Install it with CoulLong at the SAME alpha. Only ordinary "
+                                            "PPPM is carried by the MPI task wire.\n\n"
                                             "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
         .def(
             "__init__",
             [](cpu::task::KSpacePppmParams* p, double alpha, double grid_spacing, int order,
-               std::optional<std::array<int, 3>> mesh) {
+               std::optional<std::array<int, 3>> mesh, bool staggered) {
+                if (staggered && (order < 3 || order > 7))
+                    throw nb::value_error("Staggered PPPM: order must be in [3, 7]");
                 if (mesh)
                 {
                     for (int v : *mesh)
@@ -1115,18 +1117,21 @@ void bind_potentials(nb::module_& m)
                             throw nb::value_error("KSpacePPPM: every mesh entry must be > 0");
                     }
                 }
-                new (p)
-                    cpu::task::KSpacePppmParams{alpha, grid_spacing, order, mesh.value_or(std::array<int, 3>{0, 0, 0})};
+                new (p) cpu::task::KSpacePppmParams{alpha, grid_spacing, order,
+                                                    mesh.value_or(std::array<int, 3>{0, 0, 0}), staggered};
             },
             nb::arg("alpha"), nb::arg("grid_spacing") = static_cast<double>(1), nb::arg("order") = 6,
-            nb::arg("mesh") = nb::none(),
+            nb::arg("mesh") = nb::none(), nb::arg("staggered") = false,
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha.\n\n"
             "  grid_spacing  target mesh spacing [length] (default 1.0). "
             "Rounded to sizes whose factors are 2, 3 and 5.\n"
             "  order         B-spline order [count, 3..12; default 6].\n"
             "  mesh          explicit (K0, K1, K2) grid points; overrides "
-            "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.")
+            "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.\n"
+            "  staggered     average two grids offset by half a step on all axes "
+            "(local periodic orthorhombic point charges, orders 3..7). "
+            "The background enters the energy only.")
         .def_static(
             "from_accuracy",
             [](nb::handle frame_obj, double accuracy, double cutoff, int order, std::optional<double> alpha,
@@ -1181,6 +1186,7 @@ void bind_potentials(nb::module_& m)
         .def_ro("alpha", &cpu::task::KSpacePppmParams::alpha, "Ewald alpha [1/length].")
         .def_ro("grid_spacing", &cpu::task::KSpacePppmParams::grid_spacing,
                 "Target mesh spacing [length] (unused when mesh is set).")
+        .def_ro("staggered", &cpu::task::KSpacePppmParams::staggered, "Average two interlaced grids.")
         .def_ro("order", &cpu::task::KSpacePppmParams::order, "Charge-assignment order.")
         .def_prop_ro(
             "mesh",

@@ -151,7 +151,7 @@ inline PppmMeshArm pppm_select_mesh_arm(int planes_k0, int nprocs, int fft_ranks
 
 /// @brief Brick-decomposed particle–mesh kspace (Hockney–Eastwood ik PPPM).
 ///
-/// Same parameters, defaults and mesh rule as `cuda::KSpacePPPM`.
+/// Staggering averages two independent meshes separated by half a grid step on all three axes.
 class KSpacePPPM : public cpu::KSpace
 {
   public:
@@ -171,21 +171,23 @@ class KSpacePPPM : public cpu::KSpace
     /// @param fft_ranks Ranks that hold FFT pencils (rank count); unset,
     ///        every rank. Ignored on the replicated arm and when
     ///        `ATV_PPPM_BRICK=1` forces the world arm.
+    /// @param staggered Average two ik grids for local periodic orthorhombic point charges (orders 3–7).
     /// @throws std::invalid_argument at construction on a non-positive alpha
     ///         or grid_spacing, an order outside [3, 12], or fft_ranks
     ///         below 1; and at the first multi-rank reciprocal solve when
     ///         fft_ranks exceeds the rank count.
     explicit KSpacePPPM(double alpha, double grid_spacing = 1.0, int order = 6,
-                        std::optional<int> fft_ranks = std::nullopt);
+                        std::optional<int> fft_ranks = std::nullopt, bool staggered = false);
     /// @brief Construct on an explicit mesh.
     /// @param alpha Ewald α (Å⁻¹), > 0.
     /// @param mesh Grid points per axis (count), each > 0; raised to sizes with
     ///        factors 2, 3 and 5 and to at least order + 1, as the spacing rule
     ///        does. The mesh does not follow the cell.
-    /// @param order, fft_ranks As for the spacing constructor.
+    /// @param order, fft_ranks, staggered As for the spacing constructor.
     /// @throws std::invalid_argument as the spacing constructor, and on a
     ///         non-positive mesh entry.
-    KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6, std::optional<int> fft_ranks = std::nullopt);
+    KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6, std::optional<int> fft_ranks = std::nullopt,
+               bool staggered = false);
     /// @brief Assign and gather charges at implicit TIP4P sites.
     /// @param pair Real evaluator supplying geometry and inverse splitting length by value.
     /// @param mesh Periodic grid dimensions in points.
@@ -212,6 +214,10 @@ class KSpacePPPM : public cpu::KSpace
         const auto r = longrange::pppm_from_accuracy(req);
         return KSpacePPPM(r.alpha, {r.mesh[0], r.mesh[1], r.mesh[2]}, r.order, fft_ranks);
     }
+
+    /// @brief Whether two interlaced grids are used.
+    /// @return True for staggered ik differentiation.
+    [[nodiscard]] bool staggered() const noexcept { return staggered_; }
 
     /// @brief Mesh of the last grid setup; zero before build().
     /// @return {K0, K1, K2} (grid points).
@@ -295,7 +301,8 @@ class KSpacePPPM : public cpu::KSpace
     void partition_for_decomposition_(const int (&coords)[3], const int (&dims)[3], double skin, const Mat3& inv_cell);
     /// @brief Stencil start and θ of every owned atom (centred stencil).
     void fill_stencils_(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n_local,
-                        const Mat3& inv_cell);
+                        const Mat3& inv_cell, double offset);
+    void stagger_modes_();
     /// @brief Image-map every atom's stencil into the contiguous brick.
     /// @return Empty, or the error for an atom that drifted beyond the ghost
     ///         range; the caller agrees on it across ranks before throwing.
@@ -330,6 +337,7 @@ class KSpacePPPM : public cpu::KSpace
     double alpha_;
     double spacing_;
     int order_;
+    bool staggered_;
     std::optional<int> fft_ranks_requested_; ///< Unset: every rank.
     /// Explicit mesh; zeros = derive from spacing_.
     int fixed_K_[3] = {0, 0, 0};

@@ -568,3 +568,11 @@ TEST(TaskCodec, UnpackResultRejectsTruncation)
     const auto bytes = pack_result(result);
     EXPECT_THROW((void)unpack_result(bytes.data(), bytes.size() - 1), std::runtime_error);
 }
+
+TEST(TaskCodec, PackRejectsStaggeredPppmWithoutChangingOrdinaryWire)
+{
+    const KSpacePppmParams mesh{0.32, 2.0, 5, {16, 18, 20}, true};
+    EXPECT_NE(mesh, (KSpacePppmParams{0.32, 2.0, 5, {16, 18, 20}}));
+    const TaskSpec spec(MDTask{{MDComponentEntry{mesh, std::nullopt}}, 1});
+    EXPECT_THROW(pack(spec), std::invalid_argument);
+}

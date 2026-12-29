@@ -212,7 +212,25 @@ ATV_COMPONENT("optimizer.steepest-descent", kCrystal, backend::minimizer::Steepe
 // Long-range Coulomb terms
 ATV_COMPONENT("kspace.ewald", kIonic, backend::KSpaceEwald{::atv_perf::component::kSplitting, 1e-4});
 ATV_COMPONENT("kspace.pme", kNoGradientIonic, backend::KSpacePME{::atv_perf::component::kSplitting, 0.8, 6});
-ATV_COMPONENT("kspace.pppm", kNoGradientIonic, backend::KSpacePPPM{::atv_perf::component::kSplitting, 0.8, 5});
+ATV_PERF_CASE(s, {"component.kspace.pppm-cpu",
+                  atv_perf::Backend::cpu,
+                  atv_perf::Scope::kernel,
+                  "ik PPPM on an ionic crystal",
+                  {"default", "staggered"}})
+{
+    using namespace atv_perf::component;
+    constexpr Workload ions{[](int side) {
+                                auto frame = crystal(side);
+                                auto charges = values(frame, kAtom_charge);
+                                for (int i = 0; i < frame.nlocal(); ++i)
+                                    charges[i] = i % 2 ? -1 : 1;
+                                return frame;
+                            },
+                            36, 10, 1e-5, false};
+    const bool staggered = s.variant() == "staggered";
+    const auto solver = [staggered] { return cpu::KSpacePPPM{kSplitting, 0.8, 5, std::nullopt, staggered}; };
+    measure<Cpu>(s, staggered ? ions : kNoGradientIonic, solver, solver);
+}
 ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 #endif
 

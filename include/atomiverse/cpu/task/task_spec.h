@@ -595,17 +595,20 @@ struct KSpacePppmParams
     /// `grid_spacing`.
     std::array<int, 3> mesh{0, 0, 0};
 
+    bool staggered = false; ///< Local point charges only, absent from the task wire.
+
     template <typename Solver>
     [[nodiscard]] Solver component() const
     {
         if (mesh[0] > 0)
-            return Solver{alpha, mesh, order};
-        return Solver{alpha, grid_spacing, order};
+            return Solver{alpha, mesh, order, std::nullopt, staggered};
+        return Solver{alpha, grid_spacing, order, std::nullopt, staggered};
     }
 };
 inline bool operator==(const KSpacePppmParams& a, const KSpacePppmParams& b)
 {
-    return a.alpha == b.alpha && a.grid_spacing == b.grid_spacing && a.order == b.order && a.mesh == b.mesh;
+    return a.alpha == b.alpha && a.grid_spacing == b.grid_spacing && a.order == b.order && a.mesh == b.mesh &&
+           a.staggered == b.staggered;
 }
 
 /// @brief Constructor parameters of `cpu::KSpaceEwald(alpha, accuracy)` —
