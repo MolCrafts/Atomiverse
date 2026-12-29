@@ -1513,6 +1513,82 @@ RealMatrix UnrestrictedCasida::transition_dipoles(const TDHFPack::Roots& roots, 
 namespace
 {
 
+// Integer occupations give rho_s = sum_i phi_si^2. Reuse the occupied
+// projections needed for transitions, including a fully occupied spin.
+void occupied_density(const RealMatrix& ao, const RealMatrix& co, int rows, RealMatrix& occupied, double* rho)
+{
+    const int n_basis = static_cast<int>(ao.shape()[0]);
+    const int no = static_cast<int>(co.shape()[1]);
+    constexpr int tile = XCGridBasis::kBlockSize;
+    linalg::internal::gemm('T', 'N', rows, no, n_basis, 1, ao.data(), n_basis, co.data(), n_basis, 0, occupied.data(),
+                           tile);
+    std::fill_n(rho, rows, 0.);
+    for (int i = 0; i < no; ++i)
+    {
+        for (int r = 0; r < rows; ++r)
+            rho[r] += occupied(r, i) * occupied(r, i);
+    }
+}
+
+// Each column is one transition density P[g,ia] on the active points.
+void transition_products(const RealMatrix& ao, const RealMatrix& occupied, const RealMatrix& Cv, int rows,
+                         RealMatrix& virt, RealMatrix& P)
+{
+    const int n_basis = static_cast<int>(ao.shape()[0]);
+    const int no = static_cast<int>(occupied.shape()[1]);
+    const int nv = static_cast<int>(Cv.shape()[1]);
+    constexpr int tile = XCGridBasis::kBlockSize;
+    if (!nv)
+        return;
+    linalg::internal::gemm('T', 'N', rows, nv, n_basis, 1, ao.data(), n_basis, Cv.data(), n_basis, 0, virt.data(),
+                           tile);
+    for (int i = 0; i < no; ++i)
+    {
+        for (int a = 0; a < nv; ++a)
+        {
+            for (int r = 0; r < rows; ++r)
+                P(r, i * nv + a) = occupied(r, i) * virt(r, a);
+        }
+    }
+}
+
+// P^T diag(w f_ss) P = W+^T W+ - W-^T W-. Pack by sign once
+// per tile and form only the lower triangle of each Gram matrix.
+void add_same_spin(const RealMatrix& p, double* weights, int rows, RealMatrix& weighted, RealMatrix& a, int offset)
+{
+    const int n = static_cast<int>(p.shape()[1]);
+    const int dim = static_cast<int>(a.shape()[0]);
+    constexpr int tile = XCGridBasis::kBlockSize;
+    if (!n)
+        return;
+    int order[tile];
+    int positive = 0;
+    int negative = 0;
+    for (int r = 0; r < rows; ++r)
+    {
+        const double v = weights[r];
+        if (v < 0)
+        {
+            order[negative++] = r;
+        }
+        else
+        {
+            order[rows - ++positive] = r;
+        }
+        weights[r] = std::sqrt(std::abs(v));
+    }
+    for (int j = 0; j < n; ++j)
+    {
+        for (int r = 0; r < rows; ++r)
+            weighted(r, j) = weights[order[r]] * p(order[r], j);
+    }
+    double* block = a.data() + offset;
+    if (positive)
+        linalg::internal::syrk_lower('T', n, positive, 1., weighted.data() + negative, tile, 1., block, dim);
+    if (negative)
+        linalg::internal::syrk_lower('T', n, negative, -1., weighted.data(), tile, 1., block, dim);
+}
+
 /// @brief Build spin-conserving Casida A for UKS/LSDA (pure, α_hf = 0).
 internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& det, const internal::IntegralView& pack,
                                                      const UKS& mf, int n_states, MolecularGrid& grid)
@@ -1577,19 +1653,8 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
         if (!rows)
             continue;
 
-        // Integer occupations give rho_s = sum_i phi_si^2. Reuse the occupied
-        // projections needed for transitions, including a fully occupied spin.
-        const auto density = [&](const RealMatrix& co, RealMatrix& occupied, int no, double* rho) {
-            gemm('T', 'N', rows, no, n_basis, 1, ao.data(), n_basis, co.data(), n_basis, 0, occupied.data(), tile);
-            std::fill_n(rho, rows, 0.);
-            for (int i = 0; i < no; ++i)
-            {
-                for (int r = 0; r < rows; ++r)
-                    rho[r] += occupied(r, i) * occupied(r, i);
-            }
-        };
-        density(Coa, occ_a, w.noa, rho_a);
-        density(Cob, occ_b, w.nob, rho_b);
+        occupied_density(ao, Coa, rows, occ_a, rho_a);
+        occupied_density(ao, Cob, rows, occ_b, rho_b);
         int active = 0;
         for (int r = 0; r < rows; ++r)
         {
@@ -1602,7 +1667,7 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
             bb[active] = weight * fbb;
             if (active != r)
             {
-                std::copy_n(ao.data() + r * n_basis, n_basis, ao.data() + active * n_basis);
+                std::copy_n(&ao(0, r), n_basis, &ao(0, active));
                 for (int i = 0; i < w.noa; ++i)
                     occ_a(active, i) = occ_a(r, i);
                 for (int i = 0; i < w.nob; ++i)
@@ -1614,53 +1679,11 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
         if (!rows)
             continue;
 
-        // Each column is one transition density P[g,ia] on the active points.
-        auto project = [&](const RealMatrix& occupied, const RealMatrix& Cv, int no, int nv, RealMatrix& P) {
-            if (!nv)
-                return;
-            gemm('T', 'N', rows, nv, n_basis, 1, ao.data(), n_basis, Cv.data(), n_basis, 0, virt.data(), tile);
-            for (int i = 0; i < no; ++i)
-            {
-                for (int a = 0; a < nv; ++a)
-                {
-                    for (int r = 0; r < rows; ++r)
-                        P(r, i * nv + a) = occupied(r, i) * virt(r, a);
-                }
-            }
-        };
-        project(occ_a, Cva, w.noa, w.nva, alpha);
-        project(occ_b, Cvb, w.nob, w.nvb, beta);
+        transition_products(ao, occ_a, Cva, rows, virt, alpha);
+        transition_products(ao, occ_b, Cvb, rows, virt, beta);
 
-        // P^T diag(w f_ss) P = W+^T W+ - W-^T W-. Pack by sign once
-        // per tile and form only the lower triangle of each Gram matrix.
-        const auto same_spin = [&](const RealMatrix& p, double* weights, int n, int offset) {
-            if (!n)
-                return;
-            int order[tile];
-            int positive = 0;
-            int negative = 0;
-            for (int r = 0; r < rows; ++r)
-            {
-                const double v = weights[r];
-                if (v < 0)
-                    order[negative++] = r;
-                else
-                    order[rows - ++positive] = r;
-                weights[r] = std::sqrt(std::abs(v));
-            }
-            for (int j = 0; j < n; ++j)
-            {
-                for (int r = 0; r < rows; ++r)
-                    weighted(r, j) = weights[order[r]] * p(order[r], j);
-            }
-            double* block = w.A.data() + offset;
-            if (positive)
-                linalg::internal::syrk_lower('T', n, positive, 1., weighted.data() + negative, tile, 1., block, w.nov);
-            if (negative)
-                linalg::internal::syrk_lower('T', n, negative, -1., weighted.data(), tile, 1., block, w.nov);
-        };
-        same_spin(alpha, aa, w.na, 0);
-        same_spin(beta, bb, w.nb, w.na * (w.nov + 1));
+        add_same_spin(alpha, aa, rows, weighted, w.A, 0);
+        add_same_spin(beta, bb, rows, weighted, w.A, w.na * (w.nov + 1));
         if (w.na && w.nb)
         {
             for (int j = 0; j < w.na; ++j)

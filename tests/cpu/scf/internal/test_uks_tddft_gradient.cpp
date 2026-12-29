@@ -1,5 +1,6 @@
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 #include <gtest/gtest.h>
 
@@ -45,7 +46,7 @@ TEST(LsdaSpectrum, LowestRootsNormalizesCoupledUnequalGaps)
     const double lambda = (11 - std::sqrt(33.)) / 2;
     const double omega = std::sqrt(lambda);
     EXPECT_NEAR(r.omega(0), omega, 1e-14);
-    const double ratio = (lambda - 3) / std::sqrt(2.);
+    const double ratio = (lambda - 3) / std::numbers::sqrt2;
     const double z0 = std::copysign(1 / std::hypot(1., ratio), r.X(0, 0));
     double metric = 0;
     for (int i = 0; i < 2; ++i)

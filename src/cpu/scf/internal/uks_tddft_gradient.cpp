@@ -165,7 +165,7 @@ LsdaSpectrum::LsdaSpectrum(const RealMatrix& a, const std::vector<double>& gaps,
         const int liw = 10 * dim;
         std::vector<double> work(lw);
         std::vector<int> iwork(liw);
-        std::vector<int> support(2 * count);
+        std::vector<int> support(std::size_t{2} * count);
         RealVector values = RealVector::from_shape({n});
         modes_.resize({n, static_cast<std::size_t>(count)});
         int found = 0;
