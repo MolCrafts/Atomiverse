@@ -150,32 +150,41 @@ cell periodic in x and y. The solver reconstructs physical z from the
 wrapped position and image counter. Changing the empty height has no
 effect if the physical coordinates stay fixed.
 
+### Normal electric field
+
+For a uniform field along z, pass the same field to two components.
+Call `bo.set_field` before attaching the solver so the charge response
+includes the field. Register one `FixEfield` for the applied force
+\(q_i E_z\) and work \(-E_z\sum_i q_i z_i\) on **all** sites and ions.
+The slab requires \(E_x=E_y=0\). In metal units the field is in V/Å,
+the electrode potentials are in V and the energy is in eV.
+
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
-from atomiverse.md import MD, ConstPotBO
-from atomiverse.md.integrator import VelocityVerlet
 
 frame = molpy.Frame()
-frame.meta["units_style"] = "metal"
-frame.box = molpy.Box.from_lengths_tilts([6, 7, 18], [0, 0, 0])
+frame.box = molpy.Box.from_lengths_tilts([2, 2, 20], [0, 0, 0])
 atoms = molpy.Block()
-atoms.insert("tag", np.array([1, 2, 3], dtype=np.int32))
 atoms.insert("type_id", np.array([1, 2, 3], dtype=np.uint32))
 atoms.insert("mass", np.array([197.0, 197.0, 23.0]))
-atoms.insert("charge", np.array([0.0, 0.0, 0.3]))
-atoms.insert("x", np.array([1.0, 1.0, 2.0]))
-atoms.insert("y", np.array([2.0, 2.0, 3.0]))
-atoms.insert("z", np.array([2.0, 6.0, 4.0]))
+atoms.insert("charge", np.array([0.0, 0.0, 0.125]))
+atoms.insert("x", np.ones(3))
+atoms.insert("y", np.ones(3))
+atoms.insert("z", np.array([7.0, 13.0, 10.0]))
 frame["atoms"] = atoms
+atv.units.annotate(frame, "metal")
 
-bo = ConstPotBO(eta=1.4, alpha=0.5, cutoff=10, accuracy=1e-20)
-bo.add_electrode(1, -0.35)
-bo.add_electrode(2, 0.6, 1.9)
-sim = MD(units="metal").set_integrator(VelocityVerlet(0.0001))
-sim.set_observer(bo)
+field = (0.0, 0.0, 0.125)
+bo = atv.md.ConstPotBO(eta=0.2, alpha=0.4, cutoff=9, accuracy=1e-20)
+bo.add_electrode(1, 0.0)
+bo.add_electrode(2, 0.0)
+bo.set_field(*field)
+sim = atv.md.MD(dt=0.001, units="metal").set_observer(bo)
+sim.set_evaluator(atv.md.FixEfield(*field))
 sim.run(frame, 0)
-print(frame["atoms"]["charge"], frame.meta["energy"])
+print(frame["atoms"]["charge"])  # about [-0.068947, -0.056053, 0.125] e
 print(bo.potential_offset, bo.constrained_residual)
 ```
 
@@ -184,24 +193,36 @@ Here eta and alpha are inverse Å. The real sum includes at least
 `accuracy` between zero and one controls the Gaussian tails in both sums.
 Use a complete Frame and fixed planar lengths. Moving electrode sites
 automatically refresh the matrix. This dense solver requires applied
-potentials (V) and global neutrality. Leave finite-image, partial-force,
-external-field, Thomas–Fermi, CG and predictor options disabled.
+potentials and global neutrality. Leave finite-image, partial-force,
+Thomas–Fermi, CG and predictor options disabled.
 
-The slab already supplies **all** Coulomb forces, virials and energy U,
-including ion images and self corrections. Do not attach another Coulomb
-or Ewald evaluator. To obtain the fixed-voltage energy Ω, subtract
-the sum of applied voltages times group charges in metal units, or use
-`ChargingWork` once. The one-argument constructor keeps its original
-charge-update behavior.
+The slab supplies all Coulomb forces, virials and energy, including ion
+images and self corrections. Do not attach another Coulomb or Ewald
+evaluator. The applied field contributes no virial through `FixEfield`.
+For nonzero voltages, include the separate voltage-source work
+\(-\sum_g \Psi_g Q_g\) once with `ChargingWork` or subtract the voltage
+times charge of each group from the reported energy in metal units.
 
 The gauge is the finite part of Parry’s zero mode, without a background.
-In ascending site-tag order, reshape `bo.last_matrix` to a square matrix A
-and read b from `bo.ion_potentials`. In metal units A is in eV/e² and
-AQ + b is in volts. Each site reaches its applied voltage plus
-`bo.potential_offset`. The raw `solve_residual` includes this common
-shift, while `constrained_residual` removes it. `ElastanceObserver`
-reports the spectral condition on neutral charge variations (one for
-a single site). `matrix_condition` remains the diagonal diagnostic.
+In ascending site-tag order, reshape `bo.last_matrix` to a square matrix
+\(A\) in eV/e². The ionic potentials \(b\) in `bo.ion_potentials` exclude
+the applied field. Each site satisfies
+
+\[
+(AQ)_i + b_i - \Psi_i - E_z z_i = \lambda .
+\]
+
+Here \(z_i\) is unwrapped and \(\lambda\) is `bo.potential_offset` in V.
+Translating the neutral cell by \(h\) shifts \(\lambda\) by \(-E_z h\)
+and preserves the charges, work and forces. The solver centers the heights
+on the first site before projection and restores this common shift for
+reporting. The raw `solve_residual` includes the shift, while
+`constrained_residual` removes it. At fixed total charge, the implicit
+charge response contributes \(\lambda\sum_i dQ_i=0\) to the energy
+differential. This leaves the explicit field force above.
+`ElastanceObserver` reports the spectral condition on neutral charge
+variations (one for a single site). `matrix_condition` remains the
+diagonal diagnostic.
 
 ## References of the numbers
 

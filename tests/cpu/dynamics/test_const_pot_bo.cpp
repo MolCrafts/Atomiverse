@@ -486,6 +486,19 @@ TEST(ConstPotBO, ForceRevisionTracksImageRange)
     EXPECT_NE(bo.force_revision(), twenty_five_cells);
 }
 
+TEST(ConstPotBO, ForceRevisionTracksSlabField)
+{
+    cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
+    const auto grounded = bo.force_revision();
+    bo.set_field(0, 0, 0.125);
+    const auto positive = bo.force_revision();
+    EXPECT_NE(positive, grounded);
+    bo.set_field(0, 0, 0.125);
+    EXPECT_EQ(bo.force_revision(), positive);
+    bo.set_field(0, 0, -0.125);
+    EXPECT_NE(bo.force_revision(), positive);
+}
+
 TEST(ConstPotBO, SettersRejectOutOfRangeValues)
 {
     const double nan = std::nan("");
@@ -509,7 +522,10 @@ TEST(ConstPotBO, SettersRejectFiniteCellOptionsInSlab)
     EXPECT_THROW(bo.set_write_electrode_forces(true), std::invalid_argument);
     EXPECT_THROW(bo.set_xy_image_range(1), std::invalid_argument);
     EXPECT_THROW(bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient), std::invalid_argument);
-    EXPECT_THROW(bo.set_field(0.0, 0.0, 0.1), std::invalid_argument);
+    bo.set_field(0.0, 0.0, 0.1);
+    EXPECT_THROW(bo.set_field(0.1, 0.0, 0.0), std::invalid_argument);
+    EXPECT_THROW(bo.set_field(0.0, 0.1, 0.0), std::invalid_argument);
+    EXPECT_EQ(bo.Ez(), 0.1);
     EXPECT_THROW(bo.set_thomas_fermi(1.0, kSiteDensity), std::invalid_argument);
     EXPECT_THROW(bo.add_electrode_charge(1, 0.1), std::invalid_argument);
 }
@@ -1064,6 +1080,41 @@ TEST(ConstPotBO, LaunchWarmStartReducesCgIterations)
 }
 
 // ── launch(): finite field ────────────────────────────────────────────────
+
+TEST(ConstPotBO, LaunchPolarizesNeutralSlabInNormalField)
+{
+    // Planar Poisson kernel convolved with two Gaussian plates (k = 1).
+    // G(z) = -pi/2 [z erf(bz) + exp(-b²z²)/(b sqrt(pi))], b = 0.2/sqrt(2).
+    // s = 6 Ez / (2 [G(0) - G(6)]). Nonzero planar modes are below 1e-23.
+    auto f = two_site_vacuum(6);
+    f.box = cpu::Box::orthorhombic(2, 2, 20);
+    for (int i = 0; i < 2; ++i)
+    {
+        f.span(kAtom_x)[i] = 1;
+        f.span(kAtom_y)[i] = 1;
+        f.span(kAtom_z)[i] += 7;
+    }
+    cpu::md::ConstPotBO bo(0.2, 0.4, 9, 1e-20);
+    bo.add_electrode(1, 0);
+    bo.add_electrode(2, 0);
+    bo.set_field(0, 0, 0.125);
+    cpu::Context ctx;
+    bo.build({ctx, f});
+    bo.launch({ctx, f, 0, 0});
+    constexpr double s = 0.09283413304040727;
+    EXPECT_NEAR(bo.total_charge(0), -s, 1e-12);
+    EXPECT_NEAR(bo.total_charge(1), s, 1e-12);
+    EXPECT_NEAR(bo.potential_offset(), -1.25, 1e-12);
+    EXPECT_NEAR(bo.solve_residual(), 1.25, 1e-12);
+    EXPECT_LT(bo.constrained_residual(), 1e-12);
+
+    // Reuse the same factorization at fixed geometry with a new right-hand side.
+    bo.set_field(0, 0, -0.125);
+    bo.launch({ctx, f, 0, 1});
+    EXPECT_NEAR(bo.total_charge(0), s, 1e-12);
+    EXPECT_NEAR(bo.total_charge(1), -s, 1e-12);
+    EXPECT_NEAR(bo.potential_offset(), 1.25, 1e-12);
+}
 
 TEST(ConstPotBO, LaunchAddsFiniteFieldToVacuumSiteRhs)
 {

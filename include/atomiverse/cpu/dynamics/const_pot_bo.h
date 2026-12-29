@@ -16,6 +16,7 @@
 
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/electrode_neutrality.h"
+#include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/dynamics/electrode_rows.h"
@@ -106,13 +107,13 @@ class ConstPotBO : public cpu::Component
     /// @return Row-major matrix in run energy per charge squared.
     [[nodiscard]] const std::vector<double>& last_matrix() const { return A_; }
     /// @brief Inspect the common neutrality shift.
-    /// @return Mean AQ+b-Psi in run energy per charge.
+    /// @return Mean \(AQ+b-\Psi-E_z z\) at unwrapped heights in run energy per charge.
     [[nodiscard]] double potential_offset() const { return offset_; }
     /// @brief Inspect the projected slab solve error.
     /// @return Maximum absolute potential error after removing the shift.
     [[nodiscard]] double constrained_residual() const { return projected_error_; }
     /// @brief Inspect the ionic contribution in electrode tag order.
-    /// @return Slab potentials in run energy per charge.
+    /// @return Slab potentials excluding the applied field, in run energy per charge.
     [[nodiscard]] const std::vector<double>& ion_potentials() const { return b_; }
 
     /// @brief Register one electrode group (type + applied potential) using
@@ -268,9 +269,12 @@ class ConstPotBO : public cpu::Component
     /// @brief Half-range of the explicit \(xy\) image sum.
     [[nodiscard]] int xy_image_range() const noexcept { return xy_image_range_; }
 
-    /// @brief Refresh charges and the initial force when the image range changes between runs.
-    /// @return The nonnegative image half-range in cells.
-    [[nodiscard]] std::uint64_t force_revision() const override { return static_cast<std::uint64_t>(xy_image_range_); }
+    /// @brief Refresh charges and the initial force after a field or image range edit.
+    /// @return Revision of the field and image range.
+    [[nodiscard]] std::uint64_t force_revision() const override
+    {
+        return revision_.observe(Ex_, Ey_, Ez_, xy_image_range_);
+    }
 
     /// @brief Build \(A\) again on every launch, for electrodes that move.
     /// @param rebuild Default false: the electrodes are frozen.
@@ -278,12 +282,12 @@ class ConstPotBO : public cpu::Component
     /// @brief Whether every launch builds the matrix.
     [[nodiscard]] bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
 
-    /// @brief Uniform external field on the BO RHS (Dufils single-electrode /
-    ///        3D PBC). It only changes \(Q\): compose with `FixEfield` for the
-    ///        forces on the electrolyte.
-    /// @param Ex Field along x [V/Å].
-    /// @param Ey Field along y [V/Å].
-    /// @param Ez Field along z [V/Å].
+    /// @brief Include the uniform field in the charge solve. The open-z slab
+    ///        uses unwrapped heights. Add FixEfield once for the applied
+    ///        energy and force on all charges.
+    /// @param Ex Field along x [run field units], zero for a slab.
+    /// @param Ey Field along y [run field units], zero for a slab.
+    /// @param Ez Field along z [run field units, V/Å in metal].
     void set_field(double Ex, double Ey, double Ez);
     [[nodiscard]] double Ex() const noexcept { return Ex_; } ///< Field along x [V/Å].
     [[nodiscard]] double Ey() const noexcept { return Ey_; } ///< Field along y [V/Å].
@@ -387,6 +391,7 @@ class ConstPotBO : public cpu::Component
     std::size_t matrix_generation_ = 0;
     units::Conversion potential_units_;
     units::Conversion field_units_;
+    mutable ATV::internal::ForceArgumentRevision revision_;
     double qqrd2e_ = 1.0; ///< The run's qqrd2e, cached at build().
     /// `ConstPotMaZe` (mass-zero constrained dynamics) reuses the elastance
     /// build / RHS / write-back internals instead of duplicating them.

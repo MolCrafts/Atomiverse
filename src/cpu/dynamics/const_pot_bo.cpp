@@ -156,8 +156,8 @@ void ConstPotBO::set_field(double Ex, double Ey, double Ez)
 {
     if (!std::isfinite(Ex) || !std::isfinite(Ey) || !std::isfinite(Ez))
         throw std::invalid_argument("ConstPotBO: field Ex, Ey, Ez must be finite [V/Å]");
-    if (Ex != 0.0 || Ey != 0.0 || Ez != 0.0)
-        require_finite_cell_("field");
+    if (Ex != 0.0 || Ey != 0.0)
+        require_finite_cell_("in-plane field (use Ex=Ey=0 for a slab)");
     Ex_ = Ex;
     Ey_ = Ey;
     Ez_ = Ez;

@@ -1314,11 +1314,11 @@ void bind_md(nb::module_& m)
              nb::arg("accuracy"),
              "Neutral xy-periodic slab with open z. Width and split in inverse "
              "Å, minimum real radius in Å, dimensionless Gaussian tail. "
-             "Includes all electrostatics.")
+             "Includes all Coulomb interactions.")
         .def("set_field", &MdHandle::set_electrode_field, nb::arg("Ex"), nb::arg("Ey"), nb::arg("Ez"),
              "Set the uniform field for the charge solve before MD.set_observer (V/Å in metal units). "
-             "For the applied force qE also register MD.set_evaluator(atv.md.FixEfield(Ex, Ey, Ez)) once. "
-             "The slab solver accepts only zero field.")
+             "For applied energy and forces also register MD.set_evaluator(atv.md.FixEfield(Ex, Ey, Ez)) once. "
+             "The open-z slab requires Ex=Ey=0 and uses unwrapped z.")
         .def_prop_ro("Ex", &BO::Ex, "Charge-solve field along x [run electric field].")
         .def_prop_ro("Ey", &BO::Ey, "Charge-solve field along y [run electric field].")
         .def_prop_ro("Ez", &BO::Ez, "Charge-solve field along z [run electric field].")
@@ -1330,8 +1330,10 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_matrix", &BO::last_matrix,
                      "Row-major slab elastance in ascending tag order, run "
                      "energy/charge².")
-        .def_prop_ro("ion_potentials", &BO::ion_potentials, "Ionic site potentials in tag order, run energy/charge.")
-        .def_prop_ro("potential_offset", &BO::potential_offset, "Common slab potential shift in run energy/charge.")
+        .def_prop_ro("ion_potentials", &BO::ion_potentials,
+                     "Slab ionic potentials excluding the field in tag order, run energy/charge.")
+        .def_prop_ro("potential_offset", &BO::potential_offset,
+                     "Mean slab AQ + b - Psi - Ez*z at unwrapped heights, run energy/charge.")
         .def_prop_ro("constrained_residual", &BO::constrained_residual,
                      "Maximum slab error after removing the shift, run energy/charge.")
         .def("add_electrode", nb::overload_cast<int, double>(&BO::add_electrode), nb::arg("type"), nb::arg("psi"),
@@ -1347,8 +1349,8 @@ void bind_md(nb::module_& m)
              "potential.")
         .def_prop_ro("delta_psi", &BO::delta_psi, "Last registered potential minus the first [V].")
         .def_prop_ro("solve_residual", &BO::solve_residual,
-                     "Infinity norm of the last AQ + b - Psi in run energy per "
-                     "charge units.")
+                     "Maximum absolute site potential error including the applied field and common shift, "
+                     "run energy/charge.")
         .def(
             "set_neutrality",
             [](BO& bo, const std::string& mode) {
