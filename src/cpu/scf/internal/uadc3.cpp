@@ -482,26 +482,19 @@ NeutralADC3::Vector NeutralADC3::apply(const Vector& x) const
     }
     ladders(x.data() + ns, y.data() + ns, nullptr);
     // [U†, X] t with both legs of X contracted is Z_ik c_i a_k t.
-    // Accumulate its transpose and the dressed vertex transpose in the
-    // same loop, so the packed Euclidean metric needs no multiplicities.
-    Matrix trial = xt::zeros<double>({n_, n_});
-    Matrix adjoint = trial;
+    // The neutral columns of U are consecutive and r < s for every
+    // single. Store both trial and adjoint in U's (k,i) row order so
+    // the forward and transpose contractions share the same submatrix.
+    const int start = index_(single_.front()[0], single_.front()[1]);
+    const int stride = static_cast<int>(pairs_.size());
+    Matrix trial = xt::empty<double>({n_, n_});
+    Matrix adjoint = xt::empty<double>({n_, n_});
+    cblas_dgemv(CblasRowMajor, CblasNoTrans, n_ * n_, ns, 1., &u_(0, start), stride, x.data(), 1, 0., trial.data(), 1);
     for (int j = 0; j < ns; ++j)
     {
         const auto [r, s] = single_[j];
-        trial(r, s) = x[j];
-        trial(s, r) = -x[j];
-    }
-    for (int j = 0; j < ns; ++j)
-    {
-        const auto [r, s] = single_[j];
-        for (int i = 0; i < n_; ++i)
-        {
-            for (int k = 0; k < n_; ++k)
-            {
-                trial(i, k) += triple(u_, k, r, s, i) * x[j];
-            }
-        }
+        trial(s, r) += x[j];
+        trial(r, s) -= x[j];
     }
     Matrix work = xt::zeros<double>(vertex_.shape());
     const int rows = static_cast<int>(vertex_.shape(0));
@@ -511,26 +504,20 @@ NeutralADC3::Vector NeutralADC3::apply(const Vector& x) const
         work.data()[a] = work.data()[c] = x[ns + j];
         work.data()[b] = work.data()[d] = -x[ns + j];
     }
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, n_, n_, rows, 1., work.data(), n_, vertex_.data(), n_, 0.,
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, n_, n_, rows, 1., vertex_.data(), n_, work.data(), n_, 0.,
                 adjoint.data(), n_);
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, rows, n_, n_, 1., vertex_.data(), n_, trial.data(), n_, 0.,
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, rows, n_, n_, 1., vertex_.data(), n_, trial.data(), n_, 0.,
                 work.data(), n_);
     for (std::size_t j = 0; j < double_.size(); ++j)
     {
         const auto [a, b, c, d] = coupling_rows_[j];
         y[ns + j] += gaps_[ns + j] * x[ns + j] + work.data()[a] - work.data()[b] + work.data()[c] - work.data()[d];
     }
+    cblas_dgemv(CblasRowMajor, CblasTrans, n_ * n_, ns, 1., &u_(0, start), stride, adjoint.data(), 1, 1., y.data(), 1);
     for (int j = 0; j < ns; ++j)
     {
         const auto [r, s] = single_[j];
-        y[j] += adjoint(r, s) - adjoint(s, r);
-        for (int i = 0; i < n_; ++i)
-        {
-            for (int k = 0; k < n_; ++k)
-            {
-                y[j] += triple(u_, k, r, s, i) * adjoint(i, k);
-            }
-        }
+        y[j] += adjoint(s, r) - adjoint(r, s);
     }
     return y;
 }
