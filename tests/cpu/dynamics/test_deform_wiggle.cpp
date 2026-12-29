@@ -45,6 +45,7 @@ TEST(DeformWiggle, BuildRejectsDegenerateOrAmbiguousCycles)
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(10);
     DeformWiggle stretch{0, -10, 4};
+    EXPECT_THROW(stretch.build({ctx, f}), std::invalid_argument);
     stretch.set_timestep(1);
     EXPECT_THROW(stretch.build({ctx, f}), std::invalid_argument);
     DeformWiggle shear{3, 4, 2};
@@ -88,8 +89,10 @@ TEST(DeformWiggle, LaunchRemapsOneEntryAtBothExtrema)
             drive.launch({ctx, f, kEnd, sign > 0 ? 0 : 2});
             h(row[axis], col[axis]) += 2 * sign;
             for (int i = 0; i < 3; ++i)
+            {
                 for (int j = 0; j < 3; ++j)
                     EXPECT_DOUBLE_EQ(f.box.cell()(i, j), h(i, j));
+            }
             const auto xyz = f.box.to_fractional({f.span(kAtom_x)[0], f.span(kAtom_y)[0], f.span(kAtom_z)[0]});
             for (int i = 0; i < 3; ++i)
                 EXPECT_NEAR(xyz[i], 0.25 * (i + 1), 1e-14);

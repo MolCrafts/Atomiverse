@@ -53,6 +53,8 @@ void DeformWiggle::set_timestep(double dt)
 
 double DeformWiggle::phase_(BigInt steps) const
 {
+    if (!dt_)
+        throw std::invalid_argument("DeformWiggle: install an integrator with a timestep");
     // Reduce time before evaluating the angle, including for a late restart.
     const long double t = static_cast<long double>(steps) * dt_.value();
     return kTurn * static_cast<double>(std::remainder(t, static_cast<long double>(period_)) / period_);
@@ -60,8 +62,6 @@ double DeformWiggle::phase_(BigInt steps) const
 
 void DeformWiggle::build(const BuildContext& ctx)
 {
-    if (!dt_)
-        throw std::invalid_argument("DeformWiggle: install an integrator with a timestep");
     const auto& box = ctx.frame.box;
     auto h = box.cell();
     for (int i = 0; i < 3; ++i)
@@ -69,8 +69,10 @@ void DeformWiggle::build(const BuildContext& ctx)
         if (!box.periodic()[i] || h(i, i) <= 0)
             throw std::invalid_argument("DeformWiggle: require positive periodic edges");
         for (int j = 0; j < 3; ++j)
+        {
             if (!std::isfinite(h(i, j)) || (i > j && h(i, j) != 0))
                 throw std::invalid_argument("DeformWiggle: require a finite upper triangular cell");
+        }
     }
     auto& entry = h(kRow[axis_], kColumn[axis_]);
     reference_ = entry - amplitude_ * std::sin(phase_(elapsed_steps_));
@@ -92,8 +94,10 @@ void DeformWiggle::build(const BuildContext& ctx)
             throw std::invalid_argument("DeformWiggle: ambiguous tilt increment, reduce the timestep");
     }
     for (int d = 3; d < 6; ++d)
+    {
         if (std::abs(h(kRow[d], kColumn[d])) > 0.5 * h(kRow[d], kRow[d]))
             throw std::invalid_argument("DeformWiggle: cycle requires a box flip");
+    }
 }
 
 void DeformWiggle::remap_velocity_(const LaunchContext& ctx) const
@@ -114,7 +118,9 @@ void DeformWiggle::remap_velocity_(const LaunchContext& ctx) const
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
     for (int a = 0; a < n; ++a)
     {
-        double rx = x[a], ry = y[a], rz = z[a];
+        double rx = x[a];
+        double ry = y[a];
+        double rz = z[a];
         auto* image = images + 3 * static_cast<std::size_t>(a);
         const auto before = image[j];
         f.box.wrap_into(rx, ry, rz, image);
@@ -136,7 +142,8 @@ void DeformWiggle::launch(const LaunchContext& ctx)
         throw std::overflow_error("DeformWiggle: elapsed step overflow");
     const double phase = phase_(elapsed_steps_ + ctx.step + 1);
     rate_ = (kTurn / period_) * amplitude_ * std::cos(phase);
-    const int i = kRow[axis_], j = kColumn[axis_];
+    const int i = kRow[axis_];
+    const int j = kColumn[axis_];
     auto& f = ctx.frame;
     auto h = f.box.cell();
     const double old = h(i, j);
@@ -172,8 +179,9 @@ void DeformWiggle::launch(const LaunchContext& ctx)
     }
     else
     {
-        const double dx = (next - old) * inverse(j, 0), dy = (next - old) * inverse(j, 1),
-                     dz = (next - old) * inverse(j, 2);
+        const double dx = (next - old) * inverse(j, 0);
+        const double dy = (next - old) * inverse(j, 1);
+        const double dz = (next - old) * inverse(j, 2);
         update([&](int a) { return dx * coords[0][a] + dy * coords[1][a] + dz * coords[2][a]; });
     }
 }

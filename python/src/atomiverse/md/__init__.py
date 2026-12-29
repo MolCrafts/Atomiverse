@@ -437,8 +437,8 @@ class MD:
         For a fresh driver on a saved frame, supply elapsed_steps. Keep
         the same driver and frame for uninterrupted force and rate history.
 
-        For elapsed time t, scale Cartesian row *axis* (0, 1, 2 for x, y, z)
-        of the initial cell by 1 + rate*t (erate) or exp(rate*t) (trate).
+        For "erate" and "trate", scale Cartesian row *axis* (0, 1, 2 for x, y, z)
+        of the initial cell by 1 + rate*t or exp(rate*t) at elapsed time t.
         The remap leaves velocities unchanged. Use inverse run time units
         for *rate* and run time units for *dt*. An integrator that publishes
         its timestep overrides *dt*. Keep 1 + rate*t positive for engineering
