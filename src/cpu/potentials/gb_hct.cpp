@@ -8,8 +8,6 @@ GbHct::GbHct(std::vector<double> radii, std::vector<double> scales, Mode mode, d
              double solvent, double gamma)
     : model_(std::move(radii), std::move(scales), mode, cutoff, solute, solvent, gamma, "GbHct")
 {
-    if (mode != Mode::NoCutoff && mode != Mode::CutoffPeriodic && mode != Mode::CutoffNonPeriodic)
-        throw std::invalid_argument("GbHct: select a valid cutoff mode");
 }
 
 void GbHct::build(const BuildContext& ctx)

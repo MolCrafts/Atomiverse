@@ -349,6 +349,17 @@ void bind_potentials(nb::module_& m)
                                "relative permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
     hct.attr("Mode") = gb.attr("Mode");
     python::bind_obc(hct, python::obc1_gamma);
+    hct.def_prop_ro(
+           "radii", [](const cpu::GbHct& term) { return to_vector_array(term.radii()); }, nb::rv_policy::move,
+           "Copy of intrinsic radii by type in run lengths.")
+        .def_prop_ro(
+            "scales", [](const cpu::GbHct& term) { return to_vector_array(term.scales()); }, nb::rv_policy::move,
+            "Copy of dimensionless screening factors by type.")
+        .def_prop_ro("mode", &cpu::GbHct::mode, "Cutoff and periodicity convention.")
+        .def_prop_ro("cutoff", &cpu::GbHct::neighbor_cutoff, "Cutoff in run lengths, zero for NoCutoff.")
+        .def_prop_ro("solute", &cpu::GbHct::solute, "Relative solute permittivity.")
+        .def_prop_ro("solvent", &cpu::GbHct::solvent, "Relative solvent permittivity.")
+        .def_prop_ro("gamma", &cpu::GbHct::gamma, "ACE coefficient in kJ/mol/nm².");
     auto neck = nb::class_<cpu::GbN>(m, "GbN",
                                      "Original zero-salt GB-neck solvent with ACE for Evaluate. Supply intrinsic radii "
                                      "(1 to 2 Å in run lengths) and dimensionless scales indexed by type_id. "

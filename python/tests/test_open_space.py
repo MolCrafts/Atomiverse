@@ -35,6 +35,14 @@ def _gb_cutoff(model):
     return model(RADII, SCALES, model.Mode.CutoffNonPeriodic, 5.0)
 
 
+_HCT_CASES = []
+if hasattr(_cpp._Evaluate, "set_neighbor"):
+    _HCT_CASES = [
+        pytest.param(lambda: atv.potentials.GbHct(RADII, SCALES), id="GbHct"),
+        pytest.param(lambda: _gb_cutoff(atv.potentials.GbHct), id="GbHct-cutoff"),
+    ]
+
+
 def _dftb(method, sk_set, boundary):
     sqm = atv.semiempirical
     term = getattr(sqm, method)(getattr(sqm.DftbSkSet, sk_set), boundary=getattr(sqm.DftbBoundary, boundary))
@@ -46,8 +54,7 @@ def _dftb(method, sk_set, boundary):
 @pytest.mark.parametrize(
     "term",
     [
-        pytest.param(lambda: atv.potentials.GbHct(RADII, SCALES), id="GbHct"),
-        pytest.param(lambda: _gb_cutoff(atv.potentials.GbHct), id="GbHct-cutoff"),
+        *_HCT_CASES,
         pytest.param(lambda: atv.potentials.GbObc1(RADII, SCALES), id="GbObc1"),
         pytest.param(lambda: atv.potentials.GbObc2(RADII, SCALES), id="GbObc2"),
         pytest.param(lambda: _gb_cutoff(atv.potentials.GbObc1), id="GbObc1-cutoff"),

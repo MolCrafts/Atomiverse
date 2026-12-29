@@ -1,9 +1,4 @@
-"""Hawkins–Cramer–Truhlar solvent through Evaluate.
-
-Only the symmetric 37³ lattice uses max(1e-8 × |F_ref|, 1e-12 kcal/mol/Å) per
-force component because reordering particles in OpenMM Reference changes
-near-zero components by more than 1e-8 relative through cancellation.
-"""
+"""Hawkins–Cramer–Truhlar solvent through Evaluate."""
 
 from pathlib import Path
 
@@ -20,6 +15,26 @@ from gb_obc_helpers import _frame
 
 GbHct = atv.potentials.GbHct
 _MODES = [GbHct.Mode.NoCutoff, GbHct.Mode.CutoffNonPeriodic, GbHct.Mode.CutoffPeriodic]
+
+
+def test_constructor_preserves_read_only_inputs():
+    inputs = {
+        "radii": [1.4, 1.7],
+        "scales": [0.8, 0.9],
+        "mode": GbHct.Mode.CutoffPeriodic,
+        "cutoff": 8.0,
+        "solute": 2.0,
+        "solvent": 65.0,
+        "gamma": 1.5,
+    }
+    gb = GbHct(**inputs)
+    for name, value in inputs.items():
+        np.testing.assert_equal(getattr(gb, name), value)
+        with pytest.raises(AttributeError):
+            setattr(gb, name, value)
+    gb.radii[0] = gb.scales[0] = 0
+    np.testing.assert_array_equal(gb.radii, inputs["radii"])
+    np.testing.assert_array_equal(gb.scales, inputs["scales"])
 
 
 @pytest.mark.parametrize("options", [{"kappa": 0.1}, {"SA": "LCPO"}])

@@ -1292,7 +1292,12 @@ driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(12.0,
 driver.set_evaluator(gb).run(frame)
 print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
 print(dict(zip(gb.radius_tags, gb.born_radii)))
+print(gb.mode, gb.cutoff, gb.solute, gb.solvent, gb.gamma)
 ```
+
+All constructor inputs are read-only properties. `gb.radii` and `gb.scales`
+return copies in type order. `gb.born_radii` gives one result
+per atom in `gb.radius_tags` order.
 
 The radius offset is 0.009 nm. For each atom, HCT subtracts the directed
 screening sum from the reciprocal offset radius and inverts the result.

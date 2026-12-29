@@ -29,7 +29,7 @@ struct ObcWalk
         if (!ctx.frame.has("atoms", kAtom_type.key) || !ctx.frame.has("atoms", kAtom_charge.key))
             throw std::invalid_argument(std::string(name) + ": supply atoms.type and atoms.charge");
         const auto& units = ctx.runtime.units;
-        self.k_ = units.coulomb_constant() * self.model_.dielectric_difference;
+        self.k_ = units.coulomb_constant() * self.model_.dielectric_difference();
         self.types_ = self.model_.types(units, name);
         const int n = ctx.frame.nlocal();
         if (self.model_.mode != potentials::internal::ObcModel::Mode::CutoffPeriodic)
@@ -55,9 +55,8 @@ struct ObcWalk
         constexpr bool neck = model == GbModel::Neck;
         constexpr bool hct = model == GbModel::Hct;
         constexpr bool listed = neck || hct;
-        constexpr bool exclusive = model != GbModel::Obc2;
-        constexpr bool obc1_screen = model != GbModel::Obc2;
-        constexpr auto name = hct ? "GbHct" : neck ? "GbN" : exclusive ? "GbObc1" : "GbObc2";
+        constexpr bool obc2 = model == GbModel::Obc2;
+        constexpr auto name = hct ? "GbHct" : neck ? "GbN" : obc2 ? "GbObc2" : "GbObc1";
         auto& f = ctx.frame;
         const int n = f.nlocal();
         if (self.tags_.size() != static_cast<size_t>(n))
@@ -86,7 +85,7 @@ struct ObcWalk
         if (list)
         {
             const double outer = list->cutoff + ctx.runtime.md.neighbor_skin;
-            if constexpr (exclusive)
+            if constexpr (!obc2)
             {
                 if (!(list->cutoff >= self.model_.cutoff))
                     throw std::invalid_argument(std::string(name) + ": neighbor list must cover the cutoff");
@@ -226,12 +225,12 @@ struct ObcWalk
                             continue;
                         }
                         const double rc2 = self.model_.cutoff * self.model_.cutoff;
-                        if (cut && (exclusive ? r2 >= rc2 : r2 > rc2))
+                        if (cut && (obc2 ? r2 > rc2 : r2 >= rc2))
                             continue;
                         // At half a cell both opposite images can be in the
                         // list. Keep the one selected from the owned rows, as
                         // in the CUDA walk, regardless of half-list orientation.
-                        if (!exclusive && owners && r2 == rc2)
+                        if (obc2 && owners && r2 == rc2)
                         {
                             double mx = x[i] - x[j];
                             double my = y[i] - y[j];
@@ -268,7 +267,7 @@ struct ObcWalk
                 auto directed = [&](double offset, double scaled) {
                     const double lower = r - scaled;
                     if (lower < offset)
-                        return obc_screen<derivative, obc1_screen>(offset, scaled, r);
+                        return obc_screen<derivative, !obc2>(offset, scaled, r);
                     // For disjoint spheres L = r - s and U = r + s. Substituting
                     // into the integral gives T = p/2 + log(L/U)/(4r), p = s/(LU).
                     // Its negative derivative is (T + s*p*p)/r.

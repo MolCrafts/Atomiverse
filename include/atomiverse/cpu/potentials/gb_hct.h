@@ -36,6 +36,24 @@ class GbHct final : public Potential, public NeighborConsumer
     /// @param gamma ACE coefficient in kJ/mol/nm².
     GbHct(std::vector<double> radii, std::vector<double> scales, Mode mode = Mode::NoCutoff, double cutoff = 0,
           double solute = 1, double solvent = 78.3, double gamma = 28.3919551 / (4 * std::numbers::pi));
+    /// @brief Intrinsic radii indexed by atom type.
+    /// @return Radii in run lengths before applying the offset.
+    [[nodiscard]] std::span<const double> radii() const { return model_.radii; }
+    /// @brief Screening factors indexed by atom type.
+    /// @return Dimensionless multipliers of the offset radii.
+    [[nodiscard]] std::span<const double> scales() const { return model_.scales; }
+    /// @brief Configured pair traversal.
+    /// @return Cutoff and periodicity convention.
+    [[nodiscard]] Mode mode() const { return model_.mode; }
+    /// @brief Solute dielectric constant.
+    /// @return Relative permittivity.
+    [[nodiscard]] double solute() const { return model_.solute; }
+    /// @brief Solvent dielectric constant.
+    /// @return Relative permittivity.
+    [[nodiscard]] double solvent() const { return model_.solvent; }
+    /// @brief ACE surface coefficient.
+    /// @return Surface tension in kJ/mol/nm².
+    [[nodiscard]] double gamma() const { return model_.gamma; }
     /// @brief Last Born radii.
     /// @return Run lengths in owned Frame row order, paired with radius_tags().
     [[nodiscard]] std::span<const double> born_radii() const { return born_; }
