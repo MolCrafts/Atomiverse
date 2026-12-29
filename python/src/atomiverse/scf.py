@@ -146,9 +146,12 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
-``RHFHessian(rhf).run(frame)``
+``RHFHessian(rhf).run(frame, *, return_dipole_derivatives=False)``
     Run a fresh closed-shell SCF and solve nuclear CPHF. The owned float64
     Cartesian matrix has shape (3N, 3N) in eV/Å² with atom-major xyz order.
+    Request dipole derivatives to receive ``(H, D)`` from that solve.
+    The independent float64 array ``D[3*A+j, a]`` gives the derivative
+    of dipole component a with respect to atom A's coordinate j in e.
     Only the reference energy is written to the Frame, in its energy units.
     Requires convergence, virtual orbitals and a Cartesian all-electron
     basis without RI or X2C. No frequency analysis is performed.

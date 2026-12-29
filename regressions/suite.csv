@@ -154,3 +154,4 @@ scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf
 scf.qmmm-electrostatic,multiscale/electrostatic-embedding
 montecarlo.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
 potentials.born-solvent-gbn2,multiscale/gbn2-generalized-born-with-ace
+scf.rhf-ir,molecular-dynamics/harmonic-infrared-intensities
