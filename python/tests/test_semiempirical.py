@@ -1037,15 +1037,17 @@ class TestGFN0:
         assert frame.meta["energy"] == pytest.approx(method.last_energy())
         assert np.sum(frame["atoms"]["charge"]) == pytest.approx(1.0)
 
-    def test_evaluate_reuses_method(self):
+    @pytest.mark.parametrize("charge,multiplicity", [(0, 1), (1, 2)])
+    def test_evaluate_reuses_method(self, charge, multiplicity):
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["units_style"] = "metal"
-        method = atv.semiempirical.GFN0()
+        method = atv.semiempirical.GFN0(charge=charge, multiplicity=multiplicity)
         driver = atv.Evaluate(units="metal").set_evaluator(method)
         driver.run(frame)
         energy = method.last_energy()
         force = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
         assert np.isfinite(force).all() and np.any(force)
+        assert np.sum(frame["atoms"]["charge"]) == pytest.approx(charge, abs=1e-6)
         del method
         frame["atoms"]["x"] = np.array([0.0, 1.1, -0.24])
         driver.run(frame)

@@ -577,6 +577,7 @@ atv_unit_test(cpu/semiempirical/internal/test_dftb3_scc.cpp REQUIRES SEMIEMPIRIC
 atv_unit_test(cpu/semiempirical/internal/test_dftb_3ob_sk.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb_gamma_lattice.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb_spin.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/internal/test_gfn0_filling.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_gfn1_filling.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_factored_orbitals.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_ipea_cubic.cpp REQUIRES SEMIEMPIRICAL)
