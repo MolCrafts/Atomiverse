@@ -293,18 +293,20 @@ void internal::DenseCiWorkspace::diagonalize(std::size_t roots)
         const double zero = 0;
         int found = 0;
         auto* vectors = std::copy_n(matrix.data(), matrix.size(), work.data());
-        auto* scratch = vectors + n * last;
-        const int lw = static_cast<int>(work.size()) - n * (n + last);
+        const auto vector_size = ground.c.size() * (roots + 1);
+        auto* scratch = vectors + vector_size;
+        const int lw = static_cast<int>(work.size() - matrix.size() - vector_size);
         const int liw = 10 * n;
         dsyevr_("V", "I", "L", &n, work.data(), &n, &zero, &zero, &first, &last, &zero, &found, eigenvalues.data(),
                 vectors, &n, iwork.data() + liw, scratch, &lw, iwork.data(), &liw, &info);
         if (info != 0 || found != last)
             throw std::runtime_error("CI: incomplete dsyevr eigensolve, info=" + std::to_string(info));
-        // Preserve the full basis used to align a tied state with the last
-        // accepted coefficients, even if the tie spans unrequested roots.
-        full = tied(roots - 1, roots);
+        // Preserve the initial basis for unequal weights on tied states and
+        // the complete subspace for alignment at a degenerate boundary.
+        for (std::size_t i = 0; i < roots && !full; ++i)
+            full = tied(i, i + 1);
         if (!full)
-            std::copy_n(vectors, n * last, matrix.data());
+            std::copy_n(vectors, vector_size, matrix.data());
     }
     if (full)
     {
