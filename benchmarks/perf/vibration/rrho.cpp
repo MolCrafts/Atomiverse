@@ -137,6 +137,7 @@ ATV_PERF_CASE(s,
 }
 
 // atv_perf run --case vibration.mass-weighting-cpu --variant mixed-heavy --size 256 --threads 1 --warmup 1 --repeats 5
+// 256 sites on AMD EPYC 9655, one thread, best of five 229.234 us (1 min load 122.01).
 // One weighting includes the component's early returns during finite displacements.
 // Reference: IUPAC 2013 weights and the closed-form harmonic stretch.
 ATV_PERF_CASE(s,

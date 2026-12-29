@@ -500,7 +500,7 @@ void bind_vib(nb::module_& m)
             "every setter raises RuntimeError from here on. Running again is "
             "still allowed and repeats the analysis.\n\n"
             "Raises RuntimeError when no force source was registered, and "
-            "ValueError naming the atomic number when an atom lacks an "
+            "ValueError naming the atomic number when an atom lacks a "
             "IUPAC 2013 standard weight.")
         .def(
             "last_result", [](const VibHandle& self) { return self.last_result(); },
