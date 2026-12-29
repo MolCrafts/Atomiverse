@@ -82,6 +82,7 @@ sampling.fep,sampling/fep-same-soft-core-path,OpenMM,
 sampling.generalized-reptation,sampling/generalized-reptation,OpenMM,
 sampling.identity-exchange,sampling/atom-identity-exchange,OpenMM,
 sampling.rest2,sampling/rest2-solute-tempering,OpenMM,
+sampling.semigrand-transmutation,sampling/semigrand-transmutation,Closed form,--size 37 --steps 100 --threads 1
 sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,
 sampling.umbrella-rmsd,sampling/umbrella-aligned-rmsd,OpenMM,
 sampling.widom,sampling/widom-insertion,OpenMM,
