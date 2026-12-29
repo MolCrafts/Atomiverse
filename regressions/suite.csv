@@ -53,6 +53,7 @@ potentials.morse,force-fields/buckingham-morse
 potentials.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality
 potentials.pme,force-fields/direct-ewald-pme-spme
 potentials.pppm,force-fields/pppm-hockney-eastwood-ik
+potentials.pppm-tip4p-slab,force-fields/implicit-tip4p-with-screened-coulomb-and-ik-pppm
 potentials.rrho-springs,molecular-dynamics/rrho-heat-capacities
 potentials.sdk,force-fields/sdk-9-6-lj-spica-lj9_6
 potentials.sdk-mixed,force-fields/sdk-mixed-12-4-12-5-and-12-6-pairs
