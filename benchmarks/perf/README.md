@@ -216,6 +216,13 @@ sample starts from a fresh Frame and method; `--size` counts waters. The metric
 `value` is the number to compare with another program. Check: the same number after
 x, y and z are exchanged.
 
+For 11 waters 4 Å apart (33 atoms, 330 spherical AOs), alternate
+`atv_perf run --case scf.rks-cpu --variant def2-mtzvp --size 11 --threads 1 --warmup 0 --repeats 1`
+with fresh Python RKS calls and PySCF 2.15.1. Use PBE, Hcore, Fine
+(level 3 Treutler), 4000 MB, 1e-11 Ha and 1e-8 residual tolerance.
+On AMD EPYC 9655 with one thread, the best of five after one warm-up was
+23.9446 s native, 23.2309 s via Python and 66.2656 s for PySCF.
+
 For `scf.wb97x-cpu`, each call computes analytic forces with grid response on
 four waters by default. The RKS calculation uses spherical def2-SVP, the Fine
 grid, a MINAO guess, zero damping and convergence thresholds of 1e-11 Ha and
