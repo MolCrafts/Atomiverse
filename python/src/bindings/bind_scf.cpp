@@ -1175,8 +1175,11 @@ void bind_scf(nb::module_& m)
     using PairHandle = ReferenceRun<ATV::cpu::scf::F12Pairs, MethodHandle<RHF>>;
     const auto pair_array = [](const xt::xtensor<double, 4>& values) {
         const auto o = values.shape(0);
-        return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<4>>>(
+        auto buffer = to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<4>>>(
             std::span<const double>(values.data(), values.size()), {o, o, o, o});
+        auto array = nb::cast(buffer, nb::rv_policy::reference);
+        array.attr("setflags")(false);
+        return array;
     };
     nb::class_<F12PairResult>(m, "F12PairResult", "Occupied spatial tensors (ij|kl) in chemists' order.")
         .def_prop_ro(

@@ -95,7 +95,7 @@ void f12_seeds(int order, double rho, double t, double zeta, F12Seeds& seeds)
         // instead of H_-1 so the zero-damping limit stays finite.
         const double h = root * std::exp(u) * std::erfc(a);
         constexpr int terms = 44; // 6^44/44! < 1e-20
-        long double moments[4 * kMaxLOrbital + terms];
+        long double moments[4 * kMaxLOrbital + terms]{};
         moments[0] = 1.L - 2.L * a * h;
         const int count = t == 0. ? 1 : terms;
         for (int m = 1; m < order + count; ++m)

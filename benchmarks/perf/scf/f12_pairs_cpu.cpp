@@ -33,6 +33,7 @@ ATV_PERF_CASE(s, {"scf.f12-pairs-cpu",
     const int occupied = 5 * waters;
     double trace = 0.;
     for (int i = 0; i < occupied; ++i)
+    {
         for (int j = 0; j < occupied; ++j)
         {
             const double r = last.slater(i, i, j, j);
@@ -41,6 +42,7 @@ ATV_PERF_CASE(s, {"scf.f12-pairs-cpu",
                 throw std::runtime_error("invalid direct pair integral");
             trace += y;
         }
+    }
     s.metric("occupied", occupied, "count");
     s.metric("nao", 24 * waters, "count");
     s.metric("yukawa_trace", trace, "Ha");

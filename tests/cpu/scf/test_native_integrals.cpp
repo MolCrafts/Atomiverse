@@ -112,7 +112,8 @@ TEST(NativeIntegrals, F12BlockMatchesSphericalShellElements)
     {
         for (const auto& [a, b, c, d] : quartets)
         {
-            const internal::F12Pair bra(blocks[a], blocks[b]), ket(blocks[c], blocks[d]);
+            const internal::F12Pair bra(blocks[a], blocks[b]);
+            const internal::F12Pair ket(blocks[c], blocks[d]);
             std::vector<internal::F12Value> buffer;
             bra.block(ket, zeta, buffer);
             xt::xtensor<double, 4> cart =
@@ -131,6 +132,26 @@ TEST(NativeIntegrals, F12BlockMatchesSphericalShellElements)
     }
 }
 
+TEST(NativeIntegrals, F12BlockResolvesDistantTightDensities)
+{
+    // Two normalized s densities at R=4 Angstrom, zeta=1. Convolution
+    // with their relative Gaussian gives exp(1/(4 alpha)-R)/R for Y
+    // and its negative zeta derivative for R. The omitted erfc tails
+    // are below exp(-57000). PySCF 2.15.1 int2e_stg instead gives
+    // 0.011838311194788408 at both 4 and 16 Angstrom for this input.
+    constexpr double alpha = 1000.;
+    const double norm = native::phys_norm(alpha);
+    const double distance = 4. * ATV::units::kAngstromInBohr;
+    const native::ShellBlock a{1, &alpha, &norm, {0, 0, 0}, 0, 1, 0};
+    const native::ShellBlock b{1, &alpha, &norm, {distance, 0, 0}, 0, 1, 1};
+    using ATV::cpu::scf::internal::F12Pair;
+    std::vector<ATV::cpu::scf::internal::F12Value> block;
+    F12Pair(a, a).block(F12Pair(b, b), 1., block);
+    const double y = std::exp(0.25 / alpha - distance) / distance;
+    EXPECT_NEAR(block[0].yukawa, y, 1e-15);
+    EXPECT_NEAR(block[0].slater, y * (distance - 0.5 / alpha), 1e-15);
+}
+
 TEST(NativeIntegrals, F12BlockPermutesBraAndKet)
 {
     using ATV::cpu::scf::internal::F12Pair;
@@ -139,8 +160,11 @@ TEST(NativeIntegrals, F12BlockPermutesBraAndKet)
     auto p = h.blocks[1];
     p.l = 1;
     p.n_cart = 3;
-    const F12Pair ap(a, p), pa(p, a), aa(a, a);
-    std::vector<ATV::cpu::scf::internal::F12Value> direct, permuted;
+    const F12Pair ap(a, p);
+    const F12Pair pa(p, a);
+    const F12Pair aa(a, a);
+    std::vector<ATV::cpu::scf::internal::F12Value> direct;
+    std::vector<ATV::cpu::scf::internal::F12Value> permuted;
     ap.block(aa, 1., direct);
     aa.block(pa, 1., permuted);
     for (int i = 0; i < 3; ++i)

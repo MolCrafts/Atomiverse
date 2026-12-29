@@ -1370,14 +1370,22 @@ constexpr int pair_terms = offset(max_order + 1);
 const auto combined = [] {
     std::array<std::array<int, 3>, pair_terms> tuples{};
     for (int x = 0; x <= max_order; ++x)
+    {
         for (int y = 0; y <= max_order - x; ++y)
+        {
             for (int z = 0; z <= max_order - x - y; ++z)
                 tuples[hermite_index(x, y, z)] = {x, y, z};
+        }
+    }
     std::array<std::array<int, pair_terms>, pair_terms> table{};
     for (int i = 0; i < pair_terms; ++i)
+    {
         for (int j = 0; j < pair_terms; ++j)
+        {
             table[i][j] =
                 hermite_index(tuples[i][0] + tuples[j][0], tuples[i][1] + tuples[j][1], tuples[i][2] + tuples[j][2]);
+        }
+    }
     return table;
 }();
 
@@ -1393,12 +1401,13 @@ const auto parity = [] {
 F12Pair::F12Pair(const native::ShellBlock& a, const native::ShellBlock& b)
     : order_(a.l + b.l), size_(a.n_cart * b.n_cart)
 {
-    std::vector<double> diagonal(size_ * size_);
+    std::vector<double> diagonal(static_cast<std::size_t>(size_) * size_);
     native::eri_block(a, b, a, b, diagonal.data());
     for (int i = 0; i < size_; ++i)
-        schwarz_ = std::max(schwarz_, diagonal[i * (size_ + 1)]);
+        schwarz_ = std::max(schwarz_, diagonal[static_cast<std::size_t>(i) * (size_ + 1)]);
     schwarz_ = std::sqrt(schwarz_);
-    int ac[kMaxNCart][3]{}, bc[kMaxNCart][3]{};
+    int ac[kMaxNCart][3]{};
+    int bc[kMaxNCart][3]{};
     fill_cart_comps(a.l, ac);
     fill_cart_comps(b.l, bc);
     // The product center is invariant under the angular ordering of RysPair.
@@ -1417,16 +1426,22 @@ F12Pair::F12Pair(const native::ShellBlock& a, const native::ShellBlock& b)
             {
                 double e[3][native::kMDEDim];
                 for (int d = 0; d < 3; ++d)
+                {
                     native::md_e_coeffs(ac[i][d], bc[j][d], p.center[d] - a.center[d], p.center[d] - b.center[d],
                                         0.5 / p.exponent, e[d]);
+                }
                 for (int x = 0; x <= ac[i][0] + bc[j][0]; ++x)
+                {
                     for (int y = 0; y <= ac[i][1] + bc[j][1]; ++y)
+                    {
                         for (int z = 0; z <= ac[i][2] + bc[j][2]; ++z)
                         {
                             const double c = p.coefficient / p.exponent * e[0][x] * e[1][y] * e[2][z];
                             if (c != 0.)
                                 product.terms.push_back({hermite_index(x, y, z), c});
                         }
+                    }
+                }
                 product.start.push_back(static_cast<int>(product.terms.size()));
             }
         }
@@ -1436,7 +1451,7 @@ F12Pair::F12Pair(const native::ShellBlock& a, const native::ShellBlock& b)
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): fused two-operator McMurchie-Davidson contraction
 void F12Pair::block(const F12Pair& ket, double zeta, std::vector<F12Value>& out) const
 {
-    out.assign(size_ * ket.size_, {});
+    out.assign(static_cast<std::size_t>(size_) * ket.size_, {});
     const int order = order_ + ket.order_;
     F12Value d[offset(2 * max_order + 1)];
     F12Value half[pair_terms];

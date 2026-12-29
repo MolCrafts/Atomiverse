@@ -57,10 +57,12 @@ struct ShellProducts
 
     ShellProducts(const native::ShellBlock& a, const native::ShellBlock& b) : expansion(a, b)
     {
-        indices.reserve(a.n_cart * b.n_cart);
+        indices.reserve(static_cast<std::size_t>(a.n_cart) * b.n_cart);
         for (int i = 0; i < a.n_cart; ++i)
+        {
             for (int j = 0; j < b.n_cart; ++j)
                 indices.push_back(internal::exact_jk_detail::pair_index(a.ao_start + i, b.ao_start + j));
+        }
     }
 };
 } // namespace
@@ -84,9 +86,13 @@ F12PairResult F12Pairs::run() const
     const auto blocks = blocks_from_shells(*state.shells);
     std::vector<ShellProducts> pairs;
     for (const auto& a : blocks)
+    {
         for (const auto& b : blocks)
+        {
             if (b.ao_start <= a.ao_start)
                 pairs.emplace_back(a, b);
+        }
+    }
     std::ranges::sort(pairs, {}, [](const auto& pair) { return pair.indices.size(); });
     const double threshold = screening_threshold(c, zeta_);
     const auto np = n * (n + 1) / 2;
@@ -108,12 +114,14 @@ F12PairResult F12Pairs::run() const
                 bra.expansion.block(ket.expansion, zeta_, buffer);
                 std::size_t k = 0;
                 for (auto ab : bra.indices)
+                {
                     for (auto cd : ket.indices)
                     {
                         const auto value = buffer[k++];
                         slater(ab, cd) = slater(cd, ab) = value.slater;
                         yukawa(ab, cd) = yukawa(cd, ab) = value.yukawa;
                     }
+                }
             }
         }
     }
