@@ -1188,19 +1188,41 @@ void bind_scf(nb::module_& m)
         .def_prop_ro(
             "yukawa", [pair_array](const F12PairResult& r) { return pair_array(r.yukawa); }, nb::rv_policy::move,
             "Read-only exp(-zeta r12)/r12 matrix elements in Hartree.");
+    using ATV::cpu::scf::F12PairTerms;
+    nb::class_<F12PairTerms>(m, "F12PairTerms", "Fixed-amplitude contributions in Hartree.")
+        .def_ro("yukawa", &F12PairTerms::yukawa)
+        .def_ro("kinetic", &F12PairTerms::kinetic)
+        .def_ro("orbital", &F12PairTerms::orbital)
+        .def_ro("complement", &F12PairTerms::complement)
+        .def_prop_ro("total", &F12PairTerms::total);
+    const auto checked_pairs = [](const PairHandle& self) -> const ATV::cpu::scf::F12Pairs& {
+        if (!self.reference.completed)
+            throw std::runtime_error("F12Pairs requires a completed, converged RHF calculation");
+        return self.solver;
+    };
     nb::class_<PairHandle>(m, "F12Pairs", "Retain a molecular RHF reference and a positive zeta in inverse Bohr.")
         .def(nb::init<MethodHandle<RHF>&, double>(), nb::arg("rhf"), nb::arg("zeta"), nb::keep_alive<1, 2>())
         .def_prop_ro("zeta", [](const PairHandle& self) { return self.solver.zeta(); })
         .def(
             "run",
-            [](const PairHandle& self) {
-                if (!self.reference.completed)
-                    throw std::runtime_error("F12Pairs requires a completed, converged RHF calculation");
+            [checked_pairs](const PairHandle& self) {
+                const auto& pairs = checked_pairs(self);
                 nb::gil_scoped_release release;
-                return self.solver.run();
+                return pairs.run();
             },
             "Use the latest converged integer occupations. Return two owned (o,o,o,o) tensors without changing "
-            "energy.");
+            "energy.")
+        .def(
+            "pair_terms",
+            [checked_pairs](const PairHandle& self, const std::string& auxiliary) {
+                const auto& pairs = checked_pairs(self);
+                const auto basis = basis_from_name(auxiliary);
+                nb::gil_scoped_release release;
+                return pairs.pair_terms(basis);
+            },
+            nb::arg("auxiliary"),
+            "Projected linear and bare kinetic contributions in Hartree. Requires full-rank Cartesian molecular "
+            "RHF without ghosts and a Cartesian auxiliary basis with an independent complement.");
 
     nb::class_<MP2Result>(m, "MP2Result", "Canonical or fitted MP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)

@@ -33,6 +33,7 @@ EOMIPCCSDResult = _cpp.EOMIPCCSDResult
 ExcitationChannel = _cpp.ExcitationChannel
 ExcitedStatesResult = _cpp.ExcitedStatesResult
 F12PairResult = _cpp.F12PairResult
+F12PairTerms = _cpp.F12PairTerms
 F12Pairs = _cpp.F12Pairs
 FCI = _cpp.FCI
 FCIResult = _cpp.FCIResult

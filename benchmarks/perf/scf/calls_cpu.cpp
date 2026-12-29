@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
+#include "atomiverse/cpu/scf/f12.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
@@ -37,6 +38,25 @@ using cpu::Frame;
 using cpu::xc::XCType;
 
 Frame waters(int count) { return water_chain::make(count); }
+
+/// Parallel H2 molecules on a 3 Å lattice, nine molecules per layer.
+Frame hydrogen_cluster(int count)
+{
+    if (count > 64 || water_chain::planned_bytes(6 * count) > 128.0 * (1ULL << 30))
+        throw UsageError("hydrogen cluster outside 128 GiB dense workspace budget");
+    Frame frame(2 * count);
+    frame.box = cpu::Box::cubic(40.);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const int site = i / 2;
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = 3. * (site % 3);
+        frame.span(kAtom_y)[i] = 3. * (site / 3 % 3);
+        frame.span(kAtom_z)[i] = 3. * (site / 9) + 0.74 * (i % 2);
+    }
+    return frame;
+}
 
 /// Two atoms along z, 6 Å beside `count` waters.
 Frame diatomic(int number, double bond, int count)
@@ -282,6 +302,14 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+ATV_CALL("f12-pairs", hydrogen_cluster, 24, {
+    RHF hf{BasisSet::Pople631G, 0, 1e-12, water_chain::kMaxIterations};
+    hf.set_diis(8, 1);
+    hf.set_init_guess(InitGuess::Hcore);
+    hf.set_convergence(1e-12, 1e-10);
+    hf.calc_energy(frame);
+    return F12Pairs(hf, 1.).pair_terms(BasisSet::STO3G).total();
+});
 ATV_CALL("mp2-frozen-core", waters, 11, {
     auto hf = rhf();
     MP2 mp2{hf};

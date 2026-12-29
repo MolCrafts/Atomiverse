@@ -12,14 +12,14 @@ TEST(Ao2mo, Ao2moPackedRestoresBothOrientations)
     // permutations. (10|10) and (11|00) must remain distinct.
     const xt::xtensor<double, 2> pairs = {{1, 2, 3}, {2, 4, 5}, {3, 5, 6}};
     const xt::xtensor<double, 2> c = {{1, 0}, {0, 1}};
-    const auto w = internal::ao2mo_packed(pairs, c);
+    const auto w = internal::ao2mo_packed(pairs, c, c, c, c);
     EXPECT_EQ(w(1, 0, 0, 0), 2.);
     EXPECT_EQ(w(0, 1, 0, 0), 2.);
     EXPECT_EQ(w(0, 0, 1, 0), 2.);
     EXPECT_EQ(w(0, 0, 0, 1), 2.);
     EXPECT_EQ(w(1, 0, 1, 0), 4.);
     EXPECT_EQ(w(1, 1, 0, 0), 3.);
-    EXPECT_THROW(internal::ao2mo_packed(c, c), std::invalid_argument);
+    EXPECT_THROW(internal::ao2mo_packed(c, c, c, c, c), std::invalid_argument);
 }
 
 TEST(Ao2mo, Ao2moOvovPreservesIndexOrderForUnequalBlocks)
