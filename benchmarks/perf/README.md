@@ -246,6 +246,23 @@ highest excitation and total oscillator strength.
 | `gpw.water-cpu` | `gpw/gpw_cpu.cpp` | GPW | `energy forces` | one PBE `calc_energy` or `calc_forces` of an isolated water molecule in a 10 Å box at 400 Ry. `--param tol` (1e-7), `max_iter` (100). Checks: energy and forces against CP2K. |
 | `gpw.si-kpoints-cpu` | `gpw/gpw_cpu.cpp` | GPW | `multigrid single-grid` | one PBE `calc_energy` of the four-atom silicon cell on a 2×2×2 mesh at 150 Ry, on four density grids or one. `--param tol` (1e-8), `max_iter` (60). Check: energy against CP2K with the same number of grids. |
 | `gpw.products-cpu` | `gpw/gpw_cpu.cpp` | GPW | `collocate integrate` | `--steps` (200) passes over 36 groups of Gaussian products of s, p and d shells and one 48³ grid, on one thread. Check: the integrals over all space in closed form. |
+| `gpw.rpa-cpu` | `gpw/correlation_cpu.cpp` | GPW | `gamma` | one `direct_rpa()` call after PBE convergence on eight periodic hydrogen dimers, 320 Ry, all 192 transitions. Checks the correlation energy against CP2K RI-RPA. |
+
+For the 16-atom row in [results.csv](../results.csv), run
+`OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 atv_perf run --case gpw.rpa-cpu --warmup 0 --repeats 1`
+once to warm up and five more times, alternating with `mpiexec -n 16 cp2k.psmp -i timed.inp`
+using one thread per rank. Compare the call with the maximum total time of `mp2_main`
+for the same 80³ grid, DZV-GTH-PADE, GTH-PBE-q1 and 32-point RI-RPA with RI_63.
+Omit the suite command's `--threads 16` when reproducing this row. It overrides
+both environment variables and gives OpenBLAS 16 threads instead of one.
+On an AMD EPYC 9655 the best times were 1.86773 s and 42.855 s (CP2K 2026.2).
+
+For five periodic waters (5 × 1 × 1, 8 Bohr spacing, PBE, 400 Ry, 20 occupied
+and 20 virtual orbitals), Python `build(frame)`, `calc_energy(frame)` and
+`direct_rpa()` together took 5.63048 s on the same processor and thread settings.
+CP2K 2026.2 took 77.8367 s with `mpiexec -n 16 cp2k.psmp -i matched.inp`
+(one thread per rank, O SZV and H DZV GTH-PADE, GTH-PBE, RI_154 and RI_63,
+32 quadrature points, SCF tolerance 1e-11). Both times are best of five after warm-up.
 
 ### semiempirical
 
