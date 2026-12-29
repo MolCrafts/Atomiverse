@@ -82,6 +82,12 @@ ATV_PERF_CASE(s, {"sampling.identity-exchange-cpu",
     s.measure(static_cast<double>(trials), "trial", run);
     s.metric("atoms", n, "count");
     s.metric("potential", chain.current_energy(), "kcal/mol");
+    // The initial energy is extensive. Only one pair swaps and its periodic
+    // copies are beyond the cutoff for every allowed cell size.
+    constexpr double initial = 15507.361851056332;
+    constexpr double swapped = 15507.335577227363;
+    s.check_oracle("potential", chain.current_energy(), initial * (n / 48013.0) + (swapped - initial), 0, 1e-8,
+                   "kcal/mol", "OpenMM 8.6.1.dev-b399af4 Reference, 19^3 cells as above, swap sites 1 and 2");
     s.check_invariant("attempts", chain.attempts() - before - trials * s.repeats(), 0, "count",
                       "One proposal per trial");
     s.check_invariant("retained energy", chain.current_energy() - energy, 1e-8, "kcal/mol",

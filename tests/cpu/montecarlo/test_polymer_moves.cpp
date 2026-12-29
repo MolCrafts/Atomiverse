@@ -330,8 +330,8 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition)
             frame.add_improper(17, 50, 83, 116, 6);
             frame.add_improper(83, 50, 17, 116, 6);
             // Simulate a stale partial index after row compaction.
-            frame.meta.get(kTagIndex)[17] = 3;
-            frame.meta.get(kTagIndex).erase(116);
+            frame.meta.get(cpu::kTagIndex)[17] = 3;
+            frame.meta.get(cpu::kTagIndex).erase(116);
         }
         const cpu::Frame before = frame;
         auto check = [&](bool swapped) {
