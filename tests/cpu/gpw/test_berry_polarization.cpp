@@ -77,3 +77,28 @@ TEST(BerryPolarization, ComputeRejectsSmearing)
     method.set_smearing(ATV::electronic::Smearing::fermi_dirac);
     EXPECT_THROW((void)x_string_request().compute(method, atoms), std::invalid_argument);
 }
+
+TEST(BerryPolarization, SetDirectionsRejectsEmptySelection)
+{
+    auto berry = x_string_request();
+    EXPECT_THROW(berry.set_directions({false, false, false}), std::invalid_argument);
+    EXPECT_EQ(berry.directions(), (std::array{true, false, false}));
+}
+
+TEST(BerryPolarization, ComputeRejectsChargedFilling)
+{
+    auto atoms = si_frame();
+    GpwDft method{si_kinds(), 50.0, ATV::cpu::xc::XCType::PADE};
+    method.build(atoms);
+    method.set_spin(2, 1);
+    EXPECT_THROW((void)x_string_request().compute(method, atoms), std::invalid_argument);
+}
+
+TEST(BerryPolarization, ComputeRejectsOpenAxis)
+{
+    auto atoms = si_frame();
+    GpwDft method{si_kinds(), 50.0, ATV::cpu::xc::XCType::PADE};
+    method.build(atoms);
+    atoms.box = ATV::cpu::Box(atoms.box.cell(), {true, true, false});
+    EXPECT_THROW((void)x_string_request().compute(method, atoms), std::invalid_argument);
+}
