@@ -35,7 +35,7 @@ def test_run_spin_response(index, geometry, counts, charge, energy):
         frame = geometry()
         trace = atv.scf.RTTDHF(hf, 0.02, 20, KICK, frozen=frozen, stride=6).run(frame)
         assert hf.converged() and hf.residual_tol == old
-        assert hf.energy() == pytest.approx(energy, rel=0, abs=1e-8)
+        assert hf.energy() == pytest.approx(energy, rel=0, abs=1e-11)
         assert frame.meta["energy"] == pytest.approx(hf.energy() * 27.211386245988, rel=1e-12)
         samples = trace.samples
         assert [s.time for s in samples] == [0.0] + [0.02 * i for i in range(21)]

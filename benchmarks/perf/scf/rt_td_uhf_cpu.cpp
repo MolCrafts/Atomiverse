@@ -7,13 +7,17 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::scf;
 
+// H144+ STO-3G, fresh UHF and coupled midpoint, AMD EPYC 9655, one thread.
+// atv_perf run --case scf.rt-tdhf-uhf-cpu --size 144 --steps 20 --threads 1 --repeats 5
+// Best of five alternating calls after warm-up: native 3.40367 s, Python 4.47728 s,
+// PySCF 2.15.1 UHF with full-density exponential midpoint 82.3481 s.
 ATV_PERF_CASE(s, {"scf.rt-tdhf-uhf-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Fresh UHF and coupled real-time TDHF on an STO-3G hydrogen chain cation",
                   {"warm"}})
 {
-    const int atoms = s.size(160);
+    const int atoms = s.size(144);
     const auto steps = s.steps(20);
     const auto prototype = uhf_tda::hydrogen_chain(atoms);
     auto run = [&] {

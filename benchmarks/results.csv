@@ -163,6 +163,7 @@ scf.roks,cpu,50 atoms,,,,PySCF,,22.45,,2026-12-27
 scf.rpa,cpu,,,,,PySCF,,2.77,,2026-12-27
 scf.rt-tdhf,cpu,30 waters,,,,PySCF,,3.74,,2026-12-27
 scf.rt-tdhf,cuda,30 waters,,,,PySCF,,4.72,,2026-12-27
+scf.rt-tdhf-uhf,cpu,H144+ STO-3G UHF and 20 midpoint steps,1,AMD EPYC 9655 96-Core Processor,3.40367,PySCF 2.15.1,82.3481,24.19,164d9a629,2026-12-29
 scf.sa-casscf,cpu,,,,,PySCF,,1.40,,2026-12-28
 scf.scs-mp2,cpu,16 waters,,,,PySCF,,2.03,,2026-12-27
 scf.selected-ci,cpu,,,,,PySCF,,1.46,,2026-12-27
