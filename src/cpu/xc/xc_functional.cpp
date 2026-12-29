@@ -273,13 +273,18 @@ M06Spin m06_spin(double n, double sigma, double tau)
     const auto fit = polynomial<First>(exchange, w);
     electronic::internal::SpinExchange ex{};
     if (n < electronic::internal::kSpinExchangeDensityFloor)
+    {
         ex = electronic::internal::pbe722_exchange(n, sigma);
+    }
     else
+    {
         electronic::internal::gga_exchange_spin(n, root, sigma, ex.energy, ex.potential, ex.sigma,
                                                 electronic::kPbeParameters);
+    }
 
     const double rs = std::cbrt(3 / (4 * units::pi)) / root;
-    double ec = 0, radial = 0;
+    double ec = 0;
+    double radial = 0;
     pw92_G(rs, kPW92_F, ec, radial);
     const auto h = correlation<First>(like, x, z);
     // The Fermi-hole curvature factor D = 1 - tau_W/tau removes
@@ -335,7 +340,9 @@ void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
         const double n = na + nb;
         const double rs = std::cbrt(3 / (4 * units::pi * n));
         const SpinPowers spin((na - nb) / n, 2 * na / n, 2 * nb / n);
-        double ec = 0, radial = 0, polar = 0;
+        double ec = 0;
+        double radial = 0;
+        double polar = 0;
         pw92_epsilon(rs, spin, ec, radial, polar);
         const double opposite = n * ec - (a.local + b.local);
         const auto h = internal::m062x::correlation<First>(internal::m062x::unlike, a.x + b.x, a.z + b.z);
@@ -1276,10 +1283,12 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in, ATV::electron
     using namespace ATV::electronic;
     if (type_ == XCType::M062X)
     {
+        const bool restricted = in.spin == XcSpin::Restricted;
         const bool first = order == XcOrder::First;
-        if (in.spin == XcSpin::Restricted)
-            return first ? m06_batch<true, true>(in, out) : m06_batch<true, false>(in, out);
-        return first ? m06_batch<false, true>(in, out) : m06_batch<false, false>(in, out);
+        constexpr auto kernels = std::array{std::array{m06_batch<false, false>, m06_batch<false, true>},
+                                            std::array{m06_batch<true, false>, m06_batch<true, true>}};
+        kernels[restricted][first](in, out);
+        return;
     }
     if (type_ == XCType::WB97M)
     {

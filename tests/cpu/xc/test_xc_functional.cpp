@@ -566,9 +566,19 @@ TEST(BuiltinXc, EvaluateBatchM062XAtFullPolarization)
     // PySCF 2.15.1 / Libxc 7.2.2 eval_xc("450,236", spin=1, deriv=1).
     // Alpha (rho, grad, tau) = (0.37, (0.14,-0.07,0.06), 0.28), beta empty.
     // Only the occupied spin varies in this limit.
-    const std::array<double, 1> rho{0.37}, sigma{0.0281}, tau{0.28}, zero{};
+    const std::array<double, 1> rho{0.37};
+    const std::array<double, 1> sigma{0.0281};
+    const std::array<double, 1> tau{0.28};
+    const std::array<double, 1> zero{};
     const XcBatch in{XcSpin::Collinear, rho, zero, sigma, zero, zero, tau, zero};
-    std::array<double, 1> f{}, va{}, vb{}, aa{}, ab{}, bb{}, ta{}, tb{};
+    std::array<double, 1> f{};
+    std::array<double, 1> va{};
+    std::array<double, 1> vb{};
+    std::array<double, 1> aa{};
+    std::array<double, 1> ab{};
+    std::array<double, 1> bb{};
+    std::array<double, 1> ta{};
+    std::array<double, 1> tb{};
     XcOutput out{f, va, vb, aa, ab, bb, ta, tb};
     BuiltinXc(XCType::M062X).evaluate(in, XcOrder::First, out);
     EXPECT_NEAR(f[0], -0.08165620675996811, 1e-12);
