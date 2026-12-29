@@ -47,6 +47,7 @@
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
 #include "npa.h"
+#include "path_handle.h"
 #include "reference_run.h"
 #include "scf_headers.h"
 #include "xc_names.h"
@@ -87,6 +88,15 @@ template <>
 struct MethodOptions<ATV::cpu::scf::UHF>
 {
     bool delta_scf_lowdin = false;
+};
+
+template <typename Method>
+    requires(std::is_same_v<Method, ATV::cpu::scf::RKS> || std::is_same_v<Method, ATV::cpu::scf::UKS>)
+struct MethodOptions<Method>
+{
+    // The shared_ptr caster retains the Python provider once per constructor.
+    // Borrow that same reference for GC without doing a lookup during traversal.
+    nb::handle provider;
 };
 
 /// @brief Python-side owner of one concrete mean-field method.
@@ -161,7 +171,17 @@ class MethodHandle : public ATV::cpu::DriverNode
     {
         method.set_convergence(tol);
         method.set_max_iter(max_iter);
+        options.provider = nb::find(dynamic_cast<const ATV::python::PythonXc&>(*method.xc_functional())).ptr();
     }
+
+    int traverse(visitproc visit, void* arg) const
+    {
+        Py_VISIT(options.provider.ptr());
+        return 0;
+    }
+    // PythonXc clears the callback that closes the cycle. Its shared_ptr
+    // stays valid until the method and any native copies are destroyed.
+    void clear() {}
 
     /// @brief Run one SCF on a borrowed molpy.Frame.
     /// @param frame_obj A `molpy.Frame`; total energy [eV] lands on its meta.
@@ -1815,13 +1835,14 @@ void bind_scf(nb::module_& m)
         "Actual CPU HF compiler and OpenMP runtime configuration.");
 
     nb::class_<PythonXc>(
-        m, "XcFunctional",
+        m, "XcFunctional", nb::type_slots(ATV::python::path_gc_slots<PythonXc>()),
         "Batched semilocal XC for RKS and UKS. With ingredients='rho', callback(a, b) returns "
         "(f, va, vb). With 'rho_sigma', callback(a, b, aa, ab, bb) returns (f, va, vb, vaa, vab, vbb). "
         "Inputs are owned spin densities and gradient dot products (ab unscaled). Return the energy "
         "per volume and its first partial derivatives in atomic units as contiguous float64 NumPy vectors. "
         "At equal spin densities and gradients RKS requires va == vb and, for 'rho_sigma', vaa == vbb. "
-        "UKS uses independent spin derivatives.")
+        "UKS uses independent spin derivatives. A bound callback keeps its owner alive while the provider "
+        "is reachable. Python can collect cycles through the provider, RKS or UKS.")
         .def(nb::init<nb::callable, const std::string&>(), nb::arg("callback"), nb::arg("ingredients") = "rho")
         .def_prop_ro("callback", &PythonXc::callback, "The retained Python callable.")
         .def_prop_ro("ingredients", [](const PythonXc& xc) {
@@ -1829,7 +1850,7 @@ void bind_scf(nb::module_& m)
         });
 
     nb::class_<MethodHandle<RKS>, ATV::cpu::DriverNode> rks(
-        m, "RKS",
+        m, "RKS", nb::type_slots(ATV::python::path_gc_slots<MethodHandle<RKS>>()),
         "Restricted Kohn-Sham (RKS) density-functional theory (DFT): the "
         "electrons are described by the orbitals of a fictitious "
         "non-interacting system chosen to reproduce the real electron "
@@ -1944,7 +1965,7 @@ void bind_scf(nb::module_& m)
              "are zero.");
 
     nb::class_<MethodHandle<UKS>, ATV::cpu::DriverNode> uks(
-        m, "UKS",
+        m, "UKS", nb::type_slots(ATV::python::path_gc_slots<MethodHandle<UKS>>()),
         "Unrestricted Kohn-Sham (UKS) density-functional theory: RKS with "
         "independent spatial orbitals for the spin-up (alpha) and spin-down "
         "(beta) channels, for open-shell systems with unpaired electrons "

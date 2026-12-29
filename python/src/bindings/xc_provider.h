@@ -39,6 +39,18 @@ class PythonXc final : public electronic::XcFunctional
     }
 
     [[nodiscard]] const nb::callable& callback() const noexcept { return callback_; }
+    int traverse(visitproc visit, void* arg) const
+    {
+        Py_VISIT(callback_.ptr());
+        Py_VISIT(array_type_.ptr());
+        return 0;
+    }
+    void clear()
+    {
+        callback_.reset();
+        array_type_.reset();
+    }
+
     [[nodiscard]] Ingredients ingredients() const noexcept override { return ingredients_; }
     [[nodiscard]] bool supports(Spin spin, Order order) const noexcept override
     {

@@ -150,6 +150,24 @@ def test_only_rks_requires_spin_symmetric_derivatives(ingredients, callback):
     assert atv.scf.UKS("STO-3G", 1, 1, xc).calc_energy(h2_frame()).converged
 
 
+@pytest.mark.parametrize("method, spins", [(None, ()), (atv.scf.RKS, ()), (atv.scf.UKS, (1, 1))])
+def test_bound_callback_cycle_is_collected(method, spins):
+    class Model:
+        def xc(self, a, b):
+            return exchange(a, b)
+
+    owner = Model()
+    ref = weakref.ref(owner)
+    provider = atv.scf.XcFunctional(owner.xc)
+    owner.method = provider if method is None else method("STO-3G", *spins, xc=provider)
+    del owner
+    gc.collect()
+    assert ref() is provider.callback.__self__
+    del provider
+    gc.collect()
+    assert ref() is None
+
+
 def test_shared_provider_keeps_callback_and_releases_it():
     retained = []
     sizes = set()
