@@ -1394,12 +1394,14 @@ void bind_potentials(nb::module_& m)
                                             "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
                                             "q times the Cartesian field i*k*V gathered with the spreading "
                                             "weights. Install it with CoulLong at the SAME alpha. The MD task wire "
-                                            "carries the mesh and charge threshold.\n\n"
+                                            "carries the mesh and charge threshold for ordinary PPPM only.\n\n"
                                             "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
         .def(
             "__init__",
             [](cpu::task::KSpacePppmParams* p, double alpha, double grid_spacing, int order,
-               std::optional<std::array<int, 3>> mesh, std::optional<double> charge_threshold) {
+               std::optional<std::array<int, 3>> mesh, std::optional<double> charge_threshold, bool staggered) {
+                if (staggered && (order < 3 || order > 7))
+                    throw nb::value_error("Staggered PPPM: order must be in [3, 7]");
                 if (mesh)
                 {
                     for (int v : *mesh)
@@ -1408,12 +1410,15 @@ void bind_potentials(nb::module_& m)
                             throw nb::value_error("KSpacePPPM: every mesh entry must be > 0");
                     }
                 }
-                new (p)
-                    cpu::task::KSpacePppmParams{alpha, grid_spacing, order, mesh.value_or(std::array<int, 3>{0, 0, 0}),
-                                                cpu::internal::pppm_charge_threshold(charge_threshold)};
+                new (p) cpu::task::KSpacePppmParams{alpha,
+                                                    grid_spacing,
+                                                    order,
+                                                    mesh.value_or(std::array<int, 3>{0, 0, 0}),
+                                                    cpu::internal::pppm_charge_threshold(charge_threshold),
+                                                    staggered};
             },
             nb::arg("alpha"), nb::arg("grid_spacing") = static_cast<double>(1), nb::arg("order") = 6,
-            nb::arg("mesh") = nb::none(), nb::arg("charge_threshold") = nb::none(),
+            nb::arg("mesh") = nb::none(), nb::arg("charge_threshold") = nb::none(), nb::arg("staggered") = false,
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha.\n\n"
             "  grid_spacing  target mesh spacing [length] (default 1.0). "
@@ -1422,7 +1427,10 @@ void bind_potentials(nb::module_& m)
             "  mesh          explicit (K0, K1, K2) grid points; overrides "
             "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.\n"
             "  charge_threshold  Assign and gather only abs(q) > abs(threshold) in run charge units. "
-            "None keeps all sites. Self and background terms and CoulLong use all charges.")
+            "None keeps all sites. Self and background terms and CoulLong use all charges.\n"
+            "  staggered     average two grids offset by half a step on all axes "
+            "(local periodic orthorhombic point charges, orders 3..7). "
+            "The background enters the energy only.")
         .def_static(
             "from_accuracy",
             [](nb::handle frame_obj, std::optional<double> accuracy, std::optional<double> cutoff, int order,
@@ -1500,6 +1508,7 @@ void bind_potentials(nb::module_& m)
         .def_ro("alpha", &cpu::task::KSpacePppmParams::alpha, "Ewald alpha [1/length].")
         .def_ro("grid_spacing", &cpu::task::KSpacePppmParams::grid_spacing,
                 "Target mesh spacing [length] (unused when mesh is set).")
+        .def_ro("staggered", &cpu::task::KSpacePppmParams::staggered, "Average two interlaced grids.")
         .def_ro("order", &cpu::task::KSpacePppmParams::order, "Charge-assignment order.")
         .def_prop_ro(
             "mesh",

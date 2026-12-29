@@ -196,3 +196,4 @@ scf.rhf-ri-jk,hartree-fock/ri-jk
 scf.uhf-ri-jk,hartree-fock/ri-jk
 scf.uadc3-ee,excited-states/unrestricted-adc-3-neutral-excitations
 gpw.gpw-custom-kind,dft/gpw-explicit-gaussian-basis-and-gth-potential
+potentials.pppm-stagger,force-fields/staggered-pppm-ik
