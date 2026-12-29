@@ -18,8 +18,7 @@
 ///
 /// The harness writes raw facts only (schema atomiverse.perf-result/1):
 /// samples, checks, metrics, device/host/build fingerprints and the
-/// attached profile. Statistics and verdicts belong to
-/// benchmarks/framework/perf.py.
+/// attached profile; no statistics and no verdicts.
 #pragma once
 
 #include <chrono>

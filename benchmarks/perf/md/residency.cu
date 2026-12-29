@@ -1,7 +1,7 @@
 /// @file benchmarks/perf/md/residency.cu
 /// @brief Steady-state CUDA MD (md.residency) and the CUDA L-BFGS loop
 ///        (minimize.lbfgs), the cases of the iron-law-10 residency audit
-///        (`python -m benchmarks profile nsys --audit residency`).
+///        (docs/developer/profiling.md, Nsight).
 ///
 /// md.residency: build one MD driver for the variant, run --warmup warm-up
 /// runs of 200 steps, then --repeats samples of --steps steps (default 400)

@@ -415,18 +415,9 @@ different numbers of iterations to reach the same physical state.
 
 ## Frozen bands and Gaussian DOS
 
-With GPW and benchmarks enabled in a build directory named `build`, run
-these Si comparisons from the repository root.
-
-```bash
-python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path si-weighted uks-mesh
-```
-
-Each native and Python record reports the SCF step count in `iterations`.
-The first case converges a density on a 2 × 2 × 2 mesh, then solves the
-frozen Hamiltonian at 16 path points. `Bands::set_diamond_path(4)` counts
-both endpoints of each segment. CP2K counts three intervals. The other
-two cases use the SCF mesh itself. `Dos::set_k_points(std::nullopt)` keeps
+Converge a density on a mesh, then solve the frozen Hamiltonian at the path
+points. `Bands::set_diamond_path(4)` counts
+both endpoints of each segment. CP2K counts three intervals. `Dos::set_k_points(std::nullopt)` keeps
 the k points of the method. Otherwise a successful DOS calculation replaces the
 method mesh with a uniform cubic one. Exceptions restore the input mesh.
 
@@ -449,18 +440,6 @@ With `set_smearing("fermi_dirac", width_ry=0.02)` the restricted diagonalization
 occupations at one chemical potential across the mesh. This keeps a
 degenerate shell equally occupied even in the first density. The first
 energy includes the electronic entropy. Check convergence before using it.
-
-From the source checkout with the Python extension installed, compare both
-path lengths and the mesh against CP2K at 150 and 600 Ry.
-
-```sh
-python3 -m benchmarks.periodic.gpw_spectra python na-path na-long-path na-mesh na-fine-path na-fine-long-path na-fine-mesh
-```
-
-Check `matched_failures` for each case. At 150 Ry a second run sets
-`local_pp_on_grid=True`. The `historical_freeze` check requires its
-`grid_energy_ha` to match −92.126330608378 Ha within 0.001 Ha on paths
-and 0.0001 Ha on the mesh.
 
 ### Spectra from a Python Frame
 

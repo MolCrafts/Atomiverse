@@ -19,7 +19,7 @@ be a test, and `## Build and gates` owns presets and domain flags.
    suite = class under test, test name = function + direction; add a test
    to the existing file instead of a new topic file, and register a new file
    with one `atv_unit_test(...)` line in `tests/unit_tests.cmake`. Python tests
-   go in `python/tests/`, benchmark-framework units in `tests/benchmarks/`.
+   go in `python/tests/`.
 3. **Pick the preset for the domain.** Use `cpu-unit` for classical code,
    `cpu-unit-hf` or `cpu-unit-all` otherwise (`CMakePresets.json`); keep a
    single domain's closure only, the rest OFF.

@@ -3,8 +3,7 @@
 Native timing is one executable, `atv_perf`, holding every case below, plus
 two executables that stay separate by design (the last section). None of
 them is registered with CTest, and none passes or fails on timing: a
-performance claim is a `python -m benchmarks perf compare` (or `perf ab`)
-verdict between results recorded on one named GPU model.
+performance claim compares results recorded in turn on one named GPU model.
 
 Everything is declared in [`CMakeLists.txt`](CMakeLists.txt), built only with
 `-DATV_BUILD_BENCHMARKS=ON`, into `<build>/bin`.
@@ -148,14 +147,8 @@ for the timing boundaries and the Nsight captures.
 `semiempirical/nddo_forces/run.py` times the same CPU force calls through the
 Python package.
 
-The workflow around `atv_perf` (run, compare, A/B, Nsight, remote GPU
-devboxes) is in [docs/developer/profiling.md](../../docs/developer/profiling.md):
-
-```sh
-python -m benchmarks perf run --build-dir "$BUILD" --case md.residency --variant all --out build/perf/a
-python -m benchmarks perf compare build/perf/a build/perf/b
-python -m benchmarks profile nsys --build-dir "$BUILD" --case md.residency --audit residency --out build/perf/nsys
-```
+How to measure, compare and capture is in
+[docs/developer/profiling.md](../../docs/developer/profiling.md).
 
 ## Separate executables
 

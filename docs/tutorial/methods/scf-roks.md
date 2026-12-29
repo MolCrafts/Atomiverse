@@ -50,33 +50,8 @@ Each call performs its own SCF. After convergence, `spin_contamination()`
 returns the occupied-orbital overlap deviation from the pure-spin value.
 For the triplet, add 2 to this deviation to obtain ⟨S²⟩.
 
-With the Python extension, benchmark dependencies and PySCF installed,
-run the live energy and force comparisons from the source root.
-
-```python
-from benchmarks.framework.comparison import compare_values
-from benchmarks.scf.bench_roks import SPEC
-from benchmarks.scf.dft import atv_adapter, pyscf_adapter
-
-for row in SPEC.rows:
-    oxygen = next(s for s in row.systems if s.id == "o2_triplet")
-    participants = {p.id: p for p in row.participants}
-    cpu = atv_adapter(row, oxygen, participants["atv.cpu"], threads=1)
-    oracle = pyscf_adapter(row, oxygen, participants[row.reference], threads=1)
-    actual = cpu()["observables"]
-    expected = oracle()["observables"]
-    for check in row.checks:
-        key = check.observable
-        result = compare_values(actual[key], expected[key], check.atol, check.rtol)
-        print(row.id, key, result)
-        assert result["pass"]
-```
-
-For a larger workload, select `o2_water16` in the example. It places O₂
-4 Å from the first oxygen in a chain of 16 water molecules along the x axis.
-
-The live comparison includes PySCF moving-grid response and checks
-energy within 1e-8 Ha and each force within 1e-6 Ha/Bohr. The
+The comparison with PySCF, with its moving-grid response, agrees in
+energy within 1e-8 Ha and in each force within 1e-6 Ha/Bohr. The
 [archived case](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks/REFERENCE.md)
 uses PySCF's default gradient convention as described below.
 

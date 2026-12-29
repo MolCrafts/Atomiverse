@@ -26,7 +26,7 @@ carries its stable core; the contract holds the full mechanism detail.
 | `include/atomiverse/`, `src/` | mirrored header / implementation trees: `core/` (the CUDA-free contract both backends share), `cpu/`, `cuda/` |
 | `tests/` | unit tests only (gtest `atv_tests`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
 | `regressions/` | end-to-end checks against physical principles, one file each (`pytest regressions`); a new method is one row in `catalog.py` |
-| `benchmarks/` | timing of Atomiverse itself (`perf/`: `atv_perf` cases via `ATV_PERF_CASE`, driven by `python -m benchmarks perf\|profile`; GPU devboxes: `--cluster`, `framework/devbox/atv_devbox.py`); no other program runs here; never registered with ctest; no results in git |
+| `benchmarks/` | timing of Atomiverse itself (`perf/`: `atv_perf` cases via `ATV_PERF_CASE`); no other program runs here; never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` + `zensical.toml` | the manual (Zensical); `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | the `atomiverse` CLI and the nanobind wheel (`python/tests/` for Python tests) |
@@ -238,8 +238,7 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 - **No style / surface / architecture gates**: no grep scrubs, no scripts via
   `add_test`, no test reading the source tree. No opt-in switch: if it is
   registered, it runs.
-- **Python** tests live in `python/tests/` (pytest); benchmark-framework
-  units in `tests/benchmarks/`.
+- **Python** tests live in `python/tests/` (pytest).
 - **`regressions/` checks principles, end to end**: energy conservation, force =
   −dE/dR, stress, symmetry, size consistency, the variational principle, ensembles,
   vibrations. One principle, one file; a method is a row, never a new file. No
@@ -276,7 +275,7 @@ Never bypass the hooks with `--no-verify`.
 
 `master` also builds with MPI and runs the multi-rank tests (`check.py mpi`). A build without MPI
 does not see that code: a parameter that looks unused there may be needed.
-The devbox image has the same tools; `check.py versions` keeps the pins together.
+`check.py versions` keeps the pins of `python/pyproject.toml` and the hooks together.
 A change to CUDA numerics also runs the GPU job with
 `-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
 

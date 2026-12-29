@@ -41,7 +41,7 @@ are archived evidence, not runnable checks.
 | `include/atomiverse/` + `src/` | Mirrored header/impl trees |
 | `tests/` | Unit tests only |
 | `regressions/` | End-to-end checks against physical principles, one file each; a method is a row in `catalog.py` |
-| `benchmarks/` | Timing and profiles of Atomiverse itself (`python -m benchmarks perf\|profile`, native cases in `perf/`); no other program runs here; never registered with ctest; no results in git |
+| `benchmarks/` | Timing and profiles of Atomiverse itself (native cases in `perf/`); no other program runs here; never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` | The manual. `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | Installable apps, nanobind wheel |

@@ -4432,6 +4432,6 @@ module) and writes `ethanol.mol2` / `ethanol.frcmod` to the working directory.
 
 ## Next steps
 
-- **Benchmarks** — `python -m benchmarks` (see `benchmarks/README.md`).
+- **Benchmarks** — the native timing cases (see `benchmarks/README.md`).
 - **Tests** — `python/tests` shows every class in use; `regressions` checks the
   physical principles.

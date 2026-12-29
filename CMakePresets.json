@@ -109,7 +109,7 @@
       "name": "cuda-unit",
       "inherits": "cpu-unit-base",
       "displayName": "CUDA unit (classical; optional physics OFF)",
-      "description": "CUDA unit gate on a GPU host (devbox or GH200 job). CMAKE_CUDA_ARCHITECTURES comes from ATV_CUDA_ARCHITECTURES (the devbox image sets \"80;90;100;120\"; set e.g. 120 for a quick native build).",
+      "description": "CUDA unit gate on a GPU host. CMAKE_CUDA_ARCHITECTURES comes from ATV_CUDA_ARCHITECTURES (e.g. 120 for a quick native build).",
       "binaryDir": "${sourceDir}/build-cuda-unit",
       "cacheVariables": {
         "ATV_BUILD_CUDA": "ON",

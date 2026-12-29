@@ -33,20 +33,7 @@ points. The number of chunks times the number of upper-triangle group
 pairs must fit a signed 32-bit index. This screening check does not cover
 multigrid or multiple k points.
 
-To compare signed levels, energy, forces and diagonal stress against the
-archived CP2K H₃ results, run the following from the repository root with
-the CUDA-enabled GPW benchmark executable and Python benchmark dependencies
-installed. Set `build` to your build directory.
-
-```bash
-build=build
-export ATV_BENCH_PERIODIC="$PWD/$build/bin/atv_periodic_dft"
-export ATV_BENCH_PERIODIC_CUDA="$ATV_BENCH_PERIODIC"
-OMP_NUM_THREADS=8 python -m benchmarks.periodic.gpw_uks_levels --cuda
-```
-
-The case also has three sections whose oracle
-record lives only in
+Three more comparisons are recorded only in
 [`REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/uks/REFERENCE.md):
 `gpw-uks-metallic-stress` (BCC Na UKS + Fermi–Dirac free-energy analytic
 stress against multi-SCF FD), `cuda-gpw-uks-o2-gate` and

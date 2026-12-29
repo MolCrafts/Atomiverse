@@ -211,8 +211,7 @@ The loop wall and step count are closed at `retrieve()`.
 Step segments are captured once per signature (components and their graph
 epochs, phase, evaluation flags, rRESPA level) and kept across `run()`
 calls: the reload of an unchanged plan at every continued `run()` replays
-them, so a steady run instantiates no graph (`profile nsys --audit
-residency` reports `graph_instantiations_in_loop`). A profiling-level change
+them, so a steady run instantiates no graph. A profiling-level change
 between `off` and timing recaptures once.
 
 Profiling does not turn CUDA graphs off. When a step segment is captured,
@@ -326,116 +325,61 @@ host NVTX range of a phase is named without the `@gpu<s>` suffix, since it
 spans every device. The step loop of a run is the NVTX range
 `multi_gpu/run` and its end-of-run wait `multi_gpu/retrieve`: the loop
 keeps every count on the device, so an `nsys profile --trace=cuda,nvtx` of
-the `md.multi-gpu-nve` case of `atv_perf` (`python -m benchmarks profile nsys --case md.multi-gpu-nve`) shows no synchronize and no blocking `cudaMemcpy`
+the `md.multi-gpu-nve` case of `atv_perf` shows no synchronize and no blocking `cudaMemcpy`
 inside `multi_gpu/run` (iron law 10).
 
 ## Workflow
 
-The engine records; `python -m benchmarks` measures, compares and captures.
-Native cases live in the `atv_perf` executable
-([benchmarks/perf/README.md](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/perf/README.md)); the
-commands below need a build with `-DATV_BUILD_BENCHMARKS=ON` and the
-Python environment of `python/pyproject.toml` (pydantic, numpy).
+The engine records; the `atv_perf` executable times the native cases
+([benchmarks/perf/README.md](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/perf/README.md)). It
+needs a build with `-DATV_BUILD_BENCHMARKS=ON`.
 
 ### Run
 
 ```bash
-python -m benchmarks perf list --build-dir build/cuda-perf
-python -m benchmarks perf run --build-dir build/cuda-perf --case md.residency \
-  --variant lj-nve --steps 2000 --repeats 7 --out build/perf/before
+build/cuda-perf/bin/atv_perf list
+build/cuda-perf/bin/atv_perf run --case md.residency --variant lj-nve \
+  --steps 2000 --repeats 7 --threads 1 --json before.json
 ```
 
-One `atomiverse.perf-result/1` JSON per case and variant, a `summary.md`
-and the artifacts land in `--out`. The wrapper pins
-`OMP_NUM_THREADS`/`OPENBLAS_NUM_THREADS` to `--threads` (default 1), drops
-`OMP_PROC_BIND`/`OMP_PLACES`, hashes the binary, records the source state,
-and for CUDA cases samples `nvidia-smi` every 100 ms during the run (SM and
-memory clocks, power limit, temperature, clock-event reasons). `--timing
+The JSON holds one `atomiverse.perf-result/1` record per case and variant: the
+samples, the checks and the build, host and device. `--timing
 components|scopes|trace` attaches the engine profile to each result; such a
-run is instrumented and never compared. `--param KEY=VALUE` (repeatable)
-passes a case option through to `atv_perf` (the options each case reads are
-in benchmarks/perf/README.md); the options a case read, defaults included,
-are recorded in the result and are part of the pairing key below.
+run is instrumented: never compare it. `--param KEY=VALUE` (repeatable)
+passes an option to the case; the options each case reads are in
+benchmarks/perf/README.md. Leave `OMP_PROC_BIND` and `OMP_PLACES` unset.
 
 ### Compare
 
-```bash
-python -m benchmarks perf compare build/perf/before build/perf/after --out build/perf/cmp
-```
+A claim of a speedup or a regression rests on two builds run in turn on one
+device (before, after, after, before), so drift hits both sides alike. Compare
+the medians of at least five samples per side, and only when
 
-Results pair by case, variant and parameters (size, steps, warm-up, threads
-and the case options). Per pair: median, MAD, a
-seeded bootstrap 95 % interval of the median ratio B/A, and a verdict.
+- every check passed (`status` is `ok`) and one of them is a `cpu_twin` or an
+  `oracle`;
+- case, variant, size, steps, threads and options are the same;
+- GPU model, driver and precision build (`cuda_prec_mode`, `real_storage`,
+  `real_work`) are the same;
+- the GPU did not throttle and its clock was steady. Raise `--warmup` when the
+  first sample stands out: the clock ramps up for about 0.3 s, and the driver
+  compiles kernels at the first launch when the build lacks the architecture
+  of the card.
 
-| Verdict | When |
-| --- | --- |
-| `ineligible` | either side is not `ok` (a failed check is `wrong_answer`: never a ratio), fewer than 5 samples, instrumented, different GPU model / compute capability / driver major, different precision build (`cuda_prec_mode`, `real_storage`, `real_work`), a throttle reason (power, thermal, sync boost) or a clock that moved while loaded, or loaded SM clocks that differ by more than 5 % between the runs |
-| `unverified` | neither side has a `cpu_twin` or `oracle` check: raw times only |
-| `regressed` / `improved` | the whole interval lies above 1 + threshold / below 1 − threshold, and the median difference exceeds the case's noise floor |
-| `unchanged` | the interval lies inside [1 − threshold, 1 + threshold] |
-| `inconclusive` | anything else |
-
-Only readings taken inside a timed sample count, so the clock ramp of process
-start-up does not, but a warm-up shorter than the ramp (about 0.3 s from idle
-on an A100) leaves the first sample on a moving clock, reported as
-`sw_power_cap` or a moved SM clock: raise `--warmup` until it is gone.
-
-The threshold is the case's (3 % by default) and the noise floor its
-`floor_seconds`; `--threshold` and `--floor-seconds` override both.
-GPUs are never compared across models.
-
-### A/B: the evidence for a claim
-
-Any speedup or regression claim cites a `perf ab` verdict: two builds,
-interleaved on one device in ABBA rounds so drift hits both sides alike.
-
-```bash
-python -m benchmarks perf ab --binary-a build/base/bin/atv_perf \
-  --binary-b build/cuda-perf/bin/atv_perf --case md.residency --variant lj-nve \
-  --steps 2000 --rounds 4 --out build/perf/ab
-```
+A difference counts when it exceeds the `threshold` of the case (3 % by
+default) and its `floor_seconds`.
 
 ### Nsight
 
 ```bash
-# Timeline of one sample, with the iron-law-10 residency audit
-python -m benchmarks profile nsys --build-dir build/cuda-perf --case md.residency \
-  --variant lj-nve --audit residency --out build/perf/nsys
-# Whole-process capture with GPU memory events and the window audit
-python -m benchmarks profile nsys --build-dir build/cuda-perf \
-  --case semiempirical.nddo-forces.resident --variant am1-moving \
-  --full-process --audit window --out build/perf/nsys-window
-# Kernel metrics for one NVTX key
-python -m benchmarks profile ncu --build-dir build/cuda-perf --case md.residency \
-  --range md/force/lj/cut --out build/perf/ncu
-# Chrome / Perfetto view of a --timing trace result
-python -m benchmarks profile chrome --input build/perf/run/md.residency--lj-nve.json \
-  --out build/perf/trace.json
+# Timeline of one sample
+nsys profile --capture-range=cudaProfilerApi --capture-range-end=stop \
+  --trace=cuda,nvtx --cuda-graph-trace=node -o residency \
+  build/cuda-perf/bin/atv_perf run --case md.residency --variant lj-nve \
+  --threads 1 --repeats 1 --profile
 ```
 
-`profile nsys` runs the case with `--profile --repeats 1` under `nsys profile
---capture-range=cudaProfilerApi --cuda-graph-trace=node`, exports SQLite and
-writes `summary.json` and `summary.md` for the sample window (the NVTX range
-`atv_perf/sample/0`): top kernels, `atomiverse` NVTX keys, memcpy bytes by
-direction and runtime calls per step. `--audit residency` fails if the
-stepping thread synchronizes, allocates or copies device data to pageable
-memory before its last launch of the sample, and reports launches, host API
-time and GPU idle gaps per step. The command exits 1 when an audit fails.
-`profile ncu` captures from `cudaProfilerStart` (optionally only kernels
-inside one `atomiverse` NVTX range) and tabulates duration, SM and DRAM
-throughput, achieved occupancy, registers and shared memory per kernel.
-
-### Remote GPU devboxes
-
-`--cluster NAME` on `perf list|run|ab` and `profile nsys|ncu` runs the same
-command on a devbox through `benchmarks/framework/devbox/atv_devbox.py`: `sync NAME`, then
-`run NAME --gpu-lock -- <the command>` in the synced tree, then
-`pull NAME <out> <out>`. `--out` and `--build-dir` are therefore paths
-relative to the repository, and the build directory must exist on the
-devbox. The remote interpreter is `--remote-python` (default
-`$ATV_REMOTE_PYTHON`, else `/opt/atv-venv/bin/python`).
-
-```bash
-python -m benchmarks perf run --cluster atv-a100 --build-dir build/cuda-perf \
-  --case md.residency --variant lj-nve --out build/perf/a100
-```
+The sample is the NVTX range `atv_perf/sample/0`. Iron law 10 holds when the
+stepping thread neither synchronizes, allocates nor copies device data to
+pageable memory before its last launch of the sample. Drop the two
+`--capture-range` options to record the whole process, with
+`--cuda-memory-usage=true` for the GPU memory events.

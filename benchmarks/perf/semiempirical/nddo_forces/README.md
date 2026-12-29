@@ -89,8 +89,8 @@ The CUDA cases need `ATV_BUILD_SEMIEMPIRICAL`, `ATV_BUILD_CUDA`,
 
 ```sh
 cmake --build "$BUILD" --target atv_perf
-python -m benchmarks perf run --build-dir "$BUILD" \
-  --case 'semiempirical.nddo-forces.*' --variant all --size 16 --out "$OUT"
+"$BUILD/bin/atv_perf" run --case 'semiempirical.nddo-forces.*' --size 16 \
+  --threads 1 --json "$OUT"
 ```
 
 | Case | Scope | One sample |
@@ -123,21 +123,12 @@ labelled points, not peak allocations, and not attributable to an owner.
 - Every result's Mulliken charges sum to zero (neutral closed shell,
   ≤ 1e-8 e).
 
-A failed check makes the result `wrong_answer`: `perf compare` never forms a
-ratio for it.
+A failed check makes the result `wrong_answer`: never form a ratio from it.
 
 ## Paired revision comparison
 
-Build both revisions, then interleave them on one device:
-
-```sh
-python -m benchmarks perf ab --binary-a "$BEFORE/bin/atv_perf" \
-  --binary-b "$AFTER/bin/atv_perf" --case 'semiempirical.nddo-forces.*' \
-  --variant all --rounds 3 --out "$PAIRED"
-```
-
-`perf ab` runs the rounds in ABBA order, pools the samples per side and writes
-`a/`, `b/` and `comparison.{json,md}`. Iteration counts are recorded as the
+Build both revisions and run their `atv_perf` in turn on one device (before,
+after, after, before). Iteration counts are recorded as the
 `scf_iterations` metric (`last_step_scf_iterations` in the resident case, whose
 SCF loop runs inside one device graph): a ratio alone cannot separate a change in iteration
 count from a change in per-iteration cost.
@@ -148,16 +139,14 @@ The capture must cover the whole process: allocation lifetimes and the
 closing profiler marker require complete collection.
 
 ```sh
-python -m benchmarks profile nsys --build-dir "$BUILD" \
-  --case semiempirical.nddo-forces.resident --variant am1-moving --size 16 \
-  --full-process --audit window --out "$RAW"
+nsys profile --trace=cuda,nvtx --cuda-memory-usage=true --cuda-graph-trace=node -o "$RAW" \
+  "$BUILD/bin/atv_perf" run --case semiempirical.nddo-forces.resident --variant am1-moving \
+  --size 16 --threads 1 --repeats 1 --profile
 ```
 
-`--audit window` (`benchmarks/framework/nsight.py`) checks the window from
-the return of `cudaProfilerStart` to the entry into `cudaProfilerStop`: one
-profiler interval, no failed runtime or driver API, no device activity
-crossing the window, a final successful synchronization, and it accounts
-logical GPU memory events. Logical GPU allocations are not driver reservations
+Look at the window from the return of `cudaProfilerStart` to the entry into
+`cudaProfilerStop`: no failed runtime or driver API, no device activity
+crossing the window and a final successful synchronization. Logical GPU allocations are not driver reservations
 or total VRAM use. Runtime and driver API views overlap, so don't sum them.
 CUDA traces don't record host `malloc`/`new`. Profiled timings include
 overhead and are never compared.

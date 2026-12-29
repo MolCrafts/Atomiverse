@@ -1,6 +1,6 @@
 ---
 name: atomiverse-cluster
-description: Sets up the cluster build environment for Atomiverse and runs CPU or CUDA builds and tests as batch jobs on the cluster, the aarch64 GH200 node or a long-lived GPU devbox. Use when building on the cluster, hitting libopenblas.so.0 or GLIBCXX errors, or running anything CUDA.
+description: Sets up the cluster build environment for Atomiverse and runs CPU or CUDA builds and tests as batch jobs on the cluster, the aarch64 GH200 node or another GPU host. Use when building on the cluster, hitting libopenblas.so.0 or GLIBCXX errors, or running anything CUDA.
 ---
 
 # atomiverse-cluster
@@ -29,24 +29,19 @@ rules, `docs/developer/project-contract.md` the full recipe.
    header); never write a new script per task.
 5. **Run CUDA work on a GPU host.** Either the GH200 batch path,
    `.agents/skills/atomiverse-cluster/gpu_job.sh` with the same knobs (it loads
-   `GPU/buildenv-gcccuda/2026.03-cu13.0`), or a long-lived devbox through
-   `benchmarks/framework/devbox/atv_devbox.py`: `sync NAME`, then
-   `run NAME [--gpu-lock] -- cmake --workflow --preset cuda-unit`
-   (`--gpu-lock` serializes GPU use on a shared box; `pull NAME REMOTE_REL
-   LOCAL` copies results back). For timing and Nsight work, prefer
-   `python -m benchmarks perf run|ab` / `profile nsys|ncu` with
-   `--cluster atv-NAME`: it does sync, `run --gpu-lock` and pull for you
-   (`--build-dir` and `--out` relative to the repository; see
-   `docs/developer/profiling.md`, Workflow).
+   `GPU/buildenv-gcccuda/2026.03-cu13.0`), or
+   `cmake --workflow --preset cuda-unit` on a host with a GPU. Run one job at a
+   time on a card. Time with `atv_perf` and capture with Nsight as in
+   `docs/developer/profiling.md`, Workflow.
 6. **Run the multi-GPU tests on a box with that many GPUs.** They are
    registered only for `-DATV_TEST_GPUS=<count>` (AGENTS.md, Testing): on a
-   2-GPU devbox,
-   `run NAME -- 'export ATV_CUDA_ARCHITECTURES=120; cmake --preset cuda-unit
+   2-GPU host,
+   `export ATV_CUDA_ARCHITECTURES=120; cmake --preset cuda-unit
    -DATV_TEST_GPUS=2 && cmake --build build-cuda-unit -j48 && ctest
-   --test-dir build-cuda-unit -L multigpu --output-on-failure'` (then
+   --test-dir build-cuda-unit -L multigpu --output-on-failure` (then
    `-L cuda` for the whole CUDA suite; GH200 batch: `ATV_TEST_GPUS` knob of
    `gpu_job.sh`). The sync-free step loop of `cuda::md::MultiGpu` is checked
-   with the `md.multi-gpu-nve` case (`python -m benchmarks profile nsys --case md.multi-gpu-nve --cluster mg`):
+   with the `md.multi-gpu-nve` case of `atv_perf` under `nsys profile`:
    no synchronize and no blocking `cudaMemcpy` inside the `multi_gpu/run`
    range.
 7. **Never hard-code the GPU architecture.** Set

@@ -5,8 +5,6 @@ another program, and nothing is registered with CTest.
 
 ```text
 benchmarks/
-  __main__.py   python -m benchmarks perf | profile
-  framework/    runs, compares and profiles the cases; GPU devboxes
   perf/         the native cases (C++ and CUDA), one executable: atv_perf
 ```
 
@@ -21,16 +19,12 @@ benchmarks/
 Build with `-DATV_BUILD_BENCHMARKS=ON`, then:
 
 ```bash
-python -m benchmarks perf list --build-dir build/perf
-python -m benchmarks perf run --build-dir build/perf --case md.lj-cpu --out build/perf/run
-python -m benchmarks perf compare build/perf/before build/perf/after
-python -m benchmarks perf ab --binary-a A/bin/atv_perf --binary-b B/bin/atv_perf \
-  --case md.lj-cpu --out build/perf/ab
-python -m benchmarks profile nsys --build-dir build/perf --case md.residency --out build/perf/nsys
+build/perf/bin/atv_perf list
+build/perf/bin/atv_perf run --case md.lj-cpu --threads 1 --json before.json
 ```
 
-`--cluster NAME` runs the same command on a GPU devbox. The cases, their options and
-their checks are in [`perf/README.md`](perf/README.md), the way to measure in
+The cases, their options and their checks are in [`perf/README.md`](perf/README.md),
+the way to measure, compare and profile in
 [`docs/developer/profiling.md`](../docs/developer/profiling.md).
 
 ## Rules

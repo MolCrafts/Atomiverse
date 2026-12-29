@@ -61,17 +61,16 @@ The capture must cover the whole process, so allocations and the closing
 profiler marker are recorded:
 
 ```sh
-python -m benchmarks profile nsys --build-dir "$BUILD" \
-  --case semiempirical.nddo-energy.resident --variant am1 --size 16 \
-  --full-process --audit window --out "$RAW"
+nsys profile --trace=cuda,nvtx --cuda-memory-usage=true --cuda-graph-trace=node -o "$RAW" \
+  "$BUILD/bin/atv_perf" run --case semiempirical.nddo-energy.resident --variant am1 \
+  --size 16 --threads 1 --repeats 1 --profile
 ```
 
-`--audit window` (`benchmarks/framework/nsight.py`) selects the window from
-the return of `cudaProfilerStart` to the entry into `cudaProfilerStop` and
-asserts that every kernel, memcpy, memset and synchronization launched inside
-it also completes inside it, that the final stream synchronization returns
-after all of that activity and that every runtime call in the window returns
-zero; it reports transfer sizes and allocator calls. Repeat with `rm1`.
+Look at the window from the return of `cudaProfilerStart` to the entry into
+`cudaProfilerStop`: every kernel, memcpy, memset and synchronization launched inside
+it also completes inside it, the final stream synchronization returns
+after all of that activity and every runtime call in the window returns
+zero. Repeat with `rm1`.
 Profiled timings include profiler overhead; keep them separate from latency
 samples. To determine residency, inspect the captured memory transfers and
 allocator calls, not the source.

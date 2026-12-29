@@ -253,19 +253,17 @@ def check_versions() -> None:
 
 
 def same_tool_versions() -> None:
-    """One version of each linter: the commit hooks, the checks and the development image."""
+    """One version of each linter: the commit hooks and the checks."""
     hooks = dict(
         re.findall(r"repo: \S*/(\S+)\n\s+rev: \w+\s+# v?(\S+)", (ROOT / ".pre-commit-config.yaml").read_text())
     )
     names = {"mirrors-clang-format": "clang-format", "ruff-pre-commit": "ruff", "gersemi-pre-commit": "gersemi"}
     wanted = {names.get(name, name): version for name, version in hooks.items() if name != "pre-commit-hooks"}
     wanted["clang-tidy"] = wanted["clang-format"]
-    image = dict(re.findall(r"([\w-]+)==([\w.]+)", (ROOT / "benchmarks/framework/devbox/Dockerfile").read_text()))
     group = dict(item.split("==") for item in toml("python/pyproject.toml")["dependency-groups"]["ci"] if "==" in item)
-    for place, versions in (("devbox/Dockerfile", image), ("python/pyproject.toml", group)):
-        for name in wanted.keys() & versions.keys():
-            if versions[name] != wanted[name]:
-                sys.exit(f"{place} has {name} {versions[name]}, .pre-commit-config.yaml has {wanted[name]}")
+    for name in wanted.keys() & group.keys():
+        if group[name] != wanted[name]:
+            sys.exit(f"python/pyproject.toml has {name} {group[name]}, .pre-commit-config.yaml has {wanted[name]}")
 
 
 def tidy(tree: Path, files: list[str], lines: dict[str, list[list[int]]] | None = None) -> None:
@@ -448,7 +446,7 @@ def check_docs() -> None:
 
 
 def check_package() -> None:
-    """The pure wheel and the sdist that users get, and the benchmark framework on it."""
+    """The pure wheel and the sdist that users get."""
     molpy_wheel()
     out = WORK / "package"
     shutil.rmtree(out, ignore_errors=True)
@@ -458,8 +456,6 @@ def check_package() -> None:
     ships(wheel, "py.typed")
     install(wheel)
     run(PYTHON, "-m", "pytest", "python/tests/test_pure_import.py", "python/tests/test_install_cli.py", "-q")
-    if platform.system() != "Windows":
-        run(PYTHON, "-m", "pytest", "tests/benchmarks", "-q")
 
 
 def check_cuda() -> None:
