@@ -36,6 +36,7 @@ class BondHarmonic : public Bond
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class BondNanotubeStretch;
     std::vector<double> K_, r0_;
 
     /// @brief Resolved-tuple cache; rebuilt on migration / halo full rebuild.
