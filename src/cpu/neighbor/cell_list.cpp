@@ -556,32 +556,29 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
             const int last = cj + run - 1;
             const int end = cell_offset_ptr[last] + cell_count_ptr[last];
 
-            // Half-stencil: only the home cell (cj==ci) needs the j>i
-            // reject; forward cells contribute every j exactly once.
-            // Full-stencil: every cell rejects j<=i.
-            const bool reject_le_i = !use_half || (cj == ci);
+            const auto check_distance = [&](int j) {
+                const double dx = xi - x_ptr[j];
+                const double dy = yi - y_ptr[j];
+                const double dz = zi - z_ptr[j];
+                append(j, dx * dx + dy * dy + dz * dz < rc_sq);
+            };
 
+            // A forward run never includes the home cell. Its reverse is
+            // absent from the half stencil, so every candidate is ours.
+            if (use_half && cj != ci)
+            {
+                for (int idx = start; idx < end; ++idx)
+                    check_distance(binned_ptr[idx]);
+                continue;
+            }
+
+            // Symmetrically scanned cells need an owner for each pair.
             for (int idx = start; idx < end; ++idx)
             {
-                int j = binned_ptr[idx];
-                if (j <= i && reject_le_i)
+                const int j = binned_ptr[idx];
+                if (j <= i)
                     continue;
-                // Multi-rank ghost-pair tie-breaker: when j is a halo
-                // ghost (j >= n_local), only the rank whose owner has
-                // the smaller tag adds this pair. Without this, the
-                // same owner-ghost pair gets added on BOTH ranks (each
-                // sees its own atom as having the smaller local row),
-                // double-counting LJ energy + virial.
-                //
-                // Gated by `reject_le_i`: the tie-break applies only where
-                // both ranks scan the pair symmetrically -- every cell in
-                // the full stencil, but ONLY the home cell in the half
-                // stencil. In a half-stencil forward cell the partner rank
-                // sees the pair as a backward cell and never scans it, so
-                // applying the tie-break there would drop the pair on both
-                // ranks. (`reject_le_i == !use_half || cj == ci` is exactly
-                // "this cell is scanned by both ranks".)
-                if (reject_le_i && j >= n_local)
+                if (j >= n_local)
                 {
                     if (triclinic_)
                     {
@@ -619,12 +616,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
                     }
                 }
 
-                const double dx = xi - x_ptr[j];
-                const double dy = yi - y_ptr[j];
-                const double dz = zi - z_ptr[j];
-
-                double r2 = dx * dx + dy * dy + dz * dz;
-                append(j, r2 < rc_sq);
+                check_distance(j);
             }
         }
     };

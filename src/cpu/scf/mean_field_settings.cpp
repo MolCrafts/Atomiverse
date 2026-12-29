@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/scf/ecp_potential.h"
+#include "atomiverse/cpu/scf/internal/becke_grid.h"
 
 namespace ATV::cpu::scf
 {
@@ -223,6 +224,9 @@ void MeanFieldMethod<D>::set_coulomb(Coulomb kind, int cfmm_order, double cfmm_t
 template <typename D>
 void MeanFieldMethod<D>::set_grid(GridLevel level)
 {
+    if (grid_level_ == level)
+        return;
+    *has_result_sp_ = false;
     set_(grid_level_, level);
 }
 
@@ -231,6 +235,10 @@ void MeanFieldMethod<D>::set_grid(int n_radial, int n_angular)
 {
     if (n_radial < 1 || n_angular < 1)
         refuse("set_grid", "n_radial and n_angular must be at least 1");
+    internal::lebedev_grid(n_angular);
+    if (grid_level_ == GridLevel::SG0 && n_radial_ == n_radial && n_angular_ == n_angular)
+        return;
+    *has_result_sp_ = false;
     set_(grid_level_, GridLevel::SG0);
     set_(n_radial_, n_radial);
     set_(n_angular_, n_angular);

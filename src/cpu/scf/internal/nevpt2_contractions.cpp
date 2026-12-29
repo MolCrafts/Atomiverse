@@ -3,13 +3,13 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
+#include "atomiverse/cpu/scf/internal/orbital_canonicalization.h"
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/misc/xsort.hpp>
 #include <xtensor/views/xview.hpp>
 
 namespace ATV::cpu::scf::internal
@@ -109,36 +109,6 @@ Matrix mean_field_potential(PairMatrices& pairs, const Matrix& coefficients, con
     return potential;
 }
 
-/// @brief Fix the rotation inside each degenerate subspace of `vectors`.
-/// @param frame AO coefficients of the block that `vectors` rotates.
-void orient_degenerate(const auto& values, const Matrix& frame, auto& vectors)
-{
-    const int size = static_cast<int>(values.size());
-    // Strong contraction takes a quotient per spatial pattern, so an
-    // arbitrary rotation of degenerate eigenvectors can change the sum.
-    // Orient each remaining subspace along a well-resolved AO projection.
-    for (int first = 0; first < size;)
-    {
-        int last = first + 1;
-        while (last < size && values(last) - values(first) <= 1e-10)
-            ++last;
-        for (int k = first; k + 1 < last; ++k)
-        {
-            Matrix block = xt::view(vectors, xt::all(), xt::range(k, last));
-            const Matrix projected = xt::linalg::dot(frame, block);
-            const auto norms = xt::eval(xt::sum(xt::square(projected), {1}));
-            const auto pivot = xt::argmax(norms >= 0.25 * xt::amax(norms)())();
-            // Householder reflection maps the pivot row to +/- e_1.
-            xt::xtensor<double, 1> v = xt::view(projected, pivot, xt::all());
-            v(0) += std::copysign(std::sqrt(norms(pivot)), v(0));
-            v /= xt::linalg::norm(v);
-            block -= 2.0 * xt::linalg::outer(xt::linalg::dot(block, v), v);
-            xt::view(vectors, xt::all(), xt::range(k, last)) = block;
-        }
-        first = last;
-    }
-}
-
 /// @brief Canonicalize only the inactive and the virtual block of the Fock matrix.
 ///
 /// The active CI and integrals remain in the same basis, including at natural degeneracies.
@@ -159,8 +129,10 @@ Matrix canonical_rotation(const Matrix& fock, const Matrix& coefficients, int co
             for (int q = start; q < end; ++q)
                 f(p - start, q - start) = fock(p, q);
         }
-        auto [values, vectors] = xt::linalg::eigh(f);
-        orient_degenerate(values, Matrix(xt::view(coefficients, xt::all(), xt::range(start, end))), vectors);
+        const auto [values, eigenvectors] = xt::linalg::eigh(f);
+        RealMatrix vectors = eigenvectors;
+        const Matrix frame = xt::view(coefficients, xt::all(), xt::range(start, end));
+        orient_degenerate(values, vectors, &frame);
         for (int p = start; p < end; ++p)
         {
             eps[p] = values(p - start);
