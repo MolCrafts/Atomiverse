@@ -46,10 +46,10 @@ and ``n_imaginary`` counts them.
 
 Using a supplied Hessian
 ------------------------
-Supply a finite,
-symmetric float64 NumPy array of shape (3N, 3N) in eV/Å². Order coordinates
-as x, y, z for each atom in Frame order. The driver uses standard masses
-from ``atomic_number`` and returns mass-weighted modes in columns. This
+Supply a finite, symmetric float64 NumPy array of shape (3N, 3N) in eV/Å².
+Order coordinates as x, y, z for each atom in Frame order. The driver uses
+standard masses from ``atomic_number`` and returns mass-weighted modes in
+columns. This
 call preserves the force plan and skips thermochemistry. Its zero
 thermochemistry fields are placeholders. Heat capacities can still be
 computed from the projected spectrum::
