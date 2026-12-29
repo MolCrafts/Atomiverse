@@ -43,21 +43,23 @@ DipolePair dipole_pair(int i, int j, const double* x, const double* y, double sc
 double iterate(std::span<const DipolePair> pairs, std::span<const double> alpha, const double* field, double tol,
                int max_iter, std::vector<double>& mu, std::vector<double>& next, int& used)
 {
-    std::fill(mu.begin(), mu.end(), 0.);
+    std::ranges::fill(mu, 0.);
     used = 0;
     while (used < max_iter)
     {
         std::copy_n(field, next.size(), next.begin());
         for (const auto& p : pairs)
         {
-            const auto* a = mu.data() + 3 * p.i;
-            const auto* b = mu.data() + 3 * p.j;
+            const auto i = 3 * static_cast<std::size_t>(p.i);
+            const auto* a = mu.data() + i;
+            const auto j = 3 * static_cast<std::size_t>(p.j);
+            const auto* b = mu.data() + j;
             const double u = p.longitudinal * dot(a, p.d.data());
             const double v = p.longitudinal * dot(b, p.d.data());
             for (int k = 0; k < 3; ++k)
             {
-                next[3 * p.i + k] += v * p.d[k] - p.isotropic * b[k];
-                next[3 * p.j + k] += u * p.d[k] - p.isotropic * a[k];
+                next[i + k] += v * p.d[k] - p.isotropic * b[k];
+                next[j + k] += u * p.d[k] - p.isotropic * a[k];
             }
         }
         double delta = 0;
@@ -110,7 +112,11 @@ double solve_induced_dipoles(int n, const double* pos, const double* alpha, cons
         for (int j = 0; j < i; ++j)
         {
             if (alpha[j] > 0)
-                pairs.push_back(dipole_pair(i, j, pos + 3 * i, pos + 3 * j, a3 / std::sqrt(alpha[i] * alpha[j])));
+            {
+                pairs.push_back(dipole_pair(i, j, pos + 3 * static_cast<std::size_t>(i),
+                                            pos + 3 * static_cast<std::size_t>(j),
+                                            a3 / std::sqrt(alpha[i] * alpha[j])));
+            }
         }
     }
     mu.resize(3 * sites);
@@ -201,8 +207,8 @@ void QmmmPolarizable::prepare_field_(const LaunchContext& ctx, const NearestPair
     // Refresh geometry even if the neighbor list survived this displacement.
     const double scale = thole_a_ * thole_a_ * thole_a_ / alpha_;
     tensors_.clear();
-    std::fill(field_.begin(), field_.end(), 0.);
-    std::fill(seen_.begin(), seen_.end(), -1);
+    std::ranges::fill(field_, 0.);
+    std::ranges::fill(seen_, -1);
     for (int i = 0; i < n; ++i)
     {
         if (qm[i])
@@ -216,15 +222,18 @@ void QmmmPolarizable::prepare_field_(const LaunchContext& ctx, const NearestPair
             if (!(r2 > 0) || !std::isfinite(r2))
                 throw std::invalid_argument("QmmmPolarizable requires positive finite source separations");
             const double factor = charges_[j] / (r2 * std::sqrt(r2));
-            field_[3 * i] += factor * dx;
-            field_[3 * i + 1] += factor * dy;
-            field_[3 * i + 2] += factor * dz;
+            const auto start = 3 * static_cast<std::size_t>(i);
+            field_[start] += factor * dx;
+            field_[start + 1] += factor * dy;
+            field_[start + 2] += factor * dz;
             if (!qm[j] && j < i)
                 tensors_.push_back(dipole_pair(i, j, positions_[i].data(), positions_[j].data(), scale));
         });
         if (count != n - 1)
+        {
             throw std::runtime_error("QmmmPolarizable: increase the NeighborList cutoff to cover every MM atom "
                                      "and all its partners, excluding the skin");
+        }
     }
 }
 
@@ -238,7 +247,7 @@ void QmmmPolarizable::add_forces_(Frame& frame, const NearestPairs& pairs, doubl
     {
         if (polarizabilities_[i] == 0)
             continue;
-        const auto* mi = mu_.data() + 3 * i;
+        const auto* mi = mu_.data() + 3 * static_cast<std::size_t>(i);
         pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
             const double d[3]{dx, dy, dz};
             const double factor = coulomb * charges_[j] / (r2 * std::sqrt(r2));
@@ -254,8 +263,8 @@ void QmmmPolarizable::add_forces_(Frame& frame, const NearestPairs& pairs, doubl
     const double scale = thole_a_ * thole_a_ * thole_a_ / alpha_;
     for (const auto& p : tensors_)
     {
-        const auto* mi = mu_.data() + 3 * p.i;
-        const auto* mj = mu_.data() + 3 * p.j;
+        const auto* mi = mu_.data() + 3 * static_cast<std::size_t>(p.i);
+        const auto* mj = mu_.data() + 3 * static_cast<std::size_t>(p.j);
         const auto* d = p.d.data();
         const double r2 = dot(d, d);
         const double r = std::sqrt(r2);

@@ -57,6 +57,7 @@ class QmmmPolarizable : public Potential, public NeighborConsumer
 {
   public:
     bool requires_full_frame() const override { return true; }
+    bool requires_tag_index() const override { return true; }
     const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     AccReal neighbor_cutoff() const override { return std::max(vdw_.cutoff(), sub_.embed_cutoff()); }
     NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }

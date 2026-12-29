@@ -136,3 +136,36 @@ def test_evaluate_retains_electronic_engine_and_coupling(method):
     assert np.isfinite(frame.meta["energy"])
     assert np.linalg.norm(vectors(frame, "induced_dipole_")) > 0
     np.testing.assert_array_equal(frame["atoms"]["charge"], _CHARGES)
+
+
+@pytest.mark.parametrize("right", [-2.0, 8.0])
+def test_evaluate_uses_nearest_sources_and_open_tensor(right):
+    # Unit nuclear source at zero. The two nearest fields are +/-1/4.
+    # The antisymmetric axial mode has eigenvalue -2/r³ at the input separation r.
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(10.0)
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([0.0, 2.0, right]))
+    atoms.insert("y", np.zeros(3))
+    atoms.insert("z", np.zeros(3))
+    atoms.insert("charge", np.zeros(3))
+    atoms.insert("type_id", np.ones(3, np.uint64))
+    atoms.insert("atomic_number", np.array([1, 8, 8], np.uint64))
+    atoms.insert("qm", np.array([1, 0, 0], np.uint64))
+    frame["atoms"] = atoms
+    term = coupling(a=0)
+    evaluate(term).run(frame)
+    moment = 0.25 / (1 / term.alpha + 2 / abs(2 - right) ** 3)
+    np.testing.assert_allclose(frame["atoms"]["induced_dipole_x"], [0, moment, -moment], rtol=1e-8, atol=0)
+
+
+def test_evaluate_clears_moments_without_mm_sites():
+    frame = molecule()
+    frame["atoms"].insert("qm", np.ones(5, np.uint64))
+    frame["atoms"].insert("charge", np.zeros(5))
+    frame["atoms"].insert("induced_dipole_y", np.ones(5))
+    term = coupling()
+    evaluate(term).run(frame)
+    np.testing.assert_array_equal(vectors(frame, "induced_dipole_"), 0)
+    assert frame.meta["energy"] == term.last_pol_iters() == 0
