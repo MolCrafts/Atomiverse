@@ -1207,6 +1207,28 @@ F, density, r*phi, u, w
 """
 
 
+# Single-span clamped cubics, with one nonzero basis product per body order.
+_UF3 = (
+    """#UF3 POT UNITS: metal
+2B Si Si 0 3 uk
+4 8
+0 0 0 0 4 4 4 4
+4
+8 0 0 0
+#
+#UF3 POT UNITS: metal
+3B Si Si Si 0 3 uk
+8 4 4 8 8 8
+0 0 0 0 8 8 8 8
+0 0 0 0 4 4 4 4
+0 0 0 0 4 4 4 4
+4 4 4
+120 0 0 0
+"""
+    + "0 0 0 0\n" * 15
+    + "#\n"
+)
+
 _ISOLATED = frozenset({FORCE, SYMMETRY, SIZE})
 _CRYSTAL = frozenset({FORCE, STRESS, SYMMETRY, SIZE})
 _FF, _SQM, _HF = "ATV_BUILD_POTENTIALS", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_HF"
@@ -1317,6 +1339,7 @@ METHODS = [
     Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("uf3", silicon, classical(4.0, lambda: atv.potentials.UF3(_UF3, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),
     Method("lj-class2-soft", argon, classical(8.5, lambda: atv.potentials.pair.LJClass2Soft(0.0104, 3.82, 8.5, lambda_=0.75, shift=True)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_CLASS2")),
     Method("switching-work", argon, switching_work, _CRYSTAL, _PAIRS),

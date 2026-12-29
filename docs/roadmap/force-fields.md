@@ -156,6 +156,7 @@ stack, which reduces the total only.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | MARTINI / IBI / … | ○ | ○ | |
+| UF3 | ✓ | ○ | [evidence](../../python/tests/test_uf3.py) |
 | SDK 9-6 (lj/spica lj9_6) | ✓ | ○ | Explicit 9–6 pair tables, energy shifts and special weights in local MD and Evaluate. No other nonbonded powers. See SDK angle for bonded repulsion. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/sdk-pair) Scalar and typed 9–6 wells with energy shifts and special weights in local MD and Evaluate. [evidence](../../python/tests/test_pair_sdk.py) The 9–6 restriction in the original record is superseded by the mixed SDK pairs row below. |
 | SDK angle (SPICA) | ✓ | ○ | Local MD and Evaluate with typed 9–6, 12–4, 12–5 and 12–6 endpoint repulsion and a global repscale switch. [evidence](../../tests/cpu/potentials/test_angle_sdk.cpp) |
 | SDK mixed 12–4, 12–5 and 12–6 pairs | ✓ | ○ | Choose each pair independently, including 9–6, with per-pair cutoffs, shifts and special weights in local MD and Evaluate. [evidence](../../python/tests/test_pair_sdk.py) |

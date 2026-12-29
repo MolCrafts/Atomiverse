@@ -241,3 +241,4 @@ scf.rks-provider-forces,cpu,"18 waters 4 Å apart, STO-3G Fine, RKS.calc_forces 
 md.pppm,cpu,"46,656 ions, ik order 5, 64³, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,4.37071,LAMMPS 20250722 Update 4,14.5795,3.34,eb8b1f2f6,2026-12-29
 scf.ghf,cpu,"16 H3 radicals 40 Å apart, 48 atoms, 96 AOs, GHF CFMM-J 6-31G",1,AMD EPYC 9655 96-Core Processor,2.00756,PySCF 2.15.1,10.927,5.44,c6e6b23f0,2026-12-29
 scf.rks,cpu,"32 waters, PBE/def2-mSVP",8,AMD EPYC 9655 96-Core Processor,14.874,PySCF 2.15.1,25.1578,1.69,0d68df2f7,2026-12-29
+component.pair.uf3,cpu,"50,653 Si at 0.055 atoms/Å³, UF3 2B+3B",1,AMD EPYC 9655 96-Core Processor,0.361477,LAMMPS 2025.7.22.4.0,0.580092,1.60,bfadf5bb8,2026-12-29

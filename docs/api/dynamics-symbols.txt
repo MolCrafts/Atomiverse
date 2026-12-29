@@ -155,6 +155,7 @@
 ::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds
 ::: ATV::cpu::Tersoff
+::: ATV::cpu::UF3
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
 ::: ATV::cpu::vib::ir_intensities

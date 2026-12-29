@@ -232,3 +232,4 @@ md.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,--size 36 --steps 100 --thr
 scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,--variant cfmm-631g --size 16 --threads 1 --param cache_mb=0
 vibration.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity,Closed-form harmonic oscillator,--threads 1
 scf.rks,dft/rks-molecular-energy,PySCF,--variant def2-msvp --size 32
+component.pair.uf3,force-fields/uf3,LAMMPS,--threads 1

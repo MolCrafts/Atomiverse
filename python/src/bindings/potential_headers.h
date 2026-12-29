@@ -64,3 +64,4 @@
 #include "atomiverse/cpu/potentials/sw.h"
 #include "atomiverse/cpu/potentials/reaxff_bonds.h"
 #include "atomiverse/cpu/potentials/tersoff.h"
+#include "atomiverse/cpu/potentials/uf3.h"

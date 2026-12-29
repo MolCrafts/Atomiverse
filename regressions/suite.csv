@@ -189,3 +189,4 @@ potentials.pppm-absolute,force-fields/pppm-hockney-eastwood-ik
 scf.ghf-cfmm,hartree-fock/cfmm-j
 vib.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity
 scf.rks-def2-msvp,dft/hf-3c-pbeh-3c
+potentials.uf3,force-fields/uf3
