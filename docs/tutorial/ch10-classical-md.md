@@ -545,6 +545,11 @@ md.run(frame, 4)
 print(spring.signed_force)
 ```
 
+Register the spring once with `md.set_evaluator(spring)`. You can call
+`md.run` repeatedly with that spring. Use a separate spring instance for
+each live MD driver. Once the driver is destroyed, you can register the
+spring with another driver.
+
 Use single-rank Verlet and positive finite masses. Omit `group_mask` to
 include all atoms. A positive selector matches any shared bit of the current
 `atoms.group_mask` (unsigned integers from 0 through 2³¹−1). Select at least

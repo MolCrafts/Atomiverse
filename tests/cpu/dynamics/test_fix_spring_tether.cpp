@@ -36,6 +36,9 @@ TEST(FixSpringTether, BuildRejectsInvalidSelectionAndMass)
     EXPECT_THROW(spring.build({ctx, wide}), std::invalid_argument);
 
     auto& atoms = f.block("atoms");
+    atoms.insert("group_mask", {ColDType::Storage, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+    EXPECT_THROW(spring.build({ctx, f}), std::invalid_argument);
+    atoms.erase("group_mask");
     atoms.insert("group_mask", {ColDType::Int, 1, ColGroup::Core, 0, 0, kDynamicFieldId});
     f.span(kAtom_mass)[0] = 1;
     f.span(cpu::kAtomGroupMask)[0] = 2;

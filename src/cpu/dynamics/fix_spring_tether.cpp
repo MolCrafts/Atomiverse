@@ -43,10 +43,15 @@ Moments group_moments(const Frame& frame, int n, std::optional<int> mask, [[mayb
     const int* groups = nullptr;
     if (mask)
     {
-        if (!frame.has("atoms", "group_mask") ||
-            !(frame.block("atoms").columns().at(kAtomGroupMask.key).flags() & kColMigrate))
-            throw std::invalid_argument("FixSpringTether: supply atoms.group_mask with kColMigrate");
-        groups = frame.span(kAtomGroupMask);
+        constexpr auto how_to = "FixSpringTether: supply atoms.group_mask as one integer per atom with kColMigrate";
+        const auto& columns = frame.block(kAtomGroupMask.block).columns();
+        const auto column = columns.find(kAtomGroupMask.key);
+        if (column == columns.end() || column->second.dtype() != kAtomGroupMask.dtype)
+            throw std::invalid_argument(how_to);
+        const auto values = frame.span(kAtomGroupMask);
+        if (values.cols() != 1 || !(column->second.flags() & kColMigrate))
+            throw std::invalid_argument(how_to);
+        groups = values.data();
     }
     const StorageReal* mass = frame.span(kAtom_mass);
     const ImageInt* image = frame.span(kAtom_image);

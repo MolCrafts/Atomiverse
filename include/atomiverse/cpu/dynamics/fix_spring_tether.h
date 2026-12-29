@@ -23,6 +23,7 @@ class FixSpringTether final : public cpu::Bias
     /// @param anchor Fixed coordinates [length]. Omit an axis with std::nullopt.
     /// @param r0 Nonnegative equilibrium distance [length].
     /// @param group_mask Match any shared bit of atoms.group_mask, or omit for all owned atoms.
+    ///        Supply one nonnegative integer per atom with the kColMigrate flag when selecting a group.
     FixSpringTether(double K, std::array<std::optional<double>, 3> anchor, double r0 = 0,
                     std::optional<int> group_mask = std::nullopt);
 

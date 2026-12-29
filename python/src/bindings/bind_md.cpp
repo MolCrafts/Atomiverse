@@ -1798,6 +1798,8 @@ void bind_md(nb::module_& m)
     using Tether = cpu::md::FixSpringTether;
     nb::class_<Tether>(m, "FixSpringTether",
                        "Restrain the unwrapped center of mass in single-rank Verlet. "
+                       "Register each spring once with MD.set_evaluator. "
+                       "Use a separate instance for each live MD driver. "
                        "K is energy/length². anchor and r0 are lengths. None excludes an axis. "
                        "Match any shared bit in atoms.group_mask or omit group_mask for all atoms. "
                        "The radius has a floor of 1e-10 in run units. No virial is added.")
