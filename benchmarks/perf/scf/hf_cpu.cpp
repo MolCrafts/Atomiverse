@@ -11,7 +11,7 @@
 /// CFMM order 10, streaming by default, 1e-11 Ha and 1e-8 residual.
 /// atv_perf run --case scf.ghf-cpu --variant cfmm-631g --size 16 --threads 1 --param cache_mb=0
 /// 48 H, 96 spatial AOs, AMD EPYC 9655, one thread, best of five alternating solves after warm-up:
-/// native 2.33572 s, Python calc_energy 2.12988 s, direct PySCF 2.15.1 GHF.kernel 9.25924 s
+/// native 2.00756 s, Python calc_energy 2.02031 s, direct PySCF 2.15.1 GHF.kernel 10.9270 s
 /// including Hcore guess, NORMALIZE_GTO=False, max_memory=0, direct_scf_tol=1e-13.
 /// Options: --param cache_mb=MB (exact-J/K cache
 /// budget, default 4000; 0 streams), --param forces=1, --param mpi=1

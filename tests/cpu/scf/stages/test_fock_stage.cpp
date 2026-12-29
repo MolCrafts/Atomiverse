@@ -369,9 +369,13 @@ TEST(FockStage, LaunchMapsSphericalFarPairsAndPreservesSpinorExchange)
         }
         EXPECT_LE(xt::amax(xt::abs(k - direct_k))(), 1e-10);
         if (order == 0)
+        {
             EXPECT_GT(std::abs(j(19, 19) - direct_j(19, 19)), 1e-9);
+        }
         else
+        {
             EXPECT_LE(xt::amax(xt::abs(j - direct_j))(), 1e-8);
+        }
     }
 }
 
