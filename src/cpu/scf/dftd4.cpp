@@ -287,7 +287,7 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
             {-0.02858894127595, 0.02858894127595},
             {0.05061953301341, -0.05061953301341},
         };
-        static_assert(std::size(states) == kD4NRef[6]);
+        static_assert(std::ssize(states) == kD4NRef[6]);
         return states[ir - 1];
     }
     case 7: {
@@ -298,7 +298,7 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
             {-0.42898107659879, 0.1429936921996},
             {-0.0, 0.0},
         };
-        static_assert(std::size(states) == kD4NRef[7]);
+        static_assert(std::ssize(states) == kD4NRef[7]);
         return states[ir - 1];
     }
     case 8: {
@@ -308,7 +308,7 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
             {-0.5637671674311, 0.28188358371555},
             {-2e-14, 0.0},
         };
-        static_assert(std::size(states) == kD4NRef[8]);
+        static_assert(std::ssize(states) == kD4NRef[8]);
         return states[ir - 1];
     }
     case 9: {
@@ -317,7 +317,7 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
             {1e-14, 0.0},
             {-0.39039862127573, 0.39039862127574},
         };
-        static_assert(std::size(states) == kD4NRef[9]);
+        static_assert(std::ssize(states) == kD4NRef[9]);
         return states[ir - 1];
     }
     default:

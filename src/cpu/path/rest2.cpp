@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <atomic>
+#include <mutex>
 #include <set>
 #include <utility>
 
@@ -89,10 +90,30 @@ struct NextReplica final : Integrator
     }
 };
 } // namespace
+
+struct Rest2::LastNeighborhood
+{
+    [[nodiscard]] std::shared_ptr<const Neighborhood> load() const
+    {
+        const std::scoped_lock lock(guard_);
+        return kept_;
+    }
+    void store(std::shared_ptr<const Neighborhood> next)
+    {
+        const std::scoped_lock lock(guard_);
+        kept_ = std::move(next);
+    }
+
+  private:
+    mutable std::mutex guard_;
+    std::shared_ptr<const Neighborhood> kept_;
+};
+
 Rest2::Rest2(double temperature, double epsilon, double sigma, double cutoff, double coulomb, double spring,
              double length)
     : beta_(1 / (units::from_style("metal").boltzmann_constant() * temperature)), epsilon_(epsilon), sigma_(sigma),
-      cutoff_(cutoff), coulomb_(coulomb), spring_(spring), length_(length)
+      cutoff_(cutoff), coulomb_(coulomb), spring_(spring), length_(length),
+      neighborhood_(std::make_shared<LastNeighborhood>())
 {
     for (double v : {beta_, epsilon, sigma, cutoff, coulomb, spring, length})
     {
@@ -425,7 +446,7 @@ struct Rest2::State
         if (next)
             next->pairs.prepare(f.nlocal(), other, w);
         const double skin = 0.05 * h.cutoff_;
-        auto saved = std::atomic_load(&h.neighborhood_);
+        auto saved = h.neighborhood_->load();
         if (saved && saved->covers(f, skin) && (!next || saved->covers(next->f, skin)))
         {
             reuse(h, *saved, w, other);
@@ -463,7 +484,7 @@ struct Rest2::State
                 cache->reference.resize(initial.nlocal());
                 for (int i = 0; i < initial.nlocal(); ++i)
                     cache->reference[i] = {x[i], y[i], z[i]};
-                std::atomic_store(&h.neighborhood_, std::shared_ptr<const Neighborhood>(std::move(cache)));
+                h.neighborhood_->store(std::move(cache));
             }
         }
         if (next)

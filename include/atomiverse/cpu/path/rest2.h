@@ -49,7 +49,8 @@ class Rest2
   private:
     double beta_, epsilon_, sigma_, cutoff_, coulomb_, spring_, length_;
     struct Neighborhood;
-    mutable std::shared_ptr<const Neighborhood> neighborhood_;
+    struct LastNeighborhood;
+    std::shared_ptr<LastNeighborhood> neighborhood_; ///< Shared by copies; replicas on other threads read it.
     struct State;
     struct Pairs;
 };
