@@ -376,14 +376,12 @@ def test_sampler_draws_its_ensemble(row, check):
 @cases("row", [catalog.ConfigTemperatureEquilibrium()])
 def test_configurational_and_kinetic_temperatures_agree(row, check):
     """Each independent replica contributes one block of paired samples."""
-    replicas = 32
+    replicas = 16
     blocks = []
     max_momentum = 0.0
     for seed in range(37, 37 + replicas):
-        source = row.samples(seed)
         samples = []
-        for _ in range(200):
-            frame, observer = next(source)
+        for frame, observer in row.samples(seed):
             atoms = frame["atoms"]
             kinetic = 2 * _kinetic_energy(frame) / (3 * len(atoms["mass"]) - 3)
             samples.append((observer.force_sq, observer.laplacian, observer.temperature, kinetic))

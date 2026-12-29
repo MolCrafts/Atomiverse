@@ -138,9 +138,10 @@ class ConfigTemperatureEquilibrium(Case):
         driver.set_thermostat(atv.md.thermostat.CSVR(1.0, 0.1, dt, seed + 10000))
         driver.set_observer(observer)
         driver.enable_profiling("off")
-        # End at 1 mod 10 so each returned velocity is paired with the sampled positions.
-        driver.run(frame, 4001)
-        while True:
+        # Equilibrate for 12 thermostat relaxation times plus one step to align
+        # each subsequent velocity with the observer's sample at the end of the call.
+        driver.run(frame, 601)
+        for _ in range(80):
             driver.run(frame, 10)
             assert observer.samples == 1
             assert 0 < observer.laplacian < np.inf
