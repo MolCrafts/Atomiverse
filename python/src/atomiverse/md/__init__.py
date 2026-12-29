@@ -411,6 +411,12 @@ class MD:
         return self
 
     @property
+    def adaptive_timestep(self) -> _cpp.AdaptiveTimestep | None:
+        """Read-only interval limits, or None for fixed steps. Omitted limits remain None."""
+        self._require_same_device("adaptive timestep", "cpu")
+        return self._cpp.adaptive_timestep
+
+    @property
     def timestep(self) -> float:
         """Interval for the next step in run time units."""
         self._require_same_device("timestep", "cpu")

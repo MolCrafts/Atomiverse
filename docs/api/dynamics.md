@@ -257,7 +257,14 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ## Adaptive Verlet clock
 
 Call `sim.set_adaptive_timestep(xmax, every, tmin, tmax, emax)` before
-the first run. For each integrated atom with speed \(v\), force magnitude
+the first run. Read the active limits through `sim.adaptive_timestep()`.
+The borrowed selector exposes `xmax()`, `frequency()` (the cadence), `tmin()`,
+`tmax()`, `emax()` and `group_mask()`. Omitted options remain empty.
+Calling `sim.unfix("adaptive_timestep")` between chunks invalidates the
+pointer and returns the driver to fixed steps at the last selected interval.
+Elapsed time is preserved. With no selector, the getter returns `nullptr`.
+
+For each integrated atom with speed \(v\), force magnitude
 \(F\) and mass \(m\), the trial interval is
 
 \[

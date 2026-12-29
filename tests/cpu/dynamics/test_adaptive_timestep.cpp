@@ -80,7 +80,10 @@ TEST_F(AdaptiveTimestep, UnfixContinuesWithLastSelectedInterval)
     // Constant a=2 gives h=1/2, then v=2 and h=1/(2+1/2).
     EXPECT_DOUBLE_EQ(sim().time(), 0.5);
     EXPECT_DOUBLE_EQ(sim().timestep(), 0.4);
+    ASSERT_NE(sim().adaptive_timestep(), nullptr);
+    EXPECT_DOUBLE_EQ(sim().adaptive_timestep()->xmax(), 1);
     sim().unfix("adaptive_timestep");
+    EXPECT_EQ(sim().adaptive_timestep(), nullptr);
     sim().run(frame(), 2);
     EXPECT_DOUBLE_EQ(sim().timestep(), 0.4);
     EXPECT_DOUBLE_EQ(sim().time(), 1.3);

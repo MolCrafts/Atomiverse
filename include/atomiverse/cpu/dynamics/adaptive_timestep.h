@@ -16,6 +16,29 @@ class AdaptiveTimestep final : public Component
 {
   public:
     [[nodiscard]] std::string name() const override { return "adaptive_timestep"; }
+
+    /// @brief Read the maximum predicted displacement.
+    /// @return Displacement limit [run length].
+    [[nodiscard]] double xmax() const noexcept { return xmax_; }
+
+    /// @brief Read the interval floor.
+    /// @return Lower interval bound [run time], if supplied.
+    [[nodiscard]] std::optional<double> tmin() const noexcept { return tmin_; }
+
+    /// @brief Read the interval ceiling.
+    /// @return Upper interval bound [run time], if supplied.
+    [[nodiscard]] std::optional<double> tmax() const noexcept { return tmax_; }
+
+    /// @brief Read the maximum estimated work per atom.
+    /// @return Work limit [run energy], if supplied.
+    [[nodiscard]] std::optional<double> emax() const noexcept { return emax_; }
+
+    /// @brief Read the group filter.
+    /// @return Selection bits, or no mask for all integrated atoms.
+    [[nodiscard]] std::optional<int> group_mask() const noexcept { return group_mask_; }
+
+    /// @brief Read the selection cadence.
+    /// @return Number of completed steps between estimates.
     [[nodiscard]] int frequency() const override { return every_; }
     [[nodiscard]] int frequency_phase() const override { return every_ - 1; }
     [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }

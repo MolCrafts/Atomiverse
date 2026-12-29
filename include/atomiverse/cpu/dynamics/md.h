@@ -32,6 +32,7 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/dynamics/adaptive_timestep.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
@@ -127,7 +128,7 @@ class MD : public Driver<ATV::md::Phase>
             bias->reserve_history(n_steps * count);
         }
         this->backend_->prepare_run(this->step_counter_);
-        if (adaptive_)
+        if (adaptive_timestep())
         {
             Runtime::DispatchScope dispatch(this->backend_.get());
             prepare_adaptive_step_(frame);
@@ -186,6 +187,10 @@ class MD : public Driver<ATV::md::Phase>
                                std::optional<double> tmax = {}, std::optional<double> emax = {},
                                std::optional<int> group_mask = {});
 
+    /// @brief Inspect the active interval limits.
+    /// @return Borrowed selector until unfix("adaptive_timestep"), or nullptr for fixed steps.
+    [[nodiscard]] const AdaptiveTimestep* adaptive_timestep() const;
+
     /// @brief Read the integrator clock.
     /// @return Upcoming interval [run time].
     [[nodiscard]] double timestep() const;
@@ -201,7 +206,7 @@ class MD : public Driver<ATV::md::Phase>
 
     void build_on(cpu::Runtime& rt) override
     {
-        if (adaptive_)
+        if (adaptive_timestep())
             throw std::logic_error("Adaptive timesteps require a top-level MD run");
         Driver<ATV::md::Phase>::build_on(rt);
     }
@@ -400,7 +405,6 @@ class MD : public Driver<ATV::md::Phase>
 
   private:
     void prepare_adaptive_step_(cpu::Frame& frame);
-    bool adaptive_ = false;
     std::optional<std::string> integrator_set_;
     int scalar_reduce_every_ = 1;
     bool setup_only_ = false;

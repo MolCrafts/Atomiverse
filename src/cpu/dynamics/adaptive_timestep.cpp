@@ -75,11 +75,20 @@ AdaptiveTimestep::AdaptiveTimestep(double xmax, int every, std::optional<double>
 void MD::set_adaptive_timestep(double xmax, int every, std::optional<double> tmin, std::optional<double> tmax,
                                std::optional<double> emax, std::optional<int> group_mask)
 {
-    if (adaptive_ || this->live_)
+    if (this->live_ || adaptive_timestep())
         throw std::logic_error("set_adaptive_timestep must be called once before run");
     this->on(ATV::md::Phase::end_of_step)
         .add(AdaptiveTimestep{xmax, every, tmin, tmax, emax, group_mask}, std::numeric_limits<int>::max());
-    adaptive_ = true;
+}
+
+const AdaptiveTimestep* MD::adaptive_timestep() const
+{
+    for (const auto& binding : mounted())
+    {
+        if (const auto* selector = dynamic_cast<const AdaptiveTimestep*>(binding.component))
+            return selector;
+    }
+    return nullptr;
 }
 
 double MD::timestep() const

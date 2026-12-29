@@ -3433,11 +3433,16 @@ sim.set_observer(atv.md.InitVelocity(120.0, 42))
 sim.set_neighbor(atv.neighbor.NeighborList(6.8, 0.5))
 sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 6.8))
 sim.set_adaptive_timestep(0.03, every=2, tmax=0.002, emax=0.001)
+print(sim.adaptive_timestep.every, sim.adaptive_timestep.tmax)
 sim.run(frame, 0)
 print(sim.time, sim.timestep)
 sim.run(frame, 10)
 print(sim.time, sim.timestep)
 ```
+
+`sim.adaptive_timestep` is `None` for fixed steps. Otherwise its read-only
+properties `xmax`, `every`, `tmin`, `tmax`, `emax` and `group_mask` show the
+configured limits and cadence. Omitted bounds and masks remain `None`.
 
 `sim.timestep` gives the next interval. `sim.time` and the recorded time axis
 count only completed intervals. Each call, including `run(frame, 0)`, selects
