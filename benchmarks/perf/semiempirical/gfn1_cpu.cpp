@@ -16,8 +16,12 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-cpu",
                   1e-5})
 {
     if (s.variant() == "polyene")
+    {
         gfn1_polyene(s);
+    }
     else
+    {
         gfn1_formamide<ATV::cpu::Evaluate, ATV::cpu::semiempirical::GFN1>(s);
+    }
 }
 } // namespace
