@@ -84,6 +84,44 @@ TEST(CasscfIntegrals, ConstructorExpandsCachedPairsInBothOrders)
     EXPECT_TRUE(packed.exchange() == dense.exchange());
 }
 
+TEST(CasscfCycle, CasciFillsUnequalSpinStringsForDiagonalOneBodyLevels)
+{
+    internal::IntegralWorkspace ints;
+    ints.Hcore = {{-3., 0., 0., 0.}, {0., -2., 0., 0.}, {0., 0., -1., 0.}, {0., 0., 0., 1.}};
+    ints.ERI = xt::zeros<double>({4, 4, 4, 4});
+    ints.V_nuc = 0.5;
+    const RealVector levels = {-3., -2., -1., 1.};
+    SlaterDeterminant det(xt::eye<double>(4), levels, {1., 1., 1., 0.}, 3, xt::eye<double>(4), levels, {1., 1., 0., 0.},
+                          2);
+    // Fill each spin independently. E = 2(-3-2)-1+0.5 with either one or two inactive pairs.
+    const std::array occupations{2., 2., 1., 0.};
+    for (const int core : {1, 2})
+    {
+        CasscfCycle cycle(ints.view(), det, 0., 4 - core, 5 - 2 * core);
+        EXPECT_EQ(cycle.ncore, core);
+        EXPECT_EQ(cycle.ci.ground.alphas.size(), core == 1 ? 3U : 2U);
+        EXPECT_EQ(cycle.ci.ground.betas.size(), core == 1 ? 3U : 1U);
+        cycle.casci();
+        cycle.gradient();
+        EXPECT_DOUBLE_EQ(cycle.e_cas, -10.5);
+        const auto density = cycle.ao_density();
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                EXPECT_DOUBLE_EQ(density(i, j), i == j ? occupations[i] : 0.);
+    }
+}
+
+TEST(CasscfCycle, ConstructorRejectsOpenShellForClosedShellConsumers)
+{
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::zeros<double>({2, 2, 2, 2});
+    SlaterDeterminant det(xt::eye<double>(2), {-1., 0.}, {1., 0.}, 1, xt::eye<double>(2), {-1., 0.}, {0., 0.}, 0);
+    const std::array weights{1.};
+    EXPECT_THROW(CasscfCycle(ints.view(), det, 0., 2, 1, nullptr, weights), std::invalid_argument);
+    EXPECT_THROW(CasscfCycle(ints.view(), det, 0., 2, 1, CasscfCycle::Nevpt2Reference{{}, 1e-12}),
+                 std::invalid_argument);
+}
+
 TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState)
 {
     internal::IntegralWorkspace ints;
