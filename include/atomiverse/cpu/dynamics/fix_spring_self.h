@@ -28,6 +28,17 @@ class FixSpringSelf final : public cpu::Bias
     /// @param type_id Initial Frame atom type, or all atoms if omitted.
     explicit FixSpringSelf(double K, const std::string& direction = "xyz", std::optional<int> type_id = std::nullopt);
 
+    /// @brief Ramp the stiffness linearly over an absolute Verlet step interval.
+    /// The endpoint values hold outside the interval, including on force refresh.
+    /// @param K Nonnegative initial stiffness [run energy / length²].
+    /// @param K_stop Nonnegative final stiffness [run energy / length²].
+    /// @param first First step of the ramp (at least zero).
+    /// @param last Final step of the ramp (greater than first).
+    /// @param direction Cartesian axes (xyz, xy, xz, yz, x, y or z).
+    /// @param type_id Initial Frame atom type, or all atoms if omitted.
+    FixSpringSelf(double K, double K_stop, BigInt first, BigInt last, const std::string& direction = "xyz",
+                  std::optional<int> type_id = std::nullopt);
+
     /// @brief Identify the component.
     /// @return Diagnostic name.
     [[nodiscard]] std::string name() const override { return "fix_spring_self"; }
@@ -57,7 +68,13 @@ class FixSpringSelf final : public cpu::Bias
     [[nodiscard]] double last_energy() const noexcept { return energy_; }
 
   private:
+    struct Ramp
+    {
+        double stop;
+        BigInt first, last;
+    };
     const double k_;
+    const std::optional<Ramp> ramp_;
     const std::optional<int> type_;
     const std::array<bool, 3> axes_;
     std::array<std::vector<double>, 3> origin_;

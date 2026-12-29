@@ -849,6 +849,25 @@ def _bond_harmonic_restrain(frame, want):
     driver.run(frame)
 
 
+def _spring_self_ramp(frame, want):
+    # Keep both the reference positions and the midpoint stiffness fixed under perturbations.
+    atoms = frame["atoms"]
+    requested = np.column_stack([atoms[axis] for axis in "xyz"])
+    for axis, origin in zip("xyz", argon().xyz.T, strict=True):
+        atoms[axis][:] = origin + 0.125
+        atoms["v" + axis][:] = 0.0
+    frame["atoms"] = atoms
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+    driver.set_evaluator(atv.md.FixSpringSelf(4.0, ramp=(0.0, 0, 2)))
+    driver.run(frame, 1)
+    atoms = frame["atoms"]
+    for axis, column in zip("xyz", requested.T, strict=True):
+        atoms[axis][:] = column
+    frame["atoms"] = atoms
+    driver.run(frame, 0)
+
+
 def _spring_tether(frame, want):
     tags = frame["atoms"]["tag"]
     frame["atoms"].insert("group_mask", np.where(tags % 3 == 0, 3, 1).astype(np.uint64))
@@ -1621,6 +1640,7 @@ METHODS = [
     Method("electrode-slab-cg", _charged_slab, _electrode_slab_cg, frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("electrode-thomas-fermi", three_atoms, lambda frame, want: _electrode_finite_field(frame, want, screening=True), frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
+    Method("spring-self-ramp", argon, _spring_self_ramp, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("spring-tether", salt, _spring_tether, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("fix-move", lambda: replace(three_atoms(), types=np.array([1, 2, 2])), _fix_move, frozenset({SIZE}), ("ATV_BUILD_MD", *_PAIRS)),
     Method("wall-region", three_atoms, lambda frame, want: _start(
