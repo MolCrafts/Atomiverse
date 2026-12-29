@@ -1,0 +1,125 @@
+#include "atomiverse/cpu/scf/internal/uadc3.h"
+#include "atomiverse/cpu/scf/adc.h"
+#include "atomiverse/cpu/scf/internal/charged_davidson.h"
+#include "atomiverse/cpu/scf/internal/integral_view.h"
+#include "atomiverse/cpu/scf/internal/spin_orbital_integrals.h"
+#include "atomiverse/cpu/scf/slater_determinant.h"
+#include "atomiverse/cpu/scf/uhf.h"
+#include <limits>
+#include <xtensor-blas/xlinalg.hpp>
+
+namespace ATV::cpu::scf
+{
+ADC3Result ADC<UHF>::solve(int n_states) const
+{
+    if (!mf_.has_result() || !mf_.converged())
+        throw std::runtime_error("ADC(3) requires a converged UHF reference. Call calc_energy(frame) first.");
+    if (n_states < 1)
+        throw std::invalid_argument("ADC(3) requires a positive root count");
+    const auto& det = mf_.determinant();
+    const auto pack = mf_.integral_view_();
+    using Spin = SlaterDeterminant::Spin;
+    const auto& ca = det.coefficients(Spin::alpha);
+    const auto& cb = det.coefficients(Spin::beta);
+    const auto nm = ca.shape(1);
+    if (ca.shape() != cb.shape() || nm == 0 || nm > ca.shape(0) ||
+        ca.shape(0) > std::numeric_limits<int>::max() / ca.shape(0) / ca.shape(0))
+        throw std::invalid_argument("Invalid ADC(3) orbital dimensions");
+    const int na = det.n_electrons(Spin::alpha), nb = det.n_electrons(Spin::beta);
+    using Vector = internal::NeutralADC3::Vector;
+    Vector energies;
+    for (bool occupied : {true, false})
+    {
+        for (auto spin : {Spin::alpha, Spin::beta})
+        {
+            const auto& eps = det.orbital_energies(spin);
+            const auto& occ = det.occupations(spin);
+            const int count = det.n_electrons(spin);
+            if (eps.size() != nm || occ.size() != nm || count < 0 || count > static_cast<int>(nm))
+                throw std::invalid_argument("Invalid ADC(3) occupation dimensions");
+            for (int i = 0; i < static_cast<int>(nm); ++i)
+            {
+                if ((i < count) != occupied)
+                    continue;
+                if (occ(i) != (occupied ? 1. : 0.) || !std::isfinite(eps(i)))
+                    throw std::invalid_argument("ADC(3) requires integer occupied-first canonical orbitals");
+                energies.push_back(eps(i));
+            }
+        }
+    }
+    const internal::SpinOrbitalIntegrals eri(pack.ERI.size() ? pack.ERI : pack.eri_working(), ca, cb, na, nb);
+    const internal::NeutralADC3 matrix(eri, energies, na + nb);
+    const auto& diagonal = matrix.diagonal();
+    const int n = static_cast<int>(diagonal.size());
+    if (n_states > n)
+        throw std::invalid_argument("ADC(3) root count exceeds the excitation dimension");
+    if (!std::ranges::all_of(diagonal, [](double v) { return std::isfinite(v); }))
+        throw std::runtime_error("Nonfinite ADC(3) diagonal");
+    auto action = [&](const Vector& x) { return matrix.apply(x); };
+    internal::DavidsonBasis basis(action);
+    const int limit = static_cast<int>(std::min<long long>(n, std::max(64LL, 12LL * n_states)));
+    std::vector<int> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    const int guesses = static_cast<int>(std::min<long long>(n, 2LL * n_states + 6));
+    std::partial_sort(order.begin(), order.begin() + guesses, order.end(),
+                      [&](int i, int j) { return diagonal[i] < diagonal[j]; });
+    for (int j = 0; j < guesses; ++j)
+    {
+        Vector x(n);
+        x[order[j]] = 1.;
+        basis.append(std::move(x));
+    }
+    linalg::RealMatrix cache = xt::zeros<double>({limit, limit});
+    constexpr double tolerance = 1e-9;
+    for (int iteration = 0; iteration < 160; ++iteration)
+    {
+        const int m = basis.size();
+        const auto [w, u] = xt::linalg::eigh(basis.project(cache));
+        std::vector<Vector> corrections;
+        ADC3Result result;
+        for (int j = 0; j < n_states; ++j)
+        {
+            auto [x, r] = basis.combine(u, j);
+            internal::subtract_scaled(r, w(j), x);
+            double norm = std::sqrt(basis.dot(r, r));
+            if (norm <= tolerance)
+            {
+                const double length = std::sqrt(basis.dot(x, x));
+                for (auto& v : x)
+                    v /= length;
+                r = action(x);
+                internal::subtract_scaled(r, w(j), x);
+                norm = std::sqrt(basis.dot(r, r));
+            }
+            if (!std::isfinite(norm))
+                throw std::runtime_error("Nonfinite ADC(3) residual");
+            if (norm > tolerance)
+            {
+                internal::precondition(r, w(j), diagonal);
+                corrections.push_back(std::move(r));
+            }
+            result.energy_ev.push_back(w(j) * units::kHartreeInEv);
+            result.residual_norm_ha.push_back(norm);
+        }
+        if (corrections.empty())
+            return result;
+        if (m == n)
+            break;
+        if (m + corrections.size() > static_cast<std::size_t>(limit))
+        {
+            std::vector<Vector> keep;
+            for (int j = 0; j < std::min(m, guesses); ++j)
+                keep.push_back(basis.combine(u, j).first);
+            basis.clear();
+            for (auto& x : keep)
+                basis.append(std::move(x));
+        }
+        const int start = basis.size();
+        for (auto& r : corrections)
+            basis.append(std::move(r));
+        if (basis.size() == start)
+            break;
+    }
+    throw std::runtime_error("ADC(3) Davidson residual did not converge");
+}
+} // namespace ATV::cpu::scf
