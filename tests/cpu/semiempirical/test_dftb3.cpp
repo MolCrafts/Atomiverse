@@ -135,3 +135,27 @@ TEST(DFTB3, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
         atv_test::expect_wrap_changes_nothing(qm::make_h2(), [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-9);
     }
 }
+
+TEST(DFTB3, SetHydrogenDampingChangesOnlyThreeObScreening)
+{
+    DFTB3 method(DftbSkSet::ThreeOb);
+    EXPECT_EQ(method.hydrogen_damping(), 4.);
+    method.set_hydrogen_damping(3.5);
+    EXPECT_EQ(method.hydrogen_damping(), 3.5);
+    method.set_hydrogen_damping(std::nullopt);
+    EXPECT_FALSE(method.hydrogen_damping());
+    DFTB3 mio(DftbSkSet::MioSketch);
+    EXPECT_FALSE(mio.hydrogen_damping());
+    EXPECT_THROW(mio.set_hydrogen_damping(4.), std::invalid_argument);
+}
+
+TEST(DFTB3, SetHydrogenDampingRejectsInvalidExponentBeforeMutation)
+{
+    DFTB3 method(DftbSkSet::ThreeOb, DftbBoundary::lattice);
+    EXPECT_EQ(method.hydrogen_damping(), 4.);
+    for (double bad : {0., -1., std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        EXPECT_THROW(method.set_hydrogen_damping(bad), std::invalid_argument);
+        EXPECT_EQ(method.hydrogen_damping(), 4.);
+    }
+}

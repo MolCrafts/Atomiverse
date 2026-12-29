@@ -134,9 +134,10 @@ def evaluator(make: Callable[[], object]):
     return solve
 
 
-def dftb3():
+def dftb3(exponent=4.0):
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
     method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+    method.set_hydrogen_damping(exponent)
     method.set_convergence(1e-11)
     return method
 
@@ -624,6 +625,8 @@ METHODS = [
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
+    Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
+    Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),
     Method("gfn0", water, evaluator(lambda: atv.semiempirical.GFN0()), _ISOLATED, (_SQM,)),
     Method("gfn0-spin", water, evaluator(lambda: atv.semiempirical.GFN0(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),

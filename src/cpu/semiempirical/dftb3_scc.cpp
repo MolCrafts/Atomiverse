@@ -39,10 +39,10 @@ Dftb3Scc::Dftb3Scc(std::vector<double> hubbard_u, std::vector<double> hubbard_de
 }
 
 Dftb3Scc::Dftb3Scc(const std::vector<double>& u, const std::vector<double>& du, const std::vector<double>& distance,
-                   const std::vector<int>& species)
+                   const std::vector<int>& species, std::optional<double> exponent)
     : Dftb3Scc(static_cast<int>(u.size()))
 {
-    refresh(u, du, distance, species);
+    refresh(u, du, distance, species, exponent);
 }
 
 Dftb3Scc::Dftb3Scc(int atoms) : n_(atoms)
@@ -76,7 +76,7 @@ double Dftb3Scc::screening_cutoff(double ua, double ub)
 }
 
 void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& du, const std::vector<double>& distance,
-                       const std::vector<int>& species)
+                       const std::vector<int>& species, std::optional<double> exponent)
 {
     if (species.size() != static_cast<std::size_t>(n_) || u.size() != species.size() || du.size() != species.size() ||
         distance.size() != pairs_.size() || pairs_.empty())
@@ -89,7 +89,7 @@ void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& 
     // Bracket the 1e-10 Ha crossing and stop when the variation across the
     // bracket is below 1e-10. Cache this once per species pair. The unscreened
     // tail never ends.
-    double cut[9][9]{};
+    GammaScreening screening[9][9]{};
     for (int z : species)
     {
         if (z != 1 && z != 6 && z != 7 && z != 8)
@@ -107,18 +107,19 @@ void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& 
             }
             if (!(distance[i] > dftb_gamma::kTolSameDist) || !std::isfinite(distance[i]))
                 throw std::invalid_argument("DFTB3: invalid interatomic distance");
-            auto& limit = cut[species[a]][species[b]];
-            if (limit == 0)
+            auto& entry = screening[species[a]][species[b]];
+            if (entry.cutoff == 0)
             {
-                limit = cut[species[b]][species[a]] = screening_cutoff(u[a], u[b]);
+                entry = screening[species[b]][species[a]] =
+                    GammaScreening(species[a], species[b], u[a], u[b], exponent);
             }
-            if (distance[i] > limit)
+            if (distance[i] > entry.cutoff)
             {
                 const double inv = 1 / distance[i];
                 pairs_[i] = {inv, -inv * inv, 0, 0};
                 continue;
             }
-            const DampedGamma g(distance[i], u[a], u[b], species[a] == 1 || species[b] == 1);
+            const DampedGamma g(distance[i], u[a], u[b], entry.damping);
             pairs_[i] = {g.value, g.radial, g.u * du[a], g.ur * du[a]};
         }
     }
