@@ -5,11 +5,11 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
-#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/neighbor/nearest_pairs.h"
 
 namespace ATV::cpu
@@ -93,6 +93,38 @@ struct ShapeBlock
     double energy;
     Shape gradient{};
     std::array<double, 16> hessian{};
+
+    // Solve H step = gradient in this ion's storage. Symmetric elimination
+    // factors H = L D L^T and applies the same updates to the single RHS.
+    // The forward sweep leaves D^-1 L^-1 gradient in step and multipliers in
+    // the lower triangle. This avoids a library dispatch per Newton step.
+    bool solve(Shape& step)
+    {
+        step = gradient;
+        constexpr int n = std::tuple_size_v<Shape>;
+        for (int k = 0; k < n; ++k)
+        {
+            const double pivot = hessian[n * k + k];
+            if (!(pivot > 0) || !std::isfinite(pivot))
+                return false;
+            step[k] /= pivot;
+            for (int j = k + 1; j < n; ++j)
+            {
+                double& entry = hessian[n * k + j];
+                step[j] -= entry * step[k];
+                const double multiplier = entry / pivot;
+                for (int i = j; i < n; ++i)
+                    hessian[n * j + i] -= hessian[n * k + i] * multiplier;
+                entry = multiplier;
+            }
+        }
+        for (int k = n - 1; k >= 0; --k)
+        {
+            for (int i = k + 1; i < n; ++i)
+                step[k] -= hessian[n * k + i] * step[i];
+        }
+        return true;
+    }
 };
 
 ShapeBlock self_block(const Shape& x, DipolarShape p)
@@ -142,8 +174,6 @@ double residual(const ShapeBlock& block)
 template <class EvaluateBlock>
 double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
 {
-    constexpr int n = 4;
-    constexpr int rhs = 1;
     constexpr double failed = std::numeric_limits<double>::infinity();
     x = {};
     ShapeBlock current = evaluate(x);
@@ -154,13 +184,8 @@ double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
             return current.energy;
         if (iter == max_iter || !std::isfinite(norm))
             return failed;
-        Shape step = current.gradient;
-        int info = 0;
-        dpotrf_("L", &n, current.hessian.data(), &n, &info);
-        if (info != 0)
-            return failed;
-        dpotrs_("L", &n, &rhs, current.hessian.data(), &n, step.data(), &n, &info);
-        if (info != 0)
+        Shape step{};
+        if (!current.solve(step))
             return failed;
         const double descent = std::inner_product(step.begin(), step.end(), current.gradient.begin(), 0.0);
         const double noise = 16 * std::numeric_limits<double>::epsilon() * current.energy;
@@ -169,7 +194,7 @@ double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
             if (scale < std::numeric_limits<double>::epsilon())
                 return failed;
             Shape trial{};
-            for (int d = 0; d < n; ++d)
+            for (std::size_t d = 0; d < trial.size(); ++d)
                 trial[d] = x[d] - scale * step[d];
             const ShapeBlock next = evaluate(trial);
             if (next.energy < current.energy - 1e-4 * scale * descent ||
