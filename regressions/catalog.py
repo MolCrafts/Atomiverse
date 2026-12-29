@@ -144,6 +144,16 @@ def dftb2(boundary: str):
     return method
 
 
+def _dftb_d3(three_body: bool):
+    method = dftb2("lattice")
+    method.set_dispersion(atv.semiempirical.DftbD3(periodic=True, three_body=three_body, cutoff=10.5))
+    return method
+
+
+def _skew_water():
+    return water_box().strained(np.array([[0, 0.12, -0.06], [0, 0, 0.08], [0, 0, 0]]))
+
+
 def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
@@ -331,6 +341,8 @@ METHODS = [
     Method("dftb0", water, evaluator(lambda: atv.semiempirical.DFTB0()), _ISOLATED, (_SQM,)),
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
     Method("gfn0", water, evaluator(lambda: atv.semiempirical.GFN0()), _ISOLATED, (_SQM,)),
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),

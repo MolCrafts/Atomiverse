@@ -20,7 +20,8 @@ ATV_PERF_CASE(s, {"semiempirical.dftb-d3-triclinic-cpu",
 {
     const int waters = s.size(128);
     auto frame = nddo_water::water_cluster(waters);
-    auto cell = ATV::Mat3::diagonal(16., 16., 4. * ((waters + 15) / 16));
+    const int layers = (waters + 15) / 16;
+    auto cell = ATV::Mat3::diagonal(16., 16., 4. * layers);
     cell(0, 1) = .77;
     cell(0, 2) = -.36;
     cell(1, 2) = .53;

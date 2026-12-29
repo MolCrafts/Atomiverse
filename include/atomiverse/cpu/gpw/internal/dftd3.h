@@ -86,6 +86,8 @@ struct AtmWorkspace
     /// @param n Atom count. @param cell Face heights [Bohr], null for molecules.
     /// @param cutoff Maximum triangle edge [Bohr].
     void resize(int n, const double* cell, double cutoff = 40.);
+    /// @brief Add triangles through the squared edge cutoff [Bohr²] and optionally their derivatives.
+    void accumulate(double cutoff2, D3Result& result, std::vector<double>& adjoint, bool gradients);
 };
 
 /// @brief Grimme D3(BJ) over a full periodic neighbor list.

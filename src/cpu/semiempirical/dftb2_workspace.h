@@ -71,7 +71,10 @@ struct DFTB2::Workspace : NeighborConsumer
     gpw::AtmWorkspace atm;
     gpw::D3PeriodicWorkspace periodic_d3;
     double length_per_angstrom = 1.;
-    [[nodiscard]] AccReal neighbor_cutoff() const override { return owner->dispersion_->cutoff * length_per_angstrom; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override
+    {
+        return owner->dispersion_ ? owner->dispersion_->cutoff * length_per_angstrom : 0.;
+    }
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     const dispersion::D3Params* dispersion_params = nullptr;
     void prepare_dispersion(const Frame& frame)
@@ -124,8 +127,10 @@ struct DFTB2::Workspace : NeighborConsumer
             periodic_d3.resize(frame.nlocal());
         }
         if (d3.three_body)
+        {
             atm.resize(frame.nlocal(), d3.periodic ? heights : nullptr,
                        std::min(40., d3.cutoff * units::kAngstromInBohr));
+        }
         dispersion_params = &params;
     }
 
@@ -170,6 +175,26 @@ struct DFTB2::Workspace : NeighborConsumer
     }
     std::array<std::vector<AccReal>, 3> force;
     std::array<std::vector<StorageReal>, 3> probe_positions;
+    void copy_positions(const Frame& frame)
+    {
+        const int n = frame.nlocal();
+        for (auto& axis : probe_positions)
+            axis.resize(n);
+        const auto x = frame.span(kAtom_x);
+        const auto y = frame.span(kAtom_y);
+        const auto z = frame.span(kAtom_z);
+        for (int i = 0; i < n; ++i)
+        {
+            double a = x[i];
+            double b = y[i];
+            double c = z[i];
+            if (owner->boundary_ == DftbBoundary::lattice)
+                frame.box.wrap_into(a, b, c, nullptr);
+            probe_positions[0][i] = static_cast<StorageReal>(a);
+            probe_positions[1][i] = static_cast<StorageReal>(b);
+            probe_positions[2][i] = static_cast<StorageReal>(c);
+        }
+    }
     std::vector<int> predictor_species;
     std::vector<double> shell_in, shell_out;
     // Fixed slots of [atomic charges, active spins], newest weight first.

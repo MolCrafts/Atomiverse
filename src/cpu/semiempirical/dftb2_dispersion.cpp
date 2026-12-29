@@ -1,11 +1,11 @@
 /// @file src/cpu/semiempirical/dftb2_dispersion.cpp
 /// @brief Additive D3(BJ) dispersion of DFTB2.
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
-#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "dftb2_workspace.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -15,6 +15,8 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -73,7 +75,7 @@ double DFTB2::Workspace::add_dispersion(Frame& f, const DftbD3& d3, bool want_fo
             const double reach = d3.cutoff + 16 * std::numeric_limits<StorageReal>::epsilon() * extent;
             standalone.emplace(f, reach, NeighborListMode::Full);
         }
-        const auto ctx = mounted ? *mounted : standalone->context();
+        const auto ctx = standalone ? standalone->context() : *mounted;
         const auto* list = ctx.runtime.md.full_pair_list;
         if (!list || !(list->cutoff >= neighbor_cutoff()))
             throw std::runtime_error("DFTB2 periodic D3 requires a full NeighborList covering its cutoff");
@@ -96,8 +98,10 @@ double DFTB2::Workspace::add_dispersion(Frame& f, const DftbD3& d3, bool want_fo
     {
         const double scale = units::kHartreeInEv * units::kAngstromInBohr;
         for (int i = 0; i < n_at; ++i)
+        {
             for (int a = 0; a < 3; ++a)
                 force[a][i] += static_cast<AccReal>(res.forces[i][a] * scale);
+        }
     }
 
     if (want_stress)

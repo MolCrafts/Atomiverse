@@ -61,6 +61,11 @@ TEST(DFTB2, LaunchPeriodicDispersionUsesRegisteredImages)
         method.build({ctx.runtime, ctx.frame});
         method.launch(ctx);
         EXPECT_NEAR(method.last_e_disp(), expected, 1e-12);
+        ASSERT_GT(ctx.frame.nghost(), 0);
+        const auto* owners = ctx.runtime.md.image_owner;
+        ctx.runtime.md.image_owner = nullptr;
+        EXPECT_THROW(method.launch(ctx), std::runtime_error);
+        ctx.runtime.md.image_owner = owners;
         method.destroy({ctx.runtime, ctx.frame});
     }
 }

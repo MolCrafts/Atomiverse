@@ -495,6 +495,14 @@ std::size_t pair_slot(int i, int j)
     return static_cast<std::size_t>(j) * (j + 1) / 2 + i; // i <= j
 }
 
+void append_atm_image(AtmWorkspace& work, int i, int j, double r2, const Vec3& r)
+{
+    auto& list = work.images[i];
+    if (list.size() == list.capacity())
+        throw std::runtime_error("ATM cell contracted beyond image capacity, rebuild DFTB2");
+    list.push_back({j, r2, {-r[0], -r[1], -r[2]}});
+}
+
 // Three-body term and its derivatives. The BJ traversal already visits each
 // forward image within the common cutoff.
 template <bool Derivatives>
@@ -594,6 +602,18 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
 }
 } // namespace
 
+void AtmWorkspace::accumulate(double cutoff2, D3Result& result, std::vector<double>& adjoint, bool gradients)
+{
+    if (gradients)
+    {
+        accumulate_grimme_atm<true>(*this, cutoff2, result, adjoint);
+    }
+    else
+    {
+        accumulate_grimme_atm<false>(*this, cutoff2, result, adjoint);
+    }
+}
+
 void AtmWorkspace::resize(int n, const double* cell, double cutoff)
 {
     pairs.resize(pair_slot(0, n));
@@ -680,36 +700,26 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
             }
             const BjDamping damping(3 * params.r2r4[Z[i]] * params.r2r4[Z[j]], s6, s8, a1, a2);
             const double fac = i == j ? 0.5 : 1.0;
-            internal::for_each_image(
-                pos_bohr[i], pos_bohr[j], i == j, cell_bohr, m, rcut2, [&](const Vec3& r, double r2) {
-                    if (r2 <= 1.0e-6)
-                        return;
-                    if (grimme_atm && r2 <= cn2)
-                    {
-                        auto& list = workspace->images[i];
-                        if (list.size() == list.capacity())
-                            throw std::runtime_error("ATM cell contracted beyond image capacity, rebuild DFTB2");
-                        list.push_back({j, r2, {-r[0], -r[1], -r[2]}});
-                    }
-                    const auto term = damping.evaluate(r2);
-                    res.energy -= fac * c6.value * term.value;
-                    add_pair(res, i, j, -fac * c6.value * term.slope, r);
-                    dEdCN[i] -= fac * c6.da * term.value;
-                    dEdCN[j] -= fac * c6.db * term.value;
-                });
+            internal::for_each_image(pos_bohr[i], pos_bohr[j], i == j, cell_bohr, m, rcut2,
+                                     [&](const Vec3& r, double r2) {
+                                         if (r2 <= 1.0e-6)
+                                             return;
+                                         if (grimme_atm && r2 <= cn2)
+                                         {
+                                             append_atm_image(*workspace, i, j, r2, r);
+                                         }
+                                         const auto term = damping.evaluate(r2);
+                                         res.energy -= fac * c6.value * term.value;
+                                         add_pair(res, i, j, -fac * c6.value * term.slope, r);
+                                         dEdCN[i] -= fac * c6.da * term.value;
+                                         dEdCN[j] -= fac * c6.db * term.value;
+                                     });
         }
     }
 
     if (grimme_atm)
     {
-        if (energy_only)
-        {
-            accumulate_grimme_atm<false>(*workspace, cn2, res, dEdCN);
-        }
-        else
-        {
-            accumulate_grimme_atm<true>(*workspace, cn2, res, dEdCN);
-        }
+        workspace->accumulate(cn2, res, dEdCN, !energy_only);
     }
     else if (calculate_c9)
     {
@@ -998,10 +1008,7 @@ const D3Result& D3PeriodicWorkspace::evaluate(const LaunchContext& ctx, std::spa
             const auto c6 = row.with(ref.reference_count[zj], weight[j], derivative[j]);
             if (atm && r2 <= cn2)
             {
-                auto& images = atm->images[i];
-                if (images.size() == images.capacity())
-                    throw std::runtime_error("ATM cell contracted beyond image capacity, rebuild DFTB2");
-                images.push_back({j, r2, {-d[0], -d[1], -d[2]}});
+                append_atm_image(*atm, i, j, r2, d);
                 atm->pairs[pair_slot(i, j)] = {std::sqrt(c6.value), params.r0ab[zi][zj], c6.da / (2 * c6.value),
                                                c6.db / (2 * c6.value)};
             }
@@ -1019,12 +1026,7 @@ const D3Result& D3PeriodicWorkspace::evaluate(const LaunchContext& ctx, std::spa
             std::ranges::sort(atm->images[i], {}, &AtmWorkspace::AtmImage::atom);
     }
     if (atm)
-    {
-        if (gradients)
-            accumulate_grimme_atm<true>(*atm, cn2, result, dedcn);
-        else
-            accumulate_grimme_atm<false>(*atm, cn2, result, dedcn);
-    }
+        atm->accumulate(cn2, result, dedcn, gradients);
     // Each directed edge contributes to just its centre's CN. This also
     // counts a self-image once for strain, while its endpoint forces cancel.
     if (gradients)

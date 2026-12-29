@@ -478,26 +478,10 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     }
     else
     {
-        // The SK and Ewald image bounds assume central-cell positions.
-        // Keep the caller's geometry and image counters intact.
-        if (lattice_bc && !mounted)
-        {
-            for (auto& axis : w.probe_positions)
-                axis.resize(n_at_launch);
-            for (int i = 0; i < n_at_launch; ++i)
-            {
-                double x = coordinates[0][i], y = coordinates[1][i], z = coordinates[2][i];
-                f.box.wrap_into(x, y, z, nullptr);
-                w.probe_positions[0][i] = static_cast<StorageReal>(x);
-                w.probe_positions[1][i] = static_cast<StorageReal>(y);
-                w.probe_positions[2][i] = static_cast<StorageReal>(z);
-            }
-        }
         set_energy_ev_(workspace_->launch_mio(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, charge_,
                                               multiplicity_, k_points_, lattice_bc, ewald_cutoff_, ewald_accuracy_,
                                               guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
-                                              scc_residual_, mutable_scc_iterations_(), terms, host,
-                                              lattice_bc && !mounted ? &w.probe_positions : nullptr));
+                                              scc_residual_, mutable_scc_iterations_(), terms, host));
     }
     // Keep the accepted predictor input independent of displaced +U probes.
     if (record)
