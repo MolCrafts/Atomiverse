@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 
 namespace atv_test::minimize
@@ -338,6 +339,51 @@ void expect_failed_line_search_stops_at_origin(Optimizer& optimizer, const char*
     EXPECT_EQ(frame.span(kAtom_y)[1], y1);
     EXPECT_EQ(frame.span(kAtom_fx)[0], -x0);
     EXPECT_EQ(frame.meta.get(kEnergy), well.origin_energy);
+}
+
+// E = (x² + 4y²)/2. A unit step from (1/32, 1/512) leaves
+// (0, -3/512). The next unit step violates Armijo along both the
+// history direction and the force. min_alpha=1 allows one trial each.
+template <typename Optimizer>
+void expect_steepest_retry(Optimizer& optimizer)
+{
+    using namespace ATV;
+    cpu::Frame frame(1);
+    frame.span(kAtom_x)[0] = 1.0 / 32;
+    frame.span(kAtom_y)[0] = 1.0 / 512;
+    auto evaluate = [&] {
+        const double x = frame.span(kAtom_x)[0];
+        const double y = frame.span(kAtom_y)[0];
+        frame.span(kAtom_fx)[0] = -x;
+        frame.span(kAtom_fy)[0] = -4 * y;
+        frame.meta.get(kEnergy) = 0.5 * (x * x + 4 * y * y);
+    };
+    evaluate();
+    cpu::Context context;
+    IterationStatus status;
+    context.loop.status = &status;
+    int trials = 0;
+    context.opt.reeval_forces = [&](bool) {
+        ++trials;
+        if (trials == 2)
+            EXPECT_NE(frame.span(kAtom_x)[0], 0);
+        if (trials == 3)
+        {
+            EXPECT_EQ(frame.span(kAtom_x)[0], 0);
+            EXPECT_EQ(frame.span(kAtom_y)[0], 9.0 / 512);
+        }
+        evaluate();
+    };
+    optimizer.set_line_search(cpu::minimizer::LineSearchMode::Armijo, 1e-4, 0.9, 0.2, 1.0);
+    optimizer.build({context, frame});
+    for (int step = 0; step < 2; ++step)
+    {
+        optimizer.launch({context, frame, slot_of(minimizer::Phase::search_direction), step});
+        optimizer.launch({context, frame, slot_of(minimizer::Phase::line_search), step});
+        EXPECT_EQ(trials, step == 0 ? 1 : 3);
+        EXPECT_EQ(status.stop_requested, step == 1);
+    }
+    optimizer.destroy({context, frame});
 }
 
 // ── Trial-force reuse harness (optimizer mounted in a Minimize) ───────────

@@ -100,3 +100,104 @@ def test_trial_selection(cls, kwargs, settings, u, energy):
     frame = start.copy()
     assert driver.run(frame, 1).iterations == 1
     check_frame(start, frame, u, energy)
+
+
+# g0=(1,1/4)/32. After alpha=1/scale, every second-step direction
+# (including steepest descent) has Armijo upper bound below 1/scale.
+# With scale=2^19, Wolfe reaches that step on trial 20 by bisection.
+@pytest.mark.parametrize(
+    "optimizer,scale,reason",
+    [
+        (m.CG(formula=fr, line_search=mode.armijo, min_alpha=1), 1, "cg_line_search_failed"),
+        (m.CG(formula=pr, line_search=mode.armijo, min_alpha=1), 1, "cg_line_search_failed"),
+        (m.LBFGS(line_search=mode.armijo, min_alpha=1), 1, "lbfgs_line_search_failed"),
+        (m.CG(formula=fr, c2=0.25), 2**19, "cg_line_search_failed"),
+        (m.CG(formula=pr, c2=0.25), 2**19, "cg_line_search_failed"),
+        (m.LBFGS(max_ls=1), 1, "lbfgs_line_search_failed"),
+    ],
+)
+def test_exhausted_search_restores_first_step(optimizer, scale, reason):
+    driver, start = dimers(optimizer, (1 / (32 * scale), 1 / (512 * scale)), scale)
+    first = start.copy()
+    assert driver.run(first, 1).iterations == 1
+    check_frame(start, first, (0, -3 / (512 * scale)), 9 / (65536 * scale), scale)
+    frame = start.copy()
+    result = driver.run(frame, 2)
+    assert result.iterations == 2 and not result.converged
+    assert result.stop_reason == reason
+    for key in ("x", "y", "z", "fx", "fy", "fz"):
+        np.testing.assert_array_equal(frame["atoms"][key], first["atoms"][key])
+    assert frame.meta["energy"] == first.meta["energy"]
+
+
+@pytest.mark.parametrize("cls,c2", [(m.CG, 0.1), (m.LBFGS, 0.9)])
+def test_default_search_and_replacement(cls, c2):
+    default = cls()
+    assert default.alpha0 == 0.01
+    assert default.line_search == mode.strong_wolfe
+    assert (default.c1, default.c2, default.max_step, default.min_alpha) == (1e-4, c2, 0.2, 1e-8)
+    if cls is m.CG:
+        assert default.formula == pr
+        with pytest.raises(AttributeError):
+            default.formula = fr
+    else:
+        assert (default.memory, default.max_ls) == (5, 10)
+        custom = cls(2, 0.7, 4)
+        assert (custom.memory, custom.alpha0, custom.max_ls) == (2, 0.7, 4)
+    for name in ("line_search", "c1", "c2", "max_step", "min_alpha", "alpha0"):
+        with pytest.raises(AttributeError):
+            setattr(default, name, getattr(default, name))
+    driver, start = dimers(default)
+    driver.set_optimizer(cls(line_search=mode.armijo, c1=0.5))
+    frame = start.copy()
+    driver.run(frame, 1)
+    check_frame(start, frame, (3 / 64, 0), 9 / 4096)
+    driver, start = dimers(cls(line_search=mode.fixed))
+    driver.set_optimizer(cls(line_search=mode.strong_wolfe, c1=1e-4, c2=c2, max_step=0.2, min_alpha=1e-8))
+    other = m.CG if cls is m.LBFGS else m.LBFGS
+    with pytest.raises(ValueError, match="set_optimizer already configured"):
+        driver.set_optimizer(other(line_search=mode.armijo))
+    frame = start.copy()
+    driver.run(frame, 1)
+    if cls is m.CG:
+        check_frame(start, frame, (5 / 128, -1 / 128), 29 / 16384)
+    else:
+        check_frame(start, frame, (1 / 32, -1 / 64), 1 / 512)
+
+
+@pytest.mark.parametrize("cls", [m.CG, m.LBFGS])
+@pytest.mark.parametrize("name", ["alpha0", "max_step", "min_alpha", "c1", "c2"])
+@pytest.mark.parametrize("bad", [0, -1, np.nan, np.inf])
+def test_reject_invalid_search_value(cls, name, bad):
+    with pytest.raises(ValueError, match="atom_step" if name == "alpha0" else name):
+        cls(**{name: bad})
+
+
+@pytest.mark.parametrize("cls", [m.CG, m.LBFGS])
+def test_reject_unused_and_inconsistent_search_arguments(cls):
+    for name in ("c1", "c2", "max_step", "min_alpha"):
+        with pytest.raises(ValueError, match="fixed"):
+            cls(line_search=mode.fixed, **{name: 0.1})
+    with pytest.raises(ValueError, match="c2"):
+        cls(line_search=mode.armijo, c2=0.9)
+    for c1, c2 in ((0.1, 0.1), (0.3, 0.2), (0.5, 1), (1, 2)):
+        with pytest.raises(ValueError, match=r"c1|c2"):
+            cls(c1=c1, c2=c2)
+    for choice in ("fixed", 0, pr):
+        with pytest.raises(TypeError):
+            cls(line_search=choice)
+
+
+def test_reject_invalid_formula_or_counts():
+    for choice in ("fletcher_reeves", 1, mode.armijo):
+        with pytest.raises(TypeError):
+            m.CG(formula=choice)
+    with pytest.raises(TypeError):
+        m.CG(0.1, fr)
+    with pytest.raises(TypeError):
+        m.LBFGS(5, 0.1, 10, mode.fixed)
+    for count in (0, -1):
+        with pytest.raises(ValueError, match="memory"):
+            m.LBFGS(memory=count)
+        with pytest.raises(ValueError, match="max_ls"):
+            m.LBFGS(max_ls=count)
