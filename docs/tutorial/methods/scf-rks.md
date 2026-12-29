@@ -488,11 +488,23 @@ point = atv.xc.evaluate_xc("WB97M", 0.25, 0.25, s, s, s, tau_a=0.1875, tau_b=0.1
 print(point[0], point[4])  # approximately -0.21128948 Ha/Bohr³ and 0 Ha Bohr⁵
 ```
 
-The first value is $f=(\rho_a+\rho_b)\epsilon$. The remaining values
-differentiate $f$ with respect to the two densities, the three products
-(aa, ab, bb) and the two kinetic energy densities. Even at equal spins,
-these are independent collinear derivatives. The mixed product has no
-factor of two and its derivative vanishes for this functional.
+Scalar and grid calls return eight zeros when the total density is below $10^{-13}$.
+Otherwise the kernel raises each spin density to at least $10^{-13}$ and
+each $\tau_s$ to at least $10^{-20}$. It floors each $\sigma_{ss}$ at
+$(10^{-13})^{8/3}$, then caps it at $8\rho_s\tau_s$ using the screened
+values. It limits $|\sigma_{ab}|$ to $(\sigma_{aa}+\sigma_{bb})/2$.
+
+The first value is the energy per volume, $f=(\rho_a+\rho_b)\epsilon$,
+using the **original** total density and the screened energy per electron.
+The remaining values are analytic partials of the energy density at the
+screened point, in input order. They hold the spin channels independent
+even at equal spins. The mixed product enters once and its derivative
+vanishes for this functional.
+
+The kernel does not differentiate the screening operations. For example,
+with densities 0.2 and 0.3, zero gradients and $\tau_b=0$, changing
+$\tau_a$ from zero to $10^{-21}$ leaves the energy unchanged. Both inputs
+give the same $\tau_a$ partial of approximately $-0.344953$ Ha Bohr².
 
 For many points use `atv.xc.evaluate_xc("WB97M", grid)` with these seven
 input rows in a C-contiguous `float64` array of shape `(7, N)`, $N>0$.

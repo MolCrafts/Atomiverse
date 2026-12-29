@@ -36,6 +36,91 @@ Record of the comparison with the reference program: [`regressions/md/polarizabl
   Coulomb constant is then `units::coulomb`, 14.3996454784879 eV·Å/e², and times
   are in ps.
 
+### Self-consistent dipoles in Python
+
+Use `atv.potentials.pair.PimInducedDipole` with a local driver that holds the
+whole frame. This example uses `metal` units. It evaluates the polarization of a pair, then
+takes one 1 fs step under its polarization forces alone. For a full ion
+model, add permanent charge–charge Coulomb and short-range interactions
+as separate evaluators.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(50)
+atoms = molpy.Block()
+for axis, offset in zip("xyz", (1, -2, 2), strict=True):
+    atoms.insert(axis, np.array([10.0, 10.0 + offset]))
+    atoms.insert("v" + axis, np.zeros(2))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("tag", np.array([17, 3], dtype=np.int32))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+pim = atv.potentials.pair.PimInducedDipole(20.0, [1.0, 1.5])
+pim.set_damping(0.39, tt_b=1.5)
+pim.set_convergence(1e-14)
+pim.set_max_iter(500)
+
+single = atv.Evaluate(units="metal")
+single.set_neighbor(atv.neighbor.NeighborList(pim.cutoff, 0.5))
+single.set_evaluator(pim)
+single.run(frame)
+print(pim.last_pol_energy)  # about -0.05083657 eV
+moments = np.column_stack([frame["atoms"]["induced_dipole_" + axis] for axis in "xyz"])
+print(moments[0])  # e·Å for the first input atom (tag 17)
+
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+md.set_neighbor(atv.neighbor.NeighborList(pim.cutoff, 0.5))
+md.set_evaluator(pim)
+md.run(frame, 1)
+print(pim.last_pol_iters, pim.last_pol_energy)
+```
+
+Supply `charge` and an unsigned `type_id` for each atom. Types index
+`alpha_by_type` starting at zero. A site with zero or unlisted polarizability
+contributes its charge to the field and has zero induced dipole. The neighbor
+list must cover the cutoff. Only the nearest image of each other atom inside
+the cutoff contributes, even in small boxes.
+
+Choose the parameters in the driver's units, even when the input Frame uses
+a different style.
+
+| Quantity | Run unit | `metal` example | `nano` |
+| --- | --- | --- | --- |
+| Cutoff | length | Å | nm |
+| Polarizability | length³ | Å³ | nm³ |
+| Tang–Toennies inverse range `tt_b` | inverse length | Å⁻¹ | nm⁻¹ |
+| Tolerance `tol` and moments `last_mu` | charge × length | e·Å | e·nm |
+
+The default Thole factor is 0.39 (dimensionless). Tang–Toennies damping
+is off by default. Use `set_damping(None, 1.5)` for Tang–Toennies alone
+or `set_damping(None)` for bare interactions. Thole screening requires
+two polarizable sites. After a damping or convergence change, MD recomputes
+the initial forces before the next velocity update.
+
+The iteration stops when every dipole component changes by less than
+`tol` (default 10⁻¹⁰ in run units). A nonfinite update or failure to converge
+within `max_iter` (default 100) raises `RuntimeError`. A failed solve
+leaves `last_pol_converged` false and the snapshot arrays empty.
+
+Both drivers write `induced_dipole_x`, `induced_dipole_y` and
+`induced_dipole_z` to `frame["atoms"]` in the original atom order and the
+Frame's charge × length units. The evaluator returns independent copies
+of `last_mu` and `dipole_tags` in solver order, which may differ after
+neighbor sorting. For example, a `nano` run on a `metal` Frame returns
+`last_mu` in e·nm and writes the atom columns in e·Å.
+
+In the example, `last_pol_energy` is the polarization contribution in eV.
+The Frame accumulates total energy, forces in eV/Å and the virial
+in `frame.meta["stress"]` in eV, ordered xx, yy, zz, xy, xz, yz.
+
 ### Evaluate an induced dipole pair
 
 Use a single device with a cluster neighbor list covering the real-space

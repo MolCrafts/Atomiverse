@@ -40,6 +40,13 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
     def test_evaluate_xc_pw92(a, b, energy, va, vb):
         assert xc.evaluate_xc("PW92", a, b) == pytest.approx((energy, va, vb, 0, 0, 0), abs=1e-12)
 
+    def test_point_names_include_semilocal_wb97m():
+        with pytest.raises(ValueError, match="unknown exchange-correlation") as error:
+            xc.evaluate_xc("WB97M-V", 0.4, 0.1)
+        supported = str(error.value).split("supported: ")[1].split(", ")
+        assert "WB97M-V" not in supported
+        assert {"WB97M", "WB97X", "PW92", "PW86PBE"} <= set(supported)
+
     # LibXC 7.2.2 GGA_C_PBE
     @pytest.mark.parametrize(
         "point, mixed",
@@ -142,6 +149,19 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
     def test_wb97m_missing_tau(kwargs):
         with pytest.raises(ValueError, match="tau_a and tau_b"):
             atv.xc.evaluate_xc("WB97M", 0.25, 0.25, **kwargs)
+
+    def test_wb97m_screened_partials():
+        # Binary128 analytic partial for the collinear (.2, .3) zero-gradient,
+        # zero-tau point in tests/cpu/xc/oracle/wb97m_xc_exact.h.
+        point = atv.xc.evaluate_xc("WB97M", 0.2, 0.3, tau_a=0.0, tau_b=0.0)
+        assert point[6] == pytest.approx(-0.34495295470197018, rel=0, abs=1e-12)
+        grid = np.zeros((7, 2))
+        grid[0] = [0.2, 9e-14]
+        grid[1, 0] = 0.3
+        grid[5, 0] = 1e-21
+        values = atv.xc.evaluate_xc("WB97M", grid)
+        np.testing.assert_array_equal(values[:, 0], point)
+        np.testing.assert_array_equal(values[:, 1], 0.0)
 
     def test_wb97m_tau_scope():
         tau = {"tau_a": 0.0, "tau_b": 0.0}

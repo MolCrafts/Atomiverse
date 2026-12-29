@@ -58,9 +58,12 @@ void bind_xc(nb::module_& m)
         "endpoint"_a = PbeEndpoint::Native, nb::kw_only(), "tau_a"_a = nb::none(), "tau_b"_a = nb::none(),
         "Evaluate a spin point in atomic units. Return energy per volume, "
         "two local potentials and aa, ab, bb Gram derivatives. WB97M requires "
-        "tau_a and tau_b (positive kinetic energy densities) and appends their "
-        "derivatives. It excludes exact exchange and VV10. PW92 returns "
-        "the PW92 LDA correlation alone. PW86PBE masks small exchange "
+        "tau_a and tau_b and appends their derivatives. It excludes exact exchange "
+        "and VV10. Below total density 1e-13 all WB97M outputs vanish. Otherwise "
+        "the energy uses the original total density and the partials are evaluated "
+        "at the screened point without differentiating the bounds. PW92 returns "
+        "the PW92 LDA correlation alone. WB97X returns the semilocal contribution only. "
+        "PW86PBE masks small exchange "
         "gradients. LowDensity requires PBE.");
 
     using Grid = nb::ndarray<nb::numpy, const double, nb::shape<7, -1>, nb::c_contig, nb::device::cpu>;
@@ -85,5 +88,6 @@ void bind_xc(nb::module_& m)
         "Evaluate semilocal WB97M without exact exchange or VV10 on a C-contiguous "
         "float64 (7,N) grid in atomic units (N > 0). Rows are rho_a, rho_b, "
         "sigma_aa, sigma_ab, sigma_bb, tau_a, tau_b. Return a new (8,N) array "
-        "of energy per volume and its derivatives in input order.");
+        "of energy per volume and analytic partials in input order. The same WB97M "
+        "screening rules as for a single point apply to each column.");
 }

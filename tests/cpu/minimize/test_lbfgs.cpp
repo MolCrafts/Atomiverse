@@ -162,3 +162,22 @@ TEST(LBFGS, LaunchRestoresFixedReactionsAfterRejectedTrials)
 {
     opt_test::expect_fixed_rollback<cpu::minimizer::LBFGS>();
 }
+
+TEST(LBFGS, LaunchProjectsBeforeClippingAndMeasuresOnlyFreeAxes)
+{
+    cpu::minimizer::LBFGS optimizer;
+
+    atv_test::minimize::expect_axis_step(optimizer, 0.05, true);
+}
+
+TEST(LBFGS, LaunchRestoresPartialLocksAndImagesAfterRejectedTrials)
+{
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::LBFGS>(false, unset);
+}
+
+TEST(LBFGS, LaunchRestoresPartialLocksAndImagesAfterThrowingTrial)
+{
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::LBFGS>(true, unset);
+}

@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/scf/internal/density_fitting.h"
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 
 #include <omp.h>
 
@@ -279,10 +280,9 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     const auto t_chol = LogClock::now();
 
     // ── Cholesky V = L·Lᵀ → whitening factor W = L⁻¹ ──────────────────
-    RealMatrix L;
     try
     {
-        L = xt::linalg::cholesky(V_);
+        W_ = xt::linalg::cholesky(V_);
     }
     catch (const std::exception& e)
     {
@@ -292,8 +292,15 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                                              "functions?): ") +
                                  e.what());
     }
-    check_metric_condition(L, lindep_threshold_);
-    W_ = xt::linalg::solve(L, RealMatrix(xt::eye<double>(static_cast<std::size_t>(n_aux_))));
+    check_metric_condition(W_, lindep_threshold_);
+    // Cholesky clears the upper triangle. Invert L in place, avoiding
+    // a second factorization and a dense identity right-hand side.
+    int info = 0;
+    dtrtri_("L", "N", &n_aux_, W_.data(), &n_aux_, &info);
+    if (info != 0)
+    {
+        throw std::runtime_error("internal::DensityFitting: auxiliary Cholesky factor inversion failed");
+    }
     ATV_DEBUG("[df] cholesky+whiten ms={:.1f}", elapsed_ms(t_chol));
     const auto t_3c = LogClock::now();
 
