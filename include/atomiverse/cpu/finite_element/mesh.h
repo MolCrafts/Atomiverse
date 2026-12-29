@@ -42,7 +42,7 @@ inline constexpr ColKey<int> kElementNodes{"elements", "nodes", kDynamicFieldId,
 struct Unknown
 {
     ColKey<AccReal> value; ///< input where held, solution elsewhere
-    ColKey<AccReal> load;  ///< applied force or heat flow
+    ColKey<AccReal> load;  ///< applied force, moment or heat flow
     ColKey<int> held;      ///< nonzero = keep `value`, 0 = solve for it
 };
 
