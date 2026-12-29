@@ -60,7 +60,7 @@ void expect_follows_cpu(CpuMode cpu_mode, CudaMode cuda_mode)
     {
         cpu::minimizer::Minimize min;
         min.set_optimizer_ref(reference);
-        min.set_neighbor(cpu::md::NeighborList<>{2.5});
+        min.set_neighbor(cpu::NeighborList<>{2.5});
         min.set_evaluator(cpu::PairLJCut{1.0, 1.0, 2.5});
         min.build();
         ASSERT_EQ(min.run(expected, steps), steps);
