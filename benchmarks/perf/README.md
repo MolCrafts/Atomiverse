@@ -144,6 +144,7 @@ highest excitation and total oscillator strength.
 | `gpw.water-cpu` | `gpw/gpw_cpu.cpp` | GPW | `energy forces` | one PBE `calc_energy` or `calc_forces` of an isolated water molecule in a 10 Å box at 400 Ry. `--param tol` (1e-7), `max_iter` (100). Checks: energy and forces against CP2K. |
 | `gpw.si-kpoints-cpu` | `gpw/gpw_cpu.cpp` | GPW | `multigrid single-grid` | one PBE `calc_energy` of the four-atom silicon cell on a 2×2×2 mesh at 150 Ry, on four density grids or one. `--param tol` (1e-8), `max_iter` (60). Check: energy against CP2K with the same number of grids. |
 | `gpw.products-cpu` | `gpw/gpw_cpu.cpp` | GPW | `collocate integrate` | `--steps` (200) passes over 36 groups of Gaussian products of s, p and d shells and one 48³ grid, on one thread. Check: the integrals over all space in closed form. |
+| `gpw.rpa-cpu` | `gpw/correlation_cpu.cpp` | GPW | `gamma` | one `direct_rpa()` call after PBE convergence on eight periodic hydrogen dimers, 320 Ry, all 192 transitions. Checks the correlation energy against CP2K RI-RPA. |
 
 ### semiempirical
 

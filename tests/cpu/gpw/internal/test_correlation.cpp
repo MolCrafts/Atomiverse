@@ -369,7 +369,7 @@ void check_grid_tiles()
     const double omega = std::sqrt(1.0 + 4.0 * v);
     for (const auto dims : {std::array{8, 8, 8}, std::array{16, 16, 8}, std::array{15, 15, 15}})
     {
-        SCOPED_TRACE(dims);
+        SCOPED_TRACE(::testing::PrintToString(dims));
         CorrelationOrbitals<T> model;
         model.k_frac = {{0.0, 0.0, 0.0}};
         for (int d = 0; d < 3; ++d)
