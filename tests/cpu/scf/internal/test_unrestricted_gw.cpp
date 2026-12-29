@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/containers/xadapt.hpp>
 
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -41,12 +42,12 @@ TEST(UnrestrictedGW, UnrestrictedGwCouplesBothSpinBlocks)
         frame.span(kAtom_z)[i] = (i % 2) * (i < 2 ? 1.10 : 0.74);
     }
     frame.box = Box::cubic(20.);
-    const IntegralWorkspace ints(frame, BasisSet::STO3G, 1, false);
+    const IntegralWorkspace ints(frame, BasisSet::STO3G, 1, false, "", {}, false, true);
     RealMatrix ca, cb;
-    RealVector ea, eb;
+    std::vector<double> ea, eb;
     atv_test::Reference pin("ubse_h4");
     pin(ca, ea, cb, eb);
-    const SlaterDeterminant det(ca, ea, {1., 1., 0., 0.}, 2, cb, eb, {1., 0., 0., 0.}, 1);
+    const SlaterDeterminant det(ca, xt::adapt(ea), {1., 1., 0., 0.}, 2, cb, xt::adapt(eb), {1., 0., 0., 0.}, 1);
     const auto gw = unrestricted_gw(det, ints.view());
     // Frobenius norm of the concatenated L_ov Gram matrix, and gw.mo_energy.
     const RealMatrix gram = xt::linalg::dot(xt::transpose(gw.ov), gw.ov);
