@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
 using namespace ATV;
@@ -39,7 +40,7 @@ TEST(PairWCA, LaunchGivesZeroEnergyAndForceAtCutoff)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     cpu::PairWCA wca(eps, sigma);
     wca.build({ctx, f});
@@ -71,7 +72,7 @@ TEST(PairWCA, LaunchIsRepulsiveInsideCutoff)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     cpu::PairWCA wca(eps, sigma);
     wca.build({ctx, f});

@@ -18,6 +18,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/neighbor/periodic_neighbor_fixture.h"
 #include "cpu/potentials/force_determinism_helpers.h"
 
@@ -47,7 +48,7 @@ cpu::Frame diatomic(double r)
 void run_once(cpu::md::QEq& qeq, cpu::Frame& f)
 {
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half_list(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     qeq.build({ctx, f});
     qeq.launch({ctx, f, /*stage=*/0, /*step=*/0});
@@ -257,7 +258,7 @@ TEST(QEq, LaunchChargesAgreeAcrossUnitStyles)
     units::annotate(native, "electronic");
     const auto e = units::PhysicalUnits::from_style("electronic");
     const double expected = (7. - 4.) / (120. + 140. - 2. * units::coulomb / 1.5);
-    const auto pairs = atv_test::potentials::all_pairs_half_list(2);
+    const auto pairs = atv_test::all_pairs_half(2);
     for (const auto* style : {"metal", "real", "si", "cgs", "electron", "micro", "nano"})
     {
         SCOPED_TRACE(style);
@@ -286,7 +287,7 @@ TEST(QEq, LaunchTracksChargedMetalDimerAcrossCutoff)
     auto f = diatomic(2.);
     cpu::Context ctx;
     ctx.units = units::from_style("metal");
-    const auto pairs = atv_test::potentials::all_pairs_half_list(2);
+    const auto pairs = atv_test::all_pairs_half(2);
     ctx.md.pair_list = &pairs;
     const double k = ctx.units.coulomb_constant();
     cpu::md::QEq qeq(2.);
@@ -314,7 +315,7 @@ TEST(QEq, LaunchRejectsInvalidGeometryAndIndefiniteHardness)
     qeq.set_type(1, 4., 1.);
     qeq.set_type(2, 7., 1.);
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half_list(2);
+    const auto pairs = atv_test::all_pairs_half(2);
     ctx.md.pair_list = &pairs;
     qeq.build({ctx, f});
     for (double z : {20., 20.5, std::numeric_limits<double>::quiet_NaN()})
@@ -394,7 +395,7 @@ TEST(QEq, LaunchRejectsMissingOrShortList)
     cpu::Context ctx;
     qeq.build({ctx, f});
     EXPECT_THROW(qeq.launch({ctx, f, 0, 0}), std::runtime_error);
-    auto pairs = atv_test::potentials::all_pairs_half_list(2);
+    auto pairs = atv_test::all_pairs_half(2);
     pairs.cutoff = 9.9;
     ctx.md.pair_list = &pairs;
     EXPECT_THROW(qeq.launch({ctx, f, 0, 0}), std::runtime_error);

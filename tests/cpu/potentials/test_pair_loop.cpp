@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/potentials/pair_loop.h"
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
 using namespace ATV;
@@ -17,7 +18,7 @@ TEST(PairLoop, RunRejectsMissingOrShortList)
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
         frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] = frame.span(kAtom_fz)[i] = 0;
     }
-    auto pairs = atv_test::potentials::all_pairs_half(2);
+    auto pairs = atv_test::all_pairs_half(2);
     cpu::Context ctx;
     cpu::md::PairLoop loop;
     // U = r² / 2, inside a radius of 3.
@@ -41,7 +42,7 @@ TEST(PairLoop, RunRequiresOptInForCoincidentSites)
         frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
         frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] = frame.span(kAtom_fz)[i] = 0;
     }
-    const auto pairs = atv_test::potentials::all_pairs_half(2);
+    const auto pairs = atv_test::all_pairs_half(2);
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::md::PairLoop loop;

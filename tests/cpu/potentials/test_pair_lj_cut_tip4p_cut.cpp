@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_cut.h"
 
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/ghost_charge_helpers.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
@@ -191,24 +192,6 @@ TEST(PairLJCutTip4pCut, LaunchMatchesLammpsPinAtZeroListVersion)
 namespace
 {
 
-/// Every-pair half list over `n` rows, stamped with `version`.
-cpu::PairList all_pairs(int n, unsigned long long version)
-{
-    cpu::PairList pairs;
-    pairs.inum = n;
-    for (int i = 0; i < n; ++i)
-    {
-        pairs.ilist.push_back(i);
-        pairs.firstneigh.push_back(static_cast<int>(pairs.neighbors.size()));
-        pairs.numneigh.push_back(n - i - 1);
-        for (int j = i + 1; j < n; ++j)
-            pairs.neighbors.push_back(j);
-    }
-    pairs.total_pairs = static_cast<int>(pairs.neighbors.size());
-    pairs.version = version;
-    return pairs;
-}
-
 } // namespace
 
 TEST(PairLJCutTip4pCut, LaunchResolvesHydrogenPartnersAfterRowReorder)
@@ -217,7 +200,7 @@ TEST(PairLJCutTip4pCut, LaunchResolvesHydrogenPartnersAfterRowReorder)
     // the cached O→H rows must be re-resolved from tags at that rebuild.
     auto frame = tip4p_dimer();
     cpu::Context context;
-    auto pairs = all_pairs(frame.nlocal(), 0);
+    auto pairs = atv_test::all_pairs_half(frame.nlocal());
     context.md.pair_list = &pairs;
     auto pair = make_tip4p();
     pair.build({context, frame});
@@ -232,7 +215,8 @@ TEST(PairLJCutTip4pCut, LaunchResolvesHydrogenPartnersAfterRowReorder)
     for (int i = 0; i < 6; ++i)
         frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] = frame.span(kAtom_fz)[i] = 0;
     frame.meta.get(kEnergy) = 0;
-    auto rebuilt = all_pairs(frame.nlocal(), 1);
+    auto rebuilt = atv_test::all_pairs_half(frame.nlocal());
+    rebuilt.version = 2;
     context.md.pair_list = &rebuilt;
     pair.launch({context, frame, 0, 1, true, true});
 

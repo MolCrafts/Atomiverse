@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
 using namespace ATV;
@@ -64,7 +65,7 @@ TEST(PairYukawa, LaunchMatchesAnalyticShiftedEnergyAndForce)
     f.span(kAtom_fx)[1] = f.span(kAtom_fy)[1] = f.span(kAtom_fz)[1] = 0;
 
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     cpu::PairYukawa yuk(A, kappa, rc);
     yuk.build({ctx, f});

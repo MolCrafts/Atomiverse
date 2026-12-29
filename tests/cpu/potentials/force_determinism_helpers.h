@@ -66,29 +66,6 @@ inline ATV::cpu::Frame jittered_chain(int n, double a, double box)
     return f;
 }
 
-/// @brief All-pairs half list over rows [0, n).
-inline ATV::cpu::PairList all_pairs_half_list(int n)
-{
-    ATV::cpu::PairList p;
-    p.cutoff = std::numeric_limits<double>::infinity(); // complete graph
-    p.inum = n;
-    p.n_rows = n;
-    p.ilist.resize(n);
-    p.numneigh.resize(n);
-    p.firstneigh.resize(n);
-    for (int i = 0; i < n; ++i)
-    {
-        p.ilist[i] = i;
-        p.firstneigh[i] = static_cast<int>(p.neighbors.size());
-        for (int j = i + 1; j < n; ++j)
-            p.neighbors.push_back(j);
-        p.numneigh[i] = n - 1 - i;
-    }
-    p.total_pairs = static_cast<int>(p.neighbors.size());
-    p.version = 1;
-    return p;
-}
-
 struct ForceSnapshot
 {
     double energy = 0.0;

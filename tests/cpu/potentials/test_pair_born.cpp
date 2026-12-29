@@ -18,6 +18,7 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_born.h"
 #include "cpu/dynamics/nacl_fixture.h"
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
 using namespace ATV;
@@ -196,7 +197,7 @@ TEST(PairBorn, LaunchMatchesAnalyticShiftedEnergyAndForce)
             f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
         cpu::Context ctx;
-        const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+        const auto pairs = atv_test::all_pairs_half(f.nlocal());
         ctx.md.pair_list = &pairs;
         cpu::PairBorn born(A, rho, sigma, C, D, rc);
         born.build({ctx, f});
@@ -228,7 +229,7 @@ TEST(PairBorn, LaunchEnergyVanishesAtCutoff)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     cpu::PairBorn born(A, rho, sigma, C, D, rc);
     born.build({ctx, f});
@@ -263,7 +264,7 @@ TEST(PairBorn, LaunchSelectsMultiTypePairCoeffs)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     born.build({ctx, f});
     born.launch({ctx, f, 0, 0});
@@ -308,7 +309,7 @@ void evaluate_born(cpu::PairBorn& born, cpu::Frame& f)
     for (int i = 0; i < f.nlocal(); ++i)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     born.build({ctx, f});
     born.launch({ctx, f, 0, 0});

@@ -53,6 +53,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#include "cpu/neighbor/all_pairs_list.h"
 
 namespace atv_test::potentials
 {
@@ -102,31 +103,6 @@ inline ATV::cpu::Frame charged_cluster(double lambda)
         f.span(kAtom_charge)[i] = (i % 2 == 0) ? 1.0 : -1.0;
     }
     return f;
-}
-
-/// @brief Dense half list: every ordered pair i < j, exactly once.
-inline ATV::cpu::PairList all_pairs_half(int n)
-{
-    ATV::cpu::PairList p;
-    p.cutoff = std::numeric_limits<double>::infinity(); // complete graph
-    p.inum = n;
-    p.n_rows = n;
-    p.ilist.resize(n);
-    p.numneigh.resize(n);
-    p.firstneigh.resize(n);
-    int off = 0;
-    for (int i = 0; i < n; ++i)
-    {
-        p.ilist[static_cast<std::size_t>(i)] = i;
-        p.firstneigh[static_cast<std::size_t>(i)] = off;
-        p.numneigh[static_cast<std::size_t>(i)] = n - 1 - i;
-        for (int j = i + 1; j < n; ++j)
-            p.neighbors.push_back(j);
-        off += n - 1 - i;
-    }
-    p.total_pairs = off;
-    p.version = 1;
-    return p;
 }
 
 struct Voigt
@@ -204,7 +180,7 @@ template <class Style>
 void run_style(Style& style, ATV::cpu::Frame& f, double& energy, Voigt& stress)
 {
     using namespace ATV;
-    cpu::PairList pairs = all_pairs_half(f.nlocal());
+    cpu::PairList pairs = atv_test::all_pairs_half(f.nlocal());
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     style.build({ctx, f});
@@ -289,7 +265,7 @@ void expect_force_and_stress_requests_independent(Pair pair)
     using namespace ATV;
     SCOPED_TRACE(pair.name());
     auto f = charged_cluster(1.0);
-    auto pairs = all_pairs_half(f.nlocal());
+    auto pairs = atv_test::all_pairs_half(f.nlocal());
     cpu::Context runtime;
     runtime.md.pair_list = &pairs;
     pair.build({runtime, f});

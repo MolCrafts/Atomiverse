@@ -35,7 +35,7 @@ def threeob_dftb3():
 @pytest.mark.parametrize("make", [atv.semiempirical.DFTB0, threeob_dftb3, atv.semiempirical.GFN0])
 def test_last_high_energy_is_that_of_the_method(make):
     term = coupling().set_evaluator(make())
-    atv.Evaluate(units="metal").set_evaluator(term).run(hydrogen(np.ones(2, np.uint64)))
+    evaluate(term).run(hydrogen(np.ones(2, np.uint64)))
     alone = hydrogen()
     make().calc_energy(alone)
     assert term.last_high_energy() == pytest.approx(alone.meta["energy"], abs=1e-8)

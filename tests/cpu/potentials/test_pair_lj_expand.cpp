@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
 using namespace ATV;
@@ -67,7 +68,7 @@ TEST(PairLJExpand, LaunchRejectsSingularDistances)
             f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
         }
         cpu::Context ctx;
-        const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+        const auto pairs = atv_test::all_pairs_half(f.nlocal());
         ctx.md.pair_list = &pairs;
         cpu::PairLJExpand pair(1, 1, 0.5, 2.5);
         pair.build({ctx, f});

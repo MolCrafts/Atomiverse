@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "atomiverse/cpu/potentials/pair_table.h"
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 #include "cpu/potentials/special_bonds_helpers.h"
 
@@ -119,7 +120,7 @@ TEST(PairTable, LaunchFiltersBeforeDomainCheckInCachedAndDirectRows)
     for (bool direct : {false, true})
     {
         auto f = pt::four_atom_chain();
-        auto pairs = pt::all_pairs_half(4);
+        auto pairs = atv_test::all_pairs_half(4);
         // Pad storage beyond the cache budget without changing active rows.
         if (direct)
             pairs.neighbors.resize(f.capacity() * cpu::md::kPairChunk + 1);

@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_partition.h"
 
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/force_determinism_helpers.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
@@ -60,7 +61,7 @@ TEST(PairMorse, LaunchGivesOnlyShiftAndNoForceAtEquilibrium)
     frame.box = ATV::cpu::Box::cubic(50.0);
 
     ATV::cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(frame.nlocal());
+    const auto pairs = atv_test::all_pairs_half(frame.nlocal());
     ctx.md.pair_list = &pairs;
     ATV::cpu::BuildContext bctx{ctx, frame};
     ATV::cpu::PairMorse morse{D, alpha, r0, rcut};
@@ -106,7 +107,7 @@ TEST(PairMorse, LaunchMatchesAnalyticShiftedEnergyAtDisplacement)
     frame.box = ATV::cpu::Box::cubic(50.0);
 
     ATV::cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(frame.nlocal());
+    const auto pairs = atv_test::all_pairs_half(frame.nlocal());
     ctx.md.pair_list = &pairs;
     ATV::cpu::BuildContext bctx{ctx, frame};
     ATV::cpu::PairMorse morse{D, alpha, r0, rcut};
@@ -189,7 +190,7 @@ TEST(PairMorse, LaunchIsBitReproduciblePerThreadCount)
     // thread (PairRowPartition::team_for).
     constexpr int kAtoms = 900;
     ATV::cpu::Frame f = pot_test::jittered_chain(kAtoms, 1.1, 500.0);
-    const auto pairs = pot_test::all_pairs_half_list(kAtoms);
+    const auto pairs = atv_test::all_pairs_half(kAtoms);
     ATV::cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     pot_test::expect_launch_bit_reproducible([] { return ATV::cpu::PairMorse(0.3, 1.2, 1.1, 60.0); }, f, ctx);
@@ -203,7 +204,7 @@ TEST(PairMorse, LaunchWithOneChunkPerThreadMatchesOneThread)
     // fixed chunk-per-thread path, not dynamic pickup).
     const int n = pot_test::kThreadedAtoms;
     const int ghosts = pot_test::kThreadedGhosts;
-    auto pairs = pot_test::all_pairs_half_list(n);
+    auto pairs = atv_test::all_pairs_half(n);
     pairs.neighbors[static_cast<std::size_t>(pairs.firstneigh[0])] = n + ghosts - 1;
     ATV::cpu::md::PairRowPartition part;
     part.rebuild(pairs.inum, pairs.ilist.data(), pairs.numneigh.data(), pairs.firstneigh.data(),

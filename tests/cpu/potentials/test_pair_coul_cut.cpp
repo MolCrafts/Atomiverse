@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/force_determinism_helpers.h"
 #include "cpu/potentials/ghost_charge_helpers.h"
 #include "cpu/potentials/pair_virial_helpers.h"
@@ -358,7 +359,7 @@ TEST(PairCoulCut, LaunchWithSpecialsOnFourThreadsMatchesOneThread)
 {
     const int n = pot_test::kThreadedAtoms;
     const int ghosts = pot_test::kThreadedGhosts;
-    const auto pairs = pot_test::all_pairs_half_list(n);
+    const auto pairs = atv_test::all_pairs_half(n);
     for (bool specials : {false, true})
     {
         auto make = [specials] {

@@ -37,6 +37,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 #include "core/typed_lj_cases.h"
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/neighbor/periodic_neighbor_fixture.h"
 #include "cpu/potentials/alkane_chain_helpers.h"
 #include "cpu/potentials/force_determinism_helpers.h"
@@ -655,7 +656,7 @@ TEST(PairLJCut, LaunchVirialMatchesPairSumInSimdKetLoop)
 TEST(PairLJCut, LaunchAppliesForceAndStressRequestsIndependently)
 {
     constexpr int kN = pot_test::kVirialN;
-    auto pairs = pot_test::all_pairs_half(kN);
+    auto pairs = atv_test::all_pairs_half(kN);
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     auto reference = pot_test::cluster(1.0);
@@ -699,7 +700,7 @@ TEST(PairLJCut, LaunchIsBitReproduciblePerThreadCount)
     // PairLJCut walks its rows with the xsimd ket loop (PairLoop::walk).
     constexpr int kAtoms = 900;
     cpu::Frame f = pot_test::jittered_chain(kAtoms, 1.1, 500.0);
-    const auto pairs = pot_test::all_pairs_half_list(kAtoms);
+    const auto pairs = atv_test::all_pairs_half(kAtoms);
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     pot_test::expect_launch_bit_reproducible([] { return cpu::PairLJCut(0.01, 1.0, 60.0); }, f, ctx);
@@ -710,7 +711,7 @@ TEST(PairLJCut, LaunchWithTypedTableAndSpecialsOnFourThreadsMatchesOneThread)
 {
     const int n = pot_test::kThreadedAtoms;
     const int ghosts = pot_test::kThreadedGhosts;
-    const auto pairs = pot_test::all_pairs_half_list(n);
+    const auto pairs = atv_test::all_pairs_half(n);
     auto make = [] {
         auto scaled = cpu::PairLJCut({{0, 0, 0.004, 3.4}, {1, 1, 0.007, 3.0}}, 60.0);
         scaled.set_special_bonds(0.0, 0.0, 0.5);

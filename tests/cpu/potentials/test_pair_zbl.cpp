@@ -1,5 +1,6 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/potentials/pair_zbl.h"
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 #include <gtest/gtest.h>
 namespace
@@ -11,7 +12,7 @@ struct PairZBL : testing::Test
     cpu::Context ctx;
     cpu::Frame f{2};
     cpu::PairZBL pair{1, 3};
-    cpu::PairList list = atv_test::potentials::all_pairs_half(2);
+    cpu::PairList list = atv_test::all_pairs_half(2);
     void SetUp() override
     {
         ctx.units = units::from_style("metal");

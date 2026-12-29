@@ -6,7 +6,7 @@
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/dynamics/qeq.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
-#include "cpu/potentials/force_determinism_helpers.h"
+#include "cpu/neighbor/periodic_neighbor_fixture.h"
 #include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
@@ -131,17 +131,15 @@ TEST_F(QEq, RunRejectsIndefiniteUnexcitedModeBeforePublishing)
 TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff)
 {
     cpu::md::QEq reference(2);
-    cpu::Context context;
     reference.set_type(1, 3, 10);
     reference.set_type(2, 5, 14);
     solver.set_type(1, 3, 10);
     solver.set_type(2, 5, 14);
     solver.set_total_charge(0.5);
     reference.set_total_charge(0.5);
-    const auto pairs = atv_test::potentials::all_pairs_half_list(frame.nlocal());
-    context.md.pair_list = &pairs;
-    reference.build({context, frame});
-    reference.launch({context, frame, 0, 0});
+    const test::ListedFrame listed(frame, 2);
+    reference.build({listed.context, frame});
+    reference.launch({listed.context, frame, 0, 0});
     // Exclude every pair in the force masks. QEq still needs every
     // geometric CSR entry, including tiles with no surviving mask bit.
     std::vector<int> exclusion(68);
@@ -236,11 +234,11 @@ TEST_F(QEq, LaunchRefreshesDistancesWithoutRebuild)
     solver.on_retrieve({backend.context(), backend.frame()});
     EXPECT_EQ(list.rebuild_count(), 1);
     cpu::md::QEq reference(2);
-    cpu::Context host;
+    const test::ListedFrame listed(frame, 2);
     reference.set_type(1, 3, 10);
     reference.set_type(2, 5, 14);
-    reference.build({host, frame});
-    reference.launch({host, frame, 0, 1});
+    reference.build({listed.context, frame});
+    reference.launch({listed.context, frame, 0, 1});
     for (int i = 0; i < 67; ++i)
         EXPECT_NEAR(solver.charges()[i], reference.charges()[i], 1e-12);
 }

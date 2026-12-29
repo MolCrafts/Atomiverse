@@ -21,6 +21,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/force_determinism_helpers.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
@@ -61,7 +62,7 @@ TEST(PairDpd, LaunchMatchesGrootWarrenConservativeEnergyAndForce)
     f.meta.get(kEnergy) = 0;
 
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     cpu::PairDpd dpd(a, gamma, T, rc, dt, 1);
     dpd.set_step(0);
@@ -134,7 +135,7 @@ std::array<double, 3> dpd_force_at_step(double gamma, int step, bool initializin
 {
     cpu::Frame f = make_dpd_dimer();
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     ctx.exec.initializing_forces = initializing;
     cpu::PairDpd dpd(kA, gamma, kT, kRc, kDt, kSeed);
@@ -202,7 +203,7 @@ TEST(PairDpd, LaunchDissipativeForceRemovesRelativeKineticEnergy)
     for (int i = 0; i < 2; ++i)
         stationary.span(kAtom_vx)[i] = stationary.span(kAtom_vy)[i] = stationary.span(kAtom_vz)[i] = 0;
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(moving.nlocal());
+    const auto pairs = atv_test::all_pairs_half(moving.nlocal());
     ctx.md.pair_list = &pairs;
     cpu::PairDpd pair(0.0, 2.0, kT, kRc, kDt, kSeed);
     pair.build({ctx, moving});
@@ -227,7 +228,7 @@ TEST(PairDpd, LaunchIsRowPermutationInvariantWithConsumerTimestep)
     reversed.copy_row_from(f, 0, 1);
     reversed.copy_row_from(f, 1, 0);
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     cpu::PairDpd pair(kA, 1.0, kT, kRc, kDt, kSeed);
     cpu::PairDpd reference(kA, 1.0, kT, kRc, 2 * kDt, kSeed);
@@ -344,7 +345,7 @@ TEST(PairDpd, LaunchRandomForcesAreBitReproduciblePerThreadCount)
         f.span(kAtom_vy)[i] = 0.01 * std::cos(2.0 + i);
         f.span(kAtom_vz)[i] = 0.01 * std::sin(3.0 * i);
     }
-    const auto pairs = pot_test::all_pairs_half_list(kAtoms);
+    const auto pairs = atv_test::all_pairs_half(kAtoms);
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     pot_test::expect_launch_bit_reproducible([] { return cpu::PairDpd(2.0, 4.5, 1.0, 60.0, 0.01, 7); }, f, ctx);
@@ -378,7 +379,7 @@ TEST(PairDpd, LaunchSkipsNearOverlapAndCutoffButIncludesEpsilon)
         f.span(kAtom_x)[1] = r;
         f.span(kAtom_y)[1] = f.span(kAtom_z)[1] = 0;
         cpu::Context ctx;
-        const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+        const auto pairs = atv_test::all_pairs_half(f.nlocal());
         ctx.md.pair_list = &pairs;
         cpu::PairDpd pair{kA, 0, kT, kRc, kDt};
         pair.build({ctx, f});
@@ -407,7 +408,7 @@ TEST(PairDpd, LaunchUsesForceFieldTypesAndShiftedTagStream)
     f.span(kAtom_tag)[1] = 13;
     auto reference = f;
     cpu::Context ctx;
-    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
     ctx.md.pair_list = &pairs;
     cpu::PairDpd table{{{2, kA}, {kA, 3}}, 1, kT, kRc, kDt, kSeed};
     cpu::PairDpd scalar{kA, 1, kT, kRc, kDt, kSeed};
