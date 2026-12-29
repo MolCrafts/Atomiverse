@@ -135,7 +135,7 @@ template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device)
 {
     nb::class_<Method, Base...> cls(m, name,
-                                    "Molecular GFN1-xTB for H/C/N/O. The energy is "
+                                    "Molecular GFN1-xTB for H/C/N/O, plus P and S on CPU. The energy is "
                                     "the electronic Helmholtz free energy.");
     cls.def_prop_ro("device", [device](const Method&) { return device; })
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,

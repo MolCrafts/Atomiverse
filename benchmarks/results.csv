@@ -179,7 +179,6 @@ semiempirical.dftb-d3-atm,cpu,,,,,DFTB+,,4.08,,2026-12-28
 semiempirical.dftb2,cpu,,,,,DFTB+,,1.29,,2026-12-28
 semiempirical.dftb2-kpoints,cpu,,,,,DFTB+,,1.43,,2026-12-27
 semiempirical.gfn0-forces,cpu,768 atoms,,,,xtb,,2.83,,2026-12-27
-semiempirical.gfn1,cpu,528 atoms,,,,xtb,,1.10,,2026-12-28
 semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
 semiempirical.gfn2,cpu,,,,,xtb,,1.46,,2026-12-28
 semiempirical.ipea-forces,cpu,768 atoms,,,,xtb 6.8.0,,7.12,,2026-12-27
@@ -248,3 +247,4 @@ gpw.rks,cpu,"72 H, explicit Gaussian + GTH, PBE forces, 400 Ry",8,AMD EPYC 9655 
 component.kspace.pppm-stagger,cpu,"46,656 ions, staggered 50^3 mesh, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.222672,LAMMPS 20250722 Update 4,0.29605,1.33,8b648837d,2026-12-29
 component.pair.lj-cubic,cpu,"46,656 atoms, three types, density 0.8, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.652673,LAMMPS 2025.7.22.4.0,0.86076,1.32,69e2e8c6e,2026-12-29
 md.lj-pme,cpu,"50,653 atoms, --variant tilted --size 37 --steps 1 --warmup 1 --repeats 1 (5 pairs)",1,AMD EPYC 9655 96-Core Processor,0.101878,"LAMMPS 20250722 ewald/disp, gewald/disp 0.67, force 1e-6",69.7015,684.17,16d404fb4,2026-12-29
+semiempirical.gfn1,cpu,"137 atoms, phosphorothioate (16 units)",1,AMD EPYC 9655 96-Core Processor,0.669388,xtb 6.8.0,0.811301,1.21,cad5071d8,2026-12-29
