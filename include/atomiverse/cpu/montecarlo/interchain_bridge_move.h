@@ -24,7 +24,12 @@ class InterchainBridgeMove final : public Mover, public NeighborConsumer
     [[nodiscard]] bool requires_tag_index() const override { return true; }
     [[nodiscard]] bool changes_connectivity() const override { return true; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    /// @brief Radius for finding candidate L pairs.
+    /// @return Search radius in run length units.
     [[nodiscard]] AccReal neighbor_cutoff() const override { return radius_; }
+    /// @brief Lower bound on the Q-R-T bend.
+    /// @return Configured minimum angle in radians.
+    [[nodiscard]] double min_exit_angle() const { return min_exit_angle_; }
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
@@ -49,7 +54,7 @@ class InterchainBridgeMove final : public Mover, public NeighborConsumer
     };
     void resolve_paths(const Frame& frame);
     std::size_t count_pairs(const LaunchContext& ctx, std::array<int, 2>& chosen, bool draw) const;
-    double radius_, exit_cos_;
+    double radius_, min_exit_angle_, exit_cos_;
     std::vector<TagInt> pivots_;
     std::vector<PathData> paths_;
     std::vector<int> by_left_;

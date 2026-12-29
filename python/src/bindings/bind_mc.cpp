@@ -692,6 +692,10 @@ void bind_mc(nb::module_& m)
         "Supply a neighbor list covering search_radius in run lengths. min_exit_angle is the Q-R-T lower bound in "
         "radians.")
         .def(nb::init<double, double>(), nb::arg("search_radius"), nb::arg("min_exit_angle") = 0.)
+        .def_prop_ro("search_radius", &cpu::mc::InterchainBridgeMove::neighbor_cutoff,
+                     "L-L radius in run length units.")
+        .def_prop_ro("min_exit_angle", &cpu::mc::InterchainBridgeMove::min_exit_angle,
+                     "Minimum Q-R-T angle in radians.")
         .def_prop_ro(
             "last_proposal",
             [](const cpu::mc::InterchainBridgeMove& move) -> nb::object {

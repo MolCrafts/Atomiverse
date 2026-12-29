@@ -13,7 +13,6 @@ namespace
 {
 using namespace ATV;
 using atv_test::montecarlo::polymer_point;
-using cpu::mc::InterchainBridgeMove;
 constexpr double half_pi = std::numbers::pi / 2;
 
 // Two eight-bead paths cross the periodic seam. The axial construction in
@@ -76,10 +75,10 @@ struct TrialEnergy : cpu::Potential
     }
 };
 
-struct InterchainBridgeTest : testing::Test
+struct InterchainBridgeMove : testing::Test
 {
     cpu::Frame frame{16};
-    InterchainBridgeMove move{.5, half_pi};
+    cpu::mc::InterchainBridgeMove move{.5, half_pi};
     TrialEnergy energy;
     cpu::mc::MC mc{1., 7};
     void configure(bool angles = true)
@@ -123,17 +122,17 @@ struct InterchainBridgeTest : testing::Test
     }
 };
 
-TEST(InterchainBridgeMove, ConstructorRejectsInvalidCutoffOrAngle)
+TEST_F(InterchainBridgeMove, ConstructorRejectsInvalidCutoffOrAngle)
 {
-    EXPECT_THROW(InterchainBridgeMove(0), std::invalid_argument);
-    EXPECT_THROW(InterchainBridgeMove(1, -1), std::invalid_argument);
-    EXPECT_THROW(InterchainBridgeMove(1, std::numbers::pi), std::invalid_argument);
+    EXPECT_THROW(cpu::mc::InterchainBridgeMove(0), std::invalid_argument);
+    EXPECT_THROW(cpu::mc::InterchainBridgeMove(1, -1), std::invalid_argument);
+    EXPECT_THROW(cpu::mc::InterchainBridgeMove(1, std::numbers::pi), std::invalid_argument);
 }
-TEST(InterchainBridgeMove, BuildRejectsMissingOrMalformedSelection)
+TEST_F(InterchainBridgeMove, BuildRejectsMissingOrMalformedSelection)
 {
     atv_test::montecarlo::MoverHarness h(16);
-    InterchainBridgeMove move(.5);
-    auto build = [&] { move.build({h.ctx, h.frame}); };
+    cpu::mc::InterchainBridgeMove unfiltered(.5);
+    auto build = [&] { unfiltered.build({h.ctx, h.frame}); };
     EXPECT_THROW(build(), std::invalid_argument);
     mark(h.frame);
     h.frame.span(cpu::kAtomGroupMask)[3] = 2;
@@ -143,7 +142,7 @@ TEST(InterchainBridgeMove, BuildRejectsMissingOrMalformedSelection)
     EXPECT_THROW(build(), std::invalid_argument);
 }
 
-TEST_F(InterchainBridgeTest, LaunchReversesMixedOwnershipAndPeriodicShells)
+TEST_F(InterchainBridgeMove, LaunchReversesMixedOwnershipAndPeriodicShells)
 {
     configure(false);
     energy.cost = -1000;
@@ -173,7 +172,7 @@ TEST_F(InterchainBridgeTest, LaunchReversesMixedOwnershipAndPeriodicShells)
     EXPECT_EQ(mc.accepts(), 1);
     check_restored(rebuilt);
 }
-TEST_F(InterchainBridgeTest, LaunchRestoresAllRowsOnMetropolisRejection)
+TEST_F(InterchainBridgeMove, LaunchRestoresAllRowsOnMetropolisRejection)
 {
     configure();
     energy.cost = 1000;
@@ -183,7 +182,7 @@ TEST_F(InterchainBridgeTest, LaunchRestoresAllRowsOnMetropolisRejection)
     EXPECT_EQ(mc.accepts(), 0);
     check_restored(before);
 }
-TEST_F(InterchainBridgeTest, LaunchRestoresAllRowsOnScoringFailure)
+TEST_F(InterchainBridgeMove, LaunchRestoresAllRowsOnScoringFailure)
 {
     configure();
     energy.fail = true;
@@ -192,17 +191,17 @@ TEST_F(InterchainBridgeTest, LaunchRestoresAllRowsOnScoringFailure)
     ASSERT_TRUE(move.last_proposal());
     check_restored(before);
 }
-TEST_F(InterchainBridgeTest, LaunchRequiresCoverageUnderSelector)
+TEST_F(InterchainBridgeMove, LaunchRequiresCoverageUnderSelector)
 {
     mark(frame);
-    mc.set_mover(cpu::mc::MoveSelector{}.add(InterchainBridgeMove{.5}, 1));
+    mc.set_mover(cpu::mc::MoveSelector{}.add(cpu::mc::InterchainBridgeMove{.5}, 1));
     mc.set_evaluator_ref(energy);
     mc.set_neighbor(cpu::NeighborList<>{.4, .2});
     mc.build();
     EXPECT_THROW(mc.run(frame, 1), std::runtime_error);
 }
 
-TEST_F(InterchainBridgeTest, BuildRequiresNeighborList)
+TEST_F(InterchainBridgeMove, BuildRequiresNeighborList)
 {
     mc.set_mover_ref(move);
     mc.set_evaluator_ref(energy);

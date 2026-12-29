@@ -1094,6 +1094,18 @@ def _check_interphase_state(frame, permutation, offsets, energy):
     np.testing.assert_allclose(actual[forces == 0], 0, rtol=0, atol=1e-10)
 
 
+def test_interchain_bridge_read_only_parameters():
+    # The cosine rounds to one at this angle. Preserve the supplied radians.
+    move = atv.montecarlo.InterchainBridgeMove(0.5, min_exit_angle=1e-9)
+    assert move.search_radius == 0.5
+    assert move.min_exit_angle == 1e-9
+    assert atv.montecarlo.InterchainBridgeMove(0.5).min_exit_angle == 0.0
+    with pytest.raises(AttributeError):
+        move.search_radius = 1.0
+    with pytest.raises(AttributeError):
+        move.min_exit_angle = 0.0
+
+
 @pytest.mark.parametrize("n", [2, 3])
 def test_interchain_bridge_proposal_and_harmonic_gradient(n):
     # Axial two-bridge v1, beta=1. D=d^2*y^2*abs(z). A third marked

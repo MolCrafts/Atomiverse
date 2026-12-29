@@ -482,6 +482,8 @@ impropers and varying topology annotations are unsupported. Use a neighbor
 list covering the positive search radius in run length units. Keep this
 radius below half each periodic face height. The minimum exit angle
 Q–R–T is in radians in $[0,\pi)$. Start with admissible exit angles.
+Read the configured values from the read-only properties
+`move.search_radius` and `move.min_exit_angle`.
 
 ```python
 import atomiverse as atv
@@ -518,7 +520,7 @@ for name, keys in [("bonds", "ij"), ("angles", "ijk")]:
 
 move = atv.montecarlo.InterchainBridgeMove(0.5, min_exit_angle=np.pi / 2)
 mc = atv.montecarlo.MC(1.0, 42, units="lj")
-mc.set_neighbor(atv.neighbor.NeighborList(0.5, 0.1))
+mc.set_neighbor(atv.neighbor.NeighborList(move.search_radius, 0.1))
 mc.set_mover(move)
 mc.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
 mc.set_evaluator(atv.potentials.angle.Harmonic([1.0], [np.pi / 2]))

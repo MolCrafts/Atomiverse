@@ -675,7 +675,7 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx)
 }
 
 InterchainBridgeMove::InterchainBridgeMove(double search_radius, double min_exit_angle)
-    : radius_(search_radius), exit_cos_(std::cos(min_exit_angle))
+    : radius_(search_radius), min_exit_angle_(min_exit_angle), exit_cos_(std::cos(min_exit_angle_))
 {
     if (!(radius_ > 0 && std::isfinite(radius_) && min_exit_angle >= 0 && min_exit_angle < std::numbers::pi))
         throw std::invalid_argument("Supply a finite positive search_radius and min_exit_angle in [0, pi)");
