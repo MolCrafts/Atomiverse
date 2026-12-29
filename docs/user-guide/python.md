@@ -980,6 +980,65 @@ writes forces and charges back in the original molpy row order. You can
 edit charges and run again on the same frame without moving types, species,
 masses or topology endpoints.
 
+## GBn implicit solvent
+
+`GbN` evaluates the original [GB-neck model](https://doi.org/10.1021/ct600085e)
+(`igb=7`) at zero salt on a single rank. It adds solvent energy and forces.
+Use the GBn screening factors for your atom types. The numbers here illustrate
+two types with opposite charges.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([12, 7], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("charge", np.array([0.4, -0.4]))
+atoms.insert("x", np.array([10.0, 13.0]))
+for axis in "yz":
+    atoms.insert(axis, np.array([10.0, 10.0]))
+frame["atoms"] = atoms
+
+gb = atv.potentials.GbN(
+    [1.5, 1.7],
+    [0.8, 0.9],
+    atv.potentials.GbN.Mode.CutoffPeriodic,
+    10.0,
+    solute=1.0,
+    solvent=78.3,
+)
+driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(10.0, 0.5))
+driver.set_evaluator(gb).run(frame)
+print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
+print(dict(zip(gb.radius_tags, gb.born_radii)))
+```
+
+Each zero-based `type_id` indexes an intrinsic radius from 1 to 2 Å
+inclusive and a positive dimensionless screening factor. Supply radii and
+cutoffs in run lengths. Each atom screens its neighbors, including neutral
+atoms and bonded pairs. The neck correction interpolates the 0.05 Å grid
+in both radii, with the screening atom along rows and the screened atom
+along columns. Reversing a pair can change the correction.
+
+Mount a half neighbor list in every mode. For the default `Mode.NoCutoff`,
+leave the solvent cutoff at zero and choose a list reach greater than the
+largest separation in the unwrapped solute. For `Mode.CutoffNonPeriodic`
+or `Mode.CutoffPeriodic`, the list cutoff must cover the solvent cutoff
+before adding skin. Both modes omit pairs at and beyond the cutoff from
+screening and energy. Only the polar pair energy is shifted. Periodic mode
+uses minimum images and requires cell widths at least twice the cutoff.
+
+Use distinct positions, unique tags and finite charges in elementary
+charge units. Relative permittivities default to the values shown.
+The ACE coefficient `gamma` defaults to 28.3919551/(4π) kJ/mol/nm².
+Set `gamma=0` for polar solvation alone. Energies and Born radii use
+run units. Match radii to atoms by tag after each evaluation.
+
 ## Force fields from molpy
 
 molpy composes a force field from LAMMPS-standard styles

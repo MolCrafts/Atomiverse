@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
+#include "atomiverse/cpu/potentials/internal/gb_n.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include "atomiverse/potentials/internal/gb_obc2.h"
 #include <algorithm>
@@ -35,18 +36,18 @@ struct ObcWalk
         self.partials_.resize(static_cast<size_t>(threads) * n);
     }
 
-    template <bool obc1>
+    template <bool obc1, bool neck = false>
     // NOLINTNEXTLINE(readability-function-cognitive-complexity): the pair loops of one model, each reading the radii the last one made
     static void launch(auto& self, const LaunchContext& ctx)
     {
         using namespace potentials::internal;
         using Mode = ObcModel::Mode;
-        constexpr auto name = obc1 ? "GbObc1" : "GbObc2";
+        constexpr auto name = neck ? "GbN" : obc1 ? "GbObc1" : "GbObc2";
         auto& f = ctx.frame;
         const int n = f.nlocal();
         const bool cut = self.model_.cutoff > 0;
-        const auto* list = cut ? ctx.runtime.md.pair_list : nullptr;
-        if (self.model_.cutoff > 0 && !list)
+        const auto* list = (neck || cut) ? ctx.runtime.md.pair_list : nullptr;
+        if ((neck || cut) && !list)
             throw std::runtime_error(std::string(name) + ": install a half neighbor list");
         if (self.model_.mode == Mode::CutoffPeriodic)
         {
@@ -66,7 +67,7 @@ struct ObcWalk
             if constexpr (obc1)
             {
                 if (!(list->cutoff >= self.model_.cutoff))
-                    throw std::invalid_argument("GbObc1: neighbor list must cover the cutoff");
+                    throw std::invalid_argument(std::string(name) + ": neighbor list must cover the cutoff");
             }
             else if (!(outer > self.model_.cutoff))
             {
@@ -80,15 +81,18 @@ struct ObcWalk
         std::optional<OpenPositions> open;
         bool torn = false;
         double same_image_sq = 0;
-        if (self.model_.mode == Mode::NoCutoff)
+        if (!neck && self.model_.mode == Mode::NoCutoff)
         {
             open.emplace(f);
         }
-        else if (self.model_.mode == Mode::CutoffNonPeriodic && f.has("atoms", kAtom_image.key) &&
+        else if (self.model_.mode != Mode::CutoffPeriodic && f.has("atoms", kAtom_image.key) &&
                  !f.block("atoms").unset(kAtom_image.key))
         {
             const auto image = std::as_const(f).span(kAtom_image);
-            self.offsets_.resize(n);
+            if constexpr (!neck)
+                self.offsets_.resize(n);
+            else if (self.offsets_.size() != static_cast<size_t>(n))
+                throw std::runtime_error("GbN: rebuild after changing atom count");
             for (int i = 0; i < n; ++i)
             {
                 self.offsets_[i] = image_offset(f.box, image, i);
@@ -116,6 +120,11 @@ struct ObcWalk
         {
             if (static_cast<size_t>(type[i]) >= self.types_.size() || !std::isfinite(q[i]))
                 throw std::invalid_argument(std::string(name) + ": supply covered types and finite charges");
+            if constexpr (neck)
+            {
+                if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i]))
+                    throw std::invalid_argument("GbN: supply finite positions");
+            }
             self.tags_[i] = tag[i];
         }
         // Periodic images already carry shifted coordinates. Resolve just the
@@ -140,9 +149,10 @@ struct ObcWalk
         if (torn && f.nghost() > 0 && (!image_owner || ctx.runtime.md.image_owner_rows != f.n_total()))
             throw std::runtime_error(std::string(name) + ": needs all atoms on one process");
         const double inv_cutoff = cut ? 1 / self.model_.cutoff : 0;
+        BigInt covered = 0;
         bool coincident = false;
         pass.open(team, team, n);
-#pragma omp parallel num_threads(team) if (team > 1) reduction(|| : coincident)
+#pragma omp parallel num_threads(team) if (team > 1) reduction(|| : coincident) reduction(+ : covered)
         {
             int tid = 0;
             int workers = 1;
@@ -231,20 +241,42 @@ struct ObcWalk
                 if (ctx.stress_requested)
                     virial.add_pair(dx, dy, dz, fx, fy, fz);
             };
+            // Each direction has its own lower limit and neck parameters.
+            auto screen = [&]<bool derivative>(int i, int j, double r, double r2) {
+                const auto& a = self.types_[type[i]];
+                const auto& b = self.types_[type[j]];
+                double ij = obc_screen<derivative, obc1>(a.offset, b.scaled, r);
+                double ji = obc_screen<derivative, obc1>(b.offset, a.scaled, r);
+                if constexpr (neck)
+                {
+                    const auto& pair =
+                        self.necks_[self.radius_ids_[type[i]] * self.stride_ + self.radius_ids_[type[j]]];
+                    if (r2 <= pair.limit_sq)
+                    {
+                        ij += pair.ij.template term<derivative>(r, self.inv_angstrom_);
+                        ji += pair.ji.template term<derivative>(r, self.inv_angstrom_);
+                    }
+                }
+                return std::pair{ij, ji};
+            };
             // The first reduction converts directed screening sums to B and dB/dsum.
             std::fill_n(sums, n, 0.);
             pairs([&](int i, int j, double r2, double, double, double) {
-                const auto& a = self.types_[type[i]];
-                const auto& b = self.types_[type[j]];
-                const double r = std::sqrt(r2);
-                sums[i] += obc_screen<false, obc1>(a.offset, b.scaled, r);
-                sums[j] += obc_screen<false, obc1>(b.offset, a.scaled, r);
+                if constexpr (neck)
+                {
+                    if (!cut)
+                        ++covered;
+                }
+                const auto [ij, ji] = screen.template operator()<false>(i, j, std::sqrt(r2), r2);
+                sums[i] += ij;
+                sums[j] += ji;
             });
 #pragma omp for schedule(static)
             for (int i = 0; i < n; ++i)
             {
                 const auto& a = self.types_[type[i]];
-                const auto result = obc_radius<obc1>(a.radius, a.offset, reduce(i));
+                const auto result =
+                    neck ? gbn_radius(a.radius, a.offset, reduce(i)) : obc_radius<obc1>(a.radius, a.offset, reduce(i));
                 self.born_[i] = result.radius;
                 self.chain_[i] = result.chain;
             }
@@ -270,19 +302,19 @@ struct ObcWalk
             if (ctx.forces_requested || ctx.stress_requested)
             {
                 pairs([&](int i, int j, double r2, double dx, double dy, double dz) {
-                    const auto& a = self.types_[type[i]];
-                    const auto& b = self.types_[type[j]];
                     const double r = std::sqrt(r2);
-                    add(i, j, dx, dy, dz,
-                        (self.chain_[i] * obc_screen<true, obc1>(a.offset, b.scaled, r) +
-                         self.chain_[j] * obc_screen<true, obc1>(b.offset, a.scaled, r)) /
-                            r);
+                    const auto [ij, ji] = screen.template operator()<true>(i, j, r, r2);
+                    add(i, j, dx, dy, dz, (self.chain_[i] * ij + self.chain_[j] * ji) / r);
                 });
             }
             pass.store(tid, polar, virial, ace);
         }
         if (coincident)
             throw std::invalid_argument(std::string(name) + ": supply distinct finite positions");
+        // A half list supplies each physical image once. Missing even one
+        // unwrapped pair invalidates NoCutoff, including pairs of neutral atoms.
+        if (neck && !cut && covered != static_cast<BigInt>(n) * (n - 1) / 2)
+            throw std::invalid_argument("GbN: enlarge the neighbor list to cover the whole solute");
         self.polar_ = pass.energy();
         self.ace_ = pass.extra();
         f.meta.get(kEnergy) += self.polar_ + self.ace_;
