@@ -152,7 +152,7 @@ highest excitation and total oscillator strength.
 | `pw.si-supercell-cpu` | `pw/pw_cpu.cpp` | PW | `lsda` | one plane-wave LSDA SCF `run(frame)` on the 8-atom diamond-Si cube replicated `--size` per axis (1). `--param upf` (`tests/data/pw/Si_lda_nc.upf`), `ecut_ry` (15), `k_mesh` (1), `tol` (1e-6), `max_iter` (100). Check: energy per atom inside the PseudoDojo E_min band. |
 | `pw.si-supercell-cuda` | `pw/pw.cu` | CUDA, PW | `lsda` | the same on `cuda::pw::PW`; checks: the band and `cpu::pw::PW` with the same settings. |
 
-For the eight-atom case on one AMD EPYC 9655 core, the best of five alternating samples after warm-up took 36.00 s in the native case, 34.74 s through Python and 16.92 s in Quantum ESPRESSO 7.6 (`pw.x` then `ph.x`, symmetry off). The density and response tolerances were 1e-10 and 1e-8, with CG at 1e-10. The reference used `conv_thr=1e-14`, `diago_thr_init=1e-15` and `tr2_ph=1e-16`.
+For the eight-atom case on one AMD EPYC 9655 core, the best of five alternating samples after warm-up took 34.37 s in the native case, 35.80 s through Python and 15.05 s in Quantum ESPRESSO 7.6 (`pw.x` then `ph.x`, symmetry off). The density and response tolerances were 1e-10 and 1e-8, with CG at 1e-10. The reference used `conv_thr=1e-14`, `diago_thr_init=1e-15` and `tr2_ph=1e-16`.
 
 ### gpw
 

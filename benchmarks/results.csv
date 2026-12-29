@@ -83,7 +83,7 @@ multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
 pw.berry,cpu,,,,,Quantum ESPRESSO,,1.52,,2026-12-27
 pw.blyp-stress,cpu,,,,,Quantum ESPRESSO,,2.85,,2026-12-28
 pw.d2,cpu,,,,,Quantum ESPRESSO,,1.27,,2026-12-27
-pw.dfpt,cpu,Si8 LSDA 10/40 Ry q=(0.13 0.21 0),1,AMD EPYC 9655 96-Core Processor,35.9995,Quantum ESPRESSO 7.6,16.9233,0.47,9eb61df49,2026-12-29
+pw.dfpt,cpu,Si8 LSDA 10/40 Ry q=(0.13 0.21 0),1,AMD EPYC 9655 96-Core Processor,34.3746,Quantum ESPRESSO 7.6,15.0499,0.44,da08acff3,2026-12-29
 pw.empty-minority-bands,cpu,36 H atoms,,,,Quantum ESPRESSO,,10.02,,2026-12-28
 pw.empty-minority-forces,cpu,,,,,Quantum ESPRESSO,,2.23,,2026-12-27
 pw.empty-minority-mesh,cpu,,,,,Quantum ESPRESSO 7.6,,6.53,,2026-12-27
