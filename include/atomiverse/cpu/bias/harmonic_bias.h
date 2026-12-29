@@ -73,8 +73,13 @@ class HarmonicWindows final : public cpu::Bias
 {
   public:
     /// @brief Retain each window and update its individual diagnostics on launch.
-    /// @param windows Nonempty sequence of distance, angle or dihedral restraints.
+    /// @param windows Nonempty sequence of built-in distance, angle or dihedral restraints.
+    /// @throws std::invalid_argument For empty input, null entries, derived biases or unsupported CVs.
     explicit HarmonicWindows(std::vector<std::shared_ptr<HarmonicBias>> windows);
+
+    /// @brief Inspect the retained windows and their latest diagnostics.
+    /// @return Original windows in evaluation order, including repeated entries.
+    [[nodiscard]] const std::vector<std::shared_ptr<HarmonicBias>>& windows() const { return windows_; }
 
     [[nodiscard]] std::string name() const override { return "harmonic_windows"; }
     void build(const BuildContext& ctx) override;

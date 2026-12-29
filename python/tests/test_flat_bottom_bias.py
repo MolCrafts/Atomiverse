@@ -165,6 +165,25 @@ def test_bounds_and_center():
         wall.upper = 3
 
 
+@needs("ATV_BUILD_PATH")
+def test_windows_retains_live_diagnostics():
+    cv = atv.bias.DistanceCV(17, 4)
+    wall = atv.bias.HarmonicBias(cv, 2, lower=4)
+    group = atv.bias.HarmonicWindows([wall, atv.bias.HarmonicBias(cv, 4, upper=2), wall])
+    windows = group.windows
+    assert isinstance(windows, tuple)
+    assert windows[0] is windows[2] is wall
+    with pytest.raises(AttributeError):
+        group.windows = ()
+
+    frame = _frame([17, 4], [[0, 0, 0], [3, 0, 0]])
+    atv.Evaluate(units="real").set_evaluator(group).run(frame)
+    # At r = 3 both walls are one unit from the bound, so U = k/2 per entry.
+    assert [w.last_cv() for w in windows] == pytest.approx([3, 3, 3], rel=1e-8)
+    assert [w.last_bias_energy() for w in windows] == pytest.approx([1, 2, 1], rel=1e-8)
+    assert frame.meta["energy"] == pytest.approx(4, rel=1e-8)
+
+
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
 @pytest.mark.parametrize("grouped", [False, True])
 def test_md_accumulates_walls(grouped):

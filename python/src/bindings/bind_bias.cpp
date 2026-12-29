@@ -104,9 +104,12 @@ void bind_bias(nb::module_& m)
         .def_prop_ro("device", [](const HarmonicBias&) { return "cpu"; });
     nb::class_<HarmonicWindows, ATV::cpu::Component>(
         m, "HarmonicWindows",
-        "Sum a nonempty sequence of distance, angle and dihedral HarmonicBias objects. "
+        "Sum a nonempty sequence of built-in distance, angle and dihedral HarmonicBias objects. "
         "Retain each window and refresh its diagnostics in sequence.")
         .def(nb::init<std::vector<std::shared_ptr<HarmonicBias>>>(), "windows"_a)
+        .def_prop_ro(
+            "windows", [](const HarmonicWindows& group) { return nb::tuple(nb::cast(group.windows())); },
+            "Tuple of the original windows in evaluation order, including repeated entries.")
         .def_prop_ro("device", [](const HarmonicWindows&) { return "cpu"; });
     auto meta = nb::class_<Metadynamics1D, ATV::cpu::Component>(
         m, "Metadynamics1D",

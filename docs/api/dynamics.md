@@ -277,7 +277,11 @@ equal the center for a point. In C++, pass `std::nullopt` for an absent bound.
 Attach a window with `set_evaluator`. For a nonempty sequence of distance,
 angle or dihedral windows, `atv.bias.HarmonicWindows(windows)` retains
 and evaluates all entries in order. Each entry contributes once, including
-repeated entries. Use the [sampling example](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window)
+repeated entries. The read-only `group.windows` tuple and the C++ const
+accessor `group.windows()` expose the original objects in that order.
+The group calls built-in kernels directly, so it rejects C++ subclasses
+of `HarmonicBias` and of the supported CVs. Register custom windows separately.
+Use the [sampling example](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window)
 to read individual energies and the combined Frame result.
 
 ## Aligned RMSD biases

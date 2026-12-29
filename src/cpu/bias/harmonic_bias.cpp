@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <typeinfo>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/bias/rmsd_cv.h"
@@ -190,7 +191,11 @@ HarmonicWindows::HarmonicWindows(std::vector<std::shared_ptr<HarmonicBias>> wind
         throw std::invalid_argument("HarmonicWindows: provide at least one window");
     for (const auto& window : windows_)
     {
-        if (!window || !internal::BuiltinCV::visit(*window->cv_, [this](const auto& tags, auto) {
+        // Grouped dispatch calls the compact kernel directly, bypassing virtual build and launch.
+        const auto* bias = window.get();
+        if (!bias || typeid(*bias) != typeid(HarmonicBias))
+            throw std::invalid_argument("HarmonicWindows: provide built-in HarmonicBias objects");
+        if (!internal::BuiltinCV::visit(*bias->cv_, [this](const auto& tags, auto) {
                 for (auto tag : tags)
                     rows_.try_emplace(tag, -1);
             }))

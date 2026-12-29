@@ -103,6 +103,30 @@ TEST(HarmonicWindows, ConstructorRequiresTaggedTupleWindows)
     EXPECT_THROW(HarmonicWindows({rmsd}), std::invalid_argument);
 }
 
+TEST(HarmonicWindows, ConstructorRejectsOverriddenLaunch)
+{
+    using namespace cpu::bias;
+    struct Custom : HarmonicBias
+    {
+        using HarmonicBias::HarmonicBias;
+        void launch(const cpu::LaunchContext&) override {}
+    };
+    auto custom = std::make_shared<Custom>(std::make_unique<DistanceCV>(1, 2), 2, 1);
+    EXPECT_THROW(HarmonicWindows({custom}), std::invalid_argument);
+}
+
+TEST(HarmonicWindows, WindowsPreservesOrderAndRepeatedEntries)
+{
+    using namespace cpu::bias;
+    auto first = std::make_shared<HarmonicBias>(std::make_unique<DistanceCV>(1, 2), 2, 1);
+    auto second = std::make_shared<HarmonicBias>(std::make_unique<DistanceCV>(2, 3), 2, 4);
+    const HarmonicWindows group({first, second, first});
+    ASSERT_EQ(group.windows().size(), 3U);
+    EXPECT_EQ(group.windows()[0], first);
+    EXPECT_EQ(group.windows()[1], second);
+    EXPECT_EQ(group.windows()[2], first);
+}
+
 TEST(HarmonicWindows, LaunchResolvesTheUnionAfterReordering)
 {
     using namespace cpu::bias;

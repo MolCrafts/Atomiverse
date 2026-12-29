@@ -236,7 +236,7 @@ print(band.last_bias_energy())  # 0.0625 eV
 wall = atv.bias.HarmonicBias(distance, k=2.0, upper=1.5)
 group = atv.bias.HarmonicWindows([wall, window])
 atv.Evaluate(units="metal").set_evaluator(group).run(frame)
-print(wall.last_bias_energy())  # 0.0 eV
+print(group.windows[0].last_bias_energy())  # 0.0 eV
 ```
 
 Use `atv.bias.DistanceCV(17, 4)` for a distance or `atv.bias.AngleCV(17, 4, 81)`
@@ -270,8 +270,9 @@ After a run, `last_cv()` and `last_bias_energy()` describe the last
 evaluation of that window. The Frame reports the combined results.
 For many distances, angles or torsions, register a single
 `atv.bias.HarmonicWindows` as in the example. It resolves the selected
-tags together and uses one profiling site. The original windows retain
-their individual readings. Register RMSD windows separately.
+tags together. The read-only tuple `group.windows` keeps the original
+windows in order, including repeats. Each evaluation updates their
+individual readings. Register RMSD windows and custom C++ biases separately.
 
 ### Restrain the shape of a tagged subset
 
