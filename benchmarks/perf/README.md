@@ -77,7 +77,14 @@ the rows. To add a component, include its header in `catalog_cpu.cpp` and
 ### md
 
 `atv_perf run --case md.rmsd-metadynamics-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
-took 0.519113 s at best on one AMD EPYC 9655 thread for 50,653 atoms (6,859 fitted, 49 hills).
+took 0.466973 s at best on one AMD EPYC 9655 thread for 50,653 atoms (6,859 fitted, 49 hills).
+
+For a warm history in Python, use the same 37³ liquid and bias parameters with
+240 K velocities from NumPy `default_rng(20261029).normal(size=(50653, 3))` and remove the mean.
+Fit the 2,000 tags nearest the box center, breaking ties by lattice index in C order.
+Run `md.run(frame, 1001)` untimed to deposit 500 hills, then time `md.run(frame, 100)`
+through hill 550 with profiling off. On one AMD EPYC 9655 thread the 50,653-atom run
+took 0.484233 s at best in three warm trials (0.470724 s over five).
 The closed-form dilation and Gaussian reference checks accuracy only.
 
 | Case | Source | Gate | Variants | One sample; checks |
