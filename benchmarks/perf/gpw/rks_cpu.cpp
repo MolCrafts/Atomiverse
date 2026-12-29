@@ -3,8 +3,13 @@
 ///
 /// 72 H atoms, AMD EPYC 9655 96-Core Processor, one rank, OMP_NUM_THREADS=8,
 /// OPENBLAS_NUM_THREADS=1 and MKL_NUM_THREADS=1. After warm-up, alternate
-/// atv_perf run --case gpw.rks-cpu --warmup 0 --repeats 1 and cp2k.psmp -i kind.inp.
-/// Best of five including setup, Atomiverse 19.7802 s and CP2K 2026.2 80.401 s (total timer).
+/// atv_perf run --case gpw.rks-cpu --threads 8 --warmup 0 --repeats 1 and cp2k.psmp -i matched.inp.
+/// Best of five including setup, Atomiverse 14.3893 s and CP2K 2026.2 74.452 s (total timer).
+///
+/// Same processor and BLAS settings, two OpenMP threads, 12 displaced waters (36 atoms, 96 orbitals),
+/// 2 × 2 × 3 cells of side 5.85 Bohr, explicit kinds, same PBE grid and thresholds as below.
+/// Alternate Python GpwDft.build and calc_forces on a fresh frame with cp2k.psmp -i matched.inp.
+/// Best of five after warm-up, Atomiverse 7.35165 s and CP2K 2026.2 41.1762 s (38.735 s total timer).
 
 #include <array>
 #include <cmath>
