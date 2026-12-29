@@ -650,7 +650,7 @@ void bind_minimizer(nb::module_& m)
                     PythonLBFGS{{memory, alpha0, max_ls}, {"LBFGS", alpha0, 0.9, mode, c1, c2, max_step, min_alpha}};
             },
             nb::arg("memory") = 5, nb::arg("alpha0") = 0.01, nb::arg("max_ls") = 10, nb::kw_only(),
-            nb::arg("line_search") = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
+            nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
             nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none())
         .def_prop_ro("memory", [](const PythonLBFGS& p) { return p.params.memory; })
         .def_prop_ro("max_ls", [](const PythonLBFGS& p) { return p.params.max_ls; });
@@ -668,9 +668,9 @@ void bind_minimizer(nb::module_& m)
              std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha) {
               new (p) PythonCG{{alpha0}, formula, {"CG", alpha0, 0.1, mode, c1, c2, max_step, min_alpha}};
           },
-          nb::arg("alpha0") = 0.01, nb::kw_only(), nb::arg("formula") = CGFormula::PolakRibierePlus,
-          nb::arg("line_search") = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(), nb::arg("c2") = nb::none(),
-          nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none())
+          nb::arg("alpha0") = 0.01, nb::kw_only(), nb::arg("formula").noconvert() = CGFormula::PolakRibierePlus,
+          nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
+          nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none())
         .def_ro("formula", &PythonCG::formula);
     bind_search_properties(cg);
 

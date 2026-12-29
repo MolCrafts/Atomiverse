@@ -366,7 +366,9 @@ void expect_steepest_retry(Optimizer& optimizer)
     context.opt.reeval_forces = [&](bool) {
         ++trials;
         if (trials == 2)
+        {
             EXPECT_NE(frame.span(kAtom_x)[0], 0);
+        }
         if (trials == 3)
         {
             EXPECT_EQ(frame.span(kAtom_x)[0], 0);
