@@ -40,7 +40,7 @@ double CoordinationCV::evaluate(const LaunchContext& ctx, double* gradient, md::
                                "(1 for A, 2 for B, 3 for both)";
     if (!frame.has("atoms", kAtomGroupMask.key))
         throw std::invalid_argument(selection);
-    const auto* mask = frame.span(kAtomGroupMask);
+    const auto* mask = frame.span(kAtomGroupMask).data();
     int groups = 0;
     for (int i = 0; i < n; ++i)
         groups |= mask[i];
