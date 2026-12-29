@@ -72,9 +72,9 @@ void add_brick_mesh(Frame& frame, const Element& element, std::array<int, 3> cou
     auto& nodes = mesh.try_emplace("nodes", static_cast<int>(rows)).first->second;
     for (const auto& key : kNodePosition)
         nodes.insert(key.key, {.dtype = key.dtype});
-    const auto x = nodes.span(kNodePosition[a]);
-    const auto y = nodes.span(kNodePosition[b]);
-    const auto z = nodes.span(kNodePosition[c]);
+    auto* const x = nodes.span(kNodePosition[a]).data();
+    auto* const y = nodes.span(kNodePosition[b]).data();
+    auto* const z = nodes.span(kNodePosition[c]).data();
     int row = 0;
     for (int i = 0; i <= counts[a]; ++i)
     {
@@ -122,7 +122,7 @@ void add_brick_mesh(Frame& frame, const Element& element, std::array<int, 3> cou
     const int cells = counts[a] * counts[b] * counts[c];
     auto& elements = mesh.try_emplace("elements", cells).first->second;
     elements.insert(kElementNodes.key, {.dtype = kElementNodes.dtype, .cols = static_cast<int>(offsets.size())});
-    const auto connectivity = elements.span(kElementNodes);
+    auto* const connectivity = elements.span(kElementNodes).data();
     std::size_t entry = 0;
     for (int i = 0; i < counts[a]; ++i)
     {
