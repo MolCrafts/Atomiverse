@@ -151,7 +151,7 @@ void PairUhlenbeckFord::compute(const LaunchContext& ctx)
                 return {};
             return e.radial(r2, w);
         }
-        md::PairTerm operator()(const Entry* ri, const md::PairSite& p, const md::PairChunk&) const
+        md::PairTerm operator()(const Entry* ri, const md::PairSite& p, const md::PairChunk& /*unused*/) const
         {
             return term(ri, p.j, scales ? scales[p.entry] : 1, p.r2);
         }
