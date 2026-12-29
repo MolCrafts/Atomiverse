@@ -58,11 +58,14 @@ class GFN2 : public cpu::Semiempirical,
     /// @param frame Geometry in run units. Receives energy, charges and extensive virial.
     /// @return Compression-positive tensor stress in Frame pressure units, xx, yy, zz, xy, xz, yz.
     std::array<double, 6> calc_stress(Frame& frame);
-    bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
-    const NeighborConsumer* as_neighbor_consumer() const override { return provides_system_stress() ? this : nullptr; }
-    AccReal neighbor_cutoff() const override;
-    NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    std::span<const GhostField> declare_ghosts() const override;
+    [[nodiscard]] bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return provides_system_stress() ? this : nullptr;
+    }
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief Net molecular charge, which is subtracted from the valence
     ///        electron count.

@@ -34,12 +34,14 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-stress-cpu",
     {
         const int cell = i / 6;
         const int molecule = 1 + i / 3;
-        const auto t = h * Vec3{static_cast<double>(cell / n / n), static_cast<double>(cell / n % n),
-                                static_cast<double>(cell % n)};
+        const int layer = cell / n / n;
+        const auto t =
+            h * Vec3{static_cast<double>(layer), static_cast<double>(cell / n % n), static_cast<double>(cell % n)};
         const auto& r = xyz[i % 6];
         const auto& center = xyz[i % 6 - i % 3];
         const double angle = .06 * std::sin(1.3 * molecule);
-        const double x = r[0] - center[0], y = r[1] - center[1];
+        const double x = r[0] - center[0];
+        const double y = r[1] - center[1];
         frame.span(kAtom_x)[i] =
             center[0] + x * std::cos(angle) - y * std::sin(angle) + t[0] + .05 * std::sin(.3 * molecule);
         frame.span(kAtom_y)[i] =

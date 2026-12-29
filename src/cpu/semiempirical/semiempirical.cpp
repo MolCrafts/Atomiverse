@@ -94,8 +94,8 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
           public:
             ElectronicPass(bool force, bool virial) : force_(force), virial_(virial) {}
             bool uses_electronic_frame() const override { return true; }
-            bool phase_wants_forces(ATV::evaluate::Phase) const override { return force_; }
-            bool phase_wants_stress(ATV::evaluate::Phase) const override { return virial_; }
+            bool phase_wants_forces(ATV::evaluate::Phase /*phase*/) const override { return force_; }
+            bool phase_wants_stress(ATV::evaluate::Phase /*phase*/) const override { return virial_; }
 
           private:
             bool force_, virial_;
@@ -109,9 +109,13 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
             pass.run(native);
         };
         if (units::needs_conversion(work, "electronic"))
+        {
             units::evaluate_in(work, "electronic", evaluate);
+        }
         else
+        {
             evaluate(work);
+        }
         accept_results_(work);
     }
     else

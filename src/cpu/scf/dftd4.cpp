@@ -1224,7 +1224,8 @@ void ReferenceWeights::update(const ReferenceStates& refs, const std::vector<int
         const double cni = cn_d[static_cast<std::size_t>(iat)];
         const double qi = q[static_cast<std::size_t>(iat)];
 
-        std::array<double, kD4MaxRef + 1> expw{}, dexpw{};
+        std::array<double, kD4MaxRef + 1> expw{};
+        std::array<double, kD4MaxRef + 1> dexpw{};
         double norm_sum = 0.0;
         double dnorm_sum = 0.0;
         double maxcn = 0.0;
@@ -1754,8 +1755,12 @@ void LatticeDispersion::reset(std::span<const int> species)
     if (species.size() != w.z.size())
         throw std::logic_error("D4: atom count changed, rebuild the method");
     for (int z : species)
+    {
         if (z < 1 || z > kD4MaxElem || w.refs.offset[z] < 0)
+        {
             throw std::logic_error("D4: species changed, rebuild the method");
+        }
+    }
     std::ranges::copy(species, w.z.begin());
     std::ranges::fill(w.cn, 0.);
     std::ranges::fill(w.adj, 0.);
@@ -1769,7 +1774,8 @@ void LatticeDispersion::count(int i, const DispersionImage& image)
 {
     auto& w = *data_;
     const int j = image.atom;
-    const int a = w.z[i], b = w.z[j];
+    const int a = w.z[i];
+    const int b = w.z[j];
     const double r2 = image.squared;
     const double r = std::sqrt(r2);
     const double scale = i == j ? 0.5 : 1.;
@@ -1789,7 +1795,8 @@ void LatticeDispersion::count(int i, const DispersionImage& image)
     const double rr = 3 * kD4R4r2[a] * kD4R4r2[b];
     const double r0 = 0.52 * std::sqrt(rr) + 5.;
     const double r6 = r2 * r2 * r2;
-    const double t6 = 1 / (r6 + std::pow(r0, 6)), t8 = 1 / (r6 * r2 + std::pow(r0, 8));
+    const double t6 = 1 / (r6 + std::pow(r0, 6));
+    const double t8 = 1 / (r6 * r2 + std::pow(r0, 8));
     const auto sw = dispersion_switch(r2, 50., 0.05);
     const double e = -scale * (t6 + 2.7 * rr * t8);
     pair.energy += e * sw.weight;
@@ -1864,9 +1871,15 @@ double LatticeDispersion::contract(const std::vector<double>& charges, std::vect
         }
     }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = 0; j <= i; ++j)
+        {
             if (const auto e = w.pairs[i * n + j].energy; e != 0.)
+            {
                 add_c6_adjoint(w.refs, w.z, v.gw, i, j, e, w.dgw);
+            }
+        }
+    }
     double energy = w.atm;
     for (std::size_t i = 0; i < n; ++i)
     {
@@ -1894,22 +1907,37 @@ void LatticeDispersion::gradient(std::vector<Vector3>& g, Tensor6& strain)
     {
         std::ranges::fill(w.dgw[i], 0.);
         for (int a = 1; a <= nref_of(w.z[i]); ++a)
+        {
             v.gw[i][a] = v.gwk[i][a] * w.refs.reference(w.z[i], a).neutral;
+        }
     }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = 0; j <= i; ++j)
+        {
             if (const auto e = w.pairs[i * n + j].atm_adj; e != 0.)
+            {
                 add_c6_adjoint(w.refs, w.z, v.gw, i, j, e, w.dgw);
+            }
+        }
+    }
     for (std::size_t i = 0; i < n; ++i)
     {
         for (int a = 1; a <= nref_of(w.z[i]); ++a)
+        {
             w.adj[i] += w.dgw[i][a] * w.refs.reference(w.z[i], a).neutral * v.dgwk_dcn[i][a];
+        }
         for (int d = 0; d < 3; ++d)
+        {
             g[i][d] += w.gradients[i][d];
+        }
     }
     for (int d = 0; d < 6; ++d)
+    {
         strain[d] += w.strain[d];
+    }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = 0; j <= i; ++j)
         {
             const auto& p = w.pairs[i * n + j];
@@ -1921,8 +1949,11 @@ void LatticeDispersion::gradient(std::vector<Vector3>& g, Tensor6& strain)
                 g[j][d] -= value;
             }
             for (int d = 0; d < 6; ++d)
+            {
                 strain[d] += w.c6[i][j] * p.strain[d] + dc * p.cn_strain[d];
+            }
         }
+    }
 }
 } // namespace internal
 

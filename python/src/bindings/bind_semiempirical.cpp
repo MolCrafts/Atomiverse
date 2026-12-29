@@ -120,7 +120,7 @@ void bind_cell_stress(Class& cls)
 {
     cls.def(
         "calc_stress",
-        [](typename Class::Type& self, nb::object frame_obj) {
+        [](Class::Type& self, nb::object frame_obj) {
             require_no_launcher();
             auto fref = borrow_molpy_frame(std::move(frame_obj));
             auto work = cpu::from_molpy(*fref);

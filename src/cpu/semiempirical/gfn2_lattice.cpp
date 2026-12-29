@@ -30,16 +30,24 @@ void Gfn2Lattice::update(const LaunchContext& ctx)
     n_ = ctx.frame.nlocal();
     xyz_ = {ctx.frame.span(kAtom_x).data(), ctx.frame.span(kAtom_y).data(), ctx.frame.span(kAtom_z).data()};
     if (!list_ || list_->inum != n_ || list_->cutoff < range / units::kAngstromInBohr)
+    {
         throw std::runtime_error("GFN2 lattice requires a registered full NeighborList covering 50 Bohr");
+    }
     if (ctx.frame.nghost() && (!owners_ || ctx.runtime.md.image_owner_rows != ctx.frame.n_total()))
+    {
         throw std::runtime_error("GFN2 lattice needs the single-process image owner map");
+    }
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
+        {
             if (ctx.frame.box.cell()(a, b) != cell_(a, b))
             {
                 reciprocal(ctx.frame.box);
                 return;
             }
+        }
+    }
 }
 
 void Gfn2Lattice::reciprocal(const Box& box)
@@ -54,15 +62,21 @@ void Gfn2Lattice::reciprocal(const Box& box)
         output.clear();
         std::array<int, 3> limit{};
         for (int d = 0; d < 3; ++d)
+        {
             limit[d] = std::max(1, static_cast<int>(std::ceil(radius / (box.face_height(d) * bohr))));
+        }
         for (int i = -limit[0]; i <= limit[0]; ++i)
+        {
             for (int j = -limit[1]; j <= limit[1]; ++j)
+            {
                 for (int k = -limit[2]; k <= limit[2]; ++k)
                 {
                     const auto r =
                         box.to_cartesian({static_cast<double>(i), static_cast<double>(j), static_cast<double>(k)});
                     output.push_back({r[0] * bohr, r[1] * bohr, r[2] * bohr});
                 }
+            }
+        }
     };
     translations(0., origins_);
     translations(40., charge_);
@@ -75,14 +89,22 @@ void Gfn2Lattice::reciprocal(const Box& box)
     const auto recip = box.recip_cell() * (1 / bohr);
     std::array<int, 3> n{};
     for (int d = 0; d < 3; ++d)
+    {
         n[d] = static_cast<int>(std::ceil(cutoff * lengths[d] * bohr / (2 * units::pi)));
+    }
     for (int i = 0; i <= n[0]; ++i)
+    {
         for (int j = i == 0 ? 0 : -n[1]; j <= n[1]; ++j)
+        {
             for (int k = i == 0 && j == 0 ? 1 : -n[2]; k <= n[2]; ++k)
             {
-                const auto g = recip * Vec3{double(i), double(j), double(k)};
+                const auto g = recip * Vec3{static_cast<double>(i), static_cast<double>(j), static_cast<double>(k)};
                 if (g.norm_squared() <= cutoff * cutoff)
+                {
                     waves_.push_back(wave({g[0], g[1], g[2]}, alpha_, volume_));
+                }
             }
+        }
+    }
 }
 } // namespace ATV::cpu::semiempirical::internal
