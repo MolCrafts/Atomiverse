@@ -362,13 +362,7 @@ void HRemd::run(cpu::Frame& frame, BigInt n_exchanges)
             return internal::HRemdSoft::proposal(x, y, li_y, lj_x);
         }
 #endif
-        const double li = lambdas_[i];
-        const double lj = lambdas_[i + 1];
-        const double ui_x = energy_fn_(x, li, energy_user_);
-        const double uj_y = energy_fn_(y, lj, energy_user_);
-        const double ui_y = energy_fn_(y, li, energy_user_);
-        const double uj_x = energy_fn_(x, lj, energy_user_);
-        return {ui_x, uj_y, ui_y, uj_x, (ui_y + uj_x) - (ui_x + uj_y)};
+        return internal::Proposal::from_callback(i, x, y, lambdas_, energy_fn_, energy_user_);
     };
     trace_.clear();
     const auto tags = std::as_const(frame).span(kAtom_tag);

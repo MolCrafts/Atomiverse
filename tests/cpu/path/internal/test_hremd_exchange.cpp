@@ -9,7 +9,8 @@ TEST(HRemdExchange, HremdExchangeRoundUsesReceivingEnergiesOnlyOnAcceptance)
     cpu::Frame f(2);
     f.span(kAtom_tag)[0] = 73;
     f.span(kAtom_tag)[1] = 11;
-    cpu::IdentityReplication ladder({1, 4});
+    const std::vector<double> lambdas{1, 4};
+    cpu::IdentityReplication ladder(lambdas);
     cpu::ReplicaSet band(f, ladder);
     auto& a = band.frame(0);
     auto& b = band.frame(1);
@@ -31,22 +32,28 @@ TEST(HRemdExchange, HremdExchangeRoundUsesReceivingEnergiesOnlyOnAcceptance)
         double v = frame.span(kAtom_vx)[frame.span(kAtom_tag)[0] == 73 ? 0 : 1];
         frame.meta.get(kKinetic) = 0.5 * v * v;
     };
-    ATV::BigInt attempts = 0;
-    ATV::BigInt accepts = 0;
-    // Delta U = 4.5. The first draw rejects, the second accepts.
+    std::vector<cpu::path::HRemd::Decision> trace;
+    // U_k(x) = k x²/2 gives local energies 2 and 2, cross energies 0.5 and 8.
     for (double draw : {0.5, 0.001})
     {
         exchange::hremd_exchange_round(
             band, 1., true,
-            [&](int, const cpu::Frame& x, const cpu::Frame& y) {
-                return exchange::Proposal{energy(x, 1, nullptr), energy(y, 4, nullptr), energy(y, 1, nullptr),
-                                          energy(x, 4, nullptr), 4.5};
+            [&](int i, const cpu::Frame& x, const cpu::Frame& y) {
+                const auto trial = exchange::Proposal::from_callback(i, x, y, lambdas, energy, nullptr);
+                EXPECT_DOUBLE_EQ(trial.delta, 4.5);
+                return trial;
             },
-            [draw] { return draw; }, refresh,
-            [&](const auto& d) {
-                ++attempts;
-                accepts += d.accepted;
-            });
+            [draw] { return draw; }, refresh, [&](const auto& d) { trace.push_back(d); });
+        ASSERT_EQ(trace.size(), draw == 0.5 ? 1u : 2u);
+        const auto& decision = trace.back();
+        EXPECT_DOUBLE_EQ(decision.ui_x, 2.);
+        EXPECT_DOUBLE_EQ(decision.uj_y, 2.);
+        EXPECT_DOUBLE_EQ(decision.ui_y, 0.5);
+        EXPECT_DOUBLE_EQ(decision.uj_x, 8.);
+        EXPECT_DOUBLE_EQ(decision.log_ratio, -4.5);
+        EXPECT_DOUBLE_EQ(decision.probability, std::exp(-4.5));
+        EXPECT_DOUBLE_EQ(decision.draw, draw);
+        EXPECT_EQ(decision.accepted, draw == 0.001);
         EXPECT_EQ(a.span(kAtom_image)(0, 2), draw == 0.5 ? -4 : 7);
         EXPECT_EQ(b.span(kAtom_image)(1, 2), draw == 0.5 ? 7 : -4);
         EXPECT_NEAR(a.meta.get(kEnergy), energy(a, 1, nullptr), 1e-12);
@@ -55,8 +62,6 @@ TEST(HRemdExchange, HremdExchangeRoundUsesReceivingEnergiesOnlyOnAcceptance)
         EXPECT_DOUBLE_EQ(b.span(kAtom_x)[1], draw == 0.5 ? 1 : 2);
         EXPECT_DOUBLE_EQ(a.span(kAtom_vx)[0], draw == 0.5 ? 5 : 7);
     }
-    EXPECT_EQ(attempts, 2);
-    EXPECT_EQ(accepts, 1);
     EXPECT_EQ(a.nlocal(), 2);
     EXPECT_DOUBLE_EQ(a.meta.get(kConserved), 0.5 + 24.5 + 3.);
     EXPECT_DOUBLE_EQ(b.meta.get(kConserved), 8. + 12.5 - 2.);

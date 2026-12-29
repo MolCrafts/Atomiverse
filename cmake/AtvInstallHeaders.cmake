@@ -91,6 +91,9 @@ function(atv_install_headers target)
     if(NOT ATV_BUILD_EVALUATE)
         list(APPEND excluded "^(cpu|cuda)/evaluate/")
     endif()
+    if(NOT ATV_BUILD_MD OR NOT ATV_BUILD_EVALUATE)
+        list(APPEND excluded "^cpu/path/internal/hremd_soft\\.h$")
+    endif()
     if(NOT ATV_BUILD_SEMIEMPIRICAL)
         list(
             APPEND excluded

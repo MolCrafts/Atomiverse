@@ -4140,9 +4140,10 @@ for new inputs.
 
 Omit the spring tags and center to vary the dimensionless coupling of a
 single LJSoft pair potential. Build with the path, MD, potentials, neighbor
-and evaluate modules. Configure the ladder before its first run. The pair
-supplies coefficients only, so leave `lambda_` at 1. Use distinct couplings
-in $[0,1]$ and a positive power $p$ ($p \ge 1$ at the hard endpoint).
+and evaluate modules. Configure the ladder before its first run. Use distinct
+couplings in $[0,1]$ and leave the LJSoft template's `lambda_` at 1. Python
+checks the derivative at that endpoint when constructing the template, so
+every ladder requires $p \ge 1$, even when all its couplings are below 1.
 Register a neighbor list covering the raw cutoff. Bonded neighbors also
 participate in LJ. For a bonded system supply harmonic tables indexed by
 the raw bond type, including row zero. Other bonded terms are unsupported.
@@ -4199,8 +4200,11 @@ each slot.
 
 `replica(index)` returns a detached snapshot including velocities in the
 caller's units and row order. For `attempt`, supply two distinct detached
-Frames in **run units** with matching tags, species, masses, typed bond graph
-and box. Rows may differ in order. The draw must lie in $[0,1)$. Replay writes
+Frames in **run units** with the same box, typed bond graph and reduced-unit
+references. Match all fixed atom inputs by tag, including species, masses,
+charges (`atoms.charge`), force-field types (`atoms.type_id`) and any imported
+group masks (`atoms.group_mask`). Row order, positions, velocities and image
+counters may differ between walkers. The draw must lie in $[0,1)$. Replay writes
 the selected configurations, forces, potential components and configurational
 virial (`stress` in xx, yy, zz, xy, xz, yz order) to both Frames even on
 rejection. It leaves the ladder, RNG, trace and counters unchanged.

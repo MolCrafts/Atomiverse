@@ -23,6 +23,18 @@ struct Proposal
 {
     double ui_x, uj_y, ui_y, uj_x, delta;
 
+    static Proposal from_callback(int i, const Frame& x, const Frame& y, const std::vector<double>& lambdas,
+                                  HRemd::EnergyFn energy, void* user)
+    {
+        const double li = lambdas[i];
+        const double lj = lambdas[i + 1];
+        const double ui_x = energy(x, li, user);
+        const double uj_y = energy(y, lj, user);
+        const double ui_y = energy(y, li, user);
+        const double uj_x = energy(x, lj, user);
+        return {ui_x, uj_y, ui_y, uj_x, (ui_y + uj_x) - (ui_x + uj_y)};
+    }
+
     [[nodiscard]] HRemd::Decision decide(int left, double beta, double draw) const
     {
         const double log_ratio = -beta * delta;
