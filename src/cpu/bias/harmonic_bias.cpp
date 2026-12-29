@@ -25,14 +25,9 @@ HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, dou
         internal::require_dihedral(*cv_);
         if (!std::isfinite(center_))
             throw std::invalid_argument("HarmonicBias: periodic center must be finite");
-        if (std::abs(center_) > units::pi)
-        {
-            // Preserve exact half turns expressed with the same pi constant.
-            // For general (possibly very large) angles use libm argument reduction.
-            const double reduced = std::remainder(center_, 2 * units::pi);
-            center_ = reduced == 0 || std::abs(reduced) == units::pi ? reduced
-                                                                     : std::atan2(std::sin(center_), std::cos(center_));
-        }
+        // Reduce with the same turn as torsion_difference. A sin/cos round trip
+        // can move an exact antipode across the cut and reverse the force.
+        center_ = std::remainder(center_, 2 * units::pi);
     }
     if (!(k_ > 0.0))
         throw std::invalid_argument("HarmonicBias: k must be > 0");

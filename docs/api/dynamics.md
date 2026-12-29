@@ -241,8 +241,10 @@ The C++ constructors take the same option as the last argument, after
 `center` or `pace`. The read-only `periodic` property reports the choice.
 
 Both biases subtract directly by default. Periodic mode uses the shortest
-signed difference in (−π, π] radians, with +π at a tie. The window center
-must be finite. Specify the center and Gaussian width in radians, the
+signed difference in (−π, π] radians, with +π at a tie. Periodic windows
+reduce the finite center modulo 2π. For example, at a torsion of π/4,
+centers of −3π/4 and 5π/4 both give a displacement of +π and the same force.
+Specify the center and Gaussian width in radians, the
 spring constant in run energy per radian squared and the height in run
 energy. The signed measurement returned by `last_cv()` is unchanged.
 
