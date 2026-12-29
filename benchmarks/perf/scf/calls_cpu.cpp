@@ -363,9 +363,9 @@ ATV_CALL("casci", waters, 8, {
 });
 // Alternate five atv_perf run --case scf.df-casci-cpu --size 36 --threads 1 --repeats 1
 // calls with PySCF 2.15.1 DFCASCI. Each uses a fresh MINAO RHF, DIIS 8 from cycle 1,
-// no damping and one CAS(4e,4o) root. See results.csv for the paired native times.
-// Separate Python comparison on 36 waters (108 atoms), AMD EPYC 9655, one thread,
-// best of five alternating calls. Atomiverse 38.494 s, PySCF 2.15.1 93.598 s.
+// no damping and one CAS(4e,4o) root. On 36 waters (108 atoms), AMD EPYC 9655,
+// one thread, best of five alternating calls per comparison (seconds):
+// Native 43.728 vs PySCF 85.990. Separate Python run 38.494 vs PySCF 93.598.
 ATV_CALL(
     "df-casci", waters, 16,
     {
