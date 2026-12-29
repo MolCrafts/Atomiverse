@@ -15,6 +15,9 @@ using namespace atv_perf::minimize;
 
 // atv_perf run --case path.neb-evaluators-cpu --size 23 --threads 1 --warmup 1 --repeats 5
 // FCC at unit reduced density, one nearest-neighbor vacancy hop.
+// AMD EPYC 9655, 1 busy thread, load average 129–159, 48,667 atoms per image.
+// Python NEB.set_evaluator, set_neighbor and run(start, 20), 11 images, 20 updates.
+// Best of three alternating warmed calls: 2.6854 s before endpoint reuse, 2.4988 s after.
 // The barrier and projected-force references are closed forms.
 ATV_PERF_CASE(s, {"path.neb-evaluators-cpu", Backend::cpu, Scope::warm_e2e, "Climbing band with LJ lists", {"lj"}})
 {
