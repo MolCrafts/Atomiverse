@@ -128,3 +128,15 @@ def test_run_signed_torsion_hills(u, t, width, gamma):
             kt = 300 * (1.380649e-23 / 1.602176634e-19)
             height = 0.1 if gamma == 1 else 0.1 * exp(-old / ((gamma - 1) * kt))
             check_torsion(frame, bias, t, old + height, scale)
+
+
+@needs("ATV_BUILD_PATH")
+def test_periodic_hill_arguments():
+    cv = atv.bias.DihedralCV(1, 2, 3, 4)
+    with pytest.raises(TypeError):
+        atv.bias.Metadynamics1D(atv.bias.DistanceCV(1, 2), 0.1, 0.2, 300, periodic=True)
+    with pytest.raises(TypeError):
+        atv.bias.Metadynamics1D(cv, 0.1, 0.2, 300, 10, 1, True)
+    bias = atv.bias.Metadynamics1D(cv, 0.1, 0.2, 300, periodic=True)
+    with pytest.raises(AttributeError):
+        bias.periodic = False

@@ -264,7 +264,7 @@ def test_rmsd_uniform_dilation_with_unselected_endpoints():
         np.testing.assert_allclose(current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12)
 
 
-@needs("ATV_BUILD_PATH", "ATV_BUILD_EVALUATE")
+@needs("ATV_BUILD_PATH")
 @pytest.mark.parametrize("u", [-0.25, 0.25])
 @pytest.mark.parametrize("t", [-0.25, -0.125, 0.0, 0.125, 0.25])
 def test_window_signed_torsion(u, t):
@@ -281,3 +281,17 @@ def test_window_signed_torsion(u, t):
             if periodic:
                 d = 0.0 if t == u else atan2(sin(d), cos(d))
             check_torsion(frame, window, t, d * d, -2 * d)
+
+
+@needs("ATV_BUILD_PATH")
+def test_periodic_window_arguments():
+    cv = atv.bias.DihedralCV(1, 2, 3, 4)
+    with pytest.raises(TypeError):
+        atv.bias.HarmonicBias(atv.bias.AngleCV(1, 2, 3), 2, 0, periodic=True)
+    with pytest.raises(TypeError):
+        atv.bias.HarmonicBias(cv, 2, 0, True)
+    with pytest.raises(ValueError, match="finite"):
+        atv.bias.HarmonicBias(cv, 2, np.nan, periodic=True)
+    bias = atv.bias.HarmonicBias(cv, 2, 0, periodic=True)
+    with pytest.raises(AttributeError):
+        bias.periodic = False

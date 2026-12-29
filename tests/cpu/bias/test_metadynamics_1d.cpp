@@ -2,6 +2,7 @@
 /// @brief Unit tests of `cpu::bias::Metadynamics1D` (cpu/bias/metadynamics_1d.h).
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/bias/dihedral_cv.h"
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
 #include "atomiverse/cpu/component/context.h"
@@ -156,4 +157,45 @@ TEST(Metadynamics1D, BuildRejectsMultipleRanks)
     cpu::Frame f(2);
     cpu::bias::Metadynamics1D meta(std::make_unique<cpu::bias::DistanceCV>(1, 2), .1, .2, 300);
     EXPECT_THROW(meta.build({ctx, f}), std::invalid_argument);
+}
+
+TEST(Metadynamics1D, ConstructorRejectsPeriodicDistance)
+{
+    EXPECT_THROW(cpu::bias::Metadynamics1D(std::make_unique<cpu::bias::DistanceCV>(1, 2), .1, .25, 300, 10, 1, true),
+                 std::invalid_argument);
+}
+
+TEST(Metadynamics1D, LaunchWrapsFrozenHillsForIndependentForceAndStressRequests)
+{
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 4; ++i)
+        f.span(kAtom_tag)[i] = i + 1;
+    f.span(kAtom_y)[0] = 1;
+    f.span(kAtom_x)[2] = f.span(kAtom_x)[3] = 1;
+    f.span(kAtom_y)[3] = -1;
+    f.span(kAtom_z)[3] = .25;
+    cpu::Context ctx;
+    cpu::bias::Metadynamics1D bias(std::make_unique<cpu::bias::DihedralCV>(1, 2, 3, 4), .1, .25, 300, 1, 1, true);
+    ASSERT_TRUE(bias.periodic());
+    bias.build({ctx, f});
+    bias.launch({ctx, f, 0, 0});
+    bias.launch({ctx, f, 0, 1});
+    ctx.exec.trial_evaluation = true;
+    f.span(kAtom_z)[3] = -.25;
+    // Reflecting the endpoint across trans advances its azimuth by 2 atan(1/4).
+    // ds/dz_i = -1 and the yz moment per unit slope multiplier is -1/17.
+    const double delta = 2 * std::atan(.25);
+    const double g = .1 * std::exp(-8 * delta * delta);
+    const double scale = 16 * delta * g;
+    for (bool force : {false, true})
+    {
+        f.span(kAtom_fz)[0] = 0;
+        f.meta.get(kStress)[5] = 0;
+        bias.launch({ctx, f, 0, 2, force, !force});
+        EXPECT_EQ(bias.n_hills(), 1);
+        EXPECT_NEAR(bias.last_bias_energy(), g, 1e-13);
+        EXPECT_NEAR(f.span(kAtom_fz)[0], force ? -scale : 0, 1e-13);
+        EXPECT_NEAR(f.meta.get(kStress)[5], force ? 0 : -scale / 17, 1e-13);
+    }
 }
