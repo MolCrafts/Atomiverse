@@ -96,6 +96,17 @@ for every listed build tree. `md/residency/compare.py A B` compares two
 `final_state` artifacts bitwise, for example from a build before and after a
 change.
 
+For `md.agni-cpu`, prepare 37³ Al atoms (26.9815385 u) on a half-offset
+simple cubic lattice at 2.37 g/cm³, periodic, in tag order. Use metal units,
+Lennard–Jones (0.075 eV, 2.5 Å, cutoff 6.25 Å), uniform velocities at
+1200 K (seed 13579), then 1500 NVT steps at 1200 K (2 fs, damping 50 fs).
+Write the molecular data file without coefficients. With the files above,
+run `atv_perf run --case md.agni-cpu --threads 1 --repeats 1` in alternation
+with LAMMPS 22 Jul 2025 Update 4, `pair_style agni`, `run 0 post no` (one
+rank and thread, sorting off, 8 Å cutoff, 0.3 Å skin). Best of five warm
+samples on AMD EPYC 9655 for 50,653 atoms was 3.970 s native and 6.076 s
+for LAMMPS. Python Evaluate took 4.035 s on the same input.
+
 ### minimize
 
 | Case | Source | Gate | Variants | One sample; checks |
