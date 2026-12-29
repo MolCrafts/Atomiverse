@@ -19,7 +19,7 @@ under `md`.
 | Const-pot CG | ✓ | ○ | Large electrodes |
 | MaZe (symplectic / adiabatic) | ✓ | ○ | |
 | Per-electrode Ψ + η | ✓ | ✓ | Unequal widths and an off-axis ion |
-| Full 2D-PBC Ewald electrochemical cell | ✓ | ○ | Dense neutral ConstPotBO with open z. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/electrode-ewald-2d) |
+| Full 2D-PBC Ewald electrochemical cell | ✓ | ○ | Dense neutral ConstPotBO with open z. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/electrode-ewald-2d) Neutral Cholesky or conjugate gradients with open z. [evidence](../../python/tests/test_md_electrode_slab_cg.py) |
 | Constant charge (conq) | ✓ | ✓ | Prescribed totals, mixed control and solved potentials. [Python evidence](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-charge) |
 | Electroneutrality (electrode / global) | ✓ | ✓ | Zero and nonzero totals; a constant-charge (conq) group replaces it |
 | Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in [`md/constant-potential/gaussian-coul-tiles.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-potential/gaussian-coul-tiles.cpp) and CPU Python Evaluate replay in [`md/constant-potential/gaussian-coul-python.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-potential/gaussian-coul-python.py). Pass `cuda` to that replay for one GPU or `both` to compare directly with CPU, including the five-site plate. |

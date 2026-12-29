@@ -198,10 +198,27 @@ Constructors
     force units. No Frame fields change. With analytic=False the central
     difference step h uses Frame length units.
 
+``AdiabaticPropagation(evaluator, initial_amplitudes).run(frames, times_fs)``
+    Return an owned complex array with one row per sample, starting in the first
+    Frame's gauge. Supply ordered atoms with velocities and a normalized vector.
+    Use ``TDA(rhf)`` for isolated singlet excitations or a callable returning
+    energies in eV, a skew velocity coupling in inverse fs and real orthonormal
+    state columns in a fixed basis. Each root must have a unique absolute overlap
+    above 0.8. The path is prescribed and no surface hops occur. The read-only
+    properties ``evaluator`` and ``initial_amplitudes`` return the supplied evaluator
+    and an independent copy of the starting vector, respectively.
+
 ``TDHF(rhf).solve(n_states, channel=ExcitationChannel.singlet)``
     Full response including de-excitations on the retained RHF reference.
     Request 1 through the number of occupied–virtual pairs. The result uses
     the same units as CIS. An unstable channel raises ``RuntimeError``.
+
+``ExcitedStatesResult.x`` and ``ExcitedStatesResult.y``
+    For spin-conserving TDA, TDHF and TDDFT, unpack ``xa, xb = roots.x``
+    and ``ya, yb = roots.y``. Each read copies the dimensionless forward
+    or backward blocks in (root, occupied, virtual) order. The squared
+    X norm minus the squared Y norm sums to one across spins per root.
+    TDA has zero Y. Both properties are None if amplitudes are absent.
 
 ``SfTDA(uhf).solve(n_states)`` / ``SfTDHF(uhf).solve(n_states)``
     After ``uhf.calc_energy(frame)``, flip from majority to minority spin
@@ -241,6 +258,14 @@ Constructors
     ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
     units (eV for ``electronic``, kcal/mol for ``real``). ``set_frozen(n)`` excludes the
     ``n`` lowest occupied orbitals from the correlation sum.
+
+``MP2(mf).calc_density(frame, order=1)``
+    Return an ``MP2DensityResult`` for molecular, all-electron canonical RHF
+    or UHF without fitting or scaling. Its ``energy`` is an ``MP2Result`` in Hartree.
+    The dimensionless AO ``rdm1`` is a spin sum or an (alpha, beta) tuple.
+    Order 2 also returns ``rdm2`` in (pq|rs) order, spin-summed or (aa, ab, bb),
+    using 8 n_AO^4 bytes per block. Order 1 leaves it as None. This unrelaxed
+    energy density lacks the full fixed-particle-number pair contraction.
 
 ``MP2Hessian(mp2).run(frame)``
     Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
@@ -335,10 +360,29 @@ Constructors
     and ``qp_energy_ha`` (alpha and beta rows in reference orbital order).
     Dense spectral G0W0 uses def2-universal-jkfit and eta = 0.005 Hartree.
 
+``GF2(rhf)``
+    After a converged ``rhf.calc_energy(frame)``, call ``GF2(rhf).solve()`` for
+    a one-shot ``GF2Result`` without changing the Frame. All Dyson poles,
+    MO energies, ``e_corr`` and ``e_tot`` are in Hartree. IP (minus HOMO),
+    addition energy (plus LUMO) and gap are in eV. The signed
+    ``electron_count_error`` is the target minus the removal weight in electrons.
+    A failed Dyson eigensolve raises ``RuntimeError``. The spectrum remains
+    available when the absolute count error reaches or exceeds 1e-6 electrons,
+    in which case ``converged`` is false.
+
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
-    orbitals and an even electron count. Returned energies are in Hartree,
+    orbitals and an even electron count. The orbital gradient tolerance
+    is ``max(rhf.tol, 1e-10)`` Hartree. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
+
+``QDNEVPT2(rhf, ncas, nelecas, weights).calc_energy(frame)``
+    Hermitian strongly contracted QD-NEVPT2 with common closed-shell
+    CASSCF orbitals. Nonnegative weights summing to one optimize the
+    orbitals. Read-only ``ncas``, ``nelecas`` and ``weights`` preserve the input,
+    including zeros for roots omitted from the model. Read selected
+    ``root_energies``, ``effective_hamiltonian`` and sorted ``energies``
+    in Hartree. The Frame retains the RHF total.
 
 ``FCI(rhf)`` / ``CudaFCI(rhf)``
     ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.

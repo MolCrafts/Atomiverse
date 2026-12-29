@@ -453,6 +453,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/internal/bridge_closure.cpp
         src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
+        src/cpu/montecarlo/rigid_moves.cpp
         src/cpu/montecarlo/transaction.cpp
         src/cpu/montecarlo/volume_move.cpp
         src/cpu/montecarlo/wang_landau.cpp
@@ -560,6 +561,7 @@ endif()
 if(ATV_BUILD_FEM)
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/finite_element/brick_mesh.cpp
         src/cpu/finite_element/element.cpp
         src/cpu/finite_element/euler_bernoulli_beam.cpp
         src/cpu/finite_element/internal/enhanced_strain.cpp
@@ -951,6 +953,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/uks_tddft_gradient.cpp
             src/cpu/scf/internal/transition_space.cpp
             src/cpu/scf/internal/tda_nac.cpp
+            src/cpu/scf/internal/mp2_density.cpp
             src/cpu/scf/internal/mp2_gradient.cpp
             src/cpu/scf/internal/cvs_eom_ip.cpp
             src/cpu/scf/internal/eom_ccsd_common.cpp
@@ -988,6 +991,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/stability.cpp
             src/cpu/scf/internal/uhf_stability.cpp
             src/cpu/scf/tdhf.cpp
+            src/cpu/scf/adiabatic_propagation.cpp
             src/cpu/scf/rt_td.cpp
             src/cpu/scf/internal/rt_propagator.cpp
             src/cpu/scf/cisd.cpp
@@ -1043,6 +1047,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/casscf.cpp
             src/cpu/scf/internal/casscf_gradient.cpp
             src/cpu/scf/nevpt2.cpp
+            src/cpu/scf/qd_nevpt2.cpp
             src/cpu/scf/internal/nevpt2_contractions.cpp
             src/cpu/scf/orbital_info_observer.cpp
             # Car–Parrinello dynamics: used by Gaussian SCF and by GPW, which

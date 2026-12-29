@@ -17,11 +17,13 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <unordered_set>
 #include <utility>
 
 #include "atomiverse/core/fixed_atoms.h"
+#include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/internal/image_forces.h"
 #include "atomiverse/cpu/path/irc.h"
@@ -29,6 +31,7 @@
 #include "atomiverse/cpu/path/path_driver.h"
 #include "atomiverse/cpu/path/string_method.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/replica/internal/band_rows.h"
 #include "atomiverse/cpu/replica/internal/prescribed_band.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
 #ifdef ATV_HAS_CLASS2
@@ -270,7 +273,7 @@ struct NEB
     int memory;
     std::vector<nb::object> slots;
     bool running = false;
-    bool has_evaluator = false;
+    std::vector<nb::callable> continuous_functions;
     BigInt iterations = 0;
     bool converged = false;
     int climbing_image = -1;
@@ -327,12 +330,15 @@ struct NEB
     {
         for (const auto& slot : slots)
             Py_VISIT(slot.ptr());
+        for (const auto& function : continuous_functions)
+            Py_VISIT(function.ptr());
         Py_VISIT(images.ptr());
         return 0;
     }
 
     void clear()
     {
+        continuous_functions.clear();
         slots.clear();
         images.reset();
     }
@@ -344,9 +350,16 @@ struct NEB
             slot.attr("set_neighbor")(value);
     }
 
-    void set_evaluator(const nb::object& value)
+    void set_evaluator(const nb::object& value, bool continuous)
     {
         require_idle();
+        if (continuous)
+        {
+            if (!nb::isinstance<nb::callable>(value))
+                throw nb::type_error("NEB: continuous=True requires a single callable");
+            continuous_functions.push_back(nb::borrow<nb::callable>(value));
+            return;
+        }
         const bool list = nb::isinstance<nb::list>(value) || nb::isinstance<nb::tuple>(value);
         if (list)
         {
@@ -368,14 +381,15 @@ struct NEB
             const nb::object term = list ? nb::object(value[i]) : value;
             slot.attr("set_evaluator")(term);
         }
-        has_evaluator = true;
     }
 
     BigInt run(const nb::object& start, BigInt budget)
     {
         require_idle();
         NebImage::Running guard(running);
-        if (!has_evaluator || budget < 1)
+        const auto& first = nb::cast<NebImage&>(slots.front()).method;
+        const bool image_terms = first.provides_force();
+        if ((!image_terms && continuous_functions.empty()) || budget < 1)
             throw std::invalid_argument("NEB requires set_evaluator and max_iter >= 1");
         auto initial = endpoint(start);
         // Import already checked tag uniqueness. Only permute private copies
@@ -432,7 +446,7 @@ struct NEB
             image.method.set_units(style);
             passes.push_back(&image.method);
         }
-        if (passes.front()->has_neighbor_list())
+        if (first.has_neighbor_list() && initial.has("atoms", "fixed"))
             cpu::internal::BandRows{}.build(initial, aligned.back(), true);
 
         using path::Phase;
@@ -451,7 +465,18 @@ struct NEB
         cpu::path::internal::ImageForces forces(passes);
         cpu::PathDriver driver;
         driver.set_units(style);
-        driver.on(Phase::force).add_ref(forces);
+        // ImageForces publishes the physical sums from private working Frames.
+        // Add continuous terms on the original replica before NEB projection.
+        if (image_terms)
+        {
+            driver.on(Phase::force).add_ref(forces, -1);
+        }
+        else
+        {
+            driver.on(Phase::force).add(cpu::ZeroStress{}, -998);
+        }
+        for (const auto& function : continuous_functions)
+            driver.on(Phase::force).add(python::PythonEvaluator{function, prototype});
         driver.on(Phase::couple).add_ref(coupling);
         driver.on(Phase::search_direction).add_ref(optimizer);
         driver.on(Phase::convergence_check).add_ref(optimizer).add_ref(result, 1);
@@ -577,12 +602,14 @@ void bind_path(nb::module_& m)
         .def(nb::init<nb::object, nb::sequence, double, bool, int, double, double, int>(), nb::arg("final_frame"),
              nb::arg("interior_images"), nb::arg("spring_k"), nb::arg("climbing") = true, nb::arg("climb_after") = 5,
              nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05, nb::arg("memory") = 8)
-        .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"),
+        .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"), nb::kw_only(), nb::arg("continuous") = false,
              "Append one term. Pass a parameter object such as LJCut once for the whole band. "
              "Share one callable or pass a list or tuple of distinct callables of one type in "
              "image order, including both endpoints. Mutable native methods require the latter form. "
              "A callable writes meta['energy'] and atoms fx, fy, fz on a private Frame. Neighbor-list "
-             "rebuilds wrap its positions while ix, iy, iz retain their initial values.")
+             "rebuilds wrap its positions while ix, iy, iz retain their initial values. "
+             "Use continuous=True for a shared callback that needs the original band coordinates. "
+             "It runs after the image terms and may also add a six-component meta['stress'].")
         .def("set_neighbor", &NEB::set_neighbor, nb::arg("comp"),
              "Install one neighbor list per image covering all pair cutoffs.")
         .def("run", &NEB::run, nb::arg("initial_frame"), nb::arg("max_iter"),

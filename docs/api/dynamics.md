@@ -127,11 +127,37 @@ units. See the [example and wrapping limits](../tutorial/ch12-geometry-optimizat
 Use the cell optimizers with a periodic Frame, a positive volume and
 an evaluator that supplies the extensive virial. Omit `atoms.fixed` and `fixed_axes`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
-requires an orthorhombic box and at least one active axis. Use the same
-axes in `StressConverged`. `JointIsotropicRelax` takes a force step
+requires an orthorhombic box and at least one active axis. With scalar
+pressure the `StressConverged` mask is independent of the relaxed axes.
+`JointIsotropicRelax` takes a force step
 normalized by the largest atomic force before scaling the displaced atoms.
 
-All three optimizers require finite coordinates, energy and virial components
+For a component objective, construct `ATV::cpu::StressTarget` with
+`StressTarget::Components` in xx, yy, zz, xy, xz, yz order. Use
+`std::nullopt` to freeze a strain. Pass it to `TriclinicCellRelax`, or
+pass `StressTarget::Diagonal` directly to `AnisotropicCellRelax`.
+The default stress criterion follows the selected pressures. An explicit
+stress criterion must match every selected component and pressure. A uniform
+diagonal criterion therefore conflicts with any active shear. To choose
+a tolerance in the run's pressure units, add
+`ATV::cpu::StressConverged{std::nullopt, stol}`. The triclinic
+`stress_residual()` is the maximum selected absolute pressure error.
+`applied_strain()` reports the largest absolute strain entry after clipping.
+
+For a component target, `Minimize::unfix("stress_converged")` restores the
+default stress check even if a mean pressure check remains. Removing another
+criterion preserves the selected components and the tolerance of a retained
+stress check. The next `run()` needs no explicit `build()`.
+
+::: ATV::cpu::StressTarget
+
+::: ATV::cpu::StressConverged
+
+::: ATV::cpu::minimizer::AnisotropicCellRelax
+
+::: ATV::cpu::minimizer::TriclinicCellRelax
+
+All four optimizers require finite coordinates, energy and virial components
 and a finite, positive volume. On CPU, a cell step throws if any of these
 checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
 virial make the step fail and `run()` throws on retrieval. If only the energy
@@ -445,6 +471,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cuda::md::NoseHooverNH
 
+## Displaced cosine angles
+
+::: ATV::cpu::AngleCosineShift
+
 ## Squared cosine angles
 
 ::: ATV::cpu::AngleCosineSquared
@@ -565,12 +595,13 @@ This nonempty sequence of Frames runs from the first interior image to
 the last. The total count is `len(interior_images) + 2`. Construction
 snapshots the final Frame and any supplied interiors.
 
-Append force terms with `set_evaluator`, then call `run(initial_frame, max_iter)`.
+Each `set_evaluator(evaluator)` adds a term to every image. Supply at least
+one term before `run(initial_frame, max_iter)`.
 All Frames need the same nonempty set of unique atom tags, declared units
 (including any reduced reference), cell and periodicity. Atom types and
 species must agree by tag wherever supplied, including column presence.
-Bonds are optional unless a bond evaluator requires them. When present,
-their tag pairs, types and multiplicities must match across all images.
+Bonds are optional unless a bond term is registered. Absent and empty
+bond tables are equivalent. Match bond tag pairs, types and multiplicities.
 Angles, dihedrals and impropers are unsupported.
 Rows and bond orientations may differ. The initial Frame provides the
 common state and output tag order.
@@ -586,14 +617,17 @@ images have equal energies or the weighted displacements cancel.
 
 To anchor a substrate, put the same scalar int32 `atoms.fixed` on all
 Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
-must be finite and bit-identical. Use one rank, a fixed cell and at least
+must be finite and bit-identical. With a neighbor list, locked positions
+must also be unchanged by wrapping into the cell.
+Use one rank, a fixed cell and at least
 one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
 the tangent, spring distances, L-BFGS history and force criterion.
 Energies include every atom. Locked rows have zero projected force.
 
 - Pass a parameter object such as `atv.potentials.pair.LJCut` once for
   the whole band. Per-image lists of parameter objects are unsupported.
-  A single harmonic or Class2 bond term supplies coefficients to all images.
+  A single `atv.potentials.bond.Harmonic` or `atv.potentials.bond.Class2`
+  (with `ATV_BUILD_CLASS2`) supplies coefficients to all images.
 - For pair terms, call
   `set_neighbor(atv.neighbor.NeighborList(cutoff, skin))` once. Each
   image maintains its own list covering all pair cutoffs. The skin adds
@@ -604,18 +638,25 @@ Energies include every atom. Locked rows have zero projected force.
 - Each callback receives a fresh copy of the initial Frame with the working
   positions used for force evaluation. Write finite `meta["energy"]` and `atoms`
   columns `fx`, `fy`, `fz` in Frame units, optionally a six-component
-  `meta["stress"]`. Preserve positions, atom identities, row order and
+  extensive virial `meta["stress"]` in xx, yy, zz, xy, xz, yz order.
+  Preserve positions, atom identities, row order and
   units. Write forces on every site, including anchors and endpoints.
 
-When a neighbor list rebuilds, all terms see positions wrapped into
+By default, when a neighbor list rebuilds, callbacks see positions wrapped into
 the periodic cell. A callable can therefore see coordinates that differ
 from the continuous positions in `band.images` by a lattice vector.
 Any `ix`, `iy`, `iz` flags in the callback Frame retain their initial
 values and cannot track this wrapping.
 
+Use `band.set_evaluator(function, continuous=True)` for a shared Python
+callable that needs the continuous coordinates in `band.images`. This
+callable runs after the per-image terms. The band sums energies, forces
+and virials before projection. Callback return values are ignored.
+
 See [callable and pair examples](../user-guide/methods.md#using-a-callable-or-a-pair-potential).
 The energy is the sum of physical terms without spring work. A callable
-adds to the total. Native terms also retain their energy breakdown.
+adds only to the total. Native terms retain their energy breakdown in
+`energy_pair`, `energy_bond` and the other energy components.
 A failed run leaves the previous successful snapshots available.
 
 The spring constant has units of energy per squared length. Band L-BFGS

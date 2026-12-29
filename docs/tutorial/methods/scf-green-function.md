@@ -10,7 +10,7 @@ Frame (`RHF::calc_energy(frame)`), mirroring its PySCF counterpart:
 `cpu::scf::G0W0<RHF>{rhf}.run()` → `G0W0Result` (`g0w0.h`),
 `cpu::scf::BSE<RHF>{rhf}.solve(n_states, tda)` → `BSEResult` (`bse.h`),
 `cpu::scf::DirectRPA<RHF>{rhf}.run()` → `DirectRPAResult` (`rpa.h`) and
-`cpu::scf::GF2<RHF>{rhf}.run()` → `GF2Result` (`gf2.h`); implementations in
+`cpu::scf::GF2<RHF>{rhf}.solve()` → `GF2Result` (`gf2.h`); implementations in
 `src/cpu/scf/{g0w0,bse,rpa,gf2}.cpp`.
 
 The H₂/STO-3G examples cover the \(G_0W_0\) and GF2 QP
@@ -38,7 +38,7 @@ cpu::scf::G0W0Result gw = cpu::scf::G0W0<cpu::scf::RHF>{rhf}.run();
 ```
 
 The closed-shell entries require a prior successful `calc_energy()` on a closed-shell
-restricted reference and throw otherwise (and, for G0W0 / dRPA, when
+restricted reference and throw otherwise (and, for G0W0 / dRPA / GF2, when
 \(n_{\mathrm{occ}}=0\) or \(n_{\mathrm{vir}}=0\)). Mean-field reference values
 used across sections: \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{HF}}\) =
 −0.578553859832 Ha, \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{HF}}\) =
@@ -57,7 +57,7 @@ QP observables (G0W0, GF2):
 
 ### H₂ comparison
 
-The H₂/STO-3G reference values use PySCF **2.14.0** with Cartesian
+The H₂/STO-3G G0W0 and BSE reference values use PySCF **2.14.0** with Cartesian
 functions and `conv_tol = 1e-12`. Both timings include RHF and the matching
 post-SCF calculation. The tables report the median of five runs on one thread,
 with \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\).
@@ -505,63 +505,110 @@ ATV = RHF + dRPA plasmon; PySCF = RHF + exact MO-ERI plasmon.
 
 ## gf2-h2-sto3g — One-shot GF2 (G0F2), H₂ / STO-3G {#gf2-h2-sto3g}
 
-One-shot second-order Green's function: the 2h1p + 2p1h second-order
-self-energy \(\Sigma^{(2)}\) is built in the auxiliary (Lehmann)
-representation from the HF Green's function (bare Coulomb \(v\), no screened
-\(W\); construction matches PySCF AGF2 with `os_factor = ss_factor = 1` and
-`weight_tol = 1e-11` to drop uncoupled poles), then the Dyson equation is
-solved **once** as a single Hermitian diagonalization of the extended Fock
-matrix
+Use `atv.scf.GF2(rhf).solve()` after a converged closed-shell RHF calculation.
+The solver keeps the reference alive and leaves the Frame at the RHF energy.
+It uses all orbitals and requires integer occupations with a gap between
+the occupied and virtual orbitals. A failed RHF calculation invalidates
+the reference until the next successful solve.
 
-\[
-\begin{pmatrix}
-F & V \\
-V^\dagger & \varepsilon_{\mathrm{aux}}
-\end{pmatrix},
-\]
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
 
-with \(F = \mathrm{diag}(\varepsilon_{\mathrm{HF}})\) and \(V\) coupling
-physical MOs to auxiliary poles; the chemical potential is found by binary
-search for \(N = 2\) electrons (RHF occupancy 2). No outer density/Fock
-self-consistency. The Galitskii–Migdal correlation energy from the one-shot
-self-energy equals canonical MP2 on a pure HF reference.
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
 
-`GF2Result`: `qp_energy_ha`, `mf_energy_ha`, `pole_energy_ha`, `gap_ev`,
-`ip_ev`, `ea_ev`, `e_corr`, `e_tot`, `n_occ`, `converged`. Not G0W0 (bare
-\(v\)) and not ADC(2) (no ADC propagator; see
-[adc2-h2co-sto3g](scf-adc.md#adc2-h2co-sto3g)). Self-consistent AGF2 is not
-included.
-
-```cpp
-cpu::scf::GF2Result gf = cpu::scf::GF2<cpu::scf::RHF>{rhf}.run();
-// gf.gap_ev, gf.ip_ev, gf.ea_ev, gf.qp_energy_ha, gf.e_corr, gf.converged
+rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+rhf.set_convergence(1e-11, residual=1e-9)
+rhf.calc_energy(frame)
+gf = atv.scf.GF2(rhf).solve()
+print(gf.ip_ev, gf.ea_ev, gf.gap_ev)
+print(gf.pole_energy_ha)
 ```
 
-### Pins
+The read-only `GF2Result` contains the following quantities.
 
-Reference: PySCF `agf2.RAGF2` **one-shot** path (SE from `init_gf()` →
-`se.get_greens_function(F_HF)`), not full self-consistent AGF2.
+- `mf_energy_ha` and `qp_energy_ha` list RHF and quasiparticle energies in
+  spatial MO order. `n_occ` counts occupied spatial orbitals.
+- `pole_energy_ha` lists every Dyson eigenvalue in ascending order, including
+  satellites and repeated energies.
+- `ip_ev` is minus the removal edge. `ea_ev` uses the **addition energy**
+  convention, plus the addition edge. Their sum is `gap_ev`.
+- `e_corr` is the one-shot Galitskii–Migdal correlation energy in Hartree,
+  equal to canonical MP2 up to the auxiliary cutoff. `e_tot` adds it to RHF.
+- `electron_count_error` is the target electron count minus the integrated
+  removal weight including spin. `converged` is true only when the absolute
+  error is below \(10^{-6}\) electrons.
 
-| Quantity | Pin | Tol | Notes |
-| -------- | --: | --- | ----- |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{GF2}}\) | **−0.591623589738** Ha | 1e-5 Ha | |
-| \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{GF2}}\) | **+0.684213221821** Ha | 1e-5 Ha | |
-| **QP gap** | **34.717288266166 eV** | **1e-4 eV** | |
-| IP \(-\varepsilon_H^{\mathrm{QP}}\) | **16.098898012595 eV** | 1e-4 eV | |
-| EA \(\varepsilon_L^{\mathrm{QP}}\) | **18.618390253572 eV** | 1e-4 eV | |
-| \(E_{\mathrm{corr}}\) (GM / MP2) | **−0.013138073590** Ha | 1e-6 Ha | Galitskii–Migdal |
-| SC-AGF2 gap | ≈ 34.451051 eV | — | full `RAGF2.kernel()` |
+A failed Dyson eigensolve or a missing physical cut raises `RuntimeError`.
+A successful solve returns the full spectrum and energies even when
+`converged` is false. For example, H₂ above meets the count tolerance.
+The asymmetric H₄ test returns all twenty poles with a signed error of
+about −3.22 × 10⁻⁶ electrons. A one-shot calculation can miss the target
+because it does not iterate the chemical potential or Fock matrix.
 
-Related:
-[mp3-h2-sto3g](scf-mp2.md#mp3-h2-sto3g).
+### Constructing and selecting poles
 
-### Performance
+For occupied \(i>j\) and virtual \(a\), define \(A_x=(xi|ja)\),
+\(B_x=(xj|ia)\) in the canonical MO basis. Two columns of \(V\) at
+\(D_k=\varepsilon_i+\varepsilon_j-\varepsilon_a\) factor the spin sum
 
-| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
-| ---- | ------------------------: | ----------------------: | ----: |
-| one-shot GF2 | 0.2449 | 0.0174 | **0.071** |
+\[
+2AA^T+2BB^T-AB^T-BA^T =
+\tfrac32(A-B)(A-B)^T+\tfrac12(A+B)(A+B)^T.
+\]
 
-ATV = RHF + one-shot GF2; PySCF = RHF + RAGF2 SE + Dyson.
+For \(i=j\) use \(A\) once. Exchange occupied and virtual labels to form the
+particle sector. Discard columns with squared norm below \(10^{-11}\).
+There is no moment compression. Eliminating the auxiliary block from
+
+\[
+H=\begin{pmatrix}\mathrm{diag}(\varepsilon)&V\\
+ V^T&\mathrm{diag}(D)\end{pmatrix}
+\]
+
+gives the second-order self-energy \(V(\omega I-\mathrm{diag}(D))^{-1}V^T\).
+One dense diagonalization gives the complete spectrum. For \(o\) occupied
+and \(v\) virtual orbitals the dimension is at most
+\(d=(o+v)(1+ov)\), with quadratic storage and cubic diagonalization cost.
+Each column residual \(\|Hu_q-\omega_q u_q\|_2\) must be at most
+\(10^{-9}\) Ha. The correlation energy sums
+\(|V_{ik}|^2/(\varepsilon_i-D_k)\) over occupied orbitals and particle auxiliaries.
+
+The cut lies between adjacent poles where twice the cumulative physical
+weight \(Z_q=\sum_{p\in\mathrm{MO}} |U_{pq}|^2\) comes closest to the
+electron count. Only poles with \(Z_q\ge 10^{-11}\) enter the assignment.
+The HOMO and LUMO use the nearest physical poles below and above the cut.
+For each other orbital, choose the largest \(|U_{pq}|^2\) on its side,
+breaking ties by proximity to its RHF energy and then by lower pole index.
+
+### Reference values
+
+PySCF **2.15.1**, Cartesian STO-3G and the RHF thresholds above, using
+`agf2.ragf2_slow.RAGF2` with `nmom=(None, None)`, unit spin factors and
+`weight_tol=1e-11`. The comparison uses `build_se` on `init_gf()` and
+`se.eig` on the diagonal RHF Fock matrix. The H₂ example gives the values
+below. An asymmetric H₄ test also checks the off-diagonal spin factors,
+the non-frontier assignments and all twenty poles.
+
+| H₂ quantity | Value | Absolute tolerance |
+| --- | ---: | ---: |
+| HOMO (Ha) | −0.591623589738 | 1e-7 |
+| LUMO (Ha) | +0.684213221821 | 1e-7 |
+| IP (eV) | 16.098898012595 | 1e-5 |
+| Addition energy (eV) | 18.618390253572 | 1e-5 |
+| Gap (eV) | 34.717288266166 | 1e-5 |
+| Correlation energy (Ha) | −0.013138073590 | 1e-7 |
+| Total energy (Ha) | −1.129897380986 | 1e-7 |
 
 ### References
 
