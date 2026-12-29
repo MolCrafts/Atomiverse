@@ -157,6 +157,15 @@ def test_run_zero_missing_energy_still_supplies_virtuals():
     np.testing.assert_allclose(swapped, forces[::-1], atol=1e-6, rtol=0)
 
 
+@pytest.mark.parametrize("z", [44, 76])
+def test_run_uses_fe_fit_for_lower_homologues(z):
+    # gcp v2.3.1 gcp_call, lines 216-229. Ru and Os use the Fe table index.
+    energy, forces = _evaluate(HF, [z, z], [[0, 0, 0], [4, 0, 0]], cutoff=61, skin=0)
+    expected, slope = _dimer(HF, 26, 4)
+    assert energy == pytest.approx(expected, abs=1e-8, rel=0)
+    np.testing.assert_allclose(forces, [[slope, 0, 0], [-slope, 0, 0]], atol=1e-6, rtol=0)
+
+
 def test_run_adds_both_terms_in_metal_units():
     bohr, hartree = 1 / 1.8897261245650618, 27.211386245988
     energy, forces = _evaluate(HF, [6, 6], [[0, 0, 0], [3 * bohr, 0, 0]], units="metal", cutoff=32, other=PBEH)

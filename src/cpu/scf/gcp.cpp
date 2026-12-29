@@ -20,14 +20,18 @@ constexpr auto expansions()
 {
     std::array<std::array<Moments, 4>, 4> result{};
     for (int n = 1; n <= 3; ++n)
+    {
         for (int m = n; m <= 3; ++m)
         {
             auto& c = result[n][m];
             c[0] = 1;
             for (int k = 1; k <= n + m; ++k)
+            {
                 for (int b = k; b > 0; --b)
                     c[b] += (k <= n ? 1 : -1) * c[b - 1];
+            }
         }
+    }
     return result;
 }
 
@@ -60,7 +64,8 @@ Moments angular(double q, int order)
 
 struct PairData
 {
-    double mean, difference, normalization, weight, inverse_radius;
+    double mean, difference, normalization, inverse_radius;
+    double forward, reverse, acceptor_i, acceptor_j;
     int n, m;
 };
 
@@ -89,6 +94,7 @@ struct Fit
             atoms[z] = {n, exponent, norm, damped ? e.pbeh_missing : e.hf_missing, v >= .5 ? 1 / std::sqrt(v) : 0};
         }
         for (int j = 1, k = 0; j <= 36; ++j)
+        {
             for (int i = 1; i <= j; ++i, ++k)
             {
                 const auto& a = atoms[i];
@@ -98,11 +104,15 @@ struct Fit
                 pairs[k] = {.5 * (a.exponent + b.exponent),
                             .5 * (a.exponent - b.exponent),
                             .5 * a.normalization * b.normalization,
-                            sigma * (a.missing * b.weight + b.missing * a.weight),
                             damped ? .5291772083 / dispersion::tables::kR0abTri[k] : 0,
+                            sigma * a.missing * b.weight,
+                            sigma * b.missing * a.weight,
+                            a.weight,
+                            b.weight,
                             a.n,
                             b.n};
             }
+        }
     }
 };
 
@@ -153,8 +163,10 @@ Radial evaluate_pair(const Fit& fit, const PairData& pair, double r2)
         const double factor = c[b] * power;
         overlap += factor * radial[a] * angular_moment[b];
         if constexpr (forces)
+        {
             raised +=
                 factor * (2 * pair.mean * radial[a + 1] * angular_moment[b] + q * radial[a] * angular_moment[b + 1]);
+        }
         power *= h;
     }
     const double root = std::sqrt(pair.normalization * overlap);
@@ -163,7 +175,10 @@ Radial evaluate_pair(const Fit& fit, const PairData& pair, double r2)
         return {};
     const double exponent = fit.alpha * std::pow(r, fit.beta);
     const double attenuation = std::exp(-exponent) / root;
-    if (attenuation < noise)
+    // The noise screen applies to each acceptor before the missing energy.
+    const double weight = (attenuation * pair.acceptor_j < noise ? 0 : pair.forward) +
+                          (attenuation * pair.acceptor_i < noise ? 0 : pair.reverse);
+    if (weight == 0)
         return {};
     double damping = 1;
     if (pair.inverse_radius > 0)
@@ -172,7 +187,7 @@ Radial evaluate_pair(const Fit& fit, const PairData& pair, double r2)
         const double t = 4 * ratio2 * ratio2 * ratio2;
         damping = t / (1 + t);
     }
-    const double energy = pair.weight * attenuation * damping;
+    const double energy = weight * attenuation * damping;
     if constexpr (!forces)
         return {energy, 0};
     const double log_slope = degree + 1 - raised / overlap; // R S'/S
@@ -189,7 +204,7 @@ GCP::GCP(Method method) : PairPotential(60), method_(method)
 units::Conversion GCP::cutoff_conversion(const units::UnitSystem& run) const
 {
     constexpr auto au = units::PhysicalUnits::from_style(units::Style::electron);
-    return units::Conversion(au.length(), run.physical().length());
+    return {au.length(), run.physical().length()};
 }
 
 std::span<const GhostField> GCP::declare_ghosts() const
@@ -222,8 +237,10 @@ void GCP::compute(const LaunchContext& ctx)
     const auto* list = md.pair_list;
     const double reach = cutoff_conversion(ctx.runtime.units)(pair_cutoff());
     if (!list || list->cutoff < reach || !(list->cutoff + md.neighbor_skin > reach))
+    {
         throw std::invalid_argument(
             "GCP: register a half neighbor list covering 60 Bohr with positive skin or extra reach");
+    }
     const int n = frame.nlocal();
     if (species_.size() != static_cast<std::size_t>(n))
         throw std::runtime_error("GCP: rebuild after changing the atom count");
@@ -254,8 +271,10 @@ void GCP::compute(const LaunchContext& ctx)
         throw std::runtime_error("GCP: all molecular images must have local owners");
     double shortest = std::numeric_limits<double>::infinity();
     for (int d = 0; d < 3; ++d)
+    {
         if (frame.box.periodic()[d])
             shortest = std::min(shortest, frame.box.face_height(d));
+    }
 
     double energy = 0;
     const auto& fit = parameters(method_);
@@ -282,7 +301,7 @@ void GCP::compute(const LaunchContext& ctx)
             throw std::invalid_argument("GCP: supply distinct nuclear positions");
         const auto [lo, hi] = std::minmax(species_[i], species_[j]);
         const auto& pair = fit.pairs[hi * (hi - 1) / 2 + lo - 1];
-        if (pair.weight == 0)
+        if (pair.forward == 0 && pair.reverse == 0)
             return;
         const auto term = forces ? evaluate_pair<true>(fit, pair, r2) : evaluate_pair<false>(fit, pair, r2);
         energy += term.energy;
