@@ -174,6 +174,9 @@ ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2
 ATV_COMPONENT("bond.table", kNoGradientLattice, tabulated_bond());
 ATV_COMPONENT("angle.harmonic", kChains, backend::AngleHarmonic{{5.}, {1.8}});
 ATV_COMPONENT("angle.charmm", kChains, backend::AngleCharmm{{5.}, {1.8}, {2.}, {1.6}});
+// atv_perf run --case component.angle.cosine-{delta,shift}-cpu --size 36 --threads 1 --warmup 1 --repeats 5
+// 46,656 atoms, 23,328 bends, 100 steps. AMD EPYC 9655, one thread, against LAMMPS 22 Jul 2025 Update 4
+// Bond time with only angles active. Delta 0.0928396 vs 0.094067 s, shift 0.0940253 vs 0.084992 s.
 ATV_COMPONENT("angle.cosine-delta", kChains,
               backend::AngleCosineShift{
                   {2.5}, {107 * std::numbers::pi / 180}, backend::AngleCosineShift::Convention::delta});
