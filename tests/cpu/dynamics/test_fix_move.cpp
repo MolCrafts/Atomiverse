@@ -107,3 +107,18 @@ TEST(FixMove, InitializeForcesProjectsSelectionAndKeepsFirstStepOrigin)
     EXPECT_EQ(f.span(kAtom_z)[0], .75);
     EXPECT_EQ(move.last_z(), .75);
 }
+
+TEST(FixMove, BuildRequiresClockUnlessSupplied)
+{
+    cpu::Context context;
+    cpu::Frame frame(1);
+    frame.span(kAtom_type)[0] = 0;
+    cpu::md::FixMove motion(1, 0, 0, 0);
+    EXPECT_TRUE(motion.timestep_required());
+    EXPECT_FALSE(motion.timestep().has_value());
+    EXPECT_THROW(motion.build({context, frame}), std::runtime_error);
+    motion.set_timestep(0.25);
+    EXPECT_FALSE(motion.timestep_required());
+    EXPECT_EQ(motion.timestep(), 0.25);
+    EXPECT_NO_THROW(motion.build({context, frame}));
+}
