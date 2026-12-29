@@ -15,6 +15,11 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
+``DHF("6-31G", nuclear_exponents={17: 4e8}, residual=1e-8)`` uses a Gaussian
+chlorine nucleus and point charges for other species. Exponents are in Bohr⁻².
+The optional residual bounds the occupied–virtual Fock norm in Hartree.
+``nuclear_attraction(frame)`` returns independent complex V and raw W arrays.
+
 After a converged molecular ``RHF`` or ``UHF`` call to ``calc_energy(frame)`` or
 ``calc_forces(frame)``, ``charges, spins = method.mulliken()`` returns independent
 float64 arrays in Frame order. Charges are in e and spins count alpha

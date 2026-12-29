@@ -53,6 +53,7 @@ scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,
+scf.dhf,hartree-fock/dhf-gaussian-nuclei
 scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian

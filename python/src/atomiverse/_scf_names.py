@@ -22,6 +22,7 @@ CCSDTResult = _cpp.CCSDTResult
 ChelpgCharges = _cpp.ChelpgCharges
 CPCM = _cpp.CPCM
 D4 = _cpp.D4
+DHF = _cpp.DHF
 DirectRPA = _cpp.DirectRPA
 DirectRPAResult = _cpp.DirectRPAResult
 DeltaScfResult = _cpp.DeltaScfResult

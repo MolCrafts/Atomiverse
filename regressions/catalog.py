@@ -21,6 +21,7 @@ from systems import (
     branched_chain,
     chain,
     charged_chain,
+    hydrogen,
     hydrogen_cell,
     polar_water,
     salt,
@@ -158,6 +159,11 @@ def dftb2(boundary: str):
     method.set_convergence(1e-11)
     method.set_max_iter(200)
     return method
+
+
+def _dhf(frame):
+    method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={1: 2e9})
+    return method.calc_energy(frame).energy_ha * HARTREE
 
 
 def _mp2(frame):
@@ -353,6 +359,7 @@ METHODS = [
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
+    Method("dhf", hydrogen, energy_only(_dhf), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),

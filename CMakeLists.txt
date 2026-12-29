@@ -965,6 +965,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/complex_ghf.cpp
             src/cpu/scf/dhf.cpp
             src/cpu/scf/internal/dhf.cpp
+            src/cpu/scf/internal/dhf_attraction.cpp
+            src/cpu/scf/internal/dhf_jk.cpp
             src/cpu/scf/rks.cpp
             src/cpu/scf/uks.cpp
             src/cpu/scf/roks.cpp

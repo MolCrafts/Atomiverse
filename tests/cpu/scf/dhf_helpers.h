@@ -1,0 +1,41 @@
+#pragma once
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/linalg/matrix.h"
+#include "support/reference.h"
+
+namespace atv_test::scf
+{
+// Off-axis HCl, coordinates in Bohr. All reference tables are row-major,
+// with the full real plane followed by the full imaginary plane.
+inline ATV::cpu::Frame hcl()
+{
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.span(kAtom_atomic_number)[0] = 17;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0.;
+    frame.span(kAtom_x)[1] = .65 * units::kBohrInAngstrom;
+    frame.span(kAtom_y)[1] = .8 * units::kBohrInAngstrom;
+    frame.span(kAtom_z)[1] = 2.17 * units::kBohrInAngstrom;
+    return frame;
+}
+
+inline ATV::cpu::linalg::CplxMatrix spinor_matrix(Reference& in, int n)
+{
+    ATV::cpu::linalg::CplxMatrix result = xt::zeros<std::complex<double>>({n, n});
+    for (auto& z : result)
+    {
+        double r;
+        in(r);
+        z.real(r);
+    }
+    for (auto& z : result)
+    {
+        double i;
+        in(i);
+        z.imag(i);
+    }
+    return result;
+}
+} // namespace atv_test::scf

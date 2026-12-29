@@ -7,7 +7,9 @@
 /// this type does not decide convergence.
 #pragma once
 
-#include <complex>
+#include "atomiverse/cpu/scf/internal/dhf_jk.h"
+#include <map>
+#include <memory>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -30,7 +32,10 @@ struct DhfCycle
     /// @param basis Gaussian basis (l ≤ 1).
     /// @param charge Molecular charge [e].
     /// @throws std::runtime_error naming `dhf_ao_lgt1` when a shell has l > 1.
-    DhfCycle(const Frame& frame, BasisSet basis, int charge);
+    /// @param exponents Nuclear exponents by element [Bohr⁻²].
+    /// @param check_gradient Compute the occupied–virtual Fock norm on each iterate.
+    DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
+             bool check_gradient);
 
     /// @brief `get_jk_coulomb` and `energy_elec` + `energy_tot` for the
     ///        current density. Stores the total energy [Hartree].
@@ -56,12 +61,15 @@ struct DhfCycle
     ComplexMatrix F;
     GenEigen orbitals;
     HermitianDiis diis;
-    std::vector<std::complex<double>> ell;
-    std::vector<std::complex<double>> ess;
+    std::unique_ptr<DhfJK> jk;
+    ComplexMatrix orth;
+    ComplexMatrix occupied;
+    std::vector<double> occupations;
+    bool measure_gradient;
+    double gradient = 0;
     int n2 = 0;
     int n_elec = 0;
     double c = 0.0;
-    double scale = 0.0;
     double v_nuc = 0.0;
     /// @brief Last total energy [Hartree], nuclear repulsion included.
     double energy = 0.0;
