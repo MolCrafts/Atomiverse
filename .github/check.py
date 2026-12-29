@@ -332,9 +332,12 @@ def check_tidy_diff() -> None:
     )
     head = os.environ.get("PRE_COMMIT_TO_REF") or "HEAD"
     changed = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=d", base, head]
-    # What the CPU build compiles, and the headers that stand on their own. ``master`` reads every file.
-    skipped = [":!*cuda/*", ":!*basis_data/*", ":!*lebedev_data.h", ":!examples/*", ":!app/*", ":!*portable/*"]
-    skipped += [":!src/cpu/xc/wb97m/*", ":!benchmarks/*.h", ":!tests/cpu/xc/oracle/*", ":!tests/mpi/*"]
+    # What the CPU build compiles, and the headers that stand on their own.
+    skipped = [":!benchmarks/*.h"]  # each needs what its includer defines
+    # Other builds compile them.
+    skipped += [":!*cuda/*", ":!*portable/*", ":!examples/extensions/*", ":!tests/cpu/xc/oracle/*", ":!tests/mpi/*"]
+    # Published tables, and generated kernels that their includer configures with macros.
+    skipped += [":!*basis_data/*", ":!*lebedev_data.h", ":!src/cpu/xc/wb97m/*"]
     names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
     if not names:
         return

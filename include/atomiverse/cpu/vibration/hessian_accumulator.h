@@ -59,14 +59,13 @@ class HessianAccumulator : public cpu::Component
         const int dim = 3 * n;
         if (ctx.step >= BigInt{2} * dim)
             return; // finalize pass carries no force data.
-        const int s = static_cast<int>(ctx.step);
 
         // Hoisted once, dominating both mutually-exclusive branches below.
         const AccReal* __restrict sp_fx = ctx.frame.span(kAtom_fx);
         const AccReal* __restrict sp_fy = ctx.frame.span(kAtom_fy);
         const AccReal* __restrict sp_fz = ctx.frame.span(kAtom_fz);
 
-        if (s % 2 == 0)
+        if (ctx.step % 2 == 0)
         {
             // +h evaluation: snapshot the force vector for later pairing.
             for (int i = 0; i < n; ++i)
@@ -78,8 +77,8 @@ class HessianAccumulator : public cpu::Component
         }
         else
         {
-            // -h evaluation: write Hessian row for coordinate c = s/2.
-            const int coord = s / 2;
+            // -h evaluation: write Hessian row for coordinate c = step/2.
+            const auto coord = static_cast<int>(ctx.step / 2);
             const double inv_2h = 1.0 / (2.0 * kHessianStepAngstrom);
             for (int j = 0; j < n; ++j)
             {

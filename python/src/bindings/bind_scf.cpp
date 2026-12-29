@@ -142,7 +142,7 @@ class MethodHandle : public ATV::cpu::DriverNode
 
     [[nodiscard]] bool provides_energy() const override { return method.provides_energy(); }
     [[nodiscard]] bool provides_force() const override { return method.provides_force(); }
-    [[nodiscard]] int default_budget() const override { return method.default_budget(); }
+    [[nodiscard]] ATV::BigInt default_budget() const override { return method.default_budget(); }
     [[nodiscard]] bool requires_tag_index() const override { return method.requires_tag_index(); }
     ATV::cpu::TimestepConsumer* timestep_consumer() override { return &method; }
     void build_on(ATV::cpu::Runtime& runtime) override
@@ -150,10 +150,10 @@ class MethodHandle : public ATV::cpu::DriverNode
         completed = false;
         method.build_on(runtime);
     }
-    int run_nested_erased(ATV::cpu::Context& context, ATV::cpu::Frame& frame, int budget) override
+    ATV::BigInt run_nested_erased(ATV::cpu::Context& context, ATV::cpu::Frame& frame, ATV::BigInt budget) override
     {
         completed = false;
-        const int steps = method.run_nested_erased(context, frame, budget);
+        const ATV::BigInt steps = method.run_nested_erased(context, frame, budget);
         mark_completed();
         return steps;
     }

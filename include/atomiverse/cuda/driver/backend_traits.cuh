@@ -43,12 +43,12 @@ struct backend_traits<cuda::device_tag>
     }
 
     template <typename Node>
-    static std::unique_ptr<component_type> nested_slot(std::unique_ptr<Node> owned, Node* node, int cap,
+    static std::unique_ptr<component_type> nested_slot(std::unique_ptr<Node> owned, Node* node, BigInt cap,
                                                        bool /*unused*/, bool /*unused*/)
     {
         struct Slot : component_type
         {
-            Slot(std::unique_ptr<Node> owned, Node* borrowed, int cap)
+            Slot(std::unique_ptr<Node> owned, Node* borrowed, BigInt cap)
                 : owned_node_(std::move(owned)), node_(borrowed), budget_(cap)
             {
             }
@@ -111,7 +111,7 @@ struct backend_traits<cuda::device_tag>
                 exec.initializing_forces |= ctx.initializing_forces;
                 exec.trial_evaluation |= ctx.trial_evaluation;
                 cuda::unit_boundary::ElectronicFrame::Scope units(unit_adapter_, ctx.runtime, ctx.frame);
-                const int iterations = node_->run_nested_erased(ctx.runtime, units.frame(), budget_);
+                const BigInt iterations = node_->run_nested_erased(ctx.runtime, units.frame(), budget_);
                 units.publish();
                 // The nested loop's iterations (SCF cycles of an electronic
                 // node) on this slot's site, the one running now.
@@ -132,7 +132,7 @@ struct backend_traits<cuda::device_tag>
             cuda::unit_boundary::ElectronicFrame unit_adapter_;
             std::unique_ptr<cuda::DriverNode> owned_node_;
             Node* node_;
-            int budget_;
+            BigInt budget_;
         };
 
         return std::make_unique<Slot>(std::move(owned), node, cap);

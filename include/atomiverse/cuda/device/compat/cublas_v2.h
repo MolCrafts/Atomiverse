@@ -19,7 +19,6 @@
 #define cublasDdot hipblasDdot
 #define cublasDestroy hipblasDestroy
 #define cublasDgemm hipblasDgemm
-#define cublasDgemmBatched hipblasDgemmBatched
 #define cublasDgemmStridedBatched hipblasDgemmStridedBatched
 #define cublasDgemv hipblasDgemv
 #define cublasDnrm2 hipblasDnrm2
@@ -39,11 +38,9 @@
 #define cublasSgemm hipblasSgemm
 #define cublasSnrm2 hipblasSnrm2
 #define cublasSscal hipblasSscal
-#define cublasSsyrk hipblasSsyrk
 #define cublasStatus_t hipblasStatus_t
 #define cublasZaxpy hipblasZaxpy
 #define cublasZcopy hipblasZcopy
-#define cublasZdotc hipblasZdotc
 #define cublasZdscal hipblasZdscal
 #define cublasZgemm hipblasZgemm
 #define cublasZgemv hipblasZgemv

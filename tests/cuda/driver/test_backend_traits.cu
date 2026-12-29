@@ -51,7 +51,7 @@ class RequestNode : public cuda::DriverNode
     [[nodiscard]] bool requires_system_stress() const { return stress_required; }
     void build_on(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override {}
     void destroy_on(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override {}
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget) override
     {
         runtime = &ctx;
         device_frame = &frame;
@@ -83,7 +83,7 @@ class InputNode : public cuda::DriverNode
   public:
     void build_on(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override {}
     void destroy_on(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override {}
-    int run_nested_erased(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/, int /*budget*/) override { return 0; }
+    BigInt run_nested_erased(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/, BigInt /*budget*/) override { return 0; }
     [[nodiscard]] bool supports_input_changes(InputChange changes) const override
     {
         return !has_input_change(changes, InputChange::Charge);

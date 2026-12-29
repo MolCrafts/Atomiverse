@@ -143,7 +143,7 @@ class StubHFMethod : public ATV::cuda::DriverNode, public ATV::cuda::HF
 {
   public:
     void build_on(ATV::cuda::Context& /*ctx*/, ATV::cuda::Frame& /*frame*/) override {}
-    int run_nested_erased(ATV::cuda::Context& /*ctx*/, ATV::cuda::Frame& /*frame*/, int /*budget*/) override
+    BigInt run_nested_erased(ATV::cuda::Context& /*ctx*/, ATV::cuda::Frame& /*frame*/, BigInt /*budget*/) override
     {
         return 0;
     }
@@ -273,7 +273,7 @@ class BorrowedNode : public cuda::Driver<evaluate::Phase>, public cuda::DriverNo
 {
   public:
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override { build_borrowed_(ctx, frame); }
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int /*budget*/) override
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt /*budget*/) override
     {
         step_borrowed_(ctx, frame, iteration);
         ++iteration;

@@ -241,7 +241,7 @@ void read_velocity(InputDeck& d, const Tokens& t)
 void read_run(InputDeck& d, const Tokens& t)
 {
     usage(t.size() == 2, "run <steps>");
-    d.run_steps = number<int>(t[1], "run");
+    d.run_steps = number<BigInt>(t[1], "run");
     if (d.run_steps < 0)
         refuse("run: steps >= 0");
     d.have_run = true;

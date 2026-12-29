@@ -382,7 +382,8 @@ struct DFTB2::Workspace
             temporary_plan = true;
             host->build_plan(owner->plan());
         }
-        const int iterations = static_cast<Base&>(*owner).run_nested(host->context(), host->frame(), max_iter);
+        const auto iterations =
+            static_cast<int>(static_cast<Base&>(*owner).run_nested(host->context(), host->frame(), max_iter));
         return {iterations, residual, owner->converged()};
     }
 

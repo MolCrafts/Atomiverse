@@ -256,7 +256,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @return SCF iterations.
     /// @throws std::runtime_error when the SCF does not converge within
     ///         `max_iter`; nothing is added to the frame.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
     /// @brief Detach from the parent Runtime.
     /// @param rt Parent Runtime.
     void destroy_on(cpu::Runtime& rt) override;

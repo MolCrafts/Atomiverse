@@ -92,14 +92,14 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     /// @param budget Negative uses max_iter(); nonnegative caps this solve.
     ///        A zero budget fails without publishing a result.
     /// @return Iterations of the solve.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
     /// @brief Detach from the parent Runtime.
     /// @param rt Parent Runtime.
     void destroy_on(cpu::Runtime& rt) override;
 
     /// @brief Defer the default nested budget to the method's current max_iter().
     /// @return -1 (method-controlled budget).
-    int default_budget() const override { return -1; }
+    BigInt default_budget() const override { return -1; }
 
     NddoMethod(const NddoMethod&) = delete;
     NddoMethod& operator=(const NddoMethod&) = delete;

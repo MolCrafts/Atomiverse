@@ -912,7 +912,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     }
 
     /// @brief `cpu::DriverNode` — run this loop nested on a borrowed Context/Frame.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int budget) override { return run_nested(ctx, f, budget); }
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& f, BigInt budget) override
+    {
+        return run_nested(ctx, f, budget);
+    }
 
     /// @brief `cpu::DriverNode` — destroy components on the parent Runtime.
     void destroy_on(cpu::Runtime& rt) override
@@ -938,7 +941,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     const Plan<cpu::Component>* execution_plan() const override { return attached_runtime_ ? &this->plan_ : nullptr; }
 
     /// @brief Default nested budget (presets may override; methods set max_iter in 04b).
-    int default_budget() const override { return 0; }
+    BigInt default_budget() const override { return 0; }
 
     /// @brief Whether this loop or a descendant needs every atom on each rank.
     bool requires_full_frame() const override
@@ -990,7 +993,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     /// @return Iterations actually executed (≤ `budget`).
     /// @throws std::runtime_error if no Runtime is published (the driver was not nested
     ///         under a running parent).
-    int run_nested(cpu::Context& ctx, cpu::Frame& frame, int budget)
+    BigInt run_nested(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
     {
         cpu::Runtime* runtime = ctx.exec.runtime;
         if (!runtime)
@@ -1025,10 +1028,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         const bool minimizer = this->plan_.kind == PhaseKind::Minimizer;
         if (continuous || minimizer)
             runtime->setup_output(continuous ? step_counter_ : 0);
-        int iters = 0;
+        BigInt iters = 0;
         bool stopped = false;
         const bool parent_last_step = ctx.md.is_last_step;
-        for (int s = 0; s < budget; ++s)
+        for (BigInt s = 0; s < budget; ++s)
         {
             status_.reset();
             if (continuous || minimizer)

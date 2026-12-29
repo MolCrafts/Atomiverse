@@ -363,13 +363,13 @@ class DFTB2 : public cpu::Semiempirical,
     cpu::DriverNode* nested_node() const override { return const_cast<DFTB2*>(this); }
     /// @brief Default nested SCC budget.
     /// @return `max_iter()` iterations.
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
     /// @brief Evaluate on the parent's Runtime with a bounded SCC budget.
     /// @param ctx Parent execution services.
     /// @param frame Parent geometry and additive output fields.
     /// @param budget Maximum SCC iterations.
     /// @return SCC iterations executed for the physical geometry.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
     /// @brief Extrapolate the SCC starting charges from previous launches.
     ///

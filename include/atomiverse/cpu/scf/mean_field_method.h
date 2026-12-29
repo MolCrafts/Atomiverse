@@ -665,7 +665,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     MeanFieldMethod& operator=(const MeanFieldMethod&) = delete;
 
     /// @brief Nested budget defaults to the SCF iteration cap.
-    int default_budget() const override { return max_iter_; }
+    BigInt default_budget() const override { return max_iter_; }
 
     /// @brief Nested force/energy slot: one full SCF (+ optional forces).
     /// @param ctx Parent Context (borrowed; status isolation is internal).
@@ -675,7 +675,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return SCF iterations actually executed.
     /// @throws std::runtime_error when the SCF does not converge within
     ///         `max_iter()`; nothing is written to `f`.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& f, BigInt budget) override;
 
     /// @brief Nested build is deferred to first `drive_scf_` (needs geometry).
     void build_on(cpu::Runtime& rt) override;

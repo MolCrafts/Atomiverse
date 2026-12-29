@@ -591,7 +591,7 @@ void NddoMethod::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
     if (failure)
         std::rethrow_exception(failure);
 }
-int NddoMethod::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
+BigInt NddoMethod::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget)
 {
     start_();
     if (attached_ != &ctx)
@@ -599,7 +599,7 @@ int NddoMethod::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int bu
     energy_scale_ = internal::energy_per_ev(ctx);
     try
     {
-        const int iterations = solve_(ctx, frame, budget, true);
+        const int iterations = solve_(ctx, frame, ATV::detail::iteration_cap(budget), true);
 #ifdef ATV_GPU_HIP
         if (!ctx.exec.initializing_forces && !ctx.exec.trial_evaluation)
         {

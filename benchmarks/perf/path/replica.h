@@ -1,7 +1,6 @@
 #pragma once
 #include "../core/perf.h"
 #include "atomiverse/cpu/replica/replica_expansion.h"
-#include <limits>
 
 namespace atv_perf::replica
 {
@@ -15,8 +14,8 @@ void measure_band(Session& s, Driver& driver)
 {
     const int side = s.size(29);
     const auto budget = s.steps(32);
-    if (side < 1 || side > 1023 || budget < 1 || budget > std::numeric_limits<int>::max())
-        throw UsageError("Use a side in [1,1023] and a positive int evaluation budget");
+    if (side < 1 || side > 1023 || budget < 1)
+        throw UsageError("Use a side in [1,1023] and a positive evaluation budget");
     const int bonds = side * side * side;
     const int n = 2 * bonds;
     cpu::Frame f(n);
@@ -41,11 +40,11 @@ void measure_band(Session& s, Driver& driver)
         end.span(kAtom_x)[i] -= .5;
     cpu::LinearInterpolation expansion(std::move(end), 5);
     driver.set_units("metal");
-    driver.on(path::Phase::search_direction).add(InteriorStep{n, static_cast<int>(budget)}, 0);
+    driver.on(path::Phase::search_direction).add(InteriorStep{n, budget}, 0);
     s.instrument(driver);
     driver.build();
-    int completed = 0;
-    auto run = [&] { completed = driver.run(f, expansion, static_cast<int>(budget)); };
+    BigInt completed = 0;
+    auto run = [&] { completed = driver.run(f, expansion, budget); };
     s.warmup(run);
     s.measure(budget, "evaluation", run);
     s.attach(driver);

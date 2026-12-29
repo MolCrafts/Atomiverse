@@ -53,7 +53,7 @@ class Remd
     /// @param dt Nested MD timestep [style time].
     /// @param steps_per_exchange Nested MD steps between exchanges (≥ 1).
     /// @param seed Master RNG seed.
-    explicit Remd(std::vector<double> temperatures, double dt = 1.0, int steps_per_exchange = 10,
+    explicit Remd(std::vector<double> temperatures, double dt = 1.0, BigInt steps_per_exchange = 10,
                   std::uint64_t seed = 1);
 
     /// @brief Choose the unit style of every replica program (default lj). The
@@ -74,7 +74,7 @@ class Remd
     /// @return MD timestep [style time].
     [[nodiscard]] double dt() const { return dt_; }
     /// @return MD steps between exchange rounds.
-    [[nodiscard]] int steps_per_exchange() const { return steps_per_exchange_; }
+    [[nodiscard]] BigInt steps_per_exchange() const { return steps_per_exchange_; }
     /// @return Master seed.
     [[nodiscard]] std::uint64_t seed() const { return seed_; }
     /// @return CSVR coupling time [style time].
@@ -107,7 +107,7 @@ class Remd
 
     std::vector<double> temperatures_;
     double dt_;
-    int steps_per_exchange_;
+    BigInt steps_per_exchange_;
     std::uint64_t seed_;
     double thermostat_tau_ = 100.0;
     units::UnitSystem units_ = units::UnitSystem::lj();

@@ -542,11 +542,11 @@ class PollDriver : public cpu::Driver<md::Phase>
 /// primitives: `budget` iterations, polling after the stages of each.
 struct ScfPhaseProbe : cpu::Driver<scf::Phase>
 {
-    int run(cpu::Frame& frame, int budget)
+    BigInt run(cpu::Frame& frame, BigInt budget)
     {
         setup_pass(frame);
-        int iters = 0;
-        for (int s = 0; s < budget; ++s)
+        BigInt iters = 0;
+        for (BigInt s = 0; s < budget; ++s)
         {
             mutable_outer_status().reset();
             step_once(s);
@@ -566,11 +566,11 @@ struct ScfPhaseProbe : cpu::Driver<scf::Phase>
 class OuterLoop : public cpu::Driver<md::Phase>
 {
   public:
-    int run(cpu::Frame& frame, int budget)
+    BigInt run(cpu::Frame& frame, BigInt budget)
     {
         setup_pass(frame);
-        int iters = 0;
-        for (int s = 0; s < budget; ++s)
+        BigInt iters = 0;
+        for (BigInt s = 0; s < budget; ++s)
         {
             mutable_outer_status().reset();
             step_once(s);
@@ -590,7 +590,7 @@ class OuterLoop : public cpu::Driver<md::Phase>
 class InnerLoop : public cpu::Driver<minimizer::Phase>
 {
   public:
-    int default_budget() const override { return 10; }
+    BigInt default_budget() const override { return 10; }
 
   protected:
     void validate_components() const override {}

@@ -345,7 +345,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @brief Force source for an outer loop's validation.
     /// @return true.
     bool provides_force() const override { return true; }
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
 
     /// @brief Nested mount (Born–Oppenheimer): remember the parent Runtime
     ///        and validate the configuration against its Frame.
@@ -364,7 +364,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     ///        Zero is rejected unless `max_iter==0` selects the existing
     ///        warm fixed-density mode.
     /// @return SCF iterations.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
     /// @brief Detach from the parent Runtime.
     /// @param rt Parent Runtime.
     void destroy_on(cpu::Runtime& rt) override;

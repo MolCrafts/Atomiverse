@@ -81,14 +81,14 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
 
     /// @brief Nested budget is the SCF iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter_; }
+    BigInt default_budget() const override { return max_iter_; }
 
     /// @brief One SCF on the parent's Runtime. Accumulates `kEnergy` [eV].
     /// @param ctx Parent context. Loop status is restored on exit.
     /// @param frame Parent frame.
     /// @param budget SCF iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations executed.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
     /// @brief Drop a cycle left open when a nested solve is interrupted.
     void destroy_on(cpu::Runtime& rt) override;

@@ -10,6 +10,7 @@
 /// Runtime, component ownership or nested dispatch is needed.
 
 #include <functional>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -155,11 +156,11 @@ class LiveLoop : public ATV::cpu::Driver<ATV::sampling::Phase>
 class OuterLoop : public ATV::cpu::Driver<ATV::md::Phase>
 {
   public:
-    int run(ATV::cpu::Frame& frame, int budget)
+    ATV::BigInt run(ATV::cpu::Frame& frame, ATV::BigInt budget)
     {
         setup_pass(frame);
-        int iters = 0;
-        for (int s = 0; s < budget; ++s)
+        ATV::BigInt iters = 0;
+        for (ATV::BigInt s = 0; s < budget; ++s)
         {
             mutable_outer_status().reset();
             step_once(s);
@@ -179,7 +180,7 @@ class OuterLoop : public ATV::cpu::Driver<ATV::md::Phase>
 class InnerLoop : public ATV::cpu::Driver<ATV::minimizer::Phase>
 {
   public:
-    int default_budget() const override { return 10; }
+    ATV::BigInt default_budget() const override { return 10; }
 
   protected:
     void validate_components() const override {}
@@ -385,4 +386,14 @@ TEST(PhaseBuilder, AddRefUsesNodeDefaultBudgetWhenUnspecified)
     outer.run(frame, /*budget=*/2);
     // 2 outer × 10 inner default budget
     EXPECT_EQ(inner_comp.calls, 20);
+}
+
+TEST(DriverTemplate, IterationCapClampsBudgetsAboveIntRange)
+{
+    using ATV::detail::iteration_cap;
+    EXPECT_EQ(iteration_cap(ATV::BigInt{1} << 40), std::numeric_limits<int>::max());
+    EXPECT_EQ(iteration_cap(ATV::BigInt{1} << 32), std::numeric_limits<int>::max());
+    EXPECT_EQ(iteration_cap(7), 7);
+    EXPECT_EQ(iteration_cap(0), 0);
+    EXPECT_EQ(iteration_cap(-1), -1);
 }

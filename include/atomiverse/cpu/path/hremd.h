@@ -50,7 +50,7 @@ class HRemd
     /// @param steps_per_exchange Nested MD steps between exchanges (≥ 1).
     /// @param seed Master RNG seed.
     explicit HRemd(std::vector<double> lambdas, double temperature = 300.0, double dt = 1.0,
-                   int steps_per_exchange = 10, std::uint64_t seed = 1);
+                   BigInt steps_per_exchange = 10, std::uint64_t seed = 1);
 
     /// @brief Choose the unit style of every replica program (default lj). The
     ///        temperatures, `dt` and the exchange test are in this style.
@@ -72,7 +72,7 @@ class HRemd
     /// @return MD timestep [style time].
     [[nodiscard]] double dt() const { return dt_; }
     /// @return MD steps between exchange rounds.
-    [[nodiscard]] int steps_per_exchange() const { return steps_per_exchange_; }
+    [[nodiscard]] BigInt steps_per_exchange() const { return steps_per_exchange_; }
     /// @return Master seed.
     [[nodiscard]] std::uint64_t seed() const { return seed_; }
     /// @return CSVR coupling time [style time].
@@ -113,7 +113,7 @@ class HRemd
     std::vector<double> lambdas_;
     double temperature_;
     double dt_;
-    int steps_per_exchange_;
+    BigInt steps_per_exchange_;
     std::uint64_t seed_;
     double thermostat_tau_ = 100.0;
     units::UnitSystem units_ = units::UnitSystem::lj();

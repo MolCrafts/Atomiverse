@@ -41,7 +41,7 @@ class Record
     Record()
     {
         std::string line;
-        require(bool(std::getline(std::cin, line)) && !std::cin.eof());
+        require(std::getline(std::cin, line) && !std::cin.eof());
         input_.str(std::move(line));
     }
 
@@ -49,14 +49,14 @@ class Record
     T read()
     {
         T value;
-        require(bool(input_ >> value));
+        require(!(input_ >> value).fail());
         require(input_.eof() || std::isspace(input_.peek()));
         return value;
     }
 
     double scalar()
     {
-        const double v = read<double>();
+        const auto v = read<double>();
         require(std::isfinite(v));
         return v;
     }
@@ -84,7 +84,7 @@ constexpr double kCentre = 32; // of the box, the origin of the protocol
 class SolidMotion : public cpu::Bias
 {
   public:
-    std::string name() const override { return "solid_motion"; }
+    [[nodiscard]] std::string name() const override { return "solid_motion"; }
 
     void launch(const cpu::LaunchContext& ctx) override
     {
@@ -92,8 +92,10 @@ class SolidMotion : public cpu::Bias
         require(record.read<BigInt>() == sample_++);
         // The nodes rest at the centre, so a displacement is a position.
         for (int n = 0; n < ctx.frame.block("nodes").rows(); ++n)
+        {
             for (const auto& unknown : fem::Elasticity::kUnknowns)
                 ctx.frame.span(unknown.value)[n] = record.scalar();
+        }
         record.finish();
     }
 
@@ -106,7 +108,7 @@ class SolidReply : public cpu::Recorder
 {
   public:
     explicit SolidReply(const cpu::ContinuumTie& tie) : tie_(tie) {}
-    std::string name() const override { return "solid_reply"; }
+    [[nodiscard]] std::string name() const override { return "solid_reply"; }
 
     void setup_output(const cpu::LaunchContext& ctx) override { write(ctx.frame, ctx.step); }
     void launch(const cpu::LaunchContext& ctx) override { write(ctx.frame, cpu::loop_output_step(ctx)); }
@@ -117,8 +119,10 @@ class SolidReply : public cpu::Recorder
         std::cout << step;
         send(tie_.last_energy());
         for (int n = 0; n < frame.block("nodes").rows(); ++n)
+        {
             for (const auto& force : cpu::kNodeTieForce)
                 send(frame.span(force)[n]);
+        }
         for (TagInt tag = 0; tag < frame.nlocal(); ++tag)
         {
             const int row = frame.meta.get(cpu::kTagIndex).at(tag);
@@ -150,7 +154,7 @@ void read_ties(cpu::Frame& frame, LocalInt sites, LocalInt nodes)
     std::vector<std::vector<std::pair<LocalInt, double>>> rows(sites);
     std::vector<TagInt> tags(sites);
     std::vector<bool> used(count);
-    std::size_t width = 0;
+    LocalInt width = 0;
     for (LocalInt i = 0; i < sites; ++i)
     {
         Record record;
@@ -165,20 +169,22 @@ void read_ties(cpu::Frame& frame, LocalInt sites, LocalInt nodes)
             rows[i].emplace_back(node, record.scalar());
         }
         record.finish();
-        width = std::max(width, rows[i].size());
+        width = std::max(width, size);
     }
     frame.blocks.emplace("ties", cpu::Block(sites));
     auto& ties = frame.block("ties");
     insert(ties, {"atom"}, ColDType::Tag);
-    insert(ties, {"nodes"}, ColDType::Int, static_cast<int>(width));
-    insert(ties, {"weights"}, ColDType::Acc, static_cast<int>(width));
+    insert(ties, {"nodes"}, ColDType::Int, width);
+    insert(ties, {"weights"}, ColDType::Acc, width);
     for (LocalInt i = 0; i < sites; ++i)
     {
         frame.span(cpu::kTieAtom)[i] = tags[i];
-        for (std::size_t j = 0; j < rows[i].size(); ++j)
+        int j = 0;
+        for (const auto& [node, weight] : rows[i])
         {
-            frame.span(cpu::kTieNodes)(i, j) = rows[i][j].first;
-            frame.span(cpu::kTieWeights)(i, j) = rows[i][j].second;
+            frame.span(cpu::kTieNodes)(i, j) = node;
+            frame.span(cpu::kTieWeights)(i, j) = weight;
+            ++j;
         }
     }
 }
@@ -195,7 +201,8 @@ void run()
     const auto sites = setup.read<LocalInt>();
     const auto bonds = setup.read<LocalInt>();
     const auto steps = setup.read<BigInt>();
-    const double dt = setup.scalar(), stiffness = setup.scalar();
+    const double dt = setup.scalar();
+    const double stiffness = setup.scalar();
     setup.finish();
     require(count >= 2 && count <= 1000000 && nodes > 0 && nodes <= 1000000 && sites > 0 && sites <= count &&
             bonds > 0 && bonds <= 4000000 && steps > 0 && dt > 0 && dt < 1 && stiffness > 0);
@@ -223,10 +230,12 @@ void run()
     for (LocalInt i = 0; i < bonds; ++i)
     {
         Record record;
-        const auto a = record.read<TagInt>(), b = record.read<TagInt>();
+        const auto a = record.read<TagInt>();
+        const auto b = record.read<TagInt>();
         require(a >= 0 && a < count && b >= 0 && b < count && a != b);
         record.finish();
-        const auto i_a = static_cast<std::size_t>(a), i_b = static_cast<std::size_t>(b);
+        const auto i_a = static_cast<std::size_t>(a);
+        const auto i_b = static_cast<std::size_t>(b);
         const auto apart = [&](auto key) { return frame.span(key)[i_a] != frame.span(key)[i_b]; };
         require(apart(kAtom_x) || apart(kAtom_y) || apart(kAtom_z));
         frame.add_bond(a, b, 0);
@@ -235,8 +244,10 @@ void run()
     frame.blocks.emplace("nodes", cpu::Block(nodes));
     insert(frame.block("nodes"), {"x", "y", "z", "ux", "uy", "uz", "fx", "fy", "fz"}, ColDType::Acc);
     for (const auto& axis : fem::kNodePosition)
+    {
         for (LocalInt n = 0; n < nodes; ++n)
             frame.span(axis)[n] = kCentre;
+    }
 
     cpu::ContinuumTie tie{stiffness};
     SolidMotion motion;

@@ -16,7 +16,7 @@
 namespace ATV::cpu::path
 {
 
-HRemd::HRemd(std::vector<double> lambdas, double temperature, double dt, int steps_per_exchange, std::uint64_t seed)
+HRemd::HRemd(std::vector<double> lambdas, double temperature, double dt, BigInt steps_per_exchange, std::uint64_t seed)
     : lambdas_(std::move(lambdas)), temperature_(temperature), dt_(dt), steps_per_exchange_(steps_per_exchange),
       seed_(seed)
 {

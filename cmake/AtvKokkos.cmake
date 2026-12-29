@@ -108,7 +108,6 @@ target_include_directories(
     PUBLIC "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/include>"
 )
 target_link_libraries(atomiverse_kokkos PUBLIC Kokkos::kokkos)
-target_compile_definitions(atomiverse_kokkos PUBLIC ATV_HAS_KOKKOS)
 target_compile_options(
     atomiverse_kokkos
     PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wunused-function -Wunused-variable>

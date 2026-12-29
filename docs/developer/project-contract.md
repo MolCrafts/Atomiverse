@@ -221,6 +221,9 @@ Phase enums all start at 0, so an `int` phase is ambiguous. Typed entry points:
   Langevin/DPD RNG, constant-potential, auxiliary dipoles) never advance history
   while `exec.initializing_forces` (setup) or `exec.trial_evaluation` (MC trial)
   is set.
+- Step counters, step budgets and returned step counts are `BigInt`, those of a
+  nested loop included. The iterations of an electronic solver stay `int`:
+  `detail::iteration_cap` turns the budget of its nested loop into its cap.
 
 ### A loop is a Driver; a method is concrete
 
@@ -485,8 +488,6 @@ The order of work is in AGENTS.md, Architecture. Each method slice:
   through `GPWEvaluator` (`cpu/gpw/gpw_evaluator.h`), which repeats the write-back of a
   mounted `GpwDft`. QM/MM drives its QM method on a private Context
   (`cpu/multiscale/internal/qm_subsystem.h`).
-- **Residual `int` step counters:** a nested loop takes its budget as `int`
-  (`Driver::run_nested`, `run_nested_erased`, the PhaseBuilder budgets).
 - **Shapes of the electronic methods.** `calc_energy` returns nothing for Gaussian SCF and
   DFTB, but a result for PW, GPW and NDDO. DFTB2 is itself a `Driver<scc::Phase>`; DFTB3,
   GFN1 and GFN2 use the helper `SccDriver` (`cpu/semiempirical/scc_method.h`). DFTB0, DFTB3

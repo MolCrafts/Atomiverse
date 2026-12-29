@@ -9,7 +9,7 @@
 namespace ATV::cpu::path::internal
 {
 
-void validate_ladder(const std::vector<double>& temperatures, double dt, int steps_per_exchange);
+void validate_ladder(const std::vector<double>& temperatures, double dt, BigInt steps_per_exchange);
 void validate_thermostat_tau(double tau);
 
 double exchange_probability(double kb, double ti, double tj, double ui, double uj);

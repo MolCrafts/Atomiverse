@@ -417,7 +417,7 @@ void GpwDft::destroy_on(cpu::Runtime& rt)
     }
 }
 
-int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (nested_active_)
         throw std::logic_error("GpwDft: reentrant nested SCF is forbidden");
@@ -460,7 +460,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     const auto P_k_beta = copy_if(bloch_density && uks, result_.P_k_beta);
     {
         const ScopedValue<bool> nested(nested_active_, true);
-        const ScopedValue<int> limit(nested_budget_, budget);
+        const ScopedValue<int> limit(nested_budget_, ATV::detail::iteration_cap(budget));
         run_atoms_(&frame, atoms, pointer(C), pointer(P), pointer(P_beta), pointer(P_k), pointer(P_k_beta));
     }
     const GpwResult& res = result_;

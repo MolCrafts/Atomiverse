@@ -24,7 +24,7 @@ struct HRemdHandle
     cpu::FrameInputSnapshot written;
     nb::object owner;
 
-    HRemdHandle(TagInt i, TagInt j, double r0, std::vector<double> ladder, double temperature, double dt, int steps,
+    HRemdHandle(TagInt i, TagInt j, double r0, std::vector<double> ladder, double temperature, double dt, BigInt steps,
                 std::uint64_t seed, double tau, const std::optional<std::string>& style)
         : distance(i, j), center(r0), driver(std::move(ladder), temperature, dt, steps, seed)
     {

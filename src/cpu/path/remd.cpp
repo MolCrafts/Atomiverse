@@ -19,7 +19,7 @@
 namespace ATV::cpu::path
 {
 
-void internal::validate_ladder(const std::vector<double>& temperatures, double dt, int steps_per_exchange)
+void internal::validate_ladder(const std::vector<double>& temperatures, double dt, BigInt steps_per_exchange)
 {
     if (temperatures.size() < 2)
         throw std::invalid_argument("Remd: need ≥ 2 temperatures");
@@ -42,7 +42,7 @@ void internal::validate_thermostat_tau(double thermostat_tau)
         throw std::invalid_argument("Remd: thermostat_tau must be finite and positive");
 }
 
-Remd::Remd(std::vector<double> temperatures, double dt, int steps_per_exchange, std::uint64_t seed)
+Remd::Remd(std::vector<double> temperatures, double dt, BigInt steps_per_exchange, std::uint64_t seed)
     : temperatures_(std::move(temperatures)), dt_(dt), steps_per_exchange_(steps_per_exchange), seed_(seed)
 {
     internal::validate_ladder(temperatures_, dt, steps_per_exchange);

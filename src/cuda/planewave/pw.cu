@@ -1062,7 +1062,7 @@ void PW::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
     }
     this->destroy_borrowed_(ctx, frame);
 }
-int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget)
+BigInt PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, BigInt budget)
 {
     require_loop_();
     if (!this->borrowed_backend_ || ctx.exec.backend != this->borrowed_backend_ || this->borrowed_frame_ != &device)
@@ -1076,7 +1076,7 @@ int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget)
     const auto occupations = prepare_(geometry, problem, ws);
     std::array<double, 6> sigma{};
     const auto publication =
-        evaluate_(geometry, problem, ws, occupations, ctx, device, budget, nullptr,
+        evaluate_(geometry, problem, ws, occupations, ctx, device, ATV::detail::iteration_cap(budget), nullptr,
                   ctx.exec.stress_requested ? &sigma : nullptr, ctx.exec.forces_requested ? &device : nullptr);
     if (!device.scalars)
         throw std::invalid_argument("cuda::pw::PW: parent Frame has no scalars");

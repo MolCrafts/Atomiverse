@@ -529,9 +529,9 @@ void UHF::build_on(cuda::Context& ctx, cuda::Frame& frame)
     mount_(ctx, frame);
 }
 
-int UHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
+BigInt UHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget)
 {
-    return drive_loop_(ctx, frame, budget);
+    return drive_loop_(ctx, frame, ATV::detail::iteration_cap(budget));
 }
 
 void UHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame)

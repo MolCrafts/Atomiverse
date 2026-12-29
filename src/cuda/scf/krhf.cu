@@ -1600,13 +1600,13 @@ void KRHF::calc_energy(cpu::Frame& frame)
     }
 }
 
-int KRHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
+BigInt KRHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget)
 {
     if (sigma_ha_ > 0)
         throw std::invalid_argument("KRHF: Fermi filling requires standalone calc_energy(frame)");
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     cpu::Frame host = host_geometry(frame, stream);
-    return drive(ctx, host, &frame, budget, Write::Accumulate);
+    return drive(ctx, host, &frame, ATV::detail::iteration_cap(budget), Write::Accumulate);
 }
 
 cpu::scf::GradientResult KRHF::calc_forces(cpu::Frame& /*frame*/)

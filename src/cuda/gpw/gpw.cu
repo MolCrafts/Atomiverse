@@ -1766,7 +1766,7 @@ void GpwDft::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
     }
     this->destroy_borrowed_(ctx, frame);
 }
-int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
+BigInt GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget)
 {
     if (!loop_ || !this->borrowed_backend_ || ctx.exec.backend != this->borrowed_backend_ ||
         this->borrowed_frame_ != &frame)
@@ -1782,7 +1782,7 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget
     built_ = true;
     const bool resident = uses_resident_forces();
     std::array<double, 6> sigma{};
-    solve_(assembly, workspace, nullptr, nullptr, nullptr, ctx, frame, budget, nullptr,
+    solve_(assembly, workspace, nullptr, nullptr, nullptr, ctx, frame, ATV::detail::iteration_cap(budget), nullptr,
            resident && ctx.exec.forces_requested ? &frame : nullptr,
            resident && ctx.exec.stress_requested ? &sigma : nullptr);
     if (!result_.converged)

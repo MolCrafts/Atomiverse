@@ -163,10 +163,10 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
     workspace_->owner = this;
 }
 
-int DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     const ATV::detail::ScopeExit restore([this, old = workspace_->budget] { workspace_->budget = old; });
-    workspace_->budget = budget;
+    workspace_->budget = ATV::detail::iteration_cap(budget);
     launch({ctx, frame, 0, 0, ctx.exec.forces_requested, ctx.exec.stress_requested});
     return scc_iterations_;
 }
