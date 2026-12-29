@@ -116,23 +116,26 @@ void SteepestDescent::launch(const LaunchContext& ctx)
         double py = y[i] + scale * dy;
         double pz = z[i] + scale * dz;
         auto* row = image + std::ptrdiff_t{3} * i;
-        ImageInt next[3] = {row[0], row[1], row[2]};
-        f.box.wrap_into(px, py, pz, next);
+        // A strictly interior orthorhombic step has zero lattice translation.
+        // Leave faces (including signed zero) and coupled cells to Box.
+        const bool interior = f.box.is_orthorhombic() && px > 0 && px < f.box.length(0) && py > 0 &&
+                              py < f.box.length(1) && pz > 0 && pz < f.box.length(2);
+        if (!interior)
+        {
+            ImageInt next[3] = {row[0], row[1], row[2]};
+            f.box.wrap_into(px, py, pz, next);
+            for (int d = 0; d < 3; ++d)
+            {
+                if (!(bits & (1 << d)))
+                    row[d] = next[d];
+            }
+        }
         if (!(bits & 1))
-        {
             x[i] = px;
-            row[0] = next[0];
-        }
         if (!(bits & 2))
-        {
             y[i] = py;
-            row[1] = next[1];
-        }
         if (!(bits & 4))
-        {
             z[i] = pz;
-            row[2] = next[2];
-        }
         have_images = have_images || row[0] != 0 || row[1] != 0 || row[2] != 0;
     }
     if (!have_images)

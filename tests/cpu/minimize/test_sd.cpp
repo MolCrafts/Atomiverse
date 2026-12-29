@@ -229,3 +229,27 @@ TEST(SteepestDescent, LaunchWrapsOnlyFreeComponents)
     EXPECT_EQ(frame.span(kAtom_x)[0], 9);
     EXPECT_EQ(frame.span(kAtom_image)(0, 0), -1);
 }
+
+TEST(SteepestDescent, LaunchRetainsInteriorImagesAndCountsAnExactFaceCrossing)
+{
+    cpu::Context ctx;
+    ctx.units = units::from_style("lj");
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::orthorhombic(8, 9, 10);
+    atv_test::minimize::lock_y(frame);
+    frame.span(kAtom_mass)[0] = 1;
+    frame.span(kAtom_x)[0] = 6;
+    frame.span(kAtom_y)[0] = 7;
+    frame.span(kAtom_z)[0] = 9;
+    frame.span(kAtom_fx)[0] = 1;
+    frame.span(kAtom_image)(0, 0) = -2;
+    SteepestDescent sd(1);
+    sd.build({ctx, frame});
+    sd.launch({ctx, frame, slot_of(Phase::search_direction), 0});
+    EXPECT_EQ(frame.span(kAtom_x)[0], 7);
+    EXPECT_EQ(frame.span(kAtom_y)[0], 7);
+    EXPECT_EQ(frame.span(kAtom_image)(0, 0), -2);
+    sd.launch({ctx, frame, slot_of(Phase::search_direction), 1});
+    EXPECT_EQ(frame.span(kAtom_x)[0], 0);
+    EXPECT_EQ(frame.span(kAtom_image)(0, 0), -1);
+}
