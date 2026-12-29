@@ -410,8 +410,10 @@ std::span<const lebedev::Point> internal::lebedev_grid(int count)
     static constexpr std::span<const Point> grids[] = {grid_6,   grid_38,  grid_50,  grid_86,  grid_110, grid_194,
                                                        grid_266, grid_302, grid_350, grid_434, grid_590, grid_770};
     for (const auto grid : grids)
+    {
         if (std::ssize(grid) == count)
             return grid;
+    }
     throw std::invalid_argument("Unsupported Lebedev point count per shell: " + std::to_string(count));
 }
 

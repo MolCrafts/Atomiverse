@@ -1,2 +1,2 @@
 case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
-scf.uks-tddft-forces,cpu,"C5H7 doublet, 12 atoms, STO-3G LSDA 99x770, state 1",1,AMD EPYC 9655 96-Core Processor,20.1047,PySCF 2.15.1,69.373,3.45,add626e56,2026-12-29
+scf.uks-tddft-forces,cpu,"C5H7 doublet, 12 atoms, STO-3G LSDA 99x770, state 1",1,AMD EPYC 9655 96-Core Processor,20.7841,PySCF 2.15.1,66.4612,3.20,dca1f9b52,2026-12-29
