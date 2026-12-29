@@ -2728,8 +2728,14 @@ print(rigid.body_ids, rigid.com_velocities, rigid.angular_velocities)
 print(rigid.translational_energy, rigid.rotational_energy, rigid.temperature)
 ```
 
-The driver projects starting velocities onto rigid motion. Repeated calls
-on the unchanged frame continue both baths. Body results are sorted by ID.
+Each live MD driver needs its own rigid integrator. You can reuse the
+integrator after the driver releases it. A new trajectory starts both
+thermostat chains from rest and projects site velocities onto rigid motion.
+On the same frame, editing coordinates or the cell between calls to `run`
+refreshes the rigid geometry and projects velocities again. Both chains
+keep their history when the mode counts stay the same.
+
+Body results are sorted by ID.
 Linear bodies have no spin about their axis. The Frame retains the evaluator's
 potential energy and atomic forces, including intrabody interactions unless
 the force model excludes them. The reported stress omits constraint corrections.

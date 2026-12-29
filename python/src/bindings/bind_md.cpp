@@ -318,7 +318,20 @@ class MdHandle
     void set_local_integrator_(Integrator& integrator)
     {
         require_configurable_("set_integrator");
+        if constexpr (std::is_same_v<Integrator, cpu::md::RigidNVT>)
+        {
+            if (rigid_ == &integrator)
+                return;
+            if (attached_rigid_.contains(&integrator))
+                throw std::invalid_argument("RigidNVT already attached to another MD driver");
+        }
         driver_.set_integrator_ref(integrator);
+        if constexpr (std::is_same_v<Integrator, cpu::md::RigidNVT>)
+        {
+            attached_rigid_.insert(&integrator);
+            attached_rigid_.erase(rigid_);
+            rigid_ = &integrator;
+        }
         unmirrored_.push_back(integrator.name());
     }
 
@@ -342,6 +355,8 @@ class MdHandle
 
     ~MdHandle()
     {
+        if (rigid_)
+            attached_rigid_.erase(rigid_);
         for (const auto* spring : springs_)
             attached_springs_.erase(spring);
         if (electrode_solver_)
@@ -674,6 +689,8 @@ class MdHandle
   private:
     // Registration and teardown hold the GIL. keep_alive keeps each
     // borrowed address valid until the owning handle is destroyed.
+    inline static std::set<const cpu::md::RigidNVT*> attached_rigid_;
+    const cpu::md::RigidNVT* rigid_ = nullptr;
     inline static std::set<const cpu::Component*> attached_solvers_;
     const cpu::Component* electrode_solver_ = nullptr;
     python::ElectrodeAttachments<cpu::ElectrodeChargeObserver> charges_;
@@ -914,6 +931,7 @@ void bind_md(nb::module_& m)
         m, "RigidNVT",
         "Fixed-cell rigid dynamics with separate global translation and rotation chains. "
         "Supply positive atoms.body_id values, masses and image flags for split bodies. "
+        "Attach each instance to only one live MD driver. Geometry edits preserve both chains. "
         "Body velocities are in ascending ID order and all outputs use run units.")
         .def(nb::init<double, double, double, int, int, int>(), nb::arg("temperature"), nb::arg("tau"), nb::arg("dt"),
              nb::arg("tchain") = 10, nb::arg("titer") = 1, nb::arg("order") = 3)

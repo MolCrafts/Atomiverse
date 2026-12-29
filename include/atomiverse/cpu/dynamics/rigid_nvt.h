@@ -78,6 +78,7 @@ class RigidNVT final : public Integrator, public TimestepProvider, public Constr
         double mass{};
         Vec3 center, velocity, momentum, omega, inverse;
         std::array<Vec3, 3> axis;
+        [[nodiscard]] int constraints() const { return 3 * (end - begin) - 3 - rank; }
     };
     struct Geometry
     {
@@ -88,7 +89,7 @@ class RigidNVT final : public Integrator, public TimestepProvider, public Constr
     };
     struct Link
     {
-        double rate, acceleration, position;
+        double rate, acceleration;
     };
     enum class Stage
     {
@@ -96,6 +97,7 @@ class RigidNVT final : public Integrator, public TimestepProvider, public Constr
         initial,
         final
     };
+    void refresh_geometry_(const BuildContext& ctx);
     void prepare_(const Context& ctx, const Frame& frame) const;
     void principal_axes_(const Frame& frame) const;
     void chain_(std::vector<Link>& links, double twice_ke, double thermal, int modes) const;

@@ -139,6 +139,51 @@ def test_run_mixed_bodies(steps):
         assert np.linalg.norm(xyz[i] - xyz[j]) == pytest.approx(np.linalg.norm(XYZ[i] - XYZ[j]), abs=1e-10)
 
 
+@pytest.mark.parametrize("edit", ["translation", "cell"])
+def test_run_preserves_baths_across_geometry_refresh(edit):
+    # A translation or a larger empty margin leaves every minimum image unchanged.
+    frame = _frame()
+    rb = atv.md.integrator.RigidNVT(0.8, 0.05, 0.001)
+    md = _driver(rb)
+    md.run(frame, 4)
+    if edit == "translation":
+        atoms = frame["atoms"]
+        atoms.insert("x", np.asarray(atoms["x"]) + 1.0)
+    else:
+        frame.box = molpy.Box.cube(14.0)
+    md.run(frame, 4)
+    pin = PINS[8]
+    assert rb.translational_energy == pytest.approx(pin["kt"], rel=1e-8, abs=0)
+    assert rb.rotational_energy == pytest.approx(pin["kr"], rel=1e-8, abs=0)
+    velocities = np.column_stack([frame["atoms"]["v" + k] for k in "xyz"])
+    np.testing.assert_allclose(velocities, pin["v"], rtol=1e-8, atol=1e-10)
+
+
+def test_set_integrator_borrows_for_one_driver_lifetime():
+    rb = atv.md.integrator.RigidNVT(0.8, 0.05, 0.001)
+    first = _driver(rb)
+    first.run(_frame(), 4)
+    with pytest.raises(ValueError, match="already attached"):
+        _driver(rb)
+    del first
+    second = _driver(rb)
+    second.run(_frame(), 1)
+    assert rb.translational_energy == pytest.approx(PINS[1]["kt"], rel=1e-8, abs=0)
+    assert rb.rotational_energy == pytest.approx(PINS[1]["kr"], rel=1e-8, abs=0)
+
+
+def test_set_integrator_releases_replaced_body_state():
+    rb = atv.md.integrator.RigidNVT(0.8, 0.05, 0.001)
+    first = _driver(rb)
+    first.set_integrator(rb)
+    first.set_integrator(atv.md.integrator.RigidNVT(0.8, 0.05, 0.001))
+    second = _driver(rb)
+    with pytest.raises(ValueError, match="already attached"):
+        first.set_integrator(rb)
+    second.run(_frame(), 1)
+    assert rb.rotational_energy == pytest.approx(PINS[1]["kr"], rel=1e-8, abs=0)
+
+
 def test_run_reordered_chunks_with_subcycles():
     # Same LAMMPS input and release as PINS, tparam 4 2 5, run 80.
     frame = _frame()

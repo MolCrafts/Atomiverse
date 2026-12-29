@@ -2,6 +2,7 @@
 /// @brief Rigid canonical dynamics (Kamberaj et al., JCP 122, 224114, 2005).
 #include "atomiverse/cpu/dynamics/rigid_nvt.h"
 
+#include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/dynamics/internal/masses.h"
 #include "atomiverse/cpu/frame/body_id.h"
@@ -151,7 +152,7 @@ int RigidNVT::n_constraints(const Context& ctx, const Frame& frame) const
     prepare_(ctx, frame);
     int count = 0;
     for (const auto& b : prepared_.bodies)
-        count += 3 * (b.end - b.begin) - 3 - b.rank;
+        count += b.constraints();
     return count;
 }
 
@@ -160,32 +161,34 @@ void RigidNVT::count_constraints_by_type(const Context& ctx, const Frame& frame,
     prepare_(ctx, frame);
     const auto types = frame.span(kAtom_type);
     for (const auto& b : prepared_.bodies)
-        tally_constraints(by_type, types[prepared_.members[b.begin].row], 3 * (b.end - b.begin) - 3 - b.rank);
+        tally_constraints(by_type, types[prepared_.members[b.begin].row], b.constraints());
 }
 
-void RigidNVT::build(const BuildContext& ctx)
+void RigidNVT::refresh_geometry_(const BuildContext& ctx)
 {
     const int removed = n_constraints(ctx.runtime, ctx.frame);
-    if (ctx.runtime.md.n_dof_global != 3 * ctx.frame.nlocal() - 3 - removed)
+    if (ctx.runtime.md.n_dof_global != ATV::md::degrees_of_freedom(ctx.frame.nlocal(), removed))
         throw std::invalid_argument("RigidNVT cannot be combined with additional constraints");
     state_ = std::move(prepared_);
     source_ = nullptr;
     partials_.resize((state_.bodies.size() + kBodiesPerBlock - 1) / kBodiesPerBlock);
+}
+
+void RigidNVT::build(const BuildContext& ctx)
+{
+    refresh_geometry_(ctx);
     for (auto& links : chains_)
-        links.assign(length_, Link{0, -1 / (tau_ * tau_), 0});
+        links.assign(length_, Link{0, -1 / (tau_ * tau_)});
     update_<Stage::project>(ctx);
 }
 
 void RigidNVT::invalidate_inputs(InputChange changes, const BuildContext& ctx)
 {
-    if (has_input_change(changes, InputChange::Geometry) || has_input_change(changes, InputChange::Cell))
-    {
-        build(ctx);
-    }
-    else if (has_input_change(changes, InputChange::Velocity))
-    {
+    const bool geometry = has_input_change(changes, InputChange::Geometry | InputChange::Cell);
+    if (geometry)
+        refresh_geometry_(ctx);
+    if (geometry || has_input_change(changes, InputChange::Velocity))
         update_<Stage::project>(ctx);
-    }
 }
 
 // Hold the two physical kinetic energies fixed for this entire bath advance.
@@ -209,8 +212,6 @@ void RigidNVT::chain_(std::vector<Link>& links, double twice_ke, double thermal,
             links.back().rate += 0.5 * s * links.back().acceleration;
             for (int j = length_ - 2; j >= 0; --j)
                 kick(j);
-            for (auto& link : links)
-                link.position += s * link.rate;
             for (int j = 0; j < length_ - 1; ++j)
             {
                 kick(j);
