@@ -10,10 +10,11 @@ parts, each replaceable on its own::
     residual = problem.run(frame)
 
 ====================  ========================================================
-``set_element``       ``LinearSegment``, ``LinearTriangle``, ``LinearTetrahedron``,
-                      ``QuadraticTetrahedron``, ``LinearHexahedron``,
-                      ``QuadraticHexahedron``
-``set_weak_form``     ``AxialBar``, ``Elasticity``, ``ThinShell``, ``Conduction``
+``set_element``       ``LinearSegment``, ``LinearTriangle``,
+                      ``LinearTetrahedron``, ``QuadraticTetrahedron``,
+                      ``LinearHexahedron``, ``QuadraticHexahedron``
+``set_weak_form``     ``AxialBar``, ``Elasticity``, ``ThinShell``,
+                      ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
 
@@ -42,8 +43,9 @@ Every column of the chosen weak form is required. Any consistent unit system wor
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-The linear tetrahedron and hexahedron are too stiff in bending; use
-``QuadraticTetrahedron`` or ``QuadraticHexahedron`` there.
+For bending use quadratic elements or
+``LinearHexahedron(strain=HexahedronStrain.Enhanced)`` with ``Elasticity``.
+The default ``HexahedronStrain.Standard`` also supports conduction.
 
 CPU only: there is no ``device=`` argument. The names exist on an extension
 built with the ``fem`` module (``ATV_BUILD_FEM=ON``); on one built without it,
@@ -64,6 +66,7 @@ LinearSegment = _cpp.LinearSegment
 LinearTriangle = _cpp.LinearTriangle
 LinearTetrahedron = _cpp.LinearTetrahedron
 QuadraticTetrahedron = _cpp.QuadraticTetrahedron
+HexahedronStrain = _cpp.HexahedronStrain
 LinearHexahedron = _cpp.LinearHexahedron
 QuadraticHexahedron = _cpp.QuadraticHexahedron
 
@@ -83,6 +86,7 @@ __all__ = [
     "Conduction",
     "ConjugateGradient",
     "Elasticity",
+    "HexahedronStrain",
     "LinearHexahedron",
     "LinearSegment",
     "LinearTetrahedron",

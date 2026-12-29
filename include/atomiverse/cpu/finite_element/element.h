@@ -139,14 +139,30 @@ class QuadraticTetrahedron final : public Element
     QuadraticTetrahedron();
 };
 
+/// @brief Strain interpolation for an eight-node hexahedron.
+enum class HexahedronStrain
+{
+    Standard, ///< Trilinear displacements, also suitable for conduction.
+    Enhanced  ///< Nine local strain modes for bending with Elasticity.
+};
+
 /// @brief Eight nodes: around the bottom face, then around the top face (the
 ///        order of VTK). Linear along each edge. The shares of a face are
-///        those of a parallelogram. Too stiff in bending; use
-///        `QuadraticHexahedron` there.
+///        those of a parallelogram. Enhanced strain relieves shear locking
+///        in bending without adding nodes.
 class LinearHexahedron final : public Element
 {
   public:
-    LinearHexahedron();
+    /// @brief Choose the strain interpolation without changing the nodal basis.
+    /// @param strain Standard by default. Enhanced requires Elasticity.
+    explicit LinearHexahedron(HexahedronStrain strain = HexahedronStrain::Standard);
+
+    /// @brief Inspect the strain interpolation.
+    /// @return The formulation chosen at construction.
+    [[nodiscard]] HexahedronStrain strain() const { return strain_; }
+
+  private:
+    HexahedronStrain strain_;
 };
 
 /// @brief Twenty nodes: those of a `LinearHexahedron`, then the edge middles

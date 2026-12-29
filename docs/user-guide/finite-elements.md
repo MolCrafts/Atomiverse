@@ -50,8 +50,45 @@ touching the other two.
 it computes itself. It throws when the residual exceeds the tolerance given to
 `StaticProblem`; the usual cause is a body that is still free to move.
 
-Linear tetrahedra and hexahedra are too stiff in bending. Use quadratic ones
-there.
+### Bending with eight nodes
+
+Standard linear hexahedra can predict too little bending because the
+trilinear displacement field introduces spurious shear. For an eight-node
+mesh, choose enhanced strain with `Elasticity` to reduce this effect.
+
+```python
+import atomiverse as atv
+
+fem = atv.finite_element
+element = fem.LinearHexahedron(strain=fem.HexahedronStrain.Enhanced)
+problem = fem.StaticProblem()
+problem.set_element(element)
+problem.set_weak_form(fem.Elasticity(youngs_modulus=12e9, poisson_ratio=0.0))
+problem.set_linear_solver(fem.BandCholesky())
+```
+
+Use the same mesh, displacements [m] and forces [N] as for the standard
+brick. Read the choice from `element.strain`. The default
+`HexahedronStrain.Standard` also supports conduction. Quadratic elements
+remain an option for bending, especially on tetrahedral meshes.
+
+The enhanced brick integrates eight Gauss points. Three vector modes
+supply the missing changes of slope within each cell. Their gradients
+are proportional to the centered reference coordinates, with the
+center Jacobian determinant divided by the local determinant. This makes
+their volume averages zero even for warped cells, so a uniform stress
+does no work on them. Eliminating the nine amplitudes in each cell
+leaves the same 24 nodal unknowns. The modes change only the stiffness.
+Mass and interpolation at ties still use the trilinear shape functions.
+
+For a rectangular beam under a pure end moment $M$ with Poisson ratio
+zero, the exact tip deflection is $M L^2/(2 E I)$. The
+[cantilever example](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/python/cantilever.py)
+uses a transverse force instead, so its reference includes shear deflection.
+Run `python examples/python/cantilever.py` to compare both brick formulations
+on the same meshes.
+
+### Choosing a solver
 
 `BandCholesky` needs memory in proportion to the bandwidth, so number the nodes
 along the longest side of the body. `ConjugateGradient` needs memory for the
@@ -82,9 +119,6 @@ SI units are named here, but any consistent unit system works.
 The nodes of an element follow the order of `element.nodes()`, which is that of
 VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
-
-[`examples/python/cantilever.py`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/python/cantilever.py)
-builds the meshes, loads them and compares the deflection with beam theory.
 
 ## Stretch and bend a flat shell
 

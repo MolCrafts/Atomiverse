@@ -718,6 +718,41 @@ void bind_scf(nb::module_& m)
             "angstrom for unannotated frames). Returns charges in Frame "
             "order.");
 
+    m.def(
+        "hirshfeld_charge",
+        [](const nb::object& frame,
+           const nb::ndarray<nb::numpy, const double, nb::ndim<3>, nb::c_contig, nb::device::cpu>& rho,
+           const std::array<double, 3>& origin, const std::array<double, 3>& lengths, const std::vector<double>& beta) {
+            auto ref = borrow_molpy_frame(frame);
+            const auto work = ATV::cpu::from_molpy(*ref);
+            std::array<int, 3> dims{};
+            std::size_t count = 1;
+            for (std::size_t d = 0; d < dims.size(); ++d)
+            {
+                const auto extent = rho.shape(d);
+                if (extent == 0 || !std::in_range<int>(extent) || count > std::vector<double>().max_size() / extent)
+                    throw std::invalid_argument("hirshfeld: invalid density dimensions");
+                dims[d] = static_cast<int>(extent);
+                count *= extent;
+            }
+            const ATV::cpu::DensityGrid grid{
+                dims[0],   dims[1],    dims[2],    origin[0],  origin[1],
+                origin[2], lengths[0], lengths[1], lengths[2], {rho.data(), rho.data() + count}};
+            std::vector<double> charges;
+            {
+                nb::gil_scoped_release release;
+                charges = ATV::cpu::hirshfeld_charge(work, grid, beta);
+            }
+            return to_vector_array(charges);
+        },
+        nb::arg("frame"), nb::arg("rho").noconvert(), nb::arg("origin"), nb::arg("lengths"), nb::arg("beta"),
+        "Return Gaussian Hirshfeld charges as a new float64 vector in Frame order and charge units. "
+        "The molpy.Frame needs units_style, x, y, z and atomic_number and stays unchanged. "
+        "rho is a C-contiguous float64 array (nx, ny, nz) of spin-summed density in e/bohr³. "
+        "The nonperiodic grid starts at origin and excludes origin + lengths (both triples in Å). "
+        "Supply a positive finite beta[Z] in bohr⁻² for each species. "
+        "Invalid density, bounds or exponents raise ValueError. Wrong array layout or dtype raises TypeError.");
+
     nb::class_<MethodHandle<RHF>, ATV::cpu::DriverNode> rhf(
         m, "RHF",
         "Restricted Hartree-Fock (RHF): the closed-shell mean-field method. "

@@ -1,5 +1,7 @@
 #include "atomiverse/cpu/finite_element/element.h"
 
+#include "atomiverse/cpu/finite_element/internal/enhanced_strain.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -279,7 +281,7 @@ QuadraticTetrahedron::QuadraticTetrahedron()
 {
 }
 
-LinearHexahedron::LinearHexahedron()
+LinearHexahedron::LinearHexahedron(HexahedronStrain strain)
     : Element({.dimension = 3,
                .order = 1,
                .nodes = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}},
@@ -298,7 +300,8 @@ LinearHexahedron::LinearHexahedron()
                          {{2, 0.25}, {3, 0.25}, {6, 0.25}, {7, 0.25}},
                          {{0, 0.25}, {1, 0.25}, {2, 0.25}, {3, 0.25}},
                          {{4, 0.25}, {5, 0.25}, {6, 0.25}, {7, 0.25}}},
-               .sides = hexahedron_sides()})
+               .sides = hexahedron_sides()}),
+      strain_(strain)
 {
 }
 
@@ -368,6 +371,30 @@ bool integrate(const Element& element, std::span<const Vec3> position,
         visit(gradient, point.weight * measure);
     }
     return true;
+}
+
+bool internal::integrate_enhanced(const LinearHexahedron& element, std::span<const Vec3> position,
+                                  const std::function<void(std::span<const Vec3>, double)>& visit)
+{
+    std::array<Vec3, 8> local;
+    element.gradients({0.5, 0.5, 0.5}, local);
+    const auto center = jacobian(3, position, local);
+    if (!(center.measure > 0) || !std::isfinite(center.measure))
+        return false;
+
+    // Simo & Rifai (1990): freeze the gradient directions at the center.
+    // Dividing by det J at the integration point cancels the volume factor,
+    // so even on a warped cell the modes do no work against constant stress.
+    std::size_t index = 0;
+    return integrate(element, position, [&](std::span<const Vec3> gradient, double volume) {
+        const auto& point = element.points()[index++];
+        const double ratio = center.measure * point.weight / volume;
+        std::array<Vec3, 11> augmented;
+        std::ranges::copy(gradient, augmented.begin());
+        for (int r = 0; r < 3; ++r)
+            augmented[8 + r] = center.dual[r] * ((2 * point.at[r] - 1) * ratio);
+        visit(augmented, volume);
+    });
 }
 
 std::optional<Vec3> locate(const Element& element, std::span<const Vec3> position, const Vec3& point)

@@ -70,11 +70,17 @@ void bind_fem(nb::module_& m)
         "Twenty nodes: those of a LinearHexahedron, then the edge middles "
         "around the bottom, around the top and up the sides.")
         .def(nb::init<>());
+    nb::enum_<fem::HexahedronStrain>(m, "HexahedronStrain", "Strain interpolation for LinearHexahedron.")
+        .value("Standard", fem::HexahedronStrain::Standard)
+        .value("Enhanced", fem::HexahedronStrain::Enhanced);
     nb::class_<fem::LinearHexahedron, fem::Element>(
         m, "LinearHexahedron",
         "Eight nodes: around the bottom face, then around the top face (the "
-        "order of VTK). The shares of a face are those of a parallelogram.")
-        .def(nb::init<>());
+        "order of VTK). The shares of a face are those of a parallelogram. "
+        "Standard is the default. Enhanced reduces bending stiffness from shear locking "
+        "and requires Elasticity (displacements in m, forces in N).")
+        .def(nb::init<fem::HexahedronStrain>(), nb::arg("strain") = fem::HexahedronStrain::Standard)
+        .def_prop_ro("strain", &fem::LinearHexahedron::strain, "Strain interpolation chosen at construction.");
 
     nb::class_<fem::WeakForm>(m, "_WeakForm");
     nb::class_<fem::Elasticity, fem::WeakForm>(m, "Elasticity",
