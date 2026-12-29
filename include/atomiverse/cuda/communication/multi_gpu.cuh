@@ -7,8 +7,9 @@
 ///        Verlet-cadence step loop: partition / gather, the 3-axis cascade
 ///        halo (build_halo) + per-step position forward_comm and force
 ///        reverse_comm, atom migration across subdomains, the per-subdomain
-///        cluster neighbor-list force path, and velocity-Verlet NVE — all
-///        without MPI (ghost/migration traffic is cudaMemcpyPeerAsync).
+///        cluster neighbor-list and bonded force path, and velocity-Verlet
+///        NVE — all without MPI (ghost/migration traffic is
+///        cudaMemcpyPeerAsync).
 ///
 /// **Device-decided counts.** A subdomain's owned and ghost counts live on
 /// its device (`cuda::Frame::row_counts`); migration and the halo change them
@@ -18,7 +19,7 @@
 /// setup-sized reserve of rows (a header word carries the live count), so the
 /// host issues the same work whatever the device decided. A reserve that a
 /// transfer outgrows raises `ForceFault::kDomainReserve` and freezes the run.
-/// The step loops therefore never synchronize the host with a device (iron
+/// The step loop therefore never synchronizes the host with a device (iron
 /// law 10): cross-device order is carried by events on the copies. Only
 /// setup (`partition`, `setup_force_engine`, `setup_bonded`,
 /// `enable_special_bonds`, the first `build_halo` of a wider cutoff) and the
@@ -214,8 +215,8 @@ class MultiGpu
     /// special-bonds excluded) + bonded (owned+ghost) + kspace, then one
     /// `reverse_comm`. Requires a prior `reneighbor`.
     /// @param read_energy  If true, wait for the devices and sum their
-    ///        energies into bonded_energy() (tests, thermo). The step loops
-    ///        pass false.
+    ///        energies into bonded_energy() (tests, thermo). The step loop
+    ///        passes false.
     void compute_forces(bool read_energy = true);
 
     /// Merge all subdomains' owned atoms back into one cpu::Frame (positions /
@@ -224,18 +225,13 @@ class MultiGpu
 
     /// Compute LJ 12-6 forces on each subdomain's OWNED atoms from its
     /// owned+ghost set (brute force, global-box min-image). Run after
-    /// `build_halo`. Halo correctness oracle for tests — production force is
-    /// `compute_lj_nlist`. Asynchronous.
+    /// `build_halo`. Halo correctness oracle for tests — the production
+    /// force path is `compute_forces`. Asynchronous.
     void compute_lj_bruteforce(double cutoff, double epsilon, double sigma);
 
     /// Gather owned-atom forces back to global tag order (like gather() but
     /// for fx/fy/fz). `out` sized to the global atom count. Waits.
     void gather_forces(cpu::Frame& out) const;
-
-    /// Run `steps` of velocity-Verlet NVE across the GPUs (brute-force LJ):
-    /// each step rebuilds the halo, recomputes forces (owned, from
-    /// owned+ghost), and integrates owned atoms. No migration.
-    void run_nve(int steps, double dt, double cutoff, double epsilon, double sigma);
 
     // ── Cluster neighbor-list force path (production) ──────────────────────
 
@@ -275,12 +271,6 @@ class MultiGpu
     /// Assumes the halo/forward_comm for this step already ran. Asynchronous.
     void compute_lj_nlist();
 
-    /// Velocity-Verlet NVE using the cluster neighbor-list force path.
-    /// `reneigh_every` steps between full migrate + halo + neighbor rebuilds;
-    /// positions are forward-communicated on the intervening steps.
-    void run_nve_nlist(int steps, double dt, double cutoff, double epsilon, double sigma,
-                       std::optional<double> skin = std::nullopt, int reneigh_every = 10);
-
     /// Velocity-Verlet NVE using the combined pair + bonded force path
     /// (compute_forces). Requires setup_force_engine
     /// + setup_bonded (and, for a physical PE run, enable_special_bonds)
@@ -289,7 +279,7 @@ class MultiGpu
     /// forward-communicate ghost positions.
     void run_nve_pe(int steps, double dt, int reneigh_every = 10);
 
-    /// @brief Select what `run_nve_nlist` / `run_nve_pe` record into
+    /// @brief Select what `run_nve_pe` records into
     ///        `profile()`, and clear its samples (sites stay).
     ///
     /// At `components` and above every phase of the step loop
@@ -314,13 +304,10 @@ class MultiGpu
     /// The profiled phases of the step loops and of `reneighbor`.
     enum class Phase : std::uint8_t
     {
-        vv_first,
         integrate_first,
         reneighbor,
         forward_comm,
-        force,
         compute_forces,
-        vv_second,
         integrate_final,
         migrate,
         cell_sort,

@@ -1065,7 +1065,7 @@ TEST(MultiGpu, EnableProfilingRegistersPhaseSitesPerDevice)
     for (std::size_t i = 0; i < profile.size(); ++i)
     {
         const std::string path = profile.key(static_cast<SiteId>(i)).path();
-        force |= path == "multi_gpu/step/force@gpu0";
+        force |= path == "multi_gpu/step/compute_forces@gpu0";
         migrate |= path == "multi_gpu/reneighbor/migrate@gpu0";
     }
     EXPECT_TRUE(force);

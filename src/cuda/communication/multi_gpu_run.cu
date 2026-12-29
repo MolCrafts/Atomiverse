@@ -49,19 +49,11 @@ struct PhaseInfo
 };
 
 constexpr PhaseInfo kPhaseInfo[] = {
-    {"step", "vv_first", ProfileCategory::modify},
-    {"step", "integrate_first", ProfileCategory::modify},
-    {"step", "reneighbor", ProfileCategory::neigh},
-    {"step", "forward_comm", ProfileCategory::comm},
-    {"step", "force", ProfileCategory::pair},
-    {"step", "compute_forces", ProfileCategory::pair},
-    {"step", "vv_second", ProfileCategory::modify},
-    {"step", "integrate_final", ProfileCategory::modify},
-    {"reneighbor", "migrate", ProfileCategory::comm},
-    {"reneighbor", "cell_sort", ProfileCategory::neigh},
-    {"reneighbor", "build_halo", ProfileCategory::comm},
-    {"reneighbor", "rebuild_bonded", ProfileCategory::bond},
-    {"reneighbor", "nlist", ProfileCategory::neigh},
+    {"step", "integrate_first", ProfileCategory::modify},    {"step", "reneighbor", ProfileCategory::neigh},
+    {"step", "forward_comm", ProfileCategory::comm},         {"step", "compute_forces", ProfileCategory::pair},
+    {"step", "integrate_final", ProfileCategory::modify},    {"reneighbor", "migrate", ProfileCategory::comm},
+    {"reneighbor", "cell_sort", ProfileCategory::neigh},     {"reneighbor", "build_halo", ProfileCategory::comm},
+    {"reneighbor", "rebuild_bonded", ProfileCategory::bond}, {"reneighbor", "nlist", ProfileCategory::neigh},
 };
 
 /// NVTX message of each phase ("multi_gpu/<group>/<name>"), registered once.
@@ -204,7 +196,7 @@ void MultiGpu::retrieve_run_(double seconds, BigInt steps)
 }
 namespace
 {
-// ── Brute-force LJ and velocity Verlet ──────────────────────────────────────
+// ── Brute-force LJ ──────────────────────────────────────────────────────────
 
 // Orthorhombic periodic cell of edge lengths L [Angstrom] (geometry precision).
 cuda::Box make_ortho_box(const double L[3])
@@ -262,55 +254,9 @@ __global__ void lj_bf_kernel(const pos_t* __restrict__ x, const pos_t* __restric
     store_force(fz, i, fzi, fault);
 }
 
-// Velocity-Verlet first half: v += 0.5*dt*(f/m); x += dt*v (owned only).
-// Integration in mixed_t: positions reconstructed from primary + correction
-// and split again, forces decoded from fixed point; a faulted force is never
-// consumed (the first refusing launch stamps step and tag).
-__global__ void vv_first(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z, pos_t* __restrict__ xc,
-                         pos_t* __restrict__ yc, pos_t* __restrict__ zc, mixed_t* __restrict__ vx,
-                         mixed_t* __restrict__ vy, mixed_t* __restrict__ vz, const fixed_t* __restrict__ fx,
-                         const fixed_t* __restrict__ fy, const fixed_t* __restrict__ fz,
-                         const mixed_t* __restrict__ mass, ForceFault* fault, const std::int64_t* __restrict__ tag,
-                         long long step, const int* c, int rows, mixed_t dt, mixed_t ftm2v)
-{
-    if (!forces_consumable(fault, tag, step))
-        return;
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= rows || i >= c[kOwned])
-        return;
-    mixed_t inv_m = static_cast<mixed_t>(1) / mass[i];
-    mixed_t h = static_cast<mixed_t>(0.5) * dt * ftm2v * inv_m;
-    const mixed_t ux = vx[i] + h * decode_force<mixed_t>(fx[i]);
-    const mixed_t uy = vy[i] + h * decode_force<mixed_t>(fy[i]);
-    const mixed_t uz = vz[i] + h * decode_force<mixed_t>(fz[i]);
-    vx[i] = ux;
-    vy[i] = uy;
-    vz[i] = uz;
-    store_position(x, xc, i, load_position(x, xc, i) + dt * ux);
-    store_position(y, yc, i, load_position(y, yc, i) + dt * uy);
-    store_position(z, zc, i, load_position(z, zc, i) + dt * uz);
-}
-// Velocity-Verlet second half: v += 0.5*dt*(f/m) (owned only).
-__global__ void vv_second(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mixed_t* __restrict__ vz,
-                          const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
-                          const fixed_t* __restrict__ fz, const mixed_t* __restrict__ mass, ForceFault* fault,
-                          const std::int64_t* __restrict__ tag, long long step, const int* c, int rows, mixed_t dt,
-                          mixed_t ftm2v)
-{
-    if (!forces_consumable(fault, tag, step))
-        return;
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= rows || i >= c[kOwned])
-        return;
-    mixed_t h = static_cast<mixed_t>(0.5) * dt * ftm2v / mass[i];
-    vx[i] += h * decode_force<mixed_t>(fx[i]);
-    vy[i] += h * decode_force<mixed_t>(fy[i]);
-    vz[i] += h * decode_force<mixed_t>(fz[i]);
-}
-
 } // namespace
 
-// ── Brute-force LJ oracle and NVE ───────────────────────────────────────────
+// ── Brute-force LJ oracle ───────────────────────────────────────────────────
 
 void MultiGpu::compute_lj_bruteforce(double cutoff, double epsilon, double sigma)
 {
@@ -328,44 +274,6 @@ void MultiGpu::compute_lj_bruteforce(double cutoff, double epsilon, double sigma
             sig_sq, cut_sq, min_sq);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-}
-
-void MultiGpu::run_nve(int steps, double dt, double cutoff, double epsilon, double sigma)
-{
-    build_halo(cutoff);
-    compute_lj_bruteforce(cutoff, epsilon, sigma);
-    const auto dtr = static_cast<mixed_t>(dt);
-    const auto ftm2v = static_cast<mixed_t>(units_.velocity_impulse.scale());
-    const auto t0 = std::chrono::steady_clock::now();
-    {
-        const nvtx::Range range(run_message(false), ProfileCategory::other);
-        for (int step = 0; step < steps; ++step)
-        {
-            for (int s = 0; s < count(); ++s)
-            {
-                auto& F = frames_[s];
-                dm_.set_device(s);
-                auto& a = F.atoms;
-                vv_first<<<blocks_for(F.n_local_), kBlock, 0, stream_(s)>>>(
-                    a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass,
-                    F.force_fault, a.tag, step, counts_[s], F.n_local_, dtr, ftm2v);
-                ATV_CUDA_CHECK(cudaGetLastError());
-            }
-            build_halo(cutoff);
-            compute_lj_bruteforce(cutoff, epsilon, sigma);
-            for (int s = 0; s < count(); ++s)
-            {
-                auto& F = frames_[s];
-                dm_.set_device(s);
-                auto& a = F.atoms;
-                vv_second<<<blocks_for(F.n_local_), kBlock, 0, stream_(s)>>>(a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass,
-                                                                             F.force_fault, a.tag, step, counts_[s],
-                                                                             F.n_local_, dtr, ftm2v);
-                ATV_CUDA_CHECK(cudaGetLastError());
-            }
-        }
-    }
-    retrieve_run_(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), steps);
 }
 
 // ── Cluster neighbor-list force path ──────────────────────────────────────
@@ -459,7 +367,7 @@ void MultiGpu::setup_force_engine(double cutoff, double epsilon, double sigma, s
     pair_.resize(N);
     kspace_.resize(N); // optional reciprocal-space family (set_kspace fills it)
     // Default pair factory: LJ with the per-step vflag gated off (the NVE
-    // loops never consume the pair virial).
+    // loop never consumes the pair virial).
     auto default_pair = [epsilon, sigma, cutoff]() -> std::unique_ptr<cuda::Pair> {
         auto p = std::make_unique<cuda::PairLJCut>(epsilon, sigma, cutoff);
         p->set_compute_stress(false);
@@ -651,66 +559,6 @@ void MultiGpu::compute_lj_nlist()
         nlist_[s]->launch(lc); // republish the pair list
         pair_[s]->launch(lc);
     }
-}
-
-void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff, double epsilon, double sigma,
-                             std::optional<double> skin, int reneigh_every)
-{
-    setup_force_engine(cutoff, epsilon, sigma, skin);
-    reneighbor();
-    compute_lj_nlist();
-    const auto dtr = static_cast<mixed_t>(dt);
-    reneigh_every = std::max(reneigh_every, 1);
-    auto timed = [&](Phase phase, auto&& fn) {
-        const PhaseScope scope(*this, phase);
-        fn();
-    };
-    const auto t0 = std::chrono::steady_clock::now();
-    open_profiled_run_();
-    {
-        const nvtx::Range range(run_message(false), ProfileCategory::other);
-        for (int step = 0; step < steps; ++step)
-        {
-            harvest_ready_(step);
-            // Integrate on the device stream (the force kernels' stream:
-            // forces are stream-ordered into the half-kick, no host wait).
-            timed(Phase::vv_first, [&] {
-                for (int s = 0; s < count(); ++s)
-                {
-                    auto& F = frames_[s];
-                    dm_.set_device(s);
-                    auto& a = F.atoms;
-                    vv_first<<<blocks_for(F.n_local_), kBlock, 0, stream_(s)>>>(
-                        a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass,
-                        F.force_fault, a.tag, step, counts_[s], F.n_local_, dtr,
-                        static_cast<mixed_t>(ctx_[s].units.velocity_impulse.scale()));
-                    ATV_CUDA_CHECK(cudaGetLastError());
-                }
-            });
-            if ((step + 1) % reneigh_every == 0)
-            {
-                timed(Phase::reneighbor, [&] { reneighbor(); });
-            }
-            else
-            {
-                timed(Phase::forward_comm, [&] { forward_comm(); });
-            }
-            timed(Phase::force, [&] { compute_lj_nlist(); });
-            timed(Phase::vv_second, [&] {
-                for (int s = 0; s < count(); ++s)
-                {
-                    auto& F = frames_[s];
-                    dm_.set_device(s);
-                    auto& a = F.atoms;
-                    vv_second<<<blocks_for(F.n_local_), kBlock, 0, stream_(s)>>>(
-                        a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, F.force_fault, a.tag, step, counts_[s], F.n_local_,
-                        dtr, static_cast<mixed_t>(ctx_[s].units.velocity_impulse.scale()));
-                    ATV_CUDA_CHECK(cudaGetLastError());
-                }
-            });
-        }
-    }
-    retrieve_run_(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), steps);
 }
 
 void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every)

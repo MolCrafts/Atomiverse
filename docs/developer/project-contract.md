@@ -821,7 +821,7 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   each iteration and L-BFGS waits for each Armijo verdict before replaying
   forces.
 - **CUDA multi-GPU** has no Runtime/DomainRuntime: `cuda::MultiGpu`
-  (partition/halo/`run_nve*`) is a second MD stack outside the Plan.
+  (partition/halo/`run_nve_pe`) is a second MD stack outside the Plan.
 - **Nested electronic methods:** electronic propagators (CPMD, second-gen CP,
   XL-BOMD) on GPW run only through `GPWEvaluator`, which also duplicates the
   BO write-back of a mounted `GpwDft`; QM/MM drives its engine on a private
