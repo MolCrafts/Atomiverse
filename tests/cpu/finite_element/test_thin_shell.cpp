@@ -103,6 +103,17 @@ TEST(ThinShell, AddAnnihilatesSixRigidMotions)
     }
 }
 
+TEST(ThinShell, AddPreservesTransverseTranslationExactly)
+{
+    // Constant w has zero curvature. Every transverse force is the sum
+    // of the three corresponding stiffness entries, also on a fine mesh.
+    Matrix k{};
+    const std::array<Vec3, 3> gradient{{{-32, 0, 0}, {32, -32, 0}, {0, 32, 0}}};
+    ThinShell(11250, 0.25, 0.02).add(gradient, 1.0 / 2048, k);
+    for (int row : {2, 7, 12})
+        EXPECT_EQ(k[15 * row + 2] + k[15 * row + 7] + k[15 * row + 12], 0);
+}
+
 TEST(ThinShell, AddBalancesUniformResultantsOnSquare)
 {
     // Two triangles along the diagonal (1,0) to (0,1). With eps_xx = kappa_xx = 1,

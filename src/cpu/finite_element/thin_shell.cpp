@@ -56,27 +56,35 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
     const double bending = membrane * thickness_ * thickness_ / 12;
     // Sum the equal-weight samples before scaling so cancelling terms share
     // one rounding of the material factor and each matrix entry is added once.
-    const auto accumulate = [&]<std::size_t N>(const auto& samples, const std::array<int, N>& rows, double stiffness) {
+    const auto integrate_block = [&]<std::size_t N, std::size_t P>(const std::array<std::array<Vec3, N>, P>& samples,
+                                                                   double stiffness) {
+        std::array<std::array<double, N>, N> block{};
         for (std::size_t i = 0; i < N; ++i)
         {
-            std::array<double, N> row{};
             for (const auto& columns : samples)
             {
                 const Vec3& b = columns[i];
                 const Vec3 stress(b.x() + nu * b.y(), b.y() + nu * b.x(), (1 - nu) * b.z() / 2);
                 for (std::size_t j = 0; j <= i; ++j)
-                    row[j] += stress.dot(columns[j]);
+                    block[i][j] += stress.dot(columns[j]);
             }
             for (std::size_t j = 0; j <= i; ++j)
+                block[i][j] = area * stiffness * (block[i][j] / P);
+        }
+        return block;
+    };
+    const auto accumulate = [&](const auto& block, const auto& rows) {
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            for (std::size_t j = 0; j <= i; ++j)
             {
-                const double entry = area * stiffness * (row[j] / samples.size());
-                matrix[rows[i] * kSize + rows[j]] += entry;
+                matrix[rows[i] * kSize + rows[j]] += block[i][j];
                 if (i != j)
-                    matrix[rows[j] * kSize + rows[i]] += entry;
+                    matrix[rows[j] * kSize + rows[i]] += block[i][j];
             }
         }
     };
-    accumulate(std::array<decltype(strain), 1>{strain}, std::array{0, 1, 5, 6, 10, 11}, membrane);
+    accumulate(integrate_block(std::array<decltype(strain), 1>{strain}, membrane), std::array{0, 1, 5, 6, 10, 11});
 
     // Discrete Kirchhoff triangle (Batoz, Bathe & Ho, 1980, doi:10.1002/nme.1620151205).
     // Add 6 Li Lj e/|e|² times r = wj - wi - (βi + βj)·e/2 to the linear slope.
@@ -110,7 +118,35 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
             }
         }
     }
-    accumulate(midpoints, std::array{2, 3, 4, 7, 8, 9, 12, 13, 14}, bending);
+    auto block = integrate_block(midpoints, bending);
+    // A uniform transverse shift does no work, so Kww has zero row sums.
+    // Independent rounding leaves small spurious forces that grow as the
+    // mesh is refined (Kww scales as D / length²). Round the three edge
+    // coefficients to a common binary spacing at the sum of absolute entries.
+    // Then Kii = -sum(Kij, j != i) is exact, with at most one spacing of
+    // rounding error from the two edges. Only the lower triangle is stored.
+    double scale = 0;
+    for (std::size_t i = 0; i < block.size(); i += 3)
+    {
+        scale += block[i][i];
+        for (std::size_t j = 0; j < i; j += 3)
+            scale += 2 * std::abs(block[i][j]);
+    }
+    if (scale > 0 && std::isfinite(scale))
+    {
+        const double spacing = scale - std::nextafter(scale, 0.0);
+        for (std::size_t i = 0; i < block.size(); i += 3)
+        {
+            block[i][i] = 0;
+            for (std::size_t j = 0; j < i; j += 3)
+            {
+                block[i][j] = spacing * std::round(block[i][j] / spacing);
+                block[i][i] -= block[i][j];
+                block[j][j] -= block[i][j];
+            }
+        }
+    }
+    accumulate(block, std::array{2, 3, 4, 7, 8, 9, 12, 13, 14});
 }
 
 } // namespace ATV::cpu::fem
