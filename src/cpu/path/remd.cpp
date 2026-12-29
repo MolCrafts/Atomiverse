@@ -1,6 +1,7 @@
 /// @file src/cpu/path/remd.cpp
 #include "atomiverse/cpu/path/remd.h"
 
+#include "atomiverse/cpu/path/internal/hremd_exchange.h"
 #include "atomiverse/cpu/path/internal/remd_exchange.h"
 #include <algorithm>
 #include <cmath>
@@ -67,6 +68,8 @@ void Remd::set_thermostat_tau(double tau)
 
 void Remd::set_program_builder(ProgramBuilder builder, void* user)
 {
+    if (built_)
+        throw std::logic_error("Remd: set the program builder before the first run");
     builder_ = builder;
     builder_user_ = user;
 }
@@ -86,6 +89,8 @@ void Remd::ensure_built_(cpu::Frame& frame)
             throw std::invalid_argument("Remd: supply finite positive atoms.mass for every atom");
     }
 
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    initial_tags_.assign(tags.data(), tags.data() + frame.nlocal());
     band_ = std::make_unique<ReplicaSet>(frame, *expansion_);
     const int n = band_->size();
     programs_.clear();
@@ -158,6 +163,14 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj)
     auto xj = right.span(kAtom_x);
     auto yj = right.span(kAtom_y);
     auto zj = right.span(kAtom_z);
+    auto fxi = left.span(kAtom_fx);
+    auto fyi = left.span(kAtom_fy);
+    auto fzi = left.span(kAtom_fz);
+    auto fxj = right.span(kAtom_fx);
+    auto fyj = right.span(kAtom_fy);
+    auto fzj = right.span(kAtom_fz);
+    auto images_i = left.span(kAtom_image);
+    auto images_j = right.span(kAtom_image);
     auto vxi = left.span(kAtom_vx);
     auto vyi = left.span(kAtom_vy);
     auto vzi = left.span(kAtom_vz);
@@ -177,6 +190,12 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj)
         std::swap(xi[i], xj[j]);
         std::swap(yi[i], yj[j]);
         std::swap(zi[i], zj[j]);
+        // The common Hamiltonian makes the physical force travel with the coordinates.
+        std::swap(fxi[i], fxj[j]);
+        std::swap(fyi[i], fyj[j]);
+        std::swap(fzi[i], fzj[j]);
+        for (int axis = 0; axis < 3; ++axis)
+            std::swap(images_i(i, axis), images_j(j, axis));
         std::swap(vxi[i], vxj[j]);
         std::swap(vyi[i], vyj[j]);
         std::swap(vzi[i], vzj[j]);
@@ -207,34 +226,59 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj)
 
 void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion, Frame& out)
 {
-    auto& cold = band.frame(0);
-    const auto* const tags = std::as_const(out).span(kAtom_tag).data();
-    const int n = out.nlocal();
-    if (cold.nlocal() != n || (!std::equal(tags, tags + n, std::as_const(cold).span(kAtom_tag).data()) &&
-                               !cold.restore_import_order(tags, n)))
-        throw std::runtime_error("Remd: cold replica tags differ from input");
-    band.collapse_into(out, expansion);
+    const auto ordered = ordered_output(band, out);
+    if (ordered.empty())
+    {
+        band.collapse_into(out, expansion);
+    }
+    else
+    {
+        expansion.collapse(ordered, out);
+    }
 }
 } // namespace internal
 
-void Remd::exchange_round_(bool even_edges)
+void Remd::exchange_round_()
 {
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     internal::exchange_round(
-        *band_, units_.boltzmann_constant(), even_edges, [&](int) { return u01(exchange_rng_); }, attempts_, accepts_);
+        *band_, units_.boltzmann_constant(), even_edges_, [&](int) { return u01(exchange_rng_); }, attempts_, accepts_);
+    even_edges_ = !even_edges_;
 }
 
 void Remd::run(cpu::Frame& frame, BigInt n_exchanges)
 {
     if (n_exchanges < 1)
         throw std::invalid_argument("Remd::run: n_exchanges must be ≥ 1");
+    if (built_)
+    {
+        if (!completed_)
+            throw std::logic_error("Remd: cannot continue a failed propagation");
+        internal::ordered_output(*band_, frame);
+    }
     ensure_built_(frame);
+    completed_ = false;
     for (BigInt r = 0; r < n_exchanges; ++r)
     {
         propagate_();
-        exchange_round_(/*even_edges=*/(r % 2 == 0));
+        exchange_round_();
     }
     internal::collapse_cold(*band_, *expansion_, frame);
+    completed_ = true;
+}
+
+Frame Remd::slot_frame(int index) const
+{
+    if (!completed_)
+        throw std::logic_error("Remd: run successfully before reading a slot");
+    if (index < 0 || index >= band_->size())
+        throw std::out_of_range("Remd: slot index outside ladder");
+    auto copy = band_->frame(index);
+    if (copy.nlocal() != static_cast<int>(initial_tags_.size()) ||
+        (!std::equal(initial_tags_.begin(), initial_tags_.end(), std::as_const(copy).span(kAtom_tag).data()) &&
+         !copy.restore_import_order(initial_tags_.data(), copy.nlocal())))
+        throw std::runtime_error("Remd: slot tags differ from input");
+    return copy;
 }
 
 } // namespace ATV::cpu::path

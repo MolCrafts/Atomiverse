@@ -272,6 +272,10 @@ inline constexpr MetaKey<std::int64_t> kNextTag{"next_tag", false};
 
 inline constexpr MetaKey<std::int64_t> kStep{"step", true};
 inline constexpr MetaKey<double> kEnergy{"energy", true};
+/// @brief Selected Ewald interaction [run energy], independent of system totals.
+inline constexpr MetaKey<double> kEwaldGroupEnergy{"ewald_group_energy", true};
+/// @brief Force on group A due to group B [run force], x, y, z.
+inline constexpr MetaKey<MetaF64x3> kEwaldGroupForce{"ewald_group_force", true};
 /// Molecular dipole moment [run charge × length], written by cpu::MultipoleObserver.
 inline constexpr MetaKey<MetaF64x3> kDipole{"dipole", true};
 /// Traceless Buckingham quadrupole [run charge × length²], packed xx,xy,xz,yy,yz,zz.
@@ -287,6 +291,10 @@ inline constexpr MetaKey<MetaF64x3> kScfDipole{"scf_dipole", true};
 /// transform. Same publication rules as kScfDipole; const run writes neither.
 inline constexpr MetaKey<MetaF64x9> kScfQuadrupoleRaw{"scf_quadrupole_raw", true};
 inline constexpr MetaKey<double> kEnergyPair{"energy_pair", true};
+/// @brief Point-site pair energies in run energy units, ordered LJ, q-q, q-μ and μ-μ.
+inline constexpr std::array kPointEnergies = {
+    MetaKey<double>{"energy_point_lj", true}, MetaKey<double>{"energy_point_qq", true},
+    MetaKey<double>{"energy_point_qmu", true}, MetaKey<double>{"energy_point_mumu", true}};
 inline constexpr MetaKey<double> kEnergyBond{"energy_bond", true};
 inline constexpr MetaKey<double> kEnergyAngle{"energy_angle", true};
 inline constexpr MetaKey<double> kEnergyDihedral{"energy_dihedral", true};
@@ -307,11 +315,11 @@ inline constexpr MetaKey<double> kEnergyElectronic{"energy_electronic", true};
 inline constexpr MetaKey<double> kKinetic{"kinetic", true};
 inline constexpr MetaKey<double> kConserved{"conserved", true};
 /// @brief Accumulated heat-bath energy of velocity rescaling,
-///        \(\tilde H = -\sum \Delta K\) [run energy units]. Each `TempRescale` or `FixCSVR`
-///        instance adds its own transfer, so several group thermostats share
-///        one bookkeeping term and
-///        `kConserved = kEnergy + K + kThermostatEnergy`. Persistent across
-///        steps and runs of one Frame.
+///        \(\tilde H = -\sum \Delta K\) [run energy units]. Each `Berendsen`, `TempRescale` or `FixCSVR`
+///        instance adds its own transfer to this shared term across steps
+///        and runs of one Frame. With velocity Verlet,
+///        `kConserved = kEnergy + kKinetic + kThermostatEnergy`. In NPH mode
+///        the integrator publishes its extended Hamiltonian separately in `kConserved`.
 inline constexpr MetaKey<double> kThermostatEnergy{"thermostat_energy", true};
 /// Fictitious CP electronic kinetic energy \(T_e\) [eV] (CPMD evaluators;
 /// adiabaticity monitor).
@@ -320,7 +328,7 @@ inline constexpr MetaKey<double> kEnergyElectronKinetic{"energy_electron_kinetic
 inline constexpr MetaKey<double> kEnergyElectronThermostat{"energy_electron_thermostat", true};
 /// @brief Configurational stress: the **extensive Voigt virial**
 ///        \(W_{ab}=\sum_{i<j} r_{ij,a}F_{ij,b}\), Voigt order
-///        (xx, yy, zz, xy, xz, yz), in **eV**, **compression-positive**,
+///        (xx, yy, zz, xy, xz, yz), in **run energy units**, **compression-positive**,
 ///        **excluding** the kinetic term (that is `kStressKinetic`).
 ///
 /// Extensive, because every evaluator `+=`-accumulates onto this one key and the driver sums the
@@ -335,7 +343,10 @@ inline constexpr MetaKey<double> kEnergyElectronThermostat{"energy_electron_ther
 /// - Every consumer divides by \(V\) to obtain a pressure: `IsotropicCellRelax`
 ///   and `JointIsotropicRelax` use \(\mathrm{tr}(W)/(3V)\),
 ///   `AnisotropicCellRelax` and `TriclinicCellRelax` use \(W_{ab}/V\), and
-///   `StressConverged` judges \(W_{dd}/V\) against a target in eV/Å³.
+///   `StressConverged` compares selected components after conversion to
+///   run pressure units. Shear virials appear once, with no factor of two.
+///   Applied pressures affect the strain step and verdict only. The Frame
+///   retains the internal potential energy and unshifted virial.
 ///
 /// Sign and factor follow Nielsen & Martin, Phys. Rev. B **32**, 3780 (1985),
 /// Eqs. (5)–(6) (\(\sigma_{\alpha\beta}=T_{\alpha\beta}/\Omega\)); the DFT

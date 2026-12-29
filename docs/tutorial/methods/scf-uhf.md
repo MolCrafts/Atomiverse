@@ -16,6 +16,80 @@ The reference values come from PySCF **2.14.0** (`scf.addons.mom_occ_` for MOM /
 IMOM); see [External References](../appendix-pyscf-oracle.md). Atomiverse needs a
 CPU build with `-DATV_BUILD_HF=ON`.
 
+## Static dipole polarizability
+
+At fixed nuclei, \(\alpha_{pq}\) measures how dipole component \(p\)
+changes under a weak static field along \(q\). This example uses the water
+radical cation in a doublet state.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([16.0, 1.0, 1.0]))
+xyz = np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]])
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+uhf = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=300)
+uhf.set_init_guess("minao")
+uhf.set_convergence(1e-11, 1e-8)
+alpha = uhf.polarizability(frame)
+print(alpha[1, 1])  # about 4.15379 atomic units
+```
+
+Python runs the reference SCF once and returns an independent \(3\times3\)
+array in atomic units. On success it writes the zero-field energy in Frame
+units and preserves the forces. In C++ call `uhf.calc_energy(frame)` first,
+then `ATV::cpu::scf::Polarizability{uhf}.run()` to reuse that determinant.
+After changing the Hamiltonian or occupation rule, converge UHF again
+before calling `run()`. This includes switching off X2C, returning to exact
+integrals after density fitting, and clearing a MOM reference.
+
+Use a stable real collinear Aufbau determinant with integer occupations,
+positive orbital gaps and at least one occupied–virtual pair across the two
+spins. The calculation requires an all-electron nonrelativistic molecule in
+field-free vacuum with exact Coulomb and exchange. Fitted integrals,
+embedding, solvent, occupation locking and propagated orbitals are unsupported.
+A failed SCF, nonpositive search curvature or excessive response residual
+raises an exception. For diffuse bases, try `uhf.set_diis(12, 1)` before
+the call if the SCF stalls.
+
+### Field equations
+
+The position operator \(r_q\) is measured from the center of nuclear charge.
+With \(h(F)=h_0+\sum_q F_q r_q\), the overlap stays fixed. Rotating the
+occupied and virtual orbitals separately diagonalizes each spin's physical
+Fock blocks while preserving its density. Define
+\(B_{\sigma q}=C_{v\sigma}^{T} r_q C_{o\sigma}\) and
+\(D_{\sigma ai}=\epsilon_{\sigma a}-\epsilon_{\sigma i}\).
+For trial amplitudes \(X\), form \(W_\sigma=C_{v\sigma}X_\sigma C_{o\sigma}^T\)
+and \(P'_\sigma=W_\sigma+W_\sigma^T\). The coupled equations are
+
+\[
+H(X)_\sigma=D_\sigma\odot X_\sigma+
+ C_{v\sigma}^T\left(J[P'_\alpha+P'_\beta]-K[P'_\sigma]\right)C_{o\sigma},
+\qquad H(U_q)=-B_q .
+\]
+
+Only Coulomb couples the spins. Gap-preconditioned conjugate gradients use
+the AO contractions directly. The nuclear dipole is field independent, so
+\(\alpha_{pq}=-2\sum_{\sigma ai}B_{\sigma p,ai} U_{\sigma q,ai}\).
+The two density terms supply the factor of two. Each gap-scaled residual
+norm must be at most \(10^{-10}\), and the raw tensor must agree with its
+transpose to \(10^{-8}\) a.u. per element.
+
+See J. A. Pople et al., *Int. J. Quantum Chem. Symp.* **13**, 225 (1979),
+and Helgaker, Jørgensen and Olsen, *Molecular Electronic-Structure Theory*,
+chapter 10.
+
 ## References
 
 - A. T. B. Gilbert, N. A. Besley, P. M. W. Gill, *J. Phys. Chem. A* **112**,

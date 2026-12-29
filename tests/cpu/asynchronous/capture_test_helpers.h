@@ -85,6 +85,9 @@ inline State state_after(int steps)
     cpu::Frame frame = make_frame();
     cpu::md::MD sim;
     mount_lj(sim);
+    // Only the state is compared. A profile table per reference run can
+    // block on CTest's output pipe while it drains other tests.
+    sim.enable_profiling(ProfileLevel::off);
     sim.build();
     sim.run(frame, steps);
     State s;

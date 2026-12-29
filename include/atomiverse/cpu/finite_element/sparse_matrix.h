@@ -7,8 +7,16 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
+namespace ATV::cpu
+{
+class Frame;
+}
+
 namespace ATV::cpu::fem
 {
+
+class Element;
+class WeakForm;
 
 /// @brief Symmetric sparse matrix; both triangles are stored.
 class SparseMatrix
@@ -36,6 +44,8 @@ class SparseMatrix
     [[nodiscard]] linalg::RealVector multiply(const linalg::RealVector& x) const;
 
   private:
+    friend SparseMatrix stiffness(const Frame&, const Element&, const WeakForm&);
+
     std::vector<int> start_, column_;
     std::vector<double> value_;
 };

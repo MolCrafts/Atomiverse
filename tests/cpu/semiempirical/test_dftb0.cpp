@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "support/wrapped_molecule.h"
@@ -32,6 +33,22 @@ TEST(DFTB0, RunRejectsUnsupportedSpeciesAndOddValence)
     EXPECT_THROW(method.calc_energy(frame), std::runtime_error);
     frame.span(kAtom_atomic_number)[0] = 7;
     EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+    EXPECT_TRUE(method.last_charges().empty());
+    EXPECT_TRUE(std::isnan(method.last_energy()));
+}
+
+TEST(DFTB0, LaunchRequiresRebuildWhenOccupationChanges)
+{
+    auto frame = atv_test::semiempirical::make_water();
+    cpu::FramePairs pairs(frame, 6., cpu::NeighborListMode::Full);
+    auto ctx = pairs.context();
+    for (int i = 0; i < frame.nlocal(); ++i)
+        ctx.frame.span(kAtom_atomic_number)[i] = frame.span(kAtom_atomic_number)[i];
+    DFTB0 method(DftbBoundary::lattice);
+    method.build({ctx.runtime, ctx.frame});
+    // O -> C preserves the six orbitals but changes the occupied count from four to three.
+    ctx.frame.span(kAtom_atomic_number)[0] = 6;
+    EXPECT_THROW(method.launch(ctx), std::invalid_argument);
     EXPECT_TRUE(method.last_charges().empty());
     EXPECT_TRUE(std::isnan(method.last_energy()));
 }

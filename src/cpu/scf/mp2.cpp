@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
+#include "atomiverse/cpu/scf/internal/orbital_canonicalization.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
 
 #include <algorithm>
@@ -183,10 +184,24 @@ struct SpinBlock
     [[nodiscard]] bool active() const { return (occ.size() != 0u) && (vir.size() != 0u); }
 };
 
+// Refine only once when the conservative AO norm alone exceeds the
+// absolute tolerance. The transformed gap-weighted bound decides reuse.
+void refine_coulomb(const internal::IntegralView& ints, const internal::ExactJK*& cache,
+                    std::optional<internal::ExactJK>& refined)
+{
+    const double n = ints.n_ao_cart();
+    if (n * n * cache->coulomb_cache_screening_bound().value_or(0.) > 1e-12)
+    {
+        refined.emplace(ints, *cache, 1e-16 / (n * n));
+        cache = &*refined;
+    }
+}
+
 struct Channel
 {
     double energy = 0;
     double error = 0;
+    double amplitude_error = 0;
 };
 
 double channel_gap(const RealVector& left, std::size_t no, const RealVector& right, std::size_t nj)
@@ -214,7 +229,7 @@ double channel_gap(const RealVector& left, std::size_t no, const RealVector& rig
 }
 
 Channel contract_channel(const Matrix& half, const SpinBlock& left, const SpinBlock& right, bool packed,
-                         double omitted_norm)
+                         double omitted_norm, Tensor* doubles)
 {
     const auto no = left.occ.shape(1);
     const auto nv = left.vir.shape(1);
@@ -238,14 +253,19 @@ Channel contract_channel(const Matrix& half, const SpinBlock& left, const SpinBl
             for (std::size_t b = 0; b < nb; ++b)
             {
                 const double t = same ? row[b] - block(i, b, j, a) : row[b];
-                sum += t * t / (base - r[nj + b]);
+                const double denom = base - r[nj + b];
+                sum += t * t / denom;
+                if (doubles)
+                    (*doubles)(i, j, a, b) = t / denom;
             }
         }
     }
     const double energy = same ? 0.25 * sum : sum;
     // (I - exchange)/2 is an orthogonal projection in the gap-weighted norm.
     const double delta = omitted_norm / std::sqrt(gap);
-    return {energy, delta * (2 * std::sqrt(-energy) + delta)};
+    // Divide the integral error by the minimum gap for the Frobenius
+    // error of t. I - exchange has norm two for like spins.
+    return {energy, delta * (2 * std::sqrt(-energy) + delta), (same ? 2. : 1.) * omitted_norm / gap};
 }
 
 // Transform with alternating coefficient blocks (A,B,A,B). Equal blocks
@@ -567,7 +587,7 @@ xt::xtensor<double, 2> mo_hcore(const xt::xtensor<double, 2>& Hcore, const xt::x
 }
 
 MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int n_frozen,
-                     double os_scale, double ss_scale, const internal::ExactJK* cached_jk)
+                     double os_scale, double ss_scale, const internal::ExactJK* cached_jk, Tensor* doubles)
 {
     using Spin = SlaterDeterminant::Spin;
     // No-fallback guards -- throw, never return a sentinel. (Convergence of
@@ -594,6 +614,9 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
     {
         throw std::invalid_argument("mp2_energy: n_frozen must satisfy 0 <= n_frozen <= n_occ.");
     }
+
+    if (doubles)
+        *doubles = xt::zeros<double>({n_occ - n_frozen, n_occ - n_frozen, n_vir, n_vir});
 
     // No virtuals (e.g. He/STO-3G) or all occupied frozen: correlation is
     // exactly zero. Return a finite 0.0 rather than empty-denominator loops.
@@ -627,6 +650,8 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
                         const double ibja = ovov(i, b, j, a);
                         const double denom =
                             mp_denominator(eps(i + n_frozen), eps(j + n_frozen), eps(n_occ + a), eps(n_occ + b));
+                        if (doubles)
+                            (*doubles)(i, j, a, b) = iajb / denom;
                         const double coul = iajb * iajb / denom;
                         e_os += coul;
                         e_ss += coul - iajb * ibja / denom;
@@ -640,6 +665,11 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
 
     if (cached_jk && ints.ERI.size() == 0)
     {
+        // Resolve weak quartets before the transform when individual amplitudes
+        // are requested. The weighted error test below still decides reuse.
+        std::optional<internal::ExactJK> refined;
+        if (doubles)
+            refine_coulomb(ints, cached_jk, refined);
         if (const auto ao_error = cached_jk->coulomb_cache_frobenius_bound())
         {
             const xt::xtensor<double, 2> Co = xt::view(C, xt::all(), xt::range(0, n_active));
@@ -678,10 +708,13 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
             const double ss_error = 2.0 * delta * (std::sqrt(2.0 * std::abs(result.e_corr_ss)) + delta);
             const double error =
                 std::max({os_error, ss_error, std::abs(os_scale) * os_error + std::abs(ss_scale) * ss_error});
-            // Reserve most of the 1e-6 Ha oracle tolerance for other errors.
-            constexpr double screening_budget_ha = 1e-7;
-            const bool reuse = result.e_corr_ss <= 0.0 && error <= screening_budget_ha &&
-                               std::isfinite(result.e_corr) && std::isfinite(result.e_corr_ss);
+            // delta bounds ||δG / sqrt(|Δ|)||. One more inverse square
+            // root bounds ||δt||. A dense retry overwrites every amplitude.
+            const double v = *std::min_element(eps.data() + n_occ, eps.data() + n_mo);
+            const bool accurate =
+                doubles == nullptr || (error <= 1e-10 && delta / std::sqrt(-mp_denominator(h, h, v, v)) <= 1e-12);
+            const bool reuse = accurate && result.e_corr_ss <= 0.0 && error <= 1e-7 && std::isfinite(result.e_corr) &&
+                               std::isfinite(result.e_corr_ss);
             ATV_DEBUG("[rmp2] jk_cache={} screening_bound_ha={:.3e} ms={:.3f}", reuse, error, elapsed_ms(start));
             if (reuse)
                 return result;
@@ -694,7 +727,8 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
 }
 
 MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
-                      double os_scale, double ss_scale, const internal::ExactJK* cached_jk)
+                      double os_scale, double ss_scale, const internal::ExactJK* cached_jk,
+                      std::array<Tensor, 3>* doubles)
 {
     using Spin = SlaterDeterminant::Spin;
     if (ints.ERI.size() == 0 && !cached_jk)
@@ -734,6 +768,14 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
                           xt::view(Ca, xt::all(), xt::range(n_occ_a, n_mo_a)), eps_a};
     const SpinBlock beta{xt::view(Cb, xt::all(), xt::range(0, n_occ_b)),
                          xt::view(Cb, xt::all(), xt::range(n_occ_b, n_mo_b)), eps_b};
+    std::array<Tensor*, 3> output{};
+    if (doubles)
+    {
+        output = {doubles->data(), &(*doubles)[1], &(*doubles)[2]};
+        (*doubles)[0] = xt::zeros<double>({n_occ_a, n_occ_a, n_vir_a, n_vir_a});
+        (*doubles)[1] = xt::zeros<double>({n_occ_a, n_occ_b, n_vir_a, n_vir_b});
+        (*doubles)[2] = xt::zeros<double>({n_occ_b, n_occ_b, n_vir_b, n_vir_b});
+    }
     const bool opposite = alpha.active() && beta.active();
     const auto evaluate = [&](const Tensor* eri, const internal::ExactJK* cache, double omitted) {
         const auto norm = [&](const SpinBlock& spin) {
@@ -757,12 +799,12 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
         {
             const auto rows = half(alpha);
             if (alpha.same_spin())
-                aa = contract_channel(rows, alpha, alpha, !eri, omitted * na * na);
+                aa = contract_channel(rows, alpha, alpha, !eri, omitted * na * na, output[0]);
             if (opposite)
-                ab = contract_channel(rows, alpha, beta, !eri, omitted * na * nb);
+                ab = contract_channel(rows, alpha, beta, !eri, omitted * na * nb, output[1]);
         }
         if (beta.same_spin())
-            bb = contract_channel(half(beta), beta, beta, !eri, omitted * nb * nb);
+            bb = contract_channel(half(beta), beta, beta, !eri, omitted * nb * nb, output[2]);
         const double ss = aa.energy + bb.energy;
         const double corr = os_scale * ab.energy + ss_scale * ss;
         const double total = e_scf_ha + corr;
@@ -774,27 +816,19 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
             return std::isfinite(value) && bound <= 5e-10 * std::abs(value);
         };
         const bool safe = certified(ss, ss_error) && certified(ab.energy, ab.error) && certified(corr, error) &&
-                          certified(total, error);
+                          certified(total, error) &&
+                          (!doubles || (aa.amplitude_error <= 1e-12 && ab.amplitude_error <= 1e-12 &&
+                                        bb.amplitude_error <= 1e-12 && error <= 1e-10));
         return std::pair{MP2Result{corr, total, false, 0, ab.energy, ss}, safe};
     };
     if (ints.ERI.size() == 0)
     {
-        if (const auto schwarz = cached_jk->coulomb_cache_screening_bound())
+        std::optional<internal::ExactJK> refined;
+        refine_coulomb(ints, cached_jk, refined);
+        if (const auto bound = cached_jk->coulomb_cache_screening_bound())
         {
-            double bound = *schwarz;
             const double n = ints.n_ao_cart();
-            // Refine once before transforming if the AO norm alone exceeds
-            // the absolute zero tolerance. The MO energy test still decides.
-            std::optional<internal::ExactJK> refined;
-            if (n * n * bound > 1e-12)
-            {
-                // Leave headroom for amplification by diffuse virtual
-                // coefficients before certifying each spin channel.
-                refined.emplace(ints, *cached_jk, 1e-16 / (n * n));
-                // Without a bound nothing is certified and the exact path runs.
-                bound = refined->coulomb_cache_screening_bound().value_or(std::numeric_limits<double>::infinity());
-            }
-            const auto [result, safe] = evaluate(nullptr, refined ? &*refined : cached_jk, n * n * bound);
+            const auto [result, safe] = evaluate(nullptr, cached_jk, n * n * (*bound));
             if (safe)
                 return result;
         }
@@ -810,7 +844,7 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
 
 MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, const RealMatrix& F_alpha,
                        const RealMatrix& F_beta, double e_scf_ha, double os_scale, double ss_scale,
-                       const internal::ExactJK* cached_jk)
+                       const internal::ExactJK* cached_jk, bool semicanonical)
 {
     using Spin = SlaterDeterminant::Spin;
     if (ints.ERI.size() == 0 && !cached_jk)
@@ -843,18 +877,38 @@ MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDetermina
         throw std::invalid_argument("romp2_energy: electron counts out of range for the MO space.");
     }
 
-    // Semi-canonical denominators:
-    //   ε_i^σ = (C† F_σ C)_ii
-    // Roothaan F_eff eigenvalues on the det are intentionally NOT used.
-    const RealMatrix Fmo_a = xt::linalg::dot(xt::transpose(Cref), xt::linalg::dot(F_alpha, Cref));
-    const RealMatrix Fmo_b = xt::linalg::dot(xt::transpose(Cref), xt::linalg::dot(F_beta, Cref));
-    RealVector eps_a = xt::zeros<double>({static_cast<std::size_t>(n_mo)});
-    RealVector eps_b = xt::zeros<double>({static_cast<std::size_t>(n_mo)});
-    for (int i = 0; i < n_mo; ++i)
-    {
-        eps_a(i) = Fmo_a(i, i);
-        eps_b(i) = Fmo_b(i, i);
-    }
+    // Rotate copies only. The reference retains its shared Roothaan orbitals.
+    double singles = 0.0;
+    const auto prepare = [&](const RealMatrix& fock, RealMatrix& coeff, int occupied) {
+        RealVector eps;
+        if (!semicanonical)
+        {
+            const RealMatrix mo = xt::linalg::dot(xt::transpose(coeff), xt::linalg::dot(fock, coeff));
+            eps.resize({coeff.shape(1)});
+            for (int i = 0; i < n_mo; ++i)
+                eps(i) = mo(i, i);
+            return eps;
+        }
+
+        // Knowles et al., Chem. Phys. Lett. 186, 130 (1991). The separate
+        // spin F_ai blocks need not vanish at an ROHF stationary point.
+        const auto vo = internal::semicanonicalize(fock, coeff, eps, occupied);
+        for (int a = occupied; a < n_mo; ++a)
+        {
+            for (int i = 0; i < occupied; ++i)
+            {
+                const double ai = vo(a - occupied, i);
+                if (!std::isfinite(ai))
+                    throw std::invalid_argument("romp2_energy: nonfinite spin Fock coupling.");
+                singles += ai * ai / mp_denominator(eps(i), 0.0, eps(a), 0.0);
+            }
+        }
+        return eps;
+    };
+    RealMatrix ca = Cref;
+    RealMatrix cb = Cref;
+    auto eps_a = prepare(F_alpha, ca, n_occ_a);
+    auto eps_b = prepare(F_beta, cb, n_occ_b);
 
     RealVector occ_a = xt::zeros<double>({static_cast<std::size_t>(n_mo)});
     RealVector occ_b = xt::zeros<double>({static_cast<std::size_t>(n_mo)});
@@ -863,11 +917,15 @@ MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDetermina
     for (int i = 0; i < n_occ_b; ++i)
         occ_b(i) = 1.0;
 
-    // Independent α/β channels with identical spatial C (UHF-shaped view of
-    // the ROHF solution) for the shared ump2_energy kernel.
-    SlaterDeterminant udet(Cref, std::move(eps_a), std::move(occ_a), n_occ_a, Cref, std::move(eps_b), std::move(occ_b),
-                           n_occ_b);
-    return ump2_energy(ints, udet, e_scf_ha, os_scale, ss_scale, cached_jk);
+    SlaterDeterminant udet(std::move(ca), std::move(eps_a), std::move(occ_a), n_occ_a, std::move(cb), std::move(eps_b),
+                           std::move(occ_b), n_occ_b);
+    auto result = ump2_energy(ints, udet, e_scf_ha, os_scale, ss_scale, cached_jk);
+    result.e_corr_singles = singles;
+    result.e_corr += singles;
+    result.e_tot = e_scf_ha + result.e_corr;
+    if (!std::isfinite(result.e_tot))
+        throw std::invalid_argument("romp2_energy: nonfinite total energy.");
+    return result;
 }
 
 MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,

@@ -67,7 +67,9 @@ def GFN1(
     *,
     device: str = "cpu",
 ):
-    """GFN1-xTB for isolated H/C/N/O molecules.
+    """GFN1-xTB for isolated H/C/N/O molecules, also P and S on CPU.
+
+    P and S each contribute nine orbitals (3s, 3p, 3d).
 
     Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
     open shells use separate Fermi levels on shared orbitals and the
@@ -175,8 +177,8 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
     return backend_type(device, "AM1BCCCharges", "_CudaAM1BCCCharges")(method, correction)
 
 
-#: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
 IPEA = _cpp.IPEA
+#: Non-SCC mio-1-1 for neutral closed-shell CHNO molecules and insulating lattices.
 DFTB0 = _cpp.DFTB0
 GFN0 = _cpp.GFN0
 
