@@ -184,6 +184,7 @@ These names exist on an extension built with the ``vib`` module
 from __future__ import annotations
 
 from atomiverse._binding import _cpp, backend_type, require_domain
+from atomiverse._phonon_thermodynamics import phonon_thermodynamics
 
 require_domain(__name__, "vib")
 
@@ -236,4 +237,5 @@ __all__ = [
     "PhononDispersion",
     "PhononDispersionResult",
     "PhononResult",
+    "phonon_thermodynamics",
 ]
