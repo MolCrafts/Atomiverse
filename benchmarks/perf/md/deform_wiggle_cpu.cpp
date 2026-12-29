@@ -2,6 +2,8 @@
 // atv_perf run --case md.deform-wiggle-cpu --size 36 --steps 100 --threads 1
 // LJ liquid at density 0.8, shifted cutoff 2.5, skin 0.3, dt 0.002.
 // LAMMPS 2025-07-22 fix nve and fix deform 1 x wiggle 0.1 0.2 remap x units box.
+// AMD EPYC 9655, 46,656 atoms, one thread. After a 100-step warmup, best of
+// five alternating cycles: native 0.697599 s, Python MD.run 0.780710 s, reference 2.26701 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/deform_wiggle.h"
 
