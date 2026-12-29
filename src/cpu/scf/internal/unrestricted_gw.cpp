@@ -173,7 +173,7 @@ UnrestrictedGW unrestricted_gw(const SlaterDeterminant& det, const IntegralView&
     {
         const auto& eps = det.orbital_energies(s == 0 ? Spin::alpha : Spin::beta);
         gemm('T', 'N', m, pairs, aux, 1., fu.data(), aux, factors[s].data(), aux, 0., rho.data(), m);
-        for (auto& x : rho)
+        for (auto& x : rho.storage())
             x *= x;
         for (int q = 0; q < n; ++q)
             for (int k = 0; k < m; ++k)

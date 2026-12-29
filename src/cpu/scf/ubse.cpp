@@ -10,54 +10,68 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
+#include "atomiverse/cpu/scf/internal/ubse.h"
 #include "atomiverse/cpu/scf/internal/unrestricted_gw.h"
 #include "atomiverse/cpu/scf/uhf.h"
 
 namespace ATV::cpu::scf
 {
+namespace internal
+{
+
+// E = I + 2 F Delta^-1 F^T. A single factorization screens both
+// spin blocks. Solve only for OO and (in full response) OV columns.
+StaticScreening::StaticScreening(const RealMatrix& ov, const RealVector& gaps)
+{
+    const int aux = static_cast<int>(ov.shape(0));
+    const int m = static_cast<int>(ov.shape(1));
+    if (ov.shape(1) != gaps.size())
+        throw std::invalid_argument("UBSE: OV and gap counts differ");
+    RealMatrix g = ov;
+    for (int k = 0; k < m; ++k)
+    {
+        if (!(gaps(k) > 0.) || !std::isfinite(gaps(k)))
+            throw std::runtime_error("UBSE: invalid quasiparticle gap");
+        const double f = std::sqrt(2. / gaps(k));
+        for (int p = 0; p < aux; ++p)
+            g(p, k) *= f;
+    }
+    lower_.resize(std::array{aux, aux});
+    linalg::internal::syrk_lower('N', aux, m, 1., g.data(), aux, 0., lower_.data(), aux);
+    // E >= I, so trace(E) bounds its condition number.
+    double trace = 0.;
+    for (int p = 0; p < aux; ++p)
+    {
+        lower_(p, p) += 1.;
+        trace += lower_(p, p);
+    }
+    if (!(trace < 1e12))
+        throw std::runtime_error("UBSE: ill-conditioned static screening");
+    int info = 0;
+    dpotrf_("L", &aux, lower_.data(), &aux, &info);
+    if (info != 0)
+        throw std::runtime_error("UBSE: static dielectric factorization failed");
+}
+
+void StaticScreening::screen(RealMatrix& rhs) const
+{
+    const int aux = static_cast<int>(lower_.shape(0));
+    if (rhs.shape(0) != lower_.shape(0))
+        throw std::invalid_argument("UBSE: incompatible auxiliary dimensions");
+    const int count = static_cast<int>(rhs.shape(1));
+    int info = 0;
+    dpotrs_("L", &aux, &count, lower_.data(), &aux, rhs.data(), &aux, &info);
+    if (info != 0)
+        throw std::runtime_error("UBSE: static screening solve failed");
+}
+
+} // namespace internal
+
 namespace
 {
 using internal::symmetric_pair;
 using linalg::internal::gemm;
 using linalg::internal::syrk_lower;
-
-// E = I + 2 F Delta^-1 F^T. A single factorization screens both
-// spin blocks. Solve only for OO and (in full response) OV columns.
-RealMatrix dielectric(const RealMatrix& ov, const RealVector& gaps)
-{
-    const int aux = static_cast<int>(ov.shape(0));
-    const int m = static_cast<int>(ov.shape(1));
-    RealMatrix g = ov;
-    for (int k = 0; k < m; ++k)
-    {
-        const double f = std::sqrt(2. / gaps(k));
-        for (int p = 0; p < aux; ++p)
-            g(p, k) *= f;
-    }
-    RealMatrix e = RealMatrix::from_shape(std::array{aux, aux});
-    syrk_lower('N', aux, m, 1., g.data(), aux, 0., e.data(), aux);
-    // E >= I, so trace(E) bounds its condition number.
-    double trace = 0.;
-    for (int p = 0; p < aux; ++p)
-        trace += (e(p, p) += 1.);
-    if (!(trace < 1e12))
-        throw std::runtime_error("UBSE: ill-conditioned static screening");
-    int info = 0;
-    dpotrf_("L", &aux, e.data(), &aux, &info);
-    if (info != 0)
-        throw std::runtime_error("UBSE: static dielectric factorization failed");
-    return e;
-}
-
-void screen(const RealMatrix& e, RealMatrix& rhs)
-{
-    const int aux = static_cast<int>(e.shape(0));
-    const int count = static_cast<int>(rhs.shape(1));
-    int info = 0;
-    dpotrs_("L", &aux, &count, e.data(), &aux, rhs.data(), &aux, &info);
-    if (info != 0)
-        throw std::runtime_error("UBSE: static screening solve failed");
-}
 
 // M = sum_s o_s v_s. Dense response costs O(M^3) time and O(M^2)
 // storage. The Cholesky congruence avoids a second full eigendecomposition.
@@ -162,12 +176,7 @@ UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
     for (int s = 0; s < 2; ++s)
         for (int i = 0; i < occ[s]; ++i)
             for (int a = occ[s]; a < n; ++a)
-            {
-                const double gap = gw.qp(s, a) - gw.qp(s, i);
-                if (!(gap > 0.) || !std::isfinite(gap))
-                    throw std::runtime_error("UBSE: invalid quasiparticle gap");
-                gaps(col++) = gap;
-            }
+                gaps(col++) = gw.qp(s, a) - gw.qp(s, i);
 
     RealMatrix plus = RealMatrix::from_shape(std::array{m, m});
     RealMatrix minus;
@@ -177,7 +186,7 @@ UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
     syrk_lower('T', m, aux, tda ? 1. : 2., gw.ov.data(), aux, 0., plus.data(), m);
     for (int i = 0; i < m; ++i)
         plus(i, i) += gaps(i);
-    const auto e = dielectric(gw.ov, gaps);
+    const internal::StaticScreening dielectric(gw.ov, gaps);
     int offset = 0;
     for (int s = 0; s < 2; ++s)
     {
@@ -188,7 +197,7 @@ UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
             continue;
         const int oo = static_cast<int>(gw.oo[s].shape(1));
         const int vv = static_cast<int>(gw.vv[s].shape(1));
-        screen(e, gw.oo[s]);
+        dielectric.screen(gw.oo[s]);
         RealMatrix direct = RealMatrix::from_shape(std::array{oo, vv});
         gemm('T', 'N', oo, vv, aux, 1., gw.oo[s].data(), aux, gw.vv[s].data(), aux, 0., direct.data(), oo);
         RealMatrix crossed;
@@ -197,7 +206,7 @@ UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
             const auto* ov = gw.ov.data() + static_cast<std::size_t>(offset) * aux;
             RealMatrix bar = RealMatrix::from_shape(std::array{aux, count});
             std::copy_n(ov, bar.size(), bar.data());
-            screen(e, bar);
+            dielectric.screen(bar);
             crossed.resize(std::array{count, count});
             gemm('T', 'N', count, count, aux, 1., bar.data(), aux, ov, aux, 0., crossed.data(), count);
         }

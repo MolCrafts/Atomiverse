@@ -244,6 +244,14 @@ Constructors
     reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
 
+``UBSE(uhf).solve(n_states, tda=False)``
+    Call ``uhf.calc_energy(frame)`` first with exact UHF and integer Aufbau
+    occupations. Alpha and beta excitations conserve spin and share static
+    screening. Set ``tda=True`` to omit de-excitations. The returned
+    ``UBSEResult`` owns ``energy_ev`` (ascending neutral excitation energies)
+    and ``qp_energy_ha`` (alpha and beta rows in reference orbital order).
+    Dense spectral G0W0 uses def2-universal-jkfit and eta = 0.005 Hartree.
+
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
     orbitals and an even electron count. Returned energies are in Hartree,

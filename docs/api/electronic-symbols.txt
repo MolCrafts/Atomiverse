@@ -52,6 +52,7 @@
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::ADC2Result
 ::: ATV::cpu::scf::BasisSet
+::: ATV::cpu::scf::BSE
 ::: ATV::cpu::scf::CC2
 ::: ATV::cpu::scf::CC2Result
 ::: ATV::cpu::scf::CASCI
@@ -104,6 +105,7 @@
 ::: ATV::cpu::scf::TDDFT
 ::: ATV::cpu::scf::TDHF
 ::: ATV::cpu::scf::TkatchenkoScheffler
+::: ATV::cpu::scf::UBSEResult
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UHF::initial_density
 ::: ATV::cpu::scf::UKS
