@@ -15,10 +15,10 @@ namespace ATV::cpu::scf
 /// @brief HF-3c decomposition [Hartree] and reference convergence record.
 struct HF3cResult : ATV::electronic::EnergyResult
 {
-    double e_hf;  ///< HF/MINIX including nuclear repulsion [Hartree].
-    double e_d3;  ///< Two-body dispersion with BJ damping [Hartree].
-    double e_gcp; ///< Geometric counterpoise alone [Hartree].
-    double e_srb; ///< Short-range basis correction [Hartree].
+    double e_hf = 0;  ///< HF/MINIX including nuclear repulsion [Hartree].
+    double e_d3 = 0;  ///< Two-body dispersion with BJ damping [Hartree].
+    double e_gcp = 0; ///< Geometric counterpoise alone [Hartree].
+    double e_srb = 0; ///< Short-range basis correction [Hartree].
     /// @return Sum of the four terms [Hartree].
     [[nodiscard]] double e_tot() const { return energy_ha; }
 };

@@ -4,6 +4,9 @@ import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_HF")
 
 # Psi4 v1.9.1 archive, tests/gcp/hf3c/{input.dat,output.ref}, PK RHF/MINIX
 # (1.1rc3.dev5 3fbd859), DFTD3 3.1 rev 1, gCP 2.01. AB, A, B in that order.

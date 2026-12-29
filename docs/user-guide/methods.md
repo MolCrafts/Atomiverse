@@ -206,6 +206,11 @@ basis correction (SRB). Compare a combined gCP/SRB value with
 fragment energies from the dimer energy, keeping the fragment coordinates
 fixed and using each fragment's own basis.
 
+The dispersion and counterpoise terms retain the original fit’s rounded
+element tables and coordinate conversion of 0.52917726 Å per Bohr. The
+short-range pair radii use 0.5291772083 Å per Bohr. These conventions
+can affect the last digits compared with standalone corrections.
+
 Use `charge` in elementary charges. The default reference is restricted.
 For an unrestricted doublet water cation use
 `atv.scf.HF3c(charge=1, occupations=(5, 4))`, where the counts are alpha

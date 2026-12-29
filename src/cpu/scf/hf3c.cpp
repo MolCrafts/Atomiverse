@@ -59,8 +59,10 @@ HF3cResult HF3c::calc_energy(Frame& frame)
     {
         const auto column = molecule.span(key);
         for (int i = 0; i < molecule.nlocal(); ++i)
+        {
             if (!std::isfinite(column[i]))
                 throw std::invalid_argument("HF-3c requires finite coordinates");
+        }
     }
     internal::HF3cCorrections corrections;
     Evaluate pass;
