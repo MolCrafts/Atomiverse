@@ -122,6 +122,14 @@ Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
 skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
 provides the reference without an executable timing.
 
+### path
+
+`atv_perf run --case path.dimer-cpu --threads 1 --warmup 1 --repeats 5`
+requires PATH and FP64. Each sample times one Dimer search on a coupled
+quadratic with one unstable mode. The case checks convergence, zero energy
+and the full force norm at the saddle. Use `--size 256` for a quick check
+of the same problem. The timing default is 12,544 sites.
+
 ### scf
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
