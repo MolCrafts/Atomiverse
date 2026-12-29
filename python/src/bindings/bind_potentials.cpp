@@ -236,6 +236,13 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    nb::class_<cpu::AGNI>(m, "AGNI",
+                          "Elemental AGNI force predictor for Evaluate and local MD in metal units. "
+                          "Pass generation 1 or 2 model text and one atomic_number-to-label mapping. "
+                          "Requires a neighbor list. Supplies no energy or stress.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&>(), nb::arg("text"), nb::arg("mapping"))
+        .def_prop_ro("neighbor_cutoff", &cpu::AGNI::neighbor_cutoff, "Fingerprint cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::AGNI&) { return "cpu"; });
     nb::class_<cpu::ADP>(m, "ADP",
                          "Angular-dependent potential for Evaluate and MD in metal units. Supply complete "
                          "ADP file text and a mapping from atomic_number to distinct element labels.")

@@ -383,6 +383,7 @@ atv_unit_test(cpu/potentials/internal/test_harmonic_endpoint_work.cpp REQUIRES P
 atv_unit_test(cpu/potentials/internal/test_special_pair_rows.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/internal/test_tip4p_sites.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_adp.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
+atv_unit_test(cpu/potentials/test_agni.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_charmm.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_cosine.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_cosine_squared.cpp REQUIRES POTENTIALS)

@@ -153,3 +153,4 @@ stack, which reduces the total only.
 | SDK angle (SPICA) | ✓ | ○ | Local MD and Evaluate with typed 9–6, 12–4, 12–5 and 12–6 endpoint repulsion and a global repscale switch. [evidence](../../tests/cpu/potentials/test_angle_sdk.cpp) |
 | SDK mixed 12–4, 12–5 and 12–6 pairs | ✓ | ○ | Choose each pair independently, including 9–6, with per-pair cutoffs, shifts and special weights in local MD and Evaluate. [evidence](../../python/tests/test_pair_sdk.py) |
 | ML potentials (ANI, MACE, DeepMD, …) | ○ | ○ | Entire catalogue ○ |
+| Elemental AGNI force prediction | ✓ | ○ | Generation 1 and 2 models in metal units through Evaluate and local MD. Forces only. [evidence](../../python/tests/test_agni.py) |

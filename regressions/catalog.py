@@ -735,6 +735,22 @@ _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 _TERSOFF = "Si Si Si 3.0 1.0 1.3258 4.8381 2.0417 0.0 22.956 0.33675 1.3258 95.373 3.0 0.2 3.2394 3264.7"
 
 
+# Illustrative elemental predictor, with no energy or momentum constraint.
+_AGNI = """n_elements 1
+element Si
+interaction Si
+generation 2
+eta 2 3
+gwidth 0.45
+Rc 5
+n_train 2
+sigma 1
+b 0.17
+endVar
+0.2 -0.3 0 1.25
+-0.45 0.1 0 -0.8
+"""
+FORCE_SYMMETRY = "force-symmetry"
 # Smooth synthetic ADP channels for the two labels of the salt lattice.
 _ADP = """Synthetic
 UNITS: metal
@@ -823,6 +839,7 @@ METHODS = [
         lambda: atv.potentials.pair.LJCut(0.005, 3.3, 12.0, s12=0, s13=0, s14=0.5),
         lambda: atv.potentials.pair.CoulCut(12.0, s12=0, s13=0, s14=0.8),
     ), _ISOLATED, _PAIRS),
+    Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),

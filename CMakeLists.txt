@@ -666,9 +666,9 @@ endif()
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
     list(APPEND ATOMIVERSE_SRCS src/cpu/longrange/ewald_group_group.cpp)
-    # Preserve the separate products and sums in the CVFF bond projection.
+    # Preserve the separate products and sums in fitted AGNI kernels and the CVFF bond projection.
     set_property(
-        SOURCE src/cpu/potentials/periodic_torsion.cpp
+        SOURCE src/cpu/potentials/agni.cpp src/cpu/potentials/periodic_torsion.cpp
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
     )
