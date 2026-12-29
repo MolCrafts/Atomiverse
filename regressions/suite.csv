@@ -46,6 +46,7 @@ potentials.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6
 potentials.lj-phonon,dft/fd-phonons-ω-q
 potentials.molecule,force-fields/cut-coulomb-special-weights
 potentials.morse,force-fields/buckingham-morse
+potentials.moving-electrodes,electrodes/dipole-electrode-joint-scf
 potentials.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality
 potentials.pme,force-fields/direct-ewald-pme-spme
 potentials.pppm,force-fields/pppm-hockney-eastwood-ik
