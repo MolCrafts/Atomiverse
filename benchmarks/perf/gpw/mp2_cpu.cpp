@@ -29,9 +29,10 @@ ATV_PERF_CASE(s, {"gpw.mp2-cpu",
     for (int atom = 0; atom < 12; ++atom)
     {
         const int site = atom / 2;
+        const int column = site / 2;
         const double sign = atom % 2 == 0 ? -1.0 : 1.0;
         frame.span(kAtom_atomic_number)[atom] = 1;
-        frame.span(kAtom_x)[atom] = (2.5 + 5 * (site / 2) + sign * 0.55) * bohr;
+        frame.span(kAtom_x)[atom] = (2.5 + 5 * column + sign * 0.55) * bohr;
         frame.span(kAtom_y)[atom] = (2.5 + 5 * (site % 2) + sign * 0.25) * bohr;
         frame.span(kAtom_z)[atom] = (2.5 + sign * 0.20) * bohr;
     }

@@ -287,6 +287,15 @@ highest excitation and total oscillator strength.
 | `gpw.mp2-cpu` | `gpw/mp2_cpu.cpp` | GPW | `full-mesh` | one `mp2()` call after PBE convergence on six periodic hydrogen dimers, 320 Ry, 6 occupied and 18 virtual orbitals at each of three k points. Checks both spin contributions against PySCF KMP2. |
 | `gpw.rpa-cpu` | `gpw/correlation_cpu.cpp` | GPW | `gamma` | one `direct_rpa()` call after PBE convergence on eight periodic hydrogen dimers, 320 Ry, all 192 transitions. Checks the correlation energy against CP2K RI-RPA. |
 
+For 12 H atoms (3 × 2 × 1 dimers, 5 Bohr spacing), alternate
+`atv_perf run --case gpw.mp2-cpu --threads 1 --warmup 0 --repeats 1`
+with PySCF 2.15.1 `kmp2.kernel(..., with_t2=False)` on one thread.
+Use PBE, DZV-GTH-PADE, GTH-PBE-q1, a 90 × 60 × 30 FFT grid, Γ and
+±⅓ along the first reciprocal axis, SCF energy and residual tolerances
+of 1e-10 and no exchange-divergence correction. After a warm-up pair,
+the best of five pairs on AMD EPYC 9655 took 9.05177 s for Atomiverse
+and 48.3078 s for PySCF, excluding SCF.
+
 For the 16-atom row in [results.csv](../results.csv), run
 `OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 atv_perf run --case gpw.rpa-cpu --warmup 0 --repeats 1`
 once to warm up and five more times, alternating with `mpiexec -n 16 cp2k.psmp -i timed.inp`
