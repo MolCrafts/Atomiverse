@@ -422,7 +422,10 @@ PM3, DFTB0, GFN0 and GFN1.
   and on a k-mesh. Additional capabilities include two-body D3 dispersion,
   DFTB+U (forces by finite differences, no stress), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
-  through `DFTB2.td_casida(frame, n_states)`.
+  through `DFTB2.td_casida(frame, n_states)`. For a closed-shell mio insulator,
+  call `set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))` first to
+  couple vertical transitions across the grid. Oscillator strengths and
+  dipoles are available only at Γ.
   For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
   closed-shell energy, gross charges and nuclear forces. The separate
