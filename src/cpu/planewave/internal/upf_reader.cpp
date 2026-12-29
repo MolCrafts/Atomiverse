@@ -666,6 +666,14 @@ struct PawHeader
     bool full = false;
     bool onsite = false;
 };
+void read_paw_dimensions(const std::string& line, int l_max, PawHeader& header)
+{
+    header.mesh = integral_attribute(line, "mesh_size", true);
+    header.projectors = integral_attribute(line, "number_of_proj", true);
+    header.guesses = integral_attribute(line, "number_of_wfc", true);
+    if (l_max < 0 || l_max > 3 || integral_attribute(line, "l_max_rho", true) != 2 * l_max)
+        throw std::invalid_argument("UPF: invalid PAW angular limits");
+}
 bool read_paw_section(std::istream& f, std::string& line, const NcPotentialData& upf, PawData& paw, PawHeader& header)
 {
 
@@ -807,11 +815,7 @@ NcPotentialData read_upf(const std::string& path, std::shared_ptr<PawData> paw)
             core_correction = read_header(line, upf, paw != nullptr);
             if (paw)
             {
-                header.mesh = integral_attribute(line, "mesh_size", true);
-                header.projectors = integral_attribute(line, "number_of_proj", true);
-                header.guesses = integral_attribute(line, "number_of_wfc", true);
-                if (upf.l_max < 0 || upf.l_max > 3 || integral_attribute(line, "l_max_rho", true) != 2 * upf.l_max)
-                    throw std::invalid_argument("UPF: invalid PAW angular limits");
+                read_paw_dimensions(line, upf.l_max, header);
             }
             header_seen = true;
         }

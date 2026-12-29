@@ -34,7 +34,7 @@ class PawOneCenter
     std::vector<int> shells_;
     std::vector<RealHarmonic> harmonics_;
     std::vector<PawChannel> channels_;
-    int nr_, nm_, na_;
+    int nr_, nm_, na_ = 0;
     std::vector<double> y_, dt_, dp_, weights_, u_, v_, source_, radial_, rho_, energy_, potential_;
     std::array<std::vector<double>, 3> gradient_, flux_;
     void angular_grid(int limit);

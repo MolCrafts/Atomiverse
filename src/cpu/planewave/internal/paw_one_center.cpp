@@ -12,6 +12,24 @@ namespace
 {
 using linalg::internal::gemm;
 using std::numbers::pi;
+// Exact Gaunt integral for the Cartesian polynomial representation.
+double gaunt(const RealHarmonic& left, const RealHarmonic& right, const RealHarmonic& angular)
+{
+    double g = 0;
+    for (const auto& x : left)
+    {
+        for (const auto& y : right)
+        {
+            for (const auto& z : angular)
+            {
+                g += x.coeff * y.coeff * z.coeff *
+                     sphere_monomial_integral(x.lx + y.lx + z.lx, x.ly + y.ly + z.ly, x.lz + y.lz + z.lz);
+            }
+        }
+    }
+
+    return g;
+}
 double simpson(int i, int n) { return (i == 0 || i == n - 1 ? 1 : (i % 2 ? 4 : 2)) / 3.; }
 double derivative(const double* v, const std::vector<double>& r, int i)
 {
@@ -83,19 +101,7 @@ PawOneCenter::PawOneCenter(const NcPotentialData& data) : data_(data), nr_(stati
                 }
                 for (int k = l * l; k < (l + 1) * (l + 1); ++k)
                 {
-                    double g = 0;
-                    for (const auto& x : harmonics_[lm[i]])
-                    {
-                        for (const auto& y : harmonics_[lm[j]])
-                        {
-                            for (const auto& z : harmonics_[k])
-                            {
-                                g += x.coeff * y.coeff * z.coeff *
-                                     sphere_monomial_integral(x.lx + y.lx + z.lx, x.ly + y.ly + z.ly,
-                                                              x.lz + y.lz + z.lz);
-                            }
-                        }
-                    }
+                    const double g = gaunt(harmonics_[lm[i]], harmonics_[lm[j]], harmonics_[k]);
                     if (std::abs(g) > 1e-13)
                     {
                         ch.products.push_back({pair, k, g});
