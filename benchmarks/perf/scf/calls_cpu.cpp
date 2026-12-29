@@ -220,6 +220,9 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+// atv_perf run --case scf.ump2-hessian-cpu --size 4 --threads 1
+// H + four waters (13 atoms), doublet STO-3G, ±1e-4 Bohr, best of five alternating calls.
+// AMD EPYC 9655, one thread each. Native 36.6226 s, Python 41.0077 s, PySCF 2.15.1 31.2960 s.
 ATV_CALL("ump2-hessian", hydrogen_and_waters, 3, {
     const int pairs = 5 * ((frame.nlocal() - 1) / 3);
     UHF hf{BasisSet::STO3G, pairs + 1, pairs};
