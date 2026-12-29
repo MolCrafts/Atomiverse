@@ -38,3 +38,109 @@ TEST(FixRecenter, LaunchUsesTriclinicImagesAndChangesOnlyPositions)
     EXPECT_EQ(f.span(kAtom_vx)[1], 7);
     EXPECT_EQ(f.span(kAtom_fx)[1], 9);
 }
+
+TEST(FixRecenter, ConstructorRejectsInvalidTargetsAndMasks)
+{
+    const auto inf = std::numeric_limits<double>::infinity();
+    EXPECT_THROW((FixRecenter{{inf, Axis::disabled, Axis::initial}}), std::invalid_argument);
+    EXPECT_THROW((FixRecenter{{}, 0}), std::invalid_argument);
+    EXPECT_THROW((FixRecenter{{}, std::nullopt, -1}), std::invalid_argument);
+}
+
+TEST(FixRecenter, BuildRequiresNonemptySelectionWithValidMass)
+{
+    cpu::Context ctx;
+    cpu::Frame f(1);
+    f.rebuild_tag_index(0, 1);
+    FixRecenter fix({Axis::initial, 0.0, 0.0}, 1);
+    f.span(kAtom_mass)[0] = 1;
+    EXPECT_THROW(fix.build({ctx, f}), std::invalid_argument);
+    f.block("atoms").insert(cpu::kAtomGroupMask.key, {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.span(cpu::kAtomGroupMask)[0] = -1;
+    EXPECT_THROW(fix.build({ctx, f}), std::invalid_argument);
+    f.span(cpu::kAtomGroupMask)[0] = 2;
+    EXPECT_THROW(fix.build({ctx, f}), std::invalid_argument);
+    f.span(cpu::kAtomGroupMask)[0] = 1;
+    f.span(kAtom_mass)[0] = 0;
+    EXPECT_THROW(fix.build({ctx, f}), std::invalid_argument);
+    f.span(kAtom_mass)[0] = std::numeric_limits<StorageReal>::infinity();
+    EXPECT_THROW(fix.build({ctx, f}), std::invalid_argument);
+}
+
+TEST(FixRecenter, BuildRejectsMultipleTimeSteps)
+{
+    cpu::Context ctx;
+    cpu::Frame f(1);
+    f.span(kAtom_mass)[0] = 1;
+    md::Respa respa({2});
+    ctx.md.respa = &respa;
+    FixRecenter fix({1.0, Axis::disabled, Axis::disabled});
+    EXPECT_THROW(fix.build({ctx, f}), std::runtime_error);
+}
+
+TEST(FixRecenter, LaunchTracksDisjointGroupsAcrossSort)
+{
+    cpu::Context ctx;
+    cpu::Frame f(3);
+    f.block("atoms").insert(cpu::kAtomGroupMask.key, {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < 3; ++i)
+    {
+        f.span(cpu::kAtomGroupMask)[i] = 1 << i;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_x)[i] = i + 1;
+    }
+    f.rebuild_tag_index(0, 3);
+    FixRecenter fix({4.0, Axis::disabled, Axis::disabled}, 1, 2);
+    fix.build({ctx, f});
+    const TagInt order[] = {2, 0, 1};
+    ASSERT_TRUE(f.restore_import_order(order, 3));
+    fix.launch({ctx, f, 0, 0});
+    // Only tag 1 receives the displacement 4 - x(tag 0) = 3.
+    EXPECT_EQ(fix.com()[0], 1);
+    EXPECT_EQ(f.span(kAtom_x)[0], 3);
+    EXPECT_EQ(f.span(kAtom_x)[1], 1);
+    EXPECT_EQ(f.span(kAtom_x)[2], 5);
+}
+
+TEST(FixRecenter, LaunchMovesOnlyTheOverlapFractionOfMeasuredMass)
+{
+    cpu::Context ctx;
+    cpu::Frame f(2);
+    f.block("atoms").insert(cpu::kAtomGroupMask.key, {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.span(cpu::kAtomGroupMask)[0] = 1;
+    f.span(cpu::kAtomGroupMask)[1] = 3;
+    f.span(kAtom_mass)[0] = 1;
+    f.span(kAtom_mass)[1] = 3;
+    f.rebuild_tag_index(0, 2);
+    FixRecenter fix({4.0, Axis::disabled, Axis::disabled}, 1, 2);
+    fix.build({ctx, f});
+    fix.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.span(kAtom_x)[0], 0);
+    EXPECT_EQ(f.span(kAtom_x)[1], 4);
+    // The moved atom carries 3/4 of the mass. Another unit of shift remains.
+    fix.launch({ctx, f, 0, 1});
+    EXPECT_EQ(fix.com()[0], 3);
+    EXPECT_EQ(fix.shift()[0], 1);
+}
+
+TEST(FixRecenter, DestroyReleasesOnlyTheOwnerAndBuildRecapturesInitialCenter)
+{
+    cpu::Context ctx;
+    cpu::Context other;
+    cpu::Frame f(1);
+    f.span(kAtom_mass)[0] = 1;
+    FixRecenter fix({Axis::initial, Axis::disabled, Axis::disabled});
+    fix.build({ctx, f});
+    fix.destroy({other, f});
+    EXPECT_THROW(fix.build({other, f}), std::runtime_error);
+    f.span(kAtom_x)[0] = 2;
+    fix.launch({ctx, f, 0, 0});
+    EXPECT_EQ(fix.shift()[0], -2);
+    fix.destroy({ctx, f});
+    f.span(kAtom_x)[0] = 6;
+    fix.build({other, f});
+    EXPECT_EQ(fix.com()[0], 0);
+    EXPECT_EQ(fix.distance(), 0);
+    fix.launch({other, f, 0, 0});
+    EXPECT_EQ(f.span(kAtom_x)[0], 6);
+}

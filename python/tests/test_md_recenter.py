@@ -86,3 +86,36 @@ def test_run_matches_each_step_by_tag(case):
     frame = _frame()
     sim.run(frame, 4)
     _check(frame, fix, _REFERENCE[case, -1])
+
+
+@pytest.mark.parametrize("target", [("init", 0, 1), (np.inf, 0, 1), (True, 0, 1)])
+def test_constructor_rejects_invalid_axis(target):
+    with pytest.raises(ValueError, match="FixRecenter"):
+        atv.md.FixRecenter(target)
+
+
+def test_run_zero_initializes_without_translation():
+    sim, fix = _trajectory(1)
+    frame = _frame()
+    sim.run(frame, 0)
+    np.testing.assert_array_equal(frame["atoms"]["x"], [9.99, 1.19, 2.53])
+    np.testing.assert_array_equal(np.r_[fix.com, fix.shift, fix.distance], np.zeros(7))
+    with pytest.raises(AttributeError):
+        fix.shift = [0, 0, 0]
+    sim.run(frame, 1)
+    _check(frame, fix, _REFERENCE[1, 0])
+
+
+def test_run_requires_explicit_membership():
+    sim, _ = _trajectory(0)
+    frame = _frame()
+    del frame["atoms"]["group_mask"]
+    with pytest.raises(ValueError, match=r"atoms\.group_mask"):
+        sim.run(frame, 1)
+
+
+def test_run_rejects_respa():
+    sim, _ = _trajectory(0)
+    sim.set_respa([2])
+    with pytest.raises((ValueError, RuntimeError), match=r"respa|single-rank Verlet"):
+        sim.run(_frame(), 1)
