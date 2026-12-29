@@ -307,7 +307,8 @@ ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();
 });
-// H32+, Cartesian STO-3G, four spin-conserving roots. The suite compares
+// atv_perf run --case scf.uadc3-ee-cpu --size 28 --threads 1 --repeats 5
+// H28+, Cartesian STO-3G, four spin-conserving roots. The suite compares
 // with PySCF 2.15.1 UADCEE.gen_matvec and davidson1 (lindep=1e-22).
 ATV_CALL("uadc3-ee", uhf_tda::hydrogen_chain, 32, {
     const int alpha = frame.nlocal() / 2;

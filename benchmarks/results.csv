@@ -68,6 +68,7 @@ md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27
 md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
 md.lj-pme,cpu,"50,653 atoms",,,,LAMMPS 20250722,,7.48,,2026-12-27
 md.nanotube-stretch,cpu,"46,656 sites, four-bead chains, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.424087,LAMMPS 22 Jul 2025 Update 4,1.24801,2.94,c33979f19,2026-12-29
+md.pair-table-spline,cpu,"50653 atoms, binary liquid, 2048 RSQ nodes",1,AMD EPYC 9655 96-Core Processor,0.0230261,LAMMPS 2025.7.22.4.0,0.0478639,2.08,87101b42f,2026-12-29
 md.rpmd,cpu,,,,,OpenMM,,10.53,,2026-12-28
 md.sw,cpu,,,,,LAMMPS,,1.40,,2026-12-27
 md.virtual-sites,cpu,"48,668 sites",,,,LAMMPS,,1.16,,2026-12-27
@@ -169,6 +170,7 @@ scf.scs-mp2,cpu,16 waters,,,,PySCF,,2.03,,2026-12-27
 scf.selected-ci,cpu,,,,,PySCF,,1.46,,2026-12-27
 scf.tda-nac,cpu,21 atoms,,,,PySCF,,21.34,,2026-12-27
 scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
+scf.uadc3-ee,cpu,"H28+, Cartesian STO-3G, MINAO UHF + four EE roots",1,AMD EPYC 9655 96-Core Processor,38.6258,PySCF 2.15.1,15.3307,0.40,97aeb4a3e,2026-12-29
 scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
 scf.uhf,cuda,,,,,PySCF,,25.15,,2026-12-28
 scf.uhf-tda,cpu,,,,,PySCF,,9.37,,2026-12-27
@@ -180,6 +182,7 @@ semiempirical.dftb-d3-atm,cpu,,,,,DFTB+,,4.08,,2026-12-28
 semiempirical.dftb2,cpu,,,,,DFTB+,,1.29,,2026-12-28
 semiempirical.dftb2-kpoints,cpu,,,,,DFTB+,,1.43,,2026-12-27
 semiempirical.gfn0-forces,cpu,768 atoms,,,,xtb,,2.83,,2026-12-27
+semiempirical.gfn0-spin,cpu,"C960H1921 terminal doublet (2881 atoms), 0 K GFN0 forces, accuracy 1",1,AMD EPYC 9655 96-Core Processor,54.8575,xtb 6.8.0,87.8284,1.60,a1dff3447,2026-12-29
 semiempirical.gfn1,cpu,528 atoms,,,,xtb,,1.10,,2026-12-28
 semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
 semiempirical.gfn2,cpu,,,,,xtb,,1.46,,2026-12-28
@@ -189,5 +192,3 @@ semiempirical.nddo-forces-cold,cpu,384 atoms,,,,MOPAC,,3.09,,2026-12-28
 semiempirical.nddo-forces-cold,cuda,384 atoms,,,,MOPAC,,4.79,,2026-12-28
 semiempirical.xtb-bomd,cpu,,,,,xtb,,1.08,,2026-12-27
 vibration.hessian-lj,cuda,"1,000 atoms",,,,OpenMM,,54.83,,2026-12-27
-md.pair-table-spline,cpu,"50653 atoms, binary liquid, 2048 RSQ nodes",1,AMD EPYC 9655 96-Core Processor,0.0230261,LAMMPS 2025.7.22.4.0,0.0478639,2.08,87101b42f,2026-12-29
-semiempirical.gfn0-spin,cpu,"C960H1921 terminal doublet (2881 atoms), 0 K GFN0 forces, accuracy 1",1,AMD EPYC 9655 96-Core Processor,54.8575,xtb 6.8.0,87.8284,1.60,a1dff3447,2026-12-29
