@@ -292,6 +292,32 @@ def anchored_well():
     )
 
 
+def fixed_dimer(frame, want):
+    """Stationarity cancels the free-coordinate term in the relaxed energy derivative."""
+    atoms = frame["atoms"]
+    axes = molpy.Block()
+    axes.insert("tag", np.asarray(atoms["tag"][:1], dtype=np.int32))
+    for key in "xyz":
+        axes.insert("fixed_" + key, np.array([int(key == "z")], dtype=np.int32))
+    frame["fixed_axes"] = axes
+    initial = np.column_stack([atoms[k] for k in "xyz"])
+
+    def quadratic(image):
+        sites = image["atoms"]
+        r = np.column_stack([sites[k] for k in "xyz"])
+        np.testing.assert_array_equal(r[1:], initial[1:])
+        assert r[0, 2] == initial[0, 2]
+        x, y, z = r[0] - r[1] - (4, -0.25, 0)
+        image.meta["energy"] = float(-x * x + y * y - 3 * z * z + 3 * z)
+        for key, value in zip("xyz", (2 * x, -2 * y, 6 * z - 3), strict=True):
+            sites["f" + key] = np.array([value, -value, 0.0, 0.0])
+
+    search = atv.path.Dimer(seed=42, rot_tol=1e-10, f_tol=1e-10)
+    search.set_evaluator(quadratic)
+    search.run(frame, 20)
+    assert search.converged
+
+
 def fixed_band(method):
     def solve(frame, want):
         atoms = frame["atoms"]
@@ -354,6 +380,7 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 
 # fmt: off
 METHODS = [
+    Method("dimer-fixed-axes", anchored_well, fixed_dimer, frozenset({FORCE}), ("ATV_BUILD_PATH",)),
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     # force fields

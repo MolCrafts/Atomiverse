@@ -797,6 +797,55 @@ even if the count equals the budget. The returned Frame holds the physical
 midpoint energy and forces, including after a final translation. Calling
 `run` again starts from that geometry with a fresh initial mode.
 
+### Fixing Cartesian coordinates in a dimer search
+
+On the surface \(V=-x^2+y^2-3z^2+3z\), the most negative curvature
+is along \(z\). Fixing \(z=0\) leaves just one unstable direction,
+\(x\). The search rotates and translates in the free plane. The evaluator
+still sees every coordinate and returns all three forces.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([7], dtype=np.int32))
+for key, value in zip("xyz", (0.15, 0.20, 0.0), strict=True):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+mask = molpy.Block()
+for key, value in zip(("tag", "fixed_x", "fixed_y", "fixed_z"), (7, 0, 0, 1), strict=True):
+    mask.insert(key, np.array([value], dtype=np.int32))
+frame["fixed_axes"] = mask
+
+
+def ridge(image):
+    sites = image["atoms"]
+    x, y, z = (sites[k] for k in "xyz")
+    assert z[0] == 0
+    image.meta["energy"] = float((-x * x + y * y - 3 * z * z + 3 * z)[0])
+    sites["fx"] = 2 * x
+    sites["fy"] = -2 * y
+    sites["fz"] = 6 * z - 3
+
+
+search = atv.path.Dimer(seed=42, rot_tol=1e-10, f_tol=1e-10)
+search.set_evaluator(ridge)
+iterations = search.run(frame, max_iter=20)
+assert search.converged and search.max_force < 1e-10
+assert frame["atoms"]["fz"][0] == -3.0
+```
+
+The midpoint reaches the origin. The force of −3 eV/Å along the locked
+axis remains on the Frame. A support would have to supply +3 eV/Å.
+To hold an entire atom, set its entry in the int32 `atoms.fixed` column
+to 1. The [Dimer API](../api/dynamics.md#dimer-saddle-search) describes
+how the masks combine and which norms control convergence.
+
 ## Finding a minimum-energy crossing
 
 Use `atomiverse.path.MECP` to minimize the mean
