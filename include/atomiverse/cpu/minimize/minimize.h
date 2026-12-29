@@ -169,28 +169,27 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     void install_defaults() override
     {
         invalidate_defaults_();
-        // The same optimizer occurs once per bound phase. Resolve by value
-        // on every build, including after replacement of a borrowed optimizer.
-        std::optional<StressTarget> objective;
+        // The optimizer owns the objective. Pass it to criteria only when polling this loop.
         this->for_each_pending([&](const cpu::Component& c) {
             if (const auto* tri = dynamic_cast<const TriclinicCellRelax*>(&c))
-                objective = tri->target();
+                stress_target_ = &tri->target();
             if (const auto* ortho = dynamic_cast<const AnisotropicCellRelax*>(&c);
                 ortho && ortho->has_component_target())
-                objective = ortho->target();
+                stress_target_ = &ortho->target();
         });
         bool has_stress = false;
         for (auto* criterion : this->criteria_)
         {
-            if (auto* stress = dynamic_cast<StressConverged*>(criterion))
+            if (const auto* stress = dynamic_cast<const StressConverged*>(criterion))
             {
-                stress->resolve_target(objective);
+                if (stress_target_)
+                    stress->validate_target(*stress_target_);
                 has_stress = true;
             }
         }
-        if (objective && !has_stress)
+        if (stress_target_ && !has_stress)
         {
-            default_criterion_ = std::make_unique<StressConverged>(*objective);
+            default_criterion_ = std::make_unique<StressConverged>();
         }
         else if (!this->has_convergence_criterion())
         {
@@ -227,7 +226,10 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     void clear_singular_on_unfix_(std::string_view name) override
     {
         if (optimizer_set_ && *optimizer_set_ == name)
+        {
+            stress_target_ = nullptr;
             optimizer_set_.reset();
+        }
     }
 
   private:
@@ -236,6 +238,7 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     void invalidate_defaults_()
     {
         this->plan_ = {};
+        stress_target_ = nullptr;
         if (default_criterion_)
         {
             this->release_mounted_(default_criterion_.get());

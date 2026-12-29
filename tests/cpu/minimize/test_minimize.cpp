@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -436,6 +437,58 @@ TEST(Minimize, InstallDefaultsKeepsExplicitConvergenceCriterion)
 }
 
 // ── run: budget and stopping rule ─────────────────────────────────────────
+
+// The stub leaves the virial at zero, so the pressure error is exactly
+// minus the applied target on each selected component.
+TEST(Minimize, RunKeepsBorrowedStressCriterionLocalToEachDriver)
+{
+    cpu::StressConverged criterion{std::nullopt, 1e-8};
+    cpu::minimizer::Minimize shear;
+    shear.set_optimizer(
+        cpu::minimizer::TriclinicCellRelax{cpu::StressTarget(cpu::StressTarget::Components{0, 0, 0, 5e-5, 0, 0})});
+    shear.on(minimizer::Phase::force).add(StubForceEvaluator{});
+    shear.add_criterion_ref(criterion);
+    shear.build();
+
+    cpu::minimizer::Minimize normal;
+    normal.set_optimizer(cpu::minimizer::AnisotropicCellRelax{cpu::StressTarget::Diagonal{0, std::nullopt, 0}});
+    normal.on(minimizer::Phase::force).add(StubForceEvaluator{});
+    normal.add_criterion_ref(criterion);
+    normal.build();
+
+    auto frame = make_trivial_frame();
+    shear.run(frame, 1);
+    EXPECT_FALSE(shear.converged());
+    auto other = make_trivial_frame();
+    normal.run(other, 1);
+    EXPECT_TRUE(normal.converged());
+}
+
+TEST(Minimize, RunReplacesAutomaticStressCheckAfterLateRegistration)
+{
+    for (bool borrow : {false, true})
+    {
+        SCOPED_TRACE(borrow);
+        cpu::StressConverged criterion{std::nullopt, 1e-8};
+        cpu::minimizer::Minimize opt;
+        opt.set_units("lj");
+        opt.set_optimizer(cpu::minimizer::AnisotropicCellRelax{cpu::StressTarget::Diagonal{0, std::nullopt, -5e-5}});
+        opt.on(minimizer::Phase::force).add(StubForceEvaluator{});
+        opt.build();
+        if (borrow)
+            opt.add_criterion_ref(criterion);
+        else
+            opt.add_criterion(std::move(criterion));
+
+        EXPECT_FALSE(opt.is_built());
+        auto frame = make_trivial_frame();
+        opt.run(frame, 1);
+        EXPECT_FALSE(opt.converged());
+        ASSERT_EQ(opt.plan().lifecycle_only.size(), 1u);
+        if (borrow)
+            EXPECT_EQ(opt.plan().lifecycle_only.front(), &criterion);
+    }
+}
 
 TEST(Minimize, RunRejectsNegativeBudget)
 {

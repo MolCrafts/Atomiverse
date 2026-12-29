@@ -90,9 +90,9 @@ Three details matter when configuring a run:
   styles) do, by default. ``AM1`` writes none — it is a molecular
   method with no cell — so it cannot drive a cell step. A mounted ``PW``
   computes its analytic virial whenever the plan reads stress (a cell relaxer
-  or a stress/pressure criterion). With a zero virial the cell simply never
-  moves, and a ``PressureConverged(P_target=0)`` reports success on the
-  untouched cell.
+  or a stress/pressure criterion). With zero internal virial, an affine
+  cell step leaves the cell unchanged when all selected targets are zero.
+  A nonzero applied pressure can still drive strain at zero virial.
 * **The first iteration uses the initial virial.** Minimize evaluates the
   starting geometry before any step, even with an iteration budget of zero.
   Each subsequent update uses the virial of the last evaluated geometry.

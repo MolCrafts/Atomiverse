@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -220,18 +221,12 @@ class StressConverged : public Criterion
             throw std::invalid_argument("StressConverged: positive finite stol required");
     }
 
-    /// @brief Resolve the objective by value on each driver build.
-    /// @param objective Mounted component target or empty for an independent check.
-    void resolve_target(const std::optional<StressTarget>& objective)
+    /// @brief Check an explicit target against the mounted optimizer without changing the criterion.
+    /// @param objective Selected component pressures [style pressure].
+    void validate_target(const StressTarget& objective) const
     {
-        if (follow_)
-        {
-            target_ = objective.value_or(StressTarget(0.));
-        }
-        else if (objective && target_ != *objective)
-        {
+        if (!follow_ && target_ != objective)
             throw std::invalid_argument("StressConverged target or selection conflicts with cell optimizer");
-        }
     }
 
     /// @brief Identifier reported as the stop reason.
@@ -246,8 +241,9 @@ class StressConverged : public Criterion
     /// @return Stop on invalid data, Converged below tolerance, otherwise Continue.
     Verdict verdict(const LoopState& s) override
     {
+        const auto& target = follow_ && s.stress_target ? *s.stress_target : target_;
         const auto r =
-            target_.residual(s.frame.meta.get(kStress), s.frame.box.volume(), s.runtime.units.pressure.scale());
+            target.residual(s.frame.meta.get(kStress), s.frame.box.volume(), s.runtime.units.pressure.scale());
         if (!std::isfinite(r.peak))
             return Verdict::Stop;
         const double stol = units::resolve_style_default(stol_, 1e-4 * s.runtime.units.ev_per_cubic_angstrom());
