@@ -1,6 +1,8 @@
 // atv_perf run --case md.bond-harmonic-restrain-cpu --size 36 --threads 1 --artifacts snapshots
 // LJ melt, density 0.8, unshifted cutoff 2.5, skin 0.3, all pair weights one.
-// Compare reference and displaced coordinates by tag with run 0 pre yes post no.
+// On 46,656 beads, one AMD EPYC 9655 thread, best of five alternating calls by tag.
+// Python Evaluate.run 0.044685 s vs LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no 0.131156 s.
+// Native command above with --repeats 1 five times, 0.024043 s vs 0.097719 s for the same deck.
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
