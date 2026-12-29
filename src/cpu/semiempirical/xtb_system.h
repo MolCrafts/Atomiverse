@@ -105,7 +105,8 @@ struct ShellOverlap
     {
         if (la == 2 || lb == 2)
         {
-            const SolidHarmonic a(la, i, d), b(lb, j, d);
+            const SolidHarmonic a(la, i, d);
+            const SolidHarmonic b(lb, j, d);
             const auto& u = a.gradient;
             const auto& v = b.gradient;
             const double product = a.value * b.value;
@@ -129,17 +130,17 @@ struct ShellOverlap
             return radial * product + diagonal * cross + (i == j ? second : 0.);
         }
         // An s orbital has no Cartesian factor.
-        const double x = i < 0 ? 1. : d[i];
-        const double y = j < 0 ? 1. : d[j];
-        const bool same_axis = i >= 0 && i == j;
+        const double x = la == 0 ? 1. : d[i];
+        const double y = lb == 0 ? 1. : d[j];
+        const bool same_axis = la && lb && i == j;
         if (grad)
         {
             const double slope = d_radial * x * y + (same_axis ? d_diagonal : 0.);
             for (int k = 0; k < 3; ++k)
                 grad[k] = slope * d[k];
-            if (i >= 0)
+            if (la)
                 grad[i] += radial * y;
-            if (j >= 0)
+            if (lb)
                 grad[j] += radial * x;
         }
         return radial * x * y + (same_axis ? diagonal : 0.);
@@ -287,7 +288,7 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
             {
                 for (int ib = 0; ib < sj.nao; ++ib)
                 {
-                    const double s = overlap.value(si.l ? ia : -1, sj.l ? ib : -1, delta);
+                    const double s = overlap.value(ia, ib, delta);
                     const int mu = si.ao0 + ia;
                     const int nu = sj.ao0 + ib;
                     sys.S(nu, mu) = sys.S(mu, nu) = s;
@@ -400,7 +401,7 @@ void nuclear_gradient(ShellSystem<Element>& sys, const linalg::RealMatrix& P, co
                 for (int ib = 0; ib < sj.nao; ++ib)
                 {
                     double ds[3];
-                    const double s = overlap.value(si.l ? ia : -1, sj.l ? ib : -1, d, ds);
+                    const double s = overlap.value(ia, ib, d, ds);
                     const double p = P(si.ao0 + ia, sj.ao0 + ib);
                     const double w = W(si.ao0 + ia, sj.ao0 + ib);
                     for (int k = 0; k < 3; ++k)

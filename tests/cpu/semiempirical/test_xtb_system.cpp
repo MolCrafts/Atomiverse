@@ -36,11 +36,12 @@ TEST(ShellOverlap, ValueAndGradientMatchDisplacedGaussianMoments)
     // axis independently gives s-dxy = xy/2, px-dxy = sqrt(2)y(2-x²)/4,
     // dxy-dxy = (1-x²/2)(1-y²/2). Below are the values and derivatives
     // including the derivative of the common exponential at (1,2,-1).
-    const double d[] = {1., 2., -1.}, reverse[] = {-1., -2., 1.};
+    const double d[] = {1., 2., -1.};
+    const double reverse[] = {-1., -2., 1.};
     const double root = std::numbers::sqrt2;
     const double normal = std::pow(std::numbers::pi, -0.75);
     const double norm[] = {normal, root * normal, 2. * normal / std::numbers::sqrt3};
-    const int index[] = {-1, 0, 2};
+    const int index[] = {0, 0, 2};
     const double values[] = {1., 0.5 * root, -0.5};
     const double slopes[][3] = {{0.5, -0.5, 0.5}, {-1.25 * root, -0.25 * root, 0.25 * root}, {1.25, -0.5, -0.25}};
     const double factor = std::exp(-1.5);
@@ -52,7 +53,8 @@ TEST(ShellOverlap, ValueAndGradientMatchDisplacedGaussianMoments)
         basis::Shell a;
         a.l = l;
         a.prim = {{0.5, norm[l]}};
-        double da[3], db[3];
+        double da[3];
+        double db[3];
         EXPECT_NEAR(ShellOverlap(a, b, 6.).value(index[l], 2, d, da), values[l] * factor, 1e-14);
         EXPECT_NEAR(ShellOverlap(b, a, 6.).value(2, index[l], reverse, db), values[l] * factor, 1e-14);
         for (int k = 0; k < 3; ++k)
