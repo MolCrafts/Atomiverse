@@ -70,6 +70,27 @@ TEST(DFTB2, TdCasidaOfAWrappedMoleculeEqualsTheWholeOne)
     }
 }
 
+TEST(RealCasida, SolveRealCasidaProjectsOnlyTheFrontierPair)
+{
+    // Two spectator orbitals flank an S-orthonormal pair (1,1)/√3 and
+    // (1,-1) at overlap 1/2. Mulliken charges are ±1/√3. For F = I eV
+    // and D = 3 eV the sole squared root is 3² + 4 × 3 × 2/3 = 17 eV².
+    const double c = 1. / std::sqrt(3.);
+    const cpu::linalg::RealMatrix overlap = {{1., 0., 0., 0.}, {0., 1., .5, 0.}, {0., .5, 1., 0.}, {0., 0., 0., 1.}};
+    const cpu::linalg::RealMatrix coefficients = {
+        {1., 0., 0., 0.}, {0., c, 1., 0.}, {0., c, -1., 0.}, {0., 0., 0., 1.}};
+    const cpu::linalg::RealVector eps = {-1., 0., 3., 5.};
+    const std::vector<double> kernel{1., 0., 0., 1.};
+    TdDftbResult result;
+    result.n_atoms = 2;
+    cpu::semiempirical::internal::select_casida_pairs(result, 1, 2, 4, 1, 1);
+    cpu::semiempirical::internal::solve_real_casida(result, 1, qm::make_h2(), {0, 2, 4}, overlap, coefficients, eps,
+                                                    kernel);
+    EXPECT_NEAR(result.transition_charge.at(0), c, 1e-12);
+    EXPECT_NEAR(result.transition_charge.at(1), -c, 1e-12);
+    EXPECT_NEAR(result.energy_ev.at(0), std::sqrt(17.), 1e-12);
+}
+
 TEST(RealCasida, SolveRealCasidaRejectsZeroMode)
 {
     // S = 2I makes the two columns S-orthonormal. With Q = (1/2, -1/2),

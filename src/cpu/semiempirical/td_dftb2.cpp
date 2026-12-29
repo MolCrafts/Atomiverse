@@ -15,8 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
-
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -335,7 +333,14 @@ void internal::solve_real_casida(TdDftbResult& out, int n_states, const Frame& w
 
     // Mulliken transition charges q^{ia}_A = 1/2 sum_{mu in A}
     //   (c_{mu i} (S c_a)_mu + c_{mu a} (S c_i)_mu).
-    const linalg::RealMatrix SC = xt::linalg::dot(overlap, coefficients);
+    // The selected occupied and virtual columns are adjacent in C. Form
+    // S C only for these B columns in O(M² B) work and O(M B) storage.
+    const int first_band = out.pair_occ.front();
+    const int bands = out.pair_virt.back() + 1 - first_band;
+    const int m = ao0.back();
+    auto SC = linalg::RealMatrix::from_shape({overlap.shape(0), static_cast<std::size_t>(bands)});
+    linalg::internal::gemm('N', 'N', m, bands, m, 1., overlap.data(), m, &coefficients(0, first_band), m, 0., SC.data(),
+                           m);
     out.transition_charge.assign(static_cast<std::size_t>(n_pair) * n_at, 0.0);
     for (int p = 0; p < n_pair; ++p)
     {
@@ -345,7 +350,8 @@ void internal::solve_real_casida(TdDftbResult& out, int n_states, const Frame& w
         for (int atom = 0; atom < n_at; ++atom)
         {
             for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
-                qp[atom] += 0.5 * (coefficients(mu, i) * SC(mu, a) + coefficients(mu, a) * SC(mu, i));
+                qp[atom] +=
+                    0.5 * (coefficients(mu, i) * SC(mu, a - first_band) + coefficients(mu, a) * SC(mu, i - first_band));
         }
     }
 
