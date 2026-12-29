@@ -435,3 +435,114 @@ def test_prescribed_rejects_invalid_snapshots():
     mid["atoms"] = atoms
     with pytest.raises(ValueError, match=r"atoms\.tag"):
         atv.path.NEB(endpoint(), [mid], 2.0)
+
+
+def test_prescribed_curved_step_aligns_fixed_rows_by_tag():
+    start, mid, end = endpoint(1.0), endpoint(1.0, (7, 41), True), endpoint(2.0)
+    for frame in (start, mid, end):
+        frame["atoms"].insert("fixed", (frame["atoms"]["tag"] == 41).astype(np.int32))
+    mid["atoms"]["y"] = np.array([0.75, 0.0])
+    end["atoms"]["y"] = np.array([0.0, 0.75])
+    band = atv.path.NEB(end, [mid], 2.0, climbing=False)
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+    assert band.run(start, 2) == 2
+    # At r=1.25 the forward tangent is +x. The spring supplies 2(1-0.75)
+    # along x and the harmonic force supplies -2(0.25)(0.75/1.25) along y.
+    # The 0.05 cap scales this first step by 0.1.
+    atoms = band.images[1]["atoms"]
+    np.testing.assert_array_equal(atoms["fixed"], [1, 0])
+    np.testing.assert_allclose(atoms["x"], [0, 1.05], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(atoms["y"], [0, 0.72], rtol=1e-8, atol=0)
+    assert atoms["fx"][0] == atoms["fy"][0] == 0
+
+
+def test_prescribed_rejects_mismatched_interior_mask():
+    start, mid, end = endpoint(1.0), endpoint(1.5), endpoint(2.0)
+    for frame in (start, mid, end):
+        frame["atoms"].insert("fixed", np.array([0, 1] if frame is mid else [1, 0], np.int32))
+    band = atv.path.NEB(end, [mid], 2.0)
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+    with pytest.raises(ValueError, match="fixed"):
+        band.run(start, 1)
+
+
+def test_neb_run_matches_fixed_rows_by_tag():
+    start = endpoint(1.0)
+    end = endpoint(2.5, tags=(7, 41), reverse=True)
+    start["atoms"].insert("fixed", np.array([1, 0], np.int32))
+    end["atoms"].insert("fixed", np.array([0, 1], np.int32))
+    start["atoms"]["y"] = np.array([-0.0, 0.0])
+    end["atoms"]["y"] = np.array([0.0, -0.0])
+    for flags in ([0, 1], [1, 0]):
+        end["atoms"]["fixed"] = np.array(flags, np.int32)
+        band = atv.path.NEB(end, 5, 2.0, climbing=False)
+        band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+        if flags[0]:
+            with pytest.raises(ValueError, match="fixed"):
+                band.run(start, 1)
+            continue
+        assert band.run(start, 1) == 1
+        assert band.converged
+        for i, image in enumerate(band.images):
+            atoms = image["atoms"]
+            np.testing.assert_array_equal(atoms["fixed"], [1, 0])
+            np.testing.assert_array_equal(atoms["tag"], [41, 7])
+            np.testing.assert_array_equal(atoms["x"], [0.0, 1 + 0.375 * i])
+            assert np.signbit(atoms["y"][0])
+            np.testing.assert_array_equal(atoms["fx"], [0, 0])
+        np.testing.assert_array_equal(start["atoms"]["x"], [0, 1])
+        np.testing.assert_array_equal(end["atoms"]["x"], [2.5, 0])
+        np.testing.assert_array_equal(end["atoms"]["fixed"], [0, 1])
+
+
+@pytest.mark.parametrize("method", ["neb", "string"])
+@pytest.mark.parametrize("invalid", ["missing", "flags", "dtype", "all", "position", "axes"])
+def test_run_rejects_invalid_fixed_rows(method, invalid):
+    start, end = endpoint(1.0), endpoint(3.0)
+    flags = [1, 1] if invalid == "all" else [1, 0]
+    end["atoms"].insert("fixed", np.array(flags, np.int32))
+    if invalid != "missing":
+        dtype = np.float64 if invalid == "dtype" else np.int32
+        start["atoms"].insert("fixed", np.array([2, 0] if invalid == "flags" else flags, dtype))
+    if invalid == "position":
+        start["atoms"]["x"] = np.array([0.1, 1.0])
+    if invalid == "axes":
+        start["fixed_axes"] = molpy.Block()
+    evaluator = atv.potentials.bond.Harmonic([1.0], [1.0])
+    if method == "neb":
+        band = atv.path.NEB(end, 3, 2.0, climbing=False)
+        last = 1
+    else:
+        band = atv.path.StringMethod(3, max_iter=1)
+        last = end
+    band.set_evaluator(evaluator)
+    with pytest.raises((RuntimeError, ValueError), match=r"fixed|int32"):
+        band.run(start, last)
+
+
+def test_string_run_locks_rows_at_every_evaluation():
+    start, end = endpoint(-1.0), endpoint(1.0)
+    for frame in (start, end):
+        frame["atoms"].insert("fixed", np.array([1, 0], np.int32))
+        frame["atoms"]["y"] = np.array([0.1, 1.0])
+        frame["atoms"]["z"] = np.array([-0.0, 0.0])
+    seen = []
+
+    def surface(frame):
+        atoms = frame["atoms"]
+        assert atoms["y"][0] == 0.1 and np.signbit(atoms["z"][0])
+        seen.append(atoms["y"][1])
+        double_well(frame)
+
+    string = atv.path.StringMethod(3, step=0.125, max_iter=2, f_tol=0)
+    string.set_evaluator(surface)
+    assert string.run(start, end) == 2
+    assert seen[1::3] == [1, 0.875, 0.875**2]
+    assert string.projected_force(1) == [0, 0, 0, 0, -0.875, 0]
+    for i in range(3):
+        atoms = string.image(i)["atoms"]
+        np.testing.assert_array_equal(atoms["fixed"], [1, 0])
+        assert np.signbit(atoms["z"][0]) and atoms["y"][0] == 0.1
+        assert atoms["fy"][0] == -0.1
+    for frame in (start, end):
+        np.testing.assert_array_equal(frame["atoms"]["y"], [0.1, 1.0])

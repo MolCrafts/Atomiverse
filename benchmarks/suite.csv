@@ -55,9 +55,11 @@ gpw.uks,dft/γ-k-point-uks,CP2K,
 md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
+md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
 md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37
+md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls,LAMMPS,--threads 1
 minimize.cell,optimization/variable-cell-iso-aniso-joint-atom-cell,OpenMM,
 minimize.cell-triclinic,optimization/variable-cell-triclinic,OpenMM,
 minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,
@@ -161,3 +163,4 @@ semiempirical.ipea-hessian,semiempirical/ipea-xtb,xtb,
 semiempirical.nddo-forces-cold,semiempirical/nuclear-forces-chno-molecules,MOPAC,--variant am1 --size 128 --threads 1
 semiempirical.xtb-bomd,molecular-dynamics/dftb-xtb-md,xtb,
 vibration.hessian-lj,molecular-dynamics/fd-hessian-cpu-vib-hessian-cuda-vib-hessian,OpenMM,
+md.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline,LAMMPS,--threads 1

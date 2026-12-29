@@ -3,9 +3,13 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <stdexcept>
 #include <vector>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/replica/internal/prescribed_band.h"
@@ -225,4 +229,44 @@ TEST(PrescribedBand, CollapseSelectsHighestEnergy)
     band.collapse(images, initial);
     EXPECT_EQ(initial.span(kAtom_x)[1], 2);
     EXPECT_EQ(initial.meta.get(kEnergy), 2);
+}
+
+TEST(LinearInterpolation, ExpandCopiesFixedBitsAndExactEndpoints)
+{
+    auto start = two_atoms(0.1, -0.);
+    start.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    start.span(minimizer::kAtomFixed)[0] = 1;
+    start.span(kAtom_y)[0] = -0.;
+    auto end = start;
+    end.span(kAtom_x)[1] = 3;
+    end.span(kAtom_z)[1] = -0.;
+    const auto images = cpu::LinearInterpolation(end, 8).expand(start);
+    for (const auto& image : images)
+    {
+        using Bits = std::array<std::byte, sizeof(StorageReal)>;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            EXPECT_EQ(std::bit_cast<Bits>(image.frame.span(key)[0]), std::bit_cast<Bits>(start.span(key)[0]));
+    }
+    EXPECT_TRUE(std::signbit(images.front().frame.span(kAtom_x)[1]));
+    EXPECT_TRUE(std::signbit(images.back().frame.span(kAtom_z)[1]));
+}
+
+TEST(LinearInterpolation, ExpandRejectsInconsistentLocks)
+{
+    auto a = two_atoms(0, 1);
+    a.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    a.span(minimizer::kAtomFixed)[0] = 1;
+    auto b = a;
+    b.span(kAtom_x)[0] = -0.;
+    EXPECT_THROW((void)cpu::LinearInterpolation(b, 3).expand(a), std::invalid_argument);
+    b.span(minimizer::kAtomFixed)[0] = 0;
+    b.span(minimizer::kAtomFixed)[1] = 1;
+    EXPECT_THROW((void)cpu::LinearInterpolation(b, 3).expand(a), std::invalid_argument);
+    a.span(minimizer::kAtomFixed)[1] = 1;
+    EXPECT_THROW((void)cpu::LinearInterpolation(a, 3).expand(a), std::invalid_argument);
+    a.span(minimizer::kAtomFixed)[1] = 2;
+    EXPECT_THROW((void)cpu::LinearInterpolation(a, 3).expand(a), std::invalid_argument);
+    a.span(minimizer::kAtomFixed)[1] = 0;
+    a.blocks.emplace("fixed_axes", cpu::Block(1));
+    EXPECT_THROW((void)cpu::LinearInterpolation(a, 3).expand(a), std::invalid_argument);
 }

@@ -8,7 +8,7 @@ no test file changes.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import atomiverse as atv
 import molpy
@@ -151,6 +151,25 @@ def energy_only(energy: Callable[[object], float]):
     return solve
 
 
+def _widom_insertion(frame):
+    """One deterministic site, with reduced length 1 Å and energy 1 eV."""
+    atoms = frame["atoms"]
+    types = np.asarray(atoms["type_id"])
+    host, sites = molpy.Frame(), molpy.Frame()
+    for target, select in ((host, types != 9), (sites, types == 9)):
+        target.box = frame.box
+        target.meta["units_style"] = "lj"
+        block = molpy.Block()
+        for key in ("x", "y", "z", "type_id"):
+            block.insert(key, np.asarray(atoms[key])[select])
+        target["atoms"] = block
+    row = atv.potentials.pair.LJTypeCoeff
+    probe = atv.montecarlo.Widom(1.25, 9, [row(9, 0, 0.5, 0.75), row(9, 3, 1, 0.875)], 2.5)
+    probe.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    probe.sample(host, sites)
+    return probe.trial_energies[0]
+
+
 def dftb2(boundary: str):
     method = atv.semiempirical.DFTB2(
         atv.semiempirical.DftbSkSet.mio, boundary=getattr(atv.semiempirical.DftbBoundary, boundary)
@@ -256,11 +275,31 @@ def _start(frame, *evaluators, units="metal", observers=()):
     driver.run(frame, 0)
 
 
+def _abf(frame, want):
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    bias = atv.bias.ABF(atv.bias.DistanceCV(2, 3), 0, 3, 1, 300, 4)
+    driver.set_evaluator(bias)
+    driver.run(frame, 4)
+    assert bias.counts() == [4] and bias.last_bias_force() < 0
+
+
 def _displacement_field(frame, want):
     field = atv.md.FixDfield(0.01, -0.02, 0.015, polarization_feedback=True)
     for k in "xyz":  # the dipole moment of the cell needs the unwrapped positions
         frame["atoms"].insert("i" + k, np.zeros(len(frame["atoms"]["x"]), dtype=np.int32))
     _start(frame, field)
+
+
+def _electrode_finite_field(frame, want):
+    # Only the applied field contributes energy here, so check symmetry at fixed geometry.
+    field = (0.08, -0.03, 0.12)
+    frame["atoms"].insert("charge", np.zeros(len(frame["atoms"]["x"])))
+    bo = atv.md.ConstPotBO(1.2)
+    bo.add_electrode(0, 0.0)
+    bo.set_neutrality("electrodes")
+    bo.set_field(*field)
+    _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
 
 
 def _tied_atoms(frame, want):
@@ -304,6 +343,65 @@ def _gpw(dispersion=None):
     return method
 
 
+def anchored_well():
+    return System(
+        np.ones(4, dtype=int),
+        np.array([[7.25, 8, 8], [4, 8, 8], [6, 8, 8], [10, 8, 8]]),
+        units="metal",
+        columns={"fixed": np.array([0, 1, 1, 1], dtype=np.int32)},
+        topology={"bonds": [[0, 1], [0, 2], [0, 3], [2, 3]]},
+    )
+
+
+def fixed_band(method):
+    def solve(frame, want):
+        atoms = frame["atoms"]
+        fixed = np.asarray(atoms["fixed"])
+        locked = fixed == 1
+        # The last bond joins two anchors, so the peak has a nonzero extensive energy.
+        frame["bonds"]["type_id"] = np.tile(np.array([1, 2, 2, 2], dtype=np.uint64), len(fixed) // 4)
+        end = frame.copy()
+        end["atoms"]["x"] = np.asarray(atoms["x"]) + 1.5 * ~locked
+        bond = atv.potentials.bond
+        term = bond.Class2([bond.Class2Coeff(1, 4, -2, 0, 1), bond.Class2Coeff(2, 2, 0.25, 0, 0)])
+        if method == "string":
+            band = atv.path.StringMethod(9, f_tol=1e-10)
+            band.set_evaluator(term)
+            band.run(frame, end)
+            images = [band.image(i) for i in range(band.n_images)]
+        else:
+            band = atv.path.NEB(end, 9, 2.0, ftol=1e-10)
+            band.set_evaluator(term)
+            band.run(frame, 100)
+            images = band.images
+        assert band.converged
+        for image in images:
+            np.testing.assert_array_equal(image["atoms"]["fixed"], fixed)
+            for k in "xyz":
+                assert np.asarray(image["atoms"][k])[locked].tobytes() == np.asarray(atoms[k])[locked].tobytes()
+        peak = max(images, key=lambda image: image.meta["energy"])
+        frame.meta["energy"] = peak.meta["energy"]
+        for k in ("fx", "fy", "fz"):
+            atoms[k] = np.asarray(peak["atoms"][k])
+
+    return solve
+
+
+def switching_work(frame, _want):
+    """At fixed geometry U(0) = 0, so work and the final potential share all derivatives."""
+    window = atv.perturbation.SoftCorePerturbation(
+        atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, p=1),
+        atv.neighbor.NeighborList(_SOFT_CUT, 0.3),
+        units="metal",
+    )
+    frames = (frame.copy(), frame.copy(), frame)
+    for step, snapshot in enumerate(frames):
+        snapshot.meta["trajectory_id"] = "frozen"
+        snapshot.meta["step"] = step
+    result = window.switching_work(frames, (0, 0.125, 0.125, 0.5))
+    frame.meta["energy"] = result.total_work
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -317,15 +415,26 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 
 # fmt: off
 METHODS = [
+    Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
+    Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
+    # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.
+    Method("pair-table-spline", argon, classical(4.35, lambda: atv.potentials.pair.Table(
+        [1, 4.35], [-0.179225, 0], [-0.02, -0.087], 17, fprime=(-0.02, -0.02), interpolation="spline",
+    )), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
+    Method("rrho-springs", chain, classical(None, lambda: atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0])), _ISOLATED, (_FF,)),
     Method("bonded", chain, classical(
         4.0,
         lambda: atv.potentials.bond.Harmonic([0.0, 15.0], [0.0, 1.53]),
         lambda: atv.potentials.angle.Harmonic([0.0, 2.5], [0.0, 1.95]),
         lambda: atv.potentials.dihedral.Fourier([[], [atv.potentials.dihedral.TorsionTerm(0.06, 3, 0.0), atv.potentials.dihedral.TorsionTerm(0.02, 1, 0.0)]]),
     ), _ISOLATED, _PAIRS),
+    Method("nanotube-stretch", lambda: System(
+        np.full(3, 6), np.array([[3., 5., 6.], [16.5, 7., 9.], [30., 8., 10.]]),
+        cell=np.diag([72., 80., 96.]), units="metal", topology={"bonds": np.array([[0, 1], [1, 2]])},
+    ), classical(18., lambda: atv.potentials.bond.NanotubeStretch([(32., 14.), (10, 10, 14.)])), _CRYSTAL, _PAIRS),
     Method("molecule", charged_chain, classical(
         12.0,
         lambda: atv.potentials.pair.LJCut(0.005, 3.3, 12.0, s12=0, s13=0, s14=0.5),
@@ -333,6 +442,7 @@ METHODS = [
     ), _ISOLATED, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),
+    Method("switching-work", argon, switching_work, _CRYSTAL, _PAIRS),
     *(
         Method(name, argon, classical(8.5, term), _CRYSTAL, _PAIRS)
         for name, term in {
@@ -366,7 +476,14 @@ METHODS = [
     Method("tip4p", tip4p_pair, classical(12.3, lambda: atv.potentials.pair.LJCutTip4pCut(0, 1, 0.15, 0.9572, 1.8242, 0.0067, 3.154, 12.0)), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
+    Method("abf", polar_water, _abf, frozenset({SYMMETRY}), ("ATV_BUILD_MD", "ATV_BUILD_PATH")),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),
+    Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("wall-region", three_atoms, lambda frame, want: _start(
+        frame, atv.md.FixWallRegion((6, 5, 5), 2.5, "in", 1, 1.5),
+        atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",
+    ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

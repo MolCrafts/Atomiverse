@@ -1,5 +1,8 @@
 /// @file benchmarks/perf/components/catalog_cpu.cpp
 /// @brief The component cases of the CPU.
+#ifdef ATV_HAS_PATH
+#include "atomiverse/cpu/bias/abf.h"
+#endif
 #include "atomiverse/cpu/dynamics/barostat.h"
 #include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/fix_aveforce.h"
@@ -16,6 +19,7 @@
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_morse.h"
 #include "atomiverse/cpu/dynamics/fix_wall_reflect.h"
+#include "atomiverse/cpu/dynamics/fix_wall_region.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/minimize/cg.h"
@@ -55,6 +59,7 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+#include "pore.h"
 
 // The rows below run on the CPU only. Move a row to catalog.h, and its header to
 // both files, once it runs on CUDA too.
@@ -121,6 +126,13 @@ ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
 // Barostats
 ATV_COMPONENT("barostat.berendsen", kLiquid, backend::md::Barostat{1.0, 1.0, 0.002});
 
+#ifdef ATV_HAS_PATH
+// atv_perf run --case component.bias.abf-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 5
+// 46,656 LJ atoms, density 0.8, cutoff 2.5, skin 0.3, dt 0.002. AMD EPYC 9655, best of five on one thread.
+// ABF took 0.340 ms per 100 steps and Python MD.run took 0.7295 s. The radial shell law has no timed executable.
+ATV_COMPONENT("bias.abf", kLiquid, backend::bias::ABF{backend::bias::DistanceCV{1, 2}, 0.5, 8.5, 80, 1, 10});
+#endif
+
 // Forces, fields and walls on top of a force field
 ATV_COMPONENT("fix.aveforce", kLiquid, backend::md::FixAveForce{std::nullopt, std::nullopt, 0.});
 ATV_COMPONENT("fix.setforce", kLiquid, backend::md::FixSetForce{std::nullopt, std::nullopt, 0.});
@@ -149,4 +161,28 @@ ATV_COMPONENT("kspace.pppm", kNoGradientIonic, backend::KSpacePPPM{::atv_perf::c
 ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 #endif
 
+using namespace atv_perf;
+using namespace atv_perf::component;
+
+ATV_COMPONENT("wall.region", kPore,
+              backend::md::FixWallRegion{{pore_center, pore_center, 0}, 20 * pore_spacing, "in", 10, 1, 2});
+
+// The full Verlet call includes neighbor construction and shifted LJ forces.
+// Keep that timing separate from the wall-only component clock.
+ATV_PERF_CASE(s, {"md.wall-region-cpu", Backend::cpu, Scope::warm_e2e, "LJ fluid in a cylindrical pore", {"default"}})
+{
+    const auto start = pore(s.size(kPore.side));
+    auto frame = start;
+    ATV::cpu::md::FixWallRegion wall({pore_center, pore_center, 0}, 20 * pore_spacing, "in", 10, 1, 2);
+    Cpu::MD md;
+    mount<Cpu>(md, wall, kPore.dt);
+    Timer timer(s, md, frame, s.steps(kPore.steps));
+    timer.set_reset([&] { frame = start; });
+    timer.warmup();
+    timer.measure();
+    s.metric("atoms", frame.nlocal(), "count");
+    s.metric("wall_energy", wall.last_energy(), "eps");
+    s.metric("energy", frame.meta.get(ATV::kEnergy), "eps");
+    s.check_invariant("nonfinite", count_nonfinite(frame), 0, "count", "finite positions and velocities");
+}
 } // namespace

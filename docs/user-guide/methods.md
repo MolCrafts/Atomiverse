@@ -571,7 +571,7 @@ serves only for exchange.
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import StringMethod
+import atomiverse as atv
 
 
 def well(x, y):
@@ -596,7 +596,7 @@ def muller_brown(frame):
     atoms["fz"] = np.zeros(1)
 
 
-path = StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
+path = atv.path.StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
 path.set_evaluator(muller_brown)
 updates = path.run(well(-0.558, 1.442), well(0.623, 0.028))
 peak = max(range(path.n_images), key=path.energy)
@@ -686,3 +686,61 @@ The endpoints stay fixed. Each image contains the physical energy and
 **projected** forces at the last evaluated positions. Inspect `converged`
 even when `run` returns the full budget. With `climbing=False` the band
 can converge with the saddle between images, underestimating the barrier.
+
+## Locking a substrate
+
+For a fixed-cell path on one rank, put an int32 `fixed` column on
+both endpoints and every supplied interior image. Use 1 for an anchor and
+0 for a mobile atom. Keep at least one mobile atom. Omit the column everywhere to move
+all atoms. The mask locks all three coordinates together. Supply finite,
+bit-identical anchor positions, including the sign of zero. For a neighbor
+list, choose anchors that stay unchanged under periodic wrapping.
+
+In this example the first atom stays at 4 Å as the second crosses a
+quartic barrier. The string samples the saddle at its middle image.
+The six-image climbing band starts with the saddle between images.
+Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+start = molpy.Frame()
+start.meta["units_style"] = "metal"
+start.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+atoms.insert("x", np.array([4.0, 5.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("mass", np.ones(2))
+start["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+start["bonds"] = bonds
+end = start.copy()
+end["atoms"]["x"] = np.array([4.0, 7.0])
+bond = atv.potentials.bond
+term = bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)])
+
+string = atv.path.StringMethod(9, f_tol=1e-10)
+string.set_evaluator(term)
+string.run(start, end)
+band = atv.path.NEB(end, 6, spring_k=2.0, ftol=1e-10)
+band.set_evaluator(term)
+band.run(start, 250)
+assert string.converged and band.converged
+print(string.max_energy() - string.energy(0))  # 1 eV
+print(band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"])
+```
+
+The string requires matching row order and tags. NEB matches the mask
+and positions by tag and returns images in start order. Both methods
+use all atoms for energy and only mobile coordinates for path geometry.
+For the string, `f_tol` bounds each image's full perpendicular force
+norm. Inspect `image(i)` for physical reactions and `projected_force(i)`
+for the last search force. For NEB, `ftol` bounds the largest individual
+mobile atom's projected force norm. Its images report zero force on anchors.

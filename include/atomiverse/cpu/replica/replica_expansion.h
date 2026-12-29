@@ -86,7 +86,8 @@ class LinearInterpolation : public ReplicaExpansion
 {
   public:
     /// @param final_state Geometry of the product state. Must match the initial Frame's
-    ///        atom count — a band between systems with different atoms is not a band.
+    ///        rows and optional atoms.fixed flags. Supply at least one mobile atom.
+    ///        Locked positions must be finite and bit-identical across endpoints.
     /// @param n_images Total images INCLUDING both endpoints. Must be >= 3: with 2 there
     ///        is nothing between the endpoints to relax, which is not a path calculation.
     LinearInterpolation(cpu::Frame final_state, int n_images);

@@ -57,6 +57,13 @@ The *Gate* column lists the CMake options a case needs besides
 
 ### component
 
+For 100 soft-core switches, time `window.switching_work(frames, [(i/100)**2 for i in range(101)])`
+with `time.perf_counter` on 100 prelabelled copies of `argon(37).frame()`
+(50,653 atoms at 0.02071 Å⁻³). Use metal units, `LJSoft(0.0104, 3.4, 8.5)`
+and `NeighborList(8.5, 0.3)`. One thread on AMD EPYC 9655 took 3.010 s
+(best of five after one warm-up). The fixed-coordinate reference is the
+closed-form endpoint difference, with no separate program to time.
+
 One component timed inside a stock driver, one row of
 [`components/catalog.h`](components/catalog.h) each; the row builds
 `component.<name>-cpu` and `component.<name>-cuda`. The time of a sample is the
@@ -79,6 +86,7 @@ that runs on one backend only has its row in the file of that backend.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `md.pair-table-spline-cpu` | `md/pair_table_spline_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Evaluate call on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
 | `md.lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj eam sw-lj` (`eam`, `sw-lj` need MOLPY) | `--steps` (100) CPU MD steps; `--size` is the lattice side (6). LJ fcc (reduced units in metal), EAM Cu Sutton–Chen, SW+LJ Si. `--param tilt=XY,XZ,YZ` (triclinic), `nested=1` (inside an outer Driver). Runs under MPI. Checks (one rank): NVE energy change, final energy and forces against a fresh `cpu::Evaluate`, initial forces against a direct image sum (lj). Artifacts `data`, `eam`, `sw`, `initial.rank<r>.csv`, `final.rank<r>.csv`. |
 | `md.nacl-ewald-cpu` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps`. |
@@ -103,6 +111,16 @@ change.
 | `minimize.distance-cuda` | `minimize/distance_cuda.cu` | CUDA, MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE, FP64 | `lj`, `tree` | Same periodic inputs, iteration budgets and checks as `minimize.distance-cpu`. |
 | `minimize.lbfgs-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lbfgs`, `lbfgs-ls` | CPU counterpart of `minimize.lbfgs-cuda`. Use `--size 37` for 50,653 atoms. Both use the same displaced LJ lattice, metal skin, 8.5 Å cutoff, history 5, 0.1 Å displacement cap and 200 + `--steps` minus 200 moves. Counts cover the last long run, including setup and trials. Fixed steps start at 0.01. Armijo starts at 1 on both. Compare costs per completed move and report force evaluations separately. |
 | `minimize.optimizers-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lj|rosen-lbfgs|cg|fire` | `--steps` iterations (lj 20, rosen 200) of CPU `Minimize` from a fresh Frame and driver, built before the sample. `rosen`: chained Rosenbrock with an O(N) force, `--size` atoms (1000), so the time is optimizer and driver overhead; `lj`: perturbed fcc crystal, `--size` is the side (4). The criterion never converges; a run that stops early is an error. Metrics: force-phase launches, µs per force call. Checks: final energy against the analytic function or a fresh `cpu::Evaluate`, energy decrease, and an untimed run to convergence against the exact minimum (Rosenbrock: Newton on the analytic Hessian; lj: the fcc lattice sum). |
+
+### observe
+
+`atv_perf run --case observe.widom-mixture-cpu --threads 1 --warmup 1 --repeats 5 --json -`
+requires MC and NEIGHBOR. The case inserts probe 9 at 10,000 seeded sites
+(seed 1, T = 1.25) in 23³ displaced FCC cells (48,668 hosts, density 0.8).
+Types 0 and 3 alternate with (ε, σ) of (0.5, 0.75) and (1, 0.875).
+Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
+skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
+provides the reference without an executable timing.
 
 ### path
 

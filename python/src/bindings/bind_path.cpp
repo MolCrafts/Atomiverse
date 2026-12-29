@@ -19,6 +19,7 @@
 #include <span>
 #include <utility>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/irc.h"
 #include "atomiverse/cpu/path/neb.h"
@@ -68,15 +69,18 @@ class EvaluatedBand final : public Component
         f.meta.get(kEnergy) = energies_[image];
         f.meta.get(kEnergyBond) = energies_[image];
         f.meta.get(kStress) = stresses_[image];
+        const auto& rows = optimizer_.rows_;
+        rows.clear_reactions(f);
         constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
         constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
         for (int d = 0; d < 3; ++d)
         {
             auto x = f.span(positions[d]);
             auto force = f.span(forces[d]);
-            for (int i = 0; i < f.nlocal(); ++i)
+            for (int m = 0; m < rows.size(); ++m)
             {
-                const int j = (image * f.nlocal() + i) * 3 + d;
+                const int i = rows[m];
+                const int j = (image * rows.size() + m) * 3 + d;
                 x[i] = optimizer_.x_[j];
                 force[i] = -optimizer_.g_[j];
             }
@@ -104,7 +108,8 @@ cpu::Frame endpoint(const nb::object& obj)
         if (molrs::frame_has_block(*ref, block) && molrs::frame_block_n_rows(*ref, block))
             throw std::invalid_argument("NEB supports bond topology only");
     }
-    auto f = cpu::from_molpy(*ref);
+    auto f = cpu::internal::materialize(*ref, cpu::internal::EmptyHost::reject, {}, std::nullopt, {},
+                                        cpu::internal::FixedAtoms::import_mask);
     if (f.nlocal() == 0)
         throw std::invalid_argument("NEB requires nonempty images");
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
@@ -268,10 +273,22 @@ struct NEB
             }))
         {
             reordered = tail;
-            for (auto& image : reordered)
+            for (std::size_t i = 0; i < reordered.size(); ++i)
             {
+                auto& image = reordered[i];
                 if (!image.restore_import_order(tags, n))
                     throw std::invalid_argument("NEB images need matching atom counts and unique tags");
+                // restore_import_order only permutes migrating columns. Gather
+                // the fixed mask from the original snapshot by its validated tags.
+                const auto& source = tail[i];
+                if (source.has("atoms", "fixed"))
+                {
+                    const auto& index = source.meta.get(cpu::kTagIndex);
+                    const auto flags = source.span(minimizer::kAtomFixed);
+                    auto sorted = image.span(minimizer::kAtomFixed);
+                    for (int j = 0; j < n; ++j)
+                        sorted[j] = flags[index.at(tags[j])];
+                }
             }
             aligned = reordered;
         }
@@ -437,6 +454,8 @@ void bind_path(nb::module_& m)
                     "interior_images in path order. The constructor snapshots these Frames and "
                     "final_frame. All images need matching tags, identities, cells, units and "
                     "bond-only topology. Choose periodic images before construction. "
+                    "Match int32 atoms.fixed by tag (0 mobile, 1 fixed) and supply identical "
+                    "fixed positions. Only mobile atoms enter the tangent, springs and force threshold. "
                     "spring_k is energy/length², ftol energy/length and max_step length.")
         .def(nb::init<nb::object, int, double, bool, int, double, double, int>(), nb::arg("final_frame"),
              nb::arg("n_images"), nb::arg("spring_k"), nb::arg("climbing") = true, nb::arg("climb_after") = 5,
