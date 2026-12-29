@@ -6,6 +6,8 @@
 ::: ATV::cpu::gpw::GapwAugmentation
 ::: ATV::cpu::gpw::GapwCenter
 ::: ATV::cpu::gpw::GapwKind
+::: ATV::cpu::gpw::GapwTerm
+::: ATV::cpu::gpw::GapwXcCenter
 ::: ATV::cpu::gpw::GpwDft
 ::: ATV::cpu::gpw::GpwDft::DensityTreatment
 ::: ATV::cpu::gpw::GpwDft::density_treatment

@@ -587,6 +587,59 @@ in electrons, and the four energy terms in Ha. Python publishes the
 correction in Frame units only if `energy` is absent, preserving any
 earlier total. Always use the return value in Ha for repeated calls.
 
+### Frozen one-center PBE exchange and correlation
+
+For a restricted, spin-summed projection, select `GapwTerm.pbe_xc` on the
+standalone evaluator. Continue the example above with the same Frame and kind.
+
+```python
+xc = atv.gpw.GapwAugmentation([kind], radial_points=160, term=atv.gpw.GapwTerm.pbe_xc)
+delta = xc.calc_energy(frame)
+center = xc.xc_centers[0]
+assert delta == center.e_h - center.e_s
+assert center.e_s == 0 and center.v_s == [0.0]
+print(delta, center.v_h[0])
+```
+
+For each center and branch $t=h,s$, form $\rho_t=\phi^T D_t\phi$ and
+$\mathbf g_t=\nabla\rho_t$. With the PBE energy per volume $f$, the
+correction and its variation are
+
+$$
+\Delta E = \sum_A(E_h-E_s),\qquad E_t=\sum_q w_q f(\rho_t,\mathbf g_t),
+\qquad \delta\Delta E=\sum_A(V_h:\delta D_h - V_s:\delta D_s).
+$$
+
+Both branch matrices use the same sign convention,
+$V_{t,ij}=\sum_q w_q[f_\rho\phi_i\phi_j+
+\mathbf f_g\cdot\nabla(\phi_i\phi_j)]$. Each `xc_centers` entry gives
+`e_h`, `e_s` in Ha and `v_h`, `v_s` in atomic units. Read the symmetric
+matrix at row $i$, column $j\le i$ from offset $i(i+1)/2+j$. Double
+off-diagonal contributions when contracting a triangle. A density–potential
+trace generally differs from the XC energy. The snapshots follow atom
+order and survive a rejected projection. Hartree remains the default and
+uses `centers` instead.
+
+Both branches use the same GC_SIMPLE radii $r=(1+u)/(1-u)$ with
+$u=\cos\theta$, $\theta=j\pi/(R+1)$, $j=1,\ldots,R$. Multiply
+$2\pi r^2\sin\theta/[(R+1)(1-u)^2]$ by $4\pi$ and the normalized
+302-point Lebedev weights. The density cutoff is $10^{-10}$ in atomic
+units. At or below it the integrand and derivatives vanish. The gradient
+derivative vanishes for $|\mathbf g|\le10^{-10}$. This convention uses
+the rounded PW92 coefficient $0.031091$, $\beta=0.066725$,
+$\mu=\beta\pi^2/3$ and $\kappa=0.804$.
+
+The product expansion retains every degree through $2l_{\max}$. The
+angular gradient combines the radial derivative along the unit vector
+with the surface gradient divided by $r$. Applying the transposed
+angular and radial transforms to the weighted derivatives gives both
+matrices without a grid traversal per primitive pair. With $M$ harmonics,
+$K$ distinct radial products and $A$ angular nodes, each transform costs
+$O(RM(K+A))$ plus the sparse Gaunt contractions. Only electronic
+densities enter. No nuclear, compensation or nonlinear core density is
+added. This local correction excludes smooth-grid XC and orbital
+optimization.
+
 ### Local energy and compensation
 
 Following Lippert, Hutter and Parrinello, *Theor. Chem. Acc.* **103**,

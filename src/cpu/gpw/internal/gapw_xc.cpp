@@ -70,12 +70,13 @@ GapwXc::GapwXc(const GapwProducts& products, int points)
     {
         const auto& degree = products.degrees[l];
         std::vector<int> indices;
+        indices.reserve(degree.terms.size());
         for (const auto& key : degree.terms)
             indices.push_back(terms.try_emplace(key, static_cast<int>(terms.size())).first->second);
         for (int m = 0; m <= 2 * l; ++m)
         {
             const int mode = l * l + m;
-            sample(degree.harmonics[m], l, angular_.data() + mode * 4 * stride);
+            sample(degree.harmonics[m], l, angular_.data() + static_cast<std::size_t>(mode) * 4 * stride);
             for (const auto& entry : degree.angular[m])
                 couplings_.push_back({entry.pair, indices[entry.radial] * modes_ + mode, entry.gaunt, entry.weight});
         }

@@ -7,7 +7,6 @@
 #include <map>
 #include <numbers>
 #include <numeric>
-#include <optional>
 #include <stdexcept>
 
 #include "atomiverse/core/gto.h"
@@ -216,7 +215,7 @@ internal::GapwProducts::GapwProducts(std::span<const std::pair<int, double>> she
                 const auto key = std::pair{power, a.exponent + b.exponent};
                 const auto [it, inserted] = index.emplace(key, static_cast<int>(terms.size()));
                 if (inserted)
-                    terms.push_back({power, key.second});
+                    terms.emplace_back(power, key.second);
                 for (int m = 0; m <= 2 * l; ++m)
                 {
                     const double g =
@@ -233,7 +232,7 @@ struct GapwAugmentation::Basis
 {
     int count;
     std::vector<Channel> channels;
-    std::optional<internal::GapwXc> xc;
+    std::unique_ptr<const internal::GapwXc> xc;
 
     Basis(const GapwKind& kind, int points, GapwTerm term)
     {
@@ -247,7 +246,7 @@ struct GapwAugmentation::Basis
             throw std::invalid_argument("GapwKind: set compensation_lmax from zero through twice the largest shell l");
         if (term == GapwTerm::pbe_xc)
         {
-            xc.emplace(products, points);
+            xc = std::make_unique<internal::GapwXc>(products, points);
             return;
         }
         channels.resize(products.degrees.size());
@@ -257,9 +256,13 @@ struct GapwAugmentation::Basis
             auto& channel = channels[l];
             channel.angular.resize(degree.angular.size());
             for (std::size_t m = 0; m < degree.angular.size(); ++m)
+            {
+                channel.angular[m].reserve(degree.angular[m].size());
                 for (const auto& entry : degree.angular[m])
                     channel.angular[m].push_back({entry.pair, entry.radial, entry.weight});
+            }
             std::vector<Gaussian> terms;
+            terms.reserve(degree.terms.size() + 2);
             for (const auto& [power, exponent] : degree.terms)
                 terms.push_back({power, exponent});
             terms.push_back({l, kind.core_exponent});
