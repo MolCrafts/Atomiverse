@@ -11,6 +11,10 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
+// atv_perf run --case semiempirical.gfn0-spin-cpu --size 960 --threads 1
+// C960H1921, neutral doublet at 0 K. Alternate five calls after warm-up
+// with libxtb 6.8.0 singlepoint (GFN0, accuracy 1, one unpaired electron).
+// The hardware and best times are recorded in benchmarks/results.csv.
 ATV_PERF_CASE(s, {"semiempirical.gfn0-spin-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

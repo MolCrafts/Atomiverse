@@ -1,0 +1,2 @@
+case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
+semiempirical.gfn0-spin,cpu,"C960H1921 terminal doublet (2881 atoms), 0 K GFN0 forces, accuracy 1",1,AMD EPYC 9655 96-Core Processor,54.8575,xtb 6.8.0,87.8284,1.60,a1dff3447,2026-12-29
