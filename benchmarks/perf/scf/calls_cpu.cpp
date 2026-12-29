@@ -513,7 +513,7 @@ ATV_CALL("cpcm", waters, 4, {
     WithSolvent hf{rhf(), SolventModel::CPCM, 78.3553};
     return hf.calc_energy(frame).energy_ha;
 });
-ATV_CALL("cpcm-rks", waters, 6, { return cpcm_energy(RKS{BasisSet::STO3G, XCType::PBE}, frame); });
+ATV_CALL("cpcm-rks", waters, 10, { return cpcm_energy(RKS{BasisSet::STO3G, XCType::PBE}, frame); });
 // atv_perf run --case scf.cpcm-uhf-cpu --threads 1, triplet O2 + three waters (11 atoms), UHF/STO-3G.
 // AMD EPYC 9655, best of five, native 0.795161 s, Python 0.625921 s, PySCF 2.15.1 PCM 60.2427 s.
 ATV_CALL("cpcm-uhf", oxygen, 3, {

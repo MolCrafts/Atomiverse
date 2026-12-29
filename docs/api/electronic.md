@@ -10,9 +10,14 @@ Rendered from the header comments by the C++ handler of
 The [continuum solvation example](../tutorial/molecular-environment.md#continuum-solvation)
 uses `atv.scf.CPCM` for RHF energies and forces and
 `atv.scf.UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)`
-for UHF energies. Both correspond to `WithSolvent` with `SolventModel::CPCM`.
+for UHF energies. For Kohn–Sham energies, use
+`atv.scf.RKSCPCM(basis, xc, eps=78.4, charge=0, tol=1e-11, max_iter=200)` or
+`atv.scf.UKSCPCM(basis, n_alpha, n_beta, xc, eps=78.4, charge=0, tol=1e-11, max_iter=200)`.
+They accept the molecular `xc` names and both `set_grid` overloads of the
+corresponding gas-phase methods. Only the RHF wrapper provides forces.
+All four use `WithSolvent` with `SolventModel::CPCM`.
 Read the constructor arguments as properties, including `n_alpha` and `n_beta`
-on `UHFCPCM`. Both methods also expose `radii_scale`, `damping`, `diis_history`,
+on both unrestricted methods. All four also expose `radii_scale`, `damping`, `diis_history`,
 `diis_start` and `residual_tol`. These properties are read-only.
 Calling `set_convergence(tol)` restores `residual_tol` to `sqrt(tol)` even
 after an explicit residual threshold.
