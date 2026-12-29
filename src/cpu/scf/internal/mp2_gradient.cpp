@@ -86,9 +86,13 @@ void add_pair_density(const xt::xtensor<double, 4>& t2, const RealMatrix& Co, co
                 for (int r = 0; r < n; ++r)
                 {
                     if constexpr (Restricted)
+                    {
                         part(i, q, r, j) = 4 * pair(q, r) - 2 * pair(r, q);
+                    }
                     else
+                    {
                         part(i, q, r, j) = pair(q, r);
+                    }
                 }
             }
         }
@@ -857,7 +861,9 @@ GradientResult ump2_analytic_forces(const Frame& frame, const internal::Integral
     for (int k = 0; k < nrot; ++k)
     {
         if (std::abs(curvature(k)) > resolution)
+        {
             weights(k) /= curvature(k);
+        }
         else
         {
             if (std::abs(weights(k)) > resolution)

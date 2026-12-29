@@ -68,8 +68,10 @@ TEST(Mp2Gradient, Ump2PairDensityMatchesUnequalSpinContraction)
                         for (int a = 0; a < 2; ++a)
                         {
                             for (int b = 0; b < 3; ++b)
+                            {
                                 expected += .5 * t(i, 0, a, b) * (oa(p, i) * va(q, a) + oa(q, i) * va(p, a)) *
                                             (ob(r, 0) * vb(s, b) + ob(s, 0) * vb(r, b));
+                            }
                         }
                     }
                     EXPECT_NEAR(gamma(p, q, r, s), expected, 1e-14);
