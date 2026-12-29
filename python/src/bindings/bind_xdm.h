@@ -1,0 +1,87 @@
+#pragma once
+
+#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/scf/xdm.h"
+#include "basis_names.h"
+#include "molpy_frame_bridge.h"
+#include <cmath>
+#include <nanobind/ndarray.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
+#include <utility>
+
+template <class RKSHandle>
+void bind_xdm(nb::module_& m)
+{
+    using namespace ATV::cpu::scf;
+    using Coefficients = nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu>;
+    using Energies = nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::device::cpu>;
+    nb::class_<XDM> xdm(m, "XDM",
+                        "Isolated two-body XDM(BJ) for neutral closed-shell H/O molecules. "
+                        "Uses STO-3G and PBE free volumes. The correction excludes density response.");
+    nb::class_<XDM::Atom>(xdm, "Atom", "Atomic diagnostics in Frame order.")
+        .def_ro("m1", &XDM::Atom::m1, "Squared dipole moment [Bohr²].")
+        .def_ro("m2", &XDM::Atom::m2, "Squared quadrupole moment [Bohr⁴].")
+        .def_ro("m3", &XDM::Atom::m3, "Squared octupole moment [Bohr⁶].")
+        .def_ro("volume", &XDM::Atom::volume, "Hirshfeld volume [Bohr³].")
+        .def_ro("alpha", &XDM::Atom::alpha, "Polarizability [Bohr³].")
+        .def_ro("population", &XDM::Atom::population, "Electron population [e].");
+    nb::class_<XDM::Pair>(xdm, "Pair", "Dispersion coefficients and damped radius.")
+        .def_ro("c6", &XDM::Pair::c6, "C6 [Ha Bohr⁶].")
+        .def_ro("c8", &XDM::Pair::c8, "C8 [Ha Bohr⁸].")
+        .def_ro("c10", &XDM::Pair::c10, "C10 [Ha Bohr¹⁰].")
+        .def_ro("radius", &XDM::Pair::radius, "BJ radius [Bohr].");
+    xdm.def(
+           "__init__",
+           [](XDM* self, const std::string& basis, double a1, double a2) {
+               new (self) XDM(basis_from_name(basis), a1, a2);
+           },
+           nb::arg("basis"), nb::arg("a1"), nb::arg("a2"), "Use STO-3G, dimensionless BJ scale a1 and offset a2 [Å].")
+        .def(
+            "calc_energy",
+            [](XDM& self, const nb::object& frame, const RKSHandle& reference) {
+                const auto& method = reference.method;
+                if (method.basis() != BasisSet::STO3G || method.charge() != 0)
+                    throw std::invalid_argument("XDM requires a neutral STO-3G reference");
+                if (!reference.completed || !method.has_result() || !method.converged())
+                    throw std::runtime_error("XDM requires a converged RKS reference");
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
+                return self.calc_energy(work, method.determinant());
+            },
+            nb::arg("frame"), nb::arg("reference"),
+            "Return the correction [Ha] for RKS converged at this geometry. Leave Frame energy unchanged.")
+        .def(
+            "calc_energy",
+            [](XDM& self, const nb::object& frame, const Coefficients& occupied, const Energies& energies) {
+                const auto n = occupied.shape(1);
+                if (n != energies.shape(0) || !std::in_range<int>(n))
+                    throw std::invalid_argument("XDM requires one orbital energy per occupied column");
+                RealMatrix c = RealMatrix::from_shape({occupied.shape(0), n});
+                RealVector eps = RealVector::from_shape({n});
+                for (std::size_t j = 0; j < n; ++j)
+                {
+                    eps(j) = energies(j);
+                    if (!std::isfinite(eps(j)))
+                        throw std::invalid_argument("XDM requires finite orbital energies");
+                    for (std::size_t i = 0; i < occupied.shape(0); ++i)
+                        c(i, j) = occupied(i, j);
+                }
+                SlaterDeterminant det(std::move(c), std::move(eps), xt::ones<double>({n}), static_cast<int>(n));
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
+                return self.calc_energy(work, det);
+            },
+            nb::arg("frame"), nb::arg("occupied"), nb::arg("energies"),
+            "Return the correction [Ha] for doubly occupied spatial orbitals (AO, MO) and energies (MO,) [Ha]. "
+            "Use Frame order, O 1s, 2s, 2px, 2py, 2pz and H 1s in the raw STO-3G contraction convention.")
+        .def_prop_ro(
+            "atoms",
+            [](const XDM& self) {
+                const auto atoms = self.atoms();
+                return std::vector<XDM::Atom>(atoms.begin(), atoms.end());
+            },
+            "Independent snapshots from the last successful calculation.")
+        .def("pair", &XDM::pair, nb::arg("i"), nb::arg("j"),
+             "Return a pair by zero-based Frame indices. Diagonal terms are diagnostic only.");
+}

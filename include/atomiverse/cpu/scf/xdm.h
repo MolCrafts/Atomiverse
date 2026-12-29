@@ -39,6 +39,11 @@ class XDM
         double c6, c8, c10, radius;
     };
 
+    /// @brief Use tabulated neutral H/O densities and PBE free volumes.
+    /// @param basis STO-3G orbital basis.
+    /// @param a1 BJ scale (dimensionless).
+    /// @param a2 BJ offset [Å].
+    XDM(BasisSet basis, double a1, double a2);
     /// @brief Set up the molecular correction.
     /// @param basis STO-3G orbital basis.
     /// @param a1 BJ scale (dimensionless).

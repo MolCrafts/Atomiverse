@@ -2,6 +2,7 @@
 #include "atomiverse/core/dispersion/internal/xdm.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/basis_data/xdm_neutral.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include <algorithm>
@@ -55,18 +56,10 @@ void panels(const native::Shell& s, const Vec& point, double max_c, double* out)
     }
 }
 
-double neutral(const XDM::Reference& ref, double scale, double r)
-{
-    const auto n = ref.spline.size();
-    const double q = r / (r + scale);
-    const auto i = std::min(n - 1, static_cast<std::size_t>(q * n));
-    const double u = q - static_cast<double>(i) / n;
-    const auto& c = ref.spline[i];
-    return std::abs(c[0] + u * (c[1] + u * (c[2] + u * c[3]))) / (r * r);
-}
-
 constexpr int angular = std::size(lebedev::grid_194);
 } // namespace
+
+XDM::XDM(BasisSet basis, double a1, double a2) : XDM(basis, a1, a2, internal::xdm_neutral()) {}
 
 XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references)
     : basis_(basis), a1_(a1), a2_(a2), references_(std::move(references))
@@ -276,7 +269,7 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                             at_nucleus = true;
                             break;
                         }
-                        density[i] = neutral(*refs[i], scale[i], r[i]);
+                        density[i] = internal::xdm_density(*refs[i], scale[i], r[i]);
                         total += density[i];
                         // Evaluate each pair once. Each lane owns a different
                         // partner and a partial product for the current center.
