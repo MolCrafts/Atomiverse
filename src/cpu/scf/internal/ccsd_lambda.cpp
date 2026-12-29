@@ -337,13 +337,13 @@ void CcsdLambda::fock(const Matrix& singles)
     // (j,b) column of J and theta, accumulate D_oo^T J - J D_vv^T and
     // D_oo theta - theta D_vv over (i,a), with D = one_.
     const int ov = o * v;
-    gemm('N', 'N', width, o, o, 1, direct_.data(), width, one_.data(), n_, 0, work_.data(), width);
-    gemm('N', 'T', width, o, o, 1, theta_.data(), width, one_.data(), n_, 0, other_.data(), width);
+    gemm('N', 'T', width, o, o, 1, direct_.data(), width, one_.data(), n_, 0, work_.data(), width);
+    gemm('N', 'N', width, o, o, 1, theta_.data(), width, one_.data(), n_, 0, other_.data(), width);
 #pragma omp parallel for
     for (int i = 0; i < o; ++i)
     {
-        gemm('N', 'T', ov, v, v, -1, &direct_(i, 0, 0, 0), ov, &one_(o, o), n_, 1, &work_(i, 0, 0, 0), ov);
-        gemm('N', 'N', ov, v, v, -1, &theta_(i, 0, 0, 0), ov, &one_(o, o), n_, 1, &other_(i, 0, 0, 0), ov);
+        gemm('N', 'N', ov, v, v, -1, &direct_(i, 0, 0, 0), ov, &one_(o, o), n_, 1, &work_(i, 0, 0, 0), ov);
+        gemm('N', 'T', ov, v, v, -1, &theta_(i, 0, 0, 0), ov, &one_(o, o), n_, 1, &other_(i, 0, 0, 0), ov);
 
         // Pair exchange exposes g(ca,jb) and g(ik,jb) as submatrices
         // of g(jb,:,:). Store 2 (L1 g_vv - g_oo L1) in the spent ring dual.
