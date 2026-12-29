@@ -48,9 +48,11 @@
 #include "bind_uccsd.h"
 #include "bind_xdm.h"
 #include "npa.h"
+#include "path_handle.h"
 #include "reference_run.h"
 #include "scf_headers.h"
 #include "xc_names.h"
+#include "xc_provider.h"
 
 #include <cmath>
 #include <memory>
@@ -87,6 +89,15 @@ template <>
 struct MethodOptions<ATV::cpu::scf::UHF>
 {
     bool delta_scf_lowdin = false;
+};
+
+template <typename Method>
+    requires(std::is_same_v<Method, ATV::cpu::scf::RKS> || std::is_same_v<Method, ATV::cpu::scf::UKS>)
+struct MethodOptions<Method>
+{
+    // The shared_ptr caster retains the Python provider once per constructor.
+    // Borrow that same reference for GC without doing a lookup during traversal.
+    nb::handle provider;
 };
 
 /// @brief Python-side owner of one concrete mean-field method.
@@ -153,6 +164,25 @@ class MethodHandle : public ATV::cpu::DriverNode
     explicit MethodHandle(Args&&... args) : method(std::forward<Args>(args)...)
     {
     }
+
+    // Validate while construction can still unwind the owned method and its XC provider.
+    template <typename... Args>
+        requires std::is_constructible_v<Method, Args...>
+    MethodHandle(double tol, int max_iter, Args&&... args) : MethodHandle(std::forward<Args>(args)...)
+    {
+        method.set_convergence(tol);
+        method.set_max_iter(max_iter);
+        options.provider = nb::find(dynamic_cast<const ATV::python::PythonXc&>(*method.xc_functional())).ptr();
+    }
+
+    int traverse(visitproc visit, void* arg) const
+    {
+        Py_VISIT(options.provider.ptr());
+        return 0;
+    }
+    // PythonXc clears the callback that closes the cycle. Its shared_ptr
+    // stays valid until the method and any native copies are destroyed.
+    void clear() {}
 
     /// @brief Return owned cold-start arrays, optionally including the AO metric.
     [[nodiscard]] nb::object initial_density(const nb::object& frame, bool with_overlap) const
@@ -628,6 +658,17 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             "Number of Lebedev points per shell for SG0.");
 }
 
+using ATV::python::PythonXc;
+
+template <typename Method>
+nb::object molecular_xc(const MethodHandle<Method>& self, XCScope scope)
+{
+    if (self.method.xc() != ATV::cpu::xc::XCType::Custom)
+        return nb::cast(xc_name(self.method.xc(), scope));
+    const auto& provider = dynamic_cast<const PythonXc&>(*self.method.xc_functional());
+    return nb::cast(&provider, nb::rv_policy::reference);
+}
+
 template <XCScope Scope, typename Method>
 void bind_open_shell_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 {
@@ -655,8 +696,8 @@ void bind_open_shell_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& 
             "n_beta", [](const Handle& self) { return self.method.n_beta(); },
             "Spin-down electron count fixed at construction (read-only).")
         .def_prop_ro(
-            "xc", [](const Handle& self) { return xc_name(self.method.xc(), Scope); },
-            "Exchange-correlation functional name fixed at construction "
+            "xc", [](const Handle& self) { return molecular_xc(self, Scope); },
+            "Exchange-correlation functional fixed at construction "
             "(read-only).");
     bind_single_point(cls);
     bind_ks_grid(cls);
@@ -2093,8 +2134,23 @@ void bind_scf(nb::module_& m)
         },
         "Actual CPU HF compiler and OpenMP runtime configuration.");
 
+    nb::class_<PythonXc>(
+        m, "XcFunctional", nb::type_slots(ATV::python::path_gc_slots<PythonXc>()),
+        "Batched semilocal XC for RKS and UKS. With ingredients='rho', callback(a, b) returns "
+        "(f, va, vb). With 'rho_sigma', callback(a, b, aa, ab, bb) returns (f, va, vb, vaa, vab, vbb). "
+        "Inputs are owned spin densities and gradient dot products (ab unscaled). Return the energy "
+        "per volume and its first partial derivatives in atomic units as contiguous float64 NumPy vectors. "
+        "At equal spin densities and gradients RKS requires va == vb and, for 'rho_sigma', vaa == vbb. "
+        "UKS uses independent spin derivatives. A bound callback keeps its owner alive while the provider "
+        "is reachable. Python can collect cycles through the provider, RKS or UKS.")
+        .def(nb::init<nb::callable, const std::string&>(), nb::arg("callback"), nb::arg("ingredients") = "rho")
+        .def_prop_ro("callback", &PythonXc::callback, "The retained Python callable.")
+        .def_prop_ro("ingredients", [](const PythonXc& xc) {
+            return xc.ingredients() == ATV::electronic::XcIngredients::Rho ? "rho" : "rho_sigma";
+        });
+
     nb::class_<MethodHandle<RKS>, ATV::cpu::DriverNode> rks(
-        m, "RKS",
+        m, "RKS", nb::type_slots(ATV::python::path_gc_slots<MethodHandle<RKS>>()),
         "Restricted Kohn-Sham (RKS) density-functional theory (DFT): the "
         "electrons are described by the orbitals of a fictitious "
         "non-interacting system chosen to reproduce the real electron "
@@ -2110,6 +2166,14 @@ void bind_scf(nb::module_& m)
     bind_vv10(rks);
     bind_xdm<MethodHandle<RKS>>(m);
     rks.def(
+        "__init__",
+        [](MethodHandle<RKS>* self, const std::string& basis, std::shared_ptr<PythonXc> xc, int charge, double tol,
+           int max_iter) {
+            new (self) MethodHandle<RKS>(tol, max_iter, basis_from_name(basis), std::move(xc), charge);
+        },
+        nb::arg("basis"), nb::arg("xc"), nb::arg("charge") = 0, nb::arg("tol") = 1.0e-9, nb::arg("max_iter") = 100,
+        "Construct RKS with a shared XcFunctional. Each spin receives half the total density.");
+    rks.def(
            "__init__",
            [](MethodHandle<RKS>* self, const std::string& basis, const std::string& xc, int charge, double tol,
               int max_iter) {
@@ -2124,8 +2188,8 @@ void bind_scf(nb::module_& m)
            "functional or basis name raises ValueError listing the supported "
            "ones.")
         .def_prop_ro(
-            "xc", [](const MethodHandle<RKS>& self) { return xc_name(self.method.xc(), XCScope::CpuMolecular); },
-            "Exchange-correlation functional name fixed at construction "
+            "xc", [](const MethodHandle<RKS>& self) { return molecular_xc(self, XCScope::CpuMolecular); },
+            "Exchange-correlation functional fixed at construction "
             "(read-only).");
     rks.def(
            "grid_electrons", [](const MethodHandle<RKS>& self) { return self.method.grid_electrons(); },
@@ -2205,7 +2269,7 @@ void bind_scf(nb::module_& m)
              "are zero.");
 
     nb::class_<MethodHandle<UKS>, ATV::cpu::DriverNode> uks(
-        m, "UKS",
+        m, "UKS", nb::type_slots(ATV::python::path_gc_slots<MethodHandle<UKS>>()),
         "Unrestricted Kohn-Sham (UKS) density-functional theory: RKS with "
         "independent spatial orbitals for the spin-up (alpha) and spin-down "
         "(beta) channels, for open-shell systems with unpaired electrons "
@@ -2216,6 +2280,15 @@ void bind_scf(nb::module_& m)
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(uks);
+    uks.def(
+        "__init__",
+        [](MethodHandle<UKS>* self, const std::string& basis, int n_alpha, int n_beta, std::shared_ptr<PythonXc> xc,
+           int charge, double tol, int max_iter) {
+            new (self) MethodHandle<UKS>(tol, max_iter, basis_from_name(basis), n_alpha, n_beta, std::move(xc), charge);
+        },
+        nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("xc"), nb::arg("charge") = 0,
+        nb::arg("tol") = 1.0e-8, nb::arg("max_iter") = 100,
+        "Construct UKS with a shared XcFunctional and independent spin densities.");
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",

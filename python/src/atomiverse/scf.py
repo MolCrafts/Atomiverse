@@ -138,6 +138,17 @@ Constructors
     Use stable, integer-occupation all-electron UHF in vacuum with exact
     Coulomb and exchange. On success it publishes the energy and preserves forces.
 
+``XcFunctional(callback, ingredients="rho")``
+    Pass as ``xc`` to RKS or UKS. For spin densities ``a, b``, return
+    ``(f, va, vb)`` with the energy per volume and its partial derivatives
+    in atomic units. With ``"rho_sigma"``, also accept the gradient products
+    ``aa, ab, bb`` (unscaled dot products) and append ``vaa, vab, vbb``.
+    At equal spin densities and gradients, RKS requires ``va == vb`` and,
+    for ``"rho_sigma"``, ``vaa == vbb``. UKS treats the spins independently.
+    The provider exposes read-only ``callback`` and ``ingredients`` properties.
+    Inputs are owned NumPy vectors. Return contiguous float64 vectors of
+    matching length. Each method retains the provider as ``method.xc``.
+
 ``RKS(basis, xc, charge=0, tol=1e-9, max_iter=100)``
     Closed-shell Kohn-Sham DFT.
 

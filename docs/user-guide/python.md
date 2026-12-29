@@ -1849,6 +1849,85 @@ The printed energy reproduces **−74.961754 Ha**, the reference value at this
 geometry (LibreTexts *Live Textbook of Physical Chemistry* §28.2,
 cross-checked against PySCF 2.13), within 1 × 10⁻³ Ha.
 
+### Python exchange-correlation callbacks
+
+Pass an `atv.scf.XcFunctional` as `xc` to `RKS` or `UKS`. This example uses
+Slater exchange for the hydrogen molecule and its cation.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def exchange(a, b):
+    va = -np.cbrt((6 / np.pi) * a)
+    vb = -np.cbrt((6 / np.pi) * b)
+    return 0.75 * (a * va + b * vb), va, vb
+
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+
+def evaluate(frame):
+    xc = atv.scf.XcFunctional(exchange)
+    neutral = atv.scf.RKS("STO-3G", xc=xc)
+    cation = atv.scf.UKS("STO-3G", 1, 0, xc=xc, charge=1)
+    print(neutral.calc_energy(frame).energy_ha)
+    print(cation.calc_forces(frame))  # eV/Å
+
+
+evaluate(frame)
+```
+
+Each call covers a batch of grid points. The batch length can vary.
+Use the following argument and return order.
+
+| `ingredients` | Callback | Return tuple |
+| --- | --- | --- |
+| `"rho"` (default) | `callback(a, b)` | `(f, va, vb)` |
+| `"rho_sigma"` | `callback(a, b, aa, ab, bb)` | `(f, va, vb, vaa, vab, vbb)` |
+
+The spin densities `a` and `b` are in Bohr⁻³. Each is half the total density
+in RKS. The gradient products `aa`, `ab`, `bb` are in Bohr⁻⁸, with
+`ab` equal to the dot product of the two gradients. The squared gradient of
+the total density is `aa + 2*ab + bb`.
+
+Return the energy **per volume** `f` (Ha/Bohr³) and its first partial
+derivatives with respect to the inputs, in order. Density derivatives have
+units of Ha and gradient-product derivatives have units of Ha Bohr⁵.
+For example, a term depending only on `aa + 2*ab + bb` contributes twice
+as much to `vab` as to `vaa`. Supply first derivatives even for
+`calc_energy` because the SCF potential needs them.
+
+RKS uses one potential for both spins. At equal spin densities and
+gradients, the callback must return `va == vb` and, for `"rho_sigma"`,
+`vaa == vbb` at every point. RKS raises `ValueError` if either equality
+fails. UKS uses both derivatives independently, even when the spin
+densities coincide.
+
+Inputs are independent NumPy vectors that can be retained. Each output
+must be a finite, contiguous one-dimensional NumPy `float64` array of
+the same length. Each method retains the provider and its callable.
+The read-only `method.xc` returns that provider or the built-in name.
+On a provider, `xc.callback` and `xc.ingredients` are read-only and return
+the original callable and the selected ingredient string.
+Use a deterministic, thread-safe callback since grid workers can evaluate
+batches in any order. Callback exceptions propagate to the caller.
+
+This interface covers semilocal energies and analytic forces. It supplies
+no exact exchange, kinetic energy density, Laplacian or response kernel.
+See the [DFT roadmap](../roadmap/dft.md) for backend support.
+
 ### Mulliken charges and spin populations
 
 After a converged molecular `RHF` or `UHF` calculation, call `mulliken()`
