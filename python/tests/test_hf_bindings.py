@@ -532,6 +532,63 @@ def test_rhf_level_shift_changes_first_update(basis, first):
     assert shifted_water(basis, 0.0, 2).energy() != pytest.approx(first[2], abs=1e-8)
 
 
+def test_rhf_diis_error_requires_latest_converged_result():
+    method = scf.RHF("STO-3G")
+    with pytest.raises(RuntimeError, match="DIIS error"):
+        _ = method.diis_error
+    assert method.calc_energy(water_frame()).converged
+    assert 0 < method.diis_error < method.residual_tol
+    with pytest.raises(AttributeError):
+        method.diis_error = 0.0
+    with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
+        method.calc_energy(object())
+    with pytest.raises(RuntimeError, match="DIIS error"):
+        _ = method.diis_error
+    method.set_max_iter(1)
+    assert not method.calc_energy(water_frame()).converged
+    with pytest.raises(RuntimeError, match="DIIS error"):
+        _ = method.diis_error
+
+
+# PySCF 2.15.1 RHF.kernel() [Ha], Cartesian STO-3G, neutral singlet, MINAO,
+# CDIIS(8) from cycle 1, SciPy 1.18.1 EVD for DIIS only, no shift or damping,
+# max_cycle=200, conv_tol=1e-12, conv_tol_grad=residual. Repeat water_frame
+# every 4 Å along x. Move the second oxygen along z by dz Bohr.
+@pytest.mark.parametrize(
+    "waters,dz,residual,energy",
+    [
+        (8, 0.0, 1e-10, -599.6949297548844),
+        (8, 1e-4, 1e-10, -599.6949359225832),
+        (12, 0.0, 1e-10, -899.5415297217321),
+        (12, 0.0, 1e-12, -899.5415297217326),
+    ],
+)
+def test_rhf_cdiis_water_chain(waters, dz, residual, energy):
+    frame = water_frame()
+    monomer = frame["atoms"]
+    atoms = molpy.Block()
+    for key in ("atomic_number", "mass", "x", "y", "z"):
+        values = np.tile(monomer[key], waters)
+        if key == "x":
+            values += np.repeat(4.0 * np.arange(waters), 3)
+        if key == "z":
+            values[3] += dz / 1.8897261245650618
+        atoms.insert(key, values)
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(4.0 * waters + 20.0)
+    method = scf.RHF("STO-3G", charge=0, tol=1e-12, max_iter=200)
+    method.set_threads(1)
+    method.set_init_guess("minao")
+    method.set_diis(8, start=1)
+    method.set_damping(0.0)
+    method.set_level_shift(0.0)
+    method.set_convergence(method.tol, residual=residual)
+    result = method.calc_energy(frame)
+    assert result.converged and 0 < result.iterations <= method.max_iter
+    assert 0 < method.diis_error < residual
+    assert result.energy_ha == pytest.approx(energy, rel=0, abs=1e-8)
+
+
 @pytest.mark.parametrize("space,start,budget", [(2, 1, 5), (8, 4, 4)])
 def test_rhf_run_refreshes_diis_controls(space, start, budget):
     reused, fresh = (scf.RHF("def2-SVP", tol=1e-12, max_iter=budget) for _ in range(2))

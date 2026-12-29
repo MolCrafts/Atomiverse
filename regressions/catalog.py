@@ -21,6 +21,7 @@ from systems import (
     branched_chain,
     chain,
     charged_chain,
+    displaced_water_chain,
     hydrogen_cell,
     oxygen_cage,
     polar_water,
@@ -184,6 +185,20 @@ def _td_dftb_mesh(frame):
     method = dftb2("lattice")
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
     return method.td_casida(frame, 1).energy_ev[0]
+
+
+def _rhf_cdiis(frame, want):
+    method = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    method.set_init_guess("minao")
+    method.set_diis(8, start=1)
+    method.set_damping(0.0)
+    method.set_level_shift(0.0)
+    method.set_convergence(method.tol, residual=1e-10)
+    if FORCE in want:
+        method.calc_forces(frame)
+    else:
+        method.calc_energy(frame)
+    assert method.converged() and 0 <= method.diis_error < method.residual_tol
 
 
 def _mp2(frame):
@@ -588,6 +603,7 @@ METHODS = [
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
+    Method("rhf-cdiis", displaced_water_chain, _rhf_cdiis, frozenset({FORCE}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),

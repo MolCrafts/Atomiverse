@@ -194,6 +194,15 @@ def water() -> System:
     return System(np.array([8, 1, 1]), np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]]))
 
 
+def displaced_water_chain() -> System:
+    """Eight parallel waters, with the second oxygen moved by +1e-4 Bohr along z."""
+    xyz = np.array(
+        [(4.0 * j, y, z) for j in range(8) for y, z in ((0.0, 0.1173), (0.7572, -0.4692), (-0.7572, -0.4692))]
+    )
+    xyz[3, 2] += 1e-4 / 1.8897261245650618
+    return System(np.array([8, 1, 1] * 8), xyz)
+
+
 def polar_water() -> System:
     return replace(
         water(), units="metal", types=np.array([0, 1, 1]), columns={"charge": np.array([-0.834, 0.417, 0.417])}
