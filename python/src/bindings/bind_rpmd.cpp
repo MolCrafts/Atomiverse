@@ -201,11 +201,22 @@ void bind_rpmd(nb::module_& m)
     nb::class_<RpmdBead> bead(m, "_RpmdBead");
     python::bind_path_evaluators(bead);
     nb::class_<H>(m, "Rpmd", nb::type_slots(python::path_gc_slots<H>()),
-                  "Physical-mass microcanonical dynamics of a "
+                  "Physical-mass dynamics of a "
                   "ring. Temperature sets spring frequencies. k_external "
                   "selects an exact isotropic trap.")
         .def(nb::init<int, double, double, double, const std::optional<std::string>&>(), nb::arg("n_beads"),
              nb::arg("temperature"), nb::arg("dt"), nb::arg("k_external") = 0., nb::arg("units") = nb::none())
+        .def(
+            "set_local_pile",
+            [](H& h, double tau_centroid, std::uint64_t seed) {
+                h.require_idle();
+                h.driver.set_local_pile(tau_centroid, seed);
+            },
+            nb::arg("tau_centroid"), nb::arg("seed") = 1,
+            "Enable local PILE before the first run with a fast or slow evaluator. "
+            "The centroid relaxation time uses run time units. All beads are thermostatted.")
+        .def_prop_ro("tau_centroid", [](const H& h) { return h.driver.tau_centroid(); })
+        .def_prop_ro("pile_seed", [](const H& h) { return h.driver.pile_seed(); })
         .def("initialize", &H::initialize, nb::arg("beads"),
              "Copy distinct initial bead Frames. For periodic rings supply ix, "
              "iy, iz on every bead or omit all three for shortest links.")

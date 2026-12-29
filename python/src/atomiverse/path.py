@@ -39,7 +39,7 @@ if has_domain("md"):
             super().__init__(n_beads, temperature, dt, k_external, units)
 
         def run(self, frame, n_blocks):
-            """Advance n_blocks deterministic blocks on the same centroid Frame."""
+            """Advance n_blocks blocks on the same centroid Frame."""
             super().run(frame, n_blocks * self._block)
 
     class Rest2(require_cpp().Rest2):
@@ -124,8 +124,9 @@ if has_domain("md"):
     class Pimd(require_cpp().Pimd):
         """Propagate equal-mass free or trapped ring polymers in run units.
 
-        Physical-mass microcanonical RPMD production (mode="rpmd") currently
-        requires device="cpu".
+        Physical-mass RPMD (mode="rpmd") requires device="cpu". It runs
+        microcanonically by default. With an evaluator, enable canonical
+        sampling via set_local_pile(tau_centroid, seed=1) before run.
         Initialize with distinct bead Frames or start with identical copies of
         the centroid. A periodic ring accepts ix, iy, iz on all beads or infers
         unambiguous shortest links when all image columns are absent. Each block advances steps_per_block steps.
