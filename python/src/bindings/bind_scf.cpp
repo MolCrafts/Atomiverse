@@ -2100,14 +2100,14 @@ void bind_scf(nb::module_& m)
             return result;
         }
 
-        const TS::Correction& correction() const
+        [[nodiscard]] const TS::Correction& correction() const
         {
             if (!completed_)
                 throw std::logic_error("TS requires a successful calculation");
             return solver.correction();
         }
 
-        VectorArray column(double TS::Atom::* field) const
+        [[nodiscard]] VectorArray column(double TS::Atom::* field) const
         {
             const auto& atoms = correction().atoms;
             std::vector<double> values(atoms.size());
