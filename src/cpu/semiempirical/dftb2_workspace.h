@@ -24,7 +24,9 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
@@ -53,7 +55,6 @@ struct Scc3obResult
     double e_rep_ha = 0;
     double residual = 0;
     int iterations = 0;
-    std::vector<double> dq;
     const linalg::RealMatrix* C = nullptr;
     const linalg::RealVector* eps = nullptr;
     int n_occ = 0;
@@ -64,19 +65,14 @@ struct Scc3obResult
 namespace ATV::cpu::semiempirical
 {
 
-struct DFTB2::Workspace : NeighborConsumer
+struct DFTB2::Workspace
 {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
     gpw::AtmWorkspace atm;
     gpw::D3PeriodicWorkspace periodic_d3;
-    // A driver scans the component before it binds a Frame. The full list
-    // is mandatory then, but its required radius is known only at binding.
-    std::optional<double> mounted_cutoff;
-    [[nodiscard]] AccReal neighbor_cutoff() const override { return mounted_cutoff.value_or(0.); }
-    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     const dispersion::D3Params* dispersion_params = nullptr;
-    void prepare_dispersion(const Frame& frame, bool mounted = false)
+    void prepare_dispersion(const Frame& frame)
     {
         if (!owner->dispersion_)
             return;
@@ -109,23 +105,14 @@ struct DFTB2::Workspace : NeighborConsumer
         double heights[3]{};
         if (d3.periodic)
         {
-            double length_per_angstrom = 1.;
-            if (units::has_frame_units(frame))
-            {
-                const auto run =
-                    units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
-                length_per_angstrom =
-                    units::convert(1., units::PhysicalUnits::from_style("electronic").length(), run.length());
-            }
+            const Box box = cell_in_angstrom(frame);
             for (int a = 0; a < 3; ++a)
             {
-                heights[a] = frame.box.face_height(a) * units::kAngstromInBohr / length_per_angstrom;
-                if (!frame.box.periodic()[a] || !(heights[a] > 0) || !std::isfinite(heights[a]))
+                heights[a] = box.face_height(a) * units::kAngstromInBohr;
+                if (!box.periodic()[a] || !(heights[a] > 0) || !std::isfinite(heights[a]))
                     throw std::invalid_argument("DFTB2 D3 requires a finite fully periodic cell");
             }
             periodic_d3.resize(frame.nlocal());
-            if (mounted)
-                mounted_cutoff = d3.cutoff * length_per_angstrom;
         }
         if (d3.three_body)
         {
@@ -170,7 +157,7 @@ struct DFTB2::Workspace : NeighborConsumer
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, n);
+            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }
@@ -232,9 +219,16 @@ struct DFTB2::Workspace : NeighborConsumer
     std::vector<double> ps_diag, ps_diag_beta, shift_a, shift_b;
     std::vector<double> mix_in, mix_out;
 
+    std::vector<const basis_data::Dftb3obElement*> elements_3ob;
+    std::vector<int> offsets_3ob;
+    std::array<std::vector<double>, 3> coordinates_3ob;
+    std::optional<internal::GammaLattice> gamma_3ob;
+    linalg::RealMatrix block_h, block_s;
     std::optional<internal::ForceScratch3ob> force_3ob;
     std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
 
+    static Box cell_in_angstrom(const Frame& frame);
+    void prepare_3ob(const Frame& frame);
     void prepare_force_3ob(const Frame& frame)
     {
         if (owner->sk_set_ != DftbSkSet::ThreeOb || frame.nlocal() == 0)
@@ -285,6 +279,8 @@ struct DFTB2::Workspace : NeighborConsumer
             shells.reset();
         if (owner->multiplicity_ == 1)
         {
+            if (owner->sk_set_ == DftbSkSet::ThreeOb && n > 0)
+                prepare_3ob(frame);
             // Both molecular SK sets have at most four orbitals per atom.
             owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
             if (owner->electronic_temperature_ > 0 && n > 0)
@@ -369,7 +365,8 @@ struct DFTB2::Workspace : NeighborConsumer
     void record(bool predicted);
     [[nodiscard]] double hubbard_energy(const Frame& f, const std::vector<double>& dq) const;
     void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host);
-    double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress, const LaunchContext* mounted);
+    double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress,
+                          const LaunchContext* image_ctx);
     void require_finite(bool want_forces, bool want_stress) const;
 
     template <class Shift, class Diagonalize, class Charges, class Accept, class Mix>
@@ -440,7 +437,8 @@ struct DFTB2::Workspace : NeighborConsumer
         int n_at, int n_ao, int n_occ, const std::vector<const basis_data::DftbElementRow*>& el,
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
         const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
-        const double* dq_guess, const ATV::electronic::MonkhorstPack& k_points, Runtime* host = nullptr);
+        const double* dq_guess, const ATV::electronic::MonkhorstPack& k_points, Runtime* host = nullptr,
+        internal::dftb2::BlochOrbitals* orbitals = nullptr);
     internal::dftb2::SccResult scc_energy_unrestricted(int n_at, int n_ao, int n_alpha, int n_beta,
                                                        const std::vector<const basis_data::DftbElementRow*>& el,
                                                        const std::vector<int>& ao0, const int* type,
@@ -470,15 +468,13 @@ struct DFTB2::Workspace : NeighborConsumer
                       std::vector<double>& out_spin, std::array<double, 6>& out_stress, double& out_residual,
                       int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host = nullptr,
                       const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
-    internal::dftb2::Scc3obResult scc_3ob(const std::vector<const basis_data::Dftb3obElement*>& el,
-                                          const std::vector<int>& ao0, const std::vector<int>& Z,
-                                          const std::vector<double>& x_b, const std::vector<double>& y_b,
-                                          const std::vector<double>& z_b, int n_at, int n_ao, int n_occ, double tol,
-                                          int max_iter, double mix_beta, Runtime* host = nullptr);
+    double assemble_3ob(const internal::DftbImages* images);
+    internal::dftb2::Scc3obResult scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
+                                          const internal::DftbImages* images, const double* guess);
     double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
-                      double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms,
-                      Runtime* host = nullptr);
+                      double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,
+                      const internal::DftbImages* images, const double* guess);
 };
 
 } // namespace ATV::cpu::semiempirical

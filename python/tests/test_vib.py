@@ -285,6 +285,158 @@ def test_run_from_cartesian_owns_result_without_building_plan(ar_dimer_frame, de
     np.testing.assert_array_equal(driver.last_result().hessian, after.hessian)
 
 
+# Internal gradients x, y and z annihilate rigid motions and are mutually
+# orthogonal in the inverse mass metric. For H = sum K g g^T, set
+# S = sum g_i²/m_i and T = sum g_i²/m_i². Then λ = K S, μ = S/T, k = K S²/T.
+# Pins from 65-digit decimal sums with IUPAC 2013 masses and CODATA 2014
+# (Mohr et al., Rev. Mod. Phys. 88, 035009), ν = sign(λ) sqrt(|λ| e 1e20 / amu_kg)/(2π c_cm/s).
+@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_mode_properties_of_orthogonal_springs(n, reverse):
+    xyz = np.array([[0.0, 0, 0], [1.0, 0, 0], [0.0, 1, 0]])[:n]
+    numbers = np.array([8, 1, 6], dtype=np.uint32)[:n]
+    oxygen, hydrogen, carbon = 15.999, 1.008, 12.011
+    x = np.array([-1, 0, 0, 1, 0, 0, 0, 0, 0])
+    y = np.array([0, -1, 0, 0, 0, 0, 0, 1, 0])
+    t = np.array([1, 1, 0, 0, -1, 0, -1, 0, 0])
+    z = t + hydrogen / (oxygen + hydrogen) * x + carbon / (oxygen + carbon) * y
+    count = 1 if n == 2 else 3
+    gradients = np.array([z, y, x])[-count:, : 3 * n]
+    order = np.arange(n)[::-1] if reverse else np.arange(n)
+    gradients = gradients.reshape(count, n, 3)[:, order].reshape(count, 3 * n)
+    h = sum(k * np.outer(g, g) for k, g in zip([-2, 3, 4][-count:], gradients, strict=True))
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    for axis, column in zip("xyz", xyz[order].T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("atomic_number", numbers[order])
+    atoms.insert("mass", np.full(n, 99.0))  # Deliberately inconsistent with Z.
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(_BOX_A)
+    result = atv.vibration.Hessian(device="cpu").run_from_cartesian(frame, h)
+    masses = np.array([oxygen, hydrogen, carbon])[order]
+    modes = gradients.T / np.sqrt(np.repeat(masses, 3))[:, None]
+    modes /= np.linalg.norm(modes, axis=0)
+    overlap = np.sum(result.normal_modes * modes, axis=0)
+    np.testing.assert_allclose(abs(overlap), 1.0, rtol=1e-8, atol=0)
+    for values, pins in (
+        (result.frequencies, [-797.6361888020112, 344.8349350783096, 1071.0191711771556]),
+        (result.reduced_masses, [1.169136687937213, 13.44847911005504, 1.067271439355588]),
+        (result.force_constants, [-2.735362139590429, 5.880788099262058, 4.502038661424396]),
+    ):
+        assert values.dtype == np.float64 and values.shape == (count,)
+        np.testing.assert_allclose(values, pins[-count:], rtol=1e-8, atol=0)
+
+
+def test_mode_properties_are_independent_snapshots(ar_dimer_frame):
+    driver = atv.vibration.Hessian(device="cpu")
+    flat = driver.run_from_cartesian(ar_dimer_frame, np.zeros((6, 6)))
+    last = driver.last_result()
+    driver.run_from_cartesian(_ar_dimer_frame(1), np.eye(6))
+    for name, expected in (("reduced_masses", _MASS_AR_AMU), ("force_constants", 0.0)):
+        with pytest.raises(AttributeError):
+            setattr(flat, name, np.ones(1))
+        getattr(flat, name)[:] = -1
+        for result in (flat, last):
+            np.testing.assert_allclose(getattr(result, name), [expected], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(driver.last_result().reduced_masses, [1.008], rtol=1e-8, atol=0)
+
+
+# Ideal-gas RRHO closed form evaluated with 70-digit Decimal arithmetic
+# (Python 3.12.3, CODATA-2014). For m = 1.008 amu and longitudinal springs
+# of stiffness k [eV/Å²], the bond Gram matrix has diagonal 2 and triangle
+# off-diagonals 1/2. Thus lambda = 2k or (3k/2, 3k/2, 3k). Each lambda > 0
+# adds kB*x²*exp(-x)/(1-exp(-x))², x = hbar*sqrt(lambda*e*1e20/m_kg)/(kB*T).
+@pytest.mark.parametrize(
+    "n, k, temperature, cv, cp",
+    [
+        (1, 0, 298.15, 4.750215777928533e-6, 7.917026296547554e-6),
+        (2, 4, 5, 7.917026296547554e-6, 1.1083836815166576e-5),
+        (2, 4, 298.15, 8.049982446186596e-6, 1.1216792964805618e-5),
+        (2, 4, 5000, 1.103709482014842e-5, 1.4203905338767442e-5),
+        (3, 4, 5, 9.500431555857065e-6, 1.2667242074476087e-5),
+        (3, 4, 298.15, 1.0057850045573768e-5, 1.322466056419279e-5),
+        (3, 4, 5000, 1.8860791555851354e-5, 2.2027602074470376e-5),
+        (2, -4, 298.15, 7.917026296547554e-6, 1.1083836815166576e-5),
+        (2, 0, 298.15, 7.917026296547554e-6, 1.1083836815166576e-5),
+        (2, 1e-36, 298.15, 1.1083836815166576e-5, 1.4250647333785598e-5),
+    ],
+)
+def test_heat_capacities_from_hydrogen_springs(n, k, temperature, cv, cp):
+    xyz = np.array([[0, 0, 0], [1, 0, 0], [0.5, np.sqrt(3) / 2, 0]])[:n]
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("atomic_number", np.ones(n, dtype=np.uint32))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(_BOX_A)
+    h = np.zeros((3 * n, 3 * n))
+    for i in range(n):
+        for j in range(i):
+            bond = np.zeros_like(xyz)
+            bond[i] = xyz[i] - xyz[j]  # all bonds have unit length
+            bond[j] = -bond[i]
+            h += k * np.outer(bond, bond)
+    result = atv.vibration.Hessian(temperature=temperature).run_from_cartesian(frame, h)
+    np.testing.assert_allclose((result.cv_tot, result.cp_tot), (cv, cp), rtol=1e-8, atol=0)
+    np.testing.assert_allclose(result.heat_capacities(temperature=temperature), (cv, cp), rtol=1e-8, atol=0)
+    if n == 1:
+        assert result.reduced_masses.shape == result.force_constants.shape == (0,)
+    assert result.n_imaginary == int(k < 0)
+    assert result.zpe == result.g_tot == result.s_tot == 0
+
+
+def test_heat_capacities_of_connected_springs(bonded_frame):
+    # Connect all four carbons. Zero-rest springs give every internal mode
+    # positive curvature, so at high T each contributes kB in addition to 3 kB.
+    bonds = molpy.Block()
+    bonds.insert("atomi", np.arange(3, dtype=np.uint32))
+    bonds.insert("atomj", np.arange(1, 4, dtype=np.uint32))
+    bonds.insert("type_id", np.zeros(3, dtype=np.uint32))
+    bonded_frame["bonds"] = bonds
+    bonded_frame.meta["units_style"] = "metal"
+    temperature = 298.15
+    driver = atv.vibration.Hessian(temperature=temperature)
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]))
+    result = driver.run(bonded_frame)
+    # With equal masses each mode is already a unit Cartesian direction.
+    modes = result.normal_modes
+    np.testing.assert_allclose(result.reduced_masses, 12.011, rtol=1e-8, atol=0)
+    curvature = np.sum(modes * (result.hessian @ modes), axis=0)
+    np.testing.assert_allclose(result.force_constants, curvature, rtol=1e-8, atol=0)
+    kb = (result.h_tot - result.u_tot) / temperature
+    cv, cp = result.heat_capacities(temperature)
+    assert (result.cv_tot, result.cp_tot) == (cv, cp)
+    assert cp - cv == pytest.approx(kb, rel=1e-12, abs=0)
+    hot_cv, _ = result.heat_capacities(1e9)
+    assert hot_cv == pytest.approx((3 * result.n_atoms - 3) * kb, rel=1e-10, abs=0)
+
+
+def test_heat_capacities_reuse_owned_spectrum(ar_dimer_frame):
+    driver = _lj_hessian()
+    first = driver.run(ar_dimer_frame)
+    spectrum = first.frequencies.copy()
+    capacity = first.heat_capacities(298.15)
+    assert first.heat_capacities(5)[0] < capacity[0]
+    driver.run_from_cartesian(ar_dimer_frame, -first.hessian)
+    assert (first.cv_tot, first.cp_tot) == capacity
+    assert first.heat_capacities(298.15) == capacity
+    np.testing.assert_array_equal(first.frequencies, spectrum)
+    assert first.zpe > 0
+    with pytest.raises(ValueError, match="temperature"):
+        first.heat_capacities(0)
+
+
+def test_heat_capacities_at_zero_configured_temperature(ar_dimer_frame):
+    result = Hessian(temperature=0).run_from_cartesian(ar_dimer_frame, np.zeros((6, 6)))
+    for name in ("cv_tot", "cp_tot"):
+        with pytest.raises(ValueError, match="temperature"):
+            getattr(result, name)
+
+
 @pytest.mark.parametrize("device", _DEVICES)
 def test_run_from_cartesian_rejects_invalid_input(ar_dimer_frame, device):
     driver = Hessian(device=device)

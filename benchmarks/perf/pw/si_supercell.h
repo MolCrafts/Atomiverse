@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/pw/si_supercell.h
-/// @brief Shared system, settings and checks of pw.si-supercell (CUDA,
+/// @brief Shared system, settings and checks of pw.si-supercell-cuda (CUDA,
 ///        pw.cu) and pw.si-supercell-cpu (pw_cpu.cpp): complete
 ///        plane-wave LSDA SCF calls on diamond-Si supercells, public API
 ///        only (cpu::pw::PW / cuda::pw::PW + Frame), inside the CUDA LSDA

@@ -38,7 +38,8 @@
 namespace ATV::cpu
 {
 struct LaunchContext;
-}
+class NearestPairs;
+} // namespace ATV::cpu
 
 namespace ATV::cpu::gpw
 {
@@ -91,12 +92,9 @@ struct AtmWorkspace
 };
 
 /// @brief Grimme D3(BJ) over a full periodic neighbor list.
-struct D3PeriodicWorkspace
+class D3PeriodicWorkspace
 {
-    D3Result result;
-    std::vector<std::array<double, 7>> weight, derivative;
-    std::vector<double> dedcn;
-
+  public:
     /// @brief Allocate per-atom storage before evaluating a geometry.
     void resize(int n);
     /// @brief Use explicit images in Å and owned atomic numbers. Cutoff and a2 are in Bohr.
@@ -104,6 +102,11 @@ struct D3PeriodicWorkspace
     const D3Result& evaluate(const LaunchContext& ctx, std::span<const int> species, const dispersion::D3Params& params,
                              double cutoff, double s6, double s8, double a1, double a2, AtmWorkspace* atm,
                              bool gradients);
+
+  private:
+    D3Result result;
+    std::vector<std::array<double, 7>> weight, derivative;
+    std::vector<double> dedcn;
 };
 
 /// @brief Largest atomic number of the complete reference set.
@@ -145,6 +148,19 @@ struct D3ZeroDamping
     D3ZeroDamping(double rs6, double rs8);
 };
 
+/// @brief Element-pair factors for rational damping, in atomic units.
+class D3BJPair
+{
+  public:
+    D3BJPair(double q, double a1, double a2);
+    [[nodiscard]] dispersion::internal::D3ZeroPair::Radial radial(double r2, double s6, double s8) const;
+
+  private:
+    double q_;
+    double sixth_;
+    double eighth_;
+};
+
 /// @brief Reusable molecular two-body D3 workspace; setup resizes once.
 ///
 /// Rational damping with the complete reference set. The periodic model in
@@ -170,6 +186,9 @@ struct D3MolecularWorkspace
     /// @brief Size every per-atom buffer for `n` atoms.
     /// @param n Atom count.
     void resize(std::size_t n);
+    /// @brief BJ pair sum [Hartree] for precomputed z and cn and a half list [Å].
+    [[nodiscard]] double bj_energy(const NearestPairs& pairs, std::span<const D3BJPair> damping, double s6, double s8,
+                                   double to_bohr);
     /// @brief Two-body D3 energy and forces for the stored geometry.
     /// @param ref Molecular reference set.
     /// @param s6 C6 scale. @param s8 C8 scale. @param a1 BJ scale.

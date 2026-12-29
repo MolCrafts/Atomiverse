@@ -303,3 +303,24 @@ def test_mounted_periodic_d3_neighbor_reach_in_nanometers(hydrogen):
     driver.set_neighbor(atv.neighbor.NeighborList(0.61, 0.03))
     driver.run(hydrogen)
     np.testing.assert_allclose(method.last_e_disp(), expected, atol=1e-10, rtol=0)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+@pytest.mark.parametrize("delta", [-2.0, 2.0])
+def test_combined_3ob_and_d3_cutoff_in_nanometers(hydrogen, delta):
+    se = atv.semiempirical
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
+    lattice = method.neighbor_cutoff
+    method.set_dispersion(se.DftbD3(periodic=True, cutoff=lattice + delta))
+    reach = max(lattice, lattice + delta)
+    assert method.neighbor_cutoff == reach
+    method.calc_energy(hydrogen)
+    expected = method.last_energy()
+    frame = atv.units.convert(hydrogen, "nano")
+    short = atv.Evaluate(units="nano").set_neighbor(atv.neighbor.NeighborList(0.1 * (reach - 1), 0.2))
+    with pytest.raises(RuntimeError, match="cutoff"):
+        short.set_evaluator(method).run(frame)
+    driver = atv.Evaluate(units="nano").set_neighbor(atv.neighbor.NeighborList(0.1 * reach + 0.01, 0.03))
+    driver.set_evaluator(method).run(frame)
+    result = atv.units.convert(frame, "electronic")
+    np.testing.assert_allclose(result.meta["energy"], expected, atol=1e-10, rtol=0)

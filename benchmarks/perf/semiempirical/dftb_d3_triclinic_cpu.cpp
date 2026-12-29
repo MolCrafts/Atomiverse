@@ -1,7 +1,8 @@
 /// @file benchmarks/perf/semiempirical/dftb_d3_triclinic_cpu.cpp
-/// @brief Gamma-point mio water in a skew cell, forces with pair or pair plus ATM dispersion.
+/// @brief Gamma-point mio urea in a skew cell, forces with pair or pair plus ATM dispersion.
+#include "../core/perf.h"
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
-#include "nddo_water.h"
 
 #include <numeric>
 
@@ -10,26 +11,43 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::semiempirical;
 
-// 352 waters (1056 atoms), mio-1-1, 22 Bohr, AMD EPYC 9655, one busy thread each.
-// atv_perf run --case semiempirical.dftb-d3-triclinic-cpu --variant pair|atm --size 352 --threads 1 --steps 1
-// Best of five alternating Python calc_forces and DFTB+ 26.1 (simple-dftd3 1.7.0) runs after warmup.
-// Pair 15.4723 s vs 34.7446 s, pair plus ATM 17.2239 s vs 36.8864 s.
+// atv_perf run --case semiempirical.dftb-d3-triclinic-cpu --variant atm --size 4 --threads 1 --steps 1
 ATV_PERF_CASE(s, {"semiempirical.dftb-d3-triclinic-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "Periodic SCC water forces, --size in molecules",
+                  "Skew urea crystal forces, --size in unit cells per edge",
                   {"pair", "atm"},
                   0.03,
                   1e-5})
 {
-    const int waters = s.size(128);
-    auto frame = nddo_water::water_cluster(waters);
-    const int layers = (waters + 15) / 16;
-    auto cell = ATV::Mat3::diagonal(16., 16., 4. * layers);
-    cell(0, 1) = .77;
-    cell(0, 2) = -.36;
-    cell(1, 2) = .53;
-    frame.box.set_cell(cell);
+    using namespace ATV;
+    // Two CO(NH2)2 molecules per tetragonal cell, related by a quarter turn
+    // and z inversion. Apply a homogeneous shear to the entire crystal.
+    constexpr int species[] = {6, 8, 7, 7, 1, 1, 1, 1};
+    constexpr double motif[][3] = {{0, 0, .326},         {0, 0, .595},        {.145, .145, .175},
+                                   {-.145, -.145, .175}, {.144, .144, -.039}, {-.144, -.144, -.039},
+                                   {.257, .257, .282},   {-.257, -.257, .282}};
+    const int n = s.size(4);
+    auto cell = Mat3::diagonal(5.565, 5.565, 4.684);
+    cell(0, 1) = .17;
+    cell(0, 2) = -.09;
+    cell(1, 2) = .13;
+    cpu::Frame frame(16 * n * n * n);
+    frame.box.set_cell(cell * n);
+    for (int a = 0; a < frame.nlocal(); ++a)
+    {
+        const int copy = a / 16;
+        const auto& [x, y, z] = motif[a % 8];
+        const bool second = a % 16 >= 8;
+        const double u = copy / (n * n) + (second ? .5 - y : x);
+        const double v = copy / n % n + (second ? x : .5 + y);
+        const double w = copy % n + (second ? -z : z);
+        frame.span(kAtom_atomic_number)[a] = species[a % 8];
+        frame.span(kAtom_tag)[a] = a + 1;
+        frame.span(kAtom_x)[a] = cell(0, 0) * u + cell(0, 1) * v + cell(0, 2) * w;
+        frame.span(kAtom_y)[a] = cell(1, 1) * v + cell(1, 2) * w;
+        frame.span(kAtom_z)[a] = cell(2, 2) * w;
+    }
     DFTB2 method(DftbSkSet::MioSketch, DftbBoundary::lattice);
     method.set_convergence(1e-10);
     method.set_max_iter(200);
@@ -46,6 +64,6 @@ ATV_PERF_CASE(s, {"semiempirical.dftb-d3-triclinic-cpu",
     });
     const auto q = method.last_charges();
     s.check_invariant("net_charge", std::accumulate(q.begin(), q.end(), 0.), 1e-7, "e",
-                      "Neutral closed-shell water cell");
+                      "Neutral closed-shell urea cell");
 }
 } // namespace

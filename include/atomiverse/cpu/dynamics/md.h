@@ -32,6 +32,7 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/dynamics/adaptive_timestep.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
@@ -127,6 +128,11 @@ class MD : public Driver<ATV::md::Phase>
             bias->reserve_history(n_steps * count);
         }
         this->backend_->prepare_run(this->step_counter_);
+        if (adaptive_timestep())
+        {
+            Runtime::DispatchScope dispatch(this->backend_.get());
+            prepare_adaptive_step_(frame);
+        }
         // Every run writes the current state first (recorders on cadence, never
         // a step twice), so a recorder's frame `s` is the state after `s`
         // steps.
@@ -169,6 +175,41 @@ class MD : public Driver<ATV::md::Phase>
     //
     // set_evaluator, set_neighbor, set_observer, set_record, set_thermo
     // are inherited from Driver.
+
+    /// @brief Choose the next Verlet interval at setup and after every N completed steps.
+    /// @param xmax Positive displacement limit [run length].
+    /// @param every Positive number of steps between production estimates.
+    /// @param tmin Optional lower bound [run time], nonnegative.
+    /// @param tmax Optional positive upper bound [run time], above tmin.
+    /// @param emax Optional positive work estimate limit [run energy].
+    /// @param group_mask Positive bits selecting atoms.group_mask, or all integrated rows.
+    void set_adaptive_timestep(double xmax, int every = 1, std::optional<double> tmin = {},
+                               std::optional<double> tmax = {}, std::optional<double> emax = {},
+                               std::optional<int> group_mask = {});
+
+    /// @brief Inspect the active interval limits.
+    /// @return Borrowed selector until unfix("adaptive_timestep"), or nullptr for fixed steps.
+    [[nodiscard]] const AdaptiveTimestep* adaptive_timestep() const;
+
+    /// @brief Read the integrator clock.
+    /// @return Upcoming interval [run time].
+    [[nodiscard]] double timestep() const;
+
+    /// @brief Read the completed trajectory time.
+    /// @return Elapsed time [run time].
+    [[nodiscard]] double time() const
+    {
+        if (!this->live_ || !this->backend_ || this->backend_->failed())
+            return 0;
+        return this->backend_->context().md.clock.time_at(this->step_counter_, timestep());
+    }
+
+    void build_on(cpu::Runtime& rt) override
+    {
+        if (adaptive_timestep())
+            throw std::logic_error("Adaptive timesteps require a top-level MD run");
+        Driver<ATV::md::Phase>::build_on(rt);
+    }
 
     /// @brief Configure the time integrator.
     template <typename I>
@@ -334,6 +375,7 @@ class MD : public Driver<ATV::md::Phase>
     {
         if (respa_ && context.mpi_size > 1)
             throw std::runtime_error("run_style respa runs on a single rank only");
+        context.md.clock = {};
         context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
     }
@@ -362,6 +404,7 @@ class MD : public Driver<ATV::md::Phase>
     }
 
   private:
+    void prepare_adaptive_step_(cpu::Frame& frame);
     std::optional<std::string> integrator_set_;
     int scalar_reduce_every_ = 1;
     bool setup_only_ = false;

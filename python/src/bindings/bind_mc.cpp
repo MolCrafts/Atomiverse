@@ -25,19 +25,23 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/montecarlo/gibbs.h"
 #include "atomiverse/cpu/montecarlo/insert_delete_move.h"
+#include "atomiverse/cpu/montecarlo/interchain_bridge_move.h"
 #include "atomiverse/cpu/montecarlo/kmc.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/move_selector.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
+#include "atomiverse/cpu/montecarlo/transmutation_move.h"
 #include "atomiverse/cpu/montecarlo/volume_move.h"
 #include "atomiverse/cpu/montecarlo/wang_landau.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -60,7 +64,7 @@ namespace
 using Verb = ATV::cpu::mc::Transaction::Verb;
 
 /// @brief Map a Python verb name onto a `Transaction::Verb`.
-/// @param name One of `"displace"`, `"box"`, `"insert"`, `"delete"`.
+/// @param name Trial direction as used by the statistics accessors.
 /// @return The matching trial verb.
 /// @throws std::invalid_argument (Python `ValueError`) on any other string —
 ///         the statistics accessors take a verb name, never free text.
@@ -72,10 +76,14 @@ Verb verb_from_name(std::string_view name)
         return Verb::Insert;
     if (name == "delete")
         return Verb::Delete;
+    if (name == "a_to_b")
+        return Verb::AtoB;
+    if (name == "b_to_a")
+        return Verb::BtoA;
     if (name == "box")
         return Verb::Box;
     throw std::invalid_argument("unknown Monte Carlo trial verb '" + std::string(name) +
-                                "'; expected one of 'displace', 'box', 'insert', 'delete' (or no "
+                                "'; expected one of 'displace', 'box', 'insert', 'delete', 'a_to_b', 'b_to_a' (or no "
                                 "argument for the aggregate over every verb)");
 }
 
@@ -99,6 +107,83 @@ nb::object array_column(const In* src, std::size_t n)
 {
     using Column = nb::ndarray<nb::numpy, Out, nb::ndim<1>>;
     return to_owned_array<Column>(std::span<const In>(src, n), {n}).cast();
+}
+
+/// @brief Replace the molpy `atoms` block with one at the chain's current
+///        population, through the molpy Python API (GIL held).
+///
+/// Seed the new row count with mass and the supplied identity columns.
+/// Leave mutable columns to to_molpy so unset fields stay absent.
+///
+/// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
+/// @param work Accepted native Frame with the new rows.
+void rebuild_atoms_block(const nb::object& frame_obj, const cpu::Frame& work)
+{
+    const auto n = static_cast<std::size_t>(work.nlocal());
+    nb::object block = nb::module_::import_("molpy").attr("Block")();
+    nb::object insert = block.attr("insert");
+    insert("mass", array_column<double>(work.span(kAtom_mass).data(), n));
+    // One molpy column per Frame column: species Z <-> atomic_number,
+    // force-field type <-> type_id, each only when the Frame carries it.
+    if (work.has("atoms", kAtom_atomic_number.key))
+        insert("atomic_number", array_column<std::uint32_t>(work.span(kAtom_atomic_number).data(), n));
+    if (work.has("atoms", kAtom_type.key))
+        insert("type_id", array_column<std::uint32_t>(work.span(kAtom_type).data(), n));
+    frame_obj["atoms"] = block;
+}
+
+// A population change rebuilds every atom column. Reject spectator
+// annotations that the generic geometry importer may otherwise leave behind.
+cpu::Frame gibbs_box(const nb::object& object)
+{
+    auto ref = borrow_molpy_frame(object);
+    if (molrs::frame_block_names(*ref).size() != 1 || !molrs::frame_has_block(*ref, "atoms"))
+        throw std::invalid_argument("Gibbs requires only an atoms block");
+    const auto atoms = object["atoms"];
+    const auto keys = atoms.attr("keys")();
+    for (const auto* required : {"x", "y", "z", "mass", "tag"})
+    {
+        if (!nb::cast<bool>(keys.attr("__contains__")(required)))
+            throw std::invalid_argument(std::string("Gibbs requires atoms.") + required + " even for empty boxes");
+    }
+    constexpr std::string_view allowed[]{
+        "x",   "y",  "z",  "vx", "vy", "vz", "fx", "fy", "fz", "mass", "charge", "type_id", "atomic_number",
+        "tag", "ix", "iy", "iz"};
+    for (const auto& key : keys)
+    {
+        const auto name = nb::cast<std::string>(key);
+        if (std::ranges::find(allowed, name) == std::end(allowed))
+            throw std::invalid_argument("Gibbs cannot transfer atoms." + name);
+    }
+    // Keep mass and position in the same native units during block replacement.
+    return cpu::internal::materialize(*ref, cpu::internal::EmptyHost::allow);
+}
+
+nb::tuple run_gibbs(cpu::mc::Gibbs& chain, const nb::object& a, const nb::object& b, BigInt n_trials)
+{
+    if (cpu::task::LauncherGate{}.active())
+        throw std::runtime_error("Gibbs requires a single rank");
+    if (a.is(b))
+        throw std::invalid_argument("Gibbs requires distinct Frames");
+    auto first = gibbs_box(a);
+    auto second = gibbs_box(b);
+    auto left = a.attr("copy")();
+    auto right = b.attr("copy")();
+    const auto before = chain.accepts();
+    {
+        nb::gil_scoped_release release;
+        chain.run(first, second, n_trials);
+    }
+    if (chain.accepts() != before)
+    {
+        // Even when the populations return to their starting values,
+        // identities and masses can have changed on both sides.
+        rebuild_atoms_block(left, first);
+        rebuild_atoms_block(right, second);
+    }
+    cpu::to_molpy(first, *borrow_molpy_frame(left));
+    cpu::to_molpy(second, *borrow_molpy_frame(right));
+    return nb::make_tuple(left, right);
 }
 
 /// Owns the working Frame before the driver so it outlives teardown.
@@ -295,8 +380,16 @@ class McHandle
     {
         const auto rows = molrs::frame_block_n_rows(fref, "atoms");
         if (rows != static_cast<std::int64_t>(work_.nlocal()))
-            rebuild_atoms_block_(frame_obj);
+            rebuild_atoms_block(frame_obj, work_);
         cpu::to_molpy(work_, fref);
+        if (dynamic_cast<const cpu::mc::TransmutationMove*>(mover_.get()))
+        {
+            nb::object atoms = frame_obj["atoms"];
+            const auto types = array_column<std::uint32_t>(work_.span(kAtom_type).data(), work_.nlocal());
+            atoms.attr("insert")("type_id",
+                                 types.attr("astype")(atoms["type_id"].attr("dtype"), nb::arg("copy") = false));
+            frame_obj["atoms"] = atoms;
+        }
         if (driver_->changed_connectivity())
             write_connectivity_(frame_obj);
     }
@@ -368,40 +461,6 @@ class McHandle
         block.attr("insert")("atomj", array_column<std::uint32_t>(centers.data(), centers.size()));
         block.attr("insert")("atomk", array_column<std::uint32_t>(to.data(), to.size()));
         frame_obj["angles"] = std::move(block);
-    }
-
-    /// @brief Replace the molpy `atoms` block with one at the chain's current
-    ///        population, through the molpy Python API (GIL held).
-    ///
-    /// Every column is rebuilt, because molpy rejects a block with columns of different
-    /// lengths. `mass` and the identity columns (`atomic_number`, `type_id`), which `to_molpy` does not
-    /// write, are included: `InsertDeleteMove` stamps them on an inserted row. An identity column that
-    /// the input frame did not carry is not added.
-    ///
-    /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
-    void rebuild_atoms_block_(const nb::object& frame_obj)
-    {
-        const auto n = static_cast<std::size_t>(work_.nlocal());
-        nb::object block = nb::module_::import_("molpy").attr("Block")();
-        nb::object insert = block.attr("insert");
-        insert("x", array_column<double>(work_.span(kAtom_x).data(), n));
-        insert("y", array_column<double>(work_.span(kAtom_y).data(), n));
-        insert("z", array_column<double>(work_.span(kAtom_z).data(), n));
-        insert("vx", array_column<double>(work_.span(kAtom_vx).data(), n));
-        insert("vy", array_column<double>(work_.span(kAtom_vy).data(), n));
-        insert("vz", array_column<double>(work_.span(kAtom_vz).data(), n));
-        insert("fx", array_column<double>(work_.span(kAtom_fx).data(), n));
-        insert("fy", array_column<double>(work_.span(kAtom_fy).data(), n));
-        insert("fz", array_column<double>(work_.span(kAtom_fz).data(), n));
-        insert("charge", array_column<double>(work_.span(kAtom_charge).data(), n));
-        insert("mass", array_column<double>(work_.span(kAtom_mass).data(), n));
-        // One molpy column per Frame column: species Z <-> atomic_number,
-        // force-field type <-> type_id, each only when the Frame carries it.
-        if (work_.has("atoms", kAtom_atomic_number.key))
-            insert("atomic_number", array_column<std::uint32_t>(work_.span(kAtom_atomic_number).data(), n));
-        if (work_.has("atoms", kAtom_type.key))
-            insert("type_id", array_column<std::uint32_t>(work_.span(kAtom_type).data(), n));
-        frame_obj["atoms"] = block;
     }
 
     bool built_ = false;        ///< Has the execution plan been compiled?
@@ -485,7 +544,7 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
              "Trial moves attempted across every run() call.\n\n"
              "A VERB is what kind of move a trial turned out to be: "
              "'displace' (one atom moved), 'box' (the cell rescaled), "
-             "'insert' / 'delete' (one atom added or removed). Pass one of "
+             "'insert' / 'delete' (one atom added or removed), 'a_to_b' / 'b_to_a' (label flip). Pass one of "
              "those names for that verb alone; an unknown name raises "
              "ValueError.\n\n"
              "With no argument you get the aggregate, which also counts the "
@@ -493,7 +552,7 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
              "empty cell, or a volume draw that would have taken V <= 0. "
              "Those are real, decided trials (always rejected), so the "
              "aggregate is exactly the number of trials run so far, while "
-             "the four named verbs can sum to less.")
+             "the named verbs can sum to less.")
         .def("accepts", &Handle::accepts, nb::arg("verb") = std::optional<std::string>{},
              "Trial moves accepted across every run() call; same verb "
              "argument as attempts().")
@@ -510,9 +569,11 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
 template <class Estimator>
 void bind_widom(nb::module_& m, const char* name)
 {
-    nb::class_<Estimator>(m, name,
-                          "Single-species snapshot insertion in reduced lj units (kB = 1). "
-                          "Use one estimator per sampling thread.")
+    nb::class_<Estimator> estimator(m, name,
+                                    "Snapshot insertion in reduced lj units (kB = 1). "
+                                    "Temperature must be finite and strictly positive. "
+                                    "Use one estimator per sampling thread.");
+    estimator
         .def(nb::init<double, double, double, double, int, std::uint64_t>(), nb::arg("temperature"), nb::arg("epsilon"),
              nb::arg("sigma"), nb::arg("cutoff"), nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
              "Cut-and-shifted Lennard-Jones interaction.")
@@ -540,6 +601,38 @@ void bind_widom(nb::module_& m, const char* name)
                      "Excess chemical potential in reduced energy units, NaN "
                      "until a finite insertion energy is sampled.")
         .def_prop_ro("n_insertions", &Estimator::n_insertions, "Total attempts, including overlaps.");
+    if constexpr (std::is_same_v<Estimator, cpu::Widom>)
+    {
+        estimator
+            .def(nb::init<double, int, const std::vector<LJTypeCoeff>&, double, int, std::uint64_t>(),
+                 nb::arg("temperature"), nb::arg("probe_type"), nb::arg("coeffs"), nb::arg("cutoff"),
+                 nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
+                 "Shifted LJ probe with explicit symmetric coefficients for every occupied host type.")
+            .def_prop_ro("probe_type", &Estimator::probe_type, "Force-field type of the inserted probe.")
+            .def_prop_ro("coeffs", &Estimator::coeffs, nb::rv_policy::copy,
+                         "Explicit probe-host rows in input order, including optional cutoff overrides.")
+            .def(
+                "set_neighbor",
+                [](Estimator& self, const cpu::task::NeighborListParams& p) {
+                    self.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
+                },
+                nb::arg("neighbor"), "Register a list covering all pair cutoffs without its skin.")
+            .def(
+                "sample",
+                [](Estimator& self, const nb::object& host, const nb::object& sites) {
+                    auto host_ref = borrow_molpy_frame(host);
+                    auto sites_ref = borrow_molpy_frame(sites);
+                    const auto frame = cpu::internal::materialize(*host_ref, cpu::internal::EmptyHost::allow);
+                    const auto points = cpu::internal::materialize(*sites_ref, cpu::internal::EmptyHost::allow);
+                    nb::gil_scoped_release release;
+                    self.sample(frame, points);
+                },
+                nb::arg("host"), nb::arg("sites"), "Sample one trial per site without drawing random numbers.")
+            .def_prop_ro("trial_energies", &Estimator::trial_energies, "Last typed insertion energies in site order.")
+            .def_prop_ro("trial_weights", &Estimator::trial_weights, "Last typed Boltzmann weights in site order.")
+            .def_prop_ro("trial_forces", &Estimator::trial_forces,
+                         "Last forces on probes, NaN at repulsive coincidences.");
+    }
 }
 
 } // namespace
@@ -548,6 +641,52 @@ void bind_widom(nb::module_& m, const char* name)
 /// @param m The extension module under construction.
 void bind_mc(nb::module_& m)
 {
+    using cpu::mc::Gibbs;
+    nb::class_<Gibbs>(m, "Gibbs",
+                      "Fixed-volume particle transfer between two unbonded periodic boxes at one temperature.")
+        .def(
+            "__init__",
+            [](Gibbs* self, double temperature, std::uint64_t seed, const std::optional<std::string>& units) {
+                const auto style = ATV::python::resolve_units(units);
+                new (self) Gibbs(temperature, seed);
+                self->set_units(style);
+            },
+            nb::arg("temperature"), nb::arg("seed"), nb::arg("units") = nb::none())
+        .def(
+            "set_neighbor",
+            [](Gibbs& self, int box, const cpu::task::NeighborListParams& p) {
+                self.set_neighbor(box, cpu::NeighborList<>{p.cutoff, p.skin});
+            },
+            nb::arg("box"), nb::arg("comp"), "Register a covering neighbor list for box 0 or 1.")
+        .def(
+            "set_evaluator",
+            [](Gibbs& self, int box, const cpu::task::PairLJCutParams& p) {
+                self.set_evaluator(box, cpu::task::internal::make_pair_lj_cut(p));
+            },
+            nb::arg("box"), nb::arg("comp"), "Register an independent LJCut evaluator for box 0 or 1.")
+        .def("run", &run_gibbs, nb::arg("a"), nb::arg("b"), nb::arg("n_trials"),
+             "Return two scored copies. Continue the seeded stream with a, b = chain.run(a, b, n_trials). "
+             "Supply matching units, masses and globally unique int32 tags even at zero rows. "
+             "Each tag must leave room for its successor in the native tag type (exclude 2147483647 with 32-bit IDs).")
+        .def_prop_ro("attempts", &Gibbs::attempts)
+        .def_prop_ro("accepts", &Gibbs::accepts)
+        .def_prop_ro(
+            "last",
+            [](const Gibbs& self) -> nb::object {
+                if (!self.last())
+                    return nb::none();
+                const auto& t = *self.last();
+                nb::dict result;
+                result["donor"] = t.donor;
+                result["tag"] = t.tag;
+                result["position"] = t.position;
+                result["delta_energy"] = t.delta_energy;
+                result["log_ratio"] = t.log_ratio;
+                result["accepted"] = t.accepted;
+                return result;
+            },
+            "Last attempt in run units, or None before the first direction draw.");
+
     nb::enum_<cpu::WidomPotential>(m, "WidomPotential", "Ghost interaction model.")
         .value("lj_cut", cpu::WidomPotential::lj_cut)
         .value("hard_sphere", cpu::WidomPotential::hard_sphere);
@@ -562,6 +701,12 @@ void bind_mc(nb::module_& m)
     // The real C++ components, not task params mirrors: MC has no launcher task.
 
     nb::class_<cpu::Mover>(m, "_Mover");
+
+    nb::class_<cpu::mc::TransmutationMove, cpu::Mover>(
+        m, "TransmutationMove", "Flip one uniformly chosen A or B type_id. Requires equal masses and set_semigrand.")
+        .def(nb::init<int, int>(), nb::arg("type_a"), nb::arg("type_b"))
+        .def_prop_ro("type_a", &cpu::mc::TransmutationMove::type_a, "Reference force-field type ID.")
+        .def_prop_ro("type_b", &cpu::mc::TransmutationMove::type_b, "Type ID favoured by positive delta_mu.");
 
     nb::class_<cpu::mc::TranslateMove, cpu::Mover>(
         m, "TranslateMove",
@@ -661,6 +806,21 @@ void bind_mc(nb::module_& m)
              "Rotate by up to max_angle radians. Set all_roots to sample all "
              "admissible closures uniformly. The default follows one local "
              "branch.");
+    nb::class_<cpu::mc::InterphaseRotationMove, cpu::Mover>(
+        m, "InterphaseRotationMove",
+        "Rotate four consecutive mobile beads by complete concerted closure. "
+        "Use fixed linear chains and atoms.group_mask labels 0 (mobile) and 1 or 2 (frozen lamella). "
+        "Each mobile span needs at least four beads and two matching frozen labels at each end. "
+        "Use a separate mover for each live sampler.")
+        .def(nb::init<double>(), nb::arg("max_angle"), "Maximum absolute driver rotation in radians, in (0, pi].")
+        .def_prop_ro("max_angle", &cpu::mc::InterphaseRotationMove::max_angle,
+                     "Maximum absolute driver rotation in radians.")
+        .def_prop_ro("loop_count", &cpu::mc::InterphaseRotationMove::loop_count, "Segments returning to one lamella.")
+        .def_prop_ro("tie_count", &cpu::mc::InterphaseRotationMove::tie_count, "Segments joining different lamellae.")
+        .def_prop_ro("forward_count", &cpu::mc::InterphaseRotationMove::forward_count, "Forward choices or None.")
+        .def_prop_ro("reverse_count", &cpu::mc::InterphaseRotationMove::reverse_count, "Reverse choices or None.")
+        .def_prop_ro("log_proposal_ratio", &cpu::mc::InterphaseRotationMove::log_proposal_ratio,
+                     "Last log correction without energy, or None for an invalid proposal.");
     nb::class_<cpu::mc::ParallelRotationMove, cpu::mc::PolymerClosureMove>(m, "ParallelRotationMove",
                                                                            "Parallel rotation with a translating tail.")
         .def(nb::init<const std::vector<std::array<TagInt, 6>>&, double, bool>(), nb::arg("paths"),
@@ -685,6 +845,33 @@ void bind_mc(nb::module_& m)
         "uniform angle per interior bead. bond_sigma is the Cartesian Gaussian "
         "width in run length units.")
         .def(nb::init<double>(), nb::arg("bond_sigma"));
+    nb::class_<cpu::mc::InterchainBridgeMove, cpu::Mover>(
+        m, "InterchainBridgeMove",
+        "Exchange matched linear homopolymer tails. Mark adjacent P,Q as 1,2 in atoms.group_mask and other beads as 0. "
+        "Supply a neighbor list covering search_radius in run lengths. min_exit_angle is the Q-R-T lower bound in "
+        "radians.")
+        .def(nb::init<double, double>(), nb::arg("search_radius"), nb::arg("min_exit_angle") = 0.)
+        .def_prop_ro("search_radius", &cpu::mc::InterchainBridgeMove::neighbor_cutoff,
+                     "L-L radius in run length units.")
+        .def_prop_ro("min_exit_angle", &cpu::mc::InterchainBridgeMove::min_exit_angle,
+                     "Minimum Q-R-T angle in radians.")
+        .def_prop_ro(
+            "last_proposal",
+            [](const cpu::mc::InterchainBridgeMove& move) -> nb::object {
+                const auto& p = move.last_proposal();
+                if (!p)
+                    return nb::none();
+                nb::dict result;
+                result["tags"] = p->tags;
+                result["pairs"] = p->pairs;
+                result["forward"] = p->forward;
+                result["reverse"] = p->reverse;
+                result["old_determinants"] = p->old_determinants;
+                result["new_determinants"] = p->new_determinants;
+                result["log_ratio"] = p->log_ratio;
+                return result;
+            },
+            "Last proposal in ascending L tag order, including rejections. None for a null attempt.");
     nb::class_<cpu::mc::CBMCMove, cpu::Mover>(m, "CBMCMove",
                                               "Regrow a bonded path after its first tag. Set move_branches=True to "
                                               "translate attached trees.")
@@ -737,6 +924,15 @@ void bind_mc(nb::module_& m)
                 self.driver().set_nvt(temperature);
             },
             nb::arg("temperature"))
+        .def(
+            "set_semigrand",
+            [](McHandle& self, double temperature, double delta_mu) {
+                self.require_configurable_("set_semigrand");
+                self.driver().set_semigrand(temperature, delta_mu);
+            },
+            nb::arg("temperature"), nb::arg("delta_mu"),
+            "Fixed N, V, T with delta_mu = mu_B - mu_A in run energy units. Use TransmutationMove and LJCut without "
+            "tails. Returns physical energy and forces on the Frame.")
         .def(
             "set_npt",
             [](McHandle& self, double temperature, double pressure) {

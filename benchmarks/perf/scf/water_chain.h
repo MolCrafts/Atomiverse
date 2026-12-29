@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/scf/water_chain.h
-/// @brief Shared system, settings and checks of the scf.mp2 cases: STO-3G
+/// @brief Shared system, settings and checks of the scf.mp2-* cases: STO-3G
 ///        water chains (parallel monomers 4 Å apart), RHF + canonical MP2,
 ///        and the PySCF pins (pyscf_pins.h). CUDA-free.
 #pragma once
@@ -47,6 +47,20 @@ inline ATV::cpu::Frame make(int count)
         }
     }
     frame.box = cpu::Box::cubic(std::max(40.0, 4.0 * count + 20.0));
+    return frame;
+}
+
+/// Open-shell chains have distinguishable ends along the dipole axis.
+inline ATV::cpu::Frame aligned(int waters)
+{
+    using namespace ATV;
+    auto frame = make(waters);
+    // Align the chain with the molecular dipoles to distinguish its ends.
+    for (int i = 0; i < 3 * waters; ++i)
+    {
+        frame.span(kAtom_z)[i] += frame.span(kAtom_x)[i];
+        frame.span(kAtom_x)[i] = 0;
+    }
     return frame;
 }
 

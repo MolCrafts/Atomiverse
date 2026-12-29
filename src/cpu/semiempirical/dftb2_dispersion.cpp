@@ -2,10 +2,8 @@
 /// @brief Additive D3(BJ) dispersion of DFTB2.
 #include "dftb2_workspace.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -15,32 +13,15 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
-#include "atomiverse/cpu/neighbor/pair_list.h"
 
 namespace ATV::cpu::semiempirical
 {
-
-const NeighborConsumer* DFTB2::as_neighbor_consumer() const
-{
-    return dispersion_ && dispersion_->periodic ? workspace_.get() : nullptr;
-}
-
-std::span<const GhostField> DFTB2::declare_ghosts() const
-{
-    if (!as_neighbor_consumer())
-        return {};
-    static constexpr GhostField fields[]{GhostField::read_each_step(kAtom_x, "DFTB2"),
-                                         GhostField::read_each_step(kAtom_y, "DFTB2"),
-                                         GhostField::read_each_step(kAtom_z, "DFTB2")};
-    return fields;
-}
 
 /// Grimme D3(BJ), which depends on the geometry alone. Adds its forces and
 /// stress to the results.
 /// @return Energy [eV].
 double DFTB2::Workspace::add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress,
-                                        const LaunchContext* mounted)
+                                        const LaunchContext* image_ctx)
 {
     // Also below a lattice Hamiltonian: without its own lattice sum D3 needs the molecule whole.
     std::optional<cpu::internal::OpenPositions> open;
@@ -58,30 +39,15 @@ double DFTB2::Workspace::add_dispersion(Frame& f, const DftbD3& d3, bool want_fo
     const StorageReal* z = f.span(kAtom_z);
 
     if (!dispersion_params)
-        prepare_dispersion(f, mounted != nullptr);
+        prepare_dispersion(f);
     const double cutoff = d3.cutoff * units::kAngstromInBohr;
     const bool gradients = want_forces || want_stress;
     gpw::D3Result cluster;
     const gpw::D3Result* output = nullptr;
     if (d3.periodic)
     {
-        std::optional<FramePairs> standalone;
-        if (!mounted)
-        {
-            // The neighbor list has a strict boundary. Pad only its candidate radius.
-            double extent = d3.cutoff;
-            for (int i = 0; i < n_at; ++i)
-                extent = std::max<double>({extent, std::abs(x[i]), std::abs(y[i]), std::abs(z[i])});
-            const double reach = d3.cutoff + 16 * std::numeric_limits<StorageReal>::epsilon() * extent;
-            standalone.emplace(f, reach, NeighborListMode::Full);
-        }
-        const auto ctx = standalone ? standalone->context() : *mounted;
-        const auto* list = ctx.runtime.md.full_pair_list;
-        const double required = mounted ? neighbor_cutoff() : d3.cutoff;
-        if (!list || !(required > 0.) || !(list->cutoff >= required))
-            throw std::runtime_error("DFTB2 periodic D3 requires a full NeighborList covering its cutoff");
-        output = &periodic_d3.evaluate(ctx, {type, static_cast<std::size_t>(n_at)}, *dispersion_params, cutoff, d3.s6,
-                                       d3.s8, d3.a1, d3.a2, d3.three_body ? &atm : nullptr, gradients);
+        output = &periodic_d3.evaluate(*image_ctx, {type, static_cast<std::size_t>(n_at)}, *dispersion_params, cutoff,
+                                       d3.s6, d3.s8, d3.a1, d3.a2, d3.three_body ? &atm : nullptr, gradients);
     }
     else
     {
