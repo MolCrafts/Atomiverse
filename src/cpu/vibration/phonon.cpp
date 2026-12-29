@@ -60,9 +60,17 @@ PhononResult Phonon::run_from_cartesian(const cpu::Frame& unit, xt::xtensor<doub
 
 PhononResult Phonon::publish(HessianWorkspace& ws, int n_unit)
 {
-    last_result_ = PhononResult{
-        std::move(ws.frequencies), std::move(ws.hessian), std::move(ws.normal_modes), ws.n_atoms, n_unit, na_, nb_, nc_,
-        acoustic_sum_rule_};
+    // A moved tensor can keep its shape without storage. Reset the shape too
+    // so a second run of the same size allocates its workspace correctly.
+    last_result_ = PhononResult{std::exchange(ws.frequencies, {}),
+                                std::exchange(ws.hessian, {}),
+                                std::exchange(ws.normal_modes, {}),
+                                ws.n_atoms,
+                                n_unit,
+                                na_,
+                                nb_,
+                                nc_,
+                                acoustic_sum_rule_};
     return last_result_;
 }
 

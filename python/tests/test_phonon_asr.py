@@ -197,3 +197,5 @@ def test_run_projects_symmetrized_displacements():
     np.testing.assert_allclose(actual.hessian, supplied.hessian, rtol=0, atol=1e-12 * np.max(abs(raw)))
     np.testing.assert_array_equal(actual.hessian, actual.hessian.T)
     assert abs(actual.hessian.reshape(18, 6, 3).sum(axis=1)).max() <= 1e-12 * np.max(abs(raw))
+    repeated = driver.run(unit)
+    np.testing.assert_allclose(repeated.hessian, supplied.hessian, rtol=0, atol=1e-12 * np.max(abs(raw)))
