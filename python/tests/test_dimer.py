@@ -95,3 +95,118 @@ def test_run_native_harmonic_bond():
     np.testing.assert_allclose(f["atoms"]["fx"], [0.1875, -0.1875], rtol=1e-8)
     for k in ("y", "z", "fy", "fz"):
         np.testing.assert_allclose(f["atoms"][k], 0, atol=1e-12)
+
+
+def test_parameters_and_convergence():
+    method = atv.path.Dimer()
+    assert (method.delta, method.dR, method.max_rotations, method.seed) == (0.01, 0.05, 8, 1)
+    assert (method.f_tol, method.rot_tol) == (0.05, 0.001)
+    method.set_convergence(f_tol=0.02, rot_tol=1e-5)
+    with pytest.raises(ValueError, match="positive"):
+        method.set_convergence(0.1, 0)
+    assert (method.f_tol, method.rot_tol) == (0.02, 1e-5)
+    with pytest.raises(AttributeError):
+        method.f_tol = 0.1
+    with pytest.raises(ValueError, match="delta"):
+        atv.path.Dimer(delta=0)
+    with pytest.raises(RuntimeError, match="run first"):
+        _ = method.converged
+
+
+def test_run_rejects_convex_stationary_point():
+    def well(f):
+        r = vector(f)
+        f.meta["energy"] = float(0.5 * r @ r)
+        for axis, value in zip("xyz", -r, strict=True):
+            f["atoms"]["f" + axis] = np.array([value])
+
+    method = atv.path.Dimer()
+    method.set_evaluator(well)
+    f = frame(np.zeros((1, 3)))
+    assert method.run(f, 2) == 2
+    assert method.max_force == 0
+    assert not method.converged
+    np.testing.assert_array_equal(vector(f), np.zeros(3))
+
+
+@pytest.mark.parametrize("budget", [0, -1])
+def test_run_requires_positive_budget(search, budget):
+    with pytest.raises(ValueError, match="positive iteration budget"):
+        search.run(frame([START]), budget)
+
+
+def test_run_requires_evaluator():
+    with pytest.raises(RuntimeError, match="force source"):
+        atv.path.Dimer().run(frame([START]), 1)
+
+
+def test_run_requires_unconstrained_frame(search):
+    with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
+        search.run(object(), 1)
+    with pytest.raises(RuntimeError, match="missing or empty"):
+        search.run(frame(np.empty((0, 3))), 1)
+    f = frame([START])
+    f["atoms"].insert("fixed", np.ones(1, dtype=np.int32))
+    with pytest.raises(RuntimeError, match=r"atoms\.fixed"):
+        search.run(f, 1)
+    f = frame([START])
+    axes = molpy.Block()
+    axes.insert("tag", np.ones(1, dtype=np.int32))
+    f["fixed_axes"] = axes
+    with pytest.raises(RuntimeError, match="fixed_axes"):
+        search.run(f, 1)
+
+
+def test_run_rejects_missing_callback_force():
+    def incomplete(f):
+        f.meta["energy"] = 0.0
+
+    method = atv.path.Dimer()
+    method.set_evaluator(incomplete)
+    with pytest.raises(ValueError, match="finite forces"):
+        method.run(frame([START]), 1)
+
+
+def test_run_failed_probe_keeps_input_and_invalidates_result():
+    fail = False
+
+    def callback(f):
+        if fail and not np.array_equal(vector(f), START):
+            raise LookupError("endpoint")
+        saddle(f)
+
+    method = atv.path.Dimer()
+    method.set_evaluator(callback)
+    method.run(frame([START]), 1)
+    assert method.max_force > 0
+    f = frame([START])
+    f.meta["energy"] = 25.0
+    fail = True
+    with pytest.raises(LookupError, match="endpoint"):
+        method.run(f, 1)
+    np.testing.assert_array_equal(vector(f), START)
+    assert f.meta["energy"] == 25.0
+    with pytest.raises(RuntimeError, match="run first"):
+        _ = method.max_force
+    fail = False
+    assert method.run(f, 1) == 1
+
+
+def test_run_guards_against_reentry():
+    method = atv.path.Dimer()
+
+    def callback(f):
+        with pytest.raises(RuntimeError, match="already running"):
+            method.run(f, 1)
+        with pytest.raises(RuntimeError, match="already running"):
+            method.set_convergence(0.02)
+        with pytest.raises(RuntimeError, match="already running"):
+            method.set_evaluator(saddle)
+        with pytest.raises(RuntimeError, match="already running"):
+            _ = method.seed
+        with pytest.raises(RuntimeError, match="already running"):
+            _ = method.stop_reason
+        saddle(f)
+
+    method.set_evaluator(callback)
+    assert method.run(frame([START]), 1) == 1
