@@ -648,7 +648,7 @@ Oracle command: `fix q all qeq/point 1 10.0 1.0e-10 500 param.qeq` with
 inputs `in.qeq_point`, `in.qeq_perf`, `param.qeq`.
 
 **Out of scope:** shielded / Slater kernels (`qeq/shielded`, `qeq/slater`,
-`qeq/dynamic`); Ewald-summed QEq; a sparse / CG solve path.
+`qeq/dynamic`); Ewald-summed QEq.
 
 ### Usage
 
@@ -676,9 +676,10 @@ const double net = qeq.net_charge();     // [e], equals qtot exactly
 ```
 
 No fallback: every atom type in the frame must be registered via `set_type` —
-`build()` throws on an unparameterized type; `cutoff ≤ 0` and `eta ≤ 0` throw.
-Files: `qeq.h`, `src/cpu/dynamics/qeq.cpp` (dense \(H=\eta\delta+1/r\) +
-Cholesky + two-vector constraint); unit tests in
+`build()` throws on an unparameterized type or without a neighbor list that
+covers the cutoff; `cutoff ≤ 0` and `eta ≤ 0` throw.
+Files: `qeq.h`, `src/cpu/dynamics/qeq.cpp` (\(H=\eta\delta+1/r\) over the
+neighbor list, two conjugate-gradient solves + constraint); unit tests in
 `tests/cpu/dynamics/test_qeq.cpp` pin the two-atom closed form
 \(q=(\chi_2-\chi_1)/(\eta_1+\eta_2-2/r)\), constraint conservation,
 beyond-cutoff decoupling, the energy closed form and the throw contracts.

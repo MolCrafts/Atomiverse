@@ -454,7 +454,7 @@ if(ATV_BUILD_MC)
 endif()
 
 if(ATV_BUILD_NEIGHBOR)
-    list(APPEND ATOMIVERSE_SRCS src/cpu/neighbor/cell_list.cpp)
+    list(APPEND ATOMIVERSE_SRCS src/cpu/neighbor/cell_list.cpp src/cpu/neighbor/frame_pairs.cpp)
 endif()
 
 if(ATV_BUILD_MD)
