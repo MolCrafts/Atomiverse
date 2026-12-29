@@ -1,5 +1,9 @@
 /// @brief Four-state configurational reduced potentials, 2, 3, 4 and 5 source snapshots.
 /// atv_perf run --case sampling.mbar-reduced-cpu --threads 1 --repeats 5
+/// AMD EPYC 9655, 50,653 atoms at reduced density 0.8, cutoff 2.5 sigma, skin 0.3 sigma.
+/// Best of five warm runs on one thread. Python reduced_potentials (1.318032 s)
+/// alternated with OpenMM 8.6.1.dev-b399af4 CPU CustomNonbondedForce (2.295128 s).
+/// Native Evaluate with the same 56 reductions took 1.966617 s.
 #include "../core/perf.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"

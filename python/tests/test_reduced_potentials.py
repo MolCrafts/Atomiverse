@@ -108,27 +108,34 @@ def test_temperature_replicas_and_changed_box(replicas, bonded_frame):
         assert _contents(bonded_frame) == before
 
 
-@pytest.mark.parametrize("stop", ["error", "close", "style"])
+@pytest.mark.parametrize("stop", ["error", "close"])
 def test_stream_boundary(replicas, bonded_frame, stop):
     before = _contents(bonded_frame)
 
     def samples():
         yield "cold", "one", bonded_frame
-        if stop == "style":
-            replicas[0][1].set_units("real")
-            yield "hot", "one", bonded_frame
         raise RuntimeError("interrupted")
 
     stream = reduced_potentials(replicas, samples())
     assert next(stream).sample_id == "one"
     if stop == "close":
         stream.close()
-    elif stop == "error":
+    else:
         with pytest.raises(RuntimeError, match="interrupted"):
             next(stream)
-    else:
-        with pytest.raises(ValueError, match="style"):
-            next(stream)
+    assert _contents(bonded_frame) == before
+
+
+def test_source_changes_style_before_first_evaluation(replicas, bonded_frame):
+    # A native driver locks its style as soon as it runs. A source can
+    # still change it after the target table is read, before yielding.
+    def samples():
+        replicas[0][1].set_units("real")
+        yield "hot", "one", bonded_frame
+
+    before = _contents(bonded_frame)
+    with pytest.raises(ValueError, match="target unit style changed"):
+        next(reduced_potentials(replicas, samples()))
     assert _contents(bonded_frame) == before
 
 
