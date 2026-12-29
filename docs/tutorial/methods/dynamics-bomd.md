@@ -1,7 +1,5 @@
 # Born–Oppenheimer molecular dynamics
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Born–Oppenheimer MD (BOMD) integrates the nuclei with a fixed-step symplectic
 velocity Verlet and re-solves the electronic problem self-consistently on every
 ionic step. There is no fictitious electronic dynamics (Car–Parrinello) and no
@@ -23,7 +21,7 @@ only I/O currency. The case also carries two sections without a page here:
 CUDA) and `bomd-d3bj-ar2-nve` (Ar₂ RHF + DFT-D3(BJ) NVE); their oracle records
 are in the case `REFERENCE.md`.
 
-Case: `ctest -R '^dynamics/bomd$'` — sources and oracle record in [`regressions/dynamics/bomd/`](../../../regressions/dynamics/bomd/). One section of the case per `##` heading below: `atv_regressions --case dynamics/bomd --section <name>`.
+Record of the comparison with the reference program: [`regressions/dynamics/bomd/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/bomd).
 
 ## Common setup
 
@@ -132,7 +130,7 @@ the MD binding and NVE conservation on the product method path, which
 | Cell | cubic \(L = 10\) Å; `PERIODIC NONE` / `nonperiodic = true` |
 | XC / basis / PP | PBE / DZVP-MOLOPT-GTH / GTH-PBE-q6 (O), GTH-PBE-q1 (H) |
 | CUTOFF | **200 Ry** (forces pin uses 400 Ry) |
-| SCF | `tol = 1e-5`, `max_iter = 60`, `mix = 0.3` |
+| SCF | `tol = 1e-5`, `max_iter = 60`, mixing 0.3 |
 | \(\Delta t\) | 0.5 fs |
 | Initial velocity | COM-preserving H stretch \(v_x(\mathrm{H1})=+0.0015\), \(v_x(\mathrm{H2})=-0.0015\) Å/fs |
 | Steps | 1 warm-up + 4 production (2 chunks) |
@@ -152,9 +150,11 @@ budget; absolute E/F parity at 400 Ry / 1e-7 stays the forces pin's job.
 
 ```cpp
 frame.box = cpu::Box::cubic(10.0);
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};  // kinds, cutoff [Ry], XC
-dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = true;
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};  // kinds, cutoff [Ry], XC
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
 
 cpu::md::MD sim;
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});
@@ -209,7 +209,7 @@ pseudopotential is the analytic in-tree **GTH-PBE-q1**
 nonlocal projectors, so the Kleinman–Bylander term is zero. One valence
 electron is a doublet, so the SCF is collinear spin-polarized
 (`spin_polarized = true`, `multiplicity = 2`; the restricted force path rejects
-an odd electron count). Forces come from the `PW::forces` path — local
+an odd electron count). Forces come from the `PW::calc_forces` path — local
 Hellmann–Feynman + Ewald ionic contribution [eV/Å] — reusing the converged
 density, one SCF per step.
 
@@ -226,7 +226,7 @@ NVE conservation on the symmetry-stable single-H system.
 | Species | 1 × H (\(Z=1\)) at the origin, mass 1.008 amu |
 | Cell | cubic \(L = 6\) Å |
 | Pseudopotential | GTH-PBE-q1 (analytic, local only) |
-| \(E_{\mathrm{cut}}\) / k-mesh | 5 Ry / Γ-only (`k_mesh = 1`) |
+| \(E_{\mathrm{cut}}\) / k-mesh | 5 Ry / Γ-only (the default) |
 | SCF | `tol = 1e-4`, `max_iter = 12`, `mix_beta = 0.5` |
 | \(\Delta t\) | 0.5 fs |
 | Initial velocity | \(v_x = 0.002\) Å/fs (hand-set; `InitVelocity` COM-zeros \(N=1\)) |
@@ -234,10 +234,11 @@ NVE conservation on the symmetry-stable single-H system.
 
 ```cpp
 frame.box = cpu::Box::cubic(6.0);
-cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1"), 5.0, 1};  // PP, Ecut [Ry], k_mesh
-pw.tol = 1e-4;  pw.max_iter = 12;  pw.mix_beta = 0.5;
-pw.spin_polarized = true;  // lone H: N↑ = 1, N↓ = 0
-pw.multiplicity = 2;
+cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1"), 5.0};  // PP, Ecut [Ry]; Γ only
+pw.set_convergence(1e-4);
+pw.set_max_iter(12);
+pw.set_mixing(0.5);
+pw.set_spin(true, 2);  // lone H: N↑ = 1, N↓ = 0
 
 cpu::md::MD sim;
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});
@@ -276,7 +277,6 @@ Speed: `perf_exempt` (no offline CP2K/QE binary for a fair wall twin).
 
 ## gpw-bomd-kpoints — Multi-k GPW BOMD, periodic H₂ NVE (DZV-GTH-PADE) {#gpw-bomd-kpoints}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -302,18 +302,17 @@ then the nuclei advance on the k-summed analytic force
 \(F_I = -\sum_k w_k\, \partial E_k / \partial R_I\). Spin treatment is
 restricted (RKS); the UKS multi-k warm start is covered by the unit gate (the
 solver rejects a partial one-spin guess — both \(P_k^\sigma\) are seeded or
-none). The mesh is MP 1×1×2 **unreduced** (`k_time_reversal = false`, 2 k
+none). The mesh is MP 1×1×2 **unreduced** (`time_reversal = false`, 2 k
 points, \(w = 1/2\)), matching CP2K `FULL_GRID .TRUE.`. XC is PADE (LDA); no
 dispersion, no smearing, no thermostat. Not included: time-reversal-reduced
 meshes, XL/CPMD propagators, k-point stress.
 
 ```cpp
-cpu::gpw::GpwDft dft{kinds, 300.0, cpu::gpw::XcKind::PADE};
-dft.max_iter        = 200;
-dft.mix             = 0.3;
-dft.k_mesh[2]       = 2;        // 1×1×2
-dft.k_time_reversal = false;    // 2 k, w = 1/2 (CP2K FULL_GRID)
-dft.tol             = 1e-7;
+cpu::gpw::GpwDft dft{kinds, 300.0, cpu::xc::XCType::PADE};
+dft.set_max_iter(200);
+dft.set_mixing(0.3);
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // 1×1×2
+dft.set_convergence(1e-7);
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 
 cpu::single_point(frame, gpw);  // VV bootstrap: step-0 forces

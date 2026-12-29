@@ -2,45 +2,45 @@
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/oscillating_efield.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
-void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
-    if (!(period > 0.0) || !(dt > 0.0)) {
-        throw std::runtime_error(
-            "FixOscillatingEfield: period and dt must be > 0 [fs]");
-    }
-
+void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    const double ex = field_x(ctx.step);
-    const double ey = field_y(ctx.step);
-    const double ez = field_z(ctx.step);
-    last_Ex_ = ex;
-    last_Ey_ = ey;
-    last_Ez_ = ez;
+    const bool advanced = ATV::md::internal::field_after_drift(ctx.stage, ctx.runtime.exec.initializing_forces);
+    const double oscillation = std::cos(omega_t(ctx.step + static_cast<BigInt>(advanced)));
+    last_Ex_ = Ex0_ * oscillation;
+    last_Ey_ = Ey0_ * oscillation;
+    last_Ez_ = Ez0_ * oscillation;
+    const auto& field_units = ctx.runtime.units.electric_field;
+    const double force_ex = field_units(last_Ex_);
+    const double force_ey = field_units(last_Ey_);
+    const double force_ez = field_units(last_Ez_);
 
-    // Unwrapped energy needs orthorhombic image · L (LAMMPS domain->unmap).
-    if (!f.box.is_orthorhombic()) {
-        throw std::runtime_error(
-            "FixOscillatingEfield: triclinic boxes are not supported in this "
-            "foothold (need orthorhombic image unwrap)");
+    // Unwrapped energy needs orthorhombic image · L.
+    if (!f.box.is_orthorhombic())
+    {
+        throw std::runtime_error("FixOscillatingEfield: triclinic boxes are not supported in this "
+                                 "foothold (need orthorhombic image unwrap)");
     }
     const double lx = f.box.length(0);
     const double ly = f.box.length(1);
     const double lz = f.box.length(2);
 
-    const StorageReal* __restrict q = f.span(kAtom_charge);
+    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
-    const auto image = f.span(kAtom_image);
+    const ImageInt* image = std::as_const(f).span(kAtom_image);
     AccReal* __restrict fx = f.span(kAtom_fx);
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);
@@ -49,22 +49,22 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
     const bool want_force = ctx.forces_requested;
 
 #pragma omp parallel for reduction(+ : u) schedule(static)
-    for (int i = 0; i < n; ++i) {
-        const double qi = static_cast<double>(q[i]);
-        const double fxi = qi * ex;
-        const double fyi = qi * ey;
-        const double fzi = qi * ez;
-        if (want_force) {
+    for (int i = 0; i < n; ++i)
+    {
+        const auto qi = static_cast<double>(q[i]);
+        const double fxi = qi * force_ex;
+        const double fyi = qi * force_ey;
+        const double fzi = qi * force_ez;
+        if (want_force)
+        {
             fx[i] += fxi;
             fy[i] += fyi;
             fz[i] += fzi;
         }
-        const double xu =
-            static_cast<double>(x[i]) + static_cast<double>(image(i, 0)) * lx;
-        const double yu =
-            static_cast<double>(y[i]) + static_cast<double>(image(i, 1)) * ly;
-        const double zu =
-            static_cast<double>(z[i]) + static_cast<double>(image(i, 2)) * lz;
+        const ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
+        const double xu = static_cast<double>(x[i]) + static_cast<double>(flags[0]) * lx;
+        const double yu = static_cast<double>(y[i]) + static_cast<double>(flags[1]) * ly;
+        const double zu = static_cast<double>(z[i]) + static_cast<double>(flags[2]) * lz;
         // U += -F · r^u  (constant-path formula at frozen E(t))
         u -= fxi * xu + fyi * yu + fzi * zu;
     }
@@ -73,6 +73,4 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
     f.meta.get(kEnergy) += u;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

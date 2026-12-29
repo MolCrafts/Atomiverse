@@ -1,116 +1,97 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
-/// @brief Synchronous Python boundaries for the public CUDA HF methods.
+/// @brief Synchronous Python boundaries for the public CUDA SCF methods.
+#include "atomiverse/cuda/scf/ccsd.cuh"
+#include "atomiverse/cuda/scf/npa.cuh"
+#include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
-#include "force_array.h"
+#include "bind_modules.h"
+#include "bind_restricted_mp.h"
+#include "bind_rhf_polarizability.h"
+#include "bind_rt_td.h"
+#include "bind_uccsd.h"
+#include "cuda_hf_handle.cuh"
 #include "molpy_frame_bridge.h"
+#include "npa.h"
+#include "xc_names.h"
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
-#include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/scf/fci.cuh"
+#include "atomiverse/cuda/scf/mp2.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
+#include "atomiverse/cuda/scf/rks.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
-#include <span>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
 
-namespace {
+namespace
+{
+
+using ATV::python::CudaHfHandle;
 
 template <class Method>
-class CudaHfHandle {
-  public:
-    Method method;
-    template <class... Args>
-        requires std::is_constructible_v<Method, Args...>
-    explicit CudaHfHandle(Args&&... args)
-        : method(std::forward<Args>(args)...) {
-        method.with_gradient(false);
-    }
-
-    void run(nb::object frame_obj) {
-        require_local_();
-        auto frame = borrow_molpy_frame(frame_obj);
-        auto work = ATV::cpu::from_molpy(*frame);
-        {
-            nb::gil_scoped_release release;
-            method.run(work);
-            ATV_CUDA_CHECK(cudaDeviceSynchronize());
-        }
-        ATV::cpu::to_molpy(work, *frame);
-    }
-
-    ForceArray forces(nb::object frame_obj) {
-        require_local_();
-        auto frame = borrow_molpy_frame(frame_obj);
-        auto work = ATV::cpu::from_molpy(*frame);
-        ATV::cpu::scf::GradientResult result;
-        {
-            nb::gil_scoped_release release;
-            result = method.forces(work);
-            ATV_CUDA_CHECK(cudaDeviceSynchronize());
-        }
-        ATV::cpu::to_molpy(work, *frame);
-        return to_force_array(std::span<const double>(result.forces.data(),
-                                                      result.forces.size()));
-    }
-
-  private:
-    static void require_local_() {
-        if (ATV::cpu::task::LauncherGate{}.active())
-            throw std::runtime_error(
-                "CUDA HF methods do not support MPI launcher tasks");
-    }
-};
-
-template <class Method>
-void bind_method(nb::class_<CudaHfHandle<Method>>& cls) {
+void bind_method(nb::class_<CudaHfHandle<Method>>& cls)
+{
     using Handle = CudaHfHandle<Method>;
-    cls.def("run", &Handle::run, nb::arg("frame"),
+    cls.def("calc_energy", &Handle::run, nb::arg("frame"),
             "Energy-only public C++ solve. Writes Frame energy [eV], preserves "
             "forces, and completes cudaDeviceSynchronize before returning.")
-        .def("forces", &Handle::forces, nb::arg("frame"),
-             "Public C++ analytic forces [eV/Angstrom], returned as an owned "
-             "(N,3) array and written to Frame; synchronized before returning.")
         .def(
             "energy", [](const Handle& self) { return self.method.energy(); },
             "Last successful standalone energy [Hartree]; throws before "
             "success.")
-        .def("converged",
-             [](const Handle& self) { return self.method.converged(); })
-        .def("iterations",
-             [](const Handle& self) { return self.method.iterations(); })
-        .def(
-            "last_scf_on_device",
-            [](const Handle& self) { return self.method.last_scf_on_device(); })
-        .def("last_force_on_device",
-             [](const Handle& self) {
-                 return self.method.last_force_on_device();
-             })
+        .def("converged", [](const Handle& self) { return self.method.converged(); })
+        .def("iterations", [](const Handle& self) { return self.method.iterations(); })
         .def_prop_ro("basis",
-                     [](const Handle& self) {
-                         return std::string(
-                             ATV::cpu::scf::basis_set_name(self.method.basis));
-                     })
-        .def_prop_ro("charge",
-                     [](const Handle& self) { return self.method.charge; })
-        .def_prop_ro("tol", [](const Handle& self) { return self.method.tol; })
-        .def_prop_ro("max_iter",
-                     [](const Handle& self) { return self.method.max_iter; })
-        .def_prop_ro("level_shift", [](const Handle& self) {
-            return self.method.level_shift;
-        });
+                     [](const Handle& self) { return std::string(ATV::cpu::scf::basis_set_name(self.method.basis())); })
+        .def_prop_ro("charge", [](const Handle& self) { return self.method.charge(); })
+        .def_prop_ro("device", [](const Handle&) { return "cuda"; })
+        .def_prop_ro("tol", [](const Handle& self) { return self.method.tol(); })
+        .def_prop_ro("max_iter", [](const Handle& self) { return self.method.max_iter(); });
+    if constexpr (std::is_same_v<Method, ATV::cuda::scf::RKS>)
+    {
+        cls.def_prop_ro("xc", [](const Handle& h) { return xc_name(h.method.xc()); })
+            .def_prop_ro("residual_tol", [](const Handle& h) { return h.method.residual_tol(); })
+            .def(
+                "set_convergence",
+                [](Handle& h, double tol, std::optional<double> residual) { h.method.set_convergence(tol, residual); },
+                nb::arg("tol"), nb::arg("residual") = nb::none(),
+                "Set the thresholds of the energy change [Hartree] and of the "
+                "orbital-gradient norm (sqrt(tol) by default).")
+            .def(
+                "set_max_iter", [](Handle& h, int n) { h.method.set_max_iter(n); }, nb::arg("n"),
+                "Cap the SCF iterations (at least 1).")
+            .def("grid_electrons", [](const Handle& h) { return h.method.grid_electrons(); })
+            .def("grid_xc_energy", [](const Handle& h) { return h.method.grid_xc_energy(); });
+    }
+    else
+    {
+        cls.def("calc_forces", &Handle::forces, nb::arg("frame"),
+                "Public C++ analytic forces [eV/Angstrom], returned as an owned "
+                "(N,3) array and written to Frame; synchronized before "
+                "returning.")
+            .def("last_scf_on_device", [](const Handle& self) { return self.method.last_scf_on_device(); })
+            .def("last_force_on_device", [](const Handle& self) { return self.method.last_force_on_device(); })
+            .def_prop_ro("level_shift", [](const Handle& self) { return self.method.level_shift(); });
+    }
 }
 
-void synchronize() {
+void synchronize()
+{
     nb::gil_scoped_release release;
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 } // namespace
 
-void bind_cuda_scf(nb::module_& m) {
+void bind_cuda_scf(nb::module_& m)
+{
+    using ATV::cuda::scf::MP2;
     using ATV::cuda::scf::RHF;
     using ATV::cuda::scf::UHF;
     nb::class_<CudaHfHandle<RHF>> rhf(m, "CudaRHF",
@@ -118,41 +99,84 @@ void bind_cuda_scf(nb::module_& m) {
                                       "unsupported device envelopes throw.");
     rhf.def(
         "__init__",
-        [](CudaHfHandle<RHF>* self, const std::string& basis, int charge,
-           double tol, int max_iter) {
-            new (self) CudaHfHandle<RHF>(basis_from_name(basis), charge, tol,
-                                         max_iter);
+        [](CudaHfHandle<RHF>* self, const std::string& basis, int charge, double tol, int max_iter) {
+            new (self) CudaHfHandle<RHF>(basis_from_name(basis), charge, tol, max_iter);
         },
-        nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
-        nb::arg("max_iter") = 100);
+        nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9, nb::arg("max_iter") = 100);
     bind_method(rhf);
-    nb::class_<CudaHfHandle<UHF>> uhf(
-        m, "CudaUHF",
-        "CUDA-only unrestricted Hartree-Fock; supports STO-3G s/p systems.");
+    bind_npa<ATV::cuda::scf::NPA>(rhf);
+#ifndef ATV_GPU_HIP
+    bind_rhf_polarizability<CudaHfHandle<RHF>::require_local>(rhf, &RHF::polarizability);
+#endif
+
+    bind_rt_td<ATV::cuda::scf::RTTDHF, CudaHfHandle<RHF>, CudaHfHandle<RHF>::require_local>(m, "CudaRTTDHF");
+    bind_restricted_mp<MP2, CudaHfHandle<RHF>, CudaHfHandle<RHF>::require_local>(
+        m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
+
+    using FullCI = ATV::cuda::scf::FCI<RHF>;
+    nb::class_<FullCI>(m, "CudaFCI",
+                       "Full CI on a retained CudaRHF reference with up to "
+                       "14 spatial orbitals and 2,000 determinants.")
+        .def(
+            "__init__", [](FullCI* self, CudaHfHandle<RHF>& reference) { new (self) FullCI(reference.method); },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "calc_energy",
+            [](FullCI& method, const nb::object& frame) {
+                CudaHfHandle<RHF>::require_local();
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                ATV::cpu::scf::FCIResult result{};
+                {
+                    nb::gil_scoped_release release;
+                    result = method.calc_energy(work);
+                }
+                ATV::cpu::to_molpy(work, *fref);
+                return result;
+            },
+            nb::arg("frame"),
+            "Run fresh RHF and full CI. Return read-only FCIResult energies "
+            "in Hartree and leave the RHF energy in Frame units.");
+
+    nb::class_<CudaHfHandle<UHF>> uhf(m, "CudaUHF",
+                                      "CUDA-only unrestricted Hartree-Fock; supports STO-3G s/p systems.");
     uhf.def(
            "__init__",
-           [](CudaHfHandle<UHF>* self, const std::string& basis, int n_alpha,
-              int n_beta, int charge, double tol, int max_iter) {
-               new (self) CudaHfHandle<UHF>(basis_from_name(basis), n_alpha,
-                                            n_beta, charge, tol, max_iter);
+           [](CudaHfHandle<UHF>* self, const std::string& basis, int n_alpha, int n_beta, int charge, double tol,
+              int max_iter) {
+               new (self) CudaHfHandle<UHF>(basis_from_name(basis), n_alpha, n_beta, charge, tol, max_iter);
            },
-           nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"),
-           nb::arg("charge") = 0, nb::arg("tol") = 1e-8,
+           nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("charge") = 0, nb::arg("tol") = 1e-8,
            nb::arg("max_iter") = 100)
-        .def_prop_ro(
-            "n_alpha",
-            [](const CudaHfHandle<UHF>& self) { return self.method.n_alpha; })
-        .def_prop_ro("n_beta", [](const CudaHfHandle<UHF>& self) {
-            return self.method.n_beta;
-        });
+        .def_prop_ro("n_alpha", [](const CudaHfHandle<UHF>& self) { return self.method.n_alpha(); })
+        .def_prop_ro("n_beta", [](const CudaHfHandle<UHF>& self) { return self.method.n_beta(); });
     bind_method(uhf);
+    bind_npa<ATV::cuda::scf::NPA>(uhf);
+    bind_uccsd<ATV::cuda::scf::CCSD<UHF>, CudaHfHandle<UHF>, CudaHfHandle<UHF>::require_local>(m, "CudaUCCSD");
 
-    m.def("cuda_hf_synchronize", &synchronize,
-          "Complete all preceding work on the current CUDA device.");
+    using ATV::cuda::scf::RKS;
+    nb::class_<CudaHfHandle<RKS>> rks(m, "CudaRKS",
+                                      "Restricted LSDA energy and grid diagnostics on CUDA. "
+                                      "Fixed algorithm: Fine grid, minao guess, CDIIS over eight "
+                                      "iterations, no damping.");
+    rks.def(
+        "__init__",
+        [](CudaHfHandle<RKS>* self, const std::string& basis, const std::string& xc, int charge, double tol,
+           int max_iter) {
+            new (self) CudaHfHandle<RKS>(basis_from_name(basis), xc_from_name(xc), charge);
+            self->method.set_convergence(tol);
+            self->method.set_max_iter(max_iter);
+        },
+        nb::arg("basis"), nb::arg("xc"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9, nb::arg("max_iter") = 100);
+    bind_method(rks);
+
+    m.def("cuda_hf_synchronize", &synchronize, "Complete all preceding work on the current CUDA device.");
     m.def(
         "cuda_hf_backend_info",
         [] {
-            int count = 0, driver = 0, runtime = 0;
+            int count = 0;
+            int driver = 0;
+            int runtime = 0;
             ATV_CUDA_CHECK(cudaGetDeviceCount(&count));
             ATV_CUDA_CHECK(cudaDriverGetVersion(&driver));
             ATV_CUDA_CHECK(cudaRuntimeGetVersion(&runtime));
@@ -164,7 +188,8 @@ void bind_cuda_scf(nb::module_& m) {
             info["synchronized"] = false;
             info["run_forces_synchronize"] = true;
             nb::list devices;
-            for (int device = 0; device < count; ++device) {
+            for (int device = 0; device < count; ++device)
+            {
                 cudaDeviceProp properties{};
                 ATV_CUDA_CHECK(cudaGetDeviceProperties(&properties, device));
                 nb::dict item;
@@ -176,9 +201,11 @@ void bind_cuda_scf(nb::module_& m) {
                 devices.append(item);
             }
             info["devices"] = devices;
-            if (count > 0) {
+            if (count > 0)
+            {
                 int device = 0;
-                std::size_t free = 0, total = 0;
+                std::size_t free = 0;
+                std::size_t total = 0;
                 ATV_CUDA_CHECK(cudaGetDevice(&device));
                 cudaDeviceProp properties{};
                 ATV_CUDA_CHECK(cudaGetDeviceProperties(&properties, device));

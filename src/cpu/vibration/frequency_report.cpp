@@ -7,11 +7,11 @@
 #include <iomanip>
 #include <limits>
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
-void FrequencyReport::launch(const cpu::LaunchContext& ctx) {
+void FrequencyReport::launch(const cpu::LaunchContext& ctx)
+{
     if (ws_ == nullptr)
         return; // test-only role-check ctor.
     // An empty path DISABLES the report. Stated here rather than left to
@@ -21,7 +21,7 @@ void FrequencyReport::launch(const cpu::LaunchContext& ctx) {
     if (path_.empty())
         return;
     const int dim = 3 * ws_->n_atoms;
-    if (ctx.step < 2 * dim)
+    if (ctx.step < BigInt{2} * dim)
         return; // not the finalize pass yet.
 
     std::ofstream os(path_);
@@ -39,10 +39,10 @@ void FrequencyReport::launch(const cpu::LaunchContext& ctx) {
     // the universal `imaginary_freq=False` convention for imaginary
     // modes (force constant lambda < 0).
     const int n_modes = static_cast<int>(ws_->frequencies.size());
-    for (int i = 0; i < n_modes; ++i) {
+    for (int i = 0; i < n_modes; ++i)
+    {
         const double f = ws_->frequencies(i);
-        os << i << '\t' << f << '\t' << (f < 0.0 ? "imaginary" : "real")
-           << '\n';
+        os << i << '\t' << f << '\t' << (f < 0.0 ? "imaginary" : "real") << '\n';
     }
 
     // Trailer — summary quantities from the Thermochem pass. Prefixed
@@ -55,6 +55,4 @@ void FrequencyReport::launch(const cpu::LaunchContext& ctx) {
     os << "# s_tot_hartree_per_K\t" << ws_->s_tot << '\n';
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

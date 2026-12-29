@@ -2,37 +2,53 @@
 
 Tutorial: [Sampling and free energy](../tutorial/sampling.md).
 
-Monte Carlo: three CPU presets over one trial loop (`MC`, `NptMc`, `Gcmc`) —
-outcome policy + mover, no category driver. Enhanced sampling is a textbook
+The CPU `MC` driver uses an equilibrium outcome policy and a mover.
+The `KMC` driver derives from `MC` and composes event and solver components.
+Enhanced sampling is a textbook
 suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 
 ## 1. Monte Carlo
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| NVT Metropolis | ✓ | ○ | Single rank; O(N) trial energy |
-| NPT-MC | ✓ | ○ | |
-| GCMC (μVT) | ✓ | ○ | Single insertable species |
-| Gibbs / CBMC / Wang–Landau / … | ○ | ○ | |
+| NVT Metropolis with shifted PairLJCut | ✓ | ✓ | Single-atom translations on one rank or device. Metropolis replay with LAMMPS 20250722 energies. |
+| Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See [`mc/metropolis/nvt_transaction`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/nvt_transaction). |
+| NPT-MC | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis) |
+| GCMC (μVT) | ✓ | ○ | Single insertable species [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/gcmc_population.py) |
+| Continuous-time kMC | ✓ | ✓ | Direct scheduler, user-supplied rates, discrete-state model [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/kmc-clock-proof) Fixed StateTransitions and LinearEventSelector on CUDA, including absorbing states and independent chains |
+| Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
+| Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers (pivot geometry and acceptance) [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/polymer-pivot-proof) |
+| CBMC / fixed-endpoint CBMC | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/cbmc) Flexible paths with stationary branches or rigid translations of singly attached trees. Both modes score complete trial frames on one rank. |
+| ConRot / parallel rotation | ✓ | ○ | The default local mode uses a reversible closure branch with a Jacobian correction, checked by analytic determinants and public MC rollback. The other mode samples isolated roots uniformly with reverse counts and Jacobians. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/local_closure) [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/complete_closure) |
+| Intra-chain / inter-chain concerted rotation for semicrystalline interphases | ○ | ○ | Requires a defined topology and interphase ensemble |
+| Generalized reptation | ✓ | ○ | Variable-length linear homopolymers with uniform bonds and optional bending angles of one type at every interior bead [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/generalized-reptation) |
+| Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/identity_exchange) |
+| Gibbs | ○ | ○ |  |
+| Wang–Landau density of states | ✓ | ○ | Fixed volume and population, uniform bins, three-site exchange with minimum stage growth [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/wang-landau) |
 
 ## 2. Enhanced sampling
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Umbrella (Distance / Angle) | ✓ | ○ | `HarmonicBias` |
-| Umbrella (Dihedral) | ◐ | ○ | `HarmonicBias`; no external pin, self-pinned case removed |
-| Well-tempered metaD (1D) | ◐ | ○ | `Metadynamics1D`; no external pin, self-pinned case removed |
+| Umbrella (Distance / Angle) | ✓ | ✓ | `HarmonicBias` with periodic OpenMM energy, force and virial pins |
+| Python harmonic windows (distance, angle and signed torsion) | ✓ | ○ | Tag-based Evaluate and MD with OpenMM pins. |
+| Python harmonic window for aligned RMSD | ✓ | ○ | Tagged reference Frame in Evaluate and MD. OpenMM pins. |
+| Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
+| Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in [`sampling/rmsd`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/rmsd). |
+| Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics) |
+| REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
-| T-REMD | ✓ | ○ | |
-| H-REMD (λ ladder) | ✓ | ○ | |
-| Multi-walker / OPES / ABF / REST2 | ○ | ○ | |
+| T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |
+| H-REMD (λ ladder) | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |
+| Multi-walker / OPES / ABF | ○ | ○ | |
 
 ## 3. Free energy
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Soft-core λ TI (`dU/dλ`) | ✓ | ○ | Primitive, not multi-window campaign |
-| FEP (same soft-core path) | ✓ | ○ | |
+| FEP (same soft-core path) | ✓ | ✓ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/free-energy) |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
-| Widom insertion | ✓ | ○ | Observer / snapshot estimator |
+| Widom insertion | ✓ | ◐ | Snapshots in reduced LJ units on CPU and CUDA (`Widom.sample`); end-of-step observer on CPU only. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/widom_snapshot.py) |
+| Bidirectional endpoint work records | ✓ | ✓ | Two fixed-topology Evaluate instances, signed work pinned to OpenMM Reference and the harmonic oscillator partition function |
 | MBAR / absolute solvation / BAR campaigns | ○ | ○ | |

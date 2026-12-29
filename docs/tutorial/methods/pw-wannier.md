@@ -1,12 +1,11 @@
 # Plane-wave periodic maximally localized Wannier functions
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Maximally localized Wannier functions (MLWF) on the CPU plane-wave method: a
 `cpu::pw::PW` Kohn–Sham SCF, non-self-consistent occupied Bloch states on a
 Monkhorst–Pack mesh, neighbor overlap matrices
 \(M_{mn}^{(\mathbf k,\mathbf b)}\), projection initialization onto
-bond-centered Gaussians, and Marzari–Vanderbilt (MV) steepest-descent polish.
+bond-centered Gaussians, and a conjugate-gradient minimization of the
+Marzari–Vanderbilt (MV) spread.
 `cpu::pw::PeriodicWannier::compute(method, frame)` owns the whole
 SCF → NSCF → MV sequence and returns an owned `PeriodicWannierResult`
 (centers, spreads, totals, SCF energy in Ry); parameters are members of
@@ -16,10 +15,74 @@ for pins and tests. The sections cover restricted and collinear spin-polarized
 Foster–Boys path is a separate method,
 [wannier-centers](scf-properties.md#wannier-centers).
 
-Case: `ctest -R '^pw/wannier$'` — sources and oracle record in [`regressions/pw/wannier/`](../../../regressions/pw/wannier/). One section of the case per `##` heading below: `atv_regressions --case pw/wannier --section <name>`.
+## Localize silicon bonds in Python
 
-Roadmap: [dft.md](../../roadmap/dft.md) §11 MLWF. Requires `ATV_BUILD_PW=ON`
-(CPU build environment `buildenv-gcc/2026.03-mpich`).
+Run this example from the repository root with a PW-enabled installation.
+Use a restricted insulator with fixed occupations. Spin polarization and
+smearing are rejected by this Python entry point. No separate `PW.calc_energy` is
+needed. The input frame is unchanged.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, MonkhorstPack, PeriodicWannier, UpfPseudopotential
+
+a = 5.43
+cell = (np.ones((3, 3)) - np.eye(3)) * (a / 2)
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, a / 4]))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.0855))
+frame["atoms"] = atoms
+
+si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+method = PW(potentials=[si], ecut_ry=15, xc="LSDA")
+method.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
+method.set_grid([24] * 3)
+method.set_mixing(0.3)
+method.set_convergence(1e-6)
+method.set_max_iter(100)
+
+mlwf = PeriodicWannier()
+mlwf.set_convergence(1e-10)
+result = mlwf.compute(method, frame)
+print(result.scf_converged, result.energy_ry)
+print(result.iterations, result.converged, result.n_wann)
+print(result.invariant_spread, result.total_spread_initial, result.total_spread)
+for center, spread in zip(result.centers, result.spreads):
+    print(center, spread)
+```
+
+The result owns its data. Centers are Cartesian coordinates in Å and
+spreads are in Å². The initial spread uses the identity gauge before
+projection. For other structures call `mlwf.set_projection(centers=...)` with a list
+of distinct Cartesian triples in Å, one per occupied band. The automatic
+diamond trials assume the two-atom, four-band geometry above. Other projected runs require explicit centers. A rank-deficient projection raises
+`ValueError`. The neighbor vectors reproduce the Cartesian second moment for
+every cell. Orthogonal cells need the six axial neighbors, a skew cell up to
+twelve.
+
+The gauge-invariant contribution `invariant_spread` uses the full occupied
+overlap matrix before projection. Compare it separately from `total_spread`,
+which depends on the localized orbitals. The cubic Si8 replay uses 16
+bond trials and requires both convergence flags. Doubling the cell along
+each axis gives Si64 with 128 trials. `step` is relative to the neighbor
+weights, so one value serves both cells. Against QE 7.6 and
+Wannier90 3.1.0 the largest center error was 9.33 × 10⁻⁹ Bohr and
+the invariant spread differed by 7.31 × 10⁻⁷ Bohr².
+
+With `PW(dispersion=D2(), ...)` or D3, `energy_ry` includes the correction.
+It depends only on geometry and leaves the orbitals unchanged. The frozen
+potential workflow rejects self-consistent TS dispersion.
+
+Check `scf_converged` and `scf_iterations` first. A failed line search
+returns `converged=False`. With `max_iter=0` the projection alone counts
+as successful and no gradient test runs. Inspect the spread reduction and bond positions to assess
+localization. See the [roadmap](../../roadmap/dft.md) for backend coverage.
 
 ## Method
 
@@ -28,11 +91,11 @@ Roadmap: [dft.md](../../roadmap/dft.md) §11 MLWF. Requires `ATV_BUILD_PW=ON`
 grid, Davidson diagonalization, NC UPF). After SCF, MLWF is
 **non-self-consistent**: \(V_\mathrm{eff}\) is frozen; occupied Bloch states
 \(\{u_{n\mathbf k}\}\) are recomputed on the MLWF k-mesh
-(`PeriodicWannier::k_mesh`, independent of `PW::k_mesh`); unitary gauges
+(`PeriodicWannier::k_points()`, independent of `PW::k_points()`); unitary gauges
 \(U(\mathbf k)\) mix the occupied manifold only.
 
 **Neighbor overlaps.** For each \(\mathbf k\) and finite-difference neighbor
-\(\mathbf b\) on the cubic six-neighbor shell,
+\(\mathbf b\),
 
 \[
 M_{mn}^{(\mathbf k,\mathbf b)}
@@ -47,8 +110,11 @@ M_{mn}^{(\mathbf k,\mathbf b)}
     w_b\,\mathbf b\,\operatorname{Im}\ln M_{nn}^{(\mathbf k,\mathbf b)},
 \]
 
-with Souza–Marzari–Vanderbilt (SMV) weights \(w_b = 3/(N_b b^2)\)
-(`mv_pair_weight_cubic`). Units: \(\mathbf r_n\) **[Å]**.
+with weights that satisfy
+\(\sum_{\mathbf b}w_b b_\alpha b_\beta=\delta_{\alpha\beta}\) for the mesh.
+`cpu::electronic::WannierMesh` takes the neighbors from Selling's reduction of
+the reciprocal lattice, which gives at most twelve and only positive weights.
+Units: \(\mathbf r_n\) **[Å]**.
 
 **Spreads.** Per-orbital SMV spreads
 \(\Omega_n=\langle r^2\rangle_n-|\mathbf r_n|^2\) **[Å²]**; totals
@@ -56,15 +122,19 @@ with Souza–Marzari–Vanderbilt (SMV) weights \(w_b = 3/(N_b b^2)\)
 (`total_spread_initial`, `total_spread`).
 
 **Initialization.** Default projection onto \(n_\mathrm{wann}\) real-space
-Gaussians of width `proj_alpha_ang` [Å] at the diamond Si–Si bond midpoints
+Gaussians \(\exp(-\alpha|\mathbf r-\boldsymbol\tau|^2)\). The positive exponent
+`alpha_ang` [Å⁻²] of `set_projection` defaults to 1.0. Increasing it narrows the orbital.
+The default centers \(\boldsymbol\tau\) are the diamond Si–Si bond midpoints
 (`diamond_bond_midpoints`, automatic for 2-atom Si-like cells with 4 WFs per
-spin; optional `trial_centers`). Identity gauge when `use_projection = false`.
+spin; otherwise `GaussianProjection::centers`). `set_projection(std::nullopt)`
+starts from the identity gauge.
 
-**MV polish.** Steepest descent on the occupied gauge:
-\(U\leftarrow U\exp(-\alpha G)\) with step `step`, stop when
-\(\|G\|_\infty < \texttt{tol}\) or `max_iter` is reached. The MV loop may leave
-`converged == false` under the tutorial settings while still satisfying the
-midpoint + spread gates; the regression warns and accepts.
+**Minimization.** Conjugate gradients on the occupied gauge:
+\(U\leftarrow U\exp(-\alpha D)\), where the slope at the trial length `step`
+fixes \(\alpha\). The gradient \(G\) holds the phase of
+\(M_{nn}^{(\mathbf k,\mathbf b)}\) together with
+\(\mathbf b\cdot\mathbf r_n\) (Marzari & Vanderbilt 1997, Eqs. 46–52). The loop
+stops when \(\|G\|_\infty < \texttt{tol}\) or after `max_iter` line searches.
 
 **Literature geometry pin (parameter-free).** Diamond Si, 2-atom primitive
 cell: \(n_e=8\) valence electrons → four occupied spatial Wannier functions
@@ -101,29 +171,28 @@ not in the bond-centering of the valence manifold of elemental Si.
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | PP | `tests/data/pw/Si_lda_nc.upf` (in-tree), PseudoDojo ONCVPSP-LDA-SR-noCC v0.4; ONCVPSP 3.3.0 (D. R. Hamann), \(Z_\mathrm{val}=4\), no NLCC — same family as `pw-lda-si`, `bands-dos-si` |
 | SCF \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| SCF k-mesh | \(2\times 2\times 2\) (`PW::k_mesh = 2`) |
-| MLWF k-mesh | \(2\times 2\times 2\) (`PeriodicWannier::k_mesh = 2`) |
+| SCF k-mesh | \(2\times 2\times 2\) (`PW::set_k_points`) |
+| MLWF k-mesh | \(2\times 2\times 2\) (`PeriodicWannier::set_k_points`) |
 | XC | `XCType::LSDA`, fixed occupations (`Smearing::none`) |
 | SCF tol / `max_iter` | \(10^{-6}\) (density change) / 50 |
-| Projection | bond midpoints, `proj_alpha_ang = 1.0` |
-| MV SD | `max_iter = 200`, `tol = 1e-10`, `step = 0.15` |
+| Projection | bond midpoints, `alpha_ang = 1.0` |
+| Minimization | `max_iter = 200`, `tol = 1e-10`, `step = 0.15` |
 
 ```cpp
 cpu::Frame frame = make_si_diamond(5.43);   // type 14, mass 28.0855; atom 1 at a/4.0 (1,1,1);
                                             // cell h = a/2.0: (0,h,h), (h,0,h), (h,h,0)
 
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 50;
+          cpu::scf::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+method.set_convergence(1e-6);
+method.set_max_iter(50);
 
 PeriodicWannier mlwf;
-mlwf.k_mesh = 2;                   // MLWF MP mesh (independent of SCF)
-mlwf.max_iter = 200;
-mlwf.tol = 1e-10;
-mlwf.step = 0.15;
-mlwf.use_projection = true;
-mlwf.proj_alpha_ang = 1.0;
+mlwf.set_k_points({{2, 2, 2}, /*gamma_centered=*/true, /*time_reversal=*/false});  // independent of the SCF
+mlwf.set_max_iter(200);
+mlwf.set_convergence(1e-10);
+mlwf.set_step(0.15);
 
 const PeriodicWannierResult r = mlwf.compute(method, frame);
 // r.centers[i] [Å], r.spreads[i] [Å²], r.total_spread, r.total_spread_initial,
@@ -131,17 +200,18 @@ const PeriodicWannierResult r = mlwf.compute(method, frame);
 const auto mids = diamond_bond_midpoints(5.43);  // four tetrahedral midpoints [Å]
 ```
 
-Headers: `cpu/planewave/periodic_wannier.h`, `cpu/planewave/pw_solver.h`;
+Headers: `cpu/planewave/periodic_wannier.h`, `cpu/planewave/pw.h`;
 implementation `src/cpu/planewave/periodic_wannier.cpp` (SCF → freeze
 \(V_\mathrm{eff}\) → NSCF occupied manifold → \(M^{(\mathbf k,\mathbf b)}\) →
-projection + MV SD → centers/spreads). No unit test in the tree covers the
-diamond midpoints, cubic SMV weight, `center_from_diagonal_phases`, the spin
-gate or the invalid-argument throws on `compute`.
+projection → minimization). The neighbor weights, spread, gradient and
+minimization are in `cpu/electronic/wannier_localization.h`, shared with
+[GPW](gpw-wannier.md), and tested in
+`tests/cpu/electronic/test_wannier_localization.cpp`.
 
 **Coarse-mesh rationale.** Ecut and MLWF k are deliberately light (same class
-as `pw-lda-si`). The **0.90 Å** midpoint window is a large fraction of the
-2.35 Å Si–Si bond but still rejects random / delocalized centers; sub-0.15 Å
-absolute placement needs a denser k-mesh / higher ecut. The **spread-ratio**
+as `pw-lda-si`). The centers follow from symmetry, so they lie on the
+midpoints even on this mesh; the spreads still depend on it. The
+**spread-ratio**
 gate ensures localization actually runs (\(\Omega\) drops), independent of the
 absolute \(\Omega\), which depends on PP/basis.
 
@@ -165,16 +235,14 @@ record \(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\) in REFERENCE.md and require
 ## Limitations (both sections)
 
 - Tutorial ecut / k only — not production-converged MLWF spreads or dense-mesh
-  center placement; the coarse \(2\times2\times2\) SMV discretization limits
-  absolute center accuracy to \(\lesssim 0.9\) Å (bond association, not
-  crystallography-grade centroids).
+  center placement.
 - Occupied-only insulator; no Wannier disentanglement (Marzari–Souza–Vanderbilt
   outer window), no metallic smearing / entangled metals.
-- No GPW-grid / Gaussian MLWF; no Pipek–Mezey / Edmiston–Ruedenberg criteria;
+- No Pipek–Mezey / Edmiston–Ruedenberg criteria;
   no hybrid / meta-GGA XC; no noncollinear / SOC.
 - Absolute \(\Omega\) and total energy are not comparable to CP2K Quickstep GTH
   decks.
-- The method requires one scalar NC provider per element. The sections
+- Use one scalar NC provider per element or select ordered providers with `atoms.pw_species` as in the [PW tutorial](../ch08-plane-wave.md). The sections
   always use the in-tree ONCV Si UPF.
 - The CUDA PW surface is not covered.
 
@@ -192,7 +260,7 @@ record \(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\) in REFERENCE.md and require
 
 ## periodic-wannier-si — Restricted multi-k MLWF of bulk Si {#periodic-wannier-si}
 
-Restricted LDA SCF (closed-shell, fixed occupations) followed by MV
+Restricted LDA SCF (closed-shell, fixed occupations) followed by the
 localization of the single occupied manifold: four valence MLWFs.
 
 ### Accuracy (Release, OMP=4)
@@ -202,9 +270,9 @@ localization of the single occupied manifold: four valence MLWFs.
 | \(n_\mathrm{wann}\) | **4** | 4 valence MLWFs | exact | closed-shell Si |
 | SCF | `scf_converged == true` | — | — | preceding PW SCF |
 | \(d_\mathrm{max}\) → midpoints | **&lt; 0.90 Å** | bond midpoints | hard gate | bipartite min-image assignment |
-| Measured \(d_\mathrm{max}\) (informative) | **≈ 0.83 Å** | 0 | &lt; 0.90 | |
+| Measured \(d_\mathrm{max}\) | **&lt; 10⁻⁵ Å** | 0 | &lt; 0.90 | 9 line searches, `converged == true` |
 | \(\Omega/\Omega_\mathrm{init}\) | **&lt; 0.25** | localization decreases \(\Omega\) | hard gate | MV / Boys definition |
-| Measured ratio (informative) | **≈ 0.081** | — | &lt; 0.25 | \(\Omega_\mathrm{init}\approx 37.7\), \(\Omega\approx 3.05\) Å² |
+| Measured \(\Omega\) (informative) | **4.1005 Å²** | — | — | four equal spreads of 1.0251 Å² |
 | Spreads | finite | no NaN | strict | every orbital |
 | SCF energy (informative) | ≈ −15.672 Ry | same class as `pw-lda-si` | not a gate | incomplete ecut/k |
 
@@ -221,7 +289,7 @@ Restricted closed shell only — collinear spin is the
 ## periodic-wannier-uks — Collinear spin-polarized multi-k MLWF of bulk Si {#periodic-wannier-uks}
 
 The spin version of [periodic-wannier-si](#periodic-wannier-si): `PW` with
-`spin_polarized = true` and `multiplicity = 1` (closed-shell collinear
+`set_spin(true, 1)` (closed-shell collinear
 \(M = N_\uparrow - N_\downarrow = 0\)) feeds `PeriodicWannier::compute`; the
 occupied α and β manifolds are localized **independently** on frozen
 \(V_{\mathrm{eff},\sigma}\) after a multi-k LSDA SCF.
@@ -238,7 +306,7 @@ occupied α and β manifolds are localized **independently** on frozen
    \(u_{n\mathbf{k}\sigma}\) on the MLWF mesh,
    \(M_{mn}^{(\mathbf{k},\mathbf{b},\sigma)}
      = \langle u_{m\mathbf{k}\sigma}\mid u_{n,\mathbf{k}+\mathbf{b},\sigma}\rangle\),
-   projection, MV steepest descent, Berry-phase centers and SMV spreads as in
+   projection, minimization, Berry-phase centers and spreads as in
    [Method](#method).
 
 **Spin / occupations.**
@@ -258,8 +326,7 @@ Additional result fields: `n_wann_up` / `n_wann_dn`, `spin[i]` (0 = ↑, 1 = ↓
 `centers` / `spreads` list α first, then β.
 
 ```cpp
-method.spin_polarized = true;
-method.multiplicity = 1;           // M = 0 closed-shell collinear
+method.set_spin(true, 1);           // M = 0 closed-shell collinear
 const PeriodicWannierResult r = mlwf.compute(method, frame);
 // r.n_wann_up == r.n_wann_dn == 4; r.n_wann == 8; r.spin[i] ∈ {0,1}
 ```

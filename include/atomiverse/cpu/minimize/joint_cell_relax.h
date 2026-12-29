@@ -6,38 +6,58 @@
 /// Compose ForceConverged + PressureConverged for termination.
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV::cpu::minimizer
+{
 
 /// @brief Joint isotropic cell + atom steepest-descent Optimizer.
-class JointIsotropicRelax : public Optimizer {
+class JointIsotropicRelax : public Optimizer
+{
   public:
-    double P_target = 0.0;   ///< Target pressure [style pressure].
-    double atom_step = 0.01; ///< Atom step along unit force [Å].
-    double alpha0 = 0.05;    ///< Relative scale gain (dimensionless).
-    double max_scale = 0.05; ///< Cap on |s−1| per step.
-    double bulk_mod = 1.0;   ///< Soft bulk modulus [style pressure].
-
+    /// @brief Construct with zero target pressure and default steps.
     JointIsotropicRelax() = default;
 
-    /// @param P_target_ev_a3 Target pressure [style pressure].
-    /// @param atom_step_a Atom step length [Å].
-    explicit JointIsotropicRelax(double P_target_ev_a3,
-                                 double atom_step_a = 0.01);
+    /// @param P_target Target pressure [style pressure].
+    /// @param atom_step Atom step along the unit force [Å].
+    explicit JointIsotropicRelax(double P_target, double atom_step = 0.01);
 
-    std::string name() const override { return "joint_isotropic_relax"; }
+    /// @brief Choose the cell step s − 1 = alpha0 (P − P_target) / bulk_mod, capped at max_scale.
+    /// @param alpha0 Relative scale gain (dimensionless, ≥ 0, zero keeps the cell).
+    /// @param max_scale Cap on |s − 1| per step (dimensionless, in [0, 1)).
+    /// @param bulk_mod Soft bulk modulus [style pressure] (> 0); empty is 1 eV/Å³ in the run's
+    ///        style (1.6e6 bar, 1.58e6 atm, 1 in lj).
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_cell_step(double alpha0, double max_scale = 0.05, std::optional<double> bulk_mod = {});
+
+    /// @brief Target pressure.
+    /// @return Target [style pressure].
+    [[nodiscard]] double P_target() const { return P_target_; }
+    /// @brief Atom step along the unit force.
+    /// @return Step length [Å].
+    [[nodiscard]] double atom_step() const { return atom_step_; }
+    /// @brief Dimensionless gain of one cell step.
+    /// @return Relative change per unit of pressure residual over bulk modulus.
+    [[nodiscard]] double alpha0() const { return alpha0_; }
+    /// @brief Largest cell change of one step.
+    /// @return Cap on |s − 1| (dimensionless).
+    [[nodiscard]] double max_scale() const { return max_scale_; }
+    /// @brief Soft bulk modulus chosen by the caller.
+    /// @return Modulus [style pressure]; empty means 1 eV/Å³ in the run's style.
+    [[nodiscard]] std::optional<double> bulk_mod() const { return bulk_mod_; }
+
+    [[nodiscard]] std::string name() const override { return "joint_isotropic_relax"; }
     /// @brief Reads the system stress (kStress) every iteration.
     /// @return True.
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -46,12 +66,18 @@ class JointIsotropicRelax : public Optimizer {
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    double pressure() const { return pressure_; }
-    double pressure_residual() const { return p_residual_; }
-    double max_force() const { return max_force_; }
+    [[nodiscard]] double pressure() const { return pressure_; }
+    [[nodiscard]] double pressure_residual() const { return p_residual_; }
+    [[nodiscard]] double max_force() const { return max_force_; }
 
   private:
     static double pressure_from_frame_(const Frame& f);
+
+    double P_target_ = 0.0;
+    double atom_step_ = 0.01;
+    double alpha0_ = 0.05;
+    double max_scale_ = 0.05;
+    std::optional<double> bulk_mod_;
 
     double pressure_ = 0;
     double p_residual_ = 0;
@@ -63,6 +89,4 @@ class JointIsotropicRelax : public Optimizer {
     BigInt step_ = 0;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

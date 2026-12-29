@@ -10,7 +10,7 @@
       "name": "cpu-unit-base",
       "hidden": true,
       "displayName": "CPU unit base (no optional physics)",
-      "description": "Serial unit scaffold. Uses the local molpy checkout in ../molpy without a revision pin.",
+      "description": "Serial unit scaffold. Uses the local molpy checkout in ../molpy (CI: MOLPY_COMMIT in .github/ci.toml).",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
@@ -33,6 +33,31 @@
       "inherits": "cpu-unit-base",
       "displayName": "CPU unit (classical; optional physics OFF)",
       "description": "Default local configure. Product modules follow AtvProductModules defaults. Enable HF/PW/\u2026 only when testing them."
+    },
+    {
+      "name": "hip-unit",
+      "inherits": "cpu-unit-base",
+      "displayName": "HIP unit (classical, gfx90a)",
+      "binaryDir": "${sourceDir}/build-hip",
+      "cacheVariables": {
+        "ATV_BUILD_HIP": "ON",
+        "ATV_BUILD_SEMIEMPIRICAL": "OFF",
+        "CMAKE_HIP_ARCHITECTURES": "gfx90a"
+      }
+    },
+    {
+      "name": "hip-unit-all",
+      "inherits": "hip-unit",
+      "displayName": "HIP unit + all GPU modules",
+      "binaryDir": "${sourceDir}/build-hip/all",
+      "cacheVariables": {
+        "ATV_BUILD_HF": "ON",
+        "ATV_BUILD_PW": "ON",
+        "ATV_BUILD_GPW": "ON",
+        "ATV_BUILD_KSPACE": "ON",
+        "ATV_BUILD_SEMIEMPIRICAL": "ON",
+        "ATV_BUILD_PYTHON": "ON"
+      }
     },
     {
       "name": "cpu-unit-hf",
@@ -72,16 +97,52 @@
       "name": "cpu-unit-all",
       "inherits": "cpu-unit-base",
       "displayName": "CPU unit + all optional modules",
-      "description": "Manual CMake full CPU configuration. Git hooks and CI use molci verify with validated-result caching.",
+      "description": "Full CPU configuration with every optional module.",
       "cacheVariables": {
         "ATV_BUILD_HF": "ON",
         "ATV_BUILD_PW": "ON",
         "ATV_BUILD_GPW": "ON",
         "ATV_BUILD_KSPACE": "ON"
       }
+    },
+    {
+      "name": "cuda-unit",
+      "inherits": "cpu-unit-base",
+      "displayName": "CUDA unit (classical; optional physics OFF)",
+      "description": "CUDA unit gate on a GPU host. CMAKE_CUDA_ARCHITECTURES comes from ATV_CUDA_ARCHITECTURES (e.g. 120 for a quick native build).",
+      "binaryDir": "${sourceDir}/build-cuda-unit",
+      "cacheVariables": {
+        "ATV_BUILD_CUDA": "ON",
+        "CMAKE_CUDA_ARCHITECTURES": "$env{ATV_CUDA_ARCHITECTURES}"
+      }
+    },
+    {
+      "name": "cuda-perf",
+      "inherits": "cpu-unit-base",
+      "displayName": "CUDA perf cases (no tests)",
+      "description": "Release CUDA build of the native perf cases under benchmarks/perf; never registered with ctest.",
+      "binaryDir": "${sourceDir}/build-cuda-perf",
+      "cacheVariables": {
+        "ATV_BUILD_CUDA": "ON",
+        "ATV_BUILD_TESTS": "OFF",
+        "ATV_BUILD_BENCHMARKS": "ON",
+        "CMAKE_CUDA_ARCHITECTURES": "$env{ATV_CUDA_ARCHITECTURES}"
+      }
     }
   ],
   "buildPresets": [
+    {
+      "name": "hip-unit",
+      "configurePreset": "hip-unit",
+      "targets": ["test_cuda_md_primitives", "atv_tests_cuda", "test_cuda_atom_cell_sort"],
+      "jobs": 16
+    },
+    {
+      "name": "hip-unit-all",
+      "configurePreset": "hip-unit-all",
+      "targets": ["_atomiverse", "atv_hip_tests"],
+      "jobs": 16
+    },
     {
       "name": "cpu-unit",
       "configurePreset": "cpu-unit",
@@ -96,6 +157,16 @@
       "name": "cpu-unit-all",
       "configurePreset": "cpu-unit-all",
       "displayName": "Build CPU unit + all optional"
+    },
+    {
+      "name": "cuda-unit",
+      "configurePreset": "cuda-unit",
+      "displayName": "Build CUDA unit"
+    },
+    {
+      "name": "cuda-perf",
+      "configurePreset": "cuda-perf",
+      "displayName": "Build CUDA perf cases"
     }
   ],
   "testPresets": [
@@ -108,7 +179,7 @@
       },
       "execution": {
         "timeout": 10,
-        "jobs": 0
+        "jobs": 8
       },
       "filter": {
         "exclude": {
@@ -138,13 +209,31 @@
       "configurePreset": "cpu-unit-all",
       "displayName": "ctest all registered units (\u226410s)",
       "inherits": "cpu-unit"
+    },
+    {
+      "name": "cuda-unit",
+      "configurePreset": "cuda-unit",
+      "displayName": "ctest CUDA units (label cuda, \u226410s)",
+      "output": {
+        "outputOnFailure": true,
+        "outputJUnitFile": "cuda-unit.junit.xml"
+      },
+      "execution": {
+        "timeout": 10,
+        "jobs": 8
+      },
+      "filter": {
+        "include": {
+          "label": "cuda"
+        }
+      }
     }
   ],
   "workflowPresets": [
     {
       "name": "cpu-unit",
       "displayName": "Classical unit configure+build+test",
-      "description": "Manual classical configure, build and test. Git hooks use molci verify for all applicable native gates.",
+      "description": "Classical configure, build and test.",
       "steps": [
         {
           "type": "configure",
@@ -194,6 +283,40 @@
         {
           "type": "test",
           "name": "cpu-unit-all"
+        }
+      ]
+    },
+    {
+      "name": "cuda-unit",
+      "displayName": "CUDA unit configure+build+test",
+      "description": "CUDA configure, build and test on a GPU host.",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "cuda-unit"
+        },
+        {
+          "type": "build",
+          "name": "cuda-unit"
+        },
+        {
+          "type": "test",
+          "name": "cuda-unit"
+        }
+      ]
+    },
+    {
+      "name": "cuda-perf",
+      "displayName": "CUDA perf configure+build",
+      "description": "Configure and build the native perf cases for CUDA.",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "cuda-perf"
+        },
+        {
+          "type": "build",
+          "name": "cuda-perf"
         }
       ]
     }

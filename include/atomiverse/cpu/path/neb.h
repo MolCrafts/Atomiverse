@@ -30,9 +30,8 @@
 #include "atomiverse/cpu/component/path_coupling.h"
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV::cpu::path
+{
 
 /// @brief The NEB force: project out, spring back, and let one image climb.
 ///
@@ -59,7 +58,8 @@ namespace path {
 ///
 /// The two **endpoints are frozen** (force zeroed): they are the reactant and product,
 /// given, not searched for.
-class NebCoupling : public cpu::PathCoupling {
+class NebCoupling : public cpu::PathCoupling
+{
   public:
     /// @param spring_k Spring constant along the band [eV/Å²].
     /// @param climbing Enable the climbing image (CI-NEB). Off = plain NEB, which
@@ -69,14 +69,16 @@ class NebCoupling : public cpu::PathCoupling {
     ///        initial band is often nowhere near the saddle, and inverting its force
     ///        sends it uphill in the wrong direction entirely. Standard practice is to
     ///        relax first, then climb.
-    explicit NebCoupling(double spring_k, bool climbing = true,
-                         int climb_after = 5)
-        : k_(spring_k), climbing_(climbing), climb_after_(climb_after) {}
+    explicit NebCoupling(double spring_k, bool climbing = true, int climb_after = 5)
+        : k_(spring_k), climbing_(climbing), climb_after_(climb_after)
+    {
+    }
 
-    std::string name() const override { return "neb_coupling"; }
+    [[nodiscard]] std::string name() const override { return "neb_coupling"; }
     /* role via Potential/kind base */
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::path::Phase::couple, 0)};
     }
 
@@ -85,9 +87,11 @@ class NebCoupling : public cpu::PathCoupling {
 
     /// @brief Index of the climbing image in the most recent iteration (-1 if not
     ///        climbing yet). The saddle, once converged.
-    int climbing_image() const { return climb_idx_; }
+    [[nodiscard]] int climbing_image() const { return climb_idx_; }
 
   private:
+    friend class EvaluatedBand;
+    bool undefined_tangent_ = false;
     double k_;
     bool climbing_;
     int climb_after_;
@@ -108,20 +112,24 @@ class NebCoupling : public cpu::PathCoupling {
 /// iteration's step — so a converged band always takes one final, tiny step it did not
 /// strictly need. That is the honest cost of deciding convergence in the phase named for
 /// it rather than in the middle of the one that moves the atoms.
-class BandLBFGS : public cpu::Optimizer {
+class BandLBFGS : public cpu::Optimizer
+{
   public:
     /// @param memory Curvature pairs to retain.
     /// @param max_step Cap on any single coordinate's displacement [Å]. NEB forces are
     ///        not the gradient of anything, so a line search has no energy to search on;
     ///        a trust-radius cap is the standard substitute.
     /// @param ftol Convergence: max |NEB force| on any interior image [eV/Å].
-    BandLBFGS(int memory = 8, double max_step = 0.05, double ftol = 0.05)
-        : memory_(memory), max_step_(max_step), ftol_(ftol) {}
+    explicit BandLBFGS(int memory = 8, double max_step = 0.05, double ftol = 0.05)
+        : memory_(memory), max_step_(max_step), ftol_(ftol)
+    {
+    }
 
-    std::string name() const override { return "band_lbfgs"; }
+    [[nodiscard]] std::string name() const override { return "band_lbfgs"; }
     /* role via Optimizer base */
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::path::Phase::search_direction, 0),
                 ATV::make_binding(ATV::path::Phase::convergence_check, 0)};
     }
@@ -130,22 +138,20 @@ class BandLBFGS : public cpu::Optimizer {
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Largest NEB-force magnitude over the interior images [eV/Å].
-    double max_force() const { return max_force_; }
+    [[nodiscard]] double max_force() const { return max_force_; }
 
   private:
+    friend class EvaluatedBand;
     int memory_;
     double max_step_;
     double ftol_;
 
     std::unique_ptr<cpu::minimizer::LbfgsHistory> hist_;
-    std::vector<double> x_;   ///< Band coordinates, concatenated.
-    std::vector<double> g_;   ///< Band gradient = -(NEB force).
-    std::vector<double> dir_; ///< Search direction.
-    std::vector<double>
-        image_max_force_; ///< Per-image max |F| from this iteration.
+    std::vector<double> x_;               ///< Band coordinates, concatenated.
+    std::vector<double> g_;               ///< Band gradient = -(NEB force).
+    std::vector<double> dir_;             ///< Search direction.
+    std::vector<double> image_max_force_; ///< Per-image max |F| from this iteration.
     double max_force_ = 0.0;
 };
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

@@ -13,16 +13,16 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/ecp_integrals.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
+
+class ExactJK;
 
 /// @brief Const view of integral state owned by a concrete method.
 ///
@@ -33,7 +33,8 @@ namespace internal {
 /// **Every** storage field is a const reference (or ref-like) into method
 /// (or fill-temp) members so a view taken before environment writes still
 /// observes later mutations of Hcore / V_nuc / embed_charges / etc.
-struct IntegralView {
+struct IntegralView
+{
     const xt::xtensor<double, 2>& S;
     const xt::xtensor<double, 2>& T;
     const xt::xtensor<double, 2>& V;
@@ -58,13 +59,19 @@ struct IntegralView {
     const std::vector<native::Atom>& atoms;
     const std::vector<native::Shell>& shells;
     const std::vector<std::vector<double>>& shell_data;
+    const std::vector<int>& shell_atom;
 
-    int n_occ() const { return n_electrons / 2; }
-    bool spherical() const { return c2s.size() > 0; }
-    int n_ao_cart() const { return spherical() ? n_basis_cart : n_basis; }
+    // Optional central geometry for finite differences. The caller keeps
+    // the basis (including the working AO transform) and ordering fixed.
+    const ExactJK* central_jk = nullptr;
 
-    /// @brief Fused G = J − ½K (RHF stored-ERI path). Requires non-empty ERI.
-    void coulomb_exchange_fused(const RealMatrix& P_total, RealMatrix& G) const;
+    [[nodiscard]] int n_occ() const { return n_electrons / 2; }
+    [[nodiscard]] bool spherical() const { return c2s.size() > 0; }
+    [[nodiscard]] int n_ao_cart() const { return spherical() ? n_basis_cart : n_basis; }
+
+    /// @brief Atom descriptors for XC grids, with elemental Z restored on ECP centers.
+    /// @return Atoms in the integral workspace's order, with positions in Bohr.
+    [[nodiscard]] std::vector<native::Atom> elemental_atoms() const;
 
     /// @brief Materialize dense (ij|kl) in the working AO dimension from shells.
     /// @return (n_basis)^4 chemist-notation tensor [Hartree].
@@ -72,7 +79,4 @@ struct IntegralView {
     [[nodiscard]] xt::xtensor<double, 4> eri_working() const;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

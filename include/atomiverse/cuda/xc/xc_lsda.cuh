@@ -3,20 +3,20 @@
 ///        device kernel mirroring `cpu::pw::internal::XCBuilder::step(ws,
 ///        XCType::LSDA)`'s per-point XC evaluation.
 #pragma once
+#include "atomiverse/cpu/xc/xc_functional.h"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV {
-namespace cuda {
-namespace xc {
+namespace ATV::cuda::xc
+{
 
 /// @brief Evaluate the LSDA XC potential and energy density on the real grid.
 ///
 /// The device energy channel is epsilon per electron; the CPU point kernel
 /// reports f = rho * epsilon per volume. Potentials use the same convention.
-/// Per grid point this implements the same functional as `cpu::xc::evaluate_xc(XCType::LSDA, ρ/2,
-/// ρ/2)` — Slater exchange + VWN5 correlation — including the `ρ < 1e-12`
-/// cutoff that zeroes both outputs. Spin-unpolarized (ζ = 0): the VWN5 spin
+/// Restricted Slater exchange + VWN5 correlation follow the molecular
+/// BuiltinXc batch thresholds. VWN uses total density >= 1e-15 and Slater
+/// uses half density > 1e-15 [electrons/Bohr³]. At ζ = 0 the VWN5 spin
 /// interpolation f(ζ) and its derivative both vanish identically at ζ = 0
 /// (f(0) = f'(0) = 0, ζ⁴ = 0), so the ferromagnetic and spin-stiffness Padé
 /// channels drop out exactly and only the paramagnetic set is needed —
@@ -31,16 +31,23 @@ namespace xc {
 /// @param d_exc_r  Output ε_xc(r) per electron, nr reals [Hartree].
 /// @param nr       Number of real-space grid points.
 /// @param stream   CUDA stream (default stream if null).
-void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
-                  int nr, cudaStream_t stream = nullptr);
+void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r, int nr, cudaStream_t stream = nullptr);
+
+namespace internal
+{
+// Same units as xc_lsda_grid, with XCBuilder's 1e-12 vacuum cutoff.
+void xc_lsda_pw_grid(cpu::xc::XCType type, const double* rho, double* v, double* eps, int nr,
+                     cudaStream_t stream = nullptr);
+} // namespace internal
 
 /// @brief Collinear LSDA XC on spin densities ρ_α(r), ρ_β(r).
 ///
-/// Mirrors `cpu::xc::evaluate_xc(XCType::LSDA, ρ_α, ρ_β)` — Slater exchange +
-/// full VWN5 correlation with the spin-interpolation channel — including the
-/// total-density `ρ_α+ρ_β < 1e-12` cutoff and the per-spin floor at 1e-15 on
-/// the correlation inputs only (CPU parity).
+/// Mirrors `XCBuilder::step_spin`: for a nonpositive channel use the tangent
+/// of the selected local energy at zero, including its majority derivative.
+/// Both potentials differentiate the signed densities. The energy denominator
+/// is D = max(ρ_α, 0) + max(ρ_β, 0); D < 1e-12 gives zero outputs.
 ///
+/// @param type Slater with VWN5 (LSDA) or PZ81.
 /// @param d_rho_a  Real-space α density, nr reals [electrons/Bohr³].
 /// @param d_rho_b  Real-space β density, nr reals [electrons/Bohr³].
 /// @param d_vxc_a  Output V_xc^α(r), nr reals [Hartree].
@@ -48,9 +55,8 @@ void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
 /// @param d_exc_r  Output ε_xc(r) per electron, nr reals [Hartree].
 /// @param nr       Number of real-space grid points.
 /// @param stream   CUDA stream (default stream if null).
-void xc_lsda_spin_grid(const double* d_rho_a, const double* d_rho_b,
-                       double* d_vxc_a, double* d_vxc_b, double* d_exc_r,
-                       int nr, cudaStream_t stream = nullptr);
+void xc_lsda_spin_grid(cpu::xc::XCType type, const double* d_rho_a, const double* d_rho_b, double* d_vxc_a,
+                       double* d_vxc_b, double* d_exc_r, int nr, cudaStream_t stream = nullptr);
 
 /// @brief Stage-1 partial count of the `xc_energy` reduction — the required
 ///        length (in doubles) of the caller-owned scratch buffer.
@@ -78,26 +84,28 @@ inline constexpr int kXcEnergyPartials = 256;
 ///                 hidden `__device__` global so the launcher stays reentrant
 ///                 across streams and allocates nothing per call.
 /// @param stream   CUDA stream (default stream if null).
-void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double dV,
-               double* d_Exc, double* d_scratch, cudaStream_t stream = nullptr);
+void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double dV, double* d_Exc, double* d_scratch,
+               cudaStream_t stream = nullptr);
 
-/// @brief Collinear E_xc = dV · Σ_i (ρ_α + ρ_β)_i ε_xc(r)_i.
+/// @brief Collinear E_xc = dV · Σ_i [max(ρ_α, 0) + max(ρ_β, 0)]_i ε_xc(r)_i.
+void xc_energy_spin(const double* d_rho_a, const double* d_rho_b, const double* d_exc_r, int nr, double dV,
+                    double* d_Exc, double* d_scratch, cudaStream_t stream = nullptr);
+
+/// @brief Collinear double-counting dV Σᵢ (ρ_α,ᵢ V_α,ᵢ + ρ_β,ᵢ V_β,ᵢ).
 ///
-/// Mirrors `XCBuilder::step_spin`'s E_xc accumulation (floored densities are
-/// the caller's responsibility — same as the restricted path).
-void xc_energy_spin(const double* d_rho_a, const double* d_rho_b,
-                    const double* d_exc_r, int nr, double dV, double* d_Exc,
-                    double* d_scratch, cudaStream_t stream = nullptr);
+/// Mirrors `ws.e_xc_int_spin` in `XCBuilder::step_spin`. Real-space grids
+/// give ∫(ρ_α V_xc^α + ρ_β V_xc^β) dV with dV = Ω/N. Interleaved G-sphere
+/// coefficients (re, im pairs, `nr` = 2·count, `dV` = Ω) give the same
+/// integral by Parseval, Ω Σ_G Re[ρ_σ(G)* V_σ(G)], when the sphere lists
+/// both G and −G.
+/// @param d_rho_a, d_rho_b Spin densities, same layout as the potentials.
+/// @param d_vxc_a, d_vxc_b Spin XC potentials [Ha].
+/// @param nr Number of doubles per array.
+/// @param dV Weight per entry [Bohr³].
+/// @param d_e_xc_int Device scalar output [Ha].
+/// @param d_scratch Reduction scratch of the restricted reductions' size.
+/// @param stream Launch stream.
+void xc_int_spin(const double* d_rho_a, const double* d_rho_b, const double* d_vxc_a, const double* d_vxc_b, int nr,
+                 double dV, double* d_e_xc_int, double* d_scratch, cudaStream_t stream = nullptr);
 
-/// @brief Collinear double-counting ∫(ρ_α V_xc^α + ρ_β V_xc^β) dV.
-///
-/// Mirrors `ws.e_xc_int_spin` in `XCBuilder::step_spin` (real-space form used
-/// by the spin energy decomposition).
-void xc_int_spin(const double* d_rho_a, const double* d_rho_b,
-                 const double* d_vxc_a, const double* d_vxc_b, int nr,
-                 double dV, double* d_e_xc_int, double* d_scratch,
-                 cudaStream_t stream = nullptr);
-
-} // namespace xc
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::xc

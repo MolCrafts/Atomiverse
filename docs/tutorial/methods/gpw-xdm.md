@@ -1,7 +1,5 @@
 # GPW free-atom XDM dispersion
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Exchange-hole dipole moment (XDM) pairwise dispersion is an additive London
 correction on top of Γ-point GPW PBE. Atomiverse implements the **free-atom**
 form: the multipole moments \(M_1,M_2,M_3\) and static polarizabilities
@@ -10,21 +8,19 @@ density-dependent Becke–Roussel hole moments. Because the energy is
 geometry-only, it does not change the SCF density; its forces add to the
 electronic forces.
 
-The method is the member `xdm` of `cpu::gpw::GpwDft` (one `Kind` per element
+`GpwDft::set_dispersion(gpw::XDM{})` selects it (one `Kind` per element
 from `GaussianBasis` / `GthPotential`, `cutoff_ry` and `xc` as constructor
-arguments; `build(frame)` → `run(frame)`). Dispersion is reported on
+arguments; `build(frame)` → `calc_energy(frame)`). Dispersion is reported on
 `GpwResult::e_disp` [Hartree] and folded into `e_total`; with forces requested,
-`assemble_gpw_forces` adds \(\mathbf F^{\mathrm{XDM}}\) to the electronic
+`gpw_forces_from_scf` adds \(\mathbf F^{\mathrm{XDM}}\) to the electronic
 forces. Driver work binds the configured `GpwDft` through
-`cpu::gpw::GPWEvaluator` (pass `compute_forces=true` for forces). `xdm` is
-mutually exclusive with `d3` / `d3bj` / `d4` / `ts` / `mbd` / `vdw_df` /
-`vdw_df2` / `rvv10` — any second flag true throws at run. The sections below
+`cpu::gpw::GPWEvaluator` (pass `compute_forces=true` for forces). The sections below
 are CPU-only and cover the periodic dispersion energy (`gpw-xdm-ice`) and the
 analytic ionic forces of the kernel (`gpw-xdm-forces`). The case additionally
 carries `gpw-xdm-stress`, `gpw-xdm-kpoint-forces` and `gpw-xdm-kpoint-stress`,
 whose oracle record lives in the case `REFERENCE.md`.
 
-Case: `ctest -R '^gpw/xdm$'` — sources and oracle record in [`regressions/gpw/xdm/`](../../../regressions/gpw/xdm/). One section of the case per `##` heading below: `atv_regressions --case gpw/xdm --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/xdm/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/xdm).
 
 ## Common setup
 
@@ -96,7 +92,7 @@ Only H and O are populated; unsupported \(Z\) throws (no fallback).
 
 **Pair cutoff.** Pure real-space orthorhombic lattice sum via
 `pair_image_counts` with **rcut = 50 Å** (\(\approx 94.2\) Bohr default in
-`xdm_pbe`). Å→Bohr is \(1/0.52917720859\).
+`xdm_pbe`). Å→Bohr is `units::kAngstromInBohr`.
 
 ### System
 
@@ -118,22 +114,23 @@ The short Γ-RKS SCF only materializes `e_disp` on a real `GpwResult` (and in
 
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å; kinds = {O, H}
-GpwDft gpw{kinds, 200.0, XcKind::PBE};   // e_disp is geometry-only
-gpw.n_occ = 8;
-gpw.max_iter = 8;  gpw.tol = 1e-6;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.xdm = true;
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // e_disp is geometry-only
+gpw.set_max_iter(8);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::XDM{});
 gpw.build(frame);
-const auto& res = gpw.run(frame);   // res.e_disp within 1e-8 of the periodic pin
+const auto& res = gpw.calc_energy(frame);   // res.e_disp within 1e-8 of the periodic pin
 ```
 
 Driver path (forces land on Frame `kAtom_f*` [eV/Å], electronic + XDM):
 
 ```cpp
-ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::gpw::XcKind::PBE};
-dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.xdm = true;
+ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_dispersion(ATV::gpw::XDM{});
 ATV::cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 ```
 
@@ -164,7 +161,7 @@ E_disp (+ force dual-gate) parity, not \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}}
 ### Shared limitations
 
 - **Free-atom only** — no Hirshfeld / BR density-dependent moments (contrast
-  density-scaled TS/MBD via `GpwDft::hirshfeld`, [gpw-hirshfeld.md](gpw-hirshfeld.md)).
+  density-scaled TS/MBD via `TS::hirshfeld`, `MBD::hirshfeld`, [gpw-hirshfeld.md](gpw-hirshfeld.md)).
 - **H and O tables only**; other \(Z\) throws.
 - **Water dimer, not bulk ice Ih** — enough for lattice-sum / pairwise force
   parity, not a structural ice benchmark; no phonons.
@@ -186,7 +183,7 @@ E_disp (+ force dual-gate) parity, not \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}}
 ## gpw-xdm-ice — periodic water-dimer dispersion energy {#gpw-xdm-ice}
 
 Gates the periodic free-atom XDM energy materialized by a short `GpwDft` SCF
-with `xdm=true` (code under [Common setup](#common-setup)).
+with `XDM` (code under [Common setup](#common-setup)).
 
 | Item | Value |
 | ---- | ----- |
@@ -207,12 +204,12 @@ The kernel tracks the dual sum to \(\sim 10^{-16}\) Ha; the regression gate is
 Gates the geometry-only XDM energy and analytic forces of the `xdm_pbe` kernel
 (`XdmResult::{energy,forces}`), isolated and periodic, against the dual
 pure-Python sum plus an independent central finite difference
-(\(h = 10^{-5}\) Bohr), then checks that a short `GpwDft` SCF with `xdm=true`
+(\(h = 10^{-5}\) Bohr), then checks that a short `GpwDft` SCF with `XDM`
 reports the same periodic `e_disp`. Same force dual-gate policy as
 [`gpw-mbd-forces`](gpw-mbd.md#gpw-mbd-forces) / `gpw-ts-forces`.
 
 ```cpp
-// Z = {8,1,1,8,1,1}; pos in Bohr (kA2B = 1.0 / 0.52917720859)
+// Z = {8,1,1,8,1,1}; pos in Bohr (kA2B = units::kAngstromInBohr)
 const auto xdm_iso = xdm_pbe(Z, pos, /*cell*/{0, 0, 0}, /*periodic=*/false);
 const double L = 12.0 * kA2B;
 const double cellp[3] = {L, L, L};

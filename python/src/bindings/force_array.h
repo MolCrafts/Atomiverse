@@ -1,8 +1,8 @@
 /// @file python/src/bindings/force_array.h
 /// @brief The one numpy currency for nuclear forces returned to Python.
 ///
-/// Every binding that publishes forces (`RHF/UHF/RKS/UKS.forces`,
-/// `AM1.forces`, `PW.forces`) hands back the same thing: a freshly
+/// Every binding that publishes forces (`RHF/UHF/RKS/UKS.calc_forces`,
+/// `AM1.calc_forces`, `PW.calc_forces`) hands back the same thing: a freshly
 /// allocated, numpy-owned `(n_atoms, 3)` double array [eV/Å]. The engine's
 /// own force storage is not exposed — it is either reused by the next solve
 /// (`AM1Result::forces_ev_a`, the Frame force columns) or a temporary
@@ -17,7 +17,7 @@
 ///
 /// This is deliberately *not* in `molpy_frame_bridge.h`, whose charter is the
 /// molpy.Frame capsule boundary; a numpy return currency is a different
-/// concern with a different dependency (`nanobind/ndarray.h`).
+/// concern with a different dependency (the array bindings).
 #pragma once
 
 #include "owned_buffer.h"
@@ -51,12 +51,14 @@ using ForceArray = nb::ndarray<nb::numpy, double, nb::shape<-1, 3>>;
 /// @throws std::invalid_argument (Python `ValueError`) when the length is not a
 ///         multiple of 3 — that is a mis-sized force buffer, never a shape to
 ///         round down to.
-inline ForceArray to_force_array(std::span<const double> forces_ev_a) {
+inline ForceArray to_force_array(std::span<const double> forces_ev_a)
+{
     if (forces_ev_a.size() % 3u != 0u)
-        throw std::invalid_argument(
-            "force buffer length " + std::to_string(forces_ev_a.size())
-            + " is not a multiple of 3; expected 3 Cartesian components "
-              "[eV/Å] per atom");
+    {
+        throw std::invalid_argument("force buffer length " + std::to_string(forces_ev_a.size()) +
+                                    " is not a multiple of 3; expected 3 Cartesian components "
+                                    "[eV/Å] per atom");
+    }
     const std::size_t n_atoms = forces_ev_a.size() / 3u;
     return to_owned_array<ForceArray>(forces_ev_a, {n_atoms, std::size_t{3}});
 }

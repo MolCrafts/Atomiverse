@@ -13,9 +13,11 @@
 
 #include <cstdint>
 
-namespace ATV {
+namespace ATV
+{
 
-enum class RoleFlag : uint32_t {
+enum class RoleFlag : uint32_t
+{
     None = 0,
     /// Does not modify x / v / f / box / topology.
     FrameImmutable = 1u << 0,
@@ -29,29 +31,18 @@ using Role = uint32_t;
 
 constexpr Role role_bit(RoleFlag f) noexcept { return static_cast<Role>(f); }
 
-constexpr Role operator|(RoleFlag a, RoleFlag b) noexcept {
-    return role_bit(a) | role_bit(b);
-}
-constexpr Role operator|(Role a, RoleFlag b) noexcept {
-    return a | role_bit(b);
-}
-constexpr Role operator|(RoleFlag a, Role b) noexcept {
-    return role_bit(a) | b;
-}
-constexpr Role& operator|=(Role& a, RoleFlag b) noexcept {
+constexpr Role operator|(RoleFlag a, RoleFlag b) noexcept { return role_bit(a) | role_bit(b); }
+constexpr Role operator|(Role a, RoleFlag b) noexcept { return a | role_bit(b); }
+constexpr Role operator|(RoleFlag a, Role b) noexcept { return role_bit(a) | b; }
+constexpr Role& operator|=(Role& a, RoleFlag b) noexcept
+{
     a = a | b;
     return a;
 }
 
-constexpr bool has_role(Role set, RoleFlag flag) noexcept {
-    return (set & role_bit(flag)) == role_bit(flag);
-}
-
-constexpr bool role_empty(Role r) noexcept { return r == 0; }
+constexpr bool has_role(Role set, RoleFlag flag) noexcept { return (set & role_bit(flag)) == role_bit(flag); }
 
 /// @brief True when the main loop depends on this component this step.
-constexpr bool loop_required(Role set) noexcept {
-    return !has_role(set, RoleFlag::Deferred);
-}
+constexpr bool loop_required(Role set) noexcept { return !has_role(set, RoleFlag::Deferred); }
 
 } // namespace ATV

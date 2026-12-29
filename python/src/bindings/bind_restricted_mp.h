@@ -1,0 +1,36 @@
+/// @brief Shared Python bindings for MP methods.
+#pragma once
+
+#include "reference_run.h"
+
+template <class Solver, class Reference, void (*Check)() = nullptr>
+void bind_restricted_mp(nb::module_& m, const char* name, const char* description, const char* reference = "rhf")
+{
+    using Method = ReferenceRun<Solver, Reference, Check>;
+    nb::class_<Method> method(m, name, description);
+    if constexpr (requires(Solver& solver) { solver.set_spin_scaling(1.0, 1.0); })
+    {
+        method
+            .def(
+                "set_spin_scaling",
+                [](Method& self, double os_scale, double ss_scale) {
+                    self.solver.set_spin_scaling(os_scale, ss_scale);
+                },
+                nb::arg("os_scale"), nb::arg("ss_scale"),
+                "Scale the opposite-spin and same-spin energies (finite, 1 and 1). "
+                "SCS is (1.2, 1/3), SOS is (1.3, 0).")
+            .def_prop_ro(
+                "os_scale", [](const Method& self) { return self.solver.os_scale(); }, "Opposite-spin coefficient.")
+            .def_prop_ro(
+                "ss_scale", [](const Method& self) { return self.solver.ss_scale(); }, "Same-spin coefficient.");
+    }
+    method.def(nb::init<Reference&>(), nb::arg(reference), nb::keep_alive<1, 2>())
+        .def(
+            "set_frozen", [](Method& self, int frozen) { self.solver.set_frozen(frozen); }, nb::arg("frozen"),
+            "Exclude the lowest occupied orbitals from the correlation (>= 0, 0). Open shells need 0.")
+        .def_prop_ro("frozen", [](const Method& self) { return self.solver.frozen(); })
+        .def("calc_energy", &Method::template run<>, nb::arg("frame"),
+             "Run fresh HF and correlation. Result and HF energies are in "
+             "Hartree. frame.meta['energy'] holds the correlated total in "
+             "Frame units (eV for electronic, kcal/mol for real).");
+}

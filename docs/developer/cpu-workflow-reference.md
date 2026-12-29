@@ -30,27 +30,27 @@ standing in front of it.
 
 The real thing is the **concrete method**: `cpu::scf::RHF`, `UHF`, `RKS`,
 `UKS`, … Each derives
-[`MeanFieldMethod<D>cpu::Driver<ATV::scf::Phase>` with the typed stages
+[`MeanFieldMethod<D>`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/mean_field_method.h),
+which is itself a `cpu::Driver<ATV::scf::Phase>` with the typed stages
 `fock → mix → diagonalize → density → check`. Each stage is a Component
 the method owns as a direct member; the algorithms those stages call
 (`DIISMixer`, `EigenSolver`) stay `cpu::scf::internal::` helpers and are
 never registered into an outer Plan. Integrals and AO workspaces are
 private members of the method, rebuilt from the `Frame`.
 
-There is no `cpu::scf::SCFSolver` bag, no `SCFConfig`, and no generic
-`cpu::scf::SCF` — parameters are constructor arguments on the concrete
+Parameters are constructor arguments and `set_*` functions of the concrete
 class, and `Frame` is the only I/O currency.
 
 Because a Driver is an executable node, the *same object* is the right
 answer for three very different workflows — standalone it runs its own
 loop, nested at an outer force phase it runs via `run_nested`:
 
-- **Single-point energy.** `cpu::scf::RHF rhf{BasisSet::STO3G}; rhf.run(frame);`
+- **Single-point energy.** `cpu::scf::RHF rhf{BasisSet::STO3G}; rhf.calc_energy(frame);`
 - **Geometry optimization.** `cpu::minimizer::Minimize + LBFGS`, with
   `opt.on(minimizer::Phase::force).add(cpu::scf::RHF{basis})` (the example in
   [Geometry Optimization](../tutorial/ch12-geometry-optimization.md))
 - **Ab initio molecular dynamics.** `cpu::md::MD + VelocityVerlet + NoseHoover`,
-  with `sim.on(md::Phase::force).add(cpu::scf::RHF{basis}.predictor(3))` —
+  with an `RHF` at `md::Phase::force` after `rhf.set_predictor(3)` —
   the ASPC predictor warm-starts the density across steps (the example in
   [Comparing Models](../tutorial/ch15-cross-method.md))
 
@@ -60,7 +60,9 @@ Same method. Three different drivers. Same `cpu::Frame`.
 
 A **component** is one well-scoped piece of work that runs at a specific
 phase of one step of one driver. The base class
-[`cpu::Component``cpp
+[`cpu::Component`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/component/component.h) has three hooks:
+
+```cpp
 void build  (...);   // one-time setup (allocate scratch)
 void launch (...);   // per-step compute (no allocation)
 void destroy(...);   // teardown
@@ -70,7 +72,8 @@ Every concrete piece of physics — Lennard-Jones forces, harmonic bonds,
 the Nose-Hoover thermostat, the L-BFGS optimizer step, the SCF force
 component — is a class that inherits a thin **kind** (`Potential`,
 `Integrator`, `HF`, …) which itself inherits `Component`. One kind per
-header under `cpu/component/`; depth ≤ 2.
+header under `cpu/component/`. A level more needs shared state or a contract
+that other code reads (`Pair`, `KSpace`, `MeanFieldMethod`).
 
 The contract is strict, and the strictness is the point:
 
@@ -138,7 +141,7 @@ worth a class hierarchy.
 ## Step ordering
 
 Each preset compiles its plan against a fixed, named **phase order**
-([`core/stage.hcpu::md::MD` the phase order matches LAMMPS:
+(`core/stage.h`). For `cpu::md::MD` the phase order is:
 
 ```text
 initial_integrate → pre_force → force → post_force → final_integrate → end_of_step
@@ -259,7 +262,7 @@ cpu::md::MD              + scf::RHF          = AIMD
 cpu::minimizer::Minimize + LBFGS + PairLJCut = classical relaxation
 cpu::minimizer::Minimize + LBFGS + scf::RHF  = ab initio geometry opt
 cpu::Evaluate            + PairLJCut         = classical single-point
-scf::RHF{basis}.run(frame)                   = quantum single-point
+scf::RHF{basis}.calc_energy(frame)                   = quantum single-point
 ```
 
 The driver code does not know whether the force is empirical or
@@ -274,10 +277,22 @@ head — `cpu::Frame`, the driver class for your loop, and the components
 you add to it. There are two more types that show up so often it is
 worth naming them now.
 
-[`cpu::Boxmin_image`, `wrap_axis`, `length`,
+[`cpu::Box`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/box.h) is the simulation cell.
+It holds the cell matrix, plus a per-step-immutable cache of inverses
+and minimum-image helpers (`min_image`, `wrap_axis`, `length`,
 `volume`). For an orthorhombic box the helpers are branch-light scalar
 math; an `xsimd` batched overload (`min_image_batch<B>`) lives in
-[`cpu/box_simd.hConvergenceMetricsIterationStatusconverged`, `stop_requested`, and a human-readable `reason`) that it
+[`cpu/frame/box_simd.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/box_simd.h) for hot pair
+loops. You will rarely call these directly; force kernels and
+thermostats use them on your behalf.
+
+[`ConvergenceMetrics`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/verdict.h)
+is how a component tells the loop what it measured: energy, max force,
+RMS force, the displacement since the previous iteration, |ΔE|. The
+optimizer writes it; the criterion reads it; the driver records the
+resulting verdict in an
+[`IterationStatus`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/iteration_status.h)
+(`converged`, `stop_requested`, and a human-readable `reason`) that it
 **owns**. A component may *request* a stop; only a criterion can declare
 convergence. And because each loop owns its own status rather than
 sharing one on the Context, a loop nested inside another cannot
@@ -302,5 +317,5 @@ class StopWhenTooHot : public cpu::Criterion {
     double t_max_;
 };
 
-sim.add_criterion(StopWhenTooHot{2000.0});   // LAMMPS's `fix halt`, from outside the library
+sim.add_criterion(StopWhenTooHot{2000.0});   // a stop condition from outside the library
 ```

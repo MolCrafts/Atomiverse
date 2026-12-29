@@ -3,8 +3,10 @@
 // The alternating analytic series is independent of production's positive
 // gamma series/upward recurrence. Values are rounded once to IEEE FP64.
 #pragma once
-namespace gto_test {
-struct BoysCase {
+namespace gto_test
+{
+struct BoysCase
+{
     int order;
     double argument;
     double expected;

@@ -87,9 +87,9 @@ C-PCM free energy (`pcm-grad-h2o`).
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.point_charges = {{0.0, 0.0, 3.0, 0.5}, {0.0, 0.0, -3.0, -0.5}};
-rhf.external_field = {0.0, 0.0, 1e-4};
-rhf.run(frame);
+rhf.set_point_charges({{0.0, 0.0, 3.0, 0.5}, {0.0, 0.0, -3.0, -0.5}});
+rhf.set_external_field({0.0, 0.0, 1e-4});
+rhf.calc_energy(frame);
 ```
 
 ### Results
@@ -115,7 +115,8 @@ IEF-PCM (`SolventModel::IEFPCM` as the `WithSolvent` constructor argument) uses
 \(f=(\varepsilon-1)/(\varepsilon+1)\) and the \(K q = R V\) system with the
 double-layer operator \(D\).
 Only electrostatic \(\Delta G_{\mathrm{el}}=\frac12\mathbf q\cdot\mathbf V\).
-No cavitation/dispersion; cavity uses hard bury-delete (not SWIG-smoothed).
+No cavitation/dispersion; surface points switch off smoothly inside another
+sphere (Lange and Herbert, J. Chem. Phys. 133, 244111 (2010)).
 Free-energy forces: vacuum HF gradient on the solvent density plus
 \(\partial\Delta G_{\mathrm{el}}/\partial R|_P\) (fixed-density rebuild of
 the cavity).
@@ -126,36 +127,200 @@ the cavity).
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
 cpu::scf::WithSolvent<cpu::scf::RHF> sol{std::move(rhf), cpu::scf::SolventModel::CPCM,
                                           /*eps=*/78.4};
-sol.radii_scale = 1.2;  // Bondi-radius multiplier
-sol.x = 0.0;            // 0 = C-PCM, 0.5 = COSMO
-sol.run(frame);
+sol.set_radii_scale(1.2);  // Bondi-radius multiplier
+sol.calc_energy(frame);
 double dg_kcal = sol.e_solvent() * 627.509474;
 // forces of G = E_HF + ΔG_el:
-auto g = sol.forces(frame); // eV/Å on frame fx/fy/fz
+auto g = sol.calc_forces(frame); // eV/Å on frame fx/fy/fz
 ```
 
-Gas phase is the unwrapped method. `eps = 0` is vacuum.
+In Python, compare gas and solvated closed-shell molecular RHF at the
+same geometry in Å. Use positive finite values for the dielectric and
+modified Bondi radius scale. C-PCM fixes x at zero. Each sphere has 302
+Lebedev points, which switch off smoothly inside another sphere, so the energy
+is smooth in the coordinates. `sol.calc_forces(frame)` returns the forces of the
+free energy in eV/Å. A unit dielectric gives zero reaction field.
+
+Check both the cavity radii and the basis set for every element in your
+molecule. The cavity has radii only for H, He, C, N, O, F, Ne, P, S, Cl and Br.
+For example, STO-3G covers lithium, but `CPCM.calc_energy(frame)` raises `ValueError`
+for LiH because the cavity has no radius for lithium.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+gas = scf.RHF("6-31G*", tol=1e-10, max_iter=100)
+sol = scf.CPCM("6-31G*", eps=78.4, tol=1e-10, max_iter=100)
+sol.set_radii_scale(1.2)  # the default
+gas.calc_energy(frame)
+sol.calc_energy(frame)
+if not (gas.converged() and sol.converged()):
+    raise RuntimeError("RHF did not converge")
+print("Electrostatic contribution (kcal/mol)", sol.e_solvent() * 627.5094740631)
+print("Total energy change (Ha)", sol.energy() - gas.energy())
+print("Solvated total (eV)", frame.meta["energy"])
+```
+
+`e_solvent()` gives the electrostatic charging energy in Hartree.
+The difference between the two totals also includes the cost of polarizing
+the electronic density. Neither quantity includes cavitation or dispersion.
+
+When reusing a C-PCM solver, check `converged()` after each run. Before the
+first successful solve and after a failed or unconverged run, it returns
+`False` and both energy accessors raise `RuntimeError`.
 
 ### Results
 
 | System | Quantity | Engine | PySCF | Tol. |
 |---|---|---:|---:|---|
-| H₂O RHF/6-31G* C-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / kcal mol⁻¹ | −8.02 | −7.96 | 0.1 |
-| H₂O RHF/6-31G* IEF-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / Ha | −0.012691 | −0.012658 | \(10^{-4}\) Ha |
-| H₂O RHF/6-31G* C-PCM | forces vs FD of \(G\) | — | — | \(10^{-5}\) Ha/Bohr |
+| H₂O RHF/6-31G* C-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / kcal mol⁻¹ | −8.00 | −7.96 (spherical d) | 0.1 |
+| H₂O RHF/6-31G* IEF-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / Ha | −0.012667 | −0.012658 | \(1.2\times10^{-5}\) Ha |
+| H₂O RHF/6-31G* C-PCM | forces vs FD of \(G\) | — | — | \(2\times10^{-5}\) eV/Å |
 
 Regressions: `h2o_rhf_631gs_cpcm`, `ief-pcm-h2o`, `pcm-grad-h2o`.
 
 ---
 
+## QM/MM mechanical embedding
+
+Use `QmmmMechanical` when the QM region should see vacuum during SCF.
+Classical charges on both sides contribute to the cross Coulomb energy.
+The evaluator uses compensated summation for the cross forces on each QM
+site to reduce roundoff when opposing MM forces nearly cancel.
+
+This example evaluates a helium atom near a charged classical site in
+metal units (Å, eV and elementary charges).
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, values in {"x": [0.0, 3.0], "y": [0.0, 0.0], "z": [0.0, 0.0], "charge": [0.2, -0.2]}.items():
+    atoms.insert(key, np.array(values))
+atoms.insert("atomic_number", np.array([2, 2], dtype=np.uint64))
+atoms.insert("type_id", np.array([1, 1], dtype=np.uint64))
+atoms.insert("qm", np.array([1, 0], dtype=np.uint64))
+frame["atoms"] = atoms
+
+term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 1, 0.001, 2.0)], lj_cutoff=5.0)
+term.set_evaluator(atv.scf.RHF("STO-3G"))
+atv.Evaluate(units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+print(term.last_qm_energy(), term.last_mm_energy(), term.last_coul_energy())
+```
+
+Supply a `uint64` mask with 1 for QM and 0 for MM, including at least one
+QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,
+POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF method.
+Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
+
+Coordinates and classical charges must be finite on both sides, even outside
+the cutoff. A NaN or infinity raises `ValueError` with the field name and
+zero-based row before RHF prepares the molecule.
+
+If a QM site and an MM site coincide, including after periodic wrapping,
+the evaluator reports their zero-based frame rows and rejects the pair
+when its LJ well depth is positive or both charges are nonzero. Sites
+with neither interaction may coincide only if they are unbonded. A bond
+crossing the QM/MM boundary must have nonzero length after minimum imaging.
+The evaluator checks the displacement between the original frame rows,
+even when the QM host moves to another periodic image. A zero-length bond
+raises `ValueError` with both row numbers before RHF prepares the capped molecule.
+
+For a periodic frame, choose a compact QM region. Each real QM atom must
+lie in its unique nearest image relative to the first QM row when the
+molecule is whole. The evaluator reconstructs that geometry for vacuum SCF
+and uses the nearest image of each MM bond partner relative to its QM host.
+Extended regions that span multiple images are unsupported.
+
+Each bond crossing the mask adds a hydrogen at fraction `term.link_scale`
+(`term.set_link_scale(g)`, default 0.709, strictly between 0 and 1) from QM to MM. Supply zero-based
+atom rows in `bonds.atomi` and `bonds.atomj` plus `bonds.type_id`.
+Read the count with `term.last_n_links()`. The hydrogen force is divided
+between the endpoints with weights 1 − g and g. The real cut pair still
+interacts classically. The hydrogen has no classical site.
+
+`last_mm_energy()` includes only cross LJ and Coulomb. Mount a separate
+MM evaluator restricted to MM atoms for interactions within MM. A single
+cutoff applies to both cross terms. LJ is shifted to zero there and
+Coulomb is truncated without a shift. Diagonal LJ coefficients mix by
+Lorentz–Berthelot unless a pair row overrides them. A pair without an
+explicit or mixable coefficient contributes no LJ.
+
 ## QM/MM electrostatic embedding
+
+### Python single-point evaluation
+
+This example embeds a helium atom in the field of a positive point charge.
+The two rows use the same species and type. Only the unsigned `qm` column
+selects the region. Supply finite coordinates and explicit charges in e
+on every row, with zero classical charge on each QM atom.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 2.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("atomic_number", np.array([2, 2], np.uint64))
+atoms.insert("type_id", np.ones(2, np.uint64))
+atoms.insert("qm", np.array([1, 0], np.uint64))
+atoms.insert("charge", np.array([0.0, 0.5]))
+frame["atoms"] = atoms
+
+term = atv.scf.QmmmElectrostatic([], lj_cutoff=5.0, embed_cutoff=3.0)
+term.set_evaluator(atv.scf.RHF("STO-3G"))
+atv.Evaluate(units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+print(term.last_qm_energy(), term.last_vdw_energy())
+print(term.last_n_links(), term.last_force_residual())
+```
+
+Use a dedicated `RHF` or `RKS` method for the relaxed calculation.
+The coupling retains it and replaces its point charges each evaluation.
+For just the bare interaction of nuclear charges with the selected sites,
+use `term.set_evaluator(atv.scf.NuclearSiteEvaluator())` instead. This diagnostic
+omits electrons and internal QM energy. All three choices return reciprocal
+forces on the selected sites and omit MM self-energy.
+
+Run on one rank with the molecule and sites in a common image. Both cutoffs
+must be positive. A non-link MM site at or within `embed_cutoff` of any
+real QM atom interacts with the entire capped region. Supply a list of
+`atv.potentials.pair.LJTypeCoeff` entries for shifted cross LJ or leave it empty as above.
+With metal units distances are in Å, energies in eV and forces in eV/Å.
+The residual sums all Frame forces immediately after embedding scatter,
+before the cross LJ term. Use the coupling alone to check force balance.
+
+### C++ composition
 
 Same shape as AIMD: one outer `MD` (or `Evaluate` / `Minimize`) and plural
 `set_evaluator`. Declare the QM region with the **`kAtomQm`** mask (0 = MM,
 1 = QM); a QM atom's element is its species `kAtom_atomic_number`, and the MM
 pair tables key on the force-field `kAtom_type` — a QM/MM frame carries both
 columns. Hand any embedding-capable engine to
-`QmmmElectrostatic` via **`set_engine`**. Covalent **link cuts** come from
+`QmmmElectrostatic` via **`set_evaluator`**. Covalent **link cuts** come from
 mask × Frame bond topology (no `set_links`; no bonds ⇒ zero links). MM–MM
 uses ordinary pair styles; the coupling owns QM–MM cross terms and third-law
 site forces.
@@ -171,9 +336,9 @@ z[0] = 8; z[1] = 1; z[2] = 1;               // its species
 
 cpu::QmmmElectrostatic qmmm{{{2, 2, 0.0065, 3.15}}, 10.0, 12.0};
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.predictor(3);
-qmmm.set_engine(std::move(rhf));
-// Optional MC posture: qmmm.reset_history_each_launch() = true;
+rhf.set_predictor(3);
+qmmm.set_evaluator(std::move(rhf));
+// Optional MC posture: qmmm.set_reset_history_each_launch(true);
 
 sim.set_evaluator(cpu::PairLJCut{...}); // MM–MM
 sim.set_evaluator(std::move(qmmm));     // QM + cross (+ auto links)
@@ -181,6 +346,62 @@ sim.set_evaluator(std::move(qmmm));     // QM + cross (+ auto links)
 
 See sections `qmmm_es_h2o_pyscf`, `qmmm_link_ch3oh` and `qmmm_md_conservation`
 of case `multiscale/qmmm`.
+
+### Geometry checks for other QM/MM couplings
+
+For `QmmmElectrostatic`, `QmmmPolarizable` and `QmmmOniom`, supply each
+cut bond with its endpoints in the intended images. These couplings place
+the link hydrogen using the coordinates as stored in the frame. They
+reject a bond whose endpoints have identical coordinates. Only
+`QmmmMechanical` reconstructs the molecule and checks the minimum-image
+bond length.
+
+`QmmmElectrostatic` and `QmmmPolarizable` also reject a QM–MM pair with
+positive Lennard–Jones well depth if the sites coincide after minimum
+imaging. Both geometry checks report the zero-based QM and MM row numbers
+in a `std::invalid_argument` exception.
+
+## Relax a mechanically embedded molecule
+
+For a local, fixed-cell relaxation, pass the same coupling to `Minimize`.
+The unsigned `qm` mask selects the quantum atoms. The independent int32
+`fixed` mask holds atoms still. Here a helium site stays fixed while water
+relaxes in metal units (Å, eV, eV/Å and elementary charges).
+
+```python
+import atomiverse as atv
+from atomiverse.minimizer import ForceConverged, LBFGS, Minimize
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for name, values in dict(
+    x=[0.0, 0.0, 0.0, 4.0], y=[0.0, 0.76, -0.76, 0.2], z=[0.12, -0.47, -0.47, 0.1], charge=[-0.6, 0.3, 0.3, 0.0]
+).items():
+    atoms.insert(name, np.array(values))
+atoms.insert("atomic_number", np.array([8, 1, 1, 2], np.uint64))
+atoms.insert("type_id", np.array([1, 2, 2, 3], np.uint64))
+atoms.insert("qm", np.array([1, 1, 1, 0], np.uint64))
+atoms.insert("fixed", np.array([0, 0, 0, 1], np.int32))
+frame["atoms"] = atoms
+term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 3, 0.001, 2.5)], 6.0)
+term.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
+opt = Minimize(units="metal", convergence=ForceConverged())
+opt.set_optimizer(LBFGS())
+opt.set_evaluator(term)
+result = opt.run(frame, 100)
+print(result.stop_reason, frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+Use `run(frame, 0)` to evaluate the starting geometry. A bond across the
+mask adds a hydrogen a fraction `term.link_scale` along the bond. Its force
+returns to the host and partner with weights one minus that fraction and
+the fraction itself. Add MM internal terms separately. Because the coupling
+provides no cell virial, `run` rejects cell optimizers, `PressureConverged`
+and `StressConverged` before evaluating forces. Use `ForceConverged` and a
+fixed cell. This calculation cannot be sent to an MPI launcher.
 
 ## Further reading
 

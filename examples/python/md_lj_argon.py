@@ -30,17 +30,17 @@ Run — installed wheel (pure-Python phase 1, then the native phase 2)::
     python -m atomiverse install
     python md_lj_argon.py
 
-Units: the classical engine's LAMMPS lj row (boltz = mvv2e = ftm2v = 1).
+Units: metal (eV, Angstrom, ps, amu, elementary charge, K).
 """
 
 from __future__ import annotations
 
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
-
-import atomiverse as av
+from atomiverse import units
 
 # ── Lennard-Jones argon, the parameters of examples/cpp/08_md_lj.cpp ──
 _EPS: float = 0.0104  # well depth [eV]
@@ -63,15 +63,15 @@ _CUTOFF: float = 2.0 * _SIGMA  # [Å]
 _SKIN: float = 0.5  # [Å]
 
 # ── Thermostatted run ──
-_DT: float = 1.0  # timestep [fs]
+_DT: float = 0.001  # timestep [ps]
 _TEMPERATURE: float = 94.4  # target temperature [K]
-_DAMP: float = 100.0  # Langevin damping time [fs]
+_DAMP: float = 0.1  # Langevin damping time [ps]
 _SEED: int = 42
 _N_STEPS: int = 200  # 0.2 ps
 _THERMO_EVERY: int = 100  # LAMMPS-style print cadence
 
-#: Temperature report uses the run's boltz (lj row, 1).
-_KB_EV_PER_K: float = 1.0
+#: Resolve physical constants from the same run profile as the driver.
+_KB_EV_PER_K: float = units.from_style("metal").boltzmann_constant
 
 #: Minimum motion a 0.2 ps run at 94 K must produce [Å]. Argon's thermal
 #: speed there is ~2.4 Å/ps, so this leaves two orders of magnitude of
@@ -80,7 +80,7 @@ _KB_EV_PER_K: float = 1.0
 _MIN_DISPLACEMENT: float = 0.01  # [Å]
 
 
-def build_argon_frame() -> "molpy.Frame":
+def build_argon_frame() -> molpy.Frame:
     """Simple-cubic argon lattice as a ``molpy.Frame``.
 
     @return A 64-atom frame with x/y/z [Å], ``mass`` [amu] and
@@ -98,12 +98,13 @@ def build_argon_frame() -> "molpy.Frame":
     atoms.insert("atomic_number", np.full(n_atoms, _Z_AR, dtype=np.uint32))
 
     frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(_BOX)
     return frame
 
 
-def positions(frame: "molpy.Frame") -> "np.ndarray":
+def positions(frame: molpy.Frame) -> np.ndarray:
     """Read the x/y/z columns of *frame* as an (N, 3) array [Å].
 
     @param frame: Any molpy.Frame carrying an ``atoms`` block.
@@ -121,15 +122,15 @@ def main() -> int:
     frame = build_argon_frame()
     start = positions(frame)
     n_atoms = start.shape[0]
-    print(f"=== NVT Lennard-Jones argon: {n_atoms} atoms, {_N_STEPS} × {_DT} fs ===")
+    print(f"=== NVT Lennard-Jones argon: {n_atoms} atoms, {_N_STEPS} × {_DT} ps ===")
 
     # Categorical setters, same vocabulary as cpu::md::MD in C++.
-    sim = av.MD()
-    sim.set_integrator(av.VelocityVerlet(_DT))
-    sim.set_observer(av.InitVelocity(_TEMPERATURE, _SEED))
-    sim.set_thermostat(av.Langevin(_TEMPERATURE, _TEMPERATURE, _DAMP, _DT, _SEED))
-    sim.set_neighbor(av.NeighborList(_CUTOFF, _SKIN))
-    sim.set_evaluator(av.PairLJCut(_EPS, _SIGMA, _CUTOFF))
+    sim = atv.md.MD(units="metal")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(_DT))
+    sim.set_observer(atv.md.InitVelocity(_TEMPERATURE, _SEED))
+    sim.set_thermostat(atv.md.thermostat.Langevin(_TEMPERATURE, _TEMPERATURE, _DAMP, _DT, _SEED))
+    sim.set_neighbor(atv.neighbor.NeighborList(_CUTOFF, _SKIN))
+    sim.set_evaluator(atv.potentials.pair.LJCut(_EPS, _SIGMA, _CUTOFF))
     sim.set_thermo(_THERMO_EVERY)
 
     sim.run(frame, _N_STEPS)
@@ -159,10 +160,7 @@ def main() -> int:
     if not kinetic > 0.0:
         failures.append(f"kinetic energy is not positive: {kinetic!r} eV")
     if not displacement > _MIN_DISPLACEMENT:
-        failures.append(
-            f"atoms did not move: max displacement {displacement!r} Å "
-            f"<= {_MIN_DISPLACEMENT} Å"
-        )
+        failures.append(f"atoms did not move: max displacement {displacement!r} Å <= {_MIN_DISPLACEMENT} Å")
 
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)

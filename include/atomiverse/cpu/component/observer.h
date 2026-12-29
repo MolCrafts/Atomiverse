@@ -4,16 +4,17 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Derived quantities; does not mutate x / v / f / box / topology.
-class Observer : public Component {
+class Observer : public Component
+{
   public:
-    Role role() const override {
-        return RoleFlag::FrameImmutable | RoleFlag::Deferred;
-    }
+    /// @brief Kind default: time is reported under Modify.
+    /// @return `ProfileCategory::modify`.
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] Role role() const override { return RoleFlag::FrameImmutable | RoleFlag::Deferred; }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

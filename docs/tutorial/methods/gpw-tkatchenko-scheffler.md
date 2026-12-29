@@ -1,19 +1,16 @@
 # GPW Tkatchenko–Scheffler dispersion
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Tkatchenko–Scheffler (TS) pairwise London dispersion added to Γ-point GPW DFT
 on top of PBE, in the free-atom limit (\(V/V_{\mathrm{free}}=1\)). The
 correction is geometry-only: it never enters the Kohn–Sham potential, is
 reported on `GpwResult::e_disp` [Hartree] and folded into `e_total`, and its
 analytic ionic forces and cell stress are added to the electronic terms.
 
-The switch is the bool member `ts` on `cpu::gpw::GpwDft` (no `*Config` bag).
-The method runs directly (`gpw.build(frame)`, then `gpw.run(frame)` for the
-energy or `gpw.forces(frame)` for SCF + analytic forces on `kAtom_f*` [eV/Å])
+`GpwDft::set_dispersion(gpw::TS{})` selects it.
+The method runs directly (`gpw.build(frame)`, then `gpw.calc_energy(frame)` for the
+energy or `gpw.calc_forces(frame)` for SCF + analytic forces on `kAtom_f*` [eV/Å])
 or mounted through `cpu::gpw::GPWEvaluator` on an `Evaluate` / `MD` /
-`Minimize` force slot. `ts` is mutually exclusive with `d3`, `d3bj`, `d4`,
-`mbd`, `xdm` and nonlocal vdW: any two set throws at run.
+`Minimize` force slot.
 
 The sections cover the CPU backend only: periodic dispersion energy
 (`gpw-ts-ice`), analytic ionic forces (`gpw-ts-forces`), and Γ analytic cell
@@ -26,7 +23,7 @@ no section. Build in the CPU environment (`module load
 buildenv-gcc/2026.03-mpich`, see `docs/developer/project-contract.md`) with `-DATV_BUILD_GPW=ON
 -DATV_BUILD_REGRESSIONS=ON`.
 
-Case: `ctest -R '^gpw/tkatchenko-scheffler$'` — sources and oracle record in [`regressions/gpw/tkatchenko-scheffler/`](../../../regressions/gpw/tkatchenko-scheffler/). One section of the case per `##` heading below: `atv_regressions --case gpw/tkatchenko-scheffler --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/tkatchenko-scheffler/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/tkatchenko-scheffler).
 
 ## Method
 
@@ -53,7 +50,7 @@ f_{\mathrm{damp}}=\bigl(1+\exp[-d\,(R/(s_R R_{0,ij})-1)]\bigr)^{-1}.
 
 The prime excludes the singular \(R=0\) self term. Free-atom \(\alpha_0\),
 \(C_6\), \(R_{\mathrm{vdW}}\) come from libMBD `ts_vdw_params` (in-tree
-`basis_data/ts_tables.h`):
+`core/dispersion/internal/ts_tables.h`):
 
 | Z | \(\alpha_0\) [Bohr³] | \(C_6\) [Ha·Bohr⁶] | \(R_{\mathrm{vdW}}\) [Bohr] |
 | - | -------------------: | -----------------: | -------------------------: |
@@ -74,8 +71,8 @@ The prime excludes the singular \(R=0\) self term. Free-atom \(\alpha_0\),
 \(\alpha\leftarrow\alpha_{\mathrm{free}}v\),
 \(C_6\leftarrow C_{6,\mathrm{free}}v^2\),
 \(R\leftarrow R_{\mathrm{free}}v^{1/3}\). Empty ratios ⇒ free-atom limit
-(all \(v=1\)), which every section pins. Hirshfeld density volumes
-(`GpwDft::hirshfeld`) are a separate product path
+(all \(v=1\)), which every section pins. Hirshfeld density volumes (`TS::hirshfeld`,
+`MBD::hirshfeld`) are a separate product path
 ([gpw-mbd-hirshfeld](gpw-mbd.md#gpw-mbd-hirshfeld)).
 
 **Lattice sum.** libMBD's Ewald path on the same cell differs from the pure
@@ -98,16 +95,17 @@ materialized on a real `GpwResult` and included in `e_total`. Absolute QS
 | Basis / PP | `DZVP-MOLOPT-SR-GTH` + `GTH-PBE-q6` (O) / `GTH-PBE-q1` (H) (E_disp / F_TS basis-independent) |
 | XC + disp | PBE host + free-atom TS (\(s_R=0.94\), \(d=20\), rcut 50 Å) |
 | Occupations | RKS, 16 valence e⁻ → `n_occ = 8` |
-| Å→Bohr | `1/0.52917720859` (ATV) |
+| Å→Bohr | `units::kAngstromInBohr` |
 
 Mounted on a driver (same member):
 
 ```cpp
 // kinds = {O, H} Kind{Element, GaussianBasis, GthPotential}
-ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::gpw::XcKind::PBE};
-dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.ts = true;
+ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_dispersion(ATV::gpw::TS{});
 ATV::cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 // bind on an Evaluate / MD / Minimize force slot
 // eval.last_result().e_disp  [Hartree]
@@ -116,7 +114,7 @@ ATV::cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 
 | Path | Role |
 | ---- | ---- |
-| `gpw_solver.h` | `GpwDft`, `GpwResult::e_disp`, `ts` |
+| `gpw.h` | `GpwDft`, `GpwResult::e_disp`, `set_dispersion` |
 | `gpw_evaluator.h` | `GPWEvaluator` (binds the `GpwDft`; `compute_forces`) |
 | `ts_dispersion.h` | `ts_pbe`, `TsResult` (private kernel) |
 | `ts_tables.h` | Free-atom libMBD `ts_vdw_params` |
@@ -213,16 +211,14 @@ pure-RS pin; `e_disp` is folded into `e_total`.
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å
 
-GpwDft gpw{kinds, 200.0, XcKind::PBE};  // e_disp is geometry-only; SCF only needs to run
-gpw.n_occ = 8;         // 16 valence e⁻ → 8 doubly occupied
-gpw.max_iter = 8;
-gpw.tol = 1e-6;
-gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.ts = true;         // exclusive vs gpw.d3 / d3bj / d4
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
+gpw.set_max_iter(8);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::TS{});  // replaces any other model
 
 gpw.build(frame);
-const auto& res = gpw.run(frame);
+const auto& res = gpw.calc_energy(frame);
 // res.e_disp [Ha] within 1e-8 of the offline pure-RS / libMBD-class pin
 // res.e_total includes e_disp
 ```
@@ -247,7 +243,7 @@ difference and
 
 Gates both the **dispersion energy** and the **analytic ionic forces**
 \(F_A = -\partial E_{\mathrm{disp}}/\partial R_A\) [Ha/Bohr].
-`GpwDft::forces(frame)` with `ts = true` **adds** these geometry-only forces
+`GpwDft::calc_forces(frame)` with `TS` **adds** these geometry-only forces
 to the electronic Hellmann–Feynman / Pulay / grid-core terms.
 
 The force oracle is a **dual-gate**: product analytic
@@ -264,22 +260,19 @@ const auto ts_iso = ts_pbe(Z, pos, cell0, /*periodic=*/false);
 // max |F − FD(h=1e-5)| ≤ 1e-6 Ha/Bohr; |∑F| ≤ 1e-8 Ha/Bohr
 
 // Periodic pure-RS pin (rcut 50 Å)
-const double L = 12.0 * kA2B;            // kA2B = 1.0 / 0.52917720859
+const double L = 12.0 * kA2B;            // kA2B = units::kAngstromInBohr
 const double cell[3] = {L, L, L};
 const auto ts_per = ts_pbe(Z, pos, cell, /*periodic=*/true, 50.0 * kA2B);
 // |ts_per.energy + 6.099630773386013e-4| ≤ 1e-8 Ha
 
-GpwDft gpw{kinds, 200.0, XcKind::PBE};
-gpw.n_occ = 8;
-gpw.max_iter = 80;
-gpw.tol = 1e-6;
-gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.local_pp_on_grid = true;
-gpw.ts = true;         // exclusive vs d3 / d3bj / d4 / mbd / xdm / …
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
+gpw.set_max_iter(80);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::TS{});
 
 gpw.build(frame);
-const auto& res = gpw.forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
+const auto& res = gpw.calc_forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
 // res.e_disp [Ha] within 1e-8 of the periodic pin; folded into res.e_total
 // F(ts) − F(plain), converted to Ha/Bohr (÷ units::kHartreePerBohrInEvPerAngstrom),
 // matches ts_per.forces within 1e-7 Ha/Bohr
@@ -290,7 +283,7 @@ const auto& res = gpw.forces(frame);  // SCF + analytic forces → kAtom_f* [eV/
 | Quantity | Atomiverse / pin | Offline source | Tol | Notes |
 | -------- | ---------------: | -------------- | --- | ----- |
 | \(E_{\mathrm{disp}}\) isolated [Ha] | −5.9764872295816794×10⁻⁴ | libMBD `cmbd_ts_energy` | \(1\times 10^{-8}\) Ha | Hard gate |
-| \(E_{\mathrm{disp}}\) periodic [Ha] | −6.099630773386013×10⁻⁴ | pure-RS / `ts_pbe` ([gpw-ts-ice](#gpw-ts-ice)) | \(1\times 10^{-8}\) Ha | Hard gate; also `GpwDft::e_disp` |
+| \(E_{\mathrm{disp}}\) periodic [Ha] | −6.099630773386013×10⁻⁴ | pure-RS / `ts_pbe` ([gpw-ts-ice](#gpw-ts-ice)) | \(1\times 10^{-8}\) Ha | Hard gate; also `GpwResult::e_disp` |
 | max\|F_product − F_fd\| [Ha/Bohr] | ≤ \(1\times 10^{-6}\) | FD \(h=10^{-5}\) Bohr of \(E_{\mathrm{disp}}\) | \(1\times 10^{-6}\) | Isolated dual-gate |
 | \(\|\sum_A\mathbf{F}_A\|\) [Ha/Bohr] | ≤ \(1\times 10^{-8}\) | translation | \(1\times 10^{-8}\) | Isolated |
 | max\|F(ts)−F(plain)−F_geom\| [Ha/Bohr] | ≤ \(1\times 10^{-7}\) | product wiring | \(1\times 10^{-7}\) | Same density; short host SCF |
@@ -313,21 +306,20 @@ geometry-only TS contribution without double-counting or omission.
 
 ## gpw-ts-kpoint-forces — multi-k free-atom TS ionic forces {#gpw-ts-kpoint-forces}
 
-*No section of the case runs this variant.*
 
 **Monkhorst–Pack multi-k GPW** ionic forces with additive free-atom TS
-(`GpwDft::ts` + `k_mesh`, `GpwDft::forces(frame)` or
+(`gpw::TS` + a k mesh, `GpwDft::calc_forces(frame)` or
 `GPWEvaluator(std::move(dft), /*compute_forces=*/true)`; roadmap
 `docs/roadmap/dft.md` §8 Dispersion + §10 Periodic KS). Γ folds TS into
-`assemble_gpw_forces` ([gpw-ts-forces](#gpw-ts-forces)); multi-k stress is the
-matching `stress(frame)` path. On the multi-k force path the same
+`gpw_forces_from_scf` ([gpw-ts-forces](#gpw-ts-forces)); multi-k stress is the
+matching `calc_stress(frame)` path. On the multi-k force path the same
 geometry-only
 
 \[
 F_{\mathrm{TS}} = -\nabla E_{\mathrm{disp}}^{\mathrm{TS}}
 \]
 
-is added in `assemble_gpw_forces_kpoints` when `ts` is set:
+is added in `gpw_forces_from_scf` with `TS`:
 
 \[
 \mathbf{F}_A^{\mathrm{tot}}
@@ -346,10 +338,10 @@ periodic pair cutoff 50 Å pure real-space). Wall is **perf_exempt** (no stock
 CP2K TS twin).
 
 ```cpp
-cpu::gpw::GpwDft gpw{kinds, 300.0, cpu::gpw::XcKind::PADE};   // one Kind per element
-gpw.k_mesh[0] = 1; gpw.k_mesh[1] = 1; gpw.k_mesh[2] = 2;
-gpw.ts = true;
+cpu::gpw::GpwDft gpw{kinds, 300.0, cpu::xc::XCType::PADE};   // one Kind per element
+gpw.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});
+gpw.set_dispersion(ATV::gpw::TS{});
 gpw.build(frame);                     // positions [Å], Z in kAtom_atomic_number, box [Å]
-const auto& scf = gpw.forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
+const auto& scf = gpw.calc_forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
 // scf.e_disp [Ha] is geometry-only TS
 ```

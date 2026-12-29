@@ -9,16 +9,14 @@
 /// `cuda::gpw::internal`.
 #pragma once
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <complex>
-#include <cuda_runtime.h>
 #include <vector>
 
 #include "atomiverse/cuda/gpw/internal/kpoint_basis.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV::cuda::gpw::internal
+{
 
 /// @brief Device χ^k integrate + H_k assemble workspace (one multi-k run).
 ///
@@ -27,7 +25,8 @@ namespace internal {
 /// Matches host `KpointBasisGrid::chi[ik]`.
 ///
 /// H0 / H / Vmat are nb×nb row-major complex: out[u*nb+t] = M(u,t).
-class KpointIntegrateDevice {
+class KpointIntegrateDevice
+{
   public:
     KpointIntegrateDevice() = default;
     ~KpointIntegrateDevice() { destroy(); }
@@ -66,26 +65,16 @@ class KpointIntegrateDevice {
     /// @param ik  k index matching the last integrate.
     void assemble_H(int ik);
 
-    /// @brief Download last integrated Vmat (nb×nb row-major: out[u*nb+t]=V(u,t)).
-    ///
-    /// @param out  Host buffer length nb·nb.
-    void download_Vmat(std::complex<double>* out) const;
+    /// @brief Last integrated Vmat (nb×nb complex row-major, V(u,t) at u·nb+t).
+    [[nodiscard]] const void* d_Vmat() const { return d_Vmat_; }
 
-    /// @brief Download last assembled H_k (nb×nb row-major).
-    ///
-    /// @param out  Host buffer length nb·nb.
-    void download_H(std::complex<double>* out) const;
+    /// @brief Last assembled H_k (nb×nb complex row-major).
+    [[nodiscard]] const void* d_H() const { return d_H_; }
 
-    /// @brief Device pointer to last Vmat (nb·nb complex), for advanced use.
-    const void* d_Vmat() const { return d_Vmat_; }
-
-    /// @brief Device pointer to last assembled H (nb·nb complex).
-    const void* d_H() const { return d_H_; }
-
-    int nb() const { return nb_; }
-    long npts() const { return npts_; }
-    int nk() const { return nk_; }
-    bool built() const { return built_; }
+    [[nodiscard]] int nb() const { return nb_; }
+    [[nodiscard]] long npts() const { return npts_; }
+    [[nodiscard]] int nk() const { return nk_; }
+    [[nodiscard]] bool built() const { return built_; }
 
   private:
     void ensure_built_() const;
@@ -103,7 +92,4 @@ class KpointIntegrateDevice {
     bool built_ = false;
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

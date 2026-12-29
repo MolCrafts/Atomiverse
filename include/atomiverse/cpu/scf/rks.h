@@ -5,22 +5,24 @@
 #include <string>
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
+#include <string_view>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Restricted Kohn–Sham — Kohn–Sham density-functional theory (a
 ///        non-interacting orbital reference plus an exchange–correlation
 ///        functional that supplies the many-body effects) in its closed-shell
 ///        form, with spin-up (α) and spin-down (β) electrons sharing one set of
-///        spatial orbitals. Defaults to the PBE functional on the MatchPySCF
+///        spatial orbitals. Defaults to the PBE functional on the Fine
 ///        integration grid.
-class RKS : public MeanFieldMethod<RKS> {
+class RKS : public MeanFieldMethod<RKS>
+{
   public:
-    const xc::XCType xc; ///< Exchange–correlation functional.
+    /// @brief Exchange–correlation functional.
+    [[nodiscard]] xc::XCType xc() const { return xc_type_; }
 
-    /// @brief Construct RKS (MINAO guess, no damping, MatchPySCF grid,
+    /// @brief Construct RKS (MINAO guess, no damping, Fine grid,
     ///        energy tolerance 1e-9 Ha).
     /// @param basis Basis set.
     /// @param xc Functional (e.g. LSDA, PBE, BLYP, B3LYP, PBE0, CAMB3LYP,
@@ -32,10 +34,16 @@ class RKS : public MeanFieldMethod<RKS> {
     /// @brief Construct with an immutable external semi-local CPU XC provider.
     /// @param basis Gaussian basis. @param functional Batched XC provider.
     /// @param charge Molecular charge [e].
-    RKS(BasisSet basis,
-        std::shared_ptr<const ATV::electronic::XcFunctional> functional,
-        int charge = 0);
-    std::string name() const { return "rks"; }
+    RKS(BasisSet basis, std::shared_ptr<const ATV::electronic::XcFunctional> functional, int charge = 0);
+    [[nodiscard]] std::string_view name() const { return "rks"; }
+
+    /// @brief Electron count integrated on the last physical XC grid.
+    /// @return Numerical count [electrons]. Requires a converged result.
+    double grid_electrons() const;
+
+    /// @brief Integrated semilocal XC contribution, excluding exact exchange and VV10.
+    /// @return Grid energy [Hartree]. Requires a converged result.
+    double grid_xc_energy() const;
 
   protected:
     /// @brief Closed-shell occupation (n_alpha = n_beta = n_electrons / 2);
@@ -43,6 +51,4 @@ class RKS : public MeanFieldMethod<RKS> {
     void resolve_occupation(int n_electrons) override;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

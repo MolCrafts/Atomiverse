@@ -1,7 +1,5 @@
 # GFN2-xTB
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 GFN2-xTB (Bannwarth, Ehlert, Grimme, *J. Chem. Theory Comput.* **15**, 1652
 (2019)) is the third-generation extended tight-binding Hamiltonian. Beyond
 the isotropic shell-resolved SCC of GFN1 it carries anisotropic electrostatics
@@ -11,25 +9,69 @@ through a damped multipole kernel, with on-site anisotropic XC (AXC) kernels
 dispersion. AES and D4 enter the SCC Fock as \(\partial E/\partial P\), so the
 converged energy is stationary in \(P\) and the closed-form gradient is its
 exact derivative. GFN-xTB is **not** DFTB3++ — different Hamiltonian, tables,
-and oracle (xtb only).
+and reference programs (xtb and tblite).
 
-The concrete method is `cpu::semiempirical::GFN2{charge}` (charge defaults to
-0) with members `scc_tol` (1e-8), `max_scc` (50) and `with_forces`; there is
-no public `*Config` and no `make_*` / `build_*`, and AES-in-Fock is not a
-switch — it is the production SCC. `GFN2` is mounted on `cpu::Evaluate` at
-`evaluate::Phase::evaluate` (energy on `kEnergy` [eV], forces on `kAtom_f*`
-[eV/Å]) and, with `with_forces = true`, on `cpu::vib::Hessian` at
-`vib::Phase::force` for the FD Hessian. Parameters are static in-tree tables —
-no `libxtb` wrap and no runtime parameter file. The sections below cover CPU
-energy with quadrupole AES, analytic forces, the AES/D4 Fock potential, and the
-GFN1/GFN2 FD Hessian on water. Two further sections of the case have no
-section here and are documented only in the case's `REFERENCE.md`:
-`gfn2-xtb-water` (near-eq H₂O energy, tolerance \(2\times10^{-3}\) eV) and
-`gfn2-camm-r` (two-centre CAMM quadrupole on the stretched H₂O). See also
-[Ch. 17 Semiempirical AM1](../ch17-semiempirical-am1.md) (SE product surface)
-and [Ch. 14 Vibrations](../ch14-vibrations.md).
+## Single point with forces
 
-Case: `ctest -R '^semiempirical/gfn2-xtb$'` — sources and oracle record in [`regressions/semiempirical/gfn2-xtb/`](../../../regressions/semiempirical/gfn2-xtb/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/gfn2-xtb --section <name>`.
+Use an isolated, closed-shell molecule containing H, C, N, O and F in any
+combination. Supply atomic numbers and positions in Å. Use a box large
+enough that no pair wraps across a face. The charge defaults to zero and
+must give an even valence electron count that fits the basis. Occupations
+are integers. This example stretches neutral hydrogen fluoride to 1.12 Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 9], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 18.998403163]))
+atoms.insert("x", np.array([0.0, 1.12]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+frame["atoms"] = atoms
+
+method = atv.semiempirical.GFN2(charge=0)
+forces = method.calc_forces(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"])
+print(forces)
+print(method.last_scc_iterations(), method.last_scc_residual())
+```
+
+With these units the energy is in eV, Mulliken charges in e and forces in
+eV/Å, in input order. `method.calc_energy(frame)` writes energy and charges only.
+`method.last_energy()` (in the Frame's energy unit) and
+`method.last_charges()` (e) describe the last successful solve. The SCC loop mixes populations and atomic multipoles
+with `mix_beta` (default 0.4, greater than zero and at most one). The maximum
+change in atomic units must fall below `tol` (default 1e-8) within
+`max_iter` iterations (default 50) or the solve raises `RuntimeError`.
+
+The iteration count includes intermediate orbital predictions. Before
+accepting convergence, GFN2 recomputes the D4 charge shift and diagonalizes
+the Fock matrix at the same input. The reported residual, energy and
+forces use this final solve.
+
+In C++, set `eval.set_units("metal")` on `cpu::Evaluate` for Å and eV.
+Register `cpu::semiempirical::GFN2{charge}` on `evaluate::Phase::evaluate`.
+For a finite-difference Hessian, enable forces and register the method
+on `vib::Phase::force` of `cpu::vib::Hessian`.
+
+For an extended molecule, choose a box side greater than twice its
+largest Cartesian span. The Gly53 aldehyde case uses the same call as
+hydrogen fluoride with `method.set_max_iter(250)`.
+The energy includes charge-dependent D4 pairs out to 50 Bohr and neutral
+three-body dispersion with each edge limited to 25 Bohr. Contributions
+decrease smoothly to zero over the last 0.05 Bohr of each range.
+This affects both the total energy and the forces on long chains.
+
+Gly24 and Gly53 aldehyde energies, Mulliken charges and all signed force
+components were compared with xtb 6.8.0, including the two water components affected
+by the 6.7.1 orientation error. The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
+explains how the reference was checked.
 
 ## Method
 
@@ -125,7 +167,7 @@ f_{n}(r)
 \qquad g_n=f_n/r^n.
 \]
 
-The energy assembled in `solve_gfn2` (tblite `get_energy` / `amat_sq` /
+The energy assembled by `GFN2` (tblite `get_energy` / `amat_sq` /
 `amat_sd`) is, for every pair \(A\neq B\),
 
 \[
@@ -168,20 +210,27 @@ are not assembled.
 
 | Piece | Source in ATV | Oracle twin |
 | ----- | ------------- | ----------- |
-| H/C/N/O element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
+| H/C/N/O/F element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
 | Global AES damp (\(d_{\mathrm{mp3}}=3\), \(d_{\mathrm{mp5}}=4\)) | same header | tblite 0d molecular kernel |
-| D4 damping | self-consistent `scf::dftd4_fixed_charges` at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
+| D4 damping | self-consistent D4 with GFN2 atom and hydrogen reference charges at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
 | Other elements | **unsupported** (throw) | xtb is all-element |
 
 O `qkernel` is tabulated and non-zero (\(-3.10828\times10^{-3}\) Eh); the
-unit test `test_gfn2_params` asserts that.
+unit test `Gfn2XtbTables.ElementsTabulateOxygenMultipoleKernels` checks it.
+
+Fluorine contributes seven electrons in one 2s and three 2p orbitals.
+The parameters follow tblite 0.8.0 and xtb 6.8.0. The mctc-lib 0.7.0
+coordination radius (0.64 Å) differs from the Hamiltonian polynomial
+radius (0.60 Å). The AES damping radius is 2.4 Bohr. D4 uses the F and
+HF reference charges from dftd4 4.3.1. The public check compares the
+example and larger molecules against tblite 0.8.0.
 
 | Path | Role |
 | ---- | ---- |
-| `gfn2.h` | Public `GFN2` (`scc_tol`, `charge`, `with_forces`) |
+| `gfn2.h` | Public `GFN2` (`charge`, `set_convergence`) |
 | `src/cpu/semiempirical/gfn2.cpp` | SCC with AES + self-consistent D4 in the Fock (`aes_eval`, `build_fock`) + analytic \(\nabla E\) (HF+Pulay, CN', \(\Pi\), IES, rep, D4, AES kernel + multipole-integral derivatives) |
-| `src/cpu/scf/dftd4.cpp` | `dftd4_fixed_charges`: D4 at given charges, \(\partial E/\partial q\), fixed-\(q\) forces |
-| `tests/cpu/semiempirical/test_gfn2_params.cpp` | Unit: tables, analytic-vs-FD (tol \(10^{-4}\) eV/Å) + net-force invariance |
+| `src/cpu/scf/dftd4.cpp` | `internal::fixed_charge_dispersion`: D4 at given charges, \(\partial E/\partial q\), fixed-\(q\) forces |
+| `tests/cpu/semiempirical/test_gfn2.cpp` | Unit: tables, analytic-vs-FD (tol \(10^{-4}\) eV/Å) + net-force invariance |
 
 ## Common setup
 
@@ -204,7 +253,7 @@ Units: \(E\) [eV] on `kEnergy`; \(\mathbf{R}\) [Å]; \(\mathbf{F}\) [eV/Å];
 internals in Hartree / Bohr (tblite convention). Conversions:
 \(a_0=1/1.8897261245650618\) Å (CODATA); Ha → eV public write
 \(27.211386245988\) (CODATA-2018, `units::kHartreeInEv`); Ha → eV for table
-ε \(27.21138505\) (xtb/tblite `kGfn2EvToEh`); forces
+ε \(27.21138505\) (xtb/tblite `kXtbEvInHartree`); forces
 \(F=-\nabla E\times\) `units::kHartreePerBohrInEvPerAngstrom`.
 
 ```cpp
@@ -214,15 +263,15 @@ frame.box = cpu::Box::cubic(20.0);
 frame.meta.get(kEnergy) = 0;
 ```
 
-Build with the SE-only module closure (`module load buildenv-gcc/2026.03-mpich`;
-`-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`, plus `-DATV_BUILD_VIB=ON`
-for the Hessian section; MD/MINIMIZER/HF/PW/GPW/CUDA stay OFF).
+Build with `-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`.
+Enable `ATV_BUILD_PYTHON` for the Python example and `ATV_BUILD_VIB` for
+the C++ Hessian section.
 
 ## Oracle {#oracle}
 
-**xtb 6.7.1** (`edcfbbe`) only, `OMP_NUM_THREADS=1`; the GFN family is locked
-to xtb — never OpenMOPAC or DFTB+ as reference. Offline pins are hard-coded
-in the section binaries; xtb is never run from ctest. Formula twins: tblite
+The original sections below use archived **xtb 6.7.1** (`edcfbbe`) output.
+The full-vector comparison uses **xtb 6.8.0** (`103e542`) with one thread.
+Formula twins: tblite
 `get_hamiltonian_gradient`, `get_multipole_gradient_0d`, `get_potential`,
 `add_vmp_to_h1`.
 
@@ -293,7 +342,7 @@ Eh/\(a_0\).
 
 ## Limitations
 
-- **H/C/N/O tables only.** Unsupported \(Z\) throws with a how-to; not a
+- **H/C/N/O/F tables only.** Unsupported \(Z\) throws with a how-to; not a
   silent skip.
 - **Closed-shell even-electron only.** Odd / non-integer valence count throws.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
@@ -320,7 +369,7 @@ IPEA energy / \(G\) / FD Hessian / VIP/VEA are [`ipea-xtb-small`](semiempirical-
 - tblite `coulomb/multipole.f90` `get_potential`; `scf/potential.f90`
   `add_vmp_to_h1`; `get_hamiltonian_gradient`; `get_multipole_gradient_0d`;
   `damped_multipole` molecular 0d
-- Offline twins under `tools/tb_oracle/inputs/xtb/` (`h2o_gfn2/`,
+- Offline twins under [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb) (`h2o_gfn2/`,
   `h2o_gfn2_offeq_grad/`, `h2o_gfn2_hess/`); roadmap
   [`docs/roadmap/semiempirical.md`](../../roadmap/semiempirical.md) §3.
 
@@ -346,7 +395,7 @@ Analytic vs central FD of ATV’s own energy agrees to
 
 ### Ionic forces
 
-`solve_gfn2(..., want_grad=true)` in `src/cpu/semiempirical/gfn2.cpp`. xtb
+`GFN2::calc_forces(frame)`, implemented in `src/cpu/semiempirical/gfn2.cpp`. xtb
 prints \(\nabla E\) [Eh/\(a_0\)]; ATV stores \(\mathbf{F}=-\nabla E\) [eV/Å]:
 
 \[
@@ -368,7 +417,7 @@ chains:
 | Self-energy CN' chain | \(\sum_A (\partial E_{H^0}/\partial\varepsilon_A)\,(\partial\varepsilon_A/\partial\mathrm{CN}'_A)\,(\partial\mathrm{CN}'_A/\partial R)\) |
 | IES \(\gamma\) (fixed \(q\)) | \(\sum_{ij} q_i q_j\,(\partial\gamma_{ij}/\partial R)\) |
 | Repulsive | \(\partial E_{\mathrm{rep}}/\partial R\) of the GFN2 \(Z_{\mathrm{eff}} e^{-\alpha r^{k_{\exp}}}/r\) pair (\(k_{\exp}=1.5\), light–light \(1.0\)) |
-| D4 | Two-body + ATM D4 forces at the fixed SCC charges (`scf::dftd4_fixed_charges`); the charge response is carried by the Fock |
+| D4 | Two-body + ATM D4 forces at the fixed SCC charges; the charge response is carried by the Fock |
 | AES kernel + multipoles | tblite `get_multipole_gradient_0d`: explicit charge–dipole, dipole–dipole, charge–quadrupole geometry + CN'\(\to R_{\mathrm{mp}}\) damping chain, plus frozen-\(P\) \(\partial\boldsymbol{\mu}/\partial R\), \(\partial\Theta/\partial R\) through the dipole / quadrupole integrals (incl. AXC) |
 
 Because the SCC energy is stationary in \(P\), no response term appears:
@@ -381,7 +430,6 @@ two selected components against a **central energy-only** FD of ATV’s own
 
 ```cpp
 cpu::semiempirical::GFN2 gfn2;       // charge 0
-gfn2.with_forces = true;
 cpu::Evaluate eval;
 eval.on(evaluate::Phase::evaluate).add_ref(gfn2);
 eval.build();
@@ -466,7 +514,7 @@ AXC on packed \(\Theta\) uses the tblite off-diagonal scale 2 in the
 energy, hence 4 in the potential (diag \(2 q^{\mathrm{kern}}\Theta_{ii}\)).
 
 tblite `scf/potential.f90` `add_vmp_to_h1` then folds those channels into
-the SCC Hamiltonian (ATV: `build_fock` in `solve_gfn2`), for
+the SCC Hamiltonian (ATV: `build_fock` in `gfn2.cpp`), for
 \(\kappa\in A\) in shell \(l\), \(\nu\in B\) in shell \(l'\):
 
 \[
@@ -494,14 +542,14 @@ with \(\theta^A\) the traceless \(R_A\)-centred quadrupole integrals and
 carries all three channels. After the generalized eigen, \(\Delta n\),
 \(\boldsymbol{\mu}\) and \(\Theta\) are rebuilt from the new \(P\), mixed
 together, and the loop repeats until their largest change is below
-`scc_tol`. \(H=\partial E/\partial P\), so the converged energy is
+`tol`. \(H=\partial E/\partial P\), so the converged energy is
 stationary in \(P\), and
 \(\mathrm{d}E/\mathrm{d}R=\partial E/\partial R|_P-\operatorname{Tr}(W\,\partial S/\partial R)\).
 
 ### Implementation
 
-Same as [`gfn2-xtb-forces`](#gfn2-xtb-forces): one `GFN2` with
-`with_forces = true` is both the Evaluate energy source and the force source.
+Same as [`gfn2-xtb-forces`](#gfn2-xtb-forces): one `GFN2`
+is both the Evaluate energy source and the force source.
 
 ### Validation (xtb)
 
@@ -540,13 +588,9 @@ term.
 ### Implementation
 
 ```cpp
-cpu::Evaluate eval;
 cpu::semiempirical::GFN2 gfn2;
-gfn2.with_forces = false;
-gfn2.scc_tol = 1e-8;
-eval.on(evaluate::Phase::evaluate).add_ref(gfn2);
-eval.build();
-eval.run(frame);                     // near-eq geometry
+gfn2.set_convergence(1e-8);
+gfn2.calc_energy(frame);                     // near-eq geometry
 
 const double E_eV = frame.meta.get(kEnergy);
 const double pin_eV = -5.070383095219 * units::kHartreeInEv;
@@ -563,7 +607,7 @@ xtb pin: the near-eq decomposition under [Oracle](#oracle)
 | -------- | ---------------: | --------: | --- | ----- |
 | \(E_{\mathrm{tot}}\) | `kEnergy` | **−5.070383095219 Eh** | **5×10⁻⁴ eV** | hard-coded in the section |
 | Host residual | \(\lvert E_{\mathrm{ATV}}-E_{\mathrm{pin}}\rvert\) | — | — | **11 µeV** (D4 term) |
-| SCC residual | `last_scc_residual()` | — | \(<\) `scc_tol` \(=10^{-8}\) | must converge, not exhaust `max_scc` |
+| SCC residual | `last_scc_residual()` | — | \(<\) `tol` \(=10^{-8}\) | must converge, not exhaust `max_iter` |
 | Energy finite / non-zero | `kEnergy` | — | \(\lvert E\rvert>1\) eV | sanity gate |
 
 Tolerance is \(5\times10^{-4}\) eV (0.5 meV) — tighter than `gfn2-xtb-water`
@@ -584,7 +628,7 @@ Informative only — **not** asserted (`perf_exempt: true`).
 Nuclear Hessian of **GFN1-xTB** (primary pin) and **GFN2-xTB** on the near-eq
 water, assembled as a **\(6N\) central finite difference of the analytic
 gradient** (\(h=10^{-3}\) Å) through `cpu::vib::Hessian` with
-`cpu::semiempirical::GFN1` / `GFN2` (`with_forces = true`) on
+`cpu::semiempirical::GFN1` / `GFN2` on
 `vib::Phase::force` — the same shape as
 [`gfn0-xtb-analytic-hessian`](semiempirical-gfn0-xtb.md#gfn0-xtb-analytic-hessian),
 **not** a closed-form \(\partial^2 E/\partial R_i\partial R_j\) kernel and
@@ -663,7 +707,6 @@ vibrational eigenvalues are real.
 
 ```cpp
 cpu::semiempirical::GFN1 gfn1;
-gfn1.with_forces = true;
 // Empty recorder paths: do not write frequencies.tsv / mode_*.xyz.
 cpu::vib::Hessian hess(298.15, 101325.0, 1, 1, "", "");
 hess.on(vib::Phase::force).add(std::move(gfn1));
@@ -683,7 +726,7 @@ pin).
 | `hessian.h` | `cpu::vib::Hessian` FD preset |
 | `hessian_result.h` | `HessianResult` (\(H\), \(\omega\), \(n_{\mathrm{imag}}\)) |
 | `hessian_workspace.h` | \(h=10^{-3}\) Å (`kHessianStepAngstrom`) |
-| `tests/cpu/semiempirical/test_xtb_gfn_hessian.cpp` | Unit: `Hessian::build` accepts GFN1 and GFN2 force kinds (no `run`) |
+| `tests/cpu/vibration/test_hessian.cpp` | Unit: `Hessian::build` accepts GFN1 and GFN2 force kinds (no `run`) |
 
 ### Validation (xtb)
 
@@ -767,9 +810,6 @@ analytical Hessian). Primary ratio is GFN1.
 - **GFN2 tols are loose.** The 150 cm⁻¹ / 1.0 eV/Å² GFN2 tols sit far
   above the measured \(\Delta\omega\le 5.4\) cm⁻¹ / \(0.104\) eV/Å²; the gate
   does not resolve GFN2 \(\omega\) at the GFN1 level.
-- **GFN1 energy kernel hole.** GFN1 \(\lvert\Delta E\rvert=2.767\) meV on
-  this water (CH₄ energy residual 10.2 meV on
-  [`gfn1-xtb-organic`](semiempirical-gfn1-xtb.md#gfn1-xtb-organic)) is
-  kernel/D3/intcut, not a missing Hessian term. It does not move GFN1
-  \(\omega\) past 10 cm⁻¹.
+- For the current GFN1 energy and gradient pins see the
+  [thermal comparison](semiempirical-gfn1-xtb.md#electronic-temperature).
 - No IR intensities.

@@ -27,7 +27,7 @@
 /// mirrors `cpu::minimizer::Minimize` exactly.
 ///
 /// The constructor adds only infrastructure components. The phase-agnostic `Zero*`
-/// initializers (`cuda/md/init.cuh`) are bound explicitly to `minimizer::Phase`.
+/// initializers (`cuda/dynamics/init.cuh`) are bound explicitly to `minimizer::Phase`.
 ///
 /// @see cuda::Driver for the loop primitives + the handler slot
 /// @see cuda/driver/criterion.cuh for ForceConverged / StopOnNaN
@@ -35,23 +35,33 @@
 /// @see minimizer::Phase for the minimizer phase sequence
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cuda/component/zero.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "atomiverse/cuda/minimize/cell_relax.cuh"
+#include "atomiverse/cuda/minimize/projected_gradient.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace minimizer {
+namespace ATV::cuda::minimizer
+{
+namespace internal
+{
+struct Batch;
+}
 
 /// @brief CUDA energy-minimization preset.
 ///
@@ -74,11 +84,14 @@ namespace minimizer {
 ///
 /// Inheritance: Minimize → cuda::Driver<minimizer::Phase> →
 /// Driver<minimizer::Phase, cuda::device_tag>.
-class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
+// NOLINTNEXTLINE(bugprone-exception-escape): a driver bound to a Runtime refuses to move.
+class Minimize : public cuda::Driver<ATV::minimizer::Phase>
+{
   public:
     /// @brief Construct the minimizer, binding the phase-agnostic `Zero*`
     ///        infrastructure components to `minimizer::Phase::force`.
-    Minimize() {
+    Minimize()
+    {
         on(ATV::minimizer::Phase::force).add(ZeroForces{}, -1000);
         on(ATV::minimizer::Phase::force).add(ZeroEnergy{}, -999);
         on(ATV::minimizer::Phase::force).add(ZeroStress{}, -998);
@@ -94,99 +107,32 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     ///        on the device, retrieved D2H, updated in place.
     /// @param max_iter Iteration budget [dimensionless iteration count].
     /// @return Number of iterations actually executed (≤ `max_iter`).
-    BigInt run(cpu::Frame& frame, BigInt max_iter) {
-        if (max_iter < 0)
-            throw std::invalid_argument(
-                "Minimize iteration budget must be nonnegative");
-        try {
-            setup_pass(frame);
-            this->backend_->prepare_run();
-            // Enqueue only: the caller (the L-BFGS line search) judges the
-            // trial on the device, the force fault included.
-            this->backend_->context().opt.reeval_forces = [this](bool) {
-                const int phase = slot_of(ATV::minimizer::Phase::force);
-                this->backend_->execute_phases(0, phase, phase + 1);
-            };
-            // LAMMPS src/min.cpp Min::setup → Output::setup, e8c4c278a8
-            // (Copyright (2003) Sandia Corporation, GPL-2.0-only): the
-            // initial state is written as step 0; iteration s ends at
-            // completed iteration s + 1 (`++update->ntimestep`). The
-            // budget's last iteration is `update->laststep`: thermo prints
-            // it whatever the cadence (`samples_final_step`).
-            this->backend_->setup_output(0);
-            this->backend_->set_report_step(max_iter - 1);
-            BigInt iters = 0;
-            bool stopped = false;
-            for (BigInt s = 0; s < max_iter; ++s) {
-                this->mutable_outer_status().reset();
-                step_once(s);
-                ++iters;
-                if (this->poll_criteria_(s) != Verdict::Continue) {
-                    stopped = true;
-                    break;
-                }
-            }
-            this->backend_->set_report_step(-1);
-            // LAMMPS Min::run: a stop before MAXITER forces output of the
-            // final state (dumps and thermo, each unless already written).
-            // The verdict is host-side already; this enqueues device work
-            // and reads nothing back.
-            if (stopped)
-                this->backend_->final_output(iters);
-            teardown_pass(frame);
-            return iters;
-        } catch (...) {
-            // The backend ledger owns partial builds and reverse destruction.
-            if (this->backend_) {
-                try {
-                    this->backend_->shutdown();
-                } catch (...) {
-                }
-            }
-            this->built_plugins_.clear();
-            throw;
-        }
-    }
+    BigInt run(cpu::Frame& frame, BigInt max_iter);
 
     /// set_evaluator / set_neighbor / set_observer / set_record come from
     /// cuda::Driver.
 
-    /// @brief Configure the optimization algorithm (LAMMPS `min_style`).
-    template <typename O,
-              std::enable_if_t<!std::is_lvalue_reference_v<O>, int> = 0>
-    Minimize& set_optimizer(O&& o) {
+    /// @brief Configure the optimization algorithm.
+    template <typename O>
+    void set_optimizer(O&& o)
+        requires(!std::is_lvalue_reference_v<O>)
+    {
         const std::string n = o.name();
-        if (optimizer_set_) {
-            if (*optimizer_set_ == n)
-                return *this;
-            throw std::invalid_argument(
-                "set_optimizer already configured with '" + *optimizer_set_
-                + "', rejected re-call with '" + n + "'");
-        }
-        optimizer_set_ = n;
-        this->bind_defaults(std::forward<O>(o));
-        return *this;
+        this->mount_singular_(optimizer_set_, n, "set_optimizer", nullptr,
+                              [&] { this->bind_defaults(std::forward<O>(o)); });
     }
     template <typename O>
-    Minimize& set_optimizer_ref(O& o) {
-        const std::string n = o.name();
-        if (optimizer_set_) {
-            if (*optimizer_set_ == n)
-                return *this;
-            throw std::invalid_argument(
-                "set_optimizer already configured with '" + *optimizer_set_
-                + "', rejected re-call with '" + n + "'");
-        }
-        optimizer_set_ = n;
-        this->bind_defaults_ref(o);
-        return *this;
+    void set_optimizer_ref(O& o)
+    {
+        this->mount_singular_(optimizer_set_, o.name(), "set_optimizer", &o, [&] { this->bind_defaults_ref(o); });
     }
     template <typename O>
-    Minimize& set_optimizer(O&) = delete;
+    void set_optimizer(O&) = delete;
 
   protected:
     /// @brief Optimizer + energy or force plugin.
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_optimizer();
         this->require_energy_or_force();
     }
@@ -194,29 +140,38 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     /// @brief Attach the default termination policy, if the user attached none.
     ///
     /// A Minimize with no handler would never stop early — the optimizer publishes
-    /// metrics and nobody judges them. So the PRESET supplies the policy it is a preset
-    /// for. It contributes a default, not a semantics: textbook LAMMPS/ASE-ish
+    /// metrics and nobody judges them. So the PRESET supplies the policy it is
+    /// a preset for. It contributes a default, not a semantics: textbook
     /// tolerances, overridden wholesale with
     /// `min.add_criterion(cuda::ForceConverged{ftol, …})` before `build()`. Same rule and
     /// same defaults as `cpu::minimizer::Minimize`.
-    void install_defaults() override {
+    void install_defaults() override
+    {
         if (!this->has_convergence_criterion())
             this->add_criterion(cuda::ForceConverged{});
         const auto s = this->scan_pending_infra_();
-        this->throw_if_missing_neighbor_list_(
-            s, "cuda::minimizer::Minimize",
-            "Add `min.set_neighbor(cuda::NeighborList{cutoff})`.");
+        this->throw_if_missing_neighbor_list_(s, "cuda::minimizer::Minimize",
+                                              "Add `min.set_neighbor(cuda::NeighborList{cutoff})`.");
     }
 
-    void clear_singular_on_unfix_(std::string_view name_or_id) override {
+    void clear_singular_on_unfix_(std::string_view name_or_id) override
+    {
         if (optimizer_set_ && *optimizer_set_ == name_or_id)
             optimizer_set_.reset();
     }
 
   private:
+    /// The device vote of every criterion; empty for one that only the host can judge.
+    std::vector<Criterion::DevicePolicy> device_policies_(internal::CellRun* cell);
+    /// The mounted projected gradient, or null, after checking that it can run.
+    ProjectedGradient* projected_gradient_();
+    /// Prepare the device to judge the run itself.
+    void arm_(internal::Batch& batch, bool retain_trace);
+    /// Run on an armed device. Returns the completed iterations and whether a criterion stopped the run.
+    std::pair<BigInt, bool> run_resident_(internal::Batch& batch, const std::vector<Criterion::DevicePolicy>& policies,
+                                          BigInt max_iter);
+
     std::optional<std::string> optimizer_set_;
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

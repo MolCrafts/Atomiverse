@@ -7,11 +7,11 @@
 #include "atomiverse/cpu/scf/mp2.h"
 #include "atomiverse/cpu/scf/slater_determinant.h" // SlaterDeterminant
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
-namespace internal {
+namespace internal
+{
 class ExactJK;
 }
 
@@ -23,18 +23,15 @@ class ExactJK;
 ///                 reference part of `MP2Result::e_tot`).
 /// @param n_frozen Number of lowest occupied spatial MOs excluded from the
 ///                 correlation sum (frozen core). 0 = all occupied correlated.
-///                 Matches PySCF `mp.MP2(mf, frozen=n_frozen)`.
 /// @param os_scale Opposite-spin scale \(c_{\mathrm{OS}}\) (1 = plain MP2;
 ///                 1.2 = SCS-MP2). Dimensionless.
 /// @param ss_scale Same-spin scale \(c_{\mathrm{SS}}\) (1 = plain MP2;
 ///                 1/3 = SCS-MP2). Dimensionless.
-/// @param cached_jk Optional RHF cache for the same geometry and AO basis.
+/// @param cached_jk Optional RHF or RKS cache for the same geometry and AO basis.
 /// @return MP2 correlation and total energies [Hartree]; unscaled OS/SS on
 ///         `e_corr_os` / `e_corr_ss`.
-MP2Result mp2_energy(const internal::IntegralView& ints,
-                     const SlaterDeterminant& det, double e_scf_ha,
-                     int n_frozen = 0, double os_scale = 1.0,
-                     double ss_scale = 1.0,
+MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                     int n_frozen = 0, double os_scale = 1.0, double ss_scale = 1.0,
                      const internal::ExactJK* cached_jk = nullptr);
 
 /// @brief Unrestricted canonical MP2 (UMP2) on a UHF/UKS-style reference.
@@ -54,27 +51,27 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
 ///             -\varepsilon_{a\alpha}-\varepsilon_{b\beta}}.
 /// \f]
 ///
-/// Matches raw (unprojected) PySCF `mp.UMP2`. No frozen core.
-/// Optional `os_scale` / `ss_scale` apply Grimme SCS/SOS scaling to the
-/// unscaled channels (defaults 1 / 1 = plain UMP2).
-/// @param ints     Integral pack with the ERI tensor materialized.
+/// No spin projection and no frozen core. Optional `os_scale` / `ss_scale`
+/// apply Grimme SCS/SOS scaling to the unscaled channels (defaults 1 / 1 =
+/// plain UMP2).
+/// @param ints     Integral pack with ERIs or shells for dense fallback.
 /// @param det      Converged unrestricted determinant (independent α/β MOs).
 /// @param e_scf_ha Converged UHF total energy [Hartree].
 /// @param os_scale Opposite-spin scale (dimensionless).
 /// @param ss_scale Same-spin scale (dimensionless).
+/// @param cached_jk Optional UHF Coulomb cache for this geometry and basis.
 /// @return UMP2 correlation and total energies [Hartree].
-MP2Result ump2_energy(const internal::IntegralView& ints,
-                      const SlaterDeterminant& det, double e_scf_ha,
-                      double os_scale = 1.0, double ss_scale = 1.0);
+MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                      double os_scale = 1.0, double ss_scale = 1.0, const internal::ExactJK* cached_jk = nullptr);
 
-/// @brief ROHF-MP2 (PySCF convention): UMP2 on ROHF spatial MOs with
-///        semi-canonical spin-Fock diagonal orbital energies
+/// @brief ROHF-MP2: UMP2 on ROHF spatial MOs with semi-canonical spin-Fock
+///        diagonal orbital energies
 ///        \(\varepsilon_i^\sigma = (C^\dagger F_\sigma C)_{ii}\).
 ///
-/// Matches `mp.UMP2(scf.ROHF(...))` / `mp.MP2` on an ROHF reference, which
-/// converts to UHF (shared \(C\), spin-resolved \(\varepsilon\)) then runs
-/// raw unprojected UMP2. No frozen core.
-/// @param ints     Integral pack with ERI materialized.
+/// Without the singles contribution: the reference is taken as UHF (shared
+/// \(C\), spin-resolved \(\varepsilon\)) then runs raw unprojected UMP2. No
+/// frozen core.
+/// @param ints     Materialized ERIs or shells for the cached path.
 /// @param det      Converged ROHF determinant (shared spatial \(C\); Roothaan
 ///                 \(\varepsilon\) on the det are ignored).
 /// @param F_alpha  True α Fock matrix in the AO basis [Hartree] (ROHF
@@ -83,11 +80,11 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
 /// @param e_scf_ha Converged ROHF total energy [Hartree].
 /// @param os_scale Opposite-spin scale (dimensionless).
 /// @param ss_scale Same-spin scale (dimensionless).
+/// @param cached_jk Optional converged Coulomb cache for the shared UMP2 transform.
 /// @return ROMP2 correlation and total energies [Hartree].
-MP2Result romp2_energy(const internal::IntegralView& ints,
-                       const SlaterDeterminant& det, const RealMatrix& F_alpha,
-                       const RealMatrix& F_beta, double e_scf_ha,
-                       double os_scale = 1.0, double ss_scale = 1.0);
+MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, const RealMatrix& F_alpha,
+                       const RealMatrix& F_beta, double e_scf_ha, double os_scale = 1.0, double ss_scale = 1.0,
+                       const internal::ExactJK* cached_jk = nullptr);
 
 /// @brief Closed-shell RI-MP2 correlation energy via Coulomb-metric density
 ///        fitting (same `DensityFitting` workspace as SCF RI-J/JK). Does not
@@ -95,23 +92,19 @@ MP2Result romp2_energy(const internal::IntegralView& ints,
 ///
 /// The fitted amplitudes B_ov(ia,P) = Σ_μν C_μi C_νa B_μν^P are assembled
 /// BLAS-shaped from the frozen `DensityFitting::b_tensor()` output (Coulomb
-/// metric V=(P|Q), Cholesky-whitened W=L⁻¹ ⇒ V⁻¹), then the (ia|jb) table is
-/// formed with a single dgemm (ia|jb) = Σ_P B_ov(ia,P) B_ov(jb,P). Gaussian
+/// metric V=(P|Q), Cholesky-whitened W=L⁻¹ ⇒ V⁻¹), then contracted one
+/// occupied pair at a time (ia|jb) = Σ_P B_ov(ia,P) B_ov(jb,P). Gaussian
 /// centers are in Bohr; all energies in Hartree.
 /// @param ints     Integral pack (shells + atoms, centers in Bohr).
 /// @param det      Converged closed-shell RHF determinant.
 /// @param e_scf_ha SCF energy [Hartree].
-/// @param aux      Auxiliary basis (def2 universal JKFIT).
+/// @param B        Current SCF fit [Cartesian AO pairs × auxiliary functions].
 /// @param n_frozen Lowest occupied spatial MOs frozen (same convention as
 ///                 `mp2_energy`).
 /// @param os_scale Opposite-spin scale (dimensionless; default 1).
 /// @param ss_scale Same-spin scale (dimensionless; default 1).
 /// @return MP2Result with RI (ia|jb)≈Σ_P B_ia^P B_jb^P [Hartree].
-MP2Result ri_mp2_energy(const internal::IntegralView& ints,
-                        const SlaterDeterminant& det, double e_scf_ha,
-                        AuxBasis aux, int n_frozen = 0, double os_scale = 1.0,
-                        double ss_scale = 1.0);
+MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                        const RealMatrix& B, int n_frozen = 0, double os_scale = 1.0, double ss_scale = 1.0);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

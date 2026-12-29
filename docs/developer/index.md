@@ -45,9 +45,6 @@ way it is, not to assume domain knowledge.
   Python package.
 - **[Releasing the Python package](release.md)** — what goes to PyPI, how
   users build the native extension with pip, and how a tag is published.
-- **[Scientific benchmark framework](scientific-benchmarks.md)** — proposed
-  method-level accuracy/performance suite, hardware-annotated reports,
-  molcrafts-ci integration and evidence-derived roadmap status.
 
 - **[Project contract](project-contract.md)** — architecture, build recipes and conventions.
 
@@ -59,8 +56,8 @@ way it is, not to assume domain knowledge.
 | `cpu`, `src/cpu` | CPU backend — frame, drivers, dynamics, montecarlo, minimize, scf, planewave, gpw, semiempirical, observe |
 | `cuda`, `src/cuda` | CUDA backend — staged components, transfers, async observer bridges |
 | `tests` | **unit tests only** — one function or method each, at millisecond scale |
-| `regressions` | end-to-end cases, one directory per delivered feature, each checked against a cited external or analytic value |
-| `benchmarks` | standing performance harnesses; never registered with ctest |
+| `regressions` | end-to-end checks against physical principles, one file for each principle |
+| `benchmarks` | timing of Atomiverse itself; never registered with ctest |
 | `examples` | the numbered tutorial programs |
 | `docs` | this site |
 
@@ -115,6 +112,11 @@ page needs a visual treatment the theme lacks, the fix goes in the theme, not
 here. Per-product brand colour is the one exception, and it is configuration,
 not markup: `[project.extra.molcrafts].accent` in `zensical.toml`.
 
-The generated C++ API reference is still produced by Doxygen (`doxygen Doxyfile`
-→ `build/doxygen/html`) and is not yet part of this site; `docs/api/index.md` is
-the hand-written map into it.
+The C++ API reference is part of the site: pages under `docs/api/` use
+`::: ATV::<qualified name>` lines (the lists are `<page>-symbols.txt`, included
+with `--8<--`), which the `cpp` mkdocstrings handler of
+`molcrafts-zensical-theme` renders from the header comments (it runs the
+`doxygen` executable internally; there is no Doxyfile). `docs/api/index.md`
+is the hand-written task map into those pages.
+
+- [Unit preparation contract](unit-contract.md)

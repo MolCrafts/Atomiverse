@@ -10,7 +10,10 @@
 /// Build:
 ///   -DATV_BUILD_HF=ON -DATV_BUILD_MINIMIZER=ON -DATV_BUILD_EXAMPLES=ON,
 ///   target `06_geometry_optimization`
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <exception>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/driver/criteria.h"
@@ -20,6 +23,8 @@
 
 using namespace ATV;
 
+namespace
+{
 /// @brief Build aspirin (C9H8O4) frame with approximate 3D coordinates.
 ///
 /// Aspirin = acetylsalicylic acid. 21 atoms: 9 C + 8 H + 4 O.
@@ -27,7 +32,8 @@ using namespace ATV;
 /// the optimizer meaningful work.
 ///
 /// STO-3G basis: 9*5 + 8*1 + 4*5 = 73 basis functions, 94 electrons.
-static cpu::Frame make_aspirin() {
+cpu::Frame make_aspirin()
+{
     // 21 atoms: C(6), H(1), O(8)
     cpu::Frame f(21);
 
@@ -47,9 +53,8 @@ static cpu::Frame make_aspirin() {
 
     // Masses [amu]
     double masses[21] = {
-        12.011, 12.011, 12.011, 12.011, 12.011, 12.011, 12.011,
-        15.999, 15.999, 15.999, 12.011, 15.999, 12.011, 1.008,
-        1.008,  1.008,  1.008,  1.008,  1.008,  1.008,  1.008,
+        12.011, 12.011, 12.011, 12.011, 12.011, 12.011, 12.011, 15.999, 15.999, 15.999, 12.011,
+        15.999, 12.011, 1.008,  1.008,  1.008,  1.008,  1.008,  1.008,  1.008,  1.008,
     };
 
     // Coordinates [Angstrom] — PySCF-validated aspirin geometry
@@ -77,7 +82,8 @@ static cpu::Frame make_aspirin() {
         {-1.4267, -0.2091, -0.6502}, // H21
     };
 
-    for (int i = 0; i < 21; ++i) {
+    for (int i = 0; i < 21; ++i)
+    {
         f.span(ATV::kAtom_atomic_number)[i] = types[i];
         f.span(ATV::kAtom_mass)[i] = masses[i];
         f.span(ATV::kAtom_x)[i] = coords[i][0];
@@ -87,8 +93,11 @@ static cpu::Frame make_aspirin() {
     f.box = ATV::cpu::Box::cubic(100.0);
     return f;
 }
+} // namespace
 
-int main() {
+int main()
+try
+{
     ATV::log_init(ATV::LogConfig{.level = spdlog::level::debug});
     ATV_INFO("=== Atomiverse: Aspirin Geometry Optimization ===");
     ATV_INFO("    Molecule: C9H8O4 (acetylsalicylic acid)");
@@ -102,6 +111,7 @@ int main() {
                       /*tol=*/1e-6, /*max_iter=*/200};
 
     cpu::minimizer::Minimize opt;
+    opt.set_units("metal");
     opt.set_optimizer(cpu::minimizer::LBFGS{
         5,    // memory
         0.01, // alpha0 [Å²/eV] (only the Fixed-mode / step-0 fallback)
@@ -136,27 +146,31 @@ int main() {
     // Report final state
     // Compute final max force
     double max_f = 0;
-    for (int i = 0; i < frame.nlocal(); ++i) {
-        double fx = frame.span(ATV::kAtom_fx)[i],
-               fy = frame.span(ATV::kAtom_fy)[i],
-               fz = frame.span(ATV::kAtom_fz)[i];
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        double fx = frame.span(ATV::kAtom_fx)[i];
+        double fy = frame.span(ATV::kAtom_fy)[i];
+        double fz = frame.span(ATV::kAtom_fz)[i];
         double mag = std::sqrt(fx * fx + fy * fy + fz * fz);
-        if (mag > max_f)
-            max_f = mag;
+        max_f = std::max(mag, max_f);
     }
-    ATV_INFO("[example] final state energy_eV={:.6f} max_force_eVA={:.6f}",
-             frame.meta.get(ATV::kEnergy), max_f);
+    ATV_INFO("[example] final state energy_eV={:.6f} max_force_eVA={:.6f}", frame.meta.get(ATV::kEnergy), max_f);
 
     // Print final coordinates
     ATV_INFO("[example] final coordinates [Angstrom]");
     const char* symbols[] = {"", "H", "He", "Li", "Be", "B", "C", "N", "O"};
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         int Z = static_cast<int>(frame.span(ATV::kAtom_atomic_number)[i]);
-        ATV_INFO("  {:>2s} {:12.6f} {:12.6f} {:12.6f}", symbols[Z],
-                 frame.span(ATV::kAtom_x)[i], frame.span(ATV::kAtom_y)[i],
-                 frame.span(ATV::kAtom_z)[i]);
+        ATV_INFO("  {:>2s} {:12.6f} {:12.6f} {:12.6f}", symbols[Z], frame.span(ATV::kAtom_x)[i],
+                 frame.span(ATV::kAtom_y)[i], frame.span(ATV::kAtom_z)[i]);
     }
 
     ATV_INFO("[example] done");
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

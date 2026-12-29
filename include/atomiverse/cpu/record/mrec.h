@@ -24,14 +24,15 @@
 #include <memory>
 #include <string>
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame; // fwd -- CUDA-safe
 
 /// @brief Buffer accounting of an asynchronous producer (the CUDA
 ///        `MrecRecorder`), written into the store's `status` section.
-struct MrecBufferStatus {
+struct MrecBufferStatus
+{
     std::uint64_t budget_bytes = 0;     ///< Buffer budget [bytes].
     std::uint64_t frame_bytes = 0;      ///< One frame in the buffer [bytes].
     std::uint64_t peak_bytes = 0;       ///< Peak occupancy [bytes].
@@ -70,7 +71,8 @@ struct MrecBufferStatus {
 /// molcxx has no door for a record's `status` yet, so this one group is
 /// written here, in the spec's reference binding (a Zarr v3 group whose
 /// attributes are the document); molpy `MrecFile::status` reads it back.
-class MrecWriter {
+class MrecWriter
+{
   public:
     /// @brief Construct; nothing touches the filesystem until `append`.
     /// @param path        Output store path. Must end in `.mrec` — molpy
@@ -101,10 +103,11 @@ class MrecWriter {
     MrecWriter& operator=(MrecWriter&&) = delete;
 
     /// @brief Buffer one frame.
-    /// @param frame    Host-resident frame; owned rows `[0, nlocal)` are
-    ///                 written [Angstrom, Angstrom/fs, eV/Angstrom, e].
+    /// @param frame Host-resident frame; owned rows `[0, nlocal)` are written
+    ///                 in the run's units, unconverted (real: Å, Å/fs,
+    ///                 kcal/mol/Å, e; metal: Å, Å/ps, eV/Å, e).
     /// @param step     Frame's step index; must exceed the previous one.
-    /// @param time     Frame's time [fs]; read only when `has_time`.
+    /// @param time     Frame's time [style time]; read only when `has_time`.
     /// @param has_time Whether this run carries a time axis (fixed by the
     ///                 first append).
     /// @throws std::logic_error   after `close()`.
@@ -112,8 +115,7 @@ class MrecWriter {
     ///         (non-increasing step, a block / column / meta key outside the
     ///         pinned schema, a dtype change) or the store cannot be written.
     ///         A failed append marks the run failed (`failure()`).
-    void append(const Frame& frame, std::int64_t step, double time,
-                bool has_time);
+    void append(const Frame& frame, std::int64_t step, double time, bool has_time);
 
     /// @brief Commit every buffered frame (the checkpoint). No-op before the
     ///        first append and after `close()`.
@@ -131,10 +133,10 @@ class MrecWriter {
 
     /// @brief Frames committed to the store so far [count]. Live count while
     ///        open; after a successful `close()` equals `appended()`.
-    std::uint64_t committed() const;
+    [[nodiscard]] std::uint64_t committed() const;
 
     /// @brief Frames handed to `append` so far [count].
-    std::uint64_t appended() const noexcept { return appended_; }
+    [[nodiscard]] std::uint64_t appended() const noexcept { return appended_; }
 
     /// @brief Mark the run failed: `close()` records `state = "failed"` with
     ///        @p message as the error. The first failure wins.
@@ -142,27 +144,27 @@ class MrecWriter {
     void set_failed(std::string message);
 
     /// @brief The recorded failure; empty while the run has not failed.
-    const std::string& failure() const noexcept { return failure_; }
+    [[nodiscard]] const std::string& failure() const noexcept { return failure_; }
 
     /// @brief Record the producer's buffer accounting; `close()` writes it
     ///        into the `status` section. The latest value wins.
-    void set_buffer_status(const MrecBufferStatus& s) noexcept {
+    void set_buffer_status(const MrecBufferStatus& s) noexcept
+    {
         buffer_ = s;
         has_buffer_ = true;
     }
 
     /// @brief Whether `close()` has run.
-    bool closed() const noexcept { return closed_; }
+    [[nodiscard]] bool closed() const noexcept { return closed_; }
 
     /// @brief Output store path.
-    const std::string& path() const noexcept { return path_; }
+    [[nodiscard]] const std::string& path() const noexcept { return path_; }
 
   private:
     struct Impl;
 
     /// @brief The append itself; `append` records a failure and counts.
-    void append_(const Frame& frame, std::int64_t step, double time,
-                 bool has_time);
+    void append_(const Frame& frame, std::int64_t step, double time, bool has_time);
 
     std::string path_;
     std::uint64_t flush_every_;
@@ -176,5 +178,4 @@ class MrecWriter {
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

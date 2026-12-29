@@ -1,83 +1,116 @@
 /// @file cpu/scf/dftd3.cpp
-/// @brief Molecular D3BJ — Frame (Å) → PBE-D3(BJ) energy [Hartree] and forces
-///        [Hartree/Bohr].
-///
-/// Both entry points funnel through ONE call to `gpw::dftd3_pbe_bj` with the
-/// same members, so the energy this class reports and the force it reports are
-/// two fields of one evaluation of one functional. That is the invariant the
-/// mean-field gradient depends on: `e_total_ += e_disp_` and the dispersion
-/// gradient leg must never be able to describe different surfaces. The D3 math
-/// itself (C6 interpolation, BJ damping, the dCN chain) lives once, in
-/// `cpu/gpw/internal/dftd3.cpp`; there is no molecular copy of it.
-
+/// @brief Frame-native D3(BJ) Potential over the shared molecular/GPW engine.
 #include "atomiverse/cpu/scf/dftd3.h"
-
-#include <array>
-#include <cstddef>
-#include <stdexcept>
-#include <string>
-#include <vector>
-
+#include "atomiverse/core/dispersion/internal/d3_zero.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/gpw/internal/dftd3_params.h"
+#include <stdexcept>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
+struct D3BJ::Impl
+{
+    gpw::D3MolecularWorkspace workspace;
+    D3BJResult result;
+    dispersion::internal::D3Units mounted{};
+};
+D3BJ::D3BJ(double s6, double s8, double a1, double a2, double cn_cutoff, double pair_cutoff)
+    : impl_(std::make_unique<Impl>()), s6_(s6), s8_(s8), a1_(a1), a2_(a2), cn_cutoff_(cn_cutoff),
+      pair_cutoff_(pair_cutoff)
+{
+    dispersion::internal::validate_d3_bj(s6, s8, a1, a2, cn_cutoff, pair_cutoff);
+    (void)gpw::d3_molecular_reference(); // immutable tables initialized outside launch
+}
+D3BJ::~D3BJ() = default;
+D3BJ::D3BJ(D3BJ&&) noexcept = default;
 
-namespace {
-
-/// @brief Frame (Å, Z) → the isolated PBE-D3(BJ) evaluation [a.u.].
-///
-/// Shared by `D3BJ::energy` and `D3BJ::forces` so neither can drift into a
-/// different geometry marshalling, element check, or parameter set.
-/// @param frame System geometry (Å, Z).
-/// @param s6,s8,a1,a2 BJ scales (a2 [Bohr]).
-/// @param rcut_bohr Pair cutoff [Bohr].
-/// @return Energy [Hartree] + forces [Hartree/Bohr]; empty for an empty frame.
-gpw::D3Result evaluate_d3bj(const Frame& frame, double s6, double s8, double a1,
-                            double a2, double rcut_bohr) {
-    const int n = static_cast<int>(frame.nlocal());
-    gpw::D3Result empty;
-    if (n <= 0)
-        return empty;
-
-    const auto type = frame.span(kAtom_atomic_number);
-    const auto x = frame.span(kAtom_x);
-    const auto y = frame.span(kAtom_y);
-    const auto z = frame.span(kAtom_z);
-
-    std::vector<int> Z(static_cast<std::size_t>(n));
-    std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(n));
-    const double a2b = units::kAngstromInBohr;
-    for (int i = 0; i < n; ++i) {
-        const int zi = static_cast<int>(type[i]);
-        if (!gpw::D3Params::supports_element(zi))
-            throw std::runtime_error(
-                "D3BJ: element Z=" + std::to_string(zi)
-                + " is not in the in-tree D3 table (no fallback)");
-        Z[static_cast<std::size_t>(i)] = zi;
-        pos[static_cast<std::size_t>(i)] = {x[i] * a2b, y[i] * a2b, z[i] * a2b};
+void D3BJ::prepare_(const Frame& frame)
+{
+    impl_->workspace.resize(frame.nlocal());
+    impl_->result.forces.resize(frame.nlocal());
+    // Schema validation is a setup boundary; launch only resolves existing spans.
+    if (frame.nlocal())
+    {
+        (void)frame.span(kAtom_atomic_number);
+        (void)frame.span(kAtom_x);
+        (void)frame.span(kAtom_y);
+        (void)frame.span(kAtom_z);
     }
-
-    const double cell[3] = {0.0, 0.0, 0.0};
-    const gpw::D3Params params{};
-    return gpw::dftd3_pbe_bj(Z, pos, cell, /*periodic=*/false, params,
-                             rcut_bohr, s6, s8, a1, a2);
 }
-
-} // namespace
-
-double D3BJ::energy(const Frame& frame) const {
-    return evaluate_d3bj(frame, s6, s8, a1, a2, rcut_bohr).energy;
+void D3BJ::evaluate_(const Frame& frame, double to_bohr)
+{
+    auto& ws = impl_->workspace;
+    if (ws.z.size() != static_cast<std::size_t>(frame.nlocal()))
+        throw std::runtime_error("D3BJ: population changed; rebuild the mounted Potential");
+    if (frame.nlocal())
+    {
+        const auto z = frame.span(kAtom_atomic_number);
+        const auto x = frame.span(kAtom_x);
+        const auto y = frame.span(kAtom_y);
+        const auto zz = frame.span(kAtom_z);
+        for (std::size_t i = 0; i < ws.z.size(); ++i)
+        {
+            ws.z[i] = z[i]; // Elemental Z, never the ECP effective nuclear charge.
+            ws.pos[i] = {x[i] * to_bohr, y[i] * to_bohr, zz[i] * to_bohr};
+        }
+    }
+    ws.evaluate(gpw::d3_molecular_reference(), s6_, s8_, a1_, a2_, cn_cutoff_, pair_cutoff_, impl_->result.energy,
+                impl_->result.forces);
 }
-
-std::vector<std::array<double, 3>> D3BJ::forces(const Frame& frame) const {
-    return evaluate_d3bj(frame, s6, s8, a1, a2, rcut_bohr).forces;
+void D3BJ::publish_(Frame& frame, bool force, bool accumulate) const
+{
+    const auto& result = impl_->result;
+    if (accumulate)
+    {
+        frame.meta.get(kEnergy) += result.energy * impl_->mounted.from_hartree;
+    }
+    else
+    {
+        frame.meta.set(kEnergy, result.energy * units::kHartreeInEv);
+    }
+    if (!force || !frame.nlocal())
+        return;
+    const auto fx = frame.span(kAtom_fx);
+    const auto fy = frame.span(kAtom_fy);
+    const auto fz = frame.span(kAtom_fz);
+    const double scale = accumulate ? impl_->mounted.from_atomic_force : units::kHartreePerBohrInEvPerAngstrom;
+    for (std::size_t i = 0; i < result.forces.size(); ++i)
+    {
+        fx[i] = (accumulate ? fx[i] : 0.0) + result.forces[i][0] * scale;
+        fy[i] = (accumulate ? fy[i] : 0.0) + result.forces[i][1] * scale;
+        fz[i] = (accumulate ? fz[i] : 0.0) + result.forces[i][2] * scale;
+    }
 }
-
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+const D3BJResult& D3BJ::calc_energy(const Frame& frame)
+{
+    prepare_(frame);
+    evaluate_(frame, units::kAngstromInBohr);
+    return impl_->result;
+}
+const D3BJResult& D3BJ::calc_energy(Frame& frame)
+{
+    calc_energy(static_cast<const Frame&>(frame));
+    publish_(frame, false, false);
+    return impl_->result;
+}
+const D3BJResult& D3BJ::calc_forces(Frame& frame)
+{
+    calc_energy(static_cast<const Frame&>(frame));
+    publish_(frame, true, false);
+    return impl_->result;
+}
+void D3BJ::build(const BuildContext& ctx)
+{
+    impl_->mounted.prepare(ctx.runtime.units.physical());
+    prepare_(ctx.frame);
+}
+void D3BJ::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) { build(ctx); }
+void D3BJ::launch(const LaunchContext& ctx)
+{
+    const cpu::internal::OpenPositions open(ctx.frame);
+    evaluate_(ctx.frame, impl_->mounted.to_bohr);
+    publish_(ctx.frame, ctx.forces_requested && ctx.runtime.exec.forces_requested, true);
+}
+} // namespace ATV::cpu::scf

@@ -15,10 +15,8 @@
 #include <array>
 #include <vector>
 
-namespace ATV {
-namespace cuda {
-namespace pw {
-namespace internal {
+namespace ATV::cuda::pw::internal
+{
 
 /// @brief Local Hellmann–Feynman forces on device: ρ(G) × v(G) × phase.
 ///
@@ -27,12 +25,9 @@ namespace internal {
 /// `d_vg` is [species][G]; `d_atom_species` maps atoms to its rows.
 /// @param stream CUDA stream for the launch (pass `DeviceDensity::stream()`
 ///               so force kernels share the SCF stream).
-void accumulate_local_forces_device(const cufftDoubleComplex* d_rho_G,
-                                    const double* d_gx, const double* d_gy,
-                                    const double* d_gz, const double* d_vg,
-                                    const double* d_pos,
-                                    const int* d_atom_species, int ng,
-                                    int n_atoms, double omega, double* d_forces,
+void accumulate_local_forces_device(const cufftDoubleComplex* d_rho_G, const double* d_gx, const double* d_gy,
+                                    const double* d_gz, const double* d_vg, const double* d_pos,
+                                    const int* d_atom_species, int ng, int n_atoms, double omega, double* d_forces,
                                     cudaStream_t stream = nullptr);
 
 /// @brief Analytic forces after a completed device SCF [eV/Å].
@@ -52,6 +47,8 @@ void accumulate_local_forces_device(const cufftDoubleComplex* d_rho_G,
 /// @param density_modes Reciprocal modes for the accepted density.
 /// @param k_weights     Weights in the device solver's k-point order.
 /// @param eigenvalues   Scratch output for band solves.
+/// @param band_tolerance Band residual norm threshold [Ha] for the final
+///        band refresh (`cpu::pw::internal::band_residual_target(tol)`).
 /// @param n_alpha   Occupied ↑ bands (−1 = restricted).
 /// @param n_beta    Occupied ↓ bands (spin path only).
 /// @param use_smear Restricted metallic-smear fractional NL path.
@@ -60,17 +57,10 @@ void accumulate_local_forces_device(const cufftDoubleComplex* d_rho_G,
 ///        directly after unit conversion, returning no host vector. Only the
 ///        existing classical host Ewald contribution is uploaded in this mode.
 std::vector<std::array<double, 3>> pw_forces_analytic_impl(
-    const cpu::Frame& frame, DeviceDensity& den, DeviceBandSolver& solver,
-    const cpu::pw::internal::PWIons& ions,
-    const cpu::pw::internal::GVectorList& density_modes,
-    std::span<const AccReal> k_weights, xt::xarray<AccReal>& eigenvalues,
-    int n_alpha = -1, int n_beta = -1, bool use_smear = false, int n_elec = 0,
-    ATV::electronic::Smearing smear_kind =
-        ATV::electronic::Smearing::fermi_dirac,
-    double degauss_ha = 0.0, int mp_order = 1,
-    cuda::Frame* accumulate_into = nullptr);
+    const cpu::Frame& frame, DeviceDensity& den, DeviceBandSolver& solver, const cpu::pw::internal::PWIons& ions,
+    const cpu::pw::internal::GVectorList& density_modes, std::span<const AccReal> k_weights,
+    xt::xarray<AccReal>& eigenvalues, double band_tolerance, int n_alpha = -1, int n_beta = -1, bool use_smear = false,
+    int n_elec = 0, ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac,
+    double degauss_ha = 0.0, int mp_order = 1, cuda::Frame* accumulate_into = nullptr);
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

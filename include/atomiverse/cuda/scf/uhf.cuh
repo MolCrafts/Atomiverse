@@ -10,18 +10,12 @@
 /// Anything else throws and names the missing kernel (`launch_eri_sp` /
 /// `launch_uhf_forces_sp`). There is no host-ERI fill.
 ///
-/// PySCF sources read for this type: `scf/uhf.py` (`make_rdm1`, `get_veff`,
-/// `energy_elec`, `get_fock`, `get_occ`, `init_guess_by_minao`), `scf/hf.py`
-/// (`init_guess_by_minao`, `kernel`), `grad/uhf.py` (`grad_elec`, `get_veff`,
-/// `make_rdm1e`). The device loop starts from the spin-averaged MINAO density
-/// (open-shell `_break_dm_spin_symm` is a no-op). Overlap projection of that
-/// guess uses device overlap integrals and a device Cholesky solve. Only
-/// geometry-independent element constants are uploaded at setup. An element
-/// without a MINAO table keeps the core-Hamiltonian start.
-/// `scf/dhf.py`, `pbc/scf/khf.py`, `x2c/sfx2c1e_grad.py`, `df/df_jk.py`, and
-/// `hessian/rhf.py` are different products and are not members.
+/// The device loop starts from the spin-averaged MINAO density. Overlap
+/// projection of that guess uses device overlap integrals and a device Cholesky
+/// solve. Only geometry-independent element constants are uploaded at setup. An
+/// element without a MINAO table keeps the core-Hamiltonian start.
 ///
-/// ΔSCF / MOM stays on `cpu::scf::UHF::delta_scf`. `Hessian<UHF>`,
+/// ΔSCF uses a promoted alpha determinant and independent spin selectors. `Hessian<UHF>`,
 /// `SfTDA<UHF>`, and `CCSD<UHF>` are not members.
 ///
 /// Units: `kEnergy` [eV]; forces `kAtom_f*` [eV/Å]; `energy()` [Hartree].
@@ -29,11 +23,12 @@
 /// @code{.cpp}
 ///   cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
 ///                      /*n_beta=*/0, /*charge=*/1};
-///   uhf.run(frame);
-///   uhf.forces(frame);
+///   uhf.calc_energy(frame);
+///   uhf.calc_forces(frame);
 /// @endcode
 #pragma once
 
+#include <array>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -43,41 +38,68 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/delta_scf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/cpu/scf/scf_enums.h"
+#include "atomiverse/cpu/scf/slater_determinant.h"
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
+namespace ATV::cpu::scf
+{
+struct SCFInitialGuess;
+}
+
+namespace ATV::cuda::scf
+{
 
 struct UhfLoopState;
+template <class Method>
+class CCSD;
+namespace internal
+{
+class UhfScfCycle;
+}
+template <class Method>
+class TDA;
+class MP2;
 
 /// @brief Unrestricted Hartree–Fock on the CUDA backend.
-class UHF : public cuda::Driver<ATV::scf::Phase>,
-            public cuda::DriverNode,
-            public cuda::HF {
+class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, public cuda::HF
+{
   public:
-    /// @brief Basis set (set at construction only).
-    const cpu::scf::BasisSet basis;
+    bool uses_electronic_frame() const override { return true; }
+    /// @brief Basis set.
+    [[nodiscard]] cpu::scf::BasisSet basis() const { return basis_; }
     /// @brief Alpha electrons (occupation 1 on the lowest α eigenvectors).
-    const int n_alpha;
+    [[nodiscard]] int n_alpha() const { return n_alpha_; }
     /// @brief Beta electrons (occupation 1 on the lowest β eigenvectors).
-    const int n_beta;
+    [[nodiscard]] int n_beta() const { return n_beta_; }
     /// @brief Molecular charge [e]. `n_alpha + n_beta` must equal ΣZ − charge.
-    const int charge;
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief Density residual Frobenius tolerance [dimensionless].
-    const double tol;
+    [[nodiscard]] double tol() const { return tol_; }
     /// @brief Maximum SCF iterations [dimensionless].
-    const int max_iter;
+    [[nodiscard]] int max_iter() const { return max_iter_; }
     /// @brief Virtual-orbital level shift λ [Hartree], both spins (0 = off).
-    const double level_shift;
+    [[nodiscard]] double level_shift() const { return level_shift_; }
 
-    /// @brief Nested Evaluate may assemble forces after SCF. Mutable only
-    ///        for `with_gradient`. Standalone `forces()` always computes them.
-    bool compute_force = true;
+    /// @brief Assemble nuclear forces when a loop calls the method (default true).
+    ///        `calc_forces()` always computes them.
+    void set_compute_force(bool enabled) { compute_force_ = enabled; }
+    /// @brief Whether a loop gets forces.
+    [[nodiscard]] bool compute_force() const { return compute_force_; }
+
+    /// @brief Request normalized Löwdin populations on standalone runs.
+    /// @param enabled Enable analysis after convergence.
+    void set_lowdin(bool enabled = true);
+
+    /// @brief Retain the latest successful standalone Löwdin analysis.
+    /// @return Immutable snapshot, valid across reruns and method destruction.
+    std::shared_ptr<const LowdinOutputs> result_handle() const;
 
     /// @brief Construct UHF parameters.
     /// @param basis_in Basis set. Device path accepts STO-3G only.
@@ -88,53 +110,57 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param max_iter_in Max SCF iterations.
     /// @param level_shift_in Virtual shift [Hartree], applied per spin.
     /// @param compute_force_in Nested force assembly default.
-    explicit UHF(cpu::scf::BasisSet basis_in, int n_alpha_in, int n_beta_in,
-                 int charge_in = 0, double tol_in = 1e-9, int max_iter_in = 100,
-                 double level_shift_in = 0.0, bool compute_force_in = true);
+    explicit UHF(cpu::scf::BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in = 0, double tol_in = 1e-9,
+                 int max_iter_in = 100, double level_shift_in = 0.0, bool compute_force_in = true);
 
     ~UHF() override;
-    UHF(UHF&&) noexcept;
+    /// @brief Release the standalone reference and its stream.
+    void shutdown() override;
+    UHF(UHF&& /*other*/) noexcept;
     UHF& operator=(UHF&&) = delete;
     UHF(const UHF&) = delete;
     UHF& operator=(const UHF&) = delete;
 
-    /// @brief Enable or disable nested force assembly.
-    UHF& with_gradient(bool enabled) & noexcept {
-        compute_force = enabled;
-        return *this;
-    }
-    /// @brief Enable or disable nested force assembly (rvalue).
-    UHF&& with_gradient(bool enabled) && noexcept {
-        compute_force = enabled;
-        return std::move(*this);
-    }
-
     bool provides_energy() const override { return true; }
-    bool provides_force() const override { return compute_force; }
-    int default_budget() const override { return max_iter; }
+    bool provides_force() const override { return compute_force_; }
+    int default_budget() const override { return max_iter_; }
 
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
     /// @brief One-shot SCF. Writes `kEnergy` [eV].
     /// @param frame Geometry [Å, Z].
-    void run(cpu::Frame& frame);
+    void calc_energy(cpu::Frame& frame);
+
+    /// @brief Promote an alpha electron and solve both UHF states.
+    /// @param frame Geometry [Å, Z]. Receives the excited energy in run units.
+    /// @param from Occupied alpha MO index (zero based).
+    /// @param to Virtual alpha MO index (zero based).
+    /// @param style Frozen (IMOM) or updated (MOM) reference.
+    /// @return Ground and excited totals [Ha], vertical gap [eV] and convergence.
+    cpu::scf::DeltaScfResult delta_scf(cpu::Frame& frame, int from, int to,
+                                       cpu::scf::MomStyle style = cpu::scf::MomStyle::IMOM);
+
+    /// @brief Read the last successful ΔSCF solution.
+    /// @return Excited determinant with occupations in original MO order.
+    const cpu::scf::SlaterDeterminant& determinant() const;
 
     /// @brief SCF plus analytic nuclear forces.
     /// @param frame Geometry [Å, Z]. Forces [eV/Å] and energy [eV] written.
     /// @return Forces [eV/Å] and energy [eV].
-    cpu::scf::GradientResult forces(cpu::Frame& frame);
+    cpu::scf::GradientResult calc_forces(cpu::Frame& frame);
 
     /// @brief Total energy of the last successful standalone solve [Hartree].
     /// @throws std::logic_error Before standalone success, after failure, or
     /// after a nested solve; nested results reside on the parent's Frame.
-    double energy() const {
+    double energy() const
+    {
         if (!energy_available_)
-            throw std::logic_error(
-                "cuda::scf::UHF::energy: no successful standalone result; "
-                "nested energy is on the parent Frame");
+        {
+            throw std::logic_error("cuda::scf::UHF::energy: no successful standalone result; "
+                                   "nested energy is on the parent Frame");
+        }
         return energy_ha_;
     }
     /// @brief SCF iterations of the most recent solve.
@@ -148,16 +174,39 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    template <class>
+    friend class NPA;
+    using Populations = std::vector<std::array<double, 2>>;
+    void run_(cpu::Frame& frame, Populations* populations);
+    friend class CCSD<UHF>;
+    void ground_state_(cpu::Frame& /*frame*/, CCSD<UHF>& /*correlation*/);
+    friend class TDA<UHF>;
+    const internal::UhfScfCycle& reference_(void*& stream) const;
+    friend class MP2;
+    void solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* guess,
+                Populations* populations = nullptr);
     void cache_host_types(const cpu::Frame& frame);
     void wire_stages_();
-    int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                    bool host_current = false);
+    int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool host_current = false, MP2* mp2 = nullptr,
+                    const cpu::scf::SCFInitialGuess* guess = nullptr, Populations* populations = nullptr);
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
-    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
+    /// @brief Allocate the private workspace for the nuclei in `host_Z_`.
+    void assemble_(cuda::Context& ctx, cuda::Frame& frame);
+    /// @brief Setup of a nested method: read Z, then `assemble_`.
+    void mount_(cuda::Context& ctx, cuda::Frame& frame);
     void release_engine_();
+    void release_reference_();
     void assemble_forces_(cuda::Context& ctx, cuda::Frame& frame);
     void pull_energy_(cuda::Context& ctx, cuda::Frame& frame);
 
+    cpu::scf::BasisSet basis_;
+    int n_alpha_;
+    int n_beta_;
+    int charge_;
+    double tol_;
+    int max_iter_;
+    double level_shift_;
+    bool compute_force_;
     std::unique_ptr<UhfLoopState> loop_;
     double energy_ha_ = 0.0;
     bool energy_available_ = false;
@@ -167,6 +216,4 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     std::vector<int> host_Z_;
 };
 
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf

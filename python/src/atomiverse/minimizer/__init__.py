@@ -1,4 +1,4 @@
-"""CPU geometry minimization — categorical setters matching C++.
+"""Geometry minimization — categorical setters matching C++.
 
 Mirrors ``cpu::minimizer::Minimize`` (headers under ``cpu/minimize/``)::
 
@@ -18,27 +18,40 @@ steps chosen to lower the energy.
 
 Choosing an optimizer
 ---------------------
-The slot is singular — the seven components below are alternatives, never a
-stack. Three work at fixed cell:
+Choose one optimizer. For a fixed cell use one of the following.
+
+``SteepestDescent(alpha, device="cpu", max_step=None)``
+    Take a mass-weighted step without a line search. ForceConverged uses
+    mobile forces and energy change. Displacement checks are unavailable.
+
+``InternalCoordinates(inverse_curvature=0.01, max_step=0.2)``
+    Fixed-cell descent using bonds, angles and proper torsions.
+    Supply an int32 atoms.fixed column to hold selected sites stationary.
 
 ``LBFGS(memory, alpha0, max_ls)``
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
     surface from the last ``memory`` steps and backtracks along the resulting
-    direction. The usual first choice; fastest near a minimum.
-``CG(alpha0)``
-    Polak-Ribière⁺ conjugate gradient: steepest descent plus a weighted memory
-    of the previous direction. Lower memory, and the better choice when
-    L-BFGS keeps discarding its curvature history.
+    direction. CPU uses strong Wolfe with a steepest-descent retry on failure.
+    CUDA uses Armijo backtracking and raises RuntimeError on exhaustion.
+``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
+    Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
+    CPU or CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
+    advance by ``alpha0`` times the search direction without a line search
+    or displacement cap. Each run starts along the force.
 ``FIRE(dt0, dt_max, …)``
     Damped dynamics with no line search — a fictitious unit-mass trajectory
-    whose velocity is steered towards the force. Cheap per step and robust far
-    from the minimum. Its defaults are ASE's and assume forces of order
-    1 eV/Å; on a soft system (an argon Lennard-Jones dimer sits at ~10⁻²
-    eV/Å) grow the pseudo-time scale — ``FIRE(dt0=1.0, dt_max=20.0)``, the
-    retune ``regressions/minimizer/geometry`` uses.
+    whose velocity is steered towards the force. Each run starts at rest.
+    The per-atom drift cap preserves inertia and the physical velocities
+    on the frame stay unchanged. Cheap per step and robust far
+    from the minimum. Its defaults assume forces of order 1 in
+    the run's force unit (they were tuned for eV/Å; in ``units real`` the
+    same physical force is 23× larger in kcal/mol/Å, and ``max_step`` caps
+    the move); on a soft system (an argon Lennard-Jones dimer sits at ~10⁻²
+    eV/Å) grow the pseudo-time scale — for example ``FIRE(dt0=1.0, dt_max=20.0)``.
 
-Note ``alpha0`` means a step size in Å²/eV for ``LBFGS`` and ``CG``, but a
-dimensionless velocity-mixing fraction for ``FIRE``.
+Note ``alpha0`` means a step size in length²/energy (Å²/eV in metal,
+Å²·mol/kcal in real) for ``LBFGS`` and ``CG``, but a dimensionless
+velocity-mixing fraction for ``FIRE``.
 
 The other four move the periodic **box**: ``IsotropicCellRelax`` (one scale
 factor, volume only), ``AnisotropicCellRelax`` (three box edges independently,
@@ -51,8 +64,8 @@ Criteria: the optimizer never judges itself
 Termination is a separate object, and that separation is what makes the
 optimizers interchangeable: an optimizer publishes force / displacement /
 energy metrics and a *criterion* judges them. ``ForceConverged`` is the
-fixed-cell policy (and the build-time default; all five of its tolerances must
-hold at once). A variable-cell run judges ``PressureConverged`` (isotropic
+fixed-cell policy (and the build-time default; all available metrics must
+meet their tolerances together). A variable-cell run judges ``PressureConverged`` (isotropic
 mean) or ``StressConverged`` (per axis, maskable) instead, because a cell
 relaxer moves the box and can sit at zero force while far from the target
 pressure. The slot is plural and verdicts compose by severity, so a joint
@@ -63,40 +76,40 @@ What a variable-cell run needs (the honest gates)
 A relaxer follows the virial — the configurational stress an evaluator
 accumulates while it computes forces, carried on the frame as the ``stress``
 entry in Voigt order (xx, yy, zz, xy, xz, yz) and **extensive**, i.e. a
-whole-cell energy in eV rather than a stress. Both criteria divide it by the
-cell volume, so targets and tolerances are pressures in eV/Å³
-(1 bar ≈ 6.2415×10⁻⁷ eV/Å³, positive = compressive).
+whole-cell energy rather than a stress. Both criteria divide it by the
+cell volume and multiply by the style's ``nktv2p``, so targets and tolerances are
+pressures in the run's pressure unit (``real`` atm, ``metal`` bar,
+positive = compressive). Left at ``None``, ``bulk_mod``, ``ptol`` and
+``stol`` are 1, 1e-5 and 1e-4 eV/Å³ expressed in the run's style.
 
-Three things follow, none of which the API can check for you:
+Three details matter when configuring a run:
 
 * **The force source must write that virial.** The classical evaluators
-  (``PairLJCut``, ``PairCoulCut``, ``CoulLong`` + ``KSpacePME``, the bonded
+  (``potentials.pair.LJCut``, ``potentials.pair.CoulCut``, ``CoulLong`` + ``KSpacePME``, the bonded
   styles) do, by default. ``AM1`` writes none — it is a molecular
   method with no cell — so it cannot drive a cell step. A mounted ``PW``
   computes its analytic virial whenever the plan reads stress (a cell relaxer
   or a stress/pressure criterion). With a zero virial the cell simply never
   moves, and a ``PressureConverged(P_target=0)`` reports success on the
   untouched cell.
-* **The first iteration is a free one.** A step is computed from the stress
-  the *previous* iteration's force evaluation left behind, and iteration 0 has
-  no such evaluation — it reads whatever the frame arrived with, which is zero
-  on a freshly built one. At the default ``P_target=0`` that makes its scale
-  factor exactly 1, so the cell starts moving on iteration 1.
-* **Match the criterion to the algorithm.** A relaxer publishes its pressure
-  residual into the metric slot ``ForceConverged`` reads as a force, so that
-  pairing does not fail loudly — it silently compares eV/Å³ against a
-  tolerance meant for eV/Å.
+* **The first iteration uses the initial virial.** Minimize evaluates the
+  starting geometry before any step, even with an iteration budget of zero.
+  Each subsequent update uses the virial of the last evaluated geometry.
+* **Match the criterion to the algorithm.** Force and displacement metrics
+  measure actual atomic forces and motion. A pressure or stress criterion
+  reads the virial separately. For joint relaxation both criteria must be
+  satisfied when both are installed.
 
 Evaluators, and running under the MPI launcher
 ----------------------------------------------
-Every force source the MD facade accepts is accepted here — both read one
+On CPU, every force source the MD facade accepts is accepted here — both read one
 dispatch table (``atomiverse._dispatch``), exposed on each as
 ``_EVALUATOR_DISPATCH``. One exception applies only when this interpreter is
 hosted by the multi-rank MPI launcher: the configuration is re-sent to the
 worker ranks as a task payload each run, and that payload carries
-``PairLJCut``, the ``NeighborList`` and the seven optimizers only. A run
-configured with any other force source raises ``RuntimeError`` naming what it
-cannot carry, rather than optimizing with a term silently missing.
+``potentials.pair.LJCut``, the ``NeighborList`` and the cell relaxers, LBFGS, FIRE and default CG.
+Steepest descent, fixed Fletcher–Reeves and unsupported evaluators
+raise ``RuntimeError`` naming the components.
 
 Configuration is one-shot: the execution plan is compiled exactly once, so
 after the first completed :meth:`Minimize.run` every setter and
@@ -106,14 +119,12 @@ re-optimizes from the frame's current state.
 
 from __future__ import annotations
 
-from atomiverse._binding import _cpp, require_domain, backend_type
+from atomiverse._binding import _cpp, backend_type, require_domain
 from atomiverse._units import resolve as _resolve_units
 
 require_domain(__name__, "minimize")
-from atomiverse._dispatch import (
-    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,
-    bind_evaluator as _bind_evaluator,
-)
+from atomiverse._dispatch import EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH  # noqa: F401  (tests compare the facades)
+from atomiverse._dispatch import bind_evaluator as _bind_evaluator
 
 _PHASE_MAP: dict[str, object] = {
     "search_direction": _cpp.MinimizePhase.search_direction,
@@ -127,6 +138,8 @@ _PHASE_MAP: dict[str, object] = {
 # `cpu/minimize/`, which `ATV_BUILD_MINIMIZER` (ON by default) compiles as a
 # unit — there is no per-optimizer build flag to probe for.
 _OPTIMIZER_TYPES: tuple[type, ...] = (
+    _cpp._CpuSteepestDescent,
+    _cpp.InternalCoordinates,
     _cpp.LBFGS,
     _cpp.CG,
     _cpp.FIRE,
@@ -136,6 +149,9 @@ _OPTIMIZER_TYPES: tuple[type, ...] = (
     _cpp.JointIsotropicRelax,
 )
 
+if hasattr(_cpp, "EigenvectorFollowing"):
+    _OPTIMIZER_TYPES += (_cpp.EigenvectorFollowing,)
+
 # Criterion types accepted by add_criterion, likewise unconditional
 # (`cpu/driver/criteria.h` is part of the driver, not of a method domain).
 _CRITERION_TYPES: tuple[type, ...] = (
@@ -143,6 +159,9 @@ _CRITERION_TYPES: tuple[type, ...] = (
     _cpp.PressureConverged,
     _cpp.StressConverged,
 )
+
+if hasattr(_cpp, "SaddleConverged"):
+    _CRITERION_TYPES += (_cpp.SaddleConverged,)
 
 _PHASE_DISPATCH: dict[type, str] = {
     _cpp.PairLJCut: "add_pair_lj_cut",
@@ -160,10 +179,7 @@ class PhaseBuilder:
         method_name = _PHASE_DISPATCH.get(type(component))
         if method_name is None:
             supported = ", ".join(t.__name__ for t in _PHASE_DISPATCH)
-            raise TypeError(
-                f"Cannot add {type(component).__name__} to a minimizer phase. "
-                f"Supported: {supported}"
-            )
+            raise TypeError(f"Cannot add {type(component).__name__} to a minimizer phase. Supported: {supported}")
         getattr(self._cpp, method_name)(component, order)
         return self
 
@@ -177,12 +193,20 @@ class Minimize:
         Stop policy. If omitted, C++ ``install_defaults()`` attaches a
         default ``ForceConverged`` at build time.
     units : str, optional
-        LAMMPS ``units`` style of the run (see :class:`atomiverse.MD`);
-        default :func:`atomiverse.units_style`.
+        Unit style of the run (see :class:`atomiverse.md.MD`);
+        default :func:`atomiverse.units.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        AM1/RM1/MNDO/PM3, native SteepestDescent and ForceConverged. CPU optimizers
-        are never silently converted to a different CUDA line-search policy.
+        harmonic bonds with LBFGS, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
+        CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
+        For orthorhombic harmonic bonds, use AnisotropicCellRelax with
+        StressConverged. The relax and check masks are independent.
+        JointIsotropicRelax scales the displaced atoms and the box together.
+        Add PressureConverged and ForceConverged for simultaneous convergence.
+        Both cell optimizers require periodic harmonic bonds on CUDA. Combining
+        electronic evaluators with CUDA LBFGS, CG, FIRE or either cell optimizer
+        raises ValueError in either registration order. For PairLJCut use
+        LBFGS and install a NeighborList with set_neighbor.
     """
 
     def __init__(
@@ -191,46 +215,63 @@ class Minimize:
         device: str = "cpu",
         units: str | None = None,
     ) -> None:
-        self.device = device
+        self._device = device
         self._cpp = backend_type(device, "Minimize", "_CudaMinimize")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
         if convergence is not None:
             self.add_criterion(convergence)
 
+    @property
+    def device(self) -> str:
+        """Backend of this driver, ``"cpu"`` or ``"cuda"``."""
+        return self._device
+
     def set_units(self, style: str) -> Minimize:
-        """LAMMPS ``units <style>`` of this run (before the first ``run``)."""
+        """Set the unit style of this run (before the first ``run``)."""
         self._cpp.set_units(style)
+        # The style's defaults (neighbor skin, …) are applied at build.
+        self._built = False
         return self
 
     @property
     def units_style(self) -> str:
-        """LAMMPS ``units`` style of this run."""
+        """Unit style of this run."""
         return self._cpp.units_style
 
     def set_optimizer(self, component: object) -> Minimize:
         """Install the optimizer (``Minimize::set_optimizer``).
 
-        The slot is singular — ``LBFGS``, ``CG``, ``FIRE`` and the four
-        variable-cell relaxers are alternatives. A relaxer moves the *box*,
-        so pair it with ``PressureConverged`` or ``StressConverged``:
-        ``ForceConverged`` would judge a quantity the relaxer is not driving.
-        A relaxer also needs a force source that writes the virial, and skips
-        its first iteration — see this module's docstring for both gates.
+        For a saddle, install an EigenvectorFollowing search with its
+        set_evaluator forces and add SaddleConverged(search). Match the
+        Frame units and use no additional components.
+
+        Choose one optimizer. The alternatives are ``InternalCoordinates``,
+        ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
+        variable-cell relaxers. Pair a cell relaxer with
+        ``PressureConverged`` or ``StressConverged``. For joint relaxation,
+        add ``ForceConverged`` to check atomic motion as well.
+        A relaxer needs a force source that writes the virial starting
+        with the initial geometry.
         """
         if self.device == "cuda":
-            supported = getattr(_cpp, "_CudaSteepestDescent", None)
-            if supported is None or not isinstance(component, supported):
-                raise TypeError("CUDA Minimize currently accepts native SteepestDescent only; CPU optimizer/line-search policies are not converted")
-            self._cpp.set_optimizer(component)
-            self._built = False
-            return self
-        if type(component) not in _OPTIMIZER_TYPES:
+            if not isinstance(
+                component,
+                (
+                    _cpp.LBFGS,
+                    _cpp.CG,
+                    _cpp.FIRE,
+                    _cpp._CudaSteepestDescent,
+                    _cpp.AnisotropicCellRelax,
+                    _cpp.JointIsotropicRelax,
+                ),
+            ):
+                raise TypeError(
+                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG, AnisotropicCellRelax or JointIsotropicRelax"
+                )
+        elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
-            raise TypeError(
-                f"set_optimizer does not support {type(component).__name__}. "
-                f"Supported: {supported}"
-            )
+            raise TypeError(f"set_optimizer does not support {type(component).__name__}. Supported: {supported}")
         self._cpp.set_optimizer(component)
         self._built = False
         return self
@@ -239,10 +280,16 @@ class Minimize:
         """Register an energy/force source (``Driver::set_evaluator``, plural).
 
         The slot is plural: each call appends another term and the driver sums
-        them. The accepted types are exactly those ``MD.set_evaluator``
+        them. On CPU the accepted types are exactly those ``MD.set_evaluator``
         accepts — one shared dispatch table — so a bonded force field, an
         Ewald split, a semiempirical method or plane-wave DFT all drive a
         geometry optimization.
+
+        Local fixed-cell runs with ``QmmmMechanical`` read ``atoms.qm``,
+        ``type_id``, ``atomic_number`` and ``charge``. The optional int32
+        ``atoms.fixed`` mask independently freezes selected coordinates.
+        Cell optimizers and pressure or stress criteria raise ``RuntimeError``
+        at setup because this coupling provides no cell virial.
 
         Native Gaussian methods and ``DFTB2`` are borrowed and kept alive by
         the driver, with diagnostics on the original object. Their current
@@ -256,7 +303,10 @@ class Minimize:
         * every Coulomb style reads the per-atom ``charge`` column [e] of the
           frame.
         """
-        if getattr(component, "device", "cpu") != self.device:
+        if (
+            type(component) not in (_cpp.BondHarmonic, _cpp.PairLJCut)
+            and getattr(component, "device", "cpu") != self.device
+        ):
             raise ValueError("Evaluator and driver must use the same device")
         if self.device == "cuda":
             self._cpp.set_evaluator(component)
@@ -267,12 +317,8 @@ class Minimize:
 
     def set_neighbor(self, component: object) -> Minimize:
         """Install the neighbor list (``Driver::set_neighbor``)."""
-        if self.device == "cuda":
-            raise ValueError("CUDA Python set_neighbor is not implemented for this molecular slice")
         if type(component) is not _cpp.NeighborList:
-            raise TypeError(
-                f"set_neighbor expects NeighborList, got {type(component).__name__}"
-            )
+            raise TypeError(f"set_neighbor expects NeighborList, got {type(component).__name__}")
         self._cpp.set_neighbor(component)
         self._built = False
         return self
@@ -280,18 +326,12 @@ class Minimize:
     def add_criterion(self, criterion: object) -> Minimize:
         """Attach a termination criterion (``Driver::add_criterion``).
 
-        The slot is plural and the verdicts compose by severity
-        (Stop > Converged > Continue), which is how a joint atom-plus-cell
-        relaxation gets both a force and a pressure test.
+        All convergence requirements must pass on the same step. A stop
+        request takes precedence even when all requirements pass.
         """
-        if self.device == "cuda" and type(criterion) is not _cpp.ForceConverged:
-            raise TypeError("CUDA molecular Minimize supports ForceConverged only")
         if type(criterion) not in _CRITERION_TYPES:
             supported = ", ".join(t.__name__ for t in _CRITERION_TYPES)
-            raise TypeError(
-                f"add_criterion does not support {type(criterion).__name__}. "
-                f"Supported: {supported}"
-            )
+            raise TypeError(f"add_criterion does not support {type(criterion).__name__}. Supported: {supported}")
         self._cpp.add_criterion(criterion)
         self._built = False
         return self
@@ -332,7 +372,7 @@ class Minimize:
         again re-runs that same compiled plan from the frame's current state.
 
         Under the MPI launcher this raises ``RuntimeError`` when the
-        configuration names a force source the task payload cannot carry; the
+        configuration names a component the task payload cannot carry; the
         message names the components. See the module docstring.
         """
         if not self._built:
@@ -348,11 +388,19 @@ class Minimize:
 # (`cpu/driver/criteria.h`) share this module: `cpu/minimize/` is the one
 # backend-root directory the whole geometry-optimization surface belongs to,
 # and ForceConverged has been re-exported from here since the first binding.
-def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda"):
-    """Construct native CUDA steepest descent; no CPU binding is provided."""
-    return backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")(alpha)
+def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda", max_step: float | None = None):
+    """Move each mobile atom by alpha times its acceleration, even uphill.
+
+    Alpha is positive in squared run time units. For local runs,
+    max_step optionally bounds each displacement norm in run length units.
+    Supply positive mobile masses and optionally scalar int32 atoms.fixed
+    (1 for an anchor, 0 for a mobile atom) on a single rank.
+    """
+    native = backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")
+    return native(alpha, max_step)
 
 
+InternalCoordinates = _cpp.InternalCoordinates
 LBFGS = _cpp.LBFGS
 CG = _cpp.CG
 FIRE = _cpp.FIRE
@@ -365,19 +413,101 @@ PressureConverged = _cpp.PressureConverged
 StressConverged = _cpp.StressConverged
 MinimizeResult = _cpp.MinimizeResult
 
+
+class BasinHopping(_cpp.BasinHopping):
+    """Sample relaxed minima with a configured fixed-cell CPU Minimize.
+
+    The local minimizer must supply both energy and forces, even for zero hops.
+    Each run restarts the seed. Displace each coordinate uniformly within
+    ±displacement (run length units) and quench for at most max_iter steps.
+    Temperature uses run units (K in metal). The initial quench must converge.
+    A failed trial quench counts as a rejection with zero probability.
+
+    run(frame, hops) returns the accepted count and writes the best minimum.
+    Read current_energy and best_energy in run units, attempts, accepted,
+    last_probability and last_accepted after the run.
+    """
+
+    def __init__(
+        self,
+        local: Minimize,
+        temperature: float,
+        displacement: float,
+        seed: int,
+        max_iter: int,
+    ) -> None:
+        if not isinstance(local, Minimize) or local.device != "cpu":
+            raise TypeError("BasinHopping requires a CPU Minimize")
+        super().__init__(local._cpp, temperature, displacement, seed, max_iter)
+
+
 __all__ = [
-    "Minimize",
-    "SteepestDescent",
-    "LBFGS",
     "CG",
     "FIRE",
-    "IsotropicCellRelax",
+    "LBFGS",
     "AnisotropicCellRelax",
-    "TriclinicCellRelax",
-    "JointIsotropicRelax",
+    "BasinHopping",
     "ForceConverged",
-    "PressureConverged",
-    "StressConverged",
+    "InternalCoordinates",
+    "IsotropicCellRelax",
+    "JointIsotropicRelax",
+    "Minimize",
     "MinimizeResult",
     "PhaseBuilder",
+    "PressureConverged",
+    "SteepestDescent",
+    "StressConverged",
+    "TriclinicCellRelax",
 ]
+
+if hasattr(_cpp, "MinimaHopping"):
+
+    class MinimaHopping(_cpp.MinimaHopping):
+        """Search isolated systems by NVE escapes and fixed-cell quenches.
+
+        Use run(frame, attempts, directions=None) to write the best accepted
+        minimum and return the accepted count. Supply one velocity Frame per
+        attempt in unchanged tag order or omit directions for seeded draws.
+        Omit the box for isolated clusters, including those using NeighborList.
+        Time, energy and distance parameters use the local minimizer's units.
+        """
+
+        def __init__(
+            self,
+            local: Minimize,
+            timestep: float,
+            escape_energy: float,
+            threshold: float,
+            mdmin: int = 1,
+            max_md_steps: int = 10000,
+            max_iter: int = 500,
+            seed: int = 0,
+            beta1: float = 1.1,
+            beta2: float = 1.1,
+            beta3: float = 1 / 1.1,
+            alpha1: float = 0.98,
+            alpha2: float = 1 / 0.98,
+            energy_tol: float = 1e-8,
+            distance_tol: float = 1e-5,
+        ) -> None:
+            if not isinstance(local, Minimize) or local.device != "cpu":
+                raise TypeError("MinimaHopping requires a CPU Minimize")
+            super().__init__(
+                local._cpp,
+                timestep,
+                escape_energy,
+                threshold,
+                mdmin,
+                max_md_steps,
+                max_iter,
+                seed,
+                beta1,
+                beta2,
+                beta3,
+                alpha1,
+                alpha2,
+                energy_tol,
+                distance_tol,
+            )
+
+    __all__.append("MinimaHopping")

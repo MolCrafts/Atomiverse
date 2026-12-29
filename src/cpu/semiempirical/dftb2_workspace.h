@@ -1,0 +1,440 @@
+/// @file src/cpu/semiempirical/dftb2_workspace.h
+/// @brief State of one DFTB2 method: SCC stages, buffers, predictor history.
+#pragma once
+
+#include "dftb2_hamiltonian.h"
+#include "dftb2_scc.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
+#include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
+#include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
+#include "atomiverse/cpu/semiempirical/scc_method.h"
+
+namespace ATV::cpu::semiempirical::internal::dftb2
+{
+
+inline constexpr const char* kDftbSpinHowto = "; call set_spin(basis_data::kDftbSpinConstantsPbeHa)";
+
+/// Retained iterates in the Anderson charge mixer (dimensionless).
+inline constexpr int kSccMixDepth = 6;
+
+/// Converged solution of the 3ob charge loop.
+struct Scc3obResult
+{
+    double energy_ha = 0;
+    /// Σ_i n_i ε_i [Ha], the band energy.
+    double e_band_ha = 0;
+    /// ½ Σ_AB γ_AB Δq_A Δq_B [Ha], the SCC energy.
+    double e_scc_ha = 0;
+    /// Pair repulsive sum [Ha].
+    double e_rep_ha = 0;
+    double residual = 0;
+    int iterations = 0;
+    std::vector<double> dq;
+    const linalg::RealMatrix* C = nullptr;
+    const linalg::RealVector* eps = nullptr;
+    int n_occ = 0;
+};
+
+} // namespace ATV::cpu::semiempirical::internal::dftb2
+
+namespace ATV::cpu::semiempirical
+{
+
+struct DFTB2::Workspace
+{
+    using Base = cpu::Driver<ATV::scc::Phase>;
+    DFTB2* owner;
+    gpw::AtmWorkspace atm;
+    const dispersion::D3Params* dispersion_params = nullptr;
+    void prepare_dispersion(const Frame& frame)
+    {
+        if (!owner->dispersion_)
+            return;
+        const DftbD3 d3 = *owner->dispersion_;
+        // The compact table lacks C and N. Complete the ordered SK pairs once
+        // from the full reference states.
+        static const auto params = [] {
+            dispersion::D3Params p;
+            const auto& ref = gpw::d3_molecular_reference();
+            for (int a : {1, 6, 7, 8})
+            {
+                p.rcov[a] = ref.rcov[a];
+                p.r2r4[a] = ref.r2r4[a];
+                for (int b : {1, 6, 7, 8})
+                {
+                    auto& references = p.c6ab[a][b];
+                    references.clear();
+                    for (int i = 0; i < ref.reference_count[a]; ++i)
+                    {
+                        for (int j = 0; j < ref.reference_count[b]; ++j)
+                        {
+                            references.push_back(
+                                {ref.c6[a][b][7 * i + j], ref.reference_cn[a][i], ref.reference_cn[b][j]});
+                        }
+                    }
+                }
+            }
+            return p;
+        }();
+        dispersion_params = &params;
+        if (d3.three_body)
+        {
+            double cell[3]{};
+            if (d3.periodic)
+            {
+                for (int a = 0; a < 3; ++a)
+                    cell[a] = frame.box.length(a) * units::kAngstromInBohr;
+            }
+            atm.resize(frame.nlocal(), d3.periodic ? cell : nullptr);
+        }
+    }
+
+    std::optional<internal::Gfn1Filling> filling;
+    std::vector<double> scaled;
+    int pairs = -1;
+    template <class Lookup>
+    void prepare_filling(const Frame& frame, Lookup lookup)
+    {
+        int n = 0;
+        double electrons = -static_cast<double>(owner->charge_);
+        const auto species = frame.span(kAtom_atomic_number);
+        for (int a = 0; a < frame.nlocal(); ++a)
+        {
+            const auto& element = lookup(species[a]);
+            n += element.n_ao;
+            electrons += element.n_val;
+        }
+        const int occupied = internal::dftb2::resolve_occupancy(electrons, 1).n_alpha;
+        if (!filling || pairs != occupied || filling->occupations().size() != static_cast<std::size_t>(n))
+        {
+            filling.emplace(n, occupied,
+                            internal::Gfn1Filling::HartreeWidth{owner->electronic_temperature_ * units::kB_ev_per_k /
+                                                                units::kHartreeInEv});
+            pairs = occupied;
+        }
+    }
+    void restricted_density(int n, int occupied, double to_ha)
+    {
+        if (filling)
+        {
+            filling->fill(eps, to_ha);
+            eigen->backtransform(H, filling->active_columns());
+            filling->density(H, P, false);
+        }
+        else
+        {
+            // TD-DFTB consumes the virtual orbitals too.
+            eigen->backtransform(H, n);
+            internal::build_density(H, n, occupied, 2., P);
+        }
+    }
+    std::array<std::vector<AccReal>, 3> force;
+    std::array<std::vector<StorageReal>, 3> probe_positions;
+    std::vector<int> predictor_species;
+    std::vector<double> shell_in, shell_out;
+    // Fixed slots of [atomic charges, active spins], newest weight first.
+    std::vector<double> weights, history, prediction, accepted;
+    std::size_t next = 0, recorded = 0;
+    std::optional<internal::ShellSpin> shells;
+    double residual = 0, tolerance = 0;
+    int budget = -1;
+    std::array<internal::SccStep, 5> stages;
+    internal::SccResidual criterion;
+
+    explicit Workspace(DFTB2& method)
+        : owner(&method), stages{{{ATV::scc::Phase::shift, "scc_shift", {}},
+                                  {ATV::scc::Phase::diagonalize, "scc_diagonalize", {}},
+                                  {ATV::scc::Phase::charges, "scc_charges", {}},
+                                  {ATV::scc::Phase::mix, "scc_mix", {}},
+                                  {ATV::scc::Phase::check, "scc_check", {}}}},
+          criterion(residual, tolerance)
+    {
+        for (int i = 0; i < 5; ++i)
+            owner->on(static_cast<ATV::scc::Phase>(i)).add_ref(stages[i]);
+        owner->add_criterion_ref(criterion);
+    }
+
+    internal::ChargeMixer mixer{0.3, internal::dftb2::kSccMixDepth};
+
+    // Gamma-point scientific buffers survive geometries and SCC iterations.
+    // H0 and S are rebuilt for each geometry. Only the dimensions of
+    // the scratch matrices and solvers matter when atoms change order.
+    int gamma_atoms = 0;
+    linalg::RealMatrix H0, S, H, Hb, P, Pb;
+    std::unique_ptr<internal::FactoredOrbitals> eigen;
+    linalg::RealVector eps, eps_beta;
+    std::vector<double> ps_diag, ps_diag_beta, shift_a, shift_b;
+    std::vector<double> mix_in, mix_out;
+
+    std::optional<internal::ForceScratch3ob> force_3ob;
+    std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
+
+    void prepare_force_3ob(const Frame& frame)
+    {
+        if (owner->sk_set_ != DftbSkSet::ThreeOb || frame.nlocal() == 0)
+            return;
+        const auto species = frame.span(kAtom_atomic_number);
+        int orbitals = 0;
+        double electrons = 0;
+        for (int a = 0; a < frame.nlocal(); ++a)
+        {
+            const auto& element = internal::element_3ob(species[a]);
+            orbitals += element.n_ao;
+            electrons += element.n_val;
+        }
+        const int occupied = static_cast<int>(std::lround(electrons)) / 2;
+        if (!force_3ob || !force_3ob->fits(orbitals, occupied))
+            force_3ob.emplace(orbitals, occupied);
+    }
+
+    std::vector<int> spin_species;
+    std::vector<double> atomic_w;
+
+    void prepare_spin(const Frame& frame)
+    {
+        prepare_basis(frame);
+        prepare_predictor();
+    }
+
+    void prepare_predictor()
+    {
+        if (weights.empty())
+            return;
+        const auto n = spin_species.size();
+        predictor_species.reserve(n);
+        const auto size = n + (shells ? shell_in.size() : n);
+        prediction.resize(size);
+        accepted.resize(size);
+        // A failed solve on a smaller system must not truncate valid history.
+        if (history.size() < size * weights.size())
+            history.resize(size * weights.size());
+    }
+
+    void prepare_basis(const Frame& frame)
+    {
+        spin_species.clear();
+        const int n = frame.nlocal();
+        const auto* species = frame.span(kAtom_atomic_number).data();
+        if (owner->multiplicity_ == 1 || !owner->shell_resolved_spin_)
+            shells.reset();
+        if (owner->multiplicity_ == 1)
+        {
+            // Both molecular SK sets have at most four orbitals per atom.
+            owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
+            if (owner->electronic_temperature_ > 0 && n > 0)
+            {
+                if (owner->sk_set_ == DftbSkSet::ThreeOb)
+                {
+                    prepare_filling(frame, internal::element_3ob);
+                }
+                else if (owner->sk_set_ == DftbSkSet::MioSketch)
+                {
+                    prepare_filling(frame, internal::dftb2::element_row);
+                }
+            }
+            atomic_w.assign(n, 0.0);
+            spin_species.assign(species, species + n);
+            return;
+        }
+        if (owner->spin_w_ha_.empty())
+        {
+            throw std::invalid_argument(std::string("DFTB2: an open shell needs spin constants") +
+                                        internal::dftb2::kDftbSpinHowto);
+        }
+        if (!owner->shell_resolved_spin_)
+        {
+            internal::collapse_spin_w_ev(owner->spin_w_ha_, {species, static_cast<std::size_t>(n)}, atomic_w);
+            spin_species.assign(species, species + n);
+            return;
+        }
+        // Refill in current row order, retaining all capacity on permutation.
+        if (!shells)
+            shells.emplace();
+        shells->offset.resize(1);
+        shells->ao_shell.clear();
+        shells->w_ev.clear();
+        for (int a = 0; a < n; ++a)
+            shells->append(species[a], internal::dftb2::element_row(species[a]).n_ao, owner->spin_w_ha_);
+        owner->last_spin_.reserve(n);
+        shell_in.resize(shells->shift.size());
+        shell_out.resize(shell_in.size());
+        prepare_gamma(n, static_cast<int>(shells->ao_shell.size()), true);
+        spin_species.assign(species, species + n);
+    }
+
+    void prepare_gamma(int n_at, int n_ao, bool unrestricted)
+    {
+        const std::size_t spins = unrestricted ? (shells ? shells->shift.size() : n_at) : 0;
+        const bool same = mix_in.size() == n_at + spins && eigen && gamma_atoms == n_at &&
+                          H0.shape(0) == static_cast<std::size_t>(n_ao) && (eps_beta.size() != 0) == unrestricted;
+        if (same)
+            return;
+        // Publish the identity last so an allocation failure is retryable.
+        gamma_atoms = 0;
+        eigen = std::make_unique<internal::FactoredOrbitals>(n_ao);
+        const auto nao = static_cast<std::size_t>(n_ao);
+        eps.resize({nao});
+        eps_beta.resize({unrestricted ? nao : 0});
+        for (auto* matrix : {&H0, &S, &H, &P})
+            matrix->resize({nao, nao});
+        if (unrestricted)
+        {
+            Hb.resize({nao, nao});
+            Pb.resize({nao, nao});
+        }
+        ps_diag.resize(nao);
+        ps_diag_beta.resize(unrestricted ? nao : 0);
+        if (owner->sk_set_ == DftbSkSet::ThreeOb)
+            dV.resize(n_at);
+        shift_a.resize(nao);
+        shift_b.resize(unrestricted ? nao : 0);
+        mix_in.resize(n_at + spins);
+        mix_out.resize(mix_in.size());
+        gamma_atoms = n_at;
+    }
+
+    void set_residual(double value) { residual = value; }
+
+    /// Extrapolate the charge guess from the recorded states.
+    void predict();
+    /// Keep the converged state of this launch.
+    void accept(const std::vector<double>& dq, const std::vector<double>& spins);
+    /// Add the kept state to the history, corrected if it had a guess.
+    void record(bool predicted);
+    [[nodiscard]] double hubbard_energy(const Frame& f, const std::vector<double>& dq) const;
+    void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host);
+    double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress);
+    void require_finite(bool want_forces, bool want_stress) const;
+
+    template <class Shift, class Diagonalize, class Charges, class Accept, class Mix>
+    SccOutcome solve(Runtime* host, int max_iter, double tol, Shift&& shift, Diagonalize&& diagonalize,
+                     Charges&& charges, Accept&& accept, Mix&& mix)
+    {
+        if (max_iter < 0 || !std::isfinite(tol) || !(tol > 0.0))
+            throw std::invalid_argument("DFTB2: invalid SCC budget or tolerance");
+        if (budget >= 0)
+            max_iter = std::min(max_iter, budget);
+        tolerance = tol;
+        residual = std::numeric_limits<double>::infinity();
+        auto start = [&] {
+            residual = std::numeric_limits<double>::infinity();
+            shift();
+        };
+        auto finish = [&] {
+            if (criterion.accepts())
+            {
+                accept();
+            }
+            else
+            {
+                mix();
+            }
+        };
+        // reference_wrapper keeps the temporary physics closures on this call's
+        // stack. The method's stage objects and Plan persist across solves.
+        stages[0].set_step(std::ref(start));
+        stages[1].set_step(std::ref(diagonalize));
+        stages[2].set_step(std::ref(charges));
+        stages[3].set_step(std::ref(finish));
+        Frame scratch;
+        bool standalone = false;
+        bool temporary_plan = false;
+        auto release = [&] {
+            if (temporary_plan)
+                host->destroy_plan(owner->plan());
+            if (standalone)
+                owner->teardown_pass();
+            for (auto& stage : stages)
+                stage.set_step({});
+        };
+        const ATV::detail::ScopeExit on_exit(release);
+        if (!host)
+        {
+            owner->setup_pass(scratch);
+            standalone = true;
+            host = owner->backend_.get();
+        }
+        else if (host != owner->attached_runtime_)
+        {
+            temporary_plan = true;
+            host->build_plan(owner->plan());
+        }
+        const int iterations = static_cast<Base&>(*owner).run_nested(host->context(), host->frame(), max_iter);
+        return {iterations, residual, owner->converged()};
+    }
+
+    internal::dftb2::SccResult scc_energy_restricted(int n_at, int n_ao, int n_occ,
+                                                     const std::vector<const basis_data::DftbElementRow*>& el,
+                                                     const std::vector<int>& ao0, const int* type, const StorageReal* x,
+                                                     const StorageReal* y, const StorageReal* z, const cpu::Box& box,
+                                                     const internal::GammaLattice& gam, double tol, int max_iter,
+                                                     double mix_beta, const double* dq_guess, Runtime* host = nullptr);
+    internal::dftb2::SccResult scc_energy_restricted_kmesh(
+        int n_at, int n_ao, int n_occ, const std::vector<const basis_data::DftbElementRow*>& el,
+        const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
+        const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
+        const double* dq_guess, const ATV::electronic::MonkhorstPack& k_points, Runtime* host = nullptr);
+    internal::dftb2::SccResult scc_energy_unrestricted(int n_at, int n_ao, int n_alpha, int n_beta,
+                                                       const std::vector<const basis_data::DftbElementRow*>& el,
+                                                       const std::vector<int>& ao0, const int* type,
+                                                       const StorageReal* x, const StorageReal* y, const StorageReal* z,
+                                                       const cpu::Box& box, const internal::GammaLattice& gam,
+                                                       double tol, int max_iter, double mix_beta,
+                                                       const double* dq_guess, const double* spin_guess,
+                                                       const std::vector<double>& spin_w_ev, Runtime* host = nullptr);
+    internal::dftb2::SccResult scc_energy_unrestricted_kmesh(
+        int n_at, int n_ao, int n_alpha, int n_beta, const std::vector<const basis_data::DftbElementRow*>& el,
+        const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
+        const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
+        const double* dq_guess, const double* spin_guess, const ATV::electronic::MonkhorstPack& k_points,
+        const std::vector<double>& spin_w_ev, Runtime* host = nullptr);
+    internal::dftb2::SccResult scc_total(int n_at, int n_ao, const internal::dftb2::Occupancy& occ,
+                                         const std::vector<const basis_data::DftbElementRow*>& el,
+                                         const std::vector<int>& ao0, const int* type, const StorageReal* x,
+                                         const StorageReal* y, const StorageReal* z, const cpu::Box& box,
+                                         const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
+                                         const double* dq_guess, const double* spin_guess,
+                                         const ATV::electronic::MonkhorstPack& k_points,
+                                         const std::vector<double>& spin_w_ev, Runtime* host = nullptr);
+    double launch_mio(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
+                      bool with_stress, int charge, int multiplicity, const ATV::electronic::MonkhorstPack& k_points,
+                      bool periodic, double ewald_cutoff, double ewald_accuracy, const double* dq_guess,
+                      const double* spin_guess, const std::vector<double>& spin_w_ev, std::vector<double>& out_dq,
+                      std::vector<double>& out_spin, std::array<double, 6>& out_stress, double& out_residual,
+                      int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host = nullptr,
+                      const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
+    internal::dftb2::Scc3obResult scc_3ob(const std::vector<const basis_data::Dftb3obElement*>& el,
+                                          const std::vector<int>& ao0, const std::vector<int>& Z,
+                                          const std::vector<double>& x_b, const std::vector<double>& y_b,
+                                          const std::vector<double>& z_b, int n_at, int n_ao, int n_occ, double tol,
+                                          int max_iter, double mix_beta, Runtime* host = nullptr);
+    double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
+                      bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
+                      double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms,
+                      Runtime* host = nullptr);
+};
+
+} // namespace ATV::cpu::semiempirical

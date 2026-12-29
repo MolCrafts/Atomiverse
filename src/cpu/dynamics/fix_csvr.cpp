@@ -1,150 +1,255 @@
-#include "atomiverse/core/dynamics_math.h"
 /// @file cpu/dynamics/fix_csvr.cpp
 /// @brief CPU CSVR (Bussi) thermostat implementation.
 
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 
+#include "atomiverse/core/csvr.h"
+#include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/device/team.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <random>
+#include <string>
+#include <utility>
 
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
-namespace {
+namespace
+{
 
-/// @brief Deterministic 64-bit seed from `(seed, step)` via splitmix64.
-///
-/// Depends only on the global step index — NOT on the atom distribution —
-/// so every MPI rank draws the identical `R₁` and `χ²` deviate and the
-/// trajectory is invariant to the rank count.
-std::uint64_t step_seed(std::uint32_t seed, std::int64_t step) {
-    std::uint64_t s =
-        static_cast<std::uint64_t>(seed) * 0x9E3779B97F4A7C15ULL
-        + static_cast<std::uint64_t>(step) * 0xBF58476D1CE4E5B9ULL;
-    s = (s ^ (s >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    s = (s ^ (s >> 27)) * 0x94D049BB133111EBULL;
-    return s ^ (s >> 31);
+void require_positive(double value, const char* what)
+{
+    if (!std::isfinite(value) || !(value > 0.0))
+        throw std::invalid_argument(std::string("FixCSVR: ") + what + " must be finite and > 0");
 }
+
+#ifdef ATV_HAS_MPI
+MPI_Comm md_comm(const cpu::Context& rt)
+{
+    if (rt.mpi_size > 1 && rt.md.dd && rt.md.dd->cart_comm != MPI_COMM_NULL)
+        return rt.md.dd->cart_comm;
+    return MPI_COMM_NULL;
+}
+#endif
 
 } // namespace
 
 FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed)
-    : T_start_(T_start), T_stop_(T_start), tau_(tau), dt_(dt), seed_(seed) {
-    T_live_ = T_start_;
+    : FixCSVR(T_start, tau, dt, seed, {}, ATV::md::TemperatureBias::None)
+{
 }
 
-void FixCSVR::build(const cpu::BuildContext& ctx) {
-    // Driver publishes the constraint-aware global DOF count before build.
-    n_dof_global_ = ctx.runtime.md.n_dof_global;
+FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std::vector<int> types,
+                 ATV::md::TemperatureBias bias)
+    : T_start_(T_start), T_stop_(T_start), tau_(tau), dt_(dt), seed_(seed), types_(std::move(types)), bias_(bias),
+      T_live_(T_start)
+{
+    require_positive(T_start, "T_start");
+    require_positive(tau, "tau");
+    require_positive(dt, "dt");
+    std::ranges::sort(types_);
+    types_.erase(std::ranges::unique(types_).begin(), types_.end());
+    for (int t : types_)
+    {
+        if (t < 0)
+            throw std::invalid_argument("FixCSVR: negative atom type " + std::to_string(t) + " in the group");
+        if (member_.size() <= static_cast<std::size_t>(t))
+            member_.resize(static_cast<std::size_t>(t) + 1, 0);
+        member_[static_cast<std::size_t>(t)] = 1;
+    }
 }
 
-double FixCSVR::compute_temp_target(std::int64_t step) const {
-    return ATV::md::ramp_target(T_start_, T_stop_, step, nfirst_, nlast_);
+void FixCSVR::build(const cpu::BuildContext& ctx)
+{
+    const cpu::Context& rt = ctx.runtime;
+    if (types_.empty())
+    {
+        // The driver publishes the constraint-aware global DOF before build; It
+        // is 3N − 3 − constraints for the whole system, with or without the
+        // centre-of-mass bias.
+        n_dof_ = rt.md.n_dof_global;
+        return;
+    }
+    const cpu::Frame& frame = ctx.frame;
+    if (!frame.has("atoms", "type"))
+    {
+        throw std::runtime_error("FixCSVR: a type group needs the per-atom force-field type "
+                                 "column (kAtom_type); provide molpy atoms.type_id");
+    }
+    if (!rt.md.constraints_by_type_known)
+    {
+        throw std::runtime_error("FixCSVR: the driver could not attribute constraints to atom "
+                                 "types, so the group's degrees of freedom are unknown");
+    }
+    const int n = owned_count(ctx);
+    const auto type = frame.span(kAtom_type);
+    long long n_group = 0;
+    for (int i = 0; i < n; ++i)
+        n_group += static_cast<long long>(in_group_(static_cast<int>(type[i])));
+#ifdef ATV_HAS_MPI
+    if (MPI_Comm comm = md_comm(rt); comm != MPI_COMM_NULL)
+    {
+        long long local = n_group;
+        MPI_Allreduce(&local, &n_group, 1, MPI_LONG_LONG, MPI_SUM, comm);
+    }
+#endif
+    if (n_group == 0)
+        throw std::runtime_error("FixCSVR: the type group selects no atoms of the frame");
+    BigInt n_con = 0;
+    for (int t : types_)
+    {
+        if (t < rt.md.n_constraint_types)
+            n_con += rt.md.n_constraints_by_type[t];
+    }
+    n_dof_ = ATV::md::csvr_group_dof(n_group, n_con);
 }
 
-void FixCSVR::launch(const cpu::LaunchContext& ctx) {
+void FixCSVR::launch(const cpu::LaunchContext& ctx)
+{
     if (!ctx.at(ATV::md::Phase::end_of_step))
         return;
 
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    n_dof_global_ = ctx.runtime.md.n_dof_global;
-    const int n_dof = n_dof_global_;
-    if (n_dof <= 0)
+    if (types_.empty())
+        n_dof_ = ctx.runtime.md.n_dof_global;
+    // Without degrees of freedom there is nothing to do.
+    if (n_dof_ < 1)
         return;
 
-    T_live_ = compute_temp_target(ctx.step);
+    T_live_ = ATV::md::ramp_target(T_start_, T_stop_, ctx.step, nfirst_, nlast_);
 
-    // Hoisted once for both the KE-accumulation and rescale loops below --
-    // never span() inside #pragma omp parallel.
     const StorageReal* __restrict sp_mass = f.span(kAtom_mass);
     StorageReal* __restrict sp_vx = f.span(kAtom_vx);
     StorageReal* __restrict sp_vy = f.span(kAtom_vy);
     StorageReal* __restrict sp_vz = f.span(kAtom_vz);
+    const int* sp_type = types_.empty() ? nullptr : f.span(kAtom_type).data();
 
-    // Global kinetic energy [eV] over owned atoms (MPI-reduced).
-    double ke_local = 0.0;
-#pragma omp parallel for schedule(static) reduction(+ : ke_local)
-    for (int i = 0; i < n; ++i) {
-        const double v2 =
-            sp_vx[i] * sp_vx[i] + sp_vy[i] * sp_vy[i] + sp_vz[i] * sp_vz[i];
-        ke_local += sp_mass[i] * v2;
+    // Group mass, momentum and Σ m v², plus Σ m v² of every atom (the
+    // conserved quantity), over owned atoms, then MPI-summed.
+    // As in VelocityVerlet, avoid even an inactive OpenMP region when
+    // the work fits on the calling thread.
+    constexpr int kRowsPerThread = 4096;
+    const int team = device::team_for(n, kRowsPerThread);
+    const auto accumulate = [&](int i, double& gm, double& gpx, double& gpy, double& gpz, double& gmvv, double& amvv) {
+        const double m = sp_mass[i];
+        const double vx = sp_vx[i];
+        const double vy = sp_vy[i];
+        const double vz = sp_vz[i];
+        const double mvv = m * (vx * vx + vy * vy + vz * vz);
+        amvv += mvv;
+        if (sp_type == nullptr || in_group_(sp_type[i]))
+        {
+            gm += m;
+            gpx += m * vx;
+            gpy += m * vy;
+            gpz += m * vz;
+            gmvv += mvv;
+        }
+    };
+    double gm = 0.0;
+    double gpx = 0.0;
+    double gpy = 0.0;
+    double gpz = 0.0;
+    double gmvv = 0.0;
+    double amvv = 0.0;
+    if (team == 1)
+    {
+        for (int i = 0; i < n; ++i)
+            accumulate(i, gm, gpx, gpy, gpz, gmvv, amvv);
     }
-    ke_local *= 0.5 * ctx.runtime.units.mvv2e;
-
-    double ke = ke_local;
+    else
+    {
+#pragma omp parallel for schedule(static) num_threads(team) reduction(+ : gm, gpx, gpy, gpz, gmvv, amvv)
+        for (int i = 0; i < n; ++i)
+            accumulate(i, gm, gpx, gpy, gpz, gmvv, amvv);
+    }
+    std::array<double, 6> sums{gm, gpx, gpy, gpz, gmvv, amvv};
 #ifdef ATV_HAS_MPI
-    if (ctx.runtime.mpi_size > 1 && ctx.runtime.md.dd
-        && ctx.runtime.md.dd->cart_comm != MPI_COMM_NULL) {
-        MPI_Allreduce(&ke_local, &ke, 1, MPI_DOUBLE, MPI_SUM,
-                      ctx.runtime.md.dd->cart_comm);
+    if (MPI_Comm comm = md_comm(ctx.runtime); comm != MPI_COMM_NULL)
+    {
+        std::array<double, 6> local = sums;
+        MPI_Allreduce(local.data(), sums.data(), 6, MPI_DOUBLE, MPI_SUM, comm);
     }
 #endif
+    ATV::md::CsvrSums s;
+    s.mass = sums[0];
+    s.p[0] = sums[1];
+    s.p[1] = sums[2];
+    s.p[2] = sums[3];
+    s.mvv = sums[4];
+    s.mvv_all = sums[5];
 
-    // No kinetic energy yet (e.g. before velocities are initialized): the
-    // rescale is undefined (K in the denominator). Skip — no fudge.
-    if (ke <= 0.0)
+    const double mvv2e = ctx.runtime.units.kinetic_energy.scale();
+    const double ke = 0.5 * mvv2e * ATV::md::csvr_group_mvv(s, bias_);
+    // No kinetic energy yet (velocities not initialized): the rescale is
+    // undefined (K in the denominator). Skip — no fudge.
+    if (!(ke > 0.0))
         return;
 
-    const double ke_bar =
-        0.5 * static_cast<double>(n_dof) * ctx.runtime.units.boltz * T_live_;
-
-    // Two GLOBAL random draws, identical on every rank (seeded from step only).
-    std::mt19937_64 rng(step_seed(seed_, ctx.step));
-    std::normal_distribution<double> gauss(0.0, 1.0);
-    const double r1 = gauss(rng);
-    // Sum of squares of the remaining N_f-1 normals = chi^2(N_f-1) =
-    // Gamma((N_f-1)/2, scale 2). Drawn directly (Bussi's `sumnoises`).
-    double sum_sq = 0.0;
-    if (n_dof - 1 > 0) {
-        std::gamma_distribution<double> chi2(
-            0.5 * static_cast<double>(n_dof - 1), 2.0);
-        sum_sq = chi2(rng);
-    }
-
-    // Bussi Eq. A7 propagator for alpha^2.
-    const double c1 = std::exp(-dt_ / tau_);
-    const double factor =
-        (ke_bar / (static_cast<double>(n_dof) * ke)) * (1.0 - c1);
-    double alpha2 =
-        c1 + factor * (r1 * r1 + sum_sq)
-        + 2.0 * std::exp(-dt_ / (2.0 * tau_)) * std::sqrt(factor) * r1;
-    if (alpha2 < 0.0)
-        alpha2 = 0.0; // numerical guard; analytically alpha^2 >= 0
+    const double ke_bar = 0.5 * static_cast<double>(n_dof_) * ctx.runtime.units.thermal_energy(T_live_);
+    const ATV::md::CsvrNoise noise = ATV::md::csvr_noise(seed_, ctx.step, n_dof_);
+    const double alpha2 = ATV::md::csvr_alpha2(ke, ke_bar, static_cast<double>(n_dof_), dt_, tau_, noise);
     const double alpha = std::sqrt(alpha2);
 
-    // Rescale owned velocities by the single global factor.
-#pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i) {
-        sp_vx[i] *= alpha;
-        sp_vy[i] *= alpha;
-        sp_vz[i] *= alpha;
+    const auto rescale = [&](auto update) {
+        if (team == 1)
+        {
+            for (int i = 0; i < n; ++i)
+                update(i);
+        }
+        else
+        {
+#pragma omp parallel for schedule(static) num_threads(team)
+            for (int i = 0; i < n; ++i)
+                update(i);
+        }
+    };
+    if (bias_ == ATV::md::TemperatureBias::Com)
+    {
+        // v ← v_cm + α (v − v_cm): remove_bias, scale, restore_bias.
+        const double vcx = s.p[0] / s.mass;
+        const double vcy = s.p[1] / s.mass;
+        const double vcz = s.p[2] / s.mass;
+        const double shift = 1.0 - alpha;
+        rescale([&](int i) {
+            if (sp_type != nullptr && !in_group_(sp_type[i]))
+                return;
+            sp_vx[i] = alpha * sp_vx[i] + shift * vcx;
+            sp_vy[i] = alpha * sp_vy[i] + shift * vcy;
+            sp_vz[i] = alpha * sp_vz[i] + shift * vcz;
+        });
+    }
+    else
+    {
+        rescale([&](int i) {
+            if (sp_type != nullptr && !in_group_(sp_type[i]))
+                return;
+            sp_vx[i] *= alpha;
+            sp_vy[i] *= alpha;
+            sp_vz[i] *= alpha;
+        });
     }
 
-    // Conserved-quantity bookkeeping (Bussi Eq. 15): the thermostat did work
-    // dK = (alpha^2 - 1) K on the system; accumulate its negation so that
-    // E_pot + E_kin + H~_therm is drift-free.
-    const double ke_after = alpha2 * ke;
-    thermostat_energy_ += -(ke_after - ke);
-    f.meta.get(kConserved) =
-        f.meta.get(kEnergy) + ke_after + thermostat_energy_;
+    // Bussi Eq. 15: the heat bath took ekin_old (1 − λ²).
+    const double dk = (alpha2 - 1.0) * ke;
+    thermostat_energy_ -= dk;
+    if (!f.meta.contains(kThermostatEnergy.key))
+        f.meta.insert(kThermostatEnergy, 0.0);
+    f.meta.get(kThermostatEnergy) -= dk;
+    const double ke_all_after = 0.5 * mvv2e * s.mvv_all + dk;
+    f.meta.get(kConserved) = f.meta.get(kEnergy) + ke_all_after + f.meta.get(kThermostatEnergy);
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

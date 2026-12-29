@@ -40,14 +40,14 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
 /// @brief Phonon dispersion spectrum on a list of fractional q-points.
 ///
 /// Frame purity: \(\omega(\mathbf{q})\) lives here, never on Frame.
-struct PhononDispersionResult {
+struct PhononDispersionResult
+{
     /// @brief Fractional q-points (crystal coordinates of the unit cell).
     std::vector<std::array<double, 3>> qfrac;
 
@@ -73,17 +73,22 @@ struct PhononDispersionResult {
 /// `PhononResult::hessian` (or any equivalent matrix in the same atom
 /// order). Empty `qfrac` at call time fills the diamond path
 /// (`set_diamond_path(4)`).
-class PhononDispersion {
+class PhononDispersion
+{
   public:
-    /// @brief Fractional q-list. Empty → `set_diamond_path(4)` inside `compute`.
-    std::vector<std::array<double, 3>> qfrac;
+    /// @brief Choose the q-points.
+    /// @param qfrac Fractional reciprocal coordinates (finite). An empty list
+    ///        selects `set_diamond_path(4)` inside `compute`.
+    /// @throws std::invalid_argument when a coordinate is not finite.
+    void set_qfrac(std::vector<std::array<double, 3>> qfrac);
+    /// @return Chosen q-points, empty for the default path.
+    [[nodiscard]] const std::vector<std::array<double, 3>>& qfrac() const { return qfrac_; }
 
     /// @brief FCC/diamond high-symmetry path Γ–X–W–L–Γ–K.
     ///
-    /// Waypoints match `cpu::pw::Bands::set_diamond_path` (fractional of the
-    /// primitive reciprocal lattice).
-    ///
-    /// @param n_seg Samples per segment (including shared endpoints once).
+    /// The path of the band structures, `cpu::electronic::fcc_band_path`.
+    /// @param n_seg Samples per segment (including shared endpoints once), >= 2.
+    /// @throws std::invalid_argument when @p n_seg < 2.
     void set_diamond_path(int n_seg = 4);
 
     /// @brief \(\omega(\mathbf{q})\) for every point in `qfrac`.
@@ -97,13 +102,17 @@ class PhononDispersion {
     /// @param nc         Supercell repeats along \(\mathbf{c}\) (≥1).
     /// @return Owned spectrum; frequencies [cm⁻¹].
     /// @throws std::invalid_argument on shape / factor / atom-count mismatch.
-    PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc,
-                                   const cpu::Frame& unit, int na, int nb,
-                                   int nc) const;
+    [[nodiscard]] PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
+                                                 int na, int nb, int nc) const;
 
     /// @brief Raw Cartesian Fourier force constants C(q) [eV/Å²].
     ///
     /// Sums home-cell rows over all partner images with exp(+2πi q·R).
+    /// Between supercell grid points, R is the signed lattice translation
+    /// giving the shortest basis-pair separation. Tied images share the
+    /// block equally. Interactions with more distant periodic copies
+    /// cannot be resolved from a finite supercell. Increase its size
+    /// until the interpolated bands converge.
     /// No mass weighting or Hermitian projection is applied to this matrix.
     /// @param hessian_sc Cartesian IFCs [eV/Å²], shape [3N_sc,3N_sc].
     /// @param unit Primitive unit-cell Frame (not mutated).
@@ -111,11 +120,10 @@ class PhononDispersion {
     /// @param q_frac Fractional wavevector in the unit reciprocal basis.
     /// @param max_asymmetry Optional raw max |C−C†|/2 [eV/Å²].
     /// @return Raw complex [3N,3N] matrix at q.
-    xt::xtensor<std::complex<double>, 2>
-    force_constants_at_q(const xt::xtensor<double, 2>& hessian_sc,
-                         const cpu::Frame& unit, int na, int nb, int nc,
-                         const std::array<double, 3>& q_frac,
-                         double* max_asymmetry = nullptr) const;
+    xt::xtensor<std::complex<double>, 2> force_constants_at_q(const xt::xtensor<double, 2>& hessian_sc,
+                                                              const cpu::Frame& unit, int na, int nb, int nc,
+                                                              const std::array<double, 3>& q_frac,
+                                                              double* max_asymmetry = nullptr) const;
 
     /// @brief Frequencies [cm⁻¹] at a single fractional q (ascending).
     ///
@@ -124,12 +132,12 @@ class PhononDispersion {
     /// @param na,nb,nc   Supercell factors of `hessian_sc`.
     /// @param q_frac     Fractional wavevector.
     /// @return Length-\(3N\) wavenumbers [cm⁻¹], ascending.
-    std::vector<double>
-    frequencies_at_q(const xt::xtensor<double, 2>& hessian_sc,
-                     const cpu::Frame& unit, int na, int nb, int nc,
-                     const std::array<double, 3>& q_frac) const;
+    [[nodiscard]] std::vector<double> frequencies_at_q(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
+                                                       int na, int nb, int nc,
+                                                       const std::array<double, 3>& q_frac) const;
+
+  private:
+    std::vector<std::array<double, 3>> qfrac_;
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

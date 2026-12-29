@@ -8,7 +8,7 @@
 /// copy is overwritten by the next `run()`. Both functions are therefore thin
 /// shape wrappers over the shared `to_owned_array()` primitive
 /// (`owned_buffer.h`), which allocates, copies and attaches an `nb::capsule`
-/// deleter — a capsule is nanobind's owner object, a raw pointer plus the
+/// deleter — a capsule is the owner object, a raw pointer plus the
 /// function that frees it, which numpy keeps alive as the array's base. The
 /// buffer's lifetime therefore follows the numpy array and nothing in the
 /// engine has to stay alive.
@@ -42,7 +42,8 @@ using MatrixArray = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
 /// @param values Contiguous source values; an empty span yields an empty
 ///        `(0,)` array.
 /// @return A 1-D numpy array of length `values.size()` owning its buffer.
-inline VectorArray to_vector_array(std::span<const double> values) {
+inline VectorArray to_vector_array(std::span<const double> values)
+{
     return to_owned_array<VectorArray>(values, {values.size()});
 }
 
@@ -57,12 +58,13 @@ inline VectorArray to_vector_array(std::span<const double> values) {
 /// @return A `(rows, cols)` numpy array owning its buffer.
 /// @throws std::invalid_argument (Python `ValueError`) when the span length is
 ///         not `rows * cols` — a mis-sized matrix is never a shape to trim to.
-inline MatrixArray to_matrix_array(std::span<const double> values,
-                                   std::size_t rows, std::size_t cols) {
+inline MatrixArray to_matrix_array(std::span<const double> values, std::size_t rows, std::size_t cols)
+{
     if (values.size() != rows * cols)
-        throw std::invalid_argument(
-            "matrix buffer length " + std::to_string(values.size())
-            + " does not match the requested shape (" + std::to_string(rows)
-            + ", " + std::to_string(cols) + ")");
+    {
+        throw std::invalid_argument("matrix buffer length " + std::to_string(values.size()) +
+                                    " does not match the requested shape (" + std::to_string(rows) + ", " +
+                                    std::to_string(cols) + ")");
+    }
     return to_owned_array<MatrixArray>(values, {rows, cols});
 }

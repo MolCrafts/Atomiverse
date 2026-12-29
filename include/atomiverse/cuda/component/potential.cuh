@@ -6,15 +6,18 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Classical potential energy / force term.
-class Potential : public Component {
+class Potential : public Component
+{
   public:
-    bool provides_energy() const override { return true; }
-    bool provides_force() const override { return true; }
+    /// @brief Kind default: a force term reports under Pair (bonded and reciprocal styles override).
+    /// @return `ProfileCategory::pair`.
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::pair; }
+    [[nodiscard]] bool provides_energy() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

@@ -1,14 +1,12 @@
 # GPW Berry-phase polarization
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 King–Smith–Vanderbilt (KSV) formal polarization of a periodic insulator on the
 CPU GPW method: string meshes of k-points along each reciprocal lattice vector,
 occupied link determinants between neighbouring k-points, and the electronic
 polarization from the string-averaged Berry phase. `cpu::gpw::BerryPolarization`
-(public members `k_perp`, `k_string`, `directions`) takes a built
+(`set_strings`, `set_directions`) takes a built
 `cpu::gpw::GpwDft` and the Frame and returns phases, electronic / ionic / total
-fractional polarization and the dipole; no `*Config` bag, no factory.
+fractional polarization and the dipole.
 
 The case runs bulk diamond Si in two sections: `periodic-berry-gpw`
 (closed-shell RKS, `n_occ = 8`) and `periodic-berry-gpw-uks` (collinear UKS,
@@ -16,12 +14,12 @@ The case runs bulk diamond Si in two sections: `periodic-berry-gpw`
 literature pins; the CP2K twin supplies the fair wall. Only the UKS variant has
 a section on this page; the RKS record lives in the case `REFERENCE.md`.
 
-Case: `ctest -R '^gpw/berry-phase$'` — sources and oracle record in [`regressions/gpw/berry-phase/`](../../../regressions/gpw/berry-phase/). One section of the case per `##` heading below: `atv_regressions --case gpw/berry-phase --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/berry-phase/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/berry-phase).
 
 ## Common setup
 
 - **System:** diamond Si, 4-atom body-centred tetragonal orthorhombic cell,
-  \(a = 5.43\) Å, DZVP-MOLOPT-GTH / GTH-PBE-q4, `XcKind::PADE`, 80 Ry density
+  \(a = 5.43\) Å, DZVP-MOLOPT-GTH / GTH-PBE-q4, `XCType::PADE`, 80 Ry density
   cutoff, SCF tol \(10^{-7}\) Ha; strings `k_perp = 1`, `k_string = 4`.
 - **Pins:** (1) centrosymmetric crystal ⇒ every ideal-Si \(p_i\) on the
   half-quantum lattice; (2) elemental crystal ⇒ Born effective charge
@@ -47,10 +45,11 @@ phases); electronic polarization
 
 ```cpp
 // frame: Si positions [Å], Z = 14 in kAtom_atomic_number, orthorhombic box [Å]
-GpwDft m{{Si}, /*cutoff_ry=*/80.0, XcKind::PADE};
-m.n_alpha = 8; m.n_beta = 8; m.n_occ = 0;
+GpwDft m{{Si}, /*cutoff_ry=*/80.0, cpu::xc::XCType::PADE};
+m.set_spin(8, 8);
 m.build(frame);
-BerryPolarization berry;   // k_perp, k_string, directions
+BerryPolarization berry;
+berry.set_strings(/*k_perp=*/1, /*k_string=*/4);
 auto r = berry.compute(m, frame);
 ```
 

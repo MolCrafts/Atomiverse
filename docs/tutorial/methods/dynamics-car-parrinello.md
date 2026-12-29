@@ -1,7 +1,5 @@
 # Car–Parrinello molecular dynamics
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Car–Parrinello molecular dynamics (CPMD; Car & Parrinello, *PRL* **55**, 2471
 (1985); Marx & Hutter, *Ab Initio Molecular Dynamics*, CUP 2009, §2.4–2.5)
 treats the occupied orbitals as classical fictitious degrees of freedom with
@@ -18,12 +16,12 @@ CP mode is a **wrapper type**, not a flag on the method. On the GPW side
 `cpu::electronic::CarParrinello{cpu::gpw::GPWEvaluator{GpwDft{…},
 /*compute_forces=*/true}, mu_au}` (`cpu/electronic/car_parrinello.h`), with an
 optional third argument `cpu::electronic::ElectronicThermostat{ekin_target_ha,
-tau_e_fs}`; the `cpmd` / `cpmd_mu` mode bits are private on `GPWEvaluator`. On
+tau_e_fs}`. On
 the Gaussian SCF side `cpu::electronic::CarParrinelloMethod<Method>{method,
 mu_au}` for `cpu::scf::{RHF, RKS, UHF, UKS}` (`cpu/electronic/aimd_method.h`),
-with optional `ScfElectronicThermostat{ekin_target_ha, tau_e_fs}`. Either
+with optional `ElectronicThermostat{ekin_target_ha, tau_e_fs}`. Either
 wrapper is bound to `cpu::md::MD` + NVE `cpu::md::VelocityVerlet` with
-`set_evaluator_ref` (a borrow, so readbacks stay live after `run()`), and
+`set_evaluator_ref` (a borrow, so readbacks stay live after `calc_energy()`), and
 `cpu::md::CpmdConserved` publishes the conserved energy. The sections cover
 closed-shell Γ GPW (H₂O), Γ-UKS GPW (O₂ triplet), multi-k RKS and UKS GPW
 (periodic H₂), the electronic Nosé–Hoover thermostat, and the AO methods
@@ -31,7 +29,7 @@ closed-shell Γ GPW (H₂O), Γ-UKS GPW (O₂ triplet), multi-k RKS and UKS GPW
 `cpmd-thermostat-kpoints` section (multi-k RKS CP with the electronic
 thermostat per k channel; oracle record in the case `REFERENCE.md`).
 
-Case: `ctest -R '^dynamics/car-parrinello$'` — sources and oracle record in [`regressions/dynamics/car-parrinello/`](../../../regressions/dynamics/car-parrinello/). One section of the case per `##` heading below: `atv_regressions --case dynamics/car-parrinello --section <name>`.
+Record of the comparison with the reference program: [`regressions/dynamics/car-parrinello/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/car-parrinello).
 
 ## Theory and common API
 
@@ -81,9 +79,11 @@ requires an MD integrator publishing the timestep").
 
 ```cpp
 constexpr double dt = 0.1; // fs — nuclear and electronic share one step
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
-dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = true;
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 // mu [a.u. electron mass] is a constructor argument of the CP wrapper.
 cpu::electronic::CarParrinello eval{std::move(gpw), /*mu_au=*/2000.0};
@@ -107,7 +107,7 @@ of \(E_{\mathrm{cons}}\): bound at `md::Phase::end_of_step` order −90 (after
 `Conserved` column reports CP drift instead of a nuclear-only quantity — and it
 throws (naming the missing key) rather than substituting 0 when no CPMD
 evaluator ran. Do **not** combine it with another `kConserved` owner
-(`NoseHooverNPT`, `NphIntegrator`, `ParrinelloRahmanNPT`, `FixCSVR`): two
+(`NoseHooverNH`, `ParrinelloRahmanNPT`, `FixCSVR`): two
 components would fight over one channel, and CPMD is an NVE-nuclei path.
 
 Because the value lives on the frame, a drift watchdog is ordinary user code —
@@ -146,9 +146,7 @@ channel):
 
 ```cpp
 cpu::electronic::Cpmd cp(2000.0);  // throws if mu <= 0
-cp.thermostat = true;              // optional NH: K0 [Ha], tau_e [fs]
-cp.ekin_target_ha = 1e-5;
-cp.tau_e_fs = 50.0;
+cp.set_thermostat(1e-5, 50.0);     // optional NH: K0 [Ha], tau_e [fs]
 cp.seed(C_occ);             // after cold SCF; NH state reset
 cp.align_to_overlap(S);     // after nuclei move
 cp.advance(H, S, dt_fs);    // NH½ → VV+RATTLE → NH½
@@ -177,7 +175,7 @@ twin. Absolute single-point E/F parity is owned by the static GPW pages.
 
 ### Common exclusions
 
-- GPW CP refuses an OT seed (`use_ot`) and simultaneous XL-BOMD or
+- GPW CP refuses an OT seed and simultaneous XL-BOMD or
   second-generation CP at `build()`; the AO wrapper refuses `xl_bomd`
   symmetrically.
 - Nuclear thermostat / joint ion–electron NVT-CP; nuclear RATTLE (`FixRattle`).
@@ -269,7 +267,7 @@ through `wrapper.method()`.
 | Public surface | Meaning |
 | --- | --- |
 | `CarParrinelloMethod<Method>{Method method, double mu_au}` | Move a configured `RHF` / `RKS` / `UHF` / `UKS` in and enable CP with fictitious electronic mass μ [a.u. electron mass]. Throws `std::invalid_argument` unless μ is finite and > 0. **Nested MD force slot only** — a standalone `run()` / `forces()` on a CP-enabled method throws `std::logic_error` (there is no nuclear trajectory for the electrons to follow at a single point) |
-| `CarParrinelloMethod<Method>{Method, double mu_au, ScfElectronicThermostat{ekin_target_ha, tau_e_fs}}` | Same, plus a Nosé–Hoover thermostat on the fictitious DOF: target fictitious kinetic energy \(K_0\) [Hartree] and coupling time τ_e [fs]. The two-argument constructor is NVE electrons |
+| `CarParrinelloMethod<Method>{Method, double mu_au, ElectronicThermostat{ekin_target_ha, tau_e_fs}}` | Same, plus a Nosé–Hoover thermostat on the fictitious DOF: target fictitious kinetic energy \(K_0\) [Hartree] and coupling time τ_e [fs]. The two-argument constructor is NVE electrons |
 | `double last_electronic_ke_ev() const` | \(T_e\) [eV] of the last step; also on `frame.meta[kEnergyElectronKinetic]` |
 | `double last_electronic_thermostat_ev() const` | \(E^{e}_{\mathrm{therm}}\) [eV]; exactly 0 without the thermostat; also on `frame.meta[kEnergyElectronThermostat]` |
 
@@ -279,23 +277,23 @@ orbital energies, occupations, \(\langle S^2\rangle\)) stays the **seed SCF's**.
 Observers must read it as the launch state, not the current one.
 
 **Refusal lattice.** ROHF/ROKS (shared spatial orbitals are not independent
-channels), GHF (spinor CP is new physics), `predictor()` (no ASPC-CP hybrid),
-`ri != RI::None`, `x2c`, `solvent_eps > 0`, `mom != Off`, `soscf`, non-empty
-`point_charges` (the QM/MM × CPMD seam — lifting this gate *is* the
-integration), nonzero `external_field`, `d3bj`/`d4`, `compute_force = false`,
+channels), GHF (spinor CP is new physics), `set_predictor()` (no ASPC-CP hybrid),
+density fitting, X2C, a continuum solvent, a MOM reference, SOSCF, point
+charges (the QM/MM × CPMD seam — lifting this gate *is* the
+integration), a nonzero external field, D4, `set_compute_force(false)`,
 non-positive or non-finite μ / thermostat parameters, and a near-singular
 overlap (`n_dropped > 0`) at the seed all throw. **Dispersion is refused
-because `ScfGradient` carries no d3bj/d4 force terms** while the total energy
+because the CP force carries no D4 term** while the total energy
 (`e_total_`) includes the dispersion contribution — \(E_{\mathrm{cons}}\) would
-drift silently. `xl_bomd`
+drift silently. XL-BOMD
 ([xl-bomd-rhf-water](dynamics-xl-bomd.md#xl-bomd-rhf-water)) is mutually
-exclusive with `cpmd` in **both** directions (no unit test in the tree
+exclusive with CP in **both** directions (no unit test in the tree
 asserts it).
 
 ```cpp
 constexpr double dt = 0.05; // fs
 cpu::scf::RKS rks_base{cpu::scf::BasisSet::STO3G, cpu::scf::XCType::LSDA};  // or RHF / UHF{basis, n_a, n_b} / UKS
-rks_base.tol = 1e-9;
+rks_base.set_convergence(1e-9);
 cpu::electronic::CarParrinelloMethod<cpu::scf::RKS> rks{std::move(rks_base),
                                                         /*mu_au=*/1000.0};
 cpu::md::MD sim;
@@ -330,7 +328,7 @@ short window.
 ### Pin
 
 - **Contract** (no unit test in the tree gates it): the full
-  refusal lattice; standalone `run()`/`forces()` throws; both dt-gate surfaces;
+  refusal lattice; standalone `calc_energy()`/`calc_forces()` throws; both dt-gate surfaces;
   `compute_at_density` vs `compute` parity at a converged determinant
   (restricted and unrestricted); seed-then-step returns `iterations() == 0`;
   the electronic meta keys are published.
@@ -378,8 +376,8 @@ changes and \(T_e > 0\) is a hard gate there.
 
 | What | Path |
 | ---- | ---- |
-| CP composed node (`CarParrinelloMethod`, `ScfElectronicThermostat`) | `aimd_method.h` |
-| Mode storage, `TimestepConsumer`, seed/step | `mean_field_method.h`, `src/cpu/scf/mean_field_method.cpp` |
+| CP composed node (`CarParrinelloMethod`, `ElectronicThermostat`) | `aimd_method.h`, `electronic_thermostat.h` |
+| Mode storage, `TimestepConsumer`, seed/step | `mean_field_method.h`, `src/cpu/scf/mean_field_dynamics.cpp` |
 | Fixed-state gradient (`compute_at_density`) | `gradient.h`, `src/cpu/scf/internal/gradient.cpp` |
 | Fixed-density energy | `src/cpu/scf/internal/mean_field_energy.cpp` |
 | Propagator / \(E_{\mathrm{cons}}\) assembler | `cpmd.h` / `cpmd_conserved.h` |
@@ -387,8 +385,8 @@ changes and \(T_e > 0\) is a hard gate there.
 ### Limitations
 
 - PW CPMD, OT-CP, multi-k and CPMD stress are not on the AO path.
-- QM/MM × CPMD: the `point_charges` gate stays shut.
-- The d3bj/d4 gradient gap is verified and refused, not fixed.
+- QM/MM × CPMD: the point-charge gate stays shut.
+- The CP force has no D4 term, so a reference with D4 is refused.
 - GGA / hybrid XC gradients at a non-stationary density run the same code path
   but are not pinned (LSDA only).
 
@@ -420,8 +418,8 @@ After one cold UKS SCF seed, production steps evaluate dual-spin KS
 energy/forces at the current densities (`iters==0`). Spin densities
 \(\rho_\alpha,\rho_\beta\); Hartree from the total density; spin-resolved
 **PADE LSD** XC (Goedecker, Teter, Hutter, *Phys. Rev. B* **54**, 1703
-(1996)); dual KS matrices \(H_\alpha,H_\beta\). Occupations are explicit
-members `n_alpha` / `n_beta` (not a multiplicity bag): O GTH-q6 → 6 valence e⁻
+(1996)); dual KS matrices \(H_\alpha,H_\beta\). Occupations are set
+with `set_spin(n_alpha, n_beta)`: O GTH-q6 → 6 valence e⁻
 per O → 12 valence e⁻; multiplicity 3 ⇒ \(N_\alpha=7\), \(N_\beta=5\).
 Martyna–Tuckerman isolated electrostatics (Martyna & Tuckerman, *J. Chem.
 Phys.* **110**, 2810 (1999); `nonperiodic=true` / CP2K `PSOLVER MT`); the
@@ -430,11 +428,12 @@ molecule must be **cell-centered**. The geometry is shared with
 [xl-bomd-uks](dynamics-xl-bomd.md#xl-bomd-uks), which own absolute E/F parity.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O}, 200.0, cpu::gpw::XcKind::PADE};
-dft.max_iter = 80;  dft.tol = 1e-5;  dft.mix = 0.4;
-dft.nonperiodic = true;
-dft.n_alpha = 7; // multiplicity 3, 12 valence e⁻
-dft.n_beta = 5;
+cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};
+dft.set_max_iter(80);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.4);
+dft.set_nonperiodic(true);
+dft.set_spin(7, 5);  // multiplicity 3, 12 valence e⁻
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::CarParrinello eval{std::move(gpw), /*mu_au=*/2000.0};
 // … MD + VelocityVerlet{0.1} + set_evaluator_ref(eval) as above
@@ -455,7 +454,7 @@ or the electronic RATTLE.
 | Coordinates (Å) | O (6, 6, 5.39625), O (6, 6, 6.60375) — cell-centered |
 | Cell | `cpu::Box::cubic(12.0)` (12 × 12 × 12 Å), `PERIODIC NONE` |
 | Basis / PP | DZVP-MOLOPT-GTH / GTH-PBE-q6 (ATV); twin lists GTH-PADE-q6 |
-| XC | PADE LSD (`XcKind::PADE` / CP2K `&XC_FUNCTIONAL PADE` + `LSD`) |
+| XC | PADE LSD (`XCType::PADE` / CP2K `&XC_FUNCTIONAL PADE` + `LSD`) |
 | Cutoff | **200 Ry** (envelope run; absolute E/F pin uses 400 Ry elsewhere) |
 | Masses | O 15.999 amu |
 | Initial velocity | antisymmetric stretch \(v_z = -0.0008, +0.0008\) Å/fs (no COM translation) |
@@ -559,11 +558,12 @@ baseline + 4 production), except spin: collinear UKS, \(n_\alpha = n_\beta = 1\)
 (LSD).
 
 ```cpp
-cpu::gpw::GpwDft dft{{H}, 100.0, cpu::gpw::XcKind::PADE};
-dft.max_iter = 80;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.n_alpha = 1;  dft.n_beta = 1;                  // collinear UKS
-dft.k_mesh[2] = 2;  dft.k_time_reversal = false;   // 1×1×2, n_k = 2
+cpu::gpw::GpwDft dft{{H}, 100.0, cpu::xc::XCType::PADE};
+dft.set_max_iter(80);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_spin(1, 1);  // collinear UKS
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // 1×1×2, n_k = 2
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::CarParrinello cp{std::move(gpw), /*mu_au=*/400.0};
 cpu::md::MD md;
@@ -573,7 +573,7 @@ md.build();
 md.run(frame, /*steps=*/6);        // 1 SCF seed + 1 CP baseline + 4 production
 ```
 
-Headers: `cpu/electronic/car_parrinello.h`, `cpu/electronic/cpmd_cplx.h`,
+Headers: `cpu/electronic/car_parrinello.h`, `cpu/electronic/cpmd.h`,
 `cpu/gpw/gpw_evaluator.h`.
 
 ### Validation (CP2K-anchored surface + literature envelope)
@@ -712,7 +712,6 @@ no unit test in the tree.
 
 ## cpmd-uks-thermostat-kpoints — Multi-k UKS CPMD with electronic Nosé–Hoover, H₂ {#cpmd-uks-thermostat-kpoints}
 
-*No section of the case runs this variant.*
 
 The [cpmd-uks-kpoints](#cpmd-uks-kpoints) (dual-spin Bloch CP) ×
 `cpmd-thermostat-kpoints` (multi-k electronic NH) combination: one

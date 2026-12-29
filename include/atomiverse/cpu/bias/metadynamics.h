@@ -20,12 +20,12 @@
 #include "atomiverse/cpu/bias/collective_variable.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV {
-namespace cpu {
-namespace bias {
+namespace ATV::cpu::bias
+{
 
 /// @brief N-dimensional well-tempered metadynamics Bias.
-class Metadynamics : public cpu::Bias {
+class Metadynamics : public cpu::Bias
+{
   public:
     /// @param cvs Owned collective variables (size n ≥ 1).
     /// @param height Initial hill height h0 [eV].
@@ -33,25 +33,22 @@ class Metadynamics : public cpu::Bias {
     /// @param temperature T [K] for the well-tempered factor.
     /// @param bias_factor γ ≥ 1 (γ=1 → constant height).
     /// @param pace Deposit one hill every this many launches (≥ 1).
-    Metadynamics(std::vector<std::unique_ptr<CollectiveVariable>> cvs,
-                 double height, std::vector<double> sigma, double temperature,
-                 double bias_factor = 10.0, int pace = 10);
+    Metadynamics(std::vector<std::unique_ptr<CollectiveVariable>> cvs, double height, std::vector<double> sigma,
+                 double temperature, double bias_factor = 10.0, int pace = 10);
 
-    std::string name() const override { return "metadynamics"; }
+    [[nodiscard]] std::string name() const override { return "metadynamics"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    int ndim() const { return static_cast<int>(cvs_.size()); }
-    /// @brief Number of collective variables (alias of `ndim`).
-    int n_cv() const { return ndim(); }
-    int n_hills() const { return static_cast<int>(heights_.size()); }
+    [[nodiscard]] int ndim() const { return static_cast<int>(cvs_.size()); }
+    [[nodiscard]] int n_hills() const { return static_cast<int>(heights_.size()); }
     /// @brief Last CV vector (size ndim).
-    const std::vector<double>& last_cv() const { return last_s_; }
-    double last_bias_energy() const { return last_u_; }
+    [[nodiscard]] const std::vector<double>& last_cv() const { return last_s_; }
+    [[nodiscard]] double last_bias_energy() const { return last_u_; }
 
   private:
-    double bias_at_(const std::vector<double>& s) const;
+    [[nodiscard]] double bias_at_(const std::vector<double>& s) const;
     void dV_ds_(const std::vector<double>& s, std::vector<double>& out) const;
 
     std::vector<std::unique_ptr<CollectiveVariable>> cvs_;
@@ -60,7 +57,7 @@ class Metadynamics : public cpu::Bias {
     double temperature_ = 300;
     double gamma_ = 10;
     int pace_ = 10;
-    int step_ = 0;
+    BigInt step_ = 0;
     /// Flat hill centers: hill k at centers_[k*ndim + α].
     std::vector<double> centers_;
     std::vector<double> heights_;
@@ -70,6 +67,4 @@ class Metadynamics : public cpu::Bias {
     double last_u_ = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

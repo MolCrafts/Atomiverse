@@ -7,7 +7,7 @@
 /// the next `run()` (`HessianResult`), a temporary (`GradientResult::forces`),
 /// or a live working frame that keeps evolving (`cpu::mc` columns). So every
 /// array crossing the boundary is a *copy* whose buffer numpy owns: allocate,
-/// copy element by element, attach an `nb::capsule` — nanobind's owner object,
+/// copy element by element, attach an `nb::capsule` — the owner object,
 /// a raw pointer plus the function that frees it, which numpy keeps alive as
 /// the array's base — and release the temporary owner to it. The buffer's
 /// lifetime then follows the array and nothing in the engine has to outlive
@@ -51,15 +51,13 @@ namespace nb = nanobind;
 /// @return An `Array` of `shape` owning its buffer; the buffer is released by
 ///         the array's capsule deleter, not by the caller.
 template <typename Array, typename Source>
-Array to_owned_array(std::span<const Source> values,
-                     std::initializer_list<std::size_t> shape) {
+Array to_owned_array(std::span<const Source> values, std::initializer_list<std::size_t> shape)
+{
     using Element = std::remove_const_t<typename Array::Scalar>;
     auto buffer = std::make_unique<Element[]>(values.size());
-    std::transform(
-        values.begin(), values.end(), buffer.get(),
-        [](const Source& value) { return static_cast<Element>(value); });
-    nb::capsule owner(buffer.get(), [](void* p) noexcept {
-        delete[] static_cast<Element*>(p);
-    });
+    std::transform(values.begin(), values.end(), buffer.get(),
+                   [](const Source& value) { return static_cast<Element>(value); });
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the capsule owns the buffer through a void pointer
+    nb::capsule owner(buffer.get(), [](void* p) noexcept { delete[] static_cast<Element*>(p); });
     return Array(buffer.release(), shape, owner);
 }

@@ -3,18 +3,19 @@
 ///        SCF-private workspace.
 ///
 /// Cavity = union of atom-centered spheres (Bondi radii × scale); surface
-/// discretized by Lebedev points with hard bury-delete (a point inside any
-/// other sphere is discarded — the cavity surface is discontinuous in nuclear
-/// coordinates; SWIG smoothing is intentionally out of scope).
+/// discretized by Lebedev points with Gaussian charges and the smooth
+/// switching of Lange & Herbert (SWIG, J. Chem. Phys. 133, 244111 (2010)):
+/// a point that moves into another sphere loses its area a_k and charge
+/// continuously through its exposed fraction F_k, so the energy of all three
+/// models is a smooth function of the nuclear coordinates.
 ///
 /// Conductor-like models (C-PCM / COSMO):
 ///
 ///   S q = −f(ε) V,   f(ε) = (ε−1)/(ε+x)
 ///
-/// with x=0 (C-PCM, Barone–Cossi / PySCF default) or x=0.5 (original COSMO,
-/// Klamt).
+/// with x=0 or x=0.5 (original COSMO, Klamt).
 ///
-/// IEF-PCM (Cancès–Mennucci–Tomasi; PySCF `method='IEF-PCM'`):
+/// IEF-PCM (Cancès–Mennucci–Tomasi):
 ///
 ///   f(ε) = (ε−1)/(ε+1)
 ///   DA = D ⊙ A  (column-scale by tessera areas)
@@ -26,11 +27,9 @@
 /// Kᵀ v_K = V and q̃ = Rᵀ v_K. Electrostatic free energy
 /// ΔG_el = ½ q_sym · V [Hartree].
 ///
-/// S uses the Lange–Herbert Gaussian-smeared Coulomb form (erf(ξr)/r, ξ from
-/// the Lebedev XI table) when the order is tabulated, else the classical
-/// point-charge S with Klamt–Schüürmann diagonal 1.0694 √(4π/a_k). D is the
-/// corresponding double-layer operator (Lange & Herbert, JCP 133, 244111
-/// (2010)). Non-electrostatic terms are **not** included.
+/// S_kl = erf(ξ_kl r)/r with S_kk = ξ_k √(2/π)/F_k; ξ from the Lebedev table
+/// of the same paper. D is the corresponding double-layer operator.
+/// Non-electrostatic terms are **not** included.
 ///
 /// Refs: Barone & Cossi, J. Phys. Chem. A 102, 1995 (1998),
 /// DOI 10.1021/jp9716997; Klamt & Schüürmann, J. Chem. Soc. Perkin Trans. 2
@@ -49,14 +48,12 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Bondi van der Waals radius [Å] (Bondi, J. Phys. Chem. 68, 441
-///        (1964)), with the common PCM **modified Bondi** hydrogen radius
-///        of 1.1 Å (PySCF / Q-Chem). Unsupported Z throws — no fallback.
+///        (1964)), with the common PCM **modified Bondi** hydrogen radius of
+///        1.1 Å. Unsupported Z throws — no fallback.
 /// @param Z Atomic number (dimensionless).
 /// @return Radius [Å].
 /// @throws std::invalid_argument when Z is outside the table.
@@ -66,10 +63,12 @@ namespace internal {
 ///
 /// Positions and matrices are internal Hartree–Bohr units after construction
 /// (atoms enter in Bohr, as in `internal::IntegralWorkspace::atoms`).
-class Pcm {
+class Pcm
+{
   public:
     /// @brief Result of one density-dependent reaction-field update.
-    struct Result {
+    struct Result
+    {
         xt::xtensor<double, 2> V_pcm; ///< Reaction-field AO matrix [Hartree].
         double delta_g_el = 0;        ///< Electrostatic free energy ½ q·V
                                       ///< [Hartree].
@@ -79,18 +78,17 @@ class Pcm {
     /// @param atoms         Nuclei (Z, positions [Bohr]).
     /// @param eps           Solvent dielectric constant ε (dimensionless);
     ///                      must be > 0 when the model is active.
-    /// @param radii_scale   Multiplier on Bondi radii (dimensionless;
-    ///                      default 1.2, Q-Chem / PySCF convention).
+    /// @param radii_scale Multiplier on Bondi radii (dimensionless; default
+    ///                      1.2).
     /// @param x             Dielectric scaling in f(ε)=(ε−1)/(ε+x) for
     ///                      conductor models (0 → C-PCM, 0.5 → COSMO).
     ///                      Ignored for `SolventModel::IEFPCM`.
-    /// @param lebedev_n     Lebedev points per sphere before bury-delete
-    ///                      (default 302, algebraic degree 29).
+    /// @param lebedev_n     Lebedev points per sphere: 6, 38, 50, 86, 110,
+    ///                      194, 302 (default), 590 or 770.
     /// @param model         Continuum model (default C-PCM).
     /// @throws std::invalid_argument on empty atoms, non-positive ε, unknown
     ///         Lebedev order, or unsupported element.
-    Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale = 1.2,
-        double x = 0.0, int lebedev_n = 302,
+    Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale = 1.2, double x = 0.0, int lebedev_n = 302,
         SolventModel model = SolventModel::CPCM);
 
     /// @brief Generate tesserae, factor the PCM kernel, and cache unit-charge
@@ -99,8 +97,7 @@ class Pcm {
     /// @param shells Cartesian AO shell list (engine convention).
     /// @param c2s    Optional Cartesian→spherical transform (n_cart × n_sph);
     ///               empty ⇒ keep matrices in the Cartesian AO basis.
-    void prepare(const std::vector<native::Shell>& shells,
-                 const xt::xtensor<double, 2>& c2s = {});
+    void prepare(const std::vector<native::Shell>& shells, const xt::xtensor<double, 2>& c2s = {});
 
     /// @brief Solve the continuum equation for the current total density and
     ///        contract the apparent surface charges into V_pcm.
@@ -116,30 +113,18 @@ class Pcm {
     /// @return V_pcm (zero if no AOs prepared) and ΔG_el [Hartree].
     [[nodiscard]] Result update_nuclear_only() const;
 
-    /// @brief Dielectric scaling f(ε) used by the active model (dimensionless).
-    [[nodiscard]] double f_epsilon() const;
-
     /// @brief Active continuum model.
     [[nodiscard]] SolventModel model() const { return model_; }
 
-    /// @brief Number of exposed tesserae after bury-delete (dimensionless).
-    [[nodiscard]] int n_tesserae() const {
-        return static_cast<int>(pos_.size());
-    }
+    /// @brief Number of tesserae that are at least partly exposed (dimensionless).
+    [[nodiscard]] int n_tesserae() const { return static_cast<int>(pos_.size()); }
 
     /// @brief Apparent surface charges from the most recent `update` [e].
     ///        Empty until the first update.
-    [[nodiscard]] const std::vector<double>& last_charges() const {
-        return last_q_;
-    }
+    [[nodiscard]] const std::vector<double>& last_charges() const { return last_q_; }
 
     /// @brief Tessera positions [Bohr] (const view of the cavity surface).
-    [[nodiscard]] const std::vector<std::array<double, 3>>& positions() const {
-        return pos_;
-    }
-
-    /// @brief Tessera areas a_k [Bohr²].
-    [[nodiscard]] const std::vector<double>& areas() const { return area_; }
+    [[nodiscard]] const std::vector<std::array<double, 3>>& positions() const { return pos_; }
 
   private:
     std::vector<native::Atom> atoms_; ///< Nuclei [Bohr].
@@ -150,7 +135,9 @@ class Pcm {
 
     std::vector<std::array<double, 3>> pos_; ///< Tessera centres [Bohr].
     std::vector<std::array<double, 3>> nrm_; ///< Outward unit normals.
-    std::vector<double> area_;               ///< Tessera areas [Bohr²].
+    std::vector<double> exposed_;            ///< Exposed fraction F of each
+                                             ///< tessera, in (0, 1].
+    std::vector<double> area_;               ///< Exposed areas [Bohr²].
     std::vector<double> R_sphere_;           ///< Sphere radius of parent
                                              ///< atom [Bohr] (per tessera).
     std::vector<double> xi_;                 ///< Lange–Herbert Gaussian ξ.
@@ -172,10 +159,13 @@ class Pcm {
 
     mutable std::vector<double> last_q_; ///< Last solved ASC [e].
 
+    /// Points of the scaled Bondi spheres with their exposed fractions.
+    void place_tesserae_(double radii_scale, int lebedev_n);
+    void set_nuclear_potential_();
+    /// Fills S and returns the double-layer matrix D (empty for conductors).
+    [[nodiscard]] xt::xtensor<double, 2> surface_matrices_();
+    void set_iefpcm_kernel_(const xt::xtensor<double, 2>& D);
     Result solve_and_contract_(const std::vector<double>& V) const;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

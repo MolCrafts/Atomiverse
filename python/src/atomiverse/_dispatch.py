@@ -15,8 +15,13 @@ from atomiverse._binding import _cpp, has_domain
 EVALUATOR_DISPATCH: dict[type, str] = {
     _cpp.PairLJCut: "set_evaluator_pair_lj_cut",
     _cpp.PairLJCutCoulLong: "set_evaluator_pair_lj_cut_coul_long",
+    _cpp.PairCoulDSF: "set_evaluator_pair_coul_dsf",
+    _cpp.PairCoulWolf: "set_evaluator_pair_coul_wolf",
     _cpp.PairCoulCut: "set_evaluator_pair_coul_cut",
     _cpp.CoulLong: "set_evaluator_coul_long",
+    # Direct reciprocal Ewald needs no FFT: unconditional, beside the task
+    # wire like KSpacePPPM (local runs only).
+    _cpp.KSpaceEwald: "set_evaluator_kspace_ewald",
     _cpp.BondHarmonic: "set_evaluator_bond_harmonic",
     _cpp.AngleHarmonic: "set_evaluator_angle_harmonic",
     _cpp.DihedralMultiHarmonic: "set_evaluator_dihedral_multi_harmonic",
@@ -33,8 +38,8 @@ EVALUATOR_DISPATCH: dict[type, str] = {
     _cpp.DihedralCharmm: "set_evaluator_dihedral_charmm",
     _cpp.ImproperHarmonic: "set_evaluator_improper_harmonic",
     _cpp.AngleCosine: "set_evaluator_angle_cosine",
-    # Amber/GAFF improper registered beside the MPI task wire (like
-    # KSpacePPPM): local runs only.
+    # Amber/GAFF torsions with no MPI task payload.
+    _cpp.DihedralFourier: "set_evaluator_dihedral_fourier",
     _cpp.ImproperCvff: "set_evaluator_improper_cvff",
 }
 
@@ -42,14 +47,14 @@ EVALUATOR_DISPATCH: dict[type, str] = {
 if has_domain("md"):
     EVALUATOR_DISPATCH[_cpp.FixEfield] = "set_evaluator_fix_efield"
 
-# The PME reciprocal solver is compile-optional (ATV_BUILD_KSPACE / FFTW3),
+# The PME reciprocal solver is compile-optional (ATV_BUILD_KSPACE),
 # so it joins the allow-list only on an extension that carries it.
 if has_domain("kspace"):
     EVALUATOR_DISPATCH[_cpp.KSpacePME] = "set_evaluator_kspace_pme"
     EVALUATOR_DISPATCH[_cpp.KSpacePPPM] = "set_evaluator_kspace_pppm"
 
 # Plane-wave DFT is the other electronic-structure force source
-# (ATV_BUILD_PW / FFTW3): one SCF per step, analytic ionic forces from its
+# (ATV_BUILD_PW): one SCF per step, analytic ionic forces from its
 # density, and the analytic virial whenever the plan reads stress (a cell
 # relaxer or a stress/pressure criterion). Capability-probed like the two
 # above.
@@ -59,28 +64,25 @@ if has_domain("pw"):
 
 #: Borrowed native methods with multiple inheritance in C++: their Component /
 #: DriverNode base sits at a nonzero offset, so each is bound through its own
-#: concrete setter rather than a nanobind base cast. Only the names this
+#: concrete setter rather than a base-class cast. Only the names this
 #: extension carries.
 CONCRETE_METHOD_TYPES: tuple[type, ...] = tuple(
     getattr(_cpp, name)
-    for name in ("AM1", "RM1", "MNDO", "PM3", "DFTB2",
-                 "_CudaAM1", "_CudaRM1", "_CudaMNDO", "_CudaPM3")
+    for name in ("AM1", "RM1", "MNDO", "PM3", "DFTB2", "_CudaAM1", "_CudaRM1", "_CudaMNDO", "_CudaPM3", "_CudaGFN1")
     if hasattr(_cpp, name)
 )
 
 
-def unsupported_evaluator_message(component: object) -> str:
-    """Return the ``TypeError`` text for a component no facade accepts.
-
-    One message for both facades, for the same reason as one table: the
-    supported list must not go stale on one side. It names the NDDO methods
-    too, since ``bind_evaluator`` accepts them.
+def unsupported_evaluator_message(component: object, extra_types: tuple[type, ...] = ()) -> str:
+    """List the shared and driver-specific evaluator types.
 
     @param component: The object handed to ``set_evaluator``.
+    @param extra_types: Additional native types accepted by this driver.
     @return Message naming the rejected type and every accepted one.
     """
     accepted = [
         *EVALUATOR_DISPATCH,
+        *extra_types,
         *(t for t in CONCRETE_METHOD_TYPES if not t.__name__.startswith("_")),
     ]
     supported = ", ".join(t.__name__ for t in accepted)
@@ -90,13 +92,13 @@ def unsupported_evaluator_message(component: object) -> str:
     )
 
 
-def bind_evaluator(driver: object, component: object) -> None:
+def bind_evaluator(driver: object, component: object, extra_types: tuple[type, ...] = ()) -> None:
     """Register mirrored parameters or borrow a native component/loop node.
 
     Existing mirror entries retain their MPI transport behavior. Other live
     objects use the C++ registration protocol and remain owned by Python.
     """
-    if isinstance(component, CONCRETE_METHOD_TYPES):
+    if isinstance(component, (*extra_types, *CONCRETE_METHOD_TYPES)):
         driver.set_evaluator(component)
         return
     method = EVALUATOR_DISPATCH.get(type(component))
@@ -105,12 +107,12 @@ def bind_evaluator(driver: object, component: object) -> None:
     elif isinstance(component, (_cpp._Component, _cpp._DriverNode)):
         driver.set_evaluator(component)
     else:
-        raise TypeError(unsupported_evaluator_message(component))
+        raise TypeError(unsupported_evaluator_message(component, extra_types))
 
 
 __all__ = [
-    "EVALUATOR_DISPATCH",
     "CONCRETE_METHOD_TYPES",
-    "unsupported_evaluator_message",
+    "EVALUATOR_DISPATCH",
     "bind_evaluator",
+    "unsupported_evaluator_message",
 ]

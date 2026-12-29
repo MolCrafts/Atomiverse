@@ -14,28 +14,27 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
 /// @brief Overdamped Brownian dynamics integrator.
-class Brownian : public cpu::Integrator, public cpu::TimestepProvider {
+class Brownian : public cpu::Integrator, public cpu::TimestepProvider
+{
   public:
-    /// @param dt Timestep [fs].
-    /// @param D Diffusion constant [Å²/fs].
-    /// @param temperature Temperature [K] (for force drift term).
+    /// @brief Advance positions with Gaussian noise and force drift.
+    /// @param dt Timestep [run time].
+    /// @param D Diffusion constant [length²/time].
+    /// @param temperature Temperature [run temperature] (for force drift term).
     /// @param seed RNG seed.
-    Brownian(double dt, double D, double temperature = 300.0,
-             std::uint64_t seed = 1);
+    Brownian(double dt, double D, double temperature = 300.0, std::uint64_t seed = 1);
 
-    std::string name() const override { return "brownian"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
-    /// @brief Published nuclear timestep [fs] (the constructor `dt`).
-    double timestep() const override { return dt_; }
+    [[nodiscard]] std::string name() const override { return "brownian"; }
+    [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
+    /// @brief Published nuclear timestep [run time] (the constructor `dt`).
+    [[nodiscard]] double timestep() const override { return dt_; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         // Single-phase move at initial_integrate; final_integrate is no-op.
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
@@ -43,8 +42,10 @@ class Brownian : public cpu::Integrator, public cpu::TimestepProvider {
 
     void launch(const cpu::LaunchContext& ctx) override;
 
-    double D() const { return D_; }
-    double dt() const { return dt_; }
+    /// @return Diffusion coefficient in run length²/time.
+    [[nodiscard]] double D() const { return D_; }
+    /// @return Step length in run time units.
+    [[nodiscard]] double dt() const { return dt_; }
 
   private:
     double dt_;
@@ -53,6 +54,4 @@ class Brownian : public cpu::Integrator, public cpu::TimestepProvider {
     std::uint64_t seed_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

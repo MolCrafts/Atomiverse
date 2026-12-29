@@ -8,12 +8,12 @@
 /// with SHAKE-like corrections **along the constraint gradients**
 /// (\(Q_{n+1} = \tilde Q + A\gamma\), \(A^2\gamma = -\sigma(\tilde Q)\))
 /// until the constant-potential constraint
-/// \(\sigma_i = (AQ - (\Psi - b))_i - \chi = 0\) holds to `maze_tol`
+/// \(\sigma_i = (AQ - (\Psi - b))_i - \chi = 0\) holds to `tol()`
 /// (\(\chi\) = uniform potential shift enforcing electroneutrality).
 /// Solved tightly the ionic dynamics is time-reversible with no secular
 /// energy drift — unlike dissipative predictor / loose-SCF schemes.
 ///
-/// `symplectic = false` keeps the wave-4 adiabatic foothold twin
+/// `set_symplectic(false)` keeps the wave-4 adiabatic foothold twin
 /// (CG + ASPC on `ConstPotBO` each `pre_force`). Component on
 /// `cpu::md::MD` at `pre_force`; never a Driver category, never in KSpace*.
 #pragma once
@@ -25,33 +25,36 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
 /// @brief Mass-zero constrained (SHAKE-like) constant-potential charges.
 ///
-/// Parameters are public members — no Config bag. Composes as a thin owner
+/// Composes as a thin owner
 /// of `ConstPotBO` (elastance build, RHS, write-back are reused, never
 /// duplicated).
-class ConstPotMaZe : public cpu::Component {
+class ConstPotMaZe : public cpu::Component
+{
   public:
-    bool requires_full_frame() const override { return true; }
+    /// @brief Time is reported under Modify.
+    /// @return `ProfileCategory::modify`.
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param eta Gaussian charge width \(\eta\) [1/Å] for electrode sites.
     explicit ConstPotMaZe(double eta);
 
     /// @brief Register one electrode group (type + applied potential).
     /// @param type Atom type of electrode sites.
     /// @param psi Applied potential [V].
-    ConstPotMaZe& add_electrode(int type, double psi) &;
-    ConstPotMaZe add_electrode(int type, double psi) &&;
+    void add_electrode(int type, double psi);
 
-    std::string name() const override { return "const_pot_maze"; }
+    [[nodiscard]] std::string name() const override { return "const_pot_maze"; }
 
     /// @brief Declares the mid-step charge rewrite (owned ConstPotBO writes).
-    bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
 
@@ -60,38 +63,51 @@ class ConstPotMaZe : public cpu::Component {
     void launch(const LaunchContext& ctx) override;
     /// @brief Electrode sites are re-resolved by tag after atom sorting.
     /// @return true.
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Underlying BO solver (electrode registration, eta, images…).
     ConstPotBO& solver() { return bo_; }
-    const ConstPotBO& solver() const { return bo_; }
+    [[nodiscard]] const ConstPotBO& solver() const { return bo_; }
 
     /// @brief Max \(|Q_i(t)-Q_i(t-1)|\) after last launch [e].
-    double max_dQ() const { return max_dQ_; }
+    [[nodiscard]] double max_dQ() const { return max_dQ_; }
 
     /// @brief \(\lVert\sigma\rVert_\infty\) of the constant-potential
     ///        constraint after the last symplectic launch [V].
-    double constraint_residual() const { return constraint_residual_; }
+    [[nodiscard]] double constraint_residual() const { return constraint_residual_; }
 
     /// @brief Constraint-CG iterations on the last symplectic launch.
     /// @return 0 when the Verlet guess already satisfied the constraint.
-    int last_maze_iters() const { return last_maze_iters_; }
+    [[nodiscard]] int last_maze_iters() const { return last_maze_iters_; }
 
     /// @brief Drop the charge history — the next launch bootstraps cold.
     void clear_history();
 
-    // ── Public parameters (members, no Config bag) ───────────────────
-    /// True mass-zero constrained SHAKE path (Coretti et al. 2020).
-    /// `false` = wave-4 CG+ASPC adiabatic foothold twin.
-    bool symplectic = true;
-    /// Constraint residual tolerance \(\lVert\sigma\rVert_\infty\) [V].
-    double maze_tol = 1e-10;
-    /// Hard cap on constraint-CG iterations; throws if exceeded.
-    int max_maze_iters = 2000;
+    /// @brief Choose the constrained path (Coretti et al. 2020, default) or the
+    ///        CG+ASPC adiabatic twin. A change drops the charge history.
+    /// @param symplectic True for the mass-zero constrained SHAKE path.
+    void set_symplectic(bool symplectic);
+    /// @brief Whether the mass-zero constrained path runs.
+    [[nodiscard]] bool symplectic() const noexcept { return symplectic_; }
+
+    /// @brief Convergence of the constraint solve.
+    /// @param tol Bound on \(\lVert\sigma\rVert_\infty\) [V], > 0.
+    void set_convergence(double tol);
+    /// @brief Constraint residual bound [V].
+    [[nodiscard]] double tol() const noexcept { return tol_; }
+
+    /// @brief Limit the constraint iterations. A solve that needs more throws.
+    /// @param max_iter Iterations, >= 1.
+    void set_max_iter(int max_iter);
+    /// @brief Constraint iteration limit.
+    [[nodiscard]] int max_iter() const noexcept { return max_iter_; }
 
   private:
     ConstPotBO bo_;
+    bool symplectic_ = true;
+    double tol_ = 1e-10;
+    int max_iter_ = 2000;
     /// Verlet history of the **unconstrained** solve \(A Q = \Psi - b\)
     /// [e] — the χ neutrality shift is re-applied on commit (extrapolating
     /// committed charges would leave a constant \(|\chi|\) violation).
@@ -112,6 +128,4 @@ class ConstPotMaZe : public cpu::Component {
     void ensure_u_();
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

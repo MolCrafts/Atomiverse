@@ -7,14 +7,16 @@
 /// mixer keeps that history vector and nothing else.
 #pragma once
 
-#include <cusolverDn.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV::cuda::linalg {
+namespace ATV::cuda::linalg
+{
 
-void solve_pulay(cusolverDnHandle_t solver, cudaStream_t stream,
-                 const prec_t* gram, prec_t* augmented, prec_t* coefficients,
-                 prec_t* workspace, int* pivots, int* info, int m, int latest);
+void solve_pulay(cusolverDnHandle_t solver, cudaStream_t stream, const prec_t* gram, prec_t* augmented,
+                 prec_t* coefficients, prec_t* workspace, int* pivots, int* info, int m, int latest);
 
 } // namespace ATV::cuda::linalg

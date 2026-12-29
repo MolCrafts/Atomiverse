@@ -7,44 +7,46 @@
 /// non-self-consistently on the frozen \(V_\mathrm{eff}\) at every
 /// Monkhorst–Pack k-point; neighbor overlap matrices
 /// \(M^{(\mathbf k,\mathbf b)}\) feed a projection initialization
-/// (bond-centered Gaussians for elemental semiconductors) and optional MV
-/// steepest-descent polish. Centers come from the Berry-phase formula
+/// (bond-centered Gaussians for elemental semiconductors) and an optional
+/// conjugate-gradient minimization of the spread. Centers come from the Berry-phase formula
 /// \(\mathbf r_n = -N_k^{-1}\sum_{\mathbf k,\mathbf b} w_b\,\mathbf b\,
 /// \operatorname{Im}\ln M_{nn}\).
 ///
-/// **Collinear spin:** when `PW::spin_polarized` is true, α and β occupied
+/// **Collinear spin:** with `PW::set_spin`, α and β occupied
 /// manifolds are localized independently on frozen
 /// \(V_{\mathrm{eff},\sigma}\) (fixed occupations; insulator only). Centers
 /// are concatenated α then β; see `PeriodicWannierResult::spin`.
 ///
-/// Parameters are members of `PeriodicWannier` — no public `*Config` bag,
-/// no factories. No metallic smearing / disentanglement in this product path.
+/// The `set_*` functions of `PeriodicWannier` tune the localization. No
+/// metallic smearing / disentanglement in this product path.
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
-///                  /*k_mesh=*/2, cpu::xc::XCType::LSDA};
-///   pw.spin_polarized = true;
-///   pw.multiplicity = 1;           // M = 0 closed-shell collinear
+///                  cpu::xc::XCType::LSDA};
+///   pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+///   pw.set_spin(true);             // M = 0 closed-shell collinear
 ///
-///   cpu::pw::PeriodicWannier mlwf;   // members: k_mesh, max_iter, …
+///   cpu::pw::PeriodicWannier mlwf;   // optional: mlwf.set_k_points({{4, 4, 4}, true, false}), …
 ///   auto r = mlwf.compute(pw, frame);
 ///   // r.centers[i] [Å], r.spreads[i] [Å²], r.n_wann_up / r.n_wann_dn
 /// @endcode
 #pragma once
 
 #include <array>
-#include <complex>
+#include <optional>
 #include <vector>
 
+#include "atomiverse/cpu/electronic/wannier_localization.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
+#include "atomiverse/electronic/k_points.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV::cpu::pw
+{
 
 /// @brief Result of a periodic multi-k MLWF calculation.
-struct PeriodicWannierResult {
+struct PeriodicWannierResult
+{
     /// Wannier centroids \(\langle\mathbf r\rangle_n\) [Å].
     /// Collinear spin: α manifold first, then β.
     std::vector<std::array<double, 3>> centers;
@@ -55,16 +57,20 @@ struct PeriodicWannierResult {
     std::vector<int> spin;
     /// \(\sum_n\Omega_n\) after localization [Å²] (all channels).
     double total_spread = 0.0;
+    /// Gauge-invariant spread summed over spin channels [Å²].
+    double invariant_spread = 0.0;
     /// \(\sum_n\Omega_n\) of the unrotated (identity-gauge) manifold [Å²].
     double total_spread_initial = 0.0;
-    /// MV steepest-descent iterations executed (max over spin channels).
+    /// Density SCF iterations before the frozen-potential solve.
+    int scf_iterations = 0;
+    /// Line searches done (max over spin channels).
     int iterations = 0;
-    /// Whether every spin channel's SD loop stopped with
-    /// \(\|\mathrm{G}\|_\infty < \texttt{tol}\) (or max_iter==0).
+    /// Whether every spin channel stopped with
+    /// \(\|\mathrm{G}\|_\infty < \texttt{tol}\) (or max_iter == 0).
     bool converged = false;
     /// Whether the preceding SCF converged.
     bool scf_converged = false;
-    /// SCF total energy [Ry] (0 if not evaluated on the spin foothold path).
+    /// SCF total energy including D2 or D3 [Ry].
     double energy_ry = 0.0;
     /// Number of Wannier functions (restricted: occupied bands;
     /// spin: \(n_\uparrow+n_\downarrow\)).
@@ -81,41 +87,63 @@ struct PeriodicWannierResult {
 /// Gaussians at caller-supplied or auto diamond bond midpoints when the frame
 /// has two identical atoms on the diamond basis. Collinear spin localizes each
 /// channel separately (see `PeriodicWannierResult`).
-class PeriodicWannier {
+class PeriodicWannier
+{
   public:
-    /// @brief Monkhorst–Pack mesh per dimension for the MLWF k-grid
-    ///        (dimensionless; default 2). Independent of `PW::k_mesh` used for
-    ///        the density SCF (which still comes from the method members).
-    int k_mesh = 2;
-    /// @brief Maximum MV steepest-descent iterations (dimensionless).
-    int max_iter = 200;
-    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)| < \texttt{tol}\) (dimensionless).
-    double tol = 1e-8;
-    /// @brief SD step length \(\alpha\) in \(U\leftarrow U\exp(-\alpha G)\)
-    ///        (dimensionless).
-    double step = 0.5;
-    /// @brief Gaussian width for projection trial orbitals [Å]
-    ///        (default 1.0 — order of a Si–Si bond half-length).
-    double proj_alpha_ang = 1.0;
-    /// @brief If true (default), initialize \(U(\mathbf k)\) by projection onto
-    ///        bond-centered Gaussians (diamond auto midpoints, or
-    ///        `trial_centers` if non-empty). If false, start from identity.
-    bool use_projection = true;
-    /// @brief Optional explicit trial centers [Å] (length must equal n_wann
-    ///        per spin channel when non-empty — same trials for both spins).
-    ///        Empty → auto diamond bond midpoints for 2-atom Si-like
-    ///        cells with 4 WFs/spin, else crystal origin replicates.
-    std::vector<std::array<double, 3>> trial_centers;
+    /// @brief k points of the localization, independent of the SCF mesh.
+    /// @param mesh Mesh with at least one point on every axis. The
+    ///        localization needs every point, so `time_reversal` must be
+    ///        false. Default 2×2×2 with Γ.
+    /// @throws std::invalid_argument for any other mesh.
+    void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief Mesh of the localization.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
+
+    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)|\) falls below @p tol.
+    /// @param tol Largest gradient element [Å²], > 0. Default 1e-8.
+    /// @throws std::invalid_argument when @p tol is not finite and > 0.
+    void set_convergence(double tol);
+    /// @brief Limit of the largest gradient element [Å²].
+    [[nodiscard]] double tol() const { return tol_; }
+
+    /// @brief Cap on the line searches.
+    /// @param max_iter >= 0; 0 evaluates the first gauge. Default 200.
+    /// @throws std::invalid_argument when @p max_iter < 0.
+    void set_max_iter(int max_iter);
+    /// @brief Maximum line searches.
+    [[nodiscard]] int max_iter() const { return max_iter_; }
+
+    /// @brief First trial step; later steps follow from the slope.
+    /// @param step In units of \(1/(4\sum_b w_b)\) (dimensionless), > 0. Default 0.5.
+    /// @throws std::invalid_argument when @p step is not finite and > 0.
+    void set_step(double step);
+    /// @brief First trial step in units of \(1/(4\sum_b w_b)\).
+    [[nodiscard]] double step() const { return step_; }
+
+    /// @brief First gauge \(U(\mathbf k)\): projection onto Gaussian trial
+    ///        orbitals (default, α = 1 Å⁻² at the diamond bond midpoints), or
+    ///        the bands as they come (`std::nullopt`).
+    /// @param projection Trial orbitals, the same for both spin channels.
+    /// @throws std::invalid_argument when `alpha_ang` is not finite and > 0.
+    void set_projection(std::optional<electronic::GaussianProjection> projection);
+    /// @brief Trial orbitals of the first gauge; empty for the band gauge.
+    [[nodiscard]] const std::optional<electronic::GaussianProjection>& projection() const { return projection_; }
 
     /// @brief SCF + multi-k MLWF for the geometry in `frame`.
-    /// @param method Plane-wave method (members only; not mutated).
+    /// @param method Plane-wave method, not changed.
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned `PeriodicWannierResult` (centers [Å], spreads [Å²]).
-    /// @throws std::invalid_argument on metallic method, non-positive
-    ///         mesh / step / tol, empty occupied manifold, or incompatible
-    ///         spin multiplicity.
-    PeriodicWannierResult compute(const PW& method,
-                                  const cpu::Frame& frame) const;
+    /// @throws std::invalid_argument on a metallic method, an empty
+    ///         occupied manifold, trial centers that do not match it, or an
+    ///         incompatible spin multiplicity.
+    [[nodiscard]] PeriodicWannierResult compute(const PW& method, const cpu::Frame& frame) const;
+
+  private:
+    ATV::electronic::MonkhorstPack k_points_{{2, 2, 2}, /*gamma_centered=*/true, /*time_reversal=*/false};
+    int max_iter_ = 200;
+    double tol_ = 1e-8;
+    double step_ = 0.5;
+    std::optional<electronic::GaussianProjection> projection_{std::in_place};
 };
 
 /// @brief Four tetrahedral Si–Si bond midpoints of the diamond 2-atom cell
@@ -128,29 +156,4 @@ class PeriodicWannier {
 /// @throws std::invalid_argument when `a_ang <= 0`.
 std::array<std::array<double, 3>, 4> diamond_bond_midpoints(double a_ang);
 
-/// @brief SMV weight \(w_b = 3/(N_b b^2)\) for a cubic six-neighbor shell
-///        (\(N_b=6\Rightarrow w_b=1/(2b^2)\)) [Å²].
-/// @param b_len Neighbor distance \(|\mathbf b|\) [1/Å] (must be > 0).
-/// @return Weight [Å²].
-/// @throws std::invalid_argument when `b_len <= 0`.
-double mv_pair_weight_cubic(double b_len);
-
-/// @brief Recover a Wannier center from diagonal phases on a single-k
-///        six-neighbor cubic shell (pure math; unit-testable).
-///
-/// \(\mathbf r = -\sum_b w_b\,\mathbf b\,\operatorname{Im}\ln M_b\) with
-/// \(\sum\) over the six ±b neighbors (Nk=1).
-///
-/// @param b_cart Neighbor \(\mathbf b\) vectors [1/Å], length 6.
-/// @param w_b    Weights [Å²], length 6.
-/// @param M_diag Diagonal \(M_{nn}^{(\mathbf b)}\) phases as complex values.
-/// @return Cartesian center [Å].
-/// @throws std::invalid_argument on size mismatch or empty input.
-std::array<double, 3>
-center_from_diagonal_phases(const std::vector<std::array<double, 3>>& b_cart,
-                            const std::vector<double>& w_b,
-                            const std::vector<std::complex<double>>& M_diag);
-
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

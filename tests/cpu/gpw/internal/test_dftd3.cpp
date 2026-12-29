@@ -1,0 +1,89 @@
+#include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include <cmath>
+#include <gtest/gtest.h>
+
+using ATV::cpu::gpw::dftd3_pbe_bj;
+
+TEST(Dftd3, Dftd3PbeBjGrimmeTriangles)
+{
+    ATV::dispersion::D3Params params;
+    params.c6ab[1][1] = {{1, 0, 0}};
+    params.r0ab[1][1] = 0; // Undamped unit C9, s6 = s8 = 0.
+    const double cell[]{2, 10, 10};
+    const auto triangle = dftd3_pbe_bj({1, 1, 1}, {{0, 0, 0}, {2, 0, 0}, {1, std::numbers::sqrt3, 0}}, cell, false,
+                                       params, 4.1, 0, 0, 0, 1, false, true);
+    EXPECT_NEAR(triangle.energy, (1 + 3. / 8) / 512, 1e-16);
+    // A chain with only consecutive triples: one collinear triple per site.
+    // Self-image forces cancel but scaling the chain gives Wxx = 9 E.
+    const auto chain = dftd3_pbe_bj({1}, {{0, 0, 0}}, cell, true, params, 4.1, 0, 0, 0, 1, false, true);
+    EXPECT_NEAR(chain.energy, -2. / 4096, 1e-16);
+    EXPECT_NEAR(chain.forces[0][0], 0, 1e-16);
+    EXPECT_NEAR(chain.virial[0], 9 * chain.energy, 1e-16);
+    const double doubled[]{4, 10, 10};
+    const auto two = dftd3_pbe_bj({1, 1}, {{0, 0, 0}, {2, 0, 0}}, doubled, true, params, 4.1, 0, 0, 0, 1, false, true);
+    EXPECT_NEAR(two.energy, 2 * chain.energy, 1e-16);
+}
+
+TEST(Dftd3, Dftd3PbeBjGrimmeCoordinationGradient)
+{
+    const ATV::dispersion::D3Params params;
+    const double cell[]{12, 12, 12};
+    const auto solve = [&](double x, double shear = 0) {
+        return dftd3_pbe_bj({8, 1, 1}, {{0, 0, 0}, {x, shear * x, 0}, {-1 + 3 * shear, 3 - shear, 0}}, cell, false,
+                            params, 10, 0, 0, 0, 1, false, true);
+    };
+    constexpr double h = 1e-5;
+    EXPECT_NEAR(solve(2.5).forces[1][0], (solve(2.5 - h).energy - solve(2.5 + h).energy) / (2 * h), 1e-13);
+    EXPECT_NEAR(solve(2.5).virial[3], (solve(2.5, -h).energy - solve(2.5, h).energy) / (2 * h), 1e-13);
+}
+
+TEST(Dftd3, ThreeBodyVirialIsTheStrainDerivative)
+{
+    const ATV::dispersion::D3Params params;
+    const double cell[]{12, 12, 12};
+    // Stretch along x (0) or shear xy (3).
+    const auto solve = [&](bool three_body, double stretch, double shear) {
+        std::vector<std::array<double, 3>> r{{0, 0, 0}, {4.5, 0.5, 0}, {-1, 4, 1}, {1.5, 1, 4.2}};
+        for (auto& x : r)
+            x = {x[0] * (1 + stretch) + shear * x[1], x[1] + shear * x[0], x[2]};
+        return ATV::cpu::gpw::dftd3_pbe({8, 11, 17, 8}, r, cell, false, params, 40, three_body);
+    };
+    EXPECT_GT(std::abs(solve(true, 0, 0).energy - solve(false, 0, 0).energy), 1e-7);
+    constexpr double h = 1e-5;
+    for (const bool three_body : {false, true})
+    {
+        SCOPED_TRACE(three_body);
+        const auto term = solve(three_body, 0, 0);
+        EXPECT_NEAR(term.virial[0], (solve(three_body, -h, 0).energy - solve(three_body, h, 0).energy) / (2 * h),
+                    1e-10);
+        EXPECT_NEAR(term.virial[3], (solve(three_body, 0, -h).energy - solve(three_body, 0, h).energy) / (2 * h),
+                    1e-10);
+    }
+}
+
+namespace ATV::cpu::gpw
+{
+TEST(D3MolecularWorkspace, EvaluateSwitchesEnergyAndRadialForceTogether)
+{
+    D3MolecularWorkspace w;
+    w.resize(2);
+    w.z = {1, 1};
+    w.pos = {{{0, 0, 0}}, {{49.975, 0, 0}}};
+    std::vector<std::array<double, 3>> forces(2);
+    double energy = 0.0;
+    const auto& ref = d3_molecular_reference();
+    w.evaluate(ref, 1, 0, 0, 1, 25, 50, energy, forces);
+    const double full = energy;
+    const double radial = forces[1][0];
+    ASSERT_LT(full, 0);
+    w.evaluate(ref, 1, 0, 0, 1, 25, 50, energy, forces, nullptr, .05);
+    // At the midpoint s=1/2 and ds/dr=-15/(8 width).
+    EXPECT_NEAR(energy, full / 2, 1e-21);
+    EXPECT_NEAR(forces[1][0], radial / 2 + full * 1.875 / .05, 1e-19);
+    EXPECT_DOUBLE_EQ(forces[0][0], -forces[1][0]);
+    w.pos[1][0] = 50;
+    w.evaluate(ref, 1, 0, 0, 1, 25, 50, energy, forces, nullptr, .05);
+    EXPECT_EQ(energy, 0);
+    EXPECT_EQ(forces[1][0], 0);
+}
+} // namespace ATV::cpu::gpw

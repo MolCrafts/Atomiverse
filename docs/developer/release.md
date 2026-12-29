@@ -21,9 +21,11 @@ The C++ extension `_atomiverse` is built on the user's machine from the
 
 Build the molpy wheel and the `molcxx` bridge from the same local molpy
 checkout selected by `ATV_MOLPY_PATH` (default `../molpy`). Capsule
-validation remains required. No molpy version is pinned.
+validation remains required. CI builds against `MOLPY_COMMIT` from
+`.github/ci.toml`.
 
-Because pip installs the native wheel, `_atomiverse*.so` and the
+Because pip installs the native wheel, `_atomiverse*.so`, the type stub
+`_atomiverse.pyi` that nanobind's `stubgen` writes from it, and the
 `_build_info.json` CMake writes beside it are RECORD-tracked files of the
 distribution: `pip uninstall` removes them and a `pip install -U` replaces
 them. Nothing is copied into site-packages behind pip's back. The only
@@ -54,38 +56,27 @@ from the installed package) depends on this being the only copy.
 ## Cutting a release
 
 1. On `dev`, bump `__version__`, keep the CMake project version consistent,
-   and run `molci verify --full` before landing it.
+   and build and test it with the `cpu-unit-all` preset and the GPU job
+   (`.agents/skills/atomiverse-cluster/gpu_job.sh`) before landing it.
 2. Merge `dev` into `master` (never commit to `master` directly).
 3. Tag `master` and push the tag:
    ```bash
    git tag -a vX.Y.Z -m "atomiverse X.Y.Z" master
    git push upstream vX.Y.Z
    ```
-4. `.github/workflows/release.yml` then:
-   - fails unless the tag equals `__version__` and the tagged commit is on
-     `master`;
-   - requires a successful upstream master-push `test / result` with independent
-     native and required platform checks for that exact commit;
-   - builds the sdist + wheel, runs `twine check --strict`, installs the
-     wheel into a clean venv and runs the pure-Python tests against it;
-   - publishes to PyPI by **trusted publishing** (OIDC, no stored token) from
-     the `pypi` environment;
-   - creates the GitHub release for the tag with the same files.
+4. There is no release workflow in the repository. Build the sdist and wheel
+   from the tag with `python -m build python --outdir dist && twine check --strict dist/*`, upload them to PyPI and
+   create the GitHub release for the tag with the same files.
 
 Native builds require a local molpy checkout.
 
 ### One-time setup
 
-- PyPI: register project `atomiverse` and add a trusted publisher —
-  repository `MolCrafts/Atomiverse`, workflow `release.yml`, environment
-  `pypi`.
-- GitHub: create the `pypi` environment (add required reviewers to gate
-  publishing on a human).
+- PyPI: register project `atomiverse` and give the publishing maintainer an
+  upload token.
 
 ## Checking a release locally
 
 ```bash
-molci run package --full
+python -m build python --outdir dist && twine check --strict dist/*
 ```
-
-Manual dispatch of `release.yml` is a package dry run and cannot publish.

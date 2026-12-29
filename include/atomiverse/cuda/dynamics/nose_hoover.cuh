@@ -15,9 +15,8 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV::cuda::md
+{
 
 /// @brief Single-chain Nosé-Hoover thermostat.
 ///
@@ -28,7 +27,8 @@ namespace md {
 /// velocities × `exp(−ξ dt/2)`), and like it a `TimestepConsumer`: the
 /// integrator's dt replaces the constructor dt before `build()`. A system
 /// with no thermal degrees of freedom is left untouched.
-class NoseHoover : public cuda::Thermostat, public cuda::TimestepConsumer {
+class NoseHoover : public cuda::Thermostat, public cuda::TimestepConsumer
+{
   public:
     /// @brief Construct thermostat.
     /// @param T_target Target temperature [K].
@@ -41,17 +41,19 @@ class NoseHoover : public cuda::Thermostat, public cuda::TimestepConsumer {
     /// @brief Consume the enclosing integrator's timestep [fs].
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
     /// @brief The constructor dt serves a run without an integrator clock.
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     /// @brief Receive the integrator timestep [fs].
     /// @throws std::invalid_argument when `dt_fs` is not finite and > 0.
     void set_timestep(double dt_fs) override;
     ~NoseHoover() override;
+    NoseHoover(const NoseHoover&) = delete;
+    NoseHoover& operator=(const NoseHoover&) = delete;
     NoseHoover(NoseHoover&&) noexcept;
     NoseHoover& operator=(NoseHoover&&) noexcept;
 
-    std::string name() const override { return "nose_hoover"; }
-    bool graph_capturable() const override { return true; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::string name() const override { return "nose_hoover"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Structural role — the temperature controller.
     ///
@@ -60,7 +62,7 @@ class NoseHoover : public cuda::Thermostat, public cuda::TimestepConsumer {
     /* role via Thermostat base */
     /// @brief Write-set: rescales velocities by the thermostat factor.
 
-    std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -71,6 +73,4 @@ class NoseHoover : public cuda::Thermostat, public cuda::TimestepConsumer {
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

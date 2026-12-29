@@ -268,7 +268,7 @@ distinguished by its *termination rule* rather than its algorithm.
 
 ### Molecular dynamics
 
-`md::MD` defines a LAMMPS-like phase order. The full `ATV::md::Phase` enum has
+`md::MD` defines the phase order. The full `ATV::md::Phase` enum has
 ten phases:
 
 `initial_integrate -> post_integrate -> pre_exchange -> pre_neighbor -> neighbor -> pre_force -> force -> post_force -> final_integrate -> end_of_step`
@@ -413,9 +413,9 @@ order: the method fixes the stage sequence, and members on the method
 ## Why CPU And CUDA SCF Both Exist
 
 A common question is why the repository has both a CPU and a CUDA SCF stack
-when they now present the same public shape (`cpu::scf::RHF{basis}.run(frame)`
-vs `cuda::scf::RHF{basis}.run(frame)`, and
-`UHF{basis, n_alpha, n_beta, charge}.run(frame)` / `.forces(frame)` on both).
+when they now present the same public shape (`cpu::scf::RHF{basis}.calc_energy(frame)`
+vs `cuda::scf::RHF{basis}.calc_energy(frame)`, and
+`UHF{basis, n_alpha, n_beta, charge}.calc_energy(frame)` / `.calc_forces(frame)` on both).
 
 They solve different engineering problems. The CPU stack is the clearest place
 to express reference algorithms with xtensor and dense linear algebra: it is
@@ -423,11 +423,10 @@ where validation, deep-dive tutorials, and physical-correctness tests live, and
 it covers every method and basis. The CUDA stack is organized around device
 residency — for the shells its kernels cover it keeps integrals, the SCF
 iteration, and forces on the GPU with no scientific data returning to the host
-mid-solve. `cuda::scf::RHF` does not host-fill ERIs: Cartesian l ≤ 3 runs
-`launch_eri_lgt1` (STO-3G s/p stays on `launch_eri_sp`); spherical l ≤ 3
-sandwiches that tensor with CartToSph. l ≥ 4 throws `launch_eri_g`. Forces
-outside STO-3G l ≤ 1 throw `launch_rhf_forces_lgt1`. `cuda::scf::UHF` throws past
-STO-3G l ≤ 1 (`launch_eri_sp`, `launch_uhf_forces_sp`).
+mid-solve. For ragged shells, RHF transforms each Cartesian ERI block
+before global storage. The gradient contracts Cartesian derivatives
+against back-transformed densities. See the
+[Hartree–Fock roadmap](../roadmap/hartree-fock.md) for coverage.
 
 So the duplication is not accidental: one emphasizes breadth and
 reference-quality clarity, the other device-resident execution. Their

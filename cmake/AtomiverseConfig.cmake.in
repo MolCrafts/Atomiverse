@@ -9,7 +9,9 @@ set(Atomiverse_EVALUATE_FOUND @ATV_BUILD_EVALUATE@)
 set(Atomiverse_MD_FOUND @ATV_BUILD_MD@)
 set(Atomiverse_MINIMIZER_FOUND @ATV_BUILD_MINIMIZER@)
 set(Atomiverse_VIB_FOUND @ATV_BUILD_VIB@)
+set(Atomiverse_FEM_FOUND @ATV_BUILD_FEM@)
 set(Atomiverse_CUDA_FOUND @ATV_BUILD_CUDA@)
+set(Atomiverse_HIP_FOUND @ATV_BUILD_HIP@)
 set(Atomiverse_KSPACE_FOUND @ATV_BUILD_KSPACE@)
 set(Atomiverse_MC_FOUND @ATV_BUILD_MC@)
 set(Atomiverse_PATH_FOUND @ATV_BUILD_PATH@)
@@ -40,6 +42,15 @@ if(@ATV_USE_MPI@)
 endif()
 if(@ATV_BUILD_CUDA@)
     find_dependency(CUDAToolkit)
+elseif(@ATV_BUILD_HIP@)
+    find_dependency(hip)
+    find_dependency(hipblas)
+    find_dependency(hipsolver)
+    find_dependency(hipfft)
+    find_dependency(hipcub)
+    find_dependency(rocprim)
+    find_dependency(rocthrust)
+    find_dependency(hiprand)
 endif()
 if(@ATV_BUILD_GPW@)
     find_dependency(ZLIB)
@@ -47,15 +58,23 @@ endif()
 
 if(@ATV_BUILD_MOLPY@ AND NOT TARGET Atomiverse::molpy_cxx)
     add_library(Atomiverse::molpy_cxx STATIC IMPORTED)
-    set_target_properties(Atomiverse::molpy_cxx PROPERTIES
-        IMPORTED_LOCATION "${_Atomiverse_LIBRARY_DIR}/@CMAKE_STATIC_LIBRARY_PREFIX@molpy_cxx@CMAKE_STATIC_LIBRARY_SUFFIX@"
-        INTERFACE_INCLUDE_DIRECTORIES "${_Atomiverse_INCLUDE_DIR}"
-        INTERFACE_LINK_LIBRARIES "Atomiverse::molpy_runtime")
+    set_target_properties(
+        Atomiverse::molpy_cxx
+        PROPERTIES
+            IMPORTED_LOCATION
+                "${_Atomiverse_LIBRARY_DIR}/@CMAKE_STATIC_LIBRARY_PREFIX@molpy_cxx@CMAKE_STATIC_LIBRARY_SUFFIX@"
+            INTERFACE_INCLUDE_DIRECTORIES "${_Atomiverse_INCLUDE_DIR}"
+            INTERFACE_LINK_LIBRARIES "Atomiverse::molpy_runtime"
+    )
     add_library(Atomiverse::molpy_runtime STATIC IMPORTED)
-    set_target_properties(Atomiverse::molpy_runtime PROPERTIES
-        IMPORTED_LOCATION "${_Atomiverse_LIBRARY_DIR}/@CMAKE_STATIC_LIBRARY_PREFIX@molcxx@CMAKE_STATIC_LIBRARY_SUFFIX@"
-        INTERFACE_LINK_LIBRARIES "@Rust_CARGO_TARGET_LINK_NATIVE_LIBS@"
-        INTERFACE_LINK_OPTIONS "@Rust_CARGO_TARGET_LINK_OPTIONS@")
+    set_target_properties(
+        Atomiverse::molpy_runtime
+        PROPERTIES
+            IMPORTED_LOCATION
+                "${_Atomiverse_LIBRARY_DIR}/@CMAKE_STATIC_LIBRARY_PREFIX@molcxx@CMAKE_STATIC_LIBRARY_SUFFIX@"
+            INTERFACE_LINK_LIBRARIES "@Rust_CARGO_TARGET_LINK_NATIVE_LIBS@"
+            INTERFACE_LINK_OPTIONS "@Rust_CARGO_TARGET_LINK_OPTIONS@"
+    )
 endif()
 
 if(@ATV_BUILD_PW@ OR @ATV_BUILD_KSPACE@)
@@ -63,25 +82,22 @@ if(@ATV_BUILD_PW@ OR @ATV_BUILD_KSPACE@)
     find_library(Atomiverse_FFTW_LIBRARY NAMES fftw3 REQUIRED)
     if(NOT TARGET Atomiverse::fftw)
         add_library(Atomiverse::fftw INTERFACE IMPORTED)
-        set_target_properties(Atomiverse::fftw PROPERTIES
-            INTERFACE_INCLUDE_DIRECTORIES "${Atomiverse_FFTW_INCLUDE_DIR}"
-            INTERFACE_LINK_LIBRARIES "${Atomiverse_FFTW_LIBRARY}")
+        set_target_properties(
+            Atomiverse::fftw
+            PROPERTIES
+                INTERFACE_INCLUDE_DIRECTORIES "${Atomiverse_FFTW_INCLUDE_DIR}"
+                INTERFACE_LINK_LIBRARIES "${Atomiverse_FFTW_LIBRARY}"
+        )
     endif()
 endif()
 if(@ATV_PACKAGE_FFTW_OMP@)
     find_library(Atomiverse_FFTW_OMP_LIBRARY NAMES fftw3_omp REQUIRED)
     if(NOT TARGET Atomiverse::fftw_omp)
         add_library(Atomiverse::fftw_omp INTERFACE IMPORTED)
-        set_target_properties(Atomiverse::fftw_omp PROPERTIES
-            INTERFACE_LINK_LIBRARIES "${Atomiverse_FFTW_OMP_LIBRARY};OpenMP::OpenMP_CXX")
-    endif()
-endif()
-if(@ATV_PACKAGE_FFTW_MPI@)
-    find_library(Atomiverse_FFTW_MPI_LIBRARY NAMES fftw3_mpi REQUIRED)
-    if(NOT TARGET Atomiverse::fftw_mpi)
-        add_library(Atomiverse::fftw_mpi INTERFACE IMPORTED)
-        set_target_properties(Atomiverse::fftw_mpi PROPERTIES
-            INTERFACE_LINK_LIBRARIES "${Atomiverse_FFTW_MPI_LIBRARY}")
+        set_target_properties(
+            Atomiverse::fftw_omp
+            PROPERTIES INTERFACE_LINK_LIBRARIES "${Atomiverse_FFTW_OMP_LIBRARY};OpenMP::OpenMP_CXX"
+        )
     endif()
 endif()
 

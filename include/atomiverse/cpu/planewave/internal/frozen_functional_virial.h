@@ -4,14 +4,16 @@
 #include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 struct FinalBandState;
 struct PWIons;
 struct PWDensityView;
 class XCBuilder;
 class EwaldSummation;
 
-struct FrozenFunctionalVirial {
+struct FrozenFunctionalVirial
+{
     FrozenOperatorVirial kinetic, hartree, local, nonlocal, xc, ionic;
     FrozenOperatorVirial total;
     // Maximum |W_ab-W_ba| before any symmetric physical-tensor projection.
@@ -46,11 +48,14 @@ struct FrozenFunctionalVirial {
 // its energy and full real/reciprocal/self/background virial are consumed.
 // xc_scratch is exclusive to this evaluation. Its prepare/step operate on a new
 // workspace with an owned FFT; no accepted workspace or cache is borrowed.
-FrozenFunctionalVirial assemble_frozen_functional_virial(
-    const PWIons& ions, const GVectorList& density_modes,
-    std::span<const GVectorList> modes, std::span<const AccReal> weights,
-    PWDensityView density, const FinalBandState& bands,
-    cpu::xc::XCType functional, const EwaldSummation& ionic,
-    XCBuilder& xc_scratch);
+// A nonempty local_kb_ha_bohr (one entry per atom, frame order) receives the
+// rank-local KB forces [Ha/Bohr] from nonlocal_frozen_virial's moments, for
+// pw_forces_from_bands to reduce; empty skips the moments.
+FrozenFunctionalVirial assemble_frozen_functional_virial(const PWIons& ions, const GVectorList& density_modes,
+                                                         std::span<const GVectorList> modes,
+                                                         std::span<const AccReal> weights, PWDensityView density,
+                                                         const FinalBandState& bands, cpu::xc::XCType functional,
+                                                         const EwaldSummation& ionic, XCBuilder& xc_scratch,
+                                                         std::span<Vec3> local_kb_ha_bohr = {});
 
 } // namespace ATV::cpu::pw::internal

@@ -26,9 +26,10 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame;
 
@@ -40,5 +41,8 @@ class Frame;
 ///         inconsistent, a section is unsupported, or a row is malformed.
 Frame load_lammps_data(const std::string& path);
 
-} // namespace cpu
-} // namespace ATV
+/// Explicit source-unit declaration for files without unit metadata. A
+/// conflicting declaration in the file is rejected; numbers are unchanged.
+Frame load_lammps_data(const std::string& path, std::string_view source_profile);
+
+} // namespace ATV::cpu

@@ -1,5 +1,7 @@
 /// @file tests/cpu/dynamics/test_dipole_electrode_joint.cpp
-/// @brief Unit tests for cpu::md::DipoleElectrodeJoint (E5 joint Q–μ).
+/// @brief Unit tests of `cpu::md::DipoleElectrodeJoint`
+///        (cpu/dynamics/dipole_electrode_joint.h, E5 joint Q–μ): constructor
+///        and build checks and what one `launch()` solves and writes.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -13,16 +15,20 @@
 #include "atomiverse/cpu/frame/frame.h"
 
 using namespace ATV;
+using md::ElectrodeNeutrality;
 
-namespace {
+namespace
+{
 
 /// Minimal parallel-plate + two electrolyte ions (spec geometry, R=0).
-cpu::Frame toy_cell() {
+cpu::Frame toy_cell()
+{
     cpu::Frame f(4);
     const double z[4] = {2.0, 18.0, 8.0, 12.0};
     const double q0[4] = {0.0, 0.0, 1.0, -1.0};
     const int typ[4] = {1, 2, 3, 4};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = z[i];
@@ -40,7 +46,8 @@ cpu::Frame toy_cell() {
 
 } // namespace
 
-TEST(DipoleElectrodeJoint, AlphaZeroMatchesConstPotBO) {
+TEST(DipoleElectrodeJoint, LaunchMatchesConstPotBOWithoutPolarizability)
+{
     auto f_joint = toy_cell();
     auto f_bo = toy_cell();
 
@@ -48,16 +55,13 @@ TEST(DipoleElectrodeJoint, AlphaZeroMatchesConstPotBO) {
         /*eta=*/2.0, /*alpha_by_type=*/{0.0, 0.0, 0.0, 0.0, 0.0});
     joint.add_electrode(1, 0.0);
     joint.add_electrode(2, 1.0);
-    joint.electroneutrality = true;
-    joint.xy_image_range = 0;
-    joint.joint_tol = 1e-12;
-    joint.pol_tol = 1e-12;
+    joint.set_electroneutrality(true);
+    joint.set_convergence(1e-12);
 
     cpu::md::ConstPotBO bo(2.0);
     bo.add_electrode(1, 0.0);
     bo.add_electrode(2, 1.0);
-    bo.electroneutrality = true;
-    bo.xy_image_range = 0;
+    bo.set_neutrality(ElectrodeNeutrality::Electrodes);
 
     cpu::Context ctx;
     joint.build({ctx, f_joint});
@@ -74,18 +78,16 @@ TEST(DipoleElectrodeJoint, AlphaZeroMatchesConstPotBO) {
         EXPECT_NEAR(m, 0.0, 1e-14);
 }
 
-TEST(DipoleElectrodeJoint, PolarizableCouplesAndConverges) {
+TEST(DipoleElectrodeJoint, LaunchConvergesJointChargesAndDipoles)
+{
     auto f = toy_cell();
     cpu::md::DipoleElectrodeJoint joint(2.0,
-                                        /*alpha=*/{0.0, 0.0, 0.0, 1.0, 1.5});
+                                        /*alpha_by_type=*/{0.0, 0.0, 0.0, 1.0, 1.5});
     joint.add_electrode(1, 0.0);
     joint.add_electrode(2, 1.0);
-    joint.thole_a = 0.39;
-    joint.electroneutrality = true;
-    joint.xy_image_range = 0;
-    joint.joint_tol = 1e-12;
-    joint.pol_tol = 1e-12;
-    joint.joint_max_iter = 50;
+    joint.set_thole(0.39);
+    joint.set_electroneutrality(true);
+    joint.set_convergence(1e-12);
 
     cpu::Context ctx;
     joint.build({ctx, f});
@@ -96,10 +98,8 @@ TEST(DipoleElectrodeJoint, PolarizableCouplesAndConverges) {
     EXPECT_LE(joint.neutrality_residual(), 1e-10);
     EXPECT_NEAR(joint.total_charge(0) + joint.total_charge(1), 0.0, 1e-10);
     // Frame write-back of electrode Q
-    EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[0]),
-                joint.total_charge(0), 1e-14);
-    EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[1]),
-                joint.total_charge(1), 1e-14);
+    EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[0]), joint.total_charge(0), 1e-14);
+    EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[1]), joint.total_charge(1), 1e-14);
     // Electrolyte charges preserved
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[2]), 1.0, 1e-14);
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[3]), -1.0, 1e-14);
@@ -114,23 +114,23 @@ TEST(DipoleElectrodeJoint, PolarizableCouplesAndConverges) {
     EXPECT_GT(std::fabs(mu[3 * 3 + 2]), 1e-4);
 }
 
-TEST(DipoleElectrodeJoint, CouplingShiftsQRelativeToAlphaZero) {
+TEST(DipoleElectrodeJoint, LaunchPolarizabilityShiftsElectrodeCharge)
+{
     auto f0 = toy_cell();
     auto f1 = toy_cell();
 
     cpu::md::DipoleElectrodeJoint j0(2.0, {0.0, 0.0, 0.0, 0.0, 0.0});
-    j0.add_electrode(1, 0.0).add_electrode(2, 1.0);
-    j0.electroneutrality = true;
-    j0.xy_image_range = 0;
-    j0.joint_tol = 1e-12;
+    j0.add_electrode(1, 0.0);
+    j0.add_electrode(2, 1.0);
+    j0.set_electroneutrality(true);
+    j0.set_convergence(1e-12);
 
     cpu::md::DipoleElectrodeJoint j1(2.0, {0.0, 0.0, 0.0, 1.0, 1.5});
-    j1.add_electrode(1, 0.0).add_electrode(2, 1.0);
-    j1.thole_a = 0.39;
-    j1.electroneutrality = true;
-    j1.xy_image_range = 0;
-    j1.joint_tol = 1e-12;
-    j1.pol_tol = 1e-12;
+    j1.add_electrode(1, 0.0);
+    j1.add_electrode(2, 1.0);
+    j1.set_thole(0.39);
+    j1.set_electroneutrality(true);
+    j1.set_convergence(1e-12);
 
     cpu::Context ctx;
     j0.build({ctx, f0});
@@ -145,7 +145,8 @@ TEST(DipoleElectrodeJoint, CouplingShiftsQRelativeToAlphaZero) {
     EXPECT_GE(rel, 1e-6);
 }
 
-TEST(DipoleElectrodeJoint, RequiresElectrode) {
+TEST(DipoleElectrodeJoint, BuildRejectsMissingElectrode)
+{
     EXPECT_THROW(
         {
             cpu::md::DipoleElectrodeJoint j(2.0, {0.0, 1.0});
@@ -156,7 +157,64 @@ TEST(DipoleElectrodeJoint, RequiresElectrode) {
         std::runtime_error);
 }
 
-TEST(DipoleElectrodeJoint, RejectsBadEta) {
-    EXPECT_THROW(cpu::md::DipoleElectrodeJoint(-1.0, {0.0}),
-                 std::invalid_argument);
+TEST(DipoleElectrodeJoint, ConstructorRejectsNegativeEta)
+{
+    EXPECT_THROW(cpu::md::DipoleElectrodeJoint(-1.0, {0.0}), std::invalid_argument);
+}
+
+TEST(DipoleElectrodeJoint, UpdatesOwnedChargesIsDeclared)
+{
+    cpu::md::DipoleElectrodeJoint c(2.0, std::vector<double>{0.0, 0.0, 1.0});
+    EXPECT_TRUE(c.updates_owned_charges());
+}
+
+TEST(DipoleElectrodeJoint, LaunchProjectsPeriodicChargeAndDipoles)
+{
+    auto f = toy_cell();
+    cpu::Context ctx;
+    ctx.units = units::from_style("metal");
+    cpu::md::DipoleElectrodeJoint joint(2, {0, 0, 0, 1, 1.5}, .3, 25, 1e-21);
+    joint.add_electrode(1, 0);
+    joint.add_electrode(2, 1);
+    joint.build({ctx, f});
+    joint.launch({ctx, f, 0, 0});
+    // Conducting periodic E5 scalar pin.
+    EXPECT_NEAR(joint.total_charge(1), .06717861781082564, 1e-12);
+    EXPECT_NEAR(joint.last_mu()[8], .0664529252837237, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fz)[2], 1.022993677574729, 1e-12);
+    f.span(kAtom_charge)[3] = -.5;
+    joint.launch({ctx, f, 0, 1});
+    EXPECT_NEAR(joint.total_charge(0) + joint.total_charge(1), -.5, 1e-12);
+    EXPECT_LE(joint.neutrality_residual(), 1e-12);
+    EXPECT_LE(joint.dipole_residual(), 1e-12);
+    EXPECT_LE(joint.charge_residual(), 1e-12);
+}
+TEST(DipoleElectrodeJoint, BuildRejectsPeriodicPolarizableElectrode)
+{
+    auto f = toy_cell();
+    cpu::Context ctx;
+    cpu::md::DipoleElectrodeJoint joint(2, {0, 1}, .3, 25, 1e-21);
+    joint.add_electrode(1, 0);
+    EXPECT_THROW(joint.build({ctx, f}), std::invalid_argument);
+}
+
+TEST(DipoleElectrodeJoint, SetConvergenceDerivesTheDipoleTolerance)
+{
+    cpu::md::DipoleElectrodeJoint joint(2.0, {0.0, 1.0});
+    joint.set_convergence(1e-9);
+    EXPECT_EQ(joint.dipole_tol(), 1e-9);
+    joint.set_convergence(1e-9, 1e-11);
+    EXPECT_EQ(joint.tol(), 1e-9);
+    EXPECT_EQ(joint.dipole_tol(), 1e-11);
+    EXPECT_THROW(joint.set_convergence(0.0), std::invalid_argument);
+    EXPECT_THROW(joint.set_convergence(1e-9, std::nan("")), std::invalid_argument);
+    EXPECT_THROW(joint.set_max_iter(0), std::invalid_argument);
+    EXPECT_THROW(joint.set_thole(-0.1), std::invalid_argument);
+}
+
+TEST(DipoleElectrodeJoint, SettersRejectFiniteCellOptionsInPeriodicMode)
+{
+    cpu::md::DipoleElectrodeJoint joint(2, {0, 0, 0, 1, 1.5}, .3, 25, 1e-21);
+    EXPECT_THROW(joint.set_electroneutrality(false), std::invalid_argument);
+    EXPECT_THROW(joint.set_xy_image_range(1), std::invalid_argument);
 }

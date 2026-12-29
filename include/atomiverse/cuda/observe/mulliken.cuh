@@ -5,21 +5,20 @@
 /// Pure observer: computes and stores per-atom charges.  Does NOT write to
 /// any file format — that is the recorder's job.
 ///
-/// Registers on a `cuda::Evaluate` driver alongside a
-/// `cuda::scf::SCF`; it runs in the `evaluate::Phase::finalize`
-/// pass, after the inner `the concrete method (cuda::scf::RHF) private cycle` has converged the density.
+/// Registers on a `cuda::Evaluate` driver alongside a `cuda::scf::RHF`; it
+/// runs in the `evaluate::Phase::finalize` pass, after the density has
+/// converged.
 ///
-/// The converged density matrix is no longer carried on `cuda::Frame`; the
-/// observer holds a reference to the `cuda::scf::SCF` and reads the
-/// density from its SCF workspace. Construct the evaluator as a stable
+/// The density matrix is not a `cuda::Frame` column: the observer holds a
+/// reference to the `cuda::scf::RHF` and reads its workspace. Construct the evaluator as a stable
 /// lvalue and register it borrowed (lvalue `add`), so the reference the
 /// observer holds stays valid for the whole run.
 ///
 /// @code{.cpp}
-/// cuda::scf::SCF scf{integrals, tol, max_iter};
+/// cuda::scf::RHF scf{cpu::scf::BasisSet::STO3G};
 /// MullikenObs mulliken(integrals, scf);
 /// cuda::Evaluate eval;
-/// eval.on(evaluate::Phase::evaluate).add(scf);   // lvalue -> borrowed
+/// eval.set_evaluator_ref(scf);                   // borrowed
 /// eval.on(evaluate::Phase::finalize).add(mulliken);
 /// eval.build();
 /// eval.run(frame);
@@ -40,11 +39,13 @@
 
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/internal/integral_view.h"
-#include "atomiverse/cuda/scf/scf_evaluator.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
 #endif
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 #ifdef ATV_HAS_HF
 
@@ -56,7 +57,8 @@ namespace cuda {
 /// as this consumer's payload block of the driver's shared capture buffer,
 /// frozen on the compute stream (before a subsequent SCF solve in an AIMD
 /// loop could overwrite it), together with the step's energy (slot header).
-class MullikenObs : public AsyncObserver {
+class MullikenObs : public AsyncObserver
+{
   public:
     /// @brief Construct a Mulliken observer.
     /// @param ints      Non-owning view (S, shells, atoms); field storage must
@@ -64,9 +66,10 @@ class MullikenObs : public AsyncObserver {
     /// @param evaluator SCF evaluator whose converged workspace supplies the
     ///                  density matrix (borrowed -- must outlive this observer).
     /// @param every     Sampling stride in steps (1 = every step).
-    MullikenObs(cpu::scf::internal::IntegralView ints,
-                const scf::SCF& evaluator, int every = 1)
-        : integrals_(ints), evaluator_(&evaluator), every_(every) {}
+    MullikenObs(cpu::scf::internal::IntegralView ints, const scf::RHF& evaluator, int every = 1)
+        : integrals_(ints), evaluator_(&evaluator), every_(every)
+    {
+    }
 
     ~MullikenObs() override = default;
 
@@ -76,7 +79,8 @@ class MullikenObs : public AsyncObserver {
     bool graph_capturable() const override { return false; }
     /// @brief The energy rides in the slot header; P is the payload.
     CaptureColumns capture_columns() const override { return {}; }
-    std::uint64_t payload_bytes(const BuildContext&) const override {
+    std::uint64_t payload_bytes(const BuildContext&) const override
+    {
         const auto nb = static_cast<std::uint64_t>(evaluator_->workspace().n);
         return nb * nb * sizeof(double);
     }
@@ -87,36 +91,28 @@ class MullikenObs : public AsyncObserver {
     int n_occ() const { return n_occ_; }
 
   protected:
-    void on_build(const BuildContext&) override {
-        n_basis_ = evaluator_->workspace().n;
-    }
+    void on_build(const BuildContext&) override { n_basis_ = evaluator_->workspace().n; }
 
-    bool can_run(const LaunchContext&) const override {
-        return evaluator_->workspace().P != nullptr;
-    }
+    bool can_run(const LaunchContext&) const override { return evaluator_->workspace().P != nullptr; }
 
-    const void* payload_source(const LaunchContext&) const override {
-        return evaluator_->workspace().P;
-    }
+    const void* payload_source(const LaunchContext&) const override { return evaluator_->workspace().P; }
 
-    void consume(const CaptureView& v) override {
+    void consume(const CaptureView& v) override
+    {
         const std::size_t nb = static_cast<std::size_t>(n_basis_);
         const auto* P_data = reinterpret_cast<const double*>(v.payload);
-        auto P_view = xt::adapt(P_data, nb * nb, xt::no_ownership(),
-                                std::vector<std::size_t>{nb, nb});
+        auto P_view = xt::adapt(P_data, nb * nb, xt::no_ownership(), std::vector<std::size_t>{nb, nb});
         const xt::xtensor<double, 2> P = P_view;
 
         charges_ = cpu::mulliken_charge(integrals_, P);
         energy_val_ = v.scalars->energy;
-        iterations_ = evaluator_->workspace().iteration;
+        iterations_ = evaluator_->iterations();
         n_occ_ = static_cast<int>(evaluator_->workspace().n_occ);
     }
 
   private:
-    cpu::scf::internal::IntegralView
-        integrals_; ///< Refs into method-owned fields.
-    const scf::SCF* evaluator_ =
-        nullptr; ///< Borrowed SCF evaluator (density source).
+    cpu::scf::internal::IntegralView integrals_; ///< Refs into method-owned fields.
+    const scf::RHF* evaluator_ = nullptr;        ///< Borrowed SCF evaluator (density source).
     int every_;
 
     std::vector<double> charges_;

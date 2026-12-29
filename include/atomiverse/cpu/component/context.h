@@ -1,8 +1,8 @@
 /// @file cpu/component/context.h
 /// @brief cpu::Context -- CPU execution context: flat core state plus
-/// per-workflow service slices (arch-refactor-05-context).
+/// per-workflow service slices.
 ///
-/// The core execution state (threads, MPI identity, timer, the borrowed
+/// The core execution state (threads, MPI identity, profile, the borrowed
 /// `loop` slice)
 /// stays flat — it is read by every component. Workflow-specific services
 /// are grouped into nested plain-aggregate slices, each filled only by its
@@ -16,7 +16,7 @@
 ///
 /// The grouping is zero-cost: one aggregate, stack-constructible,
 /// constant-offset member access — no virtual dispatch, no registry, no
-/// heap (hot-path invariant of the arch-refactor chain).
+/// heap (hot-path invariant).
 #pragma once
 
 #include "atomiverse/core/ghost_contract.h"
@@ -25,38 +25,46 @@
 #include <type_traits>
 
 #include "atomiverse/core/iteration_status.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/verdict.h"
 
-namespace ATV {
+namespace ATV
+{
 
-class TimerRegistry;
+class Profile;
 class EvaluationTransaction;
 
-namespace cpu {
+namespace cpu
+{
 
 class CaptureBuffer;
 class ReplicaSet;
 class Runtime; ///< The Runtime; published on `Context::exec`. @see ExecServices
 
-namespace md {
-struct AtomSortState;
+namespace md
+{
+class DistanceConstraints;
+class AtomSortState;
 struct PairList;
 class ChunkForces;
-namespace mpi {
+namespace mpi
+{
 struct DomainDecomposition;
 } // namespace mpi
 } // namespace md
 
-namespace mc {
-struct Transaction;
+namespace mc
+{
+class Transaction;
 } // namespace mc
 
 class Comm;
 
 /// @brief Classical force-pipeline services (publishers: `Backend`,
 ///        `NeighborList`, `cpu::md::MD`).
-struct DynamicsServices {
+struct DynamicsServices
+{
     /// @brief Non-owning handle to the MD spatial decomposition.
     /// Allocated by `Backend::init()`, populated by `Backend::set_frame()`.
     /// The full type is deliberately not included here so `cpu::Context`
@@ -109,24 +117,45 @@ struct DynamicsServices {
     /// kernels then run with a team of one (`md::ForcePass`).
     md::ChunkForces* chunk_forces = nullptr;
 
-    /// @brief LAMMPS `neighbor->skin` [Å]: the relative displacement the
-    ///        active `NeighborProvider` tolerates between reneighbourings
+    /// @brief Owned row that each frame row is a periodic image of, when the
+    ///        halo is single-process (every ghost a self image of an owned
+    ///        row): identity on owned rows, `image_owner_rows` entries.
+    ///
+    /// Published by `CommBrick::borders()` with every full halo rebuild,
+    /// null when a ghost may belong to another rank or no halo was built.
+    /// Pair kernels scatter a ghost partner's force straight into its owner,
+    /// so their per-chunk force buffers span the owned rows only. Valid while
+    /// `image_owner_rows == frame.n_total()`.
+    const int* image_owner = nullptr;
+    int image_owner_rows = 0;
+
+    /// @brief Neighbor skin [Å]: the relative displacement the active
+    ///        `NeighborProvider` tolerates between reneighbourings
     ///        (`NeighborProvider::validated_skin()`).
     ///
     /// Published by the Runtime with the provider's views, before any
     /// component runs. An owned atom lies at most `skin / 2` outside its
     /// subdomain until the next exchange, which is what a consumer that
-    /// sizes per-rank storage from atom positions (KSpacePPPM's ghost
-    /// brick, LAMMPS `Grid3d::set_distance`) must allow for. 0 without a
-    /// provider: every step then reneighbours and exchanges.
+    /// sizes per-rank storage from atom positions (KSpacePPPM's ghost brick)
+    /// must allow for. 0 without a provider: every step then reneighbours and
+    /// exchanges.
     double neighbor_skin = 0.0;
+
+    /// @brief The run's rRESPA schedule, null for velocity Verlet. Published by
+    ///        the Runtime before any component builds.
+    const ATV::md::Respa* respa = nullptr;
+    /// @brief 0-based level the Runtime is stepping; -1 outside a RESPA step.
+    int respa_level = -1;
+    /// @brief Iteration of `respa_level` within the next level out; -1 outside
+    ///        a RESPA step.
+    int respa_loop = -1;
 
     /// @brief Global degrees of freedom, `3N - 3 - n_constraints`.
     ///
     /// **The single owner.** Published by `Driver::setup_pass()` after the frame
     /// is bound and BEFORE any component builds, because thermostats cache it in
     /// their own `build()`. Every consumer of Ndof reads it from here — Thermo,
-    /// InitVelocity, NoseHoover, NoseHooverNPT, FixCSVR — instead of each
+    /// InitVelocity, NoseHoover, NoseHooverNH, FixCSVR — instead of each
     /// recomputing `3N - 3` for itself, which is what they all did until constraints
     /// arrived and made that formula wrong.
     ///
@@ -135,6 +164,32 @@ struct DynamicsServices {
     /// the wrong setpoint. Rigid water would run ~33 % cold.
     int n_dof_global = 0;
 
+    /// @brief Zero-mass atoms placed by a component
+    ///        (`ConstraintProvider::n_massless_sites`), published with
+    ///        `n_dof_global`. An integrator refuses any other zero mass.
+    int n_massless_sites = 0;
+
+    /// @brief Global constraint count per owning-atom type
+    ///        (`ConstraintProvider::count_constraints_by_type`, summed over
+    ///        ranks), published with `n_dof_global`. A group thermostat's
+    ///        `Ndof = 3 N_g − 3 − Σ_{t∈g} n_constraints_by_type[t]`.
+    ///        Valid only when `constraints_by_type_known`: a frame without a
+    ///        `type` column cannot attribute constraints to types.
+    ///        A type id past `n_constraint_types` owns no constraint.
+    /// Non-owning (the Driver owns the storage); `n_constraint_types`
+    /// entries, indexed by type id; null when nothing is constrained.
+    const BigInt* n_constraints_by_type = nullptr;
+    int n_constraint_types = 0;
+    bool constraints_by_type_known = false;
+    /// SHAKE solvers borrowing the integrator's final drift, linked at build.
+    md::DistanceConstraints* shake = nullptr;
+
+    /// RATTLE observers whose connected clusters must remain disjoint.
+    md::DistanceConstraints* rattle = nullptr;
+
+    /// True at component build when the initial MD call requests zero steps.
+    bool setup_only = false;
+
     /// @brief True only while the final step of the current `run(n_steps)`
     /// call is executing. Set by the Dynamics driver loop before the last
     /// `step_once`, cleared otherwise. Lets cadence-gated end-of-step
@@ -142,7 +197,7 @@ struct DynamicsServices {
     /// guarantee globally-reduced scalars are valid when `run()` returns.
     bool is_last_step = false;
 
-    /// @brief LAMMPS `Neighbor::decide()` result (`nflag`) for this step.
+    /// @brief Reneighbor decision (`nflag`) for this step.
     ///
     /// MD Verlet (`Runtime::step` when `Plan::kind == PhaseKind::MD`)
     /// branches on this: `false` → `forward_comm` only; `true` →
@@ -150,9 +205,8 @@ struct DynamicsServices {
     /// linear drivers that never call decide still rebuild ghosts.
     bool reneighbor = true;
 
-    /// @brief A fix forces the next step to reneighbor (LAMMPS
-    ///        `Fix::force_reneighbor` / `next_reneighbor`, honoured first in
-    ///        `Neighbor::decide`).
+    /// @brief A fix forces the next step to reneighbor (honoured before the
+    ///        displacement check).
     ///
     /// Set by a component whose next `pre_exchange` must run (NvtSllod after
     /// deciding a box flip); MD Verlet consumes and clears it in the next
@@ -161,7 +215,8 @@ struct DynamicsServices {
 };
 
 /// @brief Metropolis-sampling services (publisher: `cpu::mc::MC::run`).
-struct SamplingServices {
+struct SamplingServices
+{
     /// @brief Non-owning handle to the active MC trial-move changeset.
     /// Address-stable for the run; a `Mover` records its proposed
     /// displacement here each `propose` phase, and the driver reads
@@ -173,11 +228,17 @@ struct SamplingServices {
     /// stream. A `Mover` draws atom picks and displacements from it so the
     /// whole trajectory is reproducible from the driver's one seed.
     std::mt19937_64* rng = nullptr;
+
+    /// Re-evaluate the current trial coordinates through the energy phase.
+    /// Available only while a proposal is being generated. The mover must
+    /// record the changed rows before its first evaluation.
+    const std::function<AccReal()>* evaluate_trial = nullptr;
 };
 
 /// @brief Optimizer line-search services (publishers: `cpu::minimizer::Minimize::run`
 ///        and the active Optimizer component).
-struct OptimizeServices {
+struct OptimizeServices
+{
     /// @brief Re-entrant force re-evaluation handle.
     ///
     /// Published by `cpu::minimizer::Minimize::run` after `setup_pass`; null on
@@ -217,7 +278,8 @@ struct OptimizeServices {
 /// The slice through which a coupling component reaches the replicas it is
 /// coupling to. Null on every other driver, exactly like `md.pair_list` and
 /// `mc.proposal`. @see cpu/replica/replica_set.h
-struct PathServices {
+struct PathServices
+{
     /// @brief Non-owning handle to the band. Address-stable for the run.
     cpu::ReplicaSet* replicas = nullptr;
 
@@ -236,7 +298,8 @@ struct PathServices {
 /// Non-owning: a Driver owns its own IterationStatus and ConvergenceMetrics and points these
 /// here for the duration of its loop, restoring the previous pair on exit. So a nested
 /// driver's components write to the NESTED loop's status, never the parent's.
-struct LoopServices {
+struct LoopServices
+{
     /// @brief Stop channel. A component may set `stop_requested`; it must NOT set
     /// `converged` — declaring success is a Criterion's job, not a component's.
     IterationStatus* status = nullptr;
@@ -256,7 +319,12 @@ struct LoopServices {
 /// Non-owning, and deliberately a back-pointer: the Backend owns the Context, and
 /// publishes itself here in `init()` so a node reached through a `LaunchContext` can ask
 /// the Runtime to execute a Plan. @see cpu::DriverNode
-struct ExecServices {
+struct ExecServices
+{
+    /// Public run convention inherited by children while a fixed-convention
+    /// solver temporarily prepares Context::units for its numeric arrays.
+    /// Borrowed only for the synchronous unit-boundary scope.
+    const units::UnitSystem* inherited_units = nullptr;
     /// @brief The Backend running this node tree. Null outside a run.
     Runtime* runtime = nullptr;
     /// Physical evaluation transaction; nested solves borrow this ledger.
@@ -289,7 +357,8 @@ struct ExecServices {
 };
 
 /// @brief Asynchronous-capture services (publisher: `cpu::Runtime::init`).
-struct CaptureServices {
+struct CaptureServices
+{
     /// @brief Non-owning handle to the driver tree's shared capture buffer
     /// (`cpu::CaptureBuffer`, owned by the Runtime). Every asynchronous
     /// consumer (`cpu::AsyncConsumer`) subscribes to it at build.
@@ -297,13 +366,14 @@ struct CaptureServices {
 };
 
 /// @brief CPU execution context: flat core state + per-workflow slices.
-struct Context {
+struct Context
+{
     int n_threads = 0; ///< OpenMP threads (0 = auto-detect).
     int mpi_rank = 0;  ///< MPI rank within communicator (0 if no MPI).
     int mpi_size = 1;  ///< MPI communicator size (1 if no MPI).
 
-    /// @brief The run's LAMMPS `units` style (publisher: the Driver, before
-    ///        any component builds; default lj as in LAMMPS).
+    /// @brief The run's unit style (publisher: the Driver, before any component
+    ///        builds; default lj).
     ///
     /// Every classical factor (`boltz`, `mvv2e`, `ftm2v`, `qqrd2e`,
     /// `nktv2p`, ...) a component multiplies comes from here. One value for
@@ -311,11 +381,11 @@ struct Context {
     /// reads the same one. @see core/unit_system.h
     units::UnitSystem units = units::UnitSystem::lj();
 
-    /// @brief Non-owning handle to the per-Backend timing registry.
-    /// Published by `Backend::init()`. Components reach it (via
-    /// `ATV_PROFILE_SCOPE`) to record sub-region timings; null / disabled by
-    /// default so timing is opt-in and zero-cost when off. @see core/timer.h
-    ATV::TimerRegistry* timer = nullptr;
+    /// @brief Non-owning handle to the Runtime's profile (published by
+    /// `Runtime::init()`; null outside a run). Components reach it only
+    /// through `ATV_PROFILE_SCOPE(ctx, "literal")`, which records nothing
+    /// below `ProfileLevel::scopes`. @see core/profile.h
+    ATV::Profile* profile = nullptr;
 
     /// @brief The **active loop node's** status and metrics.
     ///

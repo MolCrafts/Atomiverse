@@ -49,7 +49,7 @@ sum are refused before the SCF, naming the pairs.
 | Quantity | Units | Where |
 |----------|-------|--------|
 | Total energy \(E_\mathrm{elec}+E_\mathrm{nuc}\) | eV | `frame.meta.get(kEnergy)` |
-| Heat of formation \(\Delta H_f\) (MOPAC-style) | kcal/mol | `last_result().heat_of_formation_kcal_mol` |
+| Heat of formation \(\Delta H_f\) (MOPAC-style) | kcal/mol in C++, Frame energy unit in Python | `last_result().heat_of_formation_kcal_mol` / `last_heat_of_formation()` |
 | Mulliken-like charges | e | `kAtom_charge` |
 | Nuclear forces | eV/Å | `kAtom_fx/fy/fz` when the phase requests forces |
 
@@ -67,8 +67,19 @@ the reference program's printed precision with any numerical comparison.
 
 Forces use **three-direction analytic differentiation** of the same pair
 integrals and core–core repulsion as the energy. The derivatives are contracted
-with the converged density (P), without displaced geometries or differentiation
-through the SCF iterations.
+with a force density derived from the first converged SCF solution. For
+AM1, RM1, MNDO and PM3, `calc_forces(frame)` corrects the residual mixing between
+occupied and virtual orbitals before this contraction. The correction leaves
+the reported SCF iteration count, energy, charges and warm start unchanged.
+If the orbital gap is below 0.5 eV or the correction fails to settle within
+24 rotations, the contraction uses the original SCF density. Check force
+sensitivity to the SCF tolerances for small gaps.
+
+For AM1, RM1, MNDO and PM3 above 512 orbitals, CUDA divides the Fock
+matrix into blocks and diagonalizes pairs of blocks together on the device.
+Use the same `calc_energy(frame)` and `calc_forces(frame)` calls. The extra workspace
+grows quadratically with the number of orbitals. The block sweeps are
+internal to one diagonalization and do not count toward `max_iter`.
 
 At electronic stationarity the orbital-response term vanishes. NDDO treats its
 secular orbital basis as orthonormal, so no overlap Pulay term is needed.
@@ -80,7 +91,7 @@ round-off. Independent CPU/CUDA full-vector checks use executed OpenMOPAC 23.2.5
 outputs for distorted H₂O, tilted CO and NH₃, for both AM1 and RM1. The
 oracle numerical-gradient error is qualified separately from Atomiverse.
 These fixtures cover CHNO molecules; broader elements require their own
-external evidence. The [fixture record](https://github.com/MolCrafts/Atomiverse/blob/dev/tools/tb_oracle/inputs/mopac/live-23.2.5/README.md)
+external evidence. The [fixture record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/mopac/live-23.2.5/README.md)
 contains the exact inputs, outputs and oracle gradient qualification. The
 vibrational Hessian remains a finite difference of forces.
 
@@ -99,21 +110,52 @@ DFTB/xTB stay out of the NDDO family by design.
 
 ## Backend and method boundaries
 
-CPU AM1/RM1 solve closed-shell molecules; open-shell requests throw. CPU retains
-its existing parameter coverage and closed-shell charged calculations. RM1's
+AM1 defaults to a singlet. For an isolated radical, pass the spin multiplicity
+$2S+1$ to standalone AM1. The electron count after subtracting the charge must
+allow integer alpha and beta occupations within the valence basis. For example,
+a hydrogen atom has one alpha electron and an empty beta space.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in ("x", "y", "z"):
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008]))
+frame["atoms"] = atoms
+frame.meta["units_style"] = "electronic"
+method = atv.semiempirical.AM1(multiplicity=2)
+method.set_convergence(1e-8, 1e-12)  # density, energy [eV]
+method.calc_energy(frame)
+print(method.last_energy())  # -11.396427 eV
+print(method.calc_forces(frame))  # eV/Å
+```
+
+The second call reuses the converged spin densities. Both spins and the total
+density must meet the requested tolerance or 1e-13, whichever is tighter.
+If the SCF runs out of iterations, raise the limit with `method.set_max_iter()` and retry.
+A failed trial never supplies a new warm start. Use `device="cuda"` for
+neutral isolated CHNO radicals in FP64 with at most 32 valence orbitals.
+Keep open shells on the standalone AM1 entry points.
+
+CPU AM1 also accepts charged molecules. RM1's
 shipped table covers H/C/N/O/P/S; a parameter row is not evidence that every
 chemical environment has been externally validated. The independent complete
 force fixtures currently cover CHNO. A wrapping box can be used to unwrap one
 isolated CPU fragment; it does not introduce periodic electronic interactions.
-There is no NDDO lattice stress, solvent model or UHF implementation.
+There is no NDDO lattice stress or solvent model.
 
 The C++ CUDA types are `cuda::semiempirical::AM1` and `RM1`. They provide total
 energy, Mulliken charges, heat of formation and analytic forces for **neutral
-closed-shell CHNO isolated molecules in FP64**. `run(frame)` writes energy and charges while
-preserving existing forces. `run(const frame)` updates only the method result.
-`forces(frame)` overwrites energy, charges and forces. An explicit
+closed-shell CHNO isolated molecules in FP64**. `calc_energy(frame)` writes energy and charges while
+preserving existing forces. `calc_energy(const Frame&)` updates only the method result.
+`calc_forces(frame)` overwrites energy, charges and forces. An explicit
 `last_result()` after a nested solve can download charges and requested forces.
-Stress, non-CHNO species, nonzero charge, open shells and periodic cells are
+Stress, non-CHNO species, nonzero charge and periodic cells are
 rejected. CUDA Evaluate mounts the method directly and accumulates requested
 energy/force contributions; its results and failure/retry behavior are checked
 against standalone calls. Both CUDA methods pass initial-force preparation,
@@ -162,14 +204,32 @@ write the method's atomic charges. There is no evaluator wrapper. Successful
 normal calls retain the accepted density as the next guess; initialization,
 trial evaluations and failed solves do not advance that accepted history.
 
-For standalone C++ calls, `run(Frame&)` overwrites energy and charges while
-preserving forces; `forces(Frame&)` overwrites all three. `run(const Frame&)`
+For standalone C++ calls, `calc_energy(Frame&)` overwrites energy and charges while
+preserving forces; `calc_forces(Frame&)` overwrites all three. `calc_energy(const Frame&)`
 updates the method result without writing the Frame. First use builds the
 workspace automatically; `build(reference)` is available for explicit setup.
 `last_result()` exposes `ATV::semiempirical::NDDOResult` through the existing
 method result alias. Numerical tolerances and iteration limits can be changed
 between C++ solves; exhausting the budget raises an error rather than publishing
 a successful result.
+
+For CUDA AM1, RM1, MNDO and PM3, register extra C++ criteria before
+building the parent. Stop guards can reject the first iteration. Every
+required criterion must agree with the density and energy thresholds on
+the same iteration. Supply a `device_policy()` for each extra criterion
+so the GPU can combine all votes. CUDA NDDO rejects host-only criteria
+during setup. Nested force failures suppress publication and are reported
+through the parent’s force fault record. The parent prepares both SCF
+and force graphs at setup and refreshes them on input replacement.
+Register extra phase components after the physical Check stage (positive
+order). Check observers receive host metrics in iteration order from a
+stream callback after the solve. They must be passive and cannot call CUDA.
+To stop at the first matching iteration, register a guard with
+`method.add_criterion_ref(guard)` and implement its `device_policy()`.
+A host stop request from an observer raises an error at retrieval. Rebuild the parent if a Check observer needs
+a larger iteration buffer. Read the nested verdict and iteration count
+after parent retrieval. A failed evaluation leaves no downloadable forces
+and preserves the last accepted density.
 
 ## Python method ownership
 
@@ -178,16 +238,28 @@ backend at construction; a mounted method retains its own controls and accepted
 electronic state. The parent borrows that same native object.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 
-# frame is an existing molecular Frame with coordinates, elements and masses.
-method = av.AM1(device="cuda", max_iter=1000,
-                density_tol=1e-10, energy_tol=1e-12)
-force = method.forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
-method.run(frame)            # returns None; overwrites E/q, preserves frame forces
-energy_ev = method.last_result().total_energy_ev
+import molpy
+import numpy as np
 
-evaluation = av.Evaluate(device="cuda").set_evaluator(method)
+frame, atoms = molpy.Frame(), molpy.Block()
+frame.meta["units_style"] = "metal"  # Å, eV
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
+atoms.insert("z", np.array([0.0, 0.0, 0.10]))
+frame["atoms"] = atoms
+
+method = atv.semiempirical.AM1(device="cuda")
+method.set_convergence(density_tol=1e-10, energy_tol=1e-12)
+method.set_max_iter(1000)
+force = method.calc_forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
+method.calc_energy(frame)  # returns None; overwrites E/q, preserves frame forces
+energy_ev = frame.meta["energy"]
+
+evaluation = atv.Evaluate(device="cuda", units="metal").set_evaluator(method)
 evaluation.run(frame)
 ```
 
@@ -201,7 +273,7 @@ chunks. Replacing that Python object is not a continuation operation.
 
 ```cpp
 #include "atomiverse/cpu/evaluate/evaluate.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/core/stage.h"
 
 cpu::Frame frame = /* water: type = Z, positions (Å) */;
@@ -217,6 +289,57 @@ double E_eV = frame.meta.get(ATV::kEnergy);
 ```
 
 Like Gaussian SCF, bind it with `.on(phase).add(...)` (or `set_evaluator`).
+
+## A short AM1 water trajectory
+
+Use the same Frame, evaluator and driver for each interval. In metal units,
+a 0.1 fs step takes 0.0001 ps and a velocity of 0.01 Å/fs becomes 10 Å/ps.
+This isolated water molecule starts with zero total momentum.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "mass": np.array([16.0, 1.0, 1.0]),
+            "x": np.array([0.0, 0.96, -0.24]),
+            "y": np.array([0.0, 0.0, 0.93]),
+            "z": np.array([0.0, 0.0, 0.1]),
+            "vx": np.array([-7.0 / 16, 10.0, -3.0]),
+            "vy": np.array([-10.0 / 16, 2.0, 8.0]),
+            "vz": np.array([-1.0 / 16, 0.0, 1.0]),
+        }
+    }
+)
+frame.meta["units_style"] = "metal"
+method = atv.semiempirical.AM1(device="cpu")
+method.set_convergence(density_tol=1e-10, energy_tol=1e-12)
+method.set_max_iter(400)
+md = atv.md.MD(device="cpu", units="metal")
+md.set_evaluator(method)
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.1 / 1000))
+for sample in range(21):
+    md.run(frame, 0 if sample == 0 else 5)
+    print(sample * 0.5, frame.meta["energy"] + frame.meta["kinetic"])
+```
+
+The first call prepares the forces. The columns give time in fs and total
+energy in eV. Halve the step and take ten steps per interval to check the
+drift over the same 10 fs. For an independent check, compare the
+potential changes and forces at each sample with OpenMOPAC 23.2.5 single
+points. The [water replay](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/am1/REFERENCE.md)
+uses this convention because native AM1 evaluates analytic Slater overlaps.
+AmberTools SQM uses an STO-6G expansion and gives different water forces
+even at the starting geometry. To propagate with the SQM Hamiltonian,
+construct the method with
+`atv.semiempirical.AM1(device="cpu", sto6g=True)`.
+This local option accepts closed-shell molecules containing H, C, N and O.
+It changes both overlaps and electrostatic constants. Compare single points
+at identical coordinates because the two trajectories will separate.
 
 ## Geometry optimization
 

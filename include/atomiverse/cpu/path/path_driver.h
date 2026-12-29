@@ -60,7 +60,6 @@
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/component/optimizer.h"
 #include "atomiverse/cpu/component/path_coupling.h"
-#include "atomiverse/cpu/component/plane_wave.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/component/zero.h"
@@ -69,10 +68,11 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
-class PathDriver : public Driver<ATV::path::Phase> {
+class PathDriver : public Driver<ATV::path::Phase>
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// @brief The coupled-replica preset. Attaches its default termination criterion.
@@ -95,11 +95,10 @@ class PathDriver : public Driver<ATV::path::Phase> {
     /// otherwise carry image `i`'s forces into iteration `s+1` and grow the
     /// band's forces linearly with the iteration count. `NebCoupling` zeroes
     /// only the frozen endpoints, so nothing else clears the interior images.
-    PathDriver() {
+    PathDriver()
+    {
         this->add_criterion(cpu::AllReplicasConverged{});
-        this->on(ATV::path::Phase::force)
-            .add(cpu::ZeroForces{}, -1000)
-            .add(cpu::ZeroEnergy{}, -999);
+        this->on(ATV::path::Phase::force).add(cpu::ZeroForces{}, -1000).add(cpu::ZeroEnergy{}, -999);
     }
 
     /// @brief Advance the band until every replica converges, or `max_iter` runs out.
@@ -110,24 +109,36 @@ class PathDriver : public Driver<ATV::path::Phase> {
     /// @param expansion The strategy that generates the band. Borrowed for the call.
     /// @param max_iter Iteration budget for the whole chain.
     /// @return Iterations actually executed.
-    int run(cpu::Frame& frame, const ReplicaExpansion& expansion,
-            int max_iter) {
+    BigInt run(cpu::Frame& frame, const ReplicaExpansion& expansion, BigInt max_iter)
+    {
         ReplicaSet band(frame, expansion);
 
         // setup_pass binds the backend to replica 0's frame. Every replica has the same
         // atom count and topology (they are expansions of ONE frame), so components size
         // their buffers once and stay valid as the active frame is swapped underneath.
+        if (!this->backend_)
+            this->backend_ = std::make_unique<cpu::Runtime>();
+        auto& ctx = this->backend_->context();
+        // Band-wide components need the dimension while building workspaces.
+        struct BandScope
+        {
+            explicit BandScope(cpu::PathServices& services) : path(services) {}
+            BandScope(const BandScope&) = delete;
+            BandScope& operator=(const BandScope&) = delete;
+            ~BandScope() { path = {}; }
+            cpu::PathServices& path;
+        } scope{ctx.path};
+        ctx.path.replicas = &band;
         setup_pass(band.frame(0));
 
-        auto& ctx = this->backend_->context();
-        ctx.path.replicas = &band;
-
-        int iters = 0;
-        for (int s = 0; s < max_iter; ++s) {
+        BigInt iters = 0;
+        for (BigInt s = 0; s < max_iter; ++s)
+        {
             mutable_outer_status().reset();
 
             // ── Per-replica: force ────────────────────────────────────────────
-            for (int i = 0; i < band.size(); ++i) {
+            for (int i = 0; i < band.size(); ++i)
+            {
                 ctx.path.active = i;
                 this->backend_->set_frame(band.frame(i));
                 this->backend_->run_stage(ATV::path::Phase::force, s);
@@ -140,10 +151,9 @@ class PathDriver : public Driver<ATV::path::Phase> {
             // here; a band-wide component that reads ctx.frame is reading one arbitrary
             // image, which is a bug in that component.
             for (const auto p :
-                 {ATV::path::Phase::couple, ATV::path::Phase::search_direction,
-                  ATV::path::Phase::line_search,
-                  ATV::path::Phase::convergence_check,
-                  ATV::path::Phase::end_of_step}) {
+                 {ATV::path::Phase::couple, ATV::path::Phase::search_direction, ATV::path::Phase::line_search,
+                  ATV::path::Phase::convergence_check, ATV::path::Phase::end_of_step})
+            {
                 this->backend_->run_stage(p, s);
             }
 
@@ -160,7 +170,6 @@ class PathDriver : public Driver<ATV::path::Phase> {
         }
 
         band.collapse_into(frame, expansion);
-        ctx.path.replicas = nullptr;
         teardown_pass();
         return iters;
     }
@@ -171,11 +180,11 @@ class PathDriver : public Driver<ATV::path::Phase> {
     /// just N independent minimizations, which is a legitimate (if pointless) thing to
     /// run, and refusing it would mean this driver knew what NEB is. Nested
     /// method-drivers count as HF force sources via cross-cast.
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_force();
         this->require_optimizer();
     }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

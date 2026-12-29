@@ -11,6 +11,8 @@
 /// immediately. Required fields (positions) fail with a named exception;
 /// optional state defaults to zero/empty, except the two identity columns,
 /// which are left OUT of the Frame when the source does not carry them.
+/// An absent v, f, mass, charge, image or tag column is marked
+/// `Block::unset`, and stays off the source Frame until the run writes it.
 /// `to_molpy()` pushes mutable atom state, the simulation box, and every
 /// serializable exact-dtype metadata entry back into the same molpy.Frame.
 /// The box is in the write-back set because a barostat or a cell relaxation
@@ -20,11 +22,15 @@
 /// @see molpy_cxx/bridge.h (molpy molcxx) for the molpy CXX FFI bridge
 #pragma once
 
+#include <array>
+#include <span>
+#include <string_view>
+
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Materialize a molpy.Frame into a new cpu::Frame.
 ///
@@ -53,23 +59,38 @@ namespace cpu {
 /// `Element::fill_atomic_numbers`.
 ///
 /// @param src molpy.Frame to read (introspected by block/column name).
+/// @param elsewhere Further blocks that the caller reads itself; any other
+///                  unknown block is refused.
 /// @return Newly constructed cpu::Frame with all available fields filled.
 /// @throws std::runtime_error if a required field is missing, or a column
 /// has another dtype than this boundary reads (named by molpy).
-Frame from_molpy(const molrs::FrameRef& src);
+Frame from_molpy(const molrs::FrameRef& src, std::span<const std::string_view> elsewhere = {});
+
+/// Unit-aware import: requires source units and prepares a private copy in
+/// target_profile. Export to the original Frame restores its original units.
+Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile);
+
+/// @brief Import a run frame, converting annotated input to the run units.
+/// @param src Input frame. Unannotated values use run units.
+/// @param target_profile Run unit style.
+/// @param elsewhere Blocks handled by another importer.
+/// @param reflecting Axes with a registered wall that may be nonperiodic.
+/// @return Private execution frame in run units.
+Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_profile,
+                         std::span<const std::string_view> elsewhere = {}, std::array<bool, 3> reflecting = {});
 
 /// @brief Export a cpu::Frame into an existing molpy.Frame.
 ///
-/// Round-trip field contract (arch-refactor-06-frame; the golden test in
-/// tests/cpu/test_molpy_exchange.cpp asserts both directions):
+/// Round-trip field contract (the test in
+/// tests/cpu/frame/test_molpy_exchange.cpp asserts both directions):
 ///
 /// | field | from_molpy (molpy→cpu) | to_molpy (cpu→molpy) |
 /// |---|---|---|
 /// | x/y/z [Å]              | required (throws)       | written |
-/// | vx/vy/vz, fx/fy/fz     | optional (zero default) | written |
-/// | charge [e]             | optional (zero default) | written |
-/// | image (ix/iy/iz)       | optional (i32→int8)     | written (int8→i32) |
-/// | tag                    | optional (i32→TagInt)   | written (checked i32 narrowing; overflow throws, no silent truncation) |
+/// | vx/vy/vz, fx/fy/fz     | optional (zero default) | written unless unset |
+/// | charge [e]             | optional (zero default) | written unless unset |
+/// | image (ix/iy/iz)       | optional (i32)          | written unless unset |
+/// | tag                    | optional (i32→TagInt)   | written unless unset (checked i32 narrowing; overflow throws, no silent truncation) |
 /// | atomic_number (Z)      | optional (u64 → `kAtom_atomic_number`; absent ⇒ column removed) | NOT written (per-run immutable input) |
 /// | type_id (FF type)      | optional (u64 → `kAtom_type`; absent ⇒ column removed) | NOT written (per-run immutable input) |
 /// | type, element          | allow-listed, not imported | NOT written |
@@ -96,7 +117,6 @@ Frame from_molpy(const molrs::FrameRef& src);
 /// @param dst molpy.Frame to update in place (must be the same frame that
 ///            was materialized, or any frame with a compatible atom count).
 /// @throws std::runtime_error when an atom tag does not fit i32.
-void to_molpy(const Frame& src, molrs::FrameRef& dst);
+void to_molpy(const Frame& src, molrs::FrameRef& dst, bool restore_original_units = true);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

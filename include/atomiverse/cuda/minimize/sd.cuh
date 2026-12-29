@@ -4,7 +4,7 @@
 ///
 /// `SteepestDescent` is an `Optimizer`-role component that moves atoms
 /// along the force (negative gradient) direction each iteration:
-/// `x += alpha * f / m * ftm2v. It is hot-swappable: it plugs into the
+/// `x += alpha * f / m * ftm2v`. It is hot-swappable: it plugs into the
 /// single `cuda::minimizer::Minimize` driver exactly as the CPU
 /// `cpu::minimizer::LBFGS` / `CG` Optimizer components plug into
 /// `cpu::minimizer::Minimize`.
@@ -13,9 +13,8 @@
 ///   search_direction (SD step) -> line_search -> force ->
 ///   convergence_check -> end_of_step
 ///
-/// At step 0 forces are zero (from initialization), so no movement
-/// occurs. From step 1 onward, atoms move downhill using forces from the
-/// previous iteration.
+/// The driver evaluates the starting forces before the first move. A finite
+/// step can raise the energy and is never rolled back.
 ///
 /// ## It measures, it does not decide
 ///
@@ -36,6 +35,7 @@
 
 #include "atomiverse/cuda/component/optimizer.cuh"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -44,30 +44,30 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace minimizer {
+namespace ATV::cuda::minimizer
+{
 
-/// @brief Steepest-descent Optimizer component: `x += alpha * f / m * ftm2v.
+/// @brief Steepest-descent Optimizer component: `x += alpha * f / m * ftm2v`.
 ///
 /// Binds `search_direction` (the step) and `convergence_check` (the metric publish).
-/// The `alpha` parameter controls the step size (a pseudo-timestep in fs) — same unit
+/// The `alpha` parameter controls the step size (squared run time units) — same unit
 /// conversion as `VelocityVerlet`. Tagged `role()==Optimizer` so
 /// `cuda::minimizer::Minimize` build-time validation accepts it as the
 /// required optimization step.
 ///
 /// @see cuda::minimizer::Minimize for the driver this component plugs into
-class SteepestDescent : public cuda::Optimizer {
+class SteepestDescent : public cuda::Optimizer
+{
   public:
     /// @brief Construct a steepest-descent step.
-    /// @param alpha Step size [fs] (pseudo-timestep, same units as
-    ///        VelocityVerlet dt).
-    explicit SteepestDescent(double alpha) : alpha_(alpha) {}
+    /// @param alpha Acceleration multiplier in squared run time units.
+    /// @param max_step Optional per-atom displacement bound in run length units.
+    explicit SteepestDescent(double alpha, std::optional<double> max_step = std::nullopt);
 
     /// @brief Component name.
     /// @return "steepest_descent".
-    std::string name() const override { return "steepest_descent"; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::string name() const override { return "steepest_descent"; }
+    [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Structural role of this component.
     /// @return ComponentRole::Optimizer.
@@ -75,7 +75,8 @@ class SteepestDescent : public cuda::Optimizer {
 
     /// @brief Default bindings: search_direction + convergence_check, both at order 0.
     /// @return The two bindings.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
     }
@@ -94,24 +95,21 @@ class SteepestDescent : public cuda::Optimizer {
 
     /// @brief Step-size parameter.
     /// @return alpha [fs].
-    double alpha() const { return alpha_; }
+    [[nodiscard]] double alpha() const { return alpha_; }
 
     /// @brief Max force magnitude at the latest convergence check [eV/Angstrom].
-    double max_force() const { return conv_.max_force(); }
+    [[nodiscard]] double max_force() const { return conv_.max_force(); }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
-    double alpha_;    ///< Step size (pseudo-timestep) [fs].
+    double alpha_;
+    double limit_;    ///< Zero disables the displacement bound.
     BigInt step_ = 0; ///< Optimizer step counter.
 
-    ConvCheck conv_; ///< Metric reduction (publishes; never decides).
+    ConvCheck conv_;                               ///< Metric reduction (publishes; never decides).
     std::vector<ATV::minimizer::OptRecord> trace_; ///< Per-step diagnostics.
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

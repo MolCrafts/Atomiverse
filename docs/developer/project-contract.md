@@ -1,39 +1,37 @@
 # Atomiverse project contract
 
-Project architecture, build recipes and conventions. The former agent harness
-and capability-loop orchestration have been removed. Regression case records
+Project architecture, build recipes and conventions. Regression case records
 are archived evidence, not runnable checks.
 
 ## What this repo is
 
 - Engine for multiscale, multiphysics atomistic simulation: classical MD, MC,
   geometry optimization, vibration, electronic structure (Gaussian SCF,
-  plane-wave DFT, GPW, NDDO/AM1, DFTB). C++20, namespace `ATV::`.
+  plane-wave DFT, GPW, NDDO/AM1, DFTB), and static finite elements on a mesh.
+  C++20, namespace `ATV::`.
 - Two backends (CPU, CUDA) behind one Driver/Component/Frame API; where they
   still diverge is listed under **Known debt**.
 - Develop on **`dev`**; worktrees branch off `dev` explicitly. `master` is the
   released snapshot, advanced only by merging `dev` — never commit to it. When
   they diverge, `dev` describes current behaviour.
 
-## License & LAMMPS porting
+## Implementations and third-party material
 
-Atomiverse is **GPL-2.0-only** like LAMMPS (`LICENSE` is LAMMPS's GPLv2 text),
-so parallel machinery is **ported from LAMMPS, not independently derived**.
-
-- **Scope:** domain decomposition, halo/forward/reverse comm, pack/unpack,
-  k-space parallel FFT decomposition and remap, load balancing, neighbor-build
-  parallel structure. Read the LAMMPS implementation first and transplant its
-  algorithm and communication structure; do not invent an alternative and A/B it.
-- **Reference checkout:** `../../lammps/src` (full checkout; sources under
-  `src/`, GPU library under `lib/gpu/`), at `e8c4c278a8`. Deepen or re-clone
-  rather than trust memory; stamp the SHA you read into every header you
-  touch. Headers naming `78a7ddf` or `970d4ba` came from earlier checkouts —
-  do not rewrite them wholesale.
-- **Provenance headers are mandatory:** name the LAMMPS source file
-  (e.g. `src/comm_brick.cpp`) and keep the Sandia copyright notice.
-- ATV's laws still govern the *shape* of ported code; public API stays
-  ATV-native. Physics/serial kernels (SCF, GPW, TB, pair math) are outside the
-  mandate and retain their scientific oracle provenance.
+- Design every implementation for this project from the published method. No rule
+  asks for the algorithm, the code structure or the output format of another
+  program.
+- Other programs are numerical references only, in `tests/` and
+  `benchmarks/`.
+- `src/`, `include/` and `python/src/` name the method, equation or paper, never a
+  program, and hold no copyright line or licence notice.
+  `.github/check_program_names.py` checks this at commit and lists the exceptions:
+  include paths and symbols of linked libraries, and names that are part of a
+  method (GFN2-xTB, DFTB).
+- Code that reads or writes another program's files keeps the name of that format:
+  the files `cpu/io/lammps_*`, the calls `load_lammps_data` and
+  `load_lammps_coeffs`, the type `LammpsCoeffs`, and the words "LAMMPS data file" in a
+  comment or message elsewhere. Notices stay out of these files too. A new
+  reader or writer is added to `FORMAT_FILES` and `FORMAT_NAMES` in the check.
 
 ## Where things live
 
@@ -41,21 +39,23 @@ so parallel machinery is **ported from LAMMPS, not independently derived**.
 | --- | --- |
 | `include/atomiverse/` + `src/` | Mirrored header/impl trees |
 | `tests/` | Unit tests only |
-| `regressions/` | Archived scientific cases and oracle records; no runner |
-| `benchmarks/` | Scientific benchmark framework (`python -m benchmarks`), native perf harnesses (`perf/`), cross-code comparisons (`compare/`); never registered with ctest; no results in git |
+| `regressions/` | End-to-end checks against physical principles, one file each; a method is a row in `catalog.py` |
+| `benchmarks/` | Timing and profiles of Atomiverse itself (native cases in `perf/`); no other program runs here; never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` | The manual. `docs/roadmap/` is the **only** place that states what is implemented on which backend |
-| `.claude/notes/` | Passive project knowledge (current understanding only) |
-| `.claude/specs/` | Live specs; deleted at `done` |
 | `app/`, `python/` | Installable apps, nanobind wheel |
-| `tools/` | Data generators, oracle pin scripts, debug harnesses, `cpu_job.sh` / `gpu_job.sh` batch templates |
+| `.github/` | What a commit, a push and `master` check |
+| `.agents/skills/` | Task guides, with the `cpu_job.sh` / `gpu_job.sh` batch templates of the cluster |
 
 ## Build & test
 
-Git hooks and GitHub verification use `molci check` and `molci verify` through
-the pinned shared profile. See [Validation and CI](ci.md) for installation,
-cache rules, platform scope and the separate scientific campaigns. The recipes
-below remain available for interactive builds against a local MolPy checkout.
+Install the git hooks once per clone with `uvx pre-commit install`. A commit checks
+its own files; a push runs the checks of `.github/ci.toml` that it affects, through
+`.github/check.py`; `master` runs all of them on every platform, and on Linux clang-tidy
+on every file and the unit tests with AddressSanitizer and UndefinedBehaviorSanitizer.
+`AGENTS.md` lists the linters.
+Beyond that, build and test with the recipes below against a local MolPy
+checkout; CUDA and MPI run on the GH200 node.
 
 Run in a **login shell** (`bash -lc`) so Lmod is defined. Nothing auto-loads.
 
@@ -80,24 +80,22 @@ bash -lc '
   inspect compute jobs through the public `molq` CLI, using its installed help
   and the authorized resource budget. Reuse a running job's reference and
   observer; never duplicate an uncertain submission or bypass its scheduler
-  interface. `tools/gpu_job.sh` supplies the environment recipe (knobs
+  interface. `gpu_job.sh` (`.agents/skills/atomiverse-cluster/`) supplies the environment recipe (knobs
   `ATV_CMAKE_FLAGS`, `ATV_TARGETS`, `ATV_CTEST_RE`). The script is
   `#!/bin/bash -l`, loads `GPU/buildenv-gcccuda/2026.03-cu13.0`, and keeps the
-  default aarch64 Rust. `tools/gpu_job.sh` / `tools/cpu_job.sh` are
+  default aarch64 Rust. `gpu_job.sh` / `cpu_job.sh` are
   parameterised templates, not one script per slug. Never pipe `module load`.
 - **Interactive builds** consume molpy from the local MolCrafts/molpy checkout via
   `ATV_MOLPY_PATH` (default `../molpy`). Use its `molcxx/` bridge and `molpy/`
-  wheel together; no revision pin is imposed on interactive builds. CI validation
-  uses the separate pinned checkout described in [Validation and CI](ci.md).
+  wheel together. CI checks molpy out at `MOLPY_COMMIT` from
+  `.github/ci.toml`.
 - Source transport into a reused build tree must invalidate changed files;
   do not preserve older timestamps over newer compiled objects. After class
   layout changes, rebuild every consuming translation unit, including tests
   and regressions. Mixed-layout binaries are not numerical acceptance evidence.
-- Never kill a `git commit` / `git push` mid-hook (pre-commit restores stashed
-  unstaged changes only on a normal exit).
-- Machines and workbenches: [arrhenius-workbench.md](https://github.com/MolCrafts/Atomiverse/blob/dev/.claude/notes/arrhenius-workbench.md).
+- Machines and workbenches: [arrhenius-workbench.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/arrhenius-workbench.md).
   Never set `OMP_PROC_BIND`/`OMP_PLACES` when timing BLAS-bound paths:
-  [openblas-thread-binding.md](https://github.com/MolCrafts/Atomiverse/blob/dev/.claude/notes/openblas-thread-binding.md).
+  [openblas-thread-binding.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/openblas-thread-binding.md).
 
 | CMake option | Default | Enables |
 | --- | --- | --- |
@@ -126,17 +124,19 @@ that needs its own link line); the suite runs in seconds. Forbidden there:
 - **End-to-end of any kind** — no full SCF/MD/vib/MC solve, convergence loop,
   timing, or external-engine comparison.
 - **Reading outside the repo** at build or test time. In-tree parameter data
-  (`basis_data/`, a future `data/`) is first-party code with provenance.
+  (`basis_data/`, a future `data/`) is part of the source.
 - **Style / surface / architecture gates** — no grep scrubs, no scripts via
   `add_test`, no test reading the source tree for files or tokens.
 
 No opt-in switch: if it is registered, it runs.
 
-### 1a. Archived end-to-end evidence
+### 1a. End-to-end checks
 
-`regressions/` preserves scientific case sources and external oracle records.
-Its runner and CMake registration have been removed; these cases are not
-current executable acceptance gates. See `regressions/README.md`.
+`regressions/` runs complete calculations through the public Python interface and
+checks them against a physical principle: energy conservation, force = −dE/dR,
+stress, symmetry, size consistency, the variational principle, exact ensembles,
+vibrations. One principle has one file, and a method is one row in a list. Numbers
+of other programs are constants in the unit tests. See `regressions/README.md`.
 
 ### 2. Frame is the only public token
 
@@ -145,8 +145,8 @@ The sole public I/O currency is **`Frame`** = `blocks` + `meta` + `box`.
 | Lands where | What |
 | --- | --- |
 | **Frame** | System state: positions, species, charges, masks/regions, topology, energies, forces, box, meta |
-| **Owning type** (ctor args / public members) | Algorithm parameters (`tol`, cutoffs, `dt`, basis) |
-| **Categorical slots** | Other components (`set_evaluator`, `set_engine`, `set_integrator`) |
+| **Owning type** (ctor args / `set_*` with const getters) | Algorithm parameters (`tol`, cutoffs, `dt`, basis) |
+| **Categorical slots** | Other components (`set_evaluator`, `set_integrator`) |
 | **Engine-private only** | `cpu::Context` / `cuda::Context`, `LaunchContext`, `SolverContext`, service slices |
 
 Users never define, fill, subclass or pass a Context, and never hand-drive
@@ -154,10 +154,19 @@ Component lifecycle (`.launch(...)`, `build({ctx, frame})`, `setup_pass`).
 Writing a Component = overriding `launch(const LaunchContext&)` (author side).
 No parallel `*System`, no public `AtomList`, no `SinglePoint` class.
 
-### 3. No public Config bags, no factories
+### 3. Set one value, derive the rest; no Config bags, no factories
 
 - Parameters are **constructor arguments** (`RHF{BasisSet::STO3G, charge, tol}`,
-  `NoseHooverNPT(T, tau_T, P, tau_P, dt)`) or public members.
+  `NoseHooverNH(T, tau_T, P, tau_P, dt)`) or go through `set_*` functions, with
+  const getters. A class that computes has no writable public member.
+- **Set one, derive the rest.** A value that follows from others is computed
+  from them unless the caller sets it; "not set" is `std::optional`. The getter
+  returns the value in use, derived or set.
+- One `set_*` takes the values that only make sense together, checks them, and
+  invalidates what was built from the old ones. Exclusive choices are one value,
+  not several `bool`s. Value types without state keep public fields.
+- `misc-non-private-member-variables-in-classes` of clang-tidy and the hook
+  `read-only-bindings` and `read-only-python` check this.
 - Forbidden as public API: `*Config` / nested `::Config` / any bag stuffed into
   a constructor; `obj.param = …` after default construction as the parameter
   story; `make_*` / `build_*` / `create_*` / `*_config()` returning objects.
@@ -175,7 +184,7 @@ No parallel `*System`, no public `AtomList`, no `SinglePoint` class.
 - Derived membership is fine when it is a pure function of Frame data (QM/MM
   link cuts = bonds whose endpoints differ in the QM mask; no bonds ⇒ no links).
 - Algorithm parameters and slots stay on the object. Named exception: Gaussian
-  SCF ghost indices (`MeanFieldMethod::ghost_atoms`).
+  SCF ghost indices (`MeanFieldMethod::set_ghost_atoms`).
 
 ### 5. Frame columns are `span`, meta is `get`
 
@@ -186,17 +195,36 @@ C++ columns are `frame.span(ColKey)` (non-owning `Span<T>`); typed scalars are
 
 - Workflows are **composed** from presets + Components. AIMD = `MD` + an
   electronic evaluator. QM/MM = the same + MM evaluators + a connection-layer
-  evaluator that `set_engine`s the QM method — no `QmmmDriver`, no second MD.
+  evaluator that holds the QM method (`set_evaluator`) — no `QmmmDriver`, no second MD.
 - A new preset needs a genuinely new **loop topology**; a different force
   recipe is a Component.
-- Inheritance depth ≤ 2 (`Concrete → Kind → Component`); no category driver bases.
+- Inheritance is `Concrete → Kind → Component`. A level more is allowed only
+  where it states a contract that other code reads, or holds the state and
+  steps its subclasses share (`Pair`, `KSpace`, `DistanceConstraints`,
+  `MeanFieldMethod`); never for a category, nor for a class that only calls a
+  public setter of its base. The core and the backend half of `Driver` count as one level. No category driver
+  bases.
 
-### 7. No freestanding integral bag
+### 7. One word and one verb per role
+
+| Word | Means | Examples |
+| --- | --- | --- |
+| **Evaluator** | takes a Frame, gives its energy, forces or stress | `LJCut`, `RHF`, `GFN1`, `PW`, a QM/MM coupling |
+| **Solver** | an algorithm that solves equations | `EigenSolver`, `PoissonSolver`, a charge-equilibration solver |
+
+| Verb | On |
+| --- | --- |
+| `calc_energy(frame)` | every whole method |
+| `calc_forces(frame)`, `calc_stress(frame)` | methods that have them; both also give the energy |
+| `solve(n_states)` | excited-state eigenproblems on a converged reference (`TDA`, `TDDFT`, `CISD`) |
+| `run(...)` | loops (`MD`, `Minimize`, `MC`, paths, `Hessian`) and analyses that yield no energy |
+
+The names are the same on CPU, on CUDA and in Python. In Python a class lives at
+`atv.<category>.<name>` and nowhere else.
 
 Integral state is **private fields** on the concrete method (`ints_S_`,
-`ints_Hcore_`, shells), rebuilt from Frame; engines take a non-owning
-`internal::IntegralView`. Public API is only `RHF{basis, …}.run(frame)` /
-`.forces(frame)`, same shape on CUDA.
+`ints_Hcore_`, shells), rebuilt from Frame; builders take a non-owning
+`internal::IntegralView`. There is no freestanding integral bag.
 
 ### 8. Every method domain has its own build flag
 
@@ -232,14 +260,22 @@ asynchronously — pinned `cudaMemcpyAsync`, non-blocking `cudaEventQuery`,
 off-thread workers — and the device state freezes at the deciding step so a
 late host is never wrong. Only setup, the end-of-run retrieve and the error
 path may synchronize. A "small" sync is still a violation; there is no hybrid
-exception. The one sanctioned wait is lossless capture backpressure: every
+exception. Host condition variables may apply backpressure for lossless
+capture and bounded submission. A full submission window waits for a
+stream callback to retire a completed chunk. The host may stop submitting
+on a published terminal flag. It never evaluates the current move.
+GPW SCF keeps at most two chunks of four iterations outstanding. Each
+callback publishes a pinned verdict copy on the same stream. The device
+freezes state at the first terminal iteration.
+
+For capture, every
 asynchronous consumer of a driver (recorders and online analysis) reads its
 steps from the driver's one shared capture buffer, and when that buffer's
 byte budget is exhausted the stepping thread waits on a host condition
 variable (no CUDA sync call) in `Component::before_launch`, before enqueueing
 the step, until a consumer frees space — output is never dropped. Detail and
 open violations:
-[cuda-only-no-dh.md](https://github.com/MolCrafts/Atomiverse/blob/dev/.claude/notes/cuda-only-no-dh.md).
+[cuda-only-no-dh.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/cuda-only-no-dh.md).
 
 ## Design defaults
 
@@ -277,12 +313,19 @@ feature lives in the same directory on every backend.
   asynchronous/                             CaptureBuffer (shared, lossless), AsyncConsumer
   dynamics/ minimize/ scf/ planewave/ gpw/  method domains on both backends
   longrange/ potentials/ observe/ record/   (CUDA gpw = method over internal stages)
-  io/ linalg/ electronic/ montecarlo/ replica/ path/ semiempirical/ xc/
-  vibration/ bias/ multiscale/ electrodes/ task/                 CPU only
+  montecarlo/ path/ semiempirical/ xc/ vibration/ bias/ electrodes/
+  linalg/ units/
+  io/ electronic/ replica/ finite_element/ multiscale/ task/      CPU only
 ```
 
 - Shared code goes in the matching pillar dir, never inside a domain subdir.
-- Electrostatics splits LAMMPS-style: real-space pair styles in `potentials/`;
+- Physics both backends share lives once, in a backend-neutral domain tree
+  `include/atomiverse/<domain>/` + `src/<domain>/` (`electronic/`,
+  `semiempirical/`, `potentials/`): coefficient rows, init_one tables and the
+  per-pair / per-tuple laws as `__host__ __device__` functions. A backend
+  style owns only its parallel walk and calls those laws; CUDA never inherits
+  from or copies a CPU style.
+- Electrostatics is split: real-space pair styles in `potentials/`;
   reciprocal solvers **and their math** in each backend's `longrange/`.
 - `core/` holds only scalar laws both backends call: `longrange_math.h` (Ewald
   self energy, neutralizing background), `dynamics_math.h` (NHC half-step,
@@ -294,7 +337,7 @@ feature lives in the same directory on every backend.
 
 ### Box and decomposition
 
-- **Box** stores lattice vectors in columns (`r = H s`, molpy/LAMMPS H) on both
+- **Box** stores lattice vectors in columns (`r = H s`, as molpy) on both
   backends; CellList, comm, PW, Ewald/PME/PPPM, DFTB lattice sums and
   vibrational supercells use that convention.
 - CPU Box: inverse/face-height/reduced-lattice caches, exact general-skew
@@ -312,8 +355,7 @@ feature lives in the same directory on every backend.
 ### Driver — a staged loop, not a category
 
 A Driver is **stages** (typed phase enum) + **iteration** + **termination**
-(a policy object). No category bases — `EvaluateDriver` / `DynamicsDriver` /
-`OptimizeDriver` are never the answer.
+(a policy object). No base class per kind of run.
 
 | | What it is | How many |
 | --- | --- | --- |
@@ -384,14 +426,14 @@ Phase enums all start at 0, so an `int` phase is ambiguous. Typed entry points:
 
 ### CPU MD execution
 
-Binding summary; mechanism and LAMMPS source mapping in
-[cpu-lammps-alignment.md](https://github.com/MolCrafts/Atomiverse/blob/dev/.claude/notes/cpu-lammps-alignment.md).
+Binding summary; the mechanism is in the archived
+[CPU execution note](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/cpu-lammps-alignment.md).
 
-- **One rebuild boundary** (LAMMPS `Verlet::setup`/`run`): wrap → exchange →
+- **One rebuild boundary** (setup and run): wrap → exchange →
   sort → borders → neighbor. Runtime does migration, borders and force reverse
   comm; `pre_exchange` / `pre_neighbor` / `post_force` are hooks.
 - Only MD applies the provider's delay/every/check; linear workflows rebuild at
-  their force slot with LAMMPS `Min::init` cadence; a plan without a
+  their force slot; a plan without a
   NeighborProvider migrates every step. Minimize, MC and Hessian/Phonon forbid
   row reordering; elsewhere rows move and consumers resolve atoms **by tag**.
 - **Neighbor requests:** consumers declare Half/Full and ghost-centred rows;
@@ -432,7 +474,7 @@ Binding summary; mechanism and LAMMPS source mapping in
   Hamiltonian terms and force kernels do not gain artificial Drivers.
   Parameter/model variants with the same topology reuse one loop implementation,
   with independent state per calculation. Numerical library iterations do not
-  require an extra framework node. See `.claude/specs/es-extensibility.md`.
+  require an extra framework node. See [es-extensibility.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/specs/es-extensibility.md).
 - No generic "SCFSolver", no electronic-structure *category*. The concrete
   method — `RHF`, `UHF`, `RKS`, `UKS`, `AM1`, `RM1`, `MNDO`, `PM3`, `PW`, `GpwDft` — owns its
   Hamiltonian, density build and parameters as members.
@@ -449,15 +491,15 @@ Binding summary; mechanism and LAMMPS source mapping in
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
-rhf.run(frame);        // Frame in / Frame out; workspace private
+rhf.calc_energy(frame); // Frame in / Frame out; workspace private
 ```
 
 | Member | Does | Frame writes (overwrite) |
 | --- | --- | --- |
-| `run(Frame&)` | SCF | `kEnergy` [eV] |
-| `run(const Frame&)` | SCF, geometry read-only | nothing |
-| `forces(Frame&)` | SCF + forces | `kAtom_f*` [eV/Å], `kEnergy` |
-| `stress(Frame&)` (periodic) | SCF + analytic stress; returns σ [eV/Å³] | `kStress` = σΩ [eV], `kEnergy` |
+| `calc_energy(Frame&)` | SCF | `kEnergy` [eV] |
+| `calc_energy(const Frame&)` | SCF, geometry read-only | nothing |
+| `calc_forces(Frame&)` | SCF + forces | `kAtom_f*` [eV/Å], `kEnergy` |
+| `calc_stress(Frame&)` (periodic) | SCF + analytic stress; returns σ [eV/Å³] | `kStress` = σΩ [eV], `kEnergy` |
 
 - Knobs of those members (FD step, strain step, axis mask) are members. FD
   oracles stay free functions (`*_forces_fd`, `*_stress_fd`) in public units;
@@ -472,24 +514,28 @@ rhf.run(frame);        // Frame in / Frame out; workspace private
 
 - **Role is a bitset**: `FrameImmutable` (does not modify x/v/f/box/topology),
   `Deferred` (optional; unset ⇒ main-loop required), `ExternalIO`. Outputs are
-  Frame keys (no `Capability` set). Validation: `Evaluate` ≥1 energy source,
-  `MD` ≥1 `Integrator`, `Minimize` ≥1 `Optimizer`, `MC` ≥1 `Mover`.
-- **Kinds**: one class per header under `component/`, depth ≤ 2. Pipeline glue
+  Frame keys (no `Capability` set).
+- **Validation** requires at least one energy source, force source or charge
+  updater for `Evaluate`. A standalone `GasteigerCharges` evaluator satisfies
+  this rule by writing atomic charges to the Frame without computing energy
+  or forces. `MD` requires at least one `Integrator`, `Minimize` at least one
+  `Optimizer` and `MC` at least one `Mover`.
+- **Kinds**: one class per header under `component/`. Pipeline glue
   (`NeighborList`, `Zero*`, `Reduce`) inherits `Component` directly; no
   `Infrastructure` kind.
 
 | Kind | Default Role | Examples |
 | --- | --- | --- |
 | `Potential` | required | PairLJCut, BondHarmonic, CoulLong, KSpace |
-| `HF` (tag on the Driver node) / `Semiempirical` / `PlaneWave` / `GPW` | required | concrete methods |
+| `HF` (tag on the Driver node) / `Semiempirical` / `GPW` | required | concrete methods |
 | `Bias` / `PathCoupling` | required | HarmonicBias, NebCoupling |
-| `Observer` | FrameImmutable\|Deferred | RDF, MSD, Virial, KineticEnergy |
+| `Observer` | FrameImmutable\|Deferred | RDF, MSD, KineticEnergy |
 | `Recorder` | +ExternalIO | Thermo, XYZ |
 | `Integrator` / `Thermostat` / `Barostat` / `Optimizer` / `Constraint` / `Mover` | required | VelocityVerlet, LBFGS |
 
 - **Opt-in protocols** the engine probes for (no `dynamic_cast`):
   `NeighborConsumer`, `NeighborProvider`, `LongRangeParticipant` (exactly one
-  matched real/reciprocal pair), `PairEvaluator`, `ConstraintProvider`,
+  matched real/reciprocal pair), `ConstraintProvider`,
   `TimestepProvider` / `TimestepConsumer`. `AsyncConsumer` (the one base of
   every asynchronous recorder / observer, per backend) is a class.
 - `Component` carries default-false **declared-requirement** virtuals
@@ -512,7 +558,7 @@ rhf.run(frame);        // Frame in / Frame out; workspace private
 
 ### Context tiers
 
-Flat core (threading/MPI topology, timing registry) + per-workflow slices,
+Flat core (threading/MPI topology, the Runtime's `profile`) + per-workflow slices,
 reached via `LaunchContext::runtime` (`ctx.runtime.md.pair_list`).
 
 | Slice | Struct | Key fields |
@@ -523,7 +569,7 @@ reached via `LaunchContext::runtime` (`ctx.runtime.md.pair_list`).
 | `path` | `PathServices` | replica coupling state |
 | `loop` | `LoopServices` | borrowed `status` + `metrics` of the active loop |
 | `exec` | `ExecServices` | `runtime`; vetoes `forces_requested` / `stress_requested`; history flags `initializing_forces` / `trial_evaluation`; `serial_on_replica` |
-| `analysis` | `AnalysisServices` | `executor` (snapshot-ring analysis) |
+| `capture` | `CaptureServices` | `buffer` (the driver's shared `CaptureBuffer`, read by every asynchronous consumer) |
 
 Slices are plain aggregates; Context stays non-polymorphic (static-asserted).
 `cuda::Context` carries streams, `host_box`, `loop`, `md` and execution requests.
@@ -538,7 +584,7 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
 | Frame | Representation | Topology |
 | --- | --- | --- |
 | `molpy.Frame` | flat typed Block columns + typed `MetaValue` map + box | flat bonds/angles/dihedrals |
-| `cpu::Frame` | exactly `BlockMap blocks; MetaMap meta; Box box;` | per-atom LAMMPS columns (`num_bond`/`bond_atom`, global-tag partners) |
+| `cpu::Frame` | exactly `BlockMap blocks; MetaMap meta; Box box;` | per-atom columns (`num_bond`/`bond_atom`, global-tag partners) |
 | `cuda::Frame` | raw device pointers + host-cached counts | single-GPU flat lists; multi-GPU per-atom SoA |
 
 - `from_molpy()` / `to_molpy()` — strict schema boundary, once per `run()`.
@@ -546,7 +592,7 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
   `to_molpy` writes x/v/f, charge, image, tag (checked i32 narrowing), box and
   serializable meta; the identity columns, mass and topology are static
   inputs. `cpu::to_cuda()` / `cuda::to_cpu()` move host ⇄ device.
-- **Identity is two columns, one meaning each** (LAMMPS semantics):
+- **Identity is two columns, one meaning each**:
   `kAtom_type` = force-field type index (molpy `atoms.type_id`), read by
   every per-type table; `kAtom_atomic_number` = species Z (molpy
   `atoms.atomic_number`, 0 = no element), read by every element lookup.
@@ -557,15 +603,16 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
 - **CPU precision:** `StorageReal` / `WorkReal` / `AccReal` (accumulators
   double).
 - **CUDA classical MD precision:** one type per role (`cuda/frame/types.cuh`,
-  OpenMM mixed strategy, knob `ATV_CUDA_PREC_MODE`): `force_t` force math,
+  mixed-precision strategy, knob `ATV_CUDA_PREC_MODE`): `force_t` force math,
   `pos_t` coordinates (+ FP32 correction column in mixed mode), `mixed_t`
   integration state, `geom_t` cell (FP64), `acc_t` reductions (FP64),
-  `fixed_t` 64-bit fixed-point forces. Integrators reconstruct/split
+  `fixed_t` fixed-point forces (a 64-bit coarse sum plus a 64-bit residual in
+  double mode, the coarse sum alone otherwise). Integrators reconstruct/split
   coordinates (`precision.cuh`) and refuse a faulted force (`ForceFault`;
   `cuda::to_cpu` reports tag and step). Every per-atom move (sort, migration,
   snapshot, transfer) carries correction and velocity columns untruncated.
   Gaussian SCF CUDA tiers `real_t` / `work_t` / `prec_t` are FP64 in every mode.
-- Integer IDs by LAMMPS role: `LocalInt`, `TagInt`, `ImageInt` (one int32
+- Integer IDs by role: `LocalInt`, `TagInt`, `ImageInt` (one int32
   counter per image component, unpacked, on both backends), `BigInt`
   (always 64-bit). Every wrap of atom state counts its lattice translation
   into the image (`cpu::Box::wrap_into` / `cuda::BoxGeometry::wrap_position`).
@@ -604,9 +651,9 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
 - `Block::resolve_column(GhostField)` = the column a component asked for;
   `resolve_columns(flags)` = which columns belong on wire X (migration only).
   No third selector.
-- **CPU comm is LAMMPS `CommBrick`:** one swap at a time on tag 0 (standing
+- **CPU comm is `CommBrick`:** one swap at a time on tag 0 (standing
   `Irecv` → pack → blocking `Send` → `Wait`), `sendproc != recvproc` swap table,
-  the round only as forwarding unit. Detail: [md-comm.md](https://github.com/MolCrafts/Atomiverse/blob/dev/.claude/notes/md-comm.md).
+  the round only as forwarding unit. Detail: [md-comm.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/md-comm.md).
 - **Only halo and migration compile a `PackPlan`** (`make_wire_plan`,
   `make_exchange_plan` on `kColExchange`). `gather_to_root` / `bcast_frame` move
   columns column-major via `Block::resolve_columns` +
@@ -631,25 +678,26 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
 - **Units:** eV, Å, fs, amu, eV/Å, K on the public surface (`core/units.h`);
   SCF/PW compute in Hartree/Ry and write eV to `kEnergy`.
 - **Precision:** state it or state the integer role — `Real`/`Int` do not exist.
-- **libxc:** when enabled, native XC must match libxc to 1e-12.
+- **Exchange–correlation:** native functionals must agree with the reference library
+  of the opt-in test (`ATV_BUILD_XC_ORACLE`) to 1e-12.
 - **SIMD = portable xsimd only** (11.2.0): single source, raw pointers/spans,
   scalar tail. Banned: arch intrinsics, per-arch kernels + dispatch, global
   `XTENSOR_USE_XSIMD` (breaks `reshape_view` in `xc_grid_engine.h`). Idioms:
-  `native_integrals.cpp` ERI ket-loop, `multigrid.cpp` `axis_dot`/`axis_axpy`.
+  `native_integrals.cpp` ERI ket-loop, `collocate.cpp` and `one_electron.cpp` of GPW.
   A vectorized reduction lands only with a stated tolerance vs the pins; any
   energy-path change needs fresh force validation; archived cases are reference material. Never put a SIMD reduction
   behind a loop-invariant branch; validate virials at the shipped flags.
-- **Doxygen:** every public symbol has `@brief`, `@param` (with units), `@return`.
+- **API comments:** every public symbol has `@brief`, `@param` (with units), `@return`.
 - **API naming law:** `declare_*` = structure, `require_*` = dependency,
   `on_*` = event; never mix (`on_every_step(field)` is wrong). `on(phase).add`
   is legal — a phase is an event. `declare_*` is a Component-author surface.
 
-## CUDA classical MD is an OpenMM engine
+## CUDA classical MD is a cluster/tile engine
 
-- Neighbor rebuild and nonbonded force are an **OpenMM cluster/tile engine**:
+- Neighbor rebuild and nonbonded force are a **cluster/tile engine**:
   spatial reorder → clusters (target 32) → AABB → cluster CSR + real
   interaction masks → tile/shared-memory force for LJ and real-space Coulomb.
-  LAMMPS names on the surface do not license per-atom Verlet. Forbidden: a
+  Pair-style names on the surface do not license per-atom Verlet. Forbidden: a
   `NonbondedStyle` dual architecture, per-atom Verlet as default force path,
   production `memset` all-ones masks.
 - PME (cuFFT) and Ewald stay in `longrange/` and follow a changing cell (mesh /
@@ -659,7 +707,7 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
   Physics, spatial predicates, fused topology/force packing stay domain kernels.
   Reserve hot-path scratch in build, keep stream order, key noise by seed,
   global tag, step and component domain. Detail:
-  [cuda-md-nvidia-libraries.md](https://github.com/MolCrafts/Atomiverse/blob/dev/.claude/notes/cuda-md-nvidia-libraries.md).
+  [cuda-md-nvidia-libraries.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/cuda-md-nvidia-libraries.md).
 - A separate track: not blocked by ES CPU priority, not frozen by ES CUDA freezes.
 
 ## Electronic structure optimization order
@@ -669,17 +717,17 @@ Architecture and shared algorithm shape before micro-perf; CPU before CUDA ES.
 1. **CPU architecture** — Driver/stage semantics, kill forked SCF copies,
    extract only at a second real call site.
 2. **CPU performance** — xsimd hot paths, OT economics, grid constants, MPI;
-   fair wall vs the external twin (CP2K for GPW, …).
+   fair wall time against an external reference.
 3. **CUDA ES by method slice** — device-only, tiling, minimal H2D;
    **same-settings CPU is the correctness oracle** (plus external pins); no
    giant dual-backend kernel source; mid-path device↔host exchange is a defect
-   ([cuda-only-no-dh.md](https://github.com/MolCrafts/Atomiverse/blob/dev/.claude/notes/cuda-only-no-dh.md)).
+   ([cuda-only-no-dh.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/cuda-only-no-dh.md)).
 4. **Large-system CUDA perf** — only after the slice is correct; small
    molecules are correctness-only, never the "CUDA wins" story.
 
 **CUDA ES validation** (per slice): current CPU checks and external pins
 green; public `run`/`forces` stable; CUDA↔CPU tolerances stated; perf claims
-only on large systems. Wave-local freezes live in `.claude/notes/`.
+only on large systems.
 
 **CUDA ES implementation ownership:** Atomiverse owns the complete scientific
 algorithm, data flow, execution scheduling and differentiation. After setup,
@@ -739,7 +787,7 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   and sampling cadence; do not normalize by the large binding energy or treat
   short-trajectory convergence as long-time stability. Frame and borrowed
   methods must outlive the Driver that uses them, including test teardown.
-- Performance harnesses live in `benchmarks/perf/semiempirical/`, outside CTest.
+- Performance cases live in `benchmarks/perf/semiempirical/`, outside CTest.
   Report complete-call boundaries, cold/warm state, SCF controls/iterations,
   thread count and observed allocation/transfer/memory costs. A matrix-storage
   estimate or source inspection does not establish device residency.
@@ -764,16 +812,26 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   the changed fields; PME/Ewald charge and identity changes currently reject.
   QM/MM private-frame forwarding and arbitrary mid-chunk thermostat/RNG rollback
   are not covered by the direct NDDO input-refresh contract.
+- **CUDA minimizer host waits.** With device policies and predicate-aware
+  components, `Minimize::run` allows two outstanding chunks of up to 32
+  moves. Device predicates gate Armijo trials and freeze the first terminal
+  state. The trace callback also retires the chunk using an asynchronous
+  pinned copy of the enable flag. FIRE transfers only that flag. Delivery
+  errors close admission and propagate at retrieval. The final state
+  supplies the verdict, metrics and exact move count. A host-only
+  criterion or a component without predicate support selects the synchronous
+  path for the whole run. On that path `ConvCheck::measure` waits for metrics
+  each iteration and L-BFGS waits for each Armijo verdict before replaying
+  forces.
 - **CUDA multi-GPU** has no Runtime/DomainRuntime: `cuda::MultiGpu`
-  (partition/halo/`run_nve*`) is a second MD stack outside the Plan.
+  (partition/halo/`run_nve_pe`) is a second MD stack outside the Plan.
 - **Nested electronic methods:** electronic propagators (CPMD, second-gen CP,
   XL-BOMD) on GPW run only through `GPWEvaluator`, which also duplicates the
   BO write-back of a mounted `GpwDft`; QM/MM drives its engine on a private
-  Context. Plan: `.claude/specs/es-unification.md`.
-- **Residual `int` step counters:** `Runtime::run(int)`, `Driver::run_nested`
-  / `run_nested_erased` budgets, PhaseBuilder budgets,
-  `Runtime::comm_refresh_(int slot, int step)` (truncates).
+  Context. Plan: [es-unification.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/specs/es-unification.md).
+- **Residual `int` step counters:** a nested loop takes its budget as `int`
+  (`Driver::run_nested`, `run_nested_erased`, the PhaseBuilder budgets).
 - **ES public shapes** diverge across families:
-  [es-architecture-debt.md](https://github.com/MolCrafts/Atomiverse/blob/dev/.claude/notes/es-architecture-debt.md).
+  [es-architecture-debt.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/es-architecture-debt.md).
 - Namespaces are not aligned to directories; aligning them is a deliberate
   follow-up, not a drive-by.

@@ -31,11 +31,12 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/replica/replica_expansion.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief The band: N replicas expanded from one Frame, plus their collective status.
-class ReplicaSet {
+class ReplicaSet
+{
   public:
     /// @brief Expand `initial` through `expansion`.
     ///
@@ -47,20 +48,21 @@ class ReplicaSet {
     /// @param initial The Frame passed to `Driver::run()`.
     /// @param expansion The strategy; borrowed for the duration of this call only.
     ReplicaSet(const cpu::Frame& initial, const ReplicaExpansion& expansion)
-        : replicas_(expansion.expand(initial)),
-          converged_(replicas_.size(), false) {}
+        : replicas_(expansion.expand(initial)), converged_(replicas_.size(), false)
+    {
+    }
 
     /// @brief Number of replicas.
-    int size() const { return static_cast<int>(replicas_.size()); }
+    [[nodiscard]] int size() const { return static_cast<int>(replicas_.size()); }
 
     /// @brief Mutable access to replica `i`'s Frame (the driver sets it as the
     ///        backend's active frame; coupling components read their neighbours).
     cpu::Frame& frame(int i) { return replicas_[i].frame; }
-    const cpu::Frame& frame(int i) const { return replicas_[i].frame; }
+    [[nodiscard]] const cpu::Frame& frame(int i) const { return replicas_[i].frame; }
 
     /// @brief The expansion-assigned scalar for replica `i` (NEB: path coordinate;
     ///        REMD: temperature; PIMD: bead index). @see cpu::Replica::parameter
-    double parameter(int i) const { return replicas_[i].parameter; }
+    [[nodiscard]] double parameter(int i) const { return replicas_[i].parameter; }
 
     /// @brief Record whether replica `i` has met its stopping criterion.
     ///
@@ -81,26 +83,25 @@ class ReplicaSet {
     /// neighbours. A metric is something you measure; a verdict is something you decide,
     /// and those are different jobs. @see cpu::AllReplicasConverged
     /// @return Converged fraction in [0,1] (dimensionless).
-    double converged_fraction() const {
+    [[nodiscard]] double converged_fraction() const
+    {
         if (converged_.empty())
             return 0.0;
         int n = 0;
         for (const bool c : converged_)
+        {
             if (c)
                 ++n;
+        }
         return static_cast<double>(n) / static_cast<double>(converged_.size());
     }
 
     /// @brief Fold the band back into the caller's single Frame. Frame in, Frame out.
-    void collapse_into(cpu::Frame& out,
-                       const ReplicaExpansion& expansion) const {
-        expansion.collapse(replicas_, out);
-    }
+    void collapse_into(cpu::Frame& out, const ReplicaExpansion& expansion) const { expansion.collapse(replicas_, out); }
 
   private:
     std::vector<Replica> replicas_;
     std::vector<bool> converged_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

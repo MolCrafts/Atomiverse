@@ -1,0 +1,40 @@
+#pragma once
+/// @brief Public self-consistent TS solve on diamond silicon at Gamma.
+#include "../core/timer.h"
+#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
+#include "si_supercell.h"
+
+namespace atv_perf::pw_si
+{
+using namespace ATV;
+using namespace atv_perf;
+
+template <class Method>
+void measure_ts(Session& s, const char* name)
+{
+    const int n = size_of(s);
+    auto frame = make_si_supercell(n);
+    // Break the degeneracies of the ideal conventional cell.
+    frame.span(kAtom_x)[0] += 0.04;
+    frame.span(kAtom_y)[0] += 0.02;
+    auto si = std::make_shared<cpu::pw::UpfPseudopotential>(source_path("tests/data/pw/Si_nlcc.upf"));
+    Method method({si}, 12, cpu::xc::XCType::PBE, ATV::pw::TS{});
+    method.set_smearing(electronic::Smearing::fermi_dirac);
+    method.set_grid({48 * n, 48 * n, 48 * n});
+    method.set_max_iter(150);
+    method.set_mixing(0.25);
+    method.build(frame);
+    Timer timer(s, method, frame, 1);
+    timer.warmup();
+    timer.measure();
+    const auto& last = method.last_result();
+    require(last, name);
+    if (!(last.ts_energy_ha < 0))
+        throw std::runtime_error("missing TS energy");
+    s.metric("atoms", frame.nlocal(), "count");
+    s.metric("bands", 2 * frame.nlocal() + method.extra_bands(), "count");
+    s.metric("fft_edge", 48 * n, "points");
+    s.metric("scf_iterations", last.iterations, "count");
+    s.metric("ts_energy_ha", last.ts_energy_ha, "Ha");
+}
+} // namespace atv_perf::pw_si

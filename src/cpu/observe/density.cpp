@@ -3,51 +3,40 @@
 ///        rho(r) = sum_{mu,nu} P_{mu,nu} phi_mu(r) phi_nu(r).
 ///
 /// Basis data comes from the canonical auto-generated STO-3G table
-/// (`scf/basis_data/sto3g.h`, PySCF bit-for-bit) resolved through the
-/// shared builder `scf::build_shell_list`, and grid-point evaluation
-/// uses the shared `scf::eval_basis` (`scf/basis_eval.h`) -- the same
-/// path the cube writers use. No basis constants are duplicated here.
+/// (`scf/basis_data/sto3g.h`) resolved through the shared builder
+/// `scf::build_shell_list`, and grid-point evaluation uses the shared
+/// `scf::eval_basis` (`scf/basis_eval.h`) -- the same path the cube writers
+/// use. No basis constants are duplicated here.
 
 #include "atomiverse/cpu/observe/density.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <stdexcept>
+#include <string>
 
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/scf/basis_data/sto3g.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
-namespace {
-
-// True when every atomic number has STO-3G data in the canonical table.
-// Preserves the documented empty-grid contract of eval_density_grid
-// (build_shell_list throws on unsupported Z instead of returning empty).
-bool sto3g_covers(const std::vector<int>& type_id) {
-    const auto& table = scf::basis_data::sto3g();
-    for (const int Z : type_id) {
-        if (Z < 1 || Z >= static_cast<int>(table.size())
-            || table[static_cast<std::size_t>(Z)].shells.empty())
-            return false;
-    }
-    return true;
-}
+namespace
+{
 
 // Resolve the STO-3G shell list for the given geometry via the shared
 // builder. Positions arrive in Angstrom; shells live in Bohr.
-scf::ShellList sto3g_shells(const std::vector<int>& type_id,
-                            const std::vector<double>& x,
-                            const std::vector<double>& y,
-                            const std::vector<double>& z) {
+scf::ShellList sto3g_shells(const std::vector<int>& type_id, const std::vector<double>& x, const std::vector<double>& y,
+                            const std::vector<double>& z)
+{
     scf::AtomList atoms;
     atoms.atoms.resize(type_id.size());
     int n_electrons = 0;
-    for (std::size_t i = 0; i < type_id.size(); ++i) {
+    for (std::size_t i = 0; i < type_id.size(); ++i)
+    {
         atoms.atoms[i].Z = type_id[i];
         atoms.atoms[i].pos[0] = x[i] * units::kAngstromInBohr;
         atoms.atoms[i].pos[1] = y[i] * units::kAngstromInBohr;
@@ -62,21 +51,27 @@ scf::ShellList sto3g_shells(const std::vector<int>& type_id,
 
 // ── eval_density_grid ─────────────────────────────────────────────────────────
 
-DensityGrid eval_density_grid(const std::vector<int>& type_id,
-                              const std::vector<double>& x,
-                              const std::vector<double>& y,
-                              const std::vector<double>& z, const double* P,
-                              int n_basis, int nx, int ny, int nz,
-                              double padding) {
-    DensityGrid grid;
-    if (nx <= 0 || ny <= 0 || nz <= 0 || n_basis <= 0 || type_id.empty())
-        return grid;
-    if (!sto3g_covers(type_id))
-        return grid;
+DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector<double>& x,
+                              const std::vector<double>& y, const std::vector<double>& z, const double* P, int n_basis,
+                              int nx, int ny, int nz, double padding)
+{
+    if (nx <= 0 || ny <= 0 || nz <= 0)
+        throw std::invalid_argument("eval_density_grid: supply positive grid dimensions");
+    if (type_id.empty() || x.size() != type_id.size() || y.size() != type_id.size() || z.size() != type_id.size())
+    {
+        throw std::invalid_argument("eval_density_grid: supply one position per atom and at least one "
+                                    "atom");
+    }
 
+    // Throws for an element without STO-3G data.
     const scf::ShellList shell_list = sto3g_shells(type_id, x, y, z);
     if (shell_list.n_basis != n_basis)
-        return grid;
+    {
+        throw std::invalid_argument("eval_density_grid: the density matrix has " + std::to_string(n_basis) +
+                                    " basis functions but STO-3G gives " + std::to_string(shell_list.n_basis) +
+                                    " for this geometry; only an STO-3G density can be sampled");
+    }
+    DensityGrid grid;
 
     // Grid bounds from atom positions + padding
     double min_x = std::numeric_limits<double>::max();
@@ -85,7 +80,8 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id,
     double max_x = std::numeric_limits<double>::lowest();
     double max_y = std::numeric_limits<double>::lowest();
     double max_z = std::numeric_limits<double>::lowest();
-    for (size_t i = 0; i < x.size(); ++i) {
+    for (size_t i = 0; i < x.size(); ++i)
+    {
         min_x = std::min(min_x, x[i]);
         min_y = std::min(min_y, y[i]);
         min_z = std::min(min_z, z[i]);
@@ -110,34 +106,36 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id,
     grid.ly = std::max(max_y - min_y, 1e-6);
     grid.lz = std::max(max_z - min_z, 1e-6);
 
-    const size_t n = static_cast<size_t>(n_basis);
-    const size_t total = static_cast<size_t>(nx) * static_cast<size_t>(ny)
-                         * static_cast<size_t>(nz);
+    const auto n = static_cast<size_t>(n_basis);
+    const size_t total = static_cast<size_t>(nx) * static_cast<size_t>(ny) * static_cast<size_t>(nz);
     grid.rho.assign(total, 0.0);
     std::vector<double> phi(n, 0.0);
 
-    for (int ix = 0; ix < nx; ++ix) {
+    for (int ix = 0; ix < nx; ++ix)
+    {
         const double rx = min_x + (static_cast<double>(ix) / nx) * grid.lx;
         const double rx_bohr = rx * units::kAngstromInBohr;
-        for (int iy = 0; iy < ny; ++iy) {
+        for (int iy = 0; iy < ny; ++iy)
+        {
             const double ry = min_y + (static_cast<double>(iy) / ny) * grid.ly;
             const double ry_bohr = ry * units::kAngstromInBohr;
-            for (int iz = 0; iz < nz; ++iz) {
-                const double rz =
-                    min_z + (static_cast<double>(iz) / nz) * grid.lz;
+            for (int iz = 0; iz < nz; ++iz)
+            {
+                const double rz = min_z + (static_cast<double>(iz) / nz) * grid.lz;
                 const double rz_bohr = rz * units::kAngstromInBohr;
 
                 // Evaluate all basis functions at this point (shared
                 // evaluator -- same as the cube writers).
                 for (size_t mu = 0; mu < n; ++mu)
-                    phi[mu] = scf::eval_basis(shell_list.shells[mu], rx_bohr,
-                                              ry_bohr, rz_bohr);
+                    phi[mu] = scf::eval_basis(shell_list.shells[mu], rx_bohr, ry_bohr, rz_bohr);
 
                 // rho(r) = sum_{mu,nu} P_{mu,nu} phi_mu phi_nu
                 double val = 0.0;
                 for (size_t mu = 0; mu < n; ++mu)
+                {
                     for (size_t nu = 0; nu < n; ++nu)
                         val += P[mu * n + nu] * phi[mu] * phi[nu];
+                }
 
                 grid.rho[(static_cast<size_t>(ix) * ny + iy) * nz + iz] = val;
             }
@@ -146,5 +144,4 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id,
     return grid;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -1,7 +1,5 @@
 # Linear-response TDDFT and spin-flip response
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Linear-response time-dependent DFT computes vertical excitation energies from
 the Casida response of a converged Kohn–Sham (or Hartree–Fock) reference. ATV
 exposes each response flavour as a class template wrapping the converged
@@ -9,22 +7,22 @@ ground-state method (`tdhf.h`), returning `ExcitedStatesResult` (`energy_ev`
 [eV], `oscillator_strength` (length gauge), and the `tda` / `alda` flags that
 record which path ran):
 
-- `cpu::scf::TDA<RKS>{rks}.run(n, ExcitationChannel::singlet)` — Tamm–Dancoff
+- `cpu::scf::TDA<RKS>{rks}.solve(n, ExcitationChannel::singlet)` — Tamm–Dancoff
   (A only), including hybrid exact-exchange kernels;
-- `cpu::scf::TDDFT<RKS>{rks}.run(n, ExcitationChannel::singlet)` and
-  `cpu::scf::TDDFT<UKS>{uks}.run(n)` — full Casida A/B (RPA);
-- `cpu::scf::SfTDA<UHF>{uhf}.run(n)` and `cpu::scf::SfTDHF<UHF>{uhf}.run(n)` —
+- `cpu::scf::TDDFT<RKS>{rks}.solve(n, ExcitationChannel::singlet)` and
+  `cpu::scf::TDDFT<UKS>{uks}.solve(n)` — full Casida A/B (RPA);
+- `cpu::scf::SfTDA<UHF>{uhf}.solve(n)` and `cpu::scf::SfTDHF<UHF>{uhf}.solve(n)` —
   collinear spin-flip TDA (SF-CIS) and full spin-flip RPA (SF-TDHF).
 
-Parameters are constructor arguments / members of the SCF object
-(`RKS{basis, xc}`, `UKS{basis, n_alpha, n_beta, xc}`, `tol`, `max_iter`,
-`grid_level`); there is no public `*Config`. The sections cover CPU only:
+Parameters are constructor arguments and `set_*` functions of the SCF object
+(`RKS{basis, xc}`, `UKS{basis, n_alpha, n_beta, xc}`, `set_convergence`,
+`set_max_iter`, `set_grid`); there is no public `*Config`. The sections cover CPU only:
 closed-shell H₂/STO-3G (B3LYP TDA and RPA, PBE RPA) and triplet O₂/STO-3G
 (UKS-LSDA RPA, SF-RPA, SF-TDA). The case also runs sections `ch2o_tdhf`,
 `h2_full_grid_alda` and `uks-tda-o2-lsda`, whose pins live in the case
 `REFERENCE.md`.
 
-Case: `ctest -R '^scf/tddft$'` — sources and oracle record in [`regressions/scf/tddft/`](../../../regressions/scf/tddft/). One section of the case per `##` heading below: `atv_regressions --case scf/tddft --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/tddft/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft).
 
 ## Common setup
 
@@ -51,6 +49,29 @@ solves the Hermitian reduction
 `internal/orbital_hessian.h`). Full RPA
 lies below TDA on these systems when de-excitation is kept.
 
+### Compare singlets and triplets in Python
+
+Use the [closed-shell example](../../user-guide/python.md#closed-shell-excitation-spectra)
+to prepare the H₂ Frame. With a global hybrid, the exchange fraction enters
+the excitation block even when you omit de-excitations.
+
+```python
+from atomiverse.scf import ExcitationChannel, RKS, TDA
+
+mf = RKS("STO-3G", "B3LYP", tol=1e-10)
+mf.calc_energy(frame)
+response = TDA(mf)
+singlet = response.solve(1)
+triplet = response.solve(1, ExcitationChannel.triplet)
+print(singlet.energy_ev[0], triplet.energy_ev[0])
+print(triplet.oscillator_strength[0])  # zero by spin symmetry
+```
+
+The singlet is about 25.93 eV. Both results have `tda=True`. Only LSDA
+sets `alda=True`. A missing or unconverged reference raises `RuntimeError`.
+Local, GGA and global hybrid kernels are supported. Range-separated
+exchange raises `ValueError`.
+
 ### Systems
 
 - **H₂** (closed shell): \(r(\mathrm{H–H})=0.74\) Å, `Box::cubic(20.0)`.
@@ -65,9 +86,9 @@ lies below TDA on these systems when de-excitation is kept.
 
 ```cpp
 cpu::scf::ROHF rohf(cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7);
-rohf.tol = 1e-12;
-rohf.max_iter = 200;
-rohf.run(frame);
+rohf.set_convergence(1e-12);
+rohf.set_max_iter(200);
+rohf.calc_energy(frame);
 
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 cpu::scf::SCFInitialGuess guess;
@@ -76,9 +97,9 @@ guess.P_beta  = rohf.determinant().density(Spin::beta);
 guess.has_alpha = guess.has_beta = true;
 
 cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 9, 7);
-uhf.tol = 1e-12;
-uhf.max_iter = 200;
-uhf.run(frame, &guess);
+uhf.set_convergence(1e-12);
+uhf.set_max_iter(200);
+uhf.calc_energy(frame, &guess);
 ```
 
 Build with `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU login-shell
@@ -105,18 +126,74 @@ python <pyscf fair-bench> --method <twin> --geom <h2|o2> --basis sto-3g \
 The regression binary includes pin checks and guards while the PySCF side is
 the twin kernel only; these micro-systems do not stress dense RPA scaling.
 
+### Select core excitations or an orbital energy window
+
+After a closed-shell RKS solve, use `cvs` for core-valence separation or
+`rew` for a restricted energy window. This water example selects both
+excitations out of the oxygen 1s orbital in two ways.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import ExcitationChannel, RKS, TDDFT
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+mf = RKS("STO-3G", "PBE", tol=1e-12)
+mf.calc_energy(frame)
+td = TDDFT(mf)
+core = td.cvs(n_states=2, n_core=1)
+window = td.rew(n_states=2, min_ev=200.0, max_ev=800.0)
+np.testing.assert_allclose(core.energy_ev, window.energy_ev)
+print(core.energy_ev, core.oscillator_strength)
+print(td.cvs(2, 1, ExcitationChannel.triplet).energy_ev)
+```
+
+`TDDFT<RKS>` in C++ takes the same arguments. CVS keeps all virtual
+partners of the lowest `n_core` occupied spatial orbitals, breaking energy
+ties by orbital index. REW includes both endpoints of the canonical gap
+εₐ − εᵢ in eV. The window selects pairs before solving, so a resulting
+excitation energy can fall outside it. Both calls leave the ground-state
+density intact. Singlet is the default and triplets have zero dipoles and
+strengths.
+
+Use finite ordered bounds, a core count from one through the occupied
+count, and at least one root up to the number of retained pairs. Empty
+windows raise an error. A strict subset of s pairs uses dense matrices with
+quadratic storage per thread and cubic diagonalization cost. The orbital
+integral transform still uses the full reference. Selecting every pair
+uses the ordinary `run` solver.
+
 ### Shared limitations
 
-- Closed-shell RKS response (`TDA<RKS>` / `TDDFT<RKS>`) solves densely up to
-  \(n_{\mathrm{ov}} = 512\) and with the matrix-free Davidson solver above;
-  singlet and triplet channels both carry the adiabatic \(f^{xc}\) kernel.
-  Range-separated hybrids (CAM-B3LYP) and custom functionals throw. UKS and
+- Closed-shell RKS singlets and triplets include the adiabatic \(f^{xc}\) kernel.
+  Both TDA and full TDDFT use dense solves for up to 512 occupied–virtual
+  pairs. Above that threshold, TDA uses matrix-free Davidson and retains
+  twice the requested number of lowest Ritz vectors and their matrix
+  products at restart.
+- Full `TDDFT<RKS>` also solves dense problems for any strict CVS or REW
+  subset and for a complete spectrum. Only a partial spectrum in the full
+  transition space above 512 pairs uses coupled Davidson. If the union of
+  frontier and diagonal seeds exceeds `max(128, 12 * n_states)` vectors,
+  Python raises `RuntimeError` to avoid splitting a near-degenerate group.
+  Restarts retain both excitation and de-excitation amplitudes for the
+  requested roots and nearby states. Both residual norms must fall below
+  1e-9 Ha per root.
+- Both Davidson solvers count restarts toward the 300-iteration limit.
+  TDA requires a residual norm below 1e-9 Ha per root.
+- Range-separated hybrids (CAM-B3LYP) and custom functionals throw. UKS and
   spin-flip response remain dense-only.
-- No restricted excitation windows, CVS or real-time TDDFT.
 - Analytic CIS/TDA forces and NACs live on `RHF`; no analytic gradients/NACs
   for the hybrid, UKS or spin-flip response paths here.
-- CPU only; roadmap in
-  [`docs/roadmap/excited-states.md`](../../roadmap/excited-states.md).
+- See the [excited-state roadmap](../../roadmap/excited-states.md) for backend coverage.
 
 ### References
 
@@ -141,11 +218,11 @@ both the ground-state Fock and the response kernel. Related:
 
 ```cpp
 cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::B3LYP);
-rks.tol = 1e-10;
-rks.max_iter = 100;
-rks.run(f);
+rks.set_convergence(1e-10);
+rks.set_max_iter(100);
+rks.calc_energy(f);
 const cpu::scf::ExcitedStatesResult es =
-    cpu::scf::TDA<cpu::scf::RKS>{rks}.run(1, cpu::scf::ExcitationChannel::singlet);
+    cpu::scf::TDA<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
 // es.energy_ev[0] [eV]; es.oscillator_strength[0]; es.tda == true
 ```
 
@@ -180,7 +257,7 @@ spin-flip full TDDFT are not on this path.
 
 ```cpp
 const cpu::scf::ExcitedStatesResult es =
-    cpu::scf::TDDFT<cpu::scf::RKS>{rks}.run(1, cpu::scf::ExcitationChannel::singlet);
+    cpu::scf::TDDFT<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
 ```
 
 ### Pins
@@ -225,11 +302,11 @@ semi-local without \(\alpha_{\mathrm{hf}}\). Hybrid TDA:
 
 ```cpp
 cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::PBE);
-rks.tol = 1e-10;
-rks.max_iter = 100;
-rks.run(f);
+rks.set_convergence(1e-10);
+rks.set_max_iter(100);
+rks.calc_energy(f);
 const cpu::scf::ExcitedStatesResult es =
-    cpu::scf::TDDFT<cpu::scf::RKS>{rks}.run(1, cpu::scf::ExcitationChannel::singlet);
+    cpu::scf::TDDFT<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
 ```
 
 ### Pins
@@ -252,6 +329,11 @@ Oracle: PySCF `TDDFT` / PBE on H₂ 0.74 Å.
 The twin is TDA (conservative for comparing full RPA cost).
 
 ## uks-full-lr-o2-lsda — UKS full-LR TDDFT (Casida A/B), O₂ / LSDA / STO-3G {#uks-full-lr-o2-lsda}
+
+Follow the [Python example](../../user-guide/python.md) to converge triplet
+oxygen with MINAO and call `TDDFT(mf).solve(5)`. Look at the fourth root to
+distinguish full response (8.3863 eV) from TDA (8.4033 eV). The lowest
+root agrees in both calculations.
 
 Open-shell spin-conserving full Casida response on a UKS/LSDA triplet O₂
 reference (Slater exchange + VWN5 correlation; `XCType::LSDA` ≡ PySCF
@@ -278,17 +360,17 @@ coincide for real MOs, so the Hermitian Casida reduction applies (same path as
 `TDDFT<RKS>`). Observable: the five lowest Ms-preserving roots;
 `es.tda == false`, `es.alda == true`. Pure LSDA only — no hybrid UKS full-LR.
 
-The section uses ROKS → UKS (`XCType::LSDA`, `grid_level =
-GridLevel::MatchPySCF` on both) in place of the ROHF → UHF warm-start shown in
+The section uses ROKS → UKS (`XCType::LSDA` and
+`GridLevel::Fine` on both) in place of the ROHF → UHF warm-start shown in
 Common setup:
 
 ```cpp
 cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::scf::XCType::LSDA);
-uks.tol = 1e-12;
-uks.max_iter = 200;
-uks.grid_level = cpu::scf::GridLevel::MatchPySCF;
-uks.run(frame, &guess);                     // guess from ROKS/LSDA
-const cpu::scf::ExcitedStatesResult es = cpu::scf::TDDFT<cpu::scf::UKS>{uks}.run(5);
+uks.set_convergence(1e-12);
+uks.set_max_iter(200);
+uks.set_grid(cpu::scf::GridLevel::Fine);
+uks.calc_energy(frame, &guess);                     // guess from ROKS/LSDA
+const cpu::scf::ExcitedStatesResult es = cpu::scf::TDDFT<cpu::scf::UKS>{uks}.solve(5);
 ```
 
 ### Pins
@@ -327,7 +409,7 @@ regression binary includes the ROKS warm-start, pin checks and TDA guard.
 
 ## sf-tddft-o2 — Collinear spin-flip full TDDFT (SF-RPA), O₂ UHF / STO-3G {#sf-tddft-o2}
 
-`SfTDHF<UHF>{uhf}.run(n_states)` (after `UHF::run`) solves collinear
+`SfTDHF<UHF>{uhf}.solve(n_states)` (after `UHF::calc_energy`) solves collinear
 spin-flip full linear response (SF-TDHF / SF-RPA) on the high-spin UHF
 reference. The response space is the same Ms-decreasing singles manifold as
 SF-TDA (majority occupied → minority virtual; for \(n_\alpha\ge n_\beta\)):
@@ -416,7 +498,7 @@ bases, CUDA.
 
 ## spin-flip-tda-o2 — Collinear spin-flip TDA (SF-CIS), O₂ UHF / STO-3G {#spin-flip-tda-o2}
 
-`SfTDA<UHF>{uhf}.run(n_states)` (after `UHF::run`) solves collinear spin-flip
+`SfTDA<UHF>{uhf}.solve(n_states)` (after `UHF::calc_energy`) solves collinear spin-flip
 Tamm–Dancoff (SF-CIS / SF-TDA) on the high-spin UHF reference: Ms-decreasing
 singles \(i_\alpha\to a_\beta\) (or \(\beta\to\alpha\) when
 \(n_\beta>n_\alpha\)), same space and exchange-only \(A\) as
@@ -431,7 +513,7 @@ only.
 
 ```cpp
 const cpu::scf::ExcitedStatesResult es =
-    cpu::scf::SfTDA<cpu::scf::UHF>{uhf}.run(/*n_states=*/5);
+    cpu::scf::SfTDA<cpu::scf::UHF>{uhf}.solve(/*n_states=*/5);
 ```
 
 ### Pins

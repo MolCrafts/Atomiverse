@@ -137,7 +137,10 @@ double E = f.meta.get(kEnergy);    // (eV) for classical/AM1; SCF writes eV too
 ### The frame holds the system
 
 In these CPU examples,
-[`cpu::Frame`cpp
+[`cpu::Frame`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/frame.h) holds the atoms, the
+box and the results:
+
+```cpp
 using namespace ATV;
 
 cpu::Frame frame(3);                       // three atoms: an H2O
@@ -188,7 +191,8 @@ object: `frame.meta.get(kEnergy)` (potential energy, eV) and the
 
 ### The box is `cpu::Box`
 
-The simulation cell is [`cpu::Boxcpu::Box::cubic(L)` and assigned to
+The simulation cell is [`cpu::Box`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/box.h),
+constructed most often with `cpu::Box::cubic(L)` and assigned to
 `frame.box`. It owns the 3×3 cell matrix plus a per-step-immutable cache and
 exposes the queries force kernels need:
 
@@ -216,7 +220,10 @@ Born-Oppenheimer MD with them in `units metal` (time in ps).
 
 When you do need to cross the bridge — say to compare a force against a
 PySCF gradient reported in Hartree/Bohr — do it explicitly through
-[`core/units.h`cpp
+[`core/units.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/units.h), never with a
+hand-typed magic number:
+
+```cpp
 using namespace ATV::units;
 
 double r_bohr  = convert(0.74, Length::Angstrom, Length::Bohr);   // 1.3984
@@ -224,8 +231,8 @@ double e_ev    = convert(-1.1167, Energy::Hartree, Energy::eV);   // -30.39
 double f_au    = convert(f_ev_A, Force::eVPerAngstrom, Force::HartreePerBohr);
 ```
 
-The conversion factors (`BOHR = 0.52917721092 Å`,
-`HARTREE2EV = 27.211386245988`) are the values quoted by the inherited reference material. Using the same
+The conversion factors (1 Bohr = 0.52917721092 Å,
+1 Hartree = 27.211386245988 eV) are the values quoted by the inherited reference material. Using the same
 conversion constants removes one source of discrepancy; it does not imply
 bitwise agreement of integrals or other calculations. Named constants like
 `ATV::units::kB_ev_per_k` (Boltzmann, eV/K) and `ATV::units::kHartreeInEv` are
@@ -238,7 +245,14 @@ before using it as a validation target.
 ## Numerical precision
 
 Floating-point formats trade memory and speed against rounding error.
-The reference implementation distinguishes precision by **role**, in [`core/precision.hfloat`? |
+The reference implementation distinguishes precision by **role**, in
+[`core/precision.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/precision.h).
+The wide type is the default; a narrower type is used only at a chosen role,
+never at an accumulator.
+
+### Floating-point tiers
+
+| tier | role | default | may lower to `float`? |
 |---|---|---|---|
 | `ATV::StorageReal` | per-atom persistent state (x, v, f as stored) | `double` | yes |
 | `ATV::WorkReal` | transient per-kernel compute scalars | `double` | yes |
@@ -305,7 +319,7 @@ the Hamiltonian is physically adequate or that the two paths share no error.
 
 Atomiverse ships this oracle as a public function so you can validate any
 geometry yourself, using the same
-`RHF::forces` (private gradient engine) /
+`RHF::calc_forces` (private gradient engine) /
 `scf_finite_difference_gradient` pair the test suite uses:
 
 ```cpp
@@ -315,10 +329,10 @@ cpu::Frame frame = /* H2O, positions in Å, type = Z */;
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0,
                   /*tol=*/1e-12};   // tight for FD comparisons
-rhf.run(frame);
+rhf.calc_energy(frame);
 
 // Analytic forces [n_atoms, 3] eV/Å — method owns private workspace.
-auto analytic = rhf.forces(frame);
+auto analytic = rhf.calc_forces(frame);
 // max |F| or FD comparisons use analytic.forces / analytic.energy
 ```
 
@@ -327,8 +341,8 @@ Two details are worth internalizing because they recur:
 - **The SCF must be gradient-stationary.** Finite differences probe the
   chosen model's numerically evaluated energy surface, so if the SCF is only loosely converged the ±h
   energies carry convergence noise and the FD gradient is dominated by it.
-  For a tight check, pass a tight tolerance to the constructor
-  (`RHF{basis, 0, /*tol=*/1e-12}`) and set `rhf.conv_tol_grad = 1e-9`.
+  For a tight check, call
+  `rhf.set_convergence(/*tol=*/1e-12, /*residual=*/1e-9)`.
   (This is exactly what the vibration tests do — see
   [Molecular Vibrations](ch14-vibrations.md).)
 - **The step size `h` trades truncation against round-off.** The inherited fragment quotes

@@ -8,48 +8,50 @@
 
 #include "atomiverse/core/binding.h"
 
-namespace ATV {
+namespace ATV
+{
 
-/// @brief MD simulation phases -- LAMMPS-style naming.
-namespace md {
+/// @brief MD simulation phases.
+namespace md
+{
 
-/// @brief Phase order for one molecular-dynamics step — LAMMPS-Verlet-granular
-///        so the whole timestep is legible from the enum (see
-///        `.claude/notes/cpu-md-execution-model.md`). Every phase is always
-///        walked even when empty; an empty phase is an explicit "nothing
-///        happens here" for this run, not an absence to infer. Within a phase
-///        components order by a small integer (negative = infrastructure first,
-///        0 = the op, positive = consumers) so a new op slots in without adding
-///        a phase.
-enum class Phase {
+/// @brief Phase order for one molecular-dynamics step, fine enough that the
+///        whole timestep is legible from the enum. Every phase is always walked
+///        even when empty; an empty phase is an explicit "nothing happens here"
+///        for this run, not an absence to infer. Within a phase components
+///        order by a small integer (negative = infrastructure first, 0 = the
+///        op, positive = consumers) so a new op slots in without adding a
+///        phase.
+enum class Phase
+{
     initial_integrate, ///< First half-step: v += 0.5*dt*f/m, x += dt*v
     post_integrate,    ///< Hook right after kick/drift (usually empty)
     pre_exchange,      ///< Re-home atoms that left this rank (atom migration)
-    pre_neighbor,    ///< Build ghost atoms (halo send) before the neighbor list
-    neighbor,        ///< (Re)build the cell / pair neighbor list
-    pre_force,       ///< Zero force/energy/stress accumulators before eval
-    force,           ///< Force/energy/virial accumulation (pair + bonded)
-    post_force,      ///< Reverse ghost-force comm, virial finalize, constraints
-    final_integrate, ///< Second half-step: v += 0.5*dt*f/m
-    end_of_step,     ///< Global reductions, thermostat/barostat, observers, I/O
-    COUNT            ///< Sentinel -- total number of phases
+    pre_neighbor,      ///< Build ghost atoms (halo send) before the neighbor list
+    neighbor,          ///< (Re)build the cell / pair neighbor list
+    pre_force,         ///< Zero force/energy/stress accumulators before eval
+    force,             ///< Force/energy/virial accumulation (pair + bonded)
+    post_force,        ///< Reverse ghost-force comm, virial finalize, constraints
+    final_integrate,   ///< Second half-step: v += 0.5*dt*f/m
+    end_of_step,       ///< Global reductions, thermostat/barostat, observers, I/O
+    COUNT              ///< Sentinel -- total number of phases
 };
 
 /// @brief Human-readable names for the MD phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in the same order as the enum values, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
-    return {
-        "initial_integrate", "post_integrate", "pre_exchange", "pre_neighbor",
-        "neighbor",          "pre_force",      "force",        "post_force",
-        "final_integrate",   "end_of_step"};
+    return {"initial_integrate", "post_integrate", "pre_exchange", "pre_neighbor",    "neighbor",
+            "pre_force",         "force",          "post_force",   "final_integrate", "end_of_step"};
 }
 
 /// @brief Workflow discriminant for `md::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::MD`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::MD;
 }
@@ -57,7 +59,8 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 } // namespace md
 
 /// @brief Energy minimizer phases.
-namespace minimizer {
+namespace minimizer
+{
 
 /// @brief Phase order for one minimization iteration.
 ///
@@ -66,7 +69,8 @@ namespace minimizer {
 ///       line search inline across successive driver iterations, because
 ///       each trial energy needs a full `force` pass. The slot stays for
 ///       future exact / dedicated line-search components.
-enum class Phase {
+enum class Phase
+{
     search_direction,  ///< Compute descent direction
     line_search,       ///< Line search along descent direction (reserved)
     force,             ///< Force evaluation (shared with MD evaluators)
@@ -78,16 +82,17 @@ enum class Phase {
 /// @brief Human-readable names for the minimizer phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in the same order as the enum values, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
-    return {"search_direction", "line_search", "force", "convergence_check",
-            "end_of_step"};
+    return {"search_direction", "line_search", "force", "convergence_check", "end_of_step"};
 }
 
 /// @brief Workflow discriminant for `minimizer::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::Minimizer`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::Minimizer;
 }
@@ -101,10 +106,12 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// place pre-evaluation setup (zeroing forces / preparing buffers),
 /// the evaluator components themselves, and post-evaluation
 /// finalization (recorders, observers).
-namespace evaluate {
+namespace evaluate
+{
 
 /// @brief Phase order for one Evaluate pass.
-enum class Phase {
+enum class Phase
+{
     prepare,  ///< Pre-evaluation setup (Zero*, buffer prep)
     evaluate, ///< Evaluator components run here
     finalize, ///< Post-evaluation finalization (recorders, observers)
@@ -114,7 +121,8 @@ enum class Phase {
 /// @brief Human-readable names for the Evaluate phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in the same order as the enum values, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
     return {"prepare", "evaluate", "finalize"};
 }
@@ -122,10 +130,20 @@ inline std::vector<std::string> phase_names(Phase phase_tag) {
 /// @brief Workflow discriminant for `evaluate::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::Evaluate`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::Evaluate;
 }
+
+namespace internal
+{
+inline void require_output(const auto& outputs, void (*throw_missing)(const char*))
+{
+    if (!outputs.has_energy && !outputs.has_force && !outputs.has_charge_updater)
+        throw_missing("energy or force source or charge updater");
+}
+} // namespace internal
 
 } // namespace evaluate
 
@@ -150,10 +168,12 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// convergence (`check`). DIIS in Fock space: Pulay, *Chem. Phys. Lett.* **73**,
 /// 393 (1980); *J. Comp. Chem.* **3**, 556 (1982). `COUNT` is the sentinel for
 /// `slot_count`.
-namespace scf {
+namespace scf
+{
 
 /// @brief Phase order for one self-consistent-field iteration.
-enum class Phase {
+enum class Phase
+{
     fock,        ///< Build the Fock / Hamiltonian matrix from the density.
     mix,         ///< DIIS extrapolation in Fock space (precedes diagonalize).
     diagonalize, ///< Solve the generalized eigenproblem for the orbitals.
@@ -165,7 +185,8 @@ enum class Phase {
 /// @brief Human-readable names for the SCF phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in the same order as the enum values, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
     return {"fock", "mix", "diagonalize", "density", "check"};
 }
@@ -173,7 +194,8 @@ inline std::vector<std::string> phase_names(Phase phase_tag) {
 /// @brief Workflow discriminant for `scf::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::SCF`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::SCF;
 }
@@ -188,10 +210,12 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// that density, so the Fock rebuild sits after the density update. The
 /// guess Fock is built once before the first iteration. There is no DIIS
 /// mix. `kind_of` returns `PhaseKind::SCF`.
-namespace nddo {
+namespace nddo
+{
 
 /// @brief Phase order for one NDDO self-consistency iteration.
-enum class Phase {
+enum class Phase
+{
     diagonalize, ///< Diagonalize the current packed Fock matrix.
     density,     ///< Build the new closed-shell density.
     fock,        ///< Rebuild the Fock matrix from that density.
@@ -202,7 +226,8 @@ enum class Phase {
 /// @brief Human-readable names for the NDDO phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in enum order, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
     return {"diagonalize", "density", "fock", "check"};
 }
@@ -210,7 +235,8 @@ inline std::vector<std::string> phase_names(Phase phase_tag) {
 /// @brief Workflow discriminant for `nddo::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::SCF`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::SCF;
 }
@@ -225,22 +251,25 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// stage either accepts that density's charges or Anderson-mixes them. The
 /// Criterion is polled after the iteration, so the accept-versus-mix branch
 /// lives in the mix stage. `kind_of` returns `PhaseKind::SCF`.
-namespace scc {
+namespace scc
+{
 
 /// @brief Phase order for one SCC iteration.
-enum class Phase {
+enum class Phase
+{
     shift,       ///< Build the charge potential and the shifted Hamiltonian.
     diagonalize, ///< Solve the eigenproblem and build the density.
     charges,     ///< Mulliken populations and the charge residual.
-    mix,   ///< Accept the new charges, or mix them for the next iteration.
-    check, ///< End of the iteration. The Criterion is polled after it.
-    COUNT  ///< Sentinel — total number of phases.
+    mix,         ///< Accept the new charges, or mix them for the next iteration.
+    check,       ///< End of the iteration. The Criterion is polled after it.
+    COUNT        ///< Sentinel — total number of phases.
 };
 
 /// @brief Human-readable names for the SCC phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in enum order, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
     return {"shift", "diagonalize", "charges", "mix", "check"};
 }
@@ -248,7 +277,8 @@ inline std::vector<std::string> phase_names(Phase phase_tag) {
 /// @brief Workflow discriminant for `scc::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::SCF`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::SCF;
 }
@@ -263,12 +293,14 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// rebuild the density, and test convergence. Phase indices align with
 /// `scf::Phase` so a single mental model covers mean-field SCF and GPW.
 /// `kind_of` returns `PhaseKind::SCF` (self-consistency workflow class).
-namespace gpw {
+namespace gpw
+{
 
 /// @brief Phase order for one GPW KS self-consistency iteration.
-enum class Phase {
-    ks_build, ///< Collocate ρ → Poisson → XC → integrate → H + energy.
-    mix,      ///< DIIS extrapolation in KS-matrix space (precedes diagonalize).
+enum class Phase
+{
+    ks_build,    ///< Collocate ρ → Poisson → XC → integrate → H + energy.
+    mix,         ///< DIIS extrapolation in KS-matrix space (precedes diagonalize).
     diagonalize, ///< Solve the generalized eigenproblem for the orbitals.
     density,     ///< Build the new density from the occupied orbitals.
     check,       ///< Convergence test (|ΔE| / DIIS residual).
@@ -278,7 +310,8 @@ enum class Phase {
 /// @brief Human-readable names for the GPW phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in the same order as the enum values, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
     return {"ks_build", "mix", "diagonalize", "density", "check"};
 }
@@ -286,7 +319,8 @@ inline std::vector<std::string> phase_names(Phase phase_tag) {
 /// @brief Workflow discriminant for `gpw::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::SCF` (self-consistency loop class).
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::SCF;
 }
@@ -302,10 +336,12 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// `PhaseKind::SCF` (self-consistency workflow class). Restricted
 /// fixed-occupation is driven by stages; collinear spin and metallic
 /// smearing remain free-loop residual until a path-migration wave.
-namespace pw {
+namespace pw
+{
 
 /// @brief Phase order for one plane-wave KS self-consistency iteration.
-enum class Phase {
+enum class Phase
+{
     veff,        ///< Poisson + XC + Veff from the current density.
     diagonalize, ///< Per-k Davidson + density accumulation.
     density,     ///< Extract new ρ(G) (pre-mix bookkeeping).
@@ -317,7 +353,8 @@ enum class Phase {
 /// @brief Human-readable names for the plane-wave phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in the same order as the enum values, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
     return {"veff", "diagonalize", "density", "mix", "check"};
 }
@@ -325,7 +362,8 @@ inline std::vector<std::string> phase_names(Phase phase_tag) {
 /// @brief Workflow discriminant for `pw::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::SCF` (self-consistency loop class).
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::SCF;
 }
@@ -346,14 +384,16 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 ///       runs — exactly as AIMD registers an evaluator into `md::Phase::force`.
 ///       `thermochem` is reserved for the thermochemistry link and
 ///       carries no component in the numerical-Hessian link.
-namespace vib {
+namespace vib
+{
 
 /// @brief Phase order for one numerical-Hessian pass.
-enum class Phase {
-    setup, ///< Cache the equilibrium geometry (ReferenceGeometry).
-    displace, ///< Apply +/-h displacement for the current coordinate (DisplaceStep).
-    force,      ///< Force evaluation (user-registered evaluator runs here).
-    accumulate, ///< Central-difference Hessian-row assembly (HessianAccumulator).
+enum class Phase
+{
+    setup,       ///< Cache the equilibrium geometry (ReferenceGeometry).
+    displace,    ///< Apply +/-h displacement for the current coordinate (DisplaceStep).
+    force,       ///< Force evaluation (user-registered evaluator runs here).
+    accumulate,  ///< Central-difference Hessian-row assembly (HessianAccumulator).
     diagonalize, ///< Symmetrization / future diagonalization (Symmetrize).
     thermochem,  ///< Reserved — thermochemistry link; no component here.
     end_of_step, ///< Per-pass observers / recorders.
@@ -363,16 +403,17 @@ enum class Phase {
 /// @brief Human-readable names for the vibrational-analysis phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in the same order as the enum values, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
-    return {"setup",       "displace",   "force",      "accumulate",
-            "diagonalize", "thermochem", "end_of_step"};
+    return {"setup", "displace", "force", "accumulate", "diagonalize", "thermochem", "end_of_step"};
 }
 
 /// @brief Workflow discriminant for `vib::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::Vib`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::Vib;
 }
@@ -386,7 +427,8 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// `propose` → `energy` → `end_of_step`, and every phase is always walked
 /// (an empty phase is an explicit "nothing happens here", not an absence to
 /// infer). Within a phase, components order by a small integer as elsewhere.
-namespace sampling {
+namespace sampling
+{
 
 /// @brief Phase order for one Monte Carlo sweep (one trial move).
 ///
@@ -395,7 +437,8 @@ namespace sampling {
 ///       asked once after the stages have run, and it decides whether the
 ///       proposed state survives — not whether the loop ends. Exactly as MD's
 ///       step budget is not a phase. See `cpu/driver/outcome_policy.h`.
-enum class Phase {
+enum class Phase
+{
     propose,     ///< Mover mutates the frame in place and records the changeset
                  ///< into `Context::proposal`.
     energy,      ///< Full-frame energy of the trial state (ZeroEnergy then the
@@ -407,7 +450,8 @@ enum class Phase {
 /// @brief Human-readable names for the sampling phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in the same order as the enum values, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
     return {"propose", "energy", "end_of_step"};
 }
@@ -415,7 +459,8 @@ inline std::vector<std::string> phase_names(Phase phase_tag) {
 /// @brief Workflow discriminant for `sampling::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::Sampling`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::Sampling;
 }
@@ -442,16 +487,18 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 ///       same k±1 harmonic coupling) and REMD's exchange operator, neither of
 ///       which is in scope here — but both of which would have needed a new
 ///       phase enum had this one been named after NEB.
-namespace path {
+namespace path
+{
 
 /// @brief Phase order for one Path iteration (one advance of the whole chain).
-enum class Phase {
-    force,  ///< Per-replica force evaluation (any Capability::Force
-            ///< evaluator — the same ones MD and Minimize use).
-    couple, ///< Inter-replica coupling: NEB tangent + spring + the
-            ///< climbing-image flip; later, PIMD's ring-polymer spring.
-    search_direction, ///< Per-replica descent direction from the coupled force.
-    line_search,      ///< Reserved — line search along the direction.
+enum class Phase
+{
+    force,             ///< Per-replica force evaluation (any Capability::Force
+                       ///< evaluator — the same ones MD and Minimize use).
+    couple,            ///< Inter-replica coupling: NEB tangent + spring + the
+                       ///< climbing-image flip; later, PIMD's ring-polymer spring.
+    search_direction,  ///< Per-replica descent direction from the coupled force.
+    line_search,       ///< Reserved — line search along the direction.
     convergence_check, ///< Per-replica stopping criteria → ConvergenceMetrics.
     end_of_step,       ///< Per-iteration observers / recorders.
     COUNT              ///< Sentinel -- total number of phases.
@@ -460,20 +507,17 @@ enum class Phase {
 /// @brief Human-readable names for the path phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in the same order as the enum values, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
-    return {"force",
-            "couple",
-            "search_direction",
-            "line_search",
-            "convergence_check",
-            "end_of_step"};
+    return {"force", "couple", "search_direction", "line_search", "convergence_check", "end_of_step"};
 }
 
 /// @brief Workflow discriminant for `path::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::Path`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::Path;
 }
@@ -483,15 +527,16 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// @brief Closed-shell coupled-cluster amplitude iterations.
 ///
 /// `cpu::scf::CCSD` and `cpu::scf::CC2` are `cpu::Driver<cc::Phase>`. One
-/// iteration is PySCF `pyscf/cc/ccsd.py` `kernel`: `update_amps` →
-/// `run_diis` → `energy`, then the residual is published for a Criterion.
-/// CC2's doubles residual is `pyscf/cc/rccsd.py` `update_amps` with
-/// `cc.cc2`. `kind_of` returns `PhaseKind::SCF` (a self-consistency loop,
+/// iteration is: `update_amps` → `run_diis` → `energy`, then the residual is
+/// published for a Criterion. CC2 differs in the doubles residual of
+/// `update_amps`. `kind_of` returns `PhaseKind::SCF` (a self-consistency loop,
 /// same discriminant as NDDO).
-namespace cc {
+namespace cc
+{
 
 /// @brief Phase order for one CCSD amplitude iteration.
-enum class Phase {
+enum class Phase
+{
     update, ///< Residual → new amplitudes (`rccsd.update_amps`).
     mix,    ///< Amplitude DIIS, or the Jacobi amplitudes when DIIS is off.
     energy, ///< Correlation energy (`rccsd.energy`) [Hartree, internal].
@@ -502,7 +547,8 @@ enum class Phase {
 /// @brief Human-readable names for the coupled-cluster phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in enum order, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
     return {"update", "mix", "energy", "check"};
 }
@@ -510,7 +556,8 @@ inline std::vector<std::string> phase_names(Phase phase_tag) {
 /// @brief Workflow discriminant for `cc::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::SCF`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::SCF;
 }
@@ -520,15 +567,16 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// @brief Closed-shell CASSCF orbital macro-iterations.
 ///
 /// `cpu::scf::CASSCF` is `cpu::Driver<mc::Phase>`. One iteration is the
-/// macro cycle of PySCF `pyscf/mcscf/mc1step.py` `kernel`: apply the
-/// pending orbital rotation (`rotate_mo`; identity on the first pass),
-/// solve the active-space CI (`casci`), build the orbital gradient
-/// (`gen_g_hop`'s antisymmetric generalized Fock), then publish max |g|
-/// for a Criterion. `kind_of` returns `PhaseKind::SCF`.
-namespace mc {
+/// one-step CASSCF macro cycle: apply the pending orbital rotation (identity on
+/// the first pass), solve the active-space CI (`casci`), build the orbital
+/// gradient (`gen_g_hop`'s antisymmetric generalized Fock), then publish max
+/// |g| for a Criterion. `kind_of` returns `PhaseKind::SCF`.
+namespace mc
+{
 
 /// @brief Phase order for one CASSCF macro iteration.
-enum class Phase {
+enum class Phase
+{
     rotate,   ///< Apply the stored orbital step (`rotate_mo`). No-op until
               ///< a gradient has been built.
     casci,    ///< Active-space CI (`CASSCF.casci` / dense FCI).
@@ -540,7 +588,8 @@ enum class Phase {
 /// @brief Human-readable names for the CASSCF phases.
 /// @param phase_tag Tag value used only for overload selection.
 /// @return Phase names in enum order, excluding `COUNT`.
-inline std::vector<std::string> phase_names(Phase phase_tag) {
+inline std::vector<std::string> phase_names(Phase phase_tag)
+{
     (void)phase_tag;
     return {"rotate", "casci", "gradient", "check"};
 }
@@ -548,7 +597,8 @@ inline std::vector<std::string> phase_names(Phase phase_tag) {
 /// @brief Workflow discriminant for `mc::Phase` (ADL tag dispatch).
 /// @param phase_tag Tag value used only for overload selection.
 /// @return `PhaseKind::SCF`.
-constexpr PhaseKind kind_of(Phase phase_tag) {
+constexpr PhaseKind kind_of(Phase phase_tag)
+{
     (void)phase_tag;
     return PhaseKind::SCF;
 }
@@ -568,7 +618,8 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// @param p Typed phase value.
 /// @return Its dense slot index within that workflow's Plan.
 template <typename PhaseEnum>
-constexpr int slot_of(PhaseEnum p) {
+constexpr int slot_of(PhaseEnum p)
+{
     return static_cast<int>(p);
 }
 
@@ -576,7 +627,8 @@ constexpr int slot_of(PhaseEnum p) {
 /// @tparam PhaseEnum One of the workflow Phase enums in this header.
 /// @return `PhaseEnum::COUNT` as a slot count.
 template <typename PhaseEnum>
-constexpr int slot_count() {
+constexpr int slot_count()
+{
     return slot_of(PhaseEnum::COUNT);
 }
 
@@ -599,7 +651,8 @@ constexpr int slot_count() {
 ///        infrastructure, 0 = the op, positive = consumers).
 /// @return A DefaultBinding carrying the workflow discriminant of `PhaseEnum`.
 template <typename PhaseEnum>
-constexpr DefaultBinding make_binding(PhaseEnum p, int order = 0) {
+constexpr DefaultBinding make_binding(PhaseEnum p, int order = 0)
+{
     return {kind_of(p), slot_of(p), order};
 }
 

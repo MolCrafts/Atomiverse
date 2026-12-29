@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/communication/domain.h"
@@ -31,31 +32,42 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
-/// @brief Cache of resolved bonded tuples (flat int array, fixed stride).
+/// @brief Resolved bonded tuples (flat int array, fixed stride).
 ///
 /// Layout: `stride` ints per tuple, kernel-defined (e.g. bond: `{i, j,
 /// type}`; angle: `{i, j, k, type}`; dihedral: `{i, j, k, l, type}`).
-struct BondedTupleCache {
+struct BondedTuples
+{
     /// @brief Flattened resolved tuples (local row indices + type).
     std::vector<int> flat;
 
+    /// @brief Force rows the tuples write, 1 + their largest atom row. A
+    ///        kernel that records it zeroes and reduces only these rows of
+    ///        its chunk buffers (one rank resolves to owned rows, not the
+    ///        ghost shell).
+    int rows = 0;
+
     /// @brief Tuples dropped at the last rebuild (partner outside halo).
     std::uint64_t dropped_at_build = 0;
+};
 
+/// @brief `BondedTuples` with the Frame state they were resolved from.
+struct BondedTupleCache : BondedTuples
+{
     /// @brief True when the cache must be rebuilt before use.
     /// @param ctx Launch context (reads `dd` generation counters).
-    bool stale(const cpu::LaunchContext& ctx) const {
-        return !built_ || frame_ != &ctx.frame
-               || row_revision_ != ctx.frame.row_revision()
-               || block_generation_ != ctx.frame.block("atoms").generation();
+    [[nodiscard]] bool stale(const cpu::LaunchContext& ctx) const
+    {
+        return !built_ || frame_ != &ctx.frame || row_revision_ != ctx.frame.row_revision() ||
+               block_generation_ != ctx.frame.block("atoms").generation();
     }
 
     /// @brief Record the Frame and row identity used to resolve these tuples.
-    void mark_built(const cpu::LaunchContext& ctx) {
+    void mark_built(const cpu::LaunchContext& ctx)
+    {
         built_ = true;
         frame_ = &ctx.frame;
         row_revision_ = ctx.frame.row_revision();
@@ -64,25 +76,38 @@ struct BondedTupleCache {
 
     /// @brief Fail together before any rank computes an incomplete force field.
     /// Called by every rank even when its cache has no local tuples.
-    void require_complete(const cpu::LaunchContext& ctx,
-                          const char* kernel) const {
-        int missing = dropped_at_build != 0;
+    void require_complete([[maybe_unused]] const cpu::LaunchContext& ctx, const char* kernel,
+                          std::string_view invalid = {}) const
+    {
+        // Give malformed topology priority over missing partners in the same reduction.
+        constexpr int complete = 0;
+        constexpr int missing_partner = 1;
+        constexpr int invalid_topology = 2;
+        int failure = dropped_at_build ? missing_partner : complete;
+        if (!invalid.empty())
+            failure = invalid_topology;
 #ifdef ATV_HAS_MPI
         if (multi_rank_dd(ctx.runtime))
-            MPI_Allreduce(MPI_IN_PLACE, &missing, 1, MPI_INT, MPI_MAX,
-                          ctx.runtime.md.dd->cart_comm);
+            MPI_Allreduce(MPI_IN_PLACE, &failure, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);
 #endif
-        if (missing)
-            throw std::runtime_error(
-                std::string(kernel)
-                + ": bonded partner is absent from owned/ghost rows; "
-                  "check topology tags and increase the communication halo");
+        if (failure == invalid_topology)
+        {
+            throw std::runtime_error(std::string(kernel) + ": " +
+                                     (invalid.empty() ? "invalid topology on another rank" : std::string(invalid)));
+        }
+        if (failure == missing_partner)
+        {
+            throw std::runtime_error(std::string(kernel) + ": bonded partner is absent from owned/ghost rows; "
+                                                           "check topology tags and increase the communication halo");
+        }
     }
 
     /// @brief Drop contents and force a rebuild on next use.
-    void clear() {
+    void clear()
+    {
         flat.clear();
         flat.shrink_to_fit();
+        rows = 0;
         dropped_at_build = 0;
         built_ = false;
         frame_ = nullptr;
@@ -95,6 +120,4 @@ struct BondedTupleCache {
     bool built_ = false;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

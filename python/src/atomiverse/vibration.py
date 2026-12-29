@@ -1,4 +1,4 @@
-"""Harmonic vibrational analysis (mirrors the ``cpu/vibration/`` backend dir).
+"""Harmonic vibrational analysis.
 
 What this computes
 ------------------
@@ -12,7 +12,7 @@ independent oscillations, the **normal modes**, each with one characteristic
 frequency; those frequencies are reported as **wavenumbers** (a frequency
 divided by the speed of light, the unit spectroscopy quotes, [cm⁻¹]).
 
-``Hessian`` builds the matrix by CENTRAL FINITE DIFFERENCES — it moves each
+``Hessian.run(frame)`` builds the matrix by CENTRAL FINITE DIFFERENCES — it moves each
 coordinate a little either way and takes the difference of the forces,
 rather than differentiating the energy expression analytically. Concretely
 it displaces every Cartesian coordinate by ``±h`` (``h`` is fixed at 1e-3 Å),
@@ -24,8 +24,8 @@ source's, so an electronic-structure evaluator on a large molecule is
 expensive by construction.
 
 =========================================  ==============================
-``Hessian(...)``                           the finite-difference driver
-``HessianResult``                          what ``run()`` returns
+``Hessian(...)``                           the molecular vibration driver
+``HessianResult``                          the result of either path
 =========================================  ==============================
 
 The mode count is the PROJECTED one
@@ -33,7 +33,7 @@ The mode count is the PROJECTED one
 Six of the ``3N`` Cartesian directions (five if the molecule is linear) are
 not vibrations at all: they are rigid translations and rotations of the
 whole molecule, which cost no energy and so carry no restoring force. They
-are projected out PySCF-style *before* the diagonalization, so
+are projected out *before* the diagonalization, so
 ``result.frequencies`` has exactly ``3N-6`` entries — ``3N-5`` for a linear
 molecule, and NOTHING at all (an empty array) for a lone atom, which has no
 vibration to report. A diatomic reports ONE frequency. It is never "``3N``
@@ -44,18 +44,28 @@ geometry is a saddle point and not a minimum — comes back as a NEGATIVE
 wavenumber (the universal ``imaginary_freq=False`` chemistry convention),
 and ``n_imaginary`` counts them.
 
-A force source is required
---------------------------
-The force slot takes any bound energy/force source and has NO default: a run
+Using a supplied Hessian
+------------------------
+Call ``Hessian(device="cuda").run_from_cartesian(frame, hessian_ev_ang2)``
+or use the default CPU driver. Supply a finite,
+symmetric float64 NumPy array of shape (3N, 3N) in eV/Å². Order coordinates
+as x, y, z for each atom in Frame order. The driver uses standard masses
+from ``atomic_number`` and returns mass-weighted modes in columns. This
+call preserves the force plan and skips thermochemistry. Its zero
+thermochemistry fields are placeholders.
+
+Finite differences require a force source
+-----------------------------------------
+The force slot has no default: a run
 with nothing registered raises ``RuntimeError``, because the Hessian of no
 potential is not a physical zero. A pair style additionally needs a
 ``NeighborList``; an electronic-structure evaluator does not::
 
-    import atomiverse as av
+    import atomiverse as atv
 
-    driver = av.Hessian()
-    driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
-    driver.set_neighbor(av.NeighborList(8.5, 1.0))
+    driver = atv.vibration.Hessian()
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    driver.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
     result = driver.run(frame)
     print(result.frequencies)          # [cm^-1]
     print(result.zpe, result.g_thermal)  # [Hartree]
@@ -82,8 +92,8 @@ energy (``u_tot``, ``h_tot``, ``s_*``, ``g_tot``, ``g_thermal``).
 
 Four constructor arguments configure it, all defaulted::
 
-    av.Hessian(temperature=298.15,   # [K]
-               pressure=101325.0,    # [Pa] = 1 atm
+    atv.vibration.Hessian(temperature=298.15,   # [K]
+               pressure=1.01325,    # [bar], default metal style: 1 atm
                multiplicity=1,       # 2S+1; 1 = closed-shell singlet
                symmetry_number=1)    # rotational σ — SEE BELOW
 
@@ -128,41 +138,75 @@ littered the interpreter's working directory would do so on import-and-run.
 Units
 -----
 Frequencies [cm⁻¹]; Hessian [eV/Å²]; energies (ZPE, U, H, G) [Hartree];
-entropies [Hartree/K]; temperature [K]; pressure [Pa]; positions [Å];
-forces [eV/Å]; masses [amu]. The thermochemistry is in atomic units because
-it is a faithful port of PySCF's ``thermo()``; 1 Hartree = 27.211386 eV.
+entropies [Hartree/K]; temperature [run temperature]; pressure [run pressure]; positions [Å];
+forces [eV/Å]; masses [amu]. The thermochemistry is in atomic units; 1 Hartree = 27.211386 eV.
 (The Hessian stays in the engine's own eV/Å² — the mass-weighting step
 converts internally on its way to the frequencies.)
 
 Scope
 -----
-This is MOLECULAR vibrational analysis — free-molecule translations and
-rotations are projected out. Periodic phonons are a different calculation
-and are not bound. Analytic (non-finite-difference) Hessians are likewise
-not on this surface.
+For crystals, use ``Phonon(na, nb, nc)`` with LJCut and NeighborList.
+Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
+including translations. Pass unit reciprocal coordinates to
+``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
+path for a ``PhononDispersionResult`` in cm⁻¹.
 
-Vibrational analysis is CPU-only: there is no ``device=`` argument.
-Both names exist on an extension built with the ``vib`` module
+These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises
 ``MissingDomainError`` (an ``ImportError``) naming the flag.
 """
 
 from __future__ import annotations
 
-from atomiverse._binding import _cpp, require_domain
+from atomiverse._binding import _cpp, backend_type, require_domain
 
 require_domain(__name__, "vib")
 
-#: Central finite-difference Hessian driver — ``cpu::vib::Hessian``.
-#: ``Hessian(temperature=298.15 [K], pressure=101325.0 [Pa],
-#: multiplicity=1, symmetry_number=1, frequency_tsv="", mode_xyz_prefix="")``
-#: — all defaulted; the two empty paths mean "write no files".
-Hessian = _cpp.Hessian
 
-#: Result of ``Hessian.run()`` — ``cpu::vib::HessianResult``: wavenumbers
+def Hessian(
+    temperature: float = 298.15,
+    pressure: float = 1.01325,
+    multiplicity: int = 1,
+    symmetry_number: int = 1,
+    frequency_tsv: str = "",
+    mode_xyz_prefix: str = "",
+    *,
+    device: str = "cpu",
+):
+    """Compute molecular modes with a 0.001 Å displacement on CPU or CUDA.
+
+    Set temperature in K, pressure in bar, spin multiplicity and rotational
+    symmetry number for RRHO. Attach BondHarmonic, AngleHarmonic, PairLJCut
+    or CoulLong plus KSpaceEwald. Pair terms require a NeighborList.
+    Use run_from_cartesian(frame, hessian_ev_ang2) on either device for supplied
+    symmetric float64 curvature in eV/Å². CPU accepts AM1, IPEA and optional
+    TSV and XYZ output paths. CUDA uses
+    metal units. run(frame) preserves the frame and returns HessianResult.
+    """
+    native = backend_type(device, "Hessian", "_CudaHessian")
+    if device == "cuda":
+        if frequency_tsv or mode_xyz_prefix:
+            raise ValueError("CUDA Hessian does not support frequency_tsv or mode_xyz_prefix")
+        return native(temperature, pressure, multiplicity, symmetry_number)
+    return native(temperature, pressure, multiplicity, symmetry_number, frequency_tsv, mode_xyz_prefix)
+
+
+#: Result of either Hessian method — ``cpu::vib::HessianResult``: wavenumbers
 #: [cm^-1], Cartesian Hessian [eV/A^2], normal modes, and rigid-rotor /
 #: harmonic-oscillator (RRHO) thermochemistry [Hartree, Hartree/K] taken
 #: relative to an electronic energy of zero.
 HessianResult = _cpp.HessianResult
 
-__all__ = ["Hessian", "HessianResult"]
+Phonon = _cpp.Phonon
+PhononResult = _cpp.PhononResult
+PhononDispersion = _cpp.PhononDispersion
+PhononDispersionResult = _cpp.PhononDispersionResult
+
+__all__ = [
+    "Hessian",
+    "HessianResult",
+    "Phonon",
+    "PhononDispersion",
+    "PhononDispersionResult",
+    "PhononResult",
+]

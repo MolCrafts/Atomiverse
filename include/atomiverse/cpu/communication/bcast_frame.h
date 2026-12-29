@@ -35,18 +35,19 @@
 /// world size 1, the call returns immediately and the Frame is untouched
 /// (`MPI_Initialized` probe, same as `scatter_atoms_from_root`).
 ///
-/// @see cpu/comm/atom_pack.h    `column_schema_fingerprint`, the rank
+/// @see cpu/communication/atom_pack.h    `column_schema_fingerprint`, the rank
 ///      agreement value this primitive checks before any payload
 /// @see cpu/communication/comm.h  `Comm::exchange`, the
 ///      distribute-by-ownership sibling of this replicate-everywhere call
 #pragma once
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame;
 
-namespace comm {
+namespace comm
+{
 
 /// @brief Broadcast the root rank's Frame to every rank of MPI_COMM_WORLD.
 ///
@@ -56,11 +57,12 @@ namespace comm {
 ///              rows, bonded topology, runtime exchange columns, cell, and
 ///              serializable typed metadata).
 /// @param root  Rank holding the source Frame (default 0).
+/// @param adopt_source_meta Fresh task workers import runtime metadata from
+///        the root. Existing typed entries must agree on key and type.
 /// @throws std::runtime_error collectively on schema disagreement.
 /// @throws std::length_error if a native byte payload exceeds MPI's
 ///         `INT_MAX` count limit (no silent chunking).
-void bcast_frame(Frame& frame, int root = 0);
+void bcast_frame(Frame& frame, int root = 0, bool adopt_source_meta = false);
 
 } // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -1,7 +1,5 @@
 # GPW Hirshfeld-scaled MBD@rsSCS
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Hirshfeld volume ratios \(v_A = V_A/V_A^{\mathrm{free}}\), partitioned from the
 converged GPW valence density, rescale the free-atom polarizabilities, \(C_6\)
 coefficients and van der Waals radii of the Tkatchenko–Scheffler family before
@@ -12,19 +10,18 @@ density.
 
 The method runs through the concrete `cpu::gpw::GpwDft`: one `Kind` per element
 built from the lookup constructors `GaussianBasis` / `GthPotential`, `cutoff_ry`
-and `xc` as constructor arguments, then the members `mbd` (or `ts`),
-`hirshfeld`, `k_mesh` / `k_time_reversal`, `n_occ` or `n_alpha` / `n_beta`, and
-the SCF knobs; `build(frame)` → `run(frame)`. Dispersion lands on
+and `xc` as constructor arguments, then `set_dispersion` with an `MBD` or `TS`
+value whose `hirshfeld` is on, `set_k_points`, `set_spin` for UKS, and
+the SCF setters; `build(frame)` → `calc_energy(frame)`. Dispersion lands on
 `GpwResult::e_disp` [Hartree] and is folded into `e_total`; per-atom ratios on
 `GpwResult::volume_ratios`. Driver work binds the same configured `GpwDft`
 through `cpu::gpw::GPWEvaluator`, which carries no method parameters of its
 own. All sections are CPU-only and gate the dispersion energy: Γ-UKS O₂,
-multi-k RKS water dimer, multi-k UKS O₂. The case additionally carries the
-force and stress sections `gpw-hirshfeld-forces`,
-`gpw-hirshfeld-kpoint-forces` and `gpw-hirshfeld-kpoint-stress`, whose oracle
-record lives in the case `REFERENCE.md`.
+multi-k RKS water dimer, multi-k UKS O₂. The volumes change when an atom moves,
+and that part of the derivative is not implemented, so a force or stress request
+with `hirshfeld` on throws.
 
-Case: `ctest -R '^gpw/hirshfeld$'` — sources and oracle record in [`regressions/gpw/hirshfeld/`](../../../regressions/gpw/hirshfeld/). One section of the case per `##` heading below: `atv_regressions --case gpw/hirshfeld --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/hirshfeld/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/hirshfeld).
 
 ## Common setup
 
@@ -71,20 +68,17 @@ partition the k-summed density \(\rho=\sum_k w_k\rho_k\), once after the SCF
 \]
 
 followed by range-separated self-consistent screening MBD (PBE \(\beta=0.83\)).
-With the default `mbd_k_mesh = {0,0,0}` MBD is **isolated** on the nuclear
+With no `MBD::k_mesh` MBD is **isolated** on the nuclear
 coordinates — only the volumes come from the (possibly multi-k) density.
 Periodic Ewald MBD is [`gpw-mbd-periodic`](gpw-mbd.md#gpw-mbd-periodic).
 
 ### API contract
 
-- `mbd=true`, `hirshfeld=true` → post-SCF volumes + scaled MBD → `e_disp`,
+- `MBD{.hirshfeld = true}` → post-SCF volumes + scaled MBD → `e_disp`,
   `volume_ratios`.
-- `mbd=true`, `hirshfeld=false` → free-atom volumes (\(v=1\)); geometry-only
+- `MBD{}` → free-atom volumes (\(v=1\)); geometry-only
   MBD (same tables as [`gpw-mbd-ice`](gpw-mbd.md#gpw-mbd-ice)).
-- `hirshfeld=true` without `ts` or `mbd` throws
-  (`"hirshfeld requires ts or mbd"`).
-- `ts` / `mbd` are mutually exclusive with D3 / D3(BJ) / D4 / XDM / vdW-DF*;
-  `hirshfeld` does not apply to those.
+- `TS{.hirshfeld = true}` → the same volumes in the pairwise TS energy.
 
 ### Oracle
 
@@ -94,8 +88,8 @@ Stock **CP2K 2026.1** `PAIR_POTENTIAL TYPE` is only
 in ctest), cross-checked against free-atom MBD (tables pinned against libMBD
 Fortran on [`gpw-mbd-ice`](gpw-mbd.md#gpw-mbd-ice)) and the dual in-tree Γ
 Hirshfeld kernel ([`gpw-mbd-hirshfeld`](gpw-mbd.md#gpw-mbd-hirshfeld)).
-No unit test in the tree gates the Hirshfeld kernel; the regression sections
-are the only gates. Build with
+A unit test checks that the volumes of a small cell equal those of its
+supercell. Build with
 the standard CPU environment (`buildenv-gcc/2026.03-mpich`) and
 `-DATV_BUILD_GPW=ON -DATV_BUILD_REGRESSIONS=ON` (GPW needs FFTW3).
 
@@ -115,7 +109,7 @@ the SCF.
   only through the converged total \(\rho\).
 - **Geometry hygiene:** off-centre molecules under Martyna–Tuckerman corrupt
   the density tails and thus the volumes; centre isolated pins.
-- No CUDA GPW; analytic dispersion forces are not the gate of these sections.
+- CPU only, energy only.
 
 ### References
 
@@ -144,8 +138,8 @@ UKS total density instead of free-atom volumes.
 | Basis / PP / XC | DZVP-MOLOPT-GTH / GTH-PBE-q6 / PBE |
 | Cutoff | **200 Ry** |
 | Spin | UKS, 12 valence e⁻, multiplicity 3 → **\(N_\alpha=7\), \(N_\beta=5\)** |
-| Dispersion | `mbd=true`, `hirshfeld=true` (isolated MBD) |
-| SCF | max_iter 150, tol 1e-6, mix 0.35, diis_depth 10 |
+| Dispersion | `MBD{.hirshfeld = true}` (isolated MBD) |
+| SCF | max_iter 150, tol 1e-6, mix 0.35, DIIS history 10 |
 
 ```cpp
 constexpr double L = 12.0;   // Å
@@ -162,14 +156,16 @@ frame.box = cpu::Box::cubic(L);
 
 GpwDft gpw{{Kind{molrs::Element::O,
                  GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-GTH"),
-                 GthPotential(molrs::Element::O, "GTH-PBE-q6")}}, 200.0, XcKind::PBE};
-gpw.n_alpha = 7;  gpw.n_beta = 5;
-gpw.max_iter = 150;  gpw.tol = 1e-6;  gpw.mix = 0.35;  gpw.diis_depth = 10;
-gpw.nonperiodic = true;
-gpw.mbd = true;
-gpw.hirshfeld = true;
+                 GthPotential(molrs::Element::O, "GTH-PBE-q6")}}, 200.0, cpu::xc::XCType::PBE};
+gpw.set_spin(7, 5);
+gpw.set_max_iter(150);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.35);
+gpw.set_diis(10);
+gpw.set_nonperiodic(true);
+gpw.set_dispersion(ATV::gpw::MBD{.hirshfeld = true});
 gpw.build(frame);
-const auto& res = gpw.run(frame);   // res.e_disp [Ha], res.volume_ratios, res.s2
+const auto& res = gpw.calc_energy(frame);   // res.e_disp [Ha], res.volume_ratios, res.s2
 ```
 
 ### Validation
@@ -216,16 +212,14 @@ cell (`n_kpts = 4`).
 | SCF | max_iter 16, tol \(1\times10^{-6}\), mix 0.4 |
 
 ```cpp
-GpwDft gpw{{O, H}, 200.0, XcKind::PBE};   // Kind O / H as in the table
-gpw.n_occ = 8;
-gpw.max_iter = 16;  gpw.tol = 1e-6;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.mbd = true;
-gpw.hirshfeld = true;
-gpw.k_mesh[0] = gpw.k_mesh[1] = gpw.k_mesh[2] = 2;
-gpw.k_time_reversal = true;
+GpwDft gpw{{O, H}, 200.0, cpu::xc::XCType::PBE};   // Kind O / H as in the table
+gpw.set_max_iter(16);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::MBD{.hirshfeld = true});
+gpw.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
 gpw.build(frame);
-const auto& res = gpw.run(frame);   // res.n_kpts; res.e_disp within 1e-8 of the pin
+const auto& res = gpw.calc_energy(frame);   // res.n_kpts; res.e_disp within 1e-8 of the pin
 ```
 
 ### Validation
@@ -251,22 +245,23 @@ numerical shift. Free-atom MBD is more attractive (no volume contraction).
 ## gpw-hirshfeld-uks-kpoints — multi-k UKS O₂ / PBE / DZVP-MOLOPT-SR-GTH {#gpw-hirshfeld-uks-kpoints}
 
 Multi-k collinear UKS: dual complex Bloch densities \(P_k^\alpha\),
-\(P_k^\beta\); the dispersion fold (`fold_dispersion_k_uks`) partitions the
+\(P_k^\beta\); the dispersion term partitions the
 k-summed total density \(\rho=\sum_k w_k(\rho_k^\alpha+\rho_k^\beta)\) and
-scales isolated MBD@rsSCS (`mbd_k_mesh={0,0,0}`). Triplet O₂ (\(R\) = 1.2075 Å,
+scales isolated MBD@rsSCS (`MBD::k_mesh` not set). Triplet O₂ (\(R\) = 1.2075 Å,
 centred) on a **10 Å** periodic cube, Monkhorst–Pack **2×2×1** with time
 reversal → 2 irreducible k (2×1×1 would fold to Γ). Basis
 DZVP-MOLOPT-SR-GTH + GTH-PBE-q6, PBE, CUTOFF 120 Ry, `n_alpha = 7`,
-`n_beta = 5`, SCF max_iter 80, tol 1e-6, mix 0.45, diis_depth 10.
+`n_beta = 5`, SCF max_iter 80, tol 1e-6, mix 0.45, DIIS history 10.
 
 ```cpp
-GpwDft gpw{{O}, 120.0, XcKind::PBE};   // DZVP-MOLOPT-SR-GTH + GTH-PBE-q6
-gpw.n_alpha = 7;  gpw.n_beta = 5;
-gpw.max_iter = 80;  gpw.tol = 1e-6;  gpw.mix = 0.45;  gpw.diis_depth = 10;
-gpw.mbd = true;
-gpw.hirshfeld = true;
-gpw.k_mesh[0] = 2;  gpw.k_mesh[1] = 2;  gpw.k_mesh[2] = 1;
-gpw.k_time_reversal = true;
+GpwDft gpw{{O}, 120.0, cpu::xc::XCType::PBE};   // DZVP-MOLOPT-SR-GTH + GTH-PBE-q6
+gpw.set_spin(7, 5);
+gpw.set_max_iter(80);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.45);
+gpw.set_diis(10);
+gpw.set_dispersion(ATV::gpw::MBD{.hirshfeld = true});
+gpw.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 1}});
 ```
 
 ### Validation

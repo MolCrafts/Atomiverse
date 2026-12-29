@@ -4,15 +4,18 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Path-band force coupling (NEB spring / climbing image, …).
-class PathCoupling : public Component {
+class PathCoupling : public Component
+{
   public:
-    bool provides_energy() const override { return true; }
-    bool provides_force() const override { return true; }
+    /// @brief Kind default: time is reported under Modify.
+    /// @return `ProfileCategory::modify`.
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] bool provides_energy() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

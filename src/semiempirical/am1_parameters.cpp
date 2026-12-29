@@ -1,19 +1,18 @@
 /// @file src/semiempirical/am1_parameters.cpp
-/// @brief AM1 parameter table ported from AM1 reference.
+/// @brief AM1 parameter table.
 
 #include "atomiverse/semiempirical/am1_parameters.h"
 
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace semiempirical {
-namespace {
+namespace ATV::semiempirical
+{
+namespace
+{
 
-// Provenance: AM1 reference `src/models/parameters_for_AM1_C.F90`,
-// `src/models/parameters_C.F90`, and `src/models/calpar.F90`. NDDO reference
-// pseudo entries 102/104/106 (capped bond and sparkles) are intentionally
-// excluded because Atomiverse species are real atomic numbers.
+// Pseudo-element entries 102/104/106 (capped bond and sparkles) are
+// intentionally excluded because Atomiverse species are real atomic numbers.
 constexpr AM1Parameter kAM1Parameters[] = {
     // H (1)
     {1,
@@ -1741,8 +1740,10 @@ constexpr AM1Parameter kAM1Parameters[] = {
 
 } // namespace
 
-const AM1Parameter* am1_parameter(int z) noexcept {
-    for (const auto& p : kAM1Parameters) {
+const AM1Parameter* am1_parameter(int z) noexcept
+{
+    for (const auto& p : kAM1Parameters)
+    {
         if (p.atomic_number == z)
             return &p;
     }
@@ -1751,38 +1752,33 @@ const AM1Parameter* am1_parameter(int z) noexcept {
 
 bool am1_has_parameter(int z) noexcept { return am1_parameter(z) != nullptr; }
 
-double am1_atomic_heat_kcal_mol(int z) {
+double am1_atomic_heat_kcal_mol(int z)
+{
     // Gas-phase atomic heats of formation [kcal/mol] at 298 K, as used by
-    // MOPAC / Dewar AM1 thermochemistry (standard elemental reference states).
-    // Values match the conventional MOPAC `atheat` table for these Z.
-    struct Entry {
+    // Dewar's AM1 thermochemistry (standard elemental reference states).
+    struct Entry
+    {
         int z;
         double kcal_mol;
     };
     static constexpr Entry kTable[] = {
-        {1, 52.102}, {2, 0.0},    {3, 38.410}, {4, 76.960},  {5, 135.70},
-        {6, 170.89}, {7, 113.00}, {8, 59.559}, {9, 18.86},   {10, 0.0},
-        {11, 25.85}, {12, 35.00}, {13, 79.49}, {14, 108.39}, {15, 75.57},
-        {16, 66.40}, {17, 28.99}, {18, 0.0},   {19, 21.42},  {20, 42.6},
-        {30, 31.17}, {31, 65.4},  {32, 90.0},  {33, 72.3},   {34, 54.3},
-        {35, 26.74}, {36, 0.0},   {37, 19.6},  {38, 39.1},   {42, 157.30},
-        {49, 58.0},  {50, 72.2},  {51, 63.2},  {52, 47.0},   {53, 25.517},
-        {54, 0.0},   {55, 18.7},  {56, 42.5},  {80, 14.69},  {81, 43.55},
-        {82, 46.62}, {83, 50.1},
+        {1, 52.102}, {2, 0.0},     {3, 38.410}, {4, 76.960}, {5, 135.70}, {6, 170.89}, {7, 113.00},
+        {8, 59.559}, {9, 18.86},   {10, 0.0},   {11, 25.85}, {12, 35.00}, {13, 79.49}, {14, 108.39},
+        {15, 75.57}, {16, 66.40},  {17, 28.99}, {18, 0.0},   {19, 21.42}, {20, 42.6},  {30, 31.17},
+        {31, 65.4},  {32, 90.0},   {33, 72.3},  {34, 54.3},  {35, 26.74}, {36, 0.0},   {37, 19.6},
+        {38, 39.1},  {42, 157.30}, {49, 58.0},  {50, 72.2},  {51, 63.2},  {52, 47.0},  {53, 25.517},
+        {54, 0.0},   {55, 18.7},   {56, 42.5},  {80, 14.69}, {81, 43.55}, {82, 46.62}, {83, 50.1},
     };
-    for (const auto& e : kTable) {
+    for (const auto& e : kTable)
+    {
         if (e.z == z)
             return e.kcal_mol;
     }
-    if (am1_has_parameter(z)) {
-        throw std::runtime_error(
-            "AM1 atomic heat of formation not tabulated for Z="
-            + std::to_string(z));
+    if (am1_has_parameter(z))
+    {
+        throw std::runtime_error("AM1 atomic heat of formation not tabulated for Z=" + std::to_string(z));
     }
-    throw std::runtime_error(
-        "AM1 atomic heat requested for unsupported atomic number "
-        + std::to_string(z));
+    throw std::runtime_error("AM1 atomic heat requested for unsupported atomic number " + std::to_string(z));
 }
 
-} // namespace semiempirical
-} // namespace ATV
+} // namespace ATV::semiempirical

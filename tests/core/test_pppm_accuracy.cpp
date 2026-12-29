@@ -1,5 +1,7 @@
 /// @file tests/core/test_pppm_accuracy.cpp
-/// @brief `longrange::pppm_from_accuracy` against LAMMPS `PPPM::init`.
+/// @brief Unit tests of the free functions of core/pppm_accuracy.h:
+///        `longrange::pppm_from_accuracy` against LAMMPS `PPPM::init`, and
+///        `longrange::pppm_estimate_ik_error`.
 ///
 /// Expected values are what LAMMPS printed (`G vector`, `grid`, `estimated
 /// absolute RMS force accuracy`) for `units metal`, `atom_style charge`,
@@ -22,9 +24,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-struct Case {
+struct Case
+{
     const char* name;
     double lx, ly, lz, xy, xz, yz; ///< LAMMPS box [Å]
     int natoms;
@@ -59,7 +63,8 @@ constexpr Case kCases[] = {
 };
 // clang-format on
 
-longrange::PppmAccuracyRequest request_for(const Case& c) {
+longrange::PppmAccuracyRequest request_for(const Case& c)
+{
     longrange::PppmAccuracyRequest r;
     r.accuracy = c.accuracy;
     r.cutoff = c.cutoff;
@@ -80,8 +85,10 @@ longrange::PppmAccuracyRequest request_for(const Case& c) {
 
 } // namespace
 
-TEST(PppmAccuracy, MeshAndAlphaMatchLammpsInit) {
-    for (const Case& c : kCases) {
+TEST(PppmAccuracy, PppmFromAccuracyMatchesLammpsInitMeshAndAlpha)
+{
+    for (const Case& c : kCases)
+    {
         SCOPED_TRACE(c.name);
         const auto req = request_for(c);
         const auto got = longrange::pppm_from_accuracy(req);
@@ -90,33 +97,33 @@ TEST(PppmAccuracy, MeshAndAlphaMatchLammpsInit) {
         EXPECT_EQ(got.order, c.order);
         // LAMMPS prints 8 significant digits.
         EXPECT_NEAR(got.alpha, c.alpha, 6e-8 * c.alpha);
-        EXPECT_NEAR(got.accuracy_absolute, c.accuracy_absolute,
-                    6e-8 * c.accuracy_absolute);
-        EXPECT_NEAR(got.accuracy_relative,
-                    got.accuracy_absolute / req.unit_system.two_charge_force(),
-                    1e-18);
+        // The printed oracle also uses historical rounded Coulomb
+        // constants; physical constants shift the absolute estimate by
+        // about 7e-8 relative. Mesh and alpha checks remain independent.
+        EXPECT_NEAR(got.accuracy_absolute, c.accuracy_absolute, 2e-7 * c.accuracy_absolute);
+        EXPECT_NEAR(got.accuracy_relative, got.accuracy_absolute / req.unit_system.two_charge_force(), 1e-18);
     }
 }
 
-TEST(PppmAccuracy, FinalEstimateMatchesTheCgElectrolyteOracle) {
-    // regressions/forcefield/cg-electrolyte: 360 beads, 144 of them at
+TEST(PppmAccuracy, PppmFromAccuracyMatchesCgElectrolyteFinalEstimate)
+{
+    // A coarse-grained electrolyte: 360 beads, 144 of them at
     // ±q0, 9 Å cube, kspace_modify gewald 1.1 mesh 32 32 32 order p;
-    // lammps_output.txt (GH200 oracle) prints the final estimate per order
+    // LAMMPS prints the final estimate per order
     // and per real-space cutoff (coul/long 3.5, and 0.05 for the k-space
     // term).
     constexpr double q0 = 0.073389141347849185;
-    struct Row {
+    struct Row
+    {
         int order;
         double cutoff;
         double estimate;
     };
-    const Row rows[] = {{6, 3.5, 2.2276433e-07},
-                        {5, 3.5, 1.1257833e-06},
-                        {7, 3.5, 5.1262689e-08},
-                        {6, 0.05, 0.19439905}};
-    for (const Row& row : rows) {
-        SCOPED_TRACE("order " + std::to_string(row.order) + " cutoff "
-                     + std::to_string(row.cutoff));
+    const Row rows[] = {
+        {6, 3.5, 2.2276433e-07}, {5, 3.5, 1.1257833e-06}, {7, 3.5, 5.1262689e-08}, {6, 0.05, 0.19439905}};
+    for (const Row& row : rows)
+    {
+        SCOPED_TRACE("order " + std::to_string(row.order) + " cutoff " + std::to_string(row.cutoff));
         longrange::PppmAccuracyRequest r;
         r.accuracy = 1.0e-8;
         r.cutoff = row.cutoff;
@@ -129,25 +136,33 @@ TEST(PppmAccuracy, FinalEstimateMatchesTheCgElectrolyteOracle) {
         r.unit_system = units::from_style("metal");
         const auto got = longrange::pppm_from_accuracy(r);
         EXPECT_EQ(got.alpha, r.alpha);
-        for (int d = 0; d < 3; ++d)
-            EXPECT_EQ(got.mesh[d], 32);
-        EXPECT_NEAR(got.accuracy_absolute, row.estimate, 6e-8 * row.estimate);
+        for (int d : got.mesh)
+            EXPECT_EQ(d, 32);
+        // Include the printed oracle's rounded physical constants.
+        EXPECT_NEAR(got.accuracy_absolute, row.estimate, 2e-7 * row.estimate);
     }
 }
 
-TEST(PppmAccuracy, RotatedCellGivesTheSameChoice) {
+TEST(PppmAccuracy, PppmFromAccuracyIsInvariantToCellRotation)
+{
     // The choice depends on the LAMMPS restricted-triclinic box only, not
     // on how the lattice vectors are oriented in space.
     const Case& c = kCases[4];
     auto r = request_for(c);
     const auto base = longrange::pppm_from_accuracy(r);
-    const double t = 0.4, cs = std::cos(t), sn = std::sin(t);
+    const double t = 0.4;
+    const double cs = std::cos(t);
+    const double sn = std::sin(t);
     const double rot[9] = {cs, -sn, 0, sn, cs, 0, 0, 0, 1};
     double turned[9] = {};
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
+        {
             for (int k = 0; k < 3; ++k)
                 turned[3 * i + j] += rot[3 * i + k] * r.cell[3 * k + j];
+        }
+    }
     for (int k = 0; k < 9; ++k)
         r.cell[k] = turned[k];
     const auto rotated = longrange::pppm_from_accuracy(r);
@@ -156,23 +171,23 @@ TEST(PppmAccuracy, RotatedCellGivesTheSameChoice) {
     EXPECT_NEAR(rotated.alpha, base.alpha, 1e-12 * base.alpha);
 }
 
-TEST(PppmAccuracy, EstimateIkErrorIsTheAconsSeries) {
+TEST(PppmAccuracy, PppmEstimateIkErrorIsTheAconsSeries)
+{
     // order 3: acons[3] = {1/588, 7/1440, 21/3872}.
-    const double h = 0.8, prd = 10.0, q2 = 3.0, alpha = 0.4;
+    const double h = 0.8;
+    const double prd = 10.0;
+    const double q2 = 3.0;
+    const double alpha = 0.4;
     const long long n = 50;
     const double x = h * alpha;
-    const double sum =
-        1.0 / 588.0 + 7.0 / 1440.0 * x * x + 21.0 / 3872.0 * x * x * x * x;
-    const double expect =
-        q2 * x * x * x
-        * std::sqrt(alpha * prd * std::sqrt(2.0 * units::pi) * sum / n)
-        / (prd * prd);
-    EXPECT_NEAR(longrange::pppm_estimate_ik_error(h, prd, n, q2, alpha, 3),
-                expect, 1e-15 * expect);
+    const double sum = 1.0 / 588.0 + 7.0 / 1440.0 * x * x + 21.0 / 3872.0 * x * x * x * x;
+    const double expect = q2 * x * x * x * std::sqrt(alpha * prd * std::sqrt(2.0 * units::pi) * sum / n) / (prd * prd);
+    EXPECT_NEAR(longrange::pppm_estimate_ik_error(h, prd, n, q2, alpha, 3), expect, 1e-15 * expect);
     EXPECT_EQ(longrange::pppm_estimate_ik_error(h, prd, 0, q2, alpha, 3), 0.0);
 }
 
-TEST(PppmAccuracy, SmallMeshIsRaisedToTheStencilBound) {
+TEST(PppmAccuracy, PppmFromAccuracyRaisesSmallMeshToStencilBound)
+{
     // LAMMPS would pick a 4-point axis here; the Atomiverse stencil wraps
     // one period, so the axis becomes the smallest 2·3·5 size ≥ order + 1.
     longrange::PppmAccuracyRequest r;
@@ -185,17 +200,19 @@ TEST(PppmAccuracy, SmallMeshIsRaisedToTheStencilBound) {
     r.natoms = 10;
     r.qsqsum = 10.0;
     const auto got = longrange::pppm_from_accuracy(r);
-    for (int d = 0; d < 3; ++d)
-        EXPECT_GE(got.mesh[d], 8);
+    for (int d : got.mesh)
+        EXPECT_GE(d, 8);
 }
 
-TEST(PppmAccuracy, LjUnitChargesKeepTheMetalMesh) {
+TEST(PppmAccuracy, PppmFromAccuracyKeepsMetalMeshForLjUnitCharges)
+{
     // qelectron = angstrom = 1 in both rows, so two_charge == qqrd2e and
     // the mesh loop is invariant. The final α is not: LAMMPS
     // adjust_gewald stops on the absolute |f| < SMALL, so a row with a
     // smaller qqr2e stops at a different Newton iterate. With the metal
     // (α, mesh) pinned, the absolute RMS scales with qqr2e.
-    for (const Case& c : kCases) {
+    for (const Case& c : kCases)
+    {
         SCOPED_TRACE(c.name);
         const auto metal_req = request_for(c);
         auto lj_req = metal_req;
@@ -213,12 +230,12 @@ TEST(PppmAccuracy, LjUnitChargesKeepTheMetalMesh) {
         const auto pinned = longrange::pppm_from_accuracy(pinned_req);
         EXPECT_EQ(pinned.alpha, metal.alpha);
         const double scale = metal_req.unit_system.two_charge_force();
-        EXPECT_NEAR(pinned.accuracy_absolute, metal.accuracy_absolute / scale,
-                    1e-12 * pinned.accuracy_absolute);
+        EXPECT_NEAR(pinned.accuracy_absolute, metal.accuracy_absolute / scale, 1e-12 * pinned.accuracy_absolute);
     }
 }
 
-TEST(PppmAccuracy, CgLjMeshMatchesTheLammpsProbe) {
+TEST(PppmAccuracy, PppmFromAccuracyMatchesLammpsCgLjProbe)
+{
     // MIL r=0.90, units lj: N=1368, L=12.027562977106312, 1008 charges at
     // ±√3 (qsqsum=3024), coul cutoff 3, accuracy 1e-4. The GH200 probe
     // (scratch/gpu-bench/mil-r0.90-lmp.kk.log) is order 5 and prints
@@ -238,8 +255,7 @@ TEST(PppmAccuracy, CgLjMeshMatchesTheLammpsProbe) {
     EXPECT_EQ(o5.mesh[1], 45);
     EXPECT_EQ(o5.mesh[2], 45);
     EXPECT_NEAR(o5.alpha, 1.0742731, 6e-8 * 1.0742731);
-    EXPECT_NEAR(o5.accuracy_absolute, 9.5180268122e-05,
-                6e-8 * 9.5180268122e-05);
+    EXPECT_NEAR(o5.accuracy_absolute, 9.5180268122e-05, 6e-8 * 9.5180268122e-05);
     EXPECT_NEAR(o5.accuracy_relative, o5.accuracy_absolute, 1e-18);
 
     lj.order = 6;
@@ -248,8 +264,7 @@ TEST(PppmAccuracy, CgLjMeshMatchesTheLammpsProbe) {
     EXPECT_EQ(o6.mesh[1], 36);
     EXPECT_EQ(o6.mesh[2], 36);
     EXPECT_NEAR(o6.alpha, 1.07651986869, 6e-8 * 1.07651986869);
-    EXPECT_NEAR(o6.accuracy_absolute, 9.03169756509e-05,
-                6e-8 * 9.03169756509e-05);
+    EXPECT_NEAR(o6.accuracy_absolute, 9.03169756509e-05, 6e-8 * 9.03169756509e-05);
 
     // The old metal mapping: same geometry, charges shrunk by
     // sqrt(ε0/qqr2e), accuracy still 1e-4. That hits the g>=1 branch.
@@ -266,7 +281,8 @@ TEST(PppmAccuracy, CgLjMeshMatchesTheLammpsProbe) {
     EXPECT_GT(o6.mesh[0], coarse.mesh[0]);
 }
 
-TEST(PppmAccuracy, RejectsInvalidRequests) {
+TEST(PppmAccuracy, PppmFromAccuracyRejectsInvalidRequests)
+{
     auto ok = request_for(kCases[1]);
     auto bad = ok;
     bad.accuracy = 0.0;

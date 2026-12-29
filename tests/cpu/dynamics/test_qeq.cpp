@@ -1,24 +1,33 @@
 /// @file tests/cpu/dynamics/test_qeq.cpp
-/// @brief Unit tests for QEq fluctuating-charge equilibration (single methods).
+/// @brief Unit tests of `cpu::md::QEq` (cpu/dynamics/qeq.h): constructor,
+///        setter and `build()` checks, the accessors other code reads,
+///        and the charges and energy of one `launch()` against the two-atom
+///        closed form.
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/qeq.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
+#include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Two-atom diatomic along z at separation r, types 1 and 2, in a large box.
-cpu::Frame diatomic(double r) {
+cpu::Frame diatomic(double r)
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 20.0;
         f.span(kAtom_y)[i] = 20.0;
         f.span(kAtom_z)[i] = 20.0 + r * i;
@@ -31,7 +40,8 @@ cpu::Frame diatomic(double r) {
     return f;
 }
 
-void run_once(cpu::md::QEq& qeq, cpu::Frame& f) {
+void run_once(cpu::md::QEq& qeq, cpu::Frame& f)
+{
     cpu::Context ctx;
     qeq.build({ctx, f});
     qeq.launch({ctx, f, /*stage=*/0, /*step=*/0});
@@ -39,86 +49,326 @@ void run_once(cpu::md::QEq& qeq, cpu::Frame& f) {
 
 } // namespace
 
-TEST(QEq, TwoAtomClosedForm) {
+TEST(QEq, ConstructorRejectsInvalidCutoff)
+{
+    EXPECT_THROW(cpu::md::QEq(-1.0), std::invalid_argument);
+    EXPECT_THROW(cpu::md::QEq{std::numeric_limits<double>::infinity()}, std::invalid_argument);
+}
+
+TEST(QEq, SetTypeRejectsInvalidParameters)
+{
+    cpu::md::QEq qeq(10.0);
+    EXPECT_THROW(qeq.set_type(1, 4.0, 0.0), std::invalid_argument);
+    EXPECT_THROW(qeq.set_type(1, std::numeric_limits<double>::quiet_NaN(), 1.), std::invalid_argument);
+    EXPECT_THROW(qeq.set_type(1, 4., std::numeric_limits<double>::infinity()), std::invalid_argument);
+}
+
+TEST(QEq, NameIsQeq)
+{
+    cpu::md::QEq qeq(10.0);
+    EXPECT_EQ(qeq.name(), "qeq");
+}
+
+TEST(QEq, UpdatesOwnedChargesIsDeclared)
+{
+    cpu::md::QEq qeq(10.0);
+    EXPECT_TRUE(qeq.updates_owned_charges());
+}
+
+TEST(QEq, DefaultBindingsIsPreForceAtMinusFifty)
+{
+    cpu::md::QEq qeq(10.0);
+    auto b = qeq.default_bindings();
+    ASSERT_EQ(b.size(), 1u);
+    EXPECT_EQ(b[0].phase, ATV::slot_of(ATV::md::Phase::pre_force));
+    EXPECT_EQ(b[0].order, -50);
+}
+
+TEST(QEq, BuildRejectsUnregisteredAtomType)
+{
+    auto f = diatomic(1.5);
+    cpu::Context ctx;
+    cpu::md::QEq qeq(10.0);
+    qeq.set_type(1, 4.0, 12.0); // type 2 present in frame, not registered
+    EXPECT_THROW(qeq.build({ctx, f}), std::runtime_error);
+    cpu::md::QEq empty(10.0); // no set_type at all
+    EXPECT_THROW(empty.build({ctx, f}), std::runtime_error);
+}
+
+TEST(QEq, LaunchMatchesTwoAtomClosedFormCharges)
+{
     // Minimize χ₁q + χ₂(−q) + ½(η₁+η₂)q² − (1/r)q² with q₁=q, q₂=−q:
     //   q = (χ₂−χ₁)/(η₁+η₂−2/r)  — bare-1/r LAMMPS qeq/point kernel.
-    const double chi1 = 4.0, eta1 = 12.0, chi2 = 7.0, eta2 = 14.0, r = 1.5;
+    const double chi1 = 4.0;
+    const double eta1 = 12.0;
+    const double chi2 = 7.0;
+    const double eta2 = 14.0;
+    const double r = 1.5;
     auto f = diatomic(r);
     cpu::md::QEq qeq(10.0);
-    qeq.set_type(1, chi1, eta1).set_type(2, chi2, eta2);
+    qeq.set_type(1, chi1, eta1);
+    qeq.set_type(2, chi2, eta2);
     run_once(qeq, f);
     const double q_expect = (chi2 - chi1) / (eta1 + eta2 - 2.0 / r);
     EXPECT_NEAR(qeq.charges()[0], q_expect, 1e-12);
     EXPECT_NEAR(qeq.charges()[1], -q_expect, 1e-12);
 }
 
-TEST(QEq, ChargesWrittenToFrame) {
+TEST(QEq, LaunchWritesChargesToFrame)
+{
     auto f = diatomic(1.5);
     cpu::md::QEq qeq(10.0);
-    qeq.set_type(1, 4.0, 12.0).set_type(2, 7.0, 14.0);
+    qeq.set_type(1, 4.0, 12.0);
+    qeq.set_type(2, 7.0, 14.0);
     run_once(qeq, f);
-    EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[0]),
-                     qeq.charges()[0]);
-    EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[1]),
-                     qeq.charges()[1]);
+    EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[0]), qeq.charges()[0]);
+    EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[1]), qeq.charges()[1]);
 }
 
-TEST(QEq, NetChargeConservedNonzeroQtot) {
+TEST(QEq, LaunchHoldsPrescribedNetCharge)
+{
     auto f = diatomic(1.5);
     cpu::md::QEq qeq(10.0);
-    qeq.set_type(1, 4.0, 12.0).set_type(2, 7.0, 14.0);
-    qeq.qtot = -1.0;
+    qeq.set_type(1, 4.0, 12.0);
+    qeq.set_type(2, 7.0, 14.0);
+    qeq.set_total_charge(-1.0);
     run_once(qeq, f);
     EXPECT_NEAR(qeq.net_charge(), -1.0, 1e-12);
 }
 
-TEST(QEq, BeyondCutoffDecouples) {
+TEST(QEq, LaunchDecouplesAtomsBeyondCutoff)
+{
     // r > cutoff ⇒ J = 0 ⇒ q_i = (λ − χ_i)/η_i with Σq = 0:
     //   q₁ = (χ₂−χ₁)/(η₁+η₂) on atom 1.
-    const double chi1 = 4.0, eta1 = 12.0, chi2 = 7.0, eta2 = 14.0;
+    const double chi1 = 4.0;
+    const double eta1 = 12.0;
+    const double chi2 = 7.0;
+    const double eta2 = 14.0;
     auto f = diatomic(8.0);
     cpu::md::QEq qeq(5.0);
-    qeq.set_type(1, chi1, eta1).set_type(2, chi2, eta2);
+    qeq.set_type(1, chi1, eta1);
+    qeq.set_type(2, chi2, eta2);
     run_once(qeq, f);
     const double q_expect = (chi2 - chi1) / (eta1 + eta2);
     EXPECT_NEAR(qeq.charges()[0], q_expect, 1e-12);
 }
 
-TEST(QEq, EnergyClosedForm) {
-    const double chi1 = 4.0, eta1 = 12.0, chi2 = 7.0, eta2 = 14.0, r = 1.5;
+TEST(QEq, QeqEnergyMatchesTwoAtomClosedForm)
+{
+    const double chi1 = 4.0;
+    const double eta1 = 12.0;
+    const double chi2 = 7.0;
+    const double eta2 = 14.0;
+    const double r = 1.5;
     auto f = diatomic(r);
     cpu::md::QEq qeq(10.0);
-    qeq.set_type(1, chi1, eta1).set_type(2, chi2, eta2);
+    qeq.set_type(1, chi1, eta1);
+    qeq.set_type(2, chi2, eta2);
     run_once(qeq, f);
     const double q = (chi2 - chi1) / (eta1 + eta2 - 2.0 / r);
-    const double e_expect =
-        chi1 * q - chi2 * q + 0.5 * (eta1 + eta2) * q * q - q * q / r;
+    const double e_expect = chi1 * q - chi2 * q + 0.5 * (eta1 + eta2) * q * q - q * q / r;
     EXPECT_NEAR(qeq.qeq_energy(), e_expect, 1e-12);
 }
 
-TEST(QEq, ThrowsOnMissingTypeParams) {
-    auto f = diatomic(1.5);
-    cpu::md::QEq qeq(10.0);
-    qeq.set_type(1, 4.0, 12.0); // type 2 present in frame, not registered
-    cpu::Context ctx;
-    EXPECT_THROW(qeq.build({ctx, f}), std::runtime_error);
+TEST(QEq, LaunchChargesAgreeAcrossUnitStyles)
+{
+    auto native = diatomic(1.5);
+    units::annotate(native, "electronic");
+    const auto e = units::PhysicalUnits::from_style("electronic");
+    const double expected = (7. - 4.) / (120. + 140. - 2. * units::coulomb / 1.5);
+    for (const auto* style : {"metal", "real", "si", "cgs", "electron", "micro", "nano"})
+    {
+        SCOPED_TRACE(style);
+        const auto run = units::PhysicalUnits::from_style(style);
+        auto work = units::convert(native, style);
+        cpu::Context context;
+        context.units = units::from_style(style);
+        const units::Conversion length(e.length(), run.length());
+        const units::Conversion chi(e.energy() / e.charge(), run.energy() / run.charge());
+        const units::Conversion hardness(e.energy() / (e.charge() * e.charge()),
+                                         run.energy() / (run.charge() * run.charge()));
+        cpu::md::QEq qeq(length(10.));
+        qeq.set_type(1, chi(4.), hardness(120.));
+        qeq.set_type(2, chi(7.), hardness(140.));
+        qeq.build({context, work});
+        qeq.launch({context, work, 0, 0});
+        const auto result = units::convert(work, "electronic");
+        EXPECT_NEAR(result.span(kAtom_charge)[0], expected, 1.e-13);
+        EXPECT_NEAR(result.span(kAtom_charge)[1], -expected, 1.e-13);
+    }
 }
 
-TEST(QEq, ThrowsOnBadConstruction) {
-    EXPECT_THROW(cpu::md::QEq(-1.0), std::invalid_argument);
-    cpu::md::QEq qeq(10.0);
-    EXPECT_THROW(qeq.set_type(1, 4.0, 0.0), std::invalid_argument);
+TEST(QEq, LaunchTracksChargedMetalDimerAcrossCutoff)
+{
+    auto f = diatomic(2.);
     cpu::Context ctx;
-    auto f = diatomic(1.5);
-    cpu::md::QEq empty(10.0); // no set_type at all
-    EXPECT_THROW(empty.build({ctx, f}), std::runtime_error);
+    ctx.units = units::from_style("metal");
+    const double k = ctx.units.coulomb_constant();
+    cpu::md::QEq qeq(2.);
+    qeq.set_type(1, 4 * k, 12 * k);
+    qeq.set_type(2, 7 * k, 14 * k);
+    qeq.set_total_charge(0.25);
+    qeq.build({ctx, f});
+    for (double r : {2., 3., 1.5})
+    {
+        f.span(kAtom_z)[1] = 20 + r;
+        qeq.launch({ctx, f, 0, 0});
+        const double j = r <= 2 ? k / r : 0;
+        const double a = (3 * k + (14 * k - j) * qeq.qtot()) / (26 * k - 2 * j);
+        const double b = qeq.qtot() - a;
+        EXPECT_NEAR(f.span(kAtom_charge)[0], a, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_charge)[1], b, 1e-12);
+        EXPECT_NEAR(qeq.qeq_energy(), k * (4 * a + 7 * b + 6 * a * a + 7 * b * b) + j * a * b, 1e-12);
+    }
 }
 
-TEST(QEq, DefaultBindingPreForce) {
-    cpu::md::QEq qeq(10.0);
-    EXPECT_EQ(qeq.name(), "qeq");
-    auto b = qeq.default_bindings();
-    ASSERT_EQ(b.size(), 1u);
-    EXPECT_EQ(b[0].phase, ATV::slot_of(ATV::md::Phase::pre_force));
-    EXPECT_EQ(b[0].order, -50);
+TEST(QEq, LaunchRejectsInvalidGeometryAndIndefiniteHardness)
+{
+    auto f = diatomic(0.);
+    cpu::md::QEq qeq(2.);
+    qeq.set_type(1, 4., 1.);
+    qeq.set_type(2, 7., 1.);
+    cpu::Context ctx;
+    qeq.build({ctx, f});
+    for (double z : {20., 20.5, std::numeric_limits<double>::quiet_NaN()})
+    {
+        f.span(kAtom_z)[1] = z;
+        EXPECT_THROW(qeq.launch({ctx, f, 0, 0}), std::runtime_error);
+    }
+}
+
+TEST(QEq, SetTotalChargeRejectsNonfiniteTarget)
+{
+    cpu::md::QEq qeq(2., 0.5);
+    EXPECT_THROW(qeq.set_total_charge(std::numeric_limits<double>::infinity()), std::invalid_argument);
+    EXPECT_THROW(cpu::md::QEq(2., std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+    EXPECT_EQ(qeq.qtot(), 0.5);
+}
+
+TEST(QEq, LaunchRefreshesHalfListWeightsAcrossPeriodicAndOpenCutoffs)
+{
+    for (bool periodic : {false, true})
+    {
+        auto f = diatomic(2);
+        if (periodic)
+        {
+            f.grow(3);
+            f.set_nghost(1);
+            f.copy_row(2, 1);
+            f.rebuild_tag_index(0, 2);
+            f.span(kAtom_z)[0] = 39;
+        }
+        else
+        {
+            f.box = cpu::Box{};
+        }
+        cpu::md::PairList list;
+        list.cutoff = 2;
+        list.inum = 2;
+        list.ilist = {0, 1};
+        list.numneigh = {1, 0};
+        list.firstneigh = {0, 1};
+        list.neighbors = {periodic ? 2 : 1};
+        list.total_pairs = 1;
+        cpu::Context ctx;
+        ctx.md.pair_list = &list;
+        cpu::md::QEq sparse(2);
+        cpu::md::QEq dense(2);
+        for (auto* solver : {&sparse, &dense})
+        {
+            solver->set_total_charge(.25);
+            solver->set_type(1, 3, 12);
+            solver->set_type(2, 6, 14);
+        }
+        sparse.build({ctx, f});
+        for (double distance : {1.9, 2., 2.1})
+        {
+            f.span(kAtom_z)[1] = periodic ? distance - 1 : 20 + distance;
+            if (periodic)
+                f.span(kAtom_z)[2] = 39 + distance;
+            run_once(dense, f);
+            sparse.launch({ctx, f, 0, 0});
+            for (int i = 0; i < 2; ++i)
+                EXPECT_NEAR(sparse.charges()[i], dense.charges()[i], 1e-12);
+            EXPECT_NEAR(sparse.qeq_energy(), dense.qeq_energy(), 1e-12);
+        }
+    }
+}
+
+TEST(QEq, RunRecomputesChargedObjectiveAcrossCutoff)
+{
+    auto frame = diatomic(2.);
+    cpu::md::QEq model(2., 0.25);
+    model.set_type(1, 4., 12.);
+    model.set_type(2, 7., 14.);
+    model.run(frame, "lj");
+    EXPECT_NEAR(frame.span(kAtom_charge)[0], 0.255, 1.e-12);
+    EXPECT_NEAR(model.charges()[1], -0.005, 1.e-12);
+    EXPECT_NEAR(model.qeq_energy(), 4399. / 3200., 1.e-12);
+    frame.span(kAtom_z)[1] += 1.;
+    model.run(frame, "lj");
+    EXPECT_NEAR(model.net_charge(), 0.25, 1.e-12);
+    EXPECT_NEAR(model.charges()[1], 0., 1.e-12);
+    EXPECT_NEAR(model.qeq_energy(), 11. / 8., 1.e-12);
+}
+
+TEST(QEq, RunRejectsInvalidInputs)
+{
+    auto frame = diatomic(2.);
+    cpu::md::QEq model(2., 0.25);
+    model.set_type(1, 4., 12.);
+    EXPECT_THROW(model.run(frame, "lj"), std::runtime_error);
+    model.set_type(2, 7., 14.);
+    frame.span(kAtom_z)[1] = frame.span(kAtom_z)[0];
+    EXPECT_THROW(model.run(frame, "lj"), std::runtime_error);
+    cpu::Frame empty(0);
+    EXPECT_THROW(model.run(empty, "lj"), std::invalid_argument);
+}
+
+TEST(QEq, RunCountsBothCutoffNeighborsOnPeriodicChain)
+{
+    constexpr int n = 32;
+    cpu::Frame frame(n);
+    frame.box = cpu::Box::orthorhombic(n, 2., 2.);
+    for (int i = 0; i < n; ++i)
+    {
+        frame.span(kAtom_type)[i] = 1 + i % 2;
+        frame.span(kAtom_x)[i] = i - 5;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0.;
+    }
+    cpu::md::QEq model(1.);
+    model.set_type(1, 4., 12.);
+    model.set_type(2, 7., 14.);
+    model.run(frame, "lj");
+    // Each site couples to two neighbors of opposite charge at unit distance.
+    const double q = (7. - 4.) / (12. + 14. - 4.);
+    for (int i = 0; i < n; ++i)
+        EXPECT_NEAR(model.charges()[i], i % 2 ? -q : q, 1e-12);
+    EXPECT_NEAR(model.qeq_energy(), -3. * n * q / 4., 1e-12);
+
+    // A uniform RHS alone cannot reveal the unstable alternating mode.
+    model.set_type(1, 4., 1.);
+    model.set_type(2, 4., 1.);
+    EXPECT_THROW(model.run(frame, "lj"), std::runtime_error);
+}
+
+TEST(QEq, PcgIterationsCountsActiveRightHandSidesAndResetsForDirectSolve)
+{
+    cpu::Frame chain(32);
+    chain.box = cpu::Box::orthorhombic(32., 2., 2.);
+    for (int i = 0; i < chain.nlocal(); ++i)
+    {
+        chain.span(kAtom_type)[i] = 1;
+        chain.span(kAtom_x)[i] = i;
+        chain.span(kAtom_y)[i] = chain.span(kAtom_z)[i] = 0.;
+    }
+    cpu::md::QEq model(1.);
+    model.set_type(1, 0., 12.);
+    model.set_type(2, 3., 14.);
+    model.run(chain, "lj");
+    // Zero first RHS, constant second RHS is an eigenvector.
+    EXPECT_EQ(model.pcg_iterations(), (std::array<int, 2>{0, 1}));
+    auto pair = diatomic(2.);
+    model.run(pair, "lj");
+    EXPECT_EQ(model.pcg_iterations(), (std::array<int, 2>{0, 0}));
 }

@@ -1,13 +1,11 @@
 # Unrestricted Hartree–Fock (UHF)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Unrestricted Hartree–Fock lets the α and β spin orbitals relax independently,
 so open-shell, ionized and non-Aufbau (excited) determinants are described by
 one spin-unrestricted Slater determinant. The public entry point is the
 concrete method `cpu::scf::UHF{basis, n_alpha, n_beta}` (members `tol`,
 `max_iter`, optional `MomStyle mom`); single-point energies run through
-`run(frame)`, and the ΔSCF excited-state product path is
+`calc_energy(frame)`, and the ΔSCF excited-state product path is
 `UHF::delta_scf(frame, from, to, MomStyle)`.
 
 The case also carries sections without a tutorial page — `h2_uhf_sto3g`
@@ -16,7 +14,7 @@ CUDA), `uhf-hessian-o2` (O₂ analytic nuclear Hessian) and `n2_ionization`
 (N₂ RHF/6-31G* Koopmans vs ΔSCF ionization energies); their oracle records
 live in the case `REFERENCE.md`. The page below documents the ΔSCF section.
 
-Case: `ctest -R '^scf/uhf$'` — sources and oracle record in [`regressions/scf/uhf/`](../../../regressions/scf/uhf/). One section of the case per `##` heading below: `atv_regressions --case scf/uhf --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/uhf/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uhf).
 
 ## Common setup and oracle
 
@@ -88,14 +86,14 @@ sides of the gate.
 
 ### Implementation
 
-Constructor arguments: `basis`, `n_alpha` / `n_beta`; members: `tol`,
-`max_iter`, optional `MomStyle mom` / `set_mom_reference` for manual MOM runs.
+Constructor arguments: `basis`, `n_alpha` / `n_beta`; settings: `set_convergence`,
+`set_max_iter`, and `set_mom(style, reference)` for manual MOM runs.
 
 ```cpp
 // N₂, r=1.0977 Å, Z=7; box cubic 20 Å
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/7, /*n_beta=*/7};
-uhf.tol = 1e-12;
-uhf.max_iter = 200;
+uhf.set_convergence(1e-12);
+uhf.set_max_iter(200);
 
 cpu::scf::DeltaScfResult r =
     uhf.delta_scf(frame, /*from=*/6, /*to=*/7, cpu::scf::MomStyle::IMOM);
@@ -104,7 +102,7 @@ cpu::scf::DeltaScfResult r =
 ```
 
 `delta_scf` sequence (closed shell): RHF warm-start → ground UHF → α
-`with_occupation(from,to)` → `set_mom_reference` + re-`run` under
+`with_occupation(from,to)` → `set_mom` + another solve under
 `MomStyle::IMOM` or `MOM`. Open-shell callers may pass a ground-state
 `SCFInitialGuess*`; closed-shell without a guess always RHF-seeds.
 
@@ -162,9 +160,57 @@ OMP_NUM_THREADS=1 python <pyscf fair-bench> \
 | ---- | -------------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
 | N₂ UHF/STO-3G ΔSCF IMOM (`delta_scf`) | **0.0283** | **0.2217** | **7.83** | ✓ | ATV path = RHF warm-start + ground UHF + IMOM UHF (**three** SCF loops); PySCF twin = RHF + `mom_occ_` UHF; micro-system walls are noisy |
 
+### Excited-state Löwdin populations in Python
+
+To see where the promoted electron changes the spin distribution, request
+ordinary Löwdin populations on the converged determinant. This example
+promotes the fourth occupied alpha orbital of water into its first virtual
+orbital. Indices start at zero.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([16.0, 1.0, 1.0]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+uhf = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
+uhf.set_convergence(uhf.tol, residual=1e-9)
+uhf.set_lowdin()
+root = uhf.delta_scf(frame, 3, 5, style="imom")
+print(root.delta_e_ev, root.lowdin_charge, root.lowdin_spin)
+```
+
+The call to `set_lowdin()` enables populations for subsequent
+`delta_scf` calls. Use `uhf.set_lowdin(False)` to turn them off again. Pass `lowdin=True` or `lowdin=False` to
+`delta_scf` to override the setting for one call. Both population fields
+are `None` when disabled, which is the default.
+
+Each call starts a fresh ground-state calculation, so you can repeat an
+open-shell promotion on the same instance. For atoms with an effective
+core potential, the charge uses the nuclear charge minus the number of
+replaced core electrons. For example, neutral Rb with def2-ECP has nine
+explicit electrons and a net charge of zero.
+
+Oxygen carries about +0.01227 e and an alpha minus beta population of
+−0.57439 electrons. The two hydrogens balance both totals. Tighten
+the `residual` of `set_convergence` when resolving small population changes. On this root
+the default orbital tolerance at `tol=1e-12` leaves about 3 × 10⁻⁷
+electrons of uncertainty in the oxygen spin compared with the PySCF pin.
+Use `style="mom"` to update the occupied reference each cycle.
+
 ### Limitations
 
-- **Scope:** UHF ΔSCF / MOM / IMOM energy differences only. No ΔSCF forces,
+- **Scope:** UHF ΔSCF / MOM / IMOM energies and Löwdin populations. No ΔSCF forces,
   NAC, state-averaged SCF, or multi-root automatic search.
 - **Spin purity:** a closed-shell α single excitation yields a spin-contaminated
   Ms=0 determinant; not a pure singlet without spin purification / ROKS /

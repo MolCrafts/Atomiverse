@@ -1,16 +1,37 @@
 """Real-space force-field evaluators (mirrors ``cpu/potentials/``).
 
-LAMMPS-style split: ``pair`` / ``bond`` / ``angle`` / ``dihedral`` /
+Split by kind: ``pair`` / ``bond`` / ``angle`` / ``dihedral`` /
 ``improper`` submodules, prefix-stripped class names
 (``potentials.pair.LJCut`` is the C++ ``cpu::PairLJCut``). The top-level
-convenience names keep the LAMMPS compound spelling
-(``atomiverse.PairLJCut``) and are the same classes.
+convenience names keep the compound spelling
+(``atomiverse.potentials.pair.LJCut``) and are the same classes.
+
+Parameters use the run's units (kcal/mol under ``real``, eV under
+``metal``, and Å for length in both). The ACE coefficient ``gamma`` of
+``GbObc1`` and ``GbObc2`` always uses kJ/mol/nm².
 """
 
-from atomiverse._binding import require_domain
+from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "potentials")
 
 from atomiverse.potentials import angle, bond, dihedral, improper, pair
 
-__all__ = ["pair", "bond", "angle", "dihedral", "improper"]
+GbObc1 = _cpp.GbObc1
+GbObc2 = _cpp.GbObc2
+PbSphere = _cpp.PbSphere
+StillingerWeber = _cpp.StillingerWeber
+Tersoff = _cpp.Tersoff
+
+__all__ = [
+    "GbObc1",
+    "GbObc2",
+    "PbSphere",
+    "StillingerWeber",
+    "Tersoff",
+    "angle",
+    "bond",
+    "dihedral",
+    "improper",
+    "pair",
+]

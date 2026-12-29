@@ -21,12 +21,12 @@
 /// one-time stderr warning for diagnosability.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace task {
+namespace ATV::cpu::task
+{
 
 /// @brief Probe for launcher hosting; constructed at the dispatch seam.
-class LauncherGate {
+class LauncherGate
+{
   public:
     /// @brief Read the marker + MPI state; never throws.
     LauncherGate() noexcept;
@@ -34,12 +34,10 @@ class LauncherGate {
     /// @brief Whether task dispatch through the launcher protocol applies.
     /// @return True only when this process IS the marker's writer AND a
     ///         multi-rank MPI world is up.
-    bool active() const noexcept { return active_; }
+    [[nodiscard]] bool active() const noexcept { return active_; }
 
   private:
     bool active_ = false;
 };
 
-} // namespace task
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::task

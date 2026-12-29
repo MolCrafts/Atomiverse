@@ -1,0 +1,4 @@
+---
+# nb::class_<T>(m, "T") is a registration: the temporary writes the type into the module, nobody keeps it.
+InheritParentConfig: true
+Checks: '-bugprone-unused-raii'

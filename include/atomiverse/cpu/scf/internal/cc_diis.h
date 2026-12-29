@@ -23,10 +23,8 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Pulay DIIS accelerator over flattened CC amplitude vectors.
 ///
@@ -39,15 +37,16 @@ namespace internal {
 /// \f$T = \sum_i c_i\,T_i\f$. Beyond `max_vectors` the oldest pair is dropped;
 /// a near-singular \f$B\f$ (near-parallel error vectors) is handled by dropping
 /// the oldest history vector until the solve returns a finite extrapolant.
-class CcAmplitudeDiis {
+class CcAmplitudeDiis
+{
   public:
     /// @brief Construct with a bounded history depth.
     /// @param max_vectors Maximum number of stored `(amp, err)` pairs
     ///        (dimensionless; oldest dropped beyond it).
-    explicit CcAmplitudeDiis(int max_vectors = 8) : max_vectors_(max_vectors) {
+    explicit CcAmplitudeDiis(int max_vectors = 8) : max_vectors_(max_vectors)
+    {
         if (max_vectors < 1)
-            throw std::invalid_argument(
-                "CcAmplitudeDiis: history depth must be positive");
+            throw std::invalid_argument("CcAmplitudeDiis: history depth must be positive");
     }
 
     /// @brief Store a new `(amp, err)` pair and return the extrapolated amp.
@@ -61,15 +60,15 @@ class CcAmplitudeDiis {
     ///        DIIS error vector (dimensionless).
     /// @return The extrapolated flattened amplitude vector (same length as
     ///         `amp`), always finite.
-    std::vector<double> step(const std::vector<double>& amp,
-                             const std::vector<double>& err);
+    std::vector<double> step(const std::vector<double>& amp, const std::vector<double>& err);
 
     /// @brief Number of stored `(amp, err)` pairs.
     /// @return History length (dimensionless).
-    int size() const { return static_cast<int>(amp_hist_.size()); }
+    [[nodiscard]] int size() const { return static_cast<int>(amp_hist_.size()); }
 
     /// @brief Clear all stored history.
-    void reset() {
+    void reset()
+    {
         amp_hist_.clear();
         err_hist_.clear();
     }
@@ -80,7 +79,4 @@ class CcAmplitudeDiis {
     std::deque<std::vector<double>> err_hist_;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

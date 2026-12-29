@@ -29,33 +29,34 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV::cuda::md
+{
 
 /// @brief Velocity-Verlet integrator. Auto-binds to initial_integrate and final_integrate.
 ///
 /// Dispatches to the appropriate kernel based on `ctx.stage`:
 /// - `Phase::initial_integrate`: updates velocities (half-step) and positions.
 /// - `Phase::final_integrate`: updates velocities (half-step).
-class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider {
+class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider
+{
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
-    const cuda::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @return The constructor `dt` [fs].
-    double timestep() const override { return dt_; }
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] double timestep() const override { return dt_; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Construct with a time step.
     /// @param dt Time step [fs].
     explicit VelocityVerlet(double dt) : dt_(dt) {}
 
     /// @brief Component name.
     /// @return "velocity_verlet".
-    std::string name() const override { return "velocity_verlet"; }
-    bool graph_capturable() const override { return true; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::string name() const override { return "velocity_verlet"; }
+    /// @brief rRESPA hooks: every level kicks with its own step, the innermost
+    ///        level also drifts.
+    [[nodiscard]] bool supports_respa() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Structural role — the time-step integrator.
     ///
@@ -67,10 +68,15 @@ class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider {
 
     /// @brief Default bindings: initial_integrate (order 0) and final_integrate (order 0).
     /// @return Two DefaultBinding entries.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
     }
+
+    /// @brief Refuse atoms without a usable mass before the upload.
+    /// @throws std::invalid_argument naming the first offending atom.
+    void check_frame(const cpu::Frame& frame, int massless_sites) const override;
 
     /// @brief Per-step kernel launch (dispatches by phase).
     /// @param ctx Launch context with phase and step information.
@@ -80,6 +86,4 @@ class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider {
     double dt_; ///< Time step [fs].
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

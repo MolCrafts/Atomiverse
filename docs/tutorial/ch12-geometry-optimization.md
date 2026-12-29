@@ -90,11 +90,89 @@ running the wrong method for the chemistry (e.g. RHF on a singlet
 biradical, or a small basis on an anion). The
 [SCF tutorials](ch02-rhf.md) cover these cases.
 
-If forces, energy, and SCF are all healthy but the geometry will not
-move, you may be at a saddle point. None of the shipped optimizers
-follow modes; they all minimize. Use a transition-state search package
-or perturb the starting geometry along a guessed mode and minimize from
-there.
+## Find a first-order saddle
+
+A small force alone cannot distinguish a minimum from a transition state.
+`EigenvectorFollowing` climbs one curvature mode and minimizes along the
+others. In this double well the saddle is at the origin, between the minima
+at x = ±1 Å. At the starting point the x curvature is the largest, so select
+ordinal 2 in ascending order. The search follows the mode by overlap as its
+curvature changes sign.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import EigenvectorFollowing
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, value in zip("xyz", (0.8, 0.2, -0.1)):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+
+def double_well(image):
+    a = image["atoms"]
+    x, y, z = (a[key][0] for key in "xyz")
+    image.meta["energy"] = float((x * x - 1) ** 2 + y * y + 1.5 * z * z)
+    a["fx"][0] = 4 * x * (1 - x * x)
+    a["fy"][0] = -2 * y
+    a["fz"][0] = -3 * z
+
+
+search = EigenvectorFollowing(initial_mode=2)
+search.set_evaluator(double_well)
+steps = search.run(frame, 80)
+assert search.converged
+print(steps, frame.meta["energy"], search.spectrum)  # 1 eV, curvatures -4, 2, 3
+```
+
+To use the same search through `Minimize`, replace the standalone
+`steps = search.run(...)` and the lines after it with the following.
+
+```python
+from atomiverse.minimizer import Minimize
+from atomiverse.path import SaddleConverged
+
+opt = Minimize(units="metal").set_optimizer(search)
+opt.add_criterion(SaddleConverged(search))
+result = opt.run(frame, 80)
+assert result.converged and result.stop_reason == "index_one_saddle"
+print(result.iterations, frame.meta["energy"], search.spectrum)
+```
+
+Use the same search instance for both registrations. The criterion checks
+its gradient and curvature tolerances even at zero moves. Match the Frame
+units and run locally with the evaluators of the search alone. Additional
+Minimize evaluators, phase registrations and criteria are unsupported.
+
+The function receives a new private copy of the Frame on every call. Write
+the energy and all three physical force columns in its units. The forces are
+NaN before each call, and an energy or force that stays unset raises an error,
+as do moved or reordered atoms. `meta["stress"]` is optional. In place of a
+function, `set_evaluator` takes a force-field term or a method such as `AM1`,
+with `set_neighbor` for the pair terms.
+The last accepted point retains the physical forces, including reactions.
+Set `atoms.fixed` to 1 for a whole anchor. For individual axes add a
+`fixed_axes` block with int32 columns `tag`, `fixed_x`, `fixed_y` and
+`fixed_z`. Use unique atom tags and 0 or 1 per flag. Both masks apply.
+The mode lists only free axes in atom order, then x, y, z.
+
+Use a smooth potential, a fixed cell and one rank. With d free axes, the
+dense Hessian requires 4d probe calls per geometry, quadratic storage and
+cubic diagonalization time. Choose `displacement` above evaluator noise.
+The search uses the stored probe distances. Increase the displacement if
+rounding collapses a probe onto the center or makes the two scales coincide.
+The default initial mode is the lowest. The free gradient norm must be at
+most `gradient_tol` (default 1e−8 in force units). Exactly one curvature
+must fall below `-curvature_tol` (default threshold magnitude 1e−8 in
+force per length), and the tracked mode must lie below that threshold.
+
+`run` returns accepted moves. Use a zero budget to check the input point.
+If `converged` is false, inspect `gradient_norm`, `spectrum`, `curvature`
+and `rejections`. A wrong-index stationary point, exhausted budget or
+stalled trust region can all stop the search.
 
 ## Practice plan
 
@@ -170,7 +248,8 @@ encoding:
 ## Optimization criteria
 
 `cpu::minimizer::Minimize`
-([`cpu/minimize/minimize.hcpu::Driver<minimizer::Phase>`.
+([`cpu/minimize/minimize.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/minimize/minimize.h))
+is a **preset** over the CPU loop node, `cpu::Driver<minimizer::Phase>`.
 "Preset" means: it is an ordinary driver whose constructor pre-attaches
 the pieces a geometry optimization wants — the zeroing components, and a
 termination policy. It owns the loop:
@@ -202,13 +281,12 @@ the last iteration, |ΔE| — and publishes those numbers into the loop's
 `ConvergenceMetrics`. The criterion reads them and returns a verdict. That split
 is why you ask the *driver*, never the optimizer, whether the run
 succeeded: `opt.converged()` and `opt.stop_reason()`.
-(`LBFGS::converged()` used to exist; it is gone.)
 
 Build-time validation at `Minimize::build()` checks that:
 
-1. At least one component has `role() == ComponentRole::Optimizer`.
-2. At least one component has `role() == ComponentRole::Evaluator` and
-   advertises `Capability::Energy` *or* `Capability::Force`.
+1. At least one component is an `Optimizer`.
+2. At least one component returns true from `provides_energy()` *or*
+   `provides_force()`.
 
 If either is missing, `build()` throws with an explanatory message.
 Unlike MD, the optimizer side has only one composition rule — pick
@@ -304,15 +382,39 @@ line search, not into it. The three modes:
 | `Fixed` | Legacy step `x -= min(alpha0, cap)·(-p)`. No trial evaluation at all. |
 
 In `StrongWolfe` and `Armijo`, trial geometries $x_k + \alpha p$ are evaluated
-by replaying the force phase through `Context::reeval_forces`, and $\alpha$ is
+by replaying the force phase through `Context::opt.reeval_forces`, and $\alpha$ is
 a dimensionless multiplier on the quasi-Newton direction $p = -Hg$ (initial
 trial 1.0). `alpha0` is only consulted in `Fixed` mode.
+
+**Starting at a minimum.** When opposing forces cancel to roundoff and
+the predicted energy drop is below floating-point resolution, L-BFGS can
+leave the starting coordinates unchanged for up to two iterations. The
+first measurement has no energy difference yet. The second lets
+`ForceConverged` check the measured energy change, displacement and forces
+against your tolerances. Allow at least two iterations for this check.
+If the criterion asks to continue, a nonzero descent direction goes through
+the usual line search. On CPU an exhausted strong Wolfe search after retry stops with
+`converged=False` and `stop_reason="lbfgs_line_search_failed"`. On CUDA it
+raises. A mixed or single build computes forces in FP32, so its force
+tolerance must stay above about \(10^{-7}\) of the force terms that cancel.
+
+A bonded pair at its exact minimum is an example. It
+pairs `LBFGS(memory=5, alpha0=1.0, max_ls=40)` with `NeighborList`,
+`PairLJCut`, `BondHarmonic` and `ForceConverged`. It also changes the
+spring constant to check that a real residual moves the atoms.
+
+Python `Minimize(device="cuda")` enables Armijo backtracking for `LBFGS`.
+The first trial uses `alpha0` with the 0.1 Å component cap. Each rejection
+halves the step. Exhausting `max_ls` or reaching the step floor without
+acceptance restores the origin and raises `RuntimeError`. Electronic
+evaluators require `SteepestDescent`. In C++, call `set_line_search()` on
+the CUDA optimizer before installation to opt into this policy.
 
 The first argument is the **mode**, not a tolerance:
 
 ```cpp
 cpu::minimizer::LBFGS step{/*memory=*/5, /*alpha0=*/0.01, /*max_ls=*/10};
-step.line_search(cpu::minimizer::LineSearchMode::Armijo,
+step.set_line_search(cpu::minimizer::LineSearchMode::Armijo,
                  /*c1=*/1e-4,        // sufficient-decrease constant, in (0,1)
                  /*c2=*/0.9,         // Wolfe curvature constant, c1 < c2 < 1
                  /*max_step=*/0.2,   // max trial displacement [Å]; caps alpha
@@ -320,12 +422,10 @@ step.line_search(cpu::minimizer::LineSearchMode::Armijo,
 opt.set_optimizer(std::move(step));
 ```
 
-Two API details that bite: `line_search()` must be called **before**
-`opt.build()`, and it returns `LBFGS&` — an lvalue reference — while `LBFGS`
-itself is move-only (it owns the curvature history). So `auto step = LBFGS{…}
-.line_search(…)` does **not** compile; declare the optimizer, configure it as
-a statement, then `set_optimizer(std::move(step))` (or `set_optimizer_ref(step)`
-to keep it alive and read `step.trace()` afterwards).
+`set_line_search()` acts from the next `opt.build()`. `LBFGS` is move-only (it owns
+the curvature history): declare the optimizer, configure it, then
+`set_optimizer(std::move(step))` (or `set_optimizer_ref(step)` to keep it alive and
+read `step.trace()` afterwards).
 
 Every trial that fails the sufficient-decrease condition
 
@@ -336,6 +436,55 @@ is re-taken from $x_k$ along the same direction. The $(s, y)$ history is
 updated only on accepted trials. `min_alpha` floors the contraction so the
 loop cannot run forever on a pathological evaluation, and `max_ls` caps the
 attempts per step.
+
+## Relax a bond with a fixed anchor
+
+`InternalCoordinates` uses the bonds, angles and proper torsions in the
+Frame to define its search directions. Install the energy terms separately.
+The optimizer uses Cartesian descent for motion outside the span of those
+coordinates. Use one optimizer instance per local, single-rank driver with a
+fixed cell. The MPI launcher cannot serialize this optimizer.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis, values in zip("xyz", ([0.0, 1.2], [0.0, 0.0], [0.0, 0.0])):
+    atoms.insert(axis, np.array(values))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.minimizer.Minimize(units="metal")
+optimizer = atv.minimizer.InternalCoordinates(inverse_curvature=0.8, max_step=0.2)
+driver.set_optimizer(optimizer)
+driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [1.0]))
+driver.add_criterion(atv.minimizer.ForceConverged(1e-8, 1e-8, 1e-8, 1e-8, 1e-12))
+result = driver.run(frame, 100)
+assert result.converged
+np.testing.assert_allclose(frame["atoms"]["x"], [0.0, 1.0], atol=1e-8)
+print(result.iterations, optimizer.inner_iterations)
+```
+
+In metal units the default inverse curvature is 0.01 Å²/eV and the
+default step bound is 0.2 Å. Both must be finite and positive. The read-only
+`inner_iterations` counts LSQR iterations across connected fragments.
+A fragment solved directly by banded Cholesky adds zero to this count,
+so use `result.iterations` to check the number of outer steps.
+The optional scalar int32 `fixed` column holds each marked atom in place.
+Its reaction force remains available even though only mobile forces count
+toward convergence. Remove this minimizer-specific column before passing
+the geometry to `Evaluate`.
 
 ## Conjugate gradients
 
@@ -356,10 +505,8 @@ opt.set_optimizer(cpu::minimizer::CG{/*alpha0=*/0.01});
 ```
 
 The rest of the driver setup is unchanged. The hot-swap is exercised in
-[`tests/cpu/test_minimize_driver_swap_optimizer.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/test_minimize_driver_swap_optimizer.cpp),
-which builds the same molecule twice and checks that both optimizers
-converge under the same criterion — the same `ForceConverged` object, not
-two copies of the same five numbers.
+[`python/tests/test_minimizer.py`](https://github.com/MolCrafts/Atomiverse/blob/master/python/tests/test_minimizer.py),
+which relaxes the same systems with each optimizer under the same criterion.
 
 In practice, L-BFGS converges in fewer iterations than CG on
 well-conditioned problems (rigid molecules near minimum), and the
@@ -475,6 +622,284 @@ writes steps 0, 3, 6 and 7; `OptLog` (every iteration) writes rows 0–7.
 All three are MPI-aware (rank-0-only writes) and respect the same
 build/launch/destroy lifecycle as every other component.
 
+## Basin hopping
+
+A local search stops in one well. To explore other wells, pass a configured
+fixed-cell `Minimize` to `BasinHopping`. This example starts a bonded pair
+near the outer minimum of a double well. The shifted Lennard-Jones attraction
+creates a deeper well at 1 Å. The bonded pair has full Lennard-Jones weight.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+r = 1.98
+atoms = molpy.Block()
+atoms.insert("x", np.array([5.0, 5.0 + r]))
+for name in ("y", "z"):
+    atoms.insert(name, np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("atomic_number", np.full(2, 18, dtype=np.uint32))
+bonds = molpy.Block()
+for name, index in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(name, np.array([index], dtype=np.uint32))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame["atoms"] = atoms
+frame["bonds"] = bonds
+frame.box = molpy.Box.cube(20.0)
+
+local = atv.minimizer.Minimize(units="metal")
+local.set_optimizer(atv.minimizer.LBFGS(memory=5, alpha0=1.0, max_ls=40))
+local.add_criterion(atv.minimizer.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+local.set_neighbor(atv.neighbor.NeighborList(1.5, 0.3))
+local.set_evaluator(atv.potentials.pair.LJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
+local.set_evaluator(atv.potentials.bond.Harmonic([57 / 200], [2.0]))
+search = atv.minimizer.BasinHopping(local, temperature=9252.379273311378, displacement=0.85, seed=3, max_iter=250)
+accepted = search.run(frame, hops=1)
+print(accepted, search.current_energy, search.best_energy)
+```
+
+Register evaluators with `local.set_evaluator` that together supply both
+energy and forces. The search checks for both before the first relaxation.
+Each run starts the seed again and relaxes the input even for zero hops.
+Each proposal moves every mobile coordinate independently by up to 0.85 Å
+in either direction. The local minimizer starts fresh and gets up to 250
+iterations per relaxation. Failure to converge initially raises an error.
+A later unconverged trial counts as a rejection with zero probability.
+Configuration and evaluator errors propagate.
+
+The Metropolis test uses relaxed energies and the local run's temperature
+units (kelvin here). Downhill and equal moves always pass. An uphill move
+passes with probability $\exp(-\Delta E/k_BT)$ and advances the chain
+without replacing its lowest minimum. Read `attempts`, `accepted`,
+`last_probability` and `last_accepted` on the search. The returned Frame
+contents correspond to `best_energy`, even if `current_energy` is higher.
+
+Use one rank. Configure the minimizer before running the search, since a
+completed run freezes its settings. C++ callers must keep the borrowed
+minimizer alive and can supply the native `atoms.fixed` column. Python
+proposals move all atoms. This search uses Cartesian displacements.
+Minima hopping with molecular dynamics escapes is a separate algorithm.
+
+## Minima hopping
+
+For an isolated cluster, leave the Frame without a box. When you attach
+a neighbor list to the local minimizer, the search sizes a temporary grid
+for both the quench and the escape. It adds no periodic images or walls
+and leaves the returned Frame without a box.
+
+Use `MinimaHopping` to escape a well by microcanonical dynamics. In this
+example the first launch reaches a well 1 eV higher. The threshold starts
+at 0.99 eV, so the search rejects that move and accepts it on the retry.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def dimer(speed):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([-0.5, 0.5]))
+    atoms.insert("vx", np.array([-speed, speed], dtype=float))
+    for field in ("y", "z", "vy", "vz"):
+        atoms.insert(field, np.zeros(2))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for field, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+        bonds.insert(field, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    return frame
+
+
+local = atv.minimizer.Minimize(units="metal")
+local.set_optimizer(atv.minimizer.LBFGS(memory=5, alpha0=1.0, max_ls=40))
+local.add_criterion(atv.minimizer.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+local.set_evaluator(atv.potentials.bond.Class2([atv.potentials.bond.Class2Coeff(1, 1.0, 18.0, -32.0, 15.0)]))
+search = atv.minimizer.MinimaHopping(local, timestep=0.00002, escape_energy=1.8, threshold=0.99)
+frame = dimer(0)
+assert search.run(frame, 2, [dimer(1), dimer(1)]) == 1
+print(search.current_energy, search.best_energy)  # about 1 and 0 eV
+```
+
+Use one rank, a fixed cell, no periodic axes or fixed atoms and classical
+potentials that are invariant under trial evaluations. Supply positive
+masses and keep atom tags in the same order. The method removes center
+of mass motion and scales relative velocities to the total escape energy
+$K$. Omit the directions for mass-weighted Gaussian draws. Each call resets
+the seed, history and counters.
+
+After a peak, a rise confirms a valley. The search quenches the saved
+geometry at valley `mdmin` (default 1). The initial quench must converge.
+A failed trial quench or exhaustion of `max_md_steps` spends one attempt
+and leaves both controls and the current minimum unchanged. Inspect
+`outcome`, `last_md_steps`, `last_trial_energy`, `attempts` and `accepted`.
+The output Frame always holds the lowest accepted minimum.
+
+The search compares energies within `energy_tol` and aligned atoms within
+`distance_tol`. Alignment removes translations and proper rotations using
+the first atom, a farthest atom and a third atom farthest from that axis.
+Atom permutations and reflections remain distinct. Returning to the
+current or an earlier minimum multiplies $K$ by `beta1` or `beta2`
+(both 1.1). A new minimum multiplies it by `beta3` (1/1.1). Accept only
+when $E_{trial}-E_{current}<D$. Multiply the threshold $D$ by `alpha1`
+(0.98) on acceptance or `alpha2` (1/0.98) on rejection. Only accepted
+minima enter history.
+
+## Finding a saddle with a dimer
+
+Start near a candidate transition state. The dimer samples forces on either
+side of the current geometry, rotates toward a direction of low curvature
+and reverses the force along that direction. This example searches the
+surface \(V=(x^2-y^2)/2\) from (0.35, 0.25) Å. Build with
+`ATV_BUILD_PATH=ON` and link against `atomiverse`.
+
+```cpp
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/cpu/path/dimer.h"
+
+using namespace ATV;
+
+class Ridge : public cpu::Potential {
+  public:
+    std::string name() const override { return "ridge"; }
+    void launch(const cpu::LaunchContext& ctx) override {
+        auto& f = ctx.frame;
+        const double x = f.span(kAtom_x)[0], y = f.span(kAtom_y)[0];
+        f.meta.get(kEnergy) += .5 * (x * x - y * y);
+        f.span(kAtom_fx)[0] -= x;
+        f.span(kAtom_fy)[0] += y;
+    }
+};
+
+int main() {
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(20);
+    frame.span(kAtom_tag)[0] = 1;
+    frame.span(kAtom_mass)[0] = 1;
+    frame.span(kAtom_x)[0] = .35;
+    frame.span(kAtom_y)[0] = .25;
+
+    cpu::path::Dimer search(.01, .03, 12, .001, .02, 42);
+    search.set_evaluator(Ridge{});
+    search.run(frame, 300);
+    return search.converged() ? 0 : 1;
+}
+```
+
+The first two arguments set the half-separation and maximum translation in
+Å. The search allows 12 rotations per midpoint. It accepts negative curvature
+when the perpendicular endpoint force difference falls below 0.001 eV/Å
+and the reflected force norm falls below 0.02 eV/Å. The last argument seeds
+the initial mode.
+
+`Ridge` stands for any evaluator of the library, such as `cpu::BondHarmonic`
+or `cpu::semiempirical::AM1`. Mount the neighbor list of a pair evaluator with
+`set_neighbor`. For a CUDA build, include `atomiverse/cuda/path/dimer.cuh` and
+use `cuda::path::Dimer` with the same constructor and a CUDA evaluator, or
+call `use_inverted_harmonic()` for this surface. Each force evaluation
+must support graph capture, preserve row order and run at every probe.
+CUDA checks convergence on the device after each rotation search. It queues
+at most two groups of eight iterations. Once the search stops, a queued
+group exits without evaluating forces.
+
+CUDA uses `BigInt` for the iteration budget and return value. Extra
+criteria registered with `add_criterion` must provide a device policy
+without phase bindings. They see the physical midpoint before translation.
+Every convergence criterion must agree with the saddle test. A stop guard
+takes priority. Check `stop_reason()` for the deciding criterion's name.
+
+The iteration count includes the accepting midpoint. Check `converged()`
+even if the count equals the budget. The returned Frame holds the physical
+midpoint energy and forces, including after a final translation. Calling
+`run` again starts from that geometry with a fresh initial mode.
+
+## Finding a minimum-energy crossing
+
+Use `atomiverse.path.MECP` to minimize the mean
+energy of two smooth surfaces where their energies agree. The example
+uses $E_A=x^2+(x-1)/2$ and $E_B=x^2-(x-1)/2$ along the x axis, with
+quadratic confinement in y and z. Coordinates are in Å and energies in eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import MECP
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+frame["atoms"] = atoms
+
+
+def surface(sign):
+    def evaluate(point):
+        a = point["atoms"]
+        x, y, z = (float(a[k][0]) for k in "xyz")
+        point.meta["energy"] = x * x + y * y + z * z + sign * (x - 1) / 2
+        a["fx"] = np.array([-2 * x - sign / 2])
+        a["fy"] = np.array([-2 * y])
+        a["fz"] = np.array([-2 * z])
+
+    return evaluate
+
+
+search = MECP(gap_tol=1e-10, force_tol=1e-10, max_step=0.2, memory=8)
+search.surface_a.set_evaluator(surface(1))
+search.surface_b.set_evaluator(surface(-1))
+updates = search.run(frame, max_iter=20)
+assert search.converged
+print(updates, frame["atoms"]["x"][0], search.energy_a, search.energy_b)
+```
+
+A surface takes a function, a force-field term, or a method such as `AM1`.
+Give a pair term its neighbor list with `search.surface_a.set_neighbor(...)`.
+Every call of a function receives a new copy of the input Frame at the trial
+geometry. Write a finite energy and all three physical force columns in the
+Frame units on every call. Keep the geometry, cell, tags, species, types
+and units unchanged. To freeze whole atoms insert an int32 `fixed` column
+in the atoms block before running. A one freezes all three coordinates,
+a zero leaves them mobile. For individual coordinates, add a `fixed_axes`
+block with int32 columns `tag`, `fixed_x`, `fixed_y`, and `fixed_z`. Each row
+matches a unique atom tag. Set a flag to one to freeze that coordinate
+or zero to leave it unchanged by this mask. Leave at least one axis free.
+
+The default gap and force tolerances are 1e-9 and 1e-7 in Frame units.
+Use `max_backtracks=0` to test a direction only at its capped step. The
+default allows 31 halvings per direction. If the quasi-Newton direction
+fails, the search can retry without history. Read `search.rejected_trials`
+for the total number of discarded trial geometries.
+
+The return value counts accepted updates. A zero budget evaluates the
+initial geometry. The `max_step` limit applies to the Euclidean norm of
+the combined mobile displacement. Convergence requires both the absolute
+value of `gap` (A minus B) within `gap_tol` and `projected_force_norm`
+within `force_tol`. The latter measures the mobile mean force tangent to
+the equality surface. At x = 1 in this example it vanishes even though the
+physical mean force is −2 eV/Å along x.
+
+Read `stop_reason` for `converged`, `max_iter`, `line_search_failed`, or
+`singular`. The last means that the mobile force difference cannot define
+a normal relative to the mobile mean force, so the projected norm is undefined.
+An evaluator error at a trial point sets `trial_error` and propagates the exception after
+publishing the last accepted point. An error at the initial geometry leaves
+the input untouched and no result available.
+The Frame retains the last accepted geometry with mean energy
+and physical mean forces, including
+fixed-atom reactions. This local search checks first-order stationarity.
+It excludes conical intersections requiring derivative coupling.
+
 ## Related workflows
 
 The exact same recipe — `Minimize` driver, `RHF` at the force
@@ -497,7 +922,9 @@ opt.on(minimizer::Phase::force).add(cpu::scf::RHF{basis});
 cpu::md::MD                sim;
 sim.set_integrator(cpu::md::VelocityVerlet{dt});
 sim.set_thermostat(cpu::md::NoseHoover{T, tau, dt});
-sim.on(md::Phase::force).add(cpu::scf::RHF{basis}.predictor(3));
+cpu::scf::RHF              rhf{basis};
+rhf.set_predictor(3);
+sim.on(md::Phase::force).add(std::move(rhf));
 ```
 
 Two drivers, one evaluator, two ensembles. That is the architecture

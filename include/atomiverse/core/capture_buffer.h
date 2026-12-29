@@ -24,11 +24,11 @@
        "same name); build against the atomiverse target"
 #endif
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Default capture buffer budget [bytes] (`ATV_CAPTURE_BUFFER_BYTES`).
-inline constexpr std::uint64_t kCaptureBufferBytes =
-    static_cast<std::uint64_t>(ATV_CAPTURE_BUFFER_BYTES);
+inline constexpr std::uint64_t kCaptureBufferBytes = static_cast<std::uint64_t>(ATV_CAPTURE_BUFFER_BYTES);
 
 /// @brief Per-atom columns a consumer reads from a capture. The buffer
 ///        captures the union over its consumers; the cell, the system
@@ -38,7 +38,8 @@ inline constexpr std::uint64_t kCaptureBufferBytes =
 /// (a CUDA position is primary + correction, a force is decoded from fixed
 /// point). On CUDA the identity columns (`types`, species) are static for a
 /// run and copied once when the buffer is allocated, not per capture.
-struct CaptureColumns {
+struct CaptureColumns
+{
     bool positions = false;  ///< x, y, z [Å].
     bool velocities = false; ///< vx, vy, vz [Å/fs].
     bool forces = false;     ///< fx, fy, fz [eV/Å].
@@ -49,24 +50,25 @@ struct CaptureColumns {
     bool images = false;     ///< Periodic image flags (3 × int32).
 
     /// @brief Union of two column sets.
-    constexpr CaptureColumns operator|(const CaptureColumns& o) const {
-        return {positions || o.positions, velocities || o.velocities,
-                forces || o.forces,       charges || o.charges,
-                masses || o.masses,       types || o.types,
-                tags || o.tags,           images || o.images};
+    constexpr CaptureColumns operator|(const CaptureColumns& o) const
+    {
+        return {positions || o.positions, velocities || o.velocities, forces || o.forces, charges || o.charges,
+                masses || o.masses,       types || o.types,           tags || o.tags,     images || o.images};
     }
     constexpr bool operator==(const CaptureColumns&) const = default;
 };
 
 /// @brief Why a capture was taken.
-enum class CaptureKind : std::uint8_t {
-    setup, ///< Start of a run (LAMMPS `Output::setup`): the current state.
-    step,  ///< End of a step on a consumer's cadence (LAMMPS `Output::write`).
-    final_state, ///< A minimization stopped early (LAMMPS `Min::run`).
+enum class CaptureKind : std::uint8_t
+{
+    setup,       ///< Start of a run: the current state.
+    step,        ///< End of a step on a consumer's cadence.
+    final_state, ///< A minimization stopped early.
 };
 
 /// @brief Accounting of one driver's capture buffer.
-struct CaptureStats {
+struct CaptureStats
+{
     std::uint64_t budget_bytes = 0;     ///< Buffer budget [bytes].
     std::uint64_t frame_bytes = 0;      ///< One captured frame [bytes].
     std::uint64_t capacity = 0;         ///< Frames the budget holds [count].

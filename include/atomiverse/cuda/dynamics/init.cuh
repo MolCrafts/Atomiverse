@@ -12,21 +12,18 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/zero.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV::cuda::md
+{
 
 /// @brief Removes net linear COM momentum every `freq` steps.
 ///
 /// CUDA sibling of `cpu::md::ZeroLinearMomentum` (`cpu::md::ZeroMomentum`
-/// alias). Mirrors LAMMPS `fix momentum N linear 1 1 1`
-/// (`velocity.cpp:738`): subtracts `P_cm / M_tot` from every atom's
-/// velocity so the net translational drift stays zero — required on
-/// stages 2/3/4 of the MSU PE protocol where Langevin + NPT coupling
-/// otherwise lets the COM walk away.
+/// alias). Subtracts `P_cm / M_tot` from every atom's velocity so the net
+/// translational drift stays zero — required on stages 2/3/4 of the MSU PE
+/// protocol where Langevin + NPT coupling otherwise lets the COM walk away.
 ///
 /// Auto-binds to `end_of_step @ +25` (same slot as the CPU sibling, so
-/// it runs after `KineticEnergy(-100)`, `NoseHooverNPT(-40)`, the
+/// it runs after `KineticEnergy(-100)`, `NoseHooverNH(-40)`, the
 /// integrator's `end_of_step`, and the recorder/thermo writers at
 /// `+20`, but before any user-added end_of_step observer that needs to
 /// see drift-corrected velocities).
@@ -40,17 +37,17 @@ namespace md {
 /// contract (integrity components are exempt).
 ///
 /// @see cpu::md::ZeroLinearMomentum for the CPU reference implementation.
-/// @see .claude/specs/msu-pe-cuda-components-01-fidelity-and-momentum.md
-class ZeroMomentum : public Component {
+class ZeroMomentum : public Component
+{
   public:
     /// @brief Construct momentum-removal component.
-    /// @param freq Subtract every `freq` `end_of_step` invocations
-    ///        (LAMMPS default 1). `freq=0` is treated as 1.
+    /// @param freq Subtract every `freq` `end_of_step` invocations (default 1).
+    ///        `freq=0` is treated as 1.
     explicit ZeroMomentum(int freq = 1) : freq_(freq <= 0 ? 1 : freq) {}
 
     /// @brief Component name.
     /// @return "zero_momentum".
-    std::string name() const override { return "zero_momentum"; }
+    [[nodiscard]] std::string name() const override { return "zero_momentum"; }
 
     /// @brief Structural role — none. This is an integrity / drift-
     ///        cancellation hook, not a loop slot
@@ -62,7 +59,8 @@ class ZeroMomentum : public Component {
     /// @brief Default binding: `end_of_step @ +25` — after thermo/recorder
     ///        writers (`+20`) and the integrator's `end_of_step` slot.
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +25)};
     }
 
@@ -81,9 +79,9 @@ class ZeroMomentum : public Component {
     /// @param ctx Destroy context.
     void destroy(const DestroyContext& ctx) override;
 
-    /// @brief Removal frequency (LAMMPS `fix momentum N`).
+    /// @brief Removal frequency.
     /// @return Integer frequency (always >= 1).
-    int frequency_steps() const { return freq_; }
+    [[nodiscard]] int frequency_steps() const { return freq_; }
 
   private:
     int freq_;
@@ -94,12 +92,16 @@ class ZeroMomentum : public Component {
     void* d_scratch_ = nullptr; // acc_t[4]
 };
 
-/// @brief Maxwell-Boltzmann velocity initialization (LAMMPS `velocity create`).
+/// @brief Maxwell-Boltzmann velocity initialization.
 ///
 /// Generates Gaussian-distributed velocities at the target temperature
 /// and removes center-of-mass velocity (zero total momentum).
 ///
-/// One-time initialization in build(). launch() is a no-op.
+/// The draw is the CPU one (`ATV::md::velocity_create_draws`: mt19937 by
+/// tag, on the host), so a seed gives the same velocities as
+/// `cpu::md::InitVelocity` with `dist gaussian`. One-time initialization in
+/// build(), once per trajectory: a continued run and an input edit keep the
+/// velocities. launch() is a no-op.
 ///
 /// `role()` stays `None` — it is a one-shot setup component, not a loop slot
 /// (Integrator / Thermostat / …).
@@ -115,27 +117,33 @@ class ZeroMomentum : public Component {
 /// @code{.cpp}
 /// sim.set_observer(md::InitVelocity{300.0, 42});  // 300 K, seed 42
 /// @endcode
-///
-/// @see LAMMPS velocity create: https://docs.lammps.org/velocity.html
-class InitVelocity : public Component {
+class InitVelocity : public Component
+{
   public:
+    /// @brief Time is reported under Modify.
+    /// @return `ProfileCategory::modify`.
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Construct velocity initializer.
     /// @param temperature Target temperature [K].
     /// @param seed Random number seed.
-    InitVelocity(double temperature, unsigned long long seed)
-        : temperature_(temperature), seed_(seed) {}
+    InitVelocity(double temperature, unsigned seed) : temperature_(temperature), seed_(seed) {}
 
     /// @brief Component name.
     /// @return "init_velocity".
-    std::string name() const override { return "init_velocity"; }
+    [[nodiscard]] std::string name() const override { return "init_velocity"; }
 
     /// @brief Write-set: seeds the Maxwell distribution into v (at build).
 
     /// @brief Default bindings: initial_integrate at order -2000 (before integrator).
     /// @return Single binding to initial_integrate.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -2000)};
     }
+
+    /// @brief Refuse atoms without a usable mass before the upload.
+    /// @throws std::invalid_argument naming the first offending atom.
+    void check_frame(const cpu::Frame& frame, int massless_sites) const override;
 
     /// @brief Generate Maxwell-Boltzmann velocities on device, remove COM velocity.
     /// @param ctx Build context.
@@ -147,17 +155,15 @@ class InitVelocity : public Component {
 
     /// @brief Target temperature.
     /// @return Temperature [K].
-    double temperature() const { return temperature_; }
+    [[nodiscard]] double temperature() const { return temperature_; }
 
     /// @brief Random seed.
     /// @return Seed value.
-    unsigned long long seed() const { return seed_; }
+    [[nodiscard]] unsigned seed() const { return seed_; }
 
   private:
-    double temperature_;      ///< Target temperature [K].
-    unsigned long long seed_; ///< RNG seed.
+    double temperature_; ///< Target temperature [K].
+    unsigned seed_;      ///< RNG seed.
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

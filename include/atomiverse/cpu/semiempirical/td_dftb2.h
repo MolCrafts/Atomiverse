@@ -16,9 +16,8 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV::cpu::semiempirical
+{
 
 /// @brief Spin symmetry of the excitation out of a closed-shell SCC-DFTB2
 ///        reference (dimensionless selector).
@@ -30,11 +29,14 @@ namespace semiempirical {
 ///   \(K^{T}_{ia,jb}=\sum_{A}q^{ia}_A W_A q^{jb}_A\). \(W_A\) [eV] is the
 ///   highest-occupied atomic orbital (HOAO) diagonal of
 ///   `DFTB2::spin_w_ha` (H \(W_{ss}\), C/N/O \(W_{pp}\)) converted Ha→eV;
-///   `spin_w_ha` itself is
-///   [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV)
-///   and must be set or `DFTB2::td_casida` throws. Same collapse as
-///   collinear ground-state `launch()`.
-enum class TdDftbChannel { singlet, triplet };
+///   `spin_w_ha` itself is [Ha] (atomic units — NOT eV) and must be set or
+///   `DFTB2::td_casida` throws. Same collapse as collinear ground-state
+///   `launch()`.
+enum class TdDftbChannel
+{
+    singlet,
+    triplet
+};
 
 /// @brief Vertical excitation energies and the assembled Casida quantities of
 ///        one TD-DFTB linear-response solve.
@@ -42,7 +44,8 @@ enum class TdDftbChannel { singlet, triplet };
 /// Vertical excitation energies, Casida matrix, and oscillator strengths.
 /// Excited-state gradients are still out of scope. Every field is a plain
 /// value type; nothing here is an input parameter bag.
-struct TdDftbResult {
+struct TdDftbResult
+{
     /// @brief Excitation energies \(\omega_n\) [eV], ascending,
     ///        `n_states` entries.
     std::vector<double> energy_ev;
@@ -51,8 +54,9 @@ struct TdDftbResult {
     ///        `n_states` entries, same order as `energy_ev`.
     ///
     /// Singlet (Casida \(\Omega F=\omega^2 F\), \(F^\top F=I\)):
-    /// \(f_I=\frac{2}{3\omega_I}\big|\sum_{ia}\sqrt{2}\,F^I_{ia}
+    /// \(f_I=\frac{2}{3}\big|\sum_{ia}\sqrt{2}\,F^I_{ia}
     /// \sqrt{\varepsilon_a-\varepsilon_i}\,\boldsymbol{\mu}_{ia}\big|^2\)
+    /// in atomic units (energies in Ha, distances in bohr),
     /// with pair dipoles \(\boldsymbol{\mu}_{ia}=\sum_A q^{ia}_A\mathbf{R}_A\)
     /// [e·Å]. Triplet channel is spin-forbidden in the dipole approximation
     /// → \(f_I=0\).
@@ -93,7 +97,7 @@ struct TdDftbResult {
     ///        `[n_pair, n_pair]`:
     ///        \(\Omega_{ia,jb}=\delta_{ij}\delta_{ab}
     ///        (\varepsilon_a-\varepsilon_i)^2
-    ///        +2\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
+    ///        +4\lambda\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
     ///        \sqrt{\varepsilon_b-\varepsilon_j}\).
     ///
     /// Returned exactly as assembled (never re-symmetrized), so its symmetry
@@ -117,6 +121,4 @@ struct TdDftbResult {
     double coupling_scale = 1.0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

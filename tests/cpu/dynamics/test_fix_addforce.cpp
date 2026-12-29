@@ -1,7 +1,10 @@
 /// @file tests/cpu/dynamics/test_fix_addforce.cpp
-/// @brief Unit tests for cpu::md::FixAddForce (constant F, U=-F·r^u, type filter).
+/// @brief Unit tests of `cpu::md::FixAddForce` (cpu/dynamics/fix_addforce.h):
+///        one `launch()` adds a constant F, U = -F·r^u, with a type filter.
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 
@@ -10,11 +13,15 @@
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include "force_revision_helpers.h"
+
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame two_atoms() {
+cpu::Frame two_atoms()
+{
     // Atom 0 type=1 (pulled); atom 1 type=2 (background).
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 10.0;
@@ -39,7 +46,8 @@ cpu::Frame two_atoms() {
 
 } // namespace
 
-TEST(FixAddForce, AddsForceOnlyToMatchingType) {
+TEST(FixAddForce, LaunchAddsForceOnlyToMatchingType)
+{
     auto f = two_atoms();
     const double Fz = 0.05;
     cpu::Context ctx;
@@ -54,7 +62,8 @@ TEST(FixAddForce, AddsForceOnlyToMatchingType) {
     EXPECT_NEAR(f.span(kAtom_fz)[1], 0.0, 1e-15);
 }
 
-TEST(FixAddForce, EnergyIsMinusFDotR) {
+TEST(FixAddForce, LaunchEnergyIsMinusFDotR)
+{
     auto f = two_atoms();
     // U = -Fz * z_ion = -0.05 * 5.0 = -0.25
     cpu::Context ctx;
@@ -64,7 +73,8 @@ TEST(FixAddForce, EnergyIsMinusFDotR) {
     EXPECT_NEAR(pull.last_energy(), -0.25, 1e-15);
 }
 
-TEST(FixAddForce, UnwrappedEnergyUsesImage) {
+TEST(FixAddForce, LaunchEnergyUsesUnwrappedPosition)
+{
     auto f = two_atoms();
     // Atom 0: image_z = +1 → zu = 5 + 20 = 25
     f.span(kAtom_image)(0, 2) = static_cast<ATV::ImageInt>(1);
@@ -75,7 +85,8 @@ TEST(FixAddForce, UnwrappedEnergyUsesImage) {
     EXPECT_NEAR(f.meta.get(kEnergy), -1.25, 1e-12);
 }
 
-TEST(FixAddForce, EnergyOnlySkipsForce) {
+TEST(FixAddForce, LaunchSkipsForceWhenForcesNotRequested)
+{
     auto f = two_atoms();
     cpu::Context ctx;
     cpu::md::FixAddForce pull(0.0, 0.0, 0.05, 1);
@@ -86,7 +97,8 @@ TEST(FixAddForce, EnergyOnlySkipsForce) {
     EXPECT_NEAR(f.meta.get(kEnergy), -0.25, 1e-15);
 }
 
-TEST(FixAddForce, WrongTypeIsNoOp) {
+TEST(FixAddForce, LaunchIsNoOpForAbsentType)
+{
     auto f = two_atoms();
     cpu::Context ctx;
     cpu::md::FixAddForce pull(0.0, 0.0, 0.05, /*type_id=*/99);
@@ -94,4 +106,59 @@ TEST(FixAddForce, WrongTypeIsNoOp) {
     EXPECT_NEAR(f.span(kAtom_fz)[0], 0.0, 1e-15);
     EXPECT_NEAR(f.span(kAtom_fz)[1], 0.0, 1e-15);
     EXPECT_NEAR(f.meta.get(kEnergy), 0.0, 1e-15);
+}
+
+TEST(FixAddForce, LaunchAccumulatesIntoExistingForceAndEnergy)
+{
+    auto f = two_atoms();
+    f.span(kAtom_fx)[0] = 1;
+    f.span(kAtom_fy)[0] = 2;
+    f.span(kAtom_fz)[0] = 3;
+    f.meta.get(kEnergy) = 7;
+    cpu::Context ctx;
+    cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1);
+    pull.launch({ctx, f, 0, 0});
+
+    EXPECT_EQ(f.span(kAtom_fx)[0], 1.5);
+    EXPECT_EQ(f.span(kAtom_fy)[0], 1.75);
+    EXPECT_EQ(f.span(kAtom_fz)[0], 3.125);
+    EXPECT_EQ(pull.last_energy(), -3.125);
+    EXPECT_EQ(f.meta.get(kEnergy), 3.875);
+}
+
+TEST(FixAddForce, LaunchPreservesInteractionVirial)
+{
+    auto f = two_atoms();
+    f.meta.get(kStress) = {1, 2, 3, -4, -5, -6};
+    const auto before = f.meta.get(kStress);
+    cpu::Context ctx;
+    cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1);
+    pull.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kStress), before);
+}
+
+TEST(FixAddForce, LaunchRejectsTiltedBox)
+{
+    auto f = two_atoms();
+    Mat3 cell = Mat3::diagonal(20, 20, 20);
+    cell(0, 1) = 2;
+    f.box = cpu::Box(cell);
+    cpu::Context ctx;
+    cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1);
+    EXPECT_THROW(pull.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+TEST(FixAddForce, ForceRevisionTracksComponents)
+{
+    cpu::md::FixAddForce fix{1, 2, 3, 1};
+    atv_test::check_force_revision(fix, {1, 2, 3}, [](auto& f, double x, double y, double z) { f.set_force(x, y, z); });
+}
+
+TEST(FixAddForce, SetForceRejectsNonfiniteComponents)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    cpu::md::FixAddForce fix{1, 2, 3, 1};
+    EXPECT_THROW(fix.set_force(nan, 0, 0), std::invalid_argument);
+    EXPECT_THROW(cpu::md::FixAddForce(0, 0, nan, 1), std::invalid_argument);
+    EXPECT_EQ(fix.Fx(), 1);
 }

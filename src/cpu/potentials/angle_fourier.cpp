@@ -1,0 +1,39 @@
+/// @brief Fourier bending on two minimum-image legs.
+#include "atomiverse/core/internal/angle_fourier.h"
+#include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/potentials/angle_fourier.h"
+#include "atomiverse/cpu/potentials/internal/angle_loop.h"
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+
+namespace ATV::cpu
+{
+
+AngleFourier::AngleFourier(const std::vector<double>& K, const std::vector<double>& C0, const std::vector<double>& C1,
+                           const std::vector<double>& C2)
+    : coeffs_(ATV::internal::fourier_rows(K, C0, C1, C2))
+{
+}
+
+void AngleFourier::build(const BuildContext& ctx)
+{
+    cache_.flat.reserve(4ULL * ctx.frame.capacity() * ctx.frame.meta.get(kAnglePerAtom));
+    if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
+        arena->reserve(device::max_team(), ctx.frame.capacity());
+}
+
+void AngleFourier::launch(const LaunchContext& ctx)
+{
+    internal::angle_loop(ctx, cache_, coeffs_.size(), "AngleFourier", [&]<bool Gradient>(int type, double cosine) {
+        const auto& p = coeffs_[type];
+        const double e = p.scale * (p.c0 + p.c1 * cosine + p.c2 * (2 * cosine * cosine - 1));
+        // Differentiate in cos(theta), including at collinearity.
+        return std::pair{e, Gradient ? p.scale * (p.c1 + 4 * p.c2 * cosine) : 0.};
+    });
+}
+
+void AngleFourier::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
+
+} // namespace ATV::cpu

@@ -2,7 +2,7 @@
 /// @brief Direct RPA (dRPA) correlation energy (public, result-only header —
 ///        mp2.h / g0w0.h / mp3.h precedent).
 ///
-/// User path: `DirectRPA<RHF>{mf}.run()` after `mf.run` (not a member of
+/// User path: `DirectRPA<RHF>{mf}.run()` after `mf.calc_energy` (not a member of
 /// `RHF`).
 /// Correlation energy via the Furche plasmon formula on the full direct-RPA
 /// (Coulomb-only, α_hf = 0) Casida spectrum:
@@ -14,9 +14,7 @@
 /// \(\Omega_s\) the positive eigenvalues of the Hermitian reduction
 /// \((A-B)^{1/2}(A+B)(A-B)^{1/2}\). Equivalent to the exact imaginary-axis
 /// frequency integral of \(\mathrm{Tr}[\ln(1-\chi_0 v)+\chi_0 v]\) without
-/// density fitting (matches PySCF `gw.rpa.RPA` / `DirectRPA` in the
-/// complete-basis / non-DF limit; stock PySCF uses DF + Legendre quadrature
-/// and differs by ~1e-5 Ha on H₂/STO-3G).
+/// density fitting.
 ///
 /// References: Furche, J. Chem. Phys. **114**, 5982 (2001),
 /// DOI 10.1063/1.1353585; Ren et al., New J. Phys. **14**, 053020 (2012);
@@ -25,12 +23,19 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
+
+namespace internal
+{
+/// Lower bounds for A−B eigenvalues [Ha] and squared frequencies [Ha²].
+inline constexpr double kAmBFloor = 1e-10;
+inline constexpr double kOmega2Tol = 1e-10;
+} // namespace internal
 
 /// @brief Direct RPA correlation energy of a closed-shell RHF reference.
-struct DirectRPAResult {
+struct DirectRPAResult
+{
     /// @brief dRPA correlation energy \(E_{\mathrm{c}}\) [Hartree].
     double e_corr = 0.0;
 
@@ -49,11 +54,12 @@ struct DirectRPAResult {
 
 /// @brief Direct RPA correlation energy of a converged closed-shell reference.
 ///
-/// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
-/// Instantiated for `RHF`. Mirrors PySCF `gw.rpa.RPA` in the non-DF limit.
+/// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.calc_energy` first.
+/// Instantiated for `RHF`. No density fitting.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
-class DirectRPA {
+class DirectRPA
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
@@ -62,15 +68,13 @@ class DirectRPA {
     /// @brief Furche plasmon correlation energy on the Coulomb-only Casida
     ///        spectrum (α_hf = 0).
     /// @return Correlation and total energy [Hartree], plus Ω_s [Hartree].
-    /// @throws std::runtime_error when called before `mf.run`, on a
+    /// @throws std::runtime_error when called before `mf.calc_energy`, on a
     ///         non-restricted reference, or when dRPA is ill-conditioned.
     /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
-    DirectRPAResult run() const;
+    [[nodiscard]] DirectRPAResult run() const;
 
   private:
     const Method* mf_ = nullptr;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

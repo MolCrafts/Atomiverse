@@ -10,7 +10,7 @@ almost every public surface:
 | **Driver** | The loop (stages + plan + when to stop) | Pick a preset, call `run` |
 
 A fourth idea — **Runtime** (`cpu::Runtime`, `cpu/driver/runtime.h`) — is shared
-infrastructure (frame binding, MPI, timing). One Runtime per run; nested drivers
+infrastructure (frame binding, MPI, profiling). One Runtime per run; nested drivers
 borrow it.
 
 ## Frame

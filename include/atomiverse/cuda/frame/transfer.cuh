@@ -12,17 +12,25 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Transfer CUDA Frame back to CPU Frame (D2H copy, no deallocation).
 ///
 /// Copies positions, velocities, forces, energy, kinetic energy, stress,
 /// and box from device to host.
 ///
+/// Velocities, tags and charges that the caller's Frame did not have stay
+/// `cpu::Column::unset`, and so do image counts while they are all zero: a
+/// caller that computed them ends that state with a mutable `span`.
+///
 /// Coordinates are reconstructed from primary + correction, forces decoded
 /// from fixed point. A recorded `ForceFault` throws before anything is
 /// copied: the device state is then invalid.
+///
+/// The device may store positions, velocities or charges in FP32. A value it
+/// still holds exactly as uploaded was not changed by the run, and `dst` keeps
+/// the caller's FP64 value instead of the rounded one.
 ///
 /// @param src CUDA Frame to read from.
 /// @param dst CPU Frame to write into (must be pre-sized).
@@ -50,8 +58,7 @@ void throw_if_force_fault(const Frame& frame);
 /// @param fx,fy,fz Device force arrays [eV/Angstrom], n entries each.
 /// @param n Number of rows.
 /// @param stream CUDA stream (cudaStream_t) the producer ran on.
-void store_forces(Frame& frame, const double* fx, const double* fy,
-                  const double* fz, int n, void* stream);
+void store_forces(Frame& frame, const double* fx, const double* fy, const double* fz, int n, void* stream);
 
 /// @brief Free all device memory in a CUDA Frame.
 ///
@@ -75,5 +82,4 @@ void destroy(Frame& frame);
 /// `destroy()` frees these (null-safe), so no separate teardown is needed.
 void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src);
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

@@ -1,9 +1,6 @@
 /// @file cpu/dynamics/atom_sort.cpp
-/// @brief Spatial reordering of owned atoms (LAMMPS atom_modify sort).
-/// Triclinic Cartesian bounding bins follow src/atom.cpp Atom::setup_sort_bins,
-/// LAMMPS a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-/// Copyright (2003) Sandia Corporation. Under Contract DE-AC04-94AL85000,
-/// the U.S. Government retains certain rights. GPL-2.0-only.
+/// @brief Spatial reordering of owned atoms.
+/// A triclinic cell is binned by the Cartesian box that bounds it.
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 
 #include <algorithm>
@@ -13,11 +10,11 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
-bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
+bool sort_owned_atoms(Frame& f, int n_local, double binsize)
+{
     if (n_local < 2 || !(binsize > 0.0))
         return false;
 
@@ -28,7 +25,7 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
     if (!(Lx > 0.0) || !(Ly > 0.0) || !(Lz > 0.0))
         return false;
 
-    // Number of bins per axis (at least 1). Match LAMMPS: box / binsize.
+    // Number of bins per axis (at least 1). box / binsize.
     auto nbins = [&](double L) -> int {
         int n = static_cast<int>(std::floor(L / binsize));
         return n < 1 ? 1 : n;
@@ -49,7 +46,9 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
     // bin counts → prefix → scatter order[new_pos] = old_index
     std::vector<int> counts(static_cast<std::size_t>(nbin), 0);
     auto bin_of = [&](int i) -> int {
-        double px = x[i], py = y[i], pz = z[i];
+        double px = x[i];
+        double py = y[i];
+        double pz = z[i];
         f.box.wrap_into(px, py, pz, /*image=*/nullptr); // bin of a copy
         px -= lower[0];
         py -= lower[1];
@@ -57,12 +56,9 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
         int ix = static_cast<int>(px * inv_dx);
         int iy = static_cast<int>(py * inv_dy);
         int iz = static_cast<int>(pz * inv_dz);
-        if (ix < 0)
-            ix = 0;
-        if (iy < 0)
-            iy = 0;
-        if (iz < 0)
-            iz = 0;
+        ix = std::max(ix, 0);
+        iy = std::max(iy, 0);
+        iz = std::max(iz, 0);
         if (ix >= nx)
             ix = nx - 1;
         if (iy >= ny)
@@ -77,14 +73,16 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
 
     std::vector<int> start(static_cast<std::size_t>(nbin), 0);
     int sum = 0;
-    for (int b = 0; b < nbin; ++b) {
+    for (int b = 0; b < nbin; ++b)
+    {
         start[static_cast<std::size_t>(b)] = sum;
         sum += counts[static_cast<std::size_t>(b)];
     }
     // order[new_index] = old_index
     std::vector<int> order(static_cast<std::size_t>(n_local));
     std::vector<int> cursor = start;
-    for (int i = 0; i < n_local; ++i) {
+    for (int i = 0; i < n_local; ++i)
+    {
         const int b = bin_of(i);
         const int pos = cursor[static_cast<std::size_t>(b)]++;
         order[static_cast<std::size_t>(pos)] = i;
@@ -92,8 +90,10 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
 
     // Already sorted?
     bool changed = false;
-    for (int i = 0; i < n_local; ++i) {
-        if (order[static_cast<std::size_t>(i)] != i) {
+    for (int i = 0; i < n_local; ++i)
+    {
+        if (order[static_cast<std::size_t>(i)] != i)
+        {
             changed = true;
             break;
         }
@@ -123,27 +123,31 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
     // temporary storage at the high end of capacity after growing by 1 if needed.
 
     const int cap = f.capacity();
-    int scratch = -1;
+    int scratch = 0;
     if (cap > f.n_total())
+    {
         scratch = f.n_total(); // unused capacity past ghosts
+    }
     else if (cap > n_local && f.nghost() == 0)
+    {
         scratch = n_local;
-    else {
+    }
+    else
+    {
         // Grow by 1 for a scratch row (rare — usually capacity has headroom).
         f.grow(cap + 1);
-        scratch =
-            f.n_total(); // old n_total is still owners+ghosts; new cap has room
-        // After grow, capacity increased; use last slot.
         scratch = f.capacity() - 1;
     }
 
     // Apply a[i] ← a[order[i]] in-place by following cycles (with scratch row).
     std::vector<char> visited(static_cast<std::size_t>(n_local), 0);
-    for (int i = 0; i < n_local; ++i) {
+    for (int i = 0; i < n_local; ++i)
+    {
         if (visited[static_cast<std::size_t>(i)])
             continue;
         const int p0 = order[static_cast<std::size_t>(i)];
-        if (p0 == i) {
+        if (p0 == i)
+        {
             visited[static_cast<std::size_t>(i)] = 1;
             continue;
         }
@@ -151,7 +155,8 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
         f.copy_row(scratch, i);
         int j = i;
         int k = p0;
-        while (k != i) {
+        while (k != i)
+        {
             // a[j] = a[k]
             f.copy_row(j, k);
             visited[static_cast<std::size_t>(j)] = 1;
@@ -165,6 +170,4 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
     return true;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

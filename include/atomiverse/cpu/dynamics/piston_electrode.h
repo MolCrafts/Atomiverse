@@ -1,12 +1,13 @@
 /// @file cpu/dynamics/piston_electrode.h
 /// @brief Rigid electrode piston for constant normal pressure \(P_z\) (E6).
 ///
-/// MetalWalls-class: treat one electrode type as a rigid body free only along
+/// Treats one electrode type as a rigid body free only along
 /// \(z\), with external force \(\pm P_{\mathrm{target}} A\). Component on
 /// `cpu::md::MD` — not a Driver category, not inside `KSpace*`.
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -16,25 +17,19 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
 /// @brief Rigid \(z\)-piston electrode at target pressure \(P_z\).
 ///
-/// ## MetalWalls correspondence
+/// Constant \(P_z\) by treating electrodes as **rigid pistons** (Marin-Laflèche
+/// et al., JOSS 2020, 10.21105/joss.02373); a rigid piston is not a generic
+/// barostat.
 ///
-/// MetalWalls JOSS (Marin-Laflèche et al., 2020, 10.21105/joss.02373): constant
-/// \(P_z\) by treating electrodes as **rigid pistons**. Map slice **E6** —
-/// electrode mechanics; *rigid piston ≠ generic barostat*.
-///
-/// | Aspect | MetalWalls / literature | `PistonElectrode` | Verdict |
-/// |---|---|---|---|
-/// | Selection | electrode group | single atom `type` | ALIGNED (textbook) |
-/// | Rigid body | wall translates as one | mass-weighted \(F_z\) + equal \(v_z\) | ALIGNED |
-/// | External force | \(P_z A\) on piston | \(\pm P_{\mathrm{target}} A\), sign by `Side` | ALIGNED |
-/// | Free axes | \(z\) only | \(F_x=F_y=0\), restore \(xy\) offsets | ALIGNED |
-/// | Charge solve | orthogonal (CG when movable) | does **not** solve \(Q\) | out of scope |
+/// The electrode is one atom type and moves as one body: mass-weighted \(F_z\)
+/// and equal \(v_z\), plus the external force \(\pm P_{\mathrm{target}} A\)
+/// with the sign of `Side`. \(F_x=F_y=0\) and the \(xy\) offsets are restored.
+/// The component does **not** solve for the electrode charges.
 ///
 /// Instantaneous diagnostic pressure (positive when fluid compresses the wall
 /// against the external load):
@@ -47,18 +42,22 @@ namespace md {
 /// **Do not** register `FixFreeze` on the same type — this component owns the
 /// piston dynamics for that type. Freeze the *other* wall separately.
 ///
-/// Parameters are constructor arguments and public members — no Config bag.
-///
 /// @code
-/// cpu::md::PistonElectrode piston(/*type=*/3, /*P [style pressure]=*/1e-4,
+/// // units real: 1 atm on the upper plate.
+/// cpu::md::PistonElectrode piston(/*type=*/3, /*P [style pressure]=*/1.0,
 ///                                 cpu::md::PistonElectrode::Side::Upper);
-/// piston.tau_damp = 50.0; // optional COM friction [fs]
+/// piston.set_damping(50.0); // optional COM friction [style time]
 /// sim.set_observer(std::move(piston));
 /// @endcode
-class PistonElectrode : public cpu::Component {
+class PistonElectrode : public cpu::Component
+{
   public:
+    /// @brief Time is reported under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Which plate: sets the sign of \(F_{\mathrm{ext}} = \pm P A\).
-    enum class Side {
+    enum class Side
+    {
         /// Wall below the fluid; external force \(+P A\) (pushes \(+z\)).
         Lower = 0,
         /// Wall above the fluid; external force \(-P A\) (pushes \(-z\)).
@@ -66,7 +65,8 @@ class PistonElectrode : public cpu::Component {
     };
 
     /// @param type_id Atom type of this electrode piston (matches `kAtom_type`).
-    /// @param P_target Target normal pressure [style pressure]. Like LAMMPS, the run's pressure unit (metal: bar, real: atm).
+    /// @param P_target Target normal pressure [style pressure]. The run's
+    /// pressure unit (metal: bar, real: atm).
     /// @param side Upper or lower wall (external-force sign).
     PistonElectrode(int type_id, double P_target, Side side);
 
@@ -75,16 +75,25 @@ class PistonElectrode : public cpu::Component {
     /// @return Wall side (external-force convention).
     Side side() const noexcept { return side_; }
 
-    // ── Public parameters (mutable after construction) ───────────────
-    double P_target = 0.0; ///< Target \(P_z\) [style pressure].
-    /// Optional COM friction time constant [fs]. If `>0`, adds
-    /// \(F_{\mathrm{damp}} = -M v_{\mathrm{com},z}/\tau\) into the net force
-    /// (textbook equilibration aid; default off).
-    double tau_damp = 0.0;
+    /// @brief Replace the target pressure.
+    /// @param P_target Target \(P_z\) [style pressure].
+    void set_P_target(double P_target);
+    /// @return Target \(P_z\) [style pressure].
+    [[nodiscard]] double P_target() const noexcept { return P_target_; }
+
+    /// @brief Damp the motion of the centre of mass by
+    ///        \(F_{\mathrm{damp}} = -M v_{\mathrm{com},z}/\tau\), an aid for
+    ///        the equilibration. Off by default.
+    /// @param tau_damp Time constant \(\tau\) > 0 [style time], or nothing
+    ///        for no damping.
+    void set_damping(std::optional<double> tau_damp);
+    /// @return Damping time constant [style time], if any.
+    [[nodiscard]] std::optional<double> tau_damp() const noexcept { return tau_damp_; }
 
     std::string name() const override { return "piston_electrode"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // After physical forces / biases; before FixFreeze (+1000) so freeze
         // on a *different* type still works. Own type must not be frozen.
         return {ATV::make_binding(ATV::md::Phase::post_force, +900),
@@ -110,6 +119,8 @@ class PistonElectrode : public cpu::Component {
     double last_mass() const noexcept { return last_mass_; }
 
   private:
+    double P_target_;
+    std::optional<double> tau_damp_;
     double nktv2p_ = 1.0; ///< The run's nktv2p (pressure → energy/volume).
     double ftm2v_ = 1.0;  ///< The run's ftm2v, cached at build().
     void resolve_rows_(const cpu::Frame& f, int n_owned);
@@ -135,6 +146,4 @@ class PistonElectrode : public cpu::Component {
     double last_vz_com_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

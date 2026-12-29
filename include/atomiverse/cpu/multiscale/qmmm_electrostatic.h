@@ -14,61 +14,74 @@
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Additive electrostatic QM/MM coupling (Senn–Thiel embedding).
 ///
 /// Owns only QM-involving cross terms:
-/// - E_QM[ρ; MM sites] via any embedding-capable `QmEngine`
+/// - E_QM[ρ; MM sites] via any embedding-capable `QmEvaluator`
 /// - E_QM–MM^vdW via per-type 12-6 LJ
 ///
 /// MM–MM LJ/Coulomb/bonded belong to the user's ordinary MM styles. QM region
 /// comes from the `kAtomQm` mask column (see `qm_mask.h`), not a ctor list.
-class QmmmElectrostatic : public Potential {
+class QmmmElectrostatic : public Potential
+{
   public:
     bool requires_full_frame() const override { return true; }
+    /// @brief Couple an embedded QM region to selected MM sites.
     /// @param cross_lj QM–MM LJ diagonals/off-diagonals (Lorentz–Berthelot fill).
-    /// @param lj_cutoff LJ cutoff [Å].
-    /// @param embed_cutoff Embedding site collection cutoff [Å].
-    QmmmElectrostatic(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff,
-                      double embed_cutoff);
+    /// @param lj_cutoff LJ cutoff [run length].
+    /// @param embed_cutoff Embedding site collection cutoff [run length].
+    QmmmElectrostatic(const std::vector<LJTypeCoeff>& cross_lj, double lj_cutoff, double embed_cutoff);
 
     std::string name() const override { return "qmmm_electrostatic"; }
 
-    /// @brief Link-H scale g ∈ (0,1). Region cuts come from Frame bonds×mask.
-    double& link_scale() { return sub_.link_scale; }
-    bool& reset_history_each_launch() {
-        return sub_.reset_history_each_launch();
-    }
+    /// @brief Choose where the hydrogen of each cut bond sits.
+    /// @param g Fraction from the QM atom to its MM partner, 0 < g < 1.
+    /// @throws std::invalid_argument when `g` is out of range.
+    void set_link_scale(double g) { sub_.set_link_scale(g); }
+    /// @return Fraction from the QM atom to its MM partner.
+    [[nodiscard]] double link_scale() const { return sub_.link_scale(); }
+    /// @brief Choose whether every ordinary launch starts from a fresh guess.
+    /// @param reset True drops the electronic history before each launch.
+    void set_reset_history_each_launch(bool reset) { sub_.set_reset_history_each_launch(reset); }
+    /// @return Whether each launch drops the electronic history.
+    [[nodiscard]] bool reset_history_each_launch() const { return sub_.reset_history_each_launch(); }
 
     /// @brief Own an embedding-capable engine (heap-stable).
-    template <typename E,
-              std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    QmmmElectrostatic& set_engine(E&& e) {
-        sub_.set_engine(std::forward<E>(e));
-        return *this;
+    template <typename E>
+    void set_evaluator(E&& e)
+        requires(!std::is_lvalue_reference_v<E>)
+    {
+        sub_.set_evaluator(std::forward<E>(e));
     }
 
     /// @brief Borrow an embedding-capable engine.
     template <typename E>
-    QmmmElectrostatic& set_engine_ref(E& e) {
-        sub_.set_engine_ref(e);
-        return *this;
+    void set_evaluator_ref(E& e)
+    {
+        sub_.set_evaluator_ref(e);
     }
 
     template <typename E>
-    QmmmElectrostatic& set_engine(E&) = delete;
+    void set_evaluator(E&) = delete;
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
+    /// @brief Read the embedded engine contribution.
+    /// @return Energy in run units.
     double last_qm_energy() const { return e_qm_; }
+    /// @brief Read the cross LJ contribution.
+    /// @return Energy in run units.
     double last_vdw_energy() const { return e_vdw_; }
+    /// @brief Count the QM/MM cuts.
+    /// @return Number of link hydrogens.
     int last_n_links() const { return sub_.last_n_links(); }
-    std::array<double, 3> last_force_residual() const {
-        return sub_.last_force_residual();
-    }
+    /// @brief Read the force sum after embedding scatter, before LJ.
+    /// @return Cartesian components in run force units.
+    std::array<double, 3> last_force_residual() const { return sub_.last_force_residual(); }
 
   private:
     multiscale::internal::QmSubsystem sub_;
@@ -77,5 +90,4 @@ class QmmmElectrostatic : public Potential {
     double e_vdw_ = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

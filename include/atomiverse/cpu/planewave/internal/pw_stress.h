@@ -5,15 +5,27 @@
 #include <array>
 
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV::cpu::pw::internal
+{
 
 struct PWStrainReference;
 struct PWDensityView;
+
+/// @brief Whether Methfessel–Paxton filling may use the closed-form stress
+///        tensor instead of the strain finite difference.
+///
+/// Admitted settings are those with a regression: first order, for LSDA and the
+/// four pure PBE variants, restricted or collinear, at actual Gamma and on
+/// general k meshes. An empty minority seed is
+/// qualified only for LSDA. Signed occupations and
+/// the signed LSDA minority density (`electronic/vwn5_endpoint.h`) are kept unchanged.
+/// @param functional Exchange-correlation functional.
+/// @param order Methfessel–Paxton order.
+/// @param empty_seed Whether the nominal minority electron count is zero.
+/// @return True when the closed-form tensor applies.
+bool qualifies_mp_tensor(cpu::xc::XCType functional, int order, bool empty_seed);
 
 /// @brief Frozen-density NSCF strain-FD stress σ [eV/Å³], Voigt xx,yy,zz,xy,xz,yz.
 ///
@@ -25,13 +37,10 @@ struct PWDensityView;
 ///
 /// @param frame Geometry [Å]; not mutated.
 /// @param method Plane-wave method members (ecut, k-mesh, UPF path, …).
-std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
-                                             const PW& method,
-                                             PWStrainReference reference,
-                                             PWDensityView density,
-                                             const PWResult& result);
+std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame, const PW& method, PWStrainReference reference,
+                                             PWDensityView density, const PWResult& result);
 
-/// @brief Strain finite-difference stress oracle [eV/Å³] (12 SCF solves).
+/// @brief Strain finite-difference stress oracle [eV/Å³] (12 strained SCFs, plus a central seed for spin PBE-family MP1).
 ///
 /// Central differences of SCF energy under symmetric strain at fixed
 /// fractional coordinates. Used only for dual-gate tests against the
@@ -42,10 +51,6 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
 /// @param frame Geometry [Å]; not mutated.
 /// @param method Plane-wave method members.
 /// @param h Dimensionless strain step (default 2e-3).
-std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
-                                        const PW& method, double h = 2e-3);
+std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame, const PW& method, double h = 2e-3);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

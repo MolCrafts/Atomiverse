@@ -2,28 +2,30 @@
 /// @brief Read-only device Bloch AO values for one GPW assembly.
 #pragma once
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV::cpu::gpw::internal {
+namespace ATV::cpu::gpw::internal
+{
 struct KpointBasisGrid;
 }
 
-namespace ATV::cuda::gpw::internal {
+namespace ATV::cuda::gpw::internal
+{
 
-class KpointBasisDevice {
+class KpointBasisDevice
+{
   public:
-    KpointBasisDevice(cudaStream_t stream,
-                      const cpu::gpw::internal::KpointBasisGrid& host);
+    KpointBasisDevice(cudaStream_t stream, const cpu::gpw::internal::KpointBasisGrid& host);
     ~KpointBasisDevice();
 
     KpointBasisDevice(const KpointBasisDevice&) = delete;
     KpointBasisDevice& operator=(const KpointBasisDevice&) = delete;
 
-    const double2* data() const { return values_; }
-    cudaStream_t stream() const { return stream_; }
-    int nk() const { return nk_; }
-    int nb() const { return nb_; }
-    long npts() const { return npts_; }
+    [[nodiscard]] const double2* data() const { return values_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] int nk() const { return nk_; }
+    [[nodiscard]] int nb() const { return nb_; }
+    [[nodiscard]] long npts() const { return npts_; }
 
   private:
     cudaStream_t stream_;

@@ -22,7 +22,6 @@
 #include "atomiverse/cpu/component/gpw.h"
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/component/path_coupling.h"
-#include "atomiverse/cpu/component/plane_wave.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/component/zero.h"
@@ -38,38 +37,32 @@
 #include "atomiverse/cpu/vibration/supercell.h"
 #include "atomiverse/cpu/vibration/symmetrize.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
 /// @brief Finite-displacement Γ-point phonon preset (supercell-aware).
 ///
 /// Termination is a fixed \(6N_\mathrm{sc}\) displacement budget + one finalize
-/// pass (same budget shape as `Hessian`). Parameters are constructor args and
-/// public members — no `PhononConfig` bag.
-class Phonon : public Driver<ATV::vib::Phase> {
+/// pass (same budget shape as `Hessian`).
+class Phonon : public Driver<ATV::vib::Phase>
+{
   public:
     /// @brief Finite displacements require the complete supercell on each rank.
     bool requires_full_frame() const override { return true; }
-
-    /// @brief Supercell repeats along lattice vector a (≥1).
-    int na = 1;
-    /// @brief Supercell repeats along lattice vector b (≥1).
-    int nb = 1;
-    /// @brief Supercell repeats along lattice vector c (≥1).
-    int nc = 1;
 
     /// @brief Construct with 1×1×1 (phonons of the given cell at Γ).
     Phonon() : Phonon(1, 1, 1) {}
 
     /// @brief Construct with explicit supercell factors.
-    /// @param na_ Repeats along a [dimensionless].
-    /// @param nb_ Repeats along b [dimensionless].
-    /// @param nc_ Repeats along c [dimensionless].
-    Phonon(int na_, int nb_, int nc_) : na(na_), nb(nb_), nc(nc_) {
+    /// @param na Repeats along lattice vector a (≥ 1).
+    /// @param nb Repeats along lattice vector b (≥ 1).
+    /// @param nc Repeats along lattice vector c (≥ 1).
+    /// @throws std::invalid_argument when a factor is below 1.
+    Phonon(int na, int nb, int nc) : na_(na), nb_(nb), nc_(nc)
+    {
+        this->set_units("metal");
         if (na < 1 || nb < 1 || nc < 1)
-            throw std::invalid_argument(
-                "Phonon: supercell factors na,nb,nc must be ≥ 1");
+            throw std::invalid_argument("Phonon: supercell factors na,nb,nc must be ≥ 1");
         // Structural FD chain (no molecular TR diagonalizer / thermochem).
         this->bind_defaults(ReferenceGeometry{workspace_.get()});
         this->bind_defaults(DisplaceStep{workspace_.get()});
@@ -81,6 +74,13 @@ class Phonon : public Driver<ATV::vib::Phase> {
         this->on(ATV::vib::Phase::force).add(cpu::ZeroForces{}, -1000);
         this->on(ATV::vib::Phase::force).add(cpu::ZeroEnergy{}, -999);
     }
+
+    /// @return Supercell repeats along lattice vector a.
+    [[nodiscard]] int na() const { return na_; }
+    /// @return Supercell repeats along lattice vector b.
+    [[nodiscard]] int nb() const { return nb_; }
+    /// @return Supercell repeats along lattice vector c.
+    [[nodiscard]] int nc() const { return nc_; }
 
     /// @brief Run FD phonons on `unit` (expanded by `na×nb×nc` internally).
     ///
@@ -95,34 +95,35 @@ class Phonon : public Driver<ATV::vib::Phase> {
     const PhononResult& last_result() const { return last_result_; }
 
   protected:
-    void install_defaults() override {
+    void install_defaults() override
+    {
         const auto s = this->scan_pending_infra_();
-        this->throw_if_missing_neighbor_list_(
-            s, "Phonon",
-            "Add `phonon.set_neighbor(cpu::md::NeighborList<>{cutoff, "
-            "skin})`.");
+        this->throw_if_missing_neighbor_list_(s, "Phonon",
+                                              "Add `phonon.set_neighbor(cpu::md::NeighborList<>{cutoff, "
+                                              "skin})`.");
         // The workspace (R0, Hessian rows/columns, normal modes) is indexed
         // by the row order the caller handed in, and DisplaceStep restores R0
-        // by row. `atom_modify sort` at the setup rebuild or a later one
-        // would scramble that map silently. Drop sorting for the provider's
-        // life, as Minimize and MC do for their row-indexed state.
+        // by row. An atom sort at the setup rebuild or a later one would
+        // scramble that map silently. Drop sorting for the provider's life, as
+        // Minimize and MC do for their row-indexed state.
         this->for_each_pending_mut([](cpu::Component& c) {
             if (cpu::NeighborProvider* np = c.neighbor_provider())
                 np->forbid_row_reordering();
         });
     }
 
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_force();
         this->require_hessian();
     }
 
   private:
-    std::unique_ptr<HessianWorkspace> workspace_{
-        std::make_unique<HessianWorkspace>()};
+    int na_;
+    int nb_;
+    int nc_;
+    std::unique_ptr<HessianWorkspace> workspace_{std::make_unique<HessianWorkspace>()};
     PhononResult last_result_;
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

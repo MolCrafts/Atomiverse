@@ -6,7 +6,7 @@ Census of `src/cpu/observe/`. Observers **compute**; Recorders write I/O —
 never both. Trajectory math lives in **molpy**; C++ streams frames in.
 Legend: [Roadmap index](index.md).
 
-CUDA counterparts: Mulliken, RDF, stress only.
+CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELPG, RDF, stress and configurational temperature.
 
 | Observable | Where | Anchoring |
 | ---------- | ----- | --------- |
@@ -16,16 +16,19 @@ CUDA counterparts: Mulliken, RDF, stress only.
 | Electron density grid | `DensityGrid` | Via cube Recorder unit test |
 | Species density profile | `SpeciesDensityProfile` | Unit + EDL box regression |
 | Multipole / dipole | `MultipoleObserver` | PySCF-pinned |
-| Virial / kinetic stress | `Virial` | Indirect via NPT/NPH regressions |
+| Kinetic stress | `KineticEnergy` (every MD step, with the kinetic energy) | Recorded frames: Σ m v⊗v of their own velocities (`test_mrec_recorder.py`); pressure via NPT/NPH regressions |
+| Configurational temperature T_C1 / T_CONF | `ConfigurationalTemperature` (CPU and CUDA; Python `md.ConfigurationalTemperature(every, device="cpu"\|"cuda")`) | k_B T_C1 = Σ F² / Σ ∇²U of the interaction potential (Petravic & Delhommelle eq. 7; `ExternalDrive` terms such as `FixEfield` excluded) and the run's ⟨N⟩/(k_B⟨D⟩) (eq. 5). Every force term must be a `CurvatureSource` (PairBorn, CoulLong, KSpaceEwald) or an `ExternalDrive`, else the build is refused. Unit tests: each source's Hessian·F, Laplacian and Laplacian gradient against differences of its own forces; the Ewald Coulomb Laplacian equals the background constant −4π k_e Σq²/V; CUDA: per-atom Hessian·F, Laplacian and Laplacian gradient of each source against the CPU (`tests/cuda/dynamics/test_configurational_temperature.cu`). **No standing T_conf = T_kin gate** |
 | Mulliken | CPU + CUDA | MOPAC / GPW DFT+U |
-| Löwdin / MK / CHELPG | CPU | PySCF `h2o_charges_pyscf` |
+| Natural populations, charges and spin | CPU and CUDA `NPA` property | PySCF 2.15.1 restored NAOs, [molecular cases](multiscale.md#1-atomic-charges) |
+| Löwdin charge and spin | CPU, CUDA (standalone HF) | PySCF 2.15.1 `lowdin.cpp` — RHF water (6-31G*, STO-3G) and UHF OH (STO-3G), Cartesian |
+| MK / CHELPG | CPU + CUDA (RHF or supplied potentials) | Analytic point charges. PySCF 2.15.1 `h2o_esp` charges, potentials and residuals. |
 | Widom μ_ex | `Widom` | Analytic HS free volume |
 | Voronoi volume | `VoronoiVolume` | MetalWalls |
 | Ψ(z) profile | `PotentialProfile` | Analytic planar Poisson |
 | Electrode Q(t) | `ElectrodeChargeObserver` | LAMMPS |
 | Capacitance ⟨δQ²⟩ | `CapacitanceChargeFluctuation` | Limmer closed form |
 | C_QQ(τ) / elastance | electrode observers | **No standing regression** — owe external pin |
-| Classical polarization P | `ClassicalPolarization` | MetalWalls finite-field |
+| Classical polarization P | `cpu::md::ClassicalPolarization` and `cuda::md::ClassicalPolarization` | Cox–Sprik itinerant dipole and polarization across periodic boundaries (see `md/electric-fields/dfield.cpp`) |
 
 ## Recorders
 
@@ -55,9 +58,9 @@ step 0 whatever the cadence.
 | -------- | --- | ---- | ------ | --------- |
 | `Thermo` (`set_thermo`) | ✓ | ✓ async (capture buffer) | both | `ThermoStyle` unit tests; step convention (setup line, completed-step labels, last step off cadence, continued runs) against independent runs (CPU, CUDA); Python CUDA print test |
 | `XyzRecorder` (extxyz via molpy) | ✓ | ✓ async (capture buffer) | CPU only (`XYZ`) | CPU unit tests; step convention against independent runs (CPU, CUDA) |
-| `MrecRecorder` (`*.mrec`, molpy `MrecWriter`) | ✓ (MPI: rank-0 gather) | ✓ | both (`MrecRecorder`), MPI launcher (wire ID 39) | Unit tests: cadence, tag-ordered rows, frame-0 content, identity columns type-only / species-only / both round-tripped through `cpu::from_molpy`, `status` section (CPU); count / cell / image flags on a free flight, CPU ⇄ CUDA column parity incl. `energy_pair` of a two-step LJ run, identity columns (three cases), a held writer never stalls the loop while the buffer has room, a slow writer behind a two-frame and a one-frame capture budget blocks the run yet loses no frame (each equal to an independent run; blocking recorded in `status` and `capture_stats()`), a failing writer stops the run promptly with a failed `status`, a normal run drains without blocking, a budget below one frame is refused when the run starts, a closed recorder refuses a later run (CUDA); step convention — steps 0…n, frame `s` equal to an independent `s`-step run, time = s·dt, boundary step once on continued runs (CPU, CUDA, pytest); task codec + materializer; MPI `DispatchedMdTaskRecordsTheWholeSystemOnRankZero` at 1/2/4 ranks; pytest read-back through `molpy.io.mrec.MrecReader` / `MrecFile.status()` incl. CPU ⇄ CUDA frames |
+| `MrecRecorder` (`*.mrec`, molpy `MrecWriter`) | ✓ (MPI: rank-0 gather) | ✓ | both (`MrecRecorder`), MPI launcher (wire ID 39) | Unit tests: cadence, tag-ordered rows, frame-0 content, identity columns type-only / species-only / both round-tripped through `cpu::from_molpy`, `status` section (CPU); count / cell / image flags on a free flight, CPU ⇄ CUDA column parity incl. `energy_pair` of a two-step LJ run, identity columns (three cases), a held writer never stalls the loop while the buffer has room, a slow writer behind a two-frame and a one-frame capture budget blocks the run yet loses no frame (each equal to an independent run; blocking recorded in `status` and `capture_stats()`), a failing writer stops the run promptly with a failed `status`, a normal run drains without blocking, a budget below one frame is refused when the run starts, a closed recorder refuses a later run (CUDA); step convention — steps 0…n, frame `s` equal to an independent `s`-step run, time = s·dt, boundary step once on continued runs (CPU, CUDA, pytest); task codec + materializer; MPI `TaskDispatcher.DispatchMdTaskWithRecorderWritesWholeSystemOnRankZero` at 1/2/4 ranks; pytest read-back through `molpy.io.mrec.MrecReader` / `MrecFile.status()` incl. CPU ⇄ CUDA frames |
 | `PressureSeries` (SLLOD −P*) | ○ | ✓ | CUDA (`set_pressure_series`) | Step convention: rows 0, k, …, n, each the −P* of an independent CPU run of that many steps |
-| Density cube | ✓ | ○ | — | CPU unit test |
+| Density cube | ✓ | ✓ async (`DensityRecorder`, STO-3G AOs, one `<prefix>.step-N.cube` per captured step) | — | CPU unit tests (`write_cube` keeps the `DensityGrid` samples, full-precision header); CUDA unit test: an Evaluate run writes the step cube with Z from `atomic_number` |
 
 `MrecRecorder` writes the same frames on both backends: x/v/f, charge,
 int32 images, tag, mass, cell, energies (total and per term) and virial,
@@ -127,9 +130,9 @@ write synchronously on the stepping thread and do not use it.
   samples steps 0, k, …, n.
 
 Tests: `tests/cpu/asynchronous/test_capture_buffer.cpp`,
-`tests/cpu/observe/test_async_observers_lossless.cpp`,
+`tests/cpu/asynchronous/test_async_consumer.cpp`,
 `tests/cuda/asynchronous/test_capture_buffer.cu`,
-`tests/cuda/observe/test_rdf_molpy.cu` (`CurveIdenticalUnderBackpressure`),
+`tests/cuda/observe/test_rdf.cu` (`ConsumeLosesNoSampleUnderBackpressure`),
 `tests/cuda/record/test_mrec_recorder.cu`, `python/tests/test_mrec_recorder.py`.
 
 ## Claim gap

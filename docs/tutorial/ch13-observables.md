@@ -86,7 +86,7 @@ Observables are where that pattern pays off a second time.
 An observer never asks *how* the trajectory was produced. It subscribes to the
 driver's capture buffer, receives `positions` and/or `velocities`, and
 computes. So the exact same `ATV::MSD` measures self-diffusion whether the
-forces came from `PairLJCut` (classical MD), an `SCFEvaluator` (AIMD,
+forces came from `PairLJCut` (classical MD), an `RKS` method (AIMD,
 [Comparing Models](ch15-cross-method.md)), or a plane-wave evaluator. The
 capture buffer is the universal seam between *producing* state and
 *analysing* it, exactly as the `Force` capability is the universal seam
@@ -121,8 +121,7 @@ They may omit initialization; use the complete model example when running code.
 
 ## Capturing analysis data
 
-A derived quantity is a **Component** with `role() == ComponentRole::Observer`
-— the Atomiverse spelling of a LAMMPS `compute`. But an observer has a problem
+A derived quantity is a **Component** of the kind `Observer` — the Atomiverse spelling of a LAMMPS `compute`. But an observer has a problem
 the integrator does not: analysis (an FFT, a histogram sweep, a curve fit) is
 often more expensive than a single MD step, and running it inline would throttle
 the hot loop.
@@ -284,12 +283,13 @@ shell-volume normalisation and the bin centres all come from molpy; the
 observer keeps only O(n_bins) state:
 
 ```cpp
-// r_max (Å), n_bins, capture frequency [steps], output file
-ATV::RDF rdf{/*r_max=*/6.0, /*n_bins=*/200, /*freq=*/100, "rdf.dat"};
+// r_max (Å), n_bins, capture frequency [steps]
+ATV::RDF rdf{/*r_max=*/6.0, /*n_bins=*/200, /*freq=*/100};
 sim.set_observer_ref(rdf);   // borrow: rdf must outlive sim
 sim.build();
 sim.run(frame, 1'000'000);
-// rdf.dat now holds two columns: r (Å), g(r); rdf.gr() exposes the curve
+// after the run ends: rdf.bin_centers() is r (Å), rdf.gr() is g(r)
+// cpu::rdf_write_curve("rdf.dat", rdf.bin_centers(), rdf.gr()) writes them
 ```
 
 Choose `r_max` no larger than half the shortest box length (the minimum-image
@@ -312,7 +312,7 @@ over the 20–80 % lag window, then $D = \text{slope}/(2d)$ with $d = 3$:
 
 ```cpp
 // dt between captured frames = timestep * freq = 4 fs * 25 = 100 fs
-ATV::MSD msd{/*dt=*/100.0, /*freq=*/25, "msd.dat"};
+ATV::MSD msd{/*dt=*/100.0, /*freq=*/25};
 sim.set_observer_ref(msd);   // borrow: msd must outlive sim
 sim.build();
 sim.run(frame, 2'000'000);
@@ -322,13 +322,13 @@ const double D = msd.diffusion();                 // Einstein D [Å²/fs]
 ```
 
 The `dt` you pass **must** equal `timestep * freq` — it is the physical time
-between captured frames, the abscissa of MSD(t). The optional fourth
+between captured frames, the abscissa of MSD(t). The optional third
 constructor argument `window` (default 256, at least 1) is the largest lag of
 the curve and of the fit; it also bounds the observer's memory to
 O(`window` · n_atoms), so arbitrarily long runs stream at constant footprint.
 The run must capture at least `window + 1` frames: molpy refuses a lag with no
 time origin instead of clamping it, and the observer then logs a warning and
-writes nothing (`curve()` stays empty, `diffusion()` stays `NaN`). Positions
+has no result (`curve()` stays empty, `diffusion()` stays `NaN`). Positions
 must be continuous across the periodic boundary — the cell travels with every
 frame, and molpy refuses (and the observer counts and reports) a frame whose
 step from the previous one exceeds half the cell height.
@@ -343,8 +343,8 @@ degrees of freedom — equal to the FFT batch autocorrelation to round-off) and
 reads the curve at `finalize()`:
 
 ```cpp
-// dt (fs), resolution (max lag in captured frames, >= 1), freq [steps], output
-ATV::VACF vacf{/*dt=*/100.0, /*resolution=*/256, /*freq=*/25, "vacf.dat"};
+// dt (fs), resolution (max lag in captured frames, >= 1), freq [steps]
+ATV::VACF vacf{/*dt=*/100.0, /*resolution=*/256, /*freq=*/25};
 sim.set_observer_ref(vacf);  // borrow: vacf must outlive sim
 sim.build();
 sim.run(frame, 2'000'000);
@@ -354,7 +354,7 @@ const std::vector<double>& c = vacf.curve();   // VACF(t), c[0] == ⟨δv_d²⟩
 
 `resolution` bounds both the max lag of the curve and the observer's memory
 (O(`resolution` · n_atoms)); the run must capture at least `resolution + 1`
-frames, or the observer warns and writes nothing.
+frames, or the observer warns and has no result.
 
 The VACF requires a constant atom count over the captured window (single rank,
 no domain migration). Its running time-integral is the Green-Kubo diffusion
@@ -431,11 +431,11 @@ assert the molpy FFI round-trip and the observer plumbing:
   [`tests/cpu/observe/test_vacf.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/observe/test_vacf.cpp)
 - RDF: the g(r) histogram math lives in molpy, not in C++, so the check that
   matters is the accumulator-parity test
-  [`tests/cuda/observe/test_rdf_molpy.cu`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cuda/observe/test_rdf_molpy.cu)
+  [`tests/cuda/observe/test_rdf.cu`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cuda/observe/test_rdf.cu)
 
 Energy conservation and ensemble-level observable averages are physical
-regression and benchmark cases (`regressions/md`,
-[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/compare/lj-lammps)), not unit tests. The molpy analysis kernels
+regression and benchmark cases ([`md`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md),
+[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps)), not unit tests. The molpy analysis kernels
 (`compute::Msd`/`Vacf`/`Rdf`/`LinearFit`) are validated by molpy's
 own Rust test suite, which is the source of truth for the analysis mathematics.
 

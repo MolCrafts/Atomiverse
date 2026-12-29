@@ -83,7 +83,7 @@ Two common failure modes:
 Classical remedies:
 
 - **Damping** \(P\leftarrow(1-\alpha)P_{\mathrm{new}}+\alpha P_{\mathrm{old}}\)
-  (`damping_factor`; \(\alpha\) = fraction of *old* density kept).
+  (`set_damping`; \(\alpha\) = fraction of *old* density kept).
 - **Level shift** (Saunders–Hillier): raise virtual levels by \(\lambda\). After
   convergence the engine re-diagonalises the unshifted Fock matrix.
 
@@ -96,9 +96,9 @@ final convergence criteria rather than treating this sequence as universal.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.damping_factor = 0.5;  // retain half the previous density
-rhf.level_shift = 0.2;     // Hartree; 0 disables
-rhf.run(frame);
+rhf.set_damping(0.5); // retain half the previous density
+rhf.set_level_shift(0.2);     // Hartree; 0 disables
+rhf.calc_energy(frame);
 ```
 
 ### Results
@@ -111,6 +111,87 @@ once the iteration is stable enough for CDIIS.
 
 ## Initial guesses
 
+UHF defaults to Hcore. To inspect the energy of a MINAO start, run one
+iteration with zero damping. The first energy uses the input density.
+The orbitals have already advanced when the call returns.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([11], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+method = UHF("6-31G", n_alpha=6, n_beta=5, max_iter=1)
+method.set_init_guess("minao")
+alpha, beta, overlap = method.initial_density(frame, with_overlap=True)
+print(np.trace((alpha + beta) @ overlap))  # about 10.99944 electrons
+method.set_damping(0.0)
+method.calc_energy(frame)
+print(method.energy())  # about -161.78346344 Ha for neutral Na
+```
+
+By default, `alpha, beta = method.initial_density(frame)` returns two
+independent arrays in native AO order. Add `with_overlap=True` to get
+the metric for electron counts. Like `run`, `initial_density` reads the
+geometry in the Frame’s declared units. It ignores previous densities and
+leaves the Frame and any previous SCF result unchanged.
+
+UHF projects occupied MINAO (ANO-RCC) orbitals onto a full-rank
+Cartesian or spherical all-electron basis. Each populated UHF spin
+channel starts with half the
+projected density. Ghosts contribute only target orbitals. Projection can
+lose norm, and changing the molecular charge leaves the neutral atomic
+occupations unchanged. ECP targets and spherical
+targets with discarded overlap modes use Hcore. A missing
+auxiliary element also triggers a warning with its atomic number. The
+orbital basis must independently cover every atom. See the
+[HF roadmap](../roadmap/hartree-fock.md) for element coverage.
+
+### Selecting an open-shell state
+
+A chain of parallel OH radicals can converge to different determinants at
+the same spin projection. Start with a fresh method and match the guess,
+damping and DIIS history when comparing populations. This five-OH example
+uses spherical def2-SVP and the equal-spin MINAO start of PySCF UHF with
+`init_guess_breaksym = 0`. The first orbital filling sets the requested
+25 alpha and 20 beta electrons.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1] * 5, dtype=np.uint32))
+atoms.insert("x", np.repeat(1.5 * np.arange(5), 2))
+atoms.insert("y", np.zeros(10))
+atoms.insert("z", np.tile([0.0, 0.96966], 5))
+frame["atoms"] = atoms
+
+method = UHF("def2-SVP", 25, 20, tol=1e-12, max_iter=200)
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(6, start=1)
+method.set_convergence(method.tol, residual=1e-10)
+method.calc_energy(frame)
+if not method.converged():
+    raise RuntimeError("OH chain did not converge")
+charges, spins = method.mulliken()
+print(method.energy(), method.spin_square())  # about -375.933213 Ha and 8.804105
+print(charges, spins)
+```
+
 ### Theory
 
 SCF is local. The guess chooses the basin and the starting distance to a
@@ -119,7 +200,7 @@ stationary point.
 | Guess | Idea |
 |---|---|
 | Hcore | Diagonalise \(T+V_{ne}\). Always available; poorest. |
-| MINAO / SAD | Superposition of atomic densities (default). |
+| MINAO / SAD | Projection of neutral atomic densities. |
 | Extended Hückel | Empirical \(F\); one diagonalisation → orbitals (H–Ar tables). |
 | SAP | Superposition of atomic potentials; density-free (\(Z\le 118\)). |
 
@@ -130,8 +211,8 @@ spin-symmetric guess.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP, /*charge=*/0, /*tol=*/1e-9};
-rhf.init_guess = cpu::scf::InitGuess::Hueckel; // or SAP, MINAO, Hcore
-rhf.run(frame);
+rhf.set_init_guess(cpu::scf::InitGuess::Hueckel); // or SAP, MINAO, Hcore
+rhf.calc_energy(frame);
 ```
 
 ### Results
@@ -167,12 +248,11 @@ switch to CDIIS when \(\max|e|\) falls below a threshold.
 
 ```cpp
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/5};
-uhf.mixer = cpu::scf::MixerKind::ADIIS_CDIIS;
-uhf.mixer_switch_tol = 1e-2;
-uhf.run(frame);
+uhf.set_mixer(cpu::scf::MixerKind::ADIIS_CDIIS, 1e-2);
+uhf.calc_energy(frame);
 ```
 
-Default `MixerKind::CDIIS` leaves the historical path unchanged.
+The default is `MixerKind::CDIIS`.
 
 ### Results
 
@@ -198,18 +278,15 @@ an augmented eigenproblem with matrix-free \(\sigma\)-products (Sun). Trust
 radius and energy backtracking stabilise the macro-iterations.
 
 Cost per Newton step exceeds one CDIIS extrapolation. Staging: DIIS until
-\(\max|e|<\texttt{soscf\_start}\), then SOSCF. Implemented for RHF/UHF only
+\(\max|e|\) falls below the `start` argument of `set_soscf`, then SOSCF. Implemented for RHF/UHF only
 (not KS).
 
 ### Practice
 
 ```cpp
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/5};
-uhf.soscf = true;
-uhf.soscf_start = 0.25;
-uhf.soscf_max_micro = 12;
-uhf.soscf_trust = 0.4;
-uhf.run(frame);
+uhf.set_soscf(true, 0.25);
+uhf.calc_energy(frame);
 // uhf.soscf_iterations() — Newton macro-steps (diagnostic)
 ```
 

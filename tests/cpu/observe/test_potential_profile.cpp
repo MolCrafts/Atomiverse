@@ -1,9 +1,11 @@
 /// @file tests/cpu/observe/test_potential_profile.cpp
-/// @brief Unit: PotentialProfile planar Poisson mid-gap E and Ψ(z).
+/// @brief Unit tests of `cpu::PotentialProfile`
+///        (cpu/observe/potential_profile.h): planar Poisson mid-gap E and Ψ(z).
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -15,10 +17,12 @@
 using namespace ATV;
 using cpu::PotentialProfile;
 
-namespace {
+namespace
+{
 
 /// Two-sheet parallel plate: +Q at z=5.5, −Q at z=14.5; box 10×10×20.
-cpu::Frame two_sheet_plate(double Q = 1.0) {
+cpu::Frame two_sheet_plate(double Q = 1.0)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 5.0;
     f.span(kAtom_y)[0] = 5.0;
@@ -42,9 +46,10 @@ cpu::Frame two_sheet_plate(double Q = 1.0) {
 
 } // namespace
 
-TEST(PotentialProfile, ParallelPlateMidGapFieldAndDrop) {
-    // Offline pin (REFERENCE.md): σ = 0.01 e/Å², E = 4π ke σ
-    constexpr double ke = units::UnitSystem::lj().qqrd2e();
+TEST(PotentialProfile, LaunchSolvesParallelPlateFieldAndPotentialDrop)
+{
+    // Closed form: σ = 0.01 e/Å², E = 4π ke σ
+    constexpr double ke = units::UnitSystem::lj().coulomb_constant();
     constexpr double four_pi_ke = 4.0 * units::pi * ke;
     constexpr double A = 100.0;
     constexpr double sigma = 1.0 / A;
@@ -79,14 +84,39 @@ TEST(PotentialProfile, ParallelPlateMidGapFieldAndDrop) {
     EXPECT_NEAR(obs.rho()[14], -sigma / obs.dz(), 1e-12);
 }
 
-TEST(PotentialProfile, InvalidCtorThrows) {
+TEST(PotentialProfile, ZCenterOffsetsFromLeftEdgeByHalfABin)
+{
+    const PotentialProfile profile(4, -3.0, 5.0);
+    EXPECT_DOUBLE_EQ(profile.z_center(0), -2.0);
+    EXPECT_DOUBLE_EQ(profile.z_center(3), 4.0);
+}
+
+TEST(PotentialProfile, ConstructorRejectsInvalidBinsAndWindows)
+{
     EXPECT_THROW(PotentialProfile(0, 0.0, 10.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(-1, 0.0, 10.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(10, 5.0, 5.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(10, 5.0, 4.0), std::invalid_argument);
+    using Limits = std::numeric_limits<double>;
+    EXPECT_THROW(PotentialProfile(10, -Limits::infinity(), 0.0), std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, 0.0, Limits::infinity()), std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, -Limits::max(), Limits::max()), std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, 0.0, Limits::denorm_min()), std::invalid_argument);
 }
 
-TEST(PotentialProfile, EmptyWindowNoChargeZeroProfile) {
+TEST(PotentialProfile, LaunchRejectsMissingBoxBeforePublishingDrop)
+{
+    auto frame = two_sheet_plate();
+    frame.box = cpu::Box{};
+    PotentialProfile obs(20, 0.0, 20.0);
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, frame, 0, 0};
+    EXPECT_THROW(obs.launch(lc), std::invalid_argument);
+    EXPECT_FALSE(frame.meta.contains(kPotentialDrop.key));
+}
+
+TEST(PotentialProfile, LaunchGivesZeroProfileWhenNoChargeInWindow)
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_y)[0] = 0.0;

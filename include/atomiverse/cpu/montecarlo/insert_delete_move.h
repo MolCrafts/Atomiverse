@@ -10,9 +10,8 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV::cpu::mc
+{
 
 /// @brief Monte Carlo trial move for μVT: with equal probability, either
 ///        **insert** one atom at a uniform position in the cell or **delete**
@@ -36,30 +35,32 @@ namespace mc {
 /// N = 0 is simply rejected".
 ///
 /// Role `Mover`, capabilities `None`. Bound to `sampling::Phase::propose`.
-class InsertDeleteMove : public cpu::Mover {
+class InsertDeleteMove : public cpu::Mover
+{
   public:
     /// @param type Force-field type stamped on inserted atoms (must be > 0;
     ///        written when the Frame carries `kAtom_type`).
     /// @param atomic_number Species Z stamped on inserted atoms (0..118, 0 =
     ///        no element; written when the Frame carries
     ///        `kAtom_atomic_number`).
-    /// @param mass_amu Mass [amu] stamped on inserted atoms (must be > 0;
+    /// @param mass Mass in the run unit system stamped on inserted atoms (must be > 0;
     ///        use the same species mass the `GcmcMetropolis` Λ was built
     ///        from).
     /// @throws std::invalid_argument on a non-positive type or mass, or Z
     ///         outside 0..118.
-    InsertDeleteMove(int type, int atomic_number, double mass_amu);
+    InsertDeleteMove(int type, int atomic_number, double mass);
 
     /// @brief Component identifier.
     /// @return "insert_delete".
-    std::string name() const override { return "insert_delete"; }
+    [[nodiscard]] std::string name() const override { return "insert_delete"; }
 
     /// @brief Structural role.
     /// @return `ComponentRole::Mover`.
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::sampling::Phase::propose, 0)};
     }
 
@@ -72,9 +73,7 @@ class InsertDeleteMove : public cpu::Mover {
   private:
     int type_;          ///< Force-field type stamped on inserted atoms.
     int atomic_number_; ///< Species Z stamped on inserted atoms.
-    double mass_amu_;   ///< Mass [amu] stamped on inserted atoms.
+    double mass_;       ///< Mass in the run unit system stamped on inserted atoms.
 };
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

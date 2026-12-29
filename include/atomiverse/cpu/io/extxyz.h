@@ -11,11 +11,12 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Load the first frame of an (ext)XYZ file into a new cpu::Frame.
 ///
@@ -39,5 +40,8 @@ namespace cpu {
 ///          `std::runtime_error` naming the path.
 Frame load_extxyz(const std::string& path);
 
-} // namespace cpu
-} // namespace ATV
+/// Explicit source-unit declaration for files without unit metadata. A
+/// conflicting declaration in the file is rejected; numbers are unchanged.
+Frame load_extxyz(const std::string& path, std::string_view source_profile);
+
+} // namespace ATV::cpu

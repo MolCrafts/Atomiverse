@@ -8,19 +8,16 @@
 /// Møller–Plesset corrections:
 /// \f[
 ///   E_{\mathrm{corr}}^{\mathrm{MP3}} = E^{(2)} + E^{(3)}.
-/// \f]
-/// Matches the spin-orbital / Szabo–Ostlund diagram sum used by Psi4
-/// (`energy('mp3')`) and the Psi4NumPy reference (spatial reduction of the
-/// same diagrams). PySCF 2.x does not ship `mp.MP3`; the offline pin rebuilds
-/// the same formula on PySCF RHF orbitals + MO ERIs.
+/// \f] This is the spatial reduction of the spin-orbital diagrams of Szabo and
+/// Ostlund.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Canonical closed-shell MP3 energy (RMP3).
-struct MP3Result {
+struct MP3Result
+{
     /// @brief Total correlation \(E^{(2)}+E^{(3)}\) [Hartree].
     double e_corr = 0.0;
     /// @brief Total energy = scf.energy + e_corr [Hartree].
@@ -35,6 +32,4 @@ struct MP3Result {
 
 // Public: RHF::mp3(frame). Pack entry is private (internal/mp3_pack.h).
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

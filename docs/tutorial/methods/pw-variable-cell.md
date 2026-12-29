@@ -1,7 +1,5 @@
 # Plane-wave variable-cell relaxation
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Isotropic cell relaxation (CELL_OPT) on top of the periodic plane-wave KS-DFT
 engine. After each force-phase SCF the directly mounted `cpu::pw::PW` writes the
 Nielsen–Martin analytic stress to `kStress` (the plan consumes stress, so one
@@ -11,7 +9,7 @@ terminates on the residual hydrostatic stress. The section covers the CPU
 backend: relaxed lattice constant, residual stress and Frame energy of diamond
 Si.
 
-Case: `ctest -R '^pw/variable-cell$'` — sources and oracle record in [`regressions/pw/variable-cell/`](../../../regressions/pw/variable-cell/). One section of the case per `##` heading below: `atv_regressions --case pw/variable-cell --section <name>`.
+Record of the comparison with the reference program: [`regressions/pw/variable-cell/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/variable-cell).
 
 Roadmap: [optimization.md](../../roadmap/optimization.md) § cell relax;
 [dft.md](../../roadmap/dft.md) § PW CELL_OPT.
@@ -66,11 +64,11 @@ zero). The conventional cubic lattice constant is \(a = 2\,\mathrm{cell}_{01}\)
 | Piece | Role |
 | ----- | ---- |
 | `IsotropicCellRelax(P_target, alpha)` | steepest-descent scale toward \(P_\mathrm{target}\) |
-| `bulk_mod`, `max_scale` | soft \(B\) and per-step \(\lvert s-1\rvert\) cap (damp flat incomplete-basis EOS) |
+| `set_cell_step(alpha0, max_scale, bulk_mod)` | gain, soft \(B\) and per-step \(\lvert s-1\rvert\) cap (damp flat incomplete-basis EOS) |
 | `StressConverged{0, stol}` | stop when \(\max_d\lvert\sigma_{dd}-\sigma^\*\rvert \le \mathrm{stol}\) |
 
 **XC / spin / occupations.** `XCType::LSDA`; restricted closed shell; no metallic
-smearing. **BZ sampling.** Uniform Monkhorst–Pack `k_mesh`³ (\(2\times2\times2\)).
+smearing. **BZ sampling.** Uniform Monkhorst–Pack mesh (\(2\times2\times2\)).
 
 **Observables.**
 
@@ -93,14 +91,15 @@ set_diamond_si(frame, kA0);       // fcc primitive: type 14, mass 28.0855,
                                   // atom 1 at (a/4.0)(1,1,1), cell (a/2)(0,1,1)…
 
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 40;
+          cpu::scf::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+method.set_convergence(1e-6);
+method.set_max_iter(40);
 
 cpu::minimizer::Minimize opt;
-cpu::minimizer::IsotropicCellRelax cell(/*P_target*/ 0.0, /*alpha*/ 1.0);
-cell.bulk_mod = 3.5;           // eV/Å³ — soft B damps incomplete-basis EOS
-cell.max_scale = 0.012;        // |s−1| cap per step
+cpu::minimizer::IsotropicCellRelax cell(/*P_target*/ 0.0);
+cell.set_cell_step(/*alpha0*/ 1.0, /*max_scale*/ 0.012,  // |s−1| cap per step
+                   /*bulk_mod*/ 3.5);  // eV/Å³ — soft B damps incomplete-basis EOS
 opt.set_optimizer_ref(cell);
 opt.add_criterion(cpu::StressConverged{0.0, kStol});
 opt.on(minimizer::Phase::force).add(std::move(method));  // stress: the plan consumes it
@@ -114,7 +113,7 @@ const double e_ev = frame.meta.get(kEnergy);  // eV
 
 Headers: `cpu/minimize/minimize.h`, `cpu/minimize/cell_relax.h`
 (`IsotropicCellRelax`), `cpu/driver/criteria.h` (`StressConverged`),
-`cpu/planewave/pw_solver.h` (`PW`). The UPF is the in-tree
+`cpu/planewave/pw.h` (`PW`). The UPF is the in-tree
 `tests/data/pw/Si_lda_nc.upf`.
 
 ### Validation
@@ -140,7 +139,7 @@ an offline **CELL_OPT methodology** twin only (GTH ≠ ONCV).
 | Basis atoms | \((0,0,0)\), \((a/4,a/4,a/4)\) |
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| k-mesh | \(2\times 2\times 2\) (`k_mesh = 2`) |
+| k-mesh | \(2\times 2\times 2\), centered on Γ |
 | SCF tol / `max_iter` | \(10^{-6}\) / 40 |
 | XC | LSDA |
 | Relax | α=1, `bulk_mod`=3.5 eV/Å³, `max_scale`=0.012, budget 3 |

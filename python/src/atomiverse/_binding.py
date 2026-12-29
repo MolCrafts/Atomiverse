@@ -21,18 +21,18 @@ from __future__ import annotations
 
 import importlib
 from types import ModuleType
-from typing import Any, Optional
+from typing import Any
 
 __all__ = [
+    "DOMAINS",
+    "INSTALL_HINT",
+    "MissingDomainError",
     "_cpp",
     "extension_available",
     "extension_load_error",
-    "require_cpp",
-    "INSTALL_HINT",
-    "DOMAINS",
-    "MissingDomainError",
     "has_domain",
     "missing_domain_message",
+    "require_cpp",
     "require_domain",
 ]
 
@@ -66,7 +66,7 @@ class _MissingExtension:
 _EXTENSION_NAMES = ("atomiverse._atomiverse", "_atomiverse")
 
 
-def _try_import_extension() -> tuple[Optional[ModuleType], Optional[ImportError]]:
+def _try_import_extension() -> tuple[ModuleType | None, ImportError | None]:
     """Return ``(module, None)``, ``(None, None)`` if absent, or
     ``(None, error)`` if an extension was found but failed to load."""
     # import_module, not `from . import`: inside the half-initialized package
@@ -102,7 +102,7 @@ def extension_available() -> bool:
     return _ext is not None
 
 
-def extension_load_error() -> Optional[ImportError]:
+def extension_load_error() -> ImportError | None:
     """Return the loader error of an extension that is present but broken.
 
     @return The ``ImportError`` raised while loading ``_atomiverse``, or None
@@ -121,9 +121,7 @@ def require_cpp() -> ModuleType:
     if _ext is not None:
         return _ext
     if _load_error is not None:
-        raise ImportError(
-            f"The Atomiverse C++ extension failed to load: {_load_error}"
-        ) from _load_error
+        raise ImportError(f"The Atomiverse C++ extension failed to load: {_load_error}") from _load_error
     raise ImportError(INSTALL_HINT)
 
 
@@ -135,11 +133,15 @@ DOMAINS: dict[str, tuple[str, str]] = {
     "potentials": ("ATV_BUILD_POTENTIALS", "PairLJCut"),
     "md": ("ATV_BUILD_MD", "MD"),
     "minimize": ("ATV_BUILD_MINIMIZER", "Minimize"),
+    "path": ("ATV_BUILD_PATH", "NEB"),
     "mc": ("ATV_BUILD_MC", "MC"),
     "vib": ("ATV_BUILD_VIB", "Hessian"),
+    "fem": ("ATV_BUILD_FEM", "StaticProblem"),
     "am1": ("ATV_BUILD_SEMIEMPIRICAL", "AM1"),
     "hf": ("ATV_BUILD_HF", "RHF"),
+    "gpw": ("ATV_BUILD_GPW", "GpwDft"),
     "pw": ("ATV_BUILD_PW", "PW"),
+    "class2": ("ATV_BUILD_CLASS2", "PairLJClass2CoulLong"),
     "kspace": ("ATV_BUILD_KSPACE", "KSpacePME"),
 }
 

@@ -4,7 +4,8 @@
 
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 
-namespace ATV::cuda::semiempirical::internal {
+namespace ATV::cuda::semiempirical::internal
+{
 
 /// @brief Overwrite dense column-major Hcore and core repulsion [eV].
 /// Includes one-center levels, analytic 1s/2s/2p STO resonance, electron-core
@@ -15,8 +16,7 @@ namespace ATV::cuda::semiempirical::internal {
 /// device status. No allocation, pair-cache storage or host scientific transfer.
 /// status is overwritten: 0=success, 1=invalid geometry/result, 2=unsupported
 /// identity. Owner checks status before publishing results, including n_atoms=1.
-void hcore(int n_atoms, int n_orbitals, const NDDOAtom* atoms, const double* x,
-           const double* y, const double* z, double* matrix,
-           double* core_repulsion, int* status, cudaStream_t stream);
+void hcore(int n_atoms, int n_orbitals, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
+           double* matrix, double* core_repulsion, int* status, cudaStream_t stream);
 
 } // namespace ATV::cuda::semiempirical::internal

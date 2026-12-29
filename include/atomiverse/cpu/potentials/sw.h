@@ -1,14 +1,8 @@
 /// @file cpu/potentials/sw.h
 /// @brief cpu::StillingerWeber — the engine's first three-body force style.
 ///
-/// Thread-owned force buffers and short-neighbor traversal ported from LAMMPS
-/// `src/OPENMP/pair_sw_omp.cpp` and fused radial/angular coefficients from
-/// `src/MANYBODY/pair_sw.cpp`, checkout
-/// `a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. Distributed under the GNU General
-/// Public License (GPL-2.0-only).
+/// Each thread owns its force buffer and walks a shortened neighbor list; the
+/// radial and angular coefficients are fused per type triple.
 #pragma once
 
 #include <array>
@@ -21,14 +15,16 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/molpy.hpp"
+#include "atomiverse/potentials/internal/sw_tables.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Stillinger-Weber parameterization for one element (lookup, no parsing).
 ///
-/// @see sw_data/sw_tables.h for the functional form and the published values.
-class SWPotential {
+/// @see potentials/internal/sw_tables.h for the functional form and the published values.
+class SWPotential
+{
   public:
     /// @brief Look up a Stillinger-Weber parameterization.
     /// @param element Chemical element (molpy periodic-table enum).
@@ -37,74 +33,49 @@ class SWPotential {
     SWPotential(molrs::Element element, std::string_view name);
 
     /// @brief Cutoff `a * sigma` [Angstrom]. Both terms vanish identically here.
-    double cutoff() const { return a_ * sigma_; }
+    [[nodiscard]] double cutoff() const { return potentials::internal::sw_si.cutoff; }
 
     /// @brief Two-body energy phi2(r) [eV]. Zero at and beyond the cutoff.
     /// @param r Separation [Angstrom].
-    double phi2(double r) const { return two_body(r, nullptr); }
+    [[nodiscard]] double phi2(double r) const { return potentials::internal::sw_si.pair[0][0].two_body(r, nullptr); }
 
     /// @brief d(phi2)/dr [eV/Angstrom]. Zero at and beyond the cutoff.
     /// @param r Separation [Angstrom].
-    double dphi2(double r) const {
-        double derivative;
-        two_body(r, &derivative);
+    [[nodiscard]] double dphi2(double r) const
+    {
+        double derivative = 0.0;
+        potentials::internal::sw_si.pair[0][0].two_body(r, &derivative);
         return derivative;
     }
 
     /// @brief Three-body radial factor exp(gamma*sigma/(r - a*sigma)).
     /// @param r Leg length [Angstrom].
-    double g(double r) const {
+    [[nodiscard]] double g(double r) const
+    {
         const double rc = cutoff();
         if (r >= rc)
             return 0.0;
-        return std::exp(gamma_ * sigma_ / (r - rc));
+        return std::exp(potentials::internal::sw_si.pair[0][0].gamma_sigma / (r - rc));
     }
 
     /// @brief d(g)/dr [1/Angstrom].
     /// @param r Leg length [Angstrom].
-    double dg(double r) const {
+    [[nodiscard]] double dg(double r) const
+    {
         const double rc = cutoff();
         if (r >= rc)
             return 0.0;
-        return g(r) * (-gamma_ * sigma_ / ((r - rc) * (r - rc)));
+        return g(r) * (-potentials::internal::sw_si.pair[0][0].gamma_sigma / ((r - rc) * (r - rc)));
     }
 
     /// @brief Three-body strength lambda * eps [eV].
-    double lambda_eps() const { return lambda_ * eps_; }
-    /// @brief The tetrahedral reference cosine, -1/3.
-    double cos_theta0() const { return cos_theta0_; }
-
-  private:
-    friend class StillingerWeber;
-
-    // Energy and its optional derivative share one exponential and power pair.
-    // Keep the fused kernel private; the public operations retain their units.
-    double two_body(double r, double* derivative) const {
-        const double rc = cutoff();
-        if (r >= rc) {
-            if (derivative)
-                *derivative = 0.0;
-            return 0.0;
-        }
-        const double rinv = 1.0 / r;
-        const double sr = sigma_ * rinv, sr2 = sr * sr;
-        const double sp = p_ == 4.0 ? sr2 * sr2 : std::pow(sr, p_);
-        const double sq = q_ == 0.0 ? 1.0 : std::pow(sr, q_);
-        const double rainv = 1.0 / (r - rc);
-        const double prefactor = A_ * eps_ * std::exp(sigma_ * rainv);
-        const double bracket = B_ * sp - sq;
-        if (derivative)
-            *derivative = prefactor
-                          * ((-p_ * B_ * sp + q_ * sq) * rinv
-                             - bracket * sigma_ * rainv * rainv);
-        return prefactor * bracket;
-    }
-
-    double eps_ = 0, sigma_ = 0, A_ = 0, B_ = 0, p_ = 0, q_ = 0, a_ = 0;
-    double lambda_ = 0, gamma_ = 0, cos_theta0_ = 0;
+    [[nodiscard]] double lambda_eps() const { return potentials::internal::sw_si.angle[0][0][0].lambda_eps; }
+    /// @brief Tetrahedral reference cosine of the silicon parameter set.
+    /// @return Dimensionless cosine rounded to -0.333333333333.
+    [[nodiscard]] double cos_theta0() const { return potentials::internal::sw_si.angle[0][0][0].cosine; }
 };
 
-/// @brief Stillinger-Weber three-body force style (single element).
+/// @brief Stillinger-Weber three-body force style for silicon or GaN.
 ///
 /// For each atom `i` the angular term enumerates every unordered pair `(j,k)` of
 /// `i`'s neighbours. That enumeration is only possible over a **full** list: a half
@@ -115,44 +86,42 @@ class SWPotential {
 /// Like `cpu::EAM`, this is a `Potential + NeighborConsumer` bound with
 /// `.on(md::Phase::force).add(...)`. Owned centres use full neighbour rows;
 /// ghost force contributions reverse to owners.
-class StillingerWeber : public cpu::Potential, public cpu::NeighborConsumer {
+class StillingerWeber : public cpu::Potential, public cpu::NeighborConsumer
+{
   public:
+    /// @brief Evaluate the single-element silicon potential.
+    /// @param threebody Include angular interactions.
     /// @param potential Parameterization (constructed by lookup).
-    explicit StillingerWeber(SWPotential potential);
+    explicit StillingerWeber(SWPotential potential, bool threebody = true);
 
-    std::string name() const override { return "sw"; }
+    /// @brief Select the binary Bere–Serra potential by name.
+    /// @param name "GaN" requires kAtom_atomic_number = 31 or 7 on each atom.
+    /// @param threebody Include angular interactions.
+    explicit StillingerWeber(std::string_view name, bool threebody = true);
+
+    [[nodiscard]] std::string name() const override { return "sw"; }
     /* role via Potential/kind base */
 
     /// @brief Cutoff the neighbor list must cover [Angstrom] — `a * sigma`.
-    AccReal neighbor_cutoff() const override { return pot_.cutoff(); }
-    NeighborListMode neighbor_list_mode() const override {
-        return NeighborListMode::Full;
-    }
-    const cpu::NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return table_->cutoff; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     static constexpr std::array kGhosts = {
         GhostField::read_stable(kAtom_tag, "StillingerWeber"),
+        GhostField::read_stable(kAtom_atomic_number, "StillingerWeber"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
-        return kGhosts;
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
+    {
+        return std::span{kGhosts}.first(table_ == &potentials::internal::sw_gan ? 2 : 1);
     }
 
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
-    void destroy(const cpu::DestroyContext& ctx) override;
-    std::size_t memory_bytes() const override {
-        std::size_t bytes = 0;
-        for (const auto& neighbors : short_neighbors_)
-            bytes += neighbors.capacity() * sizeof(int);
-        return bytes;
-    }
 
   private:
-    SWPotential pot_;
-    std::vector<std::vector<int>> short_neighbors_;
+    const potentials::internal::SWTable* table_;
+    bool threebody_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

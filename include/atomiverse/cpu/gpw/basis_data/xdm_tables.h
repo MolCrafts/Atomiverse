@@ -1,11 +1,10 @@
 /// @file cpu/gpw/basis_data/xdm_tables.h
 /// @brief Free-atom XDM reference tables (polarizability + multipole moments).
 ///
-/// Free-atom static polarizability \(\alpha\) [Bohr³] from CRC Handbook 88th Ed.
-/// (same source as postg / QE `alpha_free`). Free-atom multipole moments
-/// \(M_1,M_2,M_3\) [a.u.] are chosen so identical-atom XDM \(C_6,C_8,C_{10}\)
-/// match literature free-atom dispersion coefficients under the Becke–Johnson
-/// combination rules:
+/// Free-atom static polarizability \(\alpha\) [Bohr³] from CRC Handbook 88th
+/// Ed. Free-atom multipole moments \(M_1,M_2,M_3\) [a.u.] are chosen so
+/// identical-atom XDM \(C_6,C_8,C_{10}\) match literature free-atom dispersion
+/// coefficients under the Becke–Johnson combination rules:
 ///
 ///   - H: Yan, Babb, Dalgarno, Drake, Phys. Rev. A 54, 2824 (1996)
 ///         \(C_6=6.4990267\), \(C_8=124.3991\), \(C_{10}=3285.828\)
@@ -46,9 +45,9 @@ inline bool xdm_supports_element(int Z) {
     return Z >= 1 && Z <= kXdmNFree && kXdmFreeAtom[Z - 1][0] > 0.0;
 }
 
-/// @brief QE NC-PBE BJ damping a1 (dimensionless).
+/// @brief NC-PBE BJ damping a1 (dimensionless).
 constexpr double kXdmPbeA1 = 0.4283;
-/// @brief QE NC-PBE BJ damping a2 [Bohr] (= 2.4690 Å / a0).
+/// @brief NC-PBE BJ damping a2 [Bohr] (= 2.4690 Å / a0).
 constexpr double kXdmPbeA2Bohr = 4.6657338220946531;
 
 } // namespace gpw

@@ -12,21 +12,20 @@
 ///   4. Write E to frame.scalars->energy
 ///
 /// @see the concrete method (cuda::scf::RHF) private cycle for the inner solver that owns this helper
-/// @see internal::RHFFock for the Fock matrix builder
+/// @see internal::RHFFockDevice for the Fock matrix builder
 #pragma once
 
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV::cuda::scf::internal
+{
 
 #ifdef ATV_HAS_HF
 
 /// @brief Back-transform MO coefficients, rebuild density, compute RHF energy.
-class RHFDensity {
+class RHFDensity
+{
   public:
     /// @brief Construct with occupation count.
     /// @param n_occ Number of doubly-occupied orbitals [dimensionless].
@@ -45,18 +44,14 @@ class RHFDensity {
     /// @brief Free cuBLAS handle and scratch buffer.
     /// @param ctx Destroy context (CUDA stream + device frame).
     /// @param ws SCF electronic-structure workspace.
-    void destroy(const SolverContext& ctx, SCFWorkspace& ws);
+    void destroy();
 
   private:
     int n_occ_;                     ///< Doubly-occupied orbital count.
     void* cublas_handle_ = nullptr; ///< cuBLAS handle.
-    double* d_HplusF_ =
-        nullptr; ///< Temporary Hcore+F for energy [device, n*n].
+    double* d_HplusF_ = nullptr;    ///< Temporary Hcore+F for energy [device, n*n].
 };
 
 #endif // ATV_HAS_HF
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

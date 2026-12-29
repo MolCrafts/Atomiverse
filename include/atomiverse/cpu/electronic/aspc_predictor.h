@@ -57,18 +57,16 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace electronic {
+namespace ATV::cpu::electronic
+{
 
 /// @brief Kolafa's ASPC predictor weights for `n_vectors` stored snapshots.
 ///
-/// B_j = (-1)^(j+1) · j · C(2n, n−j) / C(2n−2, n−1),  j = 1 (newest) … n,
+/// B_j = (-1)^(j+1) · j · C(2n, n−j) / C(2n−2, n−1), j = 1 (newest) … n,
 /// with n = `n_vectors` = k+2 for ASPC order k (Kolafa, J. Comput. Chem. 25,
-/// 335 (2004); the same expression as CP2K qs_wf_history_methods.F,
-/// `wfi_aspc_nr`). The weights sum to 1 and reproduce a linear trend exactly;
-/// they are deliberately *not* Lagrange extrapolation weights, which are
-/// unstable in a self-consistent predictor-corrector loop.
+/// 335 (2004)). The weights sum to 1 and reproduce a linear trend exactly; they
+/// are deliberately *not* Lagrange extrapolation weights, which are unstable in
+/// a self-consistent predictor-corrector loop.
 /// @param n_vectors Number of snapshots, ≥ 1 (1 gives the plain warm start).
 /// @return B_1 … B_n, newest snapshot first (dimensionless).
 /// @throws std::invalid_argument when n_vectors < 1;
@@ -95,7 +93,8 @@ std::vector<double> kolafa_aspc_weights(int n_vectors);
 ///     }
 /// }
 /// @endcode
-class ASPCPredictor {
+class ASPCPredictor
+{
   public:
     /// @brief Construct with extrapolation order.
     /// @param order ASPC order K (dimensionless, default 3). Prediction needs
@@ -131,8 +130,7 @@ class ASPCPredictor {
     ///                    (n_ao × n_ao, dimensionless).
     /// @param P_predicted Predictor output (from `predict()`), same shape.
     /// @param[out] P_corrected Blended density to hand to `record()`.
-    void correct(const xt::xtensor<double, 2>& P_scf,
-                 const xt::xtensor<double, 2>& P_predicted,
+    void correct(const xt::xtensor<double, 2>& P_scf, const xt::xtensor<double, 2>& P_predicted,
                  xt::xtensor<double, 2>& P_corrected) const;
 
     /// @brief Reset history (e.g., after geometry discontinuity or restart), so
@@ -141,17 +139,16 @@ class ASPCPredictor {
 
     /// @brief Number of history points currently stored.
     /// @return Count of stored density matrices, 0 … K+2.
-    int history_size() const { return static_cast<int>(history_.size()); }
+    [[nodiscard]] int history_size() const { return static_cast<int>(history_.size()); }
 
     /// @brief Extrapolation order K.
     /// @return ASPC order (dimensionless, ≥ 0).
-    int order() const { return K_; }
+    [[nodiscard]] int order() const { return K_; }
 
   private:
-    int K_; ///< Extrapolation order.
-    std::deque<xt::xtensor<double, 2>>
-        history_;               ///< Stored density matrices (newest last).
-    std::vector<double> omega_; ///< Kolafa weights B_1 (newest) … B_{K+2}.
+    int K_;                                      ///< Extrapolation order.
+    std::deque<xt::xtensor<double, 2>> history_; ///< Stored density matrices (newest last).
+    std::vector<double> omega_;                  ///< Kolafa weights B_1 (newest) … B_{K+2}.
 
     /// @brief Fill `omega_` with `kolafa_aspc_weights(K+2)`.
     void compute_coefficients();
@@ -166,7 +163,8 @@ class ASPCPredictor {
 /// Hermitian up to floating-point roundoff. Used by `GPWEvaluator` with
 /// `second_gen_cp` and a k-mesh beyond Γ: one instance per sampled k-point, two
 /// per k-point for unrestricted Kohn–Sham (α and β spin channels).
-class ASPCPredictorCplx {
+class ASPCPredictorCplx
+{
   public:
     /// @brief Construct with extrapolation order.
     /// @param order ASPC order K (dimensionless, ≥ 0); prediction needs K+2
@@ -195,8 +193,7 @@ class ASPCPredictorCplx {
     ///                    dimensionless).
     /// @param P_predicted Predictor output from `predict()`, same shape.
     /// @param[out] P_corrected Blended density to `record()`.
-    void correct(const linalg::CplxMatrix& P_scf,
-                 const linalg::CplxMatrix& P_predicted,
+    void correct(const linalg::CplxMatrix& P_scf, const linalg::CplxMatrix& P_predicted,
                  linalg::CplxMatrix& P_corrected) const;
 
     /// @brief Drop all history (geometry discontinuity / restart), so the next
@@ -205,11 +202,11 @@ class ASPCPredictorCplx {
 
     /// @brief Number of stored densities.
     /// @return History length, 0 … K+2.
-    int history_size() const { return static_cast<int>(history_.size()); }
+    [[nodiscard]] int history_size() const { return static_cast<int>(history_.size()); }
 
     /// @brief Extrapolation order K.
     /// @return ASPC order (dimensionless, ≥ 0).
-    int order() const { return K_; }
+    [[nodiscard]] int order() const { return K_; }
 
   private:
     int K_;
@@ -219,6 +216,4 @@ class ASPCPredictorCplx {
     void compute_coefficients();
 };
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

@@ -27,30 +27,30 @@
 #include "atomiverse/cpu/component/recorder.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
 /// @brief Recorder that writes the vibrational-frequency TSV summary.
 ///
 /// `role() == ComponentRole::Recorder` — I/O only; `capabilities()` is
 /// empty (it writes no `cpu::Frame` field).
-class FrequencyReport : public cpu::Recorder {
+class FrequencyReport : public cpu::Recorder
+{
   public:
     /// @brief Construct bound to a driver-owned workspace.
     /// @param ws   Non-owning pointer to the shared Hessian workspace.
     /// @param path Output TSV path (default `"frequencies.tsv"`); empty
     ///             disables the report entirely.
-    explicit FrequencyReport(HessianWorkspace* ws,
-                             std::string path = "frequencies.tsv")
-        : ws_(ws), path_(std::move(path)) {}
+    explicit FrequencyReport(HessianWorkspace* ws, std::string path = "frequencies.tsv")
+        : ws_(ws), path_(std::move(path))
+    {
+    }
 
     /// @brief Construct without a workspace (test-only role check).
     /// @param path Output TSV path.
-    explicit FrequencyReport(std::string path)
-        : ws_(nullptr), path_(std::move(path)) {}
+    explicit FrequencyReport(std::string path) : ws_(nullptr), path_(std::move(path)) {}
 
-    std::string name() const override { return "vib_frequency_report"; }
+    [[nodiscard]] std::string name() const override { return "vib_frequency_report"; }
 
     /// @brief Structural role — Recorder (writes I/O only).
     /// @return `ComponentRole::Recorder`.
@@ -58,13 +58,14 @@ class FrequencyReport : public cpu::Recorder {
 
     /// @brief Default binding: `vib::Phase::end_of_step` @ 0.
     /// @return Single binding placing this at the end-of-step phase.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::end_of_step, 0)};
     }
 
     /// @brief Output TSV path.
     /// @return The configured output file path.
-    const std::string& path() const { return path_; }
+    [[nodiscard]] const std::string& path() const { return path_; }
 
     /// @brief Write the frequency TSV on the finalize pass.
     ///
@@ -80,6 +81,4 @@ class FrequencyReport : public cpu::Recorder {
     std::string path_;     ///< Output TSV file path.
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

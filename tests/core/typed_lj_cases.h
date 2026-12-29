@@ -7,11 +7,13 @@
 #pragma once
 
 #include <cmath>
+#include <numbers>
 #include <vector>
 
 #include "atomiverse/core/lj_type_coeff.h"
 
-namespace typed_lj_cases {
+namespace typed_lj_cases
+{
 
 /// Global (Coulomb / default LJ) cutoff [Å] of every case.
 inline constexpr double kCutoff = 9.0;
@@ -23,35 +25,42 @@ inline constexpr double kEps1 = 0.04, kSig1 = 4.0, kCut1 = 10.0;
 inline constexpr double kNeighbor = 10.0;
 
 /// Diagonals with per-type cutoffs; (0, 1) is left to LAMMPS mixing.
-inline std::vector<ATV::LJTypeCoeff> diagonal_rows() {
+inline std::vector<ATV::LJTypeCoeff> diagonal_rows()
+{
     return {{0, 0, kEps0, kSig0, kCut0}, {1, 1, kEps1, kSig1, kCut1}};
 }
 
 /// Plain LJ 12-6 energy [eV].
-inline double lj(double eps, double sig, double r) {
+inline double lj(double eps, double sig, double r)
+{
     const double s6 = std::pow(sig / r, 6.0);
     return 4.0 * eps * (s6 * s6 - s6);
 }
 /// LJ energy shifted to zero at rc [eV]; 0 beyond rc.
-inline double lj_shifted(double eps, double sig, double rc, double r) {
+inline double lj_shifted(double eps, double sig, double rc, double r)
+{
     return r < rc ? lj(eps, sig, r) - lj(eps, sig, rc) : 0.0;
 }
 /// Radial LJ force −dU/dr [eV/Å] (positive = repulsive); 0 beyond rc.
-inline double lj_force(double eps, double sig, double rc, double r) {
+inline double lj_force(double eps, double sig, double rc, double r)
+{
     if (!(r < rc))
         return 0.0;
     const double s6 = std::pow(sig / r, 6.0);
     return 24.0 * eps / r * (2.0 * s6 * s6 - s6);
 }
 /// U(r) = −S [ (σ/r)⁴ − (σ/r_c)⁴ + 4 (σ/r_c)⁴ (r/r_c − 1) ] [eV]; 0 beyond.
-inline double r4(double S, double sig, double rc, double r) {
+inline double r4(double S, double sig, double rc, double r)
+{
     if (!(r < rc))
         return 0.0;
-    const double a = std::pow(sig / r, 4.0), b = std::pow(sig / rc, 4.0);
+    const double a = std::pow(sig / r, 4.0);
+    const double b = std::pow(sig / rc, 4.0);
     return -S * (a - b + 4.0 * b * (r / rc - 1.0));
 }
 /// −dU/dr of `r4` [eV/Å]; 0 beyond r_c.
-inline double r4_force(double S, double sig, double rc, double r) {
+inline double r4_force(double S, double sig, double rc, double r)
+{
     if (!(r < rc))
         return 0.0;
     const double s4 = std::pow(sig, 4.0);
@@ -61,24 +70,21 @@ inline double r4_force(double S, double sig, double rc, double r) {
 /// LJ tail energy of one ordered type pair times V [eV·Å³]:
 /// 2π N_i N_j ∫_rc^∞ r² u(r) dr with u = 4ε[(σ/r)¹² − (σ/r)⁶]
 /// (homogeneous g = 1; Allen & Tildesley eq. 2.144).
-inline double lj_tail_energy(double eps, double sig, double rc, double ni,
-                             double nj) {
-    const double pi = 3.14159265358979323846;
+inline double lj_tail_energy(double eps, double sig, double rc, double ni, double nj)
+{
+    const double pi = std::numbers::pi;
     const double integral =
-        4.0 * eps
-        * (std::pow(sig, 12.0) / (9.0 * std::pow(rc, 9.0))
-           - std::pow(sig, 6.0) / (3.0 * std::pow(rc, 3.0)));
+        4.0 * eps * (std::pow(sig, 12.0) / (9.0 * std::pow(rc, 9.0)) - std::pow(sig, 6.0) / (3.0 * std::pow(rc, 3.0)));
     return 2.0 * pi * ni * nj * integral;
 }
 /// LJ tail virial (each diagonal component) times V [eV·Å³]:
 /// −(2π/3) N_i N_j ∫_rc^∞ r³ u′(r) dr, so that P_tail = this / V².
-inline double lj_tail_virial(double eps, double sig, double rc, double ni,
-                             double nj) {
-    const double pi = 3.14159265358979323846;
-    const double integral =
-        4.0 * eps
-        * (-12.0 * std::pow(sig, 12.0) / (9.0 * std::pow(rc, 9.0))
-           + 6.0 * std::pow(sig, 6.0) / (3.0 * std::pow(rc, 3.0)));
+inline double lj_tail_virial(double eps, double sig, double rc, double ni, double nj)
+{
+    const double pi = std::numbers::pi;
+    const double integral = 4.0 * eps *
+                            (-12.0 * std::pow(sig, 12.0) / (9.0 * std::pow(rc, 9.0)) +
+                             6.0 * std::pow(sig, 6.0) / (3.0 * std::pow(rc, 3.0)));
     return -2.0 * pi / 3.0 * ni * nj * integral;
 }
 

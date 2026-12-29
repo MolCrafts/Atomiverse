@@ -1,15 +1,13 @@
 # Finite-displacement crystal phonons
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Finite-displacement (FD) crystal phonons assemble Cartesian interatomic force
 constants (IFCs) \(\Phi\) on a periodic supercell by central differences of
 forces, mass-weight them into a dynamical matrix, and diagonalize it to
 phonon wavenumbers in cm⁻¹. Two public products share the FD loop:
-`cpu::vib::Phonon` (a preset over `Driver<vib::Phase>`, ctor `Phonon(na, nb, nc)`
-or public members `na`/`nb`/`nc`) returns the full \(3N\) spectrum at the
+`cpu::vib::Phonon` (a preset over `Driver<vib::Phase>`, ctor `Phonon(na, nb, nc)`)
+returns the full \(3N\) spectrum at the
 **supercell Γ point** on a `cpu::vib::PhononResult`; `cpu::vib::PhononDispersion`
-(public `qfrac` member, `compute(hessian, unit, na, nb, nc)`) Fourier-transforms
+(`set_qfrac(points)`, `compute(hessian, unit, na, nb, nc)`) Fourier-transforms
 those supercell IFCs onto the **unit-cell** dynamical matrix at arbitrary
 fractional \(\mathbf{q}\) and returns a `cpu::vib::PhononDispersionResult`
 (phonopy-style IFC Fourier, not a second force loop and not finite-\(q\) DFPT).
@@ -25,9 +23,66 @@ engine on diamond Si on the CPU backend: the Γ spectrum of a 64-atom supercell
 `REFERENCE.md`. Analytic Γ and finite-\(q\) DFPT live on
 [response-dfpt.md](response-dfpt.md#dfpt-phonon-si).
 
-Case: `ctest -R '^response/phonons$'` — sources and oracle record in [`regressions/response/phonons/`](../../../regressions/response/phonons/). One section of the case per `##` heading below: `atv_regressions --case response/phonons --section <name>`.
-The SW sections need `ATV_BUILD_REGRESSIONS=ON` with the VIB and MD modules
-(standard CPU configure in module environment `buildenv-gcc/2026.03-mpich`).
+## Crystal phonons in Python
+
+Build with VIB, POTENTIALS and NEIGHBOR enabled. This example uses one
+Lennard-Jones interaction for carbon and silicon in an alternating chain.
+The large spacing keeps the finite displacement small compared with the bond.
+The transverse box edges and four repeats along x keep the interaction
+range below half the shortest supercell edge.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.pair import LJCut
+
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box.ortho([128.0, 256.0, 256.0])
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 64.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("atomic_number", np.array([6, 14], dtype=np.uint32))
+atoms.insert("mass", np.array([12.011, 28.085]))
+unit["atoms"] = atoms
+
+driver = atv.vibration.Phonon(na=4, nb=1, nc=1)
+driver.set_evaluator(LJCut(1.0, 64.0 / 1.2, 96.0))
+driver.set_neighbor(NeighborList(96.0, 0.3))
+result = driver.run(unit)
+
+path = atv.vibration.PhononDispersion()
+path.set_qfrac([[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)])
+bands = path.compute(result, unit)
+print(bands.frequencies_cm)
+```
+
+Configure the driver before the first run. Repeats default to one on each
+axis. The Python force source is `LJCut` (ε in eV, σ and cutoff in Å).
+Mass weighting uses IUPAC-2013 masses from `atomic_number` (Z = 1–18).
+The input frame stays unchanged. Pass the same unit cell and atom order to
+`compute` each time you reuse the force constants.
+
+For n atoms per unit cell and N atoms after replication, `PhononResult`
+holds `frequencies` of shape `(3*N,)` in cm⁻¹, `hessian` in eV/Å² and
+`normal_modes` as columns, both of shape `(3*N, 3*N)`. Translations remain
+in the spectrum. `PhononDispersionResult` holds `qfrac` of shape `(Q, 3)`
+and `frequencies_cm` of shape `(Q, 3*n)`. Arrays are independent copies.
+The example prints six branches per point, including three near-zero
+translations at Γ. Call `set_qfrac` to change the path, or use
+`path.set_diamond_path(4)` for Γ–X–W–L–Γ–K, the default for an empty path.
+
+Each q is fractional in the unit reciprocal lattice. Between supercell grid
+points, the Fourier phase uses the signed lattice translation giving the
+shortest separation between the two basis sites. Equally short images
+share the force constant equally. A finite supercell cannot distinguish
+more distant copies, so check convergence by increasing the repeats.
+
+The archived Si cases and the analytic chain derivation are in
+[`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).
 
 ## Common setup
 
@@ -79,10 +134,8 @@ Forces on Frame remain eV/Å during the FD loop.
 
 Fractional diamond sites are tiled over \(2^3\) conventional 8-atom cells;
 `expand_supercell` is unit-tested in
-`tests/cpu/vibration/test_phonon_dispersion.cpp`
-(`PhononDispersion.SupercellReplicatesColumnsOfNonSymmetricCell`: lattice
-columns and atom enumeration order); the acoustic sum and the missing-force
-reject have no unit test in the tree.
+`tests/cpu/vibration/test_supercell.cpp` for lattice columns, basis order,
+translated coordinates, identities, masses and tags.
 
 Shared FD sequence (both sections):
 
@@ -124,7 +177,7 @@ When `cp2k.psmp` is available offline: run a fixed `VIBRATIONAL_ANALYSIS` /
 phonon band input on diamond Si, record \(\omega\) [cm⁻¹] and wall time in
 `REFERENCE.md` with the CP2K version, and time a comparable twin for
 \(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\), requiring \(r \le 10\). Skeleton inputs
-may live under `tools/cp2k_oracle/inputs/`.
+may live under [`tools/cp2k_oracle/inputs`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/cp2k_oracle/inputs).
 
 **Performance.** Both sections are `perf_exempt` = **true**: no CP2K
 module/binary on the build host for a fair wall twin;
@@ -222,13 +275,13 @@ eigensolve). After the shared FD sequence on
 
 ```cpp
 cpu::vib::PhononDispersion path;
-path.qfrac = {
+path.set_qfrac({
     {0.0, 0.0, 0.0},   // Γ
     {0.25, 0.0, 0.0},
     {0.5, 0.0, 0.0},   // X
     {0.5, 0.25, 0.25},
     {0.5, 0.5, 0.5},   // L
-};
+});
 // or: path.set_diamond_path(/*n_seg=*/4);
 
 const cpu::vib::PhononDispersionResult r =
@@ -332,8 +385,8 @@ Headers `phonon.h`, `phonon_result.h`, `supercell.h`, `phonon_diagonalizer.h`;
 implementation `src/cpu/vibration/phonon.cpp` (`run()` / expand + FD loop).
 The Frame passed to the shared FD sequence already is the 2×2×2 conventional
 supercell (`diamond_conventional(5.431, 2)`, \(N = 64\)), so `Phonon(1,1,1)`
-takes Γ of that cell. To expand a true unit cell instead, set
-`phonon.na = phonon.nb = phonon.nc = 2` or call
+takes Γ of that cell. To expand a true unit cell instead, construct
+`Phonon(2, 2, 2)` or call
 `cpu::vib::expand_supercell(unit, 2, 2, 2)`.
 
 ### Accuracy

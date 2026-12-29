@@ -11,9 +11,8 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
 /// @brief Build a supercell Frame from a unit cell.
 ///
@@ -29,6 +28,4 @@ namespace vib {
 /// @throws std::invalid_argument if any factor < 1 or unit has no atoms.
 cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc);
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

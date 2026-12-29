@@ -44,9 +44,8 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace ATV {
-namespace cpu {
-namespace device {
+namespace ATV::cpu::device
+{
 
 /// @brief Chunk count for a reproducible reduction whose accumulator is a
 ///        *block* (a matrix, a grid) rather than a scalar.
@@ -59,14 +58,13 @@ namespace device {
 ///
 /// @param block_bytes Size of one accumulator block [bytes].
 /// @return Chunk count (dimensionless), in `[1, 64]`.
-inline long block_reduce_chunks(std::size_t block_bytes) {
+inline long block_reduce_chunks(std::size_t block_bytes)
+{
     constexpr std::size_t kBudgetBytes = 64u << 20; // 64 MiB of accumulators
     constexpr long kMaxChunks = 64;
     if (block_bytes == 0)
         return kMaxChunks;
-    return std::max<long>(
-        1, std::min<long>(kMaxChunks,
-                          static_cast<long>(kBudgetBytes / block_bytes)));
+    return std::max<long>(1, std::min<long>(kMaxChunks, static_cast<long>(kBudgetBytes / block_bytes)));
 }
 
 /// @brief Fixed contiguous partition of `[0, n)` into at most `max_chunks`
@@ -74,7 +72,8 @@ inline long block_reduce_chunks(std::size_t block_bytes) {
 ///
 /// Chunk `c` covers `[begin(c), end(c))`; the pieces are contiguous, disjoint,
 /// and cover the whole range. Sizes differ by at most one element.
-class ChunkedRange {
+class ChunkedRange
+{
   public:
     /// @brief Partition `[0, n)`.
     /// @param n Range length (dimensionless count); `n <= 0` yields zero chunks.
@@ -83,23 +82,22 @@ class ChunkedRange {
     ///        the range will run on so a dynamic schedule still balances, and
     ///        below whatever per-chunk accumulator memory the caller can hold.
     ChunkedRange(long n, long max_chunks)
-        : n_(n > 0 ? n : 0),
-          k_(n_ > 0 ? std::min(n_, std::max<long>(1, max_chunks)) : 0) {}
+        : n_(n > 0 ? n : 0), k_(n_ > 0 ? std::min(n_, std::max<long>(1, max_chunks)) : 0)
+    {
+    }
 
     /// @brief Number of chunks (dimensionless); 0 for an empty range.
-    long chunks() const { return k_; }
+    [[nodiscard]] long chunks() const { return k_; }
 
     /// @brief First index of chunk `c` (dimensionless), `0 <= c < chunks()`.
-    long begin(long c) const { return n_ * c / k_; }
+    [[nodiscard]] long begin(long c) const { return n_ * c / k_; }
 
     /// @brief One past the last index of chunk `c` (dimensionless).
-    long end(long c) const { return n_ * (c + 1) / k_; }
+    [[nodiscard]] long end(long c) const { return n_ * (c + 1) / k_; }
 
   private:
     long n_; ///< Range length.
     long k_; ///< Chunk count.
 };
 
-} // namespace device
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::device

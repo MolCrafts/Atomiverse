@@ -11,9 +11,8 @@
 /// references (const& reads, & writes) — no config struct, no workspace bag —
 /// exactly the `DiagonalizeStage` wiring style.
 ///
-/// **Convention (binding, user-ruled):** the PySCF canonical-ROHF projector
-/// assembly (`pyscf/scf/rohf.py get_roothaan_fock`, PySCF 2.14.0), i.e. the
-/// Guest–Saunders family of coupling coefficients:
+/// **Convention (binding, user-ruled):** the canonical ROHF projector assembly,
+/// i.e. the Guest–Saunders family of coupling coefficients:
 ///
 ///   | block      | closed | open | virtual |
 ///   |------------|--------|------|---------|
@@ -32,8 +31,8 @@
 /// McWeeny–Diercksen coupling-coefficient families all converge to the SAME
 /// total energy (the energy functional is the coefficient-free Pople–Nesbet
 /// one) but produce DIFFERENT orbital energies — ε are convention-bound
-/// quantities. This engine pins the PySCF canonical (Guest–Saunders)
-/// convention; orbital energies are only ever compared under it.
+/// quantities. This engine pins the canonical (Guest–Saunders) convention;
+/// orbital energies are only ever compared under it.
 ///
 /// Side products for the surrounding stages:
 ///   - the TRUE spin Focks are preserved into `F_alpha_uncoupled` /
@@ -41,8 +40,8 @@
 ///     energy functional E = ½Tr[P_α(H+F_α)] + ½Tr[P_β(H+F_β)] + V_nn
 ///     [Hartree] on the physical Focks, never on F_eff;
 ///   - the total density P_tot = P_α + P_β is published so the MixStage's
-///     single-channel DIIS error is the PySCF-matching commutator
-///     Xᵀ(F_eff·P_tot·S − S·P_tot·F_eff)X.
+///     single-channel DIIS error is the commutator Xᵀ(F_eff·P_tot·S −
+///     S·P_tot·F_eff)X.
 ///
 /// References: Roothaan, Rev. Mod. Phys. 32, 179 (1960),
 /// DOI 10.1103/RevModPhys.32.179; Guest & Saunders, Mol. Phys. 28, 819
@@ -53,23 +52,21 @@
 #include <string>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/generators/xbuilder.hpp>
-
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
-/// @brief ROHF coupling stage: assemble the Roothaan effective Fock (PySCF
-///        canonical / Guest–Saunders convention) into the α-Fock channel,
-///        preserving the true spin Focks and the total density for the
-///        energy and DIIS consumers downstream.
-class RohfCoupleStage : public cpu::Component {
+/// @brief ROHF coupling stage: assemble the Roothaan effective Fock (canonical,
+///        Guest–Saunders convention) into the α-Fock channel, preserving the
+///        true spin Focks and the total density for the energy and DIIS
+///        consumers downstream.
+class RohfCoupleStage : public cpu::Component
+{
   public:
     /// @brief Wire the coupling stage to the method driver's iteration state.
     /// @param S Overlap matrix (dimensionless), n × n [read].
@@ -84,31 +81,42 @@ class RohfCoupleStage : public cpu::Component {
     /// @param F_beta_uncoupled [out] preserved true F_β [Hartree].
     /// @param P_total [out] total density P_α + P_β — the MixStage's
     ///        single-channel DIIS commutator density.
-    RohfCoupleStage(const RealMatrix& S, const RealMatrix& P_alpha,
-                    const RealMatrix& P_beta, RealMatrix& F_alpha,
-                    RealMatrix& F_beta, RealMatrix& F_alpha_uncoupled,
-                    RealMatrix& F_beta_uncoupled, RealMatrix& P_total)
-        : S_(S), P_alpha_(P_alpha), P_beta_(P_beta), F_alpha_(F_alpha),
-          F_beta_(F_beta), F_alpha_uncoupled_(F_alpha_uncoupled),
-          F_beta_uncoupled_(F_beta_uncoupled), P_total_(P_total) {}
+    RohfCoupleStage(const RealMatrix& S, const RealMatrix& P_alpha, const RealMatrix& P_beta, RealMatrix& F_alpha,
+                    RealMatrix& F_beta, RealMatrix& F_alpha_uncoupled, RealMatrix& F_beta_uncoupled,
+                    RealMatrix& P_total)
+        : S_(S), P_alpha_(P_alpha), P_beta_(P_beta), F_alpha_(F_alpha), F_beta_(F_beta),
+          F_alpha_uncoupled_(F_alpha_uncoupled), F_beta_uncoupled_(F_beta_uncoupled), P_total_(P_total)
+    {
+    }
 
     /// @brief Component name.
     /// @return "scf_rohf_couple".
-    std::string name() const override { return "scf_rohf_couple"; }
+    [[nodiscard]] std::string name() const override { return "scf_rohf_couple"; }
 
     /// @brief Default binding: `scf::Phase::mix` @ −1 — strictly before the
     ///        MixStage (order 0), so DIIS extrapolates F_eff, and therefore
     ///        strictly before `scf::Phase::diagonalize`.
     /// @return Single binding at the mix phase, order −1.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::scf::Phase::mix, -1)};
     }
 
-    /// @brief Assemble F_eff (PySCF `get_roothaan_fock` algebra, replicated
-    ///        term by term) into the α/β Fock channels; preserve the true
-    ///        spin Focks and publish P_tot.
+    /// @brief Allocate projector scratch for the current basis.
+    /// @param ctx Driver build context.
+    void build(const cpu::BuildContext& /*ctx*/) override
+    {
+        open_.resize(S_.shape());
+        difference_.resize(S_.shape());
+        F_alpha_uncoupled_.resize(S_.shape());
+        F_beta_uncoupled_.resize(S_.shape());
+        P_total_.resize(S_.shape());
+    }
+
+    /// @brief Assemble the common Fock and preserve the spin Focks and total density.
     /// @param ctx Launch context; self-guarded by `ctx.at(scf::Phase::mix)`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::scf::Phase::mix))
             return;
 
@@ -116,47 +124,44 @@ class RohfCoupleStage : public cpu::Component {
         // the total density for the single-channel DIIS error.
         F_alpha_uncoupled_ = F_alpha_;
         F_beta_uncoupled_ = F_beta_;
-        P_total_ = P_alpha_ + P_beta_;
-
-        // PySCF get_roothaan_fock, term by term (real symmetric case):
-        //   fc = (focka + fockb) * .5
-        //   pc = dmb·s ; po = (dma−dmb)·s ; pv = 1 − dma·s
-        //   fock  = .5·pcᵀ·fc·pc + .5·poᵀ·fc·po + .5·pvᵀ·fc·pv
-        //         + poᵀ·fockb·pc + poᵀ·focka·pv + pvᵀ·fc·pc
-        //   fock += fockᵀ
-        const std::size_t n = S_.shape()[0];
-        const RealMatrix Fc = 0.5 * (F_alpha_uncoupled_ + F_beta_uncoupled_);
-        const RealMatrix Pc = xt::linalg::dot(P_beta_, S_);
-        const RealMatrix Po =
-            xt::linalg::dot(RealMatrix(P_alpha_ - P_beta_), S_);
-        const RealMatrix Pv =
-            RealMatrix(xt::eye<double>(n)) - xt::linalg::dot(P_alpha_, S_);
-
-        auto sandwich = [](const RealMatrix& L, const RealMatrix& M,
-                           const RealMatrix& R) -> RealMatrix {
-            return xt::linalg::dot(xt::transpose(L), xt::linalg::dot(M, R));
-        };
-
-        RealMatrix F =
-            0.5 * sandwich(Pc, Fc, Pc) + 0.5 * sandwich(Po, Fc, Po)
-            + 0.5 * sandwich(Pv, Fc, Pv) + sandwich(Po, F_beta_uncoupled_, Pc)
-            + sandwich(Po, F_alpha_uncoupled_, Pv) + sandwich(Pv, Fc, Pc);
-
-        F_alpha_ = F + xt::transpose(F);
+        using linalg::internal::gemm;
+        const int n = static_cast<int>(S_.shape(0));
+        // Pc + Po + Pv = I even for a non-idempotent initial guess.
+        // The common Fc terms thus sum to Fc. Only the open blocks
+        // differ, by A + Aᵀ with A = Poᵀ (Fa - Fb)/2 (Pv - Pc).
+        for (std::size_t i = 0; i < S_.size(); ++i)
+        {
+            P_total_.data()[i] = P_alpha_.data()[i] + P_beta_.data()[i];
+            F_alpha_.data()[i] = P_alpha_.data()[i] - P_beta_.data()[i];
+            F_beta_.data()[i] = 0.5 * (F_alpha_uncoupled_.data()[i] - F_beta_uncoupled_.data()[i]);
+        }
+        gemm('N', 'N', n, n, n, 1., F_alpha_.data(), n, S_.data(), n, 0., open_.data(), n);
+        gemm('N', 'N', n, n, n, -1., P_total_.data(), n, S_.data(), n, 0., difference_.data(), n);
+        for (int i = 0; i < n; ++i)
+            difference_(i, i) += 1.;
+        gemm('N', 'N', n, n, n, 1., F_beta_.data(), n, difference_.data(), n, 0., F_alpha_.data(), n);
+        gemm('T', 'N', n, n, n, 1., open_.data(), n, F_alpha_.data(), n, 0., F_beta_.data(), n);
+        for (int j = 0; j < n; ++j)
+        {
+            for (int i = 0; i <= j; ++i)
+            {
+                const double fc = 0.5 * (F_alpha_uncoupled_(i, j) + F_beta_uncoupled_(i, j));
+                F_alpha_(i, j) = F_alpha_(j, i) = fc + (F_beta_(i, j) + F_beta_(j, i));
+            }
+        }
         F_beta_ = F_alpha_;
     }
 
   private:
-    const RealMatrix& S_;       ///< Overlap (dimensionless, read).
-    const RealMatrix& P_alpha_; ///< α density (read).
-    const RealMatrix& P_beta_;  ///< β density (read).
-    RealMatrix& F_alpha_;       ///< α Fock channel → F_eff [Hartree] (write).
-    RealMatrix& F_beta_;        ///< β Fock channel → F_eff [Hartree] (write).
+    RealMatrix open_, difference_;
+    const RealMatrix& S_;           ///< Overlap (dimensionless, read).
+    const RealMatrix& P_alpha_;     ///< α density (read).
+    const RealMatrix& P_beta_;      ///< β density (read).
+    RealMatrix& F_alpha_;           ///< α Fock channel → F_eff [Hartree] (write).
+    RealMatrix& F_beta_;            ///< β Fock channel → F_eff [Hartree] (write).
     RealMatrix& F_alpha_uncoupled_; ///< Preserved true F_α [Hartree] (write).
     RealMatrix& F_beta_uncoupled_;  ///< Preserved true F_β [Hartree] (write).
     RealMatrix& P_total_;           ///< P_α + P_β (write).
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -124,7 +124,7 @@ They may omit initialization; use the complete model example when running code.
 
 | Pillar | Owns | Example types |
 |--------|------|---------------|
-| **Runtime** (`cpu::Backend`) | frame binding, plan storage, MPI, timing | one per run |
+| **Runtime** (`cpu::Backend`) | frame binding, plan storage, MPI, profiling | one per run |
 | **Driver** (`cpu::Driver<P>`) | stages + plan + criteria | `MD`, `Minimize`, `MC`, `Evaluate`, … |
 | **Component** | one step of physics | `PairLJCut`, `LBFGS`, `Thermo` |
 | **Frame** | host-side CPU state | `blocks` + `meta` + `box` |

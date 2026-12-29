@@ -7,12 +7,17 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/bias/collective_variable.h"
 
-namespace ATV {
-namespace cpu {
-namespace bias {
+namespace ATV::cpu::bias::internal
+{
+struct BuiltinCV;
+}
 
-/// @brief ξ = |r_i − r_j|_minimage [Å]; gradients equal and opposite.
-class DistanceCV : public CollectiveVariable {
+namespace ATV::cpu::bias
+{
+
+/// @brief ξ = |r_i − r_j| [Å], minimum image; gradients equal and opposite.
+class DistanceCV : public CollectiveVariable
+{
   public:
     /// @param tag_i Stable global tag of atom i (1-based Frame tags).
     /// @param tag_j Stable global tag of atom j.
@@ -23,11 +28,10 @@ class DistanceCV : public CollectiveVariable {
     const char* name() const override { return "distance_cv"; }
 
   private:
-    TagInt tag_i_, tag_j_;
-    int row_i_ = -1;
-    int row_j_ = -1;
+    friend struct internal::BuiltinCV;
+    TagInt tags_[2]{};
+    mutable int rows_[2]{};
+    mutable std::uint64_t revision_ = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

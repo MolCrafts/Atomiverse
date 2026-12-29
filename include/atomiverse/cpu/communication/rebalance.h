@@ -25,16 +25,8 @@
 ///
 /// **Topology constraint.** This is a non-uniform *brick* balance, not full
 /// recursive coordinate bisection (which would produce irregular subdomains
-/// incompatible with the existing 6-face halo). The simpler axis-aligned
-/// scheme matches LAMMPS's `balance dynamic xyz`.
-///
-/// Algorithm and communication structure transplanted from LAMMPS
-/// `src/balance.cpp` (`balance dynamic xyz`, checkout `78a7ddf`).
-///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
+/// incompatible with the existing 6-face halo). The axis-aligned scheme moves
+/// the cut planes of each axis separately.
 #pragma once
 
 #include <string>
@@ -44,13 +36,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
-namespace mpi {
+namespace ATV::cpu::md::mpi
+{
 
 /// @brief Non-uniform brick load balancer based on a global atom histogram.
-class Rebalance : public cpu::Component {
+class Rebalance : public cpu::Component
+{
   public:
     /// @param every Step interval between balance passes. Default 1000.
     /// @param n_bins Bins per axis for the global histogram. Default 256;
@@ -58,15 +49,16 @@ class Rebalance : public cpu::Component {
     ///        cost. The full reduction is `O(3 * n_bins * dims_max)` doubles.
     explicit Rebalance(int every = 1000, int n_bins = 256);
 
-    std::string name() const override { return "rebalance"; }
+    [[nodiscard]] std::string name() const override { return "rebalance"; }
 
     /// @brief Run every `every_` steps.
     /// @return Step stride.
-    int frequency() const override { return every_; }
+    [[nodiscard]] int frequency() const override { return every_; }
 
     /// @brief Default binding: `end_of_step @ +1000`.
     /// @return Binding tuple list.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, 1000)};
     }
 
@@ -75,17 +67,14 @@ class Rebalance : public cpu::Component {
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Step interval between balance passes (read-only accessor).
-    int every() const noexcept { return every_; }
+    [[nodiscard]] int every() const noexcept { return every_; }
 
     /// @brief Bins per axis used for histogram bisection (read-only accessor).
-    int n_bins() const noexcept { return n_bins_; }
+    [[nodiscard]] int n_bins() const noexcept { return n_bins_; }
 
   private:
     int every_;
     int n_bins_;
 };
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md::mpi

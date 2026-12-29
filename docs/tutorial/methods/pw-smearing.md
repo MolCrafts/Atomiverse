@@ -1,17 +1,15 @@
 # Plane-wave metallic smearing
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Plane-wave DFT for **metals** needs **fractional band occupations** and a Fermi
 level \(\mu\) that conserves the valence electron count. Atomiverse exposes this
-on the concrete method `cpu::pw::PW` (and `cuda::pw::PW`) as public members —
-`smearing` (`Smearing::fermi_dirac` / `gaussian` / `methfessel_paxton`, order
-`mp_order`), width `degauss` [Ry] and `extra_bands` — with no `*Config` bag and
-no factory; `build(frame)` → `run(frame)` returns a `PWResult` whose `energy`
-[Ry] is the **Mermin free energy** \(F = E_{\mathrm{KS}} - TS\), plus `energy_ha`,
+on the concrete method `cpu::pw::PW` (and `cuda::pw::PW`) through
+`set_smearing(kind, width_ry, order)` (`Smearing::fermi_dirac` / `gaussian` /
+`methfessel_paxton`, width [Ry], Methfessel–Paxton order) and
+`set_extra_bands`; `build(frame)` → `calc_energy(frame)` returns a `PWResult` whose `energy`
+[Ry] is the **free energy** \(F = E_{\mathrm{KS}} - TS\), plus `energy_ha`,
 `e_fermi` (\(\mu\), Ry), `n_elec_occ`, `e_entropy` (\(-TS\), Ry) and, for
 collinear spin, `magnetization`. Occupations live in
-`cpu/planewave/internal/smearing.h` (not a user type). The sections cover
+`atomiverse/electronic/smearing.h` (not a user type). The sections cover
 restricted smearing (FCC Al) and collinear spin + smearing (BCC Fe) on CPU.
 
 The case also carries CUDA sections without a tutorial page, each a same-settings
@@ -22,7 +20,7 @@ CPU↔CUDA dual gate on restricted Fermi–Dirac smear: `cuda-pw-metallic-smear`
 `cuda-pw-smear-stress` (compressed FCC Al Nielsen–Martin stress). Their oracle
 records live in the case `REFERENCE.md`.
 
-Case: `ctest -R '^pw/smearing$'` — sources and oracle record in [`regressions/pw/smearing/`](../../../regressions/pw/smearing/). One section of the case per `##` heading below: `atv_regressions --case pw/smearing --section <name>`.
+Record of the comparison with the reference program: [`regressions/pw/smearing/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/smearing).
 
 Roadmap: [dft.md](../../roadmap/dft.md) — Smearing for metals; spin + metallic
 smearing (CPU PW). Requires `ATV_BUILD_PW=ON` (CPU build environment
@@ -39,11 +37,11 @@ With reduced energy \(x = (\varepsilon-\mu)/\sigma\) and \(\sigma =\) `degauss`
 | Gaussian | \(\tfrac12\mathrm{erfc}(x)\) | `Smearing::gaussian` |
 | Methfessel–Paxton order \(N\) | MP series of order `mp_order` | `Smearing::methfessel_paxton` |
 
-Restricted (closed-shell) runs double the spinless \(f(x)\in[0,1]\) to a band
-occupation \(f_b\in[0,2]\); collinear runs give each KS spin-orbital
-\(f_{\sigma kb}\in[0,1]\). \(\mu\) is found by Fermi bisection so that
-\(\sum w_k f = Z_{\mathrm{val}}\cdot N_{\mathrm{atoms}}\); empty bands near
-\(E_F\) come from `extra_bands` (Davidson needs them). With the entropy weight
+Restricted runs double the spinless occupation. Collinear runs count
+each spin orbital once. Fermi–Dirac and Gaussian weights lie in \([0,1]\)
+per spin orbital. Methfessel–Paxton weights can be negative or exceed one.
+The chemical potential satisfies \(\sum w_k f=N_e\). Use `extra_bands` to
+include empty states near the Fermi level. With the entropy weight
 \(s\) of the chosen smear,
 
 \[
@@ -59,6 +57,57 @@ forms to \(10^{-12}\) and the Fermi search recovers \(N_e\) within \(10^{-8}\) o
 a synthetic spectrum (recorded; no unit test in the tree gates either). End-to-end gates use Fermi–Dirac
 only.
 
+## Signed minority occupations with LSDA and MP1
+
+A doublet seed starts periodic H with an empty minority channel. First-order
+Methfessel–Paxton (MP1) filling uses one chemical potential for both spins.
+The minority population can become negative and the magnetization can then
+exceed one electron. Keep those weights when evaluating the density, forces
+and compression-positive stress. Only an exactly empty channel has zero
+orbital density.
+
+For collinear LSDA with MP1, the QE convention uses the magnitude of the
+total density and clips the spin polarization to the physical interval.
+The signed density still weights the energy per particle. This convention
+does not extend to higher MP orders or spin GGA. See the
+[DFT roadmap](../../roadmap/dft.md) for backend coverage.
+
+The following example reproduces the 0.04 Ry mesh input. Cell vectors are
+columns in Å. The free energy already includes `e_entropy`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, GthPseudopotential, MonkhorstPack
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis, value in zip("xyz", (1.2, 1.1, 1.0)):
+    atoms.insert(axis, np.array([value]))
+atoms.insert("mass", np.array([1.008]))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box(molpy.core.Cell.matrix([[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
+
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, xc="LSDA")
+pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
+pw.set_spin(True, multiplicity=2)
+pw.set_smearing("methfessel_paxton", width_ry=0.04)
+pw.set_extra_bands(3)
+pw.set_grid((72, 72, 72))
+pw.set_convergence(1e-9)
+pw.set_mixing(0.35)
+pw.set_max_iter(250)
+result = pw.calc_energy(frame)
+assert result.converged
+print(result.energy_ha, result.n_dn)
+```
+
+Expect about −0.431839 Ha and −0.00141 minority electrons. Use
+`pw.calc_forces(frame)` for eV/Å or `pw.calc_stress(frame)` for eV/Å³.
+Each call leaves its SCF result in `pw.last_result`.
+
 ## Oracle
 
 No section runs CP2K or QE at ctest time. CP2K Quickstep
@@ -69,13 +118,11 @@ inputs document SMEAR settings / algorithm only.
 
 ## Limitations (all sections)
 
-- **No cold / Marzari–Vanderbilt** public enum; Gaussian and MP are unit-tested,
-  the e2e gates are Fermi–Dirac.
+- **No cold / Marzari–Vanderbilt** public enum; see the occupation table above.
 - **GPW SMEAR** is not productized on this method (PW only); no hybrid /
   meta-GGA XC; no noncollinear spin / SOC.
-- **Forces / stress under smear** are not gated on CPU here (restricted smear
-  forces and stress are CPU↔CUDA gated in the CUDA sections; spin-polarized
-  smear forces / stress are not gated).
+- The periodic H example checks signed LSDA MP1 tails. Its low cutoff is
+  for comparison with QE and requires a convergence study for production.
 
 ## References
 
@@ -88,7 +135,7 @@ inputs document SMEAR settings / algorithm only.
 ### Summary
 
 Collinear spin-polarized plane-wave Kohn–Sham with metallic Fermi–Dirac smearing
-— the joint path `spin_polarized && smearing != none` that combines restricted
+— the joint path of `set_spin(true)` and `set_smearing` that combines restricted
 metal occupations ([pw-smearing-al](#pw-smearing-al)) and fixed-occupation UKS
 ([pw-spin-polarized-o2](pw-collinear-spin.md#pw-spin-polarized-o2) /
 [pw-uks-kmesh-fe](pw-collinear-spin.md#pw-uks-kmesh-fe)). One shared chemical
@@ -154,27 +201,24 @@ f.box.set_cell(cell);
 
 PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Fe_ONCV_PBE-1.2.upf")},
       12.0,                        // algorithm pin (not production ecut)
-      2,                           // 2×2×2 MP
       cpu::scf::XCType::PBE};
-pw.tol = 2e-3;                     // density L2
-pw.max_iter = 30;
-pw.mix_beta = 0.3;
-pw.pulay_depth = 5;
-pw.spin_polarized = true;
-pw.multiplicity = 5;               // seed M≈4; free under smear
-pw.smearing = Smearing::fermi_dirac;
-pw.degauss = 0.02;                 // Ry (second solve: 0.005)
-pw.extra_bands = 4;                // per spin
+pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+pw.set_convergence(2e-3);                     // density L2
+pw.set_max_iter(30);
+pw.set_mixing(0.3, 5);
+pw.set_spin(true, 5);               // seed M≈4; free under smear
+pw.set_smearing(Smearing::fermi_dirac, 0.02);                 // Ry (second solve: 0.005)
+pw.set_extra_bands(4);                // per spin
 
 pw.build(f);
-const PWResult& r = pw.run(f);
+const PWResult& r = pw.calc_energy(f);
 // r.energy [Ry] free energy; r.magnetization; r.e_fermi [Ry];
 // r.n_elec_occ ≈ 16; r.e_entropy [Ry]; r.converged, r.iterations
 ```
 
 The section calls `PW` directly; a Driver can mount a moved `PW` as a nested
 node, in which case the Frame energy is eV. Spin × smear branch:
-`src/cpu/planewave/pw_solver.cpp`. Spin symmetry (no unit test in the tree
+`src/cpu/planewave/pw.cpp`. Spin symmetry (no unit test in the tree
 gates it): with `multiplicity = 1` both channels are seeded identically and
 every operator is spin-symmetric, so \(M \equiv 0\) exactly; on a multi-k mesh
 the shared \(\mu\) conserves the electron count.
@@ -187,7 +231,7 @@ the shared \(\mu\) conserves the electron count.
 | PP | SG15 ONCV PBE Fe (Hamann ONCVPSP), `tests/data/pw/Fe_ONCV_PBE-1.2.upf` (\(Z_{\mathrm{val}}=16\)) |
 | XC | PBE (`XCType::PBE`) |
 | \(E_{\mathrm{cut}}\) | 12 Ry (algorithm pin for ≤60 s wall — **not** production ONCV completeness, which needs ≈80 Ry) |
-| **k**-mesh | \(2\times 2\times 2\) (`k_mesh = 2`) |
+| **k**-mesh | \(2\times 2\times 2\), centered on Γ |
 | Smearing | Fermi–Dirac, `degauss = 0.02` Ry and `0.005` Ry |
 | Extra bands | 4 (per spin) |
 | Multiplicity seed | 5 (initial \(M\approx 4\); free under smear) |
@@ -240,15 +284,13 @@ compared.
   and \(M\) are not chemically converged; \(M\approx 1\) undershoots
   experimental BCC Fe (~2.2 \(\mu_B\)). Higher ecut / denser k-mesh would need
   a new external anchor, not a re-freeze.
-- **No spin-polarized forces/stress under smear**; no GPW UKS + SMEAR; no CUDA
-  spin + smear.
+- The Fe comparison covers energy and magnetization only.
 - Restricted smear without spin is [pw-smearing-al](#pw-smearing-al);
   fixed-occupation multi-k UKS is
   [pw-uks-kmesh-fe](pw-collinear-spin.md#pw-uks-kmesh-fe).
 
 ## pw-smearing-al — Restricted Fermi–Dirac smearing, FCC Al {#pw-smearing-al}
 
-*No section of the case runs this variant.*
 
 ### Summary
 
@@ -282,17 +324,16 @@ cell(1, 0) = h; cell(1, 1) = 0; cell(1, 2) = h;
 cell(2, 0) = h; cell(2, 1) = h; cell(2, 2) = 0;
 f.box.set_cell(cell);
 
-PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Al_pz_nc.upf")}, 20.0, 2};  // NC, LDA/PZ, Z_val = 3
-pw.tol = 1e-5;
-pw.max_iter = 60;
-pw.mix_beta = 0.4;
-pw.pulay_depth = 5;
-pw.smearing = Smearing::fermi_dirac;
-pw.degauss = 0.02;   // Ry
-pw.extra_bands = 4;  // → 6 bands for N_e = 3
+PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Al_pz_nc.upf")}, 20.0};  // NC, LDA/PZ, Z_val = 3
+pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+pw.set_convergence(1e-5);
+pw.set_max_iter(60);
+pw.set_mixing(0.4, 5);
+pw.set_smearing(Smearing::fermi_dirac, 0.02);   // Ry
+pw.set_extra_bands(4);  // → 6 bands for N_e = 3
 
 pw.build(f);
-const PWResult& r = pw.run(f);
+const PWResult& r = pw.calc_energy(f);
 // r.energy [Ry] free energy; r.e_fermi [Ry]; r.n_elec_occ ≈ 3;
 // r.e_entropy [Ry] (−TS); r.converged, r.iterations
 ```
@@ -345,4 +386,4 @@ throughput claim.
 - **Absolute energy is ATV-frozen, not CP2K-matched.**
 - No multi-system standing CP2K perf suite.
 
-Design record: git `72ebb870` (`.claude/specs/pw-smearing-al/`).
+Design record: git `72ebb870`.

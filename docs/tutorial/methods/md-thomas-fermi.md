@@ -1,7 +1,5 @@
 # Thomas–Fermi electrode metallicity
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 **Thomas–Fermi (TF) electrode metallicity** gives constant-potential electrodes
 a finite screening length \(l_{\mathrm{TF}}\): it hardens the diagonal of the
 Gaussian electrode elastance so the metal is imperfect, lowering the induced
@@ -11,13 +9,14 @@ metal is recovered at \(l_{\mathrm{TF}}=0\).
 The public surface is the constant-potential component `cpu::md::ConstPotBO`
 (see [constant-potential electrodes](md-constant-potential.md#const-pot-bo-parallel-plate)),
 mounted on `cpu::md::MD` with `set_observer_ref` at `md::Phase::pre_force`,
-with public members `l_tf` [Å] and either `site_density` [1/Å³] (one global
-site density) or `site_volume` [Å³] (per-row Voronoi volumes), and the result
+with `set_thomas_fermi(l_tf, hardness)`, where `l_tf` is in Å and the second
+argument is either one global site density [1/Å³] or the per-row Voronoi
+volumes [Å³], and the result
 accessors `total_charge(e)` and `capacitance()`. Per-site volumes come from the
 setup-time domain type `cpu::VoronoiVolume::volumes(frame)`
 (`cpu/observe/voronoi_volume.h`). There is no separate Driver or solver class
-and no charge solve inside `KSpace*`; `l_tf > 0` without a density or volume
-throws.
+and no charge solve inside `KSpace*`; `l_tf > 0` with a zero density or without
+volumes throws.
 
 Both sections run on the CPU backend only, on the same empty gold capacitor:
 [`thomas-fermi-electrode`](#thomas-fermi-electrode) pins the induced charge and
@@ -25,7 +24,7 @@ capacitance with a global site density, and
 [`voronoi-volume-tf`](#voronoi-volume-tf) pins the Voronoi tessellation and the
 per-site-volume form.
 
-Case: `ctest -R '^md/thomas-fermi$'` — sources and oracle record in [`regressions/md/thomas-fermi/`](../../../regressions/md/thomas-fermi/). One section of the case per `##` heading below: `atv_regressions --case md/thomas-fermi --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/thomas-fermi/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/thomas-fermi).
 
 ## Physics
 
@@ -130,7 +129,7 @@ sim.build();
 sim.run(frame, 1);
 ```
 
-### `xy_image_range` is a convergence knob, not a system property
+### The image range is a convergence knob, not a system property
 
 `ConstPotBO` builds \(A\) as a direct square-image lattice sum truncated at
 half-range \(R\). The exact 2D-periodic elastance (MetalWalls `num_pbc 2`,
@@ -161,7 +160,7 @@ self-golden, never a pin. Both sections run at \(R = 1280\).
   the product gate is the discrete MetalWalls pin.
 - **Real-space elastance only.** Real-space Gaussian + 2D \(xy\) images; no
   full electrode Ewald / MetalWalls reciprocal matrix. The \(O(1/R)\)
-  truncation means `xy_image_range` must be raised until the answer stops
+  truncation means the image range (`set_xy_image_range`) must be raised until the answer stops
   moving (1280 here for 0.18 %); a 2D Ewald elastance would remove the knob.
 - **Empty vacuum only** — no electrolyte \(b\), no MD trajectory product for TF
   walls.
@@ -197,10 +196,8 @@ for (double l_tf : {0.0, 2.0}) {
     cpu::md::ConstPotBO conp(kEta);
     conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
     conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-    conp.electroneutrality = true;
-    conp.xy_image_range = 1280;  // O(1/R) convergence knob
-    conp.l_tf = l_tf;            // [Å]; 0 = perfect metal
-    conp.site_density = kD;      // [1/Å³]; required when l_tf > 0
+    conp.set_xy_image_range(1280);  // O(1/R) convergence knob
+    conp.set_thomas_fermi(l_tf, kD); // [Å], 0 = perfect metal; [1/Å³]
     // ... bind on MD and run one step (common setup) ...
     const double q_top = conp.total_charge(1);  // [e]
     const double c = conp.capacitance();        // [e/V]
@@ -245,9 +242,6 @@ continuum; the gate is the MetalWalls pin).
 module load buildenv-gcc/2026.03-mpich
 export LD_LIBRARY_PATH="$LIBRARY_PATH:$LD_LIBRARY_PATH"
 cd /tmp/tf && mpirun -n 1 /path/to/metalwalls/mw      # -> total_charges.out
-
-# truncation diagnosis (needs numpy + scipy)
-python3 tools/metalwalls_oracle/inputs/metalwalls/thomas-fermi-electrode/tf_lattice_convergence.py
 ```
 
 ### Performance
@@ -268,7 +262,7 @@ input (`voronoi_volume` next to `thomas_fermi_length`) instead of one global
 site density. This section covers both pieces of that form:
 `cpu::VoronoiVolume` computes periodic Voronoi cell volumes from geometry
 (typically once, on a bulk electrode crystal frame), and `ConstPotBO` accepts
-per-site volumes through `site_volume`, applying
+per-site volumes through `set_thomas_fermi`, applying
 \(A_{ii}\mathrel{+}= 4\pi k_e\, l_{\mathrm{TF}}^2/v_i\). The fixed-density form
 of [`thomas-fermi-electrode`](#thomas-fermi-electrode) is the special case
 \(v_i = 1/d\); for FCC gold \(v = a_0^3/4\) **exactly** (4 sites tile the
@@ -303,6 +297,39 @@ likewise treats `voronoi_volume` as a static input).
 
 ### Code
 
+Use a snapshot of the bulk electrode alone. Every row participates in the
+tessellation, including any ions you leave in the frame. The returned list
+follows row order and uses Å³ regardless of the declared physical units.
+For example, three sites with unequal periodic spacing divide this box
+into slabs of widths 3.5, 2.5 and 4 Å.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import units
+from atomiverse.md import VoronoiVolume
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 2.0, 5.0]))
+for axis in "yz":
+    atoms.insert(axis, np.full(3, 2.0))
+frame["atoms"] = atoms
+frame.box = molpy.Box.ortho([10.0, 4.0, 4.0])
+units.annotate(frame, "metal")
+volumes = VoronoiVolume().volumes(frame)
+np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
+```
+
+Use a nonempty frame with a fully periodic, zero-origin orthorhombic box
+and positive edge lengths. All coordinates must be finite. A NaN or
+infinity raises `ValueError` with the zero-based index of the offending row.
+Sites closer than 1e-6 Å including periodic
+images raise `RuntimeError` with both row indices. The calculation leaves
+the frame unchanged and needs no MD driver.
+
+In C++, map bulk volumes to the corresponding rows of the run frame.
+
 ```cpp
 // 1. Site volumes from the bulk electrode crystal (MetalWalls workflow):
 //    bulk FCC Au 2x2x2, a0 = 4.07 Å, box = cubic(2*a0).
@@ -312,17 +339,15 @@ const auto v = cpu::VoronoiVolume{}.volumes(bulk_gold);  // [Å³]; each = a0³/
 cpu::md::ConstPotBO conp(kEta);
 conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-conp.electroneutrality = true;
-conp.xy_image_range = 1280;
-conp.l_tf = 2.0;                                  // [Å]; 0 = perfect metal
-conp.site_volume = std::vector<double>(6, v[0]);  // per-row v_i [Å³]
+conp.set_xy_image_range(1280);
+conp.set_thomas_fermi(/*l_tf [Å]=*/2.0, std::vector<double>(6, v[0]));  // per-row v_i [Å³]
 // ... bind on MD and run one step (common setup) ...
 const double q_top = conp.total_charge(1);        // [e]
 const double c = conp.capacitance();              // [e/V]
 ```
 
-Exactly one of `site_density` / `site_volume` may be set when `l_tf > 0`
-(throws otherwise); non-electrode rows of `site_volume` are ignored. Solved
+Each call replaces the hardness set before. Volumes of non-electrode rows
+are ignored. Solved
 charges land on `kAtom_charge`.
 
 ### Pins
@@ -349,7 +374,7 @@ pin.
 | -------- | --------------: | ---------: | --- | ----- |
 | every bulk-FCC \(v_i\) [Å³] | min & max of 32 sites | **16.854785750000** (\(a_0^3/4\)) | rel ≤ **1e−9** | rhombic dodecahedron, exact geometry |
 | \(\sum_i v_i\) [Å³] | complete tessellation | \(8a_0^3\) (box volume) | rel ≤ **1e−10** | \(\sum v_i = V_{\mathrm{box}}\) by construction |
-| \(Q_{\mathrm{top}}(l_{\mathrm{TF}}{=}2,\,v_i{=}a_0^3/4)\) [e] | computed \(v_i\) fed to `site_volume` | **+3.707555065364343e−03** | rel ≤ **0.01** | MetalWalls pin |
+| \(Q_{\mathrm{top}}(l_{\mathrm{TF}}{=}2,\,v_i{=}a_0^3/4)\) [e] | computed \(v_i\) as site volumes | **+3.707555065364343e−03** | rel ≤ **0.01** | MetalWalls pin |
 | \(Q_{\mathrm{top}}(v_i)\) vs fixed-density twin [e] | in-binary equivalence | \(d = 4/a_0^3\) twin | rel ≤ **1e−10** | volume ↔ density same algebra |
 | \(C(v_i)\) [e/V] | `capacitance()` | **3.707555065364343e−03** | rel ≤ **0.01** | \(\Delta\Psi = 1\) V |
 | \(Q_{\mathrm{top}}(v_i/2)\) [e] | halved volume | **+3.321360199637453e−03** | rel ≤ **0.01** | harder diagonal, less charge |

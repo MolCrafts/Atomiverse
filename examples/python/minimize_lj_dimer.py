@@ -13,8 +13,7 @@ Demonstrates the always-available geometry-optimization surface:
   potential has its minimum at r* = 2^(1/6)·σ, so the optimized bond
   length can be checked against arithmetic instead of a stored number.
 
-Recipe and gates are those of the C++ end-to-end case
-``regressions/minimizer/geometry``: start at 1.2 r*, L-BFGS(10, 0.05, 20),
+Recipe and gates are those of an analytic check: start at 1.2 r*, L-BFGS(10, 0.05, 20),
 200 iterations, |r − r*| < 0.01 Å.
 
 MolCrafts stack only (molpy + numpy) — no ASE, no matplotlib. Headless,
@@ -41,12 +40,11 @@ from __future__ import annotations
 
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
 
-import atomiverse as av
-
-# ── Lennard-Jones argon, the parameters of regressions/minimizer/geometry ──
+# ── Lennard-Jones argon ──
 _EPS: float = 0.0104  # well depth [eV]
 _SIGMA: float = 3.4  # collision diameter [Å]
 _CUTOFF: float = 2.5 * _SIGMA  # [Å]
@@ -55,7 +53,7 @@ _MASS_AR: float = 39.948  # [amu]
 _Z_AR: int = 18  # atomic number
 
 #: Analytic minimum of the 12-6 Lennard-Jones pair potential — arithmetic,
-#: not a stored measurement (regressions/minimizer/geometry/REFERENCE.md).
+#: not a stored measurement.
 _R_STAR: float = 2.0 ** (1.0 / 6.0) * _SIGMA  # 3.816371 Å
 
 #: Isolation cell: at 40 Å the dimer never sees a periodic image of itself.
@@ -65,11 +63,11 @@ _BOX: float = 40.0  # [Å]
 _R_START: float = 1.2 * _R_STAR  # [Å]
 _MAX_ITER: int = 200
 
-#: Geometry gate of reg_lj_dimer.cpp (`std::fabs(r - r_star) < 0.01`).
+#: Geometry tolerance.
 _R_TOL: float = 0.01  # [Å]
 
 
-def build_dimer_frame(separation: float) -> "molpy.Frame":
+def build_dimer_frame(separation: float) -> molpy.Frame:
     """Two argon atoms *separation* Å apart along x, as a ``molpy.Frame``.
 
     Geometry optimization needs no velocities: the driver evaluates the
@@ -86,12 +84,13 @@ def build_dimer_frame(separation: float) -> "molpy.Frame":
     atoms.insert("atomic_number", np.full(2, _Z_AR, dtype=np.uint32))
 
     frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(_BOX)
     return frame
 
 
-def separation(frame: "molpy.Frame") -> float:
+def separation(frame: molpy.Frame) -> float:
     """Distance between the two atoms of a dimer frame [Å].
 
     Plain Euclidean, no minimum image: the dimer sits at ~4 Å inside a
@@ -102,10 +101,7 @@ def separation(frame: "molpy.Frame") -> float:
     """
     atoms = frame["atoms"]
     delta = np.array(
-        [
-            np.diff(np.asarray(atoms[key], dtype=np.float64))[0]
-            for key in ("x", "y", "z")
-        ],
+        [np.diff(np.asarray(atoms[key], dtype=np.float64))[0] for key in ("x", "y", "z")],
         dtype=np.float64,
     )
     return float(np.linalg.norm(delta))
@@ -115,27 +111,20 @@ def main() -> int:
     frame = build_dimer_frame(_R_START)
     print(f"=== L-BFGS on an Ar2 Lennard-Jones dimer, start r = {_R_START:.6f} Å ===")
 
-    opt = av.Minimize()
-    opt.set_optimizer(av.LBFGS(memory=10, alpha0=0.05, max_ls=20))
+    opt = atv.minimizer.Minimize(units="metal")
+    opt.set_optimizer(atv.minimizer.LBFGS(memory=10, alpha0=0.05, max_ls=20))
     # Tolerances belong to the criterion, never to the optimizer: all five
     # must hold at once (max/RMS force [eV/Å], max/RMS step [Å], ΔE [eV]).
-    opt.add_criterion(
-        av.ForceConverged(
-            ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6
-        )
-    )
-    opt.set_neighbor(av.NeighborList(_CUTOFF, _SKIN))
-    opt.set_evaluator(av.PairLJCut(_EPS, _SIGMA, _CUTOFF))
+    opt.add_criterion(atv.minimizer.ForceConverged(ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6))
+    opt.set_neighbor(atv.neighbor.NeighborList(_CUTOFF, _SKIN))
+    opt.set_evaluator(atv.potentials.pair.LJCut(_EPS, _SIGMA, _CUTOFF))
 
     result = opt.run(frame, _MAX_ITER)
 
     r = separation(frame)
     energy = frame.meta["energy"]  # [eV]
     forces = np.stack(
-        [
-            np.asarray(frame["atoms"][key], dtype=np.float64)
-            for key in ("fx", "fy", "fz")
-        ],
+        [np.asarray(frame["atoms"][key], dtype=np.float64) for key in ("fx", "fy", "fz")],
         axis=1,
     )
     max_force = float(np.max(np.linalg.norm(forces, axis=1)))  # [eV/Å]
@@ -147,17 +136,11 @@ def main() -> int:
     # little above -epsilon rather than exactly on it.
     print(f"energy           : {energy:12.8f} eV  (-ε = {-_EPS:.8f} eV)")
     print(f"max |F|          : {max_force:12.3e} eV/Å")
-    print(
-        f"iterations       : {result.iterations}  "
-        f"converged={result.converged}  reason={result.stop_reason}"
-    )
+    print(f"iterations       : {result.iterations}  converged={result.converged}  reason={result.stop_reason}")
 
     failures: list[str] = []
     if not abs(r - _R_STAR) < _R_TOL:
-        failures.append(
-            f"optimized bond length {r!r} Å is not the analytic minimum "
-            f"{_R_STAR!r} Å within {_R_TOL} Å"
-        )
+        failures.append(f"optimized bond length {r!r} Å is not the analytic minimum {_R_STAR!r} Å within {_R_TOL} Å")
     if not result.converged:
         failures.append(
             f"the criterion never fired: stopped after {result.iterations} "

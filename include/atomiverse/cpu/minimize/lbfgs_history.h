@@ -28,12 +28,12 @@
 #include <functional>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV::cpu::minimizer
+{
 
 /// @brief Curvature history + two-loop recursion over a plain vector of length `dim`.
-class LbfgsHistory {
+class LbfgsHistory
+{
   public:
     /// @brief Sums a scalar across whatever the caller considers "everyone".
     ///
@@ -64,7 +64,7 @@ class LbfgsHistory {
     /// and migration reshuffles what row means. Curvature pairs from before the shuffle
     /// describe a different vector space. Keeping them does not throw — it quietly
     /// produces a garbage direction.
-    void reset();
+    void clear();
 
     /// @brief Fold the step just taken into the history.
     ///
@@ -87,12 +87,11 @@ class LbfgsHistory {
     void save(const double* x, const double* g, int dim);
 
     /// @brief The last saved point — the base point a line search steps out from.
-    const std::vector<double>& x_prev() const { return x_prev_; }
-    const std::vector<double>& g_prev() const { return g_prev_; }
-    bool has_prev() const { return has_prev_; }
+    [[nodiscard]] const std::vector<double>& x_prev() const { return x_prev_; }
+    [[nodiscard]] const std::vector<double>& g_prev() const { return g_prev_; }
 
     /// @brief How many curvature pairs are currently stored (`<= memory`).
-    int stored() const { return n_stored_; }
+    [[nodiscard]] int stored() const { return n_stored_; }
 
   private:
     int memory_;
@@ -102,8 +101,7 @@ class LbfgsHistory {
     std::vector<std::vector<double>> s_history_; ///< Position differences.
     std::vector<std::vector<double>> y_history_; ///< Gradient differences.
     std::vector<double> rho_history_;            ///< 1 / (yᵀs).
-    std::vector<double>
-        yy_history_; ///< yᵀy (global), for the eq. 7.20 scaling.
+    std::vector<double> yy_history_;             ///< yᵀy (global), for the eq. 7.20 scaling.
     /// `push()` differences into these and swaps them into the ring only when
     /// the pair passes the curvature test, so a rejected pair never overwrites
     /// the oldest stored one.
@@ -122,6 +120,4 @@ class LbfgsHistory {
     std::vector<double> alpha_ws_;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

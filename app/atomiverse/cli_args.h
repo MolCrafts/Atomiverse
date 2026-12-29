@@ -6,11 +6,12 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace app {
+namespace ATV::app
+{
 
 /// @brief Parsed argv for the native / launcher binary.
-struct CliArgs {
+struct CliArgs
+{
     bool help = false;
     std::string in_path;   ///< native input (`-in` or a non-.py file)
     std::string log_path;  ///< optional `-log`
@@ -19,29 +20,34 @@ struct CliArgs {
     char** py_argv = nullptr;
 };
 
-inline bool ends_with(const char* s, const char* suf) {
+inline bool ends_with(const char* s, const char* suf)
+{
     const std::size_t n = std::strlen(s);
     const std::size_t m = std::strlen(suf);
     return n >= m && std::strcmp(s + (n - m), suf) == 0;
 }
 
 /// @brief Parse LAMMPS-like flags. Does not open files.
-inline CliArgs parse_cli_args(int argc, char** argv) {
+inline CliArgs parse_cli_args(int argc, char** argv)
+{
     CliArgs a;
-    for (int i = 1; i < argc; ++i) {
+    for (int i = 1; i < argc; ++i)
+    {
         const char* arg = argv[i];
-        if (std::strcmp(arg, "-h") == 0 || std::strcmp(arg, "-help") == 0
-            || std::strcmp(arg, "--help") == 0) {
+        if (std::strcmp(arg, "-h") == 0 || std::strcmp(arg, "-help") == 0 || std::strcmp(arg, "--help") == 0)
+        {
             a.help = true;
             return a;
         }
-        if (std::strcmp(arg, "-in") == 0 || std::strcmp(arg, "--in") == 0) {
+        if (std::strcmp(arg, "-in") == 0 || std::strcmp(arg, "--in") == 0)
+        {
             if (i + 1 >= argc)
                 throw std::runtime_error("-in requires a file");
             a.in_path = argv[++i];
             continue;
         }
-        if (std::strcmp(arg, "-log") == 0 || std::strcmp(arg, "--log") == 0) {
+        if (std::strcmp(arg, "-log") == 0 || std::strcmp(arg, "--log") == 0)
+        {
             if (i + 1 >= argc)
                 throw std::runtime_error("-log requires a file");
             a.log_path = argv[++i];
@@ -50,7 +56,8 @@ inline CliArgs parse_cli_args(int argc, char** argv) {
         if (arg[0] == '-')
             throw std::runtime_error(std::string("unknown flag ") + arg);
         // Positional: .py → Python host; anything else → native input.
-        if (ends_with(arg, ".py")) {
+        if (ends_with(arg, ".py"))
+        {
             a.py_script = arg;
             a.py_argc = argc - i;
             a.py_argv = argv + i;
@@ -61,7 +68,8 @@ inline CliArgs parse_cli_args(int argc, char** argv) {
     return a;
 }
 
-inline const char* cli_help() {
+inline const char* cli_help()
+{
     return "atomiverse — native driver (LAMMPS-shaped CLI)\n"
            "\n"
            "  atomiverse -in in.lj                 run a native input script "
@@ -78,5 +86,4 @@ inline const char* cli_help() {
            "Units are always eV, Å, fs, amu.\n";
 }
 
-} // namespace app
-} // namespace ATV
+} // namespace ATV::app

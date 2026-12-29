@@ -1,7 +1,5 @@
 # GPW nonlocal vdW correlation (vdW-DF, vdW-DF2, rVV10, optB88-vdW)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Density-based nonlocal correlation evaluated with the Román–Pérez–Soler (RPS)
 FFT method on the GPW uniform grid: vdW-DF (DRSLL / DF1), vdW-DF2
 (LMKLL / DF2) and revised VV10 (rVV10), each additive on a semi-local host
@@ -11,9 +9,9 @@ is added to the KS effective potential at every SCF step, the final
 \(E_c^{\mathrm{nl}}\) is evaluated on the converged total density, and analytic
 forces carry \(V_{\mathrm{nl}}\) in their veff term.
 
-The method is the concrete `cpu::gpw::GpwDft` with one of the bool members
-`vdw_df`, `vdw_df2` or `rvv10` (optB88-vdW: `XcKind::OptB88VdW` as the `xc`
-constructor argument plus `vdw_df = true`). `run(frame)` reports
+The method is the concrete `cpu::gpw::GpwDft` with `set_dispersion` of the
+`NonlocalCorrelation` value `vdw_df`, `vdw_df2` or `rvv10` (optB88-vdW: `XCType::OptB88VdW` as the `xc`
+constructor argument plus `vdw_df`). `calc_energy(frame)` reports
 \(E_c^{\mathrm{nl}}\) on `GpwResult::e_disp` [Hartree] and folds it into
 `e_total`; `forces(frame)` runs the SCF plus analytic forces. Driver work binds
 the configured `GpwDft` through `cpu::gpw::GPWEvaluator`. Nonlocal flags are
@@ -27,7 +25,7 @@ running section. The case also carries `gpw-vdw-stress`, `gpw-vdw-uks`,
 `gpw-vdw-kpoints` and `gpw-vdw-kpoint-forces`, whose oracle record lives in the
 case `REFERENCE.md`.
 
-Case: `ctest -R '^gpw/vdw-df$'` — sources and oracle record in [`regressions/gpw/vdw-df/`](../../../regressions/gpw/vdw-df/). One section of the case per `##` heading below: `atv_regressions --case gpw/vdw-df --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/vdw-df/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/vdw-df).
 
 ## Common setup
 
@@ -75,7 +73,7 @@ nr = 1024, \(r_{\max}\) = 100 Bohr), embedded as float32+zlib
 | \(q_{\mathrm{cut}}\) | 0.5 | 1/Bohr (soft upper q) |
 | \(q_{\min}\) | \(1\times 10^{-4}\) | 1/Bohr (soft lower q) |
 
-Stock (unrevised) VV10 (Vydrov & Van Voorhis 2010) is not implemented; CP2K
+Stock (unrevised) VV10 (Vydrov & Van Voorhis 2010) is not implemented in GPW; CP2K
 2026.1 has no `TYPE VV10` either.
 
 ### Self-consistent evaluation
@@ -90,7 +88,7 @@ gradient:
 2. **After convergence:** recompute \(E_{\mathrm{disp}}=E_c^{\mathrm{nl}}\) on
    the SC total density → `GpwResult::e_disp`; fold into `e_total`.
 3. **Forces:** rebuild \(V_{\mathrm{nl}}\) on the SC density and include it in
-   the veff piece of `assemble_gpw_forces` (`GpwDft::forces`).
+   the veff piece of `gpw_forces_from_scf` (`GpwDft::calc_forces`).
 
 RPS costs \(O(N_g \log N_g \times n_\alpha)\) with \(n_\alpha = 20\) spline
 channels per evaluation, i.e. \(O(N_{\mathrm{SCF}}\times n_\alpha)\) FFT stacks
@@ -129,13 +127,13 @@ Every section uses the periodic H-bonded water dimer of
 
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å; kinds = {O, H}
-GpwDft gpw{kinds, 200.0, XcKind::PBE};
-gpw.n_occ = 8;
-gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.vdw_df = true;     // or vdw_df2 / rvv10 — at most one dispersion flag
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
+gpw.set_max_iter(40);
+gpw.set_convergence(1e-7);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);  // or vdw_df2, rvv10
 gpw.build(frame);
-const auto& res = gpw.run(frame);   // res.e_disp [Ha] within 5e-5 of the pin; in e_total
+const auto& res = gpw.calc_energy(frame);   // res.e_disp [Ha] within 5e-5 of the pin; in e_total
 ```
 
 Driver path: `ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));` bound on
@@ -177,8 +175,7 @@ optB88-vdW twin carry fair wall ratios.
   no phonons.
 - **Absolute \(e_{\mathrm{tot}}\)** versus CP2K QS is not asserted at micro-Ha
   (OT/grid/DIIS); where gated it is a loose integrity bound.
-- **Mutual exclusion:** at most one of `d3` / `d3bj` / `d4` / `ts` / `xdm` /
-  `mbd` / `vdw_df` / `vdw_df2` / `rvv10` may be true (throws at run).
+- **One model:** a method holds one dispersion model, pairwise or nonlocal.
 - **Periodic only** — `nonperiodic` (MT) is rejected with nonlocal flags.
 - Nonlocal vdW analytic **stress** is not covered by these sections; no CUDA
   GPW.
@@ -194,7 +191,7 @@ optB88-vdW twin carry fair wall ratios.
 - R. Sabatini, T. Gorni, S. de Gironcoli, *Phys. Rev. B* **87**, 041108(R)
   (2013) — rVV10
 - O. A. Vydrov, T. Van Voorhis, *J. Chem. Phys.* **133**, 244103 (2010) —
-  original VV10 (not implemented)
+  original VV10 (not implemented in GPW)
 - J. Klimeš, D. R. Bowler, A. Michaelides, *J. Phys.: Condens. Matter* **22**,
   022201 (2010) — optB88-vdW
 - libvdwxc 0.5.0; CP2K Quickstep nonlocal vdW (`qs_dispersion_nonloc`)
@@ -257,7 +254,7 @@ not fair-twinned against the short ATV SCF.
 ## gpw-vdw-scf-potential — self-consistent rVV10 energy + forces {#gpw-vdw-scf-potential}
 
 Same settings as [`gpw-rvv10-ice`](#gpw-rvv10-ice), but through
-`GpwDft::forces`: the self-consistent \(E_{\mathrm{disp}}\) is pinned to CP2K
+`GpwDft::calc_forces`: the self-consistent \(E_{\mathrm{disp}}\) is pinned to CP2K
 2026.1 `TYPE RVV10` (self-consistent by default, `RUN_TYPE ENERGY_FORCE`), and
 the analytic \(F_{O0,x}\) (H-bond axis, nonlocal veff included) is checked
 against a central finite difference of \(E_{\mathrm{total}}\) with
@@ -266,13 +263,13 @@ machinery is shared by DRSLL, LMKLL and rVV10; only the rVV10 twin is gated
 here.
 
 ```cpp
-GpwDft gpw{kinds, 200.0, XcKind::PBE};   // shared water-dimer settings
-gpw.n_occ = 8;
-gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.rvv10 = true;
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // shared water-dimer settings
+gpw.set_max_iter(40);
+gpw.set_convergence(1e-7);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::rvv10);
 gpw.build(frame);
-const GpwResult res = gpw.forces(frame);  // one SCF + analytic forces
+const GpwResult res = gpw.calc_forces(frame);  // one SCF + analytic forces
 // res.e_disp within 1e-4 of the CP2K SC pin
 // frame kAtom_fx [eV/Å] ÷ units::kHartreePerBohrInEvPerAngstrom → Ha/Bohr; |ΔF| ≤ 5e-4
 ```
@@ -326,7 +323,7 @@ context).
 
 ### Method
 
-Nonlocal vdW is a functional of the finest-grid density. `build_H_and_energy`
+Nonlocal vdW is a functional of the finest-grid density. The SCF
 prolongs every level's collocated density spectrally to the finest grid before
 Poisson/XC and restricts the finest `veff` back per level (exact adjoint of the
 prolongation). \(V_{\mathrm{nl}}\) is evaluated on that fine \(\rho\) and added
@@ -338,15 +335,13 @@ re-collocates the SC density through the same per-level products + spectral
 prolongation.
 
 ```cpp
-cpu::gpw::GpwDft gpw{kinds, 200.0, cpu::gpw::XcKind::PBE};
-gpw.ngrids = 4;        // CP2K NGRIDS (its default is 4)
-gpw.rel_cutoff = 40.0; // CP2K REL_CUTOFF [Ry]
-gpw.n_occ = 8;
-gpw.max_iter = 60;  gpw.tol = 1e-7;
-gpw.nonperiodic = false;
-gpw.vdw_df = true;     // or vdw_df2 / rvv10
+cpu::gpw::GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
+gpw.set_grid(4, 40.0);  // CP2K NGRIDS (its default is 4)
+gpw.set_max_iter(60);
+gpw.set_convergence(1e-7);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);  // or vdw_df2, rvv10
 gpw.build(frame);
-const cpu::gpw::GpwResult& r = gpw.run(frame);  // r.e_total, r.e_disp [Ha]
+const cpu::gpw::GpwResult& r = gpw.calc_energy(frame);  // r.e_total, r.e_disp [Ha]
 ```
 
 The section runs the same system twice (`ngrids = 1` and `ngrids = 4`).
@@ -391,7 +386,6 @@ both ATV solves against CP2K's single NGRIDS 4 run (≤ 10×).
 
 ## gpw-optb88-uks-kpoints — multi-k UKS optB88-vdW {#gpw-optb88-uks-kpoints}
 
-*No section of the case runs this variant.*
 
 Collinear UKS GPW on a Monkhorst–Pack mesh with optB88-vdW: optimized B88
 exchange (`GGA_X_OPTB88_VDW`) + PW92 local correlation + self-consistent DRSLL
@@ -402,19 +396,17 @@ offline CP2K, and closed-shell multi-k UKS ≡ RKS identity. Fair wall
 
 | Piece | Form |
 | ----- | ---- |
-| Exchange | optB88 (`XcKind::OptB88VdW` → `xc_grid_optb88_vdw_spin`) |
+| Exchange | optB88 (`XCType::OptB88VdW` → `xc_grid_optb88_vdw_spin`) |
 | Local correlation | PW92 LDA only |
-| Nonlocal | DRSLL SC \(V_{\mathrm{nl}}\) on \(\rho_\alpha+\rho_\beta\) (`build_uks_k_energy`) |
-| Final \(E_c^{\mathrm{nl}}\) | `fold_dispersion_k_uks` → `e_disp` [Ha] |
+| Nonlocal | DRSLL SC \(V_{\mathrm{nl}}\) on \(\rho_\alpha+\rho_\beta\) |
+| Final \(E_c^{\mathrm{nl}}\) | `GpwResult::e_disp` [Ha] |
 
 ```cpp
-ATV::cpu::gpw::GpwDft gpw{{O, H}, 300.0, ATV::cpu::gpw::XcKind::OptB88VdW};
+ATV::cpu::gpw::GpwDft gpw{{O, H}, 300.0, ATV::cpu::xc::XCType::OptB88VdW};
 // ngrids, rel_cutoff ...
-gpw.n_alpha = 8;
-gpw.n_beta = 8;
-gpw.vdw_df = true;
-gpw.k_mesh[0] = 2;  gpw.k_mesh[1] = 1;  gpw.k_mesh[2] = 1;
-gpw.k_time_reversal = false; // 1:1 with CP2K full MP mesh
+gpw.set_spin(8, 8);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);
+gpw.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}, /*gamma_centered=*/false, /*time_reversal=*/false});  // 1:1 with CP2K full MP mesh
 ```
 
 Offline CP2K twin: water dimer, LSD MULTIPLICITY 1, MP 2×1×1, NGRIDS 4 /
@@ -428,27 +420,26 @@ REL_CUTOFF 40, `GGA_X_OPTB88_VDW` + `PW92` + `NON_LOCAL TYPE DRSLL`.
 
 ## gpw-optb88-vdw — Γ optB88-vdW (optB88 exchange + DRSLL) {#gpw-optb88-vdw}
 
-*No section of the case runs this variant.*
 
 optB88-vdW (Klimeš–Bowler–Michaelides) on the shared water dimer: semi-local
-`XcKind::OptB88VdW` (optimized B88 exchange + PW92 LDA correlation, no GGA-C)
+`XCType::OptB88VdW` (optimized B88 exchange + PW92 LDA correlation, no GGA-C)
 plus `vdw_df` (DRSLL). Exchange parameters (libxc `GGA_X_OPTB88_VDW`, id 139):
 
 | Parameter | Value | Unit |
 | --------- | ----: | ---- |
-| \(\beta\) | 0.003368671161034469 | dimensionless |
-| \(\gamma\) | 6.981317007977318 | dimensionless |
+| \(\beta\) | 0.00336865923905927 | dimensionless |
+| \(\gamma\) | 6.98131700797731 | dimensionless |
 
 (Stock B88 uses \(\beta=0.0042\), \(\gamma=6\).) Implementation pieces:
 `XCType::OptB88VdW` (`xc_functional.h`), `xc_grid_optb88_vdw` / spin
 (`xc_grid_gga.h`).
 
 ```cpp
-GpwDft gpw{{O, H}, 200.0, XcKind::OptB88VdW};
-gpw.n_occ = 8;
-gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.vdw_df = true;
+GpwDft gpw{{O, H}, 200.0, cpu::xc::XCType::OptB88VdW};
+gpw.set_max_iter(40);
+gpw.set_convergence(1e-7);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);
 ```
 
 CP2K twin surface (Hutter recipe; offline input):
@@ -474,11 +465,13 @@ so no absolute CP2K digits exist for this Γ twin. The recorded checks were
 (1) a semi-local dual gate versus PBE, (2) a frozen ATV value for full
 optB88-vdW, and (3) kernel-level pins of the optB88 exchange parameters and
 of DRSLL versus libvdwxc. Recorded values (DRSLL evaluated post-SCF on the
-converged optB88 density):
+converged optB88 density; measured before GPW took the library values of
+\(\beta\) and of the PW92 constants, which moves the energies by the order of
+\(10^{-6}\) to \(10^{-5}\) Ha):
 
 | Quantity | Value | Oracle / notes | Tol | Notes |
 | -------- | ----: | -------------: | --- | ----- |
-| \(\lvert E_{\mathrm{OptB88}} - E_{\mathrm{PBE}}\rvert\) [Ha] (semi-local, `vdw_df=false`) | **0.303** | dual-gate floor \(>10^{-4}\) | \(10^{-4}\) Ha floor | Fails closed if `OptB88VdW` were a PBE alias |
+| \(\lvert E_{\mathrm{OptB88}} - E_{\mathrm{PBE}}\rvert\) [Ha] (semi-local, no nonlocal term) | **0.303** | dual-gate floor \(>10^{-4}\) | \(10^{-4}\) Ha floor | Fails closed if `OptB88VdW` were a PBE alias |
 | \(E_{\mathrm{disp}}\) [Ha] (optB88 density + DRSLL) | **1.5207282287995946×10⁻¹** | frozen ATV value; kernel vs libvdwxc in `gpw-vdw-df-ice` | \(5\times 10^{-5}\) Ha | DRSLL pin family |
 | \(E_{\mathrm{tot}}\) [Ha] (optB88-vdW) | **−34.481701207152035** | frozen until a LIBXC CP2K twin | \(1\times 10^{-3}\) Ha | Integrity bound |
 | \(E_{\mathrm{OptB88}}\) semi-local [Ha] | −34.633774030031404 | context | — | no nonlocal |
@@ -492,7 +485,6 @@ LIBXC).
 
 ## gpw-vdw-df2-ice — PBE + vdW-DF2 (LMKLL) energy {#gpw-vdw-df2-ice}
 
-*No section of the case runs this variant.*
 
 PBE host + `vdw_df2` (LMKLL / libvdwxc DF2, \(Z_{ab}=-1.887\)) on the shared
 water dimer, CUTOFF 200 Ry; LMKLL is additive nonlocal correlation, not a
@@ -501,8 +493,8 @@ replacement for PBE \(E_c^{\mathrm{loc}}\). The recorded value froze
 libvdwxc DF2 kernel pin (`vdw_df_lmkll`, `kVdwDf2Zab`).
 
 ```cpp
-GpwDft gpw{kinds, 200.0, XcKind::PBE};   // shared water-dimer settings
-gpw.vdw_df2 = true;
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // shared water-dimer settings
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df2);
 ```
 
 | Quantity | Value | Oracle (offline) | Tol | Notes |

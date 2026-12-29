@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame; // fwd — keeps this header CUDA-safe
 
@@ -25,11 +25,12 @@ class Frame; // fwd — keeps this header CUDA-safe
 /// throws with the how-to. Extraction
 /// scratch is reused across calls, so per-frame appends on a long-lived
 /// writer do not reallocate on the steady-state path.
-class XYZ {
+class XYZ
+{
   public:
     /// @brief Construct.
     /// @param filename Output XYZ path.
-    explicit XYZ(const std::string& filename);
+    explicit XYZ(std::string filename);
 
     /// @brief Truncate/create the file and write one frame.
     /// @param frame source of Z (`kAtom_atomic_number`), x/y/z [Å], box and meta.
@@ -48,5 +49,4 @@ class XYZ {
     std::vector<double> x_, y_, z_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

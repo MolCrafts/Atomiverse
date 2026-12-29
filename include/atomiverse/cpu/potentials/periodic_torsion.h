@@ -2,13 +2,13 @@
 /// @brief `PeriodicTorsionSet` — the shared kernel of every periodic 4-body
 ///        style: V = Σ_m K_m (1 + cos(n_m φ − δ_m)).
 ///
-/// Three LAMMPS styles are this one sum with different parameter shapes:
+/// Three styles are this one sum with different parameter shapes:
 ///
 /// | Style | Terms per type | Topology |
 /// |---|---|---|
-/// | `dihedral_style charmm` (weight 0) | one `{K, n, δ}` | dihedrals |
-/// | `dihedral_style fourier` | `m` × `{K, n, δ}` | dihedrals |
-/// | `improper_style cvff` | one `{K, n, δ ∈ {0, π}}` (`d = ±1`) | impropers |
+/// | CHARMM dihedral (optional 1–4) | one `{K, n, δ}` | dihedrals |
+/// | Fourier dihedral | `m` × `{K, n, δ}` | dihedrals |
+/// | CVFF improper | one `{K, n, δ ∈ {0, π}}` (`d = ±1`) | impropers |
 ///
 /// Each concrete component owns one set as a member; the set owns the
 /// resolved-tuple cache, thread force scratch and drop tally, so the three
@@ -19,32 +19,39 @@
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/charmm14.h"
 #include "atomiverse/core/periodic_torsion.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
+class DihedralCharmm;
 
 using ATV::TorsionTerm;
 
-namespace md {
+namespace md
+{
 
 /// @brief Per-type periodic torsion terms + the bonded loop that sums them.
-class PeriodicTorsionSet {
+class PeriodicTorsionSet
+{
   public:
     /// @brief Which per-atom topology columns the set walks.
-    enum class Topology { Dihedral, Improper };
+    enum class Topology
+    {
+        Dihedral,
+        Improper
+    };
 
     /// @param terms Terms per type (index = 0-based type id); a type with no
-    ///        terms, or only K = 0 terms, contributes exactly nothing.
+    ///        terms, or only K = 0 terms, has no angular contribution.
     /// @param topology Dihedral or improper columns (owner = atom 2).
     /// @param style Name used in error messages and drop reports.
     /// @throws std::invalid_argument on an empty table, a non-finite K or δ,
     ///         or a multiplicity outside [0, 6].
-    PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms,
-                       Topology topology, const char* style);
+    PeriodicTorsionSet(const std::vector<std::vector<TorsionTerm>>& terms, Topology topology, const char* style);
 
     /// @brief Skip the virial when nothing consumes stress.
     /// @param on true to accumulate the 4-body virial when requested.
@@ -65,16 +72,17 @@ class PeriodicTorsionSet {
   private:
     void rebuild_tuples_(const LaunchContext& ctx);
 
+    friend DihedralCharmm;
+    friend struct ATV::internal::Charmm14;
+    ATV::internal::Charmm14 endpoint_;
     TorsionTable table_;
 
     Topology topology_;
     const char* style_;
     bool compute_stress_ = true;
 
-    DropTally drops_;
     BondedTupleCache cache_;
 };
 
 } // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

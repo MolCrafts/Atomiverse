@@ -1,5 +1,7 @@
 /// @file tests/cpu/observe/test_capacitance_charge_fluctuation.cpp
-/// @brief Unit: CapacitanceChargeFluctuation moments and C_diff / C_int.
+/// @brief Unit tests of `cpu::CapacitanceChargeFluctuation`
+///        (cpu/observe/capacitance_charge_fluctuation.h): charge moments and
+///        C_diff / C_int.
 
 #include <gtest/gtest.h>
 
@@ -16,12 +18,15 @@
 using namespace ATV;
 using cpu::CapacitanceChargeFluctuation;
 
-namespace {
+namespace
+{
 
 /// Parallel-plate toy: 4 left (type 1) + 4 right (type 2); per-atom charges set by caller.
-cpu::Frame parallel_plate_shell() {
+cpu::Frame parallel_plate_shell()
+{
     cpu::Frame f(8);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_x)[i] = static_cast<double>(i);
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 0.0;
@@ -30,7 +35,8 @@ cpu::Frame parallel_plate_shell() {
         f.span(kAtom_mass)[i] = 12.0;
         f.span(kAtom_tag)[i] = i + 1;
     }
-    for (int i = 4; i < 8; ++i) {
+    for (int i = 4; i < 8; ++i)
+    {
         f.span(kAtom_x)[i] = static_cast<double>(i - 4);
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 10.0;
@@ -43,7 +49,8 @@ cpu::Frame parallel_plate_shell() {
     return f;
 }
 
-void set_wall_total_Q(cpu::Frame& f, double QL, double QR) {
+void set_wall_total_Q(cpu::Frame& f, double QL, double QR)
+{
     // 4 atoms per wall → equal share.
     const double qL = QL / 4.0;
     const double qR = QR / 4.0;
@@ -55,8 +62,9 @@ void set_wall_total_Q(cpu::Frame& f, double QL, double QR) {
 
 } // namespace
 
-TEST(CapacitanceChargeFluctuation, KnownSeriesDiffAndIntegral) {
-    // Pin series (REFERENCE.md / literature formula):
+TEST(CapacitanceChargeFluctuation, LaunchAccumulatesMomentsAndPublishesCapacitances)
+{
+    // Pin series (literature formula):
     // Q_L samples: {0.4, 0.6, 0.4, 0.6} e at T=300 K, ΔΨ=1 V
     // ⟨Q⟩=0.5, Var=0.01, C_diff=0.01/(kB·300), C_int=0.5
     constexpr double T = 300.0;
@@ -67,7 +75,8 @@ TEST(CapacitanceChargeFluctuation, KnownSeriesDiffAndIntegral) {
     CapacitanceChargeFluctuation obs({1, 2}, T, dPsi);
     cpu::Context ctx;
 
-    for (double QL : Q_samples) {
+    for (double QL : Q_samples)
+    {
         set_wall_total_Q(frame, QL, -QL);
         cpu::LaunchContext lc{ctx, frame, 0, 0};
         obs.launch(lc);
@@ -77,7 +86,7 @@ TEST(CapacitanceChargeFluctuation, KnownSeriesDiffAndIntegral) {
     EXPECT_NEAR(obs.mean_charge(), 0.5, 1e-15);
     EXPECT_NEAR(obs.charge_variance(), 0.01, 1e-15);
 
-    const double kT = units::UnitSystem::lj().boltz * T;
+    const double kT = units::UnitSystem::lj().boltzmann_constant() * T;
     const double c_diff_pin = 0.01 / kT;
     EXPECT_NEAR(obs.differential_capacitance(), c_diff_pin, 1e-12);
     EXPECT_NEAR(obs.integral_capacitance(), 0.5, 1e-15);
@@ -92,7 +101,8 @@ TEST(CapacitanceChargeFluctuation, KnownSeriesDiffAndIntegral) {
     EXPECT_NEAR(obs.total_charge(1), -0.6, 1e-15);
 }
 
-TEST(CapacitanceChargeFluctuation, ZeroDeltaPsiIntegralNaN) {
+TEST(CapacitanceChargeFluctuation, LaunchLeavesIntegralCapacitanceUndefinedForZeroDeltaPsi)
+{
     auto frame = parallel_plate_shell();
     set_wall_total_Q(frame, 0.5, -0.5);
     CapacitanceChargeFluctuation obs({1, 2}, 300.0, /*delta_psi_V=*/0.0);
@@ -103,7 +113,8 @@ TEST(CapacitanceChargeFluctuation, ZeroDeltaPsiIntegralNaN) {
     EXPECT_FALSE(frame.meta.contains(kCapacitanceIntegral.key));
 }
 
-TEST(CapacitanceChargeFluctuation, ResetClearsMoments) {
+TEST(CapacitanceChargeFluctuation, ResetClearsMoments)
+{
     auto frame = parallel_plate_shell();
     set_wall_total_Q(frame, 1.0, -1.0);
     CapacitanceChargeFluctuation obs({1}, 300.0, 1.0);
@@ -117,13 +128,13 @@ TEST(CapacitanceChargeFluctuation, ResetClearsMoments) {
     EXPECT_NEAR(obs.charge_variance(), 0.0, 1e-15);
 }
 
-TEST(CapacitanceChargeFluctuation, EmptyTypesThrows) {
-    EXPECT_THROW(CapacitanceChargeFluctuation(std::vector<int>{}, 300.0),
-                 std::invalid_argument);
+TEST(CapacitanceChargeFluctuation, ConstructorRejectsEmptyTypes)
+{
+    EXPECT_THROW(CapacitanceChargeFluctuation(std::vector<int>{}, 300.0), std::invalid_argument);
 }
 
-TEST(CapacitanceChargeFluctuation, NonPositiveTemperatureThrows) {
+TEST(CapacitanceChargeFluctuation, ConstructorRejectsNonPositiveTemperature)
+{
     EXPECT_THROW(CapacitanceChargeFluctuation({1}, 0.0), std::invalid_argument);
-    EXPECT_THROW(CapacitanceChargeFluctuation({1}, -10.0),
-                 std::invalid_argument);
+    EXPECT_THROW(CapacitanceChargeFluctuation({1}, -10.0), std::invalid_argument);
 }

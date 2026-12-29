@@ -1,10 +1,9 @@
 /// @file cpu/scf/internal/ccsd_gradient.h
 /// @brief **PRIVATE** closed-shell CCSD nuclear gradient workspace.
 ///
-/// This link: central finite difference of the analytic CCSD total energy
-/// (h = 1e-4 Bohr) on the same RHF→`ccsd_energy` path. Matches PySCF
-/// `cc.CCSD.nuc_grad_method().kernel()` force values to the regression gate.
-/// Density-based analytic (λ + Lagrangian 2-RDM + Z-vector) is a follow-up.
+/// This link: central finite difference of the analytic CCSD total energy (h =
+/// 1e-4 Bohr) on the same RHF→`CCSD::calc_energy` path. Density-based analytic (λ +
+/// Lagrangian 2-RDM + Z-vector) is a follow-up.
 ///
 /// Scope: canonical closed-shell CCSD, no frozen core, Cartesian AO packs
 /// (STO-3G / Pople). Spherical / frozen / UCCSD are follow-up links.
@@ -15,10 +14,8 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Analytic CCSD nuclear forces [eV/Å] on the total energy
 ///        E_HF + E_CCSD.
@@ -30,12 +27,7 @@ namespace internal {
 /// @return Forces [eV/Å] and total CCSD energy [eV].
 /// @throws std::invalid_argument on open-shell / empty ERI / n_virt=0 /
 ///         non-converged amplitudes / spherical packs (no fallback).
-GradientResult ccsd_analytic_forces(const Frame& frame,
-                                    const internal::IntegralView& pack,
-                                    const SlaterDeterminant& det,
-                                    double e_scf_ha, double e_corr_ha);
+GradientResult ccsd_analytic_forces(const Frame& frame, const internal::IntegralView& pack,
+                                    const SlaterDeterminant& det, double e_scf_ha, double e_corr_ha);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

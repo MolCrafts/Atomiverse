@@ -77,7 +77,7 @@ private:
 Two architectural choices to make consciously:
 
 1. **Default bindings or explicit?** If your integrator has an
-   unambiguous home in the LAMMPS phase order (`initial_integrate` and
+   unambiguous home in the phase order (`initial_integrate` and
    `final_integrate` for any predictor-corrector form), declare
    `default_bindings()`. The user then registers it with
    `sim.add(Beeman{dt})` and never has to think about phases. If your
@@ -103,7 +103,7 @@ energy/force kind). Inheriting `cpu::Integrator` makes Beeman a valid
 replacement for `VelocityVerlet`. No driver-side change is needed.
 
 **Test recipe.** Add `tests/cpu/dynamics/test_beeman.cpp` that builds a small
-NVE system (typically the FCC Argon fixture used by `tests/cpu/dynamics/test_md_set_api.cpp`),
+NVE system (typically the FCC Argon fixture used by `tests/cpu/dynamics/test_md.cpp`),
 substitutes Beeman for VelocityVerlet, runs a few thousand steps, and
 asserts:
 
@@ -146,7 +146,7 @@ namespace ATV { namespace cpu { namespace minimizer {
 
 class FIRE : public cpu::Optimizer {
 public:
-    FIRE(double dt0,           // initial pseudo-timestep (fs)
+    FIRE(double dt0,           // initial pseudo-timestep (dt²: length/force)
          double dt_max,        // step ceiling
          int    n_min,         // accelerate after this many P>0 hits
          double f_inc,         // dt growth factor
@@ -207,13 +207,9 @@ RMS displacement, ΔE — **all five** must hold), with the tolerances now
 living on the criterion where the policy belongs. A user who wants
 different tolerances writes `opt.add_criterion(cpu::ForceConverged{0.01})`
 and never touches the optimizer; a user who wants a genuinely different
-criterion writes their own `Criterion`. `LBFGS::converged()` and
-`CG::converged()` used to exist and are deleted — ask the loop:
-`opt.converged()`, `opt.stop_reason()`.
-
-This is why FIRE is easier to add than it used to be: the exotic
-convergence definition that once demanded "its own convergence
-component" is now just a criterion, and it is about ten lines.
+criterion writes their own `Criterion`, about ten lines. The loop, not the
+optimizer, answers whether the run converged: `opt.converged()`,
+`opt.stop_reason()`.
 
 **Lifecycle.** `build()` allocates `v_`, `x_prev_`, and `trace_` to
 sizes proportional to `frame.capacity()`. `launch()` reads forces
@@ -225,7 +221,7 @@ at least one `Optimizer` and at least one energy/force kind
 (`Potential`, `HF`, `Bias`, …). Inheriting `Optimizer` makes FIRE a
 valid drop-in for `LBFGS` / `CG`. The driver does not have to change.
 
-**Test recipe.** Extend `test_minimize_driver_swap_optimizer.cpp` to
+**Test recipe.** Extend `tests/cpu/minimize/test_minimize.cpp` to
 run the same aspirin / RHF problem with all three optimizers and
 assert each converges. Add a stand-alone test for FIRE-specific
 behavior (the freeze-and-restart on $P < 0$, the $\alpha$ decay, the
@@ -254,12 +250,13 @@ in the namespace `cpu::scf::internal`.
 
 What *is* a Component is the stage that calls it. SCF is a Driver loop
 (`fock → mix → diagonalize → density → check`), and each stage under
-[`cpu/scf/stages/MixStage` — derives `cpu::Component` and is owned by the
+[`cpu/scf/stages/`](https://github.com/MolCrafts/Atomiverse/tree/dev/include/atomiverse/cpu/scf/stages)
+— including `MixStage` — derives `cpu::Component` and is owned by the
 method as a direct member. So the asymmetry is not "SCF has no
 components"; it is that the **stage sequence is fixed by the method**,
-while the **algorithm inside a stage** is swapped by a member on that
+while the **algorithm inside a stage** is swapped by a setting of that
 method. The user picks a method as a concrete type (`RHF` vs `UKS`)
-and tunes it through members — never by inserting components into an
+and tunes it through `set_*` functions — never by inserting components into an
 SCF Plan.
 
 **The skeleton.** Mirror the shape of `internal::DIISMixer`:
@@ -305,30 +302,29 @@ The contract is "given a history of Fock matrices and error vectors,
 return an extrapolated Fock matrix". Match the existing `DIISMixer`
 signature exactly — that minimizes the change inside `MixStage`.
 
-**Wiring.** Selection is a **member on the method**, never a config
-bag. `MeanFieldMethod` already carries the selector
+**Wiring.** Selection is a **setting of the method**, never a config
+bag. `MeanFieldMethod` already has the selector
 
 ```cpp
 enum class MixerKind { CDIIS, EDIIS_CDIIS, ADIIS_CDIIS };  // scf_enums.h
 
-MixerKind mixer = MixerKind::CDIIS;   // public member on the method
-double mixer_switch_tol = 1e-2;       // escalation threshold
+// member function of the method; switch_tol is the DIIS error for the change to CDIIS
+void set_mixer(MixerKind kind, double switch_tol = 1e-2);
 ```
 
 so adding a variant means adding one enumerator, owning the helper as
-a private member of `MixStage`, and dispatching on `mixer` inside
+a private member of `MixStage`, and dispatching on the enumerator inside
 `MixStage::launch`. Users then write
 
 ```cpp
 cpu::scf::RHF rhf{BasisSet::STO3G};
-rhf.mixer = cpu::scf::MixerKind::ADIIS_CDIIS;
-rhf.run(frame);
+rhf.set_mixer(cpu::scf::MixerKind::ADIIS_CDIIS);
+rhf.calc_energy(frame);
 ```
 
 Do **not** introduce a `SCFConfig` / `DIISVariant` bag to carry the
-choice — public `*Config` bags are banned by the iron law in
-the project iron laws; parameters are constructor arguments or
-public members of the concrete method. If the new mixer is strictly
+choice — `AGENTS.md` does not allow public `*Config` bags; parameters are constructor arguments or
+`set_*` functions of the concrete method. If the new mixer is strictly
 better than an existing one, retire the loser by deleting it rather
 than keeping both behind a switch.
 
@@ -383,7 +379,7 @@ Three questions, in order:
      organizing axis.
 
 If after applying this rubric you still are not sure, search
-`.claude/specs/` for a related spec. Several of the historical
+the git history for a related spec. Several of the historical
 extensions in this codebase have a written design rationale, and
 matching one of them is usually faster than improvising.
 
@@ -391,13 +387,12 @@ matching one of them is usually faster than improvising.
 
 When you ship a new component, update at least three places:
 
-1. The Doxygen `@brief` and `@param` lines on every public method.
-   Per the project iron laws, every public symbol needs `@brief`, `@param` with
+1. The `@brief` and `@param` lines on every public method.
+   Per `AGENTS.md`, every public symbol needs `@brief`, `@param` with
    units, and `@return`.
-2. The the project iron laws component table in
-   [`/the project iron laws](https://github.com/MolCrafts/Atomiverse/blob/master/the project iron laws) — under "Implemented components" —
-   so that downstream readers see the new option without searching the
-   tree.
+2. The [roadmap](../roadmap/index.md), with `molci roadmap add` and
+   `molci roadmap mark`. It is the only place that states what runs on
+   which backend.
 3. A reference in the relevant tutorial. If you add FIRE, the
    geometry-optimization tutorial
    ([Chapter 12](../tutorial/ch12-geometry-optimization.md)) gains a
@@ -405,7 +400,7 @@ When you ship a new component, update at least three places:
    ([ch02-rhf.md](../tutorial/ch02-rhf.md) onward) gets a footnote on the
    alternate accelerator.
 
-The tutorial reference is what users see first; the the project iron laws table is
-what AI-driven workflows see; the Doxygen blocks are what API readers
+The tutorial reference is what users see first; the roadmap says
+what runs where; the header comment blocks are what API readers
 see. Skipping any of the three leaves the new component invisible to
 one population of consumers.

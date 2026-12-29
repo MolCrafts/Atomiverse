@@ -2,19 +2,16 @@
 /// @brief k-point unrestricted Hartree–Fock on an orthorhombic cell.
 ///
 /// The SCF loop is `cpu::Driver<scf::Phase>` (`fock → mix → diagonalize →
-/// density → check`), the same preset shape as `cpu::md::MD` and
-/// `cpu::scf::KRHF`. PySCF 2.14.0 `pyscf/pbc/scf/kuhf.py` (`KUHF.nelec`,
-/// `get_veff` with `J = Ja+Jb` and `vhf = J−K`, `get_occ`, `energy_elec`,
-/// `eig`), `pyscf/pbc/scf/khf.py` `KSCF.eig`, and `pyscf/scf/hf.py`
-/// `kernel` are that loop with DIIS left off (`get_fock` `diis=None`).
-/// It is not a `MeanFieldMethod` (that class stays molecular / Γ).
+/// density →
+/// check`), the same preset shape as `cpu::md::MD` and `cpu::scf::KRHF`. `J =
+/// Ja+Jb` and `vhf = J−K` per spin; DIIS is off. It is not a `MeanFieldMethod`
+/// (that class stays molecular / Γ).
 ///
-/// `run(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
+/// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
 /// Analytic nuclear forces are not this product — `forces` throws
 /// naming `kuhf_nuclear_forces`.
 #pragma once
 
-#include <array>
 #include <memory>
 
 #include "atomiverse/core/stage.h"
@@ -23,48 +20,54 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/electronic/k_points.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Unrestricted Hartree–Fock with Monkhorst–Pack k-point sampling.
 ///
-/// All-electron FFT Coulomb and exchange (PySCF `FFTDF`, exxdiv
-/// `'ewald'`) for s-type Gaussians on an orthorhombic `Frame.box`.
-/// A shell with l > 0 throws (`krhf_ao_lgt0`). `n_alpha` and `n_beta`
-/// are the electron counts across the whole mesh (`KUHF.nelec`), not a
-/// per-k copy: PySCF sets `cell.spin = n_alpha - n_beta` and does not
-/// scale that spin by the number of k-points.
-class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
+/// All-electron FFT Coulomb and exchange for s-type Gaussians on an
+/// orthorhombic `Frame.box`. A shell with l > 0 throws (`krhf_ao_lgt0`).
+/// `n_alpha` and `n_beta` are the electron counts across the whole mesh, not a
+/// per-k copy: the spin `n_alpha - n_beta` does not scale with the number of
+/// k-points.
+class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
+{
   public:
-    /// @brief Basis set. Fixed at construction.
-    const BasisSet basis;
-    /// @brief Monkhorst–Pack divisions along a, b, c. Each entry ≥ 1.
-    ///        `{1,1,1}` is the Γ point alone.
-    const std::array<int, 3> k_mesh;
+    bool uses_electronic_frame() const override { return true; }
+    /// @brief Basis set.
+    [[nodiscard]] BasisSet basis() const { return basis_; }
+    /// @brief k points of the solve. Default Γ alone.
+    /// @param mesh Uniform mesh. The exchange couples every pair of its points,
+    ///        so `time_reversal` must be false. An even axis avoids Γ unless
+    ///        the mesh is centered on it. A list of points is not accepted:
+    ///        the Ewald correction of the exchange needs a uniform mesh.
+    /// @throws std::invalid_argument when `time_reversal` is set or an axis
+    ///         has less than one point.
+    void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief The sampled k mesh.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
     /// @brief α electrons across the k-mesh (`KUHF.nelec` first entry).
-    const int n_alpha;
+    [[nodiscard]] int n_alpha() const { return n_alpha_; }
     /// @brief β electrons across the k-mesh (`KUHF.nelec` second entry).
-    const int n_beta;
+    [[nodiscard]] int n_beta() const { return n_beta_; }
     /// @brief Cell charge [e]. Electrons per mesh =
     ///        `(ΣZ)*nk − charge`, which `n_alpha + n_beta` must match.
-    const int charge;
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief |ΔE| convergence threshold [Hartree].
-    const double tol;
+    [[nodiscard]] double tol() const { return tol_; }
     /// @brief Maximum SCF iterations.
-    const int max_iter;
+    [[nodiscard]] int max_iter() const { return max_iter_; }
 
     /// @brief Construct k-point UHF.
     /// @param basis_in Gaussian basis (s functions only on this path).
-    /// @param k_mesh_in Monkhorst–Pack mesh, each component ≥ 1.
     /// @param n_alpha_in α electrons across the mesh.
     /// @param n_beta_in β electrons across the mesh.
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change threshold [Hartree].
     /// @param max_iter_in Iteration cap.
-    KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in,
-         int n_beta_in, int charge_in = 0, double tol_in = 1e-9,
+    KUHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in = 0, double tol_in = 1e-9,
          int max_iter_in = 40);
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
@@ -72,7 +75,7 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     ~KUHF() override;
 
     /// @brief Move. Stage pointers address a heap loop and stay valid.
-    KUHF(KUHF&&) noexcept;
+    KUHF(KUHF&& /*other*/) noexcept;
     KUHF& operator=(KUHF&&) = delete;
     KUHF(const KUHF&) = delete;
     KUHF& operator=(const KUHF&) = delete;
@@ -87,39 +90,38 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     bool requires_full_frame() const override { return true; }
 
     /// @brief Nested budget is the SCF iteration cap.
-    /// @return `max_iter` [dimensionless].
-    int default_budget() const override { return max_iter; }
+    /// @return `max_iter()` [dimensionless].
+    int default_budget() const override { return max_iter_; }
 
     /// @brief One SCF on the parent's Runtime. Accumulates `kEnergy` [eV].
     /// @param ctx Parent context. Loop status is restored on exit.
     /// @param frame Parent frame.
-    /// @param budget SCF iterations; `<= 0` uses `max_iter`.
+    /// @param budget SCF iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations executed.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
     /// @brief Drop a cycle left open when a nested solve is interrupted.
     void destroy_on(cpu::Runtime& rt) override;
 
     /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Orthorhombic cell, positions [Å], species in `kAtom_atomic_number`.
-    void run(Frame& frame);
+    void calc_energy(Frame& frame);
 
     /// @brief Run SCF without writing the Frame.
     /// @param frame Orthorhombic cell (read only).
-    void run(const Frame& frame);
+    void calc_energy(const Frame& frame);
 
     /// @brief Analytic forces are not implemented.
     /// @param frame Unused.
     /// @return Never returns.
     /// @throws std::runtime_error naming `kuhf_nuclear_forces`.
-    GradientResult forces(Frame& frame);
+    GradientResult calc_forces(Frame& frame);
 
     /// @brief Last converged total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
     double energy() const { return energy_ha_; }
 
-    /// @brief SCF iterations of the last converged `run`.
+    /// @brief SCF iterations of the last converged `calc_energy`.
     /// @return Iteration count [dimensionless].
     int iterations() const { return iterations_; }
 
@@ -129,7 +131,12 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
 
   private:
     struct Loop;
-    enum class Write { None, Overwrite, Accumulate };
+    enum class Write
+    {
+        None,
+        Overwrite,
+        Accumulate
+    };
 
     /// @brief Standalone SCF on this driver's Runtime.
     /// @param frame Geometry in. Energy [eV] is written when `write` says so.
@@ -144,11 +151,16 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @throws std::runtime_error when the criterion did not accept the solve.
     void commit(Frame& frame, int executed, int cap, Write write);
 
+    BasisSet basis_;
+    ATV::electronic::MonkhorstPack k_points_{{1, 1, 1}, /*gamma_centered=*/false, /*time_reversal=*/false};
+    int n_alpha_;
+    int n_beta_;
+    int charge_;
+    double tol_;
+    int max_iter_;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

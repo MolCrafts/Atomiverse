@@ -1,7 +1,7 @@
 /// @file cpu/gpw/rpa.h
 /// @brief GPW direct RPA (dRPA) correlation energy result (public value type).
 ///
-/// User path: `GpwDft::direct_rpa(atoms)` after a converged `run()` — the
+/// User path: `GpwDft::direct_rpa()` after a converged `calc_energy()` — the
 /// GPW analogue of molecular `DirectRPA<RHF>::run()` (`cpu/scf/rpa.h`). Supports:
 /// - **Γ RKS** (real MOs; RI-GPW or Poisson)
 /// - **multi-k RKS** (complex Bloch + finite-\(q\) inter-\(k\) Casida;
@@ -22,7 +22,7 @@
 /// and Coulomb at transfer \(q\). Total energy is the dRPA@KS sum
 /// \(E_{\mathrm{SCF}}+E_c\) (no EXX replacement — periodic exact exchange
 /// remains blocked). When \(C^\alpha\approx C^\beta\) and
-/// \(n_\alpha=n_\beta\), URPA \(E_c\) dual-gates closed-shell dRPA.
+/// \(n_\alpha=n_\beta\), \(E_c\) is that of the closed shell.
 ///
 /// References: Furche, J. Chem. Phys. **114**, 5982 (2001); Ren et al.,
 /// New J. Phys. **14**, 053020 (2012); Del Ben et al., J. Chem. Theory
@@ -31,13 +31,13 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV::cpu::gpw
+{
 
 /// @brief GPW direct RPA correlation energy (RKS Γ/multi-k, or URPA@UKS
 ///        Γ/multi-k).
-struct RpaResult {
+struct RpaResult
+{
     /// @brief dRPA correlation energy \(E_c\) [Hartree] (typically < 0).
     double e_corr = 0.0;
     /// @brief Converged GPW SCF total energy [Hartree].
@@ -72,6 +72,4 @@ struct RpaResult {
     std::vector<double> omega_ha;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

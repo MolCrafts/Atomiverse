@@ -1,12 +1,13 @@
 /// @file cpu/dynamics/fix_oscillating_efield.h
-/// @brief CPU oscillating (AC) uniform external electric field — LAMMPS variable `fix efield`.
+/// @brief CPU oscillating (AC) uniform external electric field.
 #pragma once
+#include "atomiverse/core/internal/force_argument_revision.h"
+#include "atomiverse/core/oscillating_efield.h"
 
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include <cmath>
 #include <stdexcept>
 
-#include <cmath>
 #include <string>
 #include <vector>
 
@@ -14,107 +15,140 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
 /// @brief Apply a uniform **time-dependent** electric field to charged atoms.
 ///
-/// Mirrors LAMMPS `fix efield` with equal-style variable components
-/// (`lammps/src/fix_efield.cpp`, charge interactions):
+/// The field acts on charges only:
 ///
 ///   \[
 ///     \mathbf{E}(t) = \mathbf{E}_0\cos\!\bigl(2\pi\, t / T + \varphi\bigr),
 ///     \quad t = n_{\mathrm{step}}\,\Delta t
 ///   \]
+///
 ///   \[
-///     \mathbf{F}_i \mathrel{+}= q_i \mathbf{E}(t),\qquad
-///     U \mathrel{+}= -q_i\,\mathbf{E}(t)\cdot\mathbf{r}_i^{\mathrm{u}}
+///     \mathbf{F}_i \mathrel{+}= q_i\,\texttt{qe2f}\,\mathbf{E}(t),\qquad
+///     U \mathrel{+}= -q_i\,\texttt{qe2f}\,\mathbf{E}(t)\cdot
+///     \mathbf{r}_i^{\mathrm{u}}
 ///   \]
 ///
-/// with \(\mathbf{E}_0\) in V/Å, \(T\) and \(\Delta t\) in fs, \(\varphi\) in
-/// rad, \(q\) in elementary charge, \(\mathbf{F}\) in eV/Å, \(U\) in eV.
-/// Metal-unit `qe2f = 1`. Unwrapped coordinates use orthorhombic image flags
-/// (same foothold as `FixEfield`; triclinic throws).
+/// Field amplitudes, period, timestep, charge, force and energy follow the
+/// run's unit profile; the phase \(\varphi\) is in rad. `qe2f` is the run's
+/// `units.electric_field` conversion at each force evaluation. Unwrapped
+/// coordinates use orthorhombic image flags (triclinic throws).
 ///
 /// Instantaneous energy uses the constant-path formula with \(\mathbf{E}\)
-/// frozen at the step value (LAMMPS treats variable fields as constant over
-/// a timestep; pin energy via `potential` atom-style variable matching
-/// \(\phi=-\mathbf{E}\cdot\mathbf{r}\)).
+/// frozen at the step value, i.e. the potential
+/// \(\phi=-\mathbf{E}\cdot\mathbf{r}\) is constant over a timestep.
 ///
-/// Bound by default at `md::Phase::post_force` (LAMMPS POST_FORCE mask).
+/// Setup samples the current completed step. A Verlet force evaluation
+/// after drift samples the next step, including across continued runs. Bound by
+/// default at `md::Phase::post_force`.
 ///
 /// ── Not in scope (see spec `oscillating-efield-md`) ───────────────────
 /// atom-style spatial fields, region keyword, dipole torque, arbitrary
 /// equal-style expression engine beyond AC cosine.
-class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer {
+class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
+{
   public:
-    /// @brief Consume the enclosing integrator's timestep [fs].
+    /// @brief Consume the enclosing integrator's timestep [run time].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double timestep) override {
-        if (!std::isfinite(timestep) || timestep <= 0.0)
-            throw std::invalid_argument(
-                "FixOscillatingEfield: timestep must be finite and positive");
-        dt = timestep;
+
+    /// @param Ex0 Amplitude of \(E_x\) [run electric field].
+    /// @param Ey0 Amplitude of \(E_y\) [run electric field].
+    /// @param Ez0 Amplitude of \(E_z\) [run electric field].
+    /// @param period Oscillation period \(T\) [run time] (must be \(> 0\)).
+    /// @param dt Timestep \(\Delta t\) [run time] (must be \(> 0\)); \(t = n\cdot\Delta t\).
+    /// @param phase Phase offset \(\varphi\) [rad] (default 0).
+    FixOscillatingEfield(double Ex0, double Ey0, double Ez0, double period, double dt, double phase = 0.0)
+        : timestep_(dt)
+    {
+        ATV::md::internal::validate_oscillating_timestep(dt);
+        set_field(Ex0, Ey0, Ez0);
+        set_waveform(period, phase);
     }
 
-    /// @param Ex0 Amplitude of \(E_x\) [V/Å].
-    /// @param Ey0 Amplitude of \(E_y\) [V/Å].
-    /// @param Ez0 Amplitude of \(E_z\) [V/Å].
-    /// @param period Oscillation period \(T\) [fs] (must be \(> 0\)).
-    /// @param dt Timestep \(\Delta t\) [fs] (must be \(> 0\)); \(t = n\cdot\Delta t\).
-    /// @param phase Phase offset \(\varphi\) [rad] (default 0).
-    FixOscillatingEfield(double Ex0, double Ey0, double Ez0, double period,
-                         double dt, double phase = 0.0) noexcept
-        : Ex0(Ex0), Ey0(Ey0), Ez0(Ez0), period(period), dt(dt), phase(phase) {}
+    /// @brief Replace the amplitude.
+    /// @param Ex0 Amplitude of \(E_x\) [run electric field].
+    /// @param Ey0 Amplitude of \(E_y\) [run electric field].
+    /// @param Ez0 Amplitude of \(E_z\) [run electric field].
+    void set_field(double Ex0, double Ey0, double Ez0)
+    {
+        ATV::md::internal::validate_oscillating_amplitude(Ex0, Ey0, Ez0);
+        Ex0_ = Ex0;
+        Ey0_ = Ey0;
+        Ez0_ = Ez0;
+    }
+    [[nodiscard]] double Ex0() const noexcept { return Ex0_; } ///< Amplitude along x [run electric field].
+    [[nodiscard]] double Ey0() const noexcept { return Ey0_; } ///< Amplitude along y [run electric field].
+    [[nodiscard]] double Ez0() const noexcept { return Ez0_; } ///< Amplitude along z [run electric field].
 
-    /// Amplitudes [V/Å] — public members (no Config bag).
-    double Ex0 = 0.0;
-    double Ey0 = 0.0;
-    double Ez0 = 0.0;
-    /// Period \(T\) [fs].
-    double period = 1.0;
-    /// Timestep \(\Delta t\) [fs] used to form \(t = n\cdot\Delta t\).
-    double dt = 1.0;
-    /// Phase \(\varphi\) [rad].
-    double phase = 0.0;
+    /// @brief Replace the time dependence.
+    /// @param period Period \(T\) > 0 [run time].
+    /// @param phase Phase \(\varphi\) [rad].
+    void set_waveform(double period, double phase)
+    {
+        ATV::md::internal::validate_oscillating_waveform(period, phase);
+        period_ = period;
+        phase_ = phase;
+    }
+    [[nodiscard]] double period() const noexcept { return period_; } ///< Period [run time].
+    [[nodiscard]] double phase() const noexcept { return phase_; }   ///< Phase [rad].
+
+    /// @brief Replace the clock. The enclosing integrator publishes its own.
+    /// @param timestep \(\Delta t\) > 0 [run time].
+    void set_timestep(double timestep) override
+    {
+        ATV::md::internal::validate_oscillating_timestep(timestep);
+        timestep_ = timestep;
+    }
+    [[nodiscard]] double timestep() const noexcept { return timestep_; } ///< Timestep [run time].
 
     std::string name() const override { return "fix_oscillating_efield"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
+    /// @brief Track schedule edits after the integrator publishes its timestep.
+    /// @return Generation of the force at the completed step.
+    std::uint64_t force_revision() const override
+    {
+        return amplitude_revision_.observe(Ex0_, Ey0_, Ez0_) + clock_revision_.observe(period_, timestep_, phase_);
+    }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
-    /// @brief Instantaneous \(E_x(n)\) [V/Å] at MD step \(n\).
-    double field_x(BigInt step) const noexcept {
-        return Ex0 * std::cos(omega_t(step));
-    }
-    /// @brief Instantaneous \(E_y(n)\) [V/Å] at MD step \(n\).
-    double field_y(BigInt step) const noexcept {
-        return Ey0 * std::cos(omega_t(step));
-    }
-    /// @brief Instantaneous \(E_z(n)\) [V/Å] at MD step \(n\).
-    double field_z(BigInt step) const noexcept {
-        return Ez0 * std::cos(omega_t(step));
-    }
+    /// @brief Instantaneous \(E_x(n)\) [run electric field] at MD step \(n\).
+    double field_x(BigInt step) const noexcept { return Ex0_ * std::cos(omega_t(step)); }
+    /// @brief Instantaneous \(E_y(n)\) [run electric field] at MD step \(n\).
+    double field_y(BigInt step) const noexcept { return Ey0_ * std::cos(omega_t(step)); }
+    /// @brief Instantaneous \(E_z(n)\) [run electric field] at MD step \(n\).
+    double field_z(BigInt step) const noexcept { return Ez0_ * std::cos(omega_t(step)); }
 
-    /// @return Last field energy contribution written this launch [eV].
+    /// @return Last field energy contribution written this launch [run energy].
     double last_energy() const noexcept { return last_u_; }
 
-    /// @return Last instantaneous field components applied [V/Å].
+    /// @return Last instantaneous field components applied [run electric field].
     double last_Ex() const noexcept { return last_Ex_; }
     double last_Ey() const noexcept { return last_Ey_; }
     double last_Ez() const noexcept { return last_Ez_; }
 
   private:
+    double Ex0_ = 0.0, Ey0_ = 0.0, Ez0_ = 0.0;
+    double period_ = 1.0;
+    double timestep_ = 1.0;
+    double phase_ = 0.0;
+    mutable ATV::internal::ForceArgumentRevision amplitude_revision_;
+    mutable ATV::internal::ForceArgumentRevision clock_revision_;
     /// \(2\pi t/T + \varphi\) with \(t = n\cdot\Delta t\).
-    double omega_t(BigInt step) const noexcept {
-        const double t = static_cast<double>(step) * dt;
-        return 2.0 * M_PI * t / period + phase;
+    double omega_t(BigInt step) const noexcept
+    {
+        const double t = static_cast<double>(step) * timestep_;
+        return 2.0 * M_PI * t / period_ + phase_;
     }
 
     double last_u_ = 0.0;
@@ -123,6 +157,4 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer {
     double last_Ez_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

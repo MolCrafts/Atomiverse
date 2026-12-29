@@ -1,23 +1,23 @@
 # Møller–Plesset perturbation theory (MP2, MP3, MP4)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Møller–Plesset perturbation theory adds electron correlation to a converged
 Hartree–Fock reference by Rayleigh–Schrödinger perturbation theory with
 \(H_0=\sum_p \varepsilon_p a_p^\dagger a_p\). The public entry points are
 post-HF objects that bind a concrete mean-field method and drive a fresh SCF
 on it (`cpu/scf/post_hf.h`, mirroring `pyscf.mp.MP2(mf)`):
 
-- `cpu::scf::MP2<Method>{mf}` — members `frozen`, `os_scale`, `ss_scale`;
-  `run(frame, guess)` → `MP2Result` (`e_corr_os`, `e_corr_ss`, `e_corr`,
-  `e_tot` [Ha], `frozen`, `ri`); `forces(frame, guess)` → `GradientResult`
+- `cpu::scf::MP2<Method>{mf}` — `set_frozen(n)`,
+  `set_spin_scaling(opposite, same)`;
+  `calc_energy(frame, guess)` → `MP2Result` (`e_corr_os`, `e_corr_ss`, `e_corr`,
+  `e_tot` [Ha], `frozen`, `ri`); `calc_forces(frame, guess)` → `GradientResult`
   [eV/Å] on \(E_{\mathrm{HF}}+E_{\mathrm{corr}}\). `RHF`/`RKS` → RMP2,
   `UHF` → UMP2, `ROHF` → ROMP2.
-- `cpu::scf::MP3<RHF>{rhf}` / `cpu::scf::MP4<RHF>{rhf}` — member `frozen`;
-  `run(frame)` → `MP3Result` / `MP4Result`.
+- `cpu::scf::MP3<RHF>{rhf}` / `cpu::scf::MP4<RHF>{rhf}` — `set_frozen(n)`;
+  `calc_energy(frame)` → `MP3Result` / `MP4Result`.
 
-All sections run on CPU. The frozen-core water, SCS water and eight-water
-chain sections also support `--device=cuda|both`. Besides the seven documented below, the case carries
+See the [post-HF roadmap](../../roadmap/post-hf.md) for backend coverage.
+The [MP2 archive](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2)
+also contains
 `mp2-grad-h2o-sto3g` (H₂O RMP2/STO-3G analytic gradient) and
 `posthf-eri-block-mp2` (H₂O RMP2/STO-3G through the block-assembled dense
 ERI tensor), whose oracle records live in the case `REFERENCE.md`. The
@@ -25,11 +25,159 @@ double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
 
-Case: `ctest -R '^scf/mp2$'` — sources and oracle record in [`regressions/scf/mp2/`](../../../regressions/scf/mp2/). One section of the case per `##` heading below: `atv_regressions --case scf/mp2 --section <name>`.
+## Compare UMP2 and ROMP2 on triplet oxygen
 
-## CUDA closed-shell MP2
+Use `scf.UMP2(uhf)` for UHF and `scf.ROMP2(rohf)` for ROHF. The generic
+`scf.MP2(mf)` selects the same method from the reference type.
+Each call to `run` solves the reference
+again at the Frame geometry. Use MINAO to reach the low-energy triplet
+with nine α and seven β electrons. The UHF solution has independent spin
+orbitals. ROHF shares its spatial orbitals between spins.
 
-Bind a CUDA RHF reference that outlives the correlation object:
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 15.999))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+for reference, method in ((scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2)):
+    mf = reference("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(mf.tol, residual=1e-11)
+    mf.set_diis(12, start=5)
+    result = method(mf).calc_energy(frame)
+    print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os, result.e_corr, result.e_tot)  # Hartree
+    print(frame.meta["energy"])  # correlated total in eV
+```
+
+Expect totals near −147.730340 Ha for UMP2 and −147.728886 Ha for ROMP2.
+The open-shell paths use all electrons and canonical integrals. With the
+default unit scales the two channels add to `e_corr`.
+ROHF uses the diagonal of each spin Fock matrix in the shared orbital
+basis for the unprojected doubles sum. To reproduce that choice in
+PySCF 2.15.1, use `mp.UMP2(rohf).set(exclude_t1=True)`. The default
+can iterate noncanonical amplitudes including singles.
+
+## Cartesian MP2 Hessian
+
+Use `scf.MP2Hessian` for the curvature of the total closed-shell MP2
+energy, including nuclear repulsion. This example computes the stretch
+curvature of H₂ with the first atom held fixed.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.set_convergence(rhf.tol, residual=1e-10)
+mp2 = scf.MP2(rhf)
+h = scf.MP2Hessian(mp2).run(frame)
+print(h[5, 5])  # d²E/dz₂² in eV/Å²
+```
+
+The symmetric matrix has shape `(3*N, 3*N)` in atom order (x, y, z per
+atom), without mass weighting. Its units are always eV/Å². The Frame
+keeps the original coordinates and force columns. Its energy is the
+undisplaced correlated total in Frame units. The C++ equivalent is
+`ATV::cpu::scf::Hessian{mp2}.run(frame).hessian`.
+
+Use a Cartesian basis and ordinary molecular RHF with all electrons
+correlated. Frozen cores, spin scaling, density fitting, external fields,
+embedding, ghost centres, ECPs, X2C, D4 and periodic references are excluded.
+The displaced calculations run in vacuum, so the Hessian rejects active
+continuum solvation (`WithSolvent<RHF>`) before SCF.
+Allow for one reference solve and 6N fresh analytic force calculations
+at displacements of ±0.0001 Bohr. Tight SCF tolerances limit noise in
+the difference. Failure to converge raises an exception.
+
+## Density-fitted closed-shell MP2
+
+Call `rhf.set_density_fitting("JK")` to fit both Coulomb and exchange in RHF. Use `"J"`
+to keep exact exchange. MP2 reuses the RHF fit in both cases. The default
+`"none"` selects canonical MP2. This example uses the
+`def2-universal-jkfit` auxiliary basis.
+
+This water calculation freezes the lowest occupied spatial orbital during
+correlation. Each call runs RHF at the current geometry and rebuilds the fit.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+rhf.set_convergence(rhf.tol, residual=1e-8)
+rhf.set_init_guess("hcore")
+rhf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+mp2 = scf.MP2(rhf)
+mp2.set_frozen(1)
+result = mp2.calc_energy(frame)
+print(rhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)  # Ha
+print(result.ri, result.frozen, frame.meta["energy"])  # True, 1, total in eV
+```
+
+## Spin scaling with a restricted reference
+
+Reuse the water Frame above with a fresh STO-3G reference. Each call runs
+RHF and computes both spin channels once.
+
+```python
+rhf = scf.RHF("STO-3G", tol=1e-12)
+rhf.set_convergence(rhf.tol, residual=1e-8)
+mp2 = scf.MP2(rhf)
+mp2.set_spin_scaling(os_scale=1.2, ss_scale=1 / 3)
+scs = mp2.calc_energy(frame)
+mp2.set_spin_scaling(os_scale=1.3, ss_scale=0)
+sos = mp2.calc_energy(frame)
+print(scs.e_corr, sos.e_corr)  # about -0.040896 and -0.043571 Ha
+print(sos.e_corr_os, sos.e_corr_ss, sos.e_tot)  # Ha
+print(frame.meta["energy"])  # SOS total in eV
+```
+
+The coefficients are finite and dimensionless. Both default to 1 for
+ordinary MP2. Combine them with `set_frozen(N)` to exclude
+the N lowest occupied orbitals. The raw channels remain available even
+when a coefficient is zero. Grimme SCS and Jung SOS use the same formula,
+`e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss`. The total adds
+`rhf.energy()` to this correlation. The Frame stores the latest total in
+its own units.
+
+## Scale the spin channels of closed-shell MP2 {#cuda-closed-shell-mp2}
+
+Keep the RHF reference alive for the lifetime of the correlation object.
 
 ```cpp
 #include "atomiverse/cuda/scf/rhf.cuh"
@@ -37,36 +185,76 @@ Bind a CUDA RHF reference that outlives the correlation object:
 
 cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 200, 0.0, false};
 cuda::scf::MP2 correlation{rhf};
-correlation.frozen = 0;
-correlation.os_scale = 1.2;       // SCS; leave both scales at 1 for plain MP2
-correlation.ss_scale = 1.0 / 3.0;
-const auto result = correlation.run(frame);
+correlation.set_spin_scaling(1.2, 1.0 / 3.0);  // SCS; both are 1 for plain MP2
+const auto result = correlation.calc_energy(frame);
 ```
 
-`result` contains Hartree energies; mutable `run(frame)` writes the correlated
-total to `frame.meta.get(kEnergy)` in eV, as does CPU MP2. The CUDA const-Frame
-entry leaves its input unchanged. CUDA MP2 supports canonical RHF correlation,
-frozen occupied orbitals and OS/SS scaling. Unsupported force requests throw.
-It does not provide UMP2, RI-MP2 or MP2 gradients.
+Read the energies in Hartree from `result`. The mutable call writes the
+correlated total in eV to `frame.meta.get(kEnergy)`. Passing a const Frame
+leaves the input unchanged. For an unrestricted reference, see the
+[water cation example](#cuda-open-shell-mp2).
 
-The RHF orbitals, eigenvalues and AO ERIs remain on device through the MP2
-calculation. Occupied tiling and cuBLAS/CUB avoid a full MO ERI tensor.
-The optional constructor byte budget bounds additional MP2 scratch (default
-512 MiB), excluding the reference HF workspace and library contexts. The
-current dense HF indices require `nAO^4 <= INT_MAX` (at most 215 AOs).
-The method can also borrow an energy-only parent CUDA driver; its physical
-result remains in that parent's Frame.
+The optional constructor byte budget limits MP2 scratch space to 512 MiB
+by default. Budget separately for the HF workspace and library contexts.
+For dense indexing, check that `nAO^4 <= INT_MAX` (at most 215 AOs).
 
-`bench_mp2_cpu_vs_cuda` measures complete first and repeated RHF→MP2 calls,
-including setup and final output. Interpret its thread counts, iteration
-counts and memory planning alongside the numerical comparisons; a memory
-snapshot alone does not establish peak use or device residency.
+The `atv_perf` cases `scf.mp2-cpu` and `scf.mp2` (`benchmarks/perf/scf/`)
+measure complete first (`cold`) and repeated (`warm`) RHF→MP2 calls,
+including setup and final output, checked against the CPU call and the PySCF
+pins. Use the reported iteration counts to check that the two calls did
+comparable work. Allow extra memory for the library contexts.
+
+## Compute the open-shell MP2 energy of H₂O⁺ {#cuda-open-shell-mp2}
+
+For a water cation doublet, specify five alpha electrons, four beta electrons
+and charge +1. This example uses the default UHF guess and prints the
+correlated total in Hartree.
+
+```cpp
+#include "atomiverse/cuda/scf/mp2.cuh"
+#include "atomiverse/cuda/scf/uhf.cuh"
+#include <cstdio>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+        frame.span(kAtom_x)[i] = 0;
+        frame.span(kAtom_y)[i] = i == 0 ? 0 : (i == 1 ? 0.7572 : -0.7572);
+        frame.span(kAtom_z)[i] = i == 0 ? 0.1173 : -0.4692;
+    }
+    ATV::cuda::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 5, 4, 1, 1e-12, 200);
+    ATV::cuda::scf::MP2 mp2{uhf};
+    const auto result = mp2.calc_energy(frame);
+    std::printf("%.12f Ha\n", result.e_tot);
+}
+```
+
+Expect about −74.68356404 Ha. The mutable call publishes this total in eV
+on the Frame. Read the reference energy from `uhf.energy()` and the two
+correlation channels from `result.e_corr_ss` and `result.e_corr_os` in Hartree.
+
+This calculation correlates all nine electrons (`frozen=0`). Check the
+dense AO limit above before increasing the basis size. Both spin Fock matrices
+depend on the total density, so UHF mixes them with the same DIIS weights.
+Allow enough scratch space for at least one occupied column and the
+reduction workspace. If one spin has no occupied orbitals, its same-spin
+term and the opposite-spin term vanish. The other spin can still contribute
+when it has at least two occupied and two virtual orbitals.
+
+For competing UHF solutions, pass both alpha and beta AO density matrices
+in a `cpu::scf::SCFInitialGuess` to `mp2.calc_energy(frame, &guess)`. See
+[the O₂ and OH examples](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/ump2-open-shell.cpp).
 
 ## Common setup and oracle
 
-- **Oracle:** offline PySCF **2.14.0** pins (`docs/tutorial/appendix-pyscf-oracle.md`);
-  nothing in ctest imports PySCF. Every pin uses Cartesian AOs (`cart=True`)
-  and SCF `conv_tol=1e-12`. PySCF has no `mp.MP3` / `mp.MP4`; those pins
+- The historical examples below use PySCF **2.14.0**. The separate
+  [UMP2 spin-channel record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/REFERENCE.md#open-shell-ump2-spin-channels)
+  uses PySCF **2.15.1** and includes a second set of pins with
+  a gradient threshold of 1e-11. Both use Cartesian AOs and `conv_tol=1e-12`.
+  PySCF has no `mp.MP3` / `mp.MP4`. The corresponding pins
   rebuild the diagrams on PySCF RHF orbitals and `ao2mo` MO ERIs.
 - **Water** (RMP2 sections): O (0, 0, 0.1173), H (0, ±0.7572, −0.4692) Å.
 - **Triplet O₂** (UMP2 / ROMP2 sections): O(0, 0, 0); O(0, 0, 1.2075) Å,
@@ -74,28 +262,34 @@ snapshot alone does not establish peak use or device residency.
 - **H₂** (MP3 / MP4 sections): H(0, 0, 0); H(0, 0, 0.74) Å, charge 0,
   singlet (\(2S=0\)), STO-3G; AO / MO 2 / 2 (1 occupied spatial MO); RHF,
   canonical, no frozen core; `tol = 1e-12`, `max_iter = 100`.
-- **Build:** `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build
-  environment `buildenv-gcc/2026.03-mpich`, see the repository build notes).
-- **Fair wall:** \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\) against
-  the matched PySCF twin (`python <pyscf fair-bench> --method <m> … -- <section binary>`).
-  Absolute times on these minimal systems are tiny and noise-dominated; the
-  ratio is not a large-N scaling claim.
+- Configure with `-DATV_BUILD_HF=ON`. For the CUDA examples also set
+  `-DATV_BUILD_CUDA=ON`.
+- The historical timing tables report \(T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\).
+  These small systems are sensitive to timing noise.
 
 **Multi-minima O₂ UHF.** Cold UHF from the core Hamiltonian often lands on a
 higher local solution for O₂ (MINAO reaches the PySCF minimum). The UMP2
-sections warm-start UHF from ROHF \(\alpha/\beta\) densities:
+sections warm-start UHF from ROHF \(\alpha/\beta\) densities. Include
+`atomiverse/cpu/scf/post_hf.h`, `atomiverse/cpu/scf/rohf.h` and
+`atomiverse/cpu/scf/uhf.h`. Inside `main()`, start with this setup and
+append the energy or gradient snippet below.
 
 ```cpp
+using namespace ATV;
 cpu::Frame frame(2);   // O₂ along z
+for (int i = 0; i < 2; ++i) {
+    frame.span(kAtom_x)[i] = 0;
+    frame.span(kAtom_y)[i] = 0;
+}
 frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 8;
 frame.span(kAtom_z)[0] = 0.0;
 frame.span(kAtom_z)[1] = 1.2075;
 frame.box = cpu::Box::cubic(20.0);
 
 cpu::scf::ROHF rohf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
-rohf.tol = 1e-12;
-rohf.max_iter = 200;
-rohf.run(frame);
+rohf.set_convergence(1e-12);
+rohf.set_max_iter(200);
+rohf.calc_energy(frame);
 
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 cpu::scf::SCFInitialGuess guess;
@@ -105,8 +299,9 @@ guess.has_alpha = true;
 guess.has_beta  = true;
 
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
-uhf.tol = 1e-12;
-uhf.max_iter = 200;
+uhf.set_convergence(1e-12);
+uhf.set_max_iter(200);
+uhf.set_convergence(uhf.tol(), 1e-11);
 ```
 
 ## References
@@ -134,10 +329,10 @@ geometry/basis.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};  // 6-31G*
-rhf.tol = 1e-12;
+rhf.set_convergence(1e-12);
 cpu::scf::MP2<cpu::scf::RHF> mp_corr{rhf};
-mp_corr.frozen = 1;   // freeze lowest occupied spatial MO (O 1s)
-const cpu::scf::MP2Result mp = mp_corr.run(frame);
+mp_corr.set_frozen(1);   // freeze lowest occupied spatial MO (O 1s)
+const cpu::scf::MP2Result mp = mp_corr.calc_energy(frame);
 ```
 
 ### Results
@@ -177,11 +372,10 @@ amplitudes — no extra \(O(N^5)\) cost beyond RMP2.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
+rhf.set_convergence(1e-12);
 cpu::scf::MP2<cpu::scf::RHF> mp_corr{rhf};
-mp_corr.os_scale = 1.2;
-mp_corr.ss_scale = 1.0 / 3.0;
-const cpu::scf::MP2Result mp = mp_corr.run(frame);
+mp_corr.set_spin_scaling(1.2, 1.0 / 3.0);
+const cpu::scf::MP2Result mp = mp_corr.calc_energy(frame);
 ```
 
 ### Results
@@ -222,8 +416,25 @@ After the ROHF warm-start of the common setup:
 
 ```cpp
 const cpu::scf::MP2Result mp =
-    cpu::scf::MP2<cpu::scf::UHF>{uhf}.run(frame, &guess);   // e_corr, e_tot [Ha]
+    cpu::scf::MP2<cpu::scf::UHF>{uhf}.calc_energy(frame, &guess);   // e_corr, e_tot [Ha]
 ```
+
+Read the unscaled same-spin and opposite-spin energies from
+`mp.e_corr_ss` and `mp.e_corr_os` in Hartree. Allow space for a dense
+four-index tensor if the screened UHF integrals fail the error bound
+after refinement. The UHF solution stays unchanged.
+
+To time a complete call from a common density, build `atv_perf` with
+`ATV_BUILD_HF=ON` and `ATV_BUILD_BENCHMARKS=ON`. From the build directory run
+
+```bash
+bin/atv_perf run --case scf.ump2-cpu --variant warm --size 13 --threads 2 --warmup 1 --repeats 5 --json -
+```
+
+Size counts water molecules in a singly charged chain. The initial
+density preparation is outside the samples. See the
+[PySCF comparison protocol](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/REFERENCE.md#water-chain-timing)
+for the alternating two-program measurement.
 
 ### Results
 
@@ -247,7 +458,7 @@ const cpu::scf::MP2Result mp =
 
 Analytic nuclear forces on the **total UMP2 energy**
 \(E_{\mathrm{UHF}} + E_{\mathrm{corr}}\) for high-spin triplet O₂ with
-Cartesian STO-3G, via `MP2<UHF>::forces`. Forces return as `GradientResult`
+Cartesian STO-3G, via `MP2<UHF>::calc_forces`. Forces return as `GradientResult`
 ([eV/Å]); the section converts to Ha/Bohr for the pin. UHF is warm-started
 from ROHF densities as in [`ump2-o2-sto3g`](#ump2-o2-sto3g). Oracle: PySCF
 `mp.UMP2(...).nuc_grad_method().kernel()`. Fair wall
@@ -277,11 +488,8 @@ Both Atomiverse and PySCF deliver **analytic** UMP2 gradients; agreement to
 \(\sim 10^{-6}\)–\(10^{-8}\) Ha/Bohr is expected on the minimal system.
 Missing response or 2-RDM terms typically fail by \(\ge 10^{-3}\) Ha/Bohr.
 
-**Scope.**
-
-- Canonical UMP2 only: `MP2::forces` rejects ROHF / ROMP2, RI/DF,
-  `frozen > 0`, non-default SCS scales, and UKS/ROKS references.
-- Analytic nuclear gradient only; no UMP2 Hessian / vibrational analysis.
+Use a canonical, all-electron UHF reference with Cartesian AOs and leave
+both spin scales at one for this gradient.
 
 ### Implementation
 
@@ -289,19 +497,15 @@ After the ROHF warm-start of the common setup:
 
 ```cpp
 const cpu::scf::GradientResult res =
-    cpu::scf::MP2<cpu::scf::UHF>{uhf}.forces(frame, &guess);
+    cpu::scf::MP2<cpu::scf::UHF>{uhf}.calc_forces(frame, &guess);
 // res.forces(A, d) in eV/Å; res.energy total UMP2 [eV]
 // Ha/Bohr: -units::convert(f, Force::eVPerAngstrom, Force::HartreePerBohr)
 // (sign: GradientResult stores forces = −∇E)
 ```
 
-Headers: `post_hf.h` (`MP2<Method>`), `methods.h` (concrete `UHF` / `ROHF`),
-`gradient_result.h`, `frame.h`. Private analytic kernel: `mp2_gradient.h`
-(`ump2_analytic_forces`).
-
 ### Validation (vs PySCF)
 
-Oracle: `mp.UMP2(mf).run(); m2.nuc_grad_method().kernel()`. Energy pins are
+Oracle: `mp.UMP2(mf).calc_energy(); m2.nuc_grad_method().kernel()`. Energy pins are
 those of [`ump2-o2-sto3g`](#ump2-o2-sto3g):
 
 | Quantity | Pin [Ha] | Notes |
@@ -327,13 +531,6 @@ Why \(1\times 10^{-5}\) Ha/Bohr: it covers packing / AO-slice assembly noise
 without masking a missing Z-vector or 2-RDM term (those errors are typically
 \(\ge 10^{-3}\) Ha/Bohr).
 
-Oracle re-pin:
-
-```bash
-python <pyscf pin> ump2 --geom o2 --basis sto-3g \
-    --spin 2 --conv-tol 1e-12 --grad
-```
-
 ### Performance
 
 `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`, `--method ump2_grad --repeat 3`.
@@ -348,14 +545,10 @@ UHF + UMP2 + `nuc_grad_method` only. Walls are short (\(\sim 0.3\)–\(0.4\) s).
 The energy section `ump2-o2-sto3g` has a separate (energy-only) fair wall; do
 not conflate the two ratios.
 
-### Limitations
+### Selecting the UHF solution
 
-- Single textbook case: O₂ triplet, STO-3G cart, canonical UMP2 only.
-- No UMP2 Hessian / vibrational analysis.
-- Spherical (non-Cartesian) AO packs are not supported on this gradient path.
-- CUDA UMP2 / UMP2 forces: not available.
-- Multi-minima UHF for O₂ requires an explicit density guess; cold UHF may
-  miss the PySCF minimum.
+Use the same ROHF densities for the energy and gradient. A cold start can
+lead to a different stationary point and change both results.
 
 ### References
 
@@ -367,8 +560,8 @@ not conflate the two ratios.
 
 ROMP2 is second-order Møller–Plesset correlation on a **spin-pure ROHF**
 reference: shared spatial orbitals, occupations \(n_\alpha / n_\beta\), and
-semi-canonical spin-Fock orbital energies in the UMP2 doubles sum (PySCF
-`mp.UMP2(ROHF)` convention). Use it when open-shell spin purity of the
+diagonal spin-Fock orbital energies in the UMP2 doubles sum (PySCF
+2.14.0 `mp.UMP2(ROHF)` convention). Use it when open-shell spin purity of the
 reference matters and a full UHF/UMP2 path is not required. Roadmap:
 [post-hf.md](../../roadmap/post-hf.md) — Restricted open-shell MP2.
 
@@ -390,9 +583,6 @@ E_{\mathrm{corr}}^{\mathrm{ROMP2}} = E_{\mathrm{SS}} + E_{\mathrm{OS}}, \qquad
 E_{\mathrm{tot}} = E_{\mathrm{ROHF}} + E_{\mathrm{corr}}.
 $$
 
-- **Not included:** ROMP2 analytic gradient/Hessian; frozen-core ROMP2;
-  RI-ROMP2; spin-projected MP2; orbital-optimized ROMP2.
-
 PySCF 2.14.0 has no separate `mp.ROMP2` class: `mp.UMP2(mf_rohf)` converts
 ROHF→UHF (`addons.convert_to_uhf`) then runs raw UMP2. `MP2<ROHF>` mirrors
 that path via the private `romp2_energy` kernel.
@@ -401,10 +591,10 @@ that path via the private `romp2_energy` kernel.
 
 ```cpp
 ATV::cpu::scf::ROHF rohf{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
-rohf.tol = 1e-12;
-rohf.max_iter = 200;
+rohf.set_convergence(1e-12);
+rohf.set_max_iter(200);
 const ATV::cpu::scf::MP2Result mp2 =
-    ATV::cpu::scf::MP2<ATV::cpu::scf::ROHF>{rohf}.run(frame);
+    ATV::cpu::scf::MP2<ATV::cpu::scf::ROHF>{rohf}.calc_energy(frame);
 // mp2.e_corr, mp2.e_tot [Ha]; rohf.energy() = E_ROHF [Ha]
 ```
 
@@ -417,7 +607,7 @@ const ATV::cpu::scf::MP2Result mp2 =
 
 ### Validation (vs PySCF)
 
-Post-HF oracle: `pyscf.mp.UMP2(mf_rohf).run()`.
+Post-HF oracle: `pyscf.mp.UMP2(mf_rohf).calc_energy()`.
 
 | Quantity | Pin (Ha) | Tol | Notes |
 | -------- | -------: | --- | ----- |
@@ -436,15 +626,10 @@ the reference orbitals/energies differ.
 | ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
 | `romp2` (O₂ / STO-3G) | 0.118 | 0.162 | **1.37** | ✓ | Median ≥3; `OMP_NUM_THREADS=1`; STO-3G wall is noise-dominated |
 
-### Limitations
+### Memory planning
 
-- Energy-only ROMP2 on CPU; **no** ROMP2 nuclear gradients or Hessians.
-- No frozen-core ROMP2 (`frozen > 0` rejected); no RI-ROMP2.
-- The canonical path materializes the full AO ERI tensor in private
-  workspace — fine for STO-3G O₂; scales poorly without RI for larger bases.
-- CUDA ROMP2 absent (`docs/roadmap/post-hf.md` CUDA ○).
-- Open axes: projected/spin-adapted open-shell MP2 variants; OO-MP2; ROMP2
-  response properties.
+This example correlates all occupied orbitals (`frozen=0`). The full AO integral tensor needs
+space proportional to the fourth power of the basis size.
 
 ### References
 
@@ -485,12 +670,9 @@ E_{\mathrm{corr}}^{\mathrm{MP3}}=E^{(2)}+E^{(3)},\qquad
 E_{\mathrm{tot}}=E_{\mathrm{RHF}}+E_{\mathrm{corr}}.
 $$
 
-- **Spin:** closed-shell only (spin-orbital residual form; open-shell /
-  GHF rejected).
-- **Not included:** UMP3 / ROMP3; RI-MP3; SCS-MP3; analytic MP3 gradient /
-  Hessian; orbital-optimized MP3; response properties. Frozen core is
-  available (`MP3::frozen`, reported in `MP3Result::frozen`) but the pin uses
-  `frozen=0`.
+The closed-shell H₂ example correlates both electrons. Pass the number
+of occupied orbitals to freeze to `MP3::set_frozen` and check `MP3Result::frozen`
+after the run. The pin uses `frozen=0`.
 
 The \(E^{(2)}\) of the oracle cross-checks `mp.MP2` to machine precision.
 
@@ -498,10 +680,10 @@ The \(E^{(2)}\) of the oracle cross-checks `mp.MP2` to machine precision.
 
 ```cpp
 ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 100;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(100);
 const ATV::cpu::scf::MP3Result mp3 =
-    ATV::cpu::scf::MP3<ATV::cpu::scf::RHF>{rhf}.run(frame);
+    ATV::cpu::scf::MP3<ATV::cpu::scf::RHF>{rhf}.calc_energy(frame);
 // mp3.e_corr_mp2, mp3.e_corr_mp3, mp3.e_corr, mp3.e_tot [Ha]
 // rhf.energy() = E_RHF [Ha] after the internal fresh SCF
 ```
@@ -540,15 +722,9 @@ asserts.
 
 ### Limitations
 
-- Energy-only RMP3 on CPU; **no** MP3 nuclear gradient or Hessian.
-- Closed-shell only: open-shell / GHF / UMP3 rejected (no silent fallback).
-- No RI-MP3; full AO ERI materialization in private workspace — fine for
-  STO-3G H₂; scales poorly without RI for larger bases / molecule sizes.
-- No SCS or other empirical MPn reweightings at third order.
-- CUDA MP3 absent.
-- Open axes: efficient spatial (non-spin-orbital) third-order path;
-  frozen-core cases; CCSD comparison ladder on the same pin; larger basis /
-  multi-electron systems.
+The full AO integral tensor requires storage proportional to the fourth
+power of the basis size. The H₂ example has just one occupied spatial
+orbital.
 
 ### References
 
@@ -591,11 +767,9 @@ $$
 - **H₂ (2e) specialization:** \(n_{\mathrm{occ}}^{\mathrm{SO}}=2\), so true
   triples and connected quadruples vanish; \(E^{(4)}\) is carried by the
   doubles residual channel plus \(E_Q^{(4)}\).
-- **Spin:** closed-shell only (open-shell / GHF rejected).
-- **Not included:** UMP4 / ROMP4; RI-MP4; SCS/SOS reweightings; analytic MP4
-  gradient / Hessian; orbital-optimized MP4; response properties. Frozen core
-  is available (`MP4::frozen`, reported in `MP4Result::frozen`) but the pin
-  uses `frozen=0`.
+The closed-shell H₂ example correlates both electrons. Pass the number
+of occupied orbitals to freeze to `MP4::set_frozen` and check `MP4Result::frozen`
+after the run. The pin uses `frozen=0`.
 
 The oracle's \(E^{(2)}\) matches `mp.MP2` to machine precision and
 \(E^{(2)}+E^{(3)}\) matches the MP3 pin.
@@ -604,10 +778,10 @@ The oracle's \(E^{(2)}\) matches `mp.MP2` to machine precision and
 
 ```cpp
 ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 100;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(100);
 const ATV::cpu::scf::MP4Result mp4 =
-    ATV::cpu::scf::MP4<ATV::cpu::scf::RHF>{rhf}.run(frame);
+    ATV::cpu::scf::MP4<ATV::cpu::scf::RHF>{rhf}.calc_energy(frame);
 // mp4.e_corr_mp2, mp4.e_corr_mp3, mp4.e_corr_mp4 [Ha]
 // mp4.e_corr_s / e_corr_d / e_corr_t / e_corr_q  (E4 channels)
 // mp4.e_corr, mp4.e_tot [Ha]
@@ -650,16 +824,9 @@ The ATV side includes RHF + MP4 + the section asserts.
 
 ### Limitations
 
-- Energy-only RMP4(SDTQ) on CPU; **no** MP4 nuclear gradient or Hessian.
-- Closed-shell only: open-shell / GHF / UMP4 rejected (no silent fallback).
-- No RI-MP4; full AO ERI materialization in private workspace.
-- No SCS or other empirical MPn reweightings at fourth order.
-- CUDA MP4 absent.
-- The H₂ gate does not exercise the triples residual channel
-  (\(n_{\mathrm{occ}}^{\mathrm{SO}}=2\)); multi-electron / larger-basis pins,
-  an efficient spatial fourth-order path, frozen-core cases and a CCSD
-  comparison ladder on the same pin ([`ccsd-h2-sto3g`](scf-coupled-cluster.md#ccsd-h2-sto3g))
-  are open.
+The H₂ example has two occupied spin orbitals, so the triples residual
+vanishes. See the [CCSD example](scf-coupled-cluster.md#ccsd-h2-sto3g)
+for another correlation calculation on this geometry.
 
 ### References
 

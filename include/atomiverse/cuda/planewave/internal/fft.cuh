@@ -3,13 +3,11 @@
 ///        FFT, the CUDA mirror of cpu::pw::internal::FFTPlan3D.
 #pragma once
 
-#include <cuda_runtime.h>
-#include <cufft.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV {
-namespace cuda {
-namespace pw {
-namespace internal {
+namespace ATV::cuda::pw::internal
+{
 
 /// @brief 3D FFT plans (cuFFT) for the plane-wave SCF grid.
 ///
@@ -18,13 +16,14 @@ namespace internal {
 /// (logical index `ix + nx*(iy + ny*iz)`), the real grid holds `nr = nx*ny*nz`
 /// points, and the Hermitian half-complex grid holds `nc = (nx/2+1)*ny*nz`.
 /// Transforms are **unnormalized** (a forward+backward round trip scales by
-/// `nr`), identical to FFTW and cuFFT defaults; callers divide by `nr`.
+/// `nr`), the cuFFT default; callers divide by `nr`.
 ///
 /// Unlike the CPU class, every entry point takes **device** pointers — data
 /// stays resident on the GPU between transforms per the no-implicit-transfer
 /// rule. Double precision (D2Z / Z2D / Z2Z) matches the CPU `fftw_complex`
 /// scratch and the energy tolerances of the SCF.
-class FFTPlan3D {
+class FFTPlan3D
+{
     cufftHandle r2c_ = 0; ///< real → Hermitian complex (D2Z)
     cufftHandle c2r_ = 0; ///< Hermitian complex → real (Z2D)
     cufftHandle c2c_ = 0; ///< full complex → complex (Z2Z), fwd and bwd
@@ -53,22 +52,19 @@ class FFTPlan3D {
     void c2r(const cufftDoubleComplex* d_in, double* d_out);
     /// @brief Full complex → complex, forward, in place. @param d_inout nr
     ///        complex (device).
-    void c2c_fwd(cufftDoubleComplex* d_inout);
+    void c2c_fwd(cufftDoubleComplex* d_inout) const;
     /// @brief Full complex → complex, backward, in place. @param d_inout nr
     ///        complex (device).
-    void c2c_bwd(cufftDoubleComplex* d_inout);
+    void c2c_bwd(cufftDoubleComplex* d_inout) const;
 
     /// @brief Rebind every plan to a new stream.
     void set_stream(cudaStream_t stream);
 
-    int nx() const { return nx_; }
-    int ny() const { return ny_; }
-    int nz() const { return nz_; }
-    int nr() const { return nr_; }
-    int nc() const { return nc_; }
+    [[nodiscard]] int nx() const { return nx_; }
+    [[nodiscard]] int ny() const { return ny_; }
+    [[nodiscard]] int nz() const { return nz_; }
+    [[nodiscard]] int nr() const { return nr_; }
+    [[nodiscard]] int nc() const { return nc_; }
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

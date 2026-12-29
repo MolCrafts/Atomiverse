@@ -1,10 +1,10 @@
+#include "atomiverse/core/internal/scope_exit.h"
+#include "atomiverse/cpu/units/frame.h"
 /// @file cpu/scf/kuhf.cpp
 /// @brief cpu::scf::KUHF — Driver<scf::Phase> over the FFTDF kernel.
 ///
-/// PySCF 2.14.0 `pyscf/pbc/scf/kuhf.py` (`KUHF.nelec`, `get_veff`,
-/// `get_occ`, `energy_elec`, `eig`), `pyscf/pbc/scf/khf.py` `KSCF.eig`,
-/// and `pyscf/scf/hf.py` `kernel`. DIIS stays off (`get_fock` diis=None),
-/// so the mix stage is the identity and the only residual is |ΔE|.
+/// DIIS stays off, so the mix stage is the identity and the only residual is
+/// |ΔE|.
 
 #include "atomiverse/cpu/scf/kuhf.h"
 
@@ -19,28 +19,39 @@
 #include <string>
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace {
+namespace ATV::cpu::scf
+{
+namespace
+{
 
 using internal::KuhfCycleOwner;
 
-KuhfCycleOwner* require_cycle(KuhfCycleOwner* cycle) {
+KuhfCycleOwner* require_cycle(KuhfCycleOwner* cycle)
+{
     if (!cycle || !*cycle)
         throw std::runtime_error("cpu::scf::KUHF: SCF cycle is not open");
     return cycle;
 }
 
 /// One plan op for every SCF phase. Mix is the identity (`diis=None`).
-class Stage : public cpu::Component {
+class Stage : public cpu::Component
+{
   public:
-    enum class Kind { Fock, Mix, Diag, Density, Check };
+    enum class Kind
+    {
+        Fock,
+        Mix,
+        Diag,
+        Density,
+        Check
+    };
 
     Stage(KuhfCycleOwner* cycle, Kind kind) : cycle_(cycle), kind_(kind) {}
 
-    std::string name() const override {
-        switch (kind_) {
+    [[nodiscard]] std::string name() const override
+    {
+        switch (kind_)
+        {
         case Kind::Fock:
             return "kuhf_fock";
         case Kind::Mix:
@@ -55,26 +66,29 @@ class Stage : public cpu::Component {
         throw std::logic_error("cpu::scf::KUHF: unknown stage");
     }
 
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(phase_of(kind_)) || kind_ == Kind::Mix)
             return;
         auto& cycle = **require_cycle(cycle_);
-        if (kind_ == Kind::Fock) {
+        if (kind_ == Kind::Fock)
+        {
             // KUHF.get_veff: J = Ja+Jb, vhf = J−K, then energy_elec.
             internal::kuhf_cycle_fock(cycle);
             return;
         }
-        if (kind_ == Kind::Diag) {
+        if (kind_ == Kind::Diag)
+        {
             internal::kuhf_cycle_diagonalize(cycle);
             return;
         }
-        if (kind_ == Kind::Density) {
+        if (kind_ == Kind::Density)
+        {
             internal::kuhf_cycle_density(cycle);
             return;
         }
         if (!ctx.runtime.loop.metrics)
-            throw std::runtime_error(
-                "cpu::scf::KUHF: check stage has no ConvergenceMetrics");
+            throw std::runtime_error("cpu::scf::KUHF: check stage has no ConvergenceMetrics");
         const double ha = internal::kuhf_cycle_energy(cycle);
         const double dha = internal::kuhf_cycle_delta(cycle);
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
@@ -82,8 +96,10 @@ class Stage : public cpu::Component {
     }
 
   private:
-    static ATV::scf::Phase phase_of(Kind kind) {
-        switch (kind) {
+    static ATV::scf::Phase phase_of(Kind kind)
+    {
+        switch (kind)
+        {
         case Kind::Fock:
             return ATV::scf::Phase::fock;
         case Kind::Mix:
@@ -104,18 +120,19 @@ class Stage : public cpu::Component {
 
 /// @brief |ΔE| only. ScfConverged also demands a DIIS residual this kernel
 ///        does not build.
-class EnergyDelta : public cpu::Criterion {
+class EnergyDelta : public cpu::Criterion
+{
   public:
-    explicit EnergyDelta(double tol_ha)
-        : tol_ev_(tol_ha * units::kHartreeInEv) {}
+    explicit EnergyDelta(double tol_ha) : tol_ev_(tol_ha * units::kHartreeInEv) {}
 
-    std::string name() const override { return "kuhf_energy_delta"; }
+    [[nodiscard]] std::string name() const override { return "kuhf_energy_delta"; }
 
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
-    void launch(const cpu::LaunchContext&) override {}
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 
-    ATV::Verdict verdict(const cpu::LoopState& s) override {
+    ATV::Verdict verdict(const cpu::LoopState& s) override
+    {
         if (s.metrics.energy_change < tol_ev_)
             return ATV::Verdict::Converged;
         return ATV::Verdict::Continue;
@@ -125,15 +142,10 @@ class EnergyDelta : public cpu::Criterion {
     double tol_ev_ = 0.0;
 };
 
-void require_controls(double tol, int max_iter) {
-    if (!(tol > 0.0) || max_iter < 1)
-        throw std::runtime_error(
-            "KUHF: tol must be positive and max_iter >= 1");
-}
-
 } // namespace
 
-struct KUHF::Loop {
+struct KUHF::Loop
+{
     internal::KuhfCycleOwner cycle{nullptr, &internal::kuhf_cycle_delete};
     Stage fock;
     Stage mix;
@@ -143,17 +155,18 @@ struct KUHF::Loop {
     EnergyDelta criterion;
 
     explicit Loop(double tol_ha)
-        : fock(&cycle, Stage::Kind::Fock), mix(&cycle, Stage::Kind::Mix),
-          diag(&cycle, Stage::Kind::Diag),
-          density(&cycle, Stage::Kind::Density),
-          check(&cycle, Stage::Kind::Check), criterion(tol_ha) {}
+        : fock(&cycle, Stage::Kind::Fock), mix(&cycle, Stage::Kind::Mix), diag(&cycle, Stage::Kind::Diag),
+          density(&cycle, Stage::Kind::Density), check(&cycle, Stage::Kind::Check), criterion(tol_ha)
+    {
+    }
 };
 
-KUHF::KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in,
-           int n_beta_in, int charge_in, double tol_in, int max_iter_in)
-    : basis(basis_in), k_mesh(k_mesh_in), n_alpha(n_alpha_in),
-      n_beta(n_beta_in), charge(charge_in), tol(tol_in), max_iter(max_iter_in),
-      loop_(std::make_unique<Loop>(tol)) {
+KUHF::KUHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in, double tol_in, int max_iter_in)
+    : basis_(basis_in), n_alpha_(n_alpha_in), n_beta_(n_beta_in), charge_(charge_in), tol_(tol_in),
+      max_iter_(max_iter_in), loop_(std::make_unique<Loop>(tol_))
+{
+    if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
+        throw std::invalid_argument("KUHF: tol must be finite and > 0, max_iter at least 1");
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
@@ -164,115 +177,122 @@ KUHF::KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in,
     this->build();
 }
 
-KUHF::~KUHF() {
+void KUHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
+{
+    internal::require_full_mesh(mesh, "KUHF");
+    k_points_ = mesh;
+}
+
+// NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
+KUHF::~KUHF()
+{
     if (loop_)
         loop_->cycle.reset();
     // Drop built stages while the heap loop is still alive.
     this->shutdown();
 }
 
-KUHF::KUHF(KUHF&& other) noexcept
-    : cpu::Driver<ATV::scf::Phase>(std::move(other)), HF(std::move(other)),
-      basis(other.basis), k_mesh(other.k_mesh), n_alpha(other.n_alpha),
-      n_beta(other.n_beta), charge(other.charge), tol(other.tol),
-      max_iter(other.max_iter), loop_(std::move(other.loop_)),
-      energy_ha_(other.energy_ha_), iterations_(other.iterations_) {}
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver bound to a Runtime has to end the program
+KUHF::KUHF(KUHF&&) noexcept = default;
 
-void KUHF::destroy_on(cpu::Runtime& rt) {
+void KUHF::destroy_on(cpu::Runtime& rt)
+{
     if (loop_)
         loop_->cycle.reset();
     cpu::Driver<ATV::scf::Phase>::destroy_on(rt);
 }
 
-void KUHF::commit(Frame& frame, int executed, int cap, Write write) {
-    if (!this->converged()) {
+void KUHF::commit(Frame& frame, int executed, int cap, Write write)
+{
+    if (!this->converged())
+    {
         const double last = internal::kuhf_cycle_energy(*loop_->cycle);
-        throw std::runtime_error(
-            "KUHF: SCF did not converge in " + std::to_string(cap)
-            + " iterations (last |energy| = " + std::to_string(last) + " Ha)");
+        throw std::runtime_error("KUHF: SCF did not converge in " + std::to_string(cap) +
+                                 " iterations (last |energy| = " + std::to_string(last) + " Ha)");
     }
     energy_ha_ = internal::kuhf_cycle_energy(*loop_->cycle);
     iterations_ = executed;
     if (write == Write::None)
         return;
     const double e_ev = energy_ha_ * units::kHartreeInEv;
-    if (write == Write::Accumulate) {
+    if (write == Write::Accumulate)
+    {
         frame.meta.get(kEnergy) += e_ev;
         frame.meta.get(kEnergyElectronic) += e_ev;
-    } else {
+    }
+    else
+    {
         frame.meta.get(kEnergy) = e_ev;
         frame.meta.get(kEnergyElectronic) = e_ev;
     }
 }
 
-void KUHF::solve(Frame& frame, Write write) {
-    require_controls(tol, max_iter);
+void KUHF::solve(Frame& frame, Write write)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write); });
+        return;
+    }
     this->setup_pass(frame);
-    try {
-        const int mesh[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
-        loop_->cycle = internal::kuhf_cycle_open(frame, basis, mesh, n_alpha,
-                                                 n_beta, charge);
-        struct Release {
-            Loop* loop = nullptr;
-            ~Release() {
-                if (loop)
-                    loop->cycle.reset();
-            }
-        } release{loop_.get()};
+    try
+    {
+        loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_);
+        const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
         int executed = 0;
-        for (int it = 0; it < max_iter; ++it) {
+        for (int it = 0; it < max_iter_; ++it)
+        {
             this->mutable_outer_status().reset();
             this->step_once(it);
             ++executed;
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
-        commit(frame, executed, max_iter, write);
+        commit(frame, executed, max_iter_, write);
         loop_->cycle.reset();
         this->teardown_pass();
-    } catch (...) {
+    }
+    catch (...)
+    {
         this->teardown_pass();
         throw;
     }
 }
 
-void KUHF::run(const Frame& frame) {
+void KUHF::calc_energy(const Frame& frame)
+{
     Frame scratch(frame);
     solve(scratch, Write::None);
 }
 
-void KUHF::run(Frame& frame) { solve(frame, Write::Overwrite); }
+void KUHF::calc_energy(Frame& frame) { solve(frame, Write::Overwrite); }
 
-int KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
+int KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            Runtime::ScopedFrame binding(*ctx.exec.runtime, native);
+            return run_nested_erased(ctx, native, budget);
+        });
+    }
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KUHF: nested run has no Runtime");
-    require_controls(tol, max_iter);
-    const int mesh[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
-    loop_->cycle =
-        internal::kuhf_cycle_open(frame, basis, mesh, n_alpha, n_beta, charge);
-    struct Release {
-        Loop* loop = nullptr;
-        ~Release() {
-            if (loop)
-                loop->cycle.reset();
-        }
-    } release{loop_.get()};
-    const int cap = budget > 0 ? budget : max_iter;
-    const int executed =
-        cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
+    loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_);
+    const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
+    const int cap = budget > 0 ? budget : max_iter_;
+    const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
     commit(frame, executed, cap, Write::Accumulate);
     return executed;
 }
 
-GradientResult KUHF::forces(Frame& /*frame*/) {
-    throw std::runtime_error(
-        "KUHF::forces: analytic k-point nuclear forces are not implemented "
-        "(missing kernel kuhf_nuclear_forces; PySCF entry is "
-        "pyscf.pbc.grad.kuhf.Gradients, outside this product)");
+GradientResult KUHF::calc_forces(Frame& /*frame*/)
+{
+    throw std::runtime_error("KUHF::calc_forces: analytic k-point nuclear "
+                             "forces are not implemented "
+                             "(missing kernel kuhf_nuclear_forces)");
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

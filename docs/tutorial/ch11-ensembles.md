@@ -206,7 +206,7 @@ structural `role()`:
 | `FixLangevin` | Thermostat | stochastic friction + random kick (also writes Force) |
 | `FixCSVR` | Thermostat | Bussi stochastic velocity rescaling (canonical, with a conserved quantity) |
 | `Barostat` | Barostat | Berendsen isotropic pressure coupling |
-| `NoseHooverNPT` | Integrator | MTK integrator that *is* thermostat + barostat + integration in one |
+| `NoseHooverNH` | Integrator | MTK integrator that *is* thermostat + barostat + integration in one |
 
 The role tag is what the driver validates against: `cpu::md::MD` requires
 *something* that produces forces and *an* integrator, and it schedules each
@@ -218,7 +218,7 @@ the driver sequences it.
 One consequence worth stating up front: **most thermostats need a separate
 integrator.** `NoseHoover`, `FixLangevin`, and `FixCSVR` each thermostat an
 existing NVE trajectory, so you pair them with `VelocityVerlet`.
-`NoseHooverNPT` is the exception — it subsumes integration, thermostat, and
+`NoseHooverNH` is the exception — it subsumes integration, thermostat, and
 barostat into one Trotter splitting, so it *replaces* `VelocityVerlet` and is
 registered as the integrator.
 
@@ -278,11 +278,11 @@ hardware and parallel decompositions. Check the observable and the sampling
 behavior before choosing a coupling scheme for production.
 
 A linear temperature ramp — anneal from `T_start` to `T_stop` over a run — is
-opt-in through chained setters, mirroring LAMMPS `fix nvt temp Tstart Tstop`:
+opt-in through one setter, mirroring LAMMPS `fix nvt temp Tstart Tstop`:
 
 ```cpp
 auto nh = cpu::md::NoseHoover{300.0, 200.0, 4.0};
-nh.set_T_stop(100.0).set_run_span(/*nfirst=*/0, /*nlast=*/10000);
+nh.set_ramp(/*T_stop=*/100.0, /*nfirst=*/0, /*nlast=*/10000);
 sim.set_thermostat(std::move(nh));
 ```
 
@@ -301,6 +301,23 @@ sim.set_thermostat(cpu::md::FixCSVR{/*T=*/100.0, /*tau=*/100.0,
                                     /*dt=*/4.0, /*seed=*/12345u});
 ```
 
+**Groups and streaming velocity.** `FixCSVR(T, tau, dt, seed, types, bias)`
+thermostats only the atoms whose force-field type is listed, with
+`N_f = 3 N_g − 3 −` the constraints those atoms own (LAMMPS `fix temp/csvr`
+on a group). With `ATV::md::TemperatureBias::Com` the temperature is measured
+relative to the group's centre-of-mass velocity and only that peculiar part is
+rescaled (LAMMPS `fix_modify temp` with a `compute temp/com`): a field-driven
+species keeps its drift. Several instances, one per species and each with its
+own seed, may be registered on one driver; they share the frame's
+`kThermostatEnergy` bookkeeping. The same class exists as `cuda::md::FixCSVR`
+and draws the same random numbers.
+
+```cpp
+using ATV::md::TemperatureBias;
+sim.set_thermostat(cpu::md::FixCSVR{420.0, 100.0, 1.0, 11u, {19}, TemperatureBias::Com});
+sim.set_thermostat(cpu::md::FixCSVR{420.0, 100.0, 1.0, 12u, {13, 14, 15, 16, 17}, TemperatureBias::Com});
+```
+
 CSVR provides a canonical velocity-rescaling scheme. Even if the rescaling
 random numbers depend only on `(seed, step)`, trajectories need not be
 bitwise identical across MPI decompositions: force reductions and other
@@ -312,18 +329,18 @@ statistics separately from random-stream and bitwise reproducibility.
 `FixLangevin(T_start, T_stop, damp, dt, seed)` applies a per-atom Stokes drag
 plus a fluctuating random kick that together satisfy the
 fluctuation-dissipation theorem. Note the **five** arguments: pass
-`T_stop == T_start` for a constant-temperature run (the ramp form uses a
-distinct `T_stop` with `set_run_span`).
+`std::nullopt` as `T_stop` for a constant-temperature run (the ramp form uses a
+temperature with `set_run_span`).
 
 ```cpp
 sim.set_integrator(cpu::md::VelocityVerlet{4.0});
-sim.set_thermostat(cpu::md::FixLangevin{/*T_start=*/100.0, /*T_stop=*/100.0,
+sim.set_thermostat(cpu::md::FixLangevin{/*T_start=*/100.0, /*T_stop=*/std::nullopt,
                                         /*damp=*/100.0, /*dt=*/4.0,
                                         /*seed=*/0xDEADBEEFu});
 ```
 
-Langevin's `role()` is Thermostat, but because it *writes additive forces*
-into `fx/fy/fz` it also advertises `Capability::Force` — which means a *pure*
+Langevin's kind is `Thermostat`, but because it *writes additive forces*
+into `fx/fy/fz` its `provides_force()` is true — which means a *pure*
 Langevin run (free diffusion in a box, no pair potential at all) still
 satisfies the driver's "something must produce forces" check. Pick Langevin
 when you want trajectories from different seeds to be *independent* canonical
@@ -334,39 +351,41 @@ exclusive; attach exactly one.
 ### NPT — thermostat plus barostat
 
 For NPT, combine a thermostat with the Berendsen `Barostat(P_target, tau_P,
-dt, bulk_modulus=1.0)`. Pressure is in eV/Å³ (LAMMPS-standard sign, positive
-⇔ compressive); **1 bar ≈ 6.2415e-7 eV/Å³**.
+dt, bulk_modulus=10.0)`. Pressure is in the run's LAMMPS pressure unit
+(`units real`: atm, `units metal`: bar; LAMMPS-standard sign, positive ⇔
+compressive), and so is `bulk_modulus` (LAMMPS `modulus`, default 10).
 
 ```cpp
+sim.set_units("real");                       // fs, K, atm
 sim.set_integrator(cpu::md::VelocityVerlet{4.0});
 sim.set_thermostat(cpu::md::NoseHoover{100.0, 200.0, 4.0});
-sim.set_barostat  (cpu::md::Barostat{/*P=*/6.2415e-7, /*tau_P=*/2000.0, /*dt=*/4.0});
+sim.set_barostat  (cpu::md::Barostat{/*P [atm]=*/1.0, /*tau_P=*/2000.0, /*dt=*/4.0});
 ```
 
-`Barostat` reads `frame.meta.get(kStress)` to compute the internal pressure,
-which is why it declares `reads() == Capability::Stress` — and that
-declaration makes `cpu::md::MD` **auto-inject a `Virial` stress observer** at
-build time so the pressure is actually available (you do not add `Virial`
-yourself). It rescales the box edges and all owned atoms by the Berendsen
+`Barostat` reads `frame.meta.get(kStress)` and
+`frame.meta.get(kStressKinetic)` to compute the internal pressure; it declares
+`requires_system_stress()`, so the force styles accumulate the virial, and the
+kinetic part is written every step by MD's `KineticEnergy`. It rescales the box edges and all owned atoms by the Berendsen
 dilation factor each `end_of_step`. Berendsen relaxes pressure smoothly but
 does *not* produce a rigorous NPT distribution — for production NPT
 statistics, prefer the MTK integrator below.
 
 ### Extended-system NPT
 
-`NoseHooverNPT` is a Martyna-Tobias-Klein integrator that fuses velocity
+`NoseHooverNH` is a Martyna-Tobias-Klein integrator that fuses velocity
 integration, an M-chain Nosé-Hoover thermostat, and an NHC barostat into one
 symplectic Trotter step. It **replaces** `VelocityVerlet` / `NoseHoover` /
 `Barostat` and is set as the *integrator*. Its parameters are plain
 constructor arguments — there is no `Config` bag:
 
 ```cpp
-sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});
+sim.set_units("real");                    // kcal/mol, Å, fs, K, atm
+sim.set_evaluator(cpu::PairLJCut{0.2381, 3.4, 6.8});
 sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
-sim.set_integrator(cpu::md::NoseHooverNPT{
+sim.set_integrator(cpu::md::NoseHooverNH{
     /*T_target*/ 100.0,
     /*tau_T*/ 200.0,
-    /*P_target*/ 6.2415e-7, // eV/Å³
+    /*P_target*/ 1.0, // atm
     /*tau_P*/ 2000.0,
     /*dt*/ 4.0});
 sim.set_thermo(100);
@@ -374,14 +393,13 @@ sim.set_thermo(100);
 
 The first five constructor arguments (`T_target`, `tau_T`, `P_target`, `tau_P`,
 `dt`) are required; the rest default sensibly (`drag = 0`, `mtchain = mpchain =
-3`, `couple_axis = {true,true,true}` for isotropic coupling, `T_stop` folds to
-`T_target` for no ramp). Like the Berendsen barostat it declares
-`reads() == Stress`, so `Virial` is auto-injected. It writes the full MTK
+3`, `couple_axis = {true,true,true}` for isotropic coupling, no `T_stop` and so
+no ramp). Like the Berendsen barostat it declares
+`requires_system_stress()`. It writes the full MTK
 extended Hamiltonian to `frame.meta.get(kConserved)` — the flat trace of *that*
 quantity is the rigorous correctness check for an NPT run. Pass `couple_axis`
 to barostat individual axes (e.g. `{false,false,true}` for uniaxial), and use
-`set_run_span` with a
-non-default `T_stop` for a temperature ramp.
+`set_run_span` with `T_stop` for a temperature ramp.
 
 ### The `set_nvt` shortcut
 
@@ -389,8 +407,8 @@ For the common canonical case, `set_nvt` bundles integrator + thermostat into
 one call, mirroring LAMMPS `fix nvt`:
 
 ```cpp
-sim.set_nvt(cpu::md::NVT{/*dt=*/4.0, /*T=*/100.0, /*tau=*/100.0,
-                         cpu::md::NVT::Thermostat::CSVR, /*seed=*/12345u});
+sim.set_nvt(cpu::md::NVT(/*dt=*/4.0, /*T=*/100.0, /*tau=*/100.0,
+                         cpu::md::NVT::Thermostat::CSVR, /*seed=*/12345u));
 ```
 
 It expands into `VelocityVerlet{dt}` plus the chosen thermostat
@@ -410,8 +428,9 @@ initio molecular dynamics in the canonical or isothermal-isobaric ensemble**:
 cpu::md::MD aimd;
 aimd.set_integrator(cpu::md::VelocityVerlet{0.5});
 aimd.set_thermostat(cpu::md::NoseHoover{300.0, 100.0, 0.5});   // NVT, unchanged
-aimd.on(md::Phase::force)
-    .add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G}.predictor(3));            // quantum forces
+cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+rhf.set_predictor(3);
+aimd.on(md::Phase::force).add(std::move(rhf));                 // quantum forces
 aimd.build();
 aimd.run(frame, n_steps);
 ```
@@ -474,15 +493,11 @@ regressions — `lj_argon` (NVE
 drift), `npt_lj_mtk` (diagonal
 MTK NPT), `pr_npt_lj`
 (full-cell Parrinello-Rahman) and
-`nph_lj` (thermostat-free NPH) and the categorical
-setter wiring — including the automatic `Virial` injection triggered by a
-barostat's `reads() == Stress` — in
-[`tests/cpu/dynamics/test_md_set_api.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/dynamics/test_md_set_api.cpp).
-Multi-rank NPT correctness (box consistency across ranks) is covered by
-[`tests/mpi/test_nose_hoover_npt_multirank.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/mpi/test_nose_hoover_npt_multirank.cpp).
+`nph_lj` (thermostat-free NPH).
+The LAMMPS units comparison includes NPH trajectories in real, metal and LJ units.
 The ensemble-means-vs-LAMMPS comparison is the designated external validation
 case; the LJ comparison lives in
-[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/compare/lj-lammps).
+[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps).
 
 ## Further reading
 

@@ -1,5 +1,7 @@
 /// @file tests/cpu/potentials/test_pair_buck.cpp
-/// @brief Unit checks for cpu::PairBuck energy/force vs analytic shifted form.
+/// @brief Unit tests of `cpu::PairBuck` (cpu/potentials/pair_buck.h): energy
+///        and force against the analytic shifted form, validation, the virial
+///        (`pair_virial_helpers.h`) and the force/stress requests.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -10,11 +12,17 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 
+#include "cpu/potentials/pair_virial_helpers.h"
+
 using namespace ATV;
 
-namespace {
+namespace pot_test = atv_test::potentials;
 
-cpu::Frame dimer(double r) {
+namespace
+{
+
+cpu::Frame dimer(double r)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -30,18 +38,22 @@ cpu::Frame dimer(double r) {
     return f;
 }
 
-double U_un(double A, double rho, double C, double r) {
-    return A * std::exp(-r / rho) - C / std::pow(r, 6);
-}
+double U_un(double A, double rho, double C, double r) { return A * std::exp(-r / rho) - C / std::pow(r, 6); }
 
-double dUdr(double A, double rho, double C, double r) {
+double dUdr(double A, double rho, double C, double r)
+{
     return -A / rho * std::exp(-r / rho) + 6.0 * C / std::pow(r, 7);
 }
 
 } // namespace
 
-TEST(PairBuck, AnalyticEnergyAndForce) {
-    const double A = 1000.0, rho = 0.3, C = 50.0, rc = 8.0, r = 2.5;
+TEST(PairBuck, LaunchMatchesAnalyticShiftedEnergyAndForce)
+{
+    const double A = 1000.0;
+    const double rho = 0.3;
+    const double C = 50.0;
+    const double rc = 8.0;
+    const double r = 2.5;
     const double U = U_un(A, rho, C, r) - U_un(A, rho, C, rc);
     const double du = dUdr(A, rho, C, r);
     // F0x = dUdr (see PairYukawa / compute sign convention)
@@ -64,8 +76,12 @@ TEST(PairBuck, AnalyticEnergyAndForce) {
     buck.destroy({ctx, f});
 }
 
-TEST(PairBuck, ZeroAtCutoff) {
-    const double A = 1000.0, rho = 0.3, C = 50.0, rc = 8.0;
+TEST(PairBuck, LaunchEnergyVanishesAtCutoff)
+{
+    const double A = 1000.0;
+    const double rho = 0.3;
+    const double C = 50.0;
+    const double rc = 8.0;
     // Place pair just inside cutoff — energy should approach 0 from above/below
     const double r = rc - 1e-6;
     const double U = U_un(A, rho, C, r) - U_un(A, rho, C, rc);
@@ -84,15 +100,53 @@ TEST(PairBuck, ZeroAtCutoff) {
     buck.destroy({ctx, f});
 }
 
-TEST(PairBuck, RejectsInvalidParams) {
+TEST(PairBuck, ConstructorRejectsInvalidParams)
+{
     EXPECT_THROW(cpu::PairBuck(1.0, 0.0, 1.0, 5.0), std::invalid_argument);
     EXPECT_THROW(cpu::PairBuck(1.0, 0.3, 1.0, 0.0), std::invalid_argument);
     EXPECT_THROW(cpu::PairBuck(-1.0, 0.3, 1.0, 5.0), std::invalid_argument);
     EXPECT_THROW(cpu::PairBuck(1.0, 0.3, -1.0, 5.0), std::invalid_argument);
 }
 
-TEST(PairBuck, NameIsBuck) {
+TEST(PairBuck, NameIsBuck)
+{
     cpu::PairBuck buck(1.0, 0.3, 1.0, 5.0);
     EXPECT_EQ(buck.name(), "buck");
+}
+
+TEST(PairBuck, AsNeighborConsumerIsNull)
+{
+    cpu::PairBuck buck(1.0, 0.3, 1.0, 5.0);
     EXPECT_EQ(buck.as_neighbor_consumer(), nullptr);
+}
+
+// ── Virial and requests ──────────────────────────────────────────────────
+
+namespace
+{
+constexpr double kBuckA = 100.0; // [eV]
+constexpr double kBuckRho = 0.3; // [Å]
+constexpr double kBuckC = 5.0;   // [eV Å⁶]
+} // namespace
+
+TEST(PairBuck, LaunchVirialMatchesPairSum)
+{
+    cpu::Frame f = pot_test::cluster(1.0);
+    cpu::PairBuck buck{kBuckA, kBuckRho, kBuckC, pot_test::kVirialCutoff};
+    pot_test::expect_virial_matches_pair_sum(
+        buck, f, pot_test::kVirialCutoff,
+        [&](int, int, double r2) {
+            const double r = std::sqrt(r2);
+            const double r6 = r2 * r2 * r2;
+            // dU/dr = −(A/ρ) e^{−r/ρ} + 6C/r⁷
+            const double dUdr = -kBuckA / kBuckRho * std::exp(-r / kBuckRho) + 6.0 * kBuckC / (r6 * r);
+            return -dUdr / r;
+        },
+        1.0);
+}
+
+TEST(PairBuck, LaunchAppliesForceAndStressRequestsIndependently)
+{
+    pot_test::expect_force_and_stress_requests_independent(
+        cpu::PairBuck{kBuckA, kBuckRho, kBuckC, pot_test::kVirialCutoff});
 }

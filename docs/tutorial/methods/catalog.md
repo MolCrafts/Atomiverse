@@ -1,10 +1,8 @@
 # Method catalog
 
-One page per method; one `##` section per section of the method's regression
-case (`regressions/<domain>/<method>/`). Each page states what the method is, the
+One page per method; one `##` section per variant. Each page states what the method is, the
 public API that runs it, the external code its numbers were pinned against, and the
-fair wall against that code where a twin exists. Sections that document a variant
-no section of the case runs say so under their heading. These are reference pages,
+fair wall against that code where a twin exists. These are reference pages,
 not a reading order — the [tutorial index](../index.md) gives the reading order;
 what is implemented on which backend is the [roadmap](../../roadmap/index.md).
 
@@ -42,7 +40,7 @@ Periodic and isolated Kohn–Sham DFT on the GPW path, dispersion corrections, O
 | ---- | ---- | -------- |
 | [GPW closed-shell Kohn–Sham DFT](gpw-rks.md) | `gpw/rks` | [`gpw-forces-water`](gpw-rks.md#gpw-forces-water), [`gpw-stress-water`](gpw-rks.md#gpw-stress-water), [`gpw-analytic-stress`](gpw-rks.md#gpw-analytic-stress), [`gpw-water-pbe-mt`](gpw-rks.md#gpw-water-pbe-mt), [`gpw-kpoint-stress`](gpw-rks.md#gpw-kpoint-stress), [`gpw-multigrid-kpoints`](gpw-rks.md#gpw-multigrid-kpoints), [`mpi-gpw-scaling-4rank`](gpw-rks.md#mpi-gpw-scaling-4rank), [`gpw-blyp-water`](gpw-rks.md#gpw-blyp-water), [`gpw-kpoint-forces`](gpw-rks.md#gpw-kpoint-forces), [`gpw-metallic-smearing`](gpw-rks.md#gpw-metallic-smearing), [`gpw-pbesol-si`](gpw-rks.md#gpw-pbesol-si), [`gpw-revpbe-si`](gpw-rks.md#gpw-revpbe-si), [`gpw-rpbe-water`](gpw-rks.md#gpw-rpbe-water) |
 | [GPW unrestricted Kohn–Sham (UKS)](gpw-uks.md) | `gpw/uks` | [`gpw-uks-forces`](gpw-uks.md#gpw-uks-forces), [`gpw-uks-stress`](gpw-uks.md#gpw-uks-stress), [`gpw-uks-multigrid`](gpw-uks.md#gpw-uks-multigrid), [`gpw-uks-o2-gamma`](gpw-uks.md#gpw-uks-o2-gamma), [`gpw-uks-pbe`](gpw-uks.md#gpw-uks-pbe), [`gpw-kpoint-uks-forces`](gpw-uks.md#gpw-kpoint-uks-forces), [`gpw-kpoint-uks-stress`](gpw-uks.md#gpw-kpoint-uks-stress), [`gpw-kpoint-uks-stress-gga`](gpw-uks.md#gpw-kpoint-uks-stress-gga), [`gpw-kpoints-uks`](gpw-uks.md#gpw-kpoints-uks), [`gpw-uks-blyp`](gpw-uks.md#gpw-uks-blyp), [`gpw-uks-revpbe`](gpw-uks.md#gpw-uks-revpbe), [`gpw-uks-rpbe`](gpw-uks.md#gpw-uks-rpbe), [`gpw-uks-smearing`](gpw-uks.md#gpw-uks-smearing) |
-| [GPW orbital transformation (OT)](gpw-orbital-transformation.md) | `gpw/orbital-transformation` | [`ot-minimizer-water`](gpw-orbital-transformation.md#ot-minimizer-water), [`ot-uks-o2`](gpw-orbital-transformation.md#ot-uks-o2), [`ot-dftu`](gpw-orbital-transformation.md#ot-dftu), [`ot-dftu-kpoints`](gpw-orbital-transformation.md#ot-dftu-kpoints), [`ot-dftu-smearing`](gpw-orbital-transformation.md#ot-dftu-smearing), [`ot-kpoints`](gpw-orbital-transformation.md#ot-kpoints), [`ot-smearing`](gpw-orbital-transformation.md#ot-smearing), [`ot-uks-dftu`](gpw-orbital-transformation.md#ot-uks-dftu), [`ot-uks-dftu-smearing`](gpw-orbital-transformation.md#ot-uks-dftu-smearing), [`ot-uks-kpoints`](gpw-orbital-transformation.md#ot-uks-kpoints), [`ot-uks-smearing`](gpw-orbital-transformation.md#ot-uks-smearing) |
+| [GPW orbital transformation (OT)](gpw-orbital-transformation.md) | `gpw/orbital-transformation` | [`ot-minimizer-water`](gpw-orbital-transformation.md#ot-minimizer-water), [`ot-uks-o2`](gpw-orbital-transformation.md#ot-uks-o2), [`ot-dftu`](gpw-orbital-transformation.md#ot-dftu), [`ot-dftu-kpoints`](gpw-orbital-transformation.md#ot-dftu-kpoints), [`ot-kpoints`](gpw-orbital-transformation.md#ot-kpoints), [`ot-uks-dftu`](gpw-orbital-transformation.md#ot-uks-dftu), [`ot-uks-kpoints`](gpw-orbital-transformation.md#ot-uks-kpoints) |
 | [GPW Dudarev DFT+U](gpw-dft-plus-u.md) | `gpw/dft-plus-u` | [`gpw-dftu-nio`](gpw-dft-plus-u.md#gpw-dftu-nio), [`gpw-dftu-stress`](gpw-dft-plus-u.md#gpw-dftu-stress), [`gpw-dftu-kpoint-forces`](gpw-dft-plus-u.md#gpw-dftu-kpoint-forces), [`gpw-dftu-kpoint-stress`](gpw-dft-plus-u.md#gpw-dftu-kpoint-stress), [`gpw-dftu-kpoints`](gpw-dft-plus-u.md#gpw-dftu-kpoints) |
 | [GPW DFT-D3 dispersion](gpw-d3.md) | `gpw/d3` | [`gpw-d3-forces`](gpw-d3.md#gpw-d3-forces), [`gpw-d3-stress`](gpw-d3.md#gpw-d3-stress), [`gpw-d3-atm`](gpw-d3.md#gpw-d3-atm), [`gpw-d3-atm-forces`](gpw-d3.md#gpw-d3-atm-forces), [`gpw-d3-atm-stress`](gpw-d3.md#gpw-d3-atm-stress), [`gpw-d3bj-forces`](gpw-d3.md#gpw-d3bj-forces), [`gpw-d3bj-stress`](gpw-d3.md#gpw-d3bj-stress), [`gpw-pbe-d3bj-ice`](gpw-d3.md#gpw-pbe-d3bj-ice) |
 | [GPW DFT-D4 dispersion](gpw-d4.md) | `gpw/d4` | [`gpw-d4-water`](gpw-d4.md#gpw-d4-water), [`gpw-d4-forces`](gpw-d4.md#gpw-d4-forces), [`gpw-d4-stress`](gpw-d4.md#gpw-d4-stress), [`gpw-d4-atm`](gpw-d4.md#gpw-d4-atm), [`gpw-d4-atm-forces`](gpw-d4.md#gpw-d4-atm-forces), [`gpw-d4-atm-stress`](gpw-d4.md#gpw-d4-atm-stress), [`gpw-d4-kpoint-forces`](gpw-d4.md#gpw-d4-kpoint-forces) |
@@ -53,7 +51,7 @@ Periodic and isolated Kohn–Sham DFT on the GPW path, dispersion corrections, O
 | [GPW nonlocal vdW correlation (vdW-DF, vdW-DF2, rVV10, optB88-vdW)](gpw-vdw-df.md) | `gpw/vdw-df` | [`gpw-vdw-df-ice`](gpw-vdw-df.md#gpw-vdw-df-ice), [`gpw-rvv10-ice`](gpw-vdw-df.md#gpw-rvv10-ice), [`gpw-vdw-scf-potential`](gpw-vdw-df.md#gpw-vdw-scf-potential), [`gpw-vdw-multigrid`](gpw-vdw-df.md#gpw-vdw-multigrid), [`gpw-optb88-uks-kpoints`](gpw-vdw-df.md#gpw-optb88-uks-kpoints), [`gpw-optb88-vdw`](gpw-vdw-df.md#gpw-optb88-vdw), [`gpw-vdw-df2-ice`](gpw-vdw-df.md#gpw-vdw-df2-ice) |
 | [GPW Berry-phase polarization](gpw-berry-phase.md) | `gpw/berry-phase` | [`periodic-berry-gpw-uks`](gpw-berry-phase.md#periodic-berry-gpw-uks) |
 | [GPW maximally localized Wannier functions](gpw-wannier.md) | `gpw/wannier` | [`periodic-wannier-gpw`](gpw-wannier.md#periodic-wannier-gpw) |
-| [Periodic correlated methods on GPW (MP2, RPA, GW)](gpw-periodic-mp2.md) | `gpw/periodic-mp2` | [`periodic-ri-mp2-si`](gpw-periodic-mp2.md#periodic-ri-mp2-si), [`periodic-scs-mp2-si`](gpw-periodic-mp2.md#periodic-scs-mp2-si), [`periodic-mp2-si`](gpw-periodic-mp2.md#periodic-mp2-si), [`periodic-mp2-kpoints`](gpw-periodic-mp2.md#periodic-mp2-kpoints), [`periodic-ump2-si`](gpw-periodic-mp2.md#periodic-ump2-si), [`periodic-ump2-kpoints`](gpw-periodic-mp2.md#periodic-ump2-kpoints), [`periodic-rpa-si`](gpw-periodic-mp2.md#periodic-rpa-si), [`periodic-rpa-kpoints`](gpw-periodic-mp2.md#periodic-rpa-kpoints), [`periodic-rpa-finite-q`](gpw-periodic-mp2.md#periodic-rpa-finite-q), [`periodic-urpa-si`](gpw-periodic-mp2.md#periodic-urpa-si), [`periodic-urpa-kpoints`](gpw-periodic-mp2.md#periodic-urpa-kpoints), [`periodic-gw-si`](gpw-periodic-mp2.md#periodic-gw-si), [`periodic-gw-kpoints`](gpw-periodic-mp2.md#periodic-gw-kpoints), [`periodic-gw-finite-q`](gpw-periodic-mp2.md#periodic-gw-finite-q), [`periodic-ugw-si`](gpw-periodic-mp2.md#periodic-ugw-si), [`periodic-ugw-kpoints`](gpw-periodic-mp2.md#periodic-ugw-kpoints), [`ugw-uks-rpbe`](gpw-periodic-mp2.md#ugw-uks-rpbe) |
+| [Periodic correlated methods on GPW (MP2, RPA, GW)](gpw-periodic-mp2.md) | `gpw/periodic-mp2` | [`periodic-ri-mp2-si`](gpw-periodic-mp2.md#periodic-ri-mp2-si), [`periodic-scs-mp2-si`](gpw-periodic-mp2.md#periodic-scs-mp2-si), [`periodic-mp2-si`](gpw-periodic-mp2.md#periodic-mp2-si), [`periodic-mp2-kpoints`](gpw-periodic-mp2.md#periodic-mp2-kpoints), [`periodic-ump2-si`](gpw-periodic-mp2.md#periodic-ump2-si), [`periodic-ump2-kpoints`](gpw-periodic-mp2.md#periodic-ump2-kpoints), [`periodic-rpa-si`](gpw-periodic-mp2.md#periodic-rpa-si), [`periodic-rpa-finite-q`](gpw-periodic-mp2.md#periodic-rpa-finite-q), [`periodic-urpa-si`](gpw-periodic-mp2.md#periodic-urpa-si), [`periodic-urpa-kpoints`](gpw-periodic-mp2.md#periodic-urpa-kpoints), [`periodic-gw-si`](gpw-periodic-mp2.md#periodic-gw-si), [`periodic-gw-finite-q`](gpw-periodic-mp2.md#periodic-gw-finite-q), [`periodic-ugw-si`](gpw-periodic-mp2.md#periodic-ugw-si), [`periodic-ugw-kpoints`](gpw-periodic-mp2.md#periodic-ugw-kpoints), [`ugw-uks-rpbe`](gpw-periodic-mp2.md#ugw-uks-rpbe) |
 | [GPW variable-cell relaxation (CELL_OPT)](gpw-variable-cell.md) | `gpw/variable-cell` | [`gpw-variable-cell-molopt`](gpw-variable-cell.md#gpw-variable-cell-molopt) |
 
 ## Plane-wave DFT
@@ -114,7 +112,7 @@ Ensembles, constraints, many-body potentials, electrodes, fields and polarizable
 | [Constant-pressure MD (NPT)](md-npt.md) | `md/npt` | [`surface-tension-coupling`](md-npt.md#surface-tension-coupling) |
 | [Rigid water and virtual sites](md-constraints.md) | `md/constraints` | [`virtual-site-multi-topology`](md-constraints.md#virtual-site-multi-topology), [`four-site-tip4p-foothold`](md-constraints.md#four-site-tip4p-foothold) |
 | [Many-body classical potentials (EAM, Stillinger–Weber)](md-manybody-potentials.md) | `md/manybody-potentials` | [`eam_cu`](md-manybody-potentials.md#eam_cu), [`sw_si`](md-manybody-potentials.md#sw_si) |
-| [Constant-potential electrodes](md-constant-potential.md) | `md/constant-potential` | [`const-pot-bo-parallel-plate`](md-constant-potential.md#const-pot-bo-parallel-plate), [`const-pot-cg-large-electrode`](md-constant-potential.md#const-pot-cg-large-electrode), [`const-pot-charge-halo-mpi`](md-constant-potential.md#const-pot-charge-halo-mpi), [`const-pot-charge-observer`](md-constant-potential.md#const-pot-charge-observer), [`const-pot-il-edl-box`](md-constant-potential.md#const-pot-il-edl-box), [`const-pot-md-nvt-short`](md-constant-potential.md#const-pot-md-nvt-short), [`per-electrode-eta`](md-constant-potential.md#per-electrode-eta), [`gaussian-electrode-charge`](md-constant-potential.md#gaussian-electrode-charge), [`electrode-charge-predictor`](md-constant-potential.md#electrode-charge-predictor), [`freeze-electrode-atoms`](md-constant-potential.md#freeze-electrode-atoms), [`piston-electrode-pz`](md-constant-potential.md#piston-electrode-pz), [`dipole-electrode-joint`](md-constant-potential.md#dipole-electrode-joint) |
+| [Constant-potential electrodes](md-constant-potential.md) | `md/constant-potential` | [`const-pot-bo-parallel-plate`](md-constant-potential.md#const-pot-bo-parallel-plate), [`const-pot-cg-large-electrode`](md-constant-potential.md#const-pot-cg-large-electrode), [`const-pot-charge-halo-mpi`](md-constant-potential.md#const-pot-charge-halo-mpi), [`const-pot-charge-observer`](md-constant-potential.md#const-pot-charge-observer), [`const-pot-il-edl-box`](md-constant-potential.md#const-pot-il-edl-box), [`per-electrode-eta`](md-constant-potential.md#per-electrode-eta), [`gaussian-electrode-charge`](md-constant-potential.md#gaussian-electrode-charge), [`electrode-charge-predictor`](md-constant-potential.md#electrode-charge-predictor), [`freeze-electrode-atoms`](md-constant-potential.md#freeze-electrode-atoms), [`piston-electrode-pz`](md-constant-potential.md#piston-electrode-pz), [`dipole-electrode-joint`](md-constant-potential.md#dipole-electrode-joint) |
 | [Constant-charge electrodes](md-constant-charge.md) | `md/constant-charge` | [`const-charge-electrode`](md-constant-charge.md#const-charge-electrode) |
 | [Thomas–Fermi electrode metallicity](md-thomas-fermi.md) | `md/thomas-fermi` | [`thomas-fermi-electrode`](md-thomas-fermi.md#thomas-fermi-electrode), [`voronoi-volume-tf`](md-thomas-fermi.md#voronoi-volume-tf) |
 | [Electrode observables](md-electrode-observables.md) | `md/electrode-observables` | [`capacitance-charge-fluctuation`](md-electrode-observables.md#capacitance-charge-fluctuation), [`charging-work-energy`](md-electrode-observables.md#charging-work-energy), [`potential-profile-observer`](md-electrode-observables.md#potential-profile-observer) |
@@ -147,15 +145,150 @@ Ewald / PME / slab corrections.
 
 These cases pin their method in the regression oracle record only:
 
-- scf: [`scf/rhf`](../../../regressions/scf/rhf/), [`scf/embedding`](../../../regressions/scf/embedding/), [`scf/relativistic`](../../../regressions/scf/relativistic/)
-- gpw: [`gpw/bands-dos`](../../../regressions/gpw/bands-dos/)
-- response: [`response/vibrations`](../../../regressions/response/vibrations/)
-- semiempirical: [`semiempirical/am1`](../../../regressions/semiempirical/am1/), [`semiempirical/rm1`](../../../regressions/semiempirical/rm1/), [`semiempirical/am1-bcc`](../../../regressions/semiempirical/am1-bcc/)
-- md: [`md/nve`](../../../regressions/md/nve/), [`md/langevin`](../../../regressions/md/langevin/), [`md/domain-decomposition`](../../../regressions/md/domain-decomposition/)
-- forcefield: [`forcefield/gaff`](../../../regressions/forcefield/gaff/)
-- longrange: [`longrange/pppm`](../../../regressions/longrange/pppm/), [`longrange/fmm`](../../../regressions/longrange/fmm/)
-- sampling: [`sampling/umbrella`](../../../regressions/sampling/umbrella/), [`sampling/metadynamics`](../../../regressions/sampling/metadynamics/)
-- path: [`path/chain-of-states`](../../../regressions/path/chain-of-states/), [`path/saddle-search`](../../../regressions/path/saddle-search/), [`path/pimd`](../../../regressions/path/pimd/), [`path/replica-exchange`](../../../regressions/path/replica-exchange/)
-- mc: [`mc/metropolis`](../../../regressions/mc/metropolis/)
-- multiscale: [`multiscale/qmmm`](../../../regressions/multiscale/qmmm/), [`multiscale/oniom`](../../../regressions/multiscale/oniom/)
-- minimizer: [`minimizer/geometry`](../../../regressions/minimizer/geometry/), [`minimizer/cell-relax`](../../../regressions/minimizer/cell-relax/)
+- scf: [`scf/rhf`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf), [`scf/embedding`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/embedding), [`scf/relativistic`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/relativistic)
+- gpw: [`gpw/bands-dos`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/bands-dos)
+- response: [`response/vibrations`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/vibrations)
+- semiempirical: [`semiempirical/am1`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/am1), [`semiempirical/rm1`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/rm1), [`semiempirical/am1-bcc`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/am1-bcc)
+- md: [`md/nve`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/nve), [`md/langevin`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/langevin), [`md/domain-decomposition`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/domain-decomposition)
+- forcefield: [`forcefield/gaff`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/gaff)
+- longrange: [`longrange/pppm`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/longrange/pppm), [`longrange/fmm`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/longrange/fmm)
+- sampling: [`sampling/umbrella`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/umbrella), [`sampling/metadynamics`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics)
+- path: [`path/chain-of-states`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/chain-of-states), [`path/saddle-search`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/saddle-search), [`path/pimd`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/pimd), [`path/replica-exchange`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange)
+- mc: [`mc/metropolis`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis)
+- multiscale: [`multiscale/qmmm`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm), [`multiscale/oniom`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/oniom)
+- minimizer: [`minimizer/geometry`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/minimizer/geometry), [`minimizer/cell-relax`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/minimizer/cell-relax)
+
+## Two-layer mechanical ONIOM
+
+Use `QmmmOniom` once for the vacuum model and the classical correction.
+It adds the full shifted LJ energy and subtracts the same LJ energy on
+the model atoms. Supply a diagonal per force-field type for
+Lorentz–Berthelot mixing or explicit pair coefficients. The common cutoff
+applies to both terms. Set the third constructor argument to `true` to
+include truncated Coulomb in both terms and supply the parent charges.
+Coincident sites with a nonzero LJ well depth or two nonzero charges
+when Coulomb is enabled raise an error that identifies both rows.
+
+Python `Evaluate.set_evaluator` raises `ValueError` for a second
+`QmmmOniom` or for combining it with `PairLJCut` or `PairLJCutCoulLong`.
+You can add a separate `PairCoulCut` only when ONIOM Coulomb is disabled.
+These checks apply in either registration order. In C++, avoid registering
+the same classical interaction separately because it would count twice.
+
+In Python, use a molpy unsigned integer column for the mask. One selects
+a model atom and zero selects an environment atom. The mask stays on the
+input Frame. The evaluator borrows the engine and retains its Python owner.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 3.8, 0.78]))
+for axis in "yz":
+    atoms.insert(axis, np.zeros(3))
+atoms.insert("atomic_number", np.array([1, 18, 1], np.uint64))
+atoms.insert("type_id", np.array([1, 2, 1], np.uint64))
+atoms.insert("qm", np.array([1, 0, 1], np.uint64))
+frame["atoms"] = atoms
+lj = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.016, 0.69), atv.potentials.pair.LJTypeCoeff(2, 2, 0.011, 3.38)]
+term = atv.semiempirical.QmmmOniom(lj, 6.0).set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
+atv.Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+print(term.last_high_energy(), term.last_low_real_energy(), term.last_low_model_energy())
+```
+
+This C++ example selects the two hydrogens in an unbonded H₂–Ar cluster.
+It uses metal units (Å and eV).
+
+```cpp
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/multiscale/qm_mask.h"
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#include "atomiverse/cpu/scf/rhf.h"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(3);
+    frame.block("atoms").insert("qm", cpu::ColumnSpec{
+        ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_atomic_number)[i] = i == 1 ? 18 : 1;
+        frame.span(kAtom_type)[i] = i == 1 ? 2 : 1;
+        frame.span(cpu::kAtomQm)[i] = i != 1;
+    }
+    frame.span(kAtom_x)[1] = 3.8;
+    frame.span(kAtom_x)[2] = 0.78;
+    cpu::QmmmOniom term({{1, 1, 0.016, 0.69}, {2, 2, 0.011, 3.38}}, 6.0);
+    cpu::scf::RHF high{cpu::scf::BasisSet::STO3G};
+    term.set_evaluator_ref(high);
+    cpu::Evaluate eval;
+    eval.set_units("metal");
+    eval.on(evaluate::Phase::evaluate).add_ref(term);
+    eval.build();
+    eval.run(frame);
+    std::cout << frame.meta.get(kEnergy) << " eV\\n";
+}
+```
+
+Keep membership and species fixed by atom tag during a run. Rebuild for
+a different model. Use a single rank and keep the molecule in one image.
+Each bond crossing the mask produces a hydrogen only in the high model.
+At fraction `g = term.link_scale()` from the QM host toward its MM partner,
+the hydrogen passes fractions `1-g` and `g` of its force to those atoms.
+
+## Three-layer mechanical ONIOM
+
+Use a second unsigned mask, `atoms.qm_intermediate`, for the intermediate
+region I. It must contain every atom in the inner model S (`atoms.qm`).
+Both masks must be nonempty, binary and fixed by tag. The total energy is
+H(S) − M(S) + M(I) − L(I) + L(R), where R is the whole Frame.
+The first three terms give `frame.meta["energy_electronic"]`.
+
+Pass two distinct RHF engines to `set_middle_evaluators(intermediate, model)`
+in that order. Use the same molecular Hamiltonian and basis for both.
+Set each charge for its own capped molecule, with an even electron count.
+When the masks coincide, equivalent RHF engines share one middle solve.
+Different orbital cutoffs, CFMM parameters or SCF settings keep both solves.
+Mask errors identify the affected column, `atoms.qm` or `atoms.qm_intermediate`.
+The high engine must be a third instance. In C++, keep both borrowed engines
+alive for the duration of the run after calling `set_middle_evaluators_ref`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[0.0, 0.0, 0.0], [-2.8, 1.7, 1.2], [1.2, 0.4, 0.2], [3.8, 1.2, -0.8], [4.9, 0.8, -0.4]])
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+atoms.insert("atomic_number", np.array([1, 18, 1, 1, 1], np.uint64))
+atoms.insert("type_id", np.array([1, 2, 1, 1, 1], np.uint64))
+atoms.insert("qm", np.array([1, 0, 1, 0, 0], np.uint64))
+atoms.insert("qm_intermediate", np.array([1, 0, 1, 1, 1], np.uint64))
+frame["atoms"] = atoms
+lj = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.016, 0.69), atv.potentials.pair.LJTypeCoeff(2, 2, 0.011, 3.38)]
+term = atv.semiempirical.QmmmOniom(lj, 6.0).set_evaluator(atv.scf.RHF("6-31G", tol=1e-12))
+term.set_middle_evaluators(atv.scf.RHF("STO-3G", tol=1e-12), atv.scf.RHF("STO-3G", tol=1e-12))
+atv.Evaluate(units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame.meta["energy_electronic"], frame["atoms"]["fx"])
+print(term.last_middle_model_energy(), term.last_middle_intermediate_energy())
+```
+
+Use one rank and a nonperiodic molecule. Each cut bond adds a hydrogen
+to the corresponding quantum region. Both inner calculations share the
+same cap positions. The classical terms use only real atoms.
+`last_n_links()` counts inner cuts and `last_n_intermediate_links()` counts
+intermediate cuts. Energies are reported before applying signs, in run units.
+`last_low_model_energy()` reports the subtracted classical energy, L(I)
+for three layers, also available as `last_low_intermediate_energy()`.
+Equal masks with identical middle settings reduce to two layers. In that
+case a single middle solve supplies both diagnostic energies.

@@ -16,11 +16,13 @@
 
 #include "interpreter_locator.h"
 
-namespace ATV {
-namespace app {
+namespace ATV
+{
+namespace app
+{
 
-PythonHost::PythonHost(std::string script, int argc, char** argv)
-    : script_(std::move(script)), argc_(argc), argv_(argv) {
+PythonHost::PythonHost(std::string script, int argc, char** argv) : script_(std::move(script)), argc_(argc), argv_(argv)
+{
     // The marker MUST land before Py_Initialize: the bindings' LauncherGate
     // (in the extension module's copy of the library) reads the environment
     // lazily at the first run() — the value is OUR pid, so a child process
@@ -29,13 +31,14 @@ PythonHost::PythonHost(std::string script, int argc, char** argv)
     ::setenv("ATV_LAUNCHER", pid.c_str(), /*overwrite=*/1);
 }
 
-namespace {
+namespace
+{
 
 /// Probe the resolved interpreter's MAJOR.MINOR once (rank 0, before
 /// Py_Initialize). One popen; the launcher is Linux-only by charter.
-std::string probe_major_minor(const std::string& python) {
-    const std::string cmd =
-        python + " -c \"import sys;print('%d.%d'%sys.version_info[:2])\"";
+std::string probe_major_minor(const std::string& python)
+{
+    const std::string cmd = python + " -c \"import sys;print('%d.%d'%sys.version_info[:2])\"";
     FILE* pipe = ::popen(cmd.c_str(), "r");
     if (pipe == nullptr)
         throw std::runtime_error("cannot probe interpreter '" + python + "'");
@@ -43,8 +46,7 @@ std::string probe_major_minor(const std::string& python) {
     const bool got = std::fgets(buf, sizeof(buf), pipe) != nullptr;
     ::pclose(pipe);
     if (!got)
-        throw std::runtime_error("interpreter '" + python
-                                 + "' did not report its version");
+        throw std::runtime_error("interpreter '" + python + "' did not report its version");
     std::string v(buf);
     while (!v.empty() && (v.back() == '\n' || v.back() == '\r'))
         v.pop_back();
@@ -53,31 +55,30 @@ std::string probe_major_minor(const std::string& python) {
 
 } // namespace
 
-int PythonHost::run() {
+int PythonHost::run()
+{
     // Runtime interpreter discovery (chain link 05): the environment the
     // launcher runs in — an activated venv/conda env or ATV_PYTHON —
     // decides which Python is embedded. PyConfig's getpath then computes
     // sys.prefix / site-packages from THAT interpreter (pyvenv.cfg
     // honoured). No fallback to build-time paths.
     const InterpreterLocator locator;
-    const std::string built = std::to_string(PY_MAJOR_VERSION) + "."
-                              + std::to_string(PY_MINOR_VERSION);
-    InterpreterLocator::check_abi(probe_major_minor(locator.executable()),
-                                  built);
+    const std::string built = std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION);
+    InterpreterLocator::check_abi(probe_major_minor(locator.executable()), built);
 
     PyConfig config;
     PyConfig_InitPythonConfig(&config);
 
-    PyStatus status = PyConfig_SetBytesString(&config, &config.executable,
-                                              locator.executable().c_str());
-    if (PyStatus_Exception(status)) {
+    PyStatus status = PyConfig_SetBytesString(&config, &config.executable, locator.executable().c_str());
+    if (PyStatus_Exception(status))
+    {
         PyConfig_Clear(&config);
         throw std::runtime_error("PyConfig executable setup "
                                  "failed");
     }
-    status =
-        PyConfig_SetBytesString(&config, &config.run_filename, script_.c_str());
-    if (PyStatus_Exception(status)) {
+    status = PyConfig_SetBytesString(&config, &config.run_filename, script_.c_str());
+    if (PyStatus_Exception(status))
+    {
         PyConfig_Clear(&config);
         throw std::runtime_error("PyConfig script setup failed");
     }
@@ -85,19 +86,20 @@ int PythonHost::run() {
     // stays off — the launcher consumed its argv already.
     config.parse_argv = 0;
     status = PyConfig_SetBytesArgv(&config, argc_, argv_);
-    if (PyStatus_Exception(status)) {
+    if (PyStatus_Exception(status))
+    {
         PyConfig_Clear(&config);
         throw std::runtime_error("PyConfig argv setup failed");
     }
 
     status = Py_InitializeFromConfig(&config);
     PyConfig_Clear(&config);
-    if (PyStatus_Exception(status)) {
+    if (PyStatus_Exception(status))
+    {
         if (PyStatus_IsExit(status))
             return status.exitcode;
-        throw std::runtime_error(
-            std::string("Python initialization failed: ")
-            + (status.err_msg != nullptr ? status.err_msg : "unknown"));
+        throw std::runtime_error(std::string("Python initialization failed: ") +
+                                 (status.err_msg != nullptr ? status.err_msg : "unknown"));
     }
 
     // Runs the script as __main__, prints any traceback, finalizes the

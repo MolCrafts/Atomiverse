@@ -1,7 +1,5 @@
 # GPW DFT-D3 dispersion
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Grimme's DFT-D3 London correction on the GPW path, on top of PBE: two-body
 zero ("original") damping, two-body Becke–Johnson (rational) damping, and the
 optional Axilrod–Teller–Muto (ATM) three-body C9 term. D3 is geometry-only —
@@ -9,17 +7,14 @@ it never enters the Kohn–Sham potential — so it is reported on
 `GpwResult::e_disp` [Hartree], folded into `e_total`, and its exact gradient
 and strain derivative are added to the analytic ionic forces and cell stress.
 
-The switches are members of `cpu::gpw::GpwDft` (no `*Config` bag): `d3`
-(zero damping), `d3bj` (BJ damping), `d3_atm` (C9 on top of whichever
-two-body flag is set; ignored when neither is), and `d3_rcut_bohr` (pair /
-triple hard cutoff, default `kD3Cp2kPairCutoffBohr`). `d3` and `d3bj` are
-mutually exclusive with each other and with `d4` / `ts` / `mbd` / `xdm`; any
-two set throws at run. Energies come from `gpw.build(frame)` +
-`gpw.run(frame)`; forces from `GpwDft::forces(frame)` or
+`GpwDft::set_dispersion` takes a `gpw::D3` value: `damping` (zero or
+Becke–Johnson), `three_body` (the C9 term) and `cutoff_bohr` (pair /
+triple hard cutoff, default `kD3CutoffBohr`). Energies come from `gpw.build(frame)` +
+`gpw.calc_energy(frame)`; forces from `GpwDft::calc_forces(frame)` or
 `cpu::gpw::GPWEvaluator(std::move(dft), /*compute_forces=*/true)`; stress from
-`GPWEvaluator` with `compute_stress = true`, `stress_use_fd = false` on a
+`GPWEvaluator` with `set_compute_stress(true)` on a
 `cpu::Evaluate` driver (`last_stress_ha_bohr3()` [Ha/Bohr³], Frame `kStress`
-= σ·Ω [eV]), or `GpwDft::stress`, with the free oracle `gpw_stress_fd` as the
+= σ·Ω [eV]), or `GpwDft::calc_stress`, with the free oracle `gpw_stress_fd` as the
 multi-SCF strain-FD twin.
 
 The sections cover the CPU backend only: dispersion energy
@@ -32,7 +27,7 @@ so both damping functions × both boundary conditions are pinned for the
 force. Build in the CPU environment (`module load buildenv-gcc/2026.03-mpich`,
 see `docs/developer/project-contract.md`) with `-DATV_BUILD_GPW=ON -DATV_BUILD_REGRESSIONS=ON`.
 
-Case: `ctest -R '^gpw/d3$'` — sources and oracle record in [`regressions/gpw/d3/`](../../../regressions/gpw/d3/). One section of the case per `##` heading below: `atv_regressions --case gpw/d3 --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/d3/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/d3).
 
 ## Method
 
@@ -113,12 +108,12 @@ fixed-\(P\) stress path rebuilds the energy under strain instead.
   matches offline `TYPE DFTD3` / `TYPE DFTD3(BJ)`. Molecular `cpu::scf::D3BJ`
   keeps the original Grimme CN (PySCF / simple-dftd3 twin) — do not mix the
   two when comparing to PySCF.
-- **Pair / triple cutoff.** `kD3Cp2kPairCutoffBohr` = 2 × `R_CUTOFF 20` Å =
+- **Pair / triple cutoff.** `kD3CutoffBohr` = 2 × `R_CUTOFF 20` Å =
   75.589 Bohr (≈ 75.59; CP2K prints `Cutoff Radius [Bohr]: 37.79` for
   `R_CUTOFF 20`). A periodic D3-zero CP2K run fixes the convention: 75.589
   Bohr reproduces CP2K's `E_disp` to 6.7e−11 Ha, a 40 Bohr cutoff misses by
   3.9e−7. Energy, force and stress all fold the one configured value, so they
-  differentiate the same functional; `d3_rcut_bohr` matches any CP2K D3 input
+  differentiate the same functional; `D3::cutoff_bohr` matches any CP2K D3 input
   (e.g. `R_CUTOFF 10.0` → 37.79 Bohr). On an isolated cell the convention does
   not move the pin; on a periodic cell it does. Twins use
   `LONG_RANGE_CORRECTION .FALSE.`.
@@ -159,8 +154,7 @@ that difference equals the standalone D3 kernel.
 One SCF at the unstrained cell → \(P\), \(W\). Central FD of the
 non-self-consistent Lagrangian under orthorhombic diagonal strain at fixed
 fractional coordinates, with the geometry-only dispersion rebuilt at each
-strained cell (Γ + multi-k, `src/cpu/gpw/internal/gpw_stress.cpp`,
-`energy_fixed_P` / `energy_fixed_P_k`):
+strained cell (Γ + multi-k, `src/cpu/gpw/internal/gpw_stress.cpp`):
 
 \[
 E_L[P,W;\varepsilon]
@@ -178,16 +172,14 @@ Multi-SCF `gpw_stress_fd` on the same method is the internal dual-gate twin,
 never the product default.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
-dft.max_iter = 200;
-dft.tol = 1e-7;              // matches CP2K EPS_SCF twin
-dft.mix = 0.3;
-dft.nonperiodic = false;     // PERIODIC XYZ
-dft.d3 = true;               // or d3bj; exclusive vs d4/ts/xdm/mbd
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);  // matches CP2K EPS_SCF twin
+dft.set_mixing(0.3);
+dft.set_dispersion(ATV::gpw::D3{});  // zero damping and the C9 term
 
 cpu::gpw::GPWEvaluator eval(std::move(dft));
-eval.compute_stress = true;  // product analytic fixed-P
-eval.stress_use_fd = false;
+eval.set_compute_stress(true);  // product analytic fixed-P
 
 cpu::Evaluate driver;
 driver.on(evaluate::Phase::evaluate).add_ref(eval);
@@ -214,10 +206,11 @@ Mounted on a driver (energy / forces; same members):
 
 ```cpp
 // kinds = {O, H} Kind{Element, GaussianBasis, GthPotential}
-ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::gpw::XcKind::PBE};
-dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.d3bj = true;     // or d3 (+ d3_atm)
+ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_dispersion(ATV::gpw::D3{.damping = ATV::pw::D3Damping::bj});
 ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));
 // bind on Evaluate / MD / Minimize force slot
 // eval.last_result().e_disp  [Hartree]
@@ -225,10 +218,10 @@ ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));
 
 | Path | Role |
 | ---- | ---- |
-| `gpw_solver.h` | `GpwDft`, `GpwResult::e_disp`, `d3`, `d3bj`, `d3_atm`, `d3_rcut_bohr`, `GpwDft::stress` / `gpw_stress_fd` |
+| `gpw.h` | `GpwDft`, `GpwResult::e_disp`, `set_dispersion`, `GpwDft::calc_stress` / `gpw_stress_fd` |
 | `gpw_evaluator.h` | `GPWEvaluator` (`compute_forces`, `compute_stress`, `last_stress_ha_bohr3`) |
-| `dftd3.h` | `dftd3_pbe(..., calculate_c9)`, `dftd3_pbe_bj`, `kD3Cp2kPairCutoffBohr` (private) |
-| `dftd3_params.h` | In-tree D3 tables (`D3Params{}`) |
+| `dftd3.h` | `dftd3_pbe(..., calculate_c9)`, `dftd3_pbe_bj`, `kD3CutoffBohr` (private) |
+| `core/dispersion/dftd3_parameters.h` | In-tree D3 tables shared with PW (`dispersion::D3Params{}`) |
 | `src/cpu/gpw/internal/dftd3.cpp` | `accumulate_atm_c9` (CASE 1/2/3 image triples, pbc anchoring) |
 | `src/cpu/gpw/internal/gpw_stress.cpp` | Fixed-\(P\)+Pulay Lagrangian; D3 / D3(BJ) / ATM rebuilt under strain |
 
@@ -299,14 +292,14 @@ dependence of \(C_6\). Twinned to two offline CP2K `ENERGY_FORCE` runs (with
 and without `&VDW_POTENTIAL`) on the isolated (MT) water dimer.
 
 ```cpp
-cpu::gpw::GpwDft m{{O, H}, 300.0, cpu::gpw::XcKind::PBE};  // CP2K CUTOFF 300
-m.max_iter = 120;
-m.tol = 1e-7;            // CP2K EPS_SCF 1e-7
-m.mix = 0.4;
-m.nonperiodic = true;    // CP2K PERIODIC NONE + PSOLVER MT
-m.d3 = true;
+cpu::gpw::GpwDft m{{O, H}, 300.0, cpu::xc::XCType::PBE};  // CP2K CUTOFF 300
+m.set_max_iter(120);
+m.set_convergence(1e-7);  // CP2K EPS_SCF 1e-7
+m.set_mixing(0.4);
+m.set_nonperiodic(true);  // CP2K PERIODIC NONE + PSOLVER MT
+m.set_dispersion(ATV::gpw::D3{});
 cpu::gpw::GPWEvaluator eval(std::move(m), /*compute_forces=*/true);
-// plain twin: same method with d3 = false, GpwDft::forces(frame_plain)
+// plain twin: same method without dispersion, GpwDft::calc_forces(frame_plain)
 ```
 
 ### Validation
@@ -337,13 +330,13 @@ plain SCF that only the wiring gate needs.
 Fixed-\(P\) orthorhombic cell stress on Γ-point GPW PBE with two-body D3 zero
 damping (`CALCULATE_C9_TERM .FALSE.`) on the 12 Å periodic water dimer (same
 cell as the [gpw-d4-stress](gpw-d4.md#gpw-d4-stress) dimer). Lattice sums run
-to `kD3Cp2kPairCutoffBohr` = 75.589 Bohr — on this periodic cell the cutoff
+to `kD3CutoffBohr` = 75.589 Bohr — on this periodic cell the cutoff
 convention moves the pin. CP2K runs `TYPE DFTD3`, so the gate is a real CP2K
 `STRESS_TENSOR NUMERICAL` difference pin (`water_dimer_d3_stress.inp` −
 `water_dimer_plain_stress.inp`); the decisive internal residual is product
-analytic vs multi-SCF `gpw_stress_fd` on the same `d3=true` method. The
+analytic vs multi-SCF `gpw_stress_fd` on the same `D3` method. The
 regression isolates ATV's dispersion stress with a second warm-started
-analytic product with `d3=false`, subtracted (snippet in
+analytic product without dispersion, subtracted (snippet in
 [Method](#method)).
 
 | Section | Deliverable |
@@ -368,7 +361,7 @@ NGRIDS 4 / REL_CUTOFF 40 — geometry-only pins are cutoff-independent).
 | Δσ_xx [Ha/Bohr³] | **−1.70641140246×10⁻⁸** | 2×10⁻⁹ | \|Δ\| = 2.27×10⁻¹⁰ |
 | Δσ_yy [Ha/Bohr³] | **−9.03962616420×10⁻¹⁰** | 2×10⁻⁹ | \|Δ\| = 2.26×10⁻¹² |
 | Δσ_zz [Ha/Bohr³] | **+3.74278507120×10⁻⁹** | 2×10⁻⁹ | \|Δ\| = 1.92×10⁻¹¹ |
-| max\|σ_an − σ_fd\| diag (internal FD twin, d3=true) | — | 2×10⁻⁵ | 7.39×10⁻⁷ (xx; yy 2.46×10⁻⁸, zz 1.24×10⁻⁹) |
+| max\|σ_an − σ_fd\| diag (internal FD twin, with D3) | — | 2×10⁻⁵ | 7.39×10⁻⁷ (xx; yy 2.46×10⁻⁸, zz 1.24×10⁻⁹) |
 | max\|σ_tot − σ_cp2k\| diag (sanity: single-grid vs multigrid) | soft: (1.85034×10⁻⁵, −3.62033×10⁻⁷, 4.35412×10⁻⁵) | 1×10⁻⁴ | 4.02×10⁻⁵ |
 | off-diagonal product | 0 (orthorhombic) | 1×10⁻⁸ | ~0 |
 
@@ -407,17 +400,15 @@ in a 12 Å cubic box (`PERIODIC NONE` / MT host), gating the **dispersion
 energy** against CP2K `TYPE DFTD3` with `CALCULATE_C9_TERM .TRUE.`.
 
 ```cpp
-GpwDft gpw{{O, H}, 200.0, XcKind::PBE};  // e_disp is geometry-only; SCF only needs to run
-gpw.n_occ = 8;
-gpw.max_iter = 8;
-gpw.tol = 1e-6;
-gpw.mix = 0.4;
-gpw.nonperiodic = true; // isolated / MT — matches twin PERIODIC NONE
-gpw.d3 = true;          // zero damping
-gpw.d3_atm = true;      // CP2K CALCULATE_C9_TERM
+GpwDft gpw{{O, H}, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
+gpw.set_max_iter(8);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_nonperiodic(true);  // isolated / MT — matches twin PERIODIC NONE
+gpw.set_dispersion(ATV::gpw::D3{.three_body = true});  // zero damping and the C9 term
 
 gpw.build(frame);
-const auto& res = gpw.run(frame);
+const auto& res = gpw.calc_energy(frame);
 // res.e_disp [Ha] within 1e-9 of the offline CP2K pin; res.e_total includes e_disp
 ```
 
@@ -434,7 +425,7 @@ ATM is attractive on the dimer and tiny (~10⁻⁷ Ha); the pin still locks the
 three-body form against CP2K. **Tolerance rationale:** matching geometry,
 PBE-D3 zero parameters, CP2K CN, the 2× pair cutoff (75.59 Bohr) and the ATM
 form track CP2K dispersion to sub-nano-Hartree. Unit tests also check
-analytic ATM forces vs central FD and that default `d3_atm = false` keeps the
+analytic ATM forces vs central FD and that default `D3::three_body = false` keeps the
 two-body pin.
 
 ### Performance
@@ -469,8 +460,8 @@ The electronic force cancels to ~2e−15 Ha/Bohr (the symmetry-zero
 y-components of the printed tables differ only in the 15th digit), leaving
 the pure ATM gradient at 4.6e−7 (iso) / 6.9e−7 (per) Ha/Bohr — ~500× above
 the `FORCES|` print resolution. The product wiring runs `GPWEvaluator` with
-`d3_atm = true` (cutoff 300 Ry, `tol = 1e-7`) minus a `GpwDft::forces` twin
-with `d3_atm` off.
+`D3::three_body` (cutoff 300 Ry, `tol = 1e-7`) minus a `GpwDft::calc_forces` twin
+with `D3::three_body` off.
 
 ### Validation
 
@@ -521,7 +512,7 @@ stress cancel exactly, isolating
 \(-\Omega^{-1}\partial E_{\mathrm{ATM}}/\partial\varepsilon\). The fixed-\(P\)
 path rebuilds \(E_{\mathrm{disp}}^{\mathrm{D3+ATM}}\) at each strained cell,
 which is exactly the fold this pin certifies. The twin uses `R_CUTOFF 10.0`,
-matched through `d3_rcut_bohr` (default = CP2K default 20 Å → 75.59 Bohr).
+matched through `D3::cutoff_bohr` (default = CP2K default 20 Å → 75.59 Bohr).
 
 **ATM strain-FD is step-locked.** The triple sum passes hard `r < r_cut` and
 empirical-scaling gates, so its included boundary set jumps (~5e−11 Ha) at
@@ -530,17 +521,13 @@ cell-perturbation step** (`DX 0.001` Bohr ⇒ ε = DX/L): at h = 1e−4 the xx/z
 parity degrades to 1.6e−10 Ha/Bohr³; at the CP2K step it is 1.1e−13.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 150.0, cpu::gpw::XcKind::PBE};
-dft.max_iter = 200;
-dft.tol = 1e-6;
-dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.d3 = true;
-dft.d3_atm = true;
-dft.d3_rcut_bohr = 2.0 * 10.0 * 1.8897259885789; // CP2K R_CUTOFF 10.0 twin
+cpu::gpw::GpwDft dft{{O, H}, 150.0, cpu::xc::XCType::PBE};
+dft.set_max_iter(200);
+dft.set_convergence(1e-6);
+dft.set_mixing(0.3);
+dft.set_dispersion(ATV::gpw::D3{.three_body = true, .cutoff_bohr = 2.0 * 10.0 * ATV::units::kAngstromInBohr});  // CP2K R_CUTOFF 10.0 twin
 cpu::gpw::GPWEvaluator eval(std::move(dft));
-eval.compute_stress = true;
-eval.stress_use_fd = false;
+eval.set_compute_stress(true);
 // … cpu::Evaluate as in Method; eval.last_stress_ha_bohr3() [Ha/Bohr³]
 ```
 
@@ -578,7 +565,7 @@ node — settings caveats in REFERENCE.md).
 The BJ sibling of [gpw-d3-forces](#gpw-d3-forces), on the **periodic** 12 Å
 cell, so the dispersion lattice sum and its gradient are both exercised
 (CUTOFF 300 Ry, `tol = 1e-7` = CP2K EPS_SCF, PERIODIC XYZ; product
-`GPWEvaluator` with `compute_forces = true` minus a plain `GpwDft::forces`
+`GPWEvaluator` with `compute_forces = true` minus a plain `GpwDft::calc_forces`
 twin).
 
 ### Validation
@@ -615,15 +602,13 @@ Same construction as the [gpw-d3bj-forces](#gpw-d3bj-forces) force pin
 (D3BJ − plain); pair cutoff 2 × `R_CUTOFF 20 Å` = 75.589 Bohr.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
-dft.max_iter = 200;
-dft.tol = 1e-6;
-dft.mix = 0.4;
-dft.nonperiodic = false;
-dft.d3bj = true;
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
+dft.set_max_iter(200);
+dft.set_convergence(1e-6);
+dft.set_mixing(0.4);
+dft.set_dispersion(ATV::gpw::D3{.damping = ATV::pw::D3Damping::bj});
 cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/false);
-eval.compute_stress = true;  // analytic fixed-P (product default)
-eval.stress_use_fd = false;
+eval.set_compute_stress(true);  // analytic fixed-P (product default)
 ```
 
 Analytic vs FD stress on cheap MT H₂ has no unit test in the tree.
@@ -663,16 +648,14 @@ cell carries the D4 and TS energy pins ([gpw-d4-water](gpw-d4.md#gpw-d4-water),
 
 ```cpp
 frame.box = cpu::Box::cubic(12.0);   // Å
-GpwDft gpw{kinds, 200.0, XcKind::PBE};  // e_disp is geometry-only; SCF only needs to run
-gpw.n_occ = 8;
-gpw.max_iter = 8;
-gpw.tol = 1e-6;
-gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.d3bj = true;       // mutually exclusive with gpw.d3
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
+gpw.set_max_iter(8);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::D3{.damping = ATV::pw::D3Damping::bj});
 
 gpw.build(frame);
-const auto& res = gpw.run(frame);
+const auto& res = gpw.calc_energy(frame);
 // res.e_disp [Ha] within 1e-8 of the offline CP2K pin; res.e_total includes e_disp
 ```
 

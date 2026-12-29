@@ -6,19 +6,19 @@
 #include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV::cpu::gpw
+{
 
-namespace {
+namespace
+{
 /// Chunks for the grid-energy reductions here. The accumulator is one double
 /// per chunk, so the count is a plain constant — wide enough that a dynamic
 /// schedule still balances at any thread count we run.
 constexpr long kXcChunks = 256;
 } // namespace
 
-XcOnGrid xc_grid_pade(const UniformGrid& grid,
-                      const std::vector<double>& rho_r) {
+XcOnGrid xc_grid_pade(const UniformGrid& grid, const std::vector<double>& rho_r)
+{
     const long ng = grid.npts();
     const double w = grid.weight();
     XcOnGrid out;
@@ -29,14 +29,16 @@ XcOnGrid xc_grid_pade(const UniformGrid& grid,
     const device::ChunkedRange range(ng, kXcChunks);
     std::vector<double> part(static_cast<std::size_t>(range.chunks()), 0.0);
 #pragma omp parallel for schedule(dynamic, 1)
-    for (long c = 0; c < range.chunks(); ++c) {
+    for (long c = 0; c < range.chunks(); ++c)
+    {
         double s = 0.0;
-        for (long g = range.begin(c); g < range.end(c); ++g) {
+        for (long g = range.begin(c); g < range.end(c); ++g)
+        {
             const double rho = rho_r[g];
             // Spin-unpolarized: split evenly. evaluate_xc applies its own
             // low-density cutoff, returning zeros below threshold.
-            const ATV::cpu::xc::XCOutput xc = ATV::cpu::xc::evaluate_xc(
-                ATV::cpu::xc::XCType::PADE, 0.5 * rho, 0.5 * rho);
+            const ATV::cpu::xc::XCOutput xc =
+                ATV::cpu::xc::evaluate_xc(ATV::cpu::xc::XCType::PADE, 0.5 * rho, 0.5 * rho);
             s += w * xc.energy_density;
             out.vxc_r[g] = xc.vrho_alpha; // = vrho_beta in the unpolarized case
         }
@@ -49,9 +51,9 @@ XcOnGrid xc_grid_pade(const UniformGrid& grid,
     return out;
 }
 
-XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid,
-                              const std::vector<double>& rho_a,
-                              const std::vector<double>& rho_b) {
+XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid, const std::vector<double>& rho_a,
+                              const std::vector<double>& rho_b)
+{
     const long ng = grid.npts();
     const double w = grid.weight();
     XcOnGridSpin out;
@@ -64,15 +66,16 @@ XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid,
     // MT boxes.
     constexpr double kRhoCut = 1.0e-12;
 #pragma omp parallel for schedule(dynamic, 1)
-    for (long c = 0; c < range.chunks(); ++c) {
+    for (long c = 0; c < range.chunks(); ++c)
+    {
         double s = 0.0;
-        for (long g = range.begin(c); g < range.end(c); ++g) {
+        for (long g = range.begin(c); g < range.end(c); ++g)
+        {
             const double ra = rho_a[static_cast<std::size_t>(g)];
             const double rb = rho_b[static_cast<std::size_t>(g)];
             if (ra + rb < kRhoCut)
                 continue;
-            const ATV::cpu::xc::XCOutput xc =
-                ATV::cpu::xc::evaluate_xc(ATV::cpu::xc::XCType::PADE, ra, rb);
+            const ATV::cpu::xc::XCOutput xc = ATV::cpu::xc::evaluate_xc(ATV::cpu::xc::XCType::PADE, ra, rb);
             s += w * xc.energy_density;
             out.vxc_a[static_cast<std::size_t>(g)] = xc.vrho_alpha;
             out.vxc_b[static_cast<std::size_t>(g)] = xc.vrho_beta;
@@ -86,6 +89,4 @@ XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid,
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

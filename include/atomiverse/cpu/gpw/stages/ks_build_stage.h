@@ -1,5 +1,5 @@
 /// @file cpu/gpw/stages/ks_build_stage.h
-/// @brief KsBuildStage — `gpw::Phase::ks_build`: H[P] + energy + residual gate.
+/// @brief KsBuildStage — `gpw::Phase::ks_build`: H[P] + energy + residual.
 #pragma once
 
 #include <functional>
@@ -10,37 +10,39 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV::cpu::gpw
+{
 
 /// @brief KS Hamiltonian build stage for the GPW Driver loop.
 ///
 /// Invokes a **path-local** Op (Γ RKS, Γ UKS, multi-k RKS/UKS, …) supplied
 /// by the method at wire time. The Op owns residual/DIIS-error evaluation and
-/// sets `skip_update` when the shipping gate is met so Mix/Diag/Density leave
+/// publishes the energy; `GpwConverged` decides whether Mix/Diag/Density leave
 /// the raw H for `store_converged_state` (break-before-mix semantics).
-class KsBuildStage : public cpu::Component {
+class KsBuildStage : public cpu::Component
+{
   public:
-    /// @brief Path-local body: build H, energy, residual; arm skip_update.
+    /// @brief Path-local body: build H, energy, residual.
     using Op = std::function<void()>;
 
-    /// @param op Path-local KS build + residual gate.
+    /// @param op Path-local KS build + residual.
     explicit KsBuildStage(Op op) : op_(std::move(op)) {}
 
     /// @brief Component name.
     /// @return `"gpw_ks_build_stage"`.
-    std::string name() const override { return "gpw_ks_build_stage"; }
+    [[nodiscard]] std::string name() const override { return "gpw_ks_build_stage"; }
 
     /// @brief Default binding: `gpw::Phase::ks_build` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::gpw::Phase::ks_build, 0)};
     }
 
     /// @brief Run the path-local KS build Op.
     /// @param ctx Launch context; self-guards on `gpw::Phase::ks_build`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::gpw::Phase::ks_build))
             return;
         op_();
@@ -50,6 +52,4 @@ class KsBuildStage : public cpu::Component {
     Op op_;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

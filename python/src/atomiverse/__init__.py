@@ -1,465 +1,114 @@
 """Atomiverse: molecular simulation compute backend for molpy.
 
-Atomiverse binds drivers and components only — it does not bind a Frame
-data type. Simulation state crosses the boundary as a ``molpy.Frame``;
-each driver ``run()`` borrows it and writes results back in place. Global
-results use the exact typed ``molpy.Frame.meta`` contract.
+Everything lives in one module per category::
 
-Namespaces
-----------
-The DEEP paths are canonical — they mirror the C++ backend layout. The
-top level re-exports the same objects under LAMMPS-style compound names
-as a convenience (identity, not copies:
-``atomiverse.PairLJCut is atomiverse.potentials.pair.LJCut``).
+    import atomiverse as atv
 
-=====================================  ==========================  =========================
-Canonical deep path                   Top-level re-export         C++ symbol
-=====================================  ==========================  =========================
-``md.MD``                             ``MD``                      ``cpu::md::MD``
-``md.set_units``                      ``set_units``               ``Driver::set_units`` default
-``md.units_style``                    ``units_style``             ``Driver::units`` default
-``md.integrator.VelocityVerlet``      ``VelocityVerlet``          ``cpu::md::VelocityVerlet``
-``md.integrator.NoseHooverNPT``       ``NoseHooverNPT``           ``cpu::md::NoseHooverNPT``
-``md.integrator.ParrinelloRahmanNPT`` ``ParrinelloRahmanNPT``     ``cpu::md::ParrinelloRahmanNPT``
-``md.integrator.NvtSllod``            ``NvtSllod``                ``cpu::md::NvtSllod``
-``md.thermostat.NoseHoover``          ``NoseHoover``              ``cpu::md::NoseHoover``
-``md.thermostat.Langevin``            ``Langevin``                ``cpu::md::FixLangevin``
-``md.thermostat.CSVR``                ``CSVR``                    ``cpu::md::FixCSVR``
-``md.barostat.BerendsenBarostat``     ``BerendsenBarostat``       ``cpu::md::Barostat``
-``md.InitVelocity``                   ``InitVelocity``            ``cpu::md::InitVelocity``
-``md.FixEfield``                      ``FixEfield``               ``cpu::md::FixEfield``
-``minimizer.Minimize``                ``Minimize``                ``cpu::minimizer::Minimize``
-``minimizer.LBFGS``                   ``LBFGS``                   ``cpu::minimizer::LBFGS``
-``minimizer.CG``                      ``CG``                      ``cpu::minimizer::CG``
-``minimizer.FIRE``                    ``FIRE``                    ``cpu::minimizer::FIRE``
-``minimizer.IsotropicCellRelax``      ``IsotropicCellRelax``      ``cpu::minimizer::IsotropicCellRelax``
-``minimizer.AnisotropicCellRelax``    ``AnisotropicCellRelax``    ``cpu::minimizer::AnisotropicCellRelax``
-``minimizer.TriclinicCellRelax``      ``TriclinicCellRelax``      ``cpu::minimizer::TriclinicCellRelax``
-``minimizer.JointIsotropicRelax``     ``JointIsotropicRelax``     ``cpu::minimizer::JointIsotropicRelax``
-``minimizer.ForceConverged``          ``ForceConverged``          ``cpu::ForceConverged``
-``minimizer.PressureConverged``       ``PressureConverged``       ``cpu::PressureConverged``
-``minimizer.StressConverged``         ``StressConverged``         ``cpu::StressConverged``
-``minimizer.MinimizeResult``          ``MinimizeResult``          ``cpu::task::TaskResult``
-``neighbor.NeighborList``             ``NeighborList``            ``cpu::md::NeighborList<>``
-``potentials.pair.LJCut``             ``PairLJCut``               ``cpu::PairLJCut``
-``potentials.pair.LJCutCoulLong``     ``PairLJCutCoulLong``       ``cpu::PairLJCutCoulLong``
-``potentials.pair.LJTypeCoeff``       ``LJTypeCoeff``             ``ATV::LJTypeCoeff``
-``potentials.pair.R4TypeCoeff``       ``R4TypeCoeff``             ``ATV::R4TypeCoeff``
-``potentials.pair.CoulCut``           ``PairCoulCut``             ``cpu::PairCoulCut``
-``potentials.pair.Morse``             ``PairMorse``               ``cpu::PairMorse``
-``potentials.pair.Buck``              ``PairBuck``                ``cpu::PairBuck``
-``potentials.pair.Born``              ``PairBorn``                ``cpu::PairBorn``
-``potentials.pair.Yukawa``            ``PairYukawa``              ``cpu::PairYukawa``
-``potentials.pair.WCA``               ``PairWCA``                 ``cpu::PairWCA``
-``potentials.pair.Dpd``               ``PairDpd``                 ``cpu::PairDpd``
-``longrange.CoulLong``                ``CoulLong``                ``cpu::CoulLong``
-``longrange.KSpacePME``               ``KSpacePME``               ``cpu::KSpacePME``
-``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
-``potentials.bond.Harmonic``          ``BondHarmonic``            ``cpu::BondHarmonic``
-``potentials.bond.Fene``              ``BondFene``                ``cpu::BondFene``
-``potentials.angle.Harmonic``         ``AngleHarmonic``           ``cpu::AngleHarmonic``
-``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
-``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
-``potentials.dihedral.Charmm``        ``DihedralCharmm``          ``cpu::DihedralCharmm``
-``potentials.improper.Harmonic``      ``ImproperHarmonic``        ``cpu::ImproperHarmonic``
-``potentials.improper.Cvff``          ``ImproperCvff``            ``cpu::ImproperCvff``
-``recorder.Thermo``                   ``Thermo``                  ``cpu::Thermo``
-``recorder.XYZ``                      ``XYZ``                     ``cpu::XyzRecorder``
-``recorder.MrecRecorder``             ``MrecRecorder``            ``cpu::MrecRecorder``
-``montecarlo.MC``                     ``MC``                      ``cpu::mc::MC``
-``montecarlo.NptMC``                  ``NptMC``                   ``cpu::mc::NptMc``
-``montecarlo.GCMC``                   ``GCMC``                    ``cpu::mc::Gcmc``
-``montecarlo.TranslateMove``          ``TranslateMove``           ``cpu::mc::TranslateMove``
-``montecarlo.VolumeMove``             ``VolumeMove``              ``cpu::mc::VolumeMove``
-``montecarlo.InsertDeleteMove``       ``InsertDeleteMove``        ``cpu::mc::InsertDeleteMove``
-``montecarlo.MoveSelector``           ``MoveSelector``            ``cpu::mc::MoveSelector``
-``pw.PW``                             ``PW``                      ``cpu::pw::PW``
-``pw.PWResult``                       ``PWResult``                ``cpu::pw::PWResult``
-``scf.RHF``                           ``RHF``                     ``cpu::scf::RHF``
-``scf.UHF``                           ``UHF``                     ``cpu::scf::UHF``
-``scf.ROHF``                          ``ROHF``                    ``cpu::scf::ROHF``
-``scf.GHF``                           ``GHF``                     ``cpu::scf::GHF``
-``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>``
-``scf.MP2Result``                     ``MP2Result``               ``cpu::scf::MP2Result``
-``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
-``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
-``scf.CudaRHF``                       ``CudaRHF``                 ``cuda::scf::RHF``
-``scf.CudaUHF``                       ``CudaUHF``                 ``cuda::scf::UHF``
-``scf.RKS``                           ``RKS``                     ``cpu::scf::RKS``
-``scf.UKS``                           ``UKS``                     ``cpu::scf::UKS``
-``semiempirical.AM1``                 ``AM1``                     ``cpu::semiempirical::AM1``
-``semiempirical.AM1BCCCharges``       ``AM1BCCCharges``           ``cpu::semiempirical::AM1BCCCharges``
-``semiempirical.AM1Result``           ``AM1Result``               ``cpu::semiempirical::AM1Result``
-``semiempirical.DFTB2``               ``DFTB2``                   ``cpu::semiempirical::DFTB2``
-``semiempirical.DftbBoundary``        ``DftbBoundary``            ``cpu::semiempirical::DftbBoundary``
-``semiempirical.DftbSkSet``           ``DftbSkSet``               ``cpu::semiempirical::DftbSkSet``
-``semiempirical.DftbSpinConstant``    ``DftbSpinConstant``        ``cpu::semiempirical::basis_data::DftbSpinConstant``
-``semiempirical.kDftbSpinConstantsPbeHa`` ``kDftbSpinConstantsPbeHa`` ``cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa``
-``vibration.Hessian``                 ``Hessian``                 ``cpu::vib::Hessian``
-``vibration.HessianResult``           ``HessianResult``           ``cpu::vib::HessianResult``
-``driver.single_point``               ``single_point``            ``cpu::single_point``
-=====================================  ==========================  =========================
-
-``RHF`` / ``UHF`` / ``RKS`` / ``UKS`` are the four Gaussian-basis SCF
-(self-consistent field) methods — restricted / unrestricted Hartree-Fock and
-Kohn-Sham DFT; ``help(atomiverse.scf)`` explains the naming and the units.
-
-``MC`` / ``NptMC`` / ``GCMC`` are the three Monte Carlo ensemble presets:
-canonical NVT (fixed particle number N, volume V, temperature T),
-isothermal-isobaric NPT (fixed N, pressure P, T — the volume is sampled)
-and grand-canonical muVT (fixed chemical potential mu, V, T — the particle
-number is sampled). Monte Carlo samples configurations by proposing a
-random trial move and accepting or rejecting it, instead of integrating
-equations of motion, so a sampler takes a *mover* (``TranslateMove``,
-``VolumeMove``, ``InsertDeleteMove``, or a weighted ``MoveSelector`` mix)
-where MD takes an integrator, and never produces forces.
-``help(atomiverse.montecarlo)`` gives the acceptance rules and the units.
-These four movers and three presets are CPU-only and take no ``device=``.
-An extension built without ``mc`` raises ``AttributeError`` naming the flag
-for them, like the compile-optional rows below.
-
-``Hessian`` / ``HessianResult`` are the harmonic vibrational analysis: the
-central finite-difference Hessian over any registered force source, plus the
-normal modes and the rigid-rotor/harmonic-oscillator (RRHO) thermochemistry
-it diagonalizes into. Translations and rotations are projected out, so
-``frequencies`` holds exactly ``3N-6`` entries (``3N-5`` when linear, none
-at all for a lone atom) in cm⁻¹, and the thermochemistry is reported in
-Hartree relative to an electronic energy of zero.
-``help(atomiverse.vibration)`` gives the frame contract (masses come from
-the ``atomic_number`` column, Z = 1..18), the rotational symmetry number you
-must supply yourself, and the units. Like Monte Carlo it is CPU-only and takes
-no ``device=``.
-
-``LBFGS`` / ``CG`` / ``FIRE`` are the three fixed-cell geometry optimizers
-and ``IsotropicCellRelax`` / ``AnisotropicCellRelax`` /
-``TriclinicCellRelax`` / ``JointIsotropicRelax`` the four variable-cell
-relaxers — they move the periodic *box* (isotropically, per axis, with shear,
-or jointly with the atoms) towards a target pressure. The optimizer slot is
-singular, so these seven are alternatives. Termination is a separate,
-composable object: an optimizer publishes metrics and a criterion judges them,
-which is ``ForceConverged`` for a fixed cell and ``PressureConverged`` /
-``StressConverged`` for a variable one. A relaxer additionally needs a force
-source that writes the cell virial, which the classical evaluators do and the
-electronic-structure ones bound here do not; ``help(atomiverse.minimizer)``
-gives that gate, the pairing rules and the units.
-
-The real-space force-field catalogue is the ``set_evaluator`` slot's menu,
-and the slot is plural: a full force field is several calls. Pair styles are
-``PairLJCut`` (Lennard-Jones), ``PairMorse`` (a bonded-pair well),
-``PairBuck`` / ``PairBorn`` (Born-Mayer repulsion, the latter as a per-type
-Fumi-Tosi table with a +D/r⁸ core), ``PairYukawa`` (screened, chargeless),
-``PairWCA`` (purely repulsive, cutoff derived from σ) and ``PairDpd``
-(dissipative particle dynamics — a thermostat as well as a potential, so it
-replaces rather than joins one). Bonded styles are ``BondHarmonic`` /
-``BondFene``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
-``DihedralCharmm`` and ``ImproperHarmonic``, each reading the matching
-topology block of the frame and indexing its parameters by that block's
-type. Three practical notes. Among the *pair* styles only ``PairLJCut`` and
-the electrostatic ones consume a ``NeighborList``; the other six walk all
-pairs O(N²) and need none, so size the system accordingly (the bonded styles
-walk topology tuples, not pairs, and never take a neighbor list either).
-``PairBorn``'s type keys are FORCE-FIELD TYPES — the frame's
-``atoms.type_id`` column, not ``atomic_number`` (the species). And
-``PairDpd`` thermostats as well as
-interacts, so it *replaces* ``NoseHoover`` / ``Langevin`` / ``CSVR`` instead
-of joining them. All of them are unconditional — a real-space style has no
-build flag of its own — and ``help(atomiverse.potentials)`` gives the deep
-spellings and the units.
-
-Every compute name belongs to one product module (``md``, ``minimize``,
-``mc``, ``vib``, ``am1``, ``hf``, ``pw``, ``kspace``, ``potentials``). On an
-extension built without that module, importing the deep module raises
-``MissingDomainError`` (an ``ImportError``) and the top-level name raises
-``AttributeError``, both naming the ``ATV_BUILD_*`` flag to turn on.
-
-``__all__`` is the subset of the public names that the installed extension
-actually carries: a native wheel holds only the modules it was configured
-with, and ``from atomiverse import *`` must work on every such build.
-
-Drivers use the same **categorical setters** as C++ (not phase-only
-``add`` as the primary path)::
-
-    sim = av.MD()
-    sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
-    sim.set_neighbor(av.NeighborList(8.5, 0.5))
-    sim.set_integrator(av.VelocityVerlet(1.0))
-    sim.set_thermo(200)
-    sim.build()
+    sim = atv.md.MD(units="real")  # kcal/mol, Å, fs, K, atm
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.2381, 3.4, 8.5))  # argon
+    sim.set_neighbor(atv.neighbor.NeighborList(8.5, 0.5))
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(1.0))
     sim.run(frame, 1000)
 
-Backend selection is a ``device=`` constructor parameter (PyTorch-style),
-never a namespace axis: ``MD(device="cpu")`` today; ``"cuda"`` raises
-``ValueError`` until the CUDA bindings land.
+    rhf = atv.scf.RHF("6-31G*")
+    rhf.calc_forces(frame)  # energy and forces, written to the frame
 
-A pure-Python wheel (no ``_atomiverse`` extension) still imports and
-exposes ``__version__``; compute names raise an install-oriented
-``ImportError`` pointing at ``python -m atomiverse config/compile/install``.
+=====================  =====================================================
+Module                 What it holds
+=====================  =====================================================
+``potentials``         force-field terms: ``pair``, ``bond``, ``angle``,
+                       ``dihedral``, ``improper``, many-body, implicit solvent
+``longrange``          Ewald and mesh sums, long-range dispersion
+``scf``                Gaussian-basis mean field, correlation, excited states
+``semiempirical``      NDDO, DFTB and xTB methods, atomic charges
+``pw``, ``gpw``        periodic density functional theory
+``xc``                 exchange-correlation functionals
+``md``                 the MD driver; ``integrator``, ``thermostat``,
+                       ``barostat``, constraints, fixes and electrodes
+``montecarlo``         Monte Carlo and kinetic Monte Carlo
+``minimizer``          geometry and cell optimization
+``path``, ``sampling``  reaction paths, replicas, ring polymers, sampling
+``bias``               collective variables and bias potentials
+``perturbation``       alchemical free-energy work
+``vibration``          Hessian, normal modes, phonons
+``finite_element``     static finite elements
+``multiscale``         elastic meshes coupled to atoms
+``neighbor``           the neighbor list
+``recorder``           trajectory and thermo output
+``forcefield``         force-field files to potentials
+=====================  =====================================================
+
+An *evaluator* takes a frame and yields its energy, forces or stress. Every
+method has ``calc_energy(frame)``; the ones with gradients add
+``calc_forces(frame)`` and ``calc_stress(frame)``. Force-field terms are
+combined by ``Evaluate`` or mounted on a driver with ``set_evaluator``.
+Drivers (``MD``, ``Minimize``, ``MC``, ``NEB`` ...) loop, so they ``run``.
+
+State crosses the boundary as a ``molpy.Frame``; results are written back in
+place. The backend is a ``device=`` argument, never a namespace. A module that
+the installed extension was built without raises ``MissingDomainError`` on
+import and ``AttributeError`` as ``atomiverse.<module>``, both naming the
+``ATV_BUILD_*`` flag. A wheel without the extension still imports and exposes
+``__version__``.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import importlib
 
-from atomiverse._binding import (
-    MissingDomainError,
-    extension_available,
-    has_domain,
-    missing_domain_message,
-    require_cpp,
-)
+from atomiverse._binding import MissingDomainError, _cpp, missing_domain_message, require_cpp
 
 __version__ = "0.1.0"
 
-# Top-level compute re-exports. Resolved lazily via PEP 562 so the package
-# imports without the extension, and so submodules are not pulled in at
-# import time (avoids stale editable maps and circular loads).
-_COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
-    "MD": ("atomiverse.md", "MD"),
-    "set_units": ("atomiverse.md", "set_units"),
-    "units_style": ("atomiverse.md", "units_style"),
-    "InitVelocity": ("atomiverse.md", "InitVelocity"),
-    "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet"),
-    "NoseHooverNPT": ("atomiverse.md.integrator", "NoseHooverNPT"),
-    "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT"),
-    "NvtSllod": ("atomiverse.md.integrator", "NvtSllod"),
-    "NoseHoover": ("atomiverse.md.thermostat", "NoseHoover"),
-    "Langevin": ("atomiverse.md.thermostat", "Langevin"),
-    "CSVR": ("atomiverse.md.thermostat", "CSVR"),
-    "BerendsenBarostat": ("atomiverse.md.barostat", "BerendsenBarostat"),
-    "Minimize": ("atomiverse.minimizer", "Minimize"),
-    "SteepestDescent": ("atomiverse.minimizer", "SteepestDescent"),
-    "LBFGS": ("atomiverse.minimizer", "LBFGS"),
-    "CG": ("atomiverse.minimizer", "CG"),
-    "FIRE": ("atomiverse.minimizer", "FIRE"),
-    "IsotropicCellRelax": ("atomiverse.minimizer", "IsotropicCellRelax"),
-    "AnisotropicCellRelax": ("atomiverse.minimizer", "AnisotropicCellRelax"),
-    "TriclinicCellRelax": ("atomiverse.minimizer", "TriclinicCellRelax"),
-    "JointIsotropicRelax": ("atomiverse.minimizer", "JointIsotropicRelax"),
-    "ForceConverged": ("atomiverse.minimizer", "ForceConverged"),
-    "PressureConverged": ("atomiverse.minimizer", "PressureConverged"),
-    "StressConverged": ("atomiverse.minimizer", "StressConverged"),
-    "MinimizeResult": ("atomiverse.minimizer", "MinimizeResult"),
-    "NeighborList": ("atomiverse.neighbor", "NeighborList"),
-    "PairLJCut": ("atomiverse.potentials.pair", "LJCut"),
-    "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
-    "LJTypeCoeff": ("atomiverse.potentials.pair", "LJTypeCoeff"),
-    "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),
-    "PairCoulCut": ("atomiverse.potentials.pair", "CoulCut"),
-    "PairMorse": ("atomiverse.potentials.pair", "Morse"),
-    "PairBuck": ("atomiverse.potentials.pair", "Buck"),
-    "PairBorn": ("atomiverse.potentials.pair", "Born"),
-    "PairYukawa": ("atomiverse.potentials.pair", "Yukawa"),
-    "PairWCA": ("atomiverse.potentials.pair", "WCA"),
-    "PairDpd": ("atomiverse.potentials.pair", "Dpd"),
-    "CoulLong": ("atomiverse.longrange", "CoulLong"),
-    "KSpacePME": ("atomiverse.longrange", "KSpacePME"),
-    "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
-    "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic"),
-    "BondFene": ("atomiverse.potentials.bond", "Fene"),
-    "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
-    "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
-    "FixEfield": ("atomiverse.md", "FixEfield"),
-    "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic"),
-    "DihedralCharmm": ("atomiverse.potentials.dihedral", "Charmm"),
-    "ImproperHarmonic": ("atomiverse.potentials.improper", "Harmonic"),
-    "ImproperCvff": ("atomiverse.potentials.improper", "Cvff"),
-    "Thermo": ("atomiverse.recorder", "Thermo"),
-    "XYZ": ("atomiverse.recorder", "XYZ"),
-    "MrecRecorder": ("atomiverse.recorder", "MrecRecorder"),
-    "MC": ("atomiverse.montecarlo", "MC"),
-    "NptMC": ("atomiverse.montecarlo", "NptMC"),
-    "GCMC": ("atomiverse.montecarlo", "GCMC"),
-    "TranslateMove": ("atomiverse.montecarlo", "TranslateMove"),
-    "VolumeMove": ("atomiverse.montecarlo", "VolumeMove"),
-    "InsertDeleteMove": ("atomiverse.montecarlo", "InsertDeleteMove"),
-    "MoveSelector": ("atomiverse.montecarlo", "MoveSelector"),
-    "AM1": ("atomiverse.semiempirical", "AM1"),
-    "RM1": ("atomiverse.semiempirical", "RM1"),
-    "MNDO": ("atomiverse.semiempirical", "MNDO"),
-    "PM3": ("atomiverse.semiempirical", "PM3"),
-    "AM1BCCCharges": ("atomiverse.semiempirical", "AM1BCCCharges"),
-    "AM1Result": ("atomiverse.semiempirical", "AM1Result"),
-    "RM1Result": ("atomiverse.semiempirical", "RM1Result"),
-    "MNDOResult": ("atomiverse.semiempirical", "MNDOResult"),
-    "PM3Result": ("atomiverse.semiempirical", "PM3Result"),
-    "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
-    "DFTB2": ("atomiverse.semiempirical", "DFTB2"),
-    "DftbBoundary": ("atomiverse.semiempirical", "DftbBoundary"),
-    "DftbSkSet": ("atomiverse.semiempirical", "DftbSkSet"),
-    "DftbSpinConstant": ("atomiverse.semiempirical", "DftbSpinConstant"),
-    "kDftbSpinConstantsPbeHa": (
-        "atomiverse.semiempirical",
-        "kDftbSpinConstantsPbeHa",
-    ),
-    "kDftbSpinConstantsLdaHa": (
-        "atomiverse.semiempirical",
-        "kDftbSpinConstantsLdaHa",
-    ),
-    "Hessian": ("atomiverse.vibration", "Hessian"),
-    "HessianResult": ("atomiverse.vibration", "HessianResult"),
-    "single_point": ("atomiverse.driver", "single_point"),
-    "Evaluate": ("atomiverse.driver", "Evaluate"),
-    "PW": ("atomiverse.pw", "PW"),
-    "PWResult": ("atomiverse.pw", "PWResult"),
-    "NormConservingPotential": ("atomiverse.pw", "NormConservingPotential"),
-    "GthPseudopotential": ("atomiverse.pw", "GthPseudopotential"),
-    "UpfPseudopotential": ("atomiverse.pw", "UpfPseudopotential"),
-    "RHF": ("atomiverse.scf", "RHF"),
-    "UHF": ("atomiverse.scf", "UHF"),
-    "ROHF": ("atomiverse.scf", "ROHF"),
-    "GHF": ("atomiverse.scf", "GHF"),
-    "MP2": ("atomiverse.scf", "MP2"),
-    "MP2Result": ("atomiverse.scf", "MP2Result"),
-    "MP3": ("atomiverse.scf", "MP3"),
-    "MP3Result": ("atomiverse.scf", "MP3Result"),
-    "CudaRHF": ("atomiverse.scf", "CudaRHF"),
-    "CudaUHF": ("atomiverse.scf", "CudaUHF"),
-    "RKS": ("atomiverse.scf", "RKS"),
-    "UKS": ("atomiverse.scf", "UKS"),
-}
-
-# Names whose product module is not the one their deep module needs: the
-# reciprocal solver lives in `longrange` (a `potentials` module) but is built
-# by `kspace`, which pulls `potentials` in.
-_NAME_DOMAINS: dict[str, str] = {
-    "KSpacePME": "kspace",
-    "KSpacePPPM": "kspace",
-}
-
-# The public top-level names. `__all__` is the subset the installed extension
-# carries, computed on first access in `__getattr__`.
-_PUBLIC: tuple[str, ...] = (
-    "MD",
-    "set_units",
-    "units_style",
-    "VelocityVerlet",
-    "NoseHooverNPT",
-    "ParrinelloRahmanNPT",
-    "NvtSllod",
-    "InitVelocity",
-    "NoseHoover",
-    "Langevin",
-    "CSVR",
-    "BerendsenBarostat",
-    "Minimize",
-    "SteepestDescent",
-    "LBFGS",
-    "CG",
-    "FIRE",
-    "IsotropicCellRelax",
-    "AnisotropicCellRelax",
-    "TriclinicCellRelax",
-    "JointIsotropicRelax",
-    "ForceConverged",
-    "PressureConverged",
-    "StressConverged",
-    "MinimizeResult",
-    "PairLJCut",
-    "PairLJCutCoulLong",
-    "LJTypeCoeff",
-    "R4TypeCoeff",
-    "PairCoulCut",
-    "PairMorse",
-    "PairBuck",
-    "PairBorn",
-    "PairYukawa",
-    "PairWCA",
-    "PairDpd",
-    "CoulLong",
-    "NeighborList",
-    "BondHarmonic",
-    "BondFene",
-    "AngleHarmonic",
-    "AngleCosine",
-    "FixEfield",
-    "DihedralMultiHarmonic",
-    "DihedralCharmm",
-    "ImproperHarmonic",
-    "ImproperCvff",
-    "Thermo",
-    "XYZ",
-    "MC",
-    "NptMC",
-    "GCMC",
-    "TranslateMove",
-    "VolumeMove",
-    "InsertDeleteMove",
-    "MoveSelector",
-    "AM1",
-    "RM1",
-    "MNDO",
-    "PM3",
-    "AM1BCCCharges",
-    "AM1Result",
-    "RM1Result",
-    "MNDOResult",
-    "PM3Result",
-    "DFTB0",
-    "DFTB2",
-    "DftbBoundary",
-    "DftbSkSet",
-    "DftbSpinConstant",
-    "kDftbSpinConstantsPbeHa",
-    "kDftbSpinConstantsLdaHa",
-    "Hessian",
-    "HessianResult",
-    "single_point",
-    "Evaluate",
-    "RHF",
-    "UHF",
-    "ROHF",
-    "GHF",
-    "MP2",
-    "MP2Result",
-    "MP3",
-    "MP3Result",
-    "RKS",
-    "UKS",
-    "CudaRHF",
-    "CudaUHF",
+_MODULES = frozenset(
+    {
+        "bias",
+        "finite_element",
+        "forcefield",
+        "gpw",
+        "longrange",
+        "md",
+        "minimizer",
+        "montecarlo",
+        "multiscale",
+        "neighbor",
+        "path",
+        "perturbation",
+        "potentials",
+        "pw",
+        "recorder",
+        "sampling",
+        "scf",
+        "semiempirical",
+        "units",
+        "vibration",
+        "xc",
+    }
 )
 
 
-def _carried(name: str) -> bool:
-    try:
-        __getattr__(name)
-    except (AttributeError, ImportError):
-        return False
-    return True
-
-
-def __getattr__(name: str) -> Any:
-    if name == "__all__":
-        # Without the extension every name raises the install hint, which is
-        # what a star import should surface; with it, keep what resolves.
-        if not extension_available():
-            return list(_PUBLIC)
-        names = [n for n in _PUBLIC if _carried(n)]
-        globals()["__all__"] = names
-        return names
-    if name not in _COMPUTE_EXPORTS:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    # Extension must be present before any compute symbol resolves.
-    require_cpp()
-    mod_name, attr = _COMPUTE_EXPORTS[name]
-    domain = _NAME_DOMAINS.get(name)
-    if domain is not None and not has_domain(domain):
-        raise AttributeError(missing_domain_message(f"{__name__}.{name}", domain))
-    import importlib
-
-    try:
-        mod = importlib.import_module(mod_name)
-    except MissingDomainError as exc:
-        # A name this build does not carry is a missing attribute, which is
-        # what `hasattr` and `__all__` rely on; the message names the flag.
-        raise AttributeError(
-            missing_domain_message(f"{__name__}.{name}", exc.module)
-        ) from exc
-    value = getattr(mod, attr)
-    globals()[name] = value  # cache
+def __getattr__(name: str) -> object:
+    """Load a category on first use, so the package imports without the extension."""
+    if name in ("__git_commit__", "__git_dirty__"):
+        # The source revision the extension was built from: a 40-hex commit
+        # or "unknown", and whether tracked files differed from it (None
+        # when unknown). See cmake/AtvSourceStamp.cmake.
+        require_cpp()
+        return getattr(_cpp, name)
+    if name in ("Evaluate", "single_point"):
+        require_cpp()
+        value = getattr(importlib.import_module("atomiverse.driver"), name)
+    elif name in _MODULES:
+        require_cpp()
+        try:
+            value = importlib.import_module(f"atomiverse.{name}")
+        except MissingDomainError as exc:
+            raise AttributeError(missing_domain_message(f"atomiverse.{name}", exc.module)) from exc
+    else:
+        raise AttributeError(f"module 'atomiverse' has no attribute {name!r}")
+    globals()[name] = value
     return value
 
 
 def __dir__() -> list[str]:
-    names = list(globals().keys()) + list(_COMPUTE_EXPORTS.keys())
-    return sorted(set(names))
+    return sorted({*globals(), *_MODULES, "Evaluate", "single_point"})

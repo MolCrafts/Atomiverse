@@ -1,7 +1,5 @@
 # Restricted open-shell Hartree–Fock (ROHF)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Restricted open-shell Hartree–Fock describes a high-spin open-shell state
 with one set of spatial MOs split into closed, open and virtual spaces
 (\(n_\alpha \ge n_\beta\)). The spin Focks \(F_\alpha,F_\beta\) from the
@@ -10,7 +8,7 @@ unrestricted Pople–Nesbet build are coupled into a single effective Fock
 restricted diagonalization; the energy is the coupling-free Pople–Nesbet
 functional on the true spin Focks. The public method is
 `cpu::scf::ROHF{basis, n_alpha, n_beta}` (members `tol`, `max_iter`) with
-`run(frame)` and analytic `forces(frame)`; the nuclear Hessian is the
+`calc_energy(frame)` and analytic `calc_forces(frame)`; the nuclear Hessian is the
 companion `cpu::scf::Hessian<cpu::scf::ROHF>{rohf}.run(frame)`
 (`cpu/scf/response.h`), not a member of the method.
 
@@ -19,7 +17,7 @@ energy) and `o2_rohf_grad` (its analytic nuclear gradient), whose oracle
 records live in the case `REFERENCE.md`; the page below documents the Hessian
 section. All sections run on CPU.
 
-Case: `ctest -R '^scf/rohf$'` — sources and oracle record in [`regressions/scf/rohf/`](../../../regressions/scf/rohf/). One section of the case per `##` heading below: `atv_regressions --case scf/rohf --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/rohf/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rohf).
 
 ## Common setup and oracle
 
@@ -27,6 +25,48 @@ The case needs `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build
 environment `buildenv-gcc/2026.03-mpich`, see the repository build notes).
 Pins are offline PySCF **2.14.0** runs; nothing in ctest imports PySCF.
 Roadmap row: `docs/roadmap/hartree-fock.md`.
+
+## Choosing the open orbitals
+
+ROHF fills the lowest effective orbitals with pairs first. It selects
+the remaining single occupations by the expectation of the physical
+alpha Fock before DIIS mixing. The common orbitals are stored closed,
+open, then virtual, in effective energy order within each group.
+At equal alpha scores the earlier effective orbital wins.
+
+For triplet oxygen beside four waters, eight DIIS vectors can leave the
+residual above the requested threshold after 200 iterations. Use twelve
+for this example.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import ROHF
+
+# Triplet O₂ beside four waters, in Å.
+water = np.array([[0, 0, 0.1173], [0, 0.7572, -0.4692], [0, -0.7572, -0.4692]])
+xyz = np.vstack([[[-4, 0, 0], [-4, 0, 1.2075]], *(water + [4 * i, 0, 0] for i in range(4))])
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for key, values in zip("xyz", xyz.T):
+    atoms.insert(key, values.copy())
+z = np.array([8, 8] + [8, 1, 1] * 4, dtype=np.uint32)
+atoms.insert("atomic_number", z)
+atoms.insert("mass", np.where(z == 8, 15.999, 1.008))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+method = ROHF(basis="def2-SVP", n_alpha=29, n_beta=27, tol=1e-12, max_iter=200)
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(12, start=1)
+method.set_convergence(method.tol, residual=1e-8)
+forces = method.calc_forces(frame)
+if not method.converged():
+    raise RuntimeError("ROHF did not converge")
+print(method.energy(), forces)  # Hartree and eV/Å
+```
 
 ## References
 
@@ -54,7 +94,7 @@ is a PySCF 2.14.0 FD of analytic ROHF gradients (PySCF has no
 \[
 W = O_\alpha F_\alpha O_\alpha + O_\beta F_\beta O_\beta
 \]
-(`ROHF::forces`). Units on the public path: eV/Å.
+(`ROHF::calc_forces`). Units on the public path: eV/Å.
 
 **Hessian.** Central FD of analytic forces, step \(h = 10^{-4}\) Bohr
 (displaced in Å via CODATA conversion), then symmetrized:
@@ -77,8 +117,8 @@ DIIS/MO state bleed) — the same algorithm class as the offline oracle.
 ```cpp
 // O₂: Z=8, r = 1.2075 Å along z; 20 Å cubic box (gas phase)
 ATV::cpu::scf::ROHF rohf{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
-rohf.tol = 1e-12;
-rohf.max_iter = 200;
+rohf.set_convergence(1e-12);
+rohf.set_max_iter(200);
 
 const ATV::cpu::vib::HessianResult res =
     ATV::cpu::scf::Hessian<ATV::cpu::scf::ROHF>{rohf}.run(frame);

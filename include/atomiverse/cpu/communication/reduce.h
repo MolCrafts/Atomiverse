@@ -15,7 +15,6 @@
 /// (`end_of_step` >= +10) capture the frame, so they see globally-reduced
 /// scalars.
 ///
-/// @see .claude/specs/parallel-md-engine.md  § A.4
 #pragma once
 
 #include <string>
@@ -25,10 +24,8 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
-namespace mpi {
+namespace ATV::cpu::md::mpi
+{
 
 /// @brief Batched 20-double `MPI_Allreduce(SUM)` of the per-rank energy,
 /// kinetic, and stress partials. Single-rank: no-op (state already global).
@@ -44,16 +41,18 @@ namespace mpi {
 /// lockstep (no rank-divergent skip → no deadlock). That is safe ONLY for runs
 /// whose global scalars are pure diagnostics sampled at a known cadence — plain
 /// NVE / per-atom Langevin (the throughput stage) — where it elides the
-/// per-step latency-bound collective LAMMPS likewise avoids until thermo output.
-class Reduce : public cpu::Component {
+/// per-step latency-bound collective until thermo output.
+class Reduce : public cpu::Component
+{
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     Reduce() = default;
     explicit Reduce(int every) : every_(every < 1 ? 1 : every) {}
-    std::string name() const override { return "reduce"; }
+    [[nodiscard]] std::string name() const override { return "reduce"; }
     /// Every-step reduction is trial-invariant; a cadence is not.
-    bool trial_invariant() const override { return every_ == 1; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] bool trial_invariant() const override { return every_ == 1; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -50)};
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
@@ -63,7 +62,4 @@ class Reduce : public cpu::Component {
     int every_ = 1;
 };
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md::mpi

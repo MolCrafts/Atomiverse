@@ -8,16 +8,14 @@
 /// throwing. Capture is lossless: every step on the consumer's cadence is
 /// delivered; a full buffer makes the run wait, never skips a step.
 ///
-/// **Step convention (LAMMPS `dump` / `fix ave/correlate`).** A snapshot's
-/// `step` is the number of completed steps (LAMMPS `update->ntimestep`) and
-/// the snapshot is the state after exactly that many steps. With
+/// **Step convention.** A snapshot's `step` is the number of completed steps
+/// and the snapshot is the state after exactly that many steps. With
 /// `frequency() = N` the consumer receives the run's initial state when its
-/// step is a multiple of N (`setup_output`, LAMMPS `Output::setup`), then the
-/// state after every N-th completed step; N = 0 means every step. A step is
-/// never delivered twice (LAMMPS `last_dump`), so continued runs extend one
-/// series. Under a minimizer a step is an iteration, and a minimization that
-/// stops early also delivers its final state (`final_output`, LAMMPS
-/// `Min::run`).
+/// step is a multiple of N (`setup_output`), then the state after every N-th
+/// completed step; N = 0 means every step. A step is never delivered twice, so
+/// continued runs extend one series. Under a minimizer a step is an iteration,
+/// and a minimization that stops early also delivers its final state
+/// (`final_output`).
 ///
 /// Subclass contract:
 ///   - `capture_columns()` — the per-atom columns `on_snapshot` reads.
@@ -28,8 +26,8 @@
 ///     was consumed (at the consumer's destruction).
 ///
 /// This base declares no default binding (the phase enum is
-/// driver-specific); bind explicitly or derive from the driver wrappers
-/// `cpu::md::AsyncObserver` / `cpu::minimizer::AsyncObserver`.
+/// driver-specific); bind explicitly or derive from the MD wrapper
+/// `cpu::md::AsyncObserver`.
 #pragma once
 
 #include <string>
@@ -42,25 +40,30 @@
 #include "atomiverse/cpu/asynchronous/frame_snapshot.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class CaptureBuffer;
 
 /// @brief Base of every CPU asynchronous consumer.
-class AsyncConsumer : public cpu::Component, public CaptureSink {
+class AsyncConsumer : public cpu::Component, public CaptureSink
+{
   public:
+    /// @brief Captured-state consumers (writers) report under Output.
+    /// @return `ProfileCategory::output`.
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::output; }
     /// @brief No default binding (see file comment).
-    std::vector<DefaultBinding> default_bindings() const override { return {}; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override { return {}; }
 
     /// @brief Fires after completed steps N, 2N, … (`frequency() = N`).
-    int frequency_phase() const override {
+    [[nodiscard]] int frequency_phase() const override
+    {
         const int every = frequency();
         return every > 0 ? every - 1 : 0;
     }
 
     /// @brief The per-atom columns `on_snapshot` reads.
-    virtual CaptureColumns capture_columns() const = 0;
+    [[nodiscard]] virtual CaptureColumns capture_columns() const = 0;
 
     /// @brief Subscribe to the driver's capture buffer.
     void build(const BuildContext& ctx) override;
@@ -83,17 +86,16 @@ class AsyncConsumer : public cpu::Component, public CaptureSink {
     /// @brief CaptureSink: view the slot and call `on_snapshot`.
     void consume_capture(const CaptureTicket& ticket) final;
     /// @brief CaptureSink: `cpu::<name()>`.
-    std::string capture_name() const override { return "cpu::" + name(); }
+    [[nodiscard]] std::string capture_name() const override { return "cpu::" + name(); }
 
     /// @brief The buffer this consumer is subscribed to (null before build).
-    CaptureBuffer* capture_buffer() const noexcept { return buffer_; }
+    [[nodiscard]] CaptureBuffer* capture_buffer() const noexcept { return buffer_; }
 
   private:
     void capture_(const LaunchContext& ctx, BigInt step, CaptureKind kind);
 
     CaptureBuffer* buffer_ = nullptr;
-    BigInt last_step_ = -1; ///< LAMMPS `last_dump`: last step delivered.
+    BigInt last_step_ = -1; ///< last step delivered.
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

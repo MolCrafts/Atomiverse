@@ -102,7 +102,7 @@ There is one place where Atomiverse computes correlation *exactly* — not
 approximated by a functional, not truncated at second order, but the true
 lowest energy the basis can express. That is **full configuration interaction
 (full CI)**, available as a small post-SCF reference solver
-(`FCI{rhf}.run(frame)`) for *tiny* systems only.
+(`FCI{rhf}.calc_energy(frame)`) for *tiny* systems only.
 
 **The determinant expansion.** Hartree-Fock uses a single Slater determinant:
 each electron in its own molecular orbital, the occupied set fixed. Full CI
@@ -149,7 +149,7 @@ tests encode this correct inequality.)
 factorially with system size, and the dense $N_\text{det} \times N_\text{det}$
 eigenproblem grows as its cube. A handful of orbitals is already thousands of
 determinants; a real molecule is astronomically out of reach. Atomiverse
-therefore caps `FCI::run` at a hard TINY limit ($n_\text{mo} \le 14$,
+therefore caps `FCI::calc_energy` at a hard TINY limit ($n_\text{mo} \le 14$,
 $N_\text{det} \le 2000$) and throws past it. Its job is to be *exactly right*
 on toy systems, as the golden yardstick that validates MP2 today and coupled
 cluster tomorrow — the same role Szabo & Ostlund's hand-worked H2 table plays
@@ -182,13 +182,12 @@ vibrations) — DFT is the method of choice.
 On top of the SCF reference, Atomiverse also implements two **wavefunction**
 correlation methods as post-SCF steps on the concrete method:
 
-- **Closed-shell MP2** — `MP2{rhf}.run(frame)` returns an `MP2Result` with the
+- **Closed-shell MP2** — `MP2{rhf}.calc_energy(frame)` returns an `MP2Result` with the
   second-order correlation energy from the `(ia|jb)` MO integral block built by
   `ao2mo_ovov`. For water in STO-3G it recovers E_HF = −74.96302314 Ha →
-  E_corr = −0.03554565 Ha → E_MP2 = −74.99856879 Ha (see
-  the MP2 path; every digit is pinned by
-  `val_mp2_vs_pyscf`).
-- **Exact tiny full CI** — `FCI{rhf}.run(frame)` gives the *exact*
+  E_corr = −0.03554565 Ha → E_MP2 = −74.99856879 Ha. `test_mp2_spin_scaling`
+  in `python/tests/test_hf_bindings.py` checks these energies.
+- **Exact tiny full CI** — `FCI{rhf}.calc_energy(frame)` gives the *exact*
   in-basis energy for a handful of orbitals (the "Exact correlation in a finite
   basis" section below); for H₂/STO-3G, E_FCI = −1.1372702 Ha.
 
@@ -213,10 +212,10 @@ in principle, a correlated density and gradient).
 In Atomiverse's vocabulary that is not a new `Driver` at all. The Gaussian SCF
 engine already exposes exactly the inputs such a method needs:
 
-- `cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G}; MP2{rhf}.run(frame);` (or `FCI{rhf}.run(frame)`) drives a fresh
+- `cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G}; MP2{rhf}.calc_energy(frame);` (or `FCI{rhf}.calc_energy(frame)`) drives a fresh
   SCF with the dense two-electron (ERI) tensor materialized in the method's
-  private workspace — the same integrals the CUDA `RHFFock` kernel reads.
-- `rhf.run(frame)` puts the orbitals and their energies on
+  private workspace — the same integrals CUDA `RHF` evaluates on the device.
+- `rhf.calc_energy(frame)` puts the orbitals and their energies on
   `rhf.determinant()` and the total energy on `rhf.energy()`.
 
 A correlation method would therefore be a component that **reads the SCF result
@@ -228,7 +227,7 @@ exactly as the hybrid-gradient routine in [Hybrid Functionals](ch06-hybrid-dft.m
 the ERI machinery. "One loop, many physics" extends cleanly to "one SCF result,
 many post-processings" — and `mp2()` / `fci()` are exactly that: post-SCF
 members of the concrete method that read the converged `SlaterDeterminant` and
-return a correlation energy, in the same family as `forces()`, registered in
+return a correlation energy, in the same family as `calc_forces()`, registered in
 no Plan. Both throw `std::invalid_argument` when the SCF reference did not
 converge — a correlation correction on top of a non-stationary mean field is
 meaningless, and there is no fallback.
@@ -268,8 +267,8 @@ theory does not fully capture that avoidance.
 
 This chapter explains what mean-field theories miss, sketches the hierarchy of
 methods built to recover it, and then puts two of them to work: Atomiverse
-implements **closed-shell MP2** (`MP2{rhf}.run(frame)`) and an **exact tiny full
-CI** (`FCI{rhf}.run(frame)`) as post-SCF steps on the concrete method. Both require a
+implements **closed-shell MP2** (`MP2{rhf}.calc_energy(frame)`) and an **exact tiny full
+CI** (`FCI{rhf}.calc_energy(frame)`) as post-SCF steps on the concrete method. Both require a
 converged SCF reference and return a correlation energy — real, runnable, and
 validated against reference values. What remains out of scope is the expensive
 tail of the hierarchy: coupled cluster, multi-reference, and large-scale CI. DFT
@@ -289,12 +288,10 @@ You will learn:
 
 ## Scope and references
 
-**Status:** MP2 and tiny full CI are implemented and validated; coupled cluster,
-multi-reference, and large-scale CI remain out of scope. Runnable examples:
-the Practice snippets above. Validation pins
-every quoted number against reference values: `val_mp2_vs_pyscf` (MP2 across
-{He,H₂,H₂O,NH₃,CH₄}×{STO-3G,6-31G}) and `val_fci_vs_pyscf` (exact FCI +
-engine-MO self-consistency + the MP2-vs-FCI two-level cross-check).
+This chapter covers MP2 and full CI for a few orbitals. For the other
+correlated methods see [coupled cluster](methods/scf-coupled-cluster.md) and
+[multireference methods](methods/scf-multireference.md); the
+[roadmap](../roadmap/index.md) states what runs on which backend.
 
 For the production route to correlation, return to
 [Hybrid Functionals](ch06-hybrid-dft.md). For

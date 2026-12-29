@@ -48,21 +48,21 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Everything a criterion is allowed to look at.
-struct LoopState {
-    BigInt iteration;        ///< 0-based index of the iteration just completed.
-    const cpu::Frame& frame; ///< The system state as it now stands.
-    const cpu::Context&
-        runtime; ///< Execution context (threads, MPI, service slices).
-    const ConvergenceMetrics&
-        metrics; ///< What this loop's components measured. @see facade/loop.h
+struct LoopState
+{
+    BigInt iteration;                  ///< 0-based index of the iteration just completed.
+    const cpu::Frame& frame;           ///< The system state as it now stands.
+    const cpu::Context& runtime;       ///< Execution context (threads, MPI, service slices).
+    const ConvergenceMetrics& metrics; ///< What this loop's components measured. @see core/verdict.h
 };
 
 /// @brief A termination criterion: a Component the driver polls once per iteration.
-class Criterion : public Component {
+class Criterion : public Component
+{
   public:
     /// @brief Whether this criterion is a requirement for successful convergence.
     ///
@@ -71,7 +71,7 @@ class Criterion : public Component {
     /// blocks success. Returning Converged without declaring this capability is
     /// a contract error. The declaration must stay fixed while registered.
     /// @return True for a convergence requirement, false for a stop-only guard.
-    virtual bool contributes_to_convergence() const { return false; }
+    [[nodiscard]] virtual bool contributes_to_convergence() const { return false; }
 
     /// @brief Judge the iteration just completed.
     ///
@@ -84,5 +84,4 @@ class Criterion : public Component {
     virtual ATV::Verdict verdict(const cpu::LoopState& state) = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

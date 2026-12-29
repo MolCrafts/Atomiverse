@@ -19,17 +19,13 @@
 /// exponentially and is safe to truncate. The \f$1/R\f$ piece is **not**: its
 /// lattice sum is only conditionally convergent, so cutting it at a sphere
 /// leaves a \f$\gamma\f$ that is not positive definite. Doing that gave
-/// \f$E^{(2)}<0\f$ and a 37 eV error on a 24-atom water cell against DFTB+.
-/// The \f$1/R\f$ lattice sum is therefore taken as a standard Ewald sum with a
-/// neutralising background, reusing `ATV::longrange::EwaldSum` for the
-/// reciprocal tables.
+/// \f$E^{(2)}<0\f$ and a 37 eV error on a 24-atom water cell. The \f$1/R\f$
+/// lattice sum is therefore taken as a standard Ewald sum with a neutralising
+/// background, reusing `ATV::longrange::EwaldSum` for the reciprocal tables.
 ///
-/// Derived from the published DFTB2 functional (Elstner et al., *Phys. Rev. B*
-/// **58**, 7260 (1998), DOI 10.1103/PhysRevB.58.7260) and Ewald's lattice sum
-/// (P. P. Ewald, *Ann. Phys.* **369**, 253 (1921), DOI
-/// 10.1002/andp.19213690304) — not transcribed from DFTB+, which is LGPL-3.0
-/// and so cannot be absorbed by this GPL-2.0-only tree. DFTB+ is the numerical
-/// oracle for these terms, never the source.
+/// From the published DFTB2 functional (Elstner et al., *Phys. Rev. B* **58**,
+/// 7260 (1998), DOI 10.1103/PhysRevB.58.7260) and Ewald's lattice sum (P. P.
+/// Ewald, *Ann. Phys.* **369**, 253 (1921), DOI 10.1002/andp.19213690304).
 ///
 /// ## Matrix assembly
 ///
@@ -53,9 +49,8 @@
 /// ## Cluster mode
 ///
 /// `periodic = false` reproduces an isolated molecule: no images, no Ewald,
-/// \f$\gamma_{AB}=\gamma(R_{AB})\f$ directly. That is DFTB+'s `C` geometry,
-/// and it is a different Hamiltonian from a supercell — not an approximation
-/// of one.
+/// \f$\gamma_{AB}=\gamma(R_{AB})\f$ directly. It is a different Hamiltonian
+/// from a supercell — not an approximation of one.
 ///
 /// ## Cost
 ///
@@ -74,13 +69,12 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/longrange/ewald_sum.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV::cpu::semiempirical::internal
+{
 
 /// @brief Dense geometry-fixed SCC charge kernel \f$\gamma_{AB}\f$ [eV].
-class GammaLattice {
+class GammaLattice
+{
   public:
     /// @brief Build \f$\gamma\f$ for one geometry.
     /// @param n_at         Atom count (> 0).
@@ -91,41 +85,47 @@ class GammaLattice {
     /// @param box          Cell; read only when @p periodic.
     /// @param periodic     True for a 3-D lattice (Ewald), false for an
     ///                     isolated cluster (no images).
-    /// @param real_cutoff  Ewald real-space cutoff [Å]; must be > 0. Also sets
-    ///                     \f$\alpha\f$ through the LAMMPS heuristic.
+    /// @param real_cutoff Ewald real-space cutoff [Å]; must be > 0. Also sets
+    ///                     \f$\alpha\f$ through the usual heuristic.
     /// @param accuracy     Ewald relative accuracy in (0, 1), sets \f$|k|\f$.
     /// @throws std::invalid_argument on a non-positive count or cutoff, or an
     ///         accuracy outside (0, 1).
     /// @throws std::runtime_error when @p periodic and the cell has
     ///         non-positive volume.
-    GammaLattice(int n_at, const double* u_eV, const double* x, const double* y,
-                 const double* z, const cpu::Box& box, bool periodic,
-                 double real_cutoff, double accuracy);
+    GammaLattice(int n_at, const double* u_eV, const double* x, const double* y, const double* z, const cpu::Box& box,
+                 bool periodic, double real_cutoff, double accuracy);
+
+    /// Periodic point charges in atomic units, with no onsite or screening.
+    GammaLattice(int atoms, double cutoff_bohr, double accuracy);
+    void refresh_points(const double* x, const double* y, const double* z, const Box& box);
 
     /// @brief Atom count.
-    int size() const noexcept { return n_; }
+    [[nodiscard]] int size() const noexcept { return n_; }
 
     /// @brief \f$\gamma_{AB}\f$ [eV].
-    double pair(int a, int b) const {
-        return g_[static_cast<std::size_t>(a) * static_cast<std::size_t>(n_)
-                  + static_cast<std::size_t>(b)];
+    [[nodiscard]] double pair(int a, int b) const
+    {
+        return g_[static_cast<std::size_t>(a) * static_cast<std::size_t>(n_) + static_cast<std::size_t>(b)];
     }
 
     /// @brief Row pointer \f$\gamma_{A\cdot}\f$ [eV] — for a caller's own
     ///        contraction.
-    const double* row(int a) const {
-        return g_.data()
-               + static_cast<std::size_t>(a) * static_cast<std::size_t>(n_);
+    [[nodiscard]] const double* row(int a) const
+    {
+        return g_.data() + static_cast<std::size_t>(a) * static_cast<std::size_t>(n_);
     }
 
     /// @brief SCC potential \f$V_A=\sum_B\gamma_{AB}\Delta q_B\f$ [eV].
-    /// @param dq  Mulliken fluctuations [e], length `size()`.
-    /// @param out Destination [eV], length `size()`; overwritten.
-    void potential(const double* dq, double* out) const;
+    /// @param dq Mulliken fluctuations [e], length `size()`.
+    /// @param a Atom A.
+    /// @return \f$V_A\f$ [eV].
+    [[nodiscard]] double potential(const std::vector<double>& dq, int a) const;
 
     /// @brief \f$E^{(2)}=\tfrac12\sum_{AB}\gamma_{AB}\Delta q_A\Delta q_B\f$
     ///        [eV].
-    double energy(const double* dq) const;
+    /// @param dq Mulliken fluctuations [e], length `size()`.
+    /// @return Energy [eV].
+    [[nodiscard]] double energy(const std::vector<double>& dq) const;
 
     /// @brief Accumulate the \f$\gamma\f$ share of the nuclear gradient and
     ///        the cell derivative at **fixed** \f$\Delta q\f$.
@@ -146,24 +146,21 @@ class GammaLattice {
     ///               off-diagonal entries carry both \f$ij\f$ and \f$ji\f$,
     ///               matching the caller's pair-virial convention
     ///               \f$\sigma=-\mathrm{d}E/\mathrm{d}\varepsilon/\Omega\f$.
-    void add_gradient(const double* dq, double* fx, double* fy, double* fz,
-                      double* dE_de) const;
+    void add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
 
     /// @brief Ewald splitting parameter \f$\alpha\f$ [1/Å]; 0 in cluster mode.
-    double alpha() const noexcept { return alpha_; }
+    [[nodiscard]] double alpha() const noexcept { return alpha_; }
 
     /// @brief Whether the lattice sum (Ewald) path was taken.
-    bool periodic() const noexcept { return periodic_; }
-
-    /// @brief Range at which the exponential short-range piece was dropped
-    ///        [Å]; 0 in cluster mode, where nothing is dropped.
-    ///
-    /// Derived from \(S\)'s own decay, not from the SK grid range — the two
-    /// are unrelated quantities that used to share one number, which silently
-    /// truncated \(S\) at 5.81 Å and cost 0.4 meV on a 24-atom water cell.
-    double short_cutoff() const noexcept { return short_cutoff_; }
+    [[nodiscard]] bool periodic() const noexcept { return periodic_; }
 
   private:
+    void add_reciprocal_(double recip_pref);
+    void add_cluster_gradient_(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
+    void add_reciprocal_gradient_(double coulomb, const double* dq, double* fx, double* fy, double* fz,
+                                  double* dE_de) const;
+
+    std::vector<double> cs, sn, csw, snw;
     int n_ = 0;
     bool periodic_ = false;
     double alpha_ = 0.0;
@@ -177,7 +174,4 @@ class GammaLattice {
     longrange::EwaldSum ewald_{1.0, 1.0e-8};
 };
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

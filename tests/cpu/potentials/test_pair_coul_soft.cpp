@@ -11,11 +11,18 @@
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 
+#include "cpu/potentials/ghost_charge_helpers.h"
+#include "cpu/potentials/pair_virial_helpers.h"
+
 using namespace ATV;
 
-namespace {
+namespace pot_test = atv_test::potentials;
 
-cpu::Frame ion_dimer(double r, double q0, double q1) {
+namespace
+{
+
+cpu::Frame ion_dimer(double r, double q0, double q1)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -33,7 +40,8 @@ cpu::Frame ion_dimer(double r, double q0, double q1) {
     return f;
 }
 
-cpu::md::PairList half_list() {
+cpu::md::PairList half_list()
+{
     cpu::md::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {0};
@@ -45,7 +53,8 @@ cpu::md::PairList half_list() {
     return pairs;
 }
 
-void zero_ef(cpu::Frame& f) {
+void zero_ef(cpu::Frame& f)
+{
     f.meta.get(kEnergy) = 0;
     f.meta.get(kEnergyPair) = 0;
     for (int i = 0; i < 2; ++i)
@@ -54,17 +63,25 @@ void zero_ef(cpu::Frame& f) {
 
 } // namespace
 
-TEST(PairCoulSoft, NameAndDefaults) {
+TEST(PairCoulSoft, NameIsCoulSoft)
+{
     cpu::PairCoulSoft soft(10.0, 1.0);
     EXPECT_EQ(soft.name(), "coul/soft");
-    EXPECT_DOUBLE_EQ(soft.lambda, 1.0);
 }
 
-TEST(PairCoulSoft, LambdaOneMatchesShiftedHardCoulomb) {
+TEST(PairCoulSoft, ConstructorDefaultsLambdaToOne)
+{
+    cpu::PairCoulSoft soft(10.0, 1.0);
+    EXPECT_DOUBLE_EQ(soft.lambda(), 1.0);
+}
+
+TEST(PairCoulSoft, LaunchAtLambdaOneMatchesShiftedHardCoulomb)
+{
     // PairCoulCut is unshifted; λ=1 soft uses shifted hard Coulomb:
     // V = k qi qj (1/r − 1/rc), F_r = k |qi qj| / r²
-    const double r = 3.0, rc = 10.0;
-    const double qq = units::UnitSystem::lj().qqrd2e() * (1.0) * (-1.0);
+    const double r = 3.0;
+    const double rc = 10.0;
+    const double qq = units::UnitSystem::lj().coulomb_constant() * 1.0 * (-1.0);
     const double E_ref = qq * (1.0 / r - 1.0 / rc);
     const double Fr_ref = std::fabs(qq) / (r * r);
 
@@ -75,7 +92,7 @@ TEST(PairCoulSoft, LambdaOneMatchesShiftedHardCoulomb) {
     ctx.md.pair_list = &pairs;
 
     cpu::PairCoulSoft soft(rc, 1.0);
-    soft.lambda = 1.0;
+    soft.set_lambda(1.0);
     soft.build({ctx, f_soft});
     soft.launch({ctx, f_soft, 0, 0});
     soft.destroy({ctx, f_soft});
@@ -84,12 +101,18 @@ TEST(PairCoulSoft, LambdaOneMatchesShiftedHardCoulomb) {
     EXPECT_NEAR(std::fabs(f_soft.span(kAtom_fx)[0]), Fr_ref, 1e-12);
 }
 
-TEST(PairCoulSoft, IntermediateLambdaClosedForm) {
+TEST(PairCoulSoft, LaunchAtIntermediateLambdaMatchesClosedForm)
+{
     // Goldens from Beutler map (python3, 2026-07-23).
-    const double r = 3.0, rc = 10.0, lam = 0.5, alpha = 0.5, p = 1.0, sc = 1.0;
+    const double r = 3.0;
+    const double rc = 10.0;
+    const double lam = 0.5;
+    const double alpha = 0.5;
+    const double p = 1.0;
+    const double sc = 1.0;
     // Beutler goldens were evaluated at qqr2e = units::coulomb. The engine
     // multiplies qqrd2e.
-    const double scale = units::UnitSystem::lj().qqrd2e() / units::coulomb;
+    const double scale = units::UnitSystem::lj().coulomb_constant() / 14.399645;
     const double E_ref = -1.6798214399374538 * scale;
     const double Fr_ref = 0.799660331374428 * scale; // |F|
 
@@ -99,7 +122,7 @@ TEST(PairCoulSoft, IntermediateLambdaClosedForm) {
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::PairCoulSoft soft(rc, sc, alpha, p);
-    soft.lambda = lam;
+    soft.set_lambda(lam);
     soft.build({ctx, f});
     soft.launch({ctx, f, 0, 0});
     soft.destroy({ctx, f});
@@ -107,4 +130,15 @@ TEST(PairCoulSoft, IntermediateLambdaClosedForm) {
     EXPECT_NEAR(f.meta.get(kEnergy), E_ref, 1e-10);
     EXPECT_NEAR(std::fabs(f.span(kAtom_fx)[0]), Fr_ref, 1e-10);
     EXPECT_NEAR(f.span(kAtom_fx)[0] + f.span(kAtom_fx)[1], 0.0, 1e-12);
+}
+
+TEST(PairCoulSoft, LaunchAppliesForceAndStressRequestsIndependently)
+{
+    pot_test::expect_force_and_stress_requests_independent(cpu::PairCoulSoft{pot_test::kVirialCutoff, 1.0});
+}
+
+TEST(PairCoulSoft, DeclareGhostsReadsChargeAtStableFreshness)
+{
+    const cpu::PairCoulSoft coul_soft{/*cutoff=*/9.0, /*sigma_c=*/3.0};
+    pot_test::expect_declares_ghost_charge_read_at_stable_freshness(coul_soft);
 }

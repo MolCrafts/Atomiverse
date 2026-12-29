@@ -4,10 +4,8 @@ This page explains how one molecular-dynamics timestep runs in the CPU
 backend: the fixed sequence of **phases**, what each phase is responsible for
 (**even when it is empty**), and how a piece of work — an integrator, a force
 kernel, a thermostat, a communication step — attaches itself to that sequence.
-It is the Atomiverse counterpart of the LAMMPS
-[*Developer flow*](https://docs.lammps.org/Developer_flow.html) page: the goal
-is that you can understand the whole timestep by reading one enum and one
-table, without chasing call sites.
+The goal is that you can understand the whole timestep by reading one enum and
+one table, without chasing call sites.
 
 It assumes the user-level mental model from the
 [CPU overview tutorial](../tutorial/ch00-architecture.md) — `Frame` (the system
@@ -31,7 +29,7 @@ Every driver runs the same shape, composed from the loop primitives
 ```
 run(frame, n_steps):
     setup_pass(frame)                # once, on the first run() of a trajectory
-        backend.init()               #   allocate backend + timer
+        backend.init()               #   allocate backend; publish its profile
         backend.load(plan)           #   the compiled Plan (phase-ordered slots)
         backend.set_frame(frame)     #   bind the frame; partition atoms (multi-rank)
         ctx.loop = {&status_, &metrics_}   # the Context BORROWS this loop's status
@@ -41,14 +39,13 @@ run(frame, n_steps):
         backend.step(s)              #   one full timestep (walks every phase)
         poll_criteria_(s)            #   ask every Criterion; Stop > Converged > Continue
         # MD attaches no criterion by default, so a plain MD run simply exhausts
-        # its budget. Attach one (StopOnNaN, a `fix halt` analogue) and the same
+        # its budget. Attach one (StopOnNaN) and the same
         # loop gains an early exit with no change to the driver.
     backend.drain_capture()          # every async consumer's capture consumed
     # teardown happens on driver destruction or when a different frame is run
 ```
 
-This maps onto LAMMPS as `setup_pass` ↔ `init()`+`setup()`, the loop ↔
-`Verlet::run()`, and `drain_capture`/teardown ↔ `post_run()`. The loop is
+The loop is
 **continuable**: consecutive `run()` calls extend a single trajectory, and
 `build()` runs only once so stateful components (Nosé–Hoover chains, RNG
 streams, velocity initialisers) keep their state across calls.
@@ -58,21 +55,20 @@ streams, velocity initialisers) keep their state across calls.
 `backend.step()` walks a compiled **Plan** — a list of *slots*, one per phase,
 in phase order. Each slot holds the components bound to that phase, launched in
 ascending *order* (see below). The phases are the `ATV::md::Phase` enum
-(`stage.h`), modelled on the LAMMPS Verlet timestep so
-the whole step is legible from the enum:
+(`stage.h`), so the whole step is legible from the enum:
 
-| Phase | Responsibility | LAMMPS equivalent |
-|---|---|---|
-| `initial_integrate` | First half-kick `v += ½·dt·f/m`, drift `x += dt·v`; barostat box push | `initial_integrate` |
-| `post_integrate` | Hook immediately after the kick/drift (usually empty) | `post_integrate` |
-| `pre_exchange` | Re-home atoms that crossed a rank boundary (`ctx.md.comm->exchange`) | `pre_exchange` |
-| `pre_neighbor` | Build ghost atoms — send owned positions to neighbour ranks (`ctx.md.comm->borders`) | `pre_neighbor` |
-| `neighbor` | (Re)build the cell / pair neighbour list (`NeighborList`) | neighbor build |
-| `pre_force` | Zero the force / energy / stress accumulators before evaluation | `force_clear` + `pre_force` |
-| `force` | Accumulate forces, energy, and virial (pair + bonded kernels) | `pair/bond/...->compute()` |
-| `post_force` | Reverse ghost-force comm (`ctx.md.comm->reverse_comm`), virial finalize, external/constraint forces | reverse comm + `post_force` |
-| `final_integrate` | Second half-kick `v += ½·dt·f/m`; barostat velocity scale | `final_integrate` |
-| `end_of_step` | Global reductions (energy, kinetic, virial), thermostat/barostat bookkeeping, observers, I/O | `end_of_step` + output |
+| Phase | Responsibility |
+|---|---|
+| `initial_integrate` | First half-kick `v += ½·dt·f/m`, drift `x += dt·v`; barostat box push |
+| `post_integrate` | Hook immediately after the kick/drift (usually empty) |
+| `pre_exchange` | Re-home atoms that crossed a rank boundary (`ctx.md.comm->exchange`) |
+| `pre_neighbor` | Build ghost atoms — send owned positions to neighbour ranks (`ctx.md.comm->borders`) |
+| `neighbor` | (Re)build the cell / pair neighbour list (`NeighborList`) |
+| `pre_force` | Zero the force / energy / stress accumulators before evaluation |
+| `force` | Accumulate forces, energy, and virial (pair + bonded kernels) |
+| `post_force` | Reverse ghost-force comm (`ctx.md.comm->reverse_comm`), virial finalize, external/constraint forces |
+| `final_integrate` | Second half-kick `v += ½·dt·f/m`; barostat velocity scale |
+| `end_of_step` | Global reductions (energy, kinetic, virial), thermostat/barostat bookkeeping, observers, I/O |
 
 ### Empty phases are intentional
 
@@ -106,7 +102,7 @@ a phase when a genuinely new point in the timestep is required.
 The current binding map (what runs where) for a typical MD run:
 
 ```
-initial_integrate :  integrator(0)            velocity_verlet | nve_limit | nose_hoover_npt
+initial_integrate :  integrator(0)            velocity_verlet | nve_limit | nose_hoover_nh
                      deform(+200)              (uniaxial-tension box deform)
 pre_exchange      :  migrate(0)
 pre_neighbor      :  halo_send(0)
@@ -114,10 +110,12 @@ neighbor          :  neighbor_list(-10)
 pre_force         :  zero_forces(-1000), zero_energy(-999), zero_stress(-998)
 force             :  pair(0)                  lj | morse
                      bonded(0)                harmonic_bond | harmonic_angle | multi_harmonic_dihedral
-post_force        :  halo_recv(-1000), virial(-50)
+post_force        :  halo_recv(-1000), virial(-50), external loads(+100),
+                     site redistribution(+110), distance constraints(+120),
+                     Langevin(+500)
 final_integrate   :  integrator(0)            (same component, second half)
 end_of_step       :  zero_kinetic(-1000), kinetic_energy(-100), reduce(-50),
-                     barostat(-45), nose_hoover_npt(-40), publish(+10),
+                     barostat(-45), nose_hoover_nh(-40), publish(+10),
                      observers(+20), rebalance(+1000)
 ```
 
@@ -131,8 +129,7 @@ their force phase just ahead of the kernels.
 
 ## The component contract
 
-A component (`cpu::Component`) is the unit of scheduled work — the rough
-analogue of a LAMMPS `Fix` or `Pair`:
+A component (`cpu::Component`) is the unit of scheduled work:
 
 ```cpp
 std::string name() const;                        // identity / timing key, snake_case
@@ -176,6 +173,6 @@ genuinely new point in the step that no existing phase models.
 Component class names are one to two words, `UpperCamelCase`, with the `name()`
 string the `snake_case` echo (`NeighborList` → `"neighbor_list"`). Names avoid redundant
 filler ("Exchange", "Stress") and prefer the direct verb or noun (
-`Reduce`, `Rebalance`, `Virial`). Force-kernel names keep the
+`Reduce`, `Rebalance`, `Thermo`). Force-kernel names keep the
 functional form they implement (`BondHarmonic`, `DihedralMultiHarmonic`) because
 the form — not just "a bond" — is what distinguishes one style from the next.

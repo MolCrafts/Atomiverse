@@ -3,203 +3,305 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/path/internal/compensated_sum.h"
+#include "atomiverse/cpu/driver/criteria.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/path/internal/string_band.h"
 
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV::cpu::path
+{
+using ATV::path::internal::CompensatedSum;
 
-namespace {
+namespace
+{
 
-void muller_brown_force(cpu::Frame& f) {
-    constexpr double kA[4] = {-200.0, -100.0, -170.0, 15.0};
-    constexpr double kAa[4] = {-1.0, -1.0, -6.5, 0.7};
-    constexpr double kBb[4] = {0.0, 0.0, 11.0, 0.6};
-    constexpr double kCc[4] = {-10.0, -10.0, -6.5, 0.7};
-    constexpr double kX0[4] = {1.0, 0.0, -0.5, -1.0};
-    constexpr double kY0[4] = {0.0, 0.5, 1.5, 1.0};
-    const double x = f.span(kAtom_x)[0];
-    const double y = f.span(kAtom_y)[0];
-    double v = 0, dvdx = 0, dvdy = 0;
-    for (int k = 0; k < 4; ++k) {
-        const double dx = x - kX0[k];
-        const double dy = y - kY0[k];
-        const double e =
-            kA[k]
-            * std::exp(kAa[k] * dx * dx + kBb[k] * dx * dy + kCc[k] * dy * dy);
-        v += e;
-        dvdx += e * (2.0 * kAa[k] * dx + kBb[k] * dy);
-        dvdy += e * (kBb[k] * dx + 2.0 * kCc[k] * dy);
-    }
-    f.meta.get(kEnergy) = v;
-    f.span(kAtom_fx)[0] = -dvdx;
-    f.span(kAtom_fy)[0] = -dvdy;
-    f.span(kAtom_fz)[0] = 0;
-}
-
-cpu::Frame lerp_frame(const cpu::Frame& a, const cpu::Frame& b, double t) {
-    cpu::Frame f = a;
+void interpolate(cpu::Frame& f, const cpu::Frame& a, const cpu::Frame& b, double t)
+{
     const int n = f.nlocal();
-    for (int i = 0; i < n; ++i) {
-        f.span(kAtom_x)[i] =
-            (1 - t) * a.span(kAtom_x)[i] + t * b.span(kAtom_x)[i];
-        f.span(kAtom_y)[i] =
-            (1 - t) * a.span(kAtom_y)[i] + t * b.span(kAtom_y)[i];
-        f.span(kAtom_z)[i] =
-            (1 - t) * a.span(kAtom_z)[i] + t * b.span(kAtom_z)[i];
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        auto out = f.span(key);
+        const auto left = a.span(key);
+        const auto right = b.span(key);
+        for (int i = 0; i < n; ++i)
+            out[i] = std::fma(1 - t, left[i], t * right[i]);
     }
-    return f;
 }
 
 } // namespace
 
-StringMethod::StringMethod(int n_images_, double step_, int max_iter_,
-                           double f_tol_)
-    : n_images(n_images_), step(step_), max_iter(max_iter_), f_tol(f_tol_) {
+namespace internal
+{
+void validate_string(int n_images, double step, BigInt max_iter, double f_tol)
+{
     if (n_images < 3)
         throw std::invalid_argument("StringMethod: n_images >= 3");
-    if (!(step > 0.0))
-        throw std::invalid_argument("StringMethod: step > 0");
+    if (!std::isfinite(step) || step <= 0)
+        throw std::invalid_argument("StringMethod: finite step > 0");
+    if (max_iter < 1 || !std::isfinite(f_tol) || f_tol < 0)
+        throw std::invalid_argument("StringMethod: max_iter >= 1 and finite f_tol >= 0");
 }
 
-void StringMethod::set_force_fn(ForceFn fn) { force_ = std::move(fn); }
+void validate_endpoints(const Frame& start, const Frame& end)
+{
+    const int n = start.nlocal();
+    if (n <= 0 || n != end.nlocal() || n > std::numeric_limits<int>::max() / 3)
+        throw std::invalid_argument("StringMethod needs matching nonempty endpoints");
+    for (const auto* f : {&start, &end})
+    {
+        for (auto key : kPosition)
+        {
+            const auto values = f->span(key);
+            for (int a = 0; a < n; ++a)
+            {
+                if (!std::isfinite(values[a]))
+                    throw std::invalid_argument("StringMethod requires finite coordinates");
+            }
+        }
+        if (cpu::minimizer::internal::mobile_count(*f, false))
+            throw std::invalid_argument("StringMethod: atoms.fixed is not supported");
+    }
+}
+} // namespace internal
 
-void StringMethod::use_muller_brown() { force_ = muller_brown_force; }
+StringMethod::StringMethod(int n_images, double step, BigInt max_iter, double f_tol)
+    : n_images_(n_images), step_(step), max_iter_(max_iter), f_tol_(f_tol)
+{
+    internal::validate_string(n_images, step, max_iter, f_tol);
+}
 
-void StringMethod::image(int i, cpu::Frame& out) const {
+void StringMethod::set_convergence(double f_tol)
+{
+    internal::validate_string(n_images_, step_, max_iter_, f_tol);
+    f_tol_ = f_tol;
+}
+
+void StringMethod::set_max_iter(BigInt max_iter)
+{
+    internal::validate_string(n_images_, step_, max_iter, f_tol_);
+    max_iter_ = max_iter;
+}
+
+void StringMethod::install_defaults()
+{
+    StaticForces::install_defaults();
+    if (!has_convergence_criterion())
+        add_criterion(AllReplicasConverged{});
+}
+
+std::vector<double> StringMethod::projected_force(int i) const
+{
+    if (!ready_)
+        throw std::runtime_error("StringMethod: run first");
+    if (i < 1 || static_cast<size_t>(i) > projections_.size())
+        throw std::out_of_range("StringMethod: expected interior image");
+    return projections_[i - 1];
+}
+
+double StringMethod::max_energy() const
+{
+    if (!ready_)
+        throw std::runtime_error("StringMethod: run first");
+    double result = std::numeric_limits<double>::lowest();
+    for (const auto& image : images_)
+        result = std::max(result, static_cast<double>(image.meta.get(kEnergy)));
+    return result;
+}
+
+double StringMethod::energy(int i) const
+{
+    if (!ready_)
+        throw std::runtime_error("StringMethod: run first");
+    return images_.at(static_cast<size_t>(i)).meta.get(kEnergy);
+}
+
+void StringMethod::image(int i, cpu::Frame& out) const
+{
+    if (!ready_)
+        throw std::runtime_error("StringMethod: run first");
     out = images_.at(static_cast<size_t>(i));
 }
 
-void StringMethod::reparameterize_() {
-    const int N = n_images;
-    std::vector<double> s(static_cast<size_t>(N), 0.0);
-    for (int i = 1; i < N; ++i) {
-        double d2 = 0;
+void StringMethod::reparameterize_()
+{
+    const int N = n_images_;
+    auto& s = arc_;
+    CompensatedSum length{};
+    for (int i = 1; i < N; ++i)
+    {
+        const auto& cur = evolved_[i];
+        const auto& prev = evolved_[i - 1];
+        CompensatedSum d2{};
         const int n = images_[0].nlocal();
-        for (int a = 0; a < n; ++a) {
-            const double dx =
-                images_[i].span(kAtom_x)[a] - images_[i - 1].span(kAtom_x)[a];
-            const double dy =
-                images_[i].span(kAtom_y)[a] - images_[i - 1].span(kAtom_y)[a];
-            const double dz =
-                images_[i].span(kAtom_z)[a] - images_[i - 1].span(kAtom_z)[a];
-            d2 += dx * dx + dy * dy + dz * dz;
+        for (int a = 0; a < n; ++a)
+        {
+            const double dx = cur[a] - prev[a];
+            const double dy = cur[n + a] - prev[n + a];
+            const double dz = cur[2 * n + a] - prev[2 * n + a];
+            d2 += std::fma(dz, dz, std::fma(dy, dy, std::fma(dx, dx, 0.0)));
         }
-        s[static_cast<size_t>(i)] =
-            s[static_cast<size_t>(i - 1)] + std::sqrt(d2);
+        length += std::sqrt(d2.high);
+        s[i] = length.high;
     }
     const double L = s.back();
-    if (!(L > 0.0))
-        return;
-    std::vector<cpu::Frame> neu = images_;
-    for (int i = 1; i < N - 1; ++i) {
+    if (!std::isfinite(L))
+        throw std::runtime_error("StringMethod: nonfinite arc length");
+    const int n = images_[0].nlocal();
+    size_t j = 0;
+    for (int i = 1; i < N - 1; ++i)
+    {
         const double target = L * (static_cast<double>(i) / (N - 1));
-        int j = 0;
-        while (j < N - 1 && s[static_cast<size_t>(j + 1)] < target)
+        while (j + 1 < s.size() && s[j + 1] < target)
             ++j;
-        const double s0 = s[static_cast<size_t>(j)];
-        const double s1 = s[static_cast<size_t>(j + 1)];
+        const double s0 = s[j];
+        const double s1 = s[j + 1];
         const double t = (s1 > s0) ? (target - s0) / (s1 - s0) : 0.0;
-        neu[static_cast<size_t>(i)] = lerp_frame(images_[j], images_[j + 1], t);
+        // On a collapsed band keep the evolved positions.
+        const auto& left = evolved_[L > 0 ? j : static_cast<size_t>(i)];
+        const auto& right = evolved_[j + 1];
+        int offset = 0;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            auto out = images_[i].span(key);
+            for (int a = 0; a < n; ++a)
+                out[a] = std::fma(1 - t, left[offset + a], t * right[offset + a]);
+            offset += n;
+        }
     }
-    images_.swap(neu);
 }
 
-void StringMethod::evolve_once_() {
-    const int N = n_images;
-    energies_.assign(static_cast<size_t>(N), 0.0);
-    max_energy_ = -1e300;
+void StringMethod::evaluate_band_()
+{
+    for (auto& image : images_)
+        evaluate(image);
+}
+
+void StringMethod::evolve_once_()
+{
+    const int N = n_images_;
     double max_fperp = 0;
+    int below = 0;
+    evaluate_band_();
 
-    for (int i = 0; i < N; ++i) {
-        force_(images_[static_cast<size_t>(i)]);
-        energies_[static_cast<size_t>(i)] =
-            images_[static_cast<size_t>(i)].meta.get(kEnergy);
-        max_energy_ = std::max(max_energy_, energies_[static_cast<size_t>(i)]);
+    // Frame::block binds resolution state even on a const lookup. Resolve
+    // the columns once before workers read the same image.
+    const size_t n = images_.front().nlocal();
+    for (int i = 0; i < N; ++i)
+    {
+        const auto& image = images_[i];
+        positions_[i] = {image.span(kAtom_x).data(), image.span(kAtom_y).data(), image.span(kAtom_z).data()};
+        forces_[i] = {image.span(kAtom_fx).data(), image.span(kAtom_fy).data(), image.span(kAtom_fz).data()};
     }
-
-    // Endpoints fixed.
-    for (int i = 1; i < N - 1; ++i) {
+    bool invalid = false;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) reduction(max : max_fperp) reduction(+ : below)                              \
+    reduction(|| : invalid) if (images_.size() * n >= 16384)
+#endif
+    for (int i = 1; i < N - 1; ++i)
+    {
         // Tangent from finite difference of neighbors.
-        const int n = images_[0].nlocal();
-        std::vector<double> tau(static_cast<size_t>(3 * n), 0.0);
-        double tnorm = 0;
-        for (int a = 0; a < n; ++a) {
-            const double tx = images_[i + 1].span(kAtom_x)[a]
-                              - images_[i - 1].span(kAtom_x)[a];
-            const double ty = images_[i + 1].span(kAtom_y)[a]
-                              - images_[i - 1].span(kAtom_y)[a];
-            const double tz = images_[i + 1].span(kAtom_z)[a]
-                              - images_[i - 1].span(kAtom_z)[a];
-            tau[static_cast<size_t>(3 * a + 0)] = tx;
-            tau[static_cast<size_t>(3 * a + 1)] = ty;
-            tau[static_cast<size_t>(3 * a + 2)] = tz;
-            tnorm += tx * tx + ty * ty + tz * tz;
+        auto& tau = projections_[i - 1];
+        const auto [next_x, next_y, next_z] = positions_[i + 1];
+        const auto [prev_x, prev_y, prev_z] = positions_[i - 1];
+        CompensatedSum chord2{};
+        for (size_t a = 0; a < n; ++a)
+        {
+            const double tx = next_x[a] - prev_x[a];
+            const double ty = next_y[a] - prev_y[a];
+            const double tz = next_z[a] - prev_z[a];
+            tau[3 * a] = tx;
+            tau[3 * a + 1] = ty;
+            tau[3 * a + 2] = tz;
+            chord2 += std::fma(tz, tz, std::fma(ty, ty, std::fma(tx, tx, 0.0)));
         }
-        tnorm = std::sqrt(tnorm);
-        if (tnorm > 0) {
-            for (double& v : tau)
-                v /= tnorm;
+        // Project against the same evaluated band for every image.
+        const auto [force_fx, force_fy, force_fz] = forces_[i];
+        const auto [pos_x, pos_y, pos_z] = positions_[i];
+        CompensatedSum dot{};
+        for (size_t a = 0; a < n; ++a)
+        {
+            dot += std::fma(force_fz[a], tau[3 * a + 2],
+                            std::fma(force_fy[a], tau[3 * a + 1], std::fma(force_fx[a], tau[3 * a], 0.0)));
         }
-        // F_perp = F − (F·τ) τ ; step x += step * F_perp
-        auto& im = images_[static_cast<size_t>(i)];
-        double fdot = 0;
-        for (int a = 0; a < n; ++a) {
-            fdot +=
-                im.span(kAtom_fx)[a] * tau[static_cast<size_t>(3 * a)]
-                + im.span(kAtom_fy)[a] * tau[static_cast<size_t>(3 * a + 1)]
-                + im.span(kAtom_fz)[a] * tau[static_cast<size_t>(3 * a + 2)];
-        }
+        const double fdot = chord2.high > 0 ? dot.high / chord2.high : 0;
+        const double tnorm = std::sqrt(chord2.high);
         double fperp2 = 0;
-        for (int a = 0; a < n; ++a) {
-            const double fpx =
-                im.span(kAtom_fx)[a] - fdot * tau[static_cast<size_t>(3 * a)];
-            const double fpy = im.span(kAtom_fy)[a]
-                               - fdot * tau[static_cast<size_t>(3 * a + 1)];
-            const double fpz = im.span(kAtom_fz)[a]
-                               - fdot * tau[static_cast<size_t>(3 * a + 2)];
-            fperp2 += fpx * fpx + fpy * fpy + fpz * fpz;
-            im.span(kAtom_x)[a] += step * fpx;
-            im.span(kAtom_y)[a] += step * fpy;
-            im.span(kAtom_z)[a] += step * fpz;
+        for (size_t a = 0; a < n; ++a)
+        {
+            const double fpx = std::fma(-fdot, tau[3 * a + 0], force_fx[a]);
+            const double fpy = std::fma(-fdot, tau[3 * a + 1], force_fy[a]);
+            const double fpz = std::fma(-fdot, tau[3 * a + 2], force_fz[a]);
+            fperp2 += std::fma(fpz, fpz, std::fma(fpy, fpy, std::fma(fpx, fpx, 0.0)));
+            tau[3 * a] = fpx;
+            tau[3 * a + 1] = fpy;
+            tau[3 * a + 2] = fpz;
         }
-        max_fperp = std::max(max_fperp, std::sqrt(fperp2));
+        const double norm = std::sqrt(fperp2);
+        if (!std::isfinite(norm) || !std::isfinite(tnorm))
+            invalid = true;
+        max_fperp = std::max(max_fperp, norm);
+        below += static_cast<int>(norm < f_tol_);
+        // Bound a steep step to half the local spacing (a quarter chord).
+        const double scale = norm > 0 && tnorm > 0 ? std::min(step_, 0.25 * tnorm / norm) : step_;
+        for (size_t a = 0; a < n; ++a)
+        {
+            evolved_[i][a] = std::fma(scale, tau[3 * a], pos_x[a]);
+            evolved_[i][n + a] = std::fma(scale, tau[3 * a + 1], pos_y[a]);
+            evolved_[i][2 * n + a] = std::fma(scale, tau[3 * a + 2], pos_z[a]);
+        }
     }
+    if (invalid)
+        throw std::runtime_error("StringMethod: nonfinite projected update");
     reparameterize_();
-    converged_ = (max_fperp < f_tol);
+    metrics().max_force = max_fperp;
+    metrics().replicas_converged = static_cast<double>(below) / (N - 2);
 }
 
-int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
-    if (!force_)
-        throw std::runtime_error("StringMethod: force function not set");
-    const int N = n_images;
-    images_.clear();
-    images_.reserve(static_cast<size_t>(N));
-    for (int i = 0; i < N; ++i) {
-        const double t = static_cast<double>(i) / (N - 1);
-        images_.push_back(lerp_frame(start, end, t));
+BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
+{
+    ready_ = false;
+    internal::validate_endpoints(start, end);
+    images_.assign(n_images_, start);
+    images_.back() = end;
+    const int n = start.nlocal();
+    for (int i = 1; i < n_images_ - 1; ++i)
+        interpolate(images_[i], start, end, static_cast<double>(i) / (n_images_ - 1));
+    // Redistribution needs only the evolved coordinates, never a second
+    // copy of the topology and all other Frame columns.
+    positions_.resize(n_images_);
+    forces_.resize(n_images_);
+    evolved_.resize(n_images_);
+    for (auto& xyz : evolved_)
+        xyz.resize(size_t{3} * n);
+    for (int i : {0, n_images_ - 1})
+    {
+        auto out = evolved_[i].begin();
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            out = std::copy_n(images_[i].span(key).data(), n, out);
     }
-    converged_ = false;
-    int it = 0;
-    for (; it < max_iter; ++it) {
+    arc_.assign(n_images_, 0.);
+    projections_.resize(n_images_ - 2);
+    for (auto& values : projections_)
+        values.resize(size_t{3} * n);
+    Session session(*this, start);
+    BigInt updates = 0;
+    while (updates < max_iter_)
+    {
         evolve_once_();
-        if (converged_)
+        // Criteria that read a Frame see the highest image.
+        const auto top = std::ranges::max_element(images_, {}, [](const Frame& f) { return f.meta.get(kEnergy); });
+        metrics().energy = top->meta.get(kEnergy);
+        if (judge(updates++, *top) != Verdict::Continue)
             break;
     }
-    // Final energies after last reparam.
-    max_energy_ = -1e300;
-    energies_.resize(static_cast<size_t>(N));
-    for (int i = 0; i < N; ++i) {
-        force_(images_[static_cast<size_t>(i)]);
-        energies_[static_cast<size_t>(i)] =
-            images_[static_cast<size_t>(i)].meta.get(kEnergy);
-        max_energy_ = std::max(max_energy_, energies_[static_cast<size_t>(i)]);
-    }
-    return it + 1;
+    evaluate_band_();
+    session.close();
+    ready_ = true;
+    return updates;
 }
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

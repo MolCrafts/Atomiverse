@@ -10,86 +10,108 @@
 /// [eV] and Hellmann–Feynman forces (charge–dipole + dipole–dipole) are
 /// written to Frame, together with the matching configurational virial
 /// \(W=\tfrac12\sum_{i\neq j}\mathbf r_{ij}\otimes\mathbf f_{ij}\) into
-/// `frame.meta.get(kStress)` (Voigt xx yy zz xy xz yz, eV, LAMMPS sign) so
-/// barostats (NPT/NPH) see the polarization pressure. Permanent
-/// charge–charge Coulomb is **not** included — use `PairCoulCut` /
-/// long-range Coulomb separately.
+/// `frame.meta.get(kStress)` (Voigt xx yy zz xy xz yz, eV) so barostats
+/// (NPT/NPH) see the polarization pressure. Permanent charge–charge Coulomb is
+/// **not** included — use `PairCoulCut` / long-range Coulomb separately.
 ///
-/// MetalWalls capability map **E4**. Refs: Thole, *Chem. Phys.* **59**, 341
-/// (1981); Applequist; MetalWalls JOSS **5**, 2373 (2020) bulk PIM form.
-/// Units: e, Å, eV, eV/Å.
+/// Refs: Thole, *Chem. Phys.* **59**, 341 (1981); Applequist; Marin-Laflèche et
+/// al., JOSS **5**, 2373 (2020), bulk PIM form. Units: e, Å, eV, eV/Å.
 #pragma once
 
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/potentials/internal/pim.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Bulk PIM self-consistent induced-dipole Potential.
 ///
 /// Many-body (SCC) — inherits `Potential`, not `Pair`. O(N²) all-pairs
 /// foothold (NeighborConsumer withdrawn); production neighbor-list path
 /// deferred.
-class PimInducedDipole : public Potential {
+class PimInducedDipole : public Potential
+{
   public:
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param cutoff Real-space multipole cutoff [Å] (must be > 0).
     /// @param alpha_by_type Isotropic polarizability [Å³] per atom type index
     ///        (`kAtom_type`). Types outside the vector → α = 0 (non-polarizable).
-    /// @param thole_a Thole exponential damping factor (dimensionless; 0 = off;
-    ///        typical 0.39).
-    /// @param pol_tol Induced-dipole SCC threshold on max |\Deltaμ| [e·Å].
-    /// @param pol_max_iter Maximum SCC iterations.
-    PimInducedDipole(double cutoff, std::vector<double> alpha_by_type,
-                     double thole_a = 0.39, double pol_tol = 1e-10,
-                     int pol_max_iter = 100);
+    /// @throws std::invalid_argument for a cutoff or polarizability outside its range.
+    PimInducedDipole(double cutoff, std::vector<double> alpha_by_type);
 
-    /// Cutoff [Å] — public (no Config bag).
-    double cutoff = 0.0;
-    /// Thole a (dimensionless); 0 disables Thole damping.
-    double thole_a = 0.39;
-    /// Tang–Toennies range parameter b [Å⁻¹]; 0 disables TT damping.
-    double tt_b = 0.0;
-    /// SCC tolerance [e·Å].
-    double pol_tol = 1e-10;
-    /// SCC iteration budget.
-    int pol_max_iter = 100;
-    /// α [Å³] by type index.
-    std::vector<double> alpha_by_type;
-    /// @brief Initial SCC guess for the next `launch` (packed xyz, e·Å).
+    /// @return Cutoff [Å].
+    [[nodiscard]] double cutoff() const { return cutoff_; }
+    /// @return α [Å³] by type index.
+    [[nodiscard]] const std::vector<double>& alpha_by_type() const { return alpha_by_type_; }
+
+    /// @brief Set the short-range damping of the dipole tensor.
+    /// @param thole_a Thole exponential factor (dimensionless, > 0); `std::nullopt` for none.
+    /// @param tt_b Tang–Toennies range parameter [Å⁻¹] (> 0); `std::nullopt` for none.
+    /// @throws std::invalid_argument if a given value is not finite and positive.
+    void set_damping(std::optional<double> thole_a, std::optional<double> tt_b = {})
+    {
+        potentials::internal::check_pim_damping(thole_a, tt_b);
+        thole_a_ = thole_a;
+        tt_b_ = tt_b;
+    }
+    /// @return Thole factor, 0.39 unless set.
+    [[nodiscard]] std::optional<double> thole_a() const { return thole_a_; }
+    /// @return Tang–Toennies range parameter [Å⁻¹], none unless set.
+    [[nodiscard]] std::optional<double> tt_b() const { return tt_b_; }
+
+    /// @brief Set the threshold of the induced-dipole iteration.
+    /// @param tol Largest accepted change of a dipole component [e·Å], > 0.
+    /// @throws std::invalid_argument if `tol` is not finite and positive.
+    void set_convergence(double tol) { tol_ = potentials::internal::checked_pim_tol(tol); }
+    /// @return Convergence threshold [e·Å].
+    [[nodiscard]] double tol() const { return tol_; }
+
+    /// @brief Set the iteration cap.
+    /// @param max_iter At least 1.
+    /// @throws std::invalid_argument if `max_iter < 1`.
+    void set_max_iter(int max_iter) { max_iter_ = potentials::internal::checked_pim_max_iter(max_iter); }
+    /// @return Iteration cap.
+    [[nodiscard]] int max_iter() const { return max_iter_; }
+
+    /// @brief Give the initial dipoles of the next `launch`, which uses them once.
     ///
-    /// Empty (default) ⇒ cold start from μ = 0. When its size equals
-    /// 3·nlocal it seeds the SCC; any other size is ignored. Consumed and
-    /// cleared by the next `launch` — set it again per step (the
-    /// extended-Lagrangian owner `PimXlDipole` does exactly that).
-    std::vector<double> mu_guess;
+    /// Without them, or when their count is not that of the local atoms, the iteration
+    /// starts from μ = 0. `PimXlDipole` sets them on every step.
+    /// @param dipoles Packed xyz [e·Å], 3·nlocal values in row order.
+    void set_initial_dipoles(std::vector<double> dipoles) { guess_ = std::move(dipoles); }
 
-    std::string name() const override { return "pim_induced_dipole"; }
+    [[nodiscard]] std::string name() const override { return "pim_induced_dipole"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Polarization energy of the last launch [eV] (≤ 0 for α ≥ 0).
-    double last_pol_energy() const { return e_pol_; }
+    [[nodiscard]] double last_pol_energy() const { return e_pol_; }
     /// @brief SCC iterations used on the last launch.
-    int last_pol_iters() const { return last_pol_iters_; }
+    [[nodiscard]] int last_pol_iters() const { return last_pol_iters_; }
     /// @brief Whether induced-dipole SCC converged on the last launch.
-    bool last_pol_converged() const { return last_pol_converged_; }
+    [[nodiscard]] bool last_pol_converged() const { return last_pol_converged_; }
     /// @brief Induced dipoles of the last launch (packed xyz, e·Å).
-    const std::vector<double>& last_mu() const { return last_mu_; }
+    [[nodiscard]] const std::vector<double>& last_mu() const { return last_mu_; }
 
   private:
-    double alpha_of(int type) const;
-
+    double cutoff_;
+    std::vector<double> alpha_by_type_;
+    std::optional<double> thole_a_ = 0.39;
+    std::optional<double> tt_b_;
+    double tol_ = 1e-10;
+    int max_iter_ = 100;
+    std::vector<double> guess_;
     double e_pol_ = 0;
     int last_pol_iters_ = 0;
     bool last_pol_converged_ = false;
-    std::vector<double> last_mu_;
+    std::vector<double> alpha_, inv_root_, e_perm_, next_mu_, last_mu_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

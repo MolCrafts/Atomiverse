@@ -63,7 +63,7 @@ a quadratic cost is not a general guarantee. Re-evaluation still has a cost.
 ### Practice
 
 No extra API: the default HF path uses shell-block Schwarz + Rys quadrature
-(`ShellBlockPairList`). Keep `ri = RI::None` (default).
+(`ShellBlockPairList`). Keep density fitting off (default).
 
 ### Results
 
@@ -120,10 +120,9 @@ universal JKFIT** for both `RI::J` and `RI::JK` (exchange needs JKFIT quality).
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2TZVP};
-rhf.ri = cpu::scf::RI::JK; // None | J | JK
-rhf.aux_basis = cpu::scf::AuxBasis::Def2JKFIT;
-rhf.tol = 1e-12;
-rhf.run(frame);
+rhf.set_density_fitting(cpu::scf::RI::JK); // None | J | JK
+rhf.set_convergence(1e-12);
+rhf.calc_energy(frame);
 ```
 
 Unsupported combinations (e.g. analytic forces with RI) throw.
@@ -224,10 +223,8 @@ PySCF has no molecular FMM; CFMM is validated against this engine’s Direct
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.coulomb = cpu::scf::Coulomb::CFMM;
-rhf.cfmm_order = 10;
-rhf.cfmm_threshold = 1e-9;
-rhf.run(frame);
+rhf.set_coulomb(cpu::scf::Coulomb::CFMM, 10, 1e-9);
+rhf.calc_energy(frame);
 // CFMM + ri = RI::J/JK → throws
 ```
 

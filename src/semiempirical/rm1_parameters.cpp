@@ -1,25 +1,24 @@
 /// @file src/semiempirical/rm1_parameters.cpp
 /// @brief RM1 parameter table.
 ///
-/// Electronic parameters from Rocha et al., J. Comput. Chem. 27, 1101 (2006),
-/// as distributed in MOPAC v23.1.2 `src/models/parameters_for_RM1_C.F90`
-/// (Apache-2.0).
+/// Electronic parameters from Rocha et al., J. Comput. Chem. 27, 1101 (2006).
 ///
 /// The derived columns (`dd`, `qq`, `am`, `ad`, `aq`, `eisol`) are **not**
-/// published parameters: MOPAC computes them in `src/models/calpar.F90` from
-/// the active parameter set, at `ev = 27.211386245988` (2018 CODATA,
-/// `conref_C.F90` `fpcref(1,4)`). Because RM1 rewrites the two-electron
+/// published parameters: they are computed from the active parameter set, at
+/// `ev = 27.211386245988` (2018 CODATA). Because RM1 rewrites the two-electron
 /// parameters (gss/gsp/gpp/gp2/hsp) as well as uss/upp, none of them can be
 /// obtained by perturbing the AM1 value — each is recomputed here from this
-/// table's own row. `tests/cpu/semiempirical/test_nddo_calpar_derived.cpp`
-/// re-derives all six for every AM1 and RM1 row and fails if they drift.
+/// table's own row. `tests/semiempirical/test_rm1_parameters.cpp`
+/// re-derives all six for every RM1 row and fails if they drift.
 #include "atomiverse/semiempirical/rm1_parameters.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include <stdexcept>
 #include <string>
-namespace ATV {
-namespace semiempirical {
-namespace {
+
+namespace ATV::semiempirical
+{
+namespace
+{
 constexpr AM1Parameter kRM1Parameters[] = {
     // H (1)
     {1,
@@ -270,20 +269,14 @@ constexpr AM1Parameter kRM1Parameters[] = {
 };
 } // namespace
 
-const AM1Parameter* rm1_parameter(int z) noexcept {
-    for (const auto& p : kRM1Parameters) {
+const AM1Parameter* rm1_parameter(int z) noexcept
+{
+    for (const auto& p : kRM1Parameters)
+    {
         if (p.atomic_number == z)
             return &p;
     }
     return nullptr;
 }
 
-bool rm1_has_parameter(int z) noexcept { return rm1_parameter(z) != nullptr; }
-
-double rm1_atomic_heat_kcal_mol(int z) {
-    // Experimental atomic heats are method-independent tables.
-    return am1_atomic_heat_kcal_mol(z);
-}
-
-} // namespace semiempirical
-} // namespace ATV
+} // namespace ATV::semiempirical

@@ -11,15 +11,15 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief True multi-rank spatial decomposition (not "MPI linked, 1 rank").
 /// @param rt Launch/Build `Context` (field name is historically `runtime`).
-inline bool multi_rank_dd(const cpu::Context& rt) noexcept {
+inline bool multi_rank_dd(const cpu::Context& rt) noexcept
+{
 #ifdef ATV_HAS_MPI
-    return rt.md.dd != nullptr && rt.mpi_size > 1
-           && rt.md.dd->cart_comm != MPI_COMM_NULL;
+    return rt.md.dd != nullptr && rt.mpi_size > 1 && rt.md.dd->cart_comm != MPI_COMM_NULL;
 #else
     (void)rt;
     return false;
@@ -28,21 +28,14 @@ inline bool multi_rank_dd(const cpu::Context& rt) noexcept {
 
 /// @brief Owned-atom count at `launch()` time.
 /// @return `frame.nlocal()` for every execution topology.
-inline int owned_count(const cpu::LaunchContext& ctx) {
-    return ctx.frame.nlocal();
-}
+inline int owned_count(const cpu::LaunchContext& ctx) { return ctx.frame.nlocal(); }
 
 /// @brief Owned-atom count at `build()` time.
-inline int owned_count(const cpu::BuildContext& ctx) {
-    return ctx.frame.nlocal();
-}
+inline int owned_count(const cpu::BuildContext& ctx) { return ctx.frame.nlocal(); }
 
 /// @brief Force-loop extent: owned + ghosts, including serial periodic images.
 /// Pair / real-space Coulomb iterate this range; integrators use
 /// `owned_count` only.
-inline int force_count(const cpu::LaunchContext& ctx) {
-    return ctx.frame.n_total();
-}
+inline int force_count(const cpu::LaunchContext& ctx) { return ctx.frame.n_total(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

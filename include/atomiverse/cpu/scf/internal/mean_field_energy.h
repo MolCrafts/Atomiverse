@@ -5,24 +5,12 @@
 /// **Internal SCF helper.** Does NOT inherit `cpu::Component`.
 ///
 /// This is the energy expression `DensityStage` evaluates once per SCF
-/// iteration, lifted out verbatim because Car–Parrinello needs the same
-/// functional at a density that no SCF iteration produced (the propagated
-/// orbitals of `electronic::Cpmd`). The two callers are the reason it exists:
-/// a single-use block would have stayed inline in the stage.
+/// iteration. Car–Parrinello evaluates the same functional at the
+/// density of the propagated orbitals of `electronic::Cpmd`.
 ///
-/// **The two density pairs are not redundant.** Inside the SCF loop the
-/// iteration's Fock matrices were built from the *previous* density while the
-/// diagonalization has already produced a *new* one, and the two branches read
-/// different ones:
-///   - HF: \(E = \tfrac12\mathrm{Tr}[P_{\mathrm{fock}}(H_{\mathrm{core}}+F)]\)
-///     — the half-trace identity is only valid on the density that produced
-///     \(F\);
-///   - KS: \(E = \mathrm{Tr}[H_{\mathrm{core}}P_{\mathrm{out}}]
-///     + \tfrac12\mathrm{Tr}[J P_{\mathrm{out}}] + \dots\) — the shipped
-///     convention, which pairs the output density with the previous
-///     iteration's \(J\) / \(E_{xc}\) (the two coincide at convergence).
-/// A fixed-density evaluation (CPMD) passes the SAME pair twice, which is what
-/// makes the expression the ordinary textbook energy at that density.
+/// Use the density that produced the Fock, Coulomb and XC terms. Mixing
+/// the next density into the one-electron and Coulomb traces introduces
+/// a first-order energy error near a stationary KS solution.
 ///
 /// References: Szabo & Ostlund, *Modern Quantum Chemistry*, eq. (3.184)
 /// (RHF/UHF half-trace energy); Parr & Yang, *DFT of Atoms and Molecules*,
@@ -31,13 +19,12 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief The decomposed mean-field energy at one density.
-struct MeanFieldEnergy {
+struct MeanFieldEnergy
+{
     double total = 0;        ///< Total energy \(E\) [Hartree].
     double one_electron = 0; ///< \(\mathrm{Tr}[H_{\mathrm{core}}P]\) [Hartree].
     /// @brief Coulomb energy \(\tfrac12\mathrm{Tr}[J P]\) [Hartree]. Exactly 0
@@ -57,15 +44,12 @@ struct MeanFieldEnergy {
 /// @param is_hf       true → Hartree–Fock; false → Kohn–Sham.
 /// @param Hcore       Core Hamiltonian [Hartree], n × n (environment already
 ///                    folded in by the caller).
-/// @param F_alpha     α Fock matrix [Hartree], built from `P_alpha_fock`.
+/// @param F_alpha     α Fock matrix [Hartree], built from `P_alpha`.
 /// @param F_beta      β Fock matrix [Hartree] (unrestricted HF only).
 /// @param J           Coulomb matrix of the total density [Hartree] (KS only).
-/// @param P_alpha_fock α density the Fock matrices were built from
+/// @param P_alpha     α density the Fock matrices were built from
 ///                    (dimensionless; factor-2 total when `restricted`).
-/// @param P_beta_fock β density the Fock matrices were built from.
-/// @param P_alpha_out α density this evaluation reports on (KS branches);
-///                    equal to `P_alpha_fock` at a fixed density.
-/// @param P_beta_out  β density this evaluation reports on (KS branches).
+/// @param P_beta      β density the Fock matrices were built from.
 /// @param e_xc_grid   Grid-integrated \(E_{xc}\) [Hartree] (KS only).
 /// @param e_exact_exchange Hybrid admixture \(\alpha_{\mathrm{HF}}E_K\)
 ///                    [Hartree] (KS global hybrids only).
@@ -74,15 +58,10 @@ struct MeanFieldEnergy {
 /// @param e_pcm_fock_half \(\tfrac12\mathrm{Tr}[V_{\mathrm{pcm}}P]\) [Hartree],
 ///                    peeled out of the HF half-trace so ΔG_el replaces it.
 /// @return Total / one-electron / Coulomb energies [Hartree].
-MeanFieldEnergy mean_field_energy_at_density(
-    bool restricted, bool is_hf, const RealMatrix& Hcore,
-    const RealMatrix& F_alpha, const RealMatrix& F_beta, const RealMatrix& J,
-    const RealMatrix& P_alpha_fock, const RealMatrix& P_beta_fock,
-    const RealMatrix& P_alpha_out, const RealMatrix& P_beta_out,
-    double e_xc_grid, double e_exact_exchange, double v_nuc, double e_solvent,
-    double e_pcm_fock_half);
+MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const RealMatrix& Hcore,
+                                             const RealMatrix& F_alpha, const RealMatrix& F_beta, const RealMatrix& J,
+                                             const RealMatrix& P_alpha, const RealMatrix& P_beta, double e_xc_grid,
+                                             double e_exact_exchange, double v_nuc, double e_solvent,
+                                             double e_pcm_fock_half);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

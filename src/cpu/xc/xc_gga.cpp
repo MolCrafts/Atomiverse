@@ -16,52 +16,50 @@
 ///     785 (1988); B. Miehlich, A. Savin, H. Stoll, H. Preuss,
 ///     Chem. Phys. Lett. 157, 200 (1989).
 ///
-/// libxc cross-reference: `XC_GGA_X_B88` (id 106), `XC_GGA_C_LYP`
-/// (id 131). LYP follows the Miehlich form and its analytic derivatives,
-/// with direct spin fractions that avoid cancellation near full polarization.
-/// The external parity oracle is libxc 7.0.0; libxc 7.1.2 loses precision in
-/// this regime (see tests/cpu/scf/oracle/README.md). B88 uses the
-/// analytic derivatives of the Becke enhancement factor.
+/// LYP follows the Miehlich form and its analytic derivatives, with direct spin
+/// fractions that avoid cancellation near full polarization. The reference
+/// values are in tests/cpu/xc/oracle/README.md. B88 uses the analytic
+/// derivatives of the Becke enhancement factor.
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/ityh_attenuation.h"
+#include "atomiverse/electronic/vwn5_endpoint.h"
 
-#include <array>
+#include <algorithm>
 #include <cmath>
 
-namespace ATV {
-namespace cpu {
-namespace xc {
+namespace ATV::cpu::xc
+{
 
 // ── Constants ────────────────────────────────────────────────────────────
 
-static constexpr double kRhoMin = 1e-12; // total density cutoff
+static constexpr double kRhoMin = electronic::internal::kSpinDensityFloor;
+using electronic::internal::kSpinSigmaFloor;
 
-// Dirac exchange constant in libxc's convention:
+// Dirac exchange constant for one spin channel:
 //   X_FACTOR_C = (3/8) (3/pi)^{1/3} 4^{2/3}
 // This equals 2^{1/3} * (3/4)(3/pi)^{1/3}, i.e. the spin-scaled Slater
-// constant used by slater_exchange / pbe_exchange_spin.
-static const double kXFactorC =
-    (3.0 / 8.0) * std::cbrt(3.0 / units::pi) * std::cbrt(16.0);
+// constant used by slater_exchange / gga_exchange_spin.
+static const double kXFactorC = (3.0 / 8.0) * std::cbrt(3.0 / units::pi) * std::cbrt(16.0);
 
-// libxc threshold below which a spin channel is treated as empty.
+// Threshold below which a spin channel is treated as empty.
 static constexpr double kZetaThreshold = 2.2204460492503131e-16; // DBL_EPSILON
 
 // ── B88 exchange ─────────────────────────────────────────────────────────
 
-// Becke-1988 parameters (libxc gga_x_b88 defaults).
+// Becke-1988 parameters.
 static constexpr double kB88_beta = 0.0042;
 static constexpr double kB88_gamma = 6.0;
 
-/// @brief Becke-1988 GGA exchange for one spin channel (libxc
-///        XC_GGA_X_B88, id 106).
+/// @brief Becke-1988 GGA exchange for one spin channel.
 ///
 /// Energy density per volume:
 ///   ex_s = -X_FACTOR_C * rho_s^{4/3} * F(x),
 /// reduced gradient x = |grad rho_s| / rho_s^{4/3}, Becke enhancement
 ///   F(x) = 1 + (beta/X_FACTOR_C) x^2 / (1 + gamma*beta*x*asinh(x)),
-/// with beta = 0.0042, gamma = 6. An empty spin channel returns exactly
-/// zero on all three channels, matching libxc's dens_threshold guard.
+/// with beta = 0.0042, gamma = 6. An empty spin channel returns exactly zero on
+/// all three channels.
 ///
 /// @param rho_s    Spin density for this channel [electrons/Bohr^3].
 /// @param sigma_ss |grad rho_sigma|^2 for this channel [e^2/Bohr^8].
@@ -69,12 +67,12 @@ static constexpr double kB88_gamma = 6.0;
 ///                       spin channel [Hartree/Bohr^3].
 /// @param[out] vrho_s    d(ex_s)/drho_s, exchange potential [Hartree].
 /// @param[out] vsigma_ss d(ex_s)/dsigma_ss [Hartree*Bohr^5].
-void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
-                       double& vrho_s, double& vsigma_ss, double beta,
-                       double gamma) {
-    // Empty spin channel: exact zero on every channel, matching libxc's
-    // dens_threshold early-return for B88 exchange.
-    if (rho_s < kRhoMin * 0.5) {
+void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s, double& vrho_s, double& vsigma_ss, double beta,
+                       double gamma)
+{
+    // Empty spin channel: exact zero on every channel.
+    if (rho_s <= kRhoMin)
+    {
         ex_s = 0.0;
         vrho_s = 0.0;
         vsigma_ss = 0.0;
@@ -85,9 +83,9 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
     const double k = beta / C; // = beta / X_FACTOR_C
 
     // Reduced gradient x = |grad rho_s| / rho_s^{4/3}.
-    const double r43 = std::pow(rho_s, 4.0 / 3.0);
     const double r13 = std::cbrt(rho_s);
-    const double g = std::sqrt(sigma_ss > 0.0 ? sigma_ss : 0.0);
+    const double r43 = rho_s * r13;
+    const double g = std::sqrt(std::max(sigma_ss, kSpinSigmaFloor));
     const double x = g / r43;
 
     // Becke enhancement factor F(x) = 1 + k x^2 / D,
@@ -118,45 +116,33 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
     (void)kB88_gamma;
 }
 
-namespace {
+namespace
+{
 
-// Short-range attenuation from Iikura/Tawada, as in libxc 7.0.0
-// maple/{gga_exc/gga_x_ityh,attenuation}.mpl. Evaluate the large-a series
-// through a^-16 (the upstream cutoff/order) to avoid subtracting O(a^4)
-// terms. g = A + a*A'/2 is evaluated separately: its leading a^-2 term
-// cancels exactly, so reconstructing it from A and a*A' loses precision.
-void short_range_attenuation(double a, double& attenuation,
-                             double& a_derivative, double& g) {
-    if (a == 0.0) {
+// Short-range attenuation after Iikura et al. and Tawada et al.
+void short_range_attenuation(double a, double& attenuation, double& a_derivative, double& g)
+{
+    if (a == 0.0)
+    {
         attenuation = g = 1.0;
         a_derivative = 0.0;
-    } else if (a >= 1.35) {
-        constexpr std::array<double, 8> c = {
-            1.0 / 36.0,          -1.0 / 960.0,          1.0 / 26880.0,
-            -1.0 / 829440.0,     1.0 / 28385280.0,      -1.0 / 1073479680.0,
-            1.0 / 44590694400.0, -1.0 / 2021444812800.0};
-        const double q = 1.0 / (a * a);
-        double p = c.back(), dp = 0.0;
-        for (int i = static_cast<int>(c.size()) - 2; i >= 0; --i) {
-            dp = p + q * dp;
-            p = c[static_cast<std::size_t>(i)] + q * p;
-        }
-        attenuation = q * p;
-        a_derivative = -2.0 * q * (p + q * dp);
-        g = -q * q * dp;
-    } else {
+    }
+    else if (a >= electronic::internal::kItyhSeriesStart)
+    {
+        const auto series = electronic::internal::ityh_series(a);
+        attenuation = series.value;
+        a_derivative = series.scaled_derivative;
+        g = series.g;
+    }
+    else
+    {
         const long double x = a;
         const long double x2 = x * x;
         const long double em1 = std::expm1(-1.0L / (4.0L * x2));
-        const long double erf_term =
-            std::sqrt(static_cast<long double>(units::pi)) * std::erf(0.5L / x);
-        const long double value =
-            1.0L
-            - (8.0L / 3.0L) * x
-                  * (erf_term + 2.0L * x * ((1.0L - 2.0L * x2) * em1 - 0.5L));
+        const long double erf_term = std::sqrt(static_cast<long double>(units::pi)) * std::erf(0.5L / x);
+        const long double value = 1.0L - (8.0L / 3.0L) * x * (erf_term + 2.0L * x * ((1.0L - 2.0L * x2) * em1 - 0.5L));
         const long double derivative =
-            -(8.0L / 3.0L) * x * erf_term
-            + (16.0L / 3.0L) * x2 * (2.0L - em1 + 8.0L * x2 * em1);
+            -(8.0L / 3.0L) * x * erf_term + (16.0L / 3.0L) * x2 * (2.0L - em1 + 8.0L * x2 * em1);
         attenuation = static_cast<double>(value);
         a_derivative = static_cast<double>(derivative);
         g = static_cast<double>(value + 0.5L * derivative);
@@ -165,21 +151,37 @@ void short_range_attenuation(double a, double& attenuation,
 
 } // namespace
 
-void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu,
-                                   double& ex_s, double& vrho_s,
-                                   double& vsigma_ss) {
-    double ex, vrho, vsigma;
+void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu, double& ex_s, double& vrho_s,
+                                   double& vsigma_ss)
+{
+    double ex = 0;
+    double vrho = 0;
+    double vsigma = 0;
     b88_exchange_spin(rho_s, sigma_ss, ex, vrho, vsigma);
-    if (ex == 0.0) {
+    attenuate_b88_spin(rho_s, mu, ex, vrho, vsigma, ex_s, vrho_s, vsigma_ss);
+}
+
+double b88_energy_density(double a, double b, double exchange)
+{
+    // exc is per electron of the internally floored density. Only energy is
+    // converted back to the physical density, never vxc.
+    if (a >= kRhoMin && b >= kRhoMin)
+        return exchange;
+    return exchange * ((a + b) / (std::max(a, kRhoMin) + std::max(b, kRhoMin)));
+}
+
+void attenuate_b88_spin(double rho_s, double mu, double ex, double vrho, double vsigma, double& ex_s, double& vrho_s,
+                        double& vsigma_ss)
+{
+    if (ex == 0.0)
+    {
         ex_s = vrho_s = vsigma_ss = 0.0;
         return;
     }
-    const double r13 = std::cbrt(rho_s);
-    const double enhancement = -ex / (kXFactorC * rho_s * r13);
-    const double a =
-        mu * std::sqrt(2.0 * kXFactorC * enhancement / (9.0 * units::pi))
-        / (2.0 * r13);
-    double attenuation, a_derivative, g;
+    const double a = mu * std::sqrt(-ex / (18.0 * units::pi)) / rho_s;
+    double attenuation = 0;
+    double a_derivative = 0;
+    double g = 0;
     short_range_attenuation(a, attenuation, a_derivative, g);
     ex_s = ex * attenuation;
     // ln(a) = ln(-ex)/2 - ln(rho); all derivatives are analytic.
@@ -189,27 +191,26 @@ void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu,
 
 // ── LYP correlation ──────────────────────────────────────────────────────
 
-// Lee-Yang-Parr empirical parameters (libxc gga_c_lyp defaults).
+// Lee-Yang-Parr empirical parameters.
 static constexpr double kLYP_a = 0.04918;
 static constexpr double kLYP_b = 0.132;
 static constexpr double kLYP_c = 0.2533;
 static constexpr double kLYP_d = 0.349;
 
-namespace {
+namespace
+{
 
-// libxc maple2c my_piecewise3(cond, a, b) -> cond ? a : b
+// piecewise(cond, a, b) -> cond ? a : b
 inline double pw3(bool cond, double a, double b) { return cond ? a : b; }
 
 } // namespace
 
-/// @brief Lee-Yang-Parr GGA correlation (libxc XC_GGA_C_LYP, id 131),
-///        spin-polarized.
+/// @brief Lee-Yang-Parr GGA correlation, spin-polarized.
 ///
-/// Miehlich-Savin-Stoll-Preuss closed form, with empirical constants
-/// a = 0.04918, b = 0.132, c = 0.2533, d = 0.349. Intermediate names
-/// follow libxc's Maple kernel. Spin fractions and their derivatives are
-/// evaluated directly from rho_alpha/rho_beta, avoiding subtraction of
-/// nearly equal terms such as 1-zeta and 1-zeta^2.
+/// Miehlich-Savin-Stoll-Preuss closed form, with empirical constants a =
+/// 0.04918, b = 0.132, c = 0.2533, d = 0.349. Spin fractions and their
+/// derivatives are evaluated directly from rho_alpha/rho_beta, avoiding
+/// subtraction of nearly equal terms such as 1-zeta and 1-zeta^2.
 ///
 /// @param rho_a    Alpha spin density [electrons/Bohr^3].
 /// @param rho_b    Beta spin density [electrons/Bohr^3].
@@ -222,26 +223,27 @@ inline double pw3(bool cond, double a, double b) { return cond ? a : b; }
 /// @param[out] vsigma_aa dfc/dsigma_aa [Hartree*Bohr^5].
 /// @param[out] vsigma_ab dfc/dsigma_ab [Hartree*Bohr^5].
 /// @param[out] vsigma_bb dfc/dsigma_bb [Hartree*Bohr^5].
-void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
-                     double sigma_ab, double sigma_bb, double& fc, double& vc_a,
-                     double& vc_b, double& vsigma_aa, double& vsigma_ab,
-                     double& vsigma_bb) {
-    // Analytic form of libxc's maple2c gga_c_lyp `func_vxc_pol` kernel.
-    // Original intermediate names are retained for auditing, with stable
-    // density-ratio identities for the spin prefactors. `tzk0` is the
-    // energy density per electron; `tvrho{0,1}` / `tvsigma{0,1,2}` are
-    // d(rho*exc)/d{rho,sigma} in libxc's convention.
+void lyp_correlation(double rho_a, double rho_b, double sigma_aa, double sigma_ab, double sigma_bb, double& fc,
+                     double& vc_a, double& vc_b, double& vsigma_aa, double& vsigma_ab, double& vsigma_bb)
+{
+    // Energy and first derivatives in one pass, with stable density-ratio
+    // identities for the spin prefactors. `tzk0` is the energy density per
+    // electron; `tvrho{0,1}` / `tvsigma{0,1,2}` are d(rho*exc)/d{rho,sigma}.
     const double physical_rho = rho_a + rho_b;
-    const double a = kLYP_a, b = kLYP_b, c = kLYP_c, d = kLYP_d;
+    const double a = kLYP_a;
+    const double b = kLYP_b;
+    const double c = kLYP_c;
+    const double d = kLYP_d;
     const double zeta_threshold = kZetaThreshold;
 
-    // Density cutoff: below it, libxc's work_gga returns zero.
+    // Density cutoff: below it, the result is zero.
     double rho0 = rho_a > 0.0 ? rho_a : 0.0;
     double rho1 = rho_b > 0.0 ? rho_b : 0.0;
     double sigma0 = sigma_aa;
     double sigma1 = sigma_ab;
     double sigma2 = sigma_bb;
-    if (rho0 + rho1 < kRhoMin) {
+    if (rho0 + rho1 < kRhoMin)
+    {
         fc = 0.0;
         vc_a = 0.0;
         vc_b = 0.0;
@@ -250,22 +252,14 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
         vsigma_bb = 0.0;
         return;
     }
-    // Empty spin channel: the maple2c intermediates contain 1/rho_s^{8/3}
-    // factors (t70/t77). With rho_s = 0 and sigma_ss = 0 that is 0·∞ → NaN
-    // and poisons UKS (n_β=0). Floor the empty channel dens_threshold-style
-    // and zero its sigma (libxc dens_threshold guard). Occupied-channel
-    // numbers at finite density are unchanged (floor ≪ dens_threshold).
-    constexpr double kSpinFloor = 1e-14;
-    if (rho0 < kSpinFloor) {
-        rho0 = kSpinFloor;
-        sigma0 = 0.0;
-        sigma1 = 0.0;
-    }
-    if (rho1 < kSpinFloor) {
-        rho1 = kSpinFloor;
-        sigma2 = 0.0;
-        sigma1 = 0.0;
-    }
+    // Only the internal densities are floored. The caller's total density
+    // normalizes exc, and the gradient invariants remain independent inputs.
+    rho0 = std::max(rho0, kRhoMin);
+    rho1 = std::max(rho1, kRhoMin);
+    sigma0 = std::max(sigma0, kSpinSigmaFloor);
+    sigma2 = std::max(sigma2, kSpinSigmaFloor);
+    const double limit = 0.5 * (sigma0 + sigma2);
+    sigma1 = std::clamp(sigma1, -limit, limit);
 
     auto POW_1_3 = [](double v) { return std::cbrt(v); };
     const double M_CBRT3 = 1.442249570307408382321638310780109588392;
@@ -347,12 +341,8 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
     const double t106 = pw3(t52, t42, t53);
     const double t107 = t106 * sigma0;
     const double t108 = t70 * t50;
-    const double t114 = -t22 * t30 - 3.0 / 20.0 * t37 * t7 * t58
-                        + t63 * t81 / 32.0 + t63 * t96 / 576.0
-                        - t62
-                              * (2.0 / 3.0 * t72 + 2.0 / 3.0 * t79
-                                 - t102 * t103 / 4.0 - t107 * t108 / 4.0)
-                              / 8.0;
+    const double t114 = -t22 * t30 - 3.0 / 20.0 * t37 * t7 * t58 + t63 * t81 / 32.0 + t63 * t96 / 576.0 -
+                        t62 * (2.0 / 3.0 * t72 + 2.0 / 3.0 * t79 - t102 * t103 / 4.0 - t107 * t108 / 4.0) / 8.0;
     const double tzk0 = a * (t16 * t12 * t114 - t7 * t12);
 
     // ── vrho[0] = tvrho0 ──
@@ -418,15 +408,12 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
     const double t235 = t234 * sigma0;
     const double t238 = t189 * t50;
     const double t241 = t70 * t170;
-    const double t247 =
-        t149 - t22 * t161 - 3.0 / 20.0 * t37 * t124 * t58
-        - 3.0 / 20.0 * t37 * t7 * t176 + t180 * t81 / 32.0 + t186
-        + t63 * t196 / 32.0 + t180 * t96 / 576.0 + t205 + t63 * t217 / 576.0
-        - t62
-              * (-16.0 / 9.0 * t191 + 2.0 / 3.0 * t193 + 2.0 / 3.0 * t194
-                 - t226 * t103 / 4.0 - t102 * t229 / 4.0 - t235 * t108 / 4.0
-                 + 2.0 / 3.0 * t107 * t238 - t107 * t241 / 4.0)
-              / 8.0;
+    const double t247 = t149 - t22 * t161 - 3.0 / 20.0 * t37 * t124 * t58 - 3.0 / 20.0 * t37 * t7 * t176 +
+                        t180 * t81 / 32.0 + t186 + t63 * t196 / 32.0 + t180 * t96 / 576.0 + t205 + t63 * t217 / 576.0 -
+                        t62 *
+                            (-16.0 / 9.0 * t191 + 2.0 / 3.0 * t193 + 2.0 / 3.0 * t194 - t226 * t103 / 4.0 -
+                             t102 * t229 / 4.0 - t235 * t108 / 4.0 + 2.0 / 3.0 * t107 * t238 - t107 * t241 / 4.0) /
+                            8.0;
     const double t250 = t16 * t12 * t247 - t124 * t12 - t133 + t139 + t144;
     const double tvrho0 = t118 * t250 + tzk0;
 
@@ -459,15 +446,12 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
     const double t322 = pw3(t52, 0.0, 2.0 * t51 * t266);
     const double t323 = t322 * sigma0;
     const double t326 = t70 * t265;
-    const double t332 =
-        t149 - t22 * t257 - 3.0 / 20.0 * t37 * t253 * t58
-        - 3.0 / 20.0 * t37 * t7 * t270 + t274 * t81 / 32.0 + t186
-        + t63 * t286 / 32.0 + t274 * t96 / 576.0 + t205 + t63 * t302 / 576.0
-        - t62
-              * (2.0 / 3.0 * t277 - 16.0 / 9.0 * t282 + 2.0 / 3.0 * t284
-                 - t311 * t103 / 4.0 + 2.0 / 3.0 * t102 * t314
-                 - t102 * t317 / 4.0 - t323 * t108 / 4.0 - t107 * t326 / 4.0)
-              / 8.0;
+    const double t332 = t149 - t22 * t257 - 3.0 / 20.0 * t37 * t253 * t58 - 3.0 / 20.0 * t37 * t7 * t270 +
+                        t274 * t81 / 32.0 + t186 + t63 * t286 / 32.0 + t274 * t96 / 576.0 + t205 + t63 * t302 / 576.0 -
+                        t62 *
+                            (2.0 / 3.0 * t277 - 16.0 / 9.0 * t282 + 2.0 / 3.0 * t284 - t311 * t103 / 4.0 +
+                             2.0 / 3.0 * t102 * t314 - t102 * t317 / 4.0 - t323 * t108 / 4.0 - t107 * t326 / 4.0) /
+                            8.0;
     const double t335 = t16 * t12 * t332 - t253 * t12 - t133 + t139 + t144;
     const double tvrho1 = t118 * t335 + tzk0;
 
@@ -479,8 +463,8 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
     const double t343 = t84 * t70;
     const double t344 = t343 * t89;
     const double t348 = t106 * t70;
-    const double t354 = -t338 + t63 * t340 / 32.0 + t63 * t344 / 576.0
-                        - t62 * (2.0 / 3.0 * t108 - t348 * t50 / 4.0) / 8.0;
+    const double t354 =
+        -t338 + t63 * t340 / 32.0 + t63 * t344 / 576.0 - t62 * (2.0 / 3.0 * t108 - t348 * t50 / 4.0) / 8.0;
     const double t355 = t136 * t354;
     const double tvsigma0 = t337 * t355;
 
@@ -496,8 +480,8 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
     const double t365 = t84 * t77;
     const double t366 = t365 * t93;
     const double t370 = t101 * t77;
-    const double t376 = -t338 + t63 * t362 / 32.0 + t63 * t366 / 576.0
-                        - t62 * (2.0 / 3.0 * t103 - t370 * t57 / 4.0) / 8.0;
+    const double t376 =
+        -t338 + t63 * t362 / 32.0 + t63 * t366 / 576.0 - t62 * (2.0 / 3.0 * t103 - t370 * t57 / 4.0) / 8.0;
     const double t377 = t136 * t376;
     const double tvsigma2 = t337 * t377;
 
@@ -511,6 +495,4 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
     vsigma_bb = tvsigma2;
 }
 
-} // namespace xc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::xc

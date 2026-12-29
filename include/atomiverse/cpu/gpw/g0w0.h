@@ -1,7 +1,7 @@
 /// @file cpu/gpw/g0w0.h
 /// @brief GPW spectral G0W0 quasiparticle result (public value type).
 ///
-/// User path: `GpwDft::g0w0(atoms)` after a converged `run()` — the GPW
+/// User path: `GpwDft::g0w0(atoms)` after a converged `calc_energy()` — the GPW
 /// analogue of molecular `G0W0<RHF>::run()` (`cpu/scf/g0w0.h`). Supports:
 /// - **Γ RKS** (real MOs; RI-GPW or Poisson) and **multi-k RKS**
 ///   (complex Bloch + **finite-\(q\) inter-\(k\)** dRPA; RI-GPW product);
@@ -15,8 +15,9 @@
 /// Screening is direct RPA (dRPA) on the same dielectric path as
 /// `GpwDft::direct_rpa` / UMP2 RI tensors; the correlation self-energy is
 /// the spectral (frequency-exact) sum over RPA poles. Exact-exchange
-/// diagonals use truncated (MT) Coulomb so the product is G=0-safe without
-/// a periodic-HF path.
+/// diagonals sum the occupied orbitals of all k points with the Coulomb
+/// interaction cut off at the boundary of the crystal of the mesh (MT kernel),
+/// which has no divergence at q + G = 0.
 ///
 /// Quasiparticle equation (Newton, orbit-by-orbit, per \(k\)):
 /// \f[
@@ -24,24 +25,24 @@
 ///            + \Sigma_{x,p} - v_{\mathrm{xc},p}.
 /// \f]
 ///
-/// References: Hybertsen & Louie, Phys. Rev. B **34**, 5390 (1986);
-/// Furche, J. Chem. Phys. **114**, 5982 (2001); molecular twin
-/// `G0W0<RHF>::run` / PySCF `gw.gw_exact.GWExact` form.
+/// References: Hybertsen & Louie, Phys. Rev. B **34**, 5390 (1986); Furche, J.
+/// Chem. Phys. **114**, 5982 (2001); the molecular counterpart is
+/// `G0W0<RHF>::run`.
 #pragma once
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV::cpu::gpw
+{
 
 /// @brief Diagonal spectral G0W0 quasiparticle energies of a GPW KS
 ///        reference (Γ/multi-k RKS, or Γ/multi-k UKS UGW).
-struct G0W0Result {
+struct G0W0Result
+{
     /// @brief Quasiparticle orbital energies \(\varepsilon_p^{\mathrm{QP}}\)
     ///        [Hartree], same order as the KS MO spectrum (not re-sorted).
     ///        Multi-k: spectrum at the \(k\) realising the min direct QP gap.
-    ///        UKS: **α-channel** spectrum (primary report; dual-gates RKS
+    ///        UKS: **α-channel** spectrum (primary report; that of RKS
     ///        when \(n_\alpha=n_\beta\) and \(C^\alpha\approx C^\beta\)).
     std::vector<double> qp_energy_ha;
 
@@ -93,6 +94,4 @@ struct G0W0Result {
     bool converged = false;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

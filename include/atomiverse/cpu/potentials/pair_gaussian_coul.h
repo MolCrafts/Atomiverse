@@ -1,10 +1,10 @@
 /// @file cpu/potentials/pair_gaussian_coul.h
 /// @brief Real-space Coulomb with Gaussian electrode charges (CPU).
 ///
-/// Evaluates the Reed / MetalWalls Gaussian charge energy and forces over
-/// the published pair list (min-image) with a hard cutoff. Per-type width
-/// \(\eta\) [Å⁻¹]: \(\eta>0\) ⇒ Gaussian electrode site; \(\eta\le 0\) ⇒ point
-/// charge (electrolyte). Optional Gaussian self-energy (default on).
+/// Evaluates the Gaussian charge energy of Reed et al. and forces over the
+/// published pair list (min-image) with a hard cutoff. Per-type width \(\eta\)
+/// [Å⁻¹]: \(\eta>0\) ⇒ Gaussian electrode site; \(\eta\le 0\) ⇒ point charge
+/// (electrolyte). Optional Gaussian self-energy (default on).
 ///
 /// A `NeighborConsumer` through `Pair`: the driver requires a `NeighborList`
 /// rather than letting the style drop, unannounced, onto the O(N²) sweep it
@@ -22,18 +22,19 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Gaussian / point Coulomb pair potential for electrode MD footholds.
 ///
 /// Parameters are constructor arguments — no public `*Config` bag.
-class PairGaussianCoul : public Pair {
+class PairGaussianCoul : public Pair
+{
   public:
     /// @brief Construct with a hard cutoff and per-type Gaussian widths.
     ///
     /// @param cutoff      Pair cutoff [Å]; must be > 0.
-    /// @param eta_by_type Width \(\eta\) [Å⁻¹] indexed by `kAtom_type`.
+    /// @param eta_by_type Finite width \(\eta\) [Å⁻¹] indexed by `kAtom_type`.
     ///                    Entry \(\le 0\) means point charge for that type.
     ///                    Empty vector ⇒ every atom is a point charge. A
     ///                    non-empty table must cover **every** type present in
@@ -42,8 +43,7 @@ class PairGaussianCoul : public Pair {
     /// @param include_self If true (default), add Gaussian self-energy
     ///                     \(\frac12\texttt{coulomb}\,q_i^2 G_{ii}\) for
     ///                     Gaussian types.
-    PairGaussianCoul(double cutoff, std::vector<double> eta_by_type,
-                     bool include_self = true);
+    PairGaussianCoul(double cutoff, std::vector<double> eta_by_type, bool include_self = true);
 
     /// @brief The Gaussian Coulomb kernel reads the NEIGHBOUR charge, and a
     /// neighbour is a ghost across every cut.
@@ -57,23 +57,21 @@ class PairGaussianCoul : public Pair {
         GhostField::read_stable(kAtom_charge, "PairGaussianCoul"),
         GhostField::read_stable(kAtom_type, "PairGaussianCoul"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
-        return kGhosts;
-    }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
-    std::string name() const override { return "gaussian/coul"; }
+    [[nodiscard]] std::string name() const override { return "gaussian/coul"; }
 
     // NeighborConsumer via Pair — production depth uses ctx.md.pair_list when
     // published; falls back to O(N²) if no list (small textbook cells).
 
     /// @brief Whether Gaussian self-energy is included.
-    bool include_self() const { return include_self_; }
+    [[nodiscard]] bool include_self() const { return include_self_; }
 
     /// @brief Width table (copy) [Å⁻¹].
-    const std::vector<double>& eta_by_type() const { return eta_by_type_; }
+    [[nodiscard]] const std::vector<double>& eta_by_type() const { return eta_by_type_; }
 
     /// @brief Forget the walk's cached row partition.
-    void build(const BuildContext&) override { loop_.reset(); }
+    void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -93,21 +91,22 @@ class PairGaussianCoul : public Pair {
     /// without any sign that a parameter was missing.
     /// @throws std::out_of_range if the table is non-empty and @p type is
     ///         outside it.
-    double eta_of(int type) const {
+    [[nodiscard]] double eta_of(int type) const
+    {
         if (eta_by_type_.empty())
             return 0.0;
         if (type < 0 || static_cast<std::size_t>(type) >= eta_by_type_.size())
-            throw std::out_of_range(
-                "PairGaussianCoul: atom type " + std::to_string(type)
-                + " has no Gaussian width. The table passed to the constructor "
-                  "covers types 0.."
-                + std::to_string(eta_by_type_.size() - 1)
-                + "; list every type (use eta <= 0 for a point charge), or "
-                  "pass an empty table to make every atom a point charge.");
+        {
+            throw std::out_of_range("PairGaussianCoul: atom type " + std::to_string(type) +
+                                    " has no Gaussian width. The table passed to the constructor "
+                                    "covers types 0.." +
+                                    std::to_string(eta_by_type_.size() - 1) +
+                                    "; list every type (use eta <= 0 for a point charge), or "
+                                    "pass an empty table to make every atom a point charge.");
+        }
         return eta_by_type_[static_cast<std::size_t>(type)];
     }
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

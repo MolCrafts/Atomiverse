@@ -1,18 +1,23 @@
-/// @file tests/cpu/md/test_atom_sort.cpp
-/// @brief Spatial sort reorders owned atoms by bin; tags/positions stay bound.
+/// @file tests/cpu/dynamics/test_atom_sort.cpp
+/// @brief Unit tests of cpu/dynamics/atom_sort.h: the free functions
+///        `sort_owned_atoms()` (spatial reorder of owned rows; tags,
+///        positions and ghost rows stay bound) and `notify_sorted()`
+///        (tag maps and generations after a reorder), and the cadence of
+///        `AtomSortState::due()`.
+#include <cmath>
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
 
 using namespace ATV;
 
-TEST(AtomSort, ReordersBySpatialBin) {
+TEST(AtomSort, SortOwnedAtomsReordersBySpatialBinKeepingRowData)
+{
     constexpr int n = 8;
     cpu::Frame f(n);
     // Deliberately scrambled order: far atoms interleaved.
@@ -20,7 +25,8 @@ TEST(AtomSort, ReordersBySpatialBin) {
         {9.0, 0.1, 0.1}, {0.1, 0.1, 0.1}, {9.0, 9.0, 0.1}, {0.1, 9.0, 0.1},
         {0.1, 0.1, 9.0}, {9.0, 0.1, 9.0}, {0.1, 9.0, 9.0}, {9.0, 9.0, 9.0},
     };
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_x)[i] = coords[i][0];
         f.span(kAtom_y)[i] = coords[i][1];
         f.span(kAtom_z)[i] = coords[i][2];
@@ -31,9 +37,12 @@ TEST(AtomSort, ReordersBySpatialBin) {
     f.box = cpu::Box::cubic(10.0);
 
     // Snapshot tag→position
-    std::vector<double> xref(n), yref(n), zref(n);
+    std::vector<double> xref(n);
+    std::vector<double> yref(n);
+    std::vector<double> zref(n);
     std::vector<int> typeref(n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int tag = static_cast<int>(f.span(kAtom_tag)[i]);
         xref[tag - 1] = f.span(kAtom_x)[i];
         yref[tag - 1] = f.span(kAtom_y)[i];
@@ -45,7 +54,8 @@ TEST(AtomSort, ReordersBySpatialBin) {
     EXPECT_TRUE(moved);
 
     // Every tag still carries its original coordinates / type.
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int tag = static_cast<int>(f.span(kAtom_tag)[i]);
         EXPECT_NEAR(f.span(kAtom_x)[i], xref[tag - 1], 1e-15);
         EXPECT_NEAR(f.span(kAtom_y)[i], yref[tag - 1], 1e-15);
@@ -57,9 +67,11 @@ TEST(AtomSort, ReordersBySpatialBin) {
     EXPECT_FALSE(cpu::md::sort_owned_atoms(f, n, 5.0));
 }
 
-TEST(AtomSort, NotifyBumpsNeighborGeneration) {
+TEST(AtomSort, NotifySortedBumpsNeighborGenerationAndRebuildsTagMap)
+{
     cpu::Frame f(4);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_x)[i] = 0.1 * i;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 0.0;
@@ -76,16 +88,17 @@ TEST(AtomSort, NotifyBumpsNeighborGeneration) {
     EXPECT_EQ(dd.tag_to_local.size(), 4u);
 }
 
-TEST(AtomSort, TriclinicSortingKeepsPhysicalCoordinatesAndGhostRows) {
+TEST(AtomSort, SortOwnedAtomsKeepsTriclinicCoordinatesAndGhostRows)
+{
     cpu::Frame frame(4);
     Mat3 h = Mat3::diagonal(5, 6, 7);
     h(0, 1) = -3;
     h(2, 0) = 2;
     frame.box.set_cell(h);
     std::vector<Vec3> positions;
-    for (int i = 0; i < 4; ++i) {
-        positions.push_back(
-            frame.box.to_cartesian({.85 - .2 * i, .1 + .2 * i, .3}));
+    for (int i = 0; i < 4; ++i)
+    {
+        positions.push_back(frame.box.to_cartesian({.85 - .2 * i, .1 + .2 * i, .3}));
         frame.span(kAtom_x)[i] = positions.back()[0];
         frame.span(kAtom_y)[i] = positions.back()[1];
         frame.span(kAtom_z)[i] = positions.back()[2];
@@ -95,7 +108,8 @@ TEST(AtomSort, TriclinicSortingKeepsPhysicalCoordinatesAndGhostRows) {
     frame.set_nghost(1);
     frame.span(kAtom_x)[4] = 123;
     cpu::md::sort_owned_atoms(frame, 4, 1.0);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         const auto& expected = positions.at(frame.span(kAtom_tag)[i] - 1);
         EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[i], expected[0]);
         EXPECT_DOUBLE_EQ(frame.span(kAtom_y)[i], expected[1]);
@@ -109,14 +123,16 @@ TEST(AtomSort, TriclinicSortingKeepsPhysicalCoordinatesAndGhostRows) {
 /// the post-sort rows. On a single rank that index is the ONLY tag→row map the
 /// constraint solvers have (`FixRattle`, `FixSettle`), so a stale entry means
 /// they hold three unrelated atoms rigid and the molecules quietly come apart.
-TEST(AtomSort, NotifyRepublishesTheFrameTagIndex) {
+TEST(AtomSort, NotifySortedRepublishesFrameTagIndex)
+{
     constexpr int n = 8;
     cpu::Frame f(n);
     const double coords[n][3] = {
         {9.0, 0.1, 0.1}, {0.1, 0.1, 0.1}, {9.0, 9.0, 0.1}, {0.1, 9.0, 0.1},
         {0.1, 0.1, 9.0}, {9.0, 0.1, 9.0}, {0.1, 9.0, 9.0}, {9.0, 9.0, 9.0},
     };
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_x)[i] = coords[i][0];
         f.span(kAtom_y)[i] = coords[i][1];
         f.span(kAtom_z)[i] = coords[i][2];
@@ -144,14 +160,16 @@ TEST(AtomSort, NotifyRepublishesTheFrameTagIndex) {
 /// pre-sort rows: no error, no NaN, every tag silently pointing at the wrong
 /// atom. Unreachable today (`DomainRuntime::allocate` always makes a `dd`) —
 /// which is precisely why it needs a gate rather than a comment.
-TEST(AtomSort, NotifyRepublishesTheFrameTagIndexWithoutADecomposition) {
+TEST(AtomSort, NotifySortedRepublishesFrameTagIndexWithoutDecomposition)
+{
     constexpr int n = 8;
     cpu::Frame f(n);
     const double coords[n][3] = {
         {9.0, 0.1, 0.1}, {0.1, 0.1, 0.1}, {9.0, 9.0, 0.1}, {0.1, 9.0, 0.1},
         {0.1, 0.1, 9.0}, {9.0, 0.1, 9.0}, {0.1, 9.0, 9.0}, {9.0, 9.0, 9.0},
     };
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_x)[i] = coords[i][0];
         f.span(kAtom_y)[i] = coords[i][1];
         f.span(kAtom_z)[i] = coords[i][2];
@@ -172,63 +190,58 @@ TEST(AtomSort, NotifyRepublishesTheFrameTagIndexWithoutADecomposition) {
 }
 
 /// The clock is the Driver step, assigned not incremented. A Minimize
-/// line-search re-evaluation stamps the same step twice and must not walk
-/// `next_sort` — that used to happen because `forward_comm` did
-/// `++dd->atom_sort_step` on every force evaluation.
-TEST(AtomSort, LineSearchReevalDoesNotAdvanceCadence) {
+/// line-search re-evaluation stamps the same step twice and must not advance
+/// the cadence.
+TEST(AtomSortState, DueDoesNotAdvanceCadenceOnRepeatedStep)
+{
     cpu::md::AtomSortState s;
     s.configure(/*nfreq=*/2);
-    EXPECT_EQ(s.next_sort, 0);
 
-    s.step = 2;
+    s.advance_to(2);
     EXPECT_TRUE(s.due());
-    s.step = 2; // same step again — line-search trial
+    s.advance_to(2); // same step again — line-search trial
     EXPECT_TRUE(s.due());
-    EXPECT_EQ(s.next_sort, 0);
     s.mark_sorted();
-    EXPECT_EQ(s.next_sort, 4);
-    s.step = 2;
-    EXPECT_FALSE(s.due());
+    for (int trial = 0; trial < 3; ++trial)
+    {
+        s.advance_to(2);
+        EXPECT_FALSE(s.due());
+    }
+    s.advance_to(4);
+    EXPECT_TRUE(s.due());
 }
 
 /// Sort during setup, then on the requested nfreq cadence.
-TEST(AtomSort, FiresOnNfreqCadence) {
+TEST(AtomSortState, DueFiresAtSetupThenEveryNfreqSteps)
+{
     cpu::md::AtomSortState s;
     s.configure(/*nfreq=*/3);
-    s.step = 0;
+    s.advance_to(0);
     EXPECT_TRUE(s.due());
     s.mark_sorted();
-    s.step = 2;
+    s.advance_to(2);
     EXPECT_FALSE(s.due());
-    s.step = 3;
+    s.advance_to(3);
     EXPECT_TRUE(s.due());
     s.mark_sorted();
-    s.step = 5;
+    s.advance_to(5);
     EXPECT_FALSE(s.due());
-    s.step = 6;
+    s.advance_to(6);
     EXPECT_TRUE(s.due());
 }
 
-/// NeighborList publishes the existing AtomSortState; it does not flatten
-/// the cadence onto DomainDecomposition.
-TEST(AtomSort, NeighborListPublishesTheStateOnDynamicsServices) {
-    cpu::Frame f(2);
-    f.span(kAtom_x)[0] = 0.0;
-    f.span(kAtom_y)[0] = 0.0;
-    f.span(kAtom_z)[0] = 0.0;
-    f.span(kAtom_x)[1] = 1.0;
-    f.span(kAtom_y)[1] = 0.0;
-    f.span(kAtom_z)[1] = 0.0;
-    f.span(kAtom_mass)[0] = 1.0;
-    f.span(kAtom_mass)[1] = 1.0;
-    f.box = cpu::Box::cubic(10.0);
+TEST(AtomSortState, ConfigureRejectsInvalidCadenceOrBinsize)
+{
+    cpu::md::AtomSortState s;
+    EXPECT_THROW(s.configure(0), std::invalid_argument);
+    EXPECT_THROW(s.configure(1, 0.0), std::invalid_argument);
+    EXPECT_THROW(s.configure(1, std::nan("")), std::invalid_argument);
+}
 
-    cpu::Context ctx;
-    cpu::md::NeighborList<> nl(/*cutoff=*/2.0);
-    nl.set_atom_sort(/*nfreq=*/7, /*binsize=*/1.5, /*enabled=*/true);
-    nl.build({ctx, f});
-    ASSERT_NE(ctx.md.atom_sort, nullptr);
-    EXPECT_EQ(ctx.md.atom_sort->nfreq, 7);
-    EXPECT_DOUBLE_EQ(ctx.md.atom_sort->binsize, 1.5);
-    EXPECT_TRUE(ctx.md.atom_sort->enabled);
+TEST(AtomSortState, ResolvedBinsizeIsHalfTheCutoffUnlessChosen)
+{
+    cpu::md::AtomSortState s;
+    EXPECT_DOUBLE_EQ(s.resolved_binsize(8.0), 4.0);
+    s.configure(1, 1.5);
+    EXPECT_DOUBLE_EQ(s.resolved_binsize(8.0), 1.5);
 }

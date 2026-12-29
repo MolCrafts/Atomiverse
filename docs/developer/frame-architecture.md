@@ -35,7 +35,7 @@ Standard atomic state lives in the `"atoms"` Block:
 - the two identity columns (below) and topology counts use native `int`;
 - global identity uses the configurable `TagInt`;
 - images use one stride-3 `ImageInt` column (int32 per component in every
-  ID build; `core/precision.h` gives the LAMMPS `imageint` comparison);
+  ID build);
 - bonds, angles, dihedrals and special lists use per-row variable-width
   topology columns;
 - runtime columns are inserted straight into the Block, carrying their own
@@ -49,8 +49,8 @@ through `double`.
 
 ### Identity: force-field type and species are two columns
 
-An atom carries two independent identities, one column each (LAMMPS
-semantics: an atom type is independent of its element):
+An atom carries two independent identities, one column each (an
+atom type is independent of its element):
 
 | Column | Key | Meaning | Read by | molpy |
 | --- | --- | --- | --- | --- |
@@ -140,10 +140,36 @@ schema. Boundary code works from a key-sorted serializable plan and its
 fingerprint — it never stringifies a typed value and never accepts the old
 string-meta format.
 
+### Molecular SCF moments
+
+Successful CPU `scf::RKS` and `scf::UKS` mutable `calc_energy(Frame&)`,
+`calc_forces(Frame&)` and nested mounts overwrite these serializable properties
+from the final accepted density:
+
+| Key | Units | Components and origin |
+| --- | --- | --- |
+| `kScfDipole` (`scf_dipole`) | e·Å | x,y,z, origin (0,0,0) |
+| `kScfQuadrupoleRaw` (`scf_quadrupole_raw`) | e·Å² | xx,xy,xz,yx,yy,yz,zx,zy,zz, origin (0,0,0) |
+
+The charge density uses the RKS total density or the sum of UKS spin
+densities. Nuclear terms use effective ECP charges (iodine in def2-ECP: 25)
+and zero ghost charges. These are molecular nuclei/electron properties;
+external embedding charges are excluded. The quadrupole is the raw second
+charge moment, without division by two or a traceless transform. Coordinates
+are the geometry used by the accepted SCF calculation, including its molecular
+unwrapping on a nested mount.
+
+`calc_energy(const Frame&)` writes no fields. Failed/nonconverged calls leave existing
+moment values untouched and invalidate result readiness; callers must require
+successful completion and `has_result()` before consuming them. Each key is independently
+inserted or overwritten. Existing `kDipole`, `kQuadrupole` and
+`kMultipoleOrigin` retain the observer's center-of-charge origin and Debye /
+Buckingham conventions. CUDA publication has a separate qualification stage.
+
 ## 4. Box owns the cell
 
 `box` is the Frame's only cell. It owns the cell matrix together with the
-`inv_cell`, `inv_L`, `half_L` and orthogonality caches, which are refreshed in
+`inv_cell`, per-axis inverse length, face height and orthogonality caches, which are refreshed in
 the same call:
 
 ```cpp
@@ -212,8 +238,12 @@ key/value metadata, and no legacy decoder.
 
 The division of labour:
 
-- molpy flat bonds / angles / dihedrals become CPU per-row global-tag topology
-  during `from_molpy`;
+- molpy bond, angle, dihedral and improper endpoints are zero-based atom rows.
+  Import maps them to global tags. The first bond endpoint and the second
+  angle, dihedral or improper endpoint own each ordered tuple. Build the three
+  special-neighbor shells from the complete bond graph before distribution.
+  Single-GPU upload maps each ordered endpoint back to a device row once.
+  Duplicate atom tags and unresolved endpoints raise errors.
 - element identity has exactly one public owner, `molrs::Element`. Atomiverse
   declares no alias, no second enum and no implicit conversion. The ExtXYZ
   entry point consumes the `species` column that format prescribes, produces
@@ -224,6 +254,11 @@ The division of labour:
   `species` fallback;
 - write-back writes the result columns and serializable meta named in the
   current boundary contract, with an explicit range check on tag narrowing;
+- a v, f, mass, charge, image or tag column the source lacks is allocated as
+  zeros and marked `Block::unset`. A mutable `span` ends the mark, a const one
+  does not, and write-back skips an unset column: read such a column through a
+  const Frame. An MD run always writes v, f, image and tag, the state a later
+  run continues from;
 - CPU-local population, capacity, stride and the tag index are never
   serialized;
 - the Box crosses as explicit cell data, never as copied C++ object memory.

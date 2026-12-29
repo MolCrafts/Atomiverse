@@ -1,32 +1,40 @@
 /// @file tests/cpu/path/test_remd.cpp
+/// @brief Unit tests of `cpu::path::Remd` (cpu/path/remd.h): constructor
+///        and `run()` argument guards, and the exchange bookkeeping of a short
+///        run on two Lennard-Jones atoms.
 #include <gtest/gtest.h>
 
-#include <cmath>
+#include <stdexcept>
 
-#include "atomiverse/core/units.h"
-#include "atomiverse/cpu/driver/dof.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/path/internal/remd_exchange.h"
 #include "atomiverse/cpu/path/remd.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 using namespace ATV;
 
-namespace {
-void build_lj(cpu::md::MD& md, double /*T*/, void*) {
+namespace
+{
+void build_lj(cpu::md::MD& md, double /*T*/, void* /*unused*/)
+{
     md.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 8.5});
     md.set_neighbor(cpu::md::NeighborList<>{8.5, 0.3});
 }
 
 /// Argon-ish simple-cubic block, dense enough that the pair energy is real.
-cpu::Frame lj_block(int side, double spacing) {
+cpu::Frame lj_block(int side, double spacing)
+{
     const int n = side * side * side;
     cpu::Frame f(n);
     int row = 0;
     for (int i = 0; i < side; ++i)
+    {
         for (int j = 0; j < side; ++j)
-            for (int k = 0; k < side; ++k) {
+        {
+            for (int k = 0; k < side; ++k)
+            {
                 f.span(kAtom_x)[row] = (i + 0.5) * spacing;
                 f.span(kAtom_y)[row] = (j + 0.5) * spacing;
                 f.span(kAtom_z)[row] = (k + 0.5) * spacing;
@@ -35,13 +43,16 @@ cpu::Frame lj_block(int side, double spacing) {
                 f.span(kAtom_tag)[row] = row + 1;
                 ++row;
             }
+        }
+    }
     f.box = cpu::Box::cubic(side * spacing);
     f.rebuild_tag_index(0, n);
     return f;
 }
 } // namespace
 
-TEST(Remd, BuildsAndRunsExchangeRounds) {
+TEST(Remd, RunAttemptsExchangesEachRound)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -49,7 +60,8 @@ TEST(Remd, BuildsAndRunsExchangeRounds) {
     f.span(kAtom_x)[1] = 4.0;
     f.span(kAtom_y)[1] = 0;
     f.span(kAtom_z)[1] = 0;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_mass)[i] = 39.948;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_tag)[i] = i + 1;
@@ -59,55 +71,89 @@ TEST(Remd, BuildsAndRunsExchangeRounds) {
     cpu::path::Remd remd({100.0, 200.0, 300.0, 400.0}, 1.0, 5, 42);
     remd.set_program_builder(&build_lj, nullptr);
     remd.run(f, /*n_exchanges=*/4);
-    EXPECT_GT(remd.exchange_attempts(), 0);
+    EXPECT_EQ(remd.exchange_attempts(), 6);
     // Accepts may be 0 for short run; still a valid outcome.
     EXPECT_GE(remd.exchange_accepts(), 0);
     EXPECT_LE(remd.exchange_accepts(), remd.exchange_attempts());
     EXPECT_EQ(f.nlocal(), 2);
 }
 
-TEST(Remd, RejectsNonMonotoneTemperatures) {
-    EXPECT_THROW(cpu::path::Remd({300.0, 200.0}, 1.0, 1, 1),
-                 std::invalid_argument);
+TEST(Remd, ConstructorRejectsNonMonotoneTemperatures)
+{
+    EXPECT_THROW(cpu::path::Remd({300.0, 200.0}, 1.0, 1, 1), std::invalid_argument);
 }
 
-TEST(Remd, RejectsNonPositiveThermostatTau) {
+TEST(Remd, SetThermostatTauRejectsNonPositiveTimeAndLateCalls)
+{
     cpu::Frame f = lj_block(2, 4.0);
     cpu::path::Remd remd({100.0, 200.0}, 1.0, 1, 1);
     remd.set_program_builder(&build_lj, nullptr);
-    remd.thermostat_tau = -1.0;
-    EXPECT_THROW(remd.run(f, 1), std::invalid_argument);
+    EXPECT_THROW(remd.set_thermostat_tau(-1.0), std::invalid_argument);
+    EXPECT_EQ(remd.thermostat_tau(), 100.0);
+    remd.run(f, 1);
+    EXPECT_THROW(remd.set_thermostat_tau(50.0), std::logic_error);
+    EXPECT_THROW(remd.set_units("metal"), std::logic_error);
 }
 
-/// Every replica must sample the CANONICAL ensemble at its own slot
-/// temperature — that is the premise the Sugita–Okamoto exchange test rests
-/// on, and it is why `Remd` attaches a CSVR thermostat at `temperatures[i]`.
-///
-/// The discriminator: start the block **compressed** onto the Lennard-Jones
-/// repulsive wall (3.0 Å against σ = 3.4 Å). Relaxing off that wall dumps a
-/// large potential energy into the velocities. A thermostatted replica gives
-/// it away and stays at its setpoint; a constant-energy one keeps it and runs
-/// nearly three times hot. Measured: 270 K with the thermostat, 862 K without.
-TEST(Remd, ReplicasAreThermostattedAtTheirSlotTemperature) {
-    // lj units (boltz = mvv2e = 1) on eV, Å, amu: the temperature is
-    // k_B·300 K in eV and the time unit is sqrt(amu·Å²/eV) ≈ 10.18 fs, so
-    // these are the 300 K / 1 fs / 20 fs of the metal-unit version.
-    const double t0 = units::kB_ev_per_k * 300.0;
-    const double fs = 1.0 / std::sqrt(units::mass_v2_to_energy);
-    cpu::Frame f = lj_block(4, 3.0); // 64 atoms, 189 DOF, compressed
-    cpu::path::Remd remd({t0, 2.0 * t0}, /*dt=*/1.0 * fs,
-                         /*steps_per_exchange=*/1000, /*seed=*/5);
-    remd.thermostat_tau = 20.0 * fs; // 20 dt — well converged over the run
-    remd.set_program_builder(&build_lj, nullptr);
-    remd.run(f, /*n_exchanges=*/1);
+namespace exchange = cpu::path::internal;
 
-    const double ke = f.meta.get(ATV::kKinetic); // slot 0
-    const double ndof = 3.0 * f.nlocal() - 3.0;
-    const double t_meas = 2.0 * ke / (ndof * units::UnitSystem::lj().boltz);
+TEST(Remd, ExchangeProbabilityMatchesSugitaOkamotoPins)
+{
+    const double kb = units::from_style("metal").boltzmann_constant();
+    EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0.1, 0), 1, 1e-12);
+    EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0, 0), 1, 1e-12);
+    EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0, 0.03), 0.3133445760074662, 1e-12);
+    EXPECT_EQ(exchange::exchange_probability(kb, 200, 600, 0, 100), 0);
+}
 
-    // sqrt(2/Ndof) = 10% instantaneous spread at 189 DOF; 25% is a couple of
-    // those and nowhere near the factor 2.9 a constant-energy replica shows.
-    EXPECT_NEAR(t_meas, t0, 0.25 * t0)
-        << "collapsed slot 0 came back at " << t_meas << " for a " << t0
-        << " setpoint";
+TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities)
+{
+    auto a = lj_block(2, 4);
+    auto b = a;
+    std::swap(b.span(kAtom_tag)[0], b.span(kAtom_tag)[1]);
+    a.span(kAtom_x)[0] = 3;
+    b.span(kAtom_x)[1] = 11;
+    a.span(kAtom_vx)[0] = 7;
+    b.span(kAtom_vx)[1] = 4;
+    a.meta.get(kEnergy) = 2;
+    b.meta.get(kEnergy) = 9;
+    a.meta.get(kEnergyBond) = 2;
+    b.meta.get(kEnergyBond) = 9;
+    a.meta.get(kKinetic) = 3;
+    b.meta.get(kKinetic) = 8;
+    a.meta.get(kStressKinetic)[0] = 6;
+    b.meta.get(kStressKinetic)[0] = 16;
+    a.meta.get(kThermostatEnergy) = 1;
+    b.meta.get(kThermostatEnergy) = -2;
+    exchange::swap_replicas(a, b, 100, 400);
+    EXPECT_EQ(a.meta.get(kKinetic), 2);
+    EXPECT_EQ(b.meta.get(kKinetic), 12);
+    EXPECT_EQ(a.meta.get(kStressKinetic)[0], 4);
+    EXPECT_EQ(b.meta.get(kStressKinetic)[0], 24);
+    EXPECT_EQ(a.meta.get(kConserved), 12);
+    EXPECT_EQ(b.meta.get(kConserved), 12);
+    EXPECT_EQ(a.span(kAtom_x)[0], 11);
+    EXPECT_EQ(b.span(kAtom_x)[1], 3);
+    EXPECT_EQ(a.span(kAtom_vx)[0], 2);
+    EXPECT_EQ(b.span(kAtom_vx)[1], 14);
+    EXPECT_EQ(a.meta.get(kEnergy), 9);
+    EXPECT_EQ(b.meta.get(kEnergy), 2);
+    EXPECT_EQ(a.meta.get(kEnergyBond), 9);
+    EXPECT_EQ(b.meta.get(kEnergyBond), 2);
+}
+
+TEST(Remd, CollapseColdRestoresInputOrderAndRejectsUnknownTags)
+{
+    auto frame = lj_block(2, 4);
+    cpu::IdentityReplication ladder({200, 600});
+    cpu::ReplicaSet band(frame, ladder);
+    auto& cold = band.frame(0);
+    std::swap(cold.span(kAtom_tag)[0], cold.span(kAtom_tag)[1]);
+    cold.span(kAtom_x)[1] = 12;
+    cold.meta.get(kEnergy) = 17;
+    exchange::collapse_cold(band, ladder, frame);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 12);
+    EXPECT_EQ(frame.meta.get(kEnergy), 17);
+    cold.span(kAtom_tag)[0] = 99;
+    EXPECT_THROW(exchange::collapse_cold(band, ladder, frame), std::runtime_error);
 }

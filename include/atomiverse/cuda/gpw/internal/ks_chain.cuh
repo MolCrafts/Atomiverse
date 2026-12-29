@@ -12,10 +12,11 @@
 /// **Not** a full GPW method product: no k-points, no vdW, no public
 /// `GpwDft` surface. Collinear UKS is an optional stage API (`run_uks`)
 /// composed under the product. Full CUDA GPW product public shape is frozen
-/// to equal CPU `GpwDft` (see `.claude/notes/cuda-gpw-public-shape.md`); this
+/// to equal CPU `GpwDft`; this
 /// stage unit is never promoted to user API.
 #pragma once
 
+#include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/gpw/internal/multigrid_transfer.cuh"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
@@ -24,21 +25,33 @@
 #include "atomiverse/cuda/gpw/internal/spectral_fft.cuh"
 #include "atomiverse/cuda/xc/xc_pade.cuh"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <memory>
 #include <vector>
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV::cuda::gpw::internal
+{
 
 /// @brief Host-side scalars from one KS-chain launch [Hartree].
-struct KsChainEnergies {
+struct KsChainEnergies
+{
     double e_hartree = 0.0; ///< 0.5 w Σ n V_es (Poisson of n = ρ − n_ion).
     double e_xc = 0.0;      ///< w Σ ρ ε_xc (Padé LDA or PBE-family GGA).
     double e_locgrid = 0.0; ///< w Σ ρ V_loc when V_loc provided; else 0.
+};
+
+/// @brief Borrowed FP64 device energies [Ha], valid until the next KS build.
+struct KsEnergyView
+{
+    const double* hartree;
+    const double* xc;
+    const double* local; ///< Null when there is no local grid potential.
+    cudaStream_t stream;
+
+    /// @brief Synchronize and retrieve the energy pieces at a host boundary.
+    /// @return Electrostatic, XC and local grid contributions [Ha].
+    [[nodiscard]] KsChainEnergies download() const;
 };
 
 /// @brief Device-resident restricted/collinear KS chain for one orthorhombic grid shape.
@@ -47,7 +60,10 @@ struct KsChainEnergies {
 /// owns product arrays and optional ion / local-PP grids. All scientific work
 /// stays on device after products (and optional n_ion / V_loc) are already on
 /// device.
-class KsChainDevice {
+class KsChainDevice
+{
+    struct CompactSpin;
+    std::unique_ptr<CompactSpin> compact_;
     CollocateGridDesc coll_grid_{};
     GpwGridDesc poisson_grid_{};
     long ntot_ = 0;
@@ -63,14 +79,14 @@ class KsChainDevice {
     double* d_vxc_ = nullptr;   ///< XC potential (RKS; UKS: V_xc^α)
     double* d_exc_ = nullptr;   ///< per-electron ε_xc
     double* d_veff_ = nullptr;  ///< V_es + V_xc [+ V_loc] (RKS; UKS: V_eff^α)
-    double* d_e_xc_ = nullptr;  ///< scalar E_xc
-    double* d_e_loc_ = nullptr; ///< scalar ∫ρ V_loc / then ×w
+    double* d_e_xc_ = nullptr;  ///< XC partials, result at index 0
+    double* d_e_loc_ = nullptr; ///< local partials, result at index 0
     // GGA scratch: ∇ρ / flux components + divergence of flux.
     double* d_gx_ = nullptr;
     double* d_gy_ = nullptr;
     double* d_gz_ = nullptr;
     double* d_div_ = nullptr;
-    // Collinear UKS workspace (allocated on first spin build).
+    // Collinear UKS workspace (allocated by prepare_uks).
     double* d_rho_a_ = nullptr;
     double* d_rho_b_ = nullptr;
     double* d_vxc_b_ = nullptr;
@@ -84,8 +100,7 @@ class KsChainDevice {
     /// @brief Allocate workspace + Poisson / spectral plans for grid shape / cell.
     /// @param coll   Orthorhombic collocate grid (n, L, origin) [Bohr].
     /// @param stream CUDA stream (default stream if null).
-    explicit KsChainDevice(const CollocateGridDesc& coll,
-                           cudaStream_t stream = nullptr);
+    explicit KsChainDevice(const CollocateGridDesc& coll, cudaStream_t stream = nullptr);
     ~KsChainDevice();
 
     KsChainDevice(const KsChainDevice&) = delete;
@@ -113,12 +128,10 @@ class KsChainDevice {
     ///                (null ⇒ skip integrate).
     /// @param xc      `PADE` default or PBE/PBEsol/RevPBE/RPBE
     ///                (PBE-family kernels require `ATV_HAS_PW`).
-    /// @return Host-side energy pieces after device sync of scalars.
-    KsChainEnergies run(const DeviceProduct* d_prods, int nprod,
-                        const double* d_n_ion = nullptr,
-                        const double* d_v_loc = nullptr,
-                        double* d_acc = nullptr,
-                        cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+    /// @return Device energy view on the chain stream.
+    KsEnergyView run(const DeviceProduct* d_prods, int nprod, const double* d_n_ion = nullptr,
+                     const double* d_v_loc = nullptr, double* d_acc = nullptr,
+                     cpu::xc::XCType xc = cpu::xc::XCType::PADE);
 
     /// @brief Run Poisson+XC+assemble from a pre-built fine-grid density.
     ///
@@ -134,12 +147,13 @@ class KsChainDevice {
     /// @param nprod    Number of products for optional integrate.
     /// @param d_acc    Optional integrate output (null ⇒ skip).
     /// @param xc       PADE or PBE/PBEsol/RevPBE/RPBE, as in `run`.
-    KsChainEnergies run_from_rho(const double* d_rho_in,
-                                 const double* d_n_ion = nullptr,
-                                 const double* d_v_loc = nullptr,
-                                 const DeviceProduct* d_prods = nullptr,
-                                 int nprod = 0, double* d_acc = nullptr,
-                                 cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+    KsEnergyView run_from_rho(const double* d_rho_in, const double* d_n_ion = nullptr, const double* d_v_loc = nullptr,
+                              const DeviceProduct* d_prods = nullptr, int nprod = 0, double* d_acc = nullptr,
+                              cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+
+    /// @brief Reserve spin fields before run_uks or run_uks_from_rho.
+    /// @param xc Functional determining whether beta gradient fields are needed.
+    void prepare_uks(cpu::xc::XCType xc);
 
     /// @brief Collinear UKS product chain (Padé LSD or pure PBE-family GGA).
     ///
@@ -162,51 +176,59 @@ class KsChainDevice {
     /// @param d_acc_a   Optional α integrate output (null ⇒ skip).
     /// @param d_acc_b   Optional β integrate output (null ⇒ skip).
     /// @param xc        PADE or PBE/PBEsol/RevPBE/RPBE; GGA requires ATV_HAS_PW.
-    /// @return Host-side energy pieces after device sync.
-    KsChainEnergies run_uks(const DeviceProduct* d_prods_a, int nprod_a,
-                            const DeviceProduct* d_prods_b, int nprod_b,
-                            const double* d_n_ion = nullptr,
-                            const double* d_v_loc = nullptr,
-                            double* d_acc_a = nullptr,
-                            double* d_acc_b = nullptr,
-                            cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+    /// @return Device energy view on the chain stream.
+    KsEnergyView run_uks(const DeviceProduct* d_prods_a, int nprod_a, const DeviceProduct* d_prods_b, int nprod_b,
+                         const double* d_n_ion = nullptr, const double* d_v_loc = nullptr, double* d_acc_a = nullptr,
+                         double* d_acc_b = nullptr, cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+
+    /// @brief Upload the Γ compact grid and prepare spin fields before SCF.
+    /// @param grid Screened basis values and quadrature weights in atomic units.
+    /// @param nb Number of atomic orbitals.
+    /// @param xc Spin functional.
+    void prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid, int nb, cpu::xc::XCType xc);
+
+    /// @brief Evaluate both spin channels on the prepared compact support.
+    /// @param pa Alpha density matrix on device.
+    /// @param pb Beta density matrix on device.
+    /// @param ions Ionic density on device [Bohr⁻³], or null.
+    /// @param local Local pseudopotential on device [Ha], or null.
+    /// @param va Output alpha AO potential on device [Ha].
+    /// @param vb Output beta AO potential on device [Ha].
+    /// @return Grid energy terms [Ha].
+    KsEnergyView run_compact_uks(const double* pa, const double* pb, const double* ions, const double* local,
+                                 double* va, double* vb);
 
     /// @brief Build spin potentials and energies from two device density grids.
     /// Both densities have length ntot() and are left intact. Ionic density
     /// and local PP are optional, as in run_uks().
-    KsChainEnergies run_uks_from_rho(const double* d_rho_a,
-                                     const double* d_rho_b,
-                                     const double* d_n_ion,
-                                     const double* d_v_loc, cpu::xc::XCType xc);
+    KsEnergyView run_uks_from_rho(const double* d_rho_a, const double* d_rho_b, const double* d_n_ion,
+                                  const double* d_v_loc, cpu::xc::XCType xc);
 
     /// @brief Device pointer to last V_eff (RKS) / V_eff^α (UKS) [Hartree].
-    const double* d_veff() const { return d_veff_; }
-    /// @brief Device pointer to last V_eff^β (null before a spin build).
-    const double* d_veff_b() const { return d_veff_b_; }
+    [[nodiscard]] const double* d_veff() const { return d_veff_; }
+    /// @brief Device pointer to last V_eff^β (null before prepare_uks).
+    [[nodiscard]] const double* d_veff_b() const { return d_veff_b_; }
     /// @brief Device pointer to last ρ (total; length npts).
-    const double* d_rho() const { return d_rho_; }
-    /// @brief Device pointer to last ρ_α (null before a spin build).
-    const double* d_rho_a() const { return d_rho_a_; }
-    /// @brief Device pointer to last ρ_β (null before a spin build).
-    const double* d_rho_b() const { return d_rho_b_; }
+    [[nodiscard]] const double* d_rho() const { return d_rho_; }
+    /// @brief Device pointer to last ρ_α (null before prepare_uks).
+    [[nodiscard]] const double* d_rho_a() const { return d_rho_a_; }
+    /// @brief Device pointer to last ρ_β (null before prepare_uks).
+    [[nodiscard]] const double* d_rho_b() const { return d_rho_b_; }
     /// @brief Device pointer to last V_es (length npts).
-    const double* d_v_es() const { return d_v_es_; }
+    [[nodiscard]] const double* d_v_es() const { return d_v_es_; }
     /// @brief Device pointer to last V_xc (RKS) / V_xc^α (UKS).
-    const double* d_vxc() const { return d_vxc_; }
-    /// @brief Device pointer to last V_xc^β (null before a spin build).
-    const double* d_vxc_b() const { return d_vxc_b_; }
+    [[nodiscard]] const double* d_vxc() const { return d_vxc_; }
+    /// @brief Device pointer to last V_xc^β (null before prepare_uks).
+    [[nodiscard]] const double* d_vxc_b() const { return d_vxc_b_; }
 
-    long ntot() const { return ntot_; }
-    double weight() const { return weight_; }
-    const CollocateGridDesc& coll_grid() const { return coll_grid_; }
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] long ntot() const { return ntot_; }
+    [[nodiscard]] double weight() const { return weight_; }
+    [[nodiscard]] const CollocateGridDesc& coll_grid() const { return coll_grid_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 
   private:
-    void ensure_uks_buffers_();
-    void ensure_uks_gga_buffers_();
-    void build_uks_fields_(const double* d_n_ion, const double* d_v_loc,
-                           cpu::xc::XCType xc);
-    KsChainEnergies read_uks_energies_(bool has_local_pp);
+    void require_uks_fields_(cpu::xc::XCType xc) const;
+    void build_uks_fields_(const double* d_n_ion, const double* d_v_loc, cpu::xc::XCType xc);
 };
 
 /// @brief Multi-grid product collocate → fine KS → restrict → integrate.
@@ -219,7 +241,8 @@ class KsChainDevice {
 ///
 /// Stage unit only — continuous product shapes (same footholds as single-grid
 /// chain), not full collint screening / P-scatter / public `GpwDft`.
-class KsMultiGridChainDevice {
+class KsMultiGridChainDevice
+{
     MultigridDesc mg_{};
     cudaStream_t stream_ = nullptr;
     int nlev_ = 0;
@@ -228,17 +251,16 @@ class KsMultiGridChainDevice {
     /// Transfer engine for level l>0 → fine (index l-1).
     std::vector<std::unique_ptr<MultigridTransferDevice>> xfer_;
 
-    std::vector<double*> d_rho_level_; ///< per-level collocate buffers
-    std::vector<double*> d_v_level_;   ///< restricted V for l>0 (l=0 uses fine)
-    double* d_rho_fine_ = nullptr;     ///< accumulated fine density
+    std::vector<double*> d_rho_level_;    ///< per-level collocate buffers
+    std::vector<double*> d_v_level_;      ///< restricted V for l>0 (l=0 uses fine)
+    double* d_rho_fine_ = nullptr;        ///< accumulated fine density
     double* d_prolong_scratch_ = nullptr; ///< one fine-sized prolong buffer
 
   public:
     /// @brief Allocate fine KS chain + per-level buffers + spectral transfers.
-    /// @param mg Multigrid (finest first; ≥1 level; even n; shared L).
+    /// @param mg Multigrid (finest first; ≥1 level; shared L).
     /// @param stream CUDA stream (default if null).
-    explicit KsMultiGridChainDevice(const MultigridDesc& mg,
-                                    cudaStream_t stream = nullptr);
+    explicit KsMultiGridChainDevice(const MultigridDesc& mg, cudaStream_t stream = nullptr);
     ~KsMultiGridChainDevice();
 
     KsMultiGridChainDevice(const KsMultiGridChainDevice&) = delete;
@@ -256,20 +278,28 @@ class KsMultiGridChainDevice {
     ///        nlevels). Null array ⇒ skip all integrate. Per-level null ⇒ skip
     ///        that level. Each non-null buffer length = nprod_by_level[l].
     /// @param xc Fine-grid XC: PADE or PBE/PBEsol/RevPBE/RPBE (RKS only).
-    KsChainEnergies run(const DeviceProduct* const* d_prods_by_level,
-                        const int* nprod_by_level,
-                        const double* d_n_ion = nullptr,
-                        const double* d_v_loc = nullptr,
-                        double* const* d_acc_by_level = nullptr,
-                        cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+    KsEnergyView run(const DeviceProduct* const* d_prods_by_level, const int* nprod_by_level,
+                     const double* d_n_ion = nullptr, const double* d_v_loc = nullptr,
+                     double* const* d_acc_by_level = nullptr, cpu::xc::XCType xc = cpu::xc::XCType::PADE);
 
-    const KsChainDevice& fine_chain() const { return *fine_; }
-    const MultigridDesc& multigrid() const { return mg_; }
-    int nlevels() const { return nlev_; }
-    cudaStream_t stream() const { return stream_; }
+    /// @brief Collocate every level and prolong the sum onto the fine grid.
+    ///        The potentials of the last `run` stay valid.
+    /// @param d_prods_by_level,nprod_by_level As in `run`.
+    /// @return Device density on the fine grid [Bohr⁻³], valid until the next
+    ///         `collocate` or `run`.
+    const double* collocate(const DeviceProduct* const* d_prods_by_level, const int* nprod_by_level);
+
+    /// @brief V_eff [Hartree] the last `run` integrated on level `l`. Levels
+    ///        without products keep no potential.
+    [[nodiscard]] const double* d_veff(int l) const
+    {
+        return l ? d_v_level_[static_cast<std::size_t>(l)] : fine_->d_veff();
+    }
+
+    [[nodiscard]] const KsChainDevice& fine_chain() const { return *fine_; }
+    [[nodiscard]] const MultigridDesc& multigrid() const { return mg_; }
+    [[nodiscard]] int nlevels() const { return nlev_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

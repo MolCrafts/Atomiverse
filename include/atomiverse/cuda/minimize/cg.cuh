@@ -1,5 +1,5 @@
 /// @file cuda/minimize/cg.cuh
-/// @brief cuda::minimizer::CG — Polak-Ribière+ conjugate-gradient
+/// @brief cuda::minimizer::CG — Polak-Ribière+ or Fletcher–Reeves conjugate-gradient
 ///        Optimizer component.
 ///
 /// CUDA mirror of `cpu::minimizer::CG`: a hot-swappable alternative to
@@ -9,20 +9,22 @@
 /// `convergence_check` (PUBLISHES its metrics into `ctx.runtime.loop.metrics`;
 /// a `cuda::Criterion` judges them — the component decides nothing).
 ///
-/// Algorithm (Polak-Ribière+):
+/// Default algorithm (Polak-Ribière+):
 ///   d_0 = -g_0
 ///   For k ≥ 1:
 ///     β = max(0, (g_k · (g_k − g_{k−1})) / (g_{k−1} · g_{k−1}))
 ///     d_k = -g_k + β · d_{k−1}
 ///   x_{k+1} = x_k + α · d_k
 ///
+/// Fletcher–Reeves uses β = ‖g_k‖² / ‖g_{k−1}‖² and restarts with
+/// β = 0 for zero denominator or a non-descent direction.
+///
 /// Execution-model classification: the `search_direction` phase is
 /// **GPU-pure compute** — β is produced and consumed entirely on the
 /// device (a fused dot-product reduction feeds a single-thread β kernel
 /// whose result the step kernel reads by pointer, the same
 /// device-scalar chaining as `cuda::md::NoseHoover`'s scale factor).
-/// The `convergence_check` phase is the shared `ConvCheck`
-/// host-dependent bridge (one pinned D2H + sync per iteration).
+/// The shared `ConvCheck` publishes metrics for device or host policies.
 ///
 /// **Tolerances are not here.** They belong to the termination policy —
 /// `cuda::ForceConverged`, which `cuda::minimizer::Minimize` attaches by default and
@@ -51,40 +53,44 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/cg_formula.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace minimizer {
+namespace ATV::cuda::minimizer
+{
 
-/// @brief Polak-Ribière+ conjugate-gradient Optimizer.
+/// @brief Polak-Ribière+ or Fletcher–Reeves conjugate-gradient Optimizer.
 ///
 /// Optimizer state (previous positions / gradient / direction) lives in
 /// planar 3N `mixed_t` device buffers allocated in `build()` and released
 /// in `destroy()` — no allocation in `launch()`. Buffers are zeroed at
-/// build, which reproduces the CPU step-0 behaviour exactly: forces are
-/// zero at step 0, `g_prev · g_prev = 0` forces β = 0, and the first
-/// moving step is plain steepest descent.
-class CG : public cuda::Optimizer {
+/// build so the first step follows the force.
+class CG : public cuda::Optimizer
+{
   public:
     /// @brief Construct CG optimizer.
     /// @param alpha0    Step size [Angstrom^2/eV] (default 0.01).
-    explicit CG(double alpha0 = 0.01) : alpha0_(alpha0) {}
+    /// @param formula Direction recurrence (default Polak–Ribière+).
+    explicit CG(double alpha0 = 0.01, ATV::minimizer::CGFormula formula = ATV::minimizer::CGFormula::PolakRibierePlus)
+        : alpha0_(alpha0), formula_(formula)
+    {
+    }
 
     /// @brief Component name.
     /// @return "cg".
-    std::string name() const override { return "cg"; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::string name() const override { return "cg"; }
+    [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Structural role of this component.
     /// @return ComponentRole::Optimizer.
     /* role via Optimizer base */
 
     /// @brief Default bindings: search_direction + convergence_check.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
     }
@@ -99,15 +105,15 @@ class CG : public cuda::Optimizer {
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Max force magnitude at the latest convergence check.
-    double max_force() const { return conv_.max_force(); }
+    [[nodiscard]] double max_force() const { return conv_.max_force(); }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     double alpha0_; ///< Step size [Angstrom^2/eV].
+
+    ATV::minimizer::CGFormula formula_;
 
     int n_ = 0;       ///< Atom count.
     BigInt step_ = 0; ///< Optimizer step counter.
@@ -119,12 +125,10 @@ class CG : public cuda::Optimizer {
     mixed_t* d_xprev_ = nullptr; ///< Pre-step positions (3N).
     mixed_t* d_gprev_ = nullptr; ///< Previous gradient (3N).
     mixed_t* d_dprev_ = nullptr; ///< Previous search direction (3N).
-    acc_t* d_pr_ = nullptr;      ///< Device {num, den, beta} reductions.
+    acc_t* d_pr_ = nullptr;      ///< Device {num, den, beta, g·d_prev (FR only)}.
 
     ConvCheck conv_;
     std::vector<ATV::minimizer::OptRecord> trace_;
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

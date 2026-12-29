@@ -1,18 +1,16 @@
 /// @file tests/cpu/bias/test_distance_cv.cpp
+/// @brief Unit tests of `cpu::bias::DistanceCV` (cpu/bias/distance_cv.h).
 #include <gtest/gtest.h>
 
-#include <cmath>
-#include <memory>
 #include <vector>
 
 #include "atomiverse/cpu/bias/distance_cv.h"
-#include "atomiverse/cpu/bias/harmonic_bias.h"
-#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 using namespace ATV;
 
-TEST(DistanceCV, ValueAndGradient) {
+TEST(DistanceCV, EvaluateReturnsDistanceAndGradient)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -34,57 +32,64 @@ TEST(DistanceCV, ValueAndGradient) {
     EXPECT_NEAR(g[3], 1.0, 1e-12);
 }
 
-TEST(HarmonicBias, EnergyAndForce) {
-    cpu::Frame f(2);
-    f.span(kAtom_x)[0] = 0;
-    f.span(kAtom_y)[0] = 0;
-    f.span(kAtom_z)[0] = 0;
-    f.span(kAtom_x)[1] = 2.0;
-    f.span(kAtom_y)[1] = 0;
-    f.span(kAtom_z)[1] = 0;
-    f.span(kAtom_tag)[0] = 1;
-    f.span(kAtom_tag)[1] = 2;
-    for (int i = 0; i < 2; ++i) {
-        f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
-        f.span(kAtom_mass)[i] = 1;
-        f.span(kAtom_type)[i] = 0;
+TEST(DistanceCV, EvaluateRefreshesStaleIndexAndClearsSpectatorGradient)
+{
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 3; ++i)
+    {
+        f.span(kAtom_tag)[i] = 10 + i;
+        f.span(kAtom_x)[i] = i;
     }
-    f.box = cpu::Box::cubic(20.0);
-    f.meta.get(kEnergy) = 0;
-
-    auto cv = std::make_unique<cpu::bias::DistanceCV>(1, 2);
-    const double k = 2.0, center = 3.0;
-    cpu::bias::HarmonicBias bias(std::move(cv), k, center);
-    cpu::Context ctx;
-    bias.build({ctx, f});
-    bias.launch({ctx, f, 0, 0});
-
-    // ξ=2, d=-1, U=0.5*k*1=1
-    EXPECT_NEAR(bias.last_cv(), 2.0, 1e-12);
-    EXPECT_NEAR(f.meta.get(kEnergy), 1.0, 1e-12);
-    // F = −k d ∇ξ; d=ξ−ξ0=−1 → −k d = +2; ∇ξ_0=−1 → fx0=−2; ∇ξ_1=+1 → fx1=+2.
-    EXPECT_NEAR(f.span(kAtom_fx)[0], -2.0, 1e-12);
-    EXPECT_NEAR(f.span(kAtom_fx)[1], 2.0, 1e-12);
+    cpu::bias::DistanceCV cv(10, 12);
+    EXPECT_THROW(cv.evaluate(f, nullptr), std::runtime_error);
+    f.rebuild_tag_index(0, 3);
+    cv.build(f);
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.rebuild_tag_index(0, 3);
+    double grad[9];
+    std::fill_n(grad, 9, 42.);
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), 1);
+    for (int d = 0; d < 3; ++d)
+        EXPECT_EQ(grad[d], 0);
+    EXPECT_EQ(grad[3], -1);
+    EXPECT_EQ(grad[6], 1);
 }
 
-TEST(HarmonicBias, EnergyOnlySkipsForce) {
-    cpu::Frame f(2);
-    f.span(kAtom_x)[0] = 0;
-    f.span(kAtom_x)[1] = 2.0;
-    f.span(kAtom_tag)[0] = 1;
-    f.span(kAtom_tag)[1] = 2;
-    f.span(kAtom_fx)[0] = f.span(kAtom_fx)[1] = 0;
-    f.box = cpu::Box::cubic(20.0);
-    f.meta.get(kEnergy) = 0;
+TEST(DistanceCV, BuildRejectsAmbiguousOrMissingLocalTags)
+{
+    cpu::Frame f(3);
+    f.span(kAtom_tag)[0] = f.span(kAtom_tag)[1] = 7;
+    f.span(kAtom_tag)[2] = 9;
+    f.rebuild_tag_index(0, 3);
+    cpu::bias::DistanceCV cv(7, 9);
+    EXPECT_THROW(cv.build(f), std::runtime_error);
+    f.set_nlocal(1);
+    EXPECT_THROW(cv.build(f), std::runtime_error);
+}
 
-    cpu::bias::HarmonicBias bias(std::make_unique<cpu::bias::DistanceCV>(1, 2),
-                                 2.0, 3.0);
-    cpu::Context ctx;
-    bias.build({ctx, f});
-    cpu::LaunchContext lctx{ctx, f, 0, 0};
-    lctx.forces_requested = false;
-    bias.launch(lctx);
-    EXPECT_NEAR(f.meta.get(kEnergy), 1.0, 1e-12);
-    EXPECT_EQ(f.span(kAtom_fx)[0], 0.0);
-    EXPECT_EQ(f.span(kAtom_fx)[1], 0.0);
+TEST(DistanceCV, EvaluateChecksDuplicatesAfterUnchangedOwnedRows)
+{
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 4; ++i)
+    {
+        f.span(kAtom_tag)[i] = 10 + i;
+        f.span(kAtom_x)[i] = i;
+    }
+    cpu::bias::DistanceCV first(10, 11);
+    cpu::bias::DistanceCV second(11, 12);
+    first.build(f);
+    second.build(f);
+    f.set_nghost(0);
+    EXPECT_DOUBLE_EQ(first.evaluate(f, nullptr), 1);
+    EXPECT_DOUBLE_EQ(second.evaluate(f, nullptr), 1);
+    // The cached endpoints still match, but a spectator became ambiguous.
+    f.span(kAtom_tag)[3] = 12;
+    f.clear_tag_index();
+    EXPECT_DOUBLE_EQ(first.evaluate(f, nullptr), 1);
+    EXPECT_THROW(second.evaluate(f, nullptr), std::runtime_error);
+    f.set_nghost(0);
+    EXPECT_DOUBLE_EQ(first.evaluate(f, nullptr), 1);
+    EXPECT_THROW(second.evaluate(f, nullptr), std::runtime_error);
 }

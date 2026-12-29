@@ -2,12 +2,13 @@
 /// @brief MNDO CHNO molecular NDDO parameter table.
 #include "atomiverse/semiempirical/mndo_parameters.h"
 
-namespace ATV::semiempirical {
-namespace {
-// Fitted values: OpenMOPAC 052691223d19935a89f0fe18cd12301bd83e4201,
-// src/models/parameters_for_mndo_C.F90. Occupations/principal shells:
-// src/models/parameters_C.F90. Derived dd/qq/am/ad/aq/eisol: calpar.F90,
-// evaluated using the modern Hartree conversion 27.211386245988 eV.
+namespace ATV::semiempirical
+{
+namespace
+{
+// Fitted values and principal shells of MNDO. The derived columns
+// dd/qq/am/ad/aq/eisol are evaluated using the modern Hartree conversion
+// 27.211386245988 eV.
 // No AM1-derived entries or heavy-element pair corrections are inherited.
 constexpr AM1Parameter kParameters[] = {
     {
@@ -181,10 +182,13 @@ constexpr AM1Parameter kParameters[] = {
 };
 } // namespace
 
-const AM1Parameter* mndo_parameter(int z) noexcept {
+const AM1Parameter* mndo_parameter(int z) noexcept
+{
     for (const auto& p : kParameters)
+    {
         if (p.atomic_number == z)
             return &p;
+    }
     return nullptr;
 }
 } // namespace ATV::semiempirical

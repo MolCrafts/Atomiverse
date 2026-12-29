@@ -3,24 +3,29 @@
 
 #include "atomiverse/cpu/observe/widom.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/observe/internal/widom_grid.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
-namespace {
-/// @brief Cut-and-shifted LJ pair energy (PairLJCut convention) [eV].
-double lj_pair(double r2, double eps, double sig6, double v_shift,
-               double rc_sq) {
-    if (r2 >= rc_sq || r2 <= 0.0)
+namespace
+{
+/// @brief Cut-and-shifted LJ pair energy in the run units.
+double lj_pair(double r2, double eps, double sig6, double v_shift, double rc_sq)
+{
+    if (r2 == 0.0)
+        return std::numeric_limits<double>::infinity();
+    if (r2 >= rc_sq)
         return 0.0;
     const double r2inv = 1.0 / r2;
     const double r6inv = r2inv * r2inv * r2inv * sig6;
@@ -28,151 +33,213 @@ double lj_pair(double r2, double eps, double sig6, double v_shift,
 }
 } // namespace
 
-Widom::Widom(double temperature_K, double epsilon_ev, double sigma_a,
-             double cutoff_a, int n_trials_in, std::uint64_t seed_in)
-    : temperature(temperature_K), n_trials(n_trials_in), seed(seed_in),
-      potential(WidomPotential::lj_cut), epsilon(epsilon_ev), sigma(sigma_a),
-      cutoff(cutoff_a) {
+Widom::Widom(double temperature_K, double epsilon_ev, double sigma_a, double cutoff_a, int n_trials_in,
+             std::uint64_t seed_in)
+    : temperature_(temperature_K), n_trials_(n_trials_in), seed_(seed_in), potential_(WidomPotential::lj_cut),
+      epsilon_(epsilon_ev), sigma_(sigma_a), cutoff_(cutoff_a)
+{
     validate_params_();
     reset();
 }
 
-Widom::Widom(double temperature_K, double diameter_a, int n_trials_in,
-             std::uint64_t seed_in, WidomPotential tag)
-    : temperature(temperature_K), n_trials(n_trials_in), seed(seed_in),
-      potential(tag), epsilon(0.0), sigma(diameter_a), cutoff(diameter_a) {
+Widom::Widom(double temperature_K, double diameter_a, int n_trials_in, std::uint64_t seed_in, WidomPotential tag)
+    : temperature_(temperature_K), n_trials_(n_trials_in), seed_(seed_in), potential_(tag), epsilon_(0.0),
+      sigma_(diameter_a), cutoff_(diameter_a)
+{
     if (tag != WidomPotential::hard_sphere)
-        throw std::invalid_argument(
-            "Widom HS ctor: potential tag must be hard_sphere");
+        throw std::invalid_argument("Widom HS ctor: potential tag must be hard_sphere");
     validate_params_();
     reset();
 }
 
-void Widom::validate_params_() const {
-    if (!(temperature > 0.0))
-        throw std::invalid_argument("Widom: temperature must be > 0 K");
-    if (n_trials <= 0)
+void Widom::validate_params_() const
+{
+    if (!(temperature_ > 0.0))
+        throw std::invalid_argument("Widom: temperature must be > 0");
+    if (n_trials_ <= 0)
         throw std::invalid_argument("Widom: n_trials must be > 0");
-    if (!(sigma > 0.0))
-        throw std::invalid_argument("Widom: sigma must be > 0 Å");
-    if (potential == WidomPotential::lj_cut) {
-        if (!(epsilon > 0.0))
-            throw std::invalid_argument(
-                "Widom: epsilon must be > 0 eV for lj_cut");
-        if (!(cutoff > 0.0))
-            throw std::invalid_argument(
-                "Widom: cutoff must be > 0 Å for lj_cut");
+    if (!(sigma_ > 0.0))
+        throw std::invalid_argument("Widom: sigma must be > 0");
+    if (potential_ == WidomPotential::lj_cut)
+    {
+        if (!(epsilon_ > 0.0))
+            throw std::invalid_argument("Widom: epsilon must be > 0 for lj_cut");
+        if (!(cutoff_ > 0.0))
+            throw std::invalid_argument("Widom: cutoff must be > 0 for lj_cut");
     }
 }
 
-void Widom::reset() {
-    rng_.seed(seed);
+void Widom::reset()
+{
+    rng_.seed(seed_);
     n_insertions_ = 0;
-    sum_boltz_ = 0.0;
-    if (potential == WidomPotential::lj_cut) {
-        const double sig6 = sigma * sigma * sigma * sigma * sigma * sigma;
-        const double rc_sq = cutoff * cutoff;
+    weights_ = {};
+    if (potential_ == WidomPotential::lj_cut)
+    {
+        const double sig6 = sigma_ * sigma_ * sigma_ * sigma_ * sigma_ * sigma_;
+        const double rc_sq = cutoff_ * cutoff_;
         const double r2inv = 1.0 / rc_sq;
         const double r6inv = r2inv * r2inv * r2inv * sig6;
-        v_shift_ = 4.0 * epsilon * (r6inv * r6inv - r6inv);
-    } else {
+        v_shift_ = 4.0 * epsilon_ * (r6inv * r6inv - r6inv);
+    }
+    else
+    {
         v_shift_ = 0.0;
     }
 }
 
-void Widom::build(const BuildContext& ctx) {
-    boltz_ = ctx.runtime.units.boltz;
-    validate_params_();
+void Widom::build(const BuildContext& ctx)
+{
+    boltz_ = ctx.runtime.units.boltzmann_constant();
     reset();
 }
 
-void Widom::launch(const LaunchContext& ctx) { accumulate_frame_(ctx.frame); }
+void Widom::launch(const LaunchContext& ctx) { accumulate_frame_(ctx.frame, false); }
 
-void Widom::sample(const Frame& frame) {
-    validate_params_();
-    accumulate_frame_(frame);
-}
+void Widom::validate_snapshot_(const Frame& frame) const
+{
+    if (!frame.box.is_orthorhombic())
+        throw std::invalid_argument("Widom requires an orthorhombic box");
 
-double Widom::delta_u_(const Frame& frame, double tx, double ty,
-                       double tz) const {
-    const int n = frame.nlocal();
-    const auto x = frame.span(kAtom_x);
-    const auto y = frame.span(kAtom_y);
-    const auto z = frame.span(kAtom_z);
-    const Box& box = frame.box;
-
-    if (potential == WidomPotential::hard_sphere) {
-        const double sig2 = sigma * sigma;
-        for (int i = 0; i < n; ++i) {
-            double dx = tx - x[i];
-            double dy = ty - y[i];
-            double dz = tz - z[i];
-            box.min_image(dx, dy, dz);
-            if (dx * dx + dy * dy + dz * dz < sig2)
-                return std::numeric_limits<double>::infinity();
+    // Check the fractional coordinates used for binning before drawing sites.
+    int axis = 0;
+    for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        const double length = frame.box.length(axis++);
+        if (!(length > 0) || !std::isfinite(length) || !std::isfinite(1 / length))
+            throw std::invalid_argument("Widom: box edges must be finite and > 0");
+        if (!frame.nlocal())
+            continue;
+        const double inverse = 1 / length;
+        const auto column = frame.span(key);
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            if (!std::isfinite(column[i] * inverse))
+                throw std::invalid_argument("Widom: coordinates must be finite");
         }
-        return 0.0;
     }
-
-    // lj_cut
-    const double sig6 = sigma * sigma * sigma * sigma * sigma * sigma;
-    const double rc_sq = cutoff * cutoff;
-    double du = 0.0;
-    for (int i = 0; i < n; ++i) {
-        double dx = tx - x[i];
-        double dy = ty - y[i];
-        double dz = tz - z[i];
-        box.min_image(dx, dy, dz);
-        const double r2 = dx * dx + dy * dy + dz * dz;
-        du += lj_pair(r2, epsilon, sig6, v_shift_, rc_sq);
-    }
-    return du;
 }
 
-void Widom::accumulate_frame_(const Frame& frame) {
+void Widom::sample(const Frame& frame)
+{
+    validate_snapshot_(frame);
+    accumulate_frame_(frame, true);
+}
+
+void Widom::accumulate_frame_(const Frame& frame, bool snapshot)
+{
     const double Lx = frame.box.length(0);
     const double Ly = frame.box.length(1);
     const double Lz = frame.box.length(2);
     if (!(Lx > 0.0 && Ly > 0.0 && Lz > 0.0))
         throw std::invalid_argument("Widom: box edges must be > 0");
 
-    const double kT = boltz_ * temperature;
-    const double beta = 1.0 / kT;
+    const observe::internal::MergeWidomWeights merge{boltz_ * temperature_};
     std::uniform_real_distribution<double> U01(0.0, 1.0);
 
-    // Origin of the orthorhombic cell for fractional → Cartesian (min corner).
-    // Box stores edge lengths; positions are typically in [0, L) for cubic.
-    // Use absolute coordinates consistent with host atoms (same lab frame):
-    // sample uniformly in [0, L) along each axis (cubic / orthorhombic).
-    for (int t = 0; t < n_trials; ++t) {
+    const int n = frame.nlocal();
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const bool hard = potential_ == WidomPotential::hard_sphere;
+    const double reach = hard ? sigma_ : cutoff_;
+    const double rc_sq = reach * reach;
+    const double sig6 = sigma_ * sigma_ * sigma_ * sigma_ * sigma_ * sigma_;
+
+    // The driver launch must stay allocation-free. A direct scan also wins
+    // when the stencil covers the entire box or there is only one trial.
+    const observe::internal::WidomGrid grid(snapshot ? n : 0, reach, Lx, Ly, Lz);
+    const auto& [gx, gy, gz] = grid;
+    const int nx = std::min(3, gx.cells);
+    const int ny = std::min(3, gy.cells);
+    const int nz = std::min(3, gz.cells);
+    const int cells = gx.cells * gy.cells * gz.cells;
+    std::vector<int> head;
+    std::vector<int> next;
+    if (n_trials_ > 1 && cells > nx * ny * nz)
+    {
+        head.assign(cells, -1);
+        next.resize(n);
+        for (int i = n - 1; i >= 0; --i)
+        {
+            const int cell = grid.index(gx.bin(x[i]), gy.bin(y[i]), gz.bin(z[i]));
+            next[i] = head[cell];
+            head[cell] = i;
+        }
+    }
+
+    auto delta_u = [&](double tx, double ty, double tz) {
+        double du = 0;
+        auto visit = [&](int i) {
+            double dx = tx - x[i];
+            double dy = ty - y[i];
+            double dz = tz - z[i];
+            frame.box.min_image(dx, dy, dz);
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            if (hard)
+                return r2 < rc_sq;
+            du += lj_pair(r2, epsilon_, sig6, v_shift_, rc_sq);
+            return false;
+        };
+        constexpr double excluded = std::numeric_limits<double>::infinity();
+        if (head.empty())
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                if (visit(i))
+                    return excluded;
+            }
+            return du;
+        }
+        const int bx = gx.bin(tx);
+        const int by = gy.bin(ty);
+        const int bz = gz.bin(tz);
+        for (int k = 0; k < nz; ++k)
+        {
+            for (int j = 0; j < ny; ++j)
+            {
+                for (int l = 0; l < nx; ++l)
+                {
+                    const int cell = grid.index(gx.neighbor(bx, l), gy.neighbor(by, j), gz.neighbor(bz, k));
+                    for (int i = head[cell]; i >= 0; i = next[i])
+                    {
+                        if (visit(i))
+                            return excluded;
+                    }
+                }
+            }
+        }
+        return du;
+    };
+
+    for (int t = 0; t < n_trials_; ++t)
+    {
         const double tx = U01(rng_) * Lx;
         const double ty = U01(rng_) * Ly;
         const double tz = U01(rng_) * Lz;
-        const double du = delta_u_(frame, tx, ty, tz);
-        double w = 0.0;
-        if (std::isfinite(du)) {
-            // Clamp extreme repulsion for LJ to avoid underflow noise.
-            const double x = -beta * du;
-            w = (x < -700.0) ? 0.0 : std::exp(x);
-        }
-        sum_boltz_ += w;
+        const double du = delta_u(tx, ty, tz);
         ++n_insertions_;
+        if (std::isfinite(du))
+            weights_ = merge(weights_, {du, 1.0});
     }
 }
 
-double Widom::boltzmann_avg() const {
-    if (n_insertions_ <= 0)
+double Widom::boltzmann_avg() const
+{
+    if (weights_.sum == 0.0)
         return 0.0;
-    return sum_boltz_ / static_cast<double>(n_insertions_);
+    const double mean = weights_.sum / static_cast<double>(n_insertions_);
+    if (weights_.minimum == 0.0)
+        return mean;
+    return std::exp(std::log(mean) - weights_.minimum / (boltz_ * temperature_));
 }
 
-double Widom::mu_ex() const {
-    const double avg = boltzmann_avg();
-    if (!(avg > 0.0))
+double Widom::mu_ex() const
+{
+    if (weights_.sum == 0.0)
         return std::numeric_limits<double>::quiet_NaN();
-    const double kT = boltz_ * temperature;
-    return -kT * std::log(avg);
+    const double mean = weights_.sum / static_cast<double>(n_insertions_);
+    return weights_.minimum - boltz_ * temperature_ * std::log(mean);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

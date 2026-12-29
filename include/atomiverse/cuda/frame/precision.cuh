@@ -1,45 +1,23 @@
 /// @file cuda/frame/precision.cuh
 /// @brief Device/host codecs of the CUDA precision contract: split coordinates
-///        and 64-bit fixed-point forces.
+///        and fixed-point forces. See force_codec.h for the representation.
 ///
 /// Coordinates: `load_position` reconstructs the integration value from the
 /// stored primary + correction pair, `store_position` splits it again
-/// (`hi = round(v)`, `lo = round(v - hi)`), exactly OpenMM's mixed-precision
-/// position update.
-///
-/// Forces: OpenMM accumulates `(long long)(f * 2^32)` with f in kJ/mol/nm.
-/// ATV keeps eV/Angstrom and folds the unit conversion into the scale, so the
-/// resolution (2.4e-13 eV/Angstrom) and the range (|f| < 2.2e6 eV/Angstrom)
-/// are OpenMM's. A contribution is scaled in its own precision and truncated
-/// toward zero. Encodes that leave the signed 64-bit range (or are NaN/Inf)
-/// and wrapping sums raise the Frame's `ForceFault` instead of silently
-/// corrupting the force; integrators refuse to consume a faulted force.
+/// (`hi = round(v)`, `lo = round(v - hi)`).
 ///
 /// Requires nvcc (atomics); host-only conversions are `__host__ __device__`.
 #pragma once
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstdint>
-#include <cuda_runtime.h>
 
+#include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV {
-namespace cuda {
-
-/// @brief kJ/mol/nm per eV/Angstrom (CODATA 2018 eV in kJ/mol, times 10).
-inline constexpr double kKjPerMolNmPerEvPerAngstrom = 964.8533212331002;
-
-/// @brief Fixed-point force scale [1 / (eV/Angstrom)]: OpenMM's 2^32 per
-///        kJ/mol/nm expressed in ATV force units.
-inline constexpr double kForceFixedScale =
-    4294967296.0 * kKjPerMolNmPerEvPerAngstrom;
-
-/// @brief Inverse fixed-point force scale [eV/Angstrom].
-inline constexpr double kForceFixedResolution = 1.0 / kForceFixedScale;
-
-/// @brief Exclusive bound of a scaled contribution: 2^63.
-inline constexpr double kFixedLimit = 9223372036854775808.0;
+namespace ATV::cuda
+{
 
 // ── Coordinates ───────────────────────────────────────────────────────
 
@@ -48,23 +26,27 @@ inline constexpr double kFixedLimit = 9223372036854775808.0;
 /// @param correction Correction column, or null without correction.
 /// @param i Row.
 /// @return Coordinate [Angstrom] in integration precision.
-__host__ __device__ __forceinline__ mixed_t
-load_position(const pos_t* primary, const pos_t* correction, int i) {
+__host__ __device__ __forceinline__ mixed_t load_position(const pos_t* primary, const pos_t* correction, int i)
+{
     if constexpr (kPositionCorrection)
-        return mixed_t(primary[i]) + mixed_t(correction[i]);
+    {
+        return static_cast<mixed_t>(primary[i]) + static_cast<mixed_t>(correction[i]);
+    }
     else
-        return mixed_t(primary[i]);
+    {
+        return static_cast<mixed_t>(primary[i]);
+    }
 }
 
 /// @brief Split an integration coordinate into its stored representation.
 /// @param value Coordinate [Angstrom].
 /// @param primary Receives the force-path value.
 /// @param correction Receives the remainder (unchanged without correction).
-__host__ __device__ __forceinline__ void
-split_position(mixed_t value, pos_t& primary, pos_t& correction) {
-    primary = pos_t(value);
+__host__ __device__ __forceinline__ void split_position(mixed_t value, pos_t& primary, pos_t& correction)
+{
+    primary = static_cast<pos_t>(value);
     if constexpr (kPositionCorrection)
-        correction = pos_t(value - mixed_t(primary));
+        correction = static_cast<pos_t>(value - static_cast<mixed_t>(primary));
 }
 
 /// @brief Store an integration coordinate into the stored columns.
@@ -72,9 +54,10 @@ split_position(mixed_t value, pos_t& primary, pos_t& correction) {
 /// @param correction Correction column, or null without correction.
 /// @param i Row.
 /// @param value Coordinate [Angstrom].
-__host__ __device__ __forceinline__ void
-store_position(pos_t* primary, pos_t* correction, int i, mixed_t value) {
-    pos_t hi, lo = pos_t(0);
+__host__ __device__ __forceinline__ void store_position(pos_t* primary, pos_t* correction, int i, mixed_t value)
+{
+    pos_t hi = 0;
+    auto lo = static_cast<pos_t>(0);
     split_position(value, hi, lo);
     primary[i] = hi;
     if constexpr (kPositionCorrection)
@@ -83,36 +66,12 @@ store_position(pos_t* primary, pos_t* correction, int i, mixed_t value) {
 
 // ── Fixed-point forces ────────────────────────────────────────────────
 
-/// @brief Encode one force value; false when it cannot be represented.
-/// @tparam T Precision the contribution was computed in.
-/// @param value Force [eV/Angstrom].
-/// @param encoded Fixed-point word, truncated toward zero.
-/// @return False for NaN, Inf or |value * scale| >= 2^63.
-template <typename T>
-__host__ __device__ __forceinline__ bool encode_force(T value,
-                                                      fixed_t& encoded) {
-    const T scaled = value * T(kForceFixedScale);
-    if (!(scaled < T(kFixedLimit) && scaled > -T(kFixedLimit)))
-        return false;
-    encoded = static_cast<fixed_t>(scaled);
-    return true;
-}
-
-/// @brief Decode a fixed-point force.
-/// @tparam T Consumer precision.
-/// @param encoded Fixed-point word.
-/// @return Force [eV/Angstrom].
-template <typename T>
-__host__ __device__ __forceinline__ T decode_force(fixed_t encoded) {
-    return T(encoded) * T(kForceFixedResolution);
-}
-
 /// @brief Record a fault; the first recorded row wins.
 /// @param fault Frame fault record (null: no record available).
-/// @param kind `ForceFault::kConversion` or `kAccumulation`.
+/// @param kind Fault kind from `ForceFault`.
 /// @param row Local row of the offending force.
-__device__ __forceinline__ void raise_force_fault(ForceFault* fault,
-                                                  unsigned kind, int row) {
+__device__ __forceinline__ void raise_force_fault(ForceFault* fault, unsigned kind, int row)
+{
     if (fault == nullptr)
         return;
     atomicCAS(&fault->row, -1, row);
@@ -122,8 +81,8 @@ __device__ __forceinline__ void raise_force_fault(ForceFault* fault,
 /// @brief Record a device reserve that a rebuild outgrew.
 /// @param fault Frame fault record (null: ignored).
 /// @param required Entries the rebuild needed.
-__device__ __forceinline__ void raise_capacity_fault(ForceFault* fault,
-                                                     long long required) {
+__device__ __forceinline__ void raise_capacity_fault(ForceFault* fault, long long required)
+{
     if (fault == nullptr)
         return;
     atomicMax(&fault->required, required);
@@ -137,48 +96,50 @@ __device__ __forceinline__ void raise_capacity_fault(ForceFault* fault,
 /// observed the fault. Uniform across the grid: faults are raised by earlier
 /// kernels in stream order.
 /// @param fault Frame fault record (null: never frozen).
-__device__ __forceinline__ bool state_frozen(const ForceFault* fault) {
-    return fault != nullptr && fault->kinds != 0;
-}
+__device__ __forceinline__ bool state_frozen(const ForceFault* fault) { return fault != nullptr && fault->kinds != 0; }
 
-/// @brief Check one returned fixed-point accumulation for wraparound.
-///
-/// Split from the atomic so a kernel can issue several atomics, do other
-/// work, and only then consume the returned words.
-/// @param old Word returned by the atomic add.
-/// @param encoded Fixed-point contribution that was added.
-/// @param fault Frame fault record.
-/// @param i Row the contribution was added to.
-__device__ __forceinline__ void check_fixed_sum(fixed_t old, fixed_t encoded,
-                                                ForceFault* fault, int i) {
-    using U = unsigned long long;
-    const U o = static_cast<U>(old), add = static_cast<U>(encoded);
-    const U sum = o + add;
-    if (((o ^ sum) & (add ^ sum)) >> 63)
+/// @brief Check an atomic limb addition without invoking signed overflow.
+__device__ __forceinline__ void check_fixed_sum(long long old, long long added, ForceFault* fault, int i)
+{
+    long long sum = 0;
+    if (!force_codec::sum_word(old, added, sum) || (std::is_same_v<fixed_t, long long> && sum == LLONG_MIN))
         raise_force_fault(fault, ForceFault::kAccumulation, i);
 }
 
-/// @brief Encode and atomically add a contribution; returns the previous
-///        word for a later `check_fixed_sum`.
-/// @tparam T Precision the contribution was computed in.
-/// @param force Force column.
-/// @param i Row.
-/// @param value Contribution [eV/Angstrom].
-/// @param fault Frame fault record (conversion faults are raised here).
-/// @param encoded Receives the encoded contribution (0 on conversion fault).
-/// @return Word held by the slot before the add.
-template <typename T>
-__device__ __forceinline__ fixed_t add_force_deferred(fixed_t* force, int i,
-                                                      T value,
-                                                      ForceFault* fault,
-                                                      fixed_t& encoded) {
+/// @brief Deposit the residual first and defer only the coarse overflow check.
+/// This keeps the twelve pending torsion adds at two registers per saved limb.
+/// The returned values of independent atomics are not a coherent pair. Near
+/// either limit, acquire the release sequence of coarse RMWs before reading
+/// the residual. The last coarse writer thus sees every residual deposit.
+template <force_codec::Storage Word>
+__device__ __forceinline__ long long deposit_fixed(Word* force, int i, Word encoded, ForceFault* fault,
+                                                   long long& added)
+{
     using U = unsigned long long;
-    if (!encode_force(value, encoded)) {
-        raise_force_fault(fault, ForceFault::kConversion, i);
-        encoded = 0;
+    if constexpr (std::is_same_v<Word, ForceWords>)
+    {
+        auto* residual = reinterpret_cast<U*>(&force[i].residual);
+        const U previous = atomicAdd(residual, U(encoded.residual));
+        check_fixed_sum(static_cast<long long>(previous), encoded.residual, fault, i);
+        added = encoded.coarse;
+        __threadfence(); // Publish the residual before the coarse RMW.
+        const U old = atomicAdd(reinterpret_cast<U*>(&force[i].coarse), static_cast<U>(added));
+        const auto coarse = static_cast<long long>(old + static_cast<U>(added));
+        constexpr long long max_carry = (LLONG_MAX / kResidualScale + 1);
+        if (coarse <= LLONG_MIN + max_carry || coarse >= LLONG_MAX - max_carry)
+        {
+            __threadfence(); // Acquire only on the near-limit path.
+            const auto current = static_cast<long long>(atomicAdd(residual, 0ULL));
+            if (!force_codec::in_force_range({coarse, current}))
+                raise_force_fault(fault, ForceFault::kAccumulation, i);
+        }
+        return static_cast<long long>(old);
     }
-    return static_cast<fixed_t>(
-        atomicAdd(reinterpret_cast<U*>(force + i), static_cast<U>(encoded)));
+    else
+    {
+        added = encoded;
+        return static_cast<long long>(atomicAdd(reinterpret_cast<U*>(force + i), static_cast<U>(added)));
+    }
 }
 
 /// @brief A thread's fixed-point force adds whose wraparound check is
@@ -189,12 +150,14 @@ __device__ __forceinline__ fixed_t add_force_deferred(fixed_t* force, int i,
 /// in registers; a slot whose row is negative is skipped.
 /// @tparam N Number of adds per thread.
 template <int N>
-struct DeferredForceAdds {
-    fixed_t old[N];   ///< Words returned by the atomics.
-    fixed_t added[N]; ///< Encoded contributions.
-    int row[N];       ///< Destination rows, -1 for an unused slot.
+struct DeferredForceAdds
+{
+    long long old[N];   ///< Words returned by the atomics.
+    long long added[N]; ///< Encoded contributions.
+    int row[N];         ///< Destination rows, -1 for an unused slot.
 
-    __device__ __forceinline__ DeferredForceAdds() {
+    __device__ __forceinline__ DeferredForceAdds()
+    {
 #pragma unroll
         for (int k = 0; k < N; ++k)
             row[k] = -1;
@@ -208,21 +171,30 @@ struct DeferredForceAdds {
     /// @param value Contribution [eV/Angstrom].
     /// @param fault Frame fault record.
     template <typename T>
-    __device__ __forceinline__ void add(int k, fixed_t* force, int i, T value,
-                                        ForceFault* fault) {
+    __device__ __forceinline__ void add(int k, fixed_t* force, int i, T value, ForceFault* fault)
+    {
         if (i < 0)
             return;
-        old[k] = add_force_deferred(force, i, value, fault, added[k]);
+        fixed_t encoded;
+        if (!encode_force(value, encoded))
+        {
+            raise_force_fault(fault, ForceFault::kConversion, i);
+            return;
+        }
+        old[k] = deposit_fixed(force, i, encoded, fault, added[k]);
         row[k] = i;
     }
 
     /// @brief Check every recorded add for wraparound.
     /// @param fault Frame fault record.
-    __device__ __forceinline__ void check(ForceFault* fault) const {
+    __device__ __forceinline__ void check(ForceFault* fault) const
+    {
 #pragma unroll
         for (int k = 0; k < N; ++k)
+        {
             if (row[k] >= 0)
                 check_fixed_sum(old[k], added[k], fault, row[k]);
+        }
     }
 };
 
@@ -231,12 +203,11 @@ struct DeferredForceAdds {
 /// @param i Row.
 /// @param encoded Fixed-point contribution.
 /// @param fault Frame fault record.
-__device__ __forceinline__ void add_fixed(fixed_t* force, int i,
-                                          fixed_t encoded, ForceFault* fault) {
-    using U = unsigned long long;
-    const U old =
-        atomicAdd(reinterpret_cast<U*>(force + i), static_cast<U>(encoded));
-    check_fixed_sum(static_cast<fixed_t>(old), encoded, fault, i);
+__device__ __forceinline__ void add_fixed(fixed_t* force, int i, fixed_t encoded, ForceFault* fault)
+{
+    long long added = 0;
+    const auto old = deposit_fixed(force, i, encoded, fault, added);
+    check_fixed_sum(old, added, fault, i);
 }
 
 /// @brief Accumulate a force contribution into a fixed-point column.
@@ -246,10 +217,11 @@ __device__ __forceinline__ void add_fixed(fixed_t* force, int i,
 /// @param value Contribution [eV/Angstrom].
 /// @param fault Frame fault record.
 template <typename T>
-__device__ __forceinline__ void add_force(fixed_t* force, int i, T value,
-                                          ForceFault* fault) {
+__device__ __forceinline__ void add_force(fixed_t* force, int i, T value, ForceFault* fault)
+{
     fixed_t encoded;
-    if (!encode_force(value, encoded)) {
+    if (!encode_force(value, encoded))
+    {
         raise_force_fault(fault, ForceFault::kConversion, i);
         return;
     }
@@ -266,19 +238,16 @@ __device__ __forceinline__ void add_force(fixed_t* force, int i, T value,
 /// @param value Contribution [eV/Angstrom].
 /// @param fault Frame fault record.
 template <typename T>
-__device__ __forceinline__ void add_force_owned(fixed_t* force, int i, T value,
-                                                ForceFault* fault) {
-    using U = unsigned long long;
+__device__ __forceinline__ void add_force_owned(fixed_t* force, int i, T value, ForceFault* fault)
+{
     fixed_t encoded;
-    if (!encode_force(value, encoded)) {
+    if (!encode_force(value, encoded))
+    {
         raise_force_fault(fault, ForceFault::kConversion, i);
         return;
     }
-    const U old = static_cast<U>(force[i]), add = static_cast<U>(encoded);
-    const U sum = old + add;
-    if (((old ^ sum) & (add ^ sum)) >> 63)
+    if (!force_codec::sum_fixed(force[i], encoded, force[i]))
         raise_force_fault(fault, ForceFault::kAccumulation, i);
-    force[i] = static_cast<fixed_t>(sum);
 }
 
 /// @brief Overwrite a force slot.
@@ -288,9 +257,9 @@ __device__ __forceinline__ void add_force_owned(fixed_t* force, int i, T value,
 /// @param value Force [eV/Angstrom].
 /// @param fault Frame fault record.
 template <typename T>
-__device__ __forceinline__ void store_force(fixed_t* force, int i, T value,
-                                            ForceFault* fault) {
-    fixed_t encoded = 0;
+__device__ __forceinline__ void store_force(fixed_t* force, int i, T value, ForceFault* fault)
+{
+    fixed_t encoded{};
     if (!encode_force(value, encoded))
         raise_force_fault(fault, ForceFault::kConversion, i);
     force[i] = encoded;
@@ -304,11 +273,12 @@ __device__ __forceinline__ void store_force(fixed_t* force, int i, T value,
 /// @param tag Global tag column of the same Frame.
 /// @param step Current step index.
 /// @return False when any fault kind is set.
-__device__ __forceinline__ bool
-forces_consumable(ForceFault* fault, const std::int64_t* tag, long long step) {
+__device__ __forceinline__ bool forces_consumable(ForceFault* fault, const std::int64_t* tag, long long step)
+{
     if (fault == nullptr || fault->kinds == 0)
         return true;
-    if (blockIdx.x == 0 && threadIdx.x == 0 && fault->step < 0) {
+    if (blockIdx.x == 0 && threadIdx.x == 0 && fault->step < 0)
+    {
         fault->step = step;
         fault->tag = (fault->row >= 0 && tag != nullptr) ? tag[fault->row] : -1;
     }
@@ -318,21 +288,19 @@ forces_consumable(ForceFault* fault, const std::int64_t* tag, long long step) {
 /// @brief The step a launch runs: the backend's device step copy when
 ///        present (a replayed graph reads the step it actually runs), the
 ///        host step otherwise (component tests without a backend, setup).
-__device__ __forceinline__ long long current_step(const long long* step_ptr,
-                                                  long long step) {
+__device__ __forceinline__ long long current_step(const long long* step_ptr, long long step)
+{
     return step_ptr ? *step_ptr : step;
 }
 
 /// @brief Integrator gate reading the step index from device memory, so a
 ///        replayed graph stamps the step it actually ran (null: `step`).
-__device__ __forceinline__ bool forces_consumable(ForceFault* fault,
-                                                  const std::int64_t* tag,
-                                                  const long long* step_ptr,
-                                                  long long step) {
+__device__ __forceinline__ bool forces_consumable(ForceFault* fault, const std::int64_t* tag, const long long* step_ptr,
+                                                  long long step)
+{
     if (fault == nullptr || fault->kinds == 0)
         return true;
     return forces_consumable(fault, tag, current_step(step_ptr, step));
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

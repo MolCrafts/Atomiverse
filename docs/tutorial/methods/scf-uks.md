@@ -1,24 +1,149 @@
 # Unrestricted Kohn–Sham DFT (UKS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Unrestricted Kohn–Sham DFT uses separate \(\alpha\)/\(\beta\) spatial MOs and
 densities (\(n_\alpha \neq n_\beta\) for open shells) with an
 exchange–correlation functional integrated on a molecular quadrature grid.
 The public method is `cpu::scf::UKS{basis, n_alpha, n_beta, xc}` (members
-`tol`, `max_iter`, `grid_level`, …) with `run(frame)` and analytic
+`set_convergence`, `set_max_iter`, `set_grid`, …) with `calc_energy(frame)` and analytic
 `forces(frame)`; the nuclear Hessian is the companion
 `cpu::scf::Hessian<cpu::scf::UKS>{uks}.run(frame, &guess)`
 (`cpu/scf/response.h`).
 
 The case has one section, the CPU nuclear Hessian of triplet O₂ below.
-UKS excited states live in [scf-tddft.md](scf-tddft.md). The case needs
+For linear-response excitations see [scf-tddft.md](scf-tddft.md). The case needs
 `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build environment
 `buildenv-gcc/2026.03-mpich`, see the repository build notes).
 
-Case: `ctest -R '^scf/uks$'` — sources and oracle record in [`regressions/scf/uks/`](../../../regressions/scf/uks/). One section of the case per `##` heading below: `atv_regressions --case scf/uks --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/uks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks).
+
+## Vertical excitation with frozen IMOM
+
+For a single alpha excitation, choose an occupied and a virtual orbital
+by their zero-based indices in the ground-state alpha spectrum. This
+water example promotes the highest occupied orbital to the lowest
+unoccupied orbital at fixed geometry.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+xyz = np.array([[0.0, 0.0, 0.0], [0.754, 0.0, 0.582], [-0.779, 0.0, 0.612]])  # Å
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+method = UKS("STO-3G", 5, 5, "LSDA", tol=1e-12, max_iter=200)
+method.set_grid("Fine")
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(8)
+method.set_convergence(method.tol, residual=1e-8)
+result = method.delta_scf(frame, from_mo=4, to_mo=5)
+print(result.e_ground, result.e_excited)  # Hartree
+print(result.delta_e_ev, frame.meta["energy"])  # gap and excited energy in eV
+print(method.occupations_alpha, method.occupations_beta)
+```
+
+Each call starts a fresh ground-state calculation. The initial maximum
+overlap method (IMOM) freezes the promoted alpha and unchanged beta
+occupied spaces as references. Both spin densities relax. At each
+iteration the orbitals with the largest projections onto their spin
+reference are occupied. Final MO indices can change as levels reorder.
+
+Inspect `result.particle_character` and `result.hole_character` for the
+projections of the original particle and hole onto the final occupied
+alpha space. The method rejects nonconvergence, a nonpositive gap or a
+particle projection no larger than the hole projection. These checks
+cannot uniquely identify a state in a degenerate manifold. The excited
+determinant can mix spin states. Use `method.spin_square()` to check it.
+
+## Semilocal optB88 for triplet oxygen
+
+`OptB88VdW` selects optB88 exchange and original PW92 local correlation
+(LibXC 139 and 12). The molecular energy excludes nonlocal vdW-DF
+correlation, dispersion corrections and exact exchange. Choose
+`Fine` explicitly for the level-3 grid.
+
+The SCF energy change compares successive energies evaluated with a
+consistent density for the core, Coulomb and exchange-correlation terms.
+Both the energy and orbital-gradient criteria must pass for convergence.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+xyz = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]])  # Å
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+frame["atoms"] = atoms
+method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7, tol=1e-12, max_iter=200)
+method.set_grid("Fine")
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(8, start=1)
+method.set_convergence(method.tol, residual=1e-8)
+forces = method.calc_forces(frame)
+print(method.energy(), forces)  # Hartree and eV/Å
+```
+
+For energy alone, call `method.calc_energy(frame)` and read `method.energy()`.
 
 ## uks-hessian-o2-sto3g — UKS nuclear Hessian, O₂ / LSDA / STO-3G {#uks-hessian-o2-sto3g}
+
+### Cartesian Hessian in Python
+
+Use a tight SCF tolerance because the gradient difference is divided by
+twice the displacement (0.0001 Bohr). This example computes the full
+6 × 6 energy Hessian in eV/Å².
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+xyz = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]])
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+frame["atoms"] = atoms
+
+ks = scf.UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
+ks.set_grid("Fine")
+ks.set_init_guess("minao")
+ks.set_convergence(ks.tol, residual=1e-8)
+ks.set_level_shift(0.2)  # Hartree
+h = scf.Hessian(ks).run(frame)
+print(ks.energy(), h.shape, h[2, 5])
+```
+
+The reference and both signs of every displacement use the same virtual
+orbital shift during SCF. Omit `ks.set_level_shift` to use the default of zero.
+If you select an effective core potential with `ks.set_ecp`, every displaced
+solve uses that potential and the same valence electron count.
+
+Here `h[2, 5]` couples the first two atoms along z. The array owns its
+data. The call updates the reference energy and leaves all coordinates
+and force columns unchanged. A failed SCF raises `RuntimeError`.
+
+Triplet oxygen can converge to different electronic states. Check that
+the reference energy is near −147.193805922283 Hartree for this geometry.
+The minimum above uses the explicit MINAO guess. Displacements start
+from its two converged spin densities.
 
 ### Summary
 
@@ -28,7 +153,7 @@ difference of **analytic** UKS nuclear forces (KS gradient with grid-response
 XC), not a full UCPKS closed form. The system is gas-phase triplet O₂
 (\(2S=2\), \(n_\alpha=9\), \(n_\beta=7\)), LSDA (Slater–VWN5) / STO-3G; the
 result is a dense \(3N\times 3N\) matrix in eV/Å² (`cpu::vib::HessianResult`).
-Multi-minima O₂ needs a ROKS density warm-start (the same path as the
+The archived O₂ C++ case uses a ROKS density warm-start (the same path as the
 `uks-tda-o2-lsda` section of `scf/tddft`). The accuracy pin is a PySCF 2.14.0
 FD of analytic UKS gradients (same algorithm class). Fair wall vs the FD
 twin: \(r = 2.13\) (≤10×). Roadmap: `docs/roadmap/dft.md` (UKS nuclear
@@ -37,11 +162,11 @@ Hessian via FD).
 ### Method
 
 **Energy.** LSDA = Slater exchange + VWN5 correlation. XC is integrated on a
-molecular grid (`GridLevel::MatchPySCF` for PySCF-parity gates).
+molecular grid (`GridLevel::Fine` for PySCF-parity gates).
 
 **Forces.** Analytic nuclear gradient from the unrestricted KS Lagrangian /
 energy-weighted density path, including semi-local XC and Becke grid-response
-terms (`UKS::forces`). Public units: eV/Å.
+terms (`UKS::calc_forces`). Public units: eV/Å.
 
 **Hessian.** Central FD of analytic forces, step \(h = 10^{-4}\) Bohr
 (displaced in Å via CODATA conversion), then symmetrized:
@@ -65,7 +190,7 @@ densities so the reference matches the PySCF UKS minimum used for the pin.
   derivatives (ALDA/response pieces are exercised by UKS TDA/TDDFT).
 - Mass-weighting, frequencies, IR intensities (those live on `vib::Hessian*` /
   RHF analytic Hessian paths).
-- Density-fitting RI Hessian (`ri != RI::None` throws; no silent fallback).
+- Density-fitting RI Hessian (throws; no silent fallback).
 - Hybrid-XC Hessian gates (LSDA only).
 
 ### Implementation
@@ -75,10 +200,10 @@ ROKS warm-start → UKS Hessian:
 ```cpp
 // O₂: Z=8, r = 1.2075 Å along z; 20 Å cubic box (gas phase)
 ATV::cpu::scf::ROKS roks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
-roks.tol = 1e-12;
-roks.max_iter = 200;
-roks.grid_level = ATV::cpu::scf::GridLevel::MatchPySCF;
-roks.run(frame);
+roks.set_convergence(1e-12);
+roks.set_max_iter(200);
+roks.set_grid(ATV::cpu::scf::GridLevel::Fine);
+roks.calc_energy(frame);
 
 using Spin = ATV::cpu::scf::SlaterDeterminant::Spin;
 ATV::cpu::scf::SCFInitialGuess guess;
@@ -88,9 +213,9 @@ guess.has_alpha = true;
 guess.has_beta = true;
 
 ATV::cpu::scf::UKS uks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
-uks.tol = 1e-12;
-uks.max_iter = 200;
-uks.grid_level = ATV::cpu::scf::GridLevel::MatchPySCF;
+uks.set_convergence(1e-12);
+uks.set_max_iter(200);
+uks.set_grid(ATV::cpu::scf::GridLevel::Fine);
 
 const ATV::cpu::vib::HessianResult res =
     ATV::cpu::scf::Hessian<ATV::cpu::scf::UKS>{uks}.run(frame, &guess);
@@ -124,7 +249,7 @@ imports PySCF.
 | Basis | STO-3G |
 | Angular | PySCF pin: `cart=True` (s/p only; cart ≡ spherical for this basis) |
 | SCF | UKS, `xc = "LDA,VWN"`, `conv_tol = 1e-12` |
-| Grid | ATV `MatchPySCF` vs PySCF level=3 (not bit-identical) |
+| Grid | ATV `Fine` vs PySCF level=3 (not bit-identical) |
 | Warm-start | ROKS densities → `SCFInitialGuess` for UKS |
 | \(E_{\mathrm{UKS}}\) | −147.193805922283 Ha (checked to 1e-6 Ha) |
 | Tol | **2e-2 eV/Å²** on nine gated elements; off-axis \(\lvert H_{ij}\rvert < 10^{-2}\) |
@@ -179,7 +304,7 @@ comparison is informative only. Twin command:
 
 - **Algorithm:** FD of analytic forces, not analytic UCPKS;
   \(O(N_{\mathrm{atoms}})\) SCFs dominate cost.
-- **Grid parity:** ATV `MatchPySCF` vs PySCF level=3 leaves ~1e-3 eV/Å force
+- **Grid parity:** ATV `Fine` vs PySCF level=3 leaves ~1e-3 eV/Å force
   residual → tol 2e-2 eV/Å² (not 1e-5).
 - **Multi-minima:** cold UKS on O₂ needs a ROKS (or equivalent) density
   warm-start to hit the pin minimum.

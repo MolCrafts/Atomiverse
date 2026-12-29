@@ -155,9 +155,9 @@ In the example, that choice appears directly in calls such as
 
 ```cpp
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, n_alpha, n_beta};
-uhf.tol = tol;
-uhf.max_iter = max_iter;
-uhf.run(frame);                       // eV energy on frame.meta.get(kEnergy)
+uhf.set_convergence(tol);
+uhf.set_max_iter(max_iter);
+uhf.calc_energy(frame);                       // eV energy on frame.meta.get(kEnergy)
 double e_ha = uhf.energy();           // total energy [Hartree]
 const auto& det = uhf.determinant();  // per-spin orbitals and occupations
 ```
@@ -193,8 +193,8 @@ frame.box = cpu::Box::cubic(20.0);
 
 cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
                    /*n_beta=*/0, /*charge=*/1};
-uhf.run(frame);  // frame.meta.get(kEnergy) [eV]; uhf.energy() [Hartree]
-cpu::scf::GradientResult g = uhf.forces(frame); // kAtom_fx/fy/fz [eV/Å]
+uhf.calc_energy(frame);  // frame.meta.get(kEnergy) [eV]; uhf.energy() [Hartree]
+cpu::scf::GradientResult g = uhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 ```
 
 The input you must choose carefully is the spin occupation. `n_alpha` and
@@ -288,14 +288,6 @@ multiplicity — it is $2S = n_\alpha - n_\beta = M - 1$. A PySCF doublet is
 Hund's rule, not because $M=3$ is the only valid input), and it does not
 protect against spin contamination — that diagnostic is the next section.
 
-<!-- Every (charge, M, n_alpha, n_beta) tuple and every rejected combination
-     in this section is regression-locked by
-     tests/cpu/scf/test_spin_resolution.cpp (test_cpu_scf_spin_resolution):
-     WorkedTableMatchesTutorialCh03, OhMinusChargeFoldsIntoElectronCount,
-     RejectsInvalidCombinations, FeedsUhfConfigRawCounts,
-     FeedsUksConfigRawCounts. Change one side only in lockstep with the
-     other. -->
-
 ## State-specific ionization
 
 The previous chapter's Koopmans section (see the Koopmans discussion in
@@ -363,9 +355,9 @@ channels with half of the converged neutral density,
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 
 cpu::scf::RHF neutral{basis, /*charge=*/0};
-neutral.tol = tol;
-neutral.max_iter = max_iter;
-neutral.run(frame);
+neutral.set_convergence(tol);
+neutral.set_max_iter(max_iter);
+neutral.calc_energy(frame);
 
 cpu::scf::SCFInitialGuess guess;                              // scf_guess.h
 guess.P_alpha = neutral.determinant().density(Spin::alpha);   // half the total
@@ -373,8 +365,8 @@ guess.P_beta  = guess.P_alpha;                                // restricted dens
 guess.has_alpha = guess.has_beta = true;
 
 cpu::scf::UHF cation{basis, N/2, N/2 - 1, /*charge=*/1};
-cation.tol = tol;
-cation.run(frame, &guess);
+cation.set_convergence(tol);
+cation.calc_energy(frame, &guess);
 ```
 
 A bare Hcore cold start converges to the same energy on these small systems —
@@ -465,8 +457,8 @@ unstable mode for use as a UHF guess:
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.run(frame); // H2, R = 1.5 Å
+rhf.set_convergence(1e-12);
+rhf.calc_energy(frame); // H2, R = 1.5 Å
 
 auto st = cpu::scf::Stability<cpu::scf::RHF>{rhf}.run();
 // st.internal_eigenvalue ≈ +0.71 Ha  → internally stable
@@ -475,7 +467,7 @@ if (!st.external_stable) {
     // Build a broken-symmetry guess from st.rotated_C; see
     // `h2_rhf_stability` for the full construction.
     cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/1};
-    uhf.run(frame, &guess);
+    uhf.calc_energy(frame, &guess);
     // uhf.energy() ≈ −0.958 Ha < rhf.energy() ≈ −0.911 Ha
 }
 ```
@@ -534,17 +526,17 @@ bug report.
 ```cpp
 // O2 triplet, R = 1.2075 Å, (n_alpha, n_beta) = (9, 7), STO-3G
 cpu::scf::ROHF rohf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7}; // requires n_alpha >= n_beta
-rohf.tol = 1e-12;
-rohf.run(frame);
+rohf.set_convergence(1e-12);
+rohf.calc_energy(frame);
 // energy ≈ −147.632167 Ha; spin contamination = 0
 
 // planar D3h methyl, R(C–H) = 1.079 Å, (5, 4)
 cpu::scf::ROHF ch3{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4};
-ch3.run(frame_ch3); // ≈ −39.072133 Ha, <S²> = 0.75
+ch3.calc_energy(frame_ch3); // ≈ −39.072133 Ha, <S²> = 0.75
 ```
 
-Unsupported paths raise rather than take a wrong branch: `forces()`,
-`mp2()`/`fci()`, `soscf`, and `level_shift` are not available for ROHF.
+Unsupported paths raise rather than take a wrong branch: `calc_forces()`,
+`mp2()`/`fci()`, SOSCF and a level shift are not available for ROHF.
 
 ### When to choose ROHF or UHF
 
@@ -604,7 +596,7 @@ The CPU call is Frame in / Frame out:
 ```cpp
 cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
 cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G}; // charge 0, tol 1e-10, max_iter 80, x2c true
-ghf.run(frame);   // kEnergy and kEnergyElectronic [eV]; ghf.energy() [Ha]
+ghf.calc_energy(frame);   // kEnergy and kEnergyElectronic [eV]; ghf.energy() [Ha]
 ```
 
 Four-component Dirac–Hartree–Fock is `cpu::scf::DHF` :
@@ -617,14 +609,14 @@ large/small metric, and Dirac–Coulomb (LL|LL)+(SS|LL). The (SS|SS)
 block is not assembled, and there is no Gaunt or Breit term. Shells
 with l > 1 throw `dhf_ao_lgt1`. `provides_force()` is false; `forces`
 throws `dhf_nuclear_forces`. There is no device path.
-The CPU call is Frame in / Frame out. `run(Frame&)` overwrites
-`kEnergy` and `kEnergyElectronic` [eV]; `run(const Frame&)` writes
+The CPU call is Frame in / Frame out. `calc_energy(Frame&)` overwrites
+`kEnergy` and `kEnergyElectronic` [eV]; `calc_energy(const Frame&)` writes
 nothing; `energy()` is the total in Hartree.
 
 ```cpp
 cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
-cpu::scf::DHF dhf{cpu::scf::BasisSet::CcPVDZ}; // hydrogen only; charge 0, tol 1e-10, max_iter 80
-dhf.run(frame);   // kEnergy and kEnergyElectronic [eV]; dhf.energy() [Ha]
+cpu::scf::DHF dhf{cpu::scf::BasisSet::CcPVDZ}; // hydrogen example, charge 0, tol 1e-10, max_iter 80
+dhf.calc_energy(frame);   // kEnergy and kEnergyElectronic [eV]; dhf.energy() [Ha]
 ```
 
 ### When the extra freedom matters
@@ -646,16 +638,16 @@ convergence the Mulliken spin vectors (real algebra: magnetisation in the
 ```cpp
 // equilateral H3, side 1.0 Å, STO-3G
 cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, /*n_electrons=*/3}; // total electron count for spinor aufbau
-ghf.tol = 1e-12;
-ghf.guess_spin_rotation = 2.0 * M_PI / 3.0; // geometry-adapted Néel angle
-ghf.run(frame);
+ghf.set_convergence(1e-12);
+ghf.set_guess_spin_rotation(2.0 * M_PI / 3.0); // geometry-adapted Néel angle
+ghf.calc_energy(frame);
 // energy ≈ −1.340440 Ha, below best collinear UHF by ~4.5 mHa
 ```
 
 **The initial guess must break collinearity.** A collinear guess is invariant
 under the SCF map (the Fock matrix stays block diagonal), so DIIS can converge
 cleanly to a collinear saddle whose energy equals UHF. Setting
-`guess_spin_rotation = 0` exhibits that trap (unit-tested). Construction of
+The rotation 0 exhibits that trap (unit-tested). Construction of
 the non-collinear guess follows the usual local-moment recipe: unrotated
 charge density plus site moments with angles
 \(\theta_\mu = \texttt{guess\_spin\_rotation}\cdot\mu\). Angles that are too
@@ -667,9 +659,9 @@ lands on the former; PySCF’s MINAO often lands on the latter. The non-collinea
 GHF minimum lies below both; full verification is in
 section `h3_ghf_sto3g` of case `scf/ghf`.
 
-Analytic nuclear forces are supported (`ghf.forces(frame)`; pin in section
+Analytic nuclear forces are supported (`ghf.calc_forces(frame)`; pin in section
 `ghf-grad-h3-sto3g` of case `scf/ghf`). Unsupported (explicit errors):
-`mp2()`/`fci()`, `soscf`, `level_shift`, EDIIS/ADIIS, non-Hcore guesses.
+`mp2()`/`fci()`, SOSCF, level shift, EDIIS/ADIIS, non-Hcore guesses.
 Spinor exchange requires a stored dense ERI (`compute_eri`, on by default).
 
 | System | Quantity | Engine | PySCF 2.14.0 |

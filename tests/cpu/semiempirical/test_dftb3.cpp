@@ -1,0 +1,137 @@
+/// @file tests/cpu/semiempirical/test_dftb3.cpp
+/// @brief Unit tests of `cpu::semiempirical::DFTB3` (cpu/semiempirical/dftb3.h):
+///        the force capability switch and the refusals and the mixed-set
+///        warning of `launch()`, and the Hubbard derivatives U^d.
+///        Table pins: basis_data/test_dftb_3ob_hubbard_derivs.cpp.
+
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <stdexcept>
+#include <string>
+
+#include <gtest/gtest.h>
+
+#include "atomiverse/core/log.h"
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
+#include "atomiverse/cpu/semiempirical/dftb3.h"
+
+#include "cpu/record/mrec_helpers.h"
+#include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/wrapped_molecule.h"
+
+using namespace ATV;
+using namespace ATV::cpu::semiempirical;
+
+namespace qm = atv_test::semiempirical;
+
+namespace
+{
+
+int count_substr(const std::string& hay, const std::string& needle)
+{
+    int n = 0;
+    for (std::size_t p = 0; (p = hay.find(needle, p)) != std::string::npos; p += needle.size())
+        ++n;
+    return n;
+}
+
+} // namespace
+
+TEST(DFTB3, BuildRejectsOddMolecularOccupation)
+{
+    auto frame = qm::make_h2();
+    frame.span(kAtom_atomic_number)[0] = 8;
+    cpu::Context ctx;
+    DFTB3 method{DftbSkSet::ThreeOb};
+    method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+    qm::expect_throw_has<std::invalid_argument>([&] { method.build({ctx, frame}); }, {"even electron count"});
+}
+
+// ── launch(): Hubbard derivatives ──────────────────────────────────────
+
+TEST(DFTB3, LaunchRejectsUnsetHubbardDerivatives)
+{
+    auto f = qm::make_water();
+    cpu::Context ctx;
+    DFTB3 d3{DftbSkSet::MioSketch};
+    d3.build({ctx, f});
+    qm::expect_throw_has<std::invalid_argument>([&] { d3.launch({ctx, f, 0, 0}); },
+                                                {"Z=8", "set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa)"});
+}
+
+TEST(DFTB3, LaunchRejectsHubbardDerivativesMissingElement)
+{
+    auto f = qm::make_fluorine_atom();
+    cpu::Context ctx;
+    DFTB3 d3{DftbSkSet::MioSketch};
+    d3.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+    d3.build({ctx, f});
+    qm::expect_throw_has<std::invalid_argument>([&] { d3.launch({ctx, f, 0, 0}); }, {"Z=9"});
+}
+
+// ── Construction and the mixed-set warning ─────────────────────────────
+
+TEST(DFTB3, SetHubbardDerivativesRejectsNonfiniteValue)
+{
+    DFTB3 d3{DftbSkSet::ThreeOb};
+    auto derivatives = basis_data::k3obHubbardDerivsHa;
+    derivatives[1] = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(d3.set_hubbard_derivatives(derivatives), std::invalid_argument);
+    EXPECT_EQ(d3.hubbard_du_ha()[1], 0);
+}
+
+TEST(DFTB3, ConstructorDerivesBoundaryAndMixingFromSkSet)
+{
+    const DFTB3 threeob{DftbSkSet::ThreeOb};
+    EXPECT_EQ(threeob.boundary(), DftbBoundary::cluster);
+    EXPECT_EQ(threeob.mix_beta(), 0.65);
+    const DFTB3 mio{DftbSkSet::MioSketch};
+    EXPECT_EQ(mio.boundary(), DftbBoundary::lattice);
+    EXPECT_EQ(mio.mix_beta(), 0.3);
+    EXPECT_THROW(DFTB3(DftbSkSet::MioSketch, DftbBoundary::cluster), std::invalid_argument);
+}
+
+TEST(DFTB3, LaunchWarnsOnceForMioSketchAndReturnsEnergy)
+{
+    auto f = qm::make_h2();
+    cpu::Context ctx;
+    DFTB3 d3{DftbSkSet::MioSketch};
+    d3.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+
+    const std::string path = atv_test::fresh_tmp_store("atv_test_dftb3_sk_set.log");
+    LogConfig lc;
+    lc.console = false;
+    lc.logfile = path;
+    log_init(lc);
+
+    d3.build({ctx, f});
+    d3.launch({ctx, f, 0, 0});
+    const double e1 = d3.last_energy();
+    EXPECT_TRUE(std::isfinite(e1));
+    d3.launch({ctx, f, 0, 0});
+    EXPECT_TRUE(std::isfinite(d3.last_energy()));
+    logger().flush();
+
+    std::ifstream in(path);
+    ASSERT_TRUE(in.good());
+    const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(count_substr(content, "supersedes the MIO parameter set"), 1);
+    std::remove(path.c_str());
+}
+
+TEST(DFTB3, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
+{
+    for (const auto boundary : {DftbBoundary::cluster, DftbBoundary::lattice})
+    {
+        DFTB3 method{DftbSkSet::ThreeOb, boundary};
+        method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+        // Two equal atoms exchange no charge: the first cycle is the solution.
+        method.set_max_iter(1);
+        atv_test::expect_wrap_changes_nothing(qm::make_h2(), [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-9);
+    }
+}

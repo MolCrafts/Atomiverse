@@ -1,5 +1,11 @@
+/// @file tests/core/test_plan.cu
+/// @brief Unit tests of core/plan.h: the class `PlanBuilder` (`add`,
+///        `build`), instantiated on `cuda::Component` (host-only: no CUDA API
+///        call). The rest of plan.h is tested in test_plan.cpp.
 #include <gtest/gtest.h>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/stage.h"
@@ -9,18 +15,23 @@ using namespace ATV;
 
 // Dummy component for testing
 
-class DummyComponent : public cuda::Component {
+namespace
+{
+class DummyComponent : public cuda::Component
+{
   public:
-    DummyComponent(std::string n) : name_(std::move(n)) {}
+    explicit DummyComponent(std::string n) : name_(std::move(n)) {}
 
-    std::string name() const override { return name_; }
-    void launch(const cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return name_; }
+    void launch(const cuda::LaunchContext& /*ctx*/) override {}
 
   private:
     std::string name_;
 };
+} // namespace
 
-TEST(Plan, LayerSeparation) {
+TEST(PlanBuilder, BuildPlacesOperationInItsSlotOnHost)
+{
     // Plan builds on host with no CUDA API calls.
     DummyComponent comp("test");
     PlanBuilder<cuda::Component> builder;
@@ -32,7 +43,8 @@ TEST(Plan, LayerSeparation) {
     EXPECT_EQ(plan.slots[0].ops[0].component->name(), "test");
 }
 
-TEST(Plan, OrderBasedScheduling) {
+TEST(PlanBuilder, BuildOrdersOperationsOfOneSlotByOrder)
+{
     DummyComponent b("B");
     DummyComponent a("A");
 
@@ -48,10 +60,10 @@ TEST(Plan, OrderBasedScheduling) {
     EXPECT_EQ(slot.ops[1].component->name(), "B");
 }
 
-TEST(Plan, InvalidPhaseThrows) {
+TEST(PlanBuilder, BuildRejectsOutOfRangeSlot)
+{
     DummyComponent comp("bad");
     PlanBuilder<cuda::Component> builder;
     builder.add({999, 0, &comp});
-    EXPECT_THROW(builder.build(ATV::slot_count<md::Phase>()),
-                 std::runtime_error);
+    EXPECT_THROW(builder.build(ATV::slot_count<md::Phase>()), std::runtime_error);
 }

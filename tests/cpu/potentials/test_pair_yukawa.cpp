@@ -1,4 +1,7 @@
 /// @file tests/cpu/potentials/test_pair_yukawa.cpp
+/// @brief Unit tests of `cpu::PairYukawa` (cpu/potentials/pair_yukawa.h):
+///        analytic shifted energy and force, the virial
+///        (`pair_virial_helpers.h`) and the force/stress requests.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -8,11 +11,17 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 
+#include "cpu/potentials/pair_virial_helpers.h"
+
 using namespace ATV;
 
-namespace {
+namespace pot_test = atv_test::potentials;
 
-cpu::Frame dimer(double r) {
+namespace
+{
+
+cpu::Frame dimer(double r)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -30,8 +39,12 @@ cpu::Frame dimer(double r) {
 
 } // namespace
 
-TEST(PairYukawa, AnalyticEnergyAndForce) {
-    const double A = 2.0, kappa = 0.5, rc = 10.0, r = 3.0;
+TEST(PairYukawa, LaunchMatchesAnalyticShiftedEnergyAndForce)
+{
+    const double A = 2.0;
+    const double kappa = 0.5;
+    const double rc = 10.0;
+    const double r = 3.0;
     const double U_un = A * std::exp(-kappa * r) / r;
     const double U_rc = A * std::exp(-kappa * rc) / rc;
     const double U = U_un - U_rc;
@@ -60,4 +73,40 @@ TEST(PairYukawa, AnalyticEnergyAndForce) {
     EXPECT_NEAR(f.span(kAtom_fx)[1], -dUdr, 1e-12);
     (void)F0x;
     yuk.destroy({ctx, f});
+}
+
+// ── Virial and requests ──────────────────────────────────────────────────
+
+namespace
+{
+constexpr double kYukA = 10.0;    // [eV Å]
+constexpr double kYukKappa = 0.5; // [Å⁻¹]
+} // namespace
+
+TEST(PairYukawa, LaunchVirialMatchesPairSum)
+{
+    cpu::Frame f = pot_test::cluster(1.0);
+    cpu::PairYukawa yuk{kYukA, kYukKappa, pot_test::kVirialCutoff};
+    pot_test::expect_virial_matches_pair_sum(
+        yuk, f, pot_test::kVirialCutoff,
+        [&](int, int, double r2) {
+            const double r = std::sqrt(r2);
+            const double ex = std::exp(-kYukKappa * r);
+            // U = A e^{−κr}/r → dU/dr = −A e^{−κr} (κ/r + 1/r²)
+            const double dUdr = -kYukA * ex * (kYukKappa / r + 1.0 / r2);
+            return -dUdr / r;
+        },
+        1.0);
+}
+
+TEST(PairYukawa, LaunchVirialTraceIsMinusThreeVdEdV)
+{
+    pot_test::expect_virial_trace_is_minus_three_v_dedv(
+        [] { return cpu::PairYukawa{kYukA, kYukKappa, pot_test::kVirialCutoff}; },
+        [](double l) { return pot_test::cluster(l); }, 1.0);
+}
+
+TEST(PairYukawa, LaunchAppliesForceAndStressRequestsIndependently)
+{
+    pot_test::expect_force_and_stress_requests_independent(cpu::PairYukawa{kYukA, kYukKappa, pot_test::kVirialCutoff});
 }

@@ -1,19 +1,22 @@
 # Restricted Kohn–Sham DFT (RKS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Restricted Kohn–Sham DFT describes a closed-shell system (\(n_\alpha =
 n_\beta\), one set of spatial MOs) with an exchange–correlation functional
 integrated on a molecular quadrature grid; hybrids add a fraction of exact
 exchange in the Fock build and double hybrids add scaled MP2 on the KS
-orbitals. The public method is `cpu::scf::RKS{basis, xc}` (members `tol`,
-`max_iter`, `grid_level`, …) with `run(frame)` and analytic `forces(frame)`.
+orbitals. The public method is `cpu::scf::RKS{basis, xc}` (`set_convergence`,
+`set_max_iter`, `set_grid`, …) with `calc_energy(frame)` and analytic `calc_forces(frame)`.
 Companion types bind it for the rest: `cpu::scf::MP2<cpu::scf::RKS>{rks}`
-(members `os_scale`, `ss_scale`; `run(frame)`) completes a double hybrid,
+(`set_spin_scaling`, `calc_energy(frame)`) completes a double hybrid,
 and `cpu::scf::Hessian<cpu::scf::RKS>{rks}.run(frame)` gives the nuclear
 Hessian (`cpu/scf/post_hf.h`, `cpu/scf/response.h`). Functional metadata are
 free lookups: `hybrid_exchange_fraction`, `hybrid_pt2_fraction`, `is_gga`,
 `rsh_exchange_params`.
+
+In each molecular RKS or UKS iteration, the energy change used for convergence
+compares two complete energy evaluations. Each uses the same density for the
+core Hamiltonian trace, Coulomb energy, exchange and correlation. The density
+from diagonalization enters the next iteration.
 
 All sections run on CPU. Besides the three documented below, the case carries
 `b3lyp-fused-jk-h2o` (B3LYP / def2-SVP H₂O through the restricted-hybrid
@@ -21,7 +24,44 @@ Fock build) and `cam-b3lyp-h2-sto3g` (H₂ CAM-B3LYP range-separated hybrid),
 whose oracle records live in the case `REFERENCE.md`. Background:
 [Ch. 5](../ch05-kohn-sham-dft.md), [Ch. 6](../ch06-hybrid-dft.md).
 
-Case: `ctest -R '^scf/rks$'` — sources and oracle record in [`regressions/scf/rks/`](../../../regressions/scf/rks/). One section of the case per `##` heading below: `atv_regressions --case scf/rks --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/rks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks).
+
+## Semilocal optB88 for asymmetric water
+
+`OptB88VdW` selects optB88 exchange and original PW92 local correlation
+(LibXC 139 and 12). The molecular energy excludes nonlocal vdW-DF
+correlation, dispersion corrections and exact exchange. Choose
+`Fine` explicitly for the level-3 grid.
+
+The SCF energy change compares successive energies evaluated with a
+consistent density for the core, Coulomb and exchange-correlation terms.
+Both the energy and orbital-gradient criteria must pass for convergence.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+xyz = np.array([[0.2, -0.1, 0.3], [0.97, 0.36, -0.14], [-0.31, 0.64, -0.37]])  # Å
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+method = RKS(basis="STO-3G", xc="OptB88VdW", tol=1e-12, max_iter=200)
+method.set_grid("Fine")
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(8, start=1)
+method.set_convergence(method.tol, residual=1e-8)
+forces = method.calc_forces(frame)
+print(method.energy(), forces)  # Hartree and eV/Å
+```
+
+For energy alone, call `method.calc_energy(frame)` and read `method.energy()`.
 
 ## Common setup and oracle
 
@@ -50,9 +90,9 @@ correlation form.
 
 ```cpp
 cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::scf::XCType::BLYP};
-rks.tol = 1e-10;
-rks.max_iter = 100;
-rks.run(frame);   // rks.energy() [Ha]; kEnergy [eV] on the Frame
+rks.set_convergence(1e-10);
+rks.set_max_iter(100);
+rks.calc_energy(frame);   // rks.energy() [Ha]; kEnergy [eV] on the Frame
 ```
 
 The section also checks `hybrid_exchange_fraction(BLYP) == 0` and
@@ -79,7 +119,7 @@ The section also checks `hybrid_exchange_fraction(BLYP) == 0` and
 Restricted B2PLYP (Grimme 2006) total energy on water / STO-3G: hybrid KS
 (\(a_x=0.53\) HF + semi-local B88/LYP) plus scaled canonical RMP2 on the KS
 orbitals (\(a_c=0.27\)). The path is `RKS{basis, XCType::B2PLYP}` bound by
-`MP2<RKS>` with `os_scale = ss_scale = hybrid_pt2_fraction(B2PLYP)`; KS SCF
+`MP2<RKS>` with both spin scales equal to `hybrid_pt2_fraction(B2PLYP)`; KS SCF
 alone is not the double-hybrid total. The PySCF pin is composed as
 `0.53*HF + 0.47*B88 + 0.73*LYP` + \(a_c\cdot E_{\mathrm{MP2}}\) (hosted libxc
 often lacks a named B2PLYP composite). Roadmap: `docs/roadmap/dft.md` §7
@@ -116,7 +156,7 @@ E_{\mathrm{tot}} = E_{\mathrm{KS}} + E_{\mathrm{corr}}.
 **Key approximations / exclusions.**
 
 - Canonical \(O(N^5)\) RMP2 (no RI, no frozen core: `ri=false`, `frozen=0`).
-- MatchPySCF quadrature for the hybrid-KS semi-local part.
+- Fine quadrature for the hybrid-KS semi-local part.
 - No B2PLYP analytic forces, Hessian, TDDFT, or open-shell (UKS/ROKS) double
   hybrid.
 - No other double hybrids (B2GP-PLYP, DSD-*, ωB97X-2, SCS-DH) — roadmap rows ○.
@@ -124,17 +164,16 @@ E_{\mathrm{tot}} = E_{\mathrm{KS}} + E_{\mathrm{corr}}.
 ### Implementation
 
 ```cpp
-using ATV::cpu::scf::XCType;
+using ATV::cpu::xc::XCType;
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, XCType::B2PLYP};
-rks.tol = 1e-10;
-rks.max_iter = 100;
+rks.set_convergence(1e-10);
+rks.set_max_iter(100);
 
-const double a_c = ATV::cpu::scf::hybrid_pt2_fraction(XCType::B2PLYP); // 0.27
+const double a_c = ATV::cpu::xc::hybrid_pt2_fraction(XCType::B2PLYP); // 0.27
 ATV::cpu::scf::MP2<ATV::cpu::scf::RKS> mp_corr{rks};
-mp_corr.os_scale = a_c;
-mp_corr.ss_scale = a_c;
+mp_corr.set_spin_scaling(a_c, a_c);
 
-const ATV::cpu::scf::MP2Result dh = mp_corr.run(frame);
+const ATV::cpu::scf::MP2Result dh = mp_corr.calc_energy(frame);
 // rks.energy()      [Ha] hybrid KS only
 // dh.e_corr_os/ss   [Ha] unscaled channels
 // dh.e_corr         [Ha] a_c * (OS+SS)
@@ -153,15 +192,15 @@ Functional metadata (no bag type):
 | ---- | ---- |
 | `rks.h` | `RKS` ctor / `XCType` latch |
 | `xc_functional.h` | `XCType::B2PLYP`, hybrid/PT2 fractions, `evaluate_xc` |
-| `post_hf.h` | `MP2<Method>`, `os_scale` / `ss_scale` |
-| `src/cpu/scf/xc_functional.cpp` | B2PLYP semi-local grid + fraction tables |
+| `post_hf.h` | `MP2<Method>`, `set_spin_scaling` |
+| `src/cpu/xc/xc_functional.cpp` | B2PLYP semi-local grid + fraction tables |
 
 ### Validation (vs PySCF)
 
 | Item | Value |
 | ---- | ----- |
 | Oracle SCF | `conv_tol = 1e-12` |
-| Atomiverse SCF | `tol = 1e-10`, MatchPySCF grid |
+| Atomiverse SCF | `tol = 1e-10`, Fine grid |
 | PySCF XC string | `0.53*HF + 0.47*GGA_X_B88 + 0.73*GGA_C_LYP` |
 | Tol | **1×10⁻⁶ Ha** on e_ks, unscaled MP2, PT2, e_tot |
 
@@ -226,6 +265,45 @@ B2PLYP; fair-bench and pin compose the same hybrid string as Atomiverse.
 
 ## rks-hessian-h2o-sto3g — RKS nuclear Hessian, H₂O / LSDA / STO-3G {#rks-hessian-h2o-sto3g}
 
+### Cartesian Hessian in Python
+
+Use a tight SCF tolerance because the gradient difference is divided by
+twice the displacement (0.0001 Bohr). This example computes the full
+9 × 9 energy Hessian in eV/Å².
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+xyz = np.array([[0.0, 0.0, 0.1173], [0.0, 0.7572, -0.4692], [0.0, -0.7572, -0.4692]])
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+
+ks = scf.RKS("STO-3G", "LSDA", tol=1e-12, max_iter=200)
+ks.set_grid("Fine")
+ks.set_init_guess("minao")
+ks.set_convergence(ks.tol, residual=1e-8)
+ks.set_level_shift(0.2)  # Hartree
+h = scf.Hessian(ks).run(frame)
+print(ks.energy(), h.shape, h[2, 5])
+```
+
+The reference and both signs of every displacement use the same virtual
+orbital shift during SCF. Omit `ks.set_level_shift` to use the default of zero.
+If you select an effective core potential with `ks.set_ecp`, every displaced
+solve uses that potential and the same valence electron count.
+
+Here `h[2, 5]` couples the first two atoms along z. The array owns its
+data. The call updates the reference energy and leaves all coordinates
+and force columns unchanged. A failed SCF raises `RuntimeError`.
+
 ### Summary
 
 Computes the Cartesian nuclear Hessian
@@ -240,11 +318,11 @@ gradients (same algorithm class). Fair wall vs the FD twin: \(r = 3.08\)
 ### Method
 
 **Energy.** LSDA = Slater exchange + VWN5 correlation, integrated on a
-molecular grid (`GridLevel::MatchPySCF` for PySCF-parity gates).
+molecular grid (`GridLevel::Fine` for PySCF-parity gates).
 
 **Forces.** Analytic nuclear gradient from the KS Lagrangian /
 energy-weighted density path, including semi-local XC and Becke grid-response
-terms (`RKS::forces`). Public units: eV/Å.
+terms (`RKS::calc_forces`). Public units: eV/Å.
 
 **Hessian.** Central FD of analytic forces, step \(h = 10^{-4}\) Bohr
 (displaced in Å via CODATA conversion), then symmetrized:
@@ -263,7 +341,7 @@ offline oracle and as `Hessian<ROHF>`.
   derivatives (ALDA/response pieces are exercised by TDDFT).
 - Mass-weighting, frequencies, IR intensities (those live on `vib::Hessian*` /
   RHF analytic Hessian paths).
-- Density-fitting RI Hessian (`ri != RI::None` throws; no silent fallback).
+- Density-fitting RI Hessian (throws; no silent fallback).
 - Hybrid-XC Hessian gates (LSDA only). The UKS Hessian is
   [`uks-hessian-o2-sto3g`](scf-uks.md#uks-hessian-o2-sto3g).
 
@@ -272,9 +350,9 @@ offline oracle and as `Hessian<ROHF>`.
 ```cpp
 // H₂O: Z = 8,1,1; 20 Å cubic box (gas phase)
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::scf::XCType::LSDA};
-rks.tol = 1e-12;
-rks.max_iter = 200;
-rks.grid_level = ATV::cpu::scf::GridLevel::MatchPySCF;
+rks.set_convergence(1e-12);
+rks.set_max_iter(200);
+rks.set_grid(ATV::cpu::scf::GridLevel::Fine);
 
 const ATV::cpu::vib::HessianResult res =
     ATV::cpu::scf::Hessian<ATV::cpu::scf::RKS>{rks}.run(frame);
@@ -301,7 +379,7 @@ eV/Å²).
 | Item | Value |
 | ---- | ----- |
 | SCF | RKS, `xc = "LDA,VWN"`, `conv_tol = 1e-12` |
-| Grid | ATV `MatchPySCF` (33632 pts) vs PySCF level=3 (33704 pts) |
+| Grid | ATV `Fine` (33632 pts) vs PySCF level=3 (33704 pts) |
 | \(E_{\mathrm{RKS}}\) | −74.732038853874 Ha (checked to 1e-6 Ha) |
 | Tol | **2e-2 eV/Å²** on fourteen gated elements |
 
@@ -355,7 +433,7 @@ comparison is informative only. Twin command:
 
 - **Algorithm:** FD of analytic forces, not analytic CPKS;
   \(O(N_{\mathrm{atoms}})\) SCFs dominate cost.
-- **Grid parity:** ATV `MatchPySCF` vs PySCF level=3 leaves ~2e-3 eV/Å force
+- **Grid parity:** ATV `Fine` vs PySCF level=3 leaves ~2e-3 eV/Å force
   residual → tol 2e-2 eV/Å² (not 1e-5).
 - **Scope gaps:** no RI Hessian; no frequencies/IR from this path; hybrids not
   gated (LSDA only).
@@ -369,3 +447,76 @@ comparison is informative only. Twin command:
   **220**, 377 (1994) — analytic DFT second derivatives (target closed form;
   this path ships FD of analytic forces).
 - PySCF `hessian.rks` / `grad.rks` — external oracle engines.
+
+## Molecular PW86PBE
+
+Choose `PW86PBE` for original Perdew–Wang 1986 exchange (LibXC 108)
+and PBE correlation (130). This pure GGA uses no exact exchange.
+Refitted PW86 (144) describes a different functional. On the molecular
+grid, the derivative with respect to the squared gradient retains its
+analytic limit at zero gradient. The plane-wave mask does not apply.
+
+This example evaluates water with the matched level-3 quadrature.
+The analytic forces include the response of the moving grid and its weights.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+ks = RKS("STO-3G", xc="PW86PBE", tol=1e-12, max_iter=200)
+ks.set_grid("Fine")
+ks.set_convergence(ks.tol, residual=1e-8)
+forces = ks.calc_forces(frame)
+print(ks.xc, ks.energy())  # Hartree
+print(forces)  # eV/Å
+```
+
+For an open shell, pass the same functional name to `UKS` and specify
+the two spin populations. The [DFT roadmap](../../roadmap/dft.md)
+links the water, triplet oxygen and one-electron hydrogen ion references.
+
+## PW92 correlation alone
+
+Use `xc="PW92"` in molecular `RKS` or `UKS` to isolate the original
+Perdew–Wang local correlation (LibXC `LDA_C_PW`, 12). This choice omits
+exchange and gradient corrections. It is useful for checking a correlation
+contribution. The reported total still includes kinetic, nuclear and
+Coulomb terms. PBE uses modified PW92 coefficients.
+
+With the water Frame from the preceding example, run
+
+```python
+ks = RKS("STO-3G", xc="PW92", tol=1e-12, max_iter=200)
+ks.set_grid("Fine")
+ks.set_convergence(ks.tol, residual=1e-8)
+ks.calc_energy(frame)
+print(ks.energy())  # Hartree
+print(ks.calc_forces(frame))  # eV/Å
+```
+
+Below a total density of 1e-15 electrons/Bohr³ the contribution vanishes.
+At and above that threshold RKS uses the total density directly. UKS
+floors each spin density at 1e-15 for evaluating the correlation per electron
+and potentials. See the [functional roadmap](../../roadmap/dft.md) for coverage.
+
+To evaluate the same correlation at one point, pass the two spin densities
+in electrons/Bohr³. The point evaluator uses the UKS spin floors and returns
+energy per volume (Hartree/Bohr³), two spin potentials (Hartree) and three
+zero gradient derivatives.
+
+```python
+from atomiverse.xc import evaluate_xc
+
+energy_density, va, vb, *_ = evaluate_xc("PW92", 0.4, 0.1)
+```

@@ -1,0 +1,175 @@
+/// @file tests/cpu/replica/test_replica_expansion.cpp
+/// @brief Unit tests of the replica expansion strategies of
+///        `cpu/replica/replica_expansion.h`: `LinearInterpolation` (NEB band)
+///        and `IdentityReplication` (PIMD / REMD copies).
+///
+/// Replicas come from a STRATEGY applied to one Frame, never from the user
+/// handing over N frames.
+
+#include <gtest/gtest.h>
+
+#include <stdexcept>
+#include <vector>
+
+#include "atomiverse/core/mat3.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/replica/replica_expansion.h"
+
+using namespace ATV;
+
+namespace
+{
+
+cpu::Frame two_atoms(double x0, double x1)
+{
+    cpu::Frame f(2);
+    f.span(ATV::kAtom_x)[0] = x0;
+    f.span(ATV::kAtom_y)[0] = 0.0;
+    f.span(ATV::kAtom_z)[0] = 0.0;
+    f.span(ATV::kAtom_x)[1] = x1;
+    f.span(ATV::kAtom_y)[1] = 0.0;
+    f.span(ATV::kAtom_z)[1] = 0.0;
+    f.span(ATV::kAtom_mass)[0] = f.span(ATV::kAtom_mass)[1] = 1.0;
+    f.span(ATV::kAtom_type)[0] = f.span(ATV::kAtom_type)[1] = 1;
+    f.span(kAtom_tag)[0] = 41;
+    f.span(kAtom_tag)[1] = 7;
+    f.span(kAtom_fx)[0] = 9;
+    f.box = ATV::cpu::Box::cubic(20.0);
+    return f;
+}
+
+} // namespace
+
+/// Linear interpolation puts image k at a fraction k/(N-1) of the way to the product.
+TEST(LinearInterpolation, ExpandPlacesImagesAlongTheChord)
+{
+    cpu::Frame initial = two_atoms(0.0, 1.0);
+    cpu::Frame final_state = two_atoms(0.0, 5.0); // atom 1 travels 4 A
+
+    cpu::LinearInterpolation expand{final_state, 5};
+    auto reps = expand.expand(initial);
+
+    ASSERT_EQ(reps.size(), 5u);
+    for (int k = 0; k < 5; ++k)
+    {
+        EXPECT_EQ(reps[k].frame.span(kAtom_tag)[0], 41);
+        EXPECT_EQ(reps[k].frame.span(kAtom_tag)[1], 7);
+        EXPECT_EQ(reps[k].frame.span(kAtom_fx)[0], 9);
+        reps[k].frame.span(kAtom_fx)[0] = k;
+        const double t = static_cast<double>(k) / 4.0;
+        EXPECT_NEAR(reps[k].frame.span(ATV::kAtom_x)[1], 1.0 + t * 4.0, 1e-12);
+        EXPECT_NEAR(reps[k].frame.span(ATV::kAtom_x)[0], 0.0, 1e-12) << "the fixed atom moved";
+        // The replica's parameter IS its position along the path.
+        EXPECT_NEAR(reps[k].parameter, t, 1e-12);
+    }
+    // The endpoints are exactly the endpoints — not an interpolation of them.
+    EXPECT_NEAR(reps[0].frame.span(ATV::kAtom_x)[1], 1.0, 1e-14);
+    EXPECT_NEAR(reps[4].frame.span(ATV::kAtom_x)[1], 5.0, 1e-14);
+}
+
+/// A band of two images has nothing between the endpoints to relax.
+TEST(LinearInterpolation, ConstructorRejectsFewerThanThreeImages)
+{
+    cpu::Frame f = two_atoms(0.0, 1.0);
+    EXPECT_THROW(cpu::LinearInterpolation(f, 2), std::invalid_argument);
+}
+
+/// A band between different systems is not a band.
+TEST(LinearInterpolation, ExpandRejectsAtomCountMismatch)
+{
+    cpu::Frame initial = two_atoms(0.0, 1.0);
+    cpu::Frame final_state(3);
+    final_state.box = ATV::cpu::Box::cubic(20.0);
+    cpu::LinearInterpolation expand{final_state, 4};
+    EXPECT_THROW((void)expand.expand(initial), std::invalid_argument);
+}
+
+/// IdentityReplication is the PIMD/REMD shape: N copies, each with its own parameter.
+/// It ships with no in-tree user — it is the evidence that ReplicaExpansion is a real
+/// strategy and not an NEB constructor in disguise.
+TEST(IdentityReplication, ExpandCopiesGeometryAndTagsParameters)
+{
+    cpu::Frame initial = two_atoms(0.0, 1.0);
+    cpu::IdentityReplication expand{{300.0, 350.0, 400.0, 450.0}}; // a temperature ladder
+
+    auto reps = expand.expand(initial);
+    ASSERT_EQ(reps.size(), 4u);
+    EXPECT_EQ(expand.n_replicas(), 4);
+    for (auto& r : reps)
+    {
+        EXPECT_EQ(r.frame.span(kAtom_tag)[0], 41);
+        EXPECT_EQ(r.frame.span(kAtom_tag)[1], 7);
+        EXPECT_EQ(r.frame.span(kAtom_fx)[0], 9);
+        r.frame.span(kAtom_fx)[0] = 0;
+        EXPECT_NEAR(r.frame.span(ATV::kAtom_x)[1], 1.0, 1e-14) << "identity replication changed the "
+                                                                  "geometry";
+    }
+    EXPECT_NEAR(reps[0].parameter, 300.0, 1e-12);
+    EXPECT_NEAR(reps[3].parameter, 450.0, 1e-12);
+}
+
+/// The parameter list's length IS the replica count — you cannot ask for 8 replicas and
+/// hand over 7 temperatures, because there is no separate count to disagree with.
+TEST(IdentityReplication, ConstructorRejectsFewerThanTwoParameters)
+{
+    EXPECT_THROW(cpu::IdentityReplication(std::vector<double>{300.0}), std::invalid_argument);
+}
+
+/// Frame in, Frame out: collapse selects the highest-energy image (the saddle).
+TEST(LinearInterpolation, CollapseSelectsHighestEnergyImage)
+{
+    cpu::Frame initial = two_atoms(0.0, 1.0);
+    cpu::Frame final_state = two_atoms(0.0, 5.0);
+    cpu::LinearInterpolation expand{final_state, 5};
+
+    auto reps = expand.expand(initial);
+    reps[0].frame.meta.get(ATV::kEnergy) = -1.0;
+    reps[1].frame.meta.get(ATV::kEnergy) = 0.5;
+    reps[2].frame.meta.get(ATV::kEnergy) = 2.5; // the barrier top
+    reps[3].frame.meta.get(ATV::kEnergy) = 0.7;
+    reps[4].frame.meta.get(ATV::kEnergy) = -1.2;
+
+    cpu::Frame out = two_atoms(0.0, 0.0);
+    expand.collapse(reps, out);
+
+    EXPECT_NEAR(out.span(ATV::kAtom_x)[1], reps[2].frame.span(ATV::kAtom_x)[1], 1e-14);
+    EXPECT_NEAR(out.meta.get(ATV::kEnergy), 2.5, 1e-14);
+}
+
+TEST(LinearInterpolation, CollapseKeepsFirstEndpointOnTie)
+{
+    auto initial = two_atoms(0.0, 1.0);
+    cpu::LinearInterpolation expansion{two_atoms(0.0, 5.0), 3};
+    auto images = expansion.expand(initial);
+    images[0].frame.meta.get(kEnergy) = 2.0;
+    images[1].frame.meta.get(kEnergy) = 1.0;
+    images[2].frame.meta.get(kEnergy) = 2.0;
+
+    auto out = two_atoms(0.0, -1.0);
+    expansion.collapse(images, out);
+    EXPECT_EQ(out.span(kAtom_x)[1], 1.0);
+    EXPECT_EQ(out.meta.get(kEnergy), 2.0);
+}
+
+TEST(IdentityReplication, CollapseCopiesFirstGeometryAndMetadataOnly)
+{
+    auto out = two_atoms(0.0, 1.0);
+    out.span(kAtom_fx)[0] = 7;
+    out.span(kAtom_vx)[0] = 9;
+    cpu::IdentityReplication expansion{{300, 350}};
+    auto images = expansion.expand(out);
+    auto& first = images[0].frame;
+    first.span(kAtom_x)[1] = 3;
+    first.span(kAtom_fx)[0] = 4;
+    first.span(kAtom_vx)[0] = 5;
+    first.box = cpu::Box::cubic(10);
+    first.meta.get(kEnergy) = 1;
+    images[1].frame.meta.get(kEnergy) = 2;
+
+    expansion.collapse(images, out);
+    EXPECT_EQ(out.span(kAtom_x)[1], 3);
+    EXPECT_EQ(out.meta.get(kEnergy), 1);
+    EXPECT_EQ(out.span(kAtom_fx)[0], 7);
+    EXPECT_EQ(out.span(kAtom_vx)[0], 9);
+    EXPECT_EQ(out.box.volume(), 8000);
+}

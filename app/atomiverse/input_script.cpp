@@ -11,30 +11,44 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
+#include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <iostream>
+#include <ranges>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <type_traits>
 #include <vector>
 
-namespace ATV {
-namespace app {
-namespace {
+namespace ATV::app
+{
+namespace
+{
 
-std::vector<std::string> tokenize(const std::string& line) {
+std::vector<std::string> tokenize(const std::string& line)
+{
     std::vector<std::string> tok;
     std::string cur;
-    for (char c : line) {
+    for (char c : line)
+    {
         if (c == '#')
             break;
-        if (c == ' ' || c == '\t' || c == '\r') {
-            if (!cur.empty()) {
+        if (c == ' ' || c == '\t' || c == '\r')
+        {
+            if (!cur.empty())
+            {
                 tok.push_back(cur);
                 cur.clear();
             }
-        } else {
+        }
+        else
+        {
             cur.push_back(c);
         }
     }
@@ -43,142 +57,292 @@ std::vector<std::string> tokenize(const std::string& line) {
     return tok;
 }
 
-double req_d(const std::vector<std::string>& t, std::size_t i,
-             const char* cmd) {
-    if (i >= t.size())
-        throw std::invalid_argument(std::string(cmd) + ": missing number");
-    return std::stod(t[i]);
+[[noreturn]] void refuse(const std::string& message) { throw std::invalid_argument(message); }
+
+/// The whole token must be one number: "1.0x" or "100.5 steps" is refused.
+template <typename T>
+T number(const std::string& token, const char* cmd)
+{
+    T value{};
+    const char* end = token.data() + token.size();
+    const auto [stop, error] = std::from_chars(token.data(), end, value);
+    if (error != std::errc{} || stop != end)
+    {
+        refuse(std::string(cmd) + ": '" + token + "' is not " +
+               (std::is_integral_v<T> ? "an integer in range" : "a finite number"));
+    }
+    if constexpr (std::is_floating_point_v<T>)
+    {
+        if (!std::isfinite(value))
+            refuse(std::string(cmd) + ": '" + token + "' is not a finite number");
+    }
+    return value;
 }
 
-int req_i(const std::vector<std::string>& t, std::size_t i, const char* cmd) {
-    if (i >= t.size())
-        throw std::invalid_argument(std::string(cmd) + ": missing integer");
-    return std::stoi(t[i]);
+/// An atom type of `create_box`, or 0 for '*'.
+int atom_type(const InputDeck& d, const std::string& token, const char* cmd, bool wildcard = true)
+{
+    if (wildcard && token == "*")
+        return 0;
+    if (d.ntypes == 0)
+        refuse(std::string(cmd) + ": put create_box first");
+    const int type = number<int>(token, cmd);
+    if (type < 1 || type > d.ntypes)
+        refuse(std::string(cmd) + ": type " + token + " is outside 1.." + std::to_string(d.ntypes) + " of create_box");
+    return type;
+}
+
+using Tokens = std::vector<std::string>;
+
+/// Refuse a line that does not have the exact form: a further keyword must
+/// not be dropped.
+void usage(bool matches, const char* form)
+{
+    if (!matches)
+        refuse(std::format("only '{}' is supported", form));
+}
+
+void read_units(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 2, "units <style>");
+    if (d.created_atoms || d.lattice_a > 0 || d.have_region || !d.masses.empty() || !d.pairs.empty() ||
+        d.pair_cut > 0 || d.neighbor_skin || d.velocity_T >= 0 || d.timestep_explicit)
+        refuse("units: select the style before giving any value");
+    d.units = units::parse_style(t[1]);
+    d.timestep = units::from_style(d.units).dt;
+}
+
+void read_dimension(InputDeck& /*d*/, const Tokens& t) { usage(t.size() == 2 && t[1] == "3", "dimension 3"); }
+
+void read_boundary(InputDeck& /*d*/, const Tokens& t)
+{
+    usage(t.size() == 4 && t[1] == "p" && t[2] == "p" && t[3] == "p", "boundary p p p");
+}
+
+void read_atom_style(InputDeck& /*d*/, const Tokens& t)
+{
+    usage(t.size() == 2 && t[1] == "atomic", "atom_style atomic");
+}
+
+void read_lattice(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 3 && t[1] == "sc", "lattice sc <a>");
+    d.lattice_a = number<double>(t[2], "lattice");
+    if (!(d.lattice_a > 0))
+        refuse("lattice: a must be > 0");
+}
+
+void read_region(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 9 && t[2] == "block", "region <id> block <xlo> <xhi> <ylo> <yhi> <zlo> <zhi>");
+    if (d.have_region)
+        refuse("region: only one region is supported");
+    d.region_id = t[1];
+    double* const bounds[] = {&d.xlo, &d.xhi, &d.ylo, &d.yhi, &d.zlo, &d.zhi};
+    for (std::size_t k = 0; k < 6; ++k)
+        *bounds[k] = number<double>(t[3 + k], "region");
+    if (!(d.xhi > d.xlo && d.yhi > d.ylo && d.zhi > d.zlo))
+        refuse("region: each upper bound must exceed the lower");
+    d.have_region = true;
+}
+
+void read_create_box(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 3, "create_box <ntypes> <region id>");
+    if (!d.have_region || t[2] != d.region_id)
+        refuse("create_box: no region '" + t[2] + "'");
+    if (d.ntypes != 0)
+        refuse("create_box: the box exists already");
+    const int ntypes = number<int>(t[1], "create_box");
+    if (ntypes < 1)
+        refuse("create_box: ntypes >= 1");
+    d.ntypes = ntypes;
+}
+
+void read_create_atoms(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 3 && t[2] == "box", "create_atoms <type> box");
+    if (d.created_atoms)
+        refuse("create_atoms: only one lattice of atoms is supported");
+    if (!(d.lattice_a > 0))
+        refuse("create_atoms: put lattice first");
+    d.type_id = atom_type(d, t[1], "create_atoms", false);
+    d.created_atoms = true;
+}
+
+void read_mass(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 3, "mass <type or *> <mass>");
+    const int type = atom_type(d, t[1], "mass");
+    const auto mass = number<double>(t[2], "mass");
+    if (!(mass > 0))
+        refuse("mass: must be > 0");
+    d.masses.emplace_back(type, mass);
+}
+
+void read_pair_style(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 3 && t[1] == "lj/cut", "pair_style lj/cut <cutoff>");
+    if (!d.pairs.empty())
+        refuse("pair_style: put it before pair_coeff");
+    d.pair_cut = number<double>(t[2], "pair_style");
+    if (!(d.pair_cut > 0))
+        refuse("pair_style: cutoff must be > 0");
+}
+
+void read_pair_coeff(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 5, "pair_coeff <type or *> <type or *> <eps> <sigma>");
+    if (!(d.pair_cut > 0))
+        refuse("pair_coeff: put pair_style first");
+    const InputDeck::PairCoeff pair{atom_type(d, t[1], "pair_coeff"), atom_type(d, t[2], "pair_coeff"),
+                                    number<double>(t[3], "pair_coeff"), number<double>(t[4], "pair_coeff")};
+    if (pair.eps < 0 || !(pair.sigma > 0))
+        refuse("pair_coeff: eps must be >= 0 and sigma > 0");
+    d.pairs.push_back(pair);
+}
+
+void read_neighbor(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 3 && t[2] == "bin", "neighbor <skin> bin");
+    d.neighbor_skin = number<double>(t[1], "neighbor");
+    if (*d.neighbor_skin < 0)
+        refuse("neighbor: skin must be >= 0");
+}
+
+void read_timestep(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 2, "timestep <dt>");
+    d.timestep = number<double>(t[1], "timestep");
+    d.timestep_explicit = true;
+    if (!(d.timestep > 0))
+        refuse("timestep: must be > 0");
+}
+
+void read_thermo(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 2, "thermo <every>");
+    d.thermo_every = number<int>(t[1], "thermo");
+    if (d.thermo_every < 0)
+        refuse("thermo: interval must be >= 0");
+}
+
+void read_velocity(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 5 && t[1] == "all" && t[2] == "create", "velocity all create <T> <seed>");
+    if (!d.created_atoms)
+        refuse("velocity: put create_atoms first");
+    d.velocity_T = number<double>(t[3], "velocity");
+    if (d.velocity_T < 0)
+        refuse("velocity: temperature must be >= 0");
+    d.velocity_seed = number<unsigned>(t[4], "velocity");
+}
+
+void read_run(InputDeck& d, const Tokens& t)
+{
+    usage(t.size() == 2, "run <steps>");
+    d.run_steps = number<int>(t[1], "run");
+    if (d.run_steps < 0)
+        refuse("run: steps >= 0");
+    d.have_run = true;
+}
+
+struct Command
+{
+    std::string_view name;
+    void (*read)(InputDeck& d, const Tokens& t);
+};
+constexpr Command kCommands[] = {
+    {"units", read_units},
+    {"dimension", read_dimension},
+    {"boundary", read_boundary},
+    {"atom_style", read_atom_style},
+    {"lattice", read_lattice},
+    {"region", read_region},
+    {"create_box", read_create_box},
+    {"create_atoms", read_create_atoms},
+    {"mass", read_mass},
+    {"pair_style", read_pair_style},
+    {"pair_coeff", read_pair_coeff},
+    {"neighbor", read_neighbor},
+    {"timestep", read_timestep},
+    {"thermo", read_thermo},
+    {"velocity", read_velocity},
+    {"run", read_run},
+};
+
+void read_command(InputDeck& d, const Tokens& t)
+{
+    const std::string& name = t[0];
+    if (d.have_run)
+        refuse(std::format("'{}' after 'run': a script has one 'run', and it is the last command", name));
+    const auto* const command = std::ranges::find(kCommands, name, &Command::name);
+    if (command == std::ranges::end(kCommands))
+        refuse(std::format("command '{}' is not supported; remove the line if the run does not need it", name));
+    command->read(d, t);
 }
 
 } // namespace
 
-InputDeck parse_input_script(std::istream& in) {
+InputDeck parse_input_script(std::istream& in)
+{
     InputDeck d;
     std::string line;
     int lineno = 0;
-    while (std::getline(in, line)) {
+    while (std::getline(in, line))
+    {
         ++lineno;
-        auto t = tokenize(line);
+        const auto t = tokenize(line);
         if (t.empty())
             continue;
-        const std::string& c = t[0];
-        try {
-            if (c == "units") {
-                if (t.size() < 2 || (t[1] != "metal" && t[1] != "atomiverse"))
-                    throw std::invalid_argument(
-                        "units: only 'metal' or 'atomiverse' "
-                        "(eV, Å, fs, amu) — no other LAMMPS unit sets");
-            } else if (c == "dimension") {
-                if (req_i(t, 1, "dimension") != 3)
-                    throw std::invalid_argument("dimension: only 3");
-            } else if (c == "boundary") {
-                // accepted; Box is periodic
-            } else if (c == "atom_style") {
-                if (t.size() < 2 || t[1] != "atomic")
-                    throw std::invalid_argument(
-                        "atom_style: only 'atomic' on this CLI slice");
-            } else if (c == "lattice") {
-                if (t.size() < 3 || t[1] != "sc")
-                    throw std::invalid_argument("lattice: only 'sc <a>'");
-                d.lattice_a = req_d(t, 2, "lattice");
-                if (!(d.lattice_a > 0))
-                    throw std::invalid_argument("lattice: a must be > 0");
-            } else if (c == "region") {
-                if (t.size() < 9 || t[2] != "block")
-                    throw std::invalid_argument(
-                        "region: only 'region box block xlo xhi ylo yhi zlo "
-                        "zhi'");
-                d.xlo = req_d(t, 3, "region");
-                d.xhi = req_d(t, 4, "region");
-                d.ylo = req_d(t, 5, "region");
-                d.yhi = req_d(t, 6, "region");
-                d.zlo = req_d(t, 7, "region");
-                d.zhi = req_d(t, 8, "region");
-                d.have_region = true;
-            } else if (c == "create_box") {
-                d.ntypes = req_i(t, 1, "create_box");
-                if (d.ntypes < 1)
-                    throw std::invalid_argument("create_box: ntypes >= 1");
-            } else if (c == "create_atoms") {
-                d.type_id = req_i(t, 1, "create_atoms");
-                d.created_atoms = true;
-            } else if (c == "mass") {
-                // mass * m   or  mass 1 m
-                d.mass = req_d(t, t.size() >= 3 ? 2 : 1, "mass");
-                if (!(d.mass > 0))
-                    throw std::invalid_argument("mass: must be > 0");
-            } else if (c == "pair_style") {
-                if (t.size() < 3 || t[1] != "lj/cut")
-                    throw std::invalid_argument(
-                        "pair_style: only 'lj/cut <cutoff>' on this CLI slice");
-                d.pair_cut = req_d(t, 2, "pair_style");
-            } else if (c == "pair_coeff") {
-                // pair_coeff * * eps sigma
-                if (t.size() < 5)
-                    throw std::invalid_argument(
-                        "pair_coeff: 'pair_coeff * * eps sigma'");
-                d.pair_eps = req_d(t, 3, "pair_coeff");
-                d.pair_sigma = req_d(t, 4, "pair_coeff");
-                d.have_pair = true;
-            } else if (c == "neighbor") {
-                d.neighbor_skin = req_d(t, 1, "neighbor");
-            } else if (c == "neigh_modify") {
-                // accepted no-op (defaults match LAMMPS)
-            } else if (c == "timestep") {
-                d.timestep = req_d(t, 1, "timestep");
-                if (!(d.timestep > 0))
-                    throw std::invalid_argument("timestep: must be > 0");
-            } else if (c == "thermo") {
-                d.thermo_every = req_i(t, 1, "thermo");
-            } else if (c == "thermo_style") {
-                // accepted no-op
-            } else if (c == "velocity") {
-                // velocity all create T seed
-                if (t.size() < 5 || t[2] != "create")
-                    throw std::invalid_argument(
-                        "velocity: only 'velocity all create T seed'");
-                d.velocity_T = req_d(t, 3, "velocity");
-                d.velocity_seed =
-                    static_cast<unsigned>(req_i(t, 4, "velocity"));
-            } else if (c == "run") {
-                d.run_steps = req_i(t, 1, "run");
-                if (d.run_steps < 0)
-                    throw std::invalid_argument("run: steps >= 0");
-            } else if (c == "log" || c == "echo" || c == "processor"
-                       || c == "comm_modify" || c == "newton") {
-                // accepted no-op (LAMMPS noise)
-            } else {
-                throw std::invalid_argument("unknown command '" + c + "'");
-            }
-        } catch (const std::exception& e) {
-            throw std::invalid_argument("line " + std::to_string(lineno) + ": "
-                                        + e.what());
+        try
+        {
+            read_command(d, t);
+        }
+        catch (const std::exception& e)
+        {
+            throw std::invalid_argument("line " + std::to_string(lineno) + ": " + e.what());
         }
     }
     return d;
 }
 
-void run_input_deck(const InputDeck& d, std::ostream& log) {
-    if (!d.have_region)
-        throw std::invalid_argument("input: missing 'region box block …'");
+double InputDeck::type_mass() const
+{
+    // The last line that names the type wins.
+    for (const auto& masse : std::views::reverse(masses))
+    {
+        if (masse.first == 0 || masse.first == type_id)
+            return masse.second;
+    }
+    throw std::invalid_argument("input: missing 'mass' of type " + std::to_string(type_id));
+}
+
+const InputDeck::PairCoeff& InputDeck::type_pair() const
+{
+    for (const auto& pair : std::views::reverse(pairs))
+    {
+        if ((pair.i == 0 || pair.i == type_id) && (pair.j == 0 || pair.j == type_id))
+            return pair;
+    }
+    const std::string type = std::to_string(type_id);
+    throw std::invalid_argument("input: missing pair_style/'pair_coeff' of "
+                                "types " +
+                                type + " " + type);
+}
+
+void run_input_deck(const InputDeck& d, std::ostream& log)
+{
     if (!d.created_atoms)
         throw std::invalid_argument("input: missing 'create_atoms'");
-    if (!(d.lattice_a > 0))
-        throw std::invalid_argument("input: missing 'lattice sc <a>'");
-    if (!d.have_pair || !(d.pair_cut > 0))
-        throw std::invalid_argument("input: missing pair_style/pair_coeff");
+    if (!d.have_run)
+        throw std::invalid_argument("input: missing 'run <steps>'");
+    const double atom_mass = d.type_mass();
+    const auto& pair = d.type_pair();
 
     const double Lx = d.xhi - d.xlo;
     const double Ly = d.yhi - d.ylo;
     const double Lz = d.zhi - d.zlo;
-    if (!(Lx > 0 && Ly > 0 && Lz > 0))
-        throw std::invalid_argument("input: region extents must be positive");
 
     const int nx = static_cast<int>(std::floor(Lx / d.lattice_a + 1e-12));
     const int ny = static_cast<int>(std::floor(Ly / d.lattice_a + 1e-12));
@@ -195,44 +359,49 @@ void run_input_deck(const InputDeck& d, std::ostream& log) {
     auto mass = frame.span(ATV::kAtom_mass);
     int i = 0;
     for (int ix = 0; ix < nx; ++ix)
+    {
         for (int iy = 0; iy < ny; ++iy)
-            for (int iz = 0; iz < nz; ++iz) {
+        {
+            for (int iz = 0; iz < nz; ++iz)
+            {
                 x[i] = d.xlo + (ix + 0.5) * d.lattice_a;
                 y[i] = d.ylo + (iy + 0.5) * d.lattice_a;
                 z[i] = d.zlo + (iz + 0.5) * d.lattice_a;
                 type[i] = d.type_id;
-                mass[i] = d.mass;
+                mass[i] = atom_mass;
                 ++i;
             }
+        }
+    }
     frame.box = ATV::cpu::Box::orthorhombic(Lx, Ly, Lz);
 
     ATV::cpu::md::MD sim;
-    sim.set_evaluator(
-        ATV::cpu::PairLJCut{d.pair_eps, d.pair_sigma, d.pair_cut});
+    sim.set_units(units::style_name(d.units));
+    sim.set_evaluator(ATV::cpu::PairLJCut{pair.eps, pair.sigma, d.pair_cut});
     sim.set_neighbor(ATV::cpu::md::NeighborList<>{d.pair_cut, d.neighbor_skin});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{d.timestep});
     if (d.velocity_T > 0)
-        sim.set_observer(
-            ATV::cpu::md::InitVelocity{d.velocity_T, d.velocity_seed});
+        sim.set_observer(ATV::cpu::md::InitVelocity{d.velocity_T, d.velocity_seed});
     if (d.thermo_every > 0)
         sim.set_thermo(d.thermo_every);
     sim.build();
 
-    log << "atomiverse native input: n=" << n << "  box=" << Lx << " " << Ly
-        << " " << Lz << " Å  dt=" << d.timestep << " fs  steps=" << d.run_steps
-        << "\n";
-    if (d.run_steps > 0)
-        sim.run(frame, d.run_steps);
+    log << "atomiverse native input: n=" << n << "  box=" << Lx << " " << Ly << " " << Lz
+        << " units=" << units::style_name(d.units) << " dt=" << d.timestep << " steps=" << d.run_steps << "\n";
+    // Zero steps still evaluate the energy of the initial state.
+    sim.run(frame, d.run_steps);
     const double pe = frame.meta.get(ATV::kEnergy);
-    log << "PE = " << pe << " eV\n";
+    log << "PE = " << pe << " [" << units::style_name(d.units) << "]\n";
 }
 
-int run_input_script(const std::string& path, const std::string& log_path) {
+int run_input_script(const std::string& path, const std::string& log_path)
+{
     std::ifstream in(path);
     if (!in)
         throw std::runtime_error("cannot read '" + path + "'");
     const InputDeck deck = parse_input_script(in);
-    if (log_path.empty() || log_path == "none") {
+    if (log_path.empty() || log_path == "none")
+    {
         run_input_deck(deck, std::cout);
         return 0;
     }
@@ -243,5 +412,4 @@ int run_input_script(const std::string& path, const std::string& log_path) {
     return 0;
 }
 
-} // namespace app
-} // namespace ATV
+} // namespace ATV::app

@@ -1,5 +1,5 @@
 /// @file cpu/potentials/improper_harmonic.h
-/// @brief LAMMPS-style ImproperHarmonic — V = K(χ − χ₀)² (CPU).
+/// @brief Signed ImproperHarmonic — V = K(χ − χ₀)² (CPU).
 ///
 /// χ is the improper torsion angle (same plane-normal geometry as a proper
 /// dihedral). Topology lives in the improper per-atom columns; energy goes to
@@ -14,20 +14,23 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/improper.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Harmonic improper torsion.
 ///
-/// Per type: V = K (χ − χ₀)² with K [eV/rad²], χ₀ [rad]. Matches LAMMPS
-/// `improper_style harmonic` (angle between the two planes of the 4-tuple).
-class ImproperHarmonic : public Improper {
+/// V = K (χ − χ₀)² uses the signed angle χ in [−π, π] and leaves the
+/// displacement unwrapped. Conventions with an unsigned angle give different
+/// results for a nonzero equilibrium angle.
+class ImproperHarmonic : public Improper
+{
   public:
-    /// @param K     Force constants per improper type [eV/rad²].
+    /// @brief Construct from coefficients indexed by improper type.
+    /// @param K     Force constants per improper type [run energy units/rad²].
     /// @param chi0  Equilibrium improper angles per type [radians].
     ImproperHarmonic(std::vector<double> K, std::vector<double> chi0);
 
-    std::string name() const override { return "harmonic_improper"; }
+    [[nodiscard]] std::string name() const override { return "harmonic_improper"; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -39,9 +42,7 @@ class ImproperHarmonic : public Improper {
     std::vector<double> K_;
     std::vector<double> chi0_;
 
-    md::DropTally drops_;
     md::BondedTupleCache cache_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

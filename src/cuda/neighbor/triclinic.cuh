@@ -18,11 +18,13 @@
 
 #include "atomiverse/cuda/frame/box.cuh"
 
-namespace ATV::cuda::md::nlist {
+namespace ATV::cuda::md::nlist
+{
 
 /// @brief 3-component vector for device-side math.
 template <typename T>
-struct Vec3 {
+struct Vec3
+{
     T x, y, z;
 };
 
@@ -31,10 +33,10 @@ struct Vec3 {
 /// @param inv Output inverse matrix (row-major)
 /// @return determinant
 template <typename T>
-__host__ __device__ inline T invert_3x3(const T* m, T* inv) {
-    T det = m[0] * (m[4] * m[8] - m[5] * m[7])
-            - m[1] * (m[3] * m[8] - m[5] * m[6])
-            + m[2] * (m[3] * m[7] - m[4] * m[6]);
+__host__ __device__ inline T invert_3x3(const T* m, T* inv)
+{
+    T det =
+        m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
 
     T inv_det = T(1) / det;
     inv[0] = (m[4] * m[8] - m[5] * m[7]) * inv_det;
@@ -52,8 +54,8 @@ __host__ __device__ inline T invert_3x3(const T* m, T* inv) {
 /// @brief Cartesian to fractional: r_frac = inv_cell * r_cart
 /// where cell is row-major, inv_cell is inverse of cell.
 template <typename T>
-__host__ __device__ inline Vec3<T> cart_to_frac(T rx, T ry, T rz,
-                                                const force_t* inv_cell) {
+__host__ __device__ inline Vec3<T> cart_to_frac(T rx, T ry, T rz, const force_t* inv_cell)
+{
     return {inv_cell[0] * rx + inv_cell[1] * ry + inv_cell[2] * rz,
             inv_cell[3] * rx + inv_cell[4] * ry + inv_cell[5] * rz,
             inv_cell[6] * rx + inv_cell[7] * ry + inv_cell[8] * rz};
@@ -62,10 +64,11 @@ __host__ __device__ inline Vec3<T> cart_to_frac(T rx, T ry, T rz,
 /// @brief Clamp fractional coordinate to [0, 1).
 /// @brief Boundary epsilon for clamping fractional coordinates to [0,1).
 template <typename T>
-inline constexpr T kFracBoundaryEps = T(1e-6);
+inline constexpr T kFracBoundaryEps = static_cast<T>(1e-6);
 
 template <typename T>
-__device__ inline T clamp01(T v) {
+__device__ inline T clamp01(T v)
+{
     if (v < T(0))
         return T(0);
     if (v >= T(1))
@@ -75,7 +78,8 @@ __device__ inline T clamp01(T v) {
 
 /// @brief Wrap fractional coordinate to [0, 1).
 template <typename T>
-__host__ __device__ inline T wrap_frac(T f) {
+__host__ __device__ inline T wrap_frac(T f)
+{
     f -= floor(f);
     // Guard against numerical edge case where floor gives exactly 1.0
     if (f >= T(1))

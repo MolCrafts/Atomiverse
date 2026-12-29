@@ -1,14 +1,10 @@
 /// @file cpu/dynamics/nvt.h
-/// @brief cpu::md::NVT — LAMMPS `fix nvt`-style canonical-ensemble setup that
-///        bundles velocity-Verlet integration with a selectable thermostat.
+/// @brief cpu::md::NVT — canonical-ensemble setup that bundles velocity-Verlet
+///        integration with a selectable thermostat.
 ///
-/// In LAMMPS, `fix nvt` is a single user-facing fix that performs NVE time
-/// integration AND thermostatting, instead of requiring a separate `fix nve`
-/// + thermostat fix. `NVT` mirrors that ergonomic: one call,
-/// `sim.set_nvt(cpu::md::NVT{dt, T, tau, NVT::Thermostat::CSVR})`, configures
-/// the canonical ensemble — the user no longer wires `set_integrator` +
-/// `set_thermostat` separately, and CSVR is selected *under* NVT rather than as
-/// a free-floating component.
+/// One call, `sim.set_nvt(cpu::md::NVT(dt, T, tau))`,
+/// configures the canonical ensemble; no separate `set_integrator` +
+/// `set_thermostat` is needed.
 ///
 /// `NVT` is a configuration carrier, not a component: `MD::set_nvt` expands it
 /// into the existing `VelocityVerlet` integrator + the chosen thermostat
@@ -19,52 +15,82 @@
 /// the integrator at order 0; a lone component sees only the phase, not the
 /// order, so it cannot drive integrator-then-thermostat within one phase).
 /// Composing the proven components keeps each thermostat's physics exactly as
-/// validated standalone, while presenting the bundled LAMMPS ergonomic.
+/// validated standalone.
 ///
-/// @note LAMMPS itself ships CSVR as the separate `fix temp/csvr` (layered on
-/// `fix nve`), not under `fix nvt`. `NVT` unifies both thermostat choices under
-/// one canonical abstraction by request — cleaner than the LAMMPS split, and
-/// the standalone `VelocityVerlet` / `NoseHoover` / `FixCSVR` components plus the
-/// `set_integrator` + `set_thermostat` model remain available unchanged.
+/// @note `NVT` holds both thermostat choices under one abstraction; the
+/// standalone `VelocityVerlet` / `NoseHoover` / `FixCSVR` components plus the
+/// `set_integrator` + `set_thermostat` model remain available.
 #pragma once
 
+#include <cmath>
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
 /// @brief Canonical-ensemble (NVT) configuration: velocity-Verlet + a chosen
 ///        thermostat, applied via `MD::set_nvt`.
-struct NVT {
+class NVT
+{
+  public:
     /// @brief Thermostat strategy bundled under NVT.
-    enum class Thermostat { NoseHoover, CSVR };
+    enum class Thermostat
+    {
+        NoseHoover,
+        CSVR
+    };
 
-    double dt;  ///< Timestep [fs].
-    double T;   ///< Target temperature [K].
-    double tau; ///< Coupling time [fs] (CP2K TIMECON).
-    Thermostat thermo = Thermostat::CSVR; ///< Thermostat kind.
-    std::uint32_t seed = 0u;              ///< RNG seed (CSVR; ignored by NH).
+    /// @brief Linear change of the target temperature.
+    struct Ramp
+    {
+        double T_stop;      ///< Temperature after the ramp [K].
+        std::int64_t first; ///< First MD step.
+        std::int64_t last;  ///< Last MD step.
+    };
 
-    /// @brief Optional linear-ramp end temperature [K]. NaN (default) = no ramp
-    /// (constant T). When set, also set @ref ramp_first / @ref ramp_last.
-    double T_stop = nan_();
-    std::int64_t ramp_first = -1; ///< Ramp start step (inclusive).
-    std::int64_t ramp_last = -1;  ///< Ramp end step (inclusive).
-
-    /// @brief True when a `T_start → T_stop` ramp over [ramp_first, ramp_last]
-    /// is configured.
-    bool has_ramp() const {
-        return T_stop == T_stop /*not NaN*/ && ramp_first >= 0
-               && ramp_last >= 0;
+    /// @brief Constant-temperature setup.
+    /// @param dt Timestep [fs].
+    /// @param T Target temperature [K], also the start of a ramp.
+    /// @param tau Coupling time [fs].
+    /// @param thermostat Thermostat kind.
+    /// @param seed Random seed of CSVR. Nosé–Hoover draws no numbers.
+    NVT(double dt, double T, double tau, Thermostat thermostat = Thermostat::CSVR, std::uint32_t seed = 0)
+        : dt_(dt), T_(T), tau_(tau), thermostat_(thermostat), seed_(seed)
+    {
+        if (!(dt > 0.0) || !std::isfinite(dt) || !(T > 0.0) || !std::isfinite(T) || !(tau > 0.0) || !std::isfinite(tau))
+            throw std::invalid_argument("NVT: dt [fs], T [K] and tau [fs] must be finite and > 0");
     }
+
+    /// @brief Move the target linearly from `T` to `T_stop` over the MD steps
+    ///        `[first, last]` and hold it at `T_stop` afterwards.
+    /// @param T_stop Final temperature > 0 [K].
+    /// @param first First MD step of the ramp.
+    /// @param last Last MD step of the ramp, > `first`.
+    void set_ramp(double T_stop, std::int64_t first, std::int64_t last)
+    {
+        if (!(T_stop > 0.0) || !std::isfinite(T_stop))
+            throw std::invalid_argument("NVT: T_stop must be finite and > 0 [K]");
+        if (last <= first)
+            throw std::invalid_argument("NVT: the ramp needs last > first");
+        ramp_ = Ramp{T_stop, first, last};
+    }
+
+    [[nodiscard]] double dt() const noexcept { return dt_; }                         ///< Timestep [fs].
+    [[nodiscard]] double T() const noexcept { return T_; }                           ///< Target temperature [K].
+    [[nodiscard]] double tau() const noexcept { return tau_; }                       ///< Coupling time [fs].
+    [[nodiscard]] Thermostat thermostat() const noexcept { return thermostat_; }     ///< Thermostat kind.
+    [[nodiscard]] std::uint32_t seed() const noexcept { return seed_; }              ///< Random seed of CSVR.
+    [[nodiscard]] const std::optional<Ramp>& ramp() const noexcept { return ramp_; } ///< Temperature ramp, if any.
 
   private:
-    static constexpr double nan_() {
-        return __builtin_nan(""); // header-only sentinel; replaced by has_ramp
-    }
+    double dt_;
+    double T_;
+    double tau_;
+    Thermostat thermostat_;
+    std::uint32_t seed_;
+    std::optional<Ramp> ramp_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

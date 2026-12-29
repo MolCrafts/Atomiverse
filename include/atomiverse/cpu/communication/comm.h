@@ -1,20 +1,11 @@
 /// @file cpu/communication/comm.h
-/// @brief `cpu::Comm` — brick communicator contract and test-double seam
-///        (LAMMPS `Comm`).
+/// @brief `cpu::Comm` — brick communicator contract and test-double seam.
 ///
-/// Algorithm and communication structure transplanted from LAMMPS
-/// `src/comm.h` (checkout `78a7ddf`, 2026-08-25). Public API is ATV-native:
-/// methods take `LaunchContext` (Frame + DD) rather than a LAMMPS `Pointers`
-/// bag. `forward_comm(Packer&)` replays the Halo sendlists through a
-/// `ForwardPacker` (`component/comm.h`).
+/// Methods take a `LaunchContext` (Frame + DD). `forward_comm(Packer&)` replays
+/// the Halo sendlists through a `ForwardPacker` (`component/comm.h`).
 ///
-/// Extra-field reverse protocol follows LAMMPS `src/comm.h`, checkout
-/// `a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
-///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
+/// Extra per-atom fields are summed back to their owners by the same table in
+/// reverse.
 ///
 /// References:
 ///   * S. Plimpton, J. Comput. Phys. **117**, 1 (1995),
@@ -23,8 +14,8 @@
 ///     DOI 10.1016/j.cpc.2021.108171
 #pragma once
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 struct LaunchContext;
 
@@ -38,7 +29,7 @@ using Packer = ForwardPacker;
 ///
 /// This is a **contract and a test-double seam**, not a comm-style
 /// selection mechanism. Production has one implementation (`CommBrick`);
-/// `tests/cpu/driver/test_verlet_comm.cpp`'s `SpyComm` is the second.
+/// the `SpyComm` of `tests/cpu/driver/test_runtime.cpp` is the second.
 /// Shared swap-table logic lives on `Halo` / `Swap` (MPI-free). If a
 /// second production communicator arrives, shared code goes there — not
 /// into this base, and not into a `CommTiled` sibling that repeats the
@@ -47,7 +38,8 @@ using Packer = ForwardPacker;
 /// Owned by `communication::DomainRuntime` and published non-owning as
 /// `ctx.md.comm`. Users never construct a concrete communicator. The
 /// constructor of `CommBrick` is private.
-class Comm {
+class Comm
+{
   public:
     virtual ~Comm() = default;
 
@@ -85,5 +77,4 @@ class Comm {
     virtual void set_ghost_cutoff(double cutoff) = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

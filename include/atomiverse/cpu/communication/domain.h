@@ -12,7 +12,6 @@
 /// Owned by `communication::DomainRuntime`; non-owning pointer on
 /// `ctx.md.dd`.
 ///
-/// @see .claude/specs/parallel-md-engine.md  § A.1
 #pragma once
 
 #include <array>
@@ -26,17 +25,19 @@
 #include <mpi.h>
 #endif
 
-namespace ATV {
+namespace ATV
+{
 
-struct Mat3;
+class Mat3;
 
-namespace cpu {
+namespace cpu
+{
 
 class Frame;
 class Box;
 
-namespace md {
-namespace mpi {
+namespace md::mpi
+{
 
 /// @brief MD spatial domain decomposition state for a single rank.
 ///
@@ -69,7 +70,8 @@ namespace mpi {
 ///
 /// Frame alone owns nlocal, nghost and capacity. Domain state describes
 /// spatial ownership and derived tag lookup, never mirrors Frame row extents.
-struct DomainDecomposition {
+struct DomainDecomposition
+{
 #ifdef ATV_HAS_MPI
     /// @brief Borrowed communicator for the brick topology.
     MPI_Comm cart_comm = MPI_COMM_NULL;
@@ -84,16 +86,12 @@ struct DomainDecomposition {
     /// @brief Rank owning grid cell (cx, cy, cz): x-slowest row-major brick
     /// (periodic wrap NOT applied — caller wraps). The single source of
     /// truth for the rank ↔ coords convention; `dest_rank_for` and the
-    /// benchmark-side ownership pre-filters use it. (A LAMMPS-twolevel
-    /// node-aware mapping was evaluated here and measured indistinguishable
-    /// from row-major on this fabric at 1024 ranks — latency-bound, not
-    /// inter-node-bandwidth-bound — so the simple mapping stays.)
-    int rank_of(int cx, int cy, int cz) const noexcept {
-        return cx * (dims[1] * dims[2]) + cy * dims[2] + cz;
-    }
+    /// benchmark-side ownership pre-filters use it. (A two-level node
+    int rank_of(int cx, int cy, int cz) const noexcept { return cx * (dims[1] * dims[2]) + cy * dims[2] + cz; }
 
     /// @brief Inverse of `rank_of`: grid coords of `rank`.
-    void coords_of(int rank, int out[3]) const noexcept {
+    void coords_of(int rank, int out[3]) const noexcept
+    {
         out[0] = rank / (dims[1] * dims[2]);
         out[1] = (rank / dims[2]) % dims[1];
         out[2] = rank % dims[2];
@@ -116,9 +114,9 @@ struct DomainDecomposition {
     /// halo-list consumers rebuild when they observe a bump.
     std::uint64_t neighbor_generation = 0;
 
-    /// @brief Set by `Rebalance` after cut planes change. `NeighborList::
-    ///        decide_reneighbor` ORs this into nflag so the next Verlet
-    ///        step runs `exchange` + `borders`. Cleared at the start of
+    /// @brief Set by `Rebalance` after cut planes change.
+    ///        `NeighborList:: decide_reneighbor` ORs this into nflag so the
+    ///        next MD step runs `exchange` + `borders`. Cleared at the start of
     ///        `CommBrick::exchange`. Not `neighbor_generation`: exchange
     ///        itself bumps that counter, so keying nflag on it would
     ///        reneighbor every subsequent step.
@@ -138,8 +136,7 @@ struct DomainDecomposition {
     /// Hamiltonian and accumulates to a step-1000 catastrophic ε̇
     /// runaway under MSU PE stage-2 NPT. (Do not bump `neighbor_generation`
     /// from the halo path: that interacts with `exchange` first_launch
-    /// handling on a Zarr-loaded state; see
-    /// `.claude/notes/msu_stage2_conserved_drift_2026-05-27.md`.)
+    /// handling on a Zarr-loaded state.)
     std::uint64_t halo_generation = 0;
 
     /// @brief Depth [Angstrom] of the ghost shell the halo actually builds:
@@ -204,7 +201,7 @@ struct DomainDecomposition {
 #ifdef ATV_HAS_MPI
     /// @brief Release the Cartesian sub-communicator if still alive.
     ///
-    /// Called by `Backend::shutdown()` before `MPI_Finalize` so OpenMPI
+    /// Called by `Backend::shutdown()` before `MPI_Finalize` so the MPI library
     /// does not segfault trying to clean up a user comm that outlived the
     /// runtime. Safe to call when `cart_comm == MPI_COMM_NULL`.
     /// @param mpi_is_finalizing If true, the MPI runtime is shutting
@@ -255,17 +252,15 @@ struct DomainDecomposition {
     ///        yet known (falls back to a near-cubic factorization).
     /// @param ly Box edge along y [Angstrom].
     /// @param lz Box edge along z [Angstrom].
-    void init_topology(MPI_Comm world, double lx = 0.0, double ly = 0.0,
-                       double lz = 0.0);
+    void init_topology(MPI_Comm world, double lx = 0.0, double ly = 0.0, double lz = 0.0);
 
     /// @brief Pick the processor grid `dims_out[3]` (product == world_size)
     /// that minimizes the per-rank halo surface for a box of edge lengths
-    /// `lx, ly, lz` — LAMMPS ProcMap-style: more cuts along longer axes.
-    /// With `MPI_Dims_create`-style blind factorization an anisotropic box
-    /// (e.g. the PE melt at 1:1:4) gets its finest cuts on the SHORTEST
-    /// axis, producing sub-cutoff-thin slabs whose ghost shells dominate
-    /// the step at high rank counts (measured: PE strong-1024 Comm 63% of
-    /// the loop, negative 512→1024 scaling).
+    /// `lx, ly, lz`: more cuts along longer axes. With `MPI_Dims_create`-style
+    /// blind factorization an anisotropic box (e.g. the PE melt at 1:1:4) gets
+    /// its finest cuts on the SHORTEST axis, producing sub-cutoff-thin slabs
+    /// whose ghost shells dominate the step at high rank counts (measured: PE
+    /// strong-1024 Comm 63% of the loop, negative 512→1024 scaling).
     ///
     /// Honors the `ATV_FORCE_DIMS=Nx,Ny,Nz` env override (shared by every
     /// caller so builder-side pre-filtering and the DD always agree).
@@ -277,8 +272,7 @@ struct DomainDecomposition {
     /// @param ly Box edge along y [Angstrom].
     /// @param lz Box edge along z [Angstrom].
     /// @param dims_out Chosen factorization {dx, dy, dz}, dx*dy*dz == P.
-    static void choose_dims(int world_size, double lx, double ly, double lz,
-                            int dims_out[3]);
+    static void choose_dims(int world_size, double lx, double ly, double lz, int dims_out[3]);
 
     /// @brief Partition atoms across ranks by spatial position.
     ///
@@ -301,7 +295,7 @@ struct DomainDecomposition {
 #endif
 };
 
-} // namespace mpi
-} // namespace md
+} // namespace md::mpi
+
 } // namespace cpu
 } // namespace ATV

@@ -3,15 +3,29 @@
 from atomiverse._binding import _cpp
 
 #: Harmonic bond V = K(r - r0)^2 —
-#: ``cpu::BondHarmonic(K [eV/Å²] per type, r0 [Å] per type)``.
+#: ``cpu::BondHarmonic(K [energy/length²] per type, r0 [length] per type)``.
 Harmonic = _cpp.BondHarmonic
 
 #: Kremer-Grest FENE bond U = −½KR₀²ln(1 − (r/R₀)²) —
-#: ``cpu::BondFene(K [eV/Å²] per type, R0 [Å] per type)``. Finitely
+#: ``cpu::BondFene(K [energy/length²] per type, R0 [length] per type)``. Finitely
 #: extensible and loud about it: a bond at or beyond R₀ raises
 #: ``RuntimeError`` from ``run()`` rather than reporting an infinite energy.
 #: Normally paired with :data:`atomiverse.potentials.pair.WCA`, which is what
 #: keeps polymer chains from crossing through each other.
 Fene = _cpp.BondFene
 
-__all__ = ["Harmonic", "Fene"]
+#: Expanded FENE with a built-in repulsive LJ core at signed r - delta.
+FeneExpand = _cpp.BondFeneExpand
+
+#: Unshifted Morse bonds, one (D0, alpha, r0) row per bond type.
+Morse = _cpp.BondMorse
+
+#: Spline-resampled energies and signed radial forces per raw type.
+Table = _cpp.BondTable
+
+__all__ = ["Fene", "FeneExpand", "Harmonic", "Morse", "Table"]
+
+if hasattr(_cpp, "BondClass2"):
+    Class2 = _cpp.BondClass2
+    Class2Coeff = _cpp.BondClass2Coeff
+    __all__ += ["Class2", "Class2Coeff"]

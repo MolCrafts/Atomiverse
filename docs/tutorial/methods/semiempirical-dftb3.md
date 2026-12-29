@@ -1,8 +1,96 @@
 # SCC-DFTB3
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
+## Molecular 3ob-3-1
 
-Case: `ctest -R '^semiempirical/dftb3$'` — sources and oracle record in [`regressions/semiempirical/dftb3/`](../../../regressions/semiempirical/dftb3/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/dftb3 --section <name>`.
+Use a neutral closed-shell molecule containing H, C, N or O. The molecular
+calculation uses raw distances even when the Frame carries a box. It does
+not include periodic images, spin polarization, cell stress or dispersion.
+Supply the published Hubbard derivatives in Hartree explicitly. The table
+is indexed by atomic number. Missing, zero or nonfinite entries for any
+atom in the Frame raise an error.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.98, -0.26]))
+atoms.insert("y", np.array([0.0, 0.02, 0.96]))
+atoms.insert("z", np.array([0.0, -0.03, 0.12]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
+method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+method.set_convergence(1e-10)
+method.set_max_iter(200)
+method.calc_energy(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"])
+print(method.calc_forces(frame))
+print(method.last_scc_iterations(), method.last_scc_residual())
+```
+
+Frame values follow the run unit style, and so do `last_energy()`,
+`last_e2()` and `last_e3()`. In this example energy is in eV, gross Mulliken charges in elementary charges and
+forces in eV/Å. A positive charge denotes electron loss. Both calls
+replace energy and charges. Only `forces` replaces the three force columns
+and returns an array of shape `(N, 3)`. A driver launch adds energy and
+requested forces to the other contributions.
+For a single evaluation through the driver, use the same geometry in Å
+and the `metal` run style. Read the results from the Frame.
+
+```python
+frame.meta["units_style"] = "metal"
+atv.Evaluate(units="metal").set_evaluator(method).run(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"], frame["atoms"]["fx"])
+```
+
+The driver reuses the molecular workspace across geometry changes and atom
+reordering. Start a new driver run if the atom count, basis size or number
+of occupied orbitals changes. Each evaluation starts with zero charge
+fluctuations and an empty mixing history.
+
+The stopping criterion is the maximum change in atomic population in e.
+The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
+for 3ob. Exhausting the budget raises an error. The molecular method uses
+full third order and exponent-4 short-range damping for every pair with
+hydrogen, including H–H. The long-range Coulomb interaction stays intact.
+The on-site directed coefficient is half the Hubbard derivative.
+
+## Periodic 3ob-3-1 at Γ
+
+Choose `boundary=atv.semiempirical.DftbBoundary.lattice` explicitly. The default
+`cluster` ignores the cell regardless of its size. For the water Frame above,
+this example uses a 4.8 Å cubic cell and reports eV, elementary charges and
+eV/Å.
+
+```python
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(4.8)
+periodic = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, boundary=atv.semiempirical.DftbBoundary.lattice)
+periodic.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+periodic.set_convergence(1e-10)
+periodic.set_max_iter(200)
+forces = periodic.calc_forces(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"], forces)
+```
+
+Use a positive-volume cell periodic in all three directions. Skew cells are
+allowed. Keep the cell fixed within a driver run. Start a new run after changing
+the cell so the evaluator can rebuild the bond and reciprocal image lists.
+Keep the cell neutral and closed shell with H, C, N and O only.
+The Hamiltonian, overlap and repulsion include periodic images. Ewald
+summation handles the Coulomb tail and DampXH acts on short-range screening.
+Changing the supercell changes Γ sampling. Compare against the same supercell
+in DFTB+. This option supplies no stress, spin polarization, dispersion or
+additional k points. The historical MioSketch calculation retains its
+undamped finite image sum.
+
+## Historical mixed-set examples
 
 Self-consistent-charge **DFTB3** (Gaus, Cui, Elstner, *J. Chem. Theory
 Comput.* **7**, 931 (2011)) extends Elstner SCC-DFTB2 by a third-order
@@ -10,23 +98,23 @@ charge-fluctuation term \(E^{(3)}\) built from the charge derivative of the
 Elstner \(\gamma\) kernel (\(\Gamma_{AB}=\partial\gamma_{AB}/\partial q_A\),
 on-site \(U^{\mathrm{d}}\)). The concrete method is
 `cpu::semiempirical::DFTB3{cpu::semiempirical::DftbSkSet::MioSketch}` with
-parameters as public members (`hubbard_du_ha`, `scc_tol`, `max_scc`,
-`mix_beta`, `with_forces`; no `*Config` bag, no `make_*` / `build_*`), bound
+the setters `set_hubbard_derivatives`, `set_convergence`, `set_max_iter` and
+`set_mixing`, bound
 into `cpu::Evaluate` at `evaluate::Phase::evaluate`. Diagnostics after a run:
 `last_scc_residual()`, `last_scc_iterations()`, `last_e3()`. SK, Hubbard
 \(U\) and repulsives are static in-tree transcribed mio-1-1 H/C/N/O tables
-(`basis_data/dftb_mio_tables.h`, H–H via `internal::MioHHTable`); there is no
+(`basis_data/dftb_mio_tables.h`, `basis_data/dftb_mio_sk_tables.h`); there is no
 runtime `.skf` parser. Third-order Hubbard derivatives are **not** in that
-table: they are explicit `hubbard_du_ha` input in Ha, set to the published
+table: they are explicit `set_hubbard_derivatives` input in Ha, set to the published
 3ob values `basis_data::k3obHubbardDerivsHa`.
 
-The case is CPU-only and has three sections: `dftb3-water-mio` (below, H₂O
+The archived mixed-set case has three sections: `dftb3-water-mio` (below, H₂O
 SCC energy), `dftb3-analytic-forces` (H₂O closed-form forces vs re-SCC central
 FD, tol 3×10⁻⁵ eV/Å) and `dftb3-periodic-forces` (Γ-PBC C-chain forces vs
 re-SCC FD, tol 1×10⁻⁵ eV/Å). Their oracle records are in the case
 `REFERENCE.md`.
 
-## Oracle and parameter set
+### Mixed-set oracle and parameter set
 
 ```text
 oracle: literature
@@ -43,8 +131,8 @@ named reasons:
    (3ob-3-1 README, CC-BY-SA-4.0, Elstner/KIT; 3ob "supersedes the MIO
    parameter set"). The engine `ATV_WARN`s. This is a user-declared pairing,
    not a DFTB+-reproducible Hamiltonian.
-2. **Missing \(\gamma^h\) X–H damping (\(\zeta = 4.00\), DFTB+
-   `DampXHExponent`).** DFTB3/3ob is undefined without it.
+2. **MioSketch omits \(\gamma^h\) X–H damping (\(\zeta = 4.00\), DFTB+
+   `DampXHExponent`).** Select `threeob` for the damped cluster or lattice Hamiltonian.
 
 The real gates are the homonuclear reduction to the DFTB+ 24.1 / mio-1-1 H–H
 pin of [`dftb2-dftbplus-energy-pin`](semiempirical-dftb2.md#dftb2-dftbplus-energy-pin)
@@ -109,8 +197,8 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ, Γ, Uᵈ) → r
 2. **Electronic structure.** Assemble \(H^{0}\), \(S\); generalized eigenproblem;
    density \(P\); Mulliken \(\Delta q_A\).
 3. **SCC.** Build \(V^{(2)}+V^{(3)}\); Anderson charge mixing (`mix_beta`, default
-   0.3) until \(\max|\Delta q_{\mathrm{out}}-\Delta q_{\mathrm{in}}|<\texttt{scc_tol}\).
-   Exhausting `max_scc` **throws** (no silent budget-exhausted energy);
+   0.3) until \(\max|\Delta q_{\mathrm{out}}-\Delta q_{\mathrm{in}}|<\texttt{tol}\).
+   Exhausting `max_iter` **throws** (no silent budget-exhausted energy);
    undamped Picard is a period-2 limit cycle for polar systems.
 4. **Total energy.** Trace + \(E^{(2)}\) + \(E^{(3)}\) + repulsive →
    `frame.meta.get(kEnergy)` [eV]. Forces are off in this section.
@@ -123,24 +211,20 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ, Γ, Uᵈ) → r
 | Geometry (Å) | O \((0,0,0)\); H \((0.96,0,0)\); H \((-0.24,0.93,0)\) — slightly off-eq |
 | Box | cubic **20 Å** (isolation; molecular path) |
 | Public energy unit | **eV** on `frame.meta.get(kEnergy)` |
-| SCC | `scc_tol = 1e-10`, `max_scc = 50`, `mix_beta = 0.3` (default) |
-| \(U^{\mathrm d}\) | `hubbard_du_ha = basis_data::k3obHubbardDerivsHa` |
-| Forces | **off** (`with_forces = false`) |
-| DFTB2 twin | same geometry, `DFTB2{MioSketch}`, `boundary = DftbBoundary::cluster`, `scc_tol = 1e-10` |
+| SCC | `tol = 1e-10`, `max_iter = 50`, `mix_beta = 0.3` (default) |
+| \(U^{\mathrm d}\) | `set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa)` |
+| Forces | not requested (`run`) |
+| DFTB2 twin | same geometry, `DFTB2{MioSketch}`, `boundary = DftbBoundary::cluster`, `tol = 1e-10` |
 
 ### Implementation
 
 ```cpp
 cpu::Frame frame = make_water();   // geometry above, box cubic(20.0)
 
-cpu::Evaluate eval;
 cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
-dftb3.hubbard_du_ha = cpu::semiempirical::basis_data::k3obHubbardDerivsHa;
-dftb3.with_forces = false;
-dftb3.scc_tol = 1e-10;
-eval.on(evaluate::Phase::evaluate).add_ref(dftb3);
-eval.build();
-eval.run(frame);
+dftb3.set_hubbard_derivatives(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
+dftb3.set_convergence(1e-10);
+dftb3.calc_energy(frame);
 
 const double E_eV = frame.meta.get(kEnergy);
 // dftb3.last_scc_residual() < 1e-10; dftb3.last_e3() for the ratio gate
@@ -151,7 +235,7 @@ const double E_eV = frame.meta.get(kEnergy);
 | Method | `include/atomiverse/cpu/semiempirical/dftb3.h` |
 | Impl | `src/cpu/semiempirical/dftb3.cpp` |
 | SCC kernel (private) | `internal/dftb3_scc.h` |
-| mio-1-1 SK | `…/basis_data/dftb_mio_tables.h`, `…/basis_data/dftb_mio_hh_sk.h` |
+| mio-1-1 SK | `…/basis_data/dftb_mio_tables.h`, `…/basis_data/dftb_mio_sk_tables.h` |
 
 ### Validation
 
@@ -174,17 +258,11 @@ For homonuclear H₂ at \(r=0.74\) Å, \(\Delta q\equiv 0\) so
 
 | Twin | \(E\) [eV] | Notes |
 | ---- | ---------: | ----- |
-| DFTB3 H₂ | **−18.366350522958** | shared `MioHHTable` |
+| DFTB3 H₂ | **−18.366350522958** | shared `MioSkTable` |
 | DFTB2 H₂ / DFTB+ 24.1 pin | **−18.36635052** | residual ~3×10⁻⁹ eV |
 
 This is a recorded check, not a gate of this section (no standing unit test
 covers it).
-
-#### Absolute DFTB+ pin owed
-
-An absolute DFTB+ DFTB3 pin needs a matched Hamiltonian (3ob SK set with
-\(\gamma^h\) damping, `ThirdOrderFull = Yes` or diagonal DFTB3, same geometry
-and SCC tol); only then does `kPinEnergyEV` become an oracle value.
 
 ### Limitations
 
@@ -193,7 +271,7 @@ and SCC tol); only then does `kPinEnergyEV` become an oracle value.
 | Third-order SCC energy + exact \(\partial E^{(3)}/\partial\Delta q\) | gated here |
 | Anderson mix + throw-on-nonconvergence | gated here |
 | Homonuclear reduction to DFTB2 / DFTB+ H–H pin | recorded, not gated |
-| Absolute \(E\) vs DFTB+ for H₂O | owed (3ob SK + \(\gamma^h\)) |
+| Absolute \(E\) vs DFTB+ for H₂O | see the separate molecular 3ob case |
 | Spin / k-mesh / cell stress / D3 / TD-DFTB on DFTB3 | out of scope |
 | Live oracle in CI | **forbidden** — offline pins only |
 

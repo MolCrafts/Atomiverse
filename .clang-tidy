@@ -1,0 +1,113 @@
+---
+# The configuration of Microsoft's CCF (C++ Core Guidelines, bugprone, performance, modernize,
+# readability), adapted to numerical code. pre-push checks the changed lines, master every file:
+# python3 .github/check.py tidy
+Checks: >
+  clang-diagnostic-*,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-optin.cplusplus.UninitializedObject,
+  -clang-analyzer-security.ArrayBound,
+  bugprone-*,
+  -bugprone-narrowing-conversions,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-casting-through-void,
+  -bugprone-reserved-identifier,
+  -bugprone-macro-parentheses,
+  -bugprone-branch-clone,
+  -bugprone-throwing-static-initialization,
+  -bugprone-compare-pointer-to-member-virtual-function,
+  concurrency-*,
+  cppcoreguidelines-*,
+  -cppcoreguidelines-avoid-do-while,
+  -cppcoreguidelines-pro-type-union-access,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-avoid-c-arrays,
+  -cppcoreguidelines-pro-type-const-cast,
+  -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-type-vararg,
+  -cppcoreguidelines-rvalue-reference-param-not-moved,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-avoid-magic-numbers,
+  misc-*,
+  -misc-const-correctness,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  -modernize-avoid-c-arrays,
+  openmp-exception-escape,
+  performance-*,
+  -performance-avoid-endl,
+  -performance-no-int-to-ptr,
+  portability-*,
+  -portability-avoid-pragma-once,
+  readability-*,
+  -readability-identifier-length,
+  -readability-avoid-nested-conditional-operator,
+  -readability-convert-member-functions-to-static,
+  -readability-uppercase-literal-suffix,
+  -readability-magic-numbers,
+
+  -bugprone-random-generator-seed,
+  -bugprone-signed-bitwise,
+  -cppcoreguidelines-missing-std-forward,
+  -cppcoreguidelines-non-private-member-variables-in-classes,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
+  -misc-confusable-identifiers,
+  -misc-multiple-inheritance,
+  -misc-override-with-different-visibility,
+  -modernize-use-designated-initializers,
+  -modernize-use-integer-sign-comparison,
+  -performance-enum-size,
+  -portability-template-virtual-member-function,
+  -readability-math-missing-parentheses,
+  -readability-redundant-member-init,
+  -readability-simplify-boolean-expr,
+  -readability-trailing-comma,
+# What the second block turns off, unlike CCF:
+#   compare-pointer-to-...    crashes in clang-tidy 23.1.8
+#   random-generator-seed     a run must be reproducible: seeds are parameters with a default
+#   signed-bitwise            masks and shells are int by the integer roles of AGENTS.md
+#   missing-std-forward       kernels call the functor that they take many times
+#   non-private-member-...    the same check runs as misc-non-private-member-variables-in-classes
+#   unchecked-container-...   at() in inner loops
+#   confusable-identifiers    l and I, rn and m are names of formulas
+#   multiple-inheritance      a component adds capability protocols (time step, curvature)
+#   override-with-...         hooks of the engine are private in the concrete class
+#   designated-initializers   rows of parameter tables
+#   integer-sign-comparison   std::cmp_less does not exist in device code; -Wsign-compare covers it
+#   enum-size                 enums are never stored in bulk
+#   template-virtual-...      only matters for MSVC's implicit instantiation
+#   math-missing-parentheses  a*b + c is clear
+#   redundant-member-init     wrong for xtensor_fixed (Vec3, Mat3): {} is what sets it to zero
+#   simplify-boolean-expr     turns !(x > 0), which rejects NaN, into x <= 0, which does not
+#   trailing-comma            clang-format owns the layout
+HeaderFilterRegex: '/(include/atomiverse|src|tests|benchmarks/perf|python/src/bindings|app|examples)/'
+HeaderFileExtensions: ['', h, hh, hpp, hxx, cuh]
+ImplementationFileExtensions: [c, cc, cpp, cxx, cu]
+# cuda/: a host compiler sees these headers without the device code that uses their types and members.
+ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m|include/atomiverse/cuda)/|lebedev_data'
+FormatStyle: file
+# The compile commands are those of GCC: its precompiled header and its own warnings mean nothing to clang.
+ExtraArgsBefore: ['-Wno-ignored-gch', '-Wno-unknown-warning-option']
+CheckOptions:
+  readability-function-cognitive-complexity.IgnoreMacros: true
+  readability-function-cognitive-complexity.Threshold: 50
+  readability-braces-around-statements.ShortStatementLines: 2
+  readability-implicit-bool-conversion.AllowPointerConditions: true
+  readability-implicit-bool-conversion.AllowIntegerConditions: true
+  # Value types: every member is public.
+  misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic: true
+  cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
+  cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
+  cppcoreguidelines-narrowing-conversions.WarnOnIntegerToFloatingPointNarrowingConversion: false
+  cppcoreguidelines-pro-type-member-init.IgnoreArrays: true
+  # Only a literal that is the constant to the last digit, not a coefficient near it.
+  modernize-use-std-numbers.DiffThreshold: 0.0000000000000001

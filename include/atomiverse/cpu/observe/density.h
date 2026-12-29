@@ -17,13 +17,13 @@
 /// captured by `cpu::CaptureBuffer`. The CUDA `cuda::DensityRecorder`
 /// captures P as its own payload block of the shared `cuda::CaptureBuffer`.
 ///
-/// @see cuda::DensityRecorder (cuda/recorder/density_recorder.cuh)
+/// @see cuda::DensityRecorder (cuda/record/density_recorder.cuh)
 #pragma once
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 // -- Result type ---------------------------------------------------------------
 
@@ -31,13 +31,14 @@ namespace cpu {
 ///
 /// The grid is axis-aligned and non-periodic.
 /// Indexing: rho[ix * ny * nz + iy * nz + iz]  (C order).
-struct DensityGrid {
+struct DensityGrid
+{
     int nx = 0, ny = 0, nz = 0;    ///< Grid dimensions.
     double ox = 0, oy = 0, oz = 0; ///< Grid origin [Angstrom].
     double lx = 0, ly = 0, lz = 0; ///< Box extent [Angstrom].
     std::vector<double> rho;       ///< Density values [nx*ny*nz, e/Bohr^3].
 
-    bool empty() const { return rho.empty(); }
+    [[nodiscard]] bool empty() const { return rho.empty(); }
 };
 
 // -- Free function -------------------------------------------------------------
@@ -48,10 +49,7 @@ struct DensityGrid {
 ///
 /// The grid bounds are determined from atom positions +/- padding.
 /// Element coverage follows the canonical STO-3G table
-/// (`scf/basis_data/sto3g.h`, currently H through O, s and p shells);
-/// returns an empty DensityGrid (rho.empty() == true) if any atom's Z
-/// has no entry there, or if `n_basis` does not match the STO-3G AO
-/// count of the geometry.
+/// (`scf/basis_data/sto3g.h`).
 ///
 /// @param type_id   Atomic numbers [n_atoms].
 /// @param x         Atom x positions [n_atoms, Angstrom].
@@ -63,13 +61,12 @@ struct DensityGrid {
 /// @param ny        Grid points along y.
 /// @param nz        Grid points along z.
 /// @param padding   Extra padding around atom bounds [Angstrom].
-/// @return Populated DensityGrid (rho in e/Bohr^3), or empty on failure.
-DensityGrid eval_density_grid(const std::vector<int>& type_id,
-                              const std::vector<double>& x,
-                              const std::vector<double>& y,
-                              const std::vector<double>& z, const double* P,
-                              int n_basis, int nx, int ny, int nz,
-                              double padding);
+/// @return Populated DensityGrid (rho in e/Bohr^3).
+/// @throws std::runtime_error / std::invalid_argument for an element without
+///         STO-3G data, an `n_basis` that is not the STO-3G AO count of the
+///         geometry, or invalid sizes.
+DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector<double>& x,
+                              const std::vector<double>& y, const std::vector<double>& z, const double* P, int n_basis,
+                              int nx, int ny, int nz, double padding);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

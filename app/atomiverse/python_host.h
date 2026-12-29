@@ -16,11 +16,14 @@
 
 #include <string>
 
-namespace ATV {
-namespace app {
+namespace ATV
+{
+namespace app
+{
 
 /// @brief Embeds CPython and runs one script as `__main__`.
-class PythonHost {
+class PythonHost
+{
   public:
     /// @brief Validate nothing further; publish the launcher marker.
     /// @param script Path to the Python script (validated by LauncherArgs).

@@ -30,7 +30,3 @@ removes the extension.
 
 Toolchain, module list and the full API:
 [Python package guide](https://github.com/MolCrafts/Atomiverse/blob/master/docs/user-guide/python.md).
-
-## License
-
-GPL-2.0-only.

@@ -3,7 +3,7 @@
 ///
 /// `molpy.Frame` is the canonical exchange layer; `cuda::Frame` is the CUDA
 /// backend's device-resident execution frame. The materializer is shared
-/// infrastructure (sibling of `cuda/transfer.cuh` at the backend root, per
+/// infrastructure (sibling of `cuda/frame/transfer.cuh` at the backend root, per
 /// the docs/developer/project-contract.md backend-layering rule) and is meant to run once per
 /// `run()` -- never inside a step loop.
 ///
@@ -18,19 +18,18 @@
 /// @see cuda::Frame for the CUDA execution frame
 /// @see molpy_cxx/bridge.h (molpy molcxx) for the molpy CXX FFI bridge
 //
-// Contract inheritance: cuda::to_molpy == cuda::to_cpu into a transient
-// host frame + cpu::to_molpy, so it inherits the cpu round-trip field
-// contract (see cpu/frame/molpy_exchange.h). to_cpu's returned field set
-// (x/v/f/tag/charge/image/scalars/box) covers every contract-written
-// field; the transient host frame's type/mass are zero-valued, but the
-// contract does not write those back, so no garbage reaches molpy.
+// Contract inheritance: cuda::to_molpy == cuda::to_cpu into a host frame
+// read from the target + cpu::to_molpy, so it writes the columns and the
+// metadata of the cpu round-trip field contract (see
+// cpu/frame/molpy_exchange.h) and leaves out what the caller did not give
+// and the device did not compute.
 #pragma once
 
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Build a .Frame into a new device-resident cuda::Frame.
 ///
@@ -47,14 +46,19 @@ Frame from_molpy(const molrs::FrameRef& src);
 
 /// @brief Export a cuda::Frame into an existing molpy.Frame.
 ///
-/// Performs an explicit D2H transfer (via `cuda::to_cpu`) into a transient
-/// `cpu::Frame`, then delegates to `cpu::to_molpy`. Overwrites the
-/// per-atom result columns (positions, velocities, forces, charge) and the
-/// system-scalar blocks; topology and box are left untouched.
+/// Reads `dst` into a transient `cpu::Frame`, performs an explicit D2H
+/// transfer onto it (via `cuda::to_cpu`), then delegates to
+/// `cpu::to_molpy`: it writes the columns that the CPU bridge writes. A
+/// velocity, charge or image column that `dst` does not have is written only
+/// when the device holds nonzero values in it, a tag column never; topology is
+/// left untouched.
 ///
 /// @param src cuda::Frame whose device state is exported.
-/// @param dst molpy.Frame to update in place (compatible atom count).
-void to_molpy(const Frame& src, molrs::FrameRef& dst);
+/// @param dst molpy.Frame to update in place, the one `from_molpy` read or one
+///            with the same atoms.
+/// @param copy_forces Write the forces. Pass true only after the forces were
+///                    computed: the device forces are zero before.
+/// @throws std::invalid_argument when the atom counts differ.
+void to_molpy(const Frame& src, molrs::FrameRef& dst, bool copy_forces);
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

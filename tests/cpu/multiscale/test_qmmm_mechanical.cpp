@@ -1,4 +1,7 @@
 /// @file tests/cpu/multiscale/test_qmmm_mechanical.cpp
+/// @brief Unit tests of `cpu::QmmmMechanical`
+///        (cpu/multiscale/qmmm_mechanical.h): mechanical-embedding QM/MM with
+///        a DFTB2 engine, one launch on H2 + one MM site.
 #include <cmath>
 #include <stdexcept>
 
@@ -14,17 +17,18 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-void insert_qm_mask(cpu::Frame& f) {
-    f.blocks.at("atoms").insert(
-        "qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
-                              kDynamicFieldId});
+void insert_qm_mask(cpu::Frame& f)
+{
+    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
 }
 
 } // namespace
 
-TEST(QmmmMechanical, RequiresEngine) {
+TEST(QmmmMechanical, BuildRejectsMissingEngine)
+{
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_type)[0] = 1;
@@ -40,7 +44,8 @@ TEST(QmmmMechanical, RequiresEngine) {
     EXPECT_THROW(m.build({ctx, f}), std::runtime_error);
 }
 
-TEST(QmmmMechanical, H2PlusArWithDftb2) {
+TEST(QmmmMechanical, LaunchAddsQmPlusMmEnergy)
+{
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 0.74;
@@ -68,18 +73,18 @@ TEST(QmmmMechanical, H2PlusArWithDftb2) {
     cpu::QmmmMechanical qmmm{{{1, 1, 0.01, 3.4}, {18, 18, 0.01, 3.4}}, 10.0};
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 
-    qmmm.set_engine(std::move(dftb));
+    qmmm.set_evaluator(std::move(dftb));
     qmmm.build({ctx, f});
     cpu::LaunchContext lc{ctx, f, 0, 0};
     lc.forces_requested = false;
     qmmm.launch(lc);
     EXPECT_TRUE(std::isfinite(qmmm.last_qm_energy()));
     EXPECT_TRUE(std::isfinite(qmmm.last_mm_energy()));
-    EXPECT_NEAR(f.meta.get(kEnergy),
-                qmmm.last_qm_energy() + qmmm.last_mm_energy(), 1e-10);
+    EXPECT_NEAR(f.meta.get(kEnergy), qmmm.last_qm_energy() + qmmm.last_mm_energy(), 1e-10);
 }
 
-TEST(QmmmMechanical, ClassicalCoulombClosedForm) {
+TEST(QmmmMechanical, LaunchComputesClassicalCoulombOfQmChargesWithMm)
+{
     // H2 QM (q=0 on both) + MM site at 2 Å with q=-1; put q=1 on first H.
     // Classical coul only from QM charges × MM charge.
     cpu::Frame f(3);
@@ -106,7 +111,7 @@ TEST(QmmmMechanical, ClassicalCoulombClosedForm) {
     cpu::QmmmMechanical q2{{{1, 1, 0.0, 3.4}, {18, 18, 0.0, 3.4}}, 10.0};
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 
-    q2.set_engine(std::move(dftb));
+    q2.set_evaluator(std::move(dftb));
     cpu::Context ctx;
     q2.build({ctx, f});
     cpu::LaunchContext lc{ctx, f, 0, 0};
@@ -114,6 +119,6 @@ TEST(QmmmMechanical, ClassicalCoulombClosedForm) {
     f.meta.get(kEnergy) = 0;
     q2.launch(lc);
     // only H0–MM at r=2: ke * 1 * (-1) / 2
-    const double want = units::UnitSystem::lj().qqrd2e() * (1.0) * (-1.0) / 2.0;
+    const double want = units::UnitSystem::lj().coulomb_constant() * 1.0 * (-1.0) / 2.0;
     EXPECT_NEAR(q2.last_coul_energy(), want, 1e-12);
 }

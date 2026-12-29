@@ -1,25 +1,23 @@
 # GPW unrestricted Kohn–Sham (UKS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Collinear spin-polarized (unrestricted) Kohn–Sham in the
 Gaussian-and-plane-waves (GPW, Quickstep-family) method. Two spin densities
 \(\rho_\alpha\), \(\rho_\beta\) are built from separate density matrices.
 Hartree acts on the total \(\rho=\rho_\alpha+\rho_\beta\) and XC on the spin
 densities, and separate \(H_\alpha\), \(H_\beta\) are diagonalized with
-dual-spin DIIS. The concrete method is `cpu::gpw::GpwDft`. Occupations are
-the integer members `n_alpha` / `n_beta`, not a multiplicity bag. When both
-are zero, the closed-shell `n_occ` path is unchanged.
+dual-spin DIIS. The CPU method is `cpu::gpw::GpwDft`. Occupations are
+the integers of `set_spin(n_alpha, n_beta)`. Without that call the method is
+closed-shell and fills half of the valence electrons.
 
 The Γ-point O₂ sections move a `GpwDft` into `cpu::gpw::GPWEvaluator` and run
 it either through `cpu::single_point(frame, eval)` (energy) or through a
-`cpu::Evaluate` driver (`eval.compute_forces = true` for forces;
-`eval.compute_stress = true`, `eval.stress_use_fd = false` for stress). The
+`cpu::Evaluate` driver (`compute_forces = true` for forces;
+`eval.set_compute_stress(true)` for stress). The
 multi-k, GGA-stress and smearing variants call `GpwDft::build(frame)` and then
-`run(frame)`, `forces(frame)` or `stress(frame)` directly, with
+`calc_energy(frame)`, `calc_forces(frame)` or `calc_stress(frame)` directly, with
 `gpw_stress_fd` as the multi-SCF strain-FD oracle. Frame energy is eV
 (`kEnergy`), Frame forces are eV/Å, Frame `kStress` is the Voigt virial σ·Ω
-[eV], and `GpwDft::stress` / `gpw_stress_fd` return σ in eV/Å³. The pins
+[eV], and `GpwDft::calc_stress` / `gpw_stress_fd` return σ in eV/Å³. The pins
 compare in Ha, Ha/Bohr and Ha/Bohr³ (`last_energy_hartree()`,
 `last_stress_ha_bohr3()`, `GpwResult::e_total`).
 
@@ -27,16 +25,22 @@ The sections cover: the Γ-point triplet O₂ energy and ⟨S²⟩ for PADE, PBE
 BLYP, revPBE and RPBE; PADE with CP2K-style multigrid collocation; Γ-point
 UKS analytic forces and cell stress (PBE); multi-k UKS energy, analytic
 forces and analytic stress (PADE and the RevPBE/RPBE/BLYP spin GGAs) on
-high-spin H₂; and multi-k UKS with Fermi–Dirac smearing on BCC Na. All of
-these run on the CPU only. The case also has three sections whose oracle
-record lives only in
-[`REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/uks/REFERENCE.md):
+high-spin H₂; and multi-k UKS with Fermi–Dirac smearing on BCC Na. For the single-grid Γ calculation, `cuda::gpw::GpwDft`
+uses the same compact basis support for both spins, including when
+`n_beta = 0` and `n_alpha > 0`. Set occupations before `build(frame)`.
+The compact integration uses four-orbital groups and chunks of 512 active
+points. The number of chunks times the number of upper-triangle group
+pairs must fit a signed 32-bit index. This screening check does not cover
+multigrid or multiple k points.
+
+Three more comparisons are recorded only in
+[`REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/uks/REFERENCE.md):
 `gpw-uks-metallic-stress` (BCC Na UKS + Fermi–Dirac free-energy analytic
 stress against multi-SCF FD), `cuda-gpw-uks-o2-gate` and
 `cuda-gpw-uks-o2-forces` (Γ O₂ UKS energy, forces and stress on
 `cuda::gpw::GpwDft` against a same-settings CPU twin).
 
-Case: `ctest -R '^gpw/uks$'` — sources and oracle record in [`regressions/gpw/uks/`](../../../regressions/gpw/uks/). One section of the case per `##` heading below: `atv_regressions --case gpw/uks --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/uks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/uks).
 
 Build with `-DATV_BUILD_HF=ON -DATV_BUILD_PW=ON -DATV_BUILD_GPW=ON
 -DATV_BUILD_REGRESSIONS=ON` (FFTW3), using the login-shell recipe in the
@@ -44,6 +48,54 @@ repository `docs/developer/project-contract.md` (`module load buildenv-gcc/2026.
 Related: closed-shell GPW on [gpw-rks](gpw-rks.md#gpw-forces-water);
 narrative [Ch. 9 GPW](../ch09-gpw.md); roadmap
 [`docs/roadmap/dft.md`](../../roadmap/dft.md).
+
+## Python spin populations
+
+For a neutral Γ-point calculation with fixed occupations, count the valence
+electrons contributed by each GTH potential. Here three H atoms each
+contribute one electron. A doublet with positive spin projection has two
+alpha electrons and one beta electron.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import gpw
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.ortho([6.35012653104, 5.82094932012, 5.2917721092])
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+atoms.insert("mass", np.full(3, 1.008))
+xyz = np.array([[1.2, 1.1, 1.0], [2.1, 1.6, 1.3], [1.6, 2.25, 1.8]])
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+frame["atoms"] = atoms
+
+h = gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = gpw.GpwDft([h], 80, "PBE")
+method.set_spin(n_alpha=2, n_beta=1)
+method.set_convergence(1e-10)
+method.set_eps_default(1e-10)
+method.build(frame)
+forces = method.calc_forces(frame)
+result = method.last_result
+assert result.converged
+assert abs(sum(result.mulliken_spin) - 1) < 1e-8
+print(result.e_total, forces)
+```
+
+Lengths are in Å. The result energy is in Ha, the Frame energy in eV and
+forces in eV/Å. For energy alone, use `result = method.calc_energy(frame)`.
+Each result retains its own per-atom alpha minus beta Mulliken populations
+in electrons. Swapping the counts reverses the signed spin. One spin
+channel may be empty. Two zeros request restricted occupations, which
+require an even electron total and give an empty spin list.
+
+With the default Γ mesh and no smearing, `build(frame)` rejects explicit
+counts whose sum differs from the neutral valence total. Correct the
+counts or species and build successfully before calling either method.
+The neutrality check does not apply to explicit k lists or larger meshes.
 
 ## Common setup
 
@@ -111,13 +163,12 @@ cpu::gpw::Kind O{molrs::Element::O,
                  cpu::gpw::GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-GTH"),
                  cpu::gpw::GthPotential(molrs::Element::O, "GTH-PBE-q6")};
 
-cpu::gpw::GpwDft dft{{O}, 400.0, cpu::gpw::XcKind::PADE};  // XC varies per section
-dft.max_iter = 200;
-dft.tol = 1e-7;
-dft.mix = 0.4;
-dft.nonperiodic = true;
-dft.n_alpha = 7;  // multiplicity 3, 12 valence e⁻
-dft.n_beta = 5;
+cpu::gpw::GpwDft dft{{O}, 400.0, cpu::xc::XCType::PADE};  // XC varies per section
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.4);
+dft.set_nonperiodic(true);
+dft.set_spin(7, 5);  // multiplicity 3, 12 valence e⁻
 
 cpu::gpw::GPWEvaluator eval(std::move(dft));
 cpu::single_point(frame, eval);
@@ -144,7 +195,7 @@ SCF bit-identical: the mixers differ (DIIS vs Broyden).
 | Positions [Bohr] | H1 (5.5, 6.0, 6.0), H2 (6.5, 6.0, 6.0) |
 | Cell | Cubic **12 Bohr**, `PERIODIC XYZ` (not MT) |
 | Basis / PP | **DZV-GTH-PADE** (in-tree table) / GTH-PADE-q1 |
-| XC | PADE LSD (`XcKind::PADE`) unless stated |
+| XC | PADE LSD (`XCType::PADE`) unless stated |
 | Grid | CUTOFF **100 Ry**, NGRIDS 1 (single density grid), `local_pp_on_grid = true` |
 | k mesh | MONKHORST-PACK **1×1×2**; time reversal folds it to one irreducible \(\kappa_z=\pm\tfrac14\) class with weight 1 |
 | Spin | \(N_\alpha=2\), \(N_\beta=0\). H with GTH-PADE-q1 has 1 valence e⁻, so 2 in total |
@@ -169,16 +220,12 @@ const Kind H{molrs::Element::H,
              GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
              GthPotential(molrs::Element::H, "GTH-PADE-q1")};
 
-auto make_uks = [&](XcKind xc) {
+auto make_uks = [&](cpu::xc::XCType xc) {
     GpwDft m{{H}, 100.0, xc};
-    m.n_alpha = 2;
-    m.n_beta = 0;
-    m.max_iter = 60;
-    m.tol = 1e-8;
-    m.local_pp_on_grid = true;   // energy and gradient both read it
-    m.k_mesh[0] = 1;
-    m.k_mesh[1] = 1;
-    m.k_mesh[2] = 2;             // MONKHORST-PACK 1×1×2
+    m.set_spin(2, 0);
+    m.set_max_iter(60);
+    m.set_convergence(1e-8);
+    m.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});  // MONKHORST-PACK 1×1×2
     return m;
 };
 ```
@@ -197,22 +244,19 @@ stresses.
   belongs to Gaussian SCF and the PySCF loop.
 - No MPI scaling claim. All pins are single-rank.
 - XC-kernel and grid unit tests live under `tests/cpu/gpw/`
-  (`test_cpu_gpw_multigrid.cpp`, `test_cpu_gpw_xc_grid_gga.cpp`); UKS
+  (`internal/test_multigrid.cpp`); UKS
   analytic-vs-FD forces and stress have no unit test in the tree. End-to-end
   oracle parity lives only in the regression case.
-- Public parameters are constructor arguments and `GpwDft` / `GPWEvaluator`
-  members. There is no `*Config` bag and no `make_*` factory.
 
-Sources: `gpw_solver.h` (`GpwDft`, `GpwResult`, `Smearing`, `stress`,
-`gpw_stress_fd`), `src/cpu/gpw/gpw_solver.cpp`, `gpw_evaluator.h`,
+Sources: `gpw.h` (`GpwDft`, `GpwResult`, `Smearing`, `stress`,
+`gpw_stress_fd`), `src/cpu/gpw/gpw.cpp`, `gpw_evaluator.h`,
 `src/cpu/gpw/internal/gpw_stress.cpp`, `gpw_forces.h`, `kpoints.h`,
 `multigrid.h`, `xc_grid.h`, `xc_grid_gga.h`.
 
 ## Oracle
 
 CP2K **2026.1** Quickstep (`cp2k.psmp`, git:5e54ba2), offline only. CP2K
-never runs from ctest. The inputs are under `tools/cp2k_oracle/inputs/<case>/`
-and the module stack is on Arrhenius (GCC 14.3 / MPICH 4.3.2):
+never runs from ctest. The module stack is on Arrhenius (GCC 14.3 / MPICH 4.3.2):
 
 ```bash
 module load buildtool-easybuild/5.2.1-hpca3ef7d197 GCC/14.3.0 MPICH/4.3.2 CP2K/2026.1
@@ -249,8 +293,8 @@ internal table, the same one used by `gpw-stress-water`).
 ### Method
 
 This section computes analytic nuclear forces on the triplet O₂ system with
-spin-resolved **PBE GGA** (`XcKind::PBE`). The UKS branch of
-`GpwDft::forces` assembles
+spin-resolved **PBE GGA** (`XCType::PBE`). The UKS branch of
+`GpwDft::calc_forces` assembles
 
 \[
 \mathbf{F}_A = -\frac{\partial E}{\partial \mathbf{R}_A}
@@ -277,10 +321,9 @@ product path keeps both sides on grid PP (`cpu/gpw/internal/local_pp.h`).
 ### Code
 
 ```cpp
-cpu::gpw::GpwDft dft{{O}, 400.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O}, 400.0, cpu::xc::XCType::PBE};
 // members as in Common setup (n_alpha = 7, n_beta = 5, nonperiodic, …)
-cpu::gpw::GPWEvaluator eval(std::move(dft));
-eval.compute_forces = true;
+cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 
 cpu::Evaluate driver;
 driver.on(evaluate::Phase::evaluate).add_ref(eval);
@@ -291,7 +334,7 @@ driver.run(frame);
 
 ### Validation
 
-The input is `tools/cp2k_oracle/inputs/gpw-uks-forces/o2_uks_forces.inp`
+The input is [`tools/cp2k_oracle/inputs/gpw-uks-forces/o2_uks_forces.inp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/cp2k_oracle/inputs/gpw-uks-forces/o2_uks_forces.inp)
 (`RUN_TYPE ENERGY_FORCE`, `LSD`, `MULTIPLICITY 3`, `EPS_SCF 1e-7`).
 
 | Quantity | CP2K pin | Tol | Notes |
@@ -383,22 +426,18 @@ depend on the CP2K multigrid residual.
 
 ```cpp
 auto make_method = [&O]() {
-    cpu::gpw::GpwDft m({O}, 400.0, cpu::gpw::XcKind::PBE);
-    m.n_alpha = 7;
-    m.n_beta = 5;
-    m.max_iter = 200;
-    m.tol = 1e-7;
-    m.mix = 0.4;
-    m.nonperiodic = true;
-    m.local_pp_on_grid = true;
+    cpu::gpw::GpwDft m({O}, 400.0, cpu::xc::XCType::PBE);
+    m.set_spin(7, 5);
+    m.set_max_iter(200);
+    m.set_convergence(1e-7);
+    m.set_mixing(0.4);
+    m.set_nonperiodic(true);
     return m;
 };
 
 cpu::gpw::GPWEvaluator eval(make_method());
-eval.compute_forces = false;
-eval.compute_stress = true;
-eval.stress_use_fd = false;           // analytic fixed-P (default)
-eval.method().stress_strain_h = 2e-3;
+eval.set_compute_stress(true);  // analytic fixed-P (default)
+eval.method().set_stress_strain(2e-3);
 // cpu::Evaluate driver as in gpw-uks-forces
 const auto& s = eval.last_stress_ha_bohr3();   // Voigt [Ha/Bohr³]
 // frame.meta.get(kStress) is the Voigt virial σ·Ω [eV]
@@ -476,15 +515,17 @@ the analytic-only run against an ENERGY_FORCE-class fair twin, with
 This section is the same open-shell physics as
 [gpw-uks-o2-gamma](#gpw-uks-o2-gamma) (PADE LSD, dual-spin DIIS, Löwdin
 \(\langle S^2\rangle\)), but with CP2K-style **multigrid product
-collocation** (`ngrids > 1`, `rel_cutoff > 0`). A single uniform grid forces
+collocation** (`ngrids > 1`). A single uniform grid forces
 every Gaussian onto the finest spacing. Diffuse functions then span huge
 bounding boxes (slow) and leave an O(mHa) residual against CP2K multigrid.
 The CP2K-style mapping is:
 
-1. Build `ngrids` geometrically spaced levels. The finest cutoff is `CUTOFF`
-   and the coarsest is about `REL_CUTOFF`.
-2. Assign each basis function to the **coarsest** level that still resolves
-   its most-diffuse exponent.
+1. Build `ngrids` levels with cutoffs `CUTOFF / PROGRESSION_FACTOR^i`,
+   starting at `i = 0`.
+2. For each pair of primitive Gaussians, multiply the sum of their exponents
+   by `REL_CUTOFF`. Assign the product to the coarsest level whose cutoff
+   meets that value, using the finest level if necessary. A finite
+   `REL_CUTOFF` of zero or less assigns every product to the coarsest grid.
 3. Collocate density contributions per level, with compact support on the
    coarse levels for diffuse Gaussians.
 4. **Prolong** the per-level densities to the fine grid and run the
@@ -506,10 +547,9 @@ bit-identical single-grid path). The RKS multigrid machinery is shared
 ### Code
 
 ```cpp
-cpu::gpw::GpwDft dft{{O}, 400.0, cpu::gpw::XcKind::PADE};
-dft.ngrids = 4;        // CP2K &MGRID NGRIDS
-dft.rel_cutoff = 60.0; // CP2K REL_CUTOFF [Ry]
-// remaining members as in Common setup; GPWEvaluator + cpu::single_point
+cpu::gpw::GpwDft dft{{O}, 400.0, cpu::xc::XCType::PADE};
+dft.set_grid(4, 60.0);  // CP2K &MGRID NGRIDS
+// other parameters as in Common setup; GPWEvaluator + cpu::single_point
 ```
 
 ### Validation
@@ -555,7 +595,7 @@ build.
 ### Method
 
 This section is the Γ-point UKS energy with spin-resolved **PADE LSD**
-(`xc_grid_pade_lsd`, `XcKind::PADE`), the Goedecker–Teter–Hutter Padé
+(`xc_grid_pade_lsd`, `XCType::PADE`), the Goedecker–Teter–Hutter Padé
 parameterization of the LDA for spin-polarized densities (CP2K
 `&XC_FUNCTIONAL PADE` + `LSD`). It runs on the single density grid and the
 code is the Common setup snippet unchanged. The closed-shell MT twin is
@@ -599,9 +639,9 @@ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -31.769803499314250
 This section is the Γ-point UKS energy with spin-resolved **PBE GGA** on
 \(\rho_\alpha\), \(\rho_\beta\) and their gradients (`xc_grid_pbe_spin`,
 CP2K `&XC_FUNCTIONAL PBE` with `LSD`). It is the same GGA family as the
-closed-shell `XcKind::PBE` RKS pins
+closed-shell `XCType::PBE` RKS pins
 ([gpw-water-pbe-mt](gpw-rks.md#gpw-water-pbe-mt)), on the spin path. The code
-is the Common setup snippet with `cpu::gpw::XcKind::PBE`.
+is the Common setup snippet with `cpu::xc::XCType::PBE`.
 
 ### Validation
 
@@ -637,7 +677,6 @@ Input `o2_uks_pbe.inp`. CP2K uses `EPS_SCF 1e-6` (ATV `tol=1e-7`).
 
 ## gpw-kpoint-uks-forces — Multi-k UKS analytic forces, high-spin H₂ / PADE {#gpw-kpoint-uks-forces}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -646,7 +685,7 @@ high-spin H₂ system (\(N_\alpha=2\), \(N_\beta=0\)). The gradient pass works
 over Bloch-phased \(S_k/T_k/V_\mathrm{nl}\), dual density matrices
 \(P_\alpha^k/P_\beta^k\), the energy-weighted \(W_k^\sigma\), and
 spin-resolved \(V_\mathrm{eff}^{\alpha/\beta}\) against complex \(\chi^k\).
-`k_mesh[3]` (or explicit `k_points` + weights) selects multi-k sampling.
+`set_k_points` with a mesh or an explicit list selects multi-k sampling.
 Bloch-phased complex matrices live in `internal/kpoints.h`. At the SCF
 stationary point the force splits into
 \(\mathbf{F}_A^{\mathrm{HF}} + \mathbf{F}_A^{\mathrm{Pulay}} +
@@ -659,11 +698,10 @@ stationary point the force splits into
 - **Grid** holds the converged \(V_\mathrm{eff}^{\sigma}\) fixed.
 
 ```cpp
-GpwDft m = make_uks(XcKind::PADE);   // High-spin H₂ system, Common setup
-m.nonperiodic = false;
-m.eps_default = 1e-8;
+GpwDft m = make_uks(cpu::xc::XCType::PADE);   // High-spin H₂ system, Common setup
+m.set_eps_default(1e-8);
 m.build(frame);
-const GpwResult& er = m.forces(frame);  // e_total [Ha], C_occ_k / C_occ_k_beta
+const GpwResult& er = m.calc_forces(frame);  // e_total [Ha], C_occ_k / C_occ_k_beta
 // kAtom_f* [eV/Å]; ÷ units::kHartreePerBohrInEvPerAngstrom → Ha/Bohr
 // fx[0] < 0 < fx[1] (restoring bond); |F[0]+F[1]| ~ machine eps
 ```
@@ -704,7 +742,6 @@ F_{\mathrm{fd}}\rvert \approx 6\times 10^{-6}\) Ha/Bohr.
 
 ## gpw-kpoint-uks-stress — Multi-k UKS analytic cell stress, high-spin H₂ / PADE {#gpw-kpoint-uks-stress}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -724,16 +761,16 @@ UKS SCF:
    the SCF.
 4. Take \(\sigma_{aa} \approx -\Omega^{-1}[E_L(+h_a)-E_L(-h_a)]/(2h)\). The
    \(-\mathrm{Tr}(W S)\) channel supplies the Pulay term (the GPW analogue of
-   plane-wave `PW::stress`).
+   plane-wave `PW::calc_stress`).
 
 ```cpp
-GpwDft method = make_uks(XcKind::PADE);   // High-spin H₂ system, Common setup
+GpwDft method = make_uks(cpu::xc::XCType::PADE);   // High-spin H₂ system, Common setup
 method.build(frame);
-const GpwResult& er = method.run(frame);  // er.e_total [Ha]
+const GpwResult& er = method.calc_energy(frame);  // er.e_total [Ha]
 
 const double h = 2e-3;
-method.stress_strain_h = h;
-const auto san = method.stress(frame);             // analytic, Voigt [eV/Å³]
+method.set_stress_strain(h);
+const auto san = method.calc_stress(frame);             // analytic, Voigt [eV/Å³]
 const auto sfd = gpw_stress_fd(frame, method, h);  // multi-SCF oracle
 // san[3..5] shear (0); compare in Ha/Bohr³
 ```
@@ -783,7 +820,6 @@ twin exists, record the single-rank analytic-only wall against it (target
 
 ## gpw-kpoint-uks-stress-gga — Multi-k UKS analytic cell stress, H₂ / RevPBE·RPBE·BLYP {#gpw-kpoint-uks-stress-gga}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -801,16 +837,16 @@ on the same geometry and mesh, so the variant cannot pass on a
 PBE-mislabelled path.
 
 ```cpp
-GpwDft energy = make_uks(XcKind::RevPBE);      // RPBE, BLYP likewise
+GpwDft energy = make_uks(cpu::xc::XCType::RevPBE);      // RPBE, BLYP likewise
 energy.build(frame);
-const auto& er = energy.run(frame);            // er.e_total [Ha]
+const auto& er = energy.calc_energy(frame);            // er.e_total [Ha]
 
 const double h = 2e-3;
-GpwDft m = make_uks(XcKind::RevPBE);
-m.stress_strain_h = h;
+GpwDft m = make_uks(cpu::xc::XCType::RevPBE);
+m.set_stress_strain(h);
 m.build(frame);
-const auto san = m.stress(frame);                                    // Voigt eV/Å³
-const auto sfd = gpw_stress_fd(frame, make_uks(XcKind::RevPBE), h);  // Voigt eV/Å³
+const auto san = m.calc_stress(frame);                                    // Voigt eV/Å³
+const auto sfd = gpw_stress_fd(frame, make_uks(cpu::xc::XCType::RevPBE), h);  // Voigt eV/Å³
 ```
 
 ### Validation
@@ -853,7 +889,6 @@ Release), diagnostic only.
 
 ## gpw-kpoints-uks — Multi-k UKS energy, H₂ identity suite + O₂ CP2K twin {#gpw-kpoints-uks}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -864,7 +899,7 @@ takes the **complex Bloch** path:
   Hamiltonians \(H_k^\sigma\).
 - k-weights from the MP mesh, using the CP2K convention
   \(\kappa_d = (2r - N_d - 1)/(2 N_d)\). Even \(N\) is Γ-avoiding (shifted).
-- Optional **time reversal** (`k_time_reversal = true`) folds
+- Optional **time reversal** (`time_reversal = true`) folds
   \(\pm\mathbf{k}\) pairs, which is exact for collinear RKS/UKS without SOC.
   The retained partner gets doubled weight, so an even \(2\times2\times2\)
   mesh goes from 8 to **4** irreducible k.
@@ -885,20 +920,18 @@ multi-k GPW (`gpw-kpoints-si`).
 | k mesh | MONKHORST-PACK \(2\times2\times2\), TR → 4 k |
 
 ```cpp
-GpwDft mp{{H}, 120.0, XcKind::PADE};   // H₂ in an 8 Bohr cube
-mp.n_alpha = 2;
-mp.n_beta = 0;
-mp.max_iter = 80;
-mp.tol = 1e-7;
-mp.k_mesh[0] = mp.k_mesh[1] = mp.k_mesh[2] = 2;
-mp.k_time_reversal = true;      // 8 → 4 irreducible k
+GpwDft mp{{H}, 120.0, cpu::xc::XCType::PADE};   // H₂ in an 8 Bohr cube
+mp.set_spin(2, 0);
+mp.set_max_iter(80);
+mp.set_convergence(1e-7);
+mp.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});  // 8 → 4 irreducible k
 mp.build(frame);
-const cpu::gpw::GpwResult& r = mp.run(frame);
+const cpu::gpw::GpwResult& r = mp.calc_energy(frame);
 // r.e_total [Ha], r.converged, r.n_kpts (== 4 under TR), r.eps_k, r.k_frac
 ```
 
 The explicit Γ point on the k path (for the Γ-limit identity) uses
-`k_points = {{0,0,0}}` and `k_point_weights = {1.0}`. The matching UKS for a
+`KPointList{{{0,0,0}}, {1.0}}`. The matching UKS for a
 closed-shell RKS `n_occ` uses `n_alpha = n_beta = n_occ`.
 
 ### Validation
@@ -952,7 +985,6 @@ replace the exemption with a measured \(r \le 10\).
 
 ## gpw-uks-blyp — Γ-point UKS, O₂ / BLYP {#gpw-uks-blyp}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -981,7 +1013,7 @@ v_\alpha = v_{\rho_\alpha} - \nabla\cdot\bigl(
 LDA limit (unit-tested). At finite \(\sigma\), BLYP and PBE differ, and the
 activation gate \(|E_{\mathrm{BLYP}}-E_{\mathrm{PBE}}| > 10^{-4}\) Ha on the
 same geometry relies on that. The code is the Common setup snippet with
-`cpu::gpw::XcKind::BLYP`. The closed-shell twin is
+`cpu::xc::XCType::BLYP`. The closed-shell twin is
 [gpw-blyp-water](gpw-rks.md#gpw-blyp-water).
 
 ### Validation
@@ -1022,11 +1054,10 @@ dominates the ratio.
 
 ## gpw-uks-revpbe — Γ-point UKS, O₂ / revPBE {#gpw-uks-revpbe}
 
-*No section of the case runs this variant.*
 
 ### Method
 
-This variant uses spin-resolved **revPBE** (`XcKind::RevPBE`,
+This variant uses spin-resolved **revPBE** (`XCType::RevPBE`,
 `xc_grid_revpbe_spin`, shared pointwise engine `xc_functional.h`
 `XCType::RevPBE`). It keeps the analytic PBE form with a revised exchange
 enhancement \(\kappa = 1.245\) (PBE: \(\kappa = 0.804\)) and standard PBE
@@ -1046,9 +1077,9 @@ Short `XC_FUNCTIONAL revPBE` is not a valid enumeration in CP2K 2026.1. The
 closed-shell pin [gpw-revpbe-si](gpw-rks.md#gpw-revpbe-si) may use a
 different stock name depending on version, so always re-pin from the twin
 input. RPBE is a different exchange form (see
-[gpw-uks-rpbe](#gpw-uks-rpbe)): do not interchange `XcKind::RevPBE` and
-`XcKind::RPBE`. The code is the Common setup snippet with
-`cpu::gpw::XcKind::RevPBE`, plus an identical-geometry UKS-PBE run for the
+[gpw-uks-rpbe](#gpw-uks-rpbe)): do not interchange `XCType::RevPBE` and
+`XCType::RPBE`. The code is the Common setup snippet with
+`cpu::xc::XCType::RevPBE`, plus an identical-geometry UKS-PBE run for the
 activation gate \(|E_{\mathrm{revPBE}}-E_{\mathrm{PBE}}| > 10^{-4}\) Ha.
 
 ### Validation
@@ -1089,7 +1120,6 @@ The extra UKS-PBE activation run is not folded into \(r\).
 
 ## gpw-uks-rpbe — Γ-point UKS, O₂ / RPBE {#gpw-uks-rpbe}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -1111,7 +1141,7 @@ so the twin input uses nested `&GGA_X_RPBE` / `&GGA_C_PBE` subsections.
 
 Atomiverse routes RPBE through the shared GGA grid path used for PBE,
 PBEsol, revPBE and BLYP (`xc_grid_rpbe_spin`, `cpu::scf::XCType::RPBE`). The
-code is the Common setup snippet with `cpu::gpw::XcKind::RPBE`, plus a PBE
+code is the Common setup snippet with `cpu::xc::XCType::RPBE`, plus a PBE
 run for the activation gate \(|E_{\mathrm{RPBE}}-E_{\mathrm{PBE}}| > 10^{-4}\)
 Ha. The closed-shell twin is [gpw-rpbe-water](gpw-rks.md#gpw-rpbe-water).
 
@@ -1148,21 +1178,19 @@ Measured (OMP=4 Release): \(E_{\mathrm{RPBE}}\) **−31.973422072918 Ha**,
 
 ### Limitations
 
-- Γ only. Multi-k UKS uses the same `XcKind` allow-list but has no RPBE pin.
+- Γ only. Multi-k UKS uses the same `XCType` allow-list but has no RPBE pin.
 - UGW on UKS-RPBE densities is not available: `GpwDft::g0w0` refuses UKS
   RPBE.
 
 ## gpw-uks-smearing — Multi-k UKS with Fermi–Dirac smearing, BCC Na {#gpw-uks-smearing}
 
-*No section of the case runs this variant.*
 
 ### Method
 
 Metals need **fractional band occupations** and a shared chemical potential
 \(\mu\) that conserves the valence electron count. On `GpwDft` this uses
-`n_alpha`/`n_beta` as the UKS seed, `smearing = Smearing::fermi_dirac` (or
-Methfessel–Paxton with `mp_order`), `degauss` [Ry], `extra_bands` and a
-multi-k mesh. Spin-orbital occupations \(f_{\sigma kb}\in[0,1]\) reuse
+`set_spin` as the UKS seed, `set_smearing` (Fermi–Dirac or
+Methfessel–Paxton) and a multi-k mesh. Spin-orbital occupations \(f_{\sigma kb}\in[0,1]\) reuse
 `cpu::pw::internal` with `spin_degen = 1`, and **one shared** \(\mu\) spans
 \(\alpha\) and \(\beta\). Under smearing, `n_alpha`/`n_beta` only seed the
 occupations, so the magnetization is free. With
@@ -1183,9 +1211,8 @@ N_{\mathrm{occ}}
   = Z_{\mathrm{val}}\cdot N_{\mathrm{atoms}}
 \]
 
-(BCC Na with GTH-PBE-q9: \(N_e = 2\times 9 = 18\)). `extra_bands` adds
-empty states above \(\max(n_\alpha,n_\beta)\), for parity with CP2K
-`ADDED_MOS`. GPW still diagonalizes the full AO spectrum. With the FD entropy
+(BCC Na with GTH-PBE-q9: \(N_e = 2\times 9 = 18\)). GPW fills the full AO spectrum, so there is no
+number of empty bands to choose. With the FD entropy
 \(s = -[f\ln f+(1-f)\ln(1-f)]\) per spin-orbital, the SCF total is the Mermin
 free energy
 
@@ -1223,26 +1250,21 @@ frame.box = cpu::Box::cubic(a_ang);
 GpwDft m{{cpu::gpw::Kind{
     molrs::Element::Na,
     cpu::gpw::GaussianBasis(molrs::Element::Na, "DZVP-MOLOPT-SR-GTH"),
-    cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}}, 150.0, XcKind::PADE};
-m.n_alpha = 10;  // ferro seed; M free under smearing
-m.n_beta = 8;
-m.max_iter = 80;
-m.tol = 1e-6;
-m.eps_default = 1e-7;
-m.diis_depth = 6;
-m.mix = 0.4;
-m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
-m.k_time_reversal = true;
-m.smearing = Smearing::fermi_dirac;
-m.degauss = 0.02;   // Ry
-m.extra_bands = 4;  // CP2K ADDED_MOS parity
+    cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}}, 150.0, cpu::xc::XCType::PADE};
+m.set_spin(10, 8);  // ferro seed; M free under smearing
+m.set_max_iter(80);
+m.set_convergence(1e-6);
+m.set_eps_default(1e-7);
+m.set_mixing(0.4);
+m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
+m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry
 
 m.build(frame);
-const cpu::gpw::GpwResult& r = m.run(frame);  // frame.meta[kEnergy] = F [eV]
+const cpu::gpw::GpwResult& r = m.calc_energy(frame);  // frame.meta[kEnergy] = F [eV]
 // r.e_total [Ha] F; r.e_fermi [Ha]; r.n_elec_occ ≈ 18; r.e_entropy [Ha] (−TS)
 ```
 
-The section [`gpw-uks-metallic-stress`](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/uks/REFERENCE.md)
+The section [`gpw-uks-metallic-stress`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/uks/REFERENCE.md)
 runs the same BCC Na settings with a 9/9 seed and gates the same free-energy
 value.
 

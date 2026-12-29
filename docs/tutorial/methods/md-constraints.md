@@ -1,7 +1,5 @@
 # Rigid water and virtual sites
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Rigid-water models need massless charge sites (the TIP4P M site, the TIP5P lone
 pairs) whose positions follow the parent atoms and whose forces are projected
 back onto those parents (Feenstra partition) so that total force and torque on
@@ -22,7 +20,7 @@ sections; this page documents the two TIP4P / TIP5P sections, which pin the same
 two-water TIP4P single point (energy and parent forces) through the two routes.
 CPU only.
 
-Case: `ctest -R '^md/constraints$'` — sources and oracle record in [`regressions/md/constraints/`](../../../regressions/md/constraints/). One section of the case per `##` heading below: `atv_regressions --case md/constraints --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/constraints/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constraints).
 
 ## Common setup
 
@@ -49,7 +47,7 @@ vsites).
 | \(\theta_{\mathrm{HOH}}\) | 104.52° |
 | \(q_{\mathrm{dist}}\) (OM) | 0.15 Å |
 | \(q_M\) (\(q_O\) on M), \(q_H\) | −1.04 e, +0.52 e |
-| \(\varepsilon_{\mathrm{OO}}\) | 0.1550 kcal/mol → eV via `kcal_per_mol_to_ev` |
+| \(\varepsilon_{\mathrm{OO}}\) | 0.1550 kcal/mol → eV via `kKcalPerMolInEv` |
 | \(\sigma_{\mathrm{OO}}\) | 3.15365 Å |
 | \(r_{c,\mathrm{LJ}} = r_{c,\mathrm{Coul}}\) | 10.0 Å, cutoff LJ + cutoff Coulomb (no PME/PPPM) |
 | LJ shift | yes, \(V(r_c)=0\) (`pair_modify shift yes`) |
@@ -93,8 +91,7 @@ about bulk MD throughput. Neither section is perf-exempt; gate
 
 **Shared limitations.** Rigid two-water footholds, not a production water
 library (no parameter database, no automatic molecule templates) and not bulk
-aqueous or electrode–water production MD. No long-range TIP4P
-(`lj/cut/tip4p/long`, PME/PPPM), TIP4P/2005 or TIP4P/Ice. No rigid
+aqueous or electrode–water production MD. For periodic single points see [implicit TIP4P with PPPM](../../user-guide/python.md#implicit-tip4p-with-periodic-pppm). These examples omit TIP4P/2005 and TIP4P/Ice. No rigid
 SETTLE/SHAKE/RATTLE constraints coupled to sites here. Parameters are
 constructor arguments; no Config bag.
 
@@ -105,7 +102,7 @@ constructor arguments; no Config bag.
 - Feenstra et al., *J. Comput. Chem.* **20**, 786 (1999) (virtual-site force partition).
 - LAMMPS `pair_style lj/cut/tip4p/cut` (metal).
 - Roadmap: `docs/roadmap/molecular-dynamics.md` (virtual sites / TIP4P–TIP5P);
-  capability map `.claude/notes/metalwalls-capability-map.md` → **E9**.
+  capability map [metalwalls-capability-map.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md) → **E9**.
 
 ## virtual-site-multi-topology — General virtual sites: TIP4P dimer + TIP5P geometry (E9) {#virtual-site-multi-topology}
 
@@ -173,7 +170,7 @@ O/H.
 const double alpha = cpu::md::VirtualSites::tip4p_alpha(qdist, r_oh, theta);
 
 // Frame: 8 atoms O H H M × 2; tags 1..8; bonds O–H, O–M + angle H–O–H;
-// special list — see regressions/md/constraints/virtual-site-multi-topology.cpp
+// special list
 cpu::md::VirtualSites vs;
 vs.add_weighted3(/*M=*/4, /*O=*/1, /*H1=*/2, /*H2=*/3, alpha);
 vs.add_weighted3(/*M=*/8, /*O=*/5, /*H1=*/6, /*H2=*/7, alpha);
@@ -214,9 +211,62 @@ tip5p.add_out_of_plane3(/*L2=*/5, 1, 2, 3, a2, b2, c2);
 tip5p.place(w);  // gate r_OL and θ_LOL
 ```
 
-MD binding (defaults on the nested Components): `Place` at
-`md::Phase::post_integrate` (+100) and `pre_force` (+50); `Redistribute` at
-`post_force` (+50). Pair evaluators never special-case tip4p geometry.
+### Apply a field and a wall to a massless site
+
+Use stable atom tags to define one table of sites. Each site needs a zero
+mass and three positive-mass physical parents. The driver copies the table
+when you register it. The initial M position below is a placeholder.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixEfield, FixWallLJ93, VirtualSites
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(32.0)
+atoms = molpy.Block()
+theta = np.deg2rad(104.52)
+dx, dy = 0.9572 * np.array([np.cos(theta / 2), np.sin(theta / 2)])
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1, 1, 2], dtype=np.uint32))
+atoms.insert("mass", np.array([15.9994, 1.008, 1.008, 0.0]))
+atoms.insert("charge", np.array([0.0, 0.52, 0.52, -1.04]))
+atoms.insert("x", np.array([10.0, 10 + dx, 10 + dx, 0.0]))
+atoms.insert("y", np.array([10.0, 10 + dy, 10 - dy, 0.0]))
+atoms.insert("z", np.full(4, 10.0))
+frame["atoms"] = atoms
+
+device = "cpu"  # Use "cuda" for a local GPU driver.
+sites = VirtualSites(device=device)
+sites.add_weighted3(4, 1, 2, 3, sites.tip4p_alpha(0.15, 0.9572, theta))
+sim = MD(device=device, units="metal")
+sim.set_integrator(VelocityVerlet(0.0001))
+sim.set_observer(sites)
+sim.on("post_force").add(FixEfield(0.2, -0.1, 0.05))
+wall = FixWallLJ93(0, -1, 6.0, 0.010338, 3.6, 12.0, device=device)
+sim.set_observer(wall)
+sim.run(frame, 0)
+print(frame["atoms"]["fx"], wall.last_reaction)
+sim.run(frame, 1)
+assert frame["atoms"]["fx"][3] == 0
+```
+
+The example evaluates external loads only. For an out-of-plane site use
+`sites.add_out_of_plane3(4, 1, 2, 3, a, b, c)` with dimensionless
+weights and a signed cross coefficient in inverse Å. Wall arguments are
+axis (0, 1, 2), side (−1 low or +1 high), coordinate, epsilon, sigma and
+cutoff. `FixWallLJ126` also reports the signed axial reaction.
+`FixWallLJ1043` reports `last_energy`. Use a local driver without a launcher.
+
+With the default bindings, `Place` runs at `post_integrate` (+100)
+and `pre_force` (+50). At initialization and each step, `post_force`
+applies fields and walls (+100), redistributes each site's accumulated
+force and clears it (+110), then applies distance constraints (+120)
+before Langevin (+500). Keep custom site loads earlier than +110.
+`sim.set_evaluator(FixEfield(...))` still applies the field in `force`.
+
 Sources: `virtual_sites.h` (public `VirtualSites`, `Place`, `Redistribute`),
 `src/cpu/dynamics/virtual_sites.cpp` (place / Feenstra redistribute / TIP4P α /
 TIP5P coeffs); unit coverage in `tests/cpu/dynamics/test_virtual_sites.cpp`.
@@ -277,8 +327,7 @@ are \(t{+}1\), \(t{+}2\)).
 
 ```cpp
 // Classic TIP4P; types 0=O, 1=H. 6-atom dimer Frame with type/mass/charge/tag,
-// O–H bonds + H–O–H angles and special list —
-// see regressions/md/constraints/four-site-tip4p-foothold.cpp
+// O–H bonds + H–O–H angles and special list
 cpu::PairLJCutTip4pCut tip4p(/*type_O=*/0, /*type_H=*/1, qdist, r_oh, theta,
                              eps, sigma, cut, cut);
 tip4p.set_special_bonds(0.0, 0.0, 0.0);
@@ -322,3 +371,63 @@ Headers: `pair_lj_cut_tip4p_cut.h`, `evaluate.h`, `neighbor_list.h`.
   \(t{+}2\) (LAMMPS tip4p convention).
 - **No long-range TIP4P;** charged-slab / PME water needs a different pair
   style.
+
+## Reflecting particles at a fixed plane
+
+Add one `FixWallReflect(axis, side, wall_pos)` per face with
+`MD.set_observer`. Choose 0, 1 or 2 for x, y or z. A low face (−1) keeps
+particles above the plane and a high face (+1) keeps them below it.
+Give the plane coordinate in the run's length units. Omit the box for free
+flight, or use a zero-origin orthorhombic box for a slab. In local MD,
+register at least one face on each nonperiodic axis and none on periodic
+axes. For example, `frame.box = molpy.Box.cube(8, pbc=[False, True, True])`
+before the first run below keeps y and z periodic. The x wall stays at 1.
+The Frame retains these boundary flags across runs.
+
+Ordinary 3D `KSpaceEwald`, `KSpacePME`, `KSpacePPPM` and the reciprocal
+part of `PairLJPME` require periodic images on all three axes. Combining
+them with a reflecting wall would omit real-space images that the
+reciprocal calculation assumes are present. For a slab, use `Ewald2D`
+or the C++ `KSpaceEwald` slab correction (`set_slab_factor(3.0)`).
+
+With either slab method, keep x and y periodic so the neighbor list includes the
+lateral images required by the reciprocal sum. Use
+`frame.box = molpy.Box.cube(8, pbc=[True, True, False])` and put reflecting
+walls only on z, for example `md.set_observer(FixWallReflect(2, -1, 0))`.
+
+This particle lands exactly on the upper x face at the first step. Its
+velocity reverses only on the second step, when it crosses. MD needs a
+force source, so the example uses a zero field for free flight.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixEfield, FixWallReflect
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(1, dtype=np.uint32))
+for key, value in zip(
+    ("x", "y", "z", "vx", "vy", "vz", "mass", "charge"),
+    (0.75, 0, 0, 1, 0.5, 0, 1, 0),
+    strict=True,
+):
+    atoms.insert(key, np.array([value], dtype=float))
+frame["atoms"] = atoms
+
+md = MD(dt=0.25, units="lj")
+md.set_evaluator(FixEfield(0, 0, 0))
+md.set_observer(FixWallReflect(axis=0, side=1, wall_pos=1))
+md.run(frame, 1)
+assert frame["atoms"]["x"][0] == 1 and frame["atoms"]["vx"][0] == 1
+md.run(frame, 1)
+assert frame["atoms"]["x"][0] == 0.75 and frame["atoms"]["vx"][0] == -1
+```
+
+Use ordinary Velocity Verlet with independent particles. After each drift,
+each face mirrors the overshoot of every owned particle and reverses only
+its normal velocity. The wall adds no force or potential. Faces act once
+each in registration order. Choose a timestep small enough to avoid
+multiple rebounds between opposite walls in one step. Moving planes,
+box-edge coordinates, rigid bodies and rRESPA are outside this example's scope.

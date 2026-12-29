@@ -301,7 +301,7 @@ $\to 0$ as $r \to a\sigma$ from below. The potential and **all its derivatives**
 identically at $r = a\sigma$. Unlike Sutton–Chen, there is no truncation error at all —
 the cutoff is exact, and $a\sigma = 3.7712$ Å *is* the model.
 
-Silicon (`cpu/potentials/sw_data/sw_tables.h`):
+Silicon (`potentials/internal/sw_tables.h`):
 
 | $\varepsilon$ (eV) | $\sigma$ (Å) | $A$ | $B$ | $p$ | $q$ | $a$ | $\lambda$ | $\gamma$ | $\cos\theta_0$ |
 |---|---|---|---|---|---|---|---|---|---|
@@ -427,14 +427,16 @@ central atom so that neighbor pairs can be enumerated. This is a requirement
 on the available information, not a universal requirement that every
 many-body implementation use the same list representation.
 
-The inherited implementation sketch requests a full list in `build()`:
+`StillingerWeber` asks for the full list through its neighbor-consumer role:
 
 ```cpp
-ctx.runtime.md.full_list_requested = true;   // -> CellList::refresh_full
+NeighborListMode neighbor_list_mode() const override {
+    return NeighborListMode::Full;
+}
 ```
 
 When extending an implementation, check its neighbor and communication
-contracts rather than copying this internal field assignment in isolation.
+contracts rather than copying this override in isolation.
 A stable-looking trajectory does not rule out a missing environment
 contribution. Compare both energies and forces at explicit test geometries.
 
@@ -477,7 +479,7 @@ accumulation and checked independently against coordinate finite differences.
 
 ## Component responsibilities
 
-`cpu::Pair` — and the backend-agnostic `PairKernel` behind it — models exactly one
+`cpu::Pair` — and the backend-agnostic kernels of `core/pair_kernel.h` behind it — models exactly one
 thing: `fpair(r²)`, a scalar force magnitude as a function of a squared separation. It
 holds **no per-atom state** and knows nothing of triplets.
 

@@ -1,19 +1,5 @@
 /// @file cpu/path/pimd.h
-/// @brief PIMD skeleton — ring-polymer MD over IdentityReplication.
-///
-/// Budget-terminating preset (like Remd): expands one Frame into P identical
-/// beads, runs P owned `cpu::md::MD` trees with ring-polymer springs, collapses
-/// to the **centroid**. Second real consumer of IdentityReplication after REMD.
-///
-/// Free-particle path: program builder may install nothing (springs only).
-/// Optional external isotropic harmonic trap k_ext (style energy / length²).
-///
-/// Out of scope (v1 skeleton): RPMD estimators, PILE thermostat, ring-polymer
-/// contraction, multi-rank bead parallel, Trotter-factor tables.
-///
-/// Spring constant (Tuckerman / Ceriotti), lj row:
-///   k = m_eff * P / (β² ℏ²),  m_eff = mvv2e * m,  ℏ = hplanck/(2π),
-///   β = 1/(boltz * T), in the factors of `units`.
+/// @brief Free and harmonically trapped ring polymers in normal modes.
 #pragma once
 
 #include "atomiverse/core/unit_system.h"
@@ -22,81 +8,92 @@
 #include <memory>
 #include <vector>
 
-#include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/path/ring_polymer_spring.h"
-#include "atomiverse/cpu/replica/replica_expansion.h"
-#include "atomiverse/cpu/replica/replica_set.h"
+#include "atomiverse/cpu/path/internal/local_pile.h"
+#include "atomiverse/cpu/path/internal/pimd_modes.h"
 
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV::cpu::path
+{
 
-/// @brief Ring-polymer MD preset over IdentityReplication (bead indices).
+/// @brief Ring-polymer MD preset propagated exactly in its harmonic modes.
 ///
-/// Not a new Driver category — owns N `MD` programs + `ReplicaSet`, like Remd.
-/// No `PimdConfig` bag — parameters are constructor args / public members.
-class Pimd {
+/// Internal modes start in the conditional canonical distribution. The input
+/// supplies centroid positions and velocities. Only positions are written back.
+/// For any other force field use `Rpmd` with its evaluators.
+class Pimd
+{
   public:
-    /// @brief Trotter number P (≥ 2).
-    int n_beads = 4;
-    /// @brief Temperature in the lj style (> 0).
-    double temperature = 300.0;
-    /// @brief LAMMPS `units` of every bead program (default lj).
-    units::UnitSystem units = units::UnitSystem::lj();
-    /// @brief Nested MD timestep in the lj style (> 0).
-    double dt = 0.5;
-    /// @brief MD steps between outer bookkeeping.
-    int steps_per_block = 10;
-    /// @brief InitVelocity seeds.
-    std::uint64_t seed = 1;
-    /// @brief Optional external harmonic trap k |r|²/2 in the lj style; 0 = free.
-    double k_external = 0.0;
-
+    /// @brief Set the parameters for one polymer trajectory.
     /// @param n_beads Trotter number P (≥ 2).
-    /// @param temperature Physical T [K] (> 0).
-    /// @param dt Nested MD timestep [fs] (> 0).
+    /// @param temperature Temperature [run units] (> 0).
+    /// @param dt Timestep [run time units] (> 0).
     /// @param steps_per_block MD steps between outer blocks.
-    /// @param seed InitVelocity seed.
-    /// @param k_external External trap [eV/Å²]; 0 = free particle.
-    explicit Pimd(int n_beads = 4, double temperature = 300.0, double dt = 0.5,
-                  int steps_per_block = 10, std::uint64_t seed = 1,
-                  double k_external = 0.0);
+    /// @param seed Thermal seed.
+    /// @param k_external Per-bead trap [energy/length²]; 0 = free particle.
+    explicit Pimd(int n_beads = 4, double temperature = 300.0, double dt = 0.5, int steps_per_block = 10,
+                  std::uint64_t seed = 1, double k_external = 0.0);
 
-    using ProgramBuilder = void (*)(cpu::md::MD& md, int bead_index,
-                                    void* user);
-    void set_program_builder(ProgramBuilder builder, void* user = nullptr);
+    /// @brief Choose the unit style of the run (default lj).
+    /// @param style Unit style name.
+    /// @throws std::logic_error after the first run.
+    void set_units(std::string_view style);
 
-    /// @brief Expand, build P MD programs, run `n_blocks` blocks, collapse centroid.
-    void run(cpu::Frame& frame, int n_blocks);
+    /// @brief Enable local PILE for free or trapped modes before the first run.
+    /// Each step brackets the harmonic rotation with independent Gaussian
+    /// velocity updates.
+    /// @param tau_centroid Finite positive centroid relaxation time [run time units].
+    /// @return Nothing.
+    void set_local_pile(double tau_centroid);
 
-    int n_beads_count() const { return n_beads; }
-    double spring_constant() const { return k_spring_; }
-    double mean_bead_spread() const { return mean_spread_; }
-    double radius_of_gyration_sq() const { return rg2_; }
-    double free_particle_rg2_analytic() const;
+    /// @brief Advance a polymer, continuing on the same Frame and parameters.
+    /// @param frame Nonempty equal-mass system in run units, receiving centroid positions.
+    /// @param n_blocks Positive number of blocks to advance.
+    void run(cpu::Frame& frame, BigInt n_blocks);
+
+    /// @return Trotter number P.
+    [[nodiscard]] int n_beads() const { return n_beads_; }
+    /// @return Temperature [run units].
+    [[nodiscard]] double temperature() const { return temperature_; }
+    /// @return Unit style of the run.
+    [[nodiscard]] const units::UnitSystem& units() const { return units_; }
+    /// @return Timestep [run time units].
+    [[nodiscard]] double dt() const { return dt_; }
+    /// @return Steps in one block.
+    [[nodiscard]] int steps_per_block() const { return steps_per_block_; }
+    /// @return Thermal seed.
+    [[nodiscard]] std::uint64_t seed() const { return seed_; }
+    /// @return Stiffness of the trap on each bead [energy/length²], 0 for a free particle.
+    [[nodiscard]] double k_external() const { return k_external_; }
+    /// @return Link stiffness [energy/length²].
+    [[nodiscard]] double spring_constant() const { return k_spring_; }
+    /// @return Mean squared bead displacement from the centroid [length²].
+    [[nodiscard]] double mean_bead_spread() const { return rg2_; }
+    /// @return Squared gyration radius averaged over atoms [length²].
+    [[nodiscard]] double radius_of_gyration_sq() const { return rg2_; }
+    /// @return Free finite-bead expectation for the run mass [length²].
+    [[nodiscard]] double free_particle_rg2_analytic() const;
 
   private:
     void ensure_built_(cpu::Frame& frame);
-    void propagate_();
     void collapse_centroid_(cpu::Frame& out);
-    static double compute_k_spring_(double temperature_K, int n_beads,
-                                    double mass_amu,
-                                    const units::UnitSystem& u);
 
-    ProgramBuilder builder_ = nullptr;
-    void* builder_user_ = nullptr;
-    std::unique_ptr<IdentityReplication> expansion_;
-    std::unique_ptr<ReplicaSet> band_;
-    std::vector<std::unique_ptr<RingPolymerSpring>> springs_;
-    std::vector<std::unique_ptr<cpu::md::MD>> programs_;
+    int n_beads_;
+    double temperature_;
+    double dt_;
+    int steps_per_block_;
+    std::uint64_t seed_;
+    double k_external_;
+    units::UnitSystem units_ = units::UnitSystem::lj();
+
+    std::unique_ptr<internal::PimdModes> modes_;
+    double tau_centroid_ = 0;
+    std::unique_ptr<internal::LocalPile> pile_;
+    const Frame* owner_ = nullptr;
     double k_spring_ = 0;
-    double mean_spread_ = 0;
+    std::vector<TagInt> mode_tags_;
     double rg2_ = 0;
     double mass_amu_ = 1.0;
     bool built_ = false;
 };
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

@@ -5,22 +5,27 @@
 
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
 
-namespace ATV::cpu::task {
-namespace {
+namespace ATV::cpu::task
+{
+namespace
+{
 
 constexpr char kTaskMagic[4] = {'A', 'T', 'V', 'T'};
 constexpr char kResultMagic[4] = {'A', 'T', 'V', 'R'};
 
-struct Writer {
+struct Writer
+{
     std::vector<std::byte>& out;
 
     template <typename T>
-    void raw(const T& value) {
+    void raw(const T& value)
+    {
         static_assert(std::is_trivially_copyable_v<T>);
         const std::size_t at = out.size();
         out.resize(at + sizeof(T));
@@ -33,7 +38,15 @@ struct Writer {
     void u64(std::uint64_t v) { raw(v); }
     void i64(std::int64_t v) { raw(v); }
     void f64(double v) { raw(v); }
-    void vec(const std::vector<double>& values) {
+    /// A flag, then the value when there is one.
+    void opt(const std::optional<double>& v)
+    {
+        u8(v ? 1 : 0);
+        if (v)
+            f64(*v);
+    }
+    void vec(const std::vector<double>& values)
+    {
         u64(values.size());
         for (double value : values)
             f64(value);
@@ -47,16 +60,19 @@ struct Writer {
     /// layout and the type while roundtripping the values unharmed.
     ///
     /// @param values Integer run to write; the `u64` count precedes it.
-    void vec_i32(const std::vector<int>& values) {
+    void vec_i32(const std::vector<int>& values)
+    {
         u64(values.size());
         for (int value : values)
             i32(value);
     }
     /// @brief Length-prefixed LJ rows: per row i32 type_i, i32 type_j,
     ///        f64 epsilon, f64 sigma, u8 has_cutoff, f64 cutoff (0 if unset).
-    void lj_rows(const std::vector<LJTypeCoeff>& rows) {
+    void lj_rows(const std::vector<LJTypeCoeff>& rows)
+    {
         u64(rows.size());
-        for (const LJTypeCoeff& c : rows) {
+        for (const LJTypeCoeff& c : rows)
+        {
             i32(c.type_i);
             i32(c.type_j);
             f64(c.epsilon);
@@ -67,9 +83,11 @@ struct Writer {
     }
     /// @brief Length-prefixed r⁻⁴ rows: per row i32, i32, f64 S, f64 sigma,
     ///        f64 cutoff.
-    void r4_rows(const std::vector<R4TypeCoeff>& rows) {
+    void r4_rows(const std::vector<R4TypeCoeff>& rows)
+    {
         u64(rows.size());
-        for (const R4TypeCoeff& c : rows) {
+        for (const R4TypeCoeff& c : rows)
+        {
             i32(c.type_i);
             i32(c.type_j);
             f64(c.strength);
@@ -77,7 +95,8 @@ struct Writer {
             f64(c.cutoff);
         }
     }
-    void string(const std::string& value) {
+    void string(const std::string& value)
+    {
         u64(value.size());
         const std::size_t at = out.size();
         out.resize(at + value.size());
@@ -85,17 +104,18 @@ struct Writer {
     }
 };
 
-struct Reader {
+struct Reader
+{
     const std::byte* data;
     std::size_t size;
     std::size_t at = 0;
 
     template <typename T>
-    T raw() {
+    T raw()
+    {
         static_assert(std::is_trivially_copyable_v<T>);
         if (sizeof(T) > size - at)
-            throw std::runtime_error("task_codec: truncated buffer at byte "
-                                     + std::to_string(at));
+            throw std::runtime_error("task_codec: truncated buffer at byte " + std::to_string(at));
         T value;
         std::memcpy(&value, data + at, sizeof(T));
         at += sizeof(T);
@@ -108,7 +128,14 @@ struct Reader {
     std::uint64_t u64() { return raw<std::uint64_t>(); }
     std::int64_t i64() { return raw<std::int64_t>(); }
     double f64() { return raw<double>(); }
-    std::vector<double> vec() {
+    std::optional<double> opt()
+    {
+        if (u8() == 0)
+            return std::nullopt;
+        return f64();
+    }
+    std::vector<double> vec()
+    {
         const std::uint64_t n = u64();
         if (n > (size - at) / sizeof(double))
             throw std::runtime_error("task_codec: truncated vector payload");
@@ -126,7 +153,8 @@ struct Reader {
     ///
     /// @return The decoded integer run.
     /// @throws std::runtime_error When the declared count cannot fit.
-    std::vector<int> vec_i32() {
+    std::vector<int> vec_i32()
+    {
         const std::uint64_t n = u64();
         if (n > (size - at) / sizeof(std::int32_t))
             throw std::runtime_error("task_codec: truncated vector payload");
@@ -138,14 +166,16 @@ struct Reader {
     }
     /// @brief Read rows written by `Writer::lj_rows`; the count is checked
     ///        against the remaining bytes before any allocation.
-    std::vector<LJTypeCoeff> lj_rows() {
+    std::vector<LJTypeCoeff> lj_rows()
+    {
         constexpr std::size_t row_bytes = 4 + 4 + 8 + 8 + 1 + 8;
         const std::uint64_t n = u64();
         if (n > (size - at) / row_bytes)
             throw std::runtime_error("task_codec: truncated LJ row payload");
         std::vector<LJTypeCoeff> rows;
         rows.reserve(static_cast<std::size_t>(n));
-        for (std::uint64_t k = 0; k < n; ++k) {
+        for (std::uint64_t k = 0; k < n; ++k)
+        {
             LJTypeCoeff c{};
             c.type_i = i32();
             c.type_j = i32();
@@ -162,14 +192,16 @@ struct Reader {
         return rows;
     }
     /// @brief Read rows written by `Writer::r4_rows`.
-    std::vector<R4TypeCoeff> r4_rows() {
+    std::vector<R4TypeCoeff> r4_rows()
+    {
         constexpr std::size_t row_bytes = 4 + 4 + 8 + 8 + 8;
         const std::uint64_t n = u64();
         if (n > (size - at) / row_bytes)
             throw std::runtime_error("task_codec: truncated r^-4 row payload");
         std::vector<R4TypeCoeff> rows;
         rows.reserve(static_cast<std::size_t>(n));
-        for (std::uint64_t k = 0; k < n; ++k) {
+        for (std::uint64_t k = 0; k < n; ++k)
+        {
             R4TypeCoeff c{};
             c.type_i = i32();
             c.type_j = i32();
@@ -180,24 +212,24 @@ struct Reader {
         }
         return rows;
     }
-    std::string string() {
+    std::string string()
+    {
         const std::uint64_t n = u64();
         if (n > size - at)
             throw std::runtime_error("task_codec: truncated string payload");
-        std::string value(reinterpret_cast<const char*>(data + at),
-                          static_cast<std::size_t>(n));
+        std::string value(reinterpret_cast<const char*>(data + at), static_cast<std::size_t>(n));
         at += static_cast<std::size_t>(n);
         return value;
     }
-    void require_end() const {
+    void require_end() const
+    {
         if (at != size)
-            throw std::runtime_error("task_codec: trailing "
-                                     + std::to_string(size - at)
-                                     + " bytes after payload");
+            throw std::runtime_error("task_codec: trailing " + std::to_string(size - at) + " bytes after payload");
     }
 };
 
-void write(Writer& w, const PairLJCutParams& p) {
+void write(Writer& w, const PairLJCutParams& p)
+{
     w.f64(p.epsilon);
     w.f64(p.sigma);
     w.f64(p.cutoff);
@@ -210,7 +242,8 @@ void write(Writer& w, const PairLJCutParams& p) {
     w.u8(p.energy_shift ? 1 : 0);
 }
 
-PairLJCutParams read_pair_lj(Reader& r) {
+PairLJCutParams read_pair_lj(Reader& r)
+{
     PairLJCutParams p;
     p.epsilon = r.f64();
     p.sigma = r.f64();
@@ -224,29 +257,96 @@ PairLJCutParams read_pair_lj(Reader& r) {
     p.energy_shift = r.u8() != 0;
     return p;
 }
-void write(Writer& w, const NeighborListParams& p) {
+void write(Writer& w, const NeighborListParams& p)
+{
     w.f64(p.cutoff);
-    w.f64(p.skin);
+    w.opt(p.skin);
 }
-void write(Writer& w, const BondHarmonicParams& p) {
+void write(Writer& w, const BondHarmonicParams& p)
+{
     w.vec(p.K);
     w.vec(p.r0);
 }
-void write(Writer& w, const AngleHarmonicParams& p) {
+void write(Writer& w, const AngleHarmonicParams& p)
+{
     w.vec(p.K);
     w.vec(p.theta0);
 }
-void write(Writer& w, const DihedralMultiHarmonicParams& p) {
+void write(Writer& w, const DihedralMultiHarmonicParams& p)
+{
     w.u64(p.Cn.size());
     for (const auto& values : p.Cn)
         w.vec(values);
 }
 void write(Writer& w, const VelocityVerletParams& p) { w.f64(p.dt); }
-void write(Writer& w, const InitVelocityParams& p) {
+template <DistanceConstraintAlgorithm V>
+void write(Writer& w, const DistanceConstraintParams<V>& p)
+{
+    w.f64(p.dt);
+    w.f64(p.tolerance);
+    w.i32(p.max_iter);
+    for (const auto* rules : {&p.bonds, &p.angles})
+    {
+        w.u64(rules->size());
+        for (auto [type, length] : *rules)
+        {
+            w.i32(type);
+            w.f64(length);
+        }
+    }
+}
+/// LINCS: the expansion order, then the shared constraint layout.
+void write(Writer& w, const FixLincsParams& p)
+{
+    w.i32(p.order);
+    write<DistanceConstraintAlgorithm::Lincs>(w, p);
+}
+/// @brief Read the shared constraint layout into
+///        `Params(dt, tolerance, max_iter, extra...)`.
+template <class Params, class... Extra>
+Params read_constraint(Reader& r, Extra... extra)
+{
+    const double dt = r.f64();
+    const double tolerance = r.f64();
+    const int max_iter = r.i32();
+    Params p(dt, tolerance, max_iter, extra...);
+    for (int kind = 0; kind < 2; ++kind)
+    {
+        const auto count = r.u64();
+        if (count > (r.size - r.at) / 12)
+            throw std::runtime_error("task_codec: invalid constraint rule count");
+        for (std::uint64_t i = 0; i < count; ++i)
+        {
+            const int type = r.i32();
+            const double length = r.f64();
+            if (kind == 0)
+            {
+                p.constrain_bond(type, length);
+            }
+            else
+            {
+                p.constrain_angle(type, length);
+            }
+        }
+    }
+    return p;
+}
+void write(Writer& w, const ZeroMomentumParams& p) { w.i32(p.every); }
+void write(Writer& w, const KSpacePppmParams& p)
+{
+    w.f64(p.alpha);
+    w.f64(p.grid_spacing);
+    w.i32(p.order);
+    for (int n : p.mesh)
+        w.i32(n);
+}
+void write(Writer& w, const InitVelocityParams& p)
+{
     w.f64(p.temperature);
     w.u32(p.seed);
 }
-void write(Writer& w, const NoseHooverParams& p) {
+void write(Writer& w, const NoseHooverParams& p)
+{
     w.f64(p.T_start);
     w.f64(p.tau_T);
     w.f64(p.dt);
@@ -256,24 +356,30 @@ void write(Writer& w, const ThermoParams& p) { w.i32(p.freq); }
 // already variable-length): `string` writes a u64 byte-count prefix followed
 // by the raw bytes, so the reader knows where the filename ends and the
 // cadence begins.
-void write(Writer& w, const XyzRecorderParams& p) {
+void write(Writer& w, const XyzRecorderParams& p)
+{
     w.string(p.filename);
     w.i32(p.freq);
 }
-void write(Writer& w, const FixLangevinParams& p) {
+void write(Writer& w, const FixLangevinParams& p)
+{
     w.f64(p.T_start);
     w.f64(p.T_stop);
     w.f64(p.damp);
     w.f64(p.dt);
     w.u32(p.seed);
 }
-void write(Writer& w, const FixCsvrParams& p) {
+void write(Writer& w, const FixCsvrParams& p)
+{
     w.f64(p.T_start);
     w.f64(p.tau);
     w.f64(p.dt);
     w.u32(p.seed);
+    w.vec_i32(p.types);
+    w.u8(p.bias);
 }
-void write(Writer& w, const NoseHooverNptParams& p) {
+void write(Writer& w, const NoseHooverNhParams& p)
+{
     w.f64(p.T_target);
     w.f64(p.tau_T);
     w.f64(p.P_target);
@@ -286,34 +392,42 @@ void write(Writer& w, const NoseHooverNptParams& p) {
         w.u8(axis ? 1 : 0);
     w.f64(p.T_stop);
 }
-void write(Writer& w, const ParrinelloRahmanNptParams& p) {
+void write(Writer& w, const ParrinelloRahmanNptParams& p)
+{
     w.f64(p.T_target);
     w.f64(p.P_target);
     w.f64(p.tau_T);
     w.f64(p.tau_P);
     w.f64(p.dt);
 }
-void write(Writer& w, const BerendsenBarostatParams& p) {
+void write(Writer& w, const BerendsenBarostatParams& p)
+{
     w.f64(p.P_target);
     w.f64(p.tau_P);
     w.f64(p.dt);
     w.f64(p.bulk_modulus);
 }
-void write(Writer& w, const PairCoulCutParams& p) {
+void write(Writer& w, const PairCoulCutParams& p)
+{
     w.f64(p.cutoff);
     w.f64(p.s12);
     w.f64(p.s13);
     w.f64(p.s14);
-    w.f64(p.coulomb);
+    w.opt(p.coulomb);
 }
-void write(Writer& w, const CoulLongParams& p) {
+void write(Writer& w, const CoulLongParams& p)
+{
     w.f64(p.alpha);
     w.f64(p.cutoff);
+    w.f64(p.s12);
+    w.f64(p.s13);
+    w.f64(p.s14);
 }
 // Declaration order: rows, alpha, cutoff, six special weights, the shift
 // byte, r^-4 rows, the tail byte — `read_pair_lj_coul_long` reads the same
 // sequence.
-void write(Writer& w, const PairLJCutCoulLongParams& p) {
+void write(Writer& w, const PairLJCutCoulLongParams& p)
+{
     w.lj_rows(p.coeffs);
     w.f64(p.alpha);
     w.f64(p.cutoff);
@@ -326,13 +440,16 @@ void write(Writer& w, const PairLJCutCoulLongParams& p) {
     w.u8(p.energy_shift ? 1 : 0);
     w.r4_rows(p.r4);
     w.u8(p.tail ? 1 : 0);
+    w.f64(p.switch_inner);
 }
-void write(Writer& w, const KSpacePmeParams& p) {
+void write(Writer& w, const KSpacePmeParams& p)
+{
     w.f64(p.alpha);
     w.f64(p.grid_spacing);
     w.i32(p.order);
 }
-void write(Writer& w, const AM1Params& p) {
+void write(Writer& w, const AM1Params& p)
+{
     w.i32(p.charge);
     w.i32(p.multiplicity);
     w.i32(p.max_iter);
@@ -342,15 +459,20 @@ void write(Writer& w, const AM1Params& p) {
 // The widest MD payload (fifteen fields) and the second one leading with a
 // text field. Field order is the struct's declaration order; `bool` crosses
 // as a single byte and both enum mirrors as i32, matching `read_pw` below.
-void write(Writer& w, const PWParams& p) {
+void write(Writer& w, const PWParams& p)
+{
     w.u64(p.potentials.size());
-    for (const auto& potential : p.potentials) {
+    for (const auto& potential : p.potentials)
+    {
         w.i32(potential.atomic_number);
         w.u8(static_cast<std::uint8_t>(potential.format));
         w.string(potential.source);
     }
     w.f64(p.ecut_ry);
-    w.i32(p.k_mesh);
+    for (const int points : p.k_points.mesh)
+        w.i32(points);
+    w.u8(p.k_points.gamma_centered ? 1 : 0);
+    w.u8(p.k_points.time_reversal ? 1 : 0);
     w.f64(p.tol);
     w.i32(p.max_iter);
     w.f64(p.mix_beta);
@@ -368,13 +490,15 @@ void write(Writer& w, const PWParams& p) {
 // replays — so a reordered struct is a wire break and the field-exact
 // roundtrip catches it. Six of the nine are "some doubles then a cutoff", so
 // nothing but the component ID tells them apart on the wire.
-void write(Writer& w, const PairMorseParams& p) {
+void write(Writer& w, const PairMorseParams& p)
+{
     w.f64(p.D);
     w.f64(p.alpha);
     w.f64(p.r0);
     w.f64(p.cutoff);
 }
-void write(Writer& w, const PairBuckParams& p) {
+void write(Writer& w, const PairBuckParams& p)
+{
     w.f64(p.A);
     w.f64(p.rho);
     w.f64(p.C);
@@ -385,7 +509,8 @@ void write(Writer& w, const PairBuckParams& p) {
 // shared cutoff. Each run carries its own length, so a table of N rows is
 // seven counts and 7N values — redundant, and deliberately so: the reader
 // checks each run independently instead of trusting one leading N.
-void write(Writer& w, const PairBornParams& p) {
+void write(Writer& w, const PairBornParams& p)
+{
     w.vec_i32(p.type_i);
     w.vec_i32(p.type_j);
     w.vec(p.A);
@@ -394,22 +519,27 @@ void write(Writer& w, const PairBornParams& p) {
     w.vec(p.C);
     w.vec(p.D);
     w.f64(p.cutoff);
+    w.u8(p.energy_shift ? 1 : 0);
+    w.u8(p.tail ? 1 : 0);
 }
-void write(Writer& w, const PairYukawaParams& p) {
+void write(Writer& w, const PairYukawaParams& p)
+{
     w.f64(p.A);
     w.f64(p.kappa);
     w.f64(p.cutoff);
 }
 // Two doubles and NOTHING else — WCA's cutoff is derived (2^(1/6)·σ), not
 // chosen. An appended cutoff "for symmetry" is caught by `require_end()`.
-void write(Writer& w, const PairWcaParams& p) {
+void write(Writer& w, const PairWcaParams& p)
+{
     w.f64(p.epsilon);
     w.f64(p.sigma);
 }
 // The seed goes through `u64`, not `u32`: `cpu::PairDpd` takes a 64-bit one
 // where `FixLangevin` and `FixCSVR` take 32-bit ones, so the four extra bytes
 // are part of the layout even when the value is small.
-void write(Writer& w, const PairDpdParams& p) {
+void write(Writer& w, const PairDpdParams& p)
+{
     w.f64(p.a);
     w.f64(p.gamma);
     w.f64(p.temperature);
@@ -417,39 +547,47 @@ void write(Writer& w, const PairDpdParams& p) {
     w.f64(p.dt);
     w.u64(p.seed);
 }
-void write(Writer& w, const BondFeneParams& p) {
+void write(Writer& w, const BondFeneParams& p)
+{
     w.vec(p.K);
     w.vec(p.R0);
 }
 // The one payload mixing a double run and an integer run: the multiplicity
 // `n` is an `int` per dihedral type, so it takes `vec_i32` between the two
 // double runs.
-void write(Writer& w, const DihedralCharmmParams& p) {
+void write(Writer& w, const DihedralCharmmParams& p)
+{
     w.vec(p.K);
     w.vec_i32(p.n);
     w.vec(p.delta);
+    w.vec(p.weights);
+    w.lj_rows(p.lj14);
 }
-void write(Writer& w, const ImproperHarmonicParams& p) {
+void write(Writer& w, const ImproperHarmonicParams& p)
+{
     w.vec(p.K);
     w.vec(p.chi0);
 }
 // One length-prefixed f64 run: the cosine style has no equilibrium angle.
 void write(Writer& w, const AngleCosineParams& p) { w.vec(p.K); }
 // Three doubles in x/y/z order [V/Å].
-void write(Writer& w, const FixEfieldParams& p) {
+void write(Writer& w, const FixEfieldParams& p)
+{
     w.f64(p.Ex);
     w.f64(p.Ey);
     w.f64(p.Ez);
 }
 // Declaration order: length-prefixed path, cadence, commit cadence, the
 // durable byte.
-void write(Writer& w, const MrecRecorderParams& p) {
+void write(Writer& w, const MrecRecorderParams& p)
+{
     w.string(p.path);
     w.i32(p.every);
     w.u64(p.flush_every);
     w.u8(p.durable ? 1 : 0);
 }
-void write(Writer& w, const LBFGSParams& p) {
+void write(Writer& w, const LBFGSParams& p)
+{
     w.i32(p.memory);
     w.f64(p.alpha0);
     w.i32(p.max_ls);
@@ -459,7 +597,8 @@ void write(Writer& w, const LBFGSParams& p) {
 // class the materializer replays — so a reordered struct is a wire break, and
 // is caught by the field-exact roundtrip.
 void write(Writer& w, const CGParams& p) { w.f64(p.alpha0); }
-void write(Writer& w, const FIREParams& p) {
+void write(Writer& w, const FIREParams& p)
+{
     w.f64(p.dt0);
     w.f64(p.dt_max);
     w.i32(p.n_min);
@@ -467,50 +606,57 @@ void write(Writer& w, const FIREParams& p) {
     w.f64(p.f_dec);
     w.f64(p.alpha0);
     w.f64(p.f_alpha);
-    w.f64(p.max_step);
+    w.opt(p.max_step);
 }
-void write(Writer& w, const IsotropicCellRelaxParams& p) {
+void write(Writer& w, const IsotropicCellRelaxParams& p)
+{
     w.f64(p.P_target);
     w.f64(p.alpha0);
     w.f64(p.max_scale);
-    w.f64(p.bulk_mod);
+    w.opt(p.bulk_mod);
 }
-void write(Writer& w, const AnisotropicCellRelaxParams& p) {
+void write(Writer& w, const AnisotropicCellRelaxParams& p)
+{
     w.f64(p.P_target);
     w.f64(p.alpha0);
     w.f64(p.max_scale);
-    w.f64(p.bulk_mod);
-    // One byte per axis, in x/y/z order — the `NoseHooverNptParams` couple
+    w.opt(p.bulk_mod);
+    // One byte per axis, in x/y/z order — the `NoseHooverNhParams` couple
     // mask precedent. A single byte for all three would survive a symmetric
     // payload and silently mangle an asymmetric one.
     w.u8(p.relax_x ? 1 : 0);
     w.u8(p.relax_y ? 1 : 0);
     w.u8(p.relax_z ? 1 : 0);
 }
-void write(Writer& w, const TriclinicCellRelaxParams& p) {
+void write(Writer& w, const TriclinicCellRelaxParams& p)
+{
     w.f64(p.alpha0);
     w.f64(p.max_strain);
-    w.f64(p.bulk_mod);
+    w.opt(p.bulk_mod);
 }
-void write(Writer& w, const JointIsotropicRelaxParams& p) {
+void write(Writer& w, const JointIsotropicRelaxParams& p)
+{
     w.f64(p.P_target);
     w.f64(p.atom_step);
     w.f64(p.alpha0);
     w.f64(p.max_scale);
-    w.f64(p.bulk_mod);
+    w.opt(p.bulk_mod);
 }
-void write(Writer& w, const ForceConvergedParams& p) {
+void write(Writer& w, const ForceConvergedParams& p)
+{
     w.f64(p.ftol);
     w.f64(p.rms_ftol);
     w.f64(p.max_dtol);
     w.f64(p.rms_dtol);
     w.f64(p.etol);
 }
-void write(Writer& w, const PressureConvergedParams& p) {
+void write(Writer& w, const PressureConvergedParams& p)
+{
     w.f64(p.P_target);
     w.f64(p.ptol);
 }
-void write(Writer& w, const StressConvergedParams& p) {
+void write(Writer& w, const StressConvergedParams& p)
+{
     w.f64(p.sigma_target);
     w.f64(p.stol);
     w.u8(p.check_x ? 1 : 0);
@@ -519,7 +665,8 @@ void write(Writer& w, const StressConvergedParams& p) {
 }
 
 template <typename Variant>
-void write_variant(Writer& w, const Variant& params) {
+void write_variant(Writer& w, const Variant& params)
+{
     std::visit([&](const auto& p) { write(w, p); }, params);
 }
 
@@ -532,13 +679,16 @@ void write_variant(Writer& w, const Variant& params) {
 ///
 /// @param w         Byte sink.
 /// @param criterion The typed stop policy of the task being packed.
-void write_criterion(Writer& w, const MinimizeCriterionParams& criterion) {
+void write_criterion(Writer& w, const MinimizeCriterionParams& criterion)
+{
     w.u16(static_cast<std::uint16_t>(criterion_id(criterion)));
     std::visit([&](const auto& c) { write(w, c); }, criterion);
 }
 
-ComponentId decode_component_id(std::uint16_t raw) {
-    switch (raw) {
+ComponentId decode_component_id(std::uint16_t raw)
+{
+    switch (raw)
+    {
     case 0:
         return ComponentId::PairLJCut;
     case 1:
@@ -566,7 +716,7 @@ ComponentId decode_component_id(std::uint16_t raw) {
     case 12:
         return ComponentId::FixCSVR;
     case 13:
-        return ComponentId::NoseHooverNPT;
+        return ComponentId::NoseHooverNH;
     case 14:
         return ComponentId::ParrinelloRahmanNPT;
     case 15:
@@ -619,9 +769,18 @@ ComponentId decode_component_id(std::uint16_t raw) {
         return ComponentId::MrecRecorder;
     case 40:
         return ComponentId::PW;
+    case 41:
+        return ComponentId::FixShake;
+    case 42:
+        return ComponentId::FixRattle;
+    case 43:
+        return ComponentId::FixLincs;
+    case 44:
+        return ComponentId::ZeroMomentum;
+    case 45:
+        return ComponentId::KSpacePPPM;
     default:
-        throw std::runtime_error("task_codec: unknown component_id "
-                                 + std::to_string(raw));
+        throw std::runtime_error("task_codec: unknown component_id " + std::to_string(raw));
     }
 }
 
@@ -632,8 +791,10 @@ ComponentId decode_component_id(std::uint16_t raw) {
 ///
 /// @param id A decoded component id.
 /// @return True for the optimizers `MinimizeTask` alone may carry.
-bool is_minimize_only(ComponentId id) noexcept {
-    switch (id) {
+bool is_minimize_only(ComponentId id) noexcept
+{
+    switch (id)
+    {
     case ComponentId::LBFGS:
     case ComponentId::CG:
     case ComponentId::FIRE:
@@ -647,19 +808,25 @@ bool is_minimize_only(ComponentId id) noexcept {
     }
 }
 
-[[noreturn]] void wrong_task(ComponentId id, TaskKind target) {
+[[noreturn]] void wrong_task(ComponentId id, TaskKind target)
+{
     const char* source = "MD";
     if (is_minimize_only(id))
+    {
         source = "Minimize";
+    }
     else if (id == ComponentId::AM1)
+    {
         // Two legal homes: the whole of a SinglePoint task, and an evaluator
         // entry of an MD task (semiempirical Born-Oppenheimer dynamics).
         source = "MD/SinglePoint";
+    }
     else if (id == ComponentId::PairLJCut || id == ComponentId::NeighborList)
+    {
         source = "MD/Minimize";
-    throw std::runtime_error(std::string("task_codec: component ")
-                             + component_name(id) + " belongs to " + source
-                             + ", not " + task_kind_name(target));
+    }
+    throw std::runtime_error(std::string("task_codec: component ") + component_name(id) + " belongs to " + source +
+                             ", not " + task_kind_name(target));
 }
 
 /// @brief Read the five AM1 fields in the order `write` laid them down.
@@ -667,7 +834,8 @@ bool is_minimize_only(ComponentId id) noexcept {
 /// Declared ahead of both readers because ID 9 decodes into two payloads —
 /// the whole of a `SinglePointTask` and an evaluator entry of an `MDTask` —
 /// and one reader is what keeps their field lists from drifting apart.
-AM1Params read_am1(Reader& r) {
+AM1Params read_am1(Reader& r)
+{
     AM1Params p;
     p.charge = r.i32();
     p.multiplicity = r.i32();
@@ -684,22 +852,26 @@ AM1Params read_am1(Reader& r) {
 /// on the wire is also the one where a silently swapped field is hardest to
 /// see, and a named assignment beside its reader makes the byte layout
 /// legible at the point it is decoded.
-PWParams read_pw(Reader& r) {
+PWParams read_pw(Reader& r)
+{
     PWParams p;
     const auto n = r.u64();
     if (n > 118)
         throw std::runtime_error("task_codec: too many PW potentials");
     p.potentials.reserve(static_cast<std::size_t>(n));
-    for (std::uint64_t i = 0; i < n; ++i) {
+    for (std::uint64_t i = 0; i < n; ++i)
+    {
         const int z = r.i32();
         const auto format = static_cast<PWPotentialFormat>(r.u8());
-        if (format != PWPotentialFormat::gth
-            && format != PWPotentialFormat::upf)
+        if (format != PWPotentialFormat::gth && format != PWPotentialFormat::upf)
             throw std::runtime_error("task_codec: unknown PW potential format");
         p.potentials.push_back({z, format, r.string()});
     }
     p.ecut_ry = r.f64();
-    p.k_mesh = r.i32();
+    for (int& points : p.k_points.mesh)
+        points = r.i32();
+    p.k_points.gamma_centered = r.u8() != 0;
+    p.k_points.time_reversal = r.u8() != 0;
     p.tol = r.f64();
     p.max_iter = r.i32();
     p.mix_beta = r.f64();
@@ -722,7 +894,8 @@ PWParams read_pw(Reader& r) {
 ///
 /// @param r Byte source, positioned at the first type-key run.
 /// @return The decoded parallel-vector coefficient table.
-PairBornParams read_born(Reader& r) {
+PairBornParams read_born(Reader& r)
+{
     PairBornParams p;
     p.type_i = r.vec_i32();
     p.type_j = r.vec_i32();
@@ -732,12 +905,15 @@ PairBornParams read_born(Reader& r) {
     p.C = r.vec();
     p.D = r.vec();
     p.cutoff = r.f64();
+    p.energy_shift = r.u8() != 0;
+    p.tail = r.u8() != 0;
     return p;
 }
 
 /// @brief Read the fused typed LJ + Ewald real-space fields in the order
 ///        `write` laid them down.
-PairLJCutCoulLongParams read_pair_lj_coul_long(Reader& r) {
+PairLJCutCoulLongParams read_pair_lj_coul_long(Reader& r)
+{
     PairLJCutCoulLongParams p;
     p.coeffs = r.lj_rows();
     p.alpha = r.f64();
@@ -751,15 +927,18 @@ PairLJCutCoulLongParams read_pair_lj_coul_long(Reader& r) {
     p.energy_shift = r.u8() != 0;
     p.r4 = r.r4_rows();
     p.tail = r.u8() != 0;
+    p.switch_inner = r.f64();
     return p;
 }
 
-MDComponentParams read_md_params(Reader& r, ComponentId id) {
-    switch (id) {
+MDComponentParams read_md_params(Reader& r, ComponentId id)
+{
+    switch (id)
+    {
     case ComponentId::PairLJCut:
         return read_pair_lj(r);
     case ComponentId::NeighborList:
-        return NeighborListParams{r.f64(), r.f64()};
+        return NeighborListParams{r.f64(), r.opt()};
     case ComponentId::BondHarmonic:
         return BondHarmonicParams{r.vec(), r.vec()};
     case ComponentId::AngleHarmonic:
@@ -768,8 +947,7 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
         DihedralMultiHarmonicParams p;
         const std::uint64_t n = r.u64();
         if (n > r.size - r.at)
-            throw std::runtime_error(
-                "task_codec: implausible dihedral coefficient count");
+            throw std::runtime_error("task_codec: implausible dihedral coefficient count");
         p.Cn.reserve(static_cast<std::size_t>(n));
         for (std::uint64_t i = 0; i < n; ++i)
             p.Cn.push_back(r.vec());
@@ -779,6 +957,18 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
         return VelocityVerletParams{r.f64()};
     case ComponentId::InitVelocity:
         return InitVelocityParams{r.f64(), r.u32()};
+    case ComponentId::FixShake:
+        return read_constraint<FixShakeParams>(r);
+    case ComponentId::FixRattle:
+        return read_constraint<FixRattleParams>(r);
+    case ComponentId::FixLincs: {
+        const int order = r.i32();
+        return read_constraint<FixLincsParams>(r, order);
+    }
+    case ComponentId::ZeroMomentum:
+        return ZeroMomentumParams{r.i32()};
+    case ComponentId::KSpacePPPM:
+        return KSpacePppmParams{r.f64(), r.f64(), r.i32(), {r.i32(), r.i32(), r.i32()}};
     case ComponentId::NoseHoover:
         return NoseHooverParams{r.f64(), r.f64(), r.f64()};
     case ComponentId::Thermo:
@@ -790,22 +980,21 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
     case ComponentId::FixLangevin:
         return FixLangevinParams{r.f64(), r.f64(), r.f64(), r.f64(), r.u32()};
     case ComponentId::FixCSVR:
-        return FixCsvrParams{r.f64(), r.f64(), r.f64(), r.u32()};
-    case ComponentId::NoseHooverNPT:
-        return NoseHooverNptParams{
-            r.f64(), r.f64(), r.f64(),
-            r.f64(), r.f64(), r.f64(),
-            r.i32(), r.i32(), {r.u8() != 0, r.u8() != 0, r.u8() != 0},
-            r.f64()};
+        // Braced init: the field reads are sequenced left to right.
+        return FixCsvrParams{r.f64(), r.f64(), r.f64(), r.u32(), r.vec_i32(), r.u8()};
+    case ComponentId::NoseHooverNH:
+        return NoseHooverNhParams{r.f64(), r.f64(), r.f64(),
+                                  r.f64(), r.f64(), r.f64(),
+                                  r.i32(), r.i32(), {r.u8() != 0, r.u8() != 0, r.u8() != 0},
+                                  r.f64()};
     case ComponentId::ParrinelloRahmanNPT:
-        return ParrinelloRahmanNptParams{r.f64(), r.f64(), r.f64(), r.f64(),
-                                         r.f64()};
+        return ParrinelloRahmanNptParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::BerendsenBarostat:
         return BerendsenBarostatParams{r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::PairCoulCut:
-        return PairCoulCutParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
+        return PairCoulCutParams{r.f64(), r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::CoulLong:
-        return CoulLongParams{r.f64(), r.f64()};
+        return CoulLongParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::KSpacePME:
         return KSpacePmeParams{r.f64(), r.f64(), r.i32()};
     case ComponentId::AM1:
@@ -826,12 +1015,11 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
     case ComponentId::PairWCA:
         return PairWcaParams{r.f64(), r.f64()};
     case ComponentId::PairDpd:
-        return PairDpdParams{r.f64(), r.f64(), r.f64(),
-                             r.f64(), r.f64(), r.u64()};
+        return PairDpdParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64(), r.u64()};
     case ComponentId::BondFene:
         return BondFeneParams{r.vec(), r.vec()};
     case ComponentId::DihedralCharmm:
-        return DihedralCharmmParams{r.vec(), r.vec_i32(), r.vec()};
+        return DihedralCharmmParams{r.vec(), r.vec_i32(), r.vec(), r.vec(), r.lj_rows()};
     case ComponentId::ImproperHarmonic:
         return ImproperHarmonicParams{r.vec(), r.vec()};
     case ComponentId::PairLJCutCoulLong:
@@ -857,30 +1045,28 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
     throw std::runtime_error("task_codec: invalid MD component id");
 }
 
-MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id) {
-    switch (id) {
+MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
+{
+    switch (id)
+    {
     case ComponentId::PairLJCut:
         return read_pair_lj(r);
     case ComponentId::NeighborList:
-        return NeighborListParams{r.f64(), r.f64()};
+        return NeighborListParams{r.f64(), r.opt()};
     case ComponentId::LBFGS:
         return LBFGSParams{r.i32(), r.f64(), r.i32()};
     case ComponentId::CG:
         return CGParams{r.f64()};
     case ComponentId::FIRE:
-        return FIREParams{r.f64(), r.f64(), r.i32(), r.f64(),
-                          r.f64(), r.f64(), r.f64(), r.f64()};
+        return FIREParams{r.f64(), r.f64(), r.i32(), r.f64(), r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::IsotropicCellRelax:
-        return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.f64()};
+        return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::AnisotropicCellRelax:
-        return AnisotropicCellRelaxParams{r.f64(),    r.f64(),     r.f64(),
-                                          r.f64(),    r.u8() != 0, r.u8() != 0,
-                                          r.u8() != 0};
+        return AnisotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt(), r.u8() != 0, r.u8() != 0, r.u8() != 0};
     case ComponentId::TriclinicCellRelax:
-        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.f64()};
+        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt()};
     case ComponentId::JointIsotropicRelax:
-        return JointIsotropicRelaxParams{r.f64(), r.f64(), r.f64(), r.f64(),
-                                         r.f64()};
+        return JointIsotropicRelaxParams{r.f64(), r.f64(), r.f64(), r.f64(), r.opt()};
     default:
         wrong_task(id, TaskKind::Minimize);
     }
@@ -896,36 +1082,35 @@ MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id) {
 /// @param r Byte source, positioned at the criterion id.
 /// @return The decoded criterion alternative.
 /// @throws std::runtime_error On an unknown criterion id.
-MinimizeCriterionParams read_criterion(Reader& r) {
+MinimizeCriterionParams read_criterion(Reader& r)
+{
     const std::uint16_t raw = r.u16();
-    switch (raw) {
+    switch (raw)
+    {
     case 0:
-        return ForceConvergedParams{r.f64(), r.f64(), r.f64(), r.f64(),
-                                    r.f64()};
+        return ForceConvergedParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
     case 1:
         return PressureConvergedParams{r.f64(), r.f64()};
     case 2:
-        return StressConvergedParams{r.f64(), r.f64(), r.u8() != 0, r.u8() != 0,
-                                     r.u8() != 0};
+        return StressConvergedParams{r.f64(), r.f64(), r.u8() != 0, r.u8() != 0, r.u8() != 0};
     default:
-        throw std::runtime_error("task_codec: unknown minimize criterion_id "
-                                 + std::to_string(raw));
+        throw std::runtime_error("task_codec: unknown minimize criterion_id " + std::to_string(raw));
     }
 }
 
 template <typename Phase>
-Phase read_phase(Reader& r, const char* domain) {
+Phase read_phase(Reader& r, const char* domain)
+{
     const std::uint32_t slot = r.u32();
     if (slot >= static_cast<std::uint32_t>(ATV::slot_count<Phase>()))
-        throw std::runtime_error("task_codec: phase slot "
-                                 + std::to_string(slot) + " out of range for "
-                                 + domain);
+        throw std::runtime_error("task_codec: phase slot " + std::to_string(slot) + " out of range for " + domain);
     return static_cast<Phase>(slot);
 }
 
 void write_header(Writer& w, const char (&magic)[4]) { w.raw(magic); }
 
-void read_header(Reader& r, const char (&magic)[4]) {
+void read_header(Reader& r, const char (&magic)[4])
+{
     char actual[4];
     for (char& byte : actual)
         byte = static_cast<char>(r.u8());
@@ -933,52 +1118,61 @@ void read_header(Reader& r, const char (&magic)[4]) {
         throw std::runtime_error("task_codec: bad magic");
 }
 
-/// LAMMPS `units` style byte (`units::Style`).
-units::Style read_units(Reader& r) {
+/// unit style byte (`units::Style`).
+units::Style read_units(Reader& r)
+{
     const std::uint8_t raw = r.u8();
     if (raw >= units::kStyleCount)
-        throw std::runtime_error("task_codec: unknown units style "
-                                 + std::to_string(raw));
+        throw std::runtime_error("task_codec: unknown units style " + std::to_string(raw));
     return static_cast<units::Style>(raw);
 }
 
 } // namespace
 
-std::vector<std::byte> pack(const TaskSpec& spec) {
+std::vector<std::byte> pack(const TaskSpec& spec)
+{
     std::vector<std::byte> out;
     Writer w{out};
     write_header(w, kTaskMagic);
     w.u8(static_cast<std::uint8_t>(spec.kind()));
 
-    if (spec.kind() == TaskKind::MD) {
+    if (spec.kind() == TaskKind::MD)
+    {
         const auto& task = spec.md();
         w.u8(static_cast<std::uint8_t>(task.units));
         w.u32(static_cast<std::uint32_t>(task.entries.size()));
-        for (const auto& entry : task.entries) {
+        for (const auto& entry : task.entries)
+        {
             w.u16(static_cast<std::uint16_t>(component_id(entry.params)));
             w.u8(entry.binding ? 1 : 0);
-            if (entry.binding) {
-                w.u32(static_cast<std::uint32_t>(
-                    ATV::slot_of(entry.binding->phase)));
+            if (entry.binding)
+            {
+                w.u32(static_cast<std::uint32_t>(ATV::slot_of(entry.binding->phase)));
                 w.i32(entry.binding->order);
             }
             write_variant(w, entry.params);
         }
         w.i64(task.n_steps);
         w.u64(task.capture_buffer_bytes);
-    } else if (spec.kind() == TaskKind::SinglePoint) {
+    }
+    else if (spec.kind() == TaskKind::SinglePoint)
+    {
+        w.u8(static_cast<std::uint8_t>(spec.single_point().units));
         w.u16(static_cast<std::uint16_t>(ComponentId::AM1));
         write(w, spec.single_point().evaluator);
-    } else {
+    }
+    else
+    {
         const auto& task = spec.minimize();
         w.u8(static_cast<std::uint8_t>(task.units));
         w.u32(static_cast<std::uint32_t>(task.entries.size()));
-        for (const auto& entry : task.entries) {
+        for (const auto& entry : task.entries)
+        {
             w.u16(static_cast<std::uint16_t>(component_id(entry.params)));
             w.u8(entry.binding ? 1 : 0);
-            if (entry.binding) {
-                w.u32(static_cast<std::uint32_t>(
-                    ATV::slot_of(entry.binding->phase)));
+            if (entry.binding)
+            {
+                w.u32(static_cast<std::uint32_t>(ATV::slot_of(entry.binding->phase)));
                 w.i32(entry.binding->order);
             }
             write_variant(w, entry.params);
@@ -989,28 +1183,28 @@ std::vector<std::byte> pack(const TaskSpec& spec) {
     return out;
 }
 
-TaskSpec unpack(const std::byte* data, std::size_t size) {
+TaskSpec unpack(const std::byte* data, std::size_t size)
+{
     Reader r{data, size};
     read_header(r, kTaskMagic);
     const std::uint8_t raw_kind = r.u8();
     if (raw_kind > static_cast<std::uint8_t>(TaskKind::Minimize))
-        throw std::runtime_error("task_codec: unknown task_kind "
-                                 + std::to_string(raw_kind));
-    const TaskKind kind = static_cast<TaskKind>(raw_kind);
+        throw std::runtime_error("task_codec: unknown task_kind " + std::to_string(raw_kind));
+    const auto kind = static_cast<TaskKind>(raw_kind);
 
-    if (kind == TaskKind::MD) {
+    if (kind == TaskKind::MD)
+    {
         MDTask task;
         task.units = read_units(r);
         const std::uint32_t count = r.u32();
         task.entries.reserve(count);
-        for (std::uint32_t i = 0; i < count; ++i) {
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
             const ComponentId id = decode_component_id(r.u16());
             std::optional<MDBinding> binding;
             if (r.u8() != 0)
-                binding = MDBinding{read_phase<ATV::md::Phase>(r, "md::Phase"),
-                                    r.i32()};
-            task.entries.push_back(
-                MDComponentEntry{read_md_params(r, id), binding});
+                binding = MDBinding{read_phase<ATV::md::Phase>(r, "md::Phase"), r.i32()};
+            task.entries.push_back(MDComponentEntry{read_md_params(r, id), binding});
         }
         task.n_steps = r.i64();
         task.capture_buffer_bytes = r.u64();
@@ -1018,28 +1212,28 @@ TaskSpec unpack(const std::byte* data, std::size_t size) {
         return TaskSpec(std::move(task));
     }
 
-    if (kind == TaskKind::SinglePoint) {
+    if (kind == TaskKind::SinglePoint)
+    {
+        const auto style = read_units(r);
         const ComponentId id = decode_component_id(r.u16());
         if (id != ComponentId::AM1)
             wrong_task(id, TaskKind::SinglePoint);
-        SinglePointTask task{read_am1(r)};
+        SinglePointTask task{read_am1(r), style};
         r.require_end();
-        return TaskSpec(std::move(task));
+        return TaskSpec(task);
     }
 
     MinimizeTask task;
     task.units = read_units(r);
     const std::uint32_t count = r.u32();
     task.entries.reserve(count);
-    for (std::uint32_t i = 0; i < count; ++i) {
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
         const ComponentId id = decode_component_id(r.u16());
         std::optional<MinimizeBinding> binding;
         if (r.u8() != 0)
-            binding = MinimizeBinding{
-                read_phase<ATV::minimizer::Phase>(r, "minimizer::Phase"),
-                r.i32()};
-        task.entries.push_back(
-            MinimizeComponentEntry{read_minimize_params(r, id), binding});
+            binding = MinimizeBinding{read_phase<ATV::minimizer::Phase>(r, "minimizer::Phase"), r.i32()};
+        task.entries.push_back(MinimizeComponentEntry{read_minimize_params(r, id), binding});
     }
     task.max_iter = r.i64();
     task.convergence = read_criterion(r);
@@ -1047,7 +1241,8 @@ TaskSpec unpack(const std::byte* data, std::size_t size) {
     return TaskSpec(std::move(task));
 }
 
-std::vector<std::byte> pack_result(const TaskResult& result) {
+std::vector<std::byte> pack_result(const TaskResult& result)
+{
     std::vector<std::byte> out;
     Writer w{out};
     write_header(w, kResultMagic);
@@ -1057,15 +1252,15 @@ std::vector<std::byte> pack_result(const TaskResult& result) {
     return out;
 }
 
-TaskResult unpack_result(const std::byte* data, std::size_t size) {
+TaskResult unpack_result(const std::byte* data, std::size_t size)
+{
     Reader r{data, size};
     read_header(r, kResultMagic);
     TaskResult result;
     result.iterations = r.i64();
     const std::uint8_t converged = r.u8();
     if (converged > 1)
-        throw std::runtime_error(
-            "task_codec: TaskResult converged byte is not boolean");
+        throw std::runtime_error("task_codec: TaskResult converged byte is not boolean");
     result.converged = converged != 0;
     result.stop_reason = r.string();
     r.require_end();

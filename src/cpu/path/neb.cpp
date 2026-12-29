@@ -5,39 +5,40 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV::cpu::path
+{
 
-namespace {
+namespace
+{
 
 /// The band this component is coupling. Throws rather than returning null: a coupling
 /// component registered on anything but a PathDriver has no replicas to couple, and the
 /// alternative to throwing is silently computing a tangent from one image and itself.
-cpu::ReplicaSet& band_of(const cpu::LaunchContext& ctx, const char* who) {
+template <class Context>
+cpu::ReplicaSet& band_of(const Context& ctx, const char* who)
+{
     cpu::ReplicaSet* b = ctx.runtime.path.replicas;
-    if (!b) {
-        throw std::runtime_error(
-            std::string(who)
-            + ": no replica band on the context — this component only works "
-              "inside a "
-              "PathDriver, which is what publishes ctx.path.replicas");
+    if (!b)
+    {
+        throw std::runtime_error(std::string(who) + ": no replica band on the context — this component only works "
+                                                    "inside a "
+                                                    "PathDriver, which is what publishes ctx.path.replicas");
     }
     return *b;
 }
 
 } // namespace
 
-void NebCoupling::build(const cpu::BuildContext& ctx) {
-    tangent_.assign(ctx.frame.nlocal() * 3, 0.0);
-}
+void NebCoupling::build(const cpu::BuildContext& ctx) { tangent_.assign(std::size_t{3} * ctx.frame.nlocal(), 0.0); }
 
-void NebCoupling::launch(const cpu::LaunchContext& ctx) {
+void NebCoupling::launch(const cpu::LaunchContext& ctx)
+{
     cpu::ReplicaSet& band = band_of(ctx, "NebCoupling");
     const int n_img = band.size();
     const int n = band.frame(0).nlocal();
@@ -45,12 +46,14 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
     // The climbing image is the highest-energy one — but only once the band has had a
     // few iterations to relax. See the ctor doc: climbing from a raw interpolation sends
     // the wrong image uphill in the wrong direction.
+    undefined_tangent_ = false;
     climb_idx_ = -1;
-    if (climbing_ && ctx.step >= climb_after_) {
+    if (climbing_ && ctx.step >= climb_after_)
+    {
         int hi = 1;
-        for (int i = 2; i < n_img - 1; ++i) {
-            if (band.frame(i).meta.get(kEnergy)
-                > band.frame(hi).meta.get(kEnergy))
+        for (int i = 2; i < n_img - 1; ++i)
+        {
+            if (band.frame(i).meta.get(kEnergy) > band.frame(hi).meta.get(kEnergy))
                 hi = i;
         }
         if (n_img > 2)
@@ -58,19 +61,22 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
     }
 
     // Endpoints are the given reactant and product: frozen.
-    for (const int e : {0, n_img - 1}) {
+    for (const int e : {0, n_img - 1})
+    {
         auto& f = band.frame(e);
         AccReal* __restrict sp_fx = f.span(kAtom_fx);
         AccReal* __restrict sp_fy = f.span(kAtom_fy);
         AccReal* __restrict sp_fz = f.span(kAtom_fz);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             sp_fx[i] = 0.0;
             sp_fy[i] = 0.0;
             sp_fz[i] = 0.0;
         }
     }
 
-    for (int im = 1; im < n_img - 1; ++im) {
+    for (int im = 1; im < n_img - 1; ++im)
+    {
         // Three DISTINCT frames this iteration — each gets its own uniquely-named
         // span pointers below. Never share a pointer name across prev/cur/next: doing
         // so would silently turn e.g. `next.x[i] - cur.x[i]` into `p[i] - p[i]` == 0.
@@ -103,69 +109,43 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
         // kinks wherever the band is stiff, and the kinks then get amplified by the
         // spring force. The improved estimate simply picks the neighbour that is UPHILL
         // in energy, so the tangent always leans toward the barrier.
-        double norm = 0.0;
-        if (v_next > v_cur && v_cur > v_prev) {
-            for (int i = 0; i < n; ++i) {
-                tangent_[i * 3 + 0] = next_x[i] - cur_x[i];
-                tangent_[i * 3 + 1] = next_y[i] - cur_y[i];
-                tangent_[i * 3 + 2] = next_z[i] - cur_z[i];
+        double w_next = 1.0;
+        double w_prev = 1.0;
+        if (v_next > v_cur && v_cur > v_prev)
+        {
+            w_prev = 0.0;
+        }
+        else if (v_next < v_cur && v_cur < v_prev)
+        {
+            w_next = 0.0;
+        }
+        else
+        {
+            // Only the ratio matters for the direction. A flat triplet has
+            // no energy weights and therefore no improved tangent.
+            const double dv_next = std::abs(v_next - v_cur);
+            const double dv_prev = std::abs(v_prev - v_cur);
+            const double dv_max = std::max(dv_next, dv_prev);
+            if (dv_max == 0.0 || !std::isfinite(dv_max))
+            {
+                undefined_tangent_ = true;
+                continue;
             }
-        } else if (v_next < v_cur && v_cur < v_prev) {
-            for (int i = 0; i < n; ++i) {
-                tangent_[i * 3 + 0] = cur_x[i] - prev_x[i];
-                tangent_[i * 3 + 1] = cur_y[i] - prev_y[i];
-                tangent_[i * 3 + 2] = cur_z[i] - prev_z[i];
+            const double ratio = std::min(dv_next, dv_prev) / dv_max;
+            if (v_next > v_prev)
+            {
+                w_prev = ratio;
             }
-        } else {
-            // At an extremum of the energy along the band, neither neighbour is
-            // unambiguously uphill: blend the two, weighting by the energy differences.
-            const double dv_max =
-                std::max(std::abs(v_next - v_cur), std::abs(v_prev - v_cur));
-            const double dv_min =
-                std::min(std::abs(v_next - v_cur), std::abs(v_prev - v_cur));
-            const double w_next = (v_next > v_prev) ? dv_max : dv_min;
-            const double w_prev = (v_next > v_prev) ? dv_min : dv_max;
-            for (int i = 0; i < n; ++i) {
-                tangent_[i * 3 + 0] = w_next * (next_x[i] - cur_x[i])
-                                      + w_prev * (cur_x[i] - prev_x[i]);
-                tangent_[i * 3 + 1] = w_next * (next_y[i] - cur_y[i])
-                                      + w_prev * (cur_y[i] - prev_y[i]);
-                tangent_[i * 3 + 2] = w_next * (next_z[i] - cur_z[i])
-                                      + w_prev * (cur_z[i] - prev_z[i]);
+            else
+            {
+                w_next = ratio;
             }
         }
-        for (const double t : tangent_)
-            norm += t * t;
-        norm = std::sqrt(norm);
-        if (norm < 1e-12)
-            continue; // coincident images — nothing to couple along
-        for (double& t : tangent_)
-            t /= norm;
 
-        // ── Project the true force ──────────────────────────────────────────────
-        double f_dot_tau = 0.0;
-        for (int i = 0; i < n; ++i) {
-            f_dot_tau += cur_fx[i] * tangent_[i * 3 + 0]
-                         + cur_fy[i] * tangent_[i * 3 + 1]
-                         + cur_fz[i] * tangent_[i * 3 + 2];
-        }
-
-        if (im == climb_idx_) {
-            // Climbing image: invert the parallel component, no spring. It climbs the
-            // path uphill while relaxing perpendicular to it — converging ONTO the
-            // saddle, which is the one point a plain band never reaches.
-            for (int i = 0; i < n; ++i) {
-                cur_fx[i] -= 2.0 * f_dot_tau * tangent_[i * 3 + 0];
-                cur_fy[i] -= 2.0 * f_dot_tau * tangent_[i * 3 + 1];
-                cur_fz[i] -= 2.0 * f_dot_tau * tangent_[i * 3 + 2];
-            }
-            continue;
-        }
-
-        // Spring force acts ONLY along the tangent, and the true force ONLY
-        // perpendicular to it. This split is the "nudging" the method is named for.
-        double d_next = 0.0, d_prev = 0.0;
-        for (int i = 0; i < n; ++i) {
+        double d_next = 0.0;
+        double d_prev = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
             const double ax = next_x[i] - cur_x[i];
             const double ay = next_y[i] - cur_y[i];
             const double az = next_z[i] - cur_z[i];
@@ -174,50 +154,68 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
             const double by = cur_y[i] - prev_y[i];
             const double bz = cur_z[i] - prev_z[i];
             d_prev += bx * bx + by * by + bz * bz;
+            tangent_[i * 3 + 0] = w_next * ax + w_prev * bx;
+            tangent_[i * 3 + 1] = w_next * ay + w_prev * by;
+            tangent_[i * 3 + 2] = w_next * az + w_prev * bz;
         }
-        const double f_spring = k_ * (std::sqrt(d_next) - std::sqrt(d_prev));
+        d_next = std::sqrt(d_next);
+        d_prev = std::sqrt(d_prev);
+        double norm = 0.0;
+        for (const double t : tangent_)
+            norm += t * t;
+        norm = std::sqrt(norm);
+        // Detect cancellation relative to the lengths of the weighted steps.
+        const double scale = w_next * d_next + w_prev * d_prev;
+        if (norm <= 1e-12 * scale || !std::isfinite(norm))
+        {
+            undefined_tangent_ = true;
+            continue; // Preserve the native coincident-image convention.
+        }
+        for (double& t : tangent_)
+            t /= norm;
 
-        for (int i = 0; i < n; ++i) {
-            cur_fx[i] += (f_spring - f_dot_tau) * tangent_[i * 3 + 0];
-            cur_fy[i] += (f_spring - f_dot_tau) * tangent_[i * 3 + 1];
-            cur_fz[i] += (f_spring - f_dot_tau) * tangent_[i * 3 + 2];
+        // ── Project the true force ──────────────────────────────────────────────
+        double f_dot_tau = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            f_dot_tau +=
+                cur_fx[i] * tangent_[i * 3 + 0] + cur_fy[i] * tangent_[i * 3 + 1] + cur_fz[i] * tangent_[i * 3 + 2];
+        }
+
+        // Replace the parallel force with the spring force, or reverse it
+        // without a spring on the climbing image.
+        const double correction = im == climb_idx_ ? -2.0 * f_dot_tau : k_ * (d_next - d_prev) - f_dot_tau;
+        for (int i = 0; i < n; ++i)
+        {
+            cur_fx[i] += correction * tangent_[i * 3 + 0];
+            cur_fy[i] += correction * tangent_[i * 3 + 1];
+            cur_fz[i] += correction * tangent_[i * 3 + 2];
         }
     }
 }
 
-void BandLBFGS::build(const cpu::BuildContext& ctx) {
-    // The band's dimension is not knowable from one Frame, so the buffers are sized on
-    // the first launch, when ctx.path.replicas exists. build() only clears state.
-    (void)ctx;
-    hist_.reset();
-    x_.clear();
-    g_.clear();
-    dir_.clear();
-    image_max_force_.clear();
+void BandLBFGS::build(const cpu::BuildContext& ctx)
+{
+    auto& band = band_of(ctx, "BandLBFGS");
+    const int dim = band.size() * band.frame(0).nlocal() * 3;
+    // Each rank has the complete band, so the reduction is the identity.
+    hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(memory_, dim, [](double v) { return v; });
+    x_.resize(dim);
+    g_.resize(dim);
+    dir_.resize(dim);
+    image_max_force_.resize(band.size());
     max_force_ = 0.0;
 }
 
-void BandLBFGS::launch(const cpu::LaunchContext& ctx) {
-    cpu::ReplicaSet& band = band_of(ctx, "BandLBFGS");
+void BandLBFGS::launch(const cpu::LaunchContext& ctx)
+{
+    auto& band = band_of(ctx, "BandLBFGS");
     const int n_img = band.size();
     const int n = band.frame(0).nlocal();
     const int dim = n_img * n * 3;
 
-    if (!hist_) {
-        // The band vector is complete on every rank in this v1 (the band is replicated,
-        // and the spatial decomposition lives INSIDE each image), so the reduction is
-        // the identity. A future one-partition-per-replica layout would pass a
-        // replica-communicator all-reduce here — and would need one, which does not
-        // exist anywhere in the tree today. @see PathDriver
-        hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(
-            memory_, dim, [](double v) { return v; });
-        x_.assign(dim, 0.0);
-        g_.assign(dim, 0.0);
-        dir_.assign(dim, 0.0);
-        image_max_force_.assign(n_img, 0.0);
-    }
-
-    if (ctx.at(ATV::path::Phase::convergence_check)) {
+    if (ctx.at(ATV::path::Phase::convergence_check))
+    {
         // Judged on the forces evaluated this iteration — i.e. on the geometry as it was
         // BEFORE search_direction moved it. Endpoints are frozen and so are converged by
         // construction; if they were counted by force magnitude they would be converged
@@ -232,7 +230,8 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx) {
 
     // ── search_direction ───────────────────────────────────────────────────────
     max_force_ = 0.0;
-    for (int im = 0; im < n_img; ++im) {
+    for (int im = 0; im < n_img; ++im)
+    {
         auto& f = band.frame(im);
         // Hoisted once per image iteration (the frame identity changes every im).
         const StorageReal* __restrict f_x = f.span(kAtom_x);
@@ -242,7 +241,8 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx) {
         const AccReal* __restrict f_fy = f.span(kAtom_fy);
         const AccReal* __restrict f_fz = f.span(kAtom_fz);
         double im_max = 0.0;
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const int b = (im * n + i) * 3;
             x_[b + 0] = f_x[i];
             x_[b + 1] = f_y[i];
@@ -253,9 +253,8 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx) {
             g_[b + 0] = -f_fx[i];
             g_[b + 1] = -f_fy[i];
             g_[b + 2] = -f_fz[i];
-            const double fm = std::sqrt(f_fx[i] * f_fx[i] + f_fy[i] * f_fy[i]
-                                        + f_fz[i] * f_fz[i]);
-            im_max = std::max(im_max, fm);
+            const double fm = std::sqrt(f_fx[i] * f_fx[i] + f_fy[i] * f_fy[i] + f_fz[i] * f_fz[i]);
+            im_max = std::isfinite(fm) ? std::max(im_max, fm) : std::numeric_limits<double>::infinity();
         }
         image_max_force_[im] = im_max;
         if (im > 0 && im < n_img - 1)
@@ -274,12 +273,14 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx) {
         dmax = std::max(dmax, std::abs(dir_[j]));
     const double scale = (dmax > max_step_) ? (max_step_ / dmax) : 1.0;
 
-    for (int im = 1; im < n_img - 1; ++im) { // endpoints stay put
+    for (int im = 1; im < n_img - 1; ++im)
+    { // endpoints stay put
         auto& f = band.frame(im);
         StorageReal* __restrict f_x = f.span(kAtom_x);
         StorageReal* __restrict f_y = f.span(kAtom_y);
         StorageReal* __restrict f_z = f.span(kAtom_z);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const int b = (im * n + i) * 3;
             f_x[i] = x_[b + 0] + scale * dir_[b + 0];
             f_y[i] = x_[b + 1] + scale * dir_[b + 1];
@@ -288,6 +289,4 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx) {
     }
 }
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

@@ -2,14 +2,14 @@
 
 Canonical deep paths: ``atomiverse.recorder.Thermo``,
 ``atomiverse.recorder.XYZ`` and ``atomiverse.recorder.MrecRecorder``; the
-top-level ``atomiverse.Thermo`` / ``atomiverse.XYZ`` /
-``atomiverse.MrecRecorder`` are the same classes.
+top-level ``atomiverse.recorder.Thermo`` / ``atomiverse.recorder.XYZ`` /
+``atomiverse.recorder.MrecRecorder`` are the same classes.
 
-Prefer ``MD.set_thermo(N)`` for the common LAMMPS-style cadence; construct
+Prefer ``MD.set_thermo(N)`` for the common cadence; construct
 ``Thermo(freq)`` only when passing through ``set_record`` or the phase
 escape hatch. ``XYZ(filename, freq)`` always goes through ``set_record``.
 
-All recorders follow the LAMMPS ``dump``/``thermo`` step convention: a
+In all recorders a
 record's ``step`` is the number of completed MD steps and holds the state
 after exactly that many steps (``time = step · dt``). A run of ``n`` steps
 at cadence ``k`` records the initial state (step 0) and the states after
@@ -20,7 +20,7 @@ at ``every=2`` records steps 0, 2, 4, 6, 8).
 
 ``MrecRecorder(path, every)`` writes a molrec (``*.mrec``) trajectory —
 positions, velocities, forces, charges, int32 image flags, tags, mass, cell,
-energies (total and per term), ``step`` and ``time`` [fs], plus the identity
+energies (total and per term), ``step`` and ``time`` [time], plus the identity
 columns the frame carries: force-field type as ``type_id`` and species as
 ``atomic_number`` (a coarse-grained frame has the first only; an absent
 column stays absent, never zero-filled) — and is accepted by
@@ -28,9 +28,9 @@ column stays absent, never zero-filled) — and is accepted by
 ``MD(device="cuda")``) and under the MPI launcher (rank 0 gathers and
 writes)::
 
-    sim = av.MD(device="cuda")
+    sim = atv.md.MD(device="cuda")
     ...
-    sim.set_record(av.MrecRecorder("traj.mrec", every=100))
+    sim.set_record(atv.recorder.MrecRecorder("traj.mrec", every=100))
     sim.run(frame, 10_000)
 
     from molpy.io.mrec import MrecReader
@@ -80,4 +80,4 @@ XYZ = _cpp.XYZ
 #: driver's (``MD(capture_buffer_bytes=...)``).
 MrecRecorder = _cpp.MrecRecorder
 
-__all__ = ["Thermo", "XYZ", "MrecRecorder"]
+__all__ = ["XYZ", "MrecRecorder", "Thermo"]

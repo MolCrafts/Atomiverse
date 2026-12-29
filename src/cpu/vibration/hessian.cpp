@@ -2,6 +2,7 @@
 /// @brief cpu::vib::Hessian — constructor wiring and run() implementation.
 
 #include "atomiverse/cpu/vibration/hessian.h"
+#include "atomiverse/cpu/units/frame.h"
 
 #include <stdexcept>
 #include <string>
@@ -15,11 +16,11 @@
 #include "atomiverse/cpu/vibration/normal_mode_writer.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
-namespace {
+namespace
+{
 
 /// @brief Bind the driver-owned accumulator zeroing for the force phase.
 ///
@@ -36,10 +37,9 @@ namespace {
 ///
 /// @param driver Driver to register the two Zero components into.
 template <class Driver>
-void wire_zeroing(Driver& driver) {
-    driver.on(ATV::vib::Phase::force)
-        .add(cpu::ZeroForces{}, -1000)
-        .add(cpu::ZeroEnergy{}, -999);
+void wire_zeroing(Driver& driver)
+{
+    driver.on(ATV::vib::Phase::force).add(cpu::ZeroForces{}, -1000).add(cpu::ZeroEnergy{}, -999);
 }
 
 /// @brief Register the full vibrational-analysis component chain.
@@ -54,11 +54,11 @@ void wire_zeroing(Driver& driver) {
 ///
 } // namespace
 
-void Hessian::wire_full_chain_(HessianWorkspace* ws, double temperature,
-                               double pressure, int multiplicity,
-                               int symmetry_number,
-                               const std::string& frequency_tsv,
-                               const std::string& mode_xyz_prefix) {
+void Hessian::wire_full_chain_(HessianWorkspace* ws, double temperature, double pressure, int multiplicity,
+                               int symmetry_number, const std::string& frequency_tsv,
+                               const std::string& mode_xyz_prefix)
+{
+    this->set_units("metal");
     wire_zeroing(*this);
     // default_bindings → protected bind_defaults (no public Driver::add)
     this->bind_defaults(ReferenceGeometry{ws});
@@ -67,32 +67,31 @@ void Hessian::wire_full_chain_(HessianWorkspace* ws, double temperature,
     this->bind_defaults(Symmetrize{ws});
     this->bind_defaults(MassWeighting{ws});
     this->bind_defaults(HessianDiagonalizer{ws});
-    this->bind_defaults(
-        Thermochem{ws, temperature, pressure, multiplicity, symmetry_number});
+    this->bind_defaults(Thermochem{ws, temperature, pressure, multiplicity, symmetry_number});
     this->bind_defaults(FrequencyReport{ws, frequency_tsv});
     this->bind_defaults(NormalModeWriter{ws, mode_xyz_prefix});
 }
 
-Hessian::Hessian() {
+Hessian::Hessian()
+{
     // Default thermochemistry: standard conditions, closed-shell singlet.
-    wire_full_chain_(workspace_.get(), 298.15, 101325.0, 1, 1,
-                     "frequencies.tsv", "mode");
+    wire_full_chain_(workspace_.get(), 298.15, 1.01325, 1, 1, "frequencies.tsv", "mode");
 }
 
-Hessian::Hessian(double temperature, double pressure, int multiplicity,
-                 int symmetry_number) {
-    wire_full_chain_(workspace_.get(), temperature, pressure, multiplicity,
-                     symmetry_number, "frequencies.tsv", "mode");
+Hessian::Hessian(double temperature, double pressure, int multiplicity, int symmetry_number)
+{
+    wire_full_chain_(workspace_.get(), temperature, pressure, multiplicity, symmetry_number, "frequencies.tsv", "mode");
 }
 
-Hessian::Hessian(double temperature, double pressure, int multiplicity,
-                 int symmetry_number, std::string frequency_tsv,
-                 std::string mode_xyz_prefix) {
-    wire_full_chain_(workspace_.get(), temperature, pressure, multiplicity,
-                     symmetry_number, frequency_tsv, mode_xyz_prefix);
+Hessian::Hessian(double temperature, double pressure, int multiplicity, int symmetry_number,
+                 const std::string& frequency_tsv, const std::string& mode_xyz_prefix)
+{
+    wire_full_chain_(workspace_.get(), temperature, pressure, multiplicity, symmetry_number, frequency_tsv,
+                     mode_xyz_prefix);
 }
 
-Hessian::Hessian(WithoutAccumulator /*tag*/) {
+Hessian::Hessian(WithoutAccumulator /*tag*/)
+{
     // Test-only configuration: omit HessianAccumulator so the build-time
     // validation throws for the missing Capability::Hessian component.
     wire_zeroing(*this);
@@ -101,7 +100,15 @@ Hessian::Hessian(WithoutAccumulator /*tag*/) {
     this->bind_defaults(Symmetrize{workspace_.get()});
 }
 
-HessianResult Hessian::run(cpu::Frame& frame) {
+HessianResult Hessian::run(cpu::Frame& frame)
+{
+    if (frame.nlocal() < 1)
+        throw std::invalid_argument("Hessian::run: empty frame");
+
+    // The force passes own all their writes, including the evaluation at R0.
+    // Unit conversion also works on a deep copy, without publishing it back.
+    auto work = units::needs_conversion(frame, this->units().name()) ? units::convert(frame, this->units().name())
+                                                                     : cpu::Frame(frame);
     // Size the shared workspace from the frame before the component loop
     // runs — no allocation happens inside any component launch().
     const int n_atoms = frame.nlocal();
@@ -110,9 +117,9 @@ HessianResult Hessian::run(cpu::Frame& frame) {
     // The 6N-displacement loop: two displacements per Cartesian coordinate. A fixed
     // budget, not a policy — every displacement must complete for the Hessian to be
     // defined, so there is nothing for a criterion to decide and none is polled.
-    const int n_disp = 6 * n_atoms;
-    setup_pass(frame);
-    for (int d = 0; d < n_disp; ++d)
+    const BigInt n_disp = BigInt{6} * n_atoms;
+    setup_pass(work);
+    for (BigInt d = 0; d < n_disp; ++d)
         step_once(d);
     // The finalize pass: Symmetrize, MassWeighting and the diagonalizer run here;
     // DisplaceStep restores the equilibrium geometry.
@@ -142,21 +149,26 @@ HessianResult Hessian::run(cpu::Frame& frame) {
     return last_result_;
 }
 
-namespace {
+namespace
+{
 
 /// Hosts MassWeighting + HessianDiagonalizer for one finalize pass when the
 /// Cartesian Hessian is already known (no FD loop). Library-internal only.
-class CartesianFinalize : public Driver<ATV::vib::Phase> {
+class CartesianFinalize : public Driver<ATV::vib::Phase>
+{
   public:
-    explicit CartesianFinalize(HessianWorkspace* ws) : mw_(ws), diag_(ws) {
+    bool uses_electronic_frame() const override { return true; }
+    explicit CartesianFinalize(HessianWorkspace* ws) : mw_(ws), diag_(ws)
+    {
         this->on(ATV::vib::Phase::diagonalize).add_ref(mw_, /*order=*/0);
         this->on(ATV::vib::Phase::diagonalize).add_ref(diag_, /*order=*/+1);
     }
 
-    void run_finalize(cpu::Frame& frame, int n_atoms) {
+    void run_finalize(cpu::Frame& frame, int n_atoms)
+    {
         this->build();
         setup_pass(frame);
-        step_once(6 * n_atoms); // components gate on step >= 6N
+        step_once(BigInt{6} * n_atoms); // components gate on step >= 6N
         teardown_pass();
     }
 
@@ -170,18 +182,21 @@ class CartesianFinalize : public Driver<ATV::vib::Phase> {
 
 } // namespace
 
-HessianResult
-Hessian::run_from_cartesian(cpu::Frame& frame,
-                            xt::xtensor<double, 2> hessian_ev_ang2) {
-    const int n = static_cast<int>(frame.nlocal());
+HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        return units::evaluate_in(
+            frame, "electronic", [&](Frame& native) { return run_from_cartesian(native, std::move(hessian_ev_ang2)); });
+    }
+    const int n = frame.nlocal();
     if (n < 1)
         throw std::invalid_argument("Hessian::run_from_cartesian: empty frame");
     const int dim = 3 * n;
-    if (static_cast<int>(hessian_ev_ang2.shape(0)) != dim
-        || static_cast<int>(hessian_ev_ang2.shape(1)) != dim) {
-        throw std::invalid_argument(
-            "Hessian::run_from_cartesian: hessian shape must be [3N,3N] with N="
-            + std::to_string(n));
+    if (static_cast<int>(hessian_ev_ang2.shape(0)) != dim || static_cast<int>(hessian_ev_ang2.shape(1)) != dim)
+    {
+        throw std::invalid_argument("Hessian::run_from_cartesian: hessian shape must be [3N,3N] with N=" +
+                                    std::to_string(n));
     }
 
     // Dedicated workspace so a prior / later FD run() is not disturbed.
@@ -191,10 +206,12 @@ Hessian::run_from_cartesian(cpu::Frame& frame,
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
     auto z = frame.span(kAtom_z);
-    for (int i = 0; i < n; ++i) {
-        ws.r0[static_cast<std::size_t>(3 * i + 0)] = static_cast<double>(x[i]);
-        ws.r0[static_cast<std::size_t>(3 * i + 1)] = static_cast<double>(y[i]);
-        ws.r0[static_cast<std::size_t>(3 * i + 2)] = static_cast<double>(z[i]);
+    for (int i = 0; i < n; ++i)
+    {
+        const auto k = std::size_t{3} * i;
+        ws.r0[k] = static_cast<double>(x[i]);
+        ws.r0[k + 1] = static_cast<double>(y[i]);
+        ws.r0[k + 2] = static_cast<double>(z[i]);
     }
     ws.r0_ready = true;
 
@@ -222,6 +239,4 @@ Hessian::run_from_cartesian(cpu::Frame& frame,
     return last_result_;
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

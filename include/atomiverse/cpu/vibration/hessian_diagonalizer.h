@@ -3,19 +3,18 @@
 ///        mass-weighted Hessian into normal-mode frequencies.
 ///
 /// Bound at `vib::Phase::diagonalize` at order +1 (last), after link 1's
-/// `Symmetrize` (@ -1) and this spec's `MassWeighting` (@ 0). On the
-/// finalize pass it faithfully reproduces PySCF
-/// `pyscf/hessian/thermo.py::harmonic_analysis`:
+/// `Symmetrize` (@ -1) and this spec's `MassWeighting` (@ 0). On the finalize
+/// pass it computes the harmonic modes:
 ///
 ///   1. Recenter atomic coordinates on the mass center.
-///   2. Build the 6 (or 5) mass-weighted translation/rotation vectors
-///      (`_get_TR`): translations are `sqrt(m) * unit-axis`; rotations
-///      come from the coordinates in the principal-axis frame.
-///   3. Classify the rotor (`_get_rotor_type`) on the principal-axis
-///      rotational constants — LINEAR keeps only 5 TR vectors.
-///   4. QR-orthonormalize the TR vectors, form `P = I - Q Q^T`,
-///      diagonalize `P` and keep the complement subspace `bvec`.
-///   5. Restrict the mass-weighted Hessian to `bvec`, diagonalize it,
+///   2. Build the 6 (or 5) mass-weighted translation/rotation vectors:
+///      translations are `sqrt(m) * unit-axis`; rotations come from the
+///      coordinates in the principal-axis frame.
+///   3. Classify the rotor on the principal-axis rotational constants — LINEAR
+///      keeps only 5 TR vectors.
+///   4. Factor the TR vectors by QR and apply the reflectors to
+///      both sides of the Hessian.
+///   5. Diagonalize the trailing block in the orthogonal complement,
 ///      yielding exactly `3N-6` (`3N-5` linear) force constants.
 ///   6. Convert force constants to wavenumbers via `nist_constants.h`
 ///      (negative for imaginary `lambda < 0`).
@@ -33,27 +32,28 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
 /// @brief Structural component that diagonalizes the mass-weighted
 ///        Hessian into projected vibrational frequencies.
 ///
 /// `role() == None` and `capabilities()` empty — it writes the
 /// frequency fields of the shared workspace, not a `cpu::Frame` field.
-class HessianDiagonalizer : public cpu::Component {
+class HessianDiagonalizer : public cpu::Component
+{
   public:
     /// @brief Construct bound to a driver-owned workspace.
     /// @param ws Non-owning pointer to the shared Hessian workspace.
     explicit HessianDiagonalizer(HessianWorkspace* ws) : ws_(ws) {}
 
-    std::string name() const override { return "hessian_diagonalizer"; }
+    [[nodiscard]] std::string name() const override { return "hessian_diagonalizer"; }
     /* role default default role 0 */
 
     /// @brief Default binding: `vib::Phase::diagonalize` @ +1 (last).
     /// @return Single binding placing this after `MassWeighting`.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::diagonalize, +1)};
     }
 
@@ -72,6 +72,4 @@ class HessianDiagonalizer : public cpu::Component {
     HessianWorkspace* ws_; ///< Non-owning; driver-owned.
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

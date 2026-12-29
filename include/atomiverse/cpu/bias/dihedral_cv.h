@@ -2,15 +2,22 @@
 /// @brief Four-atom dihedral collective variable ξ = φ [rad].
 #pragma once
 
+#include <cstdint>
+
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/bias/collective_variable.h"
 
-namespace ATV {
-namespace cpu {
-namespace bias {
+namespace ATV::cpu::bias::internal
+{
+struct BuiltinCV;
+}
+
+namespace ATV::cpu::bias
+{
 
 /// @brief ξ = torsion φ(i–j–k–l) ∈ (−π, π] [rad]; gradients via dihedral_geom.
-class DihedralCV : public CollectiveVariable {
+class DihedralCV : public CollectiveVariable
+{
   public:
     /// @param tag_i Tag of atom i.
     /// @param tag_j Tag of atom j.
@@ -23,10 +30,10 @@ class DihedralCV : public CollectiveVariable {
     const char* name() const override { return "dihedral_cv"; }
 
   private:
-    TagInt tag_i_, tag_j_, tag_k_, tag_l_;
-    int row_i_ = -1, row_j_ = -1, row_k_ = -1, row_l_ = -1;
+    friend struct internal::BuiltinCV;
+    TagInt tags_[4]{};
+    mutable int rows_[4]{};
+    mutable std::uint64_t revision_ = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

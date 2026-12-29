@@ -1,7 +1,8 @@
 #pragma once
-// PySCF 2.14.0 actual output: tools/pyscf_oracle/inputs/xc-extension/.
+// PySCF 2.14.0 actual output.
 // Energies [Ha], gradients [Ha/Bohr]. See README.md for exact inputs.
-namespace xc_example {
+namespace xc_example
+{
 inline constexpr double water_energy = -72.4239632859654;
 inline constexpr double water_gradient[][3] = {
     {8.222391183109284e-16, 3.0080501093021543e-15, -0.17581334785142078},
