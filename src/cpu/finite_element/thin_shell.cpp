@@ -54,32 +54,41 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
     const double nu = poisson_ratio_;
     const double membrane = youngs_modulus_ * thickness_ / (1 - nu * nu);
     const double bending = membrane * thickness_ * thickness_ / 12;
-    const auto accumulate = [&](const auto& columns, const auto& rows, double weight) {
-        for (std::size_t i = 0; i < columns.size(); ++i)
+    // Sum the equal-weight samples before scaling so cancelling terms share
+    // one rounding of the material factor and each matrix entry is added once.
+    const auto accumulate = [&]<std::size_t N>(const auto& samples, const std::array<int, N>& rows, double stiffness) {
+        for (std::size_t i = 0; i < N; ++i)
         {
-            const Vec3& b = columns[i];
-            const Vec3 stress(b.x() + nu * b.y(), b.y() + nu * b.x(), (1 - nu) * b.z() / 2);
+            std::array<double, N> row{};
+            for (const auto& columns : samples)
+            {
+                const Vec3& b = columns[i];
+                const Vec3 stress(b.x() + nu * b.y(), b.y() + nu * b.x(), (1 - nu) * b.z() / 2);
+                for (std::size_t j = 0; j <= i; ++j)
+                    row[j] += stress.dot(columns[j]);
+            }
             for (std::size_t j = 0; j <= i; ++j)
             {
-                const double entry = weight * stress.dot(columns[j]);
+                const double entry = area * stiffness * (row[j] / samples.size());
                 matrix[rows[i] * kSize + rows[j]] += entry;
                 if (i != j)
                     matrix[rows[j] * kSize + rows[i]] += entry;
             }
         }
     };
-    accumulate(strain, std::array{0, 1, 5, 6, 10, 11}, area * membrane);
+    accumulate(std::array<decltype(strain), 1>{strain}, std::array{0, 1, 5, 6, 10, 11}, membrane);
 
     // Discrete Kirchhoff triangle (Batoz, Bathe & Ho, 1980, doi:10.1002/nme.1620151205).
     // Add 6 Li Lj e/|e|² times r = wj - wi - (βi + βj)·e/2 to the linear slope.
     // This enforces the cubic edge's tangential derivative at its midpoint
     // and leaves the normal slope linear. For quadratic w every r vanishes.
     // Curvatures are linear, so the three edge midpoints integrate their products exactly.
-    for (int opposite = 0; opposite < 3; ++opposite)
+    std::array<std::array<Vec3, 9>, 3> midpoints{};
+    for (std::size_t opposite = 0; opposite < midpoints.size(); ++opposite)
     {
         std::array<double, 3> l{0.5, 0.5, 0.5};
         l[opposite] = 0;
-        std::array<Vec3, 9> curvature{};
+        auto& curvature = midpoints[opposite];
         for (std::size_t i = 0; i < 3; ++i)
         {
             curvature[3 * i + 1] = strain[2 * i];
@@ -100,8 +109,8 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
                     curvature[3 * node + 1 + a] = curvature[3 * node + 1 + a] - slope;
             }
         }
-        accumulate(curvature, std::array{2, 3, 4, 7, 8, 9, 12, 13, 14}, area * bending / 3);
     }
+    accumulate(midpoints, std::array{2, 3, 4, 7, 8, 9, 12, 13, 14}, bending);
 }
 
 } // namespace ATV::cpu::fem
