@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/montecarlo/gibbs.h"
 #include "atomiverse/cpu/montecarlo/insert_delete_move.h"
 #include "atomiverse/cpu/montecarlo/kmc.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
@@ -99,6 +100,92 @@ nb::object array_column(const In* src, std::size_t n)
 {
     using Column = nb::ndarray<nb::numpy, Out, nb::ndim<1>>;
     return to_owned_array<Column>(std::span<const In>(src, n), {n}).cast();
+}
+
+/// @brief Replace the molpy `atoms` block with one at the chain's current
+///        population, through the molpy Python API (GIL held).
+///
+/// Every column is rebuilt, because molpy rejects a block with columns of different
+/// lengths. `mass` and the identity columns (`atomic_number`, `type_id`), which `to_molpy` does not
+/// write, are included: `InsertDeleteMove` stamps them on an inserted row. An identity column that
+/// the input frame did not carry is not added.
+///
+/// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
+void rebuild_atoms_block(const nb::object& frame_obj, const cpu::Frame& work)
+{
+    const auto n = static_cast<std::size_t>(work.nlocal());
+    nb::object block = nb::module_::import_("molpy").attr("Block")();
+    nb::object insert = block.attr("insert");
+    insert("x", array_column<double>(work.span(kAtom_x).data(), n));
+    insert("y", array_column<double>(work.span(kAtom_y).data(), n));
+    insert("z", array_column<double>(work.span(kAtom_z).data(), n));
+    insert("vx", array_column<double>(work.span(kAtom_vx).data(), n));
+    insert("vy", array_column<double>(work.span(kAtom_vy).data(), n));
+    insert("vz", array_column<double>(work.span(kAtom_vz).data(), n));
+    insert("fx", array_column<double>(work.span(kAtom_fx).data(), n));
+    insert("fy", array_column<double>(work.span(kAtom_fy).data(), n));
+    insert("fz", array_column<double>(work.span(kAtom_fz).data(), n));
+    insert("charge", array_column<double>(work.span(kAtom_charge).data(), n));
+    insert("mass", array_column<double>(work.span(kAtom_mass).data(), n));
+    // One molpy column per Frame column: species Z <-> atomic_number,
+    // force-field type <-> type_id, each only when the Frame carries it.
+    if (work.has("atoms", kAtom_atomic_number.key))
+        insert("atomic_number", array_column<std::uint32_t>(work.span(kAtom_atomic_number).data(), n));
+    if (work.has("atoms", kAtom_type.key))
+        insert("type_id", array_column<std::uint32_t>(work.span(kAtom_type).data(), n));
+    frame_obj["atoms"] = block;
+}
+
+// A population change rebuilds every atom column. Reject spectator
+// annotations that the generic geometry importer may otherwise leave behind.
+cpu::Frame gibbs_box(const nb::object& object)
+{
+    auto ref = borrow_molpy_frame(object);
+    if (molrs::frame_block_names(*ref).size() != 1 || !molrs::frame_has_block(*ref, "atoms"))
+        throw std::invalid_argument("Gibbs requires only an atoms block");
+    const auto atoms = object["atoms"];
+    const auto keys = atoms.attr("keys")();
+    for (const auto* required : {"x", "y", "z", "mass", "tag"})
+        if (!nb::cast<bool>(keys.attr("__contains__")(required)))
+            throw std::invalid_argument(std::string("Gibbs requires atoms.") + required + " even for empty boxes");
+    constexpr std::string_view allowed[]{
+        "x",   "y",  "z",  "vx", "vy", "vz", "fx", "fy", "fz", "mass", "charge", "type_id", "atomic_number",
+        "tag", "ix", "iy", "iz"};
+    for (const auto& key : keys)
+    {
+        const auto name = nb::cast<std::string>(key);
+        if (std::ranges::find(allowed, name) == std::end(allowed))
+            throw std::invalid_argument("Gibbs cannot transfer atoms." + name);
+    }
+    // Keep mass and position in the same native units during block replacement.
+    return cpu::internal::materialize(*ref, cpu::internal::EmptyHost::allow);
+}
+
+nb::tuple run_gibbs(cpu::mc::Gibbs& chain, const nb::object& a, const nb::object& b, BigInt n_trials)
+{
+    if (cpu::task::LauncherGate{}.active())
+        throw std::runtime_error("Gibbs requires a single rank");
+    if (a.is(b))
+        throw std::invalid_argument("Gibbs requires distinct Frames");
+    auto first = gibbs_box(a);
+    auto second = gibbs_box(b);
+    auto left = a.attr("copy")();
+    auto right = b.attr("copy")();
+    const auto before = chain.accepts();
+    {
+        nb::gil_scoped_release release;
+        chain.run(first, second, n_trials);
+    }
+    if (chain.accepts() != before)
+    {
+        // Even when the populations return to their starting values,
+        // identities and masses can have changed on both sides.
+        rebuild_atoms_block(left, first);
+        rebuild_atoms_block(right, second);
+    }
+    cpu::to_molpy(first, *borrow_molpy_frame(left));
+    cpu::to_molpy(second, *borrow_molpy_frame(right));
+    return nb::make_tuple(left, right);
 }
 
 /// Owns the working Frame before the driver so it outlives teardown.
@@ -295,7 +382,7 @@ class McHandle
     {
         const auto rows = molrs::frame_block_n_rows(fref, "atoms");
         if (rows != static_cast<std::int64_t>(work_.nlocal()))
-            rebuild_atoms_block_(frame_obj);
+            rebuild_atoms_block(frame_obj, work_);
         cpu::to_molpy(work_, fref);
         if (driver_->changed_connectivity())
             write_connectivity_(frame_obj);
@@ -368,40 +455,6 @@ class McHandle
         block.attr("insert")("atomj", array_column<std::uint32_t>(centers.data(), centers.size()));
         block.attr("insert")("atomk", array_column<std::uint32_t>(to.data(), to.size()));
         frame_obj["angles"] = std::move(block);
-    }
-
-    /// @brief Replace the molpy `atoms` block with one at the chain's current
-    ///        population, through the molpy Python API (GIL held).
-    ///
-    /// Every column is rebuilt, because molpy rejects a block with columns of different
-    /// lengths. `mass` and the identity columns (`atomic_number`, `type_id`), which `to_molpy` does not
-    /// write, are included: `InsertDeleteMove` stamps them on an inserted row. An identity column that
-    /// the input frame did not carry is not added.
-    ///
-    /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
-    void rebuild_atoms_block_(const nb::object& frame_obj)
-    {
-        const auto n = static_cast<std::size_t>(work_.nlocal());
-        nb::object block = nb::module_::import_("molpy").attr("Block")();
-        nb::object insert = block.attr("insert");
-        insert("x", array_column<double>(work_.span(kAtom_x).data(), n));
-        insert("y", array_column<double>(work_.span(kAtom_y).data(), n));
-        insert("z", array_column<double>(work_.span(kAtom_z).data(), n));
-        insert("vx", array_column<double>(work_.span(kAtom_vx).data(), n));
-        insert("vy", array_column<double>(work_.span(kAtom_vy).data(), n));
-        insert("vz", array_column<double>(work_.span(kAtom_vz).data(), n));
-        insert("fx", array_column<double>(work_.span(kAtom_fx).data(), n));
-        insert("fy", array_column<double>(work_.span(kAtom_fy).data(), n));
-        insert("fz", array_column<double>(work_.span(kAtom_fz).data(), n));
-        insert("charge", array_column<double>(work_.span(kAtom_charge).data(), n));
-        insert("mass", array_column<double>(work_.span(kAtom_mass).data(), n));
-        // One molpy column per Frame column: species Z <-> atomic_number,
-        // force-field type <-> type_id, each only when the Frame carries it.
-        if (work_.has("atoms", kAtom_atomic_number.key))
-            insert("atomic_number", array_column<std::uint32_t>(work_.span(kAtom_atomic_number).data(), n));
-        if (work_.has("atoms", kAtom_type.key))
-            insert("type_id", array_column<std::uint32_t>(work_.span(kAtom_type).data(), n));
-        frame_obj["atoms"] = block;
     }
 
     bool built_ = false;        ///< Has the execution plan been compiled?
@@ -548,6 +601,51 @@ void bind_widom(nb::module_& m, const char* name)
 /// @param m The extension module under construction.
 void bind_mc(nb::module_& m)
 {
+    using Gibbs = cpu::mc::Gibbs;
+    nb::class_<Gibbs>(m, "Gibbs",
+                      "Fixed-volume particle transfer between two unbonded periodic boxes at one temperature.")
+        .def(
+            "__init__",
+            [](Gibbs* self, double temperature, std::uint64_t seed, const std::optional<std::string>& units) {
+                const auto style = ATV::python::resolve_units(units);
+                new (self) Gibbs(temperature, seed);
+                self->set_units(style);
+            },
+            nb::arg("temperature"), nb::arg("seed"), nb::arg("units") = nb::none())
+        .def(
+            "set_neighbor",
+            [](Gibbs& self, int box, const cpu::task::NeighborListParams& p) {
+                self.set_neighbor(box, cpu::NeighborList<>{p.cutoff, p.skin});
+            },
+            nb::arg("box"), nb::arg("comp"), "Register a covering neighbor list for box 0 or 1.")
+        .def(
+            "set_evaluator",
+            [](Gibbs& self, int box, const cpu::task::PairLJCutParams& p) {
+                self.set_evaluator(box, cpu::task::internal::make_pair_lj_cut(p));
+            },
+            nb::arg("box"), nb::arg("comp"), "Register an independent LJCut evaluator for box 0 or 1.")
+        .def("run", &run_gibbs, nb::arg("a"), nb::arg("b"), nb::arg("n_trials"),
+             "Return two scored copies. Continue the seeded stream with a, b = chain.run(a, b, n_trials). "
+             "Inputs need matching units, explicit tags and masses, including typed columns at zero rows.")
+        .def_prop_ro("attempts", &Gibbs::attempts)
+        .def_prop_ro("accepts", &Gibbs::accepts)
+        .def_prop_ro(
+            "last",
+            [](const Gibbs& self) -> nb::object {
+                if (!self.last())
+                    return nb::none();
+                const auto& t = *self.last();
+                nb::dict result;
+                result["donor"] = t.donor;
+                result["tag"] = t.tag;
+                result["position"] = t.position;
+                result["delta_energy"] = t.delta_energy;
+                result["log_ratio"] = t.log_ratio;
+                result["accepted"] = t.accepted;
+                return result;
+            },
+            "Last attempt in run units, or None before the first direction draw.");
+
     nb::enum_<cpu::WidomPotential>(m, "WidomPotential", "Ghost interaction model.")
         .value("lj_cut", cpu::WidomPotential::lj_cut)
         .value("hard_sphere", cpu::WidomPotential::hard_sphere);

@@ -297,6 +297,8 @@ def GCMC(temperature: float, mu: float, mass: float, seed: int, units: str | Non
     return driver
 
 
+Gibbs = _cpp.Gibbs
+
 #: Single-particle displacement Mover —
 #: ``cpu::mc::TranslateMove(delta [A])``.
 TranslateMove = _cpp.TranslateMove
@@ -336,6 +338,7 @@ __all__ = [
     "EndMerRotationMove",
     "ExtendedCBMCMove",
     "GeneralizedReptationMove",
+    "Gibbs",
     "InsertDeleteMove",
     "LibrationMove",
     "LinearEventSelector",
