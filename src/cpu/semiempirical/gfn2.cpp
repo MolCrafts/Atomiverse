@@ -762,8 +762,10 @@ void GFN2::Evaluation::coordination_numbers()
         {
             if (a == b)
                 continue;
-            double dv[3];
+            double dv[3]{};
             const double r = internal::distance(xyz[a], xyz[b], dv);
+            const double contact = rca + el[static_cast<std::size_t>(b)]->rcov * kBohr;
+            cn[static_cast<std::size_t>(a)] += cn_count(r, contact);
         }
     }
 }
@@ -917,8 +919,18 @@ void GFN2::Evaluation::coulomb_matrix()
             double r = 0;
             if (a != b)
             {
-                double dv[3];
+                double dv[3]{};
                 r = internal::distance(xyz[a], xyz[b], dv);
+            }
+            const double gexp = kGfn2Gexp;
+            double gij = 0.0;
+            if (r < 1e-12)
+            {
+                gij = gam;
+            }
+            else
+            {
+                gij = 1.0 / std::pow(std::pow(r, gexp) + std::pow(gam, -gexp), 1.0 / gexp);
             }
             gamma[static_cast<std::size_t>(ish) * n_sh + static_cast<std::size_t>(jsh)] = gij;
         }
@@ -934,8 +946,13 @@ double GFN2::Evaluation::repulsion() const
         for (int b = a + 1; b < n_at; ++b)
         {
             const auto& eb = *el[static_cast<std::size_t>(b)];
-            double dv[3];
+            double dv[3]{};
             const double r = internal::distance(xyz[a], xyz[b], dv);
+            if (r < 1e-12)
+                continue;
+            // kexp unless *both* partners have Z≤2 (then kexplight).
+            const double kexp = (ea.z > 2 || eb.z > 2) ? kGfn2Kexp : kGfn2KexpLight;
+            const double al = std::sqrt(ea.alpha_rep * eb.alpha_rep);
             const double zf = ea.zeff * eb.zeff;
             e += zf * std::exp(-al * std::pow(r, kexp)) / std::pow(r, kGfn2Rexp);
         }
@@ -1337,7 +1354,7 @@ std::vector<Grad3> GFN2::Evaluation::coordination_gradient() const
         for (int b = 0; b < a; ++b)
         {
             const double rcb = el[U(b)]->rcov * kBohr;
-            double dv[3];
+            double dv[3]{};
             const double r = internal::distance(xyz[a], xyz[b], dv);
             if (r < 1e-12)
                 continue;

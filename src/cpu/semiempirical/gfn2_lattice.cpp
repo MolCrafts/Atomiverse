@@ -76,6 +76,7 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
     using Limits = std::array<int, 3>;
     Limits charge{}, moments{}, n{};
     std::size_t images = n_;
+    const int padding = reserve ? 1 : 0;
     const auto shells = [](double x) {
         if (!(x >= 0 && x < std::numeric_limits<int>::max() / 2 - 2))
             throw std::length_error("GFN2: invalid lattice extent");
@@ -89,7 +90,7 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
         n[d] = shells(cutoff * lengths[d] * bohr / (2 * units::pi));
         // The projection of the 25 Bohr sphere spans at most this many
         // integer translations per atom. Allow one extra layer at setup.
-        const auto width = static_cast<std::size_t>(shells(50. / height)) + 1 + reserve;
+        const auto width = static_cast<std::size_t>(shells(50. / height)) + 1 + padding;
         if (images > short_row_.max_size() / width)
             throw std::length_error("GFN2: too many lattice images");
         images *= width;
@@ -97,11 +98,11 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
 
     // Preflight every buffer before changing any live grid. Reserve one
     // extra shell on each face for continuous cell motion within a run.
-    const auto grid = [reserve](const Limits& limit) {
+    const auto grid = [padding](const Limits& limit) {
         std::size_t size = 1;
         for (int extent : limit)
         {
-            const auto width = static_cast<std::size_t>(2 * (extent + reserve) + 1);
+            const auto width = static_cast<std::size_t>(2 * (extent + padding) + 1);
             if (size > std::numeric_limits<std::size_t>::max() / width)
                 throw std::length_error("GFN2: lattice grid overflow");
             size *= width;
