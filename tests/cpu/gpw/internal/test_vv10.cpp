@@ -32,7 +32,8 @@ TEST(GpwVv10, NonlocalVdwOnGridMatchesPeriodicPairSums)
     const UniformGrid grid{{12, 12, 12}, {18., 18., 18.}};
     for (const auto& pin : pins)
     {
-        std::vector<double> rho(grid.npts()), wave(grid.npts());
+        std::vector<double> rho(grid.npts());
+        std::vector<double> wave(grid.npts());
         for (long i = 0; i < grid.npts(); ++i)
         {
             double r[3]{};
@@ -51,7 +52,8 @@ TEST(GpwVv10, NonlocalVdwOnGridMatchesPeriodicPairSums)
             n *= scale;
         const auto result = nonlocal_vdw_on_grid(grid, rho, kOriginal, true);
         ASSERT_EQ(result.v_r.size(), rho.size());
-        double nv = 0, hv = 0;
+        double nv = 0;
+        double hv = 0;
         for (std::size_t i = 0; i < rho.size(); ++i)
         {
             const double term = grid.weight() * rho[i] * result.v_r[i];
@@ -81,7 +83,9 @@ TEST(GpwVv10, NonlocalVdwOnGridMatchesUniformLattice)
     double potential = beta;
     // 3*(2*8+1) points per axis at spacing 2 Bohr.
     for (int i = -25; i <= 25; ++i)
+    {
         for (int j = -25; j <= 25; ++j)
+        {
             for (int k = -25; k <= 25; ++k)
             {
                 const double d = 4. * (i * i + j * j + k * k);
@@ -90,6 +94,8 @@ TEST(GpwVv10, NonlocalVdwOnGridMatchesUniformLattice)
                 per_electron += term;
                 potential += term * (2 - 3 * (kappa / 6 + omega * d / 2) / g);
             }
+        }
+    }
     const auto result = nonlocal_vdw_on_grid(grid, std::vector<double>(grid.npts(), n), kOriginal, true);
     EXPECT_NEAR(result.energy, 216 * n * per_electron, 1e-6);
     for (double v : result.v_r)
@@ -156,7 +162,7 @@ TEST(GpwVv10, NonlocalVdwOnGridPreservesTranslationsAndThreadOrder)
         EXPECT_EQ(serial.v_r, parallel.v_r);
     }
     const int plane = grid.n[1] * grid.n[2];
-    std::rotate(rho.begin(), rho.begin() + plane, rho.end());
+    std::ranges::rotate(rho, rho.begin() + plane);
     const auto translated = nonlocal_vdw_on_grid(grid, rho, kOriginal, true);
     EXPECT_NEAR(serial.energy, translated.energy, 1e-13);
     for (std::size_t i = 0; i < rho.size(); ++i)

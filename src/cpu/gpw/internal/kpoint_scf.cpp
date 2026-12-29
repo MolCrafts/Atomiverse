@@ -1094,8 +1094,10 @@ void KpointScf::finish_()
     {
         res_.e_disp = ions_.dispersion;
         if (needs_volumes(cfg_.dispersion()))
+        {
             res_.e_disp = hirshfeld_dispersion_energy(geometry_.grid, total_density(P_[0], P_.back()), geometry_.atoms,
                                                       /*periodic=*/true, cfg_.dispersion(), res_.volume_ratios);
+        }
         res_.energy_ha += res_.e_disp;
     }
 

@@ -72,13 +72,16 @@ struct Stencils
         {
             inverse[l] = 1;
             for (int j = 0; j < kOrder; ++j)
+            {
                 if (j != l)
                     inverse[l] /= l - j;
+            }
         }
 #pragma omp parallel for schedule(static)
         for (long p = 0; p < octant; ++p)
         {
-            const double rx = step[0] * static_cast<double>(p / extent[2] / extent[1]);
+            const long ix = p / extent[2] / extent[1];
+            const double rx = step[0] * static_cast<double>(ix);
             const double ry = step[1] * static_cast<double>(p / extent[2] % extent[1]);
             const double rz = step[2] * static_cast<double>(p % extent[2]);
             for (int i = -kImages; i <= kImages; ++i)
@@ -154,6 +157,86 @@ struct Sum
     double energy = 0;
     std::vector<double> dn, ds;
 };
+
+/// Accumulate every kGroups-th distance node in a private reduction.
+constexpr int kGroups = 16;
+void convolve_group(const Stencils& mesh, const std::vector<Site>& sites, bool potential, int group, Sum& sum)
+{
+    const auto& grid = mesh.cell;
+    if (potential)
+    {
+        sum.dn.resize(sites.size());
+        sum.ds.resize(sites.size());
+    }
+    auto& fft = R2cFft::for_shape(grid.n[0], grid.n[1], grid.n[2]);
+    std::vector<double> x(sites.size());
+    std::vector<double> product(sites.size());
+    std::vector<double> derivative(sites.size());
+    std::vector<double> theta(sites.size());
+    std::vector<double> slope(sites.size());
+    std::vector<Partial> partial(sites.size());
+    for (std::size_t l = group; l < mesh.distance2.size(); l += kGroups)
+    {
+        const double d = mesh.distance2[l];
+        for (std::size_t i = 0; i < sites.size(); ++i)
+        {
+            x[i] = sites[i].kappa + d * sites[i].omega;
+            product[i] = 1 / x[i];
+            derivative[i] = -product[i] * product[i];
+            partial[i] = {};
+        }
+        // Logarithmic pivots extend past the valence range at each D.
+        // No clipping of x or of the gradient in low-density tails.
+        const double first = 0.1 + 0.00003 * d;
+        const auto rank = static_cast<int>(std::ceil(std::log((300 + 200 * d) / first) / kPivotSpacing));
+        for (int pivot = 0; pivot < rank; ++pivot)
+        {
+            const double a = first * std::exp(kPivotSpacing * pivot);
+            const double scale = std::sqrt(2 * a);
+            std::fill_n(fft.r(), grid.npts(), 0.);
+            for (std::size_t i = 0; i < sites.size(); ++i)
+            {
+                const double inv = 1 / (x[i] + a);
+                const double factor = (x[i] - a) * inv;
+                theta[i] = scale * product[i] * inv;
+                if (potential)
+                {
+                    slope[i] = (scale * derivative[i] - theta[i]) * inv;
+                    derivative[i] = derivative[i] * factor + product[i] * (2 * a * inv * inv);
+                }
+                product[i] *= factor;
+                fft.r()[sites[i].index] = sites[i].n * theta[i];
+            }
+            fft.execute_r2c();
+            const auto& kernel = mesh.spectrum[l];
+            for (long k = 0; k < fft.ncplx(); ++k)
+            {
+                fft.c()[k][0] *= kernel[k];
+                fft.c()[k][1] *= kernel[k];
+            }
+            fft.execute_c2r();
+            for (std::size_t i = 0; i < sites.size(); ++i)
+            {
+                const double conv = fft.r()[sites[i].index];
+                // Specify rounding in both demand modes, even when the
+                // compiler can fuse the value and slope into one vector.
+                partial[i].value = std::fma(theta[i], conv, partial[i].value);
+                if (potential)
+                    partial[i].slope += slope[i] * conv;
+            }
+        }
+        for (std::size_t i = 0; i < sites.size(); ++i)
+        {
+            const auto& site = sites[i];
+            sum.energy = std::fma(site.n, partial[i].value, sum.energy);
+            if (potential)
+            {
+                sum.dn[i] += partial[i].value + partial[i].slope * (site.kappa / 6 + d * site.n_domega_dn);
+                sum.ds[i] += partial[i].slope * d * site.n_domega_ds;
+            }
+        }
+    }
+}
 } // namespace
 
 NonlocalVdwOnGrid vv10(const UniformGrid& grid, const std::vector<double>& rho,
@@ -185,92 +268,30 @@ NonlocalVdwOnGrid vv10(const UniformGrid& grid, const std::vector<double>& rho,
     const double w = grid.weight();
     const double beta = std::pow(3 / (kB * kB), 0.75) / 32;
     // Fixed groups give identical arithmetic at every OpenMP width.
-    std::array<Sum, 16> sums;
+    std::array<Sum, kGroups> sums;
 #pragma omp parallel for schedule(static)
-    for (int group = 0; group < static_cast<int>(sums.size()); ++group)
+    for (int group = 0; group < kGroups; ++group)
     {
-        auto& sum = sums[group];
-        if (potential)
-        {
-            sum.dn.resize(sites.size());
-            sum.ds.resize(sites.size());
-        }
-        auto& fft = R2cFft::for_shape(grid.n[0], grid.n[1], grid.n[2]);
-        std::vector<double> x(sites.size()), product(sites.size()), derivative(sites.size()), theta(sites.size()),
-            slope(sites.size());
-        std::vector<Partial> partial(sites.size());
-        for (std::size_t l = group; l < mesh.distance2.size(); l += sums.size())
-        {
-            const double d = mesh.distance2[l];
-            for (std::size_t i = 0; i < sites.size(); ++i)
-            {
-                x[i] = sites[i].kappa + d * sites[i].omega;
-                product[i] = 1 / x[i];
-                derivative[i] = -product[i] * product[i];
-                partial[i] = {};
-            }
-            // Logarithmic pivots extend past the valence range at each D.
-            // No clipping of x or of the gradient in low-density tails.
-            for (double a = 0.1 + 0.00003 * d; a < 300 + 200 * d; a *= std::exp(kPivotSpacing))
-            {
-                const double scale = std::sqrt(2 * a);
-                std::fill_n(fft.r(), grid.npts(), 0.);
-                for (std::size_t i = 0; i < sites.size(); ++i)
-                {
-                    const double inv = 1 / (x[i] + a);
-                    const double factor = (x[i] - a) * inv;
-                    theta[i] = scale * product[i] * inv;
-                    if (potential)
-                    {
-                        slope[i] = (scale * derivative[i] - theta[i]) * inv;
-                        derivative[i] = derivative[i] * factor + product[i] * (2 * a * inv * inv);
-                    }
-                    product[i] *= factor;
-                    fft.r()[sites[i].index] = sites[i].n * theta[i];
-                }
-                fft.execute_r2c();
-                const auto& kernel = mesh.spectrum[l];
-                for (long k = 0; k < fft.ncplx(); ++k)
-                {
-                    fft.c()[k][0] *= kernel[k];
-                    fft.c()[k][1] *= kernel[k];
-                }
-                fft.execute_c2r();
-                for (std::size_t i = 0; i < sites.size(); ++i)
-                {
-                    const double conv = fft.r()[sites[i].index];
-                    partial[i].value += theta[i] * conv;
-                    if (potential)
-                        partial[i].slope += slope[i] * conv;
-                }
-            }
-            for (std::size_t i = 0; i < sites.size(); ++i)
-            {
-                const auto& site = sites[i];
-                sum.energy += site.n * partial[i].value;
-                if (potential)
-                {
-                    sum.dn[i] += partial[i].value + partial[i].slope * (site.kappa / 6 + d * site.n_domega_dn);
-                    sum.ds[i] += partial[i].slope * d * site.n_domega_ds;
-                }
-            }
-        }
+        convolve_group(mesh, sites, potential, group, sums[group]);
     }
     for (const auto& sum : sums)
         result.energy -= 0.75 * w * w * sum.energy;
     std::array<std::vector<double>, 3> flux;
     if (potential)
+    {
         for (auto& f : flux)
             f.resize(rho.size());
+    }
     for (std::size_t i = 0; i < sites.size(); ++i)
     {
         const auto& site = sites[i];
         // Self energy scales as n²/κ³ ∝ n^(3/2).
         const double self = -0.375 * w * site.n / (site.kappa * site.kappa * site.kappa);
-        result.energy += w * site.n * (beta + self);
+        result.energy = std::fma(w * site.n, beta + self, result.energy);
         if (!potential)
             continue;
-        double dn = 0, ds = 0;
+        double dn = 0;
+        double ds = 0;
         for (const auto& sum : sums)
         {
             dn += sum.dn[i];

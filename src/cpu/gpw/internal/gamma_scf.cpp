@@ -822,7 +822,9 @@ void ClosedShellOt::move_()
         C_ = std::move(C);
     }
     else
+    {
         p_.result.e_disp = accepted_dispersion;
+    }
     if (falls)
     {
         rises_ = 0;

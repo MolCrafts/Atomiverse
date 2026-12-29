@@ -45,7 +45,8 @@ ATV_PERF_CASE(s, {"gpw.vv10-cpu", Backend::cpu, Scope::kernel, "Periodic origina
     s.metric("grid_points", static_cast<double>(grid.npts()), "count");
     double error = 0;
     for (std::size_t i = 0; i < rho.size(); ++i)
-        error = std::max(error, std::abs(result.v_r.at(i) - result.v_r.at((i + 8 * 32 * 32) % rho.size())));
+        error =
+            std::max(error, std::abs(result.v_r.at(i) - result.v_r.at((i + std::size_t{8} * 32 * 32) % rho.size())));
     s.check_invariant("translation", error, 1e-10, "Ha", "Equivalent sites one lattice spacing apart");
 }
 } // namespace
