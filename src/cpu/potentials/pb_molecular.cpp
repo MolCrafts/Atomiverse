@@ -12,6 +12,7 @@
 #include <mutex>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -362,7 +363,7 @@ struct PbMolecular::State
   private:
     friend class PbMolecular;
     std::mutex mutex;
-    std::unique_ptr<Workspace> workspace;
+    std::optional<Workspace> workspace;
     int iterations = 0;
     double residual = 0;
 
@@ -377,11 +378,28 @@ struct PbMolecular::State
     void prepare(const Shape& shape)
     {
         if (!workspace)
-            workspace = std::make_unique<Workspace>(lattice(shape));
+            workspace.emplace(lattice(shape));
     }
 };
 
+PbMolecular::PbMolecular(const PbMolecular& other)
+    : PbMolecular(other.radii_, other.shape_, other.origin_, other.h_, other.inside_, other.outside_, other.solvent_,
+                  other.ion_, other.kappa_, other.boundary_, other.tolerance_, other.limit_)
+{
+    auto lock = other.state_->acquire();
+    state_->iterations = other.state_->iterations;
+    state_->residual = other.state_->residual;
+}
+
+PbMolecular& PbMolecular::operator=(const PbMolecular& other)
+{
+    if (this != &other)
+        *this = PbMolecular(other);
+    return *this;
+}
+
 PbMolecular::PbMolecular(PbMolecular&&) noexcept = default;
+PbMolecular& PbMolecular::operator=(PbMolecular&&) noexcept = default;
 PbMolecular::~PbMolecular() = default;
 
 PbMolecular::PbMolecular(Field radii, Shape shape, Point origin, double spacing, double solute_dielectric,

@@ -172,10 +172,12 @@ def test_calc_energy_rechecks_geometry_and_charges():
     frame = _molecule(XYZ, [1] + [0] * 21)
     method.calc_energy(frame)
     assert frame.meta["energy"] < 0
+    completed = method.iterations, method.residual
     with pytest.raises(ValueError, match="margin"):
         method.calc_energy(_molecule(XYZ + 20, [1] + [0] * 21))
     with pytest.raises(ValueError, match="finite"):
         method.calc_energy(_molecule(XYZ, [np.nan] + [0] * 21))
+    assert (method.iterations, method.residual) == completed
     empty = _molecule(XYZ, [0] * 22)
     method.calc_energy(empty)
     assert empty.meta["energy"] == method.iterations == method.residual == 0

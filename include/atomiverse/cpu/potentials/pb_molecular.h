@@ -38,7 +38,15 @@ class PbMolecular final : public Potential
                 double kappa, Boundary boundary = Boundary::Grounded, double tolerance = 1e-12,
                 int max_iterations = 500);
 
+    /// @brief Copy settings and completed diagnostics with independent grid storage.
+    /// @param other Source method.
+    PbMolecular(const PbMolecular& other);
+    /// @brief Replace settings and completed diagnostics, releasing any cached grid.
+    /// @param other Source method.
+    /// @return This method.
+    PbMolecular& operator=(const PbMolecular& other);
     PbMolecular(PbMolecular&&) noexcept;
+    PbMolecular& operator=(PbMolecular&&) noexcept;
     ~PbMolecular() override;
 
     /// @brief Identify the molecular reaction term.

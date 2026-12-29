@@ -8,6 +8,14 @@
 using ATV::cpu::PbMolecular;
 namespace pb = ATV::cpu::internal;
 
+TEST(PbMolecular, ConstructorDeclaresOnlyWholeFrameEnergy)
+{
+    const PbMolecular term({1.5}, {31, 31, 31}, {-16, -16, -16}, 1, 2, 78.5, 1.4, 2, 0);
+    EXPECT_TRUE(term.provides_energy());
+    EXPECT_FALSE(term.provides_force());
+    EXPECT_TRUE(term.requires_full_frame());
+}
+
 TEST(PbMolecular, ConstructorRejectsInvalidGeometry)
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
