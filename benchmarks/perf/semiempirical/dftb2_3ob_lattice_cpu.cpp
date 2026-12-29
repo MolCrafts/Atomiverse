@@ -1,5 +1,7 @@
 /// @file benchmarks/perf/semiempirical/dftb2_3ob_lattice_cpu.cpp
 /// @brief Formamide crystal at Γ. --size n repeats the six-atom motif n times along each lattice vector.
+/// AMD EPYC 9655, 750 atoms, one thread, best of five alternating warm calls.
+/// Energy, forces and stress at SCC 1e-11 and Ewald 1e-12 took 8.88553 s here and 25.5162 s in DFTB+ 26.1.
 /// Native case: atv_perf run --case semiempirical.dftb2-3ob-lattice-cpu --size 5 --threads 1
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
