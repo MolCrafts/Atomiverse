@@ -2,6 +2,8 @@
 /// @brief Pure spin-conserving linear response and its orbital adjoint.
 #pragma once
 
+#include <array>
+
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/internal/unrestricted_casida.h"
 

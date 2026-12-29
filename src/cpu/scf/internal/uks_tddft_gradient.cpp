@@ -6,6 +6,7 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <tuple>
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
@@ -33,8 +34,10 @@ LsdaDerivatives lsda_derivatives(double alpha, double beta)
     const double rho = a + b;
     const double x = std::sqrt(std::cbrt(3 / (4 * std::numbers::pi * rho)));
     const double z = (a - b) / rho;
-    const double up = 2 * a / rho, down = 2 * b / rho;
-    const double u = std::cbrt(up), d = std::cbrt(down);
+    const double up = 2 * a / rho;
+    const double down = 2 * b / rho;
+    const double u = std::cbrt(up);
+    const double d = std::cbrt(down);
     VwnSpin spin{z, 0, 0, kSpinInterpolationCurvature};
     spin_interpolation(up, down, u, d, spin.fz, spin.dfz);
     const double second = (4. / 9) * (1 / (u * u) + 1 / (d * d)) / kSpinInterpolationDenominator;
@@ -94,7 +97,7 @@ LsdaDerivatives lsda_derivatives(double alpha, double beta)
             }
         }
     }
-    for (int i = 0; i < 2; ++i)
+    for (std::size_t i = 0; i < 2; ++i)
     {
         const double n = i == 0 ? density.alpha : density.beta;
         const double ex = -kSlaterExchange * kCubeRootTwo * std::cbrt(n);
@@ -127,8 +130,10 @@ LsdaSpectrum::LsdaSpectrum(const RealMatrix& a, const std::vector<double>& gaps)
     }
     RealMatrix m = h_;
     for (std::size_t j = 0; j < n; ++j)
+    {
         for (std::size_t i = 0; i < n; ++i)
             m(i, j) *= scale_(i) * scale_(j);
+    }
     std::tie(squared_, modes_) = xt::linalg::eigh(m);
     if (!std::ranges::all_of(squared_, [](double v) { return v > 1e-10 && std::isfinite(v); }))
         throw std::runtime_error("UKS response has an imaginary or zero excitation");
@@ -192,14 +197,15 @@ struct ChannelData
 {
     RealMatrix c, p, difference, ground, transition, relaxed, g, w;
     RealVector eps;
-    int offset;
+    int offset{};
 };
 
 ChannelData channel_data(const RealMatrix& co, const RealMatrix& cv, const std::vector<int>& occupied,
                          const std::vector<int>& virt, const RealVector& energies, const TDHFPack::Roots& roots,
                          int state, int offset)
 {
-    const auto no = occupied.size(), nv = virt.size();
+    const auto no = occupied.size();
+    const auto nv = virt.size();
     const auto n = co.shape()[0];
     ChannelData spin;
     spin.offset = offset;
@@ -207,13 +213,16 @@ ChannelData channel_data(const RealMatrix& co, const RealMatrix& cv, const std::
     spin.eps.resize({no + nv});
     for (std::size_t i = 0; i < no + nv; ++i)
         spin.eps(i) = energies(i < no ? occupied[i] : virt[i - no]);
-    RealMatrix x = RealMatrix::from_shape({nv, no}), y = RealMatrix::from_shape({nv, no});
+    RealMatrix x = RealMatrix::from_shape({nv, no});
+    RealMatrix y = RealMatrix::from_shape({nv, no});
     for (std::size_t j = 0; j < no; ++j)
+    {
         for (std::size_t a = 0; a < nv; ++a)
         {
             x(a, j) = roots.X(state, offset + j * nv + a);
             y(a, j) = roots.Y(state, offset + j * nv + a);
         }
+    }
     spin.p = x + y;
     spin.g = xt::zeros<double>({n, n});
     spin.w = spin.g;
@@ -233,6 +242,70 @@ ChannelData channel_data(const RealMatrix& co, const RealMatrix& cv, const std::
 }
 
 using Channels = std::array<ChannelData, 2>;
+
+void integrate_points(const IntegralView& pack, const XCGridBasis::Block& block, const GridPoint* points,
+                      const std::array<RealMatrix, 6>& products, std::array<RealMatrix, 4>& weighted,
+                      std::vector<LsdaDerivatives>& kernels, const std::vector<double>& dw,
+                      xt::xtensor<double, 2>* gradient)
+{
+    const auto& ao = block.ao;
+    const auto m = ao.size();
+    const auto& phi = block.phi;
+    for (int g = 0; g < block.ng; ++g)
+    {
+        std::array<double, 6> rho{};
+        for (int j = 0; j < 6; ++j)
+        {
+            for (std::size_t a = 0; a < m; ++a)
+                rho[j] += phi(g, a) * products[j](g, a);
+        }
+        auto& kernel = kernels[block.g0 + g];
+        if (!gradient)
+            kernel = lsda_derivatives(rho[0], rho[1]);
+        const auto& point = points[g];
+        double energy = kernel.energy;
+        std::array<double, 2> w{};
+        std::array<double, 2> ft{};
+        for (int s = 0; s < 2; ++s)
+        {
+            const double ta = rho[4];
+            const double tb = rho[5];
+            ft[s] = kernel.f[s] * ta + kernel.f[s + 1] * tb;
+            w[s] = kernel.f[s] * rho[2] + kernel.f[s + 1] * rho[3] + kernel.k[s] * ta * ta +
+                   2 * kernel.k[s + 1] * ta * tb + kernel.k[s + 2] * tb * tb;
+            energy += kernel.v[s] * rho[2 + s] + ft[s] * rho[4 + s];
+            for (std::size_t a = 0; a < m; ++a)
+            {
+                weighted[s](g, a) = point.weight * w[s] * phi(g, a);
+                if (!gradient)
+                    weighted[s + 2](g, a) = point.weight * ft[s] * phi(g, a);
+            }
+        }
+        if (!gradient)
+            continue;
+        for (std::size_t a = 0; a < m; ++a)
+        {
+            const int center = pack.shell_atom[ao[a]];
+            if (center == point.parent_atom)
+                continue;
+            double coeff = 0;
+            for (int s = 0; s < 2; ++s)
+            {
+                coeff += (kernel.v[s] + w[s]) * products[s](g, a) + kernel.v[s] * products[s + 2](g, a) +
+                         2 * ft[s] * products[s + 4](g, a);
+            }
+            const std::array<double, 3> dp{block.dx(g, a), block.dy(g, a), block.dz(g, a)};
+            for (int d = 0; d < 3; ++d)
+            {
+                const double value = 2 * point.weight * coeff * dp[d];
+                (*gradient)(center, d) -= value;
+                (*gradient)(point.parent_atom, d) += value;
+            }
+        }
+        for (std::size_t i = 0; i < gradient->size(); ++i)
+            gradient->data()[i] += energy * dw[g * gradient->size() + i];
+    }
+}
 
 /// Integrate G and W before relaxation, then W and the explicit derivative
 /// of e + v.r + t^T f t at fixed AO densities. r denotes D in pass one
@@ -269,8 +342,10 @@ void integrate(const IntegralView& pack, const MolecularGrid& grid, const XCGrid
         for (std::size_t j = 0; j < products.size(); ++j)
         {
             for (std::size_t a = 0; a < m; ++a)
+            {
                 for (std::size_t b = 0; b < m; ++b)
                     sub(a, b) = densities[j](ao[a], ao[b]);
+            }
             products[j] = dot(phi, sub);
         }
         const auto* points = grid.points.data() + block.g0;
@@ -280,69 +355,28 @@ void integrate(const IntegralView& pack, const MolecularGrid& grid, const XCGrid
         const int count = gradient ? 2 : 4;
         for (int j = 0; j < count; ++j)
             weighted[j].resize(phi.shape());
-        for (int g = 0; g < block.ng; ++g)
-        {
-            std::array<double, 6> rho{};
-            for (int j = 0; j < 6; ++j)
-                for (std::size_t a = 0; a < m; ++a)
-                    rho[j] += phi(g, a) * products[j](g, a);
-            auto& kernel = kernels[block.g0 + g];
-            if (!gradient)
-                kernel = lsda_derivatives(rho[0], rho[1]);
-            const auto& point = points[g];
-            double energy = kernel.energy;
-            std::array<double, 2> w{}, ft{};
-            for (int s = 0; s < 2; ++s)
-            {
-                const double ta = rho[4], tb = rho[5];
-                ft[s] = kernel.f[s] * ta + kernel.f[s + 1] * tb;
-                w[s] = kernel.f[s] * rho[2] + kernel.f[s + 1] * rho[3] + kernel.k[s] * ta * ta +
-                       2 * kernel.k[s + 1] * ta * tb + kernel.k[s + 2] * tb * tb;
-                energy += kernel.v[s] * rho[2 + s] + ft[s] * rho[4 + s];
-                for (std::size_t a = 0; a < m; ++a)
-                {
-                    weighted[s](g, a) = point.weight * w[s] * phi(g, a);
-                    if (!gradient)
-                        weighted[s + 2](g, a) = point.weight * ft[s] * phi(g, a);
-                }
-            }
-            if (!gradient)
-                continue;
-            for (std::size_t a = 0; a < m; ++a)
-            {
-                const int center = pack.shell_atom[ao[a]];
-                if (center == point.parent_atom)
-                    continue;
-                double coeff = 0;
-                for (int s = 0; s < 2; ++s)
-                    coeff += (kernel.v[s] + w[s]) * products[s](g, a) + kernel.v[s] * products[s + 2](g, a) +
-                             2 * ft[s] * products[s + 4](g, a);
-                const std::array<double, 3> dp{block.dx(g, a), block.dy(g, a), block.dz(g, a)};
-                for (int d = 0; d < 3; ++d)
-                {
-                    const double value = 2 * point.weight * coeff * dp[d];
-                    (*gradient)(center, d) -= value;
-                    (*gradient)(point.parent_atom, d) += value;
-                }
-            }
-            for (std::size_t i = 0; i < gradient->size(); ++i)
-                gradient->data()[i] += energy * dw[g * gradient->size() + i];
-        }
+        integrate_points(pack, block, points, products, weighted, kernels, dw, gradient);
         for (int j = 0; j < count; ++j)
         {
             sub = dot(xt::transpose(phi), weighted[j]);
             for (std::size_t a = 0; a < m; ++a)
+            {
                 for (std::size_t b = 0; b < m; ++b)
                     potentials[j](ao[a], ao[b]) += sub(a, b);
+            }
         }
     }
     for (int j = 0; j < (gradient ? 2 : 4); ++j)
     {
         auto& mat = j < 2 ? spins[j].w : spins[j - 2].g;
         if (pack.spherical())
+        {
             mat = dot(xt::transpose(pack.c2s), dot(potentials[j], pack.c2s));
+        }
         else
+        {
             mat = std::move(potentials[j]);
+        }
     }
 }
 
@@ -350,8 +384,10 @@ RealMatrix overlap_multiplier(const ChannelData& spin, const RealMatrix& jr)
 {
     const auto& c = spin.c;
     const auto& p = spin.p;
-    const auto no = p.shape()[1], nm = c.shape()[1];
-    auto o = xt::range(0, no), v = xt::range(no, nm);
+    const auto no = p.shape()[1];
+    const auto nm = c.shape()[1];
+    auto o = xt::range(0, no);
+    auto v = xt::range(no, nm);
     const RealMatrix co = xt::view(c, xt::all(), o);
     RealMatrix im = xt::zeros<double>({nm, nm});
     xt::view(im, o, o) = dot(xt::transpose(co), dot(RealMatrix(spin.w + jr), co));
@@ -384,7 +420,8 @@ std::vector<double> uks_tddft_forces(const IntegralView& pack, const ExactJK& jk
                    channel_data(w.Cob, w.Cvb, w.occ_b, w.virt_b, det.orbital_energies(Spin::beta), roots, state, w.na)};
     const RealMatrix diff = spins[0].relaxed + spins[1].relaxed;
     const RealMatrix t = spins[0].transition + spins[1].transition;
-    RealMatrix jd, jt;
+    RealMatrix jd;
+    RealMatrix jt;
     const JKRequest requests[] = {{&diff, &jd}, {&t, &jt}};
     jk.compute(requests);
     XCGridBasis basis;
@@ -398,10 +435,12 @@ std::vector<double> uks_tddft_forces(const IntegralView& pack, const ExactJK& jk
     {
         const auto& c = spin.c;
         const auto& p = spin.p;
-        const auto no = p.shape()[1], nv = p.shape()[0];
+        const auto no = p.shape()[1];
+        const auto nv = p.shape()[0];
         if (!nv)
             continue;
-        auto o = xt::range(0, no), v = xt::range(no, no + nv);
+        auto o = xt::range(0, no);
+        auto v = xt::range(no, no + nv);
         spin.g = dot(xt::transpose(c), dot(RealMatrix(spin.g + jt), c));
         const RealMatrix wm = dot(xt::transpose(c), dot(RealMatrix(spin.w + jd), c));
         const RealMatrix rhs = 2 * (xt::view(wm, v, o) + dot(RealMatrix(xt::view(spin.g, v, v)), p) -
@@ -411,10 +450,13 @@ std::vector<double> uks_tddft_forces(const IntegralView& pack, const ExactJK& jk
     const auto z = spectrum.adjoint(b);
     for (auto& spin : spins)
     {
-        const auto no = spin.p.shape()[1], nv = spin.p.shape()[0];
+        const auto no = spin.p.shape()[1];
+        const auto nv = spin.p.shape()[0];
         for (std::size_t i = 0; i < no; ++i)
+        {
             for (std::size_t a = 0; a < nv; ++a)
                 spin.difference(no + a, i) = z(spin.offset + i * nv + a);
+        }
         const auto& c = spin.c;
         const RealMatrix r = dot(c, dot(spin.difference, xt::transpose(c)));
         spin.relaxed = 0.5 * (r + xt::transpose(r));
@@ -430,11 +472,19 @@ std::vector<double> uks_tddft_forces(const IntegralView& pack, const ExactJK& jk
     const RealMatrix ground = spins[0].ground + spins[1].ground;
     const RealMatrix total = ground + response.relaxed;
     for (int a = 0; a < deriv.n_atoms; ++a)
+    {
         for (int d = 0; d < 3; ++d)
+        {
             for (int i = 0; i < deriv.n_basis; ++i)
+            {
                 for (int j = 0; j < deriv.n_basis; ++j)
+                {
                     grad(a, d) += total(i, j) * (deriv.dT(a, d, i, j) + deriv.dV(a, d, i, j)) -
                                   weighted(i, j) * deriv.dS(a, d, i, j);
+                }
+            }
+        }
+    }
     accumulate_two_electron_gradient(grad, pack, ground, spins[0].ground, spins[1].ground, MeanFieldType::KS,
                                      SpinType::Unrestricted, xc::XCType::LSDA, &response);
     std::vector<double> forces;
