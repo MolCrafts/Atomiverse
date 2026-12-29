@@ -14,9 +14,9 @@ using namespace ATV;
 // compute pair rebo [1] and compute pressure NULL pair * vol/1.6021765e6.
 struct Pin
 {
-    int count;
-    double energy, pair;
-    std::array<double, 6> stress;
+    int count{};
+    double energy{}, pair{};
+    std::array<double, 6> stress{};
     std::vector<std::array<double, 7>> atoms;
     void read(atv_test::Reference& in)
     {

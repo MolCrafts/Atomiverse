@@ -37,11 +37,11 @@ constexpr Radial radial[] = {{1.7,
 
 struct Leg
 {
-    int atom;
-    bool hydrogen;
+    int atom{};
+    bool hydrogen{};
     Vec3 unit;
-    double length;
-    Switch weight;
+    double length{};
+    Switch weight{};
 };
 
 // Cache the common short row. An arbitrary number of additional neighbours
@@ -51,8 +51,8 @@ struct Environment
     struct Entry
     {
         Leg leg;
-        Switch conjugation;
-        double cosine, radial_gradient, angular_gradient;
+        Switch conjugation{};
+        double cosine{}, radial_gradient{}, angular_gradient{};
     };
     Entry tile[8];
     int size, cursor;
@@ -87,7 +87,7 @@ class Geometry
         return false;
     }
 
-    Counts count(int i) const
+    [[nodiscard]] Counts count(int i) const
     {
         Counts result{};
         int cursor = 0;
@@ -96,14 +96,17 @@ class Geometry
         {
             if (!(leg.length > 0))
                 throw std::invalid_argument("REBO requires distinct atom positions");
-            result[leg.hydrogen] += leg.weight.value;
+            result[static_cast<std::size_t>(leg.hydrogen)] += leg.weight.value;
         }
         return result;
     }
 
     // Migration and border exchange may add rows after build. Recompute
     // overflow rows directly, without resizing the resident count buffer.
-    Counts coordination(int i) const { return i < static_cast<int>(counts_.size()) ? counts_[i] : count(i); }
+    [[nodiscard]] Counts coordination(int i) const
+    {
+        return i < static_cast<int>(counts_.size()) ? counts_[i] : count(i);
+    }
 
     static bool owns(TagInt a, TagInt b, const Vec3& u)
     {
@@ -120,8 +123,9 @@ class Geometry
         const bool hydrogen = species_[i] == 1;
         const auto g = angular(hydrogen, e.cosine, n);
         constexpr double rho[] = {1.09, .7415887};
-        const double factor =
-            hydrogen ? std::exp(4 * ((rho[k.hydrogen] - k.length) - (rho[bond.hydrogen] - bond.length))) : 1;
+        const double factor = hydrogen ? std::exp(4 * ((rho[static_cast<std::size_t>(k.hydrogen)] - k.length) -
+                                                       (rho[static_cast<std::size_t>(bond.hydrogen)] - bond.length)))
+                                       : 1;
         const double w = k.weight.value * factor;
         e.radial_gradient = g.value * (factor * k.weight.slope - (hydrogen ? 4 * w : 0));
         e.angular_gradient = w * g.dx;
@@ -137,10 +141,11 @@ class Geometry
     void prepare(int i, const Leg& bond, Environment& env) const
     {
         auto other = coordination(i);
-        other[bond.hydrogen] -= bond.weight.value;
+        other[static_cast<std::size_t>(bond.hydrogen)] -= bond.weight.value;
         env.n = other[0] + other[1];
         const auto p = species_[i] == 1 ? Fit{} : correction(bond.hydrogen, other[0], other[1]);
-        double denominator = 1 + p.value, dn = 0;
+        double denominator = 1 + p.value;
+        double dn = 0;
         env.conjugated = 0;
         env.axial = 0;
         env.size = env.cursor = 0;
@@ -200,7 +205,7 @@ class Geometry
 struct Plane
 {
     Vec3 normal;
-    double inverse_sine, weight, radial_slope, angular_slope;
+    double inverse_sine{}, weight{}, radial_slope{}, angular_slope{};
 };
 
 // Normal to the plane of the central bond and one outer leg. Near a
@@ -235,7 +240,8 @@ class BondPass
         const auto& p = radial[kind];
         const double rep = p.a * std::exp(-p.alpha * a.length);
         const double vr = rep * (1 + p.q / a.length);
-        double va = 0, dva = 0;
+        double va = 0;
+        double dva = 0;
         for (int m = 0; m < (kind == 0 ? 3 : 1); ++m)
         {
             const double term = p.b[m] * std::exp(-p.beta[m] * a.length);
@@ -293,7 +299,7 @@ class BondPass
         Vec3 central = bond.unit * (scale * env.axial);
         geometry_.visit(i, bond, env, [&](const Environment::Entry& e) {
             const auto& k = e.leg;
-            const double dw = dn + scale * env.partial[k.hydrogen] + dc * e.conjugation.value;
+            const double dw = dn + scale * env.partial[static_cast<std::size_t>(k.hydrogen)] + dc * e.conjugation.value;
             const double dr = scale * e.radial_gradient + dw * k.weight.slope;
             const double angular_scale = scale * e.angular_gradient;
             const auto outer = k.unit * dr + (bond.unit - k.unit * e.cosine) * (angular_scale / k.length);
@@ -305,8 +311,10 @@ class BondPass
                 int cursor = 0;
                 Leg other;
                 while (geometry_.next(k.atom, cursor, other))
+                {
                     if (other.atom != i && other.weight.slope != 0)
                         scatter(k.atom, other, other.unit * (chain * other.weight.slope));
+                }
             }
         });
         return central;
@@ -342,8 +350,10 @@ class BondPass
                 const double cosine = first.normal.dot(second.normal);
                 sum += (1 - cosine * cosine) * first.weight * second.weight;
                 if (forces_ || stress_)
+                {
                     central = central + plane_gradient(b.atom, a, k, first, second, cosine, scale) -
                               plane_gradient(a.atom, b, l, second, first, cosine, scale);
+                }
             });
         });
         scatter(b.atom, a, central);
@@ -382,8 +392,10 @@ void REBO::launch(const LaunchContext& ctx)
     const auto* species = std::as_const(frame).span(kAtom_atomic_number).data();
     const auto* tags = std::as_const(frame).span(kAtom_tag).data();
     for (int i = 0; i < frame.n_total(); ++i)
+    {
         if (species[i] != 1 && species[i] != 6)
             throw std::invalid_argument("REBO requires atomic_number 1 or 6");
+    }
     const Geometry geometry(frame, *list, coordination_);
     for (int i = 0; i < frame.n_total(); ++i)
     {
@@ -402,8 +414,10 @@ void REBO::launch(const LaunchContext& ctx)
             Leg leg;
             int cursor = 0;
             while (geometry.next(i, cursor, leg))
+            {
                 if (leg.weight.value > internal::rebo::tolerance && Geometry::owns(tags[i], tags[leg.atom], leg.unit))
                     energy += bonds.energy(i, species[i] == 1, leg);
+            }
         }
         pass.store(chunk, energy, virial);
     });

@@ -27,6 +27,7 @@ ATV_PERF_CASE(s, {"component.pair.rebo-cpu",
     for (int i = 0; i < n; ++i)
     {
         const int cell = i / 10;
+        const int layer = cell / 200;
         const auto& pos = molecule[i % 10];
         const double shift = .1 * std::sin(cell * 17.);
         frame.span(kAtom_tag)[i] = i + 1;
@@ -35,7 +36,7 @@ ATV_PERF_CASE(s, {"component.pair.rebo-cpu",
         frame.span(kAtom_mass)[i] = i % 10 < 4 ? 12.011 : 1.008;
         frame.span(kAtom_x)[i] = 7.6 * (cell % 10 + .5) + pos[0] + shift;
         frame.span(kAtom_y)[i] = 4.5 * (cell / 10 % 20 + .5) + pos[1];
-        frame.span(kAtom_z)[i] = 3.5 * (cell / 200 + .5) + pos[2] - shift;
+        frame.span(kAtom_z)[i] = 3.5 * (layer + .5) + pos[2] - shift;
     }
     cpu::REBO term;
     cpu::Evaluate eval;

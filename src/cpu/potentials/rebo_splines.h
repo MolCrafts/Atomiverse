@@ -47,7 +47,8 @@ inline Fit angular(bool hydrogen, double x, double n)
         {19.0650249321, 2.017756284, -2.5664219198, 3.2913322346, -2.6535615062, .8376699753}};
     auto polynomial = [x](int index) {
         const auto& c = coefficients[index];
-        double value = c[5], slope = 0;
+        double value = c[5];
+        double slope = 0;
         for (int k = 4; k >= 0; --k)
         {
             slope = x * slope + value;
@@ -63,7 +64,8 @@ inline Fit angular(bool hydrogen, double x, double n)
         return polynomial(3);
     if (n >= 3.7)
         return polynomial(4);
-    const auto low = polynomial(3), high = polynomial(4);
+    const auto low = polynomial(3);
+    const auto high = polynomial(4);
     const auto s = taper(n, 3.2, 3.7);
     return {high.value + s.value * (low.value - high.value), high.dx + s.value * (low.dx - high.dx),
             s.slope * (low.value - high.value), 0};
@@ -74,7 +76,8 @@ inline Fit angular(bool hydrogen, double x, double n)
 inline Fit interpolate(const Fit& a, const Fit& b, double t, double Fit::* axis)
 {
     const double v = t * t * (3 - 2 * t);
-    const double left = t * (t - 1) * (t - 1), right = t * t * (t - 1);
+    const double left = t * (t - 1) * (t - 1);
+    const double right = t * t * (t - 1);
     Fit result{a.value + v * (b.value - a.value) + left * (a.*axis) + right * (b.*axis), a.dx + v * (b.dx - a.dx),
                a.dy + v * (b.dy - a.dy), a.dq + v * (b.dq - a.dq)};
     result.*axis =
@@ -93,7 +96,8 @@ inline Fit correction(bool bonded_h, double x, double y)
          {-.307584705066}}};
     x = std::clamp(x, 0., 4.);
     y = std::clamp(y, 0., 4.);
-    int i = static_cast<int>(x), j = static_cast<int>(y);
+    int i = static_cast<int>(x);
+    int j = static_cast<int>(y);
     const auto& table = p[bonded_h];
     if (x - i < tolerance && y - j < tolerance)
         return {table[i][j], 0, 0, 0};
@@ -144,11 +148,13 @@ struct Knots
             for (int j = 0; j < 4; ++j)
                 point[4][j][q].value = point[3][j][q].value;
             for (int i = 1; i <= 4; ++i)
+            {
                 for (int j = 0; j < i; ++j)
                 {
                     const auto& f = point[i][j][q];
                     point[j][i][q] = {f.value, f.dy, f.dx, f.dq};
                 }
+            }
         }
     }
 };
@@ -173,7 +179,8 @@ inline Fit knot(Surface surface, int i, int j, int q)
         value = .124915958;
     if (surface == Surface::CH)
     {
-        const int a = std::min(3, std::max(i, j)), b = std::min(i, j);
+        const int a = std::min(3, std::max(i, j));
+        const int b = std::min(i, j);
         if (a == 1 && b == 1)
             value = q == 3 ? -.30 : -.05;
         if (a == 2 && b == 0 && q >= 5)
@@ -191,7 +198,9 @@ inline Fit spline(Surface surface, double x, double y, double q)
     x = std::clamp(x, 0., 4.);
     y = std::clamp(y, 0., 4.);
     q = std::clamp(q, 1., 9.);
-    int i = static_cast<int>(x), j = static_cast<int>(y), k = static_cast<int>(q);
+    int i = static_cast<int>(x);
+    int j = static_cast<int>(y);
+    int k = static_cast<int>(q);
     if (x - i < tolerance && y - j < tolerance && q - k < tolerance)
         return knot(surface, i, j, k);
     i = std::min(i, 3);
