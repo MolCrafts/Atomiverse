@@ -85,13 +85,22 @@ Constructors
     The cavity supports only H, He, C, N, O, F, Ne, P, S, Cl and Br.
     For any other element, ``calc_energy(frame)`` raises ``ValueError`` even if the
     basis set covers it. The basis must also cover every atom.
-    Each sphere has 302 Lebedev points that switch off smoothly inside another
+    Each sphere carries Gaussian charges on 302 Lebedev points that switch off inside another
     sphere. ``calc_forces(frame)`` returns the forces of the total free energy
     in eV/Å and also writes them to the Frame. After either call,
     ``e_solvent()`` gives the electrostatic contribution and ``energy()``
     gives the total, both in Hartree. The Frame stores the total in run units.
     Check ``converged()`` before reading either energy. Both raise
     ``RuntimeError`` unless the latest run completed and converged.
+
+``UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)``
+    Molecular unrestricted Hartree-Fock energies in the same cavity as
+    ``CPCM``. Both spins see the reaction field of the total density.
+    The nonnegative spin counts must sum to the molecular electron count.
+    Use ``calc_energy(frame)`` and read ``energy()`` and ``e_solvent()``
+    in Hartree after convergence. Forces are unavailable. Both C-PCM
+    methods accept ``set_convergence(tol, residual=None)``, ``set_damping(fraction)``
+    and ``set_diis(history, start=1)``. Changing a setting clears the result.
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
     Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free

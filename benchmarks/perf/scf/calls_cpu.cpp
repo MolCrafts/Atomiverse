@@ -335,7 +335,7 @@ ATV_CALL("cpcm", waters, 4, {
 });
 ATV_CALL("cpcm-uhf", oxygen, 3, {
     const auto [up, down] = triplet(frame);
-    WithSolvent hf{UHF{BasisSet::Pople631Gs, up, down, 0, 1e-11, 200}, SolventModel::CPCM, 78.4};
+    WithSolvent hf{UHF{BasisSet::STO3G, up, down, 0, 1e-11, 200}, SolventModel::CPCM, 78.4};
     hf.mf().set_convergence(1e-11, 1e-9);
     hf.mf().set_damping(0);
     hf.mf().set_diis(8, 1);

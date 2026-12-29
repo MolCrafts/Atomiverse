@@ -7,6 +7,13 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+The [continuum solvation example](../tutorial/molecular-environment.md#continuum-solvation)
+uses `atv.scf.CPCM` for RHF energies and forces and
+`atv.scf.UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)`
+for UHF energies. Both correspond to `WithSolvent` with `SolventModel::CPCM`.
+After `calc_energy(frame)` converges, `energy()` gives the total and `e_solvent()`
+gives its electrostatic solvent contribution in Hartree.
+
 The [GPW Python example](../tutorial/methods/gpw-uks.md#python-spin-populations)
 calls `set_spin(n_alpha=2, n_beta=1)` and reads the signed per-atom
 `mulliken_spin` in electrons from `last_result` after `calc_forces(frame)`.
