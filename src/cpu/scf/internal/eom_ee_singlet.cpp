@@ -132,7 +132,7 @@ EomEeSinglet::Vector EomEeSinglet::apply(const Vector& x)
     // Singles: Lvv R1 - R1 Loo + (2A-B)R1 and the two ways of
     // contracting R2 down to a single. BLAS sees row-major panels transposed.
     gemm('T', 'N', v, o, v, 1, lvv.data(), v, x.data(), v, 0, y.data(), v);
-    gemm('N', 'N', v, o, o, -1, x.data(), v, loo.data(), o, 1, y.data(), v);
+    gemm('N', 'T', v, o, o, -1, x.data(), v, loo.data(), o, 1, y.data(), v);
     gemm('T', 'N', p, 1, p, 2, direct.data(), p, x.data(), p, 1, y.data(), p);
     gemm('T', 'N', p, 1, p, -1, exchange.data(), p, x.data(), p, 1, y.data(), p);
     gemm('N', 'N', v, o, p * v, 1, up.data(), v, r2.data(), p * v, 1, y.data(), v);
@@ -177,8 +177,8 @@ EomEeSinglet::Vector EomEeSinglet::apply(const Vector& x)
     // One partner of P(ia,jb). Act on hole i and particle b, then
     // add the exchanged partner when writing the lower triangle.
     gemm('T', 'N', p * v, o, v, 1, down.data(), v, x.data(), v, 0, half.data(), p * v);
-    gemm('N', 'N', p * v, o, o, -1, r2.data(), p * v, loo.data(), o, 1, half.data(), p * v);
-    gemm('N', 'N', p * v, o, o, -1, t.data(), p * v, doo.data(), o, 1, half.data(), p * v);
+    gemm('N', 'T', p * v, o, o, -1, r2.data(), p * v, loo.data(), o, 1, half.data(), p * v);
+    gemm('N', 'T', p * v, o, o, -1, t.data(), p * v, doo.data(), o, 1, half.data(), p * v);
     gemm('T', 'N', v, p * o, v, 1, lvv.data(), v, r2.data(), v, 1, half.data(), v);
     gemm('T', 'N', v, p * o, v, 1, dvv.data(), v, t.data(), v, 1, half.data(), v);
     // q(k,b,i,j) R(k,a), stored temporarily as (b,i,j,a).
