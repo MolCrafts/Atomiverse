@@ -911,8 +911,12 @@ MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDetermi
     const int nq = static_cast<int>(B.shape(1));
     const auto contract = [&](const ChannelFit& left, const ChannelFit& right) {
         const bool same = &left == &right;
-        const auto& [l, no, nv, x] = left;
-        const auto& [r, nj, nb, y] = right;
+        const int no = left.no;
+        const int nj = right.no;
+        const int nv = left.nv;
+        const int nb = right.nv;
+        const auto* l = left.eps.data();
+        const auto* r = right.eps.data();
         const auto stride = static_cast<std::size_t>(nq);
         double sum = 0;
 #pragma omp parallel reduction(+ : sum)
@@ -923,8 +927,8 @@ MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDetermi
             {
                 for (int j = 0; j < (same ? i : nj); ++j)
                 {
-                    linalg::internal::gemm('T', 'N', nv, nb, nq, 1., x.data() + i * stride * nv, nq,
-                                           y.data() + j * stride * nb, nq, 0., g.data(), nv);
+                    linalg::internal::gemm('T', 'N', nv, nb, nq, 1., left.x.data() + i * stride * nv, nq,
+                                           right.x.data() + j * stride * nb, nq, 0., g.data(), nv);
                     // For like spins, (G_ab - G_ba)^2/D is invariant under
                     // either swap. The four permutations cancel the 1/4.
                     // Unlike spins need the full rectangular alpha-beta sum once.
