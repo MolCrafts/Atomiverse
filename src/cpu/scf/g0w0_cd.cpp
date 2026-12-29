@@ -159,8 +159,8 @@ void ContourScreening::factor_residues(double eta)
     schur_.resize(gram_.size());
     vectors_.resize(gram_.size());
     diagonal_.resize(n);
-    source_.resize(2 * n);
-    projected_.resize(2 * n);
+    source_.resize(2 * gaps_.size());
+    projected_.resize(2 * gaps_.size());
     for (int i = 0; i < n; ++i)
     {
         const Complex h(gaps_[i], -eta);
