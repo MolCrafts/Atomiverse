@@ -123,7 +123,7 @@ scf.fci,cpu,5 atoms,,,,PySCF,,3.80,,2026-12-27
 scf.fci,cuda,5 atoms,,,,PySCF,,15.91,,2026-12-27
 scf.g0w0,cpu,11 waters,,,,PySCF,,2.58,,2026-12-27
 scf.ghf,cpu,73 atoms,8,,,PySCF 2.15.1,,1.15,,2026-12-27
-scf.gks,cpu,H3 (120 deg) + 8 waters (27 atoms),1,AMD EPYC 9655 96-Core Processor,6.46404,PySCF 2.15.1,91.2389,14.11,ecabe855e,2026-12-29
+scf.gks,cpu,H3 (120 deg) + 8 waters (27 atoms),1,AMD EPYC 9655 96-Core Processor,6.71403,PySCF 2.15.1,81.1009,12.08,26a6b49fe,2026-12-29
 scf.hf-damping,cpu,16 waters,,,,PySCF 2.15.1,,1.54,,2026-12-27
 scf.hf-diis,cpu,16 waters,,,,PySCF,,2.20,,2026-12-27
 scf.hf-ecp,cpu,12 atoms,,,,PySCF 2.15.1,,1.40,,2026-12-27

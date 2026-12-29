@@ -214,11 +214,11 @@ ATV_CALL("rhf-polarizability", waters, 22, {
 });
 
 // Density functionals
-// atv_perf run --case scf.gks-cpu --size 8 --threads 1 (27 atoms, 59 spatial AOs).
-// AMD EPYC 9655, one active thread each, one warm-up and five samples. Driver 6.46404 s.
-// Alternating calc_energy and PySCF 2.15.1 GKS.kernel bests were 6.73272 and 91.23889 s
-// (one-minute load 135–207). STO-3G, noncollinear LSDA, level 3, no density pruning,
-// energy 1e-11 Ha, gradient 1e-8 Ha, 200 steps maximum.
+// atv_perf run --case scf.gks-cpu --size 8 --threads 1 --warmup 1 --repeats 1 (27 atoms, 59 spatial AOs).
+// AMD EPYC 9655, one active thread each. Alternate five times with warmed PySCF 2.15.1 GKS.kernel.
+// Best times were 6.71403 s for the driver and 81.1009 s for PySCF (one-minute load 131–258).
+// Separate five-pair Python run on the same system: calc_energy 6.73272 s, PySCF 91.23889 s (load 135–207).
+// STO-3G, noncollinear LSDA, level 3, no density pruning, energy 1e-11 Ha, gradient 1e-8 Ha, 200 steps maximum.
 // Equilateral H3 (side 4 Bohr), with one xy spin per hydrogen at
 // azimuths 0, 120 and 240 degrees. Neutral, unpolarized atoms in the waters.
 ATV_CALL("gks", hydrogen_triangle, 8, {
