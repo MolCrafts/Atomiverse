@@ -54,9 +54,9 @@ ATV_PERF_CASE(
     std::ifstream in(path);
     std::string header;
     std::getline(in, header);
-    BigInt step;
+    BigInt step = 0;
     BigInt rows = 0;
-    double strain;
+    double strain = 0;
     double max_error = 0;
     while (in >> step >> strain)
     {
@@ -65,13 +65,14 @@ ATV_PERF_CASE(
         max_error = std::max(max_error, std::abs(std::remainder(strain - 2e-6 * static_cast<double>(step), 1.)));
         for (int col = 0; col < 12; ++col)
         {
-            double value;
+            double value = 0;
             if (!(in >> value) || !std::isfinite(value))
                 throw std::runtime_error("invalid pressure or cell");
         }
         ++rows;
     }
-    s.check_invariant("rows", static_cast<double>(rows - 1 - steps / 10), 0, "count",
+    const BigInt expected_rows = 1 + steps / 10;
+    s.check_invariant("rows", static_cast<double>(rows - expected_rows), 0, "count",
                       "Step zero and every tenth completed step");
     s.check_invariant("strain", max_error, 1e-12, "lj", "Cubic cell flips shift the shear strain by whole units");
 }

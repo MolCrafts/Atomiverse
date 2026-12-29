@@ -39,8 +39,10 @@ std::array<double, 9> PressureSeries::cell_(const cpu::Frame& frame) const
         {
             const double value = h(i, j) * length_scale_;
             if (!std::isfinite(value) || (i > j && value != 0) || (i == j && value <= 0))
+            {
                 throw std::invalid_argument(
                     "PressureSeries: supply a finite upper-triangular cell with positive edges");
+            }
             cell[3 * i + j] = value;
         }
     }
@@ -107,7 +109,7 @@ void PressureSeries::write_(const cpu::LaunchContext& ctx, BigInt step)
     last_step_ = step;
 }
 
-void PressureSeries::destroy(const cpu::DestroyContext&)
+void PressureSeries::destroy(const cpu::DestroyContext& /*ctx*/)
 {
     if (file_.is_open())
     {

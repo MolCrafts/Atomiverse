@@ -69,9 +69,9 @@ TEST(PressureSeries, SetupOutputConvertsExtensiveSIUnitsAndSuppressesDuplicateSt
     std::ifstream in(path);
     std::string line;
     ASSERT_TRUE(std::getline(in, line));
-    BigInt step;
-    double strain;
-    double xx;
+    BigInt step = 0;
+    double strain = 0;
+    double xx = 0;
     ASSERT_TRUE(in >> step >> strain >> xx);
     EXPECT_EQ(step, 0);
     EXPECT_EQ(strain, 0);
@@ -107,8 +107,8 @@ TEST(PressureSeries, LaunchUsesCurrentVolumeAndOriginalEdgesInEveryDirection)
         std::ifstream in(path);
         std::string header;
         ASSERT_TRUE(std::getline(in, header));
-        BigInt label;
-        double strain;
+        BigInt label = 0;
+        double strain = 0;
         ASSERT_TRUE(in >> label >> strain);
         EXPECT_EQ(label, step);
         EXPECT_EQ(strain, strains[direction]);
@@ -116,7 +116,7 @@ TEST(PressureSeries, LaunchUsesCurrentVolumeAndOriginalEdgesInEveryDirection)
         for (double expected :
              {-4. / 180, -8. / 180, -12. / 180, -24. / 180, -20. / 180, -16. / 180, 3., 3., 10., 3., -1., 2.})
         {
-            double value;
+            double value = 0;
             ASSERT_TRUE(in >> value);
             EXPECT_DOUBLE_EQ(value, expected);
         }
