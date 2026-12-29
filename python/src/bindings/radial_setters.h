@@ -128,7 +128,9 @@ void bind_soft_pairs(nanobind::class_<Handle>& cls, Install install)
                 constexpr bool coulomb = std::is_same_v<Params, CoulSoftParams>;
                 auto mount = [&](auto... args) {
                     if constexpr (requires(const Pair& pair) { pair.cross_only(); })
+                    {
                         return std::make_shared<MountedSoft<Pair>>(args..., p.cross_only);
+                    }
                     else
                     {
                         if (p.cross_only)
@@ -137,9 +139,13 @@ void bind_soft_pairs(nanobind::class_<Handle>& cls, Install install)
                     }
                 };
                 if constexpr (coulomb)
+                {
                     term = mount(p.cutoff, p.sigma_c, p.alpha, p.power);
+                }
                 else
+                {
                     term = mount(p.epsilon, p.sigma, p.cutoff, p.alpha, p.power);
+                }
                 term->pair.set_lambda(p.coupling);
                 auto& attachments = self.soft_terms.attachments;
                 attachments.reserve(attachments.size() + 1);

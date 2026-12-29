@@ -60,7 +60,7 @@ class PairCoulSoft : public Pair
     [[nodiscard]] bool cross_only() const { return cross_only_; }
     [[nodiscard]] bool requires_full_frame() const override { return cross_only_; }
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
-    [[nodiscard]] bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
     [[nodiscard]] std::string name() const override { return "coul/soft"; }
