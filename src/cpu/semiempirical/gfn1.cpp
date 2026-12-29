@@ -232,20 +232,28 @@ struct ThermalScc
             out.q = q_out;
             return;
         }
-        // Only the atomic monopole couples through the long-range 1/r
-        // term. Relax the neutral shell contrast more aggressively,
-        // keeping the raw residual for convergence and the accepted q.
+        // Approximate each atom's on-site Coulomb block by η 11ᵀ (atomic
+        // units). Apply (1+b)(I+bη 11ᵀ)^-1 to the residual in O(shells),
+        // b = 1-β. Neutral shell contrasts retain the factor 1+b, while
+        // harder atoms take a smaller monopole step. Project the correction
+        // onto zero total charge. Only the raw residual judges convergence.
+        double drift = 0;
         for (int a = 0; a < sys.n_at; ++a)
         {
             const int first = sys.atom_sh0[a];
             const int end = sys.atom_sh0[a + 1];
-            double mean = 0;
+            double sum = 0;
             for (int i = first; i < end; ++i)
-                mean += q_out[i] - out.q[i];
-            mean /= end - first;
+                sum += q_out[i] - out.q[i];
+            const double eta = sys.el[a]->gam;
+            const double shift = (1 + shell_boost) * eta * sum / (1 + shell_boost * eta * (end - first));
+            drift += sum - (end - first) * shift;
             for (int i = first; i < end; ++i)
-                q_out[i] += shell_boost * (q_out[i] - out.q[i] - mean);
+                q_out[i] += shell_boost * (q_out[i] - out.q[i] - shift);
         }
+        const double correction = shell_boost * drift / sys.n_sh;
+        for (double& q : q_out)
+            q -= correction;
         out.q = mixer->next(out.q, q_out);
         if (predictor.active())
         {
