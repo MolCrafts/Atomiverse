@@ -3314,6 +3314,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.ZBL(inner, outer)` | [Screened nuclear repulsion](#zbl-nuclear-repulsion) from atomic numbers |
 | `set_evaluator` | `pair.LJPirani(alpha, beta, gamma, rm, epsilon, cutoff)` | [Improved Lennard-Jones potential](#pirani-pairs) with a variable exponent |
 | `set_evaluator` | `pair.MieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
+| `set_evaluator` | `pair.UhlenbeckFord(epsilon, sigma, cutoff)` | [Repulsive reference fluid](#uhlenbeckford-reference-fluid) with geometric mixing and optional energy shift |
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
 | `set_evaluator` | `pair.Buck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
@@ -4065,6 +4066,67 @@ Use a neighbor list covering `pair.cutoff` with either `Evaluate` or local
 There is no tail correction. The three `special` weights for 1–2, 1–3 and
 1–4 bonded neighbors default to one. Values in [0, 1] scale the shifted
 energy, force and extensive virial together.
+
+#### Uhlenbeck–Ford reference fluid
+
+Use `atv.potentials.pair.UhlenbeckFord(epsilon, sigma, cutoff)` for a
+repulsive fluid with the same parameters for every pair. The
+[scaled Uhlenbeck–Ford model](https://doi.org/10.1103/PhysRevE.96.032115)
+has energy $U(r)=-\epsilon\ln(1-\exp[-(r/\sigma)^2])$ below the cutoff.
+Supply a finite, nonnegative energy scale `epsilon` and finite positive
+lengths `sigma` and `cutoff` in the units of the run. At and beyond the
+cutoff the energy and force are zero. The default is unshifted.
+`shift=True` subtracts $U(r_c)$ inside each cutoff without changing the
+force. There is no tail correction or time-dependent force scaling.
+
+For a mixture, give one diagonal row for every `type_id` starting at zero.
+Each row holds `[epsilon, sigma]` and optionally a third value overriding
+the default cutoff. Missing cross pairs use the geometric mean of each
+diagonal parameter, including the two radii. Add a row such as
+`(0, 1): [0.9, 1.125, 2.25]` to override both directions.
+
+These four sites interact across the periodic boundary in reduced units.
+The neighbor list must cover `pair.cutoff`, the largest resolved radius.
+
+```python
+import molpy
+import numpy as np
+
+import atomiverse as atv
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.ortho([12.0, 13.0, 14.0])
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.25, 11.25, 1.625, 11.75]))
+atoms.insert("y", np.array([2.0, 2.375, 2.75, 3.875]))
+atoms.insert("z", np.array([3.0, 3.625, 2.5, 2.75]))
+atoms.insert("mass", np.ones(4))
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1, 0, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair.UhlenbeckFord(
+    coeffs={(0, 0): [0.8, 0.85, 2.75], (1, 1): [1.3, 1.25]},
+    cutoff=3.0,
+    shift=True,
+)
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair).run(frame)
+print(frame.meta["energy_pair"])  # about 0.500626631
+print(frame.meta["stress"])  # extensive pair virial, xx yy zz xy xz yz
+```
+
+Local `atv.md.MD` uses the same setters. Give each driver its own pair and
+list. The optional `special=(1, 1, 1)` weights for 1–2, 1–3 and 1–4 neighbors
+lie in [0, 1] and scale energy, force and virial together. A zero weight
+or zero strength disables the interaction. Other coincident sites raise
+`RuntimeError` because the energy diverges at zero separation.
+
+The read-only `coeffs` property returns a copy of the input rows with the
+smaller type first. `default_cutoff` gives the input radius. For a uniform
+pair, read `epsilon` and `sigma` directly. Both are `None` for a mixture.
 
 #### Mie pairs
 

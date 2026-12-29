@@ -50,6 +50,7 @@
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_sdk.h"
 #include "atomiverse/cpu/potentials/pair_table.h"
+#include "atomiverse/cpu/potentials/pair_ufm.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #include "atomiverse/cpu/potentials/pair_zbl.h"

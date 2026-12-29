@@ -239,12 +239,13 @@ class PairLoop
     void build(const BuildContext& ctx)
     {
         reset();
-        int n_threads = 1;
+        partition_.reserve(ctx.frame.capacity());
 #ifdef _OPENMP
-        n_threads = omp_get_max_threads();
+        // Each chunk owns a slot, even when a worker picks up several.
+        const int threads = omp_get_max_threads();
+        if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces; arena != nullptr && threads > 1)
+            arena->reserve(threads * PairRowPartition::kChunksPerThread, ctx.frame.capacity());
 #endif
-        if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
-            arena->reserve(n_threads, ctx.frame.capacity());
     }
 
     /// @brief Forget the cached partition (a style's `build` / `destroy`).

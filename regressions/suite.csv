@@ -160,3 +160,4 @@ scf.casci-roots,post-hf/fixed-orbital-casci-and-fci-roots
 scf.fci-roots,post-hf/fixed-orbital-casci-and-fci-roots
 md.fix-move-rotate,molecular-dynamics/prescribed-rotation-about-a-fixed-axis
 md.rpmd-pile,molecular-dynamics/rpmd-pile-contraction
+potentials.ufm,force-fields/uhlenbeck-ford-reference-fluid

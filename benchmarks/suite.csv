@@ -212,3 +212,4 @@ vibration.ir-projection,molecular-dynamics/harmonic-infrared-intensities,CODATA 
 scf.ci-roots,post-hf/fixed-orbital-casci-and-fci-roots,PySCF,--variant casci --threads 1
 md.fix-move-rotate,molecular-dynamics/prescribed-rotation-about-a-fixed-axis,LAMMPS,--size 36 --steps 100 --threads 1
 md.rpmd-pile,molecular-dynamics/rpmd-pile-contraction,Closed form,--size 37 --steps 100
+md.pair-ufm,force-fields/uhlenbeck-ford-reference-fluid,LAMMPS,--size 37 --threads 1

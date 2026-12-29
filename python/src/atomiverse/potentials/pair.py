@@ -134,6 +134,9 @@ E3B = _cpp.PairE3B
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
 
+#: Scaled Uhlenbeck–Ford reference fluid with a strict cutoff.
+UhlenbeckFord = _cpp.PairUhlenbeckFord
+
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
 #: list covering the cutoff for bulk systems.
@@ -226,6 +229,7 @@ __all__ = [
     "Morse",
     "R4TypeCoeff",
     "Table",
+    "UhlenbeckFord",
     "Yukawa",
 ]
 
