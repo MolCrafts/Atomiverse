@@ -122,8 +122,10 @@ std::vector<std::array<double, 3>> resolve_trials(const std::vector<std::array<d
         const auto present = [&](const auto& site) {
             return std::ranges::any_of(geometry.atoms, [&](const auto& atom) {
                 for (int d = 0; d < 3; ++d)
+                {
                     if (std::abs(std::remainder(atom.pos[d] / cell[d] - site[d], 1.0)) > tolerance)
                         return false;
+                }
                 return atom.z == geometry.atoms.front().z;
             });
         };
@@ -156,8 +158,10 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
     const double L[3] = {at, at, a_ang};
     auto atoms = diamond_sites;
     for (auto& site : atoms)
+    {
         for (int d = 0; d < 3; ++d)
             site[d] *= L[d];
+    }
     const double bond = a_ang * std::numbers::sqrt3 / 4.0;
     const double bond2_lo = (bond * 0.98) * (bond * 0.98);
     const double bond2_hi = (bond * 1.02) * (bond * 1.02);
@@ -244,9 +248,13 @@ void PeriodicWannier::set_projection(std::optional<electronic::GaussianProjectio
     if (projection && (!(projection->alpha_ang > 0) || !std::isfinite(projection->alpha_ang)))
         throw std::invalid_argument("gpw::PeriodicWannier: the projection alpha_ang must be finite and > 0");
     if (projection)
+    {
         for (const auto& center : projection->centers)
+        {
             if (!std::ranges::all_of(center, [](double x) { return std::isfinite(x); }))
                 throw std::invalid_argument("gpw::PeriodicWannier: projection centers must be finite");
+        }
+    }
     projection_ = std::move(projection);
 }
 

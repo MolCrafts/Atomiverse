@@ -813,11 +813,17 @@ void bind_gpw(nb::module_& m)
             "set_projection",
             [](PeriodicWannier& self, std::optional<double> alpha_ang, std::vector<std::array<double, 3>> centers) {
                 if (alpha_ang)
+                {
                     self.set_projection(ATV::cpu::electronic::GaussianProjection{*alpha_ang, std::move(centers)});
+                }
                 else if (centers.empty())
+                {
                     self.set_projection(std::nullopt);
+                }
                 else
+                {
                     throw std::invalid_argument("PeriodicWannier: projection centers need an alpha_ang");
+                }
             },
             nb::arg("alpha_ang").none() = 1.0, nb::arg("centers") = std::vector<std::array<double, 3>>{},
             "Gaussian exponent [Å⁻²] and one center [Å] per occupied band per channel. "

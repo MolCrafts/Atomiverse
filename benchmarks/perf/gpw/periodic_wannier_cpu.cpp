@@ -38,7 +38,8 @@ ATV_PERF_CASE(s, {"gpw.mlwf-cpu",
         cpu::electronic::GaussianProjection trials;
         for (int i = 0; i < bands; ++i)
         {
-            const std::array center{2.8 * (i / 6 + 0.5), 2.8 * (i / 2 % 3 + 0.5), 4.2 * (i % 2 + 0.5)};
+            const int ix = i / 6;
+            const std::array center{2.8 * (ix + 0.5), 2.8 * (i / 2 % 3 + 0.5), 4.2 * (i % 2 + 0.5)};
             trials.centers.push_back(center);
             for (int sign : {-1, 1})
             {
