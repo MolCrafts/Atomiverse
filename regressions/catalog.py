@@ -65,6 +65,40 @@ class Case:
         return f"{_AREA.get(flag, flag.removeprefix('ATV_BUILD_').lower())}.{self.name}"
 
 
+class AdiabaticPath(Case):
+    """Tully simple avoided crossing at a prescribed speed of 0.02 Bohr per atomic time."""
+
+    name = "adiabatic-propagation"
+    needs = ("ATV_BUILD_HF",)
+    bohr = 0.529177210903
+    atomic_time = 0.6582119569509065 / HARTREE
+
+    def model(self, frame):
+        atoms = frame["atoms"]
+        x = atoms["x"][0] / self.bohr
+        v = atoms["vx"][0] / self.bohr
+        a = -0.01 * np.sign(x) * np.expm1(-1.6 * abs(x))
+        b = 0.005 * np.exp(-(x**2))
+        da, db = 0.016 * np.exp(-1.6 * abs(x)), -2 * x * b
+        theta = 0.5 * np.arctan2(b, a)
+        s, c = np.sin(theta), np.cos(theta)
+        g = v * (a * db - b * da) / (2 * (a**2 + b**2))
+        e = HARTREE * np.hypot(a, b)
+        return [-e, e], [[0.0, g], [-g, 0.0]], [[-s, c], [c, s]]
+
+    def propagate(self, steps, reverse=None):
+        x = np.linspace(-2.0, 2.0, steps + 1)
+        speed = 0.02 * self.bohr / self.atomic_time
+        initial = [1.0, 0.0]
+        if reverse is not None:
+            x, speed, initial = x[::-1], -speed, reverse.conj()
+        frames = [
+            System(np.array([1]), np.array([[r * self.bohr, 0.0, 0.0]]), columns={"vx": [speed]}).frame() for r in x
+        ]
+        times = np.linspace(0.0, 200 * self.atomic_time, steps + 1)
+        return atv.scf.AdiabaticPropagation(self.model, initial).run(frames, times)
+
+
 class ElasticVibration(Case):
     """Rigid motions of a free elastic mesh."""
 

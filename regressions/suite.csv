@@ -235,3 +235,4 @@ scf.uhf-qmmm,multiscale/electrostatic-embedding
 scf.uks-qmmm,multiscale/electrostatic-embedding
 scf.d3bj,dft/molecular-d3-bj-through-python-evaluate
 potentials.lj-dipole-cut,force-fields/cutoff-point-dipoles-with-lennard-jones-sites
+scf.adiabatic-propagation,molecular-dynamics/prescribed-path-nonadiabatic-state-propagation

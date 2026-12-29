@@ -41,6 +41,7 @@
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
+#include "bind_adiabatic_propagation.h"
 #include "bind_amplitude_iteration.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
@@ -1457,6 +1458,7 @@ void bind_scf(nb::module_& m)
     nb::class_<RTTrajectory>(m, "RTTrajectory", "Pre-kick, post-kick and completed-step samples.")
         .def_ro("nao", &RTTrajectory::nao)
         .def_ro("samples", &RTTrajectory::samples);
+    ATV::python::bind_adiabatic_propagation(m);
     bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>>(m, "RTTDHF");
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
         m, "MP2",

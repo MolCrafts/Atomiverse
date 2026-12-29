@@ -15,7 +15,7 @@
 #include <optional>
 #include <vector>
 
-#include <xtensor/containers/xtensor.hpp>
+#include "atomiverse/cpu/scf/dense_matrix.h"
 
 namespace ATV::cpu
 {
@@ -24,6 +24,10 @@ namespace scf
 {
 class RKS;
 class UKS;
+namespace internal
+{
+struct CisSnapshot;
+}
 
 /// @brief Spin symmetry of the excitation out of a closed-shell reference
 ///        (dimensionless selector): `singlet` (spin-conserving, dipole-
@@ -126,6 +130,9 @@ class TDA
     double nac_strength(cpu::Frame& frame, int state_i = 0, int state_j = 1) const;
 
   private:
+    friend class AdiabaticPropagation;
+    internal::CisSnapshot snapshot(Frame& frame, int highest, const internal::CisSnapshot* center = nullptr) const;
+    static RealMatrix overlap(const internal::CisSnapshot& left, const internal::CisSnapshot& right);
     const Method* mf_ = nullptr;
 };
 

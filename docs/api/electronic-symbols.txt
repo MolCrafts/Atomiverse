@@ -65,6 +65,9 @@
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::ADC2Result
+::: ATV::cpu::scf::AdiabaticPropagation
+::: ATV::cpu::scf::AdiabaticPropagation::initial_amplitudes
+::: ATV::cpu::scf::AdiabaticPropagation::run
 ::: ATV::cpu::scf::ADC3Result
 ::: ATV::cpu::scf::BasisSet
 ::: ATV::cpu::scf::BSE
