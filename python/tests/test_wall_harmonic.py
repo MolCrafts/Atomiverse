@@ -96,3 +96,35 @@ def test_set_evaluator_keeps_faces_alive(particle, driver_type):
         assert high.last_reaction == 2.5
         assert particle["atoms"]["fx"][0] == 3.75
         assert particle["atoms"]["fy"][0] == 5
+
+
+def test_constructor_validates_parameters_and_exposes_read_only_reaction():
+    with pytest.raises(ValueError, match="positive finite"):
+        atv.md.FixWallHarmonic(0, -1, 0, np.nan, 1)
+    face = atv.md.FixWallHarmonic(0, -1, 0, 16, 1)
+    assert face.device == "cpu"
+    assert face.last_reaction == 0
+    with pytest.raises(AttributeError):
+        face.last_reaction = 1
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+@pytest.mark.parametrize("distance", [0.0, -0.25])
+def test_evaluate_rejects_contact_and_penetration(particle, side, distance):
+    particle["atoms"].insert("x", np.array([8.0 - side * distance]))
+    point = atv.Evaluate(units="lj")
+    point.set_evaluator(atv.md.FixWallHarmonic(0, side, 8, 1.25, 4))
+    with pytest.raises(RuntimeError, match=r"on or inside.*atom 0 on axis x, plane 8"):
+        point.run(particle)
+
+
+@pytest.mark.parametrize("driver_type", [atv.Evaluate, atv.md.MD])
+def test_run_requires_wall_on_each_open_axis(particle, driver_type):
+    particle.box = molpy.Box.cube(16, pbc=[False, False, True])
+    driver = driver_type(units="lj")
+    driver.set_evaluator(atv.md.FixWallHarmonic(0, -1, 8, 1.25, 4))
+    if driver_type is atv.md.MD:
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+    steps = (0,) if driver_type is atv.md.MD else ()
+    with pytest.raises(RuntimeError, match="requires periodicity"):
+        driver.run(particle, *steps)

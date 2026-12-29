@@ -7,6 +7,11 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
+// 46,656 atoms at density 0.8, shifted LJ (2.5, skin 0.3), NVE dt 0.002, walls at 0 and L.
+// Five alternating trials on one AMD EPYC 9655 thread, one-minute load 137–165.
+// atv_perf run --case md.wall-harmonic-cpu --threads 1 --warmup 1 --repeats 1
+// Best 100 steps after 100 warm-up steps, LAMMPS 22 Jul 2025 Update 4 run 100 took 1.53742 s.
+// Native MD took 0.864170 s. Python MD.run(frame, 100) from the same warm state took 0.829540 s.
 ATV_PERF_CASE(s,
               {"md.wall-harmonic-cpu", Backend::cpu, Scope::steady_loop, "LJ liquid between harmonic walls", {"slab"}})
 {
