@@ -124,6 +124,24 @@ def test_run_restores_after_ghost_nonconvergence(dimer):
     assert method.ghost_atoms == [0]
 
 
+def test_run_restores_charged_dimer_after_neutral_fragment(dimer):
+    # PySCF 2.15.1 Cartesian RHF/STO-3G kernel() totals in Eh, Li+ at the
+    # origin and He at (1.5, 0, 0) Å. Singlets, MINAO, CDIIS(8, 1),
+    # conv_tol=1e-11, conv_tol_grad=1e-8/sqrt(2), conv_check=False.
+    dimer["atoms"]["atomic_number"][0] = 3
+    dimer["atoms"]["mass"][0] = 6.94
+    method = atv.scf.RHF("STO-3G", charge=1, tol=1e-11, max_iter=200)
+    method.set_convergence(method.tol, residual=1e-8)
+    r = atv.scf.Counterpoise().run(dimer, method, charges=(1, 0))
+    assert method.charge == 1
+    np.testing.assert_allclose(
+        (r.e_dimer, r.e_a, r.e_b, r.e_a_ghost, r.e_b_ghost),
+        (-9.941202258512304, -7.135447629014113, -2.807783957539974, -7.135447629593026, -2.812798352153293),
+        atol=1e-8,
+        rtol=0,
+    )
+
+
 @pytest.mark.parametrize(
     "ionic, expected",
     [
